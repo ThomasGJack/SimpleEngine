@@ -8,11 +8,12 @@
 //! jusqu'à la prochaine fusion.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use glam::{Mat3, Vec3};
 
 use super::model::{MaterialData, MeshData, ModelData, Vertex3d};
-use super::renderer::{ModelId, ModelInstance};
+use super::renderer::{BackgroundJob, ModelId, ModelInstance};
 use crate::ImageData;
 
 /// Modèle « carré vide » : tout y est trop petit pour être vu à la distance de fusion.
@@ -21,8 +22,11 @@ pub(crate) const EMPTY: ModelId = ModelId(u32::MAX);
 pub const HLOD_CELL: f32 = 64.0;
 /// Images de contenu inchangé avant la fusion d'un carré.
 pub(crate) const STABLE_FRAMES: u32 = 8;
-/// Carrés fusionnés au plus par image (étale le coût de construction).
-pub(crate) const BUILDS_PER_FRAME: usize = 4;
+/// Carrés fusionnés en même temps, chacun sur son fil, pendant que le jeu continue.
+pub(crate) const MERGES_AT_ONCE: usize = 4;
+/// Une fusion en cours depuis ce nombre d'images est attendue : le décor lointain finit par
+/// être prêt même si les autres fils sont très occupés.
+pub(crate) const MERGE_MAX_AGE: u32 = 8;
 /// Phase 105 : à partir de ce nombre d'instances, les objets des carrés en attente de fusion
 /// restent hors de la structure des rayons (TLAS) jusqu'à leur fusion. Chaque carré fusionné
 /// la fait reconstruire en entier : avec 200 000 objets, wgpu y passait ~50 ms par image.
@@ -266,6 +270,22 @@ pub(crate) struct HlodCache {
     pub free: Vec<ModelId>,
     /// Carrés stables qui attendent leur première fusion (dernière image).
     pub pending: PendingGrid,
+    /// Fusions en cours sur d'autres fils.
+    pub merges: Vec<Merge>,
+}
+
+/// Fusion d'un carré en cours sur un autre fil.
+#[derive(Debug)]
+pub(crate) struct Merge {
+    pub cell: (i32, i32),
+    /// Contenu du carré au lancement : s'il a changé entre-temps, le résultat est jeté.
+    pub signature: u64,
+    /// Distance de la caméra au carré au lancement.
+    pub distance: f32,
+    /// Images écoulées depuis le lancement.
+    pub age: u32,
+    /// Modèle fusionné et sa couleur moyenne ; `None` s'il n'y a rien à voir.
+    pub result: BackgroundJob<Option<(ModelData, [f32; 4])>>,
 }
 
 /// Tailles qui décident du sort d'un objet dans un carré fusionné, en mètres de diamètre.
@@ -291,12 +311,12 @@ const BOX_FACES: [(Vec3, [usize; 4]); 6] = [
 /// les plus simples (ou une boîte pour les petits objets), normales tournées, une couleur
 /// de palette par objet.
 pub(crate) fn merge_cell(
-    members: &[&ModelInstance],
-    source: impl Fn(ModelId) -> Option<HlodSource>,
+    members: &[ModelInstance],
+    source: impl Fn(ModelId) -> Option<Arc<HlodSource>>,
     origin: Vec3,
     sizes: MergeSizes,
 ) -> Option<ModelData> {
-    let mut sources: HashMap<u32, Option<HlodSource>> = HashMap::new();
+    let mut sources: HashMap<u32, Option<Arc<HlodSource>>> = HashMap::new();
     let mut vertices: Vec<Vertex3d> = Vec::new();
     let mut indices: Vec<u32> = Vec::new();
     let count = members.len().min((PALETTE_WIDTH * PALETTE_WIDTH) as usize) as u32;
@@ -494,7 +514,7 @@ mod tests {
         let rgba = vec![255, 255, 255, 255, 0, 0, 0, 255];
         cube.images = vec![ImageData::from_rgba(2, 1, rgba).expect("image")];
         cube.materials[0].base_color_texture = Some(0);
-        let source = HlodSource::new(&cube, None);
+        let source = HlodSource::new(&cube, None).map(Arc::new);
         let mut i = ModelInstance::new(ModelId(0), Mat4::IDENTITY);
         i.material = Some(super::super::MaterialOverride {
             base_color: [1.0, 0.0, 0.0, 1.0],
@@ -504,7 +524,7 @@ mod tests {
             drop_below: 0.0,
             box_below: 0.0,
         };
-        let merged = merge_cell(&[&i], |_| source.clone(), Vec3::ZERO, sizes).expect("fusion");
+        let merged = merge_cell(&[i], |_| source.clone(), Vec3::ZERO, sizes).expect("fusion");
         assert_eq!(merged.images[0].rgba()[0], 188);
         assert_eq!(&merged.images[0].rgba()[1..3], &[0, 0]);
     }
@@ -512,7 +532,7 @@ mod tests {
     #[test]
     fn merge_places_and_colors_every_member() {
         let cube = ModelData::cube(1.0, [1.0, 0.0, 0.0, 1.0]);
-        let source = HlodSource::new(&cube, None);
+        let source = HlodSource::new(&cube, None).map(Arc::new);
         assert!(source.is_some());
         let a = ModelInstance::new(
             ModelId(0),
@@ -532,7 +552,7 @@ mod tests {
             box_below: 0.0,
         };
         let merged = merge_cell(
-            &[&a, &b],
+            &[a, b],
             |_| source.clone(),
             Vec3::new(10.0, 0.0, 0.0),
             sizes,
@@ -560,7 +580,7 @@ mod tests {
             drop_below: 2.0,
             box_below: 4.0,
         };
-        let Some(small) = merge_cell(&[&a, &b], |_| source.clone(), Vec3::ZERO, sizes) else {
+        let Some(small) = merge_cell(&[a, b], |_| source.clone(), Vec3::ZERO, sizes) else {
             panic!("fusion vide");
         };
         assert_eq!(small.triangle_count(), 12);

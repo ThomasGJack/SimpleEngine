@@ -20,6 +20,19 @@ pub struct AudioSettings {
     pub effects: f32,
     /// Bus interface.
     pub ui: f32,
+    /// Bus voix (phase 128 ; absent des anciens fichiers).
+    #[serde(default = "full")]
+    pub voice: f32,
+    /// Bus ambiance.
+    #[serde(default = "full")]
+    pub ambience: f32,
+    /// Bus radio.
+    #[serde(default = "full")]
+    pub radio: f32,
+}
+
+fn full() -> f32 {
+    1.0
 }
 
 impl Default for AudioSettings {
@@ -30,28 +43,39 @@ impl Default for AudioSettings {
             music: 0.7,
             effects: 1.0,
             ui: 1.0,
+            voice: 1.0,
+            ambience: 1.0,
+            radio: 1.0,
         }
     }
 }
 
 impl AudioSettings {
-    /// Volume d'un bus.
+    /// Volume d'un bus. Un bus du projet n'a pas de réglage à lui : il suit son parent.
     #[must_use]
     pub fn volume(&self, bus: Bus) -> f32 {
         match bus {
             Bus::Music => self.music,
             Bus::Effects => self.effects,
             Bus::Ui => self.ui,
+            Bus::Voice => self.voice,
+            Bus::Ambience => self.ambience,
+            Bus::Radio => self.radio,
+            Bus::Custom(_) => 1.0,
         }
     }
 
-    /// Change le volume d'un bus (borné entre 0 et 1).
+    /// Change le volume d'un bus standard (borné entre 0 et 1) ; sans effet sur un bus du projet.
     pub fn set_volume(&mut self, bus: Bus, volume: f32) {
         let volume = volume.clamp(0.0, 1.0);
         match bus {
             Bus::Music => self.music = volume,
             Bus::Effects => self.effects = volume,
             Bus::Ui => self.ui = volume,
+            Bus::Voice => self.voice = volume,
+            Bus::Ambience => self.ambience = volume,
+            Bus::Radio => self.radio = volume,
+            Bus::Custom(_) => {}
         }
     }
 
@@ -129,6 +153,13 @@ mod tests {
         s.save(&path).unwrap();
         assert_eq!(AudioSettings::load(&path).unwrap(), s);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn older_files_get_the_new_buses() {
+        let old = "version = 1\nmaster = 1.0\nmusic = 0.3\neffects = 1.0\nui = 1.0\n";
+        let s: AudioSettings = toml::from_str(old).unwrap();
+        assert_eq!((s.volume(Bus::Music), s.volume(Bus::Voice)), (0.3, 1.0));
     }
 
     #[test]

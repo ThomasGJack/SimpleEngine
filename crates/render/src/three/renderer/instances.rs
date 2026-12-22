@@ -17,10 +17,18 @@ impl Renderer3d {
         let cull = settings.culling.enabled;
         self.cull_grid.build(spheres);
         let queries: Vec<(Frustum, SizeTest)> = views.iter().map(|v| (v.frustum, v.size)).collect();
-        let mut lists: Vec<(Vec<u32>, ViewCounts)> =
-            self.cull_grid.query_many(spheres, &queries, cull);
+        let lists: Vec<(Vec<u32>, ViewCounts)> = self.cull_grid.query_many(spheres, &queries, cull);
         // Données d'instance des seules instances vues au moins une fois.
-        let mut slot_of = vec![u32::MAX; order.len()];
+        // Ces tampons gardent leur mémoire d'une image à l'autre : avec 200 000 objets, demander
+        // des dizaines de mégaoctets au système à chaque image coûtait plus que les remplir.
+        let InstanceScratch {
+            mut slot_of,
+            mut base,
+            mut raw,
+        } = std::mem::take(&mut self.instance_scratch);
+        slot_of.clear();
+        slot_of.resize(order.len(), u32::MAX);
+        raw.clear();
         for (list, _) in &lists {
             for &i in list {
                 slot_of[i as usize] = 0;
@@ -35,7 +43,7 @@ impl Renderer3d {
         let needed: Vec<u32> = (0..order.len() as u32)
             .filter(|&i| slot_of[i as usize] != u32::MAX)
             .collect();
-        let mut base: Vec<InstanceRaw> = par_map(needed.len(), |k| {
+        par_fill(&mut base, needed.len(), |k| {
             InstanceRaw::from_instance(order[needed[k] as usize])
         });
         // Phase 94 : poses lointaines quantifiées et partagées.
@@ -97,7 +105,7 @@ impl Renderer3d {
             .filter(|(_, v)| !reused.contains_key(&v.slot) || v.kind != ViewKind::Shadow)
             .map(|((l, _), _)| l.len())
             .sum();
-        let mut raw: Vec<InstanceRaw> = Vec::with_capacity(total);
+        raw.reserve(total);
         let mut culled = CulledViews {
             reused,
             ..CulledViews::default()
@@ -115,31 +123,35 @@ impl Renderer3d {
             / std::mem::size_of::<InstanceRaw>() as u64) as usize;
         // Segments déjà écrits (vues secondaires de même contenu : un seul segment).
         let mut written: Vec<(usize, u32)> = Vec::new();
-        let mut lods_of: Vec<Vec<u8>> = vec![Vec::new(); views.len()];
+        // Phase 92 : niveau de détail de chaque instance dans chaque vue ; dans chaque suite de
+        // même clé, les instances sont regroupées par niveau (tri stable : la vue principale
+        // garde son ordre de profondeur à l'intérieur d'un niveau). Une vue par fil.
+        let work = lists.iter().map(|(l, _)| l.len()).sum();
+        let models = &self.models;
+        let sorted: Vec<(Vec<u32>, Vec<u8>)> = par_jobs_if(work, views.len(), |index| {
+            let v = &views[index];
+            if v.kind == ViewKind::Shadow && culled.reused.contains_key(&v.slot) {
+                return (Vec::new(), Vec::new());
+            }
+            let mut list = lists[index].0.clone();
+            if v.kind == ViewKind::Main {
+                sort_by_depth(keys, spheres, frame.camera.position, &mut list);
+            }
+            let lods = view_lods(models, (order, keys, spheres), v.lod, &mut list);
+            (list, lods)
+        });
         for (index, v) in views.iter().enumerate() {
-            let (before, rest) = lists.split_at_mut(index);
-            let Some((list, counts)) = rest.first_mut() else {
-                break;
-            };
-            let counts = *counts;
+            let (list, lods) = &sorted[index];
+            let counts = lists[index].1;
             if v.kind == ViewKind::Shadow && culled.reused.contains_key(&v.slot) {
                 continue;
             }
-            if v.kind == ViewKind::Main {
-                sort_by_depth(keys, spheres, frame.camera.position, list);
-            }
-            // Phase 92 : niveau de détail de chaque instance dans cette vue ; dans chaque
-            // suite de même clé, les instances sont regroupées par niveau (tri stable : la
-            // vue principale garde son ordre de profondeur à l'intérieur d'un niveau).
-            let lods = self.view_lods(order, keys, spheres, v.lod, list);
             let same = (v.kind != ViewKind::Main)
                 .then(|| {
                     written
                         .iter()
                         .find(|(w, _)| {
-                            views[*w].kind != ViewKind::Main
-                                && before[*w].0 == *list
-                                && lods_of[*w] == lods
+                            views[*w].kind != ViewKind::Main && sorted[*w] == sorted[index]
                         })
                         .map(|&(_, start)| start)
                 })
@@ -163,11 +175,10 @@ impl Renderer3d {
                     start
                 }
             };
-            let groups = groups_of(order, keys, (list, &lods), start);
+            let groups = groups_of(order, keys, (list, lods), start);
             if v.kind == ViewKind::Main {
                 profile.main_lod = lods.iter().filter(|&&l| l > 0).count() as u32;
             }
-            lods_of[index] = lods;
             match v.kind {
                 ViewKind::Main => {
                     profile.main_drawn = counts.kept;
@@ -229,6 +240,7 @@ impl Renderer3d {
             gpu.queue
                 .write_buffer(&self.instances, 0, bytemuck::cast_slice(&raw));
         }
+        self.instance_scratch = InstanceScratch { slot_of, base, raw };
         self.profile = profile;
         culled
     }

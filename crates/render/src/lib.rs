@@ -37,6 +37,7 @@ mod offscreen;
 mod perf_overlay;
 mod prepared;
 mod screenshot;
+mod split;
 mod sprite;
 mod texture;
 mod three;
@@ -67,6 +68,7 @@ pub use se_color::{
     ColorFilter, ColorFilterMode, ColorMatrix, IDENTITY as IDENTITY_COLOR_MATRIX,
     apply_color_matrix,
 };
+pub use split::{MAX_SPLIT_VIEWS, SPLIT_GAP, SplitDraw, SplitView, ViewRect};
 pub use sprite::{Sprite, SpriteRenderer};
 pub use texture::{ImageData, TextureId};
 pub use three::{

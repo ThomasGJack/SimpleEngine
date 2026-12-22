@@ -121,44 +121,51 @@ impl Renderer3d {
             && instances.len() > hlod::DEFER_RAYS_ABOVE
             && !self.hlod.pending.is_empty())
         .then_some(&self.hlod.pending);
-        let mut list = Vec::with_capacity(instances.len());
-        for (k, instance) in instances.iter().enumerate() {
-            if let (Some((lo, hi)), Some(s)) = (reach, spheres.get(k))
-                && s.radius >= 0.0
-                && s.center.clamp(lo, hi).distance_squared(s.center) > s.radius * s.radius
-            {
-                continue;
-            }
-            if let (Some(pending), Some(s)) = (pending, spheres.get(k))
-                && pending.contains(hlod::hlod_cell(s.center))
-            {
-                continue;
-            }
-            let Some(model) = models.get(instance.model.0 as usize) else {
-                continue;
-            };
-            for (index, mesh) in model.meshes.iter().enumerate() {
-                if !rt.tracer.has_mesh((instance.model.0, index)) {
+        let tracer = &rt.tracer;
+        // Phase 105 : un bloc par fil sur les grosses scènes, dans l'ordre.
+        let mut list = par_chunks(instances, |part, start| {
+            let mut list = Vec::new();
+            for (k, instance) in part.iter().enumerate() {
+                let k = start + k;
+                if let (Some((lo, hi)), Some(s)) = (reach, spheres.get(k))
+                    && s.radius >= 0.0
+                    && s.center.clamp(lo, hi).distance_squared(s.center) > s.radius * s.radius
+                {
                     continue;
                 }
-                let base = instance
-                    .material
-                    .as_ref()
-                    .map_or(mesh.base_color, |m| m.base_color);
-                let t = instance.tint;
-                list.push(TraceInstance {
-                    model: instance.model.0,
-                    mesh: index,
-                    transform: instance.transform,
-                    color: [base[0] * t[0], base[1] * t[1], base[2] * t[2], 1.0],
-                    transparent: instance
+                if let (Some(pending), Some(s)) = (pending, spheres.get(k))
+                    && pending.contains(hlod::hlod_cell(s.center))
+                {
+                    continue;
+                }
+                let Some(model) = models.get(instance.model.0 as usize) else {
+                    continue;
+                };
+                for (index, mesh) in model.meshes.iter().enumerate() {
+                    if !tracer.has_mesh((instance.model.0, index)) {
+                        continue;
+                    }
+                    let base = instance
                         .material
                         .as_ref()
-                        .is_some_and(MaterialOverride::is_transparent),
-                    source: k as u32,
-                });
+                        .map_or(mesh.base_color, |m| m.base_color);
+                    let t = instance.tint;
+                    list.push(TraceInstance {
+                        model: instance.model.0,
+                        mesh: index,
+                        transform: instance.transform,
+                        color: [base[0] * t[0], base[1] * t[1], base[2] * t[2], 1.0],
+                        transparent: instance
+                            .material
+                            .as_ref()
+                            .is_some_and(MaterialOverride::is_transparent),
+                        source: k as u32,
+                    });
+                }
             }
-        }
+            list
+        })
+        .concat();
         // Phase 73 : occurrences Maille proches de la caméra (maillage grossier).
         for near in self.maille.near().0 {
             let Some(rays) = self.maille_proxies.get(&near.model) else {

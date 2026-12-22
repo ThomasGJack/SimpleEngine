@@ -13,7 +13,7 @@ use se_ecs::Transform3d;
 
 use crate::VehicleError;
 use crate::components::{Seated, Seats, Vehicle, VehicleAi, seat_offset};
-use crate::ground::GroundResource;
+use crate::ground::Ground;
 use crate::state::VehicleState;
 
 /// Vitesse (m/s) au-delà de laquelle on ne peut pas descendre (sauf `force`).
@@ -223,17 +223,19 @@ pub fn plan_exit(
             *slot = None;
         }
     }
-    let ground = world
-        .get_resource::<GroundResource>()
-        .cloned()
-        .unwrap_or_default();
+    let own = entity_of(world, seated.vehicle);
+    let ground = crate::WorldGround::new(world, own);
     // Côté conducteur (gauche) pour les places paires, droite sinon.
     let side = if seated.seat % 2 == 0 { -1.0 } else { 1.0 };
     let (sin, cos) = state.yaw.sin_cos();
     let right = Vec3::new(cos, 0.0, -sin);
     let mut at = state.position + right * side * (v.params.width() * 0.5 + 0.8);
-    at.y = ground.0.height(at.x, at.z);
-    if let Some(level) = ground.0.water_level(at.x, at.z) {
+    at.y = ground.height_from(at.x, at.z, at.y);
+    // Jamais dans un mur ni dans la voiture d'à côté (phase 114).
+    if let Some(physics) = world.get_resource::<se_physics::Physics3d>() {
+        at = physics.stand_at(&se_physics::CharacterConfig::default(), at);
+    }
+    if let Some(level) = ground.water_level(at.x, at.z) {
         at.y = at.y.max(level);
     }
     Ok(ExitPlan {

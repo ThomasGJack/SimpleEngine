@@ -84,12 +84,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "press_action",
-            description: "Joue comme un joueur : tient les actions d'input.toml `actions` (ex. [\"move_right\", \"interact\"]) pendant `ticks` ticks (défaut 1 ; 20 = 1 s), avec la valeur `value` (0 à 1, défaut 1), puis les relâche. La simulation est mise en pause et avance de ces ticks. Renvoie la position de `watch` (une entité, souvent le personnage) avant/après et les nouveaux logs.",
+            description: "Joue comme un joueur : tient les actions d'input.toml `actions` (ex. [\"move_right\", \"interact\"]) pendant `ticks` ticks (défaut 1 ; 20 = 1 s), avec la valeur `value` (0 à 1, défaut 1), puis les relâche. `player` : joueur de l'écran (défaut 1). `motion` : pour une action de visée (souris, stick), degrés tournés au total pendant ces ticks (sans `motion` : comme un stick poussé à `value`). La simulation est mise en pause et avance de ces ticks. Renvoie la position de `watch` (une entité, souvent le personnage) avant/après et les nouveaux logs.",
             schema: object(
                 json!({
                     "actions": { "type": "array", "items": { "type": "string" } },
                     "ticks": { "type": "integer", "minimum": 1, "maximum": MAX_PLAY_TICKS },
                     "value": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "player": { "type": "integer", "minimum": 1 },
+                    "motion": { "type": "number", "minimum": 0 },
                     "watch": id_prop()
                 }),
                 &["actions"],
@@ -502,10 +504,17 @@ impl ToolContext<'_> {
             .and_then(Value::as_f64)
             .map_or(1.0, |v| v.clamp(0.0, 1.0) as f32);
         let watch = opt_id(args, "watch")?;
+        #[allow(clippy::cast_possible_truncation)]
+        let player = opt_u64(args, "player", 1, 255)? as u8;
+        let map = self.sync_input_map()?;
         {
             let known = self.engine.world.get_resource::<ScriptActions>().ok_or(
-                "aucune action d'entrée : le projet n'a pas d'input.toml (voir list_input_actions)",
+                "aucune action d'entrée : le projet n'a pas d'input.toml (voir list_input_actions, apply_input_preset)",
             )?;
+            let context = known.player(player)?.context.clone();
+            let active = map
+                .as_ref()
+                .map(|m| crate::inputs::active_actions(m, context.as_deref()));
             for a in &actions {
                 if !known.contains(a) {
                     return Err(format!(
@@ -513,8 +522,25 @@ impl ToolContext<'_> {
                         known.known().collect::<Vec<_>>().join(", ")
                     ));
                 }
+                if let Some(active) = active.as_ref().filter(|list| !list.contains(a)) {
+                    return Err(format!(
+                        "action « {a} » sans effet dans le contexte « {} » du joueur {player} ; actions actives : {}",
+                        context.as_deref().unwrap_or("aucun"),
+                        active.join(", ")
+                    ));
+                }
             }
         }
+        let step = self
+            .engine
+            .world
+            .get_resource::<se_core::FixedStep>()
+            .map_or(0.05, |s| s.0);
+        #[allow(clippy::cast_possible_truncation)]
+        let motion = match args.get("motion").and_then(Value::as_f64) {
+            Some(total) if total.is_finite() => total as f32 / ticks as f32,
+            _ => map.unwrap_or_default().settings().stick_speed * value * step,
+        };
         let before = match watch {
             Some(id) => Some(position(self, id)?.0),
             None => None,
@@ -527,16 +553,21 @@ impl ToolContext<'_> {
             .unwrap_or(0);
         self.run.paused = true;
         for _ in 0..ticks {
-            if let Some(mut a) = self.engine.world.get_resource_mut::<ScriptActions>() {
+            if let Some(mut a) = self.engine.world.get_resource_mut::<ScriptActions>()
+                && let Ok(p) = a.player_mut(player)
+            {
                 for name in &actions {
-                    a.record(name, true, value);
+                    p.record(name, true, value);
+                    p.record_motion(name, motion);
                 }
             }
             self.engine.run_ticks(1);
         }
-        if let Some(mut a) = self.engine.world.get_resource_mut::<ScriptActions>() {
+        if let Some(mut a) = self.engine.world.get_resource_mut::<ScriptActions>()
+            && let Ok(p) = a.player_mut(player)
+        {
             for name in &actions {
-                a.record(name, false, 0.0);
+                p.record(name, false, 0.0);
             }
         }
         // Le relâchement est vu par les scripts au tick suivant.

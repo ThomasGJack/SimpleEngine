@@ -53,7 +53,7 @@ SimpleEngine est le moteur de jeu de **SimpleGames** : 2D et 3D, écrit en Rust,
 | Async | `tokio`, uniquement dans les threads réseau et MCP |
 | Réseau | `renet2` (UDP) + réplication par composants |
 | Persistance | PostgreSQL via `sqlx` |
-| Audio | `kira` (bus musique, effets, UI) |
+| Audio | `kira` (console : bus standard et bus du projet, limiteur), sortie `cpal` |
 | Réalité virtuelle | OpenXR par `openxr` et `ash`, uniquement dans `crates/openxr` |
 | Physique | `rapier2d` / `rapier3d` |
 | Données | `serde`, `serde_json`, `toml` ; hot reload `notify` ; images `image` ; 3D `gltf` (.glb) |

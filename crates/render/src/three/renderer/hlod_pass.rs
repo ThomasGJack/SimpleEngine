@@ -3,8 +3,8 @@
 use super::*;
 
 impl Renderer3d {
-    /// Phase 92 : HLOD. Met à jour les carrés (signature, stabilité), fusionne au plus
-    /// [`hlod::BUILDS_PER_FRAME`] carrés lointains par image, et renvoie les indices des
+    /// Phase 92 : HLOD. Met à jour les carrés (signature, stabilité), fait fusionner
+    /// les carrés lointains sur d'autres fils, et renvoie les indices des
     /// instances encore dessinées une à une (`None` = toutes) et les instances des carrés
     /// fusionnés.
     pub(super) fn hlod_pass(
@@ -131,6 +131,7 @@ impl Renderer3d {
             cells,
             free,
             pending,
+            ..
         } = &mut self.hlod;
         cells.retain(|key, c| {
             let keep = seen.contains_key(key);
@@ -183,84 +184,109 @@ impl Renderer3d {
             let (ra, rb) = (rank(a), rank(b));
             ra.0.cmp(&rb.0).then(ra.1.total_cmp(&rb.1))
         });
-        to_build.truncate(hlod::BUILDS_PER_FRAME);
-        // Objets des carrés choisis, en un seul parcours, puis une fusion par fil.
-        let mut members: Vec<Vec<&ModelInstance>> = vec![Vec::new(); to_build.len()];
-        if !to_build.is_empty() {
-            for (i, instance) in info.iter().zip(frame.instances) {
-                if let Some(i) = i
-                    && let Some(k) = to_build.iter().position(|key| *key == i.0)
-                {
-                    members[k].push(instance);
-                }
+        // Phase 105 : fusions finies sur les autres fils (ou trop anciennes : attendues).
+        let (mut done, mut running) = (Vec::new(), Vec::new());
+        for mut merge in std::mem::take(&mut self.hlod.merges) {
+            merge.age += 1;
+            if merge.result.is_finished() || merge.age >= hlod::MERGE_MAX_AGE {
+                done.push(merge);
+            } else {
+                running.push(merge);
             }
         }
-        // Distance de la caméra à chaque carré, qui fixe la taille d'un pixel : les objets de
-        // moins de `min_screen_px` y disparaissent, ceux de moins de 3 pixels deviennent des
-        // boîtes.
-        let distances: Vec<f32> = to_build
-            .iter()
-            .map(|key| {
-                cells.get(key).map_or(distance, |c| {
-                    eye.clamp(c.bounds.0, c.bounds.1).distance(eye)
-                })
-            })
-            .collect();
-        let models = &self.models;
-        let min_screen_px = settings.culling.min_screen_px;
-        let merged = par_jobs(to_build.len(), |k| {
-            let key = to_build[k];
-            let origin = Vec3::new(
-                (key.0 as f32 + 0.5) * hlod::HLOD_CELL,
-                0.0,
-                (key.1 as f32 + 0.5) * hlod::HLOD_CELL,
-            );
-            let pixel = distances[k] / focal.max(1.0);
-            let sizes = hlod::MergeSizes {
-                drop_below: min_screen_px * pixel,
-                box_below: 3.0 * pixel,
-            };
-            hlod::merge_cell(
-                &members[k],
-                |id| models.get(id.0 as usize)?.hlod_source.clone(),
-                origin,
-                sizes,
-            )
-        });
-        for ((key, d), merged) in to_build.into_iter().zip(distances).zip(merged) {
-            self.hlod.pending.set(key, false);
-            let Some(merged) = merged else {
-                // Rien de visible à cette distance : carré vide, ses objets sont écartés.
-                if let Some(cell) = self.hlod.cells.get_mut(&key) {
-                    if let Some((_, old)) = cell.built
-                        && old != hlod::EMPTY
-                    {
-                        self.hlod.free.push(old);
-                    }
-                    cell.built = Some((cell.signature, hlod::EMPTY));
-                    cell.built_distance = d;
-                    if !active.contains(&key) {
-                        active.push(key);
-                    }
-                }
+        for merge in done {
+            let key = merge.cell;
+            let Some(result) = merge.result.wait() else {
                 continue;
             };
-            let slot = self
+            let current = self
                 .hlod
                 .cells
                 .get(&key)
-                .and_then(|c| c.built.map(|(_, id)| id))
-                .filter(|id| *id != hlod::EMPTY)
-                .or_else(|| self.hlod.free.pop());
-            let id = self.upload_model(gpu, &merged, UploadKind::Hlod(slot))?;
+                .filter(|c| c.signature == merge.signature)
+                .map(|c| c.built.map(|(_, id)| id).filter(|id| *id != hlod::EMPTY));
+            let Some(old) = current else {
+                continue; // le carré a changé ou disparu pendant la fusion
+            };
+            self.hlod.pending.set(key, false);
+            to_build.retain(|k| *k != key);
+            let id = match result {
+                // Rien de visible à cette distance : carré vide, ses objets sont écartés.
+                None => {
+                    self.hlod.free.extend(old);
+                    hlod::EMPTY
+                }
+                Some((merged, color)) => {
+                    let slot = old.or_else(|| self.hlod.free.pop());
+                    self.upload_model(gpu, &merged, UploadKind::Hlod(slot, color))?
+                }
+            };
             if let Some(cell) = self.hlod.cells.get_mut(&key) {
-                cell.built = Some((cell.signature, id));
-                cell.built_distance = d;
+                cell.built = Some((merge.signature, id));
+                cell.built_distance = merge.distance;
                 if !active.contains(&key) {
                     active.push(key);
                 }
             }
         }
+        // Nouvelles fusions sur les fils libres.
+        to_build.retain(|key| running.iter().all(|m| m.cell != *key));
+        to_build.truncate(hlod::MERGES_AT_ONCE.saturating_sub(running.len()));
+        // Objets des carrés choisis, en un seul parcours.
+        let mut members: Vec<Vec<ModelInstance>> = vec![Vec::new(); to_build.len()];
+        if !to_build.is_empty() {
+            for (i, instance) in info.iter().zip(frame.instances) {
+                if let Some(i) = i
+                    && let Some(k) = to_build.iter().position(|key| *key == i.0)
+                {
+                    members[k].push(*instance);
+                }
+            }
+        }
+        let min_screen_px = settings.culling.min_screen_px;
+        for (key, members) in to_build.into_iter().zip(members) {
+            let Some(cell) = self.hlod.cells.get(&key) else {
+                continue;
+            };
+            // Distance de la caméra au carré, qui fixe la taille d'un pixel : les objets de
+            // moins de `min_screen_px` y disparaissent, ceux de moins de 3 pixels deviennent
+            // des boîtes.
+            let d = eye.clamp(cell.bounds.0, cell.bounds.1).distance(eye);
+            let pixel = d / focal.max(1.0);
+            let sizes = hlod::MergeSizes {
+                drop_below: min_screen_px * pixel,
+                box_below: 3.0 * pixel,
+            };
+            let origin = Vec3::new(
+                (key.0 as f32 + 0.5) * hlod::HLOD_CELL,
+                0.0,
+                (key.1 as f32 + 0.5) * hlod::HLOD_CELL,
+            );
+            let mut sources: HashMap<ModelId, Arc<HlodSource>> = HashMap::new();
+            for m in &members {
+                if !sources.contains_key(&m.model)
+                    && let Some(source) = self
+                        .models
+                        .get(m.model.0 as usize)
+                        .and_then(|model| model.hlod_source.clone())
+                {
+                    sources.insert(m.model, source);
+                }
+            }
+            running.push(hlod::Merge {
+                cell: key,
+                signature: cell.signature,
+                distance: d,
+                age: 0,
+                result: BackgroundJob::spawn(move || {
+                    let merged =
+                        hlod::merge_cell(&members, |id| sources.get(&id).cloned(), origin, sizes)?;
+                    let color = hlod::mean_color(&merged);
+                    Some((merged, color))
+                }),
+            });
+        }
+        self.hlod.merges = running;
         if active.is_empty() {
             self.hlod_scratch = info;
             return Ok((None, Vec::new()));

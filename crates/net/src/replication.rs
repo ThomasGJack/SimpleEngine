@@ -132,7 +132,12 @@ impl ReplicationRegistry {
         with_transform: bool,
     ) -> SerializedComponents {
         let mut out = SerializedComponents::new();
+        // La capsule d'un joueur ne sert qu'au serveur (deux joueurs ne se bloquent pas).
+        let player = world.get::<crate::Player>(entity).is_some();
         for name in &self.names {
+            if player && name == "Collider3d" {
+                continue;
+            }
             if !with_transform && is_snapshot_component(name) {
                 continue;
             }

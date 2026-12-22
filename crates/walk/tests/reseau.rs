@@ -1,0 +1,247 @@
+//! Marche solide à travers le réseau : ce que le serveur décide et ce que le client prédit
+//! restent la même chose, sur une plateforme mobile comme après une coupure en plein saut.
+
+#![allow(clippy::unwrap_used)]
+
+use std::time::{Duration, Instant};
+
+use bevy_ecs::entity::Entity;
+use glam::Vec3;
+use se_core::Engine;
+use se_ecs::Transform3d;
+use se_net::{
+    BUTTON_WALK_JUMP, ClientOptions, ClientState, LagSettings, MoveInput, NetClient, NetPose,
+    NetServer, Replicated, ReplicationRegistry, ServerConfig,
+};
+use se_physics::{
+    BodyKind, Collider3d, ColliderShape3d, Physics3dConfig, RigidBody3d, install_physics3d,
+    register_physics3d_components,
+};
+use se_walk::{ClientCharacters, ServerCharacters, WalkConfig};
+
+const STEP: Duration = Duration::from_millis(50);
+
+struct Game {
+    server: Engine,
+    net: NetServer,
+    client: Engine,
+    player: NetClient,
+    characters: ClientCharacters,
+    platform: Entity,
+    ticks: u32,
+    /// Tick où la plateforme commence à monter et descendre.
+    lift_from: u32,
+}
+
+impl Game {
+    /// `z` : place de la plateforme sur l'axe qu'elle ne parcourt pas.
+    fn new(z: f32) -> Self {
+        let mut server = Engine::new(20.0).unwrap();
+        install_physics3d(&mut server, Physics3dConfig::default()).unwrap();
+        let solid = |size: Vec3| {
+            Collider3d::new(ColliderShape3d::Box {
+                half_extents: size * 0.5,
+            })
+        };
+        server.world.spawn((
+            Transform3d::from_xyz(0.0, -0.5, 0.0),
+            solid(Vec3::new(60.0, 1.0, 60.0)),
+            Replicated,
+        ));
+        let platform = server
+            .world
+            .spawn((
+                Transform3d::from_xyz(3.0, 0.1, z),
+                RigidBody3d::new(BodyKind::Kinematic),
+                solid(Vec3::new(3.0, 0.2, 3.0)),
+                Replicated,
+            ))
+            .id();
+        let mut replication = ReplicationRegistry::base();
+        for name in ["Collider3d", "RigidBody3d"] {
+            replication.add(name, &server.registry).unwrap();
+        }
+        let config = ServerConfig {
+            bind: [127, 0, 0, 1].into(),
+            port: 0,
+            player_model: Some("models/avatar.glb".into()),
+            character: Some(serde_json::json!({})),
+            ..ServerConfig::default()
+        };
+        let walk = WalkConfig::from_section(config.character.as_ref(), true).unwrap();
+        let mut net = NetServer::bind(&config, replication).unwrap();
+        net.set_walker(Some(Box::new(ServerCharacters::new(walk))));
+        let mut client = Engine::new(20.0).unwrap();
+        register_physics3d_components(&mut client.registry).unwrap();
+        let mut options = ClientOptions::new(net.local_addr().unwrap(), "Ada");
+        options.lag = LagSettings {
+            latency: Duration::from_millis(100),
+            ..LagSettings::default()
+        };
+        let mut player = NetClient::connect(options).unwrap();
+        let characters = ClientCharacters::new();
+        player.set_walker(characters.walker());
+        Self {
+            server,
+            net,
+            client,
+            player,
+            characters,
+            platform,
+            ticks: 0,
+            lift_from: u32::MAX,
+        }
+    }
+
+    /// Un tick du serveur ; la plateforme va et vient à 1,5 m/s et, à partir de
+    /// `lift_from`, monte et descend d'un mètre.
+    fn serve(&mut self) {
+        self.ticks += 1;
+        let t = self.ticks as f32 * 0.05;
+        let lift = self.ticks.saturating_sub(self.lift_from) as f32 * 0.05;
+        let mut at = self
+            .server
+            .world
+            .get_mut::<Transform3d>(self.platform)
+            .unwrap();
+        at.translation.x = 3.0 + 3.0 * (t * 0.5).sin();
+        at.translation.y = 0.1 + 0.5 * (1.0 - lift.cos());
+        self.net.receive(STEP, &mut self.server.world);
+        self.net.apply_inputs(&mut self.server.world, 0.05);
+        self.server.tick();
+        self.net.send(&mut self.server.world, &self.server.registry);
+    }
+
+    /// Une image du client, comme dans le jeu.
+    fn play(&mut self, dt: Duration, input: MoveInput) {
+        let world = &mut self.client.world;
+        self.characters.lend(world, self.player.mirror_entities());
+        self.player.update(dt, input);
+        self.characters.take_back(world);
+        self.player.sync_world(world, &self.client.registry);
+        ClientCharacters::mirror(world);
+    }
+
+    /// Joue `ticks` ticks en temps réel, quatre images par tick. `online = false` : le client
+    /// ne reçoit ni n'envoie rien.
+    fn run(&mut self, ticks: u32, online: bool, mut input: impl FnMut(&Self) -> MoveInput) {
+        for _ in 0..ticks {
+            let begin = Instant::now();
+            self.serve();
+            for k in 1..=4 {
+                if online {
+                    let wanted = input(self);
+                    self.play(STEP / 4, wanted);
+                }
+                let due = begin + STEP * k / 4;
+                std::thread::sleep(due.saturating_duration_since(Instant::now()));
+            }
+        }
+    }
+
+    fn join(&mut self) {
+        for _ in 0..100 {
+            self.run(1, true, |_| MoveInput::default());
+            if self.player.state() == &ClientState::Connected && self.player.stats().snapshots > 20
+            {
+                return;
+            }
+        }
+        panic!("jamais connecté : {:?}", self.player.state());
+    }
+
+    fn at_server(&mut self) -> Vec3 {
+        let entity = self.net.entity_of(self.player.player().unwrap()).unwrap();
+        self.server
+            .world
+            .get::<Transform3d>(entity)
+            .unwrap()
+            .translation
+    }
+
+    fn shown(&self) -> NetPose {
+        self.player
+            .display_pose(self.player.player().unwrap())
+            .unwrap()
+    }
+}
+
+/// La plateforme telle que le client la montre.
+fn platform_pose(g: &Game) -> Option<NetPose> {
+    g.player.entities().iter().find_map(|(id, e)| {
+        let body = e.components.get("RigidBody3d")?;
+        let moving = body.to_string().to_lowercase().contains("kinematic");
+        moving.then(|| g.player.display_pose(*id)).flatten()
+    })
+}
+
+#[test]
+fn une_plateforme_mobile_porte_le_joueur_sans_correction_visible() {
+    let mut game = Game::new(0.0);
+    game.join();
+    // Marche vers la plateforme, monte dessus, puis se laisse porter.
+    let stay = |g: &Game| {
+        let Some(platform) = platform_pose(g) else {
+            return MoveInput::default();
+        };
+        let gap = platform.transform.translation - g.shown().transform.translation;
+        let axis = |d: f32| {
+            if d.abs() < 0.5 { 0 } else { d.signum() as i8 }
+        };
+        MoveInput::new(axis(gap.x), axis(gap.y))
+    };
+    game.run(80, true, stay);
+    // Porté sans toucher à rien pendant que la plateforme monte et descend aussi : à l'écran,
+    // le joueur ne bouge pas par rapport à elle.
+    game.lift_from = game.ticks;
+    let mut previous: Option<Vec3> = None;
+    let (mut slip, mut gap) = (0.0f32, 0.0f32);
+    game.run(140, true, |g| {
+        if let Some(platform) = platform_pose(g) {
+            let local = g.shown().point() - platform.point();
+            if let Some(previous) = previous.replace(local) {
+                slip = slip.max(previous.distance(local));
+            }
+            gap = gap.max((local.z - 0.1).abs());
+        }
+        MoveInput::default()
+    });
+    println!("plateforme : glisse de {slip} m par image, écart au sol {gap} m");
+    assert!(
+        slip < 0.01,
+        "le joueur tremble sur la plateforme : {slip} m"
+    );
+    assert!(gap < 0.02, "le joueur flotte ou s'enfonce : {gap} m");
+    let ridden = game.at_server();
+    let platform = game
+        .server
+        .world
+        .get::<Transform3d>(game.platform)
+        .unwrap()
+        .translation;
+    let gap = ridden - platform;
+    assert!(
+        gap.x.abs() < 1.5 && gap.z.abs() < 1.5 && (gap.y - 0.1).abs() < 0.03,
+        "pas sur la plateforme : {ridden} / {platform}"
+    );
+}
+
+#[test]
+fn une_coupure_en_plein_saut_ne_corrige_rien() {
+    let mut game = Game::new(20.0);
+    game.join();
+    let mut held = 0;
+    game.run(9, true, |_| {
+        held += 1;
+        MoveInput::new(0, 1).with_buttons(if held > 12 { BUTTON_WALK_JUMP } else { 0 })
+    });
+    assert!(game.at_server().y > 0.2, "le joueur devrait être en l'air");
+    // Un peu plus d'une seconde de silence : pour les autres, il retombe.
+    game.run(26, false, |_| MoveInput::default());
+    assert!(game.at_server().y < 0.01, "resté en l'air sans connexion");
+    game.run(30, true, |_| MoveInput::new(0, 1));
+    let stats = game.player.stats();
+    println!("coupure : {stats:?}");
+    assert!(stats.max_correction < 1e-3, "{stats:?}");
+    assert!(game.at_server().y < 0.01);
+}

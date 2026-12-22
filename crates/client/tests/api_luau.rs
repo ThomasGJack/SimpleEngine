@@ -83,9 +83,11 @@ impl Fixture {
         std::fs::create_dir_all(dir.join("scripts")).unwrap();
         std::fs::create_dir_all(dir.join("i18n")).unwrap();
         std::fs::write(dir.join("i18n/fr.json"), r#"{"version": 1, "language": "fr", "name": "Français", "strings": {"score": "Score : {points}"}}"#).unwrap();
-        std::fs::copy(
-            repo().join("examples/quete/assets/input.toml"),
+        let input =
+            std::fs::read_to_string(repo().join("examples/quete/assets/input.toml")).unwrap();
+        std::fs::write(
             dir.join("input.toml"),
+            input + "\n[contexts.menu.actions]\nvalidate = [\"Key:Enter\"]\n",
         )
         .unwrap();
         Self { dir }
