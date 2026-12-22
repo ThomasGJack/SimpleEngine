@@ -31,12 +31,19 @@ pub struct Design {
     /// Vitesse d'usure des pièces : 1 = réelle, 0 = jamais, 100 = cent fois plus vite.
     #[serde(default = "one")]
     pub wear: f32,
+    /// Aéronef : montrer les instruments de bord à son pilote.
+    #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
+    pub instruments: bool,
     /// Pièces.
     pub parts: Vec<Part>,
 }
 
 fn one() -> f32 {
     1.0
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Masse, centre de gravité et inertie d'un ensemble de pièces, réservoirs pleins.
@@ -98,6 +105,7 @@ impl Design {
             family,
             assist: 1.0,
             wear: 1.0,
+            instruments: true,
             parts,
         }
     }
@@ -122,7 +130,7 @@ impl Design {
             })
     }
 
-    /// Fusionne un objet JSON : `assist`, `wear`, et `parts` = `{"nom de pièce": {…}}`. Dans
+    /// Fusionne un objet JSON : `assist`, `wear`, `instruments`, et `parts` = `{"nom de pièce": {…}}`. Dans
     /// une pièce, les réglages s'écrivent directement (`{"moteur": {"power_kw": 200}}`) ;
     /// `null` retire la pièce ; un nom nouveau avec `kind` et `size` l'ajoute.
     ///
@@ -140,6 +148,11 @@ impl Design {
             match key.as_str() {
                 "assist" => next.assist = number()?,
                 "wear" => next.wear = number()?,
+                "instruments" => {
+                    next.instruments = value.as_bool().ok_or_else(|| {
+                        format!("`instruments` : true ou false attendu, reçu {value}")
+                    })?;
+                }
                 "parts" => {
                     let Some(parts) = value.as_object() else {
                         return Err(
@@ -152,7 +165,7 @@ impl Design {
                 }
                 _ => {
                     return Err(format!(
-                        "champ « {key} » inconnu pour un véhicule assemblé ; champs : assist, wear, parts"
+                        "champ « {key} » inconnu pour un véhicule assemblé ; champs : assist, wear, instruments, parts"
                     ));
                 }
             }

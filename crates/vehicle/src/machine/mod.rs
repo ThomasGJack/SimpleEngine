@@ -606,7 +606,7 @@ impl Machine {
     }
 
     /// Panneaux de la voilure, sans l'empennage.
-    fn lifting(&self) -> impl Iterator<Item = &Wing> {
+    pub(crate) fn lifting(&self) -> impl Iterator<Item = &Wing> {
         self.wings()
             .filter(|(at, w)| at.z.abs() < 0.35 * (self.high.z - self.low.z) && w.control < 0.3)
             .map(|(_, w)| w)

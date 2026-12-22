@@ -19,7 +19,7 @@ pub(crate) const FUNCTIONS: Functions = &[
             "create",
             &[(
                 "args",
-                "{text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, position: {number}?, yaw: number?, name: string?}",
+                "{text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, instruments: boolean?, position: {number}?, yaw: number?, name: string?}",
             )],
             "EntityId",
             "Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.",
@@ -63,6 +63,34 @@ pub(crate) const FUNCTIONS: Functions = &[
             "local auto = vehicle.create({ example = \"sportive\", position = { 20, 0, 0 } })\nvehicle.set_part(auto, \"moteur\", { power_kw = 300 })\nvehicle.set_part(auto, \"coffre\", { kind = \"load\", position = { 0, 0.2, 1.4 }, size = { 1, 0.4, 0.6 }, mass = 60 })",
         ),
         set_part,
+    ),
+    (
+        api(
+            "vehicle",
+            "instruments",
+            &[("vehicle", "EntityId")],
+            "{airspeed_kmh: number, ground_speed_kmh: number, altitude_m: number, height_m: number, climb_ms: number, heading_deg: number, pitch_deg: number, bank_deg: number, throttle_percent: number, engine_on: boolean?, rotor_percent: number?, flaps_percent: number?, gear_percent: number?, canopy_percent: number?, stall_kmh: number?, ice_percent: number, energy_percent: number, alerts: {string}}",
+            "Instruments de bord d'un aéronef : vitesse dans l'air, hauteur, montée, assiette, volets, train, rotor et alertes.",
+            "local avion = vehicle.create({ example = \"avion\", position = { 0, 300, 0 } })\nlocal bord = vehicle.instruments(avion)\nlog.info(bord.airspeed_kmh, bord.height_m, table.concat(bord.alerts, \", \"))",
+        ),
+        instruments,
+    ),
+    (
+        api(
+            "vehicle",
+            "drive",
+            &[
+                ("vehicle", "EntityId"),
+                (
+                    "controls",
+                    "{throttle: number?, steer: number?, buttons: {string}?}",
+                ),
+            ],
+            "",
+            "Tient les commandes d'un véhicule sans joueur, jusqu'au prochain appel : throttle et steer valent -1, 0 ou 1 ; boutons d'un aéronef : throttle_up, throttle_down, yaw_left, yaw_right, config (volets, train, parachute), engine.",
+            "local helico = vehicle.create({ example = \"helicoptere\", position = { 0, 60, 0 } })\nvehicle.drive(helico, { throttle = 1, buttons = { \"throttle_up\" } })",
+        ),
+        drive,
     ),
     (
         api(
@@ -192,4 +220,75 @@ fn repair(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Resu
     let (command, repaired) = edit::repair_command(world, a.id("vehicle")?, part)?;
     run(world, registry, command)?;
     json(repaired)
+}
+
+fn instruments(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let id = a.id("vehicle")?;
+    let (built, state) = edit::built_of(world, id)?;
+    let (entity, ..) = vehicle_of(world, id).map_err(|e| e.to_string())?;
+    let ground = se_vehicle::WorldGround::new(world, Some(entity));
+    let read = se_vehicle::Instruments::read(&built, &state, &ground).ok_or_else(|| {
+        format!(
+            "le véhicule {id} est de la famille « {} » : seul un aéronef a ces instruments (vehicle.state pour les autres)",
+            built.family.name()
+        )
+    })?;
+    json(read)
+}
+
+fn drive(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let id = a.id("vehicle")?;
+    let (entity, ..) = vehicle_of(world, id).map_err(|e| e.to_string())?;
+    let empty = Map::new();
+    let wanted = a
+        .value("controls")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
+    let axis = |name: &str| match wanted.get(name).filter(|v| !v.is_null()) {
+        None => Ok(0i8),
+        Some(v) => match v.as_f64() {
+            Some(n) if n == -1.0 => Ok(-1),
+            Some(0.0) => Ok(0),
+            Some(1.0) => Ok(1),
+            _ => Err(format!("« {name} » : -1, 0 ou 1 attendu, reçu {v}")),
+        },
+    };
+    let mut buttons = 0;
+    if let Some(list) = wanted.get("buttons").filter(|v| !v.is_null()) {
+        // Une table Luau vide arrive comme un objet.
+        let empty = list.as_object().is_some_and(Map::is_empty);
+        let names = list.as_array().map(Vec::as_slice).unwrap_or_default();
+        if !empty && !list.is_array() {
+            return Err(format!("« buttons » : liste de noms attendue, reçu {list}"));
+        }
+        for name in names {
+            buttons |= se_vehicle::controls::button_bit(name.as_str().unwrap_or_default())?;
+        }
+    }
+    let controls = se_vehicle::VehicleControls {
+        throttle: axis("throttle")?,
+        steer: axis("steer")?,
+        buttons,
+    };
+    let mut commands = vec![Command::SetComponent {
+        id,
+        name: "VehicleControls".into(),
+        value: json(controls)?,
+    }];
+    // Le script remplace le bot.
+    if world.get::<se_vehicle::VehicleAi>(entity).is_some() {
+        commands.push(Command::RemoveComponent {
+            id,
+            name: "VehicleAi".into(),
+        });
+    }
+    run(
+        world,
+        registry,
+        Command::Batch {
+            label: format!("commandes du véhicule {id}"),
+            commands,
+        },
+    )?;
+    Ok(Value::Null)
 }

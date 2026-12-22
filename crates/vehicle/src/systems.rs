@@ -161,6 +161,7 @@ pub fn vehicle_step_system(world: &mut World) {
     }
     vehicle_collisions(world, dt);
     place_passengers(world);
+    crate::wash::update_washes(world, |_| 0.0);
 }
 
 /// Pose chaque passager (`Seated`) à sa place dans son véhicule ; un passager dont le

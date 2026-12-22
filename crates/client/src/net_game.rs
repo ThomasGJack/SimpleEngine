@@ -984,6 +984,17 @@ impl NetSession {
         }
     }
 
+    /// Phase 169 : instruments de l'aéronef piloté par ce joueur.
+    #[must_use]
+    pub fn flight_labels(&self) -> Vec<se_ecs::UiLabel> {
+        let own = self
+            .vehicles
+            .vehicle()
+            .and_then(|id| self.net.mirror_entity(id));
+        let ground = se_vehicle::WorldGround::new(&self.engine.world, own);
+        self.vehicles.instrument_labels(&ground)
+    }
+
     /// Phase 141 : inventaire, munitions et marque de touche, en bas et au centre de l'écran.
     #[must_use]
     pub fn action_labels(&self) -> Vec<se_ecs::UiLabel> {
@@ -1287,6 +1298,9 @@ impl NetApp {
             ),
             (&[KeyCode::KeyQ][..], se_vehicle::controls::BUTTON_YAW_LEFT),
             (&[KeyCode::KeyE][..], se_vehicle::controls::BUTTON_YAW_RIGHT),
+            // Phase 169 : volets, train ou parachute ; moteur.
+            (&[KeyCode::KeyC][..], se_vehicle::controls::BUTTON_CONFIG),
+            (&[KeyCode::KeyX][..], se_vehicle::controls::BUTTON_ENGINE),
         ] {
             if held(codes) {
                 buttons |= bit;
@@ -1595,6 +1609,7 @@ impl NetApp {
         };
         let mut labels = self.session.city.labels(self.session.player_position_3d());
         labels.extend(self.session.action_labels());
+        labels.extend(self.session.flight_labels());
         if self.session.net.state() != &ClientState::Connected {
             // Connexion en cours, refusée ou perdue : dit à l'écran, pas seulement au titre.
             labels.push(se_ecs::UiLabel {

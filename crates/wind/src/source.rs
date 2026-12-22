@@ -10,6 +10,26 @@ const FAINT: f32 = 0.2;
 /// Longueur du cœur d'un jet rond, en diamètres (Rajaratnam, 1976).
 const CORE: f32 = 6.0;
 
+/// Souffle d'un rotor en vol, pour un tick.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RotorWash {
+    /// Centre du rotor.
+    pub position: Vec3,
+    /// Sens du souffle (unitaire).
+    pub down: Vec3,
+    /// Rayon des pales (m).
+    pub radius: f32,
+    /// Vitesse de l'air sous les pales (m/s), une fois le jet resserré.
+    pub speed: f32,
+}
+
+/// Rotors en vol. Les véhicules la remplissent à chaque tick ; tissus, fumées et objets légers
+/// sentent leur souffle par [`crate::WindField::at`]. Le vent moyen, que lisent les véhicules
+/// prédits par leur conducteur, l'ignore : serveur et client ne placent pas les appareils
+/// voisins au même endroit au même instant.
+#[derive(bevy_ecs::resource::Resource, Debug, Clone, Default, PartialEq)]
+pub struct RotorWashes(pub Vec<RotorWash>);
+
 /// Source placée dans le monde.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Placed {
@@ -48,6 +68,31 @@ impl Placed {
             },
             ground,
         })
+    }
+
+    /// Rotor en vol.
+    pub(crate) fn wash(w: &RotorWash, ground: f32) -> Option<Self> {
+        let usable = w.position.is_finite()
+            && w.down.is_normalized()
+            && w.radius.is_finite()
+            && w.radius > 0.0
+            && w.speed.is_finite()
+            && w.speed > FAINT;
+        usable.then(|| Self {
+            source: WindSource {
+                radius: w.radius,
+                speed: w.speed,
+                ..WindSource::new(WindSourceKind::Rotor)
+            },
+            position: w.position,
+            axis: w.down,
+            ground,
+        })
+    }
+
+    /// `p` est-il assez près pour sentir ce souffle ? Au-delà, il tombe sous 5 %.
+    pub(crate) fn is_near(&self, p: Vec3) -> bool {
+        (p - self.position).length_squared() < (20.0 * self.source.radius).powi(2)
     }
 
     /// Un mur entre la source et le point arrête-t-il ce souffle ?

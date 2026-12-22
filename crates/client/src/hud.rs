@@ -27,6 +27,9 @@ pub fn visible_labels(engine: &mut Engine) -> Vec<PlacedLabel> {
         .filter_map(|e| engine.world.get::<UiLabel>(e).cloned())
         .filter(|l| l.visible && !l.text.is_empty())
         .collect();
+    let mut labels = labels;
+    // Phase 169 : tableau de bord de l'aéronef piloté ici.
+    labels.extend(se_vehicle::instruments::local_labels(&mut engine.world));
     if labels.is_empty() {
         return Vec::new();
     }

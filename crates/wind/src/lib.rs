@@ -38,4 +38,5 @@ pub use flow::FlowLimits;
 pub use patch::WindPatch;
 pub use profile::{gust_factor, height_factor};
 pub use sound::{WindSound, leaves_near};
+pub use source::{RotorWash, RotorWashes};
 pub use system::{WindConfig, WindReport, install_wind, refresh_field, wind_step};
