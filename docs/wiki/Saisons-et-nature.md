@@ -104,6 +104,5 @@ Seules les zones proches d'un joueur sont calculées chaque jour. Les autres rat
 - Si une journée de saison dure moins d'une minute, donc une année de moins de six heures, la météo visible reste claire. Les plantes reçoivent quand même leur pluie.
 - La course du soleil garde sa propre vitesse, réglée par `set_time_of_day`.
 - Les arbres posés avec `vegetation_scatter` ou `ScatterField` sont un décor et ne poussent pas.
-- La fonte des neiges ne gonfle pas encore les rivières.
 
 **Suite :** [Eau et liquides](Eau-et-liquides) · [Monde et génération](Monde-et-generation) · [API Luau](API-Luau)
