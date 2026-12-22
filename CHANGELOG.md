@@ -55,6 +55,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Phase 135 — événements et minuteries des scripts.** Un script réagit au lieu de tout surveiller à chaque tick : `on_enter` / `on_exit` (nouveau composant `Zone`), `on_contact` / `on_contact_end` (2D et 3D), `on_click`, `on_player_join` / `on_player_leave`, et `on_start(self)` pour les scripts d'entité. Attente avec `timer.after` et `timer.every`, messages entre scripts avec `message.on`, `send` et `broadcast`, `entity.patch` pour ne changer que quelques champs. Abonnements et minuteries sont dans l'ECS (composant `ScriptState`) : ils continuent après un rechargement et se sauvegardent avec la scène. Une porte automatique tient en 9 lignes (`assets/scripts/porte_auto.luau`). Outils MCP `script_events` (qui attend quoi) et `send_script_event` (provoquer un événement pour essayer).
 
 ### Modifié
+- CI : après la fusion d'un lot, les tests ne sont plus refaits sur `main` si son contenu est exactement celui que la CI de la PR vient de réussir.
 - **Ordre des systèmes garanti (phase 112).** Les systèmes du tick tournent dans l'ordre où ils sont installés, commandes comprises. Avant, deux étapes sans lien explicite pouvaient passer dans un autre ordre selon les systèmes présents.
 - Un mur fixe (collider en boîte) étouffe maintenant le son sans `AudioOccluder`, et un lieu sans `ReverbZone` a la réverbération de ses murs.
 - Les PNJ entendent aussi les sons posés sur les bus `radio` et ceux du projet ; musique, interface, voix et ambiance restent pour le joueur seul.
