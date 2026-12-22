@@ -134,7 +134,8 @@ impl ShelfGains {
         let mut damping = 1e-3_f32;
         for _ in 0..14 {
             let error: f32 = miss.iter().map(|m| m * m).sum();
-            if error < 1e-10 {
+            // Écart moyen de quelques millièmes de décibel : inaudible, on s'arrête.
+            if error < 1e-6 {
                 break;
             }
             let mut rows = [[0.0_f32; BANDS + 1]; BANDS];
@@ -153,9 +154,13 @@ impl ShelfGains {
                 (x[k] + step[k]).clamp(-limit, limit)
             });
             let (next_miss, next_slopes) = residual(&next, &goal, &tangent, rate);
-            if next_miss.iter().map(|m| m * m).sum::<f32>() < error {
+            let next_error = next_miss.iter().map(|m| m * m).sum::<f32>();
+            if next_error < error {
                 (x, miss, slopes) = (next, next_miss, next_slopes);
                 damping *= 0.1;
+                if next_error > error * 0.98 {
+                    break;
+                }
             } else {
                 damping *= 10.0;
             }
@@ -216,14 +221,20 @@ fn solve(mut m: [[f32; BANDS + 1]; BANDS]) -> Option<Bands> {
 pub(crate) struct ShelfBank {
     current: ShelfGains,
     poles: [f32; BANDS - 1],
-    memory: [f32; BANDS - 1],
+    memory: [f32; LANES],
+    /// Échantillons en cours entre deux plateaux.
+    line: [f32; LANES],
 }
+
+/// Plateaux calculés ensemble : le dernier ne fait que passer le son.
+const LANES: usize = BANDS;
 
 impl ShelfBank {
     /// Part directement des réglages donnés, mémoires vides.
     pub(crate) fn reset(&mut self, gains: ShelfGains, rate: f32) {
         self.current = gains;
-        self.memory = [0.0; BANDS - 1];
+        self.memory = [0.0; LANES];
+        self.line = [0.0; LANES];
         self.update_poles(rate);
     }
 
@@ -275,25 +286,30 @@ impl ShelfBank {
             gain += step;
             *s *= gain;
         }
-        for i in 0..BANDS - 1 {
-            let r = self.current.ratios[i];
-            let m = &mut self.memory[i];
-            if r == 1.0 {
-                *m = samples.last().copied().unwrap_or(*m);
-                continue;
+        let mut poles = [0.0; LANES];
+        poles[..BANDS - 1].copy_from_slice(&self.poles);
+        let mut ratios = [1.0; LANES];
+        ratios[..BANDS - 1].copy_from_slice(&self.current.ratios);
+        let (mut memory, mut line) = (self.memory, self.line);
+        // Travail à la chaîne : chaque plateau traite l'échantillon que le précédent a sorti au
+        // tour d'avant. Tous avancent ainsi ensemble, en instructions vectorielles, pour un
+        // retard fixe de 0,15 ms.
+        for s in samples.iter_mut() {
+            let out = line[BANDS - 1];
+            line.copy_within(0..LANES - 1, 1);
+            line[0] = *s;
+            for i in 0..LANES {
+                let v = (line[i] - memory[i]) * poles[i];
+                let low = v + memory[i];
+                memory[i] = low + v;
+                line[i] = low + ratios[i] * (line[i] - low);
             }
-            let g = self.poles[i];
-            for s in samples.iter_mut() {
-                let v = (*s - *m) * g;
-                let low = v + *m;
-                *m = low + v;
-                *s = low + r * (*s - low);
-            }
-            // Évite les nombres dénormalisés, très lents, dans les queues.
-            if m.abs() < 1e-20 {
-                *m = 0.0;
-            }
+            *s = out;
         }
+        // Évite les nombres dénormalisés, très lents, dans les queues.
+        let calm = |m: f32| if m.abs() < 1e-20 { 0.0 } else { m };
+        self.memory = memory.map(calm);
+        self.line = line.map(calm);
     }
 }
 

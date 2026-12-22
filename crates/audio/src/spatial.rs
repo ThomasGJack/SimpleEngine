@@ -64,8 +64,8 @@ const DETOURS_PER_UPDATE: usize = 6;
 /// Déplacement à partir duquel un passage est à revoir (m).
 const DETOUR_MOVE: f32 = 0.25;
 /// Sources les plus proches qui ont droit à leurs premiers échos.
-const ECHO_SOURCES: usize = 8;
-const ECHOES: usize = 6;
+const ECHO_SOURCES: usize = 4;
+const ECHOES: usize = 4;
 /// La pièce est mesurée de nouveau après ce déplacement (m), au plus à cet intervalle (s).
 const ROOM_MOVE: f32 = 0.5;
 const ROOM_SECS: f32 = 0.2;

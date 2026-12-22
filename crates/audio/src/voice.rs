@@ -31,6 +31,8 @@ const SLIDE_SECS: f32 = 0.025;
 const FOLLOW: f32 = 60.0;
 /// Au plus, une source approche ou s'éloigne à cette part de la vitesse du son.
 const MAX_CLOSING: f32 = 0.95;
+/// Quand la tête tourne, les filtres glissent par pas de tant d'échantillons (0,3 ms).
+const TURN_STEP: usize = 16;
 /// Mémoire de l'écart entre les oreilles : 192 kHz compris.
 const EAR_HISTORY: usize = 192;
 
@@ -317,16 +319,19 @@ fn hermite(before: f32, a: f32, b: f32, after: f32, t: f32) -> f32 {
 }
 
 fn dot(a: &[f32], b: &[f32]) -> f32 {
-    // Par paquets de huit : le compilateur en fait des instructions vectorielles.
-    let mut sums = [0.0_f32; 8];
-    let ((chunks_a, rest_a), (chunks_b, rest_b)) = (a.as_chunks::<8>(), b.as_chunks::<8>());
+    // Par paquets de seize : le compilateur en fait des instructions vectorielles, et assez de
+    // sommes séparées pour ne pas attendre la précédente.
+    let mut sums = [0.0_f32; 16];
+    let ((chunks_a, rest_a), (chunks_b, rest_b)) = (a.as_chunks::<16>(), b.as_chunks::<16>());
     for (x, y) in chunks_a.iter().zip(chunks_b) {
-        for i in 0..8 {
+        for i in 0..16 {
             sums[i] += x[i] * y[i];
         }
     }
     let rest: f32 = rest_a.iter().zip(rest_b).map(|(x, y)| x * y).sum();
-    sums.iter().sum::<f32>() + rest
+    let half: [f32; 8] = std::array::from_fn(|i| sums[i] + sums[i + 8]);
+    let quarter: [f32; 4] = std::array::from_fn(|i| half[i] + half[i + 4]);
+    (quarter[0] + quarter[2]) + (quarter[1] + quarter[3]) + rest
 }
 
 impl VoiceEffect {
@@ -502,31 +507,28 @@ impl VoiceEffect {
                 );
                 let hist = taps - 1;
                 self.ear_in[..hist].copy_from_slice(&path.convolved[ear][..hist]);
-                for i in 0..n {
-                    let t = (i + 1) as f32 / n as f32;
-                    let back = d0 + (d1 - d0) * t;
-                    let at = (EAR_HISTORY + i) as f32 - back;
-                    self.ear_in[hist + i] = read_window(&self.ear_line[..EAR_HISTORY + n], at);
-                }
-                for i in 0..n {
-                    // `ear_in` va du plus ancien au plus récent, les filtres sont retournés.
-                    let window = &self.ear_in[i..i + taps];
-                    let new = if turned {
-                        dot(window, &self.next_ears.taps[ear][..taps])
+                read_shifted(&self.ear_line, &mut self.ear_in[hist..hist + n], (d0, d1));
+                let mut mixed = [0.0; MAX_TAPS];
+                for (k, frames) in out.chunks_mut(TURN_STEP).enumerate() {
+                    let first = k * TURN_STEP;
+                    let (old, new) = (&path.ears.taps[ear], &self.next_ears.taps[ear]);
+                    let filter = if turned {
+                        let t = (first + frames.len()) as f32 / n as f32;
+                        for ((m, a), b) in mixed.iter_mut().zip(old).zip(new).take(taps) {
+                            *m = a + (b - a) * t;
+                        }
+                        &mixed[..taps]
                     } else {
-                        dot(window, &path.ears.taps[ear][..taps])
+                        &old[..taps]
                     };
-                    let y = if turned {
-                        let t = (i + 1) as f32 / n as f32;
-                        let old = dot(window, &path.ears.taps[ear][..taps]);
-                        old + (new - old) * t
-                    } else {
-                        new
-                    };
-                    if ear == 0 {
-                        out[i].left += y;
-                    } else {
-                        out[i].right += y;
+                    for (i, frame) in frames.iter_mut().enumerate() {
+                        // `ear_in` va du plus ancien au plus récent, les filtres sont retournés.
+                        let y = dot(&self.ear_in[first + i..first + i + taps], filter);
+                        if ear == 0 {
+                            frame.left += y;
+                        } else {
+                            frame.right += y;
+                        }
                     }
                 }
                 path.convolved[ear][..hist].copy_from_slice(&self.ear_in[n..n + hist]);
@@ -541,18 +543,32 @@ impl VoiceEffect {
     }
 }
 
-/// Lecture entre deux échantillons d'un tableau rangé du plus ancien au plus récent.
+/// Lit `line` (du plus ancien au plus récent) pour remplir `out` avec un retard qui glisse de
+/// `delays.0` à `delays.1` échantillons ; `out[0]` sans retard serait `line[EAR_HISTORY]`.
 #[allow(
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss
 )]
-fn read_window(line: &[f32], at: f32) -> f32 {
-    let i = (at as usize).clamp(1, line.len() - 1);
-    let t = at - i as f32;
-    let next = line.get(i + 1).copied().unwrap_or(line[i]);
-    let after = line.get(i + 2).copied().unwrap_or(next);
-    hermite(line[i - 1], line[i], next, after, t)
+fn read_shifted(line: &[f32], out: &mut [f32], delays: (f32, f32)) {
+    let step = (delays.1 - delays.0) / out.len().max(1) as f32;
+    let from = (EAR_HISTORY as f32 - delays.0).max(1.0);
+    for (k, chunk) in out.chunks_mut(TURN_STEP).enumerate() {
+        // Une seule case de départ par petit paquet : la part entre deux échantillons déborde
+        // au plus d'un centième, la courbe la suit.
+        let first = (k * TURN_STEP) as f32;
+        let at = from + first * (1.0 - step);
+        let whole = at as usize;
+        let start = at - whole as f32;
+        let end = whole + chunk.len() + 1;
+        let Some(window) = line.get(whole - 1..=end) else {
+            continue;
+        };
+        for (i, (o, w)) in chunk.iter_mut().zip(window.windows(4)).enumerate() {
+            let t = start - step * (i + 1) as f32;
+            *o = hermite(w[0], w[1], w[2], w[3], t);
+        }
+    }
 }
 
 impl Effect for VoiceEffect {
