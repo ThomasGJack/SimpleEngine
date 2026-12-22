@@ -44,7 +44,8 @@ pub use check::{
 };
 pub use components::{
     AudioEmitter, AudioListener, AudioOccluder, MusicTrigger, OCCLUDER_MATERIALS, ReverbZone,
-    collect_acoustics, entity_pose, find_listener, register_audio_components,
+    collect_acoustics, collect_acoustics_from, entity_pose, entity_pose_from, find_listener,
+    local_listener, register_audio_components,
 };
 pub use engine::{
     AudioEngine, AudioOutput, BusLevel, DEFAULT_MAX_REAL_VOICES, MixLevels, VoiceId, VoiceStats,

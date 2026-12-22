@@ -6,7 +6,7 @@ use client::view::{SceneTextures, collect_sprites, load_image};
 use client::view3d::{SceneModels, has_3d};
 use client::view3d_texture::{ModelBox, TextureTarget, render_texture};
 use egui::{Pos2, Rect, Vec2 as EVec2};
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use se_command::EntityId;
 use se_core::Engine;
 use se_render::{
@@ -63,6 +63,9 @@ pub struct Viewport {
     pub is_3d: bool,
     /// Caméra libre de la vue 3D ; `None` : reprise de la caméra de la scène.
     pub orbit: Option<Orbit>,
+    /// Phase 113 : point du monde d'où sont mesurés la caméra et les modèles de la dernière
+    /// image 3D.
+    pub origin: DVec3,
     /// Caméra de la dernière image 3D.
     pub camera3d: Camera3d,
     /// Modèles de la dernière image 3D (sélection à la souris).
@@ -91,6 +94,7 @@ impl Viewport {
             three: None,
             is_3d: false,
             orbit: None,
+            origin: DVec3::ZERO,
             camera3d: Camera3d::default(),
             last_models: Vec::new(),
         }
@@ -115,6 +119,7 @@ impl Viewport {
         next.generation = self.generation + 1;
         next.camera = self.camera;
         next.camera3d = self.camera3d;
+        next.origin = self.origin;
         next.orbit = self.orbit.take();
         *self = next;
     }
@@ -293,6 +298,7 @@ impl Viewport {
         }
         let alpha = engine.alpha();
         let orbit = &mut self.orbit;
+        let eye = orbit.as_ref().filter(|_| !game_camera).map(Orbit::eye);
         let drawn = render_texture(
             TextureTarget {
                 gpu,
@@ -306,10 +312,14 @@ impl Viewport {
             alpha,
             &mut three.models,
             dt,
-            |scene| {
-                let free = orbit.get_or_insert_with(|| Orbit::from_camera(&scene));
-                if game_camera { scene } else { free.camera() }
-            },
+            (eye, |scene: Camera3d, origin| {
+                let free = orbit.get_or_insert_with(|| Orbit::from_camera(&scene, origin));
+                if game_camera {
+                    scene
+                } else {
+                    free.camera(origin)
+                }
+            }),
         )
         .map_err(|e| format!("{e:#}"))?;
         let labels = visible_labels(engine);
@@ -342,6 +352,7 @@ impl Viewport {
             timer.after_submit();
         }
         self.camera3d = drawn.camera;
+        self.origin = drawn.origin;
         self.last_models = drawn
             .boxes
             .into_iter()
@@ -392,7 +403,7 @@ impl Viewport {
             bounds = Some((min.min(corner), max.max(corner)));
         }
         if let (Some((min, max)), Some(orbit)) = (bounds, &mut self.orbit) {
-            orbit.frame(min, max);
+            orbit.frame(min, max, self.origin);
         }
     }
 

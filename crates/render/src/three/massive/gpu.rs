@@ -1,7 +1,7 @@
 //! Partie GPU de la géométrie massive : réservoir d'occurrences, culling compute, dessin
 //! indirect par niveau, pré-rendu des imposteurs.
 
-use glam::{Mat4, Vec2, Vec3, Vec4};
+use glam::{DVec3, Mat4, Vec2, Vec3, Vec4};
 use wgpu::util::DeviceExt;
 
 use super::{
@@ -102,7 +102,9 @@ struct Field {
     draw_groups: [wgpu::BindGroup; 3],
     atlas_group: wgpu::BindGroup,
     _atlas: [wgpu::Texture; 2],
-    _field_uniforms: [wgpu::Buffer; 3],
+    field_uniforms: [wgpu::Buffer; 3],
+    /// Phase 113 : du repère du champ à celui de l'image (X, Z), déjà écrit sur le GPU.
+    shift: Vec3,
     _visible: wgpu::Buffer,
 }
 
@@ -568,7 +570,7 @@ impl MassiveRenderer {
                     ],
                     axis: [axis.x, 0.0, axis.z, 0.0],
                 }),
-                usage: wgpu::BufferUsages::UNIFORM,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             })
         });
         let draw_groups = [0, 1, 2].map(|level: usize| {
@@ -642,7 +644,8 @@ impl MassiveRenderer {
                 draw_groups,
                 atlas_group,
                 _atlas: atlas,
-                _field_uniforms: field_uniforms,
+                field_uniforms,
+                shift: Vec3::ZERO,
                 _visible: visible,
             },
         ));
@@ -813,7 +816,8 @@ impl MassiveRenderer {
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        (camera, aspect): (&Camera3d, f32),
+        // Vue, et origine de l'image (phase 113).
+        (camera, aspect, origin): (&Camera3d, f32, DVec3),
         light: &DirectionalLight,
         foliage: Option<crate::FoliageParams>,
         continuous: bool,
@@ -837,9 +841,24 @@ impl MassiveRenderer {
         };
         gpu.queue
             .write_buffer(&self.scene_buffer, 0, bytemuck::bytes_of(&scene));
-        let planes = frustum_planes(view_proj);
-        let cam2 = Vec2::new(camera.position.x, camera.position.z);
+        let world_planes = frustum_planes(view_proj);
         for (_, field) in &mut self.fields {
+            // Tri et streaming dans le repère du champ, dessin dans celui de l'image.
+            let shift = (field.settings.origin - origin).as_vec3().with_y(0.0);
+            let (planes, eye) = if shift == Vec3::ZERO {
+                (world_planes, camera.position)
+            } else {
+                let seen = view_proj * Mat4::from_translation(shift);
+                (frustum_planes(seen), camera.position - shift)
+            };
+            if shift != field.shift {
+                for uniform in &field.field_uniforms {
+                    gpu.queue
+                        .write_buffer(uniform, 8, bytemuck::cast_slice(&[shift.x, shift.z]));
+                }
+                field.shift = shift;
+            }
+            let cam2 = Vec2::new(eye.x, eye.z);
             let draw = field.settings.draw_distance.min(camera.far);
             let (uploads, changed) = field.grid.update(
                 cam2,
@@ -872,7 +891,7 @@ impl MassiveRenderer {
             let capacity = (field.page_count as usize * PAGE_SIZE).max(PAGE_SIZE) as u32;
             let uniform = CullUniform {
                 planes,
-                camera: camera.position.extend(1.0).to_array(),
+                camera: eye.extend(1.0).to_array(),
                 lod: [lod1, impostor, draw, field.radius],
                 center: field
                     .chain_center

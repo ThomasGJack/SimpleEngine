@@ -8,11 +8,12 @@ use std::path::Path;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
+use glam::DVec3;
 use serde::Serialize;
 
 use crate::acoustics::{Hearing, Listener, Source};
 use crate::components::{
-    AudioEmitter, MusicTrigger, collect_acoustics, entity_pose, find_listener,
+    AudioEmitter, MusicTrigger, collect_acoustics_from, entity_pose_from, local_listener,
 };
 use crate::mixer::MixDirector;
 use crate::music::{MUSIC_CONFIG_FILE, MusicChange, MusicConfig, MusicDirector};
@@ -97,11 +98,11 @@ pub fn load_music_director(world: &mut World, assets: &Path) -> Result<bool, Aud
     Ok(true)
 }
 
-/// Déclencheurs de musique proches de l'auditeur + avance du chef d'orchestre.
+/// Déclencheurs de musique proches de l'auditeur (`listener`, dans le monde) + avance du chef d'orchestre.
 /// Ne touche pas au moteur audio : utilisable sur le serveur et dans les tests.
 pub fn drive_music(
     world: &mut World,
-    listener: &Listener,
+    listener: DVec3,
     dt: f32,
     warnings: &mut Vec<String>,
 ) -> Option<MusicChange> {
@@ -115,8 +116,8 @@ pub fn drive_music(
             continue;
         };
         has_triggers = true;
-        if let Some((pos, _)) = entity_pose(&e)
-            && pos.distance(listener.position) <= trigger.radius
+        if let Some((pos, _)) = entity_pose_from(&e, listener)
+            && pos.length() <= trigger.radius
         {
             fired.insert(trigger.state.clone());
         }
@@ -136,13 +137,13 @@ pub fn drive_music(
 /// Ce que l'auditeur du monde entend de chaque émetteur actif (sans carte son).
 #[must_use]
 pub fn hear_all(world: &World) -> Vec<(Entity, Hearing)> {
-    let listener = find_listener(world);
-    let (acoustics, _) = collect_acoustics(world);
+    let (origin, listener) = local_listener(world);
+    let (acoustics, _) = collect_acoustics_from(world, origin);
     world
         .iter_entities()
         .filter_map(|e| {
             let emitter = e.get::<AudioEmitter>()?;
-            let (pos, _) = entity_pose(&e)?;
+            let (pos, _) = entity_pose_from(&e, origin)?;
             Some((
                 e.id(),
                 acoustics.hear(&listener, &emitter_source(emitter, pos)),
@@ -173,14 +174,16 @@ impl SpatialAudio {
         assets: &Path,
         dt: f32,
     ) -> SpatialReport {
-        let listener = find_listener(world);
-        let (acoustics, mut warnings) = collect_acoustics(world);
+        let (origin, listener) = local_listener(world);
+        let (acoustics, mut warnings) = collect_acoustics_from(world, origin);
         let ambience = acoustics.ambience(listener.position);
         engine.set_ambience(ambience.reverb);
 
         let mut wanted = BTreeMap::new();
         for e in world.iter_entities() {
-            let (Some(emitter), Some((pos, _))) = (e.get::<AudioEmitter>(), entity_pose(&e)) else {
+            let (Some(emitter), Some((pos, _))) =
+                (e.get::<AudioEmitter>(), entity_pose_from(&e, origin))
+            else {
                 continue;
             };
             if !emitter.playing {
@@ -262,7 +265,7 @@ impl SpatialAudio {
         // Phase 102 : seules les voix les plus audibles sont réellement mixées.
         engine.rebalance(dt);
 
-        let music_change = drive_music(world, &listener, dt, &mut warnings);
+        let music_change = drive_music(world, origin, dt, &mut warnings);
         if let Some(change) = &music_change {
             let path =
                 (!change.track.is_empty()).then(|| se_core::asset_path(assets, &change.track));

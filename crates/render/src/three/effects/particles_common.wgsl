@@ -16,7 +16,7 @@ struct Emitter {
     color_end: vec4<f32>,
     // premier emplacement à remplir, nombre à émettre, capacité, graine.
     spawn: vec4<u32>,
-    // dt, temps.
+    // dt, temps ; zw : déplacement de l'origine de l'image depuis le dernier pas (X, Z).
     time: vec4<f32>,
     // Phase 123 — rebond, frottement, nombre d'obstacles, 1 si les particules touchent le décor.
     contact: vec4<f32>,

@@ -532,6 +532,11 @@ impl HybridTracer {
         self.path_state.map_or(0, |(_, n)| n)
     }
 
+    /// Phase 113 : l'origine de l'image s'est déplacée de `delta`.
+    pub(crate) fn move_origin(&mut self, delta: glam::DVec3) {
+        crate::three::post::move_view(&mut self.prev_view_proj, delta);
+    }
+
     /// Oublie l'historique (effets coupés : la prochaine activation repart de zéro).
     pub(crate) fn idle(&mut self) {
         self.prev_view_proj = None;

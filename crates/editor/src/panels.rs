@@ -1880,7 +1880,7 @@ impl Viewer<'_> {
             let is_3d = self.viewport.is_3d;
             let at = if is_3d {
                 // Posé sur le sol de la vue (un cube fait 1 m de haut).
-                let target = self.viewport.orbit.unwrap_or_default().target;
+                let target = self.viewport.orbit.unwrap_or_default().target.as_vec3();
                 glam::Vec3::new(target.x, target.y.max(0.5), target.z)
             } else {
                 self.viewport.camera.position.extend(0.0)

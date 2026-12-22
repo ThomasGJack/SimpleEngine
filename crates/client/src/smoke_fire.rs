@@ -135,6 +135,7 @@ pub(crate) fn gather_solids(
     if zones.is_empty() {
         return (Vec::new(), Vec::new());
     }
+    let origin = scene.origin;
     // Un objet qui contient la source (bûches, bidon, voiture en feu) ne l'étouffe pas.
     let useful = |o: &Obstacle| {
         zones
@@ -154,6 +155,7 @@ pub(crate) fn gather_solids(
         if collider.sensor {
             continue;
         }
+        let transform = transform.seen_from(origin);
         let scale = transform.scale.abs();
         let rotation = transform.quat();
         let center = transform.translation + rotation * (collider.offset * scale);
@@ -190,7 +192,7 @@ pub(crate) fn gather_solids(
     }
     let grounds = world
         .get_resource::<se_terrain::TerrainSolids>()
-        .map(|terrain| ground_patches(terrain, &zones))
+        .map(|terrain| ground_patches(terrain, &zones, origin.as_vec3()))
         .unwrap_or_default();
     (obstacles, grounds)
 }
@@ -260,7 +262,12 @@ fn shape_obstacles(
     }
 }
 
-fn ground_patches(terrain: &se_terrain::TerrainSolids, zones: &[Zone]) -> Vec<GroundPatch> {
+/// Sol sous les effets ; `origin` : place dans le monde du point d'où sont mesurées les zones.
+fn ground_patches(
+    terrain: &se_terrain::TerrainSolids,
+    zones: &[Zone],
+    origin: Vec3,
+) -> Vec<GroundPatch> {
     let mut out: Vec<GroundPatch> = Vec::new();
     for (key, center, radius) in zones {
         if out.iter().any(|g| g.key == *key) {
@@ -275,7 +282,7 @@ fn ground_patches(terrain: &se_terrain::TerrainSolids, zones: &[Zone]) -> Vec<Gr
             .map(|i| {
                 let x = corner[0] + (i % GROUND_PATCH_SIDE) as f32 * spacing;
                 let z = corner[1] + (i / GROUND_PATCH_SIDE) as f32 * spacing;
-                let height = terrain.ground_below(x, above, z);
+                let height = terrain.ground_below(x + origin.x, above, z + origin.z);
                 found |= height.is_some();
                 height.unwrap_or(-1.0e6)
             })

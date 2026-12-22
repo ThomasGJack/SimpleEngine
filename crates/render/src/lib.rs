@@ -77,7 +77,7 @@ pub use three::{
     AIR_HEAT_CAPACITY, ENGINE_PER_LUX, FUEL_HEAT, GROUND_PATCH_SIDE, GasState, GroundPatch,
     MAX_EFFECT_OBSTACLES, MAX_VOLUMES, Obstacle, ObstacleShape, ParticleReport, VOLUME_STEP,
     VolumeGrid, VolumeParams, VolumeRenderer, VolumeReport, VolumeSystem, black_body_luminance,
-    fireball, flame_height, plume_velocity,
+    fireball, flame_height, plume_velocity, render_origin,
 };
 pub use three::{
     AnimChannel, AnimProperty, AnimationClip, AnimationPose, AntiAliasing, BUILTIN_MODELS, Bloom,
@@ -87,13 +87,13 @@ pub use three::{
     LodVertex, MAX_CASCADES, MAX_GI_PROBES, MAX_MORPH_TARGETS, MAX_POINT_LIGHTS,
     MAX_SHADOWED_POINT_LIGHTS, MAX_SURFACE_LAYERS, MAX_TANK_LAYERS, MassiveRenderer, MassiveStats,
     MaterialData, MaterialOverride, MeshData, ModelData, ModelId, ModelInstance, MorphTarget,
-    MotionBlur, Mover, NatureRenderer, NodeData, NprStyle, ParticleParams, ParticleSystem,
-    PointLight, PostSettings, ProbeGrid, Quality, RayTracingSettings, RayTracingStats,
-    ReflectionProbe, Reflections, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings,
-    ShaderId, ShadingModel, ShadowFilter, Shadows, SimpleEffect, Skeleton, SkinData, SkinVertex,
-    Sky, Ssao, Ssr, StereoEye, StyleMode, StyleSettings, SurfaceLayer, SurfaceLayerKind,
-    SurfaceLayerMask, SurfacePattern, TankLayer, TankSurface, Tonemap, Vertex3d, Vignette,
-    WaterSurface, sky_radiance_cpu, sun_transmittance,
+    MotionBlur, Mover, NatureRenderer, NodeData, NprStyle, ORIGIN_REACH, ORIGIN_STEP,
+    ParticleParams, ParticleSystem, PointLight, PostSettings, ProbeGrid, Quality,
+    RayTracingSettings, RayTracingStats, ReflectionProbe, Reflections, Renderer3d, SHADOW_MAP_SIZE,
+    ScatterInstance, ScatterSettings, ShaderId, ShadingModel, ShadowFilter, Shadows, SimpleEffect,
+    Skeleton, SkinData, SkinVertex, Sky, Ssao, Ssr, StereoEye, StyleMode, StyleSettings,
+    SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern, TankLayer, TankSurface,
+    Tonemap, Vertex3d, Vignette, WaterSurface, sky_radiance_cpu, sun_transmittance,
 };
 pub use three::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,

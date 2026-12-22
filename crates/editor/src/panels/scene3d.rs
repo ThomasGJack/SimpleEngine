@@ -134,11 +134,10 @@ impl Viewer<'_> {
                         let mut normal = camera.position - camera.target;
                         normal.y = 0.0;
                         if let Some(p) = on_plane(ray, drag.grab, normal.normalize_or(Vec3::Z)) {
-                            t.translation.y += p.y - drag.grab.y;
+                            t.translate(Vec3::Y * (p.y - drag.grab.y));
                         }
                     } else if let Some(p) = on_plane(ray, drag.grab, Vec3::Y) {
-                        t.translation.x += p.x - drag.grab.x;
-                        t.translation.z += p.z - drag.grab.z;
+                        t.translate((p - drag.grab).with_y(0.0));
                     }
                 }
                 GizmoTool::Rotate => {

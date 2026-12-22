@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use bevy_ecs::entity::Entity;
-use glam::{Mat4, Vec3};
+use glam::{DVec3, Mat4, Vec3};
 use se_character::Cloth;
 use se_cloth::{Capsule, ClothModel, ClothParams, GpuCloth, NedoWeights, SolverKind};
 use se_render::{GpuContext, ModelData, ModelId, Renderer3d, SkinVertex};
@@ -33,6 +33,9 @@ const BODY_CAPSULES: [(&str, Option<&str>, f32); 9] = [
     ("tibia.G", None, 0.06),
     ("tibia.D", None, 0.06),
 ];
+
+/// Distance (m) entre un vêtement et l'origine de son calcul au-delà de laquelle il en change.
+const CLOTH_REACH: f32 = 4096.0;
 
 struct Pin {
     rest: Vec3,
@@ -56,6 +59,8 @@ struct ClothState {
     /// Points de départ des os dans le repère de liaison.
     heads: Vec<Vec3>,
     placed: bool,
+    /// Phase 113 : point du monde d'où sont mesurées les positions du tissu.
+    anchor: DVec3,
     last_capsules: Vec<Capsule>,
 }
 
@@ -250,13 +255,15 @@ impl ClothSystem {
             bones,
             heads,
             placed: false,
+            anchor: DVec3::ZERO,
             last_capsules: Vec::new(),
         })
     }
 
     /// Simule les vêtements des personnages de l'image (après `Scene3d::apply_animations`,
     /// qui a calculé leurs palettes d'os) et remplace leur instance par le tissu simulé.
-    /// `dt` : temps écoulé depuis l'image précédente (s).
+    /// `origin` : point du monde d'où sont mesurées les instances ; `dt` : temps écoulé depuis
+    /// l'image précédente (s).
     pub fn simulate(
         &mut self,
         gpu: &GpuContext,
@@ -264,7 +271,7 @@ impl ClothSystem {
         slots: &[CharacterSlot],
         instances: &mut [se_render::ModelInstance],
         palette: &[Mat4],
-        dt: f32,
+        (origin, dt): (DVec3, f32),
     ) {
         let mut seen = Vec::new();
         let owner = std::ptr::from_ref::<Renderer3d>(renderer) as usize;
@@ -315,7 +322,16 @@ impl ClothSystem {
             let Some(pose) = palette.get(start as usize..(start + count) as usize) else {
                 continue;
             };
-            let world = instance.transform;
+            // Le tissu garde son propre repère quand l'origine de l'image se déplace.
+            let mut world = instance.transform;
+            let offset = (origin - state.anchor).as_vec3();
+            let place = world.w_axis.truncate() + offset;
+            if !state.placed || place.with_y(0.0).length() > CLOTH_REACH {
+                state.placed = false;
+                state.anchor = origin;
+            } else {
+                world.w_axis = place.extend(1.0);
+            }
             let pins: Vec<Vec3> = state
                 .pins
                 .iter()
@@ -374,7 +390,7 @@ impl ClothSystem {
             state.cloth.step(gpu, substeps, &pins, &capsules);
             state.last_capsules = capsules;
             instance.model = state.model;
-            instance.transform = Mat4::IDENTITY;
+            instance.transform = Mat4::from_translation((state.anchor - origin).as_vec3());
             instance.joints = None;
             instance.morph_weights = None;
         }

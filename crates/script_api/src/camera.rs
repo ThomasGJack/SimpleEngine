@@ -325,11 +325,13 @@ fn move_camera(world: &mut World, camera: Entity, follow: CameraFollow, dt: Opti
         _ => 1.0,
     };
     if world.get::<Camera3d>(camera).is_some() {
-        let Some(at) = world.get::<Transform3d>(target).map(|t| t.translation) else {
+        let Some(at) = world.get::<Transform3d>(target).map(Transform3d::position) else {
             return;
         };
         if let Some(mut t) = world.get_mut::<Transform3d>(camera) {
-            t.translation = t.translation.lerp(at + follow.offset, part);
+            let wanted = at + follow.offset.as_dvec3();
+            let place = t.position().lerp(wanted, f64::from(part));
+            t.set_position(place);
         }
         // Direction donnée par la rotation, que le rendu interpole entre deux ticks (un
         // `target` avancerait par saccades).

@@ -81,7 +81,7 @@ fn cape_follows_walking_character_without_crossing_the_body() {
             &scene.characters,
             &mut scene.instances,
             &scene.joint_palette,
-            1.0 / 30.0,
+            (scene.origin, 1.0 / 30.0),
         );
         assert!(system.last_error.is_none(), "{:?}", system.last_error);
         let (positions, gap) = system.inspect(gpu, entity).unwrap().unwrap();

@@ -6,7 +6,7 @@
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::{EntityRef, World};
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use se_ecs::{Camera3d, ComponentRegistry, EcsError, Transform, Transform3d};
 use serde::{Deserialize, Serialize};
 
@@ -183,13 +183,21 @@ pub fn register_audio_components(registry: &mut ComponentRegistry) -> Result<(),
 /// Position et direction « droite » d'une entité (Transform3d, sinon Transform 2D à z = 0).
 #[must_use]
 pub fn entity_pose(entity: &EntityRef<'_>) -> Option<(Vec3, Vec3)> {
+    entity_pose_from(entity, DVec3::ZERO)
+}
+
+/// Comme [`entity_pose`], position mesurée depuis le point `origin` du monde : exacte aussi à
+/// 100 km du centre.
+#[must_use]
+pub fn entity_pose_from(entity: &EntityRef<'_>, origin: DVec3) -> Option<(Vec3, Vec3)> {
     if let Some(t) = entity.get::<Transform3d>() {
         let right = t.forward().cross(Vec3::Y).normalize_or(Vec3::X);
-        return Some((t.translation, right));
+        return Some((t.seen_from(origin).translation, right));
     }
-    entity
-        .get::<Transform>()
-        .map(|t| (t.translation.extend(0.0), Vec3::X))
+    entity.get::<Transform>().map(|t| {
+        let at = t.translation.extend(0.0).as_dvec3() - origin;
+        (at.as_vec3(), Vec3::X)
+    })
 }
 
 fn entity_scale(entity: &EntityRef<'_>) -> Vec3 {
@@ -207,31 +215,74 @@ fn entity_label(world: &World, entity: Entity, fallback: &str) -> String {
 /// L'auditeur du monde : premier `AudioListener` actif, sinon la caméra 3D, sinon l'origine.
 #[must_use]
 pub fn find_listener(world: &World) -> Listener {
+    listener_entity(world)
+        .and_then(|e| entity_pose(&e))
+        .map_or(NO_LISTENER, |(position, right)| Listener {
+            position,
+            right,
+        })
+}
+
+/// Point du monde où se trouve l'auditeur, et l'auditeur mesuré depuis ce point.
+#[must_use]
+pub fn local_listener(world: &World) -> (DVec3, Listener) {
+    let Some(entity) = listener_entity(world) else {
+        return (DVec3::ZERO, NO_LISTENER);
+    };
+    let origin = entity.get::<Transform3d>().map_or_else(
+        || {
+            entity
+                .get::<Transform>()
+                .map_or(DVec3::ZERO, |t| t.translation.extend(0.0).as_dvec3())
+        },
+        Transform3d::position,
+    );
+    let right = entity_pose(&entity).map_or(Vec3::X, |(_, right)| right);
+    (
+        origin,
+        Listener {
+            position: Vec3::ZERO,
+            right,
+        },
+    )
+}
+
+/// Auditeur d'un monde qui n'a ni `AudioListener` ni caméra 3D.
+const NO_LISTENER: Listener = Listener {
+    position: Vec3::ZERO,
+    right: Vec3::X,
+};
+
+fn listener_entity(world: &World) -> Option<EntityRef<'_>> {
     let mut fallback = None;
     for e in world.iter_entities() {
-        if e.get::<AudioListener>().is_some_and(|l| l.enabled)
-            && let Some((position, right)) = entity_pose(&e)
-        {
-            return Listener { position, right };
+        if !e.contains::<Transform3d>() && !e.contains::<Transform>() {
+            continue;
+        }
+        if e.get::<AudioListener>().is_some_and(|l| l.enabled) {
+            return Some(e);
         }
         if fallback.is_none() && e.contains::<Camera3d>() {
-            fallback = entity_pose(&e).map(|(position, right)| Listener { position, right });
+            fallback = Some(e);
         }
     }
-    fallback.unwrap_or(Listener {
-        position: Vec3::ZERO,
-        right: Vec3::X,
-    })
+    fallback
 }
 
 /// Construit la scène acoustique (pièces + obstacles) depuis le monde.
 /// Les composants invalides sont ignorés et décrits dans la liste d'avertissements.
 #[must_use]
 pub fn collect_acoustics(world: &World) -> (Acoustics, Vec<String>) {
+    collect_acoustics_from(world, DVec3::ZERO)
+}
+
+/// Comme [`collect_acoustics`], positions mesurées depuis le point `origin` du monde.
+#[must_use]
+pub fn collect_acoustics_from(world: &World, origin: DVec3) -> (Acoustics, Vec<String>) {
     let mut acoustics = Acoustics::default();
     let mut warnings = Vec::new();
     for e in world.iter_entities() {
-        let Some((position, _)) = entity_pose(&e) else {
+        let Some((position, _)) = entity_pose_from(&e, origin) else {
             if e.contains::<ReverbZone>() || e.contains::<AudioOccluder>() {
                 warnings.push(format!(
                     "entité {:?} : ReverbZone/AudioOccluder sans Transform3d ni Transform, ignoré",

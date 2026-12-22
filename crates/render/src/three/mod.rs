@@ -120,8 +120,8 @@ pub(crate) use reference::reference_post;
 pub use reference::{PathTraceSettings, ReferenceStats};
 pub(crate) use renderer::reference_batch;
 pub use renderer::{
-    AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Mover, Renderer3d,
-    SHADOW_MAP_SIZE, StereoEye,
+    AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Mover, ORIGIN_REACH,
+    ORIGIN_STEP, Renderer3d, SHADOW_MAP_SIZE, StereoEye, render_origin,
 };
 pub use residency::{
     MIN_STREAMED_SIDE, ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner,

@@ -25,7 +25,7 @@ use std::collections::BTreeMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use glam::{IVec2, IVec3, Mat4, Vec3};
+use glam::{DVec3, IVec2, IVec3, Mat4, Vec3};
 
 pub use field::{FIELD_MAX_RES, MeshField};
 
@@ -179,6 +179,21 @@ impl LueurLayout {
             voxel *= 4.0;
         }
         Self { cascades }
+    }
+
+    /// Phase 113 : numéros de sondes comptés depuis le centre du monde, pour des volumes
+    /// placés par rapport à `origin` : une sonde garde sa lumière quand l'origine se déplace.
+    /// `None` si l'origine n'est pas un nombre entier de sondes.
+    #[must_use]
+    pub fn counted_from(mut self, origin: DVec3) -> Option<Self> {
+        for cascade in &mut self.cascades {
+            let probes = origin / f64::from(cascade.spacing());
+            if probes != probes.round() {
+                return None;
+            }
+            cascade.base += probes.as_ivec3();
+        }
+        Some(self)
     }
 }
 
@@ -400,6 +415,10 @@ pub(crate) struct LueurRenderer {
     software: Variant,
     hardware: Option<Variant>,
     layout: Option<LueurLayout>,
+    /// Phase 113 : origine de l'image.
+    origin: DVec3,
+    /// Phase 113 : les sondes ne tombent plus aux mêmes endroits, tout est à refaire.
+    restart: bool,
     scene_hash: u64,
     /// Sol sous la caméra : (empreinte de la scène, case de 4 m de l'œil, hauteur).
     ground: Option<(u64, IVec2, Option<f32>)>,
@@ -954,6 +973,8 @@ impl LueurRenderer {
             software,
             hardware,
             layout: None,
+            origin: DVec3::ZERO,
+            restart: false,
             scene_hash: 0,
             ground: None,
             frame: 0,
@@ -1180,13 +1201,15 @@ impl LueurRenderer {
         let ground = Self::ground_under(&mut self.ground, eye, scene_hash, &included);
         let layout =
             LueurLayout::around_ground(eye, settings.voxel_size, settings.cascades, ground);
+        let restart = std::mem::take(&mut self.restart);
+        let layout = layout.clone().counted_from(self.origin).unwrap_or(layout);
         let mut dirty = 0u32;
         for (c, cascade) in layout.cascades.iter().enumerate() {
             let moved = self
                 .layout
                 .as_ref()
                 .and_then(|l| l.cascades.get(c))
-                .is_none_or(|old| old != cascade);
+                .is_none_or(|old| old.base != cascade.base || old.voxel != cascade.voxel);
             if scene_changed || moved {
                 dirty |= 1 << c;
             }
@@ -1349,6 +1372,9 @@ impl LueurRenderer {
         }
         if partial {
             flags |= 64;
+        }
+        if restart {
+            flags |= 8;
         }
         flags |= self.debug_view;
         let base_params = LueurParams {
@@ -1681,6 +1707,17 @@ impl LueurRenderer {
 
     /// Phase 105 : oublie les images précédentes (image isolée : volumes, champ et sondes
     /// refaits de zéro).
+    /// Phase 113 : positions désormais mesurées depuis `origin`.
+    pub fn set_origin(&mut self, origin: DVec3) {
+        let whole = |layout: &LueurLayout| {
+            [self.origin, origin]
+                .iter()
+                .all(|o| layout.clone().counted_from(*o).is_some())
+        };
+        self.restart |= self.layout.as_ref().is_some_and(|l| !whole(l));
+        self.origin = origin;
+    }
+
     pub fn forget(&mut self) {
         self.layout = None;
         self.ground = None;

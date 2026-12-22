@@ -8,7 +8,7 @@
 mod atmosphere;
 mod liquid;
 
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use wgpu::util::DeviceExt;
 
 pub use atmosphere::{sky_radiance_cpu, sun_transmittance};
@@ -243,6 +243,7 @@ pub(crate) struct NatureUniform {
     tint: [f32; 4],
     fog_color: [f32; 4],
     ambient: [f32; 4],
+    origin: [f32; 4],
 }
 
 #[repr(C)]
@@ -251,6 +252,7 @@ struct GrassUniform {
     center: [f32; 4],
     size: [f32; 4],
     color: [f32; 4],
+    origin: [f32; 4],
 }
 
 /// Paramètres de nature passés aux arbres massifs (vent, saison, neige).
@@ -387,6 +389,8 @@ pub struct NatureRenderer {
     items: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
     /// Empreinte du ciel (image de référence, phase 149).
     sky_key: u64,
+    /// Phase 113 : origine de l'image.
+    pub(crate) origin: DVec3,
 }
 
 fn source(main: &str) -> String {
@@ -493,6 +497,7 @@ impl NatureRenderer {
             depth_layout,
             items: Vec::new(),
             sky_key: 0,
+            origin: DVec3::ZERO,
         }
     }
 
@@ -525,6 +530,7 @@ impl NatureRenderer {
             tint: [1.0, 1.0, 1.0, 0.0],
             fog_color: background.extend(1.0).to_array(),
             ambient: light.ambient.extend(0.0).to_array(),
+            origin: self.origin.as_vec3().extend(0.0).to_array(),
         };
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
@@ -584,6 +590,7 @@ impl NatureRenderer {
             tint: sky.foliage_tint.extend(0.0).to_array(),
             fog_color: fog.extend(sky.fog_height.max(1.0)).to_array(),
             ambient: light.ambient.extend(1.0).to_array(),
+            origin: self.origin.as_vec3().extend(0.0).to_array(),
         };
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
@@ -592,16 +599,20 @@ impl NatureRenderer {
         let mut bytes: Vec<Vec<u8>> = Vec::new();
         for g in grass {
             let (spacing, side) = g.grid();
+            // Brins numérotés depuis le centre du monde : les mêmes quelle que soit l'origine.
+            let cells = (self.origin / f64::from(spacing)).floor();
+            let rest = self.origin - cells * f64::from(spacing);
             bytes.push(
                 bytemuck::bytes_of(&GrassUniform {
                     center: g.center.extend(g.radius.clamp(1.0, 200.0)).to_array(),
                     size: [g.area.x, g.area.y, spacing, g.height],
                     color: g.color.extend(side as f32).to_array(),
+                    origin: [cells.x as f32, cells.z as f32, rest.x as f32, rest.z as f32],
                 })
                 .to_vec(),
             );
         }
-        // Un petit tampon par objet (GrassUniform, 48 o) : recréé si la
+        // Un petit tampon par objet (GrassUniform, 64 o) : recréé si la
         // taille change.
         for (i, data) in bytes.iter().enumerate() {
             let fits = self
@@ -723,7 +734,7 @@ mod tests {
 
     #[test]
     fn uniform_sizes_are_16_byte_aligned() {
-        assert_eq!(std::mem::size_of::<NatureUniform>(), 256);
+        assert_eq!(std::mem::size_of::<NatureUniform>(), 272);
         assert_eq!(std::mem::size_of::<GrassUniform>(), 48);
     }
 
