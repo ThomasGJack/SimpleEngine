@@ -359,10 +359,31 @@ pub const API_EVENTS: &[ApiEvent] = &[
         example: "function on_arrive(self: EntityId, reached: boolean)\n    log.info(if reached then \"arrivé\" else \"pas de chemin\")\nend",
     },
     ApiEvent {
+        name: "on_fire",
+        params: &[
+            ("self", "EntityId"),
+            ("burning", "boolean"),
+            ("position", "Vec3"),
+        ],
+        doc: "L'objet prend feu (true) ou s'éteint (false) ; position : centre des flammes. Un objet entièrement brûlé a déjà disparu : seuls les scripts globaux reçoivent alors l'extinction.",
+        example: "function on_fire(self: EntityId, burning: boolean, position: Vec3)\n    if burning then\n        log.warn(\"au feu !\", position)\n    end\nend",
+    },
+    ApiEvent {
         name: "on_served",
         params: &[("self", "EntityId"), ("other", "EntityId")],
         doc: "Quelqu'un en tête de la file d'attente de l'entité (crowd.queue) vient d'être servi.",
         example: "function on_served(self: EntityId, other: EntityId)\n    log.info(\"au suivant !\", other)\nend",
+    },
+    ApiEvent {
+        name: "on_burst",
+        params: &[
+            ("self", "EntityId"),
+            ("kind", "string"),
+            ("position", "Vec3"),
+            ("energy", "number"),
+        ],
+        doc: "Le volume de gaz ou la charge de l'entité vient d'exploser ; kind : explosion, burst (la paroi cède) ou implosion ; energy en joules.",
+        example: "function on_burst(self: EntityId, kind: string, position: Vec3, energy: number)\n    log.info(kind, energy)\nend",
     },
     ApiEvent {
         name: "on_see",
@@ -1170,6 +1191,8 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "liquid",
         "Liquides réels : cuves, lacs, flottaison, reflets",
     ),
+    ("gas", "Gaz réels : pression, fuites, vérins, explosions"),
+    ("heat", "Chaleur et feu : allumer, éteindre, mesurer"),
     (
         "vehicle",
         "Atelier de véhicules : créer, régler, réparer pièce par pièce",

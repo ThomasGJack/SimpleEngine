@@ -208,6 +208,17 @@ const GROUPS: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "accessibilité",
+        &[
+            "check_accessibility",
+            "check_flashes",
+            "read_screen_aloud",
+            "get_visible_sounds",
+            "get_input_assist",
+            "set_input_assist",
+        ],
+    ),
+    (
         "éditeur",
         &[
             "select_entity",
@@ -375,6 +386,8 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("matériaux réels", crate::matter::TOOLS),
     ("feu, fumée et explosions", crate::fire::TOOLS),
     ("liquides réels", crate::liquid::TOOLS),
+    ("gaz, pression et vérins", crate::gas::TOOLS),
+    ("chaleur et feu", crate::heat::TOOLS),
     ("destruction et corps mous", crate::destruction::TOOLS),
     ("vent", crate::wind::TOOLS),
     ("espace", crate::space::TOOLS),

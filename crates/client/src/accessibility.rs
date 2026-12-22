@@ -9,13 +9,19 @@ use std::path::{Path, PathBuf};
 
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
+use se_access::{PlayerAssist, hold_actions, repeat_actions};
 use se_color::ColorFilter;
+use se_input::{Hand, InputAssist};
+use se_script::ScriptActions;
 use se_ui::{ACCESSIBILITY_FILE, AccessibilitySettings, FlowEvent, UiFlow, UiValue};
 
 /// Choix du joueur, dans son dossier de données.
 pub const USER_ACCESSIBILITY_FILE: &str = "accessibility_user.toml";
 /// Début des identifiants de l'écran d'options.
 const SCREEN: &str = "options.accessibility.";
+
+/// Début des identifiants de l'écran des commandes adaptées (phase 165).
+const ASSIST: &str = "options.assist.";
 
 /// Où garder les choix du joueur (absent : pour cette partie seulement).
 #[derive(Resource, Debug, Clone)]
@@ -76,6 +82,7 @@ const FILTERS: [(&str, ColorFilter); 5] = [
 
 /// Donne les réglages aux écrans : apparence, et valeurs de l'écran d'options.
 pub(crate) fn sync(world: &World, flow: &mut UiFlow) {
+    sync_assist(world, flow);
     let Some(s) = world.get_resource::<AccessibilitySettings>() else {
         return;
     };
@@ -104,6 +111,72 @@ pub(crate) fn sync(world: &World, flow: &mut UiFlow) {
     let _ = flow.set_accessibility(s);
 }
 
+const HANDS: [(&str, Hand); 3] = [
+    ("Les deux mains", Hand::Both),
+    ("La main gauche", Hand::Left),
+    ("La main droite", Hand::Right),
+];
+
+/// Valeurs de l'écran des commandes adaptées.
+fn sync_assist(world: &World, flow: &mut UiFlow) {
+    let Some(s) = world.get_resource::<PlayerAssist>().map(|a| &a.settings) else {
+        return;
+    };
+    let hand = HANDS
+        .iter()
+        .find(|(_, h)| *h == s.one_hand)
+        .map_or(HANDS[0].0, |(name, _)| name);
+    let number = |v: f32, scale: f32| UiValue::Number(f64::from((v * scale).round()));
+    for (key, value) in [
+        ("one_hand", UiValue::Text(hand.to_owned())),
+        ("toggle", UiValue::Bool(!s.toggle.is_empty())),
+        ("repeat", UiValue::Bool(!s.auto_repeat.is_empty())),
+        ("hold_delay", number(s.hold_delay, 1000.0)),
+        ("ignore_repeat", number(s.ignore_repeat, 1000.0)),
+        ("aim", number(s.aim_assist, 100.0)),
+        ("speed", number(s.game_speed, 100.0)),
+    ] {
+        let key = format!("{ASSIST}{key}");
+        if flow.stored(&key) != Some(&value) {
+            flow.remember(&key, value);
+        }
+    }
+}
+
+/// Les actions du jeu qu'un écran d'options peut faire basculer ou répéter.
+fn action_names(world: &World) -> Vec<String> {
+    world
+        .get_resource::<ScriptActions>()
+        .map(|a| a.known().map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
+fn change_assist(world: &World, s: &mut InputAssist, key: &str, value: &UiValue) {
+    let on = |on: bool, find: fn(&[String]) -> Vec<String>| {
+        if on {
+            find(&action_names(world))
+        } else {
+            Vec::new()
+        }
+    };
+    match (key, value) {
+        ("one_hand", UiValue::Text(name)) => {
+            if let Some((_, hand)) = HANDS.iter().find(|(n, _)| n == name) {
+                s.one_hand = *hand;
+            }
+        }
+        ("toggle", UiValue::Bool(v)) => s.toggle = on(*v, hold_actions),
+        ("repeat", UiValue::Bool(v)) => s.auto_repeat = on(*v, repeat_actions),
+        ("hold_delay", UiValue::Number(v)) => s.hold_delay = (*v as f32 / 1000.0).clamp(0.0, 2.0),
+        ("ignore_repeat", UiValue::Number(v)) => {
+            s.ignore_repeat = (*v as f32 / 1000.0).clamp(0.0, 2.0);
+        }
+        ("aim", UiValue::Number(v)) => s.aim_assist = (*v as f32 / 100.0).clamp(0.0, 1.0),
+        ("speed", UiValue::Number(v)) => s.game_speed = (*v as f32 / 100.0).clamp(0.3, 1.0),
+        _ => {}
+    }
+}
+
 fn change(s: &mut AccessibilitySettings, key: &str, value: &UiValue) -> bool {
     match (key, value) {
         ("text", UiValue::Number(v)) => {
@@ -128,6 +201,31 @@ fn change(s: &mut AccessibilitySettings, key: &str, value: &UiValue) -> bool {
 /// Choix faits par le joueur dans l'écran d'options : appliqués tout de suite et gardés.
 /// Renvoie une ligne pour la console si l'enregistrement échoue.
 pub fn on_events(world: &mut World, events: &[FlowEvent]) -> Option<String> {
+    let mut assist = world
+        .get_resource::<PlayerAssist>()
+        .cloned()
+        .unwrap_or_default();
+    let before = assist.settings.clone();
+    for event in events {
+        if let FlowEvent::Changed { key, value } = event
+            && let Some(name) = key.strip_prefix(ASSIST)
+        {
+            change_assist(world, &mut assist.settings, name, value);
+        }
+    }
+    let reset = |screen: &str| {
+        events.iter().any(|e| {
+            matches!(e, FlowEvent::Action { action, screen: s, .. }
+                if action == "defaults" && format!("{s}.") == screen)
+        })
+    };
+    if reset(ASSIST) {
+        assist.settings = InputAssist::default();
+    }
+    if assist.settings != before {
+        // Gardé par `GameIo` avec les touches du joueur.
+        world.insert_resource(assist);
+    }
     let mut settings = current(world);
     let mut changed = false;
     for event in events {
@@ -136,6 +234,10 @@ pub fn on_events(world: &mut World, events: &[FlowEvent]) -> Option<String> {
         {
             changed |= change(&mut settings, name, value);
         }
+    }
+    if reset(SCREEN) {
+        settings = AccessibilitySettings::default();
+        changed = true;
     }
     if !changed || settings == current(world) {
         return None;

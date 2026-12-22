@@ -248,7 +248,7 @@ fn ai_imports_a_ready_made_options_menu() {
     assert!(err.contains("jump") && err.contains("fish"), "{err}");
 
     let out = h.ok("ui_import_template", json!({"template": "options"}));
-    assert_eq!(out["files"].as_array().unwrap().len(), 4, "{out}");
+    assert_eq!(out["files"].as_array().unwrap().len(), 5, "{out}");
     assert_eq!(out["missing_links"], json!([]));
     assert!(out["live"].as_bool().unwrap());
     assert!(h.assets.join("ui/options.graphics.seui").exists());

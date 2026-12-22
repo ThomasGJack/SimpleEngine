@@ -9,7 +9,7 @@ players = 1
 [actions]
 pause = ["Key:Escape", "Pad:Start"]
 add_player = ["Key:F2", "Pad:Select"]
-remove_player = ["Key:F3"]
+remove_player = ["Key:F3", "Pad:LeftThumb"]
 
 [contexts.jeu]
 capture_mouse = true
@@ -30,4 +30,4 @@ zoom_out = ["Wheel:Down", "Pad:LeftTrigger"]
 [contexts.menu.actions]
 faster = ["Key:ArrowUp", "Pad:DPadUp"]
 slower = ["Key:ArrowDown", "Pad:DPadDown"]
-change_fire = ["Key:KeyT"]
+change_fire = ["Key:KeyT", "Pad:West"]

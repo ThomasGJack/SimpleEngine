@@ -18,8 +18,10 @@ se_net = { workspace = true, features = ["web"] }
 se_action.workspace = true
 se_combat.workspace = true
 se_lobby.workspace = true
+se_heat.workspace = true
 se_liquid.workspace = true
 se_space.workspace = true
+se_gas.workspace = true
 se_wind.workspace = true
 se_physics.workspace = true
 se_terrain.workspace = true

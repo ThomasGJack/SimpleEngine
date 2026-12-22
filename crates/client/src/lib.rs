@@ -54,6 +54,7 @@ pub mod player_data;
 pub mod pong;
 pub mod race_net;
 pub mod race_view;
+pub mod reader;
 pub mod render_thread;
 mod smoke_fire;
 pub mod space_view;

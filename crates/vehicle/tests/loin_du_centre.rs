@@ -24,8 +24,8 @@ struct Run {
     cars: Vec<Entity>,
 }
 
-/// Plancher de boîtes, rampe, mur, et une voiture arrêtée à percuter.
-fn run(origin: DVec3, params: &VehicleParams, aside: f32) -> Run {
+/// Rampe (ou route plate), mur, et une voiture arrêtée à percuter, `aside` mètres à côté.
+fn run(origin: DVec3, params: &VehicleParams, aside: f32, ramp: bool) -> Run {
     let mut engine = Engine::new(20.0).unwrap();
     engine
         .world
@@ -44,12 +44,14 @@ fn run(origin: DVec3, params: &VehicleParams, aside: f32) -> Run {
             },
         ));
     };
-    solid(
-        "rampe",
-        Vec3::new(0.0, 0.0, -45.0),
-        8.0,
-        Vec3::new(8.0, 0.2, 10.0),
-    );
+    if ramp {
+        solid(
+            "rampe",
+            Vec3::new(0.0, 0.0, -45.0),
+            8.0,
+            Vec3::new(8.0, 0.2, 10.0),
+        );
+    }
     solid(
         "mur",
         Vec3::new(0.0, 2.0, -140.0),
@@ -103,16 +105,17 @@ impl Run {
 
 #[test]
 fn un_vehicule_roule_pareil_a_cent_kilometres() {
-    // Une voiture sur la route, puis la route libre jusqu'au mur.
-    for (kind, aside) in [
-        ("berline", 0.0),
-        ("berline", 40.0),
-        ("car", 40.0),
-        ("moto", 40.0),
-        ("horse", 40.0),
-        ("atelier:berline", 40.0),
-        ("atelier:moto", 40.0),
-        ("atelier:camionnette", 40.0),
+    // Tout droit dans une voiture arrêtée ; un virage en S ; puis une rampe.
+    for (kind, aside, ramp) in [
+        ("berline", 0.0, false),
+        ("berline", 40.0, false),
+        ("berline", 40.0, true),
+        ("car", 40.0, true),
+        ("moto", 40.0, true),
+        ("horse", 40.0, true),
+        ("atelier:berline", 40.0, true),
+        ("atelier:moto", 40.0, true),
+        ("atelier:camionnette", 40.0, true),
     ] {
         let params = match kind {
             "car" => VehicleParams::default_for(VehicleKind::Car),
@@ -124,7 +127,10 @@ fn un_vehicule_roule_pareil_a_cent_kilometres() {
             }
             real => VehicleType::preset(real).unwrap().params,
         };
-        let (mut near, mut far) = (run(DVec3::ZERO, &params, aside), run(FAR, &params, aside));
+        let (mut near, mut far) = (
+            run(DVec3::ZERO, &params, aside, ramp),
+            run(FAR, &params, aside, ramp),
+        );
         let (mut worst, mut shocked) = ([0.0f64; 2], false);
         let parked = near.states()[1].0;
         let mut start = near.states()[0].0;
@@ -137,12 +143,12 @@ fn un_vehicule_roule_pareil_a_cent_kilometres() {
                 break;
             }
             // La rampe se quitte d'un sous-pas à l'autre : au centre aussi, 0,03 mm de décalage au
-            // départ y devient plus d'un mètre. Un véhicule de l'atelier est comparé jusque-là.
-            if kind.starts_with("atelier") && start.z < -40.0 {
+            // départ y devient plus d'un mètre. Les véhicules sont comparés jusque-là.
+            if start.z < if ramp { -42.0 } else { -120.0 } {
                 break;
             }
-            // Un virage en S après la rampe.
             let steer = match tick {
+                _ if aside == 0.0 => 0,
                 100..110 => 1,
                 110..120 => -1,
                 _ => 0,

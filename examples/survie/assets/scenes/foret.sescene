@@ -151,7 +151,8 @@
           "text": "E : couper ou cueillir   F : allumer un feu (3 bois)",
           "position": [24, 660],
           "size": 20,
-          "role": "consigne"
+          "role": "consigne",
+          "background": true
         }
       }
     }
