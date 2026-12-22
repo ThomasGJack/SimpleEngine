@@ -1668,7 +1668,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Lissage entre images | En ultra, vue immobile : vraie moyenne ; ailleurs, un point très lumineux pèse moins | La moyenne pondérée perdait jusqu'à un quart de la lumière des petites lampes, mais elle évite le scintillement en mouvement |
 | Sonde de réflexion | Posée seule hors des objets quand la scène n'en choisit pas la place | Un métal reflétait l'intérieur de l'objet où la sonde tombait |
 | Sondes de Lueur | Place arrondie au quart de voxel ; une sonde à égale distance de deux murs ne bouge pas | Les cartes graphiques ne lisent pas une texture avec la même finesse : une sonde décalée d'un rien voyait d'autres voxels, et la façade changeait de teinte d'une carte à l'autre |
-| Cache de lumière de Lueur | Lu à un vingtième de voxel devant la surface touchée | Un sol ou un mur aux cotes rondes tombe pile entre deux voxels : la carte graphique choisissait lequel répondait |
+| Cache de lumière de Lueur | Lu à un vingtième de voxel devant la surface touchée par un rayon matériel | Un sol ou un mur aux cotes rondes tombe pile entre deux voxels : la carte graphique choisissait lequel répondait |
 | Préréglage bas | Garde sa lumière ambiante uniforme : une pièce fermée et éteinte n'y est pas noire | Aucun calcul d'éclairage indirect sur les petites machines |
 
 ## Atelier de véhicules (phase 166) — 2026-12-22
@@ -1946,3 +1946,11 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Parent supprimé par un autre éditeur | L'enfant reste, sans son lien | Mieux vaut un objet détaché qu'un objet perdu |
 | Protocole de collaboration | Version 3 | Nouvelle commande `restore_placement` |
 | Index des ID | Tenu à jour à chaque ID posé ou retiré, au lieu d'être refait quand un ID manque ; `EntityId` ne se modifie plus sur place | Vérifier qu'un ID est libre parcourait toute la scène, pour chaque objet recréé |
+
+## Jeu exporté, essayé hors du moteur (chasse aux bugs) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Images d'un jeu en ligne | Ni planche ni KTX2 : noms et formats du projet gardés, comme pour un jeu moddable | Le serveur désigne les images par leur nom d'origine ; le paquet est un peu plus gros, mais rien ne manque |
+| Assets cités par le serveur seul | Embarqués dans le jeu ; ses scripts et réglages restent chez lui | Une pièce créée par un script du serveur doit s'afficher, sans révéler les règles |
+| Passage du solo à la partie en ligne | Même taille, même place, même plein écran | Le joueur ne doit pas voir une autre application s'ouvrir |

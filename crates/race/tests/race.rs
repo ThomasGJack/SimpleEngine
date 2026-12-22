@@ -7,6 +7,7 @@ use se_race::brief::Brief;
 use se_race::project::{SCENE_FILE, build_project};
 use se_race::{Phase, RaceGame, RaceProgress, RaceState, race_report, start_race};
 use se_script::ScriptActions;
+use se_vehicle::VehicleState;
 
 fn engine(sentence: &str, edit: impl FnOnce(&mut Brief)) -> Engine {
     let mut brief = Brief::from_text(sentence);
@@ -125,6 +126,42 @@ fn a_player_drives_with_the_actions() {
         .unwrap()
         .clone();
     assert!(p.travelled > 15.0 && p.human, "{p:?}");
+}
+
+/// Pendant la pause rien ne bouge ; à la reprise la voiture repart à la vitesse qu'elle avait.
+#[test]
+fn a_pause_keeps_the_speed_of_the_cars() {
+    let mut e = engine("course de 4 voitures", |_| {});
+    autopilot(&mut e);
+    start_race(&mut e.world).unwrap();
+    e.run_ticks(160);
+    let cars = |e: &mut Engine| -> Vec<(f32, f32)> {
+        e.world
+            .query::<(&RaceProgress, &VehicleState)>()
+            .iter(&e.world)
+            .map(|(p, s)| (p.travelled, s.speed))
+            .collect()
+    };
+    let pause = |e: &mut Engine, on: bool| {
+        for mut s in e.world.query::<&mut RaceState>().iter_mut(&mut e.world) {
+            s.paused = on;
+        }
+    };
+    let before = cars(&mut e);
+    assert!(before.iter().any(|c| c.1 > 10.0), "{before:?}");
+    pause(&mut e, true);
+    e.run_ticks(40);
+    for (held, was) in cars(&mut e).iter().zip(&before) {
+        assert!(
+            (held.0 - was.0).abs() < 1.5 && held.1 == 0.0,
+            "{held:?} {was:?}"
+        );
+    }
+    pause(&mut e, false);
+    e.run_ticks(2);
+    for (now, was) in cars(&mut e).iter().zip(&before) {
+        assert!((now.1 - was.1).abs() < 2.0, "{now:?} au lieu de {was:?}");
+    }
 }
 
 #[test]
