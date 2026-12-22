@@ -21,9 +21,17 @@ use server::GameServer;
 
 /// Joueur, phrase, commandes pendant l'essai.
 const DRIVERS: [(&str, &str, MoveInput); 4] = [
-    ("Alice", "une berline de 1 500 kg à traction", drive(1, 1, 0)),
+    (
+        "Alice",
+        "une berline de 1 500 kg à traction",
+        drive(1, 1, 0),
+    ),
     ("Bob", "une moto de 200 kg", drive(1, 0, 0)),
-    ("Chloé", "un hélicoptère de 2 tonnes", drive(1, 0, BUTTON_SPRINT)),
+    (
+        "Chloé",
+        "un hélicoptère de 2 tonnes",
+        drive(1, 0, BUTTON_SPRINT),
+    ),
     ("David", "un vaisseau spatial", drive(1, -1, BUTTON_SPRINT)),
 ];
 

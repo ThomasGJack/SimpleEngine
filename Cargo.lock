@@ -1567,6 +1567,7 @@ dependencies = [
  "se_terrain",
  "se_ui",
  "se_vcs",
+ "se_vehicle",
  "se_xr",
  "serde",
  "serde_json",

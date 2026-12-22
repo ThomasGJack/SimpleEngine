@@ -32,13 +32,14 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
         ToolDef {
             name: "vehicle_design",
             description: leak(format!(
-                "Crée un véhicule fait de pièces et l'écrit dans vehicles/<name>.sevehicle avec son modèle 3D : le plus simple est `text`, une phrase (« une berline de 1 500 kg à traction », « un hélicoptère de 2 tonnes », « un bateau de 8 m et 300 ch »). Sinon `example` ({}), ou `parts` seul avec `family` pour partir de rien. `parts` change l'exemple pièce par pièce : {{\"moteur\": {{\"power_kw\": 200}}, \"coffre\": {{\"kind\": \"load\", \"position\": [0, 0.3, 1.6], \"size\": [1, 0.4, 0.6], \"mass\": 80}}, \"aileron\": null}} (vehicle_catalog liste pièces et réglages). Repère : x à droite, y en haut, −z vers l'avant, mètres et kilogrammes. Masse, centre de gravité et inertie viennent des pièces et de leurs matériaux. `assist` de 1 (facile, défaut) à 0 (commandes directes). `wear` : vitesse d'usure (1 réelle, 0 jamais). `position` le pose aussi dans la scène (mêmes options que vehicle_spawn : yaw, bot, area). Renvoie le bilan des masses, les conseils et le banc d'essai. Écraser un véhicule existant demande `confirm: true`. Annulable.",
+                "Crée un véhicule fait de pièces et l'écrit dans vehicles/<name>.sevehicle avec son modèle 3D : le plus simple est `text`, une phrase (« une berline de 1 500 kg à traction », « un hélicoptère de 2 tonnes », « un bateau de 8 m et 300 ch »). Sinon `example` ({}), `id` pour enregistrer un véhicule réglé dans la scène, ou `parts` seul avec `family` pour partir de rien. `parts` change l'exemple pièce par pièce : {{\"moteur\": {{\"power_kw\": 200}}, \"coffre\": {{\"kind\": \"load\", \"position\": [0, 0.3, 1.6], \"size\": [1, 0.4, 0.6], \"mass\": 80}}, \"aileron\": null}} (vehicle_catalog liste pièces et réglages). Repère : x à droite, y en haut, −z vers l'avant, mètres et kilogrammes. Masse, centre de gravité et inertie viennent des pièces et de leurs matériaux. `assist` de 1 (facile, défaut) à 0 (commandes directes). `wear` : vitesse d'usure (1 réelle, 0 jamais). `position` le pose aussi dans la scène (mêmes options que vehicle_spawn : yaw, bot, area). Renvoie le bilan des masses, les conseils et le banc d'essai. Écraser un véhicule existant demande `confirm: true`. Annulable.",
                 examples.join(", ")
             )),
             schema: object(
                 json!({
                     "name": { "type": "string" },
                     "text": { "type": "string" },
+                    "id": { "type": "integer", "minimum": 1 },
                     "example": { "type": "string", "enum": examples },
                     "family": { "type": "string", "enum": VehicleKind::ALL.map(VehicleKind::name) },
                     "parts": { "type": "object" },
@@ -248,7 +249,19 @@ impl ToolContext<'_> {
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let wish: Wish = serde_json::from_value(Value::Object(wish)).map_err(|e| e.to_string())?;
-        let (design, understood) = wish.design()?;
+        let (design, understood) = if args.contains_key("id") {
+            // Un véhicule de la scène devient un modèle réutilisable.
+            let id = arg_entity(args, "id")?;
+            let (built, _) = edit::built_of(&mut self.engine.world, id)?;
+            let base =
+                Map::from_iter([("parts".to_owned(), wish.parts.clone().unwrap_or(json!({})))]);
+            (
+                built.design.merged(&base)?,
+                vec![format!("véhicule {id} de la scène")],
+            )
+        } else {
+            wish.design()?
+        };
         let built = Arc::new(design.assemble()?);
         let ty = VehicleType {
             version: VEHICLE_TYPE_VERSION,

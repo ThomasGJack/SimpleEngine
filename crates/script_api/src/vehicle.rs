@@ -53,7 +53,11 @@ pub(crate) const FUNCTIONS: Functions = &[
         api(
             "vehicle",
             "set_part",
-            &[("vehicle", "EntityId"), ("part", "string"), ("settings", "any")],
+            &[
+                ("vehicle", "EntityId"),
+                ("part", "string"),
+                ("settings", "any"),
+            ],
             "number",
             "Règle une pièce pendant la partie, ou en ajoute une (kind, size), et renvoie la masse du véhicule (kg).",
             "local auto = vehicle.create({ example = \"sportive\", position = { 20, 0, 0 } })\nvehicle.set_part(auto, \"moteur\", { power_kw = 300 })\nvehicle.set_part(auto, \"coffre\", { kind = \"load\", position = { 0, 0.2, 1.4 }, size = { 1, 0.4, 0.6 }, mass = 60 })",

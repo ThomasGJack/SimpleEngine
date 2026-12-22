@@ -296,10 +296,7 @@ pub fn repair_command(
 ///
 /// # Errors
 /// Véhicule inconnu, ou monture.
-pub fn convert_command(
-    world: &mut World,
-    id: EntityId,
-) -> Result<(Command, Arc<Built>), String> {
+pub fn convert_command(world: &mut World, id: EntityId) -> Result<(Command, Arc<Built>), String> {
     let (_, vehicle, _, _) = vehicle_of(world, id).map_err(|e| e.to_string())?;
     let built = Arc::new(super::convert(&vehicle.params)?.assemble()?);
     let label = format!("véhicule {id} traduit en pièces");

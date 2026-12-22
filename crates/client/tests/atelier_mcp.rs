@@ -226,10 +226,7 @@ fn parts_change_break_and_get_repaired() {
             json!({ "id": id, "part": "voile", "set": { "power_kw": 1 } }),
             "kind",
         ),
-        (
-            json!({ "id": 99, "part": "voile", "remove": true }),
-            "99",
-        ),
+        (json!({ "id": 99, "part": "voile", "remove": true }), "99"),
     ] {
         let err = rig.call("vehicle_part", args).unwrap_err();
         assert!(err.contains(part), "{err}");
@@ -252,10 +249,7 @@ fn parts_change_break_and_get_repaired() {
         "vehicle_design",
         json!({ "name": "belier", "example": "camion", "position": [0, 0, 45] }),
     );
-    rig.ok(
-        "vehicle_drive",
-        json!({ "id": truck["id"], "throttle": 1 }),
-    );
+    rig.ok("vehicle_drive", json!({ "id": truck["id"], "throttle": 1 }));
     rig.ok("step", json!({ "n": 240 }));
     let hit = rig.ok("vehicle_status", json!({ "id": id }));
     let worst = |v: &Value| {
@@ -314,7 +308,10 @@ fn old_vehicle_files_open_and_become_parts() {
         .unwrap_err();
     assert!(err.contains("vehicle_convert"), "{err}");
     let new = rig.ok("vehicle_convert", json!({ "id": old["id"] }));
-    assert!((num(&new["masses"]["top_speed_kmh"]) - 180.0).abs() < 20.0, "{new}");
+    assert!(
+        (num(&new["masses"]["top_speed_kmh"]) - 180.0).abs() < 20.0,
+        "{new}"
+    );
     let bench = rig.ok("vehicle_bench", json!({ "id": old["id"] }));
     assert_eq!(bench["passed"], true, "{}", bench["lines"]);
     let file = rig.ok(

@@ -185,7 +185,7 @@ pub const TABS: [Tab; 8] = [
 ];
 
 /// Autres panneaux, sans raccourci (ouvrables depuis la palette).
-pub const EXTRA_TABS: [Tab; 8] = [
+pub const EXTRA_TABS: [Tab; 9] = [
     Tab::Cinematic,
     Tab::Reflection,
     Tab::Particles,
@@ -194,6 +194,7 @@ pub const EXTRA_TABS: [Tab; 8] = [
     Tab::Semis,
     Tab::Pantin,
     Tab::Mods,
+    Tab::Workshop,
 ];
 
 fn shortcut_of(label: &str) -> &'static str {

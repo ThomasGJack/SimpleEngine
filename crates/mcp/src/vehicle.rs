@@ -14,12 +14,12 @@ use se_ecs::Name;
 use se_vehicle::controls::{BUTTON_NAMES, button_bit};
 use se_vehicle::real::bench::{Bench, Road};
 use se_vehicle::seats::{plan_enter, plan_exit, vehicle_ids, vehicle_of};
+use se_vehicle::workshop::{Place, edit::components_at};
 use se_vehicle::{
     FLAG_CRASHED, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, PRESETS, RealCarParams, Seated,
     Surface, VEHICLE_TYPE_EXTENSION, Vehicle, VehicleAi, VehicleControls, VehicleKind,
     VehicleParams, VehicleState, VehicleType,
 };
-use se_vehicle::workshop::{Place, edit::components_at};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
@@ -442,8 +442,7 @@ impl ToolContext<'_> {
             altitude: Some(y),
             yaw,
         };
-        let (mut components, state) =
-            components_at(&self.engine.world, &vehicle, &model, &place)?;
+        let (mut components, state) = components_at(&self.engine.world, &vehicle, &model, &place)?;
         if args.get("bot").and_then(Value::as_bool) == Some(true) {
             let half = args
                 .get("area")

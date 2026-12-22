@@ -1060,6 +1060,10 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "liquid",
         "Liquides réels : cuves, lacs, flottaison, reflets",
     ),
+    (
+        "vehicle",
+        "Atelier de véhicules : créer, régler, réparer pièce par pièce",
+    ),
     ("camera", "Caméra du jeu"),
     ("ui", "Écrans et menus du jeu"),
     ("nav", "Déplacement des personnages"),

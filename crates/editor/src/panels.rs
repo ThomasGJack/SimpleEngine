@@ -45,8 +45,10 @@ mod ui_editor;
 pub use ui_editor::UiEditorPanel;
 mod pantin;
 mod semis;
+mod workshop;
 pub use pantin::PantinPanel;
 pub use semis::SemisPanel;
+pub use workshop::WorkshopPanel;
 mod mods;
 pub use mods::ModsPanel;
 mod compat;
@@ -99,11 +101,13 @@ pub enum Tab {
     Pantin,
     /// Phase 86 : ce qui est moddable (Greffe).
     Mods,
+    /// Phase 166 : créer un véhicule pièce par pièce.
+    Workshop,
 }
 
 impl Tab {
     /// Tous les panneaux.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Viewport,
         Self::Hierarchy,
         Self::Inspector,
@@ -119,6 +123,7 @@ impl Tab {
         Self::Git,
         Self::UiEditor,
         Self::Semis,
+        Self::Workshop,
     ];
 
     /// Panneau d'après son titre (sans tenir compte de la casse).
@@ -150,6 +155,7 @@ impl Tab {
             Self::Semis => "Semis",
             Self::Pantin => "Pantin",
             Self::Mods => "Mods",
+            Self::Workshop => "Atelier",
         }
     }
 }
@@ -174,7 +180,7 @@ pub fn default_layout() -> DockState<Tab> {
     ]);
     let surface = dock.main_surface_mut();
     let [center, _left] = surface.split_left(NodeIndex::root(), 0.2, vec![Tab::Hierarchy]);
-    let [center, _right] = surface.split_right(center, 0.76, vec![Tab::Inspector]);
+    let [center, _right] = surface.split_right(center, 0.76, vec![Tab::Inspector, Tab::Workshop]);
     surface.split_below(
         center,
         0.7,
@@ -322,6 +328,8 @@ pub struct EditorUi {
     pub ui_editor: UiEditorPanel,
     /// Panneau « Semis » (phase 82).
     pub semis: SemisPanel,
+    /// Panneau « Atelier » (phase 166).
+    pub workshop: WorkshopPanel,
     /// Panneau « Pantin » (phase 80).
     pub pantin: PantinPanel,
     /// Panneau « Mods » (phase 86).
@@ -434,6 +442,7 @@ impl Default for EditorUi {
             lives: LivesPanel::default(),
             ui_editor: UiEditorPanel::default(),
             semis: SemisPanel::default(),
+            workshop: WorkshopPanel::default(),
             pantin: PantinPanel::default(),
             mods: ModsPanel::default(),
             palette: CommandPalette::default(),
@@ -484,6 +493,7 @@ impl EditorUi {
             self.frame_times.pop_front();
         }
         self.fps = self.frame_times.len() as f32;
+        self.workshop.drive_frame(ui, state, viewport);
 
         self.current_window = None;
         if self.seen_project != state.project_generation {
@@ -1527,6 +1537,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Semis => self.semis_ui(ui),
             Tab::Pantin => self.pantin_ui(ui),
             Tab::Mods => self.mods_ui(ui),
+            Tab::Workshop => self.workshop_ui(ui),
             Tab::Brains => {
                 ui.horizontal(|ui| {
                     let u = &mut self.ui_state;

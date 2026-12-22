@@ -63,6 +63,8 @@ pub struct Viewport {
     pub is_3d: bool,
     /// Caméra libre de la vue 3D ; `None` : reprise de la caméra de la scène.
     pub orbit: Option<Orbit>,
+    /// Caméra qui suit le véhicule conduit depuis l'atelier (phase 166).
+    pub chase: Option<Orbit>,
     /// Caméra de la dernière image 3D.
     pub camera3d: Camera3d,
     /// Modèles de la dernière image 3D (sélection à la souris).
@@ -91,6 +93,7 @@ impl Viewport {
             three: None,
             is_3d: false,
             orbit: None,
+            chase: None,
             camera3d: Camera3d::default(),
             last_models: Vec::new(),
         }
@@ -293,6 +296,7 @@ impl Viewport {
         }
         let alpha = engine.alpha();
         let orbit = &mut self.orbit;
+        let chase = self.chase;
         let drawn = render_texture(
             TextureTarget {
                 gpu,
@@ -308,7 +312,11 @@ impl Viewport {
             dt,
             |scene| {
                 let free = orbit.get_or_insert_with(|| Orbit::from_camera(&scene));
-                if game_camera { scene } else { free.camera() }
+                match chase {
+                    Some(chase) => chase.camera(),
+                    None if game_camera => scene,
+                    None => free.camera(),
+                }
             },
         )
         .map_err(|e| format!("{e:#}"))?;
