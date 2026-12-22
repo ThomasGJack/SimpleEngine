@@ -82,6 +82,7 @@ impl SceneFile {
     /// # Errors
     /// JSON invalide, version trop récente ou contenu inattendu.
     pub fn from_json(text: &str, origin: &str) -> Result<Self, CoreError> {
+        let text = text.trim_start_matches('\u{feff}');
         let error = |e: serde_json::Error| CoreError::SceneFormat {
             origin: origin.to_owned(),
             message: e.to_string(),
@@ -212,6 +213,33 @@ pub fn scene_of_entities(
         version: SCENE_VERSION,
         entities,
     })
+}
+
+/// Photo de la partie en cours : comme [`world_to_scene`], mais chaque entité garde son
+/// identifiant. Les scripts rangent des numéros d'entité dans leurs données ; ils doivent encore
+/// désigner la même chose à la reprise. À relire avec [`restore_scene_str`].
+///
+/// # Errors
+/// Voir [`world_to_scene`].
+pub fn world_snapshot(
+    world: &mut World,
+    registry: &ComponentRegistry,
+) -> Result<SceneFile, CoreError> {
+    let entities = scene_entities(world, registry);
+    scene_with_ids(world, registry, &entities)
+}
+
+/// Relit une photo de [`world_snapshot`] : les entités retrouvent leur identifiant.
+///
+/// # Errors
+/// Voir [`load_scene`].
+pub fn restore_scene_str(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    text: &str,
+    origin: &str,
+) -> Result<usize, CoreError> {
+    load_text(world, registry, text, origin, &HashSet::new(), Some(1))
 }
 
 /// Comme [`scene_of_entities`], mais chaque entité garde son identifiant du monde, et ce qui cite
@@ -564,6 +592,7 @@ fn load_text(
     keep: &HashSet<Entity>,
     own_ids: Option<u64>,
 ) -> Result<usize, CoreError> {
+    let text = text.trim_start_matches('\u{feff}');
     let format_error = |message: String| CoreError::SceneFormat {
         origin: origin.to_owned(),
         message,

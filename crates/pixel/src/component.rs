@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use bevy_ecs::prelude::{Component, Query, Res, ResMut, Resource};
+use bevy_ecs::prelude::{Component, Mut, Query, Res, ResMut, Resource, World};
 use se_core::FixedStep;
 use se_ecs::{ComponentRegistry, EcsError, Sprite};
 use serde::{Deserialize, Serialize};
@@ -166,10 +166,30 @@ pub fn animate_sprites(
     mut library: ResMut<AnimLibrary>,
     mut query: Query<(&mut SpriteAnimation, &mut Sprite)>,
 ) {
+    animate(step.0, &mut library, query.iter_mut());
+}
+
+/// Avance de `dt` secondes les sprites animés d'un monde sans pas fixe : un joueur en ligne
+/// anime lui-même ce que le serveur lui décrit. Sans [`AnimLibrary`], ne fait rien.
+pub fn animate_sprites_by(world: &mut World, dt: f32) {
+    if !world.contains_resource::<AnimLibrary>() {
+        return;
+    }
+    world.resource_scope(|world, mut library: Mut<AnimLibrary>| {
+        let mut query = world.query::<(&mut SpriteAnimation, &mut Sprite)>();
+        animate(dt, &mut library, query.iter_mut(world));
+    });
+}
+
+fn animate<'w>(
+    dt: f32,
+    library: &mut AnimLibrary,
+    sprites: impl Iterator<Item = (Mut<'w, SpriteAnimation>, Mut<'w, Sprite>)>,
+) {
     library.tick += 1;
-    for (mut anim, mut sprite) in &mut query {
+    for (mut anim, mut sprite) in sprites {
         if anim.speed != 0.0 {
-            anim.time += step.0 * anim.speed;
+            anim.time += dt * anim.speed;
         }
         let Ok(sheet) = library.get(&anim.anim) else {
             continue;

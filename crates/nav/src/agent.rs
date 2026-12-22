@@ -1240,6 +1240,26 @@ struct Moved {
     lane: f32,
     /// Seul au milieu d'une foule qui va en sens inverse.
     swept: bool,
+    /// Ce que l'arrondi de `new` a retiré au pas, loin du centre du monde ([`left_over`]).
+    rest: Vec2,
+}
+
+/// Part du pas `step` que l'arrondi de `new` a perdue, axe par axe. À 100 km du centre, `new` va
+/// de 8 mm en 8 mm : sans ce reste, un PNJ lent n'avancerait jamais. Nul près du centre, et sur
+/// un axe où un mur a changé le pas.
+fn left_over(pos: Vec2, step: Vec2, new: Vec2) -> Vec2 {
+    let whole = pos + step;
+    let axis = |pos: f32, step: f32, whole: f32, new: f32| {
+        if new == whole && new.abs() >= se_ecs::FINE_FROM {
+            step - (new - pos)
+        } else {
+            0.0
+        }
+    };
+    Vec2::new(
+        axis(pos.x, step.x, whole.x, new.x),
+        axis(pos.y, step.y, whole.y, new.y),
+    )
 }
 
 /// Distance à laquelle un PNJ en voit un autre venir (m).
@@ -1374,6 +1394,7 @@ fn walk_to(mesh: &NavMesh, snap: &Snap, step: Vec2, reach: f32) -> Moved {
         alone: false,
         lane: 0.0,
         swept: false,
+        rest: left_over(pos, step, new),
     };
     if mesh.has_levels() {
         if mesh.walk(snap.y, pos).is_some() {
@@ -1399,6 +1420,28 @@ fn walk_to(mesh: &NavMesh, snap: &Snap, step: Vec2, reach: f32) -> Moved {
             out.map_or(pos, |out| pos + (out - pos).clamp_length_max(reach * 2.0)),
             None,
         )
+    }
+}
+
+/// Pose l'agent en `new`, avec le reste de son pas ajouté à celui des ticks précédents. Le reste
+/// ne fait jamais entrer dans un mur.
+fn put(transform: &mut Transform3d, mesh: &NavMesh, new: Vec2, y: f32, rest: Vec2) {
+    let kept = transform.position() - transform.translation.as_dvec3();
+    transform.translation = Vec3::new(new.x, y, new.y);
+    let left = Vec2::new(kept.x as f32, kept.z as f32) + rest;
+    if left == Vec2::ZERO {
+        return;
+    }
+    let exact = transform.translation.as_dvec3() + Vec3::new(left.x, 0.0, left.y).as_dvec3();
+    let rounded = Vec2::new(exact.x as f32, exact.z as f32);
+    let free = rounded == new
+        || if mesh.has_levels() {
+            mesh.walk(y, rounded).is_some()
+        } else {
+            mesh.is_walkable(rounded)
+        };
+    if free {
+        transform.set_position(exact);
     }
 }
 
@@ -1458,6 +1501,7 @@ fn push_apart(
         alone: false,
         lane: now.lane,
         swept: now.swept,
+        rest: now.rest,
     })
 }
 
@@ -1546,6 +1590,7 @@ fn step_agent(
             alone: false,
             lane: 0.0,
             swept: false,
+            rest: left_over(pos, step, new),
         };
     }
     let new = if mesh.is_walkable(pos) {
@@ -1566,6 +1611,7 @@ fn step_agent(
         alone: false,
         lane: 0.0,
         swept: false,
+        rest: left_over(pos, step, new),
     }
 }
 
@@ -3013,15 +3059,23 @@ impl Row<'_> {
             moved,
             lane,
             swept,
+            rest,
             ..
         } = self.moved;
+        // Le pas réel, sans l'arrondi des positions loin du centre.
+        let v = new - pos + rest;
+        let moved = if rest == Vec2::ZERO {
+            moved
+        } else {
+            v.length()
+        };
         path.lane = lane;
         path.swept = swept;
-        path.velocity = (new - pos) / (around.dt * snap.ticks.max(1) as f32);
+        path.velocity = v / (around.dt * snap.ticks.max(1) as f32);
         let Some(goal) = goal else {
-            transform.translation = Vec3::new(new.x, y.unwrap_or(snap.y), new.y);
+            put(transform, mesh, new, y.unwrap_or(snap.y), rest);
             // Vers l'avant, ou face au passage pour qui grimpe droit.
-            let mut v = new - pos;
+            let mut v = v;
             if let Some(c) = agent.crossing
                 && v.length_squared() < 1e-6
                 && c.kind == NavLinkKind::Ladder
@@ -3053,9 +3107,9 @@ impl Row<'_> {
             path.clear();
             path.goal = None;
         }
-        transform.translation = Vec3::new(new.x, y.unwrap_or_else(|| mesh.height(new)), new.y);
+        let height = y.unwrap_or_else(|| mesh.height(new));
+        put(transform, mesh, new, height, rest);
         if moved > 1e-4 {
-            let v = new - pos;
             transform.rotation.y = (-v.x).atan2(-v.y).to_degrees();
         }
         let mut remaining = new.distance(goal);

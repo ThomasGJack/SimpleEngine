@@ -7,13 +7,14 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crate::outline::{Outline, Row};
 use bevy_ecs::entity::Entity;
+use bevy_ecs::world::World;
 use client::capture::Capturer;
 use se_command::{
     Command, CommandError, CommandHistory, CommandOutput, CommandSource, EntityId, HistoryStacks,
     assign_ids, entity_by_id, existing_ids,
 };
 use se_core::{Engine, SceneOrder};
-use se_ecs::SerializedComponents;
+use se_ecs::{ComponentRegistry, IdAllocator, SerializedComponents};
 use se_mcp::{
     McpConfig, McpLog, McpServer, RunState, ScreenshotRequest, ToolContext, handle_request,
 };
@@ -40,14 +41,83 @@ pub struct ConsoleLine {
     pub text: String,
 }
 
+/// Relève les entités de la scène, avec un message par entité illisible.
+fn saved_entities(
+    world: &mut World,
+    registry: &ComponentRegistry,
+) -> (Vec<SavedEntity>, Vec<String>) {
+    let mut entities = Vec::new();
+    let mut lost = Vec::new();
+    for id in existing_ids(world) {
+        let Ok(entity) = entity_by_id(world, id) else {
+            continue;
+        };
+        let order = world.get::<SceneOrder>(entity).map(|o| o.0);
+        match registry.serialize_entity(world, entity) {
+            Ok(components) => entities.push((id, order, components)),
+            Err(e) => lost.push(format!("entité {id} : {e}")),
+        }
+    }
+    (entities, lost)
+}
+
+/// Recrée des entités avec leur numéro, et rend un message par entité refusée.
+fn restore_entities(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    entities: Vec<SavedEntity>,
+) -> Vec<String> {
+    // Parents d'abord : un enfant ne peut être recréé qu'après son parent.
+    let entities = se_ecs::parents_first(entities, |(id, _, components)| {
+        (Some(id.0), se_ecs::parent_id(components))
+    });
+    let mut errors = Vec::new();
+    for (id, order, components) in entities {
+        let create = |components| Command::CreateEntity {
+            id: Some(id),
+            components,
+            scene_order: order,
+        };
+        let mut free = components.clone();
+        if let Err(e) = create(components).apply(world, registry) {
+            // Parent disparu : l'objet est gardé, sans son lien.
+            let kept = free.remove(se_ecs::PARENT).is_some()
+                && create(free).apply(world, registry).is_ok();
+            errors.push(if kept {
+                format!("entité {id} détachée : {e}")
+            } else {
+                format!("entité {id} non restaurée : {e}")
+            });
+        }
+    }
+    errors
+}
+
+/// Graine différente à chaque partie.
+fn clock_seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| u64::try_from(d.as_nanos()).unwrap_or(1))
+}
+
+/// Une entité de la scène : numéro, rang et composants.
+type SavedEntity = (EntityId, Option<u64>, SerializedComponents);
+
 /// Copie de la scène prise au lancement de la lecture, restaurée à l'arrêt.
-#[derive(Debug, Clone)]
-struct PlaySnapshot {
-    entities: Vec<(EntityId, Option<u64>, SerializedComponents)>,
+#[derive(Debug)]
+pub(crate) struct PlaySnapshot {
+    entities: Vec<SavedEntity>,
+    /// Horloge du jeu au lancement.
+    tick: u64,
+    /// Prochain numéro d'entité au lancement.
+    ids: Option<IdAllocator>,
     /// La scène était enregistrée au lancement : Stop la remet dans cet état.
     was_saved: bool,
     /// Annulations possibles au lancement : celles de la partie n'ont plus de sens après Stop.
-    history: HistoryStacks,
+    pub(crate) history: HistoryStacks,
+    /// Édition à plusieurs : la scène partagée, où les modifications des autres continuent
+    /// d'arriver pendant la partie. Stop revient à elle.
+    pub(crate) shared: Option<Box<World>>,
 }
 
 /// Changement de scène fait par une commande annulable (outils MCP `load_scene`,
@@ -79,7 +149,10 @@ pub struct EditorState {
     pub history: CommandHistory,
     /// Lecture / pause (partagé avec les outils MCP `run`, `pause`, `step`).
     pub run: RunState,
-    snapshot: Option<PlaySnapshot>,
+    pub(crate) snapshot: Option<PlaySnapshot>,
+    /// Graine imposée aux tirages au hasard de chaque partie, pour qu'elles soient identiques
+    /// (essais). `None` : une autre à chaque fois.
+    pub play_seed: Option<u64>,
     /// Entité sélectionnée.
     pub selected: Option<EntityId>,
     /// Le reste d'une sélection multiple (voir [`EditorState::selection`]).
@@ -262,6 +335,7 @@ impl EditorState {
             history: CommandHistory::default(),
             run: RunState { paused: true },
             snapshot: None,
+            play_seed: None,
             selected: None,
             others: crate::selection::Others::default(),
             snap: crate::placing::Snap::default(),
@@ -916,18 +990,18 @@ impl EditorState {
     fn take_snapshot(&mut self) {
         assign_ids(&mut self.engine.world, &self.engine.registry);
         let world = &mut self.engine.world;
-        let mut entities = Vec::new();
-        let mut lost = Vec::new();
-        for id in existing_ids(world) {
-            let Ok(entity) = entity_by_id(world, id) else {
-                continue;
-            };
-            let order = world.get::<SceneOrder>(entity).map(|o| o.0);
-            match self.engine.registry.serialize_entity(world, entity) {
-                Ok(components) => entities.push((id, order, components)),
-                Err(e) => lost.push(format!("entité {id} : {e}")),
-            }
+        if let Some(session) = &mut self.collab {
+            // Les dernières modifications d'avant la partie partent chez les autres.
+            session.after_local(world, &mut self.history);
+            session.before_local(world);
         }
+        let ids = world.get_resource::<IdAllocator>().copied();
+        let (entities, lost) = saved_entities(world, &self.engine.registry);
+        let shared = self.collab.is_some().then(|| {
+            let mut shared = Box::new(World::new());
+            restore_entities(&mut shared, &self.engine.registry, entities.clone());
+            shared
+        });
         for message in lost {
             self.say(
                 Severity::Error,
@@ -937,8 +1011,11 @@ impl EditorState {
         let was_saved = !self.has_unsaved_changes();
         self.snapshot = Some(PlaySnapshot {
             entities,
+            tick: self.engine.tick_count(),
+            ids,
             was_saved,
             history: self.history.stacks(),
+            shared,
         });
     }
 
@@ -957,6 +1034,14 @@ impl EditorState {
                 unsaved,
             );
             self.open_game_screens();
+        }
+    }
+
+    /// Un autre éditeur a changé la scène : elle est à enregistrer, même après Stop.
+    pub(crate) fn changed_by_a_peer(&mut self) {
+        self.mark_unsaved();
+        if let Some(snapshot) = &mut self.snapshot {
+            snapshot.was_saved = false;
         }
     }
 
@@ -1003,36 +1088,42 @@ impl EditorState {
     /// Arrête la simulation et restaure la scène d'avant la lecture.
     pub fn stop(&mut self) {
         self.run.paused = true;
-        let Some(snapshot) = self.snapshot.take() else {
+        let Some(mut snapshot) = self.snapshot.take() else {
             return;
         };
         let world = &mut self.engine.world;
+        if let Some(session) = &mut self.collab {
+            session.after_play(world, &mut self.history);
+        }
+        let mut errors = Vec::new();
+        if let Some(shared) = &mut snapshot.shared {
+            (snapshot.entities, errors) = saved_entities(shared, &self.engine.registry);
+        }
         se_core::SceneLoads::bump(world);
         for id in existing_ids(world) {
             if let Ok(e) = entity_by_id(world, id) {
                 world.despawn(e);
             }
         }
-        let mut errors = Vec::new();
-        // Parents d'abord : un enfant ne peut être recréé qu'après son parent.
-        let entities = se_ecs::parents_first(snapshot.entities, |(id, _, components)| {
-            (Some(id.0), se_ecs::parent_id(components))
-        });
-        for (id, order, components) in entities {
-            let created = Command::CreateEntity {
-                id: Some(id),
-                components,
-                scene_order: order,
-            }
-            .apply(world, &self.engine.registry);
-            if let Err(e) = created {
-                errors.push(format!("entité {id} non restaurée : {e}"));
-            }
+        errors.extend(restore_entities(
+            world,
+            &self.engine.registry,
+            snapshot.entities,
+        ));
+        // La partie suivante repart comme celle-ci : même heure, mêmes numéros d'entités.
+        self.engine
+            .rewind(snapshot.tick, self.play_seed.unwrap_or_else(clock_seed));
+        let world = &mut self.engine.world;
+        if let Some(session) = &mut self.collab {
+            session.before_local(world);
+        } else if let Some(ids) = snapshot.ids {
+            world.insert_resource(ids);
         }
         self.history.restore_stacks(snapshot.history);
         if let Some(mut keys) = world.get_resource_mut::<se_core::PressedKeys>() {
             keys.0.clear();
         }
+        se_script_api::stop_scenes(&mut self.engine.world);
         self.game_io.stop(&mut self.engine.world);
         for message in errors {
             self.say(Severity::Error, message);
