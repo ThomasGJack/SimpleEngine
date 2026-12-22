@@ -66,12 +66,13 @@ impl Craft {
         }
     }
 
-    /// Temps d'avance (s) du point visé : une moto met plus longtemps à changer de cap.
+    /// Temps d'avance (s) du point visé : une moto met plus longtemps à changer de cap, et une
+    /// coque glisse encore après le coup de barre.
     fn foresight(&self) -> f32 {
         match self.steering {
             Steering::Wheel | Steering::Rudder(..) => 0.55,
             Steering::Lean(_) => 1.25,
-            Steering::Helm => 0.8,
+            Steering::Helm => 1.4,
         }
     }
 
