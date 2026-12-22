@@ -43,7 +43,7 @@ impl Table {
             &scene,
             r#"{ "version": 2, "entities": [ { "components": { "Name": "sol",
               "Transform3d": { "translation": [0, -0.5, 0] },
-              "Collider3d": { "shape": { "box": { "half_extents": [60, 0.5, 60] } } } } } ] }"#,
+              "Collider3d": { "shape": { "box": { "half_extents": [60, 0.5, 200] } } } } } ] }"#,
         )
         .unwrap();
         let config = ServerConfig {
