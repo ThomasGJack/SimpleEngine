@@ -69,6 +69,10 @@ fn obstacles(game: &mut GameServer) -> World {
     for (t, c) in query.iter(&game.engine.world) {
         world.spawn((*t, c.clone()));
     }
+    // Un client reçoit l'environnement et recalcule le même vent.
+    if let Some(wind) = game.engine.world.get_resource::<se_wind::WindField>() {
+        world.insert_resource(wind.clone());
+    }
     ClientCharacters::mirror(&mut world);
     world
 }
