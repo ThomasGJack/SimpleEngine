@@ -609,6 +609,11 @@ impl NetSession {
         engine
             .world
             .insert_resource(se_physics::Physics3d::default());
+        // Phase 158 : le même vent que le serveur, sans pousser les objets reçus.
+        engine.world.insert_resource(se_wind::WindConfig {
+            trust_marks: true,
+            ..se_wind::WindConfig::default()
+        });
         se_script_api::install_world(&mut engine.world, &mut engine.registry)?;
         engine.world.insert_resource(se_script_api::NetRole::Client);
         // Phase 84 : mains des joueurs VR et objets tenus.
@@ -674,6 +679,7 @@ impl NetSession {
             .sync_world(&self.net, &mut self.engine.world, dt.as_secs_f32());
         se_terrain::terrain_solids_system(&mut self.engine.world);
         se_walk::ClientCharacters::mirror(&mut self.engine.world);
+        se_wind::refresh_field(&mut self.engine.world);
         self.scripts
             .frame(&mut self.net, &mut self.engine.world, dt);
         self.chat.receive(&mut self.net, dt.as_secs_f64());

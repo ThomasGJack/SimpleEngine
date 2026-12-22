@@ -24,8 +24,8 @@ use crate::field::{Ambient, WindField};
 use crate::flow::{FlowLimits, FlowMap, Layout, flat_ground};
 use crate::source::Placed;
 
-/// La carte des abris est refaite quand le vent tourne de plus de 10° (cosinus).
-const TURN: f32 = 0.985;
+/// Directions de vent qui ont leur carte d'abri (une tous les 10°).
+const HEADINGS: f32 = 36.0;
 /// Ticks entre deux examens d'un décor qui change.
 const SETTLE: u64 = 20;
 /// Ticks du passage d'une carte à la suivante.
@@ -81,12 +81,11 @@ struct Key {
     roughness: f32,
 }
 
-impl Key {
-    fn still_good(&self, wanted: &Self) -> bool {
-        self.scenery == wanted.scenery
-            && self.roughness == wanted.roughness
-            && self.heading.dot(wanted.heading) > TURN
-    }
+/// Direction de carte la plus proche de `wind`. Elle ne dépend que du vent, pas de l'ordre des
+/// changements : un joueur qui arrive en cours de partie calcule la même carte.
+fn map_heading(wind: Vec2) -> Vec2 {
+    let step = std::f32::consts::TAU / HEADINGS;
+    Vec2::from_angle((wind.to_angle() / step).round() * step)
 }
 
 struct Job {
@@ -101,7 +100,8 @@ struct Job {
 struct WindCache {
     tick: u64,
     examined: Option<u64>,
-    revision: Option<u64>,
+    /// Révision du décor et nombre de marques reçues.
+    revision: Option<(u64, usize)>,
     scenery: Arc<Vec<Scenery3d>>,
     signature: u64,
     ground: f32,
@@ -230,7 +230,7 @@ fn refresh(
     cache.tick += 1;
     let ambient = environment.as_ref().map_or(Ambient::CALM, Ambient::of);
     cache.examine(world, &config);
-    cache.update_map(&ambient, &config.limits, any_source);
+    cache.update_map(&ambient, &config.limits, any_source, config.trust_marks);
 
     cache.placed.clear();
     for (source, t) in sources.query(world).iter() {
@@ -301,8 +301,13 @@ impl WindCache {
         let Some(physics) = world.get_resource::<Physics3d>() else {
             return;
         };
-        let revision = physics.scenery_revision();
         let due = self.examined.is_none_or(|t| self.tick >= t + SETTLE);
+        // Une marque peut arriver du serveur après son mur.
+        let marks = world
+            .try_query_filtered::<(), With<WindBlocker>>()
+            .filter(|_| due && config.trust_marks)
+            .map_or(0, |mut marks| marks.iter(world).count());
+        let revision = (physics.scenery_revision(), marks);
         // Au premier tick, la physique n'a pas encore lu la scène.
         if self.tick < 2 || self.revision == Some(revision) || !due {
             return;
@@ -350,9 +355,18 @@ impl WindCache {
         }
     }
 
-    fn update_map(&mut self, ambient: &Ambient, limits: &FlowLimits, any_source: bool) {
-        if self.job.as_ref().is_some_and(|j| self.tick >= j.ready)
-            && let Some(job) = self.job.take()
+    fn update_map(
+        &mut self,
+        ambient: &Ambient,
+        limits: &FlowLimits,
+        any_source: bool,
+        patient: bool,
+    ) {
+        // Un client affiche : il prend la carte dès qu'elle est prête, sans jamais l'attendre.
+        if self.job.as_ref().is_some_and(|j| match patient {
+            true => j.thread.is_finished(),
+            false => self.tick >= j.ready,
+        }) && let Some(job) = self.job.take()
         {
             // Un fil interrompu laisse le vent sans abri plutôt que d'arrêter la partie.
             let map = job.thread.join().ok().map(|(map, ms)| {
@@ -371,11 +385,11 @@ impl WindCache {
             // Sans vent, la carte ne sert qu'aux murs : sa direction ne compte pas.
             heading: match current {
                 Some(key) if !blowing => key.heading,
-                _ => ambient.wind.normalize_or(Vec2::X),
+                _ => map_heading(ambient.wind),
             },
             roughness: ambient.roughness,
         };
-        if self.job.is_some() || current.is_some_and(|key| key.still_good(&wanted)) {
+        if self.job.is_some() || current == Some(wanted) {
             self.report.computing = self.job.is_some();
             return;
         }
@@ -395,7 +409,7 @@ impl WindCache {
         };
         self.report.maps += 1;
         // La première carte se calcule pendant le chargement ; les suivantes à côté du jeu.
-        if current.is_none() {
+        if current.is_none() && !patient {
             let (map, ms) = compute();
             self.report.map_ms = ms;
             self.adopt(wanted, Some(Arc::new(map)));

@@ -28,6 +28,7 @@ mod particles;
 mod pixel;
 mod profiler;
 mod talk;
+mod wind;
 pub use brain::BrainPanel;
 pub use cine::CinePanel;
 pub use collab::CollabWindow;
@@ -1909,6 +1910,7 @@ impl Viewer<'_> {
             }
         });
         self.liquid_create_ui(ui);
+        self.wind_create_ui(ui);
         ui.add(
             egui::TextEdit::singleline(&mut self.ui_state.hierarchy_filter)
                 .hint_text("Filtrer…")
@@ -2052,6 +2054,7 @@ impl Viewer<'_> {
         ui.add_space(6.0);
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);
+        self.wind_ui(ui, id, entity);
 
         let mut remove = None;
         for (name, value) in inspector_order(&components) {
