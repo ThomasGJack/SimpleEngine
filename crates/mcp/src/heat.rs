@@ -33,7 +33,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "heat_object",
-            description: "Chauffe, allume ou refroidit un objet en vraie matière (`matter_apply` d'abord) ou une cuve. `ignite: true` : petite flamme tenue contre lui jusqu'à ce qu'il prenne ; ensuite le feu se propage tout seul à ce qui peut brûler. `watts` : puissance donnée (négative : refroidit) ; `celsius` : température imposée ; `face` : côté chauffé (`-x`, `+y`…, tout l'objet sinon) ; `insulated` : aucune perte ailleurs ; `seconds` : durée. `start_celsius` : température de départ de tout l'objet, dégâts effacés. `stop` : retire la source (un feu déjà pris continue : éteignez-le avec `heat_spray`). Annulable : annuler efface aussi le feu et ses dégâts. Lancez le jeu (`play`, `step`) puis mesurez avec `heat_state`.",
+            description: "Chauffe, allume ou refroidit un objet en vraie matière (`matter_apply` d'abord) ou une cuve. `ignite: true` : petite flamme tenue contre lui jusqu'à ce qu'il prenne ; ensuite le feu se propage tout seul à ce qui peut brûler. `watts` : puissance donnée (négative : refroidit) ; `celsius` : température imposée ; `face` : côté chauffé (`-x`, `+y`…, tout l'objet sinon) ; `insulated` : aucune perte ailleurs ; `seconds` : durée. `start_celsius` : température de départ de tout l'objet, dégâts effacés. `stop` : retire la source (un feu déjà pris continue : éteignez-le avec `heat_spray`). Annulable : annuler efface aussi le feu et ses dégâts. Lancez le jeu (`run`, `step`) puis mesurez avec `heat_state`.",
             schema: object(
                 json!({
                     "id": id,

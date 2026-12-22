@@ -18,7 +18,14 @@ pub fn environment_of(world: &mut World) -> Option<EnvironmentState> {
         .query::<(&Environment, Option<&LivingSky>)>()
         .iter(world)
         .next()
-        .map(|(env, sky)| (*env, sky.cloned().map(Box::new)))
+        .map(|(env, sky)| {
+            // Le reste de l'arrondi ne sert qu'à ce monde.
+            let env = Environment {
+                time_rest: 0.0,
+                ..*env
+            };
+            (env, sky.cloned().map(Box::new))
+        })
 }
 
 /// Recopie un environnement reçu dans le monde (une entité, créée au besoin).

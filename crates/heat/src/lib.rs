@@ -567,12 +567,22 @@ pub fn heat_step(world: &mut World, any: &mut QueryState<(), AnyHeat>) {
     }
 }
 
-/// Sans `Heat`, plus d'état : annuler une commande éteint le feu et oublie les dégâts.
+/// Sans `Heat` ou sans matière, plus d'état : annuler une commande éteint le feu et oublie les
+/// dégâts.
 fn forget(world: &mut World) {
     let mut query = world.query_filtered::<Entity, (With<HeatState>, Without<Heat>)>();
     let orphans: Vec<Entity> = query.iter(world).collect();
     for e in orphans {
         world.entity_mut(e).remove::<HeatState>();
+    }
+    // L'objet n'a plus de matière (ou la cuve est devenue autre chose) : son feu s'arrête aussi.
+    let mut query = world
+        .query_filtered::<Entity, (With<HeatState>, Without<RealMaterial>, Without<LiquidTank>)>();
+    let bare: Vec<Entity> = query.iter(world).collect();
+    for e in bare {
+        world
+            .entity_mut(e)
+            .remove::<(Heat, HeatState, HeatSource)>();
     }
 }
 
@@ -633,6 +643,8 @@ fn gather(
         let air = rooms.air(thing.block.center);
         let state = state
             .filter(|s| solid::matches(s, &grid))
+            // Une sauvegarde d'avant ce champ n'a pas de matière : elle n'a pas changé.
+            .filter(|s| s.material.is_empty() || s.material == thermal.id)
             .cloned()
             .unwrap_or_else(|| {
                 let kelvin = heat.map_or(air.kelvin, |h| f64::from(h.temperature));

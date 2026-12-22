@@ -45,6 +45,10 @@ use crate::walk::{ClientWalker, Ride, RideView, WalkState};
 const CORRECTION_RATE: f32 = 12.0;
 /// Entrées non confirmées gardées au maximum (≈ 3 s à 20 Hz).
 const MAX_PENDING_INPUTS: usize = 64;
+/// Messages de module d'une même sorte en attente de lecture, au maximum.
+const MAX_WAITING_EXTENSIONS: usize = 1024;
+/// Sortes différentes de messages de module en attente, au maximum.
+const MAX_WAITING_KINDS: usize = 64;
 /// Trames de module en attente de lecture, au maximum.
 const MAX_WAITING_FRAMES: usize = 4096;
 /// Délai après lequel une connexion `netcode` toujours en cours est relancée de zéro.
@@ -374,6 +378,29 @@ pub struct NetClient {
     extensions: Vec<(String, serde_json::Value)>,
     /// Trames binaires de module (phase 119).
     frames: Vec<(u8, Vec<u8>)>,
+}
+
+/// Range un message de module. Chaque sorte a sa place : une sorte que personne ne lit, ou une
+/// rafale pendant un chargement, ne fait perdre que ses propres messages, les plus anciens
+/// d'abord. Le dernier inventaire ou le dernier état de course arrive donc toujours.
+fn keep_extension(
+    waiting: &mut Vec<(String, serde_json::Value)>,
+    kind: String,
+    payload: serde_json::Value,
+) {
+    let same = waiting.iter().filter(|(k, _)| *k == kind).count();
+    if same == 0 {
+        let kinds: std::collections::BTreeSet<&str> =
+            waiting.iter().map(|(k, _)| k.as_str()).collect();
+        if kinds.len() >= MAX_WAITING_KINDS {
+            return;
+        }
+    } else if same >= MAX_WAITING_EXTENSIONS
+        && let Some(oldest) = waiting.iter().position(|(k, _)| *k == kind)
+    {
+        waiting.remove(oldest);
+    }
+    waiting.push((kind, payload));
 }
 
 /// Phase 36 : chat et voix reçus par le client.
@@ -1298,10 +1325,7 @@ impl NetClient {
             }
             ServerMessage::Resource { bundle } => self.resources.push(bundle),
             ServerMessage::Extension { kind, payload } => {
-                // Une sorte que personne ne lit ne s'accumule pas sans fin.
-                if self.extensions.len() < 256 {
-                    self.extensions.push((kind, payload));
-                }
+                keep_extension(&mut self.extensions, kind, payload);
             }
             ServerMessage::Environment {
                 environment,
@@ -1966,4 +1990,32 @@ fn pose_of(components: &SerializedComponents) -> Option<NetPose> {
         return Some(NetPose::from_3d(&t3));
     }
     transform_of(components).map(NetPose::flat)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Des messages que personne ne lit ne bloquent pas ceux des autres modules, et une rafale
+    /// garde les messages les plus récents.
+    #[test]
+    fn a_kind_nobody_reads_does_not_block_the_others() {
+        let mut waiting = Vec::new();
+        for i in 0..MAX_WAITING_EXTENSIONS + 500 {
+            keep_extension(&mut waiting, "inconnu".into(), json!(i));
+        }
+        keep_extension(&mut waiting, "inventory".into(), json!("dernier"));
+        assert_eq!(waiting.len(), MAX_WAITING_EXTENSIONS + 1);
+        assert_eq!(waiting[0].1, json!(500));
+        assert_eq!(
+            waiting.last(),
+            Some(&("inventory".to_owned(), json!("dernier")))
+        );
+        for i in 0..MAX_WAITING_KINDS * 2 {
+            keep_extension(&mut waiting, format!("sorte {i}"), json!(null));
+        }
+        let kinds: std::collections::BTreeSet<_> = waiting.iter().map(|(k, _)| k).collect();
+        assert_eq!(kinds.len(), MAX_WAITING_KINDS);
+    }
 }
