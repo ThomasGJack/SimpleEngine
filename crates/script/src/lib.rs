@@ -71,7 +71,7 @@ pub use flow::{
 pub use game::{AUDIO_BUSES, AudioRequest, ScriptActions, ScriptAudio, ScriptI18n};
 pub use host::{
     DEFAULT_MEMORY_LIMIT, DEFAULT_TICK_BUDGET, EnvOverlay, LoadFilter, MEMORY_LIMIT_ENV,
-    ScriptHost, memory_limit_from_env, run_scripts,
+    ScriptHost, add_session_hooks, memory_limit_from_env, run_scripts,
 };
 pub use log::{LogLevel, ScriptLog, ScriptLogs};
 pub use state::{

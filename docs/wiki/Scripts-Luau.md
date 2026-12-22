@@ -101,6 +101,8 @@ On donne toujours le **nom** de la fonction, jamais la fonction elle-même, et c
 | Module | Fonctions | Rôle |
 |---|---|---|
 | `entity` | `get(id, "Composant")`, `set(id, "Composant", valeur)`, `patch(id, "Composant", champs)`, `remove`, `create({...})`, `delete`, `exists` | Lire et écrire les composants (chaque écriture est une commande annulable) |
+| `entity` | `get(id, "Composant")`, `set(id, "Composant", valeur)`, `remove`, `create({...})`, `delete`, `exists` | Lire et écrire les composants (chaque écriture est une commande annulable) |
+| `entity` (objets attachés) | `attach(enfant, parent, local?)`, `detach(enfant)`, `parent(id)`, `children(id)` | Faire suivre un objet par un autre : une roue suit sa voiture |
 | `world` | `query("Composant", ...)`, `tick()` | Parcourir les entités qui ont certains composants |
 | `timer` | `after(secondes, "fonction", donnée)`, `every(…)`, `cancel(numéro ou nom)`, `remaining(…)` | Attendre, répéter |
 | `message` | `on(nom, "fonction")`, `off(nom)`, `send(id, nom, donnée)`, `broadcast(nom, donnée)` | Faire parler les scripts entre eux |

@@ -73,7 +73,31 @@ pub const API_DOCS: &[ApiDoc] = &[
         "entity",
         "delete",
         "entity.delete(id: number)",
-        "Supprime une entité.",
+        "Supprime une entité et celles qui lui sont attachées.",
+    ),
+    (
+        "entity",
+        "attach",
+        "entity.attach(id: number, parent: number, place: table?)",
+        "Attache une entité à une autre, qu'elle suit alors. `place` : position dans le repère du parent ({translation = {x, y, z}}) ; sans elle, l'entité reste où elle est.",
+    ),
+    (
+        "entity",
+        "detach",
+        "entity.detach(id: number): boolean",
+        "Détache une entité, laissée en place ; faux si elle n'était pas attachée.",
+    ),
+    (
+        "entity",
+        "parent",
+        "entity.parent(id: number): number?",
+        "ID de l'entité suivie, ou nil.",
+    ),
+    (
+        "entity",
+        "children",
+        "entity.children(id: number): {number}",
+        "IDs des entités attachées directement à celle-ci.",
     ),
     (
         "entity",
@@ -740,7 +764,7 @@ mod tests {
         assert_eq!(labels(&c), vec!["get"]);
         assert!(c[0].detail.contains("composant"));
         let all = complete("entity.", 1, 8, &[]);
-        assert_eq!(all.len(), 7);
+        assert_eq!(all.len(), 11);
     }
 
     #[test]

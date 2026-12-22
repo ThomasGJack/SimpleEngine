@@ -55,6 +55,7 @@ mod play;
 mod populate;
 mod proc;
 mod quality;
+mod reliability;
 mod render;
 mod replaced;
 mod script_events;

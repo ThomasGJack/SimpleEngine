@@ -7,14 +7,17 @@ mod animation;
 mod asset_ids;
 mod engine;
 mod error;
+mod faults;
 pub mod fs;
 mod headless;
 mod interpolation;
 mod memory;
+mod migrate;
 mod par;
 mod prefab;
 mod profile;
 mod scene;
+mod session;
 mod sim_lod;
 mod time;
 
@@ -25,8 +28,11 @@ pub use asset_ids::{
     asset_filter, asset_path, content_hash, forget_asset_index, is_asset_id, is_tracked, meta_path,
     register_asset_root, scan_assets,
 };
-pub use engine::{DEFAULT_TICK_RATE, Engine, FixedStep, PressedKeys, Tick, advance_environment};
+pub use engine::{
+    DEFAULT_TICK_RATE, Engine, FixedStep, PressedKeys, SystemStatus, Tick, advance_environment,
+};
 pub use error::CoreError;
+pub use faults::{SystemFault, SystemFaults, non_send_scope};
 pub use fs::write_atomic;
 pub use headless::{HeadlessOptions, HeadlessReport, run_headless};
 pub use interpolation::{
@@ -37,6 +43,9 @@ pub use memory::{
     AllocCounters, AllocProbe, ComponentMemory, MemoryReport, alloc_counters,
     alloc_probe_installed, memory_report, set_alloc_probe,
 };
+pub use migrate::{
+    ApplyStep, FileKind, MigrationStep, Upgrade, for_each_component, upgrade, upgrade_text,
+};
 pub use par::{par_fill, par_for_each_mut, par_map, set_worker_threads, worker_threads};
 pub use prefab::{
     PREFAB_EXTENSION, PREFAB_VERSION, Placement, PrefabEntity, PrefabFile, ResolvedEntity,
@@ -45,7 +54,13 @@ pub use prefab::{
 pub use profile::{PROFILE_WINDOW, StageStats, TickProfile, TickProfileReport, short_system_name};
 pub use scene::{
     SCENE_EXTENSION, SCENE_VERSION, SceneEntity, SceneFile, SceneOrder, load_scene, load_scene_str,
-    save_scene, scene_entities, scene_to_string, world_to_scene,
+    parent_id, resolve_scene_ids, save_scene, scene_entities, scene_of_entities, scene_to_string,
+    set_parent_id, world_to_scene,
+};
+pub use session::{
+    DEFAULT_SESSION_TICKS, Divergence, Fingerprint, RecordingStatus, ReplayOptions,
+    SESSION_EXTENSION, SESSION_VERSION, Session, SessionChange, SessionEntity, SessionHooks,
+    SessionReport, SessionTick, world_fingerprint,
 };
 pub use sim_lod::{
     SimLod, SimLodCache, SimLodConfig, SimLodStats, SimViewer, sim_ticks, update_sim_lod,

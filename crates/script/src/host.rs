@@ -526,6 +526,18 @@ impl ScriptHost {
         self.filter = Some(filter);
     }
 
+    /// Donne une graine à `math.random` : les mêmes tirages à chaque relecture d'une partie.
+    pub fn seed_random(&self, seed: u64) {
+        let seeded = self
+            .lua
+            .globals()
+            .get::<Table>("math")
+            .and_then(|math| math.get::<Function>("randomseed"))
+            .and_then(|f| f.call::<()>(seed & 0xffff_ffff));
+        // `math` est toujours présent : rien d'autre à faire si l'appel échoue.
+        let _ = seeded;
+    }
+
     /// Phase 87 : erreurs d'exécution (script, message avec ligne) depuis le dernier appel,
     /// y compris celles qui se répètent à chaque tick (le journal ne les note qu'une fois).
     pub fn take_tick_errors(&mut self) -> Vec<(String, String)> {
@@ -1598,12 +1610,40 @@ impl ScriptHost {
 /// Système exclusif à ajouter à la logique à pas fixe (`Engine::add_fixed_systems`) :
 /// exécute les scripts si un [`ScriptHost`] est présent dans le monde (ressource non-Send).
 pub fn run_scripts(world: &mut World) {
-    let Some(mut host) = world.remove_non_send::<ScriptHost>() else {
-        return;
-    };
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
-    host.run_tick(world, dt);
-    world.insert_non_send(host);
+    se_core::non_send_scope(world, |world, host: &mut ScriptHost| {
+        host.run_tick(world, dt);
+    });
+}
+
+/// Branche les scripts sur les parties rejouables (phase 111) : actions d'`input.toml` et
+/// graine de `math.random`.
+pub fn add_session_hooks(world: &mut World) {
+    use crate::ScriptActions;
+    let mut hooks = world
+        .get_resource_or_insert_with(se_core::SessionHooks::default)
+        .clone();
+    hooks.channel(
+        "actions",
+        |world| serde_json::to_value(world.get_resource::<ScriptActions>()?).ok(),
+        |world, value| {
+            let actions: Option<ScriptActions> =
+                serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+            match actions {
+                Some(actions) => world.insert_resource(actions),
+                None => {
+                    world.remove_resource::<ScriptActions>();
+                }
+            }
+            Ok(())
+        },
+    );
+    hooks.reset("scripts", |world, seed| {
+        if let Some(host) = world.get_non_send::<ScriptHost>() {
+            host.seed_random(seed);
+        }
+    });
+    world.insert_resource(hooks);
 }
 
 /// Compteurs de passage par ligne (couverture Luau) de `main` et de ses fonctions.

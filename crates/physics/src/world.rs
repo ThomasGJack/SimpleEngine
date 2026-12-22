@@ -25,7 +25,7 @@ use glam::Vec2;
 use rapier2d::prelude as rp;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep};
-use se_ecs::{ComponentRegistry, EcsError, Transform};
+use se_ecs::{AttachedTo, ComponentRegistry, EcsError, Transform};
 
 use crate::contacts::ContactRecorder2d;
 use crate::{BodyKind, Collider, ColliderShape, PhysicsError, RigidBody};
@@ -56,6 +56,7 @@ type RemovedReaders = (
     RemovedComponents<'static, 'static, Transform>,
     RemovedComponents<'static, 'static, RigidBody>,
     RemovedComponents<'static, 'static, Collider>,
+    RemovedComponents<'static, 'static, AttachedTo>,
 );
 type BodyQuery = (
     Entity,
@@ -72,8 +73,20 @@ type ChangedFilter = (
         Changed<RigidBody>,
         Changed<Collider>,
         Changed<EntityId>,
+        Changed<AttachedTo>,
     )>,
 );
+
+/// Phase 110 : un corps dynamique attaché à une autre entité suit son parent, il ne tombe pas
+/// tout seul. Détaché, il redevient dynamique.
+fn follow_parent(world: &World, entry: &mut Entry) {
+    if let Some(body) = &mut entry.body
+        && body.kind == BodyKind::Dynamic
+        && world.get::<AttachedTo>(entry.entity).is_some()
+    {
+        body.kind = BodyKind::Kinematic;
+    }
+}
 
 fn entry_of(
     (entity, transform, body, collider, id): (
@@ -224,12 +237,13 @@ impl Physics {
         //    supprimées dans un ordre stable.
         self.gone.clear();
         let state = self.removed.get_or_insert_with(|| SystemState::new(world));
-        if let Ok((mut a, mut b, mut c)) = state.get_mut(world) {
+        if let Ok((mut a, mut b, mut c, mut d)) = state.get_mut(world) {
             let known = &self.known;
             self.gone.extend(
                 a.read()
                     .chain(b.read())
                     .chain(c.read())
+                    .chain(d.read())
                     .filter(|e| known.contains(e)),
             );
         }
@@ -262,6 +276,9 @@ impl Physics {
         self.gone = gone;
 
         // 2. Création, reconstruction ou mise à jour, dans l'ordre des IDs.
+        for (_, entry) in &mut entries {
+            follow_parent(world, entry);
+        }
         for (key, entry) in &entries {
             self.known.insert(entry.entity);
             match self.sync_entry(entry) {
@@ -565,6 +582,13 @@ pub fn register_physics_components(registry: &mut ComponentRegistry) -> Result<(
 pub fn add_physics_systems(engine: &mut Engine, config: PhysicsConfig) {
     engine.world.insert_resource(config);
     engine.world.insert_resource(Physics::default());
+    // Partie rejouable (phase 111) : le monde rapier est refait depuis l'ECS au départ.
+    engine
+        .world
+        .get_resource_or_insert_with(se_core::SessionHooks::default)
+        .reset("physics2d", |world, _| {
+            world.insert_resource(Physics::default());
+        });
     engine.add_fixed_systems(physics_step);
 }
 

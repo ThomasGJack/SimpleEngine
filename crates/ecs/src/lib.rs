@@ -23,6 +23,9 @@
 //! Phase 20 : [`PointLight`], [`ReflectionProbe`] et les surcharges ombres / GI / reflets de
 //! [`RenderSettings`].
 //!
+//! Phase 110 : objets attachés ([`Parent`], placement local et monde) et identifiants stables
+//! ([`EntityId`]).
+//!
 //! Ce crate ne dépend d'aucune brique graphique : le serveur headless l'utilise tel quel.
 
 mod components;
@@ -32,6 +35,8 @@ mod crowd;
 mod environment;
 mod error;
 mod layers;
+mod hierarchy;
+mod id;
 mod lights;
 mod maille;
 mod material;
@@ -58,6 +63,13 @@ pub use error::EcsError;
 pub use layers::{
     LayerKind, LayerMask, Layered, MAX_MATERIAL_LAYERS, MaterialLayer, layered_material_from_text,
 };
+pub use hierarchy::{
+    AttachedTo, Attachments, KeepWhenParentRemoved, LocalTransform, PARENT, Parent, attach,
+    check_attach, children_of, descendants_of, detach, parent_id, parent_of, parents_first,
+    propagate_attachments, refresh_attachments, refresh_children, root_of, set_parent_id,
+    world_transform,
+};
+pub use id::{EntityId, EntityIndex, IdAllocator, ensure_id, find_entity};
 pub use lights::{PointLight, ReflectionProbe};
 pub use maille::Maille;
 pub use material::{

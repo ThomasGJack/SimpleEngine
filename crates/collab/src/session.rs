@@ -129,6 +129,8 @@ fn apply_snapshot(world: &mut World, registry: &ComponentRegistry, snap: Snapsho
         world.despawn(e);
     }
     let mut n = 0;
+    // Objets attachés : chaque parent existe avant ses enfants.
+    let snap = se_ecs::parents_first(snap, |(id, c)| (Some(id.0), se_ecs::parent_id(c)));
     for (id, components) in snap {
         let create = Command::CreateEntity {
             id: Some(id),

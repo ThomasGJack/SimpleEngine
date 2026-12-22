@@ -39,6 +39,9 @@ const GROUPS: &[(&str, &[&str])] = &[
         &[
             "create_entity",
             "delete_entity",
+            "attach_entity",
+            "detach_entity",
+            "get_hierarchy",
             "set_component",
             "get_component",
             "remove_component",
@@ -62,6 +65,18 @@ const GROUPS: &[(&str, &[&str])] = &[
             "get_tick_profile",
             "sim_lod_config",
             "get_memory_report",
+        ],
+    ),
+    (
+        "fiabilité",
+        &[
+            "system_list",
+            "system_enable",
+            "test_panic",
+            "upgrade_files",
+            "session_record",
+            "session_stop",
+            "session_replay",
         ],
     ),
     (
