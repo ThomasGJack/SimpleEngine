@@ -41,9 +41,13 @@ fn key(p: &mut Pong, name: &str) {
 }
 
 #[test]
-fn every_text_of_the_ten_languages_has_glyphs() {
+fn every_text_of_every_language_has_glyphs() {
     let font = Font::default_with_fallbacks(assets()).unwrap();
-    assert_eq!(font.font_count(), 2, "Manrope + Noto Sans CJK");
+    assert_eq!(
+        font.font_count(),
+        5,
+        "Manrope, Noto Sans CJK, arabe, hébreu et devanagari"
+    );
     let manrope = Font::from_file(assets().join("fonts/Manrope.ttf")).unwrap();
     assert!(
         !manrope.missing_glyphs("日本語").is_empty(),
