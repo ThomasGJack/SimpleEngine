@@ -1231,6 +1231,20 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Google Play | Un `.apk` seulement ; le format `.aab` exigé par la boutique reste à faire | Le premier but est de jouer sur son téléphone |
 | Reste à faire | 30 images par seconde sur un téléphone réel ; iOS (Mac et compte développeur Apple) | Matériel et compte absents |
 
+## Doigts et gyroscope (phase 132)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Visée au doigt | Zone de visée au lieu d'un manche : la vue suit le doigt, 140° par hauteur d'écran | Un manche donne une vitesse, le doigt donne un angle : on vise juste du premier coup |
+| Gestes | Des liaisons comme les autres (`Touch:SwipeLeft`, `Touch:PinchIn`…), hors des commandes affichées | Un jeu lit une action, sans savoir d'où elle vient |
+| Gyroscope | Rotation autour de la verticale réelle, donnée par la pesanteur, et non autour d'un axe du téléphone ; tremblement de la main atténué sans retard | Tourner à droite vise à droite, téléphone droit ou penché. Méthode publiée par Jibb Smart, réécrite |
+| Gyroscope au départ | Coupé, sauf si le jeu choisit `on` ou `touching` ; le joueur a le dernier mot | Une vue qui bouge seule surprend ; `touching` permet de se recaler en levant le doigt |
+| Réglages du joueur | Taille, opacité, gaucher, vitesses, place des boutons, gardés dans `touch_user.toml` à côté de ses touches | Un téléphone et une main ne se ressemblent pas |
+| Commandes affichées | Seulement celles qui servent dans le contexte en cours | Un bouton de tir n'a rien à faire dans un menu |
+| Lecture du capteur | `ASensorManager` par `ndk-sys` (déjà tiré par `android-activity`), dans `crates/android`, sur son propre fil ; capteur éteint quand il ne sert pas | winit ne le donne pas ; 200 mesures par seconde sans dépendre de l'image, et sans vider la batterie |
+| Essai par une IA | `touch_play` pose des doigts sur la disposition du jeu, sans téléphone | Même code que l'écran tactile : ce que l'IA vérifie est ce que le joueur aura |
+| Limites connues | Le client en ligne n'a pas de commandes tactiles ; le gyroscope d'une manette n'est pas lu (`gilrs` ne le donne pas) ; pas d'essai sur un téléphone réel | Phase 147 pour le jeu en ligne sur téléphone |
+
 ## Foules naturelles (phase 139)
 
 | Sujet | Décision | Pourquoi |
