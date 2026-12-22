@@ -37,6 +37,8 @@ end
 
 function ouvrir(data: any, player: number?)
     if not player then return end
+    ui.open("coffre", false, player)
+    ui.set("coffre.pieces", 20, player)
     entity.patch(journal(), "Data", { par = entity.get(player, "Player").name })
     net.send(player, "contenu", { coffre = data.coffre, pieces = 20 })
     net.broadcast("annonce", "coffre ouvert")
@@ -71,6 +73,8 @@ fn free_port() -> u16 {
 struct ClientScripts {
     world: World,
     host: ScriptHost,
+    /// Écrans commandés par le serveur.
+    orders: Vec<Value>,
 }
 
 impl ClientScripts {
@@ -82,11 +86,19 @@ impl ClientScripts {
         world.insert_resource(NetRole::Client);
         let mut host = ScriptHost::new(root, registry).unwrap();
         host.load_global("client.luau").unwrap();
-        Self { world, host }
+        Self {
+            world,
+            host,
+            orders: Vec::new(),
+        }
     }
 
     fn frame(&mut self, net: &mut NetClient) {
         for payload in net.drain_extensions_of(SCRIPT_MESSAGE_KIND) {
+            if se_ui::orders::is_order(&payload) {
+                self.orders.push(payload);
+                continue;
+            }
             se_script_api::receive(&mut self.world, &payload, None).unwrap();
         }
         self.host.run_tick(&mut self.world, 0.05);
@@ -188,6 +200,14 @@ fn client_and_server_scripts_talk() {
     assert_eq!(
         scripts.data("contenu"),
         vec![json!({ "coffre": "bois", "pieces": 20 })]
+    );
+    // Écrans ouverts et remplis chez Ana par le script du serveur (navigateur et PC).
+    assert_eq!(
+        scripts.orders,
+        [
+            json!({ "name": "ui.open", "data": { "screen": "coffre", "replace": false } }),
+            json!({ "name": "ui.set", "data": { "key": "coffre.pieces", "value": 20.0 } }),
+        ]
     );
     let log = journal(&mut game);
     assert_eq!(log["par"], "Ana", "{log}");

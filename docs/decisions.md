@@ -962,6 +962,8 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Pneus | Fuite calculée dans l'état de la voiture, pas par un `GasVolume` ; raideur de 80 kN/m par bar, ordre de grandeur d'un pneu de tourisme | Le client prédit la voiture avec le même calcul ; un test compare la fuite à celle de `se_gas` |
 | Bouteille dans un feu | Six faces reçoivent les flammes de la phase 154 ; le gaz liquéfié refroidit la partie qu'il mouille, la partie sèche chauffe et perd sa résistance | C'est ainsi qu'éclate une bouteille dans un incendie ; le flux vient du feu de la phase 154, calé sur de petites flammes, donc un grand incendie met plus longtemps qu'en vrai |
 | Limites connues | Pas de chaleur de condensation ; l'eau n'entre pas par les trous ; l'aspiration d'un jet est un peu forte en altitude | À reprendre avec les fluides simulés (phase 161) |
+| Souffle et joueurs | Une onde de choc pousse les objets et brise les murs, mais ne déplace pas un joueur | Sa marche est prédite chez lui : un recul doit entrer dans l'état partagé, sinon l'image saute. Reporté |
+| Coût de `gas_step` | Chaque volume est calculé 24 fois par tick, même isolé | Piste : ne le faire que pour les volumes reliés entre eux |
 
 ## Chaleur et feu (phase 154) — 2026-12-22
 
@@ -1996,7 +1998,12 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Jeton de la partie | Gardé dans la mémoire de l'onglet, pas du navigateur | Deux onglets sont deux joueurs |
 | 3D sans WebGPU | Vue simplifiée et message au joueur | WebGL2 n'a pas les tampons dont la 3D a besoin ; il créait le rendu puis laissait l'écran vide |
 | Sons | `AudioEmitter` par Web Audio, après le premier geste du joueur | Les navigateurs interdisent le son avant |
-| Pas encore dans le navigateur | Voix, scripts et écrans d'interface côté client, personnages composés, dessin du terrain, eau, drapeaux, panneaux, véhicules de l'atelier, bruit du vent, tir à la souris ; en 2D, grilles de tuiles, lumières et décors à défilement | Chacun demande son propre chantier ; le jeu continue sans eux |
+| Écrans du jeu | Les mêmes `.seui`, dessinés par `se_ui` ; les scripts client ne tournent pas dans la page, ce sont ceux du serveur qui ouvrent et remplissent les écrans | Un seul rendu à tenir, et les règles restent chez le serveur. Luau ne se compile pas pour la page sans C++ |
+| `Data` d'un joueur | Jamais envoyé : le serveur donne ce qu'il veut montrer avec `ui.set` | Une donnée de jeu peut être secrète |
+| Taille de la page | 14,2 Mo au lieu de 12,1 avec les écrans et leurs polices | Le chinois, le japonais et le coréen pèsent le plus ; à séparer si le premier chargement gêne |
+| Reporté (chantiers non commencés) | Dessin du terrain, eau, voix, minimap et grande carte dans les écrans, saisie de texte `.seui` au clavier d'un téléphone, manette, sous-titres | Fin des travaux en cours demandée le 2026-12-22 |
+| Écran d'options étroit | À 900 points de large, l'écran d'options du moteur déborde à gauche et à droite | Il est composé pour 1280 points et plus, sur PC aussi |
+| Pas encore dans le navigateur | Voix, scripts côté client, personnages composés, dessin du terrain, eau, drapeaux, panneaux, véhicules de l'atelier, bruit du vent, tir à la souris ; en 2D, grilles de tuiles, lumières et décors à défilement | Chacun demande son propre chantier ; le jeu continue sans eux |
 | Mesure à refaire | Première image d'un jeu 3D en WebGPU sur une vraie carte graphique | Le conteneur n'a pas de carte : 40 s de préparation en rendu logiciel, sans valeur pour un joueur. Programme prêt : exemple `mesure_navigateur` de `se_web` |
 
 ## Voûte, ciel moins cher (phase 106) — 2026-12-22

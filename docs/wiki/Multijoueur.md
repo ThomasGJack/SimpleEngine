@@ -139,7 +139,23 @@ Le navigateur dessine le jeu avec le même moteur de rendu que le PC : sprites 2
 
 Sur un écran tactile, un doigt glisse pour marcher et un second fait sauter. Si la connexion tombe, la page reprend la partie toute seule pendant deux minutes ; recharger la page la garde aussi. `&debug=1` dans l'adresse affiche l'état technique.
 
-La 3D demande WebGPU (Chrome, Edge, Firefox et Safari récents) ; avec WebGL2 seul, la 2D marche et un jeu 3D montre une vue simplifiée avec un message. Le navigateur ne fait pas encore : la voix, les scripts et les écrans d'interface côté client, les personnages composés, le dessin du terrain, l'eau, les drapeaux, les panneaux, les véhicules de l'atelier, le tir à la souris et, en 2D, les grilles de tuiles, les lumières et les décors à défilement. Un jeu qui en dépend se joue sur PC.
+Les écrans du jeu (`.seui`) s'affichent aussi : l'affichage principal s'ouvre tout seul, Échap ouvre la pause, Entrée ouvre une ligne pour écrire aux autres. Les scripts du joueur ne tournent pas dans la page ; ceux du serveur commandent ses écrans, sur PC comme dans le navigateur :
+
+```lua
+function on_start()
+    net.on("ui.action", "bouton")
+end
+function bouton(data: any, player: number?)
+    if player and data.action == "acheter" then
+        ui.set("hud.pieces", 12, player)
+        ui.open("boutique", false, player)
+    end
+end
+```
+
+Dans un écran, `@joueur.Name` affiche le nom du joueur qui regarde.
+
+La 3D demande WebGPU (Chrome, Edge, Firefox et Safari récents) ; avec WebGL2 seul, la 2D marche et un jeu 3D montre une vue simplifiée avec un message. Le navigateur ne fait pas encore : la voix, les scripts côté client, la minimap, les personnages composés, le dessin du terrain, l'eau, les drapeaux, les panneaux, les véhicules de l'atelier, le tir à la souris et, en 2D, les grilles de tuiles, les lumières et les décors à défilement. Un jeu qui en dépend se joue sur PC.
 
 Avec `secure = true`, chaque joueur, navigateur compris, entre avec son propre jeton. Le service de connexion du jeu (un administrateur au rôle `login` dans `admin.toml`) le demande au serveur avec l'outil `admin_connect_token`, puis ajoute le `page_query` reçu (`wt_token=…&cert=…`) à l'adresse de la page. Une page sans jeton est refusée.
 

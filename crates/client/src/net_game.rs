@@ -649,6 +649,17 @@ fn has_screens(world: &mut bevy_ecs::world::World) -> bool {
             .is_some()
 }
 
+/// Écran ouvert, rempli ou fermé par un script du serveur.
+fn obey_screen_order(world: &mut bevy_ecs::world::World, order: &serde_json::Value) {
+    let done = match world.get_non_send_mut::<se_ui::UiFlow>() {
+        Some(mut flow) => se_ui::orders::obey(&mut flow, order).unwrap_or(Ok(())),
+        None => Err("ce jeu n'a pas d'écran (dossier assets/ui)".to_owned()),
+    };
+    if let Err(e) = done {
+        eprintln!("écran demandé par le serveur : {e}");
+    }
+}
+
 /// Scripts client des ressources du serveur (phase 11).
 pub struct NetScripts {
     /// Ressources reçues (cache local).
@@ -690,7 +701,9 @@ impl NetScripts {
         }
         // Phase 136 : messages des scripts du serveur, pour net.on.
         for payload in net.drain_extensions_of(se_script_api::net::SCRIPT_MESSAGE_KIND) {
-            if let Err(e) = se_script_api::receive(world, &payload, None) {
+            if se_ui::orders::is_order(&payload) {
+                obey_screen_order(world, &payload);
+            } else if let Err(e) = se_script_api::receive(world, &payload, None) {
                 eprintln!("message du serveur ignoré : {e}");
             }
         }
@@ -1723,8 +1736,8 @@ impl NetApp {
     }
 
     /// Phase 144 : écrans d'un jeu en ligne. Une ville a sa minimap et sa carte ; les écrans
-    /// posés dans la scène d'un autre jeu répondent aussi.
-    fn game_frame(&mut self, size: (u32, u32)) {
+    /// posés dans la scène d'un autre jeu répondent aussi. `true` : le joueur quitte.
+    fn game_frame(&mut self, size: (u32, u32)) -> bool {
         let session = &mut self.session;
         let world = &mut session.engine.world;
         let assets = &session.options.assets;
@@ -1770,8 +1783,12 @@ impl NetApp {
             }
         }
         let Some(ui) = &mut self.game_ui else {
-            return;
+            return false;
         };
+        let player = session.net.player();
+        if let Some(player) = player.and_then(|id| session.net.mirror_entity(id)) {
+            world.insert_resource(crate::game_ui::LocalPlayer(player));
+        }
         let pointer = self.cursor.filter(|_| self.cursor_moved || self.click);
         let events = ui.frame(world, &session.engine.registry, size, pointer, self.click);
         self.cursor_moved = false;
@@ -1780,6 +1797,23 @@ impl NetApp {
             println!("{message}");
         }
         session.follow_player(&events);
+        for message in se_ui::orders::report(&events) {
+            let kind = se_script_api::net::SCRIPT_MESSAGE_KIND;
+            session.net.send_extension(kind, message);
+        }
+        events
+            .iter()
+            .any(|e| matches!(e, se_ui::FlowEvent::Action { action, .. } if action == "quit"))
+    }
+
+    /// Échap hors de tout menu : ouvre le menu de pause du jeu. `false` : il n'en a pas.
+    fn open_menu(&mut self) -> bool {
+        let world = &mut self.session.engine.world;
+        let Some(mut flow) = world.get_non_send_mut::<se_ui::UiFlow>() else {
+            return false;
+        };
+        let menu = flow.main_menu().map(str::to_owned);
+        menu.is_some_and(|menu| flow.current() != Some(&menu) && flow.open(&menu).is_ok())
     }
 
     /// La carte de la ville est ouverte : Échap la ferme au lieu de quitter.
@@ -2093,8 +2127,7 @@ impl NetApp {
         let quit = if racing {
             self.race_frame(size)
         } else {
-            self.game_frame(size);
-            false
+            self.game_frame(size)
         };
         self.session.follow_player(&[]);
         self.session.play_audio(&mut self.audio, dt);
@@ -2519,7 +2552,11 @@ impl ApplicationHandler for NetApp {
                         && (self.session.race.active()
                             || self.screen_open()
                             || self.map_open()) => {}
-                ElementState::Pressed if code == KeyCode::Escape => event_loop.exit(),
+                ElementState::Pressed if code == KeyCode::Escape => {
+                    if self.session.race.active() || !self.open_menu() {
+                        event_loop.exit();
+                    }
+                }
                 ElementState::Pressed => {
                     if !self.admin_panel.key(code, &mut self.session.net) {
                         self.press(code);

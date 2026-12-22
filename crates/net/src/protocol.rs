@@ -195,6 +195,9 @@ pub enum ClientMessage {
     },
 }
 
+/// Sorte des messages de module qui portent les messages des scripts (`net.*`).
+pub const SCRIPT_MESSAGE_KIND: &str = "script";
+
 /// Taille maximale du contenu d'un message [`ClientMessage::Extension`] (octets JSON).
 pub const MAX_EXTENSION_BYTES: usize = 4096;
 

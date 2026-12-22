@@ -1,10 +1,11 @@
-//! `ui.*` : écrans `.seui` du jeu ([`se_ui::UiFlow`], présent chez le joueur seulement).
+//! `ui.*` : écrans `.seui` du jeu ([`se_ui::UiFlow`], présent chez le joueur seulement). Un script
+//! du serveur les commande par messages ([`se_ui::orders`]).
 
 use bevy_ecs::world::World;
 use se_command::{Signal, Signals};
 use se_ecs::ComponentRegistry;
 use se_script::api;
-use se_ui::{FlowEvent, Subtitles, UiFlow, UiValue};
+use se_ui::{FlowEvent, Subtitles, UiFlow, UiValue, orders};
 use serde_json::{Value, json};
 
 use crate::{Args, Functions, json};
@@ -14,10 +15,14 @@ pub(crate) const FUNCTIONS: Functions = &[
         api(
             "ui",
             "open",
-            &[("screen", "string"), ("replace", "boolean?")],
+            &[
+                ("screen", "string"),
+                ("replace", "boolean?"),
+                ("player", "EntityId?"),
+            ],
             "",
-            "Ouvre un écran .seui par-dessus les autres, ou à la place de l'écran courant.",
-            "ui.open(\"pause\")",
+            "Ouvre un écran .seui par-dessus les autres, ou à la place de l'écran courant. Depuis le serveur, donner le joueur : l'écran s'ouvre chez lui, et net.on(\"ui.action\", …) dit quels boutons il presse.",
+            "ui.open(\"pause\")\nfor _, joueur in net.players() do\n    ui.open(\"score\", false, joueur.entity)\nend",
         ),
         open,
     ),
@@ -25,9 +30,9 @@ pub(crate) const FUNCTIONS: Functions = &[
         api(
             "ui",
             "close",
-            &[],
+            &[("player", "EntityId?")],
             "boolean",
-            "Ferme l'écran du dessus ; faux s'il n'y en avait pas.",
+            "Ferme l'écran du dessus ; faux s'il n'y en avait pas. Depuis le serveur, donner le joueur.",
             "ui.open(\"pause\")\nui.close()",
         ),
         close,
@@ -69,9 +74,13 @@ pub(crate) const FUNCTIONS: Functions = &[
         api(
             "ui",
             "set",
-            &[("key", "string"), ("value", "UiValue")],
+            &[
+                ("key", "string"),
+                ("value", "UiValue"),
+                ("player", "EntityId?"),
+            ],
             "",
-            "Change la valeur d'un élément de l'écran du dessus.",
+            "Change la valeur d'un élément de l'écran du dessus. Depuis le serveur, donner le joueur.",
             "ui.open(\"options.audio\")\nui.set(\"options.audio.master\", 50)",
         ),
         set,
@@ -147,8 +156,36 @@ fn with_flow<T>(
     f(&mut flow)
 }
 
+/// Depuis le serveur, l'écran est chez un joueur : l'ordre lui est envoyé. `None` : ce monde est
+/// celui du joueur.
+fn at_player(
+    world: &mut World,
+    a: &Args<'_>,
+    name: &str,
+    data: &Value,
+) -> Option<Result<Value, String>> {
+    if world.get_resource() != Some(&crate::NetRole::Server) {
+        return None;
+    }
+    let sent = match a.opt_id("player") {
+        Ok(Some(player)) => {
+            crate::net::to_player(world, player, json!({ "name": name, "data": data }))
+        }
+        Ok(None) => Err(format!(
+            "les écrans sont chez les joueurs : depuis le serveur, « {name} » attend le joueur \
+             visé en dernier paramètre (voir net.players)"
+        )),
+        Err(e) => Err(e),
+    };
+    Some(sent.map(|()| Value::Null))
+}
+
 fn open(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
     let screen = a.text("screen");
+    let data = json!({ "screen": screen, "replace": a.flag("replace") });
+    if let Some(sent) = at_player(world, a, orders::OPEN, &data) {
+        return sent;
+    }
     with_flow(world, |flow| {
         if a.flag("replace") {
             flow.replace(screen)
@@ -160,7 +197,10 @@ fn open(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value,
     Ok(Value::Null)
 }
 
-fn close(world: &mut World, _: &ComponentRegistry, _: &Args<'_>) -> Result<Value, String> {
+fn close(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    if let Some(sent) = at_player(world, a, orders::CLOSE, &Value::Null) {
+        return sent.map(|_| json!(true));
+    }
     with_flow(world, |flow| Ok(json!(flow.close_top())))
 }
 
@@ -182,6 +222,10 @@ fn get(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, 
 fn set(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
     let value: UiValue = serde_json::from_value(a.value("value").cloned().unwrap_or_default())
         .map_err(|e| format!("valeur illisible : {e}"))?;
+    let data = json!({ "key": a.text("key"), "value": value });
+    if let Some(sent) = at_player(world, a, orders::SET, &data) {
+        return sent;
+    }
     with_flow(world, |flow| {
         // Le changement d'un script n'est pas un choix du joueur : pas de `on_ui_change`.
         flow.set_value_quietly(a.text("key"), value)
