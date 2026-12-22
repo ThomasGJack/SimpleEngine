@@ -1382,9 +1382,10 @@ where
             let stop = entity_ref
                 .get::<se_ecs::EffectStart>()
                 .and_then(|s| s.stop.map(|stop| stop - s.start));
-            // Vent du lieu, à hauteur de flamme.
+            // Vent moyen du lieu, à hauteur de flamme : une image isolée rejoue tout le panache, une
+            // rafale d'un instant le coucherait en entier.
             let wind = scene.wind.as_ref().map_or(effects.wind, |w| {
-                w.at(transform.translation + Vec3::Y * 2.0)
+                w.mean_at(transform.translation + Vec3::Y * 2.0)
             });
             scene.volumes.extend(crate::smoke_fire::volume_system(
                 (entity.to_bits(), transform.translation),
