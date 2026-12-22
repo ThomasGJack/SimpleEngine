@@ -103,7 +103,7 @@ pub(super) fn planet(name: &str, alive: bool) -> ModelData {
             rgba.push(255);
         }
     }
-    let mut model = ModelData::globe(name, 1.0, [1.0; 4], (256, 512));
+    let mut model = ModelData::globe(1.0, [1.0; 4], (256, 512));
     if let Ok(image) = ImageData::from_rgba(WIDTH, HEIGHT, rgba) {
         model.images.push(image);
         model.materials = vec![MaterialData {

@@ -1,0 +1,39 @@
+# Vaisseaux spatiaux
+
+Décoller, faire le tour de la Terre, s'amarrer à une station et revenir se poser, sans écran de chargement. Les orbites suivent les vraies lois de la gravité ; l'ordinateur de bord pilote à ta place si tu le veux.
+
+## Premier vol
+
+Demande à l'IA : « Pose une fusée ici, mets une station en orbite à 400 km, et va t'y amarrer. »
+
+| Étape | Outil MCP | Luau |
+|---|---|---|
+| Station en orbite | `space_ship` avec `kind: "station"`, `orbit: { altitude: 400000, ahead: 40 }` | `space.ship` |
+| Fusée au sol | `space_ship` avec `kind: "rocket"`, `position: [0, 0, 0]` | `space.ship` |
+| Monter à bord | `space_board` avec `id` (toi) et `ship` | `space.board` |
+| S'amarrer | `space_fly` avec `goal: "dock"`, `target` | `space.fly` |
+| Se détacher, rentrer | `space_fly` avec `goal: "undock"`, puis `goal: "land"` | `space.fly` |
+| Tout mesurer | `space_state` | `space.state` |
+
+La fusée revient à moins de 100 m de son pas de tir. Pour un autre endroit, donne `at: [x, y, z]`. Il doit se trouver sous l'orbite : pars de l'équateur (latitude 0) pour retrouver une station qui tourne au-dessus de lui.
+
+## Choisir un vaisseau
+
+| Modèle | Caractère |
+|---|---|
+| `rocket` | fusée à deux étages et capsule, va en orbite et en revient |
+| `shuttle` | navette de science-fiction : va où tu pousses, sans carburant à surveiller |
+| `lander` | module d'atterrissage, pour la Lune |
+| `station` | sans moteur, à laisser en orbite |
+
+`plan` change les étages, la poussée, le bouclier ou la vitesse d'atterrissage ; `cabin` change la pesanteur à bord.
+
+## Choisir un ciel
+
+`space_system` avec `preset` : `terre`, `terre_lune` ou `petite`, une planète de 60 km de rayon où une orbite dure quelques minutes, idéale pour un jeu rapide. Tu peux aussi décrire tes propres astres.
+
+Quand tu joues seul, `warp` accélère le temps : à 1 000, un tour de la Terre passe en 6 secondes. À plusieurs, le temps reste normal.
+
+## Marcher à bord
+
+On marche dans la cabine comme au sol, pendant tout le vol, seul ou à plusieurs. Les joueurs, les PNJ et les objets y sont stables, même quand la fusée accélère ou tourne.

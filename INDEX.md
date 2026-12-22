@@ -20,6 +20,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `matter` (paquet `se_matter`) | Matériaux réels et tableau périodique : une seule source pour la physique, la lumière, le son et la destruction | 152 | Phase 152 |
 | `liquid` (paquet `se_liquid`) | Liquides réels en jeu : flottaison, traînée, cuves, écoulement, objets mouillés | 153 | Phase 153 |
 | `destruction` (paquet `se_destruction`) | Murs, vitres et objets qui se brisent selon leur matière, corps mous, morceaux qui flottent, envoi aux joueurs | 119 | Phase 119 |
+| `space` (paquet `se_space`) | Vaisseaux spatiaux : orbites, fusées à étages, ordinateur de bord, cabines où l'on marche en vol | 170 | Phase 170 |
 | `wind` (paquet `se_wind`) | Vent réel : champ de vent identique pour tous, abris, rafales, sources locales, poussée des objets, son | 158 | Phase 158 |
 | `command` (paquet `se_command`) | Commandes, undo/redo, journal | 3 | Phase 3 faite (`Command`, `CommandHistory`, `Journal`, `EntityId`) |
 | `render` (paquet `se_render`) | wgpu, sprites, caméra, capture, 3D | 1, 17, 19 | Phase 1 faite (fenêtre, sprites, caméra 2D, filtrage, rendu hors écran) ; phase 17 : `.glb`, caméra perspective, PBR, ombres ; phase 19 : pipeline HDR, post-traitement, préréglages |
@@ -237,6 +238,24 @@ Tests : `crates/liquid/tests/criterion.rs` (lois et critère), `crates/client/te
 Tests : `crates/destruction/tests/` (`casse.rs`, `mous.rs`, `outils.rs`), `crates/server/tests/mur_200_morceaux.rs` (critère : 200 morceaux, 10 clients), `crates/client/tests/casse119.rs` (images, par MCP).
 
 Points d'accroche ailleurs : `se_physics::BulletImpacts` (balles à lire), `Physics3d::insert_soft`, `NetServer::send_frame` et `NetClient::drain_frames_of` (trames binaires d'un module), `Renderer3d::load_dynamic_model` (géométrie calculée par le jeu).
+
+### space (`se_space`)
+
+| Module | Fichier | Contenu | Rôle |
+|---|---|---|---|
+| `kepler` | `crates/space/src/kepler.rs` | `Motion`, `Orbit` (`of`, `at`, `lowest`, `highest`, `period`, `circular`), `propagate`, `lambert`, `period`, `circular_speed` | Trajectoires exactes autour d'un astre |
+| `sky` | `crates/space/src/sky.rs` | `Body`, `Air`, `Sky` (`motions`, `drift`, `handover`), `earth`, `moon` | Astres, leur air et leur attraction |
+| `ship` | `crates/space/src/ship.rs` | `ShipPlan`, `Stage`, `ShipState`, `Controls`, `Hold`, `Piloting`, `step`, `entry_heat`, `on_pad` | Un pas de vol : poussée, carburant, air, échauffement, contact avec le sol |
+| `pilot` | `crates/space/src/pilot.rs` | `Pilot`, `Goal`, `Phase`, `Target`, `latches`, `longest_step` | Ordinateur de bord : orbite, amarrage, retour au sol |
+| `homing` | `crates/space/src/homing.rs` | `on_ground`, `overhead` | Retour à un endroit choisi : la descente est essayée d'avance, puis corrigée |
+| `frame` | `crates/space/src/frame.rs` | `Frame` (`to_world`, `to_sky`) | Passage du ciel au monde du jeu, qui tourne avec l'astre |
+| `components` | `crates/space/src/components.rs` | `SpaceSystem`, `SpaceClock`, `Spaceship`, `Cabin`, `SpaceFlight`, `SpacePart`, `SpaceTrack`, `Docked`, `REPLICATED` | Composants ECS, enregistrés et répliqués |
+| `cabin` | `crates/space/src/cabin.rs` | `board`, `leave`, `ship_of`, `bay`, `bay_around`, `berth`, `foot` | Cabine immobile où marchent les passagers |
+| `system` | `crates/space/src/system.rs` | `install_space`, `space_step`, `SpaceRules`, `SpaceReport`, `undock` | Système à pas fixe, avant la physique 3D |
+| `view` | `crates/space/src/view.rs` | `show_aboard`, `shown_position`, `free_view`, `follow_tracks`, `horizons` | Ce que voit la caméra : passagers dans leur vaisseau, astres, trajectoires côté client |
+| `authoring` | `crates/space/src/authoring.rs` | `system_command`, `ship_command`, `fly_command`, `board_command`, `describe` | Commandes annulables communes au MCP et à Luau |
+
+Outils MCP : `crates/mcp/src/space.rs` (`space_system`, `space_ship`, `space_fly`, `space_board`, `space_state`). Luau : `crates/script/src/space.rs` (`space.*`). Image : `crates/client/src/space_view.rs`, `PlanetBelow` dans `crates/render/src/three/nature/`. Pesanteur par zone : `GravityZones` dans `crates/physics/src/zones.rs`. Réseau : `AlsoSees` et `Everywhere` dans `crates/net/src/movement.rs`.
 
 ### wind (`se_wind`)
 

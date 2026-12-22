@@ -412,16 +412,11 @@ impl ModelData {
     /// Sphère de `size` mètres de diamètre centrée sur l'origine, à normales lissées.
     #[must_use]
     pub fn sphere(size: f32, color: [f32; 4]) -> Self {
-        Self::globe("sphere", size, color, (48, 96))
+        Self::globe(size, color, (48, 96))
     }
 
     /// Sphère découpée en `rings` anneaux de `sectors` faces.
-    pub(super) fn globe(
-        name: &str,
-        size: f32,
-        color: [f32; 4],
-        (rings, sectors): (u32, u32),
-    ) -> Self {
+    pub(super) fn globe(size: f32, color: [f32; 4], (rings, sectors): (u32, u32)) -> Self {
         let mut vertices = Vec::with_capacity(((rings + 1) * (sectors + 1)) as usize);
         let mut indices = Vec::with_capacity((rings * sectors * 6) as usize);
         for ring in 0..=rings {
