@@ -134,7 +134,7 @@ struct Loaded {
     filter: Option<TextureFilter>,
 }
 
-fn modified_time(path: &Path) -> Option<SystemTime> {
+pub(crate) fn modified_time(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 

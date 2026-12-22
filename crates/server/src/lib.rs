@@ -476,7 +476,8 @@ impl GameServer {
                 p.ground_below(to + glam::Vec3::Y * 0.5, 4000.0, &filter)
             })
             .map(|hit| hit.point.y);
-        let height = below.unwrap_or_else(|| se_vehicle::world_ground(world).0.height(to.x, to.z));
+        let height =
+            below.unwrap_or_else(|| se_vehicle::world_ground(world).ground.height(to.x, to.z));
         if let Some(mut transform) = self
             .engine
             .world

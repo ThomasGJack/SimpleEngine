@@ -144,6 +144,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - Les scripts du serveur peuvent lire et écrire tous les composants : `AnimGraph`, `Emote`, `ActiveRagdoll`, ceux des courses et de la ville leur étaient inconnus.
 - Un script nommé depuis le dossier des assets (`scripts/porte.luau` au lieu de `porte.luau`) est trouvé.
 - Une zone (`Zone`) voit passer un joueur rapide : une voiture à 200 km/h franchissait une ligne d'arrivée fine sans déclencher `on_enter`.
+- `new_scene` après une course ne laisse plus son relief : les véhicules créés ensuite se posaient en l'air, sur l'ancien sol.
+- Un modèle `.glb` refait sous le même nom (Blender, `terrain_bake`) est relu : l'éditeur, le jeu et `screenshot` montraient l'ancien jusqu'au redémarrage.
+- `vehicle_enter` et `vehicle_exit` acceptent le nom d'un joueur connecté à la place de son identifiant, et disent qui est là quand le nom est inconnu.
 - **Ouvrir un projet en ligne de commande.** `client --project` accepte le dossier du projet, un projet neuf sans scène s'ouvre avec `--mcp` pour être construit par l'IA, et le fichier MCP créé porte le port de `--mcp-port`. Un dossier donné à la place d'un fichier est nommé dans l'erreur, au lieu de « Accès refusé ».
 - **Le serveur d'un jeu écrit dans le dossier du jeu.** Ses outils MCP et ses réglages de chat et de voix utilisaient les assets du moteur, même pour la scène d'un autre projet.
 - **En ligne, changer de porteur ne fait plus planter le jeu d'un joueur.** Un passager qui passe d'un véhicule à un autre au moment où le premier disparaît reste affiché, sur le second.

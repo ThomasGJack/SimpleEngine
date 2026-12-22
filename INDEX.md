@@ -802,6 +802,7 @@ Tests : `crates/resources/tests/hot_restart.rs` — 1 serveur + 10 clients (tran
 | `hud` (phase 108) | `crates/client/src/hud.rs` | `project_font` | Police des textes du jeu : celle du projet, sinon celle du moteur |
 | `capture` | `crates/client/src/capture.rs` | `Capturer` (`new`, `capture`, `apply_sync`, `gpu_frame_ms` (phase 63)) | Capture PNG hors écran (outil `screenshot`), 2D ou 3D |
 | `model_cache` | `crates/client/src/model_cache.rs` | (interne) `ModelCache` ; `SceneModels::{recycle, model_revision}` | Phase 146 : modèles 3D gardés d'une image à l'autre, objets déplacés recalculés seuls ; dans la fenêtre du jeu, `WindowFrame::recycle` les remet en place après les images intermédiaires |
+| `model_dates` | `crates/client/src/model_dates.rs` | `ModelDates` (interne) | Relit un `.glb` dont le fichier a changé (quelques fichiers par image, tous avant une capture) |
 | `view3d_texture` | `crates/client/src/view3d_texture.rs` | `render_texture`, `TextureTarget`, `DrawnView`, `Boxes`, `ModelBox` | Phase 108 : scène 3D du jeu dessinée dans une texture (viewport de l'éditeur), avec les boîtes des modèles pour la sélection |
 | `flow_view`, `drops_view`, `ground_view` | `crates/client/src/flow_view.rs`, `drops_view.rs`, `ground_view.rs` | (interne) | Phase 161 : maillages de l'eau qui coule et de son écume, des gouttes, du terrain creusé |
 | `liquid_view` | `crates/client/src/liquid_view.rs` | (interne) | Aspect de chaque liquide depuis la bibliothèque ; lumière des laves |

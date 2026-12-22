@@ -26,6 +26,8 @@ pub struct SceneModels {
     pub(crate) asset_root: PathBuf,
     by_path: HashMap<String, ModelId>,
     missing: crate::view::Missing,
+    /// Date du fichier de chaque modèle chargé : un `.glb` refait sous le même nom est relu.
+    dates: crate::model_dates::ModelDates,
     /// Chemin foule (phase 33) : personnages animés, réglages `crowd.toml`.
     pub crowd: crate::crowd_view::CrowdView,
     /// Objets brisés et corps mous (phase 119).
@@ -506,6 +508,7 @@ impl SceneModels {
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
             by_path: HashMap::new(),
+            dates: crate::model_dates::ModelDates::default(),
             missing: crate::view::Missing::default(),
             kept: crate::model_cache::ModelCache::default(),
             catalog: None,
@@ -592,9 +595,10 @@ impl SceneModels {
             decode_ms,
             ..PreloadReport::default()
         };
-        for (path, model) in missing.into_iter().zip(decoded) {
+        for ((path, model), full) in missing.into_iter().zip(decoded).zip(&full) {
             match model.ok().map(|m| upload(&m)) {
                 Some(Ok(id)) => {
+                    self.dates.loaded(&path, full);
                     self.by_path.insert(path, id);
                     report.loaded += 1;
                 }
@@ -707,6 +711,15 @@ impl SceneModels {
         self.by_path.is_empty()
     }
 
+    /// Oublie les modèles dont le fichier a changé depuis leur chargement : ils seront relus au
+    /// prochain dessin. `every` : tous les fichiers (capture) ; sinon quelques-uns par image.
+    pub(crate) fn notice_new_files(&mut self, every: bool) {
+        for path in self.dates.changed(&self.asset_root, every) {
+            self.by_path.remove(&path);
+            self.kept.forget();
+        }
+    }
+
     fn any_repaired(&self) -> bool {
         self.missing.names().any(|path| self.repaired(path))
     }
@@ -745,6 +758,7 @@ impl SceneModels {
         let id = match load(&full) {
             Ok(id) => {
                 self.missing.found(path);
+                self.dates.loaded(path, &full);
                 id
             }
             Err(e) => {
@@ -1512,6 +1526,7 @@ where
     // Lignes en colonnes ; seul l'ordre (16 octets par ligne) est trié. Matériaux et
     // animations, rares dans une grande scène, sont rangés à part.
     // Phase 146 : une liste qui n'a pas changé resert.
+    models.notice_new_files(false);
     if models.any_repaired() {
         models.kept.forget();
     }
@@ -2766,6 +2781,7 @@ fn offscreen_frame<T>(
     let (eye, look_at) = (eye.map(near), look_at.map(near));
     sync_fields(&mut engine.world, models, renderer)?;
     sync_plants(&mut engine.world, models, renderer, None)?;
+    models.notice_new_files(true);
     models.preload(&mut engine.world, |model| renderer.load_model(model));
     {
         let (gpu, three) = renderer.gpu_and_renderer_3d()?;

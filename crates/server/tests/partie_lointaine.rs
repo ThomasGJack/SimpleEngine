@@ -327,7 +327,7 @@ fn party(origin: DVec3) -> (Report, Option<ImageData>) {
     p.play(1.0, &still);
     let ana = p.avatar(0);
     let ana = p.game.engine.world.get::<EntityId>(ana).unwrap().0;
-    p.call("vehicle_enter", json!({ "id": car, "passenger": ana }));
+    p.call("vehicle_enter", json!({ "id": car, "passenger": "Ana" }));
     p.play(1.0, &still);
 
     // Ana conduit, Bob marche ; on regarde l'écran d'Ana.
