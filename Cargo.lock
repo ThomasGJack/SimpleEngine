@@ -5820,6 +5820,7 @@ dependencies = [
  "image 0.25.9",
  "naga",
  "pollster",
+ "rayon",
  "se_anim",
  "se_color",
  "se_shader",
