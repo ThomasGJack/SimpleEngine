@@ -1,9 +1,0 @@
-# Projet SimpleEngine : double-clique sur ce fichier pour l'ouvrir dans l'éditeur.
-version = 1
-engine = "0.1.0"
-name = "Mon premier jeu"
-game_version = "0.1.0"
-executable = "MonPremierJeu"
-assets = "assets"
-start_scene = "scenes/niveau1.sescene"
-filter = "nearest"
