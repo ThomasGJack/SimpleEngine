@@ -62,7 +62,7 @@ for apk in "$apks"/*.apk; do
   wait $!
   adb shell input tap $((l / 2)) $((h / 2))
   sleep 1
-  if [ "$nom" = arene ]; then
+  if [ "$nom" = Arene ]; then
     # Phase 132 : téléphone couché qui tourne vers la droite, un doigt posé sur la zone de visée.
     adb emu sensor set acceleration 9.81:0:0
     adb exec-out screencap -p >"$out/$nom-4-visee.png"
