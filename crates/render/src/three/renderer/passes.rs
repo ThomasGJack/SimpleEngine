@@ -33,8 +33,13 @@ pub(super) fn scene_attachment<'a>(
     })
 }
 
+/// Rebonds calculés d'un coup par les sondes de GI d'une capture isolée.
+const GI_BOUNCES: u32 = 3;
+
 impl Renderer3d {
-    /// Dessine les maillages des groupes (ombres : sans matériau ; captures : opaques).
+    /// Dessine les maillages opaques des groupes (ombres : sans matériau). Le verre laisse passer
+    /// la lumière, et celle des lampes est calculée à part : ni l'un ni les autres ne sont dans les
+    /// cartes d'ombre et les captures.
     pub(super) fn draw_models(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
@@ -43,7 +48,7 @@ impl Renderer3d {
         materials: bool,
     ) {
         pass.set_vertex_buffer(1, self.instances.slice(..));
-        for g in groups.iter().filter(|g| !materials || !g.transparent) {
+        for g in groups.iter().filter(|g| !g.transparent && !g.lamp) {
             let Some(model) = self.models.get(g.model.0 as usize) else {
                 continue;
             };
@@ -64,6 +69,60 @@ impl Renderer3d {
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
+            }
+        }
+    }
+
+    /// Phase 121 : cartes de teinte du soleil, ce que les objets transparents laissent de chaque
+    /// couleur.
+    pub(super) fn sun_tint_passes(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        culled: &CulledViews,
+        plan: &LightingPlan,
+    ) {
+        if self.sun_tint.size <= 1 {
+            return;
+        }
+        for (slot, view) in (0..plan.cascade_count).zip(&self.sun_tint.layer_views) {
+            if culled.reused.contains_key(&slot) {
+                continue;
+            }
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("se_render.sun_tint_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, &self.groups.shadow, &[slot_offset(slot)]);
+            pass.set_vertex_buffer(1, self.instances.slice(..));
+            let [plain, skinned] = &self.sun_tint_pipelines;
+            for g in culled.shadow(slot).iter().filter(|g| g.transparent) {
+                let Some(model) = self.models.get(g.model.0 as usize) else {
+                    continue;
+                };
+                for mesh in model.level(g.lod) {
+                    match &mesh.skin {
+                        Some(skin) => {
+                            pass.set_pipeline(skinned);
+                            pass.set_vertex_buffer(2, skin.slice(..));
+                        }
+                        None => pass.set_pipeline(plain),
+                    }
+                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
+                }
             }
         }
     }
@@ -182,7 +241,8 @@ impl Renderer3d {
                 view: target.depth,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Discard,
+                    // Lue par la projection des sondes de GI.
+                    store: wgpu::StoreOp::Store,
                 }),
                 stencil_ops: None,
             }),
@@ -258,15 +318,25 @@ impl Renderer3d {
                     binding: 1,
                     resource: wgpu::BindingResource::TextureView(&capture.array_view),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&capture.depth_view),
+                },
             ],
         });
-        for (chunk_index, chunk) in chunks.iter().enumerate() {
+        // Une capture isolée part de sondes noires : trois tours pour trois rebonds. En continu,
+        // chaque mise à jour ajoute le sien.
+        let rounds = if plan.gi_reset { GI_BOUNCES } else { 1 };
+        for (chunk_index, chunk) in (0..rounds).flat_map(|_| chunks.iter().enumerate()) {
             // Les sondes d'un lot doivent être consécutives (une colonne par sonde).
             let first = chunk[0];
             for &probe in chunk.iter() {
                 for face in 0..6 {
                     let layer = ((probe - first) * 6 + face) as usize;
-                    let Some(color) = capture.layer_views.get(layer) else {
+                    let (Some(color), Some(depth)) = (
+                        capture.layer_views.get(layer),
+                        capture.layer_depths.get(layer),
+                    ) else {
                         continue;
                     };
                     self.capture_pass(
@@ -275,7 +345,7 @@ impl Renderer3d {
                         culled.capture(gi_view_slot(probe, face)),
                         &CapturePass {
                             color,
-                            depth: &capture.depth,
+                            depth,
                             view_slot: gi_view_slot(probe, face),
                         },
                     );
@@ -306,7 +376,7 @@ impl Renderer3d {
                 a: f64::from(plan.gi_blend),
             });
             pass.set_bind_group(0, &group, &[slot_offset(chunk_index as u32)]);
-            pass.set_viewport(first as f32, 0.0, (last - first + 1) as f32, 3.0, 0.0, 1.0);
+            pass.set_viewport(first as f32, 0.0, (last - first + 1) as f32, 5.0, 0.0, 1.0);
             pass.draw(0..3, 0..1);
         }
     }
@@ -379,14 +449,14 @@ impl Renderer3d {
         }
     }
 
-    /// Cibles couleur HDR + normales de la scène (multiéchantillonnées si MSAA, avec leur
+    /// Cibles couleur HDR, normales, lumière indirecte et reflet de la scène (multiéchantillonnées si MSAA, avec leur
     /// résolution) ; `clear` : effacées, sinon rechargées. `keep` : garder les tampons MSAA
     /// pour une passe suivante.
     pub(super) fn scene_attachments(
         &self,
         clear: Option<[f64; 4]>,
         keep: bool,
-    ) -> Option<[Option<wgpu::RenderPassColorAttachment<'_>>; 2]> {
+    ) -> Option<[Option<wgpu::RenderPassColorAttachment<'_>>; 4]> {
         let targets = self.post.targets.as_ref()?;
         let msaa = targets.hdr_ms.is_some();
         let store = if msaa && !keep {
@@ -418,6 +488,18 @@ impl Renderer3d {
                     b: 0.0,
                     a: 1.0,
                 }),
+                store,
+            ),
+            scene_attachment(
+                targets.indirect_ms.as_ref(),
+                &targets.indirect,
+                load(wgpu::Color::TRANSPARENT),
+                store,
+            ),
+            scene_attachment(
+                targets.specular_ms.as_ref(),
+                &targets.specular,
+                load(wgpu::Color::TRANSPARENT),
                 store,
             ),
         ])

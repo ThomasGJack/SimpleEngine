@@ -7,8 +7,8 @@
 
 use glam::{Mat4, Vec3};
 use se_render::{
-    AntiAliasing, Camera3d, Frame3d, ModelData, ModelInstance, OffscreenRenderer, PostSettings,
-    Quality,
+    AntiAliasing, Camera3d, DirectionalLight, Frame3d, ModelData, ModelInstance, OffscreenRenderer,
+    PostSettings, Quality,
 };
 
 fn settings(quality: Quality, ssao: bool) -> PostSettings {
@@ -56,6 +56,12 @@ fn a_bare_floor_is_not_darkened_at_any_angle() {
             let camera = Camera3d::look_at(eye, Vec3::ZERO);
             let image = r
                 .render_3d(&Frame3d {
+                    // Lumière ambiante seule : l'occlusion ne retire rien au soleil.
+                    light: DirectionalLight {
+                        intensity: 0.0,
+                        ambient: Vec3::ONE,
+                        ..DirectionalLight::default()
+                    },
                     post: settings(quality, ssao),
                     ..Frame3d::new(camera, scene)
                 })
@@ -81,6 +87,7 @@ fn a_bare_floor_is_not_darkened_at_any_angle() {
         }
         let foot = kept(quality, &furnished, Vec3::new(0.0, 2.0, 2.0));
         println!("{quality:?} pied d'un cube : {foot:.3}");
-        assert!(foot < 0.9, "{quality:?} : {foot}");
+        // Le reflet garde plus de lumière que le diffus : jamais autant assombri que `ao` seul.
+        assert!(foot < 0.92, "{quality:?} : {foot}");
     }
 }

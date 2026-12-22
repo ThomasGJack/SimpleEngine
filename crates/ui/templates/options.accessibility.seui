@@ -12,7 +12,7 @@
       0,
       0
     ],
-    "background": "#0c0d10@0.6",
+    "background": "scrim@0.6",
     "children": [
       {
         "type": "panel",
@@ -73,7 +73,7 @@
                           {
                             "type": "text",
                             "text": "LB",
-                            "size": 10,
+                            "size": 12,
                             "color": "text"
                           }
                         ]
@@ -93,7 +93,7 @@
                           {
                             "type": "text",
                             "text": "RB",
-                            "size": 10,
+                            "size": 12,
                             "color": "text"
                           }
                         ]
@@ -208,13 +208,18 @@
                 "type": "setting",
                 "text": "Fond des sous-titres",
                 "control": {
-                  "type": "slider",
+                  "type": "toggle",
                   "id": "options.accessibility.subtitle_bg",
-                  "value": 60,
-                  "min": 0,
-                  "max": 100,
-                  "step": 5,
-                  "suffix": " %"
+                  "value": true
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Sons montrés à l'écran",
+                "control": {
+                  "type": "toggle",
+                  "id": "options.accessibility.captions",
+                  "value": false
                 }
               },
               {
@@ -227,7 +232,8 @@
                     "Aucun",
                     "Protanopie",
                     "Deutéranopie",
-                    "Tritanopie"
+                    "Tritanopie",
+                    "Noir et blanc"
                   ],
                   "value": "Aucun"
                 }
@@ -264,34 +270,29 @@
               },
               {
                 "type": "setting",
-                "text": "Secousses de caméra",
+                "text": "Commandes adaptées",
                 "control": {
-                  "type": "slider",
-                  "id": "options.accessibility.shake",
-                  "value": 50,
-                  "min": 0,
-                  "max": 100,
-                  "step": 5,
-                  "suffix": " %"
+                  "type": "button",
+                  "id": "options.accessibility.assist",
+                  "text": "Régler",
+                  "action": "open:options.assist",
+                  "width": 160,
+                  "justify": "center"
                 }
               },
               {
-                "type": "setting",
-                "text": "Maintenir → basculer",
-                "control": {
-                  "type": "toggle",
-                  "id": "options.accessibility.hold_toggle",
-                  "value": true
-                }
-              },
-              {
-                "type": "setting",
-                "text": "Lecture d'écran (menus)",
-                "control": {
-                  "type": "toggle",
-                  "id": "options.accessibility.reader",
-                  "value": false
-                }
+                "type": "text",
+                "text": "Le lecteur d'écran du système lit les menus et l'affichage du jeu dès qu'il est allumé.",
+                "size": 13,
+                "color": "text_muted",
+                "wrap": true,
+                "width": 540,
+                "padding": [
+                  8,
+                  0,
+                  0,
+                  0
+                ]
               }
             ]
           },
@@ -320,7 +321,7 @@
               },
               {
                 "type": "text",
-                "text": "Agrandit tous les textes de l'interface. Les écrans se réorganisent tout seuls grâce à la mise en page flexbox.",
+                "text": "Agrandit tous les textes de l'interface. Les écrans se réorganisent tout seuls.",
                 "size": 14,
                 "color": "text_muted",
                 "wrap": true,

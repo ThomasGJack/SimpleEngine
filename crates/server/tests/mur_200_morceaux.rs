@@ -31,8 +31,8 @@ struct Table {
     assets: PathBuf,
     /// Temps vécu par les clients depuis le premier tick.
     shown: Duration,
-    /// Dernière image. Le serveur rattrape le temps passé à mesurer : les clients aussi.
-    last: Instant,
+    /// Dernier tick vu, et quand.
+    beat: (u32, Instant),
 }
 
 impl Table {
@@ -64,7 +64,7 @@ impl Table {
             log: McpLog::default(),
             assets,
             shown: Duration::ZERO,
-            last: Instant::now(),
+            beat: (0, Instant::now()),
         }
     }
 
@@ -136,9 +136,13 @@ fn live(table: &mut Table, screens: &mut [Screen], seconds: f32) -> u32 {
         table.game.poll();
         let done = table.game.net.tick() - first;
         let now = Instant::now();
-        // Une seule horloge pour toute la partie : au plus un tick d'avance sur le serveur.
-        let dt = (now - table.last).min((step * (first + done + 1)).saturating_sub(table.shown));
-        table.last = now;
+        // Une seule horloge pour toute la partie, celle du serveur : sur une machine chargée, il
+        // prend du retard puis enchaîne ses ticks, et les clients vivent exactement ce temps.
+        if table.beat.0 != first + done {
+            table.beat = (first + done, now);
+        }
+        let within = (now - table.beat.1).min(step);
+        let dt = (step * (first + done) + within).saturating_sub(table.shown);
         table.shown += dt;
         for s in screens.iter_mut() {
             s.frame(dt);

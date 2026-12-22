@@ -19,6 +19,9 @@ fn object(properties: Value, required: &[&str]) -> Value {
     json!({ "type": "object", "properties": properties, "required": required })
 }
 
+/// Outils qui répondent quand leur essai est fini, sans arrêter le serveur.
+const DEFERRED: [&str; 2] = ["action_probe", "net_probe"];
+
 /// Outils propres au serveur.
 #[must_use]
 pub fn server_tool_defs() -> Vec<ToolDef> {
@@ -88,7 +91,7 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "combat_fire",
-            description: "Fait tirer l'entité `shooter` (ID réseau d'un joueur, d'un bot ou d'un PNJ : `id` dans list_players) vers le point `aim` (m ; [x, y] dans un monde 2D, [x, y, z] dans un monde 3D), comme si le tireur voyait le monde `rewind_ms` ms dans le passé (défaut 0 ; plafond 300 ms). Passe par la même validation que les vrais clients (cadence, munitions, portée, ligne de vue, cible vivante) : sert à tester le combat. Dans un monde 3D, la partie touchée (`part` : head, torso, arms, legs) multiplie les dégâts selon `parts` de l'arme ; combat_body donne où viser. Renvoie le résultat (touché, cible, partie, dégâts, santé restante ou raison du refus).",
+            description: "Fait tirer l'entité `shooter` (ID réseau d'un joueur, d'un bot ou d'un PNJ : `id` dans list_players) vers le point `aim` (m ; [x, y] dans un monde 2D, [x, y, z] dans un monde 3D), comme si le tireur voyait le monde `rewind_ms` ms dans le passé (défaut 0 ; plafond : `max_rewind_ms` de combat_stats). Passe par la même validation que les vrais clients (cadence, munitions, portée, ligne de vue, cible vivante) : sert à tester le combat. Dans un monde 3D, la partie touchée (`part` : head, torso, arms, legs) multiplie les dégâts selon `parts` de l'arme ; combat_body donne où viser. Renvoie le résultat (touché, cible, partie, dégâts, santé restante ou raison du refus).",
             schema: object(
                 json!({
                     "shooter": { "type": "integer", "minimum": 1 },
@@ -114,6 +117,10 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
     ];
     // Phase 141 : portes, objets, corps touchable, essai à latence donnée.
     defs.extend(crate::actions::tool_defs());
+    defs.extend(crate::smoothing::tool_defs());
+    // Phase 142 : ce que les joueurs gardent.
+    defs.extend(crate::player_state::tool_defs());
+    defs.extend(crate::endurance::tool_defs());
     // Phase 39 : administration (kick, ban, mute, rollback, annonces…).
     defs.extend(se_admin::admin_tool_defs());
     // Phase 34 : sharding.
@@ -149,7 +156,11 @@ impl ServerMcp {
                 .world
                 .insert_resource(se_mcp::AppTools(server_tool_defs()));
         }
-        if let Some(answer) = crate::actions::advance_probe(game) {
+        let finished = [
+            crate::actions::advance_probe(game),
+            crate::smoothing::advance_probe(game),
+        ];
+        for answer in finished.into_iter().flatten() {
             println!(
                 "[mcp] {} → {} : fini",
                 answer.request.client, answer.request.tool
@@ -162,7 +173,7 @@ impl ServerMcp {
                 .into_iter()
                 .find(|d| d.name == request.tool)
             {
-                let probe = request.tool == "action_probe";
+                let probe = DEFERRED.contains(&request.tool.as_str());
                 self.handle_server_tool(game, &def, request);
                 if probe {
                     println!("{line} : essai demandé");
@@ -198,8 +209,13 @@ impl ServerMcp {
             return;
         }
         // Répond quand l'essai est fini, sans arrêter le serveur.
-        if request.tool == "action_probe" {
-            if let Some(refused) = crate::actions::start_probe(game, request) {
+        if DEFERRED.contains(&request.tool.as_str()) {
+            let refused = if request.tool == "net_probe" {
+                crate::smoothing::start_probe(game, request)
+            } else {
+                crate::actions::start_probe(game, request)
+            };
+            if let Some(refused) = refused {
                 self.answer(refused.request, refused.result);
             }
             return;
@@ -249,6 +265,15 @@ fn arg_count(args: &Map<String, Value>, required: bool) -> Result<Option<u64>, S
 /// Message lisible : outil inconnu, argument manquant ou invalide.
 pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out {
     if let Some(out) = crate::social::call(game, tool, args) {
+        return out;
+    }
+    if let Some(out) = crate::endurance::call(tool, args) {
+        return out;
+    }
+    if let Some(out) = crate::player_state::call(game, tool, args) {
+        return out;
+    }
+    if let Some(out) = crate::smoothing::call(game, tool, args) {
         return out;
     }
     if let Some(out) = crate::actions::call(game, tool, args) {

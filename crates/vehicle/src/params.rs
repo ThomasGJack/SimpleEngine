@@ -8,9 +8,13 @@
 //! `arbitrary_precision` du workspace) ne relit pas les nombres d'une énumération à
 //! étiquette interne.
 
+use std::collections::BTreeMap;
+use std::sync::{Arc, OnceLock};
+
 use serde::{Deserialize, Serialize};
 
 use crate::VehicleError;
+use crate::machine::{Built, Core};
 use crate::real::RealCarParams;
 
 /// Sorte de véhicule.
@@ -27,11 +31,29 @@ pub enum VehicleKind {
     Plane,
     /// Monture (cheval : allures pas / trot / galop, endurance, saut).
     Horse,
+    /// Hélicoptère ou drone (phase 166).
+    Helicopter,
+    /// Sous-marin (phase 166).
+    Submarine,
+    /// Vaisseau à propulseurs (phase 166).
+    Spaceship,
+    /// Montgolfière ou parachute (phase 169).
+    Aerostat,
 }
 
 impl VehicleKind {
     /// Toutes les sortes, dans l'ordre.
-    pub const ALL: [Self; 5] = [Self::Car, Self::Moto, Self::Boat, Self::Plane, Self::Horse];
+    pub const ALL: [Self; 9] = [
+        Self::Car,
+        Self::Moto,
+        Self::Boat,
+        Self::Plane,
+        Self::Horse,
+        Self::Helicopter,
+        Self::Submarine,
+        Self::Spaceship,
+        Self::Aerostat,
+    ];
 
     /// Nom dans les fichiers (« car », « moto »…).
     #[must_use]
@@ -42,6 +64,10 @@ impl VehicleKind {
             Self::Boat => "boat",
             Self::Plane => "plane",
             Self::Horse => "horse",
+            Self::Helicopter => "helicopter",
+            Self::Submarine => "submarine",
+            Self::Spaceship => "spaceship",
+            Self::Aerostat => "aerostat",
         }
     }
 
@@ -65,8 +91,8 @@ impl VehicleKind {
     #[must_use]
     pub fn default_seats(self) -> usize {
         match self {
-            Self::Car | Self::Boat => 4,
-            Self::Moto | Self::Plane => 2,
+            Self::Car | Self::Boat | Self::Aerostat => 4,
+            Self::Moto | Self::Plane | Self::Helicopter | Self::Submarine | Self::Spaceship => 2,
             Self::Horse => 1,
         }
     }
@@ -303,9 +329,9 @@ params_struct!(
 );
 
 /// Paramètres d'un véhicule, selon sa sorte : `{"car": {…}}`, `{"plane": {…}}`…
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-// 316 octets par véhicule : sans importance face à une allocation et à un type non copiable.
+// 316 octets par véhicule : sans importance face à une allocation de plus.
 #[allow(clippy::large_enum_variant)]
 pub enum VehicleParams {
     /// Voiture « arcade ».
@@ -320,6 +346,23 @@ pub enum VehicleParams {
     Plane(PlaneParams),
     /// Cheval.
     Horse(HorseParams),
+    /// Véhicule fait de pièces (phase 166) : seul son plan s'enregistre.
+    #[serde(with = "shared")]
+    Built(Arc<Built>),
+}
+
+/// Le plan est lu puis assemblé ; le résultat se partage entre copies.
+mod shared {
+    use super::{Arc, Built};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub(super) fn serialize<S: Serializer>(built: &Arc<Built>, s: S) -> Result<S::Ok, S::Error> {
+        built.design.serialize(s)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<Built>, D::Error> {
+        Built::deserialize(d).map(Arc::new)
+    }
 }
 
 impl VehicleParams {
@@ -332,7 +375,30 @@ impl VehicleParams {
             VehicleKind::Boat => Self::Boat(BoatParams::default()),
             VehicleKind::Plane => Self::Plane(PlaneParams::default()),
             VehicleKind::Horse => Self::Horse(HorseParams::default()),
+            VehicleKind::Helicopter => Self::from_example("helicoptere"),
+            VehicleKind::Submarine => Self::from_example("sous-marin"),
+            VehicleKind::Spaceship => Self::from_example("vaisseau"),
+            VehicleKind::Aerostat => Self::from_example("montgolfiere"),
         }
+    }
+
+    /// Exemple de l'atelier, assemblé une seule fois.
+    fn from_example(name: &'static str) -> Self {
+        static BUILT: OnceLock<BTreeMap<&'static str, Arc<Built>>> = OnceLock::new();
+        let all = BUILT.get_or_init(|| {
+            crate::workshop::EXAMPLES
+                .iter()
+                .filter_map(|e| {
+                    let built = crate::workshop::example(e.name).ok()?.assemble().ok()?;
+                    Some((e.name, Arc::new(built)))
+                })
+                .collect()
+        });
+        // Tous les exemples s'assemblent (test `every_example_works`).
+        all.get(name).map_or_else(
+            || Self::Car(CarParams::default()),
+            |b| Self::Built(b.clone()),
+        )
     }
 
     /// Sorte.
@@ -344,14 +410,43 @@ impl VehicleParams {
             Self::Boat(_) => VehicleKind::Boat,
             Self::Plane(_) => VehicleKind::Plane,
             Self::Horse(_) => VehicleKind::Horse,
+            Self::Built(b) => b.family,
         }
     }
 
-    /// Nom du jeu de paramètres dans les fichiers : la sorte, ou `real_car`.
+    /// Réglages de voiture réaliste, assemblée ou non.
+    #[must_use]
+    pub fn real_car(&self) -> Option<&RealCarParams> {
+        match self {
+            Self::RealCar(p) => Some(p),
+            Self::Built(b) => match &b.core {
+                Core::Car(p) => Some(p),
+                Core::Machine(_) => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// `true` si un choc l'abîme.
+    pub(crate) fn breaks(&self) -> bool {
+        matches!(self, Self::RealCar(_) | Self::Built(_))
+    }
+
+    /// Véhicule fait de pièces.
+    #[must_use]
+    pub fn built(&self) -> Option<&Built> {
+        match self {
+            Self::Built(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    /// Nom du jeu de paramètres dans les fichiers : la sorte, `real_car` ou `built`.
     #[must_use]
     pub fn tag(&self) -> &'static str {
         match self {
             Self::RealCar(_) => "real_car",
+            Self::Built(_) => "built",
             _ => self.kind().name(),
         }
     }
@@ -361,6 +456,7 @@ impl VehicleParams {
     pub fn mass(&self) -> f32 {
         match self {
             Self::RealCar(p) => p.mass,
+            Self::Built(b) => b.mass(),
             _ => crate::solid::mass(self.kind()),
         }
     }
@@ -375,6 +471,7 @@ impl VehicleParams {
             Self::Boat(_) => BoatParams::FIELDS,
             Self::Plane(_) => PlaneParams::FIELDS,
             Self::Horse(_) => HorseParams::FIELDS,
+            Self::Built(_) => &["assist", "wear", "color", "parts"],
         }
     }
 
@@ -386,6 +483,8 @@ impl VehicleParams {
             Self::Boat(p) => p.values(),
             Self::Plane(p) => p.values(),
             Self::Horse(p) => p.values(),
+            // Vérifiés à l'assemblage.
+            Self::Built(_) => Vec::new(),
         }
     }
 
@@ -399,6 +498,7 @@ impl VehicleParams {
             Self::Boat(p) => p.length,
             Self::Plane(p) => p.length,
             Self::Horse(p) => p.length,
+            Self::Built(b) => b.size.z,
         }
     }
 
@@ -412,6 +512,9 @@ impl VehicleParams {
             Self::Boat(p) => p.width,
             Self::Plane(p) => p.wingspan * 0.25,
             Self::Horse(_) => 0.8,
+            // Les ailes et les pales passent au-dessus des gens.
+            Self::Built(b) if b.flies() => b.body_width(),
+            Self::Built(b) => b.size.x,
         }
     }
 
@@ -425,6 +528,7 @@ impl VehicleParams {
             Self::Boat(p) => p.max_speed,
             Self::Plane(p) => p.max_speed,
             Self::Horse(p) => p.gallop_speed,
+            Self::Built(b) => b.top_speed(),
         }
     }
 
@@ -503,7 +607,7 @@ impl VehicleParams {
             && obj
                 .keys()
                 .next()
-                .is_some_and(|k| k == "real_car" || VehicleKind::parse(k).is_ok())
+                .is_some_and(|k| k == "real_car" || k == "built" || VehicleKind::parse(k).is_ok())
         {
             let full: Self = serde_json::from_value(patch.clone()).map_err(|e| e.to_string())?;
             full.validate().map_err(|e| e.to_string())?;
@@ -512,6 +616,11 @@ impl VehicleParams {
         let Some(patch_obj) = patch.as_object() else {
             return Err("paramètres : objet JSON attendu, ex. {\"max_speed\": 60}".into());
         };
+        if let Self::Built(b) = self {
+            return Ok(Self::Built(Arc::new(
+                b.design.merged(patch_obj)?.assemble()?,
+            )));
+        }
         let mut current = serde_json::to_value(self).map_err(|e| e.to_string())?;
         let kind = self.tag();
         if let Some(inner) = current.get_mut(kind).and_then(|v| v.as_object_mut()) {

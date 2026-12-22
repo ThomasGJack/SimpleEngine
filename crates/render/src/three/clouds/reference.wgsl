@@ -165,7 +165,7 @@ fn fs_reference(in: RefOut) -> @location(0) vec4<f32> {
     }
     let covered = hits / f32(samples);
     let clear = haze(reach / max(hits, 1.0), eye);
-    let air = clear_air(eye, nature.sun.xyz) * AIR_SCALE;
+    let air = clear_air(eye, nature.sun.xyz);
     var sky = air;
     let veil = cirrus_veil(nature.camera.xyz, eye);
     sky = sky * veil.a + veil.rgb;

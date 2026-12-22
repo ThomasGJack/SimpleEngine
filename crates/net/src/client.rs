@@ -5,7 +5,8 @@
 //!   instantané, la position du serveur remplace la prédiction et les entrées pas encore
 //!   traitées par le serveur sont rejouées (réconciliation). L'écart éventuel est résorbé
 //!   en douceur à l'affichage.
-//! - Autres entités : affichées ≈ 100 ms dans le passé, interpolées entre deux instantanés.
+//! - Autres entités : affichées dans le passé récent, interpolées entre deux instantanés ; le
+//!   retard suit la connexion et le mouvement est prolongé en cas de perte (phase 140).
 //! - 3D (phase 18) : même logique dans le plan au sol (X, −Z), plus la hauteur ; le miroir
 //!   reçoit un `Transform3d`. Le temps des `Animator` est calculé ici (champ local).
 
@@ -27,8 +28,9 @@ use se_ecs::{
 
 use crate::NetError;
 use crate::compress::PacketCodec;
-use crate::interpolation::{InterpolationBuffer, NetPose, ServerClock};
-use crate::lag::{LagSettings, LaggySocket};
+use crate::interpolation::{InterpolationBuffer, NetPose, ServerClock, SmoothingSettings};
+use crate::lag::{LagSettings, LaggySocket, LinkSwitch};
+use crate::monitor::{ConnectionMonitor, NetHealth, NetSample};
 use crate::movement::{
     DEFAULT_PLAYER_SPEED, MoveInput, NetId, apply_input, apply_input_facing, from_plane, plane_of,
 };
@@ -42,8 +44,6 @@ use crate::replication::{MOVE_LOCK, TRANSFORM};
 use crate::replication::{ReplicationRegistry, TRANSFORM3D};
 use crate::walk::{ClientWalker, Ride, RideView, WalkState};
 
-/// Retard d'affichage des entités distantes par défaut.
-pub const DEFAULT_INTERPOLATION_DELAY: Duration = Duration::from_millis(100);
 /// Vitesse de résorption d'un écart de prédiction (fraction par seconde, exponentielle).
 const CORRECTION_RATE: f32 = 12.0;
 /// Entrées non confirmées gardées au maximum (≈ 3 s à 20 Hz).
@@ -66,6 +66,8 @@ pub const RECONNECT_DELAY: Duration = Duration::from_secs(1);
 /// Silence du serveur (aucun instantané) au-delà duquel la connexion est jugée perdue,
 /// sans attendre le délai de `netcode` (15 s) : serveur tué, câble débranché…
 pub const SERVER_SILENCE: Duration = Duration::from_secs(3);
+/// Ce qu'une seule image peut ajouter au silence mesuré.
+const SILENCE_PER_FRAME: Duration = Duration::from_millis(250);
 /// Phase 34 : après un transfert de shard, les entités de l'ancien serveur que le nouveau
 /// n'a pas annoncées dans ce délai sont retirées (hors de sa zone d'intérêt).
 pub const TRANSFER_STALE_AFTER: Duration = Duration::from_secs(1);
@@ -83,8 +85,10 @@ pub struct ClientOptions {
     pub protocol_version: u32,
     /// Latence / pertes simulées.
     pub lag: LagSettings,
-    /// Retard d'affichage des entités distantes.
-    pub interpolation_delay: Duration,
+    /// Interrupteur de la liaison (phase 142 : coupures provoquées).
+    pub link: Option<LinkSwitch>,
+    /// Fluidité des entités distantes (phase 140) ; `None` : réglages du serveur.
+    pub smoothing: Option<SmoothingSettings>,
     /// Reconnexion automatique après une coupure : durée maximale des essais
     /// ([`RECONNECT_WINDOW`] par défaut ; zéro = désactivée).
     pub reconnect_for: Duration,
@@ -109,7 +113,8 @@ impl ClientOptions {
             session_token: None,
             protocol_version: PROTOCOL_VERSION,
             lag: LagSettings::default(),
-            interpolation_delay: DEFAULT_INTERPOLATION_DELAY,
+            link: None,
+            smoothing: None,
             reconnect_for: RECONNECT_WINDOW,
             connect_token: None,
             account: None,
@@ -255,6 +260,8 @@ struct Welcome {
     avatar_clips: Option<(String, String)>,
     /// Réglages du personnage (phase 115).
     character: Option<serde_json::Value>,
+    /// Fluidité demandée par le serveur (phase 140).
+    smoothing: SmoothingSettings,
 }
 
 /// Dernier état reçu de l'entité pilotée par ce client (phase 30 : véhicule, monture).
@@ -295,6 +302,7 @@ pub struct NetClient {
     welcome: Option<Welcome>,
     entities: BTreeMap<u32, RemoteEntity>,
     clock: ServerClock,
+    monitor: ConnectionMonitor,
     last_snapshot_tick: u32,
     accumulator: Duration,
     input_seq: u32,
@@ -495,6 +503,7 @@ impl NetClient {
             welcome: None,
             entities: BTreeMap::new(),
             clock: ServerClock::default(),
+            monitor: ConnectionMonitor::default(),
             last_snapshot_tick: 0,
             accumulator: Duration::ZERO,
             input_seq: 0,
@@ -695,7 +704,12 @@ fn open_transport(options: &ClientOptions) -> Result<NetcodeClientTransport, Net
             addr: bind,
             reason: e.to_string(),
         })?;
-        let socket = LaggySocket::new(socket, options.lag).map_err(NetError::transport)?;
+        let socket = LaggySocket::new(
+            socket,
+            options.lag,
+            options.link.clone().unwrap_or_default(),
+        )
+        .map_err(NetError::transport)?;
         let authentication =
             if let Some(bytes) = &options.connect_token {
                 let connect_token = renet2_netcode::ConnectToken::read(&mut bytes.as_slice())
@@ -762,6 +776,77 @@ impl NetClient {
     #[must_use]
     pub fn rtt(&self) -> f64 {
         self.client.rtt()
+    }
+
+    /// Mesures de la connexion des 12 dernières secondes (phase 140).
+    #[must_use]
+    pub fn monitor(&self) -> &ConnectionMonitor {
+        &self.monitor
+    }
+
+    /// Bilan de la connexion, `None` avant la première mesure.
+    #[must_use]
+    pub fn health(&self) -> Option<NetHealth> {
+        self.monitor.health()
+    }
+
+    /// Réglages de fluidité en vigueur.
+    #[must_use]
+    pub fn smoothing(&self) -> SmoothingSettings {
+        let server = self.welcome.as_ref().map(|w| w.smoothing);
+        self.options.smoothing.or(server).unwrap_or_default()
+    }
+
+    /// Applique les réglages de fluidité à l'horloge et aux entités connues.
+    fn apply_smoothing(&mut self) {
+        let settings = self.smoothing();
+        let rate = self.tick_rate();
+        self.clock.configure(&settings, rate);
+        for entity in self.entities.values_mut() {
+            entity.buffer.set_reach(settings.reach_ticks(rate));
+        }
+    }
+
+    fn new_buffer(&self) -> InterpolationBuffer {
+        InterpolationBuffer::with_reach(self.smoothing().reach_ticks(self.tick_rate()))
+    }
+
+    /// Pose d'une entité au tick serveur `tick`, d'après les instantanés reçus : la vérité à
+    /// laquelle [`crate::probe`] compare l'affichage d'un autre client.
+    #[must_use]
+    pub fn received_pose(&self, net_id: u32, tick: f64) -> Option<NetPose> {
+        self.entities.get(&net_id)?.buffer.sample_pose(tick)
+    }
+
+    /// Vitesse de marche annoncée par le serveur (m/s).
+    #[must_use]
+    pub fn player_speed(&self) -> f32 {
+        self.welcome
+            .as_ref()
+            .map_or(DEFAULT_PLAYER_SPEED, |w| w.player_speed)
+    }
+
+    fn measure(&mut self, dt: Duration) {
+        if self.state != ClientState::Connected || !self.monitor.advance(dt.as_secs_f64()) {
+            return;
+        }
+        let tick_ms = 1000.0 / self.tick_rate();
+        let extended = self.clock.render().map_or(0, |tick| {
+            let me = self.player();
+            self.entities
+                .iter()
+                .filter(|(id, e)| Some(**id) != me && e.buffer.is_extended(tick))
+                .count()
+        });
+        self.monitor.push(NetSample {
+            rtt_ms: (self.client.rtt() * 1000.0) as f32,
+            delay_ms: (self.clock.delay() * tick_ms) as f32,
+            jitter_ms: (self.clock.jitter() * tick_ms) as f32,
+            extended: extended as u32,
+            received: self.client.bytes_received_per_sec() as f32,
+            sent: self.client.bytes_sent_per_sec() as f32,
+            ..NetSample::default()
+        });
     }
 
     /// Ticks par seconde du serveur.
@@ -883,7 +968,9 @@ impl NetClient {
             }
         }
         if self.state == ClientState::Connected {
-            self.silence += dt;
+            // Une image figée chez le joueur (chargement, fenêtre bloquée) n'est pas un silence
+            // du serveur : les messages arrivés pendant ce temps viennent d'être lus.
+            self.silence += dt.min(SILENCE_PER_FRAME);
             if self.silence >= SERVER_SILENCE {
                 self.disconnected(format!(
                     "aucune nouvelle du serveur depuis {} s",
@@ -893,6 +980,7 @@ impl NetClient {
             }
         }
         self.clock.advance(dt.as_secs_f64() * self.tick_rate());
+        self.measure(dt);
         self.accumulator += dt;
         let step = self.step();
         let mut ticks = 0;
@@ -1079,6 +1167,7 @@ impl NetClient {
                 walk_clip,
                 idle_clip,
                 character,
+                smoothing,
                 ..
             } => {
                 if let Err(message) = check_welcome(tick_rate, player_speed) {
@@ -1125,7 +1214,9 @@ impl NetClient {
                     tick_rate,
                     player_speed,
                     avatar_clips: walk_clip.zip(idle_clip),
+                    smoothing: smoothing.unwrap_or_default(),
                 });
+                self.apply_smoothing();
                 self.state = ClientState::Connected;
                 self.silence = Duration::ZERO;
                 self.update = None;
@@ -1145,7 +1236,7 @@ impl NetClient {
                     entity.rest = pose_of(&entity.components);
                     return;
                 }
-                let mut buffer = InterpolationBuffer::default();
+                let mut buffer = self.new_buffer();
                 let rest = pose_of(&components);
                 if let Some(pose) = rest {
                     buffer.push_pose(f64::from(self.last_snapshot_tick), pose);
@@ -1163,6 +1254,7 @@ impl NetClient {
                 );
             }
             ServerMessage::Update { net_id, components } => {
+                let empty = self.new_buffer();
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     let moved = has_transform(&components);
                     entity.components.extend(components);
@@ -1174,7 +1266,7 @@ impl NetClient {
                     {
                         // Détachée : repart de l'endroit où elle est affichée, pas de sa
                         // position d'avant l'attache.
-                        entity.buffer = InterpolationBuffer::default();
+                        entity.buffer = empty;
                         if let Some(pose) = follow.shown {
                             entity
                                 .buffer
@@ -1275,6 +1367,12 @@ impl NetClient {
                 addr,
                 session_token,
             } => self.start_transfer(addr, session_token),
+            ServerMessage::Smoothing(settings) => {
+                if let Some(welcome) = &mut self.welcome {
+                    welcome.smoothing = settings;
+                }
+                self.apply_smoothing();
+            }
             ServerMessage::Combat(event) => {
                 // Un jeu sans tir ne les lit jamais.
                 if self.combat.len() < 256 {
@@ -1369,10 +1467,15 @@ impl NetClient {
         let mapped = (i64::from(snapshot.tick) + self.tick_offset).clamp(0, i64::from(u32::MAX));
         let snapshot_tick = mapped as u32;
         if snapshot_tick <= self.last_snapshot_tick {
+            self.monitor.received_late();
             return; // en retard ou dupliqué
         }
         self.last_snapshot_at = Some(Instant::now());
         let previous = (self.last_snapshot_tick > 0).then(|| f64::from(self.last_snapshot_tick));
+        if self.last_snapshot_tick > 0 {
+            self.monitor
+                .received(snapshot_tick - self.last_snapshot_tick);
+        }
         self.last_snapshot_tick = snapshot_tick;
         self.stats.snapshots += 1;
         let tick = f64::from(snapshot_tick);
@@ -1526,7 +1629,7 @@ impl NetClient {
     /// `Transform` à afficher pour `net_id` maintenant.
     ///
     /// Joueur local : prédiction (interpolée entre les deux derniers ticks client) ;
-    /// autres : état du serveur ≈ `interpolation_delay` dans le passé.
+    /// autres : état du serveur dans le passé récent ([`Self::render_tick`]).
     #[must_use]
     pub fn display_transform(&self, net_id: u32) -> Option<Transform> {
         self.display_pose(net_id).map(|p| p.transform)
@@ -1578,16 +1681,16 @@ impl NetClient {
     /// raconte un instant déjà passé.
     #[must_use]
     pub fn age_of(&self, tick: u32) -> f64 {
-        let now = self.clock.now().unwrap_or(f64::from(tick));
-        (now - f64::from(tick)).max(0.0) / self.tick_rate()
+        // Après un changement de shard, les ticks du nouveau serveur sont recalés.
+        let tick = f64::from(tick) + self.tick_offset as f64;
+        self.clock.age_of(tick) / self.tick_rate()
     }
 
     /// Tick (fractionnaire) affiché pour les entités interpolées : horloge serveur estimée
     /// moins le délai d'interpolation (envoyé avec les tirs, phase 35).
     #[must_use]
     pub fn render_tick(&self) -> Option<f64> {
-        let delay_ticks = self.options.interpolation_delay.as_secs_f64() * self.tick_rate();
-        self.clock.now().map(|now| now - delay_ticks)
+        self.clock.render()
     }
 
     /// Dernier environnement (heure, météo…) reçu du serveur.

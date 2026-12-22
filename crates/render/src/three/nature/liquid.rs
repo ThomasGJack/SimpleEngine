@@ -8,7 +8,9 @@ use wgpu::util::DeviceExt;
 use super::{DEPTH_FORMAT, WaterSurface, depth_state, source};
 use crate::GpuContext;
 use crate::three::clouds::living_source;
-use crate::three::post::{HDR_FORMAT, NORMAL_FORMAT};
+use crate::three::post::{
+    HDR_FORMAT, INDIRECT_FORMAT, NORMAL_FORMAT, SPECULAR_FORMAT, SceneWrite, scene_targets,
+};
 
 /// Carreaux par côté de la grille d'une étendue agitée ; deux triangles suffisent à un miroir.
 const WATER_GRID: u32 = 160;
@@ -124,7 +126,7 @@ pub(crate) struct LiquidTargets<'a> {
     /// Profondeur de la scène.
     pub depth: &'a wgpu::TextureView,
     /// Couleur et normales.
-    pub attachments: &'a [Option<wgpu::RenderPassColorAttachment<'a>>; 2],
+    pub attachments: &'a [Option<wgpu::RenderPassColorAttachment<'a>>; 4],
     /// Échantillons.
     pub msaa: u32,
 }
@@ -141,7 +143,7 @@ struct Background {
     color: wgpu::TextureView,
     depth: wgpu::TextureView,
     /// Normales et profondeur inutilisées, demandées par la passe qui compose le verre.
-    glass: Option<[wgpu::TextureView; 2]>,
+    glass: Option<[wgpu::TextureView; 4]>,
 }
 
 /// Dessine les liquides par-dessus la scène opaque.
@@ -258,8 +260,10 @@ impl LiquidRenderer {
                 &pipeline_layout("se_render.liquid_copy", &[Some(&copy_layout)]),
             ),
             (&copy_shader, "vs_copy", "fs_copy"),
-            [HDR_FORMAT, wgpu::TextureFormat::R32Float],
-            wgpu::ColorWrites::ALL,
+            &[
+                Some(HDR_FORMAT.into()),
+                Some(wgpu::TextureFormat::R32Float.into()),
+            ],
             (None, None, 1),
         );
         Self {
@@ -299,7 +303,9 @@ impl LiquidRenderer {
         self.waters.clear();
         let mut uniforms = Vec::with_capacity(water.len() + tanks.len());
         for w in water {
-            let calm = w.river || w.wave_height <= 0.0;
+            // La glace étouffe la houle.
+            let waves = w.wave_height.max(0.0) * (1.0 - w.ice / 0.03).clamp(0.0, 1.0);
+            let calm = w.river || waves <= 0.0;
             let grid = if calm { 1 } else { WATER_GRID };
             self.waters.push(grid * grid * 6);
             let row = self.row(&w.look);
@@ -308,8 +314,8 @@ impl LiquidRenderer {
             uniforms.push(LiquidUniform {
                 center: w.center.extend(if w.river { 1.0 } else { 0.0 }).to_array(),
                 size: [w.size.x, w.depth, w.size.y, grid as f32],
-                flow: [w.flow.x, w.flow.y, w.wave_height.max(0.0), 0.0],
-                count: [1.0, 0.0, 0.0, 0.0],
+                flow: [w.flow.x, w.flow.y, waves, 0.0],
+                count: [1.0, w.ice.max(0.0), 0.0, 0.0],
                 layers,
             });
         }
@@ -431,6 +437,8 @@ impl LiquidRenderer {
             glass: glass.then(|| {
                 [
                     make("se_render.liquid_glass_normal", NORMAL_FORMAT),
+                    make("se_render.liquid_glass_indirect", INDIRECT_FORMAT),
+                    make("se_render.liquid_glass_specular", SPECULAR_FORMAT),
                     make("se_render.liquid_glass_depth", DEPTH_FORMAT),
                 ]
             }),
@@ -444,7 +452,7 @@ impl LiquidRenderer {
         encoder: &'a mut wgpu::CommandEncoder,
     ) -> Option<wgpu::RenderPass<'a>> {
         let background = self.background.as_ref()?;
-        let [normal, depth] = background.glass.as_ref()?;
+        let [normal, indirect, specular, depth] = background.glass.as_ref()?;
         let attach = |view, load, store| {
             Some(wgpu::RenderPassColorAttachment {
                 view,
@@ -453,15 +461,21 @@ impl LiquidRenderer {
                 ops: wgpu::Operations { load, store },
             })
         };
+        // Demandées par le pipeline du verre, sans usage ici.
+        let unused = |view| {
+            attach(
+                view,
+                wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                wgpu::StoreOp::Discard,
+            )
+        };
         Some(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("se_render.liquid_glass_pass"),
             color_attachments: &[
                 attach(&background.color, wgpu::LoadOp::Load, wgpu::StoreOp::Store),
-                attach(
-                    normal,
-                    wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    wgpu::StoreOp::Discard,
-                ),
+                unused(normal),
+                unused(indirect),
+                unused(specular),
             ],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: depth,
@@ -486,8 +500,7 @@ impl LiquidRenderer {
                 device,
                 (label, &self.layout),
                 (&self.shader, vs, fs),
-                [HDR_FORMAT, NORMAL_FORMAT],
-                wgpu::ColorWrites::ALL,
+                &scene_targets(None, SceneWrite::Surface),
                 (Some(depth), cull, samples),
             )
         };
@@ -512,8 +525,7 @@ impl LiquidRenderer {
                 device,
                 ("se_render.liquid_inside", &self.layout),
                 (&self.shader, "vs_screen", "fs_inside"),
-                [HDR_FORMAT, NORMAL_FORMAT],
-                wgpu::ColorWrites::empty(),
+                &scene_targets(None, SceneWrite::Veil),
                 (
                     Some(depth_state(false, wgpu::CompareFunction::Always)),
                     None,
@@ -681,23 +693,14 @@ fn metal(look: &LiquidLook) -> f32 {
     if look.metal { 1.0 } else { 0.0 }
 }
 
-/// Pipeline à deux cibles ; `second` : écriture de la seconde.
 fn pipeline(
     device: &wgpu::Device,
     (label, layout): (&str, &wgpu::PipelineLayout),
     (shader, vs, fs): (&wgpu::ShaderModule, &str, &str),
-    formats: [wgpu::TextureFormat; 2],
-    second: wgpu::ColorWrites,
+    targets: &[Option<wgpu::ColorTargetState>],
     (depth, cull, samples): (Option<wgpu::DepthStencilState>, Option<wgpu::Face>, u32),
 ) -> wgpu::RenderPipeline {
     debug_assert!(depth.as_ref().is_none_or(|d| d.format == DEPTH_FORMAT));
-    let target = |format, write_mask| {
-        Some(wgpu::ColorTargetState {
-            format,
-            blend: None,
-            write_mask,
-        })
-    };
     crate::three::pipelines::render(
         device,
         &wgpu::RenderPipelineDescriptor {
@@ -722,10 +725,7 @@ fn pipeline(
                 module: shader,
                 entry_point: Some(fs),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[
-                    target(formats[0], wgpu::ColorWrites::ALL),
-                    target(formats[1], second),
-                ],
+                targets,
             }),
             multiview_mask: None,
             cache: None,

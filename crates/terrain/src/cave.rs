@@ -6,6 +6,7 @@ use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::mesh::TerrainMesh;
+use crate::spline::check_length;
 use crate::{Heightmap, TerrainError};
 
 /// Tunnel de grotte.
@@ -17,6 +18,9 @@ pub struct Cave {
     /// Rayon du tunnel en mètres.
     pub radius: f32,
 }
+
+/// Longueur maximale d'une grotte (m).
+const MAX_LENGTH: f32 = 10_000.0;
 
 fn catmull_rom3(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, t: f32) -> Vec3 {
     let t2 = t * t;
@@ -56,7 +60,8 @@ impl Cave {
                 self.radius
             )));
         }
-        Ok(())
+        let points = self.points.iter().map(|p| Vec3::from(*p));
+        check_length("grotte", points, MAX_LENGTH)
     }
 
     /// Axe du tunnel échantillonné tous les `step` mètres.

@@ -88,6 +88,12 @@ fn change(world: &mut World, entity: Entity, key: &str, value: &UiValue) {
 /// Écran impossible à ouvrir.
 pub fn follow_phase(world: &mut World) -> Result<(), String> {
     let Some((entity, game)) = race_game(world) else {
+        // Le jeu de voiture a quitté la scène : ses écrans aussi.
+        if let Some(mut flow) = world.get_non_send_mut::<UiFlow>() {
+            for screen in SCREENS {
+                while flow.close(screen) {}
+            }
+        }
         return Ok(());
     };
     let phase = match world.get::<RaceState>(entity) {
@@ -104,7 +110,8 @@ pub fn follow_phase(world: &mut World) -> Result<(), String> {
         Phase::Countdown | Phase::Racing => "course_hud",
         Phase::Finished => "course_resultats",
     };
-    let paused = current == "course_pause";
+    // Un écran ouvert depuis la pause (vie privée, options…) ne relance pas la course.
+    let paused = flow.stack().iter().any(|s| s == "course_pause");
     // Un écran ajouté par le créateur du jeu (options, garage…) reste ouvert.
     let ours = current.is_empty() || SCREENS.contains(&current.as_str());
     let keep = current == wanted || (paused && wanted == "course_hud") || !ours;

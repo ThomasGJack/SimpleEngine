@@ -178,7 +178,7 @@ impl WindVoices {
             audio.update_voice(*voice, heard);
         }
         let speed = (sound.whistle_hz / WHISTLE_HZ).clamp(0.4, 3.0);
-        audio.set_voice_speed(voices[1], f64::from(speed));
+        audio.set_voice_pitch(voices[1], speed);
         Ok(())
     }
 

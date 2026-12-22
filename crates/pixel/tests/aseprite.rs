@@ -145,3 +145,36 @@ fn broken_file_gives_readable_error() {
         .to_string();
     assert!(err.contains("x.ase") && err.contains("Aseprite"), "{err}");
 }
+
+/// Un fichier abîmé est refusé avec un message ou lu quand même, jamais fatal.
+#[test]
+fn a_damaged_file_never_stops_the_editor() {
+    let good = file();
+    let mut state = 0x5E_A5E_u64;
+    let mut next = |n: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % n as u64) as usize
+    };
+    let mut accepted = 0;
+    for _ in 0..20_000 {
+        let mut bytes = good.clone();
+        for _ in 0..=next(3) {
+            let at = next(bytes.len());
+            match next(4) {
+                0 => bytes[at] = [0, 1, 0x7F, 0x80, 0xFF][next(5)],
+                1 => bytes[at] ^= 1 << next(8),
+                2 => bytes.truncate(at.max(1)),
+                _ => {
+                    let end = (at + next(4) + 1).min(bytes.len());
+                    bytes[at..end].fill(0xFF);
+                }
+            }
+        }
+        let start = std::time::Instant::now();
+        accepted += usize::from(import_aseprite(&bytes, "abime.aseprite").is_ok());
+        assert!(start.elapsed().as_secs() < 3, "trop long : {bytes:?}");
+    }
+    assert!(accepted > 100, "{accepted} acceptés");
+}

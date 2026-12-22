@@ -383,3 +383,40 @@ fn players_with_the_same_name_get_distinct_names() {
     names.sort();
     assert_eq!(names, ["ana", "ana (2)", "ana (3)"]);
 }
+
+#[test]
+fn a_frozen_frame_is_not_a_silent_server() {
+    let mut h = Harness::new();
+    let addr = h.addr();
+    let mut a = NetClient::connect(ClientOptions::new(addr, "Alice")).unwrap();
+    let still = MoveInput::default();
+    let start = Instant::now();
+    while a.state() != &ClientState::Connected {
+        h.frame(&mut [(&mut a, still)]);
+        assert!(start.elapsed() < Duration::from_secs(5), "{:?}", a.state());
+    }
+
+    // Le jeu se fige 3,5 s (chargement) pendant que le serveur continue.
+    let frozen = Instant::now();
+    while frozen.elapsed() < Duration::from_millis(3500) {
+        h.frame(&mut []);
+    }
+    a.update(frozen.elapsed(), still);
+    assert_eq!(a.state(), &ClientState::Connected);
+    for _ in 0..30 {
+        h.frame(&mut [(&mut a, still)]);
+        assert_eq!(a.state(), &ClientState::Connected);
+    }
+
+    // Un serveur vraiment muet est toujours remarqué en 3 s environ.
+    let mute = Instant::now();
+    let mut last = mute;
+    while a.state() == &ClientState::Connected {
+        std::thread::sleep(Duration::from_millis(8));
+        let now = Instant::now();
+        a.update(now - last, still);
+        last = now;
+        assert!(mute.elapsed() < Duration::from_secs(5), "silence ignoré");
+    }
+    assert!(mute.elapsed() > Duration::from_millis(2500));
+}

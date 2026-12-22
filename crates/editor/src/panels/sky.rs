@@ -1,11 +1,12 @@
 //! « Ciel et météo » dans l'inspecteur (phase 159), pour l'entité de l'`Environment` : nuages,
 //! averses et orages. Mêmes outils que l'IA (`set_sky`, `add_weather`, `remove_weather`), donc
-//! mêmes commandes annulables.
+//! mêmes commandes annulables. « Saisons » (phase 162) règle la date, le climat et la vitesse de
+//! l'année par les outils `season_*`.
 
 use bevy_ecs::entity::Entity;
 use egui::{RichText, Ui};
 use se_command::EntityId;
-use se_ecs::{CloudCover, Environment, LivingSky, WeatherSystemKind};
+use se_ecs::{CloudCover, Environment, LivingSky, Season, WeatherSystemKind, YearClock};
 use serde_json::{Value, json};
 
 use crate::theme::color;
@@ -24,6 +25,33 @@ fn kind_name(kind: WeatherSystemKind) -> &'static str {
         WeatherSystemKind::Shower => "Averse",
         WeatherSystemKind::Storm => "Orage",
         WeatherSystemKind::Front => "Front orageux",
+    }
+}
+
+/// Durées proposées pour une année (minutes réelles).
+const YEARS: [(&str, f32); 4] = [
+    ("figée", 0.0),
+    ("30 min", 30.0),
+    ("4 h", 240.0),
+    ("6 jours", 8760.0),
+];
+
+const CLIMATES: [(&str, &str); 7] = [
+    ("temperate", "tempéré"),
+    ("oceanic", "océanique"),
+    ("continental", "continental"),
+    ("mediterranean", "méditerranéen"),
+    ("mountain", "montagne"),
+    ("boreal", "boréal"),
+    ("tropical", "tropical"),
+];
+
+fn season_name(season: Season) -> &'static str {
+    match season {
+        Season::Spring => "Printemps",
+        Season::Summer => "Été",
+        Season::Autumn => "Automne",
+        Season::Winter => "Hiver",
     }
 }
 
@@ -66,10 +94,70 @@ impl Viewer<'_> {
                 };
                 self.living_sky_ui(ui, id, (&env, &sky));
             });
+        self.seasons_ui(ui, &env);
         if !self.ui_state.sky.message.is_empty() {
             ui.label(RichText::new(&self.ui_state.sky.message).color(color::WARN));
         }
         ui.add_space(6.0);
+    }
+
+    /// Section « Saisons ».
+    fn seasons_ui(&mut self, ui: &mut Ui, env: &Environment) {
+        egui::CollapsingHeader::new("Saisons")
+            .default_open(true)
+            .show(ui, |ui| {
+                let Some(clock) = env.year else {
+                    ui.label("Saison figée : les plantes et la neige ne changent pas.");
+                    if ui.button("Faire vivre les saisons").clicked() {
+                        self.sky_tool("season_set", json!({}));
+                    }
+                    return;
+                };
+                ui.label(format!(
+                    "{}, jour {} sur 365",
+                    season_name(clock.season()),
+                    clock.day_of_year() as u32 + 1
+                ));
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Aller à");
+                    for season in [
+                        Season::Spring,
+                        Season::Summer,
+                        Season::Autumn,
+                        Season::Winter,
+                    ] {
+                        let here = clock.season() == season;
+                        if ui.selectable_label(here, season_name(season)).clicked() && !here {
+                            let mut goal = clock;
+                            goal.go_to(season);
+                            self.sky_tool("season_skip", json!({ "days": goal.day - clock.day }));
+                        }
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Une année dure");
+                    for (label, minutes) in YEARS {
+                        let now = clock.seconds_per_day * YearClock::DAYS as f32 / 60.0;
+                        if ui
+                            .selectable_label((now - minutes).abs() < 0.5, label)
+                            .clicked()
+                        {
+                            self.sky_tool("season_set", json!({ "year_minutes": minutes }));
+                        }
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Climat");
+                    for (name, label) in CLIMATES {
+                        if ui.button(label).clicked() {
+                            self.sky_tool("season_set", json!({ "climate": name }));
+                        }
+                    }
+                });
+                if ui.button("Figer la saison").clicked() {
+                    self.sky_tool("season_stop", json!({}));
+                }
+            });
     }
 
     fn living_sky_ui(&mut self, ui: &mut Ui, id: EntityId, (env, sky): (&Environment, &LivingSky)) {

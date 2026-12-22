@@ -18,6 +18,9 @@
 
 use glam::{Mat4, Vec3, Vec4};
 
+use super::lamp::{LAMP_BUFFER_WORDS, LOBES_AT, LightProfileId, profile_offset};
+use super::lamp_lobe::lobe_words;
+
 /// Tuiles d'écran en largeur.
 pub const CLUSTER_X: u32 = 16;
 /// Tuiles d'écran en hauteur.
@@ -46,6 +49,8 @@ pub struct ClusterLight {
     pub color: Vec3,
     /// Ombre par lancer de rayons.
     pub ray_shadows: bool,
+    /// Numéro de forme de la lampe (phase 121), 0 pour une ampoule simple.
+    pub shape: u32,
 }
 
 /// Résultat de [`build_clusters`] : une entrée `[début, nombre]` par grappe dans
@@ -375,6 +380,8 @@ pub(crate) const PARAMS_BINDING: u32 = 20;
 pub(crate) const DATA_BINDING: u32 = 21;
 /// Mots réservés aux lumières en tête du tampon.
 const LIGHT_WORDS: usize = MAX_MYRIADE_LIGHTS * 8;
+/// Premier mot des formes de lampes et des profils (phase 121).
+pub(crate) const LAMP_WORDS_AT: usize = LIGHT_WORDS + CLUSTER_COUNT * 2 + CLUSTER_INDEX_CAPACITY;
 
 /// Uniforme de Myriade (voir `pbr.wgsl`).
 #[repr(C)]
@@ -425,9 +432,29 @@ impl MyriadeGpu {
             data: storage(
                 device,
                 "se_render.myriade_data",
-                (LIGHT_WORDS + CLUSTER_COUNT * 2 + CLUSTER_INDEX_CAPACITY) * 4,
+                (LAMP_WORDS_AT + LAMP_BUFFER_WORDS) * 4,
             ),
         }
+    }
+
+    /// Phase 121 : formes des lampes de l'image.
+    pub(crate) fn write_shapes(&self, queue: &wgpu::Queue, words: &[f32]) {
+        if !words.is_empty() {
+            let at = (LAMP_WORDS_AT * 4) as wgpu::BufferAddress;
+            queue.write_buffer(&self.data, at, bytemuck::cast_slice(words));
+        }
+    }
+
+    /// Phase 121 : table des reflets de panneaux, écrite une fois.
+    pub(crate) fn write_lobes(&self, queue: &wgpu::Queue) {
+        let at = ((LAMP_WORDS_AT + LOBES_AT) * 4) as wgpu::BufferAddress;
+        queue.write_buffer(&self.data, at, bytemuck::cast_slice(lobe_words()));
+    }
+
+    /// Phase 121 : profil mesuré n° `id`.
+    pub(crate) fn write_profile(&self, queue: &wgpu::Queue, id: LightProfileId, table: &[f32]) {
+        let at = ((LAMP_WORDS_AT + profile_offset(id)) * 4) as wgpu::BufferAddress;
+        queue.write_buffer(&self.data, at, bytemuck::cast_slice(table));
     }
 
     /// Envoie l'uniforme, les lumières et les grappes de l'image.
@@ -449,7 +476,7 @@ impl MyriadeGpu {
                 pos_range: l.position.extend(l.range).to_array(),
                 color_shadow: l
                     .color
-                    .extend(f32::from(u8::from(l.ray_shadows)))
+                    .extend((u32::from(l.ray_shadows) + 2 * l.shape) as f32)
                     .to_array(),
             })
             .collect();
@@ -529,6 +556,7 @@ mod tests {
             range,
             color: Vec3::ONE,
             ray_shadows: false,
+            shape: 0,
         }
     }
 
@@ -663,6 +691,7 @@ mod tests {
     fn shader_uses_the_same_buffer_layout() {
         let wgsl = include_str!("pbr.wgsl");
         assert!(wgsl.contains(&format!("MYRIADE_LIGHT_WORDS: u32 = {LIGHT_WORDS}u")));
+        assert!(wgsl.contains(&format!("MYRIADE_LAMP_WORDS: u32 = {LAMP_WORDS_AT}u")));
     }
 
     #[test]

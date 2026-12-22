@@ -16,12 +16,12 @@
 //!
 //! `cargo test --release -p server --test vehicles -- --nocapture`
 
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
 
 use std::collections::HashMap;
-use std::sync::mpsc;
+use std::sync::{Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -29,7 +29,9 @@ use glam::{Vec2, Vec3};
 use se_command::CommandHistory;
 use se_ecs::{ComponentRegistry, Transform3d};
 use se_mcp::{McpConfig, McpLog, McpServer, RunState};
-use se_net::{ClientOptions, ClientState, LagSettings, MoveInput, NetClient, ServerConfig};
+use se_net::{
+    ClientOptions, ClientState, LagSettings, MoveInput, NetClient, ServerConfig, SmoothingSettings,
+};
 use se_vehicle::controls::{BUTTON_SPRINT, BUTTON_USE, drive_input};
 use se_vehicle::{
     GroundResource, Lake, SimpleGround, Vehicle, VehicleClient, VehicleKind,
@@ -46,7 +48,7 @@ const DRIVE_SECS: u64 = 32;
 const ONE_WAY: Duration = Duration::from_millis(75);
 /// Retard d'affichage des véhicules distants (3 ticks : absorbe la gigue et un paquet
 /// en retard sans jamais manquer d'échantillon).
-const INTERPOLATION_DELAY: Duration = Duration::from_millis(150);
+const DISPLAY_DELAY_MS: f32 = 150.0;
 /// Temps laissé aux clients, avec 8 Ko/s chacun, pour recevoir toute la flotte.
 const ARRIVAL: Duration = Duration::from_secs(8);
 /// Intervalle entre deux images affichées.
@@ -128,8 +130,51 @@ impl Smoothness {
     }
 }
 
+/// Une part de la flotte : sorte ou exemple de l'atelier, nombre, centre et demi-zone (m).
+type Squad = (&'static str, usize, [f64; 2], [f64; 2]);
+
+/// Deux bancs en même temps se voleraient le processeur.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
 #[test]
 fn hundred_vehicles_smooth_at_150_ms() {
+    smooth_at_150_ms(
+        "terre et mer",
+        false,
+        &[
+            ("car", 36, [0.0, 0.0], [8.0, 8.0]),
+            ("moto", 16, [0.0, 0.0], [8.0, 8.0]),
+            ("boat", 14, [-105.0, 0.0], [35.0, 35.0]),
+            ("plane", 12, [40.0, 0.0], [80.0, 80.0]),
+            ("horse", 20, [0.0, 0.0], [8.0, 8.0]),
+        ],
+    );
+}
+
+/// Phase 169 : **100 aéronefs**, chacun simulé pièce par pièce, autour des mêmes joueurs.
+#[test]
+fn hundred_aircraft_smooth_at_150_ms() {
+    let sky = [150.0, 150.0];
+    smooth_at_150_ms(
+        "aéronefs",
+        true,
+        &[
+            ("avion", 40, [0.0, 0.0], sky),
+            ("avion-de-ligne", 8, [0.0, 0.0], sky),
+            ("planeur", 12, [0.0, 0.0], sky),
+            ("helicoptere", 24, [0.0, 0.0], sky),
+            ("drone", 14, [0.0, 0.0], sky),
+        ],
+    );
+}
+
+/// `built` : la flotte vient des exemples de l'atelier (« moto » existe aussi en simple sorte).
+fn smooth_at_150_ms(label: &str, built: bool, fleet: &[Squad]) {
+    let _alone = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    println!("== {label}");
+    let fleet = fleet.to_vec();
     let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     let mut config = ServerConfig::load(assets.join("server3d.seserver")).unwrap();
     config.bind = [127, 0, 0, 1].into();
@@ -144,7 +189,11 @@ fn hundred_vehicles_smooth_at_150_ms() {
     let server = McpServer::start_http_with_tools(mcp_config, server_tool_defs()).unwrap();
     let mcp_addr = server.addr().unwrap();
     // Modèles générés dans un dossier temporaire (pas dans les assets du dépôt).
-    let scratch = std::env::temp_dir().join(format!("se_vehicles_{}", std::process::id()));
+    let scratch = std::env::temp_dir().join(format!(
+        "se_vehicles_{}_{}",
+        std::process::id(),
+        label.len()
+    ));
     std::fs::create_dir_all(&scratch).unwrap();
     game.mcp = Some(ServerMcp {
         server,
@@ -164,7 +213,7 @@ fn hundred_vehicles_smooth_at_150_ms() {
         .map(|name| {
             let mut options = ClientOptions::new(udp, *name);
             options.lag = lag;
-            options.interpolation_delay = INTERPOLATION_DELAY;
+            options.smoothing = Some(SmoothingSettings::fixed(DISPLAY_DELAY_MS));
             NetClient::connect(options).unwrap()
         })
         .collect();
@@ -215,41 +264,48 @@ fn hundred_vehicles_smooth_at_150_ms() {
             .unwrap();
         thread::sleep(Duration::from_millis(4500));
         // 98 véhicules conduits par des bots. Depuis la phase 118, les véhicules se percutent :
-        // ceux qui roulent forment une couronne autour des joueurs, pour mesurer ici la
+        // chacun de ceux qui roulent a sa case autour des joueurs, pour mesurer ici la
         // fluidité du réseau seule. Les chocs : `voitures_realistes.rs`.
         let mut spawned = 2;
-        let fleet: [(&str, usize, [f64; 2], [f64; 2]); 5] = [
-            ("car", 36, [0.0, 0.0], [12.0, 12.0]),
-            ("moto", 16, [0.0, 0.0], [12.0, 12.0]),
-            ("boat", 14, [-105.0, 0.0], [35.0, 35.0]),
-            ("plane", 12, [40.0, 0.0], [80.0, 80.0]),
-            ("horse", 20, [0.0, 0.0], [12.0, 12.0]),
-        ];
+        // Un modèle de l'atelier : écrit une fois, posé autant de fois qu'il faut.
+        for (kind, ..) in &fleet {
+            if built {
+                ai.call("vehicle_design", json!({"name": kind, "example": kind}));
+            }
+        }
         let mut seed = 0u32;
-        let mut ring = 0u32;
+        // Cases de 28 m, de la plus proche à la plus lointaine, hors du centre et du lac.
+        let mut cells: Vec<[f64; 2]> = (-1..=12)
+            .flat_map(|i| (-12..=12).map(move |j| [f64::from(i) * 28.0, f64::from(j) * 28.0]))
+            .filter(|[x, z]| x.hypot(*z) > 68.0)
+            .collect();
+        cells.sort_by(|a, b| a[0].hypot(a[1]).total_cmp(&b[0].hypot(b[1])));
+        let mut cells = cells.into_iter();
         for (kind, count, centre, area) in fleet {
             for _ in 0..count {
                 seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
                 let fx = f64::from(seed >> 16) / 65_536.0 - 0.5;
                 seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
                 let fz = f64::from(seed >> 16) / 65_536.0 - 0.5;
-                let (x, z) = if matches!(kind, "boat" | "plane") {
+                let (x, z) = if built || matches!(kind, "boat" | "plane") {
                     (
                         centre[0] + fx * area[0] * 1.6,
                         centre[1] + fz * area[1] * 1.6,
                     )
                 } else {
-                    // Arc de 220° du côté opposé au lac.
-                    let angle = (f64::from(ring) / 72.0 - 0.5) * 220f64.to_radians();
-                    ring += 1;
-                    let radius = 82.0 + fx * 16.0;
-                    (angle.cos() * radius, angle.sin() * radius)
+                    let cell = cells.next().unwrap();
+                    (cell[0] + fx * 6.0, cell[1] + fz * 6.0)
                 };
-                let out = ai.call(
-                    "vehicle_spawn",
-                    json!({"kind": kind, "position": [x, 120.0, z], "yaw": fx * 360.0,
-                           "bot": true, "area": area}),
-                );
+                let mut wish = json!({"position": [x, 120.0, z], "yaw": fx * 360.0,
+                                      "bot": true, "area": area});
+                if built {
+                    wish["type"] = json!(format!("vehicles/{kind}.sevehicle"));
+                    // Étagés : les chocs en vol ne sont pas mesurés ici.
+                    wish["position"][1] = json!(80 + spawned * 4);
+                } else {
+                    wish["kind"] = json!(kind);
+                }
+                let out = ai.call("vehicle_spawn", wish);
                 assert!(out["id"].as_u64().is_some(), "{out}");
                 spawned += 1;
             }
@@ -281,6 +337,7 @@ fn hundred_vehicles_smooth_at_150_ms() {
     let mut predicted_response: [Option<Duration>; 2] = [None, None];
     let mut server_response: [Option<Duration>; 2] = [None, None];
     let mut drive_start: [Option<Instant>; 2] = [None, None];
+    let mut late_frames = 0;
     while !ai.is_finished() {
         game.poll();
         let now = Instant::now();
@@ -326,7 +383,7 @@ fn hundred_vehicles_smooth_at_150_ms() {
                         let state = vehicles[i].predicted_state().unwrap_or_default();
                         let angle = t * 0.15 + i as f32 * 3.0;
                         let goal = Vec2::new(angle.cos(), angle.sin()) * 12.0
-                            + Vec2::new(0.0, if i == 0 { 22.0 } else { -22.0 });
+                            + Vec2::new(0.0, if i == 0 { 32.0 } else { -32.0 });
                         let here = Vec2::new(state.position.x, state.position.z);
                         let to = goal - here;
                         let desired = (-to.x).atan2(-to.y);
@@ -375,6 +432,14 @@ fn hundred_vehicles_smooth_at_150_ms() {
             }
         }
         if now - last_frame >= FRAME {
+            // Fil du banc arrêté le temps de plusieurs images : tous les véhicules avancent
+            // d'autant à l'image suivante, sans que le réseau y soit pour rien.
+            if now - last_frame > 3 * FRAME {
+                late_frames += 1;
+                for s in smooth.iter_mut().chain(&mut arriving) {
+                    s.last.clear();
+                }
+            }
             last_frame = now;
             for (i, p) in players.iter_mut().enumerate() {
                 p.sync_world(&mut mirrors[i], &registry);
@@ -400,6 +465,11 @@ fn hundred_vehicles_smooth_at_150_ms() {
     let metrics = &results["metrics"];
     let humans = &results["humans"];
     let status = &results["status"];
+    println!("images du banc en retard : {late_frames}");
+    assert!(
+        late_frames < 20,
+        "machine trop chargée : {late_frames} images en retard"
+    );
     println!("latence simulée : {ONE_WAY:?} par sens, RTT ≈ 150 ms (± 5 ms de gigue)");
     println!("serveur : {metrics}");
     println!("joueurs : {humans}");

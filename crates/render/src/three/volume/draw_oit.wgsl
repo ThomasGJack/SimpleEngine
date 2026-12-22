@@ -23,7 +23,7 @@ fn fs_volume_oit(in: VolumeOut) -> OitOut {
         let q = V.view_proj * vec4<f32>(V.eye.xyz + span.dir * (a + 0.5 * ds), 1.0);
         let left = oit_push(in.clip.xy, c.rgb / c.a, c.a, q.z / q.w, a);
         out.accum += left.accum;
-        out.reveal = vec4<f32>(1.0 - (1.0 - out.reveal.r) * (1.0 - left.reveal.r));
+        out.reveal = vec4<f32>(1.0) - (vec4<f32>(1.0) - out.reveal) * (vec4<f32>(1.0) - left.reveal);
         transmit *= 1.0 - c.a;
         if transmit < 0.004 {
             break;

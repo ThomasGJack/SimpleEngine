@@ -12,6 +12,11 @@ use crate::gust::Gusts;
 use crate::profile::{aloft, gust_factor, height_factor, outflow_factor};
 use crate::source::Placed;
 
+/// Vent le plus fort par axe (m/s) : au-delà des rafales mesurées dans les tornades.
+pub(crate) const MAX_WIND: f32 = 150.0;
+/// Rafales les plus fortes (1 = celles du terrain).
+pub(crate) const MAX_GUSTS: f32 = 3.0;
+
 /// Vent libre d'un instant : moyenne, sol, rafales.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Ambient {
@@ -32,10 +37,12 @@ impl Ambient {
 
     pub(crate) fn of(env: &Environment) -> Self {
         let wind = Vec2::from(env.wind);
+        // Une scène mal réglée ne doit pas souffler tous les objets hors du monde.
+        let wind = if wind.is_finite() { wind } else { Vec2::ZERO };
         Self {
-            wind: if wind.is_finite() { wind } else { Vec2::ZERO },
+            wind: wind.clamp(Vec2::splat(-MAX_WIND), Vec2::splat(MAX_WIND)),
             gusts: if env.gusts.is_finite() {
-                env.gusts.max(0.0)
+                env.gusts.clamp(0.0, MAX_GUSTS)
             } else {
                 0.0
             },
@@ -119,6 +126,8 @@ pub struct WindField {
     sources: Arc<Vec<Placed>>,
     /// Souffles au sol des averses et des orages.
     outflows: Arc<Vec<Outflow>>,
+    /// Souffle des appareils en vol : change à chaque tick, compté avec les rafales.
+    washes: Arc<Vec<Placed>>,
 }
 
 impl WindField {
@@ -128,6 +137,7 @@ impl WindField {
         map: Option<Arc<FlowMap>>,
         fading: Option<(Arc<FlowMap>, f32)>,
         sources: Arc<Vec<Placed>>,
+        washes: Arc<Vec<Placed>>,
     ) -> Self {
         let speed = ambient.wind.length();
         let heading = ambient.wind.normalize_or(Vec2::X);
@@ -142,6 +152,7 @@ impl WindField {
             map,
             fading,
             sources,
+            washes,
             outflows: Arc::default(),
         }
     }
@@ -172,16 +183,23 @@ impl WindField {
         self.outflows.iter().map(|o| o.at(at)).sum()
     }
 
-    /// Vent en `p` (m/s) à cet instant : rafales, abri et sources locales compris.
+    /// Vent en `p` (m/s) à cet instant : rafales, abri, sources locales et souffle des
+    /// appareils en vol compris.
     #[must_use]
     pub fn at(&self, p: Vec3) -> Vec3 {
         self.sample(p, true)
     }
 
-    /// Vent en `p` (m/s) sans la turbulence.
+    /// Vent en `p` (m/s) sans la turbulence ni le souffle des appareils en vol.
     #[must_use]
     pub fn mean_at(&self, p: Vec3) -> Vec3 {
         self.sample(p, false)
+    }
+
+    /// Souffle en `p` (m/s) des seules sources locales (ventilateurs…), murs compris.
+    #[must_use]
+    pub fn blown_at(&self, p: Vec3) -> Vec3 {
+        self.blown(self.sources.iter(), p)
     }
 
     /// Vent moyen en `p` (m/s) si le décor n'existait pas : charge de calcul d'un bâtiment.
@@ -222,7 +240,10 @@ impl WindField {
     /// Aucun vent nulle part.
     #[must_use]
     pub fn is_calm(&self) -> bool {
-        self.speed <= 0.0 && self.sources.is_empty() && self.outflows.is_empty()
+        self.speed <= 0.0
+            && self.sources.is_empty()
+            && self.outflows.is_empty()
+            && self.washes.is_empty()
     }
 
     /// Nombre de cases et taille d'une case (m) de la carte des abris.
@@ -253,7 +274,12 @@ impl WindField {
 
     /// Majorant du souffle des sources locales et des averses en `p`, murs ignorés.
     pub(crate) fn blast(&self, p: Vec3) -> f32 {
-        let local: f32 = self.sources.iter().map(|s| s.at(p).length()).sum();
+        let local: f32 = self
+            .sources
+            .iter()
+            .chain(self.washes.iter().filter(|w| w.is_near(p)))
+            .map(|s| s.at(p).length())
+            .sum();
         if self.outflows.is_empty() {
             return local;
         }
@@ -346,7 +372,14 @@ impl WindField {
                 }
             }
         }
-        for source in self.sources.iter() {
+        still.mean += self.blown_at(p);
+        still
+    }
+
+    /// Souffle de `sources` en `p`, murs compris.
+    fn blown<'a>(&self, sources: impl Iterator<Item = &'a Placed>, p: Vec3) -> Vec3 {
+        let mut sum = Vec3::ZERO;
+        for source in sources {
             let blow = source.at(p);
             if blow == Vec3::ZERO {
                 continue;
@@ -355,14 +388,15 @@ impl WindField {
                 Some(map) if source.is_blocked_by_walls() => map.clear_between(source.position, p),
                 _ => 1.0,
             };
-            still.mean += blow * through;
+            sum += blow * through;
         }
-        still
+        sum
     }
 
     /// Vent de cet instant à partir de la part immobile.
     pub(crate) fn gusty(&self, still: &Still) -> Vec3 {
-        let steady = still.mean + self.storm(still);
+        let washes = self.washes.iter().filter(|w| w.is_near(still.p));
+        let steady = still.mean + self.storm(still) + self.blown(washes, still.p);
         if still.strength <= 0.0 {
             return steady;
         }

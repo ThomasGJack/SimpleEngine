@@ -157,3 +157,64 @@ fn every_mode_starts_and_ends_as_it_should() {
         }
     }
 }
+
+#[test]
+fn the_grid_leaves_without_a_pile_up() {
+    let mut e = engine(
+        "fais-moi un jeu de course avec 8 voitures sur une île",
+        |_| {},
+    );
+    e.run_ticks(5);
+    autopilot(&mut e);
+    start_race(&mut e.world).unwrap();
+    // Compte à rebours, puis cinq secondes de course : chacun garde sa file.
+    e.run_ticks(60);
+    let mut hard = Vec::new();
+    for _ in 0..100 {
+        e.run_ticks(1);
+        let hits = &e.world.resource::<se_vehicle::VehicleHits>().0;
+        hard.extend(hits.iter().filter(|h| h.speed > 2.5).map(|h| h.speed));
+    }
+    assert!(hard.is_empty(), "chocs au départ (m/s) : {hard:?}");
+    let slowest = e
+        .world
+        .query::<(&RaceProgress, &se_vehicle::VehicleState)>()
+        .iter(&e.world)
+        .map(|(_, s)| s.speed * 3.6)
+        .fold(f32::INFINITY, f32::min);
+    assert!(slowest > 50.0, "voiture coincée à {slowest:.0} km/h");
+}
+
+/// Le sol calculé d'avance par un joueur en ligne est repris tel quel, puis oublié si la scène
+/// change.
+#[test]
+fn a_ground_prepared_elsewhere_is_the_one_used() {
+    use se_race::systems::{adopt_world, prepared_world, race_world};
+    let brief = Brief::from_text("circuit de 900 m en montagne avec 4 voitures");
+    let nodes = build_project(&brief).unwrap().nodes;
+    let course = se_race::net::Course::new(brief.game, se_race::RaceCamera::default(), &nodes);
+    let (entities, _) = course.build().unwrap();
+    let ready = std::thread::spawn({
+        let entities = entities.clone();
+        move || prepared_world(&entities).unwrap()
+    });
+    let ready = ready.join().unwrap();
+
+    let mut engine = Engine::new(20.0).unwrap();
+    se_race::install(&mut engine).unwrap();
+    for components in entities {
+        let mut entity = engine.world.spawn_empty();
+        for (name, value) in components {
+            engine.registry.insert(&mut entity, &name, value).unwrap();
+        }
+    }
+    let expected = ready.ground.clone();
+    adopt_world(&mut engine.world, ready);
+    let used = race_world(&mut engine.world).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&used, &expected), "recalculé");
+
+    let mut games = engine.world.query::<&mut RaceGame>();
+    games.iter_mut(&mut engine.world).next().unwrap().banking = 2.0;
+    let next = race_world(&mut engine.world).unwrap();
+    assert!(!std::sync::Arc::ptr_eq(&next, &expected), "sol périmé");
+}

@@ -28,6 +28,78 @@ pub fn find_asset_root(scene_path: &Path) -> PathBuf {
 /// prototyper sans fichier (raquettes, murs, balles…).
 pub const BUILTIN_WHITE: &str = "@white";
 
+/// Damier rose vif dessiné à la place d'une image introuvable.
+pub const MISSING_IMAGE: &str = "@introuvable";
+
+/// Assets remplacés par un dessin bien visible, avec la date du fichier au moment de l'échec :
+/// on réessaie dès qu'elle change (fichier ajouté ou réparé).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Missing {
+    failed: HashMap<String, Option<SystemTime>>,
+    news: Vec<(String, Option<String>)>,
+}
+
+impl Missing {
+    /// `true` si `asset` est remplacé et que son fichier n'a pas changé depuis.
+    pub(crate) fn still(&self, asset: &str, path: &Path) -> bool {
+        self.failed
+            .get(asset)
+            .is_some_and(|at| *at == modified_time(path))
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.failed.is_empty()
+    }
+
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        self.failed.keys().map(String::as_str)
+    }
+
+    pub(crate) fn contains(&self, asset: &str) -> bool {
+        self.failed.contains_key(asset)
+    }
+
+    pub(crate) fn fail(&mut self, asset: &str, path: &Path, message: String) {
+        self.failed.insert(asset.to_owned(), modified_time(path));
+        self.news.push((asset.to_owned(), Some(message)));
+    }
+
+    pub(crate) fn found(&mut self, asset: &str) {
+        if self.failed.remove(asset).is_some() {
+            self.news.push((asset.to_owned(), None));
+        }
+    }
+
+    /// Dit chaque nouvel échec une seule fois, dans la console et dans `get_logs`.
+    pub(crate) fn publish(&mut self, world: &mut World) {
+        if self.news.is_empty() {
+            return;
+        }
+        let mut fresh = Vec::new();
+        let mut list = world.get_resource_or_insert_with(se_core::MissingAssets::default);
+        for (asset, message) in self.news.drain(..) {
+            match message {
+                // La vue et les captures ont chacune leurs textures : la seconde se tait.
+                Some(m) if list.0.get(&asset) != Some(&m) => {
+                    list.0.insert(asset, m.clone());
+                    fresh.push(m);
+                }
+                Some(_) => {}
+                None => {
+                    list.0.remove(&asset);
+                }
+            }
+        }
+        let Some(mut host) = world.get_non_send_mut::<se_script::ScriptHost>() else {
+            return;
+        };
+        for message in fresh {
+            host.logs
+                .push(se_script::LogLevel::Error, "scène", None, message);
+        }
+    }
+}
+
 /// Décode l'image d'un sprite : fichier PNG, ou image intégrée ([`BUILTIN_WHITE`]).
 ///
 /// # Errors
@@ -35,6 +107,18 @@ pub const BUILTIN_WHITE: &str = "@white";
 pub fn load_image(path: &Path) -> Result<se_render::ImageData, se_render::RenderError> {
     if path.file_name().is_some_and(|n| n == BUILTIN_WHITE) {
         return se_render::ImageData::from_rgba(4, 4, vec![255; 4 * 4 * 4]);
+    }
+    if path.file_name().is_some_and(|n| n == MISSING_IMAGE) {
+        let rgba = (0..64_u32)
+            .flat_map(|i| {
+                if (i % 8 / 4 + i / 32) % 2 == 0 {
+                    [255, 0, 200, 255]
+                } else {
+                    [30, 0, 24, 255]
+                }
+            })
+            .collect();
+        return se_render::ImageData::from_rgba(8, 8, rgba);
     }
     // Phase 60 : PNG ou KTX2 (BC7) produit par le pipeline d'assets.
     se_render::ImageData::from_file(path)
@@ -63,6 +147,7 @@ pub struct SceneTextures {
     by_image: HashMap<String, Loaded>,
     /// Cache de streaming : dossier + index (chemin d'asset → objet).
     streamed: Option<(PathBuf, AssetManifest)>,
+    pub(crate) missing: Missing,
 }
 
 impl SceneTextures {
@@ -73,6 +158,7 @@ impl SceneTextures {
             asset_root: asset_root.into(),
             by_image: HashMap::new(),
             streamed: None,
+            missing: Missing::default(),
         }
     }
 
@@ -165,7 +251,8 @@ impl SceneTextures {
     /// Texture de `image` et sa taille en pixels, chargée avec `load` à la première demande.
     ///
     /// # Errors
-    /// Erreur de `load` (fichier absent, PNG invalide), avec le chemin complet essayé.
+    /// Un fichier absent ou illisible est remplacé par [`MISSING_IMAGE`] ; erreur seulement si
+    /// ce remplaçant ne se charge pas non plus.
     pub fn get_or_load<E>(
         &mut self,
         image: &str,
@@ -174,7 +261,11 @@ impl SceneTextures {
     where
         E: std::error::Error + Send + Sync + 'static,
     {
-        if let Some(loaded) = self.by_image.get(image) {
+        if let Some(loaded) = self.by_image.get(image)
+            && (self.missing.is_empty()
+                || !self.missing.contains(image)
+                || self.missing.still(image, &self.path_of(image)))
+        {
             return Ok((loaded.id, loaded.size));
         }
         let path = if image == BUILTIN_WHITE {
@@ -183,12 +274,23 @@ impl SceneTextures {
             self.path_of(image)
         };
         let modified = modified_time(&path);
-        let (id, size) = load(&path).with_context(|| {
-            format!(
-                "image « {image} » du sprite introuvable ou invalide (dossier d'assets : « {} »)",
-                self.asset_root.display()
-            )
-        })?;
+        let (id, size) = match load(&path) {
+            Ok(loaded) => {
+                self.missing.found(image);
+                loaded
+            }
+            Err(e) => {
+                let message = se_core::missing_asset_message(
+                    &self.asset_root,
+                    "image",
+                    image,
+                    &e.to_string(),
+                );
+                let drawn = load(Path::new(MISSING_IMAGE)).with_context(|| message.clone())?;
+                self.missing.fail(image, &path, message);
+                drawn
+            }
+        };
         self.by_image.insert(
             image.to_owned(),
             Loaded {
@@ -238,6 +340,7 @@ impl SceneTextures {
             let result = match replace(loaded.id, &path) {
                 Ok(size) => {
                     loaded.size = size;
+                    self.missing.found(&image);
                     Ok(())
                 }
                 Err(e) => Err(format!("image « {image} » non rechargée : {e}")),
@@ -285,9 +388,6 @@ where
             se_render::Sprite::uv_from_pixels(rect, texture_size)
         });
         sprites.push(se_render::Sprite {
-            texture,
-            position: transform.translation,
-            size: sprite.size * transform.scale,
             rotation: transform.rotation,
             color: sprite.color,
             filter: sprite
@@ -295,8 +395,14 @@ where
                 .map(to_render_filter)
                 .or_else(|| textures.filter_of(&sprite.image)),
             uv,
+            ..se_render::Sprite::new(
+                texture,
+                transform.translation,
+                sprite.size * transform.scale,
+            )
         });
     }
+    textures.missing.publish(world);
     Ok(sprites)
 }
 
@@ -345,15 +451,18 @@ mod tests {
             textures.get_or_load("a.png", &mut load).unwrap().0,
             TextureId(7)
         );
-        let err = format!(
-            "{:#}",
-            textures.get_or_load("absent.png", &mut load).unwrap_err()
-        );
-        assert!(
-            err.contains("« absent.png »") && err.contains("/assets"),
-            "{err}"
-        );
-        assert_eq!(calls, 2);
+        // Image absente : le damier, une seule erreur, et le reste de la scène s'affiche.
+        for _ in 0..3 {
+            textures.get_or_load("absent.png", &mut load).unwrap();
+        }
+        let mut world = World::new();
+        textures.missing.publish(&mut world);
+        textures.missing.publish(&mut world);
+        let list = &world.resource::<se_core::MissingAssets>().0;
+        assert_eq!(list.len(), 1);
+        let text = &list["absent.png"];
+        assert!(text.contains("« absent.png » introuvable"), "{text}");
+        assert_eq!(calls, 3);
     }
 
     #[test]

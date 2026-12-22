@@ -9,6 +9,8 @@ use se_physics::{Collider3d, RigidBody3d};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use crate::field::{MAX_GUSTS, MAX_WIND};
+use crate::source::{MAX_RADIUS, MAX_SPEED};
 use crate::{Airfoil, WindField, WindReport};
 
 /// Vitesse (m/s) au milieu d'un degré de l'échelle de Beaufort : 0,836 × B^1,5.
@@ -227,8 +229,8 @@ pub fn wind_command(world: &mut World, request: &WindRequest) -> Result<Plan, St
     let mut env = found.map_or_else(Environment::default, |(_, env)| env);
     if request.x.is_some() || request.z.is_some() {
         env.wind = [
-            number("x", request.x.unwrap_or(env.wind[0]), -150.0, 150.0)?,
-            number("z", request.z.unwrap_or(env.wind[1]), -150.0, 150.0)?,
+            number("x", request.x.unwrap_or(env.wind[0]), -MAX_WIND, MAX_WIND)?,
+            number("z", request.z.unwrap_or(env.wind[1]), -MAX_WIND, MAX_WIND)?,
         ];
     }
     let mut speed = Vec2::from(env.wind).length();
@@ -236,7 +238,7 @@ pub fn wind_command(world: &mut World, request: &WindRequest) -> Result<Plan, St
         speed = beaufort_speed(number("beaufort", force, 0.0, 12.0)?);
     }
     if let Some(wanted) = request.speed {
-        speed = number("speed", wanted, 0.0, 150.0)?;
+        speed = number("speed", wanted, 0.0, MAX_WIND)?;
     }
     let mut heading = Vec2::from(env.wind).normalize_or(Vec2::X);
     if let Some(from) = &request.from {
@@ -246,7 +248,7 @@ pub fn wind_command(world: &mut World, request: &WindRequest) -> Result<Plan, St
         env.wind = (heading * speed).to_array();
     }
     if let Some(gusts) = request.gusts {
-        env.gusts = number("gusts", gusts, 0.0, 3.0)?;
+        env.gusts = number("gusts", gusts, 0.0, MAX_GUSTS)?;
     }
     if let Some(ground) = &request.ground {
         env.roughness = roughness_of(ground)?;
@@ -349,10 +351,10 @@ pub fn source_command(world: &mut World, request: SourceRequest) -> Result<Plan,
         (_, kind) => WindSource::new(kind.unwrap_or_default()),
     };
     if let Some(r) = request.radius {
-        source.radius = number("radius", r, 0.01, 2000.0)?;
+        source.radius = number("radius", r, 0.01, MAX_RADIUS)?;
     }
     if let Some(v) = request.speed {
-        source.speed = number("speed", v, 0.0, 200.0)?;
+        source.speed = number("speed", v, 0.0, MAX_SPEED)?;
     }
     if let Some(h) = request.height {
         source.height = number("height", h, 1.0, 5000.0)?;

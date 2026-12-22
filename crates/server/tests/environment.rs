@@ -12,7 +12,10 @@ use std::time::{Duration, Instant};
 
 use common::Ai;
 use se_command::CommandHistory;
-use se_ecs::{Environment, LivingSky, Season, Weather, WeatherSystem, WeatherSystemKind};
+use se_ecs::{
+    Environment, IceCover, LivingSky, PlantView, Planting, Season, Transform3d, Water, Weather,
+    WeatherSystem, WeatherSystemKind,
+};
 use se_mcp::{McpConfig, McpLog, McpServer, RunState};
 use se_net::{ClientOptions, ClientState, MoveInput, NetClient, ServerConfig};
 use se_sky::SkyNow;
@@ -231,4 +234,87 @@ fn a_storm_is_the_same_for_everyone_even_latecomers() {
         }
         assert!((rain(&sky, &env) - rain(&truth, &env)).abs() < 3.0);
     }
+}
+
+/// Phase 162 : date, neige, glace et forêt lointaine sont les mêmes chez un joueur arrivé au
+/// milieu de l'hiver, puis au printemps.
+#[test]
+fn seasons_reach_a_latecomer_even_from_far_away() {
+    let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let mut config = ServerConfig::load(assets.join("server.seserver")).unwrap();
+    config.bind = [127, 0, 0, 1].into();
+    config.port = 0;
+    let mut game = GameServer::new(&config).unwrap();
+    let call = |game: &mut GameServer, name: &str, args: Value| {
+        let engine = &mut game.engine;
+        se_gameplay::call_direct(&mut engine.world, &engine.registry, name, &args).unwrap()
+    };
+    let january = json!({"climate": "boreal", "month": 1, "day": 1, "year_minutes": 60});
+    call(&mut game, "season.set", january);
+    let far = json!({"kind": "forest", "x": 700, "width": 100});
+    call(&mut game, "plants.create", far);
+    let world = &mut game.engine.world;
+    let lake: Water = serde_json::from_value(json!({"size": [60, 60], "depth": 4})).unwrap();
+    let id = world.resource_mut::<se_ecs::IdAllocator>().allocate();
+    world.spawn((
+        id,
+        Transform3d {
+            translation: glam::Vec3::new(-700.0, 0.0, 0.0),
+            ..Transform3d::default()
+        },
+        lake,
+    ));
+    call(&mut game, "season.skip", json!({"days": 30}));
+
+    let udp = game.net.local_addr().unwrap();
+    let mut client = NetClient::connect(ClientOptions::new(udp, "tard".to_owned())).unwrap();
+    let mut engine = se_core::Engine::new(20.0).unwrap();
+    let mut play = |game: &mut GameServer, engine: &mut se_core::Engine| {
+        let start = Instant::now();
+        let mut last = start;
+        while start.elapsed() < Duration::from_secs(5) {
+            game.poll();
+            let dt = last.elapsed();
+            last = Instant::now();
+            client.update(dt, MoveInput::default());
+            client.sync_world(&mut engine.world, &engine.registry);
+            engine.advance(dt);
+            thread::sleep(game.until_next_tick().min(Duration::from_millis(1)));
+        }
+    };
+    let look = |engine: &mut se_core::Engine| {
+        let world = &mut engine.world;
+        let env = *world.query::<&Environment>().single(world).unwrap();
+        let ice = world
+            .query::<(&Water, &IceCover)>()
+            .iter(world)
+            .next()
+            .map_or(0.0, |(_, ice)| ice.thickness);
+        let (_, view) = world
+            .query::<(&Planting, &PlantView)>()
+            .single(world)
+            .unwrap();
+        (env, ice, view.clone())
+    };
+    let same = |game: &mut GameServer, engine: &mut se_core::Engine| {
+        let (truth, ice, view) = look(&mut game.engine);
+        let (env, seen_ice, seen) = look(engine);
+        let day = |env: &Environment| env.year.unwrap().day;
+        // Un jour dure 10 secondes : une seconde de retard au plus.
+        assert!((day(&env) - day(&truth)).abs() < 0.1, "{env:?} {truth:?}");
+        assert_eq!(env.season, truth.season);
+        assert!((env.snow - truth.snow).abs() < 0.05, "{env:?} {truth:?}");
+        assert!((seen_ice - ice).abs() < 0.02, "{seen_ice} {ice}");
+        assert_eq!(seen.zones.len(), view.zones.len());
+        (truth, ice, seen)
+    };
+    play(&mut game, &mut engine);
+    let (env, ice, winter) = same(&mut game, &mut engine);
+    assert!(env.snow > 0.9 && ice > IceCover::BEARS, "{env:?} {ice}");
+
+    call(&mut game, "season.skip", json!({"days": 170}));
+    play(&mut game, &mut engine);
+    let (env, ice, summer) = same(&mut game, &mut engine);
+    assert!(env.snow < 0.1 && ice < 0.01, "{env:?} {ice}");
+    assert_ne!(winter, summer, "la forêt a changé chez le joueur");
 }

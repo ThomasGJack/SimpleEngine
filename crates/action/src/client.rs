@@ -226,9 +226,15 @@ impl ActionClient {
     /// Touche « use » : lâche l'objet porté, sinon agit sur l'objet le plus proche (porte,
     /// objet à ramasser ou à prendre). `None` s'il n'y a rien à portée.
     pub fn interact(&mut self, net: &mut NetClient, world: &mut World) -> Option<Action> {
+        let action = self.next_action(net, world)?;
+        self.perform(net, world, action).then_some(action)
+    }
+
+    /// Ce que ferait [`Self::interact`] maintenant ; `None` : rien à portée.
+    pub fn next_action(&self, net: &NetClient, world: &mut World) -> Option<Action> {
         let player = net.player()?;
         let avatar = net.mirror_entity(player)?;
-        let action = if self.holding(net, world, player).is_some() {
+        Some(if self.holding(net, world, player).is_some() {
             Action::Drop {}
         } else {
             let target = nearest_target(world, chest_of(world, avatar)?, &|t| {
@@ -247,8 +253,7 @@ impl ActionClient {
                 TargetKind::Pickup => Action::Take { target: id },
                 TargetKind::Grab => Action::Grab { target: id },
             }
-        };
-        self.perform(net, world, action).then_some(action)
+        })
     }
 
     fn holding(&self, net: &NetClient, world: &mut World, player: u32) -> Option<u32> {
@@ -783,6 +788,7 @@ fn spawn_effects(world: &mut World, from: Vec3, to: Vec3, flat: bool) {
             intensity: 12.0,
             range: 6.0,
             shadows: false,
+            ..PointLight::default()
         },
         Transform3d {
             translation: from,

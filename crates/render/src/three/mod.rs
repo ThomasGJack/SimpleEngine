@@ -34,7 +34,11 @@ mod cull;
 mod effects;
 mod furniture;
 mod hlod;
+mod ies;
 mod keyed;
+mod lamp;
+mod lamp_lobe;
+mod lamp_lobe_table;
 mod light;
 mod lighting;
 mod lights_gpu;
@@ -46,6 +50,7 @@ mod model;
 mod myriade;
 mod nature;
 mod occlusion;
+mod panels;
 mod pipelines;
 mod post;
 mod profile;
@@ -58,13 +63,14 @@ mod simplify;
 mod upscale;
 mod vitrail;
 mod volume;
+mod wildlife;
 mod wind_map;
 
 pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
 };
 pub use budget::{BudgetController, BudgetStats, MAX_BUDGET_LEVEL, apply_level, far_update_period};
-pub use builtin::BUILTIN_MODELS;
+pub use builtin::{BUILTIN_MODELS, MISSING_MODEL};
 pub use camera::Camera3d;
 pub use clouds::{CloudFlash, CloudMap, CloudScene, MAX_FLASHES, StratusLayer};
 pub use crowd::{
@@ -82,6 +88,8 @@ pub use effects::{
 };
 pub use furniture::FURNITURE;
 pub use hlod::{HLOD_CELL, hlod_cell};
+pub use ies::{IesError, LightProfile};
+pub use lamp::{CANDELA_PER_UNIT, LUX_PER_UNIT, LampKind, LampShape, LightProfileId, MAX_PROFILES};
 pub use light::DirectionalLight;
 pub use lighting::{
     MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, PointLight,
@@ -97,12 +105,12 @@ pub use maille::{
     TreeSettings, projected_error, rock_mesh, tree_mesh,
 };
 pub use massive::{
-    FieldId, FieldSettings, LodChain, LodMesh, LodVertex, MassiveRenderer, MassiveStats,
-    ScatterInstance, ScatterSettings,
+    FieldId, FieldLook, FieldSettings, LodChain, LodMesh, LodVertex, MAX_LOOKS, MassiveRenderer,
+    MassiveStats, PAGE_SIZE, ScatterInstance, ScatterSettings,
 };
 pub use material::{
-    MAX_SURFACE_LAYERS, MaterialOverride, NprStyle, ShaderId, ShadingModel, SurfaceLayer,
-    SurfaceLayerKind, SurfaceLayerMask, SurfacePattern,
+    HEAT_POINTS, HeatLook, MAX_SURFACE_LAYERS, MaterialOverride, NITS_PER_UNIT, NprStyle, ShaderId,
+    ShadingModel, SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern, heat_glow,
 };
 pub use model::{KTX2_MIME, MaterialData, MeshData, ModelData, MorphTarget, SkinVertex, Vertex3d};
 pub use myriade::{
@@ -114,6 +122,8 @@ pub use nature::{
     FoliageParams, GrassPatch, LiquidLook, MAX_TANK_LAYERS, NatureRenderer, Sky, TankLayer,
     TankSurface, WaterSurface, sky_radiance_cpu, sun_transmittance,
 };
+pub(crate) use panels::PanelRenderer;
+pub use panels::{MAX_PANEL_SIZE, Panel3d, PanelId};
 pub use post::{
     AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
     EFFECT_NAMES, Exposure, FrameBudget, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings,
@@ -141,4 +151,5 @@ pub use volume::{
     VolumeParams, VolumeRenderer, VolumeReport, VolumeSystem, black_body_luminance, fireball,
     flame_height, plume_velocity,
 };
+pub use wildlife::WILDLIFE;
 pub use wind_map::WindMap;

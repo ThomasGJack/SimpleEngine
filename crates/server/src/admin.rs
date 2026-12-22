@@ -297,7 +297,7 @@ fn player_row(game: &GameServer, v: &ViewerInfo, now: i64) -> Value {
         "inventory": inventory,
         "banned": admin.ban_of(&v.name, v.token.as_deref(), now).is_some(),
         "muted": admin.mute_of(&v.name, v.token.as_deref(), now).is_some(),
-        "history_points": game.admin.history.snapshots(&v.name).len(),
+        "history_points": game.admin.history.count(&v.name),
     })
 }
 
@@ -337,9 +337,13 @@ pub fn maintain(game: &mut GameServer) {
                 .registry
                 .serialize_entity(&game.engine.world, v.entity)
             {
-                game.admin.history.record(&v.name, unix, tick, components);
+                game.admin.history.record(&v.name, unix, tick, &components);
             }
         }
+        let config = &game.admin.config;
+        let kept = i64::from(config.history_interval)
+            .saturating_mul(i64::try_from(config.history_keep).unwrap_or(i64::MAX));
+        game.admin.history.forget_absent(unix.saturating_sub(kept));
     }
     if now >= game.admin.next_checks {
         game.admin.next_checks = now + Duration::from_secs(5);
@@ -394,7 +398,17 @@ pub fn on_events(game: &mut GameServer, events: &[ServerEvent]) {
                 reason,
             } => {
                 let now = now_unix();
-                let report = game.admin.moderation.report(now, name, target, reason);
+                let report = match game.admin.moderation.report(now, name, target, reason) {
+                    Ok(report) => report,
+                    Err(wait) => {
+                        game.net.notify(
+                            *net_id,
+                            NoticeKind::Info,
+                            &format!("Trop de signalements : réessaie dans {wait} s."),
+                        );
+                        continue;
+                    }
+                };
                 game.admin.counters.reports += 1;
                 game.net.notify(
                     *net_id,
@@ -631,11 +645,11 @@ fn gdpr_export(game: &mut GameServer, player: &str, now: i64) -> Out {
         .as_ref()
         .and_then(|v| v.token.clone())
         .and_then(|token| {
-            let p = game.persistence.as_ref()?;
-            let session = p.loader()(&token)?;
+            let session = game.persistence.as_ref()?.read(&token)?;
             Some(json!({
                 "name": session.name,
                 "position": [session.position.x, session.position.y],
+                "state": session.state,
             }))
         });
     let sanctions: Vec<Value> = lock(&game.admin.sanctions)
@@ -744,7 +758,7 @@ fn gdpr_delete(
         );
     }
     let pseudonym = format!("compte-efface-{now}");
-    let history = game.admin.history.snapshots(&name).len();
+    let history = game.admin.history.count(&name);
     game.admin.history.forget(&name);
     game.admin.guard.forget(&name);
     let chat = game.admin.moderation.forget(&name, &pseudonym);
@@ -1380,7 +1394,7 @@ fn rollback(game: &mut GameServer, actor: &str, args: &Map<String, Value>, now: 
             return Err("préciser « seconds_ago » (ex. 300) ou « at » (heure Unix)".into());
         }
     };
-    let Some(snapshot) = game.admin.history.at_or_before(&v.name, at).cloned() else {
+    let Some(snapshot) = game.admin.history.at_or_before(&v.name, at) else {
         let first = game
             .admin
             .history

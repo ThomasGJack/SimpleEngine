@@ -28,7 +28,7 @@ pub(crate) use system::LivesCursor;
 
 use bevy_ecs::component::Component;
 use se_command::EntityId;
-use se_ecs::ComponentRegistry;
+use se_ecs::{ComponentRegistry, each, link_id, link_id_keys, link_ids};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -272,6 +272,17 @@ pub struct Alert {
     pub until: Option<f64>,
     /// Fait correspondant dans la chronique.
     pub fact: u64,
+    /// Feu simulé (phase 154) : objets en flammes en ce moment.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub burning: Vec<EntityId>,
+    /// Feu simulé : nombre d'objets qui ont pris feu ; 0 pour une alerte donnée par le jeu.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub caught: u32,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // Signature voulue par serde.
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// Chronique de la ville (entité unique) : ce qui s'est vraiment passé, et les alertes.
@@ -303,39 +314,17 @@ impl Town {
     }
 }
 
-type Map<'a> = &'a mut dyn FnMut(u64) -> Option<u64>;
-
-fn link_one(v: Option<&mut Value>, map: Map<'_>) {
-    if let Some(v) = v
-        && let Some(id) = v.as_u64()
-    {
-        *v = map(id).map_or(Value::Null, Value::from);
-    }
-}
-
-fn link_list(v: Option<&mut Value>, map: Map<'_>) {
-    if let Some(list) = v.and_then(Value::as_array_mut) {
-        list.retain_mut(|v| match v.as_u64().and_then(&mut *map) {
-            Some(id) => {
-                *v = Value::from(id);
-                true
-            }
-            None => false,
-        });
-    }
-}
-
-/// Une ville enregistrée puis rechargée garde ses liens, même si les identifiants changent.
+/// Une partie enregistrée puis rechargée garde ses liens, même si les identifiants changent.
 /// Un fait sur quelqu'un qui n'est plus là (un joueur) garde son nom.
 pub(crate) fn link(registry: &mut ComponentRegistry) {
     registry.link_entities(Resident::NAME, |v, map| {
         for key in ["home", "work", "lost_home", "errand"] {
-            link_one(v.get_mut(key), map);
+            link_id(v.get_mut(key), map);
         }
-        link_list(v.get_mut("friends"), map);
+        link_ids(v.get_mut("friends"), map);
         if let Some(family) = v.get_mut("family").and_then(Value::as_array_mut) {
             for k in family.iter_mut() {
-                link_one(k.get_mut("who"), map);
+                link_id(k.get_mut("who"), map);
             }
             family.retain(|k| !k["who"].is_null());
         }
@@ -347,7 +336,7 @@ pub(crate) fn link(registry: &mut ComponentRegistry) {
             .into_iter()
             .flatten()
         {
-            link_one(s.get_mut("who"), map);
+            link_id(s.get_mut("who"), map);
         }
     });
     registry.link_entities(Town::NAME, |v, map| {
@@ -358,17 +347,15 @@ pub(crate) fn link(registry: &mut ComponentRegistry) {
             .flatten()
         {
             for key in ["who", "victim", "place"] {
-                link_one(f.get_mut(key), map);
+                link_id(f.get_mut(key), map);
             }
+        }
+        for alert in each(v.get_mut("alerts")) {
+            link_ids(alert.get_mut("burning"), map);
         }
     });
     registry.link_entities(Relationships::NAME, |v, map| {
-        if let Some(with) = v.get_mut("with").and_then(Value::as_object_mut) {
-            *with = std::mem::take(with)
-                .into_iter()
-                .filter_map(|(k, r)| Some((map(k.parse().ok()?)?.to_string(), r)))
-                .collect();
-        }
+        link_id_keys(v.get_mut("with"), map);
     });
 }
 

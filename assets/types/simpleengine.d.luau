@@ -156,6 +156,74 @@ declare liquid: {
     optics: (args: {liquid: string, angles: {number}?, meters: {number}?}) -> any,
 }
 
+-- Gaz réels : pression, fuites, vérins, explosions
+declare gas: {
+    -- Crée ou règle un volume de gaz réel : kind = "room", "tank", "balloon" ou "cabin" ; pression en bars au-dessus de l'air, température en °C.
+    volume: (args: {id: EntityId?, name: string?, kind: string?, position: {number}?, size: {number}?, shape: string?, gas: string?, mix: {{gas: string, share: number?, mass: number?}}?, add: {{gas: string, share: number?, mass: number?}}?, pressure: number?, mass: number?, temperature: number?, heating: number?, insulated: boolean?, shell: {material: string?, thickness_mm: number?}?, breakable: boolean?, movable: boolean?}) -> EntityId,
+    -- Relie deux volumes de gaz (trou, porte, tuyau, vanne, pompe) ; sans « to », le gaz fuit dans l'air autour.
+    link: (args: {id: EntityId?, name: string?, from: EntityId?, to: EntityId?, position: {number}?, diameter: number?, length: number?, open: number?, one_way: boolean?, pump: {flow: number?, max_pressure: number?, on: boolean?}?}) -> EntityId,
+    -- Crée un vérin et renvoie sa tige, ou la commande : drive = 1 la sort, -1 la rentre, 0 l'arrête. « flow » (L/min) en fait un vérin hydraulique.
+    piston: (args: {id: EntityId?, name: string?, position: {number}?, direction: {number}?, diameter: number?, rod: number?, stroke: number?, chamber: EntityId?, pressure: number?, flow: number?, drive: number?}) -> EntityId,
+    -- Allume une étincelle dans un volume ; erreur si le mélange ne peut pas brûler.
+    ignite: (args: {id: EntityId}) -> EntityId,
+    -- Fait exploser une charge (kg de TNT) : onde de choc, objets projetés, boule de feu.
+    blast: (args: {name: string?, position: {number}?, tnt: number?}) -> EntityId,
+    -- Pressions, températures, débits, forces et explosions du dernier tick.
+    state: (args: {id: EntityId?}) -> {volumes: {any}, openings: {any}, pistons: {any}, blasts: {any}, problems: {string}},
+    -- Pression en un point : altitude, profondeur sous l'eau ou intérieur d'un volume.
+    pressure: (args: {point: {number}}) -> {point: {number}, absolute_bars: number, temperature_celsius: number, density: number, depth: number, liquid: string?, inside: EntityId?},
+}
+
+-- Chaleur et feu : allumer, éteindre, mesurer
+declare heat: {
+    -- Allume, chauffe ou refroidit un objet en vraie matière ou une cuve ; renvoie son identifiant.
+    object: (args: {id: EntityId, ignite: boolean?, watts: number?, celsius: number?, face: string?, insulated: boolean?, seconds: number?, start_celsius: number?, stop: boolean?}) -> EntityId,
+    -- Crée ou modifie l'air d'une pièce fermée : chaleur, oxygène et fumée.
+    room: (args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, opening: {number}?, open: boolean?}) -> EntityId,
+    -- Verse de l'eau ("water") ou de la mousse ("foam") sur un objet ou un endroit.
+    spray: (args: {id: EntityId?, name: string?, target: EntityId?, position: {number}?, agent: string?, liters_per_minute: number?, radius: number?, liters: number?, on: boolean?}) -> EntityId,
+    -- Températures en °C, flammes, combustible et résistance restants de tout ce qui est chaud.
+    state: (args: {id: EntityId?}) -> {objects: {any}, rooms: {any}, computed: number, problems: {string}},
+    -- Ce que subit quelqu'un à cet endroit ; danger : "aucun", "douloureux" ou "mortel".
+    at: (position: {number}) -> {air_celsius: number, oxygen_percent: number, smoke_g_per_m3: number, radiation_kw_per_m2: number, in_flames: boolean, danger: string},
+    -- Couleur d'un objet chauffé à cette température (loi de Planck).
+    glow: (celsius: number) -> {celsius: number, color: {number}, luminance_cd_per_m2: number, visible: boolean},
+}
+
+-- Électricité : brancher, couper, réparer, mesurer
+declare electric: {
+    -- Crée, règle ou répare un appareil : battery, generator, lamp, motor, heater, resistor, appliance, switch, fuse, breaker, transformer, electromagnet ou socket.
+    device: (args: {id: EntityId?, name: string?, position: {number}?, kind: string?, sealed: boolean?, repair: boolean?, volts: number?, watts: number?, watt_hours: number?, charge: number?, rechargeable: boolean?, ohms: number?, on: boolean?, earthed: boolean?, lamp: string?, rpm: number?, load: number?, blocked: boolean?, closed: boolean?, amps: number?, differential: number?, primary: number?, secondary: number?, turns: number?, pole: number?}) -> EntityId,
+    -- Relie deux appareils (deux fils : aller et retour) ou règle un câble ; section en mm².
+    cable: (args: {id: EntityId?, name: string?, from: EntityId?, to: EntityId?, from_pole: string?, to_pole: string?, material: string?, section: number?, wires: number?, length: number?, path: {{number}}?, insulated: boolean?, cut: boolean?}) -> EntityId,
+    -- Crée un aimant permanent ou aimante un objet : il tire le fer, l'acier et les autres aimants.
+    magnet: (args: {id: EntityId?, name: string?, position: {number}?, tesla: number?, size: {number}?}) -> EntityId,
+    -- Fait tomber la foudre autour d'un point, sur ce qui dépasse le plus ; renvoie l'éclair.
+    strike: (args: {position: {number}, kiloamps: number?}) -> EntityId,
+    -- Tensions, courants, puissances, températures et pannes de tous les circuits, ou d'un seul appareil.
+    state: (args: {id: EntityId?}) -> {devices: {any}, cables: {any}, faults: {any}, shocked: {any}, problems: {string}, total: any, listed: boolean, active_circuits: number, last_strike: any},
+}
+
+-- Atelier de véhicules : créer, régler, réparer pièce par pièce
+declare vehicle: {
+    -- Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.
+    create: (args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, instruments: boolean?, color: string?, position: {number}?, yaw: number?, name: string?}) -> EntityId,
+    -- Noms des exemples de l'atelier : un ou plusieurs par famille de véhicule.
+    examples: () -> {string},
+    -- Masse (kg), vitesse, énergie restante (0 à 1) et état de chaque pièce (0 à 100).
+    state: (vehicle: EntityId) -> {family: string, mass: number, speed_kmh: number, energy_left: number, parts: {{name: string, kind: string, state: number}}},
+    -- Règle une pièce pendant la partie, ou en ajoute une (kind, size), et renvoie la masse du véhicule (kg).
+    set_part: (vehicle: EntityId, part: string, settings: any) -> number,
+    -- Instruments de bord d'un aéronef : vitesse dans l'air, hauteur, montée, assiette, volets, train, rotor et alertes.
+    instruments: (vehicle: EntityId) -> {airspeed_kmh: number, ground_speed_kmh: number, altitude_m: number, height_m: number, climb_ms: number, heading_deg: number, pitch_deg: number, bank_deg: number, throttle_percent: number, engine_on: boolean?, rotor_percent: number?, flaps_percent: number?, gear_percent: number?, canopy_percent: number?, stall_kmh: number?, ice_percent: number, energy_percent: number, alerts: {string}},
+    -- Tient les commandes d'un véhicule sans joueur, jusqu'au prochain appel : throttle et steer valent -1, 0 ou 1 ; boutons d'un aéronef : throttle_up, throttle_down, yaw_left, yaw_right, config (volets, train, parachute), engine.
+    drive: (vehicle: EntityId, controls: {throttle: number?, steer: number?, buttons: {string}?}) -> (),
+    -- Retire une pièce et renvoie la masse du véhicule (kg).
+    remove_part: (vehicle: EntityId, part: string) -> number,
+    -- Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.
+    repair: (vehicle: EntityId, part: string?) -> {string},
+}
+
 -- Casse et corps mous : murs, vitres, caisses, objets déformables
 declare destruction: {
     -- Crée un objet cassable (wall, pane, floor, crate, vase, block), rend cassable un objet existant ou le répare. Sa résistance est celle de sa matière réelle.
@@ -198,6 +266,18 @@ declare camera: {
     zoom: (value: number) -> (),
 }
 
+-- Niveau suivant, recommencer, retour au menu
+declare scene: {
+    -- Passe à une autre scène au tick suivant. keep = entités à emporter (le score, le héros…) ; les autres disparaissent.
+    load: (path: string, keep: {EntityId}?) -> (),
+    -- Recommence la scène en cours depuis le début, au tick suivant.
+    restart: () -> (),
+    -- Scène en cours (« scenes/niveau1.sescene »), ou nil si elle n'est pas enregistrée.
+    current: () -> string?,
+    -- Scènes du jeu, triées par nom.
+    list: () -> {string},
+}
+
 -- Écrans et menus du jeu
 declare ui: {
     -- Ouvre un écran .seui par-dessus les autres, ou à la place de l'écran courant.
@@ -212,6 +292,10 @@ declare ui: {
     get: (key: string) -> UiValue,
     -- Change la valeur d'un élément de l'écran du dessus.
     set: (key: string, value: UiValue) -> (),
+    -- Affiche la réplique d'un personnage en sous-titre, si le joueur les a gardés. Sans durée : le temps de la lire.
+    subtitle: (text: string, speaker: string?, seconds: number?) -> (),
+    -- Décrit un son important pour les joueurs qui n'entendent pas : montré si le joueur a demandé les légendes des sons.
+    caption: (text: string, seconds: number?) -> (),
 }
 
 -- Déplacement des personnages
@@ -342,6 +426,16 @@ declare input: {
     mouse_sensitivity: () -> number,
     -- Règle la sensibilité de la souris (0 à 10).
     set_mouse_sensitivity: (value: number) -> (),
+    -- Doigts posés sur l'écran, places de 0 à 1 depuis le coin en haut à gauche. Pour jouer, lier plutôt un geste à une action (« Touch:Tap », « Touch:SwipeLeft »…).
+    touches: () -> { { id: number, x: number, y: number } },
+    -- L'appareil a un gyroscope pour viser.
+    has_gyro: () -> boolean,
+    -- Réglages tactiles du joueur : scale, opacity, left_handed, look_sensitivity, invert_look_y, gyro (off, on, touching), gyro_sensitivity, places. Vide sans commandes tactiles.
+    touch_settings: () -> { [string]: any },
+    -- Change des réglages tactiles, gardés chez le joueur. `gyro = "touching"` vise au gyroscope tant qu'un doigt tient la zone de visée.
+    set_touch_settings: (changes: { [string]: any }) -> (),
+    -- Laisse le joueur déplacer ses boutons du doigt (true), puis garde leur place et reprend le jeu (false).
+    edit_touch: (editing: boolean) -> (),
 }
 
 -- Sons et musique
@@ -742,6 +836,54 @@ declare lives: {
     reputation: (args: {entity: EntityId}) -> {entity: EntityId, name: string, known_by: number, liked_by: number, distrusted_by: number, average: number},
     -- Phrases exactes qu'un habitant peut raconter à quelqu'un, la plus marquante d'abord. Arguments : entity = ID ; listener = ID de celui qui écoute ; limit = nombre de phrases (défaut 5).
     recall: (args: {entity: EntityId, listener: EntityId?, limit: number?}) -> {entity: EntityId, memories: {{kind: string, sentence: string, days_ago: number}}},
+}
+
+-- Saisons : date, climat, prévisions, neige et glace
+declare season: {
+    -- Fait vivre les saisons : date, climat, vitesse du temps. Au premier appel, crée tout avec des valeurs qui marchent (climat tempéré, 15 avril) ; ensuite, ne change que ce qui est donné. Soleil, neige, glace, plantes et animaux suivent la date. Arguments : climate = temperate, oceanic, continental, mediterranean, mountain, boreal ou tropical ; month = mois, de 1 à 12 ; day = jour du mois (défaut 1 si le mois est donné) ; year_minutes = minutes réelles pour une année entière (ex. 30) ; 0 : date figée ; défaut 8760, soit un jour en 24 minutes ; latitude = de -66 à 66 ; négative au sud ; temperature = moyenne de l'année (°C) ; rain = pluie d'une année (mm) ; weather = le climat choisit aussi la météo (défaut vrai) ; faux : seules les pluies de la scène arrosent ; active_radius = distance aux joueurs où les plantes vivent chaque jour (défaut 300 m) ; plus loin, elles rattrapent au retour ; seed = graine du temps qu'il fait.
+    set: (args: {climate: string?, month: number?, day: number?, year_minutes: number?, latitude: number?, temperature: number?, rain: number?, weather: boolean?, active_radius: number?, seed: number?}?) -> {environment: EntityId, date: string, season: string, year_minutes: number, latitude: number, temperature: number, rain: number},
+    -- Date, saison, temps du jour, neige au sol, glace des lacs, nombre de plantes et d'animaux.
+    state: (args: {[string]: any}?) -> {date: string, year: number, season: string, year_minutes: number, daylight_hours: number, temperature: {low: number, mean: number, high: number}, rain_mm: number, snow_cm: number, runoff_mm: number, ice: {{water: EntityId, thickness_cm: number, walkable: boolean}}, plants: number, zones: number, zones_waiting: number, animals: number},
+    -- Avance la date d'un coup : plantes, animaux, neige et glace rattrapent le temps passé, comme s'il s'était écoulé. Arguments : days = jours à passer (365 : un an ; 3650 au plus).
+    skip: (args: {days: number}) -> {date: string, season: string},
+    -- Temps des prochains jours : températures, pluie ou neige. Arguments : days = nombre de jours (défaut 7, 60 au plus).
+    forecast: (args: {days: number?}?) -> {days: {{date: string, low: number, high: number, rain_mm: number, snow: boolean}}},
+    -- Arrête les saisons : la scène garde sa saison actuelle, figée.
+    stop: (args: {[string]: any}?) -> {season: string},
+}
+
+-- Plantes vivantes : forêts, champs, arrosage, récolte, coupe
+declare plants: {
+    -- Crée une forêt, un champ, un verger, une prairie ou un potager vivants : une seule entité, jusqu'à des millions de plantes. Elles germent, poussent, fleurissent, donnent, jaunissent et meurent selon l'eau, la lumière, la température et le sol. Lancer les saisons avec season.set. Arguments : kind = forest (défaut), field, orchard, meadow, garden ; x = centre X ; y = hauteur (défaut : le sol) ; z = centre Z ; width = taille sur X (m) ; length = taille sur Z (m) ; species = espèces, ex. ["oak", "birch"] (défaut selon kind et climat ; liste : plants.species) ; density = multiplie la densité habituelle (défaut 1) ; soil = sand, loam (défaut), clay ou rocky ; irrigation = arrosage par jour (mm, défaut 0) ; maturity = âge au départ : 0 semis, 1 adulte (défaut selon kind) ; rows = écart entre les rangs (m) ; 0 : naturel ; regrows = repousse seule après une coupe ou un incendie (défaut : vrai, sauf champ et potager) ; seed = graine des emplacements ; name = nom de l'entité.
+    create: (args: {kind: string?, x: number?, y: number?, z: number?, width: number?, length: number?, species: {any}?, density: number?, soil: string?, irrigation: number?, maturity: number?, rows: number?, regrows: boolean?, seed: number?, name: string?}?) -> {entity: EntityId, plants: number, species: {string}, zones: number},
+    -- Change l'arrosage, le sol, la repousse ou la distance d'affichage d'une plantation. Arguments : entity = ID de la plantation ; irrigation = arrosage par jour (mm) ; soil = sand, loam, clay ou rocky ; regrows = repousse seule ; draw_distance = distance d'affichage (m).
+    set: (args: {entity: EntityId, irrigation: number?, soil: string?, regrows: boolean?, draw_distance: number?}) -> {irrigation: number, soil: string, regrows: boolean, draw_distance: number},
+    -- Santé d'une plantation, à jour : par espèce, nombre, taille, étape (seed, growing, flowering, ripe, leafy, autumn, bare, dry), récolte possible ; eau du sol, neige, feuilles mortes. Arguments : entity = ID de la plantation ; x = limiter autour de ce point (X) ; z = limiter autour de ce point (Z) ; radius = rayon (m).
+    state: (args: {entity: EntityId, x: number?, z: number?, radius: number?}) -> {entity: EntityId, species: {{species: string, label: string, plants: number, height_m: number, green: number, stage: string, product: string, harvest_kg: number}}, soil_water_percent: number, snow_cm: number, dead_leaves_g_m2: number, grass_g_m2: number, irrigation: number, zones: number},
+    -- Arrose une plantation, en entier ou autour d'un point. Arguments : entity = ID de la plantation ; mm = eau versée (1 mm = 1 litre par m² ; défaut 20) ; x = centre X ; z = centre Z ; radius = rayon (m).
+    water: (args: {entity: EntityId, mm: number?, x: number?, z: number?, radius: number?}) -> {litres: number, zones: number},
+    -- Récolte ce qui est mûr, en entier ou autour d'un point, et rend les kilos par produit. Les plantes d'un an sont coupées, les arbres restent. Arguments : entity = ID de la plantation ; x = centre X ; z = centre Z ; radius = rayon (m).
+    harvest: (args: {entity: EntityId, x: number?, z: number?, radius: number?}) -> {products: {[string]: number}, total_kg: number},
+    -- Coupe des plantes, en entier ou autour d'un point. Une forêt ou une prairie repousse aux printemps suivants. Rend le nombre et le bois (kg). Arguments : entity = ID de la plantation ; species = seulement cette espèce ; x = centre X ; z = centre Z ; radius = rayon (m).
+    cut: (args: {entity: EntityId, species: string?, x: number?, z: number?, radius: number?}) -> {plants: number, wood_kg: number},
+    -- Brûle une plantation, en entier ou autour d'un point : certaines espèces résistent, le reste repousse aux printemps suivants. Arguments : entity = ID de la plantation ; x = centre X ; z = centre Z ; radius = rayon (m).
+    burn: (args: {entity: EntityId, x: number?, z: number?, radius: number?}) -> {burnt: number},
+    -- Ressème une plantation à la date du jour : mêmes espèces, ou d'autres. Ce qui poussait est retourné. Arguments : entity = ID de la plantation ; species = espèces, ex. ["corn"] ; density = multiplie la densité habituelle (défaut 1).
+    sow: (args: {entity: EntityId, species: {any}?, density: number?}) -> {plants: number, species: {string}},
+    -- Liste des espèces : nom, taille, densité, besoins en eau, gel supporté, produit.
+    species: (args: {[string]: any}?) -> {species: {{name: string, label: string, lives: string, height_m: number, per_m2: number, years_to_grow: number, frost_c: number, drought_days: number, product: string}}},
+}
+
+-- Troupeaux et animaux sauvages
+declare animals: {
+    -- Ajoute un groupe d'animaux sauvages ou d'élevage. Il broute les plantations, a des petits au printemps, souffre du froid et de la faim, migre s'il a un quartier d'hiver ; les loups chassent les autres groupes. Les animaux apparaissent autour des joueurs. Arguments : species = deer, sheep, cow, horse, rabbit, wolf ou goose ; x = centre X du domaine ; y = hauteur (défaut : le sol) ; z = centre Z du domaine ; count = animaux (défaut 12) ; range = rayon du domaine (défaut 400 m) ; winter_x = quartier d'hiver, X : le groupe y passe la mauvaise saison ; winter_z = quartier d'hiver, Z ; seed = graine ; name = nom du groupe.
+    add: (args: {species: string, x: number?, y: number?, z: number?, count: number?, range: number?, winter_x: number?, winter_z: number?, seed: number?, name: string?}) -> {entity: EntityId, species: string, count: number},
+    -- État d'un groupe, ou de tous : nombre, petits, santé, naissances, morts, position. Arguments : entity = ID d'un groupe (défaut : tous).
+    state: (args: {entity: EntityId?}?) -> {groups: {{entity: EntityId, species: string, count: number, young: number, health: number, born: number, died: number, position: Vec3}}},
+    -- Tue des animaux : un animal visible (son ID), ou plusieurs d'un groupe. Rend la viande (kg). Arguments : entity = ID d'un animal visible ou d'un groupe ; count = nombre, pour un groupe (défaut 1).
+    hunt: (args: {entity: EntityId, count: number?}) -> {killed: number, left: number, meat_kg: number, group: EntityId},
+    -- Liste des animaux : durée de vie, petits par an, nourriture, froid supporté.
+    species: (args: {[string]: any}?) -> {species: {{name: string, label: string, lifespan_years: number, young_per_year: number, food_kg_per_day: number, cold_c: number, meat_kg: number, hunts: boolean}}},
 }
 
 -- Classes et combat de groupe

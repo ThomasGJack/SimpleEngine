@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+se_access.workspace = true
 se_destruction.workspace = true
 se_core.workspace = true
 se_compat.workspace = true
@@ -16,7 +17,10 @@ se_ecs.workspace = true
 se_sky.workspace = true
 se_shader.workspace = true
 se_command.workspace = true
+se_heat.workspace = true
+se_electric.workspace = true
 se_liquid.workspace = true
+se_gas.workspace = true
 se_wind.workspace = true
 se_matter.workspace = true
 se_script.workspace = true
@@ -55,6 +59,7 @@ se_terrain.workspace = true
 se_building.workspace = true
 se_vehicle.workspace = true
 se_race.workspace = true
+se_starter.workspace = true
 se_trail.workspace = true
 se_vcs.workspace = true
 se_store.workspace = true

@@ -48,6 +48,7 @@ fn corrupt(value: &mut Value, rng: &mut Rng) {
                 json!(1e30),
                 json!(-3e38),
                 json!(1e300),
+                json!(u16::MAX),
                 json!(u32::MAX),
                 json!(u64::MAX),
                 json!(i64::MIN),
@@ -75,6 +76,12 @@ fn components(rng: &mut Rng) -> Value {
         json!({ "Transform3d": { "translation": [1.0, 0.0, 0.0] },
                 "Parent": { "id": parent, "local": { "translation": [1.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0] } } }),
         json!({ "Transform3d": {}, "Vehicle": { "kind": "car", "max_speed": 20.0 }, "VehicleState": {} }),
+        json!({ "Transform3d": {}, "Rubble": { "shape": { "box": { "half_extents": [1.0, 1.0, 0.1] } },
+                "pieces": 12, "origin": [0.1, 0.1, 0.0], "seed": 3, "strength": 1.0, "density": 2000.0,
+                "friction": 0.6, "broken_at": 1, "tint": [1.0, 1.0, 1.0, 1.0], "movable": false } }),
+        json!({ "Transform3d": {}, "SoftBody": { "shape": { "sphere": { "radius": 0.3 } }, "cells": 4 } }),
+        json!({ "Transform3d": {}, "WindSource": { "kind": "fan", "radius": 1.0, "speed": 5.0 },
+                "LiquidTank": { "size": [1.0, 1.0, 1.0] } }),
         json!({ "Parent": null }),
         json!({ "Transform": null }),
     ])
@@ -84,7 +91,7 @@ fn reliable(rng: &mut Rng, player: u32) -> Vec<u8> {
     let net_id = rng.pick(&[player, 1, 2, 3, 4, 5, 6, 7, 8, u32::MAX]);
     let parts = components(rng);
     let mut message = rng.pick(&[
-        json!({ "welcome": { "protocol_version": 17, "client_id": 1, "player": player,
+        json!({ "welcome": { "protocol_version": se_net::PROTOCOL_VERSION, "client_id": 1, "player": player,
             "session_token": "a", "tick_rate": 20.0, "player_speed": 5.0, "resumed": false,
             "walk_clip": "marche", "idle_clip": "repos" } }),
         json!({ "spawn": { "net_id": net_id, "components": parts } }),
@@ -105,6 +112,11 @@ fn reliable(rng: &mut Rng, player: u32) -> Vec<u8> {
         json!({ "extension": { "kind": "action_result", "payload": {
             "seq": 1, "accepted": false, "tick": 5, "reason": "non" } } }),
         json!({ "extension": { "kind": "script", "payload": { "name": "a", "event": "a", "data": {} } } }),
+        json!({ "extension": { "kind": "world_sound", "payload": { "t": 5,
+            "b": [{ "material": "steel", "outline": { "Ball": 0.1 }, "mass": 2.0 },
+                  { "material": "oak", "outline": { "Box": [1.0, 0.1, 1.0] } }],
+            "s": [[false, [0, 100, 0], [0, 1], 300, 100, 70, 4]],
+            "r": [[7, [0, 0, 0], [0, 1], false, 100, 20, 100, 50]] } } }),
         json!({ "extension": { "kind": "race_state", "payload": {
             "phase": "racing", "clock": 1.0, "slot": 0, "hud": {} } } }),
         json!({ "extension": { "kind": "race_course", "payload": { "game": {}, "camera": {},
@@ -130,9 +142,35 @@ fn reliable(rng: &mut Rng, player: u32) -> Vec<u8> {
     bytes
 }
 
+/// Trame de module (type 9), sorte 119 (destruction), aux nombres absurdes, à la bonne longueur ou presque.
+fn destruction(rng: &mut Rng) -> Vec<u8> {
+    let shards = rng.next().is_multiple_of(2);
+    let mut bytes = vec![9, 119, if shards { 1 } else { 2 }];
+    let net_id: u32 = rng.pick(&[1, 2, 3, 4, 5, 6, 7, 8]);
+    bytes.extend(net_id.to_le_bytes());
+    bytes.extend((rng.next() as u32 % 100).to_le_bytes());
+    if shards {
+        bytes.extend((rng.next() as u16 % 4).to_le_bytes());
+    }
+    for _ in 0..if shards { 4 } else { 5 } {
+        let v: f32 = rng.pick(&[0.0, 9.81, -9.81, 1e30, -3e38, 1e-38, 2.0]);
+        bytes.extend(v.to_le_bytes());
+    }
+    let more = if shards {
+        12
+    } else {
+        6 + 4 * (rng.next() % 90)
+    };
+    bytes.extend((0..more).map(|_| rng.next() as u8));
+    bytes
+}
+
 /// Paquets non fiables : vrais instantanés du serveur abîmés, ou octets au hasard derrière
 /// chaque type connu.
 fn unreliable(rng: &mut Rng) -> Vec<u8> {
+    if rng.next().is_multiple_of(3) {
+        return destruction(rng);
+    }
     let mut bytes = vec![(rng.next() % 12) as u8, (2 + rng.next() % 2) as u8];
     bytes.extend(rng.bytes(300));
     bytes
@@ -281,7 +319,7 @@ fn an_invalid_tick_rate_is_refused_with_a_message() {
     let mut play = Play::new("hz", false);
     for rate in [0.0, -20.0, 1e-300, 1e300, 0.5, 1001.0] {
         let (mut client, id) = play.join();
-        let welcome = json!({ "welcome": { "protocol_version": 17, "client_id": 1, "player": 1,
+        let welcome = json!({ "welcome": { "protocol_version": se_net::PROTOCOL_VERSION, "client_id": 1, "player": 1,
             "session_token": "a", "tick_rate": rate, "player_speed": 5.0, "resumed": false } });
         play.server
             .send_raw(id, true, welcome.to_string().into_bytes());

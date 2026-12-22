@@ -44,6 +44,13 @@ Pour un débogueur : `CARGO_PROFILE_DEV_DEBUG=full cargo build`.
 Un nouveau push annule la CI précédente d'une PR, jamais celle de `main` : chaque fusion garde
 son propre résultat.
 
+Quand `main` reçoit exactement le contenu que la CI de la PR d'intégration vient de réussir, le job
+« Clippy et tests » n'est pas refait : il occuperait le PC fixe 30 minutes pour le même résultat.
+`scripts/ci-deja-teste.sh` exige que le commit soit une fusion, que son arbre git soit celui de la
+PR, que `main` ait déjà été dans la PR et que la CI de cette PR soit réussie, depuis une branche
+`chore/integration-lot-*` de ce dépôt. Une seule condition manquante, et la CI complète tourne. Le
+format, l'audit des failles et le client navigateur tournent toujours.
+
 ### Briques non Rust
 
 Le moteur est en Rust (phase 148). Le test `native_deps` de `se_build`, lancé avec les autres,
@@ -84,8 +91,8 @@ d'intégration ouverte à la fois** (branche `chore/integration-lot-<N>`, PR en 
    l'historique de chaque piste. On supprime la branche et on ouvre le lot suivant.
 
 Un correctif urgent peut encore passer par sa propre petite PR, marquée prête tout de suite.
-Après la fusion, la CI repasse une fois sur `main` (elle remplit le cache et vérifie le
-résultat de la fusion).
+Après la fusion, la CI repasse sur `main`, sans refaire les tests si le contenu est exactement
+celui de la PR d'intégration (voir « Une CI par fusion dans main »).
 
 ## Android
 
@@ -107,6 +114,10 @@ incrémentale).
   mais toutes les PR en parallèle.
 - **Essai sans changer la variable** : Actions → CI → Run workflow, champ « runner » =
   `se-interne` (ou `gh workflow run CI --ref <branche> -f runner=se-interne`).
+- **Vérification Vulkan coupée** (`WGPU_VALIDATION=0`, `WGPU_DEBUG=0` dans `ci.yml`) : le SDK Vulkan
+  est installé sur le PC fixe, et wgpu charge sa couche de validation en version de
+  développement. Aucun test ne lit ses messages, et elle porte à 7 s la première compilation des
+  shaders. Pour chercher une erreur Vulkan : lancer le test à la main, sans ces variables.
 - **PC éteint** : les jobs attendent qu'un runner revienne. Vider `SE_RUNNER` renvoie tout chez
   GitHub.
 

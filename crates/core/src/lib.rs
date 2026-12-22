@@ -14,6 +14,7 @@ mod headless;
 mod interpolation;
 mod memory;
 mod migrate;
+mod missing;
 mod ordering;
 mod par;
 mod prefab;
@@ -49,6 +50,7 @@ pub use memory::{
 pub use migrate::{
     ApplyStep, FileKind, MigrationStep, Upgrade, for_each_component, upgrade, upgrade_text,
 };
+pub use missing::{MissingAssets, missing_asset_message, similar_assets};
 pub use ordering::{ParallelSystems, TickPlan};
 pub use par::{
     chosen_worker_threads, par_fill, par_for_each_mut, par_join, par_map, set_worker_threads,
@@ -60,9 +62,10 @@ pub use prefab::{
 };
 pub use profile::{PROFILE_WINDOW, StageStats, TickProfile, TickProfileReport, short_system_name};
 pub use scene::{
-    SCENE_EXTENSION, SCENE_VERSION, SceneEntity, SceneFile, SceneOrder, load_scene, load_scene_str,
-    parent_id, resolve_scene_ids, resolve_scene_links, save_scene, scene_entities,
-    scene_entities_with, scene_of_entities, scene_to_string, set_parent_id, world_to_scene,
+    SCENE_EXTENSION, SCENE_VERSION, SceneEntity, SceneFile, SceneLoads, SceneOrder, load_scene,
+    load_scene_keeping, load_scene_str, load_scene_str_keeping, parent_id, resolve_scene_ids,
+    resolve_scene_links, save_scene, scene_entities, scene_entities_with, scene_of_entities,
+    scene_to_string, set_parent_id, world_to_scene,
 };
 pub use session::{
     DEFAULT_SESSION_TICKS, Divergence, Fingerprint, RecordingStatus, ReplayOptions,

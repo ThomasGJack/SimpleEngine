@@ -23,6 +23,7 @@ use crate::PipeError;
 pub const ENGINE_FILES: &[&str] = &[
     "input.toml",
     "touch.toml",
+    "touch_online.toml",
     "xr.toml",
     "i18n/",
     "fonts/",
@@ -421,6 +422,14 @@ pub fn analyze(assets: &Path, roots: &[String]) -> Result<UsageReport, PipeError
             }
             "luau" | "lua" => {
                 let text = std::fs::read_to_string(&path).map_err(|e| PipeError::io(&path, &e))?;
+                // Le nom d'une scène est souvent calculé (« niveau » .. n) : toutes sont gardées.
+                if text.contains("scene.load") {
+                    found.extend(
+                        all.iter()
+                            .filter(|f| extension(f) == "sescene")
+                            .map(|f| (f.clone(), RefKind::Script)),
+                    );
+                }
                 found.extend(
                     luau_strings(&text)
                         .into_iter()

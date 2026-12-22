@@ -147,7 +147,7 @@ mod tests {
             roughness: 0.05,
             drift: [drift, 0.0],
         };
-        WindField::new(ambient, 0.0, None, None, Arc::default())
+        WindField::new(ambient, 0.0, None, None, Arc::default(), Arc::default())
     }
 
     #[test]

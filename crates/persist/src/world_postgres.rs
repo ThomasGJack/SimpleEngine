@@ -3,7 +3,7 @@
 
 use sqlx::Row;
 
-use crate::postgres::query_error;
+use crate::postgres::{json_text, query_error};
 use crate::{PersistError, PostgresStore, WorldObjectRecord, WorldStore};
 
 /// Version de la table `world_objects` créée par ce moteur.
@@ -57,15 +57,13 @@ impl PostgresWorldStore {
     /// # Errors
     /// [`PersistError::Query`].
     pub fn clear(&mut self) -> Result<u64, PersistError> {
-        let done = self
-            .store
-            .runtime
-            .block_on(
-                sqlx::query("DELETE FROM world_objects WHERE world = $1")
-                    .bind(&self.world)
-                    .execute(&self.store.pool),
-            )
-            .map_err(|e| query_error("vider le monde", &e))?;
+        let world = &self.world;
+        let done = self.store.run("vider le monde", async |pool| {
+            sqlx::query("DELETE FROM world_objects WHERE world = $1")
+                .bind(world)
+                .execute(&pool)
+                .await
+        })?;
         Ok(done.rows_affected())
     }
 
@@ -132,18 +130,18 @@ impl PostgresWorldStore {
 
 impl WorldStore for PostgresWorldStore {
     fn load_all(&mut self) -> Result<Vec<WorldObjectRecord>, PersistError> {
+        let world = &self.world;
         let rows = self
             .store
-            .runtime
-            .block_on(
+            .run("charger les objets du monde", async |pool| {
                 sqlx::query(
                     "SELECT uid, kind, version, data::text AS data, updated_at \
                      FROM world_objects WHERE world = $1 ORDER BY uid",
                 )
-                .bind(&self.world)
-                .fetch_all(&self.store.pool),
-            )
-            .map_err(|e| query_error("charger les objets du monde", &e))?;
+                .bind(world)
+                .fetch_all(&pool)
+                .await
+            })?;
         let get = |e: sqlx::Error| query_error("lire un objet du monde", &e);
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
@@ -192,9 +190,9 @@ impl WorldStore for PostgresWorldStore {
         let mut times = Vec::with_capacity(n);
         for record in latest.values() {
             uids.push(i64::try_from(record.uid).unwrap_or(i64::MAX));
-            kinds.push(record.kind.clone());
+            kinds.push(record.kind.replace('\0', ""));
             versions.push(i32::try_from(record.version).unwrap_or(i32::MAX));
-            datas.push(record.data.to_string());
+            datas.push(json_text(&record.data));
             times.push(record.updated_at);
         }
         let deleted: Vec<i64> = deletes
@@ -203,10 +201,8 @@ impl WorldStore for PostgresWorldStore {
             .map(|uid| i64::try_from(*uid).unwrap_or(i64::MAX))
             .collect();
         let world = self.world.clone();
-        let pool = &self.store.pool;
         self.store
-            .runtime
-            .block_on(async move {
+            .run("sauvegarder les objets du monde", async |pool| {
                 let mut tx = pool.begin().await?;
                 if !deleted.is_empty() {
                     sqlx::query("DELETE FROM world_objects WHERE world = $1 AND uid = ANY($2)")
@@ -236,20 +232,19 @@ impl WorldStore for PostgresWorldStore {
                 }
                 tx.commit().await
             })
-            .map_err(|e| query_error("sauvegarder les objets du monde", &e))
     }
 
     fn count(&mut self) -> Result<u64, PersistError> {
+        let world = &self.world;
         let n: i64 = self
             .store
-            .runtime
-            .block_on(
+            .run("compter les objets du monde", async |pool| {
                 sqlx::query("SELECT count(*) FROM world_objects WHERE world = $1")
-                    .bind(&self.world)
-                    .fetch_one(&self.store.pool),
-            )
-            .and_then(|row| row.try_get(0))
-            .map_err(|e| query_error("compter les objets du monde", &e))?;
+                    .bind(world)
+                    .fetch_one(&pool)
+                    .await
+                    .and_then(|row| row.try_get(0))
+            })?;
         Ok(u64::try_from(n).unwrap_or(0))
     }
 }

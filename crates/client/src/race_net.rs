@@ -3,7 +3,8 @@
 //! Le serveur décide de tout : départ, tours, places, résultats.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -12,21 +13,56 @@ use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_audio::AudioEmitter;
 use se_core::Engine;
-use se_ecs::{Camera3d, Model3d, Transform3d};
+use se_ecs::{Camera3d, Model3d, SerializedComponents, Transform3d};
 use se_net::{MoveInput, NetClient, Player};
 use se_race::driver::{Driver, drive};
 use se_race::net::{COURSE_KIND, Course, RESPAWN_KIND, STATE_KIND, StateMessage, course_entity};
 use se_race::state::{Phase, RaceCamera, RaceState};
-use se_race::systems::{camera_pose, race_world, revs};
+use se_race::systems::{RaceWorld, adopt_world, camera_pose, prepared_world, race_world, revs};
 use se_script::{AudioRequest, ScriptAudio};
 use se_ui::{FlowEvent, UiFlow};
 use se_vehicle::{Vehicle, VehicleClient, controls};
+
+/// Course en cours de construction sur un autre fil : l'image du joueur ne s'arrête pas.
+struct Preparing {
+    course: Course,
+    done: Receiver<Result<Ready>>,
+}
+
+/// Course construite : il ne reste qu'à la poser dans le monde.
+struct Ready {
+    entities: Vec<SerializedComponents>,
+    ground: RaceWorld,
+}
+
+/// Construit la course et écrit les fichiers qui manquent ; rend ce qu'il faut poser.
+fn prepare(course: &Course, assets: &Path) -> Result<Ready> {
+    let (entities, mut files) = course.build()?;
+    files.extend(se_race::project::common_files(&course.game));
+    for (path, bytes) in files {
+        // Les noms suivent le contenu ; un fichier retouché par le créateur est gardé.
+        let full = assets.join(&path);
+        if full.is_file() {
+            continue;
+        }
+        if let Some(dir) = full.parent() {
+            std::fs::create_dir_all(dir)
+                .with_context(|| format!("dossier « {} »", dir.display()))?;
+        }
+        // Entier ou absent : une course remplacée pendant l'écriture ne laisse rien d'abîmé.
+        se_core::write_atomic(&full, bytes)
+            .with_context(|| format!("écriture de « {} »", full.display()))?;
+    }
+    let ground = prepared_world(&entities).context("tracé reçu impossible à construire")?;
+    Ok(Ready { entities, ground })
+}
 
 /// Partie de course vue par un joueur en ligne. Inactive sur les autres serveurs.
 pub struct RaceView {
     assets: PathBuf,
     quality: Option<se_ecs::RenderQuality>,
     course: Option<Course>,
+    preparing: Option<Preparing>,
     /// Entités construites ici : jeu, points, route, décor.
     local: Vec<Entity>,
     state: Option<StateMessage>,
@@ -48,6 +84,7 @@ impl RaceView {
             assets,
             quality,
             course: None,
+            preparing: None,
             local: Vec::new(),
             state: None,
             rig: RaceCamera::default(),
@@ -81,7 +118,7 @@ impl RaceView {
     /// Entrées à envoyer : rien avant le départ, et on ne descend pas de voiture.
     #[must_use]
     pub fn input(&self, input: MoveInput) -> MoveInput {
-        if !self.active() {
+        if !self.active() && self.preparing.is_none() {
             return input;
         }
         if !self.moving() {
@@ -93,7 +130,9 @@ impl RaceView {
         }
     }
 
-    /// Lit la course et l'état envoyés par le serveur ; construit la route à son arrivée.
+    /// Lit la course et l'état envoyés par le serveur ; construit la route à son arrivée, sur
+    /// un autre fil. La route précédente, s'il y en a une, reste jusqu'à ce que la nouvelle soit
+    /// prête.
     ///
     /// # Errors
     /// Course illisible, fichiers impossibles à écrire.
@@ -102,11 +141,19 @@ impl RaceView {
             let course: Course =
                 serde_json::from_value(payload).context("course illisible : client à jour ?")?;
             // Une reconnexion à la même course garde la route.
-            if self.course.as_ref() != Some(&course) {
-                self.build(engine, course)?;
+            let known = match &self.preparing {
+                Some(p) => Some(&p.course),
+                None => self.course.as_ref(),
+            };
+            if known != Some(&course) {
+                self.start(course)?;
             }
         }
-        if let Some(payload) = net.drain_extensions_of(STATE_KIND).pop() {
+        self.finish(engine)?;
+        // Sans route, ni compteur ni sons : l'état suivant arrive aussitôt après elle.
+        if let Some(payload) = net.drain_extensions_of(STATE_KIND).pop()
+            && self.course.is_some()
+        {
             let mut state: StateMessage =
                 serde_json::from_value(payload).context("état de la course illisible")?;
             if state.phase == Phase::Finished {
@@ -135,33 +182,49 @@ impl RaceView {
         Ok(())
     }
 
-    fn build(&mut self, engine: &mut Engine, course: Course) -> Result<()> {
-        let (entities, mut files) = course.build()?;
-        files.extend(se_race::project::common_files(&course.game));
-        for (path, bytes) in files {
-            // Les noms suivent le contenu ; un fichier retouché par le créateur est gardé.
-            let full = self.assets.join(&path);
-            if full.is_file() {
-                continue;
-            }
-            if let Some(dir) = full.parent() {
-                std::fs::create_dir_all(dir)
-                    .with_context(|| format!("dossier « {} »", dir.display()))?;
-            }
-            std::fs::write(&full, bytes)
-                .with_context(|| format!("écriture de « {} »", full.display()))?;
+    /// Lance la construction de `course` ; une construction en cours est abandonnée.
+    fn start(&mut self, course: Course) -> Result<()> {
+        let (send, done) = channel();
+        let (job, assets) = (course.clone(), self.assets.clone());
+        std::thread::Builder::new()
+            .name("course".into())
+            .spawn(move || drop(send.send(prepare(&job, &assets))))
+            .context("fil de construction de la course")?;
+        self.preparing = Some(Preparing { course, done });
+        Ok(())
+    }
+
+    /// Pose la course construite, si elle est prête.
+    fn finish(&mut self, engine: &mut Engine) -> Result<()> {
+        let Some(preparing) = &self.preparing else {
+            return Ok(());
+        };
+        let result = match preparing.done.try_recv() {
+            Err(TryRecvError::Empty) => return Ok(()),
+            Err(TryRecvError::Disconnected) => Err(anyhow::anyhow!(
+                "la construction de la course s'est arrêtée"
+            )),
+            Ok(result) => result,
+        };
+        match self.preparing.take() {
+            Some(Preparing { course, .. }) => self.place(engine, course, result?),
+            None => Ok(()),
         }
+    }
+
+    fn place(&mut self, engine: &mut Engine, course: Course, ready: Ready) -> Result<()> {
         let world = &mut engine.world;
         for old in self.local.drain(..) {
             world.despawn(old);
         }
-        for components in entities {
+        for components in ready.entities {
             let mut entity = world.spawn_empty();
             for (name, value) in components {
                 engine.registry.insert(&mut entity, &name, value)?;
             }
             self.local.push(entity.id());
         }
+        adopt_world(world, ready.ground);
         race_world(world).context("tracé reçu impossible à construire")?;
         if let Some(quality) = self.quality {
             let settings = se_ecs::RenderSettings {
@@ -267,7 +330,7 @@ impl RaceView {
             .vehicle()
             .and_then(|id| net.mirror_entity(id))
             .and_then(|e| world.get::<Vehicle>(e))
-            .map(|v| v.params);
+            .map(|v| v.params.clone());
         if let (Some(state), Some(params), Some(ground)) =
             (vehicles.predicted_state(), params, race_world(world))
             && let Some(car) = se_race::sim::car_on_road(&params, &state)

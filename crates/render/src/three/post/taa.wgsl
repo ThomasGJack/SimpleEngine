@@ -49,6 +49,11 @@ fn history_catmull_rom(uv: vec2<f32>) -> vec3<f32> {
     return max(sum / total, vec3<f32>(0.0));
 }
 
+// Un point très lumineux pèse moins : il scintille moins, mais perd de sa lumière.
+fn tone_weight(c: vec3<f32>) -> f32 {
+    return select(1.0 / (1.0 + luma(c)), 1.0, post.exposure2.w > 0.0);
+}
+
 // Ramène `h` vers le centre de la boîte [lo, hi] (au lieu d'écrêter chaque canal).
 fn clip_to_box(h: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>) -> vec3<f32> {
     let center = 0.5 * (hi + lo);
@@ -120,7 +125,7 @@ fn fs_taa(in: FsIn) -> @location(0) vec4<f32> {
             let d = (vec2<f32>(texel) - p) * out_per_in;
             let w = exp(-2.29 * dot(d, d));
             // Poids « tonemappé » : un pixel très lumineux ne domine pas la moyenne.
-            let tw = w / (1.0 + luma(rgb));
+            let tw = w * tone_weight(rgb);
             sum += rgb * tw;
             total += tw;
             if w > best {
@@ -150,6 +155,12 @@ fn fs_taa(in: FsIn) -> @location(0) vec4<f32> {
     if any(prev < vec2<f32>(0.0)) || any(prev > vec2<f32>(1.0)) {
         return vec4<f32>(current, alpha);
     }
+    // Phase 121 : ni la vue, ni la scène ne changent, et la lumière vient des rayons. Vraie moyenne
+    // des images, comme la référence : aucun historique à corriger.
+    if post.exposure2.w > 0.0 {
+        let kept = textureSampleLevel(aux1_tex, lin_sampler, target_uv, 0.0).rgb;
+        return vec4<f32>(mix(kept, current, post.exposure2.w), alpha);
+    }
     let mean = m1 / 9.0;
     let sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3<f32>(0.0)));
     // Boîte large au repos (les détails plus fins qu'un pixel interne, vus une image sur
@@ -168,7 +179,7 @@ fn fs_taa(in: FsIn) -> @location(0) vec4<f32> {
     let base = clamp(0.1 * best / 0.95, 0.03, 0.1);
     var blend = clamp(base + motion_px * 0.015, base, 0.5);
     blend = mix(blend, 1.0, revealed(own, prev, in_size));
-    let wc = blend / (1.0 + luma(current));
-    let wh = (1.0 - blend) / (1.0 + luma(history));
+    let wc = blend * tone_weight(current);
+    let wh = (1.0 - blend) * tone_weight(history);
     return vec4<f32>((current * wc + history * wh) / (wc + wh), alpha);
 }
