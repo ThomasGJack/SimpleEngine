@@ -364,6 +364,27 @@ pub const API_EVENTS: &[ApiEvent] = &[
         example: "function on_give_up(self: EntityId)\n    log.info(\"sans doute un chat\")\nend",
     },
     ApiEvent {
+        name: "on_anim_event",
+        params: &[
+            ("self", "EntityId"),
+            ("name", "string"),
+            ("data", "any"),
+            ("clip", "string"),
+        ],
+        doc: "L'animation jouée par l'entité atteint un événement posé sur sa timeline (pas, lancer, hit…).",
+        example: "function on_anim_event(self: EntityId, name: string, data: any, clip: string)\n    if name == \"pas\" then\n        log.info(\"un pas dans\", clip)\n    end\nend",
+    },
+    ApiEvent {
+        name: "on_hurt",
+        params: &[
+            ("self", "EntityId"),
+            ("damage", "number"),
+            ("by", "EntityId?"),
+        ],
+        doc: "L'entité (composant Health) vient d'être blessée par le coup d'une animation ; sa vie est déjà à jour.",
+        example: "function on_hurt(self: EntityId, damage: number, by: EntityId?)\n    log.info(\"touché :\", damage)\nend",
+    },
+    ApiEvent {
         name: "on_ui_action",
         params: &[
             ("self", "EntityId"),

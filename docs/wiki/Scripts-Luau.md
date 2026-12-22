@@ -40,6 +40,11 @@ end
 | `on_enter(self, other)` / `on_exit(self, other)` | `other` entre dans la `Zone` de l'entité, ou en sort |
 | `on_contact(self, other)` / `on_contact_end(self, other)` | les colliders se touchent, ou se séparent |
 | `on_click(self, button, by)` | on clique sur l'entité (`"left"`, `"right"`, `"middle"`) ; en 3D, il lui faut un `Collider3d` |
+| `on_anim_event(self, name, data, clip)` | l'animation de l'entité atteint un événement posé sur sa timeline |
+| `on_hurt(self, damage, by)` | l'entité (composant `Health`) est blessée par un coup |
+| `on_see(self, other)` / `on_lose(self, other, position)` | l'entité (composant `Senses`) voit quelqu'un, ou le perd de vue |
+| `on_hear(self, kind, position, source)` | elle entend un bruit : un pas, un tir, un son du jeu |
+| `on_give_up(self)` | elle a cherché sans trouver et abandonne |
 | `on_player_join(self, player, name)` / `on_player_leave(self, player, name)` | un joueur arrive sur le serveur, ou part |
 
 Dans un script global (script de ressource), il n'y a pas de `self` : `on_player_join(player, name)`, `on_enter(zone, other)`, `on_click(target, button, by)`…
@@ -79,6 +84,45 @@ function on_tick(self: number, dt: number)
 end
 ```
 
+### Un coup d'épée
+
+Une animation créée dans l'onglet Pantin (ou par l'IA : « il donne un coup d'épée ») peut porter des événements et faire avancer le personnage. L'événement `hit` blesse tout seul les personnages placés devant ; les scripts ajoutent le reste :
+
+```lua
+function on_click(self: EntityId)
+    anim.play_emote(self, "anim/coup.seclip")
+end
+function on_anim_event(self: EntityId, name: string, data: any, clip: string)
+    if name == "hit" then audio.play("effects", "audio/lame.ogg") end
+end
+function on_hurt(self: EntityId, damage: number, by: EntityId?)
+    if entity.get(self, "Health").current <= 0 then entity.delete(self) end
+end
+```
+
+### Un garde qui voit et qui entend
+
+Le composant **`Senses`** donne la vue, l'ouïe et une mémoire à un personnage. Un mur cache ce qui est derrière et étouffe les sons ; une porte ouverte les laisse passer. Quand il perd quelqu'un, le garde se souvient du dernier endroit, y va, fouille autour, puis abandonne.
+
+```lua
+--!strict
+function on_start(self: EntityId)
+    senses.give(self, 20, 110, { "Player" })
+end
+
+function on_hear(self: EntityId, kind: string, position: Vec3, source: EntityId?)
+    log.info("Qui est là ?", kind)
+end
+
+function on_see(self: EntityId, other: EntityId?)
+    message.broadcast("alarme", { level = 1 })
+end
+```
+
+Les pas, les chocs, les coups de feu et les sons joués par `audio.play` sur le bus des effets s'entendent sans rien écrire. Le composant `NoiseMaker` règle le bruit d'un personnage (`steps`, en décibels à un mètre) et `SeeThrough` laisse voir à travers une vitre. `senses.noise` fait un bruit sans jouer de son.
+
+Un PNJ des ressources officielles n'a pas besoin de script : le cerveau `sentinelle` fait sa ronde, enquête, poursuit, cherche et rentre à son poste.
+
 ### Attendre, et parler aux autres scripts
 
 `timer.after(2, "close")` appelle la fonction `close` dans 2 secondes de jeu. `timer.every(1, "tic")` l'appelle toutes les secondes. Un troisième argument est transmis à la fonction : `timer.after(5, "spawn", { kind = "loup" })` appelle `spawn(self, { kind = "loup" })`.
@@ -110,6 +154,7 @@ La [référence de l'API](API-Luau) liste chaque fonction avec ses types, une ex
 | `camera` | Placer la caméra, lui faire suivre un personnage, zoomer |
 | `ui` | Ouvrir et fermer un écran, lire et changer ses valeurs |
 | `nav` | Envoyer un personnage quelque part en évitant les obstacles |
+| `senses` | Donner la vue et l'ouïe à un personnage, savoir ce qu'il perçoit, faire du bruit |
 | `net` | Échanger des messages entre le serveur et les joueurs |
 | `input`, `audio`, `i18n`, `log` | Actions du joueur, sons, traductions, console |
 

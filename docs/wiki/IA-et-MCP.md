@@ -44,4 +44,5 @@ Une phrase suffit : « île avec forêt, un labyrinthe et un donjon sous la mont
 
 - **Agents autonomes** (`se_agents`) : plusieurs IA travaillent en parallèle sur un projet (par exemple la nuit).
 - **Génération de contenu** (`se_gen`, `se_gamegen`) : objets, villages, voire un jeu entier en une conversation.
+- **Sens des PNJ** (outils `senses_*`) : « ajoute un garde qui fait sa ronde et cherche le joueur » suffit. L'IA crée le garde, règle sa vue et son ouïe, fait un bruit pour l'essayer et peut dire pourquoi il voit ou n'entend pas quelqu'un.
 - **Instinct, les mini IA locales** (`se_brain`, fichiers `.sebrain`) : de tout petits réseaux de neurones pour les PNJ, qui apprennent dans l'éditeur et tournent dans ton jeu sans Internet ni GPU.

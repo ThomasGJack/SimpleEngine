@@ -822,3 +822,30 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Escalier ou ascenseur | Chaque agent compare la durée : 1 m de montée coûte 2,2 m de marche, l'attente dépend du nombre de personnes devant la cabine | La foule se répartit sans règle écrite à la main |
 | Portes et cabines | Corps cinématiques dont l'état est dans des composants, pilotés à pas fixe par la navigation | Même résultat à chaque exécution, sauvegarde et réplication gratuites |
 | Dépendances | `se_nav` dépend de `se_physics` pour lire `Collider3d` | Une seule description de la forme d'un objet |
+
+## Animation qui agit (phase 125)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où vivent les événements et le déplacement | Dans le `.seclip`, à côté des clés ; un `.glb` exporté les perd et l'outil le dit | Une seule timeline à éditer ; glTF n'a pas de place standard pour eux |
+| Instant d'un événement | Instant exact du clip et place exacte du personnage à cet instant, même entre deux ticks | Un coup a la même portée à 10, 20 ou 60 Hz |
+| Émotes sur le réseau | Ancrées sur un tick du serveur (`EmoteClock`), plus sur l'horloge de chaque client | Même image au même tick chez tous ; écart mesuré entre deux clients : 0 m |
+| Clients | Ils retrouvent seuls les événements dans le clip, pour les sons et les effets ; seul le serveur déplace et blesse | Aucun message réseau de plus, serveur autoritaire |
+| Joueur qui frappe | `MoveLock` tant que son clip le déplace : les touches sont lues mais ne le font pas marcher, et il se voit à la place du serveur | Prédire une marche que le serveur refuse le ferait trembler |
+| Coup qui blesse | Événement `hit` appliqué au même tick par `se_combat` : portée, ouverture, hauteur, décor fixe entre les deux | Une épée marche sans script ; un autre nom d'événement laisse la règle au jeu |
+| Obstacles | Rayons à deux hauteurs et glissement le long du mur (`stop_at_walls`) | Suffisant pour un pas ; le personnage solide de la phase 115 pourra remplacer cette règle, branchée par `RootMotionRule` |
+| Pieds du geste « coup d'épée » | Cibles IK calculées à partir de l'avancée du corps | Un pied posé ne glisse pas pendant que le personnage avance |
+
+## Sens des PNJ (phase 138)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Niveau d'un bruit | En décibels à 1 m, moins 6 dB à chaque doublement de la distance (loi de l'inverse du carré) | Loi physique, et des valeurs que l'on trouve partout : pas 50, voix 60, cri 85, tir 140 |
+| Murs et sons | Un mur retire 30 dB ; le son peut aussi faire le tour par le chemin le plus court du navmesh, et le plus fort des deux est entendu | Une porte ouverte change ce qu'on entend, sans simuler l'onde ; la phase 129 (propagation du son) pourra remplacer cette règle |
+| Source des bruits | Journal `se_command::Noises`, rempli par les pas, les chocs, les tirs, les émetteurs et `audio.play` ; consommé au tick suivant | Un seul endroit pour tous les systèmes, sans dépendance du son vers l'IA ; rejoué à l'identique (phase 111) |
+| Pas | Ceux de l'animation s'il y en a (événement `pas`, `step` ou `footstep` du clip), sinon déduits de la distance parcourue ; niveau selon la vitesse | Un personnage sans animation s'entend aussi, un personnage animé s'entend quand son pied touche le sol |
+| Vue | Portée, angle, et trois rayons (tête, torse, jambes) vers tout collider solide ; la certitude monte plus lentement de loin ou à demi caché | Une tête qui dépasse se remarque, mais pas tout de suite ; une porte fermée cache |
+| Mémoire | Dans le composant `Perception` : huit souvenirs, endroits déjà fouillés, patience | État dans l'ECS : sauvegardé, rejoué, lisible par MCP |
+| Recherche | Dernier endroit perçu, puis cachettes proches que le garde ne voit pas de là où il est | Il fouille derrière les murs au lieu de tourner au hasard |
+| Bruits entre gardes | Un garde n'écoute que ce que `detects` désigne et les bruits sans auteur | Deux gardes ne s'alertent pas l'un l'autre avec leurs pas |
+| Reste à relier | Console audio (128), forme du terrain et colliders composés (114), regard vers ce qui est perçu (127) | Phases non finies ; rien à changer dans les scènes quand elles arriveront |

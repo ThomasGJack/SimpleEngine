@@ -85,7 +85,7 @@ pub(crate) const FUNCTIONS: Functions = &[
             &[("id", "EntityId"), ("other", "EntityId")],
             "boolean",
             "L'entité peut-elle voir cette autre entité en ce moment : portée, angle et obstacles compris.",
-            "local joueur = world.find(\"Joueur\")\nif joueur and senses.can_see(self, joueur) then log.info(\"je te vois\") end",
+            "local joueur = world.query(\"Player\")[1]\nif joueur and senses.can_see(self, joueur) then log.info(\"je te vois\") end",
         ),
         can_see,
     ),

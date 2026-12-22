@@ -18,7 +18,7 @@ use crate::component::{
     MAX_PERCEPTS, Mood, NoiseMaker, PerceivedBy, Percept, Perception, SeeThrough, Senses,
 };
 use crate::hearing::{audible_range, hear};
-use crate::noise::{NoiseTrack, make_noises};
+use crate::noise::{NoiseTrack, is_animated_step, make_noises};
 use crate::sight::{first_obstacle, look, side};
 
 /// Un son sous ce niveau n'est pas entendu (dB), avant la finesse d'oreille : fond sonore
@@ -242,10 +242,11 @@ pub fn senses_step(world: &mut World) {
     perceivers.sort_unstable_by_key(|p| p.1);
     // Un PNJ ne s'alarme pas des sons d'un autre : deux gardes se répondraient sans fin.
     noises.retain(|n| {
-        n.kind != "sound"
-            || n.source
-                .and_then(|id| find_entity(world, id))
-                .is_none_or(|e| world.get::<Senses>(e).is_none())
+        !is_animated_step(n)
+            && (n.kind != "sound"
+                || n.source
+                    .and_then(|id| find_entity(world, id))
+                    .is_none_or(|e| world.get::<Senses>(e).is_none()))
     });
     let targets = targets(world, &perceivers, &mut stats);
     stats.targets = targets.values().map(Vec::len).sum();

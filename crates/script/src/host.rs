@@ -1100,6 +1100,29 @@ impl ScriptHost {
                     self.queue_global_event(name, &all, calls);
                     self.queue_entity_event(targets, entity, name, rest, calls);
                 }
+                Signal::Anim {
+                    entity,
+                    name,
+                    clip,
+                    data,
+                } => {
+                    let rest = vec![
+                        EventArg::Text(name),
+                        EventArg::Json(data),
+                        EventArg::Text(clip),
+                    ];
+                    let mut all = vec![EventArg::Id(entity)];
+                    all.extend(rest.iter().cloned());
+                    self.queue_global_event("on_anim_event", &all, calls);
+                    self.queue_entity_event(targets, entity, "on_anim_event", rest, calls);
+                }
+                Signal::Hurt { target, damage, by } => {
+                    let rest = vec![EventArg::Json(damage.into()), EventArg::id_or_nil(by)];
+                    let mut all = vec![EventArg::Id(target)];
+                    all.extend(rest.iter().cloned());
+                    self.queue_global_event("on_hurt", &all, calls);
+                    self.queue_entity_event(targets, target, "on_hurt", rest, calls);
+                }
                 Signal::UiAction { action, screen } => {
                     let args = [EventArg::Text(action), EventArg::Text(screen)];
                     self.queue_event_for_all(targets, "on_ui_action", &args, calls);

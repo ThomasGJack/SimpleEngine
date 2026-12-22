@@ -13,6 +13,7 @@ pub mod aabb;
 pub mod components;
 mod contacts;
 pub mod error;
+pub mod glide;
 pub mod ground3d;
 pub mod physics3d;
 pub mod world;
@@ -20,6 +21,7 @@ pub mod world;
 pub use aabb::{Aabb, AabbHits, SlideResult};
 pub use components::{BodyKind, Collider, ColliderShape, RigidBody};
 pub use error::PhysicsError;
+pub use glide::{clear_between, stop_at_walls};
 pub use ground3d::ground_height_3d;
 pub use physics3d::{
     Collider3d, ColliderShape3d, DEFAULT_GRAVITY_3D, Physics3d, Physics3dConfig, Physics3dStats,

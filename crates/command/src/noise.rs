@@ -26,7 +26,8 @@ pub struct Noise {
     /// Position dans le monde (m).
     pub position: Vec3,
     /// Niveau sonore à 1 m (dB). Repères : chuchotement 30, pas 50, conversation 60,
-    /// cri 85, coup de feu 140.
+    /// cri 85, coup de feu 140. 0 avec le genre `step` : pas d'une animation, dont le niveau
+    /// est calculé d'après la vitesse du personnage.
     pub loudness: f32,
     /// Genre : `step`, `sound`, `impact`, `shot`, `voice`, ou un mot choisi par le jeu.
     pub kind: String,
@@ -59,7 +60,7 @@ impl Noises {
     /// Prend les bruits en attente (les sens, une fois par tick).
     pub fn take(&mut self) -> Vec<Noise> {
         let taken = std::mem::take(&mut self.pending);
-        for noise in &taken {
+        for noise in taken.iter().filter(|n| n.loudness > 0.0) {
             if self.recent.len() == RECENT {
                 self.recent.pop_front();
             }

@@ -77,6 +77,26 @@ pub enum Signal {
         /// Dernière position connue.
         position: [f32; 3],
     },
+    /// Événement posé sur la timeline d'un clip, atteint en jeu (phase 125).
+    Anim {
+        /// Entité qui joue le clip.
+        entity: EntityId,
+        /// Nom de l'événement.
+        name: String,
+        /// Clip.
+        clip: String,
+        /// Données de l'événement.
+        data: Value,
+    },
+    /// Personnage blessé par un coup.
+    Hurt {
+        /// Personnage touché.
+        target: EntityId,
+        /// Points de vie retirés.
+        damage: f32,
+        /// Attaquant.
+        by: Option<EntityId>,
+    },
     /// Bouton de l'interface activé par le joueur.
     UiAction {
         /// Action du bouton.

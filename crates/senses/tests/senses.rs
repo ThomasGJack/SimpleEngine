@@ -199,7 +199,7 @@ fn walls_muffle_and_an_open_door_lets_sound_around() {
             source: None,
             flat: false,
         };
-        let acoustics = se_audio::collect_acoustics(&mut e.world).0;
+        let acoustics = se_audio::collect_acoustics(&e.world).0;
         se_senses::hear(&e.world, &acoustics, g, body.eye(None), &sound, None, 0.0)
     };
     let shut = level(false, None);
@@ -433,4 +433,33 @@ fn a_thousand_guards_fit_in_a_tick() {
         e.world.resource::<se_senses::SensesStats>()
     );
     assert!(ms < 5.0, "{ms} ms");
+}
+
+#[test]
+fn animated_steps_replace_the_computed_ones() {
+    let mut e = engine();
+    let g = guard(&mut e, Senses::default());
+    let p = player(&mut e, Vec3::new(0.0, 0.0, 5.0));
+    run(&mut e, 1);
+    let id = *e.world.get::<EntityId>(p).unwrap();
+    for tick in 0..60 {
+        e.world.get_mut::<Transform3d>(p).unwrap().translation.x += 0.07;
+        // Un pied posé toutes les demi-secondes, comme le dépose `se_anim`.
+        if tick % 10 == 0 {
+            e.world.resource_mut::<Noises>().push(Noise {
+                position: Vec3::new(0.0, 0.0, 5.2),
+                loudness: 0.0,
+                kind: "step".into(),
+                source: Some(id),
+                flat: false,
+            });
+        }
+        run(&mut e, 1);
+    }
+    let noises = e.world.resource::<Noises>();
+    let steps: Vec<&Noise> = noises.recent().collect();
+    assert_eq!(steps.len(), 6, "{steps:?}");
+    assert!(steps.iter().all(|n| (n.loudness - 50.0).abs() < 1.0));
+    assert!(steps.iter().all(|n| (n.position.z - 5.2).abs() < 1e-6));
+    assert_eq!(mind(&e, g).mood, Mood::Curious);
 }

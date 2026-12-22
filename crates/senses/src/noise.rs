@@ -25,6 +25,8 @@ const MAX_SPEED: f32 = 12.0;
 const MAX_CLIMB: f32 = 3.0;
 /// Vitesse de choc de référence (m/s).
 const IMPACT_SPEED: f32 = 3.0;
+/// Sans pas de l'animation pendant ce temps, ils sont de nouveau déduits du déplacement (s).
+const ANIMATED_MEMORY: f32 = 1.5;
 /// Changement de vitesse sous lequel un choc ne s'entend pas (m/s).
 const MIN_IMPACT: f32 = 1.0;
 
@@ -35,6 +37,8 @@ pub(crate) struct NoiseTrack {
     travelled: f32,
     velocity: Option<Vec3>,
     playing: Option<bool>,
+    /// Secondes pendant lesquelles les pas viennent de l'animation.
+    animated: f32,
 }
 
 /// Position et caractère plat (2D) d'une entité.
@@ -49,6 +53,11 @@ pub(crate) fn place(flat: Option<&Transform>, deep: Option<&Transform3d>) -> Opt
 /// Niveau d'un pas à la vitesse `speed` : 30·log₁₀, soit +9 dB quand la vitesse double.
 fn step_level(base: f32, speed: f32) -> f32 {
     base + 30.0 * (speed / WALK_SPEED).log10()
+}
+
+/// Pas venu d'un événement de clip : son niveau reste à calculer.
+pub(crate) fn is_animated_step(noise: &Noise) -> bool {
+    noise.kind == "step" && noise.loudness <= 0.0
 }
 
 /// Dépose les bruits de ce tick dans [`Noises`].
@@ -67,6 +76,15 @@ pub(crate) fn make_noises(world: &mut World, dt: f32) {
     );
     let mut query =
         world.query_filtered::<Item, Or<(With<Player>, With<NoiseMaker>, With<AudioEmitter>)>>();
+    // Pieds posés par une animation au tick précédent : position exacte.
+    let feet: Vec<(EntityId, Vec3)> = world
+        .get_resource::<Noises>()
+        .map(|n| n.pending().1)
+        .unwrap_or_default()
+        .iter()
+        .filter(|n| is_animated_step(n))
+        .filter_map(|n| Some((n.source?, n.position)))
+        .collect();
     let mut noises = Vec::new();
     let mut tracks = Vec::new();
     for (entity, id, flat, deep, maker, player, body2, body3, emitter, track) in query.iter(world) {
@@ -74,7 +92,7 @@ pub(crate) fn make_noises(world: &mut World, dt: f32) {
             continue;
         };
         let mut now = track.copied().unwrap_or_default();
-        let mut push = |kind: &str, loudness: f32| {
+        let push = |noises: &mut Vec<Noise>, kind: &str, loudness: f32| {
             if loudness > 0.0 {
                 noises.push(Noise {
                     position,
@@ -102,13 +120,25 @@ pub(crate) fn make_noises(world: &mut World, dt: f32) {
                 moved.y = 0.0;
             }
             let speed = moved.length() / dt;
-            if (MIN_SPEED..MAX_SPEED).contains(&speed) && climb < MAX_CLIMB {
+            now.animated -= dt;
+            for (_, foot) in feet.iter().filter(|f| f.0 == *id) {
+                now.animated = ANIMATED_MEMORY;
+                let speed = speed.clamp(MIN_SPEED, MAX_SPEED);
+                noises.push(Noise {
+                    position: *foot,
+                    loudness: step_level(settings.steps, speed).max(0.1),
+                    kind: "step".to_owned(),
+                    source: Some(*id),
+                    flat: false,
+                });
+            }
+            if (MIN_SPEED..MAX_SPEED).contains(&speed) && climb < MAX_CLIMB && now.animated <= 0.0 {
                 now.travelled += moved.length();
                 // La foulée s'allonge en courant.
                 let stride = settings.stride.max(0.1) * (speed / WALK_SPEED).sqrt().max(1.0);
                 if now.travelled >= stride {
                     now.travelled = (now.travelled - stride).min(stride);
-                    push("step", step_level(settings.steps, speed));
+                    push(&mut noises, "step", step_level(settings.steps, speed));
                 }
             } else {
                 now.travelled = 0.0;
@@ -121,14 +151,14 @@ pub(crate) fn make_noises(world: &mut World, dt: f32) {
             let change = (after - before).length() - 9.81 * dt;
             if change > MIN_IMPACT {
                 let level = settings.impact + 20.0 * (change / IMPACT_SPEED).log10();
-                push("impact", level);
+                push(&mut noises, "impact", level);
             }
         }
         if let Some(e) = emitter {
             // Une source en boucle déjà en marche au départ fait partie du décor.
             let was = now.playing.unwrap_or(e.looping);
             if e.playing && !was && e.bus == "effects" && e.volume > 0.0 {
-                push("sound", SOUND_DB + 20.0 * e.volume.log10());
+                push(&mut noises, "sound", SOUND_DB + 20.0 * e.volume.log10());
             }
             now.playing = Some(e.playing);
         }

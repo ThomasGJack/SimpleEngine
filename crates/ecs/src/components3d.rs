@@ -219,6 +219,17 @@ impl DirectionalLight {
     }
 }
 
+/// Le personnage ne se déplace plus par les touches du joueur : une animation, un script ou
+/// une scène le conduit (phase 125). Le serveur ignore ses entrées de marche et son client
+/// affiche la position du serveur au lieu de la prédire.
+#[derive(Component, Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MoveLock {
+    /// Qui conduit (ex. « emote ») : seul celui qui a posé le verrou l'enlève.
+    #[serde(default)]
+    pub by: String,
+}
+
 /// Lecture d'une animation squelettique du [`Model3d`] de l'entité (phase 18).
 ///
 /// L'état (clip, temps) vit dans l'ECS : avancé à chaque tick par le moteur, répliqué par le

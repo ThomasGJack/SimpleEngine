@@ -16,6 +16,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [camera](#camera) : Caméra du jeu (5)
 - [ui](#ui) : Écrans et menus du jeu (6)
 - [nav](#nav) : Déplacement des personnages (7)
+- [senses](#senses) : Vue, ouïe et mémoire des PNJ (8)
 - [net](#net) : Messages entre le serveur et les joueurs (9)
 - [input](#input) : Actions du joueur (input.toml) (7)
 - [audio](#audio) : Sons et musique (7)
@@ -162,6 +163,68 @@ Fin d'un trajet lancé par nav.go_to : true si le but est atteint, false s'il es
 ```lua
 function on_arrive(self: EntityId, reached: boolean)
     log.info(if reached then "arrivé" else "pas de chemin")
+end
+```
+
+### on_see
+
+L'entité, qui porte des sens (composant Senses), vient de repérer quelqu'un.
+
+```lua
+function on_see(self: EntityId, other: EntityId?)
+    log.info("halte !", other)
+end
+```
+
+### on_lose
+
+Elle ne le voit plus ; position : le dernier endroit où elle l'a vu.
+
+```lua
+function on_lose(self: EntityId, other: EntityId?, position: Vec3)
+    nav.go_to(self, position)
+end
+```
+
+### on_hear
+
+Elle entend un bruit : "step", "sound", "impact", "shot" ou un genre choisi par senses.noise. La position est approximative.
+
+```lua
+function on_hear(self: EntityId, kind: string, position: Vec3, source: EntityId?)
+    log.info("bruit", kind, position[1], position[3])
+end
+```
+
+### on_give_up
+
+Elle abandonne ses recherches et retrouve son calme.
+
+```lua
+function on_give_up(self: EntityId)
+    log.info("sans doute un chat")
+end
+```
+
+### on_anim_event
+
+L'animation jouée par l'entité atteint un événement posé sur sa timeline (pas, lancer, hit…).
+
+```lua
+function on_anim_event(self: EntityId, name: string, data: any, clip: string)
+    if name == "pas" then
+        log.info("un pas dans", clip)
+    end
+end
+```
+
+### on_hurt
+
+L'entité (composant Health) vient d'être blessée par le coup d'une animation ; sa vie est déjà à jour.
+
+```lua
+function on_hurt(self: EntityId, damage: number, by: EntityId?)
+    log.info("touché :", damage)
 end
 ```
 
@@ -873,6 +936,95 @@ Point au hasard où l'on peut marcher, ou nil s'il n'y en a pas.
 ```lua
 local p = nav.random_point({ 0, 0, 0 }, 15)
 if p then nav.go_to(self, p) end
+```
+
+## senses
+
+Vue, ouïe et mémoire des PNJ.
+
+### senses.give
+
+`senses.give(id: EntityId, range: number?, angle: number?, detects: {string}?)`
+
+Donne la vue et l'ouïe à une entité, ou règle les siennes : portée en mètres (25), angle de vue en degrés (120), composants guettés ({ "Player" }).
+
+```lua
+senses.give(self, 30, 110)
+```
+
+### senses.mood
+
+`senses.mood(id: EntityId): "calm" | "curious" | "alert" | "searching"`
+
+État d'esprit : calme, curieux (a entendu un bruit), en alerte (voit sa cible) ou en pleine recherche.
+
+```lua
+if senses.mood(self) == "alert" then log.info("intrus !") end
+```
+
+### senses.perceived
+
+`senses.perceived(id: EntityId): { entity: EntityId?, by: "sight" | "hearing", kind: string, position: Vec3, age: number, visible: boolean, certainty: number }?`
+
+Ce qui occupe l'entité : dernière position connue, ancienneté en secondes, visible ou non, certitude de 0 à 1. nil si tout est calme.
+
+```lua
+local cible = senses.perceived(self)
+if cible then log.info("vu il y a", cible.age, "s") end
+```
+
+### senses.all
+
+`senses.all(id: EntityId): {{ entity: EntityId?, by: "sight" | "hearing", kind: string, position: Vec3, age: number, visible: boolean }}`
+
+Tous ses souvenirs, le plus important d'abord.
+
+```lua
+for _, souvenir in senses.all(self) do
+    log.info(souvenir.by, souvenir.age)
+end
+```
+
+### senses.place
+
+`senses.place(id: EntityId, name: "@perceived" | "@search" | "@home" | "@patrol"): Vec3?`
+
+Un lieu calculé par les sens : dernière position de la cible, prochain endroit à fouiller, poste de départ ou point de ronde. nil s'il n'y en a pas.
+
+```lua
+local ou_chercher = senses.place(self, "@search")
+if ou_chercher then nav.go_to(self, ou_chercher, 3) end
+```
+
+### senses.can_see
+
+`senses.can_see(id: EntityId, other: EntityId): boolean`
+
+L'entité peut-elle voir cette autre entité en ce moment : portée, angle et obstacles compris.
+
+```lua
+local joueur = world.find("Joueur")
+if joueur and senses.can_see(self, joueur) then log.info("je te vois") end
+```
+
+### senses.noise
+
+`senses.noise(position: Vec2 | Vec3, loudness: number?, kind: string?, source: EntityId?)`
+
+Fait un bruit que les PNJ peuvent entendre, sans rien jouer. Niveau en décibels à 1 m : pas 50, conversation 60 (défaut), cri 85, coup de feu 140.
+
+```lua
+senses.noise({ 4, 0, 2 }, 85, "cri", self)
+```
+
+### senses.forget
+
+`senses.forget(id: EntityId)`
+
+L'entité oublie tout ce qu'elle a perçu et redevient calme.
+
+```lua
+senses.forget(self)
 ```
 
 ## net
@@ -2817,9 +2969,9 @@ npc.observe({ entity = self })
 
 ### npc.place
 
-`npc.place(args: {tag: string, x: number?, y: number?}): {entity: EntityId, tag: string}`
+`npc.place(args: {tag: string, x: number?, y: number?, z: number?}): {entity: EntityId, tag: string}`
 
-Crée un lieu étiqueté (taverne, forge, lit…) où les actions `goto` envoient les PNJ. Arguments : tag = étiquette ; x = X ; y = Y.
+Crée un lieu étiqueté (taverne, forge, lit…) où les actions `goto` envoient les PNJ. Arguments : tag = étiquette ; x = X ; y = Y ; z = Z, pour un monde 3D.
 
 ```lua
 npc.place({ tag = "taverne", x = 12, y = -4 })
