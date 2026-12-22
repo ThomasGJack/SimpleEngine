@@ -1,59 +1,90 @@
 # Saisons et nature
 
-Une forêt qui jaunit, un champ qui meurt de soif, un lac qui gèle, des cerfs qui descendent dans la vallée en hiver : dans SimpleEngine, la nature vit toute seule, à partir de la date et du climat.
+Tu vas apprendre à faire passer les saisons, à cultiver un champ et à faire vivre des troupeaux. Le moteur calcule tout à partir de la date et du climat.
+
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/quatre-saisons.jpg" alt="Le même paysage au printemps, en été, en automne et en hiver" width="760"></p>
 
 ## En une phrase
 
-Dites à l'IA :
+Dis à l'IA :
 
 - « Fais vivre les saisons, avec une année en deux heures. »
 - « Plante une forêt de chênes et de bouleaux de 300 m. »
 - « Ajoute un champ de maïs arrosé et un troupeau de cerfs. »
 
-Dans l'éditeur, sélectionnez l'environnement : la section **Saisons** de l'inspecteur choisit la saison, la durée d'une année et le climat.
+Dans l'éditeur, sélectionne l'environnement. La section **Saisons** de l'inspecteur a un bouton **Faire vivre les saisons**, puis choisit la date, la durée d'une année et le climat.
 
 ## Le temps qui passe
 
-`season_set` lance tout avec des réglages qui marchent : climat tempéré, 15 avril, un jour en 24 minutes.
+```lua
+-- Une année entière passe en deux heures de jeu.
+season.set({ climate = "temperate", month = 4, year_minutes = 120 })
+```
+
+L'outil MCP s'appelle `season_set`. Sans réglage, il part du 15 avril, en climat tempéré, avec des jours de 24 minutes.
 
 | Réglage | Effet |
 |---|---|
 | `climate` | `temperate`, `oceanic`, `continental`, `mediterranean`, `mountain`, `boreal`, `tropical` |
-| `month`, `day` | la date |
-| `year_minutes` | durée réelle d'une année ; 0 fige la date |
-| `active_radius` | distance aux joueurs où les plantes sont calculées chaque jour |
+| `month`, `day` | La date |
+| `year_minutes` | Durée réelle d'une année ; 0 fige la date |
+| `latitude` | De -66 à 66 ; négative au sud, où les saisons sont inversées |
+| `active_radius` | Distance aux joueurs où les plantes sont calculées chaque jour (300 m) |
 
-`season_skip` avance de plusieurs jours d'un coup, `season_forecast` donne les prévisions, `season_state` dit la date, la température, la neige et la glace.
-
-La durée du jour, la hauteur du soleil, la neige et la météo suivent la date et la latitude.
-
-## Les plantes
+La part de jour et de nuit, la hauteur du soleil, la neige et la météo suivent la date et la latitude.
 
 | Outil | Ce qu'il fait |
 |---|---|
-| `plants_create` | forêt, champ, verger, prairie ou potager, en une seule entité |
-| `plants_state` | nombre, taille, étape, eau du sol, récolte possible |
-| `plants_water`, `plants_set` | arroser une fois, ou un peu chaque jour |
-| `plants_harvest` | récolter ce qui est mûr, en kilos |
-| `plants_cut`, `plants_burn` | couper ou brûler d'un coup, en entier ou autour d'un point |
-| `plants_ignite`, `plants_extinguish` | allumer un vrai incendie qui avance seul, l'éteindre |
-| `plants_sow` | ressemer un champ |
+| `season_skip` | Avance de plusieurs jours d'un coup, jusqu'à dix ans |
+| `season_forecast` | Donne les prévisions des prochains jours |
+| `season_state` | Dit la date, la température, la neige et la glace |
+| `season_stop` | Arrête les saisons |
+
+## Les plantes
+
+`plants_create` plante une forêt, un champ, un verger, une prairie ou un potager. Tout tient dans une seule entité, même avec des milliers de plantes.
+
+```lua
+season.set({ month = 5 })
+local champ = plants.create({ kind = "field", species = { "corn" }, width = 40 })
+season.skip({ days = 120 })
+log.info("récolte :", plants.harvest({ entity = champ.entity }).total_kg, "kg")
+```
+
+| Outil | Ce qu'il fait |
+|---|---|
+| `plants_state` | Nombre, taille, étape, eau du sol, récolte possible |
+| `plants_water` | Arrose une fois |
+| `plants_set` | Change les réglages, dont l'arrosage de chaque jour (`irrigation`) |
+| `plants_harvest` | Récolte ce qui est mûr, en kilos |
+| `plants_cut`, `plants_burn` | Coupe ou brûle, en entier ou autour d'un point |
+| `plants_ignite`, `plants_extinguish` | Allume un vrai incendie qui avance seul, ou l'éteint |
+| `plants_sow` | Ressème un champ |
+| `plants_species` | Liste les espèces : chêne, pin, pommier, blé, tomate… |
 
 Une plante a besoin d'eau, de lumière et de chaleur. Sans eau, un champ sèche puis meurt. Une forêt coupée ou brûlée repousse aux printemps suivants.
 
-## Les animaux et la glace
+## Les animaux
 
-`animals_add` crée un groupe : cerfs, moutons, vaches, chevaux, lapins, loups, oies. Ils broutent, ont des petits au printemps, partent quand l'herbe manque ou que le froid arrive, et meurent de faim ou de vieillesse. `animals_hunt` en retire et donne la viande.
+```lua
+local cerfs = animals.add({ species = "deer", count = 12 })
+```
 
-Un lac gèle quand le froid dure. À partir de 10 cm, on marche dessus ; au dégel, ce qui est resté dessus tombe à l'eau.
+`animals_add` crée un groupe : cerfs, moutons, vaches, chevaux, lapins, loups ou oies. Les herbivores broutent, ont des petits au printemps, partent quand l'herbe manque ou que le froid arrive, et meurent de faim ou de vieillesse.
+
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/cerfs.jpg" alt="Une harde de cerfs dans une prairie" width="760"></p>
+
+`animals_state` compte les bêtes et dit comment elles vont. `animals_hunt` en retire et donne la viande.
+
+## La neige et la glace
+
+La neige se dépose quand il fait froid. En fondant, elle gonfle les rivières si ta scène a une [eau qui coule](Eau-et-liquides).
+
+Un lac gèle quand le froid dure. À partir de 10 cm de glace, une personne peut marcher dessus. Au dégel, ce qui est resté dessus tombe à l'eau.
 
 ## Un grand monde sans ralentir
 
-Seules les zones proches d'un joueur sont calculées chaque jour. Les autres attendent, puis rattrapent les jours manqués quand quelqu'un revient : le résultat est le même que si elles n'avaient jamais cessé de vivre. Un million de plantes calculées chaque jour coûte environ 0,2 ms par tick, dans une année de 30 minutes.
-
-Tout s'écrit aussi en Luau : `season.set`, `plants.create`, `animals.add`… Voir l'[API Luau](API-Luau).
-
-Pas encore fait : la fonte des neiges ne gonfle pas les rivières (elle attend l'eau à grande échelle).
+Seules les zones proches d'un joueur sont calculées chaque jour. Les autres rattrapent les jours manqués quand quelqu'un revient, avec le même résultat que si elles avaient vécu tout le temps. Pour un million de plantes et une année de 30 minutes, le serveur y passe environ 0,2 ms par tick (un tick est un pas de calcul, 20 par seconde).
 
 ## Incendies
 
@@ -66,3 +97,13 @@ Pas encore fait : la fonte des neiges ne gonfle pas les rivières (elle attend l
 - **Les objets :** les flammes chauffent ce qu'elles touchent. Une toile de tente prend feu tout de suite ; une grosse planche résiste au passage d'un feu d'herbe, qui ne dure que quelques secondes.
 
 `plants_state` donne `fire` (surface en feu, part brûlée, puissance, plantes tuées) et `fire_risk` : la vitesse et la hauteur de flamme qu'aurait un feu maintenant. Les plantes repoussent aux printemps suivants.
+
+## Limites
+
+- La nature vit à l'échelle du groupe : tu ne règles pas un arbre ou un cerf en particulier.
+- Si une journée de saison dure moins d'une minute, donc une année de moins de six heures, la météo visible reste claire. Les plantes reçoivent quand même leur pluie.
+- La course du soleil garde sa propre vitesse, réglée par `set_time_of_day`.
+- Les arbres posés avec `vegetation_scatter` ou `ScatterField` sont un décor et ne poussent pas.
+- La fonte des neiges ne gonfle pas encore les rivières.
+
+**Suite :** [Eau et liquides](Eau-et-liquides) · [Monde et génération](Monde-et-generation) · [API Luau](API-Luau)

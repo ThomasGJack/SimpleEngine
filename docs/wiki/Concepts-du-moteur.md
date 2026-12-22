@@ -1,46 +1,60 @@
 # Concepts du moteur
 
-Cinq idées suffisent pour comprendre SimpleEngine.
+Cinq idées expliquent presque tout ce que fait SimpleEngine. Après cette page, tu sauras où ranger une information, pourquoi un script peut changer en pleine partie et qui décide quoi dans un jeu en ligne.
 
-## 1. L'ECS : des entités, des composants, des systèmes
+## 1. Des entités et des composants
 
-Tout ce qui existe dans un jeu est une **entité** (un simple numéro). On lui attache des **composants** : des données sans comportement (`Transform` = position, `Sprite` = image, `Data` = données libres en JSON…). Des **systèmes** parcourent les entités qui ont certains composants et les font évoluer (la physique déplace les corps, le rendu dessine les sprites).
+Tout ce qui existe dans un jeu est une **entité** : un personnage, une lampe, un mur, un score. Une entité n'est qu'un numéro. Ce qui la décrit, ce sont ses **composants**, de petites fiches de données qu'on lui attache.
 
-SimpleEngine utilise `bevy_ecs`, le cœur ECS du moteur Bevy, seul.
+| Composant | Ce qu'il dit |
+|---|---|
+| `Name` | Son nom dans la hiérarchie |
+| `Transform` ou `Transform3d` | Où elle est, comment elle est tournée, sa taille (en 2D ou en 3D) |
+| `Sprite` ou `Model3d` | L'image ou le modèle 3D qui la montre |
+| `Script` | Le script qui la fait agir |
+| `Data` | Tes données à toi : points de vie, vitesse, clé ramassée |
 
-> **Règle d'or : l'état vit dans l'ECS, jamais dans les scripts.** Un inventaire, une position, des points de vie sont des composants. Un script Luau peut donc être rechargé à tout moment sans rien perdre.
+Le moteur contient des **systèmes** : du code qui parcourt les entités ayant certains composants et les fait évoluer. La physique déplace les corps, le rendu dessine les images, la navigation guide les personnages. Cette organisation s'appelle un ECS, pour *Entity Component System*.
 
-## 2. Les commandes : tout est annulable
+> [!IMPORTANT]
+> La règle d'or : l'état du jeu vit dans les composants, jamais dans les scripts. Un inventaire ou des points de vie rangés dans un composant survivent au rechargement d'un script et sont enregistrés avec la scène.
 
-Créer une entité, changer un composant, écrire un fichier : tout passe par une **commande** (`crates/command`). L'éditeur, les scripts et l'IA utilisent exactement les mêmes commandes. On obtient ainsi gratuitement :
+## 2. Les commandes
 
-- l'**undo / redo** universel (Ctrl+Z annule aussi ce qu'a fait l'IA) ;
-- le **journal IA** : qui a fait quoi, avec quels paramètres et quel résultat.
+Créer une entité, changer un composant, écrire un fichier : chaque modification est une **commande**. L'éditeur, l'IA et les scripts utilisent les mêmes.
 
-## 3. La boucle à pas fixe
+- Dans l'éditeur, **Ctrl+Z** annule aussi ce qu'a fait l'IA.
+- Le **Journal IA** garde la liste des appels de l'IA, avec leurs paramètres et leur résultat.
+- Pendant une partie, les scripts modifient le jeu des dizaines de fois par seconde. Ces changements ne vont pas dans l'historique : le bouton **Stop** remet la scène comme elle était avant **Play**.
 
-La logique du jeu avance par **ticks** de durée fixe : 20 par seconde côté serveur (configurable). Le rendu, lui, tourne aussi vite que possible et **interpole** entre deux ticks pour rester fluide. Avantage : la logique est **déterministe** (mêmes entrées = même résultat), ce qui rend les tests, les replays et le réseau fiables. `step(n)` avance de n ticks exactement.
+## 3. Un temps découpé en ticks
+
+La logique avance par pas de durée fixe, les **ticks** : 20 par seconde par défaut, donc un toutes les 50 millisecondes. L'image, elle, est dessinée aussi souvent que la machine le permet. Entre deux ticks, le moteur calcule la position intermédiaire de chaque objet, ce qui rend le mouvement fluide.
+
+Avec des pas fixes, les mêmes entrées donnent le même résultat. C'est ce qui rend possibles les parties rejouables, les tests automatiques et le jeu en réseau. Quand tu écris un script, `dt` contient la durée du tick en secondes : multiplie tes vitesses par `dt`.
 
 ## 4. Le serveur décide
 
-En multijoueur, le **serveur est autoritaire** : lui seul décide des dégâts, de l'inventaire, de l'argent. Le client affiche, **prédit** son propre déplacement pour ne pas sentir la latence, et **interpole** les autres joueurs. Un tricheur qui modifie son client ne peut pas se donner d'or. Voir [Multijoueur](Multijoueur).
+Dans un jeu en ligne, le **serveur** est le programme qui fait foi. Lui seul décide des dégâts, de l'inventaire et de l'argent. Le jeu de chaque joueur, le **client**, affiche le monde et envoie des demandes.
 
-## 5. Tout en texte
+Pour que le joueur ne sente pas le délai du réseau, son client devine tout de suite son propre déplacement, et le serveur le corrige s'il le faut. Un tricheur qui modifie son client ne peut donc pas s'offrir de l'or. La page [Multijoueur](Multijoueur) montre comment en profiter.
 
-Scènes, prefabs, ressources, configurations, sprites, interfaces : tout est en **JSON ou TOML** lisible, avec un champ `"version"`. Git peut comparer deux versions d'une scène, et une IA peut lire et écrire tes fichiers directement. Voir [Formats de fichiers](Formats-de-fichiers).
+## 5. Des fichiers lisibles
 
-## 6. Des mécanismes qui marchent vraiment
+Les scènes, les réglages et les interfaces sont des fichiers texte (JSON ou TOML). Tu peux les ouvrir dans un éditeur de texte, comparer deux versions avec Git et laisser une IA les lire. Les images, les sons, les modèles 3D et l'archive d'un jeu terminé restent des fichiers ordinaires. Voir [Formats de fichiers](Formats-de-fichiers).
 
-Une porte, un treuil ou un pont ne sont pas des animations : ce sont des objets solides reliés entre eux, et la physique fait le reste. Demande « pose une porte », « fais un pont de corde entre ces deux falaises » ou « installe une grue » : l'IA crée le mécanisme, puis le commande (ouvrir à 90°, lever de deux mètres, tourner).
+## Les unités
 
-On peut aussi relier soi-même deux objets : charnière, glissière, rotule, ressort, corde ou soudure, avec des butées, un moteur et une force de rupture. Dans un script : `physics.join`, `physics.motor`, `physics.unjoin` (voir [API Luau](API-Luau#physics)).
+Une unité vaut **un mètre** et l'axe **Y pointe vers le haut**. La masse est en kilogrammes et la gravité de départ est celle de la Terre. Garder des tailles réelles évite beaucoup de réglages : une porte de 2 m et une voiture de 1 500 kg se comportent comme on s'y attend.
 
-La logique du jeu se répartit sur les cœurs du processeur sans rien changer à la partie : demande « est-ce que mon jeu donne le même résultat sur un seul cœur ? » (outil `tick_threads`).
+## Quelques mots qui reviennent
 
-Quand beaucoup d'objets bougent, le calcul se répartit sur les cœurs du processeur, avec toujours le même résultat. Demande « combien d'objets ma machine peut-elle simuler ? » (outil `physics_load`), et règle la limite d'une scène avec le composant `PhysicsBudget`.
+- **Scène** : un niveau, un menu ou une carte, avec toutes ses entités.
+- **Prefab** : un modèle d'entité que tu poses autant de fois que tu veux.
+- **Ressource** : un morceau de jeu indépendant (l'inventaire, les quêtes), que l'on recharge sans arrêter la partie. Voir [Ressources et mises à jour à chaud](Ressources-et-mises-a-jour-a-chaud).
+- **Headless** : lancer le moteur sans fenêtre, pour un serveur ou des tests.
+- **MCP** : le protocole par lequel une IA pilote le moteur. Voir [Connecter une IA](Connecter-une-IA).
 
-## Et aussi
+Les erreurs du moteur disent ce qui manque et ce qui existe, par exemple « entité 42 introuvable ; IDs existants : 1, 2, 7 ». Lis-les en entier : la solution y est souvent.
 
-- **Headless** : le moteur tourne sans fenêtre (`--headless`) pour le serveur, les tests et l'IA.
-- **Erreurs lisibles** : chaque erreur dit ce qui manque et ce qui existe (« entité 42 introuvable, IDs existants : 1, 2, 7 »), pour un humain comme pour une IA.
-- **Ressources façon FiveM** : un jeu est un ensemble de ressources indépendantes, mises à jour à chaud. Voir [Ressources et mises à jour à chaud](Ressources-et-mises-a-jour-a-chaud).
+Suite : [écrire ton premier script](Scripts-Luau), [découvrir l'éditeur](Editeur) ou [voir comment le moteur est construit](Architecture).
