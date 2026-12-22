@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Passer un jeu solo en ligne.** « Rends mon jeu jouable à plusieurs » suffit (outil `make_multiplayer`, ou menu Fichier) : la scène en ligne, les réglages du serveur et des règles à compléter sont créés à partir de la scène ouverte, avec la taille, la vitesse et le saut du héros. Marche pour un jeu de plateforme, un jeu vu de dessus et un jeu 3D. Le jeu en solo ne change pas et un seul Ctrl+Z annule tout. Les scripts à réécrire pour le serveur sont nommés.
 - **Les orages frappent pour de vrai.** Un éclair qui descend d'un orage touche ce qui dépasse le plus : il allume un arbre, grille les appareils reliés au poteau, blesse qui se tient trop près. Tous les joueurs voient le même. Une averse éteint les feux qu'elle arrose, et seulement ceux-là.
 - Une partie rechargée pendant un incendie ne chauffe plus à travers les murs au premier instant, et la mousse d'extincteur posée sur un objet froid ne disparaît plus.
 - Ciel vivant : la table des nuages n'est plus refaite à chaque lecture (0,3 ms gagnée par lecture au serveur comme à l'écran).
@@ -152,6 +153,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Mini IA par imitation.** Des démonstrations aux valeurs démesurées sont refusées avec un message au lieu de remplacer le cerveau par un cerveau vide de sens. Un nombre entier (`2` pour `2.0`) compte comme une valeur.
 - **Règles d'un jeu en ligne.** L'IA de l'éditeur peut enfin les lire et les changer : `read_script` donne le texte de n'importe quel script du projet, `write_script` écrit aussi dans les ressources du serveur, et la partie en cours les recharge aussitôt. La console de l'éditeur n'est plus remplie par les mesures du serveur pendant **Jouer à plusieurs**.
 - **Jeu 2D sans caméra.** Le jeu exporté faisait un gros plan du seul héros et tout se passait hors champ. Il montre maintenant 10 m de haut autour du centre, ou tout le décor de départ ; l'éditeur et la capture de l'IA montrent la même vue, et la capture signale la caméra absente.
+- **Essai à plusieurs.** Le jeton de session d'un joueur ne s'affiche plus dans la console, et les mesures d'images par seconde des fenêtres de jeu n'y cachent plus les messages. Annuler un changement du projet remet aussi ses réglages dans l'éditeur.
+- **Outil MCP mal nommé.** `open_scene` propose d'abord `load_scene`, `add_entity` propose `create_entity`.
 - **Scripts Luau.** `print` n'écrivait nulle part de visible et `warn` n'existait pas : les deux s'affichent dans la console. Une fonction inventée ou venue d'un autre moteur (`wait`, `script.Parent`, `Vector3`…) est signalée dès l'écriture du script par `write_script` et `check_script`, avec ce qu'il faut écrire à la place, et l'erreur en jeu la nomme.
 - **Couleurs.** Celle d'un composant s'écrit `"#3366cc"` ou `"bleu"` dans une scène, un script ou un outil MCP, en plus de la liste de nombres.
 - **Formes du moteur.** L'aide annonçait `@plane`, qui n'existait pas : `@plane` et `@cylinder` sont compris comme `@plan` et `@cylindre`. Un modèle demandé sans fichier (« sphere ») donne la liste des formes.
