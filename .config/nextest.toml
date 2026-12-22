@@ -90,6 +90,11 @@ filter = '(package(server) & (binary(load) | binary(personnage_ville) | binary(s
 threads-required = "num-test-threads"
 priority = -10
 
+# Les plus longs partent les premiers : sinon la fin du passage n'attend plus qu'eux.
+[[profile.ci-calme.overrides]]
+filter = 'package(server) & (binary(ville_inondee) | binary(gouttes_partagees) | binary(ville_totale) | binary(partie_lointaine) | binary(fire_net) | binary(vehicles))'
+priority = 10
+
 [[profile.ci-calme.overrides]]
 filter = 'all()'
 threads-required = 2
