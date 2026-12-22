@@ -87,6 +87,9 @@ pub struct BalanceReport {
     pub warnings: Vec<String>,
 }
 
+/// Salaire médian au-delà duquel l'équilibrage plafonne (100 h de salaire tiennent en `u32`).
+const MAX_MEDIAN_WAGE: u32 = 10_000_000;
+
 /// Équilibre l'économie et les récompenses de quête :
 /// - salaires entre 75 % et 135 % du salaire médian ;
 /// - argent de départ ≈ une heure de salaire médian ;
@@ -94,7 +97,8 @@ pub struct BalanceReport {
 /// - récompense d'une quête = nombre d'étapes × `quest_reward_per_step` (± 30 %).
 pub fn balance_game(economy: &mut Economy, quests: &mut [Quest]) -> BalanceReport {
     let mut report = BalanceReport::default();
-    let median = economy.median_wage();
+    // Un salaire médian nul laisserait des prix sans plage possible ; énorme, il déborderait.
+    let median = economy.median_wage().clamp(1, MAX_MEDIAN_WAGE);
     let (lo, hi) = ((median * 3) / 4, (median * 27) / 20);
     for (role, wage) in &mut economy.wages {
         let new = (*wage).clamp(lo, hi);
@@ -131,7 +135,11 @@ pub fn balance_game(economy: &mut Economy, quests: &mut [Quest]) -> BalanceRepor
         }
     }
     for q in quests.iter_mut() {
-        let target = economy.quest_reward_per_step * q.steps.len() as u32;
+        let steps = u32::try_from(q.steps.len()).unwrap_or(u32::MAX);
+        let target = economy
+            .quest_reward_per_step
+            .saturating_mul(steps)
+            .min(u32::MAX / 13);
         let (qlo, qhi) = ((target * 7) / 10, (target * 13) / 10);
         let new = q.reward.clamp(qlo, qhi.max(qlo));
         if new != q.reward {
@@ -153,6 +161,33 @@ pub fn balance_game(economy: &mut Economy, quests: &mut [Quest]) -> BalanceRepor
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn balance_survives_zero_and_huge_wages() {
+        for wage in [0, 1, u32::MAX] {
+            let mut e = Economy::for_roles(&["policier".into()]);
+            e.wages.values_mut().for_each(|w| *w = wage);
+            e.prices.insert("yacht".into(), u32::MAX);
+            e.quest_reward_per_step = u32::MAX;
+            let mut quests = vec![Quest {
+                version: 1,
+                id: "q".into(),
+                title: "q".into(),
+                giver: "x".into(),
+                description: String::new(),
+                steps: vec![
+                    crate::QuestStep::GoTo {
+                        zone: "port".into()
+                    };
+                    3
+                ],
+                reward: 1,
+            }];
+            balance_game(&mut e, &mut quests);
+            assert!(e.prices.values().all(|p| *p >= 1), "{wage}");
+            assert!(quests[0].reward > 0);
+        }
+    }
 
     #[test]
     fn balance_clamps_outliers() {

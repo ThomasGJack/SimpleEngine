@@ -87,11 +87,13 @@ fn fold(name: &str) -> String {
     out.trim().to_owned()
 }
 
-/// Distance d'édition, pour proposer les noms proches d'une faute de frappe.
+/// Distance d'édition, pour proposer les noms proches d'une faute de frappe. Seul le début de
+/// `a` compte : comparer un texte de plusieurs pages à chaque nom figerait le jeu.
 fn distance(a: &str, b: &str) -> usize {
+    const COMPARED: usize = 64;
     let b: Vec<char> = b.chars().collect();
     let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.chars().enumerate() {
+    for (i, ca) in a.chars().take(COMPARED).enumerate() {
         let mut diagonal = row[0];
         row[0] = i + 1;
         for (j, cb) in b.iter().enumerate() {

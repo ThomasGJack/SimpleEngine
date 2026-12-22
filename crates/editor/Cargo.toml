@@ -55,3 +55,15 @@ anyhow.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+se_assets.workspace = true
+se_character.workspace = true
+se_input.workspace = true
+se_mods.workspace = true
+se_net.workspace = true
+se_populate.workspace = true
+se_resources.workspace = true
+se_tilemap.workspace = true
+se_trail.workspace = true
+se_assetpipe.workspace = true

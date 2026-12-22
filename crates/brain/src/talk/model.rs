@@ -12,6 +12,13 @@ use super::ops::{
 };
 use crate::math::BrainRng;
 
+/// Vocabulaire le plus grand accepté.
+const MAX_VOCAB: usize = 1 << 17;
+/// Largeur la plus grande d'un vecteur ou d'une couche cachée.
+const MAX_WIDTH: usize = 1 << 14;
+/// Blocs, au plus.
+const MAX_LAYERS: usize = 128;
+
 /// Architecture du modèle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -41,6 +48,16 @@ impl TalkConfig {
             return Err(format!(
                 "architecture invalide : vocab {} (≥ 268 : spéciaux + octets), dim {}, layers {}, hidden {} (> 0)",
                 self.vocab, self.dim, self.layers, self.hidden
+            ));
+        }
+        if self.vocab > MAX_VOCAB
+            || self.dim > MAX_WIDTH
+            || self.layers > MAX_LAYERS
+            || self.hidden > MAX_WIDTH
+        {
+            return Err(format!(
+                "architecture démesurée : vocab {} (≤ {MAX_VOCAB}), dim {} et hidden {} (≤ {MAX_WIDTH}), layers {} (≤ {MAX_LAYERS})",
+                self.vocab, self.dim, self.hidden, self.layers
             ));
         }
         if self.heads == 0 || !self.dim.is_multiple_of(self.heads) {

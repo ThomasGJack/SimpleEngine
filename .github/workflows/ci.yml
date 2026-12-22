@@ -29,9 +29,12 @@ on:
         required: false
         default: ""
 
+# Une PR : un nouveau push annule la vérification du push précédent, devenue inutile.
+# main : chaque fusion a son propre groupe (son commit), donc chacune donne son résultat, même
+# si une autre fusion suit aussitôt.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -52,6 +55,8 @@ jobs:
   audit:
     # Failles connues (RustSec) dans les dépendances du Cargo.lock. Les avertissements
     # « non maintenu » ou « non sûr » sont affichés sans bloquer ; une faille bloque.
+    # Avertissements acceptés et leur raison : .cargo/audit.toml.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Audit des dépendances
     runs-on: ubuntu-latest
     steps:
