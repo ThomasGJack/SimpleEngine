@@ -110,7 +110,14 @@ impl Journal {
     /// Réserve le journal à ce serveur : deux serveurs lancés dans le même dossier
     /// effaceraient chacun les joueurs de l'autre.
     fn lock(path: &Path) -> Result<File, PersistError> {
-        let file = Self::append_handle(&path.with_extension("lock"))?;
+        // Ouvert en écriture simple : Windows refuse de verrouiller un fichier ouvert en ajout.
+        let lock = path.with_extension("lock");
+        let file = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(&lock)
+            .map_err(|e| Self::error(&lock, "ouverture impossible", &e))?;
         match file.try_lock() {
             Err(TryLockError::WouldBlock) => Err(PersistError::Journal {
                 path: path.display().to_string(),
@@ -200,8 +207,11 @@ impl Journal {
     /// Vide le fichier quand tout est confirmé ; le réduit s'il a trop grossi.
     pub(crate) fn tidy(&mut self) -> Result<(), PersistError> {
         if self.bytes > 0 && self.live.is_empty() {
-            self.file
-                .set_len(0)
+            // Sous Windows, un fichier ouvert en ajout ne peut pas être raccourci.
+            OpenOptions::new()
+                .write(true)
+                .open(&self.path)
+                .and_then(|file| file.set_len(0))
                 .map_err(|e| Self::error(&self.path, "remise à zéro impossible", &e))?;
             self.bytes = 0;
             self.unsynced = true;
