@@ -243,6 +243,10 @@ fn front_line(sky: &LivingSky, system: &WeatherSystem) -> DVec2 {
     march.normalize_or(DVec2::X).perp()
 }
 
+/// Pluie la plus forte d'un système (mm/h), la même limite que les réglages : une scène abîmée
+/// ne souffle pas plus fort qu'un vrai déluge.
+const RAIN_MAX: f32 = 300.0;
+
 /// Air refroidi par une averse, qui tombe et s'étale au sol autour d'elle.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Outflow {
@@ -261,7 +265,7 @@ impl Outflow {
         Self {
             center,
             radius,
-            speed: 2.1 * rain.max(0.0).sqrt(),
+            speed: 2.1 * rain.clamp(0.0, RAIN_MAX).sqrt(),
         }
     }
 
@@ -356,7 +360,7 @@ fn system_cells(sky: &LivingSky, system: &WeatherSystem, updrafts: &Updrafts, ou
             top: updrafts.base
                 + (up.top - updrafts.base) * (0.2 + 0.8 * present) * (0.95 + 0.05 * breath),
             amount: present,
-            rain: system.rain * present,
+            rain: system.rain.clamp(0.0, RAIN_MAX) * present,
             anvil: if tall { smooth(0.5, 1.0, present) } else { 0.0 },
             seed: bits(of(2)),
         });
