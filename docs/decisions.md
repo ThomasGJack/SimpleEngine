@@ -1155,7 +1155,6 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Porte | 12 kg/m² (porte intérieure alvéolaire) et 2 mm de jour dessous, réglable par `gap` | Une porte en chêne massif laisserait surtout passer le son par le jour, donc toutes les bandes pareil |
 | Coût | Premiers échos pour les 4 sources les plus proches ; 48 voix réelles au plus | 4,0 ms de calcul par image de 16,7 ms sur le conteneur de test, sous le quart du temps réel |
 | Ouïe des PNJ | Même calcul que pour le joueur, sur les mêmes murs | Un garde n'entend pas ce que le joueur, à sa place, n'entendrait pas |
-<<<<<<< HEAD
 ## Textures pour chaque machine (phase 134)
 
 | Sujet | Décision | Pourquoi |
@@ -1173,8 +1172,6 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Limites connues | ASTC et ETC2 n'ont pas encore été lus par un vrai GPU mobile (aucun sous la main), seulement par le décodeur indépendant ; un ciel panoramique HDR n'existe pas encore | À vérifier avec la phase 147 |
 
 Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 dB, ETC2 42,5 dB. Normales : BC5 53,5 dB, ASTC 52,2 dB, EAC 54,5 dB. HDR : 1,1 % d'erreur moyenne en BC6H, 0,1 % en RGB9E5.
-=======
->>>>>>> origin/chore/integration-lot-6
 
 ## Image finale (phase 124) — 2026-12-22
 
