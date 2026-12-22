@@ -5,6 +5,7 @@
 
 mod common;
 
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -58,7 +59,10 @@ struct Table {
 
 impl Table {
     fn open(store: &Store) -> Self {
-        let game = serve(store);
+        Self::join(serve(store, None))
+    }
+
+    fn join(game: GameServer) -> Self {
         let mut options = ClientOptions::new(game.net.local_addr().unwrap(), "Dana");
         options.link = Some(LinkSwitch::default());
         let client = NetClient::connect(options).unwrap();
@@ -126,7 +130,7 @@ impl Table {
     }
 }
 
-fn serve(store: &Store) -> GameServer {
+fn serve(store: &Store, restore: Option<&Path>) -> GameServer {
     let mut config = ServerConfig {
         bind: [127, 0, 0, 1].into(),
         port: 0,
@@ -136,6 +140,7 @@ fn serve(store: &Store) -> GameServer {
     let saver = BatchSaver::new(store.clone(), Duration::from_millis(200)).unwrap();
     let setup = ServerSetup {
         persistence: Some(Persistence::new(saver, "memory")),
+        restore,
         ..ServerSetup::default()
     };
     GameServer::with_setup(&config, setup).unwrap()
@@ -170,7 +175,7 @@ fn a_new_server_gives_back_what_players_had() {
     );
     // Serveur arrêté net : rien n'est sauvegardé à la fermeture.
     store.down.store(true, Ordering::Relaxed);
-    table.game = serve(&store);
+    table.game = serve(&store, None);
     let mut options = ClientOptions::new(table.game.net.local_addr().unwrap(), "Dana");
     options.session_token = Some(token.clone());
     table.client = NetClient::connect(options).unwrap();
@@ -201,4 +206,61 @@ fn an_ai_sets_what_players_keep() {
         let undone = ai.call("player_save", set["previous"].clone());
         assert_eq!(undone["settings"], list["settings"]);
     });
+}
+
+/// Maison vendue à un joueur, dans le monde du serveur.
+fn owner(table: &mut Table) -> Option<u64> {
+    let world = &mut table.game.engine.world;
+    let mut query = world.query::<&se_gameplay::Estate>();
+    query.single(world).unwrap().owner
+}
+
+fn number(table: &Table) -> u64 {
+    let avatar = table.avatar().unwrap();
+    table
+        .game
+        .engine
+        .world
+        .get::<se_command::EntityId>(avatar)
+        .unwrap()
+        .0
+}
+
+/// Le joueur quitte le jeu, puis revient avec son jeton.
+fn leave_and_return(table: &mut Table, token: &str) {
+    table.client.disconnect();
+    let mut options = ClientOptions::new(table.game.net.local_addr().unwrap(), "Dana");
+    options.session_token = Some(token.to_owned());
+    table.wait(0.5);
+    assert!(table.avatar().is_none(), "parti");
+    table.client = NetClient::connect(options).unwrap();
+    table.until("retour", 15, Table::playing);
+    table.wait(0.2);
+}
+
+#[test]
+fn a_player_still_owns_his_house_after_leaving_and_after_a_restart() {
+    let store = Store::default();
+    let dir = std::env::temp_dir().join(format!("se_maison_{}", std::process::id()));
+    let mut table = Table::open(&store);
+    let token = table.client.session_token().unwrap().to_owned();
+    table.wait(0.2);
+    let dana = number(&table);
+    let house: se_gameplay::Estate =
+        serde_json::from_value(json!({ "name": "Villa", "price": 1000, "owner": dana })).unwrap();
+    table.game.engine.world.spawn(house);
+    leave_and_return(&mut table, &token);
+    assert_eq!(number(&table), dana);
+
+    // Deux redémarrages de suite avec le monde sauvegardé.
+    for _ in 0..2 {
+        table.wait(0.5);
+        let game = std::mem::replace(&mut table.game, serve(&store, None));
+        game.shutdown_for_update("redémarrage", &dir).unwrap();
+        table.game = serve(&store, Some(&dir));
+        leave_and_return(&mut table, &token);
+        assert_eq!(owner(&mut table), Some(dana));
+        assert_eq!(number(&table), dana);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

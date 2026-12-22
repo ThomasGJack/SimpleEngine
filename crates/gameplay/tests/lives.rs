@@ -599,6 +599,37 @@ fn a_death_is_mourned_by_the_family_only() {
     assert_eq!(s["grieving"], false, "{s}");
 }
 
+/// Santé, telle que `se_combat` l'enregistre.
+#[derive(bevy_ecs::component::Component, Clone, serde::Serialize, serde::Deserialize)]
+struct Health {
+    current: f32,
+    max: f32,
+}
+
+#[test]
+fn a_death_without_culprit_is_mourned_too() {
+    let mut h = hamlet();
+    h.engine.registry.register::<Health>("Health").unwrap();
+    let bruno = find_entity(&mut h.engine.world, h.bruno).unwrap();
+    let healthy = Health {
+        current: 100.0,
+        max: 100.0,
+    };
+    h.engine.world.entity_mut(bruno).insert(healthy);
+    h.engine.run_ticks(80);
+    assert!(!life(&mut h.engine.world, h.bruno).dead);
+    // Une chute, un loup, un incendie : personne à accuser.
+    let mut health = h.engine.world.get_mut::<Health>(bruno).unwrap();
+    health.current = 0.0;
+    h.engine.run_ticks(80);
+    assert!(life(&mut h.engine.world, h.bruno).dead);
+    let f = call(&mut h.engine, "lives.facts", json!({ "kind": "death" }));
+    assert_eq!(f["facts"].as_array().unwrap().len(), 1, "{f}");
+    until(&mut h.engine, 0, 19.0);
+    let s = call(&mut h.engine, "lives.status", json!({ "entity": h.alma }));
+    assert_eq!(s["grieving"], true, "{s}");
+}
+
 #[test]
 fn a_secret_theft_stays_secret_and_kindness_is_known() {
     let mut h = hamlet();

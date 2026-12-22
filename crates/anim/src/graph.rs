@@ -576,7 +576,7 @@ impl AnimGraph {
             t.to.clone_into(&mut self.state);
             self.phase = 0.0;
         }
-        self.phase += self.phase_rate(asset, &self.state, clips) * dt;
+        self.phase = Self::folded(self.phase) + self.phase_rate(asset, &self.state, clips) * dt;
         let rate_from = self
             .blending
             .as_ref()
@@ -587,6 +587,17 @@ impl AnimGraph {
             if b.elapsed >= b.duration {
                 self.blending = None;
             }
+        }
+    }
+
+    /// Phase sans ses plus vieux tours : au-delà de quelques milliers, un petit pas s'y
+    /// arrondirait, jusqu'à figer un personnage au repos sur un serveur allumé des jours.
+    pub(crate) fn folded(phase: f32) -> f32 {
+        const TURNS: f32 = 4096.0;
+        if phase >= 2.0 * TURNS {
+            phase - TURNS
+        } else {
+            phase
         }
     }
 
@@ -827,6 +838,21 @@ mod tests {
             g.advance(&asset, 0.05, &clips);
         }
         assert_eq!(g.state, "locomotion");
+    }
+
+    /// Douze jours de marche sans changer d'état : la phase avance toujours.
+    #[test]
+    fn a_very_long_state_never_freezes() {
+        let s = chain();
+        let clips = clips_of(&s);
+        let asset = AnimGraphAsset::locomotion_template();
+        let mut g = AnimGraph::new("g");
+        g.advance(&asset, 0.05, &clips);
+        g.phase = 8_191.99;
+        for _ in 0..40 {
+            g.advance(&asset, 0.05, &clips);
+        }
+        assert!(g.phase < 4_100.0, "{}", g.phase);
     }
 
     #[test]

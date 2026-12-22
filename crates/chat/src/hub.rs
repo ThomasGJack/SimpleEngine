@@ -460,9 +460,13 @@ impl ChatHub {
                 );
             }
         }
-        self.history.push_back(message.clone());
-        while self.history.len() > self.config.history_limit {
-            self.history.pop_front();
+        // Une réponse du serveur à un seul joueur (aide, refus) n'a rien à faire dans
+        // l'historique commun : en les provoquant, un joueur en chassait les vrais messages.
+        if message.kind != ChatKind::System || message.to.is_none() {
+            self.history.push_back(message.clone());
+            while self.history.len() > self.config.history_limit {
+                self.history.pop_front();
+            }
         }
         self.outbox.push(Outgoing {
             recipients,
