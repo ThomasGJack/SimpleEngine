@@ -909,7 +909,7 @@ mod tests {
 
     #[test]
     fn gpu_struct_sizes() {
-        assert_eq!(std::mem::size_of::<StepUniform>(), 176);
+        assert_eq!(std::mem::size_of::<StepUniform>(), 192);
         assert_eq!(std::mem::size_of::<Cluster>() as u64, CLUSTER_BYTES);
     }
 }

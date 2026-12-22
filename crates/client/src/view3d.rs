@@ -1332,7 +1332,6 @@ fn rare_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<Entity>
         With<se_ecs::Camera3d>,
         With<RenderSettings>,
         With<se_ecs::ParticleEmitter>,
-        With<se_ecs::SmokeFire>,
         With<se_ecs::Decal3d>,
         With<se_ecs::RenderStyle>,
         With<se_ecs::AdvancedRendering>,
@@ -1342,7 +1341,7 @@ fn rare_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<Entity>
         With<se_ecs::GrassField>,
         With<se_ecs::PointLight>,
         With<se_ecs::ReflectionProbe>,
-        With<se_ecs::DirectionalLight>,
+        Or<(With<se_ecs::DirectionalLight>, With<se_ecs::SmokeFire>)>,
     )>>();
     let mut list: Vec<(u64, u32, Entity)> = q
         .iter(world)

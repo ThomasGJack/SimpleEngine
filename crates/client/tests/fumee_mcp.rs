@@ -29,7 +29,12 @@ impl Session {
     fn new() -> Self {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
         let mut s = Self {
-            engine: Engine::new(20.0).unwrap(),
+            engine: {
+                let mut engine = Engine::new(20.0).unwrap();
+                se_physics::install_physics3d(&mut engine, se_physics::Physics3dConfig::default())
+                    .unwrap();
+                engine
+            },
             history: CommandHistory::default(),
             run: RunState::default(),
             log: McpLog::default(),
@@ -242,4 +247,32 @@ fn a_campfire_follows_the_laws_and_can_be_put_out() {
         reports.0.iter().all(|(_, r)| r.heat_kw < 1.0),
         "{reports:?}"
     );
+}
+
+#[test]
+fn the_example_scene_burns() {
+    let mut s = Session::new();
+    s.ok(
+        "load_scene",
+        json!({"path": "scenes/explosion_nuit.sescene"}),
+    );
+    s.ok("set_render_quality", json!({"quality": "low"}));
+    let id_of = |s: &mut Session, name: &str| {
+        let world = &mut s.engine.world;
+        world
+            .query::<(&se_ecs::EntityId, &se_ecs::Name)>()
+            .iter(world)
+            .find(|(_, n)| n.0 == name)
+            .map(|(id, _)| id.0)
+            .unwrap()
+    };
+    for (name, age, heat) in [("feu de camp", 5.0, 40.0), ("explosion", 0.9, 500.0)] {
+        let id = id_of(&mut s, name);
+        let view = json!({"id": id, "age": age, "eye": [0, 3.2, 13], "look_at": [0, 2.4, 0],
+                          "width": 960, "height": 540});
+        let Some((out, _)) = s.measure(&format!("scene_{}", name.replace(' ', "_")), view) else {
+            return;
+        };
+        assert!(number(&out, "/measured/heat_kw") > heat, "{out}");
+    }
 }

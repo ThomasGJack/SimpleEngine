@@ -318,7 +318,7 @@ fn smoke_glass_and_particles_are_drawn_in_depth_order() {
     let mut r = OffscreenRenderer::new(W, H).unwrap();
     let ground = floor(&mut r);
     let pane = |z: f32| {
-        let mut i = ground.clone();
+        let mut i = ground;
         i.transform = Mat4::from_translation(Vec3::new(0.0, 1.5, z))
             * Mat4::from_scale(Vec3::new(3.0, 3.0, 0.02));
         i.material = Some(MaterialOverride {
@@ -346,7 +346,7 @@ fn smoke_glass_and_particles_are_drawn_in_depth_order() {
         let i = ((H / 2 + 5) * W + W / 2) as usize * 4;
         [image.rgba()[i], image.rgba()[i + 2]].map(i32::from)
     };
-    let (front, back) = ([ground.clone(), pane(1.5)], [ground.clone(), pane(-1.5)]);
+    let (front, back) = ([ground, pane(1.5)], [ground, pane(-1.5)]);
     let particles = [puff(0.0)];
     let mut shot = |instances: &[ModelInstance], name: &str| {
         let image = r
