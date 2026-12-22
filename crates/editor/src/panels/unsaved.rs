@@ -182,7 +182,8 @@ impl EditorUi {
                 });
             match choice {
                 Some(true) => {
-                    state.restore_autosave();
+                    // Un échec est écrit dans la console.
+                    let _ = state.restore_autosave();
                     self.want_frame_all = true;
                 }
                 Some(false) => state.discard_autosave(),

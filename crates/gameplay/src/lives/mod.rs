@@ -28,7 +28,7 @@ pub(crate) use system::LivesCursor;
 
 use bevy_ecs::component::Component;
 use se_command::EntityId;
-use se_ecs::{ComponentRegistry, link_id, link_id_keys, link_ids};
+use se_ecs::{ComponentRegistry, each, link_id, link_id_keys, link_ids};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -349,6 +349,9 @@ pub(crate) fn link(registry: &mut ComponentRegistry) {
             for key in ["who", "victim", "place"] {
                 link_id(f.get_mut(key), map);
             }
+        }
+        for alert in each(v.get_mut("alerts")) {
+            link_ids(alert.get_mut("burning"), map);
         }
     });
     registry.link_entities(Relationships::NAME, |v, map| {
