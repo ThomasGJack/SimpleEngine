@@ -72,6 +72,7 @@ const GROUPS: &[(&str, &[&str])] = &[
         &[
             "system_list",
             "system_enable",
+            "test_gpu_loss",
             "test_panic",
             "upgrade_files",
             "session_record",

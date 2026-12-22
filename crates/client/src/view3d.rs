@@ -577,6 +577,11 @@ impl SceneModels {
         self.kept.revision()
     }
 
+    /// Places des modèles déplacés depuis la révision `known`, si rien d'autre n'a changé.
+    pub(crate) fn moved_since(&self, known: Option<u64>) -> Option<&[u32]> {
+        self.kept.moved_since(known)
+    }
+
     /// `true` si `scene` ne contient que des `Model3d` (ni personnage, ni modèle ajouté).
     pub(crate) fn only_models(&self, scene: &Scene3d) -> bool {
         scene.entities.len() == self.kept.len()

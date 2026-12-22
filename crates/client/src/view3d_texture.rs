@@ -107,14 +107,24 @@ impl ModelBox {
     }
 }
 
+/// Boîtes des modèles d'une image.
+#[derive(Debug, Clone)]
+pub enum Boxes {
+    /// Les mêmes qu'à l'image `known`.
+    Same,
+    /// Celles de l'image `known`, sauf la position des modèles donnés par leur place.
+    Moved(Vec<(u32, Mat4)>),
+    /// Un élément par modèle, dans l'ordre de la scène.
+    All(Vec<ModelBox>),
+}
+
 /// Image 3D dessinée : la caméra utilisée et les modèles visibles.
 #[derive(Debug, Clone)]
 pub struct DrawnView {
     /// Caméra de l'image.
     pub camera: Camera3d,
-    /// Un élément par modèle, dans l'ordre de la scène ; `None` : les mêmes qu'à l'image
-    /// `known`.
-    pub boxes: Option<Vec<ModelBox>>,
+    /// Boîtes des modèles.
+    pub boxes: Boxes,
     /// À redonner à l'image suivante ([`TextureTarget::known`]).
     pub revision: Option<u64>,
 }
@@ -204,16 +214,29 @@ pub fn render_texture(
     three.draw(gpu, encoder, view, size, &frame)?;
     publish_lueur(world, three);
     let revision = models.only_models(&scene).then(|| models.model_revision());
-    if revision.is_some() && revision == known {
-        drop(instances);
+    drop(instances);
+    let moved = revision.and_then(|_| models.moved_since(known));
+    let kept = if revision.is_some() && revision == known {
+        Some(Boxes::Same)
+    } else {
+        moved.map(|places| {
+            Boxes::Moved(
+                places
+                    .iter()
+                    .filter_map(|i| Some((*i, scene.instances.get(*i as usize)?.transform)))
+                    .collect(),
+            )
+        })
+    };
+    if let Some(boxes) = kept {
         models.recycle(scene);
         return Ok(DrawnView {
             camera,
-            boxes: None,
+            boxes,
             revision,
         });
     }
-    let boxes = scene
+    let boxes: Vec<ModelBox> = scene
         .entities
         .iter()
         .zip(&scene.instances)
@@ -227,11 +250,12 @@ pub fn render_texture(
             })
         })
         .collect();
-    drop(instances);
+    // Un modèle vide n'a pas de boîte : les places ne correspondraient plus.
+    let revision = revision.filter(|_| boxes.len() == scene.entities.len());
     models.recycle(scene);
     Ok(DrawnView {
         camera,
-        boxes: Some(boxes),
+        boxes: Boxes::All(boxes),
         revision,
     })
 }

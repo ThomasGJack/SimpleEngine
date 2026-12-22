@@ -4,7 +4,7 @@
 use client::hud::{Hud, visible_labels};
 use client::view::{SceneTextures, collect_sprites, load_image};
 use client::view3d::{SceneModels, has_3d};
-use client::view3d_texture::{ModelBox, TextureTarget, render_texture};
+use client::view3d_texture::{Boxes, ModelBox, TextureTarget, render_texture};
 use egui::{Pos2, Rect, Vec2 as EVec2};
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
@@ -345,13 +345,28 @@ impl Viewport {
         }
         self.camera3d = drawn.camera;
         self.models_revision = drawn.revision;
-        if let Some(boxes) = drawn.boxes {
-            self.last_models.clear();
-            self.last_models.extend(
-                boxes
-                    .into_iter()
-                    .filter_map(|b| Some((*engine.world.get::<EntityId>(b.entity)?, b))),
-            );
+        match drawn.boxes {
+            Boxes::Same => {}
+            Boxes::Moved(moved) => {
+                for (place, transform) in moved {
+                    if let Some((_, model)) = self.last_models.get_mut(place as usize) {
+                        model.transform = transform;
+                    }
+                }
+            }
+            Boxes::All(boxes) => {
+                let count = boxes.len();
+                self.last_models.clear();
+                self.last_models.extend(
+                    boxes
+                        .into_iter()
+                        .filter_map(|b| Some((*engine.world.get::<EntityId>(b.entity)?, b))),
+                );
+                // Les places ne valent que pour une liste complète.
+                if self.last_models.len() != count {
+                    self.models_revision = None;
+                }
+            }
         }
         Ok(())
     }

@@ -56,12 +56,21 @@ pub(crate) struct ModelCache {
     moving: Vec<Entity>,
     hidden: Option<Entity>,
     revision: u64,
+    /// Places recalculées à la dernière révision ; `None` : toute la liste a changé.
+    moved: Option<Vec<u32>>,
 }
 
 impl ModelCache {
     /// Change chaque fois qu'un modèle change ou bouge.
     pub(crate) fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Places des modèles déplacés depuis `known`, si rien d'autre n'a changé.
+    pub(crate) fn moved_since(&self, known: Option<u64>) -> Option<&[u32]> {
+        (known? + 1 == self.revision)
+            .then_some(self.moved.as_deref())
+            .flatten()
     }
 
     /// Nombre de modèles de la dernière liste.
@@ -114,6 +123,7 @@ impl ModelCache {
         touched.dedup();
         if !touched.is_empty() {
             self.revision += 1;
+            self.moved = Some(Vec::with_capacity(touched.len()));
             if self.places.is_empty() {
                 self.places = (0_u32..)
                     .zip(&self.entities)
@@ -125,13 +135,14 @@ impl ModelCache {
             if hidden == Some(entity) {
                 continue;
             }
-            let slot = self
-                .places
-                .get(&entity)
-                .and_then(|i| self.instances.get_mut(*i as usize));
+            let place = self.places.get(&entity).copied();
+            let slot = place.and_then(|i| self.instances.get_mut(i as usize));
             let (Some(slot), Ok(entity_ref)) = (slot, world.get_entity(entity)) else {
                 return self.refuse();
             };
+            if let Some(moved) = &mut self.moved {
+                moved.extend(place);
+            }
             slot.transform = interpolated_transform3d(&entity_ref, alpha)
                 .unwrap_or_default()
                 .matrix();
@@ -151,6 +162,7 @@ impl ModelCache {
 
     fn refuse<T>(&mut self) -> Option<T> {
         self.revision += 1;
+        self.moved = None;
         self.lent = false;
         self.places.clear();
         self.moving.clear();
@@ -228,7 +240,8 @@ mod tests {
                     .id()
             })
             .collect();
-        let mut reused = 0;
+        let (mut reused, mut patched) = (0, 0);
+        let mut shown = Vec::new();
         for step in 0..60_usize {
             let e = entities[step * 7 % entities.len()];
             match step % 12 {
@@ -253,6 +266,17 @@ mod tests {
             let alpha = (step % 5) as f32 / 4.0;
             let before = kept.model_revision();
             let scene = collect(&mut world, &mut kept, alpha);
+            // La liste de l'image d'avant, corrigée aux seules places annoncées, est la nouvelle.
+            if let Some(moved) = kept.moved_since(Some(before)) {
+                for i in moved {
+                    shown[*i as usize] = scene.instances[*i as usize].transform;
+                }
+                patched += 1;
+            } else if kept.model_revision() != before {
+                shown = scene.instances.iter().map(|i| i.transform).collect();
+            }
+            let transforms: Vec<_> = scene.instances.iter().map(|i| i.transform).collect();
+            assert_eq!(shown, transforms, "étape {step}");
             reused += usize::from(kept.model_revision() == before);
             let mut fresh = SceneModels::new("/assets");
             fresh.hidden = kept.hidden;
@@ -261,6 +285,7 @@ mod tests {
             assert_eq!(scene.instances, expected.instances, "étape {step}");
             kept.recycle(scene);
         }
+        assert!(patched > 3, "un déplacement ne refait pas tout ({patched})");
         assert!(reused > 10, "la liste doit resservir ({reused})");
     }
 }
