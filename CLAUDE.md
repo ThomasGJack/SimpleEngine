@@ -104,7 +104,7 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.semodpack` | Modpack : liste de mods épinglés par version et empreinte, partageable par fichier ou code court | TOML |
 | `.semod` | Mod d'un jeu : dossier ou archive avec manifeste `mod.toml` (id, semver, compatibilité, dépendances, permissions, signature), `assets/`, `patches/` | Zip + TOML |
 | `.serelief` | Terrain volumique Relief (région, sol de base, sculptures) | JSON |
-| `.semat` | Matériaux réels ajoutés par un jeu ou un mod (`materials/` des assets) : grandeurs avec unité et source, couleur, finitions | TOML |
+| `.semat` | Matériaux réels ajoutés par un jeu ou un mod (`materials/` des assets) : grandeurs avec unité et source, couleur, finitions, tenue à la chaleur et au feu | TOML |
 
 Scripts : `.luau`. Filtrage 2D : `filter = "nearest" | "linear"` dans le `.seproj`, surchargeable par asset.
 

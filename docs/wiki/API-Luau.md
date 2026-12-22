@@ -856,8 +856,8 @@ Chaleur et feu : allumer, éteindre, mesurer.
 Allume, chauffe ou refroidit un objet en vraie matière ou une cuve ; renvoie son identifiant.
 
 ```lua
-local caisse = entity.create({ Transform3d = { translation = { 0, 1, 0 } }, RealMaterial = { material = "pine_white" } })
-material.apply(caisse, "pin")
+local caisse = entity.create({ Transform3d = { translation = { 0, 1, 0 } } })
+material.apply({ entity = caisse, material = "pin" })
 heat.object({ id = caisse, ignite = true })
 ```
 
