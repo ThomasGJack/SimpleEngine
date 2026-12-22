@@ -12,7 +12,7 @@ use se_ecs::{
     EntityId, Environment, FlowEdge, LiquidFlow, LiquidGate, LiquidSource, LiquidTank,
     LocalTransform, Parent, Transform3d,
 };
-use se_physics::{CollisionLayer, Physics3d, Scenery3d};
+use se_physics::{CollisionLayer, Physics3d, RigidBody3d, Scenery3d};
 use se_terrain::TerrainSolids;
 
 use super::bed::{Bounds, read_bed, region_of};
@@ -20,10 +20,15 @@ use super::erode;
 use super::grid::{Edge, FlowGrid, Flowing, Swell, UNITS};
 use super::silt::{Silt, SiltVolumes};
 use super::wake;
+use crate::drops::{LiquidDrops, MAX_DROPS};
 use crate::flow_authoring::{plate_height, plates_of};
 use crate::tank::pour_into;
 use crate::{Cache, Candidate, LiquidReport, Sheet, Solid, Stream};
 
+/// Viscosité (Pa·s) à partir de laquelle un liquide avale un corps sans gerbe.
+const SPLASHES: f64 = 0.05;
+/// Plus grosse gerbe, en gouttes (m³).
+const BIGGEST_SPLASH: f32 = 0.008;
 /// Ticks entre deux examens d'un décor qui change.
 const SETTLE: u32 = 4;
 /// Pluie d'une météo de précipitations 1 (mm/h) : une forte averse.
@@ -528,6 +533,38 @@ fn changed(old: &[[u32; 6]], new: &[[u32; 6]]) -> Vec<Bounds> {
 
 type Source<'a> = (Entity, Option<EntityId>, &'a LiquidSource, Vec3);
 
+/// Un corps qui tombe dans l'eau en soulève une gerbe, prise à l'étendue.
+fn splash(
+    world: &mut World,
+    field: &mut FlowField,
+    (entity, flow): (Entity, &LiquidFlow),
+    entry: &wake::Entry,
+) {
+    let speed = world
+        .get::<RigidBody3d>(entry.entity)
+        .map_or(Vec3::ZERO, |b| b.velocity);
+    let [quiet, full] = crate::drops::SPLASH;
+    let force = ((-speed.y - quiet) / (full - quiet)).clamp(0.0, 1.0);
+    let disc = std::f32::consts::PI * entry.radius * entry.radius;
+    let raised = (0.15 * entry.volume.min(disc * 0.3) * force).min(BIGGEST_SPLASH);
+    if raised < 1e-5 {
+        return;
+    }
+    let mut drops = world
+        .entity_mut(entity)
+        .take::<LiquidDrops>()
+        .filter(|d| d.liquid == flow.liquid || !d.drops.is_empty())
+        .unwrap_or_else(|| LiquidDrops::new(&flow.liquid));
+    if drops.liquid == flow.liquid && drops.drops.len() < MAX_DROPS / 2 {
+        let reach = entry.radius + field.grid().cell();
+        let taken = -field.pour(entry.at, reach, -f64::from(raised));
+        if taken > 0.0 {
+            drops.splash(entry.at, taken, speed, entry.radius);
+        }
+    }
+    world.entity_mut(entity).insert(drops);
+}
+
 /// Un pas de toutes les étendues.
 pub(crate) fn step_flows(
     world: &mut World,
@@ -638,8 +675,16 @@ pub(crate) fn step_flows(
             },
             gravity,
         };
-        if let Some(wanted) = wake::survey(&field.view, &solids, &mut field.afloat, dt) {
+        let mut entries = Vec::new();
+        if let Some(wanted) =
+            wake::survey(&field.view, &solids, &mut field.afloat, &mut entries, dt)
+        {
             wake::displace(field.grid_mut(), &wanted);
+        }
+        if fluid.viscosity.value < SPLASHES {
+            for entry in entries {
+                splash(world, &mut field, (*entity, flow), &entry);
+            }
         }
         field.step(flow, flowing, weather + f64::from(flow.rain), dt);
         if flow.erosion > 0.0 {

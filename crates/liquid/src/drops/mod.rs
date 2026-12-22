@@ -43,7 +43,9 @@ const REST: f32 = 1.0;
 /// Une goutte partie plus loin que cela de sa source est perdue (m).
 const LOST: f32 = 300.0;
 /// Vitesses de choc (m/s) où l'eau commence à éclabousser, puis éclabousse le plus.
-const SPLASH: [f32; 2] = [1.0, 5.0];
+pub(crate) const SPLASH: [f32; 2] = [1.0, 5.0];
+/// Gouttes d'une gerbe, au plus.
+const CROWN: f64 = 300.0;
 /// Débit d'un trou net rapporté à celui d'un fluide parfait : la veine se contracte.
 const HOLE: f32 = 0.61;
 /// Octets d'une goutte enregistrée.
@@ -86,6 +88,9 @@ pub(crate) struct Thrown {
     pub velocity: Vec3,
     /// Volume (m³).
     pub volume: f64,
+    /// Rayon (m) du corps dont la chute a soulevé cette gerbe ; 0 pour un seau.
+    #[serde(default)]
+    pub crown: f32,
     /// Temps écoulé (s).
     #[serde(skip)]
     age: f32,
@@ -178,7 +183,12 @@ impl LiquidDrops {
     /// Rejoue un seau versé ailleurs.
     pub(crate) fn replay(liquid: &str, thrown: &Thrown) -> Self {
         let mut out = Self::new(liquid);
-        out.spill(thrown.at, thrown.volume.clamp(0.0, 1.0), thrown.velocity);
+        let volume = thrown.volume.clamp(0.0, 1.0);
+        if thrown.crown > 0.0 {
+            out.splash(thrown.at, volume, thrown.velocity, thrown.crown.min(50.0));
+        } else {
+            out.spill(thrown.at, volume, thrown.velocity);
+        }
         out
     }
 
@@ -237,6 +247,7 @@ impl LiquidDrops {
             at,
             velocity,
             volume,
+            crown: 0.0,
             age: 0.0,
         });
         self.drops
@@ -245,6 +256,37 @@ impl LiquidDrops {
                 velocity,
                 volume: one,
             }));
+    }
+
+    /// Gerbe soulevée par un corps de rayon `radius` entré dans l'eau en `at` à `velocity` : une
+    /// couronne de gouttes projetées vers le haut et l'extérieur.
+    pub(crate) fn splash(&mut self, at: Vec3, volume: f64, velocity: Vec3, radius: f32) {
+        self.calm = 0.0;
+        self.revision = self.revision.wrapping_add(1);
+        self.thrown.push(Thrown {
+            at,
+            velocity,
+            volume,
+            crown: radius,
+            age: 0.0,
+        });
+        let count = (volume / SMALLEST).clamp(8.0, CROWN).ceil() as u32;
+        let one = (volume / f64::from(count)) as f32;
+        let seed = at.x.to_bits() ^ at.z.to_bits().rotate_left(16);
+        let fall = -velocity.y.min(0.0);
+        let along = Vec3::new(velocity.x, 0.0, velocity.z) * 0.3;
+        self.drops.extend((0..count).map(|i| {
+            let random = |n: u32| chance(seed.wrapping_add(i * 4 + n));
+            let turn = (i as f32 + random(0)) / count as f32 * std::f32::consts::TAU;
+            let out = Vec3::new(turn.cos(), 0.0, turn.sin());
+            // Le bord de la couronne part le plus vite ; le reste retombe au pied.
+            let pace = fall * (0.25 + 0.75 * random(1));
+            Droplet {
+                at: at + out * radius * (1.05 + 0.15 * random(2)) + Vec3::Y * 0.02,
+                velocity: along + out * pace * (0.25 + 0.25 * random(3)) + Vec3::Y * pace * 0.8,
+                volume: one,
+            }
+        }));
     }
 }
 

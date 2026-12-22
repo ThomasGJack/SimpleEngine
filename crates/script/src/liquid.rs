@@ -126,8 +126,8 @@ const STATE: ApiSpec = api(
     "liquid",
     "state",
     &[("args", "{id: EntityId?}")],
-    "{tanks: {any}, flows: {any}, bodies: {any}, problems: {string}}",
-    "Niveaux et débits des cuves, volume des étendues qui coulent, part immergée des objets, au dernier tick.",
+    "{tanks: {any}, flows: {any}, worn_grounds: {any}, drops: {any}, bodies: {any}, problems: {string}}",
+    "Niveaux et débits des cuves, volume des étendues qui coulent, terrain creusé et déposé, gouttes en l'air, part immergée des objets, au dernier tick.",
     "for _, corps in liquid.state({}).bodies do\n    log.info(corps.id, corps.submerged_percent)\nend",
 );
 
@@ -195,7 +195,7 @@ const AT: ApiSpec = api(
     "liquid",
     "at",
     &[("position", "{number}")],
-    "{wet: boolean, surface: number?, depth: number?, velocity: {number}?}",
+    "{position: {number}, wet: boolean, surface: number?, depth: number?, velocity: {number}?}",
     "Eau en un point, vagues comprises : sous l'eau ou non, hauteur de la surface, profondeur, courant.",
     "if liquid.at({ 0, 1, 0 }).wet then\n    log.info(\"la tête est sous l'eau\")\nend",
 );

@@ -572,3 +572,45 @@ fn a_boat_pushes_a_bow_wave() {
     let field = engine.world.get::<FlowField>(id).unwrap();
     assert_eq!(field.grid().drift(), 0.0);
 }
+
+/// Une caisse qui tombe de haut soulève une gerbe ; posée doucement, non. L'eau revient toute.
+#[test]
+fn a_falling_crate_throws_a_crown_of_water() {
+    for (from, splashes) in [(4.0_f32, true), (0.35, false)] {
+        let mut engine = engine();
+        let mut pond = walled([10.0, 10.0], 0.25);
+        pond.pools = vec![FlowPool {
+            level: 1.0,
+            min: [-5.0; 2],
+            max: [5.0; 2],
+        }];
+        let pond = flow(&mut engine, pond);
+        run(&mut engine, 1.0);
+        let before = volume(&engine, pond);
+        engine.world.spawn((
+            at(0.0, 1.0 + from, 0.0),
+            RigidBody3d::new(BodyKind::Dynamic),
+            Collider3d {
+                density: 500.0,
+                ..Collider3d::new(ColliderShape3d::Sphere { radius: 0.3 })
+            },
+        ));
+        let (mut most, mut highest) = (0, 0.0_f32);
+        for _ in 0..40 {
+            engine.tick();
+            if let Some(d) = engine.world.get::<se_liquid::LiquidDrops>(pond) {
+                most = most.max(d.drops.len());
+                highest = d.drops.iter().fold(highest, |h, d| h.max(d.at.y - 1.0));
+            }
+        }
+        println!("lâchée de {from} m : {most} gouttes, jusqu'à {highest:.2} m");
+        assert_eq!(most > 50, splashes);
+        if splashes {
+            assert!((0.5..5.0).contains(&highest), "{highest}");
+        }
+        run(&mut engine, 10.0);
+        let after = volume(&engine, pond);
+        println!("eau : {before:.6} puis {after:.6} m³");
+        assert!((after - before).abs() < 1e-4 * before);
+    }
+}
