@@ -12,6 +12,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crate::touch_view::TouchInput;
 use bevy_ecs::world::World;
+use se_access::{CommandSets, PlayerAssist};
 use se_audio::contact::WorldSounds;
 use se_audio::{
     AudioEmitter, AudioEngine, Listening, ListeningChoice, MIXER_CONFIG_FILE, MUSIC_CONFIG_FILE,
@@ -70,6 +71,10 @@ pub struct GameIo {
     shown_for: Option<Option<String>>,
     /// Messages pour la console (chargement, sons illisibles…).
     pub messages: Vec<String>,
+    /// Dernière relecture des sons à montrer.
+    last_radar: Instant,
+    /// Touches de changement et jeu de commandes montrés (une seule main).
+    shown_sets: Option<(Vec<Binding>, bool)>,
 }
 
 impl GameIo {
@@ -84,6 +89,8 @@ impl GameIo {
             spatial: SpatialAudio::new(),
             wind: crate::wind_sound::WindVoices::default(),
             last_audio_sync: None,
+            last_radar: Instant::now(),
+            shown_sets: None,
             stamp: None,
             last_check: Instant::now(),
             touch: TouchInput::default(),
@@ -236,11 +243,16 @@ impl GameIo {
             world.insert_resource(ScriptActions::default());
         }
         if let Some(mut actions) = world.get_resource_mut::<ScriptActions>() {
-            describe_map(&map, &mut actions);
+            describe_map(&map, input.players.first_mut().active_map(), &mut actions);
             if new_count {
                 actions.set_player_count(input.players.count());
             }
         }
+        world.insert_resource(PlayerAssist {
+            settings: map.assist(),
+            ..PlayerAssist::default()
+        });
+        self.shown_sets = None;
     }
 
     /// Date de modification la plus récente d'`input.toml`, des traductions et de l'accessibilité.
@@ -384,6 +396,7 @@ impl GameIo {
     /// `elapsed` est la durée de jeu que ces ticks vont couvrir (vitesse de visée au stick).
     pub fn before_ticks(&mut self, world: &mut World, elapsed: Duration) {
         self.reload_if_changed(world);
+        self.apply_assist(world);
         self.show_useful_controls();
         let dt = elapsed.as_secs_f32();
         let motion = self.read_motion();
@@ -475,7 +488,7 @@ impl GameIo {
                 }
             }
             input.players.set_map(&map);
-            describe_map(&map, &mut actions);
+            describe_map(&map, input.players.first_mut().active_map(), &mut actions);
             save_user_map(self.user_dir.as_deref(), &map, input, &mut self.messages);
         }
         let settings = touch_json(&self.touch);
@@ -514,7 +527,7 @@ impl GameIo {
                                 .unwrap_or_default()
                         ));
                         input.players.set_map(&map);
-                        describe_map(&map, &mut actions);
+                        describe_map(&map, input.players.first_mut().active_map(), &mut actions);
                         save_user_map(self.user_dir.as_deref(), &map, input, &mut self.messages);
                     }
                     Err(err) => self.messages.push(err),
@@ -524,6 +537,15 @@ impl GameIo {
         let rebinding = input.rebinding.as_ref().map(|(_, action)| action.clone());
         if actions.rebinding != rebinding {
             actions.rebinding = rebinding;
+        }
+        // Commandes à une main : les touches à montrer changent avec le jeu de commandes.
+        let state = input.players.first_mut();
+        let sets = state
+            .one_hand()
+            .filter(|l| !l.switch.is_empty())
+            .map(|l| (l.switch.clone(), state.second_set()));
+        if self.shown_sets != sets {
+            describe_map(state.map(), state.active_map(), &mut actions);
         }
         let names: Vec<String> = actions.known().map(str::to_owned).collect();
         for player in 1..=input.players.count() {
@@ -550,12 +572,85 @@ impl GameIo {
                 seen.record_motion(name, state.motion(name));
             }
         }
-        for rumble in actions.drain_rumbles() {
+        let rumbles = actions.drain_rumbles();
+        for player in 1..=input.players.count() {
+            let Some(state) = input.players.player(player) else {
+                continue;
+            };
+            let moves: Vec<(String, f32)> =
+                names.iter().map(|n| (n.clone(), state.motion(n))).collect();
+            let help = se_access::aim_moves(
+                world,
+                state.map(),
+                state.context(),
+                player,
+                &moves,
+                elapsed.as_secs_f32(),
+            );
+            if let (Some(help), Some(mut actions)) =
+                (help, world.get_resource_mut::<ScriptActions>())
+                && let Ok(seen) = actions.player_mut(player)
+            {
+                for (name, amount) in help {
+                    seen.record_motion(&name, amount);
+                }
+            }
+        }
+        for rumble in rumbles {
             for pad in input.players.pads_of(rumble.player) {
                 input
                     .pads
                     .rumble(pad, rumble.strong, rumble.weak, rumble.seconds);
             }
+        }
+    }
+
+    /// Aides changées dans le monde (écran d'options, IA, jeu) : appliquées et gardées.
+    fn apply_assist(&mut self, world: &mut World) {
+        let Some(input) = &mut self.input else {
+            return;
+        };
+        let Some(wanted) = world.get_resource::<PlayerAssist>().cloned() else {
+            return;
+        };
+        let mut map = input.players.map().clone();
+        if wanted.settings != map.assist() {
+            if let Err(err) = map.set_assist(wanted.settings) {
+                self.messages.push(err);
+            } else {
+                input.players.set_map(&map);
+                save_user_map(self.user_dir.as_deref(), &map, input, &mut self.messages);
+                if let Some(mut actions) = world.get_resource_mut::<ScriptActions>() {
+                    describe_map(&map, input.players.first_mut().active_map(), &mut actions);
+                }
+            }
+            // Un réglage refusé ne reste pas affiché.
+            if let Some(mut assist) = world.get_resource_mut::<PlayerAssist>() {
+                assist.settings = map.assist();
+            }
+        }
+        let state = input.players.first_mut();
+        let sets = state
+            .one_hand()
+            .filter(|l| !l.switch.is_empty())
+            .map(|l| (l.switch.clone(), state.second_set()));
+        let left_out = state
+            .one_hand()
+            .map(|l| l.left_out.clone())
+            .unwrap_or_default();
+        if (self.shown_sets != sets || wanted.left_out != left_out)
+            && let Some(mut assist) = world.get_resource_mut::<PlayerAssist>()
+        {
+            assist.sets = sets.as_ref().map(|(switch, second)| CommandSets {
+                switch: switch
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(" / "),
+                second: *second,
+            });
+            assist.left_out = left_out;
+            self.shown_sets = sets;
         }
     }
 
@@ -589,6 +684,8 @@ impl GameIo {
     /// Après les ticks : joue les demandes audio des scripts, puis l'audio spatial
     /// (sources, murs, pièces) et la musique dynamique de la scène.
     pub fn after_ticks(&mut self, world: &mut World) {
+        crate::hud::listen(world, self.last_radar.elapsed().as_secs_f32().min(0.25));
+        self.last_radar = Instant::now();
         let requests = world
             .get_resource_mut::<ScriptAudio>()
             .map(|mut q| q.drain())
@@ -750,7 +847,8 @@ impl GameIo {
 }
 
 /// Décrit la carte aux scripts : actions, contextes, touches à afficher.
-fn describe_map(map: &InputMap, actions: &mut ScriptActions) {
+/// `shown` est la carte réellement jouée (disposition à une main comprise).
+fn describe_map(map: &InputMap, shown: &InputMap, actions: &mut ScriptActions) {
     actions.set_known(
         map.actions().map(str::to_owned),
         map.contexts().map(|(name, _)| name.to_owned()),
@@ -759,7 +857,7 @@ fn describe_map(map: &InputMap, actions: &mut ScriptActions) {
     actions.bindings = map
         .actions()
         .map(|a| {
-            let bindings = map.bindings(a).iter().map(ToString::to_string).collect();
+            let bindings = shown.bindings(a).iter().map(ToString::to_string).collect();
             (a.to_owned(), bindings)
         })
         .collect();

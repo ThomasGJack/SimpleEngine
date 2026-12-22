@@ -32,7 +32,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
         ToolDef {
             name: "vehicle_design",
             description: leak(format!(
-                "Crée un véhicule fait de pièces et l'écrit dans vehicles/<name>.sevehicle avec son modèle 3D : le plus simple est `text`, une phrase (« une berline de 1 500 kg à traction », « un hélicoptère de 2 tonnes », « un bateau de 8 m et 300 ch »). Sinon `example` ({}), `id` pour enregistrer un véhicule réglé dans la scène, ou `parts` seul avec `family` pour partir de rien. `parts` change l'exemple pièce par pièce : {{\"moteur\": {{\"power_kw\": 200}}, \"coffre\": {{\"kind\": \"load\", \"position\": [0, 0.3, 1.6], \"size\": [1, 0.4, 0.6], \"mass\": 80}}, \"aileron\": null}} (vehicle_catalog liste pièces et réglages). Repère : x à droite, y en haut, −z vers l'avant, mètres et kilogrammes. Masse, centre de gravité et inertie viennent des pièces et de leurs matériaux. `assist` de 1 (facile, défaut) à 0 (commandes directes). `wear` : vitesse d'usure (1 réelle, 0 jamais). `position` le pose aussi dans la scène (mêmes options que vehicle_spawn : yaw, bot, area). Renvoie le bilan des masses, les conseils et le banc d'essai. Écraser un véhicule existant demande `confirm: true`. Annulable.",
+                "Crée un véhicule fait de pièces et l'écrit dans vehicles/<name>.sevehicle avec son modèle 3D : le plus simple est `text`, une phrase (« une berline de 1 500 kg à traction », « un hélicoptère de 2 tonnes », « un planeur de 18 m », « une montgolfière », « un bateau de 8 m et 300 ch »). Sinon `example` ({}), `id` pour enregistrer un véhicule réglé dans la scène, ou `parts` seul avec `family` pour partir de rien. `parts` change l'exemple pièce par pièce : {{\"moteur\": {{\"power_kw\": 200}}, \"coffre\": {{\"kind\": \"load\", \"position\": [0, 0.3, 1.6], \"size\": [1, 0.4, 0.6], \"mass\": 80}}, \"aileron\": null}} (vehicle_catalog liste pièces et réglages). Repère : x à droite, y en haut, −z vers l'avant, mètres et kilogrammes. Masse, centre de gravité et inertie viennent des pièces et de leurs matériaux. `assist` de 1 (facile, défaut) à 0 (commandes directes). `wear` : vitesse d'usure (1 réelle, 0 jamais). `instruments: false` cache le tableau de bord d'un aéronef (vitesse, altitude, horizon, alertes), affiché par défaut à son pilote. `position` le pose aussi dans la scène (mêmes options que vehicle_spawn : yaw, bot, area). Renvoie le bilan des masses, les conseils et le banc d'essai. Écraser un véhicule existant demande `confirm: true`. Annulable.",
                 examples.join(", ")
             )),
             schema: object(
@@ -45,6 +45,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
                     "parts": { "type": "object" },
                     "assist": { "type": "number", "minimum": 0, "maximum": 1 },
                     "wear": { "type": "number", "minimum": 0 },
+                    "instruments": { "type": "boolean" },
                     "seats": { "type": "integer", "minimum": 1, "maximum": 16 },
                     "position": vec3,
                     "yaw": { "type": "number" },
@@ -113,7 +114,15 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
 }
 
 /// Arguments qui décrivent le véhicule voulu.
-const WISH: [&str; 6] = ["text", "example", "family", "parts", "assist", "wear"];
+const WISH: [&str; 7] = [
+    "text",
+    "example",
+    "family",
+    "parts",
+    "assist",
+    "wear",
+    "instruments",
+];
 
 fn round3(v: glam::Vec3) -> [f64; 3] {
     v.to_array()

@@ -30,6 +30,7 @@
 //!
 //! Ce crate ne dépend d'aucune brique graphique : le serveur headless l'utilise tel quel.
 
+mod aim_target;
 mod body;
 mod components;
 mod components2d;
@@ -57,6 +58,7 @@ mod ui_label;
 mod ui_world;
 mod wind;
 
+pub use aim_target::AimTarget;
 pub use bevy_ecs;
 pub use body::{BoneSocket, HandTarget, LOOK_AT, LookAt, REACH, Reach, map_body_targets};
 pub use components::{Name, Sprite, SpriteFilter, Transform};

@@ -1124,6 +1124,17 @@ impl NetSession {
         }
     }
 
+    /// Phase 169 : instruments de l'aéronef piloté par ce joueur.
+    #[must_use]
+    pub fn flight_labels(&self) -> Vec<se_ecs::UiLabel> {
+        let own = self
+            .vehicles
+            .vehicle()
+            .and_then(|id| self.net.mirror_entity(id));
+        let ground = se_vehicle::WorldGround::new(&self.engine.world, own);
+        self.vehicles.instrument_labels(&ground)
+    }
+
     /// Phase 141 : inventaire, munitions et marque de touche, en bas et au centre de l'écran.
     #[must_use]
     pub fn action_labels(&self) -> Vec<se_ecs::UiLabel> {
@@ -1359,6 +1370,8 @@ struct NetApp {
     race_io: Option<GameIo>,
     /// Écrans du jeu : course, ville, panneaux posés dans la scène, accord du joueur.
     game_ui: Option<GameUi>,
+    /// Lecteur d'écran du système (phase 165).
+    reader: Option<crate::reader::ScreenReader>,
     /// Les écrans n'ont pas pu être chargés : dit une fois.
     ui_failed: Option<()>,
     /// Phase 132 : doigts et commandes à l'écran.
@@ -1718,7 +1731,8 @@ impl NetApp {
                     .options
                     .fullscreen
                     .then_some(winit::window::Fullscreen::Borderless(None)),
-            );
+            )
+            .with_visible(false);
         if let Some((x, y)) = self.session.options.position {
             attributes = attributes.with_position(winit::dpi::PhysicalPosition::new(x, y));
         }
@@ -1727,6 +1741,7 @@ impl NetApp {
                 .create_window(attributes)
                 .context("création de la fenêtre impossible")?,
         );
+        self.reader = Some(crate::reader::ScreenReader::attach(event_loop, &window));
         let mut renderer = WindowRenderer::new(window.clone())?;
         renderer.set_vsync(self.session.options.vsync);
         renderer
@@ -2025,6 +2040,7 @@ impl NetApp {
         let Some(renderer) = &mut self.renderer else {
             return Ok(());
         };
+        crate::hud::listen(&mut self.session.engine.world, dt.as_secs_f32());
         let world = &self.session.engine.world;
         self.hud.sync(world);
         let access = crate::accessibility::current(world);
@@ -2033,6 +2049,7 @@ impl NetApp {
         self.session.chat.set_accessibility(&access);
         let mut labels = self.session.city.labels(self.session.player_position_3d());
         labels.extend(self.session.action_labels());
+        labels.extend(self.session.flight_labels());
         if self.session.net.state() != &ClientState::Connected {
             // Connexion en cours, refusée ou perdue : dit à l'écran, pas seulement au titre.
             labels.push(se_ecs::UiLabel {
@@ -2044,6 +2061,10 @@ impl NetApp {
         let mut labels = crate::split_view::place_labels(labels, &[]);
         // Phase 108 : textes du jeu répliqués par le serveur (scores, consignes).
         labels.extend(crate::hud::visible_labels(&mut self.session.engine));
+        if let (Some(reader), Some(window)) = (&mut self.reader, &self.window) {
+            let chat = self.session.chat.log().back();
+            reader.frame(&mut self.session.engine.world, &labels, chat, window);
+        }
         if view3d::has_3d(&mut self.session.engine.world) {
             // Phase 84 : mains et casque des joueurs VR.
             self.models.overlay =
@@ -2283,6 +2304,9 @@ impl ApplicationHandler for NetApp {
             },
             other => other,
         };
+        if let (Some(reader), Some(window)) = (&mut self.reader, &self.window) {
+            reader.window_event(window, &event);
+        }
         // Phase 171 : le jeu de voiture a ses propres commandes et écrans.
         if self.session.chat.typing() {
             // Phase 143 : clavier et IME (japonais, chinois…) écrivent dans la ligne de chat.
@@ -2481,6 +2505,7 @@ pub fn run_session(
         pressed: HashSet::new(),
         race_io: None,
         game_ui: None,
+        reader: None,
         ui_failed: None,
         touch,
         touch_overlay: TouchOverlay::new(assets),

@@ -6,6 +6,7 @@ use taffy::prelude::*;
 use crate::draw::{Color, DrawCmd, Rect, hex};
 use crate::edit::LineEditor;
 use crate::map::{self, MapLook, MapView};
+use crate::reader::{AccessNode, AccessRole};
 use crate::theme::Theme;
 use crate::transition::Effect;
 use crate::{Font, RichText, UiError};
@@ -507,9 +508,13 @@ pub struct Ui {
     text_scale: f32,
     high_contrast: bool,
     keys: HashMap<String, WidgetId>,
+    /// Descriptions données par l'écran (`alt`), lues par un lecteur d'écran.
+    alts: HashMap<usize, String>,
     theme: Theme,
     contrast: Theme,
     right_to_left: bool,
+    /// Dessins ajoutés par-dessus les widgets.
+    overlay: Vec<DrawCmd>,
     effect: Effect,
 }
 
@@ -547,9 +552,11 @@ impl Ui {
             text_scale: 1.0,
             high_contrast: false,
             keys: HashMap::new(),
+            alts: HashMap::new(),
             theme: Theme::forge_doux(),
             contrast: Theme::forge_doux().high_contrast(),
             right_to_left: false,
+            overlay: Vec::new(),
             effect: Effect::NONE,
         };
         ui.clear();
@@ -561,6 +568,7 @@ impl Ui {
         self.taffy = TaffyTree::new();
         self.widgets.clear();
         self.keys.clear();
+        self.alts.clear();
         self.focus = None;
         let mut style = PanelStyle::column(18.0).layout;
         style.size = Size {
@@ -1131,6 +1139,209 @@ impl Ui {
     pub fn set_key(&mut self, id: WidgetId, key: impl Into<String>) {
         if id.0 < self.widgets.len() {
             self.keys.insert(key.into(), id);
+        }
+    }
+
+    /// Donne une description à un widget qui n'a pas de texte (image, bouton à icône) : c'est
+    /// elle que lit un lecteur d'écran. Vide : élément décoratif, à passer.
+    pub fn set_alt(&mut self, id: WidgetId, alt: impl Into<String>) {
+        self.alts.insert(id.0, alt.into());
+    }
+
+    /// Textes et contrôles dans l'ordre de lecture, tels qu'un lecteur d'écran les dit (après
+    /// [`Ui::layout`]).
+    #[must_use]
+    pub fn access_nodes(&self) -> Vec<AccessNode> {
+        // Libellé des lignes d'option, pour nommer leur contrôle.
+        let mut rows: HashMap<usize, String> = HashMap::new();
+        for w in &self.widgets {
+            if let Kind::Panel(PanelLook {
+                highlight_for: Some(target),
+                ..
+            }) = &w.kind
+                && let Some(text) = self.first_text(w)
+            {
+                self.name_controls(target.0, &text, &mut rows);
+            }
+        }
+        let mut out = Vec::new();
+        self.collect_access(self.root(), &rows, None, &mut out);
+        // Une ligne d'option est dite une fois, avec son contrôle.
+        let labels: Vec<&String> = rows.values().collect();
+        out.retain(|n: &AccessNode| n.role != AccessRole::Text || !labels.contains(&&n.name));
+        out
+    }
+
+    /// Une ligne nomme son contrôle, ou tous ceux du groupe qu'elle contient (touche et bouton
+    /// de manette d'une action).
+    fn name_controls(&self, id: usize, row: &str, rows: &mut HashMap<usize, String>) {
+        let Some(w) = self.widgets.get(id) else {
+            return;
+        };
+        if w.kind.focusable() || w.children.is_empty() {
+            rows.insert(id, row.to_owned());
+        }
+        for child in &w.children {
+            self.name_controls(child.0, row, rows);
+        }
+    }
+
+    /// Taille d'un texte (`None` : ce n'en est pas un).
+    #[must_use]
+    pub fn text_size(&self, id: WidgetId) -> Option<f32> {
+        match &self.widgets.get(id.0)?.kind {
+            Kind::Text { style, .. } => Some(style.size),
+            _ => None,
+        }
+    }
+
+    fn first_text(&self, w: &Widget) -> Option<String> {
+        w.children.iter().find_map(|c| {
+            let child = self.widgets.get(c.0)?;
+            match &child.kind {
+                Kind::Text { text, style } if !text.trim().is_empty() => {
+                    Some(style.content(text).to_plain())
+                }
+                _ => self.first_text(child),
+            }
+        })
+    }
+
+    /// `before` : dernier texte lu dans le même groupe, qui nomme un contrôle sans libellé.
+    fn collect_access(
+        &self,
+        id: WidgetId,
+        rows: &HashMap<usize, String>,
+        before: Option<&str>,
+        out: &mut Vec<AccessNode>,
+    ) {
+        let Some(w) = self.widgets.get(id.0) else {
+            return;
+        };
+        let alt = self.alts.get(&id.0);
+        if alt.is_some_and(|a| a.trim().is_empty()) {
+            return;
+        }
+        let near = || {
+            rows.get(&id.0)
+                .cloned()
+                .or_else(|| before.map(str::to_owned))
+                .unwrap_or_default()
+        };
+        let percent = |v: f64, max: f64| {
+            if max > 0.0 {
+                format!("{} %", (v / max * 100.0).round())
+            } else {
+                String::new()
+            }
+        };
+        let mut on = None;
+        let mut number = None;
+        let (role, name, value) = match &w.kind {
+            Kind::Panel(_) => (None, String::new(), String::new()),
+            Kind::Text { text, style } => (
+                (!text.trim().is_empty()).then_some(AccessRole::Text),
+                style.content(text).to_plain(),
+                String::new(),
+            ),
+            // Une image sans description est décorative : le contrôle du projet la signale.
+            Kind::Image { .. } => (
+                alt.is_some().then_some(AccessRole::Image),
+                String::new(),
+                String::new(),
+            ),
+            Kind::Button { label, hint, .. } => {
+                let hint = hint.clone().unwrap_or_default();
+                match rows.get(&id.0) {
+                    // « Commandes adaptées : Régler » : la ligne dit de quoi il s'agit.
+                    Some(row) => (Some(AccessRole::Button), row.clone(), label.clone()),
+                    None => (Some(AccessRole::Button), label.clone(), hint),
+                }
+            }
+            Kind::Toggle { on: state } => {
+                on = Some(*state);
+                (Some(AccessRole::Toggle), near(), String::new())
+            }
+            Kind::Slider {
+                value,
+                min,
+                max,
+                step,
+                suffix,
+            } => {
+                number = Some([*value, *min, *max, *step]);
+                let digits = usize::from(value.fract().abs() > 1e-6);
+                (
+                    Some(AccessRole::Slider),
+                    near(),
+                    format!("{value:.digits$}{suffix}"),
+                )
+            }
+            Kind::Choice { options, index } => (
+                Some(AccessRole::Choice),
+                near(),
+                options.get(*index).cloned().unwrap_or_default(),
+            ),
+            Kind::Input {
+                editor,
+                placeholder,
+                ..
+            } => {
+                let row = near();
+                let name = if row.is_empty() {
+                    placeholder.clone()
+                } else {
+                    row
+                };
+                (Some(AccessRole::Input), name, editor.text().to_owned())
+            }
+            Kind::Bar { value, max, .. } => {
+                number = Some([*value, 0.0, *max, 0.0]);
+                (Some(AccessRole::Progress), near(), percent(*value, *max))
+            }
+            Kind::Map { .. } => (Some(AccessRole::Map), String::new(), String::new()),
+            Kind::Slot {
+                item, qty, label, ..
+            } => {
+                let name = label.clone().unwrap_or_else(|| item.clone());
+                let value = if item.is_empty() {
+                    "vide".to_owned()
+                } else if *qty > 1 {
+                    format!("{qty}")
+                } else {
+                    String::new()
+                };
+                (Some(AccessRole::Slot), name, value)
+            }
+        };
+        if let Some(role) = role {
+            out.push(AccessNode {
+                id,
+                key: self.key_of(id).map(str::to_owned),
+                role,
+                name: alt.cloned().unwrap_or(name),
+                value,
+                on,
+                number,
+                focusable: w.kind.focusable(),
+                focused: self.focus == Some(id),
+                rect: self.shown(w.rect),
+            });
+        }
+        let mut last: Option<String> = None;
+        for child in &w.children {
+            self.collect_access(*child, rows, last.as_deref(), out);
+            // Un texte nomme le contrôle qui le suit, pas ceux d'après.
+            last = match self.widgets.get(child.0) {
+                Some(c) => match &c.kind {
+                    Kind::Text { text, style } if !text.trim().is_empty() => {
+                        Some(style.content(text).to_plain())
+                    }
+                    Kind::Panel(_) if c.children.len() == 1 => self.first_text(c),
+                    _ => None,
+                },
+                None => None,
+            };
         }
     }
 
@@ -1796,6 +2007,12 @@ impl Ui {
         }
     }
 
+    /// Dessins ajoutés par-dessus les widgets, en unités de l'écran virtuel (repères de sons,
+    /// flèches…). Remplace les précédents.
+    pub fn set_overlay(&mut self, commands: Vec<DrawCmd>) {
+        self.overlay = commands;
+    }
+
     /// Primitives de dessin, du fond vers l'avant (après [`Ui::layout`]).
     #[must_use]
     pub fn draw_list(&self) -> Vec<DrawCmd> {
@@ -1808,6 +2025,8 @@ impl Ui {
                 }
             }
         }
+        // Jamais en miroir : une flèche à droite reste à droite.
+        out.extend(self.overlay.iter().cloned());
         out
     }
 
@@ -1990,7 +2209,10 @@ impl Ui {
                     let size = style.text_size * 0.8 * scale;
                     let (hw, hh) = self.font.measure(hint, size);
                     let mut c = fg;
-                    c[3] *= 0.75;
+                    // Un texte sombre sur un bouton de couleur ne supporte pas d'être pâli.
+                    if c[0].max(c[1]).max(c[2]) > 0.5 {
+                        c[3] *= 0.75;
+                    }
                     out.push(DrawCmd::Text {
                         rect: Rect {
                             x: rect.x + rect.w - style.padding.0 - hw,
@@ -2292,16 +2514,16 @@ impl Ui {
                     });
                 }
                 if let Some(l) = label {
-                    let (w, h) = self.font.measure(l, 10.0 * scale);
+                    let (w, h) = self.font.measure(l, 12.0 * scale);
                     out.push(DrawCmd::Text {
                         rect: Rect {
-                            x: rect.x + 5.0,
+                            x: rect.x + 3.0,
                             y: rect.y + 3.0,
                             w,
                             h,
                         },
                         text: l.clone(),
-                        size: 10.0 * scale,
+                        size: 12.0 * scale,
                         color: t.text_muted,
                     });
                 }

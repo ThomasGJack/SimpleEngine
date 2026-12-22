@@ -11,7 +11,8 @@ use se_input::{
 };
 use se_net::MoveInput;
 use se_vehicle::controls::{
-    BUTTON_JUMP, BUTTON_SLOW, BUTTON_SPRINT, BUTTON_USE, BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT,
+    BUTTON_CONFIG, BUTTON_ENGINE, BUTTON_JUMP, BUTTON_SLOW, BUTTON_SPRINT, BUTTON_USE,
+    BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT,
 };
 use se_vehicle::{Seated, Vehicle, VehicleKind};
 use winit::keyboard::KeyCode;
@@ -20,18 +21,21 @@ use crate::net_game::NetSession;
 use crate::touch_view::TouchInput;
 
 /// Boutons envoyés au serveur (phase 30) : F monte ou descend, Espace saute ou freine à main,
-/// Maj galope ou met les gaz, Ctrl va au pas ou réduit les gaz, Q et E sont le palonnier.
-const BUTTONS: [(&[KeyCode], u8); 6] = [
+/// Maj galope ou met les gaz, Ctrl va au pas ou réduit les gaz, Q et E sont le palonnier. C sort
+/// les volets, le train ou le parachute, X coupe ou relance le moteur (phase 169).
+const BUTTONS: [(&[KeyCode], u8); 8] = [
     (&[KeyCode::KeyF], BUTTON_USE),
     (&[KeyCode::Space], BUTTON_JUMP),
     (&[KeyCode::ShiftLeft, KeyCode::ShiftRight], BUTTON_SPRINT),
     (&[KeyCode::ControlLeft, KeyCode::ControlRight], BUTTON_SLOW),
     (&[KeyCode::KeyQ], BUTTON_YAW_LEFT),
     (&[KeyCode::KeyE], BUTTON_YAW_RIGHT),
+    (&[KeyCode::KeyC], BUTTON_CONFIG),
+    (&[KeyCode::KeyX], BUTTON_ENGINE),
 ];
 
 /// Touches de la partie en ligne qu'une commande tactile peut enfoncer.
-const KEYS: [KeyCode; 21] = [
+const KEYS: [KeyCode; 23] = [
     KeyCode::KeyW,
     KeyCode::KeyA,
     KeyCode::KeyS,
@@ -48,6 +52,8 @@ const KEYS: [KeyCode; 21] = [
     KeyCode::ControlRight,
     KeyCode::KeyQ,
     KeyCode::KeyE,
+    KeyCode::KeyC,
+    KeyCode::KeyX,
     KeyCode::KeyH,
     KeyCode::KeyM,
     KeyCode::Digit1,
@@ -57,7 +63,7 @@ const KEYS: [KeyCode; 21] = [
 
 /// Boutons de la disposition fournie : touche, texte, place. Plusieurs partagent une touche ou
 /// une place : la situation du joueur choisit ([`situation`]).
-const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 21] = [
+const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 23] = [
     (KeyCode::Space, "Sauter", [0.86, 0.84]),
     (KeyCode::Space, "Frein", [0.86, 0.84]),
     (KeyCode::KeyE, "Agir", [0.765, 0.72]),
@@ -72,6 +78,8 @@ const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 21] = [
     (KeyCode::ControlLeft, "Descendre -", [0.85, 0.52]),
     (KeyCode::KeyQ, "Lacet <", [0.765, 0.84]),
     (KeyCode::KeyE, "Lacet >", [0.86, 0.84]),
+    (KeyCode::KeyC, "Volets", [0.68, 0.12]),
+    (KeyCode::KeyX, "Moteur", [0.77, 0.12]),
     (KeyCode::KeyQ, "Vue <", [0.68, 0.12]),
     (KeyCode::KeyE, "Vue >", [0.77, 0.12]),
     (KeyCode::Digit1, "1", [0.55, 0.32]),
@@ -103,7 +111,8 @@ pub fn move_input(pressed: &HashSet<KeyCode>) -> MoveInput {
 #[must_use]
 fn situation(session: &mut NetSession) -> Useful {
     use KeyCode::{
-        ControlLeft, Digit1, Digit2, Digit3, KeyE, KeyF, KeyH, KeyM, KeyQ, ShiftLeft, Space,
+        ControlLeft, Digit1, Digit2, Digit3, KeyC, KeyE, KeyF, KeyH, KeyM, KeyQ, KeyX, ShiftLeft,
+        Space,
     };
     let at = session.player_position_3d();
     let world = &mut session.engine.world;
@@ -123,12 +132,16 @@ fn situation(session: &mut NetSession) -> Useful {
                 (ControlLeft, "Gaz -"),
                 (KeyQ, "Lacet <"),
                 (KeyE, "Lacet >"),
+                (KeyC, "Volets"),
+                (KeyX, "Moteur"),
             ],
-            VehicleKind::Helicopter | VehicleKind::Spaceship => &[
+            VehicleKind::Helicopter | VehicleKind::Aerostat | VehicleKind::Spaceship => &[
                 (ShiftLeft, "Monter +"),
                 (ControlLeft, "Descendre -"),
                 (KeyQ, "Lacet <"),
                 (KeyE, "Lacet >"),
+                (KeyC, "Volets"),
+                (KeyX, "Moteur"),
             ],
             VehicleKind::Submarine => &[(ShiftLeft, "Monter +"), (ControlLeft, "Descendre -")],
             VehicleKind::Horse => &[

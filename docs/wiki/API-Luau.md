@@ -14,7 +14,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (6)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (8)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
@@ -865,7 +865,7 @@ Atelier de véhicules : créer, régler, réparer pièce par pièce.
 
 ### vehicle.create
 
-`vehicle.create(args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, position: {number}?, yaw: number?, name: string?}): EntityId`
+`vehicle.create(args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, instruments: boolean?, position: {number}?, yaw: number?, name: string?}): EntityId`
 
 Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.
 
@@ -908,6 +908,29 @@ Règle une pièce pendant la partie, ou en ajoute une (kind, size), et renvoie l
 local auto = vehicle.create({ example = "sportive", position = { 20, 0, 0 } })
 vehicle.set_part(auto, "moteur", { power_kw = 300 })
 vehicle.set_part(auto, "coffre", { kind = "load", position = { 0, 0.2, 1.4 }, size = { 1, 0.4, 0.6 }, mass = 60 })
+```
+
+### vehicle.instruments
+
+`vehicle.instruments(vehicle: EntityId): {airspeed_kmh: number, ground_speed_kmh: number, altitude_m: number, height_m: number, climb_ms: number, heading_deg: number, pitch_deg: number, bank_deg: number, throttle_percent: number, engine_on: boolean?, rotor_percent: number?, flaps_percent: number?, gear_percent: number?, canopy_percent: number?, stall_kmh: number?, ice_percent: number, energy_percent: number, alerts: {string}}`
+
+Instruments de bord d'un aéronef : vitesse dans l'air, hauteur, montée, assiette, volets, train, rotor et alertes.
+
+```lua
+local avion = vehicle.create({ example = "avion", position = { 0, 300, 0 } })
+local bord = vehicle.instruments(avion)
+log.info(bord.airspeed_kmh, bord.height_m, table.concat(bord.alerts, ", "))
+```
+
+### vehicle.drive
+
+`vehicle.drive(vehicle: EntityId, controls: {throttle: number?, steer: number?, buttons: {string}?})`
+
+Tient les commandes d'un véhicule sans joueur, jusqu'au prochain appel : throttle et steer valent -1, 0 ou 1 ; boutons d'un aéronef : throttle_up, throttle_down, yaw_left, yaw_right, config (volets, train, parachute), engine.
+
+```lua
+local helico = vehicle.create({ example = "helicoptere", position = { 0, 60, 0 } })
+vehicle.drive(helico, { throttle = 1, buttons = { "throttle_up" } })
 ```
 
 ### vehicle.remove_part
