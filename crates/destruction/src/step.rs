@@ -34,7 +34,7 @@ use crate::components::{
     Anchors, Breakable, DestructionSettings, LooseShard, Rubble, RubbleShards,
 };
 use crate::pattern::{Pattern, Shard, half_extents, thinnest};
-use crate::strength::{Brittle, DEFAULT_YOUNG, Failure, Impact, Resistance};
+use crate::strength::{Blow, Brittle, DEFAULT_YOUNG, Failure, Impact, Resistance};
 
 /// Sous cette vitesse d'approche (m/s), c'est une charge posée, pas un choc.
 const TOUCH: f32 = 0.5;
@@ -136,6 +136,8 @@ pub struct Ruins {
     history: VecDeque<BreakReport>,
     /// Chocs demandés par d'autres systèmes (tirs, explosions, scripts).
     strikes: Vec<(Entity, Option<Entity>, Impact)>,
+    /// Ondes de choc arrivées sur des objets.
+    blows: Vec<(Entity, Option<Entity>, Blow)>,
     tick: u64,
     stats: RuinStats,
     registry: se_ecs::ComponentRegistry,
@@ -164,6 +166,12 @@ impl Ruins {
     /// cassable.
     pub fn strike(&mut self, target: Entity, by: Option<Entity>, impact: Impact) {
         self.strikes.push((target, by, impact));
+    }
+
+    /// Fait passer une onde de choc sur `target` au prochain tick. Sans effet s'il n'est pas
+    /// cassable.
+    pub fn blow(&mut self, target: Entity, by: Option<Entity>, blow: Blow) {
+        self.blows.push((target, by, blow));
     }
 
     /// Morceaux d'un objet brisé.
@@ -435,14 +443,17 @@ fn take_bullets(world: &mut World, ruins: &mut Ruins) {
 pub fn before_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>) {
     if any.query(world).is_empty() {
         // `peek` d'abord : un monde sans destruction ne doit rien écrire.
-        if world
-            .get_resource::<Ruins>()
-            .is_some_and(|r| !r.live.is_empty() || !r.problems.is_empty() || !r.strikes.is_empty())
-        {
+        if world.get_resource::<Ruins>().is_some_and(|r| {
+            !r.live.is_empty()
+                || !r.problems.is_empty()
+                || !r.strikes.is_empty()
+                || !r.blows.is_empty()
+        }) {
             with_ruins(world, |world, physics, ruins| {
                 sync(world, physics, ruins);
                 ruins.problems.clear();
                 ruins.strikes.clear();
+                ruins.blows.clear();
                 ruins.stats = RuinStats::default();
             });
         }
@@ -470,6 +481,9 @@ pub fn before_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>)
             if let Some((failure, _)) = done {
                 carry(physics, ruins, target, &impact, &failure);
             }
+        }
+        for (target, by, blow) in std::mem::take(&mut ruins.blows) {
+            apply_blow(world, physics, ruins, &limits, (target, by), &blow);
         }
         predict(world, physics, ruins, &limits, dt, gravity);
         push_shards(world, physics, ruins, dt, gravity);
@@ -1102,6 +1116,66 @@ fn apply_strike(
         (&failure, impact.point, impact.speed, detached),
     );
     Some((failure, impact.point))
+}
+
+/// Fait passer une onde de choc sur un objet : il tient, ou ses morceaux partent avec l'onde.
+fn apply_blow(
+    world: &mut World,
+    physics: &mut Physics3d,
+    ruins: &mut Ruins,
+    limits: &DestructionSettings,
+    (target, by): (Entity, Option<Entity>),
+    blow: &Blow,
+) {
+    if world.get_entity(target).is_err() {
+        return;
+    }
+    let Some(frame) = Frame::of(world, target) else {
+        return;
+    };
+    let Some(resistance) = known_resistance(world, ruins, target) else {
+        return;
+    };
+    let direction = blow.direction.normalize_or_zero();
+    // De face, l'onde se réfléchit ; par la tranche, elle glisse le long de la plaque.
+    let facing = if resistance.is_plate() {
+        direction.dot(frame.axis()).abs()
+    } else {
+        1.0
+    };
+    let pressure = blow.pressure + (blow.reflected - blow.pressure) * facing * facing;
+    let pressure = f64::from(pressure * facing);
+    let impulse = pressure * f64::from(blow.duration);
+    let Some(failure) = resistance.blast(pressure, impulse) else {
+        return;
+    };
+    let local = frame.rotation.inverse() * (blow.point - frame.center);
+    let detached = shatter(
+        world,
+        physics,
+        ruins,
+        limits,
+        target,
+        (&resistance, &failure, local, None),
+    );
+    let speed = resistance.thrown(impulse) as f32;
+    report(
+        world,
+        ruins,
+        (target, by, "blast"),
+        (&failure, blow.point, speed, detached),
+    );
+    let Some(live) = ruins.live.get(&target) else {
+        return;
+    };
+    let push = direction * speed;
+    let bodies = &mut physics.rapier_mut().bodies;
+    for handle in live.bodies.iter().flatten() {
+        if let Some(body) = bodies.get_mut(*handle) {
+            let velocity = body.linvel() + rp::Vector::new(push.x, push.y, push.z);
+            body.set_linvel(velocity, true);
+        }
+    }
 }
 
 fn known_resistance(world: &World, ruins: &mut Ruins, target: Entity) -> Option<Resistance> {

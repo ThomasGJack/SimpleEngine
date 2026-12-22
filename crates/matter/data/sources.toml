@@ -192,6 +192,11 @@ title = "Paquet Python chemicals (Bell et al.) : tables du CRC Handbook, de Perr
 url = "https://github.com/CalebBell/chemicals"
 licence = "MIT"
 
+[source.nfpa-68]
+title = "NFPA 68, Standard on Explosion Protection by Deflagration Venting, annexe D ; ammoniac : Hayakawa et al., Fuel 159 (2015)"
+url = "https://www.nfpa.org/codes-and-standards/nfpa-68-standard-development/68"
+licence = "faits cités"
+
 [source.ittc-seawater]
 title = "ITTC 7.5-02-01-03 (2011) : propriétés de l'eau douce et de l'eau de mer, salinité 35,165 g/kg"
 url = "https://home.hvl.no/ansatte/gste/ftp/MarinLab_files/Litteratur/ITTC/ITTC-75-02-01-03_Freshwater_Seawater_properties.pdf"

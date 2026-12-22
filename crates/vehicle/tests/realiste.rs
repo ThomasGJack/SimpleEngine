@@ -286,3 +286,32 @@ fn damage_changes_the_driving() {
     let flat = drive([0.0; 4], 0b0001);
     assert!(flat.position.x.abs() > 1.0, "{}", flat.position.x);
 }
+
+/// Pneu crevé : il se vide peu à peu, la voiture tire de son côté et finit par éclater le pneu
+/// ou rouler sur la jante.
+#[test]
+fn a_puncture_slowly_changes_the_handling() {
+    let params = VehicleParams::RealCar(car("berline"));
+    let drive = |wheel: usize, hole: u8, ticks: u32| {
+        let ground = SimpleGround::flat();
+        let mut s = initial_state(&params, &ground, Vec2::ZERO, None, 0.0);
+        s.car.tyre_hole[wheel] = hole;
+        for _ in 0..ticks {
+            s = step(&params, &s, drive_input(1, 0, 0), &ground, TICK);
+        }
+        s
+    };
+    let new = drive(0, 0, 400);
+    assert_eq!(new.car.tyre_air, [1.0; 4]);
+    let left = drive(0, 60, 400);
+    let right = drive(1, 60, 400);
+    println!(
+        "droit : {} ; gauche : {} ; droite : {} ; air {:?}",
+        new.position.x, left.position.x, right.position.x, left.car.tyre_air
+    );
+    assert!(left.car.tyre_air[0] < 0.5 && left.car.tyre_air[1] == 1.0);
+    assert!(new.position.x.abs() < 0.5);
+    assert!(left.position.x < -2.0 && right.position.x > 2.0);
+    // Au début de la fuite, presque rien ne change.
+    assert!(drive(0, 60, 20).position.x.abs() < 0.2);
+}

@@ -273,6 +273,52 @@ impl Basin {
     }
 }
 
+/// Poids du liquide au-dessus d'un point.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LiquidDepth {
+    /// Liquide autour du point.
+    pub liquid: String,
+    /// Profondeur sous la surface (m).
+    pub depth: f32,
+    /// Pression due au liquide seul (Pa), sans l'air du dessus.
+    pub pressure: f64,
+    /// Hauteur de la surface (m).
+    pub surface: f32,
+}
+
+/// Pression du liquide en `point`, dans une cuve ou une étendue ; `None` : à l'air.
+pub fn liquid_depth(world: &mut World, point: Vec3) -> Option<LiquidDepth> {
+    let mut cache = world.remove_resource::<Cache>().unwrap_or_default();
+    cache.refresh(world);
+    let mut basins = Vec::new();
+    collect_basins(world, &mut cache, &mut basins, &mut LiquidReport::default());
+    world.insert_resource(cache);
+    let gravity = world
+        .get_resource::<Physics3dConfig>()
+        .map_or(se_physics::DEFAULT_GRAVITY_3D, |c| c.gravity)
+        .y
+        .abs();
+    let basin = basins.iter().find(|b| b.holds(point))?;
+    let mut around = None;
+    let mut pressure = 0.0;
+    let mut bottom = basin.bottom;
+    for (top, fluid) in &basin.layers {
+        let above = top - point.y.max(bottom);
+        if above > 0.0 {
+            around.get_or_insert_with(|| fluid.id.clone());
+            pressure += fluid.density * f64::from(above * gravity);
+        }
+        bottom = *top;
+    }
+    let surface = basin.layers.last()?.0;
+    Some(LiquidDepth {
+        liquid: around?,
+        depth: surface - point.y,
+        pressure,
+        surface,
+    })
+}
+
 /// Installe la simulation des liquides. À appeler juste avant
 /// `se_physics::add_physics3d_systems`, une fois les composants du jeu enregistrés.
 pub fn install_liquids(engine: &mut Engine) {

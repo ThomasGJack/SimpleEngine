@@ -22,15 +22,15 @@ pub mod tank;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Or, QueryState, With};
+use bevy_ecs::query::{Or, QueryState, With, Without};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::{EntityId, Signal, Signals};
 use se_core::{Engine, FixedStep};
 use se_ecs::{
-    Environment, Heat, HeatSource, HeatState, LiquidTank, RealMaterial, RoomAir, Spray, SprayAgent,
-    Transform3d,
+    Environment, Heat, HeatSource, HeatState, LiquidTank, RealMaterial, RoomAir, SmokeFire, Spray,
+    SprayAgent, Transform3d,
 };
 use se_liquid::LiquidReport;
 use se_matter::{AIR_OXYGEN, Library, STEFAN_BOLTZMANN, Thermal};
@@ -43,8 +43,11 @@ pub use authoring::{
 };
 pub use grid::{Block, Grid, Side, long_axis};
 
-use fire::{Emitter, hotter};
-use solid::{Around, Exposure, Input, Source};
+pub use fire::Emitter;
+pub use solid::Exposure;
+
+use fire::hotter;
+use solid::{Around, Input, Source};
 
 /// Les échanges entre objets sont refaits tous les ce nombre de pas.
 const EXCHANGE: u64 = 4;
@@ -214,6 +217,53 @@ impl Rooms {
             None => self.outside.wind,
         }
     }
+}
+
+/// Tout ce qui flambe dans la scène : les objets en feu, puis les feux posés seuls
+/// ([`SmokeFire`]). [`Emitter::heat`] donne ce que chacun envoie sur une face.
+#[must_use]
+pub fn flames(world: &mut World) -> Vec<Emitter> {
+    /// Part rayonnée par un feu courant.
+    const RADIANT_SHARE: f64 = 0.3;
+    /// Puissance d'un mètre carré de foyer (W/m²), pour un feu posé sans taille.
+    const PER_AREA: f64 = 5.0e5;
+    let mut burning = world.query::<(Entity, &Heat, &Transform3d)>();
+    let mut found: Vec<(Entity, Vec3, f32, f64)> = burning
+        .iter(world)
+        .filter(|(_, h, _)| h.burning())
+        .map(|(entity, h, t)| {
+            let base = t.translation + t.quat() * Vec3::from_array(h.seat);
+            let radius = (4.0 * h.extent[0] * h.extent[2] / std::f32::consts::PI)
+                .sqrt()
+                .max(0.02);
+            (entity, base, radius, f64::from(h.power))
+        })
+        .collect();
+    let mut alone = world.query_filtered::<(Entity, &SmokeFire, &Transform3d), Without<Heat>>();
+    found.extend(
+        alone
+            .iter(world)
+            .filter(|(_, f, _)| f.enabled && f.power > 0.0)
+            .map(|(entity, f, t)| {
+                let power = f64::from(f.power) * 1000.0;
+                let radius = f
+                    .radius
+                    .unwrap_or((power / PER_AREA / std::f64::consts::PI).sqrt() as f32);
+                (entity, t.translation, radius.max(0.02), power)
+            }),
+    );
+    if found.is_empty() {
+        return Vec::new();
+    }
+    found.sort_by_key(|f| f.0);
+    let rooms = Rooms::read(world);
+    found
+        .into_iter()
+        .map(|(entity, base, radius, power)| {
+            let wind = rooms.wind(base);
+            Emitter::fire(entity, base, radius, power, RADIANT_SHARE, wind)
+        })
+        .collect()
 }
 
 /// Vent moyen (m/s, axes X et Z) qui couche une flamme allumée en `point`.
@@ -462,8 +512,7 @@ pub fn heat_step(world: &mut World, any: &mut QueryState<(), AnyHeat>) {
 
 /// Sans `Heat`, plus d'état : annuler une commande éteint le feu et oublie les dégâts.
 fn forget(world: &mut World) {
-    let mut query =
-        world.query_filtered::<Entity, (With<HeatState>, bevy_ecs::query::Without<Heat>)>();
+    let mut query = world.query_filtered::<Entity, (With<HeatState>, Without<Heat>)>();
     let orphans: Vec<Entity> = query.iter(world).collect();
     for e in orphans {
         world.entity_mut(e).remove::<HeatState>();
@@ -472,10 +521,8 @@ fn forget(world: &mut World) {
 
 /// Un objet attend son premier calcul.
 fn needs_start(world: &mut World) -> bool {
-    let mut query = world.query_filtered::<(), (
-        Or<(With<Heat>, With<HeatSource>)>,
-        bevy_ecs::query::Without<HeatState>,
-    )>();
+    let mut query =
+        world.query_filtered::<(), (Or<(With<Heat>, With<HeatSource>)>, Without<HeatState>)>();
     query.iter(world).next().is_some()
 }
 
@@ -506,10 +553,7 @@ fn gather(
         Option<&Heat>,
         Option<&HeatSource>,
         Option<&HeatState>,
-    ), (
-        Or<(With<Heat>, With<HeatSource>)>,
-        bevy_ecs::query::Without<LiquidTank>,
-    )>();
+    ), (Or<(With<Heat>, With<HeatSource>)>, Without<LiquidTank>)>();
     let mut out = Vec::new();
     for (entity, id, material, t, collider, heat, source, state) in query.iter(world) {
         if !t.translation.is_finite() || !t.scale.is_finite() {

@@ -16,6 +16,8 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
+- [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
+- [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (8)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
@@ -207,6 +209,16 @@ Quelqu'un en tête de la file d'attente de l'entité (crowd.queue) vient d'être
 ```lua
 function on_served(self: EntityId, other: EntityId)
     log.info("au suivant !", other)
+end
+```
+
+### on_burst
+
+Le volume de gaz ou la charge de l'entité vient d'exploser ; kind : explosion, burst (la paroi cède) ou implosion ; energy en joules.
+
+```lua
+function on_burst(self: EntityId, kind: string, position: Vec3, energy: number)
+    log.info(kind, energy)
 end
 ```
 
@@ -883,6 +895,93 @@ Reflet selon l'angle (degrés) et couleur selon l'épaisseur (mètres) d'un liqu
 ```lua
 local eau = liquid.optics({ liquid = "eau", angles = { 0, 80 } })
 log.info("reflet de face", eau.reflectance_by_angle["0"])
+```
+
+## gas
+
+Gaz réels : pression, fuites, vérins, explosions.
+
+### gas.volume
+
+`gas.volume(args: {id: EntityId?, name: string?, kind: string?, position: {number}?, size: {number}?, shape: string?, gas: string?, mix: {{gas: string, share: number?, mass: number?}}?, add: {{gas: string, share: number?, mass: number?}}?, pressure: number?, mass: number?, temperature: number?, heating: number?, insulated: boolean?, shell: {material: string?, thickness_mm: number?}?, breakable: boolean?, movable: boolean?}): EntityId`
+
+Crée ou règle un volume de gaz réel : kind = "room", "tank", "balloon" ou "cabin" ; pression en bars au-dessus de l'air, température en °C.
+
+```lua
+local ballon = gas.volume({ kind = "balloon", gas = "hélium", position = { 0, 2, 0 } })
+log.info("il s'envole", ballon)
+```
+
+### gas.link
+
+`gas.link(args: {id: EntityId?, name: string?, from: EntityId?, to: EntityId?, position: {number}?, diameter: number?, length: number?, open: number?, one_way: boolean?, pump: {flow: number?, max_pressure: number?, on: boolean?}?}): EntityId`
+
+Relie deux volumes de gaz (trou, porte, tuyau, vanne, pompe) ; sans « to », le gaz fuit dans l'air autour.
+
+```lua
+local cuve = gas.volume({ kind = "tank" })
+local vanne = gas.link({ from = cuve, diameter = 0.01, open = 0 })
+gas.link({ id = vanne, open = 1 })
+```
+
+### gas.piston
+
+`gas.piston(args: {id: EntityId?, name: string?, position: {number}?, direction: {number}?, diameter: number?, rod: number?, stroke: number?, chamber: EntityId?, pressure: number?, flow: number?, drive: number?}): EntityId`
+
+Crée un vérin et renvoie sa tige, ou la commande : drive = 1 la sort, -1 la rentre, 0 l'arrête. « flow » (L/min) en fait un vérin hydraulique.
+
+```lua
+function on_start(self: EntityId)
+    local verin = gas.piston({ position = { 0, 0, 0 }, pressure = 6 })
+    timer.after(2, "rentrer", verin)
+end
+function rentrer(self: EntityId, verin: EntityId)
+    gas.piston({ id = verin, drive = -1 })
+end
+```
+
+### gas.ignite
+
+`gas.ignite(args: {id: EntityId}): EntityId`
+
+Allume une étincelle dans un volume ; erreur si le mélange ne peut pas brûler.
+
+```lua
+local piece = gas.volume({ mix = { { gas = "air", share = 90 }, { gas = "méthane", share = 10 } } })
+gas.ignite({ id = piece })
+```
+
+### gas.blast
+
+`gas.blast(args: {name: string?, position: {number}?, tnt: number?}): EntityId`
+
+Fait exploser une charge (kg de TNT) : onde de choc, objets projetés, boule de feu.
+
+```lua
+gas.blast({ position = { 0, 1, 0 }, tnt = 0.5 })
+```
+
+### gas.state
+
+`gas.state(args: {id: EntityId?}): {volumes: {any}, openings: {any}, pistons: {any}, blasts: {any}, problems: {string}}`
+
+Pressions, températures, débits, forces et explosions du dernier tick.
+
+```lua
+for _, volume in gas.state({}).volumes do
+    log.info(volume.id, volume.pressure_bars)
+end
+```
+
+### gas.pressure
+
+`gas.pressure(args: {point: {number}}): {point: {number}, absolute_bars: number, temperature_celsius: number, density: number, depth: number, liquid: string?, inside: EntityId?}`
+
+Pression en un point : altitude, profondeur sous l'eau ou intérieur d'un volume.
+
+```lua
+local plongeur = gas.pressure({ point = { 0, -30, 0 } })
+log.info(plongeur.absolute_bars)
 ```
 
 ## heat

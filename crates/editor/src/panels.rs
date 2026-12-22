@@ -25,6 +25,7 @@ mod collab;
 mod deploy;
 mod destruction;
 mod electric;
+mod gas;
 mod heat;
 mod layers;
 mod liquid;
@@ -500,7 +501,7 @@ fn entity_name(state: &mut EditorState, id: EntityId) -> String {
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-const ENGINE_COMPONENTS: [&str; 30] = [
+const ENGINE_COMPONENTS: [&str; 31] = [
     "Bolt",
     "Cable",
     "ElectricState",
@@ -513,6 +514,7 @@ const ENGINE_COMPONENTS: [&str; 30] = [
     "DialogueState",
     "DungeonInstance",
     "Emote",
+    "GasPiston",
     "Held",
     "Interaction",
     "Job",
@@ -558,6 +560,11 @@ fn default_component(name: &str) -> Value {
         "Crop" => json!({"kind": "blé", "growth": 0}),
         "Electric" => json!({"device": {"lamp": {"volts": 230, "watts": 10}}}),
         "Estate" => json!({"name": "Maison", "price": 1000}),
+        "GasBlast" => json!({"tnt": 1}),
+        "GasLink" => json!({"diameter": 0.1}),
+        "GasVolume" => {
+            json!({"size": [4, 2.5, 4], "shape": "box", "contents": [{"gas": "air", "mass": 48.2}]})
+        }
         "GrassField" => json!({"area": [20, 20]}),
         "Landmark" => json!({"kind": "mairie"}),
         "LifeObject" => json!({"activities": ["s'asseoir"]}),
@@ -1917,7 +1924,8 @@ impl Viewer<'_> {
                 let broken = (empty || is_3d) && self.destruction_create_ui(ui);
                 let wind = (empty || is_3d) && self.wind_create_ui(ui);
                 let electric = (empty || is_3d) && self.electric_create_ui(ui);
-                if liquid || broken || wind || electric || create.is_some() {
+                let gas = (empty || is_3d) && self.gas_create_ui(ui);
+                if liquid || broken || wind || electric || gas || create.is_some() {
                     ui.close();
                 }
             });
@@ -2175,6 +2183,7 @@ impl Viewer<'_> {
         ui.add_space(6.0);
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);
+        self.gas_ui(ui, id, entity);
         self.heat_ui(ui, id, entity);
         self.electric_ui(ui, id, entity);
         self.destruction_ui(ui, id, entity);

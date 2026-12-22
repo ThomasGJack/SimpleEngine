@@ -41,6 +41,10 @@ python3 -I tools/materials/import_fluids.py <dossier des sources>
 
 Une couleur choisie faute de mesure est marquée `estimated`.
 
+## Gaz sous pression (phase 156)
+
+`import_gas_state.py` construit `crates/matter/data/gas_state.toml` : point critique, chaleur molaire, combustion et limites d'explosivité de chaque gaz (paquets `CoolProp` et `chemicals`).
+
 ## Chaleur et feu (phase 154)
 
 `import_heat.py` construit `crates/matter/data/heat.toml` : des tables `[[heat]]`, chacune avec sa cible (`for`, un matériau ou un liquide) et ses grandeurs. Elles complètent les matériaux déjà connus sans remplacer une valeur existante.

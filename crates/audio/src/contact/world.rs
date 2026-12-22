@@ -448,6 +448,18 @@ pub fn collect_world_sounds(world: &mut World) {
         }
     }
     let tick = world.get_resource::<Tick>().map_or(0, |t| t.0);
+    // Les pas ont leur propre son : un personnage ne cogne pas le sol en marchant.
+    let walker = |e: Entity| {
+        world
+            .get::<Collider3d>(e)
+            .is_some_and(|c| c.layer == CollisionLayer::Character)
+            || world
+                .get::<Collider3d>(root_of(world, e))
+                .is_some_and(|c| c.layer == CollisionLayer::Character)
+    };
+    // Écartés avant le tri : une foule ne prend pas la place de la caisse qui tombe.
+    knocks.retain(|k| !k.between.iter().any(|e| walker(*e)));
+    rubs.retain(|r| !r.between.iter().any(|e| walker(*e)));
     // Les plus forts d'abord ; à égalité, l'ordre des entités : le même résultat partout.
     knocks.sort_by(|a, b| {
         (b.impulse * b.speed)
@@ -463,15 +475,6 @@ pub fn collect_world_sounds(world: &mut World) {
     rubs.truncate(MAX_RUBS);
     let Some(library) = library(world) else {
         return;
-    };
-    // Les pas ont leur propre son : un personnage ne cogne pas le sol en marchant.
-    let walker = |e: Entity| {
-        world
-            .get::<Collider3d>(e)
-            .is_some_and(|c| c.layer == CollisionLayer::Character)
-            || world
-                .get::<Collider3d>(root_of(world, e))
-                .is_some_and(|c| c.layer == CollisionLayer::Character)
     };
     let pair = |[a, b]: [Entity; 2], [i, j]: [u64; 2]| {
         Some([sounding_part(world, a, i)?, sounding_part(world, b, j)?])
@@ -489,9 +492,6 @@ pub fn collect_world_sounds(world: &mut World) {
     let last = world.get_resource::<WorldSounds>().map(|s| &s.last);
     let mut found = Vec::new();
     for k in &knocks {
-        if k.between.iter().any(|e| walker(*e)) {
-            continue;
-        }
         let Some(bodies) = pair(k.between, k.parts) else {
             continue;
         };
@@ -529,9 +529,6 @@ pub fn collect_world_sounds(world: &mut World) {
         .collect();
     let mut rubbing = Vec::new();
     for r in &rubs {
-        if r.between.iter().any(|e| walker(*e)) {
-            continue;
-        }
         let Some([(a, va), (b, vb)]) = pair(r.between, r.parts) else {
             continue;
         };

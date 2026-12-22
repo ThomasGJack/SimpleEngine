@@ -385,6 +385,17 @@ pub const API_EVENTS: &[ApiEvent] = &[
         example: "function on_served(self: EntityId, other: EntityId)\n    log.info(\"au suivant !\", other)\nend",
     },
     ApiEvent {
+        name: "on_burst",
+        params: &[
+            ("self", "EntityId"),
+            ("kind", "string"),
+            ("position", "Vec3"),
+            ("energy", "number"),
+        ],
+        doc: "Le volume de gaz ou la charge de l'entité vient d'exploser ; kind : explosion, burst (la paroi cède) ou implosion ; energy en joules.",
+        example: "function on_burst(self: EntityId, kind: string, position: Vec3, energy: number)\n    log.info(kind, energy)\nend",
+    },
+    ApiEvent {
         name: "on_see",
         params: &[("self", "EntityId"), ("other", "EntityId?")],
         doc: "L'entité, qui porte des sens (composant Senses), vient de repérer quelqu'un.",
@@ -1190,6 +1201,7 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "liquid",
         "Liquides réels : cuves, lacs, flottaison, reflets",
     ),
+    ("gas", "Gaz réels : pression, fuites, vérins, explosions"),
     ("heat", "Chaleur et feu : allumer, éteindre, mesurer"),
     (
         "electric",
