@@ -395,12 +395,12 @@ impl PhysicsPipeline {
         if !removed_colliders.is_empty()
             || modified_colliders.iter().any(|h| {
                 colliders.get(*h).is_some_and(|co| {
-                    co.changes
-                        .intersects(ColliderChanges::PARENT | ColliderChanges::PARENT_EFFECTIVE_DOMINANCE)
-                        || co
-                            .parent
-                            .and_then(|p| bodies.get(p.handle))
-                            .is_none_or(|rb| rb.is_fixed())
+                    co.changes.intersects(
+                        ColliderChanges::PARENT | ColliderChanges::PARENT_EFFECTIVE_DOMINANCE,
+                    ) || co
+                        .parent
+                        .and_then(|p| bodies.get(p.handle))
+                        .is_none_or(|rb| rb.is_fixed())
                 })
             })
         {

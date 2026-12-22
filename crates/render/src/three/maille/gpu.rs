@@ -1163,6 +1163,17 @@ impl MailleRenderer {
         self.active = true;
     }
 
+    /// Phase 113 : l'origine de l'image s'est déplacée de `delta`.
+    pub(crate) fn move_origin(&mut self, delta: glam::DVec3) {
+        let moved = glam::DMat4::from_translation(delta);
+        self.frame_view_proj = (self.frame_view_proj.as_dmat4() * moved).as_mat4();
+        for model in self.models.iter_mut().map(|(_, m)| m) {
+            if let Some((from, _)) = model.streamed_from.as_mut() {
+                *from -= delta.as_vec3();
+            }
+        }
+    }
+
     /// La pyramide ne sert plus : modèles changés, ou image suivante vue d'ailleurs (VR, écran partagé).
     pub(crate) fn invalidate_hzb(&mut self) {
         if let Some(hzb) = &mut self.hzb {

@@ -4,9 +4,9 @@
 //! dessous (pont, balcon) est ignoré. Un mur plus mince qu'une case ferme l'arête qu'il coupe.
 
 use glam::Vec3;
+use se_physics::convert::{from_v, single, v};
 use se_physics::rapier3d::parry::query::Ray;
 use se_physics::rapier3d::parry::shape::ShapeType;
-use se_physics::rapier3d::prelude as rp;
 use se_physics::{CollisionLayer, Scenery3d};
 
 use super::grid::FlowGrid;
@@ -27,8 +27,8 @@ impl Bounds {
     pub fn of(s: &Scenery3d) -> Self {
         let b = s.shape.compute_aabb(&s.pose);
         Self {
-            min: Vec3::new(b.mins.x, b.mins.y, b.mins.z),
-            max: Vec3::new(b.maxs.x, b.maxs.y, b.maxs.z),
+            min: from_v(b.mins),
+            max: from_v(b.maxs),
         }
     }
 
@@ -55,13 +55,11 @@ struct Piece<'a> {
 
 impl Piece<'_> {
     fn cast(&self, from: Vec3, dir: Vec3, length: f32) -> Option<f32> {
-        let ray = Ray::new(
-            rp::Vector::new(from.x, from.y, from.z),
-            rp::Vector::new(dir.x, dir.y, dir.z),
-        );
+        let ray = Ray::new(v(from), v(dir));
         self.scenery
             .shape
-            .cast_ray(&self.scenery.pose, &ray, length, true)
+            .cast_ray(&self.scenery.pose, &ray, length.into(), true)
+            .map(single)
     }
 
     /// Bas et haut de l'objet à la verticale d'un point.

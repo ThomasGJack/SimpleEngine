@@ -3,7 +3,7 @@
 publish = false
 edition = "2024"
 rust-version = "1.86"
-name = "rapier3d"
+name = "rapier3d-f64"
 version = "0.36.1"
 authors = ["Sébastien Crozet <sebcrozet@dimforge.com>"]
 build = false
@@ -46,7 +46,7 @@ status = "actively-developed"
 [features]
 alloc = [
     "nalgebra/alloc",
-    "parry3d/alloc",
+    "parry3d-f64/alloc",
     "serde?/alloc",
 ]
 block-solver = []
@@ -55,51 +55,49 @@ debug-disable-legitimate-fe-exceptions = []
 debug-render = []
 default = [
     "dim3",
-    "f32",
+    "f64",
     "std",
 ]
 dev-remove-slow-accessors = []
 dim3 = []
 enhanced-determinism = [
     "simba/libm_force",
-    "parry3d/enhanced-determinism",
+    "parry3d-f64/enhanced-determinism",
 ]
-f32 = []
+f64 = []
 fem = []
 parallel = [
     "dep:rayon",
     "std",
-    "parry3d/parallel",
+    "parry3d-f64/parallel",
 ]
 profiler = ["dep:web-time"]
 serde-serialize = [
     "arrayvec/serde",
     "nalgebra/serde-serialize",
-    "parry3d/serde-serialize",
+    "parry3d-f64/serde-serialize",
     "dep:serde",
     "std",
 ]
-simd8 = ["parry3d/simd8"]
 solver-bounds-checks = []
 std = [
     "alloc",
-    "parry3d/std",
+    "parry3d-f64/std",
     "nalgebra/std",
     "simba/std",
     "num-traits/std",
     "approx/std",
     "thiserror/std",
-    "wide/std",
     "serde?/std",
 ]
 unsync-callbacks = []
 
 [lib]
-name = "rapier3d"
+name = "rapier3d_f64"
 path = "../src/lib.rs"
 required-features = [
     "dim3",
-    "f32",
+    "f64",
 ]
 
 [dependencies.approx]
@@ -129,7 +127,7 @@ version = "0.4"
 version = "0.2"
 default-features = false
 
-[dependencies.parry3d]
+[dependencies.parry3d-f64]
 version = "0.31.1"
 features = ["required-features"]
 default-features = false
@@ -155,6 +153,10 @@ default-features = false
 [dependencies.static_assertions]
 version = "1"
 
+[dependencies.wide]
+version = "1"
+default-features = false
+
 [dependencies.thiserror]
 version = "2"
 default-features = false
@@ -162,10 +164,6 @@ default-features = false
 [dependencies.web-time]
 version = "1.1"
 optional = true
-
-[dependencies.wide]
-version = "1"
-default-features = false
 
 [target.'cfg(not(target_arch = "spirv"))'.dependencies.glamx]
 version = "0.3.1"
@@ -184,6 +182,6 @@ needless_lifetimes = "allow"
 level = "warn"
 priority = 0
 check-cfg = [
-    'cfg(feature, values("dim2", "f64", "std", "alloc", "bytemuck"))',
+    'cfg(feature, values("dim2", "f32", "simd8", "std", "alloc", "bytemuck"))',
     'cfg(target_arch, values("spirv"))',
 ]

@@ -7,11 +7,11 @@ use std::sync::Arc;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
-use glam::{IVec3, Vec2, Vec3};
+use glam::{DVec3, IVec3, Vec2, Vec3};
 use se_liquid::{Droplet, LiquidDrops};
 use se_render::{FlowMesh, FlowVertex, fold_normal};
 
-use crate::flow_view::FlowPicture;
+use crate::flow_view::{FlowPicture, move_by};
 
 /// Portée d'une goutte sur la trame, et rayon de sa peau, en côtés de cube de même volume.
 const REACH: f32 = 1.6;
@@ -260,6 +260,8 @@ fn on_skin(at: Vec3, local: Vec3, nodes: &[Node; 8], step: f32) -> Vec3 {
 
 struct Kept {
     revision: u32,
+    /// Origine de l'image pour laquelle les peaux sont faites (phase 113).
+    origin: DVec3,
     meshes: Vec<Arc<FlowMesh>>,
     seen: bool,
 }
@@ -269,7 +271,8 @@ struct Kept {
 struct Skins(HashMap<Entity, Kept>);
 
 /// Gouttes de la scène. `alpha` : avancée de l'image entre les deux derniers ticks.
-pub(crate) fn pictures(world: &mut World, alpha: f32) -> Vec<FlowPicture> {
+/// Les positions partent de `origin`.
+pub(crate) fn pictures(world: &mut World, origin: DVec3, alpha: f32) -> Vec<FlowPicture> {
     let mut query = world.query::<(Entity, &LiquidDrops)>();
     let any = query.iter(world).any(|(_, d)| !d.drops.is_empty());
     let mut skins = world.remove_resource::<Skins>().unwrap_or_default();
@@ -289,20 +292,29 @@ pub(crate) fn pictures(world: &mut World, alpha: f32) -> Vec<FlowPicture> {
         }
         let kept = skins.0.entry(entity).or_insert_with(|| Kept {
             revision: blob.revision().wrapping_sub(1),
+            origin,
             meshes: Vec::new(),
             seen: true,
         });
         kept.seen = true;
         if kept.revision != blob.revision() {
             kept.meshes = skin(&blob.drops);
+            kept.origin = DVec3::ZERO;
         }
+        let shift = (kept.origin - origin).as_vec3();
+        if shift != Vec3::ZERO {
+            for mesh in &mut kept.meshes {
+                move_by(mesh, shift);
+            }
+        }
+        kept.origin = origin;
         kept.revision = blob.revision();
         let asleep = blob.is_asleep();
         out.push(FlowPicture {
             liquid: blob.liquid.clone(),
             drops: true,
             meshes: kept.meshes.clone(),
-            center: blob.drops[0].at,
+            center: (blob.drops[0].at.as_dvec3() - origin).as_vec3(),
             size: Vec2::ONE,
             lag: if asleep {
                 0.0

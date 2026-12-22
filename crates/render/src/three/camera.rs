@@ -50,6 +50,16 @@ impl Camera3d {
         }
     }
 
+    /// Même caméra, déplacée de `offset`.
+    #[must_use]
+    pub fn moved(self, offset: Vec3) -> Self {
+        Self {
+            position: self.position + offset,
+            target: self.target + offset,
+            ..self
+        }
+    }
+
     /// Matrice vue (monde → caméra). Si la caméra regarde exactement selon `up`, un autre
     /// axe est utilisé pour éviter une matrice dégénérée.
     #[must_use]

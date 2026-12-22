@@ -286,7 +286,9 @@ fn gerstner(p: vec2<f32>, time: f32, normal: ptr<function, vec3<f32>>) -> vec3<f
         let speed = sqrt(9.81 / k);
         let amp = liquid.flow.z * strength * wavelength / 38.0 * 0.5;
         let steep = 0.55 / (k * amp * 4.0 + 0.001);
-        let phase = k * (dot(d, p) - speed * time);
+        // Loin du centre du monde : place de l'origine de l'image dans la vague (phase 113).
+        let far = fract(dot(d, nature.origin.xz) / wavelength) * wavelength;
+        let phase = k * (dot(d, p) + far - speed * time);
         let c = cos(phase);
         let s = sin(phase);
         let q = min(steep, 1.0) * amp;
@@ -371,8 +373,11 @@ fn drifting(p: vec2<f32>, flow: vec2<f32>, time: f32, scale: f32) -> f32 {
     let b = fract(time / period + 0.5);
     let pa = p - flow * (a - 0.5) * period;
     let pb = p - flow * (b - 0.5) * period + vec2<f32>(37.3, 11.9);
-    let ha = fbm(vec3<f32>(pa.x, time * 0.6, pa.y) * scale);
-    let hb = fbm(vec3<f32>(pb.x, time * 0.6, pb.y) * scale);
+    // Le motif tient au monde, pas à l'origine de l'image (phase 113).
+    let far = nature.origin.xyz * scale;
+    let base = floor(far);
+    let ha = fbm_from(vec3<f32>(pa.x, time * 0.6, pa.y) * scale + (far - base), base);
+    let hb = fbm_from(vec3<f32>(pb.x, time * 0.6, pb.y) * scale + (far - base), base);
     return mix(ha, hb, abs(2.0 * a - 1.0));
 }
 
@@ -416,11 +421,13 @@ fn fs_water(in: WaterOut) -> LiquidOut {
         }
     } else if calm > 0.0 {
         let flow = liquid.flow.xy * time;
-        let q = vec3<f32>(in.world.x - flow.x, time * 0.6, in.world.z - flow.y) * 0.9;
+        let far = nature.origin.xyz * 0.9;
+        let base = floor(far);
+        let q = vec3<f32>(in.world.x - flow.x, time * 0.6, in.world.z - flow.y) * 0.9 + (far - base);
         let e = 0.15;
-        let h0 = fbm(q);
-        let hx = fbm(q + vec3<f32>(e, 0.0, 0.0));
-        let hz = fbm(q + vec3<f32>(0.0, 0.0, e));
+        let h0 = fbm_from(q, base);
+        let hx = fbm_from(q + vec3<f32>(e, 0.0, 0.0), base);
+        let hz = fbm_from(q + vec3<f32>(0.0, 0.0, e), base);
         let ripple = 0.35 + 0.25 * clamp(length(nature.wind.xy) / 8.0, 0.0, 1.0);
         n = normalize(n + vec3<f32>(h0 - hx, 0.0, h0 - hz) * ripple * 1.3 * calm);
     }

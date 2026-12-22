@@ -20,7 +20,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Or, With};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
-use glam::{EulerRot, Mat3, Mat4, Quat, Vec3};
+use glam::{DVec3, EulerRot, Mat3, Mat4, Quat, Vec3};
 use se_command::EntityId;
 use se_core::{FixedStep, PreviousTransform3d, SceneOrder};
 use se_ecs::{BoneSocket, HandTarget, LookAt, Model3d, Parent, Reach, Transform3d};
@@ -261,12 +261,18 @@ fn yaw_pitch(dir: Vec3) -> (f32, f32) {
 }
 
 /// But d'une main dans le monde : point et direction sortante de la surface.
-fn hand_goal(world: &World, hand: &HandState, alpha: Option<f32>) -> Option<(Vec3, Option<Vec3>)> {
+fn hand_goal(
+    world: &World,
+    hand: &HandState,
+    alpha: Option<f32>,
+    origin: DVec3,
+) -> Option<(Vec3, Option<Vec3>)> {
     let target = hand.target?;
     if target.target.is_none() {
-        return Some((target.point, target.normal.and_then(Vec3::try_normalize)));
+        let point = (target.point.as_dvec3() - origin).as_vec3();
+        return Some((point, target.normal.and_then(Vec3::try_normalize)));
     }
-    let t = shown_transform(world, hand.entity?, alpha)?;
+    let t = shown_transform(world, hand.entity?, alpha)?.seen_from(origin);
     Some((
         t.matrix().transform_point3(target.point),
         target.normal.and_then(|n| (t.quat() * n).try_normalize()),
@@ -274,12 +280,12 @@ fn hand_goal(world: &World, hand: &HandState, alpha: Option<f32>) -> Option<(Vec
 }
 
 /// Point que regarde `look`.
-fn gaze_goal(world: &World, look: &LookAt, target: Option<Entity>) -> Option<Vec3> {
+fn gaze_goal(world: &World, look: &LookAt, target: Option<Entity>, origin: DVec3) -> Option<Vec3> {
     if look.target.is_none() {
-        return look.point;
+        return look.point.map(|p| (p.as_dvec3() - origin).as_vec3());
     }
     let target = target?;
-    let t = world.get::<Transform3d>(target)?;
+    let t = world.get::<Transform3d>(target)?.seen_from(origin);
     if let Some(offset) = look.point {
         return Some(t.matrix().transform_point3(offset));
     }
@@ -383,9 +389,7 @@ fn advance_body(
         return;
     };
     let rig = Rig::new(&skeleton);
-    let root = e
-        .get::<Transform3d>()
-        .map_or(Mat4::IDENTITY, Transform3d::matrix);
+    let (origin, root) = crate::system::frame_of(world, entity);
     let globals = base_pose(assets, &model.model, &skeleton, &e, 0.0).globals(&skeleton, root);
     let inverse = root.inverse();
     let forward = root.transform_vector3(Vec3::NEG_Z).normalize_or_zero();
@@ -395,13 +399,14 @@ fn advance_body(
         .is_some_and(crate::ActiveRagdoll::drives_pose);
 
     for (i, hand) in state.hands.iter_mut().enumerate() {
-        let before = hand_goal(world, hand, None).map(|g| g.0);
+        let before = hand_goal(world, hand, None, origin).map(|g| g.0);
         if let Some(target) = wanted[i] {
             let changed = hand.target != Some(target) || hand.entity != targets[i];
             hand.target = Some(target);
             hand.entity = targets[i];
             if changed && hand.weight.value > 0.05 {
-                if let (Some(old), Some((new, _))) = (before, hand_goal(world, hand, None)) {
+                if let (Some(old), Some((new, _))) = (before, hand_goal(world, hand, None, origin))
+                {
                     let jump = inverse.transform_vector3(old - new);
                     for (axis, spring) in hand.slide.iter_mut().enumerate() {
                         spring.value += jump[axis];
@@ -415,7 +420,7 @@ fn advance_body(
             && !limp
             && rig.arms[i].is_some_and(|arm| {
                 let (Some((goal, _)), Some(shoulder)) = (
-                    hand_goal(world, hand, None),
+                    hand_goal(world, hand, None, origin),
                     globals.get(arm.chain[0]).map(position),
                 ) else {
                     return false;
@@ -440,7 +445,7 @@ fn advance_body(
         .head
         .and_then(|h| globals.get(h))
         .map(|m| position(m) + Vec3::Y * EYES);
-    let goal = look.and_then(|l| Some((l.weight, gaze_goal(world, &l, watched)?)));
+    let goal = look.and_then(|l| Some((l.weight, gaze_goal(world, &l, watched, origin)?)));
     let mut weight = 0.0;
     if let (Some(head), Some((force, goal)), false) = (head, goal, limp)
         && let Some(dir) = inverse.transform_vector3(goal - head).try_normalize()
@@ -479,7 +484,7 @@ pub(crate) fn apply_body(
     state: &BodyState,
     skeleton: &Skeleton,
     pose: &mut LocalPose,
-    root: Mat4,
+    (origin, root): (DVec3, Mat4),
     extra: f32,
     alpha: Option<f32>,
 ) {
@@ -499,7 +504,7 @@ pub(crate) fn apply_body(
         for (hand, arm) in state.hands.iter().zip(rig.arms) {
             let weight = hand.weight.after(HAND_OMEGA, extra).value.clamp(0.0, 1.0);
             let (true, Some(arm), Some((goal, _))) =
-                (weight > 1e-3, arm, hand_goal(world, hand, alpha))
+                (weight > 1e-3, arm, hand_goal(world, hand, alpha, origin))
             else {
                 continue;
             };
@@ -540,7 +545,7 @@ pub(crate) fn apply_body(
     for (hand, arm) in state.hands.iter().zip(rig.arms) {
         let weight = hand.weight.after(HAND_OMEGA, extra).value.clamp(0.0, 1.0);
         let (true, Some(arm), Some((goal, normal))) =
-            (weight > 1e-3, arm, hand_goal(world, hand, alpha))
+            (weight > 1e-3, arm, hand_goal(world, hand, alpha, origin))
         else {
             continue;
         };
@@ -681,7 +686,7 @@ fn socket_frame(
     entity: Entity,
     bone: &str,
     extra: f32,
-    root: Option<Mat4>,
+    root: Option<Transform3d>,
 ) -> Option<Transform3d> {
     let pose = evaluate_entity(world, entity, extra, root)?;
     let (at, axes) = Rig::new(&pose.skeleton).socket(&pose.skeleton, &pose.globals, bone)?;
@@ -690,7 +695,7 @@ fn socket_frame(
     Some(Transform3d {
         translation: pose.root.inverse().transform_point3(at),
         rotation: Vec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees()),
-        scale: Vec3::ONE,
+        ..Transform3d::IDENTITY
     })
 }
 
@@ -764,13 +769,8 @@ pub fn held_transforms(world: &mut World, alpha: f32) -> HashMap<Entity, Transfo
         let Some(root) = shown_transform(world, parent, Some(alpha)) else {
             continue;
         };
-        let Some(frame) = socket_frame(
-            world,
-            parent,
-            &socket.bone,
-            alpha * step,
-            Some(root.matrix()),
-        ) else {
+        let Some(frame) = socket_frame(world, parent, &socket.bone, alpha * step, Some(root))
+        else {
             continue;
         };
         let hand = se_ecs::LocalTransform::D3(root).compose(&se_ecs::LocalTransform::D3(frame));
@@ -809,14 +809,14 @@ pub fn body_report(world: &World, entity: Entity) -> Option<serde_json::Value> {
     let rig = Rig::new(&pose.skeleton);
     let hand = |i: usize, name: &str| {
         let s = &state.hands[i];
-        let goal = hand_goal(world, s, None)?.0;
+        let goal = hand_goal(world, s, None, pose.origin)?.0;
         let palm = rig.socket(&pose.skeleton, &pose.globals, name)?.0;
         Some(serde_json::json!({
             "weight": s.weight.value,
             "touching": s.weight.value > 0.95 && palm.distance(goal) < 0.05,
             "distance_m": palm.distance(goal),
-            "goal": goal.to_array(),
-            "palm": palm.to_array(),
+            "goal": (pose.origin + goal.as_dvec3()).to_array(),
+            "palm": (pose.origin + palm.as_dvec3()).to_array(),
         }))
     };
     Some(serde_json::json!({
@@ -851,11 +851,11 @@ pub fn anatomy_report(world: &World, entity: Entity) -> Option<serde_json::Value
         .collect();
     let worst = joints.iter().map(|j| j.excess()).fold(0.0, f32::max);
     Some(serde_json::json!({
-        "mass_center": center.to_array(),
+        "mass_center": (pose.origin + center.as_dvec3()).to_array(),
         "joints": joints.len(),
         "worst_excess_deg": worst,
         "over_limit": over,
-        "in_scenery": bones_in_scenery(world, entity, skeleton, globals),
+        "in_scenery": bones_in_scenery(world, entity, skeleton, (pose.origin, globals)),
     }))
 }
 
@@ -864,12 +864,14 @@ fn bones_in_scenery(
     world: &World,
     entity: Entity,
     skeleton: &Skeleton,
-    globals: &[Mat4],
+    (origin, globals): (DVec3, &[Mat4]),
 ) -> Vec<String> {
     let Some(physics) = world.get_resource::<Physics3d>() else {
         return Vec::new();
     };
-    let filter = QueryFilter3d::solid_ground().excluding(entity);
+    let filter = QueryFilter3d::solid_ground()
+        .excluding(entity)
+        .measured_from(origin);
     let probe = ColliderShape3d::Sphere { radius: 0.005 };
     let known = |i: usize| crate::joints::part_of(&skeleton.nodes[i].name).is_some();
     let mut found = Vec::new();

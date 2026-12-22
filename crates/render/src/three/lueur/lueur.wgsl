@@ -474,13 +474,20 @@ fn relocate(@builtin(global_invocation_id) id: vec3<u32>) {
         if dot(grad, grad) < 1e-10 {
             break;
         }
-        pos += normalize(grad) * (want - d);
+        // À égale distance de deux surfaces, la pente est presque nulle : la sonde y reste, au lieu
+        // de partir d'un côté ou de l'autre selon l'arrondi de la carte.
+        pos += grad / max(length(grad), h) * (want - d);
         let off = pos - center;
         let len = length(off);
         if len > 0.45 * spacing {
             pos = center + off / len * 0.45 * spacing;
         }
     }
+    // Place arrondie au quart de voxel : les cartes graphiques ne filtrent pas le champ avec la même
+    // finesse, et une sonde décalée d'un rien voit d'autres voxels. Le petit décalage évite les
+    // égalités, fréquentes dans une scène aux cotes rondes.
+    let cell = voxel * 0.25;
+    pos = center + round((pos - center) / cell + vec3<f32>(0.03)) * cell;
     let alive = lueur_distance(pos).x > voxel * lueur.misc.y * 2.0;
     probes_rw[index] = ProbeState(
         vec4<f32>(pos - center, select(0.0, 1.0, alive)),

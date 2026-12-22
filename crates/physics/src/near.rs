@@ -3,10 +3,10 @@
 //! monde physique.
 
 use bevy_ecs::entity::Entity;
-use glam::{Quat, Vec3};
+use glam::{DVec3, Quat, Vec3};
 use rapier3d::prelude as rp;
 
-use crate::physics3d::{Physics3d, from_v, pose_of, v};
+use crate::physics3d::{Physics3d, from_exact, from_q, from_v, pose_at, single, v};
 use crate::query3d::{QueryFilter3d, owner};
 
 /// Un solide relevé par [`Physics3d::solids_near`].
@@ -19,7 +19,7 @@ pub struct NearSolid {
     /// `true` : décor immobile.
     pub fixed: bool,
     shape: rp::SharedShape,
-    at: Vec3,
+    at: DVec3,
     turn: Quat,
     /// Centre de rotation, vitesse et rotation (rad/s).
     pivot: Vec3,
@@ -45,11 +45,13 @@ impl NearSolid {
     /// Pose `back` secondes avant la fin du tick, d'après la vitesse du corps.
     fn pose(&self, back: f32) -> rp::Pose {
         if back == 0.0 || (self.velocity == Vec3::ZERO && self.spin == Vec3::ZERO) {
-            return pose_of(self.at, self.turn);
+            return pose_at(self.at, self.turn);
         }
         let turned = Quat::from_scaled_axis(self.spin * -back);
-        let at = self.pivot + turned * (self.at - self.pivot) - self.velocity * back;
-        pose_of(at, turned * self.turn)
+        let at = self.pivot.as_dvec3()
+            + (turned * (self.at - self.pivot.as_dvec3()).as_vec3() - self.velocity * back)
+                .as_dvec3();
+        pose_at(at, turned * self.turn)
     }
 
     /// `true` si une sphère de rayon `reach` autour de `p` peut toucher le solide.
@@ -91,7 +93,7 @@ impl NearSolid {
             .cast_ray_and_get_normal(&self.pose(back), &ray, 1.0, false)?;
         let normal = from_v(hit.normal);
         // Sortir d'un solide n'est pas un choc.
-        (normal.dot(to - from) < 0.0).then_some((hit.time_of_impact, normal))
+        (normal.dot(to - from) < 0.0).then_some((single(hit.time_of_impact), normal))
     }
 
     /// Dit si le solide a bougé depuis un autre relevé.
@@ -132,7 +134,7 @@ impl Physics3d {
                     let fixed = body.is_none_or(|b| b.is_fixed());
                     let (entity, dynamic) = (owner(collider), body.is_some_and(|b| b.is_dynamic()));
                     parts.into_iter().map(move |(pose, shape)| {
-                        let (at, turn) = crate::physics3d::place_of(&pose);
+                        let (at, turn) = (from_exact(pose.translation), from_q(pose.rotation));
                         let bounds = shape.compute_aabb(&pose);
                         let solid = NearSolid {
                             entity,

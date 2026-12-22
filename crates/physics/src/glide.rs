@@ -10,15 +10,12 @@ use glam::Vec3;
 use rapier3d::prelude as rp;
 
 use crate::Physics3d;
+use crate::physics3d::{from_v, single, v};
 
 /// Rayon d'un personnage debout (m).
 const BODY_RADIUS: f32 = 0.3;
 /// Hauteurs sondées au-dessus des pieds (m) : au-dessus d'une marche, et la poitrine.
 const PROBES: [f32; 2] = [0.45, 1.2];
-
-fn vector(p: Vec3) -> rp::Vector {
-    rp::Vector::new(p.x, p.y, p.z)
-}
 
 /// Arrivée de `entity` partie de `from` vers `to` : elle s'arrête devant les murs et les
 /// autres personnages, et glisse le long. La hauteur demandée est gardée. Sans monde
@@ -77,15 +74,16 @@ fn nearest(
     for height in PROBES {
         for shift in [Vec3::ZERO, side, -side] {
             let origin = feet + Vec3::Y * height + shift;
-            let ray = rp::Ray::new(vector(origin), vector(dir));
-            if let Some((_, hit)) = rapier.cast_ray_and_get_normal(&ray, reach, true, filter) {
+            let ray = rp::Ray::new(v(origin), v(dir));
+            if let Some((_, hit)) = rapier.cast_ray_and_get_normal(&ray, reach.into(), true, filter)
+            {
                 // Déjà dans un autre corps (deux personnages collés) : on peut en sortir.
                 if hit.time_of_impact <= 0.0 {
                     continue;
                 }
-                if best.is_none_or(|(d, _)| hit.time_of_impact < d) {
+                if best.is_none_or(|(d, _)| single(hit.time_of_impact) < d) {
                     let n = hit.normal;
-                    best = Some((hit.time_of_impact, Vec3::new(n.x, n.y, n.z)));
+                    best = Some((single(hit.time_of_impact), from_v(n)));
                 }
             }
         }
@@ -105,10 +103,10 @@ pub fn clear_between(world: &World, a: Vec3, b: Vec3) -> bool {
         return true;
     }
     let filter = rp::QueryFilter::only_fixed().exclude_sensors();
-    let ray = rp::Ray::new(vector(a), vector(line / length));
+    let ray = rp::Ray::new(v(a), v(line / length));
     physics
         .rapier()
-        .cast_ray_and_get_normal(&ray, length, true, filter)
+        .cast_ray_and_get_normal(&ray, length.into(), true, filter)
         .is_none()
 }
 
