@@ -15,6 +15,9 @@ mod anim;
 mod asset_links;
 mod assetpipe;
 mod audio;
+mod audio_space;
+mod body;
+mod bounds;
 mod brain;
 mod brain_live;
 mod brain_train;
@@ -35,6 +38,7 @@ mod dispatch;
 mod editing;
 mod environment;
 mod figure;
+mod fire;
 mod flow_tools;
 mod game_data;
 mod gamegen;
@@ -83,9 +87,11 @@ mod vehicle;
 mod world;
 
 pub use asset_links::plan_command;
+pub use assetpipe::prefab_commands;
+pub use bounds::check_bounds;
 pub use bridge::{McpRequest, ToolContent, ToolReply};
 pub use build::{
-    BuildJobs, BuiltGame, build_running, last_build, last_build_output, start_build,
+    BuildJobs, BuildRuntime, BuiltGame, build_running, last_build, last_build_output, start_build,
     start_web_build,
 };
 pub use catalog::{AppTools, DOMAINS, Domain, all_tools, domain_coverage, tool_group};

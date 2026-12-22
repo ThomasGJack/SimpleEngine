@@ -168,7 +168,7 @@ fn extension(path: &str) -> String {
 
 /// Extensions d'assets connues (pour repérer les références cassées).
 const ASSET_EXTENSIONS: &[&str] = &[
-    "png", "ktx2", "ogg", "wav", "glb", "sescene", "seprefab", "seanim", "sesprite", "luau",
+    "png", "hdr", "ktx2", "ogg", "wav", "glb", "sescene", "seprefab", "seanim", "sesprite", "luau",
     "json", "toml", "seres", "seserver", "ttf",
 ];
 

@@ -15,7 +15,7 @@ use se_ecs::Name;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::economy::{Wallet, add_coins, note_created, note_destroyed};
+use crate::economy::{MAX_COINS, Wallet, add_coins, note_destroyed, reward_coins};
 use crate::inventory::{ItemStack, data, give, inventory};
 use crate::service::{Args, ServiceDef, opt, req};
 use crate::tx::{GameComponent, Tx, staged};
@@ -320,6 +320,7 @@ fn s_party_join(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
         )));
     }
     let mut p = tx.require::<Party>(pid, "party.create")?;
+    prune_party(tx, &mut p);
     let max = if p.raid { RAID_MAX } else { PARTY_MAX };
     if p.members.len() >= max {
         return Err(GameplayError::refused(format!(
@@ -374,6 +375,17 @@ fn s_party_get(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
     Ok(serde_json::to_value(p).unwrap_or(Value::Null))
 }
 
+/// Retire du groupe les membres dont l'entité n'existe plus (joueurs déconnectés) : ils ne
+/// gardent pas une place et n'empêchent pas d'entrer en donjon. Le chef parti est remplacé.
+fn prune_party(tx: &mut Tx<'_>, p: &mut Party) {
+    p.members.retain(|m| tx.exists(EntityId(*m)));
+    if !p.members.contains(&p.leader)
+        && let Some(first) = p.members.first()
+    {
+        p.leader = *first;
+    }
+}
+
 // --- Donjons -----------------------------------------------------------------------------
 
 fn spawn_stage(tx: &mut Tx<'_>, iid: EntityId, inst: &mut DungeonInstance) -> GameResult<()> {
@@ -418,7 +430,12 @@ fn s_enter(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
             "le donjon « {dungeon} » n'a aucune rencontre"
         )));
     }
-    let p = tx.require::<Party>(pid, "party.create")?;
+    let mut p = tx.require::<Party>(pid, "party.create")?;
+    let known = p.members.len();
+    prune_party(tx, &mut p);
+    if p.members.len() != known {
+        tx.set(pid, p.clone())?;
+    }
     let n = p.members.len() as u32;
     if n < def.min_party || n > def.max_party {
         return Err(GameplayError::refused(format!(
@@ -515,8 +532,9 @@ fn s_attack(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
     if let Some(md) = data.monsters.get(&kind)
         && !md.drops.is_empty()
     {
-        let winner = EntityId(inst.members[inst.rng.below(inst.members.len() as u64) as usize]);
-        if tx.get::<crate::Inventory>(winner)?.is_some() && give(tx, winner, &md.drops).is_ok() {
+        let draw = inst.rng.below(inst.members.len() as u64) as usize;
+        let winner = EntityId(inst.members.get(draw).copied().unwrap_or(id.0));
+        if tx.attempt(|tx| give(tx, winner, &md.drops)).is_ok() {
             tx.emit(
                 "loot",
                 json!({ "entity": winner.0, "items": md.drops, "from": kind }),
@@ -542,7 +560,10 @@ fn advance(tx: &mut Tx<'_>, iid: EntityId, inst: &mut DungeonInstance) -> GameRe
         .map_or(0, |d| d.encounters.len().saturating_sub(1));
     // Entre deux rencontres, tout le monde se relève.
     for m in inst.members.clone() {
-        let mut c = combatant(tx, EntityId(m))?;
+        // Membre parti (déconnecté) : les autres continuent.
+        let Ok(mut c) = combatant(tx, EntityId(m)) else {
+            continue;
+        };
         c.health = c.health.max(c.max_health * 0.5);
         tx.set(EntityId(m), c)?;
     }
@@ -555,12 +576,9 @@ fn advance(tx: &mut Tx<'_>, iid: EntityId, inst: &mut DungeonInstance) -> GameRe
         let coins = def.map_or(0, |d| d.reward_coins);
         for m in inst.members.clone() {
             let id = EntityId(m);
-            if coins > 0 {
-                if tx.get::<Wallet>(id)?.is_none() {
-                    tx.set(id, Wallet::default())?;
-                }
-                add_coins(tx, id, coins)?;
-                note_created(tx, &[], coins as u64);
+            // Un membre parti ou au porte-monnaie plein ne bloque pas la fin du donjon.
+            if tx.attempt(|tx| reward_coins(tx, id, coins)).is_err() {
+                tx.emit("reward_refused", json!({ "entity": m, "coins": coins }));
             }
         }
         tx.emit(
@@ -754,8 +772,11 @@ fn monster_turn(tx: &mut Tx<'_>, id: EntityId) -> GameResult<()> {
     }
     let mut alive = Vec::new();
     for mem in &inst.members {
+        // Un membre parti (déconnecté) ne compte plus parmi les vivants.
         if tx
-            .get::<Combatant>(EntityId(*mem))?
+            .get::<Combatant>(EntityId(*mem))
+            .ok()
+            .flatten()
             .is_some_and(|c| c.health > 0.0)
         {
             alive.push(*mem);
@@ -805,7 +826,9 @@ fn wipe(tx: &mut Tx<'_>, iid: EntityId, inst: &mut DungeonInstance) -> GameResul
         }
     }
     for mem in inst.members.clone() {
-        let mut c = combatant(tx, EntityId(mem))?;
+        let Ok(mut c) = combatant(tx, EntityId(mem)) else {
+            continue;
+        };
         c.health = c.max_health;
         tx.set(EntityId(mem), c)?;
     }
@@ -830,6 +853,12 @@ fn s_ah_list(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
         return Err(GameplayError::arg("price", "un prix positif (lot entier)"));
     }
     let hours = a.f64_or("hours", 24.0)?.clamp(0.01, 168.0);
+    if price > MAX_COINS {
+        return Err(GameplayError::arg(
+            "price",
+            &format!("un prix d'au plus {MAX_COINS} pièces"),
+        ));
+    }
     let deposit = (price * AUCTION_DEPOSIT_PERCENT / 100).max(1);
     let mut inv = inventory(tx, seller)?;
     inv.remove(item, count)?;
@@ -873,8 +902,8 @@ fn s_ah_search(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
         .collect();
     // Le moins cher à l'unité d'abord.
     found.sort_by(|x, y| {
-        (x.price * i64::from(y.count))
-            .cmp(&(y.price * i64::from(x.count)))
+        (i128::from(x.price) * i128::from(y.count))
+            .cmp(&(i128::from(y.price) * i128::from(x.count)))
             .then(x.id.cmp(&y.id))
     });
     found.truncate(limit);
@@ -925,7 +954,7 @@ fn s_ah_buy(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
     add_coins(tx, seller, l.price)?;
     release(tx, buyer, &l)?;
     ah.sales += 1;
-    ah.volume += l.price;
+    ah.volume = ah.volume.saturating_add(l.price);
     tx.set(hid, ah)?;
     tx.emit("auction_sold", json!({ "listing": id, "buyer": buyer.0, "seller": l.seller, "item": l.item, "count": l.count, "price": l.price }));
     Ok(json!({ "listing": id, "item": l.item, "count": l.count, "price": l.price }))
@@ -957,10 +986,14 @@ fn expire(tx: &mut Tx<'_>, tick: u64) -> GameResult<()> {
         }
         let stacks = [ItemStack::new(l.item.clone(), l.count)];
         // Retour au vendeur ; sans place, l'offre reste à récupérer.
-        let mut inv = inventory(tx, EntityId(l.seller))?;
+        // (ou sans vendeur : un joueur parti ne bloque pas les offres des autres).
         let d = data(tx);
-        if inv.add_all(&stacks, &d).is_ok() {
-            tx.set(EntityId(l.seller), inv)?;
+        let returned = tx.attempt(|tx| {
+            let mut inv = inventory(tx, EntityId(l.seller))?;
+            inv.add_all(&stacks, &d)?;
+            tx.set(EntityId(l.seller), inv)
+        });
+        if returned.is_ok() {
             tx.emit(
                 "auction_expired",
                 json!({ "listing": l.id, "seller": l.seller }),

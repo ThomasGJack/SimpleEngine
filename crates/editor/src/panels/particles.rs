@@ -33,6 +33,8 @@ pub struct ParticlesPanel {
     text: String,
     /// Copie en cours d'édition (entité, valeur) ; validée au relâchement de la souris.
     pending: Option<(EntityId, ParticleEmitter)>,
+    /// Feu, fumée et explosions simulés (phase 123).
+    pub(super) fire: super::smoke_fire::SmokeFireSection,
     /// Dernier message (mots ignorés, erreur).
     message: String,
 }
@@ -98,6 +100,15 @@ fn emitter_controls(ui: &mut Ui, p: &mut ParticleEmitter) -> bool {
     changed |= ui
         .add(egui::Slider::new(&mut p.intensity, 0.0..=10.0).text("intensité"))
         .changed();
+    changed |= ui
+        .checkbox(&mut p.collide, "Rebondit sur le sol et les objets")
+        .changed();
+    if p.collide {
+        changed |= ui
+            .add(egui::Slider::new(&mut p.bounce, 0.0..=1.0).text("rebond"))
+            .changed();
+    }
+    changed |= ui.checkbox(&mut p.lit, "Éclairé par la scène").changed();
     changed |= rgba(ui, "couleur début", &mut p.color_start);
     changed |= rgba(ui, "couleur fin", &mut p.color_end);
     ui.horizontal(|ui| {
@@ -173,6 +184,7 @@ impl Viewer<'_> {
     }
 
     pub(super) fn particles_ui(&mut self, ui: &mut Ui) {
+        self.smoke_fire_ui(ui);
         let selected = self.state.selected;
         let current = selected.and_then(|id| {
             let e = self.state.entity(id)?;

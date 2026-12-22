@@ -893,24 +893,30 @@ impl NavMesh {
         }
         let cs = self.config.cell_size;
         let f = ((p - self.origin) / cs).floor();
-        let (cx, cz) = (f.x as i64, f.y as i64);
-        let rings = (max_radius / cs).ceil() as i64;
+        // Point très loin de la carte : borné pour que les sommes ci-dessous tiennent.
+        let cell = |v: f32| (v as i64).clamp(-(1 << 40), 1 << 40);
+        let (cx, cz) = (cell(f.x), cell(f.y));
+        let (last_x, last_z) = (self.width as i64 - 1, self.depth as i64 - 1);
+        // Seuls les anneaux qui croisent la carte comptent, quel que soit le rayon demandé.
+        let first = (-cx).max(cx - last_x).max(-cz).max(cz - last_z).max(1);
+        let farthest = cx.max(last_x - cx).max(cz).max(last_z - cz);
+        let rings = ((max_radius / cs).ceil() as i64).min(farthest);
         let mut best: Option<(f32, Vec2)> = None;
-        for ring in 1..=rings {
-            for dz in -ring..=ring {
-                for dx in -ring..=ring {
-                    if dx.abs() != ring && dz.abs() != ring {
-                        continue;
+        for ring in first..=rings {
+            for z in (cz - ring).max(0)..=(cz + ring).min(last_z) {
+                let edge = (z - cz).abs() == ring;
+                let step = if edge { 1 } else { 2 * ring };
+                let from = if edge { (cx - ring).max(0) } else { cx - ring };
+                let mut x = from;
+                while x <= (cx + ring).min(last_x) {
+                    if x >= 0 && self.cell_walkable(x as usize, z as usize) {
+                        let c = self.cell_center(x as usize, z as usize);
+                        let d = c.distance_squared(p);
+                        if best.is_none_or(|(bd, _)| d < bd) {
+                            best = Some((d, c));
+                        }
                     }
-                    let (x, z) = (cx + dx, cz + dz);
-                    if x < 0 || z < 0 || !self.cell_walkable(x as usize, z as usize) {
-                        continue;
-                    }
-                    let c = self.cell_center(x as usize, z as usize);
-                    let d = c.distance_squared(p);
-                    if best.is_none_or(|(bd, _)| d < bd) {
-                        best = Some((d, c));
-                    }
+                    x += step;
                 }
             }
             // Un anneau plus loin ne peut pas faire mieux que √2 × l'anneau courant.
@@ -1625,5 +1631,18 @@ mod tests {
         assert!(mesh.is_walkable(p));
         assert!(p.y > 23.0 && p.y < 25.0, "{p}");
         assert!(mesh.nearest_walkable(Vec2::new(20.0, 20.0), 1.0).is_none());
+        // Rayon démesuré, point hors de la carte : la recherche reste sur la carte.
+        let start = std::time::Instant::now();
+        let edge = mesh
+            .nearest_walkable(Vec2::new(-300.0, 20.0), 1e30)
+            .unwrap();
+        assert!(edge.x < 1.0 && (edge.y - 20.0).abs() < 1.0, "{edge}");
+        for far in [Vec2::splat(1e30), Vec2::NAN, Vec2::splat(f32::INFINITY)] {
+            let _ = mesh.nearest_walkable(far, f32::INFINITY);
+        }
+        let blocked = Footprint::rect(Vec2::new(20.0, 20.0), Vec2::new(60.0, 60.0));
+        let full = NavMesh::build(config(40.0), flat(), [(1, blocked)]).unwrap();
+        assert!(full.nearest_walkable(Vec2::splat(20.0), 1e30).is_none());
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
     }
 }

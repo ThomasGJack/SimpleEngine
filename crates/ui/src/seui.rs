@@ -349,6 +349,7 @@ impl ScreenDoc {
                     node.id.as_deref().unwrap_or("?")
                 )));
             }
+            check_sizes(node).map_err(err)?;
             stack.extend(node.children.iter());
             stack.extend(node.control.as_deref());
         }
@@ -375,6 +376,69 @@ impl ScreenDoc {
         }
         find(&self.root, id)
     }
+}
+
+/// Plus grande longueur d'un écran, en pixels d'interface (l'écran en fait 1280 × 720).
+const MAX_LENGTH: f64 = 100_000.0;
+/// Cases d'une grille d'emplacements, au plus.
+const MAX_SLOTS: usize = 4_096;
+
+/// Refuse les dimensions que la mise en page ne sait pas traiter : négatives, infinies, démesurées.
+fn check_sizes(node: &Node) -> Result<(), String> {
+    let who = node.id.as_deref().unwrap_or("sans identifiant");
+    let check = |name: &str, value: f64, min: f64| {
+        if (min..=MAX_LENGTH).contains(&value) {
+            Ok(())
+        } else {
+            Err(format!(
+                "`{name}` = {value} sur le nœud « {who} » : attendu entre {min} et {MAX_LENGTH}"
+            ))
+        }
+    };
+    let number = |value: &Value| match value {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim_end_matches('%').trim().parse().ok(),
+        _ => None,
+    };
+    for (name, value) in [
+        ("size", node.size),
+        ("gap", node.gap),
+        ("grow", node.grow),
+        ("radius", node.radius),
+    ] {
+        if let Some(value) = value {
+            check(name, f64::from(value), 0.0)?;
+        }
+    }
+    for (name, value, min) in [
+        ("width", &node.width, 0.0),
+        ("height", &node.height, 0.0),
+        ("min_width", &node.min_width, 0.0),
+        ("left", &node.left, -MAX_LENGTH),
+        ("top", &node.top, -MAX_LENGTH),
+        ("right", &node.right, -MAX_LENGTH),
+        ("bottom", &node.bottom, -MAX_LENGTH),
+    ] {
+        if let Some(value) = value.as_ref().and_then(number) {
+            check(name, value, min)?;
+        }
+    }
+    let sides = match &node.padding {
+        Some(Value::Array(sides)) => sides.as_slice(),
+        Some(side) => std::slice::from_ref(side),
+        None => &[],
+    };
+    for side in sides.iter().filter_map(number) {
+        check("padding", side, 0.0)?;
+    }
+    for (name, value) in [("count", node.count), ("columns", node.columns)] {
+        if value.is_some_and(|v| v > MAX_SLOTS) {
+            return Err(format!(
+                "`{name}` trop grand sur le nœud « {who} » ({MAX_SLOTS} au plus)"
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn collect_ids(node: &Node, out: &mut Vec<String>) {

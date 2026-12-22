@@ -23,6 +23,9 @@ use crate::{City, PopulateError};
 
 /// Longueur d'une voiture (m), pour les distances de sécurité.
 pub const CAR_LENGTH: f32 = 4.4;
+/// Hauteur (m) de l'origine d'une voiture au-dessus de la route : ses roues touchent le sol,
+/// comme celles d'une voiture à conduire (`ride_height`).
+pub const CAR_HEIGHT: f32 = 0.5;
 /// Distance minimale à l'arrêt entre deux voitures (m).
 const MIN_GAP: f32 = 2.0;
 /// Accélération (m/s²).
@@ -585,7 +588,7 @@ impl TrafficSim {
             ),
         };
         Some(Pose {
-            position: Vec3::new(position.x, 0.0, position.y),
+            position: Vec3::new(position.x, CAR_HEIGHT, position.y),
             yaw_degrees: (-forward.x).atan2(-forward.y).to_degrees(),
             roll_degrees: 0.0,
         })

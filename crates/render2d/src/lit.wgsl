@@ -110,7 +110,11 @@ fn shadow(world: vec2<f32>, light_pos: vec2<f32>) -> f32 {
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let albedo = textureSample(color_texture, sprite_sampler, in.uv) * in.color;
     // Normale en espace texture (rouge = droite, vert = haut), tournée avec le sprite.
-    let n_tex = textureSample(normal_texture, sprite_sampler, in.uv).xyz * 2.0 - vec3<f32>(1.0);
+    var n_tex = textureSample(normal_texture, sprite_sampler, in.uv).xyz * 2.0 - vec3<f32>(1.0);
+    // Normale compressée (BC5, ASTC, EAC) : deux canaux, bleu à 0, le troisième se recalcule.
+    if n_tex.z < -0.5 {
+        n_tex.z = sqrt(max(1.0 - dot(n_tex.xy, n_tex.xy), 0.0));
+    }
     if params.ambient.w < 0.5 || in.flags.x < 0.5 {
         return vec4<f32>(params.color_matrix * albedo.rgb, albedo.a);
     }

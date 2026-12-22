@@ -158,7 +158,9 @@ se_liquid = { path = "crates/liquid" }
 winit = "0.30"
 wgpu = "30"
 glam = { version = "0.34", features = ["bytemuck", "serde"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
+# Tests seulement : décodeur indépendant qui contrôle nos encodeurs de textures (phase 134).
+texture2ddecoder = "0.1.2"
+image = { version = "0.25", default-features = false, features = ["png", "hdr"] }
 gltf = { version = "1.4", default-features = false, features = ["utils", "names"] }
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "1"
@@ -193,7 +195,7 @@ egui-wgpu = { version = "0.38", default-features = false }
 egui-winit = { version = "0.38", default-features = false, features = ["clipboard", "links", "wayland", "x11"] }
 egui_dock = "0.23"
 
-# Phase 15 : physique (déterminisme multiplateforme, sans SIMD ni parallélisme)
+# Phase 15 : physique, déterministe d'une plateforme à l'autre ; `parallel` (phase 117) est ajouté par `se_physics`
 rapier2d = { version = "0.36", features = ["enhanced-determinism"] }
 # Phase 12 : streaming d'assets
 sha2 = "0.10"
@@ -256,10 +258,27 @@ psd = "0.3"
 # aléa du système pour leurs clés (déjà dans l'arbre).
 semver = "1"
 ed25519-dalek = { version = "3", default-features = false, features = ["zeroize"] }
+# Phase 107 : comparaison de jetons en temps constant (déjà présent par ed25519-dalek, Rust pur).
+subtle = "2.6"
 getrandom = "0.2"
 # Phase 103 (Élan 6) : profil du runtime distribué d'un jeu (`sebuild`). LTO fin et une seule
 # unité de code : binaire plus petit et plus rapide ; symboles retirés (non livrés au joueur).
 # Plus lent à compiler qu'un `--release` : réservé au build de distribution.
+# Phase 107 : dans le serveur et les règles d'argent et d'objets, un dépassement d'entier
+# s'arrête au lieu de donner en silence un montant faux. Les calculs prévus passent par
+# `checked_*` / `saturating_*` ; ceci est le dernier filet. `dist` en hérite.
+[profile.release.package.se_gameplay]
+overflow-checks = true
+
+[profile.release.package.se_store]
+overflow-checks = true
+
+[profile.release.package.se_persist]
+overflow-checks = true
+
+[profile.release.package.server]
+overflow-checks = true
+
 [profile.dist]
 inherits = "release"
 lto = "thin"
@@ -279,6 +298,13 @@ split-debuginfo = "packed"
 # compilation incrémentale, mais l'éditeur en debug et les tests tournent bien plus vite.
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
+
+# Phase 107 : nos crates ne gardent que les numéros de ligne (piles d'erreur lisibles). Avec
+# les symboles complets, compiler tous les tests remplit plus de 60 Go. Pour un débogueur
+# (variables locales) : `CARGO_PROFILE_DEV_DEBUG=full cargo build -p <crate>`.
+[profile.dev]
+debug = "line-tables-only"
 
 # Phase 26 : le terrain (bruit, érosion, maillage de 1001×1001 points) est optimisé même en
 # debug, sinon les tests et l'outil MCP mettent des dizaines de secondes.
@@ -305,6 +331,10 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.se_net]
+opt-level = 2
+
+# Phase 129 : filtres des oreilles et rayons du son, calculés en continu pendant les tests.
+[profile.dev.package.se_audio]
 opt-level = 2
 
 # Navmesh à étages (phase 137) : balayage des solides et A*, même raison.

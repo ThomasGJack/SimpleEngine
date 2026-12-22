@@ -136,6 +136,9 @@ pub struct WalkMove {
     pub inputs: [MoveInput; 2],
     /// Nombre d'entrées à appliquer.
     pub count: usize,
+    /// Part du trajet que l'avatar n'a pas marchée (portée, poussée, chute), écrite par la
+    /// règle de marche.
+    pub carried: Vec3,
 }
 
 /// Règle de marche du serveur (autorité), branchée avec [`crate::NetServer::set_walker`].

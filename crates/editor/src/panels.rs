@@ -10,7 +10,9 @@ use se_ecs::Name;
 use se_mcp::{Permission, client_config_snippet, generate_token};
 use serde_json::{Value, json};
 
+use crate::moving::Change;
 use crate::palette::{CommandPalette, GizmoTool, PaletteAction, PaletteEntry, SHORTCUTS, TABS};
+use crate::placing::{AssetKind, matches};
 use crate::state::{EditorState, ObjectKind, PlayMode, Severity};
 use crate::theme::{self, color};
 use crate::tutorial::Target;
@@ -28,6 +30,7 @@ mod matter;
 mod particles;
 mod pixel;
 mod profiler;
+mod smoke_fire;
 mod talk;
 pub use brain::BrainPanel;
 pub use cine::CinePanel;
@@ -49,7 +52,9 @@ pub use pantin::PantinPanel;
 pub use semis::SemisPanel;
 mod mods;
 pub use mods::ModsPanel;
+mod assets;
 mod compat;
+mod scene2d;
 pub use compat::CompatWindow;
 mod scene3d;
 mod tutorial;
@@ -233,12 +238,6 @@ struct TransformDrag {
     original: Option<Value>,
 }
 
-struct ViewportDrag {
-    id: EntityId,
-    original: Value,
-    grab_offset: glam::Vec2,
-}
-
 /// Demande faite à la boucle de fenêtres (`main.rs`) : l'interface ne voit pas winit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowRequest {
@@ -271,15 +270,30 @@ pub struct EditorUi {
     /// modifié, il suit la valeur vivante (utile pendant la lecture).
     json_bases: std::collections::HashMap<(u64, String), String>,
     transform_drag: TransformDrag,
-    viewport_drag: Option<ViewportDrag>,
-    drag_3d: Option<scene3d::Drag3d>,
+    /// Objets saisis dans le viewport, ou cadre de sélection.
+    drag: Option<scene2d::SelectionDrag>,
+    band: Option<scene2d::Band>,
+    /// Rotation des assets posés, en degrés (R pendant le glissement).
+    place_turn: f32,
+    assets_filter: String,
+    /// Recherche du menu « Ajouter un composant ».
+    component_filter: String,
     panning: bool,
     assets_cache: Vec<PathBuf>,
+    /// Révision de la liste des entités et nombre d'assets repris par la palette.
+    palette_source: Option<(u64, usize)>,
+    /// Lignes visibles de la Hiérarchie, et sélection déjà ramenée à l'écran.
+    hierarchy_shown: std::ops::Range<usize>,
+    hierarchy_selected: Option<EntityId>,
     assets_refreshed: Option<Instant>,
     copied: Option<(String, Instant)>,
     journal_view_commands: bool,
     /// Taille voulue du viewport en pixels physiques (pour le prochain rendu).
     pub viewport_pixels: (u32, u32),
+    /// Place de chaque panneau dessiné à la dernière image.
+    tab_rects: Vec<(Tab, egui::Rect)>,
+    /// Place du viewport dans sa fenêtre (points d'écran).
+    pub viewport_rect: egui::Rect,
     /// Le viewport a le focus clavier du jeu (survolé pendant la lecture).
     pub game_focus: bool,
     fps: f32,
@@ -335,7 +349,6 @@ pub struct EditorUi {
     /// Fenêtre « Mettre à jour le projet » (phase 157).
     pub compat: CompatWindow,
     want_frame_selection: bool,
-    gizmo_drag: Option<GizmoDrag>,
     /// Sprite à ouvrir dans le panneau Pixel art (palette).
     pending_sprite: Option<String>,
     /// Panneau à mettre au premier plan à la prochaine image.
@@ -374,19 +387,15 @@ fn inspector_order(components: &se_ecs::SerializedComponents) -> Vec<(&String, &
 fn color_button(ui: &mut Ui, color: &mut [f32; 4]) -> egui::Response {
     ui.horizontal(|ui| {
         ui.label("Couleur");
-        ui.color_edit_button_rgba_unmultiplied(color)
+        let mut edited = *color;
+        let r = ui.color_edit_button_rgba_unmultiplied(&mut edited);
+        // egui arrondit la couleur en l'affichant : sans réglage, elle doit rester intacte.
+        if r.changed() {
+            *color = edited;
+        }
+        r
     })
     .inner
-}
-
-/// Rotation ou mise à l'échelle à la souris en cours.
-struct GizmoDrag {
-    id: EntityId,
-    original: Value,
-    start: se_ecs::Transform,
-    /// Angle et distance du pointeur au centre, au départ.
-    angle: f32,
-    distance: f32,
 }
 
 impl Default for EditorUi {
@@ -403,14 +412,22 @@ impl Default for EditorUi {
             json_buffers: std::collections::HashMap::new(),
             json_bases: std::collections::HashMap::new(),
             transform_drag: TransformDrag::default(),
-            viewport_drag: None,
-            drag_3d: None,
+            drag: None,
+            band: None,
+            place_turn: 0.0,
+            assets_filter: String::new(),
+            component_filter: String::new(),
             panning: false,
             assets_cache: Vec::new(),
+            palette_source: None,
+            hierarchy_shown: 0..0,
+            hierarchy_selected: None,
             assets_refreshed: None,
             copied: None,
             journal_view_commands: false,
             viewport_pixels: (960, 540),
+            tab_rects: Vec::new(),
+            viewport_rect: egui::Rect::ZERO,
             game_focus: false,
             fps: 0.0,
             frame_times: std::collections::VecDeque::new(),
@@ -441,7 +458,6 @@ impl Default for EditorUi {
             show_shortcuts: false,
             compat: CompatWindow::default(),
             want_frame_selection: false,
-            gizmo_drag: None,
             pending_sprite: None,
             pending_focus: None,
             new_scene: None,
@@ -458,15 +474,83 @@ fn entity_name(state: &mut EditorState, id: EntityId) -> String {
         .unwrap_or_default()
 }
 
+/// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
+/// à la main n'a pas de sens, le menu ne les propose pas.
+const ENGINE_COMPONENTS: [&str; 22] = [
+    "CameraFollow",
+    "Combatant",
+    "Crafting",
+    "CrowdOutfit",
+    "DialogueState",
+    "DungeonInstance",
+    "Emote",
+    "Held",
+    "Interaction",
+    "Job",
+    "JointLine",
+    "LifeActivity",
+    "Monster",
+    "NavGroup",
+    "NavQueueTicket",
+    "NavTrip",
+    "Parent",
+    "Party",
+    "Seated",
+    "Seats",
+    "Terrain",
+    "WetFilm",
+];
+
+/// Valeur de départ d'un composant ajouté depuis l'Inspecteur : complète, prête à être réglée.
 fn default_component(name: &str) -> Value {
     match name {
+        "AnimGraph" => json!({"graph": "graphs/humain.json"}),
+        "Animator" => json!({"clip": "idle"}),
+        "AudioEmitter" => json!({"sound": "audio/son.ogg"}),
+        "AudioOccluder" | "ReverbZone" => json!({"size": [4, 3, 4]}),
+        "CityPiece" => json!({"kind": "maison"}),
+        "Collider" => json!({"shape": {"box": {"half_extents": [0.5, 0.5]}}}),
+        "Collider3d" => json!({"shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}}),
+        "CraftingStation" => json!({"kind": "établi"}),
+        "HitBody" => {
+            json!({"zones": [{"part": "head", "a": [0, 1.6, 0], "b": [0, 1.6, 0], "radius": 0.15}]})
+        }
+        "BoneSocket" => json!({"bone": "main_droite"}),
+        "Joints2d" | "Joints3d" => json!({"links": []}),
+        "Vehicle" => json!({"params": {"car": {}}}),
+        "LiquidTank" => json!({"size": [1, 1, 1]}),
+        "Health" => json!({"current": 100, "max": 100}),
+        "Weapon" => json!({"damage": 25, "range": 30, "cooldown_ticks": 4, "ammo": 30}),
+        "Creature" => json!({"kind": "loup", "health": 50}),
+        "CreatureSpawner" => json!({"creature": "loup", "max": 3, "every": 30}),
+        "Crop" => json!({"kind": "blé", "growth": 0}),
+        "Estate" => json!({"name": "Maison", "price": 1000}),
+        "GrassField" => json!({"area": [20, 20]}),
+        "Landmark" => json!({"kind": "mairie"}),
+        "LifeObject" => json!({"activities": ["s'asseoir"]}),
+        "Maille" | "Model3d" => json!({"model": "@cube"}),
+        "MusicTrigger" => json!({"state": "exploration"}),
         "Name" => json!("entité"),
+        "NavObstacle" => json!({"shape": {"box": {"half_extents": [0.5, 0.5]}}}),
+        "NavSurface" => json!({"half_extents": [5, 0.1, 5]}),
+        "Needs" => json!({"values": {"faim": 100}}),
+        "Npc" => json!({"brain": "villageois"}),
+        "NpcPlace" => json!({"tag": "maison"}),
+        "Phone" => json!({"number": "0600000000"}),
+        "RealMaterial" => json!({"material": "acier"}),
+        "ResourceNode" => json!({"kind": "arbre", "charges": 5}),
+        "ScatterField" => json!({"model": "@cube", "count": 50, "area": [20, 20]}),
+        "Script" => json!({"path": "nouveau.luau"}),
+        "Shop" => json!({"entries": []}),
+        "Sprite" => json!({"image": client::view::BUILTIN_WHITE}),
+        "SpriteAnimation" => json!({"anim": "images/animation.seanim"}),
+        "Stroll" => json!({"center": [0, 0], "radius": [5, 5], "speed": 1.4}),
         "Transform" => json!({"translation": [0, 0]}),
         "Transform3d" => json!({"translation": [0, 0, 0]}),
-        "Model3d" => json!({"model": "@cube"}),
         "UiLabel" => json!({"text": "Bonjour"}),
-        "Sprite" => json!({"image": client::view::BUILTIN_WHITE}),
-        "Script" => json!({"path": "nouveau.luau"}),
+        "Vegetation" => json!({"species": "chêne"}),
+        "Wallet" => json!({"coins": 100}),
+        "Water" => json!({"size": [20, 20]}),
         _ => json!({}),
     }
 }
@@ -474,6 +558,7 @@ fn default_component(name: &str) -> Value {
 impl EditorUi {
     /// Dessine toute l'interface pour une image.
     pub fn show(&mut self, ui: &mut Ui, state: &mut EditorState, viewport: &mut Viewport) {
+        state.settle_selection();
         let now = Instant::now();
         self.frame_times.push_back(now);
         while self
@@ -486,6 +571,7 @@ impl EditorUi {
         self.fps = self.frame_times.len() as f32;
 
         self.current_window = None;
+        self.tab_rects.clear();
         if self.seen_project != state.project_generation {
             // Projet ouvert par l'IA (outils `create_project`, `open_project`…).
             self.project_changed(state);
@@ -557,8 +643,13 @@ impl EditorUi {
         self.new_scene_window(ui.ctx(), state);
         self.unsaved_windows(ui.ctx(), state, viewport);
         if self.palette.open {
-            let entries = self.palette_entries(state);
-            if let Some(action) = self.palette.show(ui.ctx(), &entries) {
+            let source = (state.outline().revision(), self.assets_cache.len());
+            if self.palette_source != Some(source) {
+                let entries = self.palette_entries(state);
+                self.palette.set_entries(entries);
+                self.palette_source = Some((source.0, self.assets_cache.len()));
+            }
+            if let Some(action) = self.palette.show(ui.ctx()) {
                 self.run(action, state);
             }
         }
@@ -624,7 +715,7 @@ impl EditorUi {
     /// Entrées de la palette : commandes fixes, entités de la scène, fichiers ouvrables.
     fn palette_entries(&mut self, state: &mut EditorState) -> Vec<PaletteEntry> {
         let mut entries = crate::palette::base_entries();
-        for id in existing_ids(&mut state.engine.world) {
+        for crate::outline::Row { id, .. } in state.outline().rows().to_vec() {
             let name = entity_name(state, id);
             entries.push(PaletteEntry {
                 label: format!(
@@ -668,6 +759,23 @@ impl EditorUi {
             PaletteAction::Redo => state.redo(),
             PaletteAction::Delete => state.delete_selected(),
             PaletteAction::Duplicate => state.duplicate_selected(),
+            PaletteAction::SelectAll => state.select_everything(),
+            PaletteAction::Group => {
+                let ids = state.selection();
+                if let Err(e) = state.group(&ids, "groupe") {
+                    state.say(Severity::Warn, e);
+                }
+            }
+            PaletteAction::Ungroup => {
+                let ids = state.selection();
+                if let Err(e) = state.ungroup(&ids) {
+                    state.say(Severity::Warn, e);
+                }
+            }
+            PaletteAction::DropDown => {
+                let ids = state.selection();
+                state.drop_down(&ids);
+            }
             PaletteAction::NewEntity => {
                 // Le viewport n'est pas accessible ici : au centre de la scène.
                 let kind = if client::view3d::has_3d(&mut state.engine.world) {
@@ -710,7 +818,7 @@ impl EditorUi {
             PaletteAction::Shortcuts => self.show_shortcuts = !self.show_shortcuts,
             PaletteAction::Tool(tool) => self.tool = tool,
             PaletteAction::Select(id) => {
-                state.selected = Some(id);
+                state.select([id]);
                 self.want_frame_selection = true;
             }
             PaletteAction::Open(path) => {
@@ -750,6 +858,15 @@ impl EditorUi {
         }
     }
 
+    /// Place du panneau `tab` dans la fenêtre principale, `None` s'il n'est pas visible.
+    #[must_use]
+    pub fn tab_rect(&self, tab: Tab) -> Option<egui::Rect> {
+        self.tab_rects
+            .iter()
+            .find(|(t, _)| *t == tab)
+            .map(|(_, rect)| *rect)
+    }
+
     fn focus_tab(&mut self, tab: Tab) {
         if self.os_windows.contains(&tab) {
             self.window_requests.push(WindowRequest::Focus(tab));
@@ -770,28 +887,21 @@ impl EditorUi {
             .collapsible(false)
             .resizable(false)
             .vscroll(true)
+            .default_height(620.0)
             .max_height(620.0)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .default_width(460.0)
             .show(ctx, |ui| {
-                let mut group = "";
-                egui::Grid::new("shortcuts_grid")
-                    .num_columns(2)
-                    .spacing([24.0, 6.0])
-                    .show(ui, |ui| {
-                        for (keys, label, g) in SHORTCUTS {
-                            if *g != group {
-                                group = g;
-                                ui.label(
-                                    RichText::new(g.to_uppercase()).color(color::MUTED).small(),
-                                );
-                                ui.end_row();
-                            }
-                            ui.label(RichText::new(*keys).monospace().color(color::ACCENT));
-                            ui.label(*label);
-                            ui.end_row();
-                        }
-                    });
+                let middle = SHORTCUTS
+                    .iter()
+                    .position(|(_, _, group)| *group == "Viewport")
+                    .unwrap_or(SHORTCUTS.len());
+                let (left, right) = SHORTCUTS.split_at(middle);
+                ui.horizontal_top(|ui| {
+                    shortcut_list(ui, "shortcuts_left", left);
+                    ui.add_space(24.0);
+                    shortcut_list(ui, "shortcuts_right", right);
+                });
             });
         self.show_shortcuts = open;
     }
@@ -820,6 +930,7 @@ impl EditorUi {
         if typing || self.palette.open {
             return;
         }
+        let placing = egui::DragAndDrop::has_payload_of_type::<assets::AssetDrag>(ui.ctx());
         let keys = ui.input(|i| {
             let cmd = i.modifiers.command;
             let shift = i.modifiers.shift;
@@ -869,6 +980,10 @@ impl EditorUi {
             push(cmd && shift && k(egui::Key::ArrowLeft), PaletteAction::MoveScreen(-1));
             push(cmd && k(egui::Key::Comma), PaletteAction::Settings);
             push(k(egui::Key::Delete), PaletteAction::Delete);
+            push(cmd && k(egui::Key::A), PaletteAction::SelectAll);
+            push(cmd && !shift && k(egui::Key::G), PaletteAction::Group);
+            push(cmd && shift && k(egui::Key::G), PaletteAction::Ungroup);
+            push(k(egui::Key::End), PaletteAction::DropDown);
             push(k(egui::Key::Insert), PaletteAction::NewEntity);
             push(!cmd && !shift && k(egui::Key::F), PaletteAction::Frame);
             push(!cmd && shift && k(egui::Key::F), PaletteAction::FrameSelection);
@@ -880,7 +995,8 @@ impl EditorUi {
             push(!cmd && phys(egui::Key::Q), PaletteAction::Tool(GizmoTool::Select));
             push(!cmd && phys(egui::Key::W), PaletteAction::Tool(GizmoTool::Move));
             push(!cmd && phys(egui::Key::E), PaletteAction::Tool(GizmoTool::Rotate));
-            push(!cmd && phys(egui::Key::R), PaletteAction::Tool(GizmoTool::Scale));
+            // R tourne l'asset tenu à la souris.
+            push(!cmd && !placing && phys(egui::Key::R), PaletteAction::Tool(GizmoTool::Scale));
             if let Some(t) = tab {
                 actions.push(PaletteAction::Focus(TABS[t]));
             }
@@ -925,74 +1041,43 @@ impl EditorUi {
         let _ = viewport;
     }
 
-    /// Flèches : déplace, tourne ou redimensionne la sélection selon l'outil (une commande annulable).
+    /// Flèches : déplace, tourne ou redimensionne la sélection selon l'outil (une commande
+    /// annulable). En 3D : droite / gauche sur X, haut / bas sur Z.
     fn nudge(&mut self, state: &mut EditorState, (dx, dy): (i32, i32), fine: bool) {
         let Some(id) = state.selected else { return };
-        if self.nudge_3d(state, id, (dx, dy), fine) {
-            return;
-        }
-        let Some(e) = state.entity(id) else { return };
-        let Ok(Some(original)) = state
-            .engine
-            .registry
-            .get(&state.engine.world, e, "Transform")
-        else {
-            return;
-        };
-        let Some(mut t) = state.engine.world.get_mut::<se_ecs::Transform>(e) else {
-            return;
-        };
         let (dx, dy) = (dx as f32, dy as f32);
-        match self.tool {
+        let entity = state.entity(id);
+        let solid =
+            entity.is_some_and(|e| state.engine.world.get::<se_ecs::Transform3d>(e).is_some());
+        let mut change = Change::default();
+        let label = match self.tool {
             GizmoTool::Select | GizmoTool::Move => {
                 let step = if fine { 1.0 } else { 0.1 };
-                t.translation += glam::Vec2::new(dx, dy) * step;
+                change.by = if solid {
+                    glam::Vec3::new(dx, 0.0, -dy) * step
+                } else {
+                    glam::Vec3::new(dx, dy, 0.0) * step
+                };
+                "déplacer"
             }
             GizmoTool::Rotate => {
-                let step = if fine { 1.0_f32 } else { 15.0 };
-                t.rotation += (dy - dx) * step.to_radians();
+                let step = if fine { 1.0 } else { 15.0 };
+                change.turn = if solid { dx - dy } else { dy - dx } * step;
+                "tourner"
             }
             GizmoTool::Scale => {
                 let step = if fine { 0.01 } else { 0.1 };
-                let f = glam::Vec2::new(1.0 + dx * step, 1.0 + dy * step);
-                // Haut / bas : uniforme ; gauche / droite : X seul.
-                t.scale = if dy == 0.0 {
-                    t.scale * f
+                // En 2D, gauche / droite : X seul.
+                change.scale = if solid || dy != 0.0 {
+                    glam::Vec3::splat(1.0 + if solid { dx + dy } else { dy } * step)
                 } else {
-                    t.scale * (1.0 + dy * step)
+                    glam::Vec3::new(1.0 + dx * step, 1.0, 1.0)
                 };
+                "redimensionner"
             }
-        }
-        commit_component(state, id, "Transform", original);
-    }
-
-    /// Flèches sur un objet 3D (droite/gauche : X, haut/bas : Z). Faux si ce n'en est pas un.
-    fn nudge_3d(
-        &self,
-        state: &mut EditorState,
-        id: EntityId,
-        (dx, dy): (i32, i32),
-        fine: bool,
-    ) -> bool {
-        let Some((mut t, original)) = scene3d::read_transform(state, id) else {
-            return false;
         };
-        let (dx, dy) = (dx as f32, dy as f32);
-        match self.tool {
-            GizmoTool::Select | GizmoTool::Move => {
-                let step = if fine { 1.0 } else { 0.1 };
-                t.translation += glam::Vec3::new(dx, 0.0, -dy) * step;
-            }
-            GizmoTool::Rotate => t.rotation.y += (dx - dy) * if fine { 1.0 } else { 15.0 },
-            GizmoTool::Scale => t.scale *= 1.0 + (dx + dy) * if fine { 0.01 } else { 0.1 },
-        }
-        if let Some(e) = state.entity(id)
-            && let Some(mut live) = state.engine.world.get_mut::<se_ecs::Transform3d>(e)
-        {
-            *live = t;
-        }
-        commit_component(state, id, "Transform3d", original);
-        true
+        let ids = state.selection();
+        state.change_places(&ids, &change, label);
     }
 
     fn menubar(&mut self, ui: &mut Ui, state: &mut EditorState, viewport: &mut Viewport) {
@@ -1179,6 +1264,7 @@ impl EditorUi {
                     self.tool = tool;
                 }
             }
+            scene2d::snap_menu(ui, state);
             if ui
                 .add(egui::Button::new("Ctrl+K"))
                 .on_hover_text("Palette de commandes")
@@ -1315,7 +1401,7 @@ impl EditorUi {
                 .unwrap_or_else(|| "scène sans titre".into());
             ui.label(mono(scene));
             ui.separator();
-            let count = existing_ids(&mut state.engine.world).len();
+            let count = state.entity_count();
             ui.label(mono(format!("{count} entités")));
             ui.separator();
             ui.label(mono(format!("tick {}", state.engine.tick_count())));
@@ -1508,6 +1594,7 @@ impl TabViewer for Viewer<'_> {
             self.pixel_open(&rel);
             self.ui_state.pixel.focus_tab = true;
         }
+        self.ui_state.tab_rects.push((*tab, ui.clip_rect()));
         match tab {
             Tab::Viewport => self.viewport_ui(ui),
             Tab::Hierarchy => self.hierarchy_ui(ui),
@@ -1578,6 +1665,7 @@ impl Viewer<'_> {
             (rect.width() * ppp).round().max(1.0) as u32,
             (rect.height() * ppp).round().max(1.0) as u32,
         );
+        self.ui_state.viewport_rect = rect;
         let response = ui.allocate_rect(rect, Sense::click_and_drag());
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, CornerRadius::same(4), color::VIEWPORT);
@@ -1603,6 +1691,9 @@ impl Viewer<'_> {
             }
         }
         self.mode_badge(&painter, rect);
+        if !playing {
+            self.drop_asset_ui(ui, &response, rect);
+        }
         if self.viewport.is_3d {
             self.viewport_3d_ui(ui, &response, rect);
             return;
@@ -1656,11 +1747,6 @@ impl Viewer<'_> {
             self.ui_state.panning = false;
         }
 
-        // Gizmos Tourner / Échelle : glisser n'importe où fait tourner ou redimensionner la sélection.
-        let gizmo_tool = matches!(self.ui_state.tool, GizmoTool::Rotate | GizmoTool::Scale);
-        if !playing && gizmo_tool {
-            self.gizmo_drag_ui(&response, rect);
-        }
         // Phase 135 : pendant le jeu, un clic va aux scripts (`on_click`).
         if playing && let Some(pos) = response.interact_pointer_pos() {
             for (button, name) in [
@@ -1675,88 +1761,9 @@ impl Viewer<'_> {
                 }
             }
         }
-        // Sélection et déplacement (édition seulement).
-        if !playing && !(gizmo_tool && self.ui_state.gizmo_drag.is_some()) {
-            // L'objet pris est celui de l'appui : la souris a déjà bougé quand le glisser commence.
-            if response.drag_started_by(egui::PointerButton::Primary)
-                && let Some(pos) = ui.input(|i| i.pointer.press_origin())
-            {
-                let world = self.viewport.screen_to_world(rect, pos);
-                if let Some(id) = self.viewport.pick_drag(world, self.state.selected) {
-                    self.state.selected = Some(id);
-                    if let Some(e) = self.state.entity(id)
-                        && let Ok(Some(original)) =
-                            self.state
-                                .engine
-                                .registry
-                                .get(&self.state.engine.world, e, "Transform")
-                    {
-                        let t = self
-                            .state
-                            .engine
-                            .world
-                            .get::<se_ecs::Transform>(e)
-                            .copied()
-                            .unwrap_or_default();
-                        self.ui_state.viewport_drag = Some(ViewportDrag {
-                            id,
-                            original,
-                            grab_offset: t.translation - world,
-                        });
-                    }
-                }
-            }
-            if let Some(drag) = &self.ui_state.viewport_drag
-                && let Some(pos) = response.interact_pointer_pos()
-                && response.dragged_by(egui::PointerButton::Primary)
-            {
-                let world = self.viewport.screen_to_world(rect, pos);
-                let id = drag.id;
-                let target = world + drag.grab_offset;
-                if let Some(e) = self.state.entity(id)
-                    && let Some(mut t) = self.state.engine.world.get_mut::<se_ecs::Transform>(e)
-                {
-                    t.translation = target;
-                    se_ecs::refresh_children(&mut self.state.engine.world, e);
-                }
-            }
-            if response.drag_stopped()
-                && let Some(drag) = self.ui_state.viewport_drag.take()
-            {
-                commit_component(self.state, drag.id, "Transform", drag.original);
-            }
-            if response.clicked()
-                && let Some(pos) = response.interact_pointer_pos()
-            {
-                let world = self.viewport.screen_to_world(rect, pos);
-                self.state.selected = self.viewport.pick(world);
-            }
-        }
-
-        // Contour de la sélection.
-        if let Some(sel) = self.state.selected
-            && let Some((_, s)) = self.viewport.last_sprites.iter().find(|(id, _)| *id == sel)
-        {
-            let half = s.size.abs() * 0.5;
-            let (sin, cos) = s.rotation.sin_cos();
-            let corners: Vec<egui::Pos2> = [
-                (-1.0, -1.0),
-                (1.0, -1.0),
-                (1.0, 1.0),
-                (-1.0, 1.0),
-                (-1.0, -1.0),
-            ]
-            .iter()
-            .map(|(x, y)| {
-                let local = glam::Vec2::new(x * half.x, y * half.y);
-                let w = s.position
-                    + glam::Vec2::new(local.x * cos - local.y * sin, local.x * sin + local.y * cos);
-                self.viewport.world_to_screen(rect, w)
-            })
-            .collect();
-            painter.add(egui::Shape::line(corners, Stroke::new(1.5, color::ACCENT)));
-            let center = self.viewport.world_to_screen(rect, s.position);
-            draw_gizmo(&painter, self.ui_state.tool, center, s.rotation);
+        if !playing {
+            self.edit_2d(ui, &response, rect);
+            self.draw_selection_2d(&painter, rect);
         }
 
         painter.text(
@@ -1806,76 +1813,9 @@ impl Viewer<'_> {
         );
     }
 
-    fn gizmo_drag_ui(&mut self, response: &egui::Response, rect: egui::Rect) {
-        let Some(id) = self.state.selected else {
-            return;
-        };
-        let Some(center) = self
-            .viewport
-            .last_sprites
-            .iter()
-            .find(|(i, _)| *i == id)
-            .map(|(_, s)| s.position)
-        else {
-            return;
-        };
-        let polar = |pos: egui::Pos2, vp: &Viewport| {
-            let d = vp.screen_to_world(rect, pos) - center;
-            (d.y.atan2(d.x), d.length().max(1e-3))
-        };
-        if response.drag_started_by(egui::PointerButton::Primary)
-            && let Some(pos) = response.interact_pointer_pos()
-            && let Some(e) = self.state.entity(id)
-            && let Ok(Some(original)) =
-                self.state
-                    .engine
-                    .registry
-                    .get(&self.state.engine.world, e, "Transform")
-        {
-            let start = self
-                .state
-                .engine
-                .world
-                .get::<se_ecs::Transform>(e)
-                .copied()
-                .unwrap_or_default();
-            let (angle, distance) = polar(pos, self.viewport);
-            self.ui_state.gizmo_drag = Some(GizmoDrag {
-                id,
-                original,
-                start,
-                angle,
-                distance,
-            });
-        }
-        if let Some(drag) = &self.ui_state.gizmo_drag
-            && response.dragged_by(egui::PointerButton::Primary)
-            && let Some(pos) = response.interact_pointer_pos()
-        {
-            let (angle, distance) = polar(pos, self.viewport);
-            let tool = self.ui_state.tool;
-            let (start, a0, d0, did) = (drag.start, drag.angle, drag.distance, drag.id);
-            if let Some(e) = self.state.entity(did)
-                && let Some(mut t) = self.state.engine.world.get_mut::<se_ecs::Transform>(e)
-            {
-                if tool == GizmoTool::Rotate {
-                    t.rotation = start.rotation + (angle - a0);
-                } else {
-                    t.scale = start.scale * (distance / d0);
-                }
-                se_ecs::refresh_children(&mut self.state.engine.world, e);
-            }
-        }
-        if response.drag_stopped()
-            && let Some(drag) = self.ui_state.gizmo_drag.take()
-        {
-            commit_component(self.state, drag.id, "Transform", drag.original);
-        }
-    }
-
     fn hierarchy_ui(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
-            let empty = existing_ids(&mut self.state.engine.world).is_empty();
+            let empty = self.state.entity_count() == 0;
             let is_3d = self.viewport.is_3d;
             let at = if is_3d {
                 // Posé sur le sol de la vue (un cube fait 1 m de haut).
@@ -1911,7 +1851,8 @@ impl Viewer<'_> {
                 if is_3d && ui.button("Lumière").clicked() {
                     create = Some(ObjectKind::Light);
                 }
-                if create.is_some() {
+                let liquid = (empty || is_3d) && self.liquid_create_ui(ui);
+                if liquid || create.is_some() {
                     ui.close();
                 }
             });
@@ -1928,102 +1869,175 @@ impl Viewer<'_> {
                 self.state.delete_selected();
             }
         });
-        self.liquid_create_ui(ui);
         ui.add(
             egui::TextEdit::singleline(&mut self.ui_state.hierarchy_filter)
                 .hint_text("Filtrer…")
                 .desired_width(f32::INFINITY),
         );
         ui.add_space(4.0);
-        let filter = self.ui_state.hierarchy_filter.to_lowercase();
-        // Phase 110 : arbre. Avec un filtre, la liste est à plat.
-        let rows = if filter.is_empty() {
-            self.state.hierarchy_rows()
-        } else {
-            existing_ids(&mut self.state.engine.world)
-                .into_iter()
-                .map(|id| (id, 0))
-                .collect()
-        };
+        let filter = self.ui_state.hierarchy_filter.clone();
+        // Phase 146 : seules les lignes visibles sont dessinées, quelle que soit la scène.
+        let count = self.state.hierarchy_len(&filter);
+        let height = (ui.text_style_height(&egui::TextStyle::Button)
+            + 2.0 * ui.spacing().button_padding.y)
+            .max(22.0);
+        let mut area = egui::ScrollArea::vertical().auto_shrink(false);
+        if self.ui_state.hierarchy_selected != self.state.selected {
+            // Sélection faite ailleurs (viewport, IA…) : sa ligne vient à l'écran.
+            self.ui_state.hierarchy_selected = self.state.selected;
+            let entity = self.state.selected.and_then(|id| self.state.entity(id));
+            self.state.reveal(entity);
+            let count = self.state.hierarchy_len(&filter);
+            let rows = self.state.hierarchy_rows(&filter, 0..count);
+            if let Some(row) = rows
+                .iter()
+                .position(|row| Some(row.id) == self.state.selected)
+                && !self.ui_state.hierarchy_shown.contains(&row)
+            {
+                let line = height + ui.spacing().item_spacing.y;
+                let middle = ui.available_height() * 0.5;
+                area = area.vertical_scroll_offset((row as f32 * line - middle).max(0.0));
+            }
+        }
         let mut attach: Option<(EntityId, Option<EntityId>)> = None;
-        egui::ScrollArea::vertical()
-            .auto_shrink(false)
-            .show(ui, |ui| {
-                for (id, depth) in rows {
-                    let name = entity_name(self.state, id);
-                    if !filter.is_empty() && !name.to_lowercase().contains(&filter) {
-                        continue;
-                    }
-                    let selected = self.state.selected == Some(id);
-                    let label = if name.is_empty() {
-                        "(sans nom)"
-                    } else {
-                        name.as_str()
-                    };
-                    // Présence (phase 58) : qui d'autre a sélectionné cette entité.
-                    let watchers = self.state.collab_watchers(id);
-                    let right = if watchers.is_empty() {
-                        RichText::new(format!("#{id}"))
-                            .monospace()
-                            .color(color::MUTED)
-                            .small()
-                    } else {
-                        RichText::new(format!("{} · #{id}", watchers.join(", ")))
-                            .color(color::ACCENT)
-                            .small()
-                    };
-                    let r = ui
-                        .horizontal(|ui| {
-                            ui.add_space(depth as f32 * 14.0);
-                            ui.add(
-                                egui::Button::selectable(selected, RichText::new(label))
-                                    .right_text(right)
-                                    .sense(egui::Sense::click_and_drag())
-                                    .min_size(egui::vec2(ui.available_width(), 22.0)),
-                            )
-                        })
-                        .inner;
-                    if r.clicked() {
-                        self.state.selected = Some(id);
-                    }
-                    r.dnd_set_drag_payload(id);
-                    if r.dnd_hover_payload::<EntityId>()
-                        .is_some_and(|dragged| *dragged != id)
-                    {
-                        ui.painter().rect_stroke(
-                            r.rect,
-                            4.0,
-                            egui::Stroke::new(1.5, color::ACCENT),
-                            egui::StrokeKind::Inside,
-                        );
-                    }
-                    if let Some(dragged) = r.dnd_release_payload::<EntityId>()
-                        && *dragged != id
-                    {
-                        attach = Some((*dragged, Some(id)));
-                    }
-                    if depth > 0 {
-                        r.context_menu(|ui| {
-                            if ui.button("Détacher").clicked() {
-                                attach = Some((id, None));
-                                ui.close();
+        // Maj + clic : tout ce qui est entre l'objet principal et celui-ci.
+        let mut range_to: Option<(EntityId, EntityId)> = None;
+        area.show_rows(ui, height, count, |ui, range| {
+            self.ui_state.hierarchy_shown = range.clone();
+            let last = range.end == count;
+            for row in self.state.hierarchy_rows(&filter, range) {
+                let crate::outline::Row { id, depth, .. } = row;
+                let name = entity_name(self.state, id);
+                let selected = self.state.is_selected(id);
+                let label = if name.is_empty() {
+                    "(sans nom)"
+                } else {
+                    name.as_str()
+                };
+                // Présence (phase 58) : qui d'autre a sélectionné cette entité.
+                let watchers = self.state.collab_watchers(id);
+                let right = if watchers.is_empty() {
+                    RichText::new(format!("#{id}"))
+                        .monospace()
+                        .color(color::MUTED)
+                        .small()
+                } else {
+                    RichText::new(format!("{} · #{id}", watchers.join(", ")))
+                        .color(color::ACCENT)
+                        .small()
+                };
+                let r = ui
+                    .horizontal(|ui| {
+                        ui.add_space(depth as f32 * 14.0);
+                        if row.parent && filter.is_empty() {
+                            let folded = self.state.outline().is_folded(id);
+                            let size = egui::vec2(14.0, height);
+                            let (area, arrow) = ui.allocate_exact_size(size, Sense::click());
+                            draw_fold_arrow(ui, area, folded, arrow.hovered());
+                            arrow.widget_info(|| {
+                                let verb = if folded { "Déplier" } else { "Replier" };
+                                let label = format!("{verb} {label}");
+                                egui::WidgetInfo::labeled(egui::Role::Button, true, label)
+                            });
+                            if arrow.clicked() {
+                                self.state.outline().fold(id, !folded);
                             }
-                        });
+                        }
+                        ui.add(
+                            egui::Button::selectable(selected, RichText::new(label))
+                                .right_text(right)
+                                .sense(egui::Sense::click_and_drag())
+                                .min_size(egui::vec2(ui.available_width(), height)),
+                        )
+                    })
+                    .inner;
+                if r.clicked() {
+                    let (ctrl, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
+                    let from = self.state.selected.filter(|_| shift);
+                    if let Some(from) = from {
+                        range_to = Some((from, id));
+                    } else if ctrl {
+                        self.state.toggle_selected(id);
+                    } else {
+                        self.state.select([id]);
                     }
-                    r.on_hover_text(
-                        "Glisser sur une autre entité pour l'y attacher ; dans le vide sous la \
-                         liste (ou clic droit) pour la détacher",
+                    self.ui_state.hierarchy_selected = self.state.selected;
+                }
+                r.dnd_set_drag_payload(id);
+                if r.dnd_hover_payload::<EntityId>()
+                    .is_some_and(|dragged| *dragged != id)
+                {
+                    ui.painter().rect_stroke(
+                        r.rect,
+                        4.0,
+                        egui::Stroke::new(1.5, color::ACCENT),
+                        egui::StrokeKind::Inside,
                     );
                 }
-                // Le vide sous la liste : lâcher ici détache.
-                let rest = ui.available_size().max(egui::vec2(0.0, 24.0));
-                let (_, empty) = ui.allocate_exact_size(rest, egui::Sense::hover());
-                if let Some(dragged) = empty.dnd_release_payload::<EntityId>() {
-                    attach = Some((*dragged, None));
+                if let Some(dragged) = r.dnd_release_payload::<EntityId>()
+                    && *dragged != id
+                {
+                    attach = Some((*dragged, Some(id)));
                 }
-            });
+                if let Some(asset) = r.dnd_release_payload::<assets::AssetDrag>()
+                    && AssetKind::of(&asset.0) == Some(AssetKind::Script)
+                {
+                    self.state.put_script(id, &asset.0);
+                }
+                let mut action = None;
+                r.context_menu(|ui| {
+                    if ui.button("Dupliquer").clicked() {
+                        action = Some(PaletteAction::Duplicate);
+                    }
+                    if ui.button("Grouper").clicked() {
+                        action = Some(PaletteAction::Group);
+                    }
+                    if row.parent && ui.button("Dégrouper").clicked() {
+                        action = Some(PaletteAction::Ungroup);
+                    }
+                    if ui.button("Poser dessous").clicked() {
+                        action = Some(PaletteAction::DropDown);
+                    }
+                    if depth > 0 && ui.button("Détacher").clicked() {
+                        attach = Some((id, None));
+                        ui.close();
+                    }
+                    if action.is_some() {
+                        ui.close();
+                    }
+                });
+                if let Some(action) = action {
+                    if !self.state.is_selected(id) {
+                        self.state.select([id]);
+                    }
+                    self.ui_state.run(action, self.state);
+                }
+                r.on_hover_text(
+                    "Glisser sur une autre entité pour l'y attacher ; dans le vide sous la \
+                         liste (ou clic droit) pour la détacher",
+                );
+            }
+            if !last {
+                return;
+            }
+            // Le vide sous la liste : lâcher ici détache.
+            let rest = ui.available_size().max(egui::vec2(0.0, 24.0));
+            let (_, empty) = ui.allocate_exact_size(rest, egui::Sense::hover());
+            if let Some(dragged) = empty.dnd_release_payload::<EntityId>() {
+                attach = Some((*dragged, None));
+            }
+        });
         if let Some((child, parent)) = attach {
-            self.state.attach_entity(child, parent);
+            self.state.attach_with_selection(child, parent);
+        }
+        if let Some((from, to)) = range_to {
+            let count = self.state.hierarchy_len(&filter);
+            let rows = self.state.hierarchy_rows(&filter, 0..count);
+            let place = |id| rows.iter().position(|row| row.id == id);
+            if let (Some(a), Some(b)) = (place(from), place(to)) {
+                let between = rows[a.min(b)..=a.max(b)].iter().map(|row| row.id);
+                self.state.select(std::iter::once(from).chain(between));
+            }
         }
     }
 
@@ -2045,6 +2059,30 @@ impl Viewer<'_> {
         ui.horizontal(|ui| {
             ui.label(RichText::new(format!("Entité #{id}")).heading());
         });
+        let several = self.state.selection_len();
+        if several > 1 {
+            ui.label(
+                RichText::new(format!(
+                    "{several} objets sélectionnés : chaque réglage s'applique à tous"
+                ))
+                .color(color::ACCENT),
+            );
+            ui.horizontal_wrapped(|ui| {
+                let mut action = None;
+                if ui.button("Grouper").clicked() {
+                    action = Some(PaletteAction::Group);
+                }
+                if ui.button("Dupliquer").clicked() {
+                    action = Some(PaletteAction::Duplicate);
+                }
+                if ui.button("Poser dessous").clicked() {
+                    action = Some(PaletteAction::DropDown);
+                }
+                if let Some(action) = action {
+                    self.ui_state.run(action, self.state);
+                }
+            });
+        }
         ui.add_space(4.0);
 
         // Nom.
@@ -2109,7 +2147,7 @@ impl Viewer<'_> {
                 });
         }
         if let Some(name) = remove {
-            self.state.execute(Command::RemoveComponent { id, name });
+            self.state.component_on_selection(&name, None);
         }
 
         ui.add_space(8.0);
@@ -2119,7 +2157,7 @@ impl Viewer<'_> {
             .registry
             .names()
             .into_iter()
-            .filter(|n| !components.contains_key(*n))
+            .filter(|n| !components.contains_key(*n) && !ENGINE_COMPONENTS.contains(n))
             .collect();
         if !missing.is_empty() {
             if !components.contains_key("Script") {
@@ -2133,18 +2171,38 @@ impl Viewer<'_> {
                 }
                 ui.add_space(4.0);
             }
-            ui.menu_button("+ Ajouter un composant", |ui| {
-                for name in missing {
-                    if ui.button(name).clicked() {
-                        self.state.execute(Command::SetComponent {
-                            id,
-                            name: name.to_owned(),
-                            value: default_component(name),
-                        });
-                        ui.close();
-                    }
+            let menu = ui.menu_button("+ Ajouter un composant", |ui| {
+                let filter = &mut self.ui_state.component_filter;
+                let field =
+                    ui.add(egui::TextEdit::singleline(filter).hint_text("Chercher un composant…"));
+                // Ouvert : on peut taper tout de suite.
+                if ui.memory(|m| m.focused().is_none()) {
+                    field.request_focus();
+                }
+                let found: Vec<&str> = missing
+                    .into_iter()
+                    .filter(|name| matches(name, filter))
+                    .collect();
+                let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let mut chosen = found.first().copied().filter(|_| enter);
+                egui::ScrollArea::vertical()
+                    .max_height(420.0)
+                    .show(ui, |ui| {
+                        for name in found {
+                            if ui.button(name).clicked() {
+                                chosen = Some(name);
+                            }
+                        }
+                    });
+                if let Some(name) = chosen {
+                    let value = default_component(name);
+                    self.state.component_on_selection(name, Some(&value));
+                    ui.close();
                 }
             });
+            if menu.inner.is_none() {
+                self.ui_state.component_filter.clear();
+            }
         }
     }
 
@@ -2394,6 +2452,7 @@ impl Viewer<'_> {
         );
         let parsed: Result<Value, _> = serde_json::from_str(buffer);
         let changed = *buffer != *base;
+        let old = if changed { base.clone() } else { String::new() };
         if !r.has_focus() && !changed && *buffer != pretty {
             buffer.clone_from(&pretty);
             *base = pretty;
@@ -2405,11 +2464,17 @@ impl Viewer<'_> {
                         let value = v.clone();
                         self.ui_state.json_buffers.remove(&key);
                         self.ui_state.json_bases.remove(&key);
-                        self.state.execute(Command::SetComponent {
-                            id,
-                            name: name.to_owned(),
-                            value,
-                        });
+                        let before = serde_json::from_str(&old).unwrap_or_default();
+                        let mut commands = self.state.spread_edit(id, name, &before, &value);
+                        commands.insert(
+                            0,
+                            Command::SetComponent {
+                                id,
+                                name: name.to_owned(),
+                                value,
+                            },
+                        );
+                        self.state.execute_all("régler", commands);
                     }
                     if ui.button("Annuler").clicked() {
                         self.ui_state.json_buffers.remove(&key);
@@ -2522,81 +2587,48 @@ impl Viewer<'_> {
                 }
             });
     }
-
-    fn assets_ui(&mut self, ui: &mut Ui) {
-        let stale = self
-            .ui_state
-            .assets_refreshed
-            .is_none_or(|t| t.elapsed() > Duration::from_secs(2));
-        if stale {
-            self.ui_state.assets_cache = list_files(&self.state.assets_root);
-            self.ui_state.assets_refreshed = Some(Instant::now());
-        }
-        ui.label(
-            RichText::new(self.state.assets_root.display().to_string())
-                .monospace()
-                .color(color::MUTED)
-                .small(),
-        );
-        egui::ScrollArea::vertical()
-            .auto_shrink(false)
-            .show(ui, |ui| {
-                for path in self.ui_state.assets_cache.clone() {
-                    let rel = path
-                        .strip_prefix(&self.state.assets_root)
-                        .map(|p| p.display().to_string())
-                        .unwrap_or_default();
-                    let icon = match path.extension().and_then(|e| e.to_str()) {
-                        Some("sescene") => "scène ",
-                        Some("luau") => "script",
-                        Some("png") => "image ",
-                        Some("sesprite") => "pixel ",
-                        Some("ogg") => "son   ",
-                        _ => "      ",
-                    };
-                    let r = ui
-                        .horizontal(|ui| {
-                            ui.label(RichText::new(icon).monospace().color(color::MUTED).small());
-                            ui.add(
-                                egui::Label::new(RichText::new(&rel).monospace())
-                                    .sense(Sense::click()),
-                            )
-                        })
-                        .inner;
-                    let r = r.on_hover_text(if rel.ends_with(".sescene") {
-                        "Double-clic : ouvrir la scène"
-                    } else if rel.ends_with(".sesprite") {
-                        "Double-clic : ouvrir dans le panneau Pixel art"
-                    } else if rel.ends_with(".luau") {
-                        "Double-clic : ouvrir dans l'onglet Code"
-                    } else {
-                        "Chemin à utiliser dans les composants"
-                    });
-                    if r.double_clicked() && rel.ends_with(".sesprite") {
-                        let rel = rel.replace('\\', "/");
-                        self.pixel_open(&rel);
-                        self.ui_state.pixel.focus_tab = true;
-                    }
-                    if r.double_clicked() && rel.ends_with(".luau") {
-                        let rel = rel.replace('\\', "/");
-                        let script = rel
-                            .strip_prefix("scripts/")
-                            .map_or_else(|| format!("../{rel}"), str::to_owned);
-                        self.code_show(&script);
-                    }
-                    if r.double_clicked() && rel.ends_with(".sescene") {
-                        self.ui_state
-                            .request_discard(DiscardAction::Open(path.clone()), self.state);
-                    }
-                    if r.clicked() {
-                        ui.ctx().copy_text(rel.replace('\\', "/"));
-                    }
-                }
-            });
-    }
 }
 
 /// Poignées de l'outil courant autour de la sélection (X rouge, Y vert, comme les éditeurs 3D).
+/// Colonne de la fenêtre des raccourcis.
+fn shortcut_list(ui: &mut Ui, id: &str, shortcuts: &[(&str, &str, &str)]) {
+    let mut group = "";
+    egui::Grid::new(id)
+        .num_columns(2)
+        .spacing([24.0, 6.0])
+        .show(ui, |ui| {
+            for (keys, label, of) in shortcuts {
+                if *of != group {
+                    group = of;
+                    ui.label(RichText::new(of.to_uppercase()).color(color::MUTED).small());
+                    ui.end_row();
+                }
+                ui.label(RichText::new(*keys).monospace().color(color::ACCENT));
+                ui.label(*label);
+                ui.end_row();
+            }
+        });
+}
+
+/// Triangle d'une branche de l'arbre : vers la droite repliée, vers le bas dépliée.
+fn draw_fold_arrow(ui: &Ui, area: egui::Rect, folded: bool, hovered: bool) {
+    let center = area.center();
+    let points = if folded {
+        [(-2.5, -4.0), (3.0, 0.0), (-2.5, 4.0)]
+    } else {
+        [(-4.0, -2.5), (4.0, -2.5), (0.0, 3.0)]
+    };
+    let fill = if hovered { color::TEXT } else { color::MUTED };
+    ui.painter().add(egui::Shape::convex_polygon(
+        points
+            .iter()
+            .map(|(x, y)| center + egui::vec2(*x, *y))
+            .collect(),
+        fill,
+        Stroke::NONE,
+    ));
+}
+
 fn draw_gizmo(painter: &egui::Painter, tool: GizmoTool, center: egui::Pos2, rotation: f32) {
     let red = Color32::from_rgb(0xff, 0x7b, 0x72);
     let green = Color32::from_rgb(0x7b, 0xd8, 0x8f);
@@ -2658,20 +2690,25 @@ fn commit_component(state: &mut EditorState, id: EntityId, component: &str, orig
         return;
     }
     // Remet l'original pour que l'inverse de la commande le restaure.
+    let mut commands = state.spread_edit(id, component, &original, &current);
     let mut entity = state.engine.world.entity_mut(e);
     let _ = state
         .engine
         .registry
         .insert(&mut entity, component, original);
     se_ecs::refresh_children(&mut state.engine.world, e);
-    state.execute(Command::SetComponent {
-        id,
-        name: component.to_owned(),
-        value: current,
-    });
+    commands.insert(
+        0,
+        Command::SetComponent {
+            id,
+            name: component.to_owned(),
+            value: current,
+        },
+    );
+    state.execute_all("régler", commands);
 }
 
-fn list_files(root: &std::path::Path) -> Vec<PathBuf> {
+pub(crate) fn list_files(root: &std::path::Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
@@ -2695,4 +2732,34 @@ fn list_files(root: &std::path::Path) -> Vec<PathBuf> {
     }
     out.sort();
     out
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// Tout composant proposé par « + Ajouter un composant » s'ajoute vraiment.
+    #[test]
+    fn every_offered_component_has_a_valid_default() {
+        let dir = std::env::temp_dir().join("se_panels_defaults");
+        let state = EditorState::new(&dir, dir.join("mcp.json")).unwrap();
+        let registry = &state.engine.registry;
+        let refused: Vec<String> = registry
+            .names()
+            .into_iter()
+            .filter(|name| !ENGINE_COMPONENTS.contains(name))
+            .filter_map(|name| {
+                let raw = default_component(name).to_string();
+                registry.decode(name, &raw).err().map(|e| e.to_string())
+            })
+            .collect();
+        assert!(
+            refused.is_empty(),
+            "nouveau composant : donner sa valeur de départ dans `default_component`, ou l'ajouter \
+             à `ENGINE_COMPONENTS` si le moteur le pose seul\n{}",
+            refused.join("\n")
+        );
+    }
 }

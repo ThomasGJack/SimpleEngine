@@ -5,6 +5,7 @@
 
 mod animation;
 mod asset_ids;
+mod effects;
 mod engine;
 mod error;
 mod faults;
@@ -56,7 +57,7 @@ pub use profile::{PROFILE_WINDOW, StageStats, TickProfile, TickProfileReport, sh
 pub use scene::{
     SCENE_EXTENSION, SCENE_VERSION, SceneEntity, SceneFile, SceneOrder, load_scene, load_scene_str,
     parent_id, resolve_scene_ids, resolve_scene_links, save_scene, scene_entities,
-    scene_of_entities, scene_to_string, set_parent_id, world_to_scene,
+    scene_entities_with, scene_of_entities, scene_to_string, set_parent_id, world_to_scene,
 };
 pub use session::{
     DEFAULT_SESSION_TICKS, Divergence, Fingerprint, RecordingStatus, ReplayOptions,
