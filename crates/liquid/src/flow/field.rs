@@ -9,12 +9,14 @@ use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::entity_by_id;
 use se_ecs::{
-    EntityId, Environment, FlowEdge, LiquidFlow, LiquidGate, LiquidSource, LiquidTank, Transform3d,
+    EntityId, Environment, FlowEdge, LiquidFlow, LiquidGate, LiquidSource, LiquidTank,
+    LocalTransform, Parent, Transform3d,
 };
 use se_physics::{Physics3d, Scenery3d};
 
 use super::bed::{Bounds, read_bed, region_of};
 use super::grid::{Edge, FlowGrid, Flowing, UNITS};
+use crate::flow_authoring::{plate_height, plates_of};
 use crate::tank::pour_into;
 use crate::{Cache, LiquidReport, Sheet, Stream};
 
@@ -514,6 +516,7 @@ pub(crate) fn step_flows(
         .collect();
     gates.sort_by_key(|(id, e, ..)| (*id, *e));
     let gates: Vec<_> = gates.into_iter().map(|(_, e, g, t)| (e, g, t)).collect();
+    lift_plates(world, &gates);
     let weather = world
         .query::<&Environment>()
         .iter(world)
@@ -594,6 +597,23 @@ pub(crate) fn step_flows(
         }
     }
     streams
+}
+
+/// Lève la plaque visible et solide des vannes qui s'ouvrent.
+fn lift_plates(world: &mut World, gates: &[(Entity, LiquidGate, Transform3d)]) {
+    for (entity, gate, _) in gates {
+        let wanted = plate_height(gate);
+        for plate in plates_of(world, *entity) {
+            let local = world.get::<Parent>(plate).and_then(|p| p.local);
+            if let Some(LocalTransform::D3(mut local)) = local
+                && (local.translation.y - wanted).abs() > 1e-4
+                && let Some(mut parent) = world.get_mut::<Parent>(plate)
+            {
+                local.translation.y = wanted;
+                parent.local = Some(LocalTransform::D3(local));
+            }
+        }
+    }
 }
 
 fn run_source(

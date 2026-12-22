@@ -116,6 +116,8 @@ pub(super) fn select(size: [u32; 2], cell: f32, eye: Vec2) -> Vec<PatchKey> {
 #[derive(Clone, Copy, Default)]
 struct Block {
     height: f32,
+    /// Sol moyen, sous l'eau seulement si le bloc est mouillé : une rue entre deux maisons
+    /// garde sa vraie profondeur vue de loin.
     bed: f32,
     flow: Vec2,
     wet: bool,
@@ -128,6 +130,7 @@ fn block(grid: &FlowGrid, key: PatchKey, x: i64, z: i64) -> Block {
     let stride = (size / 4).max(1);
     let [w, h] = grid.size().map(i64::from);
     let (mut out, mut count, mut wet) = (Block::default(), 0.0_f32, 0.0_f32);
+    let mut under = 0.0;
     let mut dz = stride / 2;
     while dz < size {
         let mut dx = stride / 2;
@@ -143,6 +146,7 @@ fn block(grid: &FlowGrid, key: PatchKey, x: i64, z: i64) -> Block {
             out.bed += bed;
             if grid.depth(cx, cz) > FILM {
                 wet += 1.0;
+                under += bed;
                 out.height += grid.surface(cx, cz);
                 out.flow += Vec2::from(grid.velocity(cx, cz));
             }
@@ -153,6 +157,9 @@ fn block(grid: &FlowGrid, key: PatchKey, x: i64, z: i64) -> Block {
         out.inside = true;
         out.bed /= count;
         out.wet = wet >= count * 0.25;
+        if out.wet {
+            out.bed = under / wet;
+        }
         if wet > 0.0 {
             out.height /= wet;
             out.flow /= wet;

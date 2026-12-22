@@ -4,7 +4,10 @@
 //! viennent de la bibliothèque de matériaux, jamais d'un réglage.
 
 use se_command::EntityId;
-use se_liquid::{Plan, describe_optics, describe_state, surface_command, tank_command};
+use se_liquid::{
+    Plan, SpillRequest, describe_flows, describe_optics, describe_state, flow_command,
+    gate_command, source_command, spill_command, surface_command, tank_command,
+};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, json_text};
@@ -17,6 +20,10 @@ pub(crate) const TOOLS: &[&str] = &[
     "liquid_surface",
     "liquid_state",
     "liquid_optics",
+    "liquid_flow",
+    "liquid_source",
+    "liquid_gate",
+    "liquid_pour",
 ];
 
 pub(crate) fn defs() -> Vec<ToolDef> {
@@ -24,6 +31,10 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         json!({ "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 });
     let vec2 =
         json!({ "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 });
+    let edge = json!({ "anyOf": [
+        { "type": "string", "enum": ["open", "wall"] },
+        { "type": "object", "properties": { "level": { "type": "number" } },
+          "required": ["level"], "additionalProperties": false } ] });
     let pours = json!({ "type": "array", "items": {
         "type": "object",
         "properties": { "liquid": { "type": "string" }, "liters": { "type": "number", "minimum": 0 } },
@@ -72,8 +83,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "liquid_state",
-            description: "Mesure les liquides au dernier tick : litres et hauteur de chaque couche d'une cuve, débit du tube (L/min, vitesse, nombre de Reynolds, régime), et pour chaque objet plongé la part immergée, la poussée d'Archimède et la vitesse. `id` : une seule cuve, étendue ou objet. Avancez le jeu avec `step` avant de mesurer.",
-            schema: object(json!({ "id": { "type": "integer", "minimum": 1 } }), &[]),
+            description: "Mesure les liquides au dernier tick : litres et hauteur de chaque couche d'une cuve, débit du tube (L/min, vitesse, nombre de Reynolds, régime), et pour chaque objet plongé la part immergée, la poussée d'Archimède et la vitesse. Pour chaque étendue qui coule (`flows`) : volume, surface mouillée, profondeur et vitesse les plus fortes, entrées, sorties et pertes (toujours nulles). `points` : profondeur et courant à ces endroits. `id` : une seule cuve, étendue ou objet. Avancez le jeu avec `step` avant de mesurer.",
+            schema: object(
+                json!({
+                    "id": { "type": "integer", "minimum": 1 },
+                    "points": { "type": "array", "items": vec3, "maxItems": 256 }
+                }),
+                &[],
+            ),
             permission: Permission::Read,
         },
         ToolDef {
@@ -88,6 +105,80 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["liquid"],
             ),
             permission: Permission::Read,
+        },
+        ToolDef {
+            name: "liquid_flow",
+            description: "Crée une étendue où un liquide coule vraiment (sans `id`), ou la modifie (`id`) : il suit le terrain, contourne les maisons, passe sous les ponts, remplit les creux, déborde et inonde. Barrages et murs sont les objets solides de la scène : enlevez-en un, l'eau passe. `position` : centre ; `size` : X et Z en mètres (défaut 100 × 100) ; `cell` : finesse du calcul en mètres (défaut selon la taille : 0,25 pour 100 m, 2 pour 1 km). `pools` : liquide présent au départ, sous l'altitude `level`, entre les coins `min` et `max` (X, Z du monde). `edges` : `open` (l'eau s'en va, défaut), `wall`, ou `{\"level\": 0}` (mer à niveau fixe), le même partout ou un par côté (−X, +X, −Z, +Z). `ground` : smooth, concrete, earth (défaut), stones, grass. `liquid` : « eau », « miel », « pétrole »… ; `yield_stress` : 50 Pa pour une boue, 1000 pour une lave. `rain` et `absorption` en mm/h (la pluie de la météo tombe déjà). `reset` : revenir à l'eau de départ. Les objets flottent, les personnages nagent et sont emportés. Mesurez avec `liquid_state`.",
+            schema: object(
+                json!({
+                    "id": { "type": "integer", "minimum": 1 },
+                    "name": { "type": "string" },
+                    "position": vec3,
+                    "size": vec2,
+                    "cell": { "type": "number", "minimum": 0.01, "maximum": 100 },
+                    "liquid": { "type": "string" },
+                    "pools": { "type": "array", "items": {
+                        "type": "object",
+                        "properties": { "level": { "type": "number" }, "min": vec2, "max": vec2 },
+                        "required": ["level", "min", "max"], "additionalProperties": false } },
+                    "edges": { "anyOf": [edge, { "type": "array", "items": edge, "minItems": 4, "maxItems": 4 }] },
+                    "ground": { "type": "string", "enum": ["smooth", "concrete", "earth", "stones", "grass"] },
+                    "yield_stress": { "type": "number", "minimum": 0 },
+                    "rain": { "type": "number", "minimum": 0 },
+                    "absorption": { "type": "number", "minimum": 0 },
+                    "reset": { "type": "boolean" }
+                }),
+                &[],
+            ),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "liquid_source",
+            description: "Crée une source, un tuyau percé ou une pompe dans une étendue `liquid_flow` (sans `id`), ou la modifie (`id`). `liters_per_second` : débit (défaut 10), négatif pour pomper ; `into` : cuve que la pompe remplit, ou entité près de laquelle elle rejette ; `radius` en mètres ; `open: false` arrête.",
+            schema: object(
+                json!({
+                    "id": { "type": "integer", "minimum": 1 },
+                    "name": { "type": "string" },
+                    "position": vec3,
+                    "liters_per_second": { "type": "number" },
+                    "radius": { "type": "number", "minimum": 0 },
+                    "open": { "type": "boolean" },
+                    "into": { "type": "integer", "minimum": 1 }
+                }),
+                &[],
+            ),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "liquid_gate",
+            description: "Crée une vanne solide et visible (sans `id`), ou la modifie (`id`) : fermée, elle retient l'eau ; levée, l'eau passe dessous avec le débit réel. `position` : milieu du bas ; `yaw` : rotation en degrés (0 : la plaque suit l'axe X) ; `width` et `height` en mètres (défaut 4 × 3) ; `opening` : de 0 (fermée) à 1.",
+            schema: object(
+                json!({
+                    "id": { "type": "integer", "minimum": 1 },
+                    "name": { "type": "string" },
+                    "position": vec3,
+                    "yaw": { "type": "number" },
+                    "width": { "type": "number", "exclusiveMinimum": 0 },
+                    "height": { "type": "number", "exclusiveMinimum": 0 },
+                    "opening": { "type": "number", "minimum": 0, "maximum": 1 }
+                }),
+                &[],
+            ),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "liquid_pour",
+            description: "Verse un seau d'un coup à cet endroit, ou en retire (`liters` négatif). Sur un sol sec, une petite étendue fine est créée toute seule ; `liquid` choisit alors le liquide (défaut eau). `radius` en mètres (défaut 0,5). Annulable.",
+            schema: object(
+                json!({
+                    "position": vec3,
+                    "liters": { "type": "number" },
+                    "radius": { "type": "number", "minimum": 0 },
+                    "liquid": { "type": "string" }
+                }),
+                &["position", "liters"],
+            ),
+            permission: Permission::Scenes,
         },
     ]
 }
@@ -125,13 +216,34 @@ impl ToolContext<'_> {
             "liquid_surface" => request(args)
                 .and_then(|r| surface_command(&mut self.engine.world, r))
                 .and_then(|plan| self.run_liquid(client, tool, plan)),
+            "liquid_flow" => request(args)
+                .and_then(|r| flow_command(&mut self.engine.world, r))
+                .and_then(|plan| self.run_liquid(client, tool, plan)),
+            "liquid_source" => request(args)
+                .and_then(|r| source_command(&mut self.engine.world, r))
+                .and_then(|plan| self.run_liquid(client, tool, plan)),
+            "liquid_gate" => request(args)
+                .and_then(|r| gate_command(&mut self.engine.world, r))
+                .and_then(|plan| self.run_liquid(client, tool, plan)),
+            "liquid_pour" => request::<SpillRequest>(args)
+                .and_then(|r| spill_command(&mut self.engine.world, &r))
+                .and_then(|plan| self.run_liquid(client, tool, plan)),
             "liquid_state" => {
                 let id = args.get("id").and_then(Value::as_u64).map(EntityId);
-                let state = describe_state(&mut self.engine.world, id);
+                let mut state = describe_state(&mut self.engine.world, id);
+                let points = args.get("points").cloned().unwrap_or(json!([]));
+                let points: Vec<[f32; 3]> = match serde_json::from_value(points) {
+                    Ok(points) => points,
+                    Err(e) => return Some(Err(format!("« points » : {e}"))),
+                };
+                let flows = describe_flows(&mut self.engine.world, id, &points);
+                state["flows"] = flows["flows"].clone();
+                state["points"] = flows["points"].clone();
                 let count = |key: &str| state[key].as_array().map_or(0, Vec::len);
                 let summary = format!(
-                    "{} cuve(s), {} objet(s) plongé(s)",
+                    "{} cuve(s), {} étendue(s) qui coule(nt), {} objet(s) plongé(s)",
                     count("tanks"),
+                    count("flows"),
                     count("bodies")
                 );
                 Ok((vec![json_text(&state)], summary))
