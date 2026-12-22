@@ -56,6 +56,7 @@
 use std::collections::HashSet;
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -69,15 +70,17 @@ use se_render::ScreenshotRequest;
 use se_render::{Camera2d, FrameStatus, Sprite, TextureFilter, WindowRenderer};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
-use winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
+use winit::event::{ElementState, KeyEvent, MouseButton, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
 use winit::window::{Window, WindowId};
 
 use se_resources::{ClientResources, ResourceBundle};
 use se_script::{ScriptHost, register_script_component};
 
 use crate::admin_panel::AdminPanel;
+use crate::app::{BACKGROUND_NAP, back_as_escape};
 use crate::capture::Capturer;
 use crate::chat_overlay::ChatOverlay;
 use crate::city_view::CityView;
@@ -97,6 +100,7 @@ use crate::view::{SceneTextures, collect_sprites};
 use crate::view3d::{self, SceneModels};
 use crate::vr::VrDisplay;
 use crate::vr::net::NetVr;
+use crate::warmup::{Warmup, WarmupState};
 
 const NET_OPTIONS: &str = "--connect, --name, --project, --latency-ms, --jitter-ms, --loss, --interp-ms, --net-graph, \
                            --bot, --protocol-version, --token, --connect-token, --seconds, \
@@ -286,6 +290,19 @@ pub fn online_args(
         ]);
     }
     Ok(args)
+}
+
+/// Options de la partie en ligne d'un jeu qui la joue dans sa propre fenêtre (téléphone) : le
+/// serveur de son `[multiplayer]`, et un cache dans le dossier du jeu.
+///
+/// # Errors
+/// Jeu sans section `[multiplayer]`, ou adresse introuvable.
+pub fn phone_options(game: &crate::game::GameSource) -> Result<NetOptions> {
+    let mut options = NetOptions::parse(online_args(Some(game), None)?)?;
+    let user = se_platform::paths::user_data_dir(&game.project.executable_name());
+    options.resource_cache = Some(user.join("resource_cache"));
+    options.project = Some(game.project.clone());
+    Ok(options)
 }
 
 /// Nom d'un joueur qui n'en a pas choisi.
@@ -1352,6 +1369,13 @@ struct NetApp {
     frame_times: Vec<f32>,
     last_image: Option<Instant>,
     error: Option<anyhow::Error>,
+    /// Phase 147 : première image 3D préparée sans bloquer la fenêtre, jeu caché par une autre
+    /// application, et application détruite par le système.
+    warmup: Option<Warmup>,
+    background: bool,
+    closed: Option<Rc<dyn Fn() -> bool>>,
+    /// La partie suit le jeu en solo, dans la même fenêtre.
+    follows_solo: bool,
 }
 
 /// Bilan de fluidité d'une partie `--seconds N` : moyenne et 1 % d'images les plus lentes,
@@ -1630,6 +1654,9 @@ impl NetApp {
                 self.models.gpu_lost();
                 self.hud.gpu_lost();
                 self.touch_overlay.gpu_lost();
+                if let Some(warmup) = &mut self.warmup {
+                    warmup.gpu_lost();
+                }
                 self.admin_panel.gpu_lost();
                 self.net_graph.gpu_lost();
                 self.update_screen.gpu_lost();
@@ -1647,11 +1674,90 @@ impl NetApp {
                 return Ok(());
             }
         }
+        if self.warming_up(dt)? {
+            if self.session.finished() {
+                event_loop.exit();
+            }
+            return Ok(());
+        }
         let drawn = self.draw_window(event_loop, now, dt);
         if drawn.is_err() && GpuRecovery::explains_failure(self.renderer.as_ref()) {
             return Ok(());
         }
         drawn
+    }
+
+    /// Phase 147 : prépare la première image 3D sur un autre fil. `true` tant qu'elle n'est pas
+    /// prête : la fenêtre répond et la connexion vit.
+    fn warming_up(&mut self, dt: Duration) -> Result<bool> {
+        let (Some(warmup), Some(renderer)) = (&mut self.warmup, &mut self.renderer) else {
+            return Ok(false);
+        };
+        let world = &mut self.session.engine.world;
+        if !view3d::has_3d(world) {
+            return Ok(false);
+        }
+        match warmup.advance(renderer)? {
+            WarmupState::Ready => return Ok(false),
+            WarmupState::NeedsFrame => {
+                let registry = &self.session.engine.registry;
+                let frame =
+                    view3d::extract_window(renderer, world, registry, 1.0, &mut self.models, 0.0)?;
+                warmup.first_frame(renderer, frame)?;
+            }
+            WarmupState::Busy => {}
+        }
+        warmup.draw_waiting(renderer, dt.as_secs_f32())?;
+        std::thread::sleep(Duration::from_millis(15));
+        Ok(true)
+    }
+
+    /// Relâche tout ce que le joueur tenait.
+    fn release_all(&mut self) {
+        self.pressed.clear();
+        self.touch.input.release_all();
+        self.trigger = false;
+        if let Some(io) = &mut self.race_io {
+            io.release_all(&mut self.session.engine.world);
+        }
+        if let Some(ui) = &mut self.race_ui {
+            ui.release_all();
+        }
+    }
+
+    /// Phase 147 : une autre application passe devant, le système reprend la fenêtre. Le serveur
+    /// garde la place du joueur ; au retour, la connexion reprend d'elle-même.
+    fn go_to_background(&mut self) {
+        self.background = true;
+        self.shown = None;
+        self.release_all();
+        self.suspend_audio(true);
+        if let Some(renderer) = &mut self.renderer {
+            renderer.suspend();
+        }
+        println!("jeu en arrière-plan");
+    }
+
+    fn suspend_audio(&mut self, suspended: bool) {
+        if let Some(audio) = &mut self.audio {
+            audio.set_suspended(suspended);
+        }
+        if let Some(io) = &mut self.race_io {
+            io.set_suspended(suspended);
+        }
+    }
+
+    fn come_back(&mut self) -> Result<()> {
+        self.background = false;
+        if let Some(renderer) = &mut self.renderer {
+            renderer.resume()?;
+        }
+        self.suspend_audio(false);
+        self.last_frame = Instant::now();
+        self.last_drawn = self.last_frame;
+        self.clock = DisplayClock::default();
+        println!("jeu de retour à l'écran");
+        Ok(())
     }
 
     /// Phase 122 : logique d'une image (réseau, prédiction, scripts). Quand elle est longue, le
@@ -1993,15 +2099,44 @@ impl NetApp {
 
 impl ApplicationHandler for NetApp {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.window.is_none()
-            && let Err(err) = self.init(event_loop)
-        {
+        let result = if self.window.is_none() {
+            self.init(event_loop)
+        } else if self.background {
+            self.come_back()
+        } else {
+            Ok(())
+        };
+        if let Err(err) = result {
             self.error = Some(err);
             event_loop.exit();
         }
     }
 
+    fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
+        self.go_to_background();
+    }
+
+    fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
+        // La fenêtre d'un téléphone est déjà là quand la partie en ligne suit le jeu en solo :
+        // winit n'annonce pas son retour.
+        if cause == StartCause::Init && self.follows_solo {
+            self.resumed(event_loop);
+        }
+    }
+
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        let event = match event {
+            WindowEvent::KeyboardInput {
+                device_id,
+                event,
+                is_synthetic,
+            } => WindowEvent::KeyboardInput {
+                device_id,
+                event: back_as_escape(event),
+                is_synthetic,
+            },
+            other => other,
+        };
         // Phase 171 : le jeu de voiture a ses propres commandes et écrans.
         if let WindowEvent::KeyboardInput { event, .. } = &event
             && !self.session.chat.typing()
@@ -2091,15 +2226,7 @@ impl ApplicationHandler for NetApp {
             } => self.left_button(state == ElementState::Pressed),
             WindowEvent::Touch(touch) => self.on_touch(&touch),
             WindowEvent::Focused(false) => {
-                self.pressed.clear();
-                self.touch.input.release_all();
-                self.trigger = false;
-                if let Some(io) = &mut self.race_io {
-                    io.release_all(&mut self.session.engine.world);
-                }
-                if let Some(ui) = &mut self.race_ui {
-                    ui.release_all();
-                }
+                self.release_all();
             }
             WindowEvent::RedrawRequested => {
                 if let Err(err) = self.redraw(event_loop) {
@@ -2111,14 +2238,41 @@ impl ApplicationHandler for NetApp {
         }
     }
 
-    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
-        if let Some(window) = &self.window {
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.background && self.closed.as_ref().is_some_and(|closed| closed()) {
+            event_loop.exit();
+        }
+        event_loop.set_control_flow(if self.background {
+            ControlFlow::WaitUntil(Instant::now() + BACKGROUND_NAP)
+        } else {
+            ControlFlow::Poll
+        });
+        if let Some(window) = self.window.as_ref().filter(|_| !self.background) {
             window.request_redraw();
         }
     }
 }
 
 fn run_window(options: NetOptions) -> Result<()> {
+    let session = NetSession::new(options)?;
+    let mut event_loop =
+        EventLoop::new().context("création de la boucle d'événements impossible")?;
+    run_session(session, &mut event_loop, None, false)
+}
+
+/// Joue la partie en ligne `session` dans une fenêtre, jusqu'à ce que le joueur quitte.
+/// `closed` : le système a détruit l'application en arrière-plan (téléphone). `follows_solo` :
+/// la boucle vient de servir au jeu en solo.
+///
+/// # Errors
+/// Fenêtre ou GPU inutilisable, serveur qui refuse le joueur.
+pub fn run_session(
+    session: NetSession,
+    event_loop: &mut EventLoop<()>,
+    closed: Option<Rc<dyn Fn() -> bool>>,
+    follows_solo: bool,
+) -> Result<()> {
+    let options = &session.options;
     let assets = options.assets.clone();
     let screenshot = options.screenshot.clone();
     let admin_token = options.admin_token.clone();
@@ -2127,7 +2281,6 @@ fn run_window(options: NetOptions) -> Result<()> {
         .project
         .as_ref()
         .map(|p| se_platform::paths::user_data_dir(&p.executable_name()));
-    let session = NetSession::new(options)?;
     let (mut touch, problems) = NetTouch::load(&assets);
     for problem in problems {
         println!("commandes tactiles : {problem}");
@@ -2139,7 +2292,6 @@ fn run_window(options: NetOptions) -> Result<()> {
             Err(e) => println!("réglages tactiles du joueur ignorés : {e}"),
         }
     }
-    let event_loop = EventLoop::new().context("création de la boucle d'événements impossible")?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let now = Instant::now();
     let mut app = NetApp {
@@ -2180,12 +2332,16 @@ fn run_window(options: NetOptions) -> Result<()> {
         frame_times: Vec::new(),
         last_image: None,
         error: None,
+        warmup: crate::warmup::like_a_phone().then(Warmup::default),
+        background: false,
+        closed,
+        follows_solo,
     };
     let user_dir = app.user_dir.clone();
     if user_dir.is_some_and(|dir| app.session.open_player(&dir)) {
         app.ask_player();
     }
-    event_loop.run_app(&mut app)?;
+    event_loop.run_app_on_demand(&mut app)?;
     if let Err(e) = player_data::close(&mut app.session.engine.world) {
         println!("données du joueur : {e}");
     }
