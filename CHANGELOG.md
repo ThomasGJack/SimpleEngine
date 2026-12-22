@@ -70,6 +70,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Piles agitées dans les très grandes scènes.** Quand le budget de la physique réduit le nombre de sous-pas, la fermeté des contacts baisse avec lui : les piles se posent et s'endorment, au lieu de trembler sans fin et de garder la scène au-dessus de son budget.
+- **Déplacer un objet dans une grande scène 3D.** Bouger un seul cube faisait refaire la structure de rayons de tous les cubes et tout le champ de lumière de Lueur. Seul l'objet déplacé est refait maintenant, et seule la partie du champ qu'il quitte ou rejoint ; l'image est la même au bit près.
 - **Cônes intégrés.** Le disque du dessous des cônes (sapins) était tourné vers l'intérieur et ne se voyait pas.
 - **Copies numérotées.** Une copie s'appelle « chaise 2 », « chaise 3 » au lieu de « chaise (copie) (copie) ».
 - **Éditeur : grandes scènes (phase 146).** Avec 100 000 objets, l'interface prenait près de 2 s par image : elle en prend moins de 8 ms sur la même machine. La Hiérarchie ne dessine que ses lignes visibles, sa liste n'est refaite que si une entité, un nom ou un parent change, la recherche de la palette ne se refait que si le texte change, et la vue 3D garde sa liste de modèles d'une image à l'autre : seuls les objets qui bougent sont recalculés (le jeu en profite aussi, tant que la scène n'a pas de modèle animé).
