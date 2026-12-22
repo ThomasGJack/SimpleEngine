@@ -69,17 +69,17 @@ function suivi() {
 /* Feuille de route */
 /* Feuille de route : trois temps, domaines, horizon (données de ROADMAP.md via se_sync.py) */
 const DOMAINES = [
-  { id: "lumiere", nom: "Lumière et rendu", texte: "Éclairage, matériaux, ciel, ray tracing et styles graphiques.", img: "/img/rendu_couchant.jpg", lettres: ["E", "F", "G", "R", "RT", "AC", "AN"] },
+  { id: "lumiere", nom: "Lumière et rendu", texte: "Éclairage, matériaux, ciel, ray tracing et styles graphiques.", img: "/media/photos/port-voilier-640.webp", lettres: ["E", "F", "G", "R", "RT", "AC", "AN"] },
   { id: "physique", nom: "Physique", texte: "Objets, contacts, destruction, fluides, chaleur et électricité.", img: "/media/clips/mur-materiaux.jpg", lettres: ["AB"] },
   { id: "vehicules", nom: "Véhicules", texte: "Voitures, motos, bateaux, avions et vaisseaux réalistes.", img: "/media/clips/course-pluie.jpg", lettres: ["AM"] },
-  { id: "monde", nom: "Mondes et terrains", texte: "Monde ouvert, terrain, génération procédurale et ressources.", img: "/img/semis_vue_aerienne.jpg", lettres: ["H", "T", "AG"] },
+  { id: "monde", nom: "Mondes et terrains", texte: "Monde ouvert, terrain, génération procédurale et ressources.", img: "/media/photos/decor-parking-640.webp", lettres: ["H", "T", "AG"] },
   { id: "personnages", nom: "Personnages", texte: "Créateur, animation, foules et corps crédibles.", img: "/img/perso_foule.jpg", lettres: ["I", "S", "AD"] },
   { id: "multijoueur", nom: "Multijoueur", texte: "Serveur autoritaire, milliers de joueurs, connexions difficiles.", img: "/img/reseau_shards.jpg", lettres: ["B", "J", "K", "AJ"] },
   { id: "ia", nom: "IA", texte: "L'IA qui construit le jeu, et les PNJ qui vivent dedans.", img: "/img/ia_pietons.jpg", lettres: ["L", "Q", "AI"] },
-  { id: "editeur", nom: "Éditeur et création", texte: "Créer un jeu en le décrivant, outils, mods et premiers pas.", img: "/img/editeur_reflexion_ia.jpg", lettres: ["D", "N", "Z", "P", "AL", "M", "C", "V", "AH"] },
+  { id: "editeur", nom: "Éditeur et création", texte: "Créer un jeu en le décrivant, outils, mods et premiers pas.", img: "/media/photos/editeur-reflexion-ia-640.webp", lettres: ["D", "N", "Z", "P", "AL", "M", "C", "V", "AH"] },
   { id: "son", nom: "Son et interface", texte: "Mixage, son en relief, menus, texte et accessibilité.", img: "/img/ui_maquette_hud.jpg", lettres: ["AE", "AK", "AF"] },
   { id: "plateformes", nom: "Plateformes", texte: "Windows, Linux, macOS, navigateur, VR, puis mobile.", img: "/img/toile_3d_webgpu.jpg", lettres: ["O", "U"] },
-  { id: "coeur", nom: "Cœur et performances", texte: "Stabilité, tick multicœur, très grands mondes, vitesse.", img: "/img/rendu_foret.jpg", lettres: ["A", "W", "X", "Y", "AA"] },
+  { id: "coeur", nom: "Cœur et performances", texte: "Stabilité, tick multicœur, très grands mondes, vitesse.", img: "/media/photos/rendu-foret-640.webp", lettres: ["A", "W", "X", "Y", "AA"] },
 ];
 
 const numero = (p) => String(parseInt(p.numero, 10));
