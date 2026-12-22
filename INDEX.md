@@ -677,7 +677,7 @@ Outils MCP (`crates/mcp/src/trail.rs`, groupe « véhicules ») : `trail_create`
 | `protocol` | `crates/action/src/protocol.rs` | `Action` (`Door`, `Take`, `Grab`, `Drop`, `target`, `name`), `ActionRequest`, `ActionResult`, `InventoryMessage`, `ACTION_KIND`, `RESULT_KIND`, `INVENTORY_KIND` | Messages client ↔ serveur (`ClientMessage::Extension`) |
 | `components` | `crates/action/src/components.rs` | `Pickup` (`item`, `count`, `reach`), `register_action_components`, `ACTION_REPLICATED`, `Target`, `TargetKind`, `targets`, `nearest_target`, `target_distance`, `chest_of` | Objet à ramasser ; ce que « use » atteint, même calcul des deux côtés |
 | `client` | `crates/action/src/client.rs` | `ActionClient` (`interact`, `perform`, `fire`, `apply`, `on_combat`, `inventory`, `carried`, `weapon`, `shots`, `outcomes`, `drain_refusals`, `hit_mark`), `Outcome`, `ShotView`, `ShotState`, `aim_point`, `sync_clips` | Effet affiché tout de suite, puis confirmé ou défait en douceur ; horloge commune des animations en boucle |
-| `server` | `crates/action/src/server.rs` | `ActionServer` (`pump`, `resolve`, `send_inventories`, `free_dead_hands` (un mort lâche son objet), `forget`, `report`, `stats`, `recent`, `drain_suspicions`), `ActionConfig`, `ActionStats`, `ActionRecord`, `Suspicion` | Autorité : vivant, portée, mur, verrou, bras et sac, cadence |
+| `server` | `crates/action/src/server.rs` | `ActionServer` (`pump`, `resolve`, `send_inventories`, `rehearse` (essai demandé par un outil, sans reproche au joueur), `free_dead_hands` (un mort lâche son objet), `hold_dead_players` (un mort ne marche plus), `forget`, `report`, `stats`, `recent`, `drain_suspicions`), `ActionConfig`, `ActionStats`, `ActionRecord`, `Suspicion` | Autorité : vivant, portée, mur, verrou, bras et sac, cadence |
 | `probe` | `crates/action/src/probe.rs` | `Probe` (`start`, `poll`, `send_targets`), `ProbeSettings`, `ProbeTargets`, `ProbeEvent`, `ProbeReport` (`passed`, `worst_frames`, `agreed`), `ProbeGesture` | Joueur témoin à latence simulée, sur son fil : images entre le geste et son effet |
 
 Validation : `crates/server/tests/actions.rs` (vrais clients, 75 ms dans chaque sens : porte, objet disputé, objet porté, tirs par partie du corps, triches) et `crates/server/tests/actions_mcp.rs` (même critère par MCP).
@@ -1466,6 +1466,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `nav_tower_create`, `nav_link_add`, `nav_door_add`, `nav_door_set`, `nav_elevator_add`, `crowd_goto` | `crates/mcp/src/nav_levels.rs` | 137 |
 | `action_object_add` | `crates/mcp/src/action.rs` | 141 |
 | `action_perform`, `action_stats`, `action_probe`, `combat_body` (serveur) | `crates/server/src/actions.rs` | 141 |
+| objets lâchés (interne) | `crates/server/src/dropped.rs` : un objet porté sans corps physique tombe jusqu'au sol | 141 |
 | `net_smoothing`, `net_probe` (serveur) | `crates/server/src/smoothing.rs` | 140 |
 | `player_save` (serveur) | `crates/server/src/player_state.rs` | 142 |
 | `endurance_start`, `endurance_status`, `endurance_stop` (serveur) | `crates/server/src/endurance/tools.rs` | 142 |
