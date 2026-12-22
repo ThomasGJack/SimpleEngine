@@ -18,6 +18,7 @@ mod geometry;
 mod tank;
 mod wetting;
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use bevy_ecs::entity::Entity;
@@ -27,7 +28,7 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
 use glam::{Quat, Vec3};
 use se_core::{Engine, FixedStep};
-use se_ecs::{ComponentRegistry, EntityId, LiquidTank, Transform3d, Water, WetFilm};
+use se_ecs::{ComponentRegistry, EntityId, LiquidFlow, LiquidTank, Transform3d, Water, WetFilm};
 use se_matter::{Fluid, Library, PipeFlow};
 use se_physics::{
     BodyKind, Collider3d, ColliderShape3d, ExternalForce3d, Physics3dConfig, Polyhedron,
@@ -40,7 +41,7 @@ pub use authoring::{
     surface_command, tank_command,
 };
 pub use body::{Immersion, LiquidSlice, apply_liquid};
-pub use flow::{Edge, FlowGrid, Flowing, Ledger, MAX_SIDE};
+pub use flow::{Edge, FlowField, FlowGrid, FlowSample, FlowView, Flowing, Ledger, MAX_SIDE};
 pub use geometry::{Cut, Solid};
 pub use tank::{TankChange, step_tank};
 
@@ -125,6 +126,7 @@ impl Cache {
 }
 
 /// Une étendue d'eau ou une cuve, prête pour le calcul.
+#[derive(Clone)]
 struct Basin {
     id: Option<EntityId>,
     center: Vec3,
@@ -136,12 +138,45 @@ struct Basin {
     /// Du fond vers la surface : (haut de la couche, nom du liquide, fluide).
     layers: Vec<(f32, Fluid)>,
     current: Vec3,
+    /// Pente de la surface (X, Z) : l'eau pousse vers le bas de la vague.
+    slope: Vec3,
 }
 
 /// Liquides de la scène au dernier tick, pour les corps qui ne sont pas des entités simples
 /// (débris, corps mous).
 #[derive(Resource, Default)]
-pub struct Basins(Vec<Basin>);
+pub struct Basins {
+    /// Cuves puis étendues au niveau fixe.
+    still: Vec<Basin>,
+    /// Étendues qui coulent.
+    flows: Vec<Stream>,
+}
+
+/// Étendue qui coule et son liquide.
+struct Stream {
+    id: Option<EntityId>,
+    fluid: Fluid,
+    view: FlowView,
+}
+
+impl Stream {
+    /// L'eau autour de `p`, comme un petit bassin.
+    fn around(&self, p: Vec3) -> Option<Basin> {
+        let sample = self.view.sample(p)?;
+        // Sous un pont ou dans une cave, l'eau du dessus ne compte pas.
+        (p.y >= sample.bed).then(|| Basin {
+            id: self.id,
+            center: p,
+            half: [self.view.grid().cell(); 2],
+            bottom: sample.bed,
+            top: f32::MAX,
+            tank: false,
+            layers: vec![(sample.surface, self.fluid.clone())],
+            current: Vec3::new(sample.velocity.x, 0.0, sample.velocity.y),
+            slope: Vec3::new(sample.slope.x, 0.0, sample.slope.y),
+        })
+    }
+}
 
 /// Ce qu'un liquide fait à un solide.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -160,15 +195,22 @@ impl Basins {
     /// `true` s'il n'y a aucun liquide.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.still.is_empty() && self.flows.is_empty()
+    }
+
+    /// Liquide qui entoure `p`.
+    fn find(&self, p: Vec3) -> Option<Cow<'_, Basin>> {
+        if let Some(basin) = self.still.iter().find(|b| b.holds(p)) {
+            return Some(Cow::Borrowed(basin));
+        }
+        self.flows.iter().find_map(|f| f.around(p)).map(Cow::Owned)
     }
 
     /// `true` si `p` peut toucher un liquide (à `margin` mètres près).
     #[must_use]
     pub fn near(&self, p: Vec3, margin: f32) -> bool {
-        self.0
-            .iter()
-            .any(|b| b.holds(p) && b.layers.last().is_some_and(|(top, _)| p.y - margin <= *top))
+        self.find(p)
+            .is_some_and(|b| b.layers.last().is_some_and(|(top, _)| p.y - margin <= *top))
     }
 
     /// Poussée et traînée sur un solide de masse `mass`, `None` hors de l'eau.
@@ -181,8 +223,8 @@ impl Basins {
         gravity: Vec3,
         dt: f32,
     ) -> Option<Push> {
-        let basin = self.0.iter().find(|b| b.holds(solid.center))?;
-        let slices = slices(solid, basin);
+        let basin = self.find(solid.center)?;
+        let slices = slices(solid, &basin);
         if slices.is_empty() {
             return None;
         }
@@ -203,6 +245,7 @@ impl Basins {
             },
             dt,
         );
+        let force = force - basin.slope * buoyancy(&slices, gravity);
         Some(Push {
             force,
             torque,
@@ -217,7 +260,7 @@ impl Basins {
     /// colonne au-dessus, couche par couche. `None` hors du liquide.
     #[must_use]
     pub fn pressure(&self, p: Vec3, gravity: f32) -> Option<f32> {
-        let basin = self.0.iter().find(|b| b.holds(p))?;
+        let basin = self.find(p)?;
         let mut from = p.y;
         let mut total = 0.0;
         for (top, fluid) in &basin.layers {
@@ -232,7 +275,7 @@ impl Basins {
     /// Liquide au point `p` : densité (kg/m³), viscosité (Pa·s) et courant (m/s).
     #[must_use]
     pub fn at(&self, p: Vec3) -> Option<(f32, f32, Vec3)> {
-        let basin = self.0.iter().find(|b| b.holds(p))?;
+        let basin = self.find(p)?;
         let (_, fluid) = basin.layers.iter().find(|(top, _)| p.y <= *top)?;
         Some((
             fluid.density as f32,
@@ -254,6 +297,8 @@ impl Basin {
 /// Installe la simulation des liquides. À appeler juste avant
 /// `se_physics::add_physics3d_systems`, une fois les composants du jeu enregistrés.
 pub fn install_liquids(engine: &mut Engine) {
+    // Déjà enregistré si le moteur est installé deux fois : rien à faire.
+    let _ = engine.registry.register::<FlowField>("FlowField");
     engine.world.insert_resource(Cache {
         registry: engine.registry.clone(),
         ..Cache::default()
@@ -264,7 +309,13 @@ pub fn install_liquids(engine: &mut Engine) {
 }
 
 /// Ce qui demande un calcul : un liquide ou un objet mouillé.
-type AnyLiquid = Or<(With<Water>, With<LiquidTank>, With<WetFilm>)>;
+type AnyLiquid = Or<(
+    With<Water>,
+    With<LiquidTank>,
+    With<LiquidFlow>,
+    With<FlowField>,
+    With<WetFilm>,
+)>;
 
 /// Système exclusif : un pas de tous les liquides. Un monde sans liquide ne coûte rien.
 pub fn liquid_step(world: &mut World, any: &mut QueryState<(), AnyLiquid>) {
@@ -275,7 +326,11 @@ pub fn liquid_step(world: &mut World, any: &mut QueryState<(), AnyLiquid>) {
     }
     let mut waters = world.query::<(Entity, &Water, &Transform3d)>();
     let mut tanks = world.query::<(Entity, &LiquidTank, &Transform3d)>();
-    if waters.iter(world).next().is_none() && tanks.iter(world).next().is_none() {
+    let mut flows = world.query_filtered::<(), Or<(With<LiquidFlow>, With<FlowField>)>>();
+    if waters.iter(world).next().is_none()
+        && tanks.iter(world).next().is_none()
+        && flows.iter(world).next().is_none()
+    {
         wetting::dry(world);
         clear_basins(world);
         clear_report(world);
@@ -290,15 +345,19 @@ pub fn liquid_step(world: &mut World, any: &mut QueryState<(), AnyLiquid>) {
     cache.refresh(world);
 
     let bodies = collect_bodies(world, &mut cache.shapes);
-    let mut basins: Vec<Basin> = Vec::new();
+    // Rendre l'eau du tick précédent : la grille avance alors sans être recopiée.
+    let mut basins = world.remove_resource::<Basins>().unwrap_or_default();
+    basins.still.clear();
+    basins.flows.clear();
     tank::step_all(world, &mut cache, &bodies, dt, -gravity.y, &mut report);
-    collect_basins(world, &mut cache, &mut basins, &mut report);
+    basins.flows = flow::step_flows(world, &mut cache, dt, -gravity.y, &mut report);
+    collect_basins(world, &mut cache, &mut basins.still, &mut report);
     let touched = push_bodies(world, &bodies, &basins, dt, gravity, &mut report);
     wetting::soak(world, &cache, &touched);
     report.problems.sort();
     report.problems.dedup();
     world.insert_resource(cache);
-    world.insert_resource(Basins(basins));
+    world.insert_resource(basins);
     wetting::dry(world);
     if world.get_resource::<LiquidReport>() != Some(&report) {
         world.insert_resource(report);
@@ -307,9 +366,9 @@ pub fn liquid_step(world: &mut World, any: &mut QueryState<(), AnyLiquid>) {
 
 fn clear_basins(world: &mut World) {
     if let Some(mut basins) = world.get_resource_mut::<Basins>()
-        && !basins.0.is_empty()
+        && !basins.is_empty()
     {
-        basins.0.clear();
+        *basins = Basins::default();
     }
 }
 
@@ -415,6 +474,7 @@ fn collect_basins(
             tank: true,
             layers,
             current: Vec3::ZERO,
+            slope: Vec3::ZERO,
         });
     }
     let mut waters = world.query::<(Option<&EntityId>, &Water, &Transform3d)>();
@@ -429,6 +489,7 @@ fn collect_basins(
                 tank: false,
                 layers: vec![(t.translation.y, fluid)],
                 current: Vec3::new(water.flow[0], 0.0, water.flow[1]),
+                slope: Vec3::ZERO,
             }),
             Err(e) => report.problems.push(e),
         }
@@ -442,10 +503,18 @@ fn collect_basins(
     });
 }
 
+/// Poussée d'Archimède (N).
+fn buoyancy(slices: &[LiquidSlice<'_>], gravity: Vec3) -> f32 {
+    slices
+        .iter()
+        .map(|s| s.fluid.density as f32 * s.cut.volume * gravity.y.abs())
+        .sum()
+}
+
 fn push_bodies(
     world: &mut World,
     bodies: &[Candidate],
-    basins: &[Basin],
+    basins: &Basins,
     dt: f32,
     gravity: Vec3,
     report: &mut LiquidReport,
@@ -454,10 +523,10 @@ fn push_bodies(
     let mut pushed = Vec::new();
     for body in bodies {
         let center = body.solid.center;
-        let Some(basin) = basins.iter().find(|b| b.holds(center)) else {
+        let Some(basin) = basins.find(center) else {
             continue;
         };
-        let slices = slices(&body.solid, basin);
+        let slices = slices(&body.solid, &basin);
         let Some(outer) = slices.last() else {
             continue;
         };
@@ -471,10 +540,7 @@ fn push_bodies(
             inside: basin.id,
             submerged: (submerged / body.solid.volume).min(1.0),
             density: body.density,
-            buoyancy: slices
-                .iter()
-                .map(|s| s.fluid.density as f32 * s.cut.volume * gravity.y.abs())
-                .sum(),
+            buoyancy: buoyancy(&slices, gravity),
             speed: rigid.velocity.length(),
         };
         if body.dynamic {
@@ -486,6 +552,8 @@ fn push_bodies(
                 gravity,
             };
             let (force, torque) = apply_liquid(&rigid, &immersion, dt);
+            // Une surface penchée pousse vers le bas de la pente autant qu'elle porte.
+            let force = force - basin.slope * state.buoyancy;
             let settling = rigid.velocity.length() > STILL.0
                 || rigid.angular_velocity.length() > STILL.1
                 || basin.current != Vec3::ZERO;

@@ -36,7 +36,7 @@ fn gather<T: Copy, S>(
     field: impl Fn(&S) -> &[T; CELLS],
 ) {
     let (tx, tz) = (tile % tiles[0], tile / tiles[0]);
-    for (row, out) in out.chunks_exact_mut(SPAN).enumerate() {
+    for (row, out) in out.as_chunks_mut::<SPAN>().0.iter_mut().enumerate() {
         // Coordonnée décalée d'un carreau pour rester positive.
         let z = tz * TILE + row + TILE - HALO;
         let (bz, cz) = (z / TILE, z % TILE);
