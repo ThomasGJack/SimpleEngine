@@ -520,7 +520,8 @@ impl Condition {
         let same = match (number, value) {
             (Some((a, b)), _) => (a - b).abs() < 1e-6,
             (None, Some(Value::String(s))) => s == wanted,
-            (None, Some(v)) => v.to_string() == *wanted,
+            (None, Some(Value::Bool(b))) => wanted == if *b { "true" } else { "false" },
+            (None, Some(_)) => false,
             (None, None) => wanted.is_empty(),
         };
         match op {
