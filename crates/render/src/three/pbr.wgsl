@@ -1448,13 +1448,28 @@ struct OitOut {
     @location(1) reveal: vec4<f32>,
 };
 
+// Le verre est caché derrière un objet opaque sur tout le carré de 2 × 2 pixels : inutile de
+// l'éclairer. Un carré à moitié caché est gardé entier, ses dérivées servent aux pixels vus.
+fn hidden_block(clip: vec4<f32>) -> bool {
+    let opaque = textureLoad(oit_depth, vec2<i32>(clip.xy), 0).r;
+    let seen = select(1.0, 0.0, clip.z > opaque + 1e-6);
+    let row = seen + abs(dpdxFine(seen));
+    return row + abs(dpdyFine(row)) == 0.0;
+}
+
 @fragment
 fn fs_oit(in: VertexOut, @builtin(front_facing) front: bool) -> OitOut {
+    if hidden_block(in.clip) {
+        discard;
+    }
     return add_transparent(in, shade(in, front, textureSample(base_texture, base_sampler, in.uv), plain_detail()));
 }
 
 @fragment
 fn fs_oit_detail(in: DetailOut, @builtin(front_facing) front: bool) -> OitOut {
+    if hidden_block(in.clip) {
+        discard;
+    }
     let vertex = plain_vertex(in);
     return add_transparent(vertex, shade(vertex, front, detail_color(in), read_detail(in, front)));
 }
@@ -1582,7 +1597,8 @@ fn read_detail(in: DetailOut, front: bool) -> Detail {
 
 fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> FragmentOut {
     // Courbure à l'écran (masque « arêtes » des couches, phase 74) : calculée avant toute
-    // branche (les dérivées exigent un flot uniforme).
+    // branche (les dérivées exigent un flot uniforme). Pareil pour la place du pixel sur la surface.
+    let footprint = mat2x3<f32>(dpdx(in.world_pos), dpdy(in.world_pos));
     var curv = 0.0;
     if LAYERS_AND_STYLE {
         curv = length(fwidth(in.normal)) / max(length(fwidth(in.world_pos)), 1e-4) * 0.25;
@@ -1750,7 +1766,6 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     }
     // Dos au soleil, l'ombre ne change rien et n'est pas cherchée. Le tissu prend la lumière un peu
     // au-delà, le vernis suit une autre normale.
-    let footprint = mat2x3<f32>(dpdx(in.world_pos), dpdy(in.world_pos));
     var shadow = vec3<f32>(0.0);
     if n_dot_l_raw > 0.0 || (shading == 2u && n_dot_l_raw > -0.3) || (DETAIL && coat > 0.0) {
         shadow = sun_shadow_over(in.world_pos, n, max(n_dot_l_raw, 0.0), in.clip.xy, footprint)
