@@ -24,7 +24,7 @@ const PER_CELL: f32 = 8.0;
 /// Cellules parcourues au plus en un pas.
 const CFL: f32 = 4.0;
 /// Plus long pas de calcul (s).
-const LONGEST: f32 = 1.0 / 60.0;
+const LONGEST: f32 = 1.0 / 120.0;
 /// Température de l'air (K).
 const ROOM: f32 = 293.15;
 
@@ -316,7 +316,8 @@ impl Bulk {
                 let n = self.released;
                 let (sin, cos) = (spread(n, 0.618_033_988_7) * std::f32::consts::TAU).sin_cos();
                 let far = nozzle.radius * spread(n, 0.754_877_666).sqrt();
-                let along = (i as f32 + 0.5) / count * speed * dt;
+                // Encore dans le tube : ce pas les amène juste derrière les précédentes.
+                let along = ((i as f32 + 0.5) / count - 1.0) * speed * dt;
                 self.parcels.push(Parcel {
                     at: nozzle.at + (right * cos + up * sin) * far + way * along,
                     velocity: nozzle.velocity,

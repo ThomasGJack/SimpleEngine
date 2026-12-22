@@ -253,6 +253,25 @@ fn a_thread_of_honey_coils_by_itself() {
     assert!((0.0015..0.008).contains(&wide), "{wide}");
 }
 
+/// Le filet sort du bec sans à-coups : à une hauteur donnée, son épaisseur ne varie pas.
+#[test]
+fn a_thread_of_honey_is_smooth() {
+    let mut bulk = Bulk::new(liquid(1420.0, 14.0, 0.08), 0.0015);
+    bulk.nozzles
+        .push(nozzle(15e-6, 0.005, Vec3::new(0.0, 0.08, 0.0)));
+    bulk.advance(0.5, &floor);
+    let (mut least, mut most) = (f32::MAX, 0.0_f32);
+    for _ in 0..40 {
+        bulk.advance(1.0 / 60.0, &floor);
+        let slice = (bulk.parcels.iter())
+            .filter(|p| (0.05..0.056).contains(&p.at.y))
+            .count() as f32;
+        (least, most) = (least.min(slice), most.max(slice));
+    }
+    println!("filet : de {least} à {most} particules dans la même tranche");
+    assert!(most < 1.25 * least, "{least} à {most}");
+}
+
 /// Une boue s'arrête sur une pente quand son poids ne vainc plus son seuil : h = τ / ρ g sin θ.
 #[test]
 fn mud_stops_on_a_slope() {
