@@ -198,11 +198,11 @@ fn add_dent(dents: &mut Vec<Dent>, new: Dent) {
 /// faces.
 fn strain(place: &Place, dents: &[Dent], center: Vec3) -> f32 {
     let (c, half) = (place.center(), (place.high - place.low) * 0.5);
-    let mut most = 0.0f32;
-    for axis in [Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z] {
+    let pull = |p: Vec3| bent(p, dents, center).distance(p);
+    let mut most = pull(c);
+    for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
         for sign in [1.0, -1.0] {
-            let p = c + axis * half * (sign * 0.8);
-            most = most.max(bent(p, dents, center).distance(p));
+            most = most.max(pull(c + axis * half * (sign * 0.8)));
         }
     }
     most
@@ -264,14 +264,17 @@ pub fn strike(frame: &Frame, damage: &mut VehicleDamage, crash: &Crash) -> Outco
     }
     let center = frame.center();
     let dents = std::mem::take(&mut damage.dents);
-    // Part de ce choc seul : une pièce déjà pliée ne tombe que si on la refrappe.
-    let felt =
-        |place: &Place| fresh.map_or(0.0, |d| strain(place, std::slice::from_ref(&d), center));
+    // Part de ce choc seul : une pièce déjà pliée ne tombe que si on la refrappe. La plupart
+    // sont loin du choc : écartées d'un coup.
+    let felt = |place: &Place| {
+        fresh
+            .filter(|d| d.reaches(place.center(), (place.high - place.low) * 0.5 + 0.01))
+            .map_or(0.0, |d| strain(place, std::slice::from_ref(&d), center))
+    };
     for (&role, place) in &frame.layout.places {
         if damage.is_gone(role) {
             continue;
         }
-        let moved = strain(place, &dents, center);
         let now = felt(place);
         if role.is_glass() || role.is_light() {
             if !frame.glass {
@@ -299,23 +302,30 @@ pub fn strike(frame: &Frame, damage: &mut VehicleDamage, crash: &Crash) -> Outco
         let hung = damage.loose.has(role);
         // Une pièce qui pend part au choc suivant, même léger.
         let shaken = hung && (now > 0.03 || crash.jolt > 5.0 * frame.hold);
-        if now > 0.01 && moved > gone || shaken {
+        if shaken {
             drop_part(damage, role, &mut out);
-        } else if role.hangs() && now > 0.01 && moved > loose {
+            continue;
+        }
+        if now <= 0.01 {
+            continue;
+        }
+        let moved = strain(place, &dents, center);
+        if moved > gone {
+            drop_part(damage, role, &mut out);
+        } else if role.hangs() && moved > loose {
             damage.loose.add(role);
         }
     }
     if frame.fire
         && let Some(place) = frame.place(Role::Engine)
         && damage.engine != EngineTrouble::Burnt
+        && felt(&place) > 0.01
     {
         let moved = strain(&place, &dents, center);
-        if felt(&place) > 0.01 {
-            if moved > 0.62 * frame.hold {
-                damage.engine = EngineTrouble::Fire;
-            } else if moved > 0.24 * frame.hold && damage.engine == EngineTrouble::None {
-                damage.engine = EngineTrouble::Smoke;
-            }
+        if moved > 0.62 * frame.hold {
+            damage.engine = EngineTrouble::Fire;
+        } else if moved > 0.24 * frame.hold && damage.engine == EngineTrouble::None {
+            damage.engine = EngineTrouble::Smoke;
         }
     }
     damage.dents = dents;

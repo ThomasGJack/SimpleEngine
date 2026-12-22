@@ -62,6 +62,23 @@ impl Dent {
         2.2 * self.depth + 0.2
     }
 
+    /// Largeur de tôle entraînée autour de la surface touchée (m).
+    fn spread(&self) -> f32 {
+        0.12 + 0.5 * self.depth
+    }
+
+    /// `false` si aucun point de la boîte de milieu `center` et de demi-taille `half` ne bouge.
+    pub(super) fn reaches(&self, center: Vec3, half: Vec3) -> bool {
+        let from = center - self.at;
+        // Du plan de la surface touchée au point de la boîte le plus proche, le long d'un axe.
+        let near = |axis: Vec3, d: f32| d - axis.abs().dot(half);
+        let (side, up) = self.axes();
+        let spread = self.spread();
+        near(self.push, from.dot(self.push)) < self.zone()
+            && near(side, from.dot(side).abs()) < self.width + spread
+            && near(up, from.dot(up).abs()) < self.height + spread
+    }
+
     /// Déplacement (m) d'un point `p` ; `center` : milieu de la caisse, d'où la tôle ressort.
     #[must_use]
     pub fn shift(&self, p: Vec3, center: Vec3) -> Vec3 {
@@ -74,7 +91,7 @@ impl Dent {
         let (side, up) = self.axes();
         let (across, rise) = (from.dot(side), from.dot(up));
         // La tôle voisine est entraînée, de moins en moins.
-        let spread = 0.12 + 0.5 * self.depth;
+        let spread = self.spread();
         let fade = |over: f32| {
             let t = (1.0 - over / spread).clamp(0.0, 1.0);
             t * t * (3.0 - 2.0 * t)
@@ -103,6 +120,27 @@ impl Dent {
 #[must_use]
 pub fn bent(p: Vec3, dents: &[Dent], center: Vec3) -> Vec3 {
     dents.iter().fold(p, |p, d| p + d.shift(p, center))
+}
+
+/// Enfoncements qui déplacent au moins un point de la boîte `low`–`high`, dans le même ordre :
+/// [`bent`] y donne exactement la même forme qu'avec tous.
+#[must_use]
+pub fn dents_on(dents: &[Dent], low: Vec3, high: Vec3) -> Vec<Dent> {
+    // Un peu plus grand que la boîte : les normales se mesurent à 1 cm de la surface.
+    let (mut low, mut high) = (low - 0.02, high + 0.02);
+    let mut kept = Vec::new();
+    for d in dents {
+        if !d.reaches((low + high) * 0.5, (high - low) * 0.5) {
+            continue;
+        }
+        kept.push(*d);
+        // Le suivant s'applique à la pièce déjà pliée : poussée de `depth` au plus, avec les
+        // plis (`shift` : 0,24 + 0,075) de tous les côtés.
+        let (moved, folds) = (d.push * d.depth * 1.01, Vec3::splat(0.32 * d.depth));
+        low += moved.min(Vec3::ZERO) - folds;
+        high += moved.max(Vec3::ZERO) + folds;
+    }
+    kept
 }
 
 /// Normale `n` de la surface en `p` une fois pliée, `at` étant déjà la place de `p`.
@@ -188,5 +226,65 @@ mod tests {
         let text = serde_json::to_string(&d).unwrap();
         assert_eq!(serde_json::from_str::<Dent>(&text).unwrap(), d);
         assert!(d.is_sound());
+    }
+
+    #[test]
+    fn numbers_travel_short_and_come_back_the_same() {
+        // Le réseau passe par une valeur JSON : ni chiffre en trop, ni arrondi.
+        for i in 0..4000u32 {
+            let v = (i as f32 * 0.7).sin() * 3.0;
+            for v in [v, (v * 1000.0).round() / 1000.0] {
+                let d = Dent {
+                    at: Vec3::splat(v),
+                    depth: v,
+                    ..front(0.3)
+                };
+                let wire = serde_json::to_value(d).unwrap().to_string();
+                assert_eq!(serde_json::from_str::<Dent>(&wire).unwrap(), d, "{wire}");
+            }
+        }
+        let wire = serde_json::to_value(front(0.778)).unwrap().to_string();
+        assert!(wire.contains("0.778,"), "{wire}");
+    }
+
+    #[test]
+    fn a_piece_keeps_only_the_dents_that_move_it() {
+        // Suite de nombres quelconques entre 0 et 1, toujours la même.
+        let mut seed = 7u32;
+        let mut next = || {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 8) as f32 / (1u32 << 24) as f32
+        };
+        let (mut kept, mut all) = (0, 0);
+        for _ in 0..300 {
+            let dents: Vec<Dent> = (0..12)
+                .map(|_| {
+                    let a = next() * std::f32::consts::TAU;
+                    Dent {
+                        at: Vec3::new(a.cos() * 0.9, next() * 0.8 - 0.2, a.sin() * 2.2),
+                        push: Vec3::new(-a.cos(), next() * 0.4 - 0.2, -a.sin()).normalize(),
+                        depth: next() * 0.7,
+                        width: next() * 0.8,
+                        height: next() * 0.6,
+                    }
+                    .rounded()
+                })
+                .collect();
+            let low = Vec3::new(next() * 1.6 - 0.9, next() * 0.8 - 0.3, next() * 4.0 - 2.2);
+            let size = Vec3::new(next() * 0.6, next() * 0.5, next());
+            let few = dents_on(&dents, low, low + size);
+            kept += few.len();
+            all += dents.len();
+            for _ in 0..200 {
+                let p = low + size * Vec3::new(next(), next(), next());
+                let at = bent(p, &dents, Vec3::ZERO);
+                assert_eq!(bent(p, &few, Vec3::ZERO), at);
+                assert_eq!(
+                    bent_normal(p, at, Vec3::X, &few, Vec3::ZERO),
+                    bent_normal(p, at, Vec3::X, &dents, Vec3::ZERO)
+                );
+            }
+        }
+        assert!(kept * 4 < all * 3, "{kept} gardés sur {all}");
     }
 }
