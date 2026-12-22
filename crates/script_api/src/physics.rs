@@ -80,7 +80,7 @@ pub(crate) const FUNCTIONS: Functions = &[
             "push",
             &[("id", "EntityId"), ("velocity", POINT)],
             "",
-            "Ajoute une vitesse à un corps (m/s), quelle que soit sa masse : saut, recul.",
+            "Ajoute une vitesse à un corps (m/s), quelle que soit sa masse : saut, recul. Pour pousser sans arrêt depuis on_tick, multiplier par dt.",
             "physics.push(self, { 0, 5, 0 })",
         ),
         push,

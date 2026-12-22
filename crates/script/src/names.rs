@@ -193,7 +193,14 @@ impl KnownNames {
 
 /// Huit noms au plus, les plus proches de `wanted` d'abord.
 fn close_to<'a>(wanted: &str, names: impl Iterator<Item = &'a str>) -> String {
-    let mut names: Vec<(usize, &str)> = names.map(|n| (distance(wanted, n), n)).collect();
+    // `down` : `key_down` d'abord, puis les fautes de frappe.
+    let wanted = wanted.to_lowercase();
+    let mut names: Vec<(usize, &str)> = names
+        .map(|n| match n.contains(&wanted) || wanted.contains(n) {
+            true => (0, n),
+            false => (distance(&wanted, n), n),
+        })
+        .collect();
     names.sort_unstable();
     let more = names.len() > 8;
     names.truncate(8);
@@ -392,6 +399,8 @@ mod tests {
         let unknown = KnownNames::of(&World::new()).unknown_in(source);
         assert!(unknown[0].message.contains("timer.after"), "{unknown:?}");
         assert!(unknown[1].message.contains(": get, "), "{unknown:?}");
+        let down = KnownNames::of(&World::new()).unknown_in("if input.down(\"a\") then end\n");
+        assert!(down[0].message.contains("key_down"), "{down:?}");
     }
 
     #[test]

@@ -39,12 +39,12 @@ impl ModelData {
             "@arbre" => Some(Self::broadleaf_tree()),
             "@feuillu" => Some(Self::detailed_tree()),
             "@cube" => Some(Self::cube(1.0, [0.8, 0.8, 0.8, 1.0])),
-            "@plan" => Some(Self::plane(1.0, [0.8, 0.8, 0.8, 1.0])),
+            "@plan" | "@plane" => Some(Self::plane(1.0, [0.8, 0.8, 0.8, 1.0])),
             "@sphere" => Some(Self::sphere(1.0, [0.8, 0.8, 0.8, 1.0])),
             // Remplace un modèle introuvable ; absent de la liste, car personne ne le choisit.
             MISSING_MODEL => Some(Self::cube(1.0, [1.0, 0.0, 0.8, 1.0])),
             "@bouteille" => Some(Self::turned(name, &gas_bottle())),
-            "@cylindre" => Some(Self::cylinder(0.5, 1.0, 32, [0.8, 0.8, 0.8, 1.0])),
+            "@cylindre" | "@cylinder" => Some(Self::cylinder(0.5, 1.0, 32, [0.8, 0.8, 0.8, 1.0])),
             _ => furniture::furniture(name),
         }
     }
