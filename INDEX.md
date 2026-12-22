@@ -597,6 +597,7 @@ Validation : `crates/openxr/tests/monado.rs` (vrai runtime Monado, casque simul�
 
 ### vehicle (`se_vehicle`)
 | `real` (phase 118) | `crates/vehicle/src/real/` | `RealCarParams` (`preset`), `PRESETS`, `CarState`, `CAR_STATE_BYTES`, `WHEELS` ; `sim.rs` `step`, `damage`, `current_mass`, `brake_heat_factor` ; `tyre.rs` `Tyre`, `TyreForce`, `hot_pressure`, `heat_factor`, `aquaplaning_speed`, `heat_and_wear` ; `engine.rs` `full_torque`, `gears`, `shift` | Voiture simulée pièce par pièce, déterministe, petits pas dans le tick ; `arcade` mélange avec l'ancien modèle |
+| `paint` | `crates/vehicle/src/paint.rs` | `COLORS`, `color_word`, `color_of`, `parse_color`, `linear` | Couleurs nommées en français et en anglais, partagées avec `se_race` |
 | `real/bench` (phase 118) | `crates/vehicle/src/real/bench.rs` | `Bench` (`accelerate`, `brake`, `corner`, `repeated_stops`, `ideal_stop`, `ideal_corner`, `report`), `Road`, `BenchReport` | Banc d'essai comparé aux lois du mouvement (`cargo run -p se_vehicle --example banc`, outil `vehicle_bench`) |
 | `surface` (phase 118) | `crates/vehicle/src/surface.rs` | `Surface`, `SurfaceGrip` | Adhérence selon le sol, l'eau et la neige |
 | `impact`, `collide` (phase 118) | `crates/vehicle/src/impact.rs`, `collide.rs` | `Body`, `collide`, `hit_wall`, `restitution`, `BODY_FRICTION` ; `vehicle_collisions`, `VehicleHits`, `VehicleHit` | Chocs entre véhicules et contre le décor ; la liste des chocs du tick sert aux sons |
@@ -1866,7 +1867,7 @@ Démo en ligne : `assets/ville_rp.seserver` + `assets/scenes/ville_rp.sescene`.
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | racine | `crates/race/src/lib.rs` | `HUD_NAME` (entité `Course`), `install`, `start_race`, `return_to_menu`, `race_report` | Installe les règles dans un moteur (client, éditeur, serveur) |
-| `brief` | `crates/race/src/brief.rs` | `Brief` (`from_text`), `COLORS`, `color_of` | Phrase en français → réglages du jeu |
+| `brief` | `crates/race/src/brief.rs` | `Brief` (`from_text`, `notes` = ce qui n'est pas suivi), `title`, `COLORS`, `color_of` (de `se_vehicle::paint`) | Phrase en français → réglages du jeu |
 | `settings` | `crates/race/src/settings.rs` | composants `RaceGame`, `TrackPoint` ; `RaceMode`, `Difficulty`, `Landscape`, `CarSpec`, `CarStyle`, `Handling`, `default_cars` | Tout ce qui se règle, avec bornes vérifiées |
 | `layout`, `track` | `crates/race/src/layout.rs`, `track.rs` | `generate_nodes` ; `Track` (`build`, `sample`, `project`, `advance`), `Node`, `Sample`, `Projection` | Tracé tiré au sort ou dessiné, courbe de la route, virages relevés |
 | `ground` | `crates/race/src/ground.rs` | `RaceGround` (`Ground` des véhicules) | Relief, mer, barrières et décor solide |
