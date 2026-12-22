@@ -603,6 +603,7 @@ impl NetSession {
         // Phase 114 : obstacles et terrain du serveur, dans un monde physique miroir.
         se_physics::register_physics3d_components(&mut engine.registry)?;
         se_physics::register_physics_components(&mut engine.registry)?;
+        se_destruction::register_destruction_components(&mut engine.registry)?;
         se_terrain::register_terrain_components(&mut engine.registry)?;
         engine
             .world

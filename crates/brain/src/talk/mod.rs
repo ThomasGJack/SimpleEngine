@@ -9,6 +9,7 @@ pub mod infer;
 pub mod iterate;
 pub mod model;
 pub mod ops;
+pub mod recall;
 pub mod tokenizer;
 pub mod train;
 pub mod world;

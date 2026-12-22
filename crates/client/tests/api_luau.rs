@@ -609,6 +609,13 @@ fn every_event_example_runs() {
                     "on_lose" => Some(sense(SenseEvent::Lose, "")),
                     "on_hear" => Some(sense(SenseEvent::Hear, "step")),
                     "on_give_up" => Some(sense(SenseEvent::GiveUp, "")),
+                    "on_break" => Some(Signal::Break {
+                        entity: hero,
+                        by: Some(other),
+                        pieces: 40,
+                        position: [0.0, 1.0, 0.0],
+                        energy: 500.0,
+                    }),
                     "on_hurt" => Some(Signal::Hurt {
                         target: hero,
                         damage: 25.0,

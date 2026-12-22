@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 
 use super::file::load_talk;
 use super::infer::{GenOptions, Talker};
+use super::recall::{Recollection, choose, faithful};
 use super::world::{Intent, Persona, TalkWorld, Turn};
 use crate::machine::{MachineProfile, TalkTier, choose_tier};
 
@@ -52,6 +53,23 @@ pub struct TalkMemory {
 /// Lore et quêtes connus des PNJ (tenus à jour par le jeu).
 #[derive(Resource, Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct TalkLore(pub TalkWorld);
+
+/// Ce qu'un PNJ apporte à une conversation : ses souvenirs, le plus marquant d'abord, et son
+/// humeur envers celui qui parle (un trait de caractère mis en avant).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TalkContext {
+    /// Souvenirs.
+    pub memories: Vec<Recollection>,
+    /// Trait qui passe devant les autres (« méfiant » envers un voleur).
+    pub attitude: Option<String>,
+}
+
+/// D'où viennent les souvenirs d'un PNJ (phase 163) : posé par le système qui les tient.
+#[derive(Resource, Clone, Copy)]
+pub struct TalkMemories(
+    /// `(monde, PNJ, celui qui parle)`.
+    pub fn(&mut World, EntityId, EntityId) -> TalkContext,
+);
 
 /// Réglages des dialogues IA.
 #[derive(Resource, Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -281,7 +299,7 @@ pub fn talk_ask(
     text: &str,
 ) -> Result<TalkAnswer, String> {
     let entity = entity_by_id(world, npc).map_err(|_| entity_error(world, npc))?;
-    let Some(talk) = world.entity(entity).get::<TalkNpc>().cloned() else {
+    let Some(mut talk) = world.entity(entity).get::<TalkNpc>().cloned() else {
         return Err(format!(
             "entité {npc} sans composant TalkNpc : ajoutez-le (outil MCP talk_set_persona)"
         ));
@@ -290,8 +308,25 @@ pub fn talk_ask(
         .get_resource::<TalkSettings>()
         .cloned()
         .unwrap_or_default();
+    let context = match world.get_resource::<TalkMemories>().copied() {
+        Some(source) => (source.0)(world, npc, player),
+        None => TalkContext::default(),
+    };
+    if let Some(a) = context.attitude {
+        talk.persona.traits.retain(|t| *t != a);
+        talk.persona.traits.insert(0, a);
+    }
+    let turns: Vec<Turn> = world
+        .entity(entity)
+        .get::<TalkMemory>()
+        .and_then(|m| m.turns.get(&player.0).cloned())
+        .unwrap_or_default();
+    let recalled = choose(&context.memories, text, &turns).map(|i| context.memories[i].clone());
     // Réplique écrite choisie par la question (même question → même réplique).
-    let line = if talk.written.is_empty() {
+    let line = if let Some(r) = &recalled {
+        // Même sans modèle, il raconte ce qu'il sait.
+        r.sentence()
+    } else if talk.written.is_empty() {
         String::new()
     } else {
         let h = text
@@ -315,15 +350,12 @@ pub fn talk_ask(
             "dialogues IA désactivés (TalkSettings.enabled)".into(),
         ));
     }
-    let lore = world
+    let mut lore = world
         .get_resource::<TalkLore>()
         .map(|l| l.0.clone())
         .unwrap_or_default();
-    let memory: Vec<Turn> = world
-        .entity(entity)
-        .get::<TalkMemory>()
-        .and_then(|m| m.turns.get(&player.0).cloned())
-        .unwrap_or_default();
+    lore.memories = context.memories;
+    let memory = turns;
     let Some(mut lib) = world.remove_resource::<TalkLibrary>() else {
         return Ok(written("aucune TalkLibrary installée".into()));
     };
@@ -363,9 +395,17 @@ pub fn talk_ask(
         seed,
         ..GenOptions::default()
     };
-    let r = talker.reply(&talk.persona, &lore, &memory, text, &opts, |_| {});
+    let mut r = talker.reply(&talk.persona, &lore, &memory, text, &opts, |_| {});
+    // Le modèle choisit le ton, jamais les faits.
+    let mut kept = String::new();
+    if let Some(m) = &recalled
+        && !faithful(m, &r.text)
+    {
+        r.text = m.sentence();
+        kept = "souvenir dit mot pour mot : le modèle s'en écartait".into();
+    }
     let (accepted, reason) = match validate_intent(&talk.persona, &lore, &r.intent) {
-        Ok(i) => (Some(i), String::new()),
+        Ok(i) => (Some(i), kept),
         Err(e) => (None, e),
     };
     // Mémoire courte dans l'ECS.

@@ -178,7 +178,12 @@ impl GameServer {
         // Les liquides (phase 153) poussent les corps juste avant le pas de physique.
         se_physics::register_physics3d_components(&mut engine.registry)?;
         se_liquid::install_liquids(&mut engine);
-        se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
+        se_destruction::register_destruction_components(&mut engine.registry)?;
+        // Phase 119 : la casse et les corps mous entourent le pas de physique.
+        se_destruction::install_physics_with_destruction(
+            &mut engine,
+            se_physics::Physics3dConfig::default(),
+        );
         // Monde modifiable (phase 29) : composants connus avant de relire un instantané.
         se_building::register_building_components(&mut engine.registry)?;
         // Gameplay prêt à l'emploi (phases 48+), avant l'hôte de scripts.

@@ -195,7 +195,12 @@ impl EditorState {
         // Après les scripts, comme dans le client (phase 15).
         se_physics::add_physics_systems(&mut engine, se_physics::PhysicsConfig::default());
         se_liquid::install_liquids(&mut engine);
-        se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
+        se_destruction::register_destruction_components(&mut engine.registry)?;
+        // Phase 119 : la casse et les corps mous entourent le pas de physique.
+        se_destruction::install_physics_with_destruction(
+            &mut engine,
+            se_physics::Physics3dConfig::default(),
+        );
         // Phase 31 : animation avancée (graphes, IK, ragdoll, interactions).
         se_anim::install_anim(&mut engine, assets_root.clone(), true)?;
         engine

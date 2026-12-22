@@ -375,6 +375,18 @@ pub const API_EVENTS: &[ApiEvent] = &[
         example: "function on_anim_event(self: EntityId, name: string, data: any, clip: string)\n    if name == \"pas\" then\n        log.info(\"un pas dans\", clip)\n    end\nend",
     },
     ApiEvent {
+        name: "on_break",
+        params: &[
+            ("self", "EntityId"),
+            ("by", "EntityId?"),
+            ("pieces", "number"),
+            ("position", "Vec3"),
+            ("energy", "number"),
+        ],
+        doc: "L'entité (composant Breakable) vient de se briser : ce qui l'a frappée, son nombre de morceaux, le point d'impact et l'énergie du choc (J).",
+        example: "function on_break(self: EntityId, by: EntityId?, pieces: number, position: Vec3, energy: number)\n    log.info(\"brisé en\", pieces, \"morceaux\")\nend",
+    },
+    ApiEvent {
         name: "on_hurt",
         params: &[
             ("self", "EntityId"),
@@ -1066,6 +1078,10 @@ pub const API_MODULES: &[(&str, &str)] = &[
     ("police", "Police"),
     ("medic", "Médecins"),
     ("life", "Simulation de vie"),
+    (
+        "lives",
+        "Vies des habitants : logement, travail, souvenirs, rumeurs, alertes",
+    ),
     ("mmo", "Classes et combat de groupe"),
     ("party", "Groupes"),
     ("dungeon", "Donjons"),

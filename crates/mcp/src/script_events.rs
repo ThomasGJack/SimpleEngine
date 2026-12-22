@@ -13,7 +13,7 @@ use crate::dispatch::{Out, ToolContext, arg_str, json_text};
 use crate::tools::object;
 use crate::{Permission, ToolContent, ToolDef};
 
-const EVENTS: [&str; 15] = [
+const EVENTS: [&str; 16] = [
     "click",
     "enter",
     "exit",
@@ -21,6 +21,7 @@ const EVENTS: [&str; 15] = [
     "contact_end",
     "anim_event",
     "hurt",
+    "break",
     "see",
     "lose",
     "hear",
@@ -42,7 +43,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "send_script_event",
-            description: "Provoque un événement de script, reçu au prochain tick (faire step ensuite). `event` : « click » (on_click de `id` ; `button` : left, right ou middle ; `other` = joueur), « enter » / « exit » (on_enter / on_exit de la zone `id` pour `other`), « contact » / « contact_end » (entre `id` et `other`), « anim_event » (événement d'animation `name` avec `data`, reçu par on_anim_event de `id`), « hurt » (on_hurt de `id`, blessé par `other` ; `data` = dégâts, sans toucher à sa vie), « player_join » / « player_leave » (`id` = joueur, `name` = son nom), « message » (abonnés `name` de l'entité `id`, avec `data`), « broadcast » (tous les abonnés à `name`). Pour essayer une vraie zone, déplacer plutôt l'entité avec set_component puis step.",
+            description: "Provoque un événement de script, reçu au prochain tick (faire step ensuite). `event` : « click » (on_click de `id` ; `button` : left, right ou middle ; `other` = joueur), « enter » / « exit » (on_enter / on_exit de la zone `id` pour `other`), « contact » / « contact_end » (entre `id` et `other`), « anim_event » (événement d'animation `name` avec `data`, reçu par on_anim_event de `id`), « hurt » (on_hurt de `id`, blessé par `other` ; `data` = dégâts, sans toucher à sa vie), « break » (on_break de `id`, frappé par `other` ; `data` = point [x, y, z], sans le casser : pour le casser vraiment, destruction_hit), « player_join » / « player_leave » (`id` = joueur, `name` = son nom), « message » (abonnés `name` de l'entité `id`, avec `data`), « broadcast » (tous les abonnés à `name`). Pour essayer une vraie zone, déplacer plutôt l'entité avec set_component puis step.",
             schema: object(
                 json!({
                     "event": { "type": "string", "enum": EVENTS },
@@ -172,6 +173,21 @@ impl ToolContext<'_> {
                     as f32,
                 by: other,
             },
+            "break" => {
+                let position = match args.get("data").filter(|v| !v.is_null()) {
+                    Some(v) => serde_json::from_value(v.clone()).map_err(|_| {
+                        format!("argument « data » : position [x, y, z] attendue, reçu {v}")
+                    })?,
+                    None => [0.0; 3],
+                };
+                Signal::Break {
+                    entity: need(id, "id")?,
+                    by: other,
+                    pieces: 1,
+                    position,
+                    energy: 0.0,
+                }
+            }
             "see" | "lose" | "hear" | "give_up" => Signal::Sense {
                 entity: need(id, "id")?,
                 event: match event.as_str() {
