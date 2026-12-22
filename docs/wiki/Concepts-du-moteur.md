@@ -55,6 +55,8 @@ Une unité vaut **un mètre** et l'axe **Y pointe vers le haut**. La masse est e
 - **Headless** : lancer le moteur sans fenêtre, pour un serveur ou des tests.
 - **MCP** : le protocole par lequel une IA pilote le moteur. Voir [Connecter une IA](Connecter-une-IA).
 
+**F9**, en jeu ou dans l'éditeur, dessine les formes de collision par-dessus les modèles : pratique quand un choc semble avoir lieu dans le vide.
+
 Les erreurs du moteur disent ce qui manque et ce qui existe, par exemple « entité 42 introuvable ; IDs existants : 1, 2, 7 ». Lis-les en entier : la solution y est souvent.
 
 Suite : [écrire ton premier script](Scripts-Luau), [découvrir l'éditeur](Editeur) ou [voir comment le moteur est construit](Architecture).

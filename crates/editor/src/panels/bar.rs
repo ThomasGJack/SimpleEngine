@@ -304,6 +304,10 @@ impl EditorUi {
                 self.want_frame_all = true;
                 ui.close();
             }
+            if ui.button("Montrer les collisions   F9").clicked() {
+                self.run(PaletteAction::Collisions, state);
+                ui.close();
+            }
             if ui.button("Réinitialiser la disposition").clicked() {
                 self.run(PaletteAction::ResetLayout, state);
                 ui.close();

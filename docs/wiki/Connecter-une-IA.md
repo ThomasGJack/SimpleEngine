@@ -115,7 +115,15 @@ La plupart des logiciels reçoivent une trentaine d'outils essentiels, plus `too
 | Authentification | en-tête `Authorization: Bearer JETON` |
 | Réglages | éditeur, menu **Paramètres > IA (MCP)…** |
 
-Le jeton est un mot de passe de 64 caractères : dans les réglages, section **Clients autorisés**, clique sur **Copier**. Un éditeur lancé directement sur un projet utilise les jetons de ce projet, dans `<projet>/.simpleengine/mcp.toml`.
+Le jeton est un mot de passe de 64 caractères : dans les réglages, section **Clients autorisés**, clique sur **Copier**. Il est rangé dans un fichier `mcp.toml`, le même pour tous tes projets, que tu les ouvres par l'écran d'accueil ou par un double-clic :
+
+| Système | Fichier |
+|---|---|
+| Windows | `%LOCALAPPDATA%\SimpleEngine\editeur\mcp.toml` |
+| Linux | `~/.local/share/simpleengine/editeur/mcp.toml` |
+| macOS | `~/Library/Application Support/SimpleEngine/editeur/mcp.toml` |
+
+Pour donner à un éditeur sa propre configuration, lance-le avec `--mcp-config FICHIER`. Un ancien fichier `<projet>/.simpleengine/mcp.toml` n'est plus lu par l'éditeur.
 
 > [!WARNING]
 > Ne publie jamais `mcp.toml`. Les projets créés par l'éditeur ont un `.gitignore` qui écarte le dossier `.simpleengine/`. En cas de fuite, clique sur **Régénérer**, puis sur **Enregistrer et appliquer**.

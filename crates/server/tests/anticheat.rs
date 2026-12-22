@@ -103,6 +103,7 @@ fn ten_cheat_kinds_are_all_detected() {
                 config: Some(admin_toml),
                 data_dir: Some(dir.join("admin")),
                 web_port: None,
+                web_bind: None,
                 no_web: true,
             },
             ..ServerSetup::default()

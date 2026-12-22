@@ -65,12 +65,20 @@ const USUAL: &[(&str, &str)] = &[
     ),
     ("Health", "Points de vie."),
     ("UiLabel", "Texte affiché à l'écran."),
+    (
+        "CinePlayback",
+        "Joue une cinématique .secine dès l'ouverture de la scène, aussi dans le jeu compilé ; par script : cine.play.",
+    ),
+    (
+        "TrailPlayback",
+        "Fait suivre un trajet .setrail à l'entité, aussi dans le jeu compilé ; par script : trail.play.",
+    ),
     ("AudioEmitter", "Son joué depuis l'entité."),
 ];
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-pub const ENGINE_COMPONENTS: [&str; 49] = [
+pub const ENGINE_COMPONENTS: [&str; 53] = [
     "Bolt",
     "Cable",
     "CameraFollow",
@@ -116,6 +124,10 @@ pub const ENGINE_COMPONENTS: [&str; 49] = [
     "StructureWear",
     "Terrain",
     "TerrainWear",
+    "TrailRecorder",
+    "VehicleDamage",
+    "VehicleDebris",
+    "VehicleHull",
     "VehicleRigging",
     "WetFilm",
     "Wildfire",
@@ -128,6 +140,8 @@ pub fn starting_value(name: &str) -> Value {
     match name {
         "AnimGraph" => json!({"graph": "graphs/humain.json"}),
         "Animator" => json!({"clip": "idle"}),
+        "CinePlayback" => json!({"cine": "cine/intro.secine"}),
+        "TrailPlayback" => json!({"trail": "trails/ronde.setrail"}),
         "AudioEmitter" => json!({"sound": "audio/son.ogg"}),
         "AudioOccluder" | "ReverbZone" => json!({"size": [4, 3, 4]}),
         "CityPiece" => json!({"kind": "maison"}),
@@ -140,6 +154,7 @@ pub fn starting_value(name: &str) -> Value {
         "BoneSocket" => json!({"bone": "main_droite"}),
         "Joints2d" | "Joints3d" => json!({"links": []}),
         "Vehicle" => json!({"params": {"car": {}}}),
+        "VehicleShell" => json!({"material": "steel", "stiffness": 1, "hold": 1}),
         "LiquidFlow" => json!({"size": [100, 100], "cell": 0.5}),
         "LiquidGate" => json!({"width": 4, "height": 3}),
         "LiquidSource" => json!({"rate": 0.01}),

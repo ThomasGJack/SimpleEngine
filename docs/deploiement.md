@@ -12,10 +12,11 @@ Fichier TOML versionné dans le dossier du projet (aucun secret dedans) :
 version = 1
 name = "prod"
 kind = "docker"          # ou "ssh"
-game_dir = "assets"      # dossier contenant server.seserver + scènes
+game_dir = "assets"      # assets du jeu, dans le projet : son .seserver, ses scènes, ses ressources
 
 [docker]
 port = 5000
+admin_port = 7900        # console d'administration (si admin.toml), 127.0.0.1 de la machine
 host = ""                # vide = Docker local ; "ssh://user@vps" = Docker distant
 server_args = ["--backup-every", "60"]
 pass_env = ["SE_S3_ENDPOINT", "SE_S3_BUCKET", "SE_S3_ACCESS_KEY", "SE_S3_SECRET_KEY"]
@@ -28,6 +29,16 @@ game_port = 5000
 ```
 
 Sans fichier : Docker local sur le port 5000.
+
+C'est le jeu du **projet ouvert** qui part en ligne. Le serveur est lancé avec `--game DOSSIER` :
+il y prend `server.seserver`, sinon `serveur.seserver`, sinon le seul `.seserver` présent, puis
+`resources/` et `admin.toml` s'ils existent. Un jeu sans `.seserver` est refusé avec le moyen de
+le rendre jouable à plusieurs. Le serveur se compile depuis les sources du moteur : sans elles,
+le bouton **Build** donne un dossier `serveur/` prêt à copier.
+
+Dans un conteneur, la console d'administration écoute avec `--admin-bind 0.0.0.0` et son port
+n'est publié que sur le `127.0.0.1` de la machine : `http://127.0.0.1:7900/`, ou par
+`ssh -L 7900:127.0.0.1:7900 serveur`. Hors conteneur, ne pas utiliser `--admin-bind`.
 
 ## Ce que fait un déploiement Docker
 

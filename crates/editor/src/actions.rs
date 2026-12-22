@@ -382,6 +382,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     // Menu Affichage
     EditorAction {
+        label: "Montrer les collisions",
+        place: "Affichage",
+        mcp: Mcp::UiOnly("disposition : montre ou cache les formes de collision dans la vue"),
+    },
+    EditorAction {
         label: "Cadrer la scène",
         place: "Affichage",
         mcp: tools(&["focus_view", "screenshot"]),

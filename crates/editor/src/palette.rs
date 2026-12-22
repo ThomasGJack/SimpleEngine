@@ -111,6 +111,8 @@ pub enum PaletteAction {
     Build,
     /// Paramètres.
     Settings,
+    /// Formes de collision par-dessus les modèles.
+    Collisions,
     /// Panneau « Apprendre ».
     Learn,
     /// Article d'aide.
@@ -172,6 +174,7 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
         "Édition",
     ),
     ("Q (AZERTY : A)", "Outil Sélection", "Scène"),
+    ("F9", "Montrer les collisions", "Scène"),
     ("W (AZERTY : Z)", "Outil Déplacer", "Scène"),
     ("E", "Outil Tourner", "Scène"),
     ("R", "Outil Échelle", "Scène"),
@@ -273,6 +276,7 @@ pub fn base_entries() -> Vec<PaletteEntry> {
         entry("Nouvel objet", "Édition", A::NewEntity),
         entry("Cadrer la scène", "Scène", A::Frame),
         entry("Cadrer la sélection", "Scène", A::FrameSelection),
+        entry("Montrer les collisions", "Scène", A::Collisions),
         entry("Jouer", "Lecture", A::Play),
         entry("Pause", "Lecture", A::Pause),
         entry("Avancer d'un pas", "Lecture", A::Step),
@@ -361,8 +365,8 @@ fn score(query: &[char], label: impl Iterator<Item = char>) -> Option<i32> {
     let mut score = 0;
     let mut found = 0;
     let mut length = 0;
-    // Dernière lettre trouvée juste avant, et caractère précédent.
-    let mut follows = false;
+    // Lettres trouvées d'affilée jusqu'ici, et caractère précédent.
+    let mut run = 0;
     let mut previous = ' ';
     for c in label.flat_map(fold) {
         if query.get(found) == Some(&c) {
@@ -370,13 +374,14 @@ fn score(query: &[char], label: impl Iterator<Item = char>) -> Option<i32> {
             if !previous.is_alphanumeric() {
                 score += 8;
             }
-            if follows {
-                score += 5;
+            // Un mot entier vaut mieux que ses lettres éparpillées au début d'autres mots.
+            if run > 0 {
+                score += 5 + run;
             }
-            follows = true;
+            run += 1;
             found += 1;
         } else {
-            follows = false;
+            run = 0;
         }
         previous = c;
         length += 1;

@@ -10,6 +10,7 @@
 //! `sanctions.json` et déclenchent une alerte Discord.
 
 use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -37,6 +38,8 @@ pub struct AdminSetup {
     pub data_dir: Option<PathBuf>,
     /// Port de la console web (remplace celui d'`admin.toml` ; 0 = choisi par le système).
     pub web_port: Option<u16>,
+    /// Adresse d'écoute de la console web (`None` = `127.0.0.1`).
+    pub web_bind: Option<IpAddr>,
     /// Ne pas démarrer la console web.
     pub no_web: bool,
 }
@@ -128,7 +131,8 @@ impl ServerAdmin {
         {
             None
         } else {
-            Some(AdminWeb::start(config.clone(), port).context("console web d'admin")?)
+            let bind = setup.web_bind.unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+            Some(AdminWeb::start_on(config.clone(), bind, port).context("console web d'admin")?)
         };
         let now = Instant::now();
         Ok(Self {

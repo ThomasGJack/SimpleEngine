@@ -10,15 +10,15 @@ Le moteur, lui, est un logiciel libre : licence [GNU GPL v3](https://github.com/
 
 | Situation | Ce que tu dois faire |
 |---|---|
-| Tu distribues un jeu | ajouter la mention ci-dessous |
+| Tu distribues un jeu | garder le fichier `LICENCES.txt` du build |
 | Tu as modifié le moteur utilisé par ton jeu | en plus, publier tes modifications du moteur sous la même licence |
 | Tu distribues un moteur ou un outil tiré de SimpleEngine | publier tout son code source, lui donner un autre nom et écrire « Basé sur SimpleEngine », avec le lien du dépôt |
 
 Ce résumé n'a pas de valeur juridique : seuls les deux textes de licence font foi.
 
-### La mention à ajouter
+### La mention de licence
 
-Le build ne l'ajoute pas pour toi. Copie ce texte dans les crédits du jeu, ou dans un fichier `LICENCES.txt` à côté de l'exécutable :
+Le build l'écrit pour toi dans `LICENCES.txt`, à côté du jeu : laisse ce fichier dans ce que tu distribues. Tu peux aussi mettre ce texte dans les crédits :
 
 ```text
 Ce jeu utilise SimpleEngine.
@@ -26,7 +26,7 @@ Required Notice: Copyright (c) 2026 Thomas G. (SimpleGames) et les contributeurs
 Code source du moteur : https://github.com/ThomasGJack/SimpleEngine
 ```
 
-Si tu as modifié le moteur, remplace la dernière adresse par celle de ta version. Tu peux aussi afficher « Fait avec SimpleEngine » et le logo, sans le déformer ni laisser croire à un partenariat : voir [les règles du nom et du logo](https://github.com/ThomasGJack/SimpleEngine/blob/main/TRADEMARK.md).
+Pour citer aussi des polices, des sons ou des images, crée un `LICENCES.txt` à côté de ton `.seproj` : le build y ajoute la mention. Si tu as modifié le moteur, écris-y toi-même la mention avec l'adresse du code de ta version ; le build la garde telle quelle. Tu peux aussi afficher « Fait avec SimpleEngine » et le logo, sans le déformer ni laisser croire à un partenariat : voir [les règles du nom et du logo](https://github.com/ThomasGJack/SimpleEngine/blob/main/TRADEMARK.md).
 
 Vérifie aussi la licence des images, sons et modèles que tu n'as pas faits toi-même.
 
@@ -54,7 +54,7 @@ Les chemins de ton ordinateur, donc le nom de ton compte, sont retirés des prog
 ### Avant de distribuer
 
 1. Copie le dossier sur un autre ordinateur et joue une partie entière.
-2. Vérifie la mention de licence.
+2. Vérifie que `LICENCES.txt` est bien dans le dossier.
 3. Compresse le dossier en `.zip` pour un site comme itch.io, ou suis la partie Steam.
 
 ## Steam
