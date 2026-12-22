@@ -24,8 +24,8 @@ const KINDS: [(&str, ObjectKind); 6] = [
 ];
 
 impl Viewer<'_> {
-    /// Boutons de création, dans la hiérarchie.
-    pub(super) fn destruction_create_ui(&mut self, ui: &mut Ui) {
+    /// Entrées du menu de création de la hiérarchie ; `true` si l'une est choisie.
+    pub(super) fn destruction_create_ui(&mut self, ui: &mut Ui) -> bool {
         let mut plan = None;
         ui.horizontal(|ui| {
             ui.menu_button("+ Objet cassable", |ui| {
@@ -46,9 +46,11 @@ impl Viewer<'_> {
                 }));
             }
         });
+        let chosen = plan.is_some();
         if let Some(plan) = plan {
             self.run_destruction(plan);
         }
+        chosen
     }
 
     fn object_plan(&mut self, request: ObjectRequest) -> Result<Plan, String> {

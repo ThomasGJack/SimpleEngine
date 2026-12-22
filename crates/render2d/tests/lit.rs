@@ -139,6 +139,58 @@ fn normal_map_changes_lighting_side() {
     assert!(lit_left > lit_right + 30, "{lit_left} > {lit_right}");
 }
 
+/// Phase 134 : une normal map compressée (deux canaux) éclaire comme l'image d'origine, que
+/// le GPU lise son format ou qu'elle soit décodée sur le CPU.
+#[test]
+fn compressed_normal_maps_light_like_the_original() {
+    use se_render::ktx2::{Ktx2Texture, TextureFormat, encode_image, write_ktx2};
+    let Some((mut r, mut r2)) = setup() else {
+        return;
+    };
+    let rgba = [60, 170, 228, 255].repeat(16);
+    let original = ImageData::from_rgba(4, 4, rgba.clone()).unwrap();
+    let mut lit = |image: &ImageData, x: f32| {
+        let map = r2.load_normal_map(r.gpu(), image).unwrap();
+        let sprites = [Sprite2d {
+            normal: Some(map),
+            ..Sprite2d::new(Renderer2d::WHITE, Vec2::ZERO, Vec2::splat(2.0))
+        }];
+        let camera = Camera2d::new(Vec2::ZERO, 10.0);
+        let lights = [Light2d {
+            height: 1.0,
+            ..Light2d::point(Vec2::new(x, 0.5), 10.0)
+        }];
+        let frame = Frame2d {
+            lights: &lights,
+            ambient: [0.0; 3],
+            lighting: true,
+            ..Frame2d::unlit(&camera, &sprites)
+        };
+        at(&render(&mut r, &mut r2, &frame), Vec2::ZERO)
+    };
+    for format in TextureFormat::ALL.into_iter().filter(|f| f.is_normal()) {
+        let file = write_ktx2(
+            &Ktx2Texture {
+                width: 4,
+                height: 4,
+                format,
+                levels: vec![encode_image(format, 4, 4, &rgba).unwrap()],
+            },
+            true,
+        )
+        .unwrap();
+        let compressed = ImageData::from_ktx2_bytes(&file, "normales").unwrap();
+        for x in [-3.0, 3.0] {
+            let (want, got) = (lit(&original, x), lit(&compressed, x));
+            assert!(
+                want.abs_diff(got) <= 3,
+                "{} : {got} au lieu de {want}",
+                format.name()
+            );
+        }
+    }
+}
+
 #[test]
 fn spot_light_only_lights_its_cone() {
     let Some((mut r, mut r2)) = setup() else {

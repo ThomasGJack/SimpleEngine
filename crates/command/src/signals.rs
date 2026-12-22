@@ -75,6 +75,13 @@ pub enum Signal {
         /// `true` : but atteint ; `false` : inaccessible ou abandonné.
         reached: bool,
     },
+    /// Quelqu'un en tête d'une file d'attente vient d'être servi (phase 139).
+    Served {
+        /// Entité qui porte la file.
+        queue: EntityId,
+        /// Personne servie.
+        entity: EntityId,
+    },
     /// Un PNJ perçoit quelque chose, le perd ou abandonne ses recherches (phase 138).
     Sense {
         /// PNJ.

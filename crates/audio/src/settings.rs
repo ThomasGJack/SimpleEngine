@@ -2,7 +2,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AudioEngine, AudioError, Bus};
+use crate::{AudioEngine, AudioError, Bus, Listening};
 
 /// Version actuelle du format des réglages audio.
 pub const AUDIO_SETTINGS_VERSION: u32 = 1;
@@ -29,6 +29,9 @@ pub struct AudioSettings {
     /// Bus radio.
     #[serde(default = "full")]
     pub radio: f32,
+    /// Casque, enceintes ou choix automatique (phase 129).
+    #[serde(default)]
+    pub listening: Listening,
 }
 
 fn full() -> f32 {
@@ -46,6 +49,7 @@ impl Default for AudioSettings {
             voice: 1.0,
             ambience: 1.0,
             radio: 1.0,
+            listening: Listening::Auto,
         }
     }
 }
@@ -85,6 +89,7 @@ impl AudioSettings {
         for bus in Bus::ALL {
             audio.set_volume(bus, self.volume(bus));
         }
+        audio.set_listening(self.listening);
     }
 
     /// Lit un fichier de réglages.

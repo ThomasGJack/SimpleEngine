@@ -22,7 +22,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [senses](#senses) : Vue, ouïe et mémoire des PNJ (8)
 - [net](#net) : Messages entre le serveur et les joueurs (9)
 - [input](#input) : Actions du joueur (input.toml) (22)
-- [audio](#audio) : Sons et musique (10)
+- [audio](#audio) : Sons et musique (11)
 - [i18n](#i18n) : Traductions (4)
 - [anim](#anim) : Animation des personnages (12)
 - [log](#log) : Console (3)
@@ -45,6 +45,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [police](#police) : Police (4)
 - [medic](#medic) : Médecins (2)
 - [life](#life) : Simulation de vie (10)
+- [crowd](#crowd) : Foules : files d'attente, groupes, abris au combat, évitement (9)
 - [lives](#lives) : Vies des habitants : logement, travail, souvenirs, rumeurs, alertes (15)
 - [mmo](#mmo) : Classes et combat de groupe (4)
 - [party](#party) : Groupes (4)
@@ -170,15 +171,13 @@ function on_arrive(self: EntityId, reached: boolean)
 end
 ```
 
-### on_fire
+### on_served
 
-L'objet prend feu (true) ou s'éteint (false) ; position : centre des flammes. Un objet entièrement brûlé a déjà disparu : seuls les scripts globaux reçoivent alors l'extinction.
+Quelqu'un en tête de la file d'attente de l'entité (crowd.queue) vient d'être servi.
 
 ```lua
-function on_fire(self: EntityId, burning: boolean, position: Vec3)
-    if burning then
-        log.warn("au feu !", position)
-    end
+function on_served(self: EntityId, other: EntityId)
+    log.info("au suivant !", other)
 end
 ```
 
@@ -1737,6 +1736,16 @@ audio.set_mix("pause")
 log.info("mixage", audio.mix() or "par défaut")
 ```
 
+### audio.set_listening
+
+`audio.set_listening(mode: string)`
+
+Écoute du joueur : "headphones" (son en relief tout autour de la tête), "speakers" (gauche et droite) ou "auto" (d'après le périphérique branché).
+
+```lua
+audio.set_listening("headphones")
+```
+
 ## i18n
 
 Traductions.
@@ -3174,6 +3183,111 @@ Active ou coupe l'autonomie d'un personnage. Arguments : entity = personnage ; e
 ```lua
 life.spawn({ entity = self, autonomy = false })
 life.set_autonomy({ entity = self, enabled = true })
+```
+
+## crowd
+
+Foules : files d'attente, groupes, abris au combat, évitement.
+
+### crowd.queue
+
+`crowd.queue(args: {entity: EntityId?, x: number?, y: number?, z: number?, yaw: number?, name: string?, spacing: number?, serve_s: number?, places: number?, exit: {any}?}?): {queue: EntityId}`
+
+Crée une file d'attente (guichet, comptoir, arrêt de bus), ou en pose une sur une entité. La file part derrière la tête et se replie contre un mur. Ensuite : crowd.join. Arguments : entity = ID d'une entité existante ; x = position X de la tête de file ; y = hauteur du sol ; z = position Z ; yaw = où regarde la tête, en degrés (0 : vers −Z ; la file part à l'opposé) ; name = nom (défaut « file ») ; spacing = écart entre deux personnes (défaut 1,1 m) ; serve_s = temps pour servir une personne (défaut 5 s ; 0 : attendre crowd.serve) ; places = places (défaut 30) ; exit = [x, y, z] où aller une fois servi (défaut : reprendre sa route).
+
+```lua
+local file = crowd.queue({ x = 4, z = 2, serve_s = 3, name = "guichet" }).queue
+crowd.join({ queue = file, entities = { self } })
+```
+
+### crowd.join
+
+`crowd.join(args: {queue: EntityId, entities: {any}}): {queue: EntityId, joined: number}`
+
+Envoie des PNJ faire la queue : ils prennent place dans l'ordre d'arrivée, avancent, sont servis (on_served) puis reprennent leur route. Arguments : queue = ID de la file ; entities = IDs des PNJ.
+
+```lua
+local file = crowd.queue({ x = 4, z = 2 }).queue
+crowd.join({ queue = file, entities = { self } })
+```
+
+### crowd.serve
+
+`crowd.serve(args: {queue: EntityId}): {served: EntityId?, total: number}`
+
+Sert tout de suite la personne en tête de la file. Arguments : queue = ID de la file.
+
+```lua
+local file = crowd.queue({ x = 4, z = 2, serve_s = 0 }).queue
+local suivant = crowd.serve({ queue = file })
+if suivant.served then log.info("servi", suivant.served) end
+```
+
+### crowd.line
+
+`crowd.line(args: {queue: EntityId}): {waiting: {EntityId}, coming: {EntityId}, served: number}`
+
+État d'une file : personnes dans l'ordre, celles qui arrivent, nombre de servis. Arguments : queue = ID de la file.
+
+```lua
+local file = crowd.queue({ x = 4, z = 2 }).queue
+log.info("personnes en attente", #crowd.line({ queue = file }).waiting)
+```
+
+### crowd.group
+
+`crowd.group(args: {entities: {any}, abreast: number?, gap: number?}): {leader: EntityId, members: number}`
+
+Fait marcher des PNJ ensemble : le premier mène, les autres l'entourent, passent en file dans un passage étroit, et il attend les retardataires. Diriger le chef suffit. Arguments : entities = IDs, le chef d'abord ; abreast = personnes de front (défaut 3) ; gap = écart entre deux membres (défaut 0,9 m).
+
+```lua
+local ami = entity.create({ Transform3d = { translation = { 1, 0, 0 } } })
+crowd.group({ entities = { self, ami }, abreast = 2 })
+```
+
+### crowd.take_cover
+
+`crowd.take_cover(args: {entities: {any}, from: {any}, radius: number?, hide_s: number?, peek_s: number?}): {entities: number}`
+
+Met des PNJ à l'abri d'adversaires, derrière un mur, une caisse ou un talus. Ils se cachent, se montrent par moments (l'instant de tirer) et changent de place si on les contourne. Arguments : entities = IDs des PNJ ; from = IDs des adversaires ; radius = distance maximale de l'abri (défaut 20 m) ; hide_s = temps caché entre deux sorties (défaut 3 s) ; peek_s = durée d'une sortie (défaut 1,5 s ; 0 : ne jamais se montrer).
+
+```lua
+local ennemi = entity.create({ Transform3d = { translation = { 12, 0, 0 } } })
+crowd.take_cover({ entities = { self }, from = { ennemi } })
+```
+
+### crowd.find_cover
+
+`crowd.find_cover(args: {entity: EntityId, from: {any}, radius: number?}): {found: boolean, position: Vec3?, peek: Vec3?, low: boolean?}`
+
+Cherche le meilleur abri autour d'une entité, face à des adversaires, sans la déplacer. Arguments : entity = ID de celui qui se cache ; from = IDs des adversaires ; radius = distance maximale (défaut 20 m).
+
+```lua
+local ennemi = entity.create({ Transform3d = { translation = { 12, 0, 0 } } })
+nav.build(20)
+local abri = crowd.find_cover({ entity = self, from = { ennemi } })
+if abri.found then nav.go_to(self, abri.position) end
+```
+
+### crowd.leave
+
+`crowd.leave(args: {entities: {any}}): {left: number}`
+
+Libère des PNJ : ils quittent leur file, leur groupe et leur abri, et reprennent leur allure. Arguments : entities = IDs des PNJ.
+
+```lua
+crowd.group({ entities = { self } })
+crowd.leave({ entities = { self } })
+```
+
+### crowd.style
+
+`crowd.style(args: {avoidance: boolean?, horizon: number?, body_radius: number?, keep_side: number?}?): {avoidance: boolean, horizon: number, body_radius: number, keep_side: number}`
+
+Règle la façon dont les foules s'évitent, pour tout le monde. Sans argument : valeurs d'origine. Arguments : avoidance = s'écarter avant de se toucher (défaut vrai) ; horizon = secondes d'avance (défaut 2) ; body_radius = rayon d'un corps (défaut 0,25 m) ; keep_side = côté tenu face à quelqu'un : 1 à droite, -1 à gauche, 0 aucun (défaut 1).
+
+```lua
+crowd.style({ keep_side = -1 }) -- on se croise par la gauche
 ```
 
 ## lives
