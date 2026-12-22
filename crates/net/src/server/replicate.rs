@@ -6,7 +6,7 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use super::*;
 
@@ -40,15 +40,22 @@ pub(super) struct Outgoing {
     pub(super) captured: Vec<Vec<u8>>,
 }
 
+/// Message d'apparition d'une entité, écrit une fois.
+pub(super) type SpawnMessage = Arc<OnceLock<Vec<u8>>>;
+
 /// État du monde partagé, en lecture seule, par les fils qui préparent les paquets.
 pub(super) struct Replicator<'a> {
     pub(super) world: &'a World,
     pub(super) registry: &'a ComponentRegistry,
     pub(super) changes: &'a Changes,
-    /// Apparitions déjà écrites ce tick.
-    pub(super) spawns: Mutex<HashMap<u32, Vec<u8>>>,
+    /// Apparitions déjà écrites ce tick. Le verrou ne protège que la liste : chaque message est
+    /// écrit hors du verrou, par le premier fil qui en a besoin.
+    pub(super) spawns: Mutex<HashMap<u32, SpawnMessage>>,
+    /// Entités marquées [`crate::Everywhere`].
+    pub(super) everywhere: &'a HashSet<u32>,
+    pub(super) watched: &'a Watched<'a>,
     pub(super) replication: &'a ReplicationRegistry,
-    pub(super) tracked: &'a IdMap<Tracked>,
+    pub(super) tracked: &'a IdMap<Seen>,
     pub(super) grid: &'a AoiGrid,
     /// Entités connues de plus loin que la zone d'intérêt.
     pub(super) far_reaching: &'a [u32],
@@ -364,18 +371,23 @@ impl Replicator<'_> {
 
     /// Message d'apparition, écrit une fois par tick pour tous les spectateurs.
     fn spawn_message(&self, net_id: u32, entity: Entity) -> Vec<u8> {
-        let mut spawns = self.spawns.lock().unwrap_or_else(PoisonError::into_inner);
-        spawns
-            .entry(net_id)
-            .or_insert_with(|| {
-                encode_json(&ServerMessage::Spawn {
-                    net_id,
-                    components: self
-                        .replication
-                        .serialize(self.world, self.registry, entity, true),
-                })
+        let message = {
+            let mut spawns = self.spawns.lock().unwrap_or_else(PoisonError::into_inner);
+            Arc::clone(spawns.entry(net_id).or_default())
+        };
+        let written = message.get_or_init(|| {
+            encode_json(&ServerMessage::Spawn {
+                net_id,
+                components: self.replication.serialize_watched(
+                    self.world,
+                    self.registry,
+                    self.watched,
+                    entity,
+                    true,
+                ),
             })
-            .clone()
+        });
+        written.clone()
     }
 
     /// Phase 35 : choisit les apparitions en attente qui tiennent dans le budget (les plus
@@ -393,30 +405,27 @@ impl Replicator<'_> {
         let tracked = self.tracked;
         let known = &viewer.known;
         let second = viewer.second;
+        // Un seul passage : mille joueurs attendent chacun un millier d'objets en arrivant.
+        let mut by_distance: Vec<(f32, u32)> = Vec::with_capacity(viewer.pending.len());
         viewer.pending.retain(|id| {
-            !known.contains_key(id)
-                && tracked
-                    .get(id)
-                    .is_some_and(|t| *id == viewer_id || t.in_view(cell, second, LEAVE_RADIUS))
+            let Some(t) = tracked.get(id).filter(|_| !known.contains_key(id)) else {
+                return false;
+            };
+            let distance = if *id == viewer_id {
+                -1.0
+            } else if !t.in_view(cell, second, LEAVE_RADIUS) {
+                return false;
+            } else if self.everywhere.contains(id) {
+                // Une voie ferrée sert à prédire le train qu'on conduit, un vaisseau porte
+                // la cabine où l'on marche : ils passent avant
+                // le décor, même si leur repère est loin.
+                0.0
+            } else {
+                t.position.distance(my_position)
+            };
+            by_distance.push((distance, *id));
+            true
         });
-        let mut by_distance: Vec<(f32, u32)> = viewer
-            .pending
-            .iter()
-            .filter_map(|id| {
-                let t = tracked.get(id)?;
-                let d = if *id == viewer_id {
-                    -1.0
-                } else if self.world.get::<crate::Everywhere>(t.entity).is_some() {
-                    // Une voie ferrée sert à prédire le train qu'on conduit, un vaisseau porte
-                    // la cabine où l'on marche : ils passent avant
-                    // le décor, même si leur repère est loin.
-                    0.0
-                } else {
-                    t.position.distance(my_position)
-                };
-                Some((d, *id))
-            })
-            .collect();
         let order = |a: &(f32, u32), b: &(f32, u32)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
         // Le joueur lui-même n'attend jamais.
         let myself = usize::from(by_distance.iter().any(|(_, id)| *id == viewer_id));
@@ -427,7 +436,9 @@ impl Replicator<'_> {
         }
         by_distance.sort_by(order);
         let chosen: Vec<u32> = by_distance.into_iter().map(|(_, id)| id).collect();
-        viewer.pending.retain(|id| !chosen.contains(id));
+        if !chosen.is_empty() {
+            viewer.pending.retain(|id| !chosen.contains(id));
+        }
         chosen
     }
 

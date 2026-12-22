@@ -155,6 +155,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Modifié
 - **Verre, fumée et particules moins chers.** Le mélange des transparents ne prépare plus sa liste de tri pour les pixels de l'écran où il n'y en a pas. L'image ne change pas.
+- **Un serveur de 1000 joueurs respire à nouveau.** Dans une ville 3D de 27 000 objets, chaque tick demande 2,5 à 4 fois moins de temps (177 ms avant, 42 à 70 ms après, sur 4 cœurs) et les joueurs voient les autres à leur place, sans un octet de plus sur le réseau.
+- **Grands niveaux 2D plus légers.** Un sprite hors de la vue n'est plus envoyé à la carte graphique, et la scène est lue en une fois : la vue de l'éditeur passe de 14,5 à 9,9 ms par image avec 100 000 objets, sans changer un pixel.
 - **Vérification finale plus courte.** Les tests en temps réel passent à plusieurs, dans une étape à part : le PC n'a besoin d'être au calme que pour eux. Les builds Windows, Linux, macOS et Android gardent leurs dépendances compilées d'un lot à l'autre.
 - **Images par seconde avec des voitures à vitres et des ombres par rayons.** Le verre caché derrière un objet n'est plus éclairé, ni les pixels du décor qu'un autre recouvre ; aucun rayon d'ombre ne part d'une face dos au soleil, et un rayon au soleil demande deux fois moins de recherches. L'image ne change pas. Réglage `depth_first` de l'effet `culling` (`set_render_effect`), actif par défaut.
 - Un personnage animé vu à moins de 20 m se dessine avec toutes les images de son modèle, en pleine taille. Avant, même au premier plan, il gardait des textures de foule réduites à 256 pixels. Réglages `full_distance` et `full_budget` de `crowd.toml` (`crowd_settings_set`).
