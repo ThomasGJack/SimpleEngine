@@ -185,7 +185,9 @@ fn a_voice_received_in_pieces_plays_without_cracks() {
     assert!(worst < 1.3 * slope, "claquement : {worst} contre {slope}");
     // Aucun trou : chaque période de la note monte à pleine hauteur.
     let quiet = steady
-        .chunks_exact(240)
+        .as_chunks::<240>()
+        .0
+        .iter()
         .filter(|c| c.iter().fold(0.0f32, |a, v| a.max(v.abs())) < 0.8 * peak)
         .count();
     assert_eq!(quiet, 0, "trous dans la voix");
