@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use bevy_ecs::world::World;
 use glam::Vec2;
 use se_assets::{AssetManifest, SyncReport, resolve_in};
-use se_core::{interpolated_transform, scene_entities_with};
+use se_core::{interpolated_transform, sprites_in_order};
 use se_ecs::{Sprite, SpriteFilter};
 use se_render::{TextureFilter, TextureId};
 
@@ -373,7 +373,7 @@ pub fn collect_sprites<E>(
 where
     E: std::error::Error + Send + Sync + 'static,
 {
-    let entities = scene_entities_with::<Sprite>(world);
+    let entities = sprites_in_order(world);
     let mut sprites = Vec::with_capacity(entities.len());
     for entity in entities {
         let Ok(entity_ref) = world.get_entity(entity) else {

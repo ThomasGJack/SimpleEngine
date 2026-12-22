@@ -17,7 +17,7 @@ const USUAL: &[(&str, &str)] = &[
     ),
     (
         "Sprite",
-        "Image 2D (image des assets) ou, sans image, rectangle de couleur ; size en mètres.",
+        "Image 2D (image des assets) ou, sans image, rectangle de couleur ; size en mètres ; layer : plan d'affichage, le plus grand passe devant (0 par défaut).",
     ),
     ("SpriteAnimation", "Animation d'un sprite (.seanim)."),
     (

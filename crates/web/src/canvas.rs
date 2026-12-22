@@ -703,7 +703,9 @@ impl Renderer {
                 sprites.extend(self.marker(p, 0.1, [0.25, 0.26, 0.3, 1.0]));
             }
         }
-        for e in &scene.entities {
+        let mut ordered: Vec<_> = scene.entities.iter().collect();
+        ordered.sort_by_key(|e| e.sprite.as_ref().map_or(0, |s| s.layer));
+        for e in ordered {
             let t = &e.transform;
             let drawn = e.sprite.as_ref().and_then(|s| {
                 let (texture, texture_size) = self.assets.image(&s.image)?;

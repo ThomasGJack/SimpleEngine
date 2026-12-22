@@ -218,11 +218,7 @@ fn create(
     // Vérifie tout avant de toucher au monde.
     for name in components.keys() {
         if !registry.contains(name) {
-            return Err(se_ecs::EcsError::UnknownComponent {
-                name: name.clone(),
-                known: registry.names().join(", "),
-            }
-            .into());
+            return Err(registry.unknown(name).into());
         }
     }
     if let Some(parent) = components.get(PARENT) {

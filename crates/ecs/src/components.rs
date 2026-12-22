@@ -99,6 +99,14 @@ pub struct Sprite {
     /// gauche (frame d'une spritesheet) ; absent = toute l'image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region: Option<[u32; 4]>,
+    /// Plan d'affichage : le plus grand passe devant (0 par défaut, négatif = derrière). À
+    /// égalité, l'ordre de la scène décide.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub layer: i32,
+}
+
+fn is_zero(n: &i32) -> bool {
+    *n == 0
 }
 
 impl Sprite {

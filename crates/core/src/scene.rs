@@ -138,6 +138,18 @@ pub fn scene_entities_with<C: Component>(world: &mut World) -> Vec<Entity> {
     entities.into_iter().map(|(_, _, entity)| entity).collect()
 }
 
+/// Sprites dans l'ordre où ils se dessinent : par plan ([`se_ecs::Sprite::layer`]), puis dans
+/// l'ordre de la scène.
+#[must_use]
+pub fn sprites_in_order(world: &mut World) -> Vec<Entity> {
+    let mut sprites = scene_entities_with::<se_ecs::Sprite>(world);
+    let layer = |e: &Entity| world.get::<se_ecs::Sprite>(*e).map_or(0, |s| s.layer);
+    if sprites.iter().any(|e| layer(e) != 0) {
+        sprites.sort_by_key(layer);
+    }
+    sprites
+}
+
 /// Construit le contenu de scène correspondant au monde.
 ///
 /// # Errors

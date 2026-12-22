@@ -5,6 +5,7 @@ Le rendu de SimpleEngine repose sur **wgpu** (Vulkan et DirectX 12 sous Windows,
 ## 2D
 
 - Sprites dessinés **par lots** (des milliers en un seul appel au GPU).
+- **Ce qui passe devant** : le champ `layer` d'un `Sprite`. Le plus grand est devant (0 par défaut, négatif pour un fond) ; à égalité, l'ordre de la scène décide.
 - Filtrage par projet ou par asset : `nearest` (pixel art net) ou `linear` (HD lissé), mélangeables.
 - **Tilemaps**, **lumières et ombres 2D**, mode **2.5D** (décor 3D vu de dessus avec des sprites).
 - Éditeur **pixel art** intégré (`.sesprite`, `.seanim`, `.sepalette`), import Aseprite.
