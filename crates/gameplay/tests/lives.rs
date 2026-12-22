@@ -134,9 +134,15 @@ fn until(engine: &mut Engine, day: u32, hour: f32) -> f64 {
         assert!(times.len() < 200_000, "l'horloge n'avance pas");
     }
     let mean = times.iter().sum::<f64>() / times.len().max(1) as f64;
+    // Les deux premiers ticks chargent la carte (murs relus, régions du navmesh).
+    let mut times = times.split_off(times.len().min(2));
     times.sort_by(f64::total_cmp);
-    if let Some(slow) = times.get(times.len() * 99 / 100) {
-        println!("99 ticks sur 100 sous {slow:.2} ms");
+    let over = times.iter().filter(|t| **t > 5.0).count();
+    if let (Some(slow), Some(max)) = (times.get(times.len() * 99 / 100), times.last()) {
+        println!(
+            "{} ticks : 99 sur 100 sous {slow:.2} ms, le pire {max:.2} ms, {over} au-dessus de 5 ms",
+            times.len()
+        );
     }
     mean
 }
