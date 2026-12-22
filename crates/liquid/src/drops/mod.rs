@@ -15,7 +15,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Or, With};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use se_command::entity_by_id;
 use se_ecs::{EntityId, LiquidFlow, LiquidSource, LiquidTank, Transform3d, Water};
 use se_matter::Fluid;
@@ -743,12 +743,12 @@ fn shove(world: &mut World, solids: &[NearSolid], shoves: &[solver::Shove]) {
     if shoves.is_empty() {
         return;
     }
-    let mut sums: BTreeMap<usize, (Vec3, Vec3, f32)> = BTreeMap::new();
+    let mut sums: BTreeMap<usize, (Vec3, DVec3, f64)> = BTreeMap::new();
     for s in shoves {
         let sum = sums.entry(s.solid).or_default();
-        let weight = s.impulse.length();
+        let weight = f64::from(s.impulse.length());
         sum.0 += s.impulse;
-        sum.1 += s.at * weight;
+        sum.1 += s.at.as_dvec3() * weight;
         sum.2 += weight;
     }
     if let Some(mut physics) = world.get_resource_mut::<Physics3d>() {

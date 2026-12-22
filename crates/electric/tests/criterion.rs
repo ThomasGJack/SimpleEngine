@@ -541,7 +541,7 @@ fn lightning_strikes_the_tallest_and_burns_what_is_plugged_in() {
     let (close, far) = (s.person([12.0, 0.0, 0.0]), s.person([60.0, 0.0, 0.0]));
     let strike = |s: &mut Scene, at: [f32; 3]| {
         let request = StrikeRequest {
-            position: Some(at),
+            position: Some(at.map(f64::from)),
             kiloamps: None,
         };
         let plan = strike_command(&mut s.0.world, &request).unwrap();
@@ -692,6 +692,43 @@ fn ten_thousand_devices_take_less_than_two_milliseconds() {
     let cuts = begin.elapsed().as_secs_f64() * 1e3 / 200.0;
     println!("un quartier coupé ou rallumé toutes les 0,5 s : {cuts:.3} ms par pas");
     assert!(running < 2.0 && quiet < 2.0 && cuts < 2.0);
+}
+
+/// Phase 113 : à 100 km du centre, un `f32` saute de 8 mm, plus que l'écart entre un clou et
+/// son aimant ou entre deux tôles qui se touchent.
+#[test]
+fn magnets_and_live_metal_work_the_same_far_from_the_centre() {
+    let play = |origin: glam::DVec3| {
+        let mut s = Scene::new();
+        let at = |x: f64, y: f64, z: f64| (origin + glam::DVec3::new(x, y, z)).to_array();
+        let cube = json!({ "density": 7850,
+            "shape": { "box": { "half_extents": [0.01, 0.01, 0.01] } } });
+        let mut nails = Vec::new();
+        for i in 0..8u32 {
+            let x = f64::from(i) * 2.0037;
+            s.entity(json!({ "Transform3d": { "translation": at(x, 3.0, 5.0) },
+                "Magnet": {}, "Collider3d": cube }));
+            // Plus ou moins près : les plus loin tombent, les autres montent se coller.
+            nails.push(s.entity(json!({
+                "Transform3d": { "translation": at(x, 2.975 - 0.008 * f64::from(i), 5.0) },
+                "RealMaterial": { "material": "steel" }, "Collider3d": cube,
+                "RigidBody3d": {} })));
+        }
+        s.seconds(1.0);
+        nails
+            .iter()
+            .map(|n| (s.get::<Transform3d>(*n).unwrap().position() - origin).y)
+            .collect::<Vec<f64>>()
+    };
+    let here = play(glam::DVec3::ZERO);
+    let there = play(glam::DVec3::new(100_003.3, 0.0, -100_001.7));
+    println!("{here:.4?}\n{there:.4?}");
+    // Le plus proche reste collé sous l'aimant, sans le traverser ; personne ne s'envole.
+    assert!((here[0] - 2.98).abs() < 0.003, "{here:.4?}");
+    assert!(here.iter().all(|y| *y < 2.983), "{here:.4?}");
+    for (a, b) in here.iter().zip(&there) {
+        assert!((a - b).abs() < 1e-3, "{here:.4?}\n{there:.4?}");
+    }
 }
 
 /// Un orage déjà formé, de `radius` mètres et de `lightning` éclairs par minute.
