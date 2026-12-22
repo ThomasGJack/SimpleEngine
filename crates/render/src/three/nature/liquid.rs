@@ -195,13 +195,7 @@ pub struct TankSurface {
     pub layers: Vec<TankLayer>,
     /// Parois de verre visibles.
     pub glass: bool,
-    /// Hauteurs de la surface autour de son niveau (m), par rangées de [`RIPPLES`] points selon
-    /// X, d'un bord à l'autre ; vide : surface plate.
-    pub ripples: Vec<f32>,
 }
-
-/// Points de la surface d'une cuve, par côté.
-pub const RIPPLES: usize = 16;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -212,7 +206,6 @@ struct LiquidUniform {
     count: [f32; 4],
     layers: [[f32; 4]; MAX_TANK_LAYERS],
     wakes: [[[f32; 4]; 3]; MAX_WAKES],
-    ripples: [[f32; RIPPLES]; RIPPLES],
 }
 
 /// Liquide à dessiner.
@@ -496,7 +489,6 @@ impl LiquidRenderer {
                 },
                 layers,
                 wakes,
-                ripples: [[0.0; RIPPLES]; RIPPLES],
             });
         }
         self.flows.retain(|_, buffers| buffers.used);
@@ -511,24 +503,13 @@ impl LiquidRenderer {
                     row,
                 ];
             }
-            let mut ripples = [[0.0; RIPPLES]; RIPPLES];
-            for (row, from) in ripples.iter_mut().zip(t.ripples.as_chunks::<RIPPLES>().0) {
-                *row = *from;
-            }
-            let highest = t.ripples.iter().fold(0.0_f32, |m, h| m.max(h.abs()));
             uniforms.push(LiquidUniform {
                 center: t.base.extend(0.0).to_array(),
                 size: t.size.extend(0.0).to_array(),
                 flow: [0.0, 0.0, 0.0, if t.glass { 1.0 } else { 0.0 }],
-                count: [
-                    t.layers.len().min(MAX_TANK_LAYERS) as f32,
-                    highest,
-                    0.0,
-                    0.0,
-                ],
+                count: [t.layers.len().min(MAX_TANK_LAYERS) as f32, 0.0, 0.0, 0.0],
                 layers,
                 wakes: [[[0.0; 4]; 3]; MAX_WAKES],
-                ripples,
             });
         }
         if self.looks.len() != known || self.tables.is_none() {
@@ -1140,10 +1121,7 @@ mod tests {
 
     #[test]
     fn uniform_matches_the_shader() {
-        assert_eq!(
-            std::mem::size_of::<LiquidUniform>(),
-            64 + 16 * 8 + 48 * 8 + 1024
-        );
+        assert_eq!(std::mem::size_of::<LiquidUniform>(), 64 + 16 * 8 + 48 * 8);
     }
 
     #[test]

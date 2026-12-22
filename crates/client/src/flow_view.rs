@@ -15,16 +15,11 @@ use se_render::{FlowMesh, FlowVertex};
 /// al., 2000).
 const BREAKING: f32 = 0.65;
 /// Nombre de Froude où un courant rapide se met à blanchir, puis est tout blanc.
-const WHITE_WATER: [f32; 2] = [2.0, 5.0];
+const WHITE_WATER: [f32; 2] = [1.6, 3.5];
 /// Épaisseur sous laquelle un film d'eau ne mousse pas (m).
 const FILM: f32 = 0.01;
 /// Durée de vie de l'écume (s).
-const FOAM_LIFE: f32 = 1.4;
-/// Un joueur qui arrive reçoit le décor pendant quelques images : son eau attend que plus rien de
-/// neuf n'arrive pendant ce temps (s), sans quoi elle se verrait à travers des murs absents.
-const SETTLED: f32 = 0.3;
-/// Attente la plus longue (s).
-const PATIENCE: f32 = 4.0;
+const FOAM_LIFE: f32 = 2.5;
 /// Déplacement de la caméra qui fait relire l'eau d'un jeu en pause (m).
 const MOVED: f32 = 2.0;
 
@@ -59,35 +54,6 @@ struct Known {
     /// Origine de l'image pour laquelle les maillages sont faits (phase 113).
     origin: DVec3,
     seen: bool,
-    arrival: Arrival,
-}
-
-/// Arrivée d'un joueur : son décor est-il là ?
-#[derive(Default)]
-struct Arrival {
-    settled: bool,
-    entities: usize,
-    /// Temps depuis le début, et depuis la dernière entité neuve (s).
-    waited: f32,
-    quiet: f32,
-}
-
-impl Arrival {
-    /// `true` dès que l'eau peut se montrer.
-    fn ready(&mut self, entities: usize, elapsed: f32) -> bool {
-        if self.settled {
-            return true;
-        }
-        self.waited += elapsed.min(0.25);
-        self.quiet = if entities > self.entities {
-            0.0
-        } else {
-            self.quiet + elapsed.min(0.25)
-        };
-        self.entities = entities;
-        self.settled = self.quiet >= SETTLED || self.waited >= PATIENCE;
-        self.settled
-    }
 }
 
 impl Known {
@@ -153,7 +119,6 @@ pub(crate) fn pictures(
     let now = world
         .get_resource::<se_liquid::WaterClock>()
         .map_or(0.0, |c| c.0);
-    let entities = world.entities().len() as usize;
     for (entity, sheet) in received.iter(world) {
         let entry = known.0.entry(entity).or_default();
         entry.seen = true;
@@ -163,9 +128,7 @@ pub(crate) fn pictures(
         let elapsed = at.wrapping_sub(entry.tick) as f32 * 1e-3;
         entry.tick = at;
         rebuild(&mut entry.kept, sheet, elapsed.max(0.0), origin);
-        if entry.arrival.ready(entities, elapsed.max(0.0)) {
-            out.push(picture(sheet, &entry.kept, (eye, origin), 0.0));
-        }
+        out.push(picture(sheet, &entry.kept, (eye, origin), 0.0));
     }
     known.0.retain(|_, k| k.seen);
     if !known.0.is_empty() {
@@ -400,7 +363,7 @@ fn whiteness(c: &Corner) -> f32 {
     let breaking = smooth([BREAKING * 0.3, BREAKING], c.rise / celerity);
     let torrent =
         smooth(WHITE_WATER, c.flow.length() / celerity) * smooth([0.5, 2.0], c.flow.length());
-    (breaking * 0.8).max(torrent * 0.6)
+    breaking.max(torrent * 0.8)
 }
 
 fn mesh(
@@ -493,22 +456,6 @@ fn mesh(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// L'eau d'un joueur qui arrive attend ses murs, mais jamais plus de quelques secondes.
-    #[test]
-    fn water_waits_for_the_walls_of_a_new_player() {
-        let mut arrival = Arrival::default();
-        for image in 1..=30 {
-            assert!(!arrival.ready(image * 10, 1.0 / 60.0));
-        }
-        let shown = (0..60).find(|_| arrival.ready(300, 1.0 / 60.0));
-        assert!((15..20).contains(&shown.unwrap()), "{shown:?}");
-        // Des entités neuves ne la cachent plus.
-        assert!(arrival.ready(1000, 1.0 / 60.0));
-        let mut crowded = Arrival::default();
-        let shown = (1..1000).find(|i| crowded.ready(i * 10, 1.0 / 60.0));
-        assert!((235..245).contains(&shown.unwrap()), "{shown:?}");
-    }
 
     /// Un barrage d'une case, 2,8 m d'eau d'un côté et une flaque de l'autre : aucune nappe ne
     /// relie les deux, et chacune entre dans le mur, tournée vers le haut.

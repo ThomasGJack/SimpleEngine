@@ -23,10 +23,9 @@ use se_physics::{NearSolid, Physics3d, QueryFilter3d};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::flow::{FlowField, FlowSheet, FlowView};
-use crate::ripples::TankRipples;
 use crate::tank::pour_into;
 use crate::{Cache, LiquidReport};
-use solver::{Matter, Moving, Spout};
+use solver::{Matter, Moving};
 
 /// Gouttes calculées à la fois, au plus.
 pub const MAX_DROPS: usize = 4000;
@@ -34,10 +33,6 @@ pub const MAX_DROPS: usize = 4000;
 const PER_SPILL: f64 = 1500.0;
 /// Plus petite goutte versée (m³) : un demi-millilitre.
 const SMALLEST: f64 = 5e-7;
-/// Grossissement des gouttes quand la scène en est pleine.
-const COARSER: f32 = 15.0;
-/// Plus petit point d'un filet (m³).
-const FINEST: f64 = 5e-8;
 /// Plus petite éclaboussure (m³).
 const SPECK: f32 = 2e-8;
 /// Gouttes qu'un jet lâche par seconde, au plus.
@@ -56,18 +51,8 @@ const HOLE: f32 = 0.61;
 /// Octets d'une goutte enregistrée.
 const BYTES: usize = 28;
 
-/// Point de l'axe d'un filet en l'air.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ThreadPoint {
-    pub at: Vec3,
-    pub velocity: Vec3,
-    pub radius: f32,
-    /// Temps depuis la sortie du bec (s).
-    pub age: f32,
-}
-
 /// Goutte de liquide.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Droplet {
     /// Centre (m).
     pub at: Vec3,
@@ -75,14 +60,6 @@ pub struct Droplet {
     pub velocity: Vec3,
     /// Volume (m³).
     pub volume: f32,
-    /// Rang dans le filet d'un jet : deux rangs qui se suivent se touchent. 0 : goutte seule.
-    pub strand: u32,
-    /// `true` tant que le filet est en l'air : il tombe d'un seul tenant, sans se gonfler.
-    pub flying: bool,
-    /// Temps depuis sa sortie du bec (s) ; négatif : elle y est encore.
-    pub age: f32,
-    /// Normale de la paroi où elle est posée, zéro ailleurs : un film s'y étale.
-    pub rests: Vec3,
 }
 
 /// Gouttes versées par une entité : source en jet, ou seau renversé au-dessus d'elle.
@@ -102,10 +79,6 @@ pub struct LiquidDrops {
     revision: u32,
     /// Chez un client : retard de l'image sur le calcul (s).
     pub(crate) lag: Option<f32>,
-    /// Dernier bec, et enroulement de son filet.
-    spout: Option<Spout>,
-    /// Rang du dernier point de filet sorti.
-    last: u32,
 }
 
 /// Seau versé d'un coup : assez pour que chaque joueur refasse les mêmes gouttes.
@@ -138,9 +111,6 @@ struct Saved {
     /// Position, vitesse et volume de chaque goutte : sept nombres de 4 octets, en base64.
     #[serde(default)]
     drops: String,
-    /// Filets en l'air : place dans `drops`, rang, et temps depuis la sortie du bec (s).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    strands: Vec<(u32, u32, f32)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     thrown: Vec<Thrown>,
 }
@@ -158,11 +128,6 @@ impl Serialize for LiquidDrops {
             liquid: self.liquid.clone(),
             owed: self.owed,
             drops: STANDARD.encode(raw),
-            strands: (0_u32..)
-                .zip(&self.drops)
-                .filter(|(_, d)| d.flying)
-                .map(|(i, d)| (i, d.strand, d.age))
-                .collect(),
             thrown: self.thrown.clone(),
         }
         .serialize(serializer)
@@ -191,20 +156,12 @@ impl<'de> Deserialize<'de> for LiquidDrops {
                 at: Vec3::new(n(0), n(1), n(2)),
                 velocity: Vec3::new(n(3), n(4), n(5)),
                 volume: n(6),
-                ..Droplet::default()
             };
             let sane = drop.at.is_finite() && drop.velocity.is_finite();
             if !sane || !(drop.volume > 0.0 && drop.volume <= 1.0) {
                 return Err(D::Error::custom("goutte invalide"));
             }
             drops.push(drop);
-        }
-        let mut last = 0;
-        for (place, strand, age) in saved.strands {
-            if let Some(drop) = drops.get_mut(place as usize) {
-                (drop.strand, drop.age, drop.flying) = (strand, age, true);
-                last = last.max(strand);
-            }
         }
         Ok(Self {
             liquid: saved.liquid,
@@ -218,8 +175,6 @@ impl<'de> Deserialize<'de> for LiquidDrops {
             thrown: saved.thrown,
             revision: 0,
             lag: None,
-            spout: None,
-            last,
         })
     }
 }
@@ -264,71 +219,6 @@ impl LiquidDrops {
         self.lag
     }
 
-    /// Filets en l'air, du bec vers le bas : leur axe et leur rayon.
-    #[must_use]
-    pub fn threads(&self) -> Vec<Vec<ThreadPoint>> {
-        let shown = |d: &&Droplet| d.flying && d.age >= 0.0;
-        let mut line: Vec<&Droplet> = self.drops.iter().filter(shown).collect();
-        line.sort_unstable_by_key(|d| std::cmp::Reverse(d.strand));
-        let mut out = Vec::new();
-        for (n, run) in line.chunk_by(|a, b| a.strand == b.strand + 1).enumerate() {
-            let mut points: Vec<ThreadPoint> = Vec::with_capacity(run.len() + 2);
-            let spout = self.spout.filter(|s| n == 0 && s.open);
-            for (i, d) in run.iter().enumerate() {
-                let above = match i {
-                    0 => spout.map(|s| s.at),
-                    _ => Some(run[i - 1].at),
-                };
-                let above = above.map(|p| p.distance(d.at));
-                let below = run.get(i + 1).map(|b| b.at.distance(d.at));
-                let ball = (3.0 * d.volume / (4.0 * std::f32::consts::PI)).cbrt();
-                let length = match (above.filter(|_| i > 0), below) {
-                    (Some(a), Some(b)) => (a + b) / 2.0,
-                    (Some(a), None) | (None, Some(a)) => a,
-                    (None, None) => above.unwrap_or(2.0 * ball),
-                };
-                let radius = (d.volume / (std::f32::consts::PI * length.max(1e-6))).sqrt();
-                points.push(ThreadPoint {
-                    at: d.at + self.sway(d.at),
-                    velocity: d.velocity,
-                    radius: radius.min(2.2 * ball),
-                    age: d.age,
-                });
-            }
-            if let (Some(s), Some(first)) = (spout, points.first().copied()) {
-                let start = ThreadPoint {
-                    at: s.at,
-                    velocity: s.velocity,
-                    radius: first.radius.max(s.radius.min(1.5 * first.radius)),
-                    age: 0.0,
-                };
-                points.insert(0, start);
-            }
-            out.push(points);
-        }
-        out
-    }
-
-    /// `true` si le bas du filet reste au même endroit d'un tick à l'autre : il se pose, ou s'y
-    /// brise en gouttes.
-    #[must_use]
-    pub fn is_steady(&self) -> bool {
-        self.spout.is_some_and(|s| s.steady)
-    }
-
-    /// Place d'un point de filet en `at` autour de l'axe de sa chute : un liquide épais tourne en
-    /// se posant.
-    #[must_use]
-    pub fn sway(&self, at: Vec3) -> Vec3 {
-        self.spout.map_or(Vec3::ZERO, |s| s.coil.sway(at.y))
-    }
-
-    /// Réveille les gouttes.
-    pub(crate) fn wake(&mut self) {
-        self.calm = 0.0;
-        self.revision = self.revision.wrapping_add(1);
-    }
-
     /// Volume en gouttes (m³).
     #[must_use]
     pub fn volume(&self) -> f64 {
@@ -365,7 +255,6 @@ impl LiquidDrops {
                 at: at + Vec3::new(*x as f32, *y as f32, *z as f32) * side,
                 velocity,
                 volume: one,
-                ..Droplet::default()
             }));
     }
 
@@ -396,7 +285,6 @@ impl LiquidDrops {
                 at: at + out * radius * (1.05 + 0.15 * random(2)) + Vec3::Y * 0.02,
                 velocity: along + out * pace * (0.25 + 0.25 * random(3)) + Vec3::Y * pace * 0.8,
                 volume: one,
-                ..Droplet::default()
             }
         }));
     }
@@ -407,7 +295,7 @@ impl LiquidDrops {
 struct Rested(Vec<NearSolid>);
 
 /// Nombre fixe entre 0 et 1 tiré de `seed`.
-pub(crate) fn chance(seed: u32) -> f32 {
+fn chance(seed: u32) -> f32 {
     let mut x = seed.wrapping_mul(0x9E37_79B9) ^ 0x5bd1_e995;
     x ^= x >> 15;
     x = x.wrapping_mul(0x85eb_ca6b);
@@ -627,44 +515,30 @@ fn emit(world: &mut World, gravity: Vec3, dt: f32) {
             }
             let before = drops.owed;
             drops.owed += given;
-            // Un point de filet par longueur de l'ordre du rayon.
-            let bead = (0.7 * source.radius).powi(3);
-            // Plus il y a de gouttes en scène, plus les suivantes sont grosses : le jet ne s'arrête pas.
-            let crowd = (total as f32 / MAX_DROPS as f32).powi(2);
-            let one = f64::from(bead.max(stream.rate / PER_SECOND)).max(FINEST)
-                * f64::from(1.0 + COARSER * crowd);
+            let bead = std::f32::consts::FRAC_PI_6 * (2.0 * source.radius).powi(3);
+            let one = f64::from(bead.max(stream.rate / PER_SECOND)).max(SMALLEST);
+            let side = one.cbrt() as f32;
+            let axis = stream.velocity.normalize_or(Vec3::NEG_Y);
+            let across = axis.any_orthonormal_vector();
             let mut released = 0;
             while drops.owed >= one {
                 drops.owed -= one;
                 released += 1;
-                drops.last = drops.last.wrapping_add(1).max(1);
-                // Il attend derrière le bec l'instant du prochain tick où il en sort.
+                // Instant du tick où elle est sortie, pour un jet régulier.
                 let out = ((f64::from(released) * one - before) / given.max(1e-12)) as f32;
-                let wait = dt * out.clamp(0.0, 1.0);
+                let left = dt * (1.0 - out.clamp(0.0, 1.0));
+                let turn =
+                    chance(drops.drops.len() as u32 ^ released << 16) * std::f32::consts::TAU;
+                let wide = (source.radius - side / 2.0).max(0.02 * side)
+                    * chance(released ^ (drops.drops.len() as u32) << 8).sqrt();
+                let (sin, cos) = turn.sin_cos();
+                let place = at + (across * cos + axis.cross(across) * sin) * wide;
                 drops.drops.push(Droplet {
-                    at: at - stream.velocity * wait,
-                    velocity: stream.velocity,
+                    at: place + (stream.velocity + gravity * left / 2.0) * left,
+                    velocity: stream.velocity + gravity * left,
                     volume: one as f32,
-                    strand: drops.last,
-                    flying: true,
-                    age: -wait,
-                    rests: Vec3::ZERO,
                 });
             }
-            // Un jet rouvert repart d'un filet neuf.
-            let before = drops
-                .spout
-                .filter(|_| drops.drops.iter().any(|d| d.flying && d.age >= 0.0));
-            drops.spout = Some(Spout {
-                owner: 0,
-                at,
-                velocity: stream.velocity,
-                radius: source.radius,
-                rate: stream.rate,
-                open: true,
-                steady: before.is_some_and(|s| s.steady),
-                coil: before.map(|s| s.coil).unwrap_or_default(),
-            });
             total += released as usize;
             drops.calm = 0.0;
             drops.revision = drops.revision.wrapping_add(1);
@@ -720,7 +594,7 @@ pub(crate) fn step(
     report: &mut LiquidReport,
 ) {
     fall(world, cache, (dt, gravity), true, report);
-    // Ce qui sort du bec pendant le prochain tick.
+    // Les nouvelles gouttes sortent pendant le tick : elles sont posées là où elles en sont.
     emit(world, gravity, dt);
 }
 
@@ -816,8 +690,6 @@ fn fall(
             let matter = Matter {
                 density,
                 viscosity: fluid.viscosity.value as f32 / density,
-                yield_stress: fluid.yield_stress as f32,
-                tension: fluid.surface_tension.unwrap_or(0.05) as f32,
             };
             let taken = std::mem::take(&mut blobs[*m].1.drops);
             cloud.extend(taken.into_iter().map(|d| Moving::new(d, matter, *m)));
@@ -825,26 +697,9 @@ fn fall(
         let sink = |m: &Moving| {
             let r = m.drop.volume.cbrt() / 2.0;
             let liquid = &blobs[m.owner].1.liquid;
-            let at = m.touched.unwrap_or(m.drop.at);
-            pools.iter().any(|p| p.takes(at, r, liquid, &solids))
+            pools.iter().any(|p| p.takes(m.drop.at, r, liquid, &solids))
         };
-        let mut spouts: Vec<Spout> = members
-            .iter()
-            .filter_map(|m| {
-                Some(Spout {
-                    owner: *m,
-                    ..blobs[*m].1.spout?
-                })
-            })
-            .collect();
-        let (sunk, shoves) = solver::step(&mut cloud, &solids, &mut spouts, (gravity, dt), &sink);
-        for spout in spouts {
-            // Le bec dira lui-même, ce tick, s'il coule encore.
-            blobs[spout.owner].1.spout = Some(Spout {
-                open: false,
-                ..spout
-            });
-        }
+        let (sunk, shoves) = solver::step(&mut cloud, &solids, gravity, dt, &sink);
         arrived.extend(sunk);
         let mut energy: BTreeMap<usize, f32> = members.iter().map(|m| (*m, 0.0)).collect();
         for m in cloud {
@@ -857,12 +712,7 @@ fn fall(
             let blob = &mut blobs[m].1;
             blob.revision = blob.revision.wrapping_add(1);
             let mean = (energy / blob.drops.len().max(1) as f32).sqrt();
-            let thickness = fluids[m]
-                .as_ref()
-                .map_or(0.0, |f| (f.viscosity.value / f.density) as f32);
-            // Un miel presque arrêté coule encore : il ne dort que plus tard.
-            let still = STILL / (1.0 + thickness / 1e-5).sqrt();
-            blob.calm = if mean < still { blob.calm + dt } else { 0.0 };
+            blob.calm = if mean < STILL { blob.calm + dt } else { 0.0 };
         }
         shove(world, &solids, &shoves);
         rested.0.append(&mut solids);
@@ -945,22 +795,11 @@ fn land(
                     at: drop.at + Vec3::Y * 2.0 * r + out.normalize_or_zero() * r,
                     velocity: out,
                     volume: speck,
-                    ..Droplet::default()
                 });
                 blobs[m.owner].1.calm = 0.0;
                 kept -= f64::from(speck);
             }
             count += 3;
-        }
-        if let Some(Pool::Tank {
-            entity, low, size, ..
-        }) = pools.iter().find(|p| p.takes(drop.at, r, &liquid, &[]))
-        {
-            let middle = *low + *size * Vec3::new(0.5, 0.0, 0.5);
-            let falls = (drop.volume, -drop.velocity.y);
-            world
-                .get_resource_or_insert_with(TankRipples::default)
-                .pour(*entity, drop.at - middle, falls);
         }
         if pours && let Some(pool) = pools.iter().position(|p| p.takes(drop.at, r, &liquid, &[])) {
             let into = given.entry(pool).or_default();
