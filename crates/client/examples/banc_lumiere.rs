@@ -58,7 +58,9 @@ fn parse() -> Result<Options> {
                     .max(1);
             }
             other => {
-                bail!("option « {other} » inconnue ; options : --quality, --scene, --size, --frames")
+                bail!(
+                    "option « {other} » inconnue ; options : --quality, --scene, --size, --frames"
+                )
             }
         }
     }
@@ -85,7 +87,11 @@ fn call(engine: &mut Engine, assets: &std::path::Path, tool: &str, args: Value) 
 
 /// Avance la caméra de quelques millimètres : l'image change, comme dans un jeu.
 fn nudge(engine: &mut Engine, frame: u32) {
-    let side = if frame.is_multiple_of(2) { 0.004 } else { -0.004 };
+    let side = if frame.is_multiple_of(2) {
+        0.004
+    } else {
+        -0.004
+    };
     let mut cameras = engine
         .world
         .query_filtered::<&mut Transform3d, bevy_ecs::prelude::With<Camera3d>>();
