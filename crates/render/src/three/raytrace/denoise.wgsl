@@ -6,7 +6,8 @@ struct Params {
     inv_view_proj: mat4x4<f32>,
     view_proj: mat4x4<f32>,
     prev_view_proj: mat4x4<f32>,
-    // Taille des textures RT (l, h), facteur vers le G-buffer (1 ou 2), drapeaux (1 = reset).
+    // Taille des textures RT (l, h), facteur vers le G-buffer (1 ou 2), drapeaux (1 = reset, 2 = image
+    // unique : taches isolées des reflets retirées).
     size: vec4<u32>,
     // x : pas du filtre (px), y : images max accumulées (reflets), z : idem (AO),
     // w : 1 = image path tracée (pas de canal AO, pas de garde de rugosité).
@@ -48,6 +49,30 @@ fn view_depth(p: vec2<i32>) -> f32 {
     return (params.view_proj * vec4<f32>(world_at(src, d), 1.0)).w;
 }
 
+fn luminance(c: vec3<f32>) -> f32 {
+    return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+}
+
+// Reflet d'une image unique, sans ses points isolés : un rayon tombé par chance sur une lampe
+// ferait une tache que rien ne vient moyenner. Un reflet net garde ses points, qui sont vrais.
+fn without_specks(p: vec2<i32>, refl: vec4<f32>, roughness: f32) -> vec4<f32> {
+    if (params.size.w & 2u) == 0u || roughness < 0.05 {
+        return refl;
+    }
+    // Deux plus fortes luminances voisines.
+    var top = vec2<f32>(0.0);
+    for (var k = 0; k < 9; k++) {
+        if k == 4 {
+            continue;
+        }
+        let q = clamp(p + vec2<i32>(k % 3 - 1, k / 3 - 1), vec2<i32>(0), vec2<i32>(params.size.xy) - 1);
+        let l = luminance(textureLoad(refl_in, q, 0).rgb);
+        top = select(vec2<f32>(top.x, max(top.y, l)), vec2<f32>(l, top.x), l > top.x);
+    }
+    let own = luminance(refl.rgb);
+    return vec4<f32>(refl.rgb * min(1.0, top.y / max(own, 1e-6)), refl.a);
+}
+
 @compute @workgroup_size(8, 8)
 fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
     let size = params.size.xy;
@@ -55,9 +80,9 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let p = vec2<i32>(id.xy);
-    let refl = textureLoad(refl_in, p, 0);
     let ao = textureLoad(ao_in, p, 0).r;
     let src = source_pixel(p);
+    let refl = without_specks(p, textureLoad(refl_in, p, 0), textureLoad(normal_tex, src, 0).w);
     let d = textureLoad(depth_tex, src, 0).r;
     if d >= 1.0 {
         textureStore(refl_out, p, refl);

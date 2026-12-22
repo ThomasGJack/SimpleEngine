@@ -335,7 +335,7 @@ impl Renderer3d {
             ao_radius: rts.ao_radius,
             ao_samples: rts.ao_samples,
             reflection_roughness: rts.reflection_roughness,
-            rays_multiplier: if capture { 8 } else { 1 },
+            rays_multiplier: if capture { 32 } else { 1 },
         };
         if frame.sky.is_some() {
             // Des nuages qui avancent : la table suit de temps en temps.

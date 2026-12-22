@@ -711,7 +711,8 @@ impl HybridTracer {
         f: &RtFrame,
         t: &Targets,
         g: &GBuffer<'_>,
-        reset: bool,
+        // Historique à oublier, taches isolées à retirer (image unique).
+        (reset, still): (bool, bool),
         path: bool,
         accumulate: bool,
     ) {
@@ -733,7 +734,7 @@ impl HybridTracer {
                     t.size.0,
                     t.size.1,
                     if t.half { 2 } else { 1 },
-                    u32::from(reset),
+                    u32::from(reset) | (u32::from(still && accumulate) << 1),
                 ],
                 tune: [step, max_refl, max_ao, if path { 1.0 } else { 0.0 }],
                 full: [g.size.0, g.size.1, 0, 0],
@@ -812,7 +813,8 @@ impl HybridTracer {
         Self::dispatch(encoder, &self.hybrid, &trace, None, size);
 
         let reset = f.reset || self.prev_view_proj.is_none();
-        self.write_denoise(gpu, f, t, g, reset, false, req.denoise);
+        let still = req.rays_multiplier > 1;
+        self.write_denoise(gpu, f, t, g, (reset, still), false, req.denoise);
         let prev = self.hist_cur;
         let cur = 1 - prev;
         let temporal = self.denoise_group(
@@ -913,7 +915,7 @@ impl HybridTracer {
         };
         let mut shown = t.accum[self.accum_cur].clone();
         if passes > 0 {
-            self.write_denoise(gpu, f, t, g, true, true, false);
+            self.write_denoise(gpu, f, t, g, (true, false), true, false);
             let mut ping = 0;
             for pass in 1..=passes as u64 {
                 let group = self.denoise_group(
