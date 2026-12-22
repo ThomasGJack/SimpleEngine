@@ -35,7 +35,6 @@ La part de jour et de nuit, la hauteur du soleil, la neige et la météo suivent
 
 | Outil | Ce qu'il fait |
 |---|---|
-<<<<<<< HEAD
 | `season_skip` | Avance de plusieurs jours d'un coup, jusqu'à dix ans |
 | `season_forecast` | Donne les prévisions des prochains jours |
 | `season_state` | Dit la date, la température, la neige et la glace |
@@ -59,17 +58,9 @@ log.info("récolte :", plants.harvest({ entity = champ.entity }).total_kg, "kg")
 | `plants_set` | Change les réglages, dont l'arrosage de chaque jour (`irrigation`) |
 | `plants_harvest` | Récolte ce qui est mûr, en kilos |
 | `plants_cut`, `plants_burn` | Coupe ou brûle, en entier ou autour d'un point |
+| `plants_ignite`, `plants_extinguish` | Allume un vrai incendie qui avance seul, ou l'éteint |
 | `plants_sow` | Ressème un champ |
 | `plants_species` | Liste les espèces : chêne, pin, pommier, blé, tomate… |
-=======
-| `plants_create` | forêt, champ, verger, prairie ou potager, en une seule entité |
-| `plants_state` | nombre, taille, étape, eau du sol, récolte possible |
-| `plants_water`, `plants_set` | arroser une fois, ou un peu chaque jour |
-| `plants_harvest` | récolter ce qui est mûr, en kilos |
-| `plants_cut`, `plants_burn` | couper ou brûler d'un coup, en entier ou autour d'un point |
-| `plants_ignite`, `plants_extinguish` | allumer un vrai incendie qui avance seul, l'éteindre |
-| `plants_sow` | ressemer un champ |
->>>>>>> origin/chore/integration-lot-8
 
 Une plante a besoin d'eau, de lumière et de chaleur. Sans eau, un champ sèche puis meurt. Une forêt coupée ou brûlée repousse aux printemps suivants.
 
@@ -95,18 +86,6 @@ Un lac gèle quand le froid dure. À partir de 10 cm de glace, une personne peut
 
 Seules les zones proches d'un joueur sont calculées chaque jour. Les autres rattrapent les jours manqués quand quelqu'un revient, avec le même résultat que si elles avaient vécu tout le temps. Pour un million de plantes et une année de 30 minutes, le serveur y passe environ 0,2 ms par tick (un tick est un pas de calcul, 20 par seconde).
 
-## Limites
-
-<<<<<<< HEAD
-- La nature vit à l'échelle du groupe : tu ne règles pas un arbre ou un cerf en particulier.
-- Si une journée de saison dure moins d'une minute, donc une année de moins de six heures, la météo visible reste claire. Les plantes reçoivent quand même leur pluie.
-- La course du soleil garde sa propre vitesse, réglée par `set_time_of_day`.
-- Les arbres posés avec `vegetation_scatter` ou `ScatterField` sont un décor et ne poussent pas.
-
-**Suite :** [Eau et liquides](Eau-et-liquides) · [Monde et génération](Monde-et-generation) · [API Luau](API-Luau)
-=======
-Pas encore fait : la fonte des neiges ne gonfle pas les rivières (elle attend l'eau à grande échelle).
-
 ## Incendies
 
 « Mets le feu à la forêt » suffit : `plants_ignite` allume, et le feu avance ensuite tout seul pendant que le jeu tourne.
@@ -118,4 +97,13 @@ Pas encore fait : la fonte des neiges ne gonfle pas les rivières (elle attend l
 - **Les objets :** les flammes chauffent ce qu'elles touchent. Une toile de tente prend feu tout de suite ; une grosse planche résiste au passage d'un feu d'herbe, qui ne dure que quelques secondes.
 
 `plants_state` donne `fire` (surface en feu, part brûlée, puissance, plantes tuées) et `fire_risk` : la vitesse et la hauteur de flamme qu'aurait un feu maintenant. Les plantes repoussent aux printemps suivants.
->>>>>>> origin/chore/integration-lot-8
+
+## Limites
+
+- La nature vit à l'échelle du groupe : tu ne règles pas un arbre ou un cerf en particulier.
+- Si une journée de saison dure moins d'une minute, donc une année de moins de six heures, la météo visible reste claire. Les plantes reçoivent quand même leur pluie.
+- La course du soleil garde sa propre vitesse, réglée par `set_time_of_day`.
+- Les arbres posés avec `vegetation_scatter` ou `ScatterField` sont un décor et ne poussent pas.
+- La fonte des neiges ne gonfle pas encore les rivières.
+
+**Suite :** [Eau et liquides](Eau-et-liquides) · [Monde et génération](Monde-et-generation) · [API Luau](API-Luau)
