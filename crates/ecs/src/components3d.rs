@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct Transform3d {
     /// Position en mètres.
+    #[serde(default)]
     pub translation: Vec3,
     /// Rotation en degrés autour de X, Y, Z (appliquée dans l'ordre Y, X, Z).
     #[serde(default)]
