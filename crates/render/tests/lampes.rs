@@ -380,7 +380,10 @@ fn a_model_glows_as_much_as_asked() {
         let at = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
         for (seen, own) in image.rgba()[at..at + 3].iter().zip([0.8, 0.4, 0.2]) {
             let (seen, wanted) = (linear(*seen), own * glow);
-            assert!((seen - wanted).abs() < 0.02, "{glow} : {seen} pour {wanted}");
+            assert!(
+                (seen - wanted).abs() < 0.02,
+                "{glow} : {seen} pour {wanted}"
+            );
         }
     }
 }
