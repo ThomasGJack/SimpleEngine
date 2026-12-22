@@ -103,11 +103,16 @@ impl Bricks {
         install_physics(&mut engine, config).map_err(|e| e.to_string())?;
         engine.world.insert_resource(Signals::default());
         let world = &mut engine.world;
+        // Autour du terrain, quelle que soit la forme de l'écran.
+        world.spawn((
+            place(Vec2::ZERO),
+            sprite(Vec2::splat(200.0), [0.003, 0.0035, 0.006, 1.0]),
+        ));
         world.spawn((
             place(Vec2::ZERO),
             sprite(
                 Vec2::new(SIDE * 2.0 + 0.5, ROOF - FLOOR + 0.5),
-                [0.05, 0.06, 0.1, 1.0],
+                [0.008, 0.01, 0.02, 1.0],
             ),
         ));
         for i in 0..70_u32 {
@@ -119,7 +124,7 @@ impl Bricks {
             let size = Vec2::splat(0.03 + chance(i + 300) * 0.05);
             world.spawn((place(at), sprite(size, [0.6, 0.75, 1.0, glow])));
         }
-        let edge = [0.2, 0.24, 0.36, 1.0];
+        let edge = [0.035, 0.05, 0.11, 1.0];
         for (at, half) in [
             (Vec2::new(-SIDE - 0.25, 0.0), Vec2::new(0.25, ROOF + 0.5)),
             (Vec2::new(SIDE + 0.25, 0.0), Vec2::new(0.25, ROOF + 0.5)),
