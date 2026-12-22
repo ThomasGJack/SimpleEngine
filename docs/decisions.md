@@ -1053,7 +1053,7 @@ donne les mêmes fichiers.
 | Températures | Calculées dans le véhicule (disque, gomme, air) | La phase 154 apportera la chaleur commune ; elle pourra lire et remplacer ces valeurs |
 | Sol | Matière lue sur l'objet touché (couche de terrain, matériau réel), pluie et neige lues dans la météo de la scène, avec effet immédiat | La route mouille dès qu'il pleut ; l'accumulation progressive viendra avec la météo par région |
 | Chocs entre véhicules | Impulsion de corps rigides dans le plan de la route, masse et inertie réelles, instant du choc recherché dans le tick, ordre par identifiant ; calcul au serveur seulement | Deux joueurs voient le même choc ; à 100 km/h une voiture avance de 1,4 m par tick et traverserait l'autre sans cette recherche |
-| Dégâts | Par côté, selon le changement de vitesse subi ; ils touchent direction, moteur, train et freins ; réparables, réglables par `damage_rate` | Le joueur sent où il a tapé |
+| Dégâts | Par côté, selon le changement de vitesse subi ; ils touchent le moteur, la traînée, le parallélisme et les pneus ; réparables, réglables par `damage_rate` | Le joueur sent où il a tapé |
 | Aide au clavier | Le braquage est limité à ce que les pneus tiennent (`steer_help`), correcteur de trajectoire coupable | Une touche vaut « tout à fond » : sans aide, une voiture réaliste part en tête-à-queue |
 | Camions | Deux essieux ; remorques et essieux multiples en phase 166 | Suffit au critère, et l'attelage est un sujet à part |
 | Rallye et piste | Sans ABS ni correcteur de trajectoire | Comme les vraies ; un réglage les remet |

@@ -54,7 +54,7 @@ Après dix freinages de suite, les disques dépassent 500 °C et la même voitur
 
 - L'adhérence change avec le sol : asphalte, terre, herbe, sable, neige, glace. La pluie et la neige de la scène comptent aussi.
 - Deux véhicules qui se percutent réagissent selon leur masse, leur vitesse et l'endroit du choc. Tous les joueurs voient le même choc.
-- Un choc abîme le côté touché : direction, moteur, train ou freins. `vehicle_status` montre les dégâts, `vehicle_set_params` avec `repair: true` répare.
+- Un choc à l'avant affaiblit le moteur et freine la voiture dans l'air ; un choc sur le côté la fait tirer d'un côté, et un choc violent près d'une roue crève son pneu. `vehicle_status` montre les dégâts, `vehicle_set_params` avec `repair: true` répare.
 - Un pneu trop chaud ou trop usé éclate.
 
 ## À savoir
