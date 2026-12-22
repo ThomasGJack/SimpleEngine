@@ -125,7 +125,11 @@ fn une_voiture_prend_un_poteau_et_l_abri_tombe() {
     println!("{before:.1} m/s avant le choc, {after:.1} après");
     assert!(down(&mut table, posts[2]), "le poteau tient");
     assert!(before > 10.0 && after < 0.95 * before);
-    table.call("vehicle_drive", json!({ "id": car, "throttle": 0 }));
+    // Elle freine : les morceaux qu'elle emporte s'arrêtent avec elle.
+    table.call(
+        "vehicle_drive",
+        json!({ "id": car, "throttle": 0, "buttons": ["handbrake"] }),
+    );
     live(&mut table, &mut screens, 5.0);
     same_for_all(&mut table, &screens);
     println!("{:.1} Ko/s au plus fort", peak as f32 / 1024.0);

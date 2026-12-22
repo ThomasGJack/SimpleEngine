@@ -300,6 +300,7 @@ Tests : `crates/electric/tests/criterion.rs` (dix circuits de référence, crit�
 | `structure::pieces` | `crates/destruction/src/structure/pieces.rs` | `bear`, `ruined`, `matter_of`, `SAVED` | Constructions des joueurs (phase 29) rendues porteuses |
 | `structure::blast`, `bent` | `crates/destruction/src/structure/blast.rs`, `bent.rs` | `Wave`, `equivalent_force`, `Pose`, `poses`, `shape` | Effort d'une onde de choc sur un élément ; forme d'un métal plié |
 | `rebar` | `crates/destruction/src/rebar.rs` | `Rod`, `rods` | Armatures qui dépassent des cassures |
+| `burden` | `crates/destruction/src/burden.rs` | (interne) `Burden::share` | Ce qu'un corps au repos peut vraiment peser sur ce qu'il touche |
 | `ground` | `crates/destruction/src/ground.rs` | (système `follow_debris`) | Débris au sol donnés à la navigation (`se_nav::LooseSolids`) |
 | `persist` | `crates/destruction/src/persist.rs` | `start`, `take_changes`, `RuinRecord`, `SavedRuins`, `RuinReport`, `lay_down` | Ruines gardées en base, reposées telles quelles au démarrage |
 

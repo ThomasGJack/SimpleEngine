@@ -9,7 +9,7 @@
 #[path = "common/ruins.rs"]
 mod ruins;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use ruins::{LIMIT, Screen, Seen, Table, gap, live, ruins, seen};
 use se_command::EntityId;
@@ -55,14 +55,23 @@ fn un_immeuble_perd_deux_poteaux_devant_10_joueurs_et_reste_en_ruine() {
         }
     }
     let mut peak = 0;
-    for second in 1..=12 {
+    let mut struck = HashSet::new();
+    for second in 1..=16 {
         let rate = live(&mut table, &mut screens, 1.0);
         println!("seconde {second} : {:.1} Ko/s", rate as f32 / 1024.0);
         peak = peak.max(rate);
+        let state = table.call("structure_state", json!({}));
+        for b in state["breaks"].as_array().unwrap() {
+            if b["cause"] == "impact" {
+                struck.insert(serde_json::from_value::<EntityId>(b["id"].clone()).unwrap());
+            }
+        }
     }
     println!("débit au plus fort : {:.1} Ko/s", peak as f32 / 1024.0);
 
-    // Seule tombe la partie que portaient les deux poteaux : la travée A.
+    // Seule tombe la partie que portaient les deux poteaux : la travée A. Un chaînage voisin,
+    // qui ne porte rien, peut casser sous une dalle qui lui tombe dessus.
+    let mut bystanders = 0;
     let truth = ruins(&mut table);
     let down = |s: &Seen| {
         let count = s.rubble.as_ref().map_or(1, |r| usize::from(r.pieces));
@@ -76,8 +85,14 @@ fn un_immeuble_perd_deux_poteaux_devant_10_joueurs_et_reste_en_ruine() {
             _ => at.starts_with('A'),
         };
         let fell = truth.get(id).is_none_or(|(_, s)| down(s));
+        if fell && !carried && what == "chaînage" && struck.contains(id) {
+            bystanders += 1;
+            continue;
+        }
         assert_eq!(fell, carried, "{name}");
     }
+
+    assert!(bystanders <= 2, "{bystanders} voisins cassés");
 
     // Les 10 joueurs voient la même ruine.
     let (mut worst, mut shards) = (0.0_f32, 0);

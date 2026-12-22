@@ -28,6 +28,7 @@ use super::law::{CONCRETE_ROTATION, Law, Mode};
 use super::matrix::Six;
 use super::model::{Building, Outcome};
 use super::shape::{Block3, Part, TOUCH, plane_between};
+use crate::burden::Burden;
 use crate::components::{
     Anchors, Breakable, Crack, Cut, DestructionSettings, Rubble, Straight, StructurePart,
     StructureWear,
@@ -759,6 +760,7 @@ fn contact_loads(physics: &Physics3d, entity: Entity, part: &Part) -> Vec<Six> {
     if h <= 0.0 {
         return out;
     }
+    let mut burden = Burden::new(world);
     for pair in world.contact_pairs_with(own) {
         let first = pair.collider1 == own;
         let other = if first {
@@ -799,6 +801,7 @@ fn contact_loads(physics: &Physics3d, entity: Entity, part: &Part) -> Vec<Six> {
         if struck || total <= 0.0 {
             continue;
         }
+        let force = force * burden.share(own, other, force.length());
         for (at, weight) in points {
             add_force(&mut out, part, at, force * (weight / total));
         }

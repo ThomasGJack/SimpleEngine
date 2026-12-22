@@ -31,6 +31,7 @@ use se_physics::{
 };
 use serde::Serialize;
 
+use crate::burden::Burden;
 use crate::components::{
     Anchors, Breakable, Cut, DestructionSettings, LooseShard, Rubble, RubbleShards, StructurePart,
 };
@@ -53,6 +54,10 @@ const OVERLOAD_TICKS: u8 = 3;
 const STAY: f32 = 0.006;
 /// … pendant ce nombre de ticks, doublé pour un gros morceau, qui bascule plus lentement.
 const STAY_TICKS: u8 = 10;
+/// Dans un tas, un morceau pincé peut ramper sans fin de quelques centimètres : le calcul n'a pas
+/// le frottement d'un vrai angle qui mord. Plus il remue longtemps sans tomber (ticks), plus la
+/// place où il compte pour posé s'élargit, jusqu'à ce nombre de fois [`STAY`].
+const CREEP: (f32, f32) = (20.0, 8.0);
 /// Un appui qui bouge de plus de 1 cm ou de 5° libère ce qu'il portait.
 const SUPPORT: (f32, f32) = (0.01, 0.999);
 /// Un morceau tombé si bas a quitté la scène.
@@ -110,6 +115,8 @@ struct Rest {
     place: DVec3,
     turn: Quat,
     ticks: u8,
+    /// Ticks de suite passés à remuer lentement, sans tomber. Voir [`CREEP`].
+    slow: u16,
     /// Appuis au moment où le morceau s'est figé, avec leur place.
     supports: Option<Vec<(rp::ColliderHandle, DVec3, Quat)>>,
     /// Déjà posé quand l'état a été remis (partie reprise, annulation) : figé là où il est, ses
@@ -1949,9 +1956,16 @@ fn settle(world: &World, physics: &mut Physics3d, ruins: &mut Ruins) {
             }
             let now = place(body.position());
             let radius = live.pattern.shards[i].radius;
-            let half_angle = (0.5 * STAY / radius).min(0.028);
+            let pace = single(body.linvel().length()) + single(body.angvel().length()) * radius;
+            rest.slow = if pace < GRIND.0 {
+                rest.slow.saturating_add(1)
+            } else {
+                0
+            };
+            let wide = (1.0 + f32::from(rest.slow) / CREEP.0).min(CREEP.1);
+            let half_angle = (0.5 * STAY / radius).min(0.028) * wide;
             // Développement du cosinus : même résultat sur toutes les machines.
-            let limits = (STAY, 1.0 - 0.5 * half_angle * half_angle);
+            let limits = (STAY * wide, 1.0 - 0.5 * half_angle * half_angle);
             if moved(now, (rest.place, rest.turn), limits) {
                 (rest.place, rest.turn) = now;
                 rest.ticks = 0;
@@ -2056,6 +2070,7 @@ fn load_on(physics: &Physics3d, entity: Entity, dynamic: bool) -> Option<Load> {
     };
     let mut total = Load::default();
     let mut points: Vec<(Vec3, f32)> = Vec::new();
+    let mut burden = Burden::new(world);
     for pair in world.contact_pairs_with(own) {
         let first = pair.collider1 == own;
         let other = if first {
@@ -2094,6 +2109,7 @@ fn load_on(physics: &Physics3d, entity: Entity, dynamic: bool) -> Option<Load> {
         if here.is_empty() {
             continue;
         }
+        let force = force * single(burden.share(own, other, f64::from(force.length())));
         if dynamic {
             // Un objet mobile est pris entre ses appuis : c'est le plus fort qui compte.
             if force.length_squared() > total.force.length_squared() {

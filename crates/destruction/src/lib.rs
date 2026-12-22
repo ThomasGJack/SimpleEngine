@@ -8,6 +8,7 @@
 //! - [`components`] : tout l'état, dans l'ECS.
 
 pub mod authoring;
+mod burden;
 pub mod components;
 pub mod geometry;
 pub mod ground;
