@@ -5,6 +5,8 @@
 //! - Frein à air : la dépression court dans la conduite à [`BRAKE_WAVE`] m/s, puis chaque
 //!   cylindre se remplit. La queue freine donc après la tête.
 //! - Résistance : roulement, air, courbes (formule de Röckl) et pente.
+//! - Vent : il freine ou pousse, et appuie sur le flanc ; avec la force centrifuge, il peut
+//!   coucher un véhicule léger.
 //! - Adhérence de la locomotive : formule de Curtius et Kniffler.
 //!
 //! [`Train::stopping_distance`] est la distance calculée à la main que les tests comparent à
@@ -51,8 +53,12 @@ pub struct RailCar {
     pub driven: f32,
     /// Effort de freinage maximal (N).
     pub brake: f32,
-    /// Cx × surface (m²).
+    /// Cx × surface de face (m²).
     pub drag: f32,
+    /// Cx × surface de côté (m²).
+    pub side: f32,
+    /// Hauteur au-dessus du rail où le vent appuie sur le flanc (m).
+    pub press: f32,
 }
 
 impl RailCar {
@@ -307,6 +313,19 @@ impl Train {
         (GRAVITY * radius * 0.5 * gauge / tall).sqrt()
     }
 
+    /// Vent de travers (m/s) qui couche le premier véhicule à céder, en ligne droite, à `speed`
+    /// m/s. En roulant, l'air de la marche s'ajoute au vent et appuie plus fort.
+    #[must_use]
+    pub fn overturn_wind(&self, speed: f32, gauge: f32) -> f32 {
+        let need = |c: &RailCar| {
+            // ½ρ S V·w h = m g e/2, avec V² = v² + w².
+            let k = c.mass * GRAVITY * gauge / (AIR_DENSITY * c.side.max(1e-3) * c.press.max(0.1));
+            let v2 = speed * speed;
+            (0.5 * ((v2 * v2 + 4.0 * k * k).sqrt() - v2)).sqrt()
+        };
+        self.cars.iter().map(need).fold(f32::MAX, f32::min)
+    }
+
     /// Position et orientation du véhicule `i`, dont l'attelage avant est `back` mètres derrière
     /// la tête du train.
     fn pose(&self, i: usize, route: &Route<'_>, back: f32, tipped: f32) -> (Vec3, Quat) {
@@ -427,14 +446,16 @@ impl Train {
 
     /// Avance le train de `dt` secondes. `speed` : vitesse de la locomotive dans son sens de
     /// marche (m/s). Renvoie l'état, la vitesse et la plus grande force d'attelage (N). Sans
-    /// voie connue, rien ne bouge.
+    /// voie connue, rien ne bouge. `wind` : vent (m/s) en un point du monde.
     #[must_use]
+    #[allow(clippy::too_many_arguments)]
     pub fn step(
         &self,
         rails: &[Arc<Rail>],
         s: &RailState,
         speed: f32,
         input: &TrainInput,
+        wind: &dyn Fn(Vec3) -> Vec3,
         dt: f32,
     ) -> (RailState, f32, f32) {
         let n = self.cars.len().min(MAX_CARS);
@@ -459,19 +480,29 @@ impl Train {
         let mut back = 0.0;
         let mut slope = vec![0.0f32; n];
         let mut bend = vec![0.0f32; n];
+        // Vent dans le sens de la marche, et vers la gauche.
+        let mut gust = vec![(0.0f32, 0.0f32); n];
         for i in 0..n {
             if i > 0 {
                 back += self.cars[i - 1].length() + gap[i];
             }
             let middle = back + 0.5 * self.cars[i].length();
-            slope[i] = route.tangent(middle).y;
+            let ahead = route.tangent(middle);
+            slope[i] = ahead.y;
+            let air = wind(route.at(middle) + Vec3::Y * self.cars[i].press);
+            let left = Vec3::Y.cross(ahead).normalize_or_zero();
+            gust[i] = (air.dot(ahead), air.dot(left));
             let k = route.curvature(middle);
             let radius = 1.0 / k.abs().max(1e-6);
             bend[i] = curve_resistance(radius);
-            let limit = GRAVITY * 0.5 * route.gauge() / self.cars[i].cg_height;
-            if v[i] * v[i] * k.abs() > limit && next.tipped == 0.0 {
-                // Il verse vers l'extérieur du virage.
-                next.tipped = -k.signum() * 1e-3;
+            // Moment qui le couche vers la gauche : vent sur le flanc, moins force centrifuge.
+            let c = &self.cars[i];
+            let (along, across) = gust[i];
+            let flow = (v[i] - along).hypot(across);
+            let push = 0.5 * AIR_DENSITY * c.side * flow * across * c.press
+                - c.mass * v[i] * v[i] * k * c.cg_height;
+            if push.abs() > c.mass * GRAVITY * 0.5 * route.gauge() && next.tipped == 0.0 {
+                next.tipped = push.signum() * 1e-3;
             }
         }
         let long = back + self.cars[n - 1].length();
@@ -556,7 +587,8 @@ impl Train {
                 if next.tipped != 0.0 {
                     hold += 0.4 * weight;
                 }
-                let air = 0.5 * AIR_DENSITY * c.drag * v[i] * v[i].abs();
+                let met = v[i] - gust[i].0;
+                let air = 0.5 * AIR_DENSITY * c.drag * met * met.hypot(gust[i].1);
                 let mass = c.mass * ROTATING;
                 let mut now = v[i] + (force[i] - air) / mass * h;
                 // Les freins arrêtent sans jamais faire repartir en arrière.
@@ -572,6 +604,9 @@ impl Train {
             .map(|i| gap[i] - f32::from(s.cars[i].gap) * 1e-4)
             .sum();
         follow(rails, &mut next, moved, (long, long + longer), input.hand);
+        // Ce que l'arrondi des vitesses ôte ou ajoute, rendu à tout le train : sans cela, une
+        // force faible et constante se perdrait en partie à chaque pas.
+        let (head, mut lost) = (v[0], 0.0);
         for i in 0..n {
             let round = |x: f32, scale: f32| {
                 (x * scale)
@@ -579,14 +614,16 @@ impl Train {
                     .clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16
             };
             let part = |x: f32| (x.clamp(0.0, 1.0) * 65_535.0).round() as u16;
+            let speed = round(v[i] - head, 1e3);
+            lost += self.cars[i].mass * (v[i] - head - f32::from(speed) * 1e-3);
             next.cars[i] = CarOnRail {
                 gap: round(gap[i], 1e4),
-                speed: round(v[i] - v[0], 1e3),
+                speed,
                 pipe: part(pipe[i]),
                 brake: part(brake[i]),
             };
         }
-        (next, v[0], most)
+        (next, head + lost / self.mass(), most)
     }
 }
 
@@ -689,6 +726,10 @@ mod tests {
 
     const DT: f32 = 0.05;
 
+    fn calm(_: Vec3) -> Vec3 {
+        Vec3::ZERO
+    }
+
     fn car(mass: f32, length: f32) -> RailCar {
         RailCar {
             mass,
@@ -700,6 +741,8 @@ mod tests {
             driven: 0.0,
             brake: 0.09 * mass * GRAVITY,
             drag: 1.5,
+            side: 0.0,
+            press: 2.0,
         }
     }
 
@@ -755,7 +798,7 @@ mod tests {
             let mut force = 0.0f32;
             while v > 0.01 && time < 300.0 {
                 let f;
-                (s, v, f) = t.step(&rail, &s, v, &stop, DT);
+                (s, v, f) = t.step(&rail, &s, v, &stop, &calm, DT);
                 force = force.max(f);
                 time += DT;
             }
@@ -782,7 +825,7 @@ mod tests {
         };
         let mut started = [0.0f32; 21];
         for k in 0..1200 {
-            (s, v, _) = t.step(&rail, &s, v, &pull, DT);
+            (s, v, _) = t.step(&rail, &s, v, &pull, &calm, DT);
             for (i, t0) in started.iter_mut().enumerate() {
                 if *t0 == 0.0 && v + f32::from(s.cars[i].speed) * 1e-3 > 0.05 {
                     *t0 = k as f32 * DT;
@@ -815,7 +858,7 @@ mod tests {
             let mut s = on(&t, &rail, 400.0);
             let mut v = speed;
             for _ in 0..40 {
-                (s, v, _) = t.step(&rail, &s, v, &TrainInput::default(), DT);
+                (s, v, _) = t.step(&rail, &s, v, &TrainInput::default(), &calm, DT);
             }
             s.tipped
         };
@@ -843,7 +886,7 @@ mod tests {
             });
             let mut v = 0.0;
             for _ in 0..400 {
-                (s, v, _) = t.step(&rail, &s, v, &input, DT);
+                (s, v, _) = t.step(&rail, &s, v, &input, &calm, DT);
             }
             v
         };
@@ -897,7 +940,7 @@ mod tests {
         };
         let mut last = t.poses(rails, s);
         for _ in 0..3000 {
-            (*s, _, _) = t.step(rails, s, speed, &input, DT);
+            (*s, _, _) = t.step(rails, s, speed, &input, &calm, DT);
             let now = t.poses(rails, s);
             for (k, (a, b)) in last.iter().zip(&now).enumerate() {
                 let moved = a.0.distance(b.0);
@@ -961,5 +1004,93 @@ mod tests {
         assert_eq!((s.rail, s.links[0].rail), (rails[1].id, rails[0].id));
         ride(&t, &rails, &mut s, -12.0, 0, |p| p[0].0.z > -300.0);
         assert_eq!((s.rail, s.links[0].rail), (rails[0].id, 0));
+    }
+
+    #[test]
+    fn a_side_wind_lays_down_an_empty_wagon_at_the_computed_speed() {
+        let rail = straight(4000.0, 0.0);
+        let mut t = train(3);
+        // Wagon couvert vide : 14 t, 14 m sur 3 m de haut.
+        t.cars[2] = RailCar {
+            mass: 14_000.0,
+            side: 42.0,
+            press: 2.6,
+            ..t.cars[2]
+        };
+        let run = |speed: f32, wind: f32| {
+            let mut s = on(&t, &rail, 1000.0);
+            let mut v = speed;
+            for _ in 0..40 {
+                (s, v, _) = t.step(
+                    &rail,
+                    &s,
+                    v,
+                    &TrainInput::default(),
+                    &|_| Vec3::X * wind,
+                    DT,
+                );
+            }
+            s.tipped
+        };
+        let mut last = f32::MAX;
+        for speed in [0.0, 22.2, 33.3] {
+            let limit = t.overturn_wind(speed, 1.435);
+            println!(
+                "à {:.0} km/h : {:.0} km/h de vent",
+                speed * 3.6,
+                limit * 3.6
+            );
+            assert_eq!(run(speed, 0.96 * limit), 0.0);
+            // Vers la droite, puis vers la gauche.
+            assert!(run(speed, 1.04 * limit) < -1.0);
+            assert!(run(speed, -1.04 * limit) > 1.0);
+            assert!(limit < last);
+            last = limit;
+        }
+    }
+
+    #[test]
+    fn a_head_wind_slows_a_train_as_much_as_its_drag_says() {
+        let rail = straight(4000.0, 0.0);
+        let t = train(5);
+        let run = |wind: f32| {
+            let (mut s, mut v) = (on(&t, &rail, 1000.0), 25.0);
+            for _ in 0..200 {
+                (s, v, _) = t.step(
+                    &rail,
+                    &s,
+                    v,
+                    &TrainInput::default(),
+                    &|_| Vec3::Z * wind,
+                    DT,
+                );
+            }
+            // Vitesse d'ensemble : les attelages ont du jeu.
+            let spread: f32 = (t.cars.iter().zip(&s.cars))
+                .map(|(c, now)| c.mass * f32::from(now.speed) * 1e-3)
+                .sum();
+            v + spread / t.mass()
+        };
+        let (still, head, tail) = (run(0.0), run(15.0), run(-15.0));
+        let drag: f32 = t.cars.iter().map(|c| c.drag).sum();
+        let law = 0.5 * AIR_DENSITY * drag * (40.0f32.powi(2) - 25.0f32.powi(2)) * 10.0
+            / (t.mass() * ROTATING);
+        assert!(
+            ((still - head) / law - 1.0).abs() < 0.05,
+            "{} {law}",
+            still - head
+        );
+        assert!(tail > still);
+        // Arrêté, ses frottements le tiennent : le vent ne le fait pas partir.
+        let s = on(&t, &rail, 1000.0);
+        let (_, v, _) = t.step(
+            &rail,
+            &s,
+            0.0,
+            &TrainInput::default(),
+            &|_| Vec3::Z * 10.0,
+            DT,
+        );
+        assert_eq!(v, 0.0);
     }
 }

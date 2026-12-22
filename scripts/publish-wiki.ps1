@@ -11,6 +11,9 @@ git clone https://github.com/ThomasGJack/SimpleEngine.wiki.git $tmp
 if ($LASTEXITCODE -ne 0) { Write-Host "Clone impossible : crée d'abord la première page du wiki sur GitHub." -ForegroundColor Red; exit 1 }
 Get-ChildItem $tmp -Filter *.md | Remove-Item
 Copy-Item docs\wiki\*.md $tmp
+# Les images des pages : https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/…
+if (Test-Path "$tmp\images") { Remove-Item -Recurse -Force "$tmp\images" }
+Copy-Item -Recurse docs\wiki\images $tmp
 Push-Location $tmp
 git add -A
 git diff --cached --quiet

@@ -1,43 +1,64 @@
 # Ton premier jeu avec l'IA
 
-SimpleEngine embarque un serveur **MCP** (Model Context Protocol) : un assistant IA comme Claude peut créer des entités, écrire des scripts, lancer le jeu, prendre des captures d'écran et vérifier son travail. Tu donnes les idées, l'IA construit, tu testes.
+Un assistant IA peut construire un jeu dans l'éditeur pendant que tu regardes : il crée les objets, écrit les scripts, lance le jeu et prend des captures pour vérifier. À la fin de cette page, tu auras connecté un assistant et obtenu un premier jeu jouable.
 
-## 1. Démarrer le moteur avec le MCP
+L'IA n'est pas fournie avec le moteur. Il te faut un assistant compatible MCP, le protocole qui permet à une IA d'utiliser un logiciel. L'exemple ci-dessous prend Claude Code, qui demande un compte payant ou des crédits. L'éditeur prépare aussi la configuration de Codex et de LM Studio, qui fait tourner des modèles sur ton ordinateur.
 
-1. Lance **SimpleEngine** et crée un projet ([Premiers pas](Premiers-pas)).
-2. En haut à droite, **MCP actif** confirme que le serveur est démarré.
+## 1. Ouvrir un projet
 
-Il écoute sur `127.0.0.1:7878` : ta machine uniquement, jamais le réseau. Son jeton secret est dans un fichier `mcp.toml`, à ne pas partager.
+Lance l'éditeur, choisis le modèle **Jeu de plateforme 2D** et clique sur **Créer le projet**. En haut à droite, la pastille **MCP actif** indique que l'éditeur accepte les connexions. Il n'écoute que sur ton ordinateur, jamais sur le réseau.
 
-## 2. Brancher ton assistant IA
+## 2. Connecter l'assistant
 
-Dans l'éditeur, **Paramètres → IA (MCP)…** affiche l'adresse et le jeton à copier. Ajoute ce serveur MCP dans ton client (Claude Code, Claude Desktop ou tout client compatible MCP Streamable HTTP), avec le jeton dans l'en-tête `Authorization: Bearer <jeton>`.
+1. Dans l'éditeur, ouvre le menu **Paramètres**, puis **IA (MCP)…**.
+2. Sous « Copier la config », clique sur **Claude Code**. Une commande est copiée.
+3. Ouvre un terminal dans le dossier de ton projet, colle la commande et valide.
+4. Dans ce même terminal, lance `claude`.
+5. Demande : « Utilise SimpleEngine et dis-moi quels objets il y a dans la scène. »
 
-Permissions par client : `read` (lire), `scenes` (modifier les scènes), `scripts` (écrire des scripts), `run` (lancer, mettre en pause). Avant une suppression ou un écrasement, le moteur demande confirmation.
+Si l'assistant cite le héros et les pièces, la connexion marche. Regarde l'onglet **Journal IA**, en bas de l'éditeur : chaque action de l'assistant y apparaît.
 
-## 3. Demander un jeu
+> [!WARNING]
+> La commande copiée contient un jeton, une clé secrète qui autorise l'accès à ton éditeur. Ne la montre pas dans une capture ou une vidéo.
 
-Exemples de demandes qui marchent bien :
+Pour un autre assistant, ou si la connexion échoue, suis [Connecter une IA](Connecter-une-IA).
 
-- « Fais-moi un jeu de course avec 8 voitures sur une île. » ([tutoriel](Tutoriel-jeu-de-voiture))
-- « Crée un Pong à deux joueurs avec un score, puis montre-moi une capture. »
-- « Ajoute une forêt autour du village et un chemin jusqu'à la rivière. »
-- « Écris une quête : parler au forgeron, ramener 3 minerais, recevoir une épée. Joue-la pour vérifier qu'elle se termine. »
-- « Lance 200 bots sur le serveur et dis-moi le temps par tick. »
+## 3. Demander un premier changement
 
-L'IA utilise les mêmes **commandes** que toi dans l'éditeur. Donc :
+Commence petit, pour voir comment l'IA travaille :
 
-- tout ce qu'elle fait s'affiche dans le panneau **Journal IA** (outil, paramètres, résultat) ;
-- **Ctrl+Z** annule ses actions une par une ;
-- ses scripts sont des fichiers `.luau` normaux, que tu peux lire et modifier.
+- « Ajoute deux plateformes et trois pièces, puis montre-moi une capture. »
+- « Le héros saute trop haut, corrige ça et explique ce que tu as changé. »
+- « Ajoute un ennemi qui fait des allers-retours. Le toucher renvoie au départ. »
 
-## 4. Vérifier
+Lance ensuite le jeu avec **Play** et juge toi-même le résultat.
 
-L'IA peut prendre des captures (`screenshot`), lire les logs (`get_logs`), avancer le jeu image par image (`step`) et même **jouer** : appuyer sur les actions, lire l'interface et écrire un rapport de playtest.
+## 4. Demander un jeu entier
 
-La vue **Réflexion IA** (fichiers `.seflow`) explique le déroulé de chaque script en langage clair, étape par étape, sans avoir à lire le code.
+Pour une course de voitures, une phrase suffit, car le moteur a des outils faits pour cela :
 
-## Pour aller plus loin
+> Fais-moi un jeu de course avec 8 voitures sur une île.
 
-- La liste des groupes d'outils : [L'IA et le MCP](IA-et-MCP).
-- Comprendre pourquoi tout est annulable : [Concepts du moteur](Concepts-du-moteur).
+L'IA remplace la scène ouverte par le jeu : fais-le dans un nouveau projet. Le tutoriel [Jeu de voiture](Tutoriel-jeu-de-voiture) montre comment le modifier ensuite.
+
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/course-depart.jpg" alt="Départ d'une course : une voiture rouge devant la ligne, le classement et le compteur" width="760"></p>
+<p align="center"><em>Une course créée à partir d'une phrase.</em></p>
+
+Pour un autre genre, avance par étapes et teste entre chacune :
+
+1. « Dans une nouvelle scène, crée un Pong à deux joueurs avec un score. »
+2. « Lance le jeu, joue quelques secondes et vérifie que le score augmente. »
+3. « Ajoute un écran de victoire à 5 points. »
+
+Une demande précise donne un meilleur résultat : dis ce que fait le joueur, comment il gagne et ce qui le fait perdre.
+
+## 5. Garder la main
+
+- **Ctrl+Z** annule les modifications de l'IA une par une, comme les tiennes.
+- Les scripts qu'elle écrit sont des fichiers normaux, à lire et à changer dans l'onglet **Code**.
+- Dans **IA (MCP)…**, tu choisis ses permissions : `read` (lire), `scenes` (modifier les scènes), `scripts` (écrire des scripts) et `run` (lancer le jeu). Décoche-en, puis clique sur **Enregistrer et appliquer**.
+- Avant une suppression ou un écrasement, l'outil demande une confirmation. C'est l'assistant qui la donne : dis-lui de te poser la question d'abord si tu y tiens.
+
+L'IA se trompe parfois et peut annoncer qu'un jeu marche alors qu'il reste un défaut. Demande-lui une capture ou un essai, et enregistre ton projet quand une étape te plaît.
+
+**Suite** : [L'IA et le MCP](IA-et-MCP) pour tout ce qu'elle sait faire, [Créer son jeu de zéro](Creer-son-jeu-de-zero) pour comprendre ce qu'elle écrit.
