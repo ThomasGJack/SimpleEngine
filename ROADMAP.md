@@ -114,6 +114,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 ### [ ] Phase 113 — Très grands mondes
 - **Vague :** 4
 - **Livrables :** origine qui suit le joueur (rendu, physique, audio), positions précises loin du centre, compatible avec le découpage en tuiles et le réseau.
+- **À ne pas oublier (relevé en phase 115) :** le navigateur (Toile) ne charge pas encore les fichiers de terrain ; la hauteur donnée par le serveur y sert de sol. Il doit les lire comme le client de bureau.
 - **Validé si :** à 100 km du centre, ni tremblement d'image ni écart de physique par rapport au centre.
 
 ### [x] Phase 148 — Tout Rust
@@ -152,7 +153,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** contrôleur de personnage 2D et 3D (murs, pentes, marches, saut, accroupi, plateformes mobiles), décidé au serveur et prédit chez le client avec les mêmes règles, client web compris.
 - **Validé si :** 200 bots dans une ville à 150 ms de latence : aucun ne traverse un mur et aucune correction n'est visible.
 
-### [ ] Phase 116 — Articulations, formes et contacts
+### [x] Phase 116 — Articulations, formes et contacts
 - **Vague :** 2
 - **Livrables :** charnières, glissières, ressorts, cordes ; formes convexes, maillages et formes composées ; frottement et rebond par couple de matériaux (phase 152) ; détection continue en 3D ; événements de contact et de zone.
 - **Validé si :** une porte, un pont de corde et une grue fonctionnent ; un projectile à 300 m/s ne traverse pas un mur de 10 cm.
@@ -252,6 +253,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3
 - **Livrables :** vecteurs de mouvement par objet (TAA, TAAU, flou de mouvement), sortie HDR, contrôle fin des couleurs.
 - **Validé si :** pas de traînée derrière une voiture à 100 km/h ; sortie HDR vérifiée sur un écran compatible.
+- **Reste :** le code est livré (lot 5) et le test de la voiture passe ; il manque la vérification de la sortie HDR sur un écran réel (`set_hdr_output {"mode": "auto"}`), puis passer ce réglage en `auto` par défaut.
 
 ### [ ] Phase 151 — Lumière optimisée à fond
 - **Vague :** 4 (après les phases 121 et 149)
@@ -378,7 +380,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** retard d'interpolation adaptatif (fixe à 100 ms aujourd'hui), mouvement prolongé en cas de perte, graphique réseau à l'écran.
 - **Validé si :** 5 % de pertes et 50 ms de variation : aucun saut visible des autres joueurs.
 
-### [ ] Phase 141 — Actions instantanées
+### [x] Phase 141 — Actions instantanées
 - **Vague :** 3
 - **Livrables :** tirs, portes et objets prédits puis confirmés par le serveur ; touches par partie du corps en 3D, rembobinées.
 - **Validé si :** à 150 ms de latence, un tir et une porte réagissent dès l'image suivante ; les triches de la phase 41 restent détectées.

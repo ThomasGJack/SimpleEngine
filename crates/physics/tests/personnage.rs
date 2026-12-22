@@ -442,7 +442,7 @@ fn jamais_dans_un_obstacle() {
                     let c = s.world.get::<Collider3d>(*e);
                     panic!(
                         "marcheur {walker} dans {t:?} {:?} de {before} à {}, {:?}, {wish}",
-                        c.map(|c| c.shape),
+                        c.map(|c| c.shape.clone()),
                         s.feet,
                         s.state
                     );

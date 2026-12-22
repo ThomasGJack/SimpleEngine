@@ -1,0 +1,25 @@
+[package]
+name = "se_action"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Actions instantanées : portes, objets et tirs prédits chez le joueur puis confirmés par le serveur"
+
+[dependencies]
+se_combat.workspace = true
+se_command.workspace = true
+se_ecs.workspace = true
+se_gameplay.workspace = true
+se_nav.workspace = true
+se_net.workspace = true
+se_physics.workspace = true
+se_xr.workspace = true
+bevy_ecs.workspace = true
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
