@@ -1,0 +1,369 @@
+//! Tri des objets par vue : visibilité, niveaux de détail et groupes de dessin.
+
+use super::*;
+
+/// Rang du premier carré fusionné (HLOD) : au-dessus de tous les modèles du jeu.
+pub(super) const HLOD_RANK: u32 = 1 << 31;
+
+/// Groupe de dessin : instances contiguës qui partagent modèle, shader et passe.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct DrawGroup {
+    pub(super) model: ModelId,
+    pub(super) shader: Option<ShaderId>,
+    pub(super) transparent: bool,
+    pub(super) outline: bool,
+    /// Niveau de détail (0 = modèle complet, phase 92).
+    pub(super) lod: u8,
+    pub(super) range: std::ops::Range<u32>,
+}
+
+/// Phase 91 — Tamis : groupes de dessin de chaque vue, après le tri.
+#[derive(Default)]
+pub(super) struct CulledViews {
+    /// Phase 94 : instances (indices dans l'ordre trié) vues par la caméra.
+    pub(super) visible: Vec<u32>,
+    /// Phase 95 : cartes d'ombre gardées de l'image précédente (emplacement → matrice
+    /// avec laquelle elles ont été dessinées) : pas de passe cette image.
+    pub(super) reused: HashMap<u32, Mat4>,
+    /// Caméra principale.
+    pub(super) main: Vec<DrawGroup>,
+    /// Passes d'ombre, par emplacement (cascades puis faces des lumières ponctuelles).
+    pub(super) shadows: HashMap<u32, Vec<DrawGroup>>,
+    /// Faces des sondes (GI et reflets), par emplacement de vue.
+    pub(super) captures: HashMap<u32, Vec<DrawGroup>>,
+    /// Phase 93 : occlusion de la caméra (vide sans occlusion).
+    pub(super) occlusion: Option<MainOcclusion>,
+}
+
+/// Phase 93 : travail d'occlusion de la caméra pour une image.
+pub(super) struct MainOcclusion {
+    /// Par groupe de `CulledViews::main` : première entrée de dessin indirect et nombre
+    /// d'entrées (groupes opaques testés sur le GPU), `None` pour les autres (verre).
+    pub(super) first_entry: Vec<Option<(u32, u32)>>,
+    pub(super) candidates: Vec<Candidate>,
+    pub(super) group_starts: Vec<u32>,
+    /// Premier candidat de chaque groupe testé.
+    pub(super) group_first: Vec<u32>,
+    /// Par groupe testé : (instances, triangles par instance).
+    pub(super) group_sizes: Vec<(u32, u64)>,
+    pub(super) entries: Vec<ArgEntry>,
+    /// Occulteurs de la pré-passe (segment à part du tampon d'instances).
+    pub(super) occluders: Vec<DrawGroup>,
+    /// Instances du segment de la caméra (au début du tampon d'instances).
+    pub(super) main_len: u32,
+}
+
+/// Phase 93 : l'occlusion se met en pause quand elle cache moins d'une instance testée
+/// sur `OCCLUSION_MIN_SHARE` (scène dense sans grand mur : la pré-passe coûte plus qu'elle
+/// ne rapporte), pendant `OCCLUSION_PAUSE_FRAMES` images continues, puis réessaie.
+pub(super) const OCCLUSION_MIN_SHARE: u32 = 10;
+pub(super) const OCCLUSION_PAUSE_FRAMES: u32 = 120;
+
+/// Phase 93 : occulteurs au plus par image (les plus gros à l'écran).
+pub(super) const MAX_OCCLUDERS: usize = 1024;
+/// Phase 93 : diamètre minimal à l'écran d'un occulteur, en pixels de l'image de sortie.
+pub(super) const OCCLUDER_MIN_PX: f32 = 48.0;
+
+impl CulledViews {
+    pub(super) fn shadow(&self, slot: u32) -> &[DrawGroup] {
+        self.shadows.get(&slot).map_or(&[], Vec::as_slice)
+    }
+
+    pub(super) fn capture(&self, slot: u32) -> &[DrawGroup] {
+        self.captures.get(&slot).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// Une vue à trier : emplacement, pyramide, seuil de taille.
+pub(super) struct CullView {
+    pub(super) kind: ViewKind,
+    pub(super) slot: u32,
+    pub(super) frustum: Frustum,
+    pub(super) size: SizeTest,
+    /// Choix du niveau de détail dans cette vue (phase 92).
+    pub(super) lod: LodMetric,
+}
+
+/// Phase 92 : comment l'écart d'un niveau de détail se mesure dans une vue.
+#[derive(Clone, Copy)]
+pub(super) enum LodMetric {
+    /// Toujours le modèle complet.
+    Full,
+    /// Perspective : pixels = écart × focale / distance ; seuil en pixels.
+    Perspective {
+        eye: Vec3,
+        focal: f32,
+        tolerance: f32,
+    },
+    /// Orthographique (cascades) : texels = écart / taille d'un texel ; seuil en texels.
+    Ortho { texel: f32, tolerance: f32 },
+}
+
+impl LodMetric {
+    pub(super) fn pick(&self, model: &GpuModel, sphere: &Sphere) -> u8 {
+        if model.lods.is_empty() || sphere.radius < 0.0 {
+            return 0;
+        }
+        let scale = sphere.radius / model.radius.max(1e-4);
+        match *self {
+            Self::Full => 0,
+            Self::Perspective {
+                eye,
+                focal,
+                tolerance,
+            } => {
+                let distance = (sphere.center.distance(eye) - sphere.radius).max(0.05);
+                model.pick_lod(scale * focal / distance, tolerance)
+            }
+            Self::Ortho { texel, tolerance } => model.pick_lod(scale / texel.max(1e-6), tolerance),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ViewKind {
+    Main,
+    Shadow,
+    Capture,
+}
+
+/// Clé de tri des instances : opaques puis transparentes, par shader, contour, modèle.
+pub(super) fn draw_key(i: &ModelInstance) -> (bool, Option<ShaderId>, bool, ModelId) {
+    let m = i.material.as_ref();
+    (
+        m.is_some_and(MaterialOverride::is_transparent),
+        m.and_then(|m| m.shader),
+        m.is_some_and(|m| m.outline > 0.0),
+        i.model,
+    )
+}
+
+/// Phase 91 : clé compacte, sphère et boîte monde d'une instance.
+/// Phase 92 : carré, empreinte, centre et rayon d'une instance fusionnable.
+pub(super) type HlodInfo = ((i32, i32), u64, Vec3, f32);
+
+pub(super) type Prepared = (u128, Sphere, Option<(Vec3, Vec3)>);
+
+/// Phase 91 : clé de tri compacte (`draw_key` sur les bits 32 à 127, le modèle par son rang ;
+/// les 32 bits bas reçoivent l'indice de l'instance).
+pub(super) fn pack_key(
+    (transparent, shader, outline, _): (bool, Option<ShaderId>, bool, ModelId),
+    rank: u32,
+) -> u128 {
+    (u128::from(transparent) << 98)
+        | (shader.map_or(0, |s| u128::from(s.0) + 1) << 65)
+        | (u128::from(outline) << 64)
+        | (u128::from(rank) << 32)
+}
+
+/// Phase 91 : la clé compacte (sans indice) désigne-t-elle un objet transparent ?
+pub(super) fn key_transparent(key: u128) -> bool {
+    (key >> 66) & 1 == 1
+}
+
+/// Phase 91 : dans chaque groupe de dessin de `list`, opaques de l'avant vers l'arrière
+/// (le test de profondeur rejette les pixels cachés avant l'éclairage), transparents de
+/// l'arrière vers l'avant.
+pub(super) fn sort_by_depth(keys: &[u128], spheres: &[Sphere], eye: Vec3, list: &mut [u32]) {
+    let mut by_depth: Vec<(u64, u32)> = Vec::new();
+    let mut start = 0;
+    while start < list.len() {
+        let key = keys[list[start] as usize];
+        let mut end = start + 1;
+        while end < list.len() && keys[list[end] as usize] == key {
+            end += 1;
+        }
+        let run = &mut list[start..end];
+        // Clé entière : profondeur puis rang dans la suite (ordre d'un tri stable). Trier des
+        // entiers contigus va bien plus vite que relire deux sphères par comparaison.
+        let flip = if key_transparent(key) { u32::MAX } else { 0 };
+        by_depth.clear();
+        by_depth.extend(run.iter().enumerate().map(|(rank, &i)| {
+            let depth = spheres[i as usize].center.distance_squared(eye);
+            let depth = depth.to_bits() ^ flip;
+            ((u64::from(depth) << 32) | rank as u64, i)
+        }));
+        by_depth.sort_unstable_by_key(|&(k, _)| k);
+        for (slot, &(_, i)) in run.iter_mut().zip(&by_depth) {
+            *slot = i;
+        }
+        start = end;
+    }
+}
+
+/// Groupes consécutifs de `list` (indices triés dans `order`), placés à partir de `start`
+/// dans le tampon d'instances.
+pub(super) fn groups_of(
+    order: &[&ModelInstance],
+    keys: &[u128],
+    (list, lods): (&[u32], &[u8]),
+    start: u32,
+) -> Vec<DrawGroup> {
+    let mut groups: Vec<DrawGroup> = Vec::new();
+    let mut last_key = None;
+    for (k, &i) in list.iter().enumerate() {
+        let index = start + k as u32;
+        let key = keys[i as usize];
+        let lod = lods.get(k).copied().unwrap_or(0);
+        match groups.last_mut() {
+            Some(g) if last_key == Some(key) && g.lod == lod && g.range.end == index => {
+                g.range.end = index + 1;
+            }
+            _ => {
+                let (transparent, shader, outline, model) = draw_key(order[i as usize]);
+                groups.push(DrawGroup {
+                    model,
+                    shader,
+                    transparent,
+                    outline,
+                    lod,
+                    range: index..index + 1,
+                });
+                last_key = Some(key);
+            }
+        }
+    }
+    groups
+}
+
+impl Renderer3d {
+    /// Phase 91 — Tamis : vues de l'image (caméra, cascades, faces des lumières et des
+    /// sondes) avec leur pyramide et leur seuil de taille.
+    pub(super) fn cull_views(
+        &self,
+        frame: &Frame3d<'_>,
+        settings: &PostSettings,
+        plan: &LightingPlan,
+        views: &[(u32, SceneUniform)],
+        (main_vp, focal): (Mat4, f32),
+    ) -> Vec<CullView> {
+        let c = &settings.culling;
+        let lod_on = c.enabled && c.lod_error_px > 0.0;
+        let coarse = c.lod_error_px * c.shadow_lod_scale;
+        let mut out = vec![CullView {
+            kind: ViewKind::Main,
+            slot: MAIN_VIEW,
+            frustum: Frustum::from_view_proj(main_vp),
+            size: if c.min_screen_px > 0.0 {
+                SizeTest::Perspective {
+                    eye: frame.camera.position,
+                    focal,
+                    min_pixels: c.min_screen_px,
+                }
+            } else {
+                SizeTest::None
+            },
+            lod: if lod_on {
+                LodMetric::Perspective {
+                    eye: frame.camera.position,
+                    focal,
+                    tolerance: c.lod_error_px,
+                }
+            } else {
+                LodMetric::Full
+            },
+        }];
+        for (i, (slot, cols)) in plan.shadow_views.iter().enumerate() {
+            let size = if (i as u32) < plan.cascade_count && c.shadow_min_texels > 0.0 {
+                SizeTest::Ortho {
+                    min_size: plan.uniform.cascade_texel[i.min(3)] * c.shadow_min_texels,
+                }
+            } else {
+                SizeTest::None
+            };
+            // Cascades : texels de la carte ; faces des lumières ponctuelles : modèle complet.
+            let lod = if lod_on && (i as u32) < plan.cascade_count {
+                LodMetric::Ortho {
+                    texel: plan.uniform.cascade_texel[i.min(3)],
+                    tolerance: coarse,
+                }
+            } else {
+                LodMetric::Full
+            };
+            out.push(CullView {
+                kind: ViewKind::Shadow,
+                slot: *slot,
+                frustum: Frustum::from_view_proj(Mat4::from_cols_array_2d(cols)),
+                size,
+                lod,
+            });
+        }
+        let env_size = self.env.as_ref().map_or(64, |e| e.size);
+        for (slot, uniform) in views.iter().filter(|(slot, _)| *slot != MAIN_VIEW) {
+            let res = if *slot >= ENV_VIEW_BASE {
+                env_size
+            } else {
+                GI_CAPTURE_SIZE
+            };
+            let [x, y, z, _] = uniform.camera_pos;
+            out.push(CullView {
+                kind: ViewKind::Capture,
+                slot: *slot,
+                frustum: Frustum::from_view_proj(Mat4::from_cols_array_2d(&uniform.view_proj)),
+                // Faces à 90° : tan(45°) = 1, demi-côté en pixels = focale.
+                size: SizeTest::Perspective {
+                    eye: Vec3::new(x, y, z),
+                    focal: res as f32 * 0.5,
+                    min_pixels: 1.0,
+                },
+                lod: if lod_on {
+                    LodMetric::Perspective {
+                        eye: Vec3::new(x, y, z),
+                        focal: res as f32 * 0.5,
+                        tolerance: coarse,
+                    }
+                } else {
+                    LodMetric::Full
+                },
+            });
+        }
+        out
+    }
+}
+
+/// Phase 92 : niveau de détail de chaque instance de `list` dans une vue ; réordonne
+/// `list` pour que, dans chaque suite de même clé, les niveaux se suivent.
+pub(super) fn view_lods(
+    models: &[GpuModel],
+    (order, keys, spheres): (&[&ModelInstance], &[u128], &[Sphere]),
+    metric: LodMetric,
+    list: &mut [u32],
+) -> Vec<u8> {
+    if matches!(metric, LodMetric::Full) {
+        return vec![0; list.len()];
+    }
+    let pick = |i: u32| {
+        models
+            .get(order[i as usize].model.0 as usize)
+            .map_or(0, |m| metric.pick(m, &spheres[i as usize]))
+    };
+    let mut lods: Vec<u8> = list.iter().map(|&i| pick(i)).collect();
+    if lods.iter().all(|&l| l == 0) {
+        return lods;
+    }
+    let mut start = 0;
+    let mut pairs: Vec<(u8, u32)> = Vec::new();
+    while start < list.len() {
+        let key = keys[list[start] as usize];
+        let mut end = start + 1;
+        while end < list.len() && keys[list[end] as usize] == key {
+            end += 1;
+        }
+        if lods[start..end].iter().any(|&l| l != lods[start]) {
+            pairs.clear();
+            pairs.extend(
+                lods[start..end]
+                    .iter()
+                    .copied()
+                    .zip(list[start..end].iter().copied()),
+            );
+            pairs.sort_by_key(|&(l, _)| l);
+            for (k, (l, i)) in pairs.iter().enumerate() {
+                lods[start + k] = *l;
+                list[start + k] = *i;
+            }
+        }
+        start = end;
+    }
+    lods
+}

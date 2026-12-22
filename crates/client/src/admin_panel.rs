@@ -46,6 +46,11 @@ fn kind_label(kind: NoticeKind) -> &'static str {
 }
 
 impl AdminPanel {
+    /// Le GPU a été perdu : les textures seront recréées au prochain dessin (phase 120).
+    pub fn gpu_lost(&mut self) {
+        self.renderer.forget_textures();
+    }
+
     /// Panneau pour les assets de `asset_root` ; `token` = jeton d'administrateur.
     #[must_use]
     pub fn new(asset_root: impl Into<PathBuf>, token: Option<String>) -> Self {

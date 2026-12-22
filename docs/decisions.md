@@ -754,6 +754,10 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 |---|---|---|
 | Langage des briques | Tout en Rust ; une brique existante n'est reprise que si elle est en Rust, très bonne et modifiable pour SE | Choix du mainteneur |
 | Lumière, physique, ragdolls | Calcul fondé sur les lois physiques, comparé à une référence (phases 149 et 150), puis optimisé à fond sans changer le résultat au-delà du seuil d'écart | Exigence du mainteneur : rendu réaliste et cohérent, puis le plus rapide possible |
+| Formules de matériau (phase 149) | Un seul modèle, `brdf.wgsl`, pour le temps réel et la référence : GGX, Smith corrélé, rebonds entre microfacettes par une table d'énergie calculée d'avance | Sans formules communes, un écart entre les deux images ne dit rien ; la table est plus juste qu'une formule ajustée (0,7 % d'erreur) |
+| Atténuation des lampes (phase 149) | 1/d² exact dans les deux rendus, borné à 5 cm ; la portée éteint la lampe en temps réel seulement | Loi physique ; l'extinction à la portée sert à ne calculer que les lampes proches |
+| Mesure d'écart d'image (phase 149) | Méthode FLIP réécrite en Rust d'après l'article de 2020, sans dépendance | Proche de ce que voit un joueur, contrairement à une différence de pixels |
+| Caustiques de la référence (phase 149) | Reflets de lampes et de soleil après un rebond mat floutés (rugosité 0,35 au moins), énergie gardée | Sans cela, l'image garde des points blancs même après des milliers d'échantillons |
 | Données des matériaux | Une seule bibliothèque pour la lumière, la physique et le son (phases 152 et 153) ; valeurs mesurées, avec unité et source, tirées de données libres ; une valeur inconnue reste marquée inconnue | MatWeb interdit la redistribution, et les compilations du NIST sont sous droits |
 | Chaleur, électricité, pression | Simulées par zones, objets et réseaux avec les lois réelles (phases 154 à 156), décidées au serveur ; pas de simulation de fluide complète dans tout le monde | Trop coûteux en temps réel avec 1000 joueurs ; les résultats utiles au jeu restent justes |
 | Compatibilité | Un projet ancien doit s'ouvrir et se jouer avec une version plus récente (phase 157) | Des jeux seront vendus et doivent durer |
@@ -952,6 +956,18 @@ donne les mêmes fichiers.
 | Coup qui blesse | Événement `hit` appliqué au même tick par `se_combat` : portée, ouverture, hauteur, décor fixe entre les deux | Une épée marche sans script ; un autre nom d'événement laisse la règle au jeu |
 | Obstacles | Rayons à deux hauteurs et glissement le long du mur (`stop_at_walls`) | Suffisant pour un pas ; le personnage solide de la phase 115 pourra remplacer cette règle, branchée par `RootMotionRule` |
 | Pieds du geste « coup d'épée » | Cibles IK calculées à partir de l'avancée du corps | Un pied posé ne glisse pas pendant que le personnage avance |
+
+## Rendu solide (phase 120) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Perte du GPU | Tout le rendu est recréé (périphérique, textures, modèles, écrans) à partir de l'ECS et des assets ; aucun état de jeu ne vit sur la carte graphique | Rien à sauvegarder avant la perte, qui arrive sans prévenir |
+| Essai de la reprise | Outil MCP `test_gpu_loss`, qui détruit vraiment le périphérique | Une reprise jamais essayée ne marche pas le jour où elle sert |
+| Pipelines | Créés avant la première image continue pour la qualité choisie et pour le dernier palier de la qualité automatique ; toute création passe par `three/pipelines.rs`, qui la compte | Une compilation en pleine partie fige l'image ; le compteur rend l'oubli visible dans un test |
+| `renderer.rs` | Découpé en modules d'un même dossier, sans changer le contenu des fonctions | Plusieurs phases peuvent y travailler en même temps |
+| Images de référence | Comparaison perceptuelle avec une tolérance, une seule série d'images pour toutes les cartes | Deux cartes arrondissent différemment ; une série par carte serait vite périmée |
+| Machine de validation | PC fixe (RTX 5070 Ti) et rendu logiciel (lavapipe) ; portable non exigé | Consigne du mainteneur du 21 décembre 2026 : essais sur le PC fixe seulement |
+| Fusion du décor lointain | Sur d'autres fils, 4 carrés à la fois, attendue au bout de 8 images | L'image n'attend plus la fusion ; le résultat arrive au même endroit, un peu plus tard |
 
 ## Un seul monde physique, personnage solide, physique de référence (phases 114, 115 et 150) — 2026-12-22
 

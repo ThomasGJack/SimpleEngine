@@ -81,6 +81,18 @@ pub(crate) fn render_tool_defs() -> Vec<ToolDef> {
             permission: Read,
         },
         ToolDef {
+            name: "test_gpu_loss",
+            description: "Essai de solidité (phase 120) : provoque une vraie perte du GPU, comme un pilote qui redémarre, à la prochaine image du jeu (ou à la prochaine capture sans fenêtre). Le rendu est recréé et la partie continue. Attendre une seconde ou faire une capture (screenshot), puis lire get_gpu_recovery.",
+            schema: object(json!({}), &[]),
+            permission: Permission::Run,
+        },
+        ToolDef {
+            name: "get_gpu_recovery",
+            description: "Reprises du rendu après une perte du GPU (phase 120) : nombre depuis le lancement, durée de la dernière de la perte à la première image revenue, raison, et essai encore en attente.",
+            schema: object(json!({}), &[]),
+            permission: Read,
+        },
+        ToolDef {
             name: "get_myriade",
             description: "État de Myriade (milliers de lumières ombrées, phase 71) après la dernière image : lumières reçues, rangées en grappes, visibles, ombrées par cubemap (4 au plus) ou par lancer de rayons, rayons par pixel, tirage au sort (avec TAA), grappes utilisées et pleines, réglages effectifs et surcharge de la scène. Faire une capture (screenshot) d'abord. Régler avec set_render_effect {\"effect\": \"myriade\", ...} ; ajouter des lumières avec lights_add.",
             schema: object(json!({}), &[]),
@@ -226,6 +238,39 @@ impl ToolContext<'_> {
                 i.gpu, i.detected_quality
             ))
         );
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn test_gpu_loss(&mut self) -> Out {
+        self.engine.world.insert_resource(se_ecs::GpuLossRequest);
+        let summary = "perte du GPU demandée : elle aura lieu à la prochaine image ; lire ensuite get_gpu_recovery".to_owned();
+        Ok((vec![json_text(&json!({ "requested": true }))], summary))
+    }
+
+    fn get_gpu_recovery(&mut self) -> Out {
+        let world = &self.engine.world;
+        let pending = world.contains_resource::<se_ecs::GpuLossRequest>();
+        let r = world
+            .get_resource::<se_ecs::GpuRecoveries>()
+            .cloned()
+            .unwrap_or_default();
+        let mut summary = if r.count == 0 {
+            "aucune perte du GPU depuis le lancement".to_owned()
+        } else {
+            format!(
+                "{} reprise(s), la dernière en {:.2} s ({})",
+                r.count, r.last_seconds, r.last_reason
+            )
+        };
+        if pending {
+            summary.push_str(" ; un essai attend la prochaine image");
+        }
+        let value = json!({
+            "count": r.count,
+            "last_seconds": r.last_seconds,
+            "last_reason": r.last_reason,
+            "pending": pending,
+        });
         Ok((vec![json_text(&value)], summary))
     }
 
@@ -600,6 +645,8 @@ impl ToolContext<'_> {
             "get_lueur" => self.get_lueur(),
             "get_ray_tracing" => self.get_ray_tracing(),
             "get_render_profile" => self.get_render_profile(),
+            "test_gpu_loss" => self.test_gpu_loss(),
+            "get_gpu_recovery" => self.get_gpu_recovery(),
             "get_myriade" => self.get_myriade(),
             "lights_add" => self.lights_add(client, args),
             "set_render_quality" => self.set_render_quality(client, args),
