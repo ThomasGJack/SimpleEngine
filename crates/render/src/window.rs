@@ -505,6 +505,25 @@ impl WindowRenderer {
         }
     }
 
+    /// Dessine le contenu d'un panneau placé dans la scène (phase 144).
+    ///
+    /// # Errors
+    /// Voir [`Renderer3d::update_panel`].
+    pub fn update_panel(
+        &mut self,
+        id: Option<crate::PanelId>,
+        size: (u32, u32),
+        content: (&Camera2d, &[Sprite]),
+    ) -> Result<crate::PanelId, RenderError> {
+        self.renderer_3d()?;
+        match self.three.as_mut() {
+            Some(three) => three.update_panel(&self.gpu, &mut self.sprites, id, size, content),
+            None => Err(RenderError::SurfaceLost(
+                "moteur 3D indisponible".to_owned(),
+            )),
+        }
+    }
+
     /// Rend et présente une image 3D.
     ///
     /// # Errors

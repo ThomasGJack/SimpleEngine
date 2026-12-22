@@ -202,8 +202,8 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3 (après les phases 114 et 152)
 - **Livrables :** aujourd'hui, le vent est une seule valeur pour toute la carte et ne change que l'image (herbe, arbres, eau, nuages, pluie) ; il devient un champ calculé au serveur, identique pour tous : force et direction selon le lieu et l'altitude, rafales, turbulence, abri derrière un mur ou une colline, accélération entre les immeubles, courants d'air par les ouvertures ; il pousse les objets, véhicules, projectiles, voiles, drapeaux, vêtements, cheveux, fumée et particules par la loi de la traînée ; il attise et oriente le feu (phase 154) ; il s'entend (sifflement, feuillage) ; ventilateurs, souffle d'hélicoptère et tornades posés comme sources locales ; lisible et réglable dans l'éditeur, par Luau et par MCP (`set_wind` étendu).
 - **Validé si :** un panneau de 1 m² face à un vent de 20 m/s reçoit environ 290 N, à 5 % près ; une caisse légère s'envole en tempête et une caisse lourde ne bouge pas, sans réglage à la main ; derrière un mur, le vent mesuré baisse d'au moins moitié ; herbe, drapeau, fumée et particules penchent du même côté au même moment ; deux clients voient la même rafale ; moins de 0,5 ms par tick pour une ville de 1 km sur le PC fixe.
-- **État :** tout est fait et vérifié par MCP, sauf la mesure sur le PC fixe (0,30 ms par tick dans un conteneur de 4 cœurs).
-- **Reste pour d'autres phases :** feu attisé et orienté (154), cheveux dans le vent et personnages poussés par une tempête (127), vagues levées par le vent (161).
+- **État :** tout est fait et vérifié par MCP, cheveux, vêtements et personnages compris, sauf la mesure sur le PC fixe (0,30 ms par tick dans un conteneur de 4 cœurs).
+- **Reste pour d'autres phases :** feu attisé et orienté (154), vagues levées par le vent (161).
 
 ### [ ] Phase 160 — Effondrement et fracture réels
 - **Vague :** 3 (après les phases 119 et 152)
@@ -320,10 +320,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Validé si :** un jeu de tir se joue à la souris ou à la manette, et 4 joueurs jouent sur un même écran.
 - **Résultat :** `examples/arene`, joué à la souris, à la manette et à 4 sur un écran, puis refait par MCP (`crates/client/tests/arene.rs`).
 
-### [ ] Phase 132 — Tactile et gyroscope
+### [x] Phase 132 — Tactile et gyroscope
 - **Vague :** 4
 - **Livrables :** gestes, joysticks et boutons à l'écran, visée au gyroscope.
 - **Validé si :** le Pong et une scène 3D se jouent entièrement au doigt.
+- **Résultat :** le Pong à deux pouces et `examples/arene` (marcher, viser, tirer, pause) joués au doigt (`crates/client/tests/tactile132.rs`), puis par une IA avec `touch_play` (`crates/mcp/tests/touch_play.rs`). Dans l'émulateur Android, Pong et l'Arène marchent au doigt et le gyroscope simulé tourne la vue ; l'essai sur un téléphone réel se fera avec la phase 147.
 
 ## Bloc AG — Ressources
 
@@ -405,15 +406,17 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Du texte pour toutes les langues et des écrans vivants.)*
 
-### [ ] Phase 143 — Texte complet
+### [x] Phase 143 — Texte complet
 - **Vague :** 4
 - **Livrables :** mise en forme de toutes les écritures (arabe, hébreu, hindi), saisie asiatique, gras, couleurs et icônes dans une phrase, par une bibliothèque Rust.
 - **Validé si :** le menu s'affiche correctement en arabe et en hindi, et le chat accepte une saisie japonaise.
+- **Fait :** `crates/client/tests/texte_complet.rs` (menu traduit en arabe et en hindi par MCP, japonais composé puis validé dans un champ et dans le chat). Reste à essayer avec un vrai clavier japonais sous Windows, et à faire relire les traductions.
 
-### [ ] Phase 144 — Interface vivante
+### [x] Phase 144 — Interface vivante
 - **Vague :** 4
 - **Livrables :** transitions, minimap et carte reliées au monde, panneaux placés dans la 3D, thèmes, options d'accessibilité appliquées partout (rendu 3D compris).
 - **Validé si :** la minimap suit le joueur dans la ville de démo ; l'interface coûte moins de 1 ms par image.
+- **Fait :** `crates/server/tests/ville_rp.rs` (la minimap suit le joueur dans la ville de démo), `crates/client/tests/interface_vivante.rs` (panneaux 3D, minimap et filtre des couleurs par MCP, coût d'un HUD complet : 0,37 ms par image, même sans optimisation du compilateur).
 
 ### [ ] Phase 165 — Accessibilité complète
 - **Vague :** 4 (après les phases 131, 143 et 144)
@@ -457,10 +460,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Validé si :** avec la demande « fais-moi un jeu de course avec 8 voitures sur une île » et cinq retouches en langage courant, l'IA livre par MCP un jeu complet (menu, course de 3 tours, adversaires, classement, sons) en moins de 30 minutes, sans code écrit par le débutant ; le jeu se compile, se joue à 4 en réseau, et l'IA termine la course.
 - **État (2026-12-22) :** fait avec les véhicules « arcade ». Par le vrai serveur MCP : jeu et cinq retouches en 3 s, course de 3 tours finie par l'IA et jeu compilé en 27 s au total (sans le temps de réflexion de l'IA qui parle au joueur) ; ce jeu compilé, avec son serveur, a été joué à 4 sur la même machine, chaque voiture conduite par l'IA, jusqu'au classement final (moins de 5 Ko/s par joueur). Suites : nouvelle physique (118, 166), motos, bateaux et avions (167 à 169), phares qui éclairent (le moteur n'a pas encore de projecteur).
 
-### [ ] Phase 166 — Atelier de véhicules
+### [x] Phase 166 — Atelier de véhicules
 - **Vague :** 3 (après les phases 110, 116 et 118)
 - **Livrables :** créer un véhicule en assemblant des pièces (châssis, moteurs, roues, pneus, amortisseurs, freins, ailes, hélices, rotors, coques, réservoirs, ballasts, propulseurs, sièges) sur un modèle 3D ; masse, centre de gravité et inertie calculés depuis les pièces et leurs matériaux (phase 152) ; assistant qui part d'un exemple ; banc d'essai (accélération, freinage, virage, soufflerie, bassin) avec courbes ; panne et usure par pièce, réparation, réglages en jeu ; création par Luau et par MCP (« fais une berline de 1 500 kg à traction ») ; anciens `.sevehicle` convertis.
 - **Validé si :** un débutant crée une voiture qui roule en moins de 10 minutes, sans code ; l'IA crée par MCP un véhicule de chaque famille et le vérifie au banc d'essai ; un même fichier donne le même résultat au serveur et chez le client ; les anciens véhicules s'ouvrent.
+- **État (2026-12-22) :** fait. Dans l'éditeur, trois clics (« Construire », « Essayer au banc », « Conduire ») donnent une voiture qui roule ; parcours rejoué à la souris et au clavier par un test, en attendant l'essai d'un vrai débutant (phase 109). Par MCP, un véhicule de chaque famille est créé d'une phrase et suit au banc les lois du mouvement. En réseau, à 100 ms de latence, une voiture, une moto, un hélicoptère et un vaisseau bougent chez leur conducteur exactement comme au serveur (0 correction sur 179 états relus). Suites : chaque famille s'affine dans les phases 167 à 170.
 
 ### [ ] Phase 167 — Motos et engins terrestres
 - **Vague :** 3 (après la phase 166)

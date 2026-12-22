@@ -194,6 +194,12 @@ impl Terrain {
                 ),
             ));
         }
+        for cave in &file.caves {
+            cave.validate()?;
+        }
+        for spline in &file.splines {
+            spline.validate()?;
+        }
         let [cols, rows] = file.samples;
         let check = |img: &DynamicImage, name: &str| {
             if (img.width() as usize, img.height() as usize) == (cols, rows) {

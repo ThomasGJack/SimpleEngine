@@ -96,8 +96,15 @@ impl Social {
         Ok(())
     }
 
-    /// Un tick : participants, chat, commandes vocales, voix. `dt` en secondes.
-    pub fn tick(&mut self, net: &mut NetServer, world: &World, dt: f32) {
+    /// Un tick : participants, chat, commandes vocales, voix. `dt` en secondes ; `muted` dit
+    /// si un joueur (nom, jeton de session) est réduit au silence par un administrateur.
+    pub fn tick(
+        &mut self,
+        net: &mut NetServer,
+        world: &World,
+        dt: f32,
+        muted: impl Fn(&str, Option<&str>) -> bool,
+    ) {
         let begin = Instant::now();
         self.tick += 1;
         let viewers = net.viewer_stats(world);
@@ -127,6 +134,15 @@ impl Social {
             .into_iter()
             .filter_map(|(id, bytes)| UpFrame::decode(&bytes).ok().map(|f| (id, f)))
             .collect();
+        let speakers: BTreeSet<u32> = frames.iter().map(|(id, _)| *id).collect();
+        for id in speakers {
+            let silenced = net
+                .viewer_info(id)
+                .is_some_and(|v| muted(&v.name, v.token.as_deref()));
+            if silenced || self.voice.member(id).is_some() {
+                self.voice.member_mut(id).muted = silenced;
+            }
+        }
         self.bot_frames(dt, &mut frames);
         for (listener, frame) in self.voice.route(&frames, &positions) {
             if let Some(Some(client_id)) = clients.get(&listener) {

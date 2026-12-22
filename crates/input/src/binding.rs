@@ -4,8 +4,10 @@ use std::sync::OnceLock;
 
 use gilrs::{Axis, Button};
 
+use crate::gesture::{Gesture, gesture_names};
+
 /// Une liaison d'`input.toml` : `Key:<nom>`, `Mouse:<bouton>`, `MouseAxis:X+`, `Wheel:Up`,
-/// `Pad:<bouton>` ou `PadAxis:<axe>+` / `-`.
+/// `Pad:<bouton>`, `PadAxis:<axe>+` / `-` ou `Touch:<geste>`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Binding {
     /// Touche physique du clavier (noms `winit::keyboard::KeyCode` : `KeyW`, `ArrowUp`, `Enter`…).
@@ -30,6 +32,8 @@ pub enum Binding {
         /// Sens retenu.
         positive: bool,
     },
+    /// Geste au doigt.
+    Touch(Gesture),
 }
 
 /// Entrée physique reçue d'un périphérique.
@@ -211,7 +215,24 @@ pub fn key_names() -> &'static [String] {
     })
 }
 
+/// Famille d'une liaison : le joueur change celle du clavier sans toucher à celle de la manette
+/// ni aux gestes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Family {
+    Desk,
+    Pad,
+    Touch,
+}
+
 impl Binding {
+    pub(crate) fn family(&self) -> Family {
+        match self {
+            Self::Touch(_) => Family::Touch,
+            b if b.is_gamepad() => Family::Pad,
+            _ => Family::Desk,
+        }
+    }
+
     /// Liaison de manette (sinon : clavier ou souris).
     #[must_use]
     pub fn is_gamepad(&self) -> bool {
@@ -234,7 +255,7 @@ impl FromStr for Binding {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let (kind, name) = s.split_once(':').ok_or_else(|| {
-            "forme attendue « Key:<touche> », « Mouse:<bouton> », « MouseAxis:X+ », « Wheel:Up », « Pad:<bouton> » ou « PadAxis:<axe>+ »".to_owned()
+            "forme attendue « Key:<touche> », « Mouse:<bouton> », « MouseAxis:X+ », « Wheel:Up », « Pad:<bouton> », « PadAxis:<axe>+ » ou « Touch:<geste> »".to_owned()
         })?;
         match kind {
             "Key" => {
@@ -303,8 +324,14 @@ impl FromStr for Binding {
                         )
                     })
             }
+            "Touch" => Gesture::from_name(name).map(Binding::Touch).ok_or_else(|| {
+                format!(
+                    "geste « {name} » inconnu ; gestes : {}",
+                    gesture_names().join(", ")
+                )
+            }),
             other => Err(format!(
-                "type « {other} » inconnu ; types : Key, Mouse, MouseAxis, Wheel, Pad, PadAxis"
+                "type « {other} » inconnu ; types : Key, Mouse, MouseAxis, Wheel, Pad, PadAxis, Touch"
             )),
         }
     }
@@ -325,6 +352,7 @@ impl fmt::Display for Binding {
                 if *positive { '+' } else { '-' }
             ),
             Binding::Wheel(up) => write!(f, "Wheel:{}", if *up { "Up" } else { "Down" }),
+            Binding::Touch(g) => write!(f, "Touch:{}", g.name()),
             Binding::PadButton(b) => write!(f, "Pad:{}", button_name(*b)),
             Binding::PadAxis { axis, positive } => write!(
                 f,
@@ -352,6 +380,7 @@ mod tests {
             "Wheel:Down",
             "Pad:South",
             "PadAxis:LeftStickY-",
+            "Touch:SwipeLeft",
         ] {
             let b: Binding = text.parse().unwrap();
             assert_eq!(b.to_string(), text);

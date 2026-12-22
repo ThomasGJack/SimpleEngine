@@ -27,6 +27,7 @@ SimpleEngine assemble des bibliothèques libres reconnues, chacune choisie pour 
 | [`kira`](https://github.com/tesselode/kira) | Audio : console de mixage à bus libres ; le son en relief au casque est fait maison | Pensé pour les jeux, mixage précis |
 | [`ruopus`](https://crates.io/crates/ruopus) | Codec Opus pour la voix entre joueurs | Entièrement en Rust, deux fois moins de débit que l'ancien codec maison |
 | [`taffy`](https://github.com/DioxusLabs/taffy) + [`ab_glyph`](https://github.com/alexheretic/ab-glyph) | Mise en page (flexbox) et texte de l'UI en jeu | L'UI en jeu est faite maison : légère et pilotable par l'IA |
+| [`parley`](https://github.com/linebender/parley) | Mise en forme des textes : arabe, hébreu, hindi, japonais… | Lettres liées, sens de lecture et coupure des lignes, tout en Rust |
 
 ## Scripts
 

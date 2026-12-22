@@ -62,6 +62,8 @@ se_assets.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+# Phase 144 : minimap de la ville vue par un client.
+se_ui.workspace = true
 se_input.workspace = true
 # Phase 101 : allocations par étape du tick (banc CPU, test « zéro allocation »).
 stats_alloc.workspace = true

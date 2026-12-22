@@ -12,6 +12,8 @@ pub(super) struct DrawGroup {
     pub(super) shader: Option<ShaderId>,
     pub(super) transparent: bool,
     pub(super) outline: bool,
+    /// Surface d'une lampe : absente des ombres et des captures (sa lumière est calculée).
+    pub(super) lamp: bool,
     /// Couches ou style de matériau (phases 74 et 76) : pipelines complets.
     pub(super) layers_and_style: bool,
     /// Niveau de détail (0 = modèle complet, phase 92).
@@ -130,10 +132,10 @@ pub(super) enum ViewKind {
 }
 
 /// Clé de tri des instances (voir [`draw_key`]).
-pub(super) type DrawKey = (bool, bool, Option<ShaderId>, bool, ModelId);
+pub(super) type DrawKey = (bool, bool, Option<ShaderId>, bool, ModelId, bool);
 
 /// Clé de tri des instances : opaques puis transparentes, par variante des pipelines (couches
-/// ou style), shader, contour, modèle.
+/// ou style), shader, contour, modèle, lampe.
 pub(super) fn draw_key(i: &ModelInstance) -> DrawKey {
     let m = i.material.as_ref();
     (
@@ -142,6 +144,7 @@ pub(super) fn draw_key(i: &ModelInstance) -> DrawKey {
         m.and_then(|m| m.shader),
         m.is_some_and(|m| m.outline > 0.0),
         i.model,
+        m.is_some_and(|m| m.lamp),
     )
 }
 
@@ -154,10 +157,11 @@ pub(super) type Prepared = (u128, Sphere, Option<(Vec3, Vec3)>);
 /// Phase 91 : clé de tri compacte (`draw_key` sur les bits 32 à 127, le modèle par son rang ;
 /// les 32 bits bas reçoivent l'indice de l'instance).
 pub(super) fn pack_key(
-    (transparent, layers_and_style, shader, outline, _): DrawKey,
+    (transparent, layers_and_style, shader, outline, _, lamp): DrawKey,
     rank: u32,
 ) -> u128 {
-    (u128::from(transparent) << 99)
+    (u128::from(lamp) << 100)
+        | (u128::from(transparent) << 99)
         | (u128::from(layers_and_style) << 98)
         | (shader.map_or(0, |s| u128::from(s.0) + 1) << 65)
         | (u128::from(outline) << 64)
@@ -267,13 +271,14 @@ pub(super) fn groups_of(
                 g.range.end = index + 1;
             }
             _ => {
-                let (transparent, layers_and_style, shader, outline, model) =
+                let (transparent, layers_and_style, shader, outline, model, lamp) =
                     draw_key(order[i as usize]);
                 groups.push(DrawGroup {
                     model,
                     shader,
                     transparent,
                     outline,
+                    lamp,
                     layers_and_style,
                     lod,
                     range: index..index + 1,

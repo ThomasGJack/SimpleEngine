@@ -398,7 +398,17 @@ pub fn on_events(game: &mut GameServer, events: &[ServerEvent]) {
                 reason,
             } => {
                 let now = now_unix();
-                let report = game.admin.moderation.report(now, name, target, reason);
+                let report = match game.admin.moderation.report(now, name, target, reason) {
+                    Ok(report) => report,
+                    Err(wait) => {
+                        game.net.notify(
+                            *net_id,
+                            NoticeKind::Info,
+                            &format!("Trop de signalements : réessaie dans {wait} s."),
+                        );
+                        continue;
+                    }
+                };
                 game.admin.counters.reports += 1;
                 game.net.notify(
                     *net_id,
