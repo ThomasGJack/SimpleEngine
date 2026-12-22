@@ -45,7 +45,7 @@ fn fs_over(in: OverOut) -> @location(0) vec4<f32> {
         discard;
     }
     let clear = haze(c.distance, rd);
-    let air = atmosphere(rd, nature.sun.xyz) * AIR_SCALE;
+    let air = clear_air(rd, nature.sun.xyz) * AIR_SCALE;
     let covered = 1.0 - c.transmit;
     return vec4<f32>(c.color * clear + air * (1.0 - clear) * covered, covered);
 }
