@@ -39,7 +39,7 @@ use crate::protocol::{
     SNAPSHOT_DIMENSION_3D, ServerMessage, Snapshot, SnapshotEntity, check_welcome,
     connection_config, decode_json, encode_json,
 };
-use crate::replication::{MOVE_LOCK, TRANSFORM};
+use crate::replication::{MOVE_LOCK, SEATED, TRANSFORM};
 use crate::replication::{ReplicationRegistry, TRANSFORM3D};
 use crate::tilt::{self, Tilt, TiltBuffer};
 use crate::walk::{ClientWalker, Ride, RideView, WalkState};
@@ -277,6 +277,17 @@ pub struct ControlUpdate {
     pub ack_input: u32,
     /// Entité et état encodé.
     pub state: ControlState,
+}
+
+/// Dernier mouvement connu d'une entité 3D ([`NetClient::motion_of`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RemoteMotion {
+    /// Pose au dernier instantané reçu.
+    pub pose: Transform3d,
+    /// Vitesse (m/s).
+    pub velocity: Vec3,
+    /// Vitesse de lacet (rad/s).
+    pub yaw_rate: f32,
 }
 
 /// Statistiques de prédiction (tests, titre de la fenêtre).
@@ -779,6 +790,12 @@ impl NetClient {
     #[must_use]
     pub fn player(&self) -> Option<u32> {
         self.welcome.as_ref().map(|w| w.player)
+    }
+
+    /// Réglages du personnage envoyés par le serveur (`se_walk::WalkConfig` en JSON).
+    #[must_use]
+    pub fn character(&self) -> Option<&serde_json::Value> {
+        self.welcome.as_ref()?.character.as_ref()
     }
 
     /// Identifiant de connexion attribué au handshake.
@@ -1450,6 +1467,14 @@ impl NetClient {
                 }
                 self.apply_smoothing();
             }
+            ServerMessage::Character(config) => {
+                if let Some(walker) = &mut self.walker {
+                    walker.configure(&config);
+                }
+                if let Some(welcome) = &mut self.welcome {
+                    welcome.character = Some(config);
+                }
+            }
             ServerMessage::Combat(event) => {
                 // Un jeu sans tir ne les lit jamais.
                 if self.combat.len() < 256 {
@@ -1656,12 +1681,14 @@ impl NetClient {
         self.control.is_none() && !self.locked()
     }
 
-    /// `true` si le serveur conduit le joueur local (animation, script).
+    /// `true` si le serveur conduit le joueur local : animation, script, ou véhicule dont il
+    /// n'est que passager.
     fn locked(&self) -> bool {
-        self.player()
-            .and_then(|id| self.entities.get(&id))
-            .and_then(|e| e.components.get(MOVE_LOCK))
-            .is_some_and(|v| !v.is_null())
+        let Some(own) = self.player().and_then(|id| self.entities.get(&id)) else {
+            return false;
+        };
+        let has = |name| own.components.get(name).is_some_and(|v| !v.is_null());
+        has(MOVE_LOCK) || (self.control.is_none() && has(SEATED))
     }
 
     /// Passage entre la prédiction et la position du serveur (début ou fin d'un
@@ -1705,7 +1732,9 @@ impl NetClient {
             Some(old) => {
                 let delta = replayed.since(&old);
                 let error = delta.length();
-                if error > 1e-3 {
+                // Porté par le serveur ou par son véhicule, il ne prédit rien : le voir avancer
+                // n'est pas une correction.
+                if error > 1e-3 && self.walks() {
                     self.stats.corrections += 1;
                     self.stats.max_correction = self.stats.max_correction.max(error);
                 }
@@ -1750,6 +1779,39 @@ impl NetClient {
             pose.shift(self.correction);
         }
         Some(pose)
+    }
+
+    /// Où est `net_id` et comment il avance, d'après les derniers instantanés, sans le retard
+    /// de l'affichage : de quoi prédire un choc avec lui.
+    #[must_use]
+    pub fn motion_of(&self, net_id: u32) -> Option<RemoteMotion> {
+        let entity = self.entities.get(&net_id)?;
+        let base = entity.base.unwrap_or_default();
+        let Some((tick, pose, velocity)) = entity.buffer.latest_motion() else {
+            return entity.rest.map(|pose| RemoteMotion {
+                pose: pose.on_3d(&base),
+                velocity: Vec3::ZERO,
+                yaw_rate: 0.0,
+            });
+        };
+        let mut pose = pose.settled(entity.rest.as_ref());
+        let Some((speed, spin)) = velocity else {
+            return Some(RemoteMotion {
+                pose: pose.on_3d(&base),
+                velocity: Vec3::ZERO,
+                yaw_rate: 0.0,
+            });
+        };
+        // Instantané sans lui : il a continué sur sa lancée, un court instant.
+        let late = (f64::from(self.last_snapshot_tick) - tick).clamp(0.0, 5.0) as f32;
+        pose.shift(speed * late);
+        pose.transform.rotation += spin * late;
+        let rate = self.tick_rate() as f32;
+        Some(RemoteMotion {
+            pose: pose.on_3d(&base),
+            velocity: Vec3::new(speed.x, speed.z, -speed.y) * rate,
+            yaw_rate: spin * rate,
+        })
     }
 
     /// Entités du monde miroir, par identifiant réseau.

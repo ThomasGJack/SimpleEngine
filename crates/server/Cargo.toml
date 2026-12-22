@@ -34,6 +34,7 @@ se_script.workspace = true
 se_script_api.workspace = true
 se_shard.workspace = true
 se_vehicle.workspace = true
+se_trail.workspace = true
 se_xr.workspace = true
 se_brain.workspace = true
 se_nav.workspace = true

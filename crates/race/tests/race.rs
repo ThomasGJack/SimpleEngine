@@ -364,6 +364,29 @@ fn the_race_is_the_same_a_hundred_kilometres_away() {
     }
 }
 
+#[test]
+fn an_emptied_scene_does_not_keep_the_ground_of_the_race() {
+    use se_race::systems::race_world;
+    use se_vehicle::{Ground, WorldGround};
+    let mut engine = engine("course de 4 voitures en montagne", |_| {});
+    let ground = race_world(&mut engine.world).unwrap();
+    let at = (-40..40)
+        .map(|i| i as f32 * 25.0)
+        .find(|x| ground.height(*x, 60.0).abs() > 1.0)
+        .unwrap();
+    let height = |engine: &Engine| WorldGround::new(&engine.world, None).height(at, 60.0);
+    assert!(height(&engine).abs() > 1.0);
+    let all: Vec<_> = engine
+        .world
+        .query_filtered::<bevy_ecs::entity::Entity, bevy_ecs::query::With<se_command::EntityId>>()
+        .iter(&engine.world)
+        .collect();
+    for entity in all {
+        engine.world.despawn(entity);
+    }
+    assert_eq!(height(&engine), 0.0);
+}
+
 /// Chaque voiture a son moteur : au ralenti dans le menu, coups d'accélérateur sur la grille,
 /// rapports qui montent en course, silence pendant la pause.
 #[test]

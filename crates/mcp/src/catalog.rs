@@ -106,6 +106,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "physics_world",
             "physics_reference",
             "physics_load",
+            "physics_show",
             "joint_create",
             "joint_set",
             "joint_list",

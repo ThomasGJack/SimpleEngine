@@ -12,6 +12,7 @@
 
 pub mod bench;
 pub mod retry;
+pub mod screens;
 pub mod session;
 
 #[cfg(target_arch = "wasm32")]

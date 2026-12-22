@@ -118,6 +118,14 @@ Un script l'affiche au départ avec `ui.open("hud")`.
 
 « Ajoute un menu d'options » importe des écrans prêts à l'emploi pour les graphismes, le son, les commandes et l'accessibilité (`ui_import_template options`). L'écran des commandes reçoit une ligne par action de ton jeu, neuf au plus.
 
+Ces écrans agissent sans script, et les choix du joueur reviennent à la partie suivante :
+
+- **Audio** : les curseurs sont les volumes du jeu. La valeur écrite dans l'écran (`"value": 55`) s'applique tant que le joueur n'y a pas touché. L'ambiance suit les effets, la radio suit la voix.
+- **Graphismes** : plein écran, taille de la fenêtre, synchronisation verticale, images par seconde, qualité, ombres, échelle de rendu, filtrage 2D. « Distance d'affichage » garde les détails plus loin ; elle ne coupe pas le paysage. Un réglage auquel le joueur ne touche pas reste celui du jeu.
+- **Commandes** : sensibilité et inversion de la souris, touches.
+
+Garde les identifiants des widgets (`options.audio.music`…) si tu refais ces écrans : c'est par eux que le moteur les reconnaît.
+
 ## Changer l'allure
 
 > Je veux un style parchemin, avec des boutons bleus.

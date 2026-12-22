@@ -33,6 +33,20 @@ Dans l'éditeur, ouvre l'onglet **Cinématique**. **Nouvelle (30 s)** crée le f
 
 Pour qu'un personnage joue un geste au bon moment, **Placer dans la cinématique**, dans l'onglet Pantin, ajoute son clip à la timeline.
 
+### La jouer dans le jeu
+
+Dans un script, une ligne suffit :
+
+```lua
+function on_start(self: EntityId)
+    message.on("cine_event", "a_l_instant") -- les « events » du fichier
+    message.on("cine_end", "c_est_fini")
+    cine.play("cine/survol.secine")
+end
+```
+
+`cine.play` accepte `{ speed = 0.5, loop = true }`, `cine.stop` l'arrête, et `cine.state` dit où elle en est. Pour une introduction sans script, pose le composant `CinePlayback` sur une entité de la scène : elle démarre avec le jeu. À la fin, la caméra reprend sa place ; `restore_camera = false` la laisse sur le dernier plan.
+
 ### Exporter en vidéo
 
 **Exporter** écrit une vidéo `.avi`, image par image, à la taille voulue : elle reste fluide même si ton PC est lent. Si le logiciel [ffmpeg](https://ffmpeg.org) est installé, un `.mp4` plus léger est créé à côté. L'outil correspondant est `cine_export_video`. La vidéo n'a pas de son.
@@ -63,10 +77,12 @@ Sillage enregistre ou génère un trajet `.setrail`, puis le fait suivre à un o
 - `trail_record_start` et `trail_record_stop` enregistrent ce que tu conduis.
 - `trail_play` rejoue de trois façons : `exact` reproduit chaque position, `inputs` rejoue les commandes d'une voiture dans la physique, `mixed` suit le trajet en contournant les objets qui portent `TrailObstacle`.
 
+Dans un script, `trail.play(self, "trails/ronde.setrail", { loop = true })` lance un trajet, et `trail.stop(self)` l'arrête. Sans script, pose le composant `TrailPlayback` sur l'objet.
+
 ## Limites
 
-- Une cinématique se joue dans l'éditeur et s'exporte en vidéo. Il n'existe pas encore de fonction pour la lancer dans le jeu compilé : pour une scène d'introduction jouable, déplace la caméra par script (`camera.place`, `camera.follow`).
-- De même, la relecture d'un trajet Sillage démarre par l'IA, dans l'éditeur ou sur un moteur lancé avec elle, pas encore dans le jeu compilé.
+- En ligne, une cinématique lancée par le serveur déplace les objets pour tout le monde, mais pas la caméra des joueurs.
+- Un trajet se suit en 3D.
 - Un replay grossit avec le nombre d'objets qui bougent. Garde de courts extraits.
 
 Suite : [Personnages et animation](Personnages-et-animation) · [Éditeur](Editeur) · [Formats de fichiers](Formats-de-fichiers)

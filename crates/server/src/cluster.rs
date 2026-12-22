@@ -106,7 +106,7 @@ pub fn run_shard(mut game: GameServer, stop: &AtomicBool, seconds: Option<f64>) 
                     net_id,
                     resumed,
                     ..
-                } => println!(
+                } => say!(
                     "[{name}] + {who} (entité {net_id}){}",
                     if resumed {
                         ", arrivé d'un autre shard ou reconnecté"
@@ -115,14 +115,14 @@ pub fn run_shard(mut game: GameServer, stop: &AtomicBool, seconds: Option<f64>) 
                     }
                 ),
                 ServerEvent::Rejected { client_id, reason } => {
-                    println!(
+                    say!(
                         "[{name}] refus du client {client_id} : {}",
                         reason.message()
                     );
                 }
                 ServerEvent::Disconnected {
                     name: who, reason, ..
-                } => println!(
+                } => say!(
                     "[{name}] - {} : {reason}",
                     who.as_deref()
                         .unwrap_or("client transféré ou sans handshake")
@@ -134,7 +134,7 @@ pub fn run_shard(mut game: GameServer, stop: &AtomicBool, seconds: Option<f64>) 
         if report.elapsed() >= Duration::from_secs(10) {
             if let Some(node) = game.shard.as_ref() {
                 let s = node.status(&game.net);
-                println!(
+                say!(
                     "[{name}] {} joueurs, {} bots, {} fantômes, tick {:.2} ms (max {:.2}), transferts +{} -{}",
                     s.players,
                     s.bots,
@@ -152,7 +152,7 @@ pub fn run_shard(mut game: GameServer, stop: &AtomicBool, seconds: Option<f64>) 
             None => false,
         };
         if closing {
-            println!("[{name}] instance vide : fermeture");
+            say!("[{name}] instance vide : fermeture");
             break;
         }
         if seconds.is_some_and(|max| started.elapsed().as_secs_f64() >= max) {
@@ -322,9 +322,12 @@ where
             );
             Ok(game)
         })?;
-        println!(
+        say!(
             "zone « {} » [{:?} → {:?}] sur UDP {}, {share} bots",
-            zone.name, zone.min, zone.max, info.addr
+            zone.name,
+            zone.min,
+            zone.max,
+            info.addr
         );
     }
     host.join();

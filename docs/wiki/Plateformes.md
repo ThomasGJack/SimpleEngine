@@ -99,7 +99,8 @@ La 3D demande un navigateur avec **WebGPU**, et une page en HTTPS si elle n'est 
 | Reprise automatique après une coupure de moins de 2 minutes | oui |
 | Terrain, eau, panneaux | non |
 | Grilles de tuiles, lumières et parallaxe en 2D | non |
-| Scripts du client et écrans d'interface du jeu | non |
+| Écrans du jeu (score, pause avec Échap, options), chat écrit avec Entrée | oui |
+| Scripts du client, minimap | non |
 | Chat vocal | non |
 
 Le navigateur convient donc à une démo ou à un jeu en ligne simple. Pour le reste, propose la version à télécharger.

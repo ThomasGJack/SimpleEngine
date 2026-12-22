@@ -2,7 +2,7 @@
 //! façon déterministe. Une seule fonction, [`ai_input`], produit l'entrée du tick : la même
 //! que celle d'un joueur, donc la même physique.
 
-use glam::{Vec2, Vec3};
+use glam::{DVec2, Vec2, Vec3};
 use se_net::MoveInput;
 
 use crate::components::VehicleAi;
@@ -57,6 +57,17 @@ impl VehicleAi {
         };
         ai.cruise_altitude = 90.0 + unit(&mut ai.rng) * 100.0;
         ai
+    }
+
+    /// Le même bot, ses places mesurées depuis `origin` (x, z).
+    fn seen_from(&self, origin: DVec2) -> Self {
+        let near = |p: Vec2| (p.as_dvec2() - origin).as_vec2();
+        Self {
+            area_min: near(self.area_min),
+            area_max: near(self.area_max),
+            target: near(self.target),
+            ..*self
+        }
     }
 
     /// Point au hasard dans la zone.
@@ -155,12 +166,10 @@ pub(crate) fn look_after(
     }
     let up = state.pitch.cos() * state.roll.cos();
     if ai.ticks >= GIVE_UP_TICKS && up < 0.3 && state.velocity.length() < 5.0 {
-        let at = Vec2::new(state.position.x, state.position.z);
-        let y = crate::physics::resting_height(params, ground, at);
-        // Loin du centre, la partie fine de sa place est gardée.
-        let fine = Vec3::new(state.fine.x, 0.0, state.fine.z);
-        *state = VehicleState::at(Vec3::new(at.x, y, at.y), state.yaw);
-        state.fine = fine;
+        let origin = ground.origin();
+        let near = state.seen_from(origin).position;
+        let y = crate::physics::resting_height(params, ground, Vec2::new(near.x, near.z));
+        *state = VehicleState::at(near.with_y(y), state.yaw).placed_from(origin);
     }
 }
 
@@ -171,12 +180,23 @@ pub fn ai_input(
     state: &VehicleState,
     ground: &dyn Ground,
 ) -> MoveInput {
+    // Tout se mesure dans le repère du sol, comme la physique (phase 113) : à 100 km du centre, une
+    // place du monde est arrondie à 8 mm, assez pour voir la rive un tick trop tôt.
+    let origin = DVec2::new(ground.origin().x, ground.origin().z);
+    let state = &state.seen_from(ground.origin());
     let here = Vec2::new(state.position.x, state.position.z);
-    ai.ticks += 1;
-    if ai.target == Vec2::ZERO || here.distance(ai.target) < ai.reach() || ai.ticks > GIVE_UP_TICKS
-    {
-        ai.pick_target(params, ground);
+    let mut near = ai.seen_from(origin);
+    near.ticks += 1;
+    let aimless = ai.target == Vec2::ZERO;
+    if aimless || here.distance(near.target) < near.reach() || near.ticks > GIVE_UP_TICKS {
+        let before = near.target;
+        near.pick_target(params, ground);
+        if near.target != before {
+            ai.target = (near.target.as_dvec2() + origin).as_vec2();
+        }
     }
+    (ai.rng, ai.ticks) = (near.rng, near.ticks);
+    let ai = &near;
     let to = ai.target - here;
     // Cap voulu : avant = (−sin lacet, −cos lacet) dans le plan (x, z).
     let desired = (-to.x).atan2(-to.y);

@@ -71,7 +71,7 @@ pub(crate) fn cine_tool_defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "cine_create",
-            description: "Crée une cinématique .secine vide : `duration` en secondes (≤ 3600), `fps` de l'export vidéo (défaut 24), `name`. Ajoutez ensuite des clés avec cine_add_key. Écraser demande `confirm: true`. Annulable.",
+            description: "Crée une cinématique .secine vide : `duration` en secondes (≤ 3600), `fps` de l'export vidéo (défaut 24), `name`. Ajoutez ensuite des clés avec cine_add_key. Dans le jeu : `cine.play(chemin)` en Luau, ou le composant `CinePlayback` sur une entité (démarre avec la scène). Écraser demande `confirm: true`. Annulable.",
             schema: object(
                 json!({
                     "path": cine_path(),

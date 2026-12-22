@@ -38,7 +38,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "set_deploy_target",
-            description: "Écrit une cible de déploiement `<file>` (.sedeploy, TOML versionné, dossier projet) depuis `target` (JSON) : {\"version\": 1, \"name\": \"prod\", \"kind\": \"docker\" | \"ssh\", \"game_dir\": \"assets\", \"docker\": {\"port\": 5000, \"host\": \"ssh://user@vps\" (vide = Docker local), \"image\", \"container\", \"volume\", \"build\": true, \"server_args\": [\"--backup-every\", \"60\"], \"pass_env\": [noms de variables transmises, ex. SE_S3_BUCKET]}, \"ssh\": {\"host\": \"user@vps\", \"port\": 22, \"prefix\": \"/opt/simpleengine\", \"game_port\": 5000}}. Aucun secret dans ce fichier. Remplacer un fichier existant demande `confirm: true`.",
+            description: "Écrit une cible de déploiement `<file>` (.sedeploy, TOML versionné, dossier projet) depuis `target` (JSON) : {\"version\": 1, \"name\": \"prod\", \"kind\": \"docker\" | \"ssh\", \"game_dir\": \"assets\", \"docker\": {\"port\": 5000, \"host\": \"ssh://user@vps\" (vide = Docker local), \"image\", \"container\", \"admin_port\": 7900 (console d'administration, sur 127.0.0.1 de la machine ; 0 = non), \"volume\", \"build\": true, \"server_args\": [\"--backup-every\", \"60\"], \"pass_env\": [noms de variables transmises, ex. SE_S3_BUCKET]}, \"ssh\": {\"host\": \"user@vps\", \"port\": 22, \"prefix\": \"/opt/simpleengine\", \"game_port\": 5000}}. Aucun secret dans ce fichier. Remplacer un fichier existant demande `confirm: true`.",
             schema: object(
                 json!({
                     "file": { "type": "string", "description": "ex. prod.sedeploy" },
@@ -225,7 +225,7 @@ fn start_in(
     let kind = format!("{:?}", target.kind).to_lowercase();
     let port = target.game_port();
     jobs.0
-        .start(target, se_build::default_workspace(), dry_run)?;
+        .start(target, &se_build::default_workspace(), root, dry_run)?;
     Ok(if dry_run {
         format!("simulation du déploiement « {name} » ({kind}) : voir deploy_status")
     } else {
@@ -354,6 +354,12 @@ mod tests {
 
         let mut args = Map::new();
         args.insert("dry_run".into(), json!(true));
+        // Jeu solo : rien à mettre en ligne, et surtout pas la démo du moteur.
+        let err = call(&mut world, &assets, "deploy_server", &args)
+            .unwrap()
+            .unwrap_err();
+        assert!(err.contains("make_multiplayer"), "{err}");
+        std::fs::write(assets.join("serveur.seserver"), "version = 1").unwrap();
         let (_, summary) = call(&mut world, &assets, "deploy_server", &args)
             .unwrap()
             .unwrap();

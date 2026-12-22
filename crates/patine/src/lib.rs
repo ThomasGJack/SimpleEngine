@@ -22,6 +22,11 @@ pub mod shader;
 pub mod text;
 pub mod values;
 
+/// Licence des nœuds de Material Maker, à joindre à tout programme qui les contient.
+pub const MATERIAL_MAKER_LICENSE: &str = include_str!("../data/LICENSE-material-maker.md");
+/// Licences des autres auteurs dont ces nœuds reprennent du code.
+pub const OTHER_LICENSES: &str = include_str!("../data/AUTRES-LICENCES.md");
+
 /// Erreurs de lecture ou de calcul d'une matière.
 #[derive(Debug, thiserror::Error)]
 pub enum PatineError {
