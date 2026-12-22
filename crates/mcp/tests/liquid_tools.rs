@@ -1,5 +1,7 @@
 //! Écoulement complet d'un liquide versé, créé et lu par MCP.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use se_command::CommandHistory;
 use se_core::Engine;
 use se_ecs::EntityId;

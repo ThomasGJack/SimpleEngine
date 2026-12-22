@@ -272,6 +272,35 @@ fn a_thread_of_honey_is_smooth() {
     assert!(most < 1.25 * least, "{least} à {most}");
 }
 
+/// De l'eau ne traverse pas une paroi de 2 mm, plus mince ou plus épaisse que les cellules.
+#[test]
+fn water_stays_in_a_thin_walled_tray() {
+    for cell in [0.0015_f32, 0.0024] {
+        let mut bulk = Bulk::new(liquid(998.0, 1e-3, 0.072), cell);
+        let low = Vec3::new(-0.039, 0.0, -0.039);
+        bulk.fill(low, Vec3::new(0.039, 0.009, 0.039), |_| true);
+        // Une paroi plus mince qu'une cellule compte pour une cellule (`NearSolid::gap`).
+        let pad = (0.5 * cell - 0.001).max(0.0);
+        let slab = |a: f32, y: f32, z: f32| {
+            let q = Vec3::new(a.abs() - 0.001, (y - 0.007).abs() - 0.007, z.abs() - 0.04);
+            q.max(Vec3::ZERO).length() + q.max_element().min(0.0) - pad
+        };
+        bulk.advance(0.4, &|p: Vec3| {
+            let sides = [
+                slab(p.x - 0.04, p.y, p.z),
+                slab(p.x + 0.04, p.y, p.z),
+                slab(p.z - 0.04, p.y, p.x),
+                slab(p.z + 0.04, p.y, p.x),
+            ];
+            (sides.into_iter().fold(p.y, f32::min), Vec3::ZERO)
+        });
+        let out = (bulk.parcels.iter())
+            .filter(|p| p.at.x.abs().max(p.at.z.abs()) > 0.041)
+            .count();
+        assert_eq!(out, 0, "cellules de {cell} m");
+    }
+}
+
 /// Une boue s'arrête sur une pente quand son poids ne vainc plus son seuil : h = τ / ρ g sin θ.
 #[test]
 fn mud_stops_on_a_slope() {

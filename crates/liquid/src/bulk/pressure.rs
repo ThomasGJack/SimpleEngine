@@ -134,8 +134,17 @@ pub(super) fn solve<S: Sync>(
 impl Grid {
     /// Part ouverte de la face `i` de l'axe `axis`, hors des parois.
     fn open(&self, axis: usize, i: usize) -> f32 {
-        let part = (self.wall_at_face(axis, i) / self.cell + 0.5).clamp(0.0, 1.0);
-        if part < 0.05 { 0.0 } else { part }
+        let far = self.wall_at_face(axis, i);
+        // Le milieu de la face est dans la paroi : rien ne passe, même si la paroi est mince.
+        if far <= 0.0 {
+            return 0.0;
+        }
+        (far / self.cell + 0.5).min(1.0)
+    }
+
+    /// `true` si la cellule vide `i` est du côté de la paroi, pas de l'air.
+    fn walled(&self, i: usize) -> bool {
+        self.full[i] <= 0.0 && self.wall_at_center(i) <= 0.0
     }
 
     /// Part du chemin d'une cellule pleine à sa voisine vide où passe la surface.
@@ -171,20 +180,18 @@ impl Grid {
                     };
                     let face = if side == 1 { other } else { i };
                     let sign = if side == 1 { 1.0 } else { -1.0 };
-                    let open = grid.open(a, face);
+                    let n = place[other];
+                    // Une voisine presque toute dans la paroi : personne à pousser.
+                    let blocked = n == NONE && grid.walled(other);
+                    let open = if blocked { 0.0 } else { grid.open(a, face) };
                     let free = grid.velocity[a][face];
                     let wall = grid.wall_velocity[face][a];
                     goal -= sign * (open * free + (1.0 - open) * wall) / grid.cell;
                     if open <= 0.0 {
                         continue;
                     }
-                    let n = place[other];
                     let mut link = scale * open;
                     if n == NONE {
-                        if grid.full[other] <= 0.0 && grid.wall_at_center(other) <= 0.0 {
-                            // Presque toute dans la paroi : personne à pousser.
-                            continue;
-                        }
                         let part = grid.surface_between(i, other);
                         link /= part;
                         let jump = grid.jump[i] * (1.0 - part) + grid.jump[other] * part;
@@ -265,7 +272,8 @@ impl Grid {
                     grid.pressure[i] - grid.pressure[under]
                 } else {
                     let (full, empty) = if front { (i, under) } else { (under, i) };
-                    if grid.full[empty] <= 0.0 && grid.wall_at_center(empty) <= 0.0 {
+                    if grid.walled(empty) {
+                        *v = grid.wall_velocity[i][a];
                         return;
                     }
                     let part = grid.surface_between(full, empty);

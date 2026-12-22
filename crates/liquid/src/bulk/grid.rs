@@ -452,14 +452,14 @@ impl Grid {
         let walls = (&self.wall, &self.wall_velocity);
         for a in AXES {
             se_core::par_fill(sums, &mut self.weight[a], CELLS, |i, s| {
-                if walls.0[i][1 + a] < 0.0 {
+                if walls.0[i][1 + a] <= 0.0 {
                     -1.0
                 } else {
                     s[3 + a]
                 }
             });
             se_core::par_fill(sums, &mut self.velocity[a], CELLS, |i, s| {
-                if walls.0[i][1 + a] < 0.0 {
+                if walls.0[i][1 + a] <= 0.0 {
                     walls.1[i][a]
                 } else if s[3 + a] > 1e-6 {
                     s[a] / s[3 + a]
