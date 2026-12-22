@@ -7,6 +7,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Modifié
+- **Phase 148 — zstd en Rust.** La compression des paquets réseau, des textures et des archives `.sepak` n'utilise plus la bibliothèque C mais un codec en Rust (`crates/zstd`, codec `structured-zstd`), y compris dans `zip`. Même format et mêmes tailles : les jeux déjà distribués et les fichiers existants restent lisibles. Les bibliothèques de chiffrement `ring` et `aws-lc` restent, faute d'équivalent Rust assez éprouvé (`docs/decisions.md`).
+- **Phase 148 — briques non Rust sous contrôle.** `docs/briques-non-rust.toml` liste chaque brique non Rust autorisée et sa raison ; un test lancé par la CI refuse toute brique hors liste.
 - **Site et wiki mis à jour avec le lot 3** : Maille Sylve, Alliage, Vitrail, Trait et Immersion dans le tableau des technologies maison du wiki ; Tamis disponible ; lien vers la page Réalité virtuelle depuis le site (VR testée sur casque simulé).
 - **Nouvelle ligne directrice.** `ROADMAP.md` ne contient plus que les règles, l'ordre et les phases à faire ; les phases terminées sont dans `docs/roadmap-archive.md`.
 - **Roadmap par système.** 62 nouvelles phases (110 à 171) pour rendre chaque système de base plus stable, plus optimisé, plus fonctionnel et plus réaliste, en 4 vagues. Nouvelles règles : tout se crée par le MCP ; tout en Rust, sauf exceptions listées dans `docs/decisions.md` ; lumière et physique calculées juste d'abord, puis optimisées à résultat identique.

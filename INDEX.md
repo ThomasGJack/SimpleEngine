@@ -71,6 +71,7 @@ Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTIO
 | `proc` (paquet `se_proc`) | **Semis** : génération procédurale par graphes `.seproc` (terrain, forêt, labyrinthe 2D/3D, donjon à clés, grottes, rivières et routes, village, niveaux 2D), déterministe, texte → graphe, aperçu de dessus | 82 | Phase 82 faite (île + forêt + labyrinthe + donjon depuis une phrase, même graine = même monde) |
 | `mods` (paquet `se_mods`) | **Greffe** : mods des jeux (`.semod` signé, ordre par dépendances, patchs JSON Merge Patch / JSON Patch, système de fichiers en couches) | 86–90 | Phase 86 faite (voiture ajoutée et texture remplacée sur le jeu compilé, `.sepak` intact, asset fermé refusé) ; phase 87 faite (API Luau des mods : 3 mods qui s'appellent, permission refusée, bissection) ; phase 88 faite (200 bots téléchargent les 10 mods d'un serveur et jouent, mod modifié refusé et nommé) ; phase 89 faite (l'IA crée, teste et publie un mod par le MCP, un joueur installe le modpack par code court) ; phase 90 faite (mod du portail installé en jeu, DLL chargée après confirmation, refusée par un serveur avec anti-triche) |
 | `native_mods` (paquet `se_native_mods`, + `native_mods/fixture` = `se_native_fixture`) | **Greffe 5** : mods natifs (DLL) chargés par `libloading` après confirmation du joueur ; seul crate avec une exception à `unsafe` pour charger une bibliothèque | 90 | Phase 90 faite |
+| `zstd` (paquet `zstd`) | zstd en Rust : même nom et même API utile que le paquet de crates.io (bibliothèque C), qu'il remplace dans tout l'arbre par `[patch.crates-io]`, `zip` compris ; codec `structured-zstd` | 148 | Phase 148 faite |
 | `portal` (paquet `se_portal`, binaire `se_portal`) | **Greffe 5** : portail de mods se.simplegames.fr (axum) : moddeurs, publication, analyse du code, revue humaine, commentaires, notes, bugs, badges, game jams, signalements, âge, contenu adulte, mods payants si le jeu l'autorise, aucune commission | 90 | Phase 90 faite |
 | `cine` (paquet `se_cine`) | Cinématiques `.secine`, mode photo, replays `.sereplay`, vidéo AVI MJPEG | 59 | Phase 59 faite (pistes de clés et courbes, caméra de capture, événements, filtres photo, replays par deltas, export vidéo + .mp4 via ffmpeg si présent) |
 | `build` (paquet `se_build`, + binaire `sebuild`) | `.seproj`, archive `.sepak`, dossier de distribution prêt pour Steam | 16, 60 | Phase 16 faite ; phase 60 : pipeline d'assets appliqué au build (section `[pipeline]`, archive zstd) |
@@ -129,6 +130,7 @@ Format : une section par crate, un tableau par module.
 | `site/` | Site officiel se.simplegames.fr : `public/` (page statique), `sync/se_sync.py` (releases, chiffres du dépôt et `ROADMAP.md` → JSON), `deploy/install.sh` (installation sur le dédié, fichier Caddy, minuterie) |
 | `deploy/prometheus.yml`, `deploy/grafana/simpleengine-dashboard.json` | Prometheus + tableau de bord Grafana des métriques du serveur |
 | `ROADMAP.md`, `docs/roadmap-archive.md` | Ligne directrice (règles, vagues, phases à faire) ; phases terminées avec leurs mesures |
+| `docs/briques-non-rust.toml` | Phase 148 : briques non Rust autorisées, avec leur raison ; vérifiée par `crates/build/tests/native_deps.rs` |
 | `docs/ci.md` | CI (nextest, runner interne `se-interne`, variable `SE_RUNNER`), temps de build (phase 103) |
 | `docs/nedo.md` | Étude NVIDIA NeDO (tissus appris) et plan d'intégration en calcul wgpu |
 | `docs/ui-design.md` + `docs/ui/maquettes/` | Design complet de l'UI (thème Forge Doux) : jetons, composants, 14 écrans de jeu, 7 écrans d'éditeur, outils MCP `ui_*` (phases 56-57) ; `docs/ui/moteur/` : captures réelles du moteur |
@@ -183,6 +185,17 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | `error` | `crates/ecs/src/error.rs` | `EcsError` | « composant « Vie » inconnu ; composants enregistrés : Name, Sprite, Transform » |
 | `render_settings` | `crates/ecs/src/render_settings.rs` | `RenderSettings` (`quality` + surcharges optionnelles : `render_scale`, `anti_aliasing`, `msaa`, `sharpen`, `tonemap`, `exposure`, `bloom`, `color_grading`, `vignette`, `grain`, `chromatic_aberration`, `depth_of_field`, `motion_blur`, `ssao`, `ssr` ; phase 20 : `shadows`, `contact_shadows`, `gi`, `reflections` ; phase 70 : `lueur` = `LueurOverride`, `LueurModeOption` ; phase 75 : `transparency` = `TransparencyOverride`, `TransparencyModeOption` ; phase 71 : `myriade` = `MyriadeOverride` ; phase 91 : `culling` = `CullingOverride` ; phase 94 : `streaming` = `StreamingOverride`, `budget` = `FrameBudgetOverride` ; phase 97 : `cadence` = `CadenceOverride` ; phase 104 : `ray_tracing` = `RayTracingOverride`), `RenderQuality` (`parse`, `NAMES`), `AntiAliasingMode`, `TonemapMode`, `ShadowFilterMode`, `*Override`, ressource `RenderInfo` (`gpu`, `detected_quality`, `effective`, `error`, phase 70 : `lueur` = état JSON de Lueur ; phase 71 : `myriade` = état JSON de Myriade ; phase 91 : `profile` = profil JSON de la dernière image ; phase 97 : `cadence` = rythme des images à l'écran ; phase 104 : `ray_tracing` = état JSON du ray tracing) | Phase 19 : réglages de rendu de la scène (préréglage + surcharges champ par champ), enregistré dans le registre de base |
 | `lights` | `crates/ecs/src/lights.rs` | `PointLight` (`color`, `intensity`, `range`, `shadows`), `ReflectionProbe` | Phase 20 : lumières ponctuelles et sonde de réflexion (position = `Transform3d`), enregistrés dans le registre de base ; l'heure du cycle jour / nuit est celle d'`Environment` (phase 22) |
+
+### zstd (`zstd`)
+
+| Module | Fichier | Fonctions publiques | Notes |
+|---|---|---|---|
+| racine | `crates/zstd/src/lib.rs` | `compression_level_range`, `DEFAULT_COMPRESSION_LEVEL`, `Decoder`, `Encoder` | Phase 148 : seul crate qui appelle `structured-zstd` |
+| `bulk` | `crates/zstd/src/bulk.rs` | `compress`, `decompress`, `Compressor` (`new`, `with_dictionary`, `compress`), `Decompressor` (`new`, `with_dictionary`, `decompress`) | Trames en mémoire ; la décompression ne dépasse jamais la limite donnée |
+| `stream` | `crates/zstd/src/stream.rs` | `read::Decoder` (`try_with_buffer`, `get_ref`, `finish`), `write::Encoder` (`new`, `get_ref`, `get_mut`, `finish`) | Forme attendue par `zip` (`.sepak`) |
+| `dict` | `crates/zstd/src/dict.rs` | `from_samples` | Feature `zdict_builder` (entraînement du dictionnaire réseau) |
+
+Tests : `crates/zstd/tests/interop.rs` (fichiers écrits par la bibliothèque C relus, trames abîmées ; `SE_ZSTD_FUZZ=<essais>` et `SE_ZSTD_SEED` pour une passe longue).
 
 ### matter (`se_matter`)
 

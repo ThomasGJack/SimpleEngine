@@ -410,7 +410,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 
 | Sujet | Décision | Raison |
 |---|---|---|
-| Dépendance | `zstd` 0.14 (sans fonctionnalités par défaut) dans `se_net` | Compression rapide avec dictionnaire (petits messages JSON) ; compile la libzstd C avec `cc` : fonctionne sous Windows MSVC avec les Build Tools déjà requis pour Luau |
+| Dépendance | `zstd` 0.14 (sans fonctionnalités par défaut) dans `se_net` | Compression rapide avec dictionnaire (petits messages JSON) ; compilait la libzstd C avec `cc` ; codec en Rust depuis la phase 148 |
 | Instantanés | Nouveau format bit à bit (type 4) : écarts d'id en codes gamma, coordonnées sur la largeur minimale de l'instantané (même pas 1/128 m qu'en phase 9), rotation nulle = 1 bit ; `PROTOCOL_VERSION` = 5 | 4,5 o par entité au lieu de 6,9 ; le bit-packing gagne plus que zstd sur des données déjà denses |
 | zstd | Lots de messages fiables d'un tick (apparitions, mises à jour, disparitions) compressés avec un dictionnaire intégré ; instantanés compressés seulement si gain ≥ 5 % (sinon pause de 20 ticks pour ce client) | Le JSON se compresse bien ; les instantanés compacts presque pas : on n'y gaspille pas de CPU |
 | Rotations 3D | Quaternions « smallest three » (2 + 3 × 10 bits) prêts dans `bitpack` | Utilisés quand la réplication 3D arrivera ; la 2D garde un angle sur 8 bits |
@@ -730,7 +730,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Données des joueurs | Rapports et statistiques envoyés seulement avec l'accord du joueur (phase 164) | Respect du RGPD |
 | Création par MCP | Chaque nouveauté des phases 110 et suivantes est utilisable par MCP dès sa sortie, et son critère est rejoué par l'IA | Un débutant crée son jeu en le décrivant |
 | Exceptions non Rust | Luau (C++) pour les scripts ; DLL Steam et Tracy en option ; pilotes et bibliothèques du système | Pas d'équivalent Rust éprouvé pour Luau ; Valve ne fournit que sa DLL |
-| Briques C à remplacer | `zstd`, `ring` / `aws-lc` : phase 148, seulement si l'équivalent Rust est aussi rapide et aussi sûr | La règle ne doit pas coûter en débit ni en sécurité |
+| Briques C à remplacer | `zstd` : fait en phase 148. `ring` / `aws-lc` : gardés, voir « Tout Rust (phase 148) » | La règle ne doit pas coûter en débit ni en sécurité |
 | Moteur physique | `rapier` gardé, modifié si besoin : réglages et points d'extension d'abord, copie modifiée ensuite, chaque changement noté ici | Rust, déterministe, multicœur depuis 0.35 ; une copie oblige à reporter les mises à jour |
 | Logique multicœur | Autorisée par les phases 112 et 117 si le résultat reste identique au bit près avec 1 ou N fils ; d'ici là, un seul fil | Garde la règle du déterminisme |
 | Voix | Opus par une bibliothèque Rust (phase 130), à la place de l'ADPCM maison | Moins de débit à qualité égale |
@@ -783,3 +783,36 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Escalier ou ascenseur | Chaque agent compare la durée : 1 m de montée coûte 2,2 m de marche, l'attente dépend du nombre de personnes devant la cabine | La foule se répartit sans règle écrite à la main |
 | Portes et cabines | Corps cinématiques dont l'état est dans des composants, pilotés à pas fixe par la navigation | Même résultat à chaque exécution, sauvegarde et réplication gratuites |
 | Dépendances | `se_nav` dépend de `se_physics` pour lire `Collider3d` | Une seule description de la forme d'un objet |
+
+## Tout Rust (phase 148) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Codec zstd | `structured-zstd` 0.5 (Apache-2.0) à la place de la bibliothèque C, nouvelle dépendance utilisée par un seul crate | Seul des cinq codecs Rust essayés à tenir nos trois usages (dictionnaire réseau, niveau 1 des textures, niveau 19 des archives) à la taille de la bibliothèque C, à 0,3 % près |
+| Codecs écartés | `zrip` : s'arrête au niveau 4, messages isolés 9 % plus gros. `zenzstd` : ne relit pas nos trames à dictionnaire telles quelles, version de trois semaines. `zstd-rs` 0.1 : lecture jusqu'à 43 % plus lente. Feature `rust-backend` du paquet `zstd` : préversion, demande encore un compilateur C sous Linux x86-64 | Mesures ci-dessous |
+| Branchement | `crates/zstd` reprend le nom et l'API du paquet `zstd`, et le remplace dans tout l'arbre par `[patch.crates-io]` | `zip` demande ce paquet pour les `.sepak` ; une dépendance future ne ramènera pas la bibliothèque C. Changer de codec ne touche qu'un crate |
+| Sûreté du décodeur | `structured-zstd` contient du code `unsafe` (SIMD) et n'a pas d'audit connu : la taille décompressée est bornée avant toute allocation, et `survives_damaged_frames` lui donne des trames abîmées à chaque CI, avec une passe longue à refaire à chaque mise à jour | Un paquet réseau vient de l'extérieur |
+| Format | Inchangé : fichiers et paquets déjà écrits restent lisibles, dictionnaire réseau et `PROTOCOL_VERSION` gardés | Testé sur des trames écrites par la bibliothèque C 1.6.0 |
+| Chiffrement | **Blocage : `aws-lc-rs` et `ring` restent.** `rustls-rustcrypto` demande lui-même de ne pas l'utiliser en production et se dit incomplet. `graviola` se dit « très nouveau », n'a pas d'audit connu, repose sur de l'assembleur (vérifié formellement) et exige AVX2, ADX et BMI2 : il exclut des PC anciens | La sécurité passe avant la règle « tout en Rust » |
+| Deux bibliothèques de chiffrement | Gardées toutes les deux : `renet2_netcode` impose `ring` (par `quinn`) et active `aws-lc-rs` (par `rustls`) | N'en garder qu'une demande de modifier `renet2_netcode` ; `aws-lc-rs` apporte en plus l'échange de clés post-quantique |
+| Où reste ce chiffrement | Serveur, éditeur, installeur et client de développement. Le client distribué d'un jeu (sans la feature `mcp`) n'en contient pas | Vérifié par `cargo tree` |
+| À réexaminer | Quand un fournisseur Rust pour `rustls` aura été audité, ou à chaque mise à jour majeure de `rustls` | Le blocage tient à la maturité, pas à l'architecture |
+| Liste des exceptions | `docs/briques-non-rust.toml`, exacte dans les deux sens et vérifiée par le test `native_deps` de `se_build` | Une brique C n'entre plus sans raison écrite, et la liste ne garde pas de ligne morte |
+| Création par MCP | Aucun outil ajouté | La phase ne crée rien dans un jeu |
+
+Mesures du 22 décembre 2026, machine Linux à 4 cœurs, meilleur temps de plusieurs passes. Réseau :
+1586 vrais messages capturés sur le serveur. Textures : 3 images du dépôt en RGBA.
+
+| Usage | Taille, C → Rust | Écriture, C → Rust | Lecture, C → Rust |
+|---|---|---|---|
+| Messages isolés, dictionnaire | 66 840 → 66 837 o | 469 → 332 Mo/s | 1191 → 1029 Mo/s |
+| Lots de 10 messages, dictionnaire | 41 378 → 41 509 o | 949 → 804 Mo/s | 1889 → 1962 Mo/s |
+| Lots de 100 messages, dictionnaire | 37 144 → 37 144 o | 854 → 1053 Mo/s | 2437 → 2943 Mo/s |
+| Textures, niveau 1 | 844 269 → 843 220 o | 804 → 701 Mo/s | 1601 → 1698 Mo/s |
+| Scènes JSON, niveau 19 | 32 752 → 32 764 o | 1,6 → 3,4 Mo/s | 3734 → 4599 Mo/s |
+| Textures, niveau 19 | 80 252 → 80 190 o | 3,3 → 4,4 Mo/s | 2455 → 2543 Mo/s |
+
+Un message isolé (264 octets en moyenne) coûte 0,2 µs de plus à écrire : sans effet visible sur le
+tick. Serveur à 1000 bots : 8,0 Ko/s par joueur avant et après, tick moyen de 64 ms avant et 62 ms
+après sur cette machine, trop lente pour tenir les 50 ms avec l'une ou l'autre version.
+Textures relues depuis le cache (`banc_chargement`) : 36,1 ms avant, 35,7 ms après.
