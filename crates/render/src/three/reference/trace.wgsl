@@ -25,6 +25,8 @@ struct Params {
     // (« ultra »).
     misc: vec4<f32>,
     // Cache de lumière : x : 1 s'il sert ; y : taille d'une case par mètre de distance.
+    // Arbres des sources : z : première ligne de celui des objets lumineux, w : de celui des lampes
+    // (0 : tirage selon la seule puissance).
     cache: vec4<f32>,
     // Réemploi des tirages : vues sans gigue, maintenant et à l'image précédente ; caméra
     // précédente, et w : 0 sans réemploi, 1 si les réservoirs sont à remplir, 2 s'ils sont aussi
@@ -607,8 +609,9 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
     let count = params.scene.y;
     if count > 0u {
         // Réservoir : lampe tirée selon sa contribution sans ombre. Toutes les lampes sont
-        // candidates jusqu'à 64, sinon 64 tirées au hasard.
-        let tries = min(count, 64u);
+        // candidates jusqu'à 64, sinon 64 tirées au hasard, ou 16 choisies par l'arbre.
+        let by_tree = count > 64u && params.cache.w > 0.0;
+        let tries = select(min(count, 64u), 16u, by_tree);
         var total = 0.0;
         var chosen = vec3<f32>(0.0);
         var chosen_w = 0.0;
@@ -619,7 +622,16 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
         let on_lamp = spread2(DRAW_LAMP_POINT, 0u);
         for (var i = 0u; i < tries; i++) {
             var k = i;
-            if count > tries {
+            // Poids d'une candidate : l'inverse de sa probabilité, à `count` près.
+            var rarity = 1.0;
+            if by_tree {
+                let picked = tree_pick(u32(params.cache.w), origin, s.geometric, rand());
+                if picked.chance <= 0.0 {
+                    continue;
+                }
+                k = picked.index;
+                rarity = 1.0 / (picked.chance * f32(count));
+            } else if count > tries {
                 k = min(u32(rand() * f32(count)), count - 1u);
             }
             var to = lights[k * 2u].xyz - s.position;
@@ -633,7 +645,7 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
                 beam = lamp_beam(lamp, -normalize(to));
             }
             let d2 = max(dot(to, to), 1e-8);
-            let f = material_eval(m, s, v, to / sqrt(d2)) * lights[k * 2u + 1u].rgb * (beam / d2);
+            let f = material_eval(m, s, v, to / sqrt(d2)) * lights[k * 2u + 1u].rgb * (beam * rarity / d2);
             let w = luminance(f);
             if w <= 0.0 {
                 continue;
@@ -661,9 +673,92 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
     return sum;
 }
 
-// Densité (par stéradian) du tirage d'un point d'un objet lumineux par `emitter_candidate`.
-fn emitter_pdf(index: u32, area: f32, dist2: f32, cos_light: f32) -> f32 {
-    let pick = instances[index].normal[0].w;
+// Arbre des sources (`tree.rs`) : tirage selon la puissance et la distance.
+const TREE_LEAF: u32 = 0x80000000u;
+const TREE_DEPTH: u32 = 32u;
+
+// Lumière qu'un nœud peut envoyer en `p`, à une constante près ; 0 si sa boîte est tout entière
+// derrière la surface de normale `n`.
+fn node_weight(row: u32, p: vec3<f32>, n: vec3<f32>) -> f32 {
+    let low = lights[row];
+    let high = lights[row + 1u].xyz;
+    let extent = (high - low.xyz) * 0.5;
+    let to = low.xyz + extent - p;
+    if dot(n, to) + dot(abs(n), extent) <= 0.0 {
+        return 0.0;
+    }
+    return low.w / max(max(dot(to, to), dot(extent, extent)), 1e-6);
+}
+
+struct Picked {
+    index: u32,
+    // Probabilité de ce choix (0 : aucune source n'éclaire ce côté de la surface).
+    chance: f32,
+};
+
+// Descend l'arbre qui commence à la ligne `root`, du côté qui éclaire le plus `p`.
+fn tree_pick(root: u32, p: vec3<f32>, n: vec3<f32>, draw: f32) -> Picked {
+    var u = draw;
+    var chance = 1.0;
+    var row = root;
+    for (var i = 0u; i < TREE_DEPTH; i++) {
+        let child = bitcast<u32>(lights[row + 1u].w);
+        if (child & TREE_LEAF) != 0u {
+            return Picked(child & 0x7fffffffu, chance);
+        }
+        row = root + child * 2u;
+        let a = node_weight(row, p, n);
+        let b = node_weight(row + 2u, p, n);
+        if a + b <= 0.0 {
+            break;
+        }
+        let part = a / (a + b);
+        if u < part {
+            u /= part;
+            chance *= part;
+        } else {
+            u = (u - part) / max(1.0 - part, 1e-7);
+            chance *= 1.0 - part;
+            row += 2u;
+        }
+        u = clamp(u, 0.0, 0.99999994);
+    }
+    return Picked(0u, 0.0);
+}
+
+// Probabilité que `tree_pick` choisisse la source au bout du chemin `trail`.
+fn tree_chance(root: u32, trail: u32, p: vec3<f32>, n: vec3<f32>) -> f32 {
+    var chance = 1.0;
+    var row = root;
+    for (var i = 0u; i < TREE_DEPTH; i++) {
+        let child = bitcast<u32>(lights[row + 1u].w);
+        if (child & TREE_LEAF) != 0u {
+            return chance;
+        }
+        row = root + child * 2u;
+        let a = node_weight(row, p, n);
+        let b = node_weight(row + 2u, p, n);
+        if a + b <= 0.0 {
+            break;
+        }
+        let part = a / (a + b);
+        if ((trail >> i) & 1u) == 0u {
+            chance *= part;
+        } else {
+            chance *= 1.0 - part;
+            row += 2u;
+        }
+    }
+    return 0.0;
+}
+
+// Densité (par stéradian) du tirage d'un point d'un objet lumineux par `emitter_candidate`, depuis
+// `p` sur une surface de normale `n`.
+fn emitter_pdf(index: u32, area: f32, dist2: f32, cos_light: f32, p: vec3<f32>, n: vec3<f32>) -> f32 {
+    var pick = instances[index].normal[0].w;
+    if params.cache.z > 0.0 && pick > 0.0 {
+        pick = tree_chance(u32(params.cache.z), bitcast<u32>(instances[index].normal[1].w), p, n);
+    }
     return pick * dist2 / (f32(instances[index].mesh.z) * max(area * cos_light, 1e-12));
 }
 
@@ -682,17 +777,26 @@ fn emitter_candidate(s: Point, origin: vec3<f32>, v: vec3<f32>, m: BrdfView, cou
     let first = params.scene.y * 2u;
     let choice = spread2(DRAW_EMITTER, k);
     let r = choice.x;
-    var lo = 0u;
-    var hi = count - 1u;
-    while lo < hi {
-        let mid = (lo + hi) / 2u;
-        if lights[first + mid].y > r {
-            hi = mid;
-        } else {
-            lo = mid + 1u;
+    var index = 0u;
+    if params.cache.z > 0.0 {
+        let picked = tree_pick(u32(params.cache.z), origin, s.geometric, r);
+        if picked.chance <= 0.0 {
+            return out;
         }
+        index = picked.index;
+    } else {
+        var lo = 0u;
+        var hi = count - 1u;
+        while lo < hi {
+            let mid = (lo + hi) / 2u;
+            if lights[first + mid].y > r {
+                hi = mid;
+            } else {
+                lo = mid + 1u;
+            }
+        }
+        index = bitcast<u32>(lights[first + lo].x);
     }
-    let index = bitcast<u32>(lights[first + lo].x);
     let triangles = instances[index].mesh.z;
     let triangle = min(u32(choice.y * f32(triangles)), triangles - 1u);
     let point = spread2(DRAW_EMITTER_POINT, k);
@@ -716,7 +820,7 @@ fn emitter_candidate(s: Point, origin: vec3<f32>, v: vec3<f32>, m: BrdfView, cou
     if cos_light <= 1e-6 || max(f.r, max(f.g, f.b)) <= 0.0 {
         return out;
     }
-    let pdf = emitter_pdf(index, e.area, d2, cos_light);
+    let pdf = emitter_pdf(index, e.area, d2, cos_light, origin, s.geometric);
     out.light = f / (pdf + material_pdf(m, s.normal, v, l));
     out.dir = l;
     out.dist = dist;
@@ -876,6 +980,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     var last_pdf = 0.0;
     // Position d'où part la direction tirée (les traversées d'alpha ne la changent pas).
     var from_point = origin;
+    var from_normal = vec3<f32>(0.0);
     var bounce = 0u;
     var crossings = 0u;
     // Rugosité minimale des reflets de sources ponctuelles sur la suite du chemin.
@@ -935,7 +1040,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             var weight = 1.0;
             if last_pdf > 0.0 {
                 let d = s.position - from_point;
-                let light = emitter_pdf(hit.instance, s.area, dot(d, d), abs(dot(s.geometric, dir)));
+                let light = emitter_pdf(hit.instance, s.area, dot(d, d), abs(dot(s.geometric, dir)), from_point, from_normal);
                 weight = last_pdf / (last_pdf + light);
             }
             radiance += through * s.emission * weight;
@@ -1110,6 +1215,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
         }
         origin = leave(s.position, s.geometric);
         from_point = origin;
+        from_normal = s.geometric;
         dir = l;
         last_pdf = pdf;
         bounce += 1u;

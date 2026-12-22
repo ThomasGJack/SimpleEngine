@@ -12,6 +12,7 @@
 
 pub(crate) mod cache;
 mod sky;
+mod tree;
 
 use std::collections::HashMap;
 
@@ -29,6 +30,7 @@ use super::raytrace::SceneTlas;
 use crate::GpuContext;
 use cache::LightCache;
 pub(crate) use sky::{SKY_LOOKUP_WGSL, SkyTable};
+use tree::Source;
 
 /// Mots d'un sommet ([`super::Vertex3d`]).
 const VERTEX_WORDS: u64 = 8;
@@ -124,8 +126,9 @@ pub(crate) struct SceneInstance<'a> {
     pub approximate: bool,
     /// Surface d'une lampe : ne brille que du côté de ses normales.
     pub lamp: bool,
-    /// Rayon de la boîte de l'objet dans le monde (choix des sources).
+    /// Rayon et centre de la boîte de l'objet dans le monde (choix des sources).
     pub radius: f32,
+    pub center: Vec3,
 }
 
 /// Ciel de la scène.
@@ -166,6 +169,8 @@ pub(crate) struct TraceRequest {
     pub cached: bool,
     /// Phase 151 : tirages réemployés entre pixels et entre images (`cs_light` seulement).
     pub reuse: Option<Reuse>,
+    /// Phase 151 : sources proches et puissantes tirées en priorité (`cs_light` seulement).
+    pub guided: bool,
 }
 
 /// Vues nécessaires au réemploi des tirages (`reuse.wgsl`).
@@ -212,6 +217,12 @@ pub struct ReferenceStats {
 
 /// Taille d'une case du cache de lumière par mètre de distance à la caméra.
 const CACHE_CELL: f32 = 0.02;
+/// Au-delà, les lampes sont tirées par leur arbre au lieu d'être toutes comparées (même nombre que
+/// `direct_ideal` de `trace.wgsl`).
+const MANY_LAMPS: u32 = 64;
+/// Demi-taille donnée à une lampe dans l'arbre (m) : une surface qui la touche ne l'attire pas à
+/// l'infini.
+const LAMP_HALF: f32 = 0.25;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -262,6 +273,8 @@ struct Scene {
     lights: wgpu::Buffer,
     sky: wgpu::Buffer,
     params: ParamsRaw,
+    /// Première ligne des arbres : objets lumineux, lampes (0 : pas d'arbre).
+    trees: [f32; 2],
     key: u64,
 }
 
@@ -540,6 +553,7 @@ impl ReferenceTracer {
         lights.extend(&lamps.rows[..shapes_at]);
         let point_count = lamps.count;
         let mut emitters = 0;
+        let mut glowing = Vec::new();
         if total > 0.0 {
             let mut sum = 0.0;
             for (index, p) in power.iter().enumerate().filter(|(_, p)| **p > 0.0) {
@@ -547,10 +561,41 @@ impl ReferenceTracer {
                 raw[index].normal[0][3] = p / total;
                 lights.push([f32::from_bits(index as u32), sum, 0.0, 0.0]);
                 emitters += 1;
+                glowing.push(Source {
+                    center: instances[index].center,
+                    half: Vec3::splat(instances[index].radius / 3f32.sqrt()),
+                    power: *p,
+                    index: index as u32,
+                });
             }
         }
         let shapes_row = lights.len();
         lights.extend(&lamps.rows[shapes_at..]);
+        let mut trees = [0.0; 2];
+        if glowing.len() > 1 {
+            let (rows, trails) = tree::build(&glowing);
+            trees[0] = lights.len() as f32;
+            lights.extend(rows);
+            for (source, trail) in glowing.iter().zip(trails) {
+                raw[source.index as usize].normal[1][3] = f32::from_bits(trail);
+            }
+        }
+        if point_count > MANY_LAMPS {
+            let sources: Vec<Source> = lamps.rows[..shapes_at]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .enumerate()
+                .map(|(index, [at, light])| Source {
+                    center: Vec3::new(at[0], at[1], at[2]),
+                    half: Vec3::splat(LAMP_HALF),
+                    power: luminance([light[0], light[1], light[2]]),
+                    index: index as u32,
+                })
+                .collect();
+            trees[1] = lights.len() as f32;
+            lights.extend(tree::build(&sources).0);
+        }
         if lights.is_empty() {
             lights.push([0.0; 4]);
         }
@@ -617,6 +662,7 @@ impl ReferenceTracer {
             lights: storage("se_render.reference_lights", bytemuck::cast_slice(&lights)),
             sky: sky.buffer.clone(),
             params,
+            trees,
             key,
         });
         Ok(())
@@ -690,6 +736,9 @@ impl ReferenceTracer {
         params.misc[1] = f32::from(u8::from(request.stratified));
         params.misc[2] = f32::from(u8::from(spread));
         params.cache = [f32::from(u8::from(request.cached)), CACHE_CELL, 0.0, 0.0];
+        if request.guided {
+            [params.cache[2], params.cache[3]] = scene.trees;
+        }
         params.prev_camera = [0.0; 4];
         if let Some(reuse) = &request.reuse {
             params.steady_view_proj = reuse.steady_view_proj.to_cols_array_2d();

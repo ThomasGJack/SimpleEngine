@@ -58,6 +58,8 @@ pub(crate) struct LightRequest {
     pub adaptive: bool,
     /// Tirages réemployés entre pixels voisins et entre images (`reference/reuse.wgsl`).
     pub reuse: bool,
+    /// Sources tirées selon leur puissance et leur distance (`reference::tree`).
+    pub guided: bool,
     /// Image isolée : les tirages couvrent tout le pixel.
     pub still: bool,
     /// Vue sans la gigue de l'anticrénelage (repère d'une caméra immobile).
@@ -544,6 +546,7 @@ impl PathLight {
                 stratified: req.stratified,
                 cached,
                 reuse,
+                guided: req.guided,
             },
             req.still,
             &LightTargets {

@@ -400,6 +400,8 @@ overrides!(
         path_cache: bool,
         /// Tirages réemployés entre pixels voisins et entre images.
         path_reuse: bool,
+        /// Sources proches et puissantes tirées en priorité.
+        path_guided: bool,
         /// Image entière en path tracing (référence).
         path_tracing: bool,
         /// Rebonds du path tracing (0 à 64).

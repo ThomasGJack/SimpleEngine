@@ -428,6 +428,7 @@ impl Renderer3d {
             adaptive: rts.path_adaptive,
             cached: rts.path_cache,
             reuse: rts.path_reuse,
+            guided: rts.path_guided,
             still: capture,
             steady_view_proj,
         };
