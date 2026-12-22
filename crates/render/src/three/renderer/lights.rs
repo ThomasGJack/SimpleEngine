@@ -585,7 +585,10 @@ impl Renderer3d {
             return HashMap::new();
         }
         let models = &self.models;
-        let signatures: Vec<Option<u64>> = par_map(shadow_views.len(), |k| {
+        // Phase 105 : une vue par fil. Avec 200 000 objets, les cascades en contiennent presque
+        // autant chacune, et les parcourir l'une après l'autre coûtait plusieurs millisecondes.
+        let work: usize = shadow_views.iter().map(|&v| lists[v].0.len()).sum();
+        let signatures: Vec<Option<u64>> = par_jobs_if(work, shadow_views.len(), |k| {
             let v = shadow_views[k];
             let slot = views[v].slot;
             if slot < plan.cascade_count && (crowd_shadows || self.maille.casts_shadows()) {

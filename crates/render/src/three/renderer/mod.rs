@@ -19,6 +19,7 @@ mod views;
 
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
+use std::sync::Arc;
 
 use glam::{Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
@@ -87,6 +88,7 @@ use materials::*;
 pub use model::MAX_MORPH_TARGETS;
 pub(crate) use model::upload_rgba_format;
 use model::*;
+pub(crate) use parallel::BackgroundJob;
 use parallel::*;
 use passes::*;
 use rays::*;
@@ -205,6 +207,8 @@ pub struct Renderer3d {
     ranks_dirty: bool,
     /// Phase 92 : carrés lointains fusionnés (HLOD) et leurs modèles.
     hlod: HlodCache,
+    /// Phase 105 : tampons du tri des instances, gardés d'une image à l'autre.
+    instance_scratch: InstanceScratch,
     /// Phase 92 : carrés fusionnés dessinés et objets qu'ils remplacent (dernière image).
     hlod_stats: (u32, u32),
     /// Phase 92 : données HLOD par instance, mémoire gardée d'une image à l'autre.

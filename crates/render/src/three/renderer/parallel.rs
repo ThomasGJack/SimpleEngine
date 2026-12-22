@@ -62,7 +62,7 @@ pub(super) fn par_fill<T: Copy + Send + Default, F: Fn(usize) -> T + Sync>(
     n: usize,
     f: F,
 ) {
-    out.clear();
+    // Tout est réécrit : inutile de remettre à zéro ce qui reste de l'image précédente.
     out.resize(n, T::default());
     const MIN_PER_THREAD: usize = 8192;
     let threads = std::thread::available_parallelism()
@@ -117,22 +117,102 @@ pub(super) fn par_chunks<T: Sync, R: Send, F: Fn(&[T], usize) -> R + Sync>(
     })
 }
 
-/// Navigateur (phase 38) : comme [`par_jobs`] natif, en séquentiel.
+/// Phase 105 : `f(0..n)` pour quelques tâches lourdes et inégales, réparties entre les fils au
+/// fur et à mesure ; résultats dans l'ordre.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn par_jobs<T: Send, F: Fn(usize) -> T + Sync>(n: usize, f: F) -> Vec<T> {
+    let threads = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(8)
+        .min(n);
+    if threads < 2 {
+        return (0..n).map(f).collect();
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let (f, next) = (&f, &next);
+    let mut done: Vec<(usize, T)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(move || {
+                    let mut out = Vec::new();
+                    loop {
+                        let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if k >= n {
+                            return out;
+                        }
+                        out.push((k, f(k)));
+                    }
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .filter_map(|h| h.join().ok())
+            .flatten()
+            .collect()
+    });
+    done.sort_unstable_by_key(|&(k, _)| k);
+    done.into_iter().map(|(_, t)| t).collect()
+}
+
+/// [`par_jobs`] si le travail total (`work` éléments) en vaut la peine, sinon en séquentiel.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn par_jobs_if<T: Send, F: Fn(usize) -> T + Sync>(
+    work: usize,
+    n: usize,
+    f: F,
+) -> Vec<T> {
+    if work < 8192 {
+        return (0..n).map(f).collect();
+    }
+    par_jobs(n, f)
+}
+
+/// Navigateur (phase 38) : comme [`par_jobs_if`] natif, en séquentiel.
 #[cfg(target_arch = "wasm32")]
-pub(super) fn par_jobs<T, F: Fn(usize) -> T>(n: usize, f: F) -> Vec<T> {
+pub(super) fn par_jobs_if<T, F: Fn(usize) -> T>(_work: usize, n: usize, f: F) -> Vec<T> {
     (0..n).map(f).collect()
 }
 
-/// Phase 105 : `f(0..n)` pour quelques tâches lourdes, un fil par tâche ; résultats dans
-/// l'ordre.
+/// Phase 105 : calcul confié à un fil à part, repris quelques images plus tard.
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn par_jobs<T: Send, F: Fn(usize) -> T + Sync>(n: usize, f: F) -> Vec<T> {
-    if n < 2 {
-        return (0..n).map(f).collect();
+#[derive(Debug)]
+pub(crate) struct BackgroundJob<T>(std::thread::JoinHandle<T>);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl<T: Send + 'static> BackgroundJob<T> {
+    /// Lance `f`.
+    pub(crate) fn spawn(f: impl FnOnce() -> T + Send + 'static) -> Self {
+        Self(std::thread::spawn(f))
     }
-    let f = &f;
-    std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..n).map(|k| scope.spawn(move || f(k))).collect();
-        handles.into_iter().filter_map(|h| h.join().ok()).collect()
-    })
+
+    /// Le résultat est-il prêt ?
+    pub(crate) fn is_finished(&self) -> bool {
+        self.0.is_finished()
+    }
+
+    /// Résultat, attendu s'il n'est pas prêt ; `None` si le calcul a échoué.
+    pub(crate) fn wait(self) -> Option<T> {
+        self.0.join().ok()
+    }
+}
+
+/// Navigateur (phase 38) : pas de fil, le calcul est fait tout de suite.
+#[cfg(target_arch = "wasm32")]
+#[derive(Debug)]
+pub(crate) struct BackgroundJob<T>(T);
+
+#[cfg(target_arch = "wasm32")]
+impl<T> BackgroundJob<T> {
+    pub(crate) fn spawn(f: impl FnOnce() -> T) -> Self {
+        Self(f())
+    }
+
+    pub(crate) fn is_finished(&self) -> bool {
+        true
+    }
+
+    pub(crate) fn wait(self) -> Option<T> {
+        Some(self.0)
+    }
 }

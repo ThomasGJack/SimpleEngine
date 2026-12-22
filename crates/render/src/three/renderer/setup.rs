@@ -400,6 +400,7 @@ impl Renderer3d {
             maille_proxies: BTreeMap::new(),
             ranks_dirty: false,
             hlod: HlodCache::default(),
+            instance_scratch: InstanceScratch::default(),
             hlod_stats: (0, 0),
             hlod_scratch: Vec::new(),
             nature: NatureRenderer::new(gpu),
@@ -412,7 +413,9 @@ impl Renderer3d {
             sources: Vec::new(),
             streaming_on: true,
             clock: 0.0,
-            stream_budget: u64::from(crate::three::post::Streaming::default().budget_mb) * 1024 * 1024,
+            stream_budget: u64::from(crate::three::post::Streaming::default().budget_mb)
+                * 1024
+                * 1024,
             budget: BudgetController::default(),
             shadow_cache: ShadowCache::default(),
             cascade_anchors: CascadeAnchors::default(),

@@ -23,7 +23,7 @@ pub(super) struct MaterialUniform {
 }
 
 #[repr(C)]
-#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Debug, Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct InstanceRaw {
     pub(super) model: [[f32; 4]; 4],
     pub(super) normal: [[f32; 4]; 3],
@@ -48,6 +48,17 @@ impl InstanceRaw {
             joints: [0; 4],
         }
     }
+}
+
+/// Phase 105 : tampons du tri des instances, gardés d'une image à l'autre.
+#[derive(Default)]
+pub(super) struct InstanceScratch {
+    /// Place de chaque instance dans `base` (`u32::MAX` : vue nulle part).
+    pub(super) slot_of: Vec<u32>,
+    /// Données des instances vues au moins une fois.
+    pub(super) base: Vec<InstanceRaw>,
+    /// Contenu du tampon du GPU, un segment par vue.
+    pub(super) raw: Vec<InstanceRaw>,
 }
 
 pub(super) struct GpuMesh {
@@ -82,7 +93,7 @@ pub(super) struct GpuModel {
     /// Demi-diagonale de la boîte du modèle (passage du rayon d'une instance à son échelle).
     pub(super) radius: f32,
     /// Géométrie apportée aux HLOD (`None` : modèle animé, trop lourd ou déjà fusionné).
-    pub(super) hlod_source: Option<HlodSource>,
+    pub(super) hlod_source: Option<Arc<HlodSource>>,
     pub(super) morph_names: Vec<String>,
     pub(super) materials: Vec<wgpu::BindGroup>,
     pub(super) bounds: (Vec3, Vec3),
@@ -92,12 +103,12 @@ pub(super) struct GpuModel {
 }
 
 /// Sorte de modèle envoyé au GPU.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) enum UploadKind {
     /// Modèle chargé par le jeu.
     Normal,
     /// Carré fusionné (HLOD), dans l'emplacement donné s'il y en a un.
-    Hlod(Option<ModelId>),
+    Hlod(Option<ModelId>, [f32; 4]),
 }
 
 impl GpuModel {
@@ -605,9 +616,8 @@ impl Renderer3d {
             let images: Vec<&ImageData> = model.images.iter().collect();
             let (textures, materials) = self.upload_materials(gpu, model, &images)?;
             let mut meshes = self.upload_meshes(gpu, model, &morph_names, materials.len())?;
-            if !normal {
+            if let UploadKind::Hlod(_, color) = kind {
                 // Les rayons ne lisent pas la palette : couleur moyenne du carré.
-                let color = hlod::mean_color(model);
                 for mesh in &mut meshes {
                     mesh.base_color = color;
                 }
@@ -615,7 +625,7 @@ impl Renderer3d {
             (textures, materials, meshes)
         };
         let id = match kind {
-            UploadKind::Hlod(Some(slot)) if (slot.0 as usize) < self.models.len() => slot,
+            UploadKind::Hlod(Some(slot), _) if (slot.0 as usize) < self.models.len() => slot,
             _ => ModelId(self.models.len() as u32),
         };
         if let Some(rt) = self.rt.as_mut() {
@@ -645,7 +655,8 @@ impl Renderer3d {
         // Phase 92 : géométrie apportée aux HLOD (niveau le plus simple), modèles statiques.
         let hlod_source = (normal && !model.is_skinned())
             .then(|| HlodSource::new(model, levels.last().map(|l| &l.meshes[..])))
-            .flatten();
+            .flatten()
+            .map(Arc::new);
         let lods = levels
             .into_iter()
             .map(|level| GpuLod {

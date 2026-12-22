@@ -165,6 +165,7 @@ pub(super) fn key_transparent(key: u128) -> bool {
 /// (le test de profondeur rejette les pixels cachés avant l'éclairage), transparents de
 /// l'arrière vers l'avant.
 pub(super) fn sort_by_depth(keys: &[u128], spheres: &[Sphere], eye: Vec3, list: &mut [u32]) {
+    let mut by_depth: Vec<(u64, u32)> = Vec::new();
     let mut start = 0;
     while start < list.len() {
         let key = keys[list[start] as usize];
@@ -173,11 +174,18 @@ pub(super) fn sort_by_depth(keys: &[u128], spheres: &[Sphere], eye: Vec3, list: 
             end += 1;
         }
         let run = &mut list[start..end];
-        let depth = |i: &u32| spheres[*i as usize].center.distance_squared(eye);
-        if key_transparent(key) {
-            run.sort_by(|a, b| depth(b).total_cmp(&depth(a)));
-        } else {
-            run.sort_by(|a, b| depth(a).total_cmp(&depth(b)));
+        // Clé entière : profondeur puis rang dans la suite (ordre d'un tri stable). Trier des
+        // entiers contigus va bien plus vite que relire deux sphères par comparaison.
+        let flip = if key_transparent(key) { u32::MAX } else { 0 };
+        by_depth.clear();
+        by_depth.extend(run.iter().enumerate().map(|(rank, &i)| {
+            let depth = spheres[i as usize].center.distance_squared(eye);
+            let depth = depth.to_bits() ^ flip;
+            ((u64::from(depth) << 32) | rank as u64, i)
+        }));
+        by_depth.sort_unstable_by_key(|&(k, _)| k);
+        for (slot, &(_, i)) in run.iter_mut().zip(&by_depth) {
+            *slot = i;
         }
         start = end;
     }
@@ -311,53 +319,51 @@ impl Renderer3d {
         }
         out
     }
+}
 
-    /// Phase 92 : niveau de détail de chaque instance de `list` dans une vue ; réordonne
-    /// `list` pour que, dans chaque suite de même clé, les niveaux se suivent.
-    pub(super) fn view_lods(
-        &self,
-        order: &[&ModelInstance],
-        keys: &[u128],
-        spheres: &[Sphere],
-        metric: LodMetric,
-        list: &mut [u32],
-    ) -> Vec<u8> {
-        if matches!(metric, LodMetric::Full) {
-            return vec![0; list.len()];
-        }
-        let pick = |i: u32| {
-            self.models
-                .get(order[i as usize].model.0 as usize)
-                .map_or(0, |m| metric.pick(m, &spheres[i as usize]))
-        };
-        let mut lods: Vec<u8> = list.iter().map(|&i| pick(i)).collect();
-        if lods.iter().all(|&l| l == 0) {
-            return lods;
-        }
-        let mut start = 0;
-        let mut pairs: Vec<(u8, u32)> = Vec::new();
-        while start < list.len() {
-            let key = keys[list[start] as usize];
-            let mut end = start + 1;
-            while end < list.len() && keys[list[end] as usize] == key {
-                end += 1;
-            }
-            if lods[start..end].iter().any(|&l| l != lods[start]) {
-                pairs.clear();
-                pairs.extend(
-                    lods[start..end]
-                        .iter()
-                        .copied()
-                        .zip(list[start..end].iter().copied()),
-                );
-                pairs.sort_by_key(|&(l, _)| l);
-                for (k, (l, i)) in pairs.iter().enumerate() {
-                    lods[start + k] = *l;
-                    list[start + k] = *i;
-                }
-            }
-            start = end;
-        }
-        lods
+/// Phase 92 : niveau de détail de chaque instance de `list` dans une vue ; réordonne
+/// `list` pour que, dans chaque suite de même clé, les niveaux se suivent.
+pub(super) fn view_lods(
+    models: &[GpuModel],
+    (order, keys, spheres): (&[&ModelInstance], &[u128], &[Sphere]),
+    metric: LodMetric,
+    list: &mut [u32],
+) -> Vec<u8> {
+    if matches!(metric, LodMetric::Full) {
+        return vec![0; list.len()];
     }
+    let pick = |i: u32| {
+        models
+            .get(order[i as usize].model.0 as usize)
+            .map_or(0, |m| metric.pick(m, &spheres[i as usize]))
+    };
+    let mut lods: Vec<u8> = list.iter().map(|&i| pick(i)).collect();
+    if lods.iter().all(|&l| l == 0) {
+        return lods;
+    }
+    let mut start = 0;
+    let mut pairs: Vec<(u8, u32)> = Vec::new();
+    while start < list.len() {
+        let key = keys[list[start] as usize];
+        let mut end = start + 1;
+        while end < list.len() && keys[list[end] as usize] == key {
+            end += 1;
+        }
+        if lods[start..end].iter().any(|&l| l != lods[start]) {
+            pairs.clear();
+            pairs.extend(
+                lods[start..end]
+                    .iter()
+                    .copied()
+                    .zip(list[start..end].iter().copied()),
+            );
+            pairs.sort_by_key(|&(l, _)| l);
+            for (k, (l, i)) in pairs.iter().enumerate() {
+                lods[start + k] = *l;
+                list[start + k] = *i;
+            }
+        }
+        start = end;
+    }
+    lods
 }
