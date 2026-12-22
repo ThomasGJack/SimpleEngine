@@ -447,6 +447,11 @@ impl App {
                     "Le serveur ne répond pas encore, nouvel essai…".to_owned()
                 }
             }
+            SessionState::Connected if self.renderer.lacks_3d() => {
+                "Ce jeu est en 3D et ce navigateur ne sait pas l'afficher : vue simplifiée. \
+                 Ouvrir la page avec une version récente de Chrome, Edge, Firefox ou Safari."
+                    .to_owned()
+            }
             SessionState::Connected if self.played < HELP_SECONDS => {
                 "Flèches ou ZQSD pour bouger, Espace pour sauter, C pour s'accroupir. \
                  Sur un écran tactile : glisser un doigt pour marcher, toucher avec un second pour \

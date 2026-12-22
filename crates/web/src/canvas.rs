@@ -578,12 +578,23 @@ impl Renderer {
         }
     }
 
+    /// La carte est en 3D et ce navigateur ne sait pas la dessiner.
+    #[must_use]
+    pub fn lacks_3d(&self) -> bool {
+        matches!(self.three, Some(Err(_)))
+    }
+
     /// Dessine une image. `dt` : secondes depuis la précédente.
     pub fn draw(&mut self, scene: &WebScene, dt: f32) {
         self.fit_canvas();
         self.receive_assets();
         if scene.is_3d && self.three.is_none() {
-            let three = Renderer3d::new(&self.gpu, self.render_format).map_err(|e| e.to_string());
+            // WebGL2 accepte de créer le rendu 3D, puis ne dessine rien et ne signale rien.
+            let three = if self.backend == "WebGL2" {
+                Err("il demande WebGPU".to_owned())
+            } else {
+                Renderer3d::new(&self.gpu, self.render_format).map_err(|e| e.to_string())
+            };
             if let Err(e) = &three {
                 self.error(format!(
                     "rendu 3D indisponible avec {} ({e}) : repères à la place",

@@ -1892,3 +1892,16 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Parent supprimé par un autre éditeur | L'enfant reste, sans son lien | Mieux vaut un objet détaché qu'un objet perdu |
 | Protocole de collaboration | Version 3 | Nouvelle commande `restore_placement` |
 | Index des ID | Tenu à jour à chaque ID posé ou retiré, au lieu d'être refait quand un ID manque ; `EntityId` ne se modifie plus sur place | Vérifier qu'un ID est libre parcourait toute la scène, pour chaque objet recréé |
+
+## Version navigateur (chasse aux bugs) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Dessin des composants | Un paquet partagé, `se_look`, pour le PC et le navigateur | Une copie dans chaque client avait laissé lampes, feux et sons hors du navigateur |
+| Taille du téléchargement | Profil `web` (`opt-level = "s"`, LTO complète, noms retirés) : 12,1 Mo au lieu de 18,9, 4 Mo compressés | Le premier chargement décide si un joueur reste |
+| Coupure | Reprise automatique pendant 120 s, comme sur PC, en alternant WebTransport et WebSocket ; la dernière image reste affichée | Beaucoup de réseaux bloquent l'UDP, et un serveur redémarré change son certificat |
+| Jeton de la partie | Gardé dans la mémoire de l'onglet, pas du navigateur | Deux onglets sont deux joueurs |
+| 3D sans WebGPU | Vue simplifiée et message au joueur | WebGL2 n'a pas les tampons dont la 3D a besoin ; il créait le rendu puis laissait l'écran vide |
+| Sons | `AudioEmitter` par Web Audio, après le premier geste du joueur | Les navigateurs interdisent le son avant |
+| Pas encore dans le navigateur | Voix, scripts et écrans d'interface côté client, personnages composés, dessin du terrain, eau, drapeaux, panneaux, véhicules de l'atelier, bruit du vent, tir à la souris ; en 2D, grilles de tuiles, lumières et décors à défilement | Chacun demande son propre chantier ; le jeu continue sans eux |
+| Mesure à refaire | Première image d'un jeu 3D en WebGPU sur une vraie carte graphique | Le conteneur n'a pas de carte : 40 s de préparation en rendu logiciel, sans valeur pour un joueur |
