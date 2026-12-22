@@ -31,6 +31,8 @@ const SLIDE_SECS: f32 = 0.025;
 const FOLLOW: f32 = 60.0;
 /// Au plus, une source approche ou s'éloigne à cette part de la vitesse du son.
 const MAX_CLOSING: f32 = 0.95;
+/// Échantillons d'avance dont la lecture entre deux échantillons a besoin.
+const AHEAD: f32 = 2.0;
 /// Quand la tête tourne, les filtres glissent par pas de tant d'échantillons (0,3 ms).
 const TURN_STEP: usize = 16;
 /// Mémoire de l'écart entre les oreilles : 192 kHz compris.
@@ -502,8 +504,8 @@ impl VoiceEffect {
             let taps = filters.taps;
             for ear in 0..2 {
                 let (d0, d1) = (
-                    path.ears.delays[ear].min(MAX_EAR_DELAY) * lead,
-                    self.next_ears.delays[ear].min(MAX_EAR_DELAY) * lead,
+                    path.ears.delays[ear].min(MAX_EAR_DELAY) * lead + AHEAD,
+                    self.next_ears.delays[ear].min(MAX_EAR_DELAY) * lead + AHEAD,
                 );
                 let hist = taps - 1;
                 self.ear_in[..hist].copy_from_slice(&path.convolved[ear][..hist]);

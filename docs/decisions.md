@@ -994,7 +994,7 @@ donne les mêmes fichiers.
 | Sujet | Décision | Pourquoi |
 |---|---|---|
 | Niveau d'un bruit | En décibels à 1 m, moins 6 dB à chaque doublement de la distance (loi de l'inverse du carré) | Loi physique, et des valeurs que l'on trouve partout : pas 50, voix 60, cri 85, tir 140 |
-| Murs et sons | Un mur retire 30 dB ; le son peut aussi faire le tour par le chemin le plus court du navmesh, et le plus fort des deux est entendu | Une porte ouverte change ce qu'on entend, sans simuler l'onde ; la phase 129 (propagation du son) pourra remplacer cette règle |
+| Murs et sons | Un mur retire 30 dB ; le son peut aussi faire le tour par le chemin le plus court du navmesh, et le plus fort des deux est entendu | Une porte ouverte change ce qu'on entend, sans simuler l'onde ; règle remplacée par le calcul de la phase 129, le navmesh ne sert plus que si les murs ne sont pas des boîtes |
 | Source des bruits | Journal `se_command::Noises`, rempli par les pas, les chocs, les tirs, les émetteurs et `audio.play` ; consommé au tick suivant | Un seul endroit pour tous les systèmes, sans dépendance du son vers l'IA ; rejoué à l'identique (phase 111) |
 | Pas | Ceux de l'animation s'il y en a (événement `pas`, `step` ou `footstep` du clip), sinon déduits de la distance parcourue ; niveau selon la vitesse | Un personnage sans animation s'entend aussi, un personnage animé s'entend quand son pied touche le sol |
 | Vue | Portée, angle, et trois rayons (tête, torse, jambes) vers tout collider solide ; la certitude monte plus lentement de loin ou à demi caché | Une tête qui dépasse se remarque, mais pas tout de suite ; une porte fermée cache |
@@ -1024,3 +1024,19 @@ donne les mêmes fichiers.
 | Joueur après un redémarrage | Reconnu à son nom | Il n'est pas dans l'instantané et revient avec un autre numéro |
 | Dépendance | `se_gameplay` dépend de `se_brain` et de `se_physics` | Les souvenirs alimentent les dialogues et la ville a des murs ; aucune dépendance externe de plus |
 | Limites connues | Le découpage d'une carte en tuiles (`WorldId`) ne garde pas encore ces liens ; une ville vivante se met dans une scène entière | Hors du sujet de la phase, à traiter avec le monde ouvert |
+
+## Son en relief (phase 129) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Filtres d'oreille | Mesures KEMAR du MIT (Gardner et Martin, 1994), 710 directions, réduites à 100 Ko et comprises dans le moteur ; auteurs cités dans `crates/audio/data/LISEZMOI.md` | Référence publique, libre d'usage si les auteurs sont cités |
+| Moteur binaural | Maison, en Rust : retard entre les oreilles, puis filtres à phase minimale | Une bibliothèque C++ (Steam Audio) sortirait de la règle « tout en Rust » |
+| Accentuation des filtres | Aucune : amplifier les écarts du spectre selon la direction aide à distinguer devant et derrière, mais la méthode de Brungart et Romigh est brevetée (US 8,428,269 et 9,173,032) | Ne pas exposer les jeux des créateurs à un brevet |
+| Devant et derrière | Le critère est mesuré avec un modèle d'auditeur qui tourne la tête de 10° (93 %) ; tête immobile il tombe à 73 % | Avec une tête qui n'est pas la sienne, la confusion devant/derrière est connue ; tourner la vue la lève, et un joueur tourne la vue |
+| Casque ou enceintes | Automatique : enceintes si le nom du périphérique le dit (HDMI, écran, barre de son), casque sinon ; réglable par `audio.set_listening` et `set_audio_listening` | Windows nomme « Haut-parleurs » la prise casque de la plupart des PC |
+| Murs | Les `AudioOccluder` et les colliders fixes en boîte d'au moins 1 m sur deux côtés ; loi de masse et absorption par bande depuis les matériaux réels (phase 152), 30 dB sans matière connue | Aucun réglage pour un débutant ; une chaise ne cache pas le son |
+| Passage du son | Plus court chemin par les arêtes des murs. Dehors, perte d'un écran (ISO 9613-2). Sous un plafond, au plus 3 dB par coin (coude de gaine non traité, ASHRAE) | Dedans, les parois renvoient le son dans l'ombre du mur : la formule du plein air étoufferait trop une porte ouverte |
+| Pièce | 128 rayons, 12 rebonds, formule d'Eyring et absorption de l'air par bande, dès que l'auditeur a bougé. Une `ReverbZone` avec un préréglage garde la priorité ; `auto` ou aucune zone : calcul | Même durée que Sabine sur une salle simple, juste aussi quand les murs absorbent beaucoup |
+| Porte | 12 kg/m² (porte intérieure alvéolaire) et 2 mm de jour dessous, réglable par `gap` | Une porte en chêne massif laisserait surtout passer le son par le jour, donc toutes les bandes pareil |
+| Coût | Premiers échos pour les 4 sources les plus proches ; 48 voix réelles au plus | 4,0 ms de calcul par image de 16,7 ms sur le conteneur de test, sous le quart du temps réel |
+| Ouïe des PNJ | Même calcul que pour le joueur, sur les mêmes murs | Un garde n'entend pas ce que le joueur, à sa place, n'entendrait pas |

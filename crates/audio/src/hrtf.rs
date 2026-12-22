@@ -400,9 +400,7 @@ mod tests {
         assert!(read_table(&DATA[..DATA.len() - 1]).is_none());
         for (_, row) in &t.rows {
             for e in row {
-                // Trois échantillons au moins : la lecture entre deux échantillons en demande deux
-                // d'avance.
-                assert!((70e-6..MAX_EAR_DELAY).contains(&e.delay), "{}", e.delay);
+                assert!((0.0..MAX_EAR_DELAY).contains(&e.delay), "{}", e.delay);
             }
         }
     }

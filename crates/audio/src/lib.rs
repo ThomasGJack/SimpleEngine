@@ -79,9 +79,9 @@ pub use output::{
     SimulatedOutput,
 };
 pub use relief::{
-    DoorCheck, LocalizationCheck, MotionCheck, PositionCue, ReliefCheck, RoomCheck, check_door,
-    check_localization, check_motion, check_position_cues, check_relief, check_room, render_ears,
-    write_blind_test, write_wav,
+    BlindSound, DoorCheck, LocalizationCheck, MotionCheck, PositionCue, ReliefCheck, RoomCheck,
+    check_door, check_localization, check_motion, check_position_cues, check_relief, check_room,
+    render_ears, write_blind_test, write_wav,
 };
 pub use room::RoomSound;
 pub use settings::{AUDIO_SETTINGS_VERSION, AudioSettings};
