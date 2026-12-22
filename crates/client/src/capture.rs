@@ -13,7 +13,8 @@ use se_render2d::Renderer2d;
 
 /// Rend la scène dans une image, avec son propre contexte GPU (indépendant de la fenêtre).
 pub struct Capturer {
-    renderer: Option<(u32, u32, OffscreenRenderer)>,
+    // En boîte : le moteur 3D pèse lourd sur la pile de ce qui contient le `Capturer`.
+    renderer: Option<(u32, u32, Box<OffscreenRenderer>)>,
     textures: SceneTextures,
     models: SceneModels,
     /// Phase 25 : rendu 2D éclairé (créé à la première scène 2D avancée).
@@ -138,7 +139,7 @@ impl Capturer {
             let mut renderer = OffscreenRenderer::new(size.0, size.1)
                 .map_err(|e| format!("capture impossible : {e}"))?;
             renderer.sprites_mut().set_default_filter(self.filter);
-            self.renderer = Some((size.0, size.1, renderer));
+            self.renderer = Some((size.0, size.1, Box::new(renderer)));
             // Nouveau contexte GPU : les textures doivent être rechargées.
             self.textures = SceneTextures::new(self.asset_root.clone());
             self.models.gpu_lost();

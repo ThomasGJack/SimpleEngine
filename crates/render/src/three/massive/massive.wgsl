@@ -13,13 +13,41 @@ const PI: f32 = 3.14159265;
 const PAGE_SIZE: u32 = 1024u;
 
 struct Instance {
-    position: vec3<f32>,
+    // Pas de vec3 : 20 octets par occurrence au lieu de 32.
+    x: f32,
+    y: f32,
+    z: f32,
     // 16 bits de poids fort : échelle × 4096 ; 16 bits de poids faible : rotation (0..TAU).
     packed: u32,
+    // 20 bits de poids fort : aspect ; 12 bits de poids faible : fragilité (phase 162).
+    look: u32,
 };
 
-fn inst_scale(i: Instance) -> f32 {
-    return f32(i.packed >> 16u) / 4096.0;
+// Aspect commun à un groupe d'occurrences (phase 162) : plantes de même âge.
+struct Look {
+    // x : part présente, y : échelle, z : part de feuilles, w : 1 = plante vivante, 0 = décor.
+    life: vec4<f32>,
+    // rgb : couleur des feuilles qui jaunissent ; w : jaunissement.
+    turn: vec4<f32>,
+    // x : fleurs, y : fruits, z : part encore tendre (vert clair), w : libre.
+    yield_: vec4<f32>,
+};
+
+fn inst_position(i: Instance) -> vec3<f32> {
+    return vec3<f32>(i.x, i.y, i.z);
+}
+
+fn inst_rank(i: Instance) -> f32 {
+    return f32(i.look & 0xfffu) / 4095.0;
+}
+
+// Échelle d'une occurrence dans son groupe : celle qui meurt rapetisse avant de disparaître.
+fn inst_scale(i: Instance, look: Look) -> f32 {
+    let own = f32(i.packed >> 16u) / 4096.0 * look.life.y;
+    if look.life.x >= 1.0 {
+        return own;
+    }
+    return own * smoothstep(0.0, 0.03, look.life.x - inst_rank(i));
 }
 
 fn inst_yaw(i: Instance) -> f32 {
@@ -79,6 +107,7 @@ struct DrawArgs {
 @group(0) @binding(2) var<storage, read> pages: array<u32>;
 @group(0) @binding(3) var<storage, read_write> visible_out: array<u32>;
 @group(0) @binding(4) var<storage, read_write> args: array<DrawArgs, 3>;
+@group(0) @binding(5) var<storage, read> cull_looks: array<Look>;
 
 @compute @workgroup_size(256)
 fn cull_main(
@@ -95,11 +124,15 @@ fn cull_main(
     }
     let inst = cull_instances[i];
     let near_cutoff = bitcast<f32>(cull.info.z);
-    if near_cutoff > 0.0 && distance(inst.position, cull.camera.xyz) < near_cutoff {
+    let foot = inst_position(inst);
+    if near_cutoff > 0.0 && distance(foot, cull.camera.xyz) < near_cutoff {
         return;
     }
-    let scale = inst_scale(inst);
-    let center = inst.position + rotate_y(cull.center.xyz, inst_yaw(inst)) * scale;
+    let scale = inst_scale(inst, cull_looks[inst.look >> 12u]);
+    if scale < 0.002 {
+        return;
+    }
+    let center = foot + rotate_y(cull.center.xyz, inst_yaw(inst)) * scale;
     let radius = cull.lod.w * scale;
     for (var p = 0; p < 6; p++) {
         let plane = cull.planes[p];
@@ -152,18 +185,73 @@ struct Field {
 @group(1) @binding(0) var<storage, read> instances: array<Instance>;
 @group(1) @binding(1) var<storage, read> visible: array<u32>;
 @group(1) @binding(2) var<uniform> field: Field;
+@group(1) @binding(3) var<storage, read> looks: array<Look>;
 @group(2) @binding(0) var atlas_color: texture_2d<f32>;
 @group(2) @binding(1) var atlas_normal: texture_2d<f32>;
 @group(2) @binding(2) var atlas_sampler: sampler;
 
 // Saison (feuillage seulement : couleurs où le vert domine) et neige sur le dessus.
-fn nature_albedo(albedo: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+fn nature_albedo(albedo: vec3<f32>, n: vec3<f32>, plant: bool) -> vec3<f32> {
     var c = albedo;
-    if c.g > c.r && c.g > c.b {
+    if !plant && c.g > c.r && c.g > c.b {
         c = clamp(c * scene.tint.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
     }
     let snow = scene.nature.w * smoothstep(0.25, 0.8, n.y);
     return mix(c, vec3<f32>(0.92, 0.94, 0.97), snow);
+}
+
+// Partie d'une plante, écrite dans l'opacité de sa couleur : bois, feuilles, fleurs, fruits.
+const LEAF: f32 = 0.8;
+const BLOOM: f32 = 0.7;
+const FRUIT: f32 = 0.6;
+
+struct Life {
+    // Nombre au hasard propre à cette feuille ou à cette fleur.
+    grain: f32,
+    // Fragilité de la plante : décale un peu son calendrier.
+    rank: f32,
+    // Numéro de l'aspect.
+    look: u32,
+};
+
+// Hachage d'un point du modèle, par petites cases : une feuille tombe d'un bloc.
+fn grain_at(p: vec3<f32>, rank: f32) -> f32 {
+    let c = vec3<i32>(floor(p * 9.0));
+    let h = u32(c.x) * 73856093u ^ u32(c.y) * 19349663u ^ u32(c.z) * 83492791u;
+    return fract(hash_u32(h) + rank * 7.31);
+}
+
+// Part de 0 à 1 vue par cette plante : les unes sont en avance, les autres en retard, et tout
+// le monde est à 0 ou à 1 aux deux bouts.
+fn staggered(share: f32, rank: f32) -> f32 {
+    return clamp(share * 1.3 - rank * 0.3, 0.0, 1.0);
+}
+
+// Couleur (rgb) et présence (w > 0) d'une partie de plante.
+fn plant_part(color: vec4<f32>, life: Life) -> vec4<f32> {
+    let look = looks[life.look];
+    let part = color.a;
+    if look.life.w < 0.5 || part > 0.9 {
+        return vec4<f32>(color.rgb, 1.0);
+    }
+    if part > 0.75 {
+        if life.grain >= look.life.z {
+            return vec4<f32>(0.0);
+        }
+        // Les feuilles tendres sont plus claires, les vieilles jaunissent une à une.
+        var c = mix(color.rgb, color.rgb * vec3<f32>(1.45, 1.3, 0.75), look.yield_.z);
+        let turn = clamp(staggered(look.turn.w, life.rank) * 1.7 - life.grain * 0.7, 0.0, 1.0);
+        let warm = look.turn.rgb * (0.65 + 0.7 * fract(life.grain * 13.7));
+        c = mix(c, warm, turn);
+        return vec4<f32>(c, 1.0);
+    }
+    if part > 0.65 {
+        return vec4<f32>(color.rgb, select(0.0, 1.0, life.grain < look.yield_.x));
+    }
+    // Vert d'abord, puis à sa couleur en mûrissant.
+    let ripe = smoothstep(0.55, 1.0, look.yield_.y);
+    let c = mix(vec3<f32>(0.16, 0.30, 0.06), color.rgb, ripe);
+    return vec4<f32>(c, select(0.0, 1.0, life.grain < look.yield_.y * 2.5));
 }
 
 // Balancement dû au vent, croissant avec la hauteur (le pied ne bouge pas).
@@ -184,15 +272,19 @@ struct SurfaceOut {
     @location(3) specular: vec4<f32>,
 };
 
-fn shade(albedo_in: vec3<f32>, n: vec3<f32>) -> SurfaceOut {
-    let albedo = nature_albedo(albedo_in, n);
+// `at` : point éclairé.
+// `plant` : 0 pour un décor (teinte de saison par la couleur), 1 pour le bois d'une plante
+// vivante, 2 pour ses feuilles.
+fn shade(albedo_in: vec3<f32>, n: vec3<f32>, at: vec3<f32>, plant: u32) -> SurfaceOut {
+    let albedo = nature_albedo(wet_surface(at, n, albedo_in, 0.9, 0.0).base, n, plant > 0u);
     let l = normalize(-scene.light_dir.xyz);
     let n_dot_l = dot(n, l);
     // Feuillage : un peu de lumière traverse les feuilles (même règle que Maille Sylve, pour
     // que la frontière vraie géométrie / imposteurs ne se voie pas).
-    let foliage = select(0.0, 0.35, albedo.g > albedo.r && albedo.g > albedo.b);
+    let green = albedo.g > albedo.r && albedo.g > albedo.b;
+    let foliage = select(0.0, 0.35, plant == 2u || (plant == 0u && green));
     let wrap = max(n_dot_l, 0.0) + foliage * max(-n_dot_l, 0.0);
-    let direct = albedo / PI * scene.light_color.rgb * wrap;
+    let direct = albedo / PI * scene.light_color.rgb * wrap * cloud_shadow(at);
     let ambient = scene.ambient.rgb * (0.75 + 0.25 * n.y) * albedo;
     // Couleur linéaire HDR : le tone mapping est fait par le post-traitement (phase 19).
     return SurfaceOut(vec4<f32>(direct + ambient, 1.0), vec4<f32>(n, 1.0), vec4<f32>(ambient, 0.0), vec4<f32>(0.0));
@@ -208,18 +300,27 @@ struct MeshOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) normal: vec3<f32>,
     @location(1) color: vec4<f32>,
+    @location(2) world: vec3<f32>,
+    @location(3) local: vec3<f32>,
+    @location(4) @interpolate(flat) rank: f32,
+    @location(5) @interpolate(flat) look: u32,
 };
 
 @vertex
 fn vs_mesh(in: MeshIn, @builtin(instance_index) ii: u32) -> MeshOut {
     let inst = instances[visible[field.info.x + ii]];
     let yaw = inst_yaw(inst);
-    let local = rotate_y(in.position, yaw) * inst_scale(inst);
-    let world = inst.position + local + wind_offset(inst.position, max(local.y, 0.0));
+    let local = rotate_y(in.position, yaw) * inst_scale(inst, looks[inst.look >> 12u]);
+    let foot = inst_position(inst);
+    let world = foot + local + wind_offset(foot, max(local.y, 0.0));
     var out: MeshOut;
     out.clip = scene.view_proj * vec4<f32>(world, 1.0);
     out.normal = rotate_y(in.normal, yaw);
     out.color = in.color;
+    out.world = world;
+    out.local = in.position;
+    out.rank = inst_rank(inst);
+    out.look = inst.look >> 12u;
     return out;
 }
 
@@ -229,7 +330,12 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> SurfaceOut {
     if !front {
         n = -n;
     }
-    return shade(in.color.rgb, n);
+    let part = plant_part(in.color, Life(grain_at(in.local, in.rank), in.rank, in.look));
+    if part.w <= 0.0 {
+        discard;
+    }
+    let kind = select(0u, select(1u, 2u, in.color.a < 0.9), looks[in.look].life.w > 0.5);
+    return shade(part.rgb, n, in.world, kind);
 }
 
 struct ImpostorOut {
@@ -237,18 +343,22 @@ struct ImpostorOut {
     @location(0) uv: vec2<f32>,
     @location(1) @interpolate(flat) right: vec3<f32>,
     @location(2) @interpolate(flat) to_cam: vec3<f32>,
+    @location(3) world: vec3<f32>,
+    @location(4) @interpolate(flat) rank: f32,
+    @location(5) @interpolate(flat) look: u32,
 };
 
 @vertex
 fn vs_impostor(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> ImpostorOut {
     let inst = instances[visible[field.info.x + ii]];
     let yaw = inst_yaw(inst);
-    let base_axis = inst.position
-        + rotate_y(vec3<f32>(field.axis.x, 0.0, field.axis.z), yaw) * inst_scale(inst);
+    let foot = inst_position(inst);
+    let own = inst_scale(inst, looks[inst.look >> 12u]);
+    let base_axis = foot + rotate_y(vec3<f32>(field.axis.x, 0.0, field.axis.z), yaw) * own;
     // Compense l'éclaircissement : moins d'imposteurs, mais plus larges.
     let keep = thin_keep(distance(base_axis, scene.camera_pos.xyz), field.extent.w);
-    let scale = inst_scale(inst) * min(inverseSqrt(keep), 2.2);
-    let axis = inst.position + rotate_y(vec3<f32>(field.axis.x, 0.0, field.axis.z), yaw) * scale;
+    let scale = own * min(inverseSqrt(keep), 2.2);
+    let axis = foot + rotate_y(vec3<f32>(field.axis.x, 0.0, field.axis.z), yaw) * scale;
     var to_cam = scene.camera_pos.xyz - axis;
     to_cam.y = 0.0;
     if dot(to_cam, to_cam) < 1e-6 {
@@ -261,7 +371,7 @@ fn vs_impostor(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32)
     let height = mix(field.extent.y, field.extent.z, v);
     var world = axis + right * (u * 2.0 - 1.0) * field.extent.x * scale
         + vec3<f32>(0.0, height * scale, 0.0);
-    world += wind_offset(inst.position, max(height * scale, 0.0));
+    world += wind_offset(foot, max(height * scale, 0.0));
 
     // Angle pré-rendu le plus proche de la direction de vue, dans le repère du modèle.
     let local = rotate_y(to_cam, -yaw);
@@ -271,19 +381,40 @@ fn vs_impostor(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32)
 
     var out: ImpostorOut;
     out.clip = scene.view_proj * vec4<f32>(world, 1.0);
-    out.uv = vec2<f32>((f32(tile) + u) / tiles, 1.0 - v);
+    // Moitié haute de l'atlas : la plante entière ; moitié basse : son bois seul.
+    out.uv = vec2<f32>((f32(tile) + u) / tiles, (1.0 - v) * 0.5);
     out.right = right;
     out.to_cam = to_cam;
+    out.world = world;
+    out.rank = inst_rank(inst);
+    out.look = inst.look >> 12u;
     return out;
 }
 
 @fragment
 fn fs_impostor(in: ImpostorOut) -> SurfaceOut {
-    let albedo = textureSample(atlas_color, atlas_sampler, in.uv);
-    if albedo.a < 0.5 {
+    var albedo = textureSample(atlas_color, atlas_sampler, in.uv);
+    let below = in.uv + vec2<f32>(0.0, 0.5);
+    let bare = textureSample(atlas_color, atlas_sampler, below);
+    var t = textureSample(atlas_normal, atlas_sampler, in.uv).xyz * 2.0 - 1.0;
+    let t_bare = textureSample(atlas_normal, atlas_sampler, below).xyz * 2.0 - 1.0;
+    if albedo.a < 0.4 {
         discard;
     }
-    let t = textureSample(atlas_normal, atlas_sampler, in.uv).xyz * 2.0 - 1.0;
+    let living = looks[in.look].life.w > 0.5;
+    let grain = grain_at(vec3<f32>(in.uv * vec2<f32>(28.0, 7.0), 0.0), in.rank);
+    let part = plant_part(albedo, Life(grain, in.rank, in.look));
+    var kind = select(0u, select(1u, 2u, albedo.a < 0.9), living);
+    var color = part.rgb;
+    if part.w <= 0.0 {
+        // Feuille tombée ou fleur fanée : on voit la branche derrière.
+        if bare.a < 0.4 {
+            discard;
+        }
+        color = bare.rgb;
+        t = t_bare;
+        kind = 1u;
+    }
     let n = normalize(in.right * t.x + vec3<f32>(0.0, 1.0, 0.0) * t.y + in.to_cam * t.z);
-    return shade(albedo.rgb, n);
+    return shade(color, n, in.world, kind);
 }

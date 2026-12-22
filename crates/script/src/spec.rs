@@ -1256,6 +1256,15 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "lives",
         "Vies des habitants : logement, travail, souvenirs, rumeurs, alertes",
     ),
+    (
+        "season",
+        "Saisons : date, climat, prévisions, neige et glace",
+    ),
+    (
+        "plants",
+        "Plantes vivantes : forêts, champs, arrosage, récolte, coupe",
+    ),
+    ("animals", "Troupeaux et animaux sauvages"),
     ("mmo", "Classes et combat de groupe"),
     ("party", "Groupes"),
     ("dungeon", "Donjons"),
