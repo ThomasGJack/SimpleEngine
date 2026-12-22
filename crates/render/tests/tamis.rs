@@ -7,8 +7,8 @@
 
 use glam::{Mat4, Quat, Vec3};
 use se_render::{
-    Camera3d, Frame3d, ImageData, MaterialOverride, ModelData, ModelInstance, OffscreenRenderer,
-    PostSettings, Quality,
+    Camera3d, Frame3d, ImageData, MaterialOverride, ModelData, ModelInstance, NprStyle,
+    OffscreenRenderer, PostSettings, Quality, SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask,
 };
 
 fn renderer() -> Option<OffscreenRenderer> {
@@ -321,4 +321,54 @@ fn lods_and_hlod_keep_the_image_and_lighten_the_scene() {
     .unwrap();
     let after = r.renderer_3d().unwrap().profile().clone();
     assert!(after.hlod_merged < p.hlod_merged, "{}", after.summary());
+}
+
+/// Phases 74 et 76 : un objet à couches ou stylisé n'est jamais fusionné dans un HLOD, qui ne
+/// garde qu'une couleur par objet.
+#[test]
+fn layered_and_styled_objects_stay_out_of_the_hlod() {
+    let Some(mut r) = renderer() else { return };
+    let cube = r.load_model(&ModelData::cube(2.0, [0.8; 4])).unwrap();
+    let place = |x: f32, material: Option<MaterialOverride>| {
+        let mut i = ModelInstance::new(cube, Mat4::from_translation(Vec3::new(x, 1.0, 0.0)));
+        i.material = material;
+        i
+    };
+    let mut layered = MaterialOverride::default();
+    layered.layers[0] = Some(SurfaceLayer {
+        kind: SurfaceLayerKind::Rust,
+        color: [0.4, 0.15, 0.05],
+        amount: 1.0,
+        mask: SurfaceLayerMask::Bottom,
+        scale: 0.5,
+        softness: 0.2,
+    });
+    let styled = MaterialOverride {
+        npr: NprStyle::Ink,
+        ..MaterialOverride::default()
+    };
+    let mut merged = |special: Option<MaterialOverride>| {
+        // Un seul carré, au-delà de la distance de fusion : 8 objets simples et 4 objets testés.
+        let instances: Vec<ModelInstance> = (0..12)
+            .map(|k| place(200.0 + k as f32 * 4.0, if k < 4 { special } else { None }))
+            .collect();
+        let mut post = PostSettings::preset(Quality::Low);
+        post.culling.hlod_distance = 100.0;
+        let camera = Camera3d {
+            far: 500.0,
+            ..Camera3d::look_at(Vec3::new(0.0, 10.0, 0.0), Vec3::new(220.0, 0.0, 0.0))
+        };
+        for _ in 0..20 {
+            r.render_3d(&Frame3d {
+                post: post.clone(),
+                ..Frame3d::new(camera, &instances)
+            })
+            .unwrap();
+        }
+        r.renderer_3d().unwrap().profile().hlod_merged
+    };
+    assert_eq!(merged(None), 12);
+    assert_eq!(merged(Some(MaterialOverride::default())), 12);
+    assert_eq!(merged(Some(layered)), 8);
+    assert_eq!(merged(Some(styled)), 8);
 }
