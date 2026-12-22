@@ -12,7 +12,7 @@ use bevy_ecs::world::World;
 use glam::{Quat, Vec3};
 use se_ecs::{
     EffectPreview, EffectStart, Heat, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,
-    Transform3d,
+    Transform3d, WildfireView,
 };
 pub(crate) use se_look::volume_system;
 use se_physics::{Collider3d, ColliderShape3d};
@@ -62,10 +62,14 @@ struct ShownFires(se_look::HeatFires);
 /// Flammes, fumée et vapeur des objets chauds de la scène (phase 154).
 pub(crate) fn heat_volumes(world: &mut World, wind: Vec3, time: f32) -> Vec<VolumeSystem> {
     let mut query = world.query_filtered::<(Entity, &Heat, &Transform3d), Without<SmokeFire>>();
-    let hearths: Vec<se_look::Hearth> = query
+    let mut hearths: Vec<se_look::Hearth> = query
         .iter(world)
         .filter_map(|(entity, heat, t)| se_look::Hearth::of(entity.to_bits(), heat, t))
         .collect();
+    let mut plants = world.query::<(Entity, &WildfireView)>();
+    for (entity, view) in plants.iter(world) {
+        hearths.extend(se_look::Hearth::of_plants(entity.to_bits(), &view.fires));
+    }
     let shown = world.remove_resource::<ShownFires>();
     if hearths.is_empty() && shown.is_none() {
         return Vec::new();

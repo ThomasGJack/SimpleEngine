@@ -221,6 +221,9 @@ pub struct CarSpec {
     /// Modèle `.glb` du projet, à la place de la carrosserie du moteur.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// Bruit du moteur ; absent : celui du style.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine_sound: Option<se_audio::EngineSound>,
 }
 
 impl Default for CarSpec {
@@ -233,6 +236,7 @@ impl Default for CarSpec {
             suspension: Suspension::default(),
             max_speed_kmh: None,
             model: None,
+            engine_sound: None,
         }
     }
 }
