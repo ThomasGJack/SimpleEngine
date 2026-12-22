@@ -22,7 +22,9 @@ use bevy_ecs::world::{Mut, World};
 use glam::{DVec3, Mat4};
 use se_command::{EntityId, Noise, Noises, Signal, Signals};
 use se_core::{Engine, FixedStep, SimLod, Tick};
-use se_ecs::{Animator, ComponentRegistry, EcsError, Model3d, MoveLock, Transform3d};
+use se_ecs::{
+    Animator, ComponentRegistry, EcsError, Model3d, MoveLock, Sitting, Thrown, Transform3d,
+};
 use se_physics::{Physics3d, Physics3dConfig, add_physics3d_systems, ground_height_3d};
 
 use crate::action::{self, AnimEvent, AnimEvents, Place, RootMotionRule, Span};
@@ -39,6 +41,7 @@ use crate::gale;
 use crate::graph::AnimGraph;
 use crate::interaction::{Interaction, step_interactions, sync_interaction_clock};
 use crate::ragdoll::{self, Ragdoll};
+use crate::sitting::apply_sitting;
 use crate::skeleton::AnimationClip;
 
 /// Réglages de l'animation (ressource ECS).
@@ -173,9 +176,35 @@ pub fn anim_step(world: &mut World) {
         step_interactions(world, tick, 1.0 / dt);
         step_allure(world, tick, dt);
     }
+    if authority {
+        throw_bodies(world);
+    }
     // État à la fin de ce tick = tick réseau `tick + 1` (celui des instantanés).
     #[allow(clippy::cast_precision_loss)]
     step_world(world, dt, authority, Some((tick + 1) as f64));
+}
+
+/// Un corps lancé par un choc ([`Thrown`]) tombe par la physique : il reçoit un ragdoll actif
+/// s'il n'en a pas.
+fn throw_bodies(world: &mut World) {
+    let mut query = world.query::<(Entity, &Thrown, Option<&ActiveRagdoll>)>();
+    let mut thrown: Vec<(Entity, ActiveRagdoll)> = query
+        .iter(world)
+        .map(|(e, thrown, rag)| {
+            let mut rag = rag.cloned().unwrap_or_default();
+            rag.push = thrown.0.to_array();
+            rag.push_bone.clear();
+            (e, rag)
+        })
+        .collect();
+    thrown.sort_unstable_by_key(|(e, _)| *e);
+    for (entity, rag) in thrown {
+        let mut entity = world.entity_mut(entity);
+        entity.remove::<Thrown>();
+        if entity.contains::<Model3d>() {
+            entity.insert(rag);
+        }
+    }
 }
 
 /// Côté client réseau (monde miroir, sans pas fixe) : temps des interactions d'après le tick
@@ -925,13 +954,19 @@ fn step_active_ragdolls(world: &mut World, entities: &[Entity], dt: f32) {
                 return None;
             }
             let skeleton = assets.skeleton(&model.model).ok()?;
-            let pose = base_pose(assets, &model.model, &skeleton, &entity, 0.0);
+            let mut pose = base_pose(assets, &model.model, &skeleton, &entity, 0.0);
             let transform = entity.get::<Transform3d>().copied().unwrap_or_default();
             let mut rag = rag.clone();
             rag.follow(transform.position());
             let root = transform.seen_from(rag.origin).matrix();
+            let sitting = entity.get::<Sitting>();
+            if let Some(sitting) = sitting {
+                apply_sitting(sitting, &skeleton, &mut pose, (rag.origin, root), 0.0);
+            }
             let mut targets = pose.globals(&skeleton, root);
-            gale::lean_pose(shared, e, (&root, rag.origin), &mut targets);
+            if sitting.is_none() {
+                gale::lean_pose(shared, e, (&root, rag.origin), &mut targets);
+            }
             let air = gale::air_around(shared, transform.translation);
             Some((e, rag, skeleton, targets, (root, air)))
         });
