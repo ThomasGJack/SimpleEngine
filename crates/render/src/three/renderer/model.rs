@@ -939,7 +939,8 @@ impl Renderer3d {
 
     /// Comme [`Self::load_dynamic_model`], avec les matériaux et les textures du modèle
     /// dynamique `like`, sans les renvoyer : les pièces d'une voiture abîmée. `model` a les
-    /// mêmes matériaux, dans le même ordre, et aucune image.
+    /// mêmes matériaux, dans le même ordre ; ses images ne servent qu'aux couleurs moyennes
+    /// des reflets.
     ///
     /// # Errors
     /// Voir [`Self::load_model`] ; `like` inconnu.

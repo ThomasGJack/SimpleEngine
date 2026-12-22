@@ -10,6 +10,19 @@ const SHADOW_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
     clamp: 0.0,
 };
 
+/// Liaisons du groupe 1 : la matière et ses quatre images.
+pub(super) fn material_entries() -> [wgpu::BindGroupLayoutEntry; 6] {
+    [
+        uniform_entry(0, wgpu::ShaderStages::FRAGMENT),
+        material_map_entry(1),
+        sampler_entry(2, wgpu::SamplerBindingType::Filtering),
+        // Relief, surface (occlusion, rugosité, métal) et émission des modèles glTF.
+        material_map_entry(3),
+        material_map_entry(4),
+        material_map_entry(5),
+    ]
+}
+
 fn material_map_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     texture_entry(
         binding,
@@ -46,29 +59,7 @@ impl Renderer3d {
         });
         let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.material_layout"),
-            entries: &[
-                uniform_entry(0, wgpu::ShaderStages::FRAGMENT),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                // Relief, surface (occlusion, rugosité, métal) et émission des modèles glTF.
-                material_map_entry(3),
-                material_map_entry(4),
-                material_map_entry(5),
-            ],
+            entries: &material_entries(),
         });
         let morph_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.morph_layout"),
@@ -927,5 +918,31 @@ impl Renderer3d {
                 | wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Un téléphone ou un navigateur ne lit que 16 textures par pixel. Au-delà, le pipeline du
+    /// verre est refusé et l'image n'est plus dessinée.
+    #[test]
+    fn glass_reads_sixteen_textures_at_most() {
+        let limit = wgpu::Limits::downlevel_defaults().max_sampled_textures_per_shader_stage;
+        let glass = crate::three::vitrail::glass_entries();
+        let read = scene_entries()
+            .iter()
+            .chain(&material_entries())
+            .chain(&glass)
+            .filter(|e| {
+                e.visibility.contains(wgpu::ShaderStages::FRAGMENT)
+                    && matches!(e.ty, wgpu::BindingType::Texture { .. })
+            })
+            .count();
+        assert!(
+            read <= limit as usize,
+            "{read} textures lues par le verre pour {limit} permises : en regrouper deux"
+        );
     }
 }

@@ -297,6 +297,9 @@ fn online_rules_are_read_and_changed_from_the_editor() {
     // Sans « resources/ » devant, comme sur le serveur.
     let same = text(&bench.tool("read_script", json!({ "path": "arene/server/main.luau" })));
     assert_eq!(same, source);
+    // La vérification lit les mêmes scripts, sans démarrer le serveur.
+    let checked = text(&bench.tool("check_script", json!({ "path": path })));
+    assert!(checked.contains("\"ok\": true"), "{checked}");
 
     assert!(text(&bench.tool("list_resources", json!({}))).contains("arene"));
     bench.tool(

@@ -283,7 +283,7 @@ mod tests {
 
     #[test]
     fn what_is_not_shown_is_said() {
-        let json = br#"{
+        let json = r#"{
             "asset": { "version": "2.0" },
             "extensionsUsed": ["KHR_materials_sheen", "KHR_materials_clearcoat"],
             "materials": [
@@ -301,16 +301,15 @@ mod tests {
             "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
                             "min": [0, 0, 0], "max": [0, 0, 0] }]
         }"#;
-        // Fichier .glb : le texte complété à 4 octets, puis 36 octets de positions nulles.
-        let mut text = json.to_vec();
-        text.resize(text.len().next_multiple_of(4), b' ');
+        // Fichier .glb : en-tête, texte, puis un triangle de trois points nuls.
+        let text = format!("{json:<width$}", width = json.len().next_multiple_of(4));
         let mut glb = b"glTF".to_vec();
         let total = 12 + 8 + text.len() + 8 + 36;
         for word in [2, total as u32, text.len() as u32] {
             glb.extend(word.to_le_bytes());
         }
         glb.extend(b"JSON");
-        glb.extend(text);
+        glb.extend(text.as_bytes());
         glb.extend(36_u32.to_le_bytes());
         glb.extend(b"BIN\0");
         glb.extend([0; 36]);

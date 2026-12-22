@@ -14,7 +14,8 @@ struct Scene {
     // rgb × intensité.
     light_color: vec4<f32>,
     ambient: vec4<f32>,
-    // x : 1 / taille de la carte d'ombre ; y : neige accumulée (phase 22) ; z : temps (s).
+    // x : 1 / taille de la carte d'ombre ; y : neige accumulée (phase 22) ; z : temps (s) ;
+    // w : couche de la dernière cascade du soleil.
     shadow: vec4<f32>,
 };
 

@@ -752,7 +752,7 @@ impl Renderer {
         let camera = Camera2d::new(center, VIEW_HEIGHT);
         let mut sprites = Vec::with_capacity(scene.entities.len());
         let mut ordered: Vec<_> = scene.entities.iter().collect();
-        ordered.sort_by_key(|e| e.look.sprite.as_ref().map_or(0, |s| s.layer));
+        ordered.sort_by_key(|e| e.sprite.as_ref().map_or(0, |s| s.layer));
         for e in ordered {
             let t = &e.transform;
             // Rien à montrer (caméra, zone, monde 3D sans rendu 3D : repère).
