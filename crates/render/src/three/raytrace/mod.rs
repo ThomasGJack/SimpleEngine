@@ -510,10 +510,10 @@ mod tests {
         assert_eq!((hashes[0], sides), (first[0], vec![false, true]));
         // Beaucoup à la fois : autant refaire le décor avec eux (l'arrivé d'avant attend).
         let many: Vec<_> = (0..200).map(|i| at(0, i as f32)).collect();
-        let sides = parts.split(&many).1;
+        let (before, sides) = parts.split(&many);
         assert_eq!(sides.iter().filter(|mobile| **mobile).count(), 1);
         // Un objet du décor retiré : le décor change.
         let (after, _) = parts.split(&many[1..]);
-        assert_ne!(after[0], parts.split(&many).0[0]);
+        assert_ne!(after[0], before[0]);
     }
 }
