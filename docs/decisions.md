@@ -1842,6 +1842,21 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Parties mobiles | Remorques, wagons, tourelle et bras sont dessinés par chaque programme depuis l'état du véhicule : aucune entité envoyée en plus | Un train de 20 wagons ne coûte que deux nombres par tick |
 | État du conducteur | Paquet porté de 255 à 512 octets | Remorques et bras s'y ajoutent sans être tronqués |
 | Vent | Poussée de face et de travers sur les deux-roues ; le pilote se penche contre le vent. Rien encore sur les remorques et les trains | Une rafale de travers déporte une moto bien avant un camion |
+## Lumière optimisée à fond (phase 151) — 2026-12-22
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Mesure | Banc `banc_ecart_lumiere` : écart à la référence à l'arrêt, écart à l'arrivée d'un trajet de 32 images, grain entre deux trajets, temps GPU par passe | Une caméra immobile ne montre ni traînée ni scintillement |
+| Images de référence | 4096 tirages au moins | Avec 1024, le grain de la référence cache des écarts de 0,002 |
+| Éclairage ordinaire en ultra | Coupé quand les rayons connaissent toute la scène, remis dès qu'un personnage, de l'herbe, de l'eau ou une particule apparaît | Chacun de ses pixels serait remplacé |
+| Tirages | Suite de Sobol mélangée par arbre (Owen, Burley 2020), un rang par pixel et par tirage réellement fait | Sans ce rang, un pixel éclairé une image sur deux ne verrait que la moitié des directions |
+| Cache de lumière | Table de hachage du monde (Binder 2019, Gautron 2020), lue à partir du premier rebond, sur les surfaces rugueuses non métalliques et loin du point précédent ; un chemin sur huit continue pour la tenir à jour ; un quart de la table est rangé à chaque image | Un chemin s'arrête sur une moyenne déjà connue : moins de rayons et moins de grain |
+| Pixels à tour de rôle | Un pixel n'est sauté que si sa moyenne a au moins 8 tirages et un grain relatif sous 60 % | Sauter la moitié des pixels sans condition augmentait l'écart en mouvement ; un seuil de 12 % ne saute presque rien et rendait la rue de nuit deux fois plus lente |
+| Historique en mouvement | Relu avec les poids de Catmull-Rom, borné aux quatre pixels voisins | La moyenne simple de quatre pixels floutait un peu plus ombres et reflets à chaque image |
+| Tirage des sources | Arbre de boîtes descendu selon puissance / distance² (Conty Estevez et Kulla 2018), pour les objets lumineux et, au-delà de 64, pour les lampes | Tirée au hasard parmi des centaines, une lampe est presque toujours trop loin pour compter |
+| Filtre spatial | 25 voisins aux deux premiers passages, 9 aux trois suivants ; un pixel au grain sous 2 % n'est plus lissé | Presque deux fois moins de lectures, écart à la référence inchangé |
+| Réemploi des tirages (`path_reuse`) | Écrit (réservoirs, Bitterli 2020, Ouyang 2021), mais coupé par défaut | La moyenne reste juste, mais des pixels voisins qui partagent le même point ont le même grain : le débruitage ne sait plus l'effacer. Sur RTX, écart identique et coût de −12 % à +13 % |
+| Réglages | `path_skip_covered`, `path_stratified`, `path_adaptive`, `path_cache`, `path_guided` et `path_reuse` dans `ray_tracing`, tous actifs par défaut sauf le dernier | Chaque technique se coupe seule pour mesurer son gain |
 
 ## Demandes de débutant pour les courses et les véhicules (chasse aux bugs) — 2026-12-22
 
