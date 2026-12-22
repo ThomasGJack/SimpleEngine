@@ -754,6 +754,7 @@ Tests et démo :
 
 | Fichier | Rôle |
 |---|---|
+| `crates/render/tests/ssao.rs` | Occlusion d'écran : un sol nu garde sa lumière à tous les angles, le pied d'un objet s'assombrit, en qualités moyenne, haute et ultra |
 | `crates/render/tests/lumiere.rs` | Phase 149 : énergie conservée à 1 % (mat, métal, verre), loi en 1/d² à 1 % (référence et temps réel), sphère lumineuse comparée à la formule, textures et alpha, lumière directe identique dans les deux rendus |
 | `crates/render/tests/offscreen.rs` | Rendu GPU réel hors écran : nearest ≠ linear, Y vers le haut, rotation anti-horaire, 1000 sprites, texture inconnue. Sans GPU : ignoré, sauf si `SE_REQUIRE_GPU=1` |
 | `crates/render/tests/split.rs` | Phase 131 : quatre vues identiques aux mêmes caméras rendues seules, interface par-dessus |

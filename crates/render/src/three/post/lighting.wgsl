@@ -215,8 +215,13 @@ fn fs_lighting(in: FsIn) -> @location(0) vec4<f32> {
         return base;
     }
     let z = -view_z(in.uv, depth);
-    let n_world = normalize(normal_at(in.uv).xyz);
-    if rt_flag(2u) {
+    let surface = normal_at(in.uv);
+    let n_world = normalize(surface.xyz);
+    // Liquides (liquid.wgsl) : une occlusion assombrit la lumière diffuse, pas un reflet.
+    let shaded = surface.w < 1.5;
+    if !shaded {
+        // Rien à assombrir.
+    } else if rt_flag(2u) {
         color *= rt_fetch(aux1_tex, in.uv, z, n_world).r;
     } else if post.ssao.w > 0.5 {
         if post.exposure2.z > 0.5 {
@@ -225,7 +230,7 @@ fn fs_lighting(in: FsIn) -> @location(0) vec4<f32> {
             color *= textureSampleLevel(aux1_tex, lin_sampler, in.uv, 0.0).r;
         }
     }
-    if post.light.w > 0.5 {
+    if shaded && post.light.w > 0.5 {
         // Part du soleil dans la couleur, rangée dans la longueur de la normale : une surface
         // déjà à l'ombre ou tournée à l'opposé n'a plus rien à perdre.
         let share = clamp(length(normal_at(in.uv).xyz) - 1.0, 0.0, 1.0);
