@@ -208,7 +208,11 @@ impl Renderer3d {
         let mut entries = scene_group_entries(&inputs, inputs.env);
         entries.push(wgpu::BindGroupEntry {
             binding: RT_TLAS_BINDING,
-            resource: wgpu::BindingResource::AccelerationStructure(tlas),
+            resource: wgpu::BindingResource::AccelerationStructure(tlas.still),
+        });
+        entries.push(wgpu::BindGroupEntry {
+            binding: RT_TLAS_MOVING_BINDING,
+            resource: wgpu::BindingResource::AccelerationStructure(tlas.moving),
         });
         entries.push(wgpu::BindGroupEntry {
             binding: RT_SHADOW_PARAMS_BINDING,
@@ -317,10 +321,11 @@ impl Renderer3d {
             }
             "ray tracing matériel actif".to_owned()
         };
-        let (instances, path_samples, vertex_return) =
-            self.rt.as_ref().map_or((0, 0, false), |rt| {
+        let (instances, rebuilds, path_samples, vertex_return) =
+            self.rt.as_ref().map_or((0, [0; 2], 0, false), |rt| {
                 (
                     rt.tracer.instance_count,
+                    rt.tracer.rebuilds(),
                     rt.hybrid.path_samples(),
                     rt.hybrid.vertex_return(),
                 )
@@ -350,6 +355,7 @@ impl Renderer3d {
                 _ => [0, 0],
             },
             instances,
+            rebuilds,
             path_samples: if path { path_samples } else { 0 },
             fallbacks,
         }

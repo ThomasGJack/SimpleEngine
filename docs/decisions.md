@@ -717,6 +717,8 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Publication | Téléchargement sur se.simplegames.fr et serveur public, sans Steam (choix du mainteneur) | Une démo du moteur n'a pas besoin d'une page de boutique |
 | Décor | Les réglages `LivingCity` voyagent (message `extension` du serveur, `PROTOCOL_VERSION` 16), le client régénère bâtiments, forêt et avions | Des dizaines de milliers de pièces statiques sans un octet de réplication |
 | Murs | Une fonction pure partagée (`WalkRule`, `Ground::push_out`) rejouée par la prédiction, au lieu de corps `rapier3d` par bâtiment | Pas de correction le long des murs, coût constant grâce à une grille |
+| Traversées | Les piétons passent au rouge des voitures, sur les passages seulement ; une voiture reste à la ligne si la sortie du carrefour est pleine | Sans règle de priorité, piétons et voitures finissaient par s'attendre tous (test `traffic_and_walkers_never_jam`) |
+| Rayons | Deux TLAS (décor, objets mobiles), interrogées par chaque rayon ; un modèle est mobile dès que ses instances changent à nombre égal, puis redevient décor après 600 images sans mouvement | Refaire la TLAS de 34 000 instances coûtait 10 ms par image sur le PC fixe ; image identique, testée au bit près |
 | Instantané `--restore` | Les entités de la ville sont recréées à chaque démarrage, seul le composant `LivingCity` compte | Une ville corrigée ou agrandie s'applique au redémarrage |
 | Refus de version | « Installe la dernière version. » au lieu de « Mets à jour via Steam. » | Les jeux du moteur ne sont pas tous sur Steam |
 
@@ -989,6 +991,25 @@ donne les mêmes fichiers.
 | Protocole | `PROTOCOL_VERSION` 18 | État de marche dans l'instantané, réglages du personnage dans `welcome` |
 | Terrain dans le navigateur | Les fichiers de terrain n'y sont pas chargés : la hauteur du serveur sert de sol | À lever quand Toile saura charger les terrains |
 
+## Articulations, formes et contacts (phase 116) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Articulations | Une liste dans un composant (`Joints3d`, `Joints2d`) de l'un des deux objets ; `to` absent = le monde | État dans l'ECS, lisible en JSON, sauvé et répliqué comme le reste |
+| Valeurs par défaut | Ce qui n'est pas donné (second point, longueur, raideur) est rempli au premier tick d'après la position des objets | Un débutant relie deux objets là où il les a posés |
+| Unités | Degrés, mètres, newtons, newtons-mètres | Celles du reste des fichiers |
+| Points et axes des outils | Donnés dans le monde (`at`, `to_at`, `axis`), convertis dans le repère de l'objet | Personne ne calcule un point local de tête |
+| Précision | Corps articulés seulement : 12 pas internes et 7 passages de solveur en plus | Un pont de 39 planches s'étirait de 7 mm par corde et rebondissait sans fin ; 0,3 mm maintenant |
+| Treuil | Câble enroulé à chaque sous-pas, avec une fermeté de 30 Hz | Tout à fait raide, il lançait la charge en l'air. Il cède de 5 mm sous 400 kg |
+| Sommeil | Un corps articulé ne s'endort que presque immobile (0,01) | Un pendule ou un ressort restait figé à un bout de sa course |
+| Objets reliés | Ils se cognent s'ils sont liés par une corde ou un ressort, pas s'ils partagent un gond | Une porte ne doit pas buter sur son propre cadre ; une charge doit heurter son crochet |
+| Matières | Avec `RealMaterial` des deux côtés, frottement et rebond du couple ; un réglage fait à la main sur le collider l'emporte | Juste par défaut, libre pour le jeu |
+| Frottement | Passage progressif du frottement statique au frottement dynamique (courbe de Stribeck, 0,02 m/s) | Un seuil net faisait glisser le caoutchouc ou coller la glace |
+| Triangles | Forme `mesh` réservée au décor, arrêtée des deux côtés ; un objet creux qui tombe est découpé en morceaux convexes | Une surface n'a ni masse ni intérieur |
+| Détection continue | Tous les corps contre le décor ; contre les objets mobiles, seulement ceux qui traversent leur propre épaisseur en un sous-pas | `rapier` ignore les chocs entre deux corps ainsi surveillés : les surveiller tous laissait passer les balles à travers un mur mobile |
+
+Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant qu'un treuil tourne, la force lue est plus faible que la vraie (elle est exacte à l'arrêt) ; un capteur et une `Zone` sur la même entité enverraient `on_enter` deux fois, il faut choisir l'un des deux ; dans une forme composée, une échelle différente selon les axes n'est exacte que pour les morceaux alignés sur ces axes.
+
 ## Sens des PNJ (phase 138)
 
 | Sujet | Décision | Pourquoi |
@@ -1042,3 +1063,35 @@ donne les mêmes fichiers.
 | Limites connues | ASTC et ETC2 n'ont pas encore été lus par un vrai GPU mobile (aucun sous la main), seulement par le décodeur indépendant ; un ciel panoramique HDR n'existe pas encore | À vérifier avec la phase 147 |
 
 Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 dB, ETC2 42,5 dB. Normales : BC5 53,5 dB, ASTC 52,2 dB, EAC 54,5 dB. HDR : 1,1 % d'erreur moyenne en BC6H, 0,1 % en RGB9E5.
+
+## Image finale (phase 124) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Vitesse des objets | Texture à part (`Rg16Float`) qui ne contient que le déplacement propre de l'objet ; 0 = décor | Le décor garde la reprojection par la profondeur, exacte et gratuite ; seuls les objets qui bougent sont redessinés |
+| Foule et personnages à plus de 40 m | Vitesse prise sur une boîte englobante | Quelques pixels à l'écran : redessiner le maillage coûterait plus que le défaut évité |
+| Zone découverte par un objet | L'historique est refusé si, à l'image d'avant, un objet en mouvement occupait ce pixel | C'est là que se formait la traînée |
+| Flou de mouvement | Reconstruction par tuiles d'après McGuire et coll., 2012 | Le flou déborde du contour de l'objet, le fond reste net |
+| Sortie HDR | scRGB (16 bits flottants, linéaire), géré par wgpu | Même calcul que l'image ordinaire, sans courbe à encoder ; accepté par Windows et macOS |
+| Rendu des hautes lumières | Tons sombres et moyens identiques à l'image ordinaire ; la courbe s'étire au-dessus | Une scène réglée sur un écran ordinaire garde son aspect |
+| Interface en HDR | Reste au blanc du système (réglable) | Un menu à 1000 cd/m² éblouit |
+| Réglage par défaut | HDR **coupé** ; `auto` suit l'écran | Pas encore vérifié sur un vrai écran HDR ; à passer en `auto` après cette vérification |
+| Captures | Toujours en sRGB | Un PNG ordinaire ne sait pas porter le HDR |
+| Couleurs | Ombres, tons moyens, hautes lumières ajoutés après le tone mapping, avec des poids qui font toujours 1 | Résultat prévisible, sans effet croisé entre zones |
+
+## Actions instantanées (phase 141)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Latence du critère | 150 ms aller-retour, soit 75 ms dans chaque sens | C'est ce que mesure un joueur (« ping ») |
+| Qui décide | Le client affiche le résultat attendu, le serveur vérifie avec ses propres positions ; un refus se défait en douceur, avec sa raison | Réactif sans rien céder à un tricheur |
+| Messages | Extension du canal fiable existant (`action`, `action_result`, `inventory`) ; l'inventaire n'est envoyé qu'à son propriétaire | Pas de nouveau canal ; personne ne voit le sac des autres |
+| Portes | Ce sont celles de la navigation (`NavDoor`). Ouverte par un joueur, une porte reste ouverte jusqu'à ce qu'un joueur la ferme ; les PNJ gardent leur minuterie | Une seule sorte de porte pour les PNJ et les joueurs |
+| Corps touchable | Capsules calculées depuis les os du personnage ; `HitBody` pour un corps sur mesure ; corps debout si le modèle est illisible (le serveur prévient au démarrage) | Rien à régler pour un débutant |
+| Pose jugée | Temps des animations en boucle déduit du tick et de l'entité, position et cap arrondis comme dans les instantanés | Le serveur et le tireur calculent le même corps, au millimètre |
+| Animations calculées par le serveur | Graphes et émotes sont évalués en reculant leur horloge, sans garder chaque pose en mémoire ; un changement d'état pendant les 300 ms de rembobinage peut décaler un membre | Mémoire constante quel que soit le nombre de joueurs |
+| Dégâts par partie | Tête × 2, torse × 1, bras et jambes × 0,75, réglables par arme | Valeurs courantes des jeux de tir |
+| Cadence d'un tir | Deux ticks de tolérance en avance, repris sur le tir suivant : la cadence moyenne reste celle de l'arme | La gigue du réseau ne doit pas annuler le tir d'un joueur honnête |
+| Triche | Seuls les gestes qu'un client honnête ne peut pas envoyer sont signalés (très loin de l'objet, tir dans le futur ou hors de portée) ; alerte au-delà de 5 par minute | Un refus ordinaire (porte verrouillée, objet déjà pris) n'est pas une triche |
+| Essai par l'IA | `action_probe` connecte un vrai client sur un fil à part, avec une porte et une cible temporaires | Le chiffre vient du même code que celui des joueurs |
+| Hors de cette phase | Portes de `se_building` (aucune action réseau du joueur aujourd'hui) et fonctions Luau pour déclencher un geste | À reprendre quand ces systèmes seront ouverts aux joueurs |
