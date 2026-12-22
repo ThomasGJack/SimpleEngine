@@ -62,6 +62,20 @@ for apk in "$apks"/*.apk; do
   wait $!
   adb shell input tap $((l / 2)) $((h / 2))
   sleep 1
+  if [ "$nom" = arene ]; then
+    # Phase 132 : téléphone couché qui tourne vers la droite, un doigt posé sur la zone de visée.
+    adb emu sensor set acceleration 9.81:0:0
+    adb exec-out screencap -p >"$out/$nom-4-visee.png"
+    adb shell input swipe $((l * 6 / 10)) $((h * 4 / 10)) $((l * 6 / 10)) $((h * 4 / 10)) 4000 &
+    sleep 1
+    adb emu sensor set gyroscope -0.4:0:0
+    sleep 2
+    adb emu sensor get gyroscope
+    adb emu sensor set gyroscope 0:0:0
+    wait $!
+    adb exec-out screencap -p >"$out/$nom-5-gyroscope.png"
+    adb shell dumpsys sensorservice | grep -iE "gyro|gravity" | cut -c1-200 | head -20 || true
+  fi
   avant=$(images)
   processus=$(adb shell pidof "$paquet" || true)
   # Plusieurs allers-retours : une surface rendue au mauvais moment ne casse pas à chaque fois.

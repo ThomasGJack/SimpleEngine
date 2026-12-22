@@ -5,7 +5,7 @@ use std::path::Path;
 
 use se_build::{MobileSettings, ProjectFile};
 use se_command::Command;
-use se_input::{InputMap, TOUCH_FILE, TOUCH_VERSION, TouchLayout};
+use se_input::{InputMap, TOUCH_FILE, TOUCH_VERSION, TouchLayout, TouchSettings};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, confirmed, json_text};
@@ -28,7 +28,7 @@ pub fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "get_mobile_settings",
-            description: "Ce que donnera le jeu sur téléphone : identifiant de l'application, sens de l'écran, icône, numéro de version, et commandes tactiles (`source` : « touch.toml », « manette » si elles sont déduites des liaisons de manette d'input.toml, « aucune » si le jeu ne reçoit que des touchers simples, comme des clics). Construire avec build_game, platform = android.",
+            description: "Ce que donnera le jeu sur téléphone : identifiant de l'application, sens de l'écran, icône, numéro de version, et commandes tactiles (`source` : « touch.toml », « manette » si elles sont déduites des liaisons de manette d'input.toml, « aucune » si le jeu ne reçoit que des touchers simples, comme des clics) avec leurs réglages, dont le gyroscope. Construire avec build_game, platform = android.",
             schema: object(json!({ "project": project }), &[]),
             permission: Read,
         },
@@ -49,10 +49,11 @@ pub fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "set_touch_controls",
-            description: "Écrit les manches et boutons affichés à l'écran d'un téléphone (assets/touch.toml). `controls` : liste de {kind: \"stick\", zone: [gauche, haut, droite, bas], left, right, up, down} et de {kind: \"button\", at: [x, y], size, label, binding} ; positions de 0 à 1 depuis le coin en haut à gauche, taille en part de la hauteur, liaisons comme dans set_input_action (« Key:Space », « Pad:South », « PadAxis:LeftStickX- »). Les scripts ne changent pas : un bouton tactile enfonce la touche indiquée. Sans `controls` : disposition déduite des liaisons de manette, prête à retoucher. Remplacer un fichier existant demande `confirm: true`. Elles apparaissent au premier toucher (téléphone ou PC à écran tactile). Annulable.",
+            description: "Écrit les manches, zones de visée et boutons à l'écran d'un téléphone (assets/touch.toml). `controls` : liste de {kind: \"stick\", zone: [gauche, haut, droite, bas], left, right, up, down}, de {kind: \"look\", zone, degrees, tap} (le doigt fait tourner la vue comme la souris, de `degrees` par hauteur d'écran, 140 par défaut ; un toucher bref enfonce `tap`) et de {kind: \"button\", at: [x, y], size, label, binding} ; positions de 0 à 1 depuis le coin en haut à gauche, taille en part de la hauteur, liaisons comme dans set_input_action (« Key:Space », « Pad:South », « PadAxis:LeftStickX- »). Les scripts ne changent pas : un bouton tactile enfonce la touche indiquée. Sans `controls` : disposition déduite des liaisons de manette, prête à retoucher. `settings` : réglages de départ, que le joueur peut changer ensuite : scale, opacity, left_handed, look_sensitivity, invert_look_y, gyro (« off », « on » ou « touching » : seulement avec un doigt sur la zone de visée), gyro_sensitivity ; seuls ceux donnés changent, et `settings` seul garde les commandes. Remplacer les commandes d'un fichier existant demande `confirm: true`. Essayer avec touch_play. Elles apparaissent au premier toucher (téléphone ou PC à écran tactile). Annulable.",
             schema: object(
                 json!({
                     "controls": { "type": "array", "items": { "type": "object" } },
+                    "settings": { "type": "object" },
                     "confirm": { "type": "boolean" }
                 }),
                 &[],
@@ -73,7 +74,9 @@ fn input_map(assets_root: &Path) -> Result<InputMap, String> {
 }
 
 /// Commandes tactiles du jeu et leur origine.
-fn current_layout(assets_root: &Path) -> Result<(&'static str, Option<TouchLayout>), String> {
+pub(crate) fn current_layout(
+    assets_root: &Path,
+) -> Result<(&'static str, Option<TouchLayout>), String> {
     let path = assets_root.join(TOUCH_FILE);
     if path.exists() {
         let layout = TouchLayout::load(&path).map_err(|e| e.to_string())?;
@@ -114,6 +117,18 @@ fn merged(current: &MobileSettings, args: &Map<String, Value>) -> Result<MobileS
     serde_json::from_value(fields).map_err(|e| e.to_string())
 }
 
+/// Réglages tactiles où seuls les champs donnés changent.
+fn changed_settings(now: &TouchSettings, changes: &Value) -> Result<TouchSettings, String> {
+    let mut all = serde_json::to_value(now).map_err(|e| e.to_string())?;
+    if let (Some(all), Some(changes)) = (all.as_object_mut(), changes.as_object()) {
+        all.extend(changes.clone());
+    }
+    let settings: TouchSettings =
+        serde_json::from_value(all).map_err(|e| format!("réglages tactiles invalides : {e}"))?;
+    settings.check()?;
+    Ok(settings)
+}
+
 impl ToolContext<'_> {
     fn get_mobile_settings(&self, args: &Map<String, Value>) -> Out {
         let root = self.assets_root.parent().unwrap_or(Path::new("."));
@@ -122,7 +137,8 @@ impl ToolContext<'_> {
         let mut value = settings_json(&project);
         value["touch"] = json!({
             "source": source,
-            "controls": layout.map(|l| l.controls).unwrap_or_default(),
+            "controls": layout.as_ref().map(|l| &l.controls),
+            "settings": layout.as_ref().map(|l| &l.settings),
         });
         let summary = format!(
             "{} sur téléphone, commandes tactiles : {source}",
@@ -169,20 +185,34 @@ impl ToolContext<'_> {
 
     fn set_touch_controls(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         let path = self.assets_root.join(TOUCH_FILE);
-        if path.exists() && !confirmed(args) {
+        let existing = path.exists();
+        let only_settings = args.contains_key("settings") && !args.contains_key("controls");
+        if existing && !only_settings && !confirmed(args) {
             return Err(format!(
                 "confirmation requise : {TOUCH_FILE} existe déjà. Rappelez set_touch_controls avec \"confirm\": true pour le remplacer"
             ));
         }
-        let layout = match args.get("controls") {
+        let old = if existing {
+            TouchLayout::load(&path).map_err(|e| e.to_string())
+        } else {
+            Err(String::new())
+        };
+        let mut layout: TouchLayout = match args.get("controls") {
             Some(controls) => serde_json::from_value(
                 json!({ "version": TOUCH_VERSION, "control": controls }),
             )
             .map_err(|e| format!("commandes tactiles invalides : {e}"))?,
+            None if existing && only_settings => old.clone()?,
             None => TouchLayout::from_map(&input_map(self.assets_root)?).ok_or(
                 "input.toml n'a aucune liaison de manette : donner `controls`, ou ajouter des liaisons (set_input_action, apply_input_preset)",
             )?,
         };
+        if let Ok(old) = old {
+            layout.settings = old.settings;
+        }
+        if let Some(changes) = args.get("settings") {
+            layout.settings = changed_settings(&layout.settings, changes)?;
+        }
         let text = toml::to_string_pretty(&layout).map_err(|e| e.to_string())?;
         // Relu comme le fera le jeu : liaisons et positions sont vérifiées avant l'écriture.
         TouchLayout::from_toml_str(&text, &path).map_err(|e| e.to_string())?;
@@ -197,7 +227,7 @@ impl ToolContext<'_> {
         let summary = format!("{} commandes tactiles", layout.controls.len());
         Ok((
             vec![json_text(
-                &json!({ "file": TOUCH_FILE, "controls": layout.controls }),
+                &json!({ "file": TOUCH_FILE, "controls": layout.controls, "settings": layout.settings }),
             )],
             summary,
         ))

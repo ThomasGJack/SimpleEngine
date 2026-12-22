@@ -287,6 +287,19 @@ impl InputMap {
             .map_or(&[], Vec::as_slice)
     }
 
+    /// `true` si `binding` peut agir dans `context`. Une liaison que la carte ne connaît nulle
+    /// part compte aussi : un script la lit peut-être directement.
+    #[must_use]
+    pub fn may_serve(&self, binding: &Binding, context: Option<&str>) -> bool {
+        let bound = |layer: Option<&str>| {
+            self.layer(layer)
+                .is_some_and(|actions| actions.values().any(|b| b.contains(binding)))
+        };
+        bound(None)
+            || context.is_some_and(|c| bound(Some(c)))
+            || !self.contexts.keys().any(|c| bound(Some(c)))
+    }
+
     /// Noms de toutes les actions, contextes compris, triés et sans doublon.
     pub fn actions(&self) -> impl Iterator<Item = &str> {
         let all: BTreeSet<&str> = self

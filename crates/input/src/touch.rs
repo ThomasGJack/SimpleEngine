@@ -277,7 +277,7 @@ impl TouchLayout {
     }
 
     /// Disposition déduite des liaisons de manette d'un jeu : un manche pour se déplacer, un
-    /// pour regarder, un bouton par action. `None` si le jeu ne se joue pas à la manette.
+    /// pour regarder, un bouton par action. `None` si le jeu n'a ni liaison de manette ni geste.
     #[must_use]
     pub fn from_map(map: &InputMap) -> Option<Self> {
         let actions: Vec<(&str, Vec<Binding>)> = map
@@ -360,7 +360,8 @@ impl TouchLayout {
                 });
             }
         }
-        (!controls.is_empty()).then_some(Self {
+        // Un jeu fait seulement de gestes n'a rien à afficher, mais écoute les doigts.
+        (!controls.is_empty() || binds(map, |b| matches!(b, Binding::Touch(_)))).then_some(Self {
             version: TOUCH_VERSION,
             controls,
             settings: TouchSettings::default(),
@@ -370,15 +371,16 @@ impl TouchLayout {
 
 /// `true` si le jeu vise à la souris (une action liée à `MouseAxis`).
 fn looks_around(map: &InputMap) -> bool {
+    binds(map, |b| matches!(b, Binding::MouseAxis { .. }))
+}
+
+fn binds(map: &InputMap, wanted: impl Fn(&Binding) -> bool) -> bool {
     map.contexts()
         .map(|(name, _)| Some(name))
         .chain([None])
         .any(|context| {
-            map.actions().any(|a| {
-                map.bindings_in(context, a)
-                    .iter()
-                    .any(|b| matches!(b, Binding::MouseAxis { .. }))
-            })
+            map.actions()
+                .any(|a| map.bindings_in(context, a).iter().any(&wanted))
         })
 }
 
@@ -664,6 +666,18 @@ impl TouchControls {
             .collect();
         all.sort_by_key(|(id, _)| *id);
         all
+    }
+
+    /// Ce que tient un doigt : `stick`, `look` ou le texte du bouton.
+    #[must_use]
+    pub fn held_by(&self, id: u64) -> Option<&str> {
+        let finger = self.fingers.iter().find(|f| f.id == id)?;
+        Some(match &self.controls[finger.control] {
+            TouchControl::Stick { .. } => "stick",
+            TouchControl::Look { .. } => "look",
+            TouchControl::Button { label, binding, .. } if label.is_empty() => binding,
+            TouchControl::Button { label, .. } => label,
+        })
     }
 
     /// Un doigt tient la zone de visée.

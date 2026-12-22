@@ -1,4 +1,4 @@
-# Jeux Android (phase 147) : sebuild fabrique l'APK de Pong et d'un jeu en 3D, les outils
+# Jeux Android (phase 147) : sebuild fabrique l'APK de Pong et de deux jeux en 3D, les outils
 # officiels d'Android les relisent, puis chaque jeu tourne dans un émulateur.
 # Le kit Android n'est installé ni dans les conteneurs ni sur le runner interne.
 name: Android
@@ -6,7 +6,7 @@ name: Android
 on:
   workflow_dispatch:
   push:
-    branches: ["phase-147-builds-mobiles"]
+    branches: ["phase-132-tactile-gyroscope"]
     paths-ignore: ["docs/**", "**.md"]
   pull_request:
     branches: [main]
@@ -56,7 +56,7 @@ jobs:
       - name: Fabriquer les APK
         run: |
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
-          for jeu in pong circuit; do
+          for jeu in pong circuit arene; do
             cargo run -p se_build --bin sebuild -- "examples/$jeu/$jeu.seproj" \
               --platform android --target ${{ matrix.target }} --out "dist/$jeu"
           done

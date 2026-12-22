@@ -580,14 +580,8 @@ impl GameIo {
             return;
         }
         let map = input.players.map();
-        let bound = |layer: Option<&str>, b: &Binding| {
-            map.actions().any(|a| map.bindings_in(layer, a).contains(b))
-        };
-        self.touch.show_only(|b| {
-            let everywhere = bound(None, b);
-            let elsewhere = map.contexts().any(|(name, _)| bound(Some(name), b));
-            everywhere || context.as_deref().is_some_and(|c| bound(Some(c), b)) || !elsewhere
-        });
+        self.touch
+            .show_only(|b| map.may_serve(b, context.as_deref()));
         self.shown_for = Some(context);
     }
 
