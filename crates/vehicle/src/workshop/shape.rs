@@ -176,6 +176,139 @@ pub fn glb(name: &str, design: &Design) -> Vec<u8> {
     write_glb(name, &sketch.groups)
 }
 
+/// Tôle pliée suivant `profile` (hauteur, longueur), large de `wide`.
+fn sheet(k: &mut Sketch, pose: Pose, profile: &[(f32, f32)], wide: f32, thick: f32, color: Color) {
+    for pair in profile.windows(2) {
+        let [a, b] = [pair[0], pair[1]].map(|(y, z)| Vec3::new(0.0, y, z));
+        let along = b - a;
+        let bend = Quat::from_rotation_arc(Vec3::Z, along.normalize_or(Vec3::Z));
+        let part = Pose {
+            at: pose.at + pose.turn * ((a + b) * 0.5),
+            turn: pose.turn * bend,
+        };
+        let size = Vec3::new(wide, thick, along.length() + thick);
+        k.block(part, size, color);
+    }
+}
+
+/// Godet : coque ouverte, joues et dents. Celui d'une pelle s'ouvre vers la cabine, celui
+/// d'une chargeuse vers le haut et l'avant.
+fn bucket(k: &mut Sketch, pose: Pose, h: Vec3) {
+    const THICK: f32 = 0.05;
+    let back = (pose.turn * Vec3::NEG_Z).z > 0.0;
+    let y = |v: f32| v * h.y * 2.0;
+    let profile: Vec<(f32, f32)> = if back {
+        [
+            (0.0, -1.0),
+            (0.36, -0.72),
+            (0.62, -0.25),
+            (0.7, 0.25),
+            (0.52, 0.72),
+            (0.12, 1.0),
+        ]
+        .map(|(a, z)| (y(a), z * h.z))
+        .to_vec()
+    } else {
+        [
+            (0.0, -1.0),
+            (-0.02, 0.35),
+            (0.08, 0.75),
+            (0.3, 0.98),
+            (0.62, 1.0),
+            (0.88, 0.8),
+        ]
+        .map(|(a, z)| (y(a), z * h.z))
+        .to_vec()
+    };
+    sheet(k, pose, &profile, h.x * 2.0, THICK, YELLOW);
+    let place = |x: f32, (y, z): (f32, f32)| pose.at + pose.turn * Vec3::new(x, y, z);
+    let mesh = k.mesh(YELLOW);
+    for side in [-1.0, 1.0] {
+        for x in [side * h.x, side * (h.x - THICK)] {
+            for pair in profile[1..].windows(2) {
+                let c = [profile[0], pair[0], pair[1]].map(|p| place(x, p));
+                triangle(mesh, c);
+                triangle(mesh, [c[0], c[2], c[1]]);
+            }
+        }
+    }
+    let tooth = Vec3::new(0.09, 0.06, 0.24);
+    let count = (h.x * 2.0 / 0.3).round().max(3.0);
+    for i in 0..count as u32 {
+        let x = (h.x - 0.06) * (2.0 * i as f32 / (count - 1.0) - 1.0);
+        let at = pose.at + pose.turn * Vec3::new(x, 0.0, -h.z - 0.04);
+        k.block(Pose { at, ..pose }, tooth, METAL);
+    }
+    let across = pose.turn * Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+    let pin = Pose {
+        at: place(0.0, (0.0, h.z)),
+        turn: across,
+    };
+    k.drum(pin, 0.09, h.x * 0.9, DARK);
+}
+
+/// Lame de bouteur : tôle creuse et bras de poussée le long des chenilles.
+fn blade(k: &mut Sketch, pose: Pose, h: Vec3) {
+    let profile: Vec<(f32, f32)> = (0..=6)
+        .map(|i| {
+            let t = i as f32 / 3.0 - 1.0;
+            (t * h.y, -h.z + 0.28 * (1.0 - t * t))
+        })
+        .collect();
+    sheet(k, pose, &profile, h.x * 2.0, 0.07, YELLOW);
+    let edge = Pose {
+        at: pose.at + pose.turn * Vec3::new(0.0, -h.y + 0.04, -h.z - 0.02),
+        ..pose
+    };
+    k.block(edge, Vec3::new(h.x * 2.0, 0.2, 0.05), METAL);
+    for x in [-0.93, 0.93] {
+        let at = |y: f32, z: f32| pose.at + pose.turn * Vec3::new(x * h.x, y * h.y, z);
+        k.rod(at(-0.35, -h.z + 0.25), at(0.0, h.z), 0.1, YELLOW);
+        k.rod(at(0.55, -h.z + 0.2), at(0.05, h.z * 0.2), 0.05, METAL);
+    }
+}
+
+/// Tas de terre d'un mètre de côté, centré, à étirer selon la charge.
+pub(crate) fn heap_glb(name: &str) -> Vec<u8> {
+    const ROUND: usize = 14;
+    const RINGS: usize = 8;
+    let mut k = Sketch::default();
+    // Mottes : un relief fixe, le même pour tous.
+    let point = |ring: usize, i: usize| {
+        let i = i % ROUND;
+        let (up, turn) = (
+            std::f32::consts::PI * ring as f32 / RINGS as f32,
+            std::f32::consts::TAU * i as f32 / ROUND as f32,
+        );
+        let lump = if ring == 0 || ring == RINGS {
+            1.0
+        } else {
+            1.0 + 0.09 * (((ring * 37 + i * 61) % 17) as f32 / 8.0 - 1.0)
+        };
+        let r = 0.5 * lump;
+        Vec3::new(
+            r * up.sin() * turn.cos(),
+            r * up.cos(),
+            r * up.sin() * turn.sin(),
+        )
+    };
+    let mesh = k.mesh([0.11, 0.065, 0.035, 1.0]);
+    for ring in 0..RINGS {
+        for i in 0..ROUND {
+            quad(
+                mesh,
+                [
+                    point(ring, i),
+                    point(ring, i + 1),
+                    point(ring + 1, i + 1),
+                    point(ring + 1, i),
+                ],
+            );
+        }
+    }
+    write_glb(name, &k.groups)
+}
+
 #[allow(clippy::too_many_lines)]
 fn draw(k: &mut Sketch, look: Look, design: &Design, part: &Part, pose: Pose, color: Color) {
     if shape_land::draw(k, look, design, part, pose, color) {
@@ -420,6 +553,8 @@ fn draw(k: &mut Sketch, look: Look, design: &Design, part: &Part, pose: Pose, co
                 DARK,
             );
         }
+        PartKind::Arm if part.get("tool").round() == 1.0 => bucket(k, pose, h),
+        PartKind::Arm if part.get("tool").round() == 2.0 => blade(k, pose, h),
         PartKind::Arm => {
             // Poutre bombée, axes et vérin au-dessus.
             let spine = [

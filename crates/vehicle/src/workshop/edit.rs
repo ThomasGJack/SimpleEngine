@@ -71,6 +71,9 @@ pub fn model_glb(path: &str) -> Option<Vec<u8>> {
     if let Some(piece) = path.strip_prefix(crate::land::view::RAIL_PREFIX) {
         return crate::land::view::rail_glb(path, piece);
     }
+    if path == crate::land::units::HEAP_MODEL {
+        return Some(super::shape::heap_glb(path));
+    }
     let shapes = SHAPES.lock().unwrap_or_else(PoisonError::into_inner);
     shapes.get(path).map(|design| super::glb(path, design))
 }

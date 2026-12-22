@@ -14,6 +14,7 @@ use se_physics::{
 
 use crate::components::Vehicle;
 use crate::ground::{Ground, GroundResource};
+use crate::land::dig::{Earth, earth};
 use crate::land::rail::{Rail, Rails};
 use crate::params::{VehicleKind, VehicleParams};
 use crate::surface::Surface;
@@ -161,6 +162,20 @@ impl Ground for WorldGround<'_> {
             Weather::Snow => 0.6,
             Weather::Rain | Weather::Storm => 1.0,
         })
+    }
+
+    fn earth(&self, at: Vec3) -> Option<(&'static Earth, f32)> {
+        let terrains = self.terrains?;
+        let land = terrains.terrain_at(at.x, at.z)?;
+        let above = at + Vec3::Y;
+        let top = terrains.ground_below(above.x, above.y, above.z)?;
+        // Un pont ou une dalle posés dessus ne se creusent pas.
+        if (top - at.y).abs() > 0.5 {
+            return None;
+        }
+        let soil = earth(terrains.layer_of(land, at.x, at.z).unwrap_or("dirt"))?;
+        let wear = self.world.get::<se_terrain::TerrainWear>(land);
+        Some((soil, terrains.ground_now(land, wear, above)?))
     }
 
     fn surface(&self, x: f32, z: f32) -> Surface {

@@ -16,6 +16,7 @@
 
 pub mod arm;
 pub mod bike;
+pub mod dig;
 pub mod drive;
 pub mod lay;
 pub mod rail;

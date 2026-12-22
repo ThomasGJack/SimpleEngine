@@ -16,6 +16,7 @@ use crate::components::{
     ScriptedMotion, Seated, Seats, Vehicle, VehicleAi, VehicleControls, register_vehicle_components,
 };
 use crate::ground::GroundResource;
+use crate::land::dig;
 use crate::land::rail::RailTrack;
 use crate::land::{Rigging, refresh, refresh_rails};
 use crate::params::VehicleParams;
@@ -80,6 +81,21 @@ fn ready(world: &mut World, entity: Entity) -> Option<(Vehicle, VehicleState)> {
 
 /// Écrit l'état d'un véhicule après son pas : `VehicleState` et `Transform3d`.
 fn settle(world: &mut World, entity: Entity, state: VehicleState) {
+    let arm = world.get::<Vehicle>(entity).and_then(|v| match &v.params {
+        VehicleParams::Built(b) if b.land.arm.is_some() => Some(b.clone()),
+        _ => None,
+    });
+    if let Some(arm) = arm.as_ref().and_then(|b| b.land.arm.as_ref()) {
+        let was = world
+            .get::<VehicleState>(entity)
+            .map_or(state.land.arm.soil, |s| s.land.arm.soil);
+        let now = dig::Pose {
+            at: state.position,
+            rotation: state.rotation(),
+            arm: &state.land.arm,
+        };
+        dig::note(world, arm, was, now);
+    }
     let mut e = world.entity_mut(entity);
     let base = e.get::<Transform3d>().copied().unwrap_or_default();
     e.insert((state, state.transform(&base)));
@@ -210,6 +226,7 @@ pub fn vehicle_step_system(world: &mut World) {
             world.entity_mut(job.entity).insert(ai);
         }
     }
+    dig::settle(world);
     vehicle_collisions(world, dt);
     place_passengers(world);
     refresh(world);

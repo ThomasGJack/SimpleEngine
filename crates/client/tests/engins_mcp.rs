@@ -33,6 +33,8 @@ impl Rig {
         let assets = root.join("assets");
         std::fs::create_dir_all(&assets).unwrap();
         let mut engine = Engine::new(20.0).unwrap();
+        se_physics::register_physics3d_components(&mut engine.registry).unwrap();
+        se_terrain::install_terrain_solids(&mut engine, assets.clone()).unwrap();
         se_vehicle::install(&mut engine).unwrap();
         Self {
             engine,
@@ -82,6 +84,19 @@ impl Rig {
 
     fn steps(&mut self, count: u32) {
         self.ok("step", json!({ "n": count }));
+    }
+
+    /// Champ de terre plat de 160 m, cuit et éclairé.
+    fn field(&mut self) {
+        self.ok(
+            "terrain_create",
+            json!({ "path": "terrains/champ.seterrain", "recipe": { "size": [160, 160], "resolution": 0.5, "seed": 1, "base_height": 0, "roughness": 0, "water_level": -50 } }),
+        );
+        self.ok(
+            "terrain_bake",
+            json!({ "path": "terrains/champ.seterrain", "chunk_size": 32 }),
+        );
+        self.steps(1);
     }
 
     fn status(&mut self, id: &Value) -> Value {
@@ -493,4 +508,172 @@ fn an_excavator_lifts_until_it_tips() {
         assert_eq!(made["bench_passed"], json!(true), "{made}");
     }
     rig.shot("deux-roues", [5.0, 2.0, 53.0], [5.0, 0.5, 60.0]);
+}
+
+/// Hauteur ajoutée au terrain par les engins, et volumes (creusé, bilan) en m³.
+fn worn(rig: &mut Rig) -> (f32, f32, f64, f64) {
+    let world = &mut rig.engine.world;
+    let wear = world
+        .query::<&se_terrain::TerrainWear>()
+        .iter(world)
+        .next()
+        .cloned()
+        .unwrap_or_default();
+    let (low, high) = wear.extremes();
+    (low, high, wear.dug(), wear.balance())
+}
+
+#[test]
+fn an_excavator_digs_a_hole_and_makes_a_heap() {
+    let mut rig = Rig::new("engins_godet");
+    rig.field();
+    let id = rig.ok(
+        "vehicle_design",
+        json!({ "name": "pelle", "text": "une pelleteuse", "position": [0, 0, 0] }),
+    )["id"]
+        .clone();
+    rig.steps(20);
+    let load = |rig: &mut Rig| num(&rig.status(&id)["arm"]["soil_kg"]);
+    let mut heap = 0.0;
+    for (bite, side) in [(0, -80.0), (1, -80.0)] {
+        // Bras tendu, dents au sol, puis le balancier ramène la terre vers la cabine.
+        aim(&mut rig, &id, &[0.0, 0.0, 25.0, 30.0]);
+        aim(&mut rig, &id, &[0.0, -26.0, 25.0, 10.0]);
+        aim(&mut rig, &id, &[0.0, -30.0, -8.0, 0.0]);
+        aim(&mut rig, &id, &[0.0, -24.0, -20.0, -50.0]);
+        let kg = load(&mut rig);
+        let (low, _, dug, balance) = worn(&mut rig);
+        println!("godet {bite} : {kg:.0} kg, creusé {dug:.2} m³, fond {low:.2} m");
+        assert!(kg > 700.0, "{kg}");
+        assert!(
+            (balance + kg / 1650.0 - heap).abs() < 0.01,
+            "{balance} {kg} {heap}"
+        );
+        if bite == 0 {
+            rig.shot("pelle-godet-plein", [6.0, 2.2, -8.5], [0.0, 0.6, -4.0]);
+        }
+        aim(&mut rig, &id, &[side, 5.0, -20.0, -50.0]);
+        aim(&mut rig, &id, &[side, 5.0, -10.0, 60.0]);
+        rig.steps(30);
+        assert!(load(&mut rig) < 60.0);
+        heap = worn(&mut rig).3 + load(&mut rig) / 1650.0;
+        assert!(heap.abs() < 0.01, "terre perdue : {heap} m³");
+        heap = 0.0;
+    }
+    rig.steps(40);
+    let (low, high, dug, _) = worn(&mut rig);
+    println!("trou de {low:.2} m, tas de {high:.2} m, {dug:.2} m³ déplacés");
+    assert!(
+        low < -0.4 && low > -2.0 && high > 0.3 && dug > 0.9,
+        "{low} {high} {dug}"
+    );
+    aim(&mut rig, &id, &[-30.0, 5.0, -10.0, -20.0]);
+    rig.shot("pelle-trou-et-tas", [9.0, 6.0, -11.0], [2.0, 0.0, -3.0]);
+}
+
+/// Amène tourelle et segments aux angles `goal` (degrés) avec les commandes du conducteur.
+fn aim(rig: &mut Rig, id: &Value, goal: &[f64]) {
+    for _ in 0..200 {
+        let s = rig.status(id);
+        let now = std::iter::once(&s["arm"]["slew_deg"])
+            .chain(s["arm"]["links_deg"].as_array().unwrap())
+            .map(num);
+        let mut ask: Vec<i32> = (goal.iter().zip(now))
+            .map(|(g, n)| {
+                if (g - n).abs() < 1.6 {
+                    0
+                } else {
+                    (g - n).signum() as i32
+                }
+            })
+            .collect();
+        ask.resize(4, 0);
+        let mut buttons = vec!["handbrake"];
+        match ask[2] {
+            1 => buttons.push("throttle_up"),
+            -1 => buttons.push("throttle_down"),
+            _ => {}
+        }
+        match ask[3] {
+            1 => buttons.push("yaw_left"),
+            -1 => buttons.push("yaw_right"),
+            _ => {}
+        }
+        rig.ok(
+            "vehicle_drive",
+            json!({ "id": id, "throttle": ask[1], "steer": -ask[0], "buttons": buttons }),
+        );
+        if ask.iter().all(|a| *a == 0) {
+            return;
+        }
+        rig.steps(1);
+    }
+    println!("bras calé avant {goal:?} : {}", rig.status(id)["arm"]);
+}
+
+#[test]
+fn a_bulldozer_pushes_and_a_loader_carries() {
+    let mut rig = Rig::new("engins_lame");
+    rig.field();
+    let mut build = |text: &str, x: f32, z: f32| {
+        rig.ok(
+            "vehicle_design",
+            json!({ "name": text, "example": text, "position": [x, 0, z] }),
+        )["id"]
+            .clone()
+    };
+    let dozer = build("bulldozer", 0.0, 10.0);
+    let loader = build("chargeuse", 14.0, 10.0);
+    rig.steps(20);
+    let drive = |rig: &mut Rig, id: &Value, way: i32, ticks: u32| {
+        rig.ok("vehicle_drive", json!({ "id": id, "throttle": way }));
+        rig.steps(ticks);
+        let s = rig.status(id);
+        println!(
+            "{way} : z {} {} {} km/h {:?}",
+            s["position"][2],
+            s["arm"],
+            s["speed_kmh"],
+            worn(rig)
+        );
+        num(&s["arm"]["soil_kg"])
+    };
+    // Lame 20 cm sous l'herbe, puis tout droit.
+    aim(&mut rig, &dozer, &[0.0, -10.0]);
+    drive(&mut rig, &dozer, 1, 30);
+    drive(&mut rig, &dozer, 1, 30);
+    let pushed = drive(&mut rig, &dozer, 1, 40);
+    let s = rig.status(&dozer);
+    assert!(pushed > 2000.0, "{pushed}");
+    let z = spot(&s)[2];
+    assert!(z < 5.0, "bloqué à {z}");
+    rig.shot("bouteur", [8.0, 4.0, z - 9.0], [0.0, 0.3, z - 1.0]);
+    aim(&mut rig, &dozer, &[0.0, 18.0]);
+    rig.steps(40);
+    drive(&mut rig, &dozer, -1, 60);
+    drive(&mut rig, &dozer, 0, 10);
+    let (low, high, dug, balance) = worn(&mut rig);
+    println!("bouteur : tranchée {low:.2} m, tas {high:.2} m, {dug:.2} m³");
+    assert!(
+        balance.abs() < 0.02 && low < -0.1 && high > 0.3,
+        "{low} {high} {balance}"
+    );
+
+    // Godet à plat, dents dans l'herbe ; il se remplit, puis lève.
+    aim(&mut rig, &loader, &[0.0, -10.0, -6.0]);
+    drive(&mut rig, &loader, 1, 30);
+    drive(&mut rig, &loader, 1, 30);
+    aim(&mut rig, &loader, &[0.0, -8.0, 30.0]);
+    aim(&mut rig, &loader, &[0.0, 40.0, 10.0]);
+    let carried = drive(&mut rig, &loader, 0, 10);
+    assert!(carried > 1000.0, "{carried}");
+    let [x, _, z] = spot(&rig.status(&loader));
+    rig.shot("chargeuse", [x + 8.0, 3.5, z - 9.0], [x, 1.5, z - 1.0]);
+    aim(&mut rig, &loader, &[0.0, 40.0, -90.0]);
+    aim(&mut rig, &loader, &[0.0, 30.0, -90.0]);
+    rig.steps(40);
+    let left = num(&rig.status(&loader)["arm"]["soil_kg"]);
+    let balance = worn(&mut rig).3;
+    println!("reste {left} kg, bilan {balance:.3} m³");
+    assert!(left < 60.0 && (balance + left / 1650.0).abs() < 0.02);
 }

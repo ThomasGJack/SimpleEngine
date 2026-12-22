@@ -65,6 +65,8 @@ Un train a besoin d'une voie. S'il n'y en a pas à moins de 30 m, l'atelier en p
 
 **Aiguillages.** Dans l'atelier, **Poser une voie d'évitement** trace une seconde voie le long de la première, avec un aiguillage à chaque bout. Tu peux aussi dessiner un embranchement : une voie dont le premier ou le dernier point est à moins de 6 m d'une autre s'y raccorde seule. En conduite, braque à gauche ou à droite avant l'aiguille pour choisir ta voie. Sans rien faire, le train va où l'aiguille est posée : **Changer l'aiguillage** la bascule.
 
+**Creuser.** La pelle et la chargeuse prennent la terre du terrain, la portent et la vident où tu veux ; le bouteur la pousse et comble les creux. Avec la pelle : frein à main, bras tendu, dents en terre, ramène le balancier vers la cabine, referme le godet, lève, tourne, ouvre. Avec le bouteur : lame juste sous l'herbe, puis avance. Le sable se creuse mieux que l'argile, et un trou aux bords trop raides s'éboule. Pour ton propre engin, mets `tool` à 1 (godet) ou 2 (lame) sur le dernier bras.
+
 ## Engins de chantier
 
 Tiens le **frein à main** (Espace) pour commander le bras :
@@ -139,6 +141,6 @@ Les `.sevehicle` d'avant s'ouvrent et se conduisent comme avant. **Traduire en p
 
 - Un véhicule compte 32 pièces au plus, exemplaires symétriques compris.
 - Au serveur et chez celui qui conduit, le calcul est le même : le véhicule répond tout de suite, sans à-coup.
-- Un godet ne creuse pas encore le terrain.
+- Un godet ne creuse que dans un terrain, pas dans un simple sol plat ni dans la roche. La terre vidée ailleurs que sur le terrain disparaît.
 - Voiles, hydroptères et vol spatial complet arrivent avec les phases 168 et 170.
 - Pour régler les pneus et les freins d'une voiture dans le détail, voir [Voitures réalistes](Voitures-realistes).
