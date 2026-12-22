@@ -9,7 +9,7 @@ use crate::comfort::{
     Locomotion, SnapTurn, XrSettings, smooth_move, teleport_target, vignette_amount,
 };
 use crate::device::apply_to_input;
-use crate::pose::{EyeFov, EyeView, eye_views};
+use crate::pose::{EyeFov, EyeView, eye_view, eye_views};
 use crate::rig::{RIG_MESSAGE_KIND, RigMessage, USE_MESSAGE_KIND, UseMessage};
 use crate::{Eye, XrFrame, XrPose};
 
@@ -122,7 +122,21 @@ impl XrClient {
             4.0
         };
         let vignette = vignette_amount(&self.settings, speed, turn / dt.max(1e-4));
-        let fovs = [EyeFov::typical(Eye::Left), EyeFov::typical(Eye::Right)];
+        let eyes = match frame.eyes {
+            Some(eyes) => [Eye::Left, Eye::Right].map(|eye| {
+                let tracked = &eyes[usize::from(eye == Eye::Right)];
+                let local = self.to_avatar(&tracked.pose, lift);
+                let pose = XrPose {
+                    position: avatar + local.position,
+                    orientation: local.orientation,
+                };
+                eye_view(eye, pose, tracked.fov, XR_NEAR, XR_FAR)
+            }),
+            None => {
+                let fovs = [EyeFov::typical(Eye::Left), EyeFov::typical(Eye::Right)];
+                eye_views(&head_world, self.settings.ipd, fovs, XR_NEAR, XR_FAR)
+            }
+        };
         XrUpdate {
             movement,
             rig: RigMessage {
@@ -132,7 +146,7 @@ impl XrClient {
                 grip: [left.grip, right.grip],
                 teleport,
             },
-            eyes: eye_views(&head_world, self.settings.ipd, fovs, XR_NEAR, XR_FAR),
+            eyes,
             vignette,
             teleport_aim,
         }
@@ -189,6 +203,25 @@ mod tests {
         assert!(turned.vignette > 0.0);
         let gap = turned.eyes[1].pose.position - turned.eyes[0].pose.position;
         assert!((gap.length() - client.settings.ipd).abs() < 1e-5);
+    }
+
+    #[test]
+    fn runtime_eyes_follow_the_avatar_and_the_snap_turn() {
+        let mut client = XrClient::new(XrSettings::default());
+        client.playspace_yaw = std::f32::consts::FRAC_PI_2;
+        let mut headset = SimulatedHeadset::standing(1.8);
+        let eye = |x: f32| crate::TrackedEye {
+            pose: XrPose::at(Vec3::new(x, 1.7, 0.0), 0.0),
+            fov: EyeFov::symmetric(90.0, 80.0),
+        };
+        headset.frame.eyes = Some([eye(-0.03), eye(0.03)]);
+        let frame = headset.poll().unwrap_or_default();
+        let avatar = Vec3::new(5.0, 0.0, 2.0);
+        let u = client.update(&frame, None, avatar, &|_, _| 0.0, 0.05);
+        // Espace de jeu tourné de 90° à gauche : l'œil gauche (−X) passe en +Z.
+        let left = u.eyes[0].pose.position;
+        assert!(left.distance(Vec3::new(5.0, 1.7, 2.03)) < 1e-4, "{left}");
+        assert_eq!(u.eyes[1].fov, EyeFov::symmetric(90.0, 80.0));
     }
 
     #[test]

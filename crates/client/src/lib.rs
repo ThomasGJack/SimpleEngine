@@ -11,12 +11,14 @@
 //! Phase 11 : ressources (`--resources`) et console (`restart <ressource>`).
 //! Phase 33 : foules ([`crowd_view`] : animation sur GPU, LOD, imposteurs, amis).
 //! Phase 36 : chat (journal, bulles, saisie) et voix mixée ([`chat_overlay`]).
+//! Phase 84 : jeu dans un casque VR ([`vr`] : OpenXR, casque simulé).
 //! Phase 16 : jeu distribué (`data.sepak` à côté de l'exécutable), services Steam.
 
 pub mod admin_panel;
 pub mod capture;
 pub mod character_view;
 pub mod chat_overlay;
+pub mod city_view;
 pub mod cloth_view;
 pub mod console;
 pub mod creator;
@@ -42,3 +44,4 @@ pub mod update_screen;
 pub mod view;
 pub mod view2d;
 pub mod view3d;
+pub mod vr;

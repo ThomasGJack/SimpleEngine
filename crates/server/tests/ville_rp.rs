@@ -1,0 +1,232 @@
+//! Phase 65 : la ville RP jouée en réseau, avec le vrai client (sans fenêtre).
+//!
+//! Le client calcule le même décor que le serveur, voit piétons et voitures bouger, ne
+//! traverse pas les murs (sans correction de prédiction), achète dans un commerce et conduit.
+//!
+//! Tick de la ville complète : `cargo test --release -p server --test ville_rp -- --ignored
+//! --nocapture`
+
+#![allow(clippy::unwrap_used)]
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use client::net_game::{NetOptions, NetSession};
+use glam::{Vec2, Vec3};
+use se_ecs::Transform3d;
+use se_gameplay::{Inventory, Wallet};
+use se_living_city::LivingCity;
+use se_net::{MoveInput, ServerConfig};
+use se_vehicle::controls::BUTTON_USE;
+use server::GameServer;
+
+fn assets() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
+}
+
+/// Serveur sur un port libre ; `city` remplace la ville de la scène.
+fn start(city: Option<LivingCity>, dir: &str) -> GameServer {
+    let mut config = ServerConfig::load(assets().join("ville_rp.seserver")).unwrap();
+    config.bind = [127, 0, 0, 1].into();
+    config.port = 0;
+    if let Some(city) = city {
+        let dir = std::env::temp_dir().join(format!("{dir}_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let scene = dir.join("ville.sescene");
+        let json = serde_json::json!({
+            "version": 1,
+            "entities": [{ "components": { "Name": "ville", "LivingCity": city } }]
+        });
+        std::fs::write(&scene, json.to_string()).unwrap();
+        config.scene = Some(scene);
+    }
+    GameServer::new(&config).unwrap()
+}
+
+struct Play {
+    game: GameServer,
+    session: NetSession,
+    last: Instant,
+}
+
+impl Play {
+    /// Fait vivre serveur et client pendant `seconds`, avec la même entrée.
+    fn run(&mut self, seconds: f32, input: MoveInput, mut each: impl FnMut(&mut Self)) {
+        let end = Instant::now() + Duration::from_secs_f32(seconds);
+        while Instant::now() < end {
+            self.game.poll();
+            let now = Instant::now();
+            self.session.frame(now - self.last, input);
+            self.last = now;
+            each(self);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    fn avatar(&self) -> bevy_ecs::entity::Entity {
+        let id = self.session.net.player().unwrap();
+        self.game.net.entity_of(id).unwrap()
+    }
+
+    fn server_position(&self) -> Vec3 {
+        let world = &self.game.engine.world;
+        world.get::<Transform3d>(self.avatar()).unwrap().translation
+    }
+
+    fn teleport(&mut self, to: Vec2) {
+        let entity = self.avatar();
+        let world = &mut self.game.engine.world;
+        let mut t = world.get_mut::<Transform3d>(entity).unwrap();
+        t.translation.x = to.x;
+        t.translation.z = to.y;
+    }
+}
+
+fn join(game: GameServer) -> Play {
+    let mut game = game;
+    let addr = game.net.local_addr().unwrap();
+    let kit = std::env::temp_dir().join(format!("se_ville_client_{}", std::process::id()));
+    let options = NetOptions::parse(
+        [
+            "--connect",
+            &addr.to_string(),
+            "--name",
+            "Ana",
+            "--assets",
+            kit.to_str().unwrap(),
+            "--resource-cache",
+            kit.join("cache").to_str().unwrap(),
+        ]
+        .map(str::to_owned),
+    )
+    .unwrap();
+    game.poll();
+    let mut play = Play {
+        game,
+        session: NetSession::new(options).unwrap(),
+        last: Instant::now(),
+    };
+    let begin = Instant::now();
+    while play.session.city.decor().is_none() {
+        assert!(begin.elapsed() < Duration::from_secs(30), "ville non reçue");
+        play.run(0.1, MoveInput::default(), |_| {});
+    }
+    play.run(0.6, MoveInput::default(), |_| {});
+    play
+}
+
+#[test]
+fn a_player_walks_buys_and_drives_in_the_shared_city() {
+    let city = LivingCity {
+        size: [240.0, 240.0],
+        walkers: 150,
+        cars: 60,
+        parked: 12,
+        shops: 12,
+        trees: 1000,
+        ..LivingCity::default()
+    };
+    let mut play = join(start(Some(city), "se_ville_scene"));
+    let plan = play.game.city.as_ref().unwrap().plan.clone();
+
+    // Même ville des deux côtés, sans l'avoir envoyée.
+    let decor = play.session.city.decor().unwrap();
+    assert_eq!(decor.plan.city.buildings, plan.city.buildings);
+    assert_eq!(decor.plan.shops, plan.shops);
+    assert!(decor.objects() > 2000, "{}", decor.objects());
+
+    // Piétons et voitures arrivent par le réseau et bougent.
+    let models = |play: &Play, name: &str| {
+        play.session
+            .net
+            .entities()
+            .values()
+            .filter(|e| {
+                e.components
+                    .get("Model3d")
+                    .is_some_and(|m| m.to_string().contains(name))
+            })
+            .count()
+    };
+    let (walkers, cars) = (
+        models(&play, "personnage_lod0"),
+        models(&play, "vehicles/car"),
+    );
+    println!("visibles : {walkers} piétons, {cars} voitures");
+    assert!(
+        walkers > 10 && cars > 10,
+        "{walkers} piétons, {cars} voitures"
+    );
+
+    // Dans chaque direction, on marche jusqu'à buter : jamais dans un bâtiment, et la
+    // prédiction du client n'est pas corrigée puisqu'elle connaît les mêmes murs.
+    let before = play.session.net.stats().corrections;
+    let footprints = plan.city.building_footprints(&plan.kit);
+    for (x, y) in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
+        play.run(3.0, MoveInput::new(x, y), |play| {
+            let p = play.server_position();
+            let at = Vec2::new(p.x, p.z);
+            assert!(
+                !footprints.iter().any(|f| f.contains(at, 0.24)),
+                "dans un mur : {p}"
+            );
+        });
+    }
+    let corrections = play.session.net.stats().corrections - before;
+    assert!(
+        corrections <= 2,
+        "{corrections} corrections le long des murs"
+    );
+
+    // Achat : refusé loin des commerces, accepté devant la porte.
+    let shop = plan.shops[0].clone();
+    play.teleport(plan.city.bounds.min - Vec2::splat(15.0));
+    play.run(0.3, MoveInput::default(), |_| {});
+    play.session.city.buy(&mut play.session.net, 1);
+    play.run(0.3, MoveInput::default(), |_| {});
+    let notice = |play: &Play| play.session.net.notices().back().unwrap().message.clone();
+    assert!(
+        notice(&play).contains("Aucun commerce"),
+        "{}",
+        notice(&play)
+    );
+    play.teleport(shop.door);
+    play.run(0.3, MoveInput::default(), |_| {});
+    play.session.city.buy(&mut play.session.net, 1);
+    play.run(0.3, MoveInput::default(), |_| {});
+    assert!(notice(&play).contains(shop.items[1]), "{}", notice(&play));
+    let avatar = play.avatar();
+    let world = &play.game.engine.world;
+    assert!(world.get::<Wallet>(avatar).unwrap().coins < 200);
+    assert_eq!(
+        world.get::<Inventory>(avatar).unwrap().count(shop.items[1]),
+        1
+    );
+
+    // Conduite : à côté d'une voiture garée, F puis avancer.
+    let spot = plan.parked[0];
+    play.teleport(plan.spawn_point());
+    play.run(0.3, MoveInput::default(), |_| {});
+    play.run(0.2, MoveInput::default().with_buttons(BUTTON_USE), |_| {});
+    play.run(0.4, MoveInput::default(), |_| {});
+    assert!(play.session.vehicles.vehicle().is_some(), "pas au volant");
+    play.run(3.0, MoveInput::new(0, 1), |_| {});
+    let p = play.server_position();
+    let moved = Vec2::new(p.x, p.z).distance(spot.position);
+    assert!(moved > 5.0, "la voiture n'a avancé que de {moved} m");
+    let shown = play.session.player_position_3d().unwrap();
+    assert!(shown.distance(p) < 8.0, "client {shown}, serveur {p}");
+}
+
+/// Mesure de la ville publiée (celle de `assets/ville_rp.seserver`).
+#[test]
+#[ignore = "mesure, à lancer en release"]
+fn public_city_tick_time() {
+    let begin = Instant::now();
+    let mut play = join(start(None, ""));
+    println!("prête en {:.1} s", begin.elapsed().as_secs_f32());
+    play.run(20.0, MoveInput::new(1, 0), |_| {});
+    let metrics = serde_json::to_string_pretty(&play.game.metrics()).unwrap();
+    println!("{metrics}");
+    println!("{}", play.session.status());
+}

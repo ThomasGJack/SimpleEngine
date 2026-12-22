@@ -7,7 +7,7 @@
 //!
 //! | Type | Ce qui est observé |
 //! |---|---|
-//! | `speed` | vitesse > `speed_factor` × vitesse du joueur |
+//! | `speed` | vitesse > `speed_factor` × vitesse du joueur, en moyenne sur 8 s (ou > 2,5 × sur un seul relevé) |
 //! | `teleport` | saut de plus de `teleport_distance` m en un tick |
 //! | `out_of_bounds` | position hors des limites du monde |
 //! | `gold_gain` | or gagné trop vite (`gold_per_minute`) |
@@ -191,9 +191,18 @@ pub fn path_value<'a>(data: &'a Map<String, Value>, path: &str) -> Option<&'a Va
     Some(current)
 }
 
+/// Durée (s) de la moyenne de vitesse. Après une coupure réseau, le serveur rejoue jusqu'à
+/// 64 entrées en retard à deux par tick (2 × la vitesse pendant 2,8 s) : sur 8 s, ce
+/// rattrapage honnête reste sous 1,5 ×, alors qu'un client accéléré y reste au-dessus.
+const SPEED_WINDOW: f32 = 8.0;
+/// Facteur au-delà duquel un seul relevé suffit : le rattrapage ne dépasse jamais 2 ×.
+const BURST_FACTOR: f32 = 2.5;
+
 #[derive(Debug, Default)]
 struct PlayerTrack {
     last_pos: Option<(f32, f32)>,
+    /// Relevés récents (durée, distance), pour la vitesse moyenne.
+    steps: VecDeque<(f32, f32)>,
     /// Valeurs (heure, or, objets, actions) récentes pour les taux.
     economy: VecDeque<(f64, f64, f64, f64)>,
     inputs: VecDeque<(f64, u32)>,
@@ -332,8 +341,23 @@ impl CheatGuard {
                     f64::from(s.teleport_distance),
                 ));
             } else {
-                let speed = dist / dt;
-                let limit = max_speed * s.speed_factor;
+                let steps = &mut self.track(player).steps;
+                steps.push_back((dt, dist));
+                let mut span: f32 = steps.iter().map(|(t, _)| t).sum();
+                while let Some((t, _)) = steps.front().copied()
+                    && span - t >= SPEED_WINDOW
+                {
+                    span -= t;
+                    steps.pop_front();
+                }
+                let burst = max_speed * s.speed_factor.max(BURST_FACTOR);
+                let sustained = max_speed * s.speed_factor;
+                let mean = steps.iter().map(|(_, d)| d).sum::<f32>() / span;
+                let (speed, limit) = if span >= SPEED_WINDOW && mean > sustained {
+                    (mean, sustained)
+                } else {
+                    (dist / dt, burst)
+                };
                 if speed > limit {
                     out.extend(self.report(
                         now,
@@ -352,7 +376,18 @@ impl CheatGuard {
     /// Oublie la dernière position (réapparition, rollback, téléportation voulue par un
     /// script ou un admin).
     pub fn reset_motion(&mut self, player: &str) {
-        self.track(player).last_pos = None;
+        let track = self.track(player);
+        track.last_pos = None;
+        track.steps.clear();
+    }
+
+    /// Le serveur a lui-même déplacé le joueur de `delta` (téléportation VR acceptée) : ce
+    /// bout de trajet n'est pas compté, le reste du suivi continue.
+    pub fn displace(&mut self, player: &str, delta: (f32, f32)) {
+        if let Some(last) = &mut self.track(player).last_pos {
+            last.0 += delta.0;
+            last.1 += delta.1;
+        }
     }
 
     /// Composant `Data` du joueur (inventaire, stats), `t` = heure en secondes (f64).
@@ -576,6 +611,50 @@ mod tests {
         let v = g.observe_motion(20, "a", (500.0, 0.0), 0.05, 5.0);
         assert!(v.iter().any(|v| v.detection.kind == CheatKind::OutOfBounds));
         assert!(v.iter().any(|v| v.ban), "3e avertissement : ban");
+    }
+
+    /// Marche à `speed(t)` m/s pendant 20 s, relevée quatre fois par seconde.
+    fn walk(speed: impl Fn(f32) -> f32) -> Vec<Verdict> {
+        let mut g = CheatGuard::new(GuardSettings::default());
+        let mut x = 0.0;
+        (0..80)
+            .flat_map(|i| {
+                let t = i as f32 * 0.25;
+                x += speed(t) * 0.25;
+                g.observe_motion(t as i64, "a", (x, 0.0), 0.25, 4.0)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_displacement_decided_by_the_server_is_not_a_cheat() {
+        let mut g = CheatGuard::new(GuardSettings::default());
+        assert!(
+            g.observe_motion(0, "vera", (0.0, 0.0), 0.25, 4.0)
+                .is_empty()
+        );
+        g.displace("vera", (10.0, 0.0));
+        assert!(
+            g.observe_motion(0, "vera", (10.5, 0.0), 0.25, 4.0)
+                .is_empty()
+        );
+        // Le même saut sans l'accord du serveur reste détecté.
+        let v = g.observe_motion(1, "vera", (20.5, 0.0), 0.25, 4.0);
+        assert_eq!(v[0].detection.kind, CheatKind::Teleport);
+    }
+
+    #[test]
+    fn a_lag_spike_is_not_a_speed_hack() {
+        // Coupure de 3 s puis rattrapage à deux entrées par tick.
+        let spike = walk(|t| match t {
+            t if (5.0..8.0).contains(&t) => 0.0,
+            t if (8.0..10.8).contains(&t) => 8.0,
+            _ => 4.0,
+        });
+        assert!(spike.is_empty(), "{spike:?}");
+        // Même débit double tenu sans coupure : client accéléré.
+        let hack = walk(|_| 8.0);
+        assert_eq!(hack[0].detection.kind, CheatKind::Speed);
     }
 
     #[test]

@@ -4,7 +4,7 @@
 //!   mots du nom : un outil ajouté par un autre module est classé sans rien déclarer.
 //! - [`AppTools`] : ressource du monde où une application (éditeur, serveur de jeu) dépose
 //!   ses outils propres, pour que `find_tools` et `tool_coverage` les voient aussi.
-//! - [`DOMAINS`] : les domaines que le MCP doit couvrir (`ROADMAP.md`, phase 42) ;
+//! - [`DOMAINS`] : les domaines que le MCP doit couvrir (`docs/roadmap-archive.md`, phase 42) ;
 //!   [`domain_coverage`] dit lesquels ont au moins un outil.
 
 use bevy_ecs::prelude::{Resource, World};
@@ -403,7 +403,7 @@ pub struct Domain {
     pub keywords: &'static [&'static str],
 }
 
-/// Domaines de la phase 42 (`ROADMAP.md`).
+/// Domaines de la phase 42 (`docs/roadmap-archive.md`).
 pub const DOMAINS: &[Domain] = &[
     Domain {
         name: "rendu",

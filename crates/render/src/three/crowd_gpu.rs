@@ -1093,6 +1093,7 @@ fn bake_impostors(
                 fov_y: 2.0 * (height * 0.5 / distance).atan(),
                 near: distance - 5.0,
                 far: distance + 5.0,
+                off_axis: None,
             };
             // La lumière tourne avec la caméra : l'imposteur est éclairé de la même façon
             // quel que soit l'angle de vue.

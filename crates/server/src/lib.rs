@@ -95,6 +95,8 @@ pub struct GameServer {
     pub mods: Option<mods::ServerModsHost>,
     /// Phase 84 : joueurs VR (poses validées, saisies, dons, téléportations).
     pub xr: se_xr::XrServer,
+    /// Phase 65 : ville vivante, si la scène contient un `LivingCity`.
+    pub city: Option<se_living_city::CityServer>,
     next_tick: Instant,
     last_receive: Instant,
 }
@@ -157,6 +159,8 @@ impl GameServer {
         se_physics::install_physics(&mut engine, se_physics::PhysicsConfig::default())?;
         // Phase 35 : santé, armes et importance réseau dans les scènes et le MCP.
         se_combat::register_components(&mut engine.registry)?;
+        // Phase 84 : avant la scène, qui peut contenir des objets à prendre (`Grabbable`).
+        se_xr::register_xr_components(&mut engine.registry)?;
         engine
             .registry
             .register::<se_net::NetImportance>("NetImportance")?;
@@ -191,6 +195,8 @@ impl GameServer {
         engine
             .world
             .insert_resource(se_anim::GroundProvider(se_physics::ground_height_3d));
+        // Ville vivante (phase 65) : composants connus avant la scène et l'instantané.
+        se_living_city::install_server(&mut engine)?;
         let mut restored = false;
         if let Some(dir) = restore {
             let count = load_world_snapshot(&mut engine.world, &engine.registry, dir)?;
@@ -232,11 +238,27 @@ impl GameServer {
         }
         se_vehicle::add_replication(&mut replication, &engine.registry)?;
         // Phase 84 : joueurs VR (tête et mains) et objets tenus, décidés par le serveur.
-        se_xr::register_xr_components(&mut engine.registry)?;
         for name in se_xr::XR_REPLICATED {
             replication.add(name, &engine.registry)?;
         }
-        let mut net = NetServer::bind(config, replication)?;
+        // Phase 65 : la scène (ou l'instantané) contient un `LivingCity` → ville habitée.
+        let city = se_living_city::populate_from_scene(&mut engine)?;
+        let mut config = config.clone();
+        if let Some(city) = &city {
+            city.configure(&mut config);
+            println!(
+                "ville vivante : {} bâtiments, {} commerces, {} piétons, {} voitures, {} à conduire",
+                city.plan.city.buildings.len(),
+                city.plan.shops.len(),
+                city.walkers,
+                city.cars,
+                city.plan.parked.len()
+            );
+        }
+        let mut net = NetServer::bind(&config, replication)?;
+        if let Some(city) = &city {
+            city.attach(&mut net);
+        }
         se_vehicle::install_net_server(&mut net);
         net.set_join_filter(admin.join_filter());
         net.assign_net_ids(&mut engine.world);
@@ -261,6 +283,7 @@ impl GameServer {
             building,
             mods: None,
             xr: se_xr::XrServer::default(),
+            city,
             next_tick: now,
             last_receive: now,
         })
@@ -270,6 +293,30 @@ impl GameServer {
     pub fn tick(&mut self) {
         self.tick_simulate();
         self.tick_replicate();
+    }
+
+    /// Arrivée d'une téléportation VR (phase 84) : sur le sol du serveur, sans alerter
+    /// l'anti-triche.
+    fn land_teleport(&mut self, player: u32, from: glam::Vec3, to: glam::Vec3) {
+        let Some(viewer) = self
+            .net
+            .viewers_info()
+            .into_iter()
+            .find(|v| v.net_id == player)
+        else {
+            return;
+        };
+        let ground = se_vehicle::world_ground(&self.engine.world);
+        if let Some(mut transform) = self
+            .engine
+            .world
+            .get_mut::<se_ecs::Transform3d>(viewer.entity)
+        {
+            transform.translation.y = ground.0.height(to.x, to.z);
+        }
+        self.admin
+            .guard
+            .displace(&viewer.name, (to.x - from.x, from.z - to.z));
     }
 
     /// Première moitié du tick : entrées, logique, puis (phase 34) transferts aux
@@ -289,8 +336,14 @@ impl GameServer {
             self.net.apply_inputs(&mut self.engine.world, step);
             self.xr.tick(&mut self.net, &mut self.engine.world);
             for event in self.xr.drain_events() {
-                if let se_xr::XrEvent::Rejected { player, reason } = event {
-                    eprintln!("VR : joueur {player} : {reason}");
+                match event {
+                    se_xr::XrEvent::Teleported { player, from, to } => {
+                        self.land_teleport(player, from, to);
+                    }
+                    se_xr::XrEvent::Rejected { player, reason } => {
+                        eprintln!("VR : joueur {player} : {reason}");
+                    }
+                    _ => {}
                 }
             }
             equip_3d_avatars(&mut self.engine.world);
@@ -370,6 +423,10 @@ impl GameServer {
                 self.net
                     .send_environment(*client_id, &mut self.engine.world);
             }
+        }
+        if let Some(city) = &self.city {
+            city.on_events(&mut self.net, &mut self.engine.world, &events);
+            city.pump(&mut self.net, &mut self.engine);
         }
         if let Some(p) = self.persistence.as_mut() {
             for session in self.net.drain_departed() {

@@ -1,6 +1,6 @@
 //! Moteur de rendu 3D : modèles sur le GPU, passe d'ombre, passe PBR en HDR, post-traitement.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
 
 use glam::{Mat3, Mat4, Vec3};
@@ -25,7 +25,7 @@ use super::material::{MaterialOverride, OverrideGpu, ShaderId, ShadingModel, Sur
 use super::myriade::{self, ClusterLight, MyriadeGpu, MyriadeParams, MyriadeStats};
 use super::simplify::{LodBuild, build_lods};
 
-use super::maille::{MailleRenderer, MailleView};
+use super::maille::{MailleModelId, MailleRenderer, MailleView};
 use super::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use super::nature::{FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface};
 use super::occlusion::{
@@ -112,6 +112,17 @@ pub struct AnimationPose {
     pub looping: bool,
 }
 
+/// Phase 84 : image d'un œil d'un rendu stéréo (casque VR). Les deux yeux sont dessinés
+/// l'un après l'autre par le même [`Renderer3d`], chacun dans son propre lot de commandes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StereoEye {
+    /// Caméra commune aux deux yeux (milieu des yeux, champ englobant) : les ombres et
+    /// Lueur la suivent, donc elles sont identiques dans les deux yeux.
+    pub center: Camera3d,
+    /// Second œil : garde l'éclairage global calculé pour le premier.
+    pub second: bool,
+}
+
 /// Tout ce qu'il faut pour dessiner une image 3D.
 #[derive(Debug, Clone)]
 pub struct Frame3d<'a> {
@@ -161,9 +172,17 @@ pub struct Frame3d<'a> {
     pub point_lights: &'a [PointLight],
     /// Position de la sonde de réflexion (phase 20) ; `None` : au centre de la scène.
     pub reflection_probe: Option<ReflectionProbe>,
+    /// Phase 84 : œil d'un rendu stéréo (`None` : image ordinaire).
+    pub stereo: Option<StereoEye>,
 }
 
 impl<'a> Frame3d<'a> {
+    /// Caméra que suivent les effets communs à toute l'image (ombres du soleil, Lueur) :
+    /// celle du milieu des yeux en stéréo, sinon la caméra.
+    fn shared_camera(&self) -> &Camera3d {
+        self.stereo.as_ref().map_or(&self.camera, |s| &s.center)
+    }
+
     /// Image avec la lumière et le fond par défaut.
     #[must_use]
     pub fn new(camera: Camera3d, instances: &'a [ModelInstance]) -> Self {
@@ -189,6 +208,7 @@ impl<'a> Frame3d<'a> {
             ray_traced_shadows: false,
             point_lights: &[],
             reflection_probe: None,
+            stereo: None,
         }
     }
 }
@@ -311,6 +331,17 @@ impl GpuModel {
     }
 }
 
+/// Morceau de la passe tardive (phase 75 : le verre de Vitrail s'intercale).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LatePart {
+    /// Décals, verre et particules d'une traite (pas de transparents).
+    All,
+    /// Décals seulement (l'image MSAA est gardée).
+    Decals,
+    /// Composition de Vitrail puis particules.
+    Rest,
+}
+
 /// Pipelines PBR d'un shader (celui du moteur ou un shader de matériau personnalisé).
 struct PbrSet {
     opaque: wgpu::RenderPipeline,
@@ -369,13 +400,30 @@ const RT_TLAS_BINDING: u32 = 12;
 /// Phase 104 : réglages des ombres RT douces (cône du soleil, rayons, image).
 const RT_SHADOW_PARAMS_BINDING: u32 = 30;
 
+/// Phase 73 : distance (m) jusqu'à laquelle les modèles Maille entrent dans les ombres, les
+/// reflets et le path tracing par rayons.
+const MAILLE_RAY_DISTANCE: f32 = 150.0;
+/// Bit qui distingue un modèle Maille d'un [`ModelId`] dans les structures de ray tracing.
+const MAILLE_RAY_KEY: u32 = 1 << 31;
+
+/// Phase 73 : géométrie d'un modèle Maille pour le ray tracing (sommets, indices ; absente
+/// sans RT) et sa couleur moyenne.
+struct MailleRays {
+    buffers: Option<(wgpu::Buffer, wgpu::Buffer)>,
+    color: [f32; 3],
+}
+
 /// Ray tracing matériel : structures d'accélération, pipelines PBR à ombres RT (par nombre
 /// d'échantillons MSAA), path tracer.
 struct RtState {
     tracer: RayTracer,
     scene_layout: wgpu::BindGroupLayout,
     module: wgpu::ShaderModule,
-    layouts: (wgpu::PipelineLayout, wgpu::PipelineLayout),
+    layouts: (
+        wgpu::PipelineLayout,
+        wgpu::PipelineLayout,
+        wgpu::PipelineLayout,
+    ),
     pipelines: Vec<(u32, PbrSet)>,
     path: Option<PathTracer>,
     /// Phase 104 : reflets, AO, path tracing temps réel et débruitage.
@@ -420,6 +468,10 @@ pub struct Renderer3d {
     shadow_pipeline: wgpu::RenderPipeline,
     skinned_shadow_pipeline: wgpu::RenderPipeline,
     pbr_morph_layout: wgpu::PipelineLayout,
+    /// Phase 75 : scène + matériau + groupe 2 de Vitrail (pipelines transparents).
+    pbr_glass_layout: wgpu::PipelineLayout,
+    /// Phase 75 : transparence sans tri.
+    vitrail: super::vitrail::Vitrail,
     morph_layout: wgpu::BindGroupLayout,
     morph_weights: wgpu::Buffer,
     morph_weight_capacity: usize,
@@ -483,6 +535,8 @@ pub struct Renderer3d {
     hlod_scratch: Vec<Option<HlodInfo>>,
     /// Phase 72 : géométrie virtualisée.
     maille: MailleRenderer,
+    /// Phase 73 : doubles des modèles Maille (champ de Lueur, géométrie du ray tracing).
+    maille_proxies: BTreeMap<u32, MailleRays>,
     nature: NatureRenderer,
     /// Phase 70 : éclairage global dynamique.
     lueur: LueurRenderer,
@@ -1201,6 +1255,41 @@ fn make_pipeline(
     })
 }
 
+/// Pipeline transparent de Vitrail (phase 75) : un échantillon, sans profondeur attachée,
+/// faces arrière comprises.
+fn make_oit_pipeline(
+    device: &wgpu::Device,
+    label: &str,
+    layout: &wgpu::PipelineLayout,
+    (shader, vs_entry): (&wgpu::ShaderModule, &str),
+    skinned: bool,
+    fragment: Option<wgpu::FragmentState<'_>>,
+) -> wgpu::RenderPipeline {
+    let layouts = vertex_layouts();
+    let buffers = if skinned { &layouts[..] } else { &layouts[..2] };
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(vs_entry),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers,
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            front_face: wgpu::FrontFace::Ccw,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        fragment,
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
@@ -1670,36 +1759,49 @@ fn scene_targets(
 /// pour `samples` échantillons MSAA, vers les cibles HDR + normales.
 fn pbr_set(
     device: &wgpu::Device,
-    (layout, morph_layout): (&wgpu::PipelineLayout, &wgpu::PipelineLayout),
+    (layout, morph_layout, glass_layout): (
+        &wgpu::PipelineLayout,
+        &wgpu::PipelineLayout,
+        &wgpu::PipelineLayout,
+    ),
     shader: &wgpu::ShaderModule,
     samples: u32,
 ) -> PbrSet {
     let opaque_targets = scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), true);
-    let glass_targets = scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), false);
+    // Phase 75 (Vitrail) : les transparents vont dans les cibles de la transparence sans
+    // tri (un seul échantillon, profondeur opaque relue par le shader).
+    let glass_targets = super::vitrail::oit_targets();
     let make = |label: &str, vs: &str, skinned: bool, transparent: bool| {
-        let layout = if vs.starts_with("vs_morph") {
+        let layout = if transparent {
+            glass_layout
+        } else if vs.starts_with("vs_morph") {
             morph_layout
         } else {
             layout
         };
-        make_pipeline(
-            device,
-            label,
-            layout,
-            (shader, vs),
-            (skinned, samples),
-            Some(wgpu::FragmentState {
-                module: shader,
-                entry_point: Some("fs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: if transparent {
-                    &glass_targets
-                } else {
-                    &opaque_targets
-                },
-            }),
-            (wgpu::DepthBiasState::default(), !transparent, None),
-        )
+        let fragment = Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(if transparent { "fs_oit" } else { "fs_main" }),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: if transparent {
+                &glass_targets
+            } else {
+                &opaque_targets
+            },
+        });
+        if transparent {
+            make_oit_pipeline(device, label, layout, (shader, vs), skinned, fragment)
+        } else {
+            make_pipeline(
+                device,
+                label,
+                layout,
+                (shader, vs),
+                (skinned, samples),
+                fragment,
+                (wgpu::DepthBiasState::default(), true, None),
+            )
+        }
     };
     PbrSet {
         opaque: make("se_render.pbr", "vs_main", false, false),
@@ -1870,6 +1972,17 @@ impl Renderer3d {
                 ],
                 immediate_size: 0,
             });
+        let vitrail = super::vitrail::Vitrail::new(device);
+        let glass_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("se_render.pbr_glass_pipeline_layout"),
+                bind_group_layouts: &[
+                    Some(&scene_layout),
+                    Some(&material_layout),
+                    Some(vitrail.glass_layout()),
+                ],
+                immediate_size: 0,
+            });
         let shadow_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("se_render.shadow_pipeline_layout"),
@@ -2025,10 +2138,10 @@ impl Renderer3d {
                     label: Some("se_render.scene3d_rt_layout"),
                     entries: &entries,
                 });
-                let layout = |label: &str, morph: bool| {
+                let layout = |label: &str, group2: Option<&wgpu::BindGroupLayout>| {
                     let mut groups = vec![Some(&rt_scene), Some(&material_layout)];
-                    if morph {
-                        groups.push(Some(&morph_layout));
+                    if let Some(g) = group2 {
+                        groups.push(Some(g));
                     }
                     device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                         label: Some(label),
@@ -2036,8 +2149,12 @@ impl Renderer3d {
                         immediate_size: 0,
                     })
                 };
-                let plain = layout("se_render.pbr_rt_layout", false);
-                let morph = layout("se_render.pbr_rt_morph_layout", true);
+                let plain = layout("se_render.pbr_rt_layout", None);
+                let morph = layout("se_render.pbr_rt_morph_layout", Some(&morph_layout));
+                let glass = layout(
+                    "se_render.pbr_rt_glass_layout",
+                    Some(vitrail.glass_layout()),
+                );
                 let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some("se_render.pbr_rt_shader"),
                     source: wgpu::ShaderSource::Wgsl(pbr_source(None, true).into()),
@@ -2045,7 +2162,7 @@ impl Renderer3d {
                 RtState {
                     tracer: RayTracer::new(support.vertex_return),
                     module,
-                    layouts: (plain, morph),
+                    layouts: (plain, morph, glass),
                     pipelines: Vec::new(),
                     scene_layout: rt_scene,
                     path: support
@@ -2081,7 +2198,11 @@ impl Renderer3d {
             1,
             pbr_set(
                 device,
-                (&pipeline_layout, &morph_pipeline_layout),
+                (
+                    &pipeline_layout,
+                    &morph_pipeline_layout,
+                    &glass_pipeline_layout,
+                ),
                 &shader,
                 1,
             ),
@@ -2089,6 +2210,7 @@ impl Renderer3d {
         let outlines = vec![(1, outline_set(device, &pipeline_layout, &shader, 1))];
         let capture_pipelines = capture_set(device, &pipeline_layout, &shader);
         let post = PostProcessor::new(gpu, target_format)?;
+        let maille = MailleRenderer::new(gpu, &scene_layout, &shadow_layout);
         Ok(Self {
             base_module: shader,
             base,
@@ -2106,6 +2228,8 @@ impl Renderer3d {
             shadow_pipeline,
             skinned_shadow_pipeline,
             pbr_morph_layout: morph_pipeline_layout,
+            pbr_glass_layout: glass_pipeline_layout,
+            vitrail,
             morph_layout,
             morph_weights,
             morph_weight_capacity,
@@ -2151,10 +2275,11 @@ impl Renderer3d {
             rt_stats: RayTracingStats::default(),
             early_submitted: false,
             massive: MassiveRenderer::new(gpu),
+            maille,
+            maille_proxies: BTreeMap::new(),
             hlod: HlodCache::default(),
             hlod_stats: (0, 0),
             hlod_scratch: Vec::new(),
-            maille: MailleRenderer::new(gpu),
             nature: NatureRenderer::new(gpu),
             lueur,
             timer: GpuTimer::new(&gpu.device, &gpu.queue),
@@ -2274,7 +2399,12 @@ impl Renderer3d {
     /// Crée au besoin les pipelines (moteur, contours, shaders de matériau, effets, massif)
     /// pour `samples` échantillons MSAA.
     fn ensure_samples(&mut self, device: &wgpu::Device, samples: u32) {
-        let layouts = (&self.pbr_layout, &self.pbr_morph_layout);
+        let layouts = (
+            &self.pbr_layout,
+            &self.pbr_morph_layout,
+            &self.pbr_glass_layout,
+        );
+        self.vitrail.ensure_samples(device, samples);
         if for_samples(&self.base, samples).is_none() {
             let set = pbr_set(device, layouts, &self.base_module, samples);
             self.base.push((samples, set));
@@ -2290,7 +2420,7 @@ impl Renderer3d {
         if let Some(rt) = self.rt.as_mut()
             && for_samples(&rt.pipelines, samples).is_none()
         {
-            let layouts = (&rt.layouts.0, &rt.layouts.1);
+            let layouts = (&rt.layouts.0, &rt.layouts.1, &rt.layouts.2);
             let set = pbr_set(device, layouts, &rt.module, samples);
             rt.pipelines.push((samples, set));
         }
@@ -2525,7 +2655,8 @@ impl Renderer3d {
     }
 
     /// Envoie un modèle au GPU. Un modèle fusionné (HLOD, phase 92) n'a ni niveaux de
-    /// détail, ni structure de rayons, ni champ de Lueur, et peut réutiliser un emplacement ;
+    /// détail ni champ de Lueur, et peut réutiliser un emplacement ; il a une structure de
+    /// rayons, sinon ses objets manqueraient dans les ombres et reflets ray tracés ;
     /// il reste toujours en mémoire vidéo (phase 94).
     fn upload_model(
         &mut self,
@@ -2557,14 +2688,21 @@ impl Renderer3d {
         } else {
             let images: Vec<&ImageData> = model.images.iter().collect();
             let (textures, materials) = self.upload_materials(gpu, model, &images)?;
-            let meshes = self.upload_meshes(gpu, model, &morph_names, materials.len())?;
+            let mut meshes = self.upload_meshes(gpu, model, &morph_names, materials.len())?;
+            if !normal {
+                // Les rayons ne lisent pas la palette : couleur moyenne du carré.
+                let color = hlod::mean_color(model);
+                for mesh in &mut meshes {
+                    mesh.base_color = color;
+                }
+            }
             (textures, materials, meshes)
         };
         let id = match kind {
             UploadKind::Hlod(Some(slot)) if (slot.0 as usize) < self.models.len() => slot,
             _ => ModelId(self.models.len() as u32),
         };
-        if let Some(rt) = self.rt.as_mut().filter(|_| normal) {
+        if let Some(rt) = self.rt.as_mut() {
             // Maillages statiques seulement : squelette et blend shapes gardent la carte d'ombre.
             for (index, mesh) in model.meshes.iter().enumerate() {
                 if mesh.skin.is_empty() && mesh.morph_targets.is_empty() && !mesh.indices.is_empty()
@@ -3064,7 +3202,7 @@ impl Renderer3d {
         let mut early = (settings.cadence.early_submit
             && settings.lueur.enabled
             && frame.continuous
-            && !frame.instances.is_empty())
+            && !(frame.instances.is_empty() && self.maille.is_empty()))
         .then(|| {
             gpu.device
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -3206,8 +3344,12 @@ impl Renderer3d {
                 existing: "aucun modèle de foule (Renderer3d::load_crowd_model)".to_owned(),
             });
         }
+        // Phase 73 : les modèles Maille comptent pour le volume des ombres.
+        if let Some((lo, hi)) = self.maille.bounds() {
+            bounds = Some(bounds.map_or((lo, hi), |(a, b)| (a.min(lo), b.max(hi))));
+        }
         cpu.mark("foules");
-        let empty = order.is_empty();
+        let empty = order.is_empty() && self.maille.is_empty();
         // Phase 70 : Lueur remplace les sondes de la phase 20 (qui restent le repli).
         let lueur_on = settings.lueur.enabled && !empty;
         if lueur_on {
@@ -3261,12 +3403,32 @@ impl Renderer3d {
         // volumes (les ombres RT, les reflets, l'AO et le path tracing gardent toute la scène).
         let reach = (lueur_hw && !rt_shadows && !rt_hybrid && !rt_path).then(|| {
             LueurLayout::around(
-                frame.camera.position,
+                frame.shared_camera().position,
                 settings.lueur.voxel_size,
                 settings.lueur.cascades,
             )
             .reach()
         });
+        // Phase 73 : arbres et modèles Maille proches, vus par Lueur et par les rayons.
+        let rays = rt_shadows || rt_hybrid || rt_path;
+        if lueur_on || rays {
+            let eye = frame.camera.position;
+            let lueur_radius = if lueur_on {
+                let (lo, hi) =
+                    LueurLayout::around(eye, settings.lueur.voxel_size, settings.lueur.cascades)
+                        .reach();
+                (eye - lo).max(hi - eye).max_element()
+            } else {
+                0.0
+            };
+            let radius = if rays {
+                lueur_radius.max(MAILLE_RAY_DISTANCE)
+            } else {
+                lueur_radius
+            };
+            self.sync_maille_proxies(gpu);
+            self.maille.update_near(eye, radius);
+        }
         let tlas_built = (rt_shadows || lueur_hw || rt_hybrid || rt_path)
             && self
                 .build_tlas(
@@ -3295,7 +3457,10 @@ impl Renderer3d {
             );
         }
         // Phase 70 : Lueur (champ de la scène, cache monde, cache de radiance).
-        if lueur_on {
+        // Phase 84 : le second œil garde le résultat du premier.
+        if lueur_on && frame.stereo.is_some_and(|s| s.second) {
+            // Rien à recalculer.
+        } else if lueur_on {
             let lueur_light = LueurLight {
                 sun_dir: light.direction,
                 sun_color: light.color * light.intensity.max(0.0),
@@ -3322,9 +3487,10 @@ impl Renderer3d {
                 gpu,
                 early.as_mut().unwrap_or(&mut *encoder),
                 &settings.lueur,
-                frame.camera.position,
+                frame.shared_camera().position,
                 &lueur_light,
                 (&order, &spheres),
+                self.maille.near(),
                 (frame.dt, frame.continuous, settings.cadence.spread_lueur),
                 tlas,
             ) {
@@ -3449,6 +3615,20 @@ impl Renderer3d {
         self.timer.mark(encoder, "préparation (CPU → GPU)");
         cpu.mark("tri par vue, poses et envoi des instances");
 
+        // Maille d'abord : ses clusters retenus pour la caméra projettent aussi leur ombre.
+        let foliage = frame.sky.as_ref().map(FoliageParams::from);
+        self.maille.prepare(
+            gpu,
+            encoder,
+            &MailleView {
+                camera: &frame.camera,
+                size,
+                light: &frame.light,
+                wind: foliage.map_or((glam::Vec2::ZERO, frame.time), |f| (f.wind, f.time)),
+            },
+        );
+        self.timer
+            .mark(encoder, "Maille (parcours et rastérisation logicielle)");
         self.shadow_passes(encoder, &culled, &plan, crowd_shadows);
         self.timer.mark(encoder, "ombres");
         self.gi_passes(gpu, encoder, frame, &culled, &plan);
@@ -3463,19 +3643,8 @@ impl Renderer3d {
             None
         };
         self.rt_used = rt_group.is_some();
-        let foliage = frame.sky.as_ref().map(FoliageParams::from);
         self.massive
             .prepare(gpu, encoder, &frame.camera, aspect, &frame.light, foliage);
-        self.maille.prepare(
-            gpu,
-            encoder,
-            &MailleView {
-                camera: &frame.camera,
-                size,
-                light: &frame.light,
-                wind: foliage.map_or((glam::Vec2::ZERO, frame.time), |f| (f.wind, f.time)),
-            },
-        );
         if let Some(sky) = &frame.sky {
             self.nature.ensure_samples(&gpu.device, msaa);
             self.nature
@@ -3508,27 +3677,59 @@ impl Renderer3d {
             encoder,
             frame,
             (&culled.main, culled.occlusion.as_ref()),
-            empty,
+            order.is_empty(),
             (msaa, late),
             rt_group.as_ref(),
         );
         self.timer.mark(encoder, "scène (opaques, ciel, foules)");
         // Passe tardive : décals (profondeur lue), verre et particules (profondeur testée).
-        if late {
+        // Maille relit aussi la profondeur (pyramide pour l'image suivante).
+        let depth_copied = late || (msaa > 1 && !self.maille.is_empty());
+        if depth_copied {
             self.post.copy_depth(&gpu.device, encoder);
-            self.draw_late(
-                gpu,
-                encoder,
-                &culled.main,
-                has_glass,
-                (msaa, rt_group.as_ref()),
-            );
+        }
+        // Phase 75 : le verre passe par Vitrail (transparence sans tri) entre les décals et
+        // les particules.
+        if late {
+            if has_glass {
+                let transparent = culled.main.iter().filter(|g| g.transparent).count() as u32;
+                if let Some(depth) = self.post.scene_views().map(|(d, _)| d) {
+                    self.vitrail.prepare(
+                        gpu,
+                        encoder,
+                        size,
+                        &settings.transparency,
+                        depth,
+                        transparent,
+                    );
+                }
+                self.draw_late(gpu, encoder, LatePart::Decals, msaa);
+                if let Some((mut pass, group)) = self.vitrail.begin_accumulate(encoder) {
+                    pass.set_bind_group(2, group, &[]);
+                    let groups = (culled.main.as_slice(), None);
+                    self.draw_groups(&mut pass, groups, true, rt_group.as_ref(), msaa);
+                }
+                self.draw_late(gpu, encoder, LatePart::Rest, msaa);
+            } else {
+                self.draw_late(gpu, encoder, LatePart::All, msaa);
+            }
             self.timer
                 .mark(encoder, "passe tardive (verre, décals, particules)");
         }
+        if frame.stereo.is_some() {
+            // L'image suivante est celle de l'autre œil : une pyramide faite ici y cacherait
+            // des objets visibles de lui seul.
+            self.maille.invalidate_hzb();
+        } else if let Some(targets) = self.post.targets.as_ref() {
+            self.maille.build_hzb(
+                &gpu.device,
+                encoder,
+                (targets.post_depth(), targets.msaa > 1, size),
+            );
+        }
         // Brouillard et pluie relisent la profondeur de la scène (copiée en R32Float si MSAA).
         if frame.sky.is_some() {
-            if !late {
+            if !depth_copied {
                 self.post.copy_depth(&gpu.device, encoder);
             }
             if let Some((depth, hdr)) = self.post.scene_views() {
@@ -3775,7 +3976,7 @@ impl Renderer3d {
         }
         let cascades = if sun_on {
             lighting::cascades_anchored(
-                &frame.camera,
+                frame.shared_camera(),
                 aspect,
                 sun_dir,
                 (sh.distance, sh.cascades as usize, sh.resolution),
@@ -3957,7 +4158,9 @@ impl Renderer3d {
             self.groups_dirty = true;
         }
 
-        let forward = (frame.camera.target - frame.camera.position).normalize_or(Vec3::NEG_Z);
+        // Repère du choix des cascades : la caméra qui les a placées.
+        let shared = frame.shared_camera();
+        let forward = (shared.target - shared.position).normalize_or(Vec3::NEG_Z);
         let mut cascade_vp = [[[0.0; 4]; 4]; MAX_CASCADES];
         let mut cascade_far = [0.0; 4];
         let mut cascade_texel = [0.0; 4];
@@ -3995,11 +4198,7 @@ impl Renderer3d {
                     0.0
                 },
             ],
-            main_cam_pos: frame
-                .camera
-                .position
-                .extend(cascades.len() as f32)
-                .to_array(),
+            main_cam_pos: shared.position.extend(cascades.len() as f32).to_array(),
             main_cam_fwd: forward
                 .extend(if sh.filter == ShadowFilter::Pcss {
                     1.0
@@ -4396,7 +4595,7 @@ impl Renderer3d {
         let signatures: Vec<Option<u64>> = par_map(shadow_views.len(), |k| {
             let v = shadow_views[k];
             let slot = views[v].slot;
-            if slot < plan.cascade_count && crowd_shadows {
+            if slot < plan.cascade_count && (crowd_shadows || self.maille.casts_shadows()) {
                 return None; // foule animée dans les cascades
             }
             let mut sig = Signature::default();
@@ -4726,6 +4925,7 @@ impl Renderer3d {
                     m.shading != ShadingModel::Standard
                         || m.pattern != SurfacePattern::None
                         || m.toon
+                        || m.has_layers_or_style()
                         || m.emissive != [0.0; 3]
                 })
             {
@@ -5009,7 +5209,13 @@ impl Renderer3d {
     ) {
         if let Some(material) = &instance.material {
             r.joints[2] = overrides.len() as u32;
-            overrides.push(OverrideGpu::from(material));
+            let extent = || {
+                let (lo, hi) = self
+                    .model_bounds(instance.model)
+                    .unwrap_or((Vec3::ZERO, Vec3::ONE));
+                (lo.y, hi.y)
+            };
+            OverrideGpu::push(material, extent, overrides);
         }
         let model = self.models.get(instance.model.0 as usize);
         let morph_count = model.map_or(0, |m| m.morph_names.len());
@@ -5164,6 +5370,10 @@ impl Renderer3d {
                 && let Some(crowd) = &self.crowd
             {
                 crowd.draw_shadow(&mut pass, (&self.groups.shadow, slot_offset(slot)));
+            }
+            if is_sun {
+                self.maille
+                    .draw_shadow(&mut pass, (&self.groups.shadow, slot_offset(slot)));
             }
         }
     }
@@ -5477,7 +5687,7 @@ impl Renderer3d {
             self.nature.draw_sky(&mut pass, msaa);
         }
         self.massive.draw(&mut pass, msaa);
-        self.maille.draw(&mut pass, msaa);
+        self.maille.draw(&mut pass, &self.groups.scene, msaa);
         if let Some(crowd) = &self.crowd {
             crowd.draw_main(&mut pass, &self.groups.scene, msaa);
         }
@@ -5495,14 +5705,15 @@ impl Renderer3d {
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        groups: &[DrawGroup],
-        has_glass: bool,
-        (msaa, rt_group): (u32, Option<&wgpu::BindGroup>),
+        part: LatePart,
+        msaa: u32,
     ) {
         let Some(targets) = self.post.targets.as_ref() else {
             return;
         };
-        let Some(attachments) = self.scene_attachments(None, false) else {
+        // Entre les deux moitiés, l'image MSAA doit être gardée.
+        let keep = part == LatePart::Decals;
+        let Some(attachments) = self.scene_attachments(None, keep) else {
             return;
         };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -5517,12 +5728,82 @@ impl Renderer3d {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        self.effects
-            .draw_decals(gpu, &mut pass, targets.post_depth(), msaa);
-        if has_glass {
-            self.draw_groups(&mut pass, (groups, None), true, rt_group, msaa);
+        if part != LatePart::Rest {
+            self.effects
+                .draw_decals(gpu, &mut pass, targets.post_depth(), msaa);
         }
-        self.effects.draw_particles(&mut pass, msaa);
+        if part == LatePart::Rest {
+            self.vitrail.composite(&mut pass, msaa);
+        }
+        if part != LatePart::Decals {
+            self.effects.draw_particles(&mut pass, msaa);
+        }
+    }
+
+    /// Phase 73 : prépare le double (champ de Lueur, BLAS) des nouveaux modèles Maille et
+    /// oublie celui des modèles retirés.
+    fn sync_maille_proxies(&mut self, gpu: &GpuContext) {
+        let ids = self.maille.model_ids();
+        let removed: Vec<u32> = self
+            .maille_proxies
+            .keys()
+            .copied()
+            .filter(|id| !ids.contains(&MailleModelId(*id)))
+            .collect();
+        for id in removed {
+            self.maille_proxies.remove(&id);
+            self.lueur.set_maille_field(id, None);
+            if let Some(rt) = self.rt.as_mut() {
+                rt.tracer.remove_mesh((MAILLE_RAY_KEY | id, 0));
+            }
+        }
+        for id in ids {
+            if self.maille_proxies.contains_key(&id.0) {
+                continue;
+            }
+            let Some((mesh, foliage)) = self.maille.source(id) else {
+                continue;
+            };
+            let proxy = mesh.proxy(foliage);
+            self.lueur.set_maille_field(id.0, proxy.field);
+            let buffers = self
+                .rt
+                .as_mut()
+                .filter(|_| !proxy.indices.is_empty())
+                .map(|rt| {
+                    rt.tracer.add_mesh(
+                        &gpu.device,
+                        (MAILLE_RAY_KEY | id.0, 0),
+                        proxy.vertices.len() as u32,
+                        proxy.indices.len() as u32,
+                    );
+                    let init = |label: &str, contents: &[u8]| {
+                        gpu.device
+                            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                                label: Some(label),
+                                contents,
+                                usage: wgpu::BufferUsages::BLAS_INPUT,
+                            })
+                    };
+                    (
+                        init(
+                            "se_render.maille_ray_vertices",
+                            bytemuck::cast_slice(&proxy.vertices),
+                        ),
+                        init(
+                            "se_render.maille_ray_indices",
+                            bytemuck::cast_slice(&proxy.indices),
+                        ),
+                    )
+                });
+            self.maille_proxies.insert(
+                id.0,
+                MailleRays {
+                    buffers,
+                    color: proxy.color,
+                },
+            );
+        }
     }
 
     /// Construit les BLAS en attente et la TLAS des `instances` ; `None` sans ray tracing.
@@ -5564,11 +5845,30 @@ impl Renderer3d {
                 });
             }
         }
+        // Phase 73 : occurrences Maille proches de la caméra (maillage grossier).
+        for near in self.maille.near().0 {
+            let Some(rays) = self.maille_proxies.get(&near.model) else {
+                continue;
+            };
+            let [r, g, b] = rays.color;
+            list.push(TraceInstance {
+                model: MAILLE_RAY_KEY | near.model,
+                mesh: 0,
+                transform: near.transform,
+                color: [r, g, b, 1.0],
+            });
+        }
+        let proxies = &self.maille_proxies;
         rt.tracer.build(
             &gpu.device,
             encoder,
             &list,
             |m, i| {
+                if m & MAILLE_RAY_KEY != 0 {
+                    let (vertices, indices) =
+                        proxies.get(&(m & !MAILLE_RAY_KEY))?.buffers.as_ref()?;
+                    return Some((vertices, indices));
+                }
                 let mesh = models.get(m as usize)?.meshes.get(i)?;
                 Some((&mesh.vertices, &mesh.indices))
             },
@@ -5755,6 +6055,9 @@ impl Renderer3d {
         }
         self.check_models(frame.instances)?;
         let order: Vec<&ModelInstance> = frame.instances.iter().collect();
+        self.sync_maille_proxies(gpu);
+        self.maille
+            .update_near(frame.camera.position, MAILLE_RAY_DISTANCE);
         self.build_tlas(gpu, encoder, &order, &[], None);
         let Some(rt) = self.rt.as_ref() else {
             return Ok(());
@@ -5803,6 +6106,16 @@ impl Renderer3d {
         };
         pass.set_vertex_buffer(1, self.instances.slice(..));
         let mut compacted = false;
+        // Groupe 0 relié seulement quand il change : à chaque liaison de la TLAS, wgpu
+        // revérifie toutes ses instances à l'envoi (105 ms par image à 200 000 objets).
+        let offset = [slot_offset(MAIN_VIEW)];
+        let mut scene_bound: Option<bool> = None;
+        let mut bind_scene = |pass: &mut wgpu::RenderPass<'_>, rt: Option<&wgpu::BindGroup>| {
+            if scene_bound != Some(rt.is_some()) {
+                pass.set_bind_group(0, rt.unwrap_or(&self.groups.scene), &offset);
+                scene_bound = Some(rt.is_some());
+            }
+        };
         for (index, g) in groups
             .iter()
             .enumerate()
@@ -5858,12 +6171,6 @@ impl Renderer3d {
                 }
                 _ => None,
             };
-            let offset = [slot_offset(MAIN_VIEW)];
-            pass.set_bind_group(
-                0,
-                rt.map_or(&self.groups.scene, |(group, _)| group),
-                &offset,
-            );
             let set = match rt {
                 Some((_, set)) => set,
                 None => g
@@ -5885,6 +6192,7 @@ impl Renderer3d {
                 let Some(material) = model.materials.get(mesh.material) else {
                     continue;
                 };
+                bind_scene(pass, rt.map(|(group, _)| group));
                 pass.set_bind_group(1, material, &[]);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -5895,17 +6203,19 @@ impl Renderer3d {
                 });
                 draw(pass, mesh_index, mesh.index_count);
                 if g.outline && !transparent {
-                    if rt.is_some() {
-                        pass.set_bind_group(0, &self.groups.scene, &offset);
-                    }
+                    bind_scene(pass, None);
                     pass.set_pipeline(if skinned { outline_skinned } else { outline });
                     draw(pass, mesh_index, mesh.index_count);
-                    if let Some((group, _)) = rt {
-                        pass.set_bind_group(0, group, &offset);
-                    }
                 }
             }
         }
+    }
+
+    /// État de Vitrail (transparence sans tri, phase 75) à la dernière image avec des
+    /// objets transparents.
+    #[must_use]
+    pub fn vitrail_stats(&self) -> super::VitrailStats {
+        self.vitrail.stats()
     }
 
     /// Charge (ou recharge à chaud) un shader de matériau : `source` définit
@@ -5936,7 +6246,11 @@ impl Renderer3d {
             .map(|(samples, _)| {
                 let set = pbr_set(
                     &gpu.device,
-                    (&self.pbr_layout, &self.pbr_morph_layout),
+                    (
+                        &self.pbr_layout,
+                        &self.pbr_morph_layout,
+                        &self.pbr_glass_layout,
+                    ),
                     &module,
                     *samples,
                 );

@@ -21,3 +21,6 @@ Thumbs.db
 # Références de performance propres à chaque machine (scripts/perf-check)
 /perf/
 __pycache__/
+
+# Modèles du kit de ville, générés par le client au besoin
+/assets/models/kit/

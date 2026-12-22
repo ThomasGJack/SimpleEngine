@@ -359,3 +359,78 @@ fn capture_frame_traces_more_rays_without_history() {
     let lit = luma(mean(&image, 0.0, 0.0, 1.0, 1.0));
     assert!(lit > 20.0, "capture trop sombre ({lit})");
 }
+
+/// Phases 92 et 104 : les objets lointains fusionnés (HLOD) restent dans les ombres et les
+/// reflets ray tracés.
+#[test]
+fn merged_far_objects_stay_in_ray_traced_shadows_and_reflections() {
+    let Ok(mut renderer) = OffscreenRenderer::new(W, H) else {
+        eprintln!("pas de GPU : test ignoré");
+        return;
+    };
+    if !renderer.gpu().ray_tracing().ray_query {
+        eprintln!("pas de ray tracing matériel : test ignoré");
+        return;
+    }
+    let plane = renderer
+        .load_model(&ModelData::plane(400.0, [0.6, 0.6, 0.6, 1.0]))
+        .unwrap();
+    let cube = renderer
+        .load_model(&ModelData::cube(1.0, [1.0; 4]))
+        .unwrap();
+    let mut instances = vec![ModelInstance {
+        material: Some(MaterialOverride {
+            base_color: [0.5, 0.5, 0.5, 1.0],
+            metallic: 1.0,
+            roughness: 0.05,
+            ..MaterialOverride::default()
+        }),
+        ..ModelInstance::new(plane, Mat4::IDENTITY)
+    }];
+    // Rangée de tours rouges à une centaine de mètres.
+    for k in 0..12 {
+        instances.push(ModelInstance {
+            material: Some(MaterialOverride {
+                base_color: [0.9, 0.05, 0.05, 1.0],
+                roughness: 0.9,
+                ..MaterialOverride::default()
+            }),
+            ..ModelInstance::new(
+                cube,
+                Mat4::from_translation(Vec3::new(k as f32 * 8.0 - 44.0, 10.0, -100.0))
+                    * Mat4::from_scale(Vec3::new(5.0, 20.0, 5.0)),
+            )
+        });
+    }
+    let view = Camera3d {
+        far: 600.0,
+        ..Camera3d::look_at(Vec3::new(0.0, 12.0, 0.0), Vec3::new(0.0, 0.0, -90.0))
+    };
+    let mut apart = settings(true);
+    apart.culling.hlod_distance = 0.0;
+    let mut merged = settings(true);
+    merged.culling.hlod_distance = 50.0;
+    let a = settle(&mut renderer, &frame(&instances, apart, view), 30);
+    let b = settle(&mut renderer, &frame(&instances, merged, view), 60);
+    save("hlod_separes", &a);
+    save("hlod_fusionnes", &b);
+    let profile = renderer.renderer_3d().unwrap().profile().clone();
+    assert!(profile.hlod_merged >= 12, "{}", profile.summary());
+    let traced = renderer
+        .renderer_3d()
+        .unwrap()
+        .ray_tracing_stats()
+        .instances;
+    assert_eq!(traced, 1 + profile.hlod_cells, "{}", profile.summary());
+    let changed = a
+        .rgba()
+        .chunks(4)
+        .zip(b.rgba().chunks(4))
+        .filter(|(x, y)| (0..3).any(|c| x[c].abs_diff(y[c]) > 24))
+        .count();
+    println!("fusion des tours : {changed} pixels changent");
+    assert!(
+        changed * 50 < (W * H) as usize,
+        "la fusion change {changed} pixels des ombres ou reflets"
+    );
+}

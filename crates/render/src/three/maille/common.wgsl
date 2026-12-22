@@ -19,10 +19,16 @@ struct Params {
     light_dir: vec4<f32>,
     light_color: vec4<f32>,
     ambient: vec4<f32>,
-    // x : force du vent sur ce modèle (0 = rigide), y : hauteur de référence (phase 73).
+    // x : force du vent sur ce modèle (0 = rigide), y : hauteur de référence ; z : rayon (px)
+    // sous lequel l'objet entier passe à son volume (0 = jamais), w : niveau du volume (phase 73).
     wind: vec4<f32>,
     // x : 1 = deux faces (feuillage), 0 = faces arrière éliminées.
     flags: vec4<u32>,
+    // Phase 73 : vue-projection de l'image qui a produit la pyramide de profondeur.
+    prev_view_proj: mat4x4<f32>,
+    // x : niveaux de la pyramide (0 = pas d'élimination des objets cachés) ; y : distance max
+    // d'une occurrence (0 = sans limite).
+    occlusion: vec4<f32>,
 };
 
 struct Node {
@@ -51,7 +57,8 @@ struct Instance {
 
 // Compteurs (u32) : 0, 1 = files A et B ; 2 = clusters logiciels ; 3 = débordement ;
 // 4..8 = arguments de dessin indirect (sommets, instances = clusters matériels, 0, 0) ;
-// 16 = triangles dessinés ; 17 = nœuds dessinés ; 18 = triangles logiciels.
+// 16 = triangles dessinés ; 17 = nœuds dessinés ; 18 = triangles logiciels ;
+// 20..24 = arguments de dessin des clusters logiciels en matériel (ombres, phase 73).
 const C_SW: u32 = 2u;
 const C_OVERFLOW: u32 = 3u;
 const C_HW: u32 = 5u;

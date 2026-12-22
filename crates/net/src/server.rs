@@ -52,8 +52,8 @@ use crate::idhash::IdMap;
 use crate::interest::{InterestLayer, NetAudible, ViewPoint};
 use crate::layer::{DEFAULT_LAYER, Layer};
 use crate::movement::{
-    MoveInput, NetId, Player, Replicated, apply_input, apply_input_facing, from_plane, plane_of,
-    player_color,
+    MoveInput, NetId, Player, Replicated, WalkRule, apply_input, apply_input_facing,
+    constrain_walk, from_plane, plane_of, player_color,
 };
 use crate::priority::{NetImportance, default_importance, priority_gain_sq};
 use crate::protocol::{
@@ -581,6 +581,8 @@ pub struct NetServer {
     compress_snapshots: bool,
     fire_requests: Vec<FireRequest>,
     extensions: Vec<ExtensionMessage>,
+    /// Phase 65 : obstacles de la marche (bâtiments), rejoués par la prédiction du client.
+    walk_rule: Option<WalkRule>,
     /// Phase 37 : file d'attente, liste blanche, comptes.
     lobby: lobby::LobbyState,
     join_filter: Option<JoinFilter>,
@@ -873,6 +875,7 @@ impl NetServer {
             compress_snapshots: true,
             fire_requests: Vec::new(),
             extensions: Vec::new(),
+            walk_rule: None,
             social: SocialInbox::default(),
             capture: None,
             lobby,
@@ -918,6 +921,54 @@ impl NetServer {
     /// Branche le contrôle d'entités pilotées (phase 30 : véhicules), voir [`ControlHook`].
     pub fn set_control_hook(&mut self, hook: Box<dyn ControlHook>) {
         self.control_hook = Some(hook);
+    }
+
+    /// Branche les obstacles de la marche des joueurs et des bots (phase 65). Le client doit
+    /// brancher la même règle ([`crate::NetClient::set_walk_rule`]).
+    pub fn set_walk_rule(&mut self, rule: Option<WalkRule>) {
+        self.walk_rule = rule;
+    }
+
+    /// Où mène une marche en ligne droite de `from` vers `to` (plan réseau `(x, −z)`) : au
+    /// but, ou contre le premier mur. Sert aux déplacements rapides décidés par le serveur
+    /// (téléportation VR), qui ne traversent rien.
+    #[must_use]
+    pub fn walk_towards(&self, from: Vec2, to: Vec2) -> Vec2 {
+        /// Pas du trajet (m), plus fin que le rayon d'un joueur.
+        const STEP: f32 = 0.2;
+        let Some(rule) = &self.walk_rule else {
+            return to;
+        };
+        let steps = (from.distance(to) / STEP).ceil().max(1.0);
+        let stride = (to - from) / steps;
+        let mut at = from;
+        for _ in 0..steps as u32 {
+            let wanted = at + stride;
+            let next = rule(at, wanted);
+            if next.distance(wanted) > STEP * 0.5 {
+                break;
+            }
+            at = next;
+        }
+        at
+    }
+
+    /// Entité de l'avatar d'un joueur ou d'un bot en jeu.
+    #[must_use]
+    pub fn entity_of(&self, net_id: u32) -> Option<Entity> {
+        self.viewers.get(&net_id).map(|v| v.entity)
+    }
+
+    /// Envoie un message de module (phase 65) à un joueur, sur le canal fiable ; lu avec
+    /// [`crate::NetClient::drain_extensions_of`].
+    pub fn send_extension(&mut self, client_id: u64, kind: &str, payload: serde_json::Value) {
+        self.send_reliable(
+            client_id,
+            &ServerMessage::Extension {
+                kind: kind.to_owned(),
+                payload,
+            },
+        );
     }
 
     /// Sessions des joueurs en jeu, avec leur position actuelle (sauvegarde par lots).
@@ -1514,6 +1565,25 @@ impl NetServer {
         (net_id, entity)
     }
 
+    /// Nom libre parmi les joueurs présents : « Ana » devient « Ana (2) » si une autre Ana
+    /// joue déjà. L'anti-triche, les sanctions et les commandes d'admin désignent un joueur par
+    /// son nom : deux joueurs homonymes y seraient confondus.
+    fn unique_name(&self, name: String) -> String {
+        let taken: std::collections::HashSet<String> = self
+            .viewers
+            .values()
+            .map(|v| v.name.to_lowercase())
+            .collect();
+        if !taken.contains(&name.to_lowercase()) {
+            return name;
+        }
+        let base: String = name.chars().take(24).collect();
+        (2u32..)
+            .map(|n| format!("{base} ({n})"))
+            .find(|candidate| !taken.contains(&candidate.to_lowercase()))
+            .unwrap_or(name)
+    }
+
     fn accept(
         &mut self,
         client_id: u64,
@@ -1534,6 +1604,7 @@ impl NetServer {
         } else {
             name
         };
+        let name = self.unique_name(name);
         // Phase 34 : joueur transféré depuis un autre shard (son avatar existe déjà ici).
         if let Some(t) = &token
             && self.arrivals.contains_key(t)
@@ -1583,7 +1654,11 @@ impl NetServer {
         if resumed && self.config.respawn_mode == RespawnMode::Spawn {
             session.position = spawn_point(spawn, session.color_index);
         }
-        let (position, color) = (session.position, player_color(session.color_index));
+        let (mut position, color) = (session.position, player_color(session.color_index));
+        // Phase 65 : jamais d'arrivée dans un mur (point décalé, ville qui a changé).
+        if let Some(rule) = &self.walk_rule {
+            position = rule(position, position);
+        }
         let (net_id, entity) = self.spawn_avatar(world, &name, position, color, client_id);
         let ring = self.ring_len();
         self.viewers.insert(
@@ -2008,12 +2083,14 @@ impl NetServer {
                             }
                             continue;
                         }
-                        transform = step(transform, input, dt, speed);
+                        let next = step(transform, input, dt, speed);
+                        transform = constrain_walk(self.walk_rule.as_ref(), transform, next);
                     }
                 }
                 ViewerKind::Bot { brain } => {
                     let input = brain.next_input(transform.translation);
-                    transform = step(transform, input, dt, speed);
+                    let next = step(transform, input, dt, speed);
+                    transform = constrain_walk(self.walk_rule.as_ref(), transform, next);
                 }
             }
             if transform != start {

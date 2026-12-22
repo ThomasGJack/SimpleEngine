@@ -46,29 +46,7 @@ impl MeshField {
             return None;
         }
         let (min, max) = model.bounds()?;
-        let extent = (max - min).max(Vec3::splat(1e-4));
-        let voxel = (extent.max_element() / FIELD_MAX_RES as f32).max(1e-4);
-        let inner = (extent / voxel).ceil().as_uvec3().max(glam::UVec3::ONE);
-        let dims = [
-            inner.x.min(FIELD_MAX_RES) + 2 * PAD,
-            inner.y.min(FIELD_MAX_RES) + 2 * PAD,
-            inner.z.min(FIELD_MAX_RES) + 2 * PAD,
-        ];
-        let origin = min - Vec3::splat(voxel * PAD as f32);
-        let count = (dims[0] * dims[1] * dims[2]) as usize;
-        // Couleur accumulée par voxel touché (somme RGB, nombre d'échantillons).
-        let mut color = vec![[0.0f32; 4]; count];
-        let index = |p: Vec3| -> Option<usize> {
-            let g = ((p - origin) / voxel).floor();
-            if g.min_element() < 0.0 {
-                return None;
-            }
-            let g = g.as_uvec3();
-            if g.x >= dims[0] || g.y >= dims[1] || g.z >= dims[2] {
-                return None;
-            }
-            Some((g.x + dims[0] * (g.y + dims[1] * g.z)) as usize)
-        };
+        let mut voxels = Voxels::new(min, max);
         for mesh in &model.meshes {
             let material = model.materials.get(mesh.material);
             let base = material.map_or([0.8, 0.8, 0.8, 1.0], |m| m.base_color);
@@ -93,67 +71,38 @@ impl MeshField {
                     Vec2::from(v[1].uv),
                     Vec2::from(v[2].uv),
                 ];
-                let longest = (p[1] - p[0])
-                    .length()
-                    .max((p[2] - p[1]).length())
-                    .max((p[0] - p[2]).length());
-                // Échantillons tous les demi-voxels sur le triangle (barycentriques).
-                let n = ((longest / (voxel * 0.5)).ceil() as u32).clamp(1, 512);
-                for i in 0..=n {
-                    for j in 0..=(n - i) {
-                        let a = i as f32 / n as f32;
-                        let b = j as f32 / n as f32;
-                        let c = 1.0 - a - b;
-                        let point = p[0] * c + p[1] * a + p[2] * b;
-                        let Some(k) = index(point) else {
-                            continue;
-                        };
-                        let rgb = match texture {
-                            Some(image) => {
-                                let t = uv[0] * c + uv[1] * a + uv[2] * b;
-                                sample_srgb(image, t)
-                            }
-                            None => [1.0; 3],
-                        };
-                        let cell = &mut color[k];
-                        cell[0] += rgb[0] * base[0];
-                        cell[1] += rgb[1] * base[1];
-                        cell[2] += rgb[2] * base[2];
-                        cell[3] += 1.0;
-                    }
-                }
+                voxels.add(p, |[c, a, b]| {
+                    let rgb = match texture {
+                        Some(image) => sample_srgb(image, uv[0] * c + uv[1] * a + uv[2] * b),
+                        None => [1.0; 3],
+                    };
+                    [rgb[0] * base[0], rgb[1] * base[1], rgb[2] * base[2]]
+                });
             }
         }
-        let occupied: Vec<bool> = color.iter().map(|c| c[3] > 0.0).collect();
-        let surface_voxels = occupied.iter().filter(|o| **o).count() as u32;
-        if surface_voxels == 0 {
-            return None;
+        voxels.finish(0.0)
+    }
+
+    /// Phase 73 : champ d'une liste de triangles à couleurs linéaires par sommet (modèles
+    /// Maille). Un voxel qui contient moins de `min_area` (en faces de voxel) de surface reste
+    /// vide : un feuillage laisse passer la lumière entre ses feuilles isolées.
+    #[must_use]
+    pub(crate) fn from_triangles(
+        triangles: impl Iterator<Item = [(Vec3, [f32; 3]); 3]> + Clone,
+        min_area: f32,
+    ) -> Option<Self> {
+        let (min, max) = triangles
+            .clone()
+            .flatten()
+            .map(|(p, _)| (p, p))
+            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))?;
+        let mut voxels = Voxels::new(min, max);
+        for t in triangles {
+            voxels.add(t.map(|v| v.0), |w| {
+                std::array::from_fn(|k| (0..3).map(|i| w[i] * t[i].1[k]).sum())
+            });
         }
-        let dist2 = distance_transform(&occupied, dims);
-        let nearest = nearest_colors(&color, dims);
-        let mut data = vec![0u32; count];
-        for z in 0..dims[2] {
-            for y in 0..dims[1] {
-                for x in 0..dims[0] {
-                    let k = (x + dims[0] * (y + dims[1] * z)) as usize;
-                    // La surface traverse le voxel touché : on retire un demi-voxel.
-                    let d = (dist2[k].sqrt() - 0.5).max(0.0);
-                    // Couleur de la surface la plus proche (tous les voxels : une instance
-                    // très aplatie lit le champ loin de la surface du modèle).
-                    let rgb = nearest[k];
-                    let q = (d * DIST_STEPS_PER_VOXEL).round().clamp(0.0, 255.0) as u32;
-                    data[k] =
-                        to_u8(rgb[0]) | (to_u8(rgb[1]) << 8) | (to_u8(rgb[2]) << 16) | (q << 24);
-                }
-            }
-        }
-        Some(Self {
-            origin,
-            voxel,
-            dims,
-            data,
-            surface_voxels,
-        })
+        voxels.finish(min_area)
     }
 
     /// Distance (unités du modèle) au voxel le plus proche du point `p` (repère du modèle),
@@ -172,6 +121,119 @@ impl MeshField {
         let k = (c.x + self.dims[0] * (c.y + self.dims[1] * c.z)) as usize;
         let d = (self.data[k] >> 24) as f32 / DIST_STEPS_PER_VOXEL;
         outside.max(d - outside) * self.voxel
+    }
+}
+
+/// Voxelisation d'un modèle en cours.
+struct Voxels {
+    origin: Vec3,
+    voxel: f32,
+    dims: [u32; 3],
+    /// Couleur accumulée par voxel touché (somme RGB, nombre d'échantillons).
+    color: Vec<[f32; 4]>,
+    /// Surface par voxel (en faces de voxel).
+    area: Vec<f32>,
+}
+
+impl Voxels {
+    fn new(min: Vec3, max: Vec3) -> Self {
+        let extent = (max - min).max(Vec3::splat(1e-4));
+        let voxel = (extent.max_element() / FIELD_MAX_RES as f32).max(1e-4);
+        let inner = (extent / voxel).ceil().as_uvec3().max(glam::UVec3::ONE);
+        let dims = [
+            inner.x.min(FIELD_MAX_RES) + 2 * PAD,
+            inner.y.min(FIELD_MAX_RES) + 2 * PAD,
+            inner.z.min(FIELD_MAX_RES) + 2 * PAD,
+        ];
+        let count = (dims[0] * dims[1] * dims[2]) as usize;
+        Self {
+            origin: min - Vec3::splat(voxel * PAD as f32),
+            voxel,
+            dims,
+            color: vec![[0.0; 4]; count],
+            area: vec![0.0; count],
+        }
+    }
+
+    fn index(&self, p: Vec3) -> Option<usize> {
+        let g = ((p - self.origin) / self.voxel).floor();
+        if g.min_element() < 0.0 {
+            return None;
+        }
+        let g = g.as_uvec3();
+        let dims = self.dims;
+        if g.x >= dims[0] || g.y >= dims[1] || g.z >= dims[2] {
+            return None;
+        }
+        Some((g.x + dims[0] * (g.y + dims[1] * g.z)) as usize)
+    }
+
+    /// Ajoute un triangle ; `rgb` : couleur linéaire aux poids barycentriques donnés.
+    fn add(&mut self, p: [Vec3; 3], rgb: impl Fn([f32; 3]) -> [f32; 3]) {
+        let longest = (p[1] - p[0])
+            .length()
+            .max((p[2] - p[1]).length())
+            .max((p[0] - p[2]).length());
+        // Échantillons tous les demi-voxels sur le triangle (barycentriques).
+        let n = ((longest / (self.voxel * 0.5)).ceil() as u32).clamp(1, 512);
+        let samples = ((n + 1) * (n + 2) / 2) as f32;
+        let area =
+            (p[1] - p[0]).cross(p[2] - p[0]).length() * 0.5 / (self.voxel * self.voxel * samples);
+        for i in 0..=n {
+            for j in 0..=(n - i) {
+                let a = i as f32 / n as f32;
+                let b = j as f32 / n as f32;
+                let c = 1.0 - a - b;
+                let Some(k) = self.index(p[0] * c + p[1] * a + p[2] * b) else {
+                    continue;
+                };
+                let rgb = rgb([c, a, b]);
+                let cell = &mut self.color[k];
+                for (sum, x) in cell.iter_mut().zip(rgb) {
+                    *sum += x;
+                }
+                cell[3] += 1.0;
+                self.area[k] += area;
+            }
+        }
+    }
+
+    /// Distances et couleurs ; `min_area` : voir [`MeshField::from_triangles`].
+    fn finish(mut self, min_area: f32) -> Option<MeshField> {
+        let dims = self.dims;
+        if min_area > 0.0 && self.area.iter().any(|a| *a >= min_area) {
+            for (cell, area) in self.color.iter_mut().zip(&self.area) {
+                if *area < min_area {
+                    *cell = [0.0; 4];
+                }
+            }
+        }
+        let occupied: Vec<bool> = self.color.iter().map(|c| c[3] > 0.0).collect();
+        let surface_voxels = occupied.iter().filter(|o| **o).count() as u32;
+        if surface_voxels == 0 {
+            return None;
+        }
+        let dist2 = distance_transform(&occupied, dims);
+        // Couleur de la surface la plus proche (tous les voxels : une instance très aplatie
+        // lit le champ loin de la surface du modèle).
+        let nearest = nearest_colors(&self.color, dims);
+        let data = dist2
+            .iter()
+            .zip(&nearest)
+            .map(|(d2, rgb)| {
+                // La surface traverse le voxel touché : on retire un demi-voxel.
+                let d = (d2.sqrt() - 0.5).max(0.0);
+                let q = (d * DIST_STEPS_PER_VOXEL).round().clamp(0.0, 255.0) as u32;
+                to_u8(rgb[0]) | (to_u8(rgb[1]) << 8) | (to_u8(rgb[2]) << 16) | (q << 24)
+            })
+            .collect();
+        Some(MeshField {
+            origin: self.origin,
+            voxel: self.voxel,
+            dims,
+            data,
+            surface_voxels,
+        })
     }
 }
 

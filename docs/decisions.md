@@ -634,7 +634,24 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Réseau | Nouveau message générique `ClientMessage::Extension { kind, payload }` (protocole 13, 4 Ko au plus), lu par le module concerné | Les poses VR et le « use » passent sans que `se_net` connaisse la VR ; le serveur valide tout (autorité) |
 | Poses | Envoyées relatives à l'avatar, refusées au-delà de 2,5 m ou si non finies ; `XrRig` répliqué | Pas de téléportation par la tête ; les autres voient la tête et les mains |
 | Saisie | Sur le front montant de la poignée, objet le plus proche à portée ; « use » PC = prendre, ou donner à une main VR serrée à moins d'1 m | Échange naturel entre joueurs VR et PC, décidé au serveur |
-| OpenXR | Pas encore branché (partie 2) | Demande l'interop Vulkan avec wgpu (`unsafe` local, autorisé pour le FFI par la règle des lints) et un vrai casque pour valider |
+| OpenXR | Branché en partie 2, ci-dessous | |
+
+## Phase 84 — Immersion (VR), partie 2 : OpenXR
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Crate | `se_openxr`, à part de `se_xr` ; Windows et Linux, refus clair ailleurs | `se_xr` reste testable sans GPU, et tout le code lié à Vulkan tient dans un seul crate |
+| API | OpenXR 1.0 avec `XR_KHR_vulkan_enable2` | Standard commun à SteamVR (Steam Frame, Index, Vive), Meta Quest Link, WMR et Monado ; aucun SDK de fabricant |
+| Dépendances | `openxr` 0.22 (liaisons Rust de l'API de Khronos, MIT / Apache 2.0) et `ash` 0.38 (déjà tiré par wgpu) ; `libloading` (déjà là) | Il n'existe pas d'équivalent maison raisonnable à une API standard ; rien de plus dans les binaires que ces liaisons |
+| GPU | Le runtime crée l'instance et le périphérique Vulkan avec les extensions que wgpu demande, puis wgpu les adopte (`wgpu-hal`) | On garde wgpu et tout le moteur 3D ; il dessine directement dans les images du casque, sans copie |
+| `unsafe` | Limité aux modules `vulkan` et `runtime` de `se_openxr`, chaque bloc justifié | Interop avec une API C, permise par la règle des lints ; rien dans le reste du moteur |
+| Chargement | Chargeur de Khronos s'il est présent, sinon négociation directe avec le runtime actif (registre Windows, fichiers XDG, `XR_RUNTIME_JSON`) | Le joueur n'a rien à installer et le jeu n'embarque pas de DLL |
+| Rendu | Deux passages du même moteur 3D ; ombres et Lueur calculées pour une caméra commune, au milieu des yeux ; effets temporels, reflets d'écran et effets d'objectif coupés, MSAA à la place (`PostSettings::for_vr`) | Une image différente d'un œil à l'autre fatigue ; un historique partagé mélangerait les deux yeux. Le rendu en une passe (multiview) reste une optimisation à mesurer sur matériel |
+| Manettes | Profils simple, Touch, Index, Vive, WMR | Le Steam Frame se présente par défaut comme des manettes Touch (documentation Steamworks) ; son profil propre attendra un essai sur matériel |
+| Mode du client | Même boucle pour une scène locale et une partie en réseau (`vr::VrHost`) ; `vr = true` dans le `.seproj` démarre dans le casque, à l'écran si aucun ne répond | Un jeu VR reste jouable sans casque ; `--vr` seul exige le casque et dit quoi brancher |
+| Mains des autres joueurs | Dessinées en plus de la scène, sans entité (`SceneModels::overlay`) | Rien à sauvegarder ni à répliquer de plus |
+| Téléportation en ligne | Traitée par le serveur comme une marche rapide : arrêt aux murs (`NetServer::walk_towards`), arrivée sur le sol, 12 m au plus, rechargée à deux fois la vitesse de marche ; l'anti-triche en est prévenue (`CheatGuard::displace`) | Confort en VR sans offrir de vitesse ni de passe-muraille à un client modifié |
+| Tests | Monado, runtime libre avec casque simulé, lancé par le test s'il est installé | Un vrai runtime OpenXR sans matériel ; la qualité ressentie, elle, demande un casque |
 
 ## Greffe 3 : mods en multijoueur (phase 88)
 
@@ -689,6 +706,16 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Scènes | Lecture en une passe : entités gardées en texte brut (`RawValue`, feature `raw_value` de `serde_json`), composants décodés en parallèle par le registre (`decode`, sans le monde), puis posés dans l'ordre du fichier ; format `.sescene` inchangé | ×5 sur la ville de la démo ; même résultat, même tout-ou-rien, mêmes messages d'erreur |
 | Cache des assets préparés | Textures PNG décodées rangées en RGBA + zstd niveau 1 (`<empreinte>.seprep`, format interne binaire) dans `<cache du jeu>/prepared`, à côté des extractions `.sepak` (pas dedans : la purge des versions ne le vide pas) ; seulement au-delà de 16 Kio ; toute erreur du cache = décodage normal | Relire des pixels zstd est ~4× plus rapide que redécoder le PNG ; un asset modifié change d'empreinte |
 | Dépendances ajoutées hors liste | `rayon` 1 (réserve de fils) ; `stats_alloc` 0.1 (dev seulement) | Standard de fait en Rust ; aucun `unsafe` dans notre code |
+
+## Ville RP en ligne (phase 65)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Publication | Téléchargement sur se.simplegames.fr et serveur public, sans Steam (choix du mainteneur) | Une démo du moteur n'a pas besoin d'une page de boutique |
+| Décor | Les réglages `LivingCity` voyagent (message `extension` du serveur, `PROTOCOL_VERSION` 16), le client régénère bâtiments, forêt et avions | Des dizaines de milliers de pièces statiques sans un octet de réplication |
+| Murs | Une fonction pure partagée (`WalkRule`, `Ground::push_out`) rejouée par la prédiction, au lieu de corps `rapier3d` par bâtiment | Pas de correction le long des murs, coût constant grâce à une grille |
+| Instantané `--restore` | Les entités de la ville sont recréées à chaque démarrage, seul le composant `LivingCity` compte | Une ville corrigée ou agrandie s'applique au redémarrage |
+| Refus de version | « Installe la dernière version. » au lieu de « Mets à jour via Steam. » | Les jeux du moteur ne sont pas tous sur Steam |
 
 ## Roadmap par système (phases 110 à 171) — 2026-12-21
 

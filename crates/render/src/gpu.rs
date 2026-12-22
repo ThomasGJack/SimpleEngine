@@ -4,6 +4,7 @@ use crate::RenderError;
 use crate::gpu_health::GpuHealth;
 
 /// Regroupe les objets wgpu nécessaires à tout rendu (fenêtre ou hors écran).
+#[derive(Clone)]
 pub struct GpuContext {
     /// Instance wgpu (point d'entrée de l'API).
     pub instance: wgpu::Instance,
@@ -71,36 +72,12 @@ impl GpuContext {
         // Phase 24 : ray tracing matériel demandé seulement si l'adaptateur le gère ; si le
         // pilote refuse quand même, on recrée le périphérique sans (le RT se coupe proprement).
         let rt = ray_tracing_request(&adapter);
-        // Phase 91 : horodatages entre les passes (profil GPU) quand l'adaptateur les donne.
-        let timestamps =
-            wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
-        let timestamps = if adapter.features().contains(timestamps) {
-            timestamps
-        } else {
-            wgpu::Features::empty()
-        };
-        let base_features =
-            (adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC) | timestamps;
-        let mut base_limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
-        // Phase 72 : Maille lie jusqu'à 8 tampons de stockage par étape quand le GPU le permet.
-        base_limits.max_storage_buffers_per_shader_stage = adapter
-            .limits()
-            .max_storage_buffers_per_shader_stage
-            .clamp(base_limits.max_storage_buffers_per_shader_stage, 8);
         let attempt = |rt: Option<&(wgpu::Features, wgpu::ExperimentalFeatures)>| {
-            let mut desc = wgpu::DeviceDescriptor {
-                label: Some("se_render.device"),
-                // Phase 60 : textures BC7 (KTX2) lues directement par le GPU quand il le peut.
-                // Phase 63 : horodatages GPU (profileur) quand l'adaptateur les gère.
-                required_features: base_features
-                    | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY),
-                required_limits: base_limits.clone(),
-                ..Default::default()
-            };
+            let mut desc = Self::device_descriptor(&adapter);
             if let Some((features, experimental)) = rt {
                 desc.required_features |= *features;
-                desc.required_limits = base_limits
-                    .clone()
+                desc.required_limits = desc
+                    .required_limits
                     .using_acceleration_structure_values(adapter.limits());
                 desc.experimental_features = *experimental;
             }
@@ -123,15 +100,58 @@ impl GpuContext {
                 .map_err(|e| RenderError::RequestDevice(e.to_string()))?,
         };
 
+        Ok(Self::from_parts(instance, adapter, device, queue))
+    }
+
+    /// Fonctionnalités et limites que le moteur demande à `adapter` (sans le ray tracing,
+    /// demandé à part). Sert aussi à créer le périphérique imposé par un casque VR
+    /// (phase 84, `se_openxr`).
+    #[must_use]
+    pub fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static> {
+        // Phase 91 : horodatages entre les passes (profil GPU) quand l'adaptateur les donne.
+        let timestamps =
+            wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+        let timestamps = if adapter.features().contains(timestamps) {
+            timestamps
+        } else {
+            wgpu::Features::empty()
+        };
+        let base_features =
+            (adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC) | timestamps;
+        let mut base_limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
+        // Phase 72 : Maille lie jusqu'à 9 tampons de stockage par étape quand le GPU le permet.
+        base_limits.max_storage_buffers_per_shader_stage = adapter
+            .limits()
+            .max_storage_buffers_per_shader_stage
+            .clamp(base_limits.max_storage_buffers_per_shader_stage, 10);
+        wgpu::DeviceDescriptor {
+            label: Some("se_render.device"),
+            // Phase 60 : textures BC7 (KTX2) lues directement par le GPU quand il le peut.
+            // Phase 63 : horodatages GPU (profileur) quand l'adaptateur les gère.
+            required_features: base_features
+                | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY),
+            required_limits: base_limits,
+            ..Default::default()
+        }
+    }
+
+    /// Contexte à partir d'objets wgpu déjà créés (périphérique ouvert par un runtime VR).
+    #[must_use]
+    pub fn from_parts(
+        instance: wgpu::Instance,
+        adapter: wgpu::Adapter,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+    ) -> Self {
         // Erreurs et perte du GPU : notées et remontées au lieu de faire planter le moteur.
         let health = GpuHealth::install(&device);
-        Ok(Self {
+        Self {
             instance,
             adapter,
             device,
             queue,
             health,
-        })
+        }
     }
 
     /// Description courte de l'adaptateur (nom + backend), pour les logs.
@@ -218,7 +238,7 @@ fn ray_tracing_request(
     Some((available, experimental_features()))
 }
 
-/// Seul bloc `unsafe` du moteur (accord de Thomas du 2026-12-20, phase 24).
+/// Seul bloc `unsafe` de `se_render` (accord de Thomas du 2026-12-20, phase 24).
 ///
 /// wgpu 30 n'ouvre le ray tracing matériel (`EXPERIMENTAL_RAY_QUERY`) qu'après un jeton
 /// « fonctionnalités expérimentales » créé par une fonction `unsafe`.

@@ -373,6 +373,11 @@ Principes communs au bloc :
 - **Validé si :** une scène de 500 millions de triangles affichée à 60 FPS sur GPU moyen sans popping visible.
 - **Fait :** scène de 524 millions de triangles testée sur GPU réel (`crates/render/tests/maille.rs` : moins d'un million de triangles dessinés en 640x360, écart LOD 1 px < 1,5 niveau de gris en moyenne). Mesuré sur le PC de référence (Radeon 780M intégrée, Vulkan, 1920x1080, `cargo run --release -p se_render --example maille -- --no-vsync`) : 36 FPS en rendu natif, 57 FPS avec FSR 0,67, **81 FPS avec FSR 0,5** (pire image 15 ms), 115 FPS avec `--threshold 2` et FSR 0,67. Critère validé avec FSR, comme pour Lueur ; une vraie carte graphique « moyenne » dédiée n'a pas été mesurée.
 
+### [x] Phase 73 — Maille Sylve (forêts denses)
+- **Livrables :** végétation en géométrie réelle via Maille (feuilles, branches), représentation volumique au loin, vent qui anime toute la forêt, ombres et Lueur compatibles ; remplace les imposteurs de la phase 21 quand le GPU le permet.
+- **Validé si :** une forêt dense de 1 million d'arbres en vraie géométrie, avec vent, à 60 FPS sur GPU moyen.
+- **Fait :** forêt hybride (vraie géométrie Maille de près avec vent, ombres, volume et élimination des arbres cachés ; imposteurs de la phase 21 au-delà de 60 m, `ScatterField.maille`). `cargo run --release -p se_render --example sylve` (999 963 arbres, 23 milliards de triangles, 1080p, ciel, vent et ombres) : sur RTX 5070 Ti, **231 FPS sans Lueur et 177 FPS avec** (`--lueur`, RT matériel, pire image 14,7 ms) ; avec toute la forêt en vraie géométrie (`--maille-distance 0`), 167 et 144 FPS ; préréglages moyen, haut et ultra : 158, 124 et 83 FPS. Sur la Radeon 780M intégrée : 27 FPS avec FSR 0,67 (la forêt seule tient 66 FPS ; le ciel coûte 12,5 ms et les ombres 9,3 ms). Lueur : les modèles Maille proches entrent dans la scène de Lueur (champ de distance ajouré pour le feuillage) et dans les structures de ray tracing jusqu'à 150 m ; la forêt reçoit, bloque et renvoie la lumière indirecte (`crates/render/tests/sylve_lueur.rs`, en logiciel et en RT matériel).
+
 ## Bloc S — Technologies maison : personnages et animation
 
 ### [x] Phase 77 — Figure (créateur de personnage réaliste)
@@ -439,6 +444,17 @@ Principes communs au bloc :
 ## Bloc W — Tamis : performance des scènes chargées
 
 *(Ajouté le 21 décembre 2026 à la demande du mainteneur : le rendu de base s'effondrait dès qu'il y avait beaucoup d'objets. Chaque phase est mesurée sur deux machines : un portable Radeon 780M et un PC fixe RTX 5070 Ti.)*
+
+### [x] Phase 91 — Tamis 1 : profil et tri des objets par vue
+- **Livrables :** profil de chaque image (`RenderProfile` : temps GPU par passe par horodatages, temps CPU par étape, objets dessinés et écartés par la caméra, les ombres et les sondes, appels, triangles), outil MCP `get_render_profile` ; tri des objets par vue (grille au sol, pyramide de la caméra, de chaque cascade d'ombre, de chaque face de lumière et de sonde), objets trop petits écartés (`culling` dans `RenderSettings`, effet MCP `culling`) ; opaques dessinés de l'avant vers l'arrière ; Lueur et sa TLAS limitées à la portée de ses volumes, TLAS gardée tant que la scène ne bouge pas ; banc `--example tamis` (scène dense, ville de 50 000 objets).
+- **Validé si :** la ville de 50 000 objets tourne au moins deux fois plus vite qu'avant sur les deux machines, le tri sans seuil de taille ne change aucun pixel, et le profil désigne la passe la plus lente.
+- **Mesuré (ville de 50 000 objets, 1080p, moyen) :** 159 → 65 ms sur Radeon 780M et 22,7 → 11,3 ms sur RTX 5070 Ti à la fin de la phase ; revérifié sur le PC fixe après les phases 92 à 104 : 16,3 → 4,7 ms (213 FPS), et 16,6 → 7,2 ms avec le tri seul. Tests `crates/render/tests/tamis.rs`, `crates/client/tests/tamis_mcp.rs`.
+
+### [x] Phase 92 — Tamis 2 : LOD automatiques et HLOD
+- **Livrables :** niveaux de détail générés à l'import (simplification par contraction d'arêtes), choix par taille à l'écran avec fondu, regroupement des objets lointains d'un quartier en un seul maillage (HLOD), ombres avec un LOD plus grossier.
+- **Validé si :** une ville de 200 000 objets garde 60 FPS sur le PC fixe (les 30 FPS sur le portable ont été retirés du critère par le mainteneur le 21 décembre 2026).
+- **Mesuré (200 000 objets détaillés, 1080p, moyen, RTX 5070 Ti) :** 12,0 ms par image (83 FPS), 11,7 ms caméra en marche, contre 25,7 ms sans niveaux de détail ni HLOD. Sur le portable (Radeon 780M), 2 à 6 FPS : la scène dépasse cette puce intégrée.
+- **Qualité haute (même scène, avec ray tracing) :** 8 → 49 FPS avec attente du GPU à chaque image et 75 FPS avec 2 images en vol, après le correctif de la liaison de la structure de rayons.
 
 ### [x] Phase 93 — Tamis 3 : rendu piloté par le GPU et occlusion Hi-Z
 - **Livrables :** tri des instances sur le GPU (compute), dessin indirect, occlusion par pyramide de profondeur (Hi-Z, en reprenant celle de Maille), objets cachés derrière les immeubles non dessinés.
