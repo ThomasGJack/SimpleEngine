@@ -27,6 +27,9 @@ use se_physics::Physics3d;
 use serde_json::{Value, json};
 use server::{GameServer, ServerSetup};
 
+#[global_allocator]
+static GLOBAL: &stats_alloc::StatsAlloc<std::alloc::System> = &stats_alloc::INSTRUMENTED_SYSTEM;
+
 const TICK: Duration = Duration::from_millis(50);
 const PLAYERS: usize = 4;
 
@@ -271,8 +274,9 @@ impl Play {
         };
         let entities = self.game.engine.world.entities().count_spawned();
         println!(
-            "{title} : {entities} entités, {:.0} Mo, tick {mean:.1} ms (95 % {:.1}, pire {:.1})",
+            "{title} : {entities} entités, {:.0} Mo dont {:.0} utilisés, tick {mean:.1} ms (95 % {:.1}, pire {:.1})",
             memory(),
+            used(),
             at(0.95),
             at(1.0)
         );
@@ -295,6 +299,13 @@ fn memory() -> f64 {
             line.split_whitespace().nth(1)?.parse::<f64>().ok()
         })
         .map_or(0.0, |kb| kb / 1024.0)
+}
+
+/// Mémoire vraiment utilisée (Mo), sans celle que l'allocateur garde pour plus tard : c'est
+/// elle qui grandit quand il y a une fuite.
+fn used() -> f64 {
+    let s = GLOBAL.stats();
+    s.bytes_allocated.saturating_sub(s.bytes_deallocated) as f64 / 1_048_576.0
 }
 
 /// Avec `SE_COUTS`, ce que coûte la ville à chaque ajout.
@@ -457,6 +468,18 @@ fn named(game: &mut GameServer) -> BTreeMap<u64, String> {
         .collect()
 }
 
+/// Objets apparus depuis `first`, comptés par nom : ce qui s'accumule dans une longue partie.
+fn newcomers(
+    first: &BTreeMap<u64, String>,
+    now: &BTreeMap<u64, String>,
+) -> BTreeMap<String, usize> {
+    let mut found = BTreeMap::new();
+    for (_, name) in now.iter().filter(|(id, _)| !first.contains_key(id)) {
+        *found.entry(name.clone()).or_default() += 1;
+    }
+    found
+}
+
 fn setting(name: &str, default: u64) -> u64 {
     std::env::var(name)
         .ok()
@@ -523,12 +546,14 @@ fn live_through(
     let town = build(&mut p);
     p.seconds(5);
     p.report("ville calme");
+    let first = named(&mut p.game);
     for part in 0..4 {
         for _ in 0..seconds / 4 {
             p.trouble(&town, &mut dice);
             p.seconds(1);
         }
         p.report(&format!("accidents {}/4", part + 1));
+        println!("    apparus : {:?}", newcomers(&first, &named(&mut p.game)));
         println!("    {:?}", census(&mut p.game));
         let stopped = p.game.engine.disabled_systems();
         assert!(stopped.is_empty(), "systèmes arrêtés : {stopped:?}");

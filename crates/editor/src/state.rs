@@ -202,6 +202,8 @@ pub struct EditorState {
     saved_state: u64,
     /// Liste des entités (Hiérarchie, palette, barre d'état).
     outline: Outline,
+    /// Le panneau Objets a relu [`Self::outline`] à cette image.
+    outline_read: bool,
     /// Révision écrite par la dernière sauvegarde automatique.
     autosaved_revision: u64,
     /// Heure de la dernière sauvegarde automatique (ou du dernier enregistrement).
@@ -375,6 +377,7 @@ impl EditorState {
             collab_token: None,
             saved_state: 0,
             outline: Outline::default(),
+            outline_read: false,
             autosaved_revision: 0,
             last_autosave: Instant::now(),
             autosave_interval: AUTOSAVE_INTERVAL,
@@ -600,10 +603,24 @@ impl EditorState {
         &mut self.outline
     }
 
+    /// À appeler au début de chaque image : lit la liste des objets, sauf si le panneau Objets
+    /// l'a déjà fait à l'image précédente.
+    pub fn follow_outline(&mut self) {
+        if !std::mem::take(&mut self.outline_read) {
+            self.outline.refresh(&mut self.engine.world);
+        }
+    }
+
+    /// Liste des objets à sa dernière lecture, vieille d'une image au plus. [`Self::outline`] reparcourt
+    /// la scène à chaque appel : environ 2 ms pour 100 000 objets.
+    #[must_use]
+    pub fn known_outline(&self) -> &Outline {
+        &self.outline
+    }
+
     /// Lignes de la Hiérarchie dont le nom contient `filter` (toutes s'il est vide), parmi
-    /// `range`.
+    /// `range`. À appeler après [`Self::hierarchy_len`], qui relit la scène.
     pub fn hierarchy_rows(&mut self, filter: &str, range: std::ops::Range<usize>) -> Vec<Row> {
-        self.outline.refresh(&mut self.engine.world);
         let rows = self.outline.filtered(&self.engine.world, filter);
         rows.get(range.start.min(rows.len())..range.end.min(rows.len()))
             .unwrap_or_default()
@@ -612,6 +629,7 @@ impl EditorState {
 
     /// Nombre de lignes de la Hiérarchie pour `filter`.
     pub fn hierarchy_len(&mut self, filter: &str) -> usize {
+        self.outline_read = true;
         self.outline.refresh(&mut self.engine.world);
         self.outline.filtered(&self.engine.world, filter).len()
     }

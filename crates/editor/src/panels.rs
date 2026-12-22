@@ -616,6 +616,7 @@ impl EditorUi {
     /// Dessine toute l'interface pour une image.
     pub fn show(&mut self, ui: &mut Ui, state: &mut EditorState, viewport: &mut Viewport) {
         state.settle_selection();
+        state.follow_outline();
         let now = Instant::now();
         self.frame_times.push_back(now);
         while self
@@ -1592,7 +1593,7 @@ impl Viewer<'_> {
         if playing || rect.width() < 600.0 {
             return;
         }
-        let empty = self.state.entity_count() == 0;
+        let empty = self.state.known_outline().rows().is_empty();
         let text = if empty {
             "La scène est vide : glissez un modèle depuis Fichiers, ou cliquez sur « Ajouter »"
         } else if self.viewport.is_3d {
@@ -1617,7 +1618,7 @@ impl Viewer<'_> {
 
     fn hierarchy_ui(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
-            let empty = self.state.entity_count() == 0;
+            let empty = self.state.known_outline().rows().is_empty();
             let is_3d = self.viewport.is_3d;
             let at = if is_3d {
                 // Posé sur le sol de la vue (un cube fait 1 m de haut).
@@ -1749,7 +1750,7 @@ impl Viewer<'_> {
                     .horizontal(|ui| {
                         ui.add_space(depth as f32 * 14.0);
                         if row.parent && filter.is_empty() {
-                            let folded = self.state.outline().is_folded(id);
+                            let folded = self.state.known_outline().is_folded(id);
                             let size = egui::vec2(14.0, height);
                             let (area, arrow) = ui.allocate_exact_size(size, Sense::click());
                             draw_fold_arrow(ui, area, folded, arrow.hovered());
