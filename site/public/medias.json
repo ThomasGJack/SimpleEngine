@@ -82,6 +82,38 @@
       "image": "/media/demos/demo-briques.jpg",
       "titre_en": "Brick breaker",
       "texte_en": "A small, complete 2D game, with bonus balls and levels. Also works on phones without WebGPU."
+    },
+    {
+      "titre": "Démolition",
+      "texte": "Lancez un boulet dans un mur de briques, des vitres ou une tour de pierre : chaque objet casse selon sa matière et la force du choc. Démarrage : environ 30 secondes.",
+      "url": "/toile/demos/?demo=demolition&go=1",
+      "image": "/media/demos/demo-demolition.jpg",
+      "titre_en": "Demolition",
+      "texte_en": "Throw a wrecking ball at a brick wall, windows or a stone tower: each object breaks according to its material and the force of the impact. Loading takes about 30 seconds."
+    },
+    {
+      "titre": "Incendie",
+      "texte": "Un marché prend feu la nuit. Les flammes passent d'un étal à l'autre avec le vent ; à vous de les éteindre à la lance. Démarrage : environ 30 secondes.",
+      "url": "/toile/demos/?demo=incendie&go=1",
+      "image": "/media/demos/demo-incendie.jpg",
+      "titre_en": "Fire",
+      "texte_en": "A market catches fire at night. The flames spread from stall to stall with the wind; it's up to you to put them out with the hose. Loading takes about 30 seconds."
+    },
+    {
+      "titre": "Tempête",
+      "texte": "De la brise à l'ouragan : le vent pousse chaque objet selon sa forme et son poids, et le mur abrite ce qui est derrière lui. Démarrage : environ 30 secondes.",
+      "url": "/toile/demos/?demo=tempete&go=1",
+      "image": "/media/demos/demo-tempete.jpg",
+      "titre_en": "Storm",
+      "texte_en": "From a breeze to a hurricane: the wind pushes each object according to its shape and weight, and the wall shelters whatever is behind it. Loading takes about 30 seconds."
+    },
+    {
+      "titre": "Foule",
+      "texte": "Des centaines de passants sur une place. Chacun choisit son chemin et évite les autres. Jetez un pétard et regardez-les s'écarter. Démarrage : environ 30 secondes.",
+      "url": "/toile/demos/?demo=foule&go=1",
+      "image": "/media/demos/demo-foule.jpg",
+      "titre_en": "Crowd",
+      "texte_en": "Hundreds of passers-by on a square. Each one picks their own path and avoids the others. Throw a firecracker and watch them scatter. Loading takes about 30 seconds."
     }
   ]
 }
