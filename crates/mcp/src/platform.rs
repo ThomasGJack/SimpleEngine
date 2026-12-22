@@ -197,9 +197,7 @@ fn deck_check(assets: &Path, args: &Map<String, Value>) -> Out {
     let mut ok_actions = Vec::new();
     for action in map.actions() {
         let bindings = map.bindings(action);
-        let pad = bindings
-            .iter()
-            .any(|b| matches!(b, Binding::PadButton(_) | Binding::PadAxis { .. }));
+        let pad = bindings.iter().any(Binding::is_gamepad);
         if pad {
             ok_actions.push(action.to_owned());
         } else {

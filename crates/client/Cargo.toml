@@ -19,6 +19,7 @@ se_physics.workspace = true
 se_input.workspace = true
 se_audio = { workspace = true, features = ["device"] }
 se_terrain.workspace = true
+se_walk.workspace = true
 se_ui = { workspace = true, features = ["render"] }
 se_i18n.workspace = true
 se_mcp = { workspace = true, optional = true }
@@ -86,6 +87,7 @@ required-features = ["mcp"]
 workspace = true
 
 [dev-dependencies]
+se_assetpipe.workspace = true
 mlua.workspace = true
 se_mcp.workspace = true
 se_populate.workspace = true

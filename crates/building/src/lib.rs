@@ -51,7 +51,7 @@ pub use request::{
     Actor, BuildRequest, MAX_PROPERTY_CELLS, Outcome, PLANT_SPACING, Planned, TREE_PLANT_SPACING,
     TREE_SPACING, after_command, apply, furniture_footprint, plan,
 };
-pub use visual::{CUBE_MODEL, cube_glb, piece_visual, refresh_visual, visual_of};
+pub use visual::{CUBE_MODEL, cube_glb, is_solid, piece_visual, refresh_visual, visual_of};
 
 /// Version du format des objets persistés (champ `version` des données).
 pub const BUILDING_DATA_VERSION: u32 = 1;

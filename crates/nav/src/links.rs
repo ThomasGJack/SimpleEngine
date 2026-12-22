@@ -695,27 +695,29 @@ pub fn collect_solids(world: &mut World) -> Vec<(u64, NavSolid)> {
             }
             continue;
         }
-        let half = if let Some(s) = surface {
-            s.half_extents
+        // Un collider peut être décalé de l'origine de son entité (phase 114).
+        let (half, offset) = if let Some(s) = surface {
+            (s.half_extents, Vec3::ZERO)
         } else if let Some(c) = collider
             && !c.sensor
             && body.is_none_or(|b| b.kind == BodyKind::Fixed)
         {
-            match c.shape {
+            let half = match c.shape {
                 ColliderShape3d::Box { half_extents } => half_extents,
                 ColliderShape3d::Sphere { radius } => Vec3::splat(radius),
                 ColliderShape3d::Capsule {
                     half_height,
                     radius,
                 } => Vec3::new(radius, half_height + radius, radius),
-            }
+            };
+            (half, c.offset)
         } else {
             continue;
         };
         out.push((
             id.0,
             NavSolid {
-                center: t.translation,
+                center: t.translation + t.quat() * (offset * t.scale),
                 half: half * t.scale.abs(),
                 rotation: t.quat(),
             },
@@ -768,6 +770,26 @@ mod tests {
         // Descente : on se retourne en haut, puis on descend.
         assert_eq!(ladder_position(b, a, 1.0), Vec3::new(0.0, 3.0, 0.0));
         assert_eq!(ladder_position(b, a, 4.0), a);
+    }
+
+    #[test]
+    fn an_offset_collider_is_where_physics_puts_it() {
+        let mut world = World::new();
+        let collider = Collider3d::new(ColliderShape3d::Box {
+            half_extents: Vec3::ONE,
+        });
+        let mut at = Transform3d::from_xyz(5.0, 0.0, 0.0);
+        at.rotation.y = 90.0;
+        at.scale = Vec3::splat(2.0);
+        world.spawn((
+            EntityId(1),
+            at,
+            collider.at_offset(Vec3::new(1.0, 0.5, 0.0)),
+        ));
+        let solids = collect_solids(&mut world);
+        // Un quart de tour autour de Y envoie X vers -Z.
+        let expected = Vec3::new(5.0, 1.0, -2.0);
+        assert!((solids[0].1.center - expected).length() < 1e-5);
     }
 
     #[test]

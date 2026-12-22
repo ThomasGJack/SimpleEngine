@@ -263,6 +263,9 @@ fn metals_show_their_true_colour_on_a_capture() {
         eprintln!("rendu ignoré : {e}");
         return;
     }
+    // Préréglage fixe : celui par défaut dépend de la carte graphique, et les reflets des
+    // préréglages hauts ajoutent au métal la couleur de l'objet lui-même (phase 121).
+    s.json("set_render_quality", json!({ "quality": "low" }));
     s.create(json!({ "DirectionalLight": { "direction": [-0.4, -1.0, -0.6], "intensity": 3.0 } }));
     // Même cube, même place, même lumière : le rapport entre deux métaux ne dépend que de
     // leur couleur de réflexion, calculée depuis l'indice optique.

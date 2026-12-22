@@ -10,13 +10,14 @@ use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::world::World;
 use mlua::thread::ThreadStatus;
 use mlua::{Function, IntoLuaMulti, Lua, LuaOptions, MultiValue, StdLib, Table, Thread, VmState};
-use se_command::{EntityId, Signal, Signals, assign_ids, entity_by_id};
+use se_command::{EntityId, SenseEvent, Signal, Signals, assign_ids, entity_by_id};
 use se_core::FixedStep;
 use se_ecs::ComponentRegistry;
 
 use crate::api::{ApiContext, with_api};
 use crate::budget::{ScriptBudget, ScriptProfiler, ScriptReport};
 use crate::bytecode::{BytecodeCache, BytecodeStats, CompileOptions, OPTIMIZATION_LEVEL};
+use crate::compat_api::Compat;
 use crate::debug::{
     DBG_FN, DBG_HELPER, DebugPause, DebugState, StackFrame, instrument, nearest_lines,
 };
@@ -211,6 +212,8 @@ pub struct ScriptHost {
     /// Scripts globaux dont `on_start()` doit être appelé au prochain tick.
     pending_start: BTreeSet<String>,
     filter: Option<LoadFilter>,
+    /// Phase 157 : fonctions dépassées encore servies.
+    compat: Compat,
     overlay: Option<EnvOverlay>,
     /// Erreurs d'exécution du dernier tick, répétées comprises (voir [`Self::take_tick_errors`]).
     tick_errors: Vec<(String, String)>,
@@ -340,6 +343,7 @@ impl ScriptHost {
             retry_starts: BTreeSet::new(),
             pending_start: BTreeSet::new(),
             filter: None,
+            compat: Compat::default(),
             overlay: None,
             tick_errors: Vec::new(),
             watcher: None,
@@ -437,6 +441,62 @@ impl ScriptHost {
     #[must_use]
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Phase 157 : remplace la table des fonctions dépassées (tests d'une version à venir).
+    pub fn set_replacements(&mut self, table: se_compat::Replacements, engine: se_compat::Version) {
+        self.compat = Compat::new(table, engine);
+    }
+
+    /// Phase 157 : fonctions que les scripts peuvent appeler (`module.fonction`), triées,
+    /// extensions du jeu comprises et anciennes écritures exclues.
+    ///
+    /// # Errors
+    /// [`ScriptError::Lua`] si l'API ne peut pas être construite.
+    pub fn api_names(
+        &self,
+        world: &mut bevy_ecs::world::World,
+    ) -> Result<Vec<String>, ScriptError> {
+        let mut logs = ScriptLogs::default();
+        let compat = Compat::new(
+            se_compat::Replacements::default(),
+            se_compat::engine_version(),
+        );
+        let ctx = ApiContext {
+            world: std::cell::RefCell::new(world),
+            registry: &self.registry,
+            logs: std::cell::RefCell::new(&mut logs),
+            current: std::cell::RefCell::new(String::new()),
+            entity: std::cell::Cell::new(None),
+            has_function: &|_, _| Ok(()),
+            compat: &compat,
+        };
+        let mut names = with_api(
+            &self.lua,
+            &self.api,
+            &ctx,
+            || -> mlua::Result<Vec<String>> {
+                let mut names = Vec::new();
+                for pair in self.api.pairs::<String, mlua::Value>() {
+                    let (module, value) = pair?;
+                    match value {
+                        mlua::Value::Table(table) => {
+                            for pair in table.pairs::<mlua::Value, mlua::Value>() {
+                                if let (mlua::Value::String(name), mlua::Value::Function(_)) = pair?
+                                {
+                                    names.push(format!("{module}.{}", name.to_string_lossy()));
+                                }
+                            }
+                        }
+                        mlua::Value::Function(_) if module != DBG_FN => names.push(module),
+                        _ => {}
+                    }
+                }
+                Ok(names)
+            },
+        )??;
+        names.sort();
+        Ok(names)
     }
 
     /// Change le temps maximal d'un appel de script.
@@ -608,7 +668,7 @@ impl ScriptHost {
         let mut ok = 0;
         let mut errors = Vec::new();
         for name in names {
-            let path = self.root.join(name);
+            let path = se_core::asset_path(&self.root, name);
             match std::fs::read_to_string(&path) {
                 Ok(source) => match self.bytecode.get_or_compile(&source, options) {
                     Ok(_) => ok += 1,
@@ -678,6 +738,7 @@ impl ScriptHost {
 
     /// Exécute `source` comme script `name` dans un environnement neuf, puis le gèle.
     fn compile(&mut self, name: &str, source: String) -> Result<(), ScriptError> {
+        self.compat.forget(name);
         let env = self.lua.create_table()?;
         let meta = self.lua.create_table()?;
         let view = match &self.overlay {
@@ -787,7 +848,7 @@ impl ScriptHost {
             self.failed.insert(name.to_owned(), message.to_string());
             return Err(message);
         }
-        let path = self.root.join(name);
+        let path = se_core::asset_path(&self.root, name);
         let result = std::fs::read_to_string(&path)
             .map_err(|e| ScriptError::Io {
                 path: path.display().to_string(),
@@ -1078,6 +1139,28 @@ impl ScriptHost {
                     self.queue_global_event("on_arrive", &all, calls);
                     self.queue_entity_event(targets, entity, "on_arrive", vec![done], calls);
                 }
+                Signal::Sense {
+                    entity,
+                    event,
+                    other,
+                    kind,
+                    position,
+                } => {
+                    let position = EventArg::Json(serde_json::json!(position));
+                    let (name, rest) = match event {
+                        SenseEvent::See => ("on_see", vec![EventArg::id_or_nil(other)]),
+                        SenseEvent::Lose => ("on_lose", vec![EventArg::id_or_nil(other), position]),
+                        SenseEvent::Hear => (
+                            "on_hear",
+                            vec![EventArg::Text(kind), position, EventArg::id_or_nil(other)],
+                        ),
+                        SenseEvent::GiveUp => ("on_give_up", Vec::new()),
+                    };
+                    let mut all = vec![EventArg::Id(entity)];
+                    all.extend(rest.iter().cloned());
+                    self.queue_global_event(name, &all, calls);
+                    self.queue_entity_event(targets, entity, name, rest, calls);
+                }
                 Signal::Anim {
                     entity,
                     name,
@@ -1258,6 +1341,7 @@ impl ScriptHost {
                 current: std::cell::RefCell::new(String::new()),
                 entity: std::cell::Cell::new(None),
                 has_function: &has_function,
+                compat: &self.compat,
             };
             let epoch = self.epoch;
             let budget = self.budget;
@@ -1387,7 +1471,7 @@ impl ScriptHost {
         if let Some(loaded) = self.scripts.get(name) {
             return Ok(loaded.source.clone());
         }
-        let path = self.root.join(name);
+        let path = se_core::asset_path(&self.root, name);
         std::fs::read_to_string(&path).map_err(|e| ScriptError::Io {
             path: path.display().to_string(),
             message: e.to_string(),
@@ -1556,6 +1640,7 @@ impl ScriptHost {
                 current: std::cell::RefCell::new(target.clone()),
                 entity: std::cell::Cell::new(self_id),
                 has_function: &has_function,
+                compat: &self.compat,
             };
             let lua = &self.lua;
             self.arm();
@@ -1617,10 +1702,11 @@ pub fn run_scripts(world: &mut World) {
     });
 }
 
-/// Branche les scripts sur les parties rejouables (phase 111) : actions d'`input.toml`,
-/// signaux (clics, joueurs, interface…), minuteries des scripts globaux et graine de `math.random`.
+/// Branche les scripts sur les parties rejouables (phase 111) : actions d'`input.toml` de chaque
+/// joueur, volumes et mixage lus par les scripts, signaux (clics, joueurs, interface…),
+/// minuteries des scripts globaux et graine de `math.random`.
 pub fn add_session_hooks(world: &mut World) {
-    use crate::ScriptActions;
+    use crate::{ScriptActions, ScriptAudio};
     let mut hooks = world
         .get_resource_or_insert_with(se_core::SessionHooks::default)
         .clone();
@@ -1635,6 +1721,20 @@ pub fn add_session_hooks(world: &mut World) {
                 None => {
                     world.remove_resource::<ScriptActions>();
                 }
+            }
+            Ok(())
+        },
+    );
+    hooks.channel(
+        "audio",
+        |world| serde_json::to_value(world.get_resource::<ScriptAudio>()?).ok(),
+        |world, value| {
+            let audio: Option<ScriptAudio> =
+                serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+            if let Some(audio) = audio {
+                world
+                    .get_resource_or_insert_with(ScriptAudio::default)
+                    .restore(audio);
             }
             Ok(())
         },

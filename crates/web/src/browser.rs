@@ -21,7 +21,7 @@ use renet2_netcode::{
     WebServerDestination, WebSocketClient, WebSocketClientConfig, WebTransportClient,
     WebTransportClientConfig, webtransport_is_available,
 };
-use se_net::{MoveInput, NETCODE_PROTOCOL_ID};
+use se_net::{BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, MoveInput, NETCODE_PROTOCOL_ID};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
@@ -200,7 +200,14 @@ impl App {
         let held = |codes: &[&str]| codes.iter().any(|c| keys.contains(*c));
         let x = i8::from(held(&["ArrowRight", "KeyD"])) - i8::from(held(&["ArrowLeft", "KeyA"]));
         let y = i8::from(held(&["ArrowUp", "KeyW"])) - i8::from(held(&["ArrowDown", "KeyS"]));
-        MoveInput { x, y, buttons: 0 }
+        let mut buttons = 0;
+        if held(&["Space"]) {
+            buttons |= BUTTON_WALK_JUMP;
+        }
+        if held(&["ControlLeft", "KeyC"]) {
+            buttons |= BUTTON_WALK_CROUCH;
+        }
+        MoveInput { x, y, buttons }
     }
 
     /// Réseau et partie, sans dessin : appelé à chaque image, et par le minuteur de secours
@@ -254,7 +261,7 @@ impl App {
                 crate::SessionState::Disconnected(r) => format!("déconnecté : {r}"),
             };
             set_hud(&format!(
-                "SimpleEngine · Toile · {} · {} · {state} · flèches / ZQSD pour bouger",
+                "SimpleEngine · Toile · {} · {} · {state} · flèches / ZQSD pour bouger, Espace pour sauter, C pour s'accroupir",
                 self.via, self.renderer.backend
             ));
         }
@@ -285,7 +292,7 @@ async fn run() -> Result<(), JsValue> {
         let closure =
             Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |e: web_sys::KeyboardEvent| {
                 let code = e.code();
-                if code.starts_with("Arrow") {
+                if code.starts_with("Arrow") || code == "Space" {
                     e.prevent_default();
                 }
                 if down {

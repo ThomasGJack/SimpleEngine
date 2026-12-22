@@ -9,6 +9,7 @@ description = "Monde modifiable par les joueurs : construction, meubles, sol, pl
 
 [dependencies]
 se_nav.workspace = true
+se_physics.workspace = true
 se_terrain.workspace = true
 se_core.workspace = true
 se_ecs.workspace = true

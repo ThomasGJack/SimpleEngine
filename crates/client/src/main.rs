@@ -79,13 +79,13 @@ use se_pixel::{AnimLibrary, animate_sprites, register_pixel_components};
 use se_platform::{DeviceProfile, Platform, PlatformConfig, Startup};
 use se_render::{Camera2d, FrameStatus, TextureFilter, WindowRenderer};
 use se_resources::{ResourceManager, Side};
-use se_script::{ScriptHost, register_script_component, run_scripts};
+use se_script::{InputRequest, ScriptActions, ScriptHost, register_script_component, run_scripts};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
-use winit::event::{ElementState, KeyEvent, MouseScrollDelta, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, ElementState, KeyEvent, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
-use winit::window::{Fullscreen, Window, WindowId};
+use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
 mod local_vr;
 
@@ -679,6 +679,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
         se_script::add_session_hooks(&mut engine.world);
         engine.add_fixed_systems(run_scripts);
     } else {
+        se_core::register_asset_root(asset_root(options));
         let scripts = options
             .scripts
             .clone()
@@ -701,6 +702,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
             say!("{line}");
         }
     }
+    // Terrain solide (phase 114), avant la physique du même tick.
+    se_terrain::install_terrain_solids(&mut engine, asset_root(options))?;
     // Après les scripts : la physique voit leurs déplacements dans le même tick.
     add_physics_systems(&mut engine, PhysicsConfig::default());
     se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
@@ -1027,6 +1030,10 @@ struct App {
     game_ui: Option<client::game_ui::GameUi>,
     /// Greffe : navigateur de mods en jeu (ouvert par l'action « mods »).
     mod_browser: Option<client::mod_browser::ModBrowser>,
+    /// Phase 131 : souris cachée et gardée dans la fenêtre.
+    mouse_captured: bool,
+    /// Le joueur a repris sa souris avec Échap (un clic la rend au jeu).
+    mouse_freed: bool,
     cursor: Option<Vec2>,
     cursor_moved: bool,
     click: bool,
@@ -1053,6 +1060,9 @@ fn print_script_logs(engine: &mut Engine, seq: &mut u64) {
     }
 }
 
+/// Vue 2D d'un joueur et sa caméra.
+type View2d = (client::split_view::ActiveView, Camera2d);
+
 impl App {
     fn new(
         options: Options,
@@ -1068,6 +1078,11 @@ impl App {
             .unwrap_or_else(|| find_asset_root(&options.scene));
         let now = Instant::now();
         let mut game_io = client::game_io::GameIo::load(&mut engine.world, &asset_root);
+        if let Some(game) = &options.game {
+            let dir = se_platform::paths::user_data_dir(&game.project.executable_name());
+            game_io.messages.clear();
+            game_io.set_user_dir(&mut engine.world, dir);
+        }
         for message in game_io.messages.drain(..) {
             say!("{message}");
         }
@@ -1092,6 +1107,8 @@ impl App {
         Self {
             game_io,
             game_ui,
+            mouse_captured: false,
+            mouse_freed: false,
             cursor: None,
             cursor_moved: false,
             click: false,
@@ -1270,12 +1287,55 @@ impl App {
         }
     }
 
+    /// Phase 131 : cache la souris et la garde dans la fenêtre quand le jeu vise avec elle.
+    fn update_mouse_capture(&mut self) {
+        let wanted = !self.mouse_freed
+            && !self.paused
+            && !client::game_ui::GameUi::is_open(&self.engine.world)
+            && self.game_io.wants_mouse_capture(&self.engine.world);
+        let Some(window) = self
+            .window
+            .as_ref()
+            .filter(|w| wanted != self.mouse_captured && (!wanted || w.has_focus()))
+        else {
+            return;
+        };
+        // Selon le système, un seul des deux modes existe ; sans aucun, la visée marche
+        // encore, mais la souris peut sortir de la fenêtre.
+        let mode = if wanted {
+            window
+                .set_cursor_grab(CursorGrabMode::Locked)
+                .or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined))
+        } else {
+            window.set_cursor_grab(CursorGrabMode::None)
+        };
+        if let Err(e) = mode {
+            say!("souris : {e}");
+        }
+        window.set_cursor_visible(!wanted);
+        self.mouse_captured = wanted;
+    }
+
+    /// Interface par-dessus la scène (textes `UiLabel`, écrans `.seui`), à l'échelle de l'écran.
+    fn interface_sprites(&mut self, camera: &Camera2d) -> Result<Vec<se_render::Sprite>> {
+        let Some(renderer) = &mut self.renderer else {
+            return Ok(Vec::new());
+        };
+        let size = renderer.size();
+        let labels = client::hud::visible_labels(&mut self.engine);
+        let mut sprites = self.hud.sprites(&labels, renderer, camera, size)?;
+        if let Some(ui) = &mut self.game_ui {
+            sprites.extend(ui.sprites(&self.engine.world, renderer, camera, size)?);
+        }
+        Ok(sprites)
+    }
+
     fn zoom(&mut self, factor: f32) {
         self.camera.view_height = (self.camera.view_height * factor).clamp(0.5, 1000.0);
     }
 
     /// Image d'une scène 2D avancée (phase 25) avec `se_render2d`.
-    fn render_lit_2d(&mut self, alpha: f32) -> Result<FrameStatus> {
+    fn render_lit_2d(&mut self, alpha: f32, views: &[View2d]) -> Result<FrameStatus> {
         let Some(renderer) = &mut self.renderer else {
             return Ok(FrameStatus::Skipped);
         };
@@ -1301,6 +1361,14 @@ impl App {
             r2d,
             renderer.gpu(),
         )?;
+        if !views.is_empty() {
+            // Phase 131 : une vue par joueur.
+            self.sprite_count = 0;
+            let rects: Vec<_> = views.iter().map(|(v, _)| v.rect).collect();
+            return Ok(renderer.render_split(&rects, &mut |target| {
+                content.draw_view(r2d, &views[target.index].1, target)
+            })?);
+        }
         let (w, h) = renderer.size();
         let aspect = w.max(1) as f32 / h.max(1) as f32;
         if !self.camera_fitted {
@@ -1318,7 +1386,7 @@ impl App {
         })?)
     }
 
-    fn render_sprites(&mut self, alpha: f32) -> Result<FrameStatus> {
+    fn render_sprites(&mut self, alpha: f32, views: &[View2d]) -> Result<FrameStatus> {
         let Some(renderer) = &mut self.renderer else {
             return Ok(FrameStatus::Skipped);
         };
@@ -1369,6 +1437,15 @@ impl App {
             &mut load,
         )?;
         self.sprite_count = sprites.len();
+        // Phase 64 : filtre daltonisme du projet (assets/accessibility.toml, relu à chaud).
+        renderer.sprites_mut().color_matrix = self.game_io.accessibility.color_matrix();
+        if !views.is_empty() {
+            // Phase 131 : une vue par joueur.
+            let rects: Vec<_> = views.iter().map(|(v, _)| v.rect).collect();
+            return Ok(renderer.render_split(&rects, &mut |target| {
+                client::split_view::draw_sprites(&views[target.index].1, &sprites, target)
+            })?);
+        }
         if !self.camera_fitted {
             if let Some((min, max)) = sprite_bounds(&sprites) {
                 let size = (max - min).max(Vec2::splat(1.0));
@@ -1385,14 +1462,11 @@ impl App {
         {
             self.camera = Camera2d::new(center, height);
         }
-        // Phase 64 : filtre daltonisme du projet (assets/accessibility.toml, relu à chaud).
-        renderer.sprites_mut().color_matrix = self.game_io.accessibility.color_matrix();
-        let labels = client::hud::visible_labels(&mut self.engine);
-        let size = renderer.size();
-        sprites.extend(self.hud.sprites(&labels, renderer, &self.camera, size)?);
-        if let Some(ui) = &mut self.game_ui {
-            sprites.extend(ui.sprites(&self.engine.world, renderer, &self.camera, size)?);
-        }
+        let camera = self.camera;
+        sprites.extend(self.interface_sprites(&camera)?);
+        let Some(renderer) = &mut self.renderer else {
+            return Ok(FrameStatus::Skipped);
+        };
         Ok(renderer.render(&self.camera, &sprites)?)
     }
 
@@ -1422,6 +1496,26 @@ impl App {
             event_loop.exit();
         }
         for e in &events {
+            // Écran des touches : l'action « rebind:sauter » attend la nouvelle touche.
+            if let se_ui::FlowEvent::Action { action, .. } = e
+                && let Some(mut actions) = self.engine.world.get_resource_mut::<ScriptActions>()
+            {
+                if action == "rebind_reset" {
+                    actions.request(InputRequest::ResetBindings);
+                } else if let Some(name) = action.strip_prefix("rebind:") {
+                    if actions.contains(name) {
+                        actions.request(InputRequest::Rebind {
+                            action: name.to_owned(),
+                            player: 1,
+                        });
+                    } else {
+                        say!(
+                            "UI : action « {name} » inconnue d'input.toml ; actions : {}",
+                            actions.known().collect::<Vec<_>>().join(", ")
+                        );
+                    }
+                }
+            }
             if let se_ui::FlowEvent::Action { action, .. } = e
                 && let Err(err) = self.mod_browser_action(action)
             {
@@ -1440,6 +1534,12 @@ impl App {
         };
         let (w, h) = renderer.size();
         let size = Vec2::new(w as f32, h as f32);
+        // Souris gardée par le jeu (visée) : on clique sur ce qui est au centre de l'écran.
+        let cursor = if self.mouse_captured {
+            size * 0.5
+        } else {
+            cursor
+        };
         let world = &mut self.engine.world;
         for button in clicks {
             if let Some(target) =
@@ -1523,7 +1623,7 @@ impl App {
         }
         if !self.paused {
             let _s = profiler.scope("logique");
-            self.game_io.before_ticks(&mut self.engine.world);
+            self.game_io.before_ticks(&mut self.engine.world, elapsed);
             self.engine.advance(elapsed);
             self.game_io.after_ticks(&mut self.engine.world);
         }
@@ -1567,23 +1667,35 @@ impl App {
         self.game_logic(elapsed, profiler);
         let taken = self.frame_ui(event_loop);
         self.click_world(taken);
+        self.update_mouse_capture();
         print_script_logs(&mut self.engine, &mut self.log_seq);
 
+        if self.renderer.is_none() {
+            return Ok(());
+        }
+        let alpha = self.engine.alpha();
+        let render_scope = profiler.scope("rendu");
+        let is_3d = view3d::has_3d(&mut self.engine.world);
+        let views = if is_3d {
+            Vec::new()
+        } else {
+            client::split_view::views_2d(&mut self.engine.world, alpha)
+        };
+        // L'interface est posée par-dessus la 3D, la 2D éclairée et les vues des joueurs ; ailleurs, elle fait
+        // partie des sprites de la scène.
+        if is_3d || !views.is_empty() || client::view2d::has_advanced_2d(&mut self.engine.world) {
+            let camera = Camera2d::new(Vec2::ZERO, se_ui::DEFAULT_VIRTUAL_HEIGHT);
+            let sprites = self.interface_sprites(&camera)?;
+            if let Some(renderer) = &mut self.renderer
+                && !sprites.is_empty()
+            {
+                renderer.set_overlay(camera, sprites);
+            }
+        }
         let Some(renderer) = &mut self.renderer else {
             return Ok(());
         };
-        let alpha = self.engine.alpha();
-        let render_scope = profiler.scope("rendu");
-        let status = if view3d::has_3d(&mut self.engine.world) {
-            // Textes du jeu (score, consignes) et UI en jeu par-dessus la 3D.
-            let camera = Camera2d::new(Vec2::ZERO, 10.0);
-            let size = renderer.size();
-            let labels = client::hud::visible_labels(&mut self.engine);
-            let mut overlay = self.hud.sprites(&labels, renderer, &camera, size)?;
-            if let Some(ui) = &mut self.game_ui {
-                overlay.extend(ui.sprites(&self.engine.world, renderer, &camera, size)?);
-            }
-            renderer.set_overlay(camera, overlay);
+        let status = if is_3d {
             let (status, count) = view3d::render_window(
                 renderer,
                 &mut self.engine.world,
@@ -1595,9 +1707,9 @@ impl App {
             self.sprite_count = count;
             status
         } else if client::view2d::has_advanced_2d(&mut self.engine.world) {
-            self.render_lit_2d(alpha)?
+            self.render_lit_2d(alpha, &views)?
         } else {
-            self.render_sprites(alpha)?
+            self.render_sprites(alpha, &views)?
         };
         drop(render_scope);
         if let Some(renderer) = &mut self.renderer {
@@ -1669,12 +1781,21 @@ impl ApplicationHandler for App {
                         return;
                     }
                 }
+                // Une touche du jeu ne pilote pas la fenêtre (pause, caméra, filtrage).
+                let used_by_game = self.game_io.uses_key(&event);
                 let KeyEvent {
                     logical_key, state, ..
                 } = event;
                 let pressed = state == ElementState::Pressed;
                 client::keys::apply_key(&mut self.engine.world, &logical_key, pressed);
-                if pressed {
+                if pressed
+                    && !used_by_game
+                    && logical_key == Key::Named(NamedKey::Escape)
+                    && self.mouse_captured
+                {
+                    // Premier Échap : rend la souris ; le suivant quitte.
+                    self.mouse_freed = true;
+                } else if pressed && (!used_by_game || self.modifiers.control_key()) {
                     self.on_key(event_loop, &logical_key);
                 }
             }
@@ -1690,19 +1811,32 @@ impl ApplicationHandler for App {
                 self.cursor = Some(Vec2::new(position.x as f32, position.y as f32));
                 self.cursor_moved = true;
             }
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button,
-                ..
-            } => match button {
-                winit::event::MouseButton::Left => {
-                    self.click = true;
-                    self.script_clicks.push("left");
+            WindowEvent::MouseInput { state, button, .. } => {
+                if state == ElementState::Pressed {
+                    if self.mouse_freed {
+                        // Ce clic rend la souris au jeu, il ne tire pas.
+                        self.mouse_freed = false;
+                        return;
+                    }
+                    match button {
+                        winit::event::MouseButton::Left => {
+                            self.click = true;
+                            self.script_clicks.push("left");
+                        }
+                        winit::event::MouseButton::Right => self.script_clicks.push("right"),
+                        winit::event::MouseButton::Middle => self.script_clicks.push("middle"),
+                        _ => {}
+                    }
+                    // Un clic dans un menu ouvert n'est pas un tir.
+                    if client::game_ui::GameUi::is_open(&self.engine.world) {
+                        return;
+                    }
                 }
-                winit::event::MouseButton::Right => self.script_clicks.push("right"),
-                winit::event::MouseButton::Middle => self.script_clicks.push("middle"),
-                _ => {}
-            },
+                self.game_io.handle_mouse_button(button, state);
+            }
+            WindowEvent::MouseWheel { delta, .. } if self.game_io.uses_wheel() => {
+                self.game_io.handle_scroll(delta);
+            }
             WindowEvent::MouseWheel { delta, .. } if self.options.game.is_none() => {
                 let lines = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
@@ -1717,6 +1851,16 @@ impl ApplicationHandler for App {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn device_event(&mut self, _event_loop: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
+        // Mouvement brut : la visée continue même quand le curseur est bloqué.
+        if let DeviceEvent::MouseMotion { delta: (x, y) } = event
+            && !self.paused
+            && self.window.as_ref().is_some_and(|w| w.has_focus())
+        {
+            self.game_io.move_mouse(x as f32, y as f32);
         }
     }
 
