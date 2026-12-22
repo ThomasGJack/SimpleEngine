@@ -353,6 +353,8 @@ pub struct NetClient {
     chat: VecDeque<(String, String)>,
     /// Environnement reçu du serveur, pas encore appliqué au monde (phase 22).
     environment: Option<se_ecs::Environment>,
+    /// Tick serveur de `environment`.
+    environment_tick: u32,
     environment_pending: bool,
     /// Phase 36 : messages de chat riches et trames de voix reçus, pas encore lus.
     social: SocialInbox,
@@ -507,6 +509,7 @@ impl NetClient {
             resources: Vec::new(),
             social: SocialInbox::default(),
             environment: None,
+            environment_tick: 0,
             environment_pending: false,
             update: None,
             reconnect_since: None,
@@ -752,7 +755,9 @@ impl NetClient {
         self.client.rtt()
     }
 
-    fn tick_rate(&self) -> f64 {
+    /// Ticks par seconde du serveur.
+    #[must_use]
+    pub fn tick_rate(&self) -> f64 {
         self.welcome
             .as_ref()
             .map_or(se_core::DEFAULT_TICK_RATE, |w| w.tick_rate)
@@ -1168,8 +1173,9 @@ impl NetClient {
                     self.extensions.push((kind, payload));
                 }
             }
-            ServerMessage::Environment { environment } => {
+            ServerMessage::Environment { environment, tick } => {
                 self.environment = Some(environment);
+                self.environment_tick = tick;
                 self.environment_pending = true;
             }
             ServerMessage::ChatMessage { message } => {
@@ -1544,11 +1550,28 @@ impl NetClient {
     /// Recopie l'environnement reçu dans le monde (une entité `Environment`, créée au
     /// besoin) ; ensuite le moteur l'avance seul à chaque tick.
     fn apply_environment(&mut self, world: &mut World) {
-        if !std::mem::take(&mut self.environment_pending) {
-            return;
-        }
         let Some(env) = self.environment else {
             return;
+        };
+        // Rafales : placées par le tick affiché, donc au même endroit chez tous les joueurs et
+        // d'accord avec les objets qu'elles poussent (phase 158).
+        let drift = self.display_tick().map(|tick| {
+            env.drift_after((tick - f64::from(self.environment_tick)) / self.tick_rate())
+        });
+        if !std::mem::take(&mut self.environment_pending) {
+            if let Some(drift) = drift
+                && let Some(mut current) = world
+                    .query::<&mut se_ecs::Environment>()
+                    .iter_mut(world)
+                    .next()
+            {
+                current.wind_drift = drift;
+            }
+            return;
+        }
+        let env = se_ecs::Environment {
+            wind_drift: drift.unwrap_or(env.wind_drift),
+            ..env
         };
         let mut query = world.query::<&mut se_ecs::Environment>();
         if let Some(mut current) = query.iter_mut(world).next() {

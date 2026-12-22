@@ -920,6 +920,7 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Fusion HLOD du début | Cellules fusionnées en parallèle ; au-delà de 20 000 objets, ceux qui attendent leur première fusion restent hors de la structure de rayons | La structure n'est plus refaite avec 200 000 objets à chaque image ; au loin, reflets et ombres tracées arrivent quelques images plus tard |
 | Reprojection temporelle | Matrice « image courante vers précédente » calculée en `f64` sur le CPU | En `f32`, l'erreur loin de l'origine décalait l'historique et dentelait les arêtes |
 | Lueur sans sonde visible | Six rayons fixes en cosinus depuis la surface | Une façade de ruelle ne tombe plus au noir |
+| Boucles parallèles du rendu | Réserve de fils `rayon`, comme `se_core::par`, au lieu de fils lancés à chaque boucle | Une image de 200 000 objets en compte une vingtaine, et lancer des fils coûte cher, surtout sous Windows. `rayon` était déjà dans le moteur |
 
 ## Liquides et gaz réels (phase 153) — 2026-12-22
 
@@ -935,6 +936,26 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Réfraction et reflet | Tracé dans l'image déjà dessinée, ciel en secours | Marche sans matériel de ray tracing ; ce qui est hors de l'écran n'est pas vu |
 
 Limites connues, à reprendre par la phase indiquée : destruction et corps mous dans l'eau (119) ; ombres et caustiques dans le liquide (121) ; incandescence de la lave et changements d'état (154) ; poussée et pression des gaz (156) ; vagues, mélange et éclaboussures (161). Un objet mouillé prend le frottement « mouillé » même s'il sort de l'huile, et le tube de vidange ignore la tension de surface.
+
+## Vent réel (phase 158) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Transport | Le serveur n'envoie que les réglages, le tick et ce qui arrête le vent (`WindBlocker`) ; chaque client recalcule le même champ | Même rafale pour tous sans débit ; écart mesuré de 0,02 m/s au plus entre deux clients et le serveur |
+| Rafales | Turbulence figée transportée par le vent moyen (hypothèse de Taylor), énergie selon la rugosité du sol | Une fonction du lieu et du temps, sans état à synchroniser |
+| Abris | Modèle à bilan de masse (Sasaki 1970, Röckle 1990) : sillages, puis correction pour que l'air ne disparaisse nulle part ; calculé sur un fil à part quand le décor ou la direction change | Une vraie simulation de fluide ne tient pas dans 0,5 ms par tick ; un mur baisse le vent de plus de moitié et une rue l'accélère |
+| Traînée | `½ ρ C A v²` par axe de la forme de collision, coefficients de Hoerner ; formes quelconques par leur surface vue de chaque côté | 288 N mesurés pour 290 attendus sur 1 m² à 20 m/s |
+| Objets posés | Tant que rien ne change et que le frottement suffit, l'objet n'est pas repoussé | Une ville de 3 000 objets laisse dormir la physique |
+| Véhicules conduits | Vent moyen du lieu, sans rafales | Le conducteur prédit en avance sur le serveur : une rafale lue à deux instants différents ferait trembler l'image |
+| Voiture réaliste (phase 118) | Traînée et appui calculés sur la vitesse de l'air, avec la surface du flanc en plus ; la part « arcade » garde la règle des autres véhicules | Sans vent, ses mesures ne changent pas d'un chiffre ; de travers, les pneus cèdent un peu, comme en vrai |
+| Drapeaux, vêtements | Simulés à l'écran par `se_cloth`, avec la force d'une plaque inclinée ; le battement est une onde de travers qui descend le vent | Une surface seule ne bat pas : son sillage n'est pas calculé. L'amplitude est donc approchée, pas prédite |
+| Fluides et vent | `se_liquid` ajoute sa force au lieu d'écraser celle des autres | Un bateau reçoit l'eau et le vent |
+| Son | Fabriqué par calcul : pression en `U³` (Curle), sifflement à la fréquence de Strouhal | Aucun fichier à fournir, et le son suit la rafale |
+| Dépendances | Aucune nouvelle | |
+
+Une « caisse légère » du critère est un carton vide de 1 m et 4,5 kg : à force 11, il est emporté sur plus de 100 m par petits bonds d'environ 15 cm. Une caisse de 8 kg glisse sans presque décoller.
+
+Limites connues : derrière un mur, l'air est calme au lieu de tourbillonner ; un objet mobile n'abrite pas ; la carte des abris s'arrête à 4 km ; les personnages ne sont pas poussés ; un tir instantané ne dévie pas ; les cheveux ne bougent pas ; les vagues et les nuages suivent le vent général ; un client n'abrite que derrière le décor qu'il a reçu ; seuls les 12 tissus les plus proches sont simulés à chaque image. Les flammes et la fumée (phase 123) suivent le vent moyen du lieu, sans les rafales, pour qu'une image isolée soit toujours la même. La propagation du feu (phase 154) lira `WindField::mean_at`.
 
 ## Navigation à étages (phase 137)
 
@@ -1115,16 +1136,35 @@ Test à 1000 joueurs sur le PC fixe, optimisé, 5 passes avant et 5 après en al
 
 Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant qu'un treuil tourne, la force lue est plus faible que la vraie (elle est exacte à l'arrêt) ; un capteur et une `Zone` sur la même entité enverraient `on_enter` deux fois, il faut choisir l'un des deux ; dans une forme composée, une échelle différente selon les axes n'est exacte que pour les morceaux alignés sur ces axes.
 
+## Tick sur plusieurs cœurs (phase 112) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Systèmes en parallèle | Exécuteur parallèle de `bevy_ecs` (feature `multi_threaded`, hors navigateur), encadré par deux passes à nous (`crates/core/src/ordering.rs`) | Seul, il laisse libre l'ordre de deux systèmes en conflit. Nos passes en fixent un pour chaque paire : celui des ajouts |
+| Ordre des étapes | Toujours celui des appels à `add_fixed_systems`, sauf contrainte explicite | C'était la règle écrite, mais le tri de `bevy_ecs` pouvait ranger autrement deux étapes sans lien |
+| Commandes | Appliquées avant que commence tout système ajouté après celui qui les émet ; deux systèmes à commandes ne tournent jamais ensemble | Les numéros d'entités créées seraient sinon distribués au fil le plus rapide |
+| Quand paralléliser | Automatique, décidé tous les 100 ticks sur le temps mesuré : gain attendu de plus de 0,25 ms par tick | Lancer des tâches coûte des dizaines de microsecondes. L'horloge ne choisit que la vitesse, jamais le résultat |
+| Systèmes exclusifs | Restent seuls ; les plus lourds se découpent à l'intérieur (`se_core::par_*`) | La plupart lisent et écrivent tout le monde ; le vrai travail est dans leurs boucles |
+| Foule | Une ligne par agent, chaque passe n'écrit que dans sa ligne ; budget de chemins, flow fields, ascenseurs et échelles décidés entre deux passes, dans l'ordre des `EntityId` | Même empreinte que la version d'avant, avec 1, 3 ou 4 fils |
+| Objets immobiles | Marque de changement commune par table (`summary_tick`) sur `Transform` et `Transform3d` | Un million d'objets immobiles : 1,1 ms avant, 0,03 ms après |
+| Panique sur un autre fil | Rapportée au moteur par l'exécuteur, système désactivé comme en phase 111 ; deux paniques au même tick : la seconde est vue au tick suivant | Un autre fil n'a pas accès au moteur qui l'emploie |
+| Dépendances | `indexmap` et `bevy_platform` citées directement par `se_core` | Types de l'interface des passes ; déjà apportées par `bevy_ecs` |
+| Mesure du critère | PC fixe (8 cœurs, 16 fils), 1 million d'objets : 1,20 ms par tick sur 1 fil, 0,55 ms sur 8, 0,48 ms en automatique, même empreinte | Le critère demandait 2 fois plus vite sur 8 cœurs |
+
 ## Physique sur plusieurs cœurs (phase 117) — 2026-12-22
 
 | Sujet | Décision | Pourquoi |
 |---|---|---|
-| Calcul parallèle | Feature `parallel` de `rapier2d` et `rapier3d`, hors navigateur, sans copie modifiée | Son découpage ne dépend que de la scène : 1, 2, 3 ou 4 fils donnent le même état au bit près, contacts et articulations compris (`tests/multicoeur.rs`) |
-| Nombre de fils | Automatique : un seul sous 400 corps éveillés, puis un de plus par tranche de 200, arrondi à la puissance de deux, dans la limite des cœurs | Réveiller des fils pour une petite scène coûte plus qu'il ne rapporte |
+| Calcul parallèle | Feature `parallel` de `rapier2d` et `rapier3d`, hors navigateur | Son découpage ne dépend que de la scène : 1, 2, 3 ou 4 fils donnent le même état au bit près, contacts et articulations compris (`tests/multicoeur.rs`) |
+| Nombre de fils | Automatique : un seul sous 400 corps éveillés, puis un par tranche de 200, arrondi à la puissance de deux, dans la limite de la machine | Mesuré sur un processeur de 8 cœurs et 16 fils : 1 600 corps vont aussi vite sur 8 fils que sur 16, 5 000 y gagnent encore 8 % |
 | Réserve de fils | Partagée par tous les mondes physiques du programme | Plusieurs mondes ne doivent pas multiplier les fils |
 | Budget | Compté en corps éveillés, jamais en millisecondes | Une décision prise à l'horloge changerait d'une machine à l'autre : une partie ne se rejouerait plus à l'identique |
 | Budget dépassé | Deux tiers des sous-pas, puis un tiers au double du seuil (10 000 corps par défaut) ; un ragdoll garde la cadence de ses muscles | Les sous-pas portent tout le coût ; réduire les itérations du solveur n'en touche qu'un tiers |
+| Contacts au-delà du budget | Leur fermeté baisse avec le nombre de sous-pas (45 Hz à 60 sous-pas par seconde, 15 Hz à 20) | Trop fermes pour le rythme, ils faisaient trembler les piles : elles ne s'endormaient jamais et la scène restait bloquée au-dessus de son budget |
+| Boîte contre boîte | Calcul du moteur (`boxes.rs`), branché sur `rapier3d` par son aiguilleur ; `parry3d` garde les autres formes | Le cas le plus courant, plus de deux fois plus rapide ; mêmes points, mêmes numéros et même ordre que `parry3d`, vérifié sur 60 000 paires |
+| Copie de Rapier | `vendor/rapier` remplace `rapier2d` et `rapier3d` 0.36.1 de crates.io ; trois parcours corrigés, listés dans son `LISEZ-MOI.md`, et aucune règle de simulation touchée | Trois opérations relisaient tout le monde à chaque pas : le coût d'un objet qui tombe grandissait avec le nombre d'objets endormis. Rien ne permettait de l'éviter de l'extérieur. Même état au bit près qu'avec l'original ; Rapier reste sous licence Apache 2.0, compatible avec la nôtre |
 | Réutilisation des contacts | Toujours coupée | Plus rapide, mais les piles glissent (phase 150) : juste d'abord |
+| Mesure du critère | PC fixe (8 cœurs, 16 fils), 20 000 corps dont 5 000 actifs : 9,33 ms par tick en médiane, 95 % des ticks sous 9,94 ms, 39,2 ms sur un seul fil, même empreinte de 1 à 16 fils | Le critère demandait moins de 10 ms ; la marge est mince, à remesurer avec le calcul en 64 bits de la phase 113 |
 
 ## Sens des PNJ (phase 138)
 
@@ -1278,6 +1318,7 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Retard d'affichage | Égal à la durée des ticks quand ils dépassent 4 ms, un tick au plus ; nul sinon | Le mouvement reste régulier au lieu de s'arrêter à chaque tick ; aucune extrapolation, donc aucun objet qui revient en arrière |
 | Navigateur | Un seul fil, tout à la suite | Pas de fil avec accès au GPU dans WebAssembly sans réglages particuliers du site |
 | Jeu en réseau | Même fil de rendu, entre les deux derniers états reçus ; actif seulement si la réception et la prédiction prennent plus de la moitié du temps d'une image | Cette logique tourne à chaque image, pas à pas fixe : deux tours de retard suffisent à garder un mouvement régulier, et rien ne change quand elle est rapide |
+| Retard en réseau | Il suit la plus courte des deux dernières durées de tour et baisse d'un vingtième de l'écart à chaque tour | Un pic isolé (chargement) gardait 290 ms de retard pendant 15 s ; deux tours longs de suite sont une vraie charge |
 | Casque VR | Inchangé | Le casque a sa propre reprojection |
 
 ## Fumée, feu et particules (phase 123) — 2026-12-22
@@ -1298,6 +1339,23 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Fumée côté serveur | Calculée par le client seul, jamais utilisée pour décider d'un résultat | Elle est décorative ; les dégâts du feu viennent de la phase 154 |
 | Décor | `Collider3d`, terrain, et à défaut les modèles qui remplissent 60 % de leur boîte | Une scène sans collision réglée marche, et un arbre n'arrête pas la fumée comme un mur |
 | Nombre d'effets | 8 simulés au plus, les plus proches de la caméra | Mémoire et temps bornés ; les petits effets nombreux restent des particules |
+
+## Animation légère (phase 126)
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Formats de fichier | `.glb` et `.seclip` inchangés, compression à la lecture | Aucun projet à convertir ; les outils (Blender, Pantin) gardent des courbes exactes |
+| Encodeur | Le nôtre, dans `crates/anim/src/compress.rs` | L'encodeur de référence (ACL) est en C++ ; son portage Rust (`acl-codec` 0.1.0) vient de paraître et n'est presque pas utilisé. Il fallait aussi mesurer l'écart sur le squelette du moteur |
+| Clés | Retirées quand l'interpolation des voisines les redonne ; une courbe immobile devient une valeur, ou rien si c'est celle du repos | L'essentiel du gain vient de là |
+| Valeurs | Rotations sur 6 octets (trois plus petites composantes), 8 pour les os qui portent un long membre ; positions et échelles sur 6 ou 8 dans les bornes de la courbe | La même erreur d'angle déplace dix fois plus une main quand elle vient du bassin |
+| Écart | 0,5 mm visé, mesuré à chaque clé d'origine sur la peau (10 cm au moins autour de l'os) ; au-delà, nouvel essai plus fin ; un clip hors norme reste non compressé | Une garantie, pas une estimation |
+| Mesures | 63 clips du moteur : 431 → 89 Ko (÷ 4,9), écart 0,35 mm ; capture d'une minute, 50 os, 60 images par seconde : 7,2 → 1,15 Mo (÷ 6,3), écart 0,40 mm ; 2 000 poses : 35 ms sur un cœur, 9 ms sur quatre (compilation de test) | `crates/anim/tests/clips_legers.rs` |
+| Lecture à la demande | Seules les courbes du clip sont relues dans le `.glb`, puis compressées ; un même clip n'est gardé qu'une fois pour le jeu et le rendu | Le reste du fichier (textures, maillages) n'est pas relu |
+| Première lecture | Sur le fil qui demande le clip, sans tâche de fond | Le serveur et le client doivent afficher la bonne pose dès le premier tick. Un clip d'une minute peut coûter une image longue : le jouer une fois pendant un chargement l'évite |
+| Budget | 64 Mo, 24 sur téléphone ; un clip joué dans les 120 derniers ticks ou images n'est jamais rendu | Dépasser un peu vaut mieux que relire un clip en boucle |
+| Modèle réexporté pendant le jeu | Clip et os retrouvés par leur nom | Les courbes ne sont plus en mémoire : leur place dans le fichier a pu changer |
+| Navigateur | Clips compressés dès le chargement du modèle | Il n'a pas de fichier à relire |
+| Poses sur plusieurs cœurs | Calcul en lecture seule, résultats appliqués dans l'ordre des entités | Même résultat, quel que soit le nombre de cœurs |
 ## Vie privée des programmes distribués
 
 | Sujet | Décision | Pourquoi |
@@ -1314,6 +1372,9 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Apparitions en ligne | Compte à part : un quart des octets libres du tick (trois quarts au-delà de 100 en attente), lots d'environ 1 200 octets | Une apparition par tick, même en dette, privait les positions de débit pendant 10 s |
 | Dette de débit | Une seconde de budget au plus, et un quart du tick toujours gardé pour les positions | Un afflux de mises à jour ne doit jamais figer le monde |
 | Vitesse contrôlée par l'anti-triche | Le trajet marché par le joueur ; portée, poussée et chute sont retirées, un joueur conduit par une animation n'est pas suivi | Le serveur décide de ces mouvements, le joueur n'y peut rien |
+| Joueur téléporté par le jeu | Tout déplacement fait pendant la logique du serveur (scripts, physique) ou par un appel MCP est retiré de la même façon | Une mesure d'ensemble couvre toutes les fonctions Luau, présentes et à venir ; un joueur ne passe jamais par là |
+| Tracé d'un circuit | 30 km au plus, points à moins de 50 km du centre, 4 à 40 m de large, dévers de 45° au plus | La route est échantillonnée tous les quelques mètres : un point à un milliard de mètres épuisait la mémoire |
+| Taille d'une forme physique | 1 000 km au plus par dimension, refusée à la lecture | Au-delà, les calculs de Rapier débordent et la physique de tout le monde s'arrête |
 
 ## Véhicules réalistes (phase 118) — 2026-12-22
 

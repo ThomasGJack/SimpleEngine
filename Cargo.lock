@@ -259,6 +259,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "async-executor"
+version = "1.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f426a31126c735126297bc5ea7a521263c9faff4f63ca415267ee625651c4f37"
+dependencies = [
+ "async-task",
+ "concurrent-queue",
+ "fastrand",
+ "futures-lite",
+ "pin-project-lite",
+ "slab",
+]
+
+[[package]]
 name = "async-task"
 version = "4.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -467,6 +481,7 @@ dependencies = [
  "critical-section",
  "foldhash 0.2.0",
  "futures-channel",
+ "futures-lite",
  "hashbrown 0.16.1",
  "js-sys",
  "portable-atomic",
@@ -531,9 +546,12 @@ version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "84c634a7f09e9ccd26137a2f541ab670c84854a1af4107fecca1541cfcd1b466"
 dependencies = [
+ "async-channel",
+ "async-executor",
  "async-task",
  "atomic-waker",
  "bevy_platform",
+ "concurrent-queue",
  "crossbeam-queue",
  "derive_more",
  "futures-lite",
@@ -848,6 +866,7 @@ dependencies = [
  "se_vehicle",
  "se_voice",
  "se_walk",
+ "se_wind",
  "se_xr",
  "serde",
  "serde_json",
@@ -1577,6 +1596,7 @@ dependencies = [
  "se_trail",
  "se_ui",
  "se_vcs",
+ "se_wind",
  "se_xr",
  "serde",
  "serde_json",
@@ -2005,7 +2025,10 @@ version = "2.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28aadd44bf60a243dd4f49b467a5ff30fee9e4dbaed326795d433ffa8a561730"
 dependencies = [
+ "fastrand",
  "futures-core",
+ "futures-io",
+ "parking",
  "pin-project-lite",
 ]
 
@@ -4510,8 +4533,6 @@ checksum = "ca45419789ae5a7899559e9512e58ca889e41f04f1f2445e9f4b290ceccd1d08"
 [[package]]
 name = "rapier2d"
 version = "0.36.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b73d84c8e78f4fbd46fb5c800bbdb15cad6ef2bd517de6a4d31fe60edd838f8d"
 dependencies = [
  "approx",
  "arrayvec",
@@ -4533,8 +4554,6 @@ dependencies = [
 [[package]]
 name = "rapier3d"
 version = "0.36.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "033e2edc815d61ab97bd74ed5d1cbea5ebe575218774a7cfedbd3551f0033317"
 dependencies = [
  "approx",
  "arrayvec",
@@ -5342,7 +5361,9 @@ name = "se_core"
 version = "0.1.0"
 dependencies = [
  "bevy_ecs",
+ "bevy_platform",
  "glam 0.34.3",
+ "indexmap",
  "rayon",
  "se_ecs",
  "serde",
@@ -5592,6 +5613,7 @@ dependencies = [
  "se_ui",
  "se_vcs",
  "se_vehicle",
+ "se_wind",
  "se_world",
  "se_xr",
  "serde",
@@ -5831,6 +5853,7 @@ dependencies = [
  "image 0.25.9",
  "naga",
  "pollster",
+ "rayon",
  "se_anim",
  "se_color",
  "se_shader",
@@ -5888,6 +5911,7 @@ dependencies = [
  "se_liquid",
  "se_matter",
  "se_physics",
+ "se_wind",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -6061,6 +6085,7 @@ dependencies = [
  "se_net",
  "se_physics",
  "se_terrain",
+ "se_wind",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6117,6 +6142,22 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "wgpu",
+]
+
+[[package]]
+name = "se_wind"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_liquid",
+ "se_matter",
+ "se_physics",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -6332,6 +6373,7 @@ dependencies = [
  "se_voice",
  "se_walk",
  "se_web",
+ "se_wind",
  "se_xr",
  "serde",
  "serde_json",

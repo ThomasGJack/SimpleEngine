@@ -326,7 +326,7 @@ fn ten_second_animation_made_in_editor_then_exported_and_played() {
         assert!((*a - *b).length() < 0.01, "{name} : jeu {a} / éditeur {b}");
     }
     let baked = bake(&authored, &source).unwrap();
-    assert!(!baked.channels.is_empty());
+    assert!(!baked.channels().is_empty());
     let id2 = h.ok("create_entity", json!({"components": {"Model3d": {"model": "models/personnage_demo.glb"},
         "Animator": {"clip": "demo", "looping": false}, "Transform3d": {"translation": [0.0, 0.0, 0.0]}}}))["id"].as_u64().unwrap();
     for _ in 0..140 {
@@ -518,4 +518,33 @@ fn ai_creates_an_animation_from_text() {
         json!({"model": "models/personnage.glb", "clip": "salut", "out": "anim/salut.seclip"}),
     );
     assert!(imported["keys"].as_u64().unwrap() > 10, "{imported}");
+}
+
+/// Phase 126 : une IA voit ce que pèsent les animations et règle leur budget.
+#[test]
+fn an_ai_reads_and_sets_the_clip_memory() {
+    let mut h = Harness::new();
+    let model = "models/personnage.glb";
+    let e = h
+        .engine
+        .world
+        .spawn((Model3d::new(model), Transform3d::default(), EntityId(900)))
+        .id();
+    h.ok("anim_play_emote", json!({"id": 900, "clip": "salut"}));
+    h.engine.tick();
+    assert!(entity_joint_positions(&h.engine.world, e).is_some());
+    let report = h.ok("anim_memory", json!({"model": model, "budget_mb": 32}));
+    assert_eq!(report["budget_mb"], 32.0, "{report}");
+    let clips = report["model_clips"].as_array().unwrap();
+    let hello = clips.iter().find(|c| c["name"] == "salut").unwrap();
+    assert_eq!(hello["loaded"], true, "{report}");
+    assert!(hello["error_mm"].as_f64().unwrap() < 1.0, "{hello}");
+    assert!(hello["bytes"].as_u64().unwrap() * 3 < hello["uncompressed_bytes"].as_u64().unwrap());
+    // Les clips que personne ne joue ne sont pas en mémoire.
+    assert!(clips.iter().any(|c| c["loaded"] == false), "{report}");
+    let refused = h.err("anim_memory", json!({"budget_mb": 0}));
+    assert!(
+        refused.contains("entre 1 et 4096") || refused.contains("budget_mb"),
+        "{refused}"
+    );
 }

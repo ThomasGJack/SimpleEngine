@@ -334,7 +334,8 @@ impl Renderer3d {
         let outlines = vec![(1, outline_set(device, &pipeline_layout, &shader, 1))];
         let capture_pipelines = capture_set(device, &pipeline_layout, &shader);
         let post = PostProcessor::new(gpu, target_format)?;
-        let maille = MailleRenderer::new(gpu, &scene_layout, &shadow_layout);
+        let wind = WindBuffer::new(device);
+        let maille = MailleRenderer::new(gpu, &scene_layout, &shadow_layout, wind.buffer());
         Ok(Self {
             base_module: shader,
             base,
@@ -403,7 +404,7 @@ impl Renderer3d {
             reference_hold: false,
             reference_error: None,
             early_submitted: false,
-            massive: MassiveRenderer::new(gpu),
+            massive: MassiveRenderer::new(gpu, wind.buffer()),
             maille,
             maille_proxies: BTreeMap::new(),
             ranks_dirty: false,
@@ -412,7 +413,8 @@ impl Renderer3d {
             sort_scratch: SortScratch::default(),
             hlod_stats: (0, 0),
             hlod_scratch: Vec::new(),
-            nature: NatureRenderer::new(gpu),
+            nature: NatureRenderer::new(gpu, wind.buffer()),
+            wind,
             liquid: None,
             lueur,
             timer: GpuTimer::new(&gpu.device, &gpu.queue),

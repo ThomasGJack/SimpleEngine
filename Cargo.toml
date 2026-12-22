@@ -1,8 +1,10 @@
 [workspace]
+exclude = ["vendor"]
 resolver = "3"
 members = [
     "crates/matter",
     "crates/liquid",
+    "crates/wind",
     "crates/anim",
     "crates/core",
     "crates/ecs",
@@ -154,6 +156,7 @@ se_walk = { path = "crates/walk" }
 se_starter = { path = "crates/starter" }
 se_matter = { path = "crates/matter" }
 se_liquid = { path = "crates/liquid" }
+se_wind = { path = "crates/wind" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
@@ -333,6 +336,11 @@ opt-level = 2
 [profile.dev.package.se_net]
 opt-level = 2
 
+# Phase 158 : la carte des abris d'une ville (1,6 million de cases) arrêtait 13 s le premier tick
+# d'un serveur de développement.
+[profile.dev.package.se_wind]
+opt-level = 2
+
 # Phase 129 : filtres des oreilles et rayons du son, calculés en continu pendant les tests.
 [profile.dev.package.se_audio]
 opt-level = 2
@@ -356,3 +364,7 @@ expect_used = "deny"
 # le remplace dans tout l'arbre, y compris pour `zip`, avec un codec en Rust.
 [patch.crates-io]
 zstd = { path = "crates/zstd" }
+# Phase 117 : Rapier corrigé pour les grands mondes, même résultat au bit près
+# (vendor/rapier/LISEZ-MOI.md).
+rapier2d = { path = "vendor/rapier/rapier2d" }
+rapier3d = { path = "vendor/rapier/rapier3d" }

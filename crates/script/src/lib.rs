@@ -51,6 +51,7 @@ mod spec_std;
 mod state;
 mod testing;
 mod watch;
+mod wind;
 mod zone;
 
 pub use budget::{

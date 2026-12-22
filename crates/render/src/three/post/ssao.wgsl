@@ -1,12 +1,19 @@
 // Occlusion ambiante en espace écran (hémisphère orienté par la normale) + flou.
 
+// Centre du pixel de profondeur lu en `uv`. En vue rasante, la profondeur change beaucoup d'un
+// bord à l'autre d'un pixel : associée à un autre point que ce centre, elle sort du sol.
+fn depth_texel(uv: vec2<f32>) -> vec2<f32> {
+    let dims = vec2<f32>(textureDimensions(depth_tex));
+    return (clamp(floor(uv * dims), vec2<f32>(0.0), dims - 1.0) + 0.5) / dims;
+}
+
 @fragment
 fn fs_ssao(in: FsIn) -> @location(0) vec4<f32> {
     let depth = depth_at(in.uv);
     if depth >= 1.0 {
         return vec4<f32>(1.0);
     }
-    let p = view_pos(in.uv, depth);
+    let p = view_pos(depth_texel(in.uv), depth);
     let n_world = normal_at(in.uv).xyz;
     let n = normalize((post.view * vec4<f32>(n_world, 0.0)).xyz);
     let radius = post.ssao.x;
@@ -21,6 +28,11 @@ fn fs_ssao(in: FsIn) -> @location(0) vec4<f32> {
     let tr = t * cos(noise) + b * sin(noise);
     let br = cross(n, tr);
     var occlusion = 0.0;
+    // Un plan ne s'occulte pas lui-même : seul compte ce qui dépasse du plan tangent.
+    // La tolérance suit la taille d'un pixel : en MSAA, la profondeur gardée n'est pas prise en
+    // son centre.
+    let pixel = 2.0 * abs(p.z) / (post.proj[1][1] * f32(textureDimensions(depth_tex).y));
+    let above = max(0.02 * radius, 0.001 * abs(p.z)) + 0.1 * pixel;
     for (var i = 0; i < count; i++) {
         let fi = f32(i);
         // Points répartis dans l'hémisphère (spirale), plus denses près du centre.
@@ -34,9 +46,9 @@ fn fs_ssao(in: FsIn) -> @location(0) vec4<f32> {
         if any(proj.xy < vec2<f32>(0.0)) || any(proj.xy > vec2<f32>(1.0)) {
             continue;
         }
-        let scene_z = view_z(proj.xy, depth_at(proj.xy));
-        let range = smoothstep(0.0, 1.0, radius / max(abs(p.z - scene_z), 1e-4));
-        if scene_z >= s.z + 0.02 * radius {
+        let scene = view_pos(depth_texel(proj.xy), depth_at(proj.xy));
+        let range = smoothstep(0.0, 1.0, radius / max(abs(p.z - scene.z), 1e-4));
+        if scene.z >= s.z + 0.02 * radius && dot(scene - p, n) > above {
             occlusion += range;
         }
     }
