@@ -376,10 +376,17 @@ impl Renderer3d {
     }
 
     pub(super) fn check_shaders(&self, instances: &[ModelInstance]) -> Result<(), RenderError> {
-        for instance in instances {
-            if let Some(id) = instance.material.and_then(|m| m.shader)
-                && !self.custom.contains_key(&id)
-            {
+        let used = par_chunks(instances, |part, _| {
+            let mut ids: Vec<ShaderId> = part
+                .iter()
+                .filter_map(|i| i.material.as_ref()?.shader)
+                .collect();
+            ids.sort_unstable();
+            ids.dedup();
+            ids
+        });
+        for id in used.into_iter().flatten() {
+            if !self.custom.contains_key(&id) {
                 let mut names: Vec<&str> = self.custom.values().map(|c| c.name.as_str()).collect();
                 names.sort_unstable();
                 return Err(RenderError::Shader {

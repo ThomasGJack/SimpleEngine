@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "description": "Sélectionner et déplacer un objet dans la vue 3D, tourner autour de la scène.",
+  "project": "collecte-3d",
+  "steps": [
+    {"click": {"entity": "caisse 1"}},
+    {"expect": {"selected": "caisse 1"}},
+    {"drag": {"from": {"world": [4, 1, 2]}, "to": {"world": [1, 1, 4]}}},
+    {"expect": {"entity": "caisse 1", "component": "Transform3d", "path": "/translation/0", "value": 1, "within": 0.3}},
+    {"expect": {"entity": "caisse 1", "component": "Transform3d", "path": "/translation/2", "value": 4, "within": 0.3}},
+    {"expect": {"entity": "caisse 1", "component": "Transform3d", "path": "/translation/1", "value": 0.5, "within": 0.02}},
+    {"scroll": {"at": {"world": [0, 0, 0]}, "by": 60}},
+    {"key": "Ctrl+Z"},
+    {"expect": {"entity": "caisse 1", "component": "Transform3d", "path": "/translation/0", "value": 4, "within": 0.02}},
+    {"expect": {"unsaved": false}}
+  ]
+}

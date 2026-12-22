@@ -27,6 +27,7 @@ ab_glyph.workspace = true
 se_ecs.workspace = true
 se_sky.workspace = true
 naga.workspace = true
+texture2ddecoder.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true
 

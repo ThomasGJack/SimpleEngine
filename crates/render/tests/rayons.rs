@@ -510,3 +510,59 @@ fn moving_objects_leave_the_scenery_structure_alone_without_changing_the_image()
             .path_tracing
     );
 }
+
+/// Phase 105 : dès la première image d'une grande scène, les objets lointains qui vont être
+/// fusionnés attendent hors de la structure des rayons ; ceux d'un carré qui bouge y restent.
+#[test]
+fn far_scenery_waits_for_its_merge_outside_the_ray_structure() {
+    let Ok(mut renderer) = OffscreenRenderer::new(64, 40) else {
+        eprintln!("pas de GPU : test ignoré");
+        return;
+    };
+    if !renderer.gpu().ray_tracing().ray_query {
+        eprintln!("GPU sans ray tracing : test ignoré");
+        return;
+    }
+    let cube = renderer
+        .load_model(&ModelData::cube(1.0, [0.5, 0.5, 0.5, 1.0]))
+        .unwrap();
+    let side = 150_u16;
+    let mut instances: Vec<ModelInstance> = (0..side * side)
+        .map(|k| {
+            let at = |v: u16| f32::from(v) * 4.0 - 300.0;
+            ModelInstance::new(
+                cube,
+                Mat4::from_translation(Vec3::new(at(k % side), 0.5, at(k / side))),
+            )
+        })
+        .collect();
+    let view = Camera3d {
+        far: 900.0,
+        ..Camera3d::look_at(Vec3::new(0.0, 12.0, 0.0), Vec3::new(0.0, 0.0, -90.0))
+    };
+    let mut post = settings(true);
+    post.culling.hlod_distance = 50.0;
+    let mut traced = |instances: &[ModelInstance]| {
+        renderer
+            .draw_3d(&frame(instances, post.clone(), view))
+            .unwrap();
+        renderer
+            .renderer_3d()
+            .unwrap()
+            .ray_tracing_stats()
+            .instances as usize
+    };
+    let near = traced(&instances);
+    assert!(
+        near > 0 && near * 4 < instances.len(),
+        "{near} objets sur {} dans la structure des rayons",
+        instances.len()
+    );
+    // Le premier cube, dans un carré lointain, se met à bouger.
+    instances[0].transform = Mat4::from_translation(Vec3::new(-300.0, 1.5, -300.0));
+    let moving = traced(&instances);
+    assert!(
+        moving > near && moving < near + 300,
+        "{near} puis {moving} objets"
+    );
+}

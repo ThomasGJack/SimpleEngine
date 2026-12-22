@@ -134,6 +134,29 @@ impl World2d {
         out
     }
 
+    /// Phase 122 : contenu entre `self` (`t` = 0) et `next` (`t` = 1).
+    pub(crate) fn between(&self, next: &Self, t: f32) -> Self {
+        let mut out = self.clone();
+        if self.items.len() == next.items.len() {
+            for (item, to) in out.items.iter_mut().zip(&next.items) {
+                match (item, to) {
+                    (Item::Sprite(s), Item::Sprite(to))
+                    | (Item::Parallax(s, _), Item::Parallax(to, _)) => {
+                        *s = crate::frame_blend::mix_sprite2d(s, to, t);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if self.lights.len() == next.lights.len() {
+            for (light, to) in out.lights.iter_mut().zip(&next.lights) {
+                light.position = light.position.lerp(to.position, t);
+            }
+        }
+        out.time += (next.time - self.time) * f64::from(t);
+        out
+    }
+
     /// Phase 131 : dessine une vue d'écran partagé.
     ///
     /// # Errors

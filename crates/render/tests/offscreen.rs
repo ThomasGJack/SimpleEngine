@@ -190,60 +190,112 @@ fn gpu_frame_time_is_measured_when_supported() {
     }
 }
 
+/// Chaque format compressé que ce GPU lit donne la même image que ses couleurs d'origine ;
+/// les autres passent par le décodage CPU et donnent aussi la même image.
 #[test]
-fn ktx2_bc7_texture_renders_like_its_source() {
+fn every_compressed_format_renders_like_its_source() {
+    use se_render::ktx2::{Ktx2Texture, TextureFormat, encode_image, write_ktx2};
     let Some(mut r) = renderer() else { return };
-    // Quatre quadrants de couleurs franches 8×8, compressés en BC7 puis en KTX2 + zstd.
-    let mut rgba = Vec::new();
-    for y in 0..8u32 {
-        for x in 0..8u32 {
-            let c: [u8; 4] = match (x < 4, y < 4) {
-                (true, true) => [240, 138, 60, 255],
-                (false, true) => [40, 200, 90, 255],
-                (true, false) => [30, 60, 220, 255],
-                (false, false) => [250, 250, 250, 255],
-            };
-            rgba.extend_from_slice(&c);
+    let quadrants = [
+        [240, 138, 60, 255],
+        [40, 200, 90, 255],
+        [30, 60, 220, 255],
+        [250, 250, 250, 255],
+    ];
+    let rgba: Vec<u8> = (0..64_usize)
+        .flat_map(|i| quadrants[usize::from(i % 8 >= 4) + 2 * usize::from(i / 8 >= 4)])
+        .collect();
+    let features = r.gpu().device.features();
+    for format in TextureFormat::ALL {
+        if format.is_hdr() || format.is_normal() {
+            continue;
         }
-    }
-    let blocks = se_render::ktx2::encode_bc7(8, 8, &rgba).unwrap();
-    let file = se_render::ktx2::write_ktx2(
-        &se_render::ktx2::Ktx2Texture {
-            width: 8,
-            height: 8,
-            format: se_render::ktx2::TextureFormat::Bc7Srgb,
-            data: blocks,
-        },
-        true,
-    )
-    .unwrap();
-    let image = ImageData::from_ktx2_bytes(&file, "test.ktx2").unwrap();
-    assert!(image.bc7_blocks().is_some());
-    let bc = r
-        .gpu()
-        .device
-        .features()
-        .contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
-    eprintln!("BC7 lu par le GPU : {bc}");
-    let texture = r.load_texture(&image).unwrap();
-    r.sprites_mut().set_default_filter(TextureFilter::Nearest);
-    let out = r
-        .render(
-            &Camera2d::new(Vec2::ZERO, 4.0),
-            &[Sprite::new(texture, Vec2::ZERO, Vec2::splat(4.0))],
+        let file = write_ktx2(
+            &Ktx2Texture {
+                width: 8,
+                height: 8,
+                format,
+                levels: vec![encode_image(format, 8, 8, &rgba).unwrap()],
+            },
+            true,
         )
         .unwrap();
-    let close = |p: [u8; 4], q: [u8; 4]| p.iter().zip(q).all(|(a, b)| a.abs_diff(b) <= 3);
-    let q = SIZE / 4;
-    assert!(
-        close(out.pixel(q, q).unwrap(), [240, 138, 60, 255]),
-        "{:?}",
-        out.pixel(q, q)
-    );
-    assert!(close(out.pixel(3 * q, q).unwrap(), [40, 200, 90, 255]));
-    assert!(close(out.pixel(q, 3 * q).unwrap(), [30, 60, 220, 255]));
-    assert!(close(
-        out.pixel(3 * q, 3 * q).unwrap(),
-        [250, 250, 250, 255]
-    ));
+        let image = ImageData::from_ktx2_bytes(&file, "test.ktx2").unwrap();
+        let native = format.supported(features);
+        eprintln!("{} lu par le GPU : {native}", format.name());
+        assert_eq!(
+            image.upload(features, false).format == format.wgpu(),
+            native,
+            "{}",
+            format.name()
+        );
+        let texture = r.load_texture(&image).unwrap();
+        r.sprites_mut().set_default_filter(TextureFilter::Nearest);
+        let out = r
+            .render(
+                &Camera2d::new(Vec2::ZERO, 4.0),
+                &[Sprite::new(texture, Vec2::ZERO, Vec2::splat(4.0))],
+            )
+            .unwrap();
+        let q = SIZE / 4;
+        for (k, want) in (0_u32..).zip(quadrants) {
+            let got = out.pixel(q + 2 * q * (k % 2), q + 2 * q * (k / 2)).unwrap();
+            assert!(
+                got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 4),
+                "{} : {got:?} au lieu de {want:?}",
+                format.name()
+            );
+        }
+    }
+}
+
+/// Phase 134 : une image `.hdr` et son KTX2 (BC6H, RGB9E5) s'affichent pareil, jusqu'au GPU.
+#[test]
+fn hdr_images_render_from_file_and_from_ktx2() {
+    use se_render::ktx2::{Ktx2Texture, TextureFormat, encode_hdr, write_ktx2};
+    let Some(mut r) = renderer() else { return };
+    // Fichier Radiance minimal : 8×8 pixels RGBE, 0,25 / 0,5 / 2,0 de lumière.
+    let mut file = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 8 +X 8\n".to_vec();
+    file.extend([16_u8, 32, 128, 130].repeat(64));
+    let direct = ImageData::from_hdr_bytes(&file, "test.hdr").unwrap();
+    let (w, h, pixels) = se_render::decode_hdr_file(&file, "test.hdr").unwrap();
+    assert_eq!((w, h, pixels[0]), (8, 8, [0.25, 0.5, 2.0]));
+    let mut colors = Vec::new();
+    for format in [
+        None,
+        Some(TextureFormat::Bc6hUfloat),
+        Some(TextureFormat::Rgb9e5Ufloat),
+    ] {
+        let image = match format {
+            None => direct.clone(),
+            Some(format) => {
+                let levels = vec![encode_hdr(format, w, h, &pixels).unwrap()];
+                let tex = Ktx2Texture {
+                    width: w,
+                    height: h,
+                    format,
+                    levels,
+                };
+                let file = write_ktx2(&tex, true).unwrap();
+                ImageData::from_ktx2_bytes(&file, "test.ktx2").unwrap()
+            }
+        };
+        let id = r.load_texture(&image).unwrap();
+        let out = r
+            .render(
+                &Camera2d::new(Vec2::ZERO, 4.0),
+                &[Sprite::new(id, Vec2::ZERO, Vec2::splat(4.0))],
+            )
+            .unwrap();
+        colors.push(out.pixel(SIZE / 2, SIZE / 2).unwrap());
+    }
+    // 0,25 et 0,5 linéaires valent 137 et 188 en sRGB ; 2,0 sature une image 8 bits.
+    for c in &colors {
+        assert!(
+            c.iter()
+                .zip([137, 188, 255, 255])
+                .all(|(a, b)| a.abs_diff(b) <= 3),
+            "{colors:?}"
+        );
+    }
 }

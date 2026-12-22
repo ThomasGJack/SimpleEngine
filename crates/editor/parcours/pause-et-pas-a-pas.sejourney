@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "description": "Mettre en pause, avancer d'un pas, reprendre, arrêter au clavier.",
+  "project": "plateforme-2d",
+  "steps": [
+    {"key": "F5"},
+    {"expect": {"mode": "lecture"}},
+    {"wait": 20},
+    {"click": "Pause"},
+    {"expect": {"mode": "pause"}},
+    {"click": "Step"},
+    {"click": "Step"},
+    {"expect": {"mode": "pause"}},
+    {"key": "F5"},
+    {"expect": {"mode": "lecture"}},
+    {"key": "Maj+F5"},
+    {"expect": {"mode": "edition"}},
+    {"expect": {"entity": "caisse", "component": "Transform", "path": "/translation/0", "value": -2.5, "within": 0.02}}
+  ]
+}

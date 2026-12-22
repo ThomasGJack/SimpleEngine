@@ -308,7 +308,7 @@ impl Renderer3d {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let white_texture = upload_rgba(
+        let white_texture = upload_color(
             gpu,
             "se_render.white",
             &ImageData::from_rgba(1, 1, vec![255; 4])?,
@@ -411,6 +411,7 @@ impl Renderer3d {
             ranks_dirty: false,
             hlod: HlodCache::default(),
             instance_scratch: InstanceScratch::default(),
+            sort_scratch: SortScratch::default(),
             hlod_stats: (0, 0),
             hlod_scratch: Vec::new(),
             nature: NatureRenderer::new(gpu, clouds.shared().0),

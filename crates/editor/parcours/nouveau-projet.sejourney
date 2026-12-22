@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "description": "Créer un projet depuis l'écran d'accueil, sans terminal.",
+  "steps": [
+    {"expect": {"widget": "Créer le projet"}},
+    {"fill": {"field": {"field": "Nom"}, "text": "Ma première aventure"}},
+    {"click": "Créer le projet"},
+    {"expect": {"entity": "heros", "mode": "edition", "unsaved": false, "console": "Ma première aventure"}},
+    {"expect": {"file": "assets/scenes/niveau1.sescene"}},
+    {"expect": {"file": "*.seproj"}},
+    {"expect": {"widget": "Hiérarchie"}}
+  ]
+}
