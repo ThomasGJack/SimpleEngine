@@ -7,6 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::field::FlowField;
 use super::grid::{CELLS, Counts, Faces, FlowGrid};
+use super::silt::{Silt, SiltTile};
 
 /// Taille maximale d'un carreau enregistré : 5 grandeurs de 4 octets par case, plus 9 octets.
 const TILE_BYTES: usize = CELLS * 20 + 9;
@@ -28,6 +29,12 @@ struct Saved {
     /// Place prise par les corps plongés : case, unités de hauteur.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     taken: Vec<(u32, u32, i32)>,
+    /// Grains portés par l'eau, puis changement du sol en attente : `zstd` puis base64.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    silt: String,
+    /// Grains sortis (m³).
+    #[serde(default)]
+    silt_gone: f64,
     /// Carreaux mouillés : `zstd` puis base64.
     water: String,
 }
@@ -94,6 +101,54 @@ fn unpack(grid: &mut FlowGrid, water: &str) -> Result<(), String> {
     Ok(())
 }
 
+const SILT_BYTES: usize = CELLS * 8 + 4;
+
+fn pack_silt(silt: &Silt) -> Result<String, String> {
+    let mut raw = Vec::new();
+    for (tile, known) in silt.tiles.iter().enumerate() {
+        let Some(known) = known.as_deref().filter(|t| t.holds()) else {
+            continue;
+        };
+        raw.extend_from_slice(&(tile as u32).to_le_bytes());
+        for v in known.load.iter().chain(&known.owed) {
+            raw.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    if raw.is_empty() {
+        return Ok(String::new());
+    }
+    let packed = zstd::bulk::compress(&raw, LEVEL).map_err(|e| e.to_string())?;
+    Ok(STANDARD.encode(packed))
+}
+
+fn unpack_silt(count: usize, text: &str) -> Result<Silt, String> {
+    let mut silt = Silt::default();
+    if text.is_empty() {
+        return Ok(silt);
+    }
+    silt.tiles.resize(count, None);
+    let packed = STANDARD.decode(text).map_err(|e| e.to_string())?;
+    let raw = zstd::bulk::decompress(&packed, count * SILT_BYTES).map_err(|e| e.to_string())?;
+    for bytes in raw.as_chunks::<SILT_BYTES>().0 {
+        let word = |at: usize| [0, 1, 2, 3].map(|b| bytes[at * 4 + b]);
+        let slot = (silt.tiles).get_mut(u32::from_le_bytes(word(0)) as usize);
+        let slot = slot.ok_or_else(|| "grains hors de la grille".to_owned())?;
+        let value = |at: usize, low: f32| {
+            let v = f32::from_le_bytes(word(at));
+            if v.is_finite() {
+                v.clamp(low, 100.0)
+            } else {
+                0.0
+            }
+        };
+        let mut tile = SiltTile::clean();
+        tile.load = std::array::from_fn(|c| value(1 + c, 0.0));
+        tile.owed = std::array::from_fn(|c| value(1 + CELLS + c, -100.0));
+        *slot = Some(Box::new(tile));
+    }
+    Ok(silt)
+}
+
 impl Serialize for FlowField {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let c = self.grid().counts;
@@ -108,6 +163,8 @@ impl Serialize for FlowField {
             taken: (self.grid().taken.iter())
                 .map(|(&(x, z), &t)| (x, z, t))
                 .collect(),
+            silt: pack_silt(&self.silt).map_err(serde::ser::Error::custom)?,
+            silt_gone: self.silt.gone,
             water: pack(self.grid()).map_err(serde::ser::Error::custom)?,
         }
         .serialize(serializer)
@@ -139,6 +196,11 @@ impl<'de> Deserialize<'de> for FlowField {
             .filter(|(x, z, _)| *x < saved.size[0] && *z < saved.size[1])
             .map(|(x, z, t)| ((x, z), t))
             .collect();
-        Ok(Self::restored(grid, saved.origin, saved.filled))
+        let mut silt = unpack_silt(grid.depth.len(), &saved.silt)
+            .map_err(|e| D::Error::custom(format!("grains enregistrés illisibles : {e}")))?;
+        silt.gone = saved.silt_gone;
+        let mut field = Self::restored(grid, saved.origin, saved.filled);
+        field.silt = silt;
+        Ok(field)
     }
 }

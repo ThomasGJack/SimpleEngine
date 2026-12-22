@@ -92,6 +92,14 @@ pub struct LiquidFlow {
     /// Eau bue par le sol et évaporée (mm/h ; argile : 1, terre : 10, sable : 50).
     #[serde(default)]
     pub absorption: f32,
+    /// Vitesse à laquelle le courant creuse et dépose le terrain : 0 jamais, 1 comme dans la
+    /// réalité, 60 une heure de rivière en une minute.
+    #[serde(default)]
+    pub erosion: f32,
+    /// Sol creusé (`dirt`, `sand`, `gravel`, `clay`, `grass`, `rock`). Absent : celui que dit la
+    /// couche peinte du terrain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub soil: Option<String>,
 }
 
 impl LiquidFlow {
@@ -118,6 +126,8 @@ impl LiquidFlow {
             yield_stress: 0.0,
             rain: 0.0,
             absorption: 0.0,
+            erosion: 0.0,
+            soil: None,
         }
     }
 }

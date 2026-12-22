@@ -12,10 +12,13 @@ use se_ecs::{
     EntityId, Environment, FlowEdge, LiquidFlow, LiquidGate, LiquidSource, LiquidTank,
     LocalTransform, Parent, Transform3d,
 };
-use se_physics::{Physics3d, Scenery3d};
+use se_physics::{CollisionLayer, Physics3d, Scenery3d};
+use se_terrain::TerrainSolids;
 
 use super::bed::{Bounds, read_bed, region_of};
+use super::erode;
 use super::grid::{Edge, FlowGrid, Flowing, Swell, UNITS};
+use super::silt::{Silt, SiltVolumes};
 use super::wake;
 use crate::flow_authoring::{plate_height, plates_of};
 use crate::tank::pour_into;
@@ -65,6 +68,10 @@ pub struct FlowField {
     afloat: wake::Afloat,
     /// Reste des gouttes reçues (m³).
     late: f64,
+    /// Cases dont le sol est le terrain nu.
+    pub(super) bare: Vec<bool>,
+    /// Grains que l'eau porte.
+    pub(super) silt: Silt,
 }
 
 /// Ce que le liquide fait en un point.
@@ -190,7 +197,10 @@ impl FlowField {
 
     /// Champ dont le décor reste à lire.
     pub(super) fn restored(grid: FlowGrid, origin: Vec3, filled: bool) -> Self {
+        let [w, h] = grid.size();
         Self {
+            bare: vec![false; (w * h) as usize],
+            silt: Silt::default(),
             view: FlowView {
                 grid: Arc::new(grid),
                 origin,
@@ -220,7 +230,7 @@ impl FlowField {
         &self.view.grid
     }
 
-    fn grid_mut(&mut self) -> &mut FlowGrid {
+    pub(super) fn grid_mut(&mut self) -> &mut FlowGrid {
         Arc::make_mut(&mut self.view.grid)
     }
 
@@ -244,7 +254,7 @@ impl FlowField {
     }
 
     /// Relit le décor qui a changé.
-    fn examine(&mut self, world: &World) {
+    fn examine(&mut self, world: &World, eroding: bool) {
         self.wait = self.wait.saturating_sub(1);
         let Some(physics) = world.get_resource::<Physics3d>() else {
             // Sans physique, le sol est plat.
@@ -266,7 +276,18 @@ impl FlowField {
             .map(|s| (Bounds::of(&s), s))
             .collect();
         scenery.sort_by_key(|(b, _)| b.key());
-        let keys: Vec<[u32; 6]> = scenery.iter().map(|(b, _)| b.key()).collect();
+        // Le sol que cette eau creuse, elle le connaît déjà : seul un terrain relu compte.
+        let reloads = (world.get_resource::<TerrainSolids>()).map_or(0, |s| s.reloads() as u32);
+        let mut keys: Vec<[u32; 6]> = (scenery.iter())
+            .map(|(b, s)| {
+                let mut key = b.key();
+                if eroding && s.layer == CollisionLayer::Terrain {
+                    (key[1], key[4]) = (reloads, reloads);
+                }
+                key
+            })
+            .collect();
+        keys.sort_unstable();
         let regions = if first {
             let [w, h] = self.grid().size();
             vec![[0..w, 0..h]]
@@ -278,9 +299,11 @@ impl FlowField {
         };
         let origin = self.view.origin;
         for region in &regions {
-            read_bed(self.grid_mut(), origin, &scenery, region);
+            let grid = Arc::make_mut(&mut self.view.grid);
+            read_bed(grid, origin, &scenery, region, &mut self.bare);
         }
         if !regions.is_empty() {
+            self.silt.forget_soil();
             // Relire un muret efface la vanne posée dessus.
             self.gates.clear();
         }
@@ -334,6 +357,12 @@ impl FlowField {
                 .pour(*x, *z, left / (cells.len() - i) as f64);
         }
         volume - left
+    }
+
+    /// Matière que l'eau a prise au terrain et pas encore rendue.
+    #[must_use]
+    pub fn silt(&self) -> SiltVolumes {
+        self.silt.volumes(self.grid().cell())
     }
 
     /// `true` si le sol est connu : l'eau peut arriver.
@@ -565,12 +594,12 @@ pub(crate) fn step_flows(
         // Le champ sort du monde le temps du calcul : il est trop gros pour être copié.
         let mut field = match world.entity_mut(*entity).take::<FlowField>() {
             Some(mut field) if field.fits(flow, *center) => {
-                field.examine(world);
+                field.examine(world, flow.erosion > 0.0);
                 field
             }
             _ => match FlowField::new(flow, *center) {
                 Ok(mut field) => {
-                    field.examine(world);
+                    field.examine(world, flow.erosion > 0.0);
                     field
                 }
                 Err(e) => {
@@ -609,6 +638,9 @@ pub(crate) fn step_flows(
             wake::displace(field.grid_mut(), &wanted);
         }
         field.step(flow, flowing, weather + f64::from(flow.rain), dt);
+        if flow.erosion > 0.0 {
+            erode::step(world, &mut field, flow, &flowing, dt);
+        }
         world.entity_mut(*entity).insert(field);
     }
     for (target, liquid, volume) in sent {

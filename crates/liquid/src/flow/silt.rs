@@ -1,0 +1,408 @@
+//! Érosion et dépôt : ce que le courant arrache au sol, porte et repose.
+//!
+//! Le débit de matière qu'un courant peut porter suit Engelund et Hansen (1967) pour le sable et
+//! Meyer-Peter et Müller (1948) pour le gravier ; rien ne bouge sous le seuil de Shields, mesuré
+//! par Soulsby. Une terre qui colle part moins vite (Hanson et Simon, 2001). Les grains
+//! retombent à la vitesse de Ferguson et Church (2004). Ce qui quitte le sol est dans l'eau, ce
+//! qui quitte l'eau est au sol : rien n'est créé ni perdu.
+
+use std::collections::BTreeSet;
+
+use se_terrain::WearKey;
+
+use super::grid::{CELLS, FlowGrid, Flowing, TILE, UNITS};
+use super::step::{AREA, Block, HALO, SPAN, gather};
+
+/// Densité des grains (kg/m³) : quartz.
+const GRAIN: f32 = 2650.0;
+/// Part de vide dans un sol déposé.
+const VOID: f32 = 0.4;
+/// Sous cette épaisseur d'eau (m), les grains restent posés.
+const THIN: f32 = 1e-3;
+/// Part de grains au plus dans l'eau.
+const THICKEST: f32 = 0.3;
+/// Reste de grains négligé (m), posé d'un coup.
+const TRACE: f32 = 1e-7;
+/// Changement du sol au plus en un tick (m).
+const SPADE: f32 = 0.05;
+/// Épaisseur retenue par les racines (m).
+const TURF: f32 = 0.1;
+
+/// Ce dont est fait un sol.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Soil {
+    /// Nom, comme les couches peintes du terrain.
+    pub name: &'static str,
+    /// Taille des grains (m).
+    pub grain: f32,
+    /// Frottement sous lequel une terre qui colle ne part pas (Pa) ; 0 : grains libres.
+    pub hold: f32,
+    /// Pente (hauteur sur longueur) où il s'éboule.
+    pub slope: f32,
+}
+
+/// Sols que l'eau peut creuser. Une couche inconnue est de la terre.
+pub const SOILS: [Soil; 5] = [
+    Soil {
+        name: "dirt",
+        grain: 1e-4,
+        hold: 3.0,
+        slope: 1.2,
+    },
+    Soil {
+        name: "sand",
+        grain: 3e-4,
+        hold: 0.0,
+        slope: 0.65,
+    },
+    Soil {
+        name: "gravel",
+        grain: 0.02,
+        hold: 0.0,
+        slope: 0.8,
+    },
+    Soil {
+        name: "clay",
+        grain: 2e-5,
+        hold: 15.0,
+        slope: 1.7,
+    },
+    // Tenue par ses racines ; dessous, c'est de la terre.
+    Soil {
+        name: "grass",
+        grain: 1e-4,
+        hold: 50.0,
+        slope: 1.7,
+    },
+];
+const DIRT: u8 = 0;
+const GRASS: u8 = 4;
+/// Sol que l'eau ne creuse pas, mais où elle dépose.
+pub(super) const ROCK: u8 = 254;
+/// Pas du terrain (toit, pont) : rien ne s'y pose.
+pub(super) const BUILT: u8 = 255;
+
+/// Numéro du sol d'une couche peinte.
+pub(super) fn soil_of(layer: &str) -> u8 {
+    match layer {
+        "rock" | "road" | "snow" | "stone" | "concrete" => ROCK,
+        _ => (SOILS.iter().position(|s| s.name == layer)).map_or(DIRT, |i| i as u8),
+    }
+}
+
+/// Pente où un sol s'éboule ; `None` pour la roche.
+pub(super) fn talus(soil: u8) -> Option<f32> {
+    SOILS.get(soil as usize).map(|s| s.slope)
+}
+
+/// Ce qu'un courant fait aux grains d'un sol.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Carrying {
+    /// Matière portée à l'équilibre, en part du volume d'eau.
+    pub share: f32,
+    /// Vitesse de chute des grains (m/s).
+    pub fall: f32,
+    /// Vitesse à laquelle le sol peut partir (m de grains par seconde), au plus.
+    pub pace: f32,
+}
+
+/// Ce que porte un courant de vitesse `speed` (m/s) et d'épaisseur `depth` (m) sur `soil`.
+#[must_use]
+pub fn carrying(flowing: &Flowing, soil: &Soil, depth: f32, speed: f32) -> Carrying {
+    let Flowing {
+        density,
+        viscosity,
+        roughness,
+        gravity,
+        ..
+    } = *flowing;
+    // Un liquide plus lourd que les grains ne les laisse pas retomber : loi hors de propos.
+    let heavier = GRAIN / density - 1.0;
+    if heavier <= 0.05 || depth <= 0.0 {
+        return Carrying::default();
+    }
+    let d = soil.grain;
+    let thickness = viscosity / density;
+    let pull = heavier * gravity;
+    let fall = pull * d * d / (18.0 * thickness + (0.75 * pull * d * d * d).sqrt());
+    // Frottement sur le fond : Manning, plus la part visqueuse.
+    let rub = gravity * roughness * roughness / depth.cbrt();
+    let shear = density * rub * speed * speed + 3.0 * viscosity * speed / depth;
+    let shields = shear / (density * pull * d);
+    let size = d * (pull / (thickness * thickness)).cbrt();
+    let start = 0.30 / (1.0 + 1.2 * size) + 0.055 * (1.0 - (-0.020 * size).exp());
+    if shields <= start || shear <= soil.hold || speed <= 0.0 {
+        return Carrying {
+            share: 0.0,
+            fall,
+            pace: 0.0,
+        };
+    }
+    let rolling = 8.0 * (shields - start).powf(1.5);
+    let total = 0.05 * shields * shields * shields.sqrt() / rub.max(1e-6);
+    let load = rolling.max(total) * (pull * d * d * d).sqrt();
+    let pace = if soil.hold > 0.0 {
+        2e-7 / soil.hold.sqrt() * (shear - soil.hold) * (1.0 - VOID)
+    } else {
+        f32::MAX
+    };
+    Carrying {
+        share: (load / (speed * depth)).min(THICKEST),
+        fall,
+        pace,
+    }
+}
+
+/// Matière partie du terrain, en m³ de sol.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct SiltVolumes {
+    /// Portée par l'eau.
+    pub afloat: f64,
+    /// Déposée (ou creusée, si négatif) mais pas encore reportée sur le terrain.
+    pub settling: f64,
+    /// Sortie par les bords.
+    pub gone: f64,
+}
+
+/// Grains d'un carreau.
+#[derive(Debug, Clone)]
+pub(super) struct SiltTile {
+    /// Sol de chaque case, une fois lu.
+    pub soil: Option<Box<[u8; CELLS]>>,
+    /// Altitude du sol d'origine, par rapport à la grille (m).
+    pub first: [f32; CELLS],
+    /// Grains portés par l'eau : épaisseur qu'ils feraient, sans vide (m).
+    pub load: [f32; CELLS],
+    /// Changement du sol qui attend d'être reporté sur le terrain (m).
+    pub owed: [f32; CELLS],
+}
+
+impl SiltTile {
+    pub fn clean() -> Self {
+        Self {
+            soil: None,
+            first: [0.0; CELLS],
+            load: [0.0; CELLS],
+            owed: [0.0; CELLS],
+        }
+    }
+
+    /// `true` s'il reste de la matière qui n'est ni au sol, ni sortie.
+    pub fn holds(&self) -> bool {
+        self.is_busy() || self.owed.iter().any(|o| *o != 0.0)
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.load.iter().any(|l| *l > 0.0)
+    }
+}
+
+/// Grains portés par toute une étendue.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Silt {
+    pub tiles: Vec<Option<Box<SiltTile>>>,
+    /// Grains sortis par les bords (m³, sans vide).
+    pub gone: f64,
+    /// Carreaux du terrain qui peuvent encore s'ébouler.
+    pub loose: BTreeSet<WearKey>,
+    /// Révision de l'usure laissée au dernier tick.
+    pub left_at: u64,
+    pub clock: u32,
+}
+
+struct Flood {
+    load: Block<f32>,
+    before: Block<i32>,
+    depth: Block<i32>,
+    moved: [Block<i32>; 2],
+    speed: [Block<f32>; 2],
+}
+
+impl Silt {
+    /// Carreaux à calculer : l'eau y bouge, ou des grains y retombent.
+    pub fn busy(&mut self, grid: &FlowGrid) -> Vec<usize> {
+        self.tiles.resize(grid.depth.len(), None);
+        (0..self.tiles.len())
+            .filter(|t| grid.awake[*t] || self.tiles[*t].as_ref().is_some_and(|t| t.is_busy()))
+            .collect()
+    }
+
+    /// Un tick : les grains suivent l'eau, puis le sol et l'eau échangent. `hurry` accélère le
+    /// changement du sol.
+    pub fn step(
+        &mut self,
+        grid: &FlowGrid,
+        flowing: &Flowing,
+        (dt, hurry): (f32, f32),
+        busy: &[usize],
+    ) {
+        // Un carreau sec à côté de l'eau peut recevoir des grains.
+        for tile in busy {
+            self.tiles[*tile].get_or_insert_with(|| Box::new(SiltTile::clean()));
+        }
+        let loads: Vec<[f32; CELLS]> = (self.tiles.iter())
+            .map(|t| t.as_ref().map_or([0.0; CELLS], |t| t.load))
+            .collect();
+        // Passages du dernier pas de l'eau, ramenés à tout le tick.
+        let ticks = dt / grid.last_dt.max(1e-6);
+        let done = se_core::par_map(busy, 1, |_, tile| {
+            let known = self.tiles[*tile].as_deref()?;
+            Some(work(
+                grid,
+                known,
+                &loads,
+                flowing,
+                (dt, ticks, hurry),
+                *tile,
+            ))
+        });
+        for (tile, done) in busy.iter().zip(done) {
+            if let (Some(known), Some((load, rise))) = (&mut self.tiles[*tile], done) {
+                known.load = load;
+                for (owed, rise) in known.owed.iter_mut().zip(rise) {
+                    *owed += rise;
+                }
+            }
+        }
+        let area = f64::from(grid.cell()) * f64::from(grid.cell());
+        for side in 0..4 {
+            for ((t, c), _) in grid.border(side) {
+                if let Some(tile) = &mut self.tiles[t] {
+                    self.gone += f64::from(std::mem::take(&mut tile.load[c])) * area;
+                }
+            }
+        }
+    }
+
+    /// Où sont les grains.
+    pub fn volumes(&self, cell: f32) -> SiltVolumes {
+        let area = f64::from(cell) * f64::from(cell);
+        let sum = |of: fn(&SiltTile) -> &[f32; CELLS]| -> f64 {
+            (self.tiles.iter().flatten())
+                .flat_map(|t| of(t).iter())
+                .map(|l| f64::from(*l))
+                .sum()
+        };
+        let solid = 1.0 - f64::from(VOID);
+        SiltVolumes {
+            afloat: sum(|t| &t.load) * area / solid,
+            settling: sum(|t| &t.owed) * area,
+            gone: self.gone / solid,
+        }
+    }
+
+    /// Oublie de quoi est fait le sol : le décor a changé.
+    pub fn forget_soil(&mut self) {
+        for tile in self.tiles.iter_mut().flatten() {
+            tile.soil = None;
+        }
+    }
+}
+
+fn work(
+    grid: &FlowGrid,
+    known: &SiltTile,
+    loads: &[[f32; CELLS]],
+    flowing: &Flowing,
+    (dt, ticks, hurry): (f32, f32, f32),
+    tile: usize,
+) -> ([f32; CELLS], [f32; CELLS]) {
+    let mut a = Flood {
+        load: [0.0; AREA],
+        before: [0; AREA],
+        depth: [0; AREA],
+        moved: [[0; AREA]; 2],
+        speed: [[0.0; AREA]; 2],
+    };
+    let tiles = grid.tiles;
+    gather(&mut a.load, 0.0, tiles, tile, loads, |l| l);
+    gather(&mut a.before, 0, tiles, tile, &grid.next_depth, |d| d);
+    gather(&mut a.depth, 0, tiles, tile, &grid.depth, |d| d);
+    gather(&mut a.moved[0], 0, tiles, tile, &grid.faces, |f| &f.fx);
+    gather(&mut a.moved[1], 0, tiles, tile, &grid.faces, |f| &f.fz);
+    gather(&mut a.speed[0], 0.0, tiles, tile, &grid.faces, |f| &f.u);
+    gather(&mut a.speed[1], 0.0, tiles, tile, &grid.faces, |f| &f.v);
+    if a.load.iter().all(|l| *l == 0.0) && a.depth.iter().all(|d| *d == 0) {
+        return ([0.0; CELLS], [0.0; CELLS]);
+    }
+    let [fx, fz] = &a.moved;
+    // Part des grains d'une case par unité d'eau qui en sort.
+    let mut part: Block<f32> = [0.0; AREA];
+    for i in SPAN..AREA {
+        if a.load[i] <= 0.0 {
+            continue;
+        }
+        let out = |f: i32| i64::from(f.max(0));
+        let leaving = out(fx[i]) + out(fz[i]) + out(-fx[i - 1]) + out(-fz[i - SPAN]);
+        // Une case ne donne pas plus que ce qu'elle a.
+        let has = (a.before[i] as f32 / ticks).max(leaving as f32).max(1.0);
+        part[i] = a.load[i] / has;
+    }
+    let through = |flow: i32, from: usize, to: usize| {
+        flow as f32 * if flow > 0 { part[from] } else { part[to] }
+    };
+    let mut load = [0.0; CELLS];
+    let mut rise = [0.0; CELLS];
+    for z in 0..TILE {
+        for x in 0..TILE {
+            let c = z * TILE + x;
+            let i = (z + HALO) * SPAN + x + HALO;
+            let mut held = a.load[i] - through(fx[i], i, i + 1) - through(fz[i], i, i + SPAN)
+                + through(fx[i - 1], i - 1, i)
+                + through(fz[i - SPAN], i - SPAN, i);
+            held = held.max(0.0);
+            let soil = known.soil.as_ref().map_or(BUILT, |s| s[c]);
+            if soil == BUILT || (held == 0.0 && a.depth[i] == 0) {
+                load[c] = held;
+                continue;
+            }
+            let depth = a.depth[i] as f32 / UNITS;
+            let u = 0.5 * (a.speed[0][i] + a.speed[0][i - 1]);
+            let v = 0.5 * (a.speed[1][i] + a.speed[1][i - SPAN]);
+            let worn = grid.bed[tile][c] as f32 / UNITS - known.first[c] + known.owed[c];
+            let new = settle(flowing, soil, worn, (held, depth, u.hypot(v)), dt);
+            let most = SPADE * (1.0 - VOID) / hurry.max(1.0);
+            let taken = (new - held).clamp(-most, most);
+            load[c] = held + taken;
+            rise[c] = -taken / (1.0 - VOID) * hurry;
+        }
+    }
+    (load, rise)
+}
+
+/// Grains portés par une case après `dt` secondes. `worn` : sol déposé (positif) ou creusé.
+fn settle(
+    flowing: &Flowing,
+    soil: u8,
+    worn: f32,
+    (held, depth, speed): (f32, f32, f32),
+    dt: f32,
+) -> f32 {
+    if depth < THIN {
+        return 0.0;
+    }
+    let bare = match soil {
+        GRASS if worn < -TURF => DIRT,
+        soil => soil,
+    };
+    let made = SOILS.get(bare as usize);
+    let mut ground = *made.unwrap_or(&SOILS[DIRT as usize]);
+    // Un dépôt frais n'a plus de racines ni de colle ; la roche dessous arrête l'eau.
+    let mut stock = f32::MAX;
+    if worn > 1e-4 {
+        ground.hold = 0.0;
+        stock = worn * (1.0 - VOID);
+    } else if made.is_none() {
+        stock = 0.0;
+    }
+    let force = carrying(flowing, &ground, depth, speed);
+    let goal = force.share * depth;
+    let rate = dt * force.fall / depth;
+    let new = (held + rate * goal) / (1.0 + rate);
+    let new = if new > held {
+        held + (new - held).min(force.pace * dt).min(stock)
+    } else {
+        new
+    };
+    if new < TRACE { 0.0 } else { new }
+}

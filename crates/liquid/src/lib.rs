@@ -50,8 +50,8 @@ pub use authoring::{
 pub use body::{Immersion, LiquidSlice, apply_liquid};
 pub use drops::{Droplet, LiquidDrops, MAX_DROPS};
 pub use flow::{
-    Edge, FlowField, FlowGrid, FlowSample, FlowSheet, FlowView, Flowing, Ledger, MAX_SIDE,
-    PATCH_SIDE, Patch, PatchKey, Swell, Wet, stream,
+    Carrying, Edge, FlowField, FlowGrid, FlowSample, FlowSheet, FlowView, Flowing, Ledger,
+    MAX_SIDE, PATCH_SIDE, Patch, PatchKey, SOILS, SiltVolumes, Soil, Swell, Wet, carrying, stream,
 };
 pub use flow_authoring::{
     EdgesRequest, FlowGround, FlowRequest, GateRequest, SourceRequest, SpillRequest,

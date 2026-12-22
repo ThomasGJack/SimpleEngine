@@ -103,12 +103,13 @@ pub(super) fn region_of(grid: &FlowGrid, origin: Vec3, b: &Bounds) -> Region {
 }
 
 /// Relit le sol et les murs de `region`. `origin` : coin le plus petit de la grille ; son
-/// altitude sert de sol là où il n'y a rien.
+/// altitude sert de sol là où il n'y a rien. `bare` : cases dont le dessus est le terrain.
 pub(super) fn read_bed(
     grid: &mut FlowGrid,
     origin: Vec3,
     scenery: &[(Bounds, Scenery3d)],
     region: &Region,
+    bare: &mut [bool],
 ) {
     let [xs, zs] = region.clone();
     if xs.is_empty() || zs.is_empty() {
@@ -163,12 +164,16 @@ pub(super) fn read_bed(
         .collect();
     let beds = se_core::par_map(&cells, 256, |_, (x, z)| {
         let (px, pz) = center(*x, *z);
-        ground(near(*x, *z).filter_map(|p| p.column(px, pz)), origin.y)
+        let columns = near(*x, *z).filter_map(|p| Some((p.column(px, pz)?, p.ground)));
+        ground(columns, origin.y)
     });
-    for ((x, z), bed) in cells.iter().zip(&beds) {
-        grid.set_bed(*x, *z, bed - origin.y);
-    }
     let [w, h] = grid.size();
+    for ((x, z), (bed, earth)) in cells.iter().zip(&beds) {
+        grid.set_bed(*x, *z, bed - origin.y);
+        if let Some(bare) = bare.get_mut((z * w + x) as usize) {
+            *bare = *earth;
+        }
+    }
     let bed_of = |x: u32, z: u32| grid.bed(x.min(w - 1), z.min(h - 1)) + origin.y;
     let walls = se_core::par_map(&cells, 256, |_, (x, z)| {
         let (px, pz) = center(*x, *z);
@@ -191,17 +196,17 @@ pub(super) fn read_bed(
     }
 }
 
-/// Sommet de ce qui se dresse sans interruption depuis le sol.
-fn ground(columns: impl Iterator<Item = (f32, f32)>, none: f32) -> f32 {
-    let mut parts: Vec<(f32, f32)> = columns.collect();
-    parts.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-    let mut top: Option<f32> = None;
-    for (low, high) in parts {
+/// Sommet de ce qui se dresse sans interruption depuis le sol, et s'il est de terre nue.
+fn ground(columns: impl Iterator<Item = ((f32, f32), bool)>, none: f32) -> (f32, bool) {
+    let mut parts: Vec<((f32, f32), bool)> = columns.collect();
+    parts.sort_unstable_by(|a, b| a.0.0.total_cmp(&b.0.0));
+    let mut top: Option<(f32, bool)> = None;
+    for ((low, high), earth) in parts {
         match top {
-            Some(t) if low > t + GAP => break,
-            Some(t) => top = Some(t.max(high)),
-            None => top = Some(high),
+            Some((t, _)) if low > t + GAP => break,
+            Some((t, _)) if high <= t => {}
+            _ => top = Some((high, earth)),
         }
     }
-    top.unwrap_or(none)
+    top.unwrap_or((none, false))
 }

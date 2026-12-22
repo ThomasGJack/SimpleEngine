@@ -287,6 +287,30 @@ impl FlowGrid {
         }
     }
 
+    /// Change le sol de plusieurs cases d'un coup.
+    pub(super) fn set_beds(&mut self, cells: impl Iterator<Item = ((usize, usize), f32)>) {
+        let mut any = false;
+        for ((t, c), height) in cells {
+            let new = units(height);
+            if self.bed[t][c] != new {
+                self.bed[t][c] = new;
+                self.wake(t);
+                any = true;
+            }
+        }
+        if any && self.edges != [Edge::Wall; 4] {
+            self.apply_edges();
+        }
+    }
+
+    /// Case intérieure à la place `c` du carreau `t`.
+    pub(super) fn cell_of(&self, t: usize, c: usize) -> Option<(u32, u32)> {
+        let x = (t % self.tiles[0] * TILE + c % TILE).checked_sub(1)?;
+        let z = (t / self.tiles[0] * TILE + c / TILE).checked_sub(1)?;
+        let (x, z) = (x as u32, z as u32);
+        (x < self.size[0] && z < self.size[1]).then_some((x, z))
+    }
+
     /// Sol d'une case (m).
     #[must_use]
     pub fn bed(&self, x: u32, z: u32) -> f32 {
@@ -467,7 +491,7 @@ impl FlowGrid {
     }
 
     /// Cases d'un côté du bord et leur voisine intérieure.
-    fn border(
+    pub(super) fn border(
         &self,
         side: usize,
     ) -> impl Iterator<Item = ((usize, usize), (usize, usize))> + use<> {
