@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::{EntityRef, EntityWorldMut, World};
+use se_compat::{Kind, Replacements, Version, engine_version};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -102,6 +103,9 @@ fn insert_component<T: Component + DeserializeOwned>(
 #[derive(Default, Clone)]
 pub struct ComponentRegistry {
     entries: Vec<Registration>,
+    /// Phase 157 : table des composants renommés d'une version à venir (tests) ; par défaut,
+    /// celle livrée avec le moteur.
+    replaced: Option<(std::sync::Arc<Replacements>, Version)>,
 }
 
 impl ComponentRegistry {
@@ -205,20 +209,49 @@ impl ComponentRegistry {
         self.names().join(", ")
     }
 
+    /// Phase 157 : utilise une autre table de composants renommés.
+    pub fn set_replacements(&mut self, table: Replacements, engine: Version) {
+        self.replaced = Some((std::sync::Arc::new(table), engine));
+    }
+
+    /// Entrée de `name`, ou du composant qui remplace cet ancien nom pendant la période
+    /// d'annonce (phase 157). La table n'est lue que pour un nom inconnu.
+    fn find(&self, name: &str) -> Option<&Registration> {
+        let by_name = |name: &str| self.entries.iter().find(|e| e.name == name);
+        by_name(name).or_else(|| {
+            let (table, engine) = self.replacements();
+            let entry = table.find(Kind::Component, name)?;
+            entry
+                .served_by(engine)
+                .then(|| by_name(&entry.new))
+                .flatten()
+        })
+    }
+
+    fn replacements(&self) -> (&Replacements, Version) {
+        match &self.replaced {
+            Some((table, engine)) => (table, *engine),
+            None => (Replacements::shipped(), engine_version()),
+        }
+    }
+
     fn entry(&self, name: &str) -> Result<&Registration, EcsError> {
-        self.entries
-            .iter()
-            .find(|e| e.name == name)
-            .ok_or_else(|| EcsError::UnknownComponent {
+        self.find(name).ok_or_else(|| {
+            let (table, engine) = self.replacements();
+            let hint = table
+                .find(Kind::Component, name)
+                .map_or_else(String::new, |e| format!(" ; {}", e.message(engine)));
+            EcsError::UnknownComponent {
                 name: name.to_owned(),
-                known: self.known(),
-            })
+                known: self.known() + &hint,
+            }
+        })
     }
 
     /// `true` si `name` est enregistré.
     #[must_use]
     pub fn contains(&self, name: &str) -> bool {
-        self.entries.iter().any(|e| e.name == name)
+        self.find(name).is_some()
     }
 
     /// Valeur JSON du composant `name` sur `entity`, ou `None` s'il est absent.
@@ -296,9 +329,7 @@ impl ComponentRegistry {
     /// Simple test de présence, sans sérialisation.
     #[must_use]
     pub fn has(&self, world: &World, entity: Entity, name: &str) -> bool {
-        self.entries
-            .iter()
-            .find(|e| e.name == name)
+        self.find(name)
             .is_some_and(|entry| world.get_entity(entity).is_ok_and(|e| (entry.contains)(&e)))
     }
 
@@ -336,6 +367,37 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_renamed_component_keeps_its_old_name_during_the_announced_period() {
+        let table = Replacements::from_toml(
+            "[[replaced]]\nkind = \"component\"\nold = \"Label\"\nnew = \"Name\"\nsince = \"0.3.0\"\nremoved_in = \"0.5.0\"\n",
+            "t",
+        )
+        .unwrap();
+        let mut registry = ComponentRegistry::with_base_components();
+        registry.set_replacements(table.clone(), Version::new(0, 4, 0));
+        let mut world = World::new();
+        let entity = world.spawn_empty().id();
+        registry
+            .insert(&mut world.entity_mut(entity), "Label", json!("arbre"))
+            .unwrap();
+        assert!(registry.contains("Label"));
+        assert_eq!(
+            registry.get(&world, entity, "Label").unwrap(),
+            Some(json!("arbre"))
+        );
+        // La sauvegarde écrit le nouveau nom.
+        let saved = registry.serialize_entity(&world, entity).unwrap();
+        assert_eq!(saved.keys().collect::<Vec<_>>(), ["Name"]);
+
+        registry.set_replacements(table, Version::new(0, 5, 0));
+        let err = registry
+            .get(&world, entity, "Label")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("écrire : Name"), "{err}");
+    }
 
     #[test]
     fn roundtrip_base_components() {

@@ -11,6 +11,8 @@ use crate::{AssetError, hash_file};
 pub const MANIFEST_VERSION: u32 = 1;
 /// Extension des manifestes.
 pub const MANIFEST_EXTENSION: &str = "semanifest";
+/// Fiches d'asset de l'éditeur (`.semeta`, phase 133) : jamais envoyées aux joueurs.
+const SHEET_EXTENSION: &str = "semeta";
 /// Zone des assets hors de `zones/<nom>/` : toujours téléchargée.
 pub const COMMON_ZONE: &str = "common";
 
@@ -82,7 +84,7 @@ fn skipped(name: &str) -> bool {
     name.starts_with('.')
         || Path::new(name)
             .extension()
-            .is_some_and(|e| e == MANIFEST_EXTENSION)
+            .is_some_and(|e| e == MANIFEST_EXTENSION || e == SHEET_EXTENSION)
 }
 
 fn scan_dir(

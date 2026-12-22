@@ -11,6 +11,7 @@
 //!   avec la source `Mcp { client, tool }`). Chaque appel est aussi noté dans [`McpLog`].
 
 mod anim;
+mod asset_links;
 mod assetpipe;
 mod audio;
 mod brain;
@@ -58,6 +59,7 @@ mod proc;
 mod quality;
 mod reliability;
 mod render;
+mod replaced;
 mod script_events;
 mod senses;
 mod server;
@@ -67,9 +69,11 @@ mod tools;
 mod trail;
 mod twod;
 mod ui;
+mod upgrade;
 mod vehicle;
 mod world;
 
+pub use asset_links::plan_command;
 pub use bridge::{McpRequest, ToolContent, ToolReply};
 pub use build::{
     BuildJobs, BuiltGame, build_running, last_build, last_build_output, start_build,
@@ -87,3 +91,4 @@ pub use populate::{DEFAULT_KIT_PATH, install_populate};
 pub use server::{McpServer, TOKEN_PLACEHOLDER, client_config_hint, client_config_snippet};
 pub use terrain::TerrainCache;
 pub use tools::{ToolDef, tool_defs};
+pub use upgrade::upgrade_command;

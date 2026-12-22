@@ -5,6 +5,7 @@
 //! - [`dist`] : dossier prêt à envoyer sur Steam (runtime release sans éditeur ni MCP,
 //!   `.sepak`, scripts `steamcmd`).
 //!
+//! - [`upgrade`] (phase 157) : mise à jour d'un projet, avec aperçu et retour arrière.
 //! - [`platforms`] (phase 61) : Windows, Linux, macOS (`.app`), Steam Deck.
 //!
 //! Le binaire `sebuild` expose [`dist::build`] en ligne de commande ; le bouton « Build » de
@@ -18,6 +19,7 @@ pub mod pak;
 pub mod platforms;
 pub mod project;
 pub mod resources;
+pub mod upgrade;
 pub mod web;
 
 pub use dist::{

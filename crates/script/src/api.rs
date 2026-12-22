@@ -30,6 +30,8 @@ pub(crate) struct ApiContext<'a> {
     /// Vrai si la fonction (globale) existe dans le script : minuteries et abonnements
     /// refusent tout de suite un nom inconnu. Renvoie les fonctions connues sinon.
     pub has_function: &'a dyn Fn(&str, &str) -> Result<(), String>,
+    /// Phase 157 : fonctions dépassées encore servies.
+    pub compat: &'a crate::compat_api::Compat,
 }
 
 pub(crate) fn to_id(value: &LuaValue) -> mlua::Result<EntityId> {
@@ -663,6 +665,7 @@ pub(crate) fn with_api<R>(
         )?;
         api.raw_set("zone", crate::events_api::zone_table(lua, scope, ctx)?)?;
         api.raw_set("anim", crate::anim_api::anim_table(lua, scope, ctx)?)?;
+        crate::compat_api::install(lua, scope, api, ctx)?;
         api.set_readonly(true);
         Ok(f())
     })

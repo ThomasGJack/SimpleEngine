@@ -1,0 +1,17 @@
+# Serveur 3D de démonstration (phase 18) : village, joueurs et bots en personnages animés.
+# cargo run --release -p server -- --config assets/server3d.seserver --mcp
+# puis : cargo run -p client -- --connect 127.0.0.1:5000
+version = 1
+name = "Village 3D SimpleEngine"
+bind = "0.0.0.0"
+port = 5000
+slots = 64
+tick_rate = 20.0
+scene = "scenes/monde3d.sescene"
+player_speed = 3.0
+# En 3D, « spawn » et « bot_area » sont dans le plan au sol (X, −Z).
+spawn = [0.0, -6.0]
+bot_area = [45.0, 45.0]
+player_model = "models/personnage.glb"
+walk_clip = "marche"
+idle_clip = "repos"
