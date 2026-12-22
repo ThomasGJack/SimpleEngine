@@ -395,6 +395,9 @@ pub struct WebSession {
     notes: VecDeque<Note>,
     /// Jeton de la partie en cours, à redonner pour la reprendre.
     token: Option<String>,
+    /// Poses exactes arrivées alors que les instantanés parlaient encore de l'entité, avec leur
+    /// tick : si elle vient de sortir de leur portée, aucune autre ne viendra.
+    far_poses: Vec<(u32, f64)>,
     /// Terrains de la carte, dans le monde des obstacles.
     terrains: BTreeMap<u32, Entity>,
 }
@@ -410,6 +413,7 @@ impl WebSession {
             .insert_resource(TerrainSolids::delivered());
         Self {
             terrains: BTreeMap::new(),
+            far_poses: Vec::new(),
             environment: None,
             notes: VecDeque::new(),
             token: None,
@@ -895,8 +899,10 @@ impl WebSession {
                     }
                     entity.rest = pose_of(&entity.components);
                     entity.refresh(now);
-                    if let Some(pose) = entity.rest.filter(|_| moved) {
-                        attach::follow_far_pose(&mut entity.buffer, pose, latest, shown);
+                    if let Some(pose) = entity.rest.filter(|_| moved)
+                        && !attach::follow_far_pose(&mut entity.buffer, pose, latest, latest, shown)
+                    {
+                        self.far_poses.push((net_id, latest));
                     }
                 }
             }
@@ -918,8 +924,10 @@ impl WebSession {
                     }
                     entity.rest = pose_of(&entity.components);
                     entity.refresh(now);
-                    if let Some(pose) = entity.rest.filter(|_| moved) {
-                        attach::follow_far_pose(&mut entity.buffer, pose, latest, shown);
+                    if let Some(pose) = entity.rest.filter(|_| moved)
+                        && !attach::follow_far_pose(&mut entity.buffer, pose, latest, latest, shown)
+                    {
+                        self.far_poses.push((net_id, latest));
                     }
                     self.colliders.receive(net_id, &entity.components);
                     if patched {
@@ -1007,7 +1015,7 @@ impl WebSession {
     fn follow_parents(&mut self) {
         let tick = self.clock.render().unwrap_or_default();
         let reach = self.reach_ticks();
-        for entity in self.entities.values_mut() {
+        for (net_id, entity) in &mut self.entities {
             match entity.look.parent {
                 Some((_, local)) => {
                     let follow = entity.follow.get_or_insert(Follow::new(local, tick));
@@ -1017,7 +1025,10 @@ impl WebSession {
                     // Détachée : repart de l'endroit où elle est affichée.
                     if let Some(pose) = entity.follow.take().and_then(|f| f.shown) {
                         entity.buffer = InterpolationBuffer::with_reach(reach);
-                        entity.buffer.push_pose(f64::from(self.last_tick), pose);
+                        let latest = f64::from(self.last_tick);
+                        entity.buffer.push_pose(latest, pose);
+                        // Au loin, sa place exacte a pu arriver pendant l'attache.
+                        self.far_poses.push((*net_id, latest));
                     }
                 }
             }
@@ -1147,6 +1158,14 @@ impl WebSession {
                 own = Some(pose);
             }
         }
+        let entities = &mut self.entities;
+        self.far_poses.retain(|(net_id, since)| {
+            entities.get_mut(net_id).is_some_and(|e| {
+                e.rest.is_some_and(|pose| {
+                    !attach::follow_far_pose(&mut e.buffer, pose, *since, tick, shown)
+                })
+            })
+        });
         if let Some(pose) = own {
             let before = self.predicted.zip(self.ride);
             self.ride = walk.ride.and_then(|(net_id, velocity)| {

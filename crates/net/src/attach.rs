@@ -12,6 +12,9 @@ const FOLLOW_TICKS: f64 = 4.0;
 /// Silence (ticks) des instantanés au-delà duquel la pose exacte prend le relais.
 const FAR_SILENCE: f64 = 15.0;
 
+/// Un instantané parti avant la pose peut arriver après elle, de peu (ticks).
+const FAR_LATE: f64 = 4.0;
+
 /// Entité attachée : passage progressif d'un placement local au suivant.
 #[derive(Debug, Clone, Copy)]
 pub struct Follow {
@@ -60,18 +63,23 @@ pub fn parent_link(components: &SerializedComponents) -> Option<(u32, LocalTrans
 }
 
 /// Trop loin pour les instantanés (objectif sur la carte), l'entité avance avec les poses
-/// exactes de ses composants, reçues environ une fois par seconde. `latest` : dernier tick
-/// reçu ; `shown` : tick affiché.
+/// exactes de ses composants, reçues environ une fois par seconde. `since` : tick où cette pose
+/// est arrivée ; `latest` : dernier tick reçu ; `shown` : tick affiché. `false` : trop tôt pour
+/// savoir si les instantanés se sont tus, à redemander au prochain.
 pub fn follow_far_pose(
     buffer: &mut InterpolationBuffer,
     pose: NetPose,
+    since: f64,
     latest: f64,
     shown: Option<f64>,
-) {
-    let silent = buffer
-        .latest_tick()
-        .is_none_or(|last| latest - last > FAR_SILENCE);
-    if silent {
-        buffer.push_pose_after(latest, pose, None, shown);
+) -> bool {
+    let last = buffer.latest_tick();
+    if last.is_some_and(|last| last > since + FAR_LATE) {
+        return true;
     }
+    if last.is_some_and(|last| latest - last <= FAR_SILENCE) {
+        return false;
+    }
+    buffer.push_pose_after(latest, pose, None, shown);
+    true
 }

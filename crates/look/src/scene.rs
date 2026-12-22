@@ -22,8 +22,21 @@ pub fn sky_from_environment(env: &se_ecs::Environment, time: f32) -> Sky {
         foliage_tint: Vec3::from(env.foliage_tint()),
         time,
         lightning: weather == Weather::Storm,
+        vacuum: 0.0,
+        eclipsed: false,
+        planet: None,
         living: false,
         glow: 0.0,
+    }
+}
+
+fn camera_up(transform: &Transform3d, camera: &se_ecs::Camera3d) -> Vec3 {
+    let rotation = transform.quat();
+    // Une caméra penchée (à bord d'un vaisseau) garde son propre haut ; les autres sont droites.
+    if camera.target.is_none() && (rotation * Vec3::X).y.abs() > 1e-4 {
+        rotation * Vec3::Y
+    } else {
+        Vec3::Y
     }
 }
 
@@ -42,7 +55,7 @@ pub fn to_render_camera(
     Camera3d {
         position,
         target,
-        up: Vec3::Y,
+        up: camera_up(transform, camera),
         fov_y: camera.fov.to_radians(),
         near: camera.near,
         far: camera.far,

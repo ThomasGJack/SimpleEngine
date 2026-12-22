@@ -451,10 +451,17 @@ fn clear_air(dir: vec3<f32>, sun: vec3<f32>) -> vec3<f32> {
     return (sum_r * BETA_R * phase_r + sum_m * BETA_M * phase_m) * SUN_POWER;
 }
 
+// Point de l'image, avec sa vraie hauteur : l'origine de l'image monte avec un vaisseau.
+fn in_world(p: vec3<f32>) -> vec3<f32> {
+    return p + vec3<f32>(0.0, nature.origin.y, 0.0);
+}
+
 // Ciel vivant complet dans la direction `rd`. `disk` : avec le disque du soleil.
-fn living_sky(ro: vec3<f32>, rd: vec3<f32>, jitter: f32, disk: bool, steps: f32) -> vec3<f32> {
+fn living_sky(eye: vec3<f32>, rd: vec3<f32>, jitter: f32, disk: bool, steps: f32) -> vec3<f32> {
+    let ro = in_world(eye);
     let night = nature.sun.w;
-    let air = clear_air(rd, nature.sun.xyz) + vec3<f32>(0.004, 0.006, 0.014) * night;
+    let air = (clear_air(rd, nature.sun.xyz) + vec3<f32>(0.004, 0.006, 0.014) * night)
+        * (1.0 - nature.origin.w);
     var sky = air;
     if disk {
         if night > 0.01 && rd.y > 0.0 {
