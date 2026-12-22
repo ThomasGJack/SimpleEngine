@@ -877,3 +877,15 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Coup qui blesse | Événement `hit` appliqué au même tick par `se_combat` : portée, ouverture, hauteur, décor fixe entre les deux | Une épée marche sans script ; un autre nom d'événement laisse la règle au jeu |
 | Obstacles | Rayons à deux hauteurs et glissement le long du mur (`stop_at_walls`) | Suffisant pour un pas ; le personnage solide de la phase 115 pourra remplacer cette règle, branchée par `RootMotionRule` |
 | Pieds du geste « coup d'épée » | Cibles IK calculées à partir de l'avancée du corps | Un pied posé ne glisse pas pendant que le personnage avance |
+
+## Rendu solide (phase 120) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Perte du GPU | Tout le rendu est recréé (périphérique, textures, modèles, écrans) à partir de l'ECS et des assets ; aucun état de jeu ne vit sur la carte graphique | Rien à sauvegarder avant la perte, qui arrive sans prévenir |
+| Essai de la reprise | Outil MCP `test_gpu_loss`, qui détruit vraiment le périphérique | Une reprise jamais essayée ne marche pas le jour où elle sert |
+| Pipelines | Créés avant la première image continue pour la qualité choisie et pour le dernier palier de la qualité automatique ; toute création passe par `three/pipelines.rs`, qui la compte | Une compilation en pleine partie fige l'image ; le compteur rend l'oubli visible dans un test |
+| `renderer.rs` | Découpé en modules d'un même dossier, sans changer le contenu des fonctions | Plusieurs phases peuvent y travailler en même temps |
+| Images de référence | Comparaison perceptuelle avec une tolérance, une seule série d'images pour toutes les cartes | Deux cartes arrondissent différemment ; une série par carte serait vite périmée |
+| Machine de validation | PC fixe (RTX 5070 Ti) et rendu logiciel (lavapipe) ; portable non exigé | Consigne du mainteneur du 21 décembre 2026 : essais sur le PC fixe seulement |
+| Fusion du décor lointain | Sur d'autres fils, 4 carrés à la fois, attendue au bout de 8 images | L'image n'attend plus la fusion ; le résultat arrive au même endroit, un peu plus tard |
