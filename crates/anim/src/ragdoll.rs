@@ -6,7 +6,7 @@
 //! la pose part de la pose animée du moment.
 
 use bevy_ecs::component::Component;
-use glam::{Mat3, Mat4, Quat, Vec3};
+use glam::{DVec3, Mat3, Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::foot_ik::GroundQuery;
@@ -32,6 +32,12 @@ pub struct Ragdoll {
     /// Positions au tick précédent (vitesse implicite de Verlet, calculé).
     #[serde(default)]
     pub previous: Vec<[f32; 3]>,
+    /// Point du monde d'où sont mesurées ces positions, fixé au déclenchement (calculé).
+    #[serde(
+        default,
+        skip_serializing_if = "crate::active_ragdoll::is_center"
+    )]
+    pub origin: DVec3,
 }
 
 impl Ragdoll {
@@ -43,6 +49,7 @@ impl Ragdoll {
             impulse,
             points: Vec::new(),
             previous: Vec::new(),
+            origin: DVec3::ZERO,
         }
     }
 }

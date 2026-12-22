@@ -178,7 +178,7 @@ pub fn body_zones(world: &World, entity: Entity, at: &BodyAt<'_>) -> Vec<Zone> {
         && !skeleton.nodes.is_empty()
     {
         let globals = if has_advanced_anim(&e) {
-            evaluate_entity(world, entity, -at.back, Some(root)).map(|p| p.globals)
+            evaluate_entity(world, entity, -at.back, Some(transform)).map(|p| p.world_globals())
         } else {
             let clip = at
                 .clip

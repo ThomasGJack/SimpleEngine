@@ -1215,9 +1215,12 @@ where
         let (entity, id, transform, tint, extra) = rows[row as usize];
         let mut extra = extras.get_mut(extra as usize).map(std::mem::take);
         let matrix = transform.matrix();
-        // Animation avancée (phase 31) : pose calculée sur le CPU, à l'instant affiché.
+        // Animation avancée (phase 31) : pose calculée sur le CPU, à l'instant affiché, à la
+        // place du monde (la palette, elle, est dans le repère du modèle).
         let joints = if advanced.contains(&entity) {
-            se_anim::entity_palette(world, entity, extra_time, Some(matrix))
+            let mut place = transform;
+            place.set_position(transform.position() + origin);
+            se_anim::entity_palette(world, entity, extra_time, Some(place))
                 .filter(|p| !p.is_empty())
                 .and_then(|p| {
                     let start = u32::try_from(scene.joint_palette.len()).ok()?;
