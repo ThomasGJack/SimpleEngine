@@ -7,6 +7,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Liquides versés comme en vrai.** Un robinet donne un filet continu qui s'affine et dévie la lumière, au lieu d'un chapelet de billes. Le miel s'étire, tourne en se posant et s'étale lentement ; la boue tient en tas ; la lave versée rougeoie sous sa croûte ; l'eau et l'huile filent en nappe et assombrissent ce qu'elles mouillent.
+- **La surface d'une cuve bouge.** Ce qu'on y verse et ce qui y tombe y font des ondes, qui rebondissent sur les parois et se calment ; un objet qui entre vite projette des gouttes.
 - **Feuille de route 3 ouverte, avec la phase 178 : créateur d'arbres.** Un arbre détaillé à partir d'une phrase, comme « un vieux sapin enneigé ». Rien n'est encore codé.
 - **Conducteur et passagers à leur place.** Dans une voiture, sur une moto, à cheval ou aux commandes d'un avion, chacun est assis selon le siège et la hauteur du toit : tête dans l'habitacle, mains sur le volant qui tourne, pieds au plancher, quelle que soit sa taille. On monte et on descend par la portière, qui s'ouvre et se referme. Un gros choc éjecte et le corps tombe par la physique, puis se relève. Tous les joueurs voient la même chose. Rien à régler ; `vehicle_cabin` (IA) ou `cabin` dans le `.sevehicle` ajuste sièges, volant, toit et force d'éjection pour un modèle particulier.
 - **Les modèles Blender gardent toutes leurs textures.** Relief, rugosité, métal, occlusion, émission, couleurs de sommets, vernis, verre et découpe d'un `.glb` s'affichent, sur les objets, les véhicules et les personnages animés, dans l'éditeur, le jeu et les reflets. Avant, seule l'image de couleur était lue. Rien à régler : réexporter le modèle suffit. Les textures JPEG sont acceptées.
@@ -173,6 +175,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- **Miel doré** au lieu de rouge sombre, écume moins blanche et moins longue après une vague, et eau qui attend l'arrivée des murs quand un joueur rejoint une partie.
 - **Pas d'à-coup après une reprise.** Le serveur finit son chargement (physique, gravats, carte du vent) avant d'accueillir les joueurs : le tick le plus long après une reprise passe de 104 à 15 ms.
 - **Objets lointains à leur vraie place en ligne.** Avec de grandes cellules d'intérêt (`aoi_cell_size`), un objet à plus de 256 m d'un joueur lui apparaissait ramené à 256 m.
 - **Vitres et murs qui éclatent ensemble.** Découpe et formes des éclats réparties entre les cœurs, budget de débris (`max_debris`) tenu dès le choc, et nombre de fils de la physique choisi aussi selon la durée du tick précédent.

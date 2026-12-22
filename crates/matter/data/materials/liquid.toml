@@ -888,7 +888,8 @@ name_en = "Honey"
 tags = ["aqueous", "food", "liquid"]
 finish = "polished"
 shading = "glass"
-absorption = { value = [5.268, 29.89, 115.1], unit = "1/m", source = "simpleengine", estimated = true, note = "choisie pour l'affichage : part transmise (0.9, 0.55, 0.1) à travers 20 mm" }
+absorption = { value = [10.54, 51.08, 212.0], unit = "1/m", source = "simpleengine", estimated = true, note = "choisie pour l'affichage, miel ambré : part transmise (0.9, 0.6, 0.12) à travers 10 mm" }
+scattering = { value = [60.0, 60.0, 60.0], unit = "1/m", source = "simpleengine", estimated = true, note = "choisie pour l'affichage : pollen et microcristaux, qui gardent un miel épais doré au lieu de rouge sombre" }
 density = { value = 1419.8, unit = "kg/m3", source = "anton-paar", range = [1402.7, 1419.8], check = { value = 1402.7, source = "fao-honey" } }
 ior = { value = 1.485, unit = "1", source = "honey-2023" }
 viscosity = { value = 14.1, unit = "Pa.s", source = "anton-paar", range = [2.0, 14.1], note = "sources en désaccord, marge élargie (wikipedia-viscosity)" }
