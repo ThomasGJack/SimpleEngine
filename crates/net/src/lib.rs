@@ -58,7 +58,7 @@ pub use bots::BotBrain;
 #[cfg(feature = "native")]
 pub use client::{
     ClientOptions, ClientState, ControlUpdate, NetClient, PredictionStats, QueueStatus,
-    RemoteEntity, UpdateNotice,
+    RemoteEntity, RemoteMotion, UpdateNotice,
 };
 pub use compress::PacketCodec;
 #[cfg(feature = "native")]

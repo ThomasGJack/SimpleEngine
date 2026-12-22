@@ -499,6 +499,21 @@ impl InterpolationBuffer {
         (speed.length() > 1e-4 || spin.abs() > 1e-4).then_some((speed, spin))
     }
 
+    /// Dernier échantillon et vitesse (m et radians par tick) depuis le précédent. Contrairement
+    /// à [`Self::velocity`], un départ compte tout de suite : une voiture vient d'être heurtée.
+    pub(crate) fn latest_motion(&self) -> Option<(f64, NetPose, Option<(glam::Vec3, f32)>)> {
+        let mut recent = self.samples.iter().rev();
+        let &(tick, pose) = recent.next()?;
+        let motion = recent.next().and_then(|&(before, old)| {
+            let gap = (tick - before) as f32;
+            let speed = pose.since(&old) / gap;
+            let spin = wrap_angle(pose.transform.rotation - old.transform.rotation) / gap;
+            let known = tick - before <= MAX_MOVING_GAP && speed.length() <= TELEPORT_DISTANCE;
+            (known && (speed.length() > 1e-4 || spin.abs() > 1e-4)).then_some((speed, spin))
+        });
+        Some((tick, pose, motion))
+    }
+
     /// Dernier tick reçu.
     #[must_use]
     pub fn latest_tick(&self) -> Option<f64> {

@@ -150,7 +150,7 @@ fn four_players_race_against_four_ai() {
         // La route du joueur est celle du serveur : la prédiction ne dérape pas.
         let stats = client.vehicles.stats();
         assert!(stats.reconciliations > 50, "{stats:?}");
-        assert!(stats.max_correction < 2.5, "{stats:?}");
+        assert!(stats.max_correction < 0.8, "{stats:?}");
         let mut cars = client.engine.world.query::<&se_vehicle::Vehicle>();
         assert_eq!(cars.iter(&client.engine.world).count(), 8);
     }

@@ -379,7 +379,7 @@ pub fn install_server(engine: &mut Engine) -> Result<(), EcsError> {
 }
 
 /// Composants de véhicule répliqués vers les clients (le conducteur relit les paramètres).
-pub const REPLICATED_COMPONENTS: &[&str] = &["Vehicle", "VehicleRigging", "RailTrack"];
+pub const REPLICATED_COMPONENTS: &[&str] = &["Vehicle", "VehicleRigging", "RailTrack", "Seated"];
 
 /// Ajoute les composants de véhicule à la réplication.
 ///

@@ -482,7 +482,6 @@ const SERVER_ONLY: &[&str] = &[
     "RubbleShards",
     "Script",
     "ScriptState",
-    "Seated",
     "Seats",
     "SeeThrough",
     "Senses",

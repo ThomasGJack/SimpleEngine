@@ -1,6 +1,7 @@
 //! Chocs entre véhicules, une fois que tous ont avancé (phase 118).
 //!
-//! Le serveur seul les calcule : chaque joueur reçoit le même résultat. L'ordre des
+//! Le serveur décide : chaque joueur reçoit le même résultat. Un conducteur en ligne prédit
+//! les siens avec le même calcul ([`bump`]) et ne traverse pas la voiture qu'il touche. L'ordre des
 //! `EntityId` rend le calcul reproductible. Deux véhicules rapides se croisent en moins d'un
 //! tick : le moment du premier contact est cherché le long du pas, puis la fin du pas est
 //! refaite avec les vitesses d'après le choc.
@@ -122,10 +123,11 @@ fn contact(a: &Rect, b: &Rect) -> Vec2 {
 }
 
 /// Un véhicule pendant le calcul.
-struct Car {
+#[derive(Debug, Clone)]
+pub(crate) struct Car {
     entity: Entity,
-    params: VehicleParams,
-    state: VehicleState,
+    pub params: VehicleParams,
+    pub state: VehicleState,
     half: Vec2,
     /// Bas et haut de la carrosserie autour de la position (m).
     span: (f32, f32),
@@ -134,6 +136,29 @@ struct Car {
 }
 
 impl Car {
+    pub fn new(entity: Entity, params: VehicleParams, state: VehicleState, driven: bool) -> Self {
+        let shape = default_collider(&params);
+        let half = match shape.shape {
+            ColliderShape3d::Box { half_extents } => half_extents,
+            _ => Vec3::new(params.width(), 1.0, params.length()) * 0.5,
+        };
+        let middle = shape.offset.y;
+        Self {
+            entity,
+            params,
+            state,
+            half: Vec2::new(half.x, half.z),
+            span: (middle - half.y, middle + half.y),
+            driven,
+            moved: false,
+        }
+    }
+
+    /// Distance (m) du centre au coin le plus éloigné, vu de dessus.
+    pub fn radius(&self) -> f32 {
+        self.half.length()
+    }
+
     /// Rectangle, `back` secondes avant la fin du pas.
     fn rect(&self, back: f32) -> Rect {
         let s = &self.state;
@@ -217,6 +242,46 @@ fn meet(a: &mut Car, b: &mut Car, dt: f32, look_back: bool) -> Option<(Vec2, f32
     Some((point, closing))
 }
 
+/// Un contact pendant le calcul : point, vitesse d'approche.
+struct Touch {
+    point: Vec3,
+    speed: f32,
+}
+
+/// [`meet`] entre deux véhicules à la même hauteur, calculé depuis un point proche d'eux.
+fn touch(a: &mut Car, b: &mut Car, dt: f32, look_back: bool) -> Option<Touch> {
+    let low = (a.state.position.y + a.span.0).max(b.state.position.y + b.span.0);
+    let high = (a.state.position.y + a.span.1).min(b.state.position.y + b.span.1);
+    if low >= high || a.driven && b.driven {
+        return None;
+    }
+    let origin = local_origin(a.state.exact());
+    a.state = a.state.seen_from(origin);
+    b.state = b.state.seen_from(origin);
+    let met = meet(a, b, dt, look_back);
+    a.state = a.state.placed_from(origin);
+    b.state = b.state.placed_from(origin);
+    met.map(|(point, speed)| Touch {
+        point: Vec3::new(point.x, (low + high) * 0.5, point.y) + origin.as_vec3(),
+        speed,
+    })
+}
+
+/// Chocs de `own` contre ses voisins, qui viennent tous d'avancer d'un pas : la prédiction du
+/// conducteur, comme [`vehicle_collisions`] au serveur.
+pub(crate) fn bump<'a>(own: &mut Car, others: impl Iterator<Item = &'a mut Car>, dt: f32) {
+    let mut others: Vec<&mut Car> = others.collect();
+    for pass in 0..PASSES {
+        let mut touched = false;
+        for other in &mut others {
+            touched |= touch(own, other, dt, pass == 0).is_some();
+        }
+        if !touched {
+            break;
+        }
+    }
+}
+
 /// Calcule les chocs entre tous les véhicules du monde, dans l'ordre des `EntityId`, et
 /// remplit [`VehicleHits`].
 pub fn vehicle_collisions(world: &mut World, dt: f32) {
@@ -230,21 +295,7 @@ pub fn vehicle_collisions(world: &mut World, dt: f32) {
         )>()
         .iter(world)
         .map(|(entity, id, v, state, driven)| {
-            let shape = default_collider(&v.params);
-            let half = match shape.shape {
-                ColliderShape3d::Box { half_extents } => half_extents,
-                _ => Vec3::new(v.params.width(), 1.0, v.params.length()) * 0.5,
-            };
-            let middle = shape.offset.y;
-            let car = Car {
-                entity,
-                params: v.params.clone(),
-                state: *state,
-                half: Vec2::new(half.x, half.z),
-                span: (middle - half.y, middle + half.y),
-                driven: driven.is_some(),
-                moved: false,
-            };
+            let car = Car::new(entity, v.params.clone(), *state, driven.is_some());
             (*id, car)
         })
         .collect();
@@ -259,28 +310,16 @@ pub fn vehicle_collisions(world: &mut World, dt: f32) {
                 let Some((a, b)) = pair(&mut cars, i, j) else {
                     continue;
                 };
-                let low = (a.state.position.y + a.span.0).max(b.state.position.y + b.span.0);
-                let high = (a.state.position.y + a.span.1).min(b.state.position.y + b.span.1);
-                if low >= high || a.driven && b.driven {
-                    continue;
-                }
-                // Loin du centre, le choc se calcule depuis un point proche.
-                let origin = local_origin(a.state.exact());
-                a.state = a.state.seen_from(origin);
-                b.state = b.state.seen_from(origin);
-                let met = meet(a, b, dt, pass == 0);
-                a.state = a.state.placed_from(origin);
-                b.state = b.state.placed_from(origin);
-                let Some((point, speed)) = met else {
+                let Some(met) = touch(a, b, dt, pass == 0) else {
                     continue;
                 };
                 touched = true;
-                if speed > HIT_SPEED {
+                if met.speed > HIT_SPEED {
                     hits.push(VehicleHit {
                         a: a.entity,
                         b: b.entity,
-                        point: Vec3::new(point.x, (low + high) * 0.5, point.y) + origin.as_vec3(),
-                        speed,
+                        point: met.point,
+                        speed: met.speed,
                     });
                 }
             }

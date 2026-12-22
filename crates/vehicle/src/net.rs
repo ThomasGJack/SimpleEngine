@@ -18,6 +18,7 @@ use glam::{DVec3, Vec3};
 use se_ecs::Transform3d;
 use se_net::{ControlHook, ControlState, MoveInput, NetClient, NetId, NetServer};
 
+use crate::collide::{Car, bump};
 use crate::components::{DriverLink, InputEdge, ScriptedMotion, Seated, Vehicle, VehicleControls};
 use crate::controls::BUTTON_USE;
 use crate::ground::{Ground, GroundResource};
@@ -25,7 +26,7 @@ use crate::land::{LandState, Rigging, ShownLand, refresh};
 use crate::params::{VehicleKind, VehicleParams};
 use crate::physics::{GRAVITY, step, wrap_angle};
 use crate::seats::{enter_vehicle, entity_of, exit_vehicle, nearest_free_vehicle, seat_transform};
-use crate::state::VehicleState;
+use crate::state::{FLAG_GROUNDED, VehicleState};
 use crate::systems::apply_step;
 
 /// Crochet serveur : conduite par les entrées des joueurs, montée / descente.
@@ -154,10 +155,185 @@ pub struct VehicleClient {
     /// (numéro de la dernière entrée appliquée, état prédit).
     predicted: Option<(u32, VehicleState)>,
     previous: Option<VehicleState>,
+    /// Véhicules voisins, avancés avec la prédiction : le conducteur les heurte sans attendre
+    /// le serveur.
+    around: Neighbours,
     correction: Vec3,
     yaw_correction: f32,
     stats: VehiclePredictionStats,
     visuals: HashMap<u32, Visual>,
+}
+
+/// Un voisin que le conducteur peut toucher.
+#[derive(Debug)]
+struct Neighbour {
+    net_id: u32,
+    car: Car,
+    /// À l'arrêt et sans conducteur : poussé, il freine de lui-même.
+    parked: bool,
+    /// Entrée pendant laquelle il a été heurté pour la dernière fois.
+    struck: Option<u32>,
+}
+
+/// État prédit d'un voisin après une entrée, gardé jusqu'à la réponse du serveur.
+#[derive(Debug)]
+struct Foreseen {
+    seq: u32,
+    net_id: u32,
+    state: VehicleState,
+    struck: u32,
+}
+
+/// Véhicules assez proches pour être touchés pendant la prédiction.
+#[derive(Debug, Default)]
+struct Neighbours {
+    near: Vec<Neighbour>,
+    /// Paramètres déjà lus, avec le JSON d'où ils viennent.
+    known: HashMap<u32, (serde_json::Value, VehicleParams)>,
+    /// Voisins qui viennent d'être heurtés.
+    foreseen: Vec<Foreseen>,
+}
+
+/// Changement de vitesse (m/s) qui compte comme un choc, pas comme une poussée.
+const STRIKE: f32 = 1.0;
+/// Entrées après un choc pendant lesquelles deux instantanés de suite ne donnent pas encore la
+/// vitesse : l'un d'eux précède le choc, ou tombe au milieu.
+const UNSETTLED: u32 = 2;
+/// Écart (m) entre un voisin prédit et le même au serveur, au-delà duquel le choc prédit n'a
+/// pas eu lieu comme prévu.
+const FORESEEN: f32 = 0.5;
+
+/// Au-delà (m), les plus longs véhicules ne se touchent pas : inutile de lire leurs réglages.
+const NEAR: f32 = 60.0;
+/// Vitesse (m/s) en dessous de laquelle un véhicule sans conducteur est garé.
+const PARKED_SPEED: f32 = 1.0;
+
+impl Neighbours {
+    /// Relit les voisins d'après le dernier instantané, où l'entrée `ack` est appliquée, pour
+    /// `horizon` secondes de prédiction.
+    fn gather(
+        &mut self,
+        client: &NetClient,
+        params: &VehicleParams,
+        base: &VehicleState,
+        own: Option<u32>,
+        ack: u32,
+        horizon: f32,
+    ) {
+        self.near.clear();
+        let mut foreseen = std::mem::take(&mut self.foreseen);
+        foreseen.retain(|f| f.seq == ack);
+        let at = base.exact();
+        let reach = Car::new(Entity::PLACEHOLDER, params.clone(), *base, false).radius() + 1.0;
+        for (net_id, remote) in client.entities() {
+            if Some(*net_id) == own {
+                continue;
+            }
+            let Some(value) = remote.components.get("Vehicle") else {
+                continue;
+            };
+            let Some(motion) = client.motion_of(*net_id) else {
+                continue;
+            };
+            let gap = (motion.pose.position() - at).as_vec3().length();
+            let closing = (motion.velocity - base.velocity).length() * horizon;
+            if gap > NEAR + closing {
+                self.known.remove(net_id);
+                continue;
+            }
+            if self.known.get(net_id).is_none_or(|(v, _)| v != value) {
+                let Ok(vehicle) = serde_json::from_value::<Vehicle>(value.clone()) else {
+                    continue;
+                };
+                self.known.insert(*net_id, (value.clone(), vehicle.params));
+            }
+            let Some((_, params)) = self.known.get(net_id) else {
+                continue;
+            };
+            let yaw = motion.pose.rotation.y.to_radians();
+            let mut state = VehicleState::at(Vec3::ZERO, yaw);
+            state.set_exact(motion.pose.position());
+            state.pitch = motion.pose.rotation.x.to_radians();
+            state.roll = motion.pose.rotation.z.to_radians();
+            state.velocity = motion.velocity;
+            state.yaw_rate = motion.yaw_rate;
+            state.speed = motion.velocity.dot(Vec3::new(-yaw.sin(), 0.0, -yaw.cos()));
+            state.flags = FLAG_GROUNDED;
+            let car = Car::new(Entity::PLACEHOLDER, params.clone(), state, false);
+            if gap > reach + car.radius() + closing {
+                continue;
+            }
+            let parked = motion.velocity.length() < PARKED_SPEED && !has_driver(client, *net_id);
+            let mut near = Neighbour {
+                net_id: *net_id,
+                car,
+                parked,
+                struck: None,
+            };
+            if let Some(f) = foreseen.iter().find(|f| f.net_id == *net_id)
+                && (f.state.exact() - near.car.state.exact()).length() < f64::from(FORESEEN)
+            {
+                let at = near.car.state.exact();
+                near.car.state = f.state;
+                near.car.state.set_exact(at);
+                near.struck = Some(f.struck);
+            }
+            self.near.push(near);
+        }
+        self.known
+            .retain(|id, _| client.entities().contains_key(id));
+    }
+
+    /// Un pas de plus pour les voisins, puis leurs chocs avec `state`, qui vient d'avancer avec
+    /// l'entrée `seq`.
+    fn advance(
+        &mut self,
+        seq: u32,
+        params: &VehicleParams,
+        state: &mut VehicleState,
+        ground: &dyn Ground,
+        dt: f32,
+    ) {
+        if self.near.is_empty() {
+            return;
+        }
+        for n in &mut self.near {
+            let s = &mut n.car.state;
+            if !n.parked {
+                s.set_exact(s.exact() + (s.velocity * dt).as_dvec3());
+                s.yaw = wrap_angle(s.yaw + s.yaw_rate * dt);
+            } else if s.velocity.length() > 0.02 || s.yaw_rate.abs() > 0.02 {
+                *s = step(&n.car.params, s, MoveInput::default(), ground, dt);
+            }
+        }
+        let before: Vec<Vec3> = self.near.iter().map(|n| n.car.state.velocity).collect();
+        let mut own = Car::new(Entity::PLACEHOLDER, params.clone(), *state, false);
+        bump(&mut own, self.near.iter_mut().map(|n| &mut n.car), dt);
+        *state = own.state;
+        for (n, before) in self.near.iter_mut().zip(before) {
+            let state = n.car.state;
+            if state.velocity.distance(before) > STRIKE {
+                n.struck = Some(seq);
+            }
+            if let Some(struck) = n.struck.filter(|s| seq.wrapping_sub(*s) < UNSETTLED) {
+                self.foreseen.push(Foreseen {
+                    seq,
+                    net_id: n.net_id,
+                    state,
+                    struck,
+                });
+            }
+        }
+    }
+}
+
+/// Un joueur est-il au volant du véhicule `net_id` ?
+fn has_driver(client: &NetClient, net_id: u32) -> bool {
+    client.entities().values().any(|e| {
+        e.components.get("Seated").is_some_and(|s| {
+            s["seat"].as_u64() == Some(0) && s["vehicle"].as_u64() == Some(u64::from(net_id))
+        })
+    })
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -261,6 +437,7 @@ impl VehicleClient {
                 if s > seq {
                     self.previous = Some(state);
                     state = step(&params, &state, input, ground, step_dt);
+                    self.around.advance(s, &params, &mut state, ground, step_dt);
                     seq = s;
                 }
             }
@@ -280,6 +457,9 @@ impl VehicleClient {
         step_dt: f32,
     ) {
         let old = self.predicted;
+        let ahead = client.pending_inputs().count() as f32 + 1.0;
+        self.around
+            .gather(client, params, &base, self.vehicle, ack, ahead * step_dt);
         let mut state = base;
         let mut last = ack;
         let mut before_last = base;
@@ -301,6 +481,8 @@ impl VehicleClient {
             }
             before_last = state;
             state = step(params, &state, input, ground, step_dt);
+            self.around
+                .advance(seq, params, &mut state, ground, step_dt);
             last = seq;
             self.stats.replayed_steps += 1;
             if let Some((old_seq, old_state)) = old
