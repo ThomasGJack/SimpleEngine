@@ -58,9 +58,13 @@ for apk in "$apks"/*.apk; do
   sleep 1
   avant=$(images)
   processus=$(adb shell pidof "$paquet" || true)
-  adb shell input keyevent KEYCODE_HOME
-  sleep 5
-  adb shell am start -W -n "$paquet/android.app.NativeActivity"
+  # Plusieurs allers-retours : une surface rendue au mauvais moment ne casse pas à chaque fois.
+  for pause in 3 1 2 1 4; do
+    adb shell input keyevent KEYCODE_HOME
+    sleep "$pause"
+    adb shell am start -W -n "$paquet/android.app.NativeActivity" | grep -E "Status|LaunchState"
+    sleep 3
+  done
   # Nouvelles images, ou deux minutes au plus.
   for _ in $(seq 60); do [ "$(images)" -gt $((avant + 1)) ] && break; sleep 2; done
   adb exec-out screencap -p >"$out/$nom-3-retour.png"
@@ -75,6 +79,8 @@ for apk in "$apks"/*.apk; do
     echo "$nom : application fermée en arrière-plan puis relancée ($processus puis $vivant)"
     grep -E "ActivityManager|lowmemorykiller|lmkd|ANR|tombstoned|libc +:|Zygote" "$out/$nom-complet.txt" \
       | grep -E "$paquet|$processus" | tail -30 || true
+    grep -E "F DEBUG" "$out/$nom-complet.txt" | cut -c1-200 | tail -60 || true
+    echecs=$((echecs + 1))
   fi
   if [ -z "$vivant" ] || [ "$apres" -le "$avant" ]; then
     echo "ÉCHEC : $nom ne tourne plus après le retour (processus « $vivant », $avant puis $apres relevés de FPS)"

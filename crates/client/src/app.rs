@@ -56,6 +56,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+#[cfg(feature = "mcp")]
 use crate::capture::Capturer;
 use crate::console::Console;
 use crate::demo::spin_scene;
@@ -67,7 +68,6 @@ use crate::render_thread::DisplayClock;
 use crate::touch_view::Pointer;
 use crate::view::{SceneTextures, collect_sprites, find_asset_root, load_image, sprite_bounds};
 use crate::view3d::{self, SceneModels};
-#[cfg(feature = "mcp")]
 use anyhow::{Context, Result, bail};
 use glam::Vec2;
 use se_assets::{AssetEvent, AssetServer, AssetStreamer, StreamerConfig, SyncReport, ZoneSet};
