@@ -142,7 +142,7 @@ impl Renderer3d {
             // la BLAS) ne sont cherchés qu'une fois par suite.
             let mut current = None;
             let mut merged = false;
-            let mut meshes: Vec<(usize, [f32; 4], MeshSurface, u64)> = Vec::new();
+            let mut meshes: Vec<(usize, &GpuMesh, u64)> = Vec::new();
             for (k, instance) in part.iter().enumerate() {
                 let k = start + k;
                 if let (Some((lo, hi)), Some(s)) = (reach, spheres.get(k))
@@ -164,21 +164,19 @@ impl Renderer3d {
                         merged = model.merged;
                         meshes.extend(model.meshes.iter().enumerate().filter_map(|(index, m)| {
                             let version = tracer.mesh_version((instance.model.0, index))?;
-                            Some((index, m.base_color, m.surface, version))
+                            Some((index, m, version))
                         }));
                     }
                 }
                 if !instance.transform.is_finite() {
                     continue;
                 }
-                for &(mesh, base_color, surface, version) in &meshes {
+                for &(mesh, look, version) in &meshes {
                     let t = instance.tint;
+                    let surface = &look.surface;
                     let over = instance.material.as_ref();
                     let own = over.filter(|m| !m.keep_model_color);
-                    let seen = surface.texture_color;
-                    let base = own.map_or(base_color, |m| {
-                        std::array::from_fn(|c| m.base_color[c] * seen[c])
-                    });
+                    let base = own.map_or(look.base_color, |m| m.base_color);
                     let (metallic, roughness) = own
                         .map_or((surface.metallic, surface.roughness), |m| {
                             (m.metallic, m.roughness)
@@ -189,14 +187,20 @@ impl Renderer3d {
                         // Signe lu par `hybrid.wgsl` : surface d'une lampe.
                         emission = emission.map(|e| -e.max(1e-6));
                     }
-                    let through = over.and_then(|m| m.let_through(t));
+                    // Verre ou découpe : ceux du matériau posé sur l'objet, sinon ceux du modèle.
+                    let through = own
+                        .or(look.glass.as_deref())
+                        .or(over)
+                        .and_then(|m| m.let_through(t));
                     list.push(
                         TraceInstance {
                             model: instance.model.0,
                             mesh,
                             transform: instance.transform,
                             material: HitMaterial {
-                                color: std::array::from_fn(|c| base[c] * t[c]),
+                                color: std::array::from_fn(|c| {
+                                    base[c] * look.texture_color[c] * t[c]
+                                }),
                                 metallic,
                                 emission,
                                 roughness,

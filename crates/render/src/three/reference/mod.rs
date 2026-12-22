@@ -27,6 +27,7 @@ use super::lighting::PointLight;
 use super::material::OverrideGpu;
 use super::post::{AntiAliasing, PostSettings};
 use super::raytrace::SceneTlas;
+use super::renderer::MaterialUniform;
 use crate::GpuContext;
 use cache::LightCache;
 pub(crate) use sky::{SKY_LOOKUP_WGSL, SkyTable};
@@ -101,8 +102,22 @@ pub(crate) struct MeshSurface {
     pub emissive: [f32; 3],
     /// Image du modèle utilisée comme texture de couleur.
     pub texture: Option<usize>,
-    /// Couleur moyenne (linéaire) de cette image, pour les rayons qui ne la lisent pas.
-    pub texture_color: [f32; 4],
+}
+
+/// Cartes d'un maillage : matière telle que `pbr.wgsl` la lit, puis place du relief, de la
+/// surface et de l'émission dans les textures du modèle.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct MeshMaps {
+    pub uniform: MaterialUniform,
+    pub textures: [Option<usize>; 3],
+}
+
+/// Cartes d'une instance, avec leurs données sur le GPU.
+pub(crate) struct SceneMaps<'a> {
+    pub maps: &'a MeshMaps,
+    /// Tangentes, couleurs et second jeu de coordonnées.
+    pub detail: &'a wgpu::Buffer,
+    pub textures: [Option<&'a wgpu::Texture>; 3],
 }
 
 /// Maillage d'une instance : tampons du GPU et matériau.
@@ -113,6 +128,23 @@ pub(crate) struct SceneMesh<'a> {
     pub indices: &'a wgpu::Buffer,
     pub texture: Option<&'a wgpu::Texture>,
     pub surface: MeshSurface,
+    pub maps: Option<SceneMaps<'a>>,
+}
+
+impl<'a> SceneMesh<'a> {
+    /// Textures lues (place dans le modèle, texture) : couleur, relief, surface, émission.
+    fn images(&self) -> [Option<(usize, &'a wgpu::Texture)>; 4] {
+        let map = |k: usize| {
+            let maps = self.maps.as_ref()?;
+            maps.maps.textures[k].zip(maps.textures[k])
+        };
+        [
+            self.surface.texture.zip(self.texture),
+            map(0),
+            map(1),
+            map(2),
+        ]
+    }
 }
 
 /// Un objet de la TLAS, dans l'ordre de ses numéros.
@@ -128,6 +160,10 @@ pub(crate) struct SceneInstance<'a> {
     pub approximate: bool,
     /// Surface d'une lampe : ne brille que du côté de ses normales.
     pub lamp: bool,
+    /// Matière découpée par l'alpha de sa texture.
+    pub cut: bool,
+    /// Matière vernie : « ultra » garde aussi son rendu ordinaire.
+    pub coated: bool,
     /// Rayon et centre de la boîte de l'objet dans le monde (choix des sources).
     pub radius: f32,
     pub center: Vec3,
@@ -264,8 +300,8 @@ struct Pool {
     key: u64,
     geometry: wgpu::Buffer,
     texels: wgpu::Buffer,
-    /// (premier mot des sommets, premier mot des indices, triangles).
-    meshes: HashMap<(u32, usize), [u32; 3]>,
+    /// (premier mot des sommets, premier mot des indices, triangles, premier mot des cartes).
+    meshes: HashMap<(u32, usize), [u32; 4]>,
     /// (premier texel, largeur, hauteur) par (modèle, image).
     textures: HashMap<(u32, usize), [u32; 3]>,
 }
@@ -800,7 +836,12 @@ impl ReferenceTracer {
         list.sort_unstable_by_key(|m| m.key);
         let mut key = HASH_START ^ revision;
         for m in &list {
-            let size = m.texture.map_or([0, 0], |t| [t.width(), t.height()]);
+            for (slot, t) in m.images().into_iter().flatten() {
+                key = hash_words(
+                    key,
+                    bytemuck::cast_slice(&[slot as u32, t.width(), t.height()]),
+                );
+            }
             key = hash_words(
                 key,
                 bytemuck::cast_slice(&[
@@ -808,8 +849,6 @@ impl ReferenceTracer {
                     m.key.1 as u32,
                     m.vertices.size() as u32,
                     m.indices.size() as u32,
-                    size[0],
-                    size[1],
                 ]),
             );
         }
@@ -822,20 +861,12 @@ impl ReferenceTracer {
         let mut places = HashMap::new();
         let mut textures: HashMap<(u32, usize), [u32; 3]> = HashMap::new();
         let mut copies = Vec::new();
+        let mut blocks = Vec::new();
         for m in &list {
             let vertex_at = words;
             let index_at = vertex_at + m.vertices.size() / 4;
             words = index_at + m.indices.size() / 4;
-            debug_assert_eq!(m.vertices.size() / 4 % VERTEX_WORDS, 0);
-            places.insert(
-                m.key,
-                [
-                    vertex_at as u32,
-                    index_at as u32,
-                    (m.indices.size() / 12) as u32,
-                ],
-            );
-            if let (Some(texture), Some(image)) = (m.texture, m.surface.texture) {
+            for (image, texture) in m.images().into_iter().flatten() {
                 textures.entry((m.key.0, image)).or_insert_with(|| {
                     let place = [texels as u32, texture.width(), texture.height()];
                     texels += u64::from(texture.width()) * u64::from(texture.height());
@@ -843,6 +874,34 @@ impl ReferenceTracer {
                     place
                 });
             }
+            let mut maps_at = 0;
+            if let Some(maps) = &m.maps {
+                let detail_at = words;
+                words += maps.detail.size() / 4;
+                maps_at = words;
+                let mut block = vec![detail_at as u32];
+                let [_, rest @ ..] = m.images();
+                for image in rest {
+                    let place = image.and_then(|(i, _)| textures.get(&(m.key.0, i)));
+                    block.extend(place.copied().unwrap_or_default());
+                }
+                let u = &maps.maps.uniform;
+                for row in u.places.iter().chain([&u.factors, &u.glow, &u.finish]) {
+                    block.extend(row.map(f32::to_bits));
+                }
+                words += block.len() as u64;
+                blocks.push((maps.detail, detail_at, maps_at, block));
+            }
+            debug_assert_eq!(m.vertices.size() / 4 % VERTEX_WORDS, 0);
+            places.insert(
+                m.key,
+                [
+                    vertex_at as u32,
+                    index_at as u32,
+                    (m.indices.size() / 12) as u32,
+                    maps_at as u32,
+                ],
+            );
         }
         check_size(gpu, "maillages", words * 4)?;
         check_size(gpu, "textures", texels * 4)?;
@@ -857,7 +916,7 @@ impl ReferenceTracer {
         let geometry = storage("se_render.reference_geometry", words);
         let texel_buffer = storage("se_render.reference_texels", texels);
         for m in &list {
-            let [v, i, _] = places[&m.key];
+            let [v, i, ..] = places[&m.key];
             for (source, at) in [(m.vertices, v), (m.indices, i)] {
                 encoder.copy_buffer_to_buffer(
                     source,
@@ -867,6 +926,11 @@ impl ReferenceTracer {
                     source.size(),
                 );
             }
+        }
+        for (detail, detail_at, maps_at, block) in blocks {
+            encoder.copy_buffer_to_buffer(detail, 0, &geometry, detail_at * 4, detail.size());
+            gpu.queue
+                .write_buffer(&geometry, maps_at * 4, bytemuck::cast_slice(&block));
         }
         for (texture, [at, width, height]) in copies {
             let info = gpu
@@ -921,7 +985,8 @@ fn raw_instance(i: &SceneInstance<'_>, pool: &Pool) -> InstanceRaw {
     let m = i.transform.to_cols_array_2d();
     let n = Mat3::from_mat4(i.transform).inverse().transpose();
     let n = if n.is_finite() { n } else { Mat3::IDENTITY };
-    let [vertices, indices, triangles] = pool.meshes.get(&i.mesh.key).copied().unwrap_or_default();
+    let [vertices, indices, triangles, maps] =
+        pool.meshes.get(&i.mesh.key).copied().unwrap_or_default();
     let [texel, width, height] = i
         .mesh
         .surface
@@ -943,9 +1008,11 @@ fn raw_instance(i: &SceneInstance<'_>, pool: &Pool) -> InstanceRaw {
             u32::from(i.transparent)
                 | (u32::from(i.material.is_some()) << 1)
                 | (u32::from(i.approximate) << 2)
-                | (u32::from(i.lamp) << 3),
+                | (u32::from(i.lamp) << 3)
+                | (u32::from(i.cut) << 4)
+                | (u32::from(i.coated) << 5),
         ],
-        texture: [texel, width, height, 0],
+        texture: [texel, width, height, maps],
         material: i.material.unwrap_or_else(OverrideGpu::none),
     }
 }

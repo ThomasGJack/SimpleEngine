@@ -966,7 +966,9 @@ pub fn load_model_data(path: &Path) -> Result<ModelData, se_render::RenderError>
             }
         });
     }
-    ModelData::from_glb_file(path)
+    let model = ModelData::from_glb_file(path)?;
+    crate::model_notes::record(path, &model.notes);
+    Ok(model)
 }
 
 pub use se_look::sky_from_environment;
@@ -1998,6 +2000,7 @@ where
         .moving
         .merge(&std::mem::replace(&mut models.moved_before, moving));
     models.missing.publish(world);
+    crate::model_notes::publish(world);
     Ok(scene)
 }
 
@@ -2453,7 +2456,7 @@ pub fn render_window_kept(
 ) -> Result<(FrameStatus, WindowFrame)> {
     let frame = extract_window(renderer, world, registry, alpha, models, dt)?;
     let status = frame.draw(renderer)?;
-    publish_window(renderer, world, models, &frame)?;
+    publish_window(renderer, world, models)?;
     Ok((status, frame))
 }
 
@@ -2559,11 +2562,10 @@ pub fn publish_window(
     renderer: &mut WindowRenderer,
     world: &mut World,
     models: &SceneModels,
-    frame: &WindowFrame,
 ) -> Result<()> {
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
     publish_lueur(world, gpu, three);
-    if !frame.agents.is_empty() {
+    if models.crowd.shown() {
         let stats = models.crowd.stats(renderer.renderer_3d()?, None);
         world.insert_resource(stats);
     }
@@ -2931,7 +2933,7 @@ fn offscreen_frame<T>(
     models.recycle(scene);
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
     publish_lueur(&mut engine.world, gpu, three);
-    if !agents.is_empty() {
+    if models.crowd.shown() {
         let stats = models.crowd.stats(renderer.renderer_3d()?, None);
         engine.world.insert_resource(stats);
     }

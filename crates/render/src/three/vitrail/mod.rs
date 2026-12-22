@@ -122,16 +122,21 @@ fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
+/// Liaisons propres aux objets transparents (groupe 2).
+pub(crate) fn glass_entries() -> [wgpu::BindGroupLayoutEntry; 4] {
+    [
+        texture_entry(2),
+        buffer_entry(3, false),
+        buffer_entry(4, false),
+        uniform_entry(5),
+    ]
+}
+
 impl Vitrail {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         let glass_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.vitrail_glass_layout"),
-            entries: &[
-                texture_entry(2),
-                buffer_entry(3, false),
-                buffer_entry(4, false),
-                uniform_entry(5),
-            ],
+            entries: &glass_entries(),
         });
         let composite_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.vitrail_composite_layout"),

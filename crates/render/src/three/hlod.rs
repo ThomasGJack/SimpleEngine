@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use glam::{DVec3, Mat3, Vec3};
 
+use super::maps::AverageMaterial;
 use super::model::{MaterialData, MeshData, ModelData, Vertex3d};
 use super::renderer::{BackgroundJob, ModelId, ModelInstance};
 use crate::ImageData;
@@ -61,20 +62,27 @@ impl HlodSource {
         if triangles == 0 || triangles > MAX_SOURCE_TRIANGLES {
             return None;
         }
-        let materials: Vec<([f32; 4], &MaterialData)> = model
+        let materials: Vec<([f32; 4], [f32; 4], AverageMaterial)> = model
             .materials
             .iter()
-            .map(|m| (texture_color(m, &model.images), m))
+            .enumerate()
+            .map(|(i, m)| {
+                let average = model.average_material(i);
+                let [r, g, b] = average.texture;
+                (m.base_color, [r, g, b, 1.0], average)
+            })
             .collect();
         let (mut color, mut texture, mut surface) = ([0.0; 4], [0.0; 4], (0.0, 0.0));
         let mut total = 0.0_f32;
         for mesh in meshes {
-            let Some((tex, m)) = materials.get(mesh.material) else {
+            let Some((base, tex, m)) = materials.get(mesh.material) else {
                 continue;
             };
             let area = mesh_area(mesh).max(1e-9);
+            let own = mesh.mean_color();
+            let tex: [f32; 4] = std::array::from_fn(|k| tex[k] * own[k]);
             for k in 0..4 {
-                color[k] += m.base_color[k] * tex[k] * area;
+                color[k] += base[k] * tex[k] * area;
                 texture[k] += tex[k] * area;
             }
             surface.0 += m.metallic * area;
@@ -130,29 +138,6 @@ fn mesh_area(mesh: &MeshData) -> f32 {
             Some((b - a).cross(c - a).length() * 0.5)
         })
         .sum()
-}
-
-/// Couleur moyenne (linéaire) de la texture d'un matériau ; blanc sans texture.
-pub(crate) fn texture_color(m: &MaterialData, images: &[ImageData]) -> [f32; 4] {
-    let mut c = [1.0; 4];
-    if let Some(image) = m.base_color_texture.and_then(|i| images.get(i)) {
-        let rgba = image.rgba();
-        let pixels = (rgba.len() / 4).max(1);
-        // Un pixel sur 16 au plus suffit pour une moyenne.
-        let step = (pixels / 4096).max(1);
-        let mut sum = [0.0_f32; 3];
-        let mut n = 0.0_f32;
-        for p in rgba.as_chunks::<4>().0.iter().step_by(step) {
-            for k in 0..3 {
-                sum[k] += srgb_to_linear(f32::from(p[k]) / 255.0);
-            }
-            n += 1.0;
-        }
-        for k in 0..3 {
-            c[k] *= sum[k] / n.max(1.0);
-        }
-    }
-    c
 }
 
 /// Carré du terrain (x, z) contenant `p`.
@@ -473,6 +458,7 @@ pub(crate) fn merge_cell(
     }
     let image = ImageData::from_rgba(PALETTE_WIDTH, rows, palette).ok()?;
     Some(ModelData {
+        notes: Vec::new(),
         origin: format!("HLOD ({} objets)", members.len()),
         meshes: vec![MeshData {
             name: "hlod".to_owned(),
@@ -481,6 +467,7 @@ pub(crate) fn merge_cell(
             material: 0,
             skin: Vec::new(),
             morph_targets: Vec::new(),
+            detail: Vec::new(),
         }],
         materials: vec![MaterialData {
             name: "palette".to_owned(),
@@ -488,7 +475,7 @@ pub(crate) fn merge_cell(
             base_color_texture: Some(0),
             metallic: metallic / kept.max(1.0),
             roughness: roughness / kept.max(1.0),
-            emissive: [0.0; 3],
+            ..MaterialData::default()
         }],
         images: vec![image],
         skeleton: super::animation::Skeleton::default(),
