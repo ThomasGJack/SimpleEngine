@@ -34,7 +34,7 @@ C'est le jeu du **projet ouvert** qui part en ligne. Le serveur est lancé avec 
 il y prend `server.seserver`, sinon `serveur.seserver`, sinon le seul `.seserver` présent, puis
 `resources/` et `admin.toml` s'ils existent. Un jeu sans `.seserver` est refusé avec le moyen de
 le rendre jouable à plusieurs. Le serveur se compile depuis les sources du moteur : sans elles,
-le bouton **Build** donne un dossier `serveur/` prêt à copier.
+**Exporter > Jeu pour ordinateur** donne un dossier `serveur/` prêt à copier.
 
 Dans un conteneur, la console d'administration écoute avec `--admin-bind 0.0.0.0` et son port
 n'est publié que sur le `127.0.0.1` de la machine : `http://127.0.0.1:7900/`, ou par
