@@ -22,6 +22,8 @@ use crate::{AudioEngine, Bus, VoiceId};
 const KEPT: usize = 192;
 /// Façons différentes de frapper le même objet : deux chocs de suite ne sont pas identiques.
 const TAKES: u32 = 4;
+/// Un choc prend la place du plus faible s'il s'entend au moins autant de fois plus fort.
+const LOUDER: f32 = 1.5;
 /// Chocs lancés au plus par image, et à la fois.
 const STARTS: usize = 8;
 const MAX_SHOTS: usize = 32;
@@ -156,7 +158,13 @@ impl ContactVoices {
     ) -> Vec<String> {
         self.clock += 1;
         let mut warnings = Vec::new();
-        self.shots.retain(|s| !engine.voice_finished(s.voice));
+        self.shots.retain(|s| {
+            let playing = !engine.voice_finished(s.voice);
+            if !playing {
+                engine.stop_voice(s.voice);
+            }
+            playing
+        });
         let options = HearOptions::default();
         let hear = |source: &Source, detour: Option<Detour>| {
             acoustics.hear_by(listener, source, &options, |crossing| {
@@ -192,8 +200,25 @@ impl ContactVoices {
             })
             .collect();
         audible.sort_by(|a, b| b.2.total_cmp(&a.2));
-        audible.truncate(STARTS.min(MAX_SHOTS.saturating_sub(self.shots.len())));
+        audible.truncate(STARTS);
         for (sound, source, _) in audible {
+            let detour = around(&source);
+            let hearing = hear(&source, detour);
+            // Trop de chocs à la fois : le plus faible laisse sa place, ou celui-ci attendra.
+            let quietest = (self.shots.len() >= MAX_SHOTS)
+                .then(|| {
+                    let gain = |s: &Shot| {
+                        engine
+                            .voice_hearing(s.voice)
+                            .map_or(0.0, |heard| heard.gain)
+                    };
+                    let gains = self.shots.iter().map(gain).enumerate();
+                    gains.min_by(|a, b| a.1.total_cmp(&b.1))
+                })
+                .flatten();
+            if quietest.is_some_and(|(_, gain)| hearing.gain < LOUDER * gain) {
+                continue;
+            }
             let take = sound.seed % TAKES;
             // Le niveau suit l'énergie ; seul le nombre d'éclats change le son lui-même.
             let burst = sound.burst.map(|b| Burst {
@@ -219,8 +244,10 @@ impl ContactVoices {
                     self.keep(key, made.render())
                 }
             };
-            let detour = around(&source);
-            match engine.place(Bus::Effects, data.0, false, &hear(&source, detour)) {
+            if let Some((i, _)) = quietest {
+                engine.stop_voice(self.shots.swap_remove(i).voice);
+            }
+            match engine.place(Bus::Effects, data.0, false, &hearing) {
                 Ok(voice) => self.shots.push(Shot {
                     voice,
                     source,
