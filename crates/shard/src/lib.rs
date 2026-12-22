@@ -16,6 +16,7 @@ pub mod link;
 pub mod map;
 pub mod message;
 pub mod node;
+pub mod weather;
 
 pub use error::ShardError;
 pub use link::{MemoryHub, MemoryLink, ShardLink};
@@ -28,3 +29,4 @@ pub use node::{
     Ghost, InstanceInfo, InstanceRequest, InstanceSpawner, ShardNode, ShardStats, TransferReport,
     spawn_travelers,
 };
+pub use weather::ZoneWeather;

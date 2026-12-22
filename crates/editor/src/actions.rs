@@ -537,6 +537,31 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["destruction_hit"]),
     },
     EditorAction {
+        label: "Rendre porteur",
+        place: "Inspecteur (Structure porteuse)",
+        mcp: tools(&["structure_object", "structure_state"]),
+    },
+    EditorAction {
+        label: "Kilos posés dessus, Armatures et Posé sans scellement",
+        place: "Inspecteur (Structure porteuse)",
+        mcp: tools(&["structure_object", "structure_state"]),
+    },
+    EditorAction {
+        label: "Remettre en place",
+        place: "Inspecteur (Structure porteuse)",
+        mcp: tools(&["structure_object", "structure_state"]),
+    },
+    EditorAction {
+        label: "Tout remettre en place",
+        place: "Hiérarchie",
+        mcp: tools(&["structure_object"]),
+    },
+    EditorAction {
+        label: "Déblayer les débris",
+        place: "Hiérarchie",
+        mcp: tools(&["debris_clear"]),
+    },
+    EditorAction {
         label: "Force, Vient de…, Sol…, Rafales et En marche",
         place: "Inspecteur (Vent)",
         mcp: tools(&["set_wind", "wind_source", "wind_state"]),

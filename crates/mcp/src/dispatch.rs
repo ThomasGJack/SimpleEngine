@@ -499,7 +499,8 @@ impl ToolContext<'_> {
             .map_err(|e| format!("scène « {rel} » illisible : {e}"))?;
         let origin = format!("« {rel} »");
         let scene = SceneFile::from_json(&text, &origin).map_err(|e| e.to_string())?;
-        let count = self.replace_scene(client, "load_scene", &origin, scene)?;
+        let count = self.replace_scene(client, "load_scene", &origin, scene, false)?;
+        se_script_api::scene_opened(&mut self.engine.world, rel);
         let summary = format!(
             "scène « {rel} » chargée : {}",
             se_command::count(count, "entité")
@@ -507,13 +508,15 @@ impl ToolContext<'_> {
         Ok((vec![ToolContent::Text(summary.clone())], summary))
     }
 
-    /// Remplace les entités du monde par celles de `scene`, en une commande annulable.
+    /// Remplace les entités du monde par celles de `scene`, en une commande annulable. `exact` :
+    /// partie enregistrée, dont les entités retrouvent leur identifiant.
     pub(crate) fn replace_scene(
         &mut self,
         client: &str,
         tool: &str,
         origin: &str,
         mut scene: SceneFile,
+        exact: bool,
     ) -> Result<usize, String> {
         assign_ids(&mut self.engine.world, &self.engine.registry);
         let mut commands: Vec<Command> = existing_ids(&mut self.engine.world)
@@ -528,10 +531,19 @@ impl ToolContext<'_> {
             .get_resource::<IdAllocator>()
             .copied()
             .unwrap_or_default();
-        se_core::resolve_scene_links(&mut scene.entities, &self.engine.registry, origin, || {
-            alloc.allocate().0
-        })
-        .map_err(|e| e.to_string())?;
+        if exact {
+            for id in scene.entities.iter().filter_map(|e| e.id) {
+                alloc.reserve(EntityId(id));
+            }
+        } else {
+            se_core::resolve_scene_links(
+                &mut scene.entities,
+                &self.engine.registry,
+                origin,
+                || alloc.allocate().0,
+            )
+            .map_err(|e| e.to_string())?;
+        }
         self.engine.world.insert_resource(alloc);
         let ordered = se_ecs::parents_first(
             scene.entities.into_iter().enumerate().collect::<Vec<_>>(),
@@ -1210,6 +1222,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_heat(client, other, args) => out,
             other if let Some(out) = self.call_electric(client, other, args) => out,
             other if let Some(out) = self.call_destruction(client, other, args) => out,
+            other if let Some(out) = self.call_structure(client, other, args) => out,
             other if let Some(out) = self.call_wind(client, other, args) => out,
             other if let Some(out) = self.call_lights(client, other, args) => out,
             other if let Some(out) = self.call_quality(client, other, args) => out,
