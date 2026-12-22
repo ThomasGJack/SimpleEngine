@@ -1739,9 +1739,6 @@ where
         {
             let mut look = crate::effects3d::material_override(look);
             look.emissive = (Vec3::from(look.emissive) * part).to_array();
-            // Sa lumière part du centre du verre : il ne lui fait pas d'ombre.
-            look.lamp =
-                part.max_element() > 0.0 && world.get::<se_ecs::PointLight>(entity).is_some();
             instance.material = Some(look);
         }
     }
@@ -1911,6 +1908,17 @@ where
                         path: light.ies.clone(),
                         lumens: light.lumens,
                     });
+            }
+            // Ampoule, boule, lanterne : la lumière part du dedans de l'objet lumineux, qui ne lui
+            // fait pas d'ombre.
+            if let Some(place) = models.kept.place(entity, &scene.entities)
+                && let Some(look) = scene
+                    .instances
+                    .get_mut(place)
+                    .and_then(|i| i.material.as_mut())
+                && Vec3::from(look.emissive).max_element() > 0.0
+            {
+                look.lamp = true;
             }
             if lamp.modelled {
                 let mut model = |path: &str| models.get_or_load(path, load);
