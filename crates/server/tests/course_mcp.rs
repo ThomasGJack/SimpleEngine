@@ -22,7 +22,7 @@ fn une_ia_regle_la_course_et_revient_en_arriere() {
             2.5 * set["walk_speed"].as_f64().unwrap()
         );
         let error = ai.call_error("walk_settings", json!({"sprint_speed": 0.5}));
-        assert!(error.contains("entre 1"), "{error}");
+        assert!(error.contains("1 à 10"), "{error}");
         let error = ai.call_error("walk_settings", json!({"speed": 5}));
         assert!(error.contains("sprint_speed"), "{error}");
         let undone = ai.call("walk_settings", set["previous"].clone());

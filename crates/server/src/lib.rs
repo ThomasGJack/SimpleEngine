@@ -110,6 +110,8 @@ pub struct GameServer {
     pub xr: se_xr::XrServer,
     /// Dernier refus VR écrit dans la console.
     xr_logged: Option<Instant>,
+    /// Allure des joueurs donnée à leurs animations.
+    graph_feed: walking::GraphFeed,
     /// Phase 141 : gestes des joueurs (portes, objets) validés et confirmés.
     pub actions: se_action::ActionServer,
     /// Phase 141 : essai `action_probe` en cours.
@@ -435,6 +437,7 @@ impl GameServer {
             mods: None,
             xr: se_xr::XrServer::default(),
             xr_logged: None,
+            graph_feed: walking::GraphFeed::default(),
             actions: se_action::ActionServer::default(),
             probe: None,
             net_probe: None,
@@ -501,7 +504,7 @@ impl GameServer {
         {
             let _s = profiler.scope("entrées");
             self.net.apply_inputs(&mut self.engine.world, step);
-            walking::feed_graphs(&mut self.engine.world, step);
+            self.graph_feed.run(&mut self.engine.world, step);
             se_action::ActionServer::free_dead_hands(&mut self.engine.world, &mut self.xr);
             self.xr.tick(&mut self.net, &mut self.engine.world);
             for event in self.xr.drain_events() {
@@ -598,6 +601,8 @@ impl GameServer {
             step,
         );
         se_destruction::stream::send(&mut self.net, &mut self.engine.world);
+        // Phase 161 : lacs, cuves et eau qui coule.
+        se_liquid::stream::send(&mut self.net, &mut self.engine.world);
         let step = self.engine.step().as_secs_f32();
         self.net.sync_environment(&mut self.engine.world, step);
         // Positions du tick qui vient de partir : base de la compensation de lag.

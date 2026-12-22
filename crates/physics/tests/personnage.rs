@@ -511,7 +511,7 @@ fn court_prend_de_l_elan_et_s_essouffle() {
         ..CharacterConfig::default()
     };
     s.config.validate().unwrap();
-    let mut run = |s: &mut Scene, wish: f32, sprint: bool, ticks: usize| {
+    let run = |s: &mut Scene, wish: f32, sprint: bool, ticks: usize| {
         for _ in 0..ticks {
             let out = s.physics.move_character(
                 &s.config,

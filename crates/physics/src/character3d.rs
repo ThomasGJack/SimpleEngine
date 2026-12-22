@@ -1,5 +1,7 @@
 //! Contrôleur de personnage dans le monde physique 3D (voir [`crate::character`]).
 
+use std::sync::Arc;
+
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::{DVec3, Quat, Vec3};
@@ -8,11 +10,11 @@ use rapier3d::prelude as rp;
 use se_ecs::local_origin;
 
 use crate::character::{
-    Capsule, CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterStep, Space,
-    Touch, free_place, step,
+    Capsule, CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterStep,
+    CharacterWater, Space, Touch, free_place, step,
 };
 use crate::layers::{CollisionLayer, CollisionMask, layer_of};
-use crate::physics3d::{Physics3d, RigidBody3d, exact, from_v, pose_of, single, v};
+use crate::physics3d::{Physics3d, RigidBody3d, exact, from_exact, from_v, pose_of, single, v};
 use crate::query3d::owner;
 
 /// Couches qui arrêtent un personnage : ni les autres personnages (deux joueurs se croisent
@@ -26,6 +28,9 @@ pub fn character_blockers() -> CollisionMask {
         .without(CollisionLayer::Debris)
 }
 
+/// Eau connue en un point (les pieds d'un personnage).
+pub type WaterMap = Arc<dyn Fn(Vec3) -> Option<CharacterWater> + Send + Sync>;
+
 /// Phase 113 : point du monde d'où mesurer les positions d'un personnage placé en `feet` : le
 /// centre du monde près de lui, sinon le personnage lui-même, pour que ses pas ne soient pas
 /// arrondis. Il ne dépend que de `feet` : serveur et client font le même calcul.
@@ -38,6 +43,7 @@ fn frame(feet: DVec3) -> DVec3 {
 }
 
 struct Space3d<'a> {
+    waters: Option<&'a WaterMap>,
     world: &'a rp::PhysicsWorld,
     /// Point du monde d'où sont mesurées les positions.
     origin: rp::Vector,
@@ -130,6 +136,11 @@ impl Space for Space3d<'_> {
         .map(|(_, hit)| (from.y - single(hit.time_of_impact), from_v(hit.normal)))
     }
 
+    fn water(&self, feet: Vec3) -> Option<CharacterWater> {
+        self.waters
+            .and_then(|water| water((from_exact(self.origin) + feet.as_dvec3()).as_vec3()))
+    }
+
     fn penetration(&self, capsule: Capsule, p: Vec3) -> Option<Vec3> {
         let shape = shape(capsule);
         let here = self.at(capsule, p);
@@ -149,6 +160,17 @@ impl Space for Space3d<'_> {
 }
 
 impl Physics3d {
+    /// Eau à la verticale de `p`, telle que les personnages la sentent ; `None` au sec.
+    #[must_use]
+    pub fn water_at(&self, p: Vec3) -> Option<CharacterWater> {
+        self.waters.as_ref().and_then(|water| water(p))
+    }
+
+    /// Eau où les personnages marchent, nagent et dérivent. Donnée par `se_liquid`.
+    pub fn set_waters(&mut self, waters: Option<WaterMap>) {
+        self.waters = waters;
+    }
+
     /// Un pas de personnage : `feet` est la position de ses pieds. Lecture seule (utilisable
     /// en parallèle pour une foule) ; appliquer ensuite [`Physics3d::push_bodies`] là où la
     /// physique fait autorité.
@@ -163,6 +185,7 @@ impl Physics3d {
         exclude: Option<Entity>,
     ) -> CharacterStep {
         let space = Space3d {
+            waters: self.waters.as_ref(),
             world: self.rapier(),
             origin: rp::Vector::ZERO,
             exclude,
@@ -185,6 +208,7 @@ impl Physics3d {
     ) -> (CharacterStep, DVec3) {
         let origin = frame(feet);
         let space = Space3d {
+            waters: self.waters.as_ref(),
             world: self.rapier(),
             origin: exact(origin),
             exclude,
@@ -234,6 +258,7 @@ impl Physics3d {
     #[must_use]
     pub fn glide(&self, config: &CharacterConfig, from: Vec3, to: Vec3) -> Vec3 {
         let space = Space3d {
+            waters: self.waters.as_ref(),
             world: self.rapier(),
             origin: rp::Vector::ZERO,
             exclude: None,
@@ -285,6 +310,7 @@ impl Physics3d {
     pub fn stand_at_exact(&self, config: &CharacterConfig, feet: DVec3) -> DVec3 {
         let origin = local_origin(feet);
         let space = Space3d {
+            waters: self.waters.as_ref(),
             world: self.rapier(),
             origin: exact(origin),
             exclude: None,

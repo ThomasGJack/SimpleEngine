@@ -180,7 +180,7 @@ const DECOR_REFRESH_TICKS: u32 = 200;
 const MAX_CAPTURE: usize = 200_000;
 
 /// Entité répliquée relevée à un tick : `(entité, NetId, Transform du plan, hauteur,
-/// avatar 3D ?, joueur ?, importance imposée, couche, portée sonore)`.
+/// avatar 3D ?, (joueur ?, connue partout ?), importance imposée, couche, portée sonore)`.
 type FoundEntity = (
     Entity,
     Option<NetId>,
@@ -1152,6 +1152,18 @@ impl NetServer {
     #[must_use]
     pub fn web_access(&self) -> &WebAccess {
         &self.web.access
+    }
+
+    /// Adresse par laquelle un autre ordinateur du même réseau rejoint ce serveur ; `None` s'il
+    /// n'écoute que cet ordinateur ou si la machine n'a pas de réseau.
+    #[must_use]
+    pub fn lan_addr(&self) -> Option<SocketAddr> {
+        let port = self.local_addr()?.port();
+        if self.config.bind.is_unspecified() {
+            local_interface_addrs(port).ok()?.first().copied()
+        } else {
+            (!self.config.bind.is_loopback()).then(|| SocketAddr::new(self.config.bind, port))
+        }
     }
 
     /// Adresse UDP locale réellement ouverte.

@@ -6,7 +6,7 @@ use bevy_ecs::query::{Changed, Or};
 use bevy_ecs::world::EntityRef;
 use se_audio::{AudioEmitter, MusicTrigger, ReverbZone};
 use se_ecs::{ComponentRegistry, EcsError, Transform, Transform3d};
-use se_net::{AutoReach, NetReach, Player, Replicated};
+use se_net::{AutoReach, Everywhere, NetReach, Player, Replicated};
 use se_physics::{Collider, Collider3d};
 
 /// Composants affichés ou entendus par le client, sans effet sur les règles du jeu. La caméra
@@ -83,6 +83,8 @@ type Resized = (
         Or<(
             Changed<se_ecs::Water>,
             Changed<se_ecs::Planting>,
+            Changed<se_ecs::LiquidFlow>,
+            Changed<Everywhere>,
             Changed<se_ecs::GrassField>,
             Changed<se_ecs::ScatterField>,
             Changed<se_ecs::PointLight>,
@@ -135,6 +137,9 @@ fn reach_of(entity: &EntityRef) -> f32 {
         // Forêts et étendues d'eau se voient d'aussi loin que porte la vue.
         || entity.contains::<se_ecs::Planting>()
         || entity.contains::<se_ecs::Water>()
+        || entity.contains::<se_ecs::LiquidFlow>()
+        // Voies ferrées (phase 167).
+        || entity.contains::<Everywhere>()
         || entity.contains::<se_ecs::ParallaxLayer>()
         || entity.contains::<se_terrain::TerrainComponent>()
         // La grande carte et le bord de la minimap montrent un objectif où qu'il soit.

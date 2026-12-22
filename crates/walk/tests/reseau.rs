@@ -345,7 +345,7 @@ fn la_course_se_predit_sans_correction() {
     game.join();
     let section = serde_json::json!({
         "sprint_speed": 2.5, "acceleration": 6.0, "braking": 10.0,
-        "stamina": 1.0, "stamina_recovery": 2.0
+        "stamina": 1.5, "stamina_recovery": 2.0
     });
     let config = WalkConfig::from_section(Some(&section), true).unwrap();
     let walker = Box::new(ServerCharacters::new(config));
@@ -355,7 +355,8 @@ fn la_course_se_predit_sans_correction() {
     assert!((game.net.top_speed() - 2.5 * walk).abs() < 1e-4);
     let before = game.player.stats().corrections;
     let start = game.at_server();
-    let (mut top, mut last) = (0.0f32, start);
+    let mut top = 0.0f32;
+    let mut path = vec![start];
     let mut winded = false;
     for tick in 0..60 {
         let along = if tick < 45 { 1 } else { 0 };
@@ -363,18 +364,19 @@ fn la_course_se_predit_sans_correction() {
             MoveInput::new(0, along).with_buttons(BUTTON_WALK_SPRINT)
         });
         winded |= game.player.walk_state().winded;
-        let at = game.at_server();
-        // Deux entrées peuvent tomber dans le même tick : la moyenne lisse.
-        top = top.max((at - start).length() / ((tick + 1) as f32 * 0.05));
-        last = at;
+        path.push(game.at_server());
+        // Deux entrées peuvent tomber dans le même tick : vitesse moyenne sur huit ticks.
+        if let [first, .., last] = path[path.len().saturating_sub(9)..] {
+            top = top.max((last - first).length() / 0.4);
+        }
     }
     let stats = game.player.stats();
     println!(
-        "course : {} m, {top} m/s en moyenne, {stats:?}",
-        (last - start).length()
+        "course : {} m, {top} m/s au plus vite, {stats:?}",
+        (path[path.len() - 1] - start).length()
     );
     assert!(winded, "jamais essoufflé après deux secondes de course");
-    assert!(top > walk * 1.2, "le joueur ne court pas : {top} m/s");
-    assert!(top < 2.5 * walk, "plus vite que la course : {top} m/s");
+    assert!(top > walk * 1.5, "le joueur ne court pas : {top} m/s");
+    assert!(top < 2.75 * walk, "plus vite que la course : {top} m/s");
     assert_eq!(stats.corrections, before, "{stats:?}");
 }

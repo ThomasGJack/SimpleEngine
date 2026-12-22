@@ -163,6 +163,42 @@ fn a_dropped_ball_flattens_bounces_and_gets_its_shape_back() {
     assert!((v / shape.volume() - 1.0).abs() < 0.05, "volume {v}");
 }
 
+/// Une balle de mousse lancée au sol perd son énergie en roulant, sans jamais en regagner, puis
+/// s'endort. Des contacts plus vifs que les sous-pas la faisaient se balancer des minutes.
+#[test]
+fn a_rolling_foam_ball_slows_down_and_falls_asleep() {
+    let mut e = engine(true);
+    let s = soft(
+        &mut e,
+        0.55,
+        SoftBody::new(ColliderShape3d::Sphere { radius: 0.5 }),
+    );
+    e.run_ticks(1);
+    for v in &mut e.world.get_mut::<SoftShape>(s).unwrap().velocities {
+        *v += Vec3::new(1.0, 0.0, 0.3);
+    }
+    // Énergie par kilo : mouvement et hauteur.
+    let energy = |e: &Engine| {
+        let q = e.world.get::<SoftShape>(s).unwrap();
+        let v2: f32 = q.velocities.iter().map(|v| v.length_squared()).sum();
+        let y = e.world.get::<Transform3d>(s).unwrap().position().y as f32;
+        v2 / q.velocities.len() as f32 / 2.0 + 9.81 * y
+    };
+    e.run_ticks(20);
+    let mut least = f32::MAX;
+    for tick in 0..300 {
+        e.run_ticks(1);
+        if e.world.get::<SoftShape>(s).unwrap().resting {
+            println!("endormie après {:.1} s", 1.0 + tick as f32 / 20.0);
+            return;
+        }
+        let now = energy(&e);
+        assert!(now < least + 0.08, "elle regagne {} J/kg", now - least);
+        least = least.min(now);
+    }
+    panic!("elle roule encore");
+}
+
 /// Archimède : la part plongée vaut le rapport des densités, l'objet s'immobilise.
 #[test]
 fn a_foam_block_floats_at_the_right_height_and_a_rubber_one_sinks() {
@@ -170,7 +206,10 @@ fn a_foam_block_floats_at_the_right_height_and_a_rubber_one_sinks() {
         let mut e = engine(true);
         e.world.spawn((
             Transform3d::from_xyz(0.0, 3.0, 0.0),
-            serde_json::from_str::<Water>(r#"{"size": [40.0, 40.0], "depth": 3.0}"#).unwrap(),
+            serde_json::from_str::<Water>(
+                r#"{"size": [40.0, 40.0], "depth": 3.0, "wave_height": 0.0}"#,
+            )
+            .unwrap(),
         ));
         let s = soft(
             &mut e,

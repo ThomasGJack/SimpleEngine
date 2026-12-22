@@ -35,7 +35,7 @@ const BUTTONS: [(&[KeyCode], u8); 8] = [
 ];
 
 /// Touches de la partie en ligne qu'une commande tactile peut enfoncer.
-const KEYS: [KeyCode; 24] = [
+const KEYS: [KeyCode; 23] = [
     KeyCode::KeyW,
     KeyCode::KeyA,
     KeyCode::KeyS,
@@ -63,7 +63,7 @@ const KEYS: [KeyCode; 24] = [
 
 /// Boutons de la disposition fournie : touche, texte, place. Plusieurs partagent une touche ou
 /// une place : la situation du joueur choisit ([`situation`]).
-const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 23] = [
+const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 24] = [
     (KeyCode::Space, "Sauter", [0.86, 0.84]),
     (KeyCode::Space, "Frein", [0.86, 0.84]),
     (KeyCode::KeyE, "Agir", [0.765, 0.72]),
@@ -132,7 +132,7 @@ pub(crate) fn situation(session: &mut NetSession) -> Useful {
     if let Some(kind) = driven {
         let mut useful = vec![(KeyF, "Descendre")];
         useful.extend_from_slice(match kind {
-            VehicleKind::Car | VehicleKind::Moto => &[(Space, "Frein")][..],
+            VehicleKind::Car | VehicleKind::Moto | VehicleKind::Train => &[(Space, "Frein")][..],
             VehicleKind::Boat => &[],
             VehicleKind::Plane => &[
                 (ShiftLeft, "Gaz +"),
