@@ -126,6 +126,7 @@ Format : une section par crate, un tableau par module.
 | `clippy.toml` | Autorise `unwrap`/`expect` dans les tests |
 | `rust-toolchain.toml` | Rust stable + `rustfmt` + `clippy` |
 | `scripts/ci.sh` / `scripts/ci.ps1` | CI locale : `fmt --check`, `clippy -D warnings`, `build`, `test` |
+| `scripts/comparer-versions.ps1` | Compile plusieurs versions du moteur à part et mesure chaque étape de la carte graphique sur le même jeu (`banc_jeu`), en alternant les versions ; `-Ciel` ajoute la mesure de la Voûte |
 | `scripts/perf-check.sh` / `scripts/perf-check.ps1` | Phase 63 : banc `perf_bench` (1000 sprites, release) comparé à `perf/baseline-<os>-<arch>.seperf` (créée au premier lancement, ignorée par git) ; code 1 en cas de régression |
 | `scripts/paquet-ville-rp.ps1` | Phase 65 : archive Windows de la démo Ville RP (client `dist`, assets utiles, `multijoueur.toml`) et son empreinte |
 | `scripts/dev-postgres.sh` | PostgreSQL local jetable (`start`/`stop`/`url`) pour `se_persist` et le test de reconnexion |

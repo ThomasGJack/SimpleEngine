@@ -25,6 +25,7 @@ use crate::GpuContext;
 pub use hybrid::RayTracingStats;
 pub(crate) use hybrid::{
     GBuffer, HybridOutput, HybridRequest, HybridTracer, MAX_LAMPS, PathRequest, RayScene, RtFrame,
+    smooth_source,
 };
 pub(crate) use light::{LightRequest, PathLight};
 

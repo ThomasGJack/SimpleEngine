@@ -347,6 +347,7 @@ impl Renderer3d {
             reflections: rts.reflections,
             ao: rts.ao,
             half_resolution: rts.half_resolution,
+            smooth_only: false,
             denoise: rts.denoise,
             ao_radius: rts.ao_radius,
             ao_samples: rts.ao_samples,
