@@ -172,6 +172,9 @@ pub struct MaterialOverride {
     pub keep_model_color: bool,
     /// Couches empilées de bas en haut (phase 74) ; `None` = emplacement vide.
     pub layers: [Option<SurfaceLayer>; MAX_SURFACE_LAYERS],
+    /// Phase 121 : surface d'une lampe (panneau, tube) dont une [`crate::PointLight`] calcule déjà
+    /// la lumière ; elle n'éclaire que du côté de ses normales.
+    pub lamp: bool,
 }
 
 impl Default for MaterialOverride {
@@ -200,6 +203,7 @@ impl Default for MaterialOverride {
             npr_amount: 1.0,
             keep_model_color: false,
             layers: [None; MAX_SURFACE_LAYERS],
+            lamp: false,
         }
     }
 }
@@ -209,6 +213,21 @@ impl MaterialOverride {
     #[must_use]
     pub fn is_transparent(&self) -> bool {
         self.shading == ShadingModel::Glass || self.base_color[3] < 0.999
+    }
+
+    /// Part de lumière qui traverse un objet fermé de ce matériau ; `None` : opaque.
+    pub(crate) fn let_through(&self, tint: [f32; 4]) -> Option<f32> {
+        if !self.is_transparent() {
+            return None;
+        }
+        let [r, g, b, a] = std::array::from_fn(|k| (self.base_color[k] * tint[k]).clamp(0.0, 1.0));
+        if self.shading != ShadingModel::Glass {
+            return Some(1.0 - a);
+        }
+        // Deux faces, chacune renvoie une part de la lumière et teinte de √couleur.
+        let r0 = ((self.ior - 1.0) / (self.ior + 1.0)).powi(2);
+        let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        Some((1.0 - r0).powi(2) * (1.0 - self.opacity).clamp(0.0, 1.0) * luminance)
     }
 
     /// Lumière émise par toute la surface, aplats compris ; `None` : celle du modèle.

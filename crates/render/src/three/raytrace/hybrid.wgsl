@@ -37,7 +37,8 @@ struct HitMaterial {
 @group(0) @binding(5) var hdr_tex: texture_2d<f32>;
 @group(0) @binding(6) var refl_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(7) var ao_out: texture_storage_2d<rgba16float, write>;
-// Lampes : (position, portée), (couleur × intensité, 0).
+// Lampes : (position, portée), (couleur × intensité, forme), puis formes et profils (`lamp.wgsl`)
+// à partir de la ligne 2 × nombre de lampes.
 @group(0) @binding(8) var<storage, read> lamps: array<vec4<f32>>;
 @group(0) @binding(9) var<storage, read> sky_table: array<vec4<f32>>;
 @group(0) @binding(10) var specular_tex: texture_2d<f32>;
@@ -47,6 +48,12 @@ const PI: f32 = 3.14159265;
 const LAMP_CANDIDATES: u32 = 8u;
 
 //#falloff
+
+fn lamp_word(i: u32) -> f32 {
+    return lamps[2u * params.full.z + i / 4u][i % 4u];
+}
+
+//#lamp
 
 //#sky_lookup
 
@@ -76,11 +83,14 @@ struct Hit {
     material: HitMaterial,
 };
 
+// Tout ce qui se voit dans un reflet : objets opaques et surfaces des lampes.
+const MASK_SEEN: u32 = 0x21u;
+
 fn trace(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
     var out: Hit;
     out.found = false;
     var rq: RAY_QUERY_TYPE;
-    rayQueryInitialize(&rq, tlas, RayDesc(1u, 0xFFu, 0.001, t_max, origin, dir));
+    rayQueryInitialize(&rq, tlas, RayDesc(1u, MASK_SEEN, 0.001, t_max, origin, dir));
     rayQueryProceed(&rq);
     let h = rayQueryGetCommittedIntersection(&rq);
     if h.kind == RAY_QUERY_INTERSECTION_NONE {
@@ -94,13 +104,19 @@ fn trace(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
     return out;
 }
 
-fn occluded(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> bool {
+fn mask_blocked(origin: vec3<f32>, dir: vec3<f32>, t_max: f32, mask: u32) -> bool {
     var rq: RAY_QUERY_TYPE;
     // 1 opaque | 4 arrêt au premier obstacle.
-    rayQueryInitialize(&rq, tlas, RayDesc(5u, 0xFFu, 0.001, t_max, origin, dir));
+    rayQueryInitialize(&rq, tlas, RayDesc(5u, mask, 0.001, t_max, origin, dir));
     rayQueryProceed(&rq);
     return rayQueryGetCommittedIntersection(&rq).kind != RAY_QUERY_INTERSECTION_NONE;
 }
+
+fn occluded(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> bool {
+    return mask_blocked(origin, dir, t_max, 0x01u);
+}
+
+//#transmission
 
 fn sky(dir: vec3<f32>) -> vec3<f32> {
     if params.sky.w < 0.5 {
@@ -171,13 +187,8 @@ fn gathered(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
 // Éclairement de la lampe `i` au point `p`, sans ombre.
 fn lamp_light(i: u32, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let lamp = lamps[2u * i];
-    let d = lamp.xyz - p;
-    let dist2 = dot(d, d);
-    if dist2 >= lamp.w * lamp.w {
-        return vec3<f32>(0.0);
-    }
-    let facing = max(dot(n, d), 0.0) / max(sqrt(dist2), 1e-4);
-    return lamps[2u * i + 1u].rgb * (light_falloff(dist2, lamp.w) * facing);
+    let color = lamps[2u * i + 1u];
+    return color.rgb * lamp_irradiance(u32(color.w + 0.5), lamp, p, n);
 }
 
 // Éclairement des lampes : une seule est tirée, en proportion de ce qu'elle apporte, et ombrée.
@@ -209,12 +220,14 @@ fn lamps_received(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     if kept_weight <= 0.0 {
         return vec3<f32>(0.0);
     }
-    let d = lamps[2u * kept].xyz - p;
+    let center = lamps[2u * kept].xyz;
+    let shape = lamp_shape(u32(lamps[2u * kept + 1u].w + 0.5));
+    let d = lamp_surface_point(shape, center, p - center, vec2<f32>(rand(), rand())) - p;
     let dist = length(d);
     if occluded(p, d / dist, max(dist - 0.02, 0.001)) {
         return vec3<f32>(0.0);
     }
-    return kept_light * (total / kept_weight) * (f32(count) / f32(tries));
+    return kept_light * (total / kept_weight) * (f32(count) / f32(tries)) * light_through(p, d / dist, dist);
 }
 
 // Lumière émise et diffusée par une surface touchée.
@@ -225,13 +238,13 @@ fn matte(p: vec3<f32>, n: vec3<f32>, m: HitMaterial) -> vec3<f32> {
         let to_light = -normalize(params.sun_dir.xyz);
         let n_dot_l = dot(n, to_light);
         if n_dot_l > 0.0 && !occluded(origin, to_light, 2000.0) {
-            e += params.sun_color.rgb * (n_dot_l / PI);
+            e += params.sun_color.rgb * (n_dot_l / PI * light_through(origin, to_light, 2000.0));
         }
     }
     let light = e + gathered(origin, n);
     // Reflet d'une surface vue dans un reflet : lumière moyenne autour d'elle.
     let f0 = mix(vec3<f32>(0.04), m.color, m.metallic);
-    return m.emission + light * (m.color * (1.0 - m.metallic) + f0 * m.roughness);
+    return abs(m.emission) + light * (m.color * (1.0 - m.metallic) + f0 * m.roughness);
 }
 
 // Lumière d'une surface touchée vers `-dir`. Un métal montre ce qu'il reflète : un rayon de plus.
@@ -318,6 +331,11 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
                 var radiance = vec3<f32>(0.0);
                 if hit.found {
                     radiance = seen_or_shaded(origin + d * hit.t, d, hit, full);
+                    // Émission négative : surface d'une lampe, dont le reflet est
+                    // calculé sur les surfaces mates (`lamp_seen_share`).
+                    if min(hit.material.emission.r, min(hit.material.emission.g, hit.material.emission.b)) < 0.0 {
+                        radiance = -hit.material.emission * lamp_seen_share(roughness);
+                    }
                 } else {
                     radiance = sky(d);
                 }

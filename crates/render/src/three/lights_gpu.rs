@@ -40,6 +40,8 @@ pub(crate) fn point_shadow_slot(slot: usize, face: usize) -> u32 {
 pub(crate) struct PointLightRaw {
     pub pos_range: [f32; 4],
     pub color_shadow: [f32; 4],
+    /// x : numéro de forme (`lamp.wgsl`), 0 pour une ampoule simple.
+    pub shape: [f32; 4],
 }
 
 /// Toutes les lumières de l'image (voir `Lights` dans pbr.wgsl).
@@ -346,7 +348,7 @@ mod tests {
 
     #[test]
     fn uniform_sizes_match_wgsl() {
-        assert_eq!(std::mem::size_of::<LightsUniform>(), 11344);
+        assert_eq!(std::mem::size_of::<LightsUniform>(), 11600);
     }
 
     #[test]

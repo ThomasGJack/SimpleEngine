@@ -25,6 +25,8 @@ struct PointLightRaw {
     pos_range: vec4<f32>,
     // rgb : couleur × intensité, w : indice d'ombre (−1 sans ombre).
     color_shadow: vec4<f32>,
+    // x : numéro de forme (`lamp.wgsl`).
+    shape: vec4<f32>,
 };
 
 // Toutes les lumières de l'image (phase 20).
@@ -140,7 +142,7 @@ struct MyriadeParams {
 struct MyriadeLight {
     // xyz : position, w : portée.
     pos_range: vec4<f32>,
-    // rgb : couleur × intensité, w : 1 si ombre par rayon.
+    // rgb : couleur × intensité, w : 1 si ombre par rayon, + 2 × numéro de forme.
     color_shadow: vec4<f32>,
 };
 
@@ -149,6 +151,12 @@ struct MyriadeLight {
 // (8 mots chacune), puis [début, nombre] par grappe, puis indices.
 @group(0) @binding(21) var<storage, read> myriade_data: array<u32>;
 const MYRIADE_LIGHT_WORDS: u32 = 32768u;
+// Puis formes des lampes et profils mesurés (phase 121).
+const MYRIADE_LAMP_WORDS: u32 = 260864u;
+
+fn lamp_word(i: u32) -> f32 {
+    return bitcast<f32>(myriade_data[MYRIADE_LAMP_WORDS + i]);
+}
 
 fn myriade_light(i: u32) -> MyriadeLight {
     let b = i * 8u;
@@ -633,8 +641,8 @@ struct FragmentOut {
     @location(3) specular: vec4<f32>,
 };
 
-// Lumière ponctuelle (phase 20) : matériau × couleur × éclairement en 1/d² (phase 149).
-fn point_contrib(pos_range: vec4<f32>, color: vec3<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
+// Lampe (phases 20 et 121) : matériau × couleur × éclairement en 1/d² (phase 149), selon sa forme.
+fn point_contrib(pos_range: vec4<f32>, color: vec3<f32>, shape: u32, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
     let to_light = pos_range.xyz - p;
     let dist2 = dot(to_light, to_light);
     let range = pos_range.w;
@@ -642,11 +650,21 @@ fn point_contrib(pos_range: vec4<f32>, color: vec3<f32>, p: vec3<f32>, n: vec3<f
         return vec3<f32>(0.0);
     }
     let pl = to_light / max(sqrt(dist2), 1e-4);
-    if dot(n, pl) <= 0.0 {
+    var beam = 1.0;
+    if shape > 0u {
+        let lamp = lamp_shape(shape);
+        if lamp.kind >= LAMP_PANEL {
+            let area = lamp_area_light(lamp, pos_range.xyz, color, p, n, v, m);
+            let shown = select(1.0, 1.0 - lamp_seen_share(m.roughness), lamp.seen);
+            return (area.diffuse + area.specular * shown) * lamp_window(dist2, range);
+        }
+        beam = lamp_beam(lamp, -pl);
+    }
+    if dot(n, pl) <= 0.0 || beam <= 0.0 {
         return vec3<f32>(0.0);
     }
     let parts = brdf_eval(m, n, v, pl);
-    return (parts.diffuse + parts.specular) * color * light_falloff(dist2, range);
+    return (parts.diffuse + parts.specular) * color * (light_falloff(dist2, range) * beam);
 }
 
 // Phase 71 : toutes les lumières de la grappe du pixel. Celles qui ont une ombre par rayon
@@ -684,12 +702,13 @@ fn myriade_direct(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: 
     var unpicked_w = 0.0;
     for (var k = 0u; k < count; k++) {
         let light = myriade_light(myriade_data[start + k]);
-        let u = point_contrib(light.pos_range, light.color_shadow.rgb, p, n, v, m);
+        let packed = u32(light.color_shadow.w + 0.5);
+        let u = point_contrib(light.pos_range, light.color_shadow.rgb, packed >> 1u, p, n, v, m);
         let w = dot(u, LUMA);
         if w <= 0.0 {
             continue;
         }
-        if light.color_shadow.w < 0.5 || rays == 0u {
+        if (packed & 1u) == 0u || rays == 0u {
             direct += u;
             continue;
         }
@@ -871,14 +890,19 @@ fn mapped_point_lights(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: Brdf
         // Hors de portée ou derrière la surface : pas de contribution, donc pas de lecture
         // de la cubemap d'ombre (16 lumières × 4 lectures par pixel sinon).
         let to_point = light.pos_range.xyz - world_pos;
-        if dot(to_point, to_point) >= light.pos_range.w * light.pos_range.w || dot(n, to_point) <= 0.0 {
+        let shape = u32(light.shape.x + 0.5);
+        if dot(to_point, to_point) >= light.pos_range.w * light.pos_range.w || (shape == 0u && dot(n, to_point) <= 0.0) {
             continue;
         }
         var point_shadow_factor = 1.0;
         if light.color_shadow.w >= 0.0 {
-            point_shadow_factor = point_shadow(i32(light.color_shadow.w), light.pos_range.xyz, world_pos, n);
+            point_shadow_factor = rt_lamp_shadow(shape, light.pos_range.xyz, world_pos, n, u32(i));
+            // Les rayons ne voient pas les objets animés : la carte d'ombre complète.
+            if point_shadow_factor < 0.0 || rt_misses_animated() {
+                point_shadow_factor = min(abs(point_shadow_factor), point_shadow(i32(light.color_shadow.w), light.pos_range.xyz, world_pos, n));
+            }
         }
-        total += point_contrib(light.pos_range, light.color_shadow.rgb, world_pos, n, v, m)
+        total += point_contrib(light.pos_range, light.color_shadow.rgb, shape, world_pos, n, v, m)
             * point_shadow_factor;
     }
     return total;

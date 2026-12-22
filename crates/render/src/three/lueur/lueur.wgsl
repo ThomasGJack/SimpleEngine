@@ -73,6 +73,57 @@ fn cascade_dirty(c: u32) -> bool {
 
 // --- 1. Assemblage de la scène ------------------------------------------------------------
 
+// Éclairement moyen, ombre comprise, d'une face de voxel par la lampe `i` : une lampe proche
+// change vite d'un bord à l'autre, elle est vue de quatre points.
+fn lueur_lamp_received(i: u32, p: vec3<f32>, n: vec3<f32>, voxel: f32) -> f32 {
+    let lamp = lueur.points[i * 2u];
+    let to = lamp.xyz - p;
+    let near = dot(to, to) < 36.0 * voxel * voxel;
+    let count = select(1u, 4u, near);
+    let t = n.yzx * (0.25 * voxel);
+    let b = n.zxy * (0.25 * voxel);
+    var sum = 0.0;
+    for (var k = 0u; k < count; k++) {
+        var q = p;
+        if near {
+            q += t * (f32(k & 1u) * 2.0 - 1.0) + b * (f32(k >> 1u) * 2.0 - 1.0);
+        }
+        let dist = distance(lamp.xyz, q);
+        if dist >= lamp.w || dist < 1e-3 {
+            continue;
+        }
+        let received = lueur_lamp(i, q, n, (lamp.xyz - q) / dist);
+        if received <= 0.0 {
+            continue;
+        }
+        let height = max(dot(n, lamp.xyz - q), 0.0);
+        let start = q + n * min(LAMP_RAY_START * voxel, 0.5 * height);
+        let l = lamp.xyz - start;
+        let far = length(l);
+        sum += received * lueur_shadow(start, l / max(far, 1e-4), max(far - LAMP_RAY_END * voxel - 0.02, 0.0), 32);
+    }
+    return sum / f32(count);
+}
+
+fn lamp_word(i: u32) -> f32 {
+    return lueur.lamp_rows[i / 4u][i % 4u];
+}
+
+// Éclairement de la lampe `i`, sans ombre ; son profil mesuré est moyenné autour de l'axe.
+fn lueur_lamp(i: u32, p: vec3<f32>, n: vec3<f32>, dir: vec3<f32>) -> f32 {
+    let shape = u32(lueur.points[i * 2u + 1u].w + 0.5);
+    var received = lamp_irradiance(shape, lueur.points[i * 2u], p, n);
+    if shape > 0u && received > 0.0 {
+        let x = acos(clamp(dot(-dir, lamp_shape(shape).axis), -1.0, 1.0)) / LAMP_PI * 15.0;
+        let k = min(u32(x), 14u);
+        let row = 24u + i * 4u;
+        let a = lueur.lamp_rows[row + k / 4u][k % 4u];
+        let b = lueur.lamp_rows[row + (k + 1u) / 4u][(k + 1u) % 4u];
+        received *= mix(a, b, x - f32(k));
+    }
+    return received;
+}
+
 @compute @workgroup_size(64)
 fn clear(@builtin(global_invocation_id) id: vec3<u32>) {
     let i = id.x;
@@ -318,21 +369,11 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
         if lueur.sun_dir.w > 0.5 && ndl > 0.0 {
             e += lueur.sun_color.rgb * ndl * lueur_shadow(start, to_sun, far, steps);
         }
+        // Lampes : reçues sur la surface elle-même, pas au centre du voxel (une applique est à
+        // quelques centimètres de son mur).
+        let on_surface = p - n * clamp(field.r, -voxel, voxel);
         for (var i = 0u; i < lueur.frame.z; i++) {
-            let pos = lueur.points[i * 2u];
-            let l = pos.xyz - p;
-            let dist = length(l);
-            if dist >= pos.w || dist < 1e-3 {
-                continue;
-            }
-            let dir = l / dist;
-            let pdl = dot(n, dir);
-            if pdl <= 0.0 {
-                continue;
-            }
-            let atten = light_falloff(dist * dist, pos.w);
-            let vis = lueur_shadow(start, dir, max(dist - voxel, 0.0), 32);
-            e += lueur.points[i * 2u + 1u].rgb * atten * pdl * vis;
+            e += lueur.points[i * 2u + 1u].rgb * lueur_lamp_received(i, on_surface, n, voxel);
         }
         // Lumière indirecte (image précédente) : un rebond de plus à chaque image.
         var irr = lueur_irradiance(p + n * voxel * 0.5, n, n, 0.0);

@@ -209,6 +209,7 @@ impl Renderer3d {
         let morph_weights = weight_buffer(device, morph_weight_capacity);
         let lueur = LueurRenderer::new(gpu, gpu.ray_tracing().ray_query);
         let myriade = MyriadeGpu::new(device);
+        myriade.write_lobes(&gpu.queue);
         let groups = make_groups(
             device,
             &GroupInputs {
@@ -381,8 +382,12 @@ impl Renderer3d {
             env_mip,
             env_mip_layout,
             gi_grid: None,
+            lamp_shapes: Vec::new(),
+            light_profiles: Vec::new(),
             gi_cursor: 0,
             env_position: None,
+            env_wanted: Vec3::ZERO,
+            env_boxes: 0,
             env_cursor: 0,
             sampler,
             white,

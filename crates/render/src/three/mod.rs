@@ -30,6 +30,10 @@ mod crowd_gpu;
 mod cull;
 mod effects;
 mod hlod;
+mod ies;
+mod lamp;
+mod lamp_lobe;
+mod lamp_lobe_table;
 mod light;
 mod lighting;
 mod lights_gpu;
@@ -72,6 +76,8 @@ pub use effects::{
     StyleMode, StyleSettings,
 };
 pub use hlod::{HLOD_CELL, hlod_cell};
+pub use ies::{IesError, LightProfile};
+pub use lamp::{CANDELA_PER_UNIT, LUX_PER_UNIT, LampKind, LampShape, LightProfileId, MAX_PROFILES};
 pub use light::DirectionalLight;
 pub use lighting::{
     MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, PointLight,

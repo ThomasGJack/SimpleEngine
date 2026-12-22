@@ -40,6 +40,8 @@ pub struct SceneModels {
     maille_warned: bool,
     /// Shaders de matériaux (phase 23), relus à chaud.
     shaders: crate::effects3d::ShaderCache,
+    /// Profils IES des lampes (phase 121), relus à chaud.
+    lamps: crate::lamp_view::ProfileCache,
     /// Résolution dynamique (phase 24) et instant de la dernière image à l'écran.
     dynamic: Option<(se_render::DynamicResolution, std::time::Instant)>,
     /// Nombre d'entités `Model3d` vues au dernier préchargement (phase 101) : on ne
@@ -425,6 +427,7 @@ impl SceneModels {
         let asset_root = asset_root.into();
         Self {
             crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
+            lamps: crate::lamp_view::ProfileCache::new(asset_root.clone()),
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
             by_path: HashMap::new(),
@@ -652,6 +655,8 @@ pub struct Scene3d {
     pub quality: Option<se_ecs::AdvancedRendering>,
     /// Lumières ponctuelles (composants `PointLight`, position du `Transform3d`, phase 20).
     pub point_lights: Vec<PointLight>,
+    /// Lampes dont le profil IES reste à charger (phase 121).
+    pub profile_requests: Vec<crate::lamp_view::ProfileRequest>,
     /// Sonde de réflexion (premier composant `ReflectionProbe`, phase 20).
     pub reflection_probe: Option<ReflectionProbe>,
 }
@@ -851,8 +856,8 @@ impl Scene3d {
 }
 
 /// Donne à chaque instance l'identifiant de son shader de matériau (chargé ou rechargé à
-/// chaud). Renvoie les erreurs (chemin, ligne, colonne) ; l'instance garde alors le shader
-/// du moteur, ou la dernière version valide.
+/// chaud), et à chaque lampe son profil mesuré. Renvoie les erreurs (chemin, ligne, colonne) ;
+/// l'instance garde alors le shader du moteur, ou la dernière version valide.
 pub fn resolve_shaders(
     scene: &mut Scene3d,
     models: &mut SceneModels,
@@ -873,6 +878,12 @@ pub fn resolve_shaders(
             Err(e) => errors.push(e),
         }
     }
+    models.lamps.resolve(
+        host,
+        &mut scene.point_lights,
+        std::mem::take(&mut scene.profile_requests),
+        &mut errors,
+    );
     errors.sort();
     errors.dedup();
     errors
@@ -1053,6 +1064,7 @@ where
         grass: Vec::new(),
         time: 0.0,
         shader_requests: Vec::new(),
+        profile_requests: Vec::new(),
         particles: Vec::new(),
         decals: Vec::new(),
         style: se_render::StyleSettings::default(),
@@ -1307,13 +1319,27 @@ where
             });
         }
         if let Some(light) = entity_ref.get::<se_ecs::PointLight>() {
-            scene.point_lights.push(PointLight {
-                position: transform.translation,
-                color: Vec3::from(light.color),
-                intensity: light.intensity,
-                range: light.range,
-                shadows: light.shadows,
-            });
+            let lamp = crate::lamp_view::lamp(light, &transform);
+            if !light.ies.is_empty() && !lamp.shape.is_area() {
+                scene
+                    .profile_requests
+                    .push(crate::lamp_view::ProfileRequest {
+                        light: scene.point_lights.len(),
+                        path: light.ies.clone(),
+                        lumens: light.lumens,
+                    });
+            }
+            if lamp.modelled {
+                let mut model = |path: &str| models.get_or_load(path, load);
+                crate::lamp_view::push_surface(
+                    &mut scene.instances,
+                    &lamp,
+                    &transform,
+                    &mut model,
+                )?;
+                scene.entities.resize(scene.instances.len(), entity);
+            }
+            scene.point_lights.push(lamp);
         }
         if scene.reflection_probe.is_none() && entity_ref.contains::<se_ecs::ReflectionProbe>() {
             scene.reflection_probe = Some(ReflectionProbe {
@@ -1325,7 +1351,9 @@ where
             scene.light = DirectionalLight {
                 direction: light.direction,
                 color: Vec3::from(light.color),
-                intensity: light.intensity,
+                intensity: light
+                    .lux
+                    .map_or(light.intensity, |lux| lux / se_render::LUX_PER_UNIT),
                 ambient: Vec3::from(light.ambient),
                 shadows: light.shadows,
             };

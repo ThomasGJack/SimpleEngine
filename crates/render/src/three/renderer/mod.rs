@@ -30,6 +30,8 @@ use crate::three::crowd_gpu::CrowdRenderer;
 use crate::three::cull::{CullGrid, Frustum, SizeTest, Sphere, ViewCounts};
 use crate::three::effects::{DecalInstance, EffectsRenderer, ParticleSystem, StyleSettings};
 use crate::three::hlod::{self, HlodCache, HlodSource, PendingGrid};
+use crate::three::ies::LightProfile;
+use crate::three::lamp::{LampTable, LightProfileId, MAX_PROFILES};
 use crate::three::lighting::{
     self, CascadeAnchors, MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS,
     PointLight, ProbeGrid, ReflectionProbe,
@@ -187,8 +189,15 @@ pub struct Renderer3d {
     env_mip: wgpu::RenderPipeline,
     env_mip_layout: wgpu::BindGroupLayout,
     gi_grid: Option<ProbeGrid>,
+    /// Phase 121 : numéro de forme de chaque lampe de l'image.
+    lamp_shapes: Vec<u32>,
+    /// Profils mesurés chargés.
+    light_profiles: Vec<LightProfile>,
     gi_cursor: u32,
     env_position: Option<Vec3>,
+    /// Place demandée pour la sonde, avant de l'écarter des objets, et boîtes qui la contiennent.
+    env_wanted: Vec3,
+    env_boxes: u32,
     env_cursor: usize,
     sampler: wgpu::Sampler,
     white: wgpu::TextureView,
@@ -287,6 +296,41 @@ pub struct Renderer3d {
 }
 
 impl Renderer3d {
+    /// Phase 121 : charge la répartition de lumière d'un luminaire (fichier IES) ; `None` quand
+    /// [`MAX_PROFILES`] profils sont déjà chargés.
+    pub fn add_light_profile(
+        &mut self,
+        gpu: &GpuContext,
+        profile: LightProfile,
+    ) -> Option<LightProfileId> {
+        let id = LightProfileId(self.light_profiles.len() as u32);
+        if self.light_profiles.len() == MAX_PROFILES {
+            return None;
+        }
+        self.myriade.write_profile(&gpu.queue, id, &profile.table);
+        self.light_profiles.push(profile);
+        Some(id)
+    }
+
+    /// Remplace un profil déjà chargé (fichier modifié).
+    pub fn set_light_profile(
+        &mut self,
+        gpu: &GpuContext,
+        id: LightProfileId,
+        profile: LightProfile,
+    ) {
+        if let Some(slot) = self.light_profiles.get_mut(id.0 as usize) {
+            self.myriade.write_profile(&gpu.queue, id, &profile.table);
+            *slot = profile;
+        }
+    }
+
+    /// Profil chargé par [`Self::add_light_profile`].
+    #[must_use]
+    pub fn light_profile(&self, id: LightProfileId) -> Option<&LightProfile> {
+        self.light_profiles.get(id.0 as usize)
+    }
+
     /// Phase 71 : état de Myriade après la dernière image (lumières, grappes, ombres).
     #[must_use]
     pub fn myriade_stats(&self) -> &MyriadeStats {

@@ -70,6 +70,7 @@ pub fn material_override(m: &se_ecs::Material3d) -> MaterialOverride {
         outline_color: m.outline_color,
         shader: None,
         layers: surface_layers(&m.layers),
+        lamp: false,
     }
 }
 
@@ -207,17 +208,37 @@ pub trait ShaderHost {
     /// # Errors
     /// WGSL invalide (ligne et colonne), erreur GPU.
     fn set_material_shader(&mut self, name: &str, source: &str) -> Result<ShaderId, RenderError>;
+
+    /// Moteur 3D et GPU, pour les profils de lampes (phase 121).
+    ///
+    /// # Errors
+    /// Moteur 3D impossible à créer.
+    fn gpu_and_3d(
+        &mut self,
+    ) -> Result<(&se_render::GpuContext, &mut se_render::Renderer3d), RenderError>;
 }
 
 impl ShaderHost for WindowRenderer {
     fn set_material_shader(&mut self, name: &str, source: &str) -> Result<ShaderId, RenderError> {
         WindowRenderer::set_material_shader(self, name, source)
     }
+
+    fn gpu_and_3d(
+        &mut self,
+    ) -> Result<(&se_render::GpuContext, &mut se_render::Renderer3d), RenderError> {
+        WindowRenderer::gpu_and_renderer_3d(self)
+    }
 }
 
 impl ShaderHost for OffscreenRenderer {
     fn set_material_shader(&mut self, name: &str, source: &str) -> Result<ShaderId, RenderError> {
         OffscreenRenderer::set_material_shader(self, name, source)
+    }
+
+    fn gpu_and_3d(
+        &mut self,
+    ) -> Result<(&se_render::GpuContext, &mut se_render::Renderer3d), RenderError> {
+        OffscreenRenderer::gpu_and_renderer_3d(self)
     }
 }
 

@@ -1,5 +1,5 @@
 //! Modèles intégrés au moteur, utilisables sans fichier : `@sapin`, `@arbre`, `@cube`, `@plan`,
-//! `@sphere`.
+//! `@sphere`, `@cylindre`.
 //! Pratiques pour l'IA (forêt de test en une ligne) et pour les tests.
 
 use std::f32::consts::TAU;
@@ -9,7 +9,15 @@ use glam::Vec3;
 use super::{MaterialData, MeshData, ModelData, Vertex3d};
 
 /// Noms des modèles intégrés acceptés par [`ModelData::builtin`].
-pub const BUILTIN_MODELS: [&str; 6] = ["@sapin", "@arbre", "@feuillu", "@cube", "@plan", "@sphere"];
+pub const BUILTIN_MODELS: [&str; 7] = [
+    "@sapin",
+    "@arbre",
+    "@feuillu",
+    "@cube",
+    "@plan",
+    "@sphere",
+    "@cylindre",
+];
 
 impl ModelData {
     /// Modèle intégré nommé `name` (voir [`BUILTIN_MODELS`]) ; `None` si le nom est inconnu.
@@ -22,8 +30,40 @@ impl ModelData {
             "@cube" => Some(Self::cube(1.0, [0.8, 0.8, 0.8, 1.0])),
             "@plan" => Some(Self::plane(1.0, [0.8, 0.8, 0.8, 1.0])),
             "@sphere" => Some(Self::sphere(1.0, [0.8, 0.8, 0.8, 1.0])),
+            "@cylindre" => Some(Self::cylinder(0.5, 1.0, 32, [0.8, 0.8, 0.8, 1.0])),
             _ => None,
         }
+    }
+
+    /// Cylindre vertical fermé, centré sur l'origine.
+    #[must_use]
+    pub fn cylinder(radius: f32, height: f32, sides: u32, color: [f32; 4]) -> Self {
+        let sides = sides.max(3);
+        let mut mesh = MeshData::empty("cylindre", 0);
+        let base = Vec3::new(0.0, -height * 0.5, 0.0);
+        mesh.add_cone(base, radius, radius, height, sides);
+        // `add_cone` ne ferme que le bas : le haut, tourné vers +Y.
+        let center = mesh.vertices.len() as u32;
+        mesh.vertices.push(Vertex3d {
+            position: [0.0, height * 0.5, 0.0],
+            normal: [0.0, 1.0, 0.0],
+            uv: [0.5, 0.5],
+        });
+        for i in 0..=sides {
+            let (s, c) = (i as f32 / sides as f32 * TAU).sin_cos();
+            for (normal, y) in [(1.0, height * 0.5), (-1.0, -height * 0.5)] {
+                mesh.vertices.push(Vertex3d {
+                    position: [c * radius, y, s * radius],
+                    normal: [0.0, normal, 0.0],
+                    uv: [0.5 + 0.5 * c, 0.5 + 0.5 * s],
+                });
+            }
+        }
+        for i in 0..sides {
+            let a = center + 1 + i * 2;
+            mesh.indices.extend([center, a + 2, a]);
+        }
+        Self::single("@cylindre", mesh.vertices, mesh.indices, color)
     }
 
     /// Sapin low-poly d'environ 8 m : tronc + trois cônes de feuillage.

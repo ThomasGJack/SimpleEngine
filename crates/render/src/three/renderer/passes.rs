@@ -34,7 +34,9 @@ pub(super) fn scene_attachment<'a>(
 }
 
 impl Renderer3d {
-    /// Dessine les maillages des groupes (ombres : sans matériau ; captures : opaques).
+    /// Dessine les maillages opaques des groupes (ombres : sans matériau). Le verre laisse passer
+    /// la lumière, et celle des lampes est calculée à part : ni l'un ni les autres ne sont dans les
+    /// cartes d'ombre et les captures.
     pub(super) fn draw_models(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
@@ -43,7 +45,7 @@ impl Renderer3d {
         materials: bool,
     ) {
         pass.set_vertex_buffer(1, self.instances.slice(..));
-        for g in groups.iter().filter(|g| !materials || !g.transparent) {
+        for g in groups.iter().filter(|g| !g.transparent && !g.lamp) {
             let Some(model) = self.models.get(g.model.0 as usize) else {
                 continue;
             };

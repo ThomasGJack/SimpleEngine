@@ -1,6 +1,8 @@
 //! Déroulé d'une image, de la mise à jour des tampons au post-traitement.
 
 use super::*;
+use crate::three::lamp::lueur_rows;
+use crate::three::lueur::LueurLamp;
 
 impl Renderer3d {
     /// Enregistre dans `encoder` le dessin de `frame` vers `final_target` (taille
@@ -284,22 +286,21 @@ impl Renderer3d {
         self.rt_used = false;
         let sun_shadows = plan.uniform.sun_dir[3] > 0.5;
         // Les rayons ne voient pas les objets animés : leurs cartes d'ombre complètent.
-        if sun_shadows
-            && self.sun_shadows.layers > plan.cascade_count
-            && (crowd_shadows
-                || order.iter().any(|i| {
-                    i.morph_weights.is_some()
-                        || self
-                            .models
-                            .get(i.model.0 as usize)
-                            .is_some_and(|m| m.skeleton.is_some())
-                }))
-        {
+        let animated = crowd_shadows
+            || order.iter().any(|i| {
+                i.morph_weights.is_some()
+                    || self
+                        .models
+                        .get(i.model.0 as usize)
+                        .is_some_and(|m| m.skeleton.is_some())
+            });
+        if sun_shadows && self.sun_shadows.layers > plan.cascade_count && animated {
             plan.uniform.sun_dir[3] = 2.0;
         }
         // Phase 104 : ray tracing complet (réglage `ray_tracing`, préréglages haut / ultra).
         let rts = settings.ray_tracing;
-        let rt_shadows = (frame.ray_traced_shadows || rts.wants_shadows()) && sun_shadows;
+        let rt_shadows = (frame.ray_traced_shadows || rts.wants_shadows())
+            && (sun_shadows || !plan.point_passes.is_empty());
         let rt_path = rts.wants_path_tracing() && !empty && self.rt.is_some();
         let rt_light = rt_light && !empty;
         let rt_hybrid = rts.wants_hybrid() && !empty && self.rt.is_some();
@@ -369,7 +370,12 @@ impl Renderer3d {
             gpu.queue.write_buffer(
                 &rt.shadow_params,
                 0,
-                bytemuck::cast_slice(&[cone, samples as f32, self.post.frame_index() as f32, 0.0]),
+                bytemuck::cast_slice(&[
+                    cone,
+                    samples as f32,
+                    self.post.frame_index() as f32,
+                    f32::from(u8::from(animated)),
+                ]),
             );
         }
         // Phase 70 : Lueur (champ de la scène, cache monde, cache de radiance).
@@ -397,7 +403,13 @@ impl Renderer3d {
                     .iter()
                     .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
                     .take(MAX_POINT_LIGHTS)
-                    .map(|p| (p.position, p.range, p.color * p.intensity))
+                    .map(|p| LueurLamp {
+                        position: p.position,
+                        range: p.range,
+                        color: p.color * p.intensity,
+                        shape: (!p.shape.is_plain())
+                            .then(|| lueur_rows(&p.shape, &self.light_profiles)),
+                    })
                     .collect(),
             };
             let tlas = if lueur_hw && tlas_built {
@@ -759,7 +771,11 @@ impl Renderer3d {
         self.rt_stats = self.ray_tracing_report(
             gpu,
             &settings,
-            (rt_shadows && self.rt_used, hybrid_out.as_ref(), path_done),
+            (
+                rt_shadows && sun_shadows && self.rt_used,
+                hybrid_out.as_ref(),
+                path_done,
+            ),
             sun_shadows,
         );
         self.post.set_ray_traced(hybrid_out, path_done);

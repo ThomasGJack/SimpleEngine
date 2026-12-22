@@ -14,15 +14,19 @@ use crate::three::post::{SceneWrite, scene_targets};
 use crate::three::reference::{ReferenceTracer, TraceRequest};
 
 const LIGHT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// Lumière de la surface ; son alpha contient deux nombres (voir `cs_light`).
+const DIRECT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 const GUIDE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Uint;
 /// Écart entre deux tranches d'uniformes (alignement des décalages dynamiques).
 const SLOT: u64 = 512;
 /// Passes du filtre spatial (pas de 1, 2, 4, 8 et 16 pixels).
 const FILTER_PASSES: u32 = 5;
-/// Images moyennées quand la caméra ou la scène bouge.
+/// Passes pour une image isolée, dont chaque pixel a déjà beaucoup de tirages.
+const STILL_FILTER_PASSES: u32 = 3;
+/// Images moyennées au plus quand la caméra ou la scène bouge.
 const MOVING_FRAMES: f32 = 32.0;
-/// Images moyennées tant que rien ne bouge : l'image rejoint la référence.
-const STILL_FRAMES: f32 = 2048.0;
+/// Tirages moyennés tant que rien ne bouge : l'image rejoint la référence.
+const STILL_SAMPLES: f32 = 2048.0;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -70,11 +74,11 @@ impl Targets {
         let past = |a: &str, b: &str, c: &str| [light(a), light(b), light(c)];
         Self {
             size,
-            raw: past(
-                "se_render.light_diffuse",
-                "se_render.light_specular",
-                "se_render.light_direct",
-            ),
+            raw: [
+                light("se_render.light_diffuse"),
+                light("se_render.light_specular"),
+                storage_texture(device, "se_render.light_direct", size, DIRECT_FORMAT),
+            ],
             guide: [
                 guide("se_render.light_guide_a"),
                 guide("se_render.light_guide_b"),
@@ -180,6 +184,7 @@ impl PathLight {
                 tex(8),
                 tex(9),
                 tex(10),
+                tex(11),
                 storage(12, LIGHT_FORMAT),
                 storage(13, LIGHT_FORMAT),
                 storage(14, LIGHT_FORMAT),
@@ -278,7 +283,7 @@ impl PathLight {
         self.frame = 0;
     }
 
-    /// Images gardées au plus : beaucoup quand ni la vue, ni la scène ne changent.
+    /// Tirages gardés au plus : beaucoup quand ni la vue, ni la scène ne changent.
     fn kept_frames(&self, req: &LightRequest, scene: u64) -> f32 {
         let still = self
             .past
@@ -286,20 +291,13 @@ impl PathLight {
         if !req.denoise {
             1.0
         } else if still {
-            STILL_FRAMES
+            STILL_SAMPLES
         } else {
-            MOVING_FRAMES
+            MOVING_FRAMES * req.samples.max(1) as f32
         }
     }
 
-    fn write_params(
-        &self,
-        gpu: &GpuContext,
-        f: &RtFrame,
-        size: (u32, u32),
-        kept: f32,
-        velocity: bool,
-    ) {
+    fn write_params(&self, gpu: &GpuContext, f: &RtFrame, size: (u32, u32), kept: f32, flags: u32) {
         let past = self.past.unwrap_or(Past {
             view_proj: f.view_proj,
             steady_view_proj: f.view_proj,
@@ -314,7 +312,7 @@ impl PathLight {
                 prev_view_proj: past.view_proj.to_cols_array_2d(),
                 camera: f.camera.extend(f32::from(u8::from(forget))).to_array(),
                 prev_camera: past.camera.extend(kept).to_array(),
-                size: [size.0, size.1, 1 << pass, u32::from(velocity)],
+                size: [size.0, size.1, 1 << pass, flags],
             };
             gpu.queue.write_buffer(
                 &self.params,
@@ -363,6 +361,7 @@ impl PathLight {
                 view_entry(8, past[2]),
                 view_entry(9, pass.velocity.unwrap_or(&t.empty)),
                 view_entry(10, pass.depth),
+                view_entry(11, &t.raw[2]),
                 view_entry(12, pass.output[0]),
                 view_entry(13, pass.output[1]),
                 view_entry(14, pass.output[2]),
@@ -396,7 +395,8 @@ impl PathLight {
         }
         let scene = reference.scene_key();
         let kept = self.kept_frames(req, scene);
-        self.write_params(gpu, f, size, kept, velocity.is_some());
+        let flags = (req.samples.max(1) << 1) | u32::from(velocity.is_some());
+        self.write_params(gpu, f, size, kept, flags);
         self.frame = self.frame.wrapping_add(1);
         let previous = self.current;
         self.current = 1 - previous;
@@ -440,7 +440,12 @@ impl PathLight {
         );
         if req.denoise {
             let mut read = [diffuse, specular];
-            for pass in 0..=FILTER_PASSES {
+            let passes = if req.still {
+                STILL_FILTER_PASSES
+            } else {
+                FILTER_PASSES
+            };
+            for pass in 0..=passes {
                 let [a, b] = &t.work[(pass % 2) as usize];
                 let (pipeline, slot) = match pass {
                     0 => (&self.variance, 0),

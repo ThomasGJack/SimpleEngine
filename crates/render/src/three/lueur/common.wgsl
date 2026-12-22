@@ -55,8 +55,10 @@ struct LueurParams {
     frame: vec4<u32>,
     // x : travaux d'assemblage, y : voxels à assembler, z : groupes en x, w : libre.
     jobs: vec4<u32>,
-    // 8 lumières ponctuelles : (position, portée), (couleur × intensité, 0).
+    // 8 lampes : (position, portée), (couleur × intensité, forme).
     points: array<vec4<f32>, 16>,
+    // Formes des lampes (3 lignes chacune), puis profils moyens (4 lignes chacune).
+    lamp_rows: array<vec4<f32>, 56>,
 };
 
 struct ProbeState {

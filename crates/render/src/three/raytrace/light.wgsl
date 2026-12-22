@@ -13,9 +13,10 @@ struct Params {
     prev_view_proj: mat4x4<f32>,
     // xyz : caméra ; w : 1 = historique à oublier.
     camera: vec4<f32>,
-    // xyz : caméra précédente ; w : images gardées au plus.
+    // xyz : caméra précédente ; w : tirages gardés au plus.
     prev_camera: vec4<f32>,
-    // Taille (l, h), pas du filtre (px), 1 = vitesse des objets connue.
+    // Taille (l, h), pas du filtre (px), tirages par image × 2 + 1 si la vitesse des objets est
+    // connue.
     size: vec4<u32>,
 };
 
@@ -123,7 +124,7 @@ fn recall(uv: vec2<f32>, g: Guide, t: f32) -> Past {
     return out;
 }
 
-// État : x images accumulées (diffus), y (reflet), z distance du point reflété (0 : inconnue),
+// État : x tirages accumulés (diffus), y (reflet), z distance du point reflété (0 : inconnue),
 // w 1 si la lumière calculée remplace la scène tramée.
 @compute @workgroup_size(8, 8)
 fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -151,16 +152,15 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
     let slack = 0.02 * g.t + 0.02;
     let used = !g.approximate && g.t < drawn + slack && (g.glass || g.t > drawn - slack);
 
-    let d = textureLoad(diffuse_tex, p, 0).rgb;
-    let s = textureLoad(specular_tex, p, 0);
-    let ld = luminance(d);
-    let ls = luminance(s.rgb);
-    var diffuse = vec4<f32>(d, ld * ld);
-    var specular = vec4<f32>(s.rgb, ls * ls);
-    var state = vec4<f32>(1.0, 1.0, s.w, f32(used));
+    // Alpha : moyenne des carrés de la luminance.
+    var diffuse = textureLoad(diffuse_tex, p, 0);
+    var specular = textureLoad(specular_tex, p, 0);
+    let reflected = floor(textureLoad(direct_tex, p, 0).a) / 64.0;
+    let drawn_now = f32(params.size.w >> 1u);
+    var state = vec4<f32>(drawn_now, drawn_now, reflected, f32(used));
     if params.camera.w < 0.5 {
         var moved = vec2<f32>(0.0);
-        if params.size.w == 1u {
+        if (params.size.w & 1u) != 0u {
             moved = textureLoad(velocity_tex, p, 0).xy;
         }
         let world = params.camera.xyz + dir * g.t;
@@ -170,10 +170,10 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
             let t = distance(world, params.prev_camera.xyz);
             let past = recall(past_uv, g, t);
             if past.weight > 0.0 {
-                state.x = min(past.state.x + 1.0, params.prev_camera.w);
-                diffuse = mix(past.diffuse, diffuse, 1.0 / state.x);
-                let far = select(past.state.z, mix(past.state.z, s.w, 0.2), s.w > 0.0 && past.state.z > 0.0);
-                state.z = select(far, s.w, past.state.z <= 0.0);
+                state.x = max(min(past.state.x + drawn_now, params.prev_camera.w), drawn_now);
+                diffuse = mix(past.diffuse, diffuse, drawn_now / state.x);
+                let far = select(past.state.z, mix(past.state.z, reflected, 0.2), reflected > 0.0);
+                state.z = select(far, reflected, past.state.z <= 0.0);
                 // Reflet net : l'image reflétée est derrière la surface, à la distance du point vu.
                 var seen = past;
                 if g.roughness < 0.35 && state.z > 0.0 && !g.glass {
@@ -183,8 +183,8 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
                     seen = recall(mix(image_uv, past_uv, smoothstep(0.15, 0.35, g.roughness)), g, t);
                 }
                 if seen.weight > 0.0 {
-                    state.y = min(seen.state.y + 1.0, params.prev_camera.w);
-                    specular = mix(seen.specular, specular, 1.0 / state.y);
+                    state.y = max(min(seen.state.y + drawn_now, params.prev_camera.w), drawn_now);
+                    specular = mix(seen.specular, specular, drawn_now / state.y);
                 }
             }
         }
@@ -199,6 +199,7 @@ struct Neighbour {
     // Ressemblance des surfaces (0 à 1) et distance au centre (m).
     same: f32,
     away: f32,
+    turn: f32,
 };
 
 fn neighbour(p: vec2<i32>, o: vec2<i32>, g: Guide, world: vec3<f32>) -> Neighbour {
@@ -212,22 +213,21 @@ fn neighbour(p: vec2<i32>, o: vec2<i32>, g: Guide, world: vec3<f32>) -> Neighbou
         return out;
     }
     let to = params.camera.xyz + view_dir(pixel_uv(out.p)) * h.t - world;
-    // Écart au plan de la surface, rapporté à la taille d'un pixel.
+    // Écart au plan de la surface.
     let off = abs(dot(to, g.normal));
     out.away = length(to);
+    out.turn = max(1.0 - dot(g.normal, h.normal), 0.0);
     out.same = exp(-off / (0.004 * g.t + 0.002)) * pow(max(dot(g.normal, h.normal), 0.0), 64.0);
     return out;
 }
 
-// Rayon (m) sur la surface où les reflets montrent encore à peu près la même chose.
-fn lobe_radius(g: Guide, reflected: f32) -> f32 {
+// Ressemblance des reflets de deux points : leurs directions doivent rester dans le lobe du
+// matériau. `away` : distance entre eux (m) ; `turn` : 1 − cosinus entre leurs normales.
+fn lobe_weight(g: Guide, reflected: f32, away: f32, turn: f32) -> f32 {
     let alpha = g.roughness * g.roughness;
-    return alpha * 0.5 * max(reflected, 0.05);
-}
-
-fn lobe_weight(g: Guide, reflected: f32, away: f32) -> f32 {
-    let r = lobe_radius(g, reflected);
-    return exp(-(away * away) / max(2.0 * r * r, 1e-9));
+    // Le regard et le point reflété tournent tous deux quand on se déplace sur la surface.
+    let angle = away * (1.0 / max(g.t, 0.05) + 1.0 / max(reflected, 0.05));
+    return exp(-(2.0 * angle * angle + 4.0 * turn) / max(alpha * alpha, 1e-7));
 }
 
 // Grain de chaque pixel : mesuré dans le temps, ou parmi les voisins tant que l'historique est
@@ -249,8 +249,8 @@ fn cs_variance(@builtin(global_invocation_id) id: vec3<u32>) {
     let state = textureLoad(state_tex, p, 0);
     let count = state.xy;
     let l = vec2<f32>(luminance(diffuse.rgb), luminance(specular.rgb));
-    // Variance de la moyenne des images gardées.
-    var variance = max(vec2<f32>(diffuse.a, specular.a) - l * l, vec2<f32>(0.0)) / max(count, vec2<f32>(1.0));
+    // Variance de la moyenne des tirages gardés.
+    var variance = max(vec2<f32>(diffuse.a, specular.a) - l * l, vec2<f32>(0.0)) / max(count - 1.0, vec2<f32>(1.0));
     if min(count.x, count.y) < 6.0 {
         let world = params.camera.xyz + view_dir(pixel_uv(p)) * g.t;
         var m1 = l;
@@ -269,7 +269,7 @@ fn cs_variance(@builtin(global_invocation_id) id: vec3<u32>) {
                     luminance(textureLoad(diffuse_tex, q.p, 0).rgb),
                     luminance(textureLoad(specular_tex, q.p, 0).rgb),
                 );
-                let w = vec2<f32>(q.same, q.same * lobe_weight(g, state.z, q.away));
+                let w = vec2<f32>(q.same, q.same * lobe_weight(g, state.z, q.away, q.turn));
                 m1 += w * lq;
                 m2 += w * lq * lq;
                 total += w;
@@ -310,7 +310,7 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
             vw += k;
         }
     }
-    let spread = 3.0 * sqrt(v / vw) + vec2<f32>(1e-4);
+    let spread = 2.0 * sqrt(v / vw) + vec2<f32>(1e-4);
     let l = vec2<f32>(luminance(diffuse.rgb), luminance(specular.rgb));
     let step = i32(params.size.z);
     let kernel = array<f32, 3>(0.375, 0.25, 0.0625);
@@ -331,7 +331,7 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
             let sq = textureLoad(specular_tex, q.p, 0);
             let lq = vec2<f32>(luminance(dq.rgb), luminance(sq.rgb));
             let k = kernel[abs(x)] * kernel[abs(y)] * q.same;
-            let w = k * exp(-abs(lq - l) / spread) * vec2<f32>(1.0, lobe_weight(g, state.z, q.away));
+            let w = k * exp(-abs(lq - l) / spread) * vec2<f32>(1.0, lobe_weight(g, state.z, q.away, q.turn));
             sum_d += dq * vec4<f32>(vec3<f32>(w.x), w.x * w.x);
             sum_s += sq * vec4<f32>(vec3<f32>(w.y), w.y * w.y);
             total += w;
@@ -373,7 +373,7 @@ fn fs_compose(@builtin(position) pos: vec4<f32>) -> Composed {
     let world = params.camera.xyz + view_dir(pixel_uv(p)) * g.t;
     let clip = params.view_proj * vec4<f32>(world, 1.0);
     var out: Composed;
-    out.color = vec4<f32>(direct.rgb + lit * direct.a, 1.0);
+    out.color = vec4<f32>(direct.rgb + lit * (fract(direct.a) / 0.99), 1.0);
     out.normal = vec4<f32>(g.normal, g.roughness);
     out.indirect = vec4<f32>(0.0, 0.0, 0.0, -1.0);
     out.specular = vec4<f32>(0.0);

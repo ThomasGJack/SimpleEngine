@@ -102,7 +102,7 @@ pub(crate) fn render_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "lights_add",
-            description: "Ajoute des lumières ponctuelles en une commande annulable (jusqu'à 4096) : une entité par lumière avec Transform3d + PointLight. `lights` : [{\"position\": [x, y, z], \"color\": [r, g, b] (défaut blanc chaud), \"intensity\" (défaut 8), \"range\" (m, défaut 8), \"shadows\" (défaut true), \"name\"}]. Myriade (phase 71) les affiche toutes : les 4 plus importantes ombrées par cubemap, les autres par rayons. Vérifier avec screenshot puis get_myriade.",
+            description: "Ajoute des lampes en une commande annulable (jusqu'à 4096) : une entité par lumière avec Transform3d + PointLight. `lights` : [{\"position\": [x, y, z], \"color\": [r, g, b] (défaut blanc chaud), \"intensity\" (défaut 8), \"range\" (m, défaut 8), \"shadows\" (défaut true), \"name\", et comme light_add : \"kind\" (point, spot, panel, tube), \"lumens\", \"angle\", \"blend\", \"size\", \"ies\", \"visible\", \"direction\"}]. Myriade (phase 71) les affiche toutes : les 4 plus importantes ombrées par cubemap, les autres par rayons. Vérifier avec screenshot puis get_myriade.",
             schema: object(
                 json!({
                     "lights": {
@@ -115,7 +115,15 @@ pub(crate) fn render_tool_defs() -> Vec<ToolDef> {
                                 "intensity": { "type": "number" },
                                 "range": { "type": "number" },
                                 "shadows": { "type": "boolean" },
-                                "name": { "type": "string" }
+                                "name": { "type": "string" },
+                                "kind": { "type": "string", "enum": ["point", "spot", "panel", "tube"] },
+                                "lumens": { "type": "number", "minimum": 0 },
+                                "angle": { "type": "number" },
+                                "blend": { "type": "number" },
+                                "size": { "type": "array", "items": { "type": "number" } },
+                                "ies": { "type": "string" },
+                                "visible": { "type": "boolean" },
+                                "direction": { "type": "array", "items": { "type": "number" } }
                             },
                             "required": ["position"]
                         }
@@ -602,31 +610,33 @@ impl ToolContext<'_> {
                 some => vec3(some)
                     .ok_or_else(|| format!("lumière {i} : « color » doit être [r, g, b]"))?,
             };
-            let number = |key: &str, default: f64| -> Result<f64, String> {
-                match light.get(key) {
-                    None => Ok(default),
-                    Some(v) => v
-                        .as_f64()
-                        .filter(|x| x.is_finite() && *x >= 0.0)
-                        .ok_or_else(|| format!("lumière {i} : « {key} » doit être un nombre ≥ 0")),
+            let mut fields = light.as_object().cloned().unwrap_or_default();
+            fields.insert("color".into(), json!(color));
+            for key in ["intensity", "range", "lumens"] {
+                if fields
+                    .get(key)
+                    .is_some_and(|v| !v.as_f64().is_some_and(|x| x.is_finite() && x >= 0.0))
+                {
+                    return Err(format!("lumière {i} : « {key} » doit être un nombre ≥ 0"));
                 }
-            };
+            }
+            let kind = light.get("kind").and_then(Value::as_str).unwrap_or("point");
+            if !["point", "spot", "panel", "tube"].contains(&kind) {
+                return Err(format!(
+                    "lumière {i} : « kind » {kind} inconnu ; valeurs : point, spot, panel, tube"
+                ));
+            }
+            let (lamp, transform) =
+                crate::lights::lamp_components(self.assets_root, kind, position, &fields)
+                    .map_err(|e| format!("lumière {i} : {e}"))?;
             let mut c = SerializedComponents::new();
             let name = light
                 .get("name")
                 .and_then(Value::as_str)
                 .map_or_else(|| format!("lumière {i}"), str::to_owned);
             c.insert("Name".into(), json!(name));
-            c.insert("Transform3d".into(), json!({ "translation": position }));
-            c.insert(
-                "PointLight".into(),
-                json!({
-                    "color": color,
-                    "intensity": number("intensity", 8.0)?,
-                    "range": number("range", 8.0)?,
-                    "shadows": light.get("shadows").and_then(Value::as_bool).unwrap_or(true),
-                }),
-            );
+            c.insert("Transform3d".into(), transform);
+            c.insert("PointLight".into(), lamp);
             commands.push(Command::CreateEntity {
                 id: None,
                 components: c,

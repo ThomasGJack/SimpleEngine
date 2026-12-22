@@ -41,7 +41,8 @@ struct Instance {
     // metallic, roughness.
     params: vec4<f32>,
     // Premier mot des sommets, premier mot des indices, triangles, drapeaux
-    // (1 transparent, 2 matériau d'instance, 4 matériau rendu avec le modèle standard).
+    // (1 transparent, 2 matériau d'instance, 4 matériau rendu avec le modèle standard, 8 lampe : ne
+    // brille que du côté de ses normales).
     mesh: vec4<u32>,
     // Premier texel, largeur, hauteur (0 = sans texture).
     texture: vec4<u32>,
@@ -55,7 +56,8 @@ struct Instance {
 @group(0) @binding(3) var<storage, read> geometry: array<u32>;
 // Texels sRGB des textures de couleur.
 @group(0) @binding(4) var<storage, read> texels: array<u32>;
-// Lampes (position + couleur), puis objets lumineux (instance, probabilité cumulée).
+// Lampes (position + couleur et forme), objets lumineux (instance, probabilité cumulée), puis
+// formes et profils des lampes (`lamp.wgsl`) à la ligne `misc.w`.
 @group(0) @binding(5) var<storage, read> lights: array<vec4<f32>>;
 @group(0) @binding(6) var<storage, read> sky_table: array<vec4<f32>>;
 @group(0) @binding(7) var accum_in: texture_2d<f32>;
@@ -63,7 +65,7 @@ struct Instance {
 // Sorties de `cs_light` (préréglage « ultra »), décrites dans `raytrace/light.wgsl`.
 @group(0) @binding(9) var diffuse_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(10) var specular_out: texture_storage_2d<rgba16float, write>;
-@group(0) @binding(11) var direct_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(11) var direct_out: texture_storage_2d<rgba32float, write>;
 @group(0) @binding(12) var guide_out: texture_storage_2d<rgba32uint, write>;
 
 const PI: f32 = 3.14159265;
@@ -84,6 +86,14 @@ fn brdf_table(i: u32) -> u32 {
     return params.brdf_table[i / 4u][i % 4u];
 }
 //#brdf
+
+//#falloff
+
+fn lamp_word(i: u32) -> f32 {
+    return lights[u32(params.misc.w) + i / 4u][i % 4u];
+}
+
+//#lamp
 
 //#surface
 
@@ -271,6 +281,9 @@ fn surface_point(index: u32, triangle: u32, bary: vec2<f32>, dir: vec3<f32>) -> 
     } else {
         let snow = params.misc.x * smoothstep(0.55, 0.9, p.normal.y);
         p.base = mix(p.base, vec3<f32>(0.92, 0.94, 0.97), snow);
+    }
+    if !p.front && (mesh.w & 8u) != 0u {
+        p.emission = vec3<f32>(0.0);
     }
     p.metallic = clamp(s.metallic, 0.0, 1.0);
     p.roughness = clamp(s.roughness, BRDF_MIN_ROUGHNESS, 1.0);
@@ -494,9 +507,18 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
             if count > tries {
                 k = min(u32(rand() * f32(count)), count - 1u);
             }
-            let to = lights[k * 2u].xyz - s.position;
+            var to = lights[k * 2u].xyz - s.position;
+            var beam = 1.0;
+            let shape = u32(lights[k * 2u + 1u].w + 0.5);
+            if shape > 0u {
+                let lamp = lamp_shape(shape);
+                if lamp.kind >= LAMP_PANEL {
+                    to = lamp_surface_point(lamp, lights[k * 2u].xyz, -to, vec2<f32>(rand(), rand())) - s.position;
+                }
+                beam = lamp_beam(lamp, -normalize(to));
+            }
             let d2 = max(dot(to, to), 1e-8);
-            let f = material_eval(m, s, v, to / sqrt(d2)) * lights[k * 2u + 1u].rgb / d2;
+            let f = material_eval(m, s, v, to / sqrt(d2)) * lights[k * 2u + 1u].rgb * (beam / d2);
             let w = luminance(f);
             if w <= 0.0 {
                 continue;
@@ -556,7 +578,7 @@ fn emitter_candidate(s: Point, origin: vec3<f32>, v: vec3<f32>, m: BrdfView, cou
     let u = rand();
     let bary = vec2<f32>(q * (1.0 - u), q * u);
     // Position d'abord (le côté éclairant dépend de la direction).
-    let e = surface_point(index, triangle, bary, vec3<f32>(0.0, 0.0, 1.0));
+    var e = surface_point(index, triangle, bary, vec3<f32>(0.0, 0.0, 1.0));
     let to = e.position - origin;
     let d2 = dot(to, to);
     if d2 < 1e-10 {
@@ -565,6 +587,9 @@ fn emitter_candidate(s: Point, origin: vec3<f32>, v: vec3<f32>, m: BrdfView, cou
     let dist = sqrt(d2);
     let l = to / dist;
     let cos_light = abs(dot(e.geometric, l));
+    if (instances[index].mesh.w & 8u) != 0u {
+        e = surface_point(index, triangle, bary, l);
+    }
     let f = material_eval(m, s, v, l) * e.emission * e.alpha;
     if cos_light <= 1e-6 || max(f.r, max(f.g, f.b)) <= 0.0 {
         return out;
@@ -869,6 +894,8 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
     var direct = vec3<f32>(0.0);
     var diffuse_albedo = vec3<f32>(0.0);
     var specular_albedo = vec3<f32>(0.0);
+    // Carrés des luminances : le débruitage en tire le grain.
+    var moments = vec2<f32>(0.0);
     var reflected_t = 0.0;
     var reflected = 0.0;
     var same = 0.0;
@@ -893,8 +920,11 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
             same += 1.0;
             diffuse_albedo += first.diffuse_albedo;
             specular_albedo += first.specular_albedo;
-            diffuse += bounded(first.diffuse / max(first.diffuse_albedo, vec3<f32>(1e-3)));
-            specular += bounded(first.specular / max(first.specular_albedo, vec3<f32>(1e-3)));
+            let d = bounded(first.diffuse / max(first.diffuse_albedo, vec3<f32>(1e-3)));
+            let s = bounded(first.specular / max(first.specular_albedo, vec3<f32>(1e-3)));
+            diffuse += d;
+            specular += s;
+            moments += vec2<f32>(luminance(d), luminance(s)) * vec2<f32>(luminance(d), luminance(s));
             direct += finite_or_zero(first.direct);
             if first.reflected_t > 0.0 {
                 reflected_t += 1.0 / first.reflected_t;
@@ -917,10 +947,12 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
     // Matériau que les rayons ne connaissent qu'à peu près : la scène tramée reste.
     let approximate = !center.glass && (instances[center.instance].mesh.w & 4u) != 0u;
     let mean_distance = select(0.0, reflected / max(reflected_t, 1e-6), reflected > 0.0);
-    textureStore(diffuse_out, p, vec4<f32>(diffuse / same, 1.0));
-    textureStore(specular_out, p, vec4<f32>(specular / same, min(mean_distance, 60000.0)));
-    // Alpha : part du pixel couverte par la surface du centre.
-    textureStore(direct_out, p, vec4<f32>(direct / f32(count), part));
+    textureStore(diffuse_out, p, vec4<f32>(diffuse / same, moments.x / same));
+    textureStore(specular_out, p, vec4<f32>(specular / same, moments.y / same));
+    // Alpha : distance du point reflété (1/64 m) + part du pixel couverte par la surface du
+    // centre (moins de 1).
+    let packed = floor(min(mean_distance, 1000.0) * 64.0) + part * 0.99;
+    textureStore(direct_out, p, vec4<f32>(direct / f32(count), packed));
     textureStore(guide_out, p, vec4<u32>(
         octahedral(center.normal) | (u32(center.roughness * 255.0 + 0.5) << 24u),
         bitcast<u32>(center.t),

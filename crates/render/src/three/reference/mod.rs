@@ -18,6 +18,8 @@ use glam::{Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use super::brdf;
+use super::ies::LightProfile;
+use super::lamp::{LAMP_WGSL, RayLamps};
 use super::light::DirectionalLight;
 use super::lighting::PointLight;
 use super::material::OverrideGpu;
@@ -117,6 +119,8 @@ pub(crate) struct SceneInstance<'a> {
     /// Matériau que la référence remplace par le modèle standard : « ultra » garde le rendu
     /// ordinaire de cet objet.
     pub approximate: bool,
+    /// Surface d'une lampe : ne brille que du côté de ses normales.
+    pub lamp: bool,
     /// Rayon de la boîte de l'objet dans le monde (choix des sources).
     pub radius: f32,
 }
@@ -135,6 +139,7 @@ pub(crate) struct SceneLight<'a> {
     /// Diamètre apparent du soleil, en degrés.
     pub sun_degrees: f32,
     pub points: &'a [PointLight],
+    pub profiles: &'a [LightProfile],
     pub background: Background<'a>,
     pub snow: f32,
 }
@@ -238,6 +243,8 @@ fn trace_source() -> String {
     se_shader::compose(include_str!("trace.wgsl"), None)
         .replacen("//#override", brdf::OVERRIDE_WGSL, 1)
         .replacen("//#brdf", brdf::BRDF_WGSL, 1)
+        .replacen("//#falloff", brdf::FALLOFF_WGSL, 1)
+        .replacen("//#lamp", LAMP_WGSL, 1)
         .replacen("//#pattern", brdf::PATTERN_WGSL, 1)
         .replacen("//#sky_lookup", SKY_LOOKUP_WGSL, 1)
 }
@@ -375,7 +382,7 @@ impl ReferenceTracer {
             &[
                 storage(9, wgpu::TextureFormat::Rgba16Float),
                 storage(10, wgpu::TextureFormat::Rgba16Float),
-                storage(11, wgpu::TextureFormat::Rgba16Float),
+                storage(11, wgpu::TextureFormat::Rgba32Float),
                 storage(12, wgpu::TextureFormat::Rgba32Uint),
             ],
         );
@@ -455,16 +462,19 @@ impl ReferenceTracer {
             .collect();
         let total: f32 = power.iter().sum();
         let mut lights: Vec<[f32; 4]> = Vec::new();
-        let points = light
-            .points
-            .iter()
-            .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
-            .take(MAX_LIGHTS);
-        for p in points {
-            lights.push(p.position.extend(p.range).to_array());
-            lights.push((p.color * p.intensity).extend(0.0).to_array());
-        }
-        let point_count = (lights.len() / 2) as u32;
+        let lamps = RayLamps::new(
+            light
+                .points
+                .iter()
+                .filter(|p| {
+                    p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite() && !p.modelled
+                })
+                .take(MAX_LIGHTS),
+            light.profiles,
+        );
+        let shapes_at = lamps.shapes_at as usize;
+        lights.extend(&lamps.rows[..shapes_at]);
+        let point_count = lamps.count;
         let mut emitters = 0;
         if total > 0.0 {
             let mut sum = 0.0;
@@ -475,6 +485,8 @@ impl ReferenceTracer {
                 emitters += 1;
             }
         }
+        let shapes_row = lights.len();
+        lights.extend(&lamps.rows[shapes_at..]);
         if lights.is_empty() {
             lights.push([0.0; 4]);
         }
@@ -508,7 +520,7 @@ impl ReferenceTracer {
                 emitters,
                 u32::from(instances.iter().any(|i| i.transparent)),
             ],
-            misc: [light.snow, 0.0, 0.0, 0.0],
+            misc: [light.snow, 0.0, 0.0, shapes_row as f32],
             brdf_table: brdf::table_rows(),
         };
         let mut key = hash_words(HASH_START ^ pool.key, bytemuck::cast_slice(&raw));
@@ -788,7 +800,8 @@ fn raw_instance(i: &SceneInstance<'_>, pool: &Pool) -> InstanceRaw {
             triangles,
             u32::from(i.transparent)
                 | (u32::from(i.material.is_some()) << 1)
-                | (u32::from(i.approximate) << 2),
+                | (u32::from(i.approximate) << 2)
+                | (u32::from(i.lamp) << 3),
         ],
         texture: [texel, width, height, 0],
         material: i.material.unwrap_or_else(OverrideGpu::none),

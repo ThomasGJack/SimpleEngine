@@ -1,7 +1,8 @@
 //! Rayons matériels : structure d'accélération et passes hybrides.
 
 use super::*;
-use crate::three::raytrace::{HitMaterial, LightRequest, PathLight};
+use crate::three::lamp::RayLamps;
+use crate::three::raytrace::{HitMaterial, LightRequest, MAX_LAMPS, PathLight};
 
 /// Images entre deux calculs du ciel vu dans les reflets, quand il change.
 const SKY_REFRESH: u32 = 16;
@@ -164,6 +165,14 @@ impl Renderer3d {
                         .map_or((mesh.surface.metallic, mesh.surface.roughness), |m| {
                             (m.metallic, m.roughness)
                         });
+                    let lamp = over.is_some_and(|m| m.lamp);
+                    let mut emission = over
+                        .and_then(|m| m.emitted(t))
+                        .unwrap_or(mesh.surface.emissive);
+                    if lamp {
+                        // Signe lu par `hybrid.wgsl` : surface d'une lampe.
+                        emission = emission.map(|e| -e.max(1e-6));
+                    }
                     list.push(TraceInstance {
                         model: instance.model.0,
                         mesh: index,
@@ -171,12 +180,11 @@ impl Renderer3d {
                         material: HitMaterial {
                             color: std::array::from_fn(|c| base[c] * t[c]),
                             metallic,
-                            emission: over
-                                .and_then(|m| m.emitted(t))
-                                .unwrap_or(mesh.surface.emissive),
+                            emission,
                             roughness,
                         },
-                        transparent: over.is_some_and(MaterialOverride::is_transparent),
+                        through: over.and_then(|m| m.let_through(t)),
+                        lamp,
                         source: k as u32,
                     });
                 }
@@ -199,7 +207,8 @@ impl Renderer3d {
                     emission: [0.0; 3],
                     roughness: 1.0,
                 },
-                transparent: false,
+                through: None,
+                lamp: false,
                 source: NO_SOURCE,
             });
         }
@@ -308,15 +317,8 @@ impl Renderer3d {
             let d = |p: &PointLight| p.position.distance(f.camera) - p.range;
             d(a).total_cmp(&d(b))
         });
-        let lamps: Vec<[f32; 4]> = near
-            .iter()
-            .flat_map(|p| {
-                [
-                    p.position.extend(p.range).to_array(),
-                    (p.color * p.intensity).extend(0.0).to_array(),
-                ]
-            })
-            .collect();
+        near.truncate(MAX_LAMPS);
+        let lamps = RayLamps::new(near.into_iter(), &self.light_profiles);
         let scene = RayScene {
             tlas: scene.0,
             materials: scene.1,

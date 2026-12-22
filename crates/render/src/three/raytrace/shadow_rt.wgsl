@@ -1,19 +1,27 @@
 // Phase 24 : ombre du soleil par requête de rayon (TLAS de la scène, groupe 0, liaison 12).
 // Phase 104 : ombres douces — rayons tirés dans le cône du disque solaire (liaison 30 :
-// x = tangente du demi-angle, y = rayons par pixel, z = numéro d'image), le TAA et le
+// x = tangente du demi-angle, y = rayons par pixel, z = numéro d'image, w = 1 : des objets animés manquent aux rayons), le TAA et le
 // temps lissent la pénombre.
 @group(0) @binding(12) var tlas: acceleration_structure;
 @group(0) @binding(30) var<uniform> rt_shadow_params: vec4<f32>;
 
 // Un rayon d'ombre : 1 si la lumière passe (fonction à part : la requête de rayon reste
 // hors de la boucle, ce que certains pilotes exigent).
-fn rt_shadow_ray(origin: vec3<f32>, d: vec3<f32>) -> f32 {
+fn mask_blocked(origin: vec3<f32>, d: vec3<f32>, t_max: f32, mask: u32) -> bool {
     var rq: ray_query;
     // 4 = s'arrêter au premier obstacle trouvé.
-    rayQueryInitialize(&rq, tlas, RayDesc(4u, 0xFFu, 0.001, 2000.0, origin, d));
+    rayQueryInitialize(&rq, tlas, RayDesc(4u, mask, 0.001, t_max, origin, d));
     rayQueryProceed(&rq);
-    let hit = rayQueryGetCommittedIntersection(&rq);
-    return select(1.0, 0.0, hit.kind != RAY_QUERY_INTERSECTION_NONE);
+    return rayQueryGetCommittedIntersection(&rq).kind != RAY_QUERY_INTERSECTION_NONE;
+}
+
+//#transmission
+
+fn rt_shadow_ray(origin: vec3<f32>, d: vec3<f32>) -> f32 {
+    if mask_blocked(origin, d, 2000.0, 0x01u) {
+        return 0.0;
+    }
+    return light_through(origin, d, 2000.0);
 }
 
 fn rt_shadow(p: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>) -> f32 {
@@ -41,4 +49,39 @@ fn rt_shadow(p: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>) -> f32 {
         lit += rt_shadow_ray(origin, d);
     }
     return lit / f32(count);
+}
+
+// Phase 121 : ombre d'une lampe, vers des points tirés sur sa surface : nette au contact, douce
+// au loin, selon la vraie taille de la lampe.
+fn rt_lamp_shadow(shape: u32, center: vec3<f32>, p: vec3<f32>, n: vec3<f32>, salt: u32) -> f32 {
+    let lamp = lamp_shape(shape);
+    let origin = p + n * (0.004 + 0.0015 * distance(p, scene.camera_pos.xyz));
+    let count = max(u32(rt_shadow_params.y), 1u);
+    let q = bitcast<vec3<u32>>(p);
+    var h = q.x * 747796405u ^ q.y * 2891336453u ^ q.z * 277803737u ^ (salt * 9277u);
+    h = (h ^ (h >> 16u)) * 73244475u;
+    h = (h ^ (h >> 16u)) * 73244475u;
+    h = h ^ (h >> 16u);
+    let turn = vec2<f32>(f32(h & 0xffffu), f32(h >> 16u)) / 65536.0;
+    let step = rt_shadow_params.z * f32(count);
+    var lit = 0.0;
+    for (var i = 0u; i < count; i++) {
+        // Suite R2 : points bien répartis d'un rayon et d'une image à l'autre.
+        let u = fract(turn + (step + f32(i)) * vec2<f32>(0.7548777, 0.5698403));
+        let to = lamp_surface_point(lamp, center, p - center, u) - origin;
+        let dist = length(to);
+        lit += rt_lamp_ray(origin, to / dist, max(dist - 0.02, 0.002));
+    }
+    return lit / f32(count);
+}
+
+fn rt_lamp_ray(origin: vec3<f32>, d: vec3<f32>, t_max: f32) -> f32 {
+    if mask_blocked(origin, d, t_max, 0x01u) {
+        return 0.0;
+    }
+    return light_through(origin, d, t_max);
+}
+
+fn rt_misses_animated() -> bool {
+    return rt_shadow_params.w > 0.5;
 }

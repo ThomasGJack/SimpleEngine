@@ -1,5 +1,9 @@
 // Phase 70 — Lueur : rayons logiciels (marche dans le champ de distance), sans RT matériel.
 
+// Départ et fin (en voxels) d'un rayon d'ombre entre une surface et une lampe.
+const LAMP_RAY_START: f32 = 1.0;
+const LAMP_RAY_END: f32 = 1.0;
+
 // L'émission est lue dans les voxels, avec la radiance des surfaces.
 const EMISSION_IN_CACHE: f32 = 1.0;
 const hit_emission: vec3<f32> = vec3<f32>(0.0);

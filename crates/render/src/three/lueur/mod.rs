@@ -29,6 +29,7 @@ use glam::{IVec2, IVec3, Mat4, Vec3};
 
 pub use field::{FIELD_MAX_RES, MeshField};
 
+use super::lamp::LAMP_WGSL;
 use super::maille::NearInstance;
 use super::post::{Lueur, LueurMode};
 use super::renderer::ModelInstance;
@@ -70,7 +71,7 @@ const MAX_SPLAT_VOXELS: u32 = 16 * 1024 * 1024;
 /// Travaux d'assemblage au plus (n° sur 21 bits dans les clés).
 const MAX_SPLATS: usize = (1 << 21) - 1;
 /// Taille d'un emplacement de paramètres (tampon à décalage dynamique).
-const PARAM_STRIDE: u64 = 512;
+const PARAM_STRIDE: u64 = 1536;
 /// Emplacements : image courante + itérations d'une capture isolée.
 const PARAM_SLOTS: u64 = LUEUR_CAPTURE_ITERATIONS as u64 + 1;
 
@@ -298,6 +299,8 @@ pub(crate) struct LueurParams {
     frame: [u32; 4],
     jobs: [u32; 4],
     points: [[f32; 4]; 16],
+    // Phase 121 : formes des 8 lampes (3 lignes chacune), puis profils moyens (4 lignes).
+    lamp_rows: [[f32; 4]; 56],
 }
 
 #[repr(C)]
@@ -342,13 +345,24 @@ impl FieldSlot {
     }
 }
 
+/// Une lampe vue par Lueur.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LueurLamp {
+    pub position: Vec3,
+    pub range: f32,
+    /// Couleur × intensité.
+    pub color: Vec3,
+    /// Forme et profil moyen (`lamp::lueur_rows`) ; `None` : ampoule simple.
+    pub shape: Option<([[f32; 4]; 3], [[f32; 4]; 4])>,
+}
+
 /// Lumière de l'image utile à Lueur (fournie par le moteur de rendu).
 pub(crate) struct LueurLight {
     pub sun_dir: Vec3,
     pub sun_color: Vec3,
     pub sun_on: bool,
     pub sky: Vec3,
-    pub points: Vec<(Vec3, f32, Vec3)>,
+    pub points: Vec<LueurLamp>,
 }
 
 /// Ressources lourdes, créées à la première image où Lueur est actif.
@@ -483,9 +497,10 @@ pub(crate) fn compute_source(hardware: bool) -> String {
         1,
     );
     let source = format!(
-        "{}\n{}\n{}",
+        "{}\n{}\n{}\n{}",
         include_str!("common.wgsl"),
         include_str!("../falloff.wgsl"),
+        LAMP_WGSL,
         body
     );
     if hardware {
@@ -1221,7 +1236,9 @@ impl LueurRenderer {
             else {
                 continue;
             };
-            if !instance.transform.is_finite() {
+            // Phase 121 : la lumière d'une lampe est calculée à part, sa surface ne cache rien.
+            if !instance.transform.is_finite() || instance.material.as_ref().is_some_and(|m| m.lamp)
+            {
                 continue;
             }
             if !in_reach(&slot.field, &instance.transform) {
@@ -1404,9 +1421,15 @@ impl LueurRenderer {
         let wg_y = workgroups.div_ceil(wg_x).max(1);
         let mut points = [[0.0f32; 4]; 16];
         let point_count = light.points.len().min(8);
-        for (i, (pos, range, color)) in light.points.iter().take(8).enumerate() {
-            points[i * 2] = pos.extend(*range).to_array();
-            points[i * 2 + 1] = color.extend(0.0).to_array();
+        let mut lamp_rows = [[0.0f32; 4]; 56];
+        for (i, lamp) in light.points.iter().take(8).enumerate() {
+            points[i * 2] = lamp.position.extend(lamp.range).to_array();
+            let shape = lamp.shape.map_or(0.0, |_| i as f32 + 1.0);
+            points[i * 2 + 1] = lamp.color.extend(shape).to_array();
+            if let Some((shape, profile)) = &lamp.shape {
+                lamp_rows[i * 3..i * 3 + 3].copy_from_slice(shape);
+                lamp_rows[24 + i * 4..28 + i * 4].copy_from_slice(profile);
+            }
         }
         // Phase 97 : période de mise à jour de chaque cascade (0 = sautée cette image).
         // Une cascade qui vient de glisser (nouvelles sondes) est toujours mise à jour.
@@ -1465,6 +1488,7 @@ impl LueurRenderer {
             frame: [self.frame, flags, point_count as u32, dirty],
             jobs: [raw.len() as u32, total, wg_x, 0],
             points,
+            lamp_rows,
         };
         let mut slots = vec![0u8; (PARAM_STRIDE * u64::from(iterations)) as usize];
         for k in 0..iterations {
@@ -1885,7 +1909,7 @@ mod tests {
 
     #[test]
     fn params_match_wgsl_layout() {
-        assert_eq!(std::mem::size_of::<LueurParams>(), 480);
+        assert_eq!(std::mem::size_of::<LueurParams>(), 1376);
         assert!(std::mem::size_of::<LueurParams>() as u64 <= PARAM_STRIDE);
         assert_eq!(std::mem::size_of::<SplatRaw>(), 208);
         assert_eq!(ATLAS_SIZE, (1024, 384));

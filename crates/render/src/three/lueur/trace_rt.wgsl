@@ -9,6 +9,10 @@ struct HitMaterial {
 };
 @group(0) @binding(21) var<storage, read> hit_materials: array<HitMaterial>;
 
+// Départ et fin (en voxels) d'un rayon d'ombre entre une surface et une lampe.
+const LAMP_RAY_START: f32 = 0.25;
+const LAMP_RAY_END: f32 = 0.0;
+
 // L'émission vient de l'objet touché, pas des voxels : un panneau de quelques centimètres garde
 // sa taille exacte.
 const EMISSION_IN_CACHE: f32 = 0.0;
@@ -17,7 +21,7 @@ var<private> hit_emission: vec3<f32>;
 
 fn lueur_trace(origin: vec3<f32>, dir: vec3<f32>, max_t: f32, steps: i32) -> f32 {
     var rq: ray_query;
-    rayQueryInitialize(&rq, lueur_tlas, RayDesc(0u, 0xFFu, 0.001, max_t, origin, dir));
+    rayQueryInitialize(&rq, lueur_tlas, RayDesc(0u, 0x01u, 0.001, max_t, origin, dir));
     rayQueryProceed(&rq);
     let hit = rayQueryGetCommittedIntersection(&rq);
     if hit.kind == RAY_QUERY_INTERSECTION_NONE {
@@ -32,7 +36,7 @@ fn lueur_trace(origin: vec3<f32>, dir: vec3<f32>, max_t: f32, steps: i32) -> f32
 // matière (mur plus mince qu'un voxel), ce qu'il voit ne dit rien de la face éclairée.
 fn lueur_trace_outside(origin: vec3<f32>, dir: vec3<f32>, max_t: f32, steps: i32) -> f32 {
     var rq: ray_query;
-    rayQueryInitialize(&rq, lueur_tlas, RayDesc(0u, 0xFFu, 0.001, max_t, origin, dir));
+    rayQueryInitialize(&rq, lueur_tlas, RayDesc(0u, 0x01u, 0.001, max_t, origin, dir));
     rayQueryProceed(&rq);
     let hit = rayQueryGetCommittedIntersection(&rq);
     if hit.kind == RAY_QUERY_INTERSECTION_NONE {
@@ -46,7 +50,7 @@ fn lueur_trace_outside(origin: vec3<f32>, dir: vec3<f32>, max_t: f32, steps: i32
 fn lueur_shadow(origin: vec3<f32>, dir: vec3<f32>, max_t: f32, steps: i32) -> f32 {
     var rq: ray_query;
     // 4 = s'arrêter au premier obstacle trouvé.
-    rayQueryInitialize(&rq, lueur_tlas, RayDesc(4u, 0xFFu, 0.001, max(max_t, 0.002), origin, dir));
+    rayQueryInitialize(&rq, lueur_tlas, RayDesc(4u, 0x01u, 0.001, max(max_t, 0.002), origin, dir));
     rayQueryProceed(&rq);
     let hit = rayQueryGetCommittedIntersection(&rq);
     return select(1.0, 0.0, hit.kind != RAY_QUERY_INTERSECTION_NONE);

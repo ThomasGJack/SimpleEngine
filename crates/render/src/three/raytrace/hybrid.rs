@@ -16,6 +16,7 @@ use glam::{Mat4, Vec3};
 use serde::Serialize;
 
 use crate::GpuContext;
+use crate::three::lamp::{LAMP_WGSL, RayLamps};
 use crate::three::reference::{ReferenceTracer, SKY_LOOKUP_WGSL, TraceRequest};
 use crate::three::{brdf, lueur};
 
@@ -26,7 +27,7 @@ const ACCUM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 /// Écart entre deux tranches d'uniformes du débruitage (alignement des décalages dynamiques).
 const DENOISE_SLOT: u64 = 256;
 /// Lampes vues dans les reflets, les plus proches de la caméra.
-const MAX_LAMPS: usize = 256;
+pub(crate) const MAX_LAMPS: usize = 256;
 /// Tranches d'uniformes : 1 temporelle + 4 passes à trous au plus.
 const DENOISE_SLOTS: u64 = 5;
 
@@ -116,7 +117,7 @@ pub(crate) struct RayScene<'a> {
     /// Table du ciel.
     pub sky: &'a wgpu::Buffer,
     /// Lampes : (position, portée), (couleur × intensité, 0).
-    pub lamps: &'a [[f32; 4]],
+    pub lamps: &'a RayLamps,
     pub lueur: lueur::LueurBindings<'a>,
 }
 
@@ -293,6 +294,8 @@ pub(super) fn view_entry(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGr
 pub(crate) fn hybrid_source(vertex_return: bool) -> String {
     let src = &include_str!("hybrid.wgsl")
         .replacen("//#falloff", brdf::FALLOFF_WGSL, 1)
+        .replacen("//#lamp", LAMP_WGSL, 1)
+        .replacen("//#transmission", super::TRANSMISSION_WGSL, 1)
         .replacen("//#sky_lookup", SKY_LOOKUP_WGSL, 1)
         .replacen("//#lueur", &lueur::pbr_block(), 1);
     if vertex_return {
@@ -517,12 +520,7 @@ impl HybridTracer {
         });
         Self {
             vertex_return,
-            lamps: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("se_render.rt_lamps"),
-                size: (MAX_LAMPS * 32) as u64,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
+            lamps: lamp_buffer(device, 4096),
             layout,
             hybrid,
             denoise_layout,
@@ -767,7 +765,11 @@ impl HybridTracer {
         let flags = u32::from(req.reflections)
             | (u32::from(req.ao) << 1)
             | (u32::from(req.half_resolution) << 2);
-        let lamps = &scene.lamps[..scene.lamps.len().min(MAX_LAMPS * 2)];
+        let lamps = &scene.lamps.rows;
+        let bytes = std::mem::size_of_val(lamps.as_slice()) as u64;
+        if bytes > self.lamps.size() {
+            self.lamps = lamp_buffer(device, bytes.next_power_of_two());
+        }
         if !lamps.is_empty() {
             gpu.queue
                 .write_buffer(&self.lamps, 0, bytemuck::cast_slice(lamps));
@@ -785,7 +787,7 @@ impl HybridTracer {
             [
                 g.size.0,
                 g.size.1,
-                lamps.len() as u32 / 2,
+                scene.lamps.count,
                 req.rays_multiplier.clamp(1, 32),
             ],
         );
@@ -1012,6 +1014,16 @@ fn fs_blit(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(textureLoad(src, vec2<i32>(pos.xy), 0).rgb, 1.0);
 }
 ";
+
+/// Tampon des lampes, de leurs formes et de leurs profils.
+fn lamp_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("se_render.rt_lamps"),
+        size,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
 
 #[cfg(test)]
 mod tests {

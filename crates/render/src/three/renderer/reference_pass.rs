@@ -52,6 +52,7 @@ impl Renderer3d {
                     material: None,
                     transparent: false,
                     approximate: true,
+                    lamp: false,
                     radius: 0.0,
                 });
                 continue;
@@ -84,7 +85,8 @@ impl Renderer3d {
                     .as_ref()
                     .filter(|m| !m.keep_model_color)
                     .map(OverrideGpu::from),
-                transparent: placed.transparent,
+                transparent: placed.through.is_some(),
+                lamp: placed.lamp,
                 approximate: instance
                     .material
                     .as_ref()
@@ -129,6 +131,7 @@ impl Renderer3d {
                 sun: frame.light,
                 sun_degrees,
                 points: frame.point_lights,
+                profiles: &self.light_profiles,
                 background,
                 snow: frame.sky.map_or(0.0, |s| s.snow_cover),
             },

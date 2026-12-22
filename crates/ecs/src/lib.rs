@@ -73,7 +73,7 @@ pub use id::{EntityId, EntityIndex, IdAllocator, ensure_id, find_entity};
 pub use layers::{
     LayerKind, LayerMask, Layered, MAX_MATERIAL_LAYERS, MaterialLayer, layered_material_from_text,
 };
-pub use lights::{PointLight, ReflectionProbe};
+pub use lights::{LampKind, PointLight, ReflectionProbe};
 pub use liquid::{LiquidLayer, LiquidOutlet, LiquidTank, WetFilm};
 pub use maille::Maille;
 pub use material::{

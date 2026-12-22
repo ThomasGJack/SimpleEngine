@@ -142,12 +142,20 @@ pub(crate) fn pbr_source(surface: Option<&str>, ray_traced: bool) -> String {
     if ray_traced {
         format!(
             "enable wgpu_ray_query;\n{}",
-            composed.replacen("//#raytrace", include_str!("../raytrace/shadow_rt.wgsl"), 1)
+            composed.replacen(
+                "//#raytrace",
+                &include_str!("../raytrace/shadow_rt.wgsl").replacen(
+                    "//#transmission",
+                    crate::three::raytrace::TRANSMISSION_WGSL,
+                    1
+                ),
+                1
+            )
         )
     } else {
         composed.replacen(
             "//#raytrace",
-            "fn rt_shadow(p: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>) -> f32 {\n    return -1.0;\n}",
+            "fn rt_shadow(p: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>) -> f32 {\n    return -1.0;\n}\nfn rt_lamp_shadow(shape: u32, center: vec3<f32>, p: vec3<f32>, n: vec3<f32>, salt: u32) -> f32 {\n    return -1.0;\n}\nfn rt_misses_animated() -> bool {\n    return true;\n}",
             1,
         )
     }

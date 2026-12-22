@@ -22,7 +22,7 @@ use crate::GpuContext;
 
 pub use hybrid::RayTracingStats;
 pub(crate) use hybrid::{
-    GBuffer, HybridOutput, HybridRequest, HybridTracer, PathRequest, RayScene, RtFrame,
+    GBuffer, HybridOutput, HybridRequest, HybridTracer, MAX_LAMPS, PathRequest, RayScene, RtFrame,
 };
 pub(crate) use light::{LightRequest, PathLight};
 
@@ -52,7 +52,10 @@ pub(crate) struct TraceInstance {
     pub transform: Mat4,
     pub material: HitMaterial,
     /// Verre ou alpha : les rayons d'ombre de la référence le traversent.
-    pub transparent: bool,
+    /// Part de lumière qui traverse l'objet ; `None` : opaque.
+    pub through: Option<f32>,
+    /// Surface d'une lampe : vue dans les reflets, elle ne fait pas d'ombre à sa propre lumière.
+    pub lamp: bool,
     /// Rang de l'objet dans la liste dessinée ([`NO_SOURCE`] : maillage simplifié).
     pub source: u32,
 }
@@ -62,7 +65,24 @@ pub(crate) const NO_SOURCE: u32 = u32::MAX;
 
 /// Masques des rayons : objets opaques, objets transparents.
 const MASK_OPAQUE: u8 = 0x01;
+const MASK_LAMP: u8 = 0x20;
 const MASK_TRANSPARENT: u8 = 0x02;
+
+/// Masque d'un objet transparent : un bit de plus dit à peu près combien de lumière le traverse.
+/// `transmission.wgsl` lance un rayon par classe au lieu de relire chaque matériau.
+fn through_mask(through: f32) -> u8 {
+    MASK_TRANSPARENT
+        | if through >= 0.75 {
+            0x04
+        } else if through >= 0.4 {
+            0x08
+        } else {
+            0x10
+        }
+}
+
+/// Lumière qui traverse les objets transparents, sur les ombres et les reflets ray tracés.
+pub(crate) const TRANSMISSION_WGSL: &str = include_str!("transmission.wgsl");
 
 /// Structures d'accélération de la scène.
 pub(crate) struct RayTracer {
@@ -96,7 +116,8 @@ fn instances_hash(instances: &[TraceInstance]) -> u64 {
     for i in instances {
         mix(i.model);
         mix(i.mesh as u32);
-        mix(u32::from(i.transparent));
+        mix(i.through.map_or(2.0_f32, |t| t).to_bits());
+        mix(u32::from(i.lamp));
         for v in i.transform.to_cols_array() {
             mix(v.to_bits());
         }
@@ -259,10 +280,10 @@ impl RayTracer {
                 &mesh.blas,
                 rows_3x4(inst.transform),
                 n,
-                if inst.transparent {
-                    MASK_TRANSPARENT
+                if inst.lamp {
+                    MASK_LAMP
                 } else {
-                    MASK_OPAQUE
+                    inst.through.map_or(MASK_OPAQUE, through_mask)
                 },
             ));
             materials.push(inst.material);
