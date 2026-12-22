@@ -222,7 +222,7 @@ fn a_flood_does_not_reach_the_other_players() {
         [vec![KIND_VOICE_UP], frame.encode()].concat()
     };
     let shot = json!({ "fire": {
-        "seq": 1, "aim": [1.0, 1.0], "aim_height": null, "render_tick": -5.0 } })
+        "seq": 1, "aim": [1.0, 1.0], "aim_height": null, "render_tick": -1e6 } })
     .to_string();
     let report = json!({ "report": { "target": "Ana", "reason": "x\n[admin] y" } }).to_string();
     let flood = |game: &mut Match, ana: &mut NetClient, pirate: &mut NetClient| {
