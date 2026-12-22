@@ -216,6 +216,7 @@ impl GameUi {
             flow.apply_bindings(&|p| values.get(p).cloned());
         }
         world.insert_non_send(flow);
+        se_script_api::ui::report_events(world, &events);
         for e in &events {
             if let FlowEvent::Action { action, screen, .. } = e {
                 self.messages

@@ -15,17 +15,6 @@ use serde_json::Value;
 /// Nombre maximal de minuteries d'un même script (ou d'une même entité).
 pub const MAX_TIMERS: usize = 1024;
 
-/// Fonctions appelées par le moteur quand elles existent dans un script (sans abonnement).
-pub const EVENT_HANDLERS: &[&str] = &[
-    "on_contact",
-    "on_contact_end",
-    "on_enter",
-    "on_exit",
-    "on_click",
-    "on_player_join",
-    "on_player_leave",
-];
-
 /// Abonnement à un message : `message.on("alarme", "fermer")`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -199,6 +199,14 @@ impl Physics {
         found
     }
 
+    /// Masse d'un corps en kg (`None` : entité pas encore simulée, ou corps immobile).
+    #[must_use]
+    pub fn mass_of(&self, entity: Entity) -> Option<f32> {
+        let body = self.links.get(&entity)?.body?;
+        let mass = self.world.bodies.get(body)?.mass();
+        (mass > 0.0).then_some(mass)
+    }
+
     /// Calcule un tick : ECS → `rapier2d` (entités modifiées), un pas de `dt` secondes,
     /// `rapier2d` → ECS (corps éveillés).
     pub fn step(&mut self, world: &mut World, dt: f32, config: PhysicsConfig) {

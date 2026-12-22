@@ -518,6 +518,11 @@ pub(crate) fn with_api<R>(
             .unwrap_or_default();
         let mut namespaces: std::collections::BTreeMap<String, Table> =
             std::collections::BTreeMap::new();
+        // `net.on` et `net.off` rejoignent les fonctions ajoutées par `se_script_api`.
+        namespaces.insert(
+            "net".to_owned(),
+            crate::events_api::net_table(lua, scope, ctx)?,
+        );
         for ext in extensions {
             let table = match namespaces.get(&ext.namespace) {
                 Some(t) => t.clone(),
@@ -529,12 +534,23 @@ pub(crate) fn with_api<R>(
             };
             let call = ext.call.clone();
             let full = format!("{}.{}", ext.namespace, ext.function);
+            let positional = ext.positional.clone();
             table.set(
                 ext.function.as_str(),
-                scope.create_function(move |lua, args: Option<LuaValue>| {
-                    let args = match args {
-                        Some(v) => lua_to_json(&v, 0)?,
-                        None => serde_json::Value::Object(serde_json::Map::new()),
+                scope.create_function(move |lua, args: Variadic<LuaValue>| {
+                    let args = match (&positional, args.first()) {
+                        (Some(params), _) => {
+                            params
+                                .check(&args)
+                                .map_err(|e| runtime(format!("{full} : {e}")))?;
+                            let mut named = serde_json::Map::new();
+                            for ((name, _), v) in params.items.iter().zip(args.iter()) {
+                                named.insert(name.clone(), lua_to_json(v, 0)?);
+                            }
+                            serde_json::Value::Object(named)
+                        }
+                        (None, Some(v)) => lua_to_json(v, 0)?,
+                        (None, None) => serde_json::Value::Object(serde_json::Map::new()),
                     };
                     let mut world = ctx.world.borrow_mut();
                     match call(&mut world, ctx.registry, args) {

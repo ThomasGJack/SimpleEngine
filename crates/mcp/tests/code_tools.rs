@@ -118,6 +118,54 @@ fn ai_checks_completes_and_tests_luau() {
     assert!(err.contains("move.test.luau"), "{err}");
 }
 
+/// Critère de la phase 136 vu par une IA : elle découvre chaque fonction par `script_api`,
+/// avec son type, son explication et un exemple dont la syntaxe est juste.
+#[test]
+fn ai_reads_the_whole_script_api() {
+    let mut rig = Rig::new("api");
+    se_script_api::install(&mut rig.engine).unwrap();
+    let root = rig.assets.join("resources");
+    se_gameplay::install(&mut rig.engine, se_gameplay::GameplayConfig::new(root)).unwrap();
+    let index = rig.json("script_api", json!({}));
+    let events = index["events"].as_array().unwrap();
+    assert!(events.iter().any(|e| {
+        let signature = e["signature"].as_str().unwrap();
+        signature.starts_with("on_contact(")
+    }));
+    let modules = index["modules"].as_array().unwrap().clone();
+    assert!(modules.iter().any(|m| m["module"] == "physics"), "{index}");
+    let mut seen = 0;
+    for m in &modules {
+        // Le module vide regroupe les fonctions globales, lues par la recherche.
+        if m["module"] == "" {
+            continue;
+        }
+        let page = rig.json("script_api", json!({ "module": m["module"] }));
+        let functions = page["functions"].as_array().unwrap();
+        assert_eq!(functions.len() as u64, m["functions"], "{m}");
+        for f in functions {
+            for field in ["signature", "doc", "example"] {
+                assert!(!f[field].as_str().unwrap().is_empty(), "{f}");
+            }
+            let check = rig.json("check_script", json!({ "source": f["example"] }));
+            assert_eq!(check["ok"], true, "{f} : {check}");
+            seen += 1;
+        }
+    }
+    assert!(seen > 250, "{seen} fonction(s)");
+
+    let ray = rig.json("script_api", json!({ "search": "Raycast" }));
+    assert_eq!(ray["functions"][0]["name"], "physics.raycast", "{ray}");
+    let types = rig
+        .call("script_api", json!({ "definitions": true }))
+        .unwrap();
+    assert!(types.contains("declare physics:"), "{types}");
+    let err = rig
+        .call("script_api", json!({ "module": "fisique" }))
+        .unwrap_err();
+    assert!(err.contains("physics"), "{err}");
+}
+
 #[test]
 fn ai_uses_git() {
     let mut rig = Rig::new("git");

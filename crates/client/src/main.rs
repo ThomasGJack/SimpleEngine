@@ -610,6 +610,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
     se_audio::register_audio_components(&mut engine.registry)?;
     // Phase 28 : PNJ (navigation), villes et végétation.
     se_nav::install_nav(&mut engine)?;
+    // Phase 136 : physique, caméra, interface, navigation et réseau dans les scripts.
+    se_script_api::install(&mut engine)?;
     se_populate::register_populate_components(&mut engine.registry)?;
     // Phase 69 : mini IA (cerveaux, mini vies, dialogues) avant l'hôte de scripts. Les
     // cerveaux sont relatifs aux ressources, les modèles de dialogue aux assets.
@@ -1256,6 +1258,7 @@ impl App {
             scene.reload_changed(r2d, renderer.gpu());
         }
         let time = client::view2d::scene_time(&self.engine);
+        let script_view = se_script_api::camera::view_2d(&mut self.engine.world, alpha);
         let content = scene.collect(
             &mut self.engine.world,
             &self.engine.registry,
@@ -1269,6 +1272,9 @@ impl App {
         if !self.camera_fitted {
             self.camera = client::view2d::fit_camera(&content, aspect, None, None);
             self.camera_fitted = true;
+        }
+        if let Some((center, height)) = script_view {
+            self.camera = Camera2d::new(center, height);
         }
         let sprites = content.sprites(&self.camera, aspect);
         self.sprite_count = sprites.len();
@@ -1339,6 +1345,11 @@ impl App {
                 self.camera = Camera2d::new((min + max) * 0.5, (size.y.max(size.x / aspect)) * 1.1);
             }
             self.camera_fitted = true;
+        }
+        if let Some((center, height)) =
+            se_script_api::camera::view_2d(&mut self.engine.world, alpha)
+        {
+            self.camera = Camera2d::new(center, height);
         }
         // Phase 64 : filtre daltonisme du projet (assets/accessibility.toml, relu à chaud).
         renderer.sprites_mut().color_matrix = self.game_io.accessibility.color_matrix();

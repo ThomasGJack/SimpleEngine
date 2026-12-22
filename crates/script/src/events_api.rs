@@ -143,6 +143,59 @@ fn push_message(
     Ok(())
 }
 
+/// Début du nom interne des messages venus du réseau. Refusé dans `message.*` : un client ne
+/// peut pas se faire passer pour un script du serveur, ni l'inverse.
+pub const NET_MESSAGE_PREFIX: &str = "net:";
+
+fn check_local_name(name: &str) -> mlua::Result<()> {
+    if name.starts_with(NET_MESSAGE_PREFIX) {
+        return Err(runtime(format!(
+            "message « {name} » : le début « {NET_MESSAGE_PREFIX} » est réservé au réseau ; \
+             utiliser net.on, net.send, net.broadcast ou net.to_server"
+        )));
+    }
+    Ok(())
+}
+
+fn subscribe(ctx: &ApiContext<'_>, name: &str, function: &str) -> mlua::Result<()> {
+    check_function(ctx, function)?;
+    let mut state = read_state(ctx)?;
+    state.subscribe(name, function);
+    write_state(ctx, state)
+}
+
+fn unsubscribe(ctx: &ApiContext<'_>, name: &str, function: Option<&str>) -> mlua::Result<usize> {
+    let mut state = read_state(ctx)?;
+    let n = state.unsubscribe(name, function);
+    if n > 0 {
+        write_state(ctx, state)?;
+    }
+    Ok(n)
+}
+
+/// Table `net` : abonnements aux messages du réseau. L'envoi vient de `se_script_api`.
+pub(crate) fn net_table<'scope, 'env: 'scope, 'w>(
+    lua: &Lua,
+    scope: &'scope Scope<'scope, 'env>,
+    ctx: &'env ApiContext<'w>,
+) -> mlua::Result<Table> {
+    let net = lua.create_table()?;
+    net.set(
+        "on",
+        scope.create_function(|_, (name, function): (String, String)| {
+            subscribe(ctx, &format!("{NET_MESSAGE_PREFIX}{name}"), &function)
+        })?,
+    )?;
+    net.set(
+        "off",
+        scope.create_function(|_, (name, function): (String, Option<String>)| {
+            let name = format!("{NET_MESSAGE_PREFIX}{name}");
+            unsubscribe(ctx, &name, function.as_deref())
+        })?,
+    )?;
+    Ok(net)
+}
+
 /// Table `message`, valable le temps d'un tick.
 pub(crate) fn message_table<'scope, 'env: 'scope, 'w>(
     lua: &Lua,
@@ -153,21 +206,14 @@ pub(crate) fn message_table<'scope, 'env: 'scope, 'w>(
     message.set(
         "on",
         scope.create_function(|_, (name, function): (String, String)| {
-            check_function(ctx, &function)?;
-            let mut state = read_state(ctx)?;
-            state.subscribe(&name, &function);
-            write_state(ctx, state)
+            check_local_name(&name)?;
+            subscribe(ctx, &name, &function)
         })?,
     )?;
     message.set(
         "off",
         scope.create_function(|_, (name, function): (String, Option<String>)| {
-            let mut state = read_state(ctx)?;
-            let n = state.unsubscribe(&name, function.as_deref());
-            if n > 0 {
-                write_state(ctx, state)?;
-            }
-            Ok(n)
+            unsubscribe(ctx, &name, function.as_deref())
         })?,
     )?;
     message.set(
@@ -175,6 +221,7 @@ pub(crate) fn message_table<'scope, 'env: 'scope, 'w>(
         scope.create_function(
             |_, (id, name, data): (LuaValue, String, Option<LuaValue>)| {
                 let id = to_id(&id)?;
+                check_local_name(&name)?;
                 entity_by_id(&mut ctx.world.borrow_mut(), id).map_err(runtime)?;
                 push_message(ctx, Some(id), name, data)
             },
@@ -183,6 +230,7 @@ pub(crate) fn message_table<'scope, 'env: 'scope, 'w>(
     message.set(
         "broadcast",
         scope.create_function(|_, (name, data): (String, Option<LuaValue>)| {
+            check_local_name(&name)?;
             push_message(ctx, None, name, data)
         })?,
     )?;

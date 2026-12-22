@@ -14,6 +14,7 @@
 //! Installation : `se_gameplay::install(&mut engine, GameplayConfig::new("assets/resources"))?`
 //! avant de créer l'hôte de scripts.
 
+mod api_docs;
 mod craft;
 mod data;
 mod data_services;

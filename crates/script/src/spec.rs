@@ -1,0 +1,977 @@
+//! Phase 136 : source unique de l'API Luau.
+//!
+//! Chaque fonction est décrite une seule fois ([`ApiSpec`] pour l'API de base, [`ApiFunction`]
+//! pour celles qu'ajoutent d'autres crates) : module, nom, paramètres typés, type de retour,
+//! documentation et exemple. L'auto-complétion, le fichier de définitions `.d.luau`, la page
+//! du wiki, l'outil MCP `script_api` et le contrôle des arguments en sont tirés. Le test
+//! `crates/server/tests/api_luau.rs` compare cette table aux fonctions vraiment exposées,
+//! exécute chaque exemple et contrôle les types des valeurs échangées.
+
+use std::collections::BTreeMap;
+
+use bevy_ecs::world::World;
+use serde::Serialize;
+
+use crate::ScriptExtensions;
+use crate::spec_std::STD_API;
+
+/// Fonction (ou constante) de l'API, écrite dans une table constante.
+#[derive(Debug, Clone, Copy)]
+pub struct ApiSpec {
+    /// Table Luau (`entity`) ; vide pour une fonction globale (`print`).
+    pub module: &'static str,
+    /// Nom.
+    pub name: &'static str,
+    /// Paramètres `(nom, type)` ; `None` pour une constante (`math.pi`).
+    pub params: Option<&'static [(&'static str, &'static str)]>,
+    /// Type de retour ; vide si la fonction ne renvoie rien.
+    pub returns: &'static str,
+    /// Explication en une phrase.
+    pub doc: &'static str,
+    /// Exemple exécutable : corps de `on_start(self)`, ou script complet.
+    pub example: &'static str,
+}
+
+/// Raccourci pour écrire les tables.
+pub const fn api(
+    module: &'static str,
+    name: &'static str,
+    params: &'static [(&'static str, &'static str)],
+    returns: &'static str,
+    doc: &'static str,
+    example: &'static str,
+) -> ApiSpec {
+    ApiSpec {
+        module,
+        name,
+        params: Some(params),
+        returns,
+        doc,
+        example,
+    }
+}
+
+/// Paramètre d'une fonction.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ApiParam {
+    /// Nom (`...` : nombre libre d'arguments).
+    pub name: String,
+    /// Type Luau.
+    #[serde(rename = "type")]
+    pub ty: String,
+}
+
+/// Fonction de l'API, quelle que soit la crate qui l'ajoute.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ApiFunction {
+    /// Table Luau ; vide pour une fonction globale.
+    pub module: String,
+    /// Nom.
+    pub name: String,
+    /// Paramètres ; `None` pour une constante.
+    pub params: Option<Vec<ApiParam>>,
+    /// Type de retour ; vide si la fonction ne renvoie rien.
+    pub returns: String,
+    /// Explication.
+    pub doc: String,
+    /// Exemple exécutable.
+    pub example: String,
+}
+
+impl From<&ApiSpec> for ApiFunction {
+    fn from(s: &ApiSpec) -> Self {
+        Self {
+            module: s.module.to_owned(),
+            name: s.name.to_owned(),
+            params: s.params.map(|params| {
+                params
+                    .iter()
+                    .map(|(name, ty)| ApiParam {
+                        name: (*name).to_owned(),
+                        ty: (*ty).to_owned(),
+                    })
+                    .collect()
+            }),
+            returns: s.returns.to_owned(),
+            doc: s.doc.to_owned(),
+            example: s.example.to_owned(),
+        }
+    }
+}
+
+impl ApiFunction {
+    /// Nom complet : `entity.get`, ou `print` pour une fonction globale.
+    #[must_use]
+    pub fn full_name(&self) -> String {
+        if self.module.is_empty() {
+            self.name.clone()
+        } else {
+            format!("{}.{}", self.module, self.name)
+        }
+    }
+
+    fn param_list(&self) -> String {
+        self.params
+            .iter()
+            .flatten()
+            .map(|p| format!("{}: {}", p.name, p.ty))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// Signature lisible : `entity.get(id: EntityId, component: string): any`.
+    #[must_use]
+    pub fn signature(&self) -> String {
+        let name = self.full_name();
+        if self.params.is_none() {
+            return format!("{name}: {}", self.returns);
+        }
+        let returns = if self.returns.is_empty() {
+            String::new()
+        } else {
+            format!(": {}", self.returns)
+        };
+        format!("{name}({}){returns}", self.param_list())
+    }
+
+    /// Type Luau de la fonction : `(id: EntityId, component: string) -> any`.
+    #[must_use]
+    pub fn luau_type(&self) -> String {
+        if self.params.is_none() {
+            return self.returns.clone();
+        }
+        let returns = if self.returns.is_empty() {
+            "()"
+        } else {
+            &self.returns
+        };
+        let params = self.param_list().replace("...: ", "...");
+        format!("({params}) -> {returns}")
+    }
+}
+
+/// Type nommé, utilisable dans les annotations de l'API et des scripts.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct ApiType {
+    /// Nom.
+    pub name: &'static str,
+    /// Définition Luau.
+    pub definition: &'static str,
+    /// Explication.
+    pub doc: &'static str,
+}
+
+/// Types nommés de l'API.
+pub const API_TYPES: &[ApiType] = &[
+    ApiType {
+        name: "EntityId",
+        definition: "number",
+        doc: "Numéro d'une entité (entier ≥ 1).",
+    },
+    ApiType {
+        name: "Vec2",
+        definition: "{number}",
+        doc: "Point ou vecteur 2D : { x, y }, en mètres.",
+    },
+    ApiType {
+        name: "Vec3",
+        definition: "{number}",
+        doc: "Point ou vecteur 3D : { x, y, z }, en mètres, Y vers le haut.",
+    },
+    ApiType {
+        name: "RayHit",
+        definition: "{entity: EntityId, distance: number, point: Vec2 | Vec3, normal: Vec2 | Vec3}",
+        doc: "Premier objet touché par un rayon : entité, distance, point touché et direction \
+              de la surface.",
+    },
+    ApiType {
+        name: "CameraView",
+        definition: "{entity: EntityId, position: Vec2 | Vec3, target: Vec3?, zoom: number, \
+                     following: EntityId?}",
+        doc: "Caméra du jeu : position, point regardé (3D), zoom (angle de vue en degrés en 3D, \
+              hauteur visible en mètres en 2D) et entité suivie.",
+    },
+    ApiType {
+        name: "UiValue",
+        definition: "boolean | number | string | {item: string, qty: number}",
+        doc: "Valeur d'un élément d'interface : interrupteur, curseur, texte ou emplacement \
+              d'inventaire.",
+    },
+    ApiType {
+        name: "ItemStack",
+        definition: "{item: string, count: number}",
+        doc: "Objets d'un même genre",
+    },
+    ApiType {
+        name: "Vitals",
+        definition: "{health: number, hunger: number, thirst: number, stamina: number, hunger_rate: number, thirst_rate: number, dead: boolean}",
+        doc: "Besoins vitaux (0 à 100)",
+    },
+    ApiType {
+        name: "DialogueView",
+        definition: "{active: boolean, dialogue: string?, node: string?, npc: EntityId?, speaker: string?, text: string?, choices: {{choice: number, text: string, ends: boolean}}?}",
+        doc: "Conversation en cours ; seulement active = false quand elle est finie",
+    },
+    ApiType {
+        name: "QuestReward",
+        definition: "{items: {ItemStack}, coins: number, xp: {{skill: string, xp: number}}, flags: {string}}",
+        doc: "Récompense d'une quête",
+    },
+    ApiType {
+        name: "QuestLog",
+        definition: "{active: {{quest: string, objectives: {{id: string, kind: string, target: string, progress: number, count: number, description: string}}}}, done: {string}, available: {string}, flags: {string}}",
+        doc: "Journal de quêtes d'un joueur",
+    },
+    ApiType {
+        name: "NetPlayer",
+        definition: "{entity: EntityId, name: string}",
+        doc: "Joueur connecté.",
+    },
+];
+
+/// Fonction appelée par le moteur quand elle existe dans un script.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct ApiEvent {
+    /// Nom de la fonction à écrire dans le script.
+    pub name: &'static str,
+    /// Paramètres `(nom, type)` ; un script global ne reçoit pas `self`, sauf quand
+    /// l'événement concerne une entité.
+    pub params: &'static [(&'static str, &'static str)],
+    /// Quand elle est appelée.
+    pub doc: &'static str,
+    /// Script complet.
+    pub example: &'static str,
+}
+
+impl ApiEvent {
+    /// En-tête à écrire : `function on_click(self: EntityId, button: string)`.
+    #[must_use]
+    pub fn signature(&self) -> String {
+        let params: Vec<String> = self
+            .params
+            .iter()
+            .map(|(n, t)| format!("{n}: {t}"))
+            .collect();
+        format!("function {}({})", self.name, params.join(", "))
+    }
+}
+
+/// Événements du moteur.
+pub const API_EVENTS: &[ApiEvent] = &[
+    ApiEvent {
+        name: "on_start",
+        params: &[("self", "EntityId")],
+        doc: "Une fois, quand l'entité reçoit le script.",
+        example: "function on_start(self: EntityId)\n    log.info(\"prêt\", self)\nend",
+    },
+    ApiEvent {
+        name: "on_tick",
+        params: &[("self", "EntityId"), ("dt", "number")],
+        doc: "À chaque tick (20 fois par seconde) ; dt = secondes écoulées.",
+        example: "function on_tick(self: EntityId, dt: number)\n    local t = entity.get(self, \"Transform3d\")\n    t.rotation[2] += 90 * dt\n    entity.set(self, \"Transform3d\", t)\nend",
+    },
+    ApiEvent {
+        name: "on_contact",
+        params: &[("self", "EntityId"), ("other", "EntityId")],
+        doc: "Une autre entité commence à toucher celle-ci (colliders).",
+        example: "function on_contact(self: EntityId, other: EntityId)\n    log.info(\"touché par\", other)\nend",
+    },
+    ApiEvent {
+        name: "on_contact_end",
+        params: &[("self", "EntityId"), ("other", "EntityId")],
+        doc: "Une autre entité cesse de toucher celle-ci.",
+        example: "function on_contact_end(self: EntityId, other: EntityId)\n    log.info(\"plus de contact avec\", other)\nend",
+    },
+    ApiEvent {
+        name: "on_enter",
+        params: &[("self", "EntityId"), ("other", "EntityId")],
+        doc: "Une entité entre dans la Zone de celle-ci.",
+        example: "function on_enter(self: EntityId, other: EntityId)\n    log.info(other, \"entre\")\nend",
+    },
+    ApiEvent {
+        name: "on_exit",
+        params: &[("self", "EntityId"), ("other", "EntityId")],
+        doc: "Une entité sort de la Zone de celle-ci.",
+        example: "function on_exit(self: EntityId, other: EntityId)\n    log.info(other, \"sort\")\nend",
+    },
+    ApiEvent {
+        name: "on_click",
+        params: &[
+            ("self", "EntityId"),
+            ("button", "string"),
+            ("by", "EntityId?"),
+        ],
+        doc: "Clic sur l'entité : bouton \"left\", \"right\" ou \"middle\", et joueur s'il est connu.",
+        example: "function on_click(self: EntityId, button: string, by: EntityId?)\n    if button == \"left\" then\n        log.info(\"clic\")\n    end\nend",
+    },
+    ApiEvent {
+        name: "on_player_join",
+        params: &[
+            ("self", "EntityId"),
+            ("player", "EntityId"),
+            ("name", "string"),
+        ],
+        doc: "Un joueur arrive sur le serveur.",
+        example: "function on_player_join(self: EntityId, player: EntityId, name: string)\n    log.info(\"bienvenue\", name)\nend",
+    },
+    ApiEvent {
+        name: "on_player_leave",
+        params: &[
+            ("self", "EntityId"),
+            ("player", "EntityId"),
+            ("name", "string"),
+        ],
+        doc: "Un joueur quitte le serveur (son entité n'existe plus).",
+        example: "function on_player_leave(self: EntityId, player: EntityId, name: string)\n    log.info(\"au revoir\", name)\nend",
+    },
+    ApiEvent {
+        name: "on_arrive",
+        params: &[("self", "EntityId"), ("reached", "boolean")],
+        doc: "Fin d'un trajet lancé par nav.go_to : true si le but est atteint, false s'il est inaccessible.",
+        example: "function on_arrive(self: EntityId, reached: boolean)\n    log.info(if reached then \"arrivé\" else \"pas de chemin\")\nend",
+    },
+    ApiEvent {
+        name: "on_ui_action",
+        params: &[
+            ("self", "EntityId"),
+            ("action", "string"),
+            ("screen", "string"),
+        ],
+        doc: "Le joueur a activé un bouton de l'interface qui porte une action.",
+        example: "function on_ui_action(self: EntityId, action: string, screen: string)\n    if action == \"play\" then\n        ui.close()\n    end\nend",
+    },
+    ApiEvent {
+        name: "on_ui_change",
+        params: &[
+            ("self", "EntityId"),
+            ("key", "string"),
+            ("value", "UiValue"),
+        ],
+        doc: "Le joueur a changé une valeur de l'interface (curseur, choix, interrupteur).",
+        example: "function on_ui_change(self: EntityId, key: string, value: UiValue)\n    log.info(key, value)\nend",
+    },
+];
+
+const ID: (&str, &str) = ("id", "EntityId");
+const COMPONENT: (&str, &str) = ("component", "string");
+
+/// API du moteur exposée par `se_script`.
+pub const ENGINE_API: &[ApiSpec] = &[
+    api(
+        "entity",
+        "get",
+        &[ID, COMPONENT],
+        "any",
+        "Valeur d'un composant, ou nil s'il est absent.",
+        "local t = entity.get(self, \"Transform3d\")\nlog.info(\"hauteur\", t.translation[2])",
+    ),
+    api(
+        "entity",
+        "set",
+        &[ID, COMPONENT, ("value", "any")],
+        "",
+        "Ajoute ou remplace un composant.",
+        "entity.set(self, \"Name\", \"Gardien\")",
+    ),
+    api(
+        "entity",
+        "patch",
+        &[ID, COMPONENT, ("fields", "{[string]: any}")],
+        "",
+        "Change seulement les champs donnés d'un composant.",
+        "entity.patch(self, \"Transform3d\", { translation = { 0, 2, 0 } })",
+    ),
+    api(
+        "entity",
+        "remove",
+        &[ID, COMPONENT],
+        "",
+        "Retire un composant.",
+        "entity.set(self, \"Name\", \"Provisoire\")\nentity.remove(self, \"Name\")",
+    ),
+    api(
+        "entity",
+        "create",
+        &[("components", "{[string]: any}?")],
+        "EntityId",
+        "Crée une entité et renvoie son numéro.",
+        "local caisse = entity.create({ Name = \"Caisse\", Transform3d = { translation = { 2, 0, 0 } } })\nlog.info(\"créée\", caisse)",
+    ),
+    api(
+        "entity",
+        "delete",
+        &[ID],
+        "",
+        "Supprime une entité.",
+        "local caisse = entity.create({ Name = \"Caisse\" })\nentity.delete(caisse)",
+    ),
+    api(
+        "entity",
+        "exists",
+        &[ID],
+        "boolean",
+        "Vrai si l'entité existe.",
+        "if entity.exists(self) then log.info(\"présente\") end",
+    ),
+    api(
+        "world",
+        "query",
+        &[("...", "string")],
+        "{EntityId}",
+        "Numéros des entités qui ont tous ces composants, triés.",
+        "for _, id in world.query(\"Transform3d\", \"Name\") do\n    log.info(entity.get(id, \"Name\"))\nend",
+    ),
+    api(
+        "world",
+        "tick",
+        &[],
+        "number",
+        "Numéro du tick courant.",
+        "log.info(\"tick\", world.tick())",
+    ),
+    api(
+        "timer",
+        "after",
+        &[
+            ("seconds", "number"),
+            ("callback", "string"),
+            ("data", "any?"),
+        ],
+        "number",
+        "Appelle une fonction du script après une attente ; renvoie le numéro de la minuterie.",
+        "function on_start(self: EntityId)\n    timer.after(0.5, \"sonner\", \"midi\")\nend\nfunction sonner(self: EntityId, heure: string)\n    log.info(\"il est\", heure)\nend",
+    ),
+    api(
+        "timer",
+        "every",
+        &[
+            ("seconds", "number"),
+            ("callback", "string"),
+            ("data", "any?"),
+        ],
+        "number",
+        "Appelle une fonction du script à intervalle régulier.",
+        "function on_start(self: EntityId)\n    timer.every(0.25, \"battre\")\nend\nfunction battre(self: EntityId)\n    log.info(\"tic\")\nend",
+    ),
+    api(
+        "timer",
+        "cancel",
+        &[("timer", "number | string")],
+        "number",
+        "Arrête une minuterie (numéro) ou toutes celles d'une fonction (nom) ; renvoie combien.",
+        "function on_start(self: EntityId)\n    timer.every(0.25, \"battre\")\n    timer.cancel(\"battre\")\nend\nfunction battre(self: EntityId)\n    log.info(\"tic\")\nend",
+    ),
+    api(
+        "timer",
+        "remaining",
+        &[("timer", "number | string")],
+        "number?",
+        "Secondes restantes, ou nil si aucune minuterie ne correspond.",
+        "function on_start(self: EntityId)\n    local minuterie = timer.after(3, \"finir\")\n    log.info(timer.remaining(minuterie))\nend\nfunction finir(self: EntityId) end",
+    ),
+    api(
+        "message",
+        "on",
+        &[("name", "string"), ("callback", "string")],
+        "",
+        "S'abonne : la fonction reçoit (self, donnée, expéditeur) à chaque message.",
+        "function on_start(self: EntityId)\n    message.on(\"alarme\", \"fuir\")\n    message.broadcast(\"alarme\", { niveau = 2 })\nend\nfunction fuir(self: EntityId, data: { niveau: number }, from: EntityId?)\n    log.info(\"alarme\", data.niveau)\nend",
+    ),
+    api(
+        "message",
+        "off",
+        &[("name", "string"), ("callback", "string?")],
+        "number",
+        "Se désabonne d'un message ; renvoie le nombre d'abonnements retirés.",
+        "function on_start(self: EntityId)\n    message.on(\"alarme\", \"fuir\")\n    message.off(\"alarme\")\nend\nfunction fuir(self: EntityId) end",
+    ),
+    api(
+        "message",
+        "send",
+        &[ID, ("name", "string"), ("data", "any?")],
+        "",
+        "Envoie un message à une entité, reçu au tick suivant.",
+        "message.send(self, \"soigner\", 10)",
+    ),
+    api(
+        "message",
+        "broadcast",
+        &[("name", "string"), ("data", "any?")],
+        "",
+        "Envoie un message à tous les abonnés, reçu au tick suivant.",
+        "message.broadcast(\"nuit\")",
+    ),
+    api(
+        "zone",
+        "inside",
+        &[ID],
+        "{EntityId}",
+        "Numéros des entités présentes dans la Zone d'une entité.",
+        "for _, visiteur in zone.inside(self) do\n    log.info(\"présent\", visiteur)\nend",
+    ),
+    api(
+        "zone",
+        "count",
+        &[ID],
+        "number",
+        "Nombre d'entités dans la Zone d'une entité.",
+        "log.info(zone.count(self), \"visiteur(s)\")",
+    ),
+    api(
+        "input",
+        "key_down",
+        &[("key", "string")],
+        "boolean",
+        "Touche physique enfoncée (\"w\", \"space\"…).",
+        "if input.key_down(\"space\") then log.info(\"saut\") end",
+    ),
+    api(
+        "input",
+        "pressed",
+        &[("action", "string")],
+        "boolean",
+        "Action de input.toml enfoncée.",
+        "local nom = input.actions()[1]\nif input.pressed(nom) then log.info(nom) end",
+    ),
+    api(
+        "input",
+        "just_pressed",
+        &[("action", "string")],
+        "boolean",
+        "Action enfoncée pendant ce tick.",
+        "local nom = input.actions()[1]\nif input.just_pressed(nom) then log.info(nom) end",
+    ),
+    api(
+        "input",
+        "just_released",
+        &[("action", "string")],
+        "boolean",
+        "Action relâchée pendant ce tick.",
+        "local nom = input.actions()[1]\nif input.just_released(nom) then log.info(nom) end",
+    ),
+    api(
+        "input",
+        "value",
+        &[("action", "string")],
+        "number",
+        "Valeur analogique d'une action (0 à 1).",
+        "local nom = input.actions()[1]\nlog.info(nom, input.value(nom))",
+    ),
+    api(
+        "input",
+        "axis",
+        &[("negative", "string"), ("positive", "string")],
+        "number",
+        "Axe de -1 à 1 à partir de deux actions.",
+        "local noms = input.actions()\nlog.info(\"direction\", input.axis(noms[1], noms[2]))",
+    ),
+    api(
+        "input",
+        "actions",
+        &[],
+        "{string}",
+        "Noms des actions connues (input.toml).",
+        "log.info(table.concat(input.actions(), \", \"))",
+    ),
+    api(
+        "audio",
+        "play",
+        &[("bus", "string"), ("sound", "string")],
+        "",
+        "Joue un son sur un bus : \"music\", \"effects\" ou \"ui\".",
+        "audio.play(\"effects\", \"audio/bounce.ogg\")",
+    ),
+    api(
+        "audio",
+        "music",
+        &[("sound", "string")],
+        "",
+        "Lance une musique en boucle.",
+        "audio.music(\"audio/theme.ogg\")",
+    ),
+    api(
+        "audio",
+        "music_state",
+        &[("state", "string"), ("hold", "number?")],
+        "",
+        "Demande un état de musique (ex. \"combat\"), gardé quelques secondes.",
+        "audio.music_state(\"combat\", 5)",
+    ),
+    api(
+        "audio",
+        "release_music_state",
+        &[("state", "string")],
+        "",
+        "Relâche un état de musique.",
+        "audio.release_music_state(\"combat\")",
+    ),
+    api(
+        "audio",
+        "stop_music",
+        &[],
+        "",
+        "Arrête la musique.",
+        "audio.stop_music()",
+    ),
+    api(
+        "audio",
+        "set_volume",
+        &[("bus", "string"), ("volume", "number")],
+        "",
+        "Volume d'un bus (0 à 1).",
+        "audio.set_volume(\"music\", 0.5)",
+    ),
+    api(
+        "audio",
+        "volume",
+        &[("bus", "string")],
+        "number",
+        "Volume actuel d'un bus.",
+        "log.info(\"musique\", audio.volume(\"music\"))",
+    ),
+    api(
+        "i18n",
+        "t",
+        &[("key", "string"), ("args", "{[string]: any}?")],
+        "string",
+        "Texte traduit, avec ses {arguments}.",
+        "log.info(i18n.t(\"score\", { points = 3 }))",
+    ),
+    api(
+        "i18n",
+        "language",
+        &[],
+        "string",
+        "Langue courante.",
+        "log.info(i18n.language())",
+    ),
+    api(
+        "i18n",
+        "languages",
+        &[],
+        "{string}",
+        "Langues chargées.",
+        "log.info(table.concat(i18n.languages(), \", \"))",
+    ),
+    api(
+        "i18n",
+        "set_language",
+        &[("language", "string")],
+        "",
+        "Change de langue.",
+        "i18n.set_language(i18n.languages()[1])",
+    ),
+    api(
+        "log",
+        "info",
+        &[("...", "any")],
+        "",
+        "Message dans la console, avec le nom du script.",
+        "log.info(\"vie\", 100)",
+    ),
+    api(
+        "log",
+        "warn",
+        &[("...", "any")],
+        "",
+        "Avertissement dans la console.",
+        "log.warn(\"presque plus de munitions\")",
+    ),
+    api(
+        "log",
+        "error",
+        &[("...", "any")],
+        "",
+        "Erreur dans la console, sans arrêter le script.",
+        "log.error(\"coffre introuvable\")",
+    ),
+    api(
+        "anim",
+        "set_param",
+        &[ID, ("name", "string"), ("value", "number | boolean")],
+        "",
+        "Change un paramètre du graphe d'animation (AnimGraph).",
+        "entity.set(self, \"AnimGraph\", { graph = \"anim/locomotion.seanimgraph\" })\nanim.set_param(self, \"speed\", 1.5)",
+    ),
+    api(
+        "anim",
+        "trigger",
+        &[ID, ("name", "string")],
+        "",
+        "Déclenche une transition du graphe d'animation.",
+        "entity.set(self, \"AnimGraph\", { graph = \"anim/locomotion.seanimgraph\" })\nanim.trigger(self, \"jump\")",
+    ),
+    api(
+        "anim",
+        "play_emote",
+        &[ID, ("clip", "string"), ("mask", "{string}?")],
+        "",
+        "Joue une émote ; mask = os racines animés (tout le corps par défaut).",
+        "anim.play_emote(self, \"wave\", { \"spine\" })",
+    ),
+    api(
+        "anim",
+        "ragdoll",
+        &[ID, ("impulse", "{x: number?, y: number?, z: number?}?")],
+        "",
+        "Fait tomber le personnage, poussé par une vitesse en m/s.",
+        "anim.ragdoll(self, { y = 2, z = -3 })",
+    ),
+    api(
+        "anim",
+        "push",
+        &[
+            ID,
+            ("velocity", "{x: number?, y: number?, z: number?}?"),
+            ("bone", "string?"),
+        ],
+        "",
+        "Pousse le personnage : il titube, se rattrape ou tombe, puis se relève.",
+        "anim.push(self, { x = 1.5 })",
+    ),
+    api(
+        "anim",
+        "trip",
+        &[ID, ("direction", "{x: number?, y: number?, z: number?}?")],
+        "",
+        "Fait un croc-en-jambe dans une direction.",
+        "anim.trip(self, { z = 2 })",
+    ),
+    api(
+        "anim",
+        "ragdoll_state",
+        &[ID],
+        "\"standing\" | \"stumbling\" | \"falling\" | \"down\" | \"getting_up\"",
+        "Équilibre du personnage.",
+        "if anim.ragdoll_state(self) == \"down\" then log.info(\"à terre\") end",
+    ),
+    api(
+        "anim",
+        "start_interaction",
+        &[("a", "EntityId"), ("b", "EntityId"), ("clip", "string?")],
+        "",
+        "Lance une interaction entre deux personnages (poignée de main par défaut).",
+        "local ami = entity.create({ Name = \"Ami\", Transform3d = { translation = { 1, 0, 0 } } })\nanim.start_interaction(self, ami)",
+    ),
+    api(
+        "net",
+        "on",
+        &[("name", "string"), ("callback", "string")],
+        "",
+        "S'abonne aux messages reçus par le réseau : la fonction reçoit (self, donnée, joueur) ; joueur vaut nil chez le client.",
+        "function on_start(self: EntityId)\n    net.on(\"tirer\", \"tir_recu\")\n    net.to_server(\"tirer\", { puissance = 3 })\nend\nfunction tir_recu(self: EntityId, data: { puissance: number }, player: EntityId?)\n    log.info(\"tir\", data.puissance)\nend",
+    ),
+    api(
+        "net",
+        "off",
+        &[("name", "string"), ("callback", "string?")],
+        "number",
+        "Se désabonne d'un message réseau ; renvoie le nombre d'abonnements retirés.",
+        "function on_start(self: EntityId)\n    net.on(\"tirer\", \"tir_recu\")\n    net.off(\"tirer\")\nend\nfunction tir_recu(self: EntityId) end",
+    ),
+];
+
+/// Modules : nom et description courte.
+pub const API_MODULES: &[(&str, &str)] = &[
+    ("entity", "Entités et composants"),
+    ("world", "Requêtes sur le monde"),
+    ("timer", "Attendre, répéter"),
+    ("message", "Messages entre scripts"),
+    ("zone", "Qui est dans une zone"),
+    ("physics", "Rayons, vitesses, poussées"),
+    ("camera", "Caméra du jeu"),
+    ("ui", "Écrans et menus du jeu"),
+    ("nav", "Déplacement des personnages"),
+    ("net", "Messages entre le serveur et les joueurs"),
+    ("input", "Actions du joueur (input.toml)"),
+    ("audio", "Sons et musique"),
+    ("i18n", "Traductions"),
+    ("anim", "Animation des personnages"),
+    ("log", "Console"),
+    ("inventory", "Inventaires"),
+    ("wallet", "Argent"),
+    ("trade", "Échanges"),
+    ("shop", "Boutiques"),
+    ("economy", "Contrôle de l'économie"),
+    ("craft", "Fabrication"),
+    ("data", "Définitions du jeu (objets, recettes, quêtes…)"),
+    ("events", "Événements de gameplay"),
+    ("quest", "Quêtes"),
+    ("dialogue", "Dialogues écrits"),
+    ("skill", "Compétences"),
+    ("job", "Métiers"),
+    ("survival", "Survie : faim, récolte, culture, combat"),
+    ("estate", "Logements et propriétés"),
+    ("phone", "Téléphones"),
+    ("dispatch", "Appels d'urgence"),
+    ("police", "Police"),
+    ("medic", "Médecins"),
+    ("life", "Simulation de vie"),
+    ("mmo", "Classes et combat de groupe"),
+    ("party", "Groupes"),
+    ("dungeon", "Donjons"),
+    ("auction", "Hôtel des ventes"),
+    ("npc", "Personnages non joueurs"),
+    ("director", "Directeur d'ambiance"),
+    ("brain", "Mini IA"),
+    ("living", "Mini vies"),
+    ("talk", "Dialogues générés"),
+    ("math", "Calculs"),
+    ("string", "Textes"),
+    ("table", "Listes et tables"),
+    ("utf8", "Caractères accentués et symboles"),
+    ("bit32", "Opérations sur les bits"),
+];
+
+/// Description d'un module.
+#[must_use]
+pub fn module_doc(module: &str) -> &'static str {
+    API_MODULES
+        .iter()
+        .find(|(name, _)| *name == module)
+        .map_or("Fonctions globales", |(_, doc)| doc)
+}
+
+/// API de base : moteur puis bibliothèque standard.
+pub fn base_api() -> impl Iterator<Item = &'static ApiSpec> {
+    ENGINE_API.iter().chain(STD_API)
+}
+
+/// Toute l'API d'un monde : base et extensions installées, dans l'ordre de [`API_MODULES`].
+#[must_use]
+pub fn api_functions(world: &World) -> Vec<ApiFunction> {
+    let mut all: Vec<ApiFunction> = base_api().map(ApiFunction::from).collect();
+    if let Some(ext) = world.get_resource::<ScriptExtensions>() {
+        all.extend(ext.entries().iter().filter_map(|e| e.api.clone()));
+    }
+    let rank = |f: &ApiFunction| {
+        API_MODULES
+            .iter()
+            .position(|(m, _)| *m == f.module)
+            .unwrap_or(API_MODULES.len())
+    };
+    all.sort_by_key(rank);
+    all
+}
+
+fn by_module(functions: &[ApiFunction]) -> Vec<(&str, Vec<&ApiFunction>)> {
+    let mut order: Vec<&str> = Vec::new();
+    let mut groups: BTreeMap<&str, Vec<&ApiFunction>> = BTreeMap::new();
+    for f in functions {
+        if !groups.contains_key(f.module.as_str()) {
+            order.push(&f.module);
+        }
+        groups.entry(&f.module).or_default().push(f);
+    }
+    order
+        .into_iter()
+        .map(|m| (m, groups.remove(m).unwrap_or_default()))
+        .collect()
+}
+
+/// Fichier de définitions Luau (`.d.luau`) pour les éditeurs externes (luau-lsp). La
+/// bibliothèque standard n'y est pas : ces outils la connaissent déjà.
+#[must_use]
+pub fn definitions(functions: &[ApiFunction]) -> String {
+    let standard = |f: &ApiFunction| {
+        STD_API
+            .iter()
+            .any(|s| s.module == f.module && s.name == f.name)
+    };
+    let mut out = String::from(
+        "-- API Luau de SimpleEngine. Fichier produit par le moteur, ne pas le modifier :\n\
+         -- SE_UPDATE_API=1 cargo test -p client --test api_luau\n\n",
+    );
+    for t in API_TYPES {
+        out.push_str(&format!(
+            "-- {}\nexport type {} = {}\n",
+            t.doc, t.name, t.definition
+        ));
+    }
+    let own: Vec<ApiFunction> = functions.iter().filter(|f| !standard(f)).cloned().collect();
+    for (module, list) in by_module(&own) {
+        out.push_str(&format!(
+            "\n-- {}\ndeclare {module}: {{\n",
+            module_doc(module)
+        ));
+        for f in list {
+            out.push_str(&format!(
+                "    -- {}\n    {}: {},\n",
+                f.doc.replace('\n', " "),
+                f.name,
+                f.luau_type()
+            ));
+        }
+        out.push_str("}\n");
+    }
+    out
+}
+
+/// Page Markdown de référence : événements, types puis fonctions par module.
+#[must_use]
+pub fn markdown(functions: &[ApiFunction]) -> String {
+    let code = |s: &str| format!("```lua\n{s}\n```\n");
+    let mut out = String::from(
+        "# API Luau\n\n\
+         Toutes les fonctions utilisables dans un script, avec leurs types et un exemple. \
+         Cette page est produite par le moteur : chaque exemple est exécuté par les tests.\n\n\
+         Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à écrire \
+         un script, commencer par [Scripts Luau](Scripts-Luau).\n\n## Modules\n\n",
+    );
+    let groups = by_module(functions);
+    let title = |m: &str| {
+        if m.is_empty() {
+            "globales".to_owned()
+        } else {
+            m.to_owned()
+        }
+    };
+    for (module, list) in &groups {
+        out.push_str(&format!(
+            "- [{0}](#{0}) : {1} ({2})\n",
+            title(module),
+            module_doc(module),
+            list.len()
+        ));
+    }
+    out.push_str(
+        "\n## Événements\n\nÉcrire une de ces fonctions dans un script suffit : le moteur \
+         l'appelle au bon moment. Un script global (de ressource) reçoit les mêmes arguments \
+         sans `self`, sauf pour les événements d'une entité (contact, zone, clic, arrivée) où \
+         `self` est l'entité concernée.\n",
+    );
+    for e in API_EVENTS {
+        out.push_str(&format!(
+            "\n### {}\n\n{}\n\n{}",
+            e.name,
+            e.doc,
+            code(e.example)
+        ));
+    }
+    out.push_str("\n## Types\n\n| Type | Définition | Sens |\n|---|---|---|\n");
+    for t in API_TYPES {
+        out.push_str(&format!(
+            "| `{}` | `{}` | {} |\n",
+            t.name,
+            t.definition.replace('|', "\\|"),
+            t.doc
+        ));
+    }
+    for (module, list) in groups {
+        out.push_str(&format!(
+            "\n## {}\n\n{}.\n",
+            title(module),
+            module_doc(module)
+        ));
+        for f in list {
+            out.push_str(&format!(
+                "\n### {}\n\n`{}`\n\n{}\n\n{}",
+                f.full_name(),
+                f.signature(),
+                f.doc,
+                code(&f.example)
+            ));
+        }
+    }
+    out
+}

@@ -55,6 +55,27 @@ pub enum Signal {
         /// `true` à l'arrivée, `false` au départ.
         joined: bool,
     },
+    /// Fin d'un trajet demandé par un script (`nav.go_to`).
+    Arrive {
+        /// Entité qui se déplaçait.
+        entity: EntityId,
+        /// `true` : but atteint ; `false` : inaccessible ou abandonné.
+        reached: bool,
+    },
+    /// Bouton de l'interface activé par le joueur.
+    UiAction {
+        /// Action du bouton.
+        action: String,
+        /// Écran d'origine.
+        screen: String,
+    },
+    /// Valeur de l'interface changée par le joueur.
+    UiChange {
+        /// Élément.
+        key: String,
+        /// Nouvelle valeur.
+        value: Value,
+    },
     /// Message d'un script (ou d'un outil) à un ou à tous les abonnés.
     Message {
         /// Nom du message.

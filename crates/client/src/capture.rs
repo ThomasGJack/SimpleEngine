@@ -180,7 +180,11 @@ impl Capturer {
         .map_err(|e| format!("{e:#}"))?;
         let scene_sprites = sprites.len();
         let aspect = size.0 as f32 / size.1 as f32;
+        let script_view = se_script_api::camera::view_2d(&mut engine.world, alpha);
         let camera = match (request.center, request.view_height) {
+            (None, None) if let Some((center, height)) = script_view => {
+                Camera2d::new(center, height)
+            }
             (Some(c), Some(h)) => Camera2d::new(Vec2::from(c), h),
             _ => {
                 let (min, max) = sprite_bounds(&sprites[..scene_sprites])

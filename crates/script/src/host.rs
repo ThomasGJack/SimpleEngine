@@ -21,7 +21,8 @@ use crate::debug::{
     DBG_FN, DBG_HELPER, DebugPause, DebugState, StackFrame, instrument, nearest_lines,
 };
 use crate::log::clean_lua_error;
-use crate::state::{EVENT_HANDLERS, GlobalScriptStates, ScriptState};
+use crate::spec::API_EVENTS;
+use crate::state::{GlobalScriptStates, ScriptState};
 use crate::watch::ScriptWatcher;
 use crate::zone::update_zones;
 use crate::{LogLevel, Script, ScriptError, ScriptLogs};
@@ -59,7 +60,7 @@ struct Loaded {
     on_tick: Option<Function>,
     /// `on_start()` des scripts globaux, `on_start(self)` des scripts d'entité.
     on_start: Option<Function>,
-    /// Phase 135 : `on_enter`, `on_click`… présentes dans le script ([`EVENT_HANDLERS`]).
+    /// Phase 135 : `on_enter`, `on_click`… présentes dans le script ([`API_EVENTS`]).
     handlers: BTreeMap<&'static str, Function>,
     /// Dernière erreur d'exécution notée (évite d'en écrire une par tick).
     last_error: Option<String>,
@@ -717,9 +718,9 @@ impl ScriptHost {
         let on_tick: Option<Function> = env.raw_get("on_tick")?;
         let on_start: Option<Function> = env.raw_get("on_start")?;
         let mut handlers = BTreeMap::new();
-        for name in EVENT_HANDLERS {
-            if let Some(f) = env.raw_get::<Option<Function>>(*name)? {
-                handlers.insert(*name, f);
+        for event in API_EVENTS {
+            if let Some(f) = env.raw_get::<Option<Function>>(event.name)? {
+                handlers.insert(event.name, f);
             }
         }
         env.set_readonly(true);
@@ -1057,10 +1058,21 @@ impl ScriptHost {
                         "on_player_leave"
                     };
                     let args = vec![EventArg::Id(player), EventArg::Text(name)];
-                    self.queue_global_event(handler, &args, calls);
-                    for (id, _) in targets {
-                        self.queue_entity_event(targets, *id, handler, args.clone(), calls);
-                    }
+                    self.queue_event_for_all(targets, handler, &args, calls);
+                }
+                Signal::Arrive { entity, reached } => {
+                    let done = EventArg::Json(reached.into());
+                    let all = [EventArg::Id(entity), done.clone()];
+                    self.queue_global_event("on_arrive", &all, calls);
+                    self.queue_entity_event(targets, entity, "on_arrive", vec![done], calls);
+                }
+                Signal::UiAction { action, screen } => {
+                    let args = [EventArg::Text(action), EventArg::Text(screen)];
+                    self.queue_event_for_all(targets, "on_ui_action", &args, calls);
+                }
+                Signal::UiChange { key, value } => {
+                    let args = [EventArg::Text(key), EventArg::Json(value)];
+                    self.queue_event_for_all(targets, "on_ui_change", &args, calls);
                 }
                 Signal::Message {
                     name,
@@ -1077,6 +1089,20 @@ impl ScriptHost {
                     }
                 }
             }
+        }
+    }
+
+    /// Événement qui ne vise aucune entité : tous les scripts qui l'attendent.
+    fn queue_event_for_all(
+        &self,
+        targets: &[(EntityId, String)],
+        name: &str,
+        args: &[EventArg],
+        calls: &mut Vec<Pending>,
+    ) {
+        self.queue_global_event(name, args, calls);
+        for (id, _) in targets {
+            self.queue_entity_event(targets, *id, name, args.to_vec(), calls);
         }
     }
 

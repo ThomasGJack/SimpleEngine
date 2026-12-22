@@ -96,7 +96,6 @@ fn scan(dir: &Path, root: &Path, out: &mut Vec<String>) {
 #[must_use]
 pub fn highlight(text: &str, font: &FontId, error_line: Option<u32>) -> LayoutJob {
     let mut job = LayoutJob::default();
-    let modules = se_script::modules();
     let mut line: u32 = 1;
     let push = |job: &mut LayoutJob, s: &str, c: Color32, line: u32| {
         let mut fmt = TextFormat::simple(font.clone(), c);
@@ -149,7 +148,7 @@ pub fn highlight(text: &str, font: &FontId, error_line: Option<u32>) -> LayoutJo
             let prev_dot = i > 0 && bytes[i - 1] == b'.';
             let col = if KEYWORDS.contains(&word) {
                 syntax::KEYWORD
-            } else if !prev_dot && modules.contains(&word) {
+            } else if !prev_dot && se_script::API_MODULES.iter().any(|(m, _)| *m == word) {
                 syntax::API
             } else {
                 syntax::TEXT
@@ -621,7 +620,13 @@ impl Viewer<'_> {
                     .iter()
                     .map(ToString::to_string)
                     .collect();
-                let mut items = complete(&self.ui_state.code.buffer, line, col, &comps);
+                let mut items = complete(
+                    &self.ui_state.code.buffer,
+                    line,
+                    col,
+                    &comps,
+                    &se_script::api_functions(&self.state.engine.world),
+                );
                 items.truncate(12);
                 self.ui_state.code.completions = items;
                 self.ui_state.code.completion_index = 0;
