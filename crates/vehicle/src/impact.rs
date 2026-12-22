@@ -120,7 +120,7 @@ impl Body {
         if let Some(b) = params.built() {
             state.machine.spin.y += self.spin - old.spin;
             let local = state.rotation().inverse() * Vec3::new(change.x, 0.0, change.y);
-            b.strike(&mut state.machine.health, local);
+            b.crash(&mut state.machine, local);
         }
     }
 }

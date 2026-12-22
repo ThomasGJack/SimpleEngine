@@ -26,6 +26,8 @@ const ROWS: usize = 3;
 /// Épaisseur optique au-delà de laquelle rien ne passe.
 const OPAQUE: f32 = 60.0;
 
+/// Sillages dessinés par étendue : les plus proches de la caméra.
+pub const MAX_WAKES: usize = 8;
 const FLOW_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
     array_stride: std::mem::size_of::<FlowVertex>() as u64,
     step_mode: wgpu::VertexStepMode::Vertex,
@@ -38,6 +40,61 @@ const FLOW_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout 
 const TORN: f32 = 0.08;
 
 type Row = [[f32; 4]; LUT_SIZE];
+
+/// Hauteurs du sillage d'une coque, sans unité, pour des coques de plus en plus courtes face à
+/// leur vague. Une moitié suffit : l'autre est son miroir.
+#[derive(Debug, Clone)]
+pub struct WakeTable {
+    /// Colonnes (vers l'arrière), lignes (de côté), couches.
+    pub size: [u32; 3],
+    /// Étendue de la première couche, en unités de `V² / g`.
+    pub extent: Vec2,
+    /// La couche `l` couvre `min(1, zoom / 2^l)` de cette étendue.
+    pub zoom: f32,
+    /// Hauteurs, colonne après colonne, ligne après ligne, couche après couche.
+    pub heights: Arc<[f32]>,
+}
+
+impl PartialEq for WakeTable {
+    fn eq(&self, other: &Self) -> bool {
+        self.size == other.size
+            && self.extent == other.extent
+            && self.zoom == other.zoom
+            && Arc::ptr_eq(&self.heights, &other.heights)
+    }
+}
+
+/// Sillage d'un bateau, dessiné sur l'eau en pentes et en écume.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WakeTrail {
+    /// Début (X, Z).
+    pub at: Vec2,
+    /// Sens de la marche, unitaire.
+    pub ahead: Vec2,
+    /// Courbure de la route (1/m), positive vers la gauche.
+    pub curve: f32,
+    /// Vitesse (m/s).
+    pub speed: f32,
+    /// Hauteur (m) qui correspond à 1 dans la table.
+    pub amplitude: f32,
+    /// Couche (fractionnaire) de la table.
+    pub layer: f32,
+    /// Longueur déjà formée (m).
+    pub reach: f32,
+    /// Longueur de la coque (m).
+    pub length: f32,
+    /// Largeur de la coque (m).
+    pub width: f32,
+}
+
+/// Sillages d'une étendue d'eau et leur table commune.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WakeField {
+    /// Sillages ; les [`MAX_WAKES`] plus proches de la caméra sont dessinés.
+    pub trails: Vec<WakeTrail>,
+    /// Table commune.
+    pub table: WakeTable,
+}
 
 /// Aspect d'un liquide : indice, couleur selon l'épaisseur traversée, reflet d'un métal.
 #[derive(Debug, Clone, PartialEq)]
@@ -146,6 +203,7 @@ struct LiquidUniform {
     flow: [f32; 4],
     count: [f32; 4],
     layers: [[f32; 4]; MAX_TANK_LAYERS],
+    wakes: [[[f32; 4]; 3]; MAX_WAKES],
 }
 
 /// Liquide à dessiner.
@@ -204,6 +262,9 @@ pub(crate) struct LiquidRenderer {
     /// Aspects rangés dans la texture, dans l'ordre de leurs lignes.
     looks: Vec<LiquidLook>,
     tables: Option<wgpu::TextureView>,
+    /// Table des sillages, vide tant qu'aucun bateau n'avance.
+    wakes: wgpu::TextureView,
+    wake_table: Option<WakeTable>,
     items: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
     /// Ce qu'il faut dessiner pour chaque étendue.
     waters: Vec<Shape>,
@@ -284,6 +345,14 @@ impl LiquidRenderer {
                     count: None,
                 },
                 texture_entry(3, false),
+                wgpu::BindGroupLayoutEntry {
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    ..texture_entry(4, true)
+                },
             ],
         );
         let copy_layout = group_layout(
@@ -337,6 +406,8 @@ impl LiquidRenderer {
             background: None,
             looks: Vec::new(),
             tables: None,
+            wakes: wake_texture(gpu, [1; 3], &[[0; 4]]),
+            wake_table: None,
             items: Vec::new(),
             waters: Vec::new(),
             flows: HashMap::new(),
@@ -347,8 +418,8 @@ impl LiquidRenderer {
     pub(crate) fn prepare(
         &mut self,
         gpu: &GpuContext,
-        msaa: u32,
-        size: (u32, u32),
+        (msaa, size): (u32, (u32, u32)),
+        eye: Vec3,
         (water, tanks): (&[WaterSurface], &[TankSurface]),
         glass: bool,
     ) {
@@ -356,6 +427,12 @@ impl LiquidRenderer {
         self.ensure_background(&gpu.device, size, glass);
         let known = self.looks.len();
         self.waters.clear();
+        if let Some(field) = water.iter().find_map(|w| w.wakes.as_ref())
+            && self.wake_table.as_ref() != Some(&field.table)
+        {
+            self.wakes = wake_texture(gpu, field.table.size, &wake_slopes(&field.table));
+            self.wake_table = Some(field.table.clone());
+        }
         let mut uniforms = Vec::with_capacity(water.len() + tanks.len());
         for buffers in self.flows.values_mut() {
             buffers.used = false;
@@ -371,23 +448,25 @@ impl LiquidRenderer {
             };
             self.waters.push(shape);
             let row = self.row(&w.look);
-            let (kind, lag, foams) = match &w.flowing {
-                Some(f) if f.drops => (3.0, f.lag, 0.0),
-                Some(f) => (2.0, f.lag, if f.foams { 1.0 } else { 0.0 }),
-                None if w.river => (1.0, 0.0, 1.0),
-                None => (0.0, 0.0, 1.0),
+            let kind = match &w.flowing {
+                Some(f) if f.drops => 3.0,
+                Some(_) => 2.0,
+                None if w.river => 1.0,
+                None => 0.0,
             };
             let mut layers = [[0.0; 4]; MAX_TANK_LAYERS];
             layers[0] = [w.center.y, w.look.ior, metal(&w.look), row];
+            let (count, extent, wakes) = wake_rows(w.wakes.as_ref(), eye);
             uniforms.push(LiquidUniform {
                 center: w.center.extend(kind).to_array(),
                 size: [w.size.x, w.depth, w.size.y, grid as f32],
-                flow: [w.flow.x, w.flow.y, waves, 0.0],
-                count: match w.flowing {
-                    Some(_) => [1.0, lag, foams, 0.0],
-                    None => [1.0, w.ice.max(0.0), foams, 0.0],
+                flow: [w.flow.x, w.flow.y, waves, w.ice.max(0.0)],
+                count: match &w.flowing {
+                    Some(f) => [1.0, f.lag, f32::from(u8::from(f.foams && !f.drops)), 0.0],
+                    None => [1.0, count, extent.x, extent.y],
                 },
                 layers,
+                wakes,
             });
         }
         self.flows.retain(|_, buffers| buffers.used);
@@ -408,6 +487,7 @@ impl LiquidRenderer {
                 flow: [0.0, 0.0, 0.0, if t.glass { 1.0 } else { 0.0 }],
                 count: [t.layers.len().min(MAX_TANK_LAYERS) as f32, 0.0, 0.0, 0.0],
                 layers,
+                wakes: [[[0.0; 4]; 3]; MAX_WAKES],
             });
         }
         if self.looks.len() != known || self.tables.is_none() {
@@ -788,6 +868,7 @@ impl LiquidRenderer {
                     resource: wgpu::BindingResource::Sampler(&self.sampler),
                 },
                 texture(3, tables),
+                texture(4, &self.wakes),
             ],
         });
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -840,6 +921,104 @@ impl LiquidRenderer {
             }
         }
     }
+}
+
+/// Sillages les plus proches de l'œil, comme le shader les lit : nombre, étendue de la table,
+/// trois lignes par sillage.
+fn wake_rows(field: Option<&WakeField>, eye: Vec3) -> (f32, Vec2, [[[f32; 4]; 3]; MAX_WAKES]) {
+    let mut rows = [[[0.0; 4]; 3]; MAX_WAKES];
+    let Some(field) = field else {
+        return (0.0, Vec2::ONE, rows);
+    };
+    let eye = Vec2::new(eye.x, eye.z);
+    let mut trails: Vec<&WakeTrail> = field.trails.iter().collect();
+    trails.sort_by(|a, b| {
+        a.at.distance_squared(eye)
+            .total_cmp(&b.at.distance_squared(eye))
+    });
+    trails.truncate(MAX_WAKES);
+    for (row, t) in rows.iter_mut().zip(&trails) {
+        *row = [
+            [t.at.x, t.at.y, t.ahead.x, t.ahead.y],
+            [t.curve, t.speed, t.amplitude, t.layer],
+            [
+                t.reach.max(0.1),
+                t.length.max(0.1),
+                t.width.max(0.1),
+                field.table.zoom,
+            ],
+        ];
+    }
+    (trails.len() as f32, field.table.extent, rows)
+}
+
+/// Hauteur et pentes (vers l'arrière, de côté) de chaque point de la table, en demi-flottants.
+fn wake_slopes(table: &WakeTable) -> Vec<[u16; 4]> {
+    let [columns, rows, layers] = table.size.map(|n| n as usize);
+    let cells = Vec2::new((columns.max(2) - 1) as f32, (rows.max(2) - 1) as f32);
+    let mut out = Vec::with_capacity(columns * rows * layers);
+    for layer in 0..layers {
+        let part = (table.zoom * 0.5f32.powi(layer as i32)).min(1.0);
+        let pitch = table.extent * part / cells;
+        let at = |c: usize, r: usize| {
+            let index = (layer * rows + r) * columns + c;
+            table.heights.get(index).copied().unwrap_or(0.0)
+        };
+        for r in 0..rows {
+            for c in 0..columns {
+                let (c0, c1) = (c.saturating_sub(1), (c + 1).min(columns - 1));
+                let along = (at(c1, r) - at(c0, r)) / ((c1 - c0).max(1) as f32 * pitch.x);
+                // Le sillage est symétrique : la pente de côté est nulle sur l'axe.
+                let side = if r == 0 {
+                    0.0
+                } else {
+                    let r1 = (r + 1).min(rows - 1);
+                    (at(c, r1) - at(c, r - 1)) / ((r1 + 1 - r) as f32 * pitch.y)
+                };
+                out.push([at(c, r), along, side, 0.0].map(to_half));
+            }
+        }
+    }
+    out
+}
+
+/// Demi-flottant le plus proche ; les valeurs trop petites deviennent zéro.
+fn to_half(x: f32) -> u16 {
+    let bits = x.to_bits();
+    let sign = ((bits >> 16) & 0x8000) as u16;
+    let size = x.abs().min(65504.0);
+    if size < 6.2e-5 || size.is_nan() {
+        return sign;
+    }
+    let rounded = size.to_bits() + 0x1000;
+    sign | ((rounded >> 13) - (112 << 10)) as u16
+}
+
+fn wake_texture(gpu: &GpuContext, size: [u32; 3], texels: &[[u16; 4]]) -> wgpu::TextureView {
+    gpu.device
+        .create_texture_with_data(
+            &gpu.queue,
+            &wgpu::TextureDescriptor {
+                label: Some("se_render.wake_table"),
+                size: wgpu::Extent3d {
+                    width: size[0],
+                    height: size[1],
+                    depth_or_array_layers: size[2],
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba16Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            bytemuck::cast_slice(texels),
+        )
+        .create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        })
 }
 
 fn metal(look: &LiquidLook) -> f32 {
@@ -896,7 +1075,21 @@ mod tests {
 
     #[test]
     fn uniform_matches_the_shader() {
-        assert_eq!(std::mem::size_of::<LiquidUniform>(), 64 + 16 * 8);
+        assert_eq!(std::mem::size_of::<LiquidUniform>(), 64 + 16 * 8 + 48 * 8);
+    }
+
+    #[test]
+    fn half_floats_are_the_nearest() {
+        for (x, bits) in [
+            (0.0, 0),
+            (1.0, 0x3C00),
+            (-2.0, 0xC000),
+            (0.333_251_95, 0x3555),
+            (65504.0, 0x7BFF),
+            (1e9, 0x7BFF),
+        ] {
+            assert_eq!(to_half(x), bits, "{x}");
+        }
     }
 
     #[test]

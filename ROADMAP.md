@@ -486,10 +486,12 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Validé si :** à 15 m/s dans un virage de 30 m de rayon, une moto penche d'environ 37°, à 2° près ; une remorque trop chargée à l'arrière se met à osciller ; un train de 20 wagons s'arrête sur la distance calculée, à 10 % près.
 - **État (2026-12-22) :** fait. La moto à 15 m/s sur 30 m de rayon se penche de 38,6° au banc (formule : 37,4°) et de 40,8° en jeu (40,0° pour sa vitesse réelle). Une berline qui tire 500 kg chargés à l'arrière de la remorque se met à osciller à 74 km/h (calcul : 81 km/h). Le train de 20 wagons s'arrête en 316 m (calcul : 326 m), et en 189 m en jeu (calcul : 196 m). Le tout est créé, conduit et mesuré par MCP. En réseau à 100 ms de latence, moto, camion, train et pelleteuse : 0 correction chez le conducteur. Limites : une remorque traverse les murs, pas d'aiguillages, le godet ne creuse pas. Suites : hydraulique reliée aux gaz (156), bateaux et avions (168, 169).
 
-### [ ] Phase 168 — Bateaux et sous-marins
+### [x] Phase 168 — Bateaux et sous-marins
 - **Vague :** 3 (après les phases 153, 161 et 166)
 - **Livrables :** flottaison calculée sur la vraie forme de la coque, stabilité, roulis et chavirement ; résistance de l'eau, hélice, gouvernail, voile poussée par le vent (phase 158) ; voie d'eau et compartiments qui se remplissent jusqu'au naufrage ; sous-marins : ballasts, barres de plongée, pression selon la profondeur et rupture de la coque (phase 156), sonar.
 - **Validé si :** le tirant d'eau d'une coque simple suit Archimède à 2 % près ; un bateau trop chargé en hauteur chavire ; en eau profonde, le sillage s'ouvre d'environ 19,5° de chaque côté ; un sous-marin équilibré garde sa profondeur, puis sa coque cède sous la limite calculée.
+- **État :** validé le 2026-12-22 par MCP seul (`crates/client/tests/naval168.rs`). Barge : 1,00 m de tirant d'eau, à moins de 2 % d'Archimède. La même charge laisse le bateau droit en bas et le retourne en haut. Sillage : aucun pixel de vague hors du coin de 19,5°. Sous-marin : 18,47 m tenus pendant une minute, coque cédée au passage de la limite calculée, 261 m.
+- **Reste pour d'autres phases :** vagues d'un bateau dans l'eau simulée de la phase 161, usure par le sel, torpilles et combat naval.
 
 ### [x] Phase 169 — Avions et hélicoptères
 - **Vague :** 3 (après les phases 158 et 166)
@@ -497,7 +499,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Validé si :** un avion décroche à la vitesse prévue par la formule, à 5 % près ; moteur coupé, il plane selon sa finesse ; un hélicoptère en panne se pose en autorotation ; un vent de travers le fait dériver, comme calculé ; 100 aéronefs en réseau restent fluides à 150 ms de latence.
 - **État (2026-12-22) :** fait. Au banc, avion léger, planeur et avion de ligne décrochent à moins de 5 % de la formule et planent à moins de 15 % de leur finesse calculée. Moteur en panne, des hélicoptères de 0,8 à 6 tonnes touchent le sol sous 3 m/s. Vent de travers de 10 m/s : la dérive suit le calcul à 5 % près. En réseau, 100 aéronefs simulés pièce par pièce à 150 ms de latence : aucune image figée, aucun saut. Six aéronefs créés, pilotés et mesurés par MCP. Suite : essai avec un casque VR et une manette.
 
-### [ ] Phase 170 — Vaisseaux spatiaux
+### [x] Phase 170 — Vaisseaux spatiaux
 - **Vague :** 4 (après les phases 113 et 169)
 - **Livrables :** gravité de plusieurs astres, orbites, vol sans air, propulseurs et rotation dans tous les axes, carburant qui allège le vaisseau, étages, amarrage ; rentrée dans l'atmosphère et échauffement (phase 154) ; décollage et atterrissage sans écran de chargement ; intérieur où l'on marche pendant le vol, avec sa propre gravité ; accélération du temps en solo ; mode « science-fiction » plus simple à piloter.
 - **Validé si :** à 400 km au-dessus d'une planète comme la Terre, une orbite dure environ 92 minutes, à 1 % près, et ne dérive pas après 100 tours ; un vaisseau décolle, s'amarre à une station et revient au sol sans saut ni chargement ; deux joueurs marchent dans un vaisseau en vol sans trembler.

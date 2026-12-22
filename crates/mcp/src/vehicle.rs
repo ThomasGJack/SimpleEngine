@@ -18,8 +18,8 @@ use se_vehicle::workshop::edit;
 use se_vehicle::workshop::{Place, edit::components_at};
 use se_vehicle::{
     Built, FLAG_CRASHED, FLAG_ENGINE_OFF, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, FLAG_STALL,
-    PRESETS, RealCarParams, Seated, Surface, VEHICLE_TYPE_EXTENSION, Vehicle, VehicleAi,
-    VehicleControls, VehicleKind, VehicleParams, VehicleState, VehicleType,
+    Ground, PRESETS, RealCarParams, Seated, Surface, VEHICLE_TYPE_EXTENSION, Vehicle, VehicleAi,
+    VehicleControls, VehicleKind, VehicleParams, VehicleState, VehicleType, WorldGround,
 };
 use serde_json::{Map, Value, json};
 
@@ -160,7 +160,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "vehicle_status",
-            description: "État des véhicules (ou du seul `id`) : sorte, type, position, vitesse (m/s et km/h), cap (degrés), altitude, au sol / dans l'eau / accidenté / épuisé, gaz, endurance, allure, places (occupants, conducteur), commandes tenues, bot, aéronef (`instruments` : vitesse dans l'air et au sol, hauteur, montée, assiette, rotor, volets, train, givre, vitesse de décrochage, alertes), moto (inclinaison, cabrage, chute), remorques (angles), bras, train, voiture réaliste (régime, rapport, températures des pneus et des freins, usure, dégâts, carburant, route mouillée), et la liste des paramètres modifiables. 100 véhicules au plus.",
+            description: "État des véhicules (ou du seul `id`) : sorte, type, position, vitesse (m/s et km/h), cap (degrés), altitude, au sol / dans l'eau / accidenté / épuisé, gaz, endurance, allure, places (occupants, conducteur), commandes tenues, bot, aéronef (`instruments` : vitesse dans l'air et au sol, hauteur, montée, assiette, rotor, volets, train, givre, vitesse de décrochage, alertes), moto (inclinaison, cabrage, chute), remorques (angles), bras, train, voiture réaliste (régime, rapport, températures des pneus et des freins, usure, dégâts, carburant, route mouillée), bateau ou sous-marin (`naval` : tirant d'eau, stabilité, gîte limite, profondeur et profondeur de rupture, eau et trou de chaque compartiment, ballasts, air comprimé), et la liste des paramètres modifiables. 100 véhicules au plus.",
             schema: object(json!({ "id": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Read,
         },
@@ -189,6 +189,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         },
     ];
     defs.extend(crate::workshop::workshop_tool_defs());
+    defs.extend(crate::naval::naval_tool_defs());
     defs
 }
 
@@ -300,16 +301,19 @@ pub(crate) fn to_value<T: serde::Serialize>(v: &T) -> Result<Value, String> {
     serde_json::to_value(v).map_err(|e| e.to_string())
 }
 
-/// Nombres d'un objet arrondis au centième.
-fn rounded(mut value: Value) -> Value {
-    if let Some(fields) = value.as_object_mut() {
-        for v in fields.values_mut() {
-            if let Some(n) = v.as_f64() {
-                *v = json!((n * 100.0).round() / 100.0);
+/// Nombres arrondis au centième, partout dans `v`.
+pub(crate) fn rounded(mut v: Value) -> Value {
+    match &mut v {
+        Value::Number(n) => {
+            if let Some(f) = n.as_f64().filter(|_| n.is_f64()) {
+                v = json!((f * 100.0).round() / 100.0);
             }
         }
+        Value::Array(a) => a.iter_mut().for_each(|x| *x = rounded(x.take())),
+        Value::Object(o) => o.values_mut().for_each(|x| *x = rounded(x.take())),
+        _ => {}
     }
-    value
+    v
 }
 
 fn flag_names(flags: u8) -> Vec<&'static str> {
@@ -408,9 +412,13 @@ fn status_of(world: &mut World, id: EntityId) -> Result<Value, String> {
                 value["ballast_percent"] = json!((state.machine.ballast * 100.0).round());
                 value["energy_left_percent"] = json!(((1.0 - state.machine.used) * 100.0).round());
             }
-            let ground = se_vehicle::WorldGround::new(world, Some(entity));
+            let ground = WorldGround::new(world, Some(entity));
             if let Some(i) = se_vehicle::Instruments::read(b, &state, &ground) {
                 value["instruments"] = rounded(to_value(&i)?);
+            }
+            let level = ground.water_level(state.position.x, state.position.z);
+            if let Some(n) = se_vehicle::naval::status(b, &state, level) {
+                value["naval"] = rounded(to_value(&n)?);
             }
             value["mass_kg"] = json!(round2(b.masses.mass));
             value["parts"] = crate::workshop::parts_health(b, &state);

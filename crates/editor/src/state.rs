@@ -304,6 +304,7 @@ impl EditorState {
         se_liquid::install_liquids(&mut engine);
         se_gas::install_gas(&mut engine);
         se_wind::install_wind(&mut engine);
+        se_space::install_space(&mut engine)?;
         se_heat::install_heat(&mut engine);
         se_electric::install_electricity(&mut engine);
         se_destruction::register_destruction_components(&mut engine.registry)?;

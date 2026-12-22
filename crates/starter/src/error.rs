@@ -8,9 +8,6 @@ pub enum StarterError {
     /// Nom vide ou sans caractère utilisable.
     #[error("nom de projet « {0} » invalide : il faut au moins une lettre ou un chiffre")]
     BadName(String),
-    /// Dossier incomplet : le projet irait dans le dossier où tourne le programme.
-    #[error("dossier « {} » incomplet : indiquer un dossier complet, ex. {}", .0.display(), crate::default_projects_dir().display())]
-    RelativeFolder(PathBuf),
     /// Modèle inconnu.
     #[error("modèle « {name} » inconnu ; modèles disponibles : {known}")]
     UnknownTemplate {
@@ -39,6 +36,12 @@ pub enum StarterError {
         .0.display()
     )]
     AlreadyExists(PathBuf),
+    /// Dossier parent incomplet : le projet irait là où le programme a été lancé.
+    #[error(
+        "« {} » n'est pas un chemin complet : choisis un dossier avec « Parcourir », ou écris son chemin entier",
+        .0.display()
+    )]
+    RelativeFolder(PathBuf),
     /// Pas de `.seproj` dans le dossier.
     #[error("aucun fichier .seproj dans « {} » : ce dossier n'est pas un projet SimpleEngine", .0.display())]
     NotAProject(PathBuf),

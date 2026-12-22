@@ -43,15 +43,22 @@ pub fn folder_name(name: &str) -> Result<String, StarterError> {
     })
 }
 
+/// `parent`, s'il est complet : un chemin relatif créerait le projet là où le programme a été lancé.
+pub(crate) fn complete(parent: &Path) -> Result<&Path, StarterError> {
+    if parent.is_absolute() {
+        Ok(parent)
+    } else {
+        Err(StarterError::RelativeFolder(parent.to_owned()))
+    }
+}
+
 /// Dossier où sera créé le projet `name` dans `parent`, vérifié : libre ou vide.
 ///
 /// # Errors
-/// Nom invalide, dossier `parent` relatif, dossier déjà rempli.
+/// Nom invalide, dossier parent incomplet, dossier déjà rempli.
 pub fn planned_dir(name: &str, parent: &Path) -> Result<PathBuf, StarterError> {
-    if !parent.is_absolute() {
-        return Err(StarterError::RelativeFolder(parent.to_path_buf()));
-    }
-    let dir = parent.join(folder_name(name)?);
+    let folder = folder_name(name)?;
+    let dir = complete(parent)?.join(folder);
     let used = match std::fs::read_dir(&dir) {
         Ok(mut entries) => entries.next().is_some(),
         Err(_) => dir.exists(),
