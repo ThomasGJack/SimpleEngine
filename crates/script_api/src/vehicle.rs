@@ -6,7 +6,9 @@ use glam::Vec2;
 use se_command::Command;
 use se_ecs::ComponentRegistry;
 use se_script::api;
+use se_vehicle::naval::{Damage, damage_command};
 use se_vehicle::seats::vehicle_of;
+use se_vehicle::sonar::{Mode, listen};
 use se_vehicle::workshop::{EXAMPLES, Place, Wish, edit};
 use serde_json::{Map, Value, json};
 
@@ -19,7 +21,7 @@ pub(crate) const FUNCTIONS: Functions = &[
             "create",
             &[(
                 "args",
-                "{text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, instruments: boolean?, color: string?, position: {number}?, yaw: number?, name: string?}",
+                "{text: string?, example: string?, family: string?, parts: any?, trailers: any?, assist: number?, wear: number?, instruments: boolean?, color: string?, position: {number}?, yaw: number?, name: string?}",
             )],
             "EntityId",
             "Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.",
@@ -106,6 +108,57 @@ pub(crate) const FUNCTIONS: Functions = &[
     (
         api(
             "vehicle",
+            "set_trailers",
+            &[("vehicle", "EntityId"), ("trailers", "any")],
+            "number",
+            "Attelle des remorques ou des wagons (noms, ou tables example, count, parts), et renvoie leur nombre. Une table vide dételle.",
+            "local auto = vehicle.create({ example = \"tout-terrain\", position = { 20, 0, 0 } })\nlog.info(vehicle.set_trailers(auto, { \"caravane\" }), \"remorque attelée\")\nvehicle.set_trailers(auto, {})",
+        ),
+        set_trailers,
+    ),
+    (
+        api(
+            "vehicle",
+            "set_arm",
+            &[
+                ("vehicle", "EntityId"),
+                ("angles", "any"),
+                ("payload", "number?"),
+            ],
+            "{tip: {number}, payload: number, lift_limit: number}",
+            "Place tourelle et bras hydraulique (degrés par nom de pièce) et charge le bout du bras (kg). Renvoie le bout du bras et la charge que les vérins lèvent encore.",
+            "local pelle = vehicle.create({ example = \"pelleteuse\", position = { 20, 0, 0 } })\nlocal bras = vehicle.set_arm(pelle, { [\"flèche\"] = 10, tourelle = 45 }, 800)\nlog.info(\"charge maximale\", bras.lift_limit)",
+        ),
+        set_arm,
+    ),
+    (
+        api(
+            "vehicle",
+            "rails",
+            &[(
+                "args",
+                "{points: {{number}}?, closed: boolean?, gauge: number?, name: string?, siding_of: EntityId?, position: {number}?, length: number?, right: boolean?}",
+            )],
+            "EntityId",
+            "Trace une voie ferrée : points {x, z} posés sur le terrain, ou {x, y, z}. Un bout posé près d'une autre voie s'y raccorde par un aiguillage ; siding_of trace seul un évitement.",
+            "vehicle.rails({ points = { { 0, 0 }, { 0, -200 }, { 60, -400 } } })\nvehicle.create({ example = \"train\", position = { 0, 0, -180 } })",
+        ),
+        rails,
+    ),
+    (
+        api(
+            "vehicle",
+            "switch_rails",
+            &[("track", "EntityId"), ("open", "boolean?")],
+            "boolean",
+            "Manœuvre les aiguillages qui mènent à une voie : vers elle (true), tout droit (false), ou l'inverse de maintenant sans valeur. Renvoie leur nouvelle position.",
+            "local ligne = vehicle.rails({ points = { { 0, 0 }, { 0, -800 } } })\nlocal garage = vehicle.rails({ siding_of = ligne })\nlog.info(\"vers le garage\", vehicle.switch_rails(garage, true))",
+        ),
+        switch_rails,
+    ),
+    (
+        api(
+            "vehicle",
             "repair",
             &[("vehicle", "EntityId"), ("part", "string?")],
             "{string}",
@@ -113,6 +166,45 @@ pub(crate) const FUNCTIONS: Functions = &[
             "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nvehicle.repair(auto, \"moteur\")\nlog.info(#vehicle.repair(auto), \"pièces remises à neuf\")",
         ),
         repair,
+    ),
+    (
+        api(
+            "vehicle",
+            "naval",
+            &[("vehicle", "EntityId")],
+            "{draft_m: number?, freeboard_m: number?, metacentre_m: number?, capsize_deg: number?, displacement_m3: number, crush_depth_m: number?, dive_trim_deg: number?, depth_m: number?, flooded_kg: number, ballast_percent: number, air_percent: number, compartments: {{volume_m3: number, water_percent: number, hole_cm2: number}}}",
+            "Bateau ou sous-marin : tirant d'eau, stabilité, profondeur, eau embarquée et état de chaque compartiment.",
+            "local sousmarin = vehicle.create({ example = \"sous-marin\", position = { 20, 0, 0 } })\nlog.info(\"cède à\", vehicle.naval(sousmarin).crush_depth_m, \"m\")",
+        ),
+        naval,
+    ),
+    (
+        api(
+            "vehicle",
+            "leak",
+            &[
+                ("vehicle", "EntityId"),
+                (
+                    "args",
+                    "{compartment: number?, hole_cm2: number?, water_percent: number?}",
+                ),
+            ],
+            "",
+            "Perce la coque (0 bouche le trou), remplit ou vide un compartiment : 0 à l'avant, tous sans numéro.",
+            "local canot = vehicle.create({ example = \"bateau\", position = { 20, 0, 0 } })\nvehicle.leak(canot, { compartment = 0, hole_cm2 = 40 })\nvehicle.leak(canot, { hole_cm2 = 0, water_percent = 0 })",
+        ),
+        leak,
+    ),
+    (
+        api(
+            "vehicle",
+            "sonar",
+            &[("vehicle", "EntityId"), ("mode", "string?")],
+            "{mode: string, under_water: boolean, sound_speed_ms: number, below_m: number, reach_m: number, contacts: {{id: EntityId, name: string?, bearing_deg: number, margin_db: number, range_m: number?, depth_m: number?, echo_s: number?, closing_ms: number?}}, heard_by: {EntityId}}",
+            "Sonar du véhicule : \"active\" (par défaut) émet et mesure la distance, mais se fait entendre ; \"passive\" n'écoute que les bruits et ne donne qu'une direction.",
+            "local sousmarin: EntityId?\n\nfunction on_start(self: EntityId)\n    entity.create({ Transform3d = { translation = { 500, 0, 0 } }, Water = { size = { 400, 400 }, depth = 60 } })\n    sousmarin = vehicle.create({ example = \"sous-marin\", position = { 500, 0, 0 } })\n    vehicle.create({ example = \"bateau\", position = { 560, 0, -90 } })\nend\n\nfunction on_tick(self: EntityId, dt: number)\n    if sousmarin then\n        for _, echo in vehicle.sonar(sousmarin, \"active\").contacts do\n            log.info(echo.name, \"à\", echo.range_m, \"m\")\n        end\n    end\nend",
+        ),
+        sonar,
     ),
 ];
 
@@ -215,11 +307,89 @@ fn remove_part(
     change(world, registry, a, &Value::Null)
 }
 
+fn naval(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    json(se_vehicle::naval::status_of(world, a.id("vehicle")?)?)
+}
+
+fn leak(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let empty = Map::new();
+    let args = a
+        .value("args")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty)
+        .clone();
+    let damage: Damage = serde_json::from_value(Value::Object(args)).map_err(|e| e.to_string())?;
+    let (command, _, _) = damage_command(world, a.id("vehicle")?, damage)?;
+    run(world, registry, command)?;
+    Ok(Value::Null)
+}
+
+fn sonar(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let mode = Mode::parse(a.text("mode"))?;
+    json(listen(world, a.id("vehicle")?, mode)?)
+}
+
 fn repair(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
     let part = Some(a.text("part")).filter(|p| !p.is_empty());
     let (command, repaired) = edit::repair_command(world, a.id("vehicle")?, part)?;
     run(world, registry, command)?;
     json(repaired)
+}
+
+fn set_trailers(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    a: &Args<'_>,
+) -> Result<Value, String> {
+    let list = match a.value("trailers") {
+        Some(v @ Value::Array(_)) => v.clone(),
+        // En Luau, une table vide est aussi un objet vide.
+        Some(Value::Object(o)) if o.is_empty() => json!([]),
+        _ => return Err("« trailers » : table attendue, ex. { \"caravane\" }".into()),
+    };
+    let (command, built) = edit::trailers_command(world, a.id("vehicle")?, &list)?;
+    run(world, registry, command)?;
+    json(
+        built
+            .design
+            .trailers
+            .iter()
+            .map(|t| u32::from(t.count))
+            .sum::<u32>(),
+    )
+}
+
+fn set_arm(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let empty = Map::new();
+    let angles = a
+        .value("angles")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
+    #[allow(clippy::cast_possible_truncation)]
+    let payload = a.value("payload").and_then(Value::as_f64).map(|v| v as f32);
+    let (command, report) = edit::arm_command(world, a.id("vehicle")?, angles, payload)?;
+    run(world, registry, command)?;
+    json(report)
+}
+
+fn rails(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let wish: edit::RailWish =
+        serde_json::from_value(a.value("args").cloned().unwrap_or(json!({})))
+            .map_err(|e| e.to_string())?;
+    let (command, id, _) = edit::rails_command(world, None, &wish)?;
+    run(world, registry, command)?;
+    json(id)
+}
+
+fn switch_rails(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    a: &Args<'_>,
+) -> Result<Value, String> {
+    let open = a.value("open").and_then(Value::as_bool);
+    let (command, open) = edit::switch_command(world, a.id("track")?, open)?;
+    run(world, registry, command)?;
+    json(open)
 }
 
 fn instruments(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {

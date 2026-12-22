@@ -57,7 +57,8 @@ use crate::interest::{AutoReach, InterestLayer, NetAudible, NetReach, ViewPoint,
 use crate::interpolation::NetPose;
 use crate::layer::{DEFAULT_LAYER, Layer};
 use crate::movement::{
-    MoveInput, NetId, Player, Replicated, apply_input, plane_of, player_color, walk_freely,
+    AlsoSees, MoveInput, NetId, Player, Replicated, apply_input, plane_of, player_color,
+    walk_freely,
 };
 use crate::priority::{NetImportance, default_importance, priority_gain_sq};
 use crate::protocol::{
@@ -180,7 +181,7 @@ const DECOR_REFRESH_TICKS: u32 = 200;
 const MAX_CAPTURE: usize = 200_000;
 
 /// Entité répliquée relevée à un tick : `(entité, NetId, Transform du plan, hauteur,
-/// avatar 3D ?, joueur ?, importance imposée, couche, portée sonore)`.
+/// avatar 3D ?, (joueur ?, connue partout ?), importance imposée, couche, portée sonore)`.
 type FoundEntity = (
     Entity,
     Option<NetId>,
@@ -547,10 +548,12 @@ struct NetLinks {
 }
 
 impl Tracked {
-    /// Un spectateur de la cellule `cell` connaît-il cette entité ? `radius` : cellules de la
-    /// zone d'intérêt.
-    fn in_view(&self, cell: Cell, radius: i32) -> bool {
-        AoiGrid::cell_distance(self.cell, cell) <= radius.saturating_add(self.reach)
+    /// Un spectateur de la cellule `cell`, qui regarde aussi autour de `second`, connaît-il
+    /// cette entité ? `radius` : cellules de la zone d'intérêt.
+    fn in_view(&self, cell: Cell, second: Option<Cell>, radius: i32) -> bool {
+        let radius = radius.saturating_add(self.reach);
+        let close = |to: Cell| AoiGrid::cell_distance(self.cell, to) <= radius;
+        close(cell) || second.is_some_and(close)
     }
 }
 
@@ -696,6 +699,8 @@ struct Viewer {
     known: IdMap<Known>,
     /// Cellule au tick précédent (`None` : zone d'intérêt à recalculer entièrement).
     cell: Option<Cell>,
+    /// Cellule du second point de vue ([`AlsoSees`], phase 170).
+    second: Option<Cell>,
     /// Octets par tick sur la dernière seconde (tampon circulaire).
     bytes: Vec<u32>,
     ticks_seen: u32,
@@ -730,6 +735,7 @@ impl Viewer {
             fall: None,
             known: IdMap::default(),
             cell: None,
+            second: None,
             bytes: vec![0; ring.max(1)],
             ticks_seen: 0,
             layer: DEFAULT_LAYER,
@@ -1152,6 +1158,18 @@ impl NetServer {
     #[must_use]
     pub fn web_access(&self) -> &WebAccess {
         &self.web.access
+    }
+
+    /// Adresse par laquelle un autre ordinateur du même réseau rejoint ce serveur ; `None` s'il
+    /// n'écoute que cet ordinateur ou si la machine n'a pas de réseau.
+    #[must_use]
+    pub fn lan_addr(&self) -> Option<SocketAddr> {
+        let port = self.local_addr()?.port();
+        if self.config.bind.is_unspecified() {
+            local_interface_addrs(port).ok()?.first().copied()
+        } else {
+            (!self.config.bind.is_loopback()).then(|| SocketAddr::new(self.config.bind, port))
+        }
     }
 
     /// Adresse UDP locale réellement ouverte.

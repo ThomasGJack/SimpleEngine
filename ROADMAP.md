@@ -216,10 +216,12 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Validé si :** une poutre chargée casse à la charge prévue par la formule, à 10 % près ; retirer deux poteaux d'un immeuble de 5 étages fait tomber la partie qu'ils portaient, pas le reste ; l'effondrement est le même chez 10 clients, sous 20 Ko/s par joueur, et reste après un redémarrage du serveur.
 - **État (2026-12-22) :** fait. Pin et béton : la poutre tient à 90 % de la charge calculée et casse à 110 %, par MCP aussi. Immeuble de cinq étages : seule la partie des deux poteaux retirés tombe. Dix clients : 17,8 Ko/s au plus fort, moins de 10 cm d'écart sur 2 720 morceaux ; après un redémarrage, le tas est à moins de 2 cm de sa place.
 
-### [ ] Phase 161 — Fluides simulés
+### [x] Phase 161 — Fluides simulés
 - **Vague :** 3 (après les phases 153 et 160)
 - **Livrables :** eau qui coule, remplit, déborde et inonde, calculée sur une grille de hauteur d'eau pour les grandes étendues et par particules pour les petits volumes (seau, tuyau percé, éclaboussures) ; barrages, vannes, pompes, pluie qui ruisselle, évaporation ; vagues qui se brisent sur le rivage, sillage des bateaux, courants qui emportent objets et joueurs ; érosion et dépôt du terrain (phases 26 et 83) ; autres liquides selon leur viscosité (lave, boue, pétrole) ; quantité d'eau décidée au serveur, détails calculés chez le client ; calcul arrêté là où l'eau est immobile.
 - **Validé si :** aucune perte d'eau (moins de 0,1 % sur une heure) ; dans 1 m d'eau, une onde avance à environ 3,1 m/s, à 5 % près ; un barrage rompu inonde une ville de 1 km en suivant les rues, de la même façon chez tous les clients ; 60 FPS en « moyen » et moins de 5 ms par tick sur le PC fixe.
+- **État :** terminé le 2026-12-22 et rejoué par MCP. Aucune goutte perdue (calcul en nombres entiers), onde de 1 m d'eau à la bonne vitesse. Barrage rompu dans une ville de 1 km sur le PC fixe (RTX 5070 Ti, 1920 × 1080) : 3,9 à 5,2 ms par image en « moyen » (objectif 16,6), 15,6 à 20,3 ms en « ultra », 1,3 ms par tick en moyenne et 3,1 au plus sur dix minutes (objectif 5), 15,4 Ko/s par joueur, 3 cm d'écart au plus entre six joueurs une fois la ville inondée. Au chargement de la scène, une image dure environ 0,2 s et un tick 11 ms.
+- **Reste pour d'autres phases :** un mur cassable cède encore selon les chocs, pas selon la poussée de l'eau retenue (160) ; végétation, navigation et véhicules lisent le terrain d'origine là où l'eau l'a creusé ; gerbe d'un objet dans un lac `Water` ou une cuve.
 
 ## Bloc AC — Rendu et lumière
 
@@ -264,7 +266,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3 (après les phases 73 et 159)
 - **Livrables :** la phase 22 ne fait que teinter la végétation et accumuler la neige ; ici, les plantes germent, poussent, fleurissent, donnent des fruits, vieillissent et meurent selon l'eau, la lumière, la température et le sol ; feuilles qui changent de couleur, tombent et s'accumulent ; neige qui se tasse, fond et gonfle les rivières (phase 161) ; gel des lacs ; cultures et forêts qui repoussent après une coupe ou un incendie ; animaux qui naissent, migrent et meurent ; vitesse du temps réglable ; calcul par zones, rattrapé d'un coup quand un joueur revient.
 - **Validé si :** en une année accélérée, une même forêt passe par les quatre saisons sans saut visible ; un champ sans eau meurt, le même arrosé donne une récolte ; une zone quittée puis retrouvée après 30 jours est dans le même état que si elle avait été calculée en continu, à 5 % près ; 1 million de plantes sous 1 ms par tick en moyenne.
-- **Reste :** la fonte de la neige gonflera les rivières avec la phase 161 (l'eau rendue chaque jour est déjà calculée, `Climate.runoff`).
+- **Lié depuis :** la fonte de la neige gonfle les étendues d'eau de la phase 161 (`Climate.melt`).
 
 ### [ ] Phase 124 — Image finale
 - **Vague :** 3
@@ -478,15 +480,18 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Validé si :** un débutant crée une voiture qui roule en moins de 10 minutes, sans code ; l'IA crée par MCP un véhicule de chaque famille et le vérifie au banc d'essai ; un même fichier donne le même résultat au serveur et chez le client ; les anciens véhicules s'ouvrent.
 - **État (2026-12-22) :** fait. Dans l'éditeur, trois clics (« Construire », « Essayer au banc », « Conduire ») donnent une voiture qui roule ; parcours rejoué à la souris et au clavier par un test, en attendant l'essai d'un vrai débutant (phase 109). Par MCP, un véhicule de chaque famille est créé d'une phrase et suit au banc les lois du mouvement. En réseau, à 100 ms de latence, une voiture, une moto, un hélicoptère et un vaisseau bougent chez leur conducteur exactement comme au serveur (0 correction sur 179 états relus). Suites : chaque famille s'affine dans les phases 167 à 170.
 
-### [ ] Phase 167 — Motos et engins terrestres
+### [x] Phase 167 — Motos et engins terrestres
 - **Vague :** 3 (après la phase 166)
 - **Livrables :** motos et vélos (inclinaison, contre-braquage, poids du pilote, fourche, roue arrière, chute) ; quads, camions à remorque articulée, engins à chenilles, trains sur rails avec attelages, engins de chantier à bras hydraulique (phase 156).
 - **Validé si :** à 15 m/s dans un virage de 30 m de rayon, une moto penche d'environ 37°, à 2° près ; une remorque trop chargée à l'arrière se met à osciller ; un train de 20 wagons s'arrête sur la distance calculée, à 10 % près.
+- **État (2026-12-22) :** fait. La moto à 15 m/s sur 30 m de rayon se penche de 38,6° au banc (formule : 37,4°) et de 40,8° en jeu (40,0° pour sa vitesse réelle). Une berline qui tire 500 kg chargés à l'arrière de la remorque se met à osciller à 74 km/h (calcul : 81 km/h). Le train de 20 wagons s'arrête en 316 m (calcul : 326 m), et en 189 m en jeu (calcul : 196 m). Le tout est créé, conduit et mesuré par MCP. En réseau à 100 ms de latence, moto, camion, train et pelleteuse : 0 correction chez le conducteur. Limites : une remorque traverse les murs, pas d'aiguillages, le godet ne creuse pas. Suites : hydraulique reliée aux gaz (156), bateaux et avions (168, 169).
 
-### [ ] Phase 168 — Bateaux et sous-marins
+### [x] Phase 168 — Bateaux et sous-marins
 - **Vague :** 3 (après les phases 153, 161 et 166)
 - **Livrables :** flottaison calculée sur la vraie forme de la coque, stabilité, roulis et chavirement ; résistance de l'eau, hélice, gouvernail, voile poussée par le vent (phase 158) ; voie d'eau et compartiments qui se remplissent jusqu'au naufrage ; sous-marins : ballasts, barres de plongée, pression selon la profondeur et rupture de la coque (phase 156), sonar.
 - **Validé si :** le tirant d'eau d'une coque simple suit Archimède à 2 % près ; un bateau trop chargé en hauteur chavire ; en eau profonde, le sillage s'ouvre d'environ 19,5° de chaque côté ; un sous-marin équilibré garde sa profondeur, puis sa coque cède sous la limite calculée.
+- **État :** validé le 2026-12-22 par MCP seul (`crates/client/tests/naval168.rs`). Barge : 1,00 m de tirant d'eau, à moins de 2 % d'Archimède. La même charge laisse le bateau droit en bas et le retourne en haut. Sillage : aucun pixel de vague hors du coin de 19,5°. Sous-marin : 18,47 m tenus pendant une minute, coque cédée au passage de la limite calculée, 261 m.
+- **Reste pour d'autres phases :** vagues d'un bateau dans l'eau simulée de la phase 161, usure par le sel, torpilles et combat naval.
 
 ### [x] Phase 169 — Avions et hélicoptères
 - **Vague :** 3 (après les phases 158 et 166)
@@ -494,7 +499,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Validé si :** un avion décroche à la vitesse prévue par la formule, à 5 % près ; moteur coupé, il plane selon sa finesse ; un hélicoptère en panne se pose en autorotation ; un vent de travers le fait dériver, comme calculé ; 100 aéronefs en réseau restent fluides à 150 ms de latence.
 - **État (2026-12-22) :** fait. Au banc, avion léger, planeur et avion de ligne décrochent à moins de 5 % de la formule et planent à moins de 15 % de leur finesse calculée. Moteur en panne, des hélicoptères de 0,8 à 6 tonnes touchent le sol sous 3 m/s. Vent de travers de 10 m/s : la dérive suit le calcul à 5 % près. En réseau, 100 aéronefs simulés pièce par pièce à 150 ms de latence : aucune image figée, aucun saut. Six aéronefs créés, pilotés et mesurés par MCP. Suite : essai avec un casque VR et une manette.
 
-### [ ] Phase 170 — Vaisseaux spatiaux
+### [x] Phase 170 — Vaisseaux spatiaux
 - **Vague :** 4 (après les phases 113 et 169)
 - **Livrables :** gravité de plusieurs astres, orbites, vol sans air, propulseurs et rotation dans tous les axes, carburant qui allège le vaisseau, étages, amarrage ; rentrée dans l'atmosphère et échauffement (phase 154) ; décollage et atterrissage sans écran de chargement ; intérieur où l'on marche pendant le vol, avec sa propre gravité ; accélération du temps en solo ; mode « science-fiction » plus simple à piloter.
 - **Validé si :** à 400 km au-dessus d'une planète comme la Terre, une orbite dure environ 92 minutes, à 1 % près, et ne dérive pas après 100 tours ; un vaisseau décolle, s'amarre à une station et revient au sol sans saut ni chargement ; deux joueurs marchent dans un vaisseau en vol sans trembler.

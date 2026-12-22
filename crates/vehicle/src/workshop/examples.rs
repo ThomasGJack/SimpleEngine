@@ -49,11 +49,61 @@ pub const EXAMPLES: &[Example] = &[
     ),
     ex("camion", VehicleKind::Car, "porteur de 9 tonnes, 300 ch"),
     ex("kart", VehicleKind::Car, "kart de 150 kg, 20 ch"),
+    ex(
+        "quad",
+        VehicleKind::Car,
+        "quad 4 × 4 de 48 ch, pilote à califourchon",
+    ),
+    ex(
+        "voiture-caravane",
+        VehicleKind::Car,
+        "tout-terrain et sa caravane de 1 300 kg",
+    ),
+    ex(
+        "camion-remorque",
+        VehicleKind::Car,
+        "tracteur routier et semi-remorque, 32 tonnes",
+    ),
+    ex(
+        "pelleteuse",
+        VehicleKind::Car,
+        "pelle à chenilles de 21 tonnes",
+    ),
+    ex(
+        "bulldozer",
+        VehicleKind::Car,
+        "bouteur à chenilles, lame de 3,2 m",
+    ),
+    ex("chargeuse", VehicleKind::Car, "chargeuse sur pneus à godet"),
     ex("moto", VehicleKind::Moto, "routière de 75 ch"),
+    ex("moto-sport", VehicleKind::Moto, "sportive de 200 ch"),
+    ex(
+        "moto-cross",
+        VehicleKind::Moto,
+        "tout-terrain légère, 54 ch",
+    ),
+    ex("scooter", VehicleKind::Moto, "scooter de ville, 12 ch"),
+    ex("velo", VehicleKind::Moto, "vélo de route de 9 kg"),
+    ex("vtt", VehicleKind::Moto, "vélo tout-terrain suspendu"),
+    ex(
+        "train",
+        VehicleKind::Train,
+        "locomotive et cinq voitures de voyageurs",
+    ),
+    ex(
+        "train-marchandises",
+        VehicleKind::Train,
+        "locomotive et vingt wagons de 60 tonnes",
+    ),
     ex(
         "bateau",
         VehicleKind::Boat,
         "vedette de 6 m, hors-bord de 150 ch",
+    ),
+    ex(
+        "voilier",
+        VehicleKind::Boat,
+        "voilier de 8 m, quille lestée, 34 m² de toile",
     ),
     ex(
         "avion",
@@ -110,9 +160,12 @@ pub fn example(name: &str) -> Result<Design, String> {
     if let Some(spec) = CarSpec::named(name) {
         return Ok(car(&spec));
     }
+    if let Some(design) = super::land_examples::land(name) {
+        return Ok(design);
+    }
     let (family, parts) = match name {
-        "moto" => (VehicleKind::Moto, moto()),
         "bateau" => (VehicleKind::Boat, boat()),
+        "voilier" => (VehicleKind::Boat, sailboat()),
         "avion" => (VehicleKind::Plane, plane()),
         "planeur" => (VehicleKind::Plane, glider()),
         "avion-de-ligne" => (VehicleKind::Plane, airliner()),
@@ -401,57 +454,6 @@ pub fn car(s: &CarSpec) -> Design {
         );
     }
     Design::new(VehicleKind::Car, parts)
-}
-
-fn moto() -> Vec<Part> {
-    use PartKind::{Body, Brake, Chassis, Engine, Seat, Suspension, Tank, Wheel};
-    let tyre = [0.14, 0.62, 0.62];
-    vec![
-        Part::new("cadre", Chassis, [0.0, 0.05, 0.0], [0.2, 0.5, 1.0]).weighing(35.0),
-        Part::new("carénage", Body, [0.0, 0.32, -0.1], [0.5, 0.75, 1.3])
-            .weighing(22.0)
-            .with("drag", 0.75),
-        Part::new("moteur", Engine, [0.0, -0.08, -0.05], [0.35, 0.4, 0.4])
-            .weighing(62.0)
-            .with("power_kw", 55.0)
-            .with("redline_rpm", 10_500.0),
-        Part::new("roue avant", Wheel, [0.0, -0.2, -0.72], tyre)
-            .weighing(10.0)
-            .with("steer", 35.0)
-            .with("grip", 1.1),
-        Part::new("roue arrière", Wheel, [0.0, -0.2, 0.72], tyre)
-            .weighing(13.0)
-            .with("drive", 1.0)
-            .with("grip", 1.1),
-        Part::new("fourche", Suspension, [0.0, 0.1, -0.6], [0.2, 0.6, 0.08])
-            .weighing(12.0)
-            .with("frequency", 1.9)
-            .with("travel", 0.12),
-        Part::new(
-            "amortisseur arrière",
-            Suspension,
-            [0.0, 0.05, 0.5],
-            [0.1, 0.35, 0.1],
-        )
-        .weighing(5.0)
-        .with("frequency", 2.0)
-        .with("travel", 0.12),
-        Part::new("frein avant", Brake, [0.0, -0.2, -0.72], [0.12, 0.31, 0.31])
-            .weighing(5.0)
-            .with("force", 0.6),
-        Part::new(
-            "frein arrière",
-            Brake,
-            [0.0, -0.2, 0.72],
-            [0.05, 0.24, 0.24],
-        )
-        .weighing(3.0)
-        .with("force", 0.35),
-        Part::new("réservoir", Tank, [0.0, 0.4, -0.2], [0.25, 0.22, 0.45])
-            .weighing(4.0)
-            .with("capacity", 16.0),
-        Part::new("pilote", Seat, [0.0, 0.6, 0.15], [0.4, 0.8, 0.45]).weighing(80.0),
-    ]
 }
 
 fn boat() -> Vec<Part> {
@@ -760,17 +762,45 @@ fn drone() -> Vec<Part> {
     ]
 }
 
+fn sailboat() -> Vec<Part> {
+    use PartKind::{Hull, Load, Sail, Seat, Wing};
+    vec![
+        Part::new("coque", Hull, [0.0, 0.0, 0.0], [2.7, 1.3, 8.0])
+            .weighing(1150.0)
+            .with("fullness", 0.42)
+            .with("drag", 0.05)
+            .with("compartments", 3.0)
+            .with("pump", 60.0),
+        Part::new("quille", Wing, [0.0, -1.1, 0.0], [1.1, 0.12, 1.1])
+            .turned([0.0, 0.0, 90.0])
+            .weighing(120.0),
+        Part::new("lest", Load, [0.0, -1.75, 0.0], [0.35, 0.25, 1.5]).weighing(1000.0),
+        Part::new("safran", Wing, [0.0, -0.75, 3.7], [1.0, 0.06, 0.4])
+            .turned([0.0, 0.0, 90.0])
+            .weighing(25.0)
+            .with("control", 1.0),
+        Part::new("grand-voile", Sail, [0.0, 5.4, 0.9], [0.05, 8.6, 3.0]).weighing(60.0),
+        Part::new("foc", Sail, [0.0, 4.4, -2.0], [0.05, 7.0, 2.2]).weighing(25.0),
+        Part::new("équipage", Seat, [0.5, 0.55, 2.0], [0.5, 0.9, 0.5])
+            .weighing(75.0)
+            .mirrored(),
+    ]
+}
+
 fn submarine() -> Vec<Part> {
-    use PartKind::{Ballast, Body, Engine, Hull, Load, Propeller, Tank, Wing};
+    use PartKind::{Ballast, Body, Engine, Hull, Load, Propeller, Sonar, Tank, Wing};
     vec![
         Part::new("coque épaisse", Hull, [0.0, 0.0, 0.0], [2.2, 2.2, 7.0])
             .weighing(8800.0)
             .with("fullness", 0.72)
-            .with("drag", 0.15),
+            .with("drag", 0.15)
+            .with("compartments", 3.0)
+            .with("thickness", 0.012)
+            .made_of("steel"),
         Part::new("kiosque", Body, [0.0, 1.5, -0.6], [0.8, 0.9, 1.6])
             .weighing(400.0)
             .with("drag", 0.3),
-        Part::new("lest", Load, [0.0, -0.85, 0.0], [0.7, 0.35, 4.4]).weighing(10_000.0),
+        Part::new("lest", Load, [0.0, -0.85, -0.51], [0.7, 0.35, 4.4]).weighing(10_000.0),
         Part::new("moteur", Engine, [0.0, -0.1, 2.5], [0.8, 0.8, 1.0])
             .weighing(900.0)
             .with("power_kw", 75.0)
@@ -797,6 +827,7 @@ fn submarine() -> Vec<Part> {
             .turned([0.0, 0.0, 90.0])
             .weighing(90.0)
             .with("control", 0.8),
+        Part::new("sonar", Sonar, [0.0, -0.3, -3.3], [0.5, 0.5, 0.4]).weighing(60.0),
     ]
 }
 

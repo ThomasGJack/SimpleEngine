@@ -16,6 +16,8 @@
 //! - [`real`] : voitures réalistes, pièce par pièce (phase 118).
 //! - [`workshop`] : véhicules créés pièce par pièce (phase 166).
 //! - [`machine`] : leur physique, une force par pièce, et leur banc d'essai.
+//! - [`naval`] / [`sonar`] / [`wake`] : tableau de bord, écoute et sillage des bateaux
+//!   (phase 168).
 //! - [`collide`] / [`impact`] : chocs entre véhicules et contre le décor.
 //! - [`models`] : modèles `.glb` simples générés sans dépendance.
 
@@ -29,8 +31,10 @@ pub mod flight;
 pub mod ground;
 pub mod impact;
 pub mod instruments;
+pub mod land;
 pub mod machine;
 pub mod models;
+pub mod naval;
 pub mod net;
 pub mod paint;
 pub mod params;
@@ -39,9 +43,11 @@ pub mod real;
 pub mod road;
 pub mod seats;
 pub mod solid;
+pub mod sonar;
 pub mod state;
 pub mod surface;
 pub mod systems;
+pub mod wake;
 pub mod wash;
 mod wind;
 pub mod workshop;
@@ -56,6 +62,8 @@ pub use error::VehicleError;
 pub use file::{VEHICLE_TYPE_EXTENSION, VEHICLE_TYPE_VERSION, VehicleType, default_model_path};
 pub use ground::{Ground, GroundResource, Lake, SimpleGround, water_depth};
 pub use instruments::Instruments;
+pub use land::rail::{Rail, RailTrack, Rails};
+pub use land::{LandState, Rigging, ShownLand, VehicleUnit};
 pub use machine::Built;
 pub use net::{
     VehicleClient, VehicleControlHook, VehiclePredictionStats, install_net_server,

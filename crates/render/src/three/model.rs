@@ -412,15 +412,18 @@ impl ModelData {
     /// Sphère de `size` mètres de diamètre centrée sur l'origine, à normales lissées.
     #[must_use]
     pub fn sphere(size: f32, color: [f32; 4]) -> Self {
-        const RINGS: u32 = 48;
-        const SECTORS: u32 = 96;
-        let mut vertices = Vec::with_capacity(((RINGS + 1) * (SECTORS + 1)) as usize);
-        let mut indices = Vec::with_capacity((RINGS * SECTORS * 6) as usize);
-        for ring in 0..=RINGS {
-            let v = ring as f32 / RINGS as f32;
+        Self::globe(size, color, (48, 96))
+    }
+
+    /// Sphère découpée en `rings` anneaux de `sectors` faces.
+    pub(super) fn globe(size: f32, color: [f32; 4], (rings, sectors): (u32, u32)) -> Self {
+        let mut vertices = Vec::with_capacity(((rings + 1) * (sectors + 1)) as usize);
+        let mut indices = Vec::with_capacity((rings * sectors * 6) as usize);
+        for ring in 0..=rings {
+            let v = ring as f32 / rings as f32;
             let (radius, height) = (v * std::f32::consts::PI).sin_cos();
-            for sector in 0..=SECTORS {
-                let u = sector as f32 / SECTORS as f32;
+            for sector in 0..=sectors {
+                let u = sector as f32 / sectors as f32;
                 let (sin, cos) = (u * std::f32::consts::TAU).sin_cos();
                 let normal = Vec3::new(radius * cos, height, -radius * sin);
                 vertices.push(Vertex3d {
@@ -428,14 +431,14 @@ impl ModelData {
                     normal: normal.to_array(),
                     uv: [u, v],
                 });
-                if ring < RINGS && sector < SECTORS {
-                    let a = ring * (SECTORS + 1) + sector;
-                    let b = a + SECTORS + 1;
+                if ring < rings && sector < sectors {
+                    let a = ring * (sectors + 1) + sector;
+                    let b = a + sectors + 1;
                     // Aux pôles, un des deux triangles est plat.
                     if ring > 0 {
                         indices.extend([a, b + 1, a + 1]);
                     }
-                    if ring + 1 < RINGS {
+                    if ring + 1 < rings {
                         indices.extend([a, b, b + 1]);
                     }
                 }

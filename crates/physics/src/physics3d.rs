@@ -701,6 +701,10 @@ pub struct Physics3d {
     material_changes: Vec<Entity>,
     fast: Vec<rp::RigidBodyHandle>,
     handles: Vec<rp::RigidBodyHandle>,
+    /// Corps qui ont reçu au dernier tick la pesanteur d'une zone.
+    weighed: Vec<rp::RigidBodyHandle>,
+    /// Ticks pendant lesquels un corps neuf peut manquer à la liste des corps éveillés.
+    unweighed: u8,
     gone: Vec<Entity>,
     /// Corps à réécrire dans la scène.
     moved: Vec<Option<Moved>>,
@@ -732,6 +736,8 @@ pub struct Physics3d {
     pushers: BTreeMap<Entity, rp::ColliderHandle>,
     /// Impulsions reçues au dernier pas par ces véhicules (N·s).
     reactions: BTreeMap<Entity, Vec3>,
+    /// Eau où marchent les personnages.
+    pub(crate) waters: Option<crate::WaterMap>,
     /// Impulsions à rendre au prochain pas (choc réglé par un autre système, N·s).
     owed: BTreeMap<Entity, Vec3>,
 }
@@ -762,6 +768,8 @@ impl Default for Physics3d {
             material_changes: Default::default(),
             fast: Default::default(),
             handles: Default::default(),
+            weighed: Default::default(),
+            unweighed: 0,
             gone: Default::default(),
             moved: Default::default(),
             pushed: Default::default(),
@@ -779,6 +787,7 @@ impl Default for Physics3d {
             workers: Default::default(),
             pushers: Default::default(),
             reactions: Default::default(),
+            waters: None,
             owed: Default::default(),
             knocks: Default::default(),
             listened: Default::default(),
@@ -1034,6 +1043,7 @@ impl Physics3d {
     /// Corps ajouté hors de l'ECS : éveillé au prochain pas, mêmes réglages de sommeil.
     pub(crate) fn body_added(&mut self, handle: rp::RigidBodyHandle) {
         self.new_bodies = true;
+        self.unweighed = 3;
         if let (Some(config), Some(rb)) = (self.applied, self.world.bodies.get_mut(handle)) {
             config.apply_activation(rb);
         }
@@ -1315,6 +1325,7 @@ impl Physics3d {
         // Malgré son nom, `Simplified` rend exactement le frottement demandé (banc de
         // référence) ; `Coulomb` laisse glisser 6 à 14 % trop facilement selon la forme.
         p.friction_model = rp::FrictionModel::Simplified;
+        self.weigh(world, config.gravity);
         self.push_external_forces(world);
     }
 
@@ -1329,6 +1340,44 @@ impl Physics3d {
         if let Some(mut heard) = world.get_resource_mut::<ContactKnocks>() {
             let (knocks, rubs) = self.knocks.end();
             heard.push(knocks, rubs);
+        }
+    }
+
+    /// Donne aux corps des [`GravityZones`] la pesanteur du lieu (phase 170). Sans zone, rien à
+    /// faire.
+    fn weigh(&mut self, world: &World, outside: Vec3) {
+        let own = |world: &World, body: &rp::RigidBody| {
+            Entity::try_from_bits(body.user_data as u64)
+                .and_then(|e| world.get::<RigidBody3d>(e))
+                .map_or(1.0, |b| rp::Real::from(b.gravity_scale))
+        };
+        for handle in std::mem::take(&mut self.weighed) {
+            if let Some(body) = self.world.bodies.get_mut(handle) {
+                let scale = own(world, body);
+                body.set_gravity_scale(scale, false);
+            }
+        }
+        let Some(zones) = (world.get_resource::<crate::GravityZones>())
+            .filter(|z| !z.0.is_empty() && outside.y != 0.0)
+        else {
+            return;
+        };
+        let mut waiting = Vec::new();
+        if self.unweighed > 0 {
+            self.unweighed -= 1;
+            waiting.extend(self.links.values().filter_map(|l| l.body));
+        }
+        for handle in self.handles.iter().chain(&waiting) {
+            let Some(body) = self.world.bodies.get_mut(*handle) else {
+                continue;
+            };
+            let place = body.translation();
+            let Some(gravity) = zones.at(DVec3::new(place.x, place.y, place.z)) else {
+                continue;
+            };
+            let scale = own(world, body) * rp::Real::from(gravity / -outside.y);
+            body.set_gravity_scale(scale, false);
+            self.weighed.push(*handle);
         }
     }
 
@@ -1445,6 +1494,9 @@ impl Physics3d {
         p.contact_softness.natural_frequency = firmness.into();
         // Contre un support fixe, deux fois plus ferme (rapport d'origine de `rapier3d`).
         p.static_contact_softness.natural_frequency = 2.0 * rp::Real::from(firmness);
+        // Rapier serre quatre fois plus les contacts des corps mous : plus vite que les sous-pas, ce
+        // ressort rend plus qu'il n'a reçu, et une balle de mousse roulait des minutes.
+        p.soft_bodies.contact_stiffening = 1.0;
         self.reactions = std::mem::take(&mut self.owed);
         self.knocks.begin();
         let rules = self.contact_rules();
@@ -1855,6 +1907,7 @@ impl Physics3d {
                 let shape = shape.translation(v(collider.offset * t.scale));
                 let (b, c) = self.world.insert(builder, shape);
                 self.new_bodies = true;
+                self.unweighed = 3;
                 if body.kind == BodyKind::Dynamic
                     && let Some(rb) = self.world.bodies.get_mut(b)
                 {

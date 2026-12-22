@@ -307,6 +307,11 @@ title = "Lesher et Spera (2015), propriétés des magmas, Encyclopedia of Volcan
 url = "https://magma.geol.ucsb.edu/papers/EoV_complete.pdf"
 licence = "faits cités"
 
+[source.jin-fread]
+title = "Jin et Fread (1997), coulées de boue avec le modèle FLDWAV, National Weather Service : rupture de la digue d'Anhui"
+url = "https://weather.gov/owp/oh_hrl_papers_fldwav_1dim-mud"
+licence = "faits cités"
+
 [source.walker-mullins]
 title = "Walker et Mullins (1981), tension de surface de silicates fondus, 1 200 à 1 500 °C"
 url = "https://link.springer.com/doi/10.1007/BF00371487"

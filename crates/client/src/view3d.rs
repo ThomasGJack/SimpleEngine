@@ -30,6 +30,8 @@ pub struct SceneModels {
     pub crowd: crate::crowd_view::CrowdView,
     /// Objets brisés et corps mous (phase 119).
     pub rubble: crate::rubble_view::RubbleViews,
+    /// Morceaux de terrain usés par l'eau (phase 161).
+    pub(crate) ground: crate::ground_view::GroundViews,
     /// Catalogue des pièces de personnage (phase 32), lu à la première demande.
     catalog: Option<se_character::Catalog>,
     /// Champs `ScatterField` envoyés au moteur 3D : entité → (description, champ).
@@ -61,6 +63,10 @@ pub struct SceneModels {
     moved_before: MovingSet,
     /// Phase 113 : origine de l'image, voir [`Self::origin`].
     origin: DVec3,
+    /// Point de vue imposé à cette image (éditeur, capture).
+    eye: Option<DVec3>,
+    /// Plan lointain qu'il faut pour voir les astres (phase 170).
+    pub(crate) far: Option<f32>,
     /// Phase 159 : cartes de nuages gardées d'une image à l'autre.
     living: crate::living_view::LivingView,
     /// Phase 162 : plantations affichées.
@@ -161,6 +167,7 @@ pub fn sync_maille(
     gpu: &GpuContext,
     three: &mut Renderer3d,
 ) -> Result<usize> {
+    sync_ground(world, models, gpu, three)?;
     let origin = models.origin;
     let mut groups: std::collections::BTreeMap<String, (Maille, Vec<glam::Mat4>)> =
         std::collections::BTreeMap::new();
@@ -441,6 +448,27 @@ pub fn sync_fields(
     Ok(models.fields.len())
 }
 
+/// Refait les morceaux de terrain que l'eau a usés (phase 161).
+fn sync_ground(
+    world: &mut World,
+    models: &mut SceneModels,
+    gpu: &GpuContext,
+    three: &mut Renderer3d,
+) -> Result<()> {
+    let mut ground = std::mem::take(&mut models.ground);
+    let known = &models.by_path;
+    let changed = ground.sync(world, (gpu, three), &models.asset_root, |path| {
+        known.get(path).copied()
+    });
+    models.ground = ground;
+    let changed = changed?;
+    if !changed.is_empty() {
+        models.by_path.extend(changed);
+        models.kept = crate::model_cache::ModelCache::default();
+    }
+    Ok(())
+}
+
 /// Affiche les plantations vivantes (phase 162) ; `dt` : voir
 /// [`crate::plants_view::PlantsView::sync`].
 ///
@@ -465,6 +493,7 @@ impl SceneModels {
 
     /// Place l'origine de l'image pour l'œil `eye`, ou pour la caméra de la scène.
     pub(crate) fn follow_eye(&mut self, world: &mut World, alpha: f32, eye: Option<DVec3>) {
+        self.eye = eye;
         if let Some(eye) = eye.or_else(|| scene_eye(world, alpha)) {
             self.origin = se_render::render_origin(eye, self.origin);
         }
@@ -478,6 +507,7 @@ impl SceneModels {
             crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
             lamps: crate::lamp_view::ProfileCache::new(asset_root.clone()),
             rubble: crate::rubble_view::RubbleViews::default(),
+            ground: crate::ground_view::GroundViews::default(),
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
             by_path: HashMap::new(),
@@ -492,6 +522,8 @@ impl SceneModels {
             preload_seen: None,
             overlay: Vec::new(),
             hidden: None,
+            eye: None,
+            far: None,
             origin: DVec3::ZERO,
             moved_before: MovingSet::default(),
             living: crate::living_view::LivingView::default(),
@@ -514,6 +546,8 @@ impl SceneModels {
     /// Chemins `Model3d` de la scène pas encore chargés, triés et sans doublon (`None` si le
     /// nombre d'entités `Model3d` n'a pas changé depuis le dernier appel : rien à faire).
     pub fn missing_models(&mut self, world: &mut World) -> Option<Vec<String>> {
+        // Remorques, wagons, bras et voies : des modèles déduits de l'état (phase 167).
+        se_vehicle::land::refresh(world);
         let mut query = world.query::<&Model3d>();
         let count = query.iter(world).len();
         if self.preload_seen == Some(count) {
@@ -932,6 +966,9 @@ pub fn sky_from_environment(env: &se_ecs::Environment, time: f32) -> Sky {
         foliage_tint: Vec3::from(env.foliage_tint()),
         time,
         lightning: weather == Weather::Storm,
+        vacuum: 0.0,
+        eclipsed: false,
+        planet: None,
         living: false,
         glow: 0.0,
     }
@@ -1263,6 +1300,10 @@ impl Scene3d {
         let (Some((living, env)), Some(sky)) = (&mut self.living, &mut self.sky) else {
             return;
         };
+        if sky.vacuum >= 0.85 {
+            // Phase 170 : de l'espace, les nuages sont ceux de la planète.
+            return;
+        }
         if ahead > 0.0 {
             living.advance(ahead, env);
         }
@@ -1296,6 +1337,15 @@ impl Scene3d {
             .collect()
     }
 
+    /// Dans l'espace, le ciel noir ne doit pas faire monter l'exposition : ce que le soleil
+    /// éclaire est aussi lumineux qu'en plein jour.
+    fn space_exposure(&self, mut post: PostSettings) -> PostSettings {
+        if self.sky.is_some_and(|s| s.vacuum > 0.5) {
+            post.exposure.min_ev = post.exposure.min_ev.max(0.0);
+        }
+        post
+    }
+
     pub(crate) fn frames<'a>(
         &'a self,
         views: &[(se_render::ViewRect, Camera3d)],
@@ -1311,7 +1361,7 @@ impl Scene3d {
                 let instances = instances.get(i).or_else(|| instances.first())?;
                 Some(se_render::Frame3d {
                     light: self.light,
-                    post: settings.post.clone(),
+                    post: self.space_exposure(settings.post.clone()),
                     dt: settings.dt,
                     continuous: settings.continuous,
                     joint_palette: &self.joint_palette,
@@ -1390,7 +1440,9 @@ fn scene_eye(world: &mut World, alpha: f32) -> Option<DVec3> {
             .map(|(e, _)| e)
     })?;
     let entity = world.get_entity(entity).ok()?;
-    interpolated_transform3d(&entity, alpha).map(|t| t.position())
+    let place = interpolated_transform3d(&entity, alpha)?;
+    // Une caméra à bord voit depuis son vaisseau (phase 170).
+    Some(se_space::view::shown_position(world, &place).position())
 }
 
 /// Rassemble caméra, lumière et modèles (positions interpolées avec `alpha`).
@@ -1398,6 +1450,44 @@ fn scene_eye(world: &mut World, alpha: f32) -> Option<DVec3> {
 /// # Errors
 /// Modèle `.glb` introuvable ou invalide.
 pub fn collect_3d<E>(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    alpha: f32,
+    models: &mut SceneModels,
+    load: &mut impl FnMut(&Path) -> Result<ModelId, E>,
+) -> Result<Scene3d>
+where
+    E: std::error::Error + Send + Sync + 'static,
+{
+    // Phase 170 : les passagers et la caméra sont montrés dans leur vaisseau.
+    let aboard = se_space::view::show_aboard(world);
+    let eye = models.eye.or_else(|| scene_eye(world, alpha));
+    let space = eye.and_then(|eye| crate::space_view::look(world, eye, alpha));
+    if let Some(space) = &space {
+        models.overlay.extend(space.globes.iter().cloned());
+    }
+    models.far = (space.as_ref()).map(|s| if s.far { crate::space_view::FAR } else { 0.0 });
+    let scene = collect_scene(world, registry, alpha, models, load);
+    aboard.leave(world);
+    let mut scene = scene?;
+    if let Some(space) = space {
+        if let Some(far) = models.far.filter(|f| *f > 0.0) {
+            for camera in (scene.camera.iter_mut()).chain(scene.views.iter_mut().map(|v| &mut v.1))
+            {
+                camera.far = camera.far.max(far);
+            }
+        }
+        if let Some(sky) = &mut scene.sky {
+            sky.vacuum = space.vacuum;
+            sky.planet = space.below;
+            sky.eclipsed = space.eclipsed(sky.to_sun());
+            scene.light = sky.light();
+        }
+    }
+    Ok(scene)
+}
+
+fn collect_scene<E>(
     world: &mut World,
     registry: &ComponentRegistry,
     alpha: f32,
@@ -1672,6 +1762,9 @@ where
         {
             let mut look = crate::effects3d::material_override(look);
             look.emissive = (Vec3::from(look.emissive) * part).to_array();
+            // Sa lumière part du centre du verre : il ne lui fait pas d'ombre.
+            look.lamp =
+                part.max_element() > 0.0 && world.get::<se_ecs::PointLight>(entity).is_some();
             instance.material = Some(look);
         }
     }
@@ -1877,7 +1970,11 @@ where
             };
         }
     }
-    (scene.water, scene.tanks) = crate::liquid_view::surfaces(world, waters, tanks);
+    let eye = scene.camera.map_or(Vec3::ZERO, |c| c.position);
+    let mut flows = crate::flow_view::pictures(world, (eye + origin.as_vec3(), origin), alpha);
+    flows.extend(crate::drops_view::pictures(world, origin, alpha));
+    (scene.water, scene.tanks) =
+        crate::liquid_view::surfaces(world, waters, tanks, alpha, flows, &mut scene.point_lights);
     // L'environnement décide du soleil (heure, saison, nuages).
     if let Some(sky) = &scene.sky {
         scene.light = sky.light();
@@ -1960,6 +2057,16 @@ fn seen_matrix(mut transform: glam::Mat4, origin: DVec3) -> glam::Mat4 {
 }
 
 /// Caméra du rendu, mesurée depuis `origin`.
+fn camera_up(transform: &Transform3d, camera: &se_ecs::Camera3d) -> Vec3 {
+    let rotation = transform.quat();
+    // Une caméra penchée (à bord d'un vaisseau) garde son propre haut ; les autres sont droites.
+    if camera.target.is_none() && (rotation * Vec3::X).y.abs() > 1e-4 {
+        rotation * Vec3::Y
+    } else {
+        Vec3::Y
+    }
+}
+
 pub(crate) fn to_render_camera(
     transform: &Transform3d,
     camera: &se_ecs::Camera3d,
@@ -1973,7 +2080,7 @@ pub(crate) fn to_render_camera(
     Camera3d {
         position,
         target,
-        up: Vec3::Y,
+        up: camera_up(transform, camera),
         fov_y: camera.fov.to_radians(),
         near: camera.near,
         far: camera.far,
@@ -2581,6 +2688,33 @@ pub fn draw_offscreen(
     )
 }
 
+/// Prête la scène extraite à `run`, qui la dessine autant de fois qu'il veut, avec ses propres
+/// réglages et sa caméra (bancs de mesure, exemple `banc_ecart_lumiere`).
+///
+/// # Errors
+/// Modèle introuvable, erreur GPU, ou erreur de `run`.
+pub fn with_offscreen_frame<T>(
+    renderer: &mut OffscreenRenderer,
+    size: (u32, u32),
+    engine: &mut se_core::Engine,
+    models: &mut SceneModels,
+    run: impl FnOnce(
+        &mut OffscreenRenderer,
+        &se_render::Frame3d<'_>,
+    ) -> Result<T, se_render::RenderError>,
+) -> Result<T> {
+    let view = (None, None);
+    offscreen_frame(
+        renderer,
+        size,
+        engine,
+        models,
+        view,
+        (true, true),
+        |r, _, f| run(r, &f[0]),
+    )
+}
+
 /// Point de vue d'un joueur VR (phase 84).
 #[derive(Debug, Clone, Copy)]
 pub struct StereoViews {
@@ -2699,9 +2833,13 @@ fn offscreen_frame<T>(
     ) -> Result<T, se_render::RenderError>,
 ) -> Result<T> {
     let alpha = engine.alpha();
-    models.follow_eye(&mut engine.world, alpha, eye.map(|e| e.as_dvec3()));
+    // Un point de vue à bord est vu depuis le vaisseau (phase 170).
+    let mut seen = |p: Vec3| se_space::view::free_view(&mut engine.world, p.as_dvec3(), alpha);
+    let (eye, look_at) = (eye.map(&mut seen), look_at.map(&mut seen));
+    let up = eye.map_or(Vec3::Y, |e| e.quat() * Vec3::Y);
+    models.follow_eye(&mut engine.world, alpha, eye.map(|e| e.position()));
     let origin = models.origin;
-    let near = |p: Vec3| (p.as_dvec3() - origin).as_vec3();
+    let near = |p: Transform3d| (p.position() - origin).as_vec3();
     let (eye, look_at) = (eye.map(near), look_at.map(near));
     sync_fields(&mut engine.world, models, renderer)?;
     sync_plants(&mut engine.world, models, renderer, None)?;
@@ -2756,8 +2894,16 @@ fn offscreen_frame<T>(
                 .map_or(Vec3::ZERO, |(min, max)| (min + max) * 0.5)
         });
         camera = Camera3d {
-            far: camera.far.max(eye.distance(target) * 4.0),
+            far: match models.far {
+                // Avec un vaisseau en orbite, le cadrage de toute la scène irait à 400 km : trop
+                // pour des ombres nettes.
+                Some(far) => (eye.distance(target) * 4.0)
+                    .clamp(1_000.0, 20_000.0)
+                    .max(far),
+                None => camera.far.max(eye.distance(target) * 4.0),
+            },
             near: 0.1,
+            up,
             ..Camera3d::look_at(eye, target)
         };
         // Point de vue libre : une seule vue.

@@ -13,12 +13,13 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [zone](#zone) : Qui est dans une zone (2)
 - [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
-- [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
+- [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (9)
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (8)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (15)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
+- [space](#space) : Vaisseaux spatiaux : orbites, amarrage, passagers (7)
 - [structure](#structure) : Bâtiments qui portent une charge et s'effondrent, explosions, débris (3)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
@@ -880,9 +881,9 @@ log.info("lac", lac)
 
 ### liquid.state
 
-`liquid.state(args: {id: EntityId?}): {tanks: {any}, bodies: {any}, problems: {string}}`
+`liquid.state(args: {id: EntityId?}): {tanks: {any}, flows: {any}, worn_grounds: {any}, drops: {any}, bodies: {any}, problems: {string}}`
 
-Niveaux et débits des cuves, part immergée des objets, au dernier tick.
+Niveaux et débits des cuves, volume des étendues qui coulent, terrain creusé et déposé, gouttes en l'air, part immergée des objets, au dernier tick.
 
 ```lua
 for _, corps in liquid.state({}).bodies do
@@ -899,6 +900,61 @@ Reflet selon l'angle (degrés) et couleur selon l'épaisseur (mètres) d'un liqu
 ```lua
 local eau = liquid.optics({ liquid = "eau", angles = { 0, 80 } })
 log.info("reflet de face", eau.reflectance_by_angle["0"])
+```
+
+### liquid.flow
+
+`liquid.flow(args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, cell: number?, liquid: string?, pools: {{level: number, min: {number}, max: {number}}}?, edges: any?, ground: string?, yield_stress: number?, rain: number?, absorption: number?, erosion: number?, soil: string?, reset: boolean?}): EntityId`
+
+Crée ou modifie une étendue où un liquide coule sur le sol, déborde et inonde.
+
+```lua
+local crue = liquid.flow({ position = { 0, 0, 0 }, size = { 60, 60 }, rain = 50, edges = "wall" })
+log.info("étendue", crue)
+```
+
+### liquid.source
+
+`liquid.source(args: {id: EntityId?, name: string?, position: {number}?, liters_per_second: number?, radius: number?, open: boolean?, into: EntityId?, jet: {number}?, from: EntityId?, liquid: string?}): EntityId`
+
+Crée ou modifie une source ; un débit négatif pompe, vers la cuve ou l'entité « into ».
+
+```lua
+local tuyau = liquid.source({ position = { 0, 0, 0 }, liters_per_second = 20 })
+liquid.source({ id = tuyau, open = false })
+```
+
+### liquid.gate
+
+`liquid.gate(args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, width: number?, height: number?, opening: number?}): EntityId`
+
+Crée ou modifie une vanne ; « opening » va de 0 (fermée) à 1 (levée).
+
+```lua
+local vanne = liquid.gate({ position = { 0, 0, 0 }, width = 6, height = 3 })
+liquid.gate({ id = vanne, opening = 0.5 })
+```
+
+### liquid.pour
+
+`liquid.pour(args: {position: {number}, liters: number, radius: number?, liquid: string?, velocity: {number}?}): EntityId`
+
+Verse un seau (ou en retire, si négatif) et renvoie l'étendue qui l'a reçu.
+
+```lua
+liquid.pour({ position = { 0, 0, 0 }, liters = 10 })
+```
+
+### liquid.at
+
+`liquid.at(position: {number}): {position: {number}, wet: boolean, surface: number?, depth: number?, velocity: {number}?}`
+
+Eau en un point, vagues comprises : sous l'eau ou non, hauteur de la surface, profondeur, courant.
+
+```lua
+if liquid.at({ 0, 1, 0 }).wet then
+    log.info("la tête est sous l'eau")
+end
 ```
 
 ## gas
@@ -1126,7 +1182,7 @@ Atelier de véhicules : créer, régler, réparer pièce par pièce.
 
 ### vehicle.create
 
-`vehicle.create(args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, instruments: boolean?, color: string?, position: {number}?, yaw: number?, name: string?}): EntityId`
+`vehicle.create(args: {text: string?, example: string?, family: string?, parts: any?, trailers: any?, assist: number?, wear: number?, instruments: boolean?, color: string?, position: {number}?, yaw: number?, name: string?}): EntityId`
 
 Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.
 
@@ -1206,6 +1262,53 @@ vehicle.set_part(auto, "coffre", { kind = "load", size = { 1, 0.4, 0.6 }, mass =
 vehicle.remove_part(auto, "coffre")
 ```
 
+### vehicle.set_trailers
+
+`vehicle.set_trailers(vehicle: EntityId, trailers: any): number`
+
+Attelle des remorques ou des wagons (noms, ou tables example, count, parts), et renvoie leur nombre. Une table vide dételle.
+
+```lua
+local auto = vehicle.create({ example = "tout-terrain", position = { 20, 0, 0 } })
+log.info(vehicle.set_trailers(auto, { "caravane" }), "remorque attelée")
+vehicle.set_trailers(auto, {})
+```
+
+### vehicle.set_arm
+
+`vehicle.set_arm(vehicle: EntityId, angles: any, payload: number?): {tip: {number}, payload: number, lift_limit: number}`
+
+Place tourelle et bras hydraulique (degrés par nom de pièce) et charge le bout du bras (kg). Renvoie le bout du bras et la charge que les vérins lèvent encore.
+
+```lua
+local pelle = vehicle.create({ example = "pelleteuse", position = { 20, 0, 0 } })
+local bras = vehicle.set_arm(pelle, { ["flèche"] = 10, tourelle = 45 }, 800)
+log.info("charge maximale", bras.lift_limit)
+```
+
+### vehicle.rails
+
+`vehicle.rails(args: {points: {{number}}?, closed: boolean?, gauge: number?, name: string?, siding_of: EntityId?, position: {number}?, length: number?, right: boolean?}): EntityId`
+
+Trace une voie ferrée : points {x, z} posés sur le terrain, ou {x, y, z}. Un bout posé près d'une autre voie s'y raccorde par un aiguillage ; siding_of trace seul un évitement.
+
+```lua
+vehicle.rails({ points = { { 0, 0 }, { 0, -200 }, { 60, -400 } } })
+vehicle.create({ example = "train", position = { 0, 0, -180 } })
+```
+
+### vehicle.switch_rails
+
+`vehicle.switch_rails(track: EntityId, open: boolean?): boolean`
+
+Manœuvre les aiguillages qui mènent à une voie : vers elle (true), tout droit (false), ou l'inverse de maintenant sans valeur. Renvoie leur nouvelle position.
+
+```lua
+local ligne = vehicle.rails({ points = { { 0, 0 }, { 0, -800 } } })
+local garage = vehicle.rails({ siding_of = ligne })
+log.info("vers le garage", vehicle.switch_rails(garage, true))
+```
+
 ### vehicle.repair
 
 `vehicle.repair(vehicle: EntityId, part: string?): {string}`
@@ -1216,6 +1319,53 @@ Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces r�
 local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
 vehicle.repair(auto, "moteur")
 log.info(#vehicle.repair(auto), "pièces remises à neuf")
+```
+
+### vehicle.naval
+
+`vehicle.naval(vehicle: EntityId): {draft_m: number?, freeboard_m: number?, metacentre_m: number?, capsize_deg: number?, displacement_m3: number, crush_depth_m: number?, dive_trim_deg: number?, depth_m: number?, flooded_kg: number, ballast_percent: number, air_percent: number, compartments: {{volume_m3: number, water_percent: number, hole_cm2: number}}}`
+
+Bateau ou sous-marin : tirant d'eau, stabilité, profondeur, eau embarquée et état de chaque compartiment.
+
+```lua
+local sousmarin = vehicle.create({ example = "sous-marin", position = { 20, 0, 0 } })
+log.info("cède à", vehicle.naval(sousmarin).crush_depth_m, "m")
+```
+
+### vehicle.leak
+
+`vehicle.leak(vehicle: EntityId, args: {compartment: number?, hole_cm2: number?, water_percent: number?})`
+
+Perce la coque (0 bouche le trou), remplit ou vide un compartiment : 0 à l'avant, tous sans numéro.
+
+```lua
+local canot = vehicle.create({ example = "bateau", position = { 20, 0, 0 } })
+vehicle.leak(canot, { compartment = 0, hole_cm2 = 40 })
+vehicle.leak(canot, { hole_cm2 = 0, water_percent = 0 })
+```
+
+### vehicle.sonar
+
+`vehicle.sonar(vehicle: EntityId, mode: string?): {mode: string, under_water: boolean, sound_speed_ms: number, below_m: number, reach_m: number, contacts: {{id: EntityId, name: string?, bearing_deg: number, margin_db: number, range_m: number?, depth_m: number?, echo_s: number?, closing_ms: number?}}, heard_by: {EntityId}}`
+
+Sonar du véhicule : "active" (par défaut) émet et mesure la distance, mais se fait entendre ; "passive" n'écoute que les bruits et ne donne qu'une direction.
+
+```lua
+local sousmarin: EntityId?
+
+function on_start(self: EntityId)
+    entity.create({ Transform3d = { translation = { 500, 0, 0 } }, Water = { size = { 400, 400 }, depth = 60 } })
+    sousmarin = vehicle.create({ example = "sous-marin", position = { 500, 0, 0 } })
+    vehicle.create({ example = "bateau", position = { 560, 0, -90 } })
+end
+
+function on_tick(self: EntityId, dt: number)
+    if sousmarin then
+        for _, echo in vehicle.sonar(sousmarin, "active").contacts do
+            log.info(echo.name, "à", echo.range_m, "m")
+        end
+    end
+end
 ```
 
 ## destruction
@@ -1277,6 +1427,96 @@ Limite les débris gardés, les morceaux par objet et le débit par joueur.
 
 ```lua
 destruction.settings({ max_debris = 400 })
+```
+
+## space
+
+Vaisseaux spatiaux : orbites, amarrage, passagers.
+
+### space.system
+
+`space.system(args: {preset: string?, home: string?, latitude: number?, longitude: number?, warp: number?}): EntityId`
+
+Règle le ciel : "terre", "terre_lune" ou "petite" planète, lieu du centre du monde, temps accéléré en solo.
+
+```lua
+space.system({ preset = "terre_lune", warp = 1 })
+```
+
+### space.ship
+
+`space.ship(args: {id: EntityId?, kind: string?, name: string?, position: {number}?, orbit: {altitude: number, inclination: number?, ahead: number?}?, plan: {[string]: any}?, cabin: {[string]: any}?}): EntityId`
+
+Crée ou modifie un vaisseau : "rocket", "shuttle" (pilotage facile), "lander" ou "station", au sol ou en orbite.
+
+```lua
+local fusee = space.ship({ kind = "rocket", position = { 0, 0, 30 } })
+log.info("fusée", fusee)
+```
+
+### space.fly
+
+`space.fly(args: {id: EntityId, goal: string?, altitude: number?, target: EntityId?, at: {number}?, throttle: number?, slide: {number}?, turn: {number}?, hold: string?, heading: {number}?, separate: boolean?}): EntityId`
+
+Pilote un vaisseau : but de l'ordinateur de bord ("orbit", "dock", "land" au point de départ ou à `at`, "undock", "stop") ou commandes à la main.
+
+```lua
+local fusee = space.ship({ kind = "rocket" })
+space.fly({ id = fusee, goal = "orbit", altitude = 400000 })
+```
+
+### space.board
+
+`space.board(who: EntityId, ship: EntityId, at: {number}?): EntityId`
+
+Fait monter une entité à bord ; elle y marche normalement, en vol aussi.
+
+```lua
+function on_start(self: EntityId)
+    local navette = space.ship({ kind = "shuttle" })
+    space.board(self, navette)
+end
+```
+
+### space.leave
+
+`space.leave(who: EntityId): EntityId`
+
+Fait descendre une entité au pied de son vaisseau posé.
+
+```lua
+function on_start(self: EntityId)
+    local navette = space.ship({ kind = "shuttle" })
+    space.board(self, navette)
+    space.leave(self)
+end
+```
+
+### space.aboard
+
+`space.aboard(who: EntityId): EntityId?`
+
+Vaisseau à bord duquel se trouve une entité, ou nil.
+
+```lua
+function on_start(self: EntityId)
+    local navette = space.ship({ kind = "shuttle" })
+    space.board(self, navette)
+    if space.aboard(self) then
+        log.info("à bord")
+    end
+end
+```
+
+### space.state
+
+`space.state(ship: EntityId): {[string]: any}`
+
+Mesures d'un vaisseau : altitude, speed, orbit, fuel, delta_v, landed, docked_to, computer…
+
+```lua
+local fusee = space.ship({ kind = "rocket" })
+log.info("altitude", space.state(fusee).altitude)
 ```
 
 ## structure

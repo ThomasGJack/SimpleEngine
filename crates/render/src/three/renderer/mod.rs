@@ -70,6 +70,7 @@ use crate::three::nature::{
 use crate::three::occlusion::{
     self, ArgEntry, Candidate, INSTANCE_BYTES, Occlusion, OcclusionCounts, OcclusionInput,
 };
+use crate::three::pipelines::{BackgroundWork, Later};
 use crate::three::post::{
     AntiAliasing, HDR_FORMAT, PostFrame, PostProcessor, PostSettings, Quality, SceneWrite,
     ShadowFilter, TargetLayout, ViewHistory, scene_targets, taa_jitter,
@@ -207,7 +208,7 @@ pub struct Renderer3d {
     env_sampler: wgpu::Sampler,
     /// Pipelines PBR des captures de sondes (statique, avec squelette) : une seule cible
     /// HDR, sans MSAA.
-    capture_pipelines: [wgpu::RenderPipeline; 2],
+    capture_pipelines: [Later<wgpu::RenderPipeline>; 2],
     gi_capture: Option<GiCapture>,
     gi_project: wgpu::RenderPipeline,
     gi_project_layout: wgpu::BindGroupLayout,
@@ -243,6 +244,8 @@ pub struct Renderer3d {
     reference_hold: bool,
     /// Phase 149 : pourquoi la dernière image n'a pas pu être path tracée.
     reference_error: Option<String>,
+    /// Phase 151 : la dernière image a été entièrement éclairée par rayons, sans objet inconnu.
+    path_covers: bool,
     /// Phase 97 : Lueur est parti au GPU dans un lot à part dans la dernière image.
     early_submitted: bool,
     massive: MassiveRenderer,
@@ -295,8 +298,11 @@ pub struct Renderer3d {
     occluder_pipelines: Vec<(u32, wgpu::RenderPipeline)>,
     shadow_shader: wgpu::ShaderModule,
     shadow_pipeline_layout: wgpu::PipelineLayout,
-    /// Phase 120 : MSAA pour lequel tous les pipelines sont prêts.
+    /// Phase 120 : MSAA pour lequel tous les pipelines sont prêts ou prévus.
     prepared_msaa: Option<u32>,
+    /// Pipelines créés à côté du jeu ; `background_planned` : il en reste à lancer.
+    background: BackgroundWork,
+    background_planned: bool,
     /// Phase 120 : image de chargement (première image, capture) : compiler y est normal.
     loading_frame: bool,
     /// Phase 120 : images continues figées par une création de pipeline.

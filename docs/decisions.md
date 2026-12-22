@@ -927,6 +927,25 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 
 Limites connues, à reprendre par la phase indiquée : destruction et corps mous dans l'eau (119) ; ombres et caustiques dans le liquide (121) ; incandescence de la lave et changements d'état (154) ; poussée et pression des gaz (156) ; vagues, mélange et éclaboussures (161). Un objet mouillé prend le frottement « mouillé » même s'il sort de l'huile, et le tube de vidange ignore la tension de surface.
 
+## Fluides simulés (phase 161) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Grandes étendues | Équations de l'eau peu profonde sur une grille de hauteurs, en nombres entiers | Rien ne se perd, même en une heure, et deux machines trouvent le même résultat |
+| Eau immobile | Des carreaux de 16 × 16 cases s'endorment et se réveillent par leurs voisins | Un lac calme ne coûte rien |
+| Petits volumes | Gouttes à densité constante, 4 000 au plus par source ; elles rejoignent la grille en touchant le sol | Un seau ou un jet se voit mal sur une grille |
+| Réseau | Le serveur calcule ; il envoie les carrés d'eau dont l'écart se voit, du plus proche au plus loin. Pour les gouttes, seul le geste part (où, combien, à quelle vitesse) | 16 Ko/s par joueur pendant une crue, 2 Ko/s pour un seau |
+| Corps dans l'eau | Un corps prend la place de l'eau dans la grille | La vague d'étrave et le sillage viennent du calcul, sans effet ajouté |
+| Sols et seuils | Lois publiées : Manning (frottement), Rehbock (muret), Bingham (boue), Kennedy (vague qui casse) | Chaque loi a son test |
+| Érosion | Engelund et Hansen, Meyer-Peter et Müller, seuil de Soulsby, chute de Ferguson et Church, cohésion de Hanson et Simon ; coupée par défaut, réglable jusqu'à 60 fois plus vite | Une digue de sable se vide en 450 s, contre 442 s par la formule de Froehlich ; un débutant ne perd pas sa carte sans l'avoir demandé |
+| Terrain creusé | Composant à part (`TerrainWear`), la carte n'est jamais modifiée | `reset` rend le terrain de l'auteur |
+| Boue | Densité, viscosité et seuil d'écoulement de la rupture de la digue d'Anhui (Jin et Fread, 1997) | Un cas réel mesuré, trois valeurs cohérentes |
+| Lave | À sa température d'éruption, sans seuil ; sa croûte refroidit avec le logarithme de son âge (Hon et al., 1994), pour l'image seulement | Au-dessus de 1 120 °C, une lave basaltique coule comme un liquide simple (Pinkerton et Norton, 1995) |
+| Gerbe d'un objet | Au plus 8 L pris à l'étendue, selon la vitesse d'entrée | Réglage choisi pour l'image : pas de loi simple pour toutes les formes |
+| Lave et chaleur | Ce qui trempe échange 100 W/(m².K) avec une lave, 1 000 avec un métal fondu ; le rayonnement vient d'une croûte à 1 000 K, compté sur la part de lave que voit chaque face, jusqu'à 30 m (valeurs choisies, pas mesurées) | Une lave se fige contre un objet froid et s'en isole ; du bois touché prend en quelques minutes, derrière un mur rien ne chauffe |
+| Courant dans une crue | Deux points se touchent si l'eau va de l'un à l'autre sans sec ni mur, sur 4 096 cases au plus | Deux flaques d'une même étendue ne doivent pas s'électrocuter |
+| Limites connues | Une seule hauteur d'eau par case (pas deux étages) ; un seul liquide par étendue ; la lave ne refroidit pas et ne blesse pas les personnages ; les gouttes sont placées au millimètre jusqu'à 10 km du centre du monde, à 8 mm près à 100 km (les étendues, elles, coulent pareil partout) | À reprendre si un jeu en a besoin |
+
 ## Gaz, pression et pneumatique (phase 156) — 2026-12-22
 
 | Sujet | Décision | Raison |
@@ -1149,6 +1168,7 @@ Test à 1000 joueurs sur le PC fixe, optimisé, 5 passes avant et 5 après en al
 | Sujet | Décision | Raison |
 |---|---|---|
 | Perte du GPU | Tout le rendu est recréé (périphérique, textures, modèles, écrans) à partir de l'ECS et des assets ; aucun état de jeu ne vit sur la carte graphique | Rien à sauvegarder avant la perte, qui arrive sans prévenir |
+| Pilote pendant la reprise | Gardé chargé jusqu'à la réouverture, puis relu du disque si elle échoue | Sans shader à compiler, une scène 2D mettait 9,8 s à revenir sur une machine chargée, contre 0,1 s de travail pour le moteur |
 | Essai de la reprise | Outil MCP `test_gpu_loss`, qui détruit vraiment le périphérique | Une reprise jamais essayée ne marche pas le jour où elle sert |
 | Pipelines | Créés avant la première image continue pour la qualité choisie et pour le dernier palier de la qualité automatique ; toute création passe par `three/pipelines.rs`, qui la compte | Une compilation en pleine partie fige l'image ; le compteur rend l'oubli visible dans un test |
 | `renderer.rs` | Découpé en modules d'un même dossier, sans changer le contenu des fonctions | Plusieurs phases peuvent y travailler en même temps |
@@ -1480,6 +1500,8 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Bloc épais | Charge ponctuelle (ISRM 1985) : il se fend sur une longueur proche de son épaisseur | Un choc touche un point, pas toute la hauteur |
 | Personnages | Ils passent à travers les petits débris, pas à travers les morceaux encore en place | Comme dans les autres jeux : ne pas rester coincé dans un tas de gravats |
 | Corps mous | Éléments finis néo-hookéens de rapier (feature `fem`), avec la rigidité réelle ; pression de l'eau sur la peau. 1,5 % d'écart sur une colonne sous son poids | Une seule physique ; pas de dépendance en plus |
+| Coût des corps mous | La matrice de rigidité et sa factorisation sont gardées tant qu'aucune cellule n'a tourné ni changé de forme de plus de 0,005 ; les forces restent exactes | Une balle de 125 points posée coûte 3 ms par tick au lieu de 8,6, avec la même forme d'équilibre |
+| Balle molle qui roule | Contacts des corps mous à la raideur des autres contacts (Rapier la quadruple), et résistance au roulement par la matière qui rend moins qu'elle n'a pris : `α (3/16) (a / R) N` (Greenwood, Minshall et Tabor, 1961) | Un contact plus vif que le sous-pas rendait de l'énergie : lancée à 1 m/s, une balle de mousse se balançait plus d'une minute. Elle s'endort maintenant en 8 s |
 | Limites des corps mous | Pas de déformation permanente, rigidité au plus de 1 GPa, coefficient de Poisson plafonné à 0,45 | L'état plastique ne se sauvegarde pas encore ; au-delà le calcul se bloque |
 | Réseau | La découpe se refait chez chaque client ; seules les poses voyagent, et seulement quand elles s'écartent d'une trajectoire que le serveur et le client calculent tous les deux. 8 Ko/s par joueur, avec une réserve d'une seconde | 200 morceaux lancés jusqu'à 11 m/s : 15,8 Ko/s au plus fort, 11 cm d'écart moyen pendant la chute (retard du réseau mis à part), 2 mm au repos. La trajectoire prévue compte la glissade au sol, et un message retardé rattrape son âge |
 | Protocole | 20, avec une trame binaire réservée aux modules (`KIND_MODULE_DOWN`) | Un client plus ancien ne saurait pas lire les morceaux |
@@ -1577,6 +1599,9 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Physique 3D | Rapier en double précision (`rapier3d-f64`, même famille que `rapier3d`), conversions réunies dans `se_physics::convert` ; la 2D reste en simple précision | Une seule physique pour tous les joueurs, où qu'ils soient : décaler l'origine n'aide pas un serveur dont les joueurs sont à 200 km les uns des autres |
 | Prix de la double précision | Rapier tel quel : 39 % de temps en plus sur la scène de la phase 117 (un cœur, conteneur) | Un vecteur du processeur porte deux fois moins de nombres en 64 bits qu'en 32 |
 | Changements vus entre deux pas de physique | Corrigé dans notre copie de Rapier (`PhysicsWorld::detect_collisions`), pas chez chaque appelant | Casse, monde miroir, outils et montée de marches passent tous par là ; le pas de simulation ne change pas |
+| Repère d'un circuit | `Track::origin` : le centre du monde s'il est proche, sinon un point rond près du premier point ; les points de la route (`Node`) sont en 64 bits dans le monde | Un modèle de route écrit en coordonnées du monde perd ses millimètres loin du centre ; près du centre, les fichiers produits ne changent pas |
+| Force des aimants | Au plus 7 g pour le plus léger des deux corps (`MOST_PULL`) | Un vrai aimant tire un clou à plus de 100 g, plus que ce qu'un contact souple retient : il traversait l'aimant. À 7 g il s'enfonce de moins de 2 mm. Limite connue : une petite pièce de fer ne porte pas, par une articulation, plus de six fois son poids |
+| Place dans un véhicule | Gardée dans la sauvegarde du joueur (`@seat`), rendue à moins de 500 m du véhicule | Une mise à jour du serveur ne fait plus tomber un pilote ; une voiture partie avec un autre conducteur ne téléporte pas l'ancien |
 | Une seule physique, en 64 bits | Sur le PC fixe, scène de la phase 117 à 16 fils : 9,37 ms en simple précision, 10,75 ms après la fusion, 9,56 ms ensuite (médiane de trois passages, tous sous 10 ms ; 46,7 ms sur un fil). Contrôle de la version entrée dans le lot 7, PC un peu plus occupé : 9,34, 9,87 et 9,94 ms, contre 10,04 à 10,76 pour la version précédente relancée au même moment ; la marge est mince, on ne compare que des passages de la même session. On garde le 64 bits partout, et le temps manquant s'est gagné sur ce que Rapier faisait encore sur un seul cœur (enregistrement des paires, couleurs de peu de contacts, statistiques, tampons), sans changer le résultat au bit près | Deux physiques, une près du centre et une au loin, doubleraient les essais et feraient changer un objet de règles en route |
 | Compilation de la physique | `rapier3d-f64`, `parry3d-f64` et `se_physics` en une seule unité de code, en `release` comme en `dist` | Sur le PC fixe, 5 % de temps en moins par tick ; seules ces trois compilations s'allongent |
 | Fils gardés éveillés entre deux boucles | Essayé et écarté : aucun gain mesuré sur le PC fixe | Des cœurs occupés à attendre pour rien |
@@ -1611,7 +1636,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Année accélérée | La météo reste claire quand un jour dure moins d'une minute, et la neige garde un fondu d'au moins cinq secondes | Sans cela, pluie et neige clignotent |
 | Herbe et cultures de loin | Passage direct à l'image, sans maillage simplifié | Des brins regroupés deviennent de grosses lames |
 | Glace | Porteuse à partir de 10 cm | Recommandation courante pour une personne à pied |
-| Fonte et rivières | `Climate.runoff` donne l'eau rendue chaque jour ; la phase 161 la lira | L'eau à grande échelle n'existe pas encore |
+| Fonte et rivières | `Climate.melt` donne la neige fondue du jour ; elle rejoint les étendues `LiquidFlow` petit à petit pendant la journée (phase 161), et la neige qui tombe n'y ajoute rien | La même eau ne doit pas compter deux fois |
 
 ## Véhicules réalistes (phase 118) — 2026-12-22
 
@@ -1644,7 +1669,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Lissage entre images | En ultra, vue immobile : vraie moyenne ; ailleurs, un point très lumineux pèse moins | La moyenne pondérée perdait jusqu'à un quart de la lumière des petites lampes, mais elle évite le scintillement en mouvement |
 | Sonde de réflexion | Posée seule hors des objets quand la scène n'en choisit pas la place | Un métal reflétait l'intérieur de l'objet où la sonde tombait |
 | Sondes de Lueur | Place arrondie au quart de voxel ; une sonde à égale distance de deux murs ne bouge pas | Les cartes graphiques ne lisent pas une texture avec la même finesse : une sonde décalée d'un rien voyait d'autres voxels, et la façade changeait de teinte d'une carte à l'autre |
-| Cache de lumière de Lueur | Lu à un vingtième de voxel devant la surface touchée | Un sol ou un mur aux cotes rondes tombe pile entre deux voxels : la carte graphique choisissait lequel répondait |
+| Cache de lumière de Lueur | Lu à un vingtième de voxel devant la surface touchée par un rayon matériel | Un sol ou un mur aux cotes rondes tombe pile entre deux voxels : la carte graphique choisissait lequel répondait |
 | Préréglage bas | Garde sa lumière ambiante uniforme : une pièce fermée et éteinte n'y est pas noire | Aucun calcul d'éclairage indirect sur les petites machines |
 
 ## Atelier de véhicules (phase 166) — 2026-12-22
@@ -1806,6 +1831,60 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | En cas de doute | La CI complète tourne (contenu différent, `main` avancé entre-temps, autre branche, dépôt dérivé, API muette) | Un contrôle qui se trompe doit coûter du temps, jamais laisser passer un défaut |
 | Toujours refaits | Format, audit des failles, client navigateur | Courts, et une faille peut être publiée entre-temps |
 
+## Motos et engins terrestres (phase 167) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Moto et vélo | L'inclinaison est un vrai angle de chute : le pilote contre-braque pour la tenir. La direction du clavier demande un virage, pas un angle de guidon | Une moto dont on tourne le guidon tombe de l'autre côté ; aucun débutant ne la conduirait |
+| Angle à 15 m/s sur 30 m | 37,4° pour la ligne qui va du sol au centre de gravité de l'ensemble ; le cadre penche de 1 à 3° de plus (largeur du pneu), moins si le pilote se déhanche | C'est ce que l'on mesure sur une vraie moto |
+| Remorque | Articulée au crochet, un angle et une vitesse par remorque ; stabilité calculée par linéarisation, retrouvée par la simulation | La vitesse où elle se met à osciller est annoncée avant l'essai |
+| Remorques et murs | Une remorque bute contre les murs et retient le véhicule qui la tire. Contact résolu tour à tour avec les attelages (8 passes), seulement quand un mur est à portée ; disques de la largeur de la remorque, plus un petit à chaque coin | Mesuré : au plus 9 cm dans un mur à 108 km/h, 5 cm en coupant un angle avec une semi-remorque. Sans mur, le calcul est le même qu'avant |
+| Train | Une abscisse et une vitesse sur la voie pour toute la rame ; attelages rigides ; freinage limité par l'adhérence acier sur acier (0,15) et par la propagation de l'air dans la conduite | La distance d'arrêt d'un train vient de là, pas du jeu des attelages |
+| Voie | `RailTrack` : une suite de points, lissée ; un train créé loin de toute voie reçoit un ovale | Une phrase suffit pour voir rouler un train |
+| Aiguillages | Trouvés par la forme : un bout de voie posé dans l'alignement d'une autre s'y raccorde. Le conducteur choisit en braquant, sinon le train suit l'aiguille posée. Quatre aiguillages au plus sous un même train quand il recule ; prise en talon, l'aiguille laisse passer sans se déplacer | Rien à relier à la main ; le choix du conducteur est prédit chez lui comme au serveur |
+| Envoi des voies | Marqueur `Everywhere` : connu de tous les joueurs, quelle que soit la distance | Le premier point d'une ligne peut être à 2 km du train |
+| Engins de chantier | Vérins à force constante (pression maximale fois surface) ; la charge maximale et le basculement en découlent | Le circuit hydraulique complet vient de `se_gas` (156, lot 7) |
+| Creuser | Effort de coupe de Reece et McKyes, enfoncement selon la portance de Terzaghi : trop profond, le vérin cale. La terre passe du terrain (`TerrainWear`, phase 161) au godet ou devant la lame, puis revient au sol, au volume près ; même masse volumique (1 650 kg/m³) pour tous les sols dans le godet, sans foisonnement. Roche et route ne se creusent pas ; il faut un terrain, pas un simple sol plat | Le conducteur prédit sa charge avec la même fonction que le serveur : aucune correction. Vidée hors d'un terrain (sur un toit, un camion), la terre disparaît |
+| Outil au bout du bras | Réglage `tool` de la pièce `arm` : 0 rien, 1 godet, 2 lame ; volume tiré des dimensions, sens d'ouverture tiré de la pose | Rien d'autre à régler pour un débutant |
+| Parties mobiles | Remorques, wagons, tourelle et bras sont dessinés par chaque programme depuis l'état du véhicule : aucune entité envoyée en plus | Un train de 20 wagons ne coûte que deux nombres par tick |
+| État du conducteur | Paquet porté de 255 à 512 octets | Remorques et bras s'y ajoutent sans être tronqués |
+| Vent | Poussée de face et de travers sur les deux-roues ; le pilote se penche contre le vent. Rien encore sur les remorques et les trains | Une rafale de travers déporte une moto bien avant un camion |
+## Lumière optimisée à fond (phase 151) — 2026-12-22
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Mesure | Banc `banc_ecart_lumiere` : écart à la référence à l'arrêt, écart à l'arrivée d'un trajet de 32 images, grain entre deux trajets, temps GPU par passe | Une caméra immobile ne montre ni traînée ni scintillement |
+| Images de référence | 4096 tirages au moins | Avec 1024, le grain de la référence cache des écarts de 0,002 |
+| Éclairage ordinaire en ultra | Coupé quand les rayons connaissent toute la scène, remis dès qu'un personnage, de l'herbe, de l'eau ou une particule apparaît | Chacun de ses pixels serait remplacé |
+| Tirages | Suite de Sobol mélangée par arbre (Owen, Burley 2020), un rang par pixel et par tirage réellement fait | Sans ce rang, un pixel éclairé une image sur deux ne verrait que la moitié des directions |
+| Cache de lumière | Table de hachage du monde (Binder 2019, Gautron 2020), lue à partir du premier rebond, sur les surfaces rugueuses non métalliques et loin du point précédent ; un chemin sur huit continue pour la tenir à jour ; un quart de la table est rangé à chaque image | Un chemin s'arrête sur une moyenne déjà connue : moins de rayons et moins de grain |
+| Pixels à tour de rôle | Un pixel n'est sauté que si sa moyenne a au moins 8 tirages et un grain relatif sous 60 % | Sauter la moitié des pixels sans condition augmentait l'écart en mouvement ; un seuil de 12 % ne saute presque rien et rendait la rue de nuit deux fois plus lente |
+| Historique en mouvement | Relu avec les poids de Catmull-Rom, borné aux quatre pixels voisins | La moyenne simple de quatre pixels floutait un peu plus ombres et reflets à chaque image |
+| Tirage des sources | Arbre de boîtes descendu selon puissance / distance² (Conty Estevez et Kulla 2018), pour les objets lumineux et, au-delà de 64, pour les lampes | Tirée au hasard parmi des centaines, une lampe est presque toujours trop loin pour compter |
+| Filtre spatial | 25 voisins aux deux premiers passages, 9 aux trois suivants ; un pixel au grain sous 2 % n'est plus lissé | Presque deux fois moins de lectures, écart à la référence inchangé |
+| Réemploi des tirages (`path_reuse`) | Écrit (réservoirs, Bitterli 2020, Ouyang 2021), mais coupé par défaut | La moyenne reste juste, mais des pixels voisins qui partagent le même point ont le même grain : le débruitage ne sait plus l'effacer. Sur RTX, écart identique et coût de −12 % à +13 % |
+| Réglages | `path_skip_covered`, `path_stratified`, `path_adaptive`, `path_cache`, `path_guided` et `path_reuse` dans `ray_tracing`, tous actifs par défaut sauf le dernier | Chaque technique se coupe seule pour mesurer son gain |
+
+## Bateaux et sous-marins (phase 168) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Flottaison | La coque est un maillage fermé ; la pression de l'eau est sommée sur chaque triangle mouillé, coupé par la surface | Tirant d'eau, stabilité et chavirement en sortent sans réglage |
+| Résistance | Frottement (ligne ITTC 1957) et vagues selon la vitesse rapportée à la longueur | Une coque courte bute sur sa propre vague, comme en vrai |
+| Compartiments | Six au plus pour tout le véhicule ; l'eau entre par la loi de Torricelli et court du côté bas | Tient dans l'état envoyé au conducteur ; l'eau libre fait chavirer |
+| Moteur noyé | Il s'arrête quand l'eau embarquée dépasse 60 % du volume de la coque | Pas de circuit d'admission à décrire |
+| Air comprimé | Chasser l'eau en coûte plus en profondeur (Boyle et Mariotte) ; les petites corrections passent par la pompe | Un sous-marin qui plonge et remonte sans cesse finit à court d'air |
+| Rupture de coque | Pression de flambage d'un tube raidi, d'après l'épaisseur, la matière et l'écart des couples | La profondeur limite est connue avant de plonger |
+| Sillage | Ondes stationnaires de Kelvin, calculées une fois dans une table de huit tailles, puis posées derrière chaque bateau et courbées avec sa route | Le bon angle sans simuler la mer ; le serveur et l'image lisent la même hauteur |
+| Coque rapide | Au-delà d'un nombre de Froude de 0,5, l'eau porte le fond de la coque (pente de portance tirée des essais de Savitsky) : elle se soulève, se mouille moins et va plus vite | Un hors-bord de 150 ch atteint 96 km/h, comme en vrai ; sans portance, un bateau puissant se retournait |
+| Hélice marine | Poussée limitée à 60 kPa par surface de disque (cavitation) ; une vitesse demandée trop haute agrandit d'abord l'hélice | La puissance seule ne donne pas n'importe quelle vitesse |
+| Aide à la barre | Elle lève le pied quand le nez monte trop, et limite un virage à 0,8 g | Un débutant ne se retourne pas en eau calme ; à 200 km/h dans le clapot, un virage serré reste dangereux |
+| Coût d'une coque | Faces calculées par paquets de huit, voiles réglées une fois par pas, coques sautées quand on n'essaie que les commandes. 100 véhicules dans la houle, par tick, dans un conteneur : 5,4 ms pour des bateaux, 9,4 pour des voiliers, 12,4 pour des sous-marins (19 à 38 avant ce travail) | Après 10 000 ticks, la hauteur sur l'eau est la même à 0,03 mm près |
+| Limite du sillage | Huit dessinés par étendue d'eau, les plus proches de la caméra ; eau profonde seulement | Coût borné ; près du bord, l'angle réel s'ouvre davantage |
+| Eau qui coule (161) | Un sillage n'y est pas dessiné | Cette eau fait déjà ses propres vagues autour des corps |
+| Sonar | Équation du sonar, à la demande, sans composant répliqué ; le relief du fond cache, pas les autres coques | Rien ne coûte tant que personne n'écoute |
+| Sonar hors de l'eau | Réponse vide avec `under_water: false`, et non une erreur | Un script qui écoute à chaque tick ne remplit pas la console |
+
 ## Demandes de débutant pour les courses et les véhicules (chasse aux bugs) — 2026-12-22
 
 | Sujet | Décision | Raison |
@@ -1819,6 +1898,17 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Chaleur d'un grand pneu | Surface à l'air et masse de gomme suivent le carré du rayon au-delà de 0,36 m ; les voitures ne changent pas | Avec les valeurs d'un pneu de voiture, 10 tonnes par roue le faisaient éclater en 20 s |
 | Rejoindre une course | Route, décor, sol et sons fabriqués sur un autre fil ; le compteur et les sons attendent la route ; une course retouchée en direct garde l'ancienne route jusque-là | Tout tenait dans une seule image, figée environ une seconde |
 | Image figée | 250 ms de silence comptées au plus par image ; un serveur vraiment muet est vu en 3 s | Le gel vient de la machine du joueur, pas du serveur |
+
+## Démarrage et ombres (décembre 2026)
+
+| Sujet | Choix | Pourquoi |
+|---|---|---|
+| Pipelines de la première image | Les plus longs (matières, captures de sondes, foules, liquides) se créent à leur première utilisation (`Later`) ; ceux qu'elle n'a pas demandés suivent sur un quart des cœurs, 4 au plus | La première image attendait 141 pipelines, dont 24 variantes de matières qui prenaient 80 % du temps |
+| Objet d'un genre nouveau dans les premières secondes | L'image attend son pipeline s'il n'est pas encore prêt, et le profil compte la saccade | Un écran de chargement qui veut l'éviter appelle `prepare_pipelines` |
+| Cache de pipelines sur disque | Non : `create_pipeline_cache` est `unsafe` dans wgpu, et le pilote garde déjà les siens | L'interdiction d'`unsafe` vaut plus que ce gain |
+| Barre d'attente | Aussi sur ordinateur (elle était réservée aux téléphones) | Une fenêtre figée passe pour un jeu planté |
+| Marge des ombres du soleil | Chaque échantillon est comparé au plan de la surface ; il ne reste que 1 cm de marge, plus un décalage qui suit l'inclinaison | L'ancienne marge, en texels, décollait l'ombre des pieds. Le plan ne sert que du côté qui remonte vers le soleil : prolongé de l'autre côté, il passait sous le sol et noircissait le bas des murs |
+| Modèles du kit de ville déjà écrits dans un projet | Gardés tels quels ; les supprimer pour recevoir les nouveaux murs | Un créateur a pu les retoucher |
 
 ## Effondrement et fracture réels (phase 160) — 2026-12-22
 
@@ -1877,3 +1967,27 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Parent supprimé par un autre éditeur | L'enfant reste, sans son lien | Mieux vaut un objet détaché qu'un objet perdu |
 | Protocole de collaboration | Version 3 | Nouvelle commande `restore_placement` |
 | Index des ID | Tenu à jour à chaque ID posé ou retiré, au lieu d'être refait quand un ID manque ; `EntityId` ne se modifie plus sur place | Vérifier qu'un ID est libre parcourait toute la scène, pour chaque objet recréé |
+
+## Jeu exporté, essayé hors du moteur (chasse aux bugs) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Images d'un jeu en ligne | Ni planche ni KTX2 : noms et formats du projet gardés, comme pour un jeu moddable | Le serveur désigne les images par leur nom d'origine ; le paquet est un peu plus gros, mais rien ne manque |
+| Assets cités par le serveur seul | Embarqués dans le jeu ; ses scripts et réglages restent chez lui | Une pièce créée par un script du serveur doit s'afficher, sans révéler les règles |
+| Passage du solo à la partie en ligne | Même taille, même place, même plein écran | Le joueur ne doit pas voir une autre application s'ouvrir |
+
+## Vaisseaux spatiaux (phase 170)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Trajectoires | Solution exacte de Kepler à chaque pas, les autres astres et la poussée ajoutés par-dessus | Une orbite ne dérive pas, même avec un temps mille fois plus rapide |
+| Marcher en vol | Les passagers marchent dans une copie immobile de la cabine, à l'écart du monde (Y = −50 000 m) ; seul l'affichage les replace dans le vaisseau | Physique, prédiction et réseau restent ceux de la marche au sol : rien ne peut trembler, quels que soient la vitesse et le cap |
+| Vue des passagers | Le serveur envoie à un passager ce qui entoure sa cabine et ce qui entoure son vaisseau | Il voit les autres passagers et regarde par le hublot |
+| Origine d'un vaisseau | Son nez, où se trouve l'amarre | Larguer un étage ne déplace pas l'entité |
+| Vaisseaux en réseau | Le client calcule leur place d'après leur trajectoire, sans recevoir de positions à chaque tick | 7,7 km/s font 380 m par tick : des positions interpolées trembleraient |
+| Temps accéléré | Refusé dès qu'il y a deux joueurs | Le temps est commun à tous |
+| Retour au sol | L'ordinateur de bord essaie la descente d'avance avec les mêmes lois que le vol, un essai par tick, puis corrige sa chute hors de l'air | Revient à moins de 100 m du but sans jamais être téléporté. Limite : l'orbite doit passer au-dessus du lieu visé |
+| Vaisseau de science-fiction | Il suit la vitesse demandée près du sol, garde son élan en orbite, et reprend les vraies lois (sans consommer) dès que l'ordinateur de bord pilote | Facile à la main, et un seul ordinateur de bord pour tous les vaisseaux |
+| Planète vue de l'espace | Celle qui paraît la plus grande est calculée au pixel dans le ciel ; les autres sont des globes dessinés plus près et plus petits dans la même proportion | Net à toute altitude, et pas de plan lointain à des millions de mètres |
+| Origine de l'image | Elle monte aussi avec la caméra au-dessus de 8 km | À 400 km de haut, la profondeur manquait de précision et des pièces se traversaient |
+| Exposition dans l'espace | Jamais plus forte qu'en plein jour | Le ciel noir faisait paraître la Terre toute blanche |

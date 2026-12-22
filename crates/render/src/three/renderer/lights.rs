@@ -128,30 +128,33 @@ pub(super) fn capture_set(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
-) -> [wgpu::RenderPipeline; 2] {
-    let targets = [
-        Some(wgpu::ColorTargetState {
-            format: HDR_FORMAT,
-            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-            write_mask: wgpu::ColorWrites::ALL,
-        }),
-        None,
-    ];
-    let make = |label: &str, vs: &str, skinned: bool| {
-        make_pipeline(
-            device,
-            label,
-            layout,
-            (shader, vs),
-            (skinned, 1),
-            Some(wgpu::FragmentState {
-                module: shader,
-                entry_point: Some("fs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &targets,
-            }),
-            (wgpu::DepthBiasState::default(), true, None),
-        )
+) -> [Later<wgpu::RenderPipeline>; 2] {
+    let make = |label: &'static str, vs: &'static str, skinned: bool| {
+        let (device, layout, shader) = (device.clone(), layout.clone(), shader.clone());
+        Later::new(move || {
+            let targets = [
+                Some(wgpu::ColorTargetState {
+                    format: HDR_FORMAT,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
+                None,
+            ];
+            make_pipeline(
+                &device,
+                label,
+                &layout,
+                (&shader, vs),
+                (skinned, 1),
+                Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &targets,
+                }),
+                (wgpu::DepthBiasState::default(), true, None),
+            )
+        })
     };
     [
         make("se_render.probe_capture", "vs_main", false),

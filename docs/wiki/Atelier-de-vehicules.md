@@ -30,13 +30,71 @@ Une couleur et des places se disent aussi : « une voiture rouge 7 places ». Po
 |---|---|
 | `berline`, `citadine`, `sportive`, `tout-terrain` | voitures |
 | `camionnette`, `camion`, `kart` | utilitaires et loisir |
-| `moto` | routière de 75 ch ; le motard tient l'équilibre |
-| `bateau` | vedette de 6 m |
+| `moto`, `moto-sport`, `moto-cross`, `scooter` | deux-roues à moteur ; le motard tient l'équilibre |
+| `velo`, `vtt` | la force des jambes, en marche avant seulement |
+| `quad` | quatre roues, un guidon |
+| `voiture-caravane`, `camion-remorque` | un véhicule et sa remorque |
+| `train`, `train-marchandises` | une locomotive et ses wagons, avec leur voie |
+| `pelleteuse`, `chargeuse`, `bulldozer` | engins de chantier |
+| `bateau`, `voilier` | vedette de 6 m ; voilier poussé par le vent |
 | `avion`, `avion-de-ligne`, `planeur` | avion léger à hélice, biréacteur à train rentrant, voilier de 15 m |
 | `montgolfiere`, `parachute` | portés par l'air chaud, ou freinés par lui |
 | `helicoptere`, `drone` | rotor principal et anticouple, ou quatre rotors |
-| `sous-marin` | plonge avec ses ballasts |
+| `sous-marin` | plonge avec ses ballasts, avec un sonar |
 | `vaisseau` | propulseurs dans toutes les directions |
+
+## Motos et vélos
+
+Une moto penche pour tourner : à 54 km/h dans un virage de 30 m de rayon, environ 37°. Le motard s'en occupe ; toi, tu tournes. Tu verras aussi :
+
+- la fourche qui plonge au freinage ;
+- la roue avant qui se lève si tu accélères fort en tenant **Page haut** (le poids passe en arrière) ;
+- la chute, si le pneu glisse trop ou si la moto touche un mur. Elle se relève toute seule.
+
+L'aide (`assist`) empêche la moto de se retourner. À 0, c'est à toi de doser.
+
+## Remorques
+
+Dans le panneau **Atelier**, choisis une remorque pour l'accrocher, ou **Dételer**. On peut en atteler jusqu'à quatre.
+
+Mets toujours la charge un peu devant l'essieu. Trop à l'arrière, elle allège le crochet et la remorque se met à osciller : l'atelier affiche la vitesse à ne pas dépasser. Si ça arrive, lâche l'accélérateur.
+
+## Trains
+
+Un train a besoin d'une voie. S'il n'y en a pas à moins de 30 m, l'atelier en pose une en ovale. Pour dessiner la tienne, donne ses points avec `vehicle_rails` (IA) ou `vehicle.rails` (script). Un long train met des centaines de mètres à s'arrêter : freine tôt.
+
+**Aiguillages.** Dans l'atelier, **Poser une voie d'évitement** trace une seconde voie le long de la première, avec un aiguillage à chaque bout. Tu peux aussi dessiner un embranchement : une voie dont le premier ou le dernier point est à moins de 6 m d'une autre s'y raccorde seule. En conduite, braque à gauche ou à droite avant l'aiguille pour choisir ta voie. Sans rien faire, le train va où l'aiguille est posée : **Changer l'aiguillage** la bascule.
+
+**Creuser.** La pelle et la chargeuse prennent la terre du terrain, la portent et la vident où tu veux ; le bouteur la pousse et comble les creux. Avec la pelle : frein à main, bras tendu, dents en terre, ramène le balancier vers la cabine, referme le godet, lève, tourne, ouvre. Avec le bouteur : lame juste sous l'herbe, puis avance. Le sable se creuse mieux que l'argile, et un trou aux bords trop raides s'éboule. Pour ton propre engin, mets `tool` à 1 (godet) ou 2 (lame) sur le dernier bras.
+
+## Engins de chantier
+
+Tiens le **frein à main** (Espace) pour commander le bras :
+
+| Touche | Action |
+|---|---|
+| Flèches haut et bas | flèche (pelleteuse) ou bras (chargeuse) |
+| Page haut, Page bas | balancier |
+| A et E | godet |
+| Flèches gauche et droite | tourelle |
+
+Les curseurs **Bras hydraulique** de l'atelier font la même chose, et règlent la charge portée. Bras tendu et trop chargé, l'engin bascule.
+
+## Bateaux et voiliers
+
+Un bateau flotte sur la forme de sa coque : plus il est lourd, plus il s'enfonce. Garde le poids en bas. Une grosse charge sur le pont, et il se couche au premier virage. La section **Flottaison** de l'atelier affiche le tirant d'eau et l'angle à partir duquel il chavire.
+
+Un bateau à moteur se soulève en prenant de la vitesse : « un hors-bord 120 km/h » suffit pour en créer un rapide. Dans les vagues, ralentis avant de tourner.
+
+Le voilier avance avec le vent de la scène. Il ne remonte pas droit face au vent : pars en biais, d'un côté puis de l'autre.
+
+**Percer** ouvre un trou dans la coque. L'eau entre d'autant plus vite que le trou est profond, et le bateau penche avant de couler. Trois réglages de la coque aident à le sauver : `compartments` (des cloisons), `pump` (une pompe) et `foam` (de la mousse qui flotte toujours).
+
+## Sous-marins
+
+**Page bas** remplit les ballasts, **Page haut** les vide. Sans rien toucher, le sous-marin garde sa profondeur. Regarde « cède à » dans la section **Flottaison** : plus bas, la coque s'écrase. Une coque plus épaisse (`thickness`) descend plus profond, mais pèse plus.
+
+Le sonar actif donne la distance de chaque coque, et trahit ta position. Le sonar passif écoute les moteurs sans se faire entendre, et n'indique qu'une direction.
 
 ## Voler
 
@@ -70,7 +128,13 @@ Chaque pièce a un état, de 100 % à 0. Elle s'use en servant, et un choc abîm
 | `vehicle_design` | crée un véhicule d'une phrase, d'un exemple ou de pièces, et l'essaie |
 | `vehicle_catalog` | liste pièces, réglages et bornes |
 | `vehicle_part` | change, ajoute ou retire une pièce |
+| `vehicle_trailers` | accroche, charge ou détache des remorques et des wagons |
+| `vehicle_arm` | place le bras d'un engin et sa charge |
+| `vehicle_rails` | pose une voie ferrée, ou une voie d'évitement le long d'une autre |
+| `vehicle_switch` | manœuvre un aiguillage |
 | `vehicle_bench` | banc d'essai, avec courbes |
+| `vehicle_leak` | perce, bouche ou remplit une coque |
+| `vehicle_sonar` | écoute sous l'eau |
 | `vehicle_repair` | répare une pièce ou tout le véhicule |
 | `vehicle_convert` | traduit un ancien véhicule en pièces |
 
@@ -85,7 +149,7 @@ function on_start(self: EntityId)
 end
 ```
 
-`vehicle.drive` pilote un véhicule sans joueur, `vehicle.instruments` lit les instruments d'un aéronef, `vehicle.state` donne l'état des pièces, `vehicle.repair` les répare : de quoi faire un garage dans ton jeu. La liste complète est dans l'[API Luau](API-Luau).
+`vehicle.set_trailers`, `vehicle.set_arm`, `vehicle.rails` et `vehicle.switch_rails` font la même chose que les outils du même nom. `vehicle.drive` pilote un véhicule sans joueur, `vehicle.instruments` lit les instruments d'un aéronef, `vehicle.state` donne l'état des pièces, `vehicle.repair` les répare : de quoi faire un garage dans ton jeu. Pour un bateau, `vehicle.naval`, `vehicle.leak` et `vehicle.sonar`. La liste complète est dans l'[API Luau](API-Luau).
 
 ## Anciens véhicules
 
@@ -95,5 +159,6 @@ Les `.sevehicle` d'avant s'ouvrent et se conduisent comme avant. **Traduire en p
 
 - Un véhicule compte 32 pièces au plus, exemplaires symétriques compris.
 - Au serveur et chez celui qui conduit, le calcul est le même : le véhicule répond tout de suite, sans à-coup.
-- Remorques, chenilles et trains, voiles et hydroptères, et vol spatial complet arrivent avec les phases 167, 168 et 170.
+- Un godet ne creuse que dans un terrain, pas dans un simple sol plat ni dans la roche. La terre vidée ailleurs que sur le terrain disparaît.
+- Voiles, hydroptères et vol spatial complet arrivent avec les phases 168 et 170.
 - Pour régler les pneus et les freins d'une voiture dans le détail, voir [Voitures réalistes](Voitures-realistes).

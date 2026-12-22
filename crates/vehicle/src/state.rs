@@ -6,6 +6,8 @@ use glam::{DVec3, Quat, Vec3};
 use se_ecs::{Transform3d, join_position, split_position};
 use serde::{Deserialize, Serialize};
 
+use crate::land::LandState;
+use crate::machine::hull::MAX_CELLS;
 use crate::real::CarState;
 use crate::real::state::CAR_STATE_BYTES;
 
@@ -121,6 +123,12 @@ pub struct MachineState {
     pub run: f32,
     /// État de chaque pièce (%), dans l'ordre du véhicule assemblé.
     pub health: [u8; MAX_PARTS],
+    /// Eau dans chaque compartiment de coque (0 à 1).
+    pub water: [f32; MAX_CELLS],
+    /// Voie d'eau de chaque compartiment ([`crate::machine::breach_area`]).
+    pub breach: [u8; MAX_CELLS],
+    /// Part de l'air comprimé des ballasts déjà dépensée (0 à 1).
+    pub air: f32,
     /// Vol.
     pub flight: FlightState,
 }
@@ -135,6 +143,9 @@ impl Default for MachineState {
             used: 0.0,
             run: 0.0,
             health: [100; MAX_PARTS],
+            water: [0.0; MAX_CELLS],
+            breach: [0; MAX_CELLS],
+            air: 0.0,
             flight: FlightState::default(),
         }
     }
@@ -145,6 +156,7 @@ const HAS_CAR: u32 = 1;
 const HAS_MACHINE: u32 = 2;
 const HAS_FLIGHT: u32 = 4;
 const HAS_FINE: u32 = 8;
+const HAS_LAND: u32 = 16;
 
 impl MachineState {
     fn is_new(&self) -> bool {
@@ -175,6 +187,7 @@ impl MachineState {
             self.ballast,
             self.used,
             self.run,
+            self.air,
         ];
         let mut moving = 0u16;
         for (i, f) in floats.iter().enumerate() {
@@ -185,12 +198,25 @@ impl MachineState {
         for (i, h) in self.health.iter().enumerate() {
             worn |= u32::from(*h != 100) << i;
         }
+        let mut holed = 0u16;
+        for (i, (w, b)) in self.water.iter().zip(&self.breach).enumerate() {
+            holed |= u16::from(w.to_bits() != 0) << i | u16::from(*b != 0) << (i + 8);
+        }
+        // Dernier bit : le masque des coques suit.
+        moving |= u16::from(holed != 0) << 15;
         out.extend_from_slice(&moving.to_le_bytes());
         out.extend_from_slice(&worn.to_le_bytes());
+        if holed != 0 {
+            out.extend_from_slice(&holed.to_le_bytes());
+        }
         for f in floats.iter().filter(|f| f.to_bits() != 0) {
             out.extend_from_slice(&f.to_le_bytes());
         }
         out.extend(self.health.iter().filter(|h| **h != 100));
+        for w in self.water.iter().filter(|w| w.to_bits() != 0) {
+            out.extend_from_slice(&w.to_le_bytes());
+        }
+        out.extend(self.breach.iter().filter(|b| **b != 0));
     }
 
     /// Pièces lues, et ce qui reste du paquet.
@@ -198,7 +224,13 @@ impl MachineState {
         let (moving, rest) = bytes.split_first_chunk::<2>()?;
         let (worn, mut rest) = rest.split_first_chunk::<4>()?;
         let (moving, worn) = (u16::from_le_bytes(*moving), u32::from_le_bytes(*worn));
-        let mut f = [0.0f32; 10];
+        let mut holed = 0;
+        if moving & (1 << 15) != 0 {
+            let (mask, after) = rest.split_first_chunk::<2>()?;
+            holed = u16::from_le_bytes(*mask);
+            rest = after;
+        }
+        let mut f = [0.0f32; 11];
         for (i, v) in f.iter_mut().enumerate() {
             if moving & (1 << i) != 0 {
                 let (word, after) = rest.split_first_chunk::<4>()?;
@@ -214,6 +246,22 @@ impl MachineState {
                 rest = after;
             }
         }
+        let mut water = [0.0; MAX_CELLS];
+        for (i, w) in water.iter_mut().enumerate() {
+            if holed & (1 << i) != 0 {
+                let (word, after) = rest.split_first_chunk::<4>()?;
+                *w = f32::from_le_bytes(*word);
+                rest = after;
+            }
+        }
+        let mut breach = [0; MAX_CELLS];
+        for (i, b) in breach.iter_mut().enumerate() {
+            if holed & (1 << (i + 8)) != 0 {
+                let (value, after) = rest.split_first()?;
+                *b = *value;
+                rest = after;
+            }
+        }
         let state = Self {
             spin: Vec3::new(f[0], f[1], f[2]),
             trim: Vec3::new(f[3], f[4], f[5]),
@@ -222,6 +270,9 @@ impl MachineState {
             used: f[8],
             run: f[9],
             health,
+            water,
+            breach,
+            air: f[10],
             flight: FlightState::default(),
         };
         Some((state, rest))
@@ -273,6 +324,9 @@ pub struct VehicleState {
     /// Pièces d'un véhicule assemblé.
     #[serde(skip_serializing_if = "MachineState::is_new")]
     pub machine: MachineState,
+    /// Moto, remorques, chenilles, bras et train.
+    #[serde(skip_serializing_if = "LandState::is_new")]
+    pub land: LandState,
 }
 
 impl Default for VehicleState {
@@ -295,6 +349,7 @@ impl Default for VehicleState {
             car: CarState::default(),
             fine: Vec3::ZERO,
             machine: MachineState::default(),
+            land: LandState::default(),
         }
     }
 }
@@ -401,10 +456,12 @@ impl VehicleState {
         // Les autres véhicules n'envoient rien de plus que la partie commune.
         let (car, machine) = (!is_new(&self.car), !self.machine.parts_are_new());
         let flight = self.machine.flight != FlightState::default();
+        let land = !self.land.is_new();
         let follows = u32::from(car) * HAS_CAR
             + u32::from(machine) * HAS_MACHINE
             + u32::from(flight) * HAS_FLIGHT
-            + u32::from(far) * HAS_FINE;
+            + u32::from(far) * HAS_FINE
+            + u32::from(land) * HAS_LAND;
         for f in floats {
             out.extend_from_slice(&f.to_le_bytes());
         }
@@ -425,6 +482,9 @@ impl VehicleState {
         }
         if flight {
             self.machine.flight.encode(&mut out);
+        }
+        if land {
+            self.land.encode(&mut out);
         }
         out
     }
@@ -469,7 +529,14 @@ impl VehicleState {
             rest = after;
             machine.flight = FlightState::decode(flight);
         }
-        if !rest.is_empty() || follows > HAS_CAR + HAS_MACHINE + HAS_FLIGHT + HAS_FINE {
+        let land = if follows & HAS_LAND != 0 {
+            let (land, after) = LandState::decode(rest)?;
+            rest = after;
+            land
+        } else {
+            LandState::default()
+        };
+        if !rest.is_empty() || follows > HAS_CAR + HAS_MACHINE + HAS_FLIGHT + HAS_FINE + HAS_LAND {
             return None;
         }
         let f = |i: usize| read(bytes, i);
@@ -492,6 +559,7 @@ impl VehicleState {
             car,
             fine,
             machine,
+            land,
         })
     }
 }
@@ -548,6 +616,11 @@ mod tests {
             health: [7; MAX_PARTS],
             ..MachineState::default()
         };
+        // Et quatre remorques derrière la voiture.
+        for t in &mut m.land.tows {
+            t.turn = Vec3::ONE;
+            t.spin = Vec3::ONE;
+        }
         assert!(m.encode().len() <= se_net::CONTROL_STATE_MAX);
         // Loin du centre aussi, avec le reste de la position.
         let mut away = m;
@@ -560,12 +633,27 @@ mod tests {
         m.machine.trim = Vec3::ONE;
         m.machine.gas = 1.0;
         m.machine.ballast = 1.0;
+        m.machine.water = [0.5; MAX_CELLS];
+        m.machine.breach = [9; MAX_CELLS];
+        m.machine.air = 0.5;
+        m.land.wheels = [1.0; 2];
+        m.land.arm.links = [1.0; 4];
         assert!(m.encode().len() <= se_net::CONTROL_STATE_MAX);
         let mut away = m;
         away.set_exact(DVec3::new(100_000.001_25, 3.0, -99_999.123_4));
         assert!(away.encode().len() <= se_net::CONTROL_STATE_MAX);
         assert_eq!(VehicleState::decode(&away.encode()), Some(away));
         assert_eq!(VehicleState::decode(&m.encode()), Some(m));
+        // Un train de trente-deux véhicules, tous en mouvement et usés.
+        let mut train = s;
+        train.machine.health = [7; MAX_PARTS];
+        train.machine.run = 12.0;
+        train.land.rail.rail = 1;
+        for c in &mut train.land.rail.cars {
+            c.speed = -5;
+        }
+        assert!(train.encode().len() <= se_net::CONTROL_STATE_MAX);
+        assert_eq!(VehicleState::decode(&train.encode()), Some(train));
         let t = s.transform(&Transform3d::IDENTITY);
         assert!((t.quat().dot(s.rotation()).abs() - 1.0).abs() < 1e-5);
     }

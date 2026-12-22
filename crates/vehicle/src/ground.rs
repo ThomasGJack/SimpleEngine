@@ -14,6 +14,8 @@ use bevy_ecs::resource::Resource;
 use glam::{DVec3, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
+use crate::land::dig::Earth;
+use crate::land::rail::Rail;
 use crate::surface::Surface;
 
 /// Sol interrogé par la physique des véhicules (coordonnées monde, Y vers le haut).
@@ -66,6 +68,12 @@ pub trait Ground: Send + Sync {
         Vec3::ZERO
     }
 
+    /// Courant de l'eau en `p` (m/s, phase 168). Par défaut : eau immobile.
+    fn current(&self, p: Vec3) -> Vec3 {
+        let _ = p;
+        Vec3::ZERO
+    }
+
     /// Revêtement en (x, z). Par défaut : asphalte.
     fn surface(&self, x: f32, z: f32) -> Surface {
         let _ = (x, z);
@@ -76,6 +84,18 @@ pub trait Ground: Send + Sync {
     fn surface_from(&self, x: f32, z: f32, level: f32) -> Surface {
         let _ = level;
         self.surface(x, z)
+    }
+
+    /// Sol qu'un engin peut creuser au point `at`, posé sur le sol, et sa hauteur du moment.
+    /// Par défaut : aucun.
+    fn earth(&self, at: Vec3) -> Option<(&'static Earth, f32)> {
+        let _ = at;
+        None
+    }
+
+    /// Voies ferrées de la scène (phase 167). Par défaut : aucune.
+    fn rails(&self) -> &[Arc<Rail>] {
+        &[]
     }
 
     /// Écart de température de l'air (K) avec l'atmosphère standard, en `at` (phase 169).
@@ -117,12 +137,24 @@ impl Ground for AtLevel<'_> {
         self.ground.wind(p)
     }
 
+    fn current(&self, p: Vec3) -> Vec3 {
+        self.ground.current(p)
+    }
+
     fn push_out(&self, center: Vec2, radius: f32) -> Vec2 {
         self.ground.push_out_from(center, radius, self.level)
     }
 
     fn surface(&self, x: f32, z: f32) -> Surface {
         self.ground.surface_from(x, z, self.level)
+    }
+
+    fn rails(&self) -> &[Arc<Rail>] {
+        self.ground.rails()
+    }
+
+    fn earth(&self, at: Vec3) -> Option<(&'static Earth, f32)> {
+        self.ground.earth(at)
     }
 
     fn sweep(&self, from: Vec3, delta: Vec3, radius: f32) -> Option<(f32, Vec3)> {

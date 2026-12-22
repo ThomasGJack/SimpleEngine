@@ -17,9 +17,9 @@ use se_vehicle::seats::{plan_enter, plan_exit, vehicle_ids, vehicle_of};
 use se_vehicle::workshop::edit;
 use se_vehicle::workshop::{Place, edit::components_at};
 use se_vehicle::{
-    FLAG_CRASHED, FLAG_ENGINE_OFF, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, FLAG_STALL,
-    PRESETS, RealCarParams, Seated, Surface, VEHICLE_TYPE_EXTENSION, Vehicle, VehicleAi,
-    VehicleControls, VehicleKind, VehicleParams, VehicleState, VehicleType,
+    Built, FLAG_CRASHED, FLAG_ENGINE_OFF, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, FLAG_STALL,
+    Ground, PRESETS, RealCarParams, Seated, Surface, VEHICLE_TYPE_EXTENSION, Vehicle, VehicleAi,
+    VehicleControls, VehicleKind, VehicleParams, VehicleState, VehicleType, WorldGround,
 };
 use serde_json::{Map, Value, json};
 
@@ -160,14 +160,14 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "vehicle_status",
-            description: "État des véhicules (ou du seul `id`) : sorte, type, position, vitesse (m/s et km/h), cap (degrés), altitude, au sol / dans l'eau / accidenté / épuisé, gaz, endurance, allure, places (occupants, conducteur), commandes tenues, bot, aéronef (`instruments` : vitesse dans l'air et au sol, hauteur, montée, assiette, rotor, volets, train, givre, vitesse de décrochage, alertes), voiture réaliste (régime, rapport, températures des pneus et des freins, usure, dégâts, carburant, route mouillée), et la liste des paramètres modifiables. 100 véhicules au plus.",
+            description: "État des véhicules (ou du seul `id`) : sorte, type, position, vitesse (m/s et km/h), cap (degrés), altitude, au sol / dans l'eau / accidenté / épuisé, gaz, endurance, allure, places (occupants, conducteur), commandes tenues, bot, aéronef (`instruments` : vitesse dans l'air et au sol, hauteur, montée, assiette, rotor, volets, train, givre, vitesse de décrochage, alertes), moto (inclinaison, cabrage, chute), remorques (angles), bras, train, voiture réaliste (régime, rapport, températures des pneus et des freins, usure, dégâts, carburant, route mouillée), bateau ou sous-marin (`naval` : tirant d'eau, stabilité, gîte limite, profondeur et profondeur de rupture, eau et trou de chaque compartiment, ballasts, air comprimé), et la liste des paramètres modifiables. 100 véhicules au plus.",
             schema: object(json!({ "id": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Read,
         },
         ToolDef {
             name: "vehicle_bench",
             description: leak(format!(
-                "Banc d'essai, sans rien changer à la scène : `id` (véhicule de la scène), `type` (.sevehicle) ou `preset` ({}), réglages à essayer dans `params`. Véhicule fait de pièces (vehicle_design), toutes familles : accélération, freinage, virage, soufflerie, bassin ou vol stationnaire selon la famille, chaque mesure face à sa loi, et les courbes. Voiture réaliste, ou voiture en pièces avec une route précisée : mesure l'accélération, le freinage, le virage à fond et `stops` freinages de suite (10 par défaut, 20 au plus) à `speed_kmh` (100 par défaut) sur `surface` ({}), route mouillée `wet` et enneigée `snow` de 0 à 1. Le freinage et le virage sont comparés aux lois du mouvement (v²/2µg pour l'arrêt, µg moins le report de charge en virage). Changer un réglage, relancer, comparer : c'est ainsi qu'on règle une voiture.",
+                "Banc d'essai, sans rien changer à la scène : `id` (véhicule de la scène), `type` (.sevehicle) ou `preset` ({}), réglages à essayer dans `params`. Véhicule fait de pièces (vehicle_design), toutes familles : accélération, freinage, virage, soufflerie, bassin, vol stationnaire, inclinaison d'une moto, oscillation d'une remorque, arrêt d'un train, pivot d'une chenille ou levage d'un bras selon la famille, chaque mesure face à sa loi, et les courbes. Voiture réaliste, ou voiture en pièces avec une route précisée : mesure l'accélération, le freinage, le virage à fond et `stops` freinages de suite (10 par défaut, 20 au plus) à `speed_kmh` (100 par défaut) sur `surface` ({}), route mouillée `wet` et enneigée `snow` de 0 à 1. Le freinage et le virage sont comparés aux lois du mouvement (v²/2µg pour l'arrêt, µg moins le report de charge en virage). Changer un réglage, relancer, comparer : c'est ainsi qu'on règle une voiture.",
                 presets.join(", "),
                 Surface::ALL.map(Surface::name).join(", ")
             )),
@@ -189,6 +189,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         },
     ];
     defs.extend(crate::workshop::workshop_tool_defs());
+    defs.extend(crate::naval::naval_tool_defs());
     defs
 }
 
@@ -300,16 +301,19 @@ pub(crate) fn to_value<T: serde::Serialize>(v: &T) -> Result<Value, String> {
     serde_json::to_value(v).map_err(|e| e.to_string())
 }
 
-/// Nombres d'un objet arrondis au centième.
-fn rounded(mut value: Value) -> Value {
-    if let Some(fields) = value.as_object_mut() {
-        for v in fields.values_mut() {
-            if let Some(n) = v.as_f64() {
-                *v = json!((n * 100.0).round() / 100.0);
+/// Nombres arrondis au centième, partout dans `v`.
+pub(crate) fn rounded(mut v: Value) -> Value {
+    match &mut v {
+        Value::Number(n) => {
+            if let Some(f) = n.as_f64().filter(|_| n.is_f64()) {
+                v = json!((f * 100.0).round() / 100.0);
             }
         }
+        Value::Array(a) => a.iter_mut().for_each(|x| *x = rounded(x.take())),
+        Value::Object(o) => o.values_mut().for_each(|x| *x = rounded(x.take())),
+        _ => {}
     }
-    value
+    v
 }
 
 fn flag_names(flags: u8) -> Vec<&'static str> {
@@ -325,6 +329,48 @@ fn flag_names(flags: u8) -> Vec<&'static str> {
     .filter(|(f, _)| flags & f != 0)
     .map(|(_, n)| n)
     .collect()
+}
+
+/// Moto, remorques, bras et train.
+fn land_status(b: &Built, state: &VehicleState, value: &mut Value) {
+    let land = &b.land;
+    let degrees = |v: f32| round2(v.to_degrees());
+    if land.bike.is_some() {
+        value["lean_deg"] = json!(degrees(state.roll.abs()));
+        value["wheelie_deg"] = json!(degrees(state.pitch.max(0.0)));
+        value["fallen"] = json!(state.land.fallen);
+    }
+    if !land.trailers.is_empty() {
+        let tows = state.land.tows.iter().take(land.trailers.len());
+        value["trailers"] = tows
+            .map(|t| {
+                json!({
+                    "yaw_deg": degrees(t.turn.x),
+                    "pitch_deg": degrees(t.turn.y),
+                    "roll_deg": degrees(t.turn.z),
+                })
+            })
+            .collect();
+    }
+    if let Some(arm) = &land.arm {
+        let links = state.land.arm.links.iter().take(arm.links.len());
+        value["arm"] = json!({
+            "slew_deg": degrees(state.land.arm.slew),
+            "links_deg": links.map(|a| degrees(*a)).collect::<Vec<_>>(),
+            "payload_kg": round2(state.land.arm.payload),
+            "soil_kg": arm.digger.map(|_| state.land.arm.soil.round()),
+            "bucket_m3": arm.digger.map(|d| round2(d.capacity)),
+            "lift_limit_kg": round2(arm.lift_limit(&state.land.arm)),
+        });
+    }
+    if let Some(train) = &land.train {
+        value["train"] = json!({
+            "wagons": train.cars.len().saturating_sub(1),
+            "on_rail": state.land.rail.rail != 0,
+            "distance_m": round2(state.land.rail.at),
+            "overturned": state.land.rail.tipped != 0.0,
+        });
+    }
 }
 
 fn status_of(world: &mut World, id: EntityId) -> Result<Value, String> {
@@ -366,12 +412,17 @@ fn status_of(world: &mut World, id: EntityId) -> Result<Value, String> {
                 value["ballast_percent"] = json!((state.machine.ballast * 100.0).round());
                 value["energy_left_percent"] = json!(((1.0 - state.machine.used) * 100.0).round());
             }
-            let ground = se_vehicle::WorldGround::new(world, Some(entity));
+            let ground = WorldGround::new(world, Some(entity));
             if let Some(i) = se_vehicle::Instruments::read(b, &state, &ground) {
                 value["instruments"] = rounded(to_value(&i)?);
             }
+            let level = ground.water_level(state.position.x, state.position.z);
+            if let Some(n) = se_vehicle::naval::status(b, &state, level) {
+                value["naval"] = rounded(to_value(&n)?);
+            }
             value["mass_kg"] = json!(round2(b.masses.mass));
             value["parts"] = crate::workshop::parts_health(b, &state);
+            land_status(b, &state, &mut value);
         }
         VehicleParams::Horse(_) => {
             value["stamina"] = json!(round2(state.stamina));
@@ -500,7 +551,10 @@ impl ToolContext<'_> {
             altitude: Some(y),
             yaw,
         };
-        let (mut components, state) = components_at(&self.engine.world, &vehicle, &model, &place)?;
+        let (mut components, state, rails) =
+            components_at(&mut self.engine.world, &vehicle, &model, &place)?;
+        // Un train posé loin de toute voie apporte la sienne.
+        commands.extend(rails);
         if args.get("bot").and_then(Value::as_bool) == Some(true) {
             let half = args
                 .get("area")

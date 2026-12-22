@@ -53,6 +53,7 @@ mod nature;
 mod occlusion;
 mod panels;
 mod pipelines;
+mod planet;
 mod post;
 mod profile;
 mod raytrace;
@@ -120,8 +121,9 @@ pub use myriade::{
     cluster_index, depth_slice,
 };
 pub use nature::{
-    FoliageParams, GrassPatch, LiquidLook, MAX_TANK_LAYERS, NatureRenderer, Sky, TankLayer,
-    TankSurface, WaterSurface, sky_radiance_cpu, sun_transmittance,
+    FlowMesh, FlowVertex, FlowingSurface, FoliageParams, GrassPatch, LiquidLook, MAX_TANK_LAYERS,
+    NatureRenderer, PlanetBelow, Sky, TankLayer, TankSurface, WakeField, WakeTable, WakeTrail,
+    WaterSurface, fold_normal, sky_radiance_cpu, sun_transmittance,
 };
 pub(crate) use panels::PanelRenderer;
 pub use panels::{MAX_PANEL_SIZE, Panel3d, PanelId};

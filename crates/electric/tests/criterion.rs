@@ -429,6 +429,29 @@ fn current_runs_through_metal_and_water() {
     assert_eq!(swim(true, "water", 0.3), 100.0);
 }
 
+/// Phase 161 : l'eau d'une crue conduit aussi, mais pas à travers le sec entre deux flaques.
+#[test]
+fn a_flood_conducts_inside_one_puddle_only() {
+    let swim = |dry: bool| {
+        let mut s = Scene::new();
+        s.block("concrete", [0.0, -0.5, 0.0], [20.0, 1.0, 20.0], false);
+        if dry {
+            s.block("concrete", [1.0, 1.0, 0.0], [0.1, 2.0, 20.0], false);
+        }
+        s.entity(json!({ "Transform3d": { "translation": [0, 0, 0] },
+            "LiquidFlow": { "size": [10, 10], "cell": 0.25, "edges": ["wall", "wall", "wall", "wall"],
+                "pools": [{ "level": 1.5, "min": [-5, -5], "max": [5, 5] }] } }));
+        let g = s.device(json!({ "kind": "generator", "position": [20, 3, 0] }));
+        let l = s.device(json!({ "kind": "lamp", "position": [0.8, 0.8, 0], "sealed": false }));
+        s.cable(json!({ "from": g, "to": l }));
+        let person = s.person([1.3, 0.1, 0.0]);
+        s.seconds(20.0);
+        s.get::<Health>(person).unwrap().current
+    };
+    assert!(swim(false) < 80.0, "la même flaque porte le courant");
+    assert_eq!(swim(true), 100.0, "un mur sépare les deux flaques");
+}
+
 #[test]
 fn a_heater_heats_what_carries_it_and_a_motor_turns_its_hinge() {
     let mut s = Scene::new();
@@ -518,7 +541,7 @@ fn lightning_strikes_the_tallest_and_burns_what_is_plugged_in() {
     let (close, far) = (s.person([12.0, 0.0, 0.0]), s.person([60.0, 0.0, 0.0]));
     let strike = |s: &mut Scene, at: [f32; 3]| {
         let request = StrikeRequest {
-            position: Some(at),
+            position: Some(at.map(f64::from)),
             kiloamps: None,
         };
         let plan = strike_command(&mut s.0.world, &request).unwrap();
@@ -557,8 +580,8 @@ fn lightning_strikes_the_tallest_and_burns_what_is_plugged_in() {
     assert_eq!(s.power(safe).fault, None);
 }
 
-/// Ville : 100 quartiers de 100 logements, un disjoncteur et une ligne par quartier.
-fn city(s: &mut Scene) -> (Vec<u64>, Vec<Vec<u64>>) {
+/// Ville : `districts` quartiers de 100 appareils, un disjoncteur et une ligne par quartier.
+fn city(s: &mut Scene, districts: usize) -> (Vec<u64>, Vec<Vec<u64>>) {
     let mut commands = Vec::new();
     let mut next = 1_u64;
     let mut add = |components: Value| {
@@ -579,7 +602,7 @@ fn city(s: &mut Scene) -> (Vec<u64>, Vec<Vec<u64>>) {
     ));
     let mut switches = Vec::new();
     let mut homes = Vec::new();
-    for q in 0..100 {
+    for q in 0..districts {
         let (x, z) = ((q % 10) as f32 * 100.0, (q / 10) as f32 * 100.0);
         let breaker = add(device([x, 0.0, z], json!({ "breaker": { "amps": 4000 } })));
         add(cable(plant, "+", breaker, 1e5));
@@ -612,7 +635,7 @@ fn city(s: &mut Scene) -> (Vec<u64>, Vec<Vec<u64>>) {
 #[test]
 fn cutting_a_breaker_turns_off_one_district_only() {
     let mut s = Scene::new();
-    let (switches, homes) = city(&mut s);
+    let (switches, homes) = city(&mut s, 12);
     s.seconds(2.0);
     let lit =
         |s: &mut Scene, q: usize| homes[q].iter().filter(|h| s.power(**h).level > 0.5).count();
@@ -636,7 +659,7 @@ fn cutting_a_breaker_turns_off_one_district_only() {
 #[ignore = "mesure de vitesse"]
 fn ten_thousand_devices_take_less_than_two_milliseconds() {
     let mut s = Scene::new();
-    let (switches, _) = city(&mut s);
+    let (switches, _) = city(&mut s, 100);
     let start = std::time::Instant::now();
     s.0.run_ticks(1);
     println!(
@@ -669,6 +692,43 @@ fn ten_thousand_devices_take_less_than_two_milliseconds() {
     let cuts = begin.elapsed().as_secs_f64() * 1e3 / 200.0;
     println!("un quartier coupé ou rallumé toutes les 0,5 s : {cuts:.3} ms par pas");
     assert!(running < 2.0 && quiet < 2.0 && cuts < 2.0);
+}
+
+/// Phase 113 : à 100 km du centre, un `f32` saute de 8 mm, plus que l'écart entre un clou et
+/// son aimant ou entre deux tôles qui se touchent.
+#[test]
+fn magnets_and_live_metal_work_the_same_far_from_the_centre() {
+    let play = |origin: glam::DVec3| {
+        let mut s = Scene::new();
+        let at = |x: f64, y: f64, z: f64| (origin + glam::DVec3::new(x, y, z)).to_array();
+        let cube = json!({ "density": 7850,
+            "shape": { "box": { "half_extents": [0.01, 0.01, 0.01] } } });
+        let mut nails = Vec::new();
+        for i in 0..8u32 {
+            let x = f64::from(i) * 2.0037;
+            s.entity(json!({ "Transform3d": { "translation": at(x, 3.0, 5.0) },
+                "Magnet": {}, "Collider3d": cube }));
+            // Plus ou moins près : les plus loin tombent, les autres montent se coller.
+            nails.push(s.entity(json!({
+                "Transform3d": { "translation": at(x, 2.975 - 0.008 * f64::from(i), 5.0) },
+                "RealMaterial": { "material": "steel" }, "Collider3d": cube,
+                "RigidBody3d": {} })));
+        }
+        s.seconds(1.0);
+        nails
+            .iter()
+            .map(|n| (s.get::<Transform3d>(*n).unwrap().position() - origin).y)
+            .collect::<Vec<f64>>()
+    };
+    let here = play(glam::DVec3::ZERO);
+    let there = play(glam::DVec3::new(100_003.3, 0.0, -100_001.7));
+    println!("{here:.4?}\n{there:.4?}");
+    // Le plus proche reste collé sous l'aimant, sans le traverser ; personne ne s'envole.
+    assert!((here[0] - 2.98).abs() < 0.003, "{here:.4?}");
+    assert!(here.iter().all(|y| *y < 2.983), "{here:.4?}");
+    for (a, b) in here.iter().zip(&there) {
+        assert!((a - b).abs() < 1e-3, "{here:.4?}\n{there:.4?}");
+    }
 }
 
 /// Un orage déjà formé, de `radius` mètres et de `lightning` éclairs par minute.

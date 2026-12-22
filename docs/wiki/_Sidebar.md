@@ -15,6 +15,7 @@
 - [Jeu de voiture](Tutoriel-jeu-de-voiture)
 - [Atelier de véhicules](Atelier-de-vehicules)
 - [Voitures réalistes](Voitures-realistes)
+- [Vaisseaux spatiaux](Vaisseaux-spatiaux)
 - [Arène multijoueur](Tutoriel-arene-multijoueur)
 
 **Comprendre**
@@ -28,6 +29,7 @@
 - [Scripts Luau](Scripts-Luau) · [API](API-Luau)
 - [L'IA et le MCP](IA-et-MCP)
 - [Rendu 2D et 3D](Rendu-2D-et-3D)
+- [Eau et liquides](Eau-et-liquides)
 - [Saisons et nature](Saisons-et-nature)
 - [Réalité virtuelle](Realite-virtuelle)
 - [Un jeu accessible à tous](Accessibilite)

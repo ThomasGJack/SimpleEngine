@@ -29,6 +29,15 @@ impl SoftFemSystem {
             self.topology_version = sb.topology_version();
             self.rebuild_pattern(sb);
             self.direct = None;
+            self.kept.clear();
+        }
+        // SimpleEngine: a particle whose mass or pinning changed gives another operator.
+        if self.mass.len() != n
+            || sb.particles.iter().zip(&self.mass).any(|(p, m)| {
+                *m != if p.inv_mass == 0.0 { 0.0 } else { p.mass }
+            })
+        {
+            self.kept.clear();
         }
 
         self.mass.clear();
@@ -56,8 +65,15 @@ impl SoftFemSystem {
             sb.cell_model,
             SoftBodyCellModel::Corotational | SoftBodyCellModel::NeoHookean
         );
+        // SimpleEngine: the cells of the previous step, to know whether their material changed.
+        let mut old = core::mem::take(&mut self.old_cells);
+        core::mem::swap(&mut old, &mut self.cells);
+        if old.len() != sb.cells.len() || self.kept_zeta != zeta {
+            self.kept_zeta = zeta;
+            self.kept.clear();
+        }
         self.cells.clear();
-        for c in &sb.cells {
+        for (ci, c) in sb.cells.iter().enumerate() {
             // A degenerate cell, one with no material, or the `Volume` cell model (a volume
             // element instead, see `prepare_volume_cells`): no elastic element.
             let volume = if elastic && mu > 0.0 {
@@ -67,9 +83,25 @@ impl SoftFemSystem {
             };
             let (mu, lambda) = (mu * c.stiffness_scale, lambda * c.stiffness_scale);
             let coeffs = SoftElasticConstraint::coefficients(&c.inv_rest_matrix);
-            let inv_mass: [Real; MAX_CONSTRAINT_PARTICLES] =
-                core::array::from_fn(|k| sb.particles[c.vertices[k] as usize].inv_mass);
-            let beta = Self::rayleigh_coefficient(&coeffs, &inv_mass, mu, lambda, volume, zeta);
+            // SimpleEngine: the damping and the tangent go on from the previous step while the cell is the same.
+            let same = old.get(ci).filter(|o| {
+                !self.kept.is_empty()
+                    && o.mu == mu * volume
+                    && o.lambda == lambda * volume
+                    && o.inv_rest_matrix == c.inv_rest_matrix
+            });
+            let (beta, tangent, tangent_strain) = if let Some(o) = same {
+                (o.beta, o.tangent, o.tangent_strain)
+            } else {
+                self.kept.clear();
+                let inv_mass: [Real; MAX_CONSTRAINT_PARTICLES] =
+                    core::array::from_fn(|k| sb.particles[c.vertices[k] as usize].inv_mass);
+                (
+                    Self::rayleigh_coefficient(&coeffs, &inv_mass, mu, lambda, volume, zeta),
+                    Self::corotational_hessian(mu * volume, lambda * volume),
+                    StrainVector::repeat(Real::MAX),
+                )
+            };
             self.cells.push(FemCell {
                 vertices: c.vertices,
                 coeffs,
@@ -81,10 +113,11 @@ impl SoftFemSystem {
                 strain: StrainVector::zeros(),
                 inverted: false,
                 neo_hookean: sb.cell_model == SoftBodyCellModel::NeoHookean,
-                tangent: Self::corotational_hessian(mu * volume, lambda * volume),
-                tangent_strain: StrainVector::repeat(Real::MAX),
+                tangent,
+                tangent_strain,
             });
         }
+        self.old_cells = old;
 
         self.prepare_springs(sb);
         #[cfg(feature = "dim3")]

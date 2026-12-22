@@ -76,7 +76,9 @@ fn walk(r: &mut OffscreenRenderer, quality: Quality) -> Vec<String> {
         wave_height: 0.1,
         flow: Vec2::ZERO,
         depth: 2.0,
+        wakes: None,
         look: LiquidLook::painted(Vec3::new(0.1, 0.3, 0.4)),
+        flowing: None,
     }];
     let tanks = [TankSurface {
         base: Vec3::ZERO,
@@ -189,6 +191,8 @@ fn walk(r: &mut OffscreenRenderer, quality: Quality) -> Vec<String> {
                 ));
             }
         }
+        // Les pipelines que la première image n'a pas demandés se créent à côté.
+        r.renderer_3d().unwrap().finish_pipelines();
     }
     let p = r.renderer_3d().unwrap().profile();
     assert_eq!(p.pipeline_stutters as usize, late.len(), "{late:?}");

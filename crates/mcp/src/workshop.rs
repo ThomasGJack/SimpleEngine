@@ -1,11 +1,15 @@
 //! Atelier de véhicules par MCP (phase 166) : `vehicle_design` crée un véhicule d'une
 //! phrase, d'un exemple ou d'une liste de pièces ; `vehicle_catalog` montre pièces, réglages
 //! et exemples ; `vehicle_part` change une pièce ; `vehicle_repair` répare ;
-//! `vehicle_convert` traduit un ancien véhicule. Le banc est `vehicle_bench`.
+//! `vehicle_convert` traduit un ancien véhicule. Phase 167 : `vehicle_trailers` attelle,
+//! `vehicle_arm` bouge un bras hydraulique, `vehicle_rails` trace une voie ferrée. Le banc est
+//! `vehicle_bench`.
 
 use std::sync::Arc;
 
 use se_command::{Command, EntityId};
+use se_vehicle::land::trailer::{Tower, critical_speed};
+use se_vehicle::machine::Core;
 use se_vehicle::machine::bench::trial;
 use se_vehicle::seats::vehicle_of;
 use se_vehicle::workshop::{self, EXAMPLES, Part, PartKind, Wish, edit};
@@ -17,7 +21,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
 use crate::tools::{ToolDef, object};
-use crate::vehicle::{VEHICLE_TYPES_DIR, arg_between, arg_entity, leak, round2, to_value};
+use crate::vehicle::{VEHICLE_TYPES_DIR, arg_between, arg_entity, leak, round2, rounded, to_value};
 use crate::{Permission, ToolContent, ToolContext};
 
 /// Définitions des outils de l'atelier.
@@ -25,6 +29,7 @@ use crate::{Permission, ToolContent, ToolContext};
 pub fn workshop_tool_defs() -> Vec<ToolDef> {
     use Permission::{Read, Scenes};
     let examples = EXAMPLES.iter().map(|e| e.name).collect::<Vec<_>>();
+    let trailers = workshop::TRAILERS.iter().map(|t| t.0).collect::<Vec<_>>();
     let kinds = PartKind::ALL.map(PartKind::name);
     let vec3 =
         json!({ "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 });
@@ -32,8 +37,9 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
         ToolDef {
             name: "vehicle_design",
             description: leak(format!(
-                "Crée un véhicule fait de pièces et l'écrit dans vehicles/<name>.sevehicle avec son modèle 3D : le plus simple est `text`, une phrase (« une berline de 1 500 kg à traction », « un hélicoptère de 2 tonnes », « un planeur de 18 m », « une montgolfière », « un bateau de 8 m et 300 ch »). Sinon `example` ({}), `id` pour enregistrer un véhicule réglé dans la scène, ou `parts` seul avec `family` pour partir de rien. `parts` change l'exemple pièce par pièce : {{\"moteur\": {{\"power_kw\": 200}}, \"coffre\": {{\"kind\": \"load\", \"position\": [0, 0.3, 1.6], \"size\": [1, 0.4, 0.6], \"mass\": 80}}, \"aileron\": null}} (vehicle_catalog liste pièces et réglages). Repère : x à droite, y en haut, −z vers l'avant, mètres et kilogrammes. Masse, centre de gravité et inertie viennent des pièces et de leurs matériaux. `assist` de 1 (facile, défaut) à 0 (commandes directes). `wear` : vitesse d'usure (1 réelle, 0 jamais). `instruments: false` cache le tableau de bord d'un aéronef (vitesse, altitude, horizon, alertes), affiché par défaut à son pilote. `position` le pose aussi dans la scène (mêmes options que vehicle_spawn : yaw, bot, area). Renvoie le bilan des masses, les conseils et le banc d'essai. Écraser un véhicule existant demande `confirm: true`. Annulable.",
-                examples.join(", ")
+                "Crée un véhicule fait de pièces et l'écrit dans vehicles/<name>.sevehicle avec son modèle 3D : le plus simple est `text`, une phrase (« une berline de 1 500 kg à traction », « un hélicoptère de 2 tonnes », « un planeur de 18 m », « une montgolfière », « un bateau de 8 m et 300 ch », « un camion avec remorque », « un train »). Sinon `example` ({}), `id` pour enregistrer un véhicule réglé dans la scène, ou `parts` seul avec `family` pour partir de rien. `parts` change l'exemple pièce par pièce : {{\"moteur\": {{\"power_kw\": 200}}, \"coffre\": {{\"kind\": \"load\", \"position\": [0, 0.3, 1.6], \"size\": [1, 0.4, 0.6], \"mass\": 80}}, \"aileron\": null}} (vehicle_catalog liste pièces et réglages). Repère : x à droite, y en haut, −z vers l'avant, mètres et kilogrammes. Masse, centre de gravité et inertie viennent des pièces et de leurs matériaux. `trailers` attelle des remorques ({}) : [\"caravane\"] ou [{{\"example\": \"wagon\", \"count\": 10, \"parts\": {{\"chargement\": {{\"mass\": 20000}}}}}}]. Un train se pose sur la voie la plus proche ; sans voie à moins de 30 m, une voie en ovale est créée (vehicle_rails trace les autres). `assist` de 1 (facile, défaut) à 0 (commandes directes). `wear` : vitesse d'usure (1 réelle, 0 jamais). `instruments: false` cache le tableau de bord d'un aéronef (vitesse, altitude, horizon, alertes), affiché par défaut à son pilote. `position` le pose aussi dans la scène (mêmes options que vehicle_spawn : yaw, bot, area). Renvoie le bilan des masses (et la stabilité d'une coque), les conseils et le banc d'essai. Écraser un véhicule existant demande `confirm: true`. Annulable.",
+                examples.join(", "),
+                trailers.join(", ")
             )),
             schema: object(
                 json!({
@@ -43,6 +49,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
                     "example": { "type": "string", "enum": examples },
                     "family": { "type": "string", "enum": VehicleKind::ALL.map(VehicleKind::name) },
                     "parts": { "type": "object" },
+                    "trailers": { "type": "array" },
                     "assist": { "type": "number", "minimum": 0, "maximum": 1 },
                     "wear": { "type": "number", "minimum": 0 },
                     "instruments": { "type": "boolean" },
@@ -111,15 +118,95 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
             ),
             permission: Scenes,
         },
+        ToolDef {
+            name: "vehicle_trailers",
+            description: leak(format!(
+                "Attelle au véhicule `id` les remorques ou wagons de `trailers`, à la place de ceux qu'il a, même pendant la partie : noms ({}) ou objets {{\"example\": \"caravane\", \"count\": 1, \"parts\": {{\"chargement\": {{\"position\": [0, 0.2, 1.5], \"mass\": 300}}}}}}. Sans `example`, `parts` change la remorque déjà à ce rang ; `null` la laisse telle quelle ; une liste vide dételle. 4 remorques ou 31 wagons au plus. Renvoie les masses, le poids sur l'attelage (5 à 15 % : stable ; moins : elle oscille) et la vitesse où elle se met à osciller. Annulable.",
+                trailers.join(", ")
+            )),
+            schema: object(
+                json!({
+                    "id": { "type": "integer", "minimum": 1 },
+                    "trailers": { "type": "array" }
+                }),
+                &["id", "trailers"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "vehicle_arm",
+            description: "Bras hydraulique et tourelle du véhicule `id` (pelleteuse, chargeuse, bulldozer, ou toute pièce « arm » et « turret ») : `angles` en degrés par nom de pièce ({\"flèche\": 15, \"tourelle\": 90}, 0 = pose du plan), `payload` = charge au bout (kg). Le poids agit là où il est : trop loin ou trop lourd, l'engin bascule. Renvoie le bout du bras et la charge que les vérins lèvent encore. En conduite : frein à main serré, avancer et diriger bougent flèche et tourelle, gaz + et - le balancier, pivoter le godet. Annulable.",
+            schema: object(
+                json!({
+                    "id": { "type": "integer", "minimum": 1 },
+                    "angles": { "type": "object", "additionalProperties": { "type": "number" } },
+                    "payload": { "type": "number", "minimum": 0 }
+                }),
+                &["id"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "vehicle_rails",
+            description: "Trace une voie ferrée courbe et lisse par `points` : [x, z] posés sur le terrain (bosses adoucies, ballast compris) ou [x, y, z] avec y = dessus du rail. `closed: true` boucle la voie. Un bout posé à moins de 6 m d'une autre voie s'y raccorde par un aiguillage ; `siding_of` = id d'une voie trace seul un évitement le long d'elle (`position` [x, z] du départ, `length`, `right`). `switches` liste les aiguillages, que vehicle_switch manœuvre ; `gauge` = écartement (1,435 m par défaut) ; `id` retrace une voie existante. Rails, traverses et ballast sont dessinés seuls. Renvoie la longueur, le plus petit rayon et la vitesse où un train y basculerait. vehicle_design avec `example: \"train\"` y pose un train ; delete_entity la retire. Annulable.",
+            schema: object(
+                json!({
+                    "points": {
+                        "type": "array",
+                        "minItems": 2,
+                        "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 3 }
+                    },
+                    "closed": { "type": "boolean" },
+                    "gauge": { "type": "number", "minimum": 0.3, "maximum": 3 },
+                    "name": { "type": "string" },
+                    "id": { "type": "integer", "minimum": 1 },
+                    "siding_of": { "type": "integer", "minimum": 1 },
+                    "position": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                    "length": { "type": "number", "minimum": 260 },
+                    "right": { "type": "boolean" }
+                }),
+                &[],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "vehicle_switch",
+            description: "Manœuvre les aiguillages qui mènent à la voie `id` : `open: true` envoie les trains vers elle, `false` tout droit ; sans `open`, ils basculent. Un conducteur choisit aussi son côté en braquant à gauche ou à droite à l'approche. Renvoie tous les aiguillages de la scène. Annulable.",
+            schema: object(
+                json!({
+                    "id": { "type": "integer", "minimum": 1 },
+                    "open": { "type": "boolean" }
+                }),
+                &["id"],
+            ),
+            permission: Scenes,
+        },
     ]
 }
 
+/// Aiguillages de la scène.
+fn switches_of(world: &mut bevy_ecs::world::World) -> Vec<Value> {
+    edit::switches(world)
+        .iter()
+        .map(|s| {
+            json!({
+                "branch": s.branch.0,
+                "main": s.main.0,
+                "position": s.position.map(round2),
+                "side": s.side,
+                "open": s.open,
+            })
+        })
+        .collect()
+}
+
 /// Arguments qui décrivent le véhicule voulu.
-const WISH: [&str; 8] = [
+const WISH: [&str; 9] = [
     "text",
     "example",
     "family",
     "parts",
+    "trailers",
     "assist",
     "wear",
     "instruments",
@@ -142,14 +229,50 @@ pub(crate) fn parts_health(b: &Built, state: &VehicleState) -> Value {
 
 fn masses(b: &Built) -> Value {
     let m = &b.masses;
-    json!({
+    let mut value = json!({
         "mass_kg": round2(m.mass),
         "fuel_kg": round2(m.fuel),
         "center_of_gravity": round3(m.center),
         "inertia_kg_m2": m.inertia.to_array().map(round2),
         "size_m": round3(b.size),
         "top_speed_kmh": round2(b.top_speed() * 3.6),
-    })
+    });
+    if let Some(s) = se_vehicle::naval::stability(b) {
+        value["stability"] = rounded(json!(s));
+    }
+    value
+}
+
+/// Remorques et wagons d'un véhicule, avec ce qui décide de leur stabilité.
+fn trailers_of(b: &Built) -> Value {
+    let sway = match &b.core {
+        Core::Car(p) => b.land.trailers.first().and_then(|t| {
+            critical_speed(&Tower::of_car(p, b.land.hook), t, 70.0).map(|v| round2(v * 3.6))
+        }),
+        Core::Machine(_) => None,
+    };
+    let wagons = b.land.train.as_ref().map_or(&[][..], |t| &t.cars);
+    if let Some(train) = b.land.train.as_ref().filter(|_| wagons.len() > 1) {
+        return json!({
+            "wagons": wagons.len() - 1,
+            "mass_kg": round2(train.mass()),
+            "length_m": round2(train.length()),
+            "stop_from_80_kmh_m": round2(train.stopping_distance(80.0 / 3.6)),
+        });
+    }
+    b.land
+        .trailers
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            json!({
+                "rank": i + 1,
+                "mass_kg": round2(t.mass),
+                "weight_on_hitch_percent": round2(t.nose_weight() * 100.0),
+                "sway_speed_kmh": if i == 0 { sway } else { None },
+            })
+        })
+        .collect()
 }
 
 /// Résultat du banc d'un véhicule fait de pièces.
@@ -219,6 +342,12 @@ impl ToolContext<'_> {
             "vehicle_part" => self.vehicle_part(client, args),
             "vehicle_repair" => self.vehicle_repair(client, args),
             "vehicle_convert" => self.vehicle_convert(client, args),
+            "vehicle_leak" => self.vehicle_leak(client, args),
+            "vehicle_sonar" => self.vehicle_sonar(args),
+            "vehicle_trailers" => self.vehicle_trailers(client, args),
+            "vehicle_arm" => self.vehicle_arm(client, args),
+            "vehicle_rails" => self.vehicle_rails(client, args),
+            "vehicle_switch" => self.vehicle_switch(client, args),
             _ => return None,
         })
     }
@@ -266,6 +395,9 @@ impl ToolContext<'_> {
             let (built, _) = edit::built_of(&mut self.engine.world, id)?;
             let mut base =
                 Map::from_iter([("parts".to_owned(), wish.parts.clone().unwrap_or(json!({})))]);
+            if let Some(trailers) = &wish.trailers {
+                base.insert("trailers".to_owned(), trailers.clone());
+            }
             if let Some(color) = &wish.color {
                 base.insert("color".to_owned(), json!(color));
             }
@@ -297,6 +429,7 @@ impl ToolContext<'_> {
             "understood": understood,
             "masses": masses(&built),
             "advice": built.warnings,
+            "trailers": trailers_of(&built),
             "bench": bench.lines(),
             "bench_passed": bench.passed(),
             "parts": built.design.parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
@@ -359,6 +492,7 @@ impl ToolContext<'_> {
                 "masses": masses(b),
                 "advice": b.warnings,
                 "parts": to_value(&b.design.parts)?,
+                "trailers": to_value(&b.design.trailers)?,
                 "state": parts_health(b, &state),
             });
             return Ok((
@@ -376,6 +510,7 @@ impl ToolContext<'_> {
             .map(catalog_of)
             .collect();
         let value = json!({
+            "trailers": workshop::TRAILERS.iter().map(|(name, help)| json!({ "name": name, "help": help })).collect::<Vec<_>>(),
             "examples": EXAMPLES.iter().map(|e| json!({
                 "name": e.name, "family": e.family.name(), "help": e.help,
             })).collect::<Vec<_>>(),
@@ -436,6 +571,109 @@ impl ToolContext<'_> {
             built.masses.mass
         );
         Ok((vec![json_text(&value)], summary))
+    }
+
+    fn vehicle_trailers(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let id = arg_entity(args, "id")?;
+        let list = args
+            .get("trailers")
+            .filter(|v| v.is_array())
+            .ok_or("argument « trailers » : liste attendue, ex. [\"caravane\"] ; [] dételle")?;
+        let (command, built) = edit::trailers_command(&mut self.engine.world, id, list)?;
+        let mut value = self.refit(client, "vehicle_trailers", id, command, &built)?;
+        value["trailers"] = trailers_of(&built);
+        let count: usize = built
+            .design
+            .trailers
+            .iter()
+            .map(|t| usize::from(t.count))
+            .sum();
+        let summary = format!("véhicule {id} : {count} remorque(s) ou wagon(s) attelé(s)");
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn vehicle_arm(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let id = arg_entity(args, "id")?;
+        let empty = Map::new();
+        let angles = match args.get("angles") {
+            None => &empty,
+            Some(v) => v.as_object().ok_or(
+                "argument « angles » : objet {\"nom de pièce\": degrés} attendu, ex. {\"flèche\": 15}",
+            )?,
+        };
+        let payload = args
+            .contains_key("payload")
+            .then(|| arg_between(args, "payload", 0.0, 0.0..=1e6))
+            .transpose()?;
+        let (command, report) = edit::arm_command(&mut self.engine.world, id, angles, payload)?;
+        let out = self.execute(client, "vehicle_arm", command)?;
+        let value = json!({
+            "id": id.0,
+            "tip": report.tip.map(round2),
+            "payload_kg": round2(report.payload),
+            "lift_limit_kg": round2(report.lift_limit),
+            "summary": out["summary"],
+        });
+        let summary = format!(
+            "bras du véhicule {id} : {:.0} kg portés, {:.0} kg au plus dans cette pose",
+            report.payload, report.lift_limit
+        );
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn vehicle_rails(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let mut wish = args.clone();
+        let id = wish
+            .remove("id")
+            .is_some()
+            .then(|| arg_entity(args, "id"))
+            .transpose()?;
+        let wish: edit::RailWish =
+            serde_json::from_value(Value::Object(wish)).map_err(|e| e.to_string())?;
+        let (command, id, rail) = edit::rails_command(&mut self.engine.world, id, &wish)?;
+        let out = self.execute(client, "vehicle_rails", command)?;
+        let steps = (rail.length / 5.0).ceil().max(1.0);
+        let tight = (0..steps as u32)
+            .map(|i| rail.curvature(rail.length * i as f32 / steps).abs())
+            .fold(1e-5, f32::max);
+        // Basculement : v² ÷ R × hauteur du centre de gravité = g × demi-voie.
+        let limit = (se_vehicle::GRAVITY * 0.5 * rail.gauge / 1.6 / tight).sqrt() * 3.6;
+        let value = json!({
+            "id": id.0,
+            "length_m": round2(rail.length),
+            "closed": rail.closed,
+            "gauge_m": round2(rail.gauge),
+            "smallest_radius_m": (tight > 2e-5).then(|| round2(1.0 / tight)),
+            "overturn_speed_kmh": (tight > 2e-5).then(|| limit.round()),
+            "switches": switches_of(&mut self.engine.world),
+            "summary": out["summary"],
+        });
+        let summary = format!("voie ferrée {id} : {:.0} m", rail.length);
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn vehicle_switch(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let id = arg_entity(args, "id")?;
+        let open = match args.get("open") {
+            None => None,
+            Some(v) => Some(
+                v.as_bool()
+                    .ok_or("argument « open » : true ou false attendu")?,
+            ),
+        };
+        let (command, open) = edit::switch_command(&mut self.engine.world, id, open)?;
+        let out = self.execute(client, "vehicle_switch", command)?;
+        let value = json!({
+            "id": id.0,
+            "open": open,
+            "switches": switches_of(&mut self.engine.world),
+            "summary": out["summary"],
+        });
+        let to = if open { "vers elle" } else { "tout droit" };
+        Ok((
+            vec![json_text(&value)],
+            format!("aiguillages de la voie {id} : {to}"),
+        ))
     }
 
     fn vehicle_repair(&mut self, client: &str, args: &Map<String, Value>) -> Out {
