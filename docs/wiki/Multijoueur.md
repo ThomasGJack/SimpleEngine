@@ -8,6 +8,20 @@ SimpleEngine est conçu pour les jeux en ligne **massifs à rythme lent** : jusq
 - **Client** : il affiche, **prédit** le déplacement du joueur local (pas de latence ressentie) et **interpole** les autres. Pas de rollback.
 - **Transport** : UDP via `renet2`.
 
+## Des personnages solides
+
+Les joueurs ne traversent ni les murs, ni le terrain, ni les véhicules. Le serveur décide, et le client applique la même règle pour répondre sans attendre. Tout marche sans réglage ; la section `[character]` du `.seserver` change la taille ou le saut :
+
+```toml
+[character]
+height = 1.8        # taille debout (m)
+step_height = 0.35  # marche franchie sans sauter (m)
+max_slope = 50      # pente la plus raide (degrés)
+jump_height = 1.0   # hauteur d'un saut (m)
+```
+
+Dans un jeu 2D, `view = "side"` donne un jeu de plateforme et `view = "top_down"` une vue de dessus.
+
 ## Économiser la bande passante
 
 - **Zones d'intérêt** (AOI) par grille de ~50 m : chaque joueur ne reçoit que les cellules voisines.

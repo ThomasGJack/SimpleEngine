@@ -1,6 +1,7 @@
 //! Contrôleur de personnage dans le monde physique 3D (voir [`crate::character`]).
 
 use bevy_ecs::entity::Entity;
+use bevy_ecs::world::World;
 use glam::{Quat, Vec3};
 use rapier3d::parry::query::{ShapeCastOptions, contact};
 use rapier3d::prelude as rp;
@@ -10,7 +11,7 @@ use crate::character::{
     Touch, free_place, step,
 };
 use crate::layers::{CollisionLayer, CollisionMask, layer_of};
-use crate::physics3d::{Physics3d, from_v, pose_of, v};
+use crate::physics3d::{Physics3d, RigidBody3d, from_v, pose_of, v};
 use crate::query3d::owner;
 
 /// Couches qui arrêtent un personnage : ni les autres personnages (deux joueurs se croisent
@@ -162,6 +163,19 @@ impl Physics3d {
                 // Au centre de masse : un appui ne fait pas basculer une caisse.
                 body.apply_impulse(v(dir * impulse), true);
             }
+        }
+    }
+
+    /// Écrit dans l'ECS la vitesse donnée par une poussée faite entre deux ticks (joueur du
+    /// réseau, balle) : une partie enregistrée la rejoue comme tout changement extérieur.
+    pub fn publish_velocity(&self, world: &mut World, entity: Entity) {
+        if let Some(from) = self
+            .body_of(entity)
+            .and_then(|h| self.rapier().bodies.get(h))
+            && let Some(mut body) = world.get_mut::<RigidBody3d>(entity)
+        {
+            body.velocity = from_v(from.linvel());
+            body.angular_velocity = from_v(from.angvel());
         }
     }
 

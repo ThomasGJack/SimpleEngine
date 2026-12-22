@@ -1,0 +1,29 @@
+# Carte des zones d'un cluster SimpleEngine (phase 34).
+# `cargo run -p server -- --cluster assets/net/monde.secluster --bots 300`
+version = 1
+# Hystérésis (m) : une entité ne change de zone qu'à 4 m au-delà de la frontière.
+handoff_margin = 4.0
+# Les entités à moins de 60 m d'une zone y sont répliquées en fantômes.
+ghost_margin = 60.0
+
+[[zones]]
+name = "ouest"
+min = [-450.0, -300.0]
+max = [-150.0, 300.0]
+addr = "127.0.0.1:5101"
+
+[[zones]]
+name = "centre"
+min = [-150.0, -300.0]
+max = [150.0, 300.0]
+addr = "127.0.0.1:5102"
+
+[[zones]]
+name = "est"
+min = [150.0, -300.0]
+max = [450.0, 300.0]
+addr = "127.0.0.1:5103"
+
+[instances]
+max = 16
+idle_close_secs = 30.0

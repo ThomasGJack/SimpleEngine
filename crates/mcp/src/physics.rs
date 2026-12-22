@@ -4,13 +4,19 @@
 //! - `physics_raycast` : premier objet touché par un rayon.
 //! - `physics_sweep` : premier contact d'une forme déplacée d'un point à un autre.
 //! - `physics_world` : ce que contient le monde physique, et ce qui y manque.
+//! - `physics_reference` (phase 150) : le moteur comparé aux formules, avec les vraies
+//!   matières de la bibliothèque.
 
 use bevy_ecs::world::Mut;
 use glam::{Quat, Vec3};
+use se_command::MatterLibrary;
 use se_command::{EntityId, entity_by_id};
 use se_ecs::Name;
+use se_matter::Surface;
+use se_physics::reference::{self, ReferenceMatter, SCENES};
 use se_physics::{
-    ColliderShape3d, CollisionLayer, CollisionMask, Physics3d, QueryFilter3d, RayQuery3d,
+    ColliderShape3d, CollisionLayer, CollisionMask, Physics3d, Physics3dConfig, QueryFilter3d,
+    RayQuery3d,
 };
 use serde_json::{Map, Value, json};
 
@@ -70,6 +76,22 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             name: "physics_world",
             description: "État du monde physique 3D commun : nombre de corps (dont éveillés), morceaux de décor fixe (terrain, ville), sous-pas par tick, temps de calcul, entités ignorées avec la raison et fichiers de terrain illisibles.",
             schema: object(json!({}), &[]),
+            permission: Permission::Read,
+        },
+        ToolDef {
+            name: "physics_reference",
+            description: "Banc de physique de référence : simule des scènes dont le résultat est connu par la formule (chute, pendule, rebond, plan incliné, choc, pile de 10 caisses pendant 60 s, corps articulé) avec le moteur et les réglages du projet, puis compare. `object` et `support` sont deux matériaux de la bibliothèque (voir matter_list) : densité, frottement et rebond réels du couple, chêne sur chêne par défaut. Renvoie chaque mesure (énergie, quantité de mouvement, pénétration, tremblement, angle de glissement…), la valeur juste, l'écart et la marge. Dure quelques secondes et ne touche pas à la scène. Sert à vérifier que des réglages physiques restent justes.",
+            schema: object(
+                json!({
+                    "scene": { "type": "string",
+                        "enum": std::iter::once("all").chain(SCENES).collect::<Vec<_>>(),
+                        "description": "Une scène, ou `all` (par défaut)" },
+                    "object": { "type": "string", "description": "Matériau de l'objet : « chêne », « acier », id…" },
+                    "support": { "type": "string", "description": "Matériau du sol ou de la pente ; celui de l'objet par défaut" },
+                    "surface": { "type": "string", "enum": ["dry", "wet", "lubricated"] }
+                }),
+                &[],
+            ),
             permission: Permission::Read,
         },
     ]
@@ -239,11 +261,52 @@ impl ToolContext<'_> {
         Ok((vec![json_text(&value)], summary))
     }
 
+    fn physics_reference(&mut self, args: &Map<String, Value>) -> Out {
+        let text = |key: &str| args.get(key).and_then(Value::as_str);
+        MatterLibrary::load(&mut self.engine.world, self.assets_root).map_err(|e| e.to_string())?;
+        let library = MatterLibrary::of(&self.engine.world).map_err(|e| e.to_string())?;
+        let object = text("object").unwrap_or("chêne");
+        let find = |name: &str| library.material(name).map_err(|e| e.to_string());
+        let (object, support) = (find(object)?, find(text("support").unwrap_or(object))?);
+        let surface = match text("surface") {
+            None => Surface::Dry,
+            Some(name) => Surface::parse(name).ok_or_else(|| {
+                format!("« surface » : « {name} » inconnu ; possibles : dry, wet, lubricated")
+            })?,
+        };
+        let contact = library.contact(object, support, surface);
+        let density = library.physics(object, surface == Surface::Wet).density;
+        #[allow(clippy::cast_possible_truncation)]
+        let matter = ReferenceMatter {
+            density: density.value as f32,
+            friction: contact.static_friction.value as f32,
+            restitution: contact.restitution.value as f32,
+        };
+        let config = self.engine.world.get_resource::<Physics3dConfig>();
+        let config = config.copied().unwrap_or_default();
+        let measures = reference::run(text("scene").unwrap_or("all"), &matter, &config)?;
+        let good = measures.iter().filter(|m| m.ok).count();
+        let summary = format!(
+            "{} sur {} : {good} mesures justes sur {}",
+            object.name_fr,
+            support.name_fr,
+            measures.len()
+        );
+        let value = json!({
+            "object": object.id, "support": support.id,
+            "density": density, "friction": contact.static_friction,
+            "restitution": contact.restitution,
+            "ok": good == measures.len(), "measures": measures,
+        });
+        Ok((vec![json_text(&value)], summary))
+    }
+
     pub(crate) fn call_physics(&mut self, tool: &str, args: &Map<String, Value>) -> Option<Out> {
         Some(match tool {
             "physics_raycast" => self.physics_raycast(args),
             "physics_sweep" => self.physics_sweep(args),
             "physics_world" => self.physics_world(),
+            "physics_reference" => self.physics_reference(args),
             _ => return None,
         })
     }

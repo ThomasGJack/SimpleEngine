@@ -65,7 +65,7 @@ pub fn lod_paths(root: &Path, model: &str) -> Vec<String> {
     if let Some(stem) = model.strip_suffix("_lod0.glb") {
         for level in 1..3 {
             let path = format!("{stem}_lod{level}.glb");
-            if root.join(&path).is_file() {
+            if se_core::asset_path(root, &path).is_file() {
                 paths.push(path);
             } else {
                 break;
@@ -164,7 +164,7 @@ impl CrowdView {
             return entry.clone();
         }
         let root = self.asset_root.clone();
-        let load = |path: &str| ModelData::from_glb_file(root.join(path));
+        let load = |path: &str| ModelData::from_glb_file(se_core::asset_path(&root, path));
         let result = (|| -> Result<CrowdEntry, String> {
             let full = load(model).map_err(|e| e.to_string())?;
             if !full.is_skinned() {

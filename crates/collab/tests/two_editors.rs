@@ -238,3 +238,88 @@ fn three_editors_converge_on_the_same_scene() {
             .any(|e| matches!(e, CollabEvent::PeerLeft(p) if p.name == "Claude"))
     );
 }
+
+/// Un hôte (entités 1 à 3) et une invitée, Alice, déjà synchronisés.
+fn host_and_alice() -> (Editor, Editor) {
+    let session = CollabSession::host("127.0.0.1:0", "secret", "Thomas", PeerKind::Human).unwrap();
+    let addr = session.addr().to_string();
+    let mut host = Editor {
+        engine: Engine::new(20.0).unwrap(),
+        history: CommandHistory::default(),
+        session,
+        events: Vec::new(),
+    };
+    for i in 0..3 {
+        host.exec(create(&format!("arbre{i}"), f64::from(i)));
+    }
+    let session = std::thread::scope(|s| {
+        let h = s.spawn(|| CollabSession::join(&addr, "secret", "Alice", PeerKind::Human));
+        while !h.is_finished() {
+            host.pump();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        h.join().unwrap().unwrap()
+    });
+    let mut alice = Editor {
+        engine: Engine::new(20.0).unwrap(),
+        history: CommandHistory::default(),
+        session,
+        events: Vec::new(),
+    };
+    settle(&mut [&mut host, &mut alice]);
+    assert_eq!(alice.snapshot(), host.snapshot());
+    // Active l'enregistrement des commandes locales.
+    alice.edit(|_, _| {});
+    host.events.clear();
+    alice.events.clear();
+    (host, alice)
+}
+
+/// Traite les messages d'un seul éditeur jusqu'à voir l'évènement attendu.
+fn pump_until(editor: &mut Editor, what: &str, seen: impl Fn(&CollabEvent) -> bool) {
+    let end = Instant::now() + Duration::from_secs(10);
+    while !editor.events.iter().any(&seen) {
+        assert!(Instant::now() < end, "{what} : {:?}", editor.events);
+        editor.pump();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// Une création partie juste avant de recevoir un refus de l'hôte n'est pas perdue, même si
+/// l'invitée continue de modifier la scène avant que l'hôte ne la relaie.
+#[test]
+fn a_refusal_does_not_lose_commands_still_in_flight() {
+    let (mut host, mut alice) = host_and_alice();
+    host.exec(Command::DeleteEntity { id: EntityId(2) });
+    alice.exec(set_x(EntityId(2), 42.0));
+    pump_until(&mut host, "refus chez l'hôte", |e| {
+        matches!(e, CollabEvent::Rejected { .. })
+    });
+    let in_flight = alice.exec(create("en route", 8.0)).unwrap();
+    pump_until(&mut alice, "scène de l'hôte reçue", |e| {
+        matches!(e, CollabEvent::Resynced { .. })
+    });
+    alice.exec(create("ensuite", 9.0)).unwrap();
+    settle(&mut [&mut host, &mut alice]);
+
+    let reference = host.snapshot();
+    assert!(reference.contains("en route") && reference.contains("ensuite"));
+    assert_eq!(alice.snapshot(), reference, "création {in_flight:?} perdue");
+}
+
+/// Rejouer une de nos commandes dans l'ordre de l'hôte ne doit pas effacer la suivante.
+#[test]
+fn replaying_an_own_command_keeps_the_later_one() {
+    let (mut host, mut alice) = host_and_alice();
+    alice.exec(set_x(EntityId(1), 10.0));
+    host.exec(set_x(EntityId(1), 50.0));
+    pump_until(&mut alice, "commande de l'hôte reçue", |e| {
+        matches!(e, CollabEvent::Applied { origin: 0, .. })
+    });
+    alice.exec(set_x(EntityId(1), 20.0));
+    settle(&mut [&mut host, &mut alice]);
+
+    let reference = host.snapshot();
+    assert!(reference.contains("[20.0,0.0]"), "{reference}");
+    assert_eq!(alice.snapshot(), reference);
+}

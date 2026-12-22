@@ -1,4 +1,5 @@
 //! Phase 114 : les fichiers de terrain deviennent un sol solide du monde physique commun.
+#![allow(clippy::unwrap_used)]
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;

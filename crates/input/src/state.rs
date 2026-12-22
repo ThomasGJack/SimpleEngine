@@ -1,53 +1,88 @@
 use std::collections::{HashMap, HashSet};
 
 use gilrs::{Axis, Button};
-use winit::event::{ElementState, KeyEvent};
+use winit::event::{ElementState, KeyEvent, MouseScrollDelta};
 use winit::keyboard::PhysicalKey;
 
-use crate::{Binding, InputMap, PhysicalInput};
+use crate::{Binding, InputMap, MouseButton, PhysicalInput};
 
 /// Zone morte des sticks : en dessous, l'axe vaut 0.
 pub const DEFAULT_DEADZONE: f32 = 0.25;
 /// Au-delà de cette valeur, une action est « enfoncée ».
 const PRESS_THRESHOLD: f32 = 0.5;
+/// Un axe doit dépasser cette valeur pour être choisi comme nouvelle liaison.
+const CAPTURE_THRESHOLD: f32 = 0.7;
+/// Points de défilement (pavé tactile) qui valent un cran de molette.
+const PIXELS_PER_NOTCH: f32 = 40.0;
 
 /// Dernier type de périphérique utilisé (pour afficher les bonnes icônes d'aide).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum InputDevice {
-    /// Clavier.
+    /// Clavier et souris.
     #[default]
     Keyboard,
     /// Manette.
     Gamepad,
 }
 
-/// État des entrées physiques et des actions. Alimenter avec les événements, puis appeler
-/// [`InputState::update`] une fois par image (ou par tick) avant de lire les actions.
+/// Écoute de la prochaine entrée (le joueur choisit une touche).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Capture {
+    /// Entrée choisie.
+    Chosen(Binding),
+    /// Abandon (touche Échap).
+    Cancelled,
+}
+
+/// État des entrées physiques et des actions d'un joueur. Alimenter avec les événements, puis
+/// appeler [`InputState::advance`] (ou [`InputState::update`]) une fois par image avant de lire
+/// les actions.
 #[derive(Debug, Clone)]
 pub struct InputState {
     map: InputMap,
+    context: Option<String>,
     held: HashSet<PhysicalInput>,
+    /// Entrées appuyées puis relâchées avant la mise à jour : elles comptent une fois.
+    tapped: HashSet<PhysicalInput>,
+    /// Entrées tenues au changement de contexte : muettes jusqu'à ce qu'on les relâche.
+    muted: HashSet<PhysicalInput>,
     axes: HashMap<Axis, f32>,
+    /// Mouvement de la souris depuis la dernière mise à jour (droite, haut).
+    mouse: [f32; 2],
+    /// Crans de molette depuis la dernière mise à jour (vers le haut).
+    wheel: f32,
     values: HashMap<String, f32>,
+    motions: HashMap<String, f32>,
     pressed: HashSet<String>,
     previous: HashSet<String>,
     deadzone: f32,
     last_device: InputDevice,
+    /// Écoute en cours : axes déjà poussés à son début (ignorés).
+    listening: Option<HashSet<Axis>>,
+    captured: Option<Capture>,
 }
 
 impl InputState {
-    /// État vide pour une carte d'actions.
+    /// État vide pour une carte d'actions, dans son contexte de départ.
     #[must_use]
     pub fn new(map: InputMap) -> Self {
         Self {
+            context: map.start_context().map(str::to_owned),
+            deadzone: map.settings().deadzone,
             map,
             held: HashSet::new(),
+            tapped: HashSet::new(),
+            muted: HashSet::new(),
             axes: HashMap::new(),
+            mouse: [0.0; 2],
+            wheel: 0.0,
             values: HashMap::new(),
+            motions: HashMap::new(),
             pressed: HashSet::new(),
             previous: HashSet::new(),
-            deadzone: DEFAULT_DEADZONE,
             last_device: InputDevice::Keyboard,
+            listening: None,
+            captured: None,
         }
     }
 
@@ -57,9 +92,59 @@ impl InputState {
         &self.map
     }
 
-    /// Remplace la carte (rechargement d'`input.toml`) en gardant l'état physique.
+    /// Remplace la carte (rechargement d'`input.toml`) en gardant l'état physique, et le
+    /// contexte s'il existe encore.
     pub fn set_map(&mut self, map: InputMap) {
+        self.deadzone = map.settings().deadzone;
         self.map = map;
+        if self
+            .context
+            .as_deref()
+            .is_none_or(|c| self.map.context(c).is_none())
+        {
+            self.context = self.map.start_context().map(str::to_owned);
+        }
+    }
+
+    /// Contexte actif.
+    #[must_use]
+    pub fn context(&self) -> Option<&str> {
+        self.context.as_deref()
+    }
+
+    /// Change de contexte. Les touches encore tenues restent muettes jusqu'à ce qu'on les
+    /// relâche : la touche qui fait monter en voiture n'en fait pas redescendre aussitôt.
+    ///
+    /// # Errors
+    /// Contexte inconnu, avec la liste des contextes.
+    pub fn set_context(&mut self, name: &str) -> Result<(), String> {
+        if self.context.as_deref() == Some(name) {
+            return Ok(());
+        }
+        if self.map.context(name).is_none() {
+            let known: Vec<&str> = self.map.contexts().map(|(n, _)| n).collect();
+            return Err(format!(
+                "contexte d'entrées « {name} » inconnu ; contextes d'input.toml : {}",
+                if known.is_empty() {
+                    "aucun".to_owned()
+                } else {
+                    known.join(", ")
+                }
+            ));
+        }
+        self.context = Some(name.to_owned());
+        self.muted.extend(self.held.iter().cloned());
+        self.tapped.clear();
+        Ok(())
+    }
+
+    /// Le contexte actif garde la souris dans la fenêtre.
+    #[must_use]
+    pub fn wants_mouse_capture(&self) -> bool {
+        self.context
+            .as_deref()
+            .and_then(|c| self.map.context(c))
+            .is_some_and(|c| c.capture_mouse)
     }
 
     /// Change la zone morte des sticks (0 à 0,9).
@@ -70,12 +155,28 @@ impl InputState {
     /// Une entrée physique vient d'être enfoncée.
     pub fn press(&mut self, input: PhysicalInput) {
         self.last_device = device_of(&input);
-        self.held.insert(input);
+        if self.listening.is_some() {
+            let escape = matches!(&input, PhysicalInput::Key(k) if k == "Escape");
+            let binding = Binding::from(input.clone());
+            // Une touche sans nom dans `input.toml` ne pourrait pas être relue : ignorée.
+            if escape {
+                self.finish_capture(Capture::Cancelled);
+            } else if binding.to_string().parse::<Binding>().is_ok() {
+                self.finish_capture(Capture::Chosen(binding));
+            }
+            self.muted.insert(input.clone());
+            self.held.insert(input);
+            return;
+        }
+        if self.held.insert(input.clone()) && !self.muted.contains(&input) {
+            self.tapped.insert(input);
+        }
     }
 
     /// Une entrée physique vient d'être relâchée.
     pub fn release(&mut self, input: &PhysicalInput) {
         self.held.remove(input);
+        self.muted.remove(input);
     }
 
     /// Valeur d'un axe de manette (-1 à 1).
@@ -85,11 +186,61 @@ impl InputState {
             self.last_device = InputDevice::Gamepad;
         }
         self.axes.insert(axis, value);
+        if let Some(ignored) = &mut self.listening {
+            if value.abs() < CAPTURE_THRESHOLD {
+                if value.abs() <= self.deadzone {
+                    ignored.remove(&axis);
+                }
+            } else if !ignored.contains(&axis) {
+                self.finish_capture(Capture::Chosen(Binding::PadAxis {
+                    axis,
+                    positive: value > 0.0,
+                }));
+            }
+        }
+    }
+
+    /// Mouvement de la souris, en unités du système (`right` vers la droite, `down` vers le
+    /// bas, comme `winit`).
+    pub fn move_mouse(&mut self, right: f32, down: f32) {
+        if right.is_finite() && down.is_finite() && self.listening.is_none() {
+            self.mouse[0] += right;
+            self.mouse[1] -= down;
+            if right != 0.0 || down != 0.0 {
+                self.last_device = InputDevice::Keyboard;
+            }
+        }
+    }
+
+    /// Molette : `notches` crans vers le haut (négatif : vers le bas).
+    pub fn scroll(&mut self, notches: f32) {
+        if !notches.is_finite() || notches == 0.0 {
+            return;
+        }
+        self.last_device = InputDevice::Keyboard;
+        if self.listening.is_some() {
+            self.finish_capture(Capture::Chosen(Binding::Wheel(notches > 0.0)));
+        } else {
+            self.wheel += notches;
+        }
     }
 
     /// Relâche tout (perte de focus de la fenêtre, déconnexion de manette).
     pub fn release_all(&mut self) {
         self.held.clear();
+        self.tapped.clear();
+        self.muted.clear();
+        self.axes.clear();
+        self.mouse = [0.0; 2];
+        self.wheel = 0.0;
+    }
+
+    /// Relâche la manette seulement (débranchée) : le clavier et la souris restent tenus.
+    pub fn release_gamepad(&mut self) {
+        let keep = |i: &PhysicalInput| !matches!(i, PhysicalInput::PadButton(_));
+        self.held.retain(keep);
+        self.tapped.retain(keep);
+        self.muted.retain(keep);
         self.axes.clear();
     }
 
@@ -101,8 +252,26 @@ impl InputState {
         let PhysicalKey::Code(code) = event.physical_key else {
             return;
         };
-        let input = PhysicalInput::Key(format!("{code:?}"));
-        match event.state {
+        self.set_held(PhysicalInput::Key(format!("{code:?}")), event.state);
+    }
+
+    /// Traite un bouton de souris `winit` (les boutons sans nom sont ignorés).
+    pub fn handle_mouse_button(&mut self, button: winit::event::MouseButton, state: ElementState) {
+        if let Some(button) = MouseButton::from_winit(button) {
+            self.set_held(PhysicalInput::MouseButton(button), state);
+        }
+    }
+
+    /// Traite la molette `winit`.
+    pub fn handle_scroll(&mut self, delta: MouseScrollDelta) {
+        self.scroll(match delta {
+            MouseScrollDelta::LineDelta(_, y) => y,
+            MouseScrollDelta::PixelDelta(p) => p.y as f32 / PIXELS_PER_NOTCH,
+        });
+    }
+
+    fn set_held(&mut self, input: PhysicalInput, state: ElementState) {
+        match state {
             ElementState::Pressed => self.press(input),
             ElementState::Released => self.release(&input),
         }
@@ -118,43 +287,110 @@ impl InputState {
         }
     }
 
-    /// Recalcule les actions à partir de l'état physique. À appeler une fois par image.
+    /// Attend la prochaine entrée du joueur pour en faire une liaison ; les actions ne la
+    /// voient pas. Résultat : [`Self::take_captured`].
+    pub fn listen(&mut self) {
+        let pushed = self
+            .axes
+            .iter()
+            .filter(|(_, v)| v.abs() > self.deadzone)
+            .map(|(a, _)| *a)
+            .collect();
+        self.listening = Some(pushed);
+        self.captured = None;
+    }
+
+    /// Une écoute est en cours.
+    #[must_use]
+    pub fn is_listening(&self) -> bool {
+        self.listening.is_some()
+    }
+
+    /// Arrête l'écoute sans résultat.
+    pub fn stop_listening(&mut self) {
+        self.listening = None;
+        self.captured = None;
+    }
+
+    /// Entrée choisie pendant l'écoute, une seule fois.
+    pub fn take_captured(&mut self) -> Option<Capture> {
+        self.captured.take()
+    }
+
+    fn finish_capture(&mut self, capture: Capture) {
+        self.listening = None;
+        self.captured = Some(capture);
+    }
+
+    /// Recalcule les actions sans durée écoulée : [`Self::motion`] ne compte alors que la
+    /// souris. Voir [`Self::advance`].
     pub fn update(&mut self) {
+        self.advance(0.0);
+    }
+
+    /// Recalcule les actions à partir de l'état physique, `dt` secondes après l'appel
+    /// précédent. À appeler une fois par image.
+    pub fn advance(&mut self, dt: f32) {
         self.previous = std::mem::take(&mut self.pressed);
         self.values.clear();
-        for (action, bindings) in self.map.iter() {
-            let value = bindings
-                .iter()
-                .map(|b| self.binding_value(b))
-                .fold(0.0_f32, f32::max);
+        self.motions.clear();
+        let settings = self.map.settings();
+        for (action, bindings) in self.map.active(self.context.as_deref()) {
+            let mut value = 0.0_f32;
+            let mut moved = 0.0_f32;
+            let mut notches = 0.0_f32;
+            for b in bindings {
+                match b {
+                    Binding::MouseAxis {
+                        horizontal,
+                        positive,
+                    } => {
+                        let raw = if *horizontal {
+                            self.mouse[0]
+                        } else if settings.invert_mouse_y {
+                            -self.mouse[1]
+                        } else {
+                            self.mouse[1]
+                        };
+                        moved += signed(raw, *positive).max(0.0) * settings.mouse_sensitivity;
+                    }
+                    Binding::Wheel(up) => notches += signed(self.wheel, *up).max(0.0),
+                    other => value = value.max(self.binding_value(other)),
+                }
+            }
+            moved += notches + value * settings.stick_speed * dt.max(0.0);
+            if notches > 0.0 {
+                value = 1.0;
+            }
+            if moved > 0.0 {
+                *self.motions.entry(action.clone()).or_default() += moved;
+            }
             if value > 0.0 {
-                self.values.insert(action.clone(), value);
+                let slot = self.values.entry(action.clone()).or_default();
+                *slot = slot.max(value);
             }
             if value >= PRESS_THRESHOLD {
                 self.pressed.insert(action.clone());
             }
         }
+        self.tapped.clear();
+        self.mouse = [0.0; 2];
+        self.wheel = 0.0;
+    }
+
+    fn is_down(&self, input: &PhysicalInput) -> bool {
+        self.tapped.contains(input) || (self.held.contains(input) && !self.muted.contains(input))
     }
 
     fn binding_value(&self, binding: &Binding) -> f32 {
+        let button = |input: PhysicalInput| if self.is_down(&input) { 1.0 } else { 0.0 };
         match binding {
-            Binding::Key(k) => {
-                if self.held.contains(&PhysicalInput::Key(k.clone())) {
-                    1.0
-                } else {
-                    0.0
-                }
-            }
-            Binding::PadButton(b) => {
-                if self.held.contains(&PhysicalInput::PadButton(*b)) {
-                    1.0
-                } else {
-                    0.0
-                }
-            }
+            Binding::Key(k) => button(PhysicalInput::Key(k.clone())),
+            Binding::MouseButton(b) => button(PhysicalInput::MouseButton(*b)),
+            Binding::PadButton(b) => button(PhysicalInput::PadButton(*b)),
             Binding::PadAxis { axis, positive } => {
                 let raw = self.axes.get(axis).copied().unwrap_or(0.0);
-                let signed = if *positive { raw } else { -raw };
+                let signed = signed(raw, *positive);
                 if signed <= self.deadzone {
                     0.0
                 } else {
@@ -162,6 +398,8 @@ impl InputState {
                     ((signed - self.deadzone) / (1.0 - self.deadzone)).min(1.0)
                 }
             }
+            // Mouvements : voir `advance`.
+            Binding::MouseAxis { .. } | Binding::Wheel(_) => 0.0,
         }
     }
 
@@ -189,6 +427,13 @@ impl InputState {
         self.values.get(action).copied().unwrap_or(0.0)
     }
 
+    /// Mouvement de l'action pendant cette mise à jour, sans plafond : degrés pour la souris
+    /// (`mouse_sensitivity`), le stick et les touches (`stick_speed`), crans pour la molette.
+    #[must_use]
+    pub fn motion(&self, action: &str) -> f32 {
+        self.motions.get(action).copied().unwrap_or(0.0)
+    }
+
     /// Axe composé de deux actions : `positive - negative` (-1 à 1).
     #[must_use]
     pub fn axis(&self, negative: &str, positive: &str) -> f32 {
@@ -202,9 +447,13 @@ impl InputState {
     }
 }
 
+fn signed(value: f32, positive: bool) -> f32 {
+    if positive { value } else { -value }
+}
+
 fn device_of(input: &PhysicalInput) -> InputDevice {
     match input {
-        PhysicalInput::Key(_) => InputDevice::Keyboard,
+        PhysicalInput::Key(_) | PhysicalInput::MouseButton(_) => InputDevice::Keyboard,
         PhysicalInput::PadButton(_) => InputDevice::Gamepad,
     }
 }
@@ -273,5 +522,122 @@ mod tests {
         s.update();
         assert!(s.just_pressed("up"));
         assert!(!s.pressed("absent"));
+    }
+
+    fn car_game() -> InputState {
+        let map = InputMap::from_toml_str(
+            r#"
+version = 2
+start = "on_foot"
+[actions]
+pause = ["Key:Escape"]
+[contexts.on_foot]
+capture_mouse = true
+[contexts.on_foot.actions]
+enter = ["Key:KeyE"]
+fire = ["Mouse:Left"]
+look_left = ["MouseAxis:X-", "PadAxis:RightStickX-"]
+look_right = ["MouseAxis:X+", "PadAxis:RightStickX+"]
+look_up = ["MouseAxis:Y+"]
+next = ["Wheel:Up"]
+[contexts.driving.actions]
+leave = ["Key:KeyE"]
+"#,
+            std::path::Path::new("input.toml"),
+        )
+        .unwrap();
+        InputState::new(map)
+    }
+
+    #[test]
+    fn mouse_turns_and_shoots() {
+        let mut s = car_game();
+        assert!(s.wants_mouse_capture());
+        s.press(PhysicalInput::MouseButton(MouseButton::Left));
+        s.move_mouse(30.0, -10.0);
+        s.move_mouse(20.0, 0.0);
+        s.advance(0.016);
+        assert!(s.just_pressed("fire"));
+        assert!((s.motion("look_right") - 5.0).abs() < 1e-5, "50 × 0,1°");
+        assert!((s.motion("look_up") - 1.0).abs() < 1e-5);
+        assert_eq!(s.motion("look_left"), 0.0);
+        // Le mouvement ne dure pas : souris arrêtée, plus rien.
+        s.advance(0.016);
+        assert_eq!(s.motion("look_right"), 0.0);
+        // Le stick à fond tourne à `stick_speed` degrés par seconde.
+        s.set_axis(Axis::RightStickX, 1.0);
+        s.advance(0.5);
+        assert!((s.motion("look_right") - 90.0).abs() < 1e-3);
+        s.scroll(2.0);
+        s.advance(0.016);
+        assert!(s.just_pressed("next") && s.motion("next") >= 2.0);
+        s.advance(0.016);
+        assert!(s.just_released("next"));
+    }
+
+    #[test]
+    fn a_click_shorter_than_a_frame_counts_once() {
+        let mut s = car_game();
+        s.press(PhysicalInput::MouseButton(MouseButton::Left));
+        s.release(&PhysicalInput::MouseButton(MouseButton::Left));
+        s.update();
+        assert!(s.just_pressed("fire"));
+        s.update();
+        assert!(s.just_released("fire"));
+    }
+
+    #[test]
+    fn held_key_does_not_leak_into_the_next_context() {
+        let mut s = car_game();
+        let e = PhysicalInput::Key("KeyE".into());
+        s.press(e.clone());
+        s.update();
+        assert!(s.just_pressed("enter"));
+        s.set_context("driving").unwrap();
+        s.update();
+        assert!(!s.pressed("leave") && !s.pressed("enter"));
+        assert!(!s.wants_mouse_capture());
+        s.release(&e);
+        s.press(e);
+        s.update();
+        assert!(s.just_pressed("leave"));
+        // Les actions communes répondent partout.
+        s.press(PhysicalInput::Key("Escape".into()));
+        s.update();
+        assert!(s.pressed("pause"));
+        let err = s.set_context("nage").unwrap_err();
+        assert!(err.contains("driving, on_foot"), "{err}");
+    }
+
+    #[test]
+    fn listening_captures_the_next_input_only() {
+        let mut s = car_game();
+        s.set_axis(Axis::LeftStickX, 0.9);
+        s.listen();
+        // Stick déjà poussé : ignoré tant qu'il n'est pas revenu au centre.
+        s.set_axis(Axis::LeftStickX, 1.0);
+        assert!(s.is_listening());
+        s.press(PhysicalInput::MouseButton(MouseButton::Left));
+        s.update();
+        assert!(!s.pressed("fire"), "l'entrée choisie n'agit pas");
+        assert_eq!(
+            s.take_captured(),
+            Some(Capture::Chosen(Binding::MouseButton(MouseButton::Left)))
+        );
+        assert_eq!(s.take_captured(), None);
+        s.listen();
+        s.press(PhysicalInput::Key("MediaPlayPause".into()));
+        assert!(s.is_listening(), "touche sans nom : ignorée");
+        s.press(PhysicalInput::Key("Escape".into()));
+        assert_eq!(s.take_captured(), Some(Capture::Cancelled));
+        s.listen();
+        s.set_axis(Axis::RightZ, -0.8);
+        assert_eq!(
+            s.take_captured().map(|c| match c {
+                Capture::Chosen(b) => b.to_string(),
+                Capture::Cancelled => String::new(),
+            }),
+            Some("PadAxis:RightZ-".to_owned())
+        );
     }
 }

@@ -1,5 +1,6 @@
 # Exemple SimpleEngine : double-clique sur ce fichier pour l'ouvrir dans l'éditeur.
 version = 1
+engine = "0.1.0"
 name = "Survie"
 description = "Manger, couper du bois et allumer un feu avant la nuit : jauges, récolte et ennemis."
 game_version = "0.1.0"

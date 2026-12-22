@@ -6,7 +6,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{With, Without};
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
-use se_command::EntityId;
+use se_command::{EntityId, Noise, Noises};
 use se_ecs::{Animator, Transform, Transform3d};
 use se_net::{BodyPart, CombatEvent, FireRequest, NetId};
 use se_physics::{
@@ -20,6 +20,8 @@ use crate::components::{Health, Weapon};
 use crate::history::{PositionHistory, Stance};
 use crate::ray::ray_aabb;
 
+/// Niveau sonore d'un coup de feu (dB à 1 m).
+const SHOT_DB: f32 = 140.0;
 /// Réglages du combat côté serveur.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CombatConfig {
@@ -314,6 +316,28 @@ impl Combat {
             let valid = self.stats.hits + self.stats.misses + self.stats.blocked;
             self.stats.avg_rewind_ms = (self.stats.rewind_sum / valid as f64 * 10.0).round() / 10.0;
             self.stats.max_rewind_ms = self.stats.max_rewind_ms.max(rewind.round());
+        }
+        if !verdict.refused() {
+            // Phase 138 : un coup de feu s'entend de loin.
+            let shooter = entity_index(world).get(&event.shooter).copied();
+            let source = shooter.and_then(|e| world.get::<EntityId>(e).copied());
+            let place = shooter.and_then(|e| {
+                let flat = world.get::<Transform>(e);
+                let solid = world.get::<Transform3d>(e);
+                flat.map(|t| (t.translation.extend(0.0), true))
+                    .or_else(|| solid.map(|t| (t.translation, false)))
+            });
+            if let Some((position, flat)) = place {
+                world
+                    .get_resource_or_insert_with(Noises::default)
+                    .push(Noise {
+                        position,
+                        loudness: SHOT_DB,
+                        kind: "shot".to_owned(),
+                        source,
+                        flat,
+                    });
+            }
         }
         self.recent.push_back(ShotRecord {
             event: CombatEventView {
@@ -614,8 +638,11 @@ impl Combat {
                 .map(|t| plane(t.translation));
         }
         if let Some(hit) = blocker {
-            if let Some(mut physics) = world.get_resource_mut::<Physics3d>() {
-                physics.apply_impulse(hit.entity, dir * BULLET_MOMENTUM, hit.point);
+            if let Some(mut physics) = world.remove_resource::<Physics3d>() {
+                if physics.apply_impulse(hit.entity, dir * BULLET_MOMENTUM, hit.point) {
+                    physics.publish_velocity(world, hit.entity);
+                }
+                world.insert_resource(physics);
             }
             let name = match (
                 world.get::<NetId>(hit.entity),

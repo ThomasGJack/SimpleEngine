@@ -19,7 +19,7 @@ use bevy_ecs::query::{Or, With, Without};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::{Mut, World};
 use glam::Mat4;
-use se_command::{EntityId, Signal, Signals};
+use se_command::{EntityId, Noise, Noises, Signal, Signals};
 use se_core::{Engine, FixedStep, SimLod, Tick};
 use se_ecs::{Animator, ComponentRegistry, EcsError, Model3d, MoveLock, Transform3d};
 use se_physics::{Physics3d, Physics3dConfig, add_physics3d_systems, ground_height_3d};
@@ -103,6 +103,9 @@ type Animated = Or<(
     With<ActiveRagdoll>,
     With<Allure>,
 )>;
+
+/// Événements de clip qui posent un pied au sol.
+const STEP_EVENTS: [&str; 3] = ["pas", "step", "footstep"];
 
 /// Entités animées (avec `Model3d`), dans l'ordre des `EntityId`.
 fn animated_entities(world: &mut World) -> Vec<Entity> {
@@ -502,6 +505,22 @@ fn act(world: &mut World, mut acting: Vec<Acting>, authority: bool, tick: u64) {
         }));
     }
     if !events.is_empty() {
+        // Phase 138 : un pied qui se pose s'entend. Le niveau dépend de la vitesse et du
+        // personnage : `se_senses` le calcule (niveau 0 : à calculer).
+        if authority && let Some(mut noises) = world.get_resource_mut::<Noises>() {
+            for e in events
+                .iter()
+                .filter(|e| STEP_EVENTS.contains(&e.event.as_str()))
+            {
+                noises.push(Noise {
+                    position: e.position.into(),
+                    loudness: 0.0,
+                    kind: "step".to_owned(),
+                    source: Some(e.entity),
+                    flat: false,
+                });
+            }
+        }
         // Scripts : `on_anim_event`, au tick suivant.
         if authority && let Some(mut signals) = world.get_resource_mut::<Signals>() {
             for e in &events {

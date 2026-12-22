@@ -80,12 +80,14 @@ fn project_text(name: &str, template: &Template) -> String {
     let mut text = format!(
         "# Projet SimpleEngine : double-clique sur ce fichier pour l'ouvrir dans l'éditeur.\n\
          version = 1\n\
+         engine = \"{}\"\n\
          name = {}\n\
          game_version = \"0.1.0\"\n\
          executable = {}\n\
          assets = \"assets\"\n\
          start_scene = {}\n\
          filter = {}\n",
+        env!("CARGO_PKG_VERSION"),
         quoted(name),
         quoted(&executable),
         quoted(template.start_scene),

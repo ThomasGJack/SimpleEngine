@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 se_core.workspace = true
+se_compat.workspace = true
 se_anim.workspace = true
 se_combat.workspace = true
 se_ecs.workspace = true
@@ -40,6 +41,7 @@ se_nav.workspace = true
 se_action.workspace = true
 se_xr.workspace = true
 se_physics.workspace = true
+se_senses.workspace = true
 se_brain.workspace = true
 se_populate.workspace = true
 se_proc.workspace = true

@@ -64,6 +64,19 @@ pub enum Signal {
         /// `true` : but atteint ; `false` : inaccessible ou abandonné.
         reached: bool,
     },
+    /// Un PNJ perçoit quelque chose, le perd ou abandonne ses recherches (phase 138).
+    Sense {
+        /// PNJ.
+        entity: EntityId,
+        /// Ce qui se passe.
+        event: SenseEvent,
+        /// Entité perçue, si elle est connue.
+        other: Option<EntityId>,
+        /// Genre de bruit (vide sauf pour [`SenseEvent::Hear`]).
+        kind: String,
+        /// Dernière position connue.
+        position: [f32; 3],
+    },
     /// Événement posé sur la timeline d'un clip, atteint en jeu (phase 125).
     Anim {
         /// Entité qui joue le clip.
@@ -109,6 +122,20 @@ pub enum Signal {
         /// Destinataire ; `None` = tous les abonnés.
         to: Option<EntityId>,
     },
+}
+
+/// Événement des sens d'un PNJ.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SenseEvent {
+    /// Vient de repérer quelqu'un.
+    See,
+    /// Ne le voit plus.
+    Lose,
+    /// Entend un bruit.
+    Hear,
+    /// Abandonne ses recherches.
+    GiveUp,
 }
 
 /// File circulaire des signaux (ressource ECS).

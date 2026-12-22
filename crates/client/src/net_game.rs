@@ -735,7 +735,7 @@ impl NetSession {
         }
         if let Some(audio) = audio {
             // Carte son saturée : le bloc de voix est perdu, le suivant repart.
-            let _ = audio.play_pcm(se_audio::Bus::Effects, &voice, se_voice::SAMPLE_RATE);
+            let _ = audio.play_pcm(se_audio::Bus::Voice, &voice, se_voice::SAMPLE_RATE);
         }
     }
 
@@ -1200,8 +1200,6 @@ impl NetApp {
             return Ok(());
         };
         let mut labels = self.session.city.labels(self.session.player_position_3d());
-        // Phase 108 : textes du jeu répliqués par le serveur (scores, consignes).
-        labels.extend(crate::hud::visible_labels(&mut self.session.engine));
         labels.extend(self.session.action_labels());
         if self.session.net.state() != &ClientState::Connected {
             // Connexion en cours, refusée ou perdue : dit à l'écran, pas seulement au titre.
@@ -1211,6 +1209,9 @@ impl NetApp {
                 ..se_ecs::UiLabel::new(self.session.status())
             });
         }
+        let mut labels = crate::split_view::place_labels(labels, &[]);
+        // Phase 108 : textes du jeu répliqués par le serveur (scores, consignes).
+        labels.extend(crate::hud::visible_labels(&mut self.session.engine));
         if view3d::has_3d(&mut self.session.engine.world) {
             // Phase 84 : mains et casque des joueurs VR.
             self.models.overlay =
