@@ -13,6 +13,7 @@ use super::crowd::{
     CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS, IMPOSTOR_ANGLES, IMPOSTOR_LEVEL,
     joint_names,
 };
+use super::pipelines::{Job, Later};
 use super::post::{PostSettings, SceneWrite, Tonemap, scene_targets};
 use super::{
     AnimationPose, Camera3d, DirectionalLight, Frame3d, ModelData, ModelInstance, Renderer3d,
@@ -24,7 +25,7 @@ const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Taille d'une case de l'atlas d'imposteurs (largeur, hauteur), en pixels.
 pub const IMPOSTOR_TILE: (u32, u32) = (48, 96);
 /// Côté des couches de texture des matériaux de foule.
-const MATERIAL_TEXTURE_SIZE: u32 = 256;
+pub const CROWD_TEXTURE_SIZE: u32 = 256;
 /// Nombre de niveaux en maillage.
 const MESH_LEVELS: usize = 3;
 
@@ -91,7 +92,7 @@ struct CrowdGpuModel {
 /// Rendu des foules : appelé par [`Renderer3d::draw`] quand [`Frame3d::crowd`] n'est pas vide.
 pub struct CrowdRenderer {
     /// (échantillons MSAA, pipeline des maillages, pipeline des imposteurs).
-    main_pipelines: Vec<(u32, wgpu::RenderPipeline, wgpu::RenderPipeline)>,
+    main_pipelines: Vec<(u32, MainPipeline, MainPipeline)>,
     shader: wgpu::ShaderModule,
     main_layout: wgpu::PipelineLayout,
     shadow_pipeline: wgpu::RenderPipeline,
@@ -144,6 +145,9 @@ fn layout_entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEnt
         count: None,
     }
 }
+
+/// Pipeline de la passe principale, créé quand une foule paraît ou à côté du jeu.
+type MainPipeline = Later<wgpu::RenderPipeline>;
 
 fn pipeline(
     device: &wgpu::Device,
@@ -406,49 +410,69 @@ impl CrowdRenderer {
         if self.main_pipelines.iter().any(|(n, _, _)| *n == samples) {
             return;
         }
-        let mesh_targets =
-            scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), SceneWrite::Surface);
-        // Les imposteurs n'ont pas de normale : celles du fond restent.
-        let impostor_targets =
-            scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), SceneWrite::Flat);
-        let layouts = crowd_vertex_layouts();
-        let instance_only = [Some(instance_layout())];
-        let options = wgpu::PipelineCompilationOptions::default;
-        let fragment = |entry, targets| {
-            Some(wgpu::FragmentState {
-                module: &self.shader,
-                entry_point: Some(entry),
-                compilation_options: options(),
-                targets,
-            })
+        let shared = || {
+            let (device, layout) = (device.clone(), self.main_layout.clone());
+            (device, layout, self.shader.clone())
         };
-        let mesh = pipeline(
-            device,
-            ("se_render.crowd_mesh_pipeline", samples),
-            &self.main_layout,
-            wgpu::VertexState {
-                module: &self.shader,
-                entry_point: Some("vs_crowd"),
-                compilation_options: options(),
-                buffers: &layouts,
-            },
-            fragment("fs_crowd", &mesh_targets[..]),
-            wgpu::DepthBiasState::default(),
-        );
-        let impostor = pipeline(
-            device,
-            ("se_render.crowd_impostor_pipeline", samples),
-            &self.main_layout,
-            wgpu::VertexState {
-                module: &self.shader,
-                entry_point: Some("vs_impostor"),
-                compilation_options: options(),
-                buffers: &instance_only,
-            },
-            fragment("fs_impostor", &impostor_targets[..]),
-            wgpu::DepthBiasState::default(),
-        );
+        let options = wgpu::PipelineCompilationOptions::default;
+        let (gpu, layout, shader) = shared();
+        let mesh = Later::new(move || {
+            pipeline(
+                &gpu,
+                ("se_render.crowd_mesh_pipeline", samples),
+                &layout,
+                wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_crowd"),
+                    compilation_options: options(),
+                    buffers: &crowd_vertex_layouts(),
+                },
+                Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_crowd"),
+                    compilation_options: options(),
+                    targets: &scene_targets(
+                        Some(wgpu::BlendState::ALPHA_BLENDING),
+                        SceneWrite::Surface,
+                    ),
+                }),
+                wgpu::DepthBiasState::default(),
+            )
+        });
+        let (gpu, layout, shader) = shared();
+        let impostor = Later::new(move || {
+            pipeline(
+                &gpu,
+                ("se_render.crowd_impostor_pipeline", samples),
+                &layout,
+                wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_impostor"),
+                    compilation_options: options(),
+                    buffers: &[Some(instance_layout())],
+                },
+                Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_impostor"),
+                    compilation_options: options(),
+                    // Les imposteurs n'ont pas de normale : celles du fond restent.
+                    targets: &scene_targets(
+                        Some(wgpu::BlendState::ALPHA_BLENDING),
+                        SceneWrite::Flat,
+                    ),
+                }),
+                wgpu::DepthBiasState::default(),
+            )
+        });
         self.main_pipelines.push((samples, mesh, impostor));
+    }
+
+    /// Ajoute à `jobs` les pipelines pas encore créés.
+    pub(crate) fn plan(&self, jobs: &mut Vec<Job>) {
+        for (_, mesh, impostor) in &self.main_pipelines {
+            mesh.plan(jobs);
+            impostor.plan(jobs);
+        }
     }
 
     /// Réglages courants.
@@ -574,21 +598,28 @@ impl CrowdRenderer {
         for (level, model) in levels.iter().enumerate() {
             let layer_offset = layer_count;
             for image in &model.images {
-                layers.extend(resize_layer(image, MATERIAL_TEXTURE_SIZE));
+                layers.extend(resize_layer(image, CROWD_TEXTURE_SIZE));
                 layer_count += 1;
             }
             let material_offset = materials.len() as u32;
-            materials.extend(model.materials.iter().map(|m| {
+            materials.extend(model.materials.iter().enumerate().map(|(index, m)| {
+                // De loin, chaque carte compte pour sa moyenne.
+                let average = model.average_material(index);
                 CrowdMaterialRaw {
                     base_color: m.base_color,
                     emissive: [
-                        m.emissive[0],
-                        m.emissive[1],
-                        m.emissive[2],
+                        average.emissive[0],
+                        average.emissive[1],
+                        average.emissive[2],
                         m.base_color_texture
                             .map_or(-1.0, |i| (layer_offset + i as u32) as f32),
                     ],
-                    params: [m.metallic, m.roughness, look_slot_of(&m.name) as f32, 0.0],
+                    params: [
+                        average.metallic,
+                        average.roughness,
+                        look_slot_of(&m.name) as f32,
+                        0.0,
+                    ],
                 }
             }));
             let (vertices, indices) = flatten_lod(model, material_offset)?;
@@ -608,7 +639,7 @@ impl CrowdRenderer {
             });
         }
         if layer_count == 0 {
-            layers = vec![255; (MATERIAL_TEXTURE_SIZE * MATERIAL_TEXTURE_SIZE * 4) as usize];
+            layers = vec![255; (CROWD_TEXTURE_SIZE * CROWD_TEXTURE_SIZE * 4) as usize];
             layer_count = 1;
         }
         let layer_limit = device.limits().max_texture_array_layers;
@@ -642,8 +673,8 @@ impl CrowdRenderer {
             &wgpu::TextureDescriptor {
                 label: Some("se_render.crowd_material_textures"),
                 size: wgpu::Extent3d {
-                    width: MATERIAL_TEXTURE_SIZE,
-                    height: MATERIAL_TEXTURE_SIZE,
+                    width: CROWD_TEXTURE_SIZE,
+                    height: CROWD_TEXTURE_SIZE,
                     depth_or_array_layers: layer_count,
                 },
                 mip_level_count: 1,
@@ -950,11 +981,11 @@ impl CrowdRenderer {
             };
             pass.set_bind_group(1, &model.group, &[]);
             if *level == IMPOSTOR_LEVEL {
-                pass.set_pipeline(impostor_pipeline);
+                pass.set_pipeline(impostor_pipeline.get());
                 pass.set_vertex_buffer(0, self.instances.slice(..));
                 pass.draw(0..6, range.clone());
             } else if let Some(lod) = model.lods.get(*level) {
-                pass.set_pipeline(mesh_pipeline);
+                pass.set_pipeline(mesh_pipeline.get());
                 pass.set_vertex_buffer(0, lod.vertices.slice(..));
                 pass.set_vertex_buffer(1, self.instances.slice(..));
                 pass.set_index_buffer(lod.indices.slice(..), wgpu::IndexFormat::Uint32);

@@ -2,7 +2,7 @@
 //! façon déterministe. Une seule fonction, [`ai_input`], produit l'entrée du tick : la même
 //! que celle d'un joueur, donc la même physique.
 
-use glam::{Vec2, Vec3};
+use glam::{DVec2, Vec2, Vec3};
 use se_net::MoveInput;
 
 use crate::components::VehicleAi;
@@ -57,6 +57,17 @@ impl VehicleAi {
         };
         ai.cruise_altitude = 90.0 + unit(&mut ai.rng) * 100.0;
         ai
+    }
+
+    /// Le même bot, ses places mesurées depuis `origin` (x, z).
+    fn seen_from(&self, origin: DVec2) -> Self {
+        let near = |p: Vec2| (p.as_dvec2() - origin).as_vec2();
+        Self {
+            area_min: near(self.area_min),
+            area_max: near(self.area_max),
+            target: near(self.target),
+            ..*self
+        }
     }
 
     /// Point au hasard dans la zone.
@@ -124,6 +135,44 @@ fn toward(value: f32, target: f32, dead: f32) -> i8 {
     }
 }
 
+/// Entretien d'un véhicule de bot, que personne ne vient ravitailler ni dépanner : réservoir
+/// presque vide ou pneus usés, il repart à neuf ; retourné et bloqué, il est remis sur ses roues.
+pub(crate) fn look_after(
+    ai: &VehicleAi,
+    params: &VehicleParams,
+    state: &mut VehicleState,
+    ground: &dyn Ground,
+) {
+    /// Part du réservoir ou des pneus consommée avant l'entretien.
+    const WORN: f32 = 0.9;
+    let car = match params {
+        VehicleParams::RealCar(p) => Some(p),
+        VehicleParams::Built(b) => match &b.core {
+            Core::Car(p) => Some(&**p),
+            Core::Machine(_) => None,
+        },
+        _ => None,
+    };
+    if let Some(p) = car {
+        if state.car.fuel_used > p.fuel_capacity * WORN {
+            state.car.fuel_used = 0.0;
+        }
+        if state.car.tyre_wear.iter().any(|w| *w > WORN) {
+            state.car.tyre_wear = Default::default();
+        }
+    }
+    if state.machine.used > WORN {
+        state.machine.used = 0.0;
+    }
+    let up = state.pitch.cos() * state.roll.cos();
+    if ai.ticks >= GIVE_UP_TICKS && up < 0.3 && state.velocity.length() < 5.0 {
+        let origin = ground.origin();
+        let near = state.seen_from(origin).position;
+        let y = crate::physics::resting_height(params, ground, Vec2::new(near.x, near.z));
+        *state = VehicleState::at(near.with_y(y), state.yaw).placed_from(origin);
+    }
+}
+
 /// Entrée du tick pour un bot (met à jour son point visé).
 pub fn ai_input(
     ai: &mut VehicleAi,
@@ -131,12 +180,23 @@ pub fn ai_input(
     state: &VehicleState,
     ground: &dyn Ground,
 ) -> MoveInput {
+    // Tout se mesure dans le repère du sol, comme la physique (phase 113) : à 100 km du centre, une
+    // place du monde est arrondie à 8 mm, assez pour voir la rive un tick trop tôt.
+    let origin = DVec2::new(ground.origin().x, ground.origin().z);
+    let state = &state.seen_from(ground.origin());
     let here = Vec2::new(state.position.x, state.position.z);
-    ai.ticks += 1;
-    if ai.target == Vec2::ZERO || here.distance(ai.target) < ai.reach() || ai.ticks > GIVE_UP_TICKS
-    {
-        ai.pick_target(params, ground);
+    let mut near = ai.seen_from(origin);
+    near.ticks += 1;
+    let aimless = ai.target == Vec2::ZERO;
+    if aimless || here.distance(near.target) < near.reach() || near.ticks > GIVE_UP_TICKS {
+        let before = near.target;
+        near.pick_target(params, ground);
+        if near.target != before {
+            ai.target = (near.target.as_dvec2() + origin).as_vec2();
+        }
     }
+    (ai.rng, ai.ticks) = (near.rng, near.ticks);
+    let ai = &near;
     let to = ai.target - here;
     // Cap voulu : avant = (−sin lacet, −cos lacet) dans le plan (x, z).
     let desired = (-to.x).atan2(-to.y);
@@ -161,7 +221,7 @@ pub fn ai_input(
             }
             drive_input(1, steer, buttons)
         }
-        VehicleParams::Plane(p) => fly(ai, state, error, p.lift_speed),
+        VehicleParams::Plane(p) => fly(ai, state, ground, error, p.lift_speed),
     }
 }
 
@@ -191,7 +251,15 @@ fn sail(state: &VehicleState, ground: &dyn Ground, here: Vec2, steer: i8, deep: 
 }
 
 /// Avion : décolle, rejoint l'altitude de croisière, vire vers son but.
-fn fly(ai: &VehicleAi, state: &VehicleState, error: f32, lift_speed: f32) -> MoveInput {
+fn fly(
+    ai: &VehicleAi,
+    state: &VehicleState,
+    ground: &dyn Ground,
+    error: f32,
+    lift_speed: f32,
+) -> MoveInput {
+    /// Hauteur (m) à partir de laquelle un avion vire sans retenue.
+    const FREE_TURN: f32 = 50.0;
     if state.flags & FLAG_GROUNDED != 0 && state.position.y < ai.cruise_altitude - 20.0 {
         // Décollage dans l'axe : plein gaz, manche tiré à la vitesse de rotation.
         let pull = i8::from(state.speed > lift_speed * 0.9);
@@ -200,7 +268,10 @@ fn fly(ai: &VehicleAi, state: &VehicleState, error: f32, lift_speed: f32) -> Mov
     let altitude = state.position.y;
     let climb = ((ai.cruise_altitude - altitude) * 0.01).clamp(-0.15, 0.2);
     let pitch_cmd = toward(state.pitch, climb, 0.02);
-    let bank = (error * 1.2).clamp(-0.6, 0.6);
+    // Près du sol, une aile penchée le toucherait : l'avion monte d'abord, puis vire.
+    let room = altitude - ground.height(state.position.x, state.position.z);
+    let steep = (room / FREE_TURN).clamp(0.05, 1.0) * 0.6;
+    let bank = (error * 1.2).clamp(-steep, steep);
     // Roulis positif = virage à gauche ; x = +1 incline à droite.
     let roll_cmd = -toward(state.roll, bank, 0.05);
     let buttons = if state.throttle < 0.75 {
@@ -223,9 +294,16 @@ fn built_input(
     steer: i8,
 ) -> MoveInput {
     match b.family {
+        // Un train suit sa voie : il avance.
+        VehicleKind::Train => drive_input(1, 0, 0),
         VehicleKind::Car | VehicleKind::Moto | VehicleKind::Horse => {
             let here = Vec2::new(state.position.x, state.position.z);
-            roll_on(ai, state, here, error, steer)
+            let input = roll_on(ai, state, here, error, steer);
+            // Une moto freine court toute droite, long quand elle penche.
+            if b.land.bike.is_some() && input.y < 0 {
+                return drive_input(-1, 0, 0);
+            }
+            input
         }
         VehicleKind::Boat | VehicleKind::Submarine => {
             let here = Vec2::new(state.position.x, state.position.z);
@@ -236,7 +314,7 @@ fn built_input(
                 Core::Machine(m) => m.stall_speed().unwrap_or(20.0),
                 Core::Car(_) => 20.0,
             };
-            fly(ai, state, error, stall * 1.2)
+            fly(ai, state, ground, error, stall * 1.2)
         }
         VehicleKind::Helicopter | VehicleKind::Spaceship | VehicleKind::Aerostat => {
             let missing = ai.cruise_altitude - state.position.y;

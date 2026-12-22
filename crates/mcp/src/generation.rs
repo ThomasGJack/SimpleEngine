@@ -15,7 +15,7 @@ use se_gen::{
 };
 use serde_json::{Map, Value, json};
 
-use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
+use crate::dispatch::{FileChange, Out, arg_str, confirmed, json_text, safe_path};
 use crate::tools::object;
 use crate::{Permission, ToolContent, ToolDef};
 
@@ -351,59 +351,70 @@ pub fn call(assets: &Path, tool: &str, args: &Map<String, Value>) -> Option<Out>
             );
             Ok((vec![json_text(&value)], summary))
         })(),
-        "set_style_guide" => (|| {
-            if args.is_empty() {
-                return Err("rien à changer : donnez au moins palette, name, roughness, max_triangles, segments, notes ou references".to_owned());
-            }
-            let mut style = style(assets)?;
-            if let Some(Value::Object(p)) = args.get("palette") {
-                for (role, hex) in p {
-                    let hex = hex
-                        .as_str()
-                        .ok_or(format!("palette « {role} » : texte « #rrggbb » attendu"))?;
-                    se_gen::parse_hex(hex).map_err(|e| format!("palette « {role} » : {e}"))?;
-                    style.palette.insert(role.clone(), hex.to_owned());
-                }
-            }
-            if let Some(v) = args.get("name").and_then(Value::as_str) {
-                v.clone_into(&mut style.name);
-            }
-            if let Some(v) = args.get("notes").and_then(Value::as_str) {
-                v.clone_into(&mut style.notes);
-            }
-            if let Some(v) = args.get("roughness").and_then(Value::as_f64) {
-                style.roughness = (v as f32).clamp(0.0, 1.0);
-            }
-            if let Some(v) = args.get("max_triangles").and_then(Value::as_u64) {
-                style.max_triangles = v as usize;
-            }
-            if let Some(v) = args.get("segments").and_then(Value::as_u64) {
-                style.segments = (v as u32).clamp(3, 32);
-            }
-            if let Some(refs) = args.get("references") {
-                let refs: Vec<String> = serde_json::from_value(refs.clone()).map_err(|_| {
-                    "argument « references » : liste de chemins PNG attendue".to_owned()
-                })?;
-                for r in &refs {
-                    safe_path(assets, r, "png")?;
-                }
-                style
-                    .adopt_references(assets, &refs)
-                    .map_err(|e| e.to_string())?;
-            }
-            style
-                .save(&assets.join(STYLE_FILE))
-                .map_err(|e| e.to_string())?;
-            let summary = format!(
-                "guide de style « {} » enregistré dans {STYLE_FILE}",
-                style.name
-            );
-            Ok((
-                vec![json_text(&serde_json::to_value(&style).unwrap_or_default())],
-                summary,
-            ))
-        })(),
         _ => return None,
     };
     Some(out)
+}
+
+/// Prépare `set_style_guide` ; l'appelant écrit le fichier par une commande annulable.
+pub(crate) fn set_style_guide(
+    assets: &Path,
+    args: &Map<String, Value>,
+) -> Result<FileChange, String> {
+    if args.is_empty() {
+        return Err("rien à changer : donnez au moins palette, name, roughness, max_triangles, segments, notes ou references".to_owned());
+    }
+    let mut style = style(assets)?;
+    if let Some(Value::Object(p)) = args.get("palette") {
+        for (role, hex) in p {
+            let hex = hex
+                .as_str()
+                .ok_or(format!("palette « {role} » : texte « #rrggbb » attendu"))?;
+            se_gen::parse_hex(hex).map_err(|e| format!("palette « {role} » : {e}"))?;
+            style.palette.insert(role.clone(), hex.to_owned());
+        }
+    }
+    if let Some(v) = args.get("name").and_then(Value::as_str) {
+        v.clone_into(&mut style.name);
+    }
+    if let Some(v) = args.get("notes").and_then(Value::as_str) {
+        v.clone_into(&mut style.notes);
+    }
+    if let Some(v) = args.get("roughness").and_then(Value::as_f64) {
+        style.roughness = (v as f32).clamp(0.0, 1.0);
+    }
+    if let Some(v) = args.get("max_triangles").and_then(Value::as_u64) {
+        style.max_triangles = v as usize;
+    }
+    if let Some(v) = args.get("segments").and_then(Value::as_u64) {
+        style.segments = (v as u32).clamp(3, 32);
+    }
+    if let Some(refs) = args.get("references") {
+        let refs: Vec<String> = serde_json::from_value(refs.clone())
+            .map_err(|_| "argument « references » : liste de chemins PNG attendue".to_owned())?;
+        for r in &refs {
+            safe_path(assets, r, "png")?;
+        }
+        style
+            .adopt_references(assets, &refs)
+            .map_err(|e| e.to_string())?;
+    }
+    let path = assets.join(STYLE_FILE);
+    let contents = style
+        .to_toml(&path)
+        .map_err(|e| e.to_string())?
+        .into_bytes();
+    let summary = format!(
+        "guide de style « {} » enregistré dans {STYLE_FILE}",
+        style.name
+    );
+    let answer = (
+        vec![json_text(&serde_json::to_value(&style).unwrap_or_default())],
+        summary,
+    );
+    Ok(FileChange {
+        path,
+        contents,
+        answer,
+    })
 }

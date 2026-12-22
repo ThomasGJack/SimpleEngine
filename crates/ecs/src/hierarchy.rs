@@ -131,23 +131,52 @@ fn unlink(mut world: DeferredWorld<'_>, ctx: HookContext) {
         .try_remove::<(AttachedTo, AttachState)>();
 }
 
+/// Enfants à supprimer ou à détacher, pendant que [`remove_family`] tourne.
+#[derive(Resource, Default)]
+struct Orphans(Vec<Entity>);
+
+/// Suppression en file, jamais l'une dans l'autre : une chaîne de milliers d'objets ferait
+/// déborder la pile.
 fn remove_children(mut world: DeferredWorld<'_>, ctx: HookContext) {
-    let children: Vec<(Entity, bool)> = world
+    let children: Vec<Entity> = world
         .get::<Attachments>(ctx.entity)
-        .map(|a| {
-            a.0.iter()
-                .map(|c| (*c, world.get::<KeepWhenParentRemoved>(*c).is_some()))
-                .collect()
-        })
+        .map(|a| a.0.clone())
         .unwrap_or_default();
-    let mut commands = world.commands();
-    for (child, keep) in children {
-        if keep {
-            commands.entity(child).try_remove::<Parent>();
-        } else {
-            commands.entity(child).try_despawn();
+    if children.is_empty() {
+        return;
+    }
+    if let Some(mut orphans) = world.get_resource_mut::<Orphans>() {
+        orphans.0.extend(children);
+    } else {
+        world
+            .commands()
+            .queue(move |world: &mut World| remove_family(world, children));
+    }
+}
+
+fn remove_family(world: &mut World, mut next: Vec<Entity>) {
+    // Deux suppressions lancées dans la même commande : la première s'occupe de tout.
+    if let Some(mut orphans) = world.get_resource_mut::<Orphans>() {
+        orphans.0.extend(next);
+        return;
+    }
+    world.init_resource::<Orphans>();
+    while !next.is_empty() {
+        for child in next.drain(..) {
+            let Ok(mut entity) = world.get_entity_mut(child) else {
+                continue;
+            };
+            if entity.contains::<KeepWhenParentRemoved>() {
+                entity.remove::<Parent>();
+            } else {
+                entity.despawn();
+            }
+        }
+        if let Some(mut orphans) = world.get_resource_mut::<Orphans>() {
+            std::mem::swap(&mut next, &mut orphans.0);
         }
     }
+    world.remove_resource::<Orphans>();
 }
 
 fn euler(q: Quat) -> Vec3 {
@@ -345,6 +374,11 @@ fn label(world: &World, entity: Entity) -> String {
 /// # Errors
 /// [`EcsError::AttachCycle`] si `parent` est `child` elle-même ou l'un de ses descendants.
 pub fn check_attach(world: &World, child: Entity, parent: Entity) -> Result<(), EcsError> {
+    // Sans enfant, elle n'est l'ancêtre de personne : inutile de remonter la chaîne, ce qui
+    // rendrait quadratique l'ouverture d'une longue file d'objets.
+    if child != parent && world.get::<Attachments>(child).is_none() {
+        return Ok(());
+    }
     let mut current = Some(parent);
     while let Some(e) = current {
         if e == child {
@@ -413,6 +447,21 @@ fn link(world: &mut World, child: Entity) -> bool {
 }
 
 /// Recalcule un enfant relié d'après le placement monde de son parent.
+/// Une position locale n'a de sens qu'entre deux entités placées dans la même dimension : sans
+/// cela, l'enfant garde sa place et n'est plus que rangé sous son parent. S'il en retrouve
+/// une, l'attache se refait sur place.
+fn forget_local(world: &mut World, child: Entity) {
+    if let Some(mut link) = world.get_mut::<Parent>(child) {
+        link.set_if_neq(Parent {
+            id: link.id,
+            local: None,
+        });
+    }
+    if world.get::<AttachState>(child).is_some() {
+        world.entity_mut(child).remove::<AttachState>();
+    }
+}
+
 fn update_child(world: &mut World, child: Entity) {
     let Ok(entity) = world.get_entity(child) else {
         return;
@@ -430,9 +479,10 @@ fn update_child(world: &mut World, child: Entity) {
         .copied();
     let current = world_transform(world, child);
     // Parent sans placement (dossier, objet logique) : simple lien de regroupement.
-    // Si le parent retrouve un placement, seule la position locale compte.
     let Some(parent_world) = world_transform(world, parent) else {
-        if state.is_some() {
+        if current.is_some() {
+            forget_local(world, child);
+        } else if state.is_some() {
             world.entity_mut(child).remove::<AttachState>();
         }
         return;
@@ -448,34 +498,39 @@ fn update_child(world: &mut World, child: Entity) {
     {
         return;
     }
-    let local = match (given, &state, &current) {
-        // Placement monde retiré à la main : l'enfant n'est plus qu'un lien logique, et la
-        // scène enregistrée le dit.
-        (Some(_), Some(_), None) => {
-            if let Some(mut link) = world.get_mut::<Parent>(child) {
-                link.local = None;
-            }
-            world.entity_mut(child).remove::<AttachState>();
-            return;
-        }
+    let wanted = match (given, &state, &current) {
+        // Placement monde retiré à la main : l'enfant n'est plus qu'un lien logique.
+        (Some(_), Some(_), None) => None,
         // L'enfant a bougé dans le monde (physique, script) : son local suit. Référence =
         // le parent tel qu'il était, pour qu'un passager qui marche sur un bateau en
         // mouvement avance avec lui.
         (Some(given), Some(s), Some(current)) if given == s.local && *current != s.world => {
-            match s.parent_world.relative(current) {
-                Some(local) => local,
-                None => return,
-            }
+            s.parent_world.relative(current)
         }
-        (Some(given), _, _) => given,
-        // Attache sur place.
-        (None, _, Some(current)) => match parent_world.relative(current) {
-            Some(local) => local,
-            None => return,
-        },
-        (None, _, None) => return,
+        (given, ..) => given,
     };
-    let Some(pose) = parent_world.compose(&local) else {
+    let placed = |local: LocalTransform| {
+        let pose = parent_world.compose(&local)?;
+        // La place 3D l'emporte sur la place 2D : un enfant qui a les deux ne suit pas un
+        // parent 2D.
+        let hidden = matches!(
+            (&pose, &current),
+            (LocalTransform::D2(_), Some(LocalTransform::D3(_)))
+        );
+        (!hidden).then_some((local, pose))
+    };
+    // Sans position locale utilisable : attache sur place. Le résultat ne dépend ainsi que de
+    // ce qui s'enregistre, et tous les éditeurs d'une session trouvent le même.
+    let found = wanted.and_then(placed).or_else(|| {
+        let here = parent_world.relative(current.as_ref()?)?;
+        placed(here)
+    });
+    let Some((local, pose)) = found else {
+        if current.is_some() || (given.is_some() && state.is_some()) {
+            forget_local(world, child);
+        } else if state.is_some() {
+            world.entity_mut(child).remove::<AttachState>();
+        }
         return;
     };
     write_world(world, child, pose);
@@ -527,6 +582,96 @@ pub fn refresh_attachments(world: &mut World, entity: Entity) {
     if has_children {
         update_subtree(world, entity, &mut Vec::new());
     }
+}
+
+/// Refait les liens de ces entités après avoir remis leur [`Parent`] et leur position tels
+/// quels (annulation). Rien n'est recalculé, sauf la place d'un enfant dont le parent a bougé
+/// depuis (autre éditeur).
+pub fn relink(world: &mut World, entities: &[Entity]) {
+    for entity in entities {
+        world.entity_mut(*entity).remove::<AttachState>();
+    }
+    // Un ancien lien pas encore refait peut faire croire à une boucle : on y revient.
+    let mut left = entities.to_vec();
+    loop {
+        let before = left.len();
+        left.retain(|entity| {
+            let linked = link(world, *entity);
+            if !linked {
+                world.entity_mut(*entity).remove::<AttachedTo>();
+            }
+            !linked && world.get::<Parent>(*entity).is_some()
+        });
+        if left.is_empty() || left.len() == before {
+            break;
+        }
+    }
+    for entity in entities {
+        if !keep_in_place(world, *entity) {
+            refresh_attachments(world, *entity);
+        }
+    }
+    // Enfants attachés depuis : eux suivent leur parent.
+    for entity in entities {
+        refresh_children(world, *entity);
+    }
+}
+
+/// Note que `entity` est à sa place, si sa position est bien, à un arrondi près, celle que
+/// donne son parent (ou ne dépend de personne). Sans cette note, son prochain déplacement
+/// serait pris pour un écart à corriger.
+fn keep_in_place(world: &mut World, entity: Entity) -> bool {
+    let (Some(parent), Some(link)) = (
+        world.get::<AttachedTo>(entity).map(|a| a.0),
+        world.get::<Parent>(entity).copied(),
+    ) else {
+        return true;
+    };
+    if world.get::<crate::BoneSocket>(entity).is_some() {
+        return false;
+    }
+    let current = world_transform(world, entity);
+    match (world_transform(world, parent), link.local, current) {
+        (None, Some(_), Some(_)) => false,
+        (None, ..) | (_, None, None) => true,
+        (Some(_), None, Some(_)) | (Some(_), Some(_), None) => false,
+        (Some(parent_world), Some(local), Some(current)) => {
+            let Some(wanted) = parent_world.compose(&local) else {
+                return false;
+            };
+            let same_dimension =
+                std::mem::discriminant(&wanted) == std::mem::discriminant(&current);
+            if !same_dimension || !nearly(&wanted, &current) {
+                return false;
+            }
+            world.entity_mut(entity).insert(AttachState {
+                parent,
+                parent_world,
+                local,
+                world: current,
+            });
+            true
+        }
+    }
+}
+
+fn nearly(a: &LocalTransform, b: &LocalTransform) -> bool {
+    // Position à part, en `f64` : loin du centre, l'arrondi d'une matrice vaut des mètres.
+    let parts = |t: &LocalTransform| match t {
+        LocalTransform::D3(t) => (
+            t.position(),
+            glam::Mat3::from_quat(t.quat()) * glam::Mat3::from_diagonal(t.scale),
+        ),
+        LocalTransform::D2(t) => (
+            t.translation.extend(0.0).as_dvec3(),
+            glam::Mat3::from_rotation_z(t.rotation)
+                * glam::Mat3::from_diagonal(t.scale.extend(1.0)),
+        ),
+    };
+    let ((at_a, turn_a), (at_b, turn_b)) = (parts(a), parts(b));
+    let size = turn_a.x_axis.length().max(1.0);
+    let slack = 1e-3 * f64::from(size) + 1e-6 * at_a.abs().max_element();
+    at_a.abs_diff_eq(at_b, slack) && turn_a.abs_diff_eq(turn_b, 1e-3 * size)
 }
 
 /// Replace seulement les descendants de `entity` (aperçu d'un déplacement dans l'éditeur :
@@ -857,5 +1002,36 @@ mod tests {
         assert_eq!(ids, [4, 3, 1, 2, 5]);
         let cycle = parents_first(vec![(1, Some(2)), (2, Some(1))], |(id, p)| (Some(*id), *p));
         assert_eq!(cycle.len(), 2);
+    }
+
+    /// Bevy supprime les enfants l'un dans l'autre : une longue file débordait de la pile.
+    #[test]
+    fn a_long_chain_is_removed_on_a_small_stack() {
+        std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(|| {
+                let mut world = World::new();
+                let mut chain = vec![world.spawn(Transform3d::IDENTITY).id()];
+                for _ in 1..20_000 {
+                    let child = world.spawn(Transform3d::IDENTITY).id();
+                    attach(&mut world, child, chain[chain.len() - 1], None).unwrap();
+                    chain.push(child);
+                }
+                let passenger = chain[10_000];
+                world.entity_mut(passenger).insert(KeepWhenParentRemoved);
+                world.despawn(chain[0]);
+                assert!(
+                    chain[..10_000]
+                        .iter()
+                        .all(|e| world.get_entity(*e).is_err())
+                );
+                assert!(chain[10_000..].iter().all(|e| world.get_entity(*e).is_ok()));
+                assert!(world.get::<Parent>(passenger).is_none());
+                world.despawn(passenger);
+                assert!(chain.iter().all(|e| world.get_entity(*e).is_err()));
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     }
 }

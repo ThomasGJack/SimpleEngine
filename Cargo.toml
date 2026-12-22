@@ -6,7 +6,9 @@ members = [
     "crates/access",
     "crates/destruction",
     "crates/liquid",
+    "crates/space",
     "crates/wind",
+    "crates/look",
     "crates/gas",
     "crates/heat",
     "crates/electric",
@@ -64,6 +66,7 @@ members = [
     "crates/vcs",
     "crates/collab",
     "crates/creator",
+    "crates/patine",
     "crates/proc",
     "crates/xr",
     "crates/openxr",
@@ -75,6 +78,7 @@ members = [
     "crates/launcher",
     "crates/trail",
     "crates/web",
+    "crates/demos",
     "crates/native_mods",
     "crates/native_mods/fixture",
     "crates/portal",
@@ -84,6 +88,7 @@ members = [
     "crates/action",
     "crates/senses",
     "crates/race",
+    "crates/camera",
     "crates/compat",
     "crates/zstd",
     "crates/android",
@@ -99,6 +104,7 @@ publish = false
 [workspace.dependencies]
 se_anim = { path = "crates/anim" }
 se_core = { path = "crates/core" }
+se_camera = { path = "crates/camera" }
 se_render = { path = "crates/render" }
 se_color = { path = "crates/color" }
 se_access = { path = "crates/access" }
@@ -146,6 +152,7 @@ se_nav = { path = "crates/nav" }
 se_brain = { path = "crates/brain" }
 se_populate = { path = "crates/populate" }
 se_terrain = { path = "crates/terrain" }
+se_patine = { path = "crates/patine" }
 se_proc = { path = "crates/proc" }
 se_vehicle = { path = "crates/vehicle" }
 se_trail = { path = "crates/trail" }
@@ -171,7 +178,9 @@ se_heat = { path = "crates/heat" }
 se_electric = { path = "crates/electric" }
 se_destruction = { path = "crates/destruction" }
 se_liquid = { path = "crates/liquid" }
+se_space = { path = "crates/space" }
 se_wind = { path = "crates/wind" }
+se_look = { path = "crates/look" }
 se_gas = { path = "crates/gas" }
 
 # Phase 1 : fenêtre, rendu, maths, images
@@ -183,10 +192,13 @@ wgpu = "30"
 glam = { version = "0.34", features = ["bytemuck", "serde"] }
 # Tests seulement : décodeur indépendant qui contrôle nos encodeurs de textures (phase 134).
 texture2ddecoder = "0.1.2"
-image = { version = "0.25", default-features = false, features = ["png", "hdr"] }
-gltf = { version = "1.4", default-features = false, features = ["utils", "names"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "hdr"] }
+gltf = { version = "1.4", default-features = false, features = ["utils", "names", "extensions", "KHR_texture_transform", "KHR_materials_transmission", "KHR_materials_ior", "KHR_materials_emissive_strength", "KHR_materials_unlit"] }
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "1"
+# `Instant` qui marche aussi dans le navigateur (celui de `std` y panique) ; sur PC, c'est
+# exactement `std::time`. Déjà dans l'arbre via winit.
+web-time = "1.1"
 # Phase 23 : validation WGSL hors GPU (déjà dans l'arbre via wgpu)
 naga = { version = "30", features = ["wgsl-in"] }
 anyhow = "1"
@@ -318,6 +330,17 @@ overflow-checks = true
 [profile.release.package.server]
 overflow-checks = true
 
+# Client navigateur (`sebuild --web`) : il se télécharge à chaque première visite, la taille
+# passe avant le temps de compilation.
+[profile.web]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+opt-level = "s"
+# `wasm-bindgen` lit la liste des fonctions du processeur, qu'un `strip` complet efface ; il
+# retire ensuite les noms.
+strip = "debuginfo"
+
 [profile.dist]
 inherits = "release"
 lto = "thin"
@@ -353,6 +376,10 @@ opt-level = 2
 [profile.dev.package.se_terrain]
 opt-level = 2
 
+# Phase 160 : équilibre des bâtiments (grand système linéaire à chaque rupture).
+[profile.dev.package.se_destruction]
+opt-level = 2
+
 # Phase 103 : calcul pur (tissu NeDO, entraînement des mini IA) ; sans optimisation, leurs tests
 # prenaient plus de 6 minutes. Petits crates : la compilation reste rapide.
 [profile.dev.package.se_cloth]
@@ -372,6 +399,10 @@ opt-level = 2
 [profile.dev.package.se_net]
 opt-level = 2
 
+# Dix navigateurs prédisent leur marche à côté du serveur dans un même test.
+[profile.dev.package.se_web]
+opt-level = 2
+
 # Phase 158 : la carte des abris d'une ville (1,6 million de cases) arrêtait 13 s le premier tick
 # d'un serveur de développement.
 [profile.dev.package.se_matter]
@@ -380,7 +411,28 @@ opt-level = 2
 [profile.dev.package.se_gas]
 opt-level = 2
 
+# Phase 155 : couper un quartier parmi 10 000 appareils, faire brûler une pièce ; sans optimisation,
+# un seul de ces tests prenait plus de deux minutes.
+[profile.dev.package.se_electric]
+opt-level = 2
+
+[profile.dev.package.se_heat]
+opt-level = 2
+
 [profile.dev.package.se_wind]
+opt-level = 2
+
+# Phase 170 : des millions de pas d'orbite dans les tests.
+[profile.dev.package.se_space]
+opt-level = 2
+
+# Phase 161 : eau sur grille (jusqu'à un million de cases par tick).
+[profile.dev.package.se_liquid]
+opt-level = 2
+
+# Phase 169 : l'air est calculé pale par pale ; 100 appareils ralentissaient un serveur de
+# développement sous ses 20 ticks par seconde.
+[profile.dev.package.se_vehicle]
 opt-level = 2
 
 # Phase 129 : filtres des oreilles et rayons du son, calculés en continu pendant les tests.

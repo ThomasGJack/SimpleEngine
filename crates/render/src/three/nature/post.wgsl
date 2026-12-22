@@ -58,6 +58,10 @@ fn precip_layer(rd: vec3<f32>, wind: vec2<f32>, d: f32, scene_dist: f32, snowing
     if h > nature.params.z * 0.9 {
         return 0.0;
     }
+    // Rien ne tombe à travers un toit.
+    if !drop_falls(p) {
+        return 0.0;
+    }
     let local = fract(vec2<f32>(u, v) / cell) - vec2<f32>(0.5);
     let offset = (hash21(id * 1.7 + 4.1) - 0.5) * 0.6;
     if snowing {
@@ -88,9 +92,10 @@ fn fs_post(in: PostOut) -> Veil {
         // Brouillard de hauteur : densité qui décroît avec l'altitude.
         let hscale = nature.fog_color.w;
         let dy = p.y - cam.y;
-        var height_factor = exp(-max(cam.y, 0.0) / hscale);
+        let high = cam.y + nature.origin.y;
+        var height_factor = exp(-max(high, 0.0) / hscale);
         if abs(dy) > 0.01 {
-            height_factor = (exp(-max(cam.y, 0.0) / hscale) - exp(-max(p.y, 0.0) / hscale))
+            height_factor = (exp(-max(high, 0.0) / hscale) - exp(-max(high + dy, 0.0) / hscale))
                 / (dy / hscale);
         }
         fog = 1.0 - exp(-nature.params.y * scene_dist * max(height_factor, 0.05));

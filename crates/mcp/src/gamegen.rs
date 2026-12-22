@@ -130,12 +130,15 @@ fn game_dir(assets: &Path, args: &Map<String, Value>) -> Result<PathBuf, String>
     Ok(games_root(assets).join(name))
 }
 
-/// Images de base du moteur, copiées si les assets du projet les ont.
-fn engine_assets(assets: &Path) -> Option<&Path> {
-    ["test/box_16.png", "test/circle_32.png", PLAYER_SPRITE]
-        .iter()
-        .all(|r| assets.join(r).exists())
-        .then_some(assets)
+/// Dossier où prendre les images de base du jeu : les assets du projet, sinon ceux du moteur.
+fn engine_assets(assets: &Path) -> Option<PathBuf> {
+    [assets.to_path_buf(), se_starter::engine_assets()]
+        .into_iter()
+        .find(|dir| {
+            ["test/box_16.png", "test/circle_32.png", PLAYER_SPRITE]
+                .iter()
+                .all(|r| dir.join(r).exists())
+        })
 }
 
 fn summary(project: &GameProject, dir: &Path) -> Value {
@@ -167,7 +170,8 @@ fn save(assets: &Path, project: &GameProject, dir: &Path, note: &str) -> Out {
             issues.join(" ; ")
         ));
     }
-    let written = write_project(project, dir, engine_assets(assets)).map_err(|e| e.to_string())?;
+    let written =
+        write_project(project, dir, engine_assets(assets).as_deref()).map_err(|e| e.to_string())?;
     let mut value = summary(project, dir);
     value["files"] = json!(written.files.len());
     value["balance"] = json!(project.balance);

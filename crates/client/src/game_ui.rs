@@ -36,6 +36,18 @@ ui_back = ["Key:Escape", "Key:Backspace", "Pad:East", "Pad:Start"]
 
 const RELOAD_INTERVAL: Duration = Duration::from_millis(500);
 
+/// Touches et boutons qu'un menu ouvert garde pour lui.
+#[must_use]
+pub fn menu_bindings() -> Vec<se_input::Binding> {
+    InputMap::from_toml_str(UI_INPUT, Path::new("ui (défaut)"))
+        .map(|map| {
+            map.actions()
+                .flat_map(|a| map.bindings(a).to_vec())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Taille virtuelle de l'UI pour un écran (hauteur 720, largeur selon le format).
 #[must_use]
 pub fn ui_size(screen: (u32, u32)) -> Vec2 {
@@ -46,7 +58,33 @@ pub fn ui_size(screen: (u32, u32)) -> Vec2 {
     )
 }
 
-/// Valeur JSON d'un chemin `Entité.Composant.champ[.sous-champ…]` (entité trouvée par son `Name`).
+/// Joueur de cet écran dans une partie en ligne : `@joueur` dans une liaison.
+#[derive(bevy_ecs::resource::Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalPlayer(pub bevy_ecs::entity::Entity);
+
+/// Joueur désigné par `@joueur` : celui de la connexion, sinon le premier de la scène.
+fn local_player(world: &mut World) -> Option<bevy_ecs::entity::Entity> {
+    use bevy_ecs::query::{With, Without};
+    if let Some(player) = world.get_resource::<LocalPlayer>() {
+        return Some(player.0);
+    }
+    let player = world
+        .query_filtered::<bevy_ecs::entity::Entity, With<se_script::Player>>()
+        .iter(world)
+        .next();
+    player.or_else(|| {
+        world
+            .query_filtered::<bevy_ecs::entity::Entity, (
+                With<se_physics::CharacterController>,
+                Without<se_nav::NavAgent>,
+            )>()
+            .iter(world)
+            .next()
+    })
+}
+
+/// Valeur JSON d'un chemin `Entité.Composant.champ[.sous-champ…]` (entité trouvée par son `Name`,
+/// ou `@joueur` : le joueur devant cet écran).
 #[must_use]
 pub fn resolve_path(
     world: &mut World,
@@ -55,20 +93,25 @@ pub fn resolve_path(
 ) -> Option<serde_json::Value> {
     let mut parts = path.split('.');
     let (entity_name, component) = (parts.next()?, parts.next()?);
-    let mut query = world.query::<(bevy_ecs::entity::Entity, &Name)>();
-    let entity = query
-        .iter(world)
-        .find(|(_, n)| n.0 == entity_name)
-        .map(|(e, _)| e)?;
-    let mut value = registry.get(world, entity, component).ok()??;
-    for field in parts {
-        // Un nombre désigne la case d'une liste (`Course.RaceHud.standings.0`).
-        value = match field.parse::<usize>() {
-            Ok(index) if value.is_array() => value.get(index)?.clone(),
-            _ => value.get(field)?.clone(),
-        };
+    let own = match entity_name {
+        crate::player_hud::LOCAL_PLAYER => crate::player_hud::value(world, component),
+        crate::key_labels::KEYS => crate::key_labels::value(world, component),
+        _ => None,
+    };
+    if let Some(value) = own {
+        return se_ui::field_at(&value, parts).cloned();
     }
-    Some(value)
+    let entity = if entity_name == se_ui::orders::PLAYER {
+        local_player(world)?
+    } else {
+        let mut query = world.query::<(bevy_ecs::entity::Entity, &Name)>();
+        query
+            .iter(world)
+            .find(|(_, n)| n.0 == entity_name)
+            .map(|(e, _)| e)?
+    };
+    let value = registry.get(world, entity, component).ok()??;
+    se_ui::field_at(&value, parts).cloned()
 }
 
 /// Charge les écrans `<assets>/ui/*.seui` dans le monde (ressource [`UiFlow`]), sans fenêtre
@@ -124,6 +167,7 @@ pub fn sync_settings(world: &mut World) {
     sync_language(world);
     if let Some(mut flow) = world.remove_non_send::<UiFlow>() {
         crate::accessibility::sync(world, &mut flow);
+        crate::player_options::sync(world, &mut flow);
         world.insert_non_send(flow);
     }
 }
@@ -159,10 +203,26 @@ pub fn apply_bindings(world: &mut World, registry: &ComponentRegistry) {
         return;
     };
     let paths = flow.binding_paths();
+    let reads = |root: &str| {
+        paths
+            .iter()
+            .any(|p| p.split('.').next().is_some_and(|first| first == root))
+    };
+    if reads(crate::player_hud::LOCAL_PLAYER) {
+        crate::player_hud::refresh(world);
+    }
+    if reads(crate::key_labels::KEYS) {
+        crate::key_labels::ensure(world);
+    }
     if !paths.is_empty() {
         let values: std::collections::HashMap<String, serde_json::Value> = paths
             .into_iter()
-            .filter_map(|p: String| resolve_path(world, registry, &p).map(|v| (p, v)))
+            .filter_map(|p: String| {
+                // Sinon une valeur d'écran (`online.lan`), rangée sous le même nom.
+                let value = resolve_path(world, registry, &p)
+                    .or_else(|| serde_json::to_value(flow.stored(&p)?).ok())?;
+                Some((p, value))
+            })
             .collect();
         flow.apply_bindings(&|p| values.get(p).cloned());
     }
@@ -189,11 +249,17 @@ fn panel_pointer(
     crate::world_panels::pointer(world, &view, click).1
 }
 
-/// Ce que le moteur fait lui-même des événements des écrans : accessibilité et repère de la
-/// carte. Renvoie les lignes pour la console.
+/// Ce que le moteur fait lui-même des événements des écrans : options, accessibilité, choix
+/// gardés d'une partie à l'autre et repère de la carte. Renvoie les lignes pour la console.
 pub fn on_events(world: &mut World, events: &[FlowEvent]) -> Option<String> {
     crate::world_map::on_events(world, events);
-    crate::accessibility::on_events(world, events)
+    let lines = [
+        crate::menu_memory::on_events(world, events),
+        crate::player_options::on_events(world, events),
+        crate::accessibility::on_events(world, events),
+    ];
+    let lines: Vec<String> = lines.into_iter().flatten().collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 /// UI en jeu d'un client.
@@ -204,6 +270,8 @@ pub struct GameUi {
     gamepads: Gamepads,
     last_check: Instant,
     last_frame: Instant,
+    /// Écran au sommet à la fin de l'image précédente.
+    shown: Option<String>,
     /// Messages pour la console (écrans invalides, actions…).
     pub messages: Vec<String>,
 }
@@ -255,11 +323,16 @@ impl GameUi {
         Ok(Self::new(assets))
     }
 
-    /// Comme [`Self::load`], même si le jeu n'a pas d'écrans à lui.
-    pub fn load_empty(world: &mut World, assets: &Path) -> (Option<Self>, Vec<String>) {
-        let (loaded, mut messages) = insert_flow(world, assets, None);
-        if !loaded {
-            return (None, messages);
+    /// Affiche les écrans déjà dans le monde, avec ceux que les scripts ont ouverts. Sans eux,
+    /// les charge, même si le jeu n'a pas d'écrans à lui.
+    pub fn attach(world: &mut World, assets: &Path) -> (Option<Self>, Vec<String>) {
+        let mut messages = Vec::new();
+        if world.get_non_send::<UiFlow>().is_none() {
+            let (loaded, more) = insert_flow(world, assets, None);
+            messages.extend(more);
+            if !loaded {
+                return (None, messages);
+            }
         }
         let (ui, more) = Self::new(assets);
         messages.extend(more);
@@ -282,6 +355,7 @@ impl GameUi {
             gamepads: Gamepads::new(),
             last_check: Instant::now(),
             last_frame: Instant::now(),
+            shown: None,
             messages: Vec::new(),
         };
         (ui, messages)
@@ -298,7 +372,29 @@ impl GameUi {
         &self.assets
     }
 
-    /// Un écran est ouvert (l'UI capte alors Échap et la navigation).
+    /// Un menu est ouvert : clavier, manette, souris et doigt sont pour lui. Un affichage de jeu
+    /// (score, vie) les laisse au jeu.
+    #[must_use]
+    pub fn takes_input(world: &World) -> bool {
+        world
+            .get_non_send::<UiFlow>()
+            .is_some_and(|f| f.takes_input())
+    }
+
+    /// Un clic en `cursor` (pixels) est pour l'interface : menu ouvert, ou bouton de l'affichage.
+    #[must_use]
+    pub fn takes_click(world: &World, cursor: Option<Vec2>, screen: Option<(u32, u32)>) -> bool {
+        let Some(flow) = world.get_non_send::<UiFlow>() else {
+            return false;
+        };
+        let button = || {
+            let ((w, h), at, ui) = (screen?, cursor?, flow.top()?);
+            ui.hit(ui.screen_to_ui(at, Vec2::new(w as f32, h as f32)))
+        };
+        flow.takes_input() || button().is_some()
+    }
+
+    /// Un écran est ouvert, même un simple affichage (Échap est alors pour lui).
     #[must_use]
     pub fn is_open(world: &World) -> bool {
         world
@@ -387,6 +483,11 @@ impl GameUi {
         (input, events)
     }
 
+    /// Entrées de l'interface (tests : clavier et manette simulés).
+    pub fn input_mut(&mut self) -> &mut InputState {
+        &mut self.input
+    }
+
     #[cfg(test)]
     pub(crate) fn press_for_test(&mut self, key: winit::keyboard::KeyCode, down: bool) {
         let input = se_input::PhysicalInput::Key(format!("{key:?}"));
@@ -425,6 +526,7 @@ impl GameUi {
         self.use_hand(world);
         self.gamepads.poll(&mut self.input);
         self.input.update();
+        se_script_api::ui::report_pending(world);
         let Some(mut flow) = world.remove_non_send::<UiFlow>() else {
             return Vec::new();
         };
@@ -451,17 +553,23 @@ impl GameUi {
             flow.top()
                 .map(|ui| ui.screen_to_ui(p, Vec2::new(screen.0 as f32, screen.1 as f32)))
         });
+        // Un écran ouvert par le jeu depuis la dernière image ne reçoit pas la touche qui l'a
+        // ouvert : Échap ouvrirait la pause et la fermerait aussitôt.
+        let fresh = flow.current() != self.shown.as_deref();
+        let pressed = |action: &str| !fresh && self.input.just_pressed(action);
         let input = UiInput {
-            up: self.input.just_pressed("ui_up"),
-            down: self.input.just_pressed("ui_down"),
-            left: self.input.just_pressed("ui_left"),
-            right: self.input.just_pressed("ui_right"),
-            accept: self.input.just_pressed("ui_accept"),
-            back: self.input.just_pressed("ui_back"),
+            up: pressed("ui_up"),
+            down: pressed("ui_down"),
+            left: pressed("ui_left"),
+            right: pressed("ui_right"),
+            accept: pressed("ui_accept"),
+            back: pressed("ui_back"),
             pointer,
             click,
         };
         let (input, asked) = self.obey_reader(world, &mut flow, input);
+        // Clics de l'IA : les scripts viennent de les recevoir.
+        let told = flow.waiting();
         let mut events = match flow.frame(&input, size) {
             Ok(e) => e,
             Err(e) => {
@@ -471,7 +579,8 @@ impl GameUi {
         };
         events.extend(asked);
         // Un menu ouvert garde la souris ; un simple affichage la laisse aux écrans du monde.
-        let menu = flow.top().is_some_and(|ui| !ui.focusables().is_empty());
+        let menu = flow.takes_input();
+        self.shown = flow.current().map(str::to_owned);
         world.insert_non_send(flow);
         apply_bindings(world, registry);
         crate::world_map::update(world, &self.assets, false);
@@ -483,7 +592,7 @@ impl GameUi {
         if let Some(mut panels) = world.get_non_send_mut::<crate::world_panels::WorldPanels>() {
             self.messages.append(&mut panels.messages);
         }
-        se_script_api::ui::report_events(world, &events);
+        se_script_api::ui::report_events(world, events.get(told..).unwrap_or_default());
         for e in &events {
             if let FlowEvent::Action { action, screen, .. } = e {
                 self.messages

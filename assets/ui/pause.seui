@@ -3,6 +3,7 @@
   "name": "pause",
   "focus": "pause.resume",
   "overlay": true,
+  "pause": true,
   "root": {
     "type": "panel",
     "align": "center",
@@ -21,12 +22,6 @@
             "type": "text",
             "text": "Pause",
             "size": 30
-          },
-          {
-            "type": "text",
-            "text": "Forge FR #1 · 812 joueurs",
-            "size": 13,
-            "color": "text_muted"
           },
           {
             "type": "panel",

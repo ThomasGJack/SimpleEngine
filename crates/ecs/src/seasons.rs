@@ -39,6 +39,9 @@ pub struct Climate {
     pub snowpack: Snowpack,
     /// Eau rendue par la fonte et les sols saturés le dernier jour (mm), pour les rivières.
     pub runoff: f32,
+    /// Part de `runoff` venue de la fonte de la neige (mm) : elle gonfle les étendues d'eau qui
+    /// coulent (phase 161), petit à petit pendant la journée.
+    pub melt: f32,
     /// Prochain jour à calculer.
     pub day: i64,
 }
@@ -59,6 +62,7 @@ impl Default for Climate {
             active_radius: 300.0,
             snowpack: Snowpack::default(),
             runoff: 0.0,
+            melt: 0.0,
             day: 0,
         }
     }
@@ -392,6 +396,9 @@ pub struct PlantZone {
     /// Plantes enlevées une à une : numéro de génération et rang dans la génération.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub removed: Vec<(u16, u32)>,
+    /// Arbres tués par le feu et encore debout, comptés aussi dans `removed`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub charred: Vec<(u16, u32)>,
 }
 
 /// Plantes de même espèce et de même âge dans une zone. Chacune a sa place, sa taille et sa
@@ -482,7 +489,7 @@ impl Herd {
     /// Nombre d'animaux.
     #[must_use]
     pub fn count(&self) -> u32 {
-        self.ages.iter().sum()
+        self.ages.iter().fold(0, |all, n| all.saturating_add(*n))
     }
 }
 
@@ -510,6 +517,122 @@ pub struct IceCover {
 impl IceCover {
     /// Épaisseur (m) qui porte une personne (repère de sécurité usuel : 10 cm).
     pub const BEARS: f32 = 0.10;
+}
+
+/// Incendie d'une plantation, case par case. Il naît d'un vrai feu (`se_heat`) et suit
+/// l'humidité, le vent et la pente (`se_seasons::wildfire`). État du serveur ; les clients
+/// reçoivent [`WildfireView`].
+#[derive(Component, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Wildfire {
+    /// Cases déjà atteintes par le feu, en suites (première, nombre), dans l'ordre.
+    pub reached: Vec<[u32; 2]>,
+    /// Cases en feu.
+    pub burning: Vec<BurningCell>,
+    /// Cases que le feu approche : numéro et part du chemin faite (0 à 1).
+    pub warming: Vec<(u32, f32)>,
+    /// Plantes tuées depuis le début de l'incendie.
+    pub killed: u64,
+}
+
+/// Une case en feu.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct BurningCell {
+    /// Numéro, rangée par rangée.
+    pub cell: u32,
+    /// Depuis combien de temps (s).
+    pub age: f32,
+    /// Énergie encore à dégager (kJ/m²).
+    pub fuel: f32,
+    /// Puissance (kW/m²).
+    pub power: f32,
+    /// Pente du terrain (montée par mètre vers X et vers Z).
+    pub slope: [f32; 2],
+    /// Hauteur du sol (m).
+    pub ground: f32,
+    /// Le feu a pris les cimes.
+    pub crown: bool,
+    /// Pied des flammes au-dessus du sol (m) : le bas du feuillage dans un feu de cimes.
+    pub lift: f32,
+}
+
+impl Wildfire {
+    /// Le feu est-il passé dans la case `cell` ?
+    #[must_use]
+    pub fn has_reached(&self, cell: u32) -> bool {
+        let next = self.reached.partition_point(|r| r[0] <= cell);
+        next > 0 && cell < self.reached[next - 1][0] + self.reached[next - 1][1]
+    }
+
+    /// Approche `cell` de l'inflammation de la part `by` (1 : elle s'allume au prochain pas).
+    /// `false` : le feu y est déjà passé.
+    pub fn approach(&mut self, cell: u32, by: f32) -> bool {
+        if self.has_reached(cell) {
+            return false;
+        }
+        match self.warming.binary_search_by_key(&cell, |w| w.0) {
+            Ok(i) => self.warming[i].1 += by,
+            Err(i) => self.warming.insert(i, (cell, by)),
+        }
+        true
+    }
+
+    /// Note le passage du feu dans `cell`. `false` : il y était déjà passé.
+    pub fn reach(&mut self, cell: u32) -> bool {
+        let next = self.reached.partition_point(|r| r[0] <= cell);
+        let joins_next = self.reached.get(next).is_some_and(|r| r[0] == cell + 1);
+        if let Some(run) = next.checked_sub(1).and_then(|i| self.reached.get_mut(i)) {
+            let end = run[0] + run[1];
+            if cell < end {
+                return false;
+            }
+            if cell == end {
+                run[1] += 1;
+                if joins_next {
+                    let more = self.reached.remove(next)[1];
+                    self.reached[next - 1][1] += more;
+                }
+                return true;
+            }
+        }
+        if joins_next {
+            self.reached[next][0] = cell;
+            self.reached[next][1] += 1;
+        } else {
+            self.reached.insert(next, [cell, 1]);
+        }
+        true
+    }
+
+    /// Nombre de cases atteintes.
+    #[must_use]
+    pub fn count(&self) -> u32 {
+        self.reached.iter().map(|r| r[1]).sum()
+    }
+}
+
+/// Foyers d'un incendie tels que les joueurs les voient et que les objets les sentent : les
+/// cases voisines sont réunies. Absent quand rien ne brûle.
+#[derive(Component, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct WildfireView {
+    /// Foyers, dans l'ordre de leur numéro.
+    pub fires: Vec<VegetationFire>,
+}
+
+/// Un foyer de quelques mètres.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct VegetationFire {
+    /// Numéro, le même tant que le foyer dure.
+    pub block: u32,
+    /// Centre du pied des flammes (monde) : au sol, ou au bas du feuillage dans les cimes.
+    pub at: [f32; 3],
+    /// Rayon (m).
+    pub radius: f32,
+    /// Puissance (kW).
+    pub power: f32,
 }
 
 #[cfg(test)]

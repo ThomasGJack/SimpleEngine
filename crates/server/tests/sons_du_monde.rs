@@ -242,21 +242,27 @@ fn a_player_hears_the_crate_that_falls_on_the_server() {
     assert_eq!(broken.bodies[0].material, "glass");
     assert!(broken.burst.unwrap().pieces > 1, "{broken:?}");
 
-    // Une charge explose à 400 m : bien au-delà d'un choc, le joueur l'entend quand même.
+    // Des charges explosent à 400 m pendant que les éclats glissent encore : bien au-delà d'un
+    // choc, le joueur les entend toutes.
     let at = at + Vec3::X * 400.0;
-    s.game.engine.world.spawn((
-        se_ecs::EntityId(9_999_001),
-        se_ecs::GasBlast { tnt: 1.0 },
-        Transform3d::from_xyz(at.x, at.y, at.z),
-    ));
-    assert!(
-        s.run(5.0, MoveInput::default(), |s| {
-            !s.heard(WorldSoundKind::Blast).is_empty()
-        }),
-        "l'explosion est muette"
-    );
-    let blast = s.heard(WorldSoundKind::Blast).remove(0);
-    assert!(blast.position.distance(at) < 0.1, "{blast:?}");
+    for i in 0..5_usize {
+        s.game.engine.world.spawn((
+            se_ecs::EntityId(9_999_001 + i as u64),
+            se_ecs::GasBlast {
+                tnt: 1.0,
+                vanish: false,
+            },
+            Transform3d::from_xyz(at.x, at.y, at.z),
+        ));
+        assert!(
+            s.run(5.0, MoveInput::default(), |s| {
+                s.heard(WorldSoundKind::Blast).len() > i
+            }),
+            "l'explosion {i} est muette"
+        );
+        let blast = s.heard(WorldSoundKind::Blast).remove(i);
+        assert!(blast.position.distance(at) < 0.1, "{blast:?}");
+    }
     // Tout est joué au fur et à mesure.
     let mut sounds = s.session.engine.world.resource_mut::<WorldSounds>();
     assert!(sounds.take().is_empty());

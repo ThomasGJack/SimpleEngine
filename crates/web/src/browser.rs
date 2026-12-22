@@ -21,19 +21,23 @@ use renet2_netcode::{
     WebServerDestination, WebSocketClient, WebSocketClientConfig, WebTransportClient,
     WebTransportClientConfig, webtransport_is_available,
 };
-use se_net::{BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, MoveInput, NETCODE_PROTOCOL_ID};
+use se_net::{
+    BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, BUTTON_WALK_SPRINT, MoveInput, NETCODE_PROTOCOL_ID,
+};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
+use crate::SessionState;
+use crate::bench::Bench;
 use crate::canvas::Renderer;
+use crate::log;
+use crate::retry::Retry;
+use crate::screens::Screens;
 use crate::session::WebSession;
+use crate::sound::Sounds;
 
 fn now() -> Duration {
     Duration::from_secs_f64(js_sys::Date::now() / 1000.0)
-}
-
-pub(crate) fn log(text: &str) {
-    web_sys::console::log_1(&JsValue::from_str(text));
 }
 
 /// Point d'entrée appelé par `se_web.js` au chargement de la page.
@@ -70,6 +74,127 @@ fn set_hud(text: &str) {
     }
 }
 
+/// Messages du serveur au joueur, au-dessus du jeu (`<div id="messages">`, une ligne chacun).
+fn set_messages(text: &str) {
+    if let Some(el) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id("messages"))
+        && el.text_content().as_deref() != Some(text)
+    {
+        el.set_text_content(Some(text));
+    }
+}
+
+/// Ligne de saisie du chat (`<input id="chat">`).
+fn chat_line() -> Option<web_sys::HtmlInputElement> {
+    let document = web_sys::window()?.document()?;
+    document.get_element_by_id("chat")?.dyn_into().ok()
+}
+
+/// Entrée envoie la ligne, Échap l'abandonne ; pendant la saisie, aucune touche ne va au jeu.
+fn listen_chat(gestures: &Rc<RefCell<Gestures>>) -> Result<(), JsValue> {
+    let Some(line) = chat_line() else {
+        return Ok(());
+    };
+    let (gestures, field) = (gestures.clone(), line.clone());
+    let closure =
+        Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |e: web_sys::KeyboardEvent| {
+            e.stop_propagation();
+            // Entrée choisit aussi un mot dans la liste d'un clavier japonais ou chinois.
+            let send = e.key() == "Enter" && !e.is_composing();
+            if send {
+                gestures.borrow_mut().chat.push(field.value());
+            }
+            if send || e.key() == "Escape" {
+                field.set_value("");
+                let _ = field.blur();
+            }
+        });
+    line.add_event_listener_with_callback("keydown", closure.as_ref().unchecked_ref())?;
+    closure.forget();
+    Ok(())
+}
+
+/// Mémoire de l'onglet : elle survit à un rechargement, sans être partagée entre deux onglets
+/// (deux joueurs du même ordinateur ne se volent pas leur partie).
+fn storage() -> Option<web_sys::Storage> {
+    web_sys::window()?.session_storage().ok()?
+}
+
+/// Mémoire du navigateur pour ce site : réglages du joueur, gardés d'une partie à l'autre.
+fn settings() -> Option<web_sys::Storage> {
+    web_sys::window()?.local_storage().ok()?
+}
+
+/// Place des réglages du joueur dans [`settings`].
+const SETTINGS_KEY: &str = "se-reglages";
+
+/// Glissement (px) d'un doigt à partir duquel le joueur avance.
+const TOUCH_DEAD_ZONE: f32 = 18.0;
+
+/// Geste de la souris ou d'un doigt.
+struct Pointer {
+    kind: &'static str,
+    id: i32,
+    /// Place dans la page (px CSS).
+    at: glam::Vec2,
+    touch: bool,
+}
+
+/// Ce que le joueur a fait depuis la dernière image.
+#[derive(Default)]
+struct Gestures {
+    /// Touches pressées : place sur le clavier, texte.
+    pressed: Vec<(String, String)>,
+    pointers: Vec<Pointer>,
+    /// Lignes de chat à envoyer.
+    chat: Vec<String>,
+    /// La page a perdu le clavier et les doigts.
+    released: bool,
+    /// Un menu est ouvert : la page ne garde aucune touche pour elle.
+    menu: bool,
+}
+
+/// Doigts posés : le premier glisse pour marcher, un second doigt fait sauter.
+#[derive(Default)]
+struct Touch {
+    walk: Option<(i32, glam::Vec2)>,
+    drag: glam::Vec2,
+    jump: Option<i32>,
+}
+
+impl Touch {
+    fn event(&mut self, kind: &str, id: i32, at: glam::Vec2) {
+        match (kind, self.walk) {
+            ("pointerdown", None) => {
+                (self.walk, self.drag) = (Some((id, at)), glam::Vec2::ZERO);
+            }
+            ("pointerdown", Some(_)) => self.jump = Some(id),
+            ("pointermove", Some((finger, from))) if finger == id => self.drag = at - from,
+            ("pointerup" | "pointercancel", walk) => {
+                if walk.is_some_and(|(finger, _)| finger == id) {
+                    (self.walk, self.drag) = (None, glam::Vec2::ZERO);
+                }
+                if self.jump == Some(id) {
+                    self.jump = None;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Direction (Y vers le haut), dans l'une des huit directions du clavier.
+    fn direction(&self) -> (i8, i8) {
+        if self.drag.length() < TOUCH_DEAD_ZONE {
+            return (0, 0);
+        }
+        let d = self.drag.normalize();
+        // Moitié d'un quart de tour entre deux directions.
+        let axis = |v: f32| if v.abs() < 0.383 { 0 } else { v.signum() as i8 };
+        (axis(d.x), -axis(d.y))
+    }
+}
+
 fn publish(json: &str) {
     if let Some(window) = web_sys::window() {
         let _ = js_sys::Reflect::set(&window, &"__toile".into(), &JsValue::from_str(json));
@@ -91,9 +216,11 @@ fn hex_hash(hex: &str) -> Option<ServerCertHash> {
 }
 
 /// Ouvre WebTransport si possible, sinon WebSocket, et le transport `netcode` par-dessus.
+/// `attempt` : 0 au départ ; les tentatives impaires prennent l'autre transport s'il existe.
 /// Renvoie le transport, l'adresse `netcode` du serveur et le nom du transport.
 fn open_transport(
     params: &web_sys::UrlSearchParams,
+    attempt: u32,
 ) -> Result<(NetcodeClientTransport, std::net::SocketAddr, &'static str), JsValue> {
     let socket_of =
         |key: &str| -> u8 { param(params, key).and_then(|v| v.parse().ok()).unwrap_or(0) };
@@ -144,8 +271,10 @@ fn open_transport(
         };
         return Ok((transport, addr, via));
     }
+    let other = attempt % 2 == 1 && param(params, "ws").is_some();
     if let Some(url) = param(params, "wt")
         && webtransport_is_available()
+        && !other
     {
         let url =
             url::Url::parse(&url).map_err(|e| format!("adresse WebTransport « {url} » : {e}"))?;
@@ -173,7 +302,7 @@ fn open_transport(
                 .map_err(fail)?;
         return Ok((transport, addr, "WebSocket"));
     }
-    Err("aucun serveur dans l'adresse de la page : ajouter ?ws=ws://IP:PORT (ou wt=…&cert=…), affiché par le serveur au démarrage".into())
+    Err("ce jeu se joue en ligne et la page ne connaît pas son serveur. Joueur : ouvrir le lien donné par le créateur du jeu. Créateur : ajouter à l'adresse ?ws=ws://IP:PORT, affiché par le serveur au démarrage".into())
 }
 
 /// Sans image depuis ce délai (ms), le minuteur de secours fait tourner le réseau.
@@ -184,18 +313,76 @@ const KEEP_ALIVE_EVERY_MS: i32 = 50;
 /// Rappel `requestAnimationFrame`.
 type FrameCallback = Closure<dyn FnMut(f64)>;
 
+/// Connexion de remplacement, essayée pendant que la dernière image reste à l'écran.
+struct Attempt {
+    session: WebSession,
+    transport: NetcodeClientTransport,
+    via: &'static str,
+}
+
 struct App {
     session: WebSession,
     transport: NetcodeClientTransport,
+    /// Réglages de la page, pour rouvrir la connexion.
+    params: web_sys::UrlSearchParams,
+    retry: Retry,
+    attempt: Option<Attempt>,
     renderer: Renderer,
     keys: Rc<RefCell<HashSet<String>>>,
+    touch: Touch,
+    gestures: Rc<RefCell<Gestures>>,
+    screens: Screens,
+    /// Le joueur a choisi « Quitter ».
+    quit: bool,
+    sounds: Rc<RefCell<Sounds>>,
+    /// Place du jeton de la partie dans la mémoire de l'onglet.
+    token_key: String,
+    /// Mesure de fluidité demandée (`&bench=SECONDES`).
+    bench: Option<Bench>,
+    /// Affiche l'état technique (`&debug=1`).
+    debug: bool,
     last: f64,
     via: &'static str,
     frames: u32,
+    /// Temps passé dans la partie (s).
+    played: f32,
+    shown_text: String,
+}
+
+/// Une étape du réseau et de la partie.
+fn drive(
+    session: &mut WebSession,
+    transport: &mut NetcodeClientTransport,
+    dt: Duration,
+    input: MoveInput,
+) {
+    if let Err(e) = transport.update(dt, &mut session.client) {
+        session.lost(format!("{e:?}"));
+    }
+    session.update(dt, input);
+    if transport.is_disconnected() {
+        // La raison du canal (renet) d'abord : c'est elle qui dit pourquoi le client
+        // a fermé la connexion (mémoire d'un canal pleine, message invalide…).
+        let reason = match (
+            session.client.disconnect_reason(),
+            transport.disconnect_reason(),
+        ) {
+            (Some(r), _) => format!("{r:?}"),
+            (None, Some(r)) => format!("{r:?}"),
+            (None, None) => "connexion fermée".to_owned(),
+        };
+        session.lost(reason);
+    }
+    if let Err(e) = transport.send_packets(&mut session.client) {
+        session.lost(format!("{e:?}"));
+    }
 }
 
 impl App {
     fn input(&self) -> MoveInput {
+        if self.screens.takes_input() {
+            return MoveInput::default();
+        }
         let keys = self.keys.borrow();
         let held = |codes: &[&str]| codes.iter().any(|c| keys.contains(*c));
         let x = i8::from(held(&["ArrowRight", "KeyD"])) - i8::from(held(&["ArrowLeft", "KeyA"]));
@@ -207,7 +394,15 @@ impl App {
         if held(&["ControlLeft", "KeyC"]) {
             buttons |= BUTTON_WALK_CROUCH;
         }
-        MoveInput { x, y, buttons }
+        if held(&["ShiftLeft", "ShiftRight"]) {
+            buttons |= BUTTON_WALK_SPRINT;
+        }
+        let touch = &self.touch;
+        if touch.jump.is_some() {
+            buttons |= BUTTON_WALK_JUMP;
+        }
+        let (tx, ty) = touch.direction();
+        MoveInput::new((x + tx).clamp(-1, 1), (y + ty).clamp(-1, 1)).with_buttons(buttons)
     }
 
     /// Réseau et partie, sans dessin : appelé à chaque image, et par le minuteur de secours
@@ -215,42 +410,90 @@ impl App {
     fn step(&mut self, time: f64) -> Duration {
         let dt = Duration::from_secs_f64(((time - self.last) / 1000.0).clamp(0.0, 0.25));
         self.last = time;
-        if let Err(e) = self.transport.update(dt, &mut self.session.client) {
-            self.session.lost(format!("{e:?}"));
-        }
         let input = self.input();
-        self.session.update(dt, input);
-        if self.transport.is_disconnected() {
-            // La raison du canal (renet) d'abord : c'est elle qui dit pourquoi le client
-            // a fermé la connexion (mémoire d'un canal pleine, message invalide…).
-            let reason = match (
-                self.session.client.disconnect_reason(),
-                self.transport.disconnect_reason(),
-            ) {
-                (Some(r), _) => format!("{r:?}"),
-                (None, Some(r)) => format!("{r:?}"),
-                (None, None) => "connexion fermée".to_owned(),
-            };
-            self.session.lost(reason);
-        }
-        if let Err(e) = self.transport.send_packets(&mut self.session.client) {
-            self.session.lost(format!("{e:?}"));
+        drive(&mut self.session, &mut self.transport, dt, input);
+        if !self.quit {
+            self.reconnect(time, dt);
         }
         dt
     }
 
+    /// Connexion coupée : en ouvre une autre avec le jeton de la partie, sans rien demander au
+    /// joueur, et la prend dès qu'elle montre son personnage.
+    fn reconnect(&mut self, now: f64, dt: Duration) {
+        if !matches!(self.session.state(), SessionState::Disconnected(_)) {
+            self.retry.done();
+            self.attempt = None;
+            return;
+        }
+        if let Some(mut attempt) = self.attempt.take() {
+            let (session, transport) = (&mut attempt.session, &mut attempt.transport);
+            drive(session, transport, dt, MoveInput::default());
+            match session.state() {
+                SessionState::Disconnected(reason) => {
+                    log(&format!("Toile : reconnexion ({}) : {reason}", attempt.via));
+                    self.retry.failed(now);
+                }
+                // Un refus s'affiche tel quel (serveur plein, version…).
+                SessionState::Rejected(_) => self.take(attempt),
+                SessionState::Connected if session.scene().own().is_some() => self.take(attempt),
+                state => {
+                    // En file d'attente ou à l'accueil : le serveur est là.
+                    if *state == SessionState::Connected || session.client.is_connected() {
+                        self.retry.answered(now);
+                    }
+                    self.attempt = Some(attempt);
+                }
+            }
+            if !matches!(self.session.state(), SessionState::Disconnected(_)) {
+                return;
+            }
+        }
+        if let Some(number) = self.retry.due(now) {
+            match open_transport(&self.params, number) {
+                Ok((transport, _, via)) => {
+                    self.attempt = Some(Attempt {
+                        session: self.session.again(via == "WebSocket"),
+                        transport,
+                        via,
+                    });
+                }
+                Err(e) => {
+                    log(&format!("Toile : reconnexion : {e:?}"));
+                    self.retry.failed(now);
+                }
+            }
+        }
+    }
+
+    fn take(&mut self, attempt: Attempt) {
+        log(&format!("Toile : reconnecté par {}", attempt.via));
+        self.session = attempt.session;
+        self.transport = attempt.transport;
+        self.via = attempt.via;
+        self.retry.done();
+    }
+
     fn frame(&mut self, time: f64) {
+        self.play_gestures();
         let dt = self.step(time);
         self.renderer.request_files(self.session.wanted_files());
+        self.renderer.request_files(self.screens.wanted());
         for (path, content) in self.renderer.take_files() {
+            if self.screens.give(&path, &content) {
+                continue;
+            }
             if let Err(e) = &content {
                 log(&format!("Toile : {e}"));
             }
             self.session.give_file(&path, content);
         }
         let scene = self.session.scene();
-        self.renderer.draw(&scene, dt.as_secs_f32());
+        self.play_screens(dt.as_secs_f32());
+        self.renderer
+            .draw(&scene, dt.as_secs_f32(), self.screens.flow());
         self.frames += 1;
+        self.sounds.borrow_mut().update(&scene.sounds());
         if self.frames % 10 == 1 {
             let status = self.session.status();
             let mut json = serde_json::to_value(&status).unwrap_or_default();
@@ -258,22 +501,190 @@ impl App {
             json["backend"] = self.renderer.backend.clone().into();
             json["render"] = serde_json::to_value(&self.renderer.report).unwrap_or_default();
             json["frames"] = self.frames.into();
+            json["widgets"] = serde_json::json!(self.screens.widgets());
+            json["screens"] = self
+                .screens
+                .flow()
+                .map(|f| f.stack())
+                .unwrap_or_default()
+                .into();
+            json["sounds"] = self.sounds.borrow().playing().into();
+            json["notes"] = self.session.notes().map(|n| n.text.clone()).collect();
             publish(&json.to_string());
-            let state = match self.session.state() {
-                crate::SessionState::Connecting => "connexion…".to_owned(),
-                crate::SessionState::Connected => {
-                    format!("{} entité(s) visibles", scene.entities.len())
+            if let (Some(token), Some(storage)) = (self.session.token(), storage()) {
+                let _ = storage.set_item(&self.token_key, token);
+            }
+        }
+        self.show_text(scene.entities.len(), dt.as_secs_f32());
+        self.measure(time, scene.own().is_some());
+    }
+
+    /// Touches et gestes depuis la dernière image : d'abord pour les écrans, sinon pour le jeu.
+    fn play_gestures(&mut self) {
+        let (pressed, pointers, chat, released) = {
+            let mut gestures = self.gestures.borrow_mut();
+            (
+                std::mem::take(&mut gestures.pressed),
+                std::mem::take(&mut gestures.pointers),
+                std::mem::take(&mut gestures.chat),
+                std::mem::take(&mut gestures.released),
+            )
+        };
+        if released {
+            self.touch = Touch::default();
+        }
+        for line in chat {
+            self.session.send_chat(&line);
+        }
+        for (code, key) in pressed {
+            if self.screens.key(&code, &key) {
+                // Une touche prise par un menu ne fait pas avancer le joueur quand il se ferme.
+                self.keys.borrow_mut().remove(&code);
+            } else if code == "Enter" {
+                // Comme sur PC : Entrée ouvre le chat.
+                if let Some(line) = chat_line() {
+                    let _ = line.focus();
                 }
-                crate::SessionState::Rejected(r) => format!("refusé : {r}"),
-                crate::SessionState::Disconnected(r) => format!("déconnecté : {r}"),
-            };
-            set_hud(&format!(
-                "SimpleEngine · Toile · {} · {} · {state} · flèches / ZQSD pour bouger, Espace pour sauter, C pour s'accroupir",
-                self.via, self.renderer.backend
-            ));
+            }
+        }
+        for pointer in pointers {
+            let down = pointer.kind == "pointerdown";
+            let taken = self
+                .screens
+                .pointer(pointer.at / self.renderer.page_size(), down);
+            // Un doigt déjà posé sur le jeu se lève aussi pour lui.
+            if pointer.touch && !(taken && down) {
+                self.touch.event(pointer.kind, pointer.id, pointer.at);
+            }
+        }
+        if self.screens.takes_input() {
+            self.touch = Touch::default();
         }
     }
+
+    /// Écrans du jeu : ordres du serveur, valeurs liées, boutons du joueur.
+    fn play_screens(&mut self, dt: f32) {
+        for order in self.session.take_screen_orders() {
+            self.screens.order(order);
+        }
+        let session = &self.session;
+        let size = self.renderer.size();
+        let events = self.screens.frame(size, dt, &|path| session.resolve(path));
+        for error in self.screens.take_errors() {
+            log(&format!("Toile : {error}"));
+        }
+        for event in &events {
+            if let se_ui::FlowEvent::Action { action, screen, .. } = event {
+                log(&format!("Toile : action « {action} » (écran {screen})"));
+            }
+        }
+        for message in se_ui::orders::report(&events) {
+            self.session.tell_scripts(message);
+        }
+        if let Some(saved) = self.screens.take_saved()
+            && let Some(storage) = settings()
+        {
+            let _ = storage.set_item(SETTINGS_KEY, &saved);
+        }
+        self.sounds.borrow_mut().volume = self.screens.volume();
+        self.gestures.borrow_mut().menu = self.screens.takes_input();
+        let quit = events
+            .iter()
+            .any(|e| matches!(e, se_ui::FlowEvent::Action { action, .. } if action == "quit"));
+        if quit && !self.quit {
+            self.quit = true;
+            self.leave();
+        }
+    }
+
+    /// Chronomètre l'image ; à la fin, envoie le résultat au programme qui a ouvert la page.
+    fn measure(&mut self, time: f64, playing: bool) {
+        let (Some(bench), Some(window)) = (&mut self.bench, web_sys::window()) else {
+            return;
+        };
+        let cpu = window.performance().map_or(0.0, |p| p.now() - time);
+        let loading = self.renderer.report.loading > 0;
+        let Some(result) = bench.frame(time, cpu, playing, loading) else {
+            return;
+        };
+        let (width, height) = self.renderer.size();
+        let text = serde_json::json!({
+            "bench": result,
+            "backend": self.renderer.backend,
+            "adapter": self.renderer.adapter,
+            "size": [width, height],
+            "render": self.renderer.report,
+        })
+        .to_string();
+        log(&format!("Toile : mesure {text}"));
+        let _ = window
+            .navigator()
+            .send_beacon_with_opt_str("/mesure", Some(&text));
+    }
+
+    /// Bandeau du bas (état de la partie, touches au début) et messages du serveur.
+    fn show_text(&mut self, entities: usize, dt: f32) {
+        let playing = self.session.state() == &SessionState::Connected;
+        if playing {
+            self.played += dt;
+        }
+        let mut text = match self.session.state() {
+            _ if self.quit => {
+                "Vous avez quitté la partie. Recharger la page pour y revenir.".to_owned()
+            }
+            SessionState::Connecting => "Connexion au jeu…".to_owned(),
+            SessionState::Disconnected(_) if !self.retry.gave_up(self.last) => {
+                if self.session.token().is_some() {
+                    "Connexion perdue, reprise de la partie…".to_owned()
+                } else {
+                    "Le serveur ne répond pas encore, nouvel essai…".to_owned()
+                }
+            }
+            SessionState::Connected if self.renderer.lacks_3d() => {
+                "Ce jeu est en 3D et ce navigateur ne sait pas l'afficher : vue simplifiée. \
+                 Ouvrir la page avec une version récente de Chrome, Edge, Firefox ou Safari."
+                    .to_owned()
+            }
+            SessionState::Connected if self.played < HELP_SECONDS => {
+                "Flèches ou ZQSD pour bouger, Espace pour sauter, C pour s'accroupir, \
+                 Entrée pour écrire aux autres. \
+                 Sur un écran tactile : glisser un doigt pour marcher, toucher avec un second pour \
+                 sauter."
+                    .to_owned()
+            }
+            SessionState::Connected => String::new(),
+            SessionState::Rejected(r) => format!("Entrée refusée : {r}"),
+            SessionState::Disconnected(r) => {
+                format!("Connexion perdue. Recharger la page pour reprendre la partie. ({r})")
+            }
+        };
+        if self.debug {
+            text = format!(
+                "{} · {} · {entities} entité(s) · {text}",
+                self.via, self.renderer.backend
+            );
+        }
+        if text != self.shown_text {
+            set_hud(&text);
+            self.shown_text = text;
+        }
+        let notes: Vec<&str> = self.session.notes().map(|n| n.text.as_str()).collect();
+        set_messages(&notes.join("\n"));
+    }
+
+    /// La page se ferme ou se recharge : le serveur libère la place tout de suite, et la partie
+    /// peut être reprise.
+    fn leave(&mut self) {
+        self.session.client.disconnect();
+        let _ = self
+            .transport
+            .update(Duration::ZERO, &mut self.session.client);
+        self.transport.disconnect();
+    }
 }
+
+/// Durée d'affichage des touches au début d'une partie (s).
+const HELP_SECONDS: f32 = 8.0;
 
 async fn run() -> Result<(), JsValue> {
     let window = web_sys::window().ok_or("pas de fenêtre")?;
@@ -286,7 +697,7 @@ async fn run() -> Result<(), JsValue> {
     let webgl = param(&params, "backend").is_some_and(|b| b == "webgl");
     let assets = param(&params, "assets").unwrap_or_else(|| "assets/".to_owned());
     let renderer = Renderer::new(canvas, webgl, assets).await?;
-    let (transport, server_addr, via) = open_transport(&params)?;
+    let (transport, server_addr, via) = open_transport(&params, 0)?;
     let name = param(&params, "name").unwrap_or_else(|| "Navigateur".to_owned());
     log(&format!(
         "Toile : {via} vers {server_addr}, rendu {}",
@@ -294,15 +705,23 @@ async fn run() -> Result<(), JsValue> {
     ));
 
     let keys = Rc::new(RefCell::new(HashSet::new()));
+    let gestures = Rc::new(RefCell::new(Gestures::default()));
     for (event, down) in [("keydown", true), ("keyup", false)] {
-        let keys = keys.clone();
+        let (keys, gestures) = (keys.clone(), gestures.clone());
         let closure =
             Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |e: web_sys::KeyboardEvent| {
                 let code = e.code();
-                if code.starts_with("Arrow") || code == "Space" {
+                let mut gestures = gestures.borrow_mut();
+                // Les raccourcis du navigateur (recharger, chercher…) restent à lui.
+                let shortcut = e.ctrl_key() || e.meta_key() || e.alt_key();
+                if code.starts_with("Arrow") || code == "Space" || (gestures.menu && !shortcut) {
                     e.prevent_default();
                 }
                 if down {
+                    // AltGr écrit des lettres : il compte comme Ctrl + Alt.
+                    if !shortcut || (e.ctrl_key() && e.alt_key()) {
+                        gestures.pressed.push((code.clone(), e.key()));
+                    }
                     keys.borrow_mut().insert(code);
                 } else {
                     keys.borrow_mut().remove(&code);
@@ -312,16 +731,88 @@ async fn run() -> Result<(), JsValue> {
         closure.forget();
     }
 
+    listen_chat(&gestures)?;
+
+    // Fenêtre quittée touche enfoncée : le navigateur n'envoie jamais le relâchement.
+    let held = keys.clone();
+    let released = gestures.clone();
+    let blur = Closure::<dyn FnMut()>::new(move || {
+        held.borrow_mut().clear();
+        released.borrow_mut().released = true;
+    });
+    window.add_event_listener_with_callback("blur", blur.as_ref().unchecked_ref())?;
+    blur.forget();
+    for event in ["pointerdown", "pointermove", "pointerup", "pointercancel"] {
+        let gestures = gestures.clone();
+        let closure =
+            Closure::<dyn FnMut(web_sys::PointerEvent)>::new(move |e: web_sys::PointerEvent| {
+                gestures.borrow_mut().pointers.push(Pointer {
+                    kind: event,
+                    id: e.pointer_id(),
+                    at: glam::Vec2::new(e.client_x() as f32, e.client_y() as f32),
+                    touch: e.pointer_type() == "touch",
+                });
+            });
+        window.add_event_listener_with_callback(event, closure.as_ref().unchecked_ref())?;
+        closure.forget();
+    }
+    let sounds = Rc::new(RefCell::new(Sounds::new(renderer.assets_base().to_owned())));
+    for event in ["keydown", "pointerdown"] {
+        let sounds = sounds.clone();
+        let closure = Closure::<dyn FnMut()>::new(move || {
+            if let Ok(mut sounds) = sounds.try_borrow_mut() {
+                sounds.unlock();
+            }
+        });
+        window.add_event_listener_with_callback(event, closure.as_ref().unchecked_ref())?;
+        closure.forget();
+    }
+
+    // Même adresse de serveur : la partie laissée dans cet onglet reprend.
+    let server = ["wt", "ws"].iter().find_map(|key| param(&params, key));
+    let token_key = format!("se-partie:{}:{name}", server.unwrap_or_default());
+    let mut session = WebSession::new(name, via == "WebSocket");
+    if let Some(token) = storage().and_then(|s| s.get_item(&token_key).ok().flatten()) {
+        session.resume(token);
+    }
+
     let app = Rc::new(RefCell::new(App {
-        session: WebSession::new(name, via == "WebSocket"),
+        session,
         transport,
+        bench: param(&params, "bench")
+            .and_then(|v| v.parse().ok())
+            .map(Bench::new),
+        debug: param(&params, "debug").is_some(),
+        params,
+        retry: Retry::default(),
+        attempt: None,
         renderer,
         keys,
+        touch: Touch::default(),
+        gestures,
+        screens: Screens::new(
+            settings()
+                .and_then(|s| s.get_item(SETTINGS_KEY).ok().flatten())
+                .as_deref(),
+        ),
+        quit: false,
+        sounds,
+        token_key,
         last: window.performance().map_or(0.0, |p| p.now()),
         via,
         frames: 0,
+        played: 0.0,
+        shown_text: String::new(),
     }));
     let app_net = app.clone();
+    let app_leave = app.clone();
+    let leave = Closure::<dyn FnMut()>::new(move || {
+        if let Ok(mut app) = app_leave.try_borrow_mut() {
+            app.leave();
+        }
+    });
+    window.add_event_listener_with_callback("pagehide", leave.as_ref().unchecked_ref())?;
+    leave.forget();
     // Boucle `requestAnimationFrame` : la fermeture se replanifie elle-même.
     let tick: Rc<RefCell<Option<FrameCallback>>> = Rc::new(RefCell::new(None));
     let again = tick.clone();

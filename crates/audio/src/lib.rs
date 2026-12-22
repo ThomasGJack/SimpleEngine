@@ -30,7 +30,9 @@ mod hrtf;
 mod info;
 mod limiter;
 mod map;
+mod microphone;
 mod mixer;
+pub mod motor;
 mod music;
 mod output;
 mod propagation;
@@ -61,6 +63,8 @@ pub use components::{
     find_listener_entity, is_wall, local_listener, refresh_acoustics, refresh_acoustics_from,
     register_audio_components,
 };
+#[cfg(feature = "device")]
+pub use device::system_microphone;
 pub use engine::{
     AudioEngine, AudioOutput, BusLevel, DEFAULT_MAX_REAL_VOICES, Listening, MixLevels, VoiceId,
     VoiceStats, volume_to_decibels,
@@ -70,9 +74,14 @@ pub use geometry::Block;
 pub use info::{SoundInfo, sound_envelope, sound_info, sound_samples};
 pub use limiter::{LimiterConfig, LimiterMeter, gain_to_db};
 pub use map::{AudioMap, AudioMapOptions, MapPlane, render_audio_map};
+pub use microphone::{InputFactory, InputSystem, MicSink, Microphone, SimulatedMicrophone};
 pub use mixer::{
     BusConfig, DuckingConfig, MAX_BUS_GAIN, MAX_BUSES, MIXER_CONFIG_FILE, MIXER_CONFIG_VERSION,
     MixConfig, MixDirector, MixerConfig, WorldMix, load_mix_director,
+};
+pub use motor::{
+    ENGINE_SOUND_PRESETS, EarGearbox, EngineDrive, EngineLayout, EngineSound, EngineSoundCheck,
+    TyreGround, check_engine_sound, demo_drive,
 };
 pub use music::{
     MUSIC_CONFIG_FILE, MUSIC_CONFIG_VERSION, MusicChange, MusicConfig, MusicDirector, MusicState,

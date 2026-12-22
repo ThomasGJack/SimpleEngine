@@ -25,8 +25,15 @@ fn android_main(app: AndroidApp) {
         }
     };
     // Android garderait le processus ; une boucle d'événements ne s'y ouvre qu'une fois, et
-    // le lancement suivant échouerait.
-    std::process::exit(i32::from(failed));
+    // le lancement suivant échouerait. `exit` détruirait d'abord les verrous du pilote graphique,
+    // dont ses fils se servent encore : Android y verrait un plantage. La partie est déjà
+    // sauvegardée, le processus s'arrête donc tout de suite.
+    // SAFETY : `_exit` (bionic) prend un entier, ne revient pas et n'a aucune condition.
+    unsafe { _exit(i32::from(failed)) }
+}
+
+unsafe extern "C" {
+    fn _exit(status: i32) -> !;
 }
 
 /// Android détruit l'activité (application balayée, réglage du téléphone changé) et attend que

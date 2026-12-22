@@ -93,6 +93,13 @@ fn channels_reach_the_right_people() {
     let err = hub.submit(1, "/w Zoé hey").unwrap_err().to_string();
     assert!(err.contains("Zoé") && err.contains("Bob"), "{err}");
     assert_eq!(hub.history(10, Some(ChatChannel::Global)).len(), 1);
+    // Ces réponses à un seul joueur ne chassent pas les messages de tous.
+    for _ in 0..1000 {
+        hub.system(Some(1), "commande inconnue");
+    }
+    assert_eq!(hub.history(10, Some(ChatChannel::Global)).len(), 1);
+    hub.system(None, "redémarrage dans 5 minutes");
+    assert_eq!(hub.history(10, Some(ChatChannel::System)).len(), 1);
 }
 
 #[test]

@@ -4,6 +4,7 @@
 #![cfg(unix)]
 #![allow(clippy::unwrap_used)]
 
+use std::io::{BufRead, BufReader, Read};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -33,8 +34,13 @@ fn sigterm_saves_world_snapshot_then_exits() {
         .stderr(Stdio::inherit())
         .spawn()
         .unwrap();
-    // Laisse le serveur démarrer et installer son écoute des signaux.
-    std::thread::sleep(Duration::from_secs(3));
+    // « serveur prêt » : l'écoute des signaux est installée, quelle que soit la charge de la machine.
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut out = String::new();
+    while !out.contains("serveur prêt") {
+        let read = stdout.read_line(&mut out).unwrap();
+        assert!(read > 0, "le serveur s'est arrêté avant d'être prêt\n{out}");
+    }
     let killed = Command::new("kill")
         .args(["-TERM", &child.id().to_string()])
         .status()
@@ -51,7 +57,7 @@ fn sigterm_saves_world_snapshot_then_exits() {
         );
         std::thread::sleep(Duration::from_millis(100));
     };
-    let out = std::io::read_to_string(child.stdout.take().unwrap()).unwrap();
+    stdout.read_to_string(&mut out).unwrap();
     assert!(status.success(), "code {status:?}\n{out}");
     assert!(out.contains("arrêt demandé par le système"), "{out}");
     assert!(

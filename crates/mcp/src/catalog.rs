@@ -106,6 +106,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "physics_world",
             "physics_reference",
             "physics_load",
+            "physics_show",
             "joint_create",
             "joint_set",
             "joint_list",
@@ -385,6 +386,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("environnement", crate::environment::TOOLS),
     ("génération procédurale", crate::proc::TOOLS),
     ("matériaux et effets", crate::materials::TOOLS),
+    ("matières (Patine)", crate::patine::TOOLS),
     ("matériaux réels", crate::matter::TOOLS),
     ("feu, fumée et explosions", crate::fire::TOOLS),
     ("ciel vivant", crate::living_sky::TOOLS),
@@ -393,7 +395,9 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("chaleur et feu", crate::heat::TOOLS),
     ("électricité", crate::electric::TOOLS),
     ("destruction et corps mous", crate::destruction::TOOLS),
+    ("structures et effondrement", crate::structure::TOOLS),
     ("vent", crate::wind::TOOLS),
+    ("espace", crate::space::TOOLS),
     ("lumières", crate::lights::TOOLS),
     ("qualité du rendu", crate::quality::TOOLS),
     ("créateur et parties", crate::creator::TOOLS),
@@ -646,7 +650,11 @@ const SYNONYMS: &[(&str, &[&str])] = &[
     ("bouton", &["input", "ui"]),
     ("bruit", &["audio"]),
     ("clavier", &["input"]),
+    ("clic", &["script", "ui"]),
+    ("cliquer", &["script", "ui"]),
     ("compiler", &["build"]),
+    ("demarrer", &["start", "run"]),
+    ("depart", &["start"]),
     ("dessin", &["sprite"]),
     ("dessiner", &["sprite"]),
     ("deux", &["multiplayer", "multijoueur"]),
@@ -733,10 +741,16 @@ pub(crate) fn unknown_tool(tools: Vec<ToolDef>, name: &str) -> String {
     let mut found: Vec<(usize, &'static str)> = tools
         .into_iter()
         .map(|d| {
-            let common = tokens(d.name)
+            let common: usize = tokens(d.name)
                 .iter()
-                .filter(|t| wanted.iter().any(|w| same_word(t, singular(w))))
-                .count();
+                .map(|t| {
+                    if wanted.iter().any(|w| same_word(t, singular(w))) {
+                        2
+                    } else {
+                        usize::from(wanted.iter().any(|w| same_action(t, w)))
+                    }
+                })
+                .sum();
             (common, d.name)
         })
         .filter(|(common, _)| *common > 0)
@@ -749,6 +763,22 @@ pub(crate) fn unknown_tool(tools: Vec<ToolDef>, name: &str) -> String {
         format!("outils proches : {} ; sinon ", near.join(", "))
     };
     format!("outil « {name} » inconnu ; {near}décrire ce que l'on veut faire à find_tools")
+}
+
+/// Verbes qu'une IA emploie l'un pour l'autre en devinant un nom d'outil.
+const SAME_ACTIONS: [&[&str]; 6] = [
+    &["open", "load"],
+    &["add", "create", "new", "spawn", "make"],
+    &["remove", "delete", "destroy"],
+    &["set", "update", "edit", "change", "modify", "write"],
+    &["get", "read", "list", "query", "show"],
+    &["start", "run", "play", "launch"],
+];
+
+fn same_action(a: &str, b: &str) -> bool {
+    SAME_ACTIONS
+        .iter()
+        .any(|group| group.contains(&a) && group.contains(&b))
 }
 
 /// Même mot, au pluriel ou à une terminaison près ; un mot court doit être exact.

@@ -11,7 +11,10 @@ use se_destruction::{
     install_physics_with_destruction, weaken,
 };
 use se_ecs::{RealMaterial, Transform3d, Water};
-use se_physics::{BodyKind, Collider3d, ColliderShape3d, Physics3dConfig, RigidBody3d};
+use se_physics::{
+    BodyKind, Collider3d, ColliderShape3d, CollisionLayer, KinematicMass, Physics3d,
+    Physics3dConfig, RigidBody3d,
+};
 use serde_json::json;
 
 fn engine() -> Engine {
@@ -339,7 +342,7 @@ fn wooden_pieces_float_and_stone_pieces_sink() {
             direction: Vec3::NEG_Y,
             speed: 60.0,
             mass: 100.0,
-            radius: 0.1,
+            radius: 0.15,
             young: 2e11,
         };
         e.world.resource_mut::<Ruins>().strike(w, None, hit);
@@ -535,4 +538,71 @@ fn every_solid_shape_breaks_into_its_own_volume() {
             assert!(s.position.y > -0.05 && s.position.length() < 60.0, "{s:?}");
         }
     }
+}
+
+/// Une voiture à 20 m/s, un piéton devant son capot, et deux murets l'un derrière l'autre.
+#[test]
+fn a_person_before_a_car_hides_nothing_and_two_walls_break_at_once() {
+    let mut e = engine();
+    let first = wall(
+        &mut e,
+        Vec3::new(2.0, 0.6, 0.05),
+        "brick",
+        Breakable::default(),
+    );
+    let second = wall(
+        &mut e,
+        Vec3::new(2.0, 0.6, 0.05),
+        "brick",
+        Breakable::default(),
+    );
+    e.world.entity_mut(second).insert(EntityId(5));
+    e.world
+        .get_mut::<Transform3d>(second)
+        .unwrap()
+        .translation
+        .z = -0.4;
+    let kinematic = |half: Vec3, layer| {
+        (
+            RigidBody3d::new(BodyKind::Kinematic),
+            Collider3d::new(cuboid(half.x, half.y, half.z)).in_layer(layer),
+        )
+    };
+    let car = e
+        .world
+        .spawn((
+            EntityId(3),
+            Transform3d::from_xyz(0.0, 0.8, 10.3),
+            kinematic(Vec3::new(0.9, 0.5, 2.3), CollisionLayer::Vehicle),
+            KinematicMass(1400.0),
+        ))
+        .id();
+    let person = e
+        .world
+        .spawn((
+            EntityId(4),
+            Transform3d::from_xyz(0.0, 0.9, 7.9),
+            kinematic(Vec3::new(0.2, 0.8, 0.2), CollisionLayer::Character),
+        ))
+        .id();
+    e.run_ticks(1);
+    let mut broke = [None; 2];
+    let mut given = Vec3::ZERO;
+    for tick in 0..8 {
+        for moved in [car, person] {
+            e.world.get_mut::<Transform3d>(moved).unwrap().translation.z -= 1.0;
+        }
+        e.run_ticks(1);
+        let mut physics = e.world.resource_mut::<Physics3d>();
+        given += physics.take_reaction(car).broken;
+        for (wall, at) in [first, second].into_iter().zip(&mut broke) {
+            if e.world.get::<Rubble>(wall).is_some() {
+                at.get_or_insert(tick);
+            }
+        }
+    }
+    assert!(broke[0].is_some(), "le mur derrière le piéton tient");
+    assert_eq!(broke[0], broke[1], "le second mur attend un tick de plus");
+    // La brique casse sans presque rien prendre : le reste vient des morceaux à pousser.
+    assert!(given.z > 0.0 && given.z < 0.1 * 1400.0 * 20.0, "{given}");
 }

@@ -35,10 +35,10 @@ pub fn tool_defs() -> Vec<ToolDef> {
     let mut defs = vec![
         ToolDef {
             name: "create_entity",
-            description: "Crée une entité. `components` associe un nom de composant (Name, Transform, Sprite, Script…) à sa valeur JSON, ex. {\"Name\": \"balle\", \"Transform\": {\"translation\": [0, 0]}, \"Sprite\": {\"image\": \"test/smiley_16.png\", \"size\": [1, 1]}}. Repère : Y vers le haut, 1 unité = 1 m. En 3D : {\"Transform3d\": {\"translation\": [x, y, z], \"rotation\": [degrés X, Y, Z], \"scale\": [1, 1, 1]}, \"Model3d\": {\"model\": \"models/x.glb\"}} ; une scène 3D a aussi une entité {\"Camera3d\": {\"fov\": 50, \"target\": [x, y, z]}} (placée par son Transform3d) et une {\"DirectionalLight\": {\"direction\": [x, y, z], \"intensity\": 3}}. Lumière ponctuelle (torche, lampe ; position du Transform3d) : {\"PointLight\": {\"color\": [1, 0.8, 0.55], \"intensity\": 8, \"range\": 8, \"shadows\": true}} ; sonde de réflexion : {\"ReflectionProbe\": {}} ; cycle jour / nuit : outil set_time_of_day. Animer un modèle à squelette : {\"Animator\": {\"clip\": \"marche\", \"speed\": 1}} (clips listés par inspect_model). Renvoie l'ID. Annulable.",
+            description: "Crée une entité. `name` : son nom. `components` associe un nom de composant (Name, Transform, Sprite, Script…) à sa valeur JSON, ex. {\"Name\": \"balle\", \"Transform\": {\"translation\": [0, 0]}, \"Sprite\": {\"image\": \"test/smiley_16.png\", \"size\": [1, 1]}}. Une couleur s'écrit \"#3366cc\", \"bleu\" ou [r, g, b, a] en lumière linéaire. Repère : Y vers le haut, 1 unité = 1 m. En 3D : {\"Transform3d\": {\"translation\": [x, y, z], \"rotation\": [degrés X, Y, Z], \"scale\": [1, 1, 1]}, \"Model3d\": {\"model\": \"models/x.glb\"}} ; une scène 3D a aussi une entité {\"Camera3d\": {\"fov\": 50, \"target\": [x, y, z]}} (placée par son Transform3d) et une {\"DirectionalLight\": {\"direction\": [x, y, z], \"intensity\": 3}}. Lumière ponctuelle (torche, lampe ; position du Transform3d) : {\"PointLight\": {\"color\": [1, 0.8, 0.55], \"intensity\": 8, \"range\": 8, \"shadows\": true}} ; sonde de réflexion : {\"ReflectionProbe\": {}} ; cycle jour / nuit : outil set_time_of_day. Animer un modèle à squelette : {\"Animator\": {\"clip\": \"marche\", \"speed\": 1}} (clips listés par inspect_model). Renvoie l'ID. Annulable.",
             schema: object(
-                json!({ "components": { "type": "object", "description": "Composants par nom" } }),
-                &["components"],
+                json!({ "name": { "type": "string" }, "components": { "type": "object", "description": "Composants par nom" } }),
+                &[],
             ),
             permission: Scenes,
         },
@@ -241,7 +241,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "inspect_model",
-            description: "Décrit un modèle 3D .glb (chemin relatif au dossier assets) : taille en mètres, maillages, matériaux, os et animations (noms et durées, à utiliser dans le composant Animator).",
+            description: "Décrit un modèle 3D .glb (chemin relatif au dossier assets) : taille en mètres, maillages, matériaux (`material_details` : cartes affichées parmi couleur, relief, rugosité et métal, occlusion, émission ; vernis, transmission, découpe), couleurs de sommets, os et animations (noms et durées, à utiliser dans le composant Animator). `warnings` dit ce que le fichier contient et que le moteur n'affiche pas : à lire après chaque export depuis Blender.",
             schema: object(json!({ "path": { "type": "string" } }), &["path"]),
             permission: Read,
         },
@@ -378,6 +378,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     // Phase 68 : dialogues IA maison.
     defs.extend(crate::talk::defs());
     defs.extend(crate::materials::defs());
+    defs.extend(crate::patine::defs());
     defs.extend(crate::matter::defs());
     defs.extend(crate::fire::defs());
     defs.extend(crate::living_sky::defs());
@@ -386,7 +387,9 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::heat::defs());
     defs.extend(crate::electric::defs());
     defs.extend(crate::destruction::defs());
+    defs.extend(crate::structure::defs());
     defs.extend(crate::wind::defs());
+    defs.extend(crate::space::defs());
     // Phase 42 : lumières et réglage fin des matériaux.
     defs.extend(crate::lights::defs());
     defs.extend(crate::quality::defs());

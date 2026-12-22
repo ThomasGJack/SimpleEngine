@@ -1,0 +1,605 @@
+//! Cartes d'une matière glTF au-delà de la couleur : relief, occlusion, rugosité, métal,
+//! émission, couleurs de sommets, vernis, verre et découpe.
+//!
+//! Les tangentes suivent la convention de MikkTSpace, celle de Blender : une carte de relief
+//! calculée dans Blender donne le même relief ici. Un fichier qui apporte ses tangentes les
+//! garde.
+
+use std::collections::HashMap;
+
+use glam::{Mat3, Mat4, Vec2, Vec3};
+
+use super::model::{MeshData, ModelData, Vertex3d};
+use crate::ImageData;
+
+/// Façon de poser une image : jeu de coordonnées, puis déplacement, rotation et échelle
+/// (extension `KHR_texture_transform`, nœud « Mapping » de Blender).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UvPlace {
+    /// Jeu de coordonnées du maillage (0 ou 1).
+    pub set: u32,
+    /// Coordonnée u de l'image : `row_u · (u, v, 1)`.
+    pub row_u: [f32; 3],
+    /// Coordonnée v de l'image : `row_v · (u, v, 1)`.
+    pub row_v: [f32; 3],
+}
+
+impl Default for UvPlace {
+    fn default() -> Self {
+        Self {
+            set: 0,
+            row_u: [1.0, 0.0, 0.0],
+            row_v: [0.0, 1.0, 0.0],
+        }
+    }
+}
+
+impl UvPlace {
+    /// Déplacement, rotation (radians) et échelle, dans l'ordre de `KHR_texture_transform`.
+    #[must_use]
+    pub fn new(set: u32, offset: [f32; 2], rotation: f32, scale: [f32; 2]) -> Self {
+        let (sin, cos) = rotation.sin_cos();
+        Self {
+            set,
+            row_u: [cos * scale[0], sin * scale[1], offset[0]],
+            row_v: [-sin * scale[0], cos * scale[1], offset[1]],
+        }
+    }
+
+    /// Coordonnées dans l'image.
+    #[must_use]
+    pub fn apply(&self, uv: [f32; 2]) -> [f32; 2] {
+        let at = |r: [f32; 3]| r[0] * uv[0] + r[1] * uv[1] + r[2];
+        [at(self.row_u), at(self.row_v)]
+    }
+
+    pub(crate) fn rows(&self) -> [[f32; 4]; 2] {
+        let [a, b, c] = self.row_u;
+        let [d, e, f] = self.row_v;
+        [[a, b, c, self.set as f32], [d, e, f, 0.0]]
+    }
+}
+
+/// Image d'une matière et sa pose.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextureMap {
+    /// Indice dans [`ModelData::images`].
+    pub image: usize,
+    /// Pose sur le maillage.
+    pub place: UvPlace,
+}
+
+/// Ce que devient l'alpha de la couleur.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum AlphaMode {
+    /// Selon le reste de la matière (comportement d'avant les cartes).
+    #[default]
+    Plain,
+    /// Pixel absent sous ce seuil (feuilles, cheveux en cartes, grilles).
+    Cut(f32),
+    /// Mélangé avec ce qui est derrière.
+    Blend,
+}
+
+/// Cartes et réglages d'une matière en plus de sa couleur.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MaterialMaps {
+    /// Pose de la texture de couleur.
+    pub color_place: UvPlace,
+    /// Relief (normal map, vert vers le haut).
+    pub normal: Option<TextureMap>,
+    /// Force du relief.
+    pub normal_scale: f32,
+    /// Occlusion (rouge), rugosité (vert) et métal (bleu).
+    pub surface: Option<TextureMap>,
+    /// La rugosité et le métal viennent de `surface` (multipliés par ceux de la matière).
+    pub has_roughness: bool,
+    /// Force de l'occlusion lue dans `surface` (0 = absente).
+    pub occlusion: f32,
+    /// Émission, multipliée par celle de la matière.
+    pub emissive: Option<TextureMap>,
+    /// Vernis (0 à 1) et sa rugosité.
+    pub coat: f32,
+    /// Rugosité du vernis.
+    pub coat_roughness: f32,
+    /// Part de lumière qui traverse (verre).
+    pub transmission: f32,
+    /// Indice de réfraction.
+    pub ior: f32,
+    /// Usage de l'alpha.
+    pub alpha: AlphaMode,
+    /// Couleur affichée telle quelle, sans lumière (`KHR_materials_unlit`).
+    pub unlit: bool,
+    /// Sol vu de près : grain fin calculé sans image (0 = aucun, 1 = terre ou herbe). Fichier
+    /// glTF : nombre `se_ground` dans les `extras` de la matière.
+    pub ground: f32,
+}
+
+impl Default for MaterialMaps {
+    fn default() -> Self {
+        Self {
+            color_place: UvPlace::default(),
+            normal: None,
+            normal_scale: 1.0,
+            surface: None,
+            has_roughness: false,
+            occlusion: 0.0,
+            emissive: None,
+            coat: 0.0,
+            coat_roughness: 0.0,
+            transmission: 0.0,
+            ior: 1.5,
+            alpha: AlphaMode::Plain,
+            unlit: false,
+            ground: 0.0,
+        }
+    }
+}
+
+impl MaterialMaps {
+    /// Cette matière demande le shader complet (cartes, vernis, verre, découpe).
+    #[must_use]
+    pub fn is_active(&self) -> bool {
+        // Le grain du sol est dans tous les shaders : il n'en demande pas un plus lourd.
+        *self
+            != Self {
+                ground: self.ground,
+                ..Self::default()
+            }
+    }
+
+    /// Dessinée avec les objets transparents.
+    #[must_use]
+    pub fn see_through(&self) -> bool {
+        self.transmission > 0.0 || self.alpha == AlphaMode::Blend
+    }
+
+    /// Seuil de découpe de l'ombre ; `None` : ombre pleine.
+    pub(crate) fn shadow_cut(&self) -> Option<f32> {
+        match self.alpha {
+            AlphaMode::Plain => None,
+            AlphaMode::Cut(at) => Some(at),
+            AlphaMode::Blend => Some(0.5),
+        }
+    }
+}
+
+/// Données d'un sommet pour les cartes, compactées pour le GPU.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct DetailVertex {
+    /// Tangente : octaèdre sur 2 × 15 bits, puis le sens de la bitangente (bit 30).
+    pub tangent: u32,
+    /// Couleur du sommet : racine carrée sur 4 × 8 bits.
+    pub color: u32,
+    /// Second jeu de coordonnées.
+    pub uv: [f32; 2],
+}
+
+impl DetailVertex {
+    /// Compacte un sommet ; `sign` : sens de la bitangente, `color` linéaire.
+    #[must_use]
+    pub fn new(tangent: Vec3, sign: f32, color: [f32; 4], uv: [f32; 2]) -> Self {
+        Self {
+            tangent: pack_tangent(tangent, sign),
+            color: u32::from_le_bytes(
+                color.map(|c| (c.clamp(0.0, 1.0).sqrt() * 255.0).round() as u8),
+            ),
+            uv,
+        }
+    }
+
+    /// Tangente unitaire et sens de la bitangente.
+    #[must_use]
+    pub fn tangent(&self) -> (Vec3, f32) {
+        let part = |v: u32| (v & 0x7fff) as f32 / 16383.0 - 1.0;
+        let (x, y) = (part(self.tangent), part(self.tangent >> 15));
+        let z = 1.0 - x.abs() - y.abs();
+        let fold = (-z).max(0.0);
+        let v = Vec3::new(x - fold.copysign(x), y - fold.copysign(y), z);
+        let sign = if self.tangent >> 30 & 1 == 1 {
+            -1.0
+        } else {
+            1.0
+        };
+        (v.normalize_or(Vec3::X), sign)
+    }
+
+    /// Couleur linéaire du sommet.
+    #[must_use]
+    pub fn color(&self) -> [f32; 4] {
+        self.color
+            .to_le_bytes()
+            .map(|c| (f32::from(c) / 255.0).powi(2))
+    }
+}
+
+fn pack_tangent(t: Vec3, sign: f32) -> u32 {
+    let t = t / (t.x.abs() + t.y.abs() + t.z.abs()).max(1e-20);
+    let (x, y) = if t.z < 0.0 {
+        (
+            (1.0 - t.y.abs()).copysign(t.x),
+            (1.0 - t.x.abs()).copysign(t.y),
+        )
+    } else {
+        (t.x, t.y)
+    };
+    let part = |v: f32| ((v.clamp(-1.0, 1.0) + 1.0) * 16383.0).round() as u32;
+    part(x) | (part(y) << 15) | (u32::from(sign < 0.0) << 30)
+}
+
+/// Attributs facultatifs d'un maillage lus dans le fichier.
+#[derive(Debug, Default)]
+pub(crate) struct ExtraAttributes {
+    pub tangents: Option<Vec<[f32; 4]>>,
+    pub colors: Option<Vec<[f32; 4]>>,
+    pub uv1: Option<Vec<[f32; 2]>>,
+}
+
+/// Une perpendiculaire quelconque, pour un sommet sans tangente.
+fn any_tangent(n: Vec3) -> Vec3 {
+    n.normalize_or(Vec3::Y).any_orthonormal_vector()
+}
+
+/// Tangentes à la façon de MikkTSpace : par coin, direction du u de l'image dans le plan de
+/// la normale, pondérée par l'angle du coin, réunie entre les coins de même position,
+/// normale et coordonnées. Un sommet partagé par deux moitiés en miroir est dédoublé : renvoie
+/// aussi, pour chaque sommet ajouté, le sommet dont il est la copie.
+fn compute_tangents(
+    vertices: &[Vertex3d],
+    uvs: &[[f32; 2]],
+    indices: &mut [u32],
+) -> (Vec<(Vec3, f32)>, Vec<u32>) {
+    // Coins identiques réunis, même s'ils sont écrits plusieurs fois dans le fichier.
+    let mut weld: HashMap<[u32; 8], u32> = HashMap::new();
+    let shared: Vec<u32> = vertices
+        .iter()
+        .zip(uvs)
+        .enumerate()
+        .map(|(i, (v, uv))| {
+            let [px, py, pz] = v.position.map(|x| (x + 0.0).to_bits());
+            let [nx, ny, nz] = v.normal.map(|x| (x + 0.0).to_bits());
+            let [u, w] = uv.map(|x| (x + 0.0).to_bits());
+            *weld
+                .entry([px, py, pz, nx, ny, nz, u, w])
+                .or_insert(i as u32)
+        })
+        .collect();
+    // Somme par sens : [0] normal, [1] miroir.
+    let mut sums = vec![[Vec3::ZERO; 2]; vertices.len()];
+    let mut mirrored = Vec::with_capacity(indices.len() / 3);
+    for tri in indices.as_chunks::<3>().0 {
+        let p = tri.map(|i| Vec3::from(vertices[i as usize].position));
+        let t = tri.map(|i| Vec2::from(uvs[i as usize]));
+        let (e1, e2) = (p[1] - p[0], p[2] - p[0]);
+        let (d1, d2) = (t[1] - t[0], t[2] - t[0]);
+        let det = d1.perp_dot(d2);
+        // glTF compte v vers le bas : une image à l'endroit a un déterminant négatif.
+        let flip = det > 0.0;
+        mirrored.push(flip);
+        if det == 0.0 || !det.is_finite() {
+            continue;
+        }
+        let along = (e1 * d2.y - e2 * d1.y) * det.signum();
+        for k in 0..3 {
+            let v = shared[tri[k] as usize] as usize;
+            let n = Vec3::from(vertices[v].normal);
+            let flat = |d: Vec3| (d - n * n.dot(d)).normalize_or_zero();
+            let (a, b) = (flat(p[(k + 1) % 3] - p[k]), flat(p[(k + 2) % 3] - p[k]));
+            let angle = a.dot(b).clamp(-1.0, 1.0).acos();
+            sums[v][usize::from(flip)] += flat(along) * angle;
+        }
+    }
+    let sum_of = |i: usize, flip: bool| sums[shared[i] as usize][usize::from(flip)];
+    let mut chosen: Vec<Option<bool>> = vec![None; vertices.len()];
+    let mut copies = Vec::new();
+    let mut copy_of: HashMap<u32, u32> = HashMap::new();
+    for (tri, &flip) in indices.as_chunks_mut::<3>().0.iter_mut().zip(&mirrored) {
+        for i in tri {
+            match chosen[*i as usize] {
+                None => chosen[*i as usize] = Some(flip),
+                Some(side) if side != flip => {
+                    let source = *i;
+                    *i = *copy_of.entry(source).or_insert_with(|| {
+                        copies.push(source);
+                        (vertices.len() + copies.len() - 1) as u32
+                    });
+                }
+                Some(_) => {}
+            }
+        }
+    }
+    let finish = |i: usize, flip: bool| {
+        let n = Vec3::from(vertices[i].normal);
+        let t = sum_of(i, flip).normalize_or(any_tangent(n));
+        (t, if flip { -1.0 } else { 1.0 })
+    };
+    let mut out: Vec<(Vec3, f32)> = (0..vertices.len())
+        .map(|i| finish(i, chosen[i].unwrap_or(false)))
+        .collect();
+    out.extend(copies.iter().map(|&source| {
+        let i = source as usize;
+        finish(i, !chosen[i].unwrap_or(false))
+    }));
+    (out, copies)
+}
+
+impl MeshData {
+    /// Remplit [`MeshData::detail`] pour la matière `maps`. Peut dédoubler des sommets (miroir)
+    /// avec leurs os et leurs formes.
+    pub(crate) fn build_detail(&mut self, maps: &MaterialMaps, extra: ExtraAttributes) {
+        let count = self.vertices.len();
+        let uv1 = extra
+            .uv1
+            .filter(|u| u.len() == count)
+            .unwrap_or_else(|| vec![[0.0; 2]; count]);
+        let colors = extra.colors.filter(|c| c.len() == count);
+        let given = extra.tangents.filter(|t| t.len() == count);
+        let (tangents, copies) = match (given, maps.normal) {
+            (Some(t), _) => (
+                t.iter()
+                    .map(|&[x, y, z, w]| (Vec3::new(x, y, z), w))
+                    .collect(),
+                Vec::new(),
+            ),
+            (None, Some(map)) => {
+                let uvs: Vec<[f32; 2]> = self
+                    .vertices
+                    .iter()
+                    .zip(&uv1)
+                    .map(|(v, uv1)| {
+                        map.place
+                            .apply(if map.place.set == 1 { *uv1 } else { v.uv })
+                    })
+                    .collect();
+                compute_tangents(&self.vertices, &uvs, &mut self.indices)
+            }
+            (None, None) => (
+                self.vertices
+                    .iter()
+                    .map(|v| (any_tangent(Vec3::from(v.normal)), 1.0))
+                    .collect(),
+                Vec::new(),
+            ),
+        };
+        let source = |i: usize| {
+            i.checked_sub(count)
+                .and_then(|k| copies.get(k))
+                .map_or(i, |&s| s as usize)
+        };
+        self.detail = tangents
+            .iter()
+            .enumerate()
+            .map(|(i, &(t, sign))| {
+                let s = source(i);
+                let color = colors.as_ref().map_or([1.0; 4], |c| c[s]);
+                DetailVertex::new(t, sign, color, uv1[s])
+            })
+            .collect();
+        fn repeat<T: Copy>(list: &mut Vec<T>, copies: &[u32]) {
+            for &s in copies {
+                if let Some(&v) = list.get(s as usize) {
+                    list.push(v);
+                }
+            }
+        }
+        repeat(&mut self.vertices, &copies);
+        repeat(&mut self.skin, &copies);
+        for t in &mut self.morph_targets {
+            repeat(&mut t.positions, &copies);
+            repeat(&mut t.normals, &copies);
+        }
+    }
+
+    /// Couleur moyenne des sommets (linéaire), sans l'alpha ; blanc si le maillage n'en a pas.
+    pub(crate) fn mean_color(&self) -> [f32; 4] {
+        let mut sum = [0.0_f32; 3];
+        for d in &self.detail {
+            for (s, c) in sum.iter_mut().zip(d.color()) {
+                *s += c;
+            }
+        }
+        let n = self.detail.len() as f32;
+        if n < 1.0 {
+            return [1.0; 4];
+        }
+        [sum[0] / n, sum[1] / n, sum[2] / n, 1.0]
+    }
+
+    /// Suit une transformation du maillage (voir [`MeshData::transform`]).
+    pub(crate) fn transform_detail(&mut self, matrix: Mat4) {
+        let linear = Mat3::from_mat4(matrix);
+        let mirror = if linear.determinant() < 0.0 {
+            -1.0
+        } else {
+            1.0
+        };
+        for d in &mut self.detail {
+            let (t, sign) = d.tangent();
+            d.tangent = pack_tangent((linear * t).normalize_or(Vec3::X), sign * mirror);
+        }
+    }
+}
+
+/// Matière résumée en une couleur, pour tout ce qui ne lit pas les images : reflets par
+/// rayons, décor lointain fusionné, foules, sondes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AverageMaterial {
+    /// Moyenne de la texture de couleur seule (linéaire).
+    pub texture: [f32; 3],
+    /// Métal.
+    pub metallic: f32,
+    /// Rugosité.
+    pub roughness: f32,
+    /// Émission.
+    pub emissive: [f32; 3],
+}
+
+fn srgb(c: f32) -> f32 {
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Moyenne des trois canaux d'une image ; `color` : image sRGB, moyenne en lumière.
+fn mean(image: &ImageData, color: bool) -> [f32; 3] {
+    let pixels = image.rgba().as_chunks::<4>().0;
+    // 4096 pixels répartis suffisent pour une moyenne.
+    let step = (pixels.len() / 4096).max(1);
+    let mut sum = [0.0_f32; 3];
+    let mut n = 0.0_f32;
+    for p in pixels.iter().step_by(step) {
+        for (s, c) in sum.iter_mut().zip(p) {
+            let c = f32::from(*c) / 255.0;
+            *s += if color { srgb(c) } else { c };
+        }
+        n += 1.0;
+    }
+    sum.map(|s| s / n.max(1.0))
+}
+
+impl ModelData {
+    /// Part de la surface que couvre la matière `index` d'après l'alpha de sa texture.
+    pub(crate) fn alpha_cover(&self, index: usize) -> f32 {
+        let Some(m) = self.materials.get(index) else {
+            return 1.0;
+        };
+        let image = m.base_color_texture.and_then(|i| self.images.get(i));
+        let (Some(image), AlphaMode::Cut(_) | AlphaMode::Blend) = (image, m.maps.alpha) else {
+            return 1.0;
+        };
+        let pixels = image.rgba().as_chunks::<4>().0;
+        let step = (pixels.len() / 4096).max(1);
+        let (mut sum, mut n) = (0.0_f32, 0.0_f32);
+        for p in pixels.iter().step_by(step) {
+            let a = f32::from(p[3]) / 255.0;
+            sum += match m.maps.alpha {
+                AlphaMode::Cut(at) => f32::from(u8::from(a * m.base_color[3] >= at)),
+                _ => a,
+            };
+            n += 1.0;
+        }
+        sum / n.max(1.0)
+    }
+
+    /// Faux si la texture de couleur de la matière `index` a un pixel qui n'est pas opaque.
+    pub(crate) fn has_opaque_texture(&self, index: usize) -> bool {
+        let image = (self.materials.get(index))
+            .and_then(|m| m.base_color_texture)
+            .and_then(|i| self.images.get(i));
+        image.is_none_or(|i| i.rgba().as_chunks::<4>().0.iter().all(|p| p[3] == 255))
+    }
+
+    /// Matière `index` résumée (voir [`AverageMaterial`]).
+    #[must_use]
+    pub fn average_material(&self, index: usize) -> AverageMaterial {
+        let default = super::model::MaterialData::default();
+        let m = self.materials.get(index).unwrap_or(&default);
+        let image = |i: Option<usize>| i.and_then(|i| self.images.get(i));
+        let surface = image(
+            m.maps
+                .surface
+                .filter(|_| m.maps.has_roughness)
+                .map(|s| s.image),
+        )
+        .map_or([1.0; 3], |i| mean(i, false));
+        let glow = image(m.maps.emissive.map(|e| e.image)).map_or([1.0; 3], |i| mean(i, true));
+        AverageMaterial {
+            texture: image(m.base_color_texture).map_or([1.0; 3], |i| mean(i, true)),
+            metallic: m.metallic * surface[2],
+            roughness: m.roughness * surface[1],
+            emissive: std::array::from_fn(|k| m.emissive[k] * glow[k]),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::three::model::SkinVertex;
+
+    fn vertex(x: f32, y: f32, u: f32, v: f32) -> Vertex3d {
+        Vertex3d {
+            position: [x, y, 0.0],
+            normal: [0.0, 0.0, 1.0],
+            uv: [u, v],
+        }
+    }
+
+    fn relief() -> MaterialMaps {
+        MaterialMaps {
+            normal: Some(TextureMap {
+                image: 0,
+                place: UvPlace::default(),
+            }),
+            ..MaterialMaps::default()
+        }
+    }
+
+    #[test]
+    fn packed_vertex_data_comes_back() {
+        for (t, sign) in [
+            (Vec3::X, 1.0),
+            (Vec3::new(-0.3, 0.5, -0.8).normalize(), -1.0),
+            (Vec3::NEG_Z, 1.0),
+        ] {
+            let d = DetailVertex::new(t, sign, [0.25, 1.0, 0.0, 0.5], [0.1, 0.2]);
+            let (back, side) = d.tangent();
+            assert!(back.distance(t) < 1e-3, "{t} → {back}");
+            assert_eq!(side, sign);
+            let color = d.color();
+            assert!((color[0] - 0.25).abs() < 0.005 && (color[3] - 0.5).abs() < 0.005);
+        }
+    }
+
+    /// Deux moitiés qui partagent l'arête du milieu, avec l'image retournée d'un côté : la
+    /// tangente suit l'image de chaque côté, et les sommets communs sont dédoublés avec leurs os.
+    #[test]
+    fn a_mirrored_seam_gets_its_own_vertices() {
+        let mut mesh = MeshData {
+            name: String::new(),
+            vertices: vec![
+                vertex(-1.0, 0.0, 1.0, 1.0),
+                vertex(0.0, 0.0, 0.0, 1.0),
+                vertex(1.0, 0.0, 1.0, 1.0),
+                vertex(-1.0, 1.0, 1.0, 0.0),
+                vertex(0.0, 1.0, 0.0, 0.0),
+                vertex(1.0, 1.0, 1.0, 0.0),
+            ],
+            indices: vec![0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4],
+            material: 0,
+            skin: (0..6)
+                .map(|i| SkinVertex {
+                    joints: [i, 0, 0, 0],
+                    weights: [1.0, 0.0, 0.0, 0.0],
+                })
+                .collect(),
+            morph_targets: Vec::new(),
+            detail: Vec::new(),
+        };
+        mesh.build_detail(&relief(), ExtraAttributes::default());
+        assert_eq!((mesh.vertices.len(), mesh.detail.len()), (8, 8));
+        assert_eq!(mesh.skin.len(), 8);
+        assert_eq!(mesh.vertices[6].position, [0.0, 0.0, 0.0]);
+        assert_eq!(mesh.skin[6].joints[0], 1);
+        for (tri, x) in mesh
+            .indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip([-1.0, -1.0, 1.0, 1.0])
+        {
+            for &i in tri {
+                let (t, sign) = mesh.detail[i as usize].tangent();
+                assert!(
+                    t.distance(Vec3::new(x, 0.0, 0.0)) < 1e-3,
+                    "sommet {i} : {t}"
+                );
+                // Le vert de l'image monte toujours vers le haut du maillage.
+                assert!((Vec3::Z.cross(t) * sign).distance(Vec3::Y) < 1e-3);
+            }
+        }
+    }
+}

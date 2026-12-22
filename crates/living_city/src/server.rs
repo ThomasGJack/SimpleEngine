@@ -407,7 +407,10 @@ pub fn populate_from_scene(engine: &mut Engine) -> Result<Option<CityServer>, Li
     ground.make_solid(world, root)?;
     world.insert_resource(CityGroundResource(ground.clone()));
     let shared = Arc::new(SharedGround(ground.clone()));
-    world.insert_resource(GroundResource(shared.clone()));
+    world.insert_resource(GroundResource {
+        ground: shared.clone(),
+        owner: Some(root),
+    });
     world.insert_resource(NavGroundSource(shared.clone()));
 
     let walkers = spawn_walkers(world, &plan, shared)?;

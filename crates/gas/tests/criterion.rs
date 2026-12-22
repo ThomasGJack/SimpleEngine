@@ -462,7 +462,7 @@ fn a_weak_hull_implodes() {
     let registry = engine.registry.clone();
     plan.command.apply(&mut engine.world, &registry).unwrap();
     let hull = |y: f32, mm: f32| VolumeRequest {
-        position: Some([0.0, y, 0.0]),
+        position: Some([0.0, f64::from(y), 0.0]),
         size: Some([2.0; 3]),
         shape: Some(se_ecs::GasShape::Sphere),
         mass: Some(5.0),
@@ -654,6 +654,56 @@ fn a_blast_breaks_windows_far_away_and_walls_close_by() {
     assert_eq!(blast(50.0)[..2], [10, 12]);
 }
 
+/// La même charge pousse un mur porteur dans son équilibre (phase 160) : il tombe sous 20 kg de
+/// TNT à 5 m, pas sous 50 g.
+#[test]
+fn a_blast_topples_a_bearing_wall() {
+    for (tnt, falls) in [(0.05, false), (20.0, true)] {
+        let mut engine = Engine::new(20.0).unwrap();
+        se_physics::register_physics3d_components(&mut engine.registry).unwrap();
+        se_destruction::register_destruction_components(&mut engine.registry).unwrap();
+        se_liquid::install_liquids(&mut engine);
+        install_gas(&mut engine);
+        se_destruction::install_physics_with_destruction(&mut engine, Physics3dConfig::default());
+        engine.world.init_resource::<Signals>();
+        engine.world.spawn(Environment::default());
+        engine.world.spawn((
+            EntityId(900),
+            Transform3d::from_xyz(0.0, -0.5, 0.0),
+            se_physics::Collider3d::new(se_physics::ColliderShape3d::Box {
+                half_extents: Vec3::new(30.0, 0.5, 30.0),
+            }),
+        ));
+        let wall = se_destruction::structure::build::StructureRequest {
+            kind: Some(se_destruction::structure::build::StructureKind::Wall),
+            ..Default::default()
+        };
+        let registry = engine.registry.clone();
+        let made = se_destruction::structure::build::structure_command(
+            &mut engine.world,
+            &registry,
+            &wall,
+        )
+        .unwrap();
+        made.plan
+            .command
+            .apply(&mut engine.world, &registry)
+            .unwrap();
+        engine.run_ticks(5);
+        let request = BlastRequest {
+            position: Some([0.0, 1.0, 5.0]),
+            tnt: Some(tnt),
+            ..BlastRequest::default()
+        };
+        let plan = blast_command(&mut engine.world, request);
+        run(&mut engine, plan);
+        engine.run_ticks(20);
+        let wall = se_command::entity_by_id(&mut engine.world, made.plan.id).unwrap();
+        let stands = se_destruction::structure::bearing(&engine.world, wall);
+        assert_eq!(!stands, falls, "{tnt} kg de TNT");
+    }
+}
+
 /// Un fût d'acier de 200 L tient plusieurs bars à l'intérieur, mais s'écrase quand on y fait le
 /// vide ; une bouteille épaisse, non.
 #[test]
@@ -680,7 +730,7 @@ fn a_thin_drum_collapses_under_vacuum() {
 fn a_propane_bottle_in_a_fire_heats_up_then_bursts() {
     let mut engine = scene();
     let bottle = |x: f32| VolumeRequest {
-        position: Some([x, 1.0, 0.0]),
+        position: Some([f64::from(x), 1.0, 0.0]),
         gas: Some("propane".into()),
         mass: Some(5.0),
         shell: Some(ShellRequest {
@@ -768,7 +818,10 @@ fn a_charge_is_heard() {
     install_world_sounds(&mut engine).unwrap();
     engine.world.spawn((
         EntityId(77),
-        se_ecs::GasBlast { tnt: 0.1 },
+        se_ecs::GasBlast {
+            tnt: 0.1,
+            vanish: false,
+        },
         Transform3d::from_xyz(0.0, 1.0, 0.0),
     ));
     for _ in 0..3 {
@@ -817,4 +870,51 @@ fn a_leak_hisses_until_the_bottle_is_empty() {
     assert!((70.0..140.0).contains(&start[0]), "{start:?}");
     seconds(&mut engine, 30.0);
     assert!(jets(&engine).is_empty(), "{:?}", jets(&engine));
+}
+
+/// Un tuyau reste branché à ses volumes quand la scène est rechargée, même si leurs numéros ont
+/// changé.
+#[test]
+fn a_reloaded_scene_keeps_its_pipes() {
+    let mut engine = scene();
+    // Des numéros loin de ceux qu'une scène rechargée distribue.
+    for name in ["a", "b", "c"] {
+        let id = volume(&mut engine, of_kind("tank"));
+        let e = entity_by_id(&mut engine.world, id).unwrap();
+        engine.world.entity_mut(e).insert(se_ecs::Name::new(name));
+    }
+    let first = named(&mut engine, "a");
+    let e = entity_by_id(&mut engine.world, first).unwrap();
+    engine.world.despawn(e);
+    let (from, to) = (named(&mut engine, "b"), named(&mut engine, "c"));
+    let pipe = LinkRequest {
+        from: Some(from),
+        to: Some(to),
+        diameter: Some(0.05),
+        ..LinkRequest::default()
+    };
+    link(&mut engine, pipe);
+    let e = entity_by_id(&mut engine.world, to).unwrap();
+    for part in &mut engine.world.get_mut::<GasVolume>(e).unwrap().contents {
+        part.mass *= 0.2;
+    }
+    let text = se_core::scene_to_string(&mut engine.world, &engine.registry).unwrap();
+
+    let mut again = scene();
+    for _ in 0..7 {
+        volume(&mut again, of_kind("tank"));
+    }
+    let registry = again.registry.clone();
+    se_core::load_scene_str(&mut again.world, &registry, &text, "test").unwrap();
+    se_command::assign_ids(&mut again.world, &registry);
+    let (from, to) = (named(&mut again, "b"), named(&mut again, "c"));
+    seconds(&mut again, 20.0);
+    let (a, b) = (gas(&mut again, from).pressure, gas(&mut again, to).pressure);
+    assert!((a / b - 1.0).abs() < 0.02, "{a} Pa et {b} Pa");
+}
+
+fn named(engine: &mut Engine, name: &str) -> EntityId {
+    let mut query = engine.world.query::<(&EntityId, &se_ecs::Name)>();
+    let found = query.iter(&engine.world).find(|(_, n)| n.0 == name);
+    found.map(|(id, _)| *id).unwrap()
 }

@@ -82,6 +82,7 @@ impl SceneFile {
     /// # Errors
     /// JSON invalide, version trop récente ou contenu inattendu.
     pub fn from_json(text: &str, origin: &str) -> Result<Self, CoreError> {
+        let text = text.trim_start_matches('\u{feff}');
         let error = |e: serde_json::Error| CoreError::SceneFormat {
             origin: origin.to_owned(),
             message: e.to_string(),
@@ -109,13 +110,19 @@ impl SceneLoads {
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SceneOrder(pub u64);
 
+/// Entité que le moteur recalcule à partir des autres (intérieur d'un vaisseau, phase 170) :
+/// jamais enregistrée dans une scène.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Derived;
+
 /// Entités de la scène dans l'ordre de sauvegarde : celles chargées d'abord (ordre du
 /// fichier), puis celles créées ensuite (ordre de création).
 ///
 /// Une entité fait partie de la scène si elle porte au moins un composant enregistré.
 #[must_use]
 pub fn scene_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<Entity> {
-    let mut query = world.query::<(Entity, Option<&SceneOrder>)>();
+    let mut query =
+        world.query_filtered::<(Entity, Option<&SceneOrder>), bevy_ecs::query::Without<Derived>>();
     let mut entities: Vec<(u64, u32, Entity)> = query
         .iter(world)
         .map(|(entity, order)| (order.map_or(u64::MAX, |o| o.0), entity.index_u32(), entity))
@@ -136,6 +143,18 @@ pub fn scene_entities_with<C: Component>(world: &mut World) -> Vec<Entity> {
         .collect();
     entities.sort_unstable();
     entities.into_iter().map(|(_, _, entity)| entity).collect()
+}
+
+/// Sprites dans l'ordre où ils se dessinent : par plan ([`se_ecs::Sprite::layer`]), puis dans
+/// l'ordre de la scène.
+#[must_use]
+pub fn sprites_in_order(world: &mut World) -> Vec<Entity> {
+    let mut sprites = scene_entities_with::<se_ecs::Sprite>(world);
+    let layer = |e: &Entity| world.get::<se_ecs::Sprite>(*e).map_or(0, |s| s.layer);
+    if sprites.iter().any(|e| layer(e) != 0) {
+        sprites.sort_by_key(layer);
+    }
+    sprites
 }
 
 /// Construit le contenu de scène correspondant au monde.
@@ -208,6 +227,64 @@ pub fn scene_of_entities(
             }
         })
         .collect();
+    Ok(SceneFile {
+        version: SCENE_VERSION,
+        entities,
+    })
+}
+
+/// Photo de la partie en cours : comme [`world_to_scene`], mais chaque entité garde son
+/// identifiant. Les scripts rangent des numéros d'entité dans leurs données ; ils doivent encore
+/// désigner la même chose à la reprise. À relire avec [`restore_scene_str`].
+///
+/// # Errors
+/// Voir [`world_to_scene`].
+pub fn world_snapshot(
+    world: &mut World,
+    registry: &ComponentRegistry,
+) -> Result<SceneFile, CoreError> {
+    let entities = scene_entities(world, registry);
+    scene_with_ids(world, registry, &entities)
+}
+
+/// Relit une photo de [`world_snapshot`] : les entités retrouvent leur identifiant.
+///
+/// # Errors
+/// Voir [`load_scene`].
+pub fn restore_scene_str(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    text: &str,
+    origin: &str,
+) -> Result<usize, CoreError> {
+    load_text(world, registry, text, origin, &HashSet::new(), Some(1))
+}
+
+/// Comme [`scene_of_entities`], mais chaque entité garde son identifiant du monde, et ce qui cite
+/// une entité absente de `entities` (un joueur) reste écrit. À relire avec
+/// [`load_scene_with_ids`]. Les entités doivent déjà avoir un identifiant.
+///
+/// # Errors
+/// Voir [`world_to_scene`].
+pub fn scene_with_ids(
+    world: &World,
+    registry: &ComponentRegistry,
+    entities: &[Entity],
+) -> Result<SceneFile, CoreError> {
+    let known: HashSet<Entity> = entities.iter().copied().collect();
+    let id_of = |entity: Entity| world.get::<EntityId>(entity).map(|id| id.0);
+    let entities = entities
+        .iter()
+        .map(|entity| {
+            let mut components = registry.serialize_entity(world, *entity)?;
+            let parent = se_ecs::parent_of(world, *entity).filter(|p| known.contains(p));
+            set_parent_id(&mut components, parent.and_then(id_of));
+            Ok(SceneEntity {
+                id: id_of(*entity),
+                components,
+            })
+        })
+        .collect::<Result<_, CoreError>>()?;
     Ok(SceneFile {
         version: SCENE_VERSION,
         entities,
@@ -296,6 +373,9 @@ fn map_scene_ids(
         }
         parents.insert(*id, *parent);
     }
+    // Entités dont la chaîne de parents finit bien : chaque maillon n'est remonté qu'une fois.
+    let mut rooted = std::collections::HashSet::new();
+    let mut chain = Vec::new();
     for (index, (id, parent)) in links.iter().enumerate() {
         let Some(parent) = parent else { continue };
         if !ids.contains_key(parent) {
@@ -316,17 +396,20 @@ fn map_scene_ids(
         }
         // Remonte la chaîne : plus de maillons que d'entités numérotées = boucle.
         let mut current = id.is_some().then_some(*parent);
-        let mut steps = 0;
-        while let Some(p) = current {
-            if Some(p) == *id || steps > ids.len() {
+        chain.clear();
+        while let Some(p) = current
+            && !rooted.contains(&p)
+        {
+            if Some(p) == *id || chain.len() > ids.len() {
                 return Err(error(
                     index,
                     format!("les parents forment une boucle (parent {parent})"),
                 ));
             }
-            steps += 1;
+            chain.push(p);
             current = parents.get(&p).copied().flatten();
         }
+        rooted.extend(chain.drain(..));
     }
     Ok(ids)
 }
@@ -453,7 +536,7 @@ pub fn load_scene_keeping(
     keep: &HashSet<Entity>,
 ) -> Result<usize, CoreError> {
     let path = path.as_ref();
-    let text = std::fs::read_to_string(path).map_err(|source| CoreError::Io {
+    let text = crate::read_text(path, "un fichier .sescene").map_err(|source| CoreError::Io {
         action: "de lire",
         path: path.to_owned(),
         source,
@@ -495,6 +578,45 @@ pub fn load_scene_str_keeping(
     origin: &str,
     keep: &HashSet<Entity>,
 ) -> Result<usize, CoreError> {
+    load_text(world, registry, text, origin, keep, None)
+}
+
+/// Relit une scène écrite par [`scene_with_ids`] : les entités reprennent leur identifiant, et
+/// ce qui cite une entité absente (un joueur pas encore revenu) reste tel quel. `next` est le
+/// prochain identifiant que le monde d'origine aurait donné.
+///
+/// Si une entité de ce monde a déjà un identifiant, la scène se relit comme les autres.
+///
+/// # Errors
+/// Voir [`load_scene`].
+pub fn load_scene_with_ids(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    path: impl AsRef<Path>,
+    next: u64,
+) -> Result<usize, CoreError> {
+    let path = path.as_ref();
+    let text = crate::read_text(path, "un fichier .sescene").map_err(|source| CoreError::Io {
+        action: "de lire",
+        path: path.to_owned(),
+        source,
+    })?;
+    let empty = world.query::<&EntityId>().iter(world).next().is_none();
+    let origin = format!("« {} »", path.display());
+    let own_ids = empty.then_some(next);
+    load_text(world, registry, &text, &origin, &HashSet::new(), own_ids)
+}
+
+/// Lecture d'une scène. `own_ids` : garde les identifiants du fichier, le suivant étant celui-ci.
+fn load_text(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    text: &str,
+    origin: &str,
+    keep: &HashSet<Entity>,
+    own_ids: Option<u64>,
+) -> Result<usize, CoreError> {
+    let text = text.trim_start_matches('\u{feff}');
     let format_error = |message: String| CoreError::SceneFormat {
         origin: origin.to_owned(),
         message,
@@ -519,7 +641,7 @@ pub fn load_scene_str_keeping(
         let mut value: Value =
             serde_json::from_str(text).map_err(|e| format_error(e.to_string()))?;
         crate::upgrade(FileKind::Scene, &mut value, origin)?;
-        return load_scene_str_keeping(world, registry, &value.to_string(), origin, keep);
+        return load_text(world, registry, &value.to_string(), origin, keep, own_ids);
     }
     if let Some(field) = raw.unknown {
         return Err(format_error(format!(
@@ -543,7 +665,18 @@ pub fn load_scene_str_keeping(
     let linked = links.iter().any(|(id, _)| id.is_some());
     let ids = if linked || links.iter().any(|(_, parent)| parent.is_some()) {
         let mut alloc = id_allocator(world);
-        let ids = map_scene_ids(&links, origin, &mut || alloc.allocate().0)?;
+        let ids = if let Some(next) = own_ids {
+            // `map_scene_ids` demande un numéro par entité numérotée, dans l'ordre du fichier.
+            let mut own = links.iter().filter_map(|(id, _)| *id);
+            alloc.reserve(EntityId(next.saturating_sub(1)));
+            map_scene_ids(&links, origin, &mut || {
+                let id = own.next().unwrap_or(0);
+                alloc.reserve(EntityId(id));
+                id
+            })?
+        } else {
+            map_scene_ids(&links, origin, &mut || alloc.allocate().0)?
+        };
         world.insert_resource(alloc);
         ids
     } else {
@@ -552,7 +685,9 @@ pub fn load_scene_str_keeping(
     for entity in &mut entities {
         for (name, mut value) in std::mem::take(&mut entity.links) {
             if let Some(links) = registry.entity_links(&name) {
-                links(&mut value, &mut |id| ids.get(&id).copied());
+                links(&mut value, &mut |id| {
+                    ids.get(&id).copied().or(own_ids.map(|_| id))
+                });
             }
             // Déjà lu une fois sans erreur : seuls les numéros ont changé.
             let decoded = registry

@@ -1,82 +1,161 @@
 # L'éditeur
 
-L'éditeur de SimpleEngine (programme `editor`) est fait avec `egui`, dans le thème **Forge** : sombre, accent orange, panneaux arrondis détachables.
+L'éditeur est la fenêtre où tu construis ton jeu : tu poses des objets, tu les règles, tu lances le jeu et tu le compiles. Cette page présente les panneaux, les gestes de tous les jours et les raccourcis.
+
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/studio-meuble.jpg" alt="Un studio meublé, avec un lit, un salon et un bureau" width="760"></p>
+
+*Un studio monté avec les meubles livrés dans le panneau Fichiers.*
 
 ## L'écran d'accueil
 
-Sans projet, l'éditeur s'ouvre sur l'écran d'accueil. On y revient par **Fichier → Nouveau projet ou ouvrir…**.
+Sans projet, l'éditeur s'ouvre sur l'écran d'accueil. On y revient par **Fichier > Nouveau projet ou ouvrir…**.
 
-- **Nouveau projet** : un nom, un dossier et un modèle (jeu de plateforme 2D, aventure 3D, arène multijoueur). Chaque modèle est jouable dès sa création et ses scripts sont commentés.
+- **Nouveau projet** : un nom, un dossier et un modèle. Il y en a cinq : jeu de plateforme 2D, aventure 3D, jeu de voiture, arène multijoueur, et projet vide. Les quatre premiers sont de petits jeux complets, à lancer puis à modifier.
+- **Commencer le tutoriel** : une visite guidée d'environ 15 minutes, du premier objet au jeu compilé. Si tu l'as quittée, **Reprendre le tutoriel** te ramène à la même étape.
 - **Projets récents** : un clic rouvre le projet sur sa scène de départ.
 - **Ouvrir un exemple** : l'exemple est copié dans tes projets, l'original reste intact.
 
-Un fichier `.seproj` s'ouvre aussi d'un double-clic dans l'Explorateur, ou en le glissant sur l'éditeur.
+Un fichier `.seproj` s'ouvre aussi en le glissant sur l'éditeur.
+
+## Les mots de l'éditeur
+
+Une **scène** est un niveau ou une carte. Elle contient des **entités** : un personnage, un mur, une lampe. Une entité n'est rien toute seule ; ce sont ses **composants** qui lui donnent une position, une image, un poids ou un script. La page [Concepts du moteur](Concepts-du-moteur) va plus loin.
 
 ## Les panneaux
 
-| Panneau | Rôle |
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/editeur-projet.jpg" alt="L'éditeur et ses panneaux, ouvert sur un jeu de plateforme" width="760"></p>
+
+| Panneau | Ce qu'on y fait |
 |---|---|
-| **Hiérarchie** | Les entités de la scène ; clic pour sélectionner (Ctrl ou Maj pour plusieurs), glisser pour attacher un objet à un autre |
-| **Viewport** | La scène ; outils sélection / déplacement / rotation / échelle ; Play, Pause, Step |
-| **Inspecteur** | Les composants de l'entité sélectionnée, modifiables |
-| **Console** | Les logs du moteur et des scripts (avec fichier et ligne des erreurs Luau) |
-| **Journal IA** | Chaque action de l'IA : outil, paramètres, résultat |
-| **Assets** | Les meubles et objets prêts à poser et les fichiers du projet ; glisser dans la scène, double-clic pour ouvrir |
-| **Pixel art** | Éditeur de sprites : calques, animation, palette |
-| **Cinématique** | Caméras, pistes, rendu vidéo, mode photo |
-| **Paramètres → IA** | Adresse et jeton du serveur MCP |
+| **Objets** | Voir et chercher les entités de la scène, en ajouter, glisser l'une sur l'autre pour les attacher |
+| **Scène** | Regarder et déplacer les objets ; le jeu s'y affiche pendant la lecture |
+| **Inspecteur** | Régler l'entité sélectionnée |
+| **Messages** | Lire les messages du moteur et des scripts, avec le fichier et la ligne des erreurs |
+| **Journal IA** | Relire chaque action de l'IA : outil, paramètres, résultat |
+| **Fichiers** | Chercher un meuble, un modèle, une image, un son ou un script, et le glisser dans la scène |
+| **Code** | Écrire les scripts, avec complétion (Ctrl+Espace), points d'arrêt et tests |
+| **Pixel art** | Dessiner des sprites : calques, animation, palette |
+| **Éditeur d'UI** | Composer les menus et l'affichage en jeu |
+| **Particules** | Créer un effet, un feu ou une explosion, puis le régler |
+| **Alliage** | Empiler vernis, rouille, poussière ou neige sur un matériau |
+| **Semis** | Générer une île, un donjon ou un village |
+| **Pantin** | Animer un personnage |
+| **Cinématique** | Placer des caméras, filmer une vidéo, prendre une photo |
+| **Instinct** | Entraîner les mini IA des personnages |
+| **Réflexion IA** | Suivre le déroulé d'un script, étape par étape |
+| **Mods** | Choisir ce que les joueurs pourront modifier |
+| **Atelier** | Construire un véhicule pièce par pièce |
+| **Git**, **Profileur** | Enregistrer des versions du projet, mesurer le temps de chaque image |
 
-Tous les panneaux s'ancrent où tu veux (glisser l'onglet).
+Glisse un onglet pour le déplacer. **Ctrl+Maj+D** sort le panneau actif dans sa propre fenêtre, pratique avec deux écrans. Si tu te perds, **Affichage > Réinitialiser la disposition** remet tout en place.
 
-## Scènes 3D
+L'adresse et le jeton qui relient ton IA à l'éditeur sont dans **Paramètres > IA (MCP)…** ; la page [Connecter une IA](Connecter-une-IA) explique quoi en faire.
+
+Tu cherches une commande, une entité ou un fichier ? **Ctrl+K** ouvre la palette : tape quelques lettres, puis Entrée.
+
+## Se déplacer dans la vue
 
 La vue passe en 3D dès que la scène contient une caméra 3D ou un modèle.
 
-| Souris | Effet |
+| En 3D | Effet |
 |---|---|
 | Clic droit maintenu | Tourner autour de la scène |
 | Clic milieu, ou Maj + clic droit | Déplacer la vue |
 | Molette | Zoomer |
-| Glisser l'objet sélectionné | Le déplacer au sol, ou en hauteur avec Maj |
+| **F** | Cadrer toute la scène |
+| **Maj+F** | Cadrer la sélection |
 
 Pendant la lecture, la vue montre l'image de la caméra du jeu.
 
 ## Construire une scène
 
-1. Dans **Assets**, cherche un objet (« chaise », « lampe »…) et glisse-le dans la scène. Il se pose au sol, sur la table ou contre le mur que tu vises. **R** le tourne d'un quart de tour avant de le lâcher.
-2. Pour en poser plusieurs, maintiens **Alt** et glisse l'objet : une copie apparaît.
-3. Sélectionne plusieurs objets avec **Ctrl + clic**, ou en traçant un cadre autour d'eux. Ils se déplacent, se tournent et se règlent ensemble. **Ctrl+G** les regroupe.
+1. Dans **Fichiers**, cherche un objet (« chaise », « lampe »…) et glisse-le dans la scène. Il se pose au sol, sur la table ou contre le mur que tu vises. **R** le tourne d'un quart de tour avant de le lâcher.
+2. Clique sur un objet pour le sélectionner, puis glisse-le. Il reste au sol ; avec **Maj**, il monte et descend.
+3. Pour en poser plusieurs, maintiens **Alt** et glisse : une copie apparaît.
+4. Sélectionne plusieurs objets avec **Ctrl + clic**, ou trace un cadre autour d'eux (en 3D, **Maj + glisser** à partir d'un endroit vide). Ils se déplacent, se tournent et se règlent ensemble. **Ctrl+G** les regroupe.
 
-Les objets s'alignent sur une grille de 0,25 m. Le menu **Aimant** change le pas ou coupe l'alignement ; **Ctrl** l'inverse le temps d'un geste.
+Le bouton **Ajouter** du panneau Objets ajoute un carré ou un cube. Le menu **Autres**, à côté, propose le reste : texte, lumière, cuve et étendue d'eau, objet cassable, objet mou, ventilateur, drapeau.
+Il propose aussi l'eau qui coule, les éléments porteurs, les appareils électriques et les réservoirs de gaz.
 
-Une IA fait la même chose par MCP : demande-lui par exemple « construis un studio meublé avec un lit, un salon et un bureau ».
+Les objets s'alignent sur une grille de 0,25 m et tournent par pas de 15°. Le menu **Aimant** de la barre d'outils change ces pas ou coupe l'alignement ; **Ctrl** l'inverse le temps d'un geste.
+
+> [!TIP]
+> Une IA connectée fait la même chose. Essaie : « construis un studio meublé avec un lit, un salon et un bureau ». Elle utilise `search_assets` et `place_assets`, et **Ctrl+Z** annule son travail comme le tien.
 
 ## Régler un objet
 
-L'inspecteur affiche d'abord la position, puis les réglages du jeu (composant **Data**) et l'apparence. Les nombres se changent en glissant ou d'un double-clic, les couleurs d'un clic. Les autres composants se modifient en JSON.
+L'inspecteur montre d'abord le nom de l'objet, puis des sections prêtes à l'emploi selon ce qu'il est : **Matière réelle**, **Casse et corps mous**, **Liquide réel**, **Vent**. Viennent ensuite ses composants. Un nombre se change en glissant ou d'un double-clic, une couleur d'un clic.
+D'autres sections apparaissent selon l'objet : **Chaleur et feu**, **Électricité**, **Gaz**, **Structure porteuse**, et **Ciel et météo** ou **Saisons** sur l'environnement.
 
-## Jouer à plusieurs
+Le composant **Data** contient les réglages propres à ton jeu, comme la vitesse ou les points de vie. Les composants sans formulaire se modifient en JSON, un format texte, puis se valident avec **Appliquer**.
 
-Un projet avec une section `[multiplayer]` affiche le bouton **Jouer à plusieurs** : l'éditeur enregistre la scène, lance un serveur sur ton ordinateur et ouvre deux fenêtres de jeu reliées à lui. **Arrêter la partie** ferme le tout.
+- **Ajouter un script** crée un script de départ et l'ouvre dans l'onglet Code.
+- **+ Ajouter un composant** ouvre une liste où tu peux chercher par nom.
+
+Voici un cube posé sur le sol, tel qu'il est écrit dans la scène. Il tombe s'il est en l'air, grâce à `RigidBody3d`, et se cogne grâce à `Collider3d` :
+
+```json
+{
+  "components": {
+    "Name": "caisse",
+    "Transform3d": { "translation": [0, 0.5, 0] },
+    "Model3d": { "model": "@cube" },
+    "Collider3d": { "shape": { "box": { "half_extents": [0.5, 0.5, 0.5] } } },
+    "RigidBody3d": { "kind": "dynamic" }
+  }
+}
+```
+
+## Lancer le jeu
+
+**Jouer** (F5) lance le jeu dans la vue. Quand la souris est dessus, le clavier commande le jeu ; F5 l'arrête. **Pause** fige la partie et **Avancer d'un pas** avance d'un seul pas de 50 ms. **Arrêter** remet la scène exactement comme avant : rien de ce qui se passe pendant la partie n'abîme ton travail.
+
+### Jouer à plusieurs
+
+Quand le projet a une section `[multiplayer]`, la barre d'outils affiche **Jouer à plusieurs**. L'éditeur enregistre la scène, lance un serveur sur ton ordinateur et ouvre deux fenêtres de jeu reliées à lui. **Arrêter la partie** ferme le tout.
+
+Ton jeu se joue seul ? Ouvre sa scène, puis choisis **Fichier > Rendre jouable à plusieurs**, ou demande-le à l'IA (outil `make_multiplayer`). L'éditeur crée :
+
+- une copie de la scène pour le serveur (`…-en-ligne.sescene`), avec le décor ;
+- `serveur.seserver`, avec la taille, la vitesse et le saut de ton héros ;
+- `resources/partie/server/main.luau`, les règles : score, objets à ramasser, retour au départ après une chute.
+
+Le jeu en solo ne change pas, et Ctrl+Z annule tout. Les scripts de la scène ne tournent pas en ligne, car le serveur décide de tout : ce qu'ils faisaient (ennemis, portes, victoire) se réécrit dans les règles. La console donne leur liste.
+
+## Compiler et mettre en ligne
+
+| Bouton | Résultat |
+|---|---|
+| **Exporter → Jeu pour ordinateur** (Ctrl+B) | Le jeu pour ordinateur, sans l'éditeur, dans `dist/` |
+| **Exporter → Jeu pour navigateur** | La version navigateur, dans `dist/web` |
+| **Exporter → Jeu pour Android** | Un fichier `.apk` pour téléphone et tablette, dans `dist/android` |
+| **Déployer** | Met en ligne le serveur d'un jeu multijoueur |
+
+La suite est dans [Publier et vendre son jeu](Publier-et-vendre-son-jeu) et [Déployer un serveur](Deployer-un-serveur).
+
+## Ne rien perdre
+
+**Ctrl+Z** annule tes actions et celles de l'IA. L'éditeur garde une sauvegarde automatique toutes les 2 minutes ; après un plantage, il propose de la restaurer. Il demande aussi confirmation avant de quitter une scène modifiée.
 
 ## Raccourcis essentiels
 
 | Raccourci | Action |
 |---|---|
-| Ctrl+Z / Ctrl+Y | Annuler / refaire (y compris les actions de l'IA) |
+| F1 | Tous les raccourcis |
+| Ctrl+K | Palette de commandes |
 | Ctrl+S | Enregistrer la scène |
-| Suppr | Supprimer la sélection |
-| Ctrl+A | Tout sélectionner |
-| Ctrl+D | Dupliquer la sélection |
+| Ctrl+Z / Ctrl+Y | Annuler / rétablir |
+| F5 / Maj+F5 | Lancer / arrêter |
+| A, Z, E, R (clavier AZERTY) | Outils Sélection, Déplacer, Tourner, Échelle |
+| Q, W, E, R (clavier QWERTY) | Les mêmes outils |
+| Flèches | Déplacer, tourner ou redimensionner petit à petit |
+| Ctrl+A / Échap | Tout sélectionner / désélectionner |
+| Ctrl+D / Suppr | Dupliquer / supprimer la sélection |
 | Ctrl+G / Ctrl+Maj+G | Grouper / dégrouper |
 | Fin | Poser la sélection sur ce qui se trouve dessous |
-| F1 | Tous les raccourcis |
-| F / Maj+F | Cadrer la scène / la sélection |
 
-## Construire le jeu
+## Ouvrir un projet plus ancien
 
-Le bouton **Build** produit une version distribuable du jeu (archive `.sepak`, option Steam). Voir [Publier et vendre son jeu](Publier-et-vendre-son-jeu).
+Un ancien projet s'ouvre et se joue sans rien faire. L'éditeur signale ce qu'il peut moderniser. **Fichier > Mettre à jour le projet…** montre chaque changement avant de l'écrire et garde les originaux, pour revenir en arrière. La règle complète est dans [Compatibilité dans le temps](https://github.com/ThomasGJack/SimpleEngine/blob/main/docs/compatibilite.md).
 
-## Ouvrir un projet d'une version plus ancienne
-
-Un ancien projet s'ouvre et se joue sans rien faire. L'éditeur signale ce qu'il peut moderniser ; **Fichier > Mettre à jour le projet…** montre chaque changement avant de l'écrire et garde les originaux, pour revenir en arrière. La règle complète : [Compatibilité dans le temps](https://github.com/ThomasGJack/SimpleEngine/blob/main/docs/compatibilite.md).
+**Suite :** [Créer son jeu de zéro](Creer-son-jeu-de-zero) · [Connecter une IA](Connecter-une-IA) · [Rendu 2D et 3D](Rendu-2D-et-3D)

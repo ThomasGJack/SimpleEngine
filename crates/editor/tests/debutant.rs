@@ -297,6 +297,9 @@ fn online_rules_are_read_and_changed_from_the_editor() {
     // Sans « resources/ » devant, comme sur le serveur.
     let same = text(&bench.tool("read_script", json!({ "path": "arene/server/main.luau" })));
     assert_eq!(same, source);
+    // La vérification lit les mêmes scripts, sans démarrer le serveur.
+    let checked = text(&bench.tool("check_script", json!({ "path": path })));
+    assert!(checked.contains("\"ok\": true"), "{checked}");
 
     assert!(text(&bench.tool("list_resources", json!({}))).contains("arene"));
     bench.tool(
@@ -344,4 +347,351 @@ fn a_scene_without_camera_shows_the_playground() {
         json!({ "components": { "Name": "camera", "Transform": {}, "Camera2d": { "height": 12 } } }),
     );
     assert!(!text(&bench.tool("screenshot", size)).contains("Aucune Camera2d"));
+}
+
+/// Un jeu tout en boutons : la réponse aux clics se trouve dans l'aide du module `ui`, un texte
+/// garde ses mots autour de la valeur, et une entité se désigne par son nom.
+#[test]
+fn a_clicker_game_is_made_in_a_few_calls() {
+    let mut bench = Bench::new("plateforme-2d");
+    let help = text(&bench.tool("script_api", json!({ "module": "ui" })));
+    assert!(help.contains("on_ui_action"), "{help}");
+    let early = bench.state.run_tool("ui_list", json!({})).unwrap_err();
+    assert!(
+        early.contains("ui_write_screen") && early.contains("run"),
+        "{early}"
+    );
+
+    bench.tool("create_entity", json!({ "name": "Boulangerie" }));
+    bench
+        .tool(
+            "set_component",
+            json!({ "id": "boulangerie", "component": "Data", "value": { "pains": 0, "temps": 1.234_567 } }),
+        );
+    let missing = bench
+        .state
+        .run_tool(
+            "get_component",
+            json!({ "id": "Boucherie", "name": "Data" }),
+        )
+        .unwrap_err();
+    assert!(missing.contains("Boulangerie"), "{missing}");
+    bench
+        .tool(
+            "write_script",
+            json!({ "path": "four.luau", "source": "function on_start(self: EntityId)\n  ui.open(\"four\")\nend\nfunction on_ui_action(self: EntityId, action: string, screen: string)\n  local d = entity.get(self, \"Data\")\n  d.pains += 1\n  entity.set(self, \"Data\", d)\nend\n" }),
+        );
+    bench.tool(
+        "set_component",
+        json!({ "id": "Boulangerie", "name": "Script", "value": { "path": "four.luau" } }),
+    );
+    bench
+        .tool(
+            "ui_write_screen",
+            json!({ "screen": { "version": 1, "name": "four", "focus": "cuire", "root": { "type": "panel", "children": [
+                { "type": "text", "id": "pains", "text": "Pains : {}", "bind": "Boulangerie.Data.pains" },
+                { "type": "text", "id": "temps", "text": "{} s", "bind": "Boulangerie.Data.temps" },
+                { "type": "button", "id": "cuire", "text": "Cuire", "action": "cuire", "align": "center" }
+            ] } } }),
+        );
+    bench.tool("run", json!({}));
+    for _ in 0..10 {
+        bench.state.update(std::time::Duration::from_millis(50));
+    }
+    for _ in 0..2 {
+        bench.tool("ui_click", json!({ "id": "cuire" }));
+        for _ in 0..5 {
+            bench.state.update(std::time::Duration::from_millis(50));
+        }
+    }
+    let widgets = text(&bench.tool("ui_list", json!({})));
+    assert!(widgets.contains("Pains : 2"), "{widgets}");
+    assert!(widgets.contains("1.23 s"), "{widgets}");
+}
+
+/// `print` et `warn` s'affichent dans la console, et une fonction inventée ou venue d'un autre
+/// moteur est signalée dès l'écriture du script, puis nommée dans l'erreur.
+#[test]
+fn invented_functions_are_named_when_the_script_is_written() {
+    let mut bench = Bench::new("plateforme-2d");
+    let source = "print(\"chargé\")\nfunction on_start(self)\n  print(\"bonjour\", 3)\n  warn(\"attention\")\n  wait(1)\nend\n";
+    let said = text(&bench.tool(
+        "write_script",
+        json!({ "path": "essai.luau", "source": source }),
+    ));
+    assert!(
+        said.contains("ligne 5") && said.contains("timer.after"),
+        "{said}"
+    );
+    bench.tool(
+        "create_entity",
+        json!({ "name": "essai", "components": { "Script": { "path": "essai.luau" } } }),
+    );
+    bench.tool("step", json!({ "n": 2 }));
+    let logs = text(&bench.tool("get_logs", json!({})));
+    assert!(logs.contains("chargé"), "{logs}");
+    assert!(logs.contains("bonjour 3"), "{logs}");
+    assert!(logs.contains("attention"), "{logs}");
+    assert!(logs.contains("« wait » n'existe pas"), "{logs}");
+
+    // Une ligne hors de toute fonction : l'erreur dit où la mettre.
+    let early = bench
+        .state
+        .run_tool(
+            "write_script",
+            json!({ "path": "tot.luau", "source": "entity.create({ Name = \"a\" })\n" }),
+        )
+        .unwrap_err();
+    assert!(early.contains("on_start"), "{early}");
+}
+
+/// Aucune fausse alerte : les scripts livrés et les exemples de l'aide n'appellent que des noms
+/// qui existent.
+#[test]
+fn shipped_scripts_only_use_known_names() {
+    fn luau(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                luau(&path, out);
+            } else if path.extension().is_some_and(|e| e == "luau")
+                && !path.to_string_lossy().ends_with(".d.luau")
+            {
+                out.push(path);
+            }
+        }
+    }
+    let mut bench = Bench::new("plateforme-2d");
+    let world = &mut bench.state.engine.world;
+    let known = se_script::KnownNames::of(world);
+    let mut wrong = Vec::new();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = Vec::new();
+    for dir in ["assets", "examples"] {
+        luau(&root.join(dir), &mut files);
+    }
+    assert!(files.len() > 20, "{}", files.len());
+    for file in files {
+        for unknown in known.unknown_in(&std::fs::read_to_string(&file).unwrap()) {
+            wrong.push(format!("{} : {unknown:?}", file.display()));
+        }
+    }
+    for f in se_script::api_functions(world) {
+        for unknown in known.unknown_in(&f.example) {
+            wrong.push(format!("{} : {unknown:?}", f.full_name()));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Une couleur s'écrit comme partout ailleurs, dans l'outil comme dans un script.
+#[test]
+fn colors_are_written_as_usual() {
+    let mut bench = Bench::new("plateforme-2d");
+    bench.tool(
+        "create_entity",
+        json!({ "name": "carte", "components": { "Transform": {}, "Sprite": { "size": [2, 3], "color": "#ff0000" } } }),
+    );
+    let color = |bench: &mut Bench| bench.component("carte", "Sprite")["color"].clone();
+    assert_eq!(color(&mut bench), json!([1.0, 0.0, 0.0, 1.0]));
+    bench.tool(
+        "write_script",
+        json!({ "path": "carte.luau", "source": "function on_start(self)\n  local s = entity.get(self, \"Sprite\")\n  s.color = \"blanc\"\n  entity.set(self, \"Sprite\", s)\nend\n" }),
+    );
+    bench.tool(
+        "set_component",
+        json!({ "id": "carte", "name": "Script", "value": { "path": "carte.luau" } }),
+    );
+    bench.tool("step", json!({ "n": 2 }));
+    assert_eq!(color(&mut bench), json!([1.0, 1.0, 1.0, 1.0]));
+    assert_eq!(errors(&mut bench), Vec::<String>::new());
+    // Trois nombres pour une lampe, quatre pour un matériau : le moteur s'en charge.
+    bench.tool(
+        "create_entity",
+        json!({ "components": { "Transform3d": {}, "PointLight": { "color": "orange" }, "Material3d": { "color": "#336699", "pattern_color": "red" } } }),
+    );
+}
+
+/// Une nouvelle scène ne devient pas celle du jeu toute seule : l'outil le dit, une fois.
+#[test]
+fn a_new_scene_says_where_the_game_starts() {
+    let mut bench = Bench::new("plateforme-2d");
+    bench.tool("new_scene", json!({ "confirm": true }));
+    let first = text(&bench.tool("save_scene", json!({})));
+    assert!(first.contains("set_start_scene"), "{first}");
+    let again = text(&bench.tool("save_scene", json!({})));
+    assert!(!again.contains("set_start_scene"), "{again}");
+    bench.tool("set_start_scene", json!({}));
+}
+
+/// Une valeur mal formée : l'erreur montre une valeur valide.
+#[test]
+fn a_wrong_component_shows_a_right_one() {
+    let mut bench = Bench::new("plateforme-2d");
+    let error = bench
+        .state
+        .run_tool(
+            "create_entity",
+            json!({ "components": { "Transform3d": {}, "Collider3d": { "shape": "box" } } }),
+        )
+        .unwrap_err();
+    assert!(error.contains("half_extents"), "{error}");
+}
+
+/// « Je veux y jouer avec un ami » : un jeu solo devient un jeu en ligne en un appel, et un seul
+/// Ctrl+Z revient en arrière.
+#[test]
+fn a_solo_game_becomes_multiplayer() {
+    let mut bench = Bench::new("plateforme-2d");
+    let e = bench
+        .state
+        .run_tool("play_multiplayer", json!({}))
+        .unwrap_err();
+    assert!(e.contains("make_multiplayer"), "{e}");
+    let e = bench
+        .state
+        .run_tool("make_multiplayer", json!({ "hero": "chat" }))
+        .unwrap_err();
+    assert!(e.contains("« chat »") && e.contains("heros"), "{e}");
+
+    let assets = bench.state.assets_root.clone();
+    let solo = std::fs::read_to_string(assets.join("scenes/niveau1.sescene")).unwrap();
+    let said = text(&bench.tool("make_multiplayer", json!({})));
+    for expected in ["play_multiplayer", "vue de côté", "« heros »", "piece.luau"] {
+        assert!(said.contains(expected), "{expected} absent : {said}");
+    }
+    let created = [
+        "scenes/niveau1-en-ligne.sescene",
+        "serveur.seserver",
+        "resources/partie/partie.seres",
+        "resources/partie/server/main.luau",
+    ];
+    for file in created {
+        assert!(assets.join(file).is_file(), "{file}");
+    }
+    assert_eq!(
+        solo,
+        std::fs::read_to_string(assets.join("scenes/niveau1.sescene")).unwrap()
+    );
+    let online = |bench: &Bench| {
+        let project = bench.state.project.as_ref().unwrap();
+        project.settings.multiplayer.is_some()
+    };
+    assert!(online(&bench));
+    let e = bench
+        .state
+        .run_tool("make_multiplayer", json!({}))
+        .unwrap_err();
+    assert!(e.contains("déjà à plusieurs"), "{e}");
+
+    bench.tool("undo", json!({}));
+    assert!(!online(&bench));
+    for file in created {
+        assert!(!assets.join(file).exists(), "{file}");
+    }
+}
+
+/// Un casse-tête parti d'un projet vide : le héros passe devant la caisse grâce à son plan, et un
+/// script retrouve ses objets par leur nom.
+#[test]
+fn a_puzzle_starts_from_an_empty_project() {
+    let mut bench = Bench::new("vide");
+    // Le héros est créé avant la caisse : sans plan, elle le cacherait.
+    for (name, color, layer) in [
+        ("heros", "red", 1),
+        ("caisse 1", "blue", 0),
+        ("caisse 2", "blue", 0),
+    ] {
+        let x = if name == "caisse 2" { 3 } else { 0 };
+        bench.tool(
+            "create_entity",
+            json!({ "components": { "Name": name, "Transform": { "translation": [x, 0] },
+                "Sprite": { "color": color, "size": [2, 2], "layer": layer } } }),
+        );
+    }
+    let center = |bench: &mut Bench| {
+        let parts = bench.tool("screenshot", json!({}));
+        let png = parts
+            .iter()
+            .find_map(|p| match p {
+                ToolContent::Png(data) => Some(data.clone()),
+                _ => None,
+            })
+            .unwrap();
+        let image = se_render::ImageData::from_png_bytes(&png, "capture").unwrap();
+        let [red, _, blue, _] = image.pixel(image.width() / 2, image.height() / 2).unwrap();
+        [red, blue]
+    };
+    let [red, blue] = center(&mut bench);
+    assert!(red > blue, "le héros est caché : {red} {blue}");
+
+    bench.tool(
+        "write_script",
+        json!({ "path": "compte.luau", "source": "function on_start(self: number)\n  local n = #world.find_all(\"caisse\")\n  entity.set(world.find(\"heros\"), \"Data\", { caisses = n, rien = world.find(\"dragon\") == nil })\nend\n" }),
+    );
+    bench.tool(
+        "create_entity",
+        json!({ "components": { "Name": "partie", "Script": { "path": "compte.luau" } } }),
+    );
+    bench.state.play();
+    for _ in 0..3 {
+        bench.state.update(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(errors(&mut bench), Vec::<String>::new());
+    assert_eq!(
+        bench.component("heros", "Data"),
+        json!({ "caisses": 2, "rien": true })
+    );
+
+    // Une seule touche se donne sans liste.
+    bench.tool("press_action", json!({ "action": "move_left", "ticks": 1 }));
+
+    // Un mot d'un autre moteur mène au bon composant, sans la liste des 150 autres.
+    let e = bench
+        .state
+        .run_tool(
+            "create_entity",
+            json!({ "components": { "Tags": ["mur"] } }),
+        )
+        .unwrap_err();
+    assert!(e.contains("« Name »") && e.len() < 700, "{e}");
+}
+
+/// Les champs cités par l'aide d'un composant existent : celle de `Camera2d` en annonçait un autre.
+#[test]
+fn component_help_names_real_fields() {
+    let mut bench = Bench::new("vide");
+    let list = text(&bench.tool("describe_component", json!({})));
+    let list: serde_json::Value = serde_json::from_str(&list).unwrap();
+    let mut checked = 0;
+    for (name, role) in list["usual"].as_object().unwrap() {
+        // D'autres aides citent aussi des fonctions de script ou des champs de `shape`.
+        if !["Camera2d", "Camera3d", "Sprite", "Transform"].contains(&name.as_str()) {
+            continue;
+        }
+        let one = text(&bench.tool("describe_component", json!({ "name": name })));
+        let one: serde_json::Value = serde_json::from_str(&one).unwrap();
+        let fields: Vec<&str> = one["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|f| f.as_str())
+            .collect();
+        let words: Vec<&str> = role.as_str().unwrap().split_whitespace().collect();
+        for pair in words.windows(2) {
+            let word = pair[0].trim_matches(|c: char| !c.is_alphanumeric() && c != '_');
+            let field = pair[1] == "=" || word.contains('_');
+            if field
+                && !fields.is_empty()
+                && word.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+            {
+                assert!(
+                    fields.contains(&word),
+                    "{name} : « {word} » absent de {fields:?}"
+                );
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 0);
 }

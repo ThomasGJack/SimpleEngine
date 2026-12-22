@@ -66,6 +66,8 @@ fn build_then_mount_round_trip() {
     let depot = std::fs::read_to_string(out.join("steam/depot_build_481.vdf")).unwrap();
     assert!(depot.contains("\"DepotID\" \"481\""));
     assert!(out.join("build_report.txt").is_file());
+    let licences = std::fs::read_to_string(out.join("game/LICENCES.txt")).unwrap();
+    assert!(licences.contains(se_build::REQUIRED_NOTICE), "{licences}");
 
     let cache = root.join("cache");
     let mounted = mount_pak(&out.join("game/data.sepak"), &cache).unwrap();
@@ -195,5 +197,44 @@ fn online_game_is_built_with_its_server() {
     );
     let script = std::fs::read_to_string(server.join("Lancer le serveur.bat")).unwrap();
     assert!(script.contains("assets/serveur.seserver"), "{script}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Le serveur nomme les images comme dans le projet : le jeu exporté doit les avoir sous ce nom,
+/// ni réunies dans une planche ni exclues, sans recevoir les scripts du serveur.
+#[test]
+fn an_online_game_keeps_the_images_its_server_names() {
+    let root = temp("online_images");
+    let project = make_project(&root, false);
+    let assets = root.join("assets");
+    let mut text = std::fs::read_to_string(&project).unwrap();
+    text.push_str("[multiplayer]\nserver = \"serveur.seserver\"\n");
+    std::fs::write(&project, text).unwrap();
+    for dir in ["images", "resources/arene/server"] {
+        std::fs::create_dir_all(assets.join(dir)).unwrap();
+    }
+    let png = se_assetpipe::encode_png(2, 2, &[255; 16]).unwrap();
+    for name in ["sol", "joueur", "piece", "oubli"] {
+        std::fs::write(assets.join(format!("images/{name}.png")), &png).unwrap();
+    }
+    let scene = r#"{"version":1,"entities":[{"components":{"Transform":{"translation":[0,0]},
+        "Sprite":{"image":"images/sol.png","size":[1,1]}}}]}"#;
+    std::fs::write(assets.join("scenes/main.sescene"), scene).unwrap();
+    let config = "version = 1\nname = \"Arène\"\nplayer_sprite = \"images/joueur.png\"\n";
+    std::fs::write(assets.join("serveur.seserver"), config).unwrap();
+    let script = "entity.create({ Sprite = { image = \"images/piece.png\" } })";
+    std::fs::write(assets.join("resources/arene/server/main.luau"), script).unwrap();
+    let runtime = root.join("client.exe");
+    std::fs::write(&runtime, b"fake exe").unwrap();
+    let mut opts = options(project, root.join("dist"), runtime);
+    opts.optimize = true;
+    let files = build(&opts).unwrap().pak.files;
+    let images: Vec<&String> = files.iter().filter(|f| f.ends_with(".png")).collect();
+    assert_eq!(
+        images,
+        ["images/joueur.png", "images/piece.png", "images/sol.png"],
+        "{files:?}"
+    );
+    assert!(!files.iter().any(|f| f.contains("resources")), "{files:?}");
     let _ = std::fs::remove_dir_all(&root);
 }

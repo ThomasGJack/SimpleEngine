@@ -28,7 +28,7 @@ pub(crate) fn code_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "check_script",
-            description: "Vérifie la syntaxe d'un script Luau sans l'exécuter : `source` (texte) ou `path` (fichier du dossier des scripts). Renvoie {ok, line, message}.",
+            description: "Vérifie la syntaxe d'un script Luau sans l'exécuter : `source` (texte) ou `path` (fichier du dossier des scripts, ou d'une ressource : « resources/arene/server/main.luau »). Renvoie {ok, line, message}.",
             schema: object(json!({ "path": path, "source": { "type": "string" } }), &[]),
             permission: Read,
         },
@@ -119,13 +119,18 @@ impl ToolContext<'_> {
     pub(crate) fn script_file(&self, rel: &str) -> Result<(PathBuf, bool), String> {
         let root = self.scripts_root();
         let resources = self.assets_root.join("resources");
+        let folder = self
+            .engine
+            .world
+            .get_non_send::<ScriptHost>()
+            .map_or_else(|| root.clone(), |h| h.folder_of(rel).to_path_buf());
         let inner = rel.strip_prefix("resources/").unwrap_or(rel);
         let mut parts = inner.split('/');
         let of_resource = parts.next().is_some_and(|name| {
             se_resources::is_valid_resource_name(name) && resources.join(name).is_dir()
         }) && matches!(parts.next(), Some("server" | "client" | "shared"));
         if !of_resource {
-            return Ok((safe_path(&root, rel, "luau")?, false));
+            return Ok((safe_path(&folder, rel, "luau")?, false));
         }
         let here = root == resources;
         Ok((safe_path(&resources, inner, "luau")?, !here))
@@ -139,14 +144,16 @@ impl ToolContext<'_> {
             return Ok((vec![json_text(&json!({ "scripts": list }))], summary));
         };
         let (file, _) = self.script_file(rel)?;
-        let text = std::fs::read_to_string(&file).map_err(|e| {
-            format!(
-                "script « {rel} » illisible : {e} ; scripts existants : {}",
-                self.all_scripts().join(", ")
-            )
-        })?;
+        let text = std::fs::read_to_string(&file).map_err(|e| self.unreadable(rel, &e))?;
         let summary = format!("« {rel} » : {} ligne(s)", text.lines().count());
         Ok((vec![crate::ToolContent::Text(text)], summary))
+    }
+
+    fn unreadable(&self, rel: &str, error: &std::io::Error) -> String {
+        format!(
+            "script « {rel} » illisible : {error} ; scripts existants : {}",
+            self.all_scripts().join(", ")
+        )
     }
 
     /// Scripts du projet, écrits comme `read_script` et `write_script` les attendent.
@@ -168,6 +175,14 @@ impl ToolContext<'_> {
         if root != resources {
             walk(&root, "", &mut out);
         }
+        if let Some(loose) = self
+            .engine
+            .world
+            .get_non_send::<ScriptHost>()
+            .and_then(|h| h.loose_folder())
+        {
+            walk(loose, "", &mut out);
+        }
         walk(&resources, "resources/", &mut out);
         out.sort();
         out
@@ -187,8 +202,7 @@ impl ToolContext<'_> {
             "argument « source » (texte) ou « path » (fichier .luau) requis".to_owned()
         })?;
         let (file, _) = self.script_file(rel)?;
-        let text = std::fs::read_to_string(&file)
-            .map_err(|e| format!("script « {rel} » illisible : {e}"))?;
+        let text = std::fs::read_to_string(&file).map_err(|e| self.unreadable(rel, &e))?;
         Ok((rel.to_owned(), text))
     }
 
@@ -200,10 +214,20 @@ impl ToolContext<'_> {
         let (name, source) = self.script_text(args)?;
         let result = check_source(&name, &source).map_err(|e| e.to_string())?;
         let (value, summary) = match result {
-            None => (
-                json!({ "ok": true }),
-                format!("« {name} » : syntaxe correcte"),
-            ),
+            None => {
+                let unknown = se_script::KnownNames::of(&self.engine.world).unknown_in(&source);
+                if unknown.is_empty() {
+                    (
+                        json!({ "ok": true }),
+                        format!("« {name} » : syntaxe correcte"),
+                    )
+                } else {
+                    (
+                        json!({ "ok": true, "unknown_names": unknown }),
+                        format!("« {name} » : {} nom(s) inconnu(s)", unknown.len()),
+                    )
+                }
+            }
             Some(err) => (
                 json!({ "ok": false, "line": err.line, "message": err.message }),
                 format!(
@@ -306,7 +330,7 @@ impl ToolContext<'_> {
             .collect();
         let events: Vec<Value> = se_script::API_EVENTS
             .iter()
-            .filter(|e| module.is_none() && matches(e.name, e.doc))
+            .filter(|e| module.is_none_or(|m| e.module() == Some(m)) && matches(e.name, e.doc))
             .map(event)
             .collect();
         let summary = format!("{} fonction(s), {} événement(s)", found.len(), events.len());

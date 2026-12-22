@@ -1,6 +1,7 @@
 //! The per-substep work: reading the particle state, assembling `A` and the elastic force, the predictor solve and the writeback to the soft body.
 
 use super::SoftFemSystem;
+use super::soft_fem_system_elements::KeptCell;
 use crate::alloc_prelude::*;
 use crate::dynamics::SoftBody;
 use crate::dynamics::soft_body::soft_body_shape_matching::extract_rotation;
@@ -11,7 +12,7 @@ use crate::dynamics::solver::soft_constraint::soft_constraints_set::{
 use crate::dynamics::solver::soft_constraint::soft_element_constraint::dihedral_gradients;
 use crate::dynamics::solver::soft_constraint::soft_element_constraint::{
     MAX_CONSTRAINT_PARTICLES, NeoHookeanConstraint, STIFFNESS_UPDATE_STRAIN, SoftElasticConstraint,
-    StrainJacobian, outer_product, strain_rows_of,
+    StrainJacobian, outer_product, strain_pairs, strain_rows_of,
 };
 use crate::dynamics::solver::solver_body::SolverBodies;
 use crate::math::{Matrix, Real, Vector};
@@ -19,6 +20,10 @@ use crate::utils::RotationOps;
 #[cfg(not(feature = "std"))]
 #[allow(unused_imports)]
 use simba::scalar::{ComplexField as _, RealField as _};
+
+/// SimpleEngine: change of a cell, in strain and in radians, past which the operator is
+/// assembled again.
+const KEPT_CHANGE: Real = 0.005;
 
 impl SoftFemSystem {
     /// Reads the particles' state from their solver bodies.
@@ -34,15 +39,108 @@ impl SoftFemSystem {
     /// Assembles `A = M + (h² + h β) K` and the elastic force at the current positions; pinned
     /// degrees of freedom become Dirichlet rows, with their coupling to the free rows
     /// (`Σ_{q pinned} A_pq v_q`) kept for the right-hand side; a step's first substep reuses it.
+    ///
+    /// SimpleEngine: while no cell turned or strained by more than [`KEPT_CHANGE`] since the last
+    /// assembly, the matrix is kept and only the force, always exact, is refilled. The matrix only
+    /// says how fast a step approaches the equilibrium, not where the equilibrium is.
     pub(super) fn assemble_operator(&mut self, dt: Real) {
+        self.force.fill(Vector::ZERO);
+        self.update_cells();
+        if self.operator_holds(dt) {
+            return;
+        }
+        self.matrix_version += 1;
         self.matrix.clear_values();
         for (k, m) in self.mass.iter().enumerate() {
             let idx = self.matrix.diagonal_index(k as u32) as usize;
             self.matrix.blocks[idx] = Matrix::IDENTITY * *m;
         }
-        self.force.fill(Vector::ZERO);
+        for (ci, cell) in self.cells.iter().enumerate() {
+            if cell.mu <= 0.0 {
+                continue;
+            }
+            let rotation = cell.rotation.to_mat();
+            let jacobians: [StrainJacobian; MAX_CONSTRAINT_PARTICLES] = core::array::from_fn(|p| {
+                SoftElasticConstraint::strain_jacobian(&cell.coeffs, p, &rotation)
+            });
+            // Tangent `K_pq = Σᵣₛ Hᵣₛ g̃ᵣ[p] g̃ₛ[q]ᵀ = J_p H J_qᵀ`, scaled by `h² + h β` (the
+            // stiffness and its Rayleigh damping share the same matrix); `K_qp = K_pqᵀ`.
+            let scale = dt * dt + dt * cell.beta;
+            let blocks = &self.cell_blocks[ci];
+            for q in 0..MAX_CONSTRAINT_PARTICLES {
+                let hq = cell.tangent * jacobians[q].transpose();
+                for p in 0..=q {
+                    let slot = blocks[p * MAX_CONSTRAINT_PARTICLES + q];
+                    if slot == u32::MAX {
+                        continue;
+                    }
+                    let block: Matrix = (jacobians[p] * hq).into();
+                    let block = block * scale;
+                    self.matrix.blocks[slot as usize] += block;
+                    if p != q {
+                        let mirror = blocks[q * MAX_CONSTRAINT_PARTICLES + p];
+                        self.matrix.blocks[mirror as usize] += block.transpose();
+                    }
+                }
+            }
+        }
+        self.kept.clear();
+        self.kept.extend(self.cells.iter().map(|c| KeptCell {
+            rotation: c.rotation,
+            strain: c.strain,
+        }));
+        self.kept_dt = dt;
 
-        for (ci, cell) in self.cells.iter_mut().enumerate() {
+        self.assemble_springs(dt);
+        #[cfg(feature = "dim3")]
+        self.assemble_dihedrals(dt);
+        self.assemble_volume_cells(dt);
+
+        // The pinned particles' coupling to the free rows (`A_pq = A_qpᵀ`), then their Dirichlet
+        // rows.
+        self.pinned_coupling.clear();
+        self.pinned_coupling.resize(self.mass.len(), Vector::ZERO);
+        for (k, &pinned) in self.pinned.iter().enumerate() {
+            if pinned {
+                let v = self.velocity[k];
+                let coupling = &mut self.pinned_coupling;
+                self.matrix.for_each_block_of_row(k as u32, |col, block| {
+                    if col as usize != k {
+                        coupling[col as usize] += block.transpose() * v;
+                    }
+                });
+                self.matrix.make_dirichlet(k as u32);
+            }
+        }
+        self.cg.update_preconditioner(&self.matrix);
+    }
+
+    /// SimpleEngine: whether the matrix last assembled still stands for the current cells.
+    fn operator_holds(&self, dt: Real) -> bool {
+        if self.kept.len() != self.cells.len()
+            || self.kept_dt != dt
+            || !self.springs.is_empty()
+            || !self.volume_cells.is_empty()
+        {
+            return false;
+        }
+        #[cfg(feature = "dim3")]
+        if !self.dihedrals.is_empty() {
+            return false;
+        }
+        // A moving pinned particle pushes through the couplings, gone from the kept matrix.
+        if (self.pinned.iter().zip(&self.velocity)).any(|(p, v)| *p && *v != Vector::ZERO) {
+            return false;
+        }
+        self.cells.iter().zip(&self.kept).all(|(c, k)| {
+            (c.strain - k.strain).iter().all(|d| d.abs() <= KEPT_CHANGE)
+                && c.rotation.angle_between(k.rotation) <= KEPT_CHANGE
+        })
+    }
+
+    /// Updates every cell's rotation, strain and tangent, and accumulates its elastic force.
+    fn update_cells(&mut self) {
+        for cell in &mut self.cells {
             if cell.mu <= 0.0 {
                 continue;
             }
@@ -74,62 +172,20 @@ impl SoftFemSystem {
                 cell.tangent * cell.strain
             };
 
-            // World-frame strain gradients: column `r` of `jacobians[p]` is `R gᵣ[p]`.
-            let rotation = cell.rotation.to_mat();
-            let jacobians: [StrainJacobian; MAX_CONSTRAINT_PARTICLES] = core::array::from_fn(|p| {
-                SoftElasticConstraint::strain_jacobian(&cell.coeffs, p, &rotation)
-            });
-
-            // Elastic force `f_p = −Σᵣ g̃ᵣ[p] gradᵣ`.
+            // Elastic force `f_p = −Σᵣ g̃ᵣ[p] gradᵣ`. SimpleEngine: with `gᵣ[p]` the symmetric part of
+            // `e_i ⊗ c_p` for the row `r = (i, j)`, the sum is `R G c_p`, `G` the gradient as a
+            // symmetric matrix whose shear terms are halved.
+            let mut stress = Matrix::ZERO;
+            for (r, &(i, j)) in strain_pairs().iter().enumerate() {
+                let half = if i == j { 1.0 } else { 0.5 };
+                stress.col_mut(j)[i] = gradient[r] * half;
+                stress.col_mut(i)[j] = gradient[r] * half;
+            }
+            let stress = cell.rotation.to_mat() * stress;
             for p in 0..MAX_CONSTRAINT_PARTICLES {
-                let fp: Vector = (jacobians[p] * gradient).into();
-                self.force[cell.vertices[p] as usize] -= fp;
-            }
-
-            // Tangent `K_pq = Σᵣₛ Hᵣₛ g̃ᵣ[p] g̃ₛ[q]ᵀ = J_p H J_qᵀ`, scaled by `h² + h β` (the
-            // stiffness and its Rayleigh damping share the same matrix); `K_qp = K_pqᵀ`.
-            let scale = dt * dt + dt * cell.beta;
-            let blocks = &self.cell_blocks[ci];
-            for q in 0..MAX_CONSTRAINT_PARTICLES {
-                let hq = cell.tangent * jacobians[q].transpose();
-                for p in 0..=q {
-                    let slot = blocks[p * MAX_CONSTRAINT_PARTICLES + q];
-                    if slot == u32::MAX {
-                        continue;
-                    }
-                    let block: Matrix = (jacobians[p] * hq).into();
-                    let block = block * scale;
-                    self.matrix.blocks[slot as usize] += block;
-                    if p != q {
-                        let mirror = blocks[q * MAX_CONSTRAINT_PARTICLES + p];
-                        self.matrix.blocks[mirror as usize] += block.transpose();
-                    }
-                }
+                self.force[cell.vertices[p] as usize] -= stress * cell.coeffs[p];
             }
         }
-
-        self.assemble_springs(dt);
-        #[cfg(feature = "dim3")]
-        self.assemble_dihedrals(dt);
-        self.assemble_volume_cells(dt);
-
-        // The pinned particles' coupling to the free rows (`A_pq = A_qpᵀ`), then their Dirichlet
-        // rows.
-        self.pinned_coupling.clear();
-        self.pinned_coupling.resize(self.mass.len(), Vector::ZERO);
-        for (k, &pinned) in self.pinned.iter().enumerate() {
-            if pinned {
-                let v = self.velocity[k];
-                let coupling = &mut self.pinned_coupling;
-                self.matrix.for_each_block_of_row(k as u32, |col, block| {
-                    if col as usize != k {
-                        coupling[col as usize] += block.transpose() * v;
-                    }
-                });
-                self.matrix.make_dirichlet(k as u32);
-            }
-        }
-        self.cg.update_preconditioner(&self.matrix);
     }
 
     /// The predictor's right-hand side `b = h f − (A − M) v` from the assembled operator and
@@ -255,13 +311,20 @@ impl SoftFemSystem {
         // so a partial solve is an under-relaxed step, while a stale start leaves high-frequency
         // content the truncation never removes and pumps energy into a stiff body.
         self.delta.fill(Vector::ZERO);
-        let iterations = self.cg.solve(
-            &self.matrix,
-            &self.rhs,
-            &mut self.delta,
-            tolerance,
-            max_iterations,
-        );
+        // SimpleEngine: the step's factorization is the one of this very matrix.
+        let iterations = match self.direct.as_mut() {
+            Some(direct) if self.direct_valid && self.step_version == self.matrix_version => {
+                direct.solve(&self.rhs, &mut self.delta);
+                0
+            }
+            _ => self.cg.solve(
+                &self.matrix,
+                &self.rhs,
+                &mut self.delta,
+                tolerance,
+                max_iterations,
+            ),
+        };
         for (k, &slot) in self.slots.iter().enumerate() {
             if slot != u32::MAX && !self.pinned[k] {
                 bodies.vels[slot as usize].linear += self.delta[k];

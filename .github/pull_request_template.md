@@ -12,6 +12,8 @@
 
 ## Vérifications
 
+<!-- Documentation ou traduction seulement : laisse ce qui parle de cargo vide. Sinon, tester la partie modifiée suffit (cargo test -p <paquet>), GitHub fait le reste. -->
+
 - [ ] `cargo fmt --all -- --check`
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings`
 - [ ] `cargo test --workspace`

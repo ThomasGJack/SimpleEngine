@@ -25,6 +25,18 @@ pub struct NetId(pub u32);
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Replicated;
 
+/// Marque une entité [`Replicated`] que tous les joueurs de sa couche connaissent, même très
+/// loin d'elle : une voie ferrée longue de plusieurs kilomètres, par exemple. Elle est envoyée
+/// avant le décor à celui qui arrive. À garder rare.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Everywhere;
+
+/// Sur un joueur : il voit aussi ce qui se trouve autour de ce point du monde, en plus de ce qui
+/// l'entoure. Un passager marche à l'écart, dans la cabine immobile de son vaisseau, et regarde
+/// par le hublot (phase 170).
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq)]
+pub struct AlsoSees(pub glam::DVec3);
+
 /// Entité contrôlée par un joueur connecté (côté serveur).
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
 pub struct Player {
@@ -90,6 +102,10 @@ pub struct MoveInput {
     /// sens est donné par le gameplay (ex. `se_vehicle` : monter / descendre, frein à main,
     /// galop, gaz de l'avion…). 0 = aucun bouton.
     pub buttons: u8,
+    /// Lacet du regard, en 1/256 de tour vers la gauche : à pied, `x` et `y` sont mesurés
+    /// depuis lui. 0 = axes du monde. Un véhicule n'en tient pas compte.
+    #[serde(default)]
+    pub turn: i8,
 }
 
 impl MoveInput {
@@ -100,6 +116,23 @@ impl MoveInput {
             x: x.clamp(-1, 1),
             y: y.clamp(-1, 1),
             buttons: 0,
+            turn: 0,
+        }
+    }
+
+    /// La même entrée, mesurée depuis un regard tourné de `yaw` degrés vers la gauche.
+    #[must_use]
+    pub fn facing(self, yaw: f32) -> Self {
+        let steps = if yaw.is_finite() {
+            (yaw / 360.0).rem_euclid(1.0) * 256.0
+        } else {
+            0.0
+        };
+        // 0 à 256 ramené sur un octet signé : 192/256 à gauche, c'est 64/256 à droite.
+        let turn = (steps.round() as u16 % 256) as u8;
+        Self {
+            turn: i8::from_le_bytes([turn]),
+            ..self
         }
     }
 
@@ -115,10 +148,15 @@ impl MoveInput {
         button != 0 && self.buttons & button == button
     }
 
-    /// Direction normalisée (diagonale à la même vitesse qu'un axe).
+    /// Direction normalisée dans le monde (diagonale à la même vitesse qu'un axe).
     #[must_use]
     pub fn direction(self) -> Vec2 {
-        Vec2::new(f32::from(self.x), f32::from(self.y)).normalize_or_zero()
+        let own = Vec2::new(f32::from(self.x), f32::from(self.y)).normalize_or_zero();
+        if self.turn == 0 {
+            return own;
+        }
+        let angle = f32::from(self.turn) * std::f32::consts::TAU / 256.0;
+        Vec2::from_angle(angle).rotate(own)
     }
 }
 
@@ -220,6 +258,21 @@ mod tests {
         assert_eq!(MoveInput::new(-9, 0).x, -1);
         let still = apply_input(Transform::from_xy(1.0, 2.0), MoveInput::default(), 1.0, 4.0);
         assert_eq!(still.translation, Vec2::new(1.0, 2.0));
+    }
+
+    #[test]
+    fn a_turned_look_turns_the_walk_not_the_speed() {
+        let ahead = MoveInput::new(0, 1);
+        assert_eq!(ahead.facing(0.0), ahead);
+        // Un quart de tour à gauche : « avancer » va vers −X ; à droite, vers +X.
+        let left = ahead.facing(90.0).direction();
+        assert!((left - Vec2::NEG_X).length() < 1e-5, "{left}");
+        let right = ahead.facing(-90.0).direction();
+        assert!((right - Vec2::X).length() < 1e-5, "{right}");
+        for yaw in [-720.0, -179.9, 33.0, 180.0, 1e9, f32::NAN] {
+            let d = MoveInput::new(1, 1).facing(yaw).direction();
+            assert!((d.length() - 1.0).abs() < 1e-5, "{yaw} : {d}");
+        }
     }
 
     #[test]

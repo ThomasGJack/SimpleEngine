@@ -5,13 +5,19 @@
 //! ensuite dans le sol : la tension entre deux pieds y baisse avec la distance.
 
 use bevy_ecs::entity::Entity;
+use bevy_ecs::query::QueryState;
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_combat::Health;
-use se_command::EntityId;
-use se_ecs::{Bolt, BulbKind, Device, Electric, Fault, RealMaterial, Transform3d};
+use se_command::{EntityId, IdAllocator};
+use se_core::FixedStep;
+use se_ecs::{
+    Bolt, BulbKind, Device, Electric, Environment, Fault, LivingSky, Name, RealMaterial,
+    Transform3d,
+};
 use se_heat::Block;
-use se_physics::Collider3d;
+use se_physics::{Collider3d, Physics3d, QueryFilter3d};
+use se_sky::SkyNow;
 use serde::Serialize;
 
 use crate::{Cache, shock, surround};
@@ -30,6 +36,8 @@ const LEGS: f64 = 1000.0;
 const FAR: f64 = 60.0;
 /// Hauteur (m) d'où part l'éclair dessiné.
 const CLOUD: f32 = 400.0;
+/// Éclairs d'orage qui tombent au plus en un pas : un ciel accéléré 60 fois en lance bien plus.
+const MOST: usize = 2;
 
 /// Ce que la foudre a fait.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -115,6 +123,8 @@ fn strike(world: &mut World, around: Vec3, kiloamps: f32) -> Strike {
     if let Some((.., entity, _)) = best {
         hit(world, entity, &mut out);
     }
+    // Un éclair tombé dans l'herbe ou sur un arbre met le feu à ce qui est assez sec.
+    se_heat::light_plants(world, at, 1.5);
     let struck = best.map(|b| b.2);
     let mut people = world.query::<(Entity, &Health, &Transform3d)>();
     let mut near: Vec<(Entity, f64)> = people
@@ -247,6 +257,60 @@ fn isolates(electric: Electric) -> bool {
         )
 }
 
+/// Ciel vivant d'une scène.
+type Sky = (&'static Environment, &'static LivingSky);
+
+/// Système : les éclairs au sol des orages (phase 159) deviennent de vrais coups de foudre.
+///
+/// Seule la durée du dernier pas est regardée : un saut dans le temps ne fait pas tomber d'un
+/// coup tous les éclairs manqués, et aucune mémoire n'est à garder d'un pas à l'autre.
+pub fn fall_from_the_sky(world: &mut World, skies: &mut QueryState<Sky>) {
+    let step = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
+    let Some((env, sky)) = skies.iter(world).next() else {
+        return;
+    };
+    if sky.systems.iter().all(|s| s.lightning <= 0.0) {
+        return;
+    }
+    // Même calcul que `LivingSky::advance`, au bit près : ni oubli ni doublon entre deux pas.
+    let elapsed = f64::from(step * sky.speed.clamp(0.0, 1000.0));
+    let now = SkyNow::new(sky, env);
+    let base = now.updrafts.base;
+    let bolts: Vec<(Bolt, Transform3d)> = now
+        .strikes(sky.clock - elapsed, sky.clock)
+        .into_iter()
+        .filter(|s| s.ground)
+        .take(MOST)
+        .map(|s| {
+            let bolt = Bolt {
+                kiloamps: MEDIAN * s.power,
+                ..Bolt::default()
+            };
+            let from = Vec3::new(s.position.x as f32, base, s.position.y as f32);
+            (bolt, Transform3d::from_xyz(from.x, from.y, from.z))
+        })
+        .collect();
+    for (bolt, transform) in bolts {
+        let id = world
+            .get_resource_or_insert_with(IdAllocator::default)
+            .allocate();
+        world.spawn((id, Name("Éclair".to_owned()), bolt, transform));
+    }
+}
+
+/// Hauteur (m) du sol sous un éclair parti de `from`.
+fn ground_under(world: &World, from: Vec3) -> f32 {
+    /// Profondeur (m) cherchée sous l'altitude zéro.
+    const BELOW: f32 = 1000.0;
+    let found = match world.get_resource::<Physics3d>() {
+        Some(physics) => physics
+            .ground_below(from, from.y + BELOW, &QueryFilter3d::solid_ground())
+            .map(|hit| hit.point.y),
+        None => se_physics::ground_height_3d(world, from),
+    };
+    found.unwrap_or(0.0)
+}
+
 /// Fait tomber les éclairs qui attendent et efface les anciens.
 pub(crate) fn step(world: &mut World, dt: f64) {
     let mut query = world.query::<(Entity, &mut Bolt, &Transform3d)>();
@@ -272,7 +336,17 @@ pub(crate) fn step(world: &mut World, dt: f64) {
         } else {
             MEDIAN
         };
-        let done = strike(world, around, kiloamps);
+        // Parti d'un nuage, il cherche le sol ; demandé en un lieu, il tombe à cette hauteur.
+        let mut aim = around;
+        let mut cloud = None;
+        if around.y >= CLOUD {
+            let ground = ground_under(world, around);
+            if around.y - ground >= CLOUD {
+                aim.y = ground;
+                cloud = Some(around);
+            }
+        }
+        let done = strike(world, aim, kiloamps);
         let at = Vec3::from_array(done.at);
         if let Some(mut bolt) = world.get_mut::<Bolt>(entity) {
             bolt.to = Some(done.at);
@@ -280,7 +354,7 @@ pub(crate) fn step(world: &mut World, dt: f64) {
         if let Some(mut t) = world.get_mut::<Transform3d>(entity) {
             // Départ décalé : un éclair n'est jamais vertical.
             let aside = Vec3::new((at.x * 7.3).sin(), 0.0, (at.z * 5.1).cos()) * 60.0;
-            t.set_position((at + Vec3::Y * CLOUD + aside).as_dvec3());
+            t.set_position(cloud.unwrap_or(at + Vec3::Y * CLOUD + aside).as_dvec3());
         }
         if let Some(mut report) = world.get_resource_mut::<crate::ElectricReport>() {
             report.strike = Some(done);

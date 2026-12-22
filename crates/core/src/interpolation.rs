@@ -3,14 +3,14 @@
 //! La logique tourne à pas fixe (20 Hz par défaut) mais l'écran se rafraîchit plus vite :
 //! on garde le `Transform` du tick précédent et le rendu affiche un mélange des deux.
 
-use bevy_ecs::change_detection::{ContiguousMut, ContiguousRef, Tick};
+use bevy_ecs::change_detection::{ContiguousMut, ContiguousRef, DetectChangesMut, Tick};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{QueryState, Without};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::{EntityRef, Ref, World};
 use rayon::prelude::*;
-use se_ecs::{Transform, Transform3d};
+use se_ecs::{LocalTransform, Transform, Transform3d};
 
 use crate::par::chunk_size;
 
@@ -135,9 +135,66 @@ pub fn snapshot_previous_transforms(world: &mut World) {
     }
 }
 
+/// Pose montrée à la place de la vraie (accident au ralenti). La simulation n'en tient pas
+/// compte, et rien ne l'enregistre. Poser aussi une marque de changement sur
+/// [`PreviousTransform3d`] quand elle apparaît, change ou disparaît : voir [`show_at`].
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct ShownPose {
+    /// Pose du tick précédent.
+    pub before: Transform3d,
+    /// Pose du tick courant.
+    pub now: Transform3d,
+}
+
+/// Montre `entity` et ce qui lui est attaché à `pose` jusqu'au prochain appel ; `None` : de
+/// nouveau à leur vraie place.
+pub fn show_at(world: &mut World, entity: Entity, pose: Option<Transform3d>) {
+    if pose.is_none() && world.get::<ShownPose>(entity).is_none() {
+        return;
+    }
+    show_one(world, entity, pose);
+    for child in se_ecs::children_of(world, entity) {
+        let local = world.get::<se_ecs::Parent>(child).and_then(|p| p.local);
+        let placed = pose
+            .zip(local)
+            .and_then(|(pose, local)| LocalTransform::D3(pose).compose(&local));
+        let placed = match placed {
+            Some(LocalTransform::D3(t)) => Some(t),
+            _ => None,
+        };
+        show_at(world, child, placed);
+    }
+}
+
+fn show_one(world: &mut World, entity: Entity, pose: Option<Transform3d>) {
+    let Ok(mut entity) = world.get_entity_mut(entity) else {
+        return;
+    };
+    let old = entity.get::<ShownPose>().copied();
+    match (pose, old) {
+        (None, None) => return,
+        (None, Some(_)) => {
+            entity.remove::<ShownPose>();
+        }
+        (Some(now), old) => {
+            let before = old.map_or(now, |o| o.now);
+            entity.insert(ShownPose { before, now });
+        }
+    }
+    // Le rendu ne redessine que ce qui a changé.
+    if let Some(mut previous) = entity.get_mut::<PreviousTransform3d>() {
+        previous.set_changed();
+    } else if let Some(mut current) = entity.get_mut::<Transform3d>() {
+        current.set_changed();
+    }
+}
+
 /// `Transform3d` à afficher pour `entity`, interpolé comme [`interpolated_transform`].
 #[must_use]
 pub fn interpolated_transform3d(entity: &EntityRef<'_>, alpha: f32) -> Option<Transform3d> {
+    if let Some(shown) = entity.get::<ShownPose>() {
+        return Some(shown.before.lerp(&shown.now, alpha.clamp(0.0, 1.0)));
+    }
     let current = entity.get::<Transform3d>()?;
     Some(match entity.get::<PreviousTransform3d>() {
         Some(previous) => previous.0.lerp(current, alpha.clamp(0.0, 1.0)),
@@ -194,6 +251,24 @@ mod tests {
         let late = world.spawn(Transform3d::from_xyz(9.0, 0.0, 0.0)).id();
         snapshot_previous_transforms(&mut world);
         assert_eq!(previous(&world, late).translation.x, 9.0);
+    }
+
+    #[test]
+    fn a_shown_pose_changes_the_picture_only() {
+        let mut world = World::new();
+        let car = world.spawn(Transform3d::from_xyz(5.0, 0.0, 0.0)).id();
+        let seen = |world: &World, alpha| {
+            interpolated_transform3d(&world.entity(car), alpha)
+                .unwrap()
+                .translation
+                .x
+        };
+        show_at(&mut world, car, Some(Transform3d::from_xyz(1.0, 0.0, 0.0)));
+        show_at(&mut world, car, Some(Transform3d::from_xyz(2.0, 0.0, 0.0)));
+        assert_eq!(seen(&world, 0.5), 1.5);
+        assert_eq!(world.get::<Transform3d>(car).unwrap().translation.x, 5.0);
+        show_at(&mut world, car, None);
+        assert_eq!(seen(&world, 0.5), 5.0);
     }
 
     #[test]

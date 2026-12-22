@@ -272,6 +272,24 @@ pub struct ApiEvent {
 }
 
 impl ApiEvent {
+    /// Module de l'API auquel l'événement se rapporte (`on_ui_action` : `ui`).
+    #[must_use]
+    pub fn module(&self) -> Option<&'static str> {
+        Some(match self.name {
+            "on_contact" | "on_contact_end" => "physics",
+            "on_enter" | "on_exit" => "zone",
+            "on_click" => "input",
+            "on_player_join" | "on_player_leave" => "net",
+            "on_arrive" => "nav",
+            "on_served" => "crowd",
+            "on_see" | "on_lose" | "on_hear" | "on_give_up" => "senses",
+            "on_anim_event" | "on_hurt" => "anim",
+            "on_break" => "destruction",
+            "on_ui_action" | "on_ui_change" => "ui",
+            _ => return None,
+        })
+    }
+
     /// En-tête à écrire : `function on_click(self: EntityId, button: string)`.
     #[must_use]
     pub fn signature(&self) -> String {
@@ -448,7 +466,7 @@ pub const API_EVENTS: &[ApiEvent] = &[
             ("position", "Vec3"),
             ("energy", "number"),
         ],
-        doc: "L'entité (composant Breakable) vient de se briser : ce qui l'a frappée, son nombre de morceaux, le point d'impact et l'énergie du choc (J).",
+        doc: "L'entité (composant Breakable) vient de se briser : ce qui l'a frappée, son nombre de morceaux, le point d'impact et l'énergie du choc (J). Reçu une seule fois par objet, même si la brèche s'agrandit ; un objet réparé peut se briser de nouveau. Un objet brisé porte Rubble au lieu de Breakable : world.query(\"Rubble\") le retrouve pour le réparer.",
         example: "function on_break(self: EntityId, by: EntityId?, pieces: number, position: Vec3, energy: number)\n    log.info(\"brisé en\", pieces, \"morceaux\")\nend",
     },
     ApiEvent {
@@ -590,6 +608,22 @@ pub const ENGINE_API: &[ApiSpec] = &[
         "{EntityId}",
         "Numéros des entités qui ont tous ces composants, triés.",
         "for _, id in world.query(\"Transform3d\", \"Name\") do\n    log.info(entity.get(id, \"Name\"))\nend",
+    ),
+    api(
+        "world",
+        "find",
+        &[("name", "string")],
+        "EntityId?",
+        "Entité qui porte ce nom, ou nil. S'il y en a plusieurs, la première.",
+        "local joueur = world.find(\"Joueur\")\nif joueur ~= nil then log.info(\"trouvé\", joueur) end",
+    ),
+    api(
+        "world",
+        "find_all",
+        &[("name", "string")],
+        "{EntityId}",
+        "Entités de ce nom, numérotées ou non : « piece », « piece 2 », « piece 3 ».",
+        "for _, piece in world.find_all(\"piece\") do\n    log.info(entity.get(piece, \"Name\"))\nend",
     ),
     api(
         "world",
@@ -1215,8 +1249,15 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "destruction",
         "Casse et corps mous : murs, vitres, caisses, objets déformables",
     ),
+    ("space", "Vaisseaux spatiaux : orbites, amarrage, passagers"),
+    (
+        "structure",
+        "Bâtiments qui portent une charge et s'effondrent, explosions, débris",
+    ),
     ("wind", "Vent réel : force, abris, ventilateurs, drapeaux"),
     ("camera", "Caméra du jeu"),
+    ("cine", "Cinématiques : objets, caméra et événements"),
+    ("trail", "Trajets à suivre (Sillage)"),
     ("scene", "Niveau suivant, recommencer, retour au menu"),
     ("ui", "Écrans et menus du jeu"),
     ("nav", "Déplacement des personnages"),

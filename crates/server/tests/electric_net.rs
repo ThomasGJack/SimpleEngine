@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use bevy_ecs::world::World;
 use se_command::CommandHistory;
-use se_ecs::{ComponentRegistry, Power};
+use se_ecs::{Bolt, ComponentRegistry, Power};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
-use se_net::{ClientOptions, MoveInput, NetClient, ServerConfig};
+use se_net::{ClientOptions, MoveInput, NetClient, NetId, ServerConfig};
 use serde_json::{Value, json};
 use server::GameServer;
 
@@ -28,6 +28,36 @@ struct Room {
 }
 
 impl Room {
+    /// Serveur vide, avec un sol.
+    fn new(name: &str) -> Self {
+        let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let mut config = ServerConfig::load(assets.join("server.seserver")).unwrap();
+        config.bind = [127, 0, 0, 1].into();
+        config.port = 0;
+        config.slots = 16;
+        // Un sol en 3D : c'est lui qui fait naître les joueurs dans le même espace.
+        let dir =
+            std::env::temp_dir().join(format!("se-electric-net-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("scenes")).unwrap();
+        let scene = dir.join("scenes/quartiers.sescene");
+        let floor = json!({ "Name": "sol", "Transform3d": { "translation": [0, -0.5, 0] },
+        "Collider3d": { "shape": { "box": { "half_extents": [30, 0.5, 30] } } } });
+        std::fs::write(
+            &scene,
+            json!({ "version": 1, "entities": [{ "components": floor }] }).to_string(),
+        )
+        .unwrap();
+        config.scene = Some(scene);
+        let game = GameServer::new(&config).unwrap();
+        Self {
+            game,
+            history: CommandHistory::default(),
+            run: RunState::default(),
+            log: McpLog::default(),
+            assets,
+        }
+    }
+
     fn tool(&mut self, name: &str, args: Value) -> Value {
         let (request, rx) = McpRequest::new("ia", name, args);
         let mut ctx = ToolContext {
@@ -56,34 +86,29 @@ fn powers(world: &mut World) -> Vec<(String, Power)> {
     found
 }
 
+/// Chaque câble du client relie bien l'objet qui porte son nom : « câble x » va à « lampe x ».
+fn assert_cables_reach_their_lamps(world: &mut World, expected: usize) {
+    let mut query = world.query::<(&NetId, &se_ecs::Name)>();
+    let names: std::collections::HashMap<u64, String> = query
+        .iter(world)
+        .map(|(id, name)| (u64::from(id.0), name.0.clone()))
+        .collect();
+    let mut query = world.query::<(&se_ecs::Name, &se_ecs::Cable)>();
+    let mut count = 0;
+    for (name, cable) in query.iter(world) {
+        if let Some(which) = name.0.strip_prefix("câble ") {
+            let end = names.get(&cable.to.id);
+            assert_eq!(end, Some(&format!("lampe {which}")), "{cable:?}");
+            count += 1;
+        }
+    }
+    assert_eq!(count, expected);
+}
+
 #[test]
 fn a_cut_turns_off_the_same_district_for_ten_clients() {
-    let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
-    let mut config = ServerConfig::load(assets.join("server.seserver")).unwrap();
-    config.bind = [127, 0, 0, 1].into();
-    config.port = 0;
-    config.slots = 16;
-    // Un sol en 3D : c'est lui qui fait naître les joueurs dans le même espace.
-    let dir = std::env::temp_dir().join(format!("se-electric-net-{}", std::process::id()));
-    std::fs::create_dir_all(dir.join("scenes")).unwrap();
-    let scene = dir.join("scenes/quartiers.sescene");
-    let floor = json!({ "Name": "sol", "Transform3d": { "translation": [0, -0.5, 0] },
-        "Collider3d": { "shape": { "box": { "half_extents": [30, 0.5, 30] } } } });
-    std::fs::write(
-        &scene,
-        json!({ "version": 1, "entities": [{ "components": floor }] }).to_string(),
-    )
-    .unwrap();
-    config.scene = Some(scene);
-    let game = GameServer::new(&config).unwrap();
-    let udp = game.net.local_addr().unwrap();
-    let mut room = Room {
-        game,
-        history: CommandHistory::default(),
-        run: RunState::default(),
-        log: McpLog::default(),
-        assets,
-    };
+    let mut room = Room::new("quartiers");
+    let udp = room.game.net.local_addr().unwrap();
     let id = |v: Value| v["id"].as_u64().unwrap();
     let source = id(room.tool(
         "electric_device",
@@ -129,6 +154,24 @@ fn a_cut_turns_off_the_same_district_for_ten_clients() {
     };
     run(&mut room, &mut players, 80);
     assert_eq!(room.game.net.viewers_info().len(), PLAYERS);
+    // Les objets arrivent petit à petit : le temps que tout le monde ait tout reçu.
+    run(&mut room, &mut players, 40);
+    for (_, world) in &mut players {
+        assert_cables_reach_their_lamps(world, 2 * HOMES);
+    }
+    // Un câble posé en pleine partie, dans le même tick que l'une des lampes qu'il relie.
+    let late = id(room.tool(
+        "electric_device",
+        json!({ "kind": "lamp", "name": "lampe 2.0", "position": [2, 0, 3] }),
+    ));
+    room.tool(
+        "electric_cable",
+        json!({ "from": breakers[0], "to": late, "name": "câble 2.0" }),
+    );
+    run(&mut room, &mut players, 40);
+    for (_, world) in &mut players {
+        assert_cables_reach_their_lamps(world, 2 * HOMES + 1);
+    }
     for (cut, lit) in [
         (None, [true, true]),
         (Some(0), [false, true]),
@@ -161,5 +204,63 @@ fn a_cut_turns_off_the_same_district_for_ten_clients() {
         if cut.is_some() {
             assert!(kb < 20.0, "{kb}");
         }
+    }
+}
+
+#[test]
+fn everyone_sees_the_same_storm_strike_the_same_places() {
+    let mut room = Room::new("orage");
+    let udp = room.game.net.local_addr().unwrap();
+    let mut registry = ComponentRegistry::with_base_components();
+    se_physics::register_physics3d_components(&mut registry).unwrap();
+    let mut players: Vec<(NetClient, World)> = (0..2)
+        .map(|i| {
+            let options = ClientOptions::new(udp, format!("joueur{i}"));
+            (NetClient::connect(options).unwrap(), World::new())
+        })
+        .collect();
+    let bolts = |world: &mut World| -> Vec<[f32; 3]> {
+        let mut query = world.query::<&Bolt>();
+        query.iter(world).filter_map(|b| b.to).collect()
+    };
+    let mut told: Vec<[f32; 3]> = Vec::new();
+    let mut seen = vec![Vec::new(); players.len()];
+    for tick in 0..700 {
+        if tick == 80 {
+            assert_eq!(room.game.net.viewers_info().len(), players.len());
+            room.tool(
+                "add_weather",
+                json!({ "kind": "storm", "x": 0, "z": 0, "to_x": 1, "to_z": 0, "speed": 0,
+                    "radius": 200, "rain": 0, "lightning": 120, "minutes": 0, "grown": true }),
+            );
+        }
+        if tick == 670 {
+            // Le temps que les derniers éclairs arrivent.
+            room.tool("remove_weather", json!({}));
+        }
+        room.game.net.receive(TICK, &mut room.game.engine.world);
+        room.game.tick();
+        let note = |list: &mut Vec<[f32; 3]>, world: &mut World| {
+            for at in bolts(world) {
+                if !list.contains(&at) {
+                    list.push(at);
+                }
+            }
+        };
+        note(&mut told, &mut room.game.engine.world);
+        for ((client, world), list) in players.iter_mut().zip(&mut seen) {
+            client.update(TICK, MoveInput::default());
+            client.sync_world(world, &registry);
+            note(list, world);
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    println!("{} coups de foudre", told.len());
+    assert!(told.len() >= 4, "{told:?}");
+    for (i, list) in seen.iter_mut().enumerate() {
+        list.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[2].total_cmp(&b[2])));
+        let mut truth = told.clone();
+        truth.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[2].total_cmp(&b[2])));
+        assert_eq!(*list, truth, "joueur{i}");
     }
 }

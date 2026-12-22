@@ -11,9 +11,12 @@
 // 3. mode sécurisé (`secure = true`, clé SE_NET_KEY) : un « service de connexion » (rôle
 //    `login` d'admin.toml) demande à la console d'admin un jeton par joueur
 //    (`admin_connect_token`) ; le joueur PC (UDP) et les joueurs navigateur (WebTransport,
-//    WebSocket) entrent avec leur jeton, et une page sans jeton est refusée.
+//    WebSocket) entrent avec leur jeton, et une page sans jeton est refusée ;
+// 4. écrans (`ecrans`) : un petit jeu construit par `sebuild --web` montre son affichage, son
+//    menu de pause et ses options ; un bouton pressé dans la page arrive au script du serveur,
+//    qui change le score affiché et ouvre un écran chez ce joueur ; le chat part de la page.
 //
-//   cargo build -p server -p client
+//   cargo build -p server -p client -p se_build
 //   cargo run -p se_build --bin sebuild -- --web --out target/toile
 //   node crates/web/tests/browser.mjs [target/toile]
 //
@@ -25,9 +28,9 @@
 // est présenté ; avec un écran (DISPLAY, ex. Xvfb), le navigateur est lancé fenêtré. Les
 // captures viennent de la page elle-même (`window.__toile_capture`, image lue sur le GPU).
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, extname, resolve } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
@@ -36,15 +39,16 @@ import { createRequire } from "node:module";
 // `require` suit NODE_PATH (Playwright installé globalement ou dans le projet).
 const { chromium } = createRequire(import.meta.url)("playwright");
 
-const webDir = resolve(process.argv[2] ?? "target/toile");
+let webDir = resolve(process.argv[2] ?? "target/toile");
 const serverBin = process.env.SE_SERVER_BIN ?? "target/debug/server";
 const clientBin = process.env.SE_CLIENT_BIN ?? "target/debug/client";
 const shots = process.env.SE_SHOT_DIR;
-const assetsDir = resolve(process.env.SE_ASSETS ?? "assets");
+let assetsDir = resolve(process.env.SE_ASSETS ?? "assets");
 for (const f of [join(webDir, "index.html"), serverBin, clientBin]) {
   if (!existsSync(f)) throw new Error(`introuvable : ${f} (voir l'en-tête du script)`);
 }
 
+const buildBin = process.env.SE_BUILD_BIN ?? "target/debug/sebuild";
 const HTTP = 5643;
 const dir = mkdtempSync(join(tmpdir(), "toile-"));
 function serverConfig(name, udp, extra) {
@@ -85,7 +89,7 @@ async function waitFor(what, fn, ms = 20000) {
 }
 
 const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm",
-                ".png": "image/png", ".glb": "model/gltf-binary" };
+                ".png": "image/png", ".glb": "model/gltf-binary", ".ogg": "audio/ogg", ".wav": "audio/wav" };
 const http = createServer((req, res) => {
   const url = decodeURIComponent(new URL(req.url, "http://x").pathname);
   const [root, rel] = url.startsWith("/assets/") ? [assetsDir, url.slice(7)] : [webDir, url];
@@ -96,6 +100,114 @@ const http = createServer((req, res) => {
                        "content-security-policy": "script-src 'self' 'wasm-unsafe-eval'" });
   res.end(readFileSync(path === webDir ? join(webDir, "index.html") : path));
 }).listen(HTTP, "127.0.0.1");
+
+// Petit jeu à écrans : le score du joueur vit sur le serveur, qui le donne à l'affichage.
+function screenGame() {
+  const root = join(dir, "jeu");
+  const write = (file, text) => {
+    mkdirSync(join(root, file, ".."), { recursive: true });
+    writeFileSync(join(root, file), typeof text === "string" ? text : JSON.stringify(text));
+  };
+  write("jeu.seproj", `version = 1
+name = "Écrans"
+game_version = "0.1.0"
+executable = "ecrans"
+assets = "assets"
+start_scene = "scenes/jeu.sescene"
+`);
+  const text = (id, text, more = {}) => ({ type: "text", id, text, ...more });
+  const button = (id, text, action) => ({ type: "button", id, text, action });
+  const panel = (style, children) => ({ type: "panel", ...style, children });
+  write("assets/scenes/jeu.sescene", { version: 2, entities: [] });
+  write("assets/ui/hud.seui", { version: 1, name: "hud", hud: true,
+    root: panel({ direction: "column", padding: 20, gap: 8 }, [
+      text("hud.nom", "Joueur : {}", { bind: "@joueur.Name" }),
+      text("hud.score", "Score : 0"),
+      button("hud.gagner", "Gagner", "gagner"),
+    ]) });
+  write("assets/ui/pause.seui", { version: 1, name: "pause", overlay: true, pause: true, focus: "pause.reprendre",
+    root: panel({ direction: "column", padding: 20, gap: 8 }, [
+      button("pause.reprendre", "Reprendre", "back"),
+      button("pause.son", "Son", "open:options.audio"),
+      button("pause.quitter", "Quitter", "quit"),
+    ]) });
+  write("assets/ui/bravo.seui", { version: 1, name: "bravo", overlay: true, focus: "bravo.ok",
+    root: panel({ direction: "column", padding: 20, gap: 8 }, [
+      text("bravo.titre", "…"),
+      button("bravo.ok", "Merci", "back"),
+    ]) });
+  write("resources/jeu/jeu.seres", `version = 1
+name = "jeu"
+server_scripts = ["server/jeu.luau"]
+`);
+  write("resources/jeu/server/jeu.luau", `--!strict
+function on_start()
+    net.on("ui.action", "bouton")
+end
+function bouton(data: { action: string, screen: string }, player: EntityId?)
+    if not player or data.action ~= "gagner" then return end
+    local donnees = entity.get(player, "Data") or { score = 0 }
+    donnees.score = (donnees.score or 0) + 1
+    entity.set(player, "Data", donnees)
+    ui.set("hud.score", "Score : " .. donnees.score, player)
+    if donnees.score == 2 then
+        ui.open("bravo", false, player)
+        ui.set("bravo.titre", "Bravo !", player)
+    end
+end
+`);
+  const out = join(root, "page");
+  const built = spawnSync(buildBin, [join(root, "jeu.seproj"), "--web", "--out", out], { encoding: "utf8" });
+  if (built.status !== 0) throw new Error(`sebuild : ${built.stdout}${built.stderr}`);
+  return { page: out, assets: join(out, "assets"), resources: join(root, "resources") };
+}
+
+/** Joue avec les écrans du jeu, comme une personne : clics, Échap, flèches, chat. */
+async function playScreens(page, server) {
+  const shown = async () => (await status(page))?.screens ?? [];
+  const open = (...names) => waitFor(`écrans ${names.join(" > ")}`, async () =>
+    JSON.stringify(await shown()) === JSON.stringify(names));
+  const key = async (name) => { await page.keyboard.press(name); await sleep(250); };
+  await open("hud");
+  await waitFor("nom du joueur", async () => (await status(page)).widgets?.["hud.nom"]?.value.startsWith("Joueur : Navigateur-ecrans"));
+  // Bouton « Gagner » ; hauteur de 720 unités pour toute l'image.
+  const unit = 600 / 720;
+  const at = await page.evaluate(() => JSON.parse(window.__toile).widgets["hud.gagner"].rect);
+  const [x, y, w, h] = at;
+  const press = () => page.mouse.click((x + w / 2) * unit, (y + h / 2) * unit);
+  await press();
+  await waitFor("score 1", async () => (await status(page)).widgets?.["hud.score"]?.value === "Score : 1");
+  await press();
+  await open("hud", "bravo");
+  await waitFor("texte donné par le serveur", async () => (await status(page)).widgets?.["bravo.titre"]?.value === "Bravo !");
+  if (shots) await page.screenshot({ path: join(shots, "toile_ecrans_bravo.png") });
+  await key("Enter");
+  await open("hud");
+  await key("Escape");
+  await open("hud", "pause");
+  const before = (await status(page)).entities.find((e) => e.own).position;
+  await page.keyboard.down("ArrowDown"); await sleep(400); await page.keyboard.up("ArrowDown");
+  const after = (await status(page)).entities.find((e) => e.own).position;
+  if (Math.hypot(after[0] - before[0], after[1] - before[1]) > 0.05) throw new Error("le joueur marche menu ouvert");
+  if (shots) await page.screenshot({ path: join(shots, "toile_ecrans_pause.png") });
+  await key("Enter");
+  await waitFor("options du son", async () => (await shown()).at(-1) === "options.audio");
+  if (shots) await page.screenshot({ path: join(shots, "toile_ecrans_options.png") });
+  await key("ArrowLeft");
+  await waitFor("réglage gardé", () => page.evaluate(() => (localStorage.getItem("se-reglages") ?? "").includes("options.audio")));
+  await key("Escape"); await key("Escape");
+  await open("hud");
+  await key("Enter");
+  await page.keyboard.type("Salut d'ici");
+  await key("Enter");
+  await waitFor("ligne de chat", async () => (await status(page)).notes?.some((n) => n.includes("Salut d'ici")));
+  await key("Escape");
+  await open("hud", "pause");
+  await key("ArrowUp"); await key("Enter");
+  await waitFor("partie quittée", async () => (await page.textContent("#hud")).includes("quitté la partie"));
+  await waitFor("le serveur libère la place", () => /- Navigateur-ecrans/.test(server.log), 5000);
+  console.log("ecrans : affichage, bouton vu par le script du serveur, écran ouvert par lui, pause, options, chat, quitter");
+}
 
 let failed = false;
 const browser = await chromium.launch({
@@ -132,10 +244,10 @@ async function connectToken(adminPort, transport) {
   return token;
 }
 
-async function scenario({ label, udp, transports, check, extra = "", secure = false }) {
+async function scenario({ label, udp, transports, check, extra = "", secure = false, args = [], play }) {
   const config = serverConfig(label, udp, extra);
   const env = { ...process.env };
-  const serverArgs = ["--config", config, "--headless", "--seconds", "90"];
+  const serverArgs = ["--config", config, "--headless", "--seconds", "90", ...args];
   const adminPort = udp + 9;
   if (secure) {
     env.SE_NET_KEY = randomBytes(32).toString("hex");
@@ -248,6 +360,7 @@ token_sha256 = "${createHash("sha256").update(LOGIN_TOKEN).digest("hex")}"
       const mark = pc.log.length;
       const counts = () => [...pc.log.slice(mark).matchAll(/\| (\d+) entités/g)].map((m) => +m[1]);
       await waitFor("le joueur PC voit le joueur navigateur", () => counts().length > 0, 8000);
+      if (play) await play(page, server);
     } catch (e) {
       console.error(`console de la page :\n${logs.join("\n")}`);
       console.error(`dernier état : ${JSON.stringify({ ...(await status(page).catch(() => null)), entities: undefined })}`);
@@ -259,7 +372,7 @@ token_sha256 = "${createHash("sha256").update(LOGIN_TOKEN).digest("hex")}"
   pc.kill();
 }
 
-const only = process.env.SE_ONLY; // « 2d », « 3d » ou « secure » : un seul scénario
+const only = process.env.SE_ONLY; // « 2d », « 3d », « 3d-webgl », « secure » ou « ecrans » : un seul scénario
 try {
   if (!only || only === "2d") await scenario({
     label: "2d",
@@ -282,6 +395,17 @@ idle_clip = "repos"
     check: (r) => r.mode === "3d" && r.models >= 3 && r.animated >= 2 && r.markers === 0 &&
       r.errors.length === 0,
   });
+  // Jeu 3D sur un navigateur sans WebGPU : vue simplifiée et raison publiée, pas d'écran vide.
+  if (!only || only === "3d-webgl") await scenario({
+    label: "3d-webgl",
+    udp: 5670,
+    extra: `scene = "${join(assetsDir, "scenes/monde3d.sescene").replaceAll("\\", "/")}"
+spawn = [0.0, -6.0]
+player_model = "models/personnage.glb"
+`,
+    transports: ["ws"],
+    check: (r) => r.mode === "2d" && r.markers >= 2 && r.errors.some((e) => e.includes("WebGPU")),
+  });
   if (!only || only === "secure") await scenario({
     label: "secure",
     udp: 5660,
@@ -290,6 +414,18 @@ idle_clip = "repos"
     transports: ["ws", "wt"],
     check: (r) => r.mode === "2d" && r.sprites >= 2 && r.markers === 0 && r.errors.length === 0,
   });
+  if (!only || only === "ecrans") {
+    const game = screenGame();
+    [webDir, assetsDir] = [game.page, game.assets];
+    await scenario({
+      label: "ecrans",
+      udp: 5680,
+      args: ["--resources", game.resources],
+      transports: ["ws"],
+      check: (r) => r.mode === "2d",
+      play: playScreens,
+    });
+  }
   console.log("OK : joueurs navigateur (WebSocket, WebTransport) et joueur PC sur le même serveur, " +
               "sprites 2D et modèles 3D animés dessinés par le moteur, mode sécurisé avec jetons");
 } catch (e) {

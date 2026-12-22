@@ -1,11 +1,13 @@
 //! « Liquide réel » dans l'inspecteur (phase 153) : remplir une cuve, changer le liquide d'une
 //! étendue. Mêmes commandes annulables que les outils MCP `liquid_tank` et `liquid_surface`.
+//! Phase 161 : eau qui coule, sources et vannes (`liquid_flow`, `liquid_source`, `liquid_gate`).
 
 use egui::{RichText, Ui};
 use se_command::{EntityId, MatterLibrary};
-use se_ecs::{LiquidTank, Water};
+use se_ecs::{LiquidFlow, LiquidGate, LiquidSource, LiquidTank, Water};
 use se_liquid::{
-    OutletRequest, Plan, Pour, SurfaceRequest, TankRequest, surface_command, tank_command,
+    FlowRequest, GateRequest, OutletRequest, Plan, Pour, SourceRequest, SurfaceRequest,
+    TankRequest, flow_command, gate_command, source_command, surface_command, tank_command,
 };
 use se_matter::Library;
 
@@ -57,7 +59,109 @@ impl Viewer<'_> {
             let plan = surface_command(&mut self.state.engine.world, SurfaceRequest::default());
             self.run_liquid(plan);
         }
-        tank || surface
+        let mut plan = None;
+        let world = &mut self.state.engine.world;
+        if (ui.button("Eau qui coule"))
+            .on_hover_text("Suit le terrain, contourne les murs et inonde. Ajoutez une source.")
+            .clicked()
+        {
+            plan = Some(flow_command(world, FlowRequest::default()));
+        }
+        if ui.button("Source d'eau").clicked() {
+            plan = Some(source_command(world, SourceRequest::default()));
+        }
+        if ui.button("Vanne").clicked() {
+            plan = Some(gate_command(world, GateRequest::default()));
+        }
+        let moving = plan.is_some();
+        if let Some(plan) = plan {
+            self.run_liquid(plan);
+        }
+        tank || surface || moving
+    }
+
+    /// Réglages d'une étendue qui coule, d'une source ou d'une vanne.
+    fn moving_liquid_ui(&mut self, ui: &mut Ui, id: EntityId, entity: bevy_ecs::entity::Entity) {
+        let world = &mut self.state.engine.world;
+        let mut plan = None;
+        if let Some(flow) = world.get::<LiquidFlow>(entity).cloned() {
+            theme::section(ui, "Liquide réel");
+            if let Ok(library) = MatterLibrary::of(world) {
+                ui.label(RichText::new(name_of(&library, &flow.liquid)).strong());
+                if let Some(liquid) = self.pick_liquid(ui, &library) {
+                    plan = Some(FlowRequest {
+                        liquid: Some(liquid),
+                        ..FlowRequest::default()
+                    });
+                }
+            }
+            let mut erosion = flow.erosion;
+            let slider = egui::Slider::new(&mut erosion, 0.0..=60.0)
+                .logarithmic(true)
+                .text("Érosion");
+            let changed = ui
+                .add(slider)
+                .on_hover_text("0 : jamais. 1 : comme dans la réalité. 60 : une heure par minute.");
+            if changed.changed() {
+                plan = Some(FlowRequest {
+                    erosion: Some(erosion),
+                    ..FlowRequest::default()
+                });
+            }
+            if ui.button("Remettre comme au départ").clicked() {
+                plan = Some(FlowRequest {
+                    reset: true,
+                    ..FlowRequest::default()
+                });
+            }
+            if let Some(request) = plan {
+                let world = &mut self.state.engine.world;
+                let plan = flow_command(
+                    world,
+                    FlowRequest {
+                        id: Some(id),
+                        ..request
+                    },
+                );
+                self.run_liquid(plan);
+            }
+        } else if let Some(source) = world.get::<LiquidSource>(entity).cloned() {
+            theme::section(ui, "Liquide réel");
+            let mut request = SourceRequest {
+                id: Some(id),
+                ..SourceRequest::default()
+            };
+            let mut liters = source.rate * 1000.0;
+            let drag = ui.add(
+                egui::DragValue::new(&mut liters)
+                    .suffix(" L/s")
+                    .prefix("Débit : "),
+            );
+            if drag.changed() {
+                request.liters_per_second = Some(liters);
+            }
+            let mut open = source.open;
+            if ui.checkbox(&mut open, "En marche").changed() {
+                request.open = Some(open);
+            }
+            if request.liters_per_second.is_some() || request.open.is_some() {
+                let plan = source_command(&mut self.state.engine.world, request);
+                self.run_liquid(plan);
+            }
+        } else if let Some(gate) = world.get::<LiquidGate>(entity) {
+            let mut opening = gate.opening;
+            theme::section(ui, "Liquide réel");
+            let slider = egui::Slider::new(&mut opening, 0.0..=1.0).text("Vanne ouverte");
+            if ui.add(slider).changed() {
+                let request = GateRequest {
+                    id: Some(id),
+                    opening: Some(opening),
+                    ..GateRequest::default()
+                };
+                let plan = gate_command(&mut self.state.engine.world, request);
+                self.run_liquid(plan);
+            }
+        }
     }
 
     pub(super) fn liquid_ui(
@@ -66,6 +170,7 @@ impl Viewer<'_> {
         id: EntityId,
         entity: bevy_ecs::entity::Entity,
     ) {
+        self.moving_liquid_ui(ui, id, entity);
         let world = &self.state.engine.world;
         let tank = world.get::<LiquidTank>(entity).cloned();
         let water = world.get::<Water>(entity).cloned();
@@ -170,7 +275,7 @@ impl Viewer<'_> {
         }
         if found.is_empty() {
             let text = RichText::new("aucun liquide de ce nom").small();
-            ui.label(text.color(color::MUTED));
+            ui.label(text.color(color::muted()));
         }
         picked
     }

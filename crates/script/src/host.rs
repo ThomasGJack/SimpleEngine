@@ -67,6 +67,9 @@ struct Loaded {
     last_error: Option<String>,
 }
 
+/// Début d'un chemin de script écrit depuis les assets.
+const SCRIPTS_PREFIX: &str = "scripts/";
+
 /// Filtre de chargement : `Err(raison)` refuse le script (voir [`ScriptHost::set_load_filter`]).
 pub type LoadFilter = Box<dyn Fn(&str) -> Result<(), String> + Send>;
 
@@ -198,6 +201,8 @@ pub struct ScriptHost {
     lua: Lua,
     api: Table,
     root: PathBuf,
+    /// Scripts du projet hors ressources, quand `root` est le dossier des ressources.
+    loose: Option<PathBuf>,
     registry: ComponentRegistry,
     scripts: BTreeMap<String, Loaded>,
     /// Scripts dont le chargement a échoué, avec l'erreur (réessayés au prochain changement).
@@ -247,6 +252,42 @@ pub struct ScriptHost {
     native: bool,
 }
 
+/// « attempt to call a nil value » ne dit pas quel nom : il est cherché sur la ligne en cause.
+fn name_the_culprit(world: &World, source: &str, message: String) -> String {
+    if !message.contains("attempt to call a nil") && !message.contains("attempt to index nil") {
+        return message;
+    }
+    let line = message
+        .split_once(".luau:")
+        .and_then(|(_, rest)| rest.split_once(':'))
+        .and_then(|(line, _)| line.trim().parse::<u32>().ok());
+    crate::names::KnownNames::of(world)
+        .unknown_in(source)
+        .into_iter()
+        .find(|u| Some(u.line) == line)
+        .map_or(message.clone(), |u| format!("{message} ({})", u.message))
+}
+
+/// Une ligne écrite hors de toute fonction s'exécute au chargement, sans le reste de l'API.
+fn loading_error(e: &mlua::Error) -> ScriptError {
+    const GONE: &str = "a destructed callback or destructed userdata method was called";
+    let message = crate::log::clean_lua_error(e);
+    if message.contains(GONE) {
+        ScriptError::Lua(message.replace(
+            GONE,
+            "cette ligne s'exécute au chargement du script, avant le jeu : la mettre dans \
+             « function on_start(self) … end »",
+        ))
+    } else if message.contains("attempt to index nil with") {
+        ScriptError::Lua(format!(
+            "{message}. Si c'est un module du moteur, cette ligne s'exécute trop tôt : la mettre \
+             dans « function on_start(self) … end »"
+        ))
+    } else {
+        ScriptError::Lua(message)
+    }
+}
+
 fn readonly_hint(message: String) -> String {
     if message.contains("readonly") {
         format!(
@@ -258,7 +299,55 @@ fn readonly_hint(message: String) -> String {
     }
 }
 
+/// Appels « module.fonction( » d'une ligne de script.
+fn module_calls(line: &str) -> Vec<(&str, &str)> {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    line.split('(')
+        .filter_map(|before| {
+            let before = before.trim_end();
+            let start = before.rfind(|c| !word(c) && c != '.').map_or(0, |i| {
+                i + before[i..].chars().next().map_or(1, char::len_utf8)
+            });
+            before[start..].split_once('.')
+        })
+        .filter(|(module, name)| !module.is_empty() && !name.is_empty() && !name.contains('.'))
+        .collect()
+}
+
 impl ScriptHost {
+    /// Nomme la fonction qui manque quand un script appelle « entity.destroy » au lieu de
+    /// « entity.delete », avec celles qui existent : Luau dit seulement « a nil value ».
+    fn missing_function(&self, message: String) -> String {
+        if !message.contains("attempt to call a nil value") {
+            return message;
+        }
+        let (file, line, _) = crate::log::split_location(&message, "");
+        let source = std::fs::read_to_string(self.script_file(&file)).unwrap_or_default();
+        let text = line
+            .and_then(|n| source.lines().nth((n as usize).saturating_sub(1)))
+            .unwrap_or_default();
+        for (module, name) in module_calls(text) {
+            let Ok(table) = self.api.get::<mlua::Table>(module) else {
+                continue;
+            };
+            if !matches!(table.raw_get(name), Ok(mlua::Value::Nil)) {
+                continue;
+            }
+            let mut names: Vec<String> = table
+                .pairs::<String, mlua::Value>()
+                .flatten()
+                .filter(|(_, v)| v.is_function())
+                .map(|(k, _)| k)
+                .collect();
+            names.sort();
+            return format!(
+                "{message} : « {module}.{name} » n'existe pas ; fonctions de {module} : {}",
+                names.join(", ")
+            );
+        }
+        message
+    }
+
     /// Registre de composants des scripts.
     #[must_use]
     pub fn registry(&self) -> &ComponentRegistry {
@@ -299,6 +388,7 @@ impl ScriptHost {
         ))?;
         lua.globals().raw_remove("coroutine")?;
         lua.globals().raw_remove("debug")?;
+        crate::print::install(&lua)?;
         lua.sandbox(true)?;
         // Un script (ou un mod) qui alloue sans fin reçoit une erreur « not enough memory »
         // au lieu d'épuiser la RAM du serveur.
@@ -340,6 +430,7 @@ impl ScriptHost {
             lua,
             api,
             root: root.into(),
+            loose: None,
             registry,
             scripts: BTreeMap::new(),
             failed: BTreeMap::new(),
@@ -449,6 +540,36 @@ impl ScriptHost {
         &self.root
     }
 
+    /// Ajoute le dossier des scripts du projet qui n'appartiennent à aucune ressource
+    /// (`assets/scripts`) : [`Self::root`] est alors celui des ressources, et le filtre des
+    /// ressources ne s'applique qu'à lui. À appeler avant [`Self::watch`].
+    pub fn set_loose_folder(&mut self, folder: impl Into<PathBuf>) {
+        self.loose = Some(folder.into());
+    }
+
+    /// Dossier des scripts hors ressources ([`Self::set_loose_folder`]).
+    #[must_use]
+    pub fn loose_folder(&self) -> Option<&Path> {
+        self.loose.as_deref()
+    }
+
+    /// Dossier où se trouve (ou s'écrirait) le script `name` : une ressource garde les siens,
+    /// tout autre script est dans le dossier des scripts libres s'il y en a un.
+    #[must_use]
+    pub fn folder_of(&self, name: &str) -> &Path {
+        let Some(loose) = &self.loose else {
+            return &self.root;
+        };
+        let of_resource = name
+            .split_once('/')
+            .is_some_and(|(first, _)| self.root.join(first).is_dir());
+        if self.root.join(name).is_file() || (of_resource && !loose.join(name).is_file()) {
+            &self.root
+        } else {
+            loose
+        }
+    }
+
     /// Phase 157 : remplace la table des fonctions dépassées (tests d'une version à venir).
     pub fn set_replacements(&mut self, table: se_compat::Replacements, engine: se_compat::Version) {
         self.compat = Compat::new(table, engine);
@@ -531,7 +652,9 @@ impl ScriptHost {
     /// # Errors
     /// [`ScriptError::Watch`] si le dossier ne peut pas être surveillé.
     pub fn watch(&mut self) -> Result<(), ScriptError> {
-        self.watcher = Some(ScriptWatcher::new(&self.root)?);
+        self.watcher = Some(ScriptWatcher::new(
+            std::iter::once(self.root.as_path()).chain(self.loose.as_deref()),
+        )?);
         Ok(())
     }
 
@@ -674,7 +797,7 @@ impl ScriptHost {
         let mut ok = 0;
         let mut errors = Vec::new();
         for name in names {
-            let path = se_core::asset_path(&self.root, name);
+            let path = self.script_file(name);
             match std::fs::read_to_string(&path) {
                 Ok(source) => match self.bytecode.get_or_compile(&source, options) {
                     Ok(_) => ok += 1,
@@ -793,7 +916,8 @@ impl ScriptHost {
             .and_then(|f| f.call::<mlua::Value>(()).map(|out| (f, out)));
         self.apply_native(self.native);
         self.disarm();
-        let (main, returned) = result?;
+        crate::print::collect(&self.lua, &mut self.logs);
+        let (main, returned) = result.map_err(|e| loading_error(&e))?;
         let on_tick: Option<Function> = env.raw_get("on_tick")?;
         let on_start: Option<Function> = env.raw_get("on_start")?;
         let mut handlers = BTreeMap::new();
@@ -885,6 +1009,7 @@ impl ScriptHost {
     /// [`ScriptError::Io`] ou [`ScriptError::Lua`] (fichier + ligne).
     pub fn reload(&mut self, name: &str) -> Result<(), ScriptError> {
         if let Some(filter) = &self.filter
+            && self.folder_of(name) == self.root
             && let Err(reason) = filter(name)
         {
             let message = ScriptError::Denied {
@@ -898,7 +1023,7 @@ impl ScriptHost {
             self.failed.insert(name.to_owned(), message.to_string());
             return Err(message);
         }
-        let path = se_core::asset_path(&self.root, name);
+        let path = self.script_file(name);
         let result = std::fs::read_to_string(&path)
             .map_err(|e| ScriptError::Io {
                 path: path.display().to_string(),
@@ -942,27 +1067,30 @@ impl ScriptHost {
             return Vec::new();
         };
         let changed = watcher.changed();
-        let root = self
-            .root
-            .canonicalize()
-            .unwrap_or_else(|_| self.root.clone());
+        let folders: Vec<PathBuf> = std::iter::once(&self.root)
+            .chain(&self.loose)
+            .map(|folder| folder.canonicalize().unwrap_or_else(|_| folder.clone()))
+            .collect();
         let mut reloaded = Vec::new();
         for path in changed {
             let path = path.canonicalize().unwrap_or(path);
-            let Ok(rel) = path.strip_prefix(&root) else {
+            let Some(rel) = folders.iter().find_map(|f| path.strip_prefix(f).ok()) else {
                 continue;
             };
-            let name = rel.to_string_lossy().replace('\\', "/");
-            if !self.scripts.contains_key(&name) && !self.failed.contains_key(&name) {
-                continue; // script pas (encore) utilisé
-            }
-            // Un éditeur peut signaler plusieurs événements : on ne recharge que si le texte
-            // a vraiment changé.
-            let unchanged = std::fs::read_to_string(&path)
-                .ok()
-                .is_some_and(|s| self.scripts.get(&name).is_some_and(|l| l.source == s));
-            if !unchanged && self.reload(&name).is_ok() {
-                reloaded.push(name);
+            let short = rel.to_string_lossy().replace('\\', "/");
+            let long = format!("{SCRIPTS_PREFIX}{short}");
+            for name in [short, long] {
+                if !self.scripts.contains_key(&name) && !self.failed.contains_key(&name) {
+                    continue; // script pas (encore) utilisé
+                }
+                // Un éditeur peut signaler plusieurs événements : on ne recharge que si le
+                // texte a vraiment changé.
+                let unchanged = std::fs::read_to_string(&path)
+                    .ok()
+                    .is_some_and(|s| self.scripts.get(&name).is_some_and(|l| l.source == s));
+                if !unchanged && self.reload(&name).is_ok() {
+                    reloaded.push(name);
+                }
             }
         }
         reloaded
@@ -1037,6 +1165,14 @@ impl ScriptHost {
         }
         self.queue_entity_starts(world, &targets, &mut calls);
         self.queue_signals(world, &targets, &mut calls);
+        // Menu de pause : les boutons répondent encore, le temps du jeu est arrêté.
+        if se_core::GamePaused::is_on(world) {
+            return if calls.is_empty() {
+                0
+            } else {
+                self.execute(world, dt, calls)
+            };
+        }
         self.queue_timers(world, dt, &mut calls);
         for name in &self.globals {
             if let Some(f) = self.scripts.get(name).and_then(|l| l.on_tick.clone()) {
@@ -1550,16 +1686,18 @@ impl ScriptHost {
                 errors.push(("<moteur>".to_owned(), clean_lua_error(&e)));
             }
         }
+        crate::print::collect(&self.lua, &mut logs);
         self.failed_starts.extend(failed_starts);
         for (path, message) in errors {
-            let message = readonly_hint(message);
+            let message = self.missing_function(readonly_hint(message));
             self.tick_errors.push((path.clone(), message.clone()));
             let entry = self.scripts.get_mut(&path);
             let repeated = entry
                 .as_ref()
                 .is_some_and(|l| l.last_error.as_deref() == Some(message.as_str()));
             if !repeated {
-                logs.push_lua_error(&path, &message);
+                let source = entry.as_ref().map_or("", |l| l.source.as_str());
+                logs.push_lua_error(&path, &name_the_culprit(world, source, message.clone()));
             }
             if let Some(l) = entry {
                 l.last_error = Some(message);
@@ -1587,11 +1725,26 @@ impl ScriptHost {
         self.debug.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Fichier du script `name`. Un chemin écrit depuis les assets, comme ceux des modèles
+    /// (« scripts/porte.luau » au lieu de « porte.luau »), désigne le même fichier.
+    fn script_file(&self, name: &str) -> PathBuf {
+        let path = se_core::asset_path(self.folder_of(name), name);
+        if let Some(short) = name.strip_prefix(SCRIPTS_PREFIX)
+            && !path.exists()
+        {
+            let folder = self.folder_of(short);
+            if folder.file_name().is_some_and(|n| n == "scripts") {
+                return se_core::asset_path(folder, short);
+            }
+        }
+        path
+    }
+
     fn read_source(&self, name: &str) -> Result<String, ScriptError> {
         if let Some(loaded) = self.scripts.get(name) {
             return Ok(loaded.source.clone());
         }
-        let path = se_core::asset_path(&self.root, name);
+        let path = self.script_file(name);
         std::fs::read_to_string(&path).map_err(|e| ScriptError::Io {
             path: path.display().to_string(),
             message: e.to_string(),
@@ -1820,6 +1973,14 @@ pub fn run_scripts(world: &mut World) {
     se_core::non_send_scope(world, |world, host: &mut ScriptHost| {
         host.run_tick(world, dt);
     });
+}
+
+/// Donne à l'hôte de scripts du monde tous les composants de `registry`. À appeler une fois le
+/// moteur monté : ceux enregistrés après la création de l'hôte lui seraient inconnus.
+pub fn share_registry(world: &mut World, registry: &ComponentRegistry) {
+    if let Some(mut host) = world.get_non_send_mut::<ScriptHost>() {
+        host.registry = registry.clone();
+    }
 }
 
 /// Branche les scripts sur les parties rejouables (phase 111) : actions d'`input.toml` de chaque

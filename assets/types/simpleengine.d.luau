@@ -64,6 +64,10 @@ declare entity: {
 declare world: {
     -- Numéros des entités qui ont tous ces composants, triés.
     query: (...string) -> {EntityId},
+    -- Entité qui porte ce nom, ou nil. S'il y en a plusieurs, la première.
+    find: (name: string) -> EntityId?,
+    -- Entités de ce nom, numérotées ou non : « piece », « piece 2 », « piece 3 ».
+    find_all: (name: string) -> {EntityId},
     -- Numéro du tick courant.
     tick: () -> number,
 }
@@ -110,7 +114,7 @@ declare physics: {
     velocity: (id: EntityId) -> Vec2 | Vec3,
     -- Change la vitesse d'un corps (m/s).
     set_velocity: (id: EntityId, velocity: Vec2 | Vec3) -> (),
-    -- Ajoute une vitesse à un corps (m/s), quelle que soit sa masse : saut, recul.
+    -- Ajoute une vitesse à un corps (m/s), quelle que soit sa masse : saut, recul. Pour pousser sans arrêt depuis on_tick, multiplier par dt.
     push: (id: EntityId, velocity: Vec2 | Vec3) -> (),
     -- Donne un choc à un corps (en N·s) : plus il est lourd, moins il bouge.
     impulse: (id: EntityId, impulse: Vec2 | Vec3) -> (),
@@ -150,10 +154,20 @@ declare liquid: {
     tank: (args: {id: EntityId?, position: {number}?, size: {number}?, contents: {{liquid: string, liters: number}}?, add: {{liquid: string, liters: number}}?, outlet: {diameter: number?, length: number?, height: number?, open: boolean?, into: EntityId?}?, glass: boolean?}) -> EntityId,
     -- Crée ou modifie un lac, une mer ou une rivière de n'importe quel liquide.
     surface: (args: {id: EntityId?, position: {number}?, size: {number}?, depth: number?, liquid: string?, wave_height: number?, flow: {number}?}) -> EntityId,
-    -- Niveaux et débits des cuves, part immergée des objets, au dernier tick.
-    state: (args: {id: EntityId?}) -> {tanks: {any}, bodies: {any}, problems: {string}},
+    -- Niveaux et débits des cuves, volume des étendues qui coulent, terrain creusé et déposé, gouttes en l'air, part immergée des objets, au dernier tick.
+    state: (args: {id: EntityId?}) -> {tanks: {any}, flows: {any}, worn_grounds: {any}, drops: {any}, bodies: {any}, problems: {string}},
     -- Reflet selon l'angle (degrés) et couleur selon l'épaisseur (mètres) d'un liquide.
     optics: (args: {liquid: string, angles: {number}?, meters: {number}?}) -> any,
+    -- Crée ou modifie une étendue où un liquide coule sur le sol, déborde et inonde.
+    flow: (args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, cell: number?, liquid: string?, pools: {{level: number, min: {number}, max: {number}}}?, edges: any?, ground: string?, yield_stress: number?, rain: number?, absorption: number?, erosion: number?, soil: string?, reset: boolean?}) -> EntityId,
+    -- Crée ou modifie une source ; un débit négatif pompe, vers la cuve ou l'entité « into ».
+    source: (args: {id: EntityId?, name: string?, position: {number}?, liters_per_second: number?, radius: number?, open: boolean?, into: EntityId?, jet: {number}?, from: EntityId?, liquid: string?}) -> EntityId,
+    -- Crée ou modifie une vanne ; « opening » va de 0 (fermée) à 1 (levée).
+    gate: (args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, width: number?, height: number?, opening: number?}) -> EntityId,
+    -- Verse un seau (ou en retire, si négatif) et renvoie l'étendue qui l'a reçu.
+    pour: (args: {position: {number}, liters: number, radius: number?, liquid: string?, velocity: {number}?}) -> EntityId,
+    -- Eau en un point, vagues comprises : sous l'eau ou non, hauteur de la surface, profondeur, courant.
+    at: (position: {number}) -> {position: {number}, wet: boolean, surface: number?, depth: number?, velocity: {number}?},
 }
 
 -- Gaz réels : pression, fuites, vérins, explosions
@@ -207,7 +221,7 @@ declare electric: {
 -- Atelier de véhicules : créer, régler, réparer pièce par pièce
 declare vehicle: {
     -- Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.
-    create: (args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, instruments: boolean?, color: string?, position: {number}?, yaw: number?, name: string?}) -> EntityId,
+    create: (args: {text: string?, example: string?, family: string?, parts: any?, trailers: any?, assist: number?, wear: number?, instruments: boolean?, color: string?, position: {number}?, yaw: number?, name: string?}) -> EntityId,
     -- Noms des exemples de l'atelier : un ou plusieurs par famille de véhicule.
     examples: () -> {string},
     -- Masse (kg), vitesse, énergie restante (0 à 1) et état de chaque pièce (0 à 100).
@@ -220,8 +234,28 @@ declare vehicle: {
     drive: (vehicle: EntityId, controls: {throttle: number?, steer: number?, buttons: {string}?}) -> (),
     -- Retire une pièce et renvoie la masse du véhicule (kg).
     remove_part: (vehicle: EntityId, part: string) -> number,
-    -- Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.
+    -- Attelle des remorques ou des wagons (noms, ou tables example, count, parts), et renvoie leur nombre. Une table vide dételle.
+    set_trailers: (vehicle: EntityId, trailers: any) -> number,
+    -- Place tourelle et bras hydraulique (degrés par nom de pièce) et charge le bout du bras (kg). Renvoie le bout du bras et la charge que les vérins lèvent encore.
+    set_arm: (vehicle: EntityId, angles: any, payload: number?) -> {tip: {number}, payload: number, lift_limit: number},
+    -- Trace une voie ferrée : points {x, z} posés sur le terrain, ou {x, y, z}. Un bout posé près d'une autre voie s'y raccorde par un aiguillage ; siding_of trace seul un évitement.
+    rails: (args: {points: {{number}}?, closed: boolean?, gauge: number?, name: string?, siding_of: EntityId?, position: {number}?, length: number?, right: boolean?}) -> EntityId,
+    -- Manœuvre les aiguillages qui mènent à une voie : vers elle (true), tout droit (false), ou l'inverse de maintenant sans valeur. Renvoie leur nouvelle position.
+    switch_rails: (track: EntityId, open: boolean?) -> boolean,
+    -- Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées. Pièces de l'atelier (« moteur ») ou de carrosserie, en anglais ou en français : hood, door_fl, « portière avant gauche », « vitres », body pour la tôle.
     repair: (vehicle: EntityId, part: string?) -> {string},
+    -- Carrosserie d'un véhicule : enfoncements (cm), vitres et feux cassés, pièces qui pendent ou tombées, moteur (none, smoke, fire, burnt) et effet sur la conduite (%).
+    damage: (vehicle: EntityId) -> {intact: boolean, unbreakable: string?, dents: {{face: string, depth_cm: number, width_cm: number, height_cm: number, at: {number}}}, broken: {string}, hanging: {string}, fallen: {string}, cracks: number, engine: string, driving_percent: {front: number, rear: number, left: number, right: number}, known_parts: {string}, on_ground: {{id: EntityId, part: string, position: {number}}}, shell: {enabled: boolean, material: string, stiffness: number, hold: number, glass: boolean, fire: boolean, fire_seconds: number, debris_seconds: number}},
+    -- Frappe un véhicule comme un vrai choc, sans le déplacer, et renvoie ce qui a cassé. side : front, rear, left, right, roof, front_left, front_right, rear_left, rear_right ; width : 4 m un mur, 0.3 un poteau. Chaque choc, vrai ou d'essai, envoie aussi le message « vehicle_damage ».
+    crash: (vehicle: EntityId, args: {side: string?, point: {number}?, direction: {number}?, speed_kmh: number?, energy_kj: number?, width: number?}?) -> {speed_kmh: number, energy_kj: number, face: string, depth_cm: number, broken: {string}, hanging: {string}, fallen: {string}, engine: string, jolt_kmh: number, driving_percent: {front: number, rear: number, left: number, right: number}},
+    -- Règle la casse d'un véhicule : matière et raideur de la tôle (3 : blindée, 0.3 : tôle de cinéma), tenue des pièces, verre, feu, durée des pièces au sol. Un réglage absent ne change pas.
+    shell: (vehicle: EntityId, settings: {enabled: boolean?, material: string?, stiffness: number?, hold: number?, glass: boolean?, fire: boolean?, fire_seconds: number?, debris_seconds: number?}) -> (),
+    -- Bateau ou sous-marin : tirant d'eau, stabilité, profondeur, eau embarquée et état de chaque compartiment.
+    naval: (vehicle: EntityId) -> {draft_m: number?, freeboard_m: number?, metacentre_m: number?, capsize_deg: number?, displacement_m3: number, crush_depth_m: number?, dive_trim_deg: number?, depth_m: number?, flooded_kg: number, ballast_percent: number, air_percent: number, compartments: {{volume_m3: number, water_percent: number, hole_cm2: number}}},
+    -- Perce la coque (0 bouche le trou), remplit ou vide un compartiment : 0 à l'avant, tous sans numéro.
+    leak: (vehicle: EntityId, args: {compartment: number?, hole_cm2: number?, water_percent: number?}) -> (),
+    -- Sonar du véhicule : "active" (par défaut) émet et mesure la distance, mais se fait entendre ; "passive" n'écoute que les bruits et ne donne qu'une direction.
+    sonar: (vehicle: EntityId, mode: string?) -> {mode: string, under_water: boolean, sound_speed_ms: number, below_m: number, reach_m: number, contacts: {{id: EntityId, name: string?, bearing_deg: number, margin_db: number, range_m: number?, depth_m: number?, echo_s: number?, closing_ms: number?}}, heard_by: {EntityId}},
 }
 
 -- Casse et corps mous : murs, vitres, caisses, objets déformables
@@ -236,6 +270,36 @@ declare destruction: {
     state: (args: {id: EntityId?}) -> {breakable: {any}, broken: {any}, soft: {any}, breaks: {any}, problems: {any}, totals: any},
     -- Limite les débris gardés, les morceaux par objet et le débit par joueur.
     settings: (args: {max_debris: number?, max_pieces: number?, network_kb: number?}) -> EntityId,
+}
+
+-- Vaisseaux spatiaux : orbites, amarrage, passagers
+declare space: {
+    -- Règle le ciel : "terre", "terre_lune" ou "petite" planète, lieu du centre du monde, temps accéléré en solo.
+    system: (args: {preset: string?, home: string?, latitude: number?, longitude: number?, warp: number?}) -> EntityId,
+    -- Crée ou modifie un vaisseau : "rocket", "shuttle" (pilotage facile), "lander" ou "station", au sol ou en orbite.
+    ship: (args: {id: EntityId?, kind: string?, name: string?, position: {number}?, orbit: {altitude: number, inclination: number?, ahead: number?}?, plan: {[string]: any}?, cabin: {[string]: any}?}) -> EntityId,
+    -- Pilote un vaisseau : but de l'ordinateur de bord ("orbit", "dock", "land" au point de départ ou à `at`, "undock", "stop") ou commandes à la main.
+    fly: (args: {id: EntityId, goal: string?, altitude: number?, target: EntityId?, at: {number}?, throttle: number?, slide: {number}?, turn: {number}?, hold: string?, heading: {number}?, separate: boolean?, keys: {string}?}) -> EntityId,
+    -- Fait monter une entité à bord ; elle y marche normalement, en vol aussi.
+    board: (who: EntityId, ship: EntityId, at: {number}?) -> EntityId,
+    -- Donne les commandes du vaisseau à quelqu'un déjà à bord, ou les lui retire avec false. Un joueur connecté pilote alors au clavier, à la manette ou au doigt.
+    pilot: (who: EntityId, on: boolean?) -> EntityId,
+    -- Fait descendre une entité au pied de son vaisseau posé.
+    leave: (who: EntityId) -> EntityId,
+    -- Vaisseau à bord duquel se trouve une entité, ou nil.
+    aboard: (who: EntityId) -> EntityId?,
+    -- Mesures d'un vaisseau : altitude, speed, orbit, fuel, delta_v, landed, docked_to, computer, helm (pilote)…
+    state: (ship: EntityId) -> {[string]: any},
+}
+
+-- Bâtiments qui portent une charge et s'effondrent, explosions, débris
+declare structure: {
+    -- Crée un élément porteur (post, beam, slab, wall) ou un immeuble (building), rend porteuses les constructions des joueurs (pieces) ou un objet existant, ou répare. Renvoie les éléments touchés.
+    object: (args: {id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, rebar: number?, tie: number?, resting: boolean?, load: number?, strength: number?, joint: number?, shell: number?, floors: number?, bays: {number}?, bay: number?, storey: number?, cast: boolean?, repair: boolean?}) -> {EntityId},
+    -- Déblaie les morceaux détachés et les éléments tombés d'une zone, d'un objet ou de la scène ; renvoie leur nombre.
+    clear: (args: {id: EntityId?, position: {number}?, radius: number?}) -> number,
+    -- Part de la résistance employée par chaque élément (used, 1 = rupture), éléments tombés et brisés, dernières ruptures.
+    state: (args: {id: EntityId?}) -> {totals: any, most_loaded: {any}, fallen: {EntityId}, broken: {EntityId}, breaks: {any}, problems: {any}},
 }
 
 -- Vent réel : force, abris, ventilateurs, drapeaux
@@ -266,6 +330,26 @@ declare camera: {
     zoom: (value: number) -> (),
 }
 
+-- Cinématiques : objets, caméra et événements
+declare cine: {
+    -- Joue une cinématique .secine : objets, caméra et événements. Une seule à la fois. À la fin, la caméra du jeu reprend sa place (sauf restore_camera = false). Les scripts abonnés reçoivent « cine_event » ({ cine, text, time }) et « cine_end » ({ cine }).
+    play: (path: string, options: {speed: number?, loop: boolean?, restore_camera: boolean?}?) -> EntityId,
+    -- Arrête la cinématique en cours et rend la caméra au jeu ; true s'il y en avait une. Pour « passer » une introduction.
+    stop: () -> boolean,
+    -- Cinématique en cours ou finie, ou nil. status : waiting, playing, finished ou error (message dit pourquoi).
+    state: () -> {cine: string, time: number, status: string, message: string}?,
+}
+
+-- Trajets à suivre (Sillage)
+declare trail: {
+    -- Fait suivre un trajet .setrail à une entité 3D. mode : exact (défaut), inputs (rejoue les commandes d'une voiture) ou mixed (contourne les TrailObstacle, à clearance mètres).
+    play: (id: EntityId, path: string, options: {mode: string?, loop: boolean?, clearance: number?}?) -> (),
+    -- L'entité quitte son trajet et reste où elle est ; false si elle n'en suivait pas.
+    stop: (id: EntityId) -> boolean,
+    -- Trajet suivi par une entité, ou nil. status : waiting, following, avoiding, rejoining, finished ou error (message dit pourquoi).
+    state: (id: EntityId) -> {path: string, status: string, message: string}?,
+}
+
 -- Niveau suivant, recommencer, retour au menu
 declare scene: {
     -- Passe à une autre scène au tick suivant. keep = entités à emporter (le score, le héros…) ; les autres disparaissent.
@@ -280,18 +364,18 @@ declare scene: {
 
 -- Écrans et menus du jeu
 declare ui: {
-    -- Ouvre un écran .seui par-dessus les autres, ou à la place de l'écran courant.
-    open: (screen: string, replace: boolean?) -> (),
-    -- Ferme l'écran du dessus ; faux s'il n'y en avait pas.
-    close: () -> boolean,
+    -- Ouvre un écran .seui par-dessus les autres, ou à la place de l'écran courant. Depuis le serveur, donner le joueur : l'écran s'ouvre chez lui, et net.on("ui.action", …) dit quels boutons il presse.
+    open: (screen: string, replace: boolean?, player: EntityId?) -> (),
+    -- Ferme l'écran du dessus ; faux s'il n'y en avait pas. Depuis le serveur, donner le joueur.
+    close: (player: EntityId?) -> boolean,
     -- Nom de l'écran du dessus, ou nil.
     current: () -> string?,
     -- Noms des écrans du jeu.
     screens: () -> {string},
     -- Valeur d'un élément de l'écran du dessus, ou dernière valeur choisie par le joueur.
     get: (key: string) -> UiValue,
-    -- Change la valeur d'un élément de l'écran du dessus.
-    set: (key: string, value: UiValue) -> (),
+    -- Change la valeur d'un élément de l'écran du dessus. Depuis le serveur, donner le joueur.
+    set: (key: string, value: UiValue, player: EntityId?) -> (),
     -- Affiche la réplique d'un personnage en sous-titre, si le joueur les a gardés. Sans durée : le temps de la lire.
     subtitle: (text: string, speaker: string?, seconds: number?) -> (),
     -- Décrit un son important pour les joueurs qui n'entendent pas : montré si le joueur a demandé les légendes des sons.
@@ -859,7 +943,7 @@ declare plants: {
     -- Change l'arrosage, le sol, la repousse ou la distance d'affichage d'une plantation. Arguments : entity = ID de la plantation ; irrigation = arrosage par jour (mm) ; soil = sand, loam, clay ou rocky ; regrows = repousse seule ; draw_distance = distance d'affichage (m).
     set: (args: {entity: EntityId, irrigation: number?, soil: string?, regrows: boolean?, draw_distance: number?}) -> {irrigation: number, soil: string, regrows: boolean, draw_distance: number},
     -- Santé d'une plantation, à jour : par espèce, nombre, taille, étape (seed, growing, flowering, ripe, leafy, autumn, bare, dry), récolte possible ; eau du sol, neige, feuilles mortes. Arguments : entity = ID de la plantation ; x = limiter autour de ce point (X) ; z = limiter autour de ce point (Z) ; radius = rayon (m).
-    state: (args: {entity: EntityId, x: number?, z: number?, radius: number?}) -> {entity: EntityId, species: {{species: string, label: string, plants: number, height_m: number, green: number, stage: string, product: string, harvest_kg: number}}, soil_water_percent: number, snow_cm: number, dead_leaves_g_m2: number, grass_g_m2: number, irrigation: number, zones: number},
+    state: (args: {entity: EntityId, x: number?, z: number?, radius: number?}) -> {entity: EntityId, species: {{species: string, label: string, plants: number, height_m: number, green: number, stage: string, product: string, harvest_kg: number}}, soil_water_percent: number, snow_cm: number, dead_leaves_g_m2: number, grass_g_m2: number, irrigation: number, fire: {burning_m2: number, burnt_percent: number, power_mw: number, killed: number, crowns: boolean}?, fire_risk: {burns_percent: number, speed_m_min: number, flame_m: number, crowns: boolean, air_c: number, humidity_percent: number}, zones: number},
     -- Arrose une plantation, en entier ou autour d'un point. Arguments : entity = ID de la plantation ; mm = eau versée (1 mm = 1 litre par m² ; défaut 20) ; x = centre X ; z = centre Z ; radius = rayon (m).
     water: (args: {entity: EntityId, mm: number?, x: number?, z: number?, radius: number?}) -> {litres: number, zones: number},
     -- Récolte ce qui est mûr, en entier ou autour d'un point, et rend les kilos par produit. Les plantes d'un an sont coupées, les arbres restent. Arguments : entity = ID de la plantation ; x = centre X ; z = centre Z ; radius = rayon (m).
@@ -868,6 +952,10 @@ declare plants: {
     cut: (args: {entity: EntityId, species: string?, x: number?, z: number?, radius: number?}) -> {plants: number, wood_kg: number},
     -- Brûle une plantation, en entier ou autour d'un point : certaines espèces résistent, le reste repousse aux printemps suivants. Arguments : entity = ID de la plantation ; x = centre X ; z = centre Z ; radius = rayon (m).
     burn: (args: {entity: EntityId, x: number?, z: number?, radius: number?}) -> {burnt: number},
+    -- Met vraiment le feu : l'incendie avance seul selon l'herbe, les feuilles mortes, l'humidité, le vent et la pente, gagne les cimes des conifères, et s'arrête devant un terrain sans plantes, l'eau, la neige ou la pluie. plants.state donne fire et fire_risk. Le jeu doit tourner. Arguments : entity = ID de la plantation ; x = départ X (défaut : le centre) ; z = départ Z ; radius = rayon du départ (m, défaut 3).
+    ignite: (args: {entity: EntityId, x: number?, z: number?, radius: number?}) -> {cells: number, fire_risk: {burns_percent: number, speed_m_min: number, flame_m: number, crowns: boolean, air_c: number, humidity_percent: number}},
+    -- Éteint l'incendie d'une plantation, en entier ou autour d'un point. Un jet d'eau (spray.create) l'éteint aussi, comme en vrai. Arguments : entity = ID de la plantation ; x = centre X ; z = centre Z ; radius = rayon (m).
+    extinguish: (args: {entity: EntityId, x: number?, z: number?, radius: number?}) -> {cells: number},
     -- Ressème une plantation à la date du jour : mêmes espèces, ou d'autres. Ce qui poussait est retourné. Arguments : entity = ID de la plantation ; species = espèces, ex. ["corn"] ; density = multiplie la densité habituelle (défaut 1).
     sow: (args: {entity: EntityId, species: {any}?, density: number?}) -> {plants: number, species: {string}},
     -- Liste des espèces : nom, taille, densité, besoins en eau, gel supporté, produit.

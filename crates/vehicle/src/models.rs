@@ -117,15 +117,37 @@ impl Mesh {
     }
 }
 
+/// Hélice ou rotor d'un modèle : objet à part, que l'image fait tourner autour de `axis`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Turning {
+    /// Moyeu, dans le repère du modèle (m).
+    pub at: Vec3,
+    /// Axe de rotation.
+    pub axis: Vec3,
+    /// Maillages par couleur, autour du moyeu.
+    pub groups: Vec<(Mesh, [f32; 4])>,
+}
+
 /// Écrit un `.glb` : un maillage par couleur (matériau PBR mat, non métallique).
 #[must_use]
 pub fn write_glb(name: &str, meshes: &[(Mesh, [f32; 4])]) -> Vec<u8> {
+    write_glb_with(name, meshes, &[])
+}
+
+/// [`write_glb`], avec les pièces qui tournent dans des objets à part (`helice_1`…).
+#[must_use]
+pub fn write_glb_with(name: &str, meshes: &[(Mesh, [f32; 4])], turning: &[Turning]) -> Vec<u8> {
     let mut bin: Vec<u8> = Vec::new();
     let mut views = Vec::new();
     let mut accessors = Vec::new();
-    let mut primitives = Vec::new();
+    let mut primitives = vec![Vec::new(); 1 + turning.len()];
     let mut materials = Vec::new();
-    for (index, (mesh, color)) in meshes.iter().enumerate() {
+    let every = (meshes.iter().map(|m| (0, m))).chain(
+        (1..)
+            .zip(turning)
+            .flat_map(|(i, t)| t.groups.iter().map(move |m| (i, m))),
+    );
+    for (index, (object, (mesh, color))) in every.enumerate() {
         if mesh.indices.is_empty() {
             continue;
         }
@@ -163,7 +185,7 @@ pub fn write_glb(name: &str, meshes: &[(Mesh, [f32; 4])]) -> Vec<u8> {
             "name": format!("couleur {index}"),
             "pbrMetallicRoughness": { "baseColorFactor": color, "metallicFactor": 0.0, "roughnessFactor": 0.7 }
         }));
-        primitives.push(json!({
+        primitives[object].push(json!({
             "attributes": { "POSITION": a, "NORMAL": a + 1 },
             "indices": a + 2,
             "material": materials.len() - 1
@@ -172,12 +194,28 @@ pub fn write_glb(name: &str, meshes: &[(Mesh, [f32; 4])]) -> Vec<u8> {
     while !bin.len().is_multiple_of(4) {
         bin.push(0);
     }
+    let mut nodes = Vec::new();
+    let mut objects = Vec::new();
+    for (i, primitives) in primitives.into_iter().enumerate() {
+        // Un objet sans triangle rendrait le fichier invalide ; la caisse reste toujours là.
+        if i > 0 && primitives.is_empty() {
+            continue;
+        }
+        let mut node = json!({ "name": name, "mesh": nodes.len() });
+        if let Some(t) = i.checked_sub(1).and_then(|i| turning.get(i)) {
+            node["name"] = json!(format!("helice_{i}"));
+            node["translation"] = json!(t.at.to_array());
+            node["extras"] = json!({ "axis": t.axis.to_array() });
+        }
+        objects.push(json!({ "name": node["name"].clone(), "primitives": primitives }));
+        nodes.push(node);
+    }
     let doc: Value = json!({
         "asset": { "version": "2.0", "generator": "SimpleEngine se_vehicle" },
         "scene": 0,
-        "scenes": [{ "nodes": [0] }],
-        "nodes": [{ "name": name, "mesh": 0 }],
-        "meshes": [{ "name": name, "primitives": primitives }],
+        "scenes": [{ "nodes": (0..nodes.len()).collect::<Vec<_>>() }],
+        "nodes": nodes,
+        "meshes": objects,
         "materials": materials,
         "accessors": accessors,
         "bufferViews": views,
@@ -204,6 +242,10 @@ pub fn write_glb(name: &str, meshes: &[(Mesh, [f32; 4])]) -> Vec<u8> {
 /// `.glb` d'un assemblage de pavés (regroupés par couleur).
 #[must_use]
 pub fn parts_glb(name: &str, parts: &[Part]) -> Vec<u8> {
+    write_glb(name, &by_color(parts))
+}
+
+fn by_color(parts: &[Part]) -> Vec<(Mesh, [f32; 4])> {
     let mut groups: Vec<(Mesh, [f32; 4])> = Vec::new();
     for p in parts {
         match groups.iter_mut().find(|(_, c)| *c == p.color) {
@@ -215,13 +257,16 @@ pub fn parts_glb(name: &str, parts: &[Part]) -> Vec<u8> {
             }
         }
     }
-    write_glb(name, &groups)
+    groups
 }
 
 const BLACK: [f32; 4] = [0.02, 0.02, 0.02, 1.0];
 const GLASS: [f32; 4] = [0.05, 0.09, 0.16, 1.0];
 const WHITE: [f32; 4] = [0.85, 0.85, 0.82, 1.0];
 const GREY: [f32; 4] = [0.35, 0.35, 0.37, 1.0];
+
+/// Rang de l'hélice dans les pavés de l'avion par défaut.
+const PLANE_BLADES: usize = 2;
 
 /// Pavés du modèle par défaut d'une sorte.
 #[must_use]
@@ -311,7 +356,8 @@ pub fn kind_parts(kind: VehicleKind) -> Vec<Part> {
         VehicleKind::Helicopter
         | VehicleKind::Submarine
         | VehicleKind::Spaceship
-        | VehicleKind::Aerostat => Vec::new(),
+        | VehicleKind::Aerostat
+        | VehicleKind::Train => Vec::new(),
     }
 }
 
@@ -332,7 +378,7 @@ pub fn real_car_parts(p: &RealCarParams, color: [f32; 4]) -> Vec<Part> {
             color,
         )
     };
-    let mut parts = if p.mass > 6000.0 {
+    let mut parts = if p.is_truck() {
         let cab = front + p.length * 0.24;
         vec![
             block(0.0, floor, p.height * 0.86, front, cab, p.width, color),
@@ -426,6 +472,17 @@ pub fn real_car_glb(name: &str, p: &RealCarParams) -> Vec<u8> {
 pub fn kind_glb(kind: VehicleKind) -> Vec<u8> {
     match crate::VehicleParams::default_for(kind).built() {
         Some(b) => crate::workshop::glb(kind.name(), &b.design),
+        None if kind == VehicleKind::Plane => {
+            let mut parts = kind_parts(kind);
+            let mut blades = parts.remove(PLANE_BLADES);
+            let at = std::mem::take(&mut blades.center);
+            let turning = Turning {
+                at,
+                axis: Vec3::Z,
+                groups: by_color(&[blades]),
+            };
+            write_glb_with(kind.name(), &by_color(&parts), &[turning])
+        }
         None => parts_glb(kind.name(), &kind_parts(kind)),
     }
 }

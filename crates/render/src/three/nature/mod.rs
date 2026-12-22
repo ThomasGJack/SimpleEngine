@@ -8,14 +8,19 @@
 mod atmosphere;
 mod liquid;
 
+use std::sync::Arc;
+
 use glam::{DVec3, Vec2, Vec3};
 use wgpu::util::DeviceExt;
 
 pub use atmosphere::{sky_radiance_cpu, sun_transmittance};
-pub use liquid::{LiquidLook, MAX_TANK_LAYERS, TankLayer, TankSurface};
+pub use liquid::{
+    LiquidLook, MAX_TANK_LAYERS, TankLayer, TankSurface, WakeField, WakeTable, WakeTrail,
+};
 pub(crate) use liquid::{LiquidRenderer, LiquidTargets};
 
 use crate::three::clouds::shade_source;
+use crate::three::cover;
 use crate::three::post::{SceneWrite, scene_targets};
 use crate::{Camera3d, DirectionalLight, GpuContext};
 
@@ -46,6 +51,13 @@ pub struct Sky {
     pub time: f32,
     /// Orage : éclairs.
     pub lightning: bool,
+    /// Part de l'air laissée sous soi (phase 170) : 0 au sol, 1 dans l'espace, où le ciel est
+    /// noir et le soleil éclatant.
+    pub vacuum: f32,
+    /// Dans l'espace : un astre cache le soleil.
+    pub eclipsed: bool,
+    /// Astre vu de l'espace, dessiné sous la caméra.
+    pub planet: Option<PlanetBelow>,
     /// `true` : ciel vivant (phase 159). Les nuages de l'image et leur ombre viennent alors de
     /// [`crate::three::CloudScene`] ; `cloud_cover` ne règle plus que la lumière diffuse.
     pub living: bool,
@@ -67,6 +79,9 @@ impl Default for Sky {
             foliage_tint: Vec3::ONE,
             time: 0.0,
             lightning: false,
+            vacuum: 0.0,
+            eclipsed: false,
+            planet: None,
             living: false,
             glow: 0.0,
         }
@@ -84,6 +99,14 @@ impl Sky {
     #[must_use]
     pub fn night(&self) -> f32 {
         ((0.08 - self.to_sun().y) / 0.16).clamp(0.0, 1.0)
+    }
+
+    /// Éclat des étoiles : 0 tant que le ciel est clair, 1 en pleine nuit. Les premières
+    /// apparaissent quand le soleil est à 5° sous l'horizon, toutes sont là à 14°.
+    #[must_use]
+    pub fn stars(&self) -> f32 {
+        let t = ((-0.087 - self.to_sun().y) / 0.155).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
     }
 
     /// Intensité de l'éclair à cet instant (0 à 1).
@@ -105,6 +128,31 @@ impl Sky {
     /// nuages et de l'heure : la même lumière éclaire les objets, l'eau, l'herbe et les arbres.
     #[must_use]
     pub fn light(&self) -> DirectionalLight {
+        let ground = self.ground_light();
+        if self.vacuum <= 0.0 {
+            return ground;
+        }
+        // Sans air, le soleil n'est ni rougi ni adouci, et les ombres sont noires.
+        let v = self.vacuum.min(1.0);
+        let sun = if self.eclipsed {
+            0.0
+        } else {
+            atmosphere::SUN_INTENSITY
+        };
+        DirectionalLight {
+            direction: if v > 0.5 {
+                self.sun_direction
+            } else {
+                ground.direction
+            },
+            color: ground.color.lerp(Vec3::ONE, v),
+            intensity: ground.intensity + (sun - ground.intensity) * v,
+            ambient: ground.ambient.lerp(Vec3::splat(0.035), v),
+            shadows: ground.shadows || v > 0.5 && !self.eclipsed,
+        }
+    }
+
+    fn ground_light(&self) -> DirectionalLight {
         let to_sun = self.to_sun();
         let day = (to_sun.y * 6.0 + 0.3).clamp(0.0, 1.0);
         let transmit = sun_transmittance(to_sun);
@@ -153,6 +201,11 @@ impl Sky {
     /// la lumière du soleil. Sert à l'ambiante et à l'éclairage indirect (Lueur).
     #[must_use]
     pub fn diffuse_light(&self) -> Vec3 {
+        self.ground_diffuse()
+            .lerp(Vec3::splat(0.01), self.vacuum.clamp(0.0, 1.0))
+    }
+
+    fn ground_diffuse(&self) -> Vec3 {
         let to_sun = self.to_sun();
         // Intégrale pondérée par le cosinus : 4 hauteurs × 6 azimuts d'égale importance.
         let mut sum = Vec3::ZERO;
@@ -187,7 +240,8 @@ impl Sky {
             gray,
             (self.cloud_cover * 0.8 + self.precipitation * 0.3).min(1.0),
         );
-        base * (1.0 - 0.3 * self.precipitation) + Vec3::new(0.004, 0.006, 0.012) * self.night()
+        (1.0 - self.vacuum.clamp(0.0, 1.0)) * base * (1.0 - 0.3 * self.precipitation)
+            + Vec3::new(0.004, 0.006, 0.012) * self.night()
     }
 }
 
@@ -210,6 +264,63 @@ pub struct WaterSurface {
     pub ice: f32,
     /// Aspect du liquide.
     pub look: LiquidLook,
+    /// Sillages des bateaux.
+    pub wakes: Option<WakeField>,
+    /// Phase 161 : liquide qui coule, dessiné par ces maillages au lieu d'un rectangle.
+    pub flowing: Option<FlowingSurface>,
+}
+
+/// Surface d'un liquide qui coule.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FlowingSurface {
+    /// `true` : gouttes. Les maillages sont fermés, [`FlowVertex::slope`] est la normale pliée
+    /// (voir [`fold_normal`]), `flow` et `rise` sont la vitesse entière.
+    pub drops: bool,
+    /// Maillages visibles. Un même `Arc` n'est envoyé au GPU qu'une fois.
+    pub meshes: Vec<Arc<FlowMesh>>,
+    /// Retard de l'image sur les maillages (s) : la surface y était plus basse ou plus haute
+    /// selon [`FlowVertex::rise`].
+    pub lag: f32,
+    /// Le liquide peut mousser (ni boue, ni lave).
+    pub foams: bool,
+}
+
+/// Morceau de surface.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FlowMesh {
+    /// Sommets.
+    pub vertices: Vec<FlowVertex>,
+    /// Triangles.
+    pub indices: Vec<u16>,
+}
+
+/// Normale pliée sur un carré : deux nombres au lieu de trois.
+#[must_use]
+pub fn fold_normal(n: Vec3) -> [f32; 2] {
+    let n = n / (n.x.abs() + n.y.abs() + n.z.abs()).max(1e-9);
+    if n.y >= 0.0 {
+        return [n.x, n.z];
+    }
+    let side = |v: f32| if v < 0.0 { -1.0 } else { 1.0 };
+    [(1.0 - n.z.abs()) * side(n.x), (1.0 - n.x.abs()) * side(n.z)]
+}
+
+/// Sommet d'un [`FlowMesh`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct FlowVertex {
+    /// Position dans le monde (m).
+    pub position: [f32; 3],
+    /// Pente de la surface vers +X et +Z.
+    pub slope: [f32; 2],
+    /// Courant (m/s).
+    pub flow: [f32; 2],
+    /// Épaisseur de liquide (m).
+    pub depth: f32,
+    /// Vitesse de montée de la surface (m/s).
+    pub rise: f32,
+    /// Part couverte d'écume (0 à 1).
+    pub foam: f32,
 }
 
 /// Une zone d'herbe dense.
@@ -244,7 +355,7 @@ impl GrassPatch {
 
 /// Inverse calculé en `f64` : en `f32`, une caméra à 1 km de l'origine de l'image fausse la direction
 /// de chaque pixel, et les nuages de l'horizon, à plus de 100 km, glissent (phase 113).
-fn exact_inverse(view_proj: glam::Mat4) -> glam::Mat4 {
+pub(crate) fn exact_inverse(view_proj: glam::Mat4) -> glam::Mat4 {
     view_proj.as_dmat4().inverse().as_mat4()
 }
 
@@ -262,6 +373,9 @@ pub(crate) struct NatureUniform {
     fog_color: [f32; 4],
     ambient: [f32; 4],
     origin: [f32; 4],
+    planet: [f32; 4],
+    planet_turn: [f32; 4],
+    planet_air: [f32; 4],
 }
 
 #[repr(C)]
@@ -271,6 +385,24 @@ struct GrassUniform {
     size: [f32; 4],
     color: [f32; 4],
     origin: [f32; 4],
+}
+
+/// Astre vu de l'espace, calculé pixel par pixel : océans, terres, nuages et air (phase 170).
+/// Distances en kilomètres.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlanetBelow {
+    /// Centre vu de la caméra.
+    pub center: Vec3,
+    /// Rayon.
+    pub radius: f32,
+    /// Orientation.
+    pub turn: glam::Quat,
+    /// Altitude de la caméra.
+    pub altitude: f32,
+    /// Hauteur où l'air est e fois moins dense ; 0 sans air.
+    pub air: f32,
+    /// Océans, terres et nuages ; sinon roche et cratères.
+    pub alive: bool,
 }
 
 /// Paramètres de nature passés aux arbres massifs (vent, saison, neige).
@@ -337,14 +469,27 @@ impl NatureTargets {
             bind_group_layouts: &[Some(nature), Some(clouds), Some(&depth)],
             immediate_size: 0,
         });
-        let pipeline = nature_pipeline(
+        let pipeline = Self::veil_pipeline(
             device,
             ("se_render.clouds_over", &layout),
             (shader, "vs_over", "fs_over"),
-            (None, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
-            (1, false, SceneWrite::Veil),
         );
         (pipeline, depth)
+    }
+
+    /// Pipeline plein écran mélangé par-dessus l'image, la lumière indirecte et le reflet.
+    pub(crate) fn veil_pipeline(
+        device: &wgpu::Device,
+        named: (&str, &wgpu::PipelineLayout),
+        shader: (&wgpu::ShaderModule, &str, &str),
+    ) -> wgpu::RenderPipeline {
+        nature_pipeline(
+            device,
+            named,
+            shader,
+            (None, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
+            (1, false, SceneWrite::Veil),
+        )
     }
 
     /// Pipeline d'un ciel dessiné seul dans une image `format`.
@@ -523,6 +668,7 @@ pub struct NatureRenderer {
     group: wgpu::BindGroup,
     item_layout: wgpu::BindGroupLayout,
     depth_layout: wgpu::BindGroupLayout,
+    cover_layout: wgpu::BindGroupLayout,
     items: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
     /// Empreinte du ciel (image de référence, phase 149).
     sky_key: u64,
@@ -560,7 +706,10 @@ impl NatureRenderer {
             "se_render.grass_shader",
             &[include_str!("grass.wgsl"), &shade_source(2)].concat(),
         );
-        let post = module("se_render.nature_post_shader", include_str!("post.wgsl"));
+        let post = module(
+            "se_render.nature_post_shader",
+            &[include_str!("post.wgsl"), &cover::source(2, [0, 1])].concat(),
+        );
         let uniform_entry = |binding, visibility| wgpu::BindGroupLayoutEntry {
             binding,
             visibility,
@@ -586,6 +735,7 @@ impl NatureRenderer {
             entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
         });
         let depth_layout = depth_layout(device);
+        let cover_layout = cover::layout(device);
         let sky_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.sky"),
             bind_group_layouts: &[Some(&layout)],
@@ -598,7 +748,7 @@ impl NatureRenderer {
         });
         let post_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.nature_post"),
-            bind_group_layouts: &[Some(&layout), Some(&depth_layout)],
+            bind_group_layouts: &[Some(&layout), Some(&depth_layout), Some(&cover_layout)],
             immediate_size: 0,
         });
         // Brouillard et pluie : par-dessus l'image HDR résolue (pas de MSAA).
@@ -642,6 +792,7 @@ impl NatureRenderer {
             group,
             item_layout,
             depth_layout,
+            cover_layout,
             items: Vec::new(),
             sky_key: 0,
             origin: DVec3::ZERO,
@@ -678,6 +829,9 @@ impl NatureRenderer {
             fog_color: background.extend(1.0).to_array(),
             ambient: light.ambient.extend(0.0).to_array(),
             origin: self.origin.as_vec3().extend(0.0).to_array(),
+            planet: [0.0; 4],
+            planet_turn: [0.0; 4],
+            planet_air: [0.0; 4],
         };
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
@@ -705,7 +859,10 @@ impl NatureRenderer {
         let view_proj = camera.view_projection(aspect);
         let light = sky.light();
         let to_sun = sky.to_sun();
-        let sun_color = sun_transmittance(to_sun);
+        let sun_color = sun_transmittance(to_sun).lerp(
+            Vec3::splat(if sky.eclipsed { 0.0 } else { 1.0 }),
+            sky.vacuum.clamp(0.0, 1.0),
+        );
         let fog = sky.fog_color();
         let uniform = NatureUniform {
             view_proj: view_proj.to_cols_array_2d(),
@@ -716,7 +873,7 @@ impl NatureRenderer {
                 sun_color.x,
                 sun_color.y,
                 sun_color.z,
-                if to_sun.y > -0.02 {
+                if to_sun.y > -0.02 || sky.vacuum > 0.5 {
                     light.intensity
                 } else {
                     0.0
@@ -724,7 +881,7 @@ impl NatureRenderer {
             ],
             params: [
                 sky.cloud_cover,
-                sky.fog_density,
+                sky.fog_density * (1.0 - sky.vacuum.clamp(0.0, 1.0)),
                 sky.precipitation,
                 sky.snow_cover,
             ],
@@ -735,10 +892,18 @@ impl NatureRenderer {
                 // Un éclair du ciel vivant éclaire les choses, il ne blanchit pas l'image.
                 if sky.living { 0.0 } else { sky.flash() },
             ],
-            tint: sky.foliage_tint.extend(0.0).to_array(),
+            tint: sky.foliage_tint.extend(sky.stars()).to_array(),
             fog_color: fog.extend(sky.fog_height.max(1.0)).to_array(),
             ambient: light.ambient.extend(1.0).to_array(),
-            origin: self.origin.as_vec3().extend(0.0).to_array(),
+            origin: (self.origin.as_vec3())
+                .extend(sky.vacuum.clamp(0.0, 1.0))
+                .to_array(),
+            planet: (sky.planet).map_or([0.0; 4], |p| p.center.extend(p.radius).to_array()),
+            planet_turn: sky.planet.map_or([0.0; 4], |p| p.turn.to_array()),
+            planet_air: sky.planet.map_or([0.0; 4], |p| {
+                let pixel = camera.fov_y / 1080.0;
+                [p.altitude, p.air, if p.alive { 1.0 } else { 0.0 }, pixel]
+            }),
         };
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
@@ -845,14 +1010,15 @@ impl NatureRenderer {
     }
 
     /// Brouillard + pluie / neige, dans une passe à part qui lit la profondeur `depth`.
-    /// `targets` : image HDR, lumière indirecte et reflet.
+    /// `targets` : image HDR, lumière indirecte et reflet ; `cover` : abri de la pluie.
     pub fn draw_post(
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        targets: [&wgpu::TextureView; 3],
-        depth: &wgpu::TextureView,
+        (targets, depth): ([&wgpu::TextureView; 3], &wgpu::TextureView),
+        cover: (&wgpu::TextureView, &wgpu::Buffer),
     ) {
+        let cover_group = cover::group(&gpu.device, &self.cover_layout, cover);
         let depth_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.nature_depth_group"),
             layout: &self.depth_layout,
@@ -865,6 +1031,7 @@ impl NatureRenderer {
         pass.set_pipeline(&self.post_pipeline);
         pass.set_bind_group(0, &self.group, &[]);
         pass.set_bind_group(1, &depth_group, &[]);
+        pass.set_bind_group(2, &cover_group, &[]);
         pass.draw(0..3, 0..1);
     }
 }
@@ -875,7 +1042,7 @@ mod tests {
 
     #[test]
     fn uniform_sizes_are_16_byte_aligned() {
-        assert_eq!(std::mem::size_of::<NatureUniform>(), 272);
+        assert_eq!(std::mem::size_of::<NatureUniform>(), 320);
         assert_eq!(std::mem::size_of::<GrassUniform>(), 64);
     }
 
@@ -903,6 +1070,25 @@ mod tests {
         };
         assert!(night.night() > 0.99);
         assert!(night.light().intensity < 0.2);
+    }
+
+    #[test]
+    fn stars_wait_for_a_dark_sky() {
+        let stars = |degrees: f32| {
+            let (y, x) = degrees.to_radians().sin_cos();
+            Sky {
+                sun_direction: -Vec3::new(x, y, 0.0),
+                ..Sky::default()
+            }
+            .stars()
+        };
+        // Coucher de soleil, puis crépuscule encore clair : aucune étoile.
+        for degrees in [20.0, 4.0, 0.0, -4.0] {
+            assert_eq!(stars(degrees), 0.0, "soleil à {degrees}°");
+        }
+        let dusk = stars(-9.0);
+        assert!(dusk > 0.1 && dusk < 0.9, "{dusk}");
+        assert_eq!(stars(-20.0), 1.0);
     }
 
     #[test]

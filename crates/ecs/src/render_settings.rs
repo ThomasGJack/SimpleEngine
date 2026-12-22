@@ -390,6 +390,18 @@ overrides!(
         denoise: bool,
         /// Éclairage calculé comme la référence, débruité en temps réel (ultra).
         path_lighting: bool,
+        /// Éclairage ordinaire coupé quand les rayons couvrent toute la scène.
+        path_skip_covered: bool,
+        /// Tirages de lumière répartis entre images et pixels voisins.
+        path_stratified: bool,
+        /// Lumière calculée surtout pour les pixels mal connus.
+        path_adaptive: bool,
+        /// Lumière des rebonds gardée dans le monde.
+        path_cache: bool,
+        /// Tirages réemployés entre pixels voisins et entre images.
+        path_reuse: bool,
+        /// Sources proches et puissantes tirées en priorité.
+        path_guided: bool,
         /// Image entière en path tracing (référence).
         path_tracing: bool,
         /// Rebonds du path tracing (0 à 64).
@@ -437,6 +449,9 @@ overrides!(
         hlod_distance: f32,
         /// Occlusion Hi-Z sur le GPU (phase 93) : objets cachés non dessinés.
         occlusion: bool,
+        /// Profondeur des objets opaques dessinée d'abord : rien n'est calculé pour les pixels
+        /// cachés.
+        depth_first: bool,
     }
 );
 
@@ -468,6 +483,18 @@ overrides!(
         /// Distance (m) au-delà de laquelle animations et particules sont mises à jour
         /// moins souvent (0 = jamais).
         far_update_m: f32,
+    }
+);
+
+overrides!(
+    /// Voûte (phase 106) : ciel et nuages repris d'une image à l'autre.
+    SkyVaultOverride {
+        /// Actif (sinon tout le ciel est calculé à chaque image, pour comparer).
+        enabled: bool,
+        /// Finesse des nuages : 1 = un point par pixel, 2 = un pour quatre (1 à 4).
+        resolution: u32,
+        /// Images pour refaire tous les nuages : 1, 4 ou 16.
+        refresh: u32,
     }
 );
 
@@ -539,6 +566,8 @@ overrides!(
         budget: FrameBudgetOverride,
         /// Travail du GPU réparti dans le temps (phase 97).
         cadence: CadenceOverride,
+        /// Ciel et nuages repris d'une image à l'autre (phase 106).
+        sky: SkyVaultOverride,
         /// Milliers de lumières ombrées (phase 71).
         myriade: MyriadeOverride,
         /// SSAO et SSR en demi-résolution (phase 96).

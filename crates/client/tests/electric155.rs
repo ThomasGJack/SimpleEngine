@@ -392,6 +392,77 @@ fn a_lit_room(quality: &str) {
     assert!(mean(&cut) < 1.2 * mean(&off), "{quality}");
 }
 
+/// Un lampadaire du catalogue transformé en lampe : son abat-jour s'éteint avec le courant.
+#[test]
+fn a_furniture_lamp_goes_dark_without_current() {
+    for quality in ["low", "medium", "high"] {
+        let mut s = Session::new(&format!("shade-{quality}"));
+        s.json("set_render_quality", json!({ "quality": quality }));
+        s.create(json!({ "Environment": { "time_of_day": 0.0 } }));
+        let lamp = s.create(json!({
+            "Transform3d": { "translation": [0, 0, 0] },
+            "Model3d": { "model": "@lampadaire" }
+        }));
+        s.device(json!({ "id": lamp, "kind": "lamp", "watts": 12 }));
+        let source = s.device(json!({ "kind": "generator", "position": [-6, 0, 0] }));
+        s.cable(json!({ "from": source, "to": lamp }));
+        if !s.gpu() {
+            return;
+        }
+        let shade = |s: &mut Session, name: &str| {
+            s.step(0.5);
+            let name = format!("{name}_{quality}");
+            let near = s.shot(&name, json!([0, 1.5, 0.8]), json!([0, 1.5, 0]), [160, 90]);
+            // Le milieu de l'abat-jour, sans le ciel autour.
+            let at = (45 * 160 + 80) * 4;
+            near.rgba()[at..at + 3]
+                .iter()
+                .map(|c| f64::from(*c))
+                .sum::<f64>()
+        };
+        let on = shade(&mut s, "abat_jour_allume");
+        s.device(json!({ "id": source, "on": false }));
+        let off = shade(&mut s, "abat_jour_eteint");
+        println!("{quality} : allumé {on:.1}, éteint {off:.1}");
+        assert!(on > 3.0 * off, "{quality} : {on} / {off}");
+    }
+}
+
+/// Une boule lumineuse qui porte sa lumière, comme un débutant la fait : éclairée ou éteinte, la
+/// pièce doit changer autant dans chaque qualité.
+#[test]
+fn a_glowing_ball_lights_the_room_around_it() {
+    for quality in ["low", "medium", "high"] {
+        let mut s = Session::new(&format!("ball-{quality}"));
+        s.json("set_render_quality", json!({ "quality": quality }));
+        s.create(json!({ "Environment": { "time_of_day": 0.0 } }));
+        s.object("concrete", [0.0, -0.05, 0.0], [12.0, 0.1, 12.0]);
+        s.object("concrete", [0.0, 1.5, -3.0], [12.0, 3.0, 0.1]);
+        if !s.gpu() {
+            return;
+        }
+        let shot = |s: &mut Session, name: &str| {
+            let name = format!("{name}_{quality}");
+            s.shot(
+                &name,
+                json!([1.5, 1.7, 3.5]),
+                json!([-0.5, 1.1, -2.0]),
+                [480, 270],
+            )
+        };
+        let off = shot(&mut s, "sans_boule");
+        s.create(json!({
+            "Transform3d": { "translation": [0.5, 1.2, -1.0], "scale": [0.4, 0.4, 0.4] },
+            "Model3d": { "model": "@sphere" },
+            "Material3d": { "base_color": [1, 1, 1, 1], "emissive": [6, 5, 4] },
+            "PointLight": { "intensity": 8 }
+        }));
+        let on = shot(&mut s, "boule");
+        println!("{quality} : sans {:.1}, avec {:.1}", mean(&off), mean(&on));
+        assert!(mean(&on) > 2.0 * mean(&off), "{quality}");
+    }
+}
+
 #[test]
 fn lightning_lights_the_scene() {
     let mut s = Session::new("bolt");
@@ -413,4 +484,61 @@ fn lightning_lights_the_scene() {
         !strike["ignited"].as_array().unwrap().is_empty(),
         "{strike}"
     );
+}
+
+/// « Fais passer un orage sur l'arbre » : la foudre de l'orage le frappe et l'allume.
+#[test]
+fn a_storm_asked_by_mcp_sets_a_tree_on_fire() {
+    let mut s = Session::new("storm");
+    s.create(json!({ "Environment": { "time_of_day": 21.0, "weather": "cloudy" } }));
+    s.object("concrete", [0.0, -0.5, 0.0], [2000.0, 1.0, 2000.0]);
+    let oak = s.object("oak", [0.0, 15.0, 0.0], [0.8, 30.0, 0.8]);
+    s.json(
+        "add_weather",
+        json!({
+            "kind": "storm", "x": 0, "z": 0, "to_x": 1, "to_z": 0, "speed": 0, "radius": 200,
+            "rain": 0, "lightning": 120, "minutes": 0, "grown": true
+        }),
+    );
+    let struck = |s: &mut Session| s.json("electric_state", json!({}))["last_strike"].clone();
+    // Pas à pas jusqu'au coup qui frappe l'arbre.
+    let mut strike = json!(null);
+    for _ in 0..1200 {
+        s.step(0.05);
+        strike = struck(&mut s);
+        if strike["target"] == json!(oak) {
+            break;
+        }
+    }
+    println!("{strike}");
+    assert_eq!(strike["target"], json!(oak), "l'arbre n'est jamais frappé");
+    assert_eq!(strike["ignited"], json!([oak]));
+    if s.gpu() {
+        let size = [960, 540];
+        let near = s.shot("orage_arbre", json!([40, 3, 70]), json!([0, 30, 0]), size);
+        let far = s.shot(
+            "orage_loin",
+            json!([1500, 40, 2000]),
+            json!([0, 450, 0]),
+            size,
+        );
+        s.step(1.0);
+        let after = s.shot(
+            "orage_apres",
+            json!([1500, 40, 2000]),
+            json!([0, 450, 0]),
+            size,
+        );
+        println!(
+            "près {:.1}, à 2,5 km {:.2}, une seconde après {:.2}",
+            mean(&near),
+            mean(&far),
+            mean(&after)
+        );
+        assert!(mean(&far) > mean(&after));
+    }
+    // Le résultat reste lisible une fois l'éclair effacé.
+    s.json("remove_weather", json!({}));
+    s.step(2.0);
+    assert!(struck(&mut s)["at"].is_array());
 }

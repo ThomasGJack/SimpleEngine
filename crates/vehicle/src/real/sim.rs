@@ -16,6 +16,7 @@ use super::tyre::{
 };
 use crate::controls::BUTTON_HANDBRAKE;
 use crate::ground::{Ground, water_depth};
+use crate::land::trailer::{Convoy, Pull, Trailer};
 use crate::physics::{GRAVITY, wrap_angle};
 use crate::state::{FLAG_GROUNDED, FLAG_IN_WATER, VehicleState};
 
@@ -150,9 +151,22 @@ fn driver(
 
 /// Avance `s` d'un pas de `dt` secondes.
 #[must_use]
-#[allow(clippy::too_many_lines)]
 pub fn step(
     p: &RealCarParams,
+    s: &VehicleState,
+    input: MoveInput,
+    ground: &dyn Ground,
+    dt: f32,
+) -> VehicleState {
+    step_towing(p, None, s, input, ground, dt)
+}
+
+/// Comme [`step`], avec des remorques et le point d'attelage (repère du véhicule).
+#[must_use]
+#[allow(clippy::too_many_lines)]
+pub fn step_towing(
+    p: &RealCarParams,
+    tow: Option<(&[Trailer], Vec3)>,
     s: &VehicleState,
     input: MoveInput,
     ground: &dyn Ground,
@@ -171,6 +185,18 @@ pub fn step(
     let mut spin = Vec3::new(s.car.pitch_rate, s.yaw_rate, s.car.roll_rate);
     let mut com = s.position + q * cg;
     let mut velocity = s.velocity + (q * spin).cross(q * cg);
+    let mut convoy = tow.map(|(trailers, hook)| {
+        let convoy = Convoy::start(
+            trailers,
+            &s.land.tows,
+            (s.position, q, hook),
+            (s.velocity, q * spin),
+            ground,
+            (s.car.wet, s.car.snow),
+            dt,
+        );
+        (convoy, hook - cg)
+    });
 
     // Sol sous chaque roue, au début et à la fin du pas.
     let travel = s.velocity * dt;
@@ -312,7 +338,11 @@ pub fn step(
                 + bar * (squash[i] - other)
                 + critical * damper * rate[i];
             // Une roue en l'air ne tire pas la voiture vers le bas.
-            load[i] = if up.y > 0.2 { force.max(0.0) } else { 0.0 };
+            load[i] = if up.y > 0.2 && !car.is_lost(i) {
+                force.max(0.0)
+            } else {
+                0.0
+            };
         }
         loaded = load.iter().any(|l| *l > 0.0);
 
@@ -458,7 +488,7 @@ pub fn step(
             moment += (q * (Vec3::new(0.0, 0.0, z) - cg)).cross(down);
         }
         hull(
-            p,
+            (p, car.burst >> WHEELS != 0),
             (q, origin, com),
             (velocity, omega),
             (before, climb, time),
@@ -467,6 +497,23 @@ pub fn step(
             &mut moment,
         );
 
+        if let Some((convoy, hook)) = &mut convoy {
+            let pull = Pull {
+                com,
+                rotation: q,
+                velocity,
+                omega,
+                mass,
+                inertia,
+                force,
+                moment,
+                hook: *hook,
+            };
+            let brake = if demand.handbrake { 1.0 } else { car.brake };
+            let (pushed, twisted) = convoy.substep(h, time, &pull, brake);
+            force += pushed;
+            moment += twisted;
+        }
         velocity += force / mass * h;
         let m = q.inverse() * moment;
         spin += (m - spin.cross(inertia * spin)) / inertia * h;
@@ -532,6 +579,9 @@ pub fn step(
     } else {
         n.position = position;
     }
+    if let Some((convoy, _)) = &convoy {
+        convoy.finish(q, &mut n.land.tows);
+    }
     n.velocity = velocity;
     let (yaw, pitch, roll) = q.to_euler(EulerRot::YXZ);
     n.yaw = wrap_angle(yaw);
@@ -565,7 +615,7 @@ fn steer_of(p: &RealCarParams, steer: f32, wheel: usize) -> f32 {
 
 /// Carrosserie qui touche le sol (tonneau, bosse) : huit coins retenus par un ressort.
 fn hull(
-    p: &RealCarParams,
+    (p, wheel_lost): (&RealCarParams, bool),
     (q, origin, com): (Quat, Vec3, Vec3),
     (velocity, omega): (Vec3, Vec3),
     (before, climb, time): ([f32; WHEELS], [f32; WHEELS], f32),
@@ -578,7 +628,7 @@ fn hull(
         .sum::<f32>()
         / WHEELS as f32;
     let radius = 0.5 * Vec3::new(p.width, p.height, p.length).length();
-    if (q * Vec3::Y).y > 0.9 && origin.y - floor > 0.6 * p.ride_height
+    if !wheel_lost && (q * Vec3::Y).y > 0.9 && origin.y - floor > 0.6 * p.ride_height
         || origin.y - floor > radius + p.height
     {
         return;

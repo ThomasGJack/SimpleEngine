@@ -76,7 +76,9 @@ fn walk(r: &mut OffscreenRenderer, quality: Quality) -> Vec<String> {
         wave_height: 0.1,
         flow: Vec2::ZERO,
         depth: 2.0,
+        wakes: None,
         look: LiquidLook::painted(Vec3::new(0.1, 0.3, 0.4)),
+        flowing: None,
     }];
     let tanks = [TankSurface {
         base: Vec3::ZERO,
@@ -189,6 +191,8 @@ fn walk(r: &mut OffscreenRenderer, quality: Quality) -> Vec<String> {
                 ));
             }
         }
+        // Les pipelines que la première image n'a pas demandés se créent à côté.
+        r.renderer_3d().unwrap().finish_pipelines();
     }
     let p = r.renderer_3d().unwrap().profile();
     assert_eq!(p.pipeline_stutters as usize, late.len(), "{late:?}");
@@ -230,10 +234,26 @@ fn a_warm_up_on_another_thread_leaves_nothing_to_compile() {
     })
     .join()
     .unwrap();
-    let frame = Frame3d {
+    // Même les matières et les effets que l'image de préparation n'a pas montrés.
+    let glass = [ModelInstance {
+        material: Some(MaterialOverride {
+            base_color: [0.6, 0.8, 1.0, 0.3],
+            ..MaterialOverride::default()
+        }),
+        ..instances[0]
+    }];
+    let base = Frame3d {
         continuous: true,
         ..Frame3d::new(camera, &instances)
     };
-    three.warm_up(&gpu, (160, 90), &frame).unwrap();
-    assert_eq!(three.profile().pipelines_created, 0);
+    for frame in [
+        base.clone(),
+        Frame3d {
+            instances: &glass,
+            ..base.clone()
+        },
+    ] {
+        three.warm_up(&gpu, (160, 90), &frame).unwrap();
+        assert_eq!(three.profile().pipelines_created, 0);
+    }
 }

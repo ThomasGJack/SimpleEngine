@@ -4,7 +4,7 @@
 use super::design::Design;
 use super::examples::{CarSpec, car, example};
 use super::part::PartKind;
-use crate::params::VehicleParams;
+use crate::params::{VehicleKind, VehicleParams};
 use crate::real::RealCarParams;
 
 /// Plan équivalent à `params`.
@@ -46,6 +46,33 @@ fn fit(name: &str, ratio: f32, speed: f32) -> Result<Design, String> {
 
 /// Règle la puissance pour que la vitesse de pointe soit `speed` (dichotomie).
 pub(super) fn tune_speed(design: &mut Design, speed: f32) -> Result<(), String> {
+    let start = design.clone();
+    let mut wanted = speed;
+    for i in 0..=5 {
+        *design = start.clone();
+        // Une hélice marine trop petite se noie dans ses bulles : plus grande, elle pousse encore.
+        if design.family == VehicleKind::Boat {
+            for p in &mut design.parts {
+                if p.kind == PartKind::Propeller {
+                    p.size = p.size.map(|v| v * 1.15f32.powi(i));
+                }
+            }
+        }
+        tune_power(design, wanted)?;
+        let reached = design.assemble()?.top_speed();
+        if reached >= wanted || design.family != VehicleKind::Boat {
+            break;
+        }
+        // Hors d'atteinte : la puissance de trop ne ferait que vider le réservoir.
+        if i == 4 {
+            wanted = reached * 0.97;
+        }
+    }
+    Ok(())
+}
+
+/// Règle la puissance seule.
+fn tune_power(design: &mut Design, speed: f32) -> Result<(), String> {
     let base: Vec<f32> = design
         .parts
         .iter()

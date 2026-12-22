@@ -89,7 +89,7 @@ impl Viewer<'_> {
             let state = describe_state(&mut self.state.engine.world, Some(id));
             let resistance = &state["breakable"][0]["resistance"];
             if let Some(text) = resistance["problem"].as_str() {
-                ui.label(RichText::new(text).color(color::MUTED));
+                ui.label(RichText::new(text).color(color::muted()));
             } else if let Some(kg) = resistance["load_at_center_kg"].as_f64() {
                 ui.label(format!("Porte {kg:.0} kg au milieu"));
             }
@@ -172,7 +172,7 @@ impl Viewer<'_> {
         }
     }
 
-    fn run_destruction(&mut self, plan: Result<Plan, String>) {
+    pub(super) fn run_destruction(&mut self, plan: Result<Plan, String>) {
         match plan {
             Ok(plan) => {
                 self.state.execute(plan.command);

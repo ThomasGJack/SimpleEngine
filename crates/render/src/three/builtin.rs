@@ -1,6 +1,6 @@
 //! Modèles intégrés au moteur, utilisables sans fichier : `@sapin`, `@arbre`, `@cube`, `@plan`,
-//! `@sphere`, `@bouteille` (de gaz), `@cylindre`, les meubles de [`super::furniture`], les
-//! plantes et les animaux de [`super::wildlife`].
+//! `@sphere`, `@bouteille` (de gaz), `@cylindre`, `@cone`, `@planete_bleue`, `@planete_grise`,
+//! les meubles de [`super::furniture`], les plantes et les animaux de [`super::wildlife`].
 //! Pratiques pour l'IA (forêt de test en une ligne) et pour les tests.
 
 use std::f32::consts::TAU;
@@ -12,8 +12,8 @@ use super::wildlife::{WILDLIFE, wildlife};
 use super::{MaterialData, MeshData, ModelData, Vertex3d};
 
 /// Noms des modèles intégrés acceptés par [`ModelData::builtin`].
-pub const BUILTIN_MODELS: [&str; 49] = {
-    let mut names = ["@sapin"; 49];
+pub const BUILTIN_MODELS: [&str; 52] = {
+    let mut names = ["@sapin"; 52];
     names[1] = "@arbre";
     names[2] = "@feuillu";
     names[3] = "@cube";
@@ -21,14 +21,17 @@ pub const BUILTIN_MODELS: [&str; 49] = {
     names[5] = "@sphere";
     names[6] = "@bouteille";
     names[7] = "@cylindre";
+    names[8] = "@cone";
+    names[9] = "@planete_bleue";
+    names[10] = "@planete_grise";
     let mut i = 0;
     while i < FURNITURE.len() {
-        names[8 + i] = FURNITURE[i].0;
+        names[11 + i] = FURNITURE[i].0;
         i += 1;
     }
     let mut i = 0;
     while i < WILDLIFE.len() {
-        names[8 + FURNITURE.len() + i] = WILDLIFE[i].0;
+        names[11 + FURNITURE.len() + i] = WILDLIFE[i].0;
         i += 1;
     }
     names
@@ -46,14 +49,24 @@ impl ModelData {
             "@arbre" => Some(Self::broadleaf_tree()),
             "@feuillu" => Some(Self::detailed_tree()),
             "@cube" => Some(Self::cube(1.0, [0.8, 0.8, 0.8, 1.0])),
-            "@plan" => Some(Self::plane(1.0, [0.8, 0.8, 0.8, 1.0])),
+            "@plan" | "@plane" => Some(Self::plane(1.0, [0.8, 0.8, 0.8, 1.0])),
             "@sphere" => Some(Self::sphere(1.0, [0.8, 0.8, 0.8, 1.0])),
             // Remplace un modèle introuvable ; absent de la liste, car personne ne le choisit.
             MISSING_MODEL => Some(Self::cube(1.0, [1.0, 0.0, 0.8, 1.0])),
             "@bouteille" => Some(Self::turned(name, &gas_bottle())),
-            "@cylindre" => Some(Self::cylinder(0.5, 1.0, 32, [0.8, 0.8, 0.8, 1.0])),
+            "@cylindre" | "@cylinder" => Some(Self::cylinder(0.5, 1.0, 48, [0.8, 0.8, 0.8, 1.0])),
+            "@cone" => Some(Self::cone()),
+            "@planete_bleue" => Some(super::planet::planet(name, true)),
+            "@planete_grise" => Some(super::planet::planet(name, false)),
             _ => furniture::furniture(name).or_else(|| wildlife(name)),
         }
+    }
+
+    /// Cône de 1 m de haut et de diamètre, centré sur l'origine, pointe en haut.
+    fn cone() -> Self {
+        let mut mesh = MeshData::empty("cone", 0);
+        mesh.add_cone(Vec3::NEG_Y * 0.5, 0.5, 0.0, 1.0, 48);
+        Self::single("@cone", mesh.vertices, mesh.indices, [0.8, 0.8, 0.8, 1.0])
     }
 
     /// Cylindre vertical fermé, centré sur l'origine.
@@ -93,8 +106,23 @@ impl ModelData {
         let mut trunk = MeshData::empty("tronc", 0);
         trunk.add_cone(Vec3::ZERO, 0.28, 0.18, 2.2, 10);
         let mut leaves = MeshData::empty("feuillage", 1);
-        for (y, r, h) in [(1.4, 2.2, 3.0), (3.2, 1.7, 2.8), (4.9, 1.15, 3.0)] {
+        let cones = [(1.4f32, 2.2f32, 3.0f32), (3.2, 1.7, 2.8), (4.9, 1.15, 3.0)];
+        for (y, r, h) in cones {
             leaves.add_cone(Vec3::new(0.0, y, 0.0), r, 0.0, h, 14);
+        }
+        // Le reste du bois est caché par le feuillage : on ne le voit que sur un arbre brûlé.
+        let top = Vec3::new(0.0, 7.5, 0.0);
+        super::wildlife::stem(&mut trunk, Vec3::new(0.0, 2.1, 0.0), top, 0.18, 0.02, 6);
+        for i in 0..16u8 {
+            let y = 1.9 + 0.32 * f32::from(i);
+            let wide = (cones.iter())
+                .filter(|(base, _, h)| (*base..base + h).contains(&y))
+                .map(|(base, r, h)| r * (1.0 - (y - base) / h))
+                .fold(0.0, f32::max);
+            let (s, c) = (f32::from(i) * 2.4).sin_cos();
+            let from = Vec3::new(0.0, y, 0.0);
+            let to = from + Vec3::new(c, 0.08, s) * wide * 0.8;
+            super::wildlife::stem(&mut trunk, from, to, 0.045, 0.012, 3);
         }
         Self::two_materials("@sapin", trunk, leaves, [0.10, 0.32, 0.12, 1.0])
     }
@@ -179,6 +207,7 @@ impl ModelData {
             }],
             images: Vec::new(),
             skeleton: super::Skeleton::default(),
+            notes: Vec::new(),
         }
     }
 
@@ -202,6 +231,7 @@ impl ModelData {
             ],
             images: Vec::new(),
             skeleton: super::Skeleton::default(),
+            notes: Vec::new(),
         }
     }
 }
@@ -268,6 +298,7 @@ impl MeshData {
             material,
             skin: Vec::new(),
             morph_targets: Vec::new(),
+            detail: Vec::new(),
         }
     }
 
@@ -389,6 +420,13 @@ mod tests {
         for name in BUILTIN_MODELS {
             let model = ModelData::builtin(name).unwrap();
             assert!(model.triangle_count() > 0, "{name}");
+        }
+        for (word, name) in [("@plane", "@plan"), ("@cylinder", "@cylindre")] {
+            let model = ModelData::builtin(word).unwrap();
+            assert_eq!(
+                model.triangle_count(),
+                ModelData::builtin(name).unwrap().triangle_count()
+            );
         }
         assert!(ModelData::builtin("@licorne").is_none());
         let (lo, hi) = ModelData::pine_tree().bounds().unwrap();

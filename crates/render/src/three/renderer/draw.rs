@@ -4,6 +4,17 @@ use super::*;
 use crate::three::lamp::lueur_rows;
 use crate::three::lueur::LueurLamp;
 
+/// Écart maximal entre un modèle simplifié affiché et le modèle complet que voient les rayons,
+/// en part de la distance à la caméra.
+fn lod_gap(settings: &PostSettings, focal: f32) -> f32 {
+    let c = &settings.culling;
+    if c.enabled {
+        c.lod_error_px / focal
+    } else {
+        0.0
+    }
+}
+
 impl Renderer3d {
     /// Dessine `frame`, volumes de fumée déjà simulés (voir [`Self::draw`]).
     pub(super) fn draw_frame(
@@ -92,6 +103,24 @@ impl Renderer3d {
         if rt_light {
             settings.msaa = 1;
         }
+        // Phase 151 : l'image précédente dit si les rayons connaissent toute la scène.
+        let covered = rt_light
+            && settings.ray_tracing.path_skip_covered
+            && frame.continuous
+            && self.path_covers
+            && self.only_known_surfaces(frame);
+        if covered {
+            settings.lueur.enabled = false;
+            settings.gi.enabled = false;
+            settings.reflections.enabled = false;
+            settings.shadows.enabled = false;
+            settings.contact_shadows.enabled = false;
+            settings.ssao.enabled = false;
+            settings.ssr.enabled = false;
+            settings.ray_tracing.shadows = false;
+            settings.ray_tracing.reflections = false;
+            settings.ray_tracing.ao = false;
+        }
         settings.msaa = self.post.msaa_for(settings.msaa);
         let msaa = settings.msaa;
         let out_size = (target_size.0.max(1), target_size.1.max(1));
@@ -118,6 +147,7 @@ impl Renderer3d {
                 bloom_levels: settings.bloom.levels,
                 half_res: settings.half_res_effects,
                 motion: rt_light
+                    || (settings.ray_tracing.wants_hybrid() && self.rt.is_some())
                     || settings.anti_aliasing == AntiAliasing::Taa
                     || settings.motion_blur.enabled,
             },
@@ -125,7 +155,9 @@ impl Renderer3d {
         // Tout ce qui précède est du chargement ; la suite ne doit plus rien compiler.
         let first = self.prepared_msaa.is_none();
         if frame.continuous {
-            self.prepare_pipelines(gpu, &settings);
+            // La première image d'abord ; les pipelines qu'elle n'a pas demandés ensuite.
+            self.start_background();
+            self.plan_pipelines(gpu, &settings);
         }
         self.ensure_samples(&gpu.device, msaa);
         self.loading_frame = first || !frame.continuous;
@@ -207,9 +239,21 @@ impl Renderer3d {
                 PbrVariant {
                     samples: msaa,
                     layers_and_style: true,
+                    detail: false,
                 },
             );
+            if self.detail_used {
+                self.ensure_pbr(
+                    &gpu.device,
+                    PbrVariant {
+                        samples: msaa,
+                        layers_and_style: true,
+                        detail: true,
+                    },
+                );
+            }
         }
+        self.ensure_detail(&gpu.device, msaa);
         // Phase 93 : en pause, l'occlusion reste active pour les captures isolées.
         if frame.continuous {
             self.occlusion_pause = self.occlusion_pause.saturating_sub(1);
@@ -309,7 +353,7 @@ impl Renderer3d {
         }
         // Phase 104 : ray tracing complet (réglage `ray_tracing`, préréglages haut / ultra).
         let rts = settings.ray_tracing;
-        let rt_shadows = (frame.ray_traced_shadows || rts.wants_shadows())
+        let rt_shadows = ((frame.ray_traced_shadows && !covered) || rts.wants_shadows())
             && (sun_shadows || !plan.point_passes.is_empty());
         let rt_path = rts.wants_path_tracing() && !empty && self.rt.is_some();
         let rt_light = rt_light && !empty;
@@ -390,6 +434,10 @@ impl Renderer3d {
                     samples as f32,
                     self.post.frame_index() as f32,
                     f32::from(u8::from(animated)),
+                    lod_gap(&settings, focal),
+                    0.0,
+                    0.0,
+                    0.0,
                 ]),
             );
         }
@@ -495,7 +543,7 @@ impl Renderer3d {
                 1.0 / self.sun_shadows.size as f32,
                 frame.sky.map_or(0.0, |s| s.snow_cover),
                 frame.time,
-                0.0,
+                self.sun_cascades.saturating_sub(1) as f32,
             ],
         };
         let capture_view = |view_proj: Mat4, position: Vec3| SceneUniform {
@@ -590,9 +638,14 @@ impl Renderer3d {
             self.nature
                 .prepare(gpu, sky, &frame.camera, aspect, frame.grass);
         }
+        self.timer.mark(encoder, "Maille et nature (préparation)");
+        // Phase 106 : sans image précédente, le ciel est calculé en entier.
+        let vault = settings.sky.enabled && frame.continuous && frame.sky.is_some();
         match (&frame.sky, frame.clouds) {
             (Some(sky), Some(clouds)) if sky.living => {
-                if self.clouds.wake(gpu, self.nature.shared().0, msaa) {
+                // La Voûte a ses propres pipelines (phase 106).
+                let samples = (!vault).then_some(msaa);
+                if self.clouds.wake(gpu, self.nature.shared().0, samples) {
                     self.rebuild_groups(&gpu.device);
                 }
                 // Une capture isolée n'a pas d'images voisines pour lisser le grain.
@@ -607,6 +660,41 @@ impl Renderer3d {
             }
             _ => self.clouds.rest(gpu),
         }
+        self.timer.mark(encoder, "ombre des nuages");
+        match &frame.sky {
+            Some(sky) if vault => {
+                let living = frame.clouds.filter(|_| sky.living);
+                self.vault.wake(&gpu.device, living.is_some(), msaa);
+                if living.is_some() {
+                    let layouts = [self.nature.shared().0, self.clouds.shared().0];
+                    self.vault.wake_over(&gpu.device, layouts);
+                }
+                self.vault.prepare(
+                    gpu,
+                    encoder,
+                    SkyGroups {
+                        nature: self.nature.shared().1,
+                        clouds: self.clouds.shared().1,
+                    },
+                    &VaultInput {
+                        sky,
+                        clouds: living,
+                        camera: &frame.camera,
+                        origin: frame.origin,
+                        size,
+                        settings: settings.sky,
+                        view: frame.stereo.map_or(self.split.0, |s| usize::from(s.second)),
+                        mirror: LiquidRenderer::mirrors_sky(
+                            main_view_proj,
+                            frame.camera.position,
+                            frame.water,
+                        ),
+                    },
+                );
+                self.timer.mark(encoder, "nuages (Voûte)");
+            }
+            _ => self.vault.rest(),
+        }
         self.shadow_passes(encoder, &culled, &plan, crowd_shadows);
         self.sun_tint_passes(encoder, &culled, &plan);
         self.timer.mark(encoder, "ombres");
@@ -620,6 +708,17 @@ impl Renderer3d {
         }
         cpu.mark("ombres et sondes (enregistrement)");
 
+        // Phase 121 : reflets tracés des vitres, que seul le verre à ombres par rayons sait lire.
+        let mirrors = tlas_built
+            && rt_shadows
+            && rt_hybrid
+            && rts.reflections
+            && !rt_light
+            && !rt_path
+            && culled.main.iter().any(|g| self.shows_through(g));
+        if let Some(rt) = self.rt.as_mut() {
+            rt.glass.prepare(gpu, mirrors.then_some(size));
+        }
         let rt_group = if rt_shadows && tlas_built {
             self.rt_scene_group(gpu)
         } else {
@@ -634,7 +733,7 @@ impl Renderer3d {
             foliage,
             frame.continuous,
         );
-        let has_glass = culled.main.iter().any(|g| g.transparent);
+        let has_glass = culled.main.iter().any(|g| self.shows_through(g));
         let has_liquid = !frame.water.is_empty() || !frame.tanks.is_empty();
         if has_liquid {
             if frame.sky.is_none() {
@@ -649,7 +748,13 @@ impl Renderer3d {
                 .get_or_insert_with(|| {
                     LiquidRenderer::new(gpu, self.nature.shared().0, self.clouds.shared().0)
                 })
-                .prepare(gpu, msaa, size, (frame.water, frame.tanks), has_glass);
+                .prepare(
+                    gpu,
+                    (msaa, size),
+                    frame.camera.position,
+                    (frame.water, frame.tanks),
+                    has_glass,
+                );
         }
         self.effects.set_far_update(settings.budget.far_update_m);
         self.effects.prepare(
@@ -680,7 +785,9 @@ impl Renderer3d {
             self.timer.mark(encoder, "pré-passe et occlusion (Hi-Z)");
         }
         let rt_frame = RtFrame {
+            lod_gap: lod_gap(&settings, focal),
             view_proj: jitter_ndc * proj * view,
+            steady_view_proj: proj * view,
             camera: frame.camera.position,
             sun_dir: light.direction,
             sun_color: light.color * light.intensity.max(0.0),
@@ -705,6 +812,12 @@ impl Renderer3d {
             self.reference_error = Some(e);
         }
         let rt_light = rt_light && tlas_built && self.reference_error.is_none();
+        self.path_covers = rt_light
+            && self
+                .rt
+                .as_ref()
+                .and_then(|rt| rt.reference.as_ref())
+                .is_some_and(|r| r.stats.skipped == 0 && r.stats.simplified == 0);
         if rt_light {
             // Le verre est dessiné par les rayons, réfraction comprise.
             gpu.queue.write_buffer(
@@ -726,7 +839,7 @@ impl Renderer3d {
             frame,
             (&culled.main, culled.occlusion.as_ref()),
             order.is_empty(),
-            (msaa, late || has_liquid),
+            (msaa, late || has_liquid, settings.culling.depth_first),
             rt_group.as_ref(),
         );
         self.timer.mark(encoder, "scène (opaques, ciel, foules)");
@@ -742,7 +855,7 @@ impl Renderer3d {
                     focal,
                     tolerance: settings.culling.lod_error_px,
                 },
-                frame.continuous && (rt_light || taa || settings.motion_blur.enabled),
+                frame.continuous && (rt_light || rt_hybrid || taa || settings.motion_blur.enabled),
             ),
         );
         self.timer.mark(encoder, "vitesse des objets");
@@ -755,12 +868,15 @@ impl Renderer3d {
                 proj * view,
                 !frame.continuous,
             );
-            self.timer.mark(encoder, "éclairage par rayons (ultra)");
+            self.timer.mark(encoder, "éclairage ultra : écriture");
         }
         if has_liquid {
             if has_glass {
                 self.vitrail.ensure_samples(&gpu.device, 1);
                 self.post.copy_depth(&gpu.device, encoder);
+                if mirrors {
+                    self.trace_glass(gpu, encoder, &culled.main, &rt_frame, frame);
+                }
                 let view = (size, msaa, false);
                 self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
             }
@@ -772,6 +888,10 @@ impl Renderer3d {
         let depth_copied = late || (msaa > 1 && !self.maille.is_empty());
         if depth_copied {
             self.post.copy_depth(&gpu.device, encoder);
+        }
+        if mirrors && !has_liquid {
+            self.trace_glass(gpu, encoder, &culled.main, &rt_frame, frame);
+            self.timer.mark(encoder, "reflets des vitres");
         }
         // Phase 75 : le verre passe par Vitrail (transparence sans tri) entre les décals et
         // les particules.
@@ -801,6 +921,8 @@ impl Renderer3d {
                 self.draw_late(gpu, encoder, LatePart::Decals, msaa);
                 let view = (size, msaa, true);
                 self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
+                self.timer
+                    .mark(encoder, "décals, verre et fumée (éclairage)");
                 self.draw_late(gpu, encoder, LatePart::Rest, msaa);
             } else {
                 self.draw_late(gpu, encoder, LatePart::All, msaa);
@@ -831,9 +953,19 @@ impl Renderer3d {
             if let (Some((depth, _)), Some(targets)) =
                 (self.post.scene_views(), self.post.veil_targets())
             {
-                self.clouds
-                    .draw_over(gpu, encoder, self.nature.shared().1, (targets, depth));
-                self.nature.draw_post(gpu, encoder, targets, depth);
+                if self.vault.active() {
+                    let groups = SkyGroups {
+                        nature: self.nature.shared().1,
+                        clouds: self.clouds.shared().1,
+                    };
+                    self.vault
+                        .draw_over(gpu, encoder, groups, targets, (depth, size));
+                } else {
+                    self.clouds
+                        .draw_over(gpu, encoder, self.nature.shared().1, (targets, depth));
+                }
+                self.nature
+                    .draw_post(gpu, encoder, (targets, depth), self.cover.bindings());
             }
             self.timer.mark(encoder, "brouillard et pluie");
         }

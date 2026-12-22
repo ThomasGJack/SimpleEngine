@@ -611,6 +611,9 @@ pub struct Culling {
     /// Phase 93 : occlusion Hi-Z sur le GPU (objets cachés derrière les gros objets non
     /// dessinés par la caméra), si le GPU sait faire le calcul et le dessin indirect.
     pub occlusion: bool,
+    /// Profondeur des objets opaques dessinée d'abord : la lumière et les rayons d'ombre ne sont
+    /// calculés que pour les pixels qu'on voit. Même image.
+    pub depth_first: bool,
 }
 
 impl Default for Culling {
@@ -623,6 +626,7 @@ impl Default for Culling {
             shadow_lod_scale: 2.0,
             hlod_distance: 250.0,
             occlusion: true,
+            depth_first: true,
         }
     }
 }
@@ -683,6 +687,30 @@ impl Default for FrameBudget {
             target_ms: 16.7,
             min_render_scale: 0.5,
             far_update_m: 40.0,
+        }
+    }
+}
+
+/// Phase 106 — Voûte : ciel et nuages moins chers. L'air vient d'une table, et les nuages d'une
+/// image plus petite dont une part seulement est refaite à chaque fois ; le reste est repris de
+/// l'image précédente. Une image isolée (capture) garde toujours le calcul complet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct SkyVault {
+    /// Actif (sinon tout le ciel est calculé à chaque pixel et à chaque image, pour comparer).
+    pub enabled: bool,
+    /// Finesse des nuages : 1 = un point par pixel de l'écran, 2 = un pour quatre (1 à 4).
+    pub resolution: u32,
+    /// Images pour refaire tous les nuages : 1, 4 ou 16.
+    pub refresh: u32,
+}
+
+impl Default for SkyVault {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            resolution: 1,
+            refresh: 16,
         }
     }
 }
@@ -768,6 +796,27 @@ pub struct RayTracingSettings {
     /// complet par pixel et par image, débruité en temps réel. Les objets que les rayons ne
     /// connaissent pas (personnages animés, herbe, foules) gardent l'éclairage ordinaire.
     pub path_lighting: bool,
+    /// Avec `path_lighting`, ne calcule pas l'éclairage ordinaire (Lueur, cartes d'ombre, sonde
+    /// de reflets, reflets et occlusion hybrides) quand toute la scène est connue des rayons :
+    /// chacun de ses pixels serait remplacé. Dès qu'un personnage animé, de l'herbe ou une foule
+    /// apparaît, l'éclairage ordinaire revient pour eux.
+    pub path_skip_covered: bool,
+    /// Avec `path_lighting`, répartit les tirages de lumière entre les images successives et les
+    /// pixels voisins au lieu de les prendre au hasard : moins de grain pour le même calcul.
+    pub path_stratified: bool,
+    /// Avec `path_lighting`, ne calcule à chaque image que la lumière des pixels mal connus (ce
+    /// qui vient d'apparaître) et la moitié des autres à tour de rôle, un quart quand rien ne
+    /// bouge.
+    pub path_adaptive: bool,
+    /// Avec `path_lighting`, garde dans le monde la lumière qui repart des surfaces rugueuses :
+    /// un chemin s'arrête sur une case déjà connue au lieu de poursuivre ses rebonds.
+    pub path_cache: bool,
+    /// Avec `path_lighting`, un pixel encore bruité profite des points éclairants trouvés par ses
+    /// voisins et par les images précédentes, revérifiés depuis sa place.
+    pub path_reuse: bool,
+    /// Avec `path_lighting`, tire en priorité les lampes et objets lumineux qui éclairent le plus
+    /// l'endroit regardé : une ville peut avoir des milliers de lampes.
+    pub path_guided: bool,
     /// Mode « référence » : l'image entière est path tracée et s'affine tant que la caméra
     /// ne bouge pas (GPU avec lecture des sommets touchés). Très lourd : à garder pour les
     /// vérifications de lumière et les captures.
@@ -794,6 +843,12 @@ impl Default for RayTracingSettings {
             half_resolution: true,
             denoise: true,
             path_lighting: false,
+            path_skip_covered: true,
+            path_stratified: true,
+            path_adaptive: true,
+            path_cache: true,
+            path_reuse: false,
+            path_guided: true,
             path_tracing: false,
             path_bounces: 3,
             path_max_samples: 1024,
@@ -886,6 +941,8 @@ pub struct PostSettings {
     pub budget: FrameBudget,
     /// Travail du GPU réparti dans le temps (phase 97).
     pub cadence: Cadence,
+    /// Ciel et nuages repris d'une image à l'autre (phase 106).
+    pub sky: SkyVault,
     /// Milliers de lumières ombrées Myriade (phase 71).
     pub myriade: Myriade,
     /// Phase 96 : SSAO et reflets en espace écran calculés en demi-résolution (quatre fois
@@ -908,7 +965,7 @@ impl Default for PostSettings {
 }
 
 /// Noms des effets réglables un par un (clés JSON de [`PostSettings`]).
-pub const EFFECT_NAMES: [&str; 19] = [
+pub const EFFECT_NAMES: [&str; 20] = [
     "exposure",
     "bloom",
     "color_grading",
@@ -928,6 +985,7 @@ pub const EFFECT_NAMES: [&str; 19] = [
     "transparency",
     "ray_tracing",
     "myriade",
+    "sky",
 ];
 
 impl PostSettings {
@@ -966,11 +1024,18 @@ impl PostSettings {
             budget: FrameBudget::default(),
             color_matrix: no_filter(),
             cadence: Cadence::default(),
+            sky: SkyVault::default(),
             myriade: Myriade::default(),
             half_res_effects: true,
         };
         match quality {
             Quality::Low => Self {
+                // La carte la plus modeste : une couche quatre fois plus petite.
+                sky: SkyVault {
+                    resolution: 2,
+                    refresh: 4,
+                    ..base.sky
+                },
                 transparency: Transparency {
                     mode: TransparencyMode::Weighted,
                     ..base.transparency
@@ -1062,7 +1127,7 @@ impl PostSettings {
                     distance: 80.0,
                     filter: ShadowFilter::Pcss,
                     point_resolution: 512,
-                    point_faces_per_frame: 24,
+                    point_faces_per_frame: 6,
                     ..base.shadows
                 },
                 contact_shadows: ContactShadows {
@@ -1101,6 +1166,10 @@ impl PostSettings {
                 ..base
             },
             Quality::Ultra => Self {
+                sky: SkyVault {
+                    refresh: 4,
+                    ..base.sky
+                },
                 half_res_effects: false,
                 streaming: Streaming {
                     budget_mb: 6144,
@@ -1291,6 +1360,12 @@ impl PostSettings {
             .next_power_of_two();
         s.shadows.far_cascade_interval = s.shadows.far_cascade_interval.clamp(1, 8);
         s.shadows.point_faces_per_frame = s.shadows.point_faces_per_frame.min(24);
+        s.sky.resolution = s.sky.resolution.clamp(1, 4);
+        s.sky.refresh = match s.sky.refresh {
+            0 | 1 => 1,
+            2..=4 => 4,
+            _ => 16,
+        };
         s.contact_shadows.length = finite_or(s.contact_shadows.length, 0.5).clamp(0.05, 5.0);
         s.contact_shadows.intensity = finite_or(s.contact_shadows.intensity, 0.6).clamp(0.0, 1.0);
         s.gi.intensity = finite_or(s.gi.intensity, 1.0).clamp(0.0, 8.0);

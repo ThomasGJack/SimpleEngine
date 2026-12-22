@@ -18,7 +18,7 @@ pub struct Capturer {
     textures: SceneTextures,
     models: SceneModels,
     /// Phase 25 : rendu 2D éclairé (créé à la première scène 2D avancée).
-    lit2d: Option<(Renderer2d, Scene2d)>,
+    lit2d: Option<Box<(Renderer2d, Scene2d)>>,
     asset_root: std::path::PathBuf,
     filter: TextureFilter,
     /// Dernière synchronisation du streaming (réappliquée si le contexte GPU change).
@@ -27,6 +27,8 @@ pub struct Capturer {
     hud: crate::hud::Hud,
     /// Rendu de l'UI en jeu (écrans `.seui` ouverts), par-dessus la scène.
     ui: se_ui::UiRenderer,
+    /// Noms au-dessus des joueurs d'une partie en ligne.
+    names: Option<crate::name_tags::NameTags>,
 }
 
 impl Capturer {
@@ -42,6 +44,7 @@ impl Capturer {
             lit2d: None,
             hud: crate::hud::Hud::new(asset_root.clone()),
             ui: se_ui::UiRenderer::new(asset_root.clone()),
+            names: None,
             asset_root,
             filter,
             last_sync: None,
@@ -52,6 +55,11 @@ impl Capturer {
     /// VR).
     pub fn set_overlay(&mut self, overlay: Vec<view3d::OverlayModel>) {
         self.models.overlay = overlay;
+    }
+
+    /// Noms des joueurs à dessiner sous l'interface des prochaines captures.
+    pub fn set_names(&mut self, names: crate::name_tags::NameTags) {
+        self.names = Some(names);
     }
 
     /// Périphérique de rendu, une fois la première capture faite.
@@ -107,15 +115,27 @@ impl Capturer {
         let started = std::time::Instant::now();
         let mut image = None;
         if self.lost().is_none() {
-            image = Some(self.capture_once(engine, request));
+            image = Some(self.capture_once(engine, request, None));
         }
         let Some(reason) = self.lost() else {
             return image.unwrap_or_else(|| Err("capture impossible : pas de rendu".to_owned()));
         };
-        self.renderer = None;
+        let mut steps = crate::gpu_recovery::Steps::since(started);
+        // Le pilote reste chargé jusqu'à la réouverture, comme dans une fenêtre.
+        let mut driver = self
+            .renderer
+            .take()
+            .map(|(_, _, r)| r.gpu().instance.clone());
         crate::gpu_recovery::forget_in_world(&mut engine.world);
-        let image = self.capture_once(engine, request)?;
-        crate::gpu_recovery::record(&mut engine.world, started, reason);
+        steps.done("ancien rendu fermé");
+        let mut image = self.capture_once(engine, request, Some(&mut steps));
+        if driver.take().is_some() && self.renderer.is_none() {
+            // Pilote mis à jour : le relire du disque.
+            image = self.capture_once(engine, request, Some(&mut steps));
+        }
+        let image = image?;
+        steps.done("image");
+        crate::gpu_recovery::record(&mut engine.world, started, reason, steps);
         Ok(image)
     }
 
@@ -125,10 +145,12 @@ impl Capturer {
             .and_then(|(_, _, r)| r.gpu().health.lost())
     }
 
+    /// `steps` : étapes à chronométrer quand la capture suit une perte du GPU.
     fn capture_once(
         &mut self,
         engine: &mut Engine,
         request: &ScreenshotRequest,
+        steps: Option<&mut crate::gpu_recovery::Steps>,
     ) -> Result<Vec<u8>, String> {
         let size = (request.width, request.height);
         if self
@@ -161,6 +183,15 @@ impl Capturer {
                 .insert_resource(gpu_capabilities(renderer.gpu()));
         }
         let is_3d = view3d::has_3d(&mut engine.world);
+        if let Some(steps) = steps {
+            steps.done("carte graphique rouverte");
+            if is_3d {
+                renderer
+                    .renderer_3d()
+                    .map_err(|e| format!("capture impossible : {e}"))?;
+                steps.done("shaders 3D");
+            }
+        }
         // Phase 131 : vues des joueurs, sauf si l'appel impose son point de vue.
         let free_view = request.center.is_some() || request.view_height.is_some();
         let views = if is_3d || free_view {
@@ -186,7 +217,13 @@ impl Capturer {
             }
         }
         if (is_3d && request.eye.is_none() && !traced) || advanced || !views.is_empty() {
-            let sprites = interface_sprites(
+            let mut sprites = match &mut self.names {
+                Some(names) if is_3d => names
+                    .sprites(&mut **renderer, &screen, size)
+                    .map_err(|e| format!("noms des joueurs : {e:#}"))?,
+                _ => Vec::new(),
+            };
+            sprites.extend(interface_sprites(
                 &self.asset_root,
                 &mut self.hud,
                 &mut self.ui,
@@ -194,7 +231,7 @@ impl Capturer {
                 renderer,
                 &screen,
                 size,
-            )?;
+            )?);
             if !sprites.is_empty() {
                 renderer.set_overlay(screen, sprites);
             }
@@ -240,11 +277,12 @@ impl Capturer {
             return image.to_png().map_err(|e| e.to_string());
         }
         if advanced {
-            let (r2d, scene) = self.lit2d.get_or_insert_with(|| {
+            let lit2d = self.lit2d.get_or_insert_with(|| {
                 let mut r2d = Renderer2d::new(renderer.gpu(), renderer.format());
                 r2d.set_default_filter(self.filter);
-                (r2d, Scene2d::new(self.asset_root.clone()))
+                Box::new((r2d, Scene2d::new(self.asset_root.clone())))
             });
+            let (r2d, scene) = &mut **lit2d;
             r2d.color_matrix = crate::accessibility::color_matrix(&engine.world);
             let alpha = engine.alpha();
             let time = view2d::scene_time(engine);

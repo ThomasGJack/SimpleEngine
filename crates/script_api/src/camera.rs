@@ -24,6 +24,7 @@ const DEFAULT_SMOOTH: f32 = 0.15;
 #[serde(default, deny_unknown_fields)]
 pub struct Camera2d {
     /// Hauteur visible, en mètres (zoom).
+    #[serde(alias = "view_height")]
     pub height: f32,
 }
 
@@ -124,7 +125,7 @@ pub(crate) const FUNCTIONS: Functions = &[
 
 /// Entité caméra : la première `Camera3d` (celle que le rendu utilise), sinon la première
 /// `Camera2d`.
-fn camera_entity(world: &mut World) -> Option<(EntityId, Entity, bool)> {
+pub(crate) fn camera_entity(world: &mut World) -> Option<(EntityId, Entity, bool)> {
     let mut cameras = world
         .query_filtered::<(&EntityId, Entity, Option<&Camera3d>), bevy_ecs::query::Or<(
             bevy_ecs::query::With<Camera3d>,
@@ -137,7 +138,7 @@ fn camera_entity(world: &mut World) -> Option<(EntityId, Entity, bool)> {
 }
 
 /// Caméra du bon genre, créée si la scène n'en a pas.
-fn ensure(
+pub(crate) fn ensure(
     world: &mut World,
     registry: &ComponentRegistry,
     space: bool,

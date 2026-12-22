@@ -23,6 +23,7 @@ use std::process::Command;
 
 use crate::BuildError;
 use crate::android::{self, Abi, ApkContent, SigningKey};
+use crate::licences::write_licences;
 use crate::pak::{PakCompression, PakReport, write_pak, write_pak_with};
 use crate::platforms::{DistPlatform, finish_platform};
 use crate::private_paths::PrivatePaths;
@@ -383,6 +384,13 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
         &pak_path,
         &options.workspace,
     )?;
+    write_licences(&project_dir, &game_dir)?;
+    if platform == DistPlatform::MacOs
+        && let Some(contents) = executable.parent().and_then(Path::parent)
+    {
+        // Le paquet `.app` circule souvent sans son dossier.
+        write_licences(&project_dir, &contents.join("Resources"))?;
+    }
     // Phase 108 : le jeu en ligne rejoint son serveur, livré à côté.
     let (launch_file, server_dir) = match &project.multiplayer {
         Some(settings) => {
@@ -399,6 +407,9 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
         }
         None => (None, None),
     };
+    if let Some(dir) = &server_dir {
+        write_licences(&project_dir, dir)?;
+    }
     let steam_files = match project.steam {
         Some(steam) => write_steam_scripts(&project, steam, platform, &options.out)?,
         None => Vec::new(),
@@ -523,6 +534,7 @@ fn build_android(
         pak: &pak_path,
         pak_hash: &pak.hash,
         icon: &icon,
+        licences: &crate::licences_text(&project_dir(&options.project))?,
     };
     android::write_apk(&content, &key, &apk)?;
     // L'archive est dans l'APK.
@@ -609,11 +621,17 @@ pub fn run_pipeline(
             }
         }
     }
+    // Le serveur désigne les images par leur nom d'origine : le jeu les garde telles quelles.
+    let online = project.multiplayer.as_ref();
+    if let Some(settings) = online {
+        roots.extend(crate::multiplayer::served_assets(settings, assets_dir)?);
+    }
+    let same_names = moddable_assets || online.is_some();
     let options = se_assetpipe::PipelineOptions {
         roots,
         strip_unused: settings.strip_unused,
-        atlas: settings.atlas && !moddable_assets,
-        textures: if moddable_assets {
+        atlas: settings.atlas && !same_names,
+        textures: if same_names {
             Ok(TextureMode::Png)
         } else {
             TextureMode::parse(&settings.textures)
@@ -625,12 +643,16 @@ pub fn run_pipeline(
         target,
         linear_filter: project.filter == "linear",
         minify_json: settings.minify_json,
-        asset_compression: !moddable_assets,
+        asset_compression: !same_names,
     };
-    se_assetpipe::optimize(assets_dir, staging, &options).map_err(|e| BuildError::Pak {
-        path: staging.display().to_string(),
-        reason: format!("pipeline d'assets : {e}"),
-    })
+    let stale = se_patine::files::refresh_all(assets_dir);
+    let mut report =
+        se_assetpipe::optimize(assets_dir, staging, &options).map_err(|e| BuildError::Pak {
+            path: staging.display().to_string(),
+            reason: format!("pipeline d'assets : {e}"),
+        })?;
+    report.steps.extend(stale);
+    Ok(report)
 }
 
 /// Compile le runtime avec le profil `dist`, sans éditeur ni MCP (`--no-default-features`).

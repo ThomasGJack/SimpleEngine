@@ -79,14 +79,14 @@ pub(super) fn json_of(content: &[se_mcp::ToolContent]) -> Value {
 fn curve(ui: &mut Ui, points: &[Value]) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 120.0), Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 6.0, color::APP_BG);
+    painter.rect_filled(rect, 6.0, color::app_bg());
     if points.len() < 2 {
         painter.text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
             "la courbe apparaît pendant l'entraînement",
             egui::FontId::proportional(12.0),
-            color::MUTED,
+            color::muted(),
         );
         return;
     }
@@ -111,8 +111,11 @@ fn curve(ui: &mut Ui, points: &[Value]) {
         .iter()
         .map(|p| to_screen(get(p, "generation"), get(p, "success_rate")))
         .collect();
-    painter.add(egui::Shape::line(reward, Stroke::new(1.5, color::MUTED)));
-    painter.add(egui::Shape::line(success, Stroke::new(2.0, color::ACCENT)));
+    painter.add(egui::Shape::line(reward, Stroke::new(1.5, color::muted())));
+    painter.add(egui::Shape::line(
+        success,
+        Stroke::new(2.0, color::accent()),
+    ));
 }
 
 fn ghost_view(ui: &mut Ui, g: &Ghost) {
@@ -147,23 +150,23 @@ fn ghost_view(ui: &mut Ui, g: &Ghost) {
     }
     let line: Vec<Pos2> = g.path.iter().map(|p| to_screen(*p)).collect();
     let tint = if g.trained {
-        color::ACCENT
+        color::accent()
     } else {
-        color::MUTED
+        color::muted()
     };
     painter.add(egui::Shape::line(line, Stroke::new(2.0, tint)));
     for (i, goal) in g.goals.iter().enumerate() {
-        painter.circle_filled(to_screen(*goal), 6.0, color::OK);
+        painter.circle_filled(to_screen(*goal), 6.0, color::ok());
         painter.text(
             to_screen(*goal) + Vec2::new(8.0, -8.0),
             egui::Align2::LEFT_BOTTOM,
             format!("but {}", i + 1),
             egui::FontId::proportional(11.0),
-            color::OK,
+            color::ok(),
         );
     }
     for p in &g.players {
-        painter.circle_stroke(to_screen(*p), 4.0, Stroke::new(1.5, color::WARN));
+        painter.circle_stroke(to_screen(*p), 4.0, Stroke::new(1.5, color::warn()));
     }
     if let Some(start) = g.path.first() {
         painter.circle_filled(to_screen(*start), 4.0, tint);
@@ -174,7 +177,11 @@ fn ghost_view(ui: &mut Ui, g: &Ghost) {
         } else {
             "essai raté"
         })
-        .color(if g.success { color::OK } else { color::ERROR }),
+        .color(if g.success {
+            color::ok()
+        } else {
+            color::error()
+        }),
     );
 }
 
@@ -259,7 +266,7 @@ impl Viewer<'_> {
         if self.ui_state.brain.brains.is_empty() {
             ui.label(
                 RichText::new("Aucun cerveau (.sebrain) dans le projet : demandez-en un à l'IA (brain_create).")
-                    .color(color::MUTED),
+                    .color(color::muted()),
             );
             return;
         }
@@ -298,14 +305,14 @@ impl Viewer<'_> {
                 .iter()
                 .map(se_brain::Action::output_name)
                 .collect();
-            ui.label(RichText::new(format!("Sens : {}", senses.join(", "))).color(color::MUTED));
+            ui.label(RichText::new(format!("Sens : {}", senses.join(", "))).color(color::muted()));
             ui.label(
-                RichText::new(format!("Actions : {}", actions.join(", "))).color(color::MUTED),
+                RichText::new(format!("Actions : {}", actions.join(", "))).color(color::muted()),
             );
             if spec.training.is_none() {
                 ui.label(
                     RichText::new("Pas encore de terrain d'entraînement : demandez à l'IA de le régler (brain_set_reward).")
-                        .color(color::WARN),
+                        .color(color::warn()),
                 );
             }
         }
@@ -364,7 +371,7 @@ impl Viewer<'_> {
                 p["speedup"].as_f64().unwrap_or(0.0)
             ));
             if let Some(m) = p["message"].as_str().filter(|m| !m.is_empty()) {
-                ui.label(RichText::new(m).color(color::ERROR));
+                ui.label(RichText::new(m).color(color::error()));
             }
             curve(ui, p["curve"].as_array().map_or(&[], Vec::as_slice));
         }
@@ -393,7 +400,7 @@ impl Viewer<'_> {
             ghost_view(ui, g);
         }
         if !self.ui_state.brain.message.is_empty() {
-            ui.label(RichText::new(&self.ui_state.brain.message).color(color::WARN));
+            ui.label(RichText::new(&self.ui_state.brain.message).color(color::warn()));
         }
     }
 }

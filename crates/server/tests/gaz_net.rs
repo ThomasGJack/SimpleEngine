@@ -59,7 +59,7 @@ impl Table {
             .query::<(&Name, &Transform3d, Option<&Model3d>, Option<&SmokeFire>)>();
         query
             .iter(&self.seen)
-            .map(|(n, t, m, f)| (n.0.clone(), *t, m.is_some(), f.is_some()))
+            .map(|(n, t, m, f)| (n.0.clone(), *t, m.is_some(), f.is_some_and(|f| f.enabled)))
             .collect()
     }
 }
@@ -113,9 +113,12 @@ fn what_the_ai_creates_while_playing_is_seen_by_the_players() {
         "fire_create",
         json!({ "name": "foyer", "text": "feu de camp", "position": [0, 0, 8] }),
     );
+    table.tool(
+        "fire_create",
+        json!({ "name": "grenade", "text": "grosse explosion", "position": [-15, 0, 0] }),
+    );
     table.play(20);
     let seen = table.visible();
-    println!("{seen:#?}");
     let balloon = seen.iter().find(|v| v.0 == "ballon").unwrap();
     assert!(balloon.2 && balloon.1.translation.y > 1.1, "{balloon:?}");
     // Le corps du vérin et sa tige.
@@ -124,12 +127,19 @@ fn what_the_ai_creates_while_playing_is_seen_by_the_players() {
         2
     );
     assert!(seen.iter().any(|v| v.0 == "boum" && v.3));
+    assert!(seen.iter().any(|v| v.0 == "grenade" && v.3));
     assert!(seen.iter().any(|v| v.0 == "foyer" && v.3));
 
     // Une explosion finie ne se rejoue pas chez un joueur qui arrive ; un feu, si.
     table.play(620);
     let seen = table.visible();
-    assert!(!seen.iter().any(|v| v.0 == "boum" && v.3));
+    assert!(
+        !seen
+            .iter()
+            .any(|v| (v.0 == "boum" || v.0 == "grenade") && v.3)
+    );
     assert!(seen.iter().any(|v| v.0 == "foyer" && v.3));
+    // La charge a disparu du monde : une longue partie n'accumule pas d'objets invisibles.
+    assert!(!seen.iter().any(|v| v.0 == "boum"), "{seen:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }

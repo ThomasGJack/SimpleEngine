@@ -6,6 +6,9 @@ tmp="$(mktemp -d)"
 git clone https://github.com/ThomasGJack/SimpleEngine.wiki.git "$tmp"
 rm -f "$tmp"/*.md
 cp docs/wiki/*.md "$tmp/"
+# Les images des pages : https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/…
+rm -rf "$tmp/images"
+cp -r docs/wiki/images "$tmp/"
 cd "$tmp"
 git add -A
 if git diff --cached --quiet; then

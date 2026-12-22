@@ -28,7 +28,7 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "stop",
-            description: "Arrête la simulation et restaure la scène d'avant Play/run (IDs compris), comme le bouton Stop de l'éditeur.",
+            description: "Arrête la simulation et restaure la scène d'avant Play/run (IDs compris), comme le bouton Arrêter de l'éditeur.",
             schema: object(json!({})),
             permission: Permission::Run,
         },
@@ -169,10 +169,11 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "tutorial_start",
-            description: "Commence le tutoriel interactif de l'éditeur (premier objet, premier script, premier build) dans un nouveau projet. `folder` : dossier absolu qui contiendra le projet (défaut Documents/SimpleEngine) ; `resume` = true : reprend celui qui n'est pas terminé. Refusé si la scène ouverte a des modifications non enregistrées, sauf `discard` = true. Renvoie l'étape à faire ; les étapes avancent seules quand l'action est faite, à la souris ou par les outils.",
+            description: "Commence le tutoriel interactif de l'éditeur (premier objet, premier script, premier build) dans un nouveau projet. `folder` : dossier absolu qui contiendra le projet (défaut Documents/SimpleEngine) ; `resume` = true : reprend celui qui n'est pas terminé. `guide` : un parcours court à la place (premier-jeu-2d, monde-3d, jeu-de-voiture, jeu-en-ligne, creer-avec-une-ia ; tutorial_status sans tutoriel les décrit). Refusé si la scène ouverte a des modifications non enregistrées, sauf `discard` = true. Renvoie l'étape à faire ; les étapes avancent seules quand l'action est faite, à la souris ou par les outils.",
             schema: object(json!({
                 "folder": { "type": "string" },
                 "resume": { "type": "boolean" },
+                "guide": { "type": "string", "enum": crate::guides::paths::GUIDES.iter().map(|g| g.id).collect::<Vec<_>>() },
                 "discard": { "type": "boolean" }
             })),
             permission: Permission::Scenes,
@@ -196,8 +197,23 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             permission: Permission::Scenes,
         },
         ToolDef {
+            name: "search_help",
+            description: "Cherche dans l'aide de l'éditeur, avec des mots simples (« éclairer », « jouer à plusieurs »). Renvoie des explications courtes à donner à un débutant, et la page du wiki. Sans `query` : tous les articles.",
+            schema: object(json!({ "query": { "type": "string" } })),
+            permission: Permission::Read,
+        },
+        ToolDef {
+            name: "make_multiplayer",
+            description: "Passe un jeu solo en ligne, à partir de la scène ouverte : crée la scène du serveur (décor sans héros, caméra ni scripts), les réglages du serveur, des règles Luau à compléter (score, objets à ramasser, retour au départ après une chute) et la section [multiplayer] du projet. Taille, vitesse et saut des joueurs viennent du héros. Le jeu solo ne change pas ; annulable d'un seul coup. `hero` : nom du personnage (défaut : trouvé). `keep_solo` : le jeu compilé s'ouvre en solo et rejoint le serveur par un bouton d'écran d'action « online ». Ensuite : play_multiplayer.",
+            schema: object(json!({
+                "hero": { "type": "string" },
+                "keep_solo": { "type": "boolean" },
+            })),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
             name: "play_multiplayer",
-            description: "Essaie un jeu en ligne sur cet ordinateur : enregistre la scène, lance le serveur du projet (127.0.0.1 seulement) et ouvre `players` fenêtres de jeu (1 à 4, défaut 2). Les messages du serveur et des joueurs arrivent dans la console de l'éditeur. Le projet doit avoir une section [multiplayer] (modèle arene-multijoueur).",
+            description: "Essaie un jeu en ligne sur cet ordinateur : enregistre la scène, lance le serveur du projet (127.0.0.1 seulement) et ouvre `players` fenêtres de jeu (1 à 4, défaut 2). Les messages du serveur et des joueurs arrivent dans la console de l'éditeur. Un jeu solo se prépare d'abord avec make_multiplayer.",
             schema: object(json!({ "players": { "type": "integer", "minimum": 1, "maximum": 4 } })),
             permission: Permission::Run,
         },
@@ -472,14 +488,25 @@ fn flag(args: &Map<String, Value>, key: &str) -> bool {
 }
 
 /// Dossier `folder` (absolu), ou le dossier de projets par défaut.
-fn folder(args: &Map<String, Value>) -> Result<PathBuf, String> {
+fn folder(args: &Map<String, Value>, default: &Path) -> Result<PathBuf, String> {
     match text(args, "folder")? {
-        None => Ok(se_starter::default_projects_dir()),
+        None => Ok(default.to_path_buf()),
         Some(f) if Path::new(f).is_absolute() => Ok(PathBuf::from(f)),
         Some(f) => Err(format!(
             "« folder » doit être un chemin absolu ; reçu « {f} », dossier par défaut : {}",
-            se_starter::default_projects_dir().display()
+            default.display()
         )),
+    }
+}
+
+/// Outils qui font avancer le jeu le temps d'une mesure ou d'un enregistrement.
+fn plays_to_measure(request: &McpRequest) -> bool {
+    match request.tool.as_str() {
+        "audio_record" | "brain_record_demo" | "check_flashes" => true,
+        "perf_baseline" | "perf_check" | "replay_record" | "session_record" => {
+            request.args.get("ticks").is_some_and(|t| !t.is_null())
+        }
+        _ => false,
     }
 }
 
@@ -886,7 +913,7 @@ impl EditorState {
             "create_project" => {
                 let name = required(args, "name")?.to_owned();
                 let template = text(args, "template")?.unwrap_or(se_starter::TEMPLATES[0].id);
-                let parent = folder(args)?;
+                let parent = folder(args, &self.projects_dir)?;
                 self.check_saved(args)?;
                 self.create_project(&name, &parent, template)?;
                 Ok(self.project_json().to_string())
@@ -917,7 +944,7 @@ impl EditorState {
             }
             "open_example" => {
                 let id = required(args, "id")?.to_owned();
-                let parent = folder(args)?;
+                let parent = folder(args, &self.projects_dir)?;
                 self.check_saved(args)?;
                 self.open_example(&id, &parent)?;
                 Ok(self.project_json().to_string())
@@ -942,13 +969,18 @@ impl EditorState {
                     .ok_or_else(|| "script impossible à créer : voir read_console".to_owned())
             }
             "tutorial_start" => {
-                let parent = folder(args)?;
+                let parent = folder(args, &self.projects_dir)?;
                 self.check_saved(args)?;
-                self.start_tutorial(&parent, flag(args, "resume"))?;
+                match text(args, "guide")?.map(str::to_owned) {
+                    Some(guide) => self.start_guide(&guide, &parent)?,
+                    None => self.start_tutorial(&parent, flag(args, "resume"))?,
+                }
                 Ok(self.tutorial_status().to_string())
             }
             "tutorial_status" => Ok(self.tutorial_status().to_string()),
-            "tutorial_skip" | "tutorial_stop" if self.tutorial.is_none() => {
+            "tutorial_skip" | "tutorial_stop"
+                if self.tutorial.is_none() && self.guide.is_none() =>
+            {
                 Err("aucun tutoriel en cours : tutorial_start pour commencer".to_owned())
             }
             "tutorial_skip" => {
@@ -958,6 +990,29 @@ impl EditorState {
             "tutorial_stop" => {
                 self.stop_tutorial();
                 Ok("tutoriel quitté, avancement gardé".to_owned())
+            }
+            "search_help" => {
+                use crate::guides::help;
+                let found = help::search(text(args, "query")?.unwrap_or_default());
+                if found.is_empty() {
+                    return Err("aucun article ; sans `query`, search_help les liste tous".into());
+                }
+                let found: Vec<Value> = found
+                    .into_iter()
+                    .map(|a| {
+                        json!({
+                            "title": a.title,
+                            "text": a.text,
+                            "page": a.page.map(|p| format!("{}{p}", help::WIKI)),
+                        })
+                    })
+                    .collect();
+                Ok(json!(found).to_string())
+            }
+            "make_multiplayer" => {
+                let hero = args.get("hero").and_then(Value::as_str);
+                let keep_solo = args.get("keep_solo").and_then(Value::as_bool) == Some(true);
+                self.make_multiplayer(hero, keep_solo)
             }
             "play_multiplayer" => {
                 let players = args
@@ -1079,6 +1134,15 @@ impl EditorState {
         ) {
             self.remember_scene();
         }
+        if self.mode() == PlayMode::Edit && plays_to_measure(&request) {
+            // Une mesure fait avancer le jeu : la scène éditée revient juste après.
+            self.remember_scene();
+            if let Some(request) = self.handle_editor_tool(request) {
+                self.dispatch_tool(request);
+            }
+            self.stop();
+            return None;
+        }
         if self.mode() != PlayMode::Edit {
             match request.tool.as_str() {
                 // Comme dans l'interface : changer de scène arrête d'abord la partie, sinon
@@ -1099,10 +1163,22 @@ impl EditorState {
             }
         } else if request.tool == "save_scene" && self.is_open_scene(&request.args) {
             // Comme Ctrl+S : la scène ouverte s'enregistre à sa place, sans confirmation.
+            let first_time = !self.scene_path.as_ref().is_some_and(|p| p.is_file());
             self.save_scene();
             let result = match &self.scene_path {
                 Some(path) if !self.has_unsaved_changes() => {
-                    Ok(format!("scène enregistrée dans « {} »", path.display()))
+                    let mut text = format!("scène enregistrée dans « {} »", path.display());
+                    // Sans cela, le jeu exporté s'ouvre sur la scène du modèle.
+                    if let Some(project) = self.project.as_ref().filter(|_| first_time)
+                        && project.start_scene() != *path
+                    {
+                        text.push_str(&format!(
+                            ". Le jeu démarre sur « {} » : set_start_scene pour qu'il démarre \
+                             sur celle-ci",
+                            project.settings.start_scene
+                        ));
+                    }
+                    Ok(text)
                 }
                 _ => Err("scène non enregistrée : voir read_console".to_owned()),
             };
@@ -1123,6 +1199,8 @@ impl EditorState {
         else {
             return Some(request);
         };
+        let mut request = request;
+        let understood = se_mcp::understand(&mut self.engine.world, def.name, &mut request.args);
         let ignored = se_mcp::unknown_args(def.name, &def.schema, &request.args);
         let McpRequest {
             client,
@@ -1138,7 +1216,7 @@ impl EditorState {
                 .push(&client, &tool, Value::Object(args), started);
             return None;
         }
-        let result = self.editor_tool(&tool, &args);
+        let result = understood.and_then(|()| self.editor_tool(&tool, &args));
         let result = match (result, ignored) {
             (Ok(text), Some(ignored)) => Ok(format!("{text}\n{ignored}")),
             (Err(text), Some(ignored)) => Err(format!("{text}. {ignored}")),
@@ -1189,7 +1267,7 @@ mod tests {
         };
         let parts = run(
             json!({ "project": "plateforme-2d", "empty_scene": true, "steps": [
-            { "click": "+ Entité" },
+            { "click": "Ajouter" },
             { "expect": { "entities": 1, "selected": "carré" } },
             { "key": "Ctrl+Z" },
             { "expect": { "entities": 1 } }

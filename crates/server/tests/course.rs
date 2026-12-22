@@ -61,10 +61,29 @@ fn cars(server: &mut GameServer) -> Vec<(RaceCar, RaceProgress)> {
 
 #[test]
 fn four_players_race_against_four_ai() {
-    let root = std::env::temp_dir().join(format!("se_course_{}", std::process::id()));
+    play("fais-moi un jeu de course avec 8 voitures sur une île", 8);
+}
+
+#[test]
+fn four_players_race_on_motorbikes() {
+    play("une course de 6 motos en montagne", 6);
+}
+
+#[test]
+fn four_players_race_on_boats() {
+    play("une course de 6 bateaux autour d'une île", 6);
+}
+
+/// Quatre joueurs et l'IA, `count` véhicules en tout.
+fn play(sentence: &str, count: usize) {
+    let root = std::env::temp_dir().join(format!(
+        "se_course_{count}_{:?}_{}",
+        std::thread::current().id(),
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&root);
     let assets = root.join("assets");
-    let brief = Brief::from_text("fais-moi un jeu de course avec 8 voitures sur une île");
+    let brief = Brief::from_text(sentence);
     let built = project::build_project(&brief).unwrap();
     write(&assets, &built.files);
     write(&assets, &built.scene.files);
@@ -123,7 +142,7 @@ fn four_players_race_against_four_ai() {
     });
     let list = cars(&mut server);
     assert!(moving, "{list:?}");
-    assert_eq!(list.len(), 8);
+    assert_eq!(list.len(), count);
     let mut names: Vec<&str> = list[..4].iter().map(|c| c.0.name.as_str()).collect();
     names.sort_unstable();
     assert_eq!(names, ["Ana", "Bob", "Chloé", "Dan"]);
@@ -131,7 +150,7 @@ fn four_players_race_against_four_ai() {
     for client in &mut clients {
         let state = client.race.state().unwrap().clone();
         assert!(state.hud.speed > 20, "{:?}", state.hud);
-        assert_eq!(state.hud.of, "/ 8");
+        assert_eq!(state.hud.of, format!("/ {count}"));
         // L'écran du jeu montre ce compteur, et ne l'efface pas.
         let errors = client::race_view::headless_ui(
             &mut client.engine.world,
@@ -150,9 +169,66 @@ fn four_players_race_against_four_ai() {
         // La route du joueur est celle du serveur : la prédiction ne dérape pas.
         let stats = client.vehicles.stats();
         assert!(stats.reconciliations > 50, "{stats:?}");
-        assert!(stats.max_correction < 2.5, "{stats:?}");
+        // Seul un replacement par le serveur déplace le véhicule d'un coup.
+        let slot = state.slot as usize;
+        let put = cars(&mut server)[slot].1.respawns > 0;
+        assert!(
+            put || stats.max_correction < 0.8,
+            "{sentence} {slot} {stats:?}"
+        );
+        // Chaque voiture affichée a son moteur, qui suit sa vitesse.
+        let mut audio = None;
+        for _ in 0..30 {
+            client.play_audio(&mut audio, Duration::from_millis(50));
+        }
+        let world = &mut client.engine.world;
+        let engines: Vec<_> = world
+            .query::<&se_audio::EngineDrive>()
+            .iter(world)
+            .map(|d| (d.running, d.rpm / d.design.idle_rpm))
+            .collect();
+        assert_eq!(engines.len(), count, "{engines:?}");
+        assert!(engines.iter().all(|e| e.0), "{engines:?}");
         let mut cars = client.engine.world.query::<&se_vehicle::Vehicle>();
-        assert_eq!(cars.iter(&client.engine.world).count(), 8);
+        assert_eq!(cars.iter(&client.engine.world).count(), count);
+        // Chacun voit les feux de toutes les voitures conduites ; un bateau n'en a pas.
+        let mut lights = client.engine.world.query::<&se_vehicle::VehicleLights>();
+        let lit = lights.iter(&client.engine.world).filter(|l| l.running);
+        let on_road = !sentence.contains("bateaux");
+        assert_eq!(lit.count(), if on_road { count } else { 0 }, "{sentence}");
+    }
+
+    // Le compteur et la liste des joueurs se lisent par `bind`, sans toucher à la scène.
+    for client in &mut clients {
+        let engine = &mut client.engine;
+        let mut read = |field: &str| {
+            let path = format!("Joueur local.PlayerHud.{field}");
+            client::game_ui::resolve_path(&mut engine.world, &engine.registry, &path).unwrap()
+        };
+        assert_eq!(read("player_count"), 4);
+        assert_eq!(
+            (read("driving"), read("in_vehicle")),
+            (true.into(), true.into())
+        );
+        let (rpm, red, max) = (read("rpm"), read("rpm_red"), read("rpm_max"));
+        let gear = read("gear").as_str().unwrap().to_owned();
+        if sentence.contains("bateaux") {
+            // Un bateau n'a ni compte-tours ni boîte de vitesses.
+            assert_eq!((&rpm, &max, gear.as_str()), (&0.into(), &0.into(), ""));
+        } else {
+            assert!(
+                rpm.as_u64() >= Some(700) && red.as_u64() < max.as_u64(),
+                "{rpm} {red} {max}"
+            );
+            assert!(!gear.is_empty());
+        }
+        assert!(read("speed").as_u64() > Some(20));
+    }
+    if let Ok(dir) = std::env::var("SE_INTERFACE_PNG") {
+        std::fs::create_dir_all(&dir).unwrap();
+        clients[1]
+            .screenshot(&Path::new(&dir).join("course_en_ligne.png"))
+            .unwrap();
     }
 
     // Un joueur part : l'IA reprend sa voiture et son nom.

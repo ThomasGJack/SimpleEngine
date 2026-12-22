@@ -25,6 +25,7 @@ mod brain_train;
 mod bridge;
 mod build;
 mod building;
+mod cabin;
 mod catalog;
 mod character;
 mod cine;
@@ -41,6 +42,7 @@ mod destruction;
 mod dispatch;
 mod editing;
 mod electric;
+mod engine_sound;
 mod environment;
 mod figure;
 mod fingers;
@@ -56,6 +58,7 @@ mod inputs;
 mod joints;
 mod journal;
 mod lights;
+pub mod link;
 mod liquid;
 mod living_sky;
 mod locale;
@@ -70,7 +73,9 @@ mod model_info;
 mod mods;
 mod nav;
 mod nav_levels;
+mod naval;
 mod pantin;
+mod patine;
 mod physics;
 mod pixel;
 mod platform;
@@ -85,6 +90,8 @@ mod replaced;
 mod script_events;
 mod senses;
 mod server;
+mod space;
+mod structure;
 mod talk;
 mod terrain;
 mod tools;
@@ -94,7 +101,9 @@ mod ui;
 mod ui_world;
 mod upgrade;
 mod vehicle;
+mod vehicle_damage;
 mod wind;
+mod wording;
 mod workshop;
 mod world;
 
@@ -106,6 +115,7 @@ pub use build::{
     BuildJobs, BuildRuntime, BuiltGame, build_running, last_build, last_build_output,
     start_android_build, start_build, start_web_build,
 };
+pub use building::show_buildings;
 pub use catalog::{AppTools, DOMAINS, Domain, all_tools, domain_coverage, tool_group};
 pub use components::{ENGINE_COMPONENTS, starting_value};
 pub use config::{
@@ -121,3 +131,4 @@ pub use server::{McpServer, TOKEN_PLACEHOLDER, client_config_hint, client_config
 pub use terrain::TerrainCache;
 pub use tools::{ToolDef, tool_defs};
 pub use upgrade::upgrade_command;
+pub use wording::understand;

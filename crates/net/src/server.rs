@@ -28,7 +28,9 @@ use std::net::{SocketAddr, UdpSocket};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use bevy_ecs::change_detection::Tick;
 use bevy_ecs::entity::Entity;
+use bevy_ecs::query::With;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use renet2::RenetServer;
@@ -50,12 +52,14 @@ use crate::bots::BotBrain;
 use crate::compress::PacketCodec;
 use crate::config::RespawnMode;
 use crate::delta::{self, DELTA_HEADER_BYTES, OWN_FINE_BYTES};
+use crate::environment::{EnvironmentWatch, environment_of};
 use crate::idhash::IdMap;
-use crate::interest::{InterestLayer, NetAudible, ViewPoint};
+use crate::interest::{AutoReach, InterestLayer, NetAudible, NetReach, ViewPoint, reach_cells};
 use crate::interpolation::NetPose;
 use crate::layer::{DEFAULT_LAYER, Layer};
 use crate::movement::{
-    MoveInput, NetId, Player, Replicated, apply_input, plane_of, player_color, walk_freely,
+    AlsoSees, MoveInput, NetId, Player, Replicated, apply_input, plane_of, player_color,
+    walk_freely,
 };
 use crate::priority::{NetImportance, default_importance, priority_gain_sq};
 use crate::protocol::{
@@ -65,7 +69,8 @@ use crate::protocol::{
     SNAPSHOT_HEADER_BYTES, SNAPSHOT_HEADER_BYTES_3D, ServerMessage, Snapshot, SnapshotEntity,
     connection_config, decode_json, encode_json, entry_size_for, quantize_angle, quantize_coord,
 };
-use crate::replication::ReplicationRegistry;
+use crate::replication::{ReplicationRegistry, Watched};
+use crate::tilt::{self, Tilt};
 use crate::walk::{ServerWalker, WalkMove, WalkState};
 use crate::{NetError, ServerConfig};
 
@@ -152,6 +157,17 @@ const REFRESH_TICKS: u32 = 40;
 /// `COMPONENT_CHECK_TICKS` (étalé selon l'identifiant) : une couleur changée arrive en
 /// 200 ms au plus, sans sérialiser 1000 entités à chaque tick.
 const COMPONENT_CHECK_TICKS: u32 = 4;
+/// Entités relues au moins par un même fil.
+const MIN_READS_PER_THREAD: usize = 32;
+/// Une entité vue au-delà des instantanés (objectif sur la carte, phare) envoie sa pose tous les
+/// tant de ticks pendant qu'elle bouge. Multiple de [`COMPONENT_CHECK_TICKS`].
+const FAR_POSE_TICKS: u32 = 5 * COMPONENT_CHECK_TICKS;
+/// Octets d'un objet dans une trame d'orientations, en moyenne.
+const TILT_BYTES: usize = 7;
+/// Frémissement d'un corps posé (m et degrés) : en dessous, il ne bouge pas. À 100 m du pivot,
+/// 0,005° font 9 mm, comme l'arrondi des instantanés.
+const QUIVER_METRES: f32 = 0.0002;
+const QUIVER_DEGREES: f32 = 0.005;
 /// Ticks sans déplacement avant qu'un avatar 3D passe « immobile » (200 ms à 20 Hz).
 pub const MOVING_HOLD_TICKS: u8 = 4;
 /// Surcoût estimé par paquet (UDP + IP + `netcode` + `renet2`), pour les mesures de débit.
@@ -172,7 +188,7 @@ const DECOR_REFRESH_TICKS: u32 = 200;
 const MAX_CAPTURE: usize = 200_000;
 
 /// Entité répliquée relevée à un tick : `(entité, NetId, Transform du plan, hauteur,
-/// avatar 3D ?, joueur ?, importance imposée, couche, portée sonore)`.
+/// avatar 3D ?, (joueur ?, connue partout ?), importance imposée, couche, portée sonore)`.
 type FoundEntity = (
     Entity,
     Option<NetId>,
@@ -182,7 +198,7 @@ type FoundEntity = (
     Option<f32>,
     u32,
     Option<f32>,
-    bool,
+    i32,
 );
 
 /// Jeton de session (hex, 128 bits), renvoyé par le client pour reprendre sa partie.
@@ -489,6 +505,9 @@ struct Tracked {
     /// Composants répliqués tels qu'envoyés la dernière fois, sans `Transform` (il voyage
     /// dans les instantanés), sauf la dernière pose d'arrêt des obstacles.
     components: SerializedComponents,
+    /// Dernière lecture de ces composants (tick de changement du monde), et si elle comprenait
+    /// la pose exacte.
+    read: Option<(Tick, bool)>,
     position: Vec2,
     rotation: f32,
     /// Hauteur (Y) d'une entité 3D, 0 en 2D.
@@ -501,12 +520,19 @@ struct Tracked {
     still_ticks: u8,
     /// A tourné pendant ce tick.
     turning: bool,
+    /// Pose 3D retenue pour juger l'arrêt : un corps posé frémit sans fin de quelques microns,
+    /// il doit quand même compter comme arrêté.
+    settled: Option<Transform3d>,
+    /// Dernière pose exacte choisie pour l'envoi.
+    posed: Option<Transform3d>,
+    /// Dernière rotation complète et taille, pour un objet 3D.
+    tilt: Option<(Vec3, Vec3)>,
+    /// Penche ou change de taille : ticks depuis le dernier changement. `None` : jamais.
+    tilting: Option<u8>,
     /// État quantifié absolu (comparaison pour le delta).
     key: StateKey,
     /// Cellule de la grille AOI.
     cell: Cell,
-    /// Étendue vue de partout (forêt, lac : phase 162) : connue quelle que soit la distance.
-    wide: bool,
     /// Couche (phase 34).
     layer: u32,
     /// Importance réseau (phase 35).
@@ -515,38 +541,11 @@ struct Tracked {
     idle_ticks: u32,
     /// Portée sonore (`NetAudible`, phase 100).
     audible: Option<f32>,
+    /// Cellules de plus d'où l'entité reste connue (`NetReach`).
+    reach: i32,
     /// Position qui décide de la zone d'intérêt : celle de l'ancêtre le plus haut pour un
     /// objet attaché (phase 110), pour qu'une voiture et ses roues entrent et sortent ensemble.
     anchor: Vec2,
-}
-
-/// La date n'est plus celle que chaque client a calculée depuis le dernier envoi (phase 162).
-fn date_departs(
-    last: Option<se_ecs::YearClock>,
-    now: Option<se_ecs::YearClock>,
-    elapsed: f32,
-) -> bool {
-    match (last, now) {
-        (None, None) => false,
-        (Some(last), Some(now)) => {
-            let passed = if last.seconds_per_day > 0.0 {
-                f64::from(elapsed / last.seconds_per_day)
-            } else {
-                0.0
-            };
-            last.seconds_per_day != now.seconds_per_day
-                || last.latitude != now.latitude
-                || (now.day - last.day - passed).abs() > 0.5
-        }
-        _ => true,
-    }
-}
-
-impl Tracked {
-    /// À garder pour un spectateur de la cellule `cell`.
-    fn near(&self, cell: Cell) -> bool {
-        self.wide || AoiGrid::cell_distance(self.cell, cell) <= LEAVE_RADIUS
-    }
 }
 
 /// Phase 110 : liens entre entités répliquées, recalculés à chaque tick. Vide (et sans coût)
@@ -558,6 +557,70 @@ struct NetLinks {
     /// Enfants dont le lien est déjà parti vers les clients : ils n'ont plus besoin
     /// d'instantanés tant que le client connaît leur parent.
     announced: Vec<(u32, u32)>,
+}
+
+/// Ce que les fils de réplication lisent d'une entité, à chaque tick et pour chaque spectateur
+/// qui la connaît : gardé court, à part des composants de [`Tracked`], pour tenir dans le cache
+/// du processeur (un million de lectures par tick avec mille joueurs).
+#[derive(Debug, Clone, Copy)]
+struct Seen {
+    entity: Entity,
+    position: Vec2,
+    rotation: f32,
+    height: f32,
+    fine: Vec3,
+    key: StateKey,
+    cell: Cell,
+    layer: u32,
+    importance: f32,
+    idle_ticks: u32,
+    audible: Option<f32>,
+    reach: i32,
+    flags: u8,
+}
+
+impl From<&Tracked> for Seen {
+    fn from(t: &Tracked) -> Self {
+        Self {
+            entity: t.entity,
+            position: t.position,
+            rotation: t.rotation,
+            height: t.height,
+            fine: t.fine,
+            key: t.key,
+            cell: t.cell,
+            layer: t.layer,
+            importance: t.importance,
+            idle_ticks: t.idle_ticks,
+            audible: t.audible,
+            reach: t.reach,
+            flags: t.flags,
+        }
+    }
+}
+
+/// Relecture des composants d'une entité.
+enum Reread {
+    /// Rien d'écrit depuis la dernière fois ; la pose exacte était-elle comprise ?
+    Same { posed: bool },
+    Read {
+        exact: bool,
+        /// Dernière pose exacte choisie pour l'envoi.
+        posed: Option<Transform3d>,
+        components: SerializedComponents,
+        /// Ce qui diffère du dernier envoi.
+        change: Option<ComponentChange>,
+    },
+}
+
+impl Seen {
+    /// Un spectateur de la cellule `cell`, qui regarde aussi autour de `second`, connaît-il
+    /// cette entité ? `radius` : cellules de la zone d'intérêt.
+    fn in_view(&self, cell: Cell, second: Option<Cell>, radius: i32) -> bool {
+        let radius = radius.saturating_add(self.reach);
+        let close = |to: Cell| AoiGrid::cell_distance(self.cell, to) <= radius;
+        close(cell) || second.is_some_and(close)
+    }
 }
 
 impl NetLinks {
@@ -655,6 +718,114 @@ impl HeldUpdate {
     }
 }
 
+/// Relit les composants répliqués d'une entité, si l'un d'eux a pu changer depuis le dernier envoi.
+fn reread(
+    world: &World,
+    registry: &ComponentRegistry,
+    replication: &ReplicationRegistry,
+    watched: &Watched<'_>,
+    tracked: &Tracked,
+    wide: bool,
+    far_away: bool,
+) -> Reread {
+    let first = tracked.components.is_empty();
+    let resting = tracked.still_ticks >= MOVING_HOLD_TICKS
+        && !tracked.turning
+        && tracked.tilting.is_none_or(|t| t >= MOVING_HOLD_TICKS);
+    let exact = resting || first || far_away;
+    // Un décor immobile n'est pas relu : mettre en JSON des milliers d'objets qui n'ont
+    // pas changé coûtait plus cher que tout le reste de ce passage.
+    if let Some((since, posed)) = tracked.read.filter(|_| !first)
+        && watched.untouched(world, tracked.entity, &tracked.components, since)
+    {
+        // Une pose écrite pendant le mouvement reste à envoyer à l'arrêt.
+        let posed = posed && watched.pose_untouched(world, tracked.entity, since);
+        if posed || !exact {
+            return Reread::Same { posed };
+        }
+    }
+    let mut current =
+        replication.serialize_watched(world, registry, watched, tracked.entity, false);
+    let mut posed = tracked.posed;
+    // Phase 115 : un obstacle arrêté envoie une fois sa pose exacte. Les instantanés
+    // l'arrondissent à 8 mm, assez pour que le client, prédit contre lui, bute un pas
+    // plus tôt ou plus tard que le serveur. Un obstacle qui perd sa collision (brisé)
+    // garde sa pose : l'annoncer retirée figerait l'objet chez les clients.
+    if ["Collider3d", "Collider"]
+        .iter()
+        .any(|name| current.contains_key(*name))
+        || has_pose(&tracked.components)
+        || tracked.tilting.is_some()
+        || tracked.reach > 0
+        || wide
+    {
+        // Un frémissement ne renvoie pas la pose.
+        let now = world.get::<Transform3d>(tracked.entity);
+        let quivers = matches!(
+            (&tracked.posed, now), (Some(old), Some(new)) if barely_moved(old, new)
+        );
+        for name in ["Transform3d", "Transform"] {
+            let pose = if exact && !(quivers && tracked.components.contains_key(name)) {
+                posed = now.copied();
+                registry.get(world, tracked.entity, name).ok().flatten()
+            } else {
+                tracked.components.get(name).cloned()
+            };
+            if let Some(pose) = pose {
+                current.insert(name.to_owned(), pose);
+            }
+        }
+    }
+    let change = (current != tracked.components)
+        .then(|| ComponentChange::between(&tracked.components, &current));
+    Reread::Read {
+        exact,
+        posed,
+        components: current,
+        change,
+    }
+}
+
+impl ComponentChange {
+    fn between(before: &SerializedComponents, current: &SerializedComponents) -> Self {
+        let mut change = Self::default();
+        for (k, v) in current {
+            let Some(old) = before.get(k) else {
+                change.full.insert(k.clone(), v.clone());
+                change.all.insert(k.clone(), v.clone());
+                continue;
+            };
+            if old == v {
+                continue;
+            }
+            change.all.insert(k.clone(), v.clone());
+            // Phase 100 : delta par champ quand il est sûr et plus court.
+            match crate::patch::merge_diff(old, v) {
+                Some(p) => {
+                    let (full_len, patch_len) = (json_len(v), json_len(&p));
+                    if patch_len < full_len {
+                        change.saved += full_len - patch_len;
+                        change.patch.insert(k.clone(), p);
+                    } else {
+                        change.full.insert(k.clone(), v.clone());
+                    }
+                }
+                None => {
+                    change.full.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        // Phase 31 : composant retiré (fin d'interaction, d'émote…) → `null`.
+        for k in before.keys() {
+            if !current.contains_key(k) {
+                change.full.insert(k.clone(), serde_json::Value::Null);
+                change.all.insert(k.clone(), serde_json::Value::Null);
+            }
+        }
+        change
+    }
+}
+
 /// Composants modifiés d'une entité à ce tick (phase 100 : entiers ou en correctifs).
 #[derive(Debug, Default)]
 struct ComponentChange {
@@ -702,6 +873,8 @@ struct Viewer {
     known: IdMap<Known>,
     /// Cellule au tick précédent (`None` : zone d'intérêt à recalculer entièrement).
     cell: Option<Cell>,
+    /// Cellule du second point de vue ([`AlsoSees`], phase 170).
+    second: Option<Cell>,
     /// Octets par tick sur la dernière seconde (tampon circulaire).
     bytes: Vec<u32>,
     ticks_seen: u32,
@@ -736,6 +909,7 @@ impl Viewer {
             fall: None,
             known: IdMap::default(),
             cell: None,
+            second: None,
             bytes: vec![0; ring.max(1)],
             ticks_seen: 0,
             layer: DEFAULT_LAYER,
@@ -822,7 +996,7 @@ pub struct NetServer {
     /// Phase 38 : sockets des joueurs navigateur (leur runtime vit avec le serveur).
     web: web::WebSockets,
     /// Dernier environnement envoyé et ticks depuis (phase 22).
-    environment_sent: Option<(se_ecs::Environment, Option<Box<se_ecs::LivingSky>>, u32)>,
+    environment_sent: Option<EnvironmentWatch>,
     /// Phase 36 : chat et voix reçus des joueurs, lus par `se_chat` / `se_voice`.
     social: SocialInbox,
     /// Phase 100 : messages fiables gardés pour entraîner le dictionnaire zstd.
@@ -896,7 +1070,7 @@ fn now_since_epoch() -> Duration {
         .unwrap_or_default()
 }
 
-fn new_token() -> SessionToken {
+pub(crate) fn new_token() -> SessionToken {
     generate_random_bytes::<16>()
         .iter()
         .fold(String::with_capacity(32), |mut out, b| {
@@ -970,17 +1144,6 @@ fn set_pose(world: &mut World, entity: Entity, pose: &NetPose) {
     } else if let Some(mut t) = world.get_mut::<Transform>(entity) {
         *t = pose.transform;
     }
-}
-
-/// `Environment` du monde et son ciel vivant (phase 159).
-fn environment_of(
-    world: &mut World,
-) -> Option<(se_ecs::Environment, Option<Box<se_ecs::LivingSky>>)> {
-    world
-        .query::<(&se_ecs::Environment, Option<&se_ecs::LivingSky>)>()
-        .iter(world)
-        .next()
-        .map(|(env, sky)| (*env, sky.cloned().map(Box::new)))
 }
 
 impl NetServer {
@@ -1171,6 +1334,18 @@ impl NetServer {
         &self.web.access
     }
 
+    /// Adresse par laquelle un autre ordinateur du même réseau rejoint ce serveur ; `None` s'il
+    /// n'écoute que cet ordinateur ou si la machine n'a pas de réseau.
+    #[must_use]
+    pub fn lan_addr(&self) -> Option<SocketAddr> {
+        let port = self.local_addr()?.port();
+        if self.config.bind.is_unspecified() {
+            local_interface_addrs(port).ok()?.first().copied()
+        } else {
+            (!self.config.bind.is_loopback()).then(|| SocketAddr::new(self.config.bind, port))
+        }
+    }
+
     /// Adresse UDP locale réellement ouverte.
     #[must_use]
     pub fn local_addr(&self) -> Option<SocketAddr> {
@@ -1231,6 +1406,77 @@ impl NetServer {
             .is_some_and(|v| v.known.contains_key(&net_id))
     }
 
+    /// Envoie la rotation complète et la taille des objets 3D qui penchent, tombent ou changent
+    /// de taille. À suivre de [`NetServer::flush`]. `skip` : objets dont un module envoie déjà
+    /// la pose (véhicules).
+    pub fn send_tilts(&mut self, world: &World, skip: impl Fn(&World, Entity) -> bool) {
+        let mut moving: Vec<(u32, Vec2, u32, Tilt)> = Vec::new();
+        for (net_id, t) in &mut self.tracked {
+            let Some(pose) = world.get::<Transform3d>(t.entity) else {
+                continue;
+            };
+            // Le lacet seul voyage déjà dans les instantanés.
+            let now = (Vec3::new(pose.rotation.x, 0.0, pose.rotation.z), pose.scale);
+            // Comparée à la dernière orientation retenue : un mouvement lent finit par compter.
+            let changed = t.tilt.is_some_and(|old| {
+                old.1 != now.1 || (old.0 - now.0).abs().max_element() > QUIVER_DEGREES
+            });
+            if changed || t.tilt.is_none() {
+                t.tilt = Some(now);
+            }
+            if changed {
+                let free = !self.links.parent.contains_key(net_id)
+                    && !self.viewers.contains_key(net_id)
+                    && !skip(world, t.entity);
+                if free {
+                    t.tilting = Some(0);
+                }
+            } else if let Some(age) = &mut t.tilting {
+                *age = age.saturating_add(1);
+            }
+            // Quelques envois de plus à l'arrêt : une perte ne laisse pas l'objet de travers.
+            if t.tilting.is_some_and(|age| age < MOVING_HOLD_TICKS) {
+                moving.push((*net_id, t.position, t.layer, Tilt::of(pose)));
+            }
+        }
+        if moving.is_empty() {
+            return;
+        }
+        let tick = self.tick;
+        let viewers: Vec<u32> = self.viewers.keys().copied().collect();
+        for id in viewers {
+            let (Some(viewer), Some(me)) = (self.viewers.get(&id), self.tracked.get(&id)) else {
+                continue;
+            };
+            // Un quart du débit au plus, les plus proches d'abord ; les autres un tick sur deux
+            // ou moins, selon la place.
+            let share = f64::from(viewer.budget.bytes_per_sec) * 0.25 / self.config.tick_rate;
+            let room = ((share as usize).saturating_sub(PACKET_OVERHEAD) / TILT_BYTES)
+                .clamp(1, tilt::MAX_PER_FRAME);
+            let mut seen: Vec<(f32, u32, Tilt)> = moving
+                .iter()
+                .filter(|(net_id, _, layer, _)| {
+                    *layer == me.layer && viewer.known.contains_key(net_id)
+                })
+                .map(|(net_id, at, _, tilt)| (at.distance_squared(me.position), *net_id, *tilt))
+                .collect();
+            seen.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            if seen.len() > room {
+                let near = room / 2;
+                let far = seen.len() - near;
+                // Le reste passe à tour de rôle.
+                let turn = (tick as usize).wrapping_mul(room - near) % far;
+                seen[near..].rotate_left(turn);
+                seen.truncate(room);
+            }
+            if seen.is_empty() {
+                continue;
+            }
+            let objects: Vec<(u32, Tilt)> = seen.into_iter().map(|(_, id, t)| (id, t)).collect();
+            self.send_frame(id, false, tilt::TILT_FRAME, &tilt::encode(tick, &objects));
+        }
+    }
+
     /// Phase 119 : envoie une trame binaire de module au joueur `viewer`, comptée dans son
     /// débit ; lue avec [`crate::NetClient::drain_frames_of`]. À suivre de
     /// [`NetServer::flush`]. Un bot la compte sans la recevoir.
@@ -1254,6 +1500,14 @@ impl NetServer {
             };
             self.server.send_message(client_id, channel, bytes);
         }
+    }
+
+    /// Octets envoyés à un joueur sur la dernière seconde, et son budget pour les entités
+    /// (octets/s) : un module qui envoie ses propres trames peut leur laisser la place.
+    #[must_use]
+    pub fn load_of(&self, viewer: u32) -> Option<(u32, u32)> {
+        let v = self.viewers.get(&viewer)?;
+        Some((v.bytes_per_sec(), v.budget.bytes_per_sec))
     }
 
     /// Fait partir les trames de module déjà confiées, sans attendre le tick suivant.
@@ -1327,6 +1581,12 @@ impl NetServer {
     /// comparent le tick reçu à ceux notés dans les composants (animations, interactions).
     pub fn resume_at(&mut self, tick: u64) {
         self.tick = tick as u32;
+    }
+
+    /// `true` si le composant `name` est envoyé aux joueurs.
+    #[must_use]
+    pub fn replicates(&self, name: &str) -> bool {
+        self.replication.contains(name)
     }
 
     /// Octets (charge utile) envoyés au dernier tick, tous spectateurs confondus.
@@ -1590,47 +1850,18 @@ impl NetServer {
     /// [`ENVIRONMENT_RESYNC_TICKS`] ticks. À appeler après chaque tick (`step` = durée d'un
     /// tick en secondes). Renvoie `true` si un envoi a eu lieu.
     pub fn sync_environment(&mut self, world: &mut World, step: f32) -> bool {
-        let Some((env, sky)) = environment_of(world) else {
+        let Some(state) = environment_of(world) else {
             self.environment_sent = None;
             return false;
         };
-        let due = match &mut self.environment_sent {
-            Some((last, last_sky, ticks)) => {
-                *ticks += 1;
-                let changed = last.weather != env.weather
-                    || last.season != env.season
-                    || last.wind != env.wind
-                    || last.gusts != env.gusts
-                    || last.roughness != env.roughness
-                    || last.day_length != env.day_length
-                    || date_departs(last.year, env.year, *ticks as f32 * step)
-                    // Avec une date, la neige vient du climat du serveur : le client l'attend.
-                    || (last.snow - env.snow).abs() > if env.year.is_some() { 0.03 } else { 0.1 }
-                    // Heure changée à la main (pas seulement avancée).
-                    || {
-                        let expected = *ticks as f32 * step * 24.0
-                            / last.day_length.max(1e-3);
-                        let delta = (env.time_of_day - last.time_of_day - expected).rem_euclid(24.0);
-                        last.day_length > 0.0 && delta.min(24.0 - delta) > 0.05
-                            || last.day_length <= 0.0 && last.time_of_day != env.time_of_day
-                    };
-                // Phase 159 : le ciel que chaque client a dû calculer depuis le dernier envoi.
-                if let Some(sky) = last_sky {
-                    sky.advance(step, &env);
-                }
-                let other_sky = match (&last_sky, &sky) {
-                    (Some(expected), Some(sky)) => sky.departs_from(expected),
-                    (None, None) => false,
-                    _ => true,
-                };
-                changed || other_sky || *ticks >= ENVIRONMENT_RESYNC_TICKS
-            }
-            None => true,
-        };
+        let due = self.environment_sent.as_mut().is_none_or(|sent| {
+            sent.departs(&state, step) || sent.ticks() >= ENVIRONMENT_RESYNC_TICKS
+        });
         if due {
-            self.environment_sent = Some((env, sky.clone(), 0));
+            self.environment_sent = Some(EnvironmentWatch::new(state.clone()));
+            let (environment, sky) = state;
             self.broadcast(&ServerMessage::Environment {
-                environment: env,
+                environment,
                 tick: self.tick(),
                 sky,
             });
@@ -2653,12 +2884,22 @@ impl NetServer {
         for (net_id, t) in &self.tracked {
             self.grid.insert(*net_id, t.anchor);
         }
+        let far_reaching: Vec<u32> = self
+            .tracked
+            .iter()
+            .filter(|(_, t)| t.reach > 0)
+            .map(|(id, _)| *id)
+            .collect();
+        let mut everywhere = world.query_filtered::<&NetId, With<crate::Everywhere>>();
+        let everywhere: HashSet<u32> = everywhere.iter(world).map(|id| id.0).collect();
         let world: &World = world;
         // Préparation sur ce fil : l'état piloté et les pertes viennent du jeu et de renet2.
         let mut jobs: Vec<ViewerJob> = std::mem::take(&mut self.viewers)
             .into_iter()
             .map(|(id, viewer)| self.viewer_job(world, id, viewer))
             .collect();
+        let watched = self.replication.watch(registry, world);
+        let seen: IdMap<Seen> = self.tracked.iter().map(|(id, t)| (*id, t.into())).collect();
         // Les paquets de chaque spectateur ne dépendent que du sien et d'un état partagé en
         // lecture seule : même résultat quel que soit le nombre de fils.
         let shared = Replicator {
@@ -2667,8 +2908,11 @@ impl NetServer {
             changes: &changes,
             spawns: Mutex::new(HashMap::new()),
             replication: &self.replication,
-            tracked: &self.tracked,
+            tracked: &seen,
             grid: &self.grid,
+            far_reaching: &far_reaching,
+            everywhere: &everywhere,
+            watched: &watched,
             links: &self.links,
             tick: self.tick,
             tick_rate: self.config.tick_rate,
@@ -2754,16 +2998,13 @@ impl NetServer {
             Option<&NetImportance>,
             Option<&Layer>,
             Option<&NetAudible>,
-            (
-                bevy_ecs::query::Has<se_ecs::Planting>,
-                bevy_ecs::query::Has<se_ecs::Water>,
-            ),
+            (Option<&NetReach>, Option<&AutoReach>),
         )>();
         let mut any_3d = self.config.is_3d();
         let found: Vec<FoundEntity> = query
             .iter(world)
             .map(
-                |(e, _, id, t, t3, player, importance, layer, audible, (plants, water))| {
+                |(e, _, id, t, t3, player, importance, layer, audible, (reach, auto))| {
                     let pose = match t3 {
                         Some(t3) => {
                             any_3d = true;
@@ -2780,7 +3021,10 @@ impl NetServer {
                         importance.map(|i| i.0),
                         layer.map_or(DEFAULT_LAYER, |l| l.0),
                         audible.map(|a| a.0),
-                        plants || water,
+                        reach
+                            .map(|r| r.0)
+                            .or(auto.map(|r| r.0))
+                            .map_or(0, |r| reach_cells(r, self.grid.cell_size())),
                     )
                 },
             )
@@ -2790,10 +3034,10 @@ impl NetServer {
         } else {
             SNAPSHOT_DIMENSION_2D
         };
-        let mut alive = HashSet::with_capacity(found.len());
+        let mut alive: IdMap<()> = IdMap::with_capacity_and_hasher(found.len(), Default::default());
         let mut moved = Vec::new();
         let mut attached: Vec<(u32, Entity)> = Vec::new();
-        for (entity, id, pose, avatar, is_player, forced, layer, audible, wide) in found {
+        for (entity, id, pose, avatar, is_player, forced, layer, audible, reach) in found {
             let net_id = match id {
                 Some(id) => id.0,
                 None => {
@@ -2802,7 +3046,7 @@ impl NetServer {
                     id
                 }
             };
-            alive.insert(net_id);
+            alive.insert(net_id, ());
             let NetPose {
                 transform,
                 height,
@@ -2825,9 +3069,17 @@ impl NetServer {
             let avatar_flag = if avatar { FLAG_AVATAR } else { 0 };
             match self.tracked.get_mut(&net_id) {
                 Some(entry) => {
-                    let moved_now = entry.position != transform.translation
-                        || entry.height != height
-                        || entry.fine != fine;
+                    let pose = world.get::<Transform3d>(entity);
+                    let quivers = matches!(
+                        (&entry.settled, pose), (Some(old), Some(new)) if barely_moved(old, new)
+                    );
+                    if !quivers {
+                        entry.settled = pose.copied();
+                    }
+                    let moved_now = !quivers
+                        && (entry.position != transform.translation
+                            || entry.height != height
+                            || entry.fine != fine);
                     entry.still_ticks = if moved_now {
                         0
                     } else {
@@ -2839,13 +3091,13 @@ impl NetServer {
                     let flags = avatar_flag | if moving { FLAG_MOVING } else { 0 };
                     let key = key_of(transform.translation, height, transform.rotation, flags);
                     // Un changement de couche est traité comme un changement de cellule.
-                    if entry.cell != cell || entry.layer != layer {
+                    if entry.cell != cell || entry.layer != layer || entry.reach != reach {
                         moved.push((net_id, cell));
                     }
                     entry.layer = layer;
                     entry.anchor = anchor;
                     entry.audible = audible;
-                    entry.wide = wide;
+                    entry.reach = reach;
                     if (entry.key.0, entry.key.1) == (key.0, key.1) {
                         entry.idle_ticks = entry.idle_ticks.saturating_add(1);
                     } else {
@@ -2854,7 +3106,7 @@ impl NetServer {
                     entry.importance =
                         forced.unwrap_or_else(|| default_importance(is_player, entry.idle_ticks));
                     entry.entity = entity;
-                    entry.turning = entry.rotation != transform.rotation;
+                    entry.turning = !quivers && entry.rotation != transform.rotation;
                     entry.position = transform.translation;
                     entry.rotation = transform.rotation;
                     entry.height = height;
@@ -2876,20 +3128,25 @@ impl NetServer {
                         Tracked {
                             entity,
                             components: SerializedComponents::new(),
+                            read: None,
                             position: transform.translation,
                             rotation: transform.rotation,
                             height,
                             fine,
                             flags: avatar_flag,
                             still_ticks: MOVING_HOLD_TICKS,
+                            tilt: None,
+                            tilting: None,
                             turning: false,
+                            settled: None,
+                            posed: None,
                             key,
                             cell,
                             layer,
                             importance: forced.unwrap_or_else(|| default_importance(is_player, 0)),
                             idle_ticks: 0,
                             audible,
-                            wide,
+                            reach,
                             anchor,
                         },
                     );
@@ -2899,7 +3156,7 @@ impl NetServer {
         let removed: Vec<u32> = self
             .tracked
             .keys()
-            .filter(|id| !alive.contains(id))
+            .filter(|id| !alive.contains_key(id))
             .copied()
             .collect();
         for id in &removed {
@@ -2916,71 +3173,57 @@ impl NetServer {
         }
         let mut updated = HashMap::new();
         let tick = self.tick;
-        for (net_id, tracked) in &mut self.tracked {
-            let first = tracked.components.is_empty();
-            if !first && (tick.wrapping_add(*net_id)) % COMPONENT_CHECK_TICKS != 0 {
+        // Portée au-delà des instantanés, zone d'intérêt ordinaire comprise.
+        let far = reach_cells(replicate::SNAPSHOT_RANGE, self.grid.cell_size()) - ENTER_RADIUS;
+        // De grandes cellules (`aoi_cell_size`) font voir n'importe quel objet au-delà.
+        let wide = self.grid.cell_size() * (LEAVE_RADIUS + 1) as f32 > replicate::SNAPSHOT_RANGE;
+        // Tout ce qui est écrit après cette ligne portera un tick plus récent.
+        let read_at = world.increment_change_tick();
+        let world: &World = world;
+        let watched = self.replication.watch(registry, world);
+        let due: Vec<(u32, &Tracked)> = self
+            .tracked
+            .iter()
+            .filter(|(net_id, t)| {
+                t.components.is_empty() || tick.wrapping_add(**net_id) % COMPONENT_CHECK_TICKS == 0
+            })
+            .map(|(net_id, t)| (*net_id, t))
+            .collect();
+        let replication = &self.replication;
+        // Lecture seule du monde : les fils se partagent les entités.
+        let reads = se_core::par_map(&due, MIN_READS_PER_THREAD, |_, (net_id, tracked)| {
+            let far_away =
+                (wide || tracked.reach > far) && tick.wrapping_add(*net_id) % FAR_POSE_TICKS == 0;
+            reread(
+                world,
+                registry,
+                replication,
+                &watched,
+                tracked,
+                wide,
+                far_away,
+            )
+        });
+        let ids: Vec<u32> = due.into_iter().map(|(net_id, _)| net_id).collect();
+        for (net_id, read) in ids.into_iter().zip(reads) {
+            let Some(tracked) = self.tracked.get_mut(&net_id) else {
                 continue;
-            }
-            let mut current = self
-                .replication
-                .serialize(world, registry, tracked.entity, false);
-            // Phase 115 : un obstacle arrêté envoie une fois sa pose exacte. Les instantanés
-            // l'arrondissent à 8 mm, assez pour que le client, prédit contre lui, bute un pas
-            // plus tôt ou plus tard que le serveur.
-            if ["Collider3d", "Collider"]
-                .iter()
-                .any(|name| current.contains_key(*name))
-            {
-                let resting = tracked.still_ticks >= MOVING_HOLD_TICKS && !tracked.turning;
-                for name in ["Transform3d", "Transform"] {
-                    let pose = if resting || first {
-                        registry.get(world, tracked.entity, name).ok().flatten()
-                    } else {
-                        tracked.components.get(name).cloned()
-                    };
-                    if let Some(pose) = pose {
-                        current.insert(name.to_owned(), pose);
+            };
+            match read {
+                Reread::Same { posed } => tracked.read = Some((read_at, posed)),
+                Reread::Read {
+                    exact,
+                    posed,
+                    components,
+                    change,
+                } => {
+                    tracked.posed = posed;
+                    tracked.read = Some((read_at, exact));
+                    let first = tracked.components.is_empty();
+                    tracked.components = components;
+                    if let Some(change) = change.filter(|c| !first && !c.all.is_empty()) {
+                        updated.insert(net_id, change);
                     }
-                }
-            }
-            if current != tracked.components {
-                let mut change = ComponentChange::default();
-                for (k, v) in &current {
-                    let Some(old) = tracked.components.get(k) else {
-                        change.full.insert(k.clone(), v.clone());
-                        change.all.insert(k.clone(), v.clone());
-                        continue;
-                    };
-                    if old == v {
-                        continue;
-                    }
-                    change.all.insert(k.clone(), v.clone());
-                    // Phase 100 : delta par champ quand il est sûr et plus court.
-                    match crate::patch::merge_diff(old, v) {
-                        Some(p) => {
-                            let (full_len, patch_len) = (json_len(v), json_len(&p));
-                            if patch_len < full_len {
-                                change.saved += full_len - patch_len;
-                                change.patch.insert(k.clone(), p);
-                            } else {
-                                change.full.insert(k.clone(), v.clone());
-                            }
-                        }
-                        None => {
-                            change.full.insert(k.clone(), v.clone());
-                        }
-                    }
-                }
-                // Phase 31 : composant retiré (fin d'interaction, d'émote…) → `null`.
-                for k in tracked.components.keys() {
-                    if !current.contains_key(k) {
-                        change.full.insert(k.clone(), serde_json::Value::Null);
-                        change.all.insert(k.clone(), serde_json::Value::Null);
-                    }
-                }
-                tracked.components = current;
-                if !first && !change.all.is_empty() {
-                    updated.insert(*net_id, change);
                 }
             }
         }
@@ -3123,6 +3366,26 @@ impl NetServer {
         Ok(self.broadcast(&ServerMessage::Smoothing(settings)))
     }
 
+    /// Change la règle de marche en cours de partie : les clients reçoivent ses réglages et
+    /// prédisent avec elle. `section` : la section `[character]` correspondante. Renvoie le
+    /// nombre de joueurs prévenus.
+    pub fn replace_walker(
+        &mut self,
+        section: serde_json::Value,
+        walker: Box<dyn ServerWalker>,
+    ) -> usize {
+        let config = walker.config();
+        self.config.character = Some(section);
+        self.walker = Some(walker);
+        self.broadcast(&ServerMessage::Character(config))
+    }
+
+    /// Vitesse la plus haute qu'un joueur atteint par ses propres jambes (m/s).
+    #[must_use]
+    pub fn top_speed(&self) -> f32 {
+        self.config.player_speed * self.walker.as_ref().map_or(1.0, |w| w.sprint())
+    }
+
     /// Phase 35 : revient à la réplication de la phase 9 (format type 3, budget fixe de
     /// 700 o par tick, sans compression) pour comparer avant / après.
     pub fn set_legacy_replication(&mut self, legacy: bool) {
@@ -3178,6 +3441,13 @@ fn version_reason(client: u32) -> RejectReason {
     }
 }
 
+/// Adresse de cet ordinateur sur le réseau local, à donner aux joueurs qui le rejoignent sur
+/// `port`. `None` : pas de réseau.
+#[must_use]
+pub fn lan_address(port: u16) -> Option<SocketAddr> {
+    local_interface_addrs(port).ok()?.first().copied()
+}
+
 /// Adresses IPv4 des interfaces locales (pour accepter les clients du réseau local quand
 /// le serveur écoute sur `0.0.0.0`). Méthode portable : on « connecte » une socket UDP
 /// vers une adresse publique (aucun paquet n'est envoyé) pour connaître l'IP de sortie.
@@ -3190,6 +3460,20 @@ fn local_interface_addrs(port: u16) -> std::io::Result<Vec<SocketAddr>> {
     } else {
         vec![SocketAddr::new(ip, port)]
     })
+}
+
+/// `true` si l'écart entre deux poses n'est qu'un frémissement.
+fn barely_moved(old: &Transform3d, new: &Transform3d) -> bool {
+    old.scale == new.scale
+        && ((new.translation - old.translation) + (new.fine - old.fine))
+            .abs()
+            .max_element()
+            <= QUIVER_METRES
+        && (new.rotation - old.rotation).abs().max_element() <= QUIVER_DEGREES
+}
+
+fn has_pose(components: &SerializedComponents) -> bool {
+    components.contains_key("Transform3d") || components.contains_key("Transform")
 }
 
 #[cfg(test)]

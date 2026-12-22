@@ -6,7 +6,7 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use super::*;
 
@@ -40,16 +40,25 @@ pub(super) struct Outgoing {
     pub(super) captured: Vec<Vec<u8>>,
 }
 
+/// Message d'apparition d'une entité, écrit une fois.
+pub(super) type SpawnMessage = Arc<OnceLock<Vec<u8>>>;
+
 /// État du monde partagé, en lecture seule, par les fils qui préparent les paquets.
 pub(super) struct Replicator<'a> {
     pub(super) world: &'a World,
     pub(super) registry: &'a ComponentRegistry,
     pub(super) changes: &'a Changes,
-    /// Apparitions déjà écrites ce tick.
-    pub(super) spawns: Mutex<HashMap<u32, Vec<u8>>>,
+    /// Apparitions déjà écrites ce tick. Le verrou ne protège que la liste : chaque message est
+    /// écrit hors du verrou, par le premier fil qui en a besoin.
+    pub(super) spawns: Mutex<HashMap<u32, SpawnMessage>>,
+    /// Entités marquées [`crate::Everywhere`].
+    pub(super) everywhere: &'a HashSet<u32>,
+    pub(super) watched: &'a Watched<'a>,
     pub(super) replication: &'a ReplicationRegistry,
-    pub(super) tracked: &'a IdMap<Tracked>,
+    pub(super) tracked: &'a IdMap<Seen>,
     pub(super) grid: &'a AoiGrid,
+    /// Entités connues de plus loin que la zone d'intérêt.
+    pub(super) far_reaching: &'a [u32],
     pub(super) links: &'a NetLinks,
     pub(super) tick: u32,
     pub(super) tick_rate: f64,
@@ -57,6 +66,15 @@ pub(super) struct Replicator<'a> {
     pub(super) optimized: bool,
     pub(super) compress_snapshots: bool,
     pub(super) capturing: bool,
+}
+
+/// Distance (m) servie par les instantanés : ils n'écrivent une position qu'à ± 256 m de leur
+/// origine. Plus loin, une entité garde la dernière pose exacte reçue : grande portée, ou cellules
+/// d'intérêt plus larges que cela.
+pub(super) const SNAPSHOT_RANGE: f32 = 250.0;
+
+fn in_snapshot_range(position: Vec2, origin: Vec2) -> bool {
+    (position - origin).abs().max_element() < SNAPSHOT_RANGE
 }
 
 impl Replicator<'_> {
@@ -74,6 +92,14 @@ impl Replicator<'_> {
             viewer.cell = None;
         }
         let cell = self.grid.cell_of(my_position);
+        let second = self.world.get::<AlsoSees>(viewer.entity).map(|s| {
+            let at = NetPose::from_3d(&Transform3d::at(s.0));
+            self.grid.cell_of(at.transform.translation)
+        });
+        if viewer.second != second {
+            viewer.second = second;
+            viewer.cell = None;
+        }
         let origin = self.grid.cell_center(cell);
         let mut reliable: Vec<Vec<u8>> = Vec::new();
         let despawn = |net_id: u32| encode_json(&ServerMessage::Despawn { net_id });
@@ -88,53 +114,54 @@ impl Replicator<'_> {
         }
         let mut entering: Vec<u32> = Vec::new();
         if viewer.cell == Some(cell) {
-            for (net_id, entity_cell) in &changes.moved {
-                let distance = if self.tracked.get(net_id).is_some_and(|t| t.wide) {
-                    0
-                } else {
-                    AoiGrid::cell_distance(*entity_cell, cell)
+            for (net_id, _) in &changes.moved {
+                let Some(t) = self.tracked.get(net_id) else {
+                    continue;
                 };
-                let other_layer = self
-                    .tracked
-                    .get(net_id)
-                    .is_some_and(|t| t.layer != my_layer);
+                let other_layer = t.layer != my_layer;
                 if viewer.known.contains_key(net_id) {
-                    if (distance > LEAVE_RADIUS || other_layer) && *net_id != viewer_id {
+                    if (!t.in_view(cell, second, LEAVE_RADIUS) || other_layer)
+                        && *net_id != viewer_id
+                    {
                         viewer.known.remove(net_id);
                         reliable.push(despawn(*net_id));
                     }
-                } else if (distance <= ENTER_RADIUS && !other_layer) || *net_id == viewer_id {
+                } else if (t.in_view(cell, second, ENTER_RADIUS) && !other_layer)
+                    || *net_id == viewer_id
+                {
                     entering.push(*net_id);
                 }
             }
         } else {
             let tracked = self.tracked;
             viewer.known.retain(|net_id, _| {
-                let keep = tracked
-                    .get(net_id)
-                    .is_some_and(|t| *net_id == viewer_id || (t.near(cell) && t.layer == my_layer));
+                let keep = tracked.get(net_id).is_some_and(|t| {
+                    *net_id == viewer_id
+                        || (t.in_view(cell, second, LEAVE_RADIUS) && t.layer == my_layer)
+                });
                 if !keep {
                     reliable.push(despawn(*net_id));
                 }
                 keep
             });
-            viewer
-                .pending
-                .retain(|net_id| tracked.get(net_id).is_some_and(|t| t.near(cell)));
+            viewer.pending.retain(|net_id| {
+                tracked
+                    .get(net_id)
+                    .is_some_and(|t| t.in_view(cell, second, LEAVE_RADIUS))
+            });
             entering.extend(
-                self.grid
-                    .around(cell, ENTER_RADIUS)
+                std::iter::once(cell)
+                    .chain(second)
+                    .flat_map(|c| self.grid.around(c, ENTER_RADIUS))
                     .map(|(id, _)| id)
+                    .chain(self.far_reaching.iter().copied())
+                    .filter(|id| {
+                        tracked
+                            .get(id)
+                            .is_some_and(|t| t.in_view(cell, second, ENTER_RADIUS))
+                    })
                     .filter(|id| !viewer.known.contains_key(id))
                     .filter(|id| tracked.get(id).is_some_and(|t| t.layer == my_layer)),
-            );
-            entering.extend(
-                tracked
-                    .iter()
-                    .filter(|(id, t)| {
-                        t.wide && t.layer == my_layer && !viewer.known.contains_key(id)
-                    })
-                    .map(|(id, _)| *id),
             );
             if !viewer.known.contains_key(&viewer_id) {
                 entering.push(viewer_id);
@@ -158,7 +185,7 @@ impl Replicator<'_> {
             f64::MAX
         };
         let control_len = control.as_ref().map_or(0, |c| {
-            c.data.len().min(crate::protocol::CONTROL_STATE_MAX) + 6
+            c.data.len().min(crate::protocol::CONTROL_STATE_MAX) + 7
         });
         let far = self
             .tracked
@@ -344,18 +371,23 @@ impl Replicator<'_> {
 
     /// Message d'apparition, écrit une fois par tick pour tous les spectateurs.
     fn spawn_message(&self, net_id: u32, entity: Entity) -> Vec<u8> {
-        let mut spawns = self.spawns.lock().unwrap_or_else(PoisonError::into_inner);
-        spawns
-            .entry(net_id)
-            .or_insert_with(|| {
-                encode_json(&ServerMessage::Spawn {
-                    net_id,
-                    components: self
-                        .replication
-                        .serialize(self.world, self.registry, entity, true),
-                })
+        let message = {
+            let mut spawns = self.spawns.lock().unwrap_or_else(PoisonError::into_inner);
+            Arc::clone(spawns.entry(net_id).or_default())
+        };
+        let written = message.get_or_init(|| {
+            encode_json(&ServerMessage::Spawn {
+                net_id,
+                components: self.replication.serialize_watched(
+                    self.world,
+                    self.registry,
+                    self.watched,
+                    entity,
+                    true,
+                ),
             })
-            .clone()
+        });
+        written.clone()
     }
 
     /// Phase 35 : choisit les apparitions en attente qui tiennent dans le budget (les plus
@@ -372,25 +404,28 @@ impl Replicator<'_> {
         }
         let tracked = self.tracked;
         let known = &viewer.known;
+        let second = viewer.second;
+        // Un seul passage : mille joueurs attendent chacun un millier d'objets en arrivant.
+        let mut by_distance: Vec<(f32, u32)> = Vec::with_capacity(viewer.pending.len());
         viewer.pending.retain(|id| {
-            !known.contains_key(id)
-                && tracked
-                    .get(id)
-                    .is_some_and(|t| *id == viewer_id || t.near(cell))
+            let Some(t) = tracked.get(id).filter(|_| !known.contains_key(id)) else {
+                return false;
+            };
+            let distance = if *id == viewer_id {
+                -1.0
+            } else if !t.in_view(cell, second, LEAVE_RADIUS) {
+                return false;
+            } else if self.everywhere.contains(id) {
+                // Une voie ferrée sert à prédire le train qu'on conduit, un vaisseau porte
+                // la cabine où l'on marche : ils passent avant
+                // le décor, même si leur repère est loin.
+                0.0
+            } else {
+                t.position.distance(my_position)
+            };
+            by_distance.push((distance, *id));
+            true
         });
-        let mut by_distance: Vec<(f32, u32)> = viewer
-            .pending
-            .iter()
-            .filter_map(|id| {
-                let t = tracked.get(id)?;
-                let d = if *id == viewer_id {
-                    -1.0
-                } else {
-                    t.position.distance(my_position)
-                };
-                Some((d, *id))
-            })
-            .collect();
         let order = |a: &(f32, u32), b: &(f32, u32)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
         // Le joueur lui-même n'attend jamais.
         let myself = usize::from(by_distance.iter().any(|(_, id)| *id == viewer_id));
@@ -401,7 +436,9 @@ impl Replicator<'_> {
         }
         by_distance.sort_by(order);
         let chosen: Vec<u32> = by_distance.into_iter().map(|(_, id)| id).collect();
-        viewer.pending.retain(|id| !chosen.contains(id));
+        if !chosen.is_empty() {
+            viewer.pending.retain(|id| !chosen.contains(id));
+        }
         chosen
     }
 
@@ -457,6 +494,10 @@ impl Replicator<'_> {
             let Some(t) = self.tracked.get(net_id) else {
                 continue;
             };
+            if !in_snapshot_range(t.position, origin) {
+                known.sent = None;
+                continue;
+            }
             let key = t.key;
             let mut pending = 0u8;
             match known.sent {
@@ -671,13 +712,17 @@ impl Replicator<'_> {
             .map_or((0.0, 0), |t| (t.height, t.flags));
         let my_fine = self.tracked.get(&viewer_id).map_or(Vec3::ZERO, |t| t.fine);
         let mut candidates: Vec<(f32, u32)> = Vec::new();
-        for (net_id, known) in &viewer.known {
+        for (net_id, known) in &mut viewer.known {
             if *net_id == viewer_id || Some(*net_id) == controlled {
                 continue;
             }
             let Some(t) = self.tracked.get(net_id) else {
                 continue;
             };
+            if !in_snapshot_range(t.position, origin) {
+                known.sent = None;
+                continue;
+            }
             let distance = t.position.distance(my_position);
             let changed = known.sent != Some(t.key);
             let refresh = (tick.wrapping_add(*net_id)) % REFRESH_TICKS == 0;
@@ -751,7 +796,7 @@ impl Replicator<'_> {
             SNAPSHOT_HEADER_BYTES
         };
         debug_assert!(
-            snapshot.len() <= header + SNAPSHOT_BUDGET + 5 + crate::protocol::CONTROL_STATE_MAX
+            snapshot.len() <= header + SNAPSHOT_BUDGET + 6 + crate::protocol::CONTROL_STATE_MAX
         );
         let len = snapshot.len();
         (snapshot, len, count, len.saturating_sub(header))

@@ -5,6 +5,7 @@ use taffy::prelude::*;
 
 use crate::draw::{Color, DrawCmd, Rect, hex};
 use crate::edit::LineEditor;
+use crate::gauge::{self, GaugeLook};
 use crate::map::{self, MapLook, MapView};
 use crate::reader::{AccessNode, AccessRole};
 use crate::theme::Theme;
@@ -324,6 +325,13 @@ enum Kind {
         /// Valeur dessinée, qui rejoint `value` en douceur (`None` : jamais animée).
         shown: Option<f64>,
     },
+    Gauge {
+        value: f64,
+        max: f64,
+        look: Box<GaugeLook>,
+        /// Valeur dessinée, comme pour une barre.
+        shown: Option<f64>,
+    },
     Map {
         /// Distance du centre au bord (m) ; 0 : le monde entier.
         range: f64,
@@ -352,6 +360,7 @@ impl Kind {
             Self::Input { .. } => "Input",
             Self::Bar { .. } => "ValueBar",
             Self::Map { .. } => "Map",
+            Self::Gauge { .. } => "Gauge",
             Self::Slot { .. } => "Slot",
         }
     }
@@ -376,7 +385,7 @@ impl Kind {
 
 /// Valeur d'un widget, lue et écrite par le jeu, les scripts et l'IA (MCP `ui_get` / `ui_set`).
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(untagged)]
+#[serde(untagged, try_from = "serde_json::Value")]
 pub enum UiValue {
     /// Interrupteur.
     Bool(bool),
@@ -393,6 +402,32 @@ pub enum UiValue {
     },
     /// Pas de valeur (panneau, image).
     None,
+}
+
+/// Lue par `serde_json::Value` : avec les nombres exacts de `serde_json`, un choix sans étiquette
+/// (`untagged`) lu directement dans un texte refuse les nombres.
+impl TryFrom<serde_json::Value> for UiValue {
+    type Error = String;
+
+    fn try_from(value: serde_json::Value) -> Result<Self, String> {
+        use serde_json::Value;
+        let slot = |v: &Value| {
+            let qty = u32::try_from(v.get("qty")?.as_u64()?).ok()?;
+            Some((v.get("item")?.as_str()?.to_owned(), qty))
+        };
+        match value {
+            Value::Null => Ok(Self::None),
+            Value::Bool(b) => Ok(Self::Bool(b)),
+            Value::Number(n) => Ok(Self::Number(n.as_f64().unwrap_or(f64::NAN))),
+            Value::String(text) => Ok(Self::Text(text)),
+            other => match slot(&other) {
+                Some((item, qty)) => Ok(Self::Item { item, qty }),
+                None => Err(format!(
+                    "{other} : attendu vrai ou faux, un nombre, un texte ou {{\"item\": …, \"qty\": …}}"
+                )),
+            },
+        }
+    }
 }
 
 impl std::fmt::Display for UiValue {
@@ -444,6 +479,8 @@ struct Widget {
     kind: Kind,
     children: Vec<WidgetId>,
     rect: Rect,
+    /// Caché avec tout ce qu'il contient, sans prendre de place.
+    hidden: bool,
 }
 
 /// Direction de navigation au clavier / à la manette.
@@ -587,6 +624,7 @@ impl Ui {
                 }),
                 children: Vec::new(),
                 rect: Rect::default(),
+                hidden: false,
             });
         }
         self.dirty = true;
@@ -633,6 +671,9 @@ impl Ui {
         let k = f64::from(1.0 - (-dt.max(0.0) * BAR_SPEED).exp());
         for w in &mut self.widgets {
             if let Kind::Bar {
+                value, max, shown, ..
+            }
+            | Kind::Gauge {
                 value, max, shown, ..
             } = &mut w.kind
             {
@@ -753,6 +794,7 @@ impl Ui {
             kind,
             children: Vec::new(),
             rect: Rect::default(),
+            hidden: false,
         });
         self.dirty = true;
         id
@@ -987,6 +1029,62 @@ impl Ui {
         )
     }
 
+    /// Ajoute un cadran rond de `size` unités de côté.
+    pub fn gauge(
+        &mut self,
+        parent: WidgetId,
+        (value, max): (f64, f64),
+        look: GaugeLook,
+        size: f32,
+    ) -> WidgetId {
+        let layout = Style {
+            size: Size {
+                width: length(size),
+                height: length(size),
+            },
+            flex_shrink: 0.0,
+            ..Style::default()
+        };
+        let kind = Kind::Gauge {
+            value,
+            max,
+            look: Box::new(look),
+            shown: None,
+        };
+        self.add(parent, layout, kind)
+    }
+
+    /// Change le début de la zone rouge d'un cadran (liaison `bind_red`).
+    pub fn set_gauge_red(&mut self, id: WidgetId, red: f64) {
+        if let Some(Widget {
+            kind: Kind::Gauge { look, .. },
+            ..
+        }) = self.widgets.get_mut(id.0)
+        {
+            look.red = Some(red);
+        }
+    }
+
+    /// Cache ou montre un widget et tout ce qu'il contient ; caché, il ne prend pas de place, ne
+    /// reçoit ni clic ni focus et n'est pas lu. `true` si cela a changé : refaire la mise en page.
+    pub fn set_hidden(&mut self, id: WidgetId, hidden: bool) -> bool {
+        let Some(widget) = self.widgets.get_mut(id.0) else {
+            return false;
+        };
+        if widget.hidden == hidden {
+            return false;
+        }
+        widget.hidden = hidden;
+        let mut style = self.layout_of(id);
+        style.display = if hidden { Display::None } else { Display::Flex };
+        self.set_layout(id, style);
+        if let Some(focus) = self.focus {
+            // Le focus quitte un contrôle caché et revient à l'écran qui en retrouve un.
+            self.focus = self.focusables().contains(&focus).then_some(focus);
+        }
+        true
+    }
+
     /// Ajoute une carte de `size` unités (0 : place laissée par le parent). `range` : mètres du
     /// centre au bord le plus proche, 0 pour le monde entier. Son contenu est donné par
     /// [`Ui::set_map`].
@@ -1219,7 +1317,7 @@ impl Ui {
             return;
         };
         let alt = self.alts.get(&id.0);
-        if alt.is_some_and(|a| a.trim().is_empty()) {
+        if w.hidden || alt.is_some_and(|a| a.trim().is_empty()) {
             return;
         }
         let near = || {
@@ -1298,6 +1396,11 @@ impl Ui {
             Kind::Bar { value, max, .. } => {
                 number = Some([*value, 0.0, *max, 0.0]);
                 (Some(AccessRole::Progress), near(), percent(*value, *max))
+            }
+            Kind::Gauge { value, max, .. } => {
+                number = Some([*value, 0.0, *max, 0.0]);
+                let value = format!("{}", value.round());
+                (Some(AccessRole::Progress), near(), value)
             }
             Kind::Map { .. } => (Some(AccessRole::Map), String::new(), String::new()),
             Kind::Slot {
@@ -1387,7 +1490,9 @@ impl Ui {
         };
         match &w.kind {
             Kind::Toggle { on } => UiValue::Bool(*on),
-            Kind::Slider { value, .. } | Kind::Bar { value, .. } => UiValue::Number(*value),
+            Kind::Slider { value, .. } | Kind::Bar { value, .. } | Kind::Gauge { value, .. } => {
+                UiValue::Number(*value)
+            }
             Kind::Map { range, .. } => UiValue::Number(*range),
             Kind::Choice { options, index } => {
                 UiValue::Text(options.get(*index).cloned().unwrap_or_default())
@@ -1431,7 +1536,9 @@ impl Ui {
                 },
                 UiValue::Number(n),
             ) => *v = snap(*n, *min, *max, *step),
-            (Kind::Bar { value: v, .. }, UiValue::Number(n)) => *v = *n,
+            (Kind::Bar { value: v, .. } | Kind::Gauge { value: v, .. }, UiValue::Number(n)) => {
+                *v = *n
+            }
             (Kind::Map { range, .. }, UiValue::Number(n)) => *range = map_range(*n),
             (Kind::Choice { options, index }, UiValue::Text(t)) => {
                 *index = options
@@ -1475,7 +1582,7 @@ impl Ui {
             (Kind::Slider { min, max, .. }, _) => {
                 return Err(bad(&format!("un nombre de {min} à {max}")));
             }
-            (Kind::Bar { .. }, _) => return Err(bad("un nombre")),
+            (Kind::Bar { .. } | Kind::Gauge { .. }, _) => return Err(bad("un nombre")),
             (Kind::Map { .. }, _) => {
                 return Err(bad("une distance en mètres (0 : le monde entier)"));
             }
@@ -1523,7 +1630,9 @@ impl Ui {
             Kind::Slider { min, max, step, .. } => {
                 (String::new(), Vec::new(), Some([*min, *max, *step]), None)
             }
-            Kind::Bar { max, .. } => (String::new(), Vec::new(), Some([0.0, *max, 0.0]), None),
+            Kind::Bar { max, .. } | Kind::Gauge { max, .. } => {
+                (String::new(), Vec::new(), Some([0.0, *max, 0.0]), None)
+            }
             Kind::Map { .. } => (
                 String::new(),
                 Vec::new(),
@@ -1662,10 +1771,10 @@ impl Ui {
         }
     }
 
-    /// Change le maximum d'une barre de valeur (liaison `bind_max`).
+    /// Change le maximum d'une barre ou d'un cadran (liaison `bind_max`).
     pub fn set_bar_max(&mut self, id: WidgetId, new_max: f64) {
         if let Some(Widget {
-            kind: Kind::Bar { max, .. },
+            kind: Kind::Bar { max, .. } | Kind::Gauge { max, .. },
             ..
         }) = self.widgets.get_mut(id.0)
         {
@@ -1808,10 +1917,21 @@ impl Ui {
     /// Widgets focalisables (boutons, interrupteurs, curseurs, choix, emplacements), dans l'ordre de création.
     #[must_use]
     pub fn focusables(&self) -> Vec<WidgetId> {
+        // Un parent est toujours créé avant ses enfants : un seul passage suffit.
+        let mut inside: Vec<bool> = self.widgets.iter().map(|w| w.hidden).collect();
+        if inside.contains(&true) {
+            for (i, w) in self.widgets.iter().enumerate() {
+                if inside[i] {
+                    for child in &w.children {
+                        inside[child.0] = true;
+                    }
+                }
+            }
+        }
         self.widgets
             .iter()
             .enumerate()
-            .filter(|(_, w)| w.kind.focusable())
+            .filter(|(i, w)| w.kind.focusable() && !inside.get(*i).copied().unwrap_or(false))
             .map(|(i, _)| WidgetId(i))
             .collect()
     }
@@ -2034,6 +2154,9 @@ impl Ui {
         let Some(widget) = self.widgets.get(id.0) else {
             return;
         };
+        if widget.hidden {
+            return;
+        }
         let rect = widget.rect;
         let hc = self.high_contrast;
         let scale = self.text_scale;
@@ -2444,6 +2567,29 @@ impl Ui {
                         size,
                         color: t.text,
                     });
+                }
+            }
+            Kind::Gauge {
+                value,
+                max,
+                look,
+                shown,
+            } => {
+                let start = out.len();
+                let mut look = **look;
+                if hc {
+                    look.color = contrast::text();
+                    look.track = t.border;
+                    look.track[3] = 0.45;
+                }
+                let value = (shown.unwrap_or(*value), *max);
+                let font = (&self.font, 12.0 * scale);
+                gauge::draw(out, self.shown(rect), value, &look, t, font);
+                // Un cadran garde son sens de lecture, comme une carte.
+                for cmd in &mut out[start..] {
+                    if let Some(rect) = cmd.rect_mut() {
+                        *rect = self.shown(*rect);
+                    }
                 }
             }
             Kind::Map { view, look, .. } => {

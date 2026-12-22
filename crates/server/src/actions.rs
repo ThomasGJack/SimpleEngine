@@ -8,19 +8,21 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Or, With, Without};
 use bevy_ecs::world::World;
 use glam::Vec3;
-use se_action::{
-    Action, ActionRequest, Pickup, Probe, ProbeEvent, ProbeReport, ProbeSettings, ProbeTargets,
-};
+use se_action::{Action, Pickup, Probe, ProbeEvent, ProbeReport, ProbeSettings, ProbeTargets};
+use se_building::WorldObject;
 use se_combat::{Health, Weapon};
 use se_command::EntityId;
 use se_ecs::{
-    Bolt, Cable, Electric, GasVolume, HerdMember, LiquidTank, Magnet, Model3d, Planting, SmokeFire,
-    Spray, Transform3d, Water,
+    Bolt, Cable, EffectStart, Electric, GasVolume, HerdMember, LiquidTank, Magnet, Model3d,
+    Planting, SmokeFire, Spray, Transform, Transform3d,
 };
+use se_living_city::server::LivingPart;
 use se_mcp::{McpRequest, Permission, ToolContent, ToolDef};
 use se_nav::NavDoor;
 use se_net::{NetId, Replicated};
-use se_physics::{CollisionMask, Physics3d, QueryFilter3d, RayQuery3d, RigidBody3d};
+use se_physics::{
+    Collider, Collider3d, CollisionMask, Physics3d, QueryFilter3d, RayQuery3d, RigidBody3d,
+};
 use se_xr::Grabbable;
 use serde_json::{Map, Value, json};
 
@@ -35,34 +37,90 @@ const PROBE_ROOM: f32 = 7.0;
 
 type Out = Result<(Vec<ToolContent>, String), String>;
 
-/// Une porte, un feu, un volume de gaz, un appareil électrique, une cuve, un corps physique, une
-/// plantation, un lac ou un animal posé pendant la partie (MCP, script) part vers les joueurs, comme
-/// ceux de la scène.
+/// Ce qui agit ou se tient : porte, objet à ramasser, appareil, gaz, cuve, jet d'eau.
+type Working = Or<(
+    With<NavDoor>,
+    With<Pickup>,
+    With<Grabbable>,
+    With<SmokeFire>,
+    With<GasVolume>,
+    With<Planting>,
+    With<HerdMember>,
+    With<Electric>,
+    With<Cable>,
+    With<Magnet>,
+    With<Bolt>,
+    With<LiquidTank>,
+    With<Spray>,
+    (With<RigidBody3d>, With<Model3d>),
+)>;
+
+/// Ce qui se voit, s'entend ou arrête un joueur : décor, lampes, eau, sons, jeux 2D.
+type Visible = Or<(
+    Or<(
+        With<Model3d>,
+        With<Collider3d>,
+        With<se_ecs::PointLight>,
+        With<se_ecs::DirectionalLight>,
+        With<se_ecs::Water>,
+        With<se_ecs::ParticleEmitter>,
+        With<se_ecs::Decal3d>,
+        With<se_ecs::Billboard>,
+        With<se_ecs::GrassField>,
+        With<se_ecs::WorldPanel>,
+        With<se_ecs::MapMarker>,
+        With<se_ecs::WindSource>,
+        With<se_audio::AudioEmitter>,
+    )>,
+    Or<(
+        With<se_ecs::Sprite>,
+        With<se_ecs::Tilemap>,
+        With<se_ecs::Light2d>,
+        With<Collider>,
+    )>,
+)>;
+
+/// Un objet posé pendant la partie (MCP, script) part vers les joueurs, comme ceux de la scène.
+/// Les objets d'un chantier et de la ville vivante ont leur propre règle.
 pub fn mark_replicated(world: &mut World) {
-    let mut query = world.query_filtered::<Entity, (
-        Or<(
-            With<NavDoor>,
-            With<Pickup>,
-            With<Grabbable>,
-            With<Planting>,
-            With<Water>,
-            With<HerdMember>,
-            With<SmokeFire>,
-            With<GasVolume>,
-            (With<RigidBody3d>, With<Model3d>),
-            With<Electric>,
-            With<Cable>,
-            With<Magnet>,
-            With<Bolt>,
-            With<LiquidTank>,
-            With<Spray>,
-        )>,
-        With<Transform3d>,
+    let mut working =
+        world.query_filtered::<Entity, (Working, With<Transform3d>, Without<Replicated>)>();
+    let mut visible = world.query_filtered::<Entity, (
+        Visible,
+        With<EntityId>,
+        Or<(With<Transform3d>, With<Transform>)>,
         Without<Replicated>,
+        Without<WorldObject>,
+        Without<LivingPart>,
     )>();
-    let new: Vec<Entity> = query.iter(world).collect();
+    let mut new: Vec<Entity> = working.iter(world).collect();
+    new.extend(visible.iter(world));
     for entity in new {
         world.entity_mut(entity).insert(Replicated);
+    }
+}
+
+/// Éteint les explosions finies : un joueur qui arrive plus tard ne les revoit pas.
+pub fn end_explosions(world: &mut World) {
+    /// Durée (s) d'une boule de feu et de sa fumée.
+    const OVER: f32 = 30.0;
+    let now = se_core::effect_time(world);
+    let mut query = world.query::<(Entity, &SmokeFire, &EffectStart)>();
+    let over: Vec<(Entity, SmokeFire)> = query
+        .iter(world)
+        .filter(|(_, fire, effect)| {
+            fire.enabled
+                && fire.burst > 0.0
+                && fire.power <= 0.0
+                && fire.smoke <= 0.0
+                && fire.repeat <= 0.0
+                && now - effect.start > OVER
+        })
+        .map(|(entity, fire, _)| (entity, *fire))
+        .collect();
+    for (entity, mut fire) in over {
+        fire.enabled = false;
+        world.entity_mut(entity).insert(fire);
     }
 }
 
@@ -88,7 +146,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "action_perform",
-            description: "Fait agir un joueur ou un bot sur un objet, avec exactement les vérifications d'un vrai client (vivant, portée, mur, verrou, bras libres, place dans l'inventaire, cadence) : `player` = `id` de list_players, `action` = « open » / « close » (porte, nav_door_add), « take » (objet Pickup, action_object_add), « grab » (objet Grabbable) ou « drop » (lâche ce qu'il porte), `target` = ID d'entité de l'objet (inutile pour drop). Renvoie accepté ou la raison du refus.",
+            description: "Fait agir un joueur ou un bot sur un objet, avec exactement les vérifications d'un vrai client (vivant, portée, mur, verrou, bras libres, place dans l'inventaire) : `player` = `id` de list_players, `action` = « open » / « close » (porte, nav_door_add), « take » (objet Pickup, action_object_add), « grab » (objet Grabbable) ou « drop » (lâche ce qu'il porte), `target` = ID d'entité de l'objet (inutile pour drop). Renvoie accepté ou la raison du refus ; un refus ne compte pas pour l'anti-triche.",
             schema: object(
                 json!({
                     "player": { "type": "integer", "minimum": 1 },
@@ -228,12 +286,12 @@ fn perform(game: &mut GameServer, args: &Map<String, Value>) -> Out {
         }
     };
     let (tick, rate) = (game.net.tick(), game.net.config().tick_rate.max(1.0) as f32);
-    let result = game.actions.resolve(
+    let result = game.actions.rehearse(
         &mut game.engine.world,
         &game.engine.registry,
         &mut game.xr,
         player,
-        ActionRequest { seq: 0, action },
+        action,
         tick,
         rate,
     );

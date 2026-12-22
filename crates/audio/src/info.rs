@@ -3,6 +3,7 @@ use std::path::Path;
 
 use kira::sound::FromFileError;
 use kira::sound::static_sound::StaticSoundData;
+#[cfg(not(target_arch = "wasm32"))]
 use kira::sound::streaming::StreamingSoundData;
 use serde::Serialize;
 
@@ -12,13 +13,31 @@ use crate::AudioError;
 pub(crate) fn load_sound(path: &Path) -> Result<StaticSoundData, AudioError> {
     // La durée d'un son à zéro échantillon par seconde n'existe pas : `kira` s'arrête net.
     open_sound(path, |p| {
-        StaticSoundData::from_file(p).inspect(|sound| {
+        read_static(p).inspect(|sound| {
             let _ = sound.duration();
         })
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn read_static(path: &Path) -> Result<StaticSoundData, FromFileError> {
+    StaticSoundData::from_file(path)
+}
+
+/// Un navigateur n'a pas de disque : le fichier manque toujours, et le moteur le dit.
+#[cfg(target_arch = "wasm32")]
+fn read_static(path: &Path) -> Result<StaticSoundData, FromFileError> {
+    StaticSoundData::from_cursor(std::io::Cursor::new(std::fs::read(path)?))
+}
+
+/// `kira` ne lit pas au fur et à mesure dans un navigateur : tout le son d'un coup.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn stream_sound(path: &Path) -> Result<StaticSoundData, AudioError> {
+    load_sound(path)
+}
+
 /// Son lu au fur et à mesure.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn stream_sound(path: &Path) -> Result<StreamingSoundData<FromFileError>, AudioError> {
     open_sound(path, |p| {
         StreamingSoundData::from_file(p).inspect(|sound| {

@@ -1069,6 +1069,7 @@ dependencies = [
  "se_audio",
  "se_brain",
  "se_build",
+ "se_camera",
  "se_character",
  "se_chat",
  "se_cine",
@@ -1089,12 +1090,14 @@ dependencies = [
  "se_input",
  "se_liquid",
  "se_living_city",
+ "se_look",
  "se_matter",
  "se_mcp",
  "se_mods",
  "se_nav",
  "se_net",
  "se_openxr",
+ "se_patine",
  "se_physics",
  "se_pixel",
  "se_platform",
@@ -1108,9 +1111,11 @@ dependencies = [
  "se_seasons",
  "se_shader",
  "se_sky",
+ "se_space",
  "se_starter",
  "se_terrain",
  "se_tilemap",
+ "se_trail",
  "se_ui",
  "se_vehicle",
  "se_voice",
@@ -1815,6 +1820,7 @@ dependencies = [
  "se_audio",
  "se_brain",
  "se_build",
+ "se_camera",
  "se_character",
  "se_cine",
  "se_cloth",
@@ -1837,6 +1843,7 @@ dependencies = [
  "se_mcp",
  "se_mods",
  "se_net",
+ "se_patine",
  "se_physics",
  "se_pixel",
  "se_populate",
@@ -1848,6 +1855,7 @@ dependencies = [
  "se_script",
  "se_script_api",
  "se_shard",
+ "se_space",
  "se_starter",
  "se_store",
  "se_terrain",
@@ -1861,6 +1869,7 @@ dependencies = [
  "se_xr",
  "serde",
  "serde_json",
+ "toml",
  "wgpu",
  "winit",
 ]
@@ -3634,6 +3643,7 @@ dependencies = [
  "naga-types",
  "num-traits",
  "once_cell",
+ "pp-rs",
  "rustc-hash 1.1.0",
  "spirv",
  "thiserror 2.0.21",
@@ -4769,6 +4779,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4a6394b9e965e73d0a289ee54f589087e2c676aedf60885baf52c76b771e4958"
 
 [[package]]
+name = "pp-rs"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bb458bb7f6e250e6eb79d5026badc10a3ebb8f9a15d1fff0f13d17c71f4d6dee"
+dependencies = [
+ "unicode-xid",
+]
+
+[[package]]
 name = "ppv-lite86"
 version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5632,6 +5651,7 @@ dependencies = [
 name = "se_assetpipe"
 version = "0.1.0"
 dependencies = [
+ "glam 0.34.3",
  "image 0.25.9",
  "psd",
  "se_core",
@@ -5712,9 +5732,11 @@ dependencies = [
  "se_compat",
  "se_core",
  "se_creator",
+ "se_patine",
  "se_platform",
  "se_render",
  "se_starter",
+ "se_ui",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5730,6 +5752,7 @@ dependencies = [
  "glam 0.34.3",
  "se_command",
  "se_core",
+ "se_destruction",
  "se_ecs",
  "se_nav",
  "se_physics",
@@ -5738,6 +5761,21 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_camera"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_core",
+ "se_ecs",
+ "se_physics",
+ "se_script",
+ "se_script_api",
+ "se_ui",
+ "se_vehicle",
 ]
 
 [[package]]
@@ -5879,6 +5917,7 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "toml",
+ "web-time",
 ]
 
 [[package]]
@@ -5913,6 +5952,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_demos"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "js-sys",
+ "se_command",
+ "se_core",
+ "se_destruction",
+ "se_ecs",
+ "se_heat",
+ "se_liquid",
+ "se_look",
+ "se_nav",
+ "se_physics",
+ "se_render",
+ "se_web",
+ "se_wind",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
 name = "se_deploy"
 version = "0.1.0"
 dependencies = [
@@ -5940,6 +6005,7 @@ dependencies = [
  "se_ecs",
  "se_liquid",
  "se_matter",
+ "se_nav",
  "se_net",
  "se_physics",
  "serde",
@@ -5973,6 +6039,7 @@ dependencies = [
  "se_liquid",
  "se_matter",
  "se_physics",
+ "se_sky",
  "serde",
  "serde_json",
 ]
@@ -6070,6 +6137,8 @@ dependencies = [
  "se_liquid",
  "se_matter",
  "se_physics",
+ "se_seasons",
+ "se_sky",
  "se_wind",
  "serde",
  "serde_json",
@@ -6100,15 +6169,20 @@ dependencies = [
 name = "se_liquid"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bevy_ecs",
  "glam 0.34.3",
  "se_command",
  "se_core",
  "se_ecs",
  "se_matter",
+ "se_net",
  "se_physics",
+ "se_sky",
+ "se_terrain",
  "serde",
  "serde_json",
+ "zstd",
 ]
 
 [[package]]
@@ -6145,6 +6219,20 @@ dependencies = [
  "tokio",
  "toml",
  "ureq",
+]
+
+[[package]]
+name = "se_look"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_core",
+ "se_destruction",
+ "se_ecs",
+ "se_physics",
+ "se_render",
+ "se_sky",
 ]
 
 [[package]]
@@ -6201,6 +6289,7 @@ dependencies = [
  "se_matter",
  "se_mods",
  "se_nav",
+ "se_patine",
  "se_physics",
  "se_pixel",
  "se_platform",
@@ -6214,6 +6303,7 @@ dependencies = [
  "se_senses",
  "se_shader",
  "se_sky",
+ "se_space",
  "se_starter",
  "se_store",
  "se_terrain",
@@ -6232,6 +6322,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "toml",
+ "ureq",
 ]
 
 [[package]]
@@ -6286,6 +6377,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "web-time",
 ]
 
 [[package]]
@@ -6323,6 +6415,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_patine"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "image 0.25.9",
+ "naga",
+ "pollster",
+ "se_core",
+ "se_ecs",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "toml",
+ "wgpu",
+]
+
+[[package]]
 name = "se_persist"
 version = "0.1.0"
 dependencies = [
@@ -6353,6 +6463,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "web-time",
 ]
 
 [[package]]
@@ -6438,6 +6549,7 @@ dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
  "se_audio",
+ "se_camera",
  "se_command",
  "se_core",
  "se_ecs",
@@ -6527,6 +6639,7 @@ dependencies = [
  "se_liquid",
  "se_matter",
  "se_physics",
+ "se_space",
  "se_wind",
  "serde",
  "serde_json",
@@ -6540,6 +6653,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
+ "se_cine",
  "se_command",
  "se_core",
  "se_creator",
@@ -6549,6 +6663,7 @@ dependencies = [
  "se_physics",
  "se_script",
  "se_senses",
+ "se_trail",
  "se_ui",
  "se_vehicle",
  "serde",
@@ -6619,6 +6734,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_space"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_physics",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "se_starter"
 version = "0.1.0"
 dependencies = [
@@ -6649,6 +6778,7 @@ dependencies = [
 name = "se_terrain"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bevy_ecs",
  "glam 0.34.3",
  "image 0.25.9",
@@ -6660,6 +6790,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "zstd",
 ]
 
 [[package]]
@@ -6724,13 +6855,18 @@ version = "0.1.0"
 dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
+ "gltf",
+ "se_anim",
+ "se_audio",
  "se_command",
  "se_core",
  "se_ecs",
  "se_gas",
+ "se_liquid",
  "se_matter",
  "se_net",
  "se_physics",
+ "se_sky",
  "se_terrain",
  "se_wind",
  "serde",
@@ -6779,12 +6915,17 @@ dependencies = [
  "js-sys",
  "renet2",
  "renet2_netcode",
+ "se_core",
  "se_ecs",
  "se_living_city",
+ "se_look",
  "se_net",
  "se_render",
+ "se_sky",
  "se_terrain",
+ "se_ui",
  "se_walk",
+ "se_wind",
  "serde",
  "serde_json",
  "url",
@@ -6809,6 +6950,7 @@ dependencies = [
  "se_sky",
  "serde",
  "serde_json",
+ "web-time",
 ]
 
 [[package]]
@@ -7004,6 +7146,7 @@ dependencies = [
  "se_brain",
  "se_build",
  "se_building",
+ "se_character",
  "se_chat",
  "se_combat",
  "se_command",
@@ -7027,6 +7170,7 @@ dependencies = [
  "se_net",
  "se_persist",
  "se_physics",
+ "se_pixel",
  "se_populate",
  "se_race",
  "se_render",
@@ -7035,8 +7179,10 @@ dependencies = [
  "se_script_api",
  "se_shard",
  "se_sky",
+ "se_space",
  "se_starter",
  "se_terrain",
+ "se_trail",
  "se_ui",
  "se_vehicle",
  "se_voice",

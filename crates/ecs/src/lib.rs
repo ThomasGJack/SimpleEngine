@@ -32,6 +32,8 @@
 
 mod aim_target;
 mod body;
+mod clock;
+mod color_text;
 mod components;
 mod components2d;
 mod components3d;
@@ -47,10 +49,13 @@ mod layers;
 mod lights;
 mod links;
 mod liquid;
+mod liquid_flow;
 mod living_sky;
 mod maille;
 mod material;
 mod material_text;
+mod patine;
+mod player_camera;
 mod player_view;
 mod real_material;
 mod registry;
@@ -61,11 +66,16 @@ mod smoke_fire;
 mod smoke_fire_text;
 mod ui_label;
 mod ui_world;
+mod unknown;
 mod wind;
 
 pub use aim_target::AimTarget;
 pub use bevy_ecs;
-pub use body::{BoneSocket, HandTarget, LOOK_AT, LookAt, REACH, Reach, map_body_targets};
+pub use body::{
+    BoneSocket, HandTarget, HandWheel, LOOK_AT, LookAt, REACH, Reach, SeatSpace, SeatStyle,
+    Sitting, Thrown, map_body_targets,
+};
+pub use clock::{LONG_PLAY, add_exact, fold_loop, is_zero};
 pub use components::{Name, Sprite, SpriteFilter, Transform};
 pub use components2d::{
     AutoTileRule, Billboard, BillboardMode, Light2d, Light2dKind, Lighting2d, Occluder2d,
@@ -83,7 +93,9 @@ pub use crowd::{
 pub use electric::{
     Bolt, BulbKind, Cable, Device, Electric, ElectricState, Fault, Magnet, Plug, Pole, Power, Shock,
 };
-pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather, YearClock};
+pub use environment::{
+    Environment, GrassField, Season, Wake, Water, WaterKind, Weather, YearClock,
+};
 pub use error::EcsError;
 pub use gas::{
     GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasPump, GasShape, GasShell, GasVolume,
@@ -92,16 +104,17 @@ pub use heat::{Face, Heat, HeatSource, HeatState, RoomAir, Spray, SprayAgent};
 pub use hierarchy::{
     AttachedTo, Attachments, KeepWhenParentRemoved, LocalTransform, PARENT, Parent, attach,
     check_attach, children_of, descendants_of, detach, parent_id, parent_of, parents_first,
-    propagate_attachments, refresh_attachments, refresh_children, root_of, set_parent_id,
+    propagate_attachments, refresh_attachments, refresh_children, relink, root_of, set_parent_id,
     world_transform,
 };
-pub use id::{EntityId, EntityIndex, IdAllocator, ensure_id, find_entity, peek_entity};
+pub use id::{EntityId, EntityIndex, IdAllocator, assign_ids, ensure_id, find_entity, peek_entity};
 pub use layers::{
     LayerKind, LayerMask, Layered, MAX_MATERIAL_LAYERS, MaterialLayer, layered_material_from_text,
 };
 pub use lights::{LampKind, PointLight, ReflectionProbe};
 pub use links::{EntityMap, each, link_id, link_id_keys, link_id_or_zero, link_ids};
 pub use liquid::{LiquidLayer, LiquidOutlet, LiquidTank, WetFilm};
+pub use liquid_flow::{FlowEdge, FlowPool, FlowSwell, LiquidFlow, LiquidGate, LiquidSource};
 pub use living_sky::{
     CloudCover, DRIFT_ALTITUDES, LivingSky, WET_MEMORY, WeatherSystem, WeatherSystemKind,
     wind_aloft,
@@ -109,11 +122,15 @@ pub use living_sky::{
 pub use maille::Maille;
 pub use material::{
     AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, GpuLossRequest,
-    GpuRecoveries, HdrMode, HdrOutput, Material3d, MaterialStyle, ParticleBlend, ParticleEmitter,
-    PathTraceRequest, Pattern, PresentMode, RayTracing, ReferenceComparison, ReferenceRegion,
-    RenderStyle, Shading, Style, Upscaler,
+    GpuRecoveries, GpuRecoveryStep, HdrMode, HdrOutput, Material3d, MaterialStyle, ParticleBlend,
+    ParticleEmitter, PathTraceRequest, Pattern, PresentMode, RayTracing, ReferenceComparison,
+    ReferenceRegion, RenderStyle, Shading, Style, Upscaler,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
+pub use patine::{
+    PATINE_EXTENSION, Patine, PatinePlacement, PatineSheet, is_patine_file, patine_folder,
+};
+pub use player_camera::{CameraBlur, DriveView, FootView, PlayerCamera};
 pub use player_view::PlayerView;
 pub use real_material::RealMaterial;
 pub use registry::{ComponentRegistry, ComponentWatch, DecodedComponent, SerializedComponents};
@@ -122,13 +139,13 @@ pub use render_settings::{
     CullingOverride, DepthOfFieldOverride, ExposureOverride, FrameBudgetOverride, GiOverride,
     LueurModeOption, LueurOverride, MotionBlurOverride, MyriadeOverride, RayTracingOverride,
     ReflectionsOverride, RenderInfo, RenderQuality, RenderSettings, ShadowFilterMode,
-    ShadowsOverride, SimpleEffectOverride, SsaoOverride, SsrOverride, StreamingOverride,
-    TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
+    ShadowsOverride, SimpleEffectOverride, SkyVaultOverride, SsaoOverride, SsrOverride,
+    StreamingOverride, TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
 };
 pub use scatter::ScatterField;
 pub use seasons::{
-    Climate, Cohort, Herd, HerdMember, IceCover, PlantLife, PlantView, PlantZone, Planting,
-    Snowpack, Soil, Sown,
+    BurningCell, Climate, Cohort, Herd, HerdMember, IceCover, PlantLife, PlantView, PlantZone,
+    Planting, Snowpack, Soil, Sown, VegetationFire, Wildfire, WildfireView,
 };
 pub use smoke_fire::{
     EffectPreview, EffectStart, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,

@@ -3,6 +3,7 @@
 //! tout le monde voit la même météo à la même heure.
 
 use bevy_ecs::component::Component;
+use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 /// Météo.
@@ -177,6 +178,9 @@ pub struct Environment {
     /// Heure (0 à 24).
     #[serde(default = "Environment::default_time")]
     pub time_of_day: f32,
+    /// Ce que l'arrondi de `time_of_day` a laissé de côté : une journée de 24 h réelles dure 24 h.
+    #[serde(default, skip_serializing_if = "crate::is_zero")]
+    pub time_rest: f32,
     /// Durée d'une journée de jeu en secondes réelles (0 = heure figée).
     #[serde(default = "Environment::default_day_length")]
     pub day_length: f32,
@@ -332,6 +336,7 @@ impl Default for Environment {
     fn default() -> Self {
         Self {
             time_of_day: Self::default_time(),
+            time_rest: 0.0,
             day_length: Self::default_day_length(),
             weather: Weather::Clear,
             wind: Self::default_wind(),
@@ -384,7 +389,9 @@ impl Environment {
     pub fn advance(&mut self, dt: f32) {
         self.wind_drift = self.drift_after(f64::from(dt));
         if self.day_length > 0.0 {
-            self.time_of_day = (self.time_of_day + dt * 24.0 / self.day_length).rem_euclid(24.0);
+            let hours = f64::from(dt) * 24.0 / f64::from(self.day_length);
+            crate::add_exact(&mut self.time_of_day, &mut self.time_rest, hours);
+            self.time_of_day = self.time_of_day.rem_euclid(24.0);
         }
         if let Some(year) = &mut self.year {
             if year.seconds_per_day > 0.0 {
@@ -507,6 +514,23 @@ pub struct Water {
     /// l'absorption et la diffusion du liquide.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<[f32; 3]>,
+}
+
+/// Sillage d'un bateau (phase 168) : écrit à chaque tick par la simulation, jamais enregistré.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Default)]
+pub struct Wake {
+    /// Centre de la flottaison (m, monde).
+    pub position: Vec3,
+    /// Vitesse (m/s, monde).
+    pub velocity: Vec3,
+    /// Vitesse de virage (rad/s, positive vers la gauche).
+    pub turn: f32,
+    /// Longueur, tirant d'eau et largeur (m).
+    pub size: Vec3,
+    /// Volume d'eau déplacé (m³).
+    pub volume: f32,
+    /// Longueur du sillage déjà formé (m).
+    pub reach: f32,
 }
 
 impl Water {
@@ -682,5 +706,22 @@ mod tests {
         assert!(Season::parse("été").unwrap_err().contains("summer"));
         let env: Environment = serde_json::from_str(r#"{"weather":"rain"}"#).unwrap();
         assert_eq!(env.weather, Weather::Rain);
+    }
+
+    /// Une journée de 24 h réelles dure 24 h, jour et soir compris.
+    #[test]
+    fn a_real_time_day_lasts_a_real_day() {
+        let mut env = Environment {
+            time_of_day: 0.0,
+            day_length: 86_400.0,
+            ..Environment::default()
+        };
+        for hour in 1..24 {
+            for _ in 0..20 * 3600 {
+                env.advance(0.05);
+            }
+            let late = (env.time_of_day - hour as f32) * 3600.0;
+            assert!(late.abs() < 2.0, "{hour} h : {late} s d'écart");
+        }
     }
 }

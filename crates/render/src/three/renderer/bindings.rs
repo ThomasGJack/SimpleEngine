@@ -10,10 +10,12 @@ pub(super) const RT_TLAS_MOVING_BINDING: u32 = 31;
 pub(super) const RT_MATERIALS_BINDING: u32 = 32;
 /// Carte de teinte du soleil derrière les objets transparents.
 pub(super) const SUN_TINT_BINDING: u32 = 33;
+/// Reflets tracés des vitres.
+pub(super) const RT_GLASS_BINDING: u32 = 36;
 /// Phase 104 : réglages des ombres RT douces (cône du soleil, rayons, image).
 pub(super) const RT_SHADOW_PARAMS_BINDING: u32 = 30;
 
-pub(super) fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3] {
+pub(super) fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 4] {
     const VERTEX: [wgpu::VertexAttribute; 3] =
         wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2];
     const INSTANCE: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
@@ -22,6 +24,7 @@ pub(super) fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3]
     ];
     const SKIN: [wgpu::VertexAttribute; 2] =
         wgpu::vertex_attr_array![12 => Uint32x4, 13 => Float32x4];
+    const DETAIL: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![14 => Uint32x4];
     [
         Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex3d>() as wgpu::BufferAddress,
@@ -39,11 +42,20 @@ pub(super) fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3]
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &SKIN,
         }),
+        // Seulement pour les pipelines des matières à cartes.
+        Some(wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<DetailVertex>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &DETAIL,
+        }),
     ]
 }
 
 /// Phase 159 : état des nuages, leur ombre et son échantillonneur dans le groupe de la scène.
 pub(crate) const CLOUD_BINDINGS: [u32; 3] = [24, 25, 26];
+
+/// Abri de la pluie : carte vue de dessus et sa place dans le groupe de la scène.
+pub(crate) const COVER_BINDINGS: [u32; 2] = [34, 35];
 
 /// Entrée de texture de profondeur.
 pub(super) fn depth(
@@ -53,7 +65,8 @@ pub(super) fn depth(
     texture_entry(binding, wgpu::TextureSampleType::Depth, view_dimension)
 }
 
-/// Liaisons du groupe 0 de la passe PBR (la variante RT ajoute la TLAS en liaison 12).
+/// Liaisons du groupe 0 de la passe PBR : 16 textures au plus par étape,
+/// verre et cartes glTF compris, et la place est prise (la variante RT ajoute la TLAS en liaison 12).
 pub(super) fn scene_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
     let mut entries = vec![
         dynamic_entry(
@@ -61,7 +74,6 @@ pub(super) fn scene_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
             wgpu::ShaderStages::VERTEX_FRAGMENT,
             std::mem::size_of::<SceneUniform>() as u64,
         ),
-        depth(1, wgpu::TextureViewDimension::D2),
         sampler_entry(2, wgpu::SamplerBindingType::Comparison),
         storage_entry(3),
         storage_entry(4),
@@ -101,6 +113,8 @@ pub(super) fn scene_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
             wgpu::TextureViewDimension::D2,
         ),
         sampler_entry(edge, wgpu::SamplerBindingType::Filtering),
+        depth(COVER_BINDINGS[0], wgpu::TextureViewDimension::D2),
+        uniform_entry(COVER_BINDINGS[1], wgpu::ShaderStages::FRAGMENT),
     ]);
     entries
 }
@@ -222,8 +236,6 @@ pub(super) struct GroupInputs<'a> {
     pub(super) overrides: &'a wgpu::Buffer,
     pub(super) sun_shadows: &'a DepthArray,
     pub(super) sun_tint: &'a wgpu::TextureView,
-    /// Cascades du soleil (les couches suivantes ne servent qu'aux ombres par rayons).
-    pub(super) sun_cascades: u32,
     pub(super) point_shadows: &'a wgpu::TextureView,
     pub(super) shadow_sampler: &'a wgpu::Sampler,
     pub(super) sh: &'a wgpu::TextureView,
@@ -236,6 +248,8 @@ pub(super) struct GroupInputs<'a> {
     pub(super) myriade: &'a MyriadeGpu,
     /// Phase 159 : ombre des nuages (liaisons 24 à 26).
     pub(super) clouds: (&'a wgpu::Buffer, &'a wgpu::TextureView, &'a wgpu::Sampler),
+    /// Abri de la pluie (liaisons 34 et 35).
+    pub(super) cover: (&'a wgpu::TextureView, &'a wgpu::Buffer),
 }
 
 /// Liaisons du groupe 0 de la passe PBR (`env` : cubemap de la sonde de réflexion).
@@ -243,21 +257,11 @@ pub(super) fn scene_group_entries<'a>(
     i: &GroupInputs<'a>,
     env: &'a wgpu::TextureView,
 ) -> Vec<wgpu::BindGroupEntry<'a>> {
-    // Liaison 1 : dernière cascade seule (ombre simple des modèles Maille).
-    let last_cascade = i
-        .sun_shadows
-        .layer_views
-        .get(i.sun_cascades.saturating_sub(1) as usize)
-        .unwrap_or(&i.sun_shadows.view);
     let texture = wgpu::BindingResource::TextureView;
     let mut entries = vec![
         wgpu::BindGroupEntry {
             binding: 0,
             resource: slot_binding(i.view_buffer, std::mem::size_of::<SceneUniform>() as u64),
-        },
-        wgpu::BindGroupEntry {
-            binding: 1,
-            resource: texture(last_cascade),
         },
         wgpu::BindGroupEntry {
             binding: 2,
@@ -319,6 +323,14 @@ pub(super) fn scene_group_entries<'a>(
         wgpu::BindGroupEntry {
             binding: edge,
             resource: wgpu::BindingResource::Sampler(i.clouds.2),
+        },
+        wgpu::BindGroupEntry {
+            binding: COVER_BINDINGS[0],
+            resource: texture(i.cover.0),
+        },
+        wgpu::BindGroupEntry {
+            binding: COVER_BINDINGS[1],
+            resource: i.cover.1.as_entire_binding(),
         },
     ]);
     entries

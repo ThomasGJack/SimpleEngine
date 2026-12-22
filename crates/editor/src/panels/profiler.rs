@@ -9,10 +9,10 @@ use crate::theme::color;
 /// Couleur d'une portée de premier niveau dans le graphe.
 fn scope_color(name: &str) -> Color32 {
     match name {
-        "logique" => color::ACCENT,
+        "logique" => color::accent(),
         "rendu" => Color32::from_rgb(0x5a, 0xa9, 0xf0),
-        "interface" => color::OK,
-        "mcp" => color::WARN,
+        "interface" => color::ok(),
+        "mcp" => color::warn(),
         _ => Color32::from_rgb(0x9a, 0x8c, 0xf0),
     }
 }
@@ -29,7 +29,7 @@ impl Viewer<'_> {
                 if ui.button("Arrêter la mesure").clicked() {
                     profiler.stop();
                 }
-                ui.label(RichText::new("enregistrement en cours").color(color::ERROR));
+                ui.label(RichText::new("enregistrement en cours").color(color::error()));
             } else if ui.button("Démarrer la mesure").clicked() {
                 profiler.start();
             }
@@ -49,7 +49,7 @@ impl Viewer<'_> {
             };
             ui.label(
                 RichText::new(format!("{} images · {gpu}", prof.frame_count()))
-                    .color(color::MUTED)
+                    .color(color::muted())
                     .small(),
             );
         });
@@ -64,7 +64,7 @@ impl Viewer<'_> {
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, CornerRadius::same(6), color::VIEWPORT);
+        painter.rect_filled(rect, CornerRadius::same(6), color::viewport());
         let shown: Vec<_> = frames.iter().rev().take(300).rev().collect();
         let max_ms = shown
             .iter()
@@ -78,14 +78,14 @@ impl Viewer<'_> {
                 let y = y_of(budget);
                 painter.line_segment(
                     [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
-                    Stroke::new(1.0, color::BORDER),
+                    Stroke::new(1.0, color::border()),
                 );
                 painter.text(
                     Pos2::new(rect.right() - 4.0, y - 2.0),
                     Align2::RIGHT_BOTTOM,
                     label,
                     FontId::proportional(10.0),
-                    color::MUTED,
+                    color::muted(),
                 );
             }
         }
@@ -95,7 +95,7 @@ impl Viewer<'_> {
                 Align2::CENTER_CENTER,
                 "Cliquer « Démarrer la mesure » (ou outil MCP profile_start) pour mesurer chaque image",
                 FontId::proportional(13.0),
-                color::MUTED,
+                color::muted(),
             );
         } else {
             #[allow(clippy::cast_precision_loss)]
@@ -120,7 +120,7 @@ impl Viewer<'_> {
                         Pos2::new(x, y_of(total)),
                         Pos2::new(x + bar_w - 0.5, y_of(acc)),
                     );
-                    painter.rect_filled(r, CornerRadius::ZERO, color::BORDER);
+                    painter.rect_filled(r, CornerRadius::ZERO, color::border());
                 }
                 if let Some(gpu) = frame.gpu_ms {
                     gpu_points.push(Pos2::new(x + bar_w / 2.0, y_of(gpu)));
@@ -158,7 +158,7 @@ impl Viewer<'_> {
             Align2::LEFT_TOP,
             format!("{max_ms:.0} ms"),
             FontId::proportional(10.0),
-            color::MUTED,
+            color::muted(),
         );
 
         // Légende.

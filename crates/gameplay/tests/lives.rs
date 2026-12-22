@@ -599,6 +599,37 @@ fn a_death_is_mourned_by_the_family_only() {
     assert_eq!(s["grieving"], false, "{s}");
 }
 
+/// Santé, telle que `se_combat` l'enregistre.
+#[derive(bevy_ecs::component::Component, Clone, serde::Serialize, serde::Deserialize)]
+struct Health {
+    current: f32,
+    max: f32,
+}
+
+#[test]
+fn a_death_without_culprit_is_mourned_too() {
+    let mut h = hamlet();
+    h.engine.registry.register::<Health>("Health").unwrap();
+    let bruno = find_entity(&mut h.engine.world, h.bruno).unwrap();
+    let healthy = Health {
+        current: 100.0,
+        max: 100.0,
+    };
+    h.engine.world.entity_mut(bruno).insert(healthy);
+    h.engine.run_ticks(80);
+    assert!(!life(&mut h.engine.world, h.bruno).dead);
+    // Une chute, un loup, un incendie : personne à accuser.
+    let mut health = h.engine.world.get_mut::<Health>(bruno).unwrap();
+    health.current = 0.0;
+    h.engine.run_ticks(80);
+    assert!(life(&mut h.engine.world, h.bruno).dead);
+    let f = call(&mut h.engine, "lives.facts", json!({ "kind": "death" }));
+    assert_eq!(f["facts"].as_array().unwrap().len(), 1, "{f}");
+    until(&mut h.engine, 0, 19.0);
+    let s = call(&mut h.engine, "lives.status", json!({ "entity": h.alma }));
+    assert_eq!(s["grieving"], true, "{s}");
+}
+
 #[test]
 fn a_secret_theft_stays_secret_and_kindness_is_known() {
     let mut h = hamlet();
@@ -814,4 +845,41 @@ fn a_rumour_heard_again_does_not_weigh_twice() {
     h.engine.run_ticks(5);
     let f = call(&mut h.engine, "lives.facts", json!({ "kind": "assault" }));
     assert!(f["facts"].as_array().unwrap().is_empty(), "{f}");
+}
+
+/// Défaut vu dans la démo : « Cette nuit » raconté en plein soleil, faute d'une seule horloge.
+#[test]
+fn the_town_lives_by_the_sun_of_the_scene() {
+    let mut h = hamlet();
+    let sky = call(&mut h.engine, "survival.time", json!({}));
+    assert!(sky["hour"].as_f64().is_some());
+    h.engine.world.spawn(se_ecs::Environment {
+        time_of_day: 10.6,
+        day_length: 0.0,
+        ..se_ecs::Environment::default()
+    });
+    assign_ids(&mut h.engine.world, &h.engine.registry);
+    let time = |e: &mut Engine| {
+        let t = call(e, "survival.time", json!({}));
+        (t["day"].as_u64().unwrap(), t["hour"].as_f64().unwrap())
+    };
+    // Avant même le premier pas, puis soleil figé : l'heure ne bouge pas, les jours passent.
+    assert!((time(&mut h.engine).1 - 10.6).abs() < 1e-3);
+    let (first, _) = time(&mut h.engine);
+    call(&mut h.engine, "survival.set_time", json!({ "hour": 9 }));
+    h.engine.run_ticks(20);
+    assert!((time(&mut h.engine).1 - 9.0).abs() < 1e-3);
+    let mut q = h.engine.world.query::<&se_ecs::Environment>();
+    let sun = q.single(&h.engine.world).unwrap();
+    assert!((sun.time_of_day - 9.0).abs() < 1e-3 && sun.day_length == 0.0);
+    // Le soleil repart : minuit change de jour, une seule fois.
+    call(
+        &mut h.engine,
+        "survival.set_time",
+        json!({ "hour": 23.5, "day_length": 48 }),
+    );
+    h.engine.run_ticks(60);
+    let (day, hour) = time(&mut h.engine);
+    assert_eq!(day, first + 1);
+    assert!((hour - 1.0).abs() < 0.1, "{hour}");
 }

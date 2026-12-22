@@ -36,6 +36,18 @@ pub fn finish_mods() {
     }
 }
 
+/// `.seproj` désigné par `path` : le fichier lui-même, ou celui du dossier du projet.
+///
+/// # Errors
+/// Dossier illisible ou sans `.seproj`.
+pub fn project_file(path: &Path) -> Result<PathBuf> {
+    if path.is_dir() {
+        Ok(se_starter::project_file_in(path)?)
+    } else {
+        Ok(path.to_path_buf())
+    }
+}
+
 impl GameSource {
     /// Archive `.sepak` montée dans le cache utilisateur du jeu.
     ///
@@ -102,11 +114,12 @@ impl GameSource {
         }
     }
 
-    /// Fichier `.seproj` lu directement (développement, sans build).
+    /// Projet lu directement (développement, sans build) : son `.seproj` ou son dossier.
     ///
     /// # Errors
     /// Projet invalide.
     pub fn from_project(path: &Path) -> Result<Self> {
+        let path = &project_file(path)?;
         let project = ProjectFile::load(path)?;
         let dir = path.parent().unwrap_or(Path::new("."));
         let assets = project.assets_dir(dir);

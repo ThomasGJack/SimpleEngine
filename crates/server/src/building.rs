@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{With, Without};
+use bevy_ecs::query::{Or, With, Without};
 use bevy_ecs::world::World;
 use se_building::{Actor, BuildRequest, ObjectData, PieceKind, Rights, WorldObject};
 use se_core::Engine;
@@ -141,6 +141,8 @@ pub struct BuildingState {
     pub period: u64,
     /// Objets rechargés au démarrage.
     pub loaded: usize,
+    /// Objets cassables remis comme avant l'arrêt.
+    pub ruins: usize,
     ticks: u64,
     accepted: u64,
     refused: u64,
@@ -158,14 +160,35 @@ impl BuildingState {
     ///
     /// # Errors
     /// Composants en conflit, base illisible.
-    pub fn start(engine: &mut Engine, persistence: Option<WorldPersistence>) -> Result<Self> {
+    pub fn start(
+        engine: &mut Engine,
+        persistence: Option<WorldPersistence>,
+        scene: &str,
+    ) -> Result<Self> {
         se_building::install_engine(engine).context("installation du monde modifiable")?;
-        let mut loaded = 0;
+        let (mut loaded, mut ruins) = (0, 0);
         if let Some(p) = &persistence {
             let records = p
                 .saver
                 .load_all()
                 .context("chargement des objets du monde depuis la base")?;
+            let (broken, records): (Vec<_>, Vec<_>) = records
+                .into_iter()
+                .partition(|r| r.kind == se_destruction::persist::KIND);
+            // Les ruines d'abord : elles reprennent les identifiants de la scène.
+            let report = se_destruction::persist::start(
+                &mut engine.world,
+                &engine.registry,
+                scene,
+                broken.into_iter().map(|r| (r.uid, r.data)).collect(),
+            );
+            for e in &report.errors {
+                eprintln!("ruines : {e}");
+            }
+            ruins = report.loaded;
+            if ruins > 0 {
+                say!("ruines : {ruins} objet(s) remis comme avant l'arrêt");
+            }
             if !records.is_empty() {
                 let mut query = engine.world.query_filtered::<Entity, With<WorldObject>>();
                 let restored: Vec<Entity> = query.iter(&engine.world).collect();
@@ -180,7 +203,7 @@ impl BuildingState {
                     eprintln!("monde modifiable : objet ignoré au chargement : {e}");
                 }
                 loaded = report.loaded;
-                println!(
+                say!(
                     "monde modifiable : {loaded} objet(s) rechargé(s) depuis {}",
                     p.backend
                 );
@@ -192,6 +215,7 @@ impl BuildingState {
             builders: Vec::new(),
             period: 4,
             loaded,
+            ruins,
             ticks: 0,
             accepted: 0,
             refused: 0,
@@ -318,7 +342,18 @@ impl BuildingState {
         };
         p.last_queue = Instant::now();
         let (upserts, deletes) = se_building::take_changes(&mut engine.world, &engine.registry);
-        let n = upserts.len() + deletes.len();
+        let ruins = se_destruction::persist::take_changes(&mut engine.world, &engine.registry);
+        let n = upserts.len() + deletes.len() + ruins.len();
+        for r in ruins {
+            match r.data {
+                Some(data) => {
+                    let kind = se_destruction::persist::KIND;
+                    p.saver
+                        .queue_upsert(WorldObjectRecord::new(r.uid, kind, data));
+                }
+                None => p.saver.queue_delete(r.uid),
+            }
+        }
         for o in upserts {
             p.saver
                 .queue_upsert(WorldObjectRecord::new(o.uid, o.kind, o.data));
@@ -383,7 +418,8 @@ fn object_of(r: WorldObjectRecord) -> ObjectData {
 pub fn mark_replicated(world: &mut World) {
     let mut query = world.query_filtered::<Entity, (
         With<WorldObject>,
-        With<se_ecs::Model3d>,
+        // Une pièce brisée n'a plus de modèle : ses morceaux s'affichent.
+        Or<(With<se_ecs::Model3d>, With<se_destruction::Rubble>)>,
         Without<Replicated>,
     )>();
     let new: Vec<Entity> = query.iter(world).collect();

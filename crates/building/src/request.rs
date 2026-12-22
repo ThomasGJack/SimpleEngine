@@ -7,7 +7,10 @@ use std::collections::BTreeSet;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use se_command::{Command, EntityId};
+use se_command::{Command, EntityId, MatterLibrary};
+use se_destruction::StructurePart;
+use se_destruction::structure::build::StructureRequest;
+use se_destruction::structure::pieces;
 use se_ecs::{ComponentRegistry, SerializedComponents};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -677,7 +680,7 @@ impl Ctx<'_> {
     // ----- coûts -----
 
     /// Commande de mise à jour du compte du joueur : `delta` négatif = dépense.
-    fn ledger_change(&self, delta: &[(&str, i64)]) -> Result<Option<Command>, BuildError> {
+    fn ledger_change(&mut self, delta: &[(&str, i64)]) -> Result<Option<Command>, BuildError> {
         let Actor::Player(who) = self.actor else {
             return Ok(None);
         };
@@ -688,17 +691,15 @@ impl Ctx<'_> {
         if spending && !self.rules.costs {
             return Ok(None);
         }
-        let Some(uid) = self.idx.ledger else {
-            return if spending {
-                Err(BuildError::Cost(
-                    "aucun registre de matériaux (Ledger) dans ce monde".to_owned(),
-                ))
-            } else {
-                Ok(None)
-            };
+        // Créé avec la première dépense ou le premier gain, dans la même annulation.
+        let known = self.idx.ledger;
+        let mut ledger = match known {
+            Some(uid) => {
+                let (_, ledger) = self.object::<Ledger>(uid, ObjectKind::Ledger, "registre")?;
+                ledger.clone()
+            }
+            None => Ledger::default(),
         };
-        let (_, ledger) = self.object::<Ledger>(uid, ObjectKind::Ledger, "registre")?;
-        let mut ledger = ledger.clone();
         let account = ledger.accounts.entry(who.clone()).or_default();
         let mut missing = Vec::new();
         for (item, d) in delta {
@@ -717,7 +718,10 @@ impl Ctx<'_> {
             )));
         }
         account.retain(|_, v| *v > 0);
-        Ok(Some(self.set(uid, "Ledger", val(&ledger))?))
+        Ok(Some(match known {
+            Some(uid) => self.set(uid, "Ledger", val(&ledger))?,
+            None => Self::create(self.idx.allocate_uid(), vec![("Ledger", val(&ledger))]),
+        }))
     }
 
     fn costs_of(kind: PieceKind, factor: i64) -> Vec<(&'static str, i64)> {
@@ -910,7 +914,11 @@ impl Ctx<'_> {
         if kind == PieceKind::Door {
             parts.push(("Door", val(&Door::default())));
         }
-        let mut commands = vec![Self::create(uid, parts)];
+        let mut create = Self::create(uid, parts);
+        if let Command::CreateEntity { components, .. } = &mut create {
+            self.bear_like_neighbors(uid, &piece, components)?;
+        }
+        let mut commands = vec![create];
         commands.extend(ledger);
         let side = if kind.is_edge() {
             format!(" (côté {})", Side::from_rotation(rotation).name())
@@ -1016,6 +1024,56 @@ impl Ctx<'_> {
             })
             .collect();
         (pieces, furniture)
+    }
+
+    /// Une pièce posée contre une construction porteuse (phase 160) porte elle aussi.
+    fn bear_like_neighbors(
+        &self,
+        uid: u64,
+        piece: &BuildPiece,
+        components: &mut SerializedComponents,
+    ) -> Result<(), BuildError> {
+        let cell = piece.cell();
+        let near = |c: &Cell| {
+            (c.x - cell.x).abs() <= 1 && (c.y - cell.y).abs() <= 1 && (c.z - cell.z).abs() <= 1
+        };
+        let bearing = |uid: &u64| {
+            let entity = self.idx.entity(*uid);
+            entity.is_some_and(|e| self.world.get::<StructurePart>(e).is_some())
+        };
+        let Some(material) = pieces::matter_of(piece.kind.id()) else {
+            return Ok(());
+        };
+        let joined = self.idx.pieces.iter();
+        if !joined.into_iter().any(|(u, p)| near(&p.cell) && bearing(u)) {
+            return Ok(());
+        }
+        let library =
+            MatterLibrary::of(self.world).map_err(|e| BuildError::Invalid(e.to_string()))?;
+        let (transform, tint) = crate::visual::piece_visual(piece, false);
+        let mut present = serde_json::Map::new();
+        present.insert("Transform3d".to_owned(), val(&transform));
+        present.insert(
+            "Model3d".to_owned(),
+            serde_json::json!({ "model": crate::visual::CUBE_MODEL, "tint": tint }),
+        );
+        present.insert(
+            "Collider3d".to_owned(),
+            val(&crate::visual::piece_collider()),
+        );
+        pieces::bear(
+            &library,
+            &mut present,
+            material,
+            uid,
+            &StructureRequest::default(),
+        )
+        .map_err(BuildError::Invalid)?;
+        // Le son traverse déjà la pièce d'après son solide ; un moteur sans audio ne connaît
+        // pas ce composant.
+        present.remove("AudioOccluder");
+        components.extend(present);
+        Ok(())
     }
 
     fn remove(&mut self, uid: u64) -> Result<Planned, BuildError> {

@@ -25,14 +25,21 @@ struct Nature {
     params: vec4<f32>,
     // xy : vent (X, Z) en m/s ; z : 1 s'il neige ; w : éclair (0..1).
     wind: vec4<f32>,
-    // rgb : teinte saisonnière du feuillage.
+    // rgb : teinte saisonnière du feuillage ; w : éclat des étoiles (0 le jour et au crépuscule).
     tint: vec4<f32>,
     // rgb : couleur du brouillard (horizon) ; w : hauteur caractéristique du brouillard.
     fog_color: vec4<f32>,
     // rgb : lumière ambiante (ciel) ; w : 0 sans ciel (fond uni, dans `fog_color`).
     ambient: vec4<f32>,
     // xyz : origine de l'image dans le monde (phase 113) ; les positions en partent.
+    // w : part de l'air laissée sous soi (phase 170) : 0 au sol, 1 dans l'espace.
     origin: vec4<f32>,
+    // Phase 170, astre sous la caméra. xyz : son centre vu de la caméra ; w : rayon (km).
+    // `planet_turn` : son orientation (quaternion).
+    // `planet_air` : x altitude (km), y épaisseur de l'air (km), z 1 s'il est vivant, w pixel (rad).
+    planet: vec4<f32>,
+    planet_turn: vec4<f32>,
+    planet_air: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> nature: Nature;
@@ -109,9 +116,34 @@ fn ray_sphere(ro: vec3<f32>, rd: vec3<f32>, r: f32) -> vec2<f32> {
     return vec2<f32>(-b - s, -b + s);
 }
 
+// Lumière diffusée par l'air (`r`) et par les brumes (`m`), sans leur fonction de phase : elle
+// varie doucement avec la direction, donc se range dans une petite table (phase 106).
+struct AirLight {
+    r: vec3<f32>,
+    m: vec3<f32>,
+};
+
+// Couleur de l'air vu sous l'angle de cosinus `mu` avec le soleil.
+fn air_color(air: AirLight, mu: f32) -> vec3<f32> {
+    let phase_r = 3.0 / (16.0 * PI) * (1.0 + mu * mu);
+    let g = 0.76;
+    let phase_m = 3.0 / (8.0 * PI) * ((1.0 - g * g) * (1.0 + mu * mu))
+        / ((2.0 + g * g) * pow(1.0 + g * g - 2.0 * g * mu, 1.5));
+    return air.r * phase_r + air.m * phase_m;
+}
+
+// Direction du calcul de l'air : jamais sous l'horizon.
+fn air_direction(dir: vec3<f32>) -> vec3<f32> {
+    return normalize(vec3<f32>(dir.x, max(dir.y, 0.002), dir.z));
+}
+
 // Diffusion simple Rayleigh + Mie (modèle de Nishita), en luminance HDR.
 fn atmosphere(dir: vec3<f32>, sun: vec3<f32>) -> vec3<f32> {
-    let rd = normalize(vec3<f32>(dir.x, max(dir.y, 0.002), dir.z));
+    return air_color(atmosphere_light(dir, sun), dot(air_direction(dir), sun));
+}
+
+fn atmosphere_light(dir: vec3<f32>, sun: vec3<f32>) -> AirLight {
+    let rd = air_direction(dir);
     let ro = vec3<f32>(0.0, EARTH_R + 2.0, 0.0);
     let t = ray_sphere(ro, rd, ATMO_R).y;
     let steps = 12;
@@ -120,11 +152,6 @@ fn atmosphere(dir: vec3<f32>, sun: vec3<f32>) -> vec3<f32> {
     var sum_m = vec3<f32>(0.0);
     var od_r = 0.0;
     var od_m = 0.0;
-    let mu = dot(rd, sun);
-    let phase_r = 3.0 / (16.0 * PI) * (1.0 + mu * mu);
-    let g = 0.76;
-    let phase_m = 3.0 / (8.0 * PI) * ((1.0 - g * g) * (1.0 + mu * mu))
-        / ((2.0 + g * g) * pow(1.0 + g * g - 2.0 * g * mu, 1.5));
     for (var i = 0; i < steps; i++) {
         let p = ro + rd * (seg * (f32(i) + 0.5));
         let h = length(p) - EARTH_R;
@@ -154,7 +181,7 @@ fn atmosphere(dir: vec3<f32>, sun: vec3<f32>) -> vec3<f32> {
             sum_m += att * hm;
         }
     }
-    return (sum_r * BETA_R * phase_r + sum_m * BETA_M * phase_m) * SUN_POWER;
+    return AirLight(sum_r * BETA_R * SUN_POWER, sum_m * BETA_M * SUN_POWER);
 }
 
 // Nuages volumétriques : couche de 1200 à 2400 m, marche de rayon dans un bruit fbm.
@@ -171,7 +198,7 @@ fn clouds(ro: vec3<f32>, rd: vec3<f32>) -> vec4<f32> {
     let steps = 20;
     let seg = (t1 - t0) / f32(steps);
     let drift = vec3<f32>(nature.wind.x, 0.0, nature.wind.y) * nature.camera.w * 3.0
-        + nature.origin.xyz;
+        + vec3<f32>(nature.origin.x, 0.0, nature.origin.z);
     let sun = nature.sun.xyz;
     let sun_light = nature.sun_color.rgb * nature.sun_color.w;
     let sky_light = nature.ambient.rgb * 2.5;
@@ -207,6 +234,142 @@ fn clouds(ro: vec3<f32>, rd: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(color * fade, mix(1.0, transmit, fade));
 }
 
+// Point de l'image, avec sa vraie hauteur : l'origine de l'image monte avec un vaisseau.
+fn in_world(p: vec3<f32>) -> vec3<f32> {
+    return p + vec3<f32>(0.0, nature.origin.y, 0.0);
+}
+
+fn unturned(v: vec3<f32>) -> vec3<f32> {
+    let q = vec4<f32>(-nature.planet_turn.xyz, nature.planet_turn.w);
+    return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+
+// Bruit dont le détail suit la taille d'un pixel : `finest` est le plus petit motif visible.
+fn relief(p: vec3<f32>, finest: f32) -> f32 {
+    var sum = 0.0;
+    var amp = 0.5;
+    var size = 1.0;
+    var q = p;
+    for (var i = 0; i < 13; i++) {
+        let seen = clamp(size / finest - 1.0, 0.0, 1.0);
+        if seen <= 0.0 {
+            sum += amp;
+            break;
+        }
+        sum += mix(0.5, noise3(q), seen) * amp;
+        q = q * 2.03 + vec3<f32>(1.7, 9.2, 3.1);
+        size /= 2.03;
+        amp *= 0.5;
+    }
+    return sum;
+}
+
+// Rayon d'un pixel ramené au motif d'un bruit de fréquence `f`.
+fn planet_ground(n: vec3<f32>, finest: f32, alive: f32) -> vec4<f32> {
+    if alive < 0.5 {
+        let mare = clamp((relief(n * 1.7 + 3.0, finest * 1.7) - 0.46) * 6.0, 0.0, 1.0);
+        var shade = 0.16 + 0.12 * mare + 0.16 * (relief(n * 14.0, finest * 14.0) - 0.5);
+        var scale = 5.0;
+        for (var i = 0; i < 9; i++) {
+            if finest * scale > 0.3 {
+                break;
+            }
+            let p = n * scale;
+            let cell = floor(p);
+            let jitter = vec3<f32>(hash31(cell + 0.31), hash31(cell + 5.7), hash31(cell + 9.1));
+            let size = 0.12 + 0.16 * hash31(cell + 3.3);
+            let d = length(p - cell - 0.3 - jitter * 0.4) / size;
+            shade += (smoothstep(0.75, 0.9, d) * 0.05 - 0.03) * (1.0 - smoothstep(0.9, 1.1, d));
+            scale *= 2.3;
+        }
+        return vec4<f32>(max(shade, 0.03) * vec3<f32>(1.0, 0.97, 0.92), 0.0);
+    }
+    let land = relief(n * 2.1 + 8.0, finest * 2.1) - 0.5;
+    let cold = clamp(abs(n.y) + 0.12 * (relief(n * 6.0, finest * 6.0) - 0.5), 0.0, 1.0);
+    let snow = clamp((cold - 0.86) * 14.0, 0.0, 1.0);
+    if land < 0.0 {
+        let shore = exp(land * 60.0);
+        let sea = mix(vec3<f32>(0.006, 0.022, 0.065), vec3<f32>(0.02, 0.11, 0.14), shore);
+        return vec4<f32>(mix(sea, vec3<f32>(0.75), snow), 1.0 - snow);
+    }
+    let dry = clamp(relief(n * 3.3 + 11.0, finest * 3.3) * 4.0 - 1.7 - abs(cold - 0.35), 0.0, 1.0);
+    let grain = 0.7 + 0.6 * relief(n * 40.0, finest * 40.0);
+    var color = mix(vec3<f32>(0.035, 0.07, 0.022), vec3<f32>(0.32, 0.18, 0.075), dry) * grain;
+    color = mix(color, vec3<f32>(0.17, 0.14, 0.11), clamp(land * 6.0 - 1.2, 0.0, 1.0));
+    return vec4<f32>(mix(color, vec3<f32>(0.75), snow), 0.0);
+}
+
+// L'astre sous la caméra, son air et ses nuages, à partir du fond `behind`. En kilomètres.
+fn planet_view(rd: vec3<f32>, behind: vec3<f32>) -> vec3<f32> {
+    let radius = nature.planet.w;
+    let center = nature.planet.xyz;
+    let h = max(nature.planet_air.x, 0.001);
+    let air = nature.planet_air.y;
+    let alive = nature.planet_air.z;
+    let sun = nature.sun.xyz;
+    // Le soleil sans air (3,4) sur une surface mate.
+    let power = 1.08;
+    let b = dot(center, rd);
+    // `b² − (|c|² − R²)`, écrit avec l'altitude pour rester juste tout près du sol.
+    let near = h * (2.0 * radius + h);
+    let disc = b * b - near;
+    let hit = b > 0.0 && disc > 0.0;
+    var color = behind;
+    var t = max(b, 0.0);
+    if hit {
+        t = near / (b + sqrt(disc));
+    }
+    let n = normalize(rd * t - center);
+    let day = dot(n, sun);
+    // Jour, crépuscule, nuit : l'air adoucit la limite.
+    let soft = select(0.01, 0.12, air > 0.0);
+    let lit = smoothstep(-soft, soft, day);
+    if hit {
+        let slant = max(dot(n, -rd), 0.03);
+        let finest = 2.0 * t * nature.planet_air.w / (radius * sqrt(slant));
+        let at = unturned(n);
+        let ground = planet_ground(at, finest, alive);
+        color = ground.rgb * power * max(day, 0.0);
+        if ground.w > 0.0 {
+            let half_way = normalize(sun - rd);
+            let glint = pow(max(dot(n, half_way), 0.0), 180.0);
+            color += vec3<f32>(1.0, 0.92, 0.8) * glint * ground.w * 1.6 * lit;
+        }
+        if alive > 0.5 {
+            let swirl = vec3<f32>(at.x, at.y * 2.4, at.z) * 3.4;
+            let warp = vec3<f32>(relief(swirl, 0.05), relief(swirl + 7.0, 0.05), 0.0);
+            let q = swirl + warp * 2.0;
+            let c = relief(q, finest * 3.4) + 0.25 * (relief(q * 9.0, finest * 31.0) - 0.5);
+            let cover = smoothstep(0.55, 0.74, c) * 0.92;
+            color = mix(color, vec3<f32>(0.8) * power * max(day, 0.0), cover);
+        }
+    }
+    if air > 0.0 {
+        // Masse d'air traversée, en épaisseurs verticales au sol.
+        let low = select(max(length(rd * t - center) - radius, 0.0), 0.0, hit);
+        // Air jusqu'à l'infini vu sous l'angle `c` : `1 / (c + ε)`, exact au zénith et, à
+        // l'horizon, égal à `√(π R / 2 H)`.
+        let e = 1.0 / sqrt(0.5 * PI * radius / air);
+        let c = b / length(center);
+        let above = exp(-h / air) / (abs(c) + e);
+        var mass = above;
+        if hit {
+            mass = max(1.0 / (max(dot(n, -rd), 0.0) + e) - above, 0.0);
+        } else if b > 0.0 {
+            mass = max(2.0 / e * exp(-low / air) - above, 0.0);
+        }
+        let tau = vec3<f32>(0.046, 0.108, 0.265) * mass;
+        let through = exp(-tau);
+        // Soleil rasant : l'air rougit.
+        let dusk = exp(-vec3<f32>(0.046, 0.108, 0.265) * 1.0 / max(day + 0.1, 0.03));
+        let mu = dot(rd, sun);
+        let phase = 0.75 * (1.0 + mu * mu);
+        let glow = (1.0 - through) * dusk * lit * phase * power * 0.5;
+        color = color * through + glow;
+    }
+    return color;
+}
+
 // Ciel complet vu dans la direction `rd` (HDR, avant tonemapping).
 fn sky_radiance(rd: vec3<f32>) -> vec3<f32> {
     return sky_parts(rd, 60.0);
@@ -219,30 +382,44 @@ fn sky_without_sun(rd: vec3<f32>) -> vec3<f32> {
 
 // `disk` : luminance du disque du soleil.
 fn sky_parts(rd: vec3<f32>, disk: f32) -> vec3<f32> {
+    var c = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    if nature.origin.w < 0.3 {
+        c = clouds(in_world(nature.camera.xyz), rd);
+    }
+    return sky_over(rd, disk, atmosphere(rd, nature.sun.xyz), c);
+}
+
+// Assemble le ciel : `air` sans nuage, `c` nuages (couleur et transmittance).
+fn sky_over(rd: vec3<f32>, disk: f32, air: vec3<f32>, c: vec4<f32>) -> vec3<f32> {
     let sun = nature.sun.xyz;
-    var sky = atmosphere(rd, sun);
+    let vacuum = nature.origin.w;
+    var sky = air * (1.0 - vacuum);
     // Nuit : un peu de bleu nuit et des étoiles.
-    let night = nature.sun.w;
-    sky += vec3<f32>(0.004, 0.006, 0.014) * night;
-    if night > 0.01 && rd.y > 0.0 {
+    sky += vec3<f32>(0.004, 0.006, 0.014) * nature.sun.w * (1.0 - vacuum);
+    let stars = max(nature.tint.w, smoothstep(0.85, 1.0, vacuum));
+    if stars > 0.0 && (rd.y > 0.0 || vacuum > 0.5) {
         let cell = floor(rd * 300.0);
-        let star = step(0.9975, hash31(cell)) * night * (1.0 - nature.params.x);
+        let star = step(0.9975, hash31(cell)) * stars * (1.0 - nature.params.x);
         sky += vec3<f32>(star * 2.0);
     }
     // Disque du soleil.
     let mu = dot(rd, sun);
-    if mu > 0.99996 && rd.y > -0.01 {
+    if mu > 0.99996 && (rd.y > -0.01 || vacuum > 0.5) {
         sky += nature.sun_color.rgb * disk;
     }
-    let c = clouds(nature.camera.xyz, rd);
-    sky = sky * c.a + c.rgb;
+    if vacuum < 0.3 {
+        sky = mix(sky, sky * c.a + c.rgb, 1.0 - vacuum / 0.3);
+    }
     // Pluie / orage : ciel délavé, gris.
     let gray = dot(sky, vec3<f32>(0.3, 0.5, 0.2));
     sky = mix(sky, vec3<f32>(gray), nature.params.z * 0.6);
     sky += vec3<f32>(nature.wind.w * 3.0);
+    if vacuum > 0.0 && nature.planet.w > 0.0 {
+        sky = mix(sky, planet_view(rd, sky), smoothstep(0.0, 0.5, vacuum));
+    }
     // Sous l'horizon : sol sombre (il est en général caché par le terrain).
     if rd.y < 0.0 {
-        sky = mix(sky, nature.fog_color.rgb * 0.6, clamp(-rd.y * 8.0, 0.0, 1.0));
+        sky = mix(sky, nature.fog_color.rgb * 0.6, clamp(-rd.y * 8.0, 0.0, 1.0) * (1.0 - vacuum));
     }
     return sky;
 }

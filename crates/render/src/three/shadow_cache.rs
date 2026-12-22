@@ -42,6 +42,9 @@ pub(crate) enum ShadowKind {
         priority: f32,
         position: Vec3,
         range: f32,
+        /// La caméra peut voir ce qu'éclaire cette face. Sinon, une carte déjà dessinée
+        /// attend d'être vue pour être refaite.
+        visible: bool,
     },
 }
 
@@ -158,6 +161,10 @@ impl ShadowCache {
                         out[k] = ShadowDecision::Reuse(e.view_proj);
                         counts.deferred += 1;
                     }
+                }
+                ShadowKind::PointFace { visible: false, .. } => {
+                    out[k] = ShadowDecision::Reuse(e.view_proj);
+                    counts.deferred += 1;
                 }
                 ShadowKind::PointFace { priority, .. } => {
                     // Plus elle attend, plus elle devient urgente : aucune n'est oubliée.
@@ -287,6 +294,7 @@ mod tests {
                 priority,
                 position: Vec3::ZERO,
                 range: 10.0,
+                visible: true,
             },
             view_proj: Mat4::IDENTITY,
             signature: sig,
@@ -400,5 +408,33 @@ mod tests {
         c.add(1);
         c.add(2);
         assert_eq!(a.finish(), c.finish());
+    }
+
+    #[test]
+    fn a_face_out_of_sight_waits_to_be_seen() {
+        let hidden = |sig| {
+            let mut r = face(9, 1.0, sig);
+            if let ShadowKind::PointFace { visible, .. } = &mut r.kind {
+                *visible = false;
+            }
+            r
+        };
+        let mut cache = ShadowCache::default();
+        // Jamais dessinée : dessinée une fois.
+        assert_eq!(
+            cache.decide(&[hidden(Some(1))], POLICY, true),
+            [ShadowDecision::Render]
+        );
+        // Son contenu change sans arrêt : elle attend, jusqu'à être vue.
+        for _ in 0..3 {
+            assert_ne!(
+                cache.decide(&[hidden(None)], POLICY, true),
+                [ShadowDecision::Render]
+            );
+        }
+        assert_eq!(
+            cache.decide(&[face(9, 1.0, None)], POLICY, true),
+            [ShadowDecision::Render]
+        );
     }
 }

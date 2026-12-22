@@ -13,6 +13,7 @@
 //! Tout le réseau tourne sur le fil du moteur (sockets UDP non bloquantes) : pas de `tokio`.
 
 pub mod aoi;
+pub mod attach;
 pub mod bandwidth;
 pub mod bitpack;
 pub mod bots;
@@ -23,6 +24,7 @@ pub mod compress;
 #[cfg(feature = "native")]
 pub mod config;
 pub mod delta;
+pub mod environment;
 pub mod error;
 pub mod idhash;
 pub mod interest;
@@ -39,11 +41,15 @@ pub mod priority;
 pub mod probe;
 pub mod protocol;
 pub mod replication;
+pub mod roster;
 #[cfg(feature = "native")]
 pub mod server;
 #[cfg(feature = "native")]
 pub mod snapshot;
+pub mod tilt;
 pub mod walk;
+#[cfg(feature = "native")]
+pub mod world_ids;
 
 pub use aoi::{AoiGrid, DEFAULT_CELL_SIZE};
 pub use bandwidth::{
@@ -54,24 +60,26 @@ pub use bots::BotBrain;
 #[cfg(feature = "native")]
 pub use client::{
     ClientOptions, ClientState, ControlUpdate, NetClient, PredictionStats, QueueStatus,
-    RemoteEntity, UpdateNotice,
+    RemoteEntity, RemoteMotion, UpdateNotice,
 };
 pub use compress::PacketCodec;
 #[cfg(feature = "native")]
 pub use config::{
     BrainLearningConfig, ModsServerConfig, PlayerSave, RespawnMode, SERVER_CONFIG_EXTENSION,
-    SERVER_CONFIG_VERSION, ServerConfig, WebConfig,
+    SERVER_CONFIG_NAMES, SERVER_CONFIG_VERSION, ServerConfig, WebConfig,
 };
+pub use environment::{EnvironmentState, EnvironmentWatch, environment_of, write_environment};
 pub use error::NetError;
-pub use interest::{InterestLayer, NetAudible, ViewPoint};
+pub use interest::{AutoReach, InterestLayer, NetAudible, NetReach, ViewPoint, reach_cells};
 pub use interpolation::{InterpolationBuffer, NetPose, ServerClock, SmoothingSettings};
 #[cfg(feature = "native")]
 pub use lag::{LagSettings, LaggySocket, LinkSwitch};
 pub use layer::{DEFAULT_LAYER, Layer};
 pub use monitor::{ConnectionMonitor, NetHealth, NetQuality, NetSample};
 pub use movement::{
-    DEFAULT_PLAYER_SPEED, MoveInput, NetId, Player, Replicated, add_session_hooks, apply_input,
-    apply_input_facing, from_plane, plane_of, player_color, walk_freely, yaw_towards,
+    AlsoSees, DEFAULT_PLAYER_SPEED, Everywhere, MoveInput, NetId, Player, Replicated,
+    add_session_hooks, apply_input, apply_input_facing, from_plane, plane_of, player_color,
+    walk_freely, yaw_towards,
 };
 pub use priority::NetImportance;
 pub use protocol::{
@@ -89,11 +97,13 @@ pub use server::{
     JoinReport, LobbyEvent, MOVING_HOLD_TICKS, ModCheck, NET_KEY_BYTES, NET_KEY_ENV, NetServer,
     PACKET_OVERHEAD, PlayerSession, PlayerStateKeeper, QueueMember, QueueRow, ServerEvent,
     SessionLoader, SessionLookup, SessionToken, ViewerInfo, ViewerStats, WebAccess,
-    WebTransportKind, new_net_key, parse_net_key, random_client_id,
+    WebTransportKind, lan_address, new_net_key, parse_net_key, random_client_id,
 };
 #[cfg(feature = "native")]
 pub use snapshot::{WORLD_SAVE_FILE, load_world_snapshot, save_world_snapshot};
 pub use walk::{
-    BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, ClientWalker, Ride, RideView, ServerWalker, WalkMove,
-    WalkState,
+    BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, BUTTON_WALK_SPRINT, ClientWalker, Ride, RideView,
+    ServerWalker, WalkMove, WalkState,
 };
+#[cfg(feature = "native")]
+pub use world_ids::{WorldIds, give_back_id, remember_id};

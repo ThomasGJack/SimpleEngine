@@ -11,9 +11,11 @@ use se_input::{
 };
 use se_net::MoveInput;
 use se_vehicle::controls::{
-    BUTTON_CONFIG, BUTTON_ENGINE, BUTTON_JUMP, BUTTON_SLOW, BUTTON_SPRINT, BUTTON_USE,
-    BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT,
+    BUTTON_CONFIG, BUTTON_ENGINE, BUTTON_JUMP, BUTTON_RIGHTING, BUTTON_SLOW, BUTTON_SPRINT,
+    BUTTON_USE, BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT,
 };
+use se_vehicle::machine::Core;
+use se_vehicle::righting::is_overturned;
 use se_vehicle::{Seated, Vehicle, VehicleKind};
 use winit::keyboard::KeyCode;
 
@@ -21,7 +23,9 @@ use crate::net_game::NetSession;
 use crate::touch_view::TouchInput;
 
 /// Boutons envoyés au serveur (phase 30) : F monte ou descend, Espace saute ou freine à main,
-/// Maj galope ou met les gaz, Ctrl va au pas ou réduit les gaz, Q et E sont le palonnier. C sort
+/// Maj galope ou met les gaz, Ctrl va au pas ou réduit les gaz, Q et E sont le palonnier. Sur une
+/// voiture ou une moto, Q et E sont les clignotants, C les phares, et R tenu la remet sur ses
+/// roues ; sur un aéronef, C sort
 /// les volets, le train ou le parachute, X coupe ou relance le moteur (phase 169).
 const BUTTONS: [(&[KeyCode], u8); 8] = [
     (&[KeyCode::KeyF], BUTTON_USE),
@@ -35,7 +39,7 @@ const BUTTONS: [(&[KeyCode], u8); 8] = [
 ];
 
 /// Touches de la partie en ligne qu'une commande tactile peut enfoncer.
-const KEYS: [KeyCode; 23] = [
+const KEYS: [KeyCode; 26] = [
     KeyCode::KeyW,
     KeyCode::KeyA,
     KeyCode::KeyS,
@@ -54,8 +58,11 @@ const KEYS: [KeyCode; 23] = [
     KeyCode::KeyE,
     KeyCode::KeyC,
     KeyCode::KeyX,
+    KeyCode::KeyG,
     KeyCode::KeyH,
     KeyCode::KeyM,
+    KeyCode::KeyO,
+    KeyCode::KeyR,
     KeyCode::Digit1,
     KeyCode::Digit2,
     KeyCode::Digit3,
@@ -63,7 +70,7 @@ const KEYS: [KeyCode; 23] = [
 
 /// Boutons de la disposition fournie : touche, texte, place. Plusieurs partagent une touche ou
 /// une place : la situation du joueur choisit ([`situation`]).
-const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 23] = [
+const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 39] = [
     (KeyCode::Space, "Sauter", [0.86, 0.84]),
     (KeyCode::Space, "Frein", [0.86, 0.84]),
     (KeyCode::KeyE, "Agir", [0.765, 0.72]),
@@ -71,15 +78,22 @@ const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 23] = [
     (KeyCode::KeyF, "Descendre", [0.945, 0.68]),
     (KeyCode::ControlLeft, "Accroupi", [0.85, 0.52]),
     (KeyCode::ControlLeft, "Pas", [0.765, 0.72]),
+    (KeyCode::ShiftLeft, "Courir", [0.945, 0.40]),
     (KeyCode::ShiftLeft, "Galop", [0.85, 0.52]),
     (KeyCode::ShiftLeft, "Gaz +", [0.945, 0.40]),
     (KeyCode::ControlLeft, "Gaz -", [0.85, 0.52]),
     (KeyCode::ShiftLeft, "Monter +", [0.945, 0.40]),
     (KeyCode::ControlLeft, "Descendre -", [0.85, 0.52]),
+    (KeyCode::ShiftLeft, "Voiles +", [0.945, 0.40]),
+    (KeyCode::ControlLeft, "Voiles -", [0.85, 0.52]),
     (KeyCode::KeyQ, "Lacet <", [0.765, 0.84]),
     (KeyCode::KeyE, "Lacet >", [0.86, 0.84]),
     (KeyCode::KeyC, "Volets", [0.68, 0.12]),
     (KeyCode::KeyX, "Moteur", [0.77, 0.12]),
+    (KeyCode::KeyC, "Phares", [0.59, 0.12]),
+    (KeyCode::KeyR, "Redresser", [0.945, 0.40]),
+    (KeyCode::KeyQ, "Clignotant <", [0.68, 0.12]),
+    (KeyCode::KeyE, "Clignotant >", [0.77, 0.12]),
     (KeyCode::KeyQ, "Vue <", [0.68, 0.12]),
     (KeyCode::KeyE, "Vue >", [0.77, 0.12]),
     (KeyCode::Digit1, "1", [0.55, 0.32]),
@@ -87,6 +101,15 @@ const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 23] = [
     (KeyCode::Digit3, "3", [0.73, 0.32]),
     (KeyCode::KeyH, "Aide", [0.59, 0.12]),
     (KeyCode::KeyM, "Carte", [0.50, 0.12]),
+    (KeyCode::KeyF, "Embarquer", [0.945, 0.68]),
+    (KeyCode::KeyF, "Débarquer", [0.945, 0.68]),
+    (KeyCode::KeyF, "Piloter", [0.945, 0.68]),
+    (KeyCode::KeyF, "Quitter", [0.945, 0.68]),
+    (KeyCode::Space, "Avancer", [0.945, 0.40]),
+    (KeyCode::KeyX, "Reculer", [0.85, 0.52]),
+    (KeyCode::KeyC, "Larguer", [0.59, 0.12]),
+    (KeyCode::KeyO, "Orbite", [0.68, 0.12]),
+    (KeyCode::KeyG, "Se poser", [0.77, 0.12]),
 ];
 
 /// Commandes utiles au joueur en ce moment : touche et texte du bouton.
@@ -107,25 +130,97 @@ pub fn move_input(pressed: &HashSet<KeyCode>) -> MoveInput {
     MoveInput::new(x, y).with_buttons(buttons)
 }
 
+/// Véhicule que ce joueur conduit.
+fn driven(session: &NetSession) -> Option<&Vehicle> {
+    let id = session.vehicles.vehicle()?;
+    let entity = session.net.mirror_entity(id)?;
+    session.engine.world.get::<Vehicle>(entity)
+}
+
+/// Entrée d'un joueur : ses touches là où il est. Aux commandes d'un vaisseau, O et G parlent à
+/// l'ordinateur de bord comme en solo ; Maj et Ctrl n'y font rien.
+#[must_use]
+pub fn player_input(session: &NetSession, pressed: &HashSet<KeyCode>) -> MoveInput {
+    let mut input = move_input(pressed);
+    let own_view = session.city.decor().is_some();
+    if driven(session).is_some_and(|v| se_vehicle::lights::has_lights(&v.params)) {
+        if own_view {
+            // En ville, Q et E tournent la vue : pas de clignotant à chaque regard.
+            input.buttons &= !(BUTTON_YAW_LEFT | BUTTON_YAW_RIGHT);
+        }
+        if pressed.contains(&KeyCode::KeyR) {
+            input.buttons |= BUTTON_RIGHTING;
+        }
+    }
+    if session.piloted_ship().is_some() {
+        input.buttons &= !(BUTTON_SPRINT | BUTTON_SLOW);
+        for (code, bit) in [(KeyCode::KeyO, BUTTON_SPRINT), (KeyCode::KeyG, BUTTON_SLOW)] {
+            if pressed.contains(&code) {
+                input.buttons |= bit;
+            }
+        }
+    }
+    input
+}
+
 /// Commandes utiles : ce que le joueur peut faire là où il est.
 #[must_use]
 pub(crate) fn situation(session: &mut NetSession) -> Useful {
     use KeyCode::{
-        ControlLeft, Digit1, Digit2, Digit3, KeyC, KeyE, KeyF, KeyH, KeyM, KeyQ, KeyX, ShiftLeft,
-        Space,
+        ControlLeft, Digit1, Digit2, Digit3, KeyC, KeyE, KeyF, KeyG, KeyH, KeyM, KeyO, KeyQ, KeyR,
+        KeyX, ShiftLeft, Space,
     };
     let at = session.player_position_3d();
+    // Bouton de course : seulement si le jeu l'a réglée.
+    let runs = session
+        .net
+        .character()
+        .and_then(|c| c["character"]["sprint_speed"].as_f64())
+        .is_some_and(|factor| factor > 1.0);
+    let ship = session.ship_key();
+    if session.piloted_ship().is_some() {
+        let mut useful = vec![
+            (Space, "Avancer"),
+            (KeyX, "Reculer"),
+            (KeyQ, "Lacet <"),
+            (KeyE, "Lacet >"),
+            (KeyC, "Larguer"),
+            (KeyO, "Orbite"),
+            (KeyG, "Se poser"),
+        ];
+        useful.extend(ship.map(|text| (KeyF, text)));
+        return useful;
+    }
+    let driven = driven(session).map(|v| {
+        // Sans moteur, avancer et reculer hissent déjà les voiles.
+        let sails = v
+            .params
+            .built()
+            .is_some_and(|b| matches!(&b.core, Core::Machine(m) if m.power > 0.0 && m.has_sails()));
+        (v.params.kind(), sails)
+    });
+    let state = session.vehicles.predicted_state();
+    let overturned = state
+        .zip(self::driven(session))
+        .is_some_and(|(s, v)| is_overturned(&v.params, &s));
     let world = &mut session.engine.world;
-    let driven = session
-        .vehicles
-        .vehicle()
-        .and_then(|id| session.net.mirror_entity(id))
-        .and_then(|e| world.get::<Vehicle>(e))
-        .map(|v| v.params.kind());
-    if let Some(kind) = driven {
+    if let Some((kind, sails)) = driven {
         let mut useful = vec![(KeyF, "Descendre")];
+        if overturned {
+            useful.push((KeyR, "Redresser"));
+        }
         useful.extend_from_slice(match kind {
-            VehicleKind::Car | VehicleKind::Moto => &[(Space, "Frein")][..],
+            VehicleKind::Car | VehicleKind::Moto if session.city.decor().is_some() => {
+                &[(Space, "Frein"), (KeyC, "Phares")][..]
+            }
+            VehicleKind::Car | VehicleKind::Moto => &[
+                (Space, "Frein"),
+                (KeyC, "Phares"),
+                (KeyQ, "Clignotant <"),
+                (KeyE, "Clignotant >"),
+            ],
+            VehicleKind::Train => &[(Space, "Frein")],
+            VehicleKind::Boat if sails => &[(ShiftLeft, "Voiles +"), (ControlLeft, "Voiles -")],
             VehicleKind::Boat => &[],
             VehicleKind::Plane => &[
                 (ShiftLeft, "Gaz +"),
@@ -162,8 +257,13 @@ pub(crate) fn situation(session: &mut NetSession) -> Useful {
     let mut useful = Vec::new();
     if let Some(at) = at {
         useful.extend([(Space, "Sauter"), (ControlLeft, "Accroupi")]);
+        if runs {
+            useful.push((ShiftLeft, "Courir"));
+        }
         if se_vehicle::nearest_free_vehicle(world, at).is_some() {
             useful.push((KeyF, "Monter"));
+        } else if let Some(text) = ship {
+            useful.push((KeyF, text));
         }
     }
     if session.city.decor().is_some() {

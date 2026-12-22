@@ -50,9 +50,13 @@ mod liquid;
 mod log;
 mod luatype;
 mod matter;
+mod names;
+mod print;
+mod space;
 mod spec;
 mod spec_std;
 mod state;
+mod structure;
 mod testing;
 mod watch;
 mod wind;
@@ -84,11 +88,12 @@ pub use game::{
 pub use gestures::{hand_point, nearest_hand};
 pub use host::{
     DEFAULT_MEMORY_LIMIT, DEFAULT_TICK_BUDGET, EnvOverlay, LoadFilter, MEMORY_LIMIT_ENV,
-    ScriptHost, add_session_hooks, memory_limit_from_env, run_scripts,
+    ScriptHost, add_session_hooks, memory_limit_from_env, run_scripts, share_registry,
 };
 pub use log::{LogLevel, ScriptLog, ScriptLogs};
 pub use luatype::{LuaType, TypeList};
 pub use matter::install_matter;
+pub use names::{KnownNames, UnknownName};
 pub use spec::{
     API_EVENTS, API_MODULES, API_TYPES, ApiEvent, ApiFunction, ApiParam, ApiSpec, ApiType, api,
     api_functions, base_api, definitions, markdown, module_doc,

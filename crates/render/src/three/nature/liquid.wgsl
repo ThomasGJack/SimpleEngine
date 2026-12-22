@@ -12,16 +12,22 @@ const FAR_UNDER_WATER: f32 = 200.0;
 const FAR_IN_AIR: f32 = 400.0;
 
 struct Liquid {
-    // xyz : centre de la surface (étendue) ou du fond (cuve) ; w : 1 pour une rivière.
+    // xyz : centre de la surface (étendue) ou du fond (cuve) ; w : 1 pour une rivière,
+    // 2 pour un liquide qui coule (phase 161).
     center: vec4<f32>,
     // xyz : taille (étendue : X, profondeur, Z) ; w : sommets par côté.
     size: vec4<f32>,
-    // xy : courant (m/s) ; z : hauteur des vagues ; w : 1 si la cuve a des parois de verre.
+    // xy : courant (m/s) ; z : hauteur des vagues ; w : 1 si la cuve a des
+    // parois de verre, ou épaisseur de glace d'une étendue (m).
     flow: vec4<f32>,
-    // x : nombre de couches ; y : épaisseur de glace (m, étendue).
+    // x : nombre de couches. Étendue : y : nombre de sillages, zw : étendue de leur table (V²/g).
+    // Liquide qui coule : y : retard de l'image (s), z : 1 s'il mousse.
     count: vec4<f32>,
     // Du fond vers la surface : haut (altitude), indice, 1 pour un métal, ligne de la table.
     layers: array<vec4<f32>, 8>,
+    // Trois lignes par sillage : début, sens de marche ; courbure, vitesse, hauteur, couche ;
+    // longueur formée, longueur et largeur de la coque, resserrement des couches rapides.
+    wakes: array<vec4<f32>, 24>,
 };
 
 @group(1) @binding(0) var<uniform> liquid: Liquid;
@@ -32,6 +38,14 @@ struct Liquid {
 // Trois lignes par liquide : épaisseur optique, lumière renvoyée (selon l'épaisseur, 1e-5 m ×
 // 2^(i/2)), reflet d'un métal (selon le cosinus).
 @group(2) @binding(3) var tables: texture_2d<f32>;
+// Sillage de Kelvin : hauteur, pente vers l'arrière, pente de côté.
+@group(2) @binding(4) var wake_table: texture_2d_array<f32>;
+// Phase 106 : ciel reflété, préparé par la Voûte (`vault.eye.w` nul : pas préparé).
+@group(2) @binding(5) var<uniform> vault: Vault;
+@group(2) @binding(6) var air_r: texture_2d<f32>;
+@group(2) @binding(7) var air_m: texture_2d<f32>;
+@group(2) @binding(8) var mirror_layer: texture_2d<f32>;
+@group(2) @binding(9) var smooth_edge: sampler;
 
 // --- Lois ---------------------------------------------------------------------------------
 
@@ -86,6 +100,23 @@ fn reflectance(layer: vec4<f32>, cosine: f32) -> vec3<f32> {
     return vec3<f32>(fresnel(1.0, layer.y, cosine));
 }
 
+// Température du liquide (K), rangée avec son reflet ; 0 : trop froid pour luire.
+fn kelvin_of(layer: vec4<f32>) -> f32 {
+    return textureLoad(tables, vec2<i32>(0, i32(layer.w) + 2), 0).w;
+}
+
+// Lumière d'une surface à `kelvin` : même calcul que `heat_glow` dans material.rs.
+fn heat_glow(kelvin: f32) -> vec3<f32> {
+    if kelvin < 700.0 {
+        return vec3<f32>(0.0);
+    }
+    let u = 1000.0 / min(kelvin, 3600.0);
+    let red = min(exp(25.390794 + u * (-22.629852 + u * (-0.658117 + u * 0.356112))) * 0.0085, 400.0);
+    let green = max(1.37245 + u * (-3.784332 + u * (3.838051 - u * 1.39537)), 0.0);
+    let blue = max(2.279202 + u * (-12.830973 + u * (24.975487 - u * 16.80655)), 0.0) * step(1900.0, kelvin);
+    return red * vec3<f32>(1.0, green, blue);
+}
+
 // Lumière diffusée par une surface blanche horizontale en `at`, comme pour les objets de la
 // scène.
 fn illumination(at: vec3<f32>) -> vec3<f32> {
@@ -107,9 +138,22 @@ fn environment(dir: vec3<f32>) -> vec3<f32> {
     if nature.ambient.w < 0.5 {
         return nature.fog_color.rgb;
     }
-    if cloud_data.toward.w > 0.5 {
+    let ro = vec3<f32>(nature.camera.x, 0.0, nature.camera.z);
+    let living = cloud_data.toward.w > 0.5;
+    let clip = vault.view_proj * vec4<f32>(dir, 0.0);
+    if vault.eye.w > 0.5 && all(abs(clip.xy) < vec2<f32>(clip.w)) {
+        // Nuages déjà calculés dans cette direction ; le reste du ciel l'est au pixel près.
+        let c = textureSampleLevel(mirror_layer, smooth_edge, to_uv(clip), 0.0);
+        let clouds = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), clamp(c.a, 0.0, 1.0));
+        if !living {
+            return max(sky_over(dir, 60.0, table_air(dir), clouds), vec3<f32>(0.0));
+        }
+        let air = (table_air(dir) + night_air()) * (1.0 - nature.origin.w);
+        let clear = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+        return max(behind_clouds(in_world(ro), dir, air, clear, true) * clouds.a + clouds.rgb, vec3<f32>(0.0));
+    }
+    if living {
         // Les vaguelettes brouillent le reflet : moins de pas suffisent.
-        let ro = vec3<f32>(nature.camera.x, 0.0, nature.camera.z);
         return max(living_sky(ro, dir, 0.5, true, 40.0), vec3<f32>(0.0));
     }
     return max(sky_radiance(dir), vec3<f32>(0.0));
@@ -242,6 +286,8 @@ struct WaterOut {
     @location(0) world: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) crest: f32,
+    // xy : courant ; z : épaisseur ; w : écume.
+    @location(3) stream: vec4<f32>,
 };
 
 // Somme de 4 vagues de Gerstner orientées autour du vent ; renvoie le déplacement (xyz) et
@@ -278,6 +324,93 @@ fn gerstner(p: vec2<f32>, time: f32, normal: ptr<function, vec3<f32>>) -> vec3<f
     return offset;
 }
 
+struct WakeAt {
+    // Pente de l'eau selon X et Z.
+    slope: vec2<f32>,
+    foam: f32,
+};
+
+// Part de l'étendue couverte par une couche.
+fn wake_part(layer: f32, zoom: f32) -> f32 {
+    return min(1.0, zoom * exp2(-layer));
+}
+
+fn wake_texel(u: vec2<f32>, layer: f32, zoom: f32) -> vec3<f32> {
+    let size = vec2<f32>(textureDimensions(wake_table));
+    let low = i32(floor(layer));
+    let high = min(low + 1, i32(textureNumLayers(wake_table)) - 1);
+    let cell = u / liquid.count.zw * (size - 1.0);
+    let at = (cell / wake_part(f32(low), zoom) + 0.5) / size;
+    let next = (cell / wake_part(f32(high), zoom) + 0.5) / size;
+    let a = textureSampleLevel(wake_table, linear_sampler, at, low, 0.0).xyz;
+    let b = textureSampleLevel(wake_table, linear_sampler, next, high, 0.0).xyz;
+    return mix(a, b, layer - f32(low));
+}
+
+// Sillages des bateaux au point `p` ; `pixel` : taille d'un pixel sur l'eau (m).
+fn wakes_at(p: vec2<f32>, pixel: f32) -> WakeAt {
+    var out: WakeAt;
+    out.slope = vec2<f32>(0.0);
+    out.foam = 0.0;
+    for (var i = 0; i < i32(liquid.count.y); i++) {
+        let place = liquid.wakes[i * 3];
+        let wave = liquid.wakes[i * 3 + 1];
+        let hull = liquid.wakes[i * 3 + 2];
+        let ahead = place.zw;
+        let d = p - place.xy;
+        // Même repère que `Placement::local` : distance le long de la route, puis de côté.
+        var behind = -dot(d, ahead);
+        let across = vec2<f32>(ahead.y, -ahead.x);
+        var side = dot(d, across);
+        var back = -ahead;
+        var out_side = across;
+        if abs(wave.x) > 1e-4 {
+            let radius = 1.0 / wave.x;
+            let turn = sign(radius);
+            let spoke = vec2<f32>(behind, (radius - side) * turn);
+            let angle = atan2(spoke.x, spoke.y);
+            behind = angle * abs(radius);
+            side = radius - length(spoke) * turn;
+            back = -ahead * cos(angle) + across * sin(angle) * turn;
+            out_side = across * cos(angle) + ahead * sin(angle) * turn;
+        }
+        let reach = hull.x;
+        if behind <= 0.0 || behind >= reach || abs(side) > behind + hull.z {
+            continue;
+        }
+        let end = 1.0 - smoothstep(0.6 * reach, reach, behind);
+        let speed = wave.y;
+        let unit = speed * speed / 9.81;
+        let u = vec2<f32>(behind, abs(side)) / unit;
+        let part = wake_part(ceil(wave.w), hull.w);
+        let extent = liquid.count.zw * part;
+        if all(u < extent) {
+            let edge = 1.0 - smoothstep(vec2<f32>(0.8), vec2<f32>(1.0), u / extent);
+            // Des vagues plus petites que le pixel ne se voient plus une à une.
+            let seen = 1.0 - smoothstep(0.7, 2.5, pixel / (unit * part));
+            let start = smoothstep(0.0, 0.5 * hull.y, behind);
+            let w = wake_texel(u, wave.w, hull.w);
+            let s = w.yz * wave.z / unit * end * edge.x * edge.y * seen * start;
+            out.slope += back * s.x + out_side * s.y * sign(side);
+        }
+        // Eau brassée par la coque et l'hélice : une bande qui s'élargit lentement, et dont
+        // les bulles remontent en quelques secondes.
+        let stern = behind - 0.8 * hull.y;
+        let strip = max(0.5 * hull.z, 0.01) * pow(1.0 + max(stern, 0.0) / hull.y, 0.25);
+        let inside = 1.0 - smoothstep(0.6 * strip, 1.1 * strip, abs(side));
+        let age = max(stern, 0.0) / speed;
+        // Une coque sous l'eau n'en brasse pas la surface.
+        out.foam += inside * smoothstep(0.02, 0.2, hull.z / hull.y) * smoothstep(-0.2 * hull.y, 0.1 * hull.y, stern) * exp(-age / 5.0)
+            * smoothstep(1.0, 6.0, speed) * end;
+    }
+    // Une vague ne dépasse pas la pente où elle déferle (Stokes, 0,44) : le surplus écume.
+    let steep = length(out.slope);
+    out.foam += smoothstep(0.44, 1.0, steep);
+    out.slope /= sqrt(1.0 + (steep / 0.44) * (steep / 0.44));
+    out.foam = min(out.foam, 1.0);
+    return out;
+}
+
 @vertex
 fn vs_water(@builtin(vertex_index) vi: u32) -> WaterOut {
     let n = u32(liquid.size.w);
@@ -302,17 +435,104 @@ fn vs_water(@builtin(vertex_index) vi: u32) -> WaterOut {
     out.world = p;
     out.normal = normal;
     out.crest = crest;
+    out.stream = vec4<f32>(liquid.flow.xy, liquid.size.y, 0.0);
     return out;
+}
+
+struct FlowIn {
+    @location(0) position: vec3<f32>,
+    @location(1) slope: vec2<f32>,
+    @location(2) flow: vec2<f32>,
+    // Épaisseur, vitesse de montée, écume.
+    @location(3) state: vec3<f32>,
+};
+
+@vertex
+fn vs_flow(in: FlowIn) -> WaterOut {
+    var p = in.position;
+    if liquid.center.w > 2.5 {
+        // Gouttes : une surface fermée. Normale pliée sur un carré, vitesse entière.
+        var n = vec3<f32>(in.slope.x, 1.0 - abs(in.slope.x) - abs(in.slope.y), in.slope.y);
+        let fold = max(-n.y, 0.0);
+        n.x -= sign(n.x) * fold;
+        n.z -= sign(n.z) * fold;
+        p -= vec3<f32>(in.flow.x, in.state.y, in.flow.y) * liquid.count.y;
+        var bead: WaterOut;
+        bead.clip = nature.view_proj * vec4<f32>(p, 1.0);
+        bead.world = p;
+        bead.normal = normalize(n);
+        bead.crest = 0.0;
+        bead.stream = vec4<f32>(0.0, 0.0, in.state.x, 0.0);
+        return bead;
+    }
+    // L'image montre un instant entre deux ticks.
+    let step = in.state.y * liquid.count.y;
+    p.y -= clamp(step, -in.state.x, in.state.x);
+    var out: WaterOut;
+    out.clip = nature.view_proj * vec4<f32>(p, 1.0);
+    out.world = p;
+    out.normal = normalize(vec3<f32>(-in.slope.x, 1.0, -in.slope.y));
+    out.crest = 0.0;
+    out.stream = vec4<f32>(in.flow, in.state.x, in.state.z * liquid.count.z);
+    return out;
+}
+
+// Rides portées par un courant qui change d'un endroit à l'autre : deux motifs se relaient, sinon
+// le dessin s'étirerait sans fin.
+fn drifting(p: vec2<f32>, flow: vec2<f32>, time: f32, scale: f32) -> f32 {
+    let period = 2.0;
+    let a = fract(time / period);
+    let b = fract(time / period + 0.5);
+    let pa = p - flow * (a - 0.5) * period;
+    let pb = p - flow * (b - 0.5) * period + vec2<f32>(37.3, 11.9);
+    // Le motif tient au monde, pas à l'origine de l'image (phase 113).
+    let far = nature.origin.xyz * scale;
+    let base = floor(far);
+    let ha = fbm_from(vec3<f32>(pa.x, time * 0.6, pa.y) * scale + (far - base), base);
+    let hb = fbm_from(vec3<f32>(pb.x, time * 0.6, pb.y) * scale + (far - base), base);
+    return mix(ha, hb, abs(2.0 * a - 1.0));
+}
+
+// Température de surface d'une lave (K). Sa croûte refroidit avec le logarithme de son âge :
+// T = 303 °C - 140 log10(heures), mesuré sur les coulées du Kilauea (Hon et al., 1994). Les
+// plaques ont le temps que le courant leur laisse, les fentes entre elles viennent de s'ouvrir.
+fn crust(p: vec2<f32>, flow: vec2<f32>, time: f32, kelvin: f32) -> f32 {
+    let speed = length(flow);
+    let plate = log2(clamp(3.0 / max(speed, 1e-4), 2.0, 3600.0)) * 0.30103;
+    let grain = drifting(p, flow, time, 1.1);
+    let torn = smoothstep(0.86, 1.0, 1.0 - abs(grain - 0.47) * mix(5.0, 2.0, clamp(speed, 0.0, 1.0)));
+    let age = mix(plate, -2.5, torn);
+    return min(303.0 + 273.15 - 140.0 * (age - 3.5563), kelvin);
 }
 
 @fragment
 fn fs_water(in: WaterOut) -> LiquidOut {
     let layer = liquid.layers[0];
+    let pixel = length(fwidth(in.world.xz));
     var n = normalize(in.normal);
     let time = nature.camera.w;
     // Rides : aucune sur un liquide calme, dont la surface est un miroir plan.
-    let calm = clamp(liquid.flow.z * 4.0 + length(liquid.flow.xy) * 0.3, 0.0, 1.0);
-    if calm > 0.0 {
+    let running = liquid.center.w > 1.5;
+    let beads = liquid.center.w > 2.5;
+    let thick = in.stream.z;
+    let speed = length(in.stream.xy);
+    var calm = clamp(liquid.flow.z * 4.0 + length(liquid.flow.xy) * 0.3, 0.0, 1.0);
+    var restless = calm;
+    if running {
+        // Un film ou un liquide lent reste lisse.
+        calm = clamp(speed * 0.35, 0.0, 1.0) * smoothstep(0.01, 0.15, thick);
+        restless = clamp(speed, 0.0, 1.0);
+        // Au loin, une ride est plus petite qu'un pixel.
+        calm *= min(1.0, 40.0 / max(distance(nature.camera.xyz, in.world), 1.0));
+        if calm > 0.0 {
+            let e = 0.15;
+            let p = in.world.xz;
+            let h0 = drifting(p, in.stream.xy, time, 1.3);
+            let hx = drifting(p + vec2<f32>(e, 0.0), in.stream.xy, time, 1.3);
+            let hz = drifting(p + vec2<f32>(0.0, e), in.stream.xy, time, 1.3);
+            n = normalize(n + vec3<f32>(h0 - hx, 0.0, h0 - hz) * 0.8 * calm);
+        }
+    } else if calm > 0.0 {
         let flow = liquid.flow.xy * time;
         let far = nature.origin.xyz * 0.9;
         let base = floor(far);
@@ -324,6 +544,17 @@ fn fs_water(in: WaterOut) -> LiquidOut {
         let ripple = 0.35 + 0.25 * clamp(length(nature.wind.xy) / 8.0, 0.0, 1.0);
         n = normalize(n + vec3<f32>(h0 - hx, 0.0, h0 - hz) * ripple * 1.3 * calm);
     }
+    var churned = 0.0;
+    if !running && liquid.count.y > 0.5 {
+        let wake = wakes_at(in.world.xz, pixel);
+        n = normalize(n / max(n.y, 0.1) - vec3<f32>(wake.slope.x, 0.0, wake.slope.y));
+        if wake.foam > 0.01 {
+            let q = vec3<f32>(in.world.x, time * 0.3, in.world.z);
+            let holes = 0.6 * fbm(q * 1.7) + 0.4 * fbm(q * 6.0);
+            churned = (1.0 - smoothstep(0.25, 0.75, holes + 0.6 * (0.8 - wake.foam)))
+                * min(wake.foam * 2.0, 1.0);
+        }
+    }
     let to_camera = nature.camera.xyz - in.world;
     let v = normalize(to_camera);
     let light = illumination(in.world);
@@ -331,7 +562,10 @@ fn fs_water(in: WaterOut) -> LiquidOut {
     out.normal = vec4<f32>(n, 2.0);
     var color: vec3<f32>;
 
-    if nature.camera.y < in.world.y && dot(in.normal, v) < 0.0 {
+    if beads && dot(n, v) < 0.0 {
+        discard;
+    }
+    if !beads && nature.camera.y < in.world.y && dot(in.normal, v) < 0.0 {
         // Vue de dessous : on voit l'air dans un cône, puis la réflexion totale.
         let down = -n;
         let cosine = max(dot(down, v), 0.0);
@@ -353,25 +587,93 @@ fn fs_water(in: WaterOut) -> LiquidOut {
     if dot(n, v) < 0.0 {
         n = normalize(n + v * (0.01 - dot(n, v)));
     }
-    let f = reflectance(layer, dot(n, v));
+    // Lave : une croûte se forme en quelques secondes et se fend là où la lave avance.
+    let kelvin = kelvin_of(layer);
+    var surface_kelvin = kelvin;
+    var gloss = 1.0;
+    if kelvin > 700.0 && layer.z < 0.5 {
+        surface_kelvin = crust(in.world.xz, in.stream.xy, time, kelvin);
+        gloss = mix(0.1, 1.0, smoothstep(900.0, 1300.0, surface_kelvin));
+    }
+    let f = reflectance(layer, dot(n, v)) * gloss;
     var r = reflect(-v, n);
-    r.y = abs(r.y);
-    color = seen(in.world, r) * f + glitter(layer, n, v, calm) * cloud_shadow(in.world);
+    // Un reflet qui repart vers le bas retrouve l'eau, puis le ciel plus haut. Rides et vagues
+    // trop fines pour l'image relèvent donc le reflet d'autant plus que l'eau est agitée.
+    let rough = 0.15 * restless;
+    if !beads {
+        r = normalize(vec3<f32>(r.x, sqrt(r.y * r.y + rough * rough), r.z));
+    }
+    color = seen(in.world, r) * f + glitter(layer, n, v, calm) * gloss * gloss * cloud_shadow(in.world);
     if layer.z < 0.5 {
         let down = refract(-v, n, 1.0 / layer.y);
-        let bottom = liquid.size.y / max(-down.y, 0.05);
-        let hit = trace(in.world, down, min(bottom, FAR_UNDER_WATER), 40);
-        var body = glow(layer, liquid.size.y) * light;
-        if hit.found {
+        // Vers le large, la vraie profondeur de l'endroit ; ailleurs, celle de l'étendue.
+        // Un peu plus loin que le fond : arrêté pile dessus, le rayon le toucherait un pixel sur deux.
+        let below = select(liquid.size.y, thick, running) + 0.5;
+        // Derrière une goutte, on voit au loin à travers elle.
+        let bottom = select(below / max(-down.y, 0.05), 3.0, beads);
+        var hit = trace(in.world, down, min(bottom, FAR_UNDER_WATER), 40);
+        let here = (nature.view_proj * vec4<f32>(in.world, 1.0)).w;
+        if running && hit.found {
+            // La grille connaît la vraie profondeur. Un rayon qui touche plus loin est passé derrière
+            // une berge qui cache le fond, et une berge devant l'eau n'est pas le fond : dans les
+            // deux cas, le fond est là où la grille le dit.
+            let met = to_uv(nature.view_proj * vec4<f32>(in.world + down * hit.distance, 1.0));
+            hit.found = drawn_at(met) >= here && hit.distance < 0.95 * thick / max(-down.y, 0.05);
+        }
+        var body = glow(layer, select(liquid.size.y, thick, running)) * light;
+        if beads {
+            let behind = textureSampleLevel(background, linear_sampler,
+                clamp(to_uv(nature.view_proj * vec4<f32>(in.world + down * 2.0 * thick, 1.0)),
+                    vec2<f32>(0.001), vec2<f32>(0.999)), 0.0).rgb;
+            // Plus petite que quelques pixels, une goutte ne montre plus une image retournée.
+            let near = textureSampleLevel(background, linear_sampler,
+                clamp(to_uv(nature.view_proj * vec4<f32>(in.world, 1.0)), vec2<f32>(0.001), vec2<f32>(0.999)), 0.0).rgb;
+            let sharp = smoothstep(0.003, 0.012, thick / max(length(to_camera), 0.01));
+            let through = mix(near, select(behind, hit.color, hit.found), sharp);
+            body = through * transmission(layer, thick) + glow(layer, thick) * light;
+        } else if hit.found {
             // La lumière descend jusqu'à l'objet, puis remonte vers l'œil.
             let under = hit.distance * -down.y;
             body = hit.color * transmission(layer, hit.distance + under) + glow(layer, under) * light;
+        } else if running {
+            // Le rayon a manqué un fond pourtant proche (bord d'un mur, bord de l'image) : le
+            // fond à cet endroit, vu tout droit.
+            let straight = to_uv(nature.view_proj * vec4<f32>(in.world, 1.0));
+            let lower = nature.view_proj * vec4<f32>(in.world + down * thick / max(-down.y, 0.05), 1.0);
+            let slant = clamp(to_uv(lower), vec2<f32>(0.001), vec2<f32>(0.999));
+            // Un objet plus proche que l'eau n'est pas le fond.
+            let inside = lower.w > 0.0 && drawn_at(slant) >= here;
+            let ground = textureSampleLevel(background, linear_sampler, select(straight, slant, inside), 0.0).rgb;
+            // Même chemin dans l'eau que si le rayon avait touché : sinon l'image se pointille.
+            let path = thick / max(-down.y, 0.05) + thick;
+            body = ground * transmission(layer, path) + glow(layer, thick) * light;
+        } else {
+            // Le rayon est sorti de l'image, ou passé derrière un objet : ce fond n'est dessiné nulle
+            // part. Un fond de terre moyen, à la profondeur de l'étendue ; recopier un autre endroit
+            // de l'image y montrerait les objets deux fois.
+            let path = liquid.size.y / max(-down.y, 0.05) + liquid.size.y;
+            body += 0.25 * light * transmission(layer, path);
         }
         color += body * (1.0 - f);
-        let foam = smoothstep(0.55, 0.95, in.crest) * 0.7;
-        color = mix(color, light, foam);
+        // Une crête ne blanchit que si la vague est assez haute pour déferler : un clapot de
+        // quelques centimètres n'a pas de moutons.
+        var foam = smoothstep(0.55, 0.95, in.crest) * 0.7 * smoothstep(0.1, 0.4, liquid.flow.z);
+        if in.stream.w > 0.0 {
+            // Bulles : des trous de plus en plus petits quand l'eau blanchit.
+            let grain = drifting(in.world.xz, in.stream.xy, time, 4.0);
+            foam = smoothstep(1.0 - in.stream.w, 1.35 - in.stream.w, grain + 0.2) * 0.85;
+            // De l'écume est blanche et mate : elle suit le relief de l'eau.
+            let sun = nature.sun_color.rgb * nature.sun_color.w * max(dot(n, nature.sun.xyz), 0.0) / PI;
+            color = mix(color, (sun + nature.ambient.rgb) * (0.75 + 0.2 * grain), foam);
+        } else {
+            color = mix(color, light, max(foam, churned * 0.85));
+        }
     }
-    let ice = liquid.count.y;
+    if kelvin > 700.0 {
+        // Ce qu'une surface ne reflète pas, elle l'émet (Kirchhoff) ; 0,85 est déjà compté.
+        color += heat_glow(surface_kelvin) * select(1.0, (1.0 - f.g) / 0.85, layer.z > 0.5);
+    }
+    let ice = liquid.flow.w;
     if ice > 0.0 {
         // Phase 162 : la glace prend par plaques, sombre et transparente quand elle est mince,
         // blanchie par ses bulles en épaississant, puis couverte par la neige.
@@ -645,6 +947,11 @@ fn fs_tank(in: TankOut) -> TankPixel {
             }
             if from_air {
                 color += through * f * seen(p, reflect(dir, n));
+                let kelvin = kelvin_of(liquid.layers[next]);
+                if kelvin > 700.0 {
+                    let hot = select(crust(p.xz, vec2<f32>(0.0), nature.camera.w, kelvin), kelvin, liquid.layers[next].z > 0.5);
+                    color += through * heat_glow(hot) * (1.0 - f) / 0.85;
+                }
                 if liquid.layers[next].z > 0.5 {
                     through = vec3<f32>(0.0);
                     break;

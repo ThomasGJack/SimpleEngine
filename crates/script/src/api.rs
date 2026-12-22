@@ -37,6 +37,35 @@ pub(crate) struct ApiContext<'a> {
     pub compat: &'a crate::compat_api::Compat,
 }
 
+/// Numéros, triés, des entités dont le nom convient.
+fn named(world: &mut World, wanted: impl Fn(&str) -> bool) -> Vec<u64> {
+    let mut query = world.query::<(bevy_ecs::entity::Entity, &se_ecs::Name)>();
+    let found: Vec<_> = query
+        .iter(world)
+        .filter(|(_, name)| wanted(&name.0))
+        .map(|(e, _)| e)
+        .collect();
+    let mut ids: Vec<u64> = found
+        .into_iter()
+        .filter_map(|e| se_ecs::ensure_id(world, e))
+        .map(|id| id.0)
+        .collect();
+    ids.sort_unstable();
+    ids
+}
+
+/// « piece », « piece 2 » et « piece_03 » portent tous le nom « piece ».
+fn numbered(name: &str, base: &str) -> bool {
+    name.strip_prefix(base).is_some_and(|rest| {
+        rest.is_empty()
+            || rest
+                .trim_start_matches([' ', '_', '-'])
+                .chars()
+                .all(|c| c.is_ascii_digit())
+                && rest.ends_with(|c: char| c.is_ascii_digit())
+    })
+}
+
 pub(crate) fn to_id(value: &LuaValue) -> mlua::Result<EntityId> {
     let n = match value {
         LuaValue::Integer(i) => *i as f64,
@@ -70,7 +99,7 @@ pub(crate) fn apply(ctx: &ApiContext<'_>, command: Command) -> mlua::Result<Opti
         .map_err(runtime)
 }
 
-fn display(value: &LuaValue) -> String {
+pub(crate) fn display(value: &LuaValue) -> String {
     match value {
         LuaValue::Nil => "nil".to_owned(),
         LuaValue::Boolean(b) => b.to_string(),
@@ -395,10 +424,7 @@ pub(crate) fn with_api<R>(
                 let mut world = ctx.world.borrow_mut();
                 for name in names.iter() {
                     if !ctx.registry.contains(name) {
-                        return Err(runtime(format!(
-                            "composant « {name} » inconnu ; composants enregistrés : {}",
-                            ctx.registry.names().join(", ")
-                        )));
+                        return Err(runtime(ctx.registry.unknown(name).to_string()));
                     }
                 }
                 let mut out = Vec::new();
@@ -408,12 +434,26 @@ pub(crate) fn with_api<R>(
                     };
                     let all = names
                         .iter()
-                        .all(|n| ctx.registry.get(&world, e, n).is_ok_and(|v| v.is_some()));
+                        .all(|n| ctx.registry.has(&world, e, n));
                     if all {
                         out.push(id.0);
                     }
                 }
                 Ok(out)
+            })?,
+        )?;
+        world_t.set(
+            "find",
+            scope.create_function(|_, name: String| {
+                let mut world = ctx.world.borrow_mut();
+                Ok(named(&mut world, |n| n == name).first().copied())
+            })?,
+        )?;
+        world_t.set(
+            "find_all",
+            scope.create_function(|_, name: String| {
+                let mut world = ctx.world.borrow_mut();
+                Ok(named(&mut world, |n| numbered(n, &name)))
             })?,
         )?;
         world_t.set(
@@ -850,12 +890,12 @@ pub(crate) fn with_api<R>(
         ] {
             log.set(
                 name,
-                scope.create_function(move |_, args: Variadic<LuaValue>| {
+                scope.create_function(move |lua, args: Variadic<LuaValue>| {
                     let text: Vec<String> = args.iter().map(display).collect();
                     let file = ctx.current.borrow().clone();
-                    ctx.logs
-                        .borrow_mut()
-                        .push(level, &file, None, text.join(" "));
+                    let mut logs = ctx.logs.borrow_mut();
+                    crate::print::collect(lua, &mut logs);
+                    logs.push(level, &file, None, text.join(" "));
                     Ok(())
                 })?,
             )?;

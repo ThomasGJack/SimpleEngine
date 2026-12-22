@@ -101,6 +101,32 @@ pub const SHAPES_3D: &str = "{\"box\": {\"half_extents\": [x, y, z]}}, \
 /// le monde s'arrête, pas seulement celle de cette forme.
 pub(crate) const MAX_SHAPE_SIZE: f32 = 1_000_000.0;
 
+/// Plus grande coordonnée d'un objet physique : au-delà, l'écart entre deux nombres voisins
+/// dépasse la taille des objets et les contacts n'ont plus de sens.
+pub(crate) const MAX_PLACE: f32 = 1.0e12;
+
+/// Refuse une forme trop grande une fois à l'échelle : des contacts entre un objet normal et un
+/// objet de 10^30 m n'ont pas de sens, et arrêtaient toute la physique.
+pub(crate) fn scaled_size(size: f32) -> Result<(), String> {
+    if size.abs() <= MAX_SHAPE_SIZE {
+        Ok(())
+    } else {
+        Err(format!(
+            "{size:e} m avec l'échelle de l'objet : {MAX_SHAPE_SIZE} m au plus"
+        ))
+    }
+}
+
+/// Refuse une position hors du monde physique.
+pub(crate) fn within_world(place: &[f32]) -> Result<(), String> {
+    match place.iter().find(|c| c.abs() > MAX_PLACE) {
+        Some(far) => Err(format!(
+            "position trop lointaine ({far:e}) : {MAX_PLACE:e} m au plus dans chaque direction"
+        )),
+        None => Ok(()),
+    }
+}
+
 /// Dimension d'une forme.
 pub(crate) fn size(name: &str, v: f32) -> Result<(), String> {
     if v > 0.0 && v <= MAX_SHAPE_SIZE {
@@ -366,9 +392,66 @@ impl ColliderShape3d {
     ///
     /// # Errors
     /// Points qui ne forment pas un volume, triangles inutilisables.
+    /// Surface de la forme en triangles, étirée de `scale` : sommets et indices.
+    ///
+    /// # Errors
+    /// Forme sans volume.
+    pub fn triangles(&self, scale: Vec3) -> Result<(Vec<Vec3>, Vec<[u32; 3]>), String> {
+        fn add(shape: &rp::SharedShape, at: &rp::Pose, out: &mut (Vec<Vec3>, Vec<[u32; 3]>)) {
+            /// Facettes d'un tour.
+            const ROUND: u32 = 20;
+            use rp::TypedShape as T;
+            let (points, faces) = match shape.as_typed_shape() {
+                T::Cuboid(s) => s.to_trimesh(),
+                T::Ball(s) => s.to_trimesh(ROUND, ROUND / 2),
+                T::Capsule(s) => s.to_trimesh(ROUND, ROUND / 4),
+                T::Cylinder(s) => s.to_trimesh(ROUND),
+                T::ConvexPolyhedron(s) => s.to_trimesh(),
+                T::TriMesh(s) => (s.vertices().to_vec(), s.indices().to_vec()),
+                T::Compound(s) => {
+                    for (place, part) in s.shapes() {
+                        add(part, &(*at * *place), out);
+                    }
+                    return;
+                }
+                _ => return,
+            };
+            let first = out.0.len() as u32;
+            out.0
+                .extend(points.into_iter().map(|p| from_v(at.transform_point(p))));
+            out.1.extend(faces.iter().map(|f| f.map(|i| i + first)));
+        }
+        let mut out = (Vec::new(), Vec::new());
+        add(&self.build(scale)?, &rp::Pose::IDENTITY, &mut out);
+        Ok(out)
+    }
+
     pub(crate) fn build(&self, scale: Vec3) -> Result<rp::SharedShape, String> {
         let scaled = |points: &[Vec3]| points.iter().map(|p| v(*p * scale)).collect::<Vec<_>>();
         let round = scale.x.max(scale.z);
+        let farthest = |points: &[Vec3]| {
+            let reach = |p: &Vec3| (*p * scale).abs().max_element();
+            points.iter().map(reach).fold(0.0, f32::max)
+        };
+        scaled_size(match self {
+            Self::Box { half_extents } => (*half_extents * scale).max_element(),
+            Self::Sphere { radius } => radius * scale.max_element(),
+            Self::Capsule {
+                half_height,
+                radius,
+            }
+            | Self::Cylinder {
+                half_height,
+                radius,
+            } => (half_height * scale.y).max(radius * round),
+            Self::Convex { points } => farthest(points),
+            Self::Mesh { vertices, .. } => farthest(vertices),
+            // Chaque morceau vérifie sa taille en se construisant.
+            Self::Compound { parts } => {
+                let reach = |p: &ShapePart3d| (p.offset * scale).abs().max_element();
+                parts.iter().map(reach).fold(0.0, f32::max)
+            }
+        })?;
         Ok(match self {
             Self::Box { half_extents } => {
                 let h = *half_extents * scale;

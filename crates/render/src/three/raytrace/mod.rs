@@ -13,6 +13,7 @@
 //! Sur un GPU sans ray tracing, rien de ce module n'est créé : le rendu garde la carte
 //! d'ombre et la capture classique (voir [`crate::GpuContext::ray_tracing`]).
 
+mod glass;
 mod hybrid;
 mod light;
 
@@ -22,9 +23,11 @@ use glam::Mat4;
 
 use crate::GpuContext;
 
+pub(crate) use glass::{GLASS_FORMAT, GlassMirror};
 pub use hybrid::RayTracingStats;
 pub(crate) use hybrid::{
     GBuffer, HybridOutput, HybridRequest, HybridTracer, MAX_LAMPS, PathRequest, RayScene, RtFrame,
+    smooth_source,
 };
 pub(crate) use light::{LightRequest, PathLight};
 
@@ -126,6 +129,8 @@ struct Structure {
 pub(crate) struct SceneTlas<'a> {
     pub still: &'a wgpu::Tlas,
     pub moving: &'a wgpu::Tlas,
+    /// Faux si la deuxième est vide : un rayon n'a pas à l'interroger.
+    pub any_moving: bool,
 }
 
 /// Images sans mouvement avant qu'un objet rejoigne le décor.
@@ -568,6 +573,7 @@ impl RayTracer {
         Some(SceneTlas {
             still: &self.still.tlas.as_ref()?.0,
             moving: &self.moving.tlas.as_ref()?.0,
+            any_moving: self.moving.count > 0,
         })
     }
 

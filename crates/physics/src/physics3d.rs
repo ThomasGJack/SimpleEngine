@@ -242,6 +242,9 @@ impl Default for PhysicsBudget {
     }
 }
 
+/// Voisins par corps éveillé au-delà desquels un tas est emmêlé.
+const TANGLED: usize = 16;
+
 /// Sous-pas gardés sur `count` quand `active` corps bougent.
 fn affordable(count: usize, active: usize, full_detail: usize) -> usize {
     if full_detail == 0 || active <= full_detail {
@@ -697,10 +700,16 @@ pub struct Physics3d {
     entries: Vec<(SortKey, Entry)>,
     /// Corps créés depuis le dernier pas.
     new_bodies: bool,
+    /// Morceaux ajoutés depuis le dernier pas.
+    pub(crate) newborn: usize,
     family_changes: Vec<Entity>,
     material_changes: Vec<Entity>,
     fast: Vec<rp::RigidBodyHandle>,
     handles: Vec<rp::RigidBodyHandle>,
+    /// Corps qui ont reçu au dernier tick la pesanteur d'une zone.
+    weighed: Vec<rp::RigidBodyHandle>,
+    /// Ticks pendant lesquels un corps neuf peut manquer à la liste des corps éveillés.
+    unweighed: u8,
     gone: Vec<Entity>,
     /// Corps à réécrire dans la scène.
     moved: Vec<Option<Moved>>,
@@ -731,7 +740,42 @@ pub struct Physics3d {
     /// Colliders des véhicules cinématiques, qui encaissent les chocs.
     pushers: BTreeMap<Entity, rp::ColliderHandle>,
     /// Impulsions reçues au dernier pas par ces véhicules (N·s).
-    reactions: BTreeMap<Entity, Vec3>,
+    reactions: BTreeMap<Entity, Reaction>,
+    /// Eau où marchent les personnages.
+    pub(crate) waters: Option<crate::WaterMap>,
+    /// Impulsions à rendre au prochain pas (choc réglé par un autre système, N·s).
+    owed: BTreeMap<Entity, Reaction>,
+}
+
+/// Choc encaissé par un véhicule cinématique pendant un pas de la physique.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Reaction {
+    /// Impulsion (N·s) des corps qu'il a poussés. Le solveur le croit de masse infinie : chaque
+    /// corps est parti à sa vitesse d'avant le choc.
+    pub pushed: Vec3,
+    /// Impulsion (N·s) des objets qu'il a brisés ou pliés, déjà comptée avec sa vraie masse.
+    pub broken: Vec3,
+    /// Somme des points de contact et de leur poids (N·s).
+    points: (DVec3, f64),
+}
+
+impl Reaction {
+    /// Milieu des contacts, pesés par leur impulsion ; aucun sans choc.
+    #[must_use]
+    pub fn point(&self) -> Option<DVec3> {
+        (self.points.1 > 0.0).then(|| self.points.0 / self.points.1)
+    }
+
+    /// `true` si rien ne l'a touché.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.pushed == Vec3::ZERO && self.broken == Vec3::ZERO
+    }
+
+    fn touch(&mut self, point: DVec3, weight: f64) {
+        self.points.0 += point * weight;
+        self.points.1 += weight;
+    }
 }
 
 impl Default for Physics3d {
@@ -756,10 +800,13 @@ impl Default for Physics3d {
             stats: Default::default(),
             entries: Default::default(),
             new_bodies: Default::default(),
+            newborn: 0,
             family_changes: Default::default(),
             material_changes: Default::default(),
             fast: Default::default(),
             handles: Default::default(),
+            weighed: Default::default(),
+            unweighed: 0,
             gone: Default::default(),
             moved: Default::default(),
             pushed: Default::default(),
@@ -777,6 +824,8 @@ impl Default for Physics3d {
             workers: Default::default(),
             pushers: Default::default(),
             reactions: Default::default(),
+            waters: None,
+            owed: Default::default(),
             knocks: Default::default(),
             listened: Default::default(),
         }
@@ -938,10 +987,26 @@ impl Physics3d {
         self.drivers.remove(&entity);
     }
 
-    /// Impulsion (N·s) que les corps dynamiques ont renvoyée au véhicule `entity` pendant le
-    /// dernier pas. Lue une seule fois : la lecture la remet à zéro.
-    pub fn take_reaction(&mut self, entity: Entity) -> Vec3 {
-        self.reactions.remove(&entity).unwrap_or(Vec3::ZERO)
+    /// Choc reçu par le véhicule `entity` pendant le dernier pas. Lu une seule fois : la lecture
+    /// le remet à zéro.
+    pub fn take_reaction(&mut self, entity: Entity) -> Reaction {
+        self.reactions.remove(&entity).unwrap_or_default()
+    }
+
+    /// Rend `impulse` (N·s), reçue au point `at`, au véhicule cinématique `entity`, en plus de ce
+    /// que les corps poussés lui renverront pendant le prochain pas : l'élan pris par un mur qui
+    /// casse.
+    pub fn give_reaction(&mut self, entity: Entity, impulse: Vec3, at: DVec3) {
+        let owed = self.owed.entry(entity).or_default();
+        owed.broken += impulse;
+        owed.touch(at, f64::from(impulse.length()));
+    }
+
+    /// Retire tout de suite le corps d'une entité qui a changé de nature pendant ce pas, sans
+    /// attendre la lecture de l'ECS : les requêtes suivantes voient ce qui était derrière.
+    /// Une entité qui garde un `Collider3d` modifié retrouve un corps au prochain pas.
+    pub fn withdraw(&mut self, entity: Entity) {
+        self.unlink(entity);
     }
 
     /// `true` si le corps de `entity` dort (immobile, plus simulé).
@@ -1025,6 +1090,7 @@ impl Physics3d {
     /// Corps ajouté hors de l'ECS : éveillé au prochain pas, mêmes réglages de sommeil.
     pub(crate) fn body_added(&mut self, handle: rp::RigidBodyHandle) {
         self.new_bodies = true;
+        self.unweighed = 3;
         if let (Some(config), Some(rb)) = (self.applied, self.world.bodies.get_mut(handle)) {
             config.apply_activation(rb);
         }
@@ -1050,23 +1116,25 @@ impl Physics3d {
     /// Calcule un tick : ECS → `rapier3d` (entités modifiées seulement), un pas de `dt`
     /// secondes, `rapier3d` → ECS (corps éveillés seulement).
     pub fn step(&mut self, world: &mut World, dt: f32, config: Physics3dConfig) {
-        let started = std::time::Instant::now();
+        let started = web_time::Instant::now();
         let (synced, removed) = self.sync(world, dt, &config);
         self.sync_joints(world, dt);
-        let synced_at = std::time::Instant::now();
+        let synced_at = web_time::Instant::now();
         self.listened = world.contains_resource::<ContactKnocks>();
         self.prepare(world, &config);
         let active = self.handles.len();
         let mut workers = std::mem::take(&mut self.workers);
-        let ((stepped, written), threads) = workers.run(config.threads, active, || {
+        // Des morceaux encore emboîtés se touchent tous : leur premier pas est le plus lourd.
+        let load = active + 3 * std::mem::take(&mut self.newborn);
+        let ((stepped, written), threads) = workers.run(config.threads, load, || {
             self.advance(world, dt, active, &config);
-            let stepped = std::time::Instant::now();
+            let stepped = web_time::Instant::now();
             (stepped, self.write_back_all(world))
         });
         self.workers = workers;
         self.stats.threads = threads;
         self.lines.stretch(world, &self.joints, &self.world);
-        let done = std::time::Instant::now();
+        let done = web_time::Instant::now();
         self.stats = Physics3dStats {
             bodies: self.body_count(),
             active_bodies: self.world.islands.active_bodies().count(),
@@ -1306,6 +1374,7 @@ impl Physics3d {
         // Malgré son nom, `Simplified` rend exactement le frottement demandé (banc de
         // référence) ; `Coulomb` laisse glisser 6 à 14 % trop facilement selon la forme.
         p.friction_model = rp::FrictionModel::Simplified;
+        self.weigh(world, config.gravity);
         self.push_external_forces(world);
     }
 
@@ -1320,6 +1389,44 @@ impl Physics3d {
         if let Some(mut heard) = world.get_resource_mut::<ContactKnocks>() {
             let (knocks, rubs) = self.knocks.end();
             heard.push(knocks, rubs);
+        }
+    }
+
+    /// Donne aux corps des [`GravityZones`] la pesanteur du lieu (phase 170). Sans zone, rien à
+    /// faire.
+    fn weigh(&mut self, world: &World, outside: Vec3) {
+        let own = |world: &World, body: &rp::RigidBody| {
+            Entity::try_from_bits(body.user_data as u64)
+                .and_then(|e| world.get::<RigidBody3d>(e))
+                .map_or(1.0, |b| rp::Real::from(b.gravity_scale))
+        };
+        for handle in std::mem::take(&mut self.weighed) {
+            if let Some(body) = self.world.bodies.get_mut(handle) {
+                let scale = own(world, body);
+                body.set_gravity_scale(scale, false);
+            }
+        }
+        let Some(zones) = (world.get_resource::<crate::GravityZones>())
+            .filter(|z| !z.0.is_empty() && outside.y != 0.0)
+        else {
+            return;
+        };
+        let mut waiting = Vec::new();
+        if self.unweighed > 0 {
+            self.unweighed -= 1;
+            waiting.extend(self.links.values().filter_map(|l| l.body));
+        }
+        for handle in self.handles.iter().chain(&waiting) {
+            let Some(body) = self.world.bodies.get_mut(*handle) else {
+                continue;
+            };
+            let place = body.translation();
+            let Some(gravity) = zones.at(DVec3::new(place.x, place.y, place.z)) else {
+                continue;
+            };
+            let scale = own(world, body) * rp::Real::from(gravity / -outside.y);
+            body.set_gravity_scale(scale, false);
+            self.weighed.push(*handle);
         }
     }
 
@@ -1422,7 +1529,16 @@ impl Physics3d {
         // 50 ms à 60 Hz tombe juste : l'arrondi ne doit pas ajouter un sous-pas.
         let steps = |rate: f32| ((dt * rate - 1e-3).ceil() as usize).clamp(1, 64);
         let full = steps(config.substep_rate);
-        let kept = affordable(full, active, config.full_detail_bodies);
+        // Des éclats emmêlés ont dix fois plus de voisins que des caisses empilées : ce sont alors
+        // les voisinages qui coûtent, pas les corps.
+        let pairs = self.world.narrow_phase.contact_graph().raw_graph();
+        let pairs = pairs.raw_edges().len();
+        let busy = if pairs > TANGLED * active {
+            active.max(pairs)
+        } else {
+            active
+        };
+        let kept = affordable(full, busy, config.full_detail_bodies);
         // Un ragdoll garde la cadence de ses muscles.
         let needed = self.drivers.values().map(|d| d.rate()).fold(0.0, f32::max);
         let count = kept.max(steps(needed));
@@ -1436,7 +1552,10 @@ impl Physics3d {
         p.contact_softness.natural_frequency = firmness.into();
         // Contre un support fixe, deux fois plus ferme (rapport d'origine de `rapier3d`).
         p.static_contact_softness.natural_frequency = 2.0 * rp::Real::from(firmness);
-        self.reactions.clear();
+        // Rapier serre quatre fois plus les contacts des corps mous : plus vite que les sous-pas, ce
+        // ressort rend plus qu'il n'a reçu, et une balle de mousse roulait des minutes.
+        p.soft_bodies.contact_stiffening = 1.0;
+        self.reactions = std::mem::take(&mut self.owed);
         self.knocks.begin();
         let rules = self.contact_rules();
         let mut drivers = std::mem::take(&mut self.drivers);
@@ -1480,7 +1599,7 @@ impl Physics3d {
     /// `rapier3d` leur donne une masse infinie, le véhicule perd ici l'élan qu'il a cédé.
     fn collect_reactions(&mut self) {
         for (entity, handle) in &self.pushers {
-            let mut sum = Vec3::ZERO;
+            let mut felt = Reaction::default();
             for pair in self.world.contact_pairs_with(*handle) {
                 let (other, sign) = if pair.collider1 == *handle {
                     (pair.collider2, -1.0)
@@ -1494,12 +1613,29 @@ impl Physics3d {
                     .and_then(rp::Collider::parent)
                     .and_then(|b| self.world.bodies.get(b))
                     .is_some_and(rp::RigidBody::is_dynamic);
-                if dynamic {
-                    sum += from_v(pair.total_impulse()) * sign;
+                let impulse = pair.total_impulse();
+                if !dynamic || impulse == rp::Vector::ZERO {
+                    continue;
+                }
+                felt.pushed += from_v(impulse) * sign;
+                let Some(first) = self.world.colliders.get(pair.collider1) else {
+                    continue;
+                };
+                for manifold in pair.solver_manifolds() {
+                    for p in &manifold.points {
+                        let place = manifold
+                            .subshape_pos1()
+                            .map_or(*first.position(), |sub| *first.position() * sub);
+                        let at = place.transform_point(p.local_p1);
+                        felt.touch(from_exact(at), p.data.impulse);
+                    }
                 }
             }
-            if sum != Vec3::ZERO {
-                *self.reactions.entry(*entity).or_default() += sum;
+            if felt.pushed != Vec3::ZERO {
+                let all = self.reactions.entry(*entity).or_default();
+                all.pushed += felt.pushed;
+                all.points.0 += felt.points.0;
+                all.points.1 += felt.points.1;
             }
         }
     }
@@ -1698,6 +1834,7 @@ impl Physics3d {
         if !(t.translation.is_finite() && t.rotation.is_finite() && t.scale.is_finite()) {
             return Err("Transform3d contient une valeur non finie (NaN ou infini)".to_owned());
         }
+        crate::shape3d::within_world(&t.translation.to_array())?;
         let scale = t.scale.abs();
         if scale.min_element() <= 0.0 {
             return Err(format!("échelle du Transform3d nulle ({})", t.scale));
@@ -1845,6 +1982,7 @@ impl Physics3d {
                 let shape = shape.translation(v(collider.offset * t.scale));
                 let (b, c) = self.world.insert(builder, shape);
                 self.new_bodies = true;
+                self.unweighed = 3;
                 if body.kind == BodyKind::Dynamic
                     && let Some(rb) = self.world.bodies.get_mut(b)
                 {

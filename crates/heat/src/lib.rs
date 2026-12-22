@@ -15,9 +15,11 @@
 mod authoring;
 pub mod fire;
 mod grid;
+mod molten;
 pub mod room;
 pub mod solid;
 pub mod tank;
+pub mod wildfire;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -29,12 +31,13 @@ use glam::Vec3;
 use se_command::{EntityId, Signal, Signals};
 use se_core::{Engine, FixedStep};
 use se_ecs::{
-    Environment, Heat, HeatSource, HeatState, LiquidTank, RealMaterial, RoomAir, SmokeFire, Spray,
-    SprayAgent, Transform3d,
+    Climate, CloudCover, Environment, Heat, HeatSource, HeatState, LiquidFlow, LiquidTank,
+    LivingSky, RealMaterial, RoomAir, SmokeFire, Spray, SprayAgent, Transform3d, WildfireView,
 };
-use se_liquid::LiquidReport;
+use se_liquid::{Basins, FlowField, LiquidReport};
 use se_matter::{AIR_OXYGEN, Library, STEFAN_BOLTZMANN, Thermal};
 use se_physics::{Collider3d, Physics3d, RayQuery3d};
+use se_sky::{SkyNow, Updrafts};
 use se_wind::WindField;
 
 pub use authoring::{
@@ -45,8 +48,10 @@ pub use grid::{Block, Grid, Side, long_axis};
 
 pub use fire::Emitter;
 pub use solid::Exposure;
+pub use wildfire::light_plants;
 
 use fire::hotter;
+use molten::MoltenPools;
 use solid::{Around, Input, Source};
 
 /// Les échanges entre objets sont refaits tous les ce nombre de pas.
@@ -120,6 +125,7 @@ pub fn install_heat(engine: &mut Engine) {
     engine.world.insert_resource(Cache::default());
     engine.world.insert_resource(HeatReport::default());
     engine.add_fixed_systems(heat_step);
+    engine.add_fixed_systems(wildfire::wildfire_step);
 }
 
 /// Ce qui demande un calcul.
@@ -129,6 +135,7 @@ type AnyHeat = Or<(
     With<HeatSource>,
     With<Spray>,
     With<RoomAir>,
+    With<WildfireView>,
 )>;
 
 /// Air d'un endroit.
@@ -137,11 +144,19 @@ struct Air {
     kelvin: f64,
     oxygen: f64,
     wind: [f32; 2],
-    rain: f64,
+}
+
+/// Pluie de la scène (kg/m²/s).
+enum Rain {
+    /// La même partout.
+    Even(f64),
+    /// Averses et orages d'un ciel vivant : chaque lieu a la sienne.
+    Local(Box<(LivingSky, CloudCover, Updrafts)>),
 }
 
 struct Rooms {
     outside: Air,
+    rain: Rain,
     /// Vent réel de la scène (phase 158) : abris et ventilateurs compris.
     field: Option<WindField>,
     rooms: Vec<(Entity, Vec3, RoomAir)>,
@@ -149,13 +164,25 @@ struct Rooms {
 
 impl Rooms {
     fn read(world: &mut World) -> Self {
-        let mut environments = world.query::<&Environment>();
-        let environment = environments.iter(world).next().copied();
+        let mut environments =
+            world.query::<(&Environment, Option<&LivingSky>, Option<&Climate>)>();
+        let found = environments.iter(world).next();
+        let environment = found.map(|(e, ..)| *e);
+        let kelvin = found.map_or(Heat::ROOM, |(e, sky, climate)| {
+            273.15 + se_seasons::wildfire::FireWeather::now(e, climate, sky).air
+        });
+        let rain = match found {
+            Some((env, Some(sky), _)) => {
+                let now = SkyNow::new(sky, env);
+                Rain::Local(Box::new((sky.clone(), now.cover, now.updrafts)))
+            }
+            Some((env, None, _)) => Rain::Even(f64::from(env.rain_rate())),
+            None => Rain::Even(0.0),
+        };
         let outside = Air {
-            kelvin: environment.map_or(f64::from(Heat::ROOM), |e| f64::from(e.air_temperature())),
+            kelvin: f64::from(kelvin),
             oxygen: AIR_OXYGEN,
             wind: environment.map_or([0.0; 2], |e| e.wind),
-            rain: environment.map_or(0.0, |e| f64::from(e.rain_rate())),
         };
         let mut query = world.query::<(Entity, &RoomAir, &Transform3d)>();
         let mut rooms: Vec<_> = query
@@ -166,6 +193,7 @@ impl Rooms {
         let field = world.get_resource::<WindField>().cloned();
         Self {
             outside,
+            rain,
             field,
             rooms,
         }
@@ -190,10 +218,33 @@ impl Rooms {
                     kelvin: f64::from(room.temperature),
                     oxygen: f64::from(room.oxygen),
                     wind,
-                    rain: 0.0,
                 }
             },
         )
+    }
+
+    /// Pluie (kg/m²/s) qui tombe en `point` ; aucune dans une pièce, ni quand il neige.
+    fn rain(&self, point: Vec3) -> f64 {
+        if self.index(point).is_some() {
+            return 0.0;
+        }
+        match &self.rain {
+            Rain::Even(rain) => *rain,
+            Rain::Local(state) => {
+                let (sky, cover, updrafts) = &**state;
+                let now = SkyNow {
+                    sky,
+                    cover: *cover,
+                    updrafts: updrafts.clone(),
+                };
+                let here = now.sample(f64::from(point.x), f64::from(point.z));
+                if here.snowing {
+                    0.0
+                } else {
+                    f64::from(here.rain) / 3600.0
+                }
+            }
+        }
     }
 
     /// Vent moyen (m/s) au-dessus de `point`, là où montent les flammes. Une pièce n'en a que si
@@ -219,12 +270,13 @@ impl Rooms {
     }
 }
 
+/// Part rayonnée par un feu courant.
+const RADIANT_SHARE: f64 = 0.3;
+
 /// Tout ce qui flambe dans la scène : les objets en feu, puis les feux posés seuls
 /// ([`SmokeFire`]). [`Emitter::heat`] donne ce que chacun envoie sur une face.
 #[must_use]
 pub fn flames(world: &mut World) -> Vec<Emitter> {
-    /// Part rayonnée par un feu courant.
-    const RADIANT_SHARE: f64 = 0.3;
     /// Puissance d'un mètre carré de foyer (W/m²), pour un feu posé sans taille.
     const PER_AREA: f64 = 5.0e5;
     let mut burning = world.query::<(Entity, &Heat, &Transform3d)>();
@@ -252,6 +304,7 @@ pub fn flames(world: &mut World) -> Vec<Emitter> {
                 (entity, t.translation, radius.max(0.02), power)
             }),
     );
+    found.extend(wildfire::hearths(world));
     if found.is_empty() {
         return Vec::new();
     }
@@ -432,7 +485,7 @@ impl ActiveTank {
 
 /// Système exclusif : un pas de chaleur. Un monde où rien ne chauffe ne coûte rien.
 pub fn heat_step(world: &mut World, any: &mut QueryState<(), AnyHeat>) {
-    if any.query(world).is_empty() {
+    if any.query(world).is_empty() && MoltenPools::of(world).is_none() {
         if world
             .get_resource::<HeatReport>()
             .is_some_and(|r| r.active > 0 || !r.problems.is_empty())
@@ -448,7 +501,9 @@ pub fn heat_step(world: &mut World, any: &mut QueryState<(), AnyHeat>) {
     forget(world);
 
     let mut rooms = Rooms::read(world);
-    let exchange = cache.tick.is_multiple_of(EXCHANGE);
+    // Pas au premier pas : la physique, qui passe après, ne connaît pas encore les murs d'une
+    // partie tout juste chargée, et un feu chaufferait à travers eux.
+    let exchange = cache.tick % EXCHANGE == 1;
     let things = if exchange || needs_start(world) {
         things(world, &mut cache.shapes)
     } else {
@@ -500,9 +555,19 @@ pub fn heat_step(world: &mut World, any: &mut QueryState<(), AnyHeat>) {
     }
     air_rooms(world, &mut rooms, &solids, &tanks, dt);
     let publish = cache.tick.is_multiple_of(PUBLISH);
+    // Avant le premier échange, un objet près d'un feu semble au calme : rien n'est oublié.
+    let known = cache.tick > 0;
     report.active = solids.len() + tanks.len();
-    finish(world, &mut cache, solids, &rooms, publish, dt, &mut report);
-    finish_tanks(world, tanks, &rooms, publish, dt, &mut report);
+    finish(
+        world,
+        &mut cache,
+        solids,
+        &rooms,
+        (publish, known),
+        dt,
+        &mut report,
+    );
+    finish_tanks(world, tanks, &rooms, (publish, known), dt, &mut report);
     cache.tick += 1;
     world.insert_resource(cache);
     if world.get_resource::<HeatReport>() != Some(&report) {
@@ -510,12 +575,22 @@ pub fn heat_step(world: &mut World, any: &mut QueryState<(), AnyHeat>) {
     }
 }
 
-/// Sans `Heat`, plus d'état : annuler une commande éteint le feu et oublie les dégâts.
+/// Sans `Heat` ou sans matière, plus d'état : annuler une commande éteint le feu et oublie les
+/// dégâts.
 fn forget(world: &mut World) {
     let mut query = world.query_filtered::<Entity, (With<HeatState>, Without<Heat>)>();
     let orphans: Vec<Entity> = query.iter(world).collect();
     for e in orphans {
         world.entity_mut(e).remove::<HeatState>();
+    }
+    // L'objet n'a plus de matière (ou la cuve est devenue autre chose) : son feu s'arrête aussi.
+    let mut query = world
+        .query_filtered::<Entity, (With<HeatState>, Without<RealMaterial>, Without<LiquidTank>)>();
+    let bare: Vec<Entity> = query.iter(world).collect();
+    for e in bare {
+        world
+            .entity_mut(e)
+            .remove::<(Heat, HeatState, HeatSource)>();
     }
 }
 
@@ -576,6 +651,8 @@ fn gather(
         let air = rooms.air(thing.block.center);
         let state = state
             .filter(|s| solid::matches(s, &grid))
+            // Une sauvegarde d'avant ce champ n'a pas de matière : elle n'a pas changé.
+            .filter(|s| s.material.is_empty() || s.material == thermal.id)
             .cloned()
             .unwrap_or_else(|| {
                 let kelvin = heat.map_or(air.kelvin, |h| f64::from(h.temperature));
@@ -630,6 +707,18 @@ fn gather(
                 .find(|b| b.id.is_some() && b.id == a.thing.id)
             {
                 a.around.submerged = f64::from(body.submerged);
+            }
+        }
+    }
+    // Un décor sans corps physique (poutre, clôture) qu'une crue recouvre s'éteint aussi.
+    if let Some(basins) = world.get_resource::<Basins>().filter(|b| !b.is_empty()) {
+        for a in out.iter_mut().filter(|a| a.around.submerged == 0.0) {
+            let block = &a.thing.block;
+            let half = block.half_height();
+            if let Some(water) = basins.surface_at(block.center) {
+                let low = (block.center.y - half).max(water.bed);
+                let deep = (water.surface - low) / (block.center.y + half - low).max(1e-4);
+                a.around.submerged = f64::from(deep.clamp(0.0, 1.0));
             }
         }
     }
@@ -737,9 +826,22 @@ fn exchange_heat(
             ));
         }
     }
+    // Prairies et forêts en feu, de plantation en plantation.
+    for (entity, base, radius, power) in wildfire::cells_alight(world) {
+        let wind = rooms.wind(base);
+        emitters.push(Emitter::fire(
+            entity,
+            base,
+            radius,
+            power,
+            RADIANT_SHARE,
+            wind,
+        ));
+    }
     // Objets chauds, pour le contact : boîte, découpage et température de chaque cellule.
     let warm: Vec<Warm> = solids.iter().map(Warm::of).collect();
     let sight = Sight::of(world);
+    let molten = MoltenPools::of(world);
     let known: HashMap<Entity, usize> = solids
         .iter()
         .enumerate()
@@ -766,11 +868,13 @@ fn exchange_heat(
                     && (w.block.center - block.center).length_squared() < reach * reach
             })
             .collect();
-        (near, touching)
+        let shore = molten.as_ref().and_then(|m| m.near(block));
+        (near, touching, shore)
     });
-    for (thing, (near, touching)) in things.iter().zip(found) {
+    let mut targets = Vec::new();
+    for (thing, (near, touching, shore)) in things.iter().zip(found) {
         let index = known.get(&thing.block.entity).copied();
-        if index.is_none() && near.is_empty() && touching.is_empty() {
+        if index.is_none() && near.is_empty() && touching.is_empty() && shore.is_none() {
             continue;
         }
         let Ok(thermal) = cache.thermal(&thing.material) else {
@@ -782,6 +886,15 @@ fn exchange_heat(
             .iter()
             .map(|e| e.entity == thing.block.entity || sight.clear(world, e, &thing.block))
             .collect();
+        let lit = shore.is_some_and(|s| sight.clear(world, &s.emitter(), &thing.block));
+        targets.push((
+            (thing, index, thermal, grid, air),
+            (near, seen, touching, shore, lit),
+        ));
+    }
+    // Des centaines de faces par mur : le gros du calcul, sans rien toucher au monde.
+    let received = se_core::par_map(&targets, 2, |_, target| {
+        let ((thing, index, _, grid, air), (near, seen, touching, shore, lit)) = target;
         let mut wakes = false;
         let exposures: Vec<Exposure> = grid
             .sides()
@@ -789,7 +902,14 @@ fn exchange_heat(
                 let mut out = Exposure::default();
                 let point = thing.block.world(grid.side_center(side));
                 let normal = thing.block.rotation * side.normal();
-                for (e, seen) in near.iter().zip(&seen) {
+                if let (Some(molten), Some(shore)) = (&molten, shore) {
+                    molten.heat(shore, *lit, point, normal, &mut out);
+                    if out.immersed {
+                        wakes = true;
+                        return out;
+                    }
+                }
+                for (e, seen) in near.iter().zip(seen) {
                     if e.entity == thing.block.entity {
                         // Ses propres flammes lèchent ce qui est au-dessus du foyer.
                         if e.licks(point, normal) {
@@ -800,9 +920,11 @@ fn exchange_heat(
                         e.heat(point, normal, air.kelvin, *seen, &mut out);
                     }
                 }
-                let probe = point + normal * (GAP / 2.0);
-                for w in &touching {
-                    if let Some(cell) = w.grid.cell_at(w.block.local(probe), GAP / 2.0) {
+                let from_center =
+                    thing.block.rotation * grid.side_center(side) + normal * (GAP / 2.0);
+                for w in touching {
+                    let probe = w.block.local_of(&thing.block, from_center);
+                    if let Some(cell) = w.grid.cell_at(probe, GAP / 2.0) {
                         let mine = grid.volume();
                         let theirs = w.grid.volume();
                         // Le plus finement découpé compte l'échange pour les deux.
@@ -822,6 +944,11 @@ fn exchange_heat(
                 out
             })
             .collect();
+        (exposures, wakes)
+    });
+    for (((thing, index, thermal, grid, air), _), (exposures, wakes)) in
+        targets.into_iter().zip(received)
+    {
         match index {
             Some(i) => solids[i].exposures = exposures,
             None if wakes && grid.volume() < HUGE => {
@@ -1028,7 +1155,7 @@ fn advance(a: &Active, rooms: &Rooms, dt: f64) -> (HeatState, solid::Burn) {
             .count();
         source = Some(plain_source(s, hit as f64));
     }
-    let rain = rooms.air(a.thing.block.center).rain;
+    let rain = rooms.rain(a.thing.block.center);
     if rain > 0.0 {
         for side in a.grid.sides() {
             let up = (a.thing.block.rotation * side.normal()).y;
@@ -1104,20 +1231,18 @@ fn share_touch(solids: &mut [Active]) {
             }
             let block = &a.thing.block;
             let normal = block.rotation * side.normal();
-            let probe = block.world(a.grid.side_center(side)) + normal * (GAP / 2.0);
+            let from_center = block.rotation * a.grid.side_center(side) + normal * (GAP / 2.0);
             for (entity, i) in &order {
                 if *entity == block.entity {
                     continue;
                 }
                 let other = &solids[*i];
                 let far = other.thing.block.radius() + GAP;
-                if (other.thing.block.center - probe).length_squared() > far * far {
+                let probe = other.thing.block.local_of(block, from_center);
+                if probe.length_squared() > far * far {
                     continue;
                 }
-                if let Some(cell) = other
-                    .grid
-                    .cell_at(other.thing.block.local(probe), GAP / 2.0)
-                {
+                if let Some(cell) = other.grid.cell_at(probe, GAP / 2.0) {
                     owed.push((*i, cell, *joules));
                     break;
                 }
@@ -1228,7 +1353,7 @@ fn finish(
     cache: &mut Cache,
     solids: Vec<Active>,
     rooms: &Rooms,
-    publish: bool,
+    (publish, known): (bool, bool),
     dt: f64,
     report: &mut HeatReport,
 ) {
@@ -1257,8 +1382,10 @@ fn finish(
             continue;
         }
         let air = rooms.air(a.thing.block.center).kelvin;
-        let quiet = !burning
+        let quiet = known
+            && !burning
             && a.source.is_none()
+            && a.state.foam.iter().all(|f| *f <= 0.0)
             && a.exposures
                 .iter()
                 .all(|e| *e == Exposure::default() || e.covered)
@@ -1285,7 +1412,7 @@ fn finish(
     }
 }
 
-/// Un glaçon qui finit de fondre dans une cuve la remplit.
+/// Un glaçon qui finit de fondre remplit la cuve ou grossit l'eau qui coule où il flotte.
 fn pour(world: &mut World, a: &Active) {
     if a.thermal.id != "ice" {
         return;
@@ -1296,14 +1423,30 @@ fn pour(world: &mut World, a: &Active) {
             .find(|b| b.id.is_some() && b.id == a.thing.id)
             .and_then(|b| b.inside)
     });
+    let volume = a.thermal.density * a.grid.volume() * a.grid.len() as f64 / 998.0;
     let Some(entity) = inside.and_then(|id| se_ecs::find_entity(world, id)) else {
+        melt_into_flow(world, a.thing.block.center, volume);
         return;
     };
-    let volume = a.thermal.density * a.grid.volume() * a.grid.len() as f64 / 998.0;
+    if world.get::<LiquidFlow>(entity).is_some() {
+        melt_into_flow(world, a.thing.block.center, volume);
+        return;
+    }
     if let Some(mut tank) = world.get_mut::<LiquidTank>(entity)
         && let Some(water) = tank.layers.iter_mut().find(|l| l.liquid == "water")
     {
         water.volume += volume;
+    }
+}
+
+fn melt_into_flow(world: &mut World, at: Vec3, volume: f64) {
+    let mut flows = world.query::<(&LiquidFlow, &mut FlowField)>();
+    for (flow, mut field) in flows.iter_mut(world) {
+        let fresh = matches!(flow.liquid.as_str(), "water" | "seawater");
+        if fresh && field.sample(at).is_some_and(|s| at.y >= s.bed) {
+            field.pour(at, 0.0, volume);
+            return;
+        }
     }
 }
 
@@ -1386,7 +1529,7 @@ fn finish_tanks(
     world: &mut World,
     tanks: Vec<ActiveTank>,
     rooms: &Rooms,
-    publish: bool,
+    (publish, known): (bool, bool),
     dt: f64,
     report: &mut HeatReport,
 ) {
@@ -1419,8 +1562,10 @@ fn finish_tanks(
             ..Heat::default()
         };
         let air = rooms.air(t.center).kelvin;
-        let quiet = !burning
+        let quiet = known
+            && !burning
             && t.source.is_none()
+            && t.state.foam.iter().all(|f| *f <= 0.0)
             && t.exposure == Exposure::default()
             && (t.burn.kelvin - air).abs() < COLD;
         if world.get::<LiquidTank>(t.entity) != Some(&t.tank) {

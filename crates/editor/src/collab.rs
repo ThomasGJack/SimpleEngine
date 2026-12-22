@@ -5,10 +5,35 @@
 //! commandes de l'éditeur et de l'IA (par le MCP de cet éditeur) passent dans
 //! l'historique, d'où [`se_collab::CollabSession`] les envoie aux autres.
 
+use std::path::Path;
+
+use bevy_ecs::world::World;
 use se_collab::{CollabEvent, CollabSession, DEFAULT_COLLAB_PORT, PeerKind};
+use se_ecs::ComponentRegistry;
 use serde_json::{Value, json};
 
 use crate::state::{EditorState, Severity};
+
+/// Les pièces, plantes et parcelles posées par un autre arrivent sans leur apparence : elle se
+/// calcule ici, comme chez celui qui les a posées.
+fn show_buildings(
+    events: &mut Vec<CollabEvent>,
+    world: &mut World,
+    registry: &mut ComponentRegistry,
+    assets: &Path,
+) {
+    let changed = events.iter().any(|e| {
+        matches!(
+            e,
+            CollabEvent::Applied { .. } | CollabEvent::Synced { .. } | CollabEvent::Resynced { .. }
+        )
+    });
+    if changed && let Err(e) = se_mcp::show_buildings(world, registry, assets) {
+        events.push(CollabEvent::Error(format!(
+            "constructions non affichées : {e}"
+        )));
+    }
+}
 
 impl EditorState {
     /// Héberge une session sur `port` (0 = port libre). `lan` : écoute sur le réseau local
@@ -22,6 +47,8 @@ impl EditorState {
                 "une session de collaboration est déjà ouverte (collab_leave d'abord)".into(),
             );
         }
+        // Les invités reçoivent la scène, pas la partie en cours.
+        self.stop();
         let ip = if lan { "0.0.0.0" } else { "127.0.0.1" };
         let token = se_mcp::generate_token();
         let session = CollabSession::host(&format!("{ip}:{port}"), &token, name, PeerKind::Human)
@@ -101,9 +128,31 @@ impl EditorState {
         let Some(mut session) = self.collab.take() else {
             return;
         };
-        let world = &mut self.engine.world;
-        session.after_local(world, &mut self.history);
-        let events = session.pump(world, &self.engine.registry);
+        // Partie en cours : les autres continuent sur la scène partagée, que Stop remettra.
+        let events = if let Some(snapshot) = &mut self.snapshot
+            && let Some(shared) = &mut snapshot.shared
+        {
+            session.after_play(&self.engine.world, &mut self.history);
+            let mut events = session.pump(shared, &self.engine.registry);
+            show_buildings(
+                &mut events,
+                shared,
+                &mut self.engine.registry,
+                &self.assets_root,
+            );
+            events
+        } else {
+            let world = &mut self.engine.world;
+            session.after_local(world, &mut self.history);
+            let mut events = session.pump(world, &self.engine.registry);
+            show_buildings(
+                &mut events,
+                world,
+                &mut self.engine.registry,
+                &self.assets_root,
+            );
+            events
+        };
         session.set_selected(self.selected);
         session.before_local(&mut self.engine.world);
         let names: Vec<(u32, String)> = session
@@ -142,6 +191,9 @@ impl EditorState {
                 }
                 CollabEvent::Resynced { reason } => {
                     self.history.clear();
+                    if let Some(snapshot) = &mut self.snapshot {
+                        snapshot.history.clear();
+                    }
                     self.say(
                         Severity::Warn,
                         format!("collaboration : modification refusée par l'hôte ({reason}) ; scène rechargée"),
@@ -154,7 +206,7 @@ impl EditorState {
                         name_of(peer)
                     ),
                 ),
-                CollabEvent::Applied { .. } => {}
+                CollabEvent::Applied { .. } => self.changed_by_a_peer(),
                 CollabEvent::Disconnected(why) | CollabEvent::Error(why) => {
                     self.say(Severity::Warn, format!("collaboration : {why}"));
                 }

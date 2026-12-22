@@ -202,7 +202,7 @@ impl Viewer<'_> {
                     "Aucun émetteur sélectionné : un préréglage crée une nouvelle entité.".into()
                 }
             })
-            .color(color::MUTED),
+            .color(color::muted()),
         );
         let mut chosen = None;
         ui.horizontal_wrapped(|ui| {
@@ -227,7 +227,7 @@ impl Viewer<'_> {
             self.apply_text(target, &text);
         }
         if !self.ui_state.particles.message.is_empty() {
-            ui.label(RichText::new(&self.ui_state.particles.message).color(color::WARN));
+            ui.label(RichText::new(&self.ui_state.particles.message).color(color::warn()));
         }
         let Some((id, live)) = current else {
             return;

@@ -265,6 +265,44 @@ fn nothing_is_computed_once_everything_is_cold() {
     assert!(scene.get(id).is_none() && scene.0.world.get::<HeatState>(e).is_none());
 }
 
+/// Coût d'un incendie entre de grands murs, découpés en centaines de faces.
+#[test]
+#[ignore = "mesure de vitesse, à lancer en release"]
+fn cost_of_fires_between_walls() {
+    let mut scene = Scene::new();
+    for i in 0..12_u64 {
+        let x = i as f32 * 8.0;
+        for (k, z) in [-2.0, 2.0].into_iter().enumerate() {
+            let id = 100 + i * 2 + k as u64;
+            scene.block(id, "brick", [x, 1.3, z], [5.6, 2.6, 0.2]);
+        }
+        let id = scene.block(
+            i + 1,
+            "wood_oak_white_white",
+            [x, 0.5, 0.0],
+            [1.2, 0.6, 0.8],
+        );
+        scene.heat(HeatRequest {
+            id: Some(id),
+            ignite: true,
+            ..HeatRequest::default()
+        });
+    }
+    scene.seconds(120.0);
+    let (mut total, mut worst) = (0.0, 0.0_f64);
+    for _ in 0..200 {
+        let start = std::time::Instant::now();
+        scene.0.run_ticks(1);
+        let ms = start.elapsed().as_secs_f64() * 1000.0;
+        total += ms;
+        worst = worst.max(ms);
+    }
+    println!(
+        "12 feux entre 24 murs : {:.2} ms par tick, pire {worst:.2}",
+        total / 200.0
+    );
+}
+
 /// Coût d'un grand incendie : `cargo test --release -p se_heat --test criterion cost -- --ignored --nocapture`.
 #[test]
 #[ignore = "mesure de vitesse, à lancer en release"]
@@ -342,4 +380,288 @@ fn a_wall_shelters_a_fire_from_the_wind() {
     let open = se_heat::wind_at(world, Vec3::new(3.0, 0.3, 30.0))[0];
     println!("derrière le mur {behind:.2} m/s, à découvert {open:.2} m/s");
     assert!(open > 3.0 && behind.abs() < open / 3.0);
+}
+
+fn pool(s: &mut Scene, liquid: &str, level: f32) -> EntityId {
+    s.block(900, "concrete", [0.0, -0.5, 0.0], [20.0, 1.0, 20.0]);
+    let components: std::collections::BTreeMap<String, Value> = [
+        ("Transform3d", json!({ "translation": [0, 0, 0] })),
+        (
+            "LiquidFlow",
+            json!({ "size": [8, 8], "cell": 0.25, "liquid": liquid,
+                "edges": ["wall", "wall", "wall", "wall"],
+                "pools": [{ "level": level, "min": [-4, -4], "max": [4, 4] }] }),
+        ),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v))
+    .collect();
+    s.run(se_command::Command::CreateEntity {
+        id: Some(EntityId(901)),
+        components,
+        scene_order: None,
+    });
+    EntityId(901)
+}
+
+/// Phase 161 : une coulée de lave enflamme le bois qu'elle touche et celui qu'elle éclaire, sans
+/// que personne n'ait mis le feu ; derrière un mur ou au loin, rien ne brûle.
+#[test]
+fn lava_burns_what_it_reaches() {
+    let mut s = Scene::new();
+    pool(&mut s, "lava", 0.3);
+    let dipped = s.block(1, "wood_oak_white_white", [0.0, 0.5, 0.0], [0.4, 1.0, 0.4]);
+    let beside = s.block(2, "wood_oak_white_white", [4.6, 0.7, 0.0], [0.2, 1.0, 0.6]);
+    s.block(3, "concrete", [0.0, 1.0, 4.3], [8.0, 2.0, 0.2]);
+    let hidden = s.block(4, "wood_oak_white_white", [0.0, 0.5, 5.0], [0.4, 0.8, 0.2]);
+    let away = s.block(5, "wood_oak_white_white", [9.5, 0.5, 0.0], [0.4, 0.8, 0.4]);
+    let steel = s.block(6, "steel", [-2.0, 0.1, 0.0], [0.1, 0.1, 0.1]);
+    // Une bûche contre une braise prend en quelques minutes, pas d'un coup.
+    s.seconds(300.0);
+    let fires: Vec<u64> = s.fires().iter().filter(|f| f.1).map(|f| f.0).collect();
+    println!(
+        "en feu : {fires:?} ; acier {:?}",
+        s.get(steel).map(|h| h.temperature)
+    );
+    println!(
+        "à côté {:?} ; au loin {:?}",
+        s.get(beside).map(|h| h.surface),
+        s.get(away).map(|h| h.surface)
+    );
+    assert!(fires.contains(&dipped.0), "le poteau dans la lave brûle");
+    assert!(
+        !fires.contains(&hidden.0) && !fires.contains(&away.0),
+        "{fires:?}"
+    );
+    assert!(
+        s.get(beside).unwrap().surface > 100.0,
+        "la lave rayonne à côté"
+    );
+    s.seconds(300.0);
+    let hot = s.get(steel).unwrap().temperature;
+    assert!(hot > 900.0, "l'acier prend la chaleur de la lave : {hot} K");
+}
+
+/// Phase 161 : une crue éteint un décor en feu, et la glace qui fond la grossit.
+#[test]
+fn a_flood_puts_fires_out_and_takes_melted_ice() {
+    let mut s = Scene::new();
+    let flood = pool(&mut s, "water", 1.0);
+    let volume = |s: &mut Scene| {
+        let e = find_entity(&mut s.0.world, flood).unwrap();
+        s.0.world
+            .get::<se_liquid::FlowField>(e)
+            .unwrap()
+            .grid()
+            .volume()
+    };
+    let beam = s.block(1, "wood_oak_white_white", [0.0, 0.3, 0.0], [0.5, 0.2, 0.2]);
+    let dry = s.block(2, "wood_oak_white_white", [6.0, 0.3, 0.0], [0.5, 0.2, 0.2]);
+    s.seconds(1.0);
+    let before = volume(&mut s);
+    for id in [beam, dry] {
+        s.heat(HeatRequest {
+            id: Some(id),
+            ignite: true,
+            ..HeatRequest::default()
+        });
+    }
+    s.seconds(100.0);
+    assert!(s.get(dry).unwrap().burning());
+    assert!(
+        !s.get(beam).is_some_and(|h| h.burning()),
+        "sous l'eau, rien ne brûle"
+    );
+    let ice = s.block(3, "ice", [2.0, 1.0, 0.0], [0.1, 0.1, 0.1]);
+    s.heat(HeatRequest {
+        id: Some(ice),
+        watts: Some(20_000.0),
+        ..HeatRequest::default()
+    });
+    s.seconds(60.0);
+    let gained = volume(&mut s) - before;
+    assert!(
+        (gained - 0.000_917).abs() < 0.000_05,
+        "0,92 litre attendu : {gained}"
+    );
+}
+
+#[test]
+fn a_shower_only_puts_out_the_fires_under_it() {
+    use se_ecs::{CloudCover, Environment, LivingSky, WeatherSystem, WeatherSystemKind};
+    let mut s = Scene::new();
+    let mut sky = LivingSky {
+        cover: Some(CloudCover {
+            cumulus: 0.0,
+            stratus: 0.0,
+            cirrus: 0.0,
+            rain: 0.0,
+        }),
+        ..LivingSky::default()
+    };
+    sky.add(WeatherSystem {
+        velocity: Some([0.0, 0.0]),
+        life: 0.0,
+        rain: 0.0,
+        ..WeatherSystem::of_kind(WeatherSystemKind::Shower, [0.0, 0.0])
+    });
+    sky.clock += 1200.0;
+    s.0.world.spawn((Environment::default(), sky));
+    // Même planche en feu sous l'averse et dix kilomètres plus loin, au sec.
+    for (id, x) in [(1, 0.0), (2, 10_000.0)] {
+        let plank = s.block(id, "oak", [x, 0.0, 0.0], [1.0, 0.03, 1.0]);
+        s.heat(HeatRequest {
+            id: Some(plank),
+            ignite: true,
+            ..HeatRequest::default()
+        });
+    }
+    // Rien ne tombe encore : les deux brûlent.
+    s.seconds(480.0);
+    for id in [1, 2] {
+        assert!(s.get(EntityId(id)).unwrap().power > 1.0e5);
+    }
+    let mut skies = s.0.world.query::<&mut LivingSky>();
+    for mut sky in skies.iter_mut(&mut s.0.world) {
+        sky.systems[0].rain = 100.0;
+    }
+    let out = |s: &Scene, id: u64| s.fires().contains(&(id, false));
+    let mut waited = 0;
+    while !out(&s, 1) && waited < 400 {
+        s.seconds(5.0);
+        waited += 5;
+    }
+    let dry = s.get(EntityId(2)).unwrap();
+    println!(
+        "averse : éteint en {waited} s ; au sec : {:.0} W",
+        dry.power
+    );
+    assert!(out(&s, 1), "l'averse n'éteint pas le feu");
+    assert!(dry.burning() && !out(&s, 2), "{dry:?}");
+}
+
+#[test]
+fn a_reloaded_fire_stays_behind_its_wall_and_foam_stays_on() {
+    let mut s = Scene::new();
+    // Un feu, un mur de béton, une planche à l'abri derrière lui.
+    let fire = s.block(1, "oak", [0.0, 0.0, 0.0], [1.0, 0.03, 1.0]);
+    s.block(2, "concrete", [1.5, 2.0, 0.0], [0.3, 8.0, 12.0]);
+    let hidden = s.block(3, "oak", [2.2, 0.5, 0.0], [0.05, 1.0, 1.0]);
+    // Une autre, devant, couverte de mousse.
+    let foamed = s.block(4, "oak", [-1.5, 0.5, 0.0], [0.05, 1.0, 1.0]);
+    s.heat(HeatRequest {
+        id: Some(fire),
+        ignite: true,
+        ..HeatRequest::default()
+    });
+    while s.get(fire).unwrap().power < 1.0e5 {
+        s.seconds(1.0);
+        assert!(s.0.tick_count() < 40_000);
+    }
+    assert!(s.get(hidden).is_none(), "le mur ne protège pas");
+    let plan = spray_command(
+        &mut s.0.world,
+        &SprayRequest {
+            target: Some(foamed),
+            agent: Some(se_ecs::SprayAgent::Foam),
+            liters_per_minute: Some(200.0),
+            liters: Some(5.0),
+            ..SprayRequest::default()
+        },
+    )
+    .unwrap();
+    s.run(plan.command);
+    s.seconds(3.0);
+    let foam = |s: &mut Scene| {
+        let e = find_entity(&mut s.0.world, foamed).unwrap();
+        let state = s.0.world.get::<HeatState>(e);
+        state.map_or(0.0, |h| h.foam.iter().copied().fold(0.0, f64::max))
+    };
+    assert!(foam(&mut s) > 60.0);
+
+    let mut copy = Scene::new();
+    for id in 1..=4 {
+        let e = find_entity(&mut s.0.world, EntityId(id)).unwrap();
+        let components = s.0.registry.serialize_entity(&s.0.world, e).unwrap();
+        copy.run(se_command::Command::CreateEntity {
+            id: Some(EntityId(id)),
+            components,
+            scene_order: None,
+        });
+    }
+    for _ in 0..20 {
+        copy.0.tick();
+        assert!(copy.get(hidden).is_none(), "chauffé à travers le mur");
+    }
+    assert!(copy.get(fire).unwrap().burning());
+    assert!(foam(&mut copy) > 50.0, "la mousse a disparu");
+}
+
+/// Changer la matière d'un objet chaud garde sa température ; la lui retirer éteint son feu.
+#[test]
+fn a_warm_object_keeps_its_temperature_when_its_matter_changes() {
+    let mut scene = Scene::new();
+    let id = scene.block(1, "wood_oak_white_white", [0.0, 1.0, 0.0], [0.2; 3]);
+    scene.heat(HeatRequest {
+        id: Some(id),
+        start_celsius: Some(80.0),
+        ..HeatRequest::default()
+    });
+    scene.seconds(1.0);
+    let warm = scene.get(id).unwrap().temperature;
+    let set = |scene: &mut Scene, material: Option<&str>| {
+        let e = find_entity(&mut scene.0.world, id).unwrap();
+        let mut entity = scene.0.world.entity_mut(e);
+        match material {
+            Some(m) => entity.insert(se_ecs::RealMaterial {
+                material: m.to_owned(),
+                ..entity.get::<se_ecs::RealMaterial>().unwrap().clone()
+            }),
+            None => entity.remove::<se_ecs::RealMaterial>(),
+        };
+    };
+    set(&mut scene, Some("steel"));
+    scene.seconds(1.0);
+    let after = scene.get(id).unwrap();
+    assert!(
+        (after.temperature - warm).abs() < 5.0,
+        "{warm} → {}",
+        after.temperature
+    );
+    set(&mut scene, Some("wood_oak_white_white"));
+    scene.heat(HeatRequest {
+        id: Some(id),
+        ignite: true,
+        ..HeatRequest::default()
+    });
+    scene.seconds(60.0);
+    assert!(scene.get(id).unwrap().burning());
+    set(&mut scene, None);
+    scene.seconds(0.1);
+    assert!(scene.get(id).is_none(), "le feu brûle sans matière");
+}
+
+/// Une source s'éteint seule au bout de `seconds` : un script qui l'arrête ensuite continue.
+#[test]
+fn stopping_a_source_that_is_already_out_is_not_an_error() {
+    let mut scene = Scene::new();
+    let id = scene.block(1, "acier", [0.0, 1.0, 0.0], [0.2; 3]);
+    let stop = HeatRequest {
+        id: Some(id),
+        stop: true,
+        ..HeatRequest::default()
+    };
+    scene.heat(HeatRequest {
+        id: Some(id),
+        watts: Some(100.0),
+        ..HeatRequest::default()
+    });
+    scene.heat(stop.clone());
+    scene.heat(stop.clone());
+    let plan = heat_command(&mut scene.0.world, &stop).unwrap();
+    assert!(
+        plan.summary.contains("déjà sans source"),
+        "{}",
+        plan.summary
+    );
 }

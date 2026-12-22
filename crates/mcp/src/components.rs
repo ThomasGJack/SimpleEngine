@@ -17,12 +17,12 @@ const USUAL: &[(&str, &str)] = &[
     ),
     (
         "Sprite",
-        "Image 2D (image des assets) ou, sans image, rectangle de couleur ; size en mètres.",
+        "Image 2D (image des assets) ou, sans image, rectangle de couleur ; size en mètres ; layer : plan d'affichage, le plus grand passe devant (0 par défaut).",
     ),
     ("SpriteAnimation", "Animation d'un sprite (.seanim)."),
     (
         "Camera2d",
-        "Vue 2D : view_height = hauteur visible en mètres.",
+        "Vue 2D, centrée sur son Transform : height = hauteur visible en mètres.",
     ),
     ("RigidBody", "Corps physique 2D ; il lui faut un Collider."),
     ("Collider", "Forme solide 2D."),
@@ -32,7 +32,7 @@ const USUAL: &[(&str, &str)] = &[
     ),
     (
         "Model3d",
-        "Modèle 3D : un .glb des assets ou une forme fournie (@cube, @sphere, @plane…).",
+        "Modèle 3D : un .glb des assets ou une forme fournie (@cube, @sphere, @cylindre, @plan, @arbre…).",
     ),
     ("Material3d", "Couleur et matière d'un Model3d."),
     ("Camera3d", "Vue 3D ; target = point regardé."),
@@ -43,7 +43,10 @@ const USUAL: &[(&str, &str)] = &[
         "RigidBody3d",
         "Corps physique 3D ; il lui faut un Collider3d.",
     ),
-    ("Collider3d", "Forme solide 3D."),
+    (
+        "Collider3d",
+        "Forme solide 3D : {\"box\": {\"half_extents\": [x, y, z]}}, {\"sphere\": {\"radius\": 0.5}}, {\"capsule\" ou \"cylinder\": {\"half_height\": 0.5, \"radius\": 0.5}}.",
+    ),
     (
         "CharacterController",
         "Fait marcher et sauter un personnage.",
@@ -62,12 +65,20 @@ const USUAL: &[(&str, &str)] = &[
     ),
     ("Health", "Points de vie."),
     ("UiLabel", "Texte affiché à l'écran."),
+    (
+        "CinePlayback",
+        "Joue une cinématique .secine dès l'ouverture de la scène, aussi dans le jeu compilé ; par script : cine.play.",
+    ),
+    (
+        "TrailPlayback",
+        "Fait suivre un trajet .setrail à l'entité, aussi dans le jeu compilé ; par script : trail.play.",
+    ),
     ("AudioEmitter", "Son joué depuis l'entité."),
 ];
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-pub const ENGINE_COMPONENTS: [&str; 35] = [
+pub const ENGINE_COMPONENTS: [&str; 53] = [
     "Bolt",
     "Cable",
     "CameraFollow",
@@ -78,14 +89,19 @@ pub const ENGINE_COMPONENTS: [&str; 35] = [
     "DungeonInstance",
     "ElectricState",
     "Emote",
+    "Fallen",
+    "FlowField",
     "GasPiston",
     "Held",
+    "Helm",
+    "HelmKeys",
     "HerdMember",
     "IceCover",
     "Interaction",
     "Job",
     "JointLine",
     "LifeActivity",
+    "LiquidDrops",
     "Monster",
     "NavGroup",
     "NavQueueTicket",
@@ -101,8 +117,21 @@ pub const ENGINE_COMPONENTS: [&str; 35] = [
     "Seats",
     "Shock",
     "SoftShape",
+    "SpaceClock",
+    "SpaceFlight",
+    "SpacePart",
+    "SpaceTrack",
+    "StructureWear",
     "Terrain",
+    "TerrainWear",
+    "TrailRecorder",
+    "VehicleDamage",
+    "VehicleDebris",
+    "VehicleHull",
+    "VehicleRigging",
     "WetFilm",
+    "Wildfire",
+    "WildfireView",
 ];
 
 /// Valeur de départ d'un composant ajouté depuis l'Inspecteur ou par l'IA : complète, prête à être réglée.
@@ -111,6 +140,8 @@ pub fn starting_value(name: &str) -> Value {
     match name {
         "AnimGraph" => json!({"graph": "graphs/humain.json"}),
         "Animator" => json!({"clip": "idle"}),
+        "CinePlayback" => json!({"cine": "cine/intro.secine"}),
+        "TrailPlayback" => json!({"trail": "trails/ronde.setrail"}),
         "AudioEmitter" => json!({"sound": "audio/son.ogg"}),
         "AudioOccluder" | "ReverbZone" => json!({"size": [4, 3, 4]}),
         "CityPiece" => json!({"kind": "maison"}),
@@ -123,6 +154,10 @@ pub fn starting_value(name: &str) -> Value {
         "BoneSocket" => json!({"bone": "main_droite"}),
         "Joints2d" | "Joints3d" => json!({"links": []}),
         "Vehicle" => json!({"params": {"car": {}}}),
+        "VehicleShell" => json!({"material": "steel", "stiffness": 1, "hold": 1}),
+        "LiquidFlow" => json!({"size": [100, 100], "cell": 0.5}),
+        "LiquidGate" => json!({"width": 4, "height": 3}),
+        "LiquidSource" => json!({"rate": 0.01}),
         "LiquidTank" => json!({"size": [1, 1, 1]}),
         "Health" => json!({"current": 100, "max": 100}),
         "Weapon" => json!({"damage": 25, "range": 30, "cooldown_ticks": 4, "ammo": 30}),
@@ -154,6 +189,7 @@ pub fn starting_value(name: &str) -> Value {
         "Phone" => json!({"number": "0600000000"}),
         "RoomAir" => json!({"size": [4, 2.5, 4], "opening": [0.9, 2.0]}),
         "Spray" => json!({"liters_per_minute": 100, "radius": 1.0}),
+        "RailTrack" => json!({"points": [[0, 0.7, 0], [0, 0.7, -200]]}),
         "RealMaterial" => json!({"material": "acier"}),
         "ResourceNode" => json!({"kind": "arbre", "charges": 5}),
         "ScatterField" => json!({"model": "@cube", "count": 50, "area": [20, 20]}),
@@ -172,6 +208,21 @@ pub fn starting_value(name: &str) -> Value {
         "Wallet" => json!({"coins": 100}),
         "Water" => json!({"size": [20, 20]}),
         _ => json!({}),
+    }
+}
+
+/// « composant « Collider3d » invalide : … » : l'erreur ne dit pas quoi écrire, une valeur
+/// valide si.
+pub(crate) fn with_example(message: String) -> String {
+    let name = message
+        .split_once("composant « ")
+        .and_then(|(_, rest)| rest.split_once(" » invalide"))
+        .map(|(name, _)| starting_value(name).to_string());
+    match name {
+        Some(example) if example != "{}" => {
+            format!("{message}. Exemple valide : {example} (détail : describe_component)")
+        }
+        _ => message,
     }
 }
 

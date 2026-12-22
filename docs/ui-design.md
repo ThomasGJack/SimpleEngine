@@ -123,14 +123,19 @@ Un écran = un fichier JSON dans `assets/ui/<nom>.seui` :
     { "type": "slider", "id": "volume", "key": "audio.master", "min": 0, "max": 100 } ] } }
 ```
 
-- Types : `panel`, `text`, `button`, `toggle`, `slider`, `choice`, `input`, `bar`, `slot`, `slots`, `image`, `setting`, `hints`, `radial`, `minimap`, `map`.
+- Types : `panel`, `text`, `button`, `toggle`, `slider`, `choice`, `input`, `bar`, `gauge`, `slot`, `slots`, `image`, `setting`, `hints`, `radial`, `minimap`, `map`.
 - `minimap` et `map` (phase 144) : `value` = mètres du centre au bord (0 = monde entier), `follow` = nom de l'entité suivie (défaut : le joueur), `rotate`, `shape` (`round` ou `square`). Dans le même écran, `<écran>.zoom` (curseur en %) agrandit la carte et `<écran>.layer.<famille>` (interrupteur) masque une famille de repères. Un clic pose le repère du joueur ; l'action `map_clear` l'enlève.
+- `gauge` : cadran rond (`start`, `sweep`, `thickness`, `step`, `unit`, `red`, `needle`). `visible_if` cache n'importe quel nœud. Détails et exemples : `docs/wiki/Formats-de-fichiers.md`.
 - `transition` : `fade` (défaut), `none`, `slide_up`, `slide_down`, `slide_left`, `slide_right`, `zoom`, ou `{"kind": "zoom", "seconds": 0.3}`.
 - Textes (phase 143) : `"text": "@menu.play"` prend la traduction de la clé dans la langue du jeu ; `"rich": true` lit `[b]gras[/b]`, `[u]souligné[/u]`, `[color=#f2782a]couleur[/color]` et `[icon=ui/piece.png]` (`[[` pour un crochet). En arabe et en hébreu, l'écran est affiché en miroir.
 - `input` : champ de texte d'une ligne. `text` = indication grisée, `value` = texte de départ, `max` = nombre de lettres, `action` = lancée par Entrée.
 - Couleurs : `#rrggbb`, jeton du thème (`accent`, `panel`, `muted`…), opacité `accent@40`.
-- Actions : `back`, `open:<écran>` (sous-menu), `replace:<écran>`, `reset:<écran>`, `none`, sinon événement `action` envoyé au jeu (ex. `quit`).
+- Actions : `back`, `open:<écran>` (sous-menu), `replace:<écran>`, `reset:<écran>`, `none`, sinon événement `action` envoyé au jeu (ex. `quit`). Actions du client : `quit`, `online`, `host`, `menu` (voir `crates/client/src/online_menu.rs`).
+- Valeurs gardées d'une partie à l'autre, dans le dossier du joueur : `player.name`, `online.address`, `race.car`, `race.color` et `options.*` (`crates/client/src/menu_memory.rs`). `bind` accepte aussi le nom d'une valeur d'écran, ex. `"bind": "online.lan"`.
 - Liaisons : `"bind": "Joueur.Data.health"` lit la valeur dans l'ECS à chaque image (le HUD suit le jeu, l'état reste dans l'ECS).
+- `scene:niveau2` ouvre une scène du projet et `scene_restart` recommence la scène en cours ; les menus se ferment.
+- `pause: true` : le jeu solo s'arrête (scripts, minuteries, physique) tant que l'écran est ouvert. Sans effet en ligne.
+- `hud: true` : l'écran accompagne le jeu (score, jauges). Clavier, manette et boutons tactiles restent au héros ; ses propres boutons répondent au doigt et à la souris. Un écran sans bouton se comporte ainsi d'office.
 - `overlay: true` : l'écran se dessine par-dessus le précédent (pause sur le HUD, inventaire…).
 
 ### Thème d'un jeu (`ui/theme.toml`)

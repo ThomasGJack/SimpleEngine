@@ -13,7 +13,7 @@ use se_sky::{SkyNow, THUNDER_RATE};
 use serde::Serialize;
 
 use glam::{DVec3, Vec3};
-use se_ecs::{local_origin, root_of};
+use se_ecs::{Transform3d, local_origin, root_of};
 
 use crate::acoustics::{Acoustics, Ambience, HearOptions, Hearing, Listener, Source};
 use crate::components::{
@@ -21,6 +21,7 @@ use crate::components::{
 };
 use crate::contact::{self, ContactVoices, WorldSounds};
 use crate::mixer::MixDirector;
+use crate::motor::{EngineDrive, EngineVoices, MotorState, heard};
 use crate::music::{MUSIC_CONFIG_FILE, MusicChange, MusicConfig, MusicDirector};
 use crate::propagation::{Detour, find_detour};
 use crate::{
@@ -105,6 +106,8 @@ pub struct SpatialAudio {
     room_age: f32,
     /// Chocs, frottements et pas (phase 130).
     contacts: ContactVoices,
+    /// Moteurs calculés en direct.
+    engines: EngineVoices,
     /// Oreille imposée, à la place de l'auditeur du monde.
     ear: Option<Listener>,
 }
@@ -309,6 +312,7 @@ impl SpatialAudio {
         let away = |p: Vec3| p.distance_squared(listener.position);
         sources.sort_by(|a, b| away(a.3).total_cmp(&away(b.3)).then(a.0.cmp(&b.0)));
         let refresh_before = self.oldest_detours();
+        let running = self.engine_sources(world, (origin, ear, &listener), refresh_before, dt);
         let mut wanted = BTreeMap::new();
         for (rank, (entity, emitter, bus, pos)) in sources.into_iter().enumerate() {
             let options = HearOptions {
@@ -323,8 +327,10 @@ impl SpatialAudio {
             let hearing = self.hear(entity, &listener, &source, &options, refresh_before);
             wanted.insert(entity, (emitter, bus, hearing));
         }
-        self.detours.retain(|e, _| wanted.contains_key(e));
-        self.motions.retain(|e, _| wanted.contains_key(e));
+        let used = |e: &Entity| wanted.contains_key(e) || running.contains_key(e);
+        self.detours.retain(|e, _| used(e));
+        self.motions.retain(|e, _| used(e));
+        self.sync_engines(engine, running, dt, &mut warnings);
 
         // Voix devenues inutiles : entité supprimée, source coupée, son, bus ou boucle changé.
         let stale: Vec<Entity> = self
@@ -447,6 +453,78 @@ impl SpatialAudio {
         }
     }
 
+    /// Moteurs du monde, et ce que l'auditeur en reçoit.
+    fn engine_sources(
+        &mut self,
+        world: &World,
+        (origin, ear, listener): (DVec3, Option<Entity>, &Listener),
+        refresh_before: u64,
+        dt: f32,
+    ) -> BTreeMap<Entity, (EngineDrive, MotorState, Hearing)> {
+        let mut out = BTreeMap::new();
+        for e in holders::<EngineDrive>(world) {
+            let (Some(drive), Some(t)) = (e.get::<EngineDrive>(), e.get::<Transform3d>()) else {
+                continue;
+            };
+            // À l'arrêt, moteur coupé : rien à entendre.
+            if !drive.running && drive.speed < 0.3 {
+                continue;
+            }
+            let position = t.seen_from(origin).translation;
+            let velocity = self.follow(e.id(), position, dt);
+            let (source, state) = heard(drive, position, t.quat(), velocity, listener.position);
+            let options = HearOptions {
+                ignore: [Some(e.id()), ear].map(|e| e.map(|e| root_of(world, e))),
+                reflections: 0,
+                ..HearOptions::default()
+            };
+            let hearing = self.hear(e.id(), listener, &source, &options, refresh_before);
+            out.insert(e.id(), (drive.clone(), state, hearing));
+        }
+        out
+    }
+
+    /// Lance, suit et arrête les voix des moteurs.
+    fn sync_engines(
+        &mut self,
+        engine: &mut AudioEngine,
+        mut running: BTreeMap<Entity, (EngineDrive, MotorState, Hearing)>,
+        dt: f32,
+        warnings: &mut Vec<String>,
+    ) {
+        let distances: Vec<(Entity, f32)> =
+            running.iter().map(|(e, r)| (*e, r.2.distance)).collect();
+        let nearest = self.engines.nearest(&distances);
+        running.retain(|e, _| nearest.contains(e));
+        self.engines.voices.retain(|e, v| {
+            let keep = running
+                .get(e)
+                .is_some_and(|(d, _, h)| v.plays(&d.design, h.distance));
+            if !keep {
+                engine.stop_voice(v.id);
+            }
+            keep
+        });
+        for (entity, (drive, state, hearing)) in running {
+            if let Some(v) = self.engines.voices.get_mut(&entity) {
+                let jump = (hearing.distance - v.distance).abs() > 2.0 + 300.0 * dt;
+                v.distance = hearing.distance;
+                v.shared.set(state);
+                engine.move_voice(v.id, &hearing, dt, jump);
+                continue;
+            }
+            let synth = self.engines.synth(&drive.design);
+            let coarse = EngineVoices::coarse(hearing.distance);
+            match engine.place_motor(Bus::Effects, synth, (state, coarse), &hearing) {
+                Ok((id, shared)) => {
+                    self.engines
+                        .add(entity, id, shared, &drive, (hearing.distance, coarse));
+                }
+                Err(err) => warnings.push(format!("moteur {entity:?} : {err}")),
+            }
+        }
+    }
+
     /// Change le point d'où tout est mesuré : ce qui est gardé d'une image à l'autre suit.
     fn measure_from(&mut self, origin: DVec3) {
         if origin == self.origin {
@@ -492,7 +570,12 @@ impl SpatialAudio {
                 }
             }
         }
-        storm.clock = Some(sky.clock);
+        // L'horloge d'un joueur recule d'un rien quand elle se recale sur le serveur : ce qui a
+        // déjà été entendu ne l'est pas deux fois.
+        storm.clock = Some(match storm.clock {
+            Some(before) if (0.0..=2.0 * speed).contains(&(before - sky.clock)) => before,
+            _ => sky.clock,
+        });
         let mut started = 0;
         storm.coming.retain_mut(|(left, samples)| {
             *left -= dt;
@@ -674,7 +757,7 @@ impl SpatialAudio {
     /// `true` si des voix placées dans le monde sont en cours.
     #[must_use]
     pub fn has_voices(&self) -> bool {
-        !self.voices.is_empty() || !self.contacts.is_empty()
+        !self.voices.is_empty() || !self.contacts.is_empty() || !self.engines.voices.is_empty()
     }
 
     /// Arrête toutes les voix (changement de scène, arrêt du jeu).
@@ -683,6 +766,9 @@ impl SpatialAudio {
             engine.stop_voice(v.id);
         }
         self.contacts.stop_all(engine);
+        for (_, v) in std::mem::take(&mut self.engines.voices) {
+            engine.stop_voice(v.id);
+        }
         self.played_once.clear();
         self.refused.clear();
         self.detours.clear();

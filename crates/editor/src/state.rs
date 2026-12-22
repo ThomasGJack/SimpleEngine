@@ -7,13 +7,14 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crate::outline::{Outline, Row};
 use bevy_ecs::entity::Entity;
+use bevy_ecs::world::World;
 use client::capture::Capturer;
 use se_command::{
     Command, CommandError, CommandHistory, CommandOutput, CommandSource, EntityId, HistoryStacks,
     assign_ids, entity_by_id, existing_ids,
 };
 use se_core::{Engine, SceneOrder};
-use se_ecs::SerializedComponents;
+use se_ecs::{ComponentRegistry, IdAllocator, SerializedComponents};
 use se_mcp::{
     McpConfig, McpLog, McpServer, RunState, ScreenshotRequest, ToolContext, handle_request,
 };
@@ -40,14 +41,83 @@ pub struct ConsoleLine {
     pub text: String,
 }
 
+/// Relève les entités de la scène, avec un message par entité illisible.
+fn saved_entities(
+    world: &mut World,
+    registry: &ComponentRegistry,
+) -> (Vec<SavedEntity>, Vec<String>) {
+    let mut entities = Vec::new();
+    let mut lost = Vec::new();
+    for id in existing_ids(world) {
+        let Ok(entity) = entity_by_id(world, id) else {
+            continue;
+        };
+        let order = world.get::<SceneOrder>(entity).map(|o| o.0);
+        match registry.serialize_entity(world, entity) {
+            Ok(components) => entities.push((id, order, components)),
+            Err(e) => lost.push(format!("entité {id} : {e}")),
+        }
+    }
+    (entities, lost)
+}
+
+/// Recrée des entités avec leur numéro, et rend un message par entité refusée.
+fn restore_entities(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    entities: Vec<SavedEntity>,
+) -> Vec<String> {
+    // Parents d'abord : un enfant ne peut être recréé qu'après son parent.
+    let entities = se_ecs::parents_first(entities, |(id, _, components)| {
+        (Some(id.0), se_ecs::parent_id(components))
+    });
+    let mut errors = Vec::new();
+    for (id, order, components) in entities {
+        let create = |components| Command::CreateEntity {
+            id: Some(id),
+            components,
+            scene_order: order,
+        };
+        let mut free = components.clone();
+        if let Err(e) = create(components).apply(world, registry) {
+            // Parent disparu : l'objet est gardé, sans son lien.
+            let kept = free.remove(se_ecs::PARENT).is_some()
+                && create(free).apply(world, registry).is_ok();
+            errors.push(if kept {
+                format!("entité {id} détachée : {e}")
+            } else {
+                format!("entité {id} non restaurée : {e}")
+            });
+        }
+    }
+    errors
+}
+
+/// Graine différente à chaque partie.
+fn clock_seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| u64::try_from(d.as_nanos()).unwrap_or(1))
+}
+
+/// Une entité de la scène : numéro, rang et composants.
+type SavedEntity = (EntityId, Option<u64>, SerializedComponents);
+
 /// Copie de la scène prise au lancement de la lecture, restaurée à l'arrêt.
-#[derive(Debug, Clone)]
-struct PlaySnapshot {
-    entities: Vec<(EntityId, Option<u64>, SerializedComponents)>,
+#[derive(Debug)]
+pub(crate) struct PlaySnapshot {
+    entities: Vec<SavedEntity>,
+    /// Horloge du jeu au lancement.
+    tick: u64,
+    /// Prochain numéro d'entité au lancement.
+    ids: Option<IdAllocator>,
     /// La scène était enregistrée au lancement : Stop la remet dans cet état.
     was_saved: bool,
     /// Annulations possibles au lancement : celles de la partie n'ont plus de sens après Stop.
-    history: HistoryStacks,
+    pub(crate) history: HistoryStacks,
+    /// Édition à plusieurs : la scène partagée, où les modifications des autres continuent
+    /// d'arriver pendant la partie. Stop revient à elle.
+    pub(crate) shared: Option<Box<World>>,
 }
 
 /// Changement de scène fait par une commande annulable (outils MCP `load_scene`,
@@ -79,7 +149,10 @@ pub struct EditorState {
     pub history: CommandHistory,
     /// Lecture / pause (partagé avec les outils MCP `run`, `pause`, `step`).
     pub run: RunState,
-    snapshot: Option<PlaySnapshot>,
+    pub(crate) snapshot: Option<PlaySnapshot>,
+    /// Graine imposée aux tirages au hasard de chaque partie, pour qu'elles soient identiques
+    /// (essais). `None` : une autre à chaque fois.
+    pub play_seed: Option<u64>,
     /// Entité sélectionnée.
     pub selected: Option<EntityId>,
     /// Le reste d'une sélection multiple (voir [`EditorState::selection`]).
@@ -92,6 +165,8 @@ pub struct EditorState {
     pub focus_request: Option<Option<EntityId>>,
     /// Console (moteur + scripts).
     pub console: VecDeque<ConsoleLine>,
+    /// Messages écrits depuis l'ouverture (la console, elle, oublie les plus anciens).
+    pub said: u64,
     script_log_seq: u64,
     /// Dossier des assets du projet.
     pub assets_root: PathBuf,
@@ -127,6 +202,8 @@ pub struct EditorState {
     saved_state: u64,
     /// Liste des entités (Hiérarchie, palette, barre d'état).
     outline: Outline,
+    /// Le panneau Objets a relu [`Self::outline`] à cette image.
+    outline_read: bool,
     /// Révision écrite par la dernière sauvegarde automatique.
     autosaved_revision: u64,
     /// Heure de la dernière sauvegarde automatique (ou du dernier enregistrement).
@@ -142,8 +219,18 @@ pub struct EditorState {
     pub project_generation: u64,
     /// Liste des projets récents.
     pub recent_file: PathBuf,
+    /// Dossier proposé pour les nouveaux projets, les copies d'exemples et le tutoriel.
+    pub projects_dir: PathBuf,
     /// Tutoriel interactif en cours (phase 109).
     pub tutorial: Option<crate::tutorial::Tutorial>,
+    /// Parcours guidé en cours.
+    pub guide: Option<crate::guides::paths::GuideRun>,
+    /// Dossier de liaison des IA ([`se_mcp::link`]) : celui de `mcp.toml` par défaut, le
+    /// dossier de données de l'utilisateur dans l'éditeur lancé.
+    pub link_dir: PathBuf,
+    /// Où chercher les logiciels d'IA. Vide par défaut, pour que ni les tests ni les parcours
+    /// rejoués par une IA ne touchent leurs vrais réglages ; `main.rs` met l'ordinateur.
+    pub machine: crate::guides::software::Machine,
     /// Partie à plusieurs lancée par l'éditeur (phase 108).
     pub(crate) local_match: Option<crate::multiplayer::LocalMatch>,
 }
@@ -197,6 +284,7 @@ impl EditorState {
         se_xr::register_xr_components(&mut engine.registry)?;
         // Jeux de voiture (phase 171) : véhicules, règles de course, compteur.
         se_race::install(&mut engine)?;
+        se_camera::install(&mut engine);
         // Phase 141 : objets à ramasser, armes et corps touchables.
         se_action::register_action_components(&mut engine.registry)?;
         se_mcp::install_populate(&mut engine)?;
@@ -229,6 +317,7 @@ impl EditorState {
         se_liquid::install_liquids(&mut engine);
         se_gas::install_gas(&mut engine);
         se_wind::install_wind(&mut engine);
+        se_space::install_space(&mut engine)?;
         se_heat::install_heat(&mut engine);
         se_electric::install_electricity(&mut engine);
         se_destruction::register_destruction_components(&mut engine.registry)?;
@@ -247,8 +336,12 @@ impl EditorState {
             .world
             .insert_resource(se_anim::RootMotionRule(se_physics::stop_at_walls));
         se_combat::install_melee(&mut engine)?;
+        se_script::share_registry(&mut engine.world, &engine.registry);
         let mcp_config_path = mcp_config_path.into();
         let mcp_config = McpConfig::load_or_create(&mcp_config_path)?;
+        let link_dir = mcp_config_path
+            .parent()
+            .map_or_else(PathBuf::new, std::path::Path::to_path_buf);
         let game_io = client::game_io::GameIo::load(&mut engine.world, &assets_root);
         // Phase 42 : les outils de l'éditeur sont visibles par `find_tools`.
         engine
@@ -262,12 +355,14 @@ impl EditorState {
             history: CommandHistory::default(),
             run: RunState { paused: true },
             snapshot: None,
+            play_seed: None,
             selected: None,
             others: crate::selection::Others::default(),
             snap: crate::placing::Snap::default(),
             shapes: crate::placing::Shapes::default(),
             focus_request: None,
             console: VecDeque::new(),
+            said: 0,
             script_log_seq: 0,
             capturer: Capturer::new(assets_root.clone(), TextureFilter::Nearest),
             build_seen: 0,
@@ -283,6 +378,7 @@ impl EditorState {
             collab_token: None,
             saved_state: 0,
             outline: Outline::default(),
+            outline_read: false,
             autosaved_revision: 0,
             last_autosave: Instant::now(),
             autosave_interval: AUTOSAVE_INTERVAL,
@@ -291,7 +387,11 @@ impl EditorState {
             project: None,
             project_generation: 0,
             recent_file: se_starter::RecentProjects::default_file(),
+            projects_dir: se_starter::default_projects_dir(),
             tutorial: None,
+            guide: None,
+            machine: crate::guides::software::Machine::sandbox(&link_dir.join("ordinateur")),
+            link_dir,
             local_match: None,
         };
         state.flush_game_messages();
@@ -316,6 +416,7 @@ impl EditorState {
             self.console.pop_front();
         }
         self.console.push_back(ConsoleLine { severity, text });
+        self.said += 1;
     }
 
     /// Mode actuel.
@@ -351,6 +452,16 @@ impl EditorState {
         }
     }
 
+    /// Relit le `.seproj` : annuler ou rétablir peut l'avoir changé sur le disque.
+    fn reread_project(&mut self) {
+        let Some(open) = &mut self.project else {
+            return;
+        };
+        if let Ok(settings) = se_build::ProjectFile::load(&open.file) {
+            open.settings = settings;
+        }
+    }
+
     /// Annule la dernière commande (de l'éditeur ou de l'IA).
     pub fn undo(&mut self) {
         let r = self.history.undo(
@@ -359,6 +470,7 @@ impl EditorState {
             CommandSource::Editor,
         );
         self.follow_scene_jumps();
+        self.reread_project();
         if let Some(out) = self.report(r) {
             self.say(Severity::Info, format!("annulé : {}", out.summary));
         }
@@ -372,6 +484,7 @@ impl EditorState {
             CommandSource::Editor,
         );
         self.follow_scene_jumps();
+        self.reread_project();
         if let Some(out) = self.report(r) {
             self.say(Severity::Info, format!("rétabli : {}", out.summary));
         }
@@ -491,10 +604,24 @@ impl EditorState {
         &mut self.outline
     }
 
+    /// À appeler au début de chaque image : lit la liste des objets, sauf si le panneau Objets
+    /// l'a déjà fait à l'image précédente.
+    pub fn follow_outline(&mut self) {
+        if !std::mem::take(&mut self.outline_read) {
+            self.outline.refresh(&mut self.engine.world);
+        }
+    }
+
+    /// Liste des objets à sa dernière lecture, vieille d'une image au plus. [`Self::outline`] reparcourt
+    /// la scène à chaque appel : environ 2 ms pour 100 000 objets.
+    #[must_use]
+    pub fn known_outline(&self) -> &Outline {
+        &self.outline
+    }
+
     /// Lignes de la Hiérarchie dont le nom contient `filter` (toutes s'il est vide), parmi
-    /// `range`.
+    /// `range`. À appeler après [`Self::hierarchy_len`], qui relit la scène.
     pub fn hierarchy_rows(&mut self, filter: &str, range: std::ops::Range<usize>) -> Vec<Row> {
-        self.outline.refresh(&mut self.engine.world);
         let rows = self.outline.filtered(&self.engine.world, filter);
         rows.get(range.start.min(rows.len())..range.end.min(rows.len()))
             .unwrap_or_default()
@@ -503,6 +630,7 @@ impl EditorState {
 
     /// Nombre de lignes de la Hiérarchie pour `filter`.
     pub fn hierarchy_len(&mut self, filter: &str) -> usize {
+        self.outline_read = true;
         self.outline.refresh(&mut self.engine.world);
         self.outline.filtered(&self.engine.world, filter).len()
     }
@@ -904,29 +1032,32 @@ impl EditorState {
     fn take_snapshot(&mut self) {
         assign_ids(&mut self.engine.world, &self.engine.registry);
         let world = &mut self.engine.world;
-        let mut entities = Vec::new();
-        let mut lost = Vec::new();
-        for id in existing_ids(world) {
-            let Ok(entity) = entity_by_id(world, id) else {
-                continue;
-            };
-            let order = world.get::<SceneOrder>(entity).map(|o| o.0);
-            match self.engine.registry.serialize_entity(world, entity) {
-                Ok(components) => entities.push((id, order, components)),
-                Err(e) => lost.push(format!("entité {id} : {e}")),
-            }
+        if let Some(session) = &mut self.collab {
+            // Les dernières modifications d'avant la partie partent chez les autres.
+            session.after_local(world, &mut self.history);
+            session.before_local(world);
         }
+        let ids = world.get_resource::<IdAllocator>().copied();
+        let (entities, lost) = saved_entities(world, &self.engine.registry);
+        let shared = self.collab.is_some().then(|| {
+            let mut shared = Box::new(World::new());
+            restore_entities(&mut shared, &self.engine.registry, entities.clone());
+            shared
+        });
         for message in lost {
             self.say(
                 Severity::Error,
-                format!("{message} ; elle ne reviendra pas après Stop"),
+                format!("{message} ; elle ne reviendra pas après « Arrêter »"),
             );
         }
         let was_saved = !self.has_unsaved_changes();
         self.snapshot = Some(PlaySnapshot {
             entities,
+            tick: self.engine.tick_count(),
+            ids,
             was_saved,
             history: self.history.stacks(),
+            shared,
         });
     }
 
@@ -945,6 +1076,14 @@ impl EditorState {
                 unsaved,
             );
             self.open_game_screens();
+        }
+    }
+
+    /// Un autre éditeur a changé la scène : elle est à enregistrer, même après Stop.
+    pub(crate) fn changed_by_a_peer(&mut self) {
+        self.mark_unsaved();
+        if let Some(snapshot) = &mut self.snapshot {
+            snapshot.was_saved = false;
         }
     }
 
@@ -991,36 +1130,42 @@ impl EditorState {
     /// Arrête la simulation et restaure la scène d'avant la lecture.
     pub fn stop(&mut self) {
         self.run.paused = true;
-        let Some(snapshot) = self.snapshot.take() else {
+        let Some(mut snapshot) = self.snapshot.take() else {
             return;
         };
         let world = &mut self.engine.world;
+        if let Some(session) = &mut self.collab {
+            session.after_play(world, &mut self.history);
+        }
+        let mut errors = Vec::new();
+        if let Some(shared) = &mut snapshot.shared {
+            (snapshot.entities, errors) = saved_entities(shared, &self.engine.registry);
+        }
         se_core::SceneLoads::bump(world);
         for id in existing_ids(world) {
             if let Ok(e) = entity_by_id(world, id) {
                 world.despawn(e);
             }
         }
-        let mut errors = Vec::new();
-        // Parents d'abord : un enfant ne peut être recréé qu'après son parent.
-        let entities = se_ecs::parents_first(snapshot.entities, |(id, _, components)| {
-            (Some(id.0), se_ecs::parent_id(components))
-        });
-        for (id, order, components) in entities {
-            let created = Command::CreateEntity {
-                id: Some(id),
-                components,
-                scene_order: order,
-            }
-            .apply(world, &self.engine.registry);
-            if let Err(e) = created {
-                errors.push(format!("entité {id} non restaurée : {e}"));
-            }
+        errors.extend(restore_entities(
+            world,
+            &self.engine.registry,
+            snapshot.entities,
+        ));
+        // La partie suivante repart comme celle-ci : même heure, mêmes numéros d'entités.
+        self.engine
+            .rewind(snapshot.tick, self.play_seed.unwrap_or_else(clock_seed));
+        let world = &mut self.engine.world;
+        if let Some(session) = &mut self.collab {
+            session.before_local(world);
+        } else if let Some(ids) = snapshot.ids {
+            world.insert_resource(ids);
         }
         self.history.restore_stacks(snapshot.history);
         if let Some(mut keys) = world.get_resource_mut::<se_core::PressedKeys>() {
             keys.0.clear();
         }
+        se_script_api::stop_scenes(&mut self.engine.world);
         self.game_io.stop(&mut self.engine.world);
         for message in errors {
             self.say(Severity::Error, message);
@@ -1065,6 +1210,7 @@ impl EditorState {
         self.multiplayer_frame();
         self.autosave_tick();
         self.update_tutorial();
+        self.update_guide();
     }
 
     /// Bouton « Déployer » (phase 40) : même chemin que l'outil MCP `deploy_server`.
@@ -1170,11 +1316,17 @@ impl EditorState {
     /// Démarre le serveur MCP avec la configuration actuelle.
     pub fn start_mcp(&mut self) {
         self.stop_mcp();
-        match McpServer::start_http_with_tools(
+        match McpServer::start_http_linked(
             self.mcp_config.clone(),
             crate::mcp_tools::editor_tool_defs(),
+            Some(self.link_dir.clone()),
         ) {
             Ok(server) => {
+                if let Some(addr) = server.addr()
+                    && let Err(e) = se_mcp::link::announce(&self.link_dir, addr.port())
+                {
+                    self.say(Severity::Warn, format!("branchement des IA : {e}"));
+                }
                 if let Some(url) = server.url() {
                     self.say(Severity::Info, format!("serveur MCP actif : {url}"));
                 }
@@ -1192,6 +1344,7 @@ impl EditorState {
     pub fn stop_mcp(&mut self) {
         if let Some(mut server) = self.mcp.take() {
             server.stop();
+            se_mcp::link::withdraw(&self.link_dir);
             self.say(Severity::Info, "serveur MCP arrêté");
         }
     }
@@ -1237,7 +1390,7 @@ impl EditorState {
 
     /// Exécute un outil générique de `se_mcp`, puis fait suivre l'éditeur : fichier ouvert,
     /// scène enregistrée ou non.
-    fn dispatch_tool(&mut self, request: se_mcp::McpRequest) {
+    pub(crate) fn dispatch_tool(&mut self, request: se_mcp::McpRequest) {
         let tool = request.tool.clone();
         let target = request
             .args
@@ -1264,6 +1417,7 @@ impl EditorState {
         match tool.as_str() {
             "load_scene" if replaced => self.scene_replaced(target),
             "new_scene" if replaced => self.scene_replaced(None),
+            "undo" | "redo" => self.reread_project(),
             "save_scene" => {
                 let saved = self
                     .mcp_log

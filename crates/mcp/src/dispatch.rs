@@ -30,6 +30,39 @@ pub use se_render::ScreenshotRequest;
 pub type ScreenshotFn<'a> =
     &'a mut dyn FnMut(&mut Engine, &ScreenshotRequest) -> Result<Vec<u8>, String>;
 
+/// Fichier préparé par un outil, écrit ensuite par une commande annulable.
+pub(crate) struct FileChange {
+    pub path: PathBuf,
+    pub contents: Vec<u8>,
+    pub answer: (Vec<ToolContent>, String),
+}
+
+#[cfg(test)]
+impl FileChange {
+    /// Écrit le fichier sans historique, pour les essais d'un module seul.
+    pub fn write(self) -> Out {
+        if let Some(dir) = self.path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&self.path, &self.contents).map_err(|e| e.to_string())?;
+        Ok(self.answer)
+    }
+}
+
+/// Changement de fichier demandé par `tool` ; `None` si l'outil n'en prépare pas.
+fn file_change(
+    assets: &Path,
+    tool: &str,
+    args: &Map<String, Value>,
+) -> Option<Result<FileChange, String>> {
+    Some(match tool {
+        "set_translation" => crate::game_data::set_translation(assets, args),
+        "set_translations" => crate::locale::set_translations(assets, args),
+        "set_style_guide" => crate::generation::set_style_guide(assets, args),
+        _ => return None,
+    })
+}
+
 /// Ce dont les outils ont besoin, emprunté au moteur le temps d'un appel.
 pub struct ToolContext<'a> {
     /// Moteur (monde, registre, ticks).
@@ -220,9 +253,23 @@ impl ToolContext<'_> {
         Ok(json!({ "id": out.entity.map(|i| i.0), "summary": out.summary }))
     }
 
+    /// Écrit le fichier préparé par un outil : annulable, comme un changement de la scène.
+    fn write_change(&mut self, client: &str, tool: &str, change: FileChange) -> Out {
+        self.execute(
+            client,
+            tool,
+            Command::WriteFile {
+                path: change.path.to_string_lossy().into_owned(),
+                contents: Some(change.contents),
+            },
+        )?;
+        Ok(change.answer)
+    }
+
     fn create_entity(&mut self, client: &str, args: &Map<String, Value>) -> Out {
-        let components: SerializedComponents = match args.get("components") {
+        let mut components: SerializedComponents = match args.get("components") {
             Some(Value::Object(map)) => map.clone().into_iter().collect(),
+            None if args.contains_key("name") => SerializedComponents::default(),
             _ => {
                 return Err(format!(
                     "argument « components » manquant (objet attendu) ; composants connus : {}",
@@ -230,6 +277,11 @@ impl ToolContext<'_> {
                 ));
             }
         };
+        if let Some(name) = args.get("name") {
+            components
+                .entry("Name".to_owned())
+                .or_insert_with(|| name.clone());
+        }
         let out = self.execute(
             client,
             "create_entity",
@@ -436,10 +488,7 @@ impl ToolContext<'_> {
             .unwrap_or_default();
         for name in &with {
             if !self.engine.registry.contains(name) {
-                return Err(format!(
-                    "composant « {name} » inconnu ; composants enregistrés : {}",
-                    self.engine.registry.names().join(", ")
-                ));
+                return Err(self.engine.registry.unknown(name).to_string());
             }
         }
         let needle = args
@@ -493,7 +542,8 @@ impl ToolContext<'_> {
             .map_err(|e| format!("scène « {rel} » illisible : {e}"))?;
         let origin = format!("« {rel} »");
         let scene = SceneFile::from_json(&text, &origin).map_err(|e| e.to_string())?;
-        let count = self.replace_scene(client, "load_scene", &origin, scene)?;
+        let count = self.replace_scene(client, "load_scene", &origin, scene, false)?;
+        se_script_api::scene_opened(&mut self.engine.world, rel);
         let summary = format!(
             "scène « {rel} » chargée : {}",
             se_command::count(count, "entité")
@@ -501,13 +551,15 @@ impl ToolContext<'_> {
         Ok((vec![ToolContent::Text(summary.clone())], summary))
     }
 
-    /// Remplace les entités du monde par celles de `scene`, en une commande annulable.
+    /// Remplace les entités du monde par celles de `scene`, en une commande annulable. `exact` :
+    /// partie enregistrée, dont les entités retrouvent leur identifiant.
     pub(crate) fn replace_scene(
         &mut self,
         client: &str,
         tool: &str,
         origin: &str,
         mut scene: SceneFile,
+        exact: bool,
     ) -> Result<usize, String> {
         assign_ids(&mut self.engine.world, &self.engine.registry);
         let mut commands: Vec<Command> = existing_ids(&mut self.engine.world)
@@ -522,10 +574,19 @@ impl ToolContext<'_> {
             .get_resource::<IdAllocator>()
             .copied()
             .unwrap_or_default();
-        se_core::resolve_scene_links(&mut scene.entities, &self.engine.registry, origin, || {
-            alloc.allocate().0
-        })
-        .map_err(|e| e.to_string())?;
+        if exact {
+            for id in scene.entities.iter().filter_map(|e| e.id) {
+                alloc.reserve(EntityId(id));
+            }
+        } else {
+            se_core::resolve_scene_links(
+                &mut scene.entities,
+                &self.engine.registry,
+                origin,
+                || alloc.allocate().0,
+            )
+            .map_err(|e| e.to_string())?;
+        }
         self.engine.world.insert_resource(alloc);
         let ordered = se_ecs::parents_first(
             scene.entities.into_iter().enumerate().collect::<Vec<_>>(),
@@ -874,22 +935,30 @@ impl ToolContext<'_> {
         f(&mut host)
     }
 
-    fn write_script(&mut self, args: &Map<String, Value>) -> Out {
+    fn write_script(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         let rel = arg_str(args, "path")?.to_owned();
         let source = arg_str(args, "source")?.to_owned();
         let confirm = confirmed(args);
         let (path, elsewhere) = self.script_file(&rel)?;
+        let unknown = se_script::KnownNames::of(&self.engine.world).unknown_in(&source);
         self.with_host(|host| {
-            host.check(&rel, &source).map_err(|e| format!("script non écrit : {e}"))?;
-            if path.exists() && !confirm {
-                return Err(format!(
-                    "confirmation requise : « {rel} » existe déjà. Rappelez write_script avec \"confirm\": true pour l'écraser"
-                ));
-            }
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-            }
-            std::fs::write(&path, &source).map_err(|e| format!("écriture impossible : {e}"))?;
+            host.check(&rel, &source)
+                .map_err(|e| format!("script non écrit : {e}"))
+        })?;
+        if path.exists() && !confirm {
+            return Err(format!(
+                "confirmation requise : « {rel} » existe déjà. Rappelez write_script avec \"confirm\": true pour l'écraser (annulable avec undo)"
+            ));
+        }
+        self.execute(
+            client,
+            "write_script",
+            Command::WriteFile {
+                path: path.to_string_lossy().into_owned(),
+                contents: Some(source.into_bytes()),
+            },
+        )?;
+        let mut reply = self.with_host(|host| {
             if elsewhere {
                 let summary = format!(
                     "script « {rel} » écrit : il tourne sur le serveur du jeu, qui le recharge aussitôt s'il est lancé (play_multiplayer)"
@@ -910,13 +979,24 @@ impl ToolContext<'_> {
                 Err(e) => return Err(e.to_string()),
             };
             Ok((vec![ToolContent::Text(summary.clone())], summary))
-        })
+        })?;
+        if !unknown.is_empty() {
+            let lines: Vec<String> = unknown
+                .iter()
+                .map(|u| format!("ligne {} : {}", u.line, u.message))
+                .collect();
+            reply.0.push(ToolContent::Text(format!(
+                "À corriger, ces noms n'existent pas :\n{}",
+                lines.join("\n")
+            )));
+        }
+        Ok(reply)
     }
 
     fn reload_script(&mut self, args: &Map<String, Value>) -> Out {
         let rel = arg_str(args, "path")?.to_owned();
         self.with_host(|host| {
-            safe_path(host.root(), &rel, "luau")?;
+            safe_path(host.folder_of(&rel), &rel, "luau")?;
             host.reload(&rel).map_err(|e| e.to_string())?;
             let summary = format!("script « {rel} » rechargé");
             Ok((vec![ToolContent::Text(summary.clone())], summary))
@@ -1114,7 +1194,7 @@ impl ToolContext<'_> {
             "sim_lod_config" => self.sim_lod_config(args),
             "get_memory_report" => self.get_memory_report(args),
             "script_budget" => self.script_budget(),
-            "write_script" => self.write_script(args),
+            "write_script" => self.write_script(client, args),
             "reload_script" => self.reload_script(args),
             "list_resources" => self.list_resources(),
             "create_resource" => self.create_resource(args),
@@ -1131,6 +1211,9 @@ impl ToolContext<'_> {
             }
             "build_game" => crate::build::start(&mut self.engine.world, self.assets_root, args),
             "build_status" => crate::build::status(&mut self.engine.world),
+            other if let Some(change) = file_change(self.assets_root, other, args) => {
+                self.write_change(client, other, change?)
+            }
             other if let Some(out) = self.call_pixel(client, other, args) => out,
             other if let Some(out) = self.call_ui(client, other, args) => out,
             other if let Some(out) = self.call_ui_world(client, other, args) => out,
@@ -1184,6 +1267,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_brain_train(client, other, args) => out,
             other if let Some(out) = self.call_talk(client, other, args) => out,
             other if let Some(out) = self.call_materials(client, other, args) => out,
+            other if let Some(out) = self.call_patine(client, other, args) => out,
             other if let Some(out) = self.call_matter(client, other, args) => out,
             other if let Some(out) = self.call_fire(client, other, args) => out,
             other if let Some(out) = self.call_living_sky(client, other, args) => out,
@@ -1192,7 +1276,9 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_heat(client, other, args) => out,
             other if let Some(out) = self.call_electric(client, other, args) => out,
             other if let Some(out) = self.call_destruction(client, other, args) => out,
+            other if let Some(out) = self.call_structure(client, other, args) => out,
             other if let Some(out) = self.call_wind(client, other, args) => out,
+            other if let Some(out) = self.call_space(client, other, args) => out,
             other if let Some(out) = self.call_lights(client, other, args) => out,
             other if let Some(out) = self.call_quality(client, other, args) => out,
             other if let Some(out) = self.call_community(client, other, args) => out,
@@ -1256,14 +1342,16 @@ pub fn handle_request(ctx: &mut ToolContext<'_>, request: McpRequest) {
     let McpRequest {
         client,
         tool,
-        args,
+        mut args,
         reply,
     } = request;
+    let understood = crate::wording::understand(&mut ctx.engine.world, &tool, &mut args);
     let app = ctx.engine.world.get_resource::<crate::AppTools>();
     let ignored = crate::bounds::schema_of(&tool)
         .or_else(|| app?.0.iter().find(|d| d.name == tool).map(|d| &d.schema))
         .and_then(|schema| crate::bounds::unknown_args(&tool, schema, &args));
-    let result: ToolReply = match crate::bounds::check_tool(&tool, &args)
+    let result: ToolReply = match understood
+        .and_then(|()| crate::bounds::check_tool(&tool, &args))
         .and_then(|()| ctx.call(&client, &tool, &args))
     {
         Ok((mut content, summary)) => {
@@ -1272,7 +1360,8 @@ pub fn handle_request(ctx: &mut ToolContext<'_>, request: McpRequest) {
             content.extend(ignored.map(ToolContent::Text));
             Ok(content)
         }
-        Err(mut message) => {
+        Err(message) => {
+            let mut message = crate::components::with_example(message);
             if let Some(ignored) = ignored {
                 message = format!("{message}. {ignored}");
             }

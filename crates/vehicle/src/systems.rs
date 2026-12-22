@@ -6,20 +6,31 @@ use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SimLod};
-use se_ecs::{ComponentRegistry, EcsError, Environment, Transform3d, Weather};
-use se_net::{Bot, MoveInput, Player, Replicated};
-use se_physics::{Physics3d, Physics3dConfig, install_physics3d};
+use se_ecs::{ComponentRegistry, EcsError, Transform3d};
+use se_net::{Bot, Everywhere, MoveInput, Player, Replicated};
+use se_physics::{Physics3d, Physics3dConfig, Reaction, install_physics3d};
 
-use crate::bots::ai_input;
+use crate::bots::{ai_input, look_after};
 use crate::collide::vehicle_collisions;
 use crate::components::{
-    ScriptedMotion, Seated, Seats, Vehicle, VehicleAi, VehicleControls, register_vehicle_components,
+    DriverLink, ScriptedMotion, Seated, Seats, Vehicle, VehicleAi, VehicleControls,
+    register_vehicle_components,
 };
+use crate::damage::step::{Crashes, damage_system};
+use crate::damage::{Crash, CrashLog};
 use crate::ground::GroundResource;
+use crate::hull::VehicleHull;
+use crate::land::dig;
+use crate::land::rail::RailTrack;
+use crate::land::{Rigging, refresh, refresh_rails};
+use crate::lights;
+use crate::occupants::{eject_occupants, seat_bodies};
 use crate::params::VehicleParams;
-use crate::physics::step;
+use crate::physics::step_hull;
+use crate::righting;
+use crate::road::road_weather;
 use crate::seats::{ensure_id, seat_transform};
-use crate::solid::{WorldGround, ensure_vehicle_bodies, recoil};
+use crate::solid::{Recoil, WorldGround, ensure_vehicle_bodies, hull_of, recoil};
 use crate::state::VehicleState;
 
 /// Sous-pas maximal (en ticks) d'un véhicule lointain qui rattrape son retard.
@@ -31,18 +42,28 @@ fn is_network_driver(world: &World, driver: Option<Entity>) -> bool {
     driver.is_some_and(|d| world.get::<Player>(d).is_some() && world.get::<Bot>(d).is_none())
 }
 
-/// Eau et neige sur la route (0 à 1 chacune), d'après la météo de la scène.
-#[must_use]
-pub fn road_weather(world: &World) -> (f32, f32) {
-    let Some(sky) = crate::solid::only::<Environment>(world) else {
-        return (0.0, 0.0);
+/// Ticks sans commande d'un conducteur en ligne avant que son véhicule continue seul (0,5 s).
+const SILENT_TICKS: u32 = 10;
+
+/// Suit la connexion du conducteur en ligne de `vehicle`. `true` si elle s'est tue : le véhicule
+/// avance alors sans commande, comme avec un pilote qui a tout lâché.
+fn driver_went_silent(world: &mut World, vehicle: Entity) -> bool {
+    let mut link = world
+        .get::<DriverLink>(vehicle)
+        .copied()
+        .unwrap_or_default();
+    link.silent = if link.stepped {
+        0
+    } else {
+        link.silent.saturating_add(1)
     };
-    let wet = match sky.weather {
-        Weather::Rain => 0.6,
-        Weather::Storm => 1.0,
-        _ => 0.0,
-    };
-    (wet, sky.snow.clamp(0.0, 1.0))
+    link.stepped = false;
+    let alone = link.silent > SILENT_TICKS;
+    if alone {
+        link.owed = link.owed.saturating_add(1);
+    }
+    world.entity_mut(vehicle).insert(link);
+    alone
 }
 
 /// Véhicule prêt pour son pas : sa sorte et son état, une fois compté le choc rendu par les
@@ -53,29 +74,91 @@ fn ready(world: &mut World, entity: Entity) -> Option<(Vehicle, VehicleState)> {
         .get::<VehicleState>(entity)
         .copied()
         .unwrap_or_default();
-    let impulse = world
+    let felt = world
         .get_resource_mut::<Physics3d>()
-        .map_or(Vec3::ZERO, |mut p| p.take_reaction(entity));
-    if impulse != Vec3::ZERO {
-        state.velocity += recoil(state.velocity, impulse, vehicle.params.mass());
+        .map(|mut p| p.take_reaction(entity))
+        .unwrap_or_default();
+    if !felt.is_empty() {
+        let felt_by = recoil(state.velocity, &felt, vehicle.params.mass());
+        state.velocity += felt_by.change;
         let limit = state.ground_speed();
         state.speed = state.speed.clamp(-limit, limit);
+        if let Some(crash) = crash_of(&state, &felt, &felt_by) {
+            note(world, entity, vec![crash]);
+        }
     }
     if matches!(
         vehicle.params,
         VehicleParams::RealCar(_) | VehicleParams::Built(_)
     ) {
         // Dans l'état, donc envoyée au conducteur : il prédit avec la même route mouillée.
-        (state.car.wet, state.car.snow) = road_weather(world);
+        let at = world
+            .get::<Transform3d>(entity)
+            .map_or(Vec3::ZERO, |t| t.translation);
+        (state.car.wet, state.car.snow) = road_weather(world, at, state.car.wet);
+        if let VehicleParams::Built(b) = &vehicle.params
+            && b.land.bike.is_some()
+        {
+            state.land.road = [state.car.wet, state.car.snow];
+        }
     }
     Some((vehicle, state))
 }
 
+/// Part de l'énergie d'un choc contre un objet poussé que prend la tôle ; l'objet dissipe le reste.
+const SHEET_SHARE: f32 = 0.5;
+/// Demi-largeur (m) de carrosserie touchée par un objet poussé.
+const DEBRIS_REACH: f32 = 0.4;
+
+/// Ce que la tôle sent d'un mur qui cède ou d'un objet poussé.
+fn crash_of(state: &VehicleState, felt: &Reaction, felt_by: &Recoil) -> Option<Crash> {
+    let back = state.rotation().inverse();
+    let at = back * (felt.point()? - state.exact()).as_vec3();
+    let push = (back * felt_by.change).try_normalize()?;
+    (felt_by.energy > 0.0).then(|| Crash {
+        at,
+        push,
+        energy: felt_by.energy * SHEET_SHARE,
+        jolt: felt_by.change.length(),
+        reach: (-DEBRIS_REACH, DEBRIS_REACH),
+        band: None,
+    })
+}
+
 /// Écrit l'état d'un véhicule après son pas : `VehicleState` et `Transform3d`.
-fn settle(world: &mut World, entity: Entity, state: VehicleState) {
+pub(crate) fn settle(world: &mut World, entity: Entity, state: VehicleState) {
+    let arm = world.get::<Vehicle>(entity).and_then(|v| match &v.params {
+        VehicleParams::Built(b) if b.land.arm.is_some() => Some(b.clone()),
+        _ => None,
+    });
+    if let Some(arm) = arm.as_ref().and_then(|b| b.land.arm.as_ref()) {
+        let was = world
+            .get::<VehicleState>(entity)
+            .map_or(state.land.arm.soil, |s| s.land.arm.soil);
+        let now = dig::Pose {
+            at: state.position,
+            rotation: state.rotation(),
+            arm: &state.land.arm,
+        };
+        dig::note(world, arm, was, now);
+    }
     let mut e = world.entity_mut(entity);
-    let base = e.get::<Transform3d>().copied().unwrap_or_default();
-    e.insert((state, state.transform(&base)));
+    let base = e.get::<Transform3d>().copied();
+    let pose = state.transform(&base.unwrap_or_default());
+    if base.is_some_and(|base| looks_same(&base, &pose)) {
+        e.insert(state);
+    } else {
+        e.insert((state, pose));
+    }
+}
+
+/// La même place, tournée pareil à l'œil : à l'arrêt, les ressorts d'une voiture tremblent encore d'un milliardième
+/// de degré, et chaque écriture renverrait sa pose exacte à tous les joueurs. L'écart se mesure à
+/// la pose écrite : il ne s'accumule pas.
+fn looks_same(old: &Transform3d, new: &Transform3d) -> bool {
+    old.position() == new.position()
+        && (old.rotation - new.rotation).abs().max_element() < 1e-3
+        && old.scale == new.scale
 }
 
 /// Avance un véhicule d'un pas : écrit `VehicleState` et `Transform3d`.
@@ -83,38 +166,62 @@ pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) 
     let Some((vehicle, state)) = ready(world, entity) else {
         return;
     };
-    let ground = WorldGround::around(world, Some(entity), state.exact());
-    let next = step(&vehicle.params, &state, input, &ground, dt);
+    let log = CrashLog::default();
+    let ground = WorldGround::around(world, Some(entity), state.exact()).noting(&log);
+    let hull = hull_of(world, entity, &vehicle.params);
+    let next = step_hull(&vehicle.params, &hull, &state, input, &ground, dt);
     settle(world, entity, next);
+    righting::update(world, entity, &vehicle.params, input, dt);
+    lights::update(world, entity, &vehicle.params, input, true);
+    note(world, entity, log.into_inner());
+}
+
+/// Garde les chocs d'un pas pour la casse, à la fin du tick.
+fn note(world: &mut World, entity: Entity, crashes: Vec<Crash>) {
+    if !crashes.is_empty() {
+        world
+            .get_resource_or_insert_with(Crashes::default)
+            .0
+            .extend(crashes.into_iter().map(|c| (entity, c)));
+    }
 }
 
 /// Pas d'un véhicule sans conducteur réseau, calculé sans rien écrire dans le monde.
 struct Job {
     entity: Entity,
     vehicle: Vehicle,
+    hull: VehicleHull,
     state: VehicleState,
     ai: Option<VehicleAi>,
     input: MoveInput,
+    /// Conduit par un joueur, un bot ou des commandes tenues.
+    running: bool,
     substeps: u32,
     dt: f32,
+    crashes: Vec<Crash>,
 }
 
 impl Job {
     fn run(&mut self, world: &World) {
         if let Some(ai) = &mut self.ai {
-            let ground = WorldGround::new(world, Some(self.entity));
+            let ground = WorldGround::around(world, Some(self.entity), self.state.exact());
+            look_after(ai, &self.vehicle.params, &mut self.state, &ground);
             self.input = ai_input(ai, &self.vehicle.params, &self.state, &ground);
         }
+        let log = CrashLog::default();
         for _ in 0..self.substeps {
-            let ground = WorldGround::around(world, Some(self.entity), self.state.exact());
-            self.state = step(
+            let ground =
+                WorldGround::around(world, Some(self.entity), self.state.exact()).noting(&log);
+            self.state = step_hull(
                 &self.vehicle.params,
+                &self.hull,
                 &self.state,
                 self.input,
                 &ground,
                 self.dt,
             );
         }
+        self.crashes = log.into_inner();
     }
 }
 
@@ -123,6 +230,7 @@ impl Job {
 /// puis les passagers sont posés à leur place. Les pas se calculent sur plusieurs fils. Les places d'occupants disparus sont libérées.
 pub fn vehicle_step_system(world: &mut World) {
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
+    refresh_rails(world);
     ensure_vehicle_bodies(world);
     // Véhicules sans identifiant (bots créés par le serveur) : on leur en donne un.
     let missing: Vec<Entity> = world
@@ -168,8 +276,16 @@ pub fn vehicle_step_system(world: &mut World) {
         if seats != before || world.get::<Seats>(entity).is_none() {
             world.entity_mut(entity).insert(seats);
         }
-        if is_network_driver(world, driver) || world.get::<ScriptedMotion>(entity).is_some() {
+        if world.get::<ScriptedMotion>(entity).is_some() {
             continue;
+        }
+        let online = is_network_driver(world, driver);
+        if online {
+            if !driver_went_silent(world, entity) {
+                continue;
+            }
+        } else if world.get::<DriverLink>(entity).is_some() {
+            world.entity_mut(entity).remove::<DriverLink>();
         }
         // LOD de simulation (phase 99) : un véhicule lointain avance moins souvent, du temps
         // écoulé, en sous-pas d'au plus 4 ticks (stabilité de la physique simplifiée).
@@ -181,16 +297,23 @@ pub fn vehicle_step_system(world: &mut World) {
             continue;
         };
         let substeps = ticks.div_ceil(MAX_LOD_SUBSTEP_TICKS);
+        let running = online
+            || world.get::<VehicleAi>(entity).is_some()
+            || world.get::<VehicleControls>(entity).is_some();
         jobs.push(Job {
             entity,
+            hull: hull_of(world, entity, &vehicle.params),
             vehicle,
             state,
-            ai: world.get::<VehicleAi>(entity).copied(),
+            ai: world.get::<VehicleAi>(entity).filter(|_| !online).copied(),
             input: world
                 .get::<VehicleControls>(entity)
+                .filter(|_| !online)
                 .map_or_else(MoveInput::default, |c| c.input()),
+            running,
             substeps,
             dt: dt * ticks as f32 / substeps as f32,
+            crashes: Vec::new(),
         });
     }
     // Un véhicule ne lit que le décor fixe et le vent, jamais ses voisins : l'ordre et le
@@ -199,12 +322,36 @@ pub fn vehicle_step_system(world: &mut World) {
     se_core::par_for_each_mut(&mut jobs, 4, |_, job| job.run(shared));
     for job in jobs {
         settle(world, job.entity, job.state);
+        righting::update(
+            world,
+            job.entity,
+            &job.vehicle.params,
+            job.input,
+            job.dt * job.substeps as f32,
+        );
+        lights::update(
+            world,
+            job.entity,
+            &job.vehicle.params,
+            job.input,
+            job.running,
+        );
+        note(world, job.entity, job.crashes);
         if let Some(ai) = job.ai {
             world.entity_mut(job.entity).insert(ai);
         }
     }
+    dig::settle(world);
     vehicle_collisions(world, dt);
+    damage_system(world);
+    eject_occupants(world, dt);
     place_passengers(world);
+    seat_bodies(world, dt, false, |world, entity, _| {
+        world
+            .get::<VehicleState>(entity)
+            .map_or((0.0, 0.0), |s| (s.steer, s.velocity.length()))
+    });
+    refresh(world);
     crate::wash::update_washes(world, |_| 0.0);
 }
 
@@ -252,6 +399,38 @@ pub fn replicate_vehicles(world: &mut World) {
     for entity in new {
         world.entity_mut(entity).insert(Replicated);
     }
+    // Une voie sert à la prédiction du conducteur : il la lui faut tout entière.
+    let rails: Vec<Entity> = world
+        .query_filtered::<Entity, (With<RailTrack>, Without<Everywhere>)>()
+        .iter(world)
+        .collect();
+    for entity in rails {
+        world.entity_mut(entity).insert((Replicated, Everywhere));
+    }
+    replicate_rigging(world);
+}
+
+/// Pose des remorques, du bras et des motos cabrées, pour ceux qui ne conduisent pas.
+fn replicate_rigging(world: &mut World) {
+    let changed: Vec<(Entity, Rigging)> = world
+        .query::<(Entity, &Vehicle, &VehicleState, Option<&Rigging>)>()
+        .iter(world)
+        .filter_map(|(e, v, s, old)| {
+            let VehicleParams::Built(b) = &v.params else {
+                return None;
+            };
+            let land = &b.land;
+            if land.units.is_empty() && land.bike.is_none() {
+                return None;
+            }
+            let links = land.arm.as_ref().map_or(0, |a| a.links.len());
+            let now = Rigging::of(&s.land, land.trailers.len(), links, (s.pitch, s.roll));
+            (old.map_or(!now.is_rest(), |old| *old != now)).then_some((e, now))
+        })
+        .collect();
+    for (entity, rigging) in changed {
+        world.entity_mut(entity).insert(rigging);
+    }
 }
 
 /// Installe les véhicules dans un moteur local (client, éditeur, tests) : composants, sol
@@ -274,7 +453,9 @@ pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
         .copied()
         .unwrap_or_default();
     install_physics3d(engine, physics)?;
+    engine.world.init_resource::<se_physics::BulletImpacts>();
     engine.add_fixed_systems(vehicle_step_system);
+    engine.add_fixed_systems(crate::wake::wake_system);
     Ok(())
 }
 
@@ -296,7 +477,16 @@ pub fn install_server(engine: &mut Engine) -> Result<(), EcsError> {
 }
 
 /// Composants de véhicule répliqués vers les clients (le conducteur relit les paramètres).
-pub const REPLICATED_COMPONENTS: &[&str] = &["Vehicle"];
+pub const REPLICATED_COMPONENTS: &[&str] = &[
+    "Vehicle",
+    "VehicleHull",
+    "VehicleRigging",
+    "VehicleLights",
+    "RailTrack",
+    "VehicleDamage",
+    "VehicleDebris",
+    "Seated",
+];
 
 /// Ajoute les composants de véhicule à la réplication.
 ///

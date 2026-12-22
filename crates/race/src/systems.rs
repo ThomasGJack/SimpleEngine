@@ -10,31 +10,32 @@ use bevy_ecs::query::With;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
-use glam::{DVec3, Quat, Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use se_audio::AudioEmitter;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SessionHooks, SimLod};
-use se_ecs::{Camera3d, EcsError, SerializedComponents, Transform3d};
+use se_ecs::{EcsError, Model3d, SerializedComponents, Transform3d};
 use se_net::{Bot, Player};
 use se_script::{AudioRequest, ScriptActions, ScriptAudio};
+use se_vehicle::dashboard::Dashboard;
 use se_vehicle::{
-    Ground, GroundResource, Seats, Surface, Vehicle, VehicleControls, VehicleHits, VehicleParams,
-    VehicleState,
+    EngineHint, Ground, GroundResource, Placed, Seats, Surface, Vehicle, VehicleControls,
+    VehicleHits, VehicleHush, VehicleKind, VehicleParams, VehicleState, Wall,
 };
 
-use crate::driver::{Driver, Traffic, drive};
+use crate::driver::{Driver, Traffic, drive, lane};
 use crate::ground::RaceGround;
 use crate::hud::{clock_text, update_hud};
-use crate::scene::{SceneTrack, read_track};
+use crate::scene::{SceneTrack, ground_on, read_track};
 use crate::settings::{RaceGame, RaceMode, TrackPoint};
-use crate::sim::{car_on_road, grid_place, lap_length, start_line, state_at};
+use crate::sim::{craft_on_road, grid_place, lap_length, start_line, state_at};
+use crate::solid::SolidProp;
 use crate::state::{
-    CameraView, Phase, RaceCamera, RaceCar, RacePiece, RaceProgress, RaceState,
-    register_race_components,
+    Phase, RaceCamera, RaceCar, RacePiece, RaceProgress, RaceState, register_race_components,
 };
 
 /// Actions d'`input.toml` lues par les jeux de voiture.
-pub const ACTIONS: [&str; 7] = [
+pub const ACTIONS: [&str; 14] = [
     "race_left",
     "race_right",
     "race_throttle",
@@ -42,11 +43,39 @@ pub const ACTIONS: [&str; 7] = [
     "race_handbrake",
     "race_respawn",
     "race_camera",
+    "race_lights",
+    "race_indicator_left",
+    "race_indicator_right",
+    "camera_look_left",
+    "camera_look_right",
+    "camera_look_up",
+    "camera_look_down",
 ];
+
+/// Boutons de conduite tenus, d'après les actions `held` du joueur.
+#[must_use]
+pub fn buttons(held: impl Fn(&str) -> bool) -> u8 {
+    use se_vehicle::controls as c;
+    [
+        ("race_handbrake", c::BUTTON_HANDBRAKE),
+        // Hors course aussi, la touche tenue remet la voiture sur ses roues.
+        ("race_respawn", c::BUTTON_RIGHTING),
+        ("race_lights", c::BUTTON_LIGHTS),
+        ("race_indicator_left", c::BUTTON_INDICATOR_LEFT),
+        ("race_indicator_right", c::BUTTON_INDICATOR_RIGHT),
+    ]
+    .into_iter()
+    .filter(|(name, _)| held(name))
+    .fold(0, |all, (_, bit)| all | bit)
+}
 
 /// Un joueur en réseau demande à être replacé.
 #[derive(bevy_ecs::component::Component, Debug, Clone, Copy)]
 struct AskRespawn;
+
+/// Élan d'une voiture au moment de la pause, rendu à la reprise.
+#[derive(bevy_ecs::component::Component, Debug, Clone)]
+struct PausedMotion(VehicleState);
 
 /// Le joueur `avatar` demande à être replacé sur la route au prochain tick.
 pub(crate) fn ask_respawn(world: &mut World, avatar: Entity) {
@@ -93,6 +122,9 @@ pub struct RaceServer;
 struct Shared(Arc<RaceGround>);
 
 impl Ground for Shared {
+    fn origin(&self) -> DVec3 {
+        self.0.origin()
+    }
     fn height(&self, x: f32, z: f32) -> f32 {
         self.0.height(x, z)
     }
@@ -104,6 +136,12 @@ impl Ground for Shared {
     }
     fn surface(&self, x: f32, z: f32) -> Surface {
         self.0.surface(x, z)
+    }
+    fn touch(&self, body: &Placed<'_>) -> Option<Wall> {
+        self.0.touch(body)
+    }
+    fn sweep_body(&self, body: &Placed<'_>, delta: Vec3) -> Option<(f32, Wall)> {
+        self.0.sweep_body(body, delta)
     }
 }
 
@@ -143,24 +181,36 @@ pub fn race_world(world: &mut World) -> Option<Arc<RaceGround>> {
     let SceneTrack {
         game,
         nodes,
-        obstacles,
+        solids,
         digest,
     } = read_track(world)?;
     if let Some(old) = world.get_resource::<RaceWorld>()
         && old.digest == digest
     {
-        return Some(old.ground.clone());
+        let ground = old.ground.clone();
+        // La même course, revenue par une annulation ou reçue du serveur : son sol est à elle.
+        let owner = race_game(world).map(|(e, _)| e);
+        if let Some(mut base) = world.get_resource_mut::<GroundResource>()
+            && base.owner != owner
+        {
+            base.owner = owner;
+        }
+        return Some(ground);
     }
     let track =
         crate::Track::build_unchecked(&nodes, game.closed, game.banking.to_radians()).ok()?;
     let ground = Arc::new(
-        RaceGround::new(track, game.landscape, game.seed, game.barriers).with_obstacles(obstacles),
+        ground_on(track, &game).with_obstacles(solids.iter().flat_map(SolidProp::obstacles)),
     );
     world.insert_resource(RaceWorld {
         ground: ground.clone(),
         digest,
     });
-    world.insert_resource(GroundResource::new(Shared(ground.clone())));
+    let owner = race_game(world).map(|(e, _)| e);
+    world.insert_resource(GroundResource {
+        owner,
+        ..GroundResource::new(Shared(ground.clone()))
+    });
     Some(ground)
 }
 
@@ -179,7 +229,10 @@ pub fn prepared_world(entities: &[SerializedComponents]) -> Option<RaceWorld> {
         } else if let Some(point) = read::<TrackPoint>(c, "TrackPoint") {
             world.spawn((point, place()?));
         } else if let Some(piece) = read::<RacePiece>(c, "RacePiece") {
-            world.spawn((piece, place()?));
+            let mut entity = world.spawn((piece, place()?));
+            if let Some(model) = read::<Model3d>(c, "Model3d") {
+                entity.insert(model);
+            }
         }
     }
     race_world(&mut world)?;
@@ -195,12 +248,12 @@ pub fn adopt_world(world: &mut World, prepared: RaceWorld) {
 
 /// Voiture de la course, lue une fois par tick.
 #[derive(Debug, Clone)]
-struct CarView {
-    entity: Entity,
-    car: RaceCar,
-    params: VehicleParams,
-    state: VehicleState,
-    progress: RaceProgress,
+pub(crate) struct CarView {
+    pub(crate) entity: Entity,
+    pub(crate) car: RaceCar,
+    pub(crate) params: VehicleParams,
+    pub(crate) state: VehicleState,
+    pub(crate) progress: RaceProgress,
     /// Conducteur réseau : ses entrées arrivent par le réseau.
     remote: bool,
 }
@@ -246,6 +299,40 @@ fn put(world: &mut World, ground: &RaceGround, view: &CarView, s: f32, lateral: 
     let mut e = world.entity_mut(view.entity);
     let base = e.get::<Transform3d>().copied().unwrap_or_default();
     e.insert((state, state.transform(&base)));
+}
+
+/// Repose sur la route une voiture qui vient de changer de dimensions ; `at` : sa place (sinon
+/// celle de la grille).
+pub(crate) fn settle(world: &mut World, entity: Entity, at: Option<(f32, f32)>) {
+    let Some(ground) = race_world(world) else {
+        return;
+    };
+    if let Some(view) = cars(world).iter().find(|v| v.entity == entity) {
+        let (s, lateral) = at.unwrap_or_else(|| grid_place(&ground.track, view.car.slot as usize));
+        put(world, &ground, view, s, lateral);
+    }
+}
+
+/// Tour de la voiture présentée au menu (degrés par seconde).
+const SHOWROOM_TURN: f32 = 16.0;
+
+/// Au menu, la voiture du joueur tourne sur elle-même devant une caméra fixe : on la voit de
+/// tous les côtés sans que la caméra passe dans le décor ou dans les autres voitures. Rend le
+/// cap de la grille (degrés), d'où regarde la caméra.
+pub(crate) fn showroom(
+    world: &mut World,
+    ground: &RaceGround,
+    player: &CarView,
+    clock: f32,
+) -> f32 {
+    let (s, lateral) = grid_place(&ground.track, player.car.slot as usize);
+    let mut state = state_at(ground, &player.params, s, lateral);
+    let grid = state.yaw.to_degrees();
+    state.yaw += (clock * SHOWROOM_TURN).to_radians() % std::f32::consts::TAU;
+    let mut e = world.entity_mut(player.entity);
+    let base = e.get::<Transform3d>().copied().unwrap_or_default();
+    e.insert((state, state.transform(&base)));
+    grid
 }
 
 /// Remet toutes les voitures sur la grille, compteurs à zéro.
@@ -344,11 +431,7 @@ fn player_controls(world: &World) -> Option<VehicleControls> {
     Some(VehicleControls {
         steer: held("race_right") - held("race_left"),
         throttle: held("race_throttle") - held("race_brake"),
-        buttons: if held("race_handbrake") > 0 {
-            se_vehicle::controls::BUTTON_HANDBRAKE
-        } else {
-            0
-        },
+        buttons: buttons(|name| actions.pressed(name)),
     })
 }
 
@@ -417,8 +500,18 @@ fn race_before(world: &mut World) {
     for view in &list {
         let mut e = world.entity_mut(view.entity);
         e.remove::<SimLod>();
+        if moving && let Some(PausedMotion(state)) = e.take::<PausedMotion>() {
+            e.insert(state);
+        }
         if !moving {
             // Freinée sur la grille ou en pause : elle ne bouge pas du tout.
+            if !paused {
+                e.remove::<PausedMotion>();
+            } else if !e.contains::<PausedMotion>()
+                && let Some(state) = e.get::<VehicleState>().cloned()
+            {
+                e.insert(PausedMotion(state));
+            }
             hold(&mut e);
             continue;
         }
@@ -434,8 +527,8 @@ fn race_before(world: &mut World) {
         progress.human = human && local.is_some();
         let controls = if human {
             local.unwrap_or_default()
-        } else if let Some(car) = car_on_road(&view.params, &view.state) {
-            let at = track.project(Vec2::new(view.state.position.x, view.state.position.z));
+        } else if let Some(car) = craft_on_road(&view.params, &view.state) {
+            let at = track.locate(view.state.exact());
             let traffic: Vec<Traffic> = others
                 .iter()
                 .filter(|o| o.0 != view.entity)
@@ -532,7 +625,7 @@ fn pilot(
     }
     Driver {
         skill: (skill + spread).clamp(0.4, 1.0),
-        offset: ((nth * 0.382).fract() - 0.5) * 1.6,
+        offset: lane(view.params.kind(), view.car.slot, half),
         limit: f32::INFINITY,
     }
 }
@@ -554,7 +647,7 @@ pub fn refresh_view(world: &mut World) {
     }
     let rows = rows(&list);
     update_hud(world, entity, &game, &state, &ground.track, &rows, GO);
-    follow(world, &list, &ground, &state, false, 0.0);
+    crate::camera::follow(world, &list, &ground, &state, false, 0.0);
 }
 
 /// Après la physique : chocs, progression, arrivée, replacement, affichage, caméra.
@@ -600,7 +693,7 @@ fn race_after(world: &mut World) {
         GO,
     );
     if !world.contains_resource::<RaceServer>() {
-        follow(world, &list, &ground, &state, edges & 2 != 0, dt);
+        crate::camera::follow(world, &list, &ground, &state, edges & 2 != 0, dt);
         engines(world, &list, &state);
     }
 }
@@ -613,6 +706,9 @@ pub(crate) struct Row {
     pub progress: RaceProgress,
     pub speed: f32,
     pub top_speed: f32,
+    pub board: Dashboard,
+    /// Consigne d'un véhicule à terre ou retourné.
+    pub down: &'static str,
 }
 
 fn rows(list: &[CarView]) -> Vec<Row> {
@@ -625,10 +721,28 @@ fn rows(list: &[CarView]) -> Vec<Row> {
             progress: v.progress.clone(),
             speed: v.state.speed,
             top_speed: v.params.top_speed(),
+            board: Dashboard::read(&v.params, &v.state),
+            down: down(v),
         })
         .collect();
     rows.sort_by_key(|r| r.progress.rank);
     rows
+}
+
+/// Coque en l'air ou bateau couché sur le flanc : il ne se redresse pas tout seul.
+fn overturned(view: &CarView) -> bool {
+    view.params.kind() == VehicleKind::Boat && view.state.roll.cos() * view.state.pitch.cos() < 0.2
+}
+
+/// Consigne affichée à qui est tombé.
+fn down(view: &CarView) -> &'static str {
+    if view.state.land.fallen {
+        "Accélérez pour vous relever"
+    } else if overturned(view) {
+        "Retourné : remise à flot…"
+    } else {
+        ""
+    }
 }
 
 /// Son d'un choc qui touche la voiture du joueur.
@@ -664,9 +778,10 @@ fn progress(
     let mut list = cars(world);
     let mut sounds = Vec::new();
     for view in &mut list {
+        let over = overturned(view);
         let p = &mut view.progress;
         let s = &view.state;
-        let at = track.project(Vec2::new(s.position.x, s.position.z));
+        let at = track.locate(s.exact());
         let step = track.advance(p.s, at.s);
         // Un raccourci d'une branche à l'autre de la route ne fait pas avancer.
         let honest = step.abs() < 12.0;
@@ -682,9 +797,12 @@ fn progress(
             0.0
         };
         let far = !honest || at.distance > at.sample.half + 30.0;
-        let wet = s.has(se_vehicle::FLAG_IN_WATER);
+        // Un bateau est chez lui dans l'eau.
+        let wet = !ground.water && s.has(se_vehicle::FLAG_IN_WATER);
         let stuck = s.ground_speed() < 1.0 && !view.remote && !p.human;
-        p.lost = if far || wet || stuck {
+        // Moto relevée à contresens, ou voiture qui pousse un mur : elle bouge sans avancer.
+        let astray = forward < 1.0 && !view.remote && !p.human;
+        p.lost = if far || wet || stuck || over || astray {
             p.lost + dt
         } else {
             0.0
@@ -711,8 +829,14 @@ fn progress(
         }
         let asked = respawn && view.car.slot == 0 && !view.car.traffic && !view.remote
             || world.entity_mut(view.entity).take::<AskRespawn>().is_some();
-        let limit = if wet { 1.0 } else { 3.0 };
-        let free = matches!(game.mode, RaceMode::FreeRoam) && !wet && !stuck;
+        let limit = if wet {
+            1.0
+        } else if over {
+            2.0
+        } else {
+            3.0
+        };
+        let free = matches!(game.mode, RaceMode::FreeRoam) && !wet && !stuck && !over && !astray;
         if asked || (p.lost > limit && !free) {
             p.lost = 0.0;
             p.respawns += 1;
@@ -779,7 +903,7 @@ fn finished(game: &RaceGame, state: &mut RaceState, list: &[CarView], dt: f32) -
             let near = racers
                 .iter()
                 .skip(1)
-                .any(|v| v.state.position.distance(player.state.position) < 7.0);
+                .any(|v| v.state.exact().distance(player.state.exact()) < 7.0);
             state.caught = if near && player.state.ground_speed() < 4.0 {
                 state.caught + dt
             } else {
@@ -809,137 +933,60 @@ fn finished(game: &RaceGame, state: &mut RaceState, list: &[CarView], dt: f32) -
     }
 }
 
-/// Caméra : suit la voiture du joueur, tourne autour de la grille au menu.
-fn follow(
-    world: &mut World,
-    list: &[CarView],
-    ground: &RaceGround,
-    state: &RaceState,
-    switch: bool,
-    dt: f32,
-) {
-    let Some(player) = list.iter().find(|v| !v.car.traffic && v.car.slot == 0) else {
-        return;
-    };
-    let mut q = world.query::<(&mut RaceCamera, &mut Camera3d, &mut Transform3d)>();
-    let Some((mut rig, mut camera, mut transform)) = q.iter_mut(world).next() else {
-        return;
-    };
-    if switch {
-        rig.view = rig.view.next();
-    }
-    let car = &player.state;
-    let menu = state.phase == Phase::Menu;
-    // La caméra regarde un peu là où va la voiture, pas seulement là où pointe son nez.
-    let wanted = car.yaw.to_degrees();
-    let turn = |from: f32, to: f32| (to - from + 180.0).rem_euclid(360.0) - 180.0;
-    let settle = state.phase == Phase::Countdown && state.clock < dt * 1.5;
-    rig.yaw = if menu {
-        wanted + 145.0 + (state.clock * 0.25).sin() * 30.0
-    } else if settle {
-        wanted
+/// Coups d'accélérateur du pilote `slot` sur la grille, `clock` secondes après le début du
+/// compte à rebours : chacun à son rythme.
+#[must_use]
+pub fn grid_throttle(slot: u32, clock: f32) -> f32 {
+    let nth = slot as f32;
+    let beat = (clock * (0.8 + 0.35 * (nth * 0.618).fract()) + nth * 0.382).fract();
+    if beat < 0.32 {
+        0.45 + 0.5 * (nth * 0.277).fract()
     } else {
-        rig.yaw + turn(rig.yaw, wanted) * (1.0 - (-dt * 5.0).exp())
-    };
-    let (eye, rotation) = camera_pose(&rig, car.exact(), car.rotation(), menu, ground);
-    camera.target = None;
-    transform.set_position(eye);
-    transform.rotation = rotation;
-}
-
-/// Pose de la caméra `rig` (œil et angles en degrés) pour une voiture en `position`.
-#[must_use]
-pub fn camera_pose(
-    rig: &RaceCamera,
-    place: DVec3,
-    rotation: Quat,
-    menu: bool,
-    ground: &RaceGround,
-) -> (DVec3, Vec3) {
-    // Mesurée depuis la voiture : exacte même loin du centre du monde.
-    let position = Vec3::ZERO;
-    let yaw = rig.yaw.to_radians();
-    let forward = Vec3::new(-yaw.sin(), 0.0, -yaw.cos());
-    let (eye, look) = match (rig.view, menu) {
-        (_, true) => (
-            position - forward * 9.5 + Vec3::Y * 2.4,
-            position + forward * 1.0,
-        ),
-        (CameraView::Poursuite, _) => (
-            position - forward * rig.distance + Vec3::Y * rig.height,
-            position + forward * 4.0 + Vec3::Y * 0.75,
-        ),
-        (CameraView::Capot, _) => (
-            position + rotation * Vec3::new(0.0, 0.62, -0.35),
-            position + rotation * Vec3::new(0.0, 0.45, -12.0),
-        ),
-        (CameraView::Haut, _) => (
-            position + Vec3::new(0.0, 46.0, 14.0),
-            position + forward * 3.0,
-        ),
-    };
-    // Jamais sous le sol, ni sous l'eau.
-    let there = place + eye.as_dvec3();
-    let (x, z) = (there.x as f32, there.z as f32);
-    let floor = ground
-        .height(x, z)
-        .max(ground.water_level(x, z).unwrap_or(f32::MIN));
-    let eye = eye.with_y(eye.y.max(floor + 0.6 - place.y as f32));
-    (place + eye.as_dvec3(), se_ecs::look_rotation(look - eye))
-}
-
-/// Régime (1 = ralenti) et rapport d'une voiture à `speed` : cinq vitesses qui se chevauchent.
-#[must_use]
-pub fn revs(speed: f32, top: f32) -> f32 {
-    let x = (speed.abs() / top.max(1.0)).clamp(0.0, 1.0) * 5.0;
-    let gear = x.floor().min(4.0);
-    let in_gear = x - gear;
-    let low = if gear == 0.0 { 0.0 } else { 0.42 };
-    0.85 + 1.75 * (low + (1.0 - low) * in_gear)
-}
-
-/// Bruit des moteurs (hauteur selon le régime) et crissement des pneus du joueur.
-fn engines(world: &mut World, list: &[CarView], state: &RaceState) {
-    let on = !state.paused;
-    for view in list {
-        let load = world
-            .get::<VehicleControls>(view.entity)
-            .is_some_and(|c| c.throttle > 0);
-        let wanted = AudioEmitter {
-            volume: if load { 0.55 } else { 0.36 },
-            min_distance: 5.0,
-            max_distance: 110.0,
-            playing: on,
-            pitch: revs(view.state.speed, view.params.top_speed()),
-            // Son propre moteur s'entend sans cesse : l'écrire à l'écran cacherait les autres sons.
-            caption: (!view.car.traffic && view.car.slot == 0).then(String::new),
-            ..AudioEmitter::new("audio/race/moteur.wav")
-        };
-        if world.get::<AudioEmitter>(view.entity) != Some(&wanted) {
-            world.entity_mut(view.entity).insert(wanted);
-        }
+        0.0
     }
-    let Some(player) = list.iter().find(|v| !v.car.traffic && v.car.slot == 0) else {
-        return;
-    };
-    let s = &player.state;
-    let right = Vec3::new(s.yaw.cos(), 0.0, -s.yaw.sin());
-    let slip = s.velocity.dot(right).abs();
-    let wanted = AudioEmitter {
-        volume: ((slip - 1.6) * 0.13).clamp(0.0, 0.5),
-        min_distance: 10.0,
-        playing: on,
-        caption: Some(String::new()),
-        ..AudioEmitter::new("audio/race/crissement.wav")
-    };
+}
+
+/// Ce que le bruit des voitures ne peut pas deviner : moteurs tournant au ralenti dans le menu,
+/// coups d'accélérateur sur la grille, silence en pause.
+fn engines(world: &mut World, list: &[CarView], state: &RaceState) {
+    world.insert_resource(VehicleHush(state.paused));
+    let held = !matches!(state.phase, Phase::Racing | Phase::Finished);
+    let pedal = player_controls(world).map(|c| f32::from(c.throttle.max(0)));
+    for view in list {
+        let throttle = (state.phase == Phase::Countdown && !view.car.traffic).then(|| {
+            pedal
+                .filter(|_| view.car.slot == 0 && !state.autopilot)
+                .unwrap_or_else(|| grid_throttle(view.car.slot, state.clock))
+        });
+        let hint = EngineHint {
+            running: Some(true),
+            throttle: throttle.or(held.then_some(0.0)),
+            held,
+        };
+        let mut car = world.entity_mut(view.entity);
+        if car.get::<EngineHint>() != Some(&hint) {
+            car.insert(hint);
+        }
+        forget_loop(&mut car);
+    }
     let camera = world
         .query_filtered::<Entity, With<RaceCamera>>()
         .iter(world)
         .next();
-    if let Some(camera) = camera
-        && world.get::<AudioEmitter>(camera) != Some(&wanted)
+    if let Some(camera) = camera {
+        forget_loop(&mut world.entity_mut(camera));
+    }
+}
+
+/// Retire le bruit en boucle qu'une ancienne partie enregistrée garde sur ses
+/// voitures : le moteur est maintenant calculé.
+fn forget_loop(entity: &mut bevy_ecs::world::EntityWorldMut<'_>) {
+    let old = ["audio/race/moteur.wav", "audio/race/crissement.wav"];
+    if entity
+        .get::<AudioEmitter>()
+        .is_some_and(|a| old.contains(&a.sound.as_str()))
     {
-        world.entity_mut(camera).insert(wanted);
+        entity.remove::<AudioEmitter>();
     }
 }
 

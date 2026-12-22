@@ -75,7 +75,12 @@ impl Rig {
         for c in content {
             match c {
                 ToolContent::Text(t) => {
-                    out = serde_json::from_str(&t).unwrap_or(Value::String(t));
+                    // Un résumé en clair suit parfois le résultat.
+                    match serde_json::from_str(&t) {
+                        Ok(v) => out = v,
+                        Err(_) if out.is_null() => out = Value::String(t),
+                        Err(_) => {}
+                    }
                 }
                 ToolContent::Json(v) => out = v,
                 ToolContent::Png(p) => self.png = Some(p),
@@ -126,6 +131,48 @@ fn a_sentence_and_five_tweaks_give_a_complete_game() {
     rig.ok("race_scenery", json!({ "time_of_day": 17.6 }));
     // « Les autres sont trop forts. »
     rig.ok("race_rules", json!({ "difficulty": "facile" }));
+    // « Ma voiture doit gronder comme une vieille américaine, avec des pétarades. »
+    rig.ok(
+        "race_cars",
+        json!({ "car": 0, "engine": { "preset": "muscle", "crackle": 0.9 } }),
+    );
+    let wrong = rig.call("race_cars", json!({ "car": 0, "engine": "fusée" }));
+    assert!(wrong.is_err_and(|e| e.contains("muscle") && e.contains("berline")));
+    let mine = |rig: &mut Rig| {
+        let world = &mut rig.engine.world;
+        world
+            .query::<(&se_command::EntityId, &se_race::RaceCar)>()
+            .iter(world)
+            .find(|(_, c)| c.slot == 0 && !c.traffic)
+            .map(|(id, _)| id.0)
+            .unwrap()
+    };
+    let id = mine(&mut rig);
+    let sound = rig.ok("vehicle_sound", json!({ "id": id }));
+    assert_eq!(sound["sound"]["cylinders"], 8, "{sound}");
+    assert_eq!(sound["deduced"], false, "{sound}");
+    for check in sound["checks"].as_array().unwrap() {
+        let (want, found) = (
+            check["firing_hz"].as_f64().unwrap(),
+            check["found"]["hz"].as_f64().unwrap(),
+        );
+        assert!((found / want - 1.0).abs() < 0.03, "{check}");
+    }
+    // Réglé par l'identifiant, le bruit reste celui de la voiture après une autre retouche.
+    rig.ok(
+        "vehicle_sound",
+        json!({ "id": id, "settings": { "muffler": 0.9 }, "preview": "captures/moteur.wav" }),
+    );
+    assert!(rig.assets.join("captures/moteur.wav").is_file());
+    rig.ok("race_cars", json!({ "car": 1, "name": "Zoé" }));
+    let id = mine(&mut rig);
+    let sound = rig.ok("vehicle_sound", json!({ "id": id }));
+    assert_eq!(sound["sound"]["muffler"], 0.9, "{sound}");
+    assert_eq!(sound["sound"]["crackle"], 0.9, "{sound}");
+    rig.ok("vehicle_sound", json!({ "id": id, "auto": true }));
+    let id = mine(&mut rig);
+    let sound = rig.ok("vehicle_sound", json!({ "id": id }));
+    assert_eq!(sound["deduced"], true, "{sound}");
     // « Appelle-le Turbo Island. »
     rig.ok("race_rules", json!({ "title": "Turbo Island" }));
 
@@ -152,6 +199,17 @@ fn a_sentence_and_five_tweaks_give_a_complete_game() {
     let hud = rig.ok("ui_get", json!({ "key": "course.lap" }));
     assert!(hud["value"].to_string().contains("Tour 1 / 3"), "{hud}");
 
+    // Les huit moteurs s'entendent sur la grille.
+    let heard = rig.ok("audio_record", json!({ "secs": 1.0 }));
+    assert!(heard["sources"].as_u64().unwrap() >= 8, "{heard}");
+    let loud = |v: &Value| {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l.as_f64() > Some(-45.0))
+    };
+    assert!(loud(&heard["left_db"]), "{heard}");
+
     // L'IA termine la course : trois tours, huit classés.
     let end = rig.ok("race_control", json!({ "action": "finish" }));
     assert_eq!(end["phase"], "terminée", "{end}");
@@ -170,7 +228,7 @@ fn a_sentence_and_five_tweaks_give_a_complete_game() {
         "assets/course.seserver",
         "assets/input.toml",
         "assets/ui/course_menu.seui",
-        "assets/audio/race/moteur.wav",
+        "assets/audio/race/musique.wav",
     ] {
         assert!(rig.root.join(file).is_file(), "{file} manque");
     }
@@ -288,6 +346,35 @@ fn a_changed_mind_keeps_the_game_coherent() {
     rig.ok("race_cars", json!({ "count": 2 }));
     assert_eq!(slots(&rig), 2);
     rig.ok("race_cars", json!({ "car": "Joueur", "color": "rose" }));
+    // Un mot règle la suspension ; un mot inconnu liste les choix.
+    rig.ok(
+        "race_cars",
+        json!({ "car": "Joueur", "suspension": "souple" }),
+    );
+
+    // Réglages fins, à la main puis d'un fichier de véhicule.
+    let tuning = |rig: &mut Rig| rig.ok("race_status", json!({}))["game"]["cars"][0].clone();
+    let easy = rig.call(
+        "race_cars",
+        json!({ "handling": "facile", "tuning": { "mass": 1200 } }),
+    );
+    assert!(easy.unwrap_err().contains("realiste"));
+    rig.ok(
+        "race_cars",
+        json!({ "handling": "realiste", "tuning": { "mass": 1200, "power_kw": 300 } }),
+    );
+    rig.ok("race_cars", json!({ "tuning": { "power_kw": null } }));
+    assert_eq!(tuning(&mut rig)["tuning"], json!({ "mass": 1200.0 }));
+    let unknown = rig.call("race_cars", json!({ "tuning": { "masse": 1 } }));
+    assert!(unknown.unwrap_err().contains("mass"));
+    let file = "version = 2\nname = \"Essai\"\n[params.real_car]\nmass = 1111.0\n";
+    std::fs::write(rig.assets.join("essai.sevehicle"), file).unwrap();
+    rig.ok("race_cars", json!({ "vehicle": "essai.sevehicle" }));
+    assert_eq!(tuning(&mut rig)["tuning"]["mass"], 1111.0);
+    assert!(
+        rig.call("race_cars", json!({ "vehicle": "absent.sevehicle" }))
+            .is_err()
+    );
 
     // Un carré dessiné à plat, puis posé sur une île.
     let square = json!([[0, 0, 0], [100, 0, 0], [100, 0, 100], [0, 0, 100]]);
@@ -300,4 +387,52 @@ fn a_changed_mind_keeps_the_game_coherent() {
     rig.ok("race_track", json!({ "points": square }));
     assert_eq!(rig.ok("race_test_drive", json!({}))["finished"], true);
     assert!(rig.call("race_rules", json!({ "title": " " })).is_err());
+}
+
+#[test]
+fn bikes_and_boats_are_one_sentence_away() {
+    let mut rig = Rig::new("race_mcp_engins");
+    let styles = |rig: &mut Rig| -> Vec<String> {
+        let mut q = rig.engine.world.query::<&se_vehicle::Vehicle>();
+        q.iter(&rig.engine.world)
+            .map(|v| format!("{:?}", v.params.kind()))
+            .collect()
+    };
+    let water = |rig: &mut Rig| {
+        se_race::systems::race_world(&mut rig.engine.world)
+            .unwrap()
+            .water
+    };
+
+    let made = rig.ok(
+        "race_create",
+        json!({ "description": "une course de 6 motos en montagne" }),
+    );
+    assert_eq!(styles(&mut rig), ["Moto"; 6], "{made}");
+    assert!(!water(&mut rig));
+
+    // « Finalement, des bateaux » : tout le monde change, et le circuit passe sur l'eau.
+    let boats = rig.ok("race_cars", json!({ "car": "all", "style": "bateau" }));
+    assert_eq!(styles(&mut rig), ["Boat"; 6], "{boats}");
+    assert!(water(&mut rig));
+    let game = rig.ok("race_status", json!({}))["game"].clone();
+    assert_eq!(game["title"], "Régate à moteur de la montagne");
+    let drive = rig.ok("race_test_drive", json!({}));
+    assert_eq!(drive["finished"], true, "{drive}");
+
+    // Annuler rend les motos et la route.
+    rig.ok("undo", json!({}));
+    assert_eq!(styles(&mut rig), ["Moto"; 6]);
+    assert!(!water(&mut rig));
+
+    // Une partie de jet-skis jouée jusqu'au bout par l'IA, vue sur une image.
+    rig.ok(
+        "race_create",
+        json!({ "description": "une course de 4 jet-skis en un tour à la plage", "confirm": true }),
+    );
+    let end = rig.ok("race_control", json!({ "action": "finish" }));
+    assert_eq!(end["phase"], "terminée", "{end}");
+    assert_eq!(end["standings"].as_array().unwrap().len(), 4);
+    rig.ok("screenshot", json!({}));
+    assert!(rig.png.take().is_some_and(|png| png.len() > 20_000));
 }
