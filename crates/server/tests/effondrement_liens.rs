@@ -1,0 +1,220 @@
+//! Un effondrement avec tout ce qui vit autour : une voiture qui prend un poteau, un incendie
+//! suivi d'une explosion, des joueurs et des PNJ dessous. Tout est créé par MCP, devant de vrais
+//! clients qui doivent voir la même chose que le serveur.
+
+#![allow(clippy::unwrap_used)]
+
+#[path = "common/ruins.rs"]
+mod ruins;
+
+use ruins::{LIMIT, Screen, Table, gap, live, ruins as ruins_of, seen};
+use se_command::EntityId;
+use se_ecs::Transform3d;
+use se_net::MoveInput;
+use se_persist::MemoryWorldStore;
+use se_vehicle::VehicleState;
+use serde_json::{Value, json};
+
+fn start(players: usize) -> (Table, Vec<Screen>) {
+    let table = Table::new(&MemoryWorldStore::new());
+    let port = table.game.net.local_addr().unwrap().port();
+    let screens = (0..players).map(|i| Screen::new(port, i)).collect();
+    (table, screens)
+}
+
+fn id(made: &Value) -> EntityId {
+    serde_json::from_value(made["id"].clone()).unwrap()
+}
+
+fn place(table: &mut Table, id: EntityId) -> glam::Vec3 {
+    let world = &mut table.game.engine.world;
+    let entity = se_command::entity_by_id(world, id).unwrap();
+    world.get::<Transform3d>(entity).unwrap().translation
+}
+
+/// Où est chaque joueur, pour le serveur. Son propre écran le montre au même endroit.
+fn spots(table: &mut Table, screens: &[Screen]) -> Vec<glam::Vec3> {
+    let world = &mut table.game.engine.world;
+    let mut query = world.query::<(&se_net::NetId, &Transform3d)>();
+    let all: std::collections::HashMap<u32, glam::Vec3> = query
+        .iter(world)
+        .map(|(n, t)| (n.0, t.translation))
+        .collect();
+    screens
+        .iter()
+        .map(|s| all[&s.net.player().unwrap()])
+        .collect()
+}
+
+/// Un abri : quatre poteaux de `material` et une dalle de béton.
+fn shelter(
+    table: &mut Table,
+    material: &str,
+    side: f32,
+    at: [f32; 2],
+) -> (Vec<EntityId>, EntityId) {
+    let mut posts = Vec::new();
+    for (x, z) in [(-1.8, -1.8), (1.8, -1.8), (-1.8, 1.8), (1.8, 1.8)] {
+        let post = table.call(
+            "structure_object",
+            json!({ "kind": "post", "material": material, "size": [side, 2.8, side],
+                    "position": [at[0] + x, 0, at[1] + z] }),
+        );
+        posts.push(id(&post));
+    }
+    let slab = table.call(
+        "structure_object",
+        json!({ "kind": "slab", "material": "concrete", "size": [4, 0.2, 4],
+                "position": [at[0], 2.8, at[1]] }),
+    );
+    (posts, id(&slab))
+}
+
+/// L'élément ne tient plus.
+fn down(table: &mut Table, id: EntityId) -> bool {
+    let all = ruins_of(table);
+    all.get(&id)
+        .is_none_or(|(_, s)| s.fallen || !s.shards.loose.is_empty() || !s.shards.gone.is_empty())
+}
+
+/// Tous les joueurs voient les ruines du serveur.
+fn same_for_all(table: &mut Table, screens: &[Screen]) {
+    let truth = ruins_of(table);
+    for (i, s) in screens.iter().enumerate() {
+        for (id, (net, there)) in &truth {
+            let Some(entity) = s.net.mirror_entity(net.0) else {
+                panic!("joueur {i} : {id} absent");
+            };
+            let here = seen(&s.engine.world, entity);
+            let far = gap(&format!("joueur {i}, {id}"), there, &here);
+            assert!(far < 0.15, "joueur {i}, {id} : {far} m");
+        }
+    }
+}
+
+#[test]
+fn une_voiture_prend_un_poteau_et_l_abri_tombe() {
+    let (mut table, mut screens) = start(3);
+    let (posts, slab) = shelter(&mut table, "concrete", 0.2, [0.0, -20.0]);
+    // Face au poteau avant gauche, à 40 m.
+    let car = table.call(
+        "vehicle_spawn",
+        json!({ "preset": "berline", "position": [-1.8, 0, 22], "yaw": 0 }),
+    );
+    let car = id(&car);
+    live(&mut table, &mut screens, 3.0);
+    assert!(!down(&mut table, slab), "l'abri tombe tout seul");
+    table.call("vehicle_drive", json!({ "id": car, "throttle": 1 }));
+    let speed = |table: &mut Table| {
+        let world = &mut table.game.engine.world;
+        let entity = se_command::entity_by_id(world, car).unwrap();
+        world.get::<VehicleState>(entity).unwrap().speed
+    };
+    let (mut peak, mut before, mut fast) = (0, 0.0, 0.0_f32);
+    for _ in 0..200 {
+        before = fast;
+        peak = peak.max(live(&mut table, &mut screens, 0.05));
+        fast = speed(&mut table);
+        if down(&mut table, posts[2]) {
+            break;
+        }
+    }
+    // Elle passe, mais le poteau de 300 kg lui prend de l'élan.
+    peak = peak.max(live(&mut table, &mut screens, 0.3));
+    let after = speed(&mut table);
+    println!("{before:.1} m/s avant le choc, {after:.1} après");
+    assert!(down(&mut table, posts[2]), "le poteau tient");
+    assert!(before > 10.0 && after < 0.95 * before);
+    table.call("vehicle_drive", json!({ "id": car, "throttle": 0 }));
+    live(&mut table, &mut screens, 5.0);
+    same_for_all(&mut table, &screens);
+    println!("{:.1} Ko/s au plus fort", peak as f32 / 1024.0);
+    assert!(peak < LIMIT);
+}
+
+#[test]
+fn le_feu_puis_l_explosion_devant_des_joueurs_dessous() {
+    let (mut table, mut screens) = start(4);
+    let (posts, slab) = shelter(&mut table, "pine", 0.1, [0.0, -6.0]);
+    let (_, far) = shelter(&mut table, "concrete", 0.2, [30.0, -6.0]);
+    // Les joueurs arrivent en (0, 0) et marchent sous l'abri.
+    for s in &mut screens {
+        s.input = MoveInput::new(0, 1);
+    }
+    live(&mut table, &mut screens, 1.5);
+    for s in &mut screens {
+        s.input = MoveInput::default();
+    }
+    live(&mut table, &mut screens, 1.0);
+    for post in &posts {
+        table.call("heat_object", json!({ "id": post, "ignite": true }));
+    }
+    live(&mut table, &mut screens, 5.0);
+    table.call("gas_blast", json!({ "position": [0, 1, -12], "tnt": 10 }));
+    let mut peak = 0;
+    for _ in 0..8 {
+        peak = peak.max(live(&mut table, &mut screens, 1.0));
+    }
+    assert!(down(&mut table, slab), "l'abri de bois tient");
+    assert!(!down(&mut table, far), "celui de béton, à 30 m, tombe");
+    same_for_all(&mut table, &screens);
+    // Chacun peut encore sortir des décombres.
+    let before = spots(&mut table, &screens);
+    for (i, s) in screens.iter_mut().enumerate() {
+        s.input = [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|(x, y)| MoveInput::new(x, y))[i];
+    }
+    live(&mut table, &mut screens, 4.0);
+    let after = spots(&mut table, &screens);
+    println!("{before:?}\n{after:?}\n{:.1} Ko/s", peak as f32 / 1024.0);
+    for (i, (a, b)) in before.iter().zip(&after).enumerate() {
+        assert!(a.distance(*b) > 3.0, "joueur {i} coincé en {b}");
+    }
+    assert!(peak < LIMIT);
+}
+
+#[test]
+fn les_pnj_contournent_ce_qui_vient_de_tomber() {
+    let (mut table, mut screens) = start(2);
+    let (posts, slab) = shelter(&mut table, "concrete", 0.2, [0.0, -14.0]);
+    table.call(
+        "nav_build",
+        json!({ "min": [-20, -40], "max": [20, 10], "cell_size": 0.25 }),
+    );
+    let mut walkers = Vec::new();
+    for i in 0..6 {
+        let x = -1.0 + 0.4 * i as f32;
+        let made = table.call(
+            "create_entity",
+            json!({ "components": { "Name": format!("PNJ {i}"),
+                "Transform3d": { "translation": [x, 0, -14] },
+                "NavAgent": { "destination": null } } }),
+        );
+        walkers.push(id(&made));
+    }
+    live(&mut table, &mut screens, 1.0);
+    for post in &posts {
+        table.call("delete_entity", json!({ "id": post, "confirm": true }));
+    }
+    live(&mut table, &mut screens, 5.0);
+    assert!(down(&mut table, slab));
+    for (i, w) in walkers.iter().enumerate() {
+        let z = if i % 2 == 0 { -32.0 } else { 4.0 };
+        table.call(
+            "set_component",
+            json!({ "id": w, "name": "NavAgent", "value": { "destination": [0.5 * i as f32, 0, z] } }),
+        );
+    }
+    for _ in 0..25 {
+        live(&mut table, &mut screens, 1.0);
+    }
+    for (i, w) in walkers.iter().enumerate() {
+        let at = place(&mut table, *w);
+        println!("PNJ {i} : {at}");
+        let z = if i % 2 == 0 { -32.0 } else { 4.0 };
+        assert!(
+            (at.z - z).abs() < 1.5 && at.y.abs() < 0.3,
+            "PNJ {i} coincé en {at}"
+        );
+    }
+    same_for_all(&mut table, &screens);
+}

@@ -61,6 +61,8 @@ pub struct Link {
     caps: Vec<(Capacity, Arc<Law>)>,
     /// Dans un même élément.
     pub inner: bool,
+    /// Appui posé qu'un souffle trop bref n'a pas le temps de faire glisser ni décoller.
+    held: bool,
     /// Part de raideur gardée en flexion et en cisaillement (rotule, glissement).
     pub soft: [f64; 2],
     /// Les mêmes au dernier équilibre trouvé.
@@ -107,6 +109,9 @@ pub struct Building {
     before: Option<Vec<Option<Forces>>>,
     settled: bool,
     softened: u32,
+    /// Pendant un souffle : ce que l'inertie de chaque cellule oppose au mouvement (N/m), et
+    /// d'où elle part.
+    braced: Option<Vec<(f64, DVec3)>>,
 }
 
 fn series(a: f64, b: f64) -> f64 {
@@ -240,6 +245,7 @@ impl Building {
                     ),
                     caps: vec![(cap, part.law.clone())],
                     inner: true,
+                    held: false,
                     soft: [1.0; 2],
                     kept: [1.0; 2],
                     trial: (0.0, DVec3::ZERO),
@@ -299,6 +305,7 @@ impl Building {
                     ),
                     caps: vec![(cap_a, pa.law.clone()), (cap_b, pb.law.clone())],
                     inner: false,
+                    held: false,
                     soft: [1.0; 2],
                     kept: [1.0; 2],
                     trial: (0.0, DVec3::ZERO),
@@ -367,6 +374,7 @@ impl Building {
                     ),
                     caps: vec![(cap, part.law.clone())],
                     inner: false,
+                    held: false,
                     soft: [1.0; 2],
                     kept: [1.0; 2],
                     trial: (0.0, DVec3::ZERO),
@@ -395,6 +403,39 @@ impl Building {
         self.loads = loads;
         self.settled = false;
         true
+    }
+
+    /// Pendant un souffle, garde en place les appuis posés entre deux cellules que `still` dit
+    /// immobiles. Sans souffle, `still` répond toujours `false`.
+    pub fn hold(&mut self, still: &dyn Fn(usize) -> bool) {
+        for l in &mut self.links {
+            let held = l.resting() && still(l.a) && l.b.is_none_or(still);
+            if held != l.held {
+                l.held = held;
+                self.settled = false;
+            }
+        }
+    }
+
+    /// Pendant un souffle, chaque cellule résiste aussi par son inertie : un poteau casse avant
+    /// que la dalle qu'il porte ait bougé. `stiff` : raideur équivalente par cellule (N/m).
+    /// `None` : le souffle est passé.
+    pub fn brace(&mut self, stiff: Option<Vec<f64>>) {
+        if stiff.is_some() == self.braced.is_some() {
+            return;
+        }
+        let rest = |m: &Six| DVec3::new(m[0], m[1], m[2]);
+        self.braced = stiff.map(|s| s.into_iter().zip(self.moves.iter().map(rest)).collect());
+        self.factor = None;
+        self.settled = false;
+    }
+
+    /// Effort (N) que se passent les appuis posés des cellules `own`.
+    #[must_use]
+    pub fn squeeze(&self, own: &std::ops::Range<usize>) -> f64 {
+        let mine = |l: &&Link| own.contains(&l.a) || l.b.is_some_and(|b| own.contains(&b));
+        let resting = self.links.iter().filter(|l| l.resting() && !l.broken);
+        resting.filter(mine).map(|l| l.forces.axial.abs()).sum()
     }
 
     /// Rien n'a changé depuis le dernier calcul.
@@ -448,6 +489,13 @@ impl Building {
             }
             k.add(i, i, &one);
         }
+        for (i, (stiff, _)) in self.braced.iter().flatten().enumerate() {
+            let mut one = ZERO;
+            for (r, row) in one.iter_mut().enumerate().take(3) {
+                row[r] = *stiff;
+            }
+            k.add(i, i, &one);
+        }
         // Deux cellules peuvent se toucher par plusieurs joints : `add` les cumule.
         for l in self.links.iter().filter(|l| !l.broken && !loose[l.a]) {
             let d = l.current();
@@ -476,6 +524,11 @@ impl Building {
             return self.weakest();
         };
         self.moves.clone_from(&self.loads);
+        for (m, (stiff, rest)) in self.moves.iter_mut().zip(self.braced.iter().flatten()) {
+            for k in 0..3 {
+                m[k] += stiff * rest[k];
+            }
+        }
         for (m, l) in self.moves.iter_mut().zip(&loose) {
             if *l {
                 *m = [0.0; 6];
@@ -494,6 +547,9 @@ impl Building {
             let l = &mut self.links[i];
             l.forces = l.forces_for(&rel);
             l.demand = l.demand_for(&l.forces);
+            if l.held {
+                continue;
+            }
             if l.yields(&rel) {
                 softer = true;
             }
@@ -597,7 +653,9 @@ impl Building {
     }
 
     fn break_links(&mut self, broke: Vec<(usize, Mode)>) -> Outcome {
-        self.before = Some(self.links.iter().map(|l| Some(l.forces)).collect());
+        // Les efforts d'un souffle ne durent pas : rien n'oscille à partir d'eux.
+        let calm = self.braced.is_none();
+        self.before = calm.then(|| self.links.iter().map(|l| Some(l.forces)).collect());
         for (i, _) in &broke {
             self.links[*i].broken = true;
             self.links[*i].forces = Forces::default();

@@ -338,3 +338,49 @@ fn a_car_takes_a_post_and_what_it_carried() {
         assert_eq!(standing(&e, slab), holds, "{speed} m/s");
     }
 }
+
+/// Un abri de quatre poteaux et d'une dalle, soufflé à 4,5 m : plus la charge est forte, plus il
+/// souffre. Un pétard ne le renverse pas, et les poteaux cassent avant que la dalle ait bougé.
+#[test]
+fn a_stronger_blast_never_spares_a_shelter() {
+    for (material, side) in [("pine", 0.1), ("pine", 0.2), ("concrete", 0.2)] {
+        let mut fell = false;
+        for tnt in [0.3, 1.0, 3.0, 10.0, 30.0, 100.0, 400.0] {
+            let mut e = engine();
+            let mut h = CommandHistory::default();
+            let mut posts = Vec::new();
+            for (x, z) in [(-1.8, -1.8), (1.8, -1.8), (-1.8, 1.8), (1.8, 1.8)] {
+                let post = alone(
+                    StructureKind::Post,
+                    material,
+                    [side, 2.8, side],
+                    [x, 0.0, z],
+                );
+                posts.push(make(&mut e, &mut h, &post).plan.id);
+            }
+            let size = [4.0, 0.2, 4.0];
+            let slab = alone(StructureKind::Slab, "concrete", size, [0.0, 2.8, 0.0]);
+            let slab = make(&mut e, &mut h, &slab).plan.id;
+            e.run_ticks(20);
+            let mut all = e.world.resource_mut::<Structures>();
+            all.explode(Vec3::new(0.0, 1.0, -6.0), tnt);
+            e.run_ticks(60);
+            let slab = entity(&mut e, slab);
+            let falls = !standing(&e, slab);
+            let what = format!("{material} de {side} m, {tnt} kg de TNT");
+            assert!(falls || !fell, "{what} : l'abri tient, pas avec moins");
+            fell = falls;
+            match tnt {
+                0.3 => assert!(!falls, "{what} : tombe"),
+                t if t >= 30.0 => {
+                    for post in &posts {
+                        let post = entity(&mut e, *post);
+                        assert!(!standing(&e, post), "{what} : un poteau tient");
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert!(fell, "{material} de {side} m");
+    }
+}

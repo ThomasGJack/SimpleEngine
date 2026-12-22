@@ -7,6 +7,8 @@
 
 use std::f64::consts::PI;
 
+use glam::DVec3;
+
 use super::shape::Part;
 
 /// Onde de choc en un point.
@@ -51,9 +53,9 @@ impl Wave {
 }
 
 /// Force statique (N) qui a le même effet que `wave` sur `part`, prise de face sur `area` m²,
-/// à travers son axe `axis`.
+/// dans le sens `way` (monde), à travers son axe `axis`.
 #[must_use]
-pub fn equivalent_force(part: &Part, wave: &Wave, area: f64, axis: usize) -> f64 {
+pub fn equivalent_force(part: &Part, wave: &Wave, area: f64, (axis, way): (usize, DVec3)) -> f64 {
     if wave.peak <= 0.0 {
         return 0.0;
     }
@@ -61,21 +63,40 @@ pub fn equivalent_force(part: &Part, wave: &Wave, area: f64, axis: usize) -> f64
     // centre jusqu'au point de bascule (Housner, 1963).
     let depth = 2.0 * part.block.half[axis];
     let tall = 2.0 * part.block.half.max_element();
-    let rise = 0.5 * (tall.hypot(depth) - tall);
+    // Une dalle soulevée de moins que sa demi-épaisseur retombe sur ses appuis.
+    let rise = if way.y > 0.7 * way.length() {
+        0.5 * depth
+    } else {
+        0.5 * (tall.hypot(depth) - tall)
+    };
     let speed = wave.impulse * wave.reflected() / wave.peak / (part.law.density * depth);
     if 0.5 * speed * speed < 9.81 * rise {
         return 0.0;
     }
     let force = wave.reflected() * area;
     let time = 2.0 * wave.impulse / wave.peak;
-    let half = part.block.half;
-    let long = 2.0 * half.max_element();
-    let thin = 2.0 * half.min_element();
-    // Première période d'une poutre appuyée : T = 2·L²/π · √(ρ·A / (E·I)).
-    let period = 2.0 * long * long / PI * (12.0 * part.law.density / part.law.young).sqrt() / thin;
+    let period = period(part);
     // Triangle bref : π·td/T ; long : 2.
     let gain = PI * time / period.max(1e-6);
-    force * 2.0 * gain / (gain * gain + 4.0).sqrt()
+    force * 2.0 * gain / (gain * gain + 4.0).sqrt() * (1.0 + 1.0 / (PATIENCE * PATIENCE))
+}
+
+/// Un élément réagit au souffle en quelques-unes de ses périodes ; plus longtemps, l'onde est
+/// passée. L'inertie du bâtiment compte pendant ce temps-là.
+const PATIENCE: f64 = 3.0;
+
+/// Première période (s) d'une poutre appuyée : T = 2·L²/π · √(ρ·A / (E·I)).
+fn period(part: &Part) -> f64 {
+    let long = 2.0 * part.block.half.max_element();
+    let thin = 2.0 * part.block.half.min_element();
+    2.0 * long * long / PI * (12.0 * part.law.density / part.law.young).sqrt() / thin
+}
+
+/// Raideur (N/m) qui oppose au souffle l'inertie de `mass` kg de `part` : m·(2π / 3T)². Seule,
+/// elle retirerait un dixième à la réponse de l'élément, déjà rendu par [`equivalent_force`].
+#[must_use]
+pub fn inertia(part: &Part, mass: f64) -> f64 {
+    mass * (2.0 * PI / (PATIENCE * period(part).max(1e-4))).powi(2)
 }
 
 #[cfg(test)]

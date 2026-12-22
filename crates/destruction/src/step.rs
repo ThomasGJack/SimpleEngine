@@ -811,6 +811,8 @@ struct Striker {
     /// Peut aussi se casser lui-même.
     fragile: bool,
     dynamic: bool,
+    /// Corps cinématique qui a une vraie masse : un véhicule.
+    heavy: bool,
 }
 
 fn collect_strikers(
@@ -884,6 +886,7 @@ fn collect_strikers(
             },
             fragile: breakable.is_some(),
             dynamic: body.kind == BodyKind::Dynamic,
+            heavy: heavy.is_some() && body.kind == BodyKind::Kinematic,
         });
     }
     for (entity, live) in &ruins.live {
@@ -928,6 +931,7 @@ fn collect_strikers(
                 young,
                 fragile: false,
                 dynamic: true,
+                heavy: false,
             });
         }
     }
@@ -1204,6 +1208,10 @@ fn collide(
             }
             if s.dynamic && s.shard.is_none() {
                 slow_down(world, s.entity, hit.normal, approach, left);
+            } else if s.heavy {
+                // Une voiture est menée par son propre calcul : elle reçoit l'élan perdu.
+                let lost = approach * (1.0 - left.clamp(0.0, 1.0).sqrt());
+                physics.give_reaction(s.entity, hit.normal * (lost * s.mass));
             }
         }
     }

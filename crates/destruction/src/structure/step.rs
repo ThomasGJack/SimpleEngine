@@ -23,7 +23,7 @@ use se_physics::{
 };
 
 use super::bent;
-use super::blast::{Wave, equivalent_force};
+use super::blast::{Wave, equivalent_force, inertia};
 use super::law::{CONCRETE_ROTATION, Law, Mode};
 use super::matrix::Six;
 use super::model::{Building, Outcome};
@@ -43,6 +43,10 @@ use crate::strength::{Failure, Impact};
 const WORK: usize = 60_000;
 /// Pas de calcul d'un même bâtiment dans un tick.
 const ROUNDS: usize = 8;
+/// Frottement d'un élément posé sur un autre (béton, bois, acier : 0,4 à 0,6, EN 1992-1-1).
+const FRICTION: f64 = 0.5;
+/// Durée la plus longue (ticks) pendant laquelle un souffle attend l'équilibre d'un bâtiment.
+const WAVE_TICKS: u32 = 20;
 /// Part d'une nouvelle charge prise à chaque tick : le solveur de contacts tremble un peu.
 const FOLLOW: f64 = 0.35;
 /// Ticks pendant lesquels un contact doit durer pour être une charge. Un heurt plus bref n'a que
@@ -65,6 +69,8 @@ struct Push {
     force: DVec3,
     /// Ticks restants.
     ticks: u32,
+    /// Souffle d'une explosion : gardé jusqu'à ce que l'équilibre soit trouvé, puis retiré.
+    wave: bool,
 }
 
 struct Known {
@@ -80,6 +86,8 @@ struct Known {
     wear: Tick,
     /// Usure à relire.
     healed: bool,
+    /// Le souffle en cours le chasse de ses appuis.
+    kicked: bool,
 }
 
 struct Entry {
@@ -246,6 +254,7 @@ impl Structures {
             point: point.as_dvec3(),
             force: force.as_dvec3(),
             ticks,
+            wave: false,
         });
     }
 
@@ -551,6 +560,7 @@ fn refresh(world: &mut World, physics: &Physics3d, ruins: &Ruins, all: &mut Stru
                 let wear = modified::<StructureWear>(world, entity);
                 let old = all.parts.remove(&entity);
                 let healed = old.as_ref().is_some_and(|k| k.wear != wear);
+                let kicked = old.as_ref().is_some_and(|k| k.kicked);
                 let (load, recent) = old
                     .filter(|k| k.load.len() == part.cells())
                     .map(|k| (k.load, k.recent))
@@ -564,6 +574,7 @@ fn refresh(world: &mut World, physics: &Physics3d, ruins: &Ruins, all: &mut Stru
                     recent,
                     wear,
                     healed,
+                    kicked,
                 };
                 all.parts.insert(entity, known);
             }
@@ -809,17 +820,36 @@ fn add_force(loads: &mut [Six], part: &Part, at: DVec3, force: DVec3) {
     }
 }
 
-/// Souffle des explosions du tick, en poussées sur les éléments.
-fn take_blasts(all: &mut Structures) -> Vec<Push> {
-    let mut out = all.pushes.clone();
-    for p in &mut all.pushes {
-        p.ticks = p.ticks.saturating_sub(1);
+/// `true` si l'élan `kick` (N·s) d'un souffle chasse `part` de ses appuis posés. La force
+/// équivalente dit ce qui casse, pas ce qui bouge : coincé sous une charge, un poteau ne part que
+/// si son élan le fait glisser de la moitié de son épaisseur malgré le frottement.
+fn leaves_its_supports(entries: &[Entry], entity: Entity, part: &Part, kick: DVec3) -> bool {
+    let mass = part.mass().max(1e-3);
+    // Vers le bas, il s'appuie davantage.
+    let kick = kick.with_y(kick.y.max(0.0)).length();
+    let squeeze = entries.iter().find_map(|e| {
+        let p = e.entities.iter().position(|x| *x == entity)?;
+        let first = e.building.first[p];
+        Some(e.building.squeeze(&(first..first + part.cells())))
+    });
+    match squeeze {
+        Some(squeeze) if squeeze > 2.0 * mass * 9.81 => {
+            let slide = part.block.half.min_element();
+            kick * kick / (2.0 * mass) > FRICTION * squeeze * slide
+        }
+        // Rien ne le coince : c'est la bascule qui décide, plus loin.
+        _ => kick / mass > 0.2,
     }
-    all.pushes.retain(|p| p.ticks > 0);
+}
+
+/// Poussées du tick, souffle des explosions compris.
+fn take_pushes(all: &mut Structures) -> Vec<Push> {
+    let mut kicked = Vec::new();
     for (at, tnt) in std::mem::take(&mut all.blasts) {
         let at = at.as_dvec3();
         for (entity, known) in &all.parts {
             let part = &known.part;
+            let mut kick = DVec3::ZERO;
             for i in 0..part.cells() {
                 let cell = part.cell(i);
                 let away = cell.center - at;
@@ -834,16 +864,34 @@ fn take_blasts(all: &mut Structures) -> Vec<Push> {
                     let n = cell.turn.col(k);
                     let facing = to.dot(n);
                     let area = 4.0 * cell.half[(k + 1) % 3] * cell.half[(k + 2) % 3];
-                    out.push(Push {
-                        entity: *entity,
-                        point: cell.center,
-                        force: n * (facing * equivalent_force(part, &wave, area, k)),
-                        ticks: 1,
-                    });
+                    kick += n * (facing * wave.impulse * wave.reflected() / wave.peak * area);
+                    let force = equivalent_force(part, &wave, area, (k, n * facing));
+                    if force > 0.0 {
+                        all.pushes.push(Push {
+                            entity: *entity,
+                            point: cell.center,
+                            force: n * (facing * force),
+                            ticks: WAVE_TICKS,
+                            wave: true,
+                        });
+                    }
                 }
+            }
+            if kick != DVec3::ZERO && leaves_its_supports(&all.entries, *entity, part, kick) {
+                kicked.push(*entity);
             }
         }
     }
+    for entity in kicked {
+        if let Some(known) = all.parts.get_mut(&entity) {
+            known.kicked = true;
+        }
+    }
+    let out = all.pushes.clone();
+    for p in &mut all.pushes {
+        p.ticks = p.ticks.saturating_sub(1);
+    }
+    all.pushes.retain(|p| p.ticks > 0);
     out
 }
 
@@ -855,8 +903,10 @@ fn solve(
     gravity: Vec3,
     limits: &DestructionSettings,
 ) {
-    let pushes = take_blasts(all);
+    let pushes = take_pushes(all);
     let mut work = 0;
+    // Ce qui cherche encore son équilibre : le souffle y reste appliqué.
+    let mut restless: Vec<Entity> = Vec::new();
     for index in 0..all.entries.len() {
         // L'entrée sort de la liste le temps du calcul : les ruptures relisent les éléments.
         let mut entry = std::mem::take(&mut all.entries[index].building);
@@ -898,9 +948,27 @@ fn solve(
             }
         }
         entry.set_loads(loads);
+        let blown = pushes
+            .iter()
+            .any(|p| p.wave && entities.contains(&p.entity));
+        let still: Vec<bool> = entities
+            .iter()
+            .map(|e| blown && all.parts.get(e).is_some_and(|k| !k.kicked))
+            .collect();
+        let owner: Vec<usize> = entry.cells.iter().map(|c| c.part).collect();
+        entry.hold(&|cell| still[owner[cell]]);
+        entry.brace(blown.then(|| {
+            let of = |c: &super::model::Cell| {
+                let known = all.parts.get(&entities[c.part]);
+                known.map_or(0.0, |k| inertia(&k.part, c.mass))
+            };
+            entry.cells.iter().map(of).collect()
+        }));
         let mut broke = Vec::new();
         let was_settled = entry.settled();
-        for _ in 0..ROUNDS {
+        // Un souffle casse tout de suite : le petit bâtiment trouve son équilibre dans le tick.
+        let rounds = if blown { 8 * ROUNDS } else { ROUNDS };
+        for _ in 0..rounds {
             if entry.settled() || work > WORK {
                 break;
             }
@@ -915,12 +983,20 @@ fn solve(
                 }
             }
         }
+        if !entry.settled() || !broke.is_empty() {
+            restless.extend(&entities);
+        }
         all.entries[index].building = entry;
         let first_time = std::mem::take(&mut all.entries[index].fresh);
         if !broke.is_empty() || first_time || !was_settled && all.entries[index].building.settled()
         {
             aftermath(world, physics, ruins, all, limits, (index, &broke, None));
         }
+    }
+    all.pushes
+        .retain(|p| !p.wave || restless.contains(&p.entity));
+    if !all.pushes.iter().any(|p| p.wave) {
+        all.parts.values_mut().for_each(|k| k.kicked = false);
     }
 }
 

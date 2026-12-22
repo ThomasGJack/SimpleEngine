@@ -303,7 +303,7 @@ Tests : `crates/electric/tests/criterion.rs` (dix circuits de référence, crit�
 | `ground` | `crates/destruction/src/ground.rs` | (système `follow_debris`) | Débris au sol donnés à la navigation (`se_nav::LooseSolids`) |
 | `persist` | `crates/destruction/src/persist.rs` | `start`, `take_changes`, `RuinRecord`, `SavedRuins`, `RuinReport`, `lay_down` | Ruines gardées en base, reposées telles quelles au démarrage |
 
-Tests : `crates/destruction/tests/` (`casse.rs`, `mous.rs`, `outils.rs`, `structures.rs`, `navigation.rs`), `crates/server/tests/mur_200_morceaux.rs` (critère de la phase 119 : 200 morceaux, 10 clients), `crates/server/tests/effondrement.rs` (critère de la phase 160 : 10 clients et redémarrage), `crates/client/tests/casse119.rs` et `effondrement160.rs` (par MCP, avec images), `crates/building/tests/porteuses.rs` (maisons des joueurs).
+Tests : `crates/destruction/tests/` (`casse.rs`, `mous.rs`, `outils.rs`, `structures.rs`, `navigation.rs`), `crates/server/tests/mur_200_morceaux.rs` (critère de la phase 119 : 200 morceaux, 10 clients), `crates/server/tests/effondrement_liens.rs` (voiture, feu, explosion et PNJ devant plusieurs joueurs), `crates/server/tests/effondrement.rs` (critère de la phase 160 : 10 clients et redémarrage), `crates/client/tests/casse119.rs` et `effondrement160.rs` (par MCP, avec images), `crates/building/tests/porteuses.rs` (maisons des joueurs).
 
 Points d'accroche ailleurs : `se_physics::BulletImpacts` (balles à lire), `Physics3d::insert_soft`, `NetServer::send_frame` et `NetClient::drain_frames_of` (trames binaires d'un module), `NetServer::load_of` (débit envoyé à un joueur et budget), `Renderer3d::load_dynamic_model` (géométrie calculée par le jeu).
 
