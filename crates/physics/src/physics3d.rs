@@ -904,6 +904,20 @@ impl Physics3d {
         ))
     }
 
+    /// Collider `rapier3d` de l'objet entier `entity`.
+    #[must_use]
+    pub fn collider_of(&self, entity: Entity) -> Option<rp::ColliderHandle> {
+        self.links.get(&entity).map(|l| l.collider)
+    }
+
+    /// Corps ajouté hors de l'ECS : éveillé au prochain pas, mêmes réglages de sommeil.
+    pub(crate) fn body_added(&mut self, handle: rp::RigidBodyHandle) {
+        self.new_bodies = true;
+        if let (Some(config), Some(rb)) = (self.applied, self.world.bodies.get_mut(handle)) {
+            config.apply_activation(rb);
+        }
+    }
+
     /// Entité d'un collider `rapier3d` (résultat d'une requête avancée).
     #[must_use]
     pub fn entity_of_collider(&self, handle: rp::ColliderHandle) -> Option<Entity> {
@@ -1764,6 +1778,12 @@ impl Physics3d {
         true
     }
 }
+
+/// Masse (kg) d'un corps cinématique quand il en heurte un autre : `rapier3d` lui donne une
+/// masse infinie. Posé par le système qui le pilote (véhicules) ; ce n'est pas un composant de
+/// scène.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct KinematicMass(pub f32);
 
 /// Force extérieure sur un corps dynamique (liquide, vent…), valable pour le prochain pas et
 /// ajoutée au poids. À réécrire à chaque tick : ce n'est pas un composant de scène. Plusieurs

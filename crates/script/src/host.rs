@@ -1188,6 +1188,24 @@ impl ScriptHost {
                     self.queue_global_event("on_anim_event", &all, calls);
                     self.queue_entity_event(targets, entity, "on_anim_event", rest, calls);
                 }
+                Signal::Break {
+                    entity,
+                    by,
+                    pieces,
+                    position,
+                    energy,
+                } => {
+                    let rest = vec![
+                        EventArg::id_or_nil(by),
+                        EventArg::Json(pieces.into()),
+                        EventArg::Json(serde_json::json!(position)),
+                        EventArg::Json(energy.into()),
+                    ];
+                    let mut all = vec![EventArg::Id(entity)];
+                    all.extend(rest.iter().cloned());
+                    self.queue_global_event("on_break", &all, calls);
+                    self.queue_entity_event(targets, entity, "on_break", rest, calls);
+                }
                 Signal::Hurt { target, damage, by } => {
                     let rest = vec![EventArg::Json(damage.into()), EventArg::id_or_nil(by)];
                     let mut all = vec![EventArg::Id(target)];

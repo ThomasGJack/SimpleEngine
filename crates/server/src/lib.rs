@@ -198,7 +198,12 @@ impl GameServer {
             ..se_wind::WindConfig::default()
         });
         se_wind::install_wind(&mut engine);
-        se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
+        se_destruction::register_destruction_components(&mut engine.registry)?;
+        // Phase 119 : la casse et les corps mous entourent le pas de physique.
+        se_destruction::install_physics_with_destruction(
+            &mut engine,
+            se_physics::Physics3dConfig::default(),
+        );
         // Monde modifiable (phase 29) : composants connus avant de relire un instantané.
         se_building::register_building_components(&mut engine.registry)?;
         // Gameplay prêt à l'emploi (phases 48+), avant l'hôte de scripts.
@@ -293,6 +298,10 @@ impl GameServer {
         se_vehicle::add_replication(&mut replication, &engine.registry)?;
         // Phase 115 : obstacles et terrain, pour que la prédiction des clients s'y heurte.
         for name in ["Collider3d", "Collider", se_terrain::TERRAIN_COMPONENT] {
+            replication.add(name, &engine.registry)?;
+        }
+        // Phase 119 : objets cassables, brisés et mous ; leurs poses voyagent à part.
+        for name in se_destruction::REPLICATED {
             replication.add(name, &engine.registry)?;
         }
         // Phase 158 : de quoi refaire le même vent chez chaque client.
@@ -474,6 +483,7 @@ impl GameServer {
             }
         }
         building::mark_replicated(&mut self.engine.world);
+        se_destruction::stream::mark_replicated(&mut self.engine.world);
         actions::mark_replicated(&mut self.engine.world);
         self.net.assign_net_ids(&mut self.engine.world);
         script_net::send(&mut self.net, &mut self.engine.world);
@@ -506,6 +516,8 @@ impl GameServer {
             &mut self.engine.world,
             step,
         );
+        se_destruction::stream::send(&mut self.net, &mut self.engine.world);
+        let step = self.engine.step().as_secs_f32();
         self.net.sync_environment(&mut self.engine.world, step);
         // Positions du tick qui vient de partir : base de la compensation de lag.
         self.combat.record(self.net.tick(), &mut self.engine.world);
