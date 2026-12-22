@@ -81,12 +81,13 @@ struct SurfaceOut {
     @location(3) specular: vec4<f32>,
 };
 
-fn shade_lit(albedo: vec3<f32>, n: vec3<f32>, world: vec3<f32>) -> SurfaceOut {
+fn shade_lit(dry: vec3<f32>, n: vec3<f32>, world: vec3<f32>) -> SurfaceOut {
+    let albedo = wet_surface(world, n, dry, 0.9, 0.0).base;
     let l = normalize(-params.light_dir.xyz);
     let n_dot_l = dot(n, l);
     let foliage = select(0.0, 0.35, albedo.g > albedo.r && albedo.g > albedo.b);
     let wrap = max(n_dot_l, 0.0) + foliage * max(-n_dot_l, 0.0);
-    let sun = shadow_factor(world, max(n_dot_l, 0.0));
+    let sun = shadow_factor(world, max(n_dot_l, 0.0)) * cloud_shadow(world);
     let direct = albedo / PI * params.light_color.rgb * wrap * sun;
     let ambient = indirect(n, world) * albedo;
     return SurfaceOut(vec4<f32>(direct + ambient, 1.0), vec4<f32>(n, 1.0), vec4<f32>(ambient, 0.0), vec4<f32>(0.0));

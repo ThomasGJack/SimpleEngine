@@ -15,8 +15,8 @@ use se_building::WorldObject;
 use se_combat::{Health, Weapon};
 use se_command::EntityId;
 use se_ecs::{
-    Bolt, Cable, Electric, GasVolume, LiquidTank, Magnet, Model3d, SmokeFire, Spray, Transform,
-    Transform3d,
+    Bolt, Cable, Electric, GasVolume, HerdMember, LiquidTank, Magnet, Model3d, Planting, SmokeFire,
+    Spray, Transform, Transform3d,
 };
 use se_living_city::server::LivingPart;
 use se_mcp::{McpRequest, Permission, ToolContent, ToolDef};
@@ -46,6 +46,8 @@ type Working = Or<(
     With<Grabbable>,
     With<SmokeFire>,
     With<GasVolume>,
+    With<Planting>,
+    With<HerdMember>,
     With<Electric>,
     With<Cable>,
     With<Magnet>,

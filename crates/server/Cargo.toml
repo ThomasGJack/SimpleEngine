@@ -65,6 +65,7 @@ se_assets.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+se_sky.workspace = true
 # Phase 144 : minimap de la ville vue par un client.
 se_ui.workspace = true
 se_input.workspace = true

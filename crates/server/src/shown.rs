@@ -82,6 +82,7 @@ type Resized = (
         Or<(Changed<Collider3d>, Changed<Collider>)>,
         Or<(
             Changed<se_ecs::Water>,
+            Changed<se_ecs::Planting>,
             Changed<se_ecs::GrassField>,
             Changed<se_ecs::ScatterField>,
             Changed<se_ecs::PointLight>,
@@ -131,6 +132,9 @@ fn reach_of(entity: &EntityRef) -> f32 {
         || entity.contains::<se_ecs::RenderStyle>()
         || entity.contains::<se_ecs::Lighting2d>()
         || entity.contains::<se_ecs::Weather2d>()
+        // Forêts et étendues d'eau se voient d'aussi loin que porte la vue.
+        || entity.contains::<se_ecs::Planting>()
+        || entity.contains::<se_ecs::Water>()
         || entity.contains::<se_ecs::ParallaxLayer>()
         || entity.contains::<se_terrain::TerrainComponent>()
         // La grande carte et le bord de la minimap montrent un objectif où qu'il soit.
@@ -162,9 +166,6 @@ fn reach_of(entity: &EntityRef) -> f32 {
     }
     if let Some(s) = entity.get::<se_ecs::Sprite>() {
         add(half(s.size.to_array()) * scale);
-    }
-    if let Some(w) = entity.get::<se_ecs::Water>() {
-        add(half(w.size) * scale);
     }
     if let Some(g) = entity.get::<se_ecs::GrassField>() {
         add(half(g.area) * scale);

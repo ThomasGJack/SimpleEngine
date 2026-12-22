@@ -332,6 +332,10 @@ impl GameServer {
         for name in se_destruction::REPLICATED {
             replication.add(name, &engine.registry)?;
         }
+        // Phase 162 : végétation vivante et glace des lacs (l'eau est dans `SHOWN`).
+        for name in ["Planting", "PlantView", "IceCover"] {
+            replication.add(name, &engine.registry)?;
+        }
         // Phase 158 : de quoi refaire le même vent chez chaque client.
         for name in ["WindBlocker", "WindCloth", "WindSource"] {
             replication.add(name, &engine.registry)?;
