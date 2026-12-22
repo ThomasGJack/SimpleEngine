@@ -363,3 +363,27 @@ fn a_submarine_without_rudder_keeps_its_heading() {
     }
     assert!(t.s.yaw.abs() < 0.02, "{}°", t.s.yaw.to_degrees());
 }
+
+/// Coût d'une flotte dans la houle : `cargo test --release -p se_vehicle --test naval -- --ignored --nocapture`.
+#[test]
+#[ignore = "mesure, à lancer en release"]
+fn a_fleet_of_a_hundred_costs_little() {
+    let sea = Sea {
+        swell: (1.0, 30.0),
+        wind: Vec3::Z * 7.0,
+        ..CALM
+    };
+    for (name, count) in [("bateau", 100), ("voilier", 100), ("sous-marin", 100)] {
+        let mut boat = Trial::new(&example(name).unwrap(), sea);
+        let input = drive_input(1, 0, 0);
+        boat.s = step(&boat.params, &boat.s, input, &boat.sea, 0.05);
+        let ticks = 100;
+        let started = std::time::Instant::now();
+        for _ in 0..ticks * count {
+            boat.s = step(&boat.params, &boat.s, input, &boat.sea, 0.05);
+        }
+        let ms = started.elapsed().as_secs_f64() * 1e3 / f64::from(ticks);
+        println!("{count} × {name} : {ms:.2} ms par tick");
+        assert!(ms < 10.0, "{name} : {ms} ms");
+    }
+}
