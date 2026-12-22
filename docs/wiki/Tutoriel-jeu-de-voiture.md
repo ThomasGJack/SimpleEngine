@@ -25,6 +25,7 @@ Clique sur **Play**, puis sur **Jouer** dans le menu du jeu.
 ## 2. Le retoucher en parlant
 
 - « Ma voiture : une petite sportive jaune, facile à conduire. »
+- « Je veux une conduite réaliste » : pneus, freins et dégâts sont simulés ([Voitures réalistes](Voitures-realistes)).
 - « Le circuit est trop court, et je veux plus de virages. »
 - « Mets la nuit » : les lampadaires s'allument. « Mets un coucher de soleil. » « Fais pleuvoir. »
 - « Les autres sont trop forts. »
