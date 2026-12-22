@@ -355,6 +355,7 @@ pub fn draw(f: &mut Frame<'_, '_>, m: &Model, slides: &Slides) {
         Screen::Braise => braise(f, m),
         Screen::Atelier => atelier(f, m, slides),
         Screen::Hub => hub(f, m),
+        Screen::Projects => super::projects::projects(f, m),
     }
     if m.screen == Screen::Braise && m.show_options {
         options_sheet(f, m);
@@ -1098,7 +1099,7 @@ fn hub(f: &mut Frame<'_, '_>, m: &Model) {
             ok(),
         );
         let info = format!("{} · {}", m.root.display(), human_size(v.size));
-        let info = f.p.ellipsize(&info, Weight::Mono, 12.0, 440.0);
+        let info = f.p.ellipsize(&info, Weight::Mono, 12.0, 390.0);
         f.p.text(
             card.x + 18.0,
             card.y + 46.0,
@@ -1138,6 +1139,14 @@ fn hub(f: &mut Frame<'_, '_>, m: &Model) {
             Kind::Ghost,
             true,
             Action::AskUninstall,
+        );
+        bx -= 6.0 + 96.0;
+        f.button(
+            R::new(bx, by, 96.0, 36.0),
+            "Projets",
+            Kind::Secondary,
+            true,
+            Action::ShowProjects,
         );
     } else {
         f.p.text(

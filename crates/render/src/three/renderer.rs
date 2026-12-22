@@ -496,6 +496,9 @@ pub struct Renderer3d {
     groups: Groups,
     groups_dirty: bool,
     sun_shadows: DepthArray,
+    /// Cascades du soleil dans `sun_shadows`. Avec les ombres par rayons, autant de couches
+    /// suivent : les objets animés seuls, que les rayons ne voient pas.
+    sun_cascades: u32,
     point_shadows: DepthArray,
     sh_view: wgpu::TextureView,
     _sh_texture: wgpu::Texture,
@@ -1432,6 +1435,8 @@ struct GroupInputs<'a> {
     morph_weights: &'a wgpu::Buffer,
     overrides: &'a wgpu::Buffer,
     sun_shadows: &'a DepthArray,
+    /// Cascades du soleil (les couches suivantes ne servent qu'aux ombres par rayons).
+    sun_cascades: u32,
     point_shadows: &'a wgpu::TextureView,
     shadow_sampler: &'a wgpu::Sampler,
     sh: &'a wgpu::TextureView,
@@ -1449,11 +1454,11 @@ fn scene_group_entries<'a>(
     i: &GroupInputs<'a>,
     env: &'a wgpu::TextureView,
 ) -> Vec<wgpu::BindGroupEntry<'a>> {
-    // Liaison 1 : dernière cascade seule (ombre simple des shaders de foule).
+    // Liaison 1 : dernière cascade seule (ombre simple des modèles Maille).
     let last_cascade = i
         .sun_shadows
         .layer_views
-        .last()
+        .get(i.sun_cascades.saturating_sub(1) as usize)
         .unwrap_or(&i.sun_shadows.view);
     let texture = wgpu::BindingResource::TextureView;
     let mut entries = vec![
@@ -2110,6 +2115,7 @@ impl Renderer3d {
                 morph_weights: &morph_weights,
                 overrides: &overrides,
                 sun_shadows: &sun_shadows,
+                sun_cascades: 1,
                 point_shadows: &point_shadows.view,
                 shadow_sampler: &shadow_sampler,
                 sh: &sh_view,
@@ -2253,6 +2259,7 @@ impl Renderer3d {
             groups,
             groups_dirty: false,
             sun_shadows,
+            sun_cascades: 1,
             point_shadows,
             sh_view,
             _sh_texture: sh_texture,
@@ -2330,6 +2337,7 @@ impl Renderer3d {
             morph_weights: &self.morph_weights,
             overrides: &self.overrides,
             sun_shadows: &self.sun_shadows,
+            sun_cascades: self.sun_cascades,
             point_shadows: &self.point_shadows.view,
             shadow_sampler: &self.shadow_sampler,
             sh: &self.sh_view,
@@ -3397,6 +3405,20 @@ impl Renderer3d {
         // Phase 24 : TLAS de la scène pour les ombres ray tracées (et Lueur en RT matériel).
         self.rt_used = false;
         let sun_shadows = plan.uniform.sun_dir[3] > 0.5;
+        // Les rayons ne voient pas les objets animés : leurs cartes d'ombre complètent.
+        if sun_shadows
+            && self.sun_shadows.layers > plan.cascade_count
+            && (crowd_shadows
+                || order.iter().any(|i| {
+                    i.morph_weights.is_some()
+                        || self
+                            .models
+                            .get(i.model.0 as usize)
+                            .is_some_and(|m| m.skeleton.is_some())
+                }))
+        {
+            plan.uniform.sun_dir[3] = 2.0;
+        }
         // Phase 104 : ray tracing complet (réglage `ray_tracing`, préréglages haut / ultra).
         let rts = settings.ray_tracing;
         let rt_shadows = (frame.ray_traced_shadows || rts.wants_shadows()) && sun_shadows;
@@ -3474,10 +3496,16 @@ impl Renderer3d {
                 sun_dir: light.direction,
                 sun_color: light.color * light.intensity.max(0.0),
                 sun_on: light.intensity > 0.0,
-                sky: Vec3::new(
-                    plan.uniform.sky[0],
-                    plan.uniform.sky[1],
-                    plan.uniform.sky[2],
+                // Ciel physique : lumière qu'il apporte vraiment (l'horizon affiché est dix
+                // fois trop clair pour éclairer la scène). 0,883 : moyenne du dégradé de
+                // `lueur_sky`.
+                sky: frame.sky.map_or(
+                    Vec3::new(
+                        plan.uniform.sky[0],
+                        plan.uniform.sky[1],
+                        plan.uniform.sky[2],
+                    ),
+                    |s| s.diffuse_light() / 0.883,
                 ),
                 points: frame
                     .point_lights
@@ -4007,8 +4035,11 @@ impl Renderer3d {
         } else {
             Vec::new()
         };
+        let ray_traced =
+            self.rt.is_some() && (frame.ray_traced_shadows || settings.ray_tracing.wants_shadows());
+        self.sun_cascades = if sun_on { sh.cascades } else { 1 };
         let sun_size = if sun_on {
-            (sh.resolution, sh.cascades)
+            (sh.resolution, sh.cascades * if ray_traced { 2 } else { 1 })
         } else {
             (1, 1)
         };
@@ -5354,13 +5385,32 @@ impl Renderer3d {
         plan: &LightingPlan,
         crowd_shadows: bool,
     ) {
-        let sun =
-            (0..plan.cascade_count).map(|i| (&self.sun_shadows.layer_views[i as usize], i, true));
-        let points = plan
-            .point_passes
-            .iter()
-            .map(|&(layer, slot)| (&self.point_shadows.layer_views[layer as usize], slot, false));
-        for (view, slot, is_sun) in sun.chain(points) {
+        // Couches des objets animés seuls (ombres par rayons).
+        let animated = self
+            .rt
+            .as_ref()
+            .filter(|_| plan.cascade_count > 0 && self.sun_shadows.layers > plan.cascade_count);
+        let sun = (0..self.sun_shadows.layers.min(plan.cascade_count * 2)).filter_map(|layer| {
+            let view = self.sun_shadows.layer_views.get(layer as usize)?;
+            let first = layer < plan.cascade_count;
+            (first || animated.is_some()).then(|| {
+                let slot = if first {
+                    layer
+                } else {
+                    layer - plan.cascade_count
+                };
+                (view, slot, true, first)
+            })
+        });
+        let points = plan.point_passes.iter().map(|&(layer, slot)| {
+            (
+                &self.point_shadows.layer_views[layer as usize],
+                slot,
+                false,
+                true,
+            )
+        });
+        for (view, slot, is_sun, all) in sun.chain(points) {
             if culled.reused.contains_key(&slot) {
                 continue;
             }
@@ -5380,19 +5430,29 @@ impl Renderer3d {
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.groups.shadow, &[slot_offset(slot)]);
-            self.draw_models(
-                &mut pass,
-                culled.shadow(slot),
-                [&self.shadow_pipeline, &self.skinned_shadow_pipeline],
-                false,
-            );
+            let pipelines = [&self.shadow_pipeline, &self.skinned_shadow_pipeline];
+            let groups = culled.shadow(slot);
+            if let (false, Some(rt)) = (all, animated) {
+                let unseen: Vec<DrawGroup> = groups
+                    .iter()
+                    .filter(|g| {
+                        self.models.get(g.model.0 as usize).is_some_and(|m| {
+                            (0..m.meshes.len()).any(|i| !rt.tracer.has_mesh((g.model.0, i)))
+                        })
+                    })
+                    .cloned()
+                    .collect();
+                self.draw_models(&mut pass, &unseen, pipelines, false);
+            } else {
+                self.draw_models(&mut pass, groups, pipelines, false);
+            }
             if is_sun
                 && crowd_shadows
                 && let Some(crowd) = &self.crowd
             {
                 crowd.draw_shadow(&mut pass, (&self.groups.shadow, slot_offset(slot)));
             }
-            if is_sun {
+            if is_sun && all {
                 self.maille
                     .draw_shadow(&mut pass, (&self.groups.shadow, slot_offset(slot)));
             }

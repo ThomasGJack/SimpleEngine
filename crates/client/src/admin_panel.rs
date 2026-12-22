@@ -12,10 +12,10 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use se_net::{NetClient, NoticeKind};
 use se_render::{Camera2d, Sprite};
-use se_ui::{Font, PanelStyle, TextStyle, TextureLoader, Ui, UiRenderer, hex};
+use se_ui::{PanelStyle, TextStyle, TextureLoader, Ui, UiRenderer, hex};
 use winit::keyboard::KeyCode;
 
 /// Durée d'affichage d'un message du serveur.
@@ -138,9 +138,7 @@ impl AdminPanel {
 
     fn rebuild(&mut self, net: &NetClient) -> Result<()> {
         if self.ui.is_none() {
-            let path = self.asset_root.join("fonts/Manrope.ttf");
-            let font = Font::from_file(&path)
-                .with_context(|| format!("police « {} » introuvable", path.display()))?;
+            let font = crate::hud::project_font(&self.asset_root)?;
             self.ui = Some(Ui::new(font));
         }
         let Some(ui) = self.ui.as_mut() else {

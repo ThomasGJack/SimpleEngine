@@ -1,9 +1,10 @@
 //! Phase 58 : auto-complétion Luau (éditeur de code, outil MCP `complete_script`).
 //!
-//! [`API_DOCS`] est la table unique de l'API exposée aux scripts (signature + doc en
-//! français) : l'éditeur, le MCP et la documentation la réutilisent.
+//! Les propositions viennent de la source unique de l'API ([`crate::spec`]).
 
 use serde::Serialize;
+
+use crate::spec::{API_EVENTS, API_TYPES, ApiFunction, module_doc};
 
 /// Nature d'une proposition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -34,528 +35,12 @@ pub struct Completion {
     pub insert: String,
 }
 
-/// Une fonction de l'API : `(module, nom, signature, doc)`.
-pub type ApiDoc = (&'static str, &'static str, &'static str, &'static str);
-
-/// API exposée aux scripts : module, fonction, signature, documentation.
-pub const API_DOCS: &[ApiDoc] = &[
-    (
-        "liquid",
-        "tank",
-        "liquid.tank({id: number?, position: {number}?, size: {number}?, contents: {{liquid: string, liters: number}}?, add: {{liquid: string, liters: number}}?, outlet: {diameter: number?, length: number?, height: number?, open: boolean?, into: number?}?, glass: boolean?}): number",
-        "Crée ou modifie une cuve de vrais liquides et renvoie son identifiant.",
-    ),
-    (
-        "liquid",
-        "surface",
-        "liquid.surface({id: number?, position: {number}?, size: {number}?, depth: number?, liquid: string?, wave_height: number?, flow: {number}?}): number",
-        "Crée ou modifie un lac, une mer ou une rivière de n'importe quel liquide.",
-    ),
-    (
-        "liquid",
-        "state",
-        "liquid.state({id: number?}): table",
-        "Niveaux et débits des cuves, part immergée des objets, au dernier tick.",
-    ),
-    (
-        "liquid",
-        "optics",
-        "liquid.optics({liquid: string, angles: {number}?, meters: {number}?}): table",
-        "Reflet selon l'angle et couleur selon l'épaisseur d'un liquide.",
-    ),
-    (
-        "material",
-        "apply",
-        "material.apply({entity: number, material: string, finish: string?, wet: boolean?}): table",
-        "Donne une matière réelle à une entité : poids, frottement, rebond, son et aspect.",
-    ),
-    (
-        "material",
-        "info",
-        "material.info({material: string}): table",
-        "Fiche d'un matériau : grandeurs avec unité, marge et source, et propriétés inconnues.",
-    ),
-    (
-        "material",
-        "contact",
-        "material.contact({a: string, b: string, surface: string?}): table",
-        "Frottement et rebond entre deux matériaux (surface : dry, wet ou lubricated).",
-    ),
-    (
-        "material",
-        "element",
-        "material.element({element: string}): table",
-        "Fiche d'un élément du tableau périodique, par symbole, nom ou numéro.",
-    ),
-    (
-        "material",
-        "list",
-        "material.list({query: string?, family: string?}): {string}",
-        "Identifiants des matériaux dont le nom contient `query`.",
-    ),
-    (
-        "entity",
-        "get",
-        "entity.get(id: number, composant: string): table?",
-        "Valeur JSON d'un composant, ou nil s'il est absent.",
-    ),
-    (
-        "entity",
-        "set",
-        "entity.set(id: number, composant: string, valeur: table)",
-        "Ajoute ou remplace un composant (passe par une Command).",
-    ),
-    (
-        "entity",
-        "remove",
-        "entity.remove(id: number, composant: string)",
-        "Retire un composant.",
-    ),
-    (
-        "entity",
-        "create",
-        "entity.create(composants: table?): number",
-        "Crée une entité et renvoie son ID.",
-    ),
-    (
-        "entity",
-        "delete",
-        "entity.delete(id: number)",
-        "Supprime une entité et celles qui lui sont attachées.",
-    ),
-    (
-        "entity",
-        "attach",
-        "entity.attach(id: number, parent: number, place: table?)",
-        "Attache une entité à une autre, qu'elle suit alors. `place` : position dans le repère du parent ({translation = {x, y, z}}) ; sans elle, l'entité reste où elle est.",
-    ),
-    (
-        "entity",
-        "detach",
-        "entity.detach(id: number): boolean",
-        "Détache une entité, laissée en place ; faux si elle n'était pas attachée.",
-    ),
-    (
-        "entity",
-        "parent",
-        "entity.parent(id: number): number?",
-        "ID de l'entité suivie, ou nil.",
-    ),
-    (
-        "entity",
-        "children",
-        "entity.children(id: number): {number}",
-        "IDs des entités attachées directement à celle-ci.",
-    ),
-    (
-        "entity",
-        "exists",
-        "entity.exists(id: number): boolean",
-        "Vrai si l'entité existe.",
-    ),
-    (
-        "world",
-        "query",
-        "world.query(composant: string, ...): {number}",
-        "IDs des entités qui ont tous ces composants, triés.",
-    ),
-    (
-        "world",
-        "tick",
-        "world.tick(): number",
-        "Numéro du tick courant.",
-    ),
-    (
-        "input",
-        "key_down",
-        "input.key_down(touche: string): boolean",
-        "Touche physique enfoncée (ex. \"w\", \"space\").",
-    ),
-    (
-        "input",
-        "pressed",
-        "input.pressed(action: string): boolean",
-        "Action de input.toml enfoncée.",
-    ),
-    (
-        "input",
-        "just_pressed",
-        "input.just_pressed(action: string): boolean",
-        "Action enfoncée pendant ce tick.",
-    ),
-    (
-        "input",
-        "just_released",
-        "input.just_released(action: string): boolean",
-        "Action relâchée pendant ce tick.",
-    ),
-    (
-        "input",
-        "value",
-        "input.value(action: string): number",
-        "Valeur analogique d'une action (0 à 1).",
-    ),
-    (
-        "input",
-        "axis",
-        "input.axis(negatif: string, positif: string): number",
-        "Axe de -1 à 1 à partir de deux actions.",
-    ),
-    (
-        "input",
-        "actions",
-        "input.actions(): {string}",
-        "Noms des actions connues.",
-    ),
-    (
-        "audio",
-        "play",
-        "audio.play(bus: string, son: string)",
-        "Joue un son sur un bus (music, effects, ui).",
-    ),
-    (
-        "audio",
-        "music",
-        "audio.music(son: string)",
-        "Lance une musique en boucle.",
-    ),
-    (
-        "audio",
-        "music_state",
-        "audio.music_state(etat: string, maintien: number?)",
-        "Demande un état de musique (ex. \"combat\").",
-    ),
-    (
-        "audio",
-        "release_music_state",
-        "audio.release_music_state(etat: string)",
-        "Relâche un état de musique.",
-    ),
-    (
-        "audio",
-        "stop_music",
-        "audio.stop_music()",
-        "Arrête la musique.",
-    ),
-    (
-        "audio",
-        "set_volume",
-        "audio.set_volume(bus: string, volume: number)",
-        "Volume d'un bus (0 à 1).",
-    ),
-    (
-        "audio",
-        "volume",
-        "audio.volume(bus: string): number",
-        "Volume actuel d'un bus.",
-    ),
-    (
-        "i18n",
-        "t",
-        "i18n.t(cle: string, args: table?): string",
-        "Texte traduit, avec {arguments}.",
-    ),
-    (
-        "i18n",
-        "language",
-        "i18n.language(): string",
-        "Langue courante.",
-    ),
-    (
-        "i18n",
-        "languages",
-        "i18n.languages(): {string}",
-        "Langues chargées.",
-    ),
-    (
-        "i18n",
-        "set_language",
-        "i18n.set_language(langue: string)",
-        "Change de langue.",
-    ),
-    (
-        "log",
-        "info",
-        "log.info(...)",
-        "Message dans la console (fichier + ligne).",
-    ),
-    (
-        "log",
-        "warn",
-        "log.warn(...)",
-        "Avertissement dans la console.",
-    ),
-    ("log", "error", "log.error(...)", "Erreur dans la console."),
-    (
-        "math",
-        "abs",
-        "math.abs(x: number): number",
-        "Valeur absolue.",
-    ),
-    (
-        "math",
-        "floor",
-        "math.floor(x: number): number",
-        "Arrondi inférieur.",
-    ),
-    (
-        "math",
-        "ceil",
-        "math.ceil(x: number): number",
-        "Arrondi supérieur.",
-    ),
-    (
-        "math",
-        "round",
-        "math.round(x: number): number",
-        "Arrondi au plus proche.",
-    ),
-    (
-        "math",
-        "sqrt",
-        "math.sqrt(x: number): number",
-        "Racine carrée.",
-    ),
-    (
-        "math",
-        "sin",
-        "math.sin(x: number): number",
-        "Sinus (radians).",
-    ),
-    (
-        "math",
-        "cos",
-        "math.cos(x: number): number",
-        "Cosinus (radians).",
-    ),
-    (
-        "math",
-        "atan2",
-        "math.atan2(y: number, x: number): number",
-        "Angle du vecteur (y, x).",
-    ),
-    (
-        "math",
-        "min",
-        "math.min(a: number, ...): number",
-        "Minimum.",
-    ),
-    (
-        "math",
-        "max",
-        "math.max(a: number, ...): number",
-        "Maximum.",
-    ),
-    (
-        "math",
-        "clamp",
-        "math.clamp(x: number, min: number, max: number): number",
-        "Borne x entre min et max.",
-    ),
-    (
-        "math",
-        "lerp",
-        "math.lerp(a: number, b: number, t: number): number",
-        "Interpolation linéaire.",
-    ),
-    (
-        "math",
-        "random",
-        "math.random(m: number?, n: number?): number",
-        "Nombre pseudo-aléatoire.",
-    ),
-    (
-        "math",
-        "noise",
-        "math.noise(x: number, y: number?, z: number?): number",
-        "Bruit de Perlin.",
-    ),
-    (
-        "math",
-        "sign",
-        "math.sign(x: number): number",
-        "Signe : -1, 0 ou 1.",
-    ),
-    ("math", "pi", "math.pi: number", "π."),
-    ("math", "huge", "math.huge: number", "Infini."),
-    (
-        "string",
-        "format",
-        "string.format(fmt: string, ...): string",
-        "Mise en forme (%d, %s, %.2f…).",
-    ),
-    (
-        "string",
-        "len",
-        "string.len(s: string): number",
-        "Longueur en octets.",
-    ),
-    (
-        "string",
-        "sub",
-        "string.sub(s: string, i: number, j: number?): string",
-        "Sous-chaîne.",
-    ),
-    (
-        "string",
-        "upper",
-        "string.upper(s: string): string",
-        "Majuscules.",
-    ),
-    (
-        "string",
-        "lower",
-        "string.lower(s: string): string",
-        "Minuscules.",
-    ),
-    (
-        "string",
-        "find",
-        "string.find(s: string, motif: string): number?",
-        "Position d'un motif.",
-    ),
-    (
-        "string",
-        "gsub",
-        "string.gsub(s: string, motif: string, rempl: string): string",
-        "Remplacement.",
-    ),
-    (
-        "string",
-        "split",
-        "string.split(s: string, sep: string?): {string}",
-        "Découpe une chaîne.",
-    ),
-    (
-        "string",
-        "rep",
-        "string.rep(s: string, n: number): string",
-        "Répète une chaîne.",
-    ),
-    (
-        "table",
-        "insert",
-        "table.insert(t: table, valeur: any)",
-        "Ajoute à la fin.",
-    ),
-    (
-        "table",
-        "remove",
-        "table.remove(t: table, i: number?): any",
-        "Retire un élément.",
-    ),
-    (
-        "table",
-        "sort",
-        "table.sort(t: table, cmp: ((a, b) -> boolean)?)",
-        "Trie sur place.",
-    ),
-    (
-        "table",
-        "concat",
-        "table.concat(t: table, sep: string?): string",
-        "Concatène des chaînes.",
-    ),
-    (
-        "table",
-        "find",
-        "table.find(t: table, valeur: any): number?",
-        "Index d'une valeur.",
-    ),
-    ("table", "clear", "table.clear(t: table)", "Vide la table."),
-    (
-        "table",
-        "clone",
-        "table.clone(t: table): table",
-        "Copie superficielle.",
-    ),
-    (
-        "utf8",
-        "char",
-        "utf8.char(...: number): string",
-        "Caractères depuis des codes.",
-    ),
-    (
-        "utf8",
-        "len",
-        "utf8.len(s: string): number?",
-        "Nombre de caractères.",
-    ),
-    (
-        "bit32",
-        "band",
-        "bit32.band(...: number): number",
-        "ET binaire.",
-    ),
-    (
-        "bit32",
-        "bor",
-        "bit32.bor(...: number): number",
-        "OU binaire.",
-    ),
-    (
-        "bit32",
-        "bxor",
-        "bit32.bxor(...: number): number",
-        "OU exclusif.",
-    ),
-    (
-        "bit32",
-        "lshift",
-        "bit32.lshift(x: number, n: number): number",
-        "Décalage à gauche.",
-    ),
-    (
-        "bit32",
-        "rshift",
-        "bit32.rshift(x: number, n: number): number",
-        "Décalage à droite.",
-    ),
-];
-
-/// Fonctions globales de base.
-pub const GLOBAL_FUNCTIONS: &[(&str, &str)] = &[
-    ("print", "print(...) — écrit dans la console"),
-    ("tostring", "tostring(v: any): string"),
-    ("tonumber", "tonumber(v: any): number?"),
-    ("type", "type(v: any): string"),
-    ("typeof", "typeof(v: any): string"),
-    ("pairs", "pairs(t: table)"),
-    ("ipairs", "ipairs(t: {any})"),
-    ("pcall", "pcall(f, ...): (boolean, ...)"),
-    ("error", "error(message: any)"),
-    ("assert", "assert(v: any, message: string?)"),
-    ("select", "select(i: number | \"#\", ...)"),
-    ("setmetatable", "setmetatable(t: table, mt: table?)"),
-    ("getmetatable", "getmetatable(t: table)"),
-];
-
 /// Mots-clés Luau.
 pub const KEYWORDS: &[&str] = &[
     "and", "break", "continue", "do", "else", "elseif", "end", "false", "for", "function", "if",
     "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "type", "until",
     "while", "export",
 ];
-
-/// Modules globaux connus.
-#[must_use]
-pub fn modules() -> Vec<&'static str> {
-    let mut out: Vec<&'static str> = API_DOCS.iter().map(|d| d.0).collect();
-    out.dedup();
-    out
-}
-
-fn module_doc(module: &str) -> &'static str {
-    match module {
-        "entity" => "Entités et composants de l'ECS",
-        "world" => "Requêtes sur le monde",
-        "input" => "Actions du joueur (input.toml)",
-        "audio" => "Sons et musique",
-        "i18n" => "Traductions",
-        "log" => "Console",
-        _ => "Bibliothèque standard Luau",
-    }
-}
 
 /// Décalage (en octets) du curseur `line`/`column` (base 1, colonne en caractères).
 fn offset_of(source: &str, line: u32, column: u32) -> usize {
@@ -625,9 +110,17 @@ pub fn declared_names(source: &str) -> Vec<String> {
 }
 
 /// Propositions pour le curseur `line`/`column` (base 1). `components` : noms du registre,
-/// proposés dans la chaîne d'un `entity.get/set/remove` ou `world.query`.
+/// proposés dans la chaîne d'un `entity.get/set/patch/remove` ou `world.query`. `functions` :
+/// API disponible ([`crate::api_functions`]).
 #[must_use]
-pub fn complete(source: &str, line: u32, column: u32, components: &[String]) -> Vec<Completion> {
+#[allow(clippy::too_many_lines)]
+pub fn complete(
+    source: &str,
+    line: u32,
+    column: u32,
+    components: &[String],
+    functions: &[ApiFunction],
+) -> Vec<Completion> {
     let cursor = offset_of(source, line, column);
     let before = &source[..cursor];
     let line_before = before.rsplit('\n').next().unwrap_or("");
@@ -641,6 +134,7 @@ pub fn complete(source: &str, line: u32, column: u32, components: &[String]) -> 
         let wants_component = [
             "entity.get(",
             "entity.set(",
+            "entity.patch(",
             "entity.remove(",
             "world.query(",
         ]
@@ -685,18 +179,18 @@ pub fn complete(source: &str, line: u32, column: u32, components: &[String]) -> 
         } else {
             module.as_str()
         };
-        return API_DOCS
+        return functions
             .iter()
-            .filter(|d| d.0 == module && d.1.starts_with(prefix))
-            .map(|d| Completion {
-                label: d.1.to_owned(),
-                kind: if d.2.contains('(') {
+            .filter(|f| !module.is_empty() && f.module == module && f.name.starts_with(prefix))
+            .map(|f| Completion {
+                label: f.name.clone(),
+                kind: if f.params.is_some() {
                     CompletionKind::Function
                 } else {
                     CompletionKind::Field
                 },
-                detail: format!("{} — {}", d.2, d.3),
-                insert: d.1.to_owned(),
+                detail: format!("{} — {}", f.signature(), f.doc),
+                insert: f.name.clone(),
             })
             .collect();
     }
@@ -722,14 +216,44 @@ pub fn complete(source: &str, line: u32, column: u32, components: &[String]) -> 
             "déclaré dans ce fichier".to_owned(),
         );
     }
-    for m in modules() {
-        push(m, CompletionKind::Global, module_doc(m).to_owned());
+    for f in functions {
+        if f.module.is_empty() {
+            let detail = format!("{} — {}", f.signature(), f.doc);
+            push(&f.name, CompletionKind::Function, detail);
+        } else {
+            push(
+                &f.module,
+                CompletionKind::Global,
+                module_doc(&f.module).to_owned(),
+            );
+        }
     }
-    for (f, sig) in GLOBAL_FUNCTIONS {
-        push(f, CompletionKind::Function, (*sig).to_owned());
+    // Annotation de type : `local cible: V` propose `Vec3`.
+    if head.trim_end().ends_with(':') {
+        for t in API_TYPES {
+            push(t.name, CompletionKind::Global, t.doc.to_owned());
+        }
     }
     for k in KEYWORDS {
         push(k, CompletionKind::Keyword, "mot-clé".to_owned());
+    }
+    // Événements du moteur : la fonction entière, prête à remplir.
+    let after_function = head.trim_end().ends_with("function");
+    if (after_function || head.trim().is_empty()) && !prefix.is_empty() {
+        for e in API_EVENTS.iter().filter(|e| e.name.starts_with(prefix)) {
+            let signature = e.signature();
+            let header = if after_function {
+                signature.trim_start_matches("function ")
+            } else {
+                &signature
+            };
+            out.push(Completion {
+                label: e.name.to_owned(),
+                kind: CompletionKind::Function,
+                detail: format!("{signature} — {}", e.doc),
+                insert: format!("{header}\n    \nend"),
+            });
+        }
     }
     out
 }
@@ -737,6 +261,11 @@ pub fn complete(source: &str, line: u32, column: u32, components: &[String]) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn complete(source: &str, line: u32, column: u32, components: &[String]) -> Vec<Completion> {
+        let api: Vec<ApiFunction> = crate::base_api().map(ApiFunction::from).collect();
+        super::complete(source, line, column, components, &api)
+    }
 
     fn labels(c: &[Completion]) -> Vec<&str> {
         c.iter().map(|c| c.label.as_str()).collect()
@@ -749,7 +278,7 @@ mod tests {
         assert_eq!(labels(&c), vec!["get"]);
         assert!(c[0].detail.contains("composant"));
         let all = complete("entity.", 1, 8, &[]);
-        assert_eq!(all.len(), 10);
+        assert_eq!(all.len(), 11);
     }
 
     #[test]
@@ -779,6 +308,17 @@ mod tests {
         assert!(labels(&c).contains(&"entity"));
         assert!(labels(&c).contains(&"end"));
         assert!(declared_names(src).contains(&"helper".to_owned()));
+    }
+
+    #[test]
+    fn events_and_types() {
+        let c = complete("on_cl", 1, 6, &[]);
+        assert_eq!(labels(&c), vec!["on_click"]);
+        assert!(c[0].insert.starts_with("function on_click(self: EntityId"));
+        let c = complete("function on_en", 1, 15, &[]);
+        assert!(c[0].insert.starts_with("on_enter(self"));
+        let c = complete("local cible: Ve", 1, 16, &[]);
+        assert_eq!(labels(&c), vec!["Vec2", "Vec3"]);
     }
 
     #[test]

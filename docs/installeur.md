@@ -12,7 +12,7 @@ Design retenu le 2026-12-20 : écrans **B + C + D** (Braise, Atelier, Hub).
 | **Atelier** | Pendant la copie ou un téléchargement | Rendus du moteur en diaporama, pourcentage, temps restant, progression par composant, journal des fichiers vérifiés |
 | **Hub** | Après l'installation, ou en relançant « SimpleEngine Setup » | Mise à jour vers la dernière release, **Lancer**, **Réparer**, **Désinstaller**, canal Stable / Préversion, installer une autre version côte à côte, zip des sources de chaque version |
 
-Captures : `simpleengine-setup --screenshot <braise|options|atelier|hub|confirm|erreur> capture.png`.
+Captures : `simpleengine-setup --screenshot <braise|options|atelier|hub|projets|confirm|erreur> capture.png`.
 
 L'interface est dessinée en **rendu logiciel** (`tiny-skia` + `softbuffer`) : aucun GPU, pilote Vulkan ou DirectX n'est nécessaire pour installer. Polices : Manrope et JetBrains Mono (OFL), embarquées.
 

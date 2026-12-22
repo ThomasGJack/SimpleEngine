@@ -65,6 +65,9 @@ impl Default for Sky {
     }
 }
 
+/// Intensité du soleil au-dessus de l'atmosphère, dans l'échelle des lumières du moteur.
+const SUN_INTENSITY: f32 = 3.4;
+
 impl Sky {
     /// Direction vers le soleil (unitaire).
     #[must_use]
@@ -107,6 +110,9 @@ impl Sky {
             + Vec3::splat(self.cloud_cover * 0.05 * day))
             * gloom
             * (1.0 + self.flash() * 4.0 / gloom);
+        // Au moins la lumière que le ciel apporte vraiment : sans éclairage indirect, les faces
+        // à l'ombre étaient presque noires quand le soleil descend.
+        let ambient = ambient.max(self.diffuse_light());
         let color = transmit / transmit.max_element().max(1e-4);
         DirectionalLight {
             // La nuit, la « lumière » vient du dessus (lune) pour que les ombres restent
@@ -122,13 +128,41 @@ impl Sky {
                 Vec3::new(0.6, 0.7, 1.0)
             },
             intensity: if to_sun.y > -0.02 {
-                3.4 * day * clouds * gloom * transmit.max_element().min(1.0)
+                SUN_INTENSITY * day * clouds * gloom * transmit.max_element().min(1.0)
             } else {
                 0.08
             },
             ambient,
             shadows: self.cloud_cover < 0.8 && day > 0.05,
         }
+    }
+
+    /// Lumière moyenne du ciel reçue par une surface horizontale (éclairement / π), à la même
+    /// échelle que le soleil de [`Self::light`] : par beau temps, le ciel apporte 10 à 20 % de
+    /// la lumière du soleil. Sert à l'éclairage indirect
+    /// (Lueur) ; la luminance affichée du ciel ([`Self::fog_color`]) est, elle, exagérée.
+    #[must_use]
+    pub fn diffuse_light(&self) -> Vec3 {
+        let to_sun = self.to_sun();
+        // Intégrale pondérée par le cosinus : 4 hauteurs × 6 azimuts d'égale importance.
+        let mut sum = Vec3::ZERO;
+        for ring in 0..4 {
+            let sin2 = (ring as f32 + 0.5) / 4.0;
+            let (radius, up) = (sin2.sqrt(), (1.0 - sin2).sqrt());
+            for k in 0..6 {
+                let a = (k as f32 + 0.5 * (ring % 2) as f32) * std::f32::consts::TAU / 6.0;
+                let dir = Vec3::new(radius * a.cos(), up, radius * a.sin());
+                sum += sky_radiance_cpu(dir, to_sun);
+            }
+        }
+        // Le calcul ne suit qu'une diffusion ; les suivantes doublent à peu près la lumière.
+        let sky = sum / 24.0 * (2.0 * SUN_INTENSITY / atmosphere::SUN_POWER);
+        // Un ciel couvert éclaire presque autant, mais sans couleur.
+        let gray = Vec3::splat(sky.dot(Vec3::new(0.3, 0.5, 0.2)));
+        let gloom = if self.lightning { 0.55 } else { 1.0 };
+        sky.lerp(gray * 1.2, self.cloud_cover.clamp(0.0, 1.0))
+            * (gloom * (1.0 - 0.3 * self.precipitation) * (1.0 + self.flash() * 4.0 / gloom))
+            + Vec3::new(0.004, 0.006, 0.012) * self.night()
     }
 
     /// Couleur du brouillard (HDR) : horizon dans la direction opposée au soleil, grisée par
@@ -699,6 +733,23 @@ mod tests {
         };
         assert!(night.night() > 0.99);
         assert!(night.light().intensity < 0.2);
+    }
+
+    #[test]
+    fn the_sky_lights_much_less_than_the_sun() {
+        for y in [1.0f32, 0.6] {
+            let sky = Sky {
+                sun_direction: Vec3::new(1.0 - y, -y, 0.1).normalize(),
+                cloud_cover: 0.0,
+                ..Sky::default()
+            };
+            let light = sky.light();
+            let sun = light.color * light.intensity * sky.to_sun().y;
+            let diffuse = sky.diffuse_light() * std::f32::consts::PI;
+            let ratio = diffuse.y / sun.y;
+            assert!((0.08..0.3).contains(&ratio), "{ratio}");
+            assert!(diffuse.z > diffuse.x, "ciel bleu : {diffuse}");
+        }
     }
 
     #[test]

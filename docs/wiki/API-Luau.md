@@ -1,0 +1,4279 @@
+# API Luau
+
+Toutes les fonctions utilisables dans un script, avec leurs types et un exemple. Cette page est produite par le moteur : chaque exemple est exécuté par les tests.
+
+Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à écrire un script, commencer par [Scripts Luau](Scripts-Luau).
+
+## Modules
+
+- [entity](#entity) : Entités et composants (11)
+- [world](#world) : Requêtes sur le monde (2)
+- [timer](#timer) : Attendre, répéter (4)
+- [message](#message) : Messages entre scripts (4)
+- [zone](#zone) : Qui est dans une zone (2)
+- [physics](#physics) : Rayons, vitesses, poussées (9)
+- [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
+- [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
+- [camera](#camera) : Caméra du jeu (5)
+- [ui](#ui) : Écrans et menus du jeu (6)
+- [nav](#nav) : Déplacement des personnages (7)
+- [net](#net) : Messages entre le serveur et les joueurs (9)
+- [input](#input) : Actions du joueur (input.toml) (7)
+- [audio](#audio) : Sons et musique (7)
+- [i18n](#i18n) : Traductions (4)
+- [anim](#anim) : Animation des personnages (8)
+- [log](#log) : Console (3)
+- [inventory](#inventory) : Inventaires (8)
+- [wallet](#wallet) : Argent (4)
+- [trade](#trade) : Échanges (1)
+- [shop](#shop) : Boutiques (4)
+- [economy](#economy) : Contrôle de l'économie (1)
+- [craft](#craft) : Fabrication (4)
+- [data](#data) : Définitions du jeu (objets, recettes, quêtes…) (10)
+- [events](#events) : Événements de gameplay (2)
+- [quest](#quest) : Quêtes (7)
+- [dialogue](#dialogue) : Dialogues écrits (5)
+- [skill](#skill) : Compétences (3)
+- [job](#job) : Métiers (4)
+- [survival](#survival) : Survie : faim, récolte, culture, combat (12)
+- [estate](#estate) : Logements et propriétés (8)
+- [phone](#phone) : Téléphones (4)
+- [dispatch](#dispatch) : Appels d'urgence (3)
+- [police](#police) : Police (4)
+- [medic](#medic) : Médecins (2)
+- [life](#life) : Simulation de vie (10)
+- [mmo](#mmo) : Classes et combat de groupe (4)
+- [party](#party) : Groupes (4)
+- [dungeon](#dungeon) : Donjons (3)
+- [auction](#auction) : Hôtel des ventes (4)
+- [npc](#npc) : Personnages non joueurs (11)
+- [director](#director) : Directeur d'ambiance (3)
+- [brain](#brain) : Mini IA (2)
+- [living](#living) : Mini vies (3)
+- [talk](#talk) : Dialogues générés (3)
+- [math](#math) : Calculs (44)
+- [string](#string) : Textes (17)
+- [table](#table) : Listes et tables (13)
+- [utf8](#utf8) : Caractères accentués et symboles (6)
+- [bit32](#bit32) : Opérations sur les bits (15)
+- [globales](#globales) : Fonctions globales (20)
+
+## Événements
+
+Écrire une de ces fonctions dans un script suffit : le moteur l'appelle au bon moment. Un script global (de ressource) reçoit les mêmes arguments sans `self`, sauf pour les événements d'une entité (contact, zone, clic, arrivée) où `self` est l'entité concernée.
+
+### on_start
+
+Une fois, quand l'entité reçoit le script.
+
+```lua
+function on_start(self: EntityId)
+    log.info("prêt", self)
+end
+```
+
+### on_tick
+
+À chaque tick (20 fois par seconde) ; dt = secondes écoulées.
+
+```lua
+function on_tick(self: EntityId, dt: number)
+    local t = entity.get(self, "Transform3d")
+    t.rotation[2] += 90 * dt
+    entity.set(self, "Transform3d", t)
+end
+```
+
+### on_contact
+
+Une autre entité commence à toucher celle-ci (colliders).
+
+```lua
+function on_contact(self: EntityId, other: EntityId)
+    log.info("touché par", other)
+end
+```
+
+### on_contact_end
+
+Une autre entité cesse de toucher celle-ci.
+
+```lua
+function on_contact_end(self: EntityId, other: EntityId)
+    log.info("plus de contact avec", other)
+end
+```
+
+### on_enter
+
+Une entité entre dans la Zone de celle-ci.
+
+```lua
+function on_enter(self: EntityId, other: EntityId)
+    log.info(other, "entre")
+end
+```
+
+### on_exit
+
+Une entité sort de la Zone de celle-ci.
+
+```lua
+function on_exit(self: EntityId, other: EntityId)
+    log.info(other, "sort")
+end
+```
+
+### on_click
+
+Clic sur l'entité : bouton "left", "right" ou "middle", et joueur s'il est connu.
+
+```lua
+function on_click(self: EntityId, button: string, by: EntityId?)
+    if button == "left" then
+        log.info("clic")
+    end
+end
+```
+
+### on_player_join
+
+Un joueur arrive sur le serveur.
+
+```lua
+function on_player_join(self: EntityId, player: EntityId, name: string)
+    log.info("bienvenue", name)
+end
+```
+
+### on_player_leave
+
+Un joueur quitte le serveur (son entité n'existe plus).
+
+```lua
+function on_player_leave(self: EntityId, player: EntityId, name: string)
+    log.info("au revoir", name)
+end
+```
+
+### on_arrive
+
+Fin d'un trajet lancé par nav.go_to : true si le but est atteint, false s'il est inaccessible.
+
+```lua
+function on_arrive(self: EntityId, reached: boolean)
+    log.info(if reached then "arrivé" else "pas de chemin")
+end
+```
+
+### on_ui_action
+
+Le joueur a activé un bouton de l'interface qui porte une action.
+
+```lua
+function on_ui_action(self: EntityId, action: string, screen: string)
+    if action == "play" then
+        ui.close()
+    end
+end
+```
+
+### on_ui_change
+
+Le joueur a changé une valeur de l'interface (curseur, choix, interrupteur).
+
+```lua
+function on_ui_change(self: EntityId, key: string, value: UiValue)
+    log.info(key, value)
+end
+```
+
+## Types
+
+| Type | Définition | Sens |
+|---|---|---|
+| `EntityId` | `number` | Numéro d'une entité (entier ≥ 1). |
+| `Vec2` | `{number}` | Point ou vecteur 2D : { x, y }, en mètres. |
+| `Vec3` | `{number}` | Point ou vecteur 3D : { x, y, z }, en mètres, Y vers le haut. |
+| `RayHit` | `{entity: EntityId, distance: number, point: Vec2 \| Vec3, normal: Vec2 \| Vec3}` | Premier objet touché par un rayon : entité, distance, point touché et direction de la surface. |
+| `CameraView` | `{entity: EntityId, position: Vec2 \| Vec3, target: Vec3?, zoom: number, following: EntityId?}` | Caméra du jeu : position, point regardé (3D), zoom (angle de vue en degrés en 3D, hauteur visible en mètres en 2D) et entité suivie. |
+| `UiValue` | `boolean \| number \| string \| {item: string, qty: number}` | Valeur d'un élément d'interface : interrupteur, curseur, texte ou emplacement d'inventaire. |
+| `ItemStack` | `{item: string, count: number}` | Objets d'un même genre |
+| `Vitals` | `{health: number, hunger: number, thirst: number, stamina: number, hunger_rate: number, thirst_rate: number, dead: boolean}` | Besoins vitaux (0 à 100) |
+| `DialogueView` | `{active: boolean, dialogue: string?, node: string?, npc: EntityId?, speaker: string?, text: string?, choices: {{choice: number, text: string, ends: boolean}}?}` | Conversation en cours ; seulement active = false quand elle est finie |
+| `QuestReward` | `{items: {ItemStack}, coins: number, xp: {{skill: string, xp: number}}, flags: {string}}` | Récompense d'une quête |
+| `QuestLog` | `{active: {{quest: string, objectives: {{id: string, kind: string, target: string, progress: number, count: number, description: string}}}}, done: {string}, available: {string}, flags: {string}}` | Journal de quêtes d'un joueur |
+| `NetPlayer` | `{entity: EntityId, name: string}` | Joueur connecté. |
+
+## entity
+
+Entités et composants.
+
+### entity.get
+
+`entity.get(id: EntityId, component: string): any`
+
+Valeur d'un composant, ou nil s'il est absent.
+
+```lua
+local t = entity.get(self, "Transform3d")
+log.info("hauteur", t.translation[2])
+```
+
+### entity.set
+
+`entity.set(id: EntityId, component: string, value: any)`
+
+Ajoute ou remplace un composant.
+
+```lua
+entity.set(self, "Name", "Gardien")
+```
+
+### entity.patch
+
+`entity.patch(id: EntityId, component: string, fields: {[string]: any})`
+
+Change seulement les champs donnés d'un composant.
+
+```lua
+entity.patch(self, "Transform3d", { translation = { 0, 2, 0 } })
+```
+
+### entity.remove
+
+`entity.remove(id: EntityId, component: string)`
+
+Retire un composant.
+
+```lua
+entity.set(self, "Name", "Provisoire")
+entity.remove(self, "Name")
+```
+
+### entity.create
+
+`entity.create(components: {[string]: any}?): EntityId`
+
+Crée une entité et renvoie son numéro.
+
+```lua
+local caisse = entity.create({ Name = "Caisse", Transform3d = { translation = { 2, 0, 0 } } })
+log.info("créée", caisse)
+```
+
+### entity.delete
+
+`entity.delete(id: EntityId)`
+
+Supprime une entité et celles qui lui sont attachées.
+
+```lua
+local caisse = entity.create({ Name = "Caisse" })
+entity.delete(caisse)
+```
+
+### entity.attach
+
+`entity.attach(id: EntityId, parent: EntityId, place: {translation: Vec3?, rotation: Vec3?, scale: Vec3?}?)`
+
+Attache une entité à une autre, qu'elle suit alors. place = position dans le repère du parent ; sans elle, l'entité reste où elle est.
+
+```lua
+local chapeau = entity.create({ Name = "Chapeau", Transform3d = { translation = { 0, 0, 0 } } })
+entity.attach(chapeau, self, { translation = { 0, 1.8, 0 } })
+```
+
+### entity.detach
+
+`entity.detach(id: EntityId): boolean`
+
+Détache une entité, laissée en place ; faux si elle n'était pas attachée.
+
+```lua
+local sac = entity.create({ Name = "Sac", Transform3d = { translation = { 0, 0, 0 } } })
+entity.attach(sac, self)
+if entity.detach(sac) then log.info("sac posé") end
+```
+
+### entity.parent
+
+`entity.parent(id: EntityId): EntityId?`
+
+Entité suivie par celle-ci, ou nil.
+
+```lua
+local sac = entity.create({ Name = "Sac", Transform3d = { translation = { 0, 0, 0 } } })
+entity.attach(sac, self)
+if entity.parent(sac) == self then log.info("sac porté") end
+```
+
+### entity.children
+
+`entity.children(id: EntityId): {EntityId}`
+
+Entités attachées directement à celle-ci.
+
+```lua
+for _, objet in entity.children(self) do
+    log.info("porte", objet)
+end
+```
+
+### entity.exists
+
+`entity.exists(id: EntityId): boolean`
+
+Vrai si l'entité existe.
+
+```lua
+if entity.exists(self) then log.info("présente") end
+```
+
+## world
+
+Requêtes sur le monde.
+
+### world.query
+
+`world.query(...: string): {EntityId}`
+
+Numéros des entités qui ont tous ces composants, triés.
+
+```lua
+for _, id in world.query("Transform3d", "Name") do
+    log.info(entity.get(id, "Name"))
+end
+```
+
+### world.tick
+
+`world.tick(): number`
+
+Numéro du tick courant.
+
+```lua
+log.info("tick", world.tick())
+```
+
+## timer
+
+Attendre, répéter.
+
+### timer.after
+
+`timer.after(seconds: number, callback: string, data: any?): number`
+
+Appelle une fonction du script après une attente ; renvoie le numéro de la minuterie.
+
+```lua
+function on_start(self: EntityId)
+    timer.after(0.5, "sonner", "midi")
+end
+function sonner(self: EntityId, heure: string)
+    log.info("il est", heure)
+end
+```
+
+### timer.every
+
+`timer.every(seconds: number, callback: string, data: any?): number`
+
+Appelle une fonction du script à intervalle régulier.
+
+```lua
+function on_start(self: EntityId)
+    timer.every(0.25, "battre")
+end
+function battre(self: EntityId)
+    log.info("tic")
+end
+```
+
+### timer.cancel
+
+`timer.cancel(timer: number | string): number`
+
+Arrête une minuterie (numéro) ou toutes celles d'une fonction (nom) ; renvoie combien.
+
+```lua
+function on_start(self: EntityId)
+    timer.every(0.25, "battre")
+    timer.cancel("battre")
+end
+function battre(self: EntityId)
+    log.info("tic")
+end
+```
+
+### timer.remaining
+
+`timer.remaining(timer: number | string): number?`
+
+Secondes restantes, ou nil si aucune minuterie ne correspond.
+
+```lua
+function on_start(self: EntityId)
+    local minuterie = timer.after(3, "finir")
+    log.info(timer.remaining(minuterie))
+end
+function finir(self: EntityId) end
+```
+
+## message
+
+Messages entre scripts.
+
+### message.on
+
+`message.on(name: string, callback: string)`
+
+S'abonne : la fonction reçoit (self, donnée, expéditeur) à chaque message.
+
+```lua
+function on_start(self: EntityId)
+    message.on("alarme", "fuir")
+    message.broadcast("alarme", { niveau = 2 })
+end
+function fuir(self: EntityId, data: { niveau: number }, from: EntityId?)
+    log.info("alarme", data.niveau)
+end
+```
+
+### message.off
+
+`message.off(name: string, callback: string?): number`
+
+Se désabonne d'un message ; renvoie le nombre d'abonnements retirés.
+
+```lua
+function on_start(self: EntityId)
+    message.on("alarme", "fuir")
+    message.off("alarme")
+end
+function fuir(self: EntityId) end
+```
+
+### message.send
+
+`message.send(id: EntityId, name: string, data: any?)`
+
+Envoie un message à une entité, reçu au tick suivant.
+
+```lua
+message.send(self, "soigner", 10)
+```
+
+### message.broadcast
+
+`message.broadcast(name: string, data: any?)`
+
+Envoie un message à tous les abonnés, reçu au tick suivant.
+
+```lua
+message.broadcast("nuit")
+```
+
+## zone
+
+Qui est dans une zone.
+
+### zone.inside
+
+`zone.inside(id: EntityId): {EntityId}`
+
+Numéros des entités présentes dans la Zone d'une entité.
+
+```lua
+for _, visiteur in zone.inside(self) do
+    log.info("présent", visiteur)
+end
+```
+
+### zone.count
+
+`zone.count(id: EntityId): number`
+
+Nombre d'entités dans la Zone d'une entité.
+
+```lua
+log.info(zone.count(self), "visiteur(s)")
+```
+
+## physics
+
+Rayons, vitesses, poussées.
+
+### physics.raycast
+
+`physics.raycast(origin: Vec2 | Vec3, direction: Vec2 | Vec3, distance: number?, ignore: EntityId?): RayHit?`
+
+Premier objet touché en partant d'un point dans une direction, ou nil. Deux nombres : monde 2D, trois : monde 3D. ignore = entité à ne pas voir (souvent self).
+
+```lua
+local depart = entity.get(self, "Transform3d").translation
+local touche = physics.raycast(depart, { 0, 0, -1 }, 20, self)
+if touche then
+    log.info("obstacle à", touche.distance, "m")
+end
+```
+
+### physics.overlap
+
+`physics.overlap(center: Vec2 | Vec3, radius: number, ignore: EntityId?): {EntityId}`
+
+Entités (avec collider) qui touchent un cercle ou une sphère, triées.
+
+```lua
+for _, cible in physics.overlap({ 0, 1, 0 }, 5, self) do
+    log.info("dans l'explosion :", cible)
+end
+```
+
+### physics.velocity
+
+`physics.velocity(id: EntityId): Vec2 | Vec3`
+
+Vitesse d'un corps, en mètres par seconde.
+
+```lua
+local v = physics.velocity(self)
+log.info("chute", v[2])
+```
+
+### physics.set_velocity
+
+`physics.set_velocity(id: EntityId, velocity: Vec2 | Vec3)`
+
+Change la vitesse d'un corps (m/s).
+
+```lua
+physics.set_velocity(self, { 3, 0, 0 })
+```
+
+### physics.push
+
+`physics.push(id: EntityId, velocity: Vec2 | Vec3)`
+
+Ajoute une vitesse à un corps (m/s), quelle que soit sa masse : saut, recul.
+
+```lua
+physics.push(self, { 0, 5, 0 })
+```
+
+### physics.impulse
+
+`physics.impulse(id: EntityId, impulse: Vec2 | Vec3)`
+
+Donne un choc à un corps (en N·s) : plus il est lourd, moins il bouge.
+
+```lua
+function on_start(self: EntityId)
+    timer.after(0.1, "frapper")
+end
+function frapper(self: EntityId)
+    physics.impulse(self, { 0, 0, -20 })
+end
+```
+
+### physics.mass
+
+`physics.mass(id: EntityId): number?`
+
+Masse d'un corps en kg ; nil s'il est immobile ou pas encore simulé (il l'est dès le tick suivant).
+
+```lua
+log.info("masse", physics.mass(self), "kg")
+```
+
+### physics.gravity
+
+`physics.gravity(flat: boolean?): Vec2 | Vec3`
+
+Gravité du monde 3D, ou du monde 2D avec true (m/s²).
+
+```lua
+log.info("gravité", physics.gravity()[2])
+```
+
+### physics.set_gravity
+
+`physics.set_gravity(gravity: Vec2 | Vec3)`
+
+Change la gravité : deux nombres pour le monde 2D, trois pour le monde 3D.
+
+```lua
+physics.set_gravity({ 0, -1.62, 0 }) -- comme sur la Lune
+```
+
+## material
+
+Matériaux réels : poids, frottement, son, aspect.
+
+### material.apply
+
+`material.apply(args: {entity: EntityId, material: string, finish: string?, wet: boolean?}): {material: string, finish: string, physics: any, assumptions: {string}}`
+
+Donne une matière réelle à une entité : poids, frottement, rebond, son et aspect.
+
+```lua
+local pose = material.apply({ entity = self, material = "chêne", finish = "raboté" })
+log.info(pose.material, pose.physics.density.value, "kg/m3")
+```
+
+### material.info
+
+`material.info(args: {material: string}): any`
+
+Fiche d'un matériau : grandeurs avec unité, marge et source, et propriétés inconnues.
+
+```lua
+local fiche = material.info({ material = "acier" })
+log.info(fiche.name_fr, fiche.properties.density.value, fiche.properties.density.unit)
+```
+
+### material.contact
+
+`material.contact(args: {a: string, b: string, surface: ("dry" | "wet" | "lubricated")?}): {static_friction: any, kinetic_friction: any, restitution: any}`
+
+Frottement et rebond entre deux matériaux, à sec, mouillés ou lubrifiés.
+
+```lua
+local pneu = material.contact({ a = "caoutchouc", b = "béton", surface = "wet" })
+log.info("adhérence", pneu.static_friction.value)
+```
+
+### material.element
+
+`material.element(args: {element: string}): any`
+
+Fiche d'un élément du tableau périodique, par symbole, nom ou numéro.
+
+```lua
+local fer = material.element({ element = "fer" })
+log.info(fer.symbol, fer.number)
+```
+
+### material.list
+
+`material.list(args: {query: string?, family: string?}): {string}`
+
+Identifiants des matériaux dont le nom contient query, le plus proche d'abord.
+
+```lua
+for _, id in material.list({ query = "chêne" }) do
+    log.info(id)
+end
+```
+
+## liquid
+
+Liquides réels : cuves, lacs, flottaison, reflets.
+
+### liquid.tank
+
+`liquid.tank(args: {id: EntityId?, position: {number}?, size: {number}?, contents: {{liquid: string, liters: number}}?, add: {{liquid: string, liters: number}}?, outlet: {diameter: number?, length: number?, height: number?, open: boolean?, into: EntityId?}?, glass: boolean?}): EntityId`
+
+Crée ou modifie une cuve de vrais liquides, rangés par densité, et renvoie son identifiant.
+
+```lua
+local cuve = liquid.tank({ size = { 1, 1, 1 }, contents = { { liquid = "eau", liters = 200 } } })
+liquid.tank({ id = cuve, add = { { liquid = "huile de tournesol", liters = 50 } } })
+```
+
+### liquid.surface
+
+`liquid.surface(args: {id: EntityId?, position: {number}?, size: {number}?, depth: number?, liquid: string?, wave_height: number?, flow: {number}?}): EntityId`
+
+Crée ou modifie un lac, une mer ou une rivière de n'importe quel liquide.
+
+```lua
+local lac = liquid.surface({ position = { 0, 0, 0 }, size = { 40, 40 }, depth = 5, liquid = "eau" })
+log.info("lac", lac)
+```
+
+### liquid.state
+
+`liquid.state(args: {id: EntityId?}): {tanks: {any}, bodies: {any}, problems: {string}}`
+
+Niveaux et débits des cuves, part immergée des objets, au dernier tick.
+
+```lua
+for _, corps in liquid.state({}).bodies do
+    log.info(corps.id, corps.submerged_percent)
+end
+```
+
+### liquid.optics
+
+`liquid.optics(args: {liquid: string, angles: {number}?, meters: {number}?}): any`
+
+Reflet selon l'angle (degrés) et couleur selon l'épaisseur (mètres) d'un liquide.
+
+```lua
+local eau = liquid.optics({ liquid = "eau", angles = { 0, 80 } })
+log.info("reflet de face", eau.reflectance_by_angle["0"])
+```
+
+## camera
+
+Caméra du jeu.
+
+### camera.get
+
+`camera.get(): CameraView?`
+
+Caméra du jeu, ou nil s'il n'y en a pas encore.
+
+```lua
+camera.place({ 0, 5, 10 }, { 0, 0, 0 })
+local vue = camera.get()
+if vue then log.info("hauteur", vue.position[2]) end
+```
+
+### camera.place
+
+`camera.place(position: Vec2 | Vec3, target: Vec3?): EntityId`
+
+Place la caméra (la crée au besoin) et arrête de suivre. En 3D, target = point regardé ; en 2D, position = centre de l'image.
+
+```lua
+camera.place({ 0, 5, 10 }, { 0, 1, 0 })
+```
+
+### camera.follow
+
+`camera.follow(id: EntityId, options: {offset: (Vec2 | Vec3)?, smooth: number?}?): EntityId`
+
+La caméra suit une entité, en 2D ou en 3D. offset = place par rapport à elle ; smooth = temps de rattrapage en secondes (0 : collée).
+
+```lua
+camera.follow(self, { offset = { 0, 4, 8 }, smooth = 0.2 })
+```
+
+### camera.stop_follow
+
+`camera.stop_follow()`
+
+La caméra reste où elle est.
+
+```lua
+camera.follow(self)
+camera.stop_follow()
+```
+
+### camera.zoom
+
+`camera.zoom(value: number)`
+
+Angle de vue en degrés (3D) ou hauteur visible en mètres (2D) : plus petit = plus proche.
+
+```lua
+camera.place({ 0, 5, 10 }, { 0, 0, 0 })
+camera.zoom(35)
+```
+
+## ui
+
+Écrans et menus du jeu.
+
+### ui.open
+
+`ui.open(screen: string, replace: boolean?)`
+
+Ouvre un écran .seui par-dessus les autres, ou à la place de l'écran courant.
+
+```lua
+ui.open("pause")
+```
+
+### ui.close
+
+`ui.close(): boolean`
+
+Ferme l'écran du dessus ; faux s'il n'y en avait pas.
+
+```lua
+ui.open("pause")
+ui.close()
+```
+
+### ui.current
+
+`ui.current(): string?`
+
+Nom de l'écran du dessus, ou nil.
+
+```lua
+ui.open("pause")
+log.info("écran", ui.current())
+```
+
+### ui.screens
+
+`ui.screens(): {string}`
+
+Noms des écrans du jeu.
+
+```lua
+log.info(table.concat(ui.screens(), ", "))
+```
+
+### ui.get
+
+`ui.get(key: string): UiValue`
+
+Valeur d'un élément de l'écran du dessus, ou dernière valeur choisie par le joueur.
+
+```lua
+ui.open("options.audio")
+log.info("volume", ui.get("options.audio.master"))
+```
+
+### ui.set
+
+`ui.set(key: string, value: UiValue)`
+
+Change la valeur d'un élément de l'écran du dessus.
+
+```lua
+ui.open("options.audio")
+ui.set("options.audio.master", 50)
+```
+
+## nav
+
+Déplacement des personnages.
+
+### nav.build
+
+`nav.build(half_size: number, center: Vec3?)`
+
+Prépare le terrain de marche sur un carré (demi-taille en mètres). Inutile pour un petit monde : nav.go_to le fait tout seul.
+
+```lua
+nav.build(60)
+```
+
+### nav.go_to
+
+`nav.go_to(id: EntityId, target: Vec3, speed: number?)`
+
+Envoie une entité à un endroit en contournant les obstacles (NavObstacle) ; on_arrive est appelé à la fin.
+
+```lua
+function on_start(self: EntityId)
+    nav.go_to(self, { 3, 0, 3 }, 6)
+end
+function on_arrive(self: EntityId, reached: boolean)
+    log.info("arrivé :", reached)
+end
+```
+
+### nav.stop
+
+`nav.stop(id: EntityId)`
+
+Arrête une entité là où elle est.
+
+```lua
+nav.go_to(self, { 5, 0, 5 })
+nav.stop(self)
+```
+
+### nav.state
+
+`nav.state(id: EntityId): "idle" | "moving" | "waiting" | "arrived" | "unreachable"`
+
+Où en est le trajet d'une entité.
+
+```lua
+nav.go_to(self, { 5, 0, 5 })
+log.info("trajet", nav.state(self))
+```
+
+### nav.path
+
+`nav.path(from: Vec3, to: Vec3): {Vec3}?`
+
+Points de passage d'un chemin, ou nil s'il n'y en a pas.
+
+```lua
+local chemin = nav.path({ 0, 0, 0 }, { 8, 0, 4 })
+if chemin then log.info(#chemin, "points") end
+```
+
+### nav.nearest
+
+`nav.nearest(point: Vec3, radius: number?): Vec3?`
+
+Point où l'on peut marcher le plus proche (10 m autour par défaut), ou nil.
+
+```lua
+local p = nav.nearest({ 2, 0, 2 })
+if p then log.info("libre en", p[1], p[3]) end
+```
+
+### nav.random_point
+
+`nav.random_point(center: Vec3, radius: number): Vec3?`
+
+Point au hasard où l'on peut marcher, ou nil s'il n'y en a pas.
+
+```lua
+local p = nav.random_point({ 0, 0, 0 }, 15)
+if p then nav.go_to(self, p) end
+```
+
+## net
+
+Messages entre le serveur et les joueurs.
+
+### net.on
+
+`net.on(name: string, callback: string)`
+
+S'abonne aux messages reçus par le réseau : la fonction reçoit (self, donnée, joueur) ; joueur vaut nil chez le client.
+
+```lua
+function on_start(self: EntityId)
+    net.on("tirer", "tir_recu")
+    net.to_server("tirer", { puissance = 3 })
+end
+function tir_recu(self: EntityId, data: { puissance: number }, player: EntityId?)
+    log.info("tir", data.puissance)
+end
+```
+
+### net.off
+
+`net.off(name: string, callback: string?): number`
+
+Se désabonne d'un message réseau ; renvoie le nombre d'abonnements retirés.
+
+```lua
+function on_start(self: EntityId)
+    net.on("tirer", "tir_recu")
+    net.off("tirer")
+end
+function tir_recu(self: EntityId) end
+```
+
+### net.role
+
+`net.role(): "local" | "server" | "client"`
+
+Où tourne le script : serveur, joueur connecté, ou les deux à la fois en solo.
+
+```lua
+if net.role() ~= "client" then log.info("ici on décide") end
+```
+
+### net.players
+
+`net.players(): {NetPlayer}`
+
+Joueurs connectés (côté serveur).
+
+```lua
+for _, joueur in net.players() do
+    log.info(joueur.name)
+end
+```
+
+### net.send
+
+`net.send(player: EntityId, name: string, data: any?)`
+
+Le serveur envoie un message aux scripts d'un joueur (reçu par net.on).
+
+```lua
+for _, joueur in net.players() do
+    net.send(joueur.entity, "bienvenue", { texte = "Salut " .. joueur.name })
+end
+```
+
+### net.broadcast
+
+`net.broadcast(name: string, data: any?)`
+
+Le serveur envoie un message aux scripts de tous les joueurs.
+
+```lua
+net.broadcast("manche", { numero = 2 })
+```
+
+### net.to_server
+
+`net.to_server(name: string, data: any?)`
+
+Un joueur envoie une demande au serveur, qui la vérifie avant de décider.
+
+```lua
+net.to_server("ouvrir", { coffre = 12 })
+```
+
+### net.id
+
+`net.id(id: EntityId): number?`
+
+Numéro réseau d'une entité, le même chez tous : à mettre dans un message au lieu de son numéro local.
+
+```lua
+local numero = net.id(self)
+if numero then net.broadcast("cible", numero) end
+```
+
+### net.entity
+
+`net.entity(net_id: number): EntityId?`
+
+Entité locale qui porte ce numéro réseau, ou nil.
+
+```lua
+local numero = net.id(self)
+if numero then log.info("c'est", net.entity(numero)) end
+```
+
+## input
+
+Actions du joueur (input.toml).
+
+### input.key_down
+
+`input.key_down(key: string): boolean`
+
+Touche physique enfoncée ("w", "space"…).
+
+```lua
+if input.key_down("space") then log.info("saut") end
+```
+
+### input.pressed
+
+`input.pressed(action: string): boolean`
+
+Action de input.toml enfoncée.
+
+```lua
+local nom = input.actions()[1]
+if input.pressed(nom) then log.info(nom) end
+```
+
+### input.just_pressed
+
+`input.just_pressed(action: string): boolean`
+
+Action enfoncée pendant ce tick.
+
+```lua
+local nom = input.actions()[1]
+if input.just_pressed(nom) then log.info(nom) end
+```
+
+### input.just_released
+
+`input.just_released(action: string): boolean`
+
+Action relâchée pendant ce tick.
+
+```lua
+local nom = input.actions()[1]
+if input.just_released(nom) then log.info(nom) end
+```
+
+### input.value
+
+`input.value(action: string): number`
+
+Valeur analogique d'une action (0 à 1).
+
+```lua
+local nom = input.actions()[1]
+log.info(nom, input.value(nom))
+```
+
+### input.axis
+
+`input.axis(negative: string, positive: string): number`
+
+Axe de -1 à 1 à partir de deux actions.
+
+```lua
+local noms = input.actions()
+log.info("direction", input.axis(noms[1], noms[2]))
+```
+
+### input.actions
+
+`input.actions(): {string}`
+
+Noms des actions connues (input.toml).
+
+```lua
+log.info(table.concat(input.actions(), ", "))
+```
+
+## audio
+
+Sons et musique.
+
+### audio.play
+
+`audio.play(bus: string, sound: string)`
+
+Joue un son sur un bus : "music", "effects" ou "ui".
+
+```lua
+audio.play("effects", "audio/bounce.ogg")
+```
+
+### audio.music
+
+`audio.music(sound: string)`
+
+Lance une musique en boucle.
+
+```lua
+audio.music("audio/theme.ogg")
+```
+
+### audio.music_state
+
+`audio.music_state(state: string, hold: number?)`
+
+Demande un état de musique (ex. "combat"), gardé quelques secondes.
+
+```lua
+audio.music_state("combat", 5)
+```
+
+### audio.release_music_state
+
+`audio.release_music_state(state: string)`
+
+Relâche un état de musique.
+
+```lua
+audio.release_music_state("combat")
+```
+
+### audio.stop_music
+
+`audio.stop_music()`
+
+Arrête la musique.
+
+```lua
+audio.stop_music()
+```
+
+### audio.set_volume
+
+`audio.set_volume(bus: string, volume: number)`
+
+Volume d'un bus (0 à 1).
+
+```lua
+audio.set_volume("music", 0.5)
+```
+
+### audio.volume
+
+`audio.volume(bus: string): number`
+
+Volume actuel d'un bus.
+
+```lua
+log.info("musique", audio.volume("music"))
+```
+
+## i18n
+
+Traductions.
+
+### i18n.t
+
+`i18n.t(key: string, args: {[string]: any}?): string`
+
+Texte traduit, avec ses {arguments}.
+
+```lua
+log.info(i18n.t("score", { points = 3 }))
+```
+
+### i18n.language
+
+`i18n.language(): string`
+
+Langue courante.
+
+```lua
+log.info(i18n.language())
+```
+
+### i18n.languages
+
+`i18n.languages(): {string}`
+
+Langues chargées.
+
+```lua
+log.info(table.concat(i18n.languages(), ", "))
+```
+
+### i18n.set_language
+
+`i18n.set_language(language: string)`
+
+Change de langue.
+
+```lua
+i18n.set_language(i18n.languages()[1])
+```
+
+## anim
+
+Animation des personnages.
+
+### anim.set_param
+
+`anim.set_param(id: EntityId, name: string, value: number | boolean)`
+
+Change un paramètre du graphe d'animation (AnimGraph).
+
+```lua
+entity.set(self, "AnimGraph", { graph = "anim/locomotion.seanimgraph" })
+anim.set_param(self, "speed", 1.5)
+```
+
+### anim.trigger
+
+`anim.trigger(id: EntityId, name: string)`
+
+Déclenche une transition du graphe d'animation.
+
+```lua
+entity.set(self, "AnimGraph", { graph = "anim/locomotion.seanimgraph" })
+anim.trigger(self, "jump")
+```
+
+### anim.play_emote
+
+`anim.play_emote(id: EntityId, clip: string, mask: {string}?)`
+
+Joue une émote ; mask = os racines animés (tout le corps par défaut).
+
+```lua
+anim.play_emote(self, "wave", { "spine" })
+```
+
+### anim.ragdoll
+
+`anim.ragdoll(id: EntityId, impulse: {x: number?, y: number?, z: number?}?)`
+
+Fait tomber le personnage, poussé par une vitesse en m/s.
+
+```lua
+anim.ragdoll(self, { y = 2, z = -3 })
+```
+
+### anim.push
+
+`anim.push(id: EntityId, velocity: {x: number?, y: number?, z: number?}?, bone: string?)`
+
+Pousse le personnage : il titube, se rattrape ou tombe, puis se relève.
+
+```lua
+anim.push(self, { x = 1.5 })
+```
+
+### anim.trip
+
+`anim.trip(id: EntityId, direction: {x: number?, y: number?, z: number?}?)`
+
+Fait un croc-en-jambe dans une direction.
+
+```lua
+anim.trip(self, { z = 2 })
+```
+
+### anim.ragdoll_state
+
+`anim.ragdoll_state(id: EntityId): "standing" | "stumbling" | "falling" | "down" | "getting_up"`
+
+Équilibre du personnage.
+
+```lua
+if anim.ragdoll_state(self) == "down" then log.info("à terre") end
+```
+
+### anim.start_interaction
+
+`anim.start_interaction(a: EntityId, b: EntityId, clip: string?)`
+
+Lance une interaction entre deux personnages (poignée de main par défaut).
+
+```lua
+local ami = entity.create({ Name = "Ami", Transform3d = { translation = { 1, 0, 0 } } })
+anim.start_interaction(self, ami)
+```
+
+## log
+
+Console.
+
+### log.info
+
+`log.info(...: any)`
+
+Message dans la console, avec le nom du script.
+
+```lua
+log.info("vie", 100)
+```
+
+### log.warn
+
+`log.warn(...: any)`
+
+Avertissement dans la console.
+
+```lua
+log.warn("presque plus de munitions")
+```
+
+### log.error
+
+`log.error(...: any)`
+
+Erreur dans la console, sans arrêter le script.
+
+```lua
+log.error("coffre introuvable")
+```
+
+## inventory
+
+Inventaires.
+
+### inventory.open
+
+`inventory.open(args: {entity: EntityId, capacity: number?}): {entity: EntityId, capacity: number}`
+
+Donne (ou redimensionne) l'inventaire d'une entité : `capacity` cases (défaut 20). Arguments : entity = ID de l'entité ; capacity = nombre de cases (1 à 500).
+
+```lua
+inventory.open({ entity = self, capacity = 30 })
+```
+
+### inventory.get
+
+`inventory.get(args: {entity: EntityId}): {entity: EntityId, capacity: number, used: number, weight: number, slots: {ItemStack?}, totals: {[string]: number}}`
+
+Contenu d'un inventaire : cases (null = vide), total par objet, poids. Arguments : entity = ID de l'entité.
+
+```lua
+inventory.open({ entity = self })
+inventory.give({ entity = self, item = "bois", count = 10 })
+local sac = inventory.get({ entity = self })
+log.info("poids", sac.weight)
+```
+
+### inventory.count
+
+`inventory.count(args: {entity: EntityId, item: string}): number`
+
+Quantité d'un objet dans un inventaire. Arguments : entity = ID de l'entité ; item = identifiant de l'objet.
+
+```lua
+inventory.open({ entity = self })
+inventory.give({ entity = self, item = "bois", count = 10 })
+log.info("bois", inventory.count({ entity = self, item = "bois" }))
+```
+
+### inventory.has
+
+`inventory.has(args: {entity: EntityId, items: {any}}): boolean`
+
+Vrai si l'inventaire contient tous les objets listés. Arguments : entity = ID de l'entité ; items = [{item, count}].
+
+```lua
+inventory.open({ entity = self })
+inventory.give({ entity = self, item = "bois", count = 10 })
+if inventory.has({ entity = self, items = { { item = "bois", count = 5 } } }) then
+    log.info("assez de bois")
+end
+```
+
+### inventory.give
+
+`inventory.give(args: {entity: EntityId, item: string, count: number?}): {entity: EntityId, given: {ItemStack}}`
+
+Fait apparaître des objets dans un inventaire (récompense, butin, admin). Refusé s'il manque de la place. Noté au grand livre de l'économie. Arguments : entity = ID de l'entité ; item = identifiant de l'objet ; count = quantité (défaut 1).
+
+```lua
+inventory.open({ entity = self })
+inventory.give({ entity = self, item = "pomme", count = 3 })
+```
+
+### inventory.take
+
+`inventory.take(args: {entity: EntityId, item: string, count: number?}): {entity: EntityId, taken: {ItemStack}}`
+
+Détruit des objets d'un inventaire (consommation, quête). Refusé s'il n'y en a pas assez. Arguments : entity = ID de l'entité ; item = identifiant de l'objet ; count = quantité (défaut 1).
+
+```lua
+inventory.open({ entity = self })
+inventory.give({ entity = self, item = "bois", count = 10 })
+inventory.take({ entity = self, item = "bois", count = 4 })
+```
+
+### inventory.transfer
+
+`inventory.transfer(args: {from: EntityId, to: EntityId, item: string, count: number?}): {from: EntityId, to: EntityId, moved: {ItemStack}}`
+
+Déplace des objets d'un inventaire à un autre (coffre, don), tout ou rien. Arguments : from = ID de l'entité qui donne ; to = ID de l'entité qui reçoit ; item = identifiant de l'objet ; count = quantité (défaut 1).
+
+```lua
+inventory.open({ entity = self })
+inventory.give({ entity = self, item = "bois", count = 10 })
+local coffre = entity.create({ Name = "Coffre" })
+inventory.open({ entity = coffre, capacity = 40 })
+inventory.transfer({ from = self, to = coffre, item = "bois", count = 10 })
+```
+
+### inventory.move
+
+`inventory.move(args: {entity: EntityId, from_slot: number, to_slot: number}): {entity: EntityId, from_slot: number, to_slot: number}`
+
+Déplace une pile d'une case à une autre (échange, ou fusion si même objet). Cases numérotées à partir de 0. Arguments : entity = ID de l'entité ; from_slot = case de départ ; to_slot = case d'arrivée.
+
+```lua
+inventory.open({ entity = self })
+inventory.give({ entity = self, item = "bois", count = 10 })
+inventory.move({ entity = self, from_slot = 0, to_slot = 5 })
+```
+
+## wallet
+
+Argent.
+
+### wallet.get
+
+`wallet.get(args: {entity: EntityId}): number`
+
+Pièces d'une entité. Arguments : entity = ID de l'entité.
+
+```lua
+wallet.grant({ entity = self, coins = 200 })
+log.info("pièces", wallet.get({ entity = self }))
+```
+
+### wallet.grant
+
+`wallet.grant(args: {entity: EntityId, coins: number}): {entity: EntityId, coins: number}`
+
+Crée des pièces pour une entité (récompense, salaire ; porte-monnaie ajouté si absent). Noté au grand livre. Arguments : entity = ID de l'entité ; coins = montant > 0.
+
+```lua
+wallet.grant({ entity = self, coins = 25 })
+```
+
+### wallet.burn
+
+`wallet.burn(args: {entity: EntityId, coins: number}): {entity: EntityId, coins: number}`
+
+Détruit des pièces (taxe, amende, frais). Arguments : entity = ID de l'entité ; coins = montant > 0.
+
+```lua
+wallet.grant({ entity = self, coins = 200 })
+wallet.burn({ entity = self, coins = 5 })
+```
+
+### wallet.pay
+
+`wallet.pay(args: {from: EntityId, to: EntityId, coins: number}): {from: EntityId, to: EntityId, coins: number}`
+
+Paiement d'une entité à une autre, refusé si le solde est insuffisant. Arguments : from = ID du payeur ; to = ID du bénéficiaire ; coins = montant > 0.
+
+```lua
+wallet.grant({ entity = self, coins = 200 })
+local ami = entity.create({ Name = "Ami", Wallet = { coins = 0 } })
+wallet.pay({ from = self, to = ami, coins = 30 })
+```
+
+## trade
+
+Échanges.
+
+### trade.exchange
+
+`trade.exchange(args: {a: EntityId, b: EntityId, a_items: {any}?, a_coins: number?, b_items: {any}?, b_coins: number?}): {ok: boolean}`
+
+Échange atomique entre deux entités : a donne a_items + a_coins, b donne b_items + b_coins. Tout ou rien : jamais de duplication ni de perte. Arguments : a = ID de la première entité ; b = ID de la seconde entité ; a_items = objets donnés par a, [{item, count}] ; a_coins = pièces données par a ; b_items = objets donnés par b ; b_coins = pièces données par b.
+
+```lua
+wallet.grant({ entity = self, coins = 200 })
+local ami = entity.create({ Name = "Ami", Wallet = { coins = 0 } })
+inventory.open({ entity = self })
+inventory.open({ entity = ami })
+inventory.give({ entity = ami, item = "pomme", count = 3 })
+trade.exchange({ a = self, b = ami, a_coins = 6, b_items = { { item = "pomme", count = 3 } } })
+```
+
+## shop
+
+Boutiques.
+
+### shop.open
+
+`shop.open(args: {entity: EntityId, template: string?, entries: {any}?, coins: number?, buy_ratio: number?}): {entity: EntityId, entries: number, coins: number}`
+
+Ouvre une boutique tenue par une entité, depuis un modèle des données (`template`) ou une liste d'articles (`entries` : [{item, stock, price, target}]). Prix dynamiques : rare = cher. Arguments : entity = ID du marchand ; template = modèle de boutique (data_shops) ; entries = articles ; coins = caisse de départ ; buy_ratio = part du prix payée au rachat (0 à 1, défaut 0,6).
+
+```lua
+shop.open({ entity = self, template = "bazar" })
+```
+
+### shop.get
+
+`shop.get(args: {shop: EntityId}): {coins: number, entries: {{item: string, stock: number, buy_price: number, sell_price: number}}}`
+
+Articles d'une boutique avec stock, prix d'achat et de revente actuels, et caisse. Arguments : shop = ID du marchand.
+
+```lua
+shop.open({ entity = self, template = "bazar" })
+for _, article in shop.get({ shop = self }).entries do
+    log.info(article.item, article.buy_price)
+end
+```
+
+### shop.buy
+
+`shop.buy(args: {buyer: EntityId, shop: EntityId, item: string, count: number?}): {item: string, count: number, cost: number}`
+
+Achat à une boutique : pièces de l'acheteur → caisse, objets → inventaire de l'acheteur. Arguments : buyer = ID de l'acheteur ; shop = ID du marchand ; item = objet ; count = quantité (défaut 1).
+
+```lua
+inventory.open({ entity = self })
+wallet.grant({ entity = self, coins = 200 })
+local marchand = entity.create({ Name = "Marchand" })
+shop.open({ entity = marchand, template = "bazar" })
+local achat = shop.buy({ buyer = self, shop = marchand, item = "pain", count = 2 })
+log.info("payé", achat.cost)
+```
+
+### shop.sell
+
+`shop.sell(args: {seller: EntityId, shop: EntityId, item: string, count: number?}): {item: string, count: number, gain: number}`
+
+Revente à une boutique (au prix de rachat). Arguments : seller = ID du vendeur ; shop = ID du marchand ; item = objet ; count = quantité (défaut 1).
+
+```lua
+inventory.open({ entity = self })
+wallet.grant({ entity = self, coins = 200 })
+local marchand = entity.create({ Name = "Marchand" })
+shop.open({ entity = marchand, template = "bazar" })
+inventory.give({ entity = self, item = "bois", count = 5 })
+local vente = shop.sell({ seller = self, shop = marchand, item = "bois", count = 5 })
+log.info("reçu", vente.gain)
+```
+
+## economy
+
+Contrôle de l'économie.
+
+### economy.audit
+
+`economy.audit(args: {[string]: any}?): {items_held: {[string]: number}, coins_held: number, item_mismatches: {[string]: number}, coin_mismatch: number, trades: number}`
+
+Vérifie qu'aucun objet ni aucune pièce n'a été dupliqué ou perdu : compare ce qui existe (inventaires, boutiques, porte-monnaie…) au grand livre (créé − détruit).
+
+```lua
+local bilan = economy.audit({})
+if bilan.coin_mismatch ~= 0 then log.warn("pièces perdues ou dupliquées") end
+```
+
+## craft
+
+Fabrication.
+
+### craft.recipes
+
+`craft.recipes(args: {entity: EntityId?}?): {{id: string, inputs: {ItemStack}, outputs: {ItemStack}, duration: number, station: string?, skill: {skill: string, level: number}?, xp: number?, craftable: number?}}`
+
+Recettes connues (ingrédients, produits, durée, poste) ; avec `entity`, ajoute `craftable` = combien de fois son inventaire permet de la fabriquer. Arguments : entity = ID de l'artisan.
+
+```lua
+inventory.open({ entity = self })
+inventory.give({ entity = self, item = "bois", count = 3 })
+for _, recette in craft.recipes({ entity = self }) do
+    log.info(recette.id, "possible", recette.craftable, "fois")
+end
+```
+
+### craft.start
+
+`craft.start(args: {entity: EntityId, recipe: string, times: number?, station: EntityId?}): {recipe: string, times: number, done: boolean, outputs: {ItemStack}?, seconds: number?, queue: number?}`
+
+Fabrique une recette `times` fois : ingrédients consommés tout de suite, produits livrés tout de suite (durée 0) ou au fil du temps (file d'attente). Une recette à poste demande `station` (ID d'une entité CraftingStation à 3 m au plus). Arguments : entity = ID de l'artisan ; recipe = identifiant de la recette ; times = nombre d'exemplaires (défaut 1) ; station = ID du poste de travail.
+
+```lua
+inventory.open({ entity = self })
+inventory.give({ entity = self, item = "bois", count = 2 })
+craft.start({ entity = self, recipe = "planches", times = 2 })
+```
+
+### craft.queue
+
+`craft.queue(args: {entity: EntityId}): {{recipe: string, remaining: number, times: number}}`
+
+Fabrications en cours d'une entité. Arguments : entity = ID de l'artisan.
+
+```lua
+inventory.open({ entity = self })
+inventory.give({ entity = self, item = "bois", count = 1 })
+craft.start({ entity = self, recipe = "planches" })
+log.info("en cours", #craft.queue({ entity = self }))
+```
+
+### craft.cancel
+
+`craft.cancel(args: {entity: EntityId}): {cancelled: number, refunded: {ItemStack}}`
+
+Annule toutes les fabrications en cours et rend les ingrédients. Arguments : entity = ID de l'artisan.
+
+```lua
+inventory.open({ entity = self })
+local r = craft.cancel({ entity = self })
+log.info("annulées", r.cancelled)
+```
+
+## data
+
+Définitions du jeu (objets, recettes, quêtes…).
+
+### data.load
+
+`data.load(args: {path: string}): {path: string, items: number, recipes: number, shops: number}`
+
+Charge (ou recharge) un fichier de définitions JSON relatif au dossier des ressources, ex. inventaire/data/objets.json. Sections : version, items, recipes, shops…. Arguments : path = fichier .json.
+
+```lua
+data.load({ path = "inventaire/data/objets.json" })
+```
+
+### data.sources
+
+`data.sources(args: {[string]: any}?): {root: string, files: {string}}`
+
+Fichiers de définitions chargés.
+
+```lua
+for _, fichier in data.sources({}).files do log.info(fichier) end
+```
+
+### data.items
+
+`data.items(args: {tag: string?}?): {{id: string, name: string, description: string?, max_stack: number, value: number, weight: number, tags: {string}?}}`
+
+Objets définis (id, nom, pile max, valeur, poids, étiquettes) ; filtre `tag` facultatif. Arguments : tag = étiquette.
+
+```lua
+for _, objet in data.items({ tag = "outil" }) do
+    log.info(objet.name, objet.value)
+end
+```
+
+### data.shops
+
+`data.shops(args: {[string]: any}?): {{id: string, coins: number, entries: {{item: string, stock: number, price: number, target: number}}}}`
+
+Modèles de boutiques définis.
+
+```lua
+for _, boutique in data.shops({}) do log.info(boutique.id) end
+```
+
+### data.define_item
+
+`data.define_item(args: {file: string, item: {[string]: any}}): {file: string, defined: string}`
+
+Crée ou remplace un objet dans un fichier de définitions (créé s'il manque) ; actif tout de suite. Ex. item = {"id": "pomme", "name": "Pomme", "max_stack": 20, "value": 3, "tags": ["nourriture"]}. Arguments : file = fichier .json relatif aux ressources ; item = définition de l'objet.
+
+```lua
+data.define_item({ file = "mon-jeu/data/objets.json", item = { id = "cristal", name = "Cristal", value = 40 } })
+```
+
+### data.define_recipe
+
+`data.define_recipe(args: {file: string, recipe: {[string]: any}}): {file: string, defined: string}`
+
+Crée ou remplace une recette. Ex. recipe = {"id": "planches", "inputs": [{"item": "bois", "count": 1}], "outputs": [{"item": "planche", "count": 4}], "duration": 2, "station": "etabli"}. Arguments : file = fichier .json relatif aux ressources ; recipe = définition de la recette.
+
+```lua
+data.define_recipe({ file = "mon-jeu/data/objets.json", recipe = {
+    id = "charbon", inputs = { { item = "bois", count = 2 } }, outputs = { { item = "pierre", count = 1 } },
+} })
+```
+
+### data.define_quest
+
+`data.define_quest(args: {file: string, quest: {[string]: any}}): {file: string, defined: string}`
+
+Crée ou remplace une quête. Objectifs : kind = collect (objet), craft (recette), kill (genre d'ennemi, évènement killed {killer, kind}), talk (« dialogue/nœud »), event (genre d'évènement), flag. Embranchement : `excludes` = quêtes incompatibles. Ex. {"id": "loups", "requires": ["arrivee"], "objectives": [{"id": "tuer", "kind": "kill", "target": "loup", "count": 3}], "rewards": {"coins": 20, "xp": [{"skill": "chasse", "xp": 50}]}}. Arguments : file = fichier .json relatif aux ressources ; quest = définition de la quête.
+
+```lua
+data.define_quest({ file = "mon-jeu/data/quetes.json", quest = {
+    id = "corvee", name = "Corvée de bois",
+    objectives = { { id = "bois", kind = "collect", target = "bois", count = 3 } }, rewards = { coins = 10 },
+} })
+```
+
+### data.define_dialogue
+
+`data.define_dialogue(args: {file: string, dialogue: {[string]: any}}): {file: string, defined: string}`
+
+Crée ou remplace un dialogue : {id, start, nodes: [{id, speaker, text, actions, choices: [{text, next, conditions, actions}]}]}. Conditions : quest_done, not_quest_done, quest_active, quest_available, has_item {item, count}, skill {skill, level}, flag, not_flag. Actions : start_quest, turn_in, set_flag, give_item {item, count}, take_item, give_coins, join_job. Arguments : file = fichier .json relatif aux ressources ; dialogue = définition du dialogue.
+
+```lua
+data.define_dialogue({ file = "mon-jeu/data/quetes.json", dialogue = {
+    id = "garde", start = "salut", nodes = { { id = "salut", speaker = "Garde", text = "Halte !" } },
+} })
+```
+
+### data.define_skill
+
+`data.define_skill(args: {file: string, skill: {[string]: any}}): {file: string, defined: string}`
+
+Crée ou remplace une compétence {id, name, max_level, xp_base}. Arguments : file = fichier .json relatif aux ressources ; skill = définition de la compétence.
+
+```lua
+data.define_skill({ file = "mon-jeu/data/metiers.json", skill = { id = "peche", name = "Pêche", xp_base = 50 } })
+```
+
+### data.define_job
+
+`data.define_job(args: {file: string, job: {[string]: any}}): {file: string, defined: string}`
+
+Crée ou remplace un métier {id, name, skill, min_level, salary, pay_every (s), xp_per_pay}. Arguments : file = fichier .json relatif aux ressources ; job = définition du métier.
+
+```lua
+data.define_job({ file = "mon-jeu/data/metiers.json", job = { id = "pecheur", name = "Pêcheur", salary = 6, pay_every = 60 } })
+```
+
+## events
+
+Événements de gameplay.
+
+### events.emit
+
+`events.emit(args: {kind: string, data: {[string]: any}?}): {emitted: string}`
+
+Publie un évènement de gameplay (ex. kind = "killed", data = {killer = id, kind = "loup"}) : les quêtes et l'IA le voient. Arguments : kind = genre ; data = détails.
+
+```lua
+events.emit({ kind = "killed", data = { killer = self, kind = "loup" } })
+```
+
+### events.since
+
+`events.since(args: {since: number?, kind: string?, limit: number?}?): {last: number, events: {{seq: number, tick: number, kind: string, data: any}}}`
+
+Évènements de gameplay (objet fabriqué, échange, achat…) de numéro > `since`. Renvoie `last` à repasser au prochain appel. Arguments : since = dernier numéro déjà lu ; kind = genre d'évènement ; limit = nombre maximal (défaut 100).
+
+```lua
+events.emit({ kind = "coffre_ouvert" })
+local suite = events.since({ since = 0, kind = "coffre_ouvert" })
+log.info(#suite.events, "évènement(s), dernier numéro", suite.last)
+```
+
+## quest
+
+Quêtes.
+
+### quest.list
+
+`quest.list(args: {[string]: any}?): {{id: string, name: string, description: string?, requires: {string}?, excludes: {string}?, skill: {skill: string, level: number}?, objectives: {{id: string, kind: string, target: string, count: number, consume: boolean, description: string?}}, rewards: QuestReward, turn_in: boolean}}`
+
+Quêtes définies (objectifs, prérequis, embranchements, récompenses).
+
+```lua
+for _, quete in quest.list({}) do log.info(quete.name) end
+```
+
+### quest.status
+
+`quest.status(args: {entity: EntityId}): QuestLog`
+
+Journal d'une entité : quêtes en cours avec progression par objectif, terminées, disponibles, drapeaux. Arguments : entity = ID du joueur.
+
+```lua
+inventory.open({ entity = self })
+quest.accept({ entity = self, quest = "premiers_pas" })
+for _, quete in quest.status({ entity = self }).active do
+    log.info(quete.quest)
+end
+```
+
+### quest.accept
+
+`quest.accept(args: {entity: EntityId, quest: string}): QuestLog`
+
+Accepte une quête disponible (prérequis terminés, aucun embranchement exclu choisi, niveau suffisant). Arguments : entity = ID du joueur ; quest = quête.
+
+```lua
+quest.accept({ entity = self, quest = "premiers_pas" })
+```
+
+### quest.abandon
+
+`quest.abandon(args: {entity: EntityId, quest: string}): {abandoned: string}`
+
+Abandonne une quête en cours. Arguments : entity = ID du joueur ; quest = quête.
+
+```lua
+inventory.open({ entity = self })
+quest.accept({ entity = self, quest = "premiers_pas" })
+quest.abandon({ entity = self, quest = "premiers_pas" })
+```
+
+### quest.turn_in
+
+`quest.turn_in(args: {entity: EntityId, quest: string}): {quest: string, rewards: QuestReward}`
+
+Rend une quête dont les objectifs sont atteints (quêtes `turn_in`) : objets consommés, récompenses données. Arguments : entity = ID du joueur ; quest = quête.
+
+```lua
+function on_start(self: EntityId)
+    inventory.open({ entity = self })
+    quest.accept({ entity = self, quest = "premiers_pas" })
+    inventory.give({ entity = self, item = "bois", count = 5 })
+    timer.after(0.5, "rendre")
+end
+function rendre(self: EntityId)
+    quest.turn_in({ entity = self, quest = "premiers_pas" })
+end
+```
+
+### quest.progress
+
+`quest.progress(args: {entity: EntityId, quest: string, objective: string, amount: number?}): QuestLog`
+
+Fait avancer un objectif à la main (scripts : zone atteinte, énigme résolue…). Arguments : entity = ID du joueur ; quest = quête ; objective = objectif ; amount = quantité (défaut 1).
+
+```lua
+inventory.open({ entity = self })
+quest.accept({ entity = self, quest = "premiers_pas" })
+quest.progress({ entity = self, quest = "premiers_pas", objective = "bois", amount = 2 })
+```
+
+### quest.set_flag
+
+`quest.set_flag(args: {entity: EntityId, flag: string}): {flag: string}`
+
+Pose un drapeau sur le joueur (objectifs `flag`, conditions de dialogue). Arguments : entity = ID du joueur ; flag = drapeau.
+
+```lua
+quest.set_flag({ entity = self, flag = "pont_repare" })
+```
+
+## dialogue
+
+Dialogues écrits.
+
+### dialogue.list
+
+`dialogue.list(args: {[string]: any}?): {{id: string, start: string, nodes: {{id: string, speaker: string?, text: string, actions: {any}?, choices: {{text: string, next: string?, conditions: {any}?, actions: {any}?}}?}}}}`
+
+Dialogues définis (nœuds, choix, conditions, actions).
+
+```lua
+for _, dialogue in dialogue.list({}) do log.info(dialogue.id) end
+```
+
+### dialogue.start
+
+`dialogue.start(args: {entity: EntityId, dialogue: string, npc: EntityId?}): DialogueView`
+
+Commence un dialogue pour un joueur (actions du premier nœud jouées) ; renvoie le texte et les choix proposés. Arguments : entity = ID du joueur ; dialogue = dialogue ; npc = ID du PNJ interlocuteur.
+
+```lua
+local vue = dialogue.start({ entity = self, dialogue = "ancien" })
+log.info(vue.speaker, vue.text)
+```
+
+### dialogue.view
+
+`dialogue.view(args: {entity: EntityId}): DialogueView`
+
+Nœud courant du joueur : orateur, texte, choix proposés (numéro `choice`, conditions déjà filtrées). Arguments : entity = ID du joueur.
+
+```lua
+dialogue.start({ entity = self, dialogue = "ancien" })
+for _, choix in dialogue.view({ entity = self }).choices do
+    log.info(choix.choice, choix.text)
+end
+```
+
+### dialogue.choose
+
+`dialogue.choose(args: {entity: EntityId, choice: number}): DialogueView`
+
+Prend un choix proposé (numéro `choice` de dialogue.view) : ses actions sont jouées (quête lancée, objet donné…), puis nœud suivant ou fin. Arguments : entity = ID du joueur ; choice = numéro du choix.
+
+```lua
+local vue = dialogue.start({ entity = self, dialogue = "ancien" })
+dialogue.choose({ entity = self, choice = vue.choices[1].choice })
+```
+
+### dialogue.stop
+
+`dialogue.stop(args: {entity: EntityId}): DialogueView`
+
+Interrompt la conversation en cours. Arguments : entity = ID du joueur.
+
+```lua
+dialogue.start({ entity = self, dialogue = "ancien" })
+dialogue.stop({ entity = self })
+```
+
+## skill
+
+Compétences.
+
+### skill.list
+
+`skill.list(args: {[string]: any}?): {{id: string, name: string, max_level: number, xp_base: number}}`
+
+Compétences définies (niveau max, coût en expérience).
+
+```lua
+for _, competence in skill.list({}) do log.info(competence.name) end
+```
+
+### skill.get
+
+`skill.get(args: {entity: EntityId}): {[string]: {xp: number, level: number}}`
+
+Niveaux et expérience d'une entité, par compétence. Arguments : entity = ID de l'entité.
+
+```lua
+skill.add_xp({ entity = self, skill = "recolte", xp = 150 })
+log.info("récolte", skill.get({ entity = self }).recolte.level)
+```
+
+### skill.add_xp
+
+`skill.add_xp(args: {entity: EntityId, skill: string, xp: number}): {skill: string, level: number}`
+
+Donne de l'expérience dans une compétence ; renvoie le niveau (évènement skill_level_up au passage de niveau). Arguments : entity = ID de l'entité ; skill = compétence ; xp = points d'expérience.
+
+```lua
+local r = skill.add_xp({ entity = self, skill = "recolte", xp = 150 })
+log.info("niveau", r.level)
+```
+
+## job
+
+Métiers.
+
+### job.list
+
+`job.list(args: {[string]: any}?): {{id: string, name: string, skill: string?, min_level: number, salary: number, pay_every: number, xp_per_pay: number}}`
+
+Métiers définis (salaire, fréquence de paie, compétence, niveau minimal).
+
+```lua
+for _, metier in job.list({}) do log.info(metier.name, metier.salary) end
+```
+
+### job.join
+
+`job.join(args: {entity: EntityId, job: string}): {entity: EntityId, job: string}`
+
+Embauche une entité dans un métier (remplace l'ancien) ; salaire versé automatiquement. Arguments : entity = ID de l'entité ; job = métier.
+
+```lua
+job.join({ entity = self, job = "bucheron" })
+```
+
+### job.leave
+
+`job.leave(args: {entity: EntityId}): {entity: EntityId, left: string}`
+
+Quitte le métier actuel. Arguments : entity = ID de l'entité.
+
+```lua
+job.join({ entity = self, job = "bucheron" })
+job.leave({ entity = self })
+```
+
+### job.get
+
+`job.get(args: {entity: EntityId}): {job: string, next_pay: number, paychecks: number}?`
+
+Métier actuel d'une entité (null si aucun), paies reçues. Arguments : entity = ID de l'entité.
+
+```lua
+job.join({ entity = self, job = "bucheron" })
+local metier = job.get({ entity = self })
+if metier then log.info(metier.job) end
+```
+
+## survival
+
+Survie : faim, récolte, culture, combat.
+
+### survival.spawn_player
+
+`survival.spawn_player(args: {entity: EntityId}): {entity: EntityId}`
+
+Donne des besoins vitaux (santé, faim, soif, endurance à 100) et un inventaire à une entité. Arguments : entity = ID du joueur.
+
+```lua
+survival.spawn_player({ entity = self })
+```
+
+### survival.status
+
+`survival.status(args: {entity: EntityId}): Vitals`
+
+Besoins vitaux d'une entité (0 à 100) et si elle est morte. Arguments : entity = ID de l'entité.
+
+```lua
+survival.spawn_player({ entity = self })
+local etat = survival.status({ entity = self })
+log.info("soif", etat.thirst)
+```
+
+### survival.time
+
+`survival.time(args: {[string]: any}?): {day: number, hour: number, night: boolean, day_length: number}`
+
+Jour, heure (0 à 24), nuit ou non, durée d'un jour.
+
+```lua
+local temps = survival.time({})
+log.info("jour", temps.day, "heure", temps.hour)
+```
+
+### survival.set_time
+
+`survival.set_time(args: {hour: number?, day_length: number?}?): {day: number, hour: number}`
+
+Règle l'heure (`hour`, 0 à 24) et/ou la durée d'un jour en secondes (`day_length`). Arguments : hour = heure ; day_length = durée d'un jour (s).
+
+```lua
+survival.set_time({ hour = 21, day_length = 600 })
+```
+
+### survival.eat
+
+`survival.eat(args: {entity: EntityId, item: string}): Vitals`
+
+Mange ou boit un objet consommable (section `consumables` des données) : faim, soif, santé, endurance rendues. Arguments : entity = ID du joueur ; item = objet.
+
+```lua
+survival.spawn_player({ entity = self })
+inventory.give({ entity = self, item = "pomme", count = 1 })
+survival.eat({ entity = self, item = "pomme" })
+```
+
+### survival.gather
+
+`survival.gather(args: {entity: EntityId, node: EntityId}): {item: string, count: number}`
+
+Récolte une ressource (arbre, rocher, source…) à 3 m au plus ; outil éventuellement requis ; la ressource repousse. Arguments : entity = ID du joueur ; node = ID de la ressource.
+
+```lua
+survival.spawn_player({ entity = self })
+local arbre = survival.place({ what = "node", kind = "arbre" }).entity
+local recolte = survival.gather({ entity = self, node = arbre })
+log.info(recolte.item, recolte.count)
+```
+
+### survival.plant
+
+`survival.plant(args: {entity: EntityId, crop: string}): {crop: EntityId}`
+
+Plante une culture (consomme sa graine) à la position du joueur ; renvoie l'ID du champ. Arguments : entity = ID du joueur ; crop = culture.
+
+```lua
+survival.spawn_player({ entity = self })
+inventory.give({ entity = self, item = "graine_ble", count = 1 })
+local champ = survival.plant({ entity = self, crop = "ble" }).crop
+log.info("champ", champ)
+```
+
+### survival.water
+
+`survival.water(args: {entity: EntityId, crop: EntityId}): {crop: EntityId, watered: boolean}`
+
+Arrose une culture (consomme 1 eau) : elle pousse à pleine vitesse 10 min. Arguments : entity = ID du joueur ; crop = ID du champ.
+
+```lua
+survival.spawn_player({ entity = self })
+inventory.give({ entity = self, item = "graine_ble", count = 1 })
+local champ = survival.plant({ entity = self, crop = "ble" }).crop
+inventory.give({ entity = self, item = "eau", count = 1 })
+survival.water({ entity = self, crop = champ })
+```
+
+### survival.harvest
+
+`survival.harvest(args: {entity: EntityId, crop: EntityId}): {harvest: {ItemStack}}`
+
+Récolte une culture mûre (le champ disparaît). Arguments : entity = ID du joueur ; crop = ID du champ.
+
+```lua
+survival.spawn_player({ entity = self })
+inventory.give({ entity = self, item = "graine_ble", count = 1 })
+local champ = survival.plant({ entity = self, crop = "ble" }).crop
+entity.patch(champ, "Crop", { growth = 1 }) -- pousse immédiate
+survival.harvest({ entity = self, crop = champ })
+```
+
+### survival.attack
+
+`survival.attack(args: {entity: EntityId, target: EntityId, damage: number?}): {target: EntityId, killed: boolean, health: number?, drops: {ItemStack}?}`
+
+Frappe une créature (10 dégâts à mains nues, 25 avec une hache ou un arc ; coûte 10 d'endurance). À 0 PV : butin, XP, évènement `killed` (objectifs de quête). Arguments : entity = ID du chasseur ; target = ID de la créature ; damage = dégâts imposés.
+
+```lua
+survival.spawn_player({ entity = self })
+local lapin = entity.create({ Name = "Lapin", Creature = { kind = "lapin", health = 20 } })
+survival.attack({ entity = self, target = lapin })
+```
+
+### survival.place
+
+`survival.place(args: {what: string, kind: string, x: number?, y: number?, max: number?, every: number?}): {entity: EntityId}`
+
+Pose dans le monde une ressource récoltable (`what` = node, `kind` = définition) ou un terrier de créatures (`what` = spawner, `max`, `every` s). Arguments : what = node ou spawner ; kind = définition ; x = position X (m) ; y = position Y (m) ; max = spawner : nombre maximal ; every = spawner : secondes entre deux apparitions.
+
+```lua
+survival.place({ what = "node", kind = "rocher", x = 4, y = 2 })
+```
+
+### survival.revive
+
+`survival.revive(args: {entity: EntityId}): {entity: EntityId, revived: boolean}`
+
+Ranime une entité morte (santé 50). Arguments : entity = ID de l'entité.
+
+```lua
+entity.set(self, "Vitals", { health = 0, dead = true })
+survival.revive({ entity = self })
+```
+
+## estate
+
+Logements et propriétés.
+
+### estate.create
+
+`estate.create(args: {entity: EntityId, price: number?, name: string?}): {estate: EntityId, price: number}`
+
+Fait d'une entité une propriété à vendre par la ville (fermée à clé). Arguments : entity = ID de l'entité (maison, garage…) ; price = prix (défaut 1000) ; name = nom affiché.
+
+```lua
+local villa = entity.create({ Name = "Villa" })
+estate.create({ entity = villa, price = 150, name = "Villa" })
+```
+
+### estate.get
+
+`estate.get(args: {estate: EntityId}): {name: string, price: number, owner: EntityId?, for_sale: boolean, locked: boolean, keys: {EntityId}?}`
+
+État d'une propriété : propriétaire, prix, à vendre, verrou, clés. Arguments : estate = ID de la propriété.
+
+```lua
+local villa = entity.create({ Name = "Villa" })
+estate.create({ entity = villa, price = 150, name = "Villa" })
+local maison = estate.get({ estate = villa })
+log.info(maison.name, maison.price)
+```
+
+### estate.list
+
+`estate.list(args: {owner: EntityId?, for_sale: boolean?}?): {{estate: EntityId, name: string, price: number, owner: EntityId?, for_sale: boolean}}`
+
+Propriétés, filtrées par propriétaire et/ou mise en vente. Arguments : owner = propriétaire ; for_sale = à vendre ?.
+
+```lua
+local villa = entity.create({ Name = "Villa" })
+estate.create({ entity = villa, price = 150, name = "Villa" })
+for _, maison in estate.list({ for_sale = true }) do log.info(maison.name) end
+```
+
+### estate.buy
+
+`estate.buy(args: {buyer: EntityId, estate: EntityId}): {estate: EntityId, price: number}`
+
+Achète une propriété à vendre : le prix va au vendeur (ou sort de l'économie si la ville vend) ; les anciennes clés sont annulées. Arguments : buyer = acheteur ; estate = propriété.
+
+```lua
+wallet.grant({ entity = self, coins = 200 })
+local villa = entity.create({ Name = "Villa" })
+estate.create({ entity = villa, price = 150, name = "Villa" })
+estate.buy({ buyer = self, estate = villa })
+```
+
+### estate.sell
+
+`estate.sell(args: {owner: EntityId, estate: EntityId, price: number?, for_sale: boolean?}): {estate: EntityId, price: number, for_sale: boolean}`
+
+Met en vente (ou retire de la vente) sa propriété, au prix voulu. Arguments : owner = propriétaire ; estate = propriété ; price = prix ; for_sale = à vendre (défaut vrai).
+
+```lua
+wallet.grant({ entity = self, coins = 200 })
+local villa = entity.create({ Name = "Villa" })
+estate.create({ entity = villa, price = 150, name = "Villa" })
+estate.buy({ buyer = self, estate = villa })
+estate.sell({ owner = self, estate = villa, price = 400 })
+```
+
+### estate.lock
+
+`estate.lock(args: {entity: EntityId, estate: EntityId, locked: boolean?}): {estate: EntityId, locked: boolean}`
+
+Verrouille (ou déverrouille avec locked = false) ; il faut la clé et être à 3 m. Arguments : entity = qui ; estate = propriété ; locked = défaut vrai.
+
+```lua
+wallet.grant({ entity = self, coins = 200 })
+local villa = entity.create({ Name = "Villa" })
+estate.create({ entity = villa, price = 150, name = "Villa" })
+estate.buy({ buyer = self, estate = villa })
+estate.lock({ entity = self, estate = villa, locked = false })
+```
+
+### estate.give_key
+
+`estate.give_key(args: {owner: EntityId, estate: EntityId, to: EntityId, give: boolean?}): {estate: EntityId, keys: {EntityId}}`
+
+Donne (ou reprend avec give = false) un double des clés. Arguments : owner = propriétaire ; estate = propriété ; to = bénéficiaire ; give = défaut vrai.
+
+```lua
+wallet.grant({ entity = self, coins = 200 })
+local villa = entity.create({ Name = "Villa" })
+estate.create({ entity = villa, price = 150, name = "Villa" })
+estate.buy({ buyer = self, estate = villa })
+local ami = entity.create({ Name = "Ami" })
+estate.give_key({ owner = self, estate = villa, to = ami })
+```
+
+### estate.enter
+
+`estate.enter(args: {entity: EntityId, estate: EntityId, force: boolean?}): {estate: EntityId, entered: boolean, forced: boolean}`
+
+Entre dans une propriété (clé nécessaire si fermée ; force = true : perquisition, police seulement). Arguments : entity = qui ; estate = propriété ; force = entrer de force.
+
+```lua
+wallet.grant({ entity = self, coins = 200 })
+local villa = entity.create({ Name = "Villa" })
+estate.create({ entity = villa, price = 150, name = "Villa" })
+estate.buy({ buyer = self, estate = villa })
+estate.enter({ entity = self, estate = villa })
+```
+
+## phone
+
+Téléphones.
+
+### phone.give
+
+`phone.give(args: {entity: EntityId}): {number: string}`
+
+Donne un téléphone (numéro 555-XXXX) ; renvoie le numéro. Arguments : entity = ID.
+
+```lua
+local numero = phone.give({ entity = self }).number
+log.info("numéro", numero)
+```
+
+### phone.get
+
+`phone.get(args: {entity: EntityId, last: number?}): {number: string, messages: number, inbox: {{from: string, text: string, tick: number}}}`
+
+Numéro et derniers messages reçus. Arguments : entity = ID ; last = nombre de messages (défaut 10).
+
+```lua
+local numero = phone.give({ entity = self }).number
+phone.sms({ entity = self, to = numero, text = "Penser au pain" })
+for _, sms in phone.get({ entity = self, last = 5 }).inbox do
+    log.info(sms.from, sms.text)
+end
+```
+
+### phone.sms
+
+`phone.sms(args: {entity: EntityId, to: string, text: string}): {to: EntityId, delivered: boolean}`
+
+Envoie un SMS (280 caractères au plus) à un numéro. Arguments : entity = expéditeur ; to = numéro du destinataire ; text = message.
+
+```lua
+local ami = entity.create({ Name = "Ami" })
+phone.give({ entity = self })
+local numero = phone.give({ entity = ami }).number
+phone.sms({ entity = self, to = numero, text = "Rendez-vous à midi" })
+```
+
+### phone.emergency
+
+`phone.emergency(args: {entity: EntityId, service: string, suspect: EntityId?, text: string?}): {call: number}`
+
+Appelle les secours (service = police ou medic), avec un suspect éventuel : l'appel arrive à la centrale. Arguments : entity = appelant ; service = police ou medic ; suspect = suspect signalé ; text = message.
+
+```lua
+phone.give({ entity = self })
+local appel = phone.emergency({ entity = self, service = "police", text = "Vitrine brisée" }).call
+log.info("appel numéro", appel)
+```
+
+## dispatch
+
+Appels d'urgence.
+
+### dispatch.list
+
+`dispatch.list(args: {service: string?, status: string?}?): {calls: {{id: number, service: string, caller: EntityId, suspect: EntityId?, text: string, status: string, responder: EntityId?, tick: number}}, closed_total: number}`
+
+Appels de la centrale (status = open par défaut, accepted, closed ou all). Arguments : service = police ou medic ; status = open, accepted, closed, all.
+
+```lua
+phone.give({ entity = self })
+local appel = phone.emergency({ entity = self, service = "police", text = "Vitrine brisée" }).call
+for _, urgence in dispatch.list({ service = "police" }).calls do
+    log.info(urgence.id, urgence.text)
+end
+```
+
+### dispatch.accept
+
+`dispatch.accept(args: {responder: EntityId, call: number}): {id: number, service: string, caller: EntityId, suspect: EntityId?, text: string, status: string, responder: EntityId?, tick: number}`
+
+Prend un appel ouvert (policier pour police, médecin pour medic). Arguments : responder = agent ; call = numéro d'appel.
+
+```lua
+phone.give({ entity = self })
+local appel = phone.emergency({ entity = self, service = "police", text = "Vitrine brisée" }).call
+local agent = entity.create({ Name = "Agent" })
+job.join({ entity = agent, job = "policier" })
+dispatch.accept({ responder = agent, call = appel })
+```
+
+### dispatch.close
+
+`dispatch.close(args: {responder: EntityId, call: number}): {call: number, closed: boolean}`
+
+Termine un appel qu'on a pris. Arguments : responder = agent ; call = numéro d'appel.
+
+```lua
+phone.give({ entity = self })
+local appel = phone.emergency({ entity = self, service = "police", text = "Vitrine brisée" }).call
+local agent = entity.create({ Name = "Agent" })
+job.join({ entity = agent, job = "policier" })
+dispatch.accept({ responder = agent, call = appel })
+dispatch.close({ responder = agent, call = appel })
+```
+
+## police
+
+Police.
+
+### police.fine
+
+`police.fine(args: {officer: EntityId, target: EntityId, amount: number?, reason: string?}): {target: EntityId, amount: number}`
+
+Amende (policier, à 3 m) : les pièces sortent de l'économie, notée au casier. Arguments : officer = policier ; target = personne ; amount = montant (défaut 50) ; reason = motif.
+
+```lua
+wallet.grant({ entity = self, coins = 200 })
+local agent = entity.create({ Name = "Agent" })
+job.join({ entity = agent, job = "policier" })
+police.fine({ officer = agent, target = self, amount = 80, reason = "Excès de vitesse" })
+```
+
+### police.arrest
+
+`police.arrest(args: {officer: EntityId, target: EntityId, seconds: number?}): {target: EntityId, jailed_for: number}`
+
+Met en prison (policier, à 3 m) pour `seconds` (1 à 1800) : plus d'achat ni d'entrée dans une propriété. Arguments : officer = policier ; target = personne ; seconds = durée (défaut 120).
+
+```lua
+local agent = entity.create({ Name = "Agent" })
+job.join({ entity = agent, job = "policier" })
+police.arrest({ officer = agent, target = self, seconds = 60 })
+```
+
+### police.release
+
+`police.release(args: {officer: EntityId, target: EntityId}): {target: EntityId, released: boolean}`
+
+Libère une personne. Arguments : officer = policier ; target = personne.
+
+```lua
+local agent = entity.create({ Name = "Agent" })
+job.join({ entity = agent, job = "policier" })
+police.arrest({ officer = agent, target = self, seconds = 60 })
+police.release({ officer = agent, target = self })
+```
+
+### police.record
+
+`police.record(args: {entity: EntityId}): {fines: number, arrests: number, jailed_for: number}`
+
+Casier : amendes, arrestations, prison restante. Arguments : entity = personne.
+
+```lua
+local agent = entity.create({ Name = "Agent" })
+job.join({ entity = agent, job = "policier" })
+police.arrest({ officer = agent, target = self, seconds = 60 })
+log.info("arrestations", police.record({ entity = self }).arrests)
+```
+
+## medic
+
+Médecins.
+
+### medic.revive
+
+`medic.revive(args: {medic: EntityId, target: EntityId, fee: number?}): {target: EntityId, revived: boolean, fee: number}`
+
+Réanime une personne inconsciente (médecin, à 3 m) ; facture `fee` (défaut 20) payée au médecin si possible. Arguments : medic = médecin ; target = patient ; fee = facture.
+
+```lua
+skill.add_xp({ entity = self, skill = "medecine", xp = 5000 })
+job.join({ entity = self, job = "medecin" })
+local blesse = entity.create({ Name = "Blessé", Vitals = { health = 0, dead = true } })
+medic.revive({ medic = self, target = blesse })
+```
+
+### medic.heal
+
+`medic.heal(args: {medic: EntityId, target: EntityId, amount: number?}): {target: EntityId, health: number}`
+
+Soigne (médecin, à 3 m) : santé + amount (défaut 30). Arguments : medic = médecin ; target = patient ; amount = soin.
+
+```lua
+skill.add_xp({ entity = self, skill = "medecine", xp = 5000 })
+job.join({ entity = self, job = "medecin" })
+local blesse = entity.create({ Name = "Blessé", Vitals = { health = 40 } })
+medic.heal({ medic = self, target = blesse, amount = 50 })
+```
+
+## life
+
+Simulation de vie.
+
+### life.spawn
+
+`life.spawn(args: {entity: EntityId, autonomy: boolean?}): {entity: EntityId}`
+
+Fait d'une entité un personnage : besoins (faim, énergie, hygiène, distraction, social à 80), humeur, relations ; autonome par défaut. Arguments : entity = ID ; autonomy = décide seul (défaut vrai).
+
+```lua
+life.spawn({ entity = self })
+```
+
+### life.status
+
+`life.status(args: {entity: EntityId}): {needs: {[string]: number}, mood: number, label: string, moodlets: {{id: string, value: number, hours: number}}, activity: {activity: string, object: EntityId?, hours_left: number}?, relations: number}`
+
+Besoins, humeur (-100 à 100, libellé), humeurs passagères, activité en cours, nombre de relations. Arguments : entity = ID.
+
+```lua
+life.spawn({ entity = self, autonomy = false })
+local etat = life.status({ entity = self })
+log.info("faim", etat.needs.hunger)
+```
+
+### life.definitions
+
+`life.definitions(args: {[string]: any}?): {activities: {{id: string, hours: number, gains: {[string]: number}, needs_object: boolean, moodlet: string?}}, interactions: {{id: string, friendship: number, romance: number, gains: {[string]: number}, min_friendship: number, min_mood: number, moodlet: string?, rejected_moodlet: string?}}, moodlets: {{id: string, value: number, hours: number}}}`
+
+Activités, interactions et humeurs passagères définies (données `activities`, `interactions`, `moodlets`).
+
+```lua
+for _, activite in life.definitions({}).activities do log.info(activite.id) end
+```
+
+### life.start
+
+`life.start(args: {entity: EntityId, activity: string, object: EntityId?}): {entity: EntityId, activity: string, hours: number}`
+
+Lance une activité (dormir, manger…) ; certaines demandent un objet (`object`) libre à 3 m. Arguments : entity = personnage ; activity = activité ; object = objet utilisé.
+
+```lua
+life.spawn({ entity = self, autonomy = false })
+life.start({ entity = self, activity = "lire" })
+```
+
+### life.stop
+
+`life.stop(args: {entity: EntityId}): {entity: EntityId, stopped: string}`
+
+Interrompt l'activité en cours (libère l'objet). Arguments : entity = personnage.
+
+```lua
+life.spawn({ entity = self, autonomy = false })
+life.start({ entity = self, activity = "lire" })
+life.stop({ entity = self })
+```
+
+### life.interact
+
+`life.interact(args: {entity: EntityId, target: EntityId, interaction: string}): {accepted: boolean, relation: {friendship: number, romance: number, interactions: number}?}`
+
+Interaction sociale (discuter, plaisanter, flirter, se disputer…) : acceptée selon l'amitié et l'humeur de la cible ; change amitié, amour, besoins, humeurs. Arguments : entity = initiateur ; target = cible ; interaction = interaction.
+
+```lua
+life.spawn({ entity = self, autonomy = false })
+local leo = entity.create({ Name = "Léo" })
+life.spawn({ entity = leo, autonomy = false })
+local r = life.interact({ entity = self, target = leo, interaction = "discuter" })
+log.info("accepté", r.accepted)
+```
+
+### life.relations
+
+`life.relations(args: {entity: EntityId}): {[string]: {friendship: number, romance: number, interactions: number}}`
+
+Relations d'un personnage : amitié (-100 à 100), amour (0 à 100), nombre d'interactions, par ID. Arguments : entity = personnage.
+
+```lua
+life.spawn({ entity = self, autonomy = false })
+local leo = entity.create({ Name = "Léo" })
+life.spawn({ entity = leo, autonomy = false })
+life.interact({ entity = self, target = leo, interaction = "discuter" })
+for autre, lien in life.relations({ entity = self }) do
+    log.info(autre, lien.friendship)
+end
+```
+
+### life.make_object
+
+`life.make_object(args: {entity: EntityId, activities: {any}, capacity: number?}): {entity: EntityId, activities: {string}, capacity: number}`
+
+Fait d'une entité un objet utilisable (lit, frigo, douche…) pour des activités, avec une capacité. Arguments : entity = ID ; activities = activités proposées ; capacity = utilisateurs simultanés (défaut 1).
+
+```lua
+local lit = entity.create({ Name = "Lit" })
+life.make_object({ entity = lit, activities = { "dormir" } })
+```
+
+### life.add_moodlet
+
+`life.add_moodlet(args: {entity: EntityId, moodlet: string}): {entity: EntityId, moodlet: string}`
+
+Donne une humeur passagère définie dans les données. Arguments : entity = personnage ; moodlet = humeur passagère.
+
+```lua
+life.spawn({ entity = self, autonomy = false })
+life.add_moodlet({ entity = self, moodlet = "bien_repose" })
+```
+
+### life.set_autonomy
+
+`life.set_autonomy(args: {entity: EntityId, enabled: boolean?}): {entity: EntityId, autonomy: boolean}`
+
+Active ou coupe l'autonomie d'un personnage. Arguments : entity = personnage ; enabled = défaut vrai.
+
+```lua
+life.spawn({ entity = self, autonomy = false })
+life.set_autonomy({ entity = self, enabled = true })
+```
+
+## mmo
+
+Classes et combat de groupe.
+
+### mmo.set_class
+
+`mmo.set_class(args: {entity: EntityId, class: string}): {entity: EntityId, class: string, health: number}`
+
+Donne une classe (données `classes` : points de vie, dégâts, soins, provocation) ; hors donjon. Arguments : entity = joueur ; class = classe.
+
+```lua
+mmo.set_class({ entity = self, class = "guerrier" })
+```
+
+### mmo.attack
+
+`mmo.attack(args: {entity: EntityId, target: EntityId}): {target: EntityId, killed: boolean, health: number?}`
+
+Frappe un monstre de son instance (recharge 1 s, menace = dégâts) ; à 0 PV : butin à un membre au hasard, rencontre suivante, récompense à la fin. Arguments : entity = joueur ; target = monstre.
+
+```lua
+inventory.open({ entity = self })
+mmo.set_class({ entity = self, class = "guerrier" })
+local groupe = party.create({ leader = self }).party
+local donjon = dungeon.enter({ party = groupe, dungeon = "caverne" })
+local coup = mmo.attack({ entity = self, target = donjon.monsters[1] })
+if coup.killed then log.info("vaincu") end
+```
+
+### mmo.heal
+
+`mmo.heal(args: {entity: EntityId, target: EntityId}): {target: EntityId, health: number}`
+
+Soigne un membre de son instance (classes qui soignent ; recharge 1 s). Arguments : entity = soigneur ; target = membre.
+
+```lua
+inventory.open({ entity = self })
+mmo.set_class({ entity = self, class = "soigneur" })
+local groupe = party.create({ leader = self }).party
+local donjon = dungeon.enter({ party = groupe, dungeon = "caverne" })
+mmo.heal({ entity = self, target = self })
+```
+
+### mmo.taunt
+
+`mmo.taunt(args: {entity: EntityId, target: EntityId}): {target: EntityId, taunted: boolean}`
+
+Provoque un monstre : il frappe ce joueur (classes qui provoquent). Arguments : entity = tank ; target = monstre.
+
+```lua
+inventory.open({ entity = self })
+mmo.set_class({ entity = self, class = "tank" })
+local groupe = party.create({ leader = self }).party
+local donjon = dungeon.enter({ party = groupe, dungeon = "caverne" })
+mmo.taunt({ entity = self, target = donjon.monsters[1] })
+```
+
+## party
+
+Groupes.
+
+### party.create
+
+`party.create(args: {leader: EntityId, raid: boolean?}): {party: EntityId, raid: boolean}`
+
+Crée un groupe (5) ou un raid (40, raid = true) dont l'entité est le chef. Arguments : leader = chef ; raid = raid de 40.
+
+```lua
+mmo.set_class({ entity = self, class = "guerrier" })
+local groupe = party.create({ leader = self }).party
+log.info("groupe", groupe)
+```
+
+### party.join
+
+`party.join(args: {entity: EntityId, party: EntityId}): {party: EntityId, members: number}`
+
+Rejoint un groupe ou un raid. Arguments : entity = joueur ; party = groupe.
+
+```lua
+mmo.set_class({ entity = self, class = "guerrier" })
+local ami = entity.create({ Name = "Ami" })
+mmo.set_class({ entity = ami, class = "mage" })
+local groupe = party.create({ leader = self }).party
+party.join({ entity = ami, party = groupe })
+```
+
+### party.leave
+
+`party.leave(args: {entity: EntityId}): {entity: EntityId, left: EntityId}`
+
+Quitte son groupe (hors donjon) ; un groupe vide disparaît. Arguments : entity = joueur.
+
+```lua
+mmo.set_class({ entity = self, class = "guerrier" })
+party.create({ leader = self })
+party.leave({ entity = self })
+```
+
+### party.get
+
+`party.get(args: {party: EntityId}): {leader: EntityId, members: {EntityId}, raid: boolean}`
+
+Chef, membres, raid ou groupe. Arguments : party = groupe.
+
+```lua
+mmo.set_class({ entity = self, class = "guerrier" })
+local groupe = party.create({ leader = self }).party
+log.info(#party.get({ party = groupe }).members, "membre(s)")
+```
+
+## dungeon
+
+Donjons.
+
+### dungeon.enter
+
+`dungeon.enter(args: {party: EntityId, dungeon: string}): {instance: EntityId, monsters: {EntityId}}`
+
+Le groupe entre dans une nouvelle instance du donjon (taille du groupe vérifiée) ; renvoie l'instance et les monstres de la 1re rencontre. Arguments : party = groupe ; dungeon = donjon (données `dungeons`).
+
+```lua
+inventory.open({ entity = self })
+mmo.set_class({ entity = self, class = "guerrier" })
+local groupe = party.create({ leader = self }).party
+local donjon = dungeon.enter({ party = groupe, dungeon = "caverne" })
+log.info(#donjon.monsters, "monstre(s)")
+```
+
+### dungeon.status
+
+`dungeon.status(args: {instance: EntityId}): {dungeon: string, state: string, stage: number, wipes: number, monsters: {{id: EntityId, kind: string, health: number}}, members: {{id: EntityId, class: string, health: number, max: number}}}`
+
+État d'une instance : rencontre, monstres (PV), membres (PV), échecs, running/completed/failed. Arguments : instance = instance.
+
+```lua
+inventory.open({ entity = self })
+mmo.set_class({ entity = self, class = "guerrier" })
+local groupe = party.create({ leader = self }).party
+local donjon = dungeon.enter({ party = groupe, dungeon = "caverne" })
+local etat = dungeon.status({ instance = donjon.instance })
+log.info(etat.state, "rencontre", etat.stage)
+```
+
+### dungeon.leave
+
+`dungeon.leave(args: {entity: EntityId}): {entity: EntityId, left: EntityId}`
+
+Quitte le donjon ; le dernier sorti ferme l'instance. Arguments : entity = joueur.
+
+```lua
+inventory.open({ entity = self })
+mmo.set_class({ entity = self, class = "guerrier" })
+local groupe = party.create({ leader = self }).party
+local donjon = dungeon.enter({ party = groupe, dungeon = "caverne" })
+dungeon.leave({ entity = self })
+```
+
+## auction
+
+Hôtel des ventes.
+
+### auction.list
+
+`auction.list(args: {seller: EntityId, item: string, count: number, price: number, hours: number?}): {listing: number, deposit: number}`
+
+Met en vente un lot à l'hôtel des ventes (objets gardés, dépôt de 5 % détruit, durée `hours`, 24 par défaut). Arguments : seller = vendeur ; item = objet ; count = quantité ; price = prix du lot ; hours = durée (heures de jeu réelles).
+
+```lua
+inventory.open({ entity = self })
+wallet.grant({ entity = self, coins = 200 })
+inventory.give({ entity = self, item = "bois", count = 10 })
+local offre = auction.list({ seller = self, item = "bois", count = 10, price = 30 })
+log.info("offre", offre.listing)
+```
+
+### auction.search
+
+`auction.search(args: {item: string?, max_price: number?, limit: number?}?): {listings: {{id: number, seller: EntityId, item: string, count: number, price: number, expires: number, expired: boolean}}, total: number, sales: number}`
+
+Offres en cours, les moins chères à l'unité d'abord. Arguments : item = objet ; max_price = prix maximal ; limit = nombre (défaut 20).
+
+```lua
+inventory.open({ entity = self })
+wallet.grant({ entity = self, coins = 200 })
+inventory.give({ entity = self, item = "bois", count = 10 })
+local offre = auction.list({ seller = self, item = "bois", count = 10, price = 30 })
+for _, lot in auction.search({ item = "bois", max_price = 50 }).listings do
+    log.info(lot.count, lot.price)
+end
+```
+
+### auction.buy
+
+`auction.buy(args: {buyer: EntityId, listing: number}): {listing: number, item: string, count: number, price: number}`
+
+Achète une offre : pièces au vendeur, objets à l'acheteur, tout ou rien. Arguments : buyer = acheteur ; listing = offre.
+
+```lua
+inventory.open({ entity = self })
+wallet.grant({ entity = self, coins = 200 })
+inventory.give({ entity = self, item = "bois", count = 10 })
+local offre = auction.list({ seller = self, item = "bois", count = 10, price = 30 })
+local ami = entity.create({ Name = "Ami", Wallet = { coins = 100 } })
+inventory.open({ entity = ami })
+auction.buy({ buyer = ami, listing = offre.listing })
+```
+
+### auction.cancel
+
+`auction.cancel(args: {seller: EntityId, listing: number}): {listing: number, returned: number}`
+
+Retire son offre (ou récupère une offre expirée) : les objets reviennent, le dépôt est perdu. Arguments : seller = vendeur ; listing = offre.
+
+```lua
+inventory.open({ entity = self })
+wallet.grant({ entity = self, coins = 200 })
+inventory.give({ entity = self, item = "bois", count = 10 })
+local offre = auction.list({ seller = self, item = "bois", count = 10, price = 30 })
+auction.cancel({ seller = self, listing = offre.listing })
+```
+
+## npc
+
+Personnages non joueurs.
+
+### npc.spawn
+
+`npc.spawn(args: {entity: EntityId, brain: string, persona: string?}): {entity: EntityId, brain: string}`
+
+Fait d'une entité un PNJ avec un cerveau (`npc_brains` : bt, utility ou goap) ; `persona` en fait un PNJ conversationnel avec mémoire. Arguments : entity = ID ; brain = cerveau ; persona = personnalité pour le LLM.
+
+```lua
+npc.spawn({ entity = self, brain = "garde", persona = "Garde fatigué, méfiant." })
+```
+
+### npc.spawn_many
+
+`npc.spawn_many(args: {brain: string, count: number, x: number?, y: number?, radius: number?}): {brain: string, count: number, first: EntityId?}`
+
+Crée `count` PNJ (20 000 au plus) d'un cerveau, répartis dans un disque (x, y, radius), variables de départ variées (±20). Arguments : brain = cerveau ; count = nombre ; x = centre X ; y = centre Y ; radius = rayon (m, défaut 50).
+
+```lua
+npc.spawn_many({ brain = "villageois", count = 20, radius = 15 })
+```
+
+### npc.status
+
+`npc.status(args: {npc: EntityId}): {brain: string, vars: {[string]: number}, action: string?, plan: {string}, lod: number, target: Vec2?, position: Vec2?, done: number}`
+
+Cerveau, variables, action, plan GOAP, niveau de détail, position, actions terminées. Arguments : npc = PNJ.
+
+```lua
+npc.spawn({ entity = self, brain = "villageois", persona = "Boulanger bavard." })
+local etat = npc.status({ npc = self })
+log.info(etat.brain, etat.action)
+```
+
+### npc.set_var
+
+`npc.set_var(args: {npc: EntityId, var: string, value: number}): {npc: EntityId, var: string, value: number}`
+
+Pose une variable (0 à 100) et force une nouvelle réflexion. Arguments : npc = PNJ ; var = variable ; value = valeur.
+
+```lua
+npc.spawn({ entity = self, brain = "villageois", persona = "Boulanger bavard." })
+npc.set_var({ npc = self, var = "faim", value = 80 })
+```
+
+### npc.observe
+
+`npc.observe(args: {entity: EntityId, enabled: boolean?}): {entity: EntityId}`
+
+Marque une entité (joueur, caméra) comme observateur : les PNJ proches passent au niveau de détail 0. Arguments : entity = ID ; enabled = défaut vrai.
+
+```lua
+npc.observe({ entity = self })
+```
+
+### npc.place
+
+`npc.place(args: {tag: string, x: number?, y: number?}): {entity: EntityId, tag: string}`
+
+Crée un lieu étiqueté (taverne, forge, lit…) où les actions `goto` envoient les PNJ. Arguments : tag = étiquette ; x = X ; y = Y.
+
+```lua
+npc.place({ tag = "taverne", x = 12, y = -4 })
+```
+
+### npc.stats
+
+`npc.stats(args: {[string]: any}?): {npcs: number, lod: {number}, thinks: number, done_by_brain: {[string]: number}, done_by_action: {[string]: number}}`
+
+Simulation des PNJ : nombre, répartition par niveau de détail, réflexions, actions terminées par cerveau et par action.
+
+```lua
+log.info("PNJ simulés", npc.stats({}).npcs)
+```
+
+### npc.remember
+
+`npc.remember(args: {npc: EntityId, text: string, importance: number?}): {npc: EntityId, memories: number}`
+
+Ajoute un souvenir à un PNJ (importance 1 à 10). Arguments : npc = PNJ ; text = souvenir ; importance = 1 à 10 (défaut 5).
+
+```lua
+npc.spawn({ entity = self, brain = "villageois", persona = "Boulanger bavard." })
+npc.remember({ npc = self, text = "Un voleur a fui vers le moulin", importance = 8 })
+```
+
+### npc.memories
+
+`npc.memories(args: {npc: EntityId, query: string?, limit: number?}): {persona: string, memories: {{text: string, importance: number, tick: number}}}`
+
+Personnalité et souvenirs les plus pertinents pour `query` (mots communs, importance, récence). Arguments : npc = PNJ ; query = sujet ; limit = nombre (défaut 8).
+
+```lua
+npc.spawn({ entity = self, brain = "villageois", persona = "Boulanger bavard." })
+npc.remember({ npc = self, text = "Un voleur a fui vers le moulin" })
+for _, souvenir in npc.memories({ npc = self, query = "moulin" }).memories do
+    log.info(souvenir.text)
+end
+```
+
+### npc.talk
+
+`npc.talk(args: {npc: EntityId, text: string, speaker: string?}): {npc: EntityId, prompt: string, memories_used: number}`
+
+Parle à un PNJ : il s'en souvient et renvoie le prompt (personnalité, activité, souvenirs) pour que l'IA rédige la réponse, à donner ensuite à npc_say. Arguments : npc = PNJ ; text = ce qu'on lui dit ; speaker = qui parle.
+
+```lua
+npc.spawn({ entity = self, brain = "villageois", persona = "Boulanger bavard." })
+local demande = npc.talk({ npc = self, speaker = "Ana", text = "Il reste du pain ?" })
+log.info(demande.prompt)
+```
+
+### npc.say
+
+`npc.say(args: {npc: EntityId, text: string}): {npc: EntityId, said: string}`
+
+Le PNJ prononce la réplique rédigée par l'IA (évènement npc_said) et s'en souvient. Arguments : npc = PNJ ; text = réplique.
+
+```lua
+npc.spawn({ entity = self, brain = "villageois", persona = "Boulanger bavard." })
+npc.say({ npc = self, text = "Il sort du four !" })
+```
+
+## director
+
+Directeur d'ambiance.
+
+### director.status
+
+`director.status(args: {[string]: any}?): {tension: number, fired: number, paused: boolean, last_fired: {[string]: number}, events: {string}}`
+
+Directeur IA : tension (0 à 100), évènements déclenchés, pause, évènements possibles (`director_events`).
+
+```lua
+log.info("tension", director.status({}).tension)
+```
+
+### director.set
+
+`director.set(args: {tension: number?, paused: boolean?}?): {tension: number, paused: boolean}`
+
+Règle la tension et/ou met le directeur en pause. Arguments : tension = 0 à 100 ; paused = pause.
+
+```lua
+director.set({ tension = 60 })
+```
+
+### director.trigger
+
+`director.trigger(args: {event: string}): {event: string, npcs: number, tension: number}`
+
+Déclenche tout de suite un évènement du directeur (effet sur les PNJ compris). Arguments : event = évènement.
+
+```lua
+director.trigger({ event = "orage" })
+```
+
+## brain
+
+Mini IA.
+
+### brain.decide
+
+`brain.decide(id: EntityId | {entity: EntityId}): {brain: string, choices: {[string]: string}, values: {[string]: number}, tick: number, decisions: number}`
+
+Dernière décision de la mini IA d'une entité (composant Brain). Le cerveau réfléchit côté moteur, le script lit et agit.
+
+```lua
+entity.set(self, "Brain", { brain = "mini-vie/data/villageois.sebrain" })
+local decision = brain.decide(self)
+for choix, valeur in decision.choices do
+    log.info(choix, valeur)
+end
+```
+
+### brain.reload
+
+`brain.reload(args: {prefix: string?}?): {reloaded: {{path: string, sha256: string}}, errors: {string}}`
+
+Relit sur le disque les mini IA dont le chemin commence par prefix (toutes par défaut).
+
+```lua
+local r = brain.reload({ prefix = "mini-vie/" })
+for _, erreur in r.errors do log.warn(erreur) end
+```
+
+## living
+
+Mini vies.
+
+### living.setup
+
+`living.setup(args: {min: Vec2, max: Vec2, cell: number?}): {walkable_cells: number, tiles: number}`
+
+Prépare les chemins de la zone (x, z) où se promènent les mini vies. cell = précision en mètres (1 par défaut).
+
+```lua
+local zone_prete = living.setup({ min = { -20, -20 }, max = { 20, 20 } })
+log.info("cases", zone_prete.walkable_cells)
+```
+
+### living.place
+
+`living.place(args: {entity: EntityId, satisfies: {string}, gain: number?, radius: number?}): boolean`
+
+Fait d'une entité un lieu qui satisfait des besoins. gain = points par minute, radius = portée en mètres.
+
+```lua
+local taverne = entity.create({ Name = "Taverne", Transform3d = { translation = { 8, 0, 0 } } })
+living.place({ entity = taverne, satisfies = { "faim", "social" }, radius = 5 })
+```
+
+### living.spawn
+
+`living.spawn(args: {entity: EntityId, brain: string, speed: number?, needs: {[string]: number}?}): boolean`
+
+Donne à une entité une vie autonome : besoins, mini IA et déplacements.
+
+```lua
+living.setup({ min = { -20, -20 }, max = { 20, 20 } })
+living.spawn({ entity = self, brain = "mini-vie/data/villageois.sebrain", needs = { faim = 40 } })
+```
+
+## talk
+
+Dialogues générés.
+
+### talk.ask
+
+`talk.ask(args: {npc: EntityId, player: EntityId, text: string}): {source: string, text: string, proposed: any, accepted: any?, reason: string, first_sentence_s: number, words_per_s: number, model: string, tier: string}`
+
+Pose une question à un PNJ (composant TalkNpc) et renvoie sa réponse. source = "ecrit" quand une réplique écrite est utilisée.
+
+```lua
+local client = entity.create({ Name = "Client" })
+talk.configure({ enabled = false }) -- répliques écrites seulement
+entity.set(self, "TalkNpc", { written = { "Bonjour, voyageur." } })
+local reponse = talk.ask({ npc = self, player = client, text = "Bonjour !" })
+log.info(reponse.text)
+```
+
+### talk.reload
+
+`talk.reload(args: {prefix: string?}?): {reloaded: {string}}`
+
+Relit sur le disque les modèles de dialogue dont le chemin commence par prefix (tous par défaut).
+
+```lua
+log.info(#talk.reload({ prefix = "talk/" }).reloaded, "modèle(s) relu(s)")
+```
+
+### talk.configure
+
+`talk.configure(args: {micro_model: string?, min_words_per_s: number?, enabled: boolean?, tier: string?}): {micro_model: string, tier: string}`
+
+Règle les dialogues générés. tier : "auto", "petit", "micro" ou "ecrit" (répliques écrites seulement).
+
+```lua
+local reglages = talk.configure({ tier = "auto", min_words_per_s = 15 })
+log.info(reglages.tier)
+```
+
+## math
+
+Calculs.
+
+### math.abs
+
+`math.abs(x: number): number`
+
+Valeur absolue.
+
+```lua
+log.info(math.abs(-3))
+```
+
+### math.floor
+
+`math.floor(x: number): number`
+
+Arrondi à l'entier inférieur.
+
+```lua
+log.info(math.floor(2.7))
+```
+
+### math.ceil
+
+`math.ceil(x: number): number`
+
+Arrondi à l'entier supérieur.
+
+```lua
+log.info(math.ceil(2.1))
+```
+
+### math.round
+
+`math.round(x: number): number`
+
+Arrondi à l'entier le plus proche.
+
+```lua
+log.info(math.round(2.5))
+```
+
+### math.clamp
+
+`math.clamp(x: number, min: number, max: number): number`
+
+Garde x entre min et max.
+
+```lua
+log.info(math.clamp(120, 0, 100))
+```
+
+### math.lerp
+
+`math.lerp(a: number, b: number, t: number): number`
+
+Valeur entre a (t = 0) et b (t = 1).
+
+```lua
+log.info(math.lerp(0, 10, 0.25))
+```
+
+### math.map
+
+`math.map(x: number, inmin: number, inmax: number, outmin: number, outmax: number): number`
+
+Ramène x d'un intervalle à un autre.
+
+```lua
+log.info(math.map(5, 0, 10, 0, 100))
+```
+
+### math.min
+
+`math.min(x: number, ...: number): number`
+
+Plus petit nombre.
+
+```lua
+log.info(math.min(4, 2, 9))
+```
+
+### math.max
+
+`math.max(x: number, ...: number): number`
+
+Plus grand nombre.
+
+```lua
+log.info(math.max(4, 2, 9))
+```
+
+### math.random
+
+`math.random(m: number?, n: number?): number`
+
+Nombre au hasard entre 0 et 1, entre 1 et m, ou entre m et n.
+
+```lua
+log.info("dé", math.random(1, 6))
+```
+
+### math.randomseed
+
+`math.randomseed(seed: number)`
+
+Fixe le tirage au hasard, pour obtenir la même suite.
+
+```lua
+math.randomseed(42)
+log.info(math.random(1, 6))
+```
+
+### math.noise
+
+`math.noise(x: number, y: number?, z: number?): number`
+
+Bruit de Perlin, entre -1 et 1 environ : reliefs, tremblements.
+
+```lua
+log.info(math.noise(0.3, 0.7))
+```
+
+### math.sign
+
+`math.sign(x: number): number`
+
+Signe : -1, 0 ou 1.
+
+```lua
+log.info(math.sign(-8))
+```
+
+### math.sqrt
+
+`math.sqrt(x: number): number`
+
+Racine carrée.
+
+```lua
+log.info(math.sqrt(9))
+```
+
+### math.pow
+
+`math.pow(x: number, y: number): number`
+
+x puissance y.
+
+```lua
+log.info(math.pow(2, 8))
+```
+
+### math.exp
+
+`math.exp(x: number): number`
+
+Exponentielle.
+
+```lua
+log.info(math.exp(1))
+```
+
+### math.log
+
+`math.log(x: number, base: number?): number`
+
+Logarithme (naturel par défaut).
+
+```lua
+log.info(math.log(8, 2))
+```
+
+### math.log10
+
+`math.log10(x: number): number`
+
+Logarithme en base 10.
+
+```lua
+log.info(math.log10(1000))
+```
+
+### math.sin
+
+`math.sin(x: number): number`
+
+Sinus (radians).
+
+```lua
+log.info(math.sin(math.pi / 2))
+```
+
+### math.cos
+
+`math.cos(x: number): number`
+
+Cosinus (radians).
+
+```lua
+log.info(math.cos(0))
+```
+
+### math.tan
+
+`math.tan(x: number): number`
+
+Tangente (radians).
+
+```lua
+log.info(math.tan(0.5))
+```
+
+### math.asin
+
+`math.asin(x: number): number`
+
+Arc sinus, en radians.
+
+```lua
+log.info(math.asin(1))
+```
+
+### math.acos
+
+`math.acos(x: number): number`
+
+Arc cosinus, en radians.
+
+```lua
+log.info(math.acos(0))
+```
+
+### math.atan
+
+`math.atan(x: number): number`
+
+Arc tangente, en radians.
+
+```lua
+log.info(math.atan(1))
+```
+
+### math.atan2
+
+`math.atan2(y: number, x: number): number`
+
+Angle du vecteur (x, y), en radians.
+
+```lua
+log.info(math.deg(math.atan2(1, 1)))
+```
+
+### math.sinh
+
+`math.sinh(x: number): number`
+
+Sinus hyperbolique.
+
+```lua
+log.info(math.sinh(1))
+```
+
+### math.cosh
+
+`math.cosh(x: number): number`
+
+Cosinus hyperbolique.
+
+```lua
+log.info(math.cosh(1))
+```
+
+### math.tanh
+
+`math.tanh(x: number): number`
+
+Tangente hyperbolique.
+
+```lua
+log.info(math.tanh(1))
+```
+
+### math.deg
+
+`math.deg(x: number): number`
+
+Radians vers degrés.
+
+```lua
+log.info(math.deg(math.pi))
+```
+
+### math.rad
+
+`math.rad(x: number): number`
+
+Degrés vers radians.
+
+```lua
+log.info(math.rad(180))
+```
+
+### math.fmod
+
+`math.fmod(x: number, y: number): number`
+
+Reste de la division, du signe de x.
+
+```lua
+log.info(math.fmod(-7, 3))
+```
+
+### math.modf
+
+`math.modf(x: number): (number, number)`
+
+Partie entière et partie décimale.
+
+```lua
+log.info(math.modf(3.25))
+```
+
+### math.frexp
+
+`math.frexp(x: number): (number, number)`
+
+Mantisse et exposant : x = m × 2^e.
+
+```lua
+log.info(math.frexp(8))
+```
+
+### math.ldexp
+
+`math.ldexp(m: number, e: number): number`
+
+Multiplie m par 2 puissance e.
+
+```lua
+log.info(math.ldexp(0.5, 4))
+```
+
+### math.isnan
+
+`math.isnan(x: number): boolean`
+
+Vrai si le résultat d'un calcul n'est pas un nombre (0 / 0).
+
+```lua
+log.info(math.isnan(0 / 0))
+```
+
+### math.isinf
+
+`math.isinf(x: number): boolean`
+
+Vrai si le nombre est infini.
+
+```lua
+log.info(math.isinf(math.huge))
+```
+
+### math.isfinite
+
+`math.isfinite(x: number): boolean`
+
+Vrai si le nombre n'est ni infini ni invalide.
+
+```lua
+log.info(math.isfinite(12))
+```
+
+### math.pi
+
+`math.pi: number`
+
+Le nombre π, environ 3,14.
+
+```lua
+log.info(math.pi)
+```
+
+### math.tau
+
+`math.tau: number`
+
+2π : un tour complet en radians.
+
+```lua
+log.info(math.tau)
+```
+
+### math.e
+
+`math.e: number`
+
+Base des logarithmes naturels.
+
+```lua
+log.info(math.e)
+```
+
+### math.phi
+
+`math.phi: number`
+
+Nombre d'or.
+
+```lua
+log.info(math.phi)
+```
+
+### math.sqrt2
+
+`math.sqrt2: number`
+
+Racine carrée de 2.
+
+```lua
+log.info(math.sqrt2)
+```
+
+### math.huge
+
+`math.huge: number`
+
+Le nombre infini.
+
+```lua
+local plus_proche = math.huge
+log.info(plus_proche > 1000)
+```
+
+### math.nan
+
+`math.nan: number`
+
+Résultat invalide (différent de lui-même).
+
+```lua
+log.info(math.isnan(math.nan))
+```
+
+## string
+
+Textes.
+
+### string.format
+
+`string.format(format: string, ...: any): string`
+
+Met en forme : %d entier, %.2f décimales, %s texte.
+
+```lua
+log.info(string.format("%s : %.1f m", "distance", 12.345))
+```
+
+### string.len
+
+`string.len(s: string): number`
+
+Longueur en octets (voir utf8.len pour les accents).
+
+```lua
+log.info(string.len("porte"))
+```
+
+### string.sub
+
+`string.sub(s: string, i: number, j: number?): string`
+
+Morceau du texte, du rang i au rang j.
+
+```lua
+log.info(string.sub("bonjour", 1, 3))
+```
+
+### string.upper
+
+`string.upper(s: string): string`
+
+Majuscules (lettres sans accent).
+
+```lua
+log.info(string.upper("go"))
+```
+
+### string.lower
+
+`string.lower(s: string): string`
+
+Minuscules (lettres sans accent).
+
+```lua
+log.info(string.lower("GO"))
+```
+
+### string.rep
+
+`string.rep(s: string, n: number): string`
+
+Répète un texte.
+
+```lua
+log.info(string.rep("=", 10))
+```
+
+### string.reverse
+
+`string.reverse(s: string): string`
+
+Texte à l'envers.
+
+```lua
+log.info(string.reverse("abc"))
+```
+
+### string.split
+
+`string.split(s: string, separator: string?): {string}`
+
+Découpe un texte (à chaque virgule par défaut).
+
+```lua
+for _, mot in string.split("bois pierre", " ") do
+    log.info(mot)
+end
+```
+
+### string.find
+
+`string.find(s: string, pattern: string, init: number?, plain: boolean?): (number?, ...any)`
+
+Début et fin d'un motif, ou nil.
+
+```lua
+log.info(string.find("clé rouge", "rouge", 1, true))
+```
+
+### string.match
+
+`string.match(s: string, pattern: string, init: number?): (...any)`
+
+Texte capturé par un motif, ou nil.
+
+```lua
+log.info(string.match("niveau 12", "%d+"))
+```
+
+### string.gmatch
+
+`string.gmatch(s: string, pattern: string): (...any) -> ...any`
+
+Parcourt toutes les occurrences d'un motif.
+
+```lua
+for nombre in string.gmatch("3 et 14", "%d+") do
+    log.info(nombre)
+end
+```
+
+### string.gsub
+
+`string.gsub(s: string, pattern: string, replacement: any, max: number?): (string, number)`
+
+Remplace un motif ; renvoie le texte et le nombre de remplacements.
+
+```lua
+log.info(string.gsub("a-b-c", "-", " "))
+```
+
+### string.byte
+
+`string.byte(s: string, i: number?, j: number?): (...number)`
+
+Code des octets.
+
+```lua
+log.info(string.byte("A"))
+```
+
+### string.char
+
+`string.char(...: number): string`
+
+Texte à partir de codes d'octets.
+
+```lua
+log.info(string.char(72, 105))
+```
+
+### string.pack
+
+`string.pack(format: string, ...: any): string`
+
+Range des valeurs dans un texte binaire.
+
+```lua
+log.info(#string.pack("i4", 42))
+```
+
+### string.unpack
+
+`string.unpack(format: string, data: string, init: number?): (...any)`
+
+Relit un texte binaire.
+
+```lua
+log.info(string.unpack("i4", string.pack("i4", 42)))
+```
+
+### string.packsize
+
+`string.packsize(format: string): number`
+
+Taille d'un format binaire, en octets.
+
+```lua
+log.info(string.packsize("i4"))
+```
+
+## table
+
+Listes et tables.
+
+### table.insert
+
+`table.insert(t: {any}, ...: any)`
+
+Ajoute à la fin, ou à un rang donné : table.insert(t, 1, valeur).
+
+```lua
+local sac = { "bois" }
+table.insert(sac, "pierre")
+log.info(#sac)
+```
+
+### table.remove
+
+`table.remove(t: {any}, i: number?): any`
+
+Retire et renvoie un élément (le dernier par défaut).
+
+```lua
+local sac = { "bois", "pierre" }
+log.info(table.remove(sac))
+```
+
+### table.sort
+
+`table.sort(t: {any}, compare: ((any, any) -> boolean)?)`
+
+Trie la liste sur place.
+
+```lua
+local scores = { 3, 9, 5 }
+table.sort(scores, function(a, b) return a > b end)
+log.info(scores[1])
+```
+
+### table.concat
+
+`table.concat(t: {string | number}, separator: string?, i: number?, j: number?): string`
+
+Assemble une liste en un texte.
+
+```lua
+log.info(table.concat({ "a", "b" }, ", "))
+```
+
+### table.find
+
+`table.find(t: {any}, value: any, init: number?): number?`
+
+Rang d'une valeur, ou nil.
+
+```lua
+log.info(table.find({ "bois", "pierre" }, "pierre"))
+```
+
+### table.clear
+
+`table.clear(t: any)`
+
+Vide la table.
+
+```lua
+local sac = { 1, 2 }
+table.clear(sac)
+log.info(#sac)
+```
+
+### table.clone
+
+`table.clone(t: any): any`
+
+Copie de la table (les tables qu'elle contient restent partagées).
+
+```lua
+local copie = table.clone({ vie = 10 })
+log.info(copie.vie)
+```
+
+### table.create
+
+`table.create(count: number, value: any?): {any}`
+
+Liste de n éléments identiques.
+
+```lua
+log.info(#table.create(3, 0))
+```
+
+### table.move
+
+`table.move(t: {any}, from: number, to: number, at: number, target: {any}?): {any}`
+
+Copie une partie d'une liste à un autre rang.
+
+```lua
+log.info(table.concat(table.move({ 1, 2, 3 }, 2, 3, 1, {}), " "))
+```
+
+### table.pack
+
+`table.pack(...: any): {[any]: any}`
+
+Range ses arguments dans une table (n = leur nombre).
+
+```lua
+log.info(table.pack("a", "b").n)
+```
+
+### table.unpack
+
+`table.unpack(t: {any}, i: number?, j: number?): (...any)`
+
+Renvoie les éléments d'une liste, un par un.
+
+```lua
+log.info(table.unpack({ 3, 4 }))
+```
+
+### table.freeze
+
+`table.freeze(t: any): any`
+
+Interdit toute modification de la table.
+
+```lua
+local reglages = table.freeze({ vitesse = 4 })
+log.info(reglages.vitesse)
+```
+
+### table.isfrozen
+
+`table.isfrozen(t: any): boolean`
+
+Vrai si la table est gelée.
+
+```lua
+log.info(table.isfrozen(table.freeze({})))
+```
+
+## utf8
+
+Caractères accentués et symboles.
+
+### utf8.len
+
+`utf8.len(s: string, i: number?, j: number?): number?`
+
+Nombre de caractères, accents compris.
+
+```lua
+log.info(utf8.len("été"))
+```
+
+### utf8.char
+
+`utf8.char(...: number): string`
+
+Caractères à partir de codes Unicode.
+
+```lua
+log.info(utf8.char(233))
+```
+
+### utf8.codepoint
+
+`utf8.codepoint(s: string, i: number?, j: number?): (...number)`
+
+Codes Unicode des caractères.
+
+```lua
+log.info(utf8.codepoint("é"))
+```
+
+### utf8.codes
+
+`utf8.codes(s: string): (...any)`
+
+Parcourt les caractères : position et code.
+
+```lua
+for position, code in utf8.codes("été") do
+    log.info(position, utf8.char(code))
+end
+```
+
+### utf8.offset
+
+`utf8.offset(s: string, n: number, i: number?): number?`
+
+Position en octets du n-ième caractère.
+
+```lua
+log.info(utf8.offset("été", 2))
+```
+
+### utf8.charpattern
+
+`utf8.charpattern: string`
+
+Motif qui reconnaît un caractère, pour string.gmatch.
+
+```lua
+for lettre in string.gmatch("né", utf8.charpattern) do
+    log.info(lettre)
+end
+```
+
+## bit32
+
+Opérations sur les bits.
+
+### bit32.band
+
+`bit32.band(...: number): number`
+
+ET binaire.
+
+```lua
+log.info(bit32.band(6, 3))
+```
+
+### bit32.bor
+
+`bit32.bor(...: number): number`
+
+OU binaire.
+
+```lua
+log.info(bit32.bor(4, 1))
+```
+
+### bit32.bxor
+
+`bit32.bxor(...: number): number`
+
+OU exclusif binaire.
+
+```lua
+log.info(bit32.bxor(6, 3))
+```
+
+### bit32.bnot
+
+`bit32.bnot(x: number): number`
+
+Inverse tous les bits.
+
+```lua
+log.info(bit32.bnot(0))
+```
+
+### bit32.btest
+
+`bit32.btest(...: number): boolean`
+
+Vrai si les nombres ont un bit en commun.
+
+```lua
+log.info(bit32.btest(6, 2))
+```
+
+### bit32.lshift
+
+`bit32.lshift(x: number, n: number): number`
+
+Décalage à gauche.
+
+```lua
+log.info(bit32.lshift(1, 4))
+```
+
+### bit32.rshift
+
+`bit32.rshift(x: number, n: number): number`
+
+Décalage à droite.
+
+```lua
+log.info(bit32.rshift(16, 4))
+```
+
+### bit32.arshift
+
+`bit32.arshift(x: number, n: number): number`
+
+Décalage à droite qui garde le signe.
+
+```lua
+log.info(bit32.arshift(0x80000000, 4))
+```
+
+### bit32.lrotate
+
+`bit32.lrotate(x: number, n: number): number`
+
+Rotation à gauche.
+
+```lua
+log.info(bit32.lrotate(1, 33))
+```
+
+### bit32.rrotate
+
+`bit32.rrotate(x: number, n: number): number`
+
+Rotation à droite.
+
+```lua
+log.info(bit32.rrotate(1, 1))
+```
+
+### bit32.extract
+
+`bit32.extract(x: number, field: number, width: number?): number`
+
+Lit quelques bits à partir d'une position.
+
+```lua
+log.info(bit32.extract(0xF0, 4, 4))
+```
+
+### bit32.replace
+
+`bit32.replace(x: number, value: number, field: number, width: number?): number`
+
+Remplace quelques bits.
+
+```lua
+log.info(bit32.replace(0, 5, 4, 4))
+```
+
+### bit32.countlz
+
+`bit32.countlz(x: number): number`
+
+Nombre de zéros à gauche.
+
+```lua
+log.info(bit32.countlz(1))
+```
+
+### bit32.countrz
+
+`bit32.countrz(x: number): number`
+
+Nombre de zéros à droite.
+
+```lua
+log.info(bit32.countrz(8))
+```
+
+### bit32.byteswap
+
+`bit32.byteswap(x: number): number`
+
+Inverse l'ordre des octets.
+
+```lua
+log.info(bit32.byteswap(1))
+```
+
+## globales
+
+Fonctions globales.
+
+### print
+
+`print(...: any)`
+
+Écrit dans la console, comme log.info.
+
+```lua
+print("bonjour", self)
+```
+
+### type
+
+`type(value: any): string`
+
+Type d'une valeur : "number", "string", "table"…
+
+```lua
+log.info(type(12))
+```
+
+### typeof
+
+`typeof(value: any): string`
+
+Comme type, plus précis pour les valeurs du moteur.
+
+```lua
+log.info(typeof("a"))
+```
+
+### tostring
+
+`tostring(value: any): string`
+
+Convertit en texte.
+
+```lua
+log.info(tostring(3.5) .. " m")
+```
+
+### tonumber
+
+`tonumber(value: any, base: number?): number?`
+
+Convertit en nombre, ou nil si le texte n'en est pas un.
+
+```lua
+log.info(tonumber("42"), tonumber("ff", 16))
+```
+
+### pairs
+
+`pairs(t: any): (...any)`
+
+Parcourt toutes les clés d'une table, dans un ordre quelconque.
+
+```lua
+for nom, points in pairs({ ana = 3, bob = 5 }) do
+    log.info(nom, points)
+end
+```
+
+### ipairs
+
+`ipairs(t: {any}): (...any)`
+
+Parcourt une liste dans l'ordre.
+
+```lua
+for rang, nom in ipairs({ "ana", "bob" }) do
+    log.info(rang, nom)
+end
+```
+
+### next
+
+`next(t: any, key: any?): (...any)`
+
+Clé et valeur suivantes ; nil si la table est vide.
+
+```lua
+if next({}) == nil then log.info("vide", next({ 4 })) end
+```
+
+### select
+
+`select(i: number | "#", ...: any): (...any)`
+
+Arguments à partir du rang i, ou leur nombre avec "#".
+
+```lua
+log.info(select("#", "a", "b"), select(2, "a", "b"))
+```
+
+### pcall
+
+`pcall(f: (...any) -> ...any, ...: any): (...any)`
+
+Appelle une fonction et rattrape son erreur : renvoie vrai et le résultat, ou faux et l'erreur.
+
+```lua
+local ok, erreur = pcall(function()
+    entity.get(999999, "Name")
+end)
+if not ok then log.info("rattrapé :", erreur) end
+```
+
+### xpcall
+
+`xpcall(f: (...any) -> ...any, handler: (any) -> any, ...: any): (...any)`
+
+Comme pcall, avec une fonction qui reçoit l'erreur.
+
+```lua
+log.info(xpcall(function() error("raté") end, function(e) return "erreur : " .. tostring(e) end))
+```
+
+### error
+
+`error(message: any, level: number?)`
+
+Arrête la fonction avec une erreur.
+
+```lua
+local ok = pcall(function() error("munitions épuisées") end)
+log.info(ok)
+```
+
+### assert
+
+`assert(value: any, message: string?, ...: any): (...any)`
+
+Arrête la fonction si la valeur est fausse ou nil ; sinon la renvoie.
+
+```lua
+local vie = assert(tonumber("10"), "nombre attendu")
+log.info(vie)
+```
+
+### unpack
+
+`unpack(t: {any}, i: number?, j: number?): (...any)`
+
+Renvoie les éléments d'une liste, un par un.
+
+```lua
+local x, y = unpack({ 3, 4 })
+log.info(x, y)
+```
+
+### setmetatable
+
+`setmetatable(t: any, meta: any?): any`
+
+Donne une métatable à une table (valeurs par défaut, opérateurs).
+
+```lua
+local stats = setmetatable({ force = 3 }, { __index = { force = 1, vie = 10 } })
+log.info(stats.force, stats.vie)
+```
+
+### getmetatable
+
+`getmetatable(t: any): any`
+
+Métatable d'une table, ou nil.
+
+```lua
+local t = setmetatable({}, { nom = "modèle" })
+log.info(getmetatable(t).nom)
+```
+
+### rawget
+
+`rawget(t: any, key: any): any`
+
+Lit une clé sans passer par la métatable.
+
+```lua
+log.info(rawget({ vie = 10 }, "vie"))
+```
+
+### rawset
+
+`rawset(t: any, key: any, value: any): any`
+
+Écrit une clé sans passer par la métatable.
+
+```lua
+local t = rawset({}, "vie", 10)
+log.info(t.vie)
+```
+
+### rawequal
+
+`rawequal(a: any, b: any): boolean`
+
+Compare sans passer par la métatable.
+
+```lua
+log.info(rawequal(1, 1))
+```
+
+### rawlen
+
+`rawlen(t: any): number`
+
+Longueur sans passer par la métatable.
+
+```lua
+log.info(rawlen({ 1, 2, 3 }))
+```

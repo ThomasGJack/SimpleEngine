@@ -6,10 +6,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::world::World;
 use mlua::thread::ThreadStatus;
-use mlua::{Function, Lua, LuaOptions, MultiValue, StdLib, Table, Thread, VmState};
-use se_command::{EntityId, assign_ids};
+use mlua::{Function, IntoLuaMulti, Lua, LuaOptions, MultiValue, StdLib, Table, Thread, VmState};
+use se_command::{EntityId, Signal, Signals, assign_ids, entity_by_id};
 use se_core::FixedStep;
 use se_ecs::ComponentRegistry;
 
@@ -20,7 +21,10 @@ use crate::debug::{
     DBG_FN, DBG_HELPER, DebugPause, DebugState, StackFrame, instrument, nearest_lines,
 };
 use crate::log::clean_lua_error;
+use crate::spec::API_EVENTS;
+use crate::state::{GlobalScriptStates, ScriptState};
 use crate::watch::ScriptWatcher;
+use crate::zone::update_zones;
 use crate::{LogLevel, Script, ScriptError, ScriptLogs};
 
 /// Temps maximal accordé à un appel de script avant de l'interrompre (boucle infinie).
@@ -54,8 +58,10 @@ struct Loaded {
     /// Compilé avec l'instrumentation du débogueur.
     instrumented: bool,
     on_tick: Option<Function>,
-    /// `on_start()` des scripts globaux.
+    /// `on_start()` des scripts globaux, `on_start(self)` des scripts d'entité.
     on_start: Option<Function>,
+    /// Phase 135 : `on_enter`, `on_click`… présentes dans le script ([`API_EVENTS`]).
+    handlers: BTreeMap<&'static str, Function>,
     /// Dernière erreur d'exécution notée (évite d'en écrire une par tick).
     last_error: Option<String>,
 }
@@ -69,8 +75,71 @@ pub type LoadFilter = Box<dyn Fn(&str) -> Result<(), String> + Send>;
 /// renvoyer vers l'API pour ce qu'elle ne redéfinit pas).
 pub type EnvOverlay = Box<dyn Fn(&Lua, &str, &Table) -> mlua::Result<Option<Table>> + Send>;
 
+impl Loaded {
+    /// Fonction globale `name` du script.
+    fn function(&self, name: &str) -> Option<Function> {
+        self.env.raw_get::<Option<Function>>(name).ok().flatten()
+    }
+}
+
+/// Erreur lisible si `script` n'a pas de fonction globale `name`.
+fn find_function(
+    scripts: &BTreeMap<String, Loaded>,
+    script: &str,
+    name: &str,
+) -> Result<(), String> {
+    // Script inconnu de l'hôte (tests Luau, évaluation) : rien à vérifier.
+    let Some(loaded) = scripts.get(script) else {
+        return Ok(());
+    };
+    if loaded.function(name).is_some() {
+        return Ok(());
+    }
+    let mut known: Vec<String> = loaded
+        .env
+        .pairs::<String, mlua::Value>()
+        .flatten()
+        .filter(|(_, v)| v.is_function())
+        .map(|(k, _)| k)
+        .collect();
+    known.sort();
+    Err(format!(
+        "fonction « {name} » introuvable dans {script} (elle doit être globale : \
+         « function {name}(…) », sans « local ») ; fonctions du script : {}",
+        if known.is_empty() {
+            "aucune".to_owned()
+        } else {
+            known.join(", ")
+        }
+    ))
+}
+
+/// Argument d'un appel d'événement.
+#[derive(Clone)]
+enum EventArg {
+    Id(EntityId),
+    Text(String),
+    Json(serde_json::Value),
+    Nil,
+}
+
+impl EventArg {
+    fn id_or_nil(id: Option<EntityId>) -> Self {
+        id.map_or(Self::Nil, Self::Id)
+    }
+
+    fn to_lua(&self, lua: &Lua) -> mlua::Result<mlua::Value> {
+        Ok(match self {
+            Self::Id(id) => mlua::Value::Number(id.0 as f64),
+            Self::Text(s) => mlua::Value::String(lua.create_string(s)?),
+            Self::Json(v) => crate::convert::json_to_lua(lua, v)?,
+            Self::Nil => mlua::Value::Nil,
+        })
+    }
+}
+
 /// Appel à faire pendant un tick.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum CallKind {
     /// `on_start()` d'un script global (après chargement ou rechargement).
     Start,
@@ -78,6 +147,34 @@ enum CallKind {
     Global,
     /// `on_tick(self, dt)` d'un script d'entité.
     Entity(EntityId),
+    /// `on_start(self)` d'un script d'entité (une fois par entité).
+    EntityStart(EntityId),
+    /// Événement, message ou minuterie (`None` : script global).
+    Event(Option<EntityId>, Vec<EventArg>),
+}
+
+impl CallKind {
+    fn entity(&self) -> Option<EntityId> {
+        match self {
+            Self::Start | Self::Global => None,
+            Self::Entity(id) | Self::EntityStart(id) => Some(*id),
+            Self::Event(id, _) => *id,
+        }
+    }
+
+    fn args(&self, lua: &Lua, dt: f32) -> mlua::Result<MultiValue> {
+        match self {
+            Self::Start => Ok(MultiValue::new()),
+            Self::Global => dt.into_lua_multi(lua),
+            Self::Entity(id) => (id.0, dt).into_lua_multi(lua),
+            Self::EntityStart(id) => id.0.into_lua_multi(lua),
+            Self::Event(id, args) => id
+                .iter()
+                .map(|id| Ok(mlua::Value::Number(id.0 as f64)))
+                .chain(args.iter().map(|a| a.to_lua(lua)))
+                .collect(),
+        }
+    }
 }
 
 /// Appel en attente : neuf, ou coroutine arrêtée par le débogueur à reprendre.
@@ -106,6 +203,11 @@ pub struct ScriptHost {
     failed: BTreeMap<String, String>,
     /// Scripts globaux (sans entité, ex. scripts de ressource) : `on_start()` puis `on_tick(dt)`.
     globals: BTreeSet<String>,
+    /// Phase 135 : dernier signal lu dans [`Signals`].
+    signal_cursor: u64,
+    /// Entités dont `on_start(self)` a échoué : rappelé quand le script est corrigé.
+    failed_starts: BTreeMap<EntityId, String>,
+    retry_starts: BTreeSet<EntityId>,
     /// Scripts globaux dont `on_start()` doit être appelé au prochain tick.
     pending_start: BTreeSet<String>,
     filter: Option<LoadFilter>,
@@ -233,6 +335,9 @@ impl ScriptHost {
             scripts: BTreeMap::new(),
             failed: BTreeMap::new(),
             globals: BTreeSet::new(),
+            signal_cursor: 0,
+            failed_starts: BTreeMap::new(),
+            retry_starts: BTreeSet::new(),
             pending_start: BTreeSet::new(),
             filter: None,
             overlay: None,
@@ -624,6 +729,12 @@ impl ScriptHost {
         let main = result?;
         let on_tick: Option<Function> = env.raw_get("on_tick")?;
         let on_start: Option<Function> = env.raw_get("on_start")?;
+        let mut handlers = BTreeMap::new();
+        for event in API_EVENTS {
+            if let Some(f) = env.raw_get::<Option<Function>>(event.name)? {
+                handlers.insert(event.name, f);
+            }
+        }
         env.set_readonly(true);
         // Phase 102 : environnement gelé → `safeenv` : appels directs des fonctions intégrées
         // (`math.sin`, `string.sub`… sans recherche de nom), `pairs`/`ipairs` rapides. Les
@@ -648,6 +759,7 @@ impl ScriptHost {
                 instrumented,
                 on_tick,
                 on_start,
+                handlers,
                 last_error: None,
             },
         );
@@ -687,6 +799,14 @@ impl ScriptHost {
                 if self.globals.contains(name) {
                     self.pending_start.insert(name.to_owned());
                 }
+                let retry_starts = &mut self.retry_starts;
+                self.failed_starts.retain(|id, script| {
+                    let fixed = script == name;
+                    if fixed {
+                        retry_starts.insert(*id);
+                    }
+                    !fixed
+                });
                 if had {
                     self.reloads += 1;
                     self.logs
@@ -737,8 +857,9 @@ impl ScriptHost {
         reloaded
     }
 
-    /// Un tick de scripts : rechargements en attente, puis `on_tick(self, dt)` de chaque
-    /// entité portant un [`Script`], par ordre d'ID (déterministe). Renvoie le nombre
+    /// Un tick de scripts : rechargements en attente, `on_start`, événements et messages
+    /// reçus, minuteries qui sonnent, puis `on_tick(self, dt)` de chaque entité portant un
+    /// [`Script`], par ordre d'ID (déterministe). Renvoie le nombre
     /// d'appels réussis. Les erreurs vont dans [`Self::logs`] sans arrêter les autres scripts.
     pub fn run_tick(&mut self, world: &mut World, dt: f32) -> usize {
         let ok = self.run_tick_inner(world, dt);
@@ -782,6 +903,7 @@ impl ScriptHost {
         }
         self.resume = false;
         assign_ids(world, &self.registry);
+        update_zones(world, &self.registry);
         let mut query = world.query::<(&EntityId, &Script)>();
         let mut targets: Vec<(EntityId, String)> = query
             .iter(world)
@@ -793,6 +915,7 @@ impl ScriptHost {
                 let _ = self.reload(path);
             }
         }
+        // Ordre d'un tick : démarrages, événements et messages, minuteries, puis `on_tick`.
         let mut calls: Vec<Pending> = Vec::new();
         let starts = std::mem::take(&mut self.pending_start);
         for name in &starts {
@@ -801,6 +924,9 @@ impl ScriptHost {
                 calls.push(Pending::Fresh(CallKind::Start, name.clone(), f));
             }
         }
+        self.queue_entity_starts(world, &targets, &mut calls);
+        self.queue_signals(world, &targets, &mut calls);
+        self.queue_timers(world, dt, &mut calls);
         for name in &self.globals {
             if let Some(f) = self.scripts.get(name).and_then(|l| l.on_tick.clone()) {
                 calls.push(Pending::Fresh(CallKind::Global, name.clone(), f));
@@ -816,20 +942,299 @@ impl ScriptHost {
         self.execute(world, dt, calls)
     }
 
+    /// `on_start(self)` des entités nouvelles, ou qui ont changé de script. Le démarrage est
+    /// noté dans l'ECS : un rechargement du script ne le rejoue pas.
+    fn queue_entity_starts(
+        &mut self,
+        world: &mut World,
+        targets: &[(EntityId, String)],
+        calls: &mut Vec<Pending>,
+    ) {
+        for (id, path) in targets {
+            let Some(f) = self.scripts.get(path).and_then(|l| l.on_start.clone()) else {
+                continue;
+            };
+            let Ok(e) = entity_by_id(world, *id) else {
+                continue;
+            };
+            let retry = self.retry_starts.remove(id);
+            let started = world
+                .get::<ScriptState>(e)
+                .is_some_and(|s| s.script == *path);
+            if started && !retry {
+                continue;
+            }
+            if !started {
+                world.entity_mut(e).insert(ScriptState::new(path));
+            }
+            calls.push(Pending::Fresh(CallKind::EntityStart(*id), path.clone(), f));
+        }
+    }
+
+    /// Distribue les signaux déposés depuis le dernier tick (contacts, zones, clics, joueurs,
+    /// messages) aux scripts qui les attendent.
+    fn queue_signals(
+        &mut self,
+        world: &mut World,
+        targets: &[(EntityId, String)],
+        calls: &mut Vec<Pending>,
+    ) {
+        let (signals, lost) = {
+            let queue = world.get_resource_or_insert_with(Signals::default);
+            let (new, lost) = queue.since(self.signal_cursor);
+            let signals: Vec<Signal> = new.cloned().collect();
+            self.signal_cursor = queue.last_seq();
+            (signals, lost)
+        };
+        if lost > 0 {
+            self.logs.push(
+                LogLevel::Warn,
+                "<moteur>",
+                None,
+                format!("{lost} événement(s) perdu(s) : trop d'événements en un seul tick"),
+            );
+        }
+        if signals.is_empty() {
+            return;
+        }
+        // Abonnés par message : scripts globaux d'abord, puis entités par ID.
+        let mut subscribers: BTreeMap<String, Vec<(Option<EntityId>, String, String)>> =
+            BTreeMap::new();
+        if signals.iter().any(|s| matches!(s, Signal::Message { .. })) {
+            let mut add = |id: Option<EntityId>, state: &ScriptState| {
+                for sub in &state.subscriptions {
+                    subscribers.entry(sub.message.clone()).or_default().push((
+                        id,
+                        state.script.clone(),
+                        sub.function.clone(),
+                    ));
+                }
+            };
+            if let Some(states) = world.get_resource::<GlobalScriptStates>() {
+                for (name, state) in &states.0 {
+                    if self.globals.contains(name) {
+                        add(None, state);
+                    }
+                }
+            }
+            for (id, path) in targets {
+                if self.scripts.contains_key(path)
+                    && let Ok(e) = entity_by_id(world, *id)
+                    && let Some(state) = world.get::<ScriptState>(e)
+                    && state.script == *path
+                {
+                    add(Some(*id), state);
+                }
+            }
+        }
+        for signal in signals {
+            match signal {
+                Signal::Contact { a, b, started } => {
+                    let name = if started {
+                        "on_contact"
+                    } else {
+                        "on_contact_end"
+                    };
+                    self.queue_global_event(name, &[EventArg::Id(a), EventArg::Id(b)], calls);
+                    self.queue_entity_event(targets, a, name, vec![EventArg::Id(b)], calls);
+                    self.queue_entity_event(targets, b, name, vec![EventArg::Id(a)], calls);
+                }
+                Signal::Zone {
+                    zone,
+                    other,
+                    entered,
+                } => {
+                    let name = if entered { "on_enter" } else { "on_exit" };
+                    self.queue_global_event(
+                        name,
+                        &[EventArg::Id(zone), EventArg::Id(other)],
+                        calls,
+                    );
+                    self.queue_entity_event(targets, zone, name, vec![EventArg::Id(other)], calls);
+                }
+                Signal::Click { target, button, by } => {
+                    let rest = vec![EventArg::Text(button), EventArg::id_or_nil(by)];
+                    let mut all = vec![EventArg::Id(target)];
+                    all.extend(rest.iter().cloned());
+                    self.queue_global_event("on_click", &all, calls);
+                    self.queue_entity_event(targets, target, "on_click", rest, calls);
+                }
+                Signal::Player {
+                    player,
+                    name,
+                    joined,
+                } => {
+                    let handler = if joined {
+                        "on_player_join"
+                    } else {
+                        "on_player_leave"
+                    };
+                    let args = vec![EventArg::Id(player), EventArg::Text(name)];
+                    self.queue_event_for_all(targets, handler, &args, calls);
+                }
+                Signal::Arrive { entity, reached } => {
+                    let done = EventArg::Json(reached.into());
+                    let all = [EventArg::Id(entity), done.clone()];
+                    self.queue_global_event("on_arrive", &all, calls);
+                    self.queue_entity_event(targets, entity, "on_arrive", vec![done], calls);
+                }
+                Signal::UiAction { action, screen } => {
+                    let args = [EventArg::Text(action), EventArg::Text(screen)];
+                    self.queue_event_for_all(targets, "on_ui_action", &args, calls);
+                }
+                Signal::UiChange { key, value } => {
+                    let args = [EventArg::Text(key), EventArg::Json(value)];
+                    self.queue_event_for_all(targets, "on_ui_change", &args, calls);
+                }
+                Signal::Message {
+                    name,
+                    data,
+                    from,
+                    to,
+                } => {
+                    for (id, script, function) in subscribers.get(&name).into_iter().flatten() {
+                        if to.is_some() && *id != to {
+                            continue;
+                        }
+                        let args = vec![EventArg::Json(data.clone()), EventArg::id_or_nil(from)];
+                        self.queue_named(*id, script, function, args, calls);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Événement qui ne vise aucune entité : tous les scripts qui l'attendent.
+    fn queue_event_for_all(
+        &self,
+        targets: &[(EntityId, String)],
+        name: &str,
+        args: &[EventArg],
+        calls: &mut Vec<Pending>,
+    ) {
+        self.queue_global_event(name, args, calls);
+        for (id, _) in targets {
+            self.queue_entity_event(targets, *id, name, args.to_vec(), calls);
+        }
+    }
+
+    fn queue_global_event(&self, name: &str, args: &[EventArg], calls: &mut Vec<Pending>) {
+        for script in &self.globals {
+            if let Some(f) = self.scripts.get(script).and_then(|l| l.handlers.get(name)) {
+                calls.push(Pending::Fresh(
+                    CallKind::Event(None, args.to_vec()),
+                    script.clone(),
+                    f.clone(),
+                ));
+            }
+        }
+    }
+
+    fn queue_entity_event(
+        &self,
+        targets: &[(EntityId, String)],
+        id: EntityId,
+        name: &str,
+        args: Vec<EventArg>,
+        calls: &mut Vec<Pending>,
+    ) {
+        let Ok(at) = targets.binary_search_by_key(&id, |t| t.0) else {
+            return;
+        };
+        let path = &targets[at].1;
+        if let Some(f) = self.scripts.get(path).and_then(|l| l.handlers.get(name)) {
+            calls.push(Pending::Fresh(
+                CallKind::Event(Some(id), args),
+                path.clone(),
+                f.clone(),
+            ));
+        }
+    }
+
+    /// Appelle la fonction `function` de `script`, désignée par un abonnement ou une
+    /// minuterie ; erreur lisible si elle a disparu depuis (script modifié).
+    fn queue_named(
+        &mut self,
+        id: Option<EntityId>,
+        script: &str,
+        function: &str,
+        args: Vec<EventArg>,
+        calls: &mut Vec<Pending>,
+    ) {
+        let found = self.scripts.get(script).and_then(|l| l.function(function));
+        match found {
+            Some(f) => calls.push(Pending::Fresh(
+                CallKind::Event(id, args),
+                script.to_owned(),
+                f,
+            )),
+            None => {
+                if let Err(e) = find_function(&self.scripts, script, function)
+                    && let Some(l) = self.scripts.get_mut(script)
+                    && l.last_error.as_ref() != Some(&e)
+                {
+                    self.logs.push(LogLevel::Error, script, None, e.clone());
+                    l.last_error = Some(e);
+                }
+            }
+        }
+    }
+
+    /// Fait avancer les minuteries des scripts de cet hôte et prépare celles qui sonnent.
+    fn queue_timers(&mut self, world: &mut World, dt: f32, calls: &mut Vec<Pending>) {
+        let dt = f64::from(dt);
+        let mut due: Vec<(Option<EntityId>, String, String, serde_json::Value)> = Vec::new();
+        if let Some(mut states) = world.get_resource_mut::<GlobalScriptStates>() {
+            for (name, state) in &mut states.0 {
+                if self.globals.contains(name) {
+                    for (function, data) in state.advance(dt) {
+                        due.push((None, name.clone(), function, data));
+                    }
+                }
+            }
+        }
+        let mut rings: Vec<(EntityId, String, String, serde_json::Value)> = Vec::new();
+        let mut query = world.query::<(&EntityId, &Script, &mut ScriptState)>();
+        for (id, script, mut state) in query.iter_mut(world) {
+            if state.timers.is_empty()
+                || state.script != script.path
+                || !self.scripts.contains_key(&script.path)
+            {
+                continue;
+            }
+            // Le compte à rebours n'est pas un « changement » : ni réplication ni resynchro.
+            for (function, data) in state.bypass_change_detection().advance(dt) {
+                rings.push((*id, script.path.clone(), function, data));
+            }
+        }
+        // Tri stable : par entité, puis ordre de création des minuteries.
+        rings.sort_by_key(|r| r.0);
+        due.extend(rings.into_iter().map(|(id, s, f, d)| (Some(id), s, f, d)));
+        for (id, script, function, data) in due {
+            let args = vec![EventArg::Json(data)];
+            self.queue_named(id, &script, &function, args, calls);
+        }
+    }
+
     /// Exécute une file d'appels ; s'arrête au premier point d'arrêt atteint (le reste de la
     /// file est gardé pour la reprise).
     #[allow(clippy::too_many_lines)]
     fn execute(&mut self, world: &mut World, dt: f32, calls: Vec<Pending>) -> usize {
         let mut logs = std::mem::take(&mut self.logs);
         let mut errors: Vec<(String, String)> = Vec::new();
+        let mut failed_starts: Vec<(EntityId, String)> = Vec::new();
         let mut ok = 0;
         let mut paused: Option<Paused> = None;
         {
+            let scripts = &self.scripts;
+            let has_function = |script: &str, name: &str| find_function(scripts, script, name);
             let ctx = ApiContext {
                 world: std::cell::RefCell::new(world),
                 registry: &self.registry,
                 logs: std::cell::RefCell::new(&mut logs),
                 current: std::cell::RefCell::new(String::new()),
+                entity: std::cell::Cell::new(None),
+                has_function: &has_function,
             };
             let epoch = self.epoch;
             let budget = self.budget;
@@ -841,6 +1246,12 @@ impl ScriptHost {
             let result = with_api(&self.lua, &self.api, &ctx, || {
                 let mut queue = calls.into_iter();
                 while let Some(call) = queue.next() {
+                    // Entité supprimée plus tôt dans le même tick : plus rien à exécuter.
+                    if let Pending::Fresh(CallKind::Entity(id), ..) = &call
+                        && entity_by_id(&mut ctx.world.borrow_mut(), *id).is_err()
+                    {
+                        continue;
+                    }
                     #[allow(clippy::cast_possible_truncation)]
                     deadline.store(
                         (epoch.elapsed() + budget).as_nanos() as u64,
@@ -848,35 +1259,32 @@ impl ScriptHost {
                     );
                     let started = Instant::now();
                     // Appel direct, ou dans une coroutine pour un script en mode débogage.
-                    let (kind, path, outcome) = match call {
-                        Pending::Fresh(kind, path, f) if !debug_files.contains(&path) => {
-                            ctx.current.replace(path.clone());
-                            let result = match kind {
-                                CallKind::Start => f.call::<()>(()),
-                                CallKind::Global => f.call::<()>(dt),
-                                CallKind::Entity(id) => f.call::<()>((id.0, dt)),
-                            };
-                            (kind, path, result.map(|()| None))
+                    let (kind, path, call) = match call {
+                        Pending::Fresh(kind, path, f) => (kind, path, Ok(f)),
+                        Pending::Resume(kind, path, thread) => (kind, path, Err(thread)),
+                    };
+                    ctx.entity.set(kind.entity());
+                    ctx.current.replace(path.clone());
+                    // Entité supprimée plus tôt dans le tick : son événement n'a plus de sens.
+                    if let (CallKind::Event(Some(id), _), Ok(_)) = (&kind, &call)
+                        && entity_by_id(&mut ctx.world.borrow_mut(), *id).is_err()
+                    {
+                        continue;
+                    }
+                    let outcome = match call {
+                        Ok(f) if !debug_files.contains(&path) => match &kind {
+                            // Appel le plus fréquent : sans liste d'arguments intermédiaire.
+                            CallKind::Entity(id) => f.call::<()>((id.0, dt)),
+                            other => other.args(lua, dt).and_then(|a| f.call::<()>(a)),
                         }
-                        Pending::Fresh(kind, path, f) => {
-                            ctx.current.replace(path.clone());
-                            let outcome = lua.create_thread(f).and_then(|thread| {
-                                let values = match kind {
-                                    CallKind::Start => thread.resume::<MultiValue>(()),
-                                    CallKind::Global => thread.resume::<MultiValue>(dt),
-                                    CallKind::Entity(id) => thread.resume::<MultiValue>((id.0, dt)),
-                                }?;
-                                Ok(yielded(thread, values))
-                            });
-                            (kind, path, outcome)
-                        }
-                        Pending::Resume(kind, path, thread) => {
-                            ctx.current.replace(path.clone());
-                            let outcome = thread
-                                .resume::<MultiValue>(())
-                                .map(|values| yielded(thread, values));
-                            (kind, path, outcome)
-                        }
+                        .map(|()| None),
+                        Ok(f) => lua.create_thread(f).and_then(|thread| {
+                            let values = thread.resume::<MultiValue>(kind.args(lua, dt)?)?;
+                            Ok(yielded(thread, values))
+                        }),
+                        Err(thread) => thread
+                            .resume::<MultiValue>(())
+                            .map(|values| yielded(thread, values)),
                     };
                     profiler.record(&path, started.elapsed());
                     match outcome {
@@ -892,10 +1300,7 @@ impl ScriptHost {
                                     file: path,
                                     line,
                                     reason,
-                                    entity: match kind {
-                                        CallKind::Entity(id) => Some(id),
-                                        _ => None,
-                                    },
+                                    entity: kind.entity(),
                                     stack,
                                 },
                                 thread,
@@ -904,7 +1309,12 @@ impl ScriptHost {
                             });
                             break;
                         }
-                        Err(e) => errors.push((path, clean_lua_error(&e))),
+                        Err(e) => {
+                            if let CallKind::EntityStart(id) = kind {
+                                failed_starts.push((id, path.clone()));
+                            }
+                            errors.push((path, clean_lua_error(&e)));
+                        }
                     }
                 }
                 deadline.store(0, Ordering::Relaxed);
@@ -913,6 +1323,7 @@ impl ScriptHost {
                 errors.push(("<moteur>".to_owned(), clean_lua_error(&e)));
             }
         }
+        self.failed_starts.extend(failed_starts);
         for (path, message) in errors {
             let message = readonly_hint(message);
             self.tick_errors.push((path.clone(), message.clone()));
@@ -1113,11 +1524,15 @@ impl ScriptHost {
         let self_id = self.paused.as_ref().and_then(|p| p.info.entity);
         let mut logs = std::mem::take(&mut self.logs);
         let result = {
+            let scripts = &self.scripts;
+            let has_function = |script: &str, name: &str| find_function(scripts, script, name);
             let ctx = ApiContext {
                 world: std::cell::RefCell::new(world),
                 registry: &self.registry,
                 logs: std::cell::RefCell::new(&mut logs),
                 current: std::cell::RefCell::new(target.clone()),
+                entity: std::cell::Cell::new(self_id),
+                has_function: &has_function,
             };
             let lua = &self.lua;
             self.arm();
@@ -1179,8 +1594,8 @@ pub fn run_scripts(world: &mut World) {
     });
 }
 
-/// Branche les scripts sur les parties rejouables (phase 111) : actions d'`input.toml` et
-/// graine de `math.random`.
+/// Branche les scripts sur les parties rejouables (phase 111) : actions d'`input.toml`,
+/// signaux (clics, joueurs, interface…), minuteries des scripts globaux et graine de `math.random`.
 pub fn add_session_hooks(world: &mut World) {
     use crate::ScriptActions;
     let mut hooks = world
@@ -1198,6 +1613,48 @@ pub fn add_session_hooks(world: &mut World) {
                     world.remove_resource::<ScriptActions>();
                 }
             }
+            Ok(())
+        },
+    );
+    // Phase 135 : ce que les scripts vont recevoir au début du tick. Le numéro du dernier
+    // signal distingue deux ticks qui apportent les mêmes signaux.
+    hooks.channel(
+        "signals",
+        |world| {
+            let cursor = world.get_non_send::<ScriptHost>()?.signal_cursor;
+            let queue = world.get_resource::<Signals>()?;
+            let new: Vec<&Signal> = queue.since(cursor).0.collect();
+            (!new.is_empty()).then(|| serde_json::json!([queue.last_seq(), new]))
+        },
+        |world, value| {
+            let recorded: Option<(u64, Vec<Signal>)> =
+                serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+            let signals = recorded.map(|(_, s)| s).unwrap_or_default();
+            let Some(cursor) = world.get_non_send::<ScriptHost>().map(|h| h.signal_cursor) else {
+                return Ok(());
+            };
+            let cursor = world
+                .get_resource_or_insert_with(Signals::default)
+                .replace_since(cursor, signals);
+            if let Some(mut host) = world.get_non_send_mut::<ScriptHost>() {
+                host.signal_cursor = cursor;
+            }
+            Ok(())
+        },
+    );
+    // Phase 135 : abonnements et minuteries des scripts globaux, sans entité pour les porter.
+    hooks.channel(
+        "global_scripts",
+        |world| {
+            let states = world.get_resource::<GlobalScriptStates>()?;
+            (!states.0.is_empty())
+                .then(|| serde_json::to_value(states).ok())
+                .flatten()
+        },
+        |world, value| {
+            let states: Option<GlobalScriptStates> =
+                serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+            world.insert_resource(states.unwrap_or_default());
             Ok(())
         },
     );

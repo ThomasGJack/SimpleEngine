@@ -29,6 +29,8 @@ const MIN_GAP: f32 = 2.0;
 const ACCEL: f32 = 2.5;
 /// Freinage confortable (m/s²).
 const BRAKE: f32 = 6.0;
+/// Recul de la ligne d'arrêt au bord du carrefour (m) : le passage piéton (3 m) reste libre.
+const STOP_LINE: f32 = 3.5;
 /// Cycle d'un feu (s) : vert axe nord-sud, orange, rouge partout, vert axe est-ouest…
 pub const LIGHT_CYCLE: f32 = 32.0;
 /// Durée du vert pour un axe (s).
@@ -655,7 +657,7 @@ impl TrafficSim {
     fn stop_distance(&self, car: &Car) -> Option<f32> {
         let (index, at) = Self::next_crossing(&self.network, car)?;
         let cross = &self.network.crossings(car.axis)[index];
-        let line = (at - car.s).abs() - cross.half_width - 1.5 - CAR_LENGTH * 0.5;
+        let line = (at - car.s).abs() - cross.half_width - STOP_LINE - CAR_LENGTH * 0.5;
         if line < 0.0 {
             // Déjà engagée dans le carrefour : on dégage.
             return None;

@@ -20,11 +20,12 @@ mod wetting;
 use std::collections::BTreeMap;
 
 use bevy_ecs::entity::Entity;
+use bevy_ecs::query::{Or, QueryState, With};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use glam::{Quat, Vec3};
 use se_core::{Engine, FixedStep};
-use se_ecs::{ComponentRegistry, EntityId, LiquidTank, Transform3d, Water};
+use se_ecs::{ComponentRegistry, EntityId, LiquidTank, Transform3d, Water, WetFilm};
 use se_matter::{Fluid, Library, PipeFlow};
 use se_physics::{BodyKind, Collider3d, ExternalForce3d, Physics3dConfig, RigidBody3d};
 use serde::Serialize;
@@ -146,8 +147,20 @@ pub fn install_liquids(engine: &mut Engine) {
     engine.add_fixed_systems(liquid_step);
 }
 
-/// Système exclusif : un pas de tous les liquides.
-pub fn liquid_step(world: &mut World) {
+/// Ce qui demande un calcul : un liquide, un objet mouillé ou une poussée à retirer.
+type AnyLiquid = Or<(
+    With<Water>,
+    With<LiquidTank>,
+    With<WetFilm>,
+    With<ExternalForce3d>,
+)>;
+
+/// Système exclusif : un pas de tous les liquides. Un monde sans liquide ne coûte rien.
+pub fn liquid_step(world: &mut World, any: &mut QueryState<(), AnyLiquid>) {
+    if any.query(world).is_empty() {
+        clear_report(world);
+        return;
+    }
     let mut waters = world.query::<(Entity, &Water, &Transform3d)>();
     let mut tanks = world.query::<(Entity, &LiquidTank, &Transform3d)>();
     if waters.iter(world).next().is_none() && tanks.iter(world).next().is_none() {

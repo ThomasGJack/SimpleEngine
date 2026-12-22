@@ -1,0 +1,159 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "components": {
+        "Name": "herbe",
+        "Transform": { "translation": [0, 0], "scale": [26, 15] },
+        "Sprite": { "image": "@white", "color": [0.06, 0.17, 0.05, 1] }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre 1",
+        "Transform": { "translation": [-6.3, -4.8] },
+        "Sprite": { "image": "images/arbre.png", "size": [2, 3] },
+        "Data": { "wood": 3 }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre 2",
+        "Transform": { "translation": [-2.5, -4.1] },
+        "Sprite": { "image": "images/arbre.png", "size": [2, 3] },
+        "Data": { "wood": 3 }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre 3",
+        "Transform": { "translation": [-10.4, -1.2] },
+        "Sprite": { "image": "images/arbre.png", "size": [2, 3] },
+        "Data": { "wood": 3 }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre 4",
+        "Transform": { "translation": [10.0, 3.6] },
+        "Sprite": { "image": "images/arbre.png", "size": [2, 3] },
+        "Data": { "wood": 3 }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre 5",
+        "Transform": { "translation": [6.4, -3.3] },
+        "Sprite": { "image": "images/arbre.png", "size": [2, 3] },
+        "Data": { "wood": 3 }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre 6",
+        "Transform": { "translation": [-6.9, 5.1] },
+        "Sprite": { "image": "images/arbre.png", "size": [2, 3] },
+        "Data": { "wood": 3 }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre 7",
+        "Transform": { "translation": [-4.6, 1.5] },
+        "Sprite": { "image": "images/arbre.png", "size": [2, 3] },
+        "Data": { "wood": 3 }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre 8",
+        "Transform": { "translation": [5.6, 4.3] },
+        "Sprite": { "image": "images/arbre.png", "size": [2, 3] },
+        "Data": { "wood": 3 }
+      }
+    },
+    {
+      "components": {
+        "Name": "buisson 1",
+        "Transform": { "translation": [9.1, -5.0] },
+        "Sprite": { "image": "images/buisson.png", "size": [1.2, 1.2] },
+        "Data": { "berries": 1, "regrow": 0 }
+      }
+    },
+    {
+      "components": {
+        "Name": "buisson 2",
+        "Transform": { "translation": [2.5, 2.1] },
+        "Sprite": { "image": "images/buisson.png", "size": [1.2, 1.2] },
+        "Data": { "berries": 1, "regrow": 0 }
+      }
+    },
+    {
+      "components": {
+        "Name": "buisson 3",
+        "Transform": { "translation": [0.1, -3.9] },
+        "Sprite": { "image": "images/buisson.png", "size": [1.2, 1.2] },
+        "Data": { "berries": 1, "regrow": 0 }
+      }
+    },
+    {
+      "components": {
+        "Name": "buisson 4",
+        "Transform": { "translation": [9.8, 0.9] },
+        "Sprite": { "image": "images/buisson.png", "size": [1.2, 1.2] },
+        "Data": { "berries": 1, "regrow": 0 }
+      }
+    },
+    {
+      "components": {
+        "Name": "buisson 5",
+        "Transform": { "translation": [2.4, -0.8] },
+        "Sprite": { "image": "images/buisson.png", "size": [1.2, 1.2] },
+        "Data": { "berries": 1, "regrow": 0 }
+      }
+    },
+    {
+      "components": {
+        "Name": "buisson 6",
+        "Transform": { "translation": [-8.1, -2.3] },
+        "Sprite": { "image": "images/buisson.png", "size": [1.2, 1.2] },
+        "Data": { "berries": 1, "regrow": 0 }
+      }
+    },
+    {
+      "components": {
+        "Name": "heros",
+        "Transform": { "translation": [0, 0] },
+        "Sprite": { "image": "images/heros.png", "size": [1, 1] },
+        "Data": { "speed": 5, "health": 100, "hunger": 100, "wood": 0 },
+        "Script": { "path": "heros.luau" }
+      }
+    },
+    {
+      "components": {
+        "Name": "nuit",
+        "Transform": { "translation": [0, 0], "scale": [26, 15] },
+        "Sprite": { "image": "@white", "color": [0.0, 0.0, 0.03, 0.0] }
+      }
+    },
+    {
+      "components": {
+        "Name": "monde",
+        "UiLabel": { "text": "Jour 1", "position": [24, 24], "size": 26, "role": "score" },
+        "Data": { "time": 0, "day": 1, "over": false },
+        "Script": { "path": "monde.luau" }
+      }
+    },
+    {
+      "components": {
+        "Name": "consigne",
+        "UiLabel": {
+          "text": "E : couper ou cueillir   F : allumer un feu (3 bois)",
+          "position": [24, 660],
+          "size": 20,
+          "role": "consigne"
+        }
+      }
+    }
+  ]
+}

@@ -21,13 +21,17 @@ Write-Host "==> SimpleEngine $Version ($target)"
 $env:RUSTFLAGS = "-C target-feature=+crt-static"
 cargo build --release --locked -p editor -p client -p server -p installer
 if ($LASTEXITCODE -ne 0) { Write-Host "ECHEC : cargo build" -ForegroundColor Red; exit $LASTEXITCODE }
+# Runtime des jeux : le bouton « Build » de l'éditeur installé le copie, sans Rust.
+cargo build --profile dist --locked -p client --no-default-features
+if ($LASTEXITCODE -ne 0) { Write-Host "ECHEC : cargo build (runtime)" -ForegroundColor Red; exit $LASTEXITCODE }
 
 $stage = Join-Path $Out "SimpleEngine-$Version-$target"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
-New-Item -ItemType Directory -Force -Path (Join-Path $stage "bin") | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $stage "bin\runtime") | Out-Null
 foreach ($b in @("editor", "client", "server")) {
     Copy-Item "target\release\$b.exe" (Join-Path $stage "bin\$b.exe")
 }
+Copy-Item "target\dist\client.exe" (Join-Path $stage "bin\runtime\client.exe")
 Copy-Item -Recurse assets (Join-Path $stage "assets")
 Copy-Item -Recurse examples (Join-Path $stage "examples")
 New-Item -ItemType Directory -Force -Path (Join-Path $stage "tools") | Out-Null
