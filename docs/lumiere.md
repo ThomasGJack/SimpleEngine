@@ -131,6 +131,8 @@ SE_SHOT_DIR=captures SE_PRESETS=low,medium,high,ultra SE_SAMPLES=2048 SE_HEIGHT=
 
 En « haut », les surfaces lisses (rugosité sous 0,4 : carrosserie, vitre, chrome) sont tracées à pleine résolution, le reste à demi-résolution. Un reflet ne se déplace pas comme la surface qui le montre : sur un toit il reste avec le décor, sur une aile bombée il glisse. À chaque pixel, `denoise.wgsl` cherche l'endroit de la surface qui montrait le même point à l'image précédente, à partir des positions, des normales voisines (la courbure) et de la vitesse de l'objet. L'historique est ensuite ramené parmi les reflets voisins de l'image actuelle, car l'ombre de la voiture se déplace avec elle.
 
+Le verre transparent a son propre reflet (`raytrace/glass.rs`, entrée `cs_glass` de `hybrid.wgsl`) : la vitre la plus proche de chaque pixel est dessinée à part, puis un seul rayon part de chaque pixel de verre. Un reflet de verre est net, il n'a pas besoin de débruitage. Limites : le verre dépoli (rugosité au-dessus de 0,4), les vitres lointaines vues à travers une autre et les scènes sans aucune ombre (ni soleil ni lampe) gardent l'image d'ambiance. Le temps passé apparaît sous « reflets des vitres » quand la scène n'a pas de liquide.
+
 | Boule chromée à 90 km/h entre des poteaux | Écart à l'image calculée d'un coup | Grain |
 |---|---|---|
 | Suivi par la seule distance du point reflété | 6,1 / 255 | 1,67 |

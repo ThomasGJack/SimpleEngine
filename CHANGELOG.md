@@ -200,6 +200,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Échap et « Quitter » dans une partie en ligne** ouvrent la pause du jeu et ferment vraiment la partie, comme en solo.
 - **Foule dans une grande ville.** Les passants animés faisaient relire tout le décor à chaque image. Le décor est maintenant gardé, seuls les personnages animés sont relus ; un objet qui chauffe change d'éclat dès l'image suivante.
 - **Reflets nets sur une voiture lancée.** La carrosserie, les vitres et l'aileron ne se couvrent plus de points ni de taches : le reflet suit la vitesse et la courbure de la surface. Un sol coloré par une image s'y reflète à sa couleur, et non plus en blanc.
+- **Les vitres reflètent ce qui les entoure.** En « haut », le reflet d'une vitre est calculé par rayon : la route, l'herbe et le rétroviseur s'y voient à leur place, sans rayures. La vitre du fond d'un habitacle ne reflète plus le ciel, qui l'éclaircissait trop.
 - **Collines lointaines sans points d'ombre.** Un relief affiché en version simplifiée ne se fait plus d'ombre à lui-même.
 - Sons en ligne : un objet qui glissait ou roulait prenait tout le débit réservé aux sons du monde, et les chocs, casses et explosions suivants étaient perdus. Les frottements en ont maintenant la moitié au plus, et une explosion passe toujours.
 - En ligne, le conducteur ne se fait plus recaler en touchant une autre voiture : les chocs entre véhicules sont prédits comme le reste de la conduite, avec le calcul du serveur (dans une course à huit, 13 cm d'écart au plus, contre plus de 2 m).
