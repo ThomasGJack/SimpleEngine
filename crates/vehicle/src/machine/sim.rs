@@ -690,7 +690,14 @@ pub fn step(
             n.throttle = 0.0;
         }
     }
-    let lowest = body.at.y - m.rest() - m.cg.y - road.below;
+    let mut lowest = body.at.y - m.rest() - m.cg.y - road.below;
+    // Posé dans la scène en partie sous le sol : remis dessus, au lieu d'être catapulté par ses
+    // ressorts. Un véhicule qui a déjà roulé touche le sol ou bouge.
+    let placed = !s.has(FLAG_GROUNDED) && body.velocity == Vec3::ZERO && body.spin == Vec3::ZERO;
+    if placed && lowest < -0.1 && matches!(built.family, VehicleKind::Car | VehicleKind::Moto) {
+        body.at.y -= lowest;
+        lowest = 0.0;
+    }
     let view = View {
         rotation: body.rotation,
         velocity: body.velocity,

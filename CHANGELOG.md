@@ -131,6 +131,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- Un véhicule posé dans la scène en partie sous le sol est remis dessus, au lieu d'être catapulté par ses ressorts.
 - **Une vieille explosion ne se rejoue plus chez un joueur qui arrive.** L'explosion terminée s'éteint sur le serveur au bout de 30 s ; un joueur entré plus tard ne la voit plus partir à son arrivée.
 - **Animaux sans plantation :** ils se multipliaient sans limite (40 lapins, 40 millions dix ans plus tard) et figeaient le serveur. L'herbe de leur domaine les limite, et un groupe ne dépasse plus 100 000 têtes.
 - **Véhicules de bots :** ils restaient pour toujours en panne sèche, pneus usés ou sur le toit. Ils refont le plein, changent de pneus et se remettent sur leurs roues. Leurs avions ne virent plus au ras du sol, ce qui les retournait au décollage.

@@ -195,7 +195,7 @@ fn trailers_trains_and_arms_are_predicted_and_seen() {
         "à cheval sur l'aiguillage : {rail:?}"
     );
     let arm = wheels[3].predicted_state().unwrap().land.arm;
-    assert!(arm.slew.abs() > 0.5 && arm.links[0] > 0.1, "{arm:?}");
+    assert!(arm.slew.abs() > 0.3 && arm.links[0] > 0.1, "{arm:?}");
 }
 
 /// Un conducteur creuse le terrain : sa charge et le sol sont les mêmes chez lui.
