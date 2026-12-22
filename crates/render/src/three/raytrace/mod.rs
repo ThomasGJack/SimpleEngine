@@ -20,7 +20,9 @@ use glam::Mat4;
 use crate::GpuContext;
 
 pub use hybrid::RayTracingStats;
-pub(crate) use hybrid::{GBuffer, HybridOutput, HybridRequest, HybridTracer, PathRequest, RtFrame};
+pub(crate) use hybrid::{
+    GBuffer, HybridOutput, HybridRequest, HybridTracer, PathRequest, RayScene, RtFrame,
+};
 
 /// BLAS d'un maillage et la description de sa géométrie.
 struct MeshBlas {

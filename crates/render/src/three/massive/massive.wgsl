@@ -174,7 +174,16 @@ fn wind_offset(base: vec3<f32>, height: f32) -> vec3<f32> {
     return vec3<f32>(wind.x, 0.0, wind.y) * sway;
 }
 
-fn shade(albedo_in: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+struct SurfaceOut {
+    @location(0) color: vec4<f32>,
+    // xyz : normale monde, w : rugosité.
+    @location(1) normal: vec4<f32>,
+    // Lumière indirecte comprise dans la couleur ; pas de reflet.
+    @location(2) indirect: vec4<f32>,
+    @location(3) specular: vec4<f32>,
+};
+
+fn shade(albedo_in: vec3<f32>, n: vec3<f32>) -> SurfaceOut {
     let albedo = nature_albedo(albedo_in, n);
     let l = normalize(-scene.light_dir.xyz);
     let n_dot_l = dot(n, l);
@@ -185,7 +194,7 @@ fn shade(albedo_in: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let direct = albedo / PI * scene.light_color.rgb * wrap;
     let ambient = scene.ambient.rgb * (0.75 + 0.25 * n.y) * albedo;
     // Couleur linéaire HDR : le tone mapping est fait par le post-traitement (phase 19).
-    return direct + ambient;
+    return SurfaceOut(vec4<f32>(direct + ambient, 1.0), vec4<f32>(n, 1.0), vec4<f32>(ambient, 0.0), vec4<f32>(0.0));
 }
 
 struct MeshIn {
@@ -214,12 +223,12 @@ fn vs_mesh(in: MeshIn, @builtin(instance_index) ii: u32) -> MeshOut {
 }
 
 @fragment
-fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> SurfaceOut {
     var n = normalize(in.normal);
     if !front {
         n = -n;
     }
-    return vec4<f32>(shade(in.color.rgb, n), 1.0);
+    return shade(in.color.rgb, n);
 }
 
 struct ImpostorOut {
@@ -268,12 +277,12 @@ fn vs_impostor(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32)
 }
 
 @fragment
-fn fs_impostor(in: ImpostorOut) -> @location(0) vec4<f32> {
+fn fs_impostor(in: ImpostorOut) -> SurfaceOut {
     let albedo = textureSample(atlas_color, atlas_sampler, in.uv);
     if albedo.a < 0.5 {
         discard;
     }
     let t = textureSample(atlas_normal, atlas_sampler, in.uv).xyz * 2.0 - 1.0;
     let n = normalize(in.right * t.x + vec3<f32>(0.0, 1.0, 0.0) * t.y + in.to_cam * t.z);
-    return vec4<f32>(shade(albedo.rgb, n), 1.0);
+    return shade(albedo.rgb, n);
 }

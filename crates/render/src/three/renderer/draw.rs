@@ -334,6 +334,10 @@ impl Renderer3d {
                     !rt_path,
                 )
                 .is_some();
+        if tlas_built && rt_hybrid && rts.reflections {
+            // Le shader des surfaces laisse aux rayons les reflets assez nets.
+            plan.uniform.gi_spacing[3] = rts.reflection_roughness;
+        }
         if rt_shadows && let Some(rt) = self.rt.as_ref() {
             let cone = if rts.enabled {
                 (rts.shadow_softness.to_radians() * 0.5).tan()
@@ -646,8 +650,10 @@ impl Renderer3d {
             if !depth_copied {
                 self.post.copy_depth(&gpu.device, encoder);
             }
-            if let Some((depth, hdr)) = self.post.scene_views() {
-                self.nature.draw_post(gpu, encoder, hdr, depth);
+            if let (Some((depth, _)), Some(targets)) =
+                (self.post.scene_views(), self.post.veil_targets())
+            {
+                self.nature.draw_post(gpu, encoder, targets, depth);
             }
             self.timer.mark(encoder, "brouillard et pluie");
         }
@@ -659,7 +665,14 @@ impl Renderer3d {
             sun_dir: light.direction,
             sun_color: light.color * light.intensity.max(0.0),
             sun_on: light.intensity > 0.0,
-            sky: [0.35, 0.55, 0.9, (light.ambient.length() * 2.0).max(0.3)],
+            sky: frame.sky.map_or(
+                {
+                    let [r, g, b, _] = frame.clear_color.map(|c| c as f32);
+                    [r, g, b, 0.0]
+                },
+                |_| [0.0, 0.0, 0.0, 1.0],
+            ),
+            ambient: light.ambient,
             // L'historique des rayons suit une seule caméra.
             reset: !frame.continuous || self.split.1 > 1,
         };

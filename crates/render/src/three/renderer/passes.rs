@@ -379,14 +379,14 @@ impl Renderer3d {
         }
     }
 
-    /// Cibles couleur HDR + normales de la scène (multiéchantillonnées si MSAA, avec leur
+    /// Cibles couleur HDR, normales, lumière indirecte et reflet de la scène (multiéchantillonnées si MSAA, avec leur
     /// résolution) ; `clear` : effacées, sinon rechargées. `keep` : garder les tampons MSAA
     /// pour une passe suivante.
     pub(super) fn scene_attachments(
         &self,
         clear: Option<[f64; 4]>,
         keep: bool,
-    ) -> Option<[Option<wgpu::RenderPassColorAttachment<'_>>; 2]> {
+    ) -> Option<[Option<wgpu::RenderPassColorAttachment<'_>>; 4]> {
         let targets = self.post.targets.as_ref()?;
         let msaa = targets.hdr_ms.is_some();
         let store = if msaa && !keep {
@@ -418,6 +418,18 @@ impl Renderer3d {
                     b: 0.0,
                     a: 1.0,
                 }),
+                store,
+            ),
+            scene_attachment(
+                targets.indirect_ms.as_ref(),
+                &targets.indirect,
+                load(wgpu::Color::TRANSPARENT),
+                store,
+            ),
+            scene_attachment(
+                targets.specular_ms.as_ref(),
+                &targets.specular,
+                load(wgpu::Color::TRANSPARENT),
                 store,
             ),
         ])

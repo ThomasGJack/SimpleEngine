@@ -13,7 +13,7 @@ use super::crowd::{
     CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS, IMPOSTOR_ANGLES, IMPOSTOR_LEVEL,
     joint_names,
 };
-use super::post::{HDR_FORMAT, NORMAL_FORMAT, PostSettings, Tonemap};
+use super::post::{PostSettings, SceneWrite, Tonemap, scene_targets};
 use super::{
     AnimationPose, Camera3d, DirectionalLight, Frame3d, ModelData, ModelInstance, Renderer3d,
 };
@@ -406,26 +406,11 @@ impl CrowdRenderer {
         if self.main_pipelines.iter().any(|(n, _, _)| *n == samples) {
             return;
         }
-        let target = |normals: bool| {
-            [
-                Some(wgpu::ColorTargetState {
-                    format: HDR_FORMAT,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                }),
-                Some(wgpu::ColorTargetState {
-                    format: NORMAL_FORMAT,
-                    blend: None,
-                    // Les imposteurs n'ont pas de normale : celles du fond restent.
-                    write_mask: if normals {
-                        wgpu::ColorWrites::ALL
-                    } else {
-                        wgpu::ColorWrites::empty()
-                    },
-                }),
-            ]
-        };
-        let (mesh_targets, impostor_targets) = (target(true), target(false));
+        let mesh_targets =
+            scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), SceneWrite::Surface);
+        // Les imposteurs n'ont pas de normale : celles du fond restent.
+        let impostor_targets =
+            scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), SceneWrite::Flat);
         let layouts = crowd_vertex_layouts();
         let instance_only = [Some(instance_layout())];
         let options = wgpu::PipelineCompilationOptions::default;

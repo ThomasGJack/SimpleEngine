@@ -312,7 +312,7 @@ impl Default for Ssr {
     fn default() -> Self {
         Self {
             enabled: false,
-            intensity: 0.5,
+            intensity: 1.0,
             max_distance: 20.0,
             steps: 32,
         }

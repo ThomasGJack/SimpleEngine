@@ -21,7 +21,7 @@ struct Params {
     size: vec4<u32>,
     // Rebonds, lampes, objets lumineux, 1 si la scène a des surfaces transparentes.
     scene: vec4<u32>,
-    // x : neige ; y : temps (s) ; zw : dimensions de la table du ciel.
+    // x : neige ; y : temps (s).
     misc: vec4<f32>,
     brdf_table: array<vec4<u32>, 264>,
 };
@@ -331,29 +331,13 @@ fn transmittance(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
 
 // --- Ciel ---------------------------------------------------------------------------------
 
-fn sky_texel(x: u32, y: u32) -> vec3<f32> {
-    let w = u32(params.misc.z);
-    return sky_table[y * w + (x % w)].rgb;
-}
+//#sky_lookup
 
-// Même disposition que `sky.wgsl` : lignes resserrées vers l'horizon.
 fn sky(dir: vec3<f32>) -> vec3<f32> {
     if params.sky.w < 0.5 {
         return params.sky.rgb;
     }
-    let elevation = asin(clamp(dir.y, -1.0, 1.0)) / (0.5 * PI);
-    let v = 0.5 + 0.5 * sign(elevation) * sqrt(abs(elevation));
-    let u = atan2(dir.z, dir.x) / (2.0 * PI) + 0.5;
-    let x = u * params.misc.z - 0.5 + params.misc.z;
-    let y = clamp(v * params.misc.w - 0.5, 0.0, params.misc.w - 1.001);
-    let i = u32(x);
-    let j = u32(y);
-    let f = vec2<f32>(fract(x), fract(y));
-    return mix(
-        mix(sky_texel(i, j), sky_texel(i + 1u, j), f.x),
-        mix(sky_texel(i, j + 1u), sky_texel(i + 1u, j + 1u), f.x),
-        f.y,
-    );
+    return sky_lookup(dir);
 }
 
 // --- Tirages ------------------------------------------------------------------------------

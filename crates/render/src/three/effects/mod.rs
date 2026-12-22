@@ -7,7 +7,7 @@ use glam::{Mat4, Vec3};
 
 use super::budget::far_update_period;
 use super::camera::Camera3d;
-use super::post::{HDR_FORMAT, NORMAL_FORMAT};
+use super::post::{HDR_FORMAT, SceneWrite, scene_targets};
 use crate::GpuContext;
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -364,18 +364,7 @@ fn effect_pipeline(
     scene: Option<u32>,
 ) -> wgpu::RenderPipeline {
     let targets = match scene {
-        Some(_) => vec![
-            Some(wgpu::ColorTargetState {
-                format: HDR_FORMAT,
-                blend,
-                write_mask: wgpu::ColorWrites::ALL,
-            }),
-            Some(wgpu::ColorTargetState {
-                format: NORMAL_FORMAT,
-                blend: None,
-                write_mask: wgpu::ColorWrites::empty(),
-            }),
-        ],
+        Some(_) => scene_targets(blend, SceneWrite::Overlay).to_vec(),
         None => vec![Some(wgpu::ColorTargetState {
             format,
             blend,

@@ -3,6 +3,9 @@
 use super::*;
 use crate::three::raytrace::HitMaterial;
 
+/// Images entre deux calculs du ciel vu dans les reflets, quand il change.
+const SKY_REFRESH: u32 = 16;
+
 /// Phase 73 : distance (m) jusqu'à laquelle les modèles Maille entrent dans les ombres, les
 /// reflets et le path tracing par rayons.
 pub(super) const MAILLE_RAY_DISTANCE: f32 = 150.0;
@@ -30,6 +33,8 @@ pub(super) struct RtState {
     pub(super) pipelines: Vec<(u32, PbrSet)>,
     /// Phase 149 : path tracer de référence, créé à la première demande.
     pub(super) reference: Option<ReferenceTracer>,
+    /// Ciel vu par les rayons (référence et reflets).
+    pub(super) sky: SkyTable,
     /// Phase 104 : reflets, AO, path tracing temps réel et débruitage.
     pub(super) hybrid: HybridTracer,
     /// Phase 104 : uniforme des ombres RT douces.
@@ -243,18 +248,11 @@ impl Renderer3d {
         (hybrid, path): (bool, bool),
         frame: &Frame3d<'_>,
     ) -> (Option<HybridOutput>, bool) {
-        let (Some(rt), Some((depth, normal, hdr, size))) = (self.rt.as_mut(), self.post.gbuffer())
-        else {
+        let (Some(rt), Some(g)) = (self.rt.as_mut(), self.post.gbuffer()) else {
             return (None, false);
         };
         let Some(scene) = rt.tracer.scene() else {
             return (None, false);
-        };
-        let g = GBuffer {
-            depth,
-            normal,
-            hdr,
-            size,
         };
         // Capture (image unique) : plus de rayons d'un coup, faute d'historique.
         let capture = !frame.continuous;
@@ -263,7 +261,7 @@ impl Renderer3d {
                 bounces: rts.path_bounces,
                 max_samples: rts.path_max_samples,
                 denoise: rts.denoise,
-                samples_per_frame: if capture { reference_batch(size) } else { 1 },
+                samples_per_frame: if capture { reference_batch(g.size) } else { 1 },
                 // En temps réel, un échantillon très lumineux isolé reste visible longtemps :
                 // il est borné. L'image de référence ne l'est jamais.
                 clamp: if capture { 0.0 } else { 64.0 },
@@ -274,7 +272,7 @@ impl Renderer3d {
             };
             let done = rt
                 .hybrid
-                .run_path(gpu, encoder, (scene.0, reference), &g, f, &req, hdr);
+                .run_path(gpu, encoder, (scene.0, reference), &g, f, &req, g.hdr);
             return (None, done);
         }
         if !hybrid {
@@ -290,7 +288,38 @@ impl Renderer3d {
             reflection_roughness: rts.reflection_roughness,
             rays_multiplier: if capture { 8 } else { 1 },
         };
-        let out = rt.hybrid.run_hybrid(gpu, encoder, scene, &g, f, &req);
+        if frame.sky.is_some() {
+            // Des nuages qui avancent : la table suit de temps en temps.
+            let every = if capture { 0 } else { SKY_REFRESH };
+            let sky = (self.nature.uniform(), self.nature.sky_key());
+            rt.sky.update(gpu, encoder, sky, every);
+        }
+        let mut near: Vec<_> = frame
+            .point_lights
+            .iter()
+            .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
+            .collect();
+        near.sort_by(|a, b| {
+            let d = |p: &PointLight| p.position.distance(f.camera) - p.range;
+            d(a).total_cmp(&d(b))
+        });
+        let lamps: Vec<[f32; 4]> = near
+            .iter()
+            .flat_map(|p| {
+                [
+                    p.position.extend(p.range).to_array(),
+                    (p.color * p.intensity).extend(0.0).to_array(),
+                ]
+            })
+            .collect();
+        let scene = RayScene {
+            tlas: scene.0,
+            materials: scene.1,
+            sky: &rt.sky.buffer,
+            lamps: &lamps,
+            lueur: self.lueur.bindings(),
+        };
+        let out = rt.hybrid.run_hybrid(gpu, encoder, &scene, &g, f, &req);
         (out, false)
     }
 

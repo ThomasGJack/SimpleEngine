@@ -40,6 +40,9 @@ const MAX_LAYERS: u32 = 32u;
 struct FsOut {
     @location(0) color: vec4<f32>,
     @location(1) normal: vec4<f32>,
+    // Opacité (alpha) : atténue la lumière indirecte et le reflet du fond.
+    @location(2) indirect: vec4<f32>,
+    @location(3) specular: vec4<f32>,
 };
 
 @fragment
@@ -104,5 +107,7 @@ fn fs_composite(in: FsIn) -> FsOut {
         discard;
     }
     out.color = vec4<f32>(c, 1.0 - t);
+    out.indirect = vec4<f32>(0.0, 0.0, 0.0, 1.0 - t);
+    out.specular = out.indirect;
     return out;
 }

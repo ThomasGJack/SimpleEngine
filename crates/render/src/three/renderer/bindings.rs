@@ -74,7 +74,7 @@ pub(super) fn scene_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
         sampler_entry(11, wgpu::SamplerBindingType::Filtering),
     ];
     // Phase 70 : Lueur.
-    entries.extend(lueur::pbr_layout_entries());
+    entries.extend(lueur::pbr_layout_entries(wgpu::ShaderStages::FRAGMENT));
     // Phase 71 : Myriade.
     entries.extend(myriade::layout_entries());
     entries
@@ -271,39 +271,8 @@ pub(super) fn scene_group_entries<'a>(
             binding: 11,
             resource: wgpu::BindingResource::Sampler(i.env_sampler),
         },
-        wgpu::BindGroupEntry {
-            binding: 13,
-            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                buffer: i.lueur.params,
-                offset: 0,
-                size: wgpu::BufferSize::new(std::mem::size_of::<lueur::LueurParams>() as u64),
-            }),
-        },
-        wgpu::BindGroupEntry {
-            binding: 14,
-            resource: texture(i.lueur.field),
-        },
-        wgpu::BindGroupEntry {
-            binding: 15,
-            resource: texture(i.lueur.cache),
-        },
-        wgpu::BindGroupEntry {
-            binding: 16,
-            resource: texture(i.lueur.irr),
-        },
-        wgpu::BindGroupEntry {
-            binding: 17,
-            resource: texture(i.lueur.vis),
-        },
-        wgpu::BindGroupEntry {
-            binding: 18,
-            resource: i.lueur.probes.as_entire_binding(),
-        },
-        wgpu::BindGroupEntry {
-            binding: 19,
-            resource: wgpu::BindingResource::Sampler(i.lueur.sampler),
-        },
     ];
+    entries.extend(i.lueur.entries());
     entries.extend(i.myriade.bind_entries());
     entries
 }

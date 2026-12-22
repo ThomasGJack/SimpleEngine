@@ -80,8 +80,19 @@ fn vs_water(@builtin(vertex_index) vi: u32) -> WaterOut {
     return out;
 }
 
+// Surface sans occlusion ni reflet ajoutés après coup : les cibles 2 et 3 restent à 0.
+struct FlatOut {
+    @location(0) color: vec4<f32>,
+    @location(2) indirect: vec4<f32>,
+    @location(3) specular: vec4<f32>,
+};
+
+fn flat_out(color: vec4<f32>) -> FlatOut {
+    return FlatOut(color, vec4<f32>(0.0), vec4<f32>(0.0));
+}
+
 @fragment
-fn fs_water(in: WaterOut) -> @location(0) vec4<f32> {
+fn fs_water(in: WaterOut) -> FlatOut {
     var n = normalize(in.normal);
     let time = nature.camera.w;
     // Petites rides (et courant pour une rivière) : normale perturbée par du bruit qui défile.
@@ -113,5 +124,5 @@ fn fs_water(in: WaterOut) -> @location(0) vec4<f32> {
     if surface.center.w > 0.5 {
         alpha = 0.82;
     }
-    return vec4<f32>(tonemap(color), alpha);
+    return flat_out(vec4<f32>(tonemap(color), alpha));
 }

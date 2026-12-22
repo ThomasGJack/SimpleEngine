@@ -110,8 +110,8 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     let nr = textureLoad(normal_tex, source_pixel(p), 0);
     let n = normalize(nr.xyz);
     let path = params.tune.w > 0.5;
-    // Reflets presque miroirs : on garde leur netteté (filtre très réduit).
-    let refl_spread = select(smoothstep(0.02, 0.35, nr.w), 1.0, path);
+    // Reflets presque miroirs : un rayon suffit, le filtre ne ferait que les flouter.
+    let refl_spread = select(smoothstep(0.1, 0.45, nr.w), 1.0, path);
     let step = i32(params.tune.x);
     let kernel = array<f32, 3>(0.25, 0.5, 0.25);
     var sum_refl = vec4<f32>(0.0);

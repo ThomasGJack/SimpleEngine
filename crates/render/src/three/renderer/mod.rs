@@ -55,18 +55,19 @@ use crate::three::occlusion::{
     self, ArgEntry, Candidate, INSTANCE_BYTES, Occlusion, OcclusionCounts, OcclusionInput,
 };
 use crate::three::post::{
-    AntiAliasing, HDR_FORMAT, NORMAL_FORMAT, PostFrame, PostProcessor, PostSettings, Quality,
-    ShadowFilter, TargetLayout, ViewHistory, taa_jitter,
+    AntiAliasing, HDR_FORMAT, PostFrame, PostProcessor, PostSettings, Quality, SceneWrite,
+    ShadowFilter, TargetLayout, ViewHistory, scene_targets, taa_jitter,
 };
 use crate::three::profile::{
     CpuTimer, EARLY_SUBMIT_STAGE, GpuTimer, PassTime, RenderProfile, SUBMIT_STAGE,
 };
 use crate::three::raytrace::{
-    GBuffer, HybridOutput, HybridRequest, HybridTracer, NO_SOURCE, PathRequest, RayTracer,
+    HybridOutput, HybridRequest, HybridTracer, NO_SOURCE, PathRequest, RayScene, RayTracer,
     RayTracingStats, RtFrame, TraceInstance,
 };
 use crate::three::reference::{
     Background, MeshSurface, ReferenceStats, ReferenceTracer, SceneInstance, SceneLight, SceneMesh,
+    SkyTable,
 };
 use crate::three::residency::{
     ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner, StreamingStats, image_pyramid,

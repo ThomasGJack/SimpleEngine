@@ -31,14 +31,8 @@ fn vs_crowd(v: CrowdVertexIn, inst: CrowdInstance) -> MeshOut {
     return out;
 }
 
-struct CrowdOut {
-    @location(0) color: vec4<f32>,
-    // xyz : normale monde, w : rugosité (SSAO / SSR, phase 19).
-    @location(1) normal: vec4<f32>,
-};
-
 @fragment
-fn fs_crowd(in: MeshOut, @builtin(front_facing) front: bool) -> CrowdOut {
+fn fs_crowd(in: MeshOut, @builtin(front_facing) front: bool) -> FragmentOut {
     // Fondu tramé vers l'imposteur : le maillage garde les pixels au-dessus du seuil.
     if in.fade > 0.0 && dither_threshold(in.clip.xy) < in.fade {
         discard;
@@ -79,13 +73,8 @@ fn fs_crowd(in: MeshOut, @builtin(front_facing) front: bool) -> CrowdOut {
     direct += (sun.diffuse + sun.specular) * scene.light_color.rgb * shadow;
     direct += mapped_point_lights(in.world_pos, n, v, m, clustered);
     let indirect = indirect_light(in.world_pos, n, v, m, base.rgb, metallic, roughness);
-    let ambient_specular = indirect.env * m.specular_albedo;
-    let color = direct + indirect.diffuse + ambient_specular + material.emissive.rgb;
     // Couleur linéaire HDR : le tone mapping est fait par le post-traitement.
-    var out: CrowdOut;
-    out.color = vec4<f32>(color, base.a);
-    out.normal = vec4<f32>(n, roughness);
-    return out;
+    return scene_out_lit(direct + material.emissive.rgb, base.a, n, m, indirect, 1.0);
 }
 
 struct ImpostorOut {
@@ -141,7 +130,7 @@ fn vs_impostor(@builtin(vertex_index) index: u32, inst: CrowdInstance) -> Impost
 }
 
 @fragment
-fn fs_impostor(in: ImpostorOut) -> @location(0) vec4<f32> {
+fn fs_impostor(in: ImpostorOut) -> FlatOut {
     // L'imposteur garde les pixels sous le seuil : complémentaire du maillage.
     if in.fade < 1.0 && dither_threshold(in.clip.xy) >= in.fade {
         discard;
@@ -176,5 +165,5 @@ fn fs_impostor(in: ImpostorOut) -> @location(0) vec4<f32> {
     if in.tint.a > 1.5 {
         color = in.tint.rgb * (0.35 + 0.8 * dot(texel.rgb, vec3<f32>(0.3, 0.5, 0.2)));
     }
-    return vec4<f32>(color * light * (0.6 + 0.4 * shadow), 1.0);
+    return flat_out(vec4<f32>(color * light * (0.6 + 0.4 * shadow), 1.0));
 }

@@ -11,13 +11,15 @@ struct Params {
     // xyz : direction de propagation de la lumière du soleil ; w : 1 si soleil actif.
     sun_dir: vec4<f32>,
     sun_color: vec4<f32>,
-    // Couleur du ciel au zénith (rgb) ; w : force de l'ambiance.
+    // rgb : fond uniforme ; w : 1 si le ciel vient de la table.
     sky: vec4<f32>,
+    // Lumière ambiante sans Lueur.
+    ambient: vec4<f32>,
     // Taille de la sortie (l, h), numéro d'image, drapeaux (1 reflets, 2 AO, 4 mi-résolution).
     opts: vec4<u32>,
     // x : portée AO (m), y : rugosité max des reflets, z : rayons AO.
     tune: vec4<f32>,
-    // Taille du G-buffer (l, h), inutilisé, rayons par pixel multipliés (captures : image unique, sans historique).
+    // Taille du G-buffer (l, h), lampes, rayons par pixel multipliés (captures : image unique, sans historique).
     full: vec4<u32>,
 };
 
@@ -35,6 +37,20 @@ struct HitMaterial {
 @group(0) @binding(5) var hdr_tex: texture_2d<f32>;
 @group(0) @binding(6) var refl_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(7) var ao_out: texture_storage_2d<rgba16float, write>;
+// Lampes : (position, portée), (couleur × intensité, 0).
+@group(0) @binding(8) var<storage, read> lamps: array<vec4<f32>>;
+@group(0) @binding(9) var<storage, read> sky_table: array<vec4<f32>>;
+@group(0) @binding(10) var specular_tex: texture_2d<f32>;
+
+const PI: f32 = 3.14159265;
+// Lampes candidates par point touché : une seule est gardée et ombrée.
+const LAMP_CANDIDATES: u32 = 8u;
+
+//#falloff
+
+//#sky_lookup
+
+//#lueur
 
 var<private> seed: u32;
 
@@ -87,9 +103,10 @@ fn occluded(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> bool {
 }
 
 fn sky(dir: vec3<f32>) -> vec3<f32> {
-    let up = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
-    let horizon = vec3<f32>(0.75, 0.8, 0.85);
-    return mix(horizon, params.sky.rgb, up) * params.sky.w;
+    if params.sky.w < 0.5 {
+        return params.sky.rgb;
+    }
+    return sky_lookup(dir);
 }
 
 fn basis(n: vec3<f32>) -> mat3x3<f32> {
@@ -108,21 +125,30 @@ fn cosine_dir(n: vec3<f32>) -> vec3<f32> {
     return normalize(basis(n) * local);
 }
 
-// Direction de reflet tirée dans le lobe GGX autour de la direction miroir.
-fn glossy_dir(r: vec3<f32>, n: vec3<f32>, roughness: f32) -> vec3<f32> {
-    let a = roughness * roughness;
-    let r1 = rand();
-    let r2 = rand();
-    let phi = 6.2831853 * r1;
-    let cos_t = sqrt((1.0 - r2) / (1.0 + (a * a - 1.0) * r2));
-    let sin_t = sqrt(max(0.0, 1.0 - cos_t * cos_t));
-    let local = vec3<f32>(sin_t * cos(phi), sin_t * sin(phi), cos_t);
-    var d = normalize(basis(r) * local);
-    // Jamais sous la surface.
-    if dot(d, n) < 0.02 {
-        d = r;
+// Direction de reflet : miroir autour d'une microfacette visible depuis `v` (Heitz 2018).
+fn glossy_dir(v: vec3<f32>, n: vec3<f32>, roughness: f32) -> vec3<f32> {
+    let alpha = roughness * roughness;
+    let m = basis(n);
+    let vh = normalize(vec3<f32>(alpha * dot(v, m[0]), alpha * dot(v, m[1]), max(dot(v, n), 1e-3)));
+    let len2 = vh.x * vh.x + vh.y * vh.y;
+    var t1 = vec3<f32>(1.0, 0.0, 0.0);
+    if len2 > 1e-12 {
+        t1 = vec3<f32>(-vh.y, vh.x, 0.0) / sqrt(len2);
     }
-    return d;
+    let t2 = cross(vh, t1);
+    let r = sqrt(rand());
+    let phi = 2.0 * PI * rand();
+    let p1 = r * cos(phi);
+    let s = 0.5 * (1.0 + vh.z);
+    let p2 = (1.0 - s) * sqrt(max(1.0 - p1 * p1, 0.0)) + s * r * sin(phi);
+    let nh = p1 * t1 + p2 * t2 + sqrt(max(1.0 - p1 * p1 - p2 * p2, 0.0)) * vh;
+    let h = normalize(m * vec3<f32>(alpha * nh.x, alpha * nh.y, max(nh.z, 1e-6)));
+    let l = reflect(-v, h);
+    // Sous la surface (lobe très étalé) : direction miroir.
+    if dot(l, n) <= 0.0 {
+        return reflect(-v, n);
+    }
+    return l;
 }
 
 fn world_at(uv: vec2<f32>, depth: f32) -> vec3<f32> {
@@ -131,15 +157,100 @@ fn world_at(uv: vec2<f32>, depth: f32) -> vec3<f32> {
     return w.xyz / w.w;
 }
 
-// Lumière directe (soleil ombré) + ciel sur une surface touchée hors écran.
-fn shade(p: vec3<f32>, n: vec3<f32>, albedo: vec3<f32>) -> vec3<f32> {
-    var c = albedo * sky(n) * 0.5;
+// Lumière indirecte reçue au point `p` (éclairement / π).
+fn gathered(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    if (lueur.frame.y & 1u) != 0u {
+        let e = lueur_irradiance(p, n, n, -1.0);
+        if e.a > 0.0 {
+            return e.rgb * lueur.settings.w / PI;
+        }
+    }
+    return params.ambient.rgb * (0.75 + 0.25 * n.y);
+}
+
+// Éclairement de la lampe `i` au point `p`, sans ombre.
+fn lamp_light(i: u32, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    let lamp = lamps[2u * i];
+    let d = lamp.xyz - p;
+    let dist2 = dot(d, d);
+    if dist2 >= lamp.w * lamp.w {
+        return vec3<f32>(0.0);
+    }
+    let facing = max(dot(n, d), 0.0) / max(sqrt(dist2), 1e-4);
+    return lamps[2u * i + 1u].rgb * (light_falloff(dist2, lamp.w) * facing);
+}
+
+// Éclairement des lampes : une seule est tirée, en proportion de ce qu'elle apporte, et ombrée.
+fn lamps_received(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    let count = params.full.z;
+    if count == 0u {
+        return vec3<f32>(0.0);
+    }
+    let tries = min(count, LAMP_CANDIDATES);
+    var kept = 0u;
+    var kept_light = vec3<f32>(0.0);
+    var kept_weight = 0.0;
+    var total = 0.0;
+    for (var k = 0u; k < tries; k++) {
+        // Peu de lampes : toutes sont candidates.
+        var i = k;
+        if count > LAMP_CANDIDATES {
+            i = min(u32(rand() * f32(count)), count - 1u);
+        }
+        let light = lamp_light(i, p, n);
+        let weight = max(light.r, max(light.g, light.b));
+        total += weight;
+        if weight > 0.0 && rand() * total < weight {
+            kept = i;
+            kept_light = light;
+            kept_weight = weight;
+        }
+    }
+    if kept_weight <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+    let d = lamps[2u * kept].xyz - p;
+    let dist = length(d);
+    if occluded(p, d / dist, max(dist - 0.02, 0.001)) {
+        return vec3<f32>(0.0);
+    }
+    return kept_light * (total / kept_weight) * (f32(count) / f32(tries));
+}
+
+// Lumière émise et diffusée par une surface touchée.
+fn matte(p: vec3<f32>, n: vec3<f32>, m: HitMaterial) -> vec3<f32> {
+    let origin = p + n * 0.01;
+    var e = lamps_received(origin, n) / PI;
     if params.sun_dir.w > 0.5 {
         let to_light = -normalize(params.sun_dir.xyz);
         let n_dot_l = dot(n, to_light);
-        if n_dot_l > 0.0 && !occluded(p + n * 0.01, to_light, 2000.0) {
-            c += albedo * params.sun_color.rgb * (n_dot_l / 3.14159265);
+        if n_dot_l > 0.0 && !occluded(origin, to_light, 2000.0) {
+            e += params.sun_color.rgb * (n_dot_l / PI);
         }
+    }
+    let light = e + gathered(origin, n);
+    // Reflet d'une surface vue dans un reflet : lumière moyenne autour d'elle.
+    let f0 = mix(vec3<f32>(0.04), m.color, m.metallic);
+    return m.emission + light * (m.color * (1.0 - m.metallic) + f0 * m.roughness);
+}
+
+// Lumière d'une surface touchée vers `-dir`. Un métal montre ce qu'il reflète : un rayon de plus.
+fn shade(p: vec3<f32>, dir: vec3<f32>, hit: Hit) -> vec3<f32> {
+    var c = matte(p, hit.normal, hit.material);
+    let f0 = mix(vec3<f32>(0.04), hit.material.color, hit.material.metallic);
+    if max(f0.r, max(f0.g, f0.b)) > 0.2 {
+        let next_dir = glossy_dir(-dir, hit.normal, hit.material.roughness);
+        let origin = p + hit.normal * 0.01;
+        let next = trace(origin, next_dir, 1000.0);
+        var seen = sky(next_dir);
+        if next.found {
+            let q = origin + next_dir * next.t;
+            // Second métal : la lumière autour de lui, le chemin s'arrête là.
+            seen = matte(q, next.normal, next.material)
+                + gathered(q + next.normal * 0.01, next.normal) * next.material.color
+                    * (next.material.metallic * (1.0 - next.material.roughness));
+        }
+        c += f0 * seen;
     }
     return c;
 }
@@ -191,42 +302,24 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
         textureStore(ao_out, vec2<i32>(id.xy), vec4<f32>(open / f32(count)));
     }
 
-    // Reflets : un rayon dans le lobe GGX ; couleur relue à l'écran si visible, sinon
-    // éclairage direct de la surface touchée. Alpha = part touchée (prémultipliée).
+    // Reflets : un rayon dans le lobe GGX ; couleur relue à l'écran si le point y est visible,
+    // sinon calculée sur place ; ciel si le rayon se perd. `fade` (alpha) : part du reflet que
+    // le shader de la surface a laissée aux rayons.
     if (params.opts.w & 1u) != 0u {
         var out = vec4<f32>(0.0);
         let max_rough = params.tune.y;
-        if roughness <= max_rough {
-            let r = reflect(-v, n);
+        let reflective = textureLoad(specular_tex, vec2<i32>(src), 0).a > 0.0;
+        if reflective && roughness <= max_rough {
             let rays = max(params.full.w, 1u);
-            // Lissage doux de la rugosité vers la limite : pas de cassure nette.
-            let fade = 1.0 - smoothstep(max_rough * 0.75, max_rough, roughness);
+            let fade = select(1.0 - smoothstep(max_rough * 0.75, max_rough, roughness), 1.0, max_rough >= 1.0);
             for (var k = 0u; k < rays; k++) {
-                let d = glossy_dir(r, n, roughness);
+                let d = glossy_dir(v, n, roughness);
                 let hit = trace(origin, d, 1000.0);
-                if !hit.found {
-                    continue;
-                }
-                let hp = origin + d * hit.t;
                 var radiance = vec3<f32>(0.0);
-                var on_screen = false;
-                let clip = params.view_proj * vec4<f32>(hp, 1.0);
-                if clip.w > 0.0 {
-                    let ndc = clip.xyz / clip.w;
-                    let suv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-                    if all(suv > vec2<f32>(0.0)) && all(suv < vec2<f32>(1.0)) {
-                        let sp = vec2<i32>(suv * full);
-                        let sd = textureLoad(depth_tex, sp, 0).r;
-                        let seen = world_at(suv, sd);
-                        // Le point touché est bien celui que la caméra voit (pas caché).
-                        if sd < 1.0 && distance(seen, hp) < 0.05 + 0.02 * hit.t {
-                            radiance = textureLoad(hdr_tex, sp, 0).rgb;
-                            on_screen = true;
-                        }
-                    }
-                }
-                if !on_screen {
-                    radiance = shade(hp + hit.normal * 0.01, hit.normal, hit.material.color) + hit.material.emission;
+                if hit.found {
+                    radiance = seen_or_shaded(origin + d * hit.t, d, hit, full);
+                } else {
+                    radiance = sky(d);
                 }
                 out += vec4<f32>(min(radiance, vec3<f32>(64.0)) * fade, fade);
             }
@@ -234,4 +327,24 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         textureStore(refl_out, vec2<i32>(id.xy), out);
     }
+}
+
+// Couleur du point touché `hp`.
+fn seen_or_shaded(hp: vec3<f32>, d: vec3<f32>, hit: Hit, full: vec2<f32>) -> vec3<f32> {
+    let clip = params.view_proj * vec4<f32>(hp, 1.0);
+    if clip.w > 0.0 {
+        let ndc = clip.xyz / clip.w;
+        let suv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+        if all(suv > vec2<f32>(0.0)) && all(suv < vec2<f32>(1.0)) {
+            let sp = vec2<i32>(suv * full);
+            let sd = textureLoad(depth_tex, sp, 0).r;
+            let s = textureLoad(specular_tex, sp, 0).rgb;
+            // Le point touché est bien celui que la caméra voit (pas caché), et sa couleur ne
+            // dépend pas de l'endroit d'où on le regarde (ni métal ni reflet rasant).
+            if sd < 1.0 && max(s.r, max(s.g, s.b)) < 0.15 && distance(world_at(suv, sd), hp) < 0.05 + 0.02 * hit.t {
+                return textureLoad(hdr_tex, sp, 0).rgb;
+            }
+        }
+    }
+    return shade(hp, d, hit);
 }

@@ -390,6 +390,46 @@ pub(crate) struct LueurBindings<'a> {
     pub sampler: &'a wgpu::Sampler,
 }
 
+impl<'a> LueurBindings<'a> {
+    /// Liaisons 13 à 19 (voir [`pbr_block`]).
+    pub(crate) fn entries(&self) -> [wgpu::BindGroupEntry<'a>; 7] {
+        [
+            wgpu::BindGroupEntry {
+                binding: 13,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: self.params,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(std::mem::size_of::<LueurParams>() as u64),
+                }),
+            },
+            wgpu::BindGroupEntry {
+                binding: 14,
+                resource: wgpu::BindingResource::TextureView(self.field),
+            },
+            wgpu::BindGroupEntry {
+                binding: 15,
+                resource: wgpu::BindingResource::TextureView(self.cache),
+            },
+            wgpu::BindGroupEntry {
+                binding: 16,
+                resource: wgpu::BindingResource::TextureView(self.irr),
+            },
+            wgpu::BindGroupEntry {
+                binding: 17,
+                resource: wgpu::BindingResource::TextureView(self.vis),
+            },
+            wgpu::BindGroupEntry {
+                binding: 18,
+                resource: self.probes.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 19,
+                resource: wgpu::BindingResource::Sampler(self.sampler),
+            },
+        ]
+    }
+}
+
 struct Dummies {
     params: wgpu::Buffer,
     probes: wgpu::Buffer,
@@ -469,9 +509,8 @@ pub(crate) fn pbr_block() -> String {
     )
 }
 
-/// Entrées de disposition du PBR pour Lueur (liaisons 13 à 19).
-pub(crate) fn pbr_layout_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
-    let f = wgpu::ShaderStages::FRAGMENT;
+/// Entrées de disposition du PBR (et des reflets ray tracés) pour Lueur (liaisons 13 à 19).
+pub(crate) fn pbr_layout_entries(f: wgpu::ShaderStages) -> Vec<wgpu::BindGroupLayoutEntry> {
     vec![
         uniform(13, f),
         texture(
@@ -1848,7 +1887,7 @@ mod tests {
     fn params_match_wgsl_layout() {
         assert_eq!(std::mem::size_of::<LueurParams>(), 480);
         assert!(std::mem::size_of::<LueurParams>() as u64 <= PARAM_STRIDE);
-        assert_eq!(std::mem::size_of::<SplatRaw>(), 192);
+        assert_eq!(std::mem::size_of::<SplatRaw>(), 208);
         assert_eq!(ATLAS_SIZE, (1024, 384));
     }
 

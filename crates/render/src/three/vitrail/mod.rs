@@ -224,18 +224,10 @@ impl Vitrail {
                     module: &self.composite_module,
                     entry_point: Some("fs_composite"),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    targets: &[
-                        Some(wgpu::ColorTargetState {
-                            format: super::post::HDR_FORMAT,
-                            blend: Some(premultiplied),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        }),
-                        Some(wgpu::ColorTargetState {
-                            format: super::post::NORMAL_FORMAT,
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::empty(),
-                        }),
-                    ],
+                    targets: &super::post::scene_targets(
+                        Some(premultiplied),
+                        super::post::SceneWrite::Veil,
+                    ),
                 }),
                 multiview_mask: None,
                 cache: None,

@@ -286,6 +286,7 @@ impl Renderer3d {
                     pipelines: Vec::new(),
                     scene_layout: rt_scene,
                     reference: None,
+                    sky: SkyTable::new(device),
                     hybrid: HybridTracer::new(gpu, support.vertex_return, HDR_FORMAT),
                     shadow_params: device.create_buffer(&wgpu::BufferDescriptor {
                         label: Some("se_render.rt_shadow_params"),

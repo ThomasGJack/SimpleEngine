@@ -119,7 +119,7 @@ impl Renderer3d {
         reference.prepare(
             gpu,
             encoder,
-            &list,
+            (&list, rt.tracer.revision()),
             &SceneLight {
                 sun: frame.light,
                 sun_degrees,
@@ -128,7 +128,7 @@ impl Renderer3d {
                 snow: frame.sky.map_or(0.0, |s| s.snow_cover),
                 time: frame.time,
             },
-            rt.tracer.revision(),
+            &mut rt.sky,
         )
     }
 

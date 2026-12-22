@@ -12,7 +12,7 @@ use wgpu::util::DeviceExt;
 
 pub use atmosphere::{sky_radiance_cpu, sun_transmittance};
 
-use crate::three::post::{HDR_FORMAT, NORMAL_FORMAT};
+use crate::three::post::{SceneWrite, scene_targets};
 use crate::{Camera3d, DirectionalLight, GpuContext};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -293,7 +293,7 @@ impl ScenePipelines {
                     Some(depth_state(false, wgpu::CompareFunction::LessEqual)),
                     None,
                 ),
-                (samples, true),
+                (samples, true, SceneWrite::Overlay),
             ),
             water: nature_pipeline(
                 device,
@@ -303,14 +303,14 @@ impl ScenePipelines {
                     Some(depth_state(true, wgpu::CompareFunction::Less)),
                     Some(wgpu::BlendState::ALPHA_BLENDING),
                 ),
-                (samples, true),
+                (samples, true, SceneWrite::Flat),
             ),
             grass: nature_pipeline(
                 device,
                 ("se_render.grass", item_layout),
                 (grass, "vs_grass", "fs_grass"),
                 (Some(depth_state(true, wgpu::CompareFunction::Less)), None),
-                (samples, true),
+                (samples, true, SceneWrite::Flat),
             ),
         }
     }
@@ -327,25 +327,17 @@ fn depth_state(write: bool, compare: wgpu::CompareFunction) -> wgpu::DepthStenci
 }
 
 /// Pipeline plein écran ou de surface. `scene` : cibles de la passe HDR de la scène
-/// (couleur + normales non écrites), sinon cible HDR seule.
+/// sinon couleur, lumière indirecte et reflet déjà résolus.
 fn nature_pipeline(
     device: &wgpu::Device,
     (label, layout): (&str, &wgpu::PipelineLayout),
     (shader, vs, fs): (&wgpu::ShaderModule, &str, &str),
     (depth, blend): (Option<wgpu::DepthStencilState>, Option<wgpu::BlendState>),
-    (samples, scene): (u32, bool),
+    (samples, scene, write): (u32, bool, SceneWrite),
 ) -> wgpu::RenderPipeline {
-    let color = Some(wgpu::ColorTargetState {
-        format: HDR_FORMAT,
-        blend,
-        write_mask: wgpu::ColorWrites::ALL,
-    });
-    let normals = Some(wgpu::ColorTargetState {
-        format: NORMAL_FORMAT,
-        blend: None,
-        write_mask: wgpu::ColorWrites::empty(),
-    });
-    let targets = [color, normals];
+    let targets = scene_targets(blend, write);
+    // Hors de la passe de la scène : couleur, lumière indirecte et reflet.
+    let resolved = [targets[0].clone(), targets[2].clone(), targets[3].clone()];
     crate::three::pipelines::render(
         device,
         &wgpu::RenderPipelineDescriptor {
@@ -367,7 +359,7 @@ fn nature_pipeline(
                 module: shader,
                 entry_point: Some(fs),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: if scene { &targets } else { &targets[..1] },
+                targets: if scene { &targets[..] } else { &resolved },
             }),
             multiview_mask: None,
             cache: None,
@@ -465,7 +457,7 @@ impl NatureRenderer {
             ("se_render.nature_post", &post_layout),
             (&post, "vs_post", "fs_post"),
             (None, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
-            (1, false),
+            (1, false, SceneWrite::Veil),
         );
         let shaders = [sky, water, grass];
         let layouts = [sky_layout, item_pipeline_layout];
@@ -672,11 +664,12 @@ impl NatureRenderer {
     }
 
     /// Brouillard + pluie / neige, dans une passe à part qui lit la profondeur `depth`.
+    /// `targets` : image HDR, lumière indirecte et reflet.
     pub fn draw_post(
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
+        targets: [&wgpu::TextureView; 3],
         depth: &wgpu::TextureView,
     ) {
         let depth_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -689,15 +682,17 @@ impl NatureRenderer {
         });
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("se_render.nature_post_pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
+            color_attachments: &targets.map(|view| {
+                Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })
+            }),
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,

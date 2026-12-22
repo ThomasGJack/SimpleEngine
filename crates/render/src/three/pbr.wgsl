@@ -52,7 +52,9 @@ struct Lights {
     point_vp: array<mat4x4<f32>, 96>,
     // xyz : première sonde de GI, w : force.
     gi_origin: vec4<f32>,
+    // xyz : écart des sondes, w : rugosité maximale des reflets ray tracés (0 : sans).
     gi_spacing: vec4<f32>,
+    // xyz : nombre de sondes, w : 1 si la lumière indirecte diffuse est tracée depuis l'écran.
     gi_counts: vec4<f32>,
     // xyz : sonde de réflexion, w : dernier niveau de mip.
     probe: vec4<f32>,
@@ -378,9 +380,20 @@ fn vs_outline_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
     return transform_vertex(in, position, normal, overrides[7u * in.joint_info.z + 5u].w);
 }
 
+// Surface sans occlusion ni reflet ajoutés après coup : les cibles 2 et 3 restent à 0.
+struct FlatOut {
+    @location(0) color: vec4<f32>,
+    @location(2) indirect: vec4<f32>,
+    @location(3) specular: vec4<f32>,
+};
+
+fn flat_out(color: vec4<f32>) -> FlatOut {
+    return FlatOut(color, vec4<f32>(0.0), vec4<f32>(0.0));
+}
+
 @fragment
-fn fs_outline(in: VertexOut) -> @location(0) vec4<f32> {
-    return vec4<f32>(overrides[7u * in.material_index + 6u].rgb, 1.0);
+fn fs_outline(in: VertexOut) -> FlatOut {
+    return flat_out(vec4<f32>(overrides[7u * in.material_index + 6u].rgb, 1.0));
 }
 
 struct Morphed {
@@ -612,6 +625,12 @@ struct FragmentOut {
     @location(0) color: vec4<f32>,
     // xyz : normale monde, w : rugosité.
     @location(1) normal: vec4<f32>,
+    // rgb : lumière indirecte diffuse comprise dans la couleur, ou part diffuse de la surface
+    // quand les rayons de l'écran apportent cette lumière ; a : luminance du reflet compris
+    // dans la couleur.
+    @location(2) indirect: vec4<f32>,
+    // rgb : part de lumière réfléchie par la surface.
+    @location(3) specular: vec4<f32>,
 };
 
 // Lumière ponctuelle (phase 20) : matériau × couleur × éclairement en 1/d² (phase 149).
@@ -798,6 +817,41 @@ fn scene_out(color: vec3<f32>, alpha: f32, n: vec3<f32>, roughness: f32) -> Frag
     var out: FragmentOut;
     out.color = vec4<f32>(max(color, vec3<f32>(0.0)), alpha);
     out.normal = vec4<f32>(n, roughness);
+    out.indirect = vec4<f32>(0.0);
+    out.specular = vec4<f32>(0.0);
+    return out;
+}
+
+// Part du reflet que ce shader ajoute lui-même : les reflets ray tracés apportent le reste
+// (surfaces assez lisses).
+fn reflection_kept(roughness: f32) -> f32 {
+    let limit = lights.gi_spacing.w;
+    if limit <= 0.0 || scene.camera_pos.w > 0.5 {
+        return 1.0;
+    }
+    return select(smoothstep(limit * 0.75, limit, roughness), 0.0, limit >= 1.0);
+}
+
+// Vrai si la lumière indirecte diffuse est tracée depuis l'écran (préréglage ultra).
+fn diffuse_is_traced() -> bool {
+    return lights.gi_counts.w > 0.5 && scene.camera_pos.w < 0.5;
+}
+
+// Lumière indirecte d'une surface : ce qui entre dans la couleur, et ce que les passes de
+// l'écran doivent en savoir (occlusion ambiante, reflets). `under` : part visible sous un vernis.
+fn scene_out_lit(direct: vec3<f32>, alpha: f32, n: vec3<f32>, m: BrdfView, light: Indirect, under: f32) -> FragmentOut {
+    let traced = diffuse_is_traced();
+    let kept = reflection_kept(m.roughness);
+    let diffuse = light.diffuse * under;
+    let specular = m.specular_albedo * under;
+    var color = direct + light.env * specular * kept;
+    if !traced {
+        color += diffuse;
+    }
+    var out = scene_out(color, alpha, n, m.roughness);
+    let luminance = dot(light.env, vec3<f32>(0.2126, 0.7152, 0.0722));
+    out.indirect = vec4<f32>(select(diffuse, m.diffuse_albedo * under, traced), luminance * kept);
+    out.specular = vec4<f32>(specular, 1.0);
     return out;
 }
 
@@ -1354,8 +1408,11 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
         let alpha = clamp(mix(s.opacity, 1.0, fr), 0.0, 1.0);
         return scene_out(color, alpha, n, roughness);
     }
-    let ambient = ambient_diffuse + ambient_specular;
-    var color = direct + extra + ambient + s.emissive;
+    var color = direct + extra + s.emissive;
+    var under = 1.0;
+    if styled {
+        color += ambient_diffuse + ambient_specular;
+    }
     if coat > 0.0 {
         // Vernis (phase 74) : second reflet très net par-dessus, de Fresnel diélectrique ;
         // il retire à la couche du dessous la lumière qu'il réfléchit.
@@ -1365,11 +1422,13 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
         if lights.sky.w > 0.0 && scene.camera_pos.w < 0.5 {
             coat_env = textureSampleLevel(env_cube, env_sampler, reflect(-v, n), 0.0).rgb * lights.sky.w;
         }
-        color = color * (1.0 - fc) + coat_env * fc
+        under = 1.0 - fc;
+        color = color * under + coat_env * fc
             + brdf_eval(varnish, n, v, l).specular * coat * shadow * scene.light_color.rgb;
     }
     if styled {
         color = trait_style(color, base.rgb, in.material_index, in.clip.xy, in.local_pos, n_dot_v);
+        return scene_out(color, base.a, n, roughness);
     }
-    return scene_out(color, base.a, n, roughness);
+    return scene_out_lit(color, base.a, n, m, indirect, under);
 }

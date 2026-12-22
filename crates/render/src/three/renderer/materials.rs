@@ -165,30 +165,6 @@ pub(super) fn pbr_module(
     })
 }
 
-/// Cibles de la passe HDR : couleur + normales ; `normals = false` laisse les normales
-/// intactes (verre, contours).
-pub(super) fn scene_targets(
-    blend: Option<wgpu::BlendState>,
-    normals: bool,
-) -> [Option<wgpu::ColorTargetState>; 2] {
-    [
-        Some(wgpu::ColorTargetState {
-            format: HDR_FORMAT,
-            blend,
-            write_mask: wgpu::ColorWrites::ALL,
-        }),
-        Some(wgpu::ColorTargetState {
-            format: NORMAL_FORMAT,
-            blend: None,
-            write_mask: if normals {
-                wgpu::ColorWrites::ALL
-            } else {
-                wgpu::ColorWrites::empty()
-            },
-        }),
-    ]
-}
-
 /// Les pipelines PBR (opaque / verre, avec ou sans squelette, blend shapes) d'un shader,
 /// pour `samples` échantillons MSAA, vers les cibles HDR + normales.
 pub(super) fn pbr_set(
@@ -201,7 +177,7 @@ pub(super) fn pbr_set(
     shader: &wgpu::ShaderModule,
     samples: u32,
 ) -> PbrSet {
-    let opaque_targets = scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), true);
+    let opaque_targets = scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), SceneWrite::Surface);
     // Phase 75 (Vitrail) : les transparents vont dans les cibles de la transparence sans
     // tri (un seul échantillon, profondeur opaque relue par le shader).
     let glass_targets = crate::three::vitrail::oit_targets();
@@ -259,7 +235,7 @@ pub(super) fn outline_set(
     shader: &wgpu::ShaderModule,
     samples: u32,
 ) -> [wgpu::RenderPipeline; 2] {
-    let targets = scene_targets(None, false);
+    let targets = scene_targets(None, SceneWrite::Flat);
     let outline = |label: &str, vs: &str, skinned: bool| {
         make_pipeline(
             device,
