@@ -1700,6 +1700,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Export | Un script qui appelle `scene.load` fait garder toutes les scènes | Le nom du niveau est souvent calculé |
 | Nom d'une entité à la place de son numéro | Accepté s'il est unique ; sinon l'erreur donne les numéros | On pense à « Boulangerie », pas à « 27 » ; choisir au hasard entre deux serait pire que refuser |
 | Nom inconnu dans un script | Signalé, le script est quand même écrit et chargé ; rien n'est dit dans le doute | Une fausse alerte ferait perdre confiance, et un nom peut venir d'un mod |
+| Couleur en toutes lettres | Convertie à la lecture du composant, en lumière linéaire sauf `UiLabel` et `MapMarker` ; la liste de nombres reste le format gardé | La couleur vue est celle du code donné, et les fichiers enregistrés ne changent pas |
 | Étoiles | Première à 5° sous l'horizon, toutes à 14° | C'est ce qu'on voit à l'œil nu : elles étaient là avant le coucher du soleil |
 
 ## Joueur modifié qui envoie sans arrêt (chasse aux bugs) — 2026-12-22

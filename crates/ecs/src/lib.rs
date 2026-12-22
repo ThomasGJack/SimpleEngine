@@ -32,6 +32,7 @@
 
 mod aim_target;
 mod body;
+mod color_text;
 mod components;
 mod components2d;
 mod components3d;

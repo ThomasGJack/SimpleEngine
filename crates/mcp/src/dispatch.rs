@@ -1291,7 +1291,8 @@ pub fn handle_request(ctx: &mut ToolContext<'_>, request: McpRequest) {
             content.extend(ignored.map(ToolContent::Text));
             Ok(content)
         }
-        Err(mut message) => {
+        Err(message) => {
+            let mut message = crate::components::with_example(message);
             if let Some(ignored) = ignored {
                 message = format!("{message}. {ignored}");
             }

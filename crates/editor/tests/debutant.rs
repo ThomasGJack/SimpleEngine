@@ -480,3 +480,57 @@ fn shipped_scripts_only_use_known_names() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// Une couleur s'écrit comme partout ailleurs, dans l'outil comme dans un script.
+#[test]
+fn colors_are_written_as_usual() {
+    let mut bench = Bench::new("plateforme-2d");
+    bench.tool(
+        "create_entity",
+        json!({ "name": "carte", "components": { "Transform": {}, "Sprite": { "size": [2, 3], "color": "#ff0000" } } }),
+    );
+    let color = |bench: &mut Bench| bench.component("carte", "Sprite")["color"].clone();
+    assert_eq!(color(&mut bench), json!([1.0, 0.0, 0.0, 1.0]));
+    bench.tool(
+        "write_script",
+        json!({ "path": "carte.luau", "source": "function on_start(self)\n  local s = entity.get(self, \"Sprite\")\n  s.color = \"blanc\"\n  entity.set(self, \"Sprite\", s)\nend\n" }),
+    );
+    bench.tool(
+        "set_component",
+        json!({ "id": "carte", "name": "Script", "value": { "path": "carte.luau" } }),
+    );
+    bench.tool("step", json!({ "n": 2 }));
+    assert_eq!(color(&mut bench), json!([1.0, 1.0, 1.0, 1.0]));
+    assert_eq!(errors(&mut bench), Vec::<String>::new());
+    // Trois nombres pour une lampe, quatre pour un matériau : le moteur s'en charge.
+    bench.tool(
+        "create_entity",
+        json!({ "components": { "Transform3d": {}, "PointLight": { "color": "orange" }, "Material3d": { "color": "#336699", "pattern_color": "red" } } }),
+    );
+}
+
+/// Une nouvelle scène ne devient pas celle du jeu toute seule : l'outil le dit, une fois.
+#[test]
+fn a_new_scene_says_where_the_game_starts() {
+    let mut bench = Bench::new("plateforme-2d");
+    bench.tool("new_scene", json!({ "confirm": true }));
+    let first = text(&bench.tool("save_scene", json!({})));
+    assert!(first.contains("set_start_scene"), "{first}");
+    let again = text(&bench.tool("save_scene", json!({})));
+    assert!(!again.contains("set_start_scene"), "{again}");
+    bench.tool("set_start_scene", json!({}));
+}
+
+/// Une valeur mal formée : l'erreur montre une valeur valide.
+#[test]
+fn a_wrong_component_shows_a_right_one() {
+    let mut bench = Bench::new("plateforme-2d");
+    let error = bench
+        .state
+        .run_tool(
+            "create_entity",
+            json!({ "components": { "Transform3d": {}, "Collider3d": { "shape": "box" } } }),
+        )
+        .unwrap_err();
+    assert!(error.contains("half_extents"), "{error}");
+}

@@ -1092,10 +1092,22 @@ impl EditorState {
             }
         } else if request.tool == "save_scene" && self.is_open_scene(&request.args) {
             // Comme Ctrl+S : la scène ouverte s'enregistre à sa place, sans confirmation.
+            let first_time = !self.scene_path.as_ref().is_some_and(|p| p.is_file());
             self.save_scene();
             let result = match &self.scene_path {
                 Some(path) if !self.has_unsaved_changes() => {
-                    Ok(format!("scène enregistrée dans « {} »", path.display()))
+                    let mut text = format!("scène enregistrée dans « {} »", path.display());
+                    // Sans cela, le jeu exporté s'ouvre sur la scène du modèle.
+                    if let Some(project) = self.project.as_ref().filter(|_| first_time)
+                        && project.start_scene() != *path
+                    {
+                        text.push_str(&format!(
+                            ". Le jeu démarre sur « {} » : set_start_scene pour qu'il démarre \
+                             sur celle-ci",
+                            project.settings.start_scene
+                        ));
+                    }
+                    Ok(text)
                 }
                 _ => Err("scène non enregistrée : voir read_console".to_owned()),
             };

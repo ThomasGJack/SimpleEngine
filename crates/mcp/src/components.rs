@@ -167,6 +167,21 @@ pub fn starting_value(name: &str) -> Value {
     }
 }
 
+/// « composant « Collider3d » invalide : … » : l'erreur ne dit pas quoi écrire, une valeur
+/// valide si.
+pub(crate) fn with_example(message: String) -> String {
+    let name = message
+        .split_once("composant « ")
+        .and_then(|(_, rest)| rest.split_once(" » invalide"))
+        .map(|(name, _)| starting_value(name).to_string());
+    match name {
+        Some(example) if example != "{}" => {
+            format!("{message}. Exemple valide : {example} (détail : describe_component)")
+        }
+        _ => message,
+    }
+}
+
 pub(crate) fn defs() -> Vec<ToolDef> {
     vec![ToolDef {
         name: "describe_component",
