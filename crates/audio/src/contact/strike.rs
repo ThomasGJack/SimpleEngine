@@ -478,6 +478,15 @@ pub fn scrape(
 }
 
 impl Scrape {
+    /// Bruit entretenu de ces vibrations.
+    pub(super) fn of(partials: Vec<Partial>, level: f32, seed: u32) -> Self {
+        Self {
+            partials,
+            level,
+            seed: seed.wrapping_mul(0x9E37_79B9) | 1,
+        }
+    }
+
     /// Calcule une boucle sans raccord audible.
     #[must_use]
     pub fn render(&self) -> Rendered {
