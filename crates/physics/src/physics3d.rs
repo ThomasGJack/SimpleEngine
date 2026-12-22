@@ -697,6 +697,8 @@ pub struct Physics3d {
     entries: Vec<(SortKey, Entry)>,
     /// Corps créés depuis le dernier pas.
     new_bodies: bool,
+    /// Morceaux ajoutés depuis le dernier pas.
+    pub(crate) newborn: usize,
     family_changes: Vec<Entity>,
     material_changes: Vec<Entity>,
     fast: Vec<rp::RigidBodyHandle>,
@@ -795,6 +797,7 @@ impl Default for Physics3d {
             stats: Default::default(),
             entries: Default::default(),
             new_bodies: Default::default(),
+            newborn: 0,
             family_changes: Default::default(),
             material_changes: Default::default(),
             fast: Default::default(),
@@ -1118,7 +1121,9 @@ impl Physics3d {
         self.prepare(world, &config);
         let active = self.handles.len();
         let mut workers = std::mem::take(&mut self.workers);
-        let ((stepped, written), threads) = workers.run(config.threads, active, || {
+        // Des morceaux encore emboîtés se touchent tous : leur premier pas est le plus lourd.
+        let load = active + 3 * std::mem::take(&mut self.newborn);
+        let ((stepped, written), threads) = workers.run(config.threads, load, || {
             self.advance(world, dt, active, &config);
             let stepped = std::time::Instant::now();
             (stepped, self.write_back_all(world))

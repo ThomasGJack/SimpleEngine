@@ -2,11 +2,15 @@
 
 Plusieurs joueurs se disputent des pièces ; le premier à 10 gagne la manche. Tu vas y jouer à deux sur ton ordinateur, changer les règles, puis inviter quelqu'un.
 
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/multijoueur-deux-fenetres.jpg" alt="Deux fenêtres de jeu côte à côte montrent la même arène et les mêmes scores" width="760"></p>
+
+*Deux fenêtres, une seule partie. Ici, le script a été changé : trois points suffisent.*
+
 ## 1. Créer et jouer à deux
 
-1. Écran d'accueil → **Arène multijoueur** → **Créer le projet**.
+1. Sur l'écran d'accueil, choisis **Arène multijoueur**, puis clique sur **Créer le projet**.
 2. Clique sur **Jouer à plusieurs**. L'éditeur lance un serveur sur ton ordinateur et ouvre deux fenêtres, une par joueur.
-3. Clique dans une fenêtre et déplace ce joueur avec les flèches. L'autre fenêtre montre le même mouvement.
+3. Clique dans une fenêtre et déplace ce joueur avec les flèches ou ZQSD. L'autre fenêtre montre le même mouvement.
 4. **Arrêter la partie** ferme tout.
 
 **Jouer** ne lance que la scène, sans joueur : pour ce modèle, utilise toujours **Jouer à plusieurs**.
@@ -19,7 +23,7 @@ Les règles sont dans une **ressource**, un dossier du projet : `assets/resource
 
 ## 3. Changer les règles
 
-1. Dans le dossier du projet, ouvre `assets/resources/arene/server/main.luau` (onglet **Assets**, double-clic).
+1. Dans le dossier du projet, ouvre `assets/resources/arene/server/main.luau` (onglet **Fichiers**, double-clic).
 2. Change les nombres du début :
 
 ```lua
@@ -27,9 +31,9 @@ local POINTS_TO_WIN: number = 10
 local REACH: number = 0.9 -- distance de ramassage, en mètres
 ```
 
-3. Enregistre, puis relance **Jouer à plusieurs**.
+3. Clique sur **Enregistrer le script**, puis relance **Jouer à plusieurs**.
 
-Le fichier `assets/serveur.seserver` contient les réglages du serveur : `player_speed` pour la vitesse, `slots` pour le nombre de places.
+Le fichier `assets/serveur.seserver` contient les réglages du serveur : `player_speed` pour la vitesse, `slots` pour le nombre de places (16 au départ).
 
 ## 4. Décorer l'arène
 
@@ -38,11 +42,10 @@ Ajoute, déplace ou duplique des rochers et des pièces comme dans n'importe que
 ## 5. Inviter quelqu'un
 
 1. **Exporter → Jeu pour ordinateur** crée deux dossiers : `game` pour les joueurs, `serveur` pour toi.
-2. Dans `serveur`, lance **Lancer le serveur**. Laisse la fenêtre ouverte. Si Windows demande une autorisation pour le réseau, accepte pour les réseaux privés.
-3. Dans `game`, ouvre `multijoueur.toml` avec le Bloc-notes et remplace l'adresse par celle de ton ordinateur :
+2. Dans `serveur`, double-clique sur **Lancer le serveur** (sous Linux et macOS : `lancer-serveur.sh`). Laisse la fenêtre ouverte. Si Windows demande une autorisation pour le réseau, accepte pour les réseaux privés.
+3. Dans `game`, ouvre `multijoueur.toml` avec le Bloc-notes et remplace l'adresse de la ligne `connect` par celle de ton ordinateur :
 
 ```toml
-version = 1
 connect = "192.168.1.20:5000"
 ```
 
@@ -52,4 +55,8 @@ Ton adresse est écrite dans la fenêtre du serveur, à la ligne « à donner au
 
 ## 6. Continuer
 
-L'exemple **Le loup** est un autre jeu en ligne, avec un rôle qui passe d'un joueur à l'autre. Son script est commenté ligne par ligne. Le fonctionnement du réseau est décrit dans [Multijoueur](Multijoueur).
+L'exemple **Le loup** est un autre jeu en ligne, avec un rôle qui passe d'un joueur à l'autre. Son script est court et commenté : voir [Exemples](Exemples).
+
+Tu as déjà un jeu en solo ? Dans le menu **Fichier**, **Rendre jouable à plusieurs** prépare le serveur, ses réglages et un script de règles à compléter. La scène en solo ne change pas.
+
+Suite : [Multijoueur](Multijoueur) ou [Déployer un serveur](Deployer-un-serveur).

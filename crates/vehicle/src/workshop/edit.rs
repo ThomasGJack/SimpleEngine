@@ -604,6 +604,7 @@ pub fn create_command(
     let model = model_path(&design);
     let vehicle = Vehicle {
         type_name: String::new(),
+        cabin: Default::default(),
         params: VehicleParams::Built(Arc::new(design.assemble()?)),
         seats: 0,
     };
@@ -663,6 +664,10 @@ pub fn refit_command(
         }
         redraw = model_path(&old.design) != model;
     }
+    // Un modèle fait par l'auteur du jeu reste le sien.
+    redraw &= world.get::<Model3d>(entity).is_none_or(|shown| {
+        shown.model.starts_with(MODEL_PREFIX) || shown.model.starts_with("models/vehicles/")
+    });
     state.machine.health = health;
     vehicle.params = VehicleParams::Built(built);
     let set = |name: &str, value: Value| Command::SetComponent {

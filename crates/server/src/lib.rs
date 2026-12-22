@@ -9,6 +9,7 @@ pub mod actions;
 pub mod admin;
 pub mod building;
 pub mod cluster;
+mod dropped;
 pub mod endurance;
 pub mod helm;
 pub mod lobby;
@@ -49,6 +50,9 @@ pub use building::{BuildingMetrics, BuildingState, WorldPersistence};
 pub use mcp::{ServerMcp, server_tool_defs};
 pub use metrics::{ServerMetrics, TickMetrics};
 pub use persistence::{PersistMetrics, Persistence};
+
+/// Ticks joués par [`GameServer::settle`] : le vent attend que la physique ait lu la scène.
+const SETTLE_TICKS: usize = 2;
 
 /// Options de démarrage de [`GameServer::with_setup`].
 #[derive(Default)]
@@ -465,6 +469,18 @@ impl GameServer {
         })
     }
 
+    /// Finit le chargement avant d'accueillir les joueurs : au premier tick la physique lit la
+    /// scène et les gravats se découpent, au deuxième le vent calcule sa carte d'abri. Le monde
+    /// avance de ces deux ticks, comme il l'aurait fait en attendant le premier joueur.
+    pub fn settle(&mut self) {
+        for _ in 0..SETTLE_TICKS {
+            self.tick();
+        }
+        self.ticks = TickMetrics::new(1.0 / self.engine.step().as_secs_f64());
+        self.last_receive = Instant::now();
+        self.next_tick = self.last_receive + self.engine.step();
+    }
+
     /// Un tick logique complet : entrées, logique, réplication. Mesuré.
     pub fn tick(&mut self) {
         self.tick_simulate();
@@ -537,6 +553,7 @@ impl GameServer {
         let step = self.engine.step().as_secs_f32();
         {
             let _s = profiler.scope("entrées");
+            se_action::ActionServer::hold_dead_players(&mut self.engine.world);
             self.net.apply_inputs(&mut self.engine.world, step);
             se_action::ActionServer::free_dead_hands(&mut self.engine.world, &mut self.xr);
             self.xr.tick(&mut self.net, &mut self.engine.world);
@@ -557,9 +574,13 @@ impl GameServer {
                             eprintln!("VR : joueur {player} : {reason}");
                         }
                     }
+                    se_xr::XrEvent::Released { object, .. } => {
+                        dropped::let_go(&mut self.engine.world, object);
+                    }
                     _ => {}
                 }
             }
+            dropped::fall(&mut self.engine.world, step);
             equip_3d_avatars(&mut self.engine.world);
             // Aussi sans scripts : les zones, les PNJ et les pas reconnaissent les joueurs.
             self.script_players

@@ -4,11 +4,11 @@
 #[derive(Debug, thiserror::Error)]
 pub enum EcsError {
     /// Nom de composant absent du registre.
-    #[error("composant « {name} » inconnu ; composants enregistrés : {known}")]
+    #[error("composant « {name} » inconnu ; {known}")]
     UnknownComponent {
         /// Nom demandé.
         name: String,
-        /// Noms disponibles, séparés par des virgules.
+        /// Ce qui existe : noms proches, puis liste (voir `ComponentRegistry::unknown`).
         known: String,
     },
 
