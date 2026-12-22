@@ -4,7 +4,7 @@
   "steps": [
     {"expect": {"widget": "Ouvrir un exemple"}},
     {"click": "Pong"},
-    {"expect": {"widget": "Hiérarchie", "console": "Pong", "unsaved": false}},
+    {"expect": {"widget": "Objets", "console": "Pong", "unsaved": false}},
     {"expect": {"file": "*.seproj"}}
   ]
 }

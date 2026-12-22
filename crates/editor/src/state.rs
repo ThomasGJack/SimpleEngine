@@ -165,6 +165,8 @@ pub struct EditorState {
     pub focus_request: Option<Option<EntityId>>,
     /// Console (moteur + scripts).
     pub console: VecDeque<ConsoleLine>,
+    /// Messages écrits depuis l'ouverture (la console, elle, oublie les plus anciens).
+    pub said: u64,
     script_log_seq: u64,
     /// Dossier des assets du projet.
     pub assets_root: PathBuf,
@@ -345,6 +347,7 @@ impl EditorState {
             shapes: crate::placing::Shapes::default(),
             focus_request: None,
             console: VecDeque::new(),
+            said: 0,
             script_log_seq: 0,
             capturer: Capturer::new(assets_root.clone(), TextureFilter::Nearest),
             build_seen: 0,
@@ -394,6 +397,7 @@ impl EditorState {
             self.console.pop_front();
         }
         self.console.push_back(ConsoleLine { severity, text });
+        self.said += 1;
     }
 
     /// Mode actuel.
@@ -1009,7 +1013,7 @@ impl EditorState {
         for message in lost {
             self.say(
                 Severity::Error,
-                format!("{message} ; elle ne reviendra pas après Stop"),
+                format!("{message} ; elle ne reviendra pas après « Arrêter »"),
             );
         }
         let was_saved = !self.has_unsaved_changes();

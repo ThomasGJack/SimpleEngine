@@ -91,14 +91,14 @@ fn nothing_is_cut_at_the_starting_size() {
     for (name, labels) in [
         (
             "accueil",
-            &["Commencer le tutoriel", "Ouvrir un projet…"][..],
+            &["Faire mon premier jeu", "Ouvrir un projet…"][..],
         ),
-        ("barre", &["Play", "Build Android", "Déployer"][..]),
+        ("barre", &["Jouer", "Exporter", "Brancher une IA"][..]),
     ] {
         let steps = if name == "accueil" {
             r#"{"wait": 3}"#
         } else {
-            r#"{"click": "Créer le projet"}, {"wait": 5}"#
+            r#"{"click": "Nouveau jeu"}, {"click": "Créer le projet"}, {"wait": 5}"#
         };
         let journey = Journey::parse(&format!(
             r#"{{"version": 1, "description": "{name}", "steps": [{steps}]}}"#

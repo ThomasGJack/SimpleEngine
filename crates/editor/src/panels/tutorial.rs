@@ -38,7 +38,7 @@ pub(super) fn spotlight(
     .rect_stroke(
         response.rect.expand(3.0),
         theme::CONTROL_RADIUS,
-        Stroke::new(2.0, color::ACCENT.gamma_multiply(pulse)),
+        Stroke::new(2.0, color::accent().gamma_multiply(pulse)),
         StrokeKind::Outside,
     );
     ctx.request_repaint_after(std::time::Duration::from_millis(50));
@@ -62,7 +62,7 @@ impl EditorUi {
             .exact_size(290.0)
             .frame(
                 egui::Frame::new()
-                    .fill(color::PANEL)
+                    .fill(color::panel())
                     .inner_margin(Margin::same(16)),
             )
             .show(ui, |ui| {
@@ -71,13 +71,13 @@ impl EditorUi {
                 ui.add(
                     egui::ProgressBar::new(done as f32 / Step::count() as f32)
                         .desired_height(6.0)
-                        .fill(color::ACCENT),
+                        .fill(color::accent()),
                 );
                 ui.add_space(4.0);
                 if step != Step::Done {
                     ui.label(
                         RichText::new(format!("Étape {} sur {}", step.number(), Step::count()))
-                            .color(color::MUTED)
+                            .color(color::muted())
                             .small(),
                     );
                 }
@@ -116,7 +116,7 @@ fn build_state(ui: &mut Ui, state: &EditorState) {
             ui.label("Préparation du jeu…");
         });
     } else if let Some((_, Err(e))) = se_mcp::last_build(&state.engine.world) {
-        ui.label(RichText::new(e).color(color::ERROR));
+        ui.label(RichText::new(e).color(color::error()));
         ui.hyperlink_to("Page d'aide", HELP_PAGE);
     }
 }

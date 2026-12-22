@@ -4,10 +4,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-use egui::{Align, CornerRadius, Layout, Margin, RichText, Sense, Stroke, Ui};
+use egui::{Align, CornerRadius, Layout, Margin, Rect, RichText, Sense, Stroke, Ui, Vec2, pos2, vec2};
 use se_starter::{Example, RecentProject, RecentProjects, TEMPLATES};
 
 use super::{DiscardAction, EditorUi, ProjectAction};
+use crate::fx;
+use crate::icons::{self, Icon};
 use crate::state::{EditorState, Severity};
 use crate::theme::{self, color};
 
@@ -24,12 +26,14 @@ enum Browse {
 pub struct WelcomePage {
     /// Affiché à la place de l'éditeur.
     pub open: bool,
+    page: Page,
     name: String,
     parent: String,
     template: usize,
     recent: Vec<RecentProject>,
     examples: Vec<Example>,
     previews: Vec<egui::TextureHandle>,
+    logo: Option<egui::TextureHandle>,
     browsing: Option<(Browse, Receiver<Option<PathBuf>>)>,
     error: Option<String>,
     loaded: bool,
@@ -42,12 +46,14 @@ impl Default for WelcomePage {
         let parent = se_starter::default_projects_dir();
         Self {
             open: false,
+            page: Page::Home,
             name: free_name(&parent),
             parent: parent.display().to_string(),
             template: 0,
             recent: Vec::new(),
             examples: Vec::new(),
             previews: Vec::new(),
+            logo: None,
             browsing: None,
             error: None,
             loaded: false,
@@ -82,6 +88,7 @@ impl WelcomePage {
     /// Affiche l'écran d'accueil avec des listes à jour.
     pub fn show(&mut self) {
         self.open = true;
+        self.page = Page::Home;
         self.loaded = false;
         self.error = None;
     }
@@ -98,17 +105,10 @@ impl WelcomePage {
             .unwrap_or_default();
         self.name = free_name(Path::new(self.parent.trim()));
         if self.previews.is_empty() {
+            self.logo = picture(ctx, "logo", LOGO);
             self.previews = TEMPLATES
                 .iter()
-                .filter_map(|t| {
-                    let image = image::load_from_memory(t.preview).ok()?.into_rgba8();
-                    let size = [image.width() as usize, image.height() as usize];
-                    Some(ctx.load_texture(
-                        format!("modèle {}", t.id),
-                        egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw()),
-                        egui::TextureOptions::LINEAR,
-                    ))
-                })
+                .filter_map(|t| picture(ctx, t.id, t.preview))
                 .collect();
         }
     }
@@ -151,78 +151,320 @@ impl WelcomePage {
         self.parent = dir.display().to_string();
         None
     }
+}
 
-    /// Colonne de gauche. Rend le projet à créer quand l'utilisateur valide.
-    fn new_project(&mut self, ui: &mut Ui) -> Option<ProjectAction> {
-        ui.label(RichText::new("Nouveau projet").size(22.0).strong());
-        ui.label(
-            RichText::new("Chaque modèle est un petit jeu complet, à lancer puis à modifier.")
-                .color(color::MUTED),
+/// Icône du moteur.
+const LOGO: &[u8] = include_bytes!("../../../../assets/branding/png/icone/icone_128.png");
+
+fn picture(ctx: &egui::Context, name: &str, png: &[u8]) -> Option<egui::TextureHandle> {
+    let image = image::load_from_memory(png).ok()?.into_rgba8();
+    let size = [image.width() as usize, image.height() as usize];
+    let pixels = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
+    Some(ctx.load_texture(format!("accueil {name}"), pixels, egui::TextureOptions::LINEAR))
+}
+
+/// Page de l'écran d'accueil.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Page {
+    #[default]
+    Home,
+    New,
+    Examples,
+}
+
+/// Largeur de la colonne de navigation.
+const NAV: f32 = 208.0;
+/// Largeur maximale du contenu : au-delà, les lignes deviennent trop longues à lire.
+const CONTENT: f32 = 1180.0;
+
+/// Carte cliquable qui se soulève sous la souris et arrive en glissant à la première image.
+/// `paint` reçoit la place de la carte et l'avancement du survol.
+fn card(
+    ui: &mut Ui,
+    label: &str,
+    size: Vec2,
+    order: usize,
+    look: Card,
+    paint: impl FnOnce(&Ui, Rect),
+) -> egui::Response {
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let id = egui::Id::unique(("carte", label));
+    let r = ui
+        .interact(rect, id, Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    if r.gained_focus() {
+        r.scroll_to_me(None);
+    }
+    let hover = ui
+        .ctx()
+        .animate_bool_responsive(id.with("survol"), r.hovered() || r.has_focus());
+    let t = fx::appear(ui.ctx(), id, order as f32 * 0.045, 0.32);
+    let lift = 14.0 * (1.0 - t) - 3.0 * hover;
+    let body = rect.translate(vec2(0.0, lift));
+    ui.scope(|ui| {
+        ui.multiply_opacity(t);
+        let painter = ui.painter();
+        let (fill, line) = match look {
+            Card::Main => {
+                fx::glow(painter, body, theme::PANEL_RADIUS, color::accent(), 0.35 + 0.65 * hover);
+                (color::accent(), egui::Color32::TRANSPARENT)
+            }
+            Card::Plain | Card::Chosen => {
+                painter.add(
+                    theme::shadow(14, (70.0 * hover) as u8)
+                        .as_shape(body, CornerRadius::same(theme::PANEL_RADIUS)),
+                );
+                let fill = color::panel().lerp_to_gamma(color::panel_header(), hover);
+                let rest = if matches!(look, Card::Chosen) {
+                    color::accent()
+                } else {
+                    color::border()
+                };
+                (fill, rest.lerp_to_gamma(color::accent(), hover))
+            }
+        };
+        let width = if matches!(look, Card::Chosen) { 2.0 } else { 1.0 };
+        painter.rect(
+            body,
+            theme::PANEL_RADIUS,
+            fill,
+            Stroke::new(width, line),
+            egui::StrokeKind::Inside,
         );
-        ui.add_space(8.0);
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            let count = TEMPLATES.len() as f32;
-            let width = (ui.available_width() - 12.0 * (count - 1.0)) / count;
-            for (index, template) in TEMPLATES.iter().enumerate() {
-                let selected = self.template == index;
-                let frame = egui::Frame::new()
-                    .fill(if selected {
-                        color::PANEL_HEADER
-                    } else {
-                        color::PANEL
-                    })
-                    .stroke(Stroke::new(
-                        2.0,
-                        if selected {
-                            color::ACCENT
-                        } else {
-                            color::BORDER
-                        },
-                    ))
-                    .corner_radius(CornerRadius::same(theme::PANEL_RADIUS))
-                    .inner_margin(Margin::same(10))
-                    .show(ui, |ui| {
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(width - 24.0, CARD_HEIGHT),
-                            Layout::top_down(Align::LEFT),
-                            |ui| {
-                                ui.set_width(width - 24.0);
-                                ui.set_height(CARD_HEIGHT);
-                                let size = egui::vec2(width - 24.0, (width - 24.0) * 9.0 / 16.0);
-                                if let Some(preview) = self.previews.get(index) {
-                                    ui.add(egui::Image::new((preview.id(), size)).corner_radius(6));
-                                } else {
-                                    ui.allocate_space(size);
-                                }
-                                ui.add_space(4.0);
-                                ui.label(RichText::new(template.title).size(15.0).strong());
-                                ui.label(RichText::new(template.summary).color(color::MUTED));
-                            },
-                        );
-                    });
-                let card = ui
-                    .interact(
-                        frame.response.rect,
-                        egui::Id::unique(("modele", template.id)),
-                        Sense::click(),
-                    )
-                    .on_hover_cursor(egui::CursorIcon::PointingHand);
-                if card.clicked() {
-                    self.template = index;
+        paint(ui, body);
+    });
+    r
+}
+
+/// Aspect d'une carte.
+#[derive(Clone, Copy)]
+enum Card {
+    /// L'action principale, pleine couleur.
+    Main,
+    Plain,
+    /// Choix en cours.
+    Chosen,
+}
+
+/// Texte sur plusieurs lignes dans `rect`, coupé proprement s'il déborde.
+fn text(ui: &Ui, rect: Rect, text: &str, font: egui::FontId, ink: egui::Color32) -> f32 {
+    let mut job =
+        egui::text::LayoutJob::simple(text.to_owned(), font.clone(), ink, rect.width());
+    let line = ui.ctx().fonts_mut(|f| f.row_height(&font));
+    job.wrap.max_rows = ((rect.height() / line).floor() as usize).max(1);
+    let galley = ui.painter().layout_job(job);
+    let height = galley.size().y;
+    ui.painter().galley(rect.min, galley, ink);
+    height
+}
+
+/// Grande carte d'action : icône, titre, une phrase.
+fn action_card(
+    ui: &mut Ui,
+    size: Vec2,
+    order: usize,
+    main: bool,
+    icon: Icon,
+    title: &str,
+    detail: &str,
+) -> egui::Response {
+    let look = if main { Card::Main } else { Card::Plain };
+    card(ui, title, size, order, look, |ui, rect| {
+        let (ink, soft, badge) = if main {
+            (
+                color::on_accent(),
+                color::on_accent().gamma_multiply(0.85),
+                egui::Color32::from_white_alpha(56),
+            )
+        } else {
+            (color::text(), color::muted(), color::selection())
+        };
+        if main {
+            sparks(ui, rect);
+        }
+        let mark = Rect::from_min_size(rect.min + vec2(18.0, 18.0), Vec2::splat(42.0));
+        ui.painter().rect_filled(mark, 11.0, badge);
+        let icon_ink = if main { ink } else { color::accent() };
+        icons::paint(ui.painter(), mark.shrink(10.0), icon, icon_ink);
+        let inside = Rect::from_min_max(rect.min + vec2(18.0, 74.0), rect.max - vec2(18.0, 12.0));
+        let used = text(ui, inside, title, theme::bold(17.0), ink);
+        let rest = inside.with_min_y(inside.top() + used + 4.0);
+        text(ui, rest, detail, egui::FontId::proportional(13.0), soft);
+    })
+}
+
+/// Étincelles claires sur la carte principale.
+fn sparks(ui: &Ui, rect: Rect) {
+    let time = if fx::motion(ui.ctx()) {
+        ui.input(|i| i.time) as f32
+    } else {
+        0.0
+    };
+    let painter = ui.painter().with_clip_rect(rect.shrink(2.0));
+    for i in 0..9 {
+        let i = i as f32;
+        let life = (time * (0.10 + 0.012 * i) + i * 0.377).fract();
+        let x = rect.right() - rect.width() * (0.05 + 0.5 * (i * 0.618).fract());
+        let y = rect.bottom() - rect.height() * life;
+        let fade = (life * std::f32::consts::PI).sin();
+        painter.circle_filled(
+            pos2(x + (time + i).sin() * 5.0, y),
+            1.2 + (i * 0.71).fract() * 1.8,
+            egui::Color32::WHITE.gamma_multiply(0.45 * fade),
+        );
+    }
+}
+
+/// Titre d'une partie de la page.
+fn heading(ui: &mut Ui, title: &str) {
+    ui.add_space(18.0);
+    ui.label(RichText::new(title).font(theme::bold(16.0)));
+    ui.add_space(4.0);
+}
+
+/// Colonnes et largeur des cartes d'au moins `least` points.
+fn columns(ui: &Ui, least: f32, most: usize) -> (usize, f32) {
+    let width = ui.available_width();
+    let count = (((width + GAP) / (least + GAP)).floor() as usize).clamp(1, most);
+    (count, (width - GAP * (count as f32 - 1.0)) / count as f32)
+}
+
+const GAP: f32 = 12.0;
+
+/// Petites cartes « titre et détail » en grille. Rend le rang de celle cliquée.
+fn small_cards<'a>(
+    ui: &mut Ui,
+    icon: Icon,
+    first: usize,
+    list: impl ExactSizeIterator<Item = (&'a str, &'a str)>,
+) -> Option<usize> {
+    let mut clicked = None;
+    let (count, width) = columns(ui, 270.0, 3);
+    let mut list = list.enumerate().peekable();
+    ui.spacing_mut().item_spacing = vec2(GAP, GAP);
+    while list.peek().is_some() {
+        ui.horizontal(|ui| {
+            for (index, (title, detail)) in list.by_ref().take(count) {
+                let size = vec2(width, 66.0);
+                let r = card(
+                    ui,
+                    title,
+                    size,
+                    (first + index).min(16),
+                    Card::Plain,
+                    |ui, rect| {
+                        let mark = Rect::from_min_size(rect.min + vec2(14.0, 17.0), Vec2::splat(32.0));
+                        ui.painter().rect_filled(mark, 9.0, color::selection());
+                        icons::paint(ui.painter(), mark.shrink(8.0), icon, color::accent());
+                        let inside =
+                            Rect::from_min_max(rect.min + vec2(58.0, 12.0), rect.max - vec2(12.0, 6.0));
+                        let top = inside.with_max_y(inside.top() + 20.0);
+                        text(ui, top, title, theme::bold(14.0), color::text());
+                        let bottom = inside.with_min_y(inside.top() + 22.0).with_max_y(inside.top() + 40.0);
+                        text(ui, bottom, detail, egui::FontId::proportional(12.0), color::muted());
+                    },
+                );
+                if r.on_hover_text(detail).clicked() {
+                    clicked = Some(index);
                 }
             }
         });
-        ui.add_space(14.0);
+    }
+    clicked
+}
+
+/// Élément de la colonne de navigation.
+fn nav(ui: &mut Ui, icon: Icon, label: &str, on: bool) -> bool {
+    let size = vec2(ui.available_width(), 38.0);
+    let (rect, r) = ui.allocate_exact_size(size, Sense::click());
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
+    let hover = ui
+        .ctx()
+        .animate_bool_responsive(r.id.with("survol"), r.hovered() || r.has_focus());
+    let lit = ui.ctx().animate_bool_responsive(r.id.with("allumé"), on);
+    let painter = ui.painter();
+    painter.rect_filled(rect, theme::CONTROL_RADIUS, color::hover().gamma_multiply(hover * 0.7));
+    painter.rect_filled(rect, theme::CONTROL_RADIUS, color::selection().gamma_multiply(lit));
+    let ink = color::text().lerp_to_gamma(color::accent(), lit);
+    let mark = Rect::from_center_size(rect.left_center() + vec2(20.0, 0.0), Vec2::splat(18.0));
+    icons::paint(painter, mark, icon, ink);
+    painter.text(
+        rect.left_center() + vec2(40.0 + 2.0 * hover, 0.0),
+        egui::Align2::LEFT_CENTER,
+        label,
+        egui::FontId::proportional(14.5),
+        ink,
+    );
+    r.clicked()
+}
+
+impl WelcomePage {
+    fn go(&mut self, page: Page) {
+        self.page = page;
+        self.error = None;
+    }
+
+    /// Page « Nouveau jeu ». Rend le projet à créer quand la personne valide.
+    fn new_project(&mut self, ui: &mut Ui) -> Option<ProjectAction> {
+        ui.label(RichText::new("Nouveau jeu").font(theme::bold(26.0)));
+        ui.label(
+            RichText::new("Chaque modèle est un petit jeu complet, à lancer puis à modifier.")
+                .color(color::muted()),
+        );
+        ui.add_space(12.0);
+        let (count, width) = columns(ui, 200.0, TEMPLATES.len());
+        let picture = (width - 20.0) * 9.0 / 16.0;
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing = vec2(GAP, GAP);
+            for (row, templates) in TEMPLATES.chunks(count).enumerate() {
+                ui.horizontal(|ui| {
+                    for (column, template) in templates.iter().enumerate() {
+                        let index = row * count + column;
+                        let look = if self.template == index {
+                            Card::Chosen
+                        } else {
+                            Card::Plain
+                        };
+                        let preview = self.previews.get(index).map(egui::TextureHandle::id);
+                        let size = vec2(width, picture + 116.0);
+                        let r = card(ui, template.title, size, index, look, |ui, rect| {
+                            let place = Rect::from_min_size(
+                                rect.min + vec2(10.0, 10.0),
+                                vec2(width - 20.0, picture),
+                            );
+                            if let Some(id) = preview {
+                                egui::Image::new((id, place.size()))
+                                    .corner_radius(8)
+                                    .paint_at(ui, place);
+                            }
+                            let inside = Rect::from_min_max(
+                                pos2(place.left() + 2.0, place.bottom() + 10.0),
+                                rect.max - vec2(12.0, 8.0),
+                            );
+                            let used = text(ui, inside, template.title, theme::bold(15.0), color::text());
+                            let rest = inside.with_min_y(inside.top() + used + 3.0);
+                            let small = egui::FontId::proportional(13.0);
+                            text(ui, rest, template.summary, small, color::muted());
+                        });
+                        if r.clicked() {
+                            self.template = index;
+                        }
+                    }
+                });
+            }
+        });
+        ui.add_space(16.0);
+        let field = (ui.available_width() - 240.0).clamp(160.0, 460.0);
         egui::Grid::new("nouveau_projet")
             .num_columns(3)
             .spacing([10.0, 10.0])
             .show(ui, |ui| {
                 ui.label("Nom");
-                ui.add_sized([420.0, 26.0], egui::TextEdit::singleline(&mut self.name));
+                ui.add_sized([field, 30.0], egui::TextEdit::singleline(&mut self.name));
                 ui.end_row();
                 ui.label("Dossier");
-                ui.add_sized([420.0, 26.0], egui::TextEdit::singleline(&mut self.parent));
+                ui.add_sized([field, 30.0], egui::TextEdit::singleline(&mut self.parent));
                 if ui
                     .add_enabled(self.browsing.is_none(), egui::Button::new("Parcourir…"))
                     .clicked()
@@ -241,14 +483,14 @@ impl WelcomePage {
         match &plan {
             Ok(dir) => ui.label(
                 RichText::new(format!("Le projet sera créé dans {}", dir.display()))
-                    .color(color::MUTED),
+                    .color(color::muted()),
             ),
-            Err(e) => ui.label(RichText::new(e).color(color::WARN)),
+            Err(e) => ui.label(RichText::new(e).color(color::warn())),
         };
         ui.add_space(8.0);
         let mut create = false;
         ui.add_enabled_ui(plan.is_ok(), |ui| {
-            create = theme::accent_button(ui, "Créer le projet").clicked();
+            create = fx::primary_button(ui, Some(Icon::Spark), "Créer le projet").clicked();
         });
         create.then(|| ProjectAction::Create {
             name: self.name.clone(),
@@ -259,108 +501,138 @@ impl WelcomePage {
         })
     }
 
-    /// Colonne de droite : tutoriel, projets récents et exemples.
-    fn lists(&mut self, ui: &mut Ui, resumable: bool) -> Option<ProjectAction> {
+    /// Page d'accueil : les trois débuts possibles, puis les projets récents et des exemples.
+    fn home(&mut self, ui: &mut Ui, ai: &mut bool) -> Option<ProjectAction> {
         let mut action = None;
-        ui.label(RichText::new("Première fois ?").size(18.0).strong());
+        ui.label(RichText::new("Que veux-tu créer ?").font(theme::bold(28.0)));
         ui.label(
-            RichText::new(
-                "Le tutoriel te guide dans l'éditeur, du premier objet au jeu compilé. \
-                 Environ 15 minutes.",
-            )
-            .color(color::MUTED),
+            RichText::new("Un jeu 2D, un monde en 3D, une course, une partie en ligne : tout part d'ici.")
+                .color(color::muted()),
         );
+        ui.add_space(14.0);
+        let (count, width) = columns(ui, 230.0, 3);
+        let size = vec2(width, 168.0);
+        let parent = PathBuf::from(self.parent.trim());
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing = vec2(GAP, GAP);
+            let mut cards = 0..3;
+            while !cards.is_empty() {
+                ui.horizontal(|ui| {
+                    for index in cards.by_ref().take(count) {
+                        match index {
+                            0 => {
+                                let r = action_card(
+                                    ui,
+                                    size,
+                                    0,
+                                    true,
+                                    Icon::Plus,
+                                    "Nouveau jeu",
+                                    "Choisis un modèle : il se joue tout de suite, puis tu changes ce que tu veux.",
+                                );
+                                if r.clicked() {
+                                    self.go(Page::New);
+                                }
+                            }
+                            1 => {
+                                let title = "Faire mon premier jeu";
+                                let detail = "Le tutoriel te guide pas à pas, du premier objet au jeu terminé. Environ 15 minutes.";
+                                let r = action_card(ui, size, 1, false, Icon::Book, title, detail);
+                                if r.clicked() {
+                                    action = Some(ProjectAction::Tutorial(
+                                        parent.clone(),
+                                        self.tutorial_started,
+                                    ));
+                                }
+                            }
+                            _ => {
+                                let title = "Brancher une IA";
+                                let detail = "Claude, Codex ou LM Studio construisent le jeu avec toi : tu décris, l'IA pose, règle et essaie.";
+                                let r = action_card(ui, size, 2, false, Icon::Plug, title, detail);
+                                *ai |= r.clicked();
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        if self.tutorial_started {
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Un tutoriel est commencé.").color(color::muted()));
+                if ui.button("Reprendre le tutoriel").clicked() {
+                    action = Some(ProjectAction::Tutorial(parent.clone(), true));
+                }
+                if ui.button("Commencer le tutoriel").clicked() {
+                    action = Some(ProjectAction::Tutorial(parent.clone(), false));
+                }
+            });
+        }
+        ui.add_space(18.0);
         ui.horizontal(|ui| {
-            let parent = PathBuf::from(self.parent.trim());
-            if resumable && theme::accent_button(ui, "Reprendre le tutoriel").clicked() {
-                action = Some(ProjectAction::Tutorial(parent.clone(), true));
-            }
-            if ui.button("Commencer le tutoriel").clicked() {
-                action = Some(ProjectAction::Tutorial(parent, false));
-            }
+            ui.label(RichText::new("Projets récents").font(theme::bold(16.0)));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add_enabled_ui(self.browsing.is_none(), |ui| {
+                    if fx::icon_text_button(ui, Icon::Folder, "Ouvrir un projet…")
+                        .on_hover_text("Choisir le dossier qui contient le fichier .seproj")
+                        .clicked()
+                    {
+                        self.browse(Browse::Project);
+                    }
+                });
+            });
         });
-        ui.add_space(16.0);
-        ui.label(RichText::new("Projets récents").size(18.0).strong());
+        ui.add_space(4.0);
         if self.recent.is_empty() {
-            ui.label(RichText::new("Aucun projet pour l'instant.").color(color::MUTED));
+            ui.label(
+                RichText::new("Tes projets apparaîtront ici, prêts à être repris.")
+                    .color(color::muted()),
+            );
         }
-        egui::ScrollArea::vertical()
-            .id_salt("recents")
-            .max_height(170.0)
-            .show(ui, |ui| {
-                for project in &self.recent {
-                    if row(ui, &project.name, &project.path.display().to_string()) {
-                        action = Some(ProjectAction::Open(project.path.clone()));
-                    }
-                }
-            });
-        if ui
-            .add_enabled(
-                self.browsing.is_none(),
-                egui::Button::new("Ouvrir un projet…"),
-            )
-            .on_hover_text("Choisir le dossier qui contient le fichier .seproj")
-            .clicked()
+        let recent: Vec<(String, String)> = self
+            .recent
+            .iter()
+            .take(9)
+            .map(|p| (p.name.clone(), p.path.display().to_string()))
+            .collect();
+        let list = recent.iter().map(|(n, p)| (n.as_str(), p.as_str()));
+        if let Some(project) = small_cards(ui, Icon::Gamepad, 3, list).and_then(|i| self.recent.get(i))
         {
-            self.browse(Browse::Project);
+            action = Some(ProjectAction::Open(project.path.clone()));
         }
-        ui.add_space(16.0);
-        ui.label(RichText::new("Ouvrir un exemple").size(18.0).strong());
-        ui.label(
-            RichText::new("L'exemple est copié dans le dossier choisi à gauche.")
-                .color(color::MUTED),
-        );
+        action.or(self.examples_ui(ui, 6))
+    }
+
+    /// Exemples du moteur, à copier puis à ouvrir.
+    fn examples_ui(&mut self, ui: &mut Ui, most: usize) -> Option<ProjectAction> {
+        heading(ui, "Ouvrir un exemple");
         if self.examples.is_empty() {
-            ui.label(RichText::new("Exemples non installés.").color(color::MUTED));
+            ui.label(RichText::new("Exemples non installés.").color(color::muted()));
+            return None;
         }
-        egui::ScrollArea::vertical()
-            .id_salt("exemples")
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                for example in &self.examples {
-                    if row(ui, &example.name, &example.description) {
-                        action = Some(ProjectAction::Example(
-                            example.id.clone(),
-                            PathBuf::from(self.parent.trim()),
-                        ));
-                    }
-                }
-            });
-        action
-    }
-}
-
-/// Hauteur du contenu d'une carte de modèle : aperçu, titre et trois lignes de texte.
-const CARD_HEIGHT: f32 = 250.0;
-
-/// Ligne cliquable : titre et détail.
-fn row(ui: &mut Ui, title: &str, detail: &str) -> bool {
-    let inner = egui::Frame::new()
-        .fill(color::PANEL)
-        .stroke(Stroke::new(1.0, color::BORDER))
-        .corner_radius(CornerRadius::same(theme::CONTROL_RADIUS))
-        .inner_margin(Margin::symmetric(10, 6))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(RichText::new(title).strong());
-            ui.add(egui::Label::new(RichText::new(detail).color(color::MUTED).small()).truncate());
-        });
-    let response = ui
-        .interact(
-            inner.response.rect,
-            egui::Id::unique((title, detail)),
-            Sense::click(),
-        )
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    if response.hovered() {
-        ui.painter().rect_stroke(
-            inner.response.rect,
-            CornerRadius::same(theme::CONTROL_RADIUS),
-            Stroke::new(1.0, color::ACCENT),
-            egui::StrokeKind::Inside,
+        let list = self
+            .examples
+            .iter()
+            .take(most)
+            .map(|e| (e.name.as_str(), e.description.as_str()))
+            .collect::<Vec<_>>();
+        let clicked = small_cards(ui, Icon::Play, 6, list.into_iter());
+        ui.label(
+            RichText::new(format!("L'exemple est copié dans {}", self.parent.trim()))
+                .color(color::muted())
+                .small(),
         );
+        if self.examples.len() > most
+            && fx::icon_text_button(ui, Icon::More, "Tous les exemples").clicked()
+        {
+            self.go(Page::Examples);
+        }
+        let example = self.examples.get(clicked?)?;
+        Some(ProjectAction::Example(
+            example.id.clone(),
+            PathBuf::from(self.parent.trim()),
+        ))
     }
-    response.clicked()
 }
 
 impl EditorUi {
@@ -371,65 +643,90 @@ impl EditorUi {
             self.welcome.tutorial_started = state.tutorial_resumable();
         }
         let mut action = self.welcome.browsed().map(ProjectAction::Open);
-        egui::CentralPanel::default()
+        egui::Panel::left("accueil_navigation")
+            .resizable(false)
+            .exact_size(NAV)
             .frame(
                 egui::Frame::new()
-                    .fill(color::APP_BG)
-                    .inner_margin(Margin::symmetric(32, 24)),
+                    .fill(color::panel())
+                    .inner_margin(Margin::symmetric(14, 18)),
             )
+            .show(ui, |ui| self.welcome_nav(ui, state));
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(color::app_bg()))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("SimpleEngine")
-                            .size(26.0)
-                            .color(color::ACCENT)
-                            .strong(),
-                    );
-                    ui.label(RichText::new(se_core::ENGINE_VERSION).color(color::MUTED));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if (state.project.is_some() || state.scene_path.is_some())
-                            && ui.button("Revenir au projet").clicked()
-                        {
-                            self.welcome.open = false;
-                        }
+                fx::embers(ui.painter(), ui.max_rect(), 34);
+                egui::ScrollArea::vertical()
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        let width = ui.available_width();
+                        let inside = (width - 64.0).min(CONTENT);
+                        ui.horizontal_top(|ui| {
+                            ui.add_space((width - inside) / 2.0);
+                            ui.vertical(|ui| {
+                                ui.set_width(inside - 16.0);
+                                ui.add_space(30.0);
+                                if let Some(e) = &self.welcome.error {
+                                    ui.label(RichText::new(e).color(color::error()));
+                                    ui.add_space(8.0);
+                                }
+                                let mut ai = false;
+                                let done = match self.welcome.page {
+                                    Page::Home => self.welcome.home(ui, &mut ai),
+                                    Page::New => self.welcome.new_project(ui),
+                                    Page::Examples => self.welcome.examples_ui(ui, usize::MAX),
+                                };
+                                if ai {
+                                    self.show_settings = true;
+                                }
+                                if done.is_some() {
+                                    action = done;
+                                }
+                                ui.add_space(30.0);
+                            });
+                        });
                     });
-                });
-                if let Some(e) = &self.welcome.error {
-                    ui.label(RichText::new(e).color(color::ERROR));
-                }
-                ui.add_space(16.0);
-                let resumable = self.welcome.tutorial_started;
-                let side = (ui.available_width() * 0.32).clamp(280.0, 420.0);
-                let height = ui.available_height();
-                ui.horizontal_top(|ui| {
-                    let left =
-                        ui.available_width() - side - 24.0 - 2.0 * ui.spacing().item_spacing.x;
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(left, height),
-                        Layout::top_down(Align::LEFT),
-                        |ui| {
-                            ui.set_width(left);
-                            if let Some(a) = self.welcome.new_project(ui) {
-                                action = Some(a);
-                            }
-                        },
-                    );
-                    ui.add_space(24.0);
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(side, height),
-                        Layout::top_down(Align::LEFT),
-                        |ui| {
-                            ui.set_width(side);
-                            if let Some(a) = self.welcome.lists(ui, resumable) {
-                                action = Some(a);
-                            }
-                        },
-                    );
-                });
             });
         if let Some(action) = action {
             self.request_discard(DiscardAction::Project(action), state);
         }
+    }
+
+    fn welcome_nav(&mut self, ui: &mut Ui, state: &mut EditorState) {
+        if let Some(logo) = &self.welcome.logo {
+            ui.add(egui::Image::new((logo.id(), Vec2::splat(56.0))).alt_text("Logo SimpleEngine"));
+        }
+        ui.label(
+            RichText::new("SimpleEngine")
+                .font(theme::bold(21.0))
+                .color(color::accent()),
+        );
+        ui.label(
+            RichText::new(format!("version {}", se_core::ENGINE_VERSION))
+                .color(color::muted())
+                .small(),
+        );
+        ui.add_space(18.0);
+        ui.spacing_mut().item_spacing.y = 4.0;
+        for (page, icon, label) in [
+            (Page::Home, Icon::Home, "Accueil"),
+            (Page::New, Icon::Plus, "Créer un jeu"),
+            (Page::Examples, Icon::Gamepad, "Exemples"),
+        ] {
+            if nav(ui, icon, label, self.welcome.page == page) {
+                self.welcome.go(page);
+            }
+        }
+        ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
+            if nav(ui, Icon::Sliders, "Affichage", self.show_display) {
+                self.show_display = !self.show_display;
+            }
+            if (state.project.is_some() || state.scene_path.is_some())
+                && nav(ui, Icon::Undo, "Revenir au projet", false)
+            {
+                self.welcome.open = false;
+            }
+        });
     }
 
     /// Change de projet ; l'écran d'accueil reste ouvert avec l'erreur en cas d'échec.
@@ -463,8 +760,14 @@ impl EditorUi {
         self.window_requests = old.window_requests;
         self.viewport_pixels = old.viewport_pixels;
         self.show_settings = old.show_settings;
+        self.show_display = old.show_display;
+        self.prefs = old.prefs;
+        self.prefs_loaded = old.prefs_loaded;
+        self.toasts = old.toasts;
+        self.seen_said = old.seen_said;
         self.exit_requested = old.exit_requested;
         self.welcome.previews = old.welcome.previews;
+        self.welcome.logo = old.welcome.logo;
         self.seen_project = state.project_generation;
     }
 }

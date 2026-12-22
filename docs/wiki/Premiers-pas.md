@@ -24,11 +24,11 @@ Un panneau s'ouvre à droite. Il décrit une seule action à la fois, un cadre o
 
 | Zone | Rôle |
 |---|---|
-| **Hiérarchie** (gauche) | La liste des objets de la scène, appelés entités |
-| **Viewport** (centre) | La scène, et le jeu quand il tourne |
+| **Objets** (gauche) | La liste des objets de la scène |
+| **Scène** (centre) | La scène, et le jeu quand il tourne |
 | **Inspecteur** (droite) | Les réglages de l'objet sélectionné |
-| **Console** (bas) | Les messages et les erreurs, avec le fichier et la ligne |
-| **Assets** (bas) | Les fichiers du projet : scènes, images, sons, scripts |
+| **Messages** (bas) | Les messages et les erreurs, avec le fichier et la ligne |
+| **Fichiers** (bas) | Les fichiers du projet : scènes, images, sons, scripts |
 
 Trois raccourcis suffisent pour commencer : **Ctrl+Z** annule, **Ctrl+S** enregistre, **F5** lance le jeu.
 

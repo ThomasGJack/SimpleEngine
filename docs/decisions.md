@@ -2083,3 +2083,18 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Grosse américaine | Ressorts à 1,25 et 1,35 Hz, barres plus fines : 3,6° de roulis à fond | Elle penchait autant qu'une berline |
 | Réglage simple | `suspension` souple, normale ou ferme : raideur × 0,62, 1 ou 1,7 | Un mot suffit ; chaque ressort reste réglable un par un |
 | Distance | Roues animées jusqu'à 70 m, 24 voitures au plus | Au-delà, le mouvement ne se voit plus et la voiture reste un seul modèle |
+
+## Refonte de l'éditeur — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Deux affichages | Simple au premier lancement (6 panneaux, textes plus grands), Complet à un clic (tous les panneaux, densité d'avant) | Un débutant trouve l'essentiel tout de suite, un habitué garde tout |
+| Noms des panneaux | Objets, Scène, Fichiers, Messages ; « Jouer », « Arrêter », « Exporter » | Des mots de tous les jours. `--detach` et MCP acceptent encore les anciens titres |
+| Noms des composants | Titre français dans `names.rs`, nom technique au survol et dans la recherche | Les scènes, scripts et outils MCP ne changent pas |
+| Réglages | Champs déduits de la valeur du composant | Un composant ajouté au moteur a ses champs sans code dans l'éditeur |
+| Texte JSON | Replié ; en affichage simple, seulement si un réglage n'a pas de champ | Rien n'est perdu, rien n'effraie |
+| Couleurs | Fonctions `theme::color::…` qui suivent le thème, plus de constantes | Le clair et le fondu de l'un à l'autre viennent sans toucher aux panneaux |
+| Icônes | Traits vectoriels dans le code | Nettes en 4K, de la couleur du texte, aucune dépendance |
+| Vignettes | Dessinées par le processeur, sur un fil à part | Le GPU reste à la scène, et l'image est la même partout |
+| Préférences | `affichage.json`, à côté des projets récents | Ouvrir le projet d'un autre ne change pas votre éditeur |
+| Animations | Courtes (0,1 à 0,3 s), coupées d'un seul réglage | Elles montrent ce qui change sans faire attendre |

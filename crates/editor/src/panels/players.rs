@@ -120,7 +120,7 @@ impl PlayersWindow {
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new("Seuls comptent les joueurs qui ont accepté ; données anonymes.")
-                    .color(color::MUTED)
+                    .color(color::muted())
                     .small(),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -137,10 +137,10 @@ impl PlayersWindow {
         let mut fixed = None;
         match &self.answer {
             None => {
-                ui.label(RichText::new("Lecture…").color(color::MUTED));
+                ui.label(RichText::new("Lecture…").color(color::muted()));
             }
             Some(Err(e)) => {
-                ui.label(RichText::new(e).color(color::WARN));
+                ui.label(RichText::new(e).color(color::warn()));
                 ui.add_space(6.0);
                 if theme::accent_button(ui, "Démarrer un serveur d'essai")
                     .on_hover_text(
@@ -185,14 +185,14 @@ impl PlayersWindow {
 fn figure(ui: &mut Ui, name: &str, value: &str) {
     ui.vertical(|ui| {
         ui.label(RichText::new(value).size(22.0).strong());
-        ui.label(RichText::new(name).color(color::MUTED).small());
+        ui.label(RichText::new(name).color(color::muted()).small());
     });
     ui.add_space(18.0);
 }
 
 fn head(ui: &mut Ui, names: &[&str]) {
     for name in names {
-        ui.label(RichText::new(*name).color(color::MUTED).small());
+        ui.label(RichText::new(*name).color(color::muted()).small());
     }
     ui.end_row();
 }
@@ -216,7 +216,7 @@ fn board_ui(ui: &mut Ui, board: &Value) {
     if levels.is_empty() {
         ui.label(
             RichText::new("Aucun niveau : les scripts les annoncent avec stats.level(\"nom\").")
-                .color(color::MUTED),
+                .color(color::muted()),
         );
     } else {
         egui::Grid::new("players_levels")
@@ -234,7 +234,7 @@ fn board_ui(ui: &mut Ui, board: &Value) {
                     ui.add(
                         egui::ProgressBar::new(rate)
                             .desired_width(180.0)
-                            .fill(color::BORDER)
+                            .fill(color::border())
                             .text(text),
                     );
                     ui.end_row();
@@ -272,13 +272,13 @@ fn crashes_ui(ui: &mut Ui, crashes: &Value) -> Option<(String, bool)> {
         .filter(|c| c["fixed"] != true)
         .peekable();
     if cards.peek().is_none() {
-        ui.label(RichText::new("Aucun plantage reçu.").color(color::OK));
+        ui.label(RichText::new("Aucun plantage reçu.").color(color::ok()));
     }
     for card in cards.take(ROWS) {
         let text = |name: &str| card[name].as_str().unwrap_or("?");
         ui.horizontal(|ui| {
             ui.label(RichText::new(format!("{} ×", card["count"])).strong());
-            ui.label(RichText::new(text("line")).monospace().color(color::ERROR));
+            ui.label(RichText::new(text("line")).monospace().color(color::error()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .small_button("Marquer corrigé")
@@ -291,7 +291,7 @@ fn crashes_ui(ui: &mut Ui, crashes: &Value) -> Option<(String, bool)> {
                 }
             });
         });
-        ui.label(RichText::new(text("message")).color(color::MUTED).small());
+        ui.label(RichText::new(text("message")).color(color::muted()).small());
         ui.add_space(4.0);
     }
     marked

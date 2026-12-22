@@ -78,6 +78,8 @@ pub struct HeadlessEditor {
     modifiers: Modifiers,
     pointer: Pos2,
     render_scale: f32,
+    /// Pixels par point de l'interface.
+    density: f32,
     project_generation: u64,
     widgets: Vec<Widget>,
     jobs: Vec<egui::ClippedPrimitive>,
@@ -102,6 +104,7 @@ impl HeadlessEditor {
         let software = gpu.adapter.get_info().device_type == wgpu::DeviceType::Cpu;
         Ok(Self {
             render_scale: if software { 0.2 } else { 1.0 },
+            density: 1.0,
             project_generation: state.project_generation,
             state,
             ui: EditorUi::default(),
@@ -123,6 +126,13 @@ impl HeadlessEditor {
     /// Finesse du viewport (1 : un pixel par point). Ne change ni l'interface ni les gestes.
     pub fn set_render_scale(&mut self, scale: f32) {
         self.render_scale = scale.clamp(0.05, 1.0);
+    }
+
+    /// Finesse de l'écran, en pixels par point (2 : écran très fin, comme en 4K). Les gestes et
+    /// les places restent en points.
+    pub fn set_density(&mut self, density: f32) {
+        self.density = density.clamp(0.5, 4.0);
+        self.egui.set_pixels_per_point(self.density);
     }
 
     /// Une image : logique, viewport, interface, comme la boucle de la fenêtre.
@@ -153,6 +163,7 @@ impl HeadlessEditor {
         self.time += FRAME.as_secs_f64();
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
+            max_texture_side: Some(8192),
             time: Some(self.time),
             predicted_dt: FRAME.as_secs_f32(),
             events: std::mem::take(&mut self.events),
@@ -169,7 +180,7 @@ impl HeadlessEditor {
         let unused = update_textures(&self.gpu, &mut self.renderer, &mut output.textures_delta);
         self.jobs = self
             .egui
-            .tessellate(std::mem::take(&mut output.shapes), 1.0);
+            .tessellate(std::mem::take(&mut output.shapes), output.pixels_per_point);
         for id in &unused {
             self.renderer.free_texture(id);
         }
@@ -212,7 +223,7 @@ impl HeadlessEditor {
     /// # Errors
     /// Lecture de l'image impossible.
     pub fn screenshot(&mut self) -> Result<ImageData, String> {
-        let size = [self.size.x as u32, self.size.y as u32];
+        let size = [self.size.x, self.size.y].map(|v| (v * self.density).round() as u32);
         let texture = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("editor.headless"),
             size: wgpu::Extent3d {
@@ -230,7 +241,7 @@ impl HeadlessEditor {
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let screen = egui_wgpu::ScreenDescriptor {
             size_in_pixels: size,
-            pixels_per_point: 1.0,
+            pixels_per_point: self.density,
         };
         draw_egui(&self.gpu, &mut self.renderer, &view, &self.jobs, &screen);
         se_render::read_texture(&self.gpu, &texture).map_err(|e| e.to_string())

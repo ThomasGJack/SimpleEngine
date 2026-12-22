@@ -137,7 +137,7 @@ impl Step {
             Self::EditScript => "Modifie le script",
             Self::Replay => "Regarde le résultat",
             Self::Save => "Enregistre",
-            Self::Build => "Compile ton jeu",
+            Self::Build => "Exporte ton jeu",
             Self::Done => "Ton jeu est prêt",
         }
     }
@@ -147,17 +147,17 @@ impl Step {
     pub fn instructions(self) -> &'static str {
         match self {
             Self::Play => {
-                "Clique sur Play, en haut, puis place la souris sur la vue du jeu.\n\n\
+                "Clique sur « Jouer », en haut, puis place la souris sur la vue du jeu.\n\n\
                  Flèches gauche et droite : marcher. Espace : sauter. Essaie de ramasser une \
                  pièce."
             }
             Self::Stop => {
-                "Clique sur Stop. La scène revient comme avant Play : tu peux tout essayer en \
+                "Clique sur le carré « Arrêter ». La scène revient comme avant : tu peux tout essayer en \
                  jouant sans rien casser."
             }
             Self::Create => {
-                "Clique sur « + Entité », en haut à gauche. Un carré blanc apparaît au centre de \
-                 la vue. Une entité est un objet du jeu : le héros, une pièce, un arbre."
+                "Clique sur « Ajouter un objet », en haut à gauche. Un carré blanc apparaît au centre de \
+                 la vue. Tout ce qui est dans le jeu est un objet : le héros, une pièce, un arbre."
             }
             Self::Move => {
                 "Fais glisser le carré avec la souris et pose-le où tu veux dans le niveau.\n\n\
@@ -165,7 +165,7 @@ impl Step {
             }
             Self::Color => {
                 "L'inspecteur, à droite de la vue, montre les réglages de l'objet sélectionné. Dans \
-                 « Sprite », clique sur le carré de couleur et choisis-en une autre."
+                 « Image », clique sur le carré de couleur et choisis-en une autre."
             }
             Self::AddScript => {
                 "Un script dit à un objet ce qu'il doit faire. En bas de l'inspecteur, clique \
@@ -176,15 +176,15 @@ impl Step {
                  Remplace 1 par 3, puis clique sur « Enregistrer le script »."
             }
             Self::Replay => {
-                "Clique sur Play et regarde ton carré : il va et vient sur 3 mètres de chaque \
-                 côté. Clique ensuite sur Stop."
+                "Clique sur « Jouer » et regarde ton carré : il va et vient sur 3 mètres de chaque \
+                 côté. Clique ensuite sur « Arrêter »."
             }
             Self::Save => {
                 "Ouvre le menu Fichier et clique sur Enregistrer, ou fais Ctrl+S dans la vue."
             }
             Self::Build => {
-                "Clique sur Build. L'éditeur prépare un dossier avec ton jeu, à lancer ou à \
-                 donner sans installer SimpleEngine. Le résultat s'affiche dans la console."
+                "Ouvre le menu « Exporter » et clique sur « Jeu pour ordinateur ». L'éditeur prépare un dossier avec ton jeu, à lancer ou à \
+                 donner sans installer SimpleEngine. Le résultat s'affiche dans Messages."
             }
             Self::Done => {
                 "Tu as créé un objet, écrit un script et compilé ton jeu. Donne le dossier du \

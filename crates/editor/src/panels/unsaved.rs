@@ -115,7 +115,7 @@ impl EditorUi {
                 let plan = state.planned_scene(&form.name);
                 match &plan {
                     Err(e) if !form.name.is_empty() => {
-                        ui.label(RichText::new(e).color(color::WARN));
+                        ui.label(RichText::new(e).color(color::warn()));
                     }
                     _ => {}
                 }
@@ -169,7 +169,7 @@ impl EditorUi {
                         "L'éditeur s'est fermé sans enregistrer cette scène. Une sauvegarde \
                          automatique plus récente existe :",
                     );
-                    ui.label(RichText::new(path.display().to_string()).color(color::MUTED));
+                    ui.label(RichText::new(path.display().to_string()).color(color::muted()));
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         if ui.button("Restaurer").clicked() {
@@ -220,15 +220,15 @@ impl EditorUi {
                         || "scène sans titre".to_owned(),
                         |p| p.display().to_string(),
                     );
-                    ui.label(RichText::new(format!("• {scene}")).color(color::MUTED));
+                    ui.label(RichText::new(format!("• {scene}")).color(color::muted()));
                 }
                 if code_dirty && let Some(script) = &self.code.open {
-                    ui.label(RichText::new(format!("• script {script}")).color(color::MUTED));
+                    ui.label(RichText::new(format!("• script {script}")).color(color::muted()));
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui
-                        .button(RichText::new("Enregistrer").color(color::ACCENT))
+                        .button(RichText::new("Enregistrer").color(color::accent()))
                         .clicked()
                     {
                         choice = Some(Choice::Save);

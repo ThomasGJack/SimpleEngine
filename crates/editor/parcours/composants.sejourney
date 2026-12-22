@@ -4,13 +4,13 @@
   "project": "plateforme-2d",
   "empty_scene": true,
   "steps": [
-    {"click": "+ Entité"},
+    {"click": "Ajouter un objet"},
     {"click": "+ Ajouter un composant"},
-    {"click": "AudioEmitter"},
+    {"click": "Son"},
     {"expect": {"entity": "carré", "component": "AudioEmitter"}},
     {"key": "Ctrl+Z"},
-    {"expect": {"no_widget": "AUDIOEMITTER", "entity": "carré"}},
+    {"expect": {"no_widget": "Replier Son", "entity": "carré"}},
     {"key": "Ctrl+Y"},
-    {"expect": {"widget": "AUDIOEMITTER"}}
+    {"expect": {"widget": "Replier Son"}}
   ]
 }

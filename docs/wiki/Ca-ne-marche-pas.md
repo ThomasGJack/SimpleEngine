@@ -55,9 +55,9 @@ Dans une machine virtuelle ou par bureau à distance, la carte graphique n'est s
 
 ## Dans l'éditeur
 
-### Mon objet ne bouge pas quand je clique sur Play
+### Mon objet ne bouge pas quand je clique sur Jouer
 
-1. Regarde la **Console** : une erreur de script y apparaît en rouge, avec le fichier et la ligne.
+1. Regarde le panneau **Messages** : une erreur de script y apparaît en rouge, avec le fichier et la ligne.
 2. Sélectionne l'objet : a-t-il un composant **Script** ? Son chemin existe-t-il dans `assets/scripts` ?
 3. As-tu enregistré le script ? Le bouton **Enregistrer le script** est gris quand tout est enregistré.
 
@@ -70,9 +70,9 @@ Dans une machine virtuelle ou par bureau à distance, la carte graphique n'est s
 
 Le script lit quelque chose qui n'existe pas : un objet au nom différent, ou un composant absent. Vérifie le nom dans la hiérarchie, accents compris, puis la ligne indiquée par la console.
 
-### Mes changements ont disparu après Stop
+### Mes changements ont disparu après Arrêter
 
-C'est normal : **Stop** remet la scène d'avant **Play**. Fais tes changements quand le jeu est arrêté.
+C'est normal : **Arrêter** remet la scène d'avant **Jouer**. Fais tes changements quand le jeu est arrêté.
 
 ### L'éditeur s'est fermé avant que j'enregistre
 
@@ -83,7 +83,7 @@ Rouvre le projet : l'éditeur propose de restaurer la sauvegarde automatique, fa
 | Message | Solution |
 |---|---|
 | Scène de départ introuvable | Ouvre la bonne scène, puis **Fichier → Définir comme scène de départ** |
-| Fichier utilisé, accès refusé | Ferme le jeu compilé précédent, puis relance **Build** |
+| Fichier utilisé, accès refusé | Ferme le jeu compilé précédent, puis relance **Exporter → Jeu pour ordinateur** |
 | Runtime introuvable | Relance **SimpleEngine Setup** → **Réparer** |
 
 ## Le jeu en ligne

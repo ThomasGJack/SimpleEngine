@@ -4,17 +4,17 @@
   "project": "plateforme-2d",
   "empty_scene": true,
   "steps": [
-    {"click": "+ Entité"},
-    {"fill": {"field": {"field": "Entité #"}, "text": "balise"}},
+    {"click": "Ajouter un objet"},
+    {"fill": {"field": "Nom de l'objet", "text": "balise"}},
     {"expect": {"entity": "balise", "unsaved": true}},
     {"key": "Ctrl+S"},
     {"expect": {"unsaved": false, "file": "assets/scenes/sans_titre.sescene", "console": "scène sauvegardée"}},
-    {"click": "Assets"},
-    {"fill": {"field": "Chercher un asset", "text": "sescene"}},
+    {"click": "Fichiers"},
+    {"fill": {"field": "Chercher un fichier", "text": "sescene"}},
     {"double_click": "scenes/niveau1.sescene"},
     {"expect": {"entity": "heros", "no_entity": "balise"}},
     {"wait": 130},
-    {"double_click": {"label": "scenes/sans_titre.sescene", "in": "Assets"}},
+    {"double_click": {"label": "scenes/sans_titre.sescene", "in": "Fichiers"}},
     {"expect": {"entity": "balise", "entities": 1, "unsaved": false}}
   ]
 }

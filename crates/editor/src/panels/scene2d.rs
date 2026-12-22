@@ -211,8 +211,8 @@ impl Viewer<'_> {
         painter.rect(
             area,
             2.0,
-            color::ACCENT.gamma_multiply(0.12),
-            Stroke::new(1.0, color::ACCENT),
+            color::accent().gamma_multiply(0.12),
+            Stroke::new(1.0, color::accent()),
             egui::StrokeKind::Inside,
         );
         if !response.drag_stopped() {
@@ -282,7 +282,7 @@ impl Viewer<'_> {
                 view.world_to_screen(rect, world)
             })
             .collect();
-            painter.add(egui::Shape::line(corners, Stroke::new(1.5, color::ACCENT)));
+            painter.add(egui::Shape::line(corners, Stroke::new(1.5, color::accent())));
             if self.state.selected == Some(*id) {
                 let center = view.world_to_screen(rect, s.position);
                 super::draw_gizmo(painter, self.ui_state.tool, center, s.rotation);
@@ -307,7 +307,7 @@ pub(super) fn draw_grid(
         if let (Some(p), Some(q)) = (project(a), project(b)) {
             let strong = (at - at.round()).abs() < 1e-3;
             let alpha = if strong { 0.35 } else { 0.14 };
-            let stroke = Stroke::new(1.0, color::MUTED.gamma_multiply(alpha));
+            let stroke = Stroke::new(1.0, color::muted().gamma_multiply(alpha));
             painter.line_segment([p, q], stroke);
         }
     };

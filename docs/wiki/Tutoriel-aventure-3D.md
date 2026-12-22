@@ -5,8 +5,8 @@ Un personnage animé explore une île, pousse des caisses et ramasse des cristau
 ## 1. Créer et jouer
 
 1. Écran d'accueil → **Aventure 3D** → **Créer le projet**.
-2. **Play**, souris sur la vue. Flèches ou ZQSD : marcher. Espace : sauter. R : recommencer.
-3. **Stop** pour revenir à l'édition.
+2. **Jouer**, souris sur la vue. Flèches ou ZQSD : marcher. Espace : sauter. R : recommencer.
+3. **Arrêter** pour revenir à l'édition.
 
 ## 2. Se déplacer dans la vue
 
@@ -29,10 +29,10 @@ Les outils **Tourner** et **Échelle**, en haut, changent l'effet du glissement.
 
 ## 4. Ajouter un objet qui tombe
 
-1. **+ Entité** ajoute un cube.
+1. **Ajouter un objet** ajoute un cube.
 2. **+ Ajouter un composant → Collider3d** : il devient solide.
 3. **+ Ajouter un composant → RigidBody3d** : il tombe et se pousse.
-4. Monte-le de quelques mètres, puis **Play**.
+4. Monte-le de quelques mètres, puis **Jouer**.
 
 ## 5. Régler la caméra
 
@@ -52,6 +52,6 @@ Copie un fichier `.glb` (exporté depuis Blender par exemple) dans le dossier `a
 
 ## 7. Compiler
 
-**Ctrl+S**, puis **Build**. Menu **Fichier → Ouvrir le dossier du jeu**.
+**Ctrl+S**, puis **Exporter → Jeu pour ordinateur**. Menu **Fichier → Ouvrir le dossier du jeu**.
 
 Pour voir une autre caméra et une voiture, ouvre l'exemple **Circuit 3D**. Suite : [Arène multijoueur](Tutoriel-arene-multijoueur).

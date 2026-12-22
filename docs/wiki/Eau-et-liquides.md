@@ -10,7 +10,7 @@ Une rivière, une inondation, un seau renversé : l'eau de SimpleEngine coule po
 - « Fais une plage avec des vagues » : `liquid_flow` avec `edges: {"swell": {"height": 1, "period": 8}}`.
 - « Combien d'eau y a-t-il dans la cave ? » : `liquid_state`.
 
-Dans l'éditeur, les boutons **Eau qui coule**, **Source d'eau** et **Vanne** sont dans le menu **Autre** de la Hiérarchie.
+Dans l'éditeur, les boutons **Eau qui coule**, **Source d'eau** et **Vanne** sont dans le menu **Autres** du panneau Objets.
 
 ## Quel composant choisir
 

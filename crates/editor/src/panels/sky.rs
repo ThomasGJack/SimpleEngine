@@ -96,7 +96,7 @@ impl Viewer<'_> {
             });
         self.seasons_ui(ui, &env);
         if !self.ui_state.sky.message.is_empty() {
-            ui.label(RichText::new(&self.ui_state.sky.message).color(color::WARN));
+            ui.label(RichText::new(&self.ui_state.sky.message).color(color::warn()));
         }
         ui.add_space(6.0);
     }

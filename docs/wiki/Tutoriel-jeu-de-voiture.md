@@ -14,7 +14,7 @@ Une phrase suffit pour avoir un jeu de course complet : menu, circuit, adversair
 
 **Sans l'IA** : écran d'accueil → **Jeu de voiture** → **Créer le projet**.
 
-Clique sur **Play**, puis sur **Jouer** dans le menu du jeu.
+Clique sur **Jouer**, puis sur **Jouer** dans le menu du jeu.
 
 | Touche | Manette | Effet |
 |---|---|---|
@@ -49,7 +49,7 @@ Clique sur **Play**, puis sur **Jouer** dans le menu du jeu.
 
 Dans l'éditeur, **Jouer à plusieurs** lance un serveur et deux fenêtres. Les places sans joueur sont tenues par l'IA, et une nouvelle course part après chaque arrivée.
 
-Dans le jeu compilé (**Build**), le menu propose **Jouer en ligne**. L'adresse du serveur se règle dans le `.seproj`, section `[multiplayer]` : voir [Déployer un serveur](Deployer-un-serveur).
+Dans le jeu compilé (**Exporter → Jeu pour ordinateur**), le menu propose **Jouer en ligne**. L'adresse du serveur se règle dans le `.seproj`, section `[multiplayer]` : voir [Déployer un serveur](Deployer-un-serveur).
 
 ## Les outils MCP
 

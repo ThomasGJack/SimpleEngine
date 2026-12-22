@@ -9,7 +9,7 @@ Plusieurs joueurs se disputent des pièces ; le premier à 10 gagne la manche. T
 3. Clique dans une fenêtre et déplace ce joueur avec les flèches. L'autre fenêtre montre le même mouvement.
 4. **Arrêter la partie** ferme tout.
 
-**Play** ne lance que la scène, sans joueur : pour ce modèle, utilise toujours **Jouer à plusieurs**.
+**Jouer** ne lance que la scène, sans joueur : pour ce modèle, utilise toujours **Jouer à plusieurs**.
 
 ## 2. Qui décide ?
 
@@ -37,7 +37,7 @@ Ajoute, déplace ou duplique des rochers et des pièces comme dans n'importe que
 
 ## 5. Inviter quelqu'un
 
-1. **Build** crée deux dossiers : `game` pour les joueurs, `serveur` pour toi.
+1. **Exporter → Jeu pour ordinateur** crée deux dossiers : `game` pour les joueurs, `serveur` pour toi.
 2. Dans `serveur`, lance **Lancer le serveur**. Laisse la fenêtre ouverte. Si Windows demande une autorisation pour le réseau, accepte pour les réseaux privés.
 3. Dans `game`, ouvre `multijoueur.toml` avec le Bloc-notes et remplace l'adresse par celle de ton ordinateur :
 

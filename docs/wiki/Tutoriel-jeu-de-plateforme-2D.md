@@ -5,14 +5,14 @@ Un héros marche, saute, ramasse des pièces et rejoint un drapeau. Tu vas y jou
 ## 1. Créer et jouer
 
 1. Écran d'accueil → **Jeu de plateforme 2D** → **Créer le projet**.
-2. **Play**, puis place la souris sur la vue. Flèches ou Q et D : marcher. Espace : sauter. R : recommencer.
-3. **Stop** remet la scène comme avant.
+2. **Jouer**, puis place la souris sur la vue. Flèches ou Q et D : marcher. Espace : sauter. R : recommencer.
+3. **Arrêter** remet la scène comme avant.
 
 ## 2. Régler le héros
 
 1. Clique sur **heros** dans la hiérarchie.
 2. Dans **Data**, passe `speed` de 7 à 10 et `jump` de 13 à 16.
-3. **Play** : il court plus vite et saute plus haut. **Ctrl+Z** annule un réglage qui ne te plaît pas.
+3. **Jouer** : il court plus vite et saute plus haut. **Ctrl+Z** annule un réglage qui ne te plaît pas.
 
 Le composant **Data** contient les réglages d'un objet du jeu. Tous les scripts du modèle y lisent les leurs.
 
@@ -59,6 +59,6 @@ Enregistre et joue : Espace marche une fois de plus en l'air. Le nombre de sauts
 
 ## 6. Compiler
 
-**Ctrl+S**, puis **Build**. Menu **Fichier → Ouvrir le dossier du jeu** pour le lancer ou le partager.
+**Ctrl+S**, puis **Exporter → Jeu pour ordinateur**. Menu **Fichier → Ouvrir le dossier du jeu** pour le lancer ou le partager.
 
 Suite : [Aventure 3D](Tutoriel-aventure-3D) ou [Créer son jeu de zéro](Creer-son-jeu-de-zero).

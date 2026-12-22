@@ -205,7 +205,7 @@ impl App {
             self.ui.detach(tab);
         }
         let mut viewport = Viewport::new(&gfx.gpu, &self.state.assets_root);
-        let bg = editor::theme::color::VIEWPORT;
+        let bg = editor::theme::color::viewport();
         let lin = |c: u8| {
             let c = f64::from(c) / 255.0;
             if c <= 0.04045 {

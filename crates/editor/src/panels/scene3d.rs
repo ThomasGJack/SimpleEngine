@@ -35,7 +35,7 @@ impl Viewer<'_> {
             "clic droit : tourner · clic milieu ou Maj + clic droit : déplacer · molette : zoom · \
              Maj + glisser : cadre de sélection",
             egui::FontId::proportional(11.0),
-            color::MUTED,
+            color::muted(),
         );
     }
 
@@ -222,7 +222,7 @@ impl Viewer<'_> {
                         self.viewport.project(rect, corners[b]),
                     )
                 {
-                    painter.line_segment([p, q], Stroke::new(1.5, color::ACCENT));
+                    painter.line_segment([p, q], Stroke::new(1.5, color::accent()));
                 }
             }
         }
@@ -251,9 +251,9 @@ impl Viewer<'_> {
     fn draw_axes(&self, painter: &egui::Painter, rect: Rect, center: Vec3) {
         let length = (self.viewport.camera3d.position - center).length() * 0.12;
         let axes = [
-            (Vec3::X, egui::Color32::from_rgb(0xff, 0x7b, 0x72)),
-            (Vec3::Y, egui::Color32::from_rgb(0x7b, 0xd8, 0x8f)),
-            (Vec3::Z, egui::Color32::from_rgb(0x6c, 0xa8, 0xff)),
+            (Vec3::X, color::axis_x()),
+            (Vec3::Y, color::axis_y()),
+            (Vec3::Z, color::axis_z()),
         ];
         for (axis, c) in axes {
             if let (Some(p), Some(q)) = (

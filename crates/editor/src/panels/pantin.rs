@@ -180,7 +180,7 @@ impl Viewer<'_> {
                 RichText::new(
                     "Aucun clip ouvert : créez-en un (modèle riggé + durée), partez d'un texte ou importez un clip du .glb.\nL'IA fait la même chose par MCP : pantin_create, pantin_set_key, pantin_set_ik, pantin_from_text…",
                 )
-                .color(color::MUTED),
+                .color(color::muted()),
             );
             self.pantin_message(ui);
             return;
@@ -208,7 +208,7 @@ impl Viewer<'_> {
         let p = &self.ui_state.pantin;
         if !p.message.is_empty() {
             ui.add_space(6.0);
-            ui.label(RichText::new(&p.message).color(color::MUTED));
+            ui.label(RichText::new(&p.message).color(color::muted()));
         }
     }
 
@@ -284,7 +284,7 @@ impl Viewer<'_> {
                     clip.key_count(),
                     clip.layers.len()
                 ))
-                .color(color::MUTED),
+                .color(color::muted()),
             );
         });
         self.pantin_actions_row(ui, &clip);
@@ -327,7 +327,7 @@ impl Viewer<'_> {
             Sense::click_and_drag(),
         );
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 4.0, color::PANEL);
+        painter.rect_filled(rect, 4.0, color::panel());
         let track_rect = Rect::from_min_max(
             Pos2::new(rect.left() + label_w, rect.top() + 14.0),
             rect.right_bottom(),
@@ -344,7 +344,7 @@ impl Viewer<'_> {
                 Align2::CENTER_TOP,
                 format!("{s}"),
                 FontId::monospace(9.0),
-                color::MUTED,
+                color::muted(),
             );
         }
         let mut clicked_key: Option<(String, f32)> = None;
@@ -357,7 +357,7 @@ impl Viewer<'_> {
                 Align2::LEFT_CENTER,
                 name,
                 FontId::proportional(11.0),
-                if selected { color::ACCENT } else { color::TEXT },
+                if selected { color::accent() } else { color::text() },
             );
             for &t in times {
                 let c = Pos2::new(x_of(t), y);
@@ -371,7 +371,7 @@ impl Viewer<'_> {
                 let fill = if *ik {
                     Color32::from_rgb(110, 170, 230)
                 } else {
-                    color::ACCENT
+                    color::accent()
                 };
                 painter.add(egui::Shape::convex_polygon(diamond, fill, Stroke::NONE));
                 if response.clicked() && pointer.is_some_and(|pos| pos.distance(c) < 7.0) {
@@ -391,13 +391,13 @@ impl Viewer<'_> {
                 Align2::LEFT_CENTER,
                 &event.name,
                 FontId::proportional(10.0),
-                color::TEXT,
+                color::text(),
             );
         }
         let head = x_of(p.time);
         painter.line_segment(
             [Pos2::new(head, rect.top()), Pos2::new(head, rect.bottom())],
-            Stroke::new(2.0, color::ACCENT),
+            Stroke::new(2.0, color::accent()),
         );
         if let Some((bone, t)) = clicked_key {
             if bone == EVENT_ROW {
@@ -505,7 +505,7 @@ impl Viewer<'_> {
                 Align2::CENTER_TOP,
                 label,
                 FontId::proportional(10.0),
-                color::MUTED,
+                color::muted(),
             );
             for (i, node) in skel.nodes.iter().enumerate() {
                 let (Some(parent), Some((name, pos))) = (node.parent, joints.get(i)) else {
@@ -522,10 +522,10 @@ impl Viewer<'_> {
                     [to(*ppos), to(*pos)],
                     Stroke::new(
                         if selected { 3.0 } else { 2.0 },
-                        if selected { color::ACCENT } else { color::TEXT },
+                        if selected { color::accent() } else { color::text() },
                     ),
                 );
-                painter.circle_filled(to(*pos), 2.5, color::ACCENT);
+                painter.circle_filled(to(*pos), 2.5, color::accent());
             }
         }
     }
@@ -728,7 +728,7 @@ impl Viewer<'_> {
                 Some(id) => format!("entité {id}"),
                 None => "aucune entité sélectionnée".to_owned(),
             };
-            ui.label(RichText::new(label).color(color::MUTED));
+            ui.label(RichText::new(label).color(color::muted()));
             if ui.button("Jouer en jeu").clicked() {
                 match selected {
                     Some(id) => action = Some(("pantin_play", json!({"id": id, "path": p.path}))),

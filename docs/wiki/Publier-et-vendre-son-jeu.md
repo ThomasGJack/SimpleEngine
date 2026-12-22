@@ -14,7 +14,7 @@ Ce résumé n'a pas de valeur juridique : seuls `LICENSE` et `EXCEPTION-JEUX.md`
 
 ## Construire ton jeu
 
-Dans l'éditeur, clique sur **Build**. Le résultat est dans le dossier `dist` du projet : aucun outil à installer.
+Dans l'éditeur, clique sur **Exporter → Jeu pour ordinateur**. Le résultat est dans le dossier `dist` du projet : aucun outil à installer.
 
 Pour un projet multijoueur, le build contient deux dossiers : `game`, à donner aux joueurs, et `serveur`, à lancer sur la machine qui accueille la partie. L'adresse que rejoint le jeu est dans `game/multijoueur.toml`.
 

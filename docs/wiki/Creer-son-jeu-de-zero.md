@@ -14,7 +14,7 @@ La vue est vide. C'est ta page blanche.
 
 ## 2. Poser le décor
 
-1. Clique sur **+ Entité** : un carré blanc apparaît.
+1. Clique sur **Ajouter un objet** : un carré blanc apparaît.
 2. Dans l'inspecteur, à droite, remplace son nom « carré » par « fond » et valide avec Entrée.
 3. Dans **Transform**, mets la position à 0 et 0, et l'échelle à 20 et 11. Fais glisser un nombre, ou double-clique dessus pour l'écrire.
 4. Dans **Sprite**, clique sur le carré de couleur et choisis un bleu très sombre.
@@ -24,7 +24,7 @@ Une unité vaut un mètre. Le premier nombre va de gauche à droite, le second d
 
 ## 3. Créer le panier
 
-1. **+ Entité**, nom « panier », position 0 et -4, échelle 2 et 0.5, couleur orange.
+1. **Ajouter un objet**, nom « panier », position 0 et -4, échelle 2 et 0.5, couleur orange.
 2. En bas de l'inspecteur, clique sur **Ajouter un script**. L'onglet **Code** s'ouvre avec un script de départ.
 3. Sélectionne tout (**Ctrl+A**), colle ce code à la place, puis clique sur **Enregistrer le script** :
 
@@ -44,13 +44,13 @@ function on_tick(self: number, dt: number)
 end
 ```
 
-4. Clique sur **Play** et déplace le panier avec les flèches. Clique sur **Stop**.
+4. Clique sur **Jouer** et déplace le panier avec les flèches. Clique sur **Arrêter**.
 
 Le moteur appelle `on_tick` 20 fois par seconde. À chaque fois, le script lit la position, la change un peu et l'écrit.
 
 ## 4. Créer l'étoile
 
-1. **+ Entité**, nom « étoile », position 0 et 5, échelle 0.5 et 0.5, couleur jaune.
+1. **Ajouter un objet**, nom « étoile », position 0 et 5, échelle 0.5 et 0.5, couleur jaune.
 2. **Ajouter un script**, puis remplace le code par celui-ci et enregistre-le :
 
 ```lua
@@ -110,10 +110,10 @@ end
 
 ## 5. Afficher le score
 
-1. À côté de **+ Entité**, clique sur **Autre → Texte à l'écran**.
+1. À côté de **Ajouter un objet**, clique sur **Autres → Texte à l'écran**.
 2. Nomme-le « score ». Le script de l'étoile cherche un objet de ce nom exact.
 3. Dans **UiLabel**, remplace « Bonjour » par « Score : 0 », puis clique sur **Appliquer**.
-4. **Play** : attrape l'étoile, le score monte.
+4. **Jouer** : attrape l'étoile, le score monte.
 
 ## 6. Rendre le jeu plus difficile
 
@@ -124,7 +124,7 @@ end
 ## 7. Enregistrer et compiler
 
 1. **Ctrl+S** enregistre la scène.
-2. **Build** prépare le jeu. Quand la console annonce la fin, menu **Fichier → Ouvrir le dossier du jeu**.
+2. **Exporter → Jeu pour ordinateur** prépare le jeu. Quand la console annonce la fin, menu **Fichier → Ouvrir le dossier du jeu**.
 3. Double-clique sur le programme pour jouer sans l'éditeur. Pour le partager, envoie le dossier `game` entier.
 
 ## Et ensuite

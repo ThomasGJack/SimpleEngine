@@ -57,7 +57,7 @@ fn measures_ui(ui: &mut Ui, power: Option<&Power>) {
         p.celsius
     ));
     if let Some(fault) = p.fault {
-        ui.colored_label(theme::color::ERROR, fault.label());
+        ui.colored_label(theme::color::error(), fault.label());
     }
 }
 
@@ -153,7 +153,7 @@ impl Viewer<'_> {
             .unwrap_or_default()
         {
             if cable.is_some() && problem.contains(&format!(" {id} ")) {
-                ui.colored_label(theme::color::ERROR, problem);
+                ui.colored_label(theme::color::error(), problem);
             }
         }
         if let Some(plan) = plan {
