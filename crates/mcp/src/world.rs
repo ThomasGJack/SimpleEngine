@@ -285,8 +285,8 @@ impl ToolContext<'_> {
         let scene_path = safe_path(self.assets_root, scene_rel, "sescene")?;
         let text = std::fs::read_to_string(&scene_path)
             .map_err(|e| format!("impossible de lire la scène « {scene_rel} » : {e}"))?;
-        let scene: SceneFile = serde_json::from_str(&text)
-            .map_err(|e| format!("scène « {scene_rel} » invalide : {e}"))?;
+        let scene =
+            SceneFile::from_json(&text, &format!("« {scene_rel} »")).map_err(|e| e.to_string())?;
         let name = arg_str(args, "name")?.to_owned();
         let defaults = PartitionOptions::default();
         // Plage de WorldId libre : après celles des cartes ouvertes (plusieurs cartes par

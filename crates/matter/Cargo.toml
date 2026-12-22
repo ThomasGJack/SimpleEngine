@@ -1,0 +1,18 @@
+[package]
+name = "se_matter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Aucune dépendance au reste du moteur : physique, rendu, son et destruction lisent tous
+# cette bibliothèque sans cycle.
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

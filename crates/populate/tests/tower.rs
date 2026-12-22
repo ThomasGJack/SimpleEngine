@@ -288,3 +288,33 @@ fn goal_on_same_spot_but_other_floor_is_not_reached_from_below() {
     assert_eq!(state[0].2.arrivals, 1, "{state:?}");
     assert!((state[0].1.y - tower.floor_y(2)).abs() < 0.05);
 }
+
+#[test]
+fn a_crowd_taking_stairs_and_elevator_replays_identically() {
+    let (mut engine, tower) = tower_world(TowerParams::default(), &[]);
+    for i in 0..30 {
+        let at = Vec3::new((i % 6) as f32 - 2.5, 0.0, -12.0 - (i / 6) as f32);
+        let to = tower.room(2 + i % 4) + Vec3::X * ((i % 6) as f32 - 2.5);
+        agent(
+            &mut engine,
+            at,
+            &NavAgent {
+                destination: Some(to),
+                ..NavAgent::default()
+            },
+        );
+    }
+    // L'enregistrement commence en pleine montée : cabine et traversées en cours.
+    for _ in 0..400 {
+        engine.tick();
+    }
+    engine.start_recording(2000, 1).unwrap();
+    for _ in 0..300 {
+        engine.tick();
+    }
+    let session = engine.stop_recording().unwrap();
+    let report = engine
+        .replay_session(&session, se_core::ReplayOptions::default())
+        .unwrap();
+    assert!(report.identical, "{report:?}");
+}

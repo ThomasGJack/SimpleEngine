@@ -52,8 +52,9 @@ pub struct AccountProof {
 /// venu de `se_chat`, trames de voix binaires) ; 13 = phase 84 (`extension`) ; 14 = phase 100
 /// (instantanés à delta par champ type 8, message `patch`, dictionnaire zstd entraîné) ;
 /// 15 = phase 88 (`hello.mods` : mods du client, refus `mods`) ; 16 = phase 65 (`extension`
-/// du serveur vers le client : décor de la ville vivante).
-pub const PROTOCOL_VERSION: u32 = 16;
+/// du serveur vers le client : décor de la ville vivante) ; 17 = phase 110 (composant
+/// `Parent` : un objet attaché suit son parent chez le client, sans instantané à lui).
+pub const PROTOCOL_VERSION: u32 = 17;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

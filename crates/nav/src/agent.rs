@@ -495,6 +495,17 @@ pub fn install_nav(engine: &mut Engine) -> Result<(), EcsError> {
     register_nav_components(&mut engine.registry)?;
     if engine.world.get_resource::<NavInstalled>().is_none() {
         engine.world.insert_resource(NavInstalled);
+        // Partie rejouable (phase 111) : flow fields et suivi des obstacles se refont depuis l'ECS.
+        engine
+            .world
+            .get_resource_or_insert_with(se_core::SessionHooks::default)
+            .reset("nav", |world, _| {
+                world.remove_resource::<ObstacleSync>();
+                if let Some(mut nav) = world.get_resource_mut::<NavWorld>() {
+                    nav.flows = FlowCache::new(nav.settings.flow_cache);
+                    nav.dirty_tiles.clear();
+                }
+            });
         engine.add_fixed_systems((nav_sync_obstacles, nav_step_agents).chain());
     }
     Ok(())
