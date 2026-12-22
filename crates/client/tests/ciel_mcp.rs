@@ -361,10 +361,9 @@ fn the_vault_is_set_by_mcp_and_leaves_captures_alone() {
 
     s.ok("undo", json!({}));
     let seen = s.ok("get_render_settings", json!({}));
-    assert!(
-        seen.to_string().contains(r#""refresh":4"#)
-            && !seen.to_string().contains(r#""sky":{"enabled":false"#),
-        "{seen}"
+    assert_eq!(
+        seen["scene_settings"]["sky"],
+        json!({"resolution": 2, "refresh": 4})
     );
 
     let wrong = s
