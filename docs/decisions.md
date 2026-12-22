@@ -920,7 +920,7 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Fusion HLOD du début | Cellules fusionnées en parallèle ; au-delà de 20 000 objets, ceux qui attendent leur première fusion restent hors de la structure de rayons | La structure n'est plus refaite avec 200 000 objets à chaque image ; au loin, reflets et ombres tracées arrivent quelques images plus tard |
 | Reprojection temporelle | Matrice « image courante vers précédente » calculée en `f64` sur le CPU | En `f32`, l'erreur loin de l'origine décalait l'historique et dentelait les arêtes |
 | Lueur sans sonde visible | Six rayons fixes en cosinus depuis la surface | Une façade de ruelle ne tombe plus au noir |
-| Boucles parallèles du rendu | Réserve de fils `rayon`, comme `se_core::par`, au lieu de fils lancés à chaque boucle | Une image de 200 000 objets en compte une vingtaine, et lancer des fils coûte cher, surtout sous Windows. `rayon` était déjà dans le moteur |
+| Boucles parallèles du rendu | Réserve de fils `rayon`, comme `se_core::par`, au lieu de fils lancés à chaque boucle | Une image de 200 000 objets en compte une vingtaine, et lancer des fils coûte cher, surtout sous Windows. Avec les autres changements du lot 6, l'image passe de 14,3 à 8,0 ms après la fusion sur le PC fixe ; la part de chacun n'est pas mesurée. `rayon` était déjà dans le moteur |
 
 ## Liquides et gaz réels (phase 153) — 2026-12-22
 
@@ -1224,6 +1224,8 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Mise en arrière-plan | Surface de rendu et carte son rendues, partie figée, réglages sauvés | Android ferme sans prévenir une application en arrière-plan |
 | Jeux en ligne | Refusés avec une explication, sauf s'ils ont un mode solo (`menu = true`) | Le client réseau a sa propre boucle, pas encore portée |
 | Essais | Émulateur sur les machines de GitHub | Ni les conteneurs ni le runner interne n'ont le kit Android |
+| Changement de réglage du téléphone | Le jeu déclare qu'il gère toutes les configurations, y compris les couleurs et polices du système | Sinon Android recrée l'activité et la partie repart de zéro |
+| Activité détruite par Android | État lu par JNI (`Activity.isDestroyed`, crate `jni`, déjà tiré par `android-activity`) quand le jeu est en arrière-plan ; le jeu se termine alors | winit ne transmet pas cet événement, et Android déclare bloqué un jeu qui ne se termine pas |
 | Pilote graphique de l'émulateur | `lavapipe` ; avec `swiftshader_indirect`, la 3D sort noire | Défaut du pilote de l'émulateur : la même scène est juste avec SwiftShader sur un PC. Les images par seconde de l'émulateur ne disent rien d'un téléphone |
 | Limites connues | Manettes Bluetooth non lues (`gilrs` ne connaît pas Android) ; bande noire à côté de la caméra sur certains écrans | À voir avec un téléphone réel |
 | Google Play | Un `.apk` seulement ; le format `.aab` exigé par la boutique reste à faire | Le premier but est de jouer sur son téléphone |
@@ -1420,6 +1422,11 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Joueur téléporté par le jeu | Tout déplacement fait pendant la logique du serveur (scripts, physique) ou par un appel MCP est retiré de la même façon | Une mesure d'ensemble couvre toutes les fonctions Luau, présentes et à venir ; un joueur ne passe jamais par là |
 | Tracé d'un circuit | 30 km au plus, points à moins de 50 km du centre, 4 à 40 m de large, dévers de 45° au plus | La route est échantillonnée tous les quelques mètres : un point à un milliard de mètres épuisait la mémoire |
 | Taille d'une forme physique | 1 000 km au plus par dimension, refusée à la lecture | Au-delà, les calculs de Rapier débordent et la physique de tout le monde s'arrête |
+| Composant qui cite une autre entité | Il déclare son lien avec `link_entities` et s'ajoute au test `components_keep_pointing_at_the_same_entity` ; une cible disparue donne `null`, 0 ou sort de la liste | Une scène rechargée renumérote ses entités : sans lien déclaré, le composant désigne un autre objet |
+| Scène sans aucun « id » | Un numéro cité est le rang de l'entité dans le fichier, à partir de 1 | C'est ce qu'il valait déjà dans un monde neuf : les scènes écrites à la main continuent de marcher |
+| Vent d'une scène | Limité à 150 m/s par axe, rafales à 3 fois celles du terrain, sources à 200 m/s et 2 km de rayon, quel que soit le chemin (scène, script, MCP) | Au-delà, il n'y a plus de sens physique et tous les objets partent à l'infini |
+| Horloge d'un monde restauré | Le tick est écrit dans `world.tick`, à côté de l'instantané | Des composants et des scripts notent des numéros de tick ; un moteur plus ancien relit toujours la même sauvegarde |
+| Biens d'un joueur absent | Les joueurs ne sont pas dans l'instantané : après un redémarrage, un logement ou une enchère qui les citait ne désigne plus personne | Leur numéro d'entité change à chaque connexion ; garder l'ancien donnerait le bien à un inconnu. Un lien par compte reste à faire |
 
 ## Véhicules réalistes (phase 118) — 2026-12-22
 
