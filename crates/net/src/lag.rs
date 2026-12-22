@@ -5,6 +5,8 @@
 //! deux sens (aller-retour = 2 × `latency`).
 
 use std::net::{SocketAddr, UdpSocket};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use renet2_netcode::{ClientSocket, NativeSocket, NetcodeError, NetcodeTransportError};
@@ -28,6 +30,24 @@ impl LagSettings {
     }
 }
 
+/// Interrupteur de la liaison d'un client (tests, essais d'endurance) : coupée, plus aucun
+/// paquet ne passe, comme un câble débranché. Les copies partagent le même état.
+#[derive(Debug, Clone, Default)]
+pub struct LinkSwitch(Arc<AtomicBool>);
+
+impl LinkSwitch {
+    /// Rétablit (`true`) ou coupe (`false`) la liaison.
+    pub fn set_up(&self, up: bool) {
+        self.0.store(!up, Ordering::Relaxed);
+    }
+
+    /// `true` si la liaison passe.
+    #[must_use]
+    pub fn is_up(&self) -> bool {
+        !self.0.load(Ordering::Relaxed)
+    }
+}
+
 #[derive(Debug)]
 struct Delayed {
     due: Instant,
@@ -40,6 +60,7 @@ struct Delayed {
 pub struct LaggySocket {
     inner: NativeSocket,
     settings: LagSettings,
+    link: LinkSwitch,
     outgoing: Vec<Delayed>,
     incoming: Vec<Delayed>,
     rng: u64,
@@ -51,13 +72,18 @@ impl LaggySocket {
     ///
     /// # Errors
     /// Si la socket ne peut pas passer en mode non bloquant.
-    pub fn new(socket: UdpSocket, settings: LagSettings) -> Result<Self, NetcodeError> {
+    pub fn new(
+        socket: UdpSocket,
+        settings: LagSettings,
+        link: LinkSwitch,
+    ) -> Result<Self, NetcodeError> {
         let seed = socket
             .local_addr()
             .map_or(0x9E37_79B9, |a| u64::from(a.port()));
         Ok(Self {
             inner: NativeSocket::new(socket)?,
             settings,
+            link,
             outgoing: Vec::new(),
             incoming: Vec::new(),
             rng: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1,
@@ -74,7 +100,11 @@ impl LaggySocket {
         (value >> 40) as f32 / (1u64 << 24) as f32
     }
 
+    /// Retard du paquet, `None` s'il est perdu.
     fn delay(&mut self) -> Option<Duration> {
+        if !self.link.is_up() {
+            return None;
+        }
         if self.settings.loss > 0.0 && self.random() < self.settings.loss {
             return None;
         }
@@ -107,6 +137,9 @@ impl LaggySocket {
 /// libère sa place sans attendre l'expiration de la connexion.
 impl Drop for LaggySocket {
     fn drop(&mut self) {
+        if !self.link.is_up() {
+            return;
+        }
         self.outgoing.sort_by_key(|p| p.due);
         for packet in std::mem::take(&mut self.outgoing) {
             let _ = ClientSocket::send(&mut self.inner, packet.addr, &packet.data);

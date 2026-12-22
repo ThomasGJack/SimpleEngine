@@ -386,7 +386,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Confronter le réseau aux mauvaises connexions et à la durée.)*
 
-### [ ] Phase 140 — Fluide sur mauvaise connexion
+### [x] Phase 140 — Fluide sur mauvaise connexion
 - **Vague :** 4
 - **Livrables :** retard d'interpolation adaptatif (fixe à 100 ms aujourd'hui), mouvement prolongé en cas de perte, graphique réseau à l'écran.
 - **Validé si :** 5 % de pertes et 50 ms de variation : aucun saut visible des autres joueurs.
