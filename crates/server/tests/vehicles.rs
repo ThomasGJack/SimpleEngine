@@ -16,7 +16,7 @@
 //!
 //! `cargo test --release -p server --test vehicles -- --nocapture`
 
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
 

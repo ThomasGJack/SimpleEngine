@@ -10,6 +10,7 @@ use se_net::{Bot, Player};
 use serde::Serialize;
 
 use crate::components::{Seats, Vehicle, VehicleAi, VehicleControls};
+use crate::flight::Air;
 use crate::ground::Ground;
 use crate::machine::{Built, Core, Element};
 use crate::params::VehicleParams;
@@ -57,7 +58,7 @@ pub struct Instruments {
     /// Parachute ouvert (%).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub canopy_percent: Option<f32>,
-    /// Vitesse de décrochage dans cette configuration, volets et givre compris (km/h).
+    /// Vitesse de décrochage dans cette configuration et à cette altitude, volets et givre compris (km/h).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stall_kmh: Option<f32>,
     /// Givre (%).
@@ -92,7 +93,11 @@ impl Instruments {
                 || matches!(e, Element::Rotor(r) if r.power > 0.0)
         });
         let engine_on = state.flags & FLAG_ENGINE_OFF == 0 && state.machine.used < 1.0;
-        let stall = m.stall_speed_with(flight.flaps, flight.ice);
+        // Dans l'air mince, il faut aller plus vite pour la même portance.
+        let thin = Air::standard(p.y).density_ratio().max(0.05).sqrt();
+        let stall = m
+            .stall_speed_with(flight.flaps, flight.ice)
+            .map(|v| v / thin);
         let retracts = has(&|e| matches!(e, Element::Wheel(w) if w.retracts));
         // En virage, la portance porte aussi la force centrifuge.
         let turning = state.roll.cos().abs().max(0.25).sqrt();

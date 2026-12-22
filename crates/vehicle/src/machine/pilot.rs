@@ -47,8 +47,10 @@ pub(super) struct View {
     pub power: f32,
 }
 
-/// Vitesse d'avancement d'un hélicoptère en autorotation (m/s).
-const AUTOROTATION_SPEED: f32 = 20.0;
+/// Vitesse d'avancement en autorotation, en part de la descente à la verticale, et hauteur de
+/// l'arrondi (m par m²/s²). Mesurés de 0,8 à 6 tonnes : toucher sous 3 m/s.
+const AUTOROTATION_SPEED: f32 = 1.4;
+const FLARE_HEIGHT: f32 = 0.03;
 
 fn button(input: MoveInput, plus: u8, minus: u8) -> f32 {
     f32::from(i8::from(input.pressed(plus)) - i8::from(input.pressed(minus)))
@@ -124,12 +126,13 @@ pub(super) fn orders(family: VehicleKind, m: &Machine, view: &View, input: MoveI
             // À grande vitesse, il tourne moins vite : l'inclinaison doit suffire.
             let turn = (-x * 0.9 + rudder * 0.6) * (8.0 / ahead.abs().max(8.0));
             // Vers l'avant, le nez baisse ; lâché, il freine jusqu'au vol stationnaire.
-            // Trois secondes avant le sol, il se cabre pour freiner.
-            let flare = (3.0 * -view.velocity.y).max(15.0);
+            // Deux secondes avant le sol, il se cabre pour freiner : plus haut s'il va plus vite.
+            let cruise = AUTOROTATION_SPEED * m.autorotation_sink();
+            let flare = (-2.0 * view.velocity.y).max(FLARE_HEIGHT * cruise * cruise);
             let nose = if y == 0.0 && view.power < 0.05 && view.height > flare {
                 // En panne, l'aide prend de la vitesse : le rotor perd moins et la garde pour
                 // l'arrondi.
-                ((ahead - AUTOROTATION_SPEED) * 0.03).clamp(-0.28, 0.2)
+                ((ahead - cruise) * 0.03).clamp(-0.28, 0.2)
             } else if y == 0.0 {
                 // Près du sol, à plat : la queue ne doit pas toucher.
                 let most = (0.02 + 0.03 * view.height.max(0.0)).min(0.25);

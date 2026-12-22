@@ -394,6 +394,25 @@ impl Machine {
         }
     }
 
+    /// Vitesse de descente en autorotation à la verticale (m/s) : le rotor freine comme un
+    /// parachute de même disque, `√(2 m g ÷ 1,2 ρ A)`. 0 sans rotor porteur.
+    #[must_use]
+    pub fn autorotation_sink(&self) -> f32 {
+        let disc: f32 = self
+            .elements
+            .iter()
+            .map(|(_, _, e)| match e {
+                Element::Rotor(r) if r.spin != 0.0 => r.blades.disc(),
+                _ => 0.0,
+            })
+            .sum();
+        if disc > 0.0 {
+            (2.0 * self.mass * GRAVITY / (super::AIR_DENSITY * disc * 1.2)).sqrt()
+        } else {
+            0.0
+        }
+    }
+
     /// Part de la portance verticale que le rotor peut donner sans perdre son régime. En panne,
     /// l'aide laisse tourner les pales dans l'air qui monte, puis dépense leur élan près du sol.
     pub(super) fn rotor_limit(
@@ -413,10 +432,11 @@ impl Machine {
             let free = ((ratio - 0.95) / 0.03).clamp(0.0, 1.0);
             return (spare + (1.0 - spare) * free).clamp(0.0, 1.0);
         }
-        // Arrondi : freinage constant jusqu'au sol, commencé quand il demande 0,4 g.
+        // Arrondi : freinage constant jusqu'au sol, commencé quand il demande 0,3 g. Le rotor qui ralentit porte moins (en carré du régime) : le pas compense.
         let brake = sink * sink / (2.0 * (height - 0.2).max(0.2)) / GRAVITY;
-        if sink > 0.5 && brake > 0.4 {
-            return (hold * (1.0 + 1.6 * brake)).clamp(0.0, 1.0);
+        if sink > 0.5 && brake > 0.3 {
+            let slowing = (ratio * ratio).max(0.3);
+            return (hold * (1.0 + 1.6 * brake) / slowing).clamp(0.0, 1.0);
         }
         spare.clamp(0.0, 1.0)
     }

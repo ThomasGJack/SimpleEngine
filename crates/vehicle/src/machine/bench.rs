@@ -710,12 +710,13 @@ fn stall_flight(notes: &mut Notes, rig: &Rig, m: &Machine) {
     );
 }
 
-/// Moteur coupé à 1 000 m : il descend selon sa finesse.
+/// Moteur coupé à 2 000 m : il descend selon sa finesse, sans arriver assez bas pour sortir
+/// volets et train.
 fn glide(notes: &mut Notes, rig: &Rig, m: &Machine) {
     let Some((speed, ratio)) = m.best_glide() else {
         return;
     };
-    let mut s = rig.start(Some(1000.0));
+    let mut s = rig.start(Some(2000.0));
     s.velocity = s.velocity.normalize_or(Vec3::NEG_Z) * speed;
     s.flags |= FLAG_ENGINE_OFF;
     let mut path = Vec::new();
@@ -753,22 +754,10 @@ fn autorotation(notes: &mut Notes, rig: &Rig, m: &Machine) {
             break;
         }
     }
-    // Un rotor en autorotation freine comme un parachute de même disque, Cx voisin de 1,2.
-    let disc: f32 = m
-        .elements
-        .iter()
-        .map(|(_, _, e)| match e {
-            Element::Rotor(r) if r.spin != 0.0 => r.blades.disc(),
-            _ => 0.0,
-        })
-        .sum();
     notes.check(
         ("descente en autorotation", "m/s"),
         steady,
-        (
-            "√(2 m g ÷ ρ A × 1,2)",
-            (2.0 * m.mass * GRAVITY / (AIR_DENSITY * disc * 1.2)).sqrt(),
-        ),
+        ("√(2 m g ÷ ρ A × 1,2)", m.autorotation_sink()),
         (0.75, 1.3),
     );
     notes.check(

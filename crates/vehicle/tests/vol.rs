@@ -272,3 +272,26 @@ fn prediction_is_bit_exact_for_every_aircraft() {
         }
     }
 }
+
+/// Du biplace au transport : un véhicule décrit d'une phrase passe son banc, quelle que soit sa
+/// masse.
+#[test]
+fn aircraft_of_every_size_pass_their_bench() {
+    for text in [
+        "un hélicoptère de 800 kg",
+        "un hélicoptère de 1,5 tonne",
+        "un hélicoptère de 4 tonnes",
+        "un hélicoptère de 6 tonnes",
+        "un avion de 600 kg",
+        "un avion de 3 tonnes",
+        "un planeur de 25 m",
+        "un avion de ligne de 40 tonnes",
+        "une montgolfière de 500 kg",
+        "un parachutiste de 120 kg",
+        "un drone de 20 kg",
+    ] {
+        let design = se_vehicle::workshop::describe(text).unwrap().design;
+        let trial = se_vehicle::machine::bench::trial(&design.assemble().unwrap(), 0.0);
+        assert!(trial.passed(), "{text}\n{}", trial.lines().join("\n"));
+    }
+}

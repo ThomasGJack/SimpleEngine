@@ -597,8 +597,9 @@ pub fn step(
         m.engine_health(&state.health)
     };
     let flight = state.flight;
-    let stall = m.stall_speed_with(flight.flaps, flight.ice).unwrap_or(0.0)
-        / (air.density / Air::standard(0.0).density).sqrt();
+    // Dans l'air mince, tout avion vole plus vite pour la même portance.
+    let thin = air.density_ratio().max(0.01).sqrt();
+    let stall = m.stall_speed_with(flight.flaps, flight.ice).unwrap_or(0.0) / thin;
 
     // Gaz mémorisés : avion toujours, les autres selon l'aide.
     if built.family == VehicleKind::Plane {
@@ -628,7 +629,7 @@ pub fn step(
         height: lowest,
         // En virage, l'aile porte plus que le poids.
         stall: stall / s.roll.cos().max(0.25).sqrt(),
-        glide: m.best_glide().map_or(0.0, |(speed, _)| speed),
+        glide: m.best_glide().map_or(0.0, |(speed, _)| speed / thin),
         power,
     };
     let mut o = orders(built.family, m, &view, input);
