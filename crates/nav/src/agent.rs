@@ -262,11 +262,21 @@ impl Default for AgentSize {
 #[derive(Resource, Clone)]
 pub struct NavGroundSource(pub Arc<dyn Ground>);
 
+/// Longueur (m, à vol d'oiseau) qui coûte une unité de plus du budget de chemins : une ville
+/// entière qui part travailler étale ses longs trajets sur plusieurs ticks.
+pub const PATH_UNIT_M: f32 = 60.0;
+
+/// Part du budget de chemins prise par un trajet.
+fn path_cost(from: Vec2, to: Vec2) -> u32 {
+    1 + (from.distance(to) / PATH_UNIT_M) as u32
+}
+
 /// Réglages de la foule.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CrowdSettings {
-    /// Chemins A* calculés au plus par tick (les autres agents attendent).
+    /// Chemins A* calculés au plus par tick (les autres agents attendent). Un long trajet
+    /// compte pour plusieurs : une unité, plus une par tranche de [`PATH_UNIT_M`] mètres.
     pub repath_budget: u32,
     /// Flow fields calculés au plus par tick.
     pub flow_budget: u32,
@@ -1443,7 +1453,13 @@ impl Passages {
         for view in &self.doors {
             if let Ok((_, mut t, mut door)) = doors.get_mut(world, view.entity) {
                 // Porte au repos et sans demande : rien à écrire (détection de changement).
-                if view.wanted || door.request || door.open > 0.0 || door.hold > 0.0 {
+                if view.wanted
+                    || door.request
+                    || door.latched
+                    || door.open > 0.0
+                    || door.hold > 0.0
+                    || door.grip > 0.0
+                {
                     if door.open == 0.0 && view.side != 0.0 {
                         door.side = view.side;
                     }
@@ -1604,15 +1620,26 @@ impl NavScratch {
 /// près, quel que soit le nombre de fils.
 #[allow(clippy::too_many_lines)]
 pub fn nav_step_agents(world: &mut World) {
+    let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
     if world.get_resource::<NavWorld>().is_none() {
+        step_doors_alone(world, dt);
         return;
     }
     let started = Instant::now();
-    let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
     world.get_resource_or_insert_with(NavScratch::default);
     world.resource_scope::<NavScratch, _>(|world, mut scratch| {
         step_agents(world, &mut scratch, started, dt);
     });
+}
+
+/// Portes d'une scène sans navmesh (phase 141) : elles s'ouvrent à la demande des joueurs.
+fn step_doors_alone(world: &mut World, dt: f32) {
+    let mut doors = world.query::<(&mut Transform3d, &mut NavDoor)>();
+    for (mut t, mut door) in doors.iter_mut(world) {
+        if door.request || door.latched && door.open < 1.0 || door.open > 0.0 || door.hold > 0.0 {
+            door.step(&mut t, false, dt);
+        }
+    }
 }
 
 #[allow(clippy::too_many_lines)]
@@ -1761,7 +1788,7 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
                     if repath_budget == 0 {
                         agent.state = NavState::Waiting;
                     } else {
-                        repath_budget -= 1;
+                        repath_budget = repath_budget.saturating_sub(path_cost(pos, dest));
                         stats.paths_computed += 1;
                         path.goal = Some(dest3);
                         requests.push(Request {

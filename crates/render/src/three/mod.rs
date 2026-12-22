@@ -101,8 +101,8 @@ pub use myriade::{
     cluster_index, depth_slice,
 };
 pub use nature::{
-    FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface, sky_radiance_cpu,
-    sun_transmittance,
+    FoliageParams, GrassPatch, LiquidLook, MAX_TANK_LAYERS, NatureRenderer, Sky, TankLayer,
+    TankSurface, WaterSurface, sky_radiance_cpu, sun_transmittance,
 };
 pub use post::{
     AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
@@ -116,8 +116,8 @@ pub(crate) use reference::reference_post;
 pub use reference::{PathTraceSettings, ReferenceStats};
 pub(crate) use renderer::reference_batch;
 pub use renderer::{
-    AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE,
-    StereoEye,
+    AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Mover, Renderer3d,
+    SHADOW_MAP_SIZE, StereoEye,
 };
 pub use residency::{
     MIN_STREAMED_SIDE, ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner,

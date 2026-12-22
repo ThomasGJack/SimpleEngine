@@ -404,6 +404,7 @@ impl Renderer3d {
             hlod_stats: (0, 0),
             hlod_scratch: Vec::new(),
             nature: NatureRenderer::new(gpu),
+            liquid: None,
             lueur,
             timer: GpuTimer::new(&gpu.device, &gpu.queue),
             profile: RenderProfile::default(),
@@ -419,6 +420,7 @@ impl Renderer3d {
             budget: BudgetController::default(),
             split: (0, 1),
             view_histories: Vec::new(),
+            velocity: None,
             shadow_cache: ShadowCache::default(),
             cascade_anchors: CascadeAnchors::default(),
             point_slots: [None; MAX_SHADOWED_POINT_LIGHTS],
@@ -479,9 +481,16 @@ impl Renderer3d {
         self.crowd.get_or_insert_with(|| {
             CrowdRenderer::new(gpu, &self.scene_layout, &self.shadow_layout)
         });
+        self.velocity
+            .get_or_insert_with(|| VelocityPass::new(&gpu.device));
+        self.liquid
+            .get_or_insert_with(|| LiquidRenderer::new(gpu, self.nature.shared().0));
         for samples in [msaa, 1] {
             self.ensure_samples(&gpu.device, samples);
             self.nature.ensure_samples(&gpu.device, samples);
+            if let Some(liquid) = &mut self.liquid {
+                liquid.ensure_pipelines(&gpu.device, samples);
+            }
         }
     }
 

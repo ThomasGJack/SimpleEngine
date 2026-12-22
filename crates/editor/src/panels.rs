@@ -22,6 +22,7 @@ mod code;
 mod collab;
 mod deploy;
 mod layers;
+mod liquid;
 mod lives;
 mod matter;
 mod particles;
@@ -263,6 +264,8 @@ pub struct EditorUi {
     hierarchy_filter: String,
     /// Recherche de la section « Matière réelle » de l'inspecteur.
     matter: matter::MatterPicker,
+    /// Recherche de la section « Liquide réel ».
+    liquid: liquid::LiquidPicker,
     json_buffers: std::collections::HashMap<(u64, String), String>,
     /// Valeur d'origine de chaque éditeur JSON : tant que le texte n'a pas été
     /// modifié, il suit la valeur vivante (utile pendant la lecture).
@@ -396,6 +399,7 @@ impl Default for EditorUi {
             show_settings: false,
             hierarchy_filter: String::new(),
             matter: matter::MatterPicker::default(),
+            liquid: liquid::LiquidPicker::default(),
             json_buffers: std::collections::HashMap::new(),
             json_bases: std::collections::HashMap::new(),
             transform_drag: TransformDrag::default(),
@@ -1913,6 +1917,7 @@ impl Viewer<'_> {
                 self.state.delete_selected();
             }
         });
+        self.liquid_create_ui(ui);
         ui.add(
             egui::TextEdit::singleline(&mut self.ui_state.hierarchy_filter)
                 .hint_text("Filtrer…")
@@ -2055,6 +2060,7 @@ impl Viewer<'_> {
 
         ui.add_space(6.0);
         self.matter_ui(ui, id, entity);
+        self.liquid_ui(ui, id, entity);
 
         let mut remove = None;
         for (name, value) in inspector_order(&components) {

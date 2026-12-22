@@ -86,7 +86,7 @@ pub use joints::{JointReading, joint_limits, joint_strength, mass_center, read_j
 pub use pantin::{AuthoredClip, CLIP_EXTENSION, CLIP_VERSION, Curve, LayerMode};
 pub use pose::{BoneMask, LocalPose, Trs, palette};
 pub use ragdoll::Ragdoll;
-pub use retarget::{BoneMap, MIXAMO_BONES, normalize_bone_name, retarget_clip};
+pub use retarget::{BoneMap, MIXAMO_BONES, normalize_bone_name, retarget_clip, standard_name};
 pub use skeleton::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
     load_skeleton_glb,

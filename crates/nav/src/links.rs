@@ -22,6 +22,10 @@ pub(crate) const WALK_SPEED: f32 = 1.4;
 const GRAVITY: f32 = 9.81;
 /// Accélération d'une cabine (m/s²), confortable pour des passagers debout.
 const CABIN_ACCELERATION: f32 = 1.0;
+/// Course d'une porte coulissante, en demi-largeurs de battant.
+const SLIDE_TRAVEL: f32 = 1.9;
+/// Angle d'une porte battante ouverte (degrés).
+const SWING_DEGREES: f32 = 90.0;
 /// Plafond de places d'une cabine.
 pub const MAX_CABIN: u32 = 64;
 
@@ -262,6 +266,8 @@ pub struct NavDoor {
     pub hold_seconds: f32,
     /// Demande d'ouverture (script, joueur, IA) ; remise à `false` par le moteur.
     pub request: bool,
+    /// Tenue ouverte jusqu'à ce qu'on la referme (joueur, script, IA ; phase 141).
+    pub latched: bool,
     /// Ouverture, 0 (fermée) à 1 (écrit par le moteur).
     pub open: f32,
     /// Temps restant avant de se refermer (écrit par le moteur).
@@ -285,6 +291,7 @@ impl Default for NavDoor {
             open_seconds: 0.6,
             hold_seconds: 1.5,
             request: false,
+            latched: false,
             open: 0.0,
             hold: 0.0,
             rest: None,
@@ -316,7 +323,9 @@ impl NavDoor {
         )
     }
 
-    fn rest_of(&self, t: &Transform3d) -> [f32; 4] {
+    /// Position fermée `[x, y, z, lacet]` : celle notée par le moteur, sinon `t`.
+    #[must_use]
+    pub fn rest_of(&self, t: &Transform3d) -> [f32; 4] {
         self.rest.unwrap_or([
             t.translation.x,
             t.translation.y,
@@ -334,6 +343,61 @@ impl NavDoor {
         }
     }
 
+    /// Demande d'ouvrir ou de fermer (phase 141) : la porte reste comme on la laisse. Un PNJ
+    /// dans l'embrasure la garde ouverte tant qu'il passe.
+    pub fn set_open(&mut self, open: bool) {
+        self.latched = open;
+        self.request = false;
+        if !open {
+            self.hold = 0.0;
+        }
+    }
+
+    /// Sens d'ouverture d'une porte battante.
+    fn swing(&self) -> f32 {
+        if self.side < 0.0 { -1.0 } else { 1.0 }
+    }
+
+    /// Place le battant pour une ouverture de 0 (fermée) à 1, depuis sa position fermée.
+    pub fn place(&self, transform: &mut Transform3d, rest: [f32; 4], open: f32) {
+        let center = Vec3::new(rest[0], rest[1], rest[2]);
+        if open <= 0.0 {
+            transform.translation = center;
+            transform.rotation.y = rest[3];
+            return;
+        }
+        let yaw = Quat::from_rotation_y(rest[3].to_radians());
+        match self.motion {
+            DoorMotion::Slide => {
+                transform.translation =
+                    center + yaw * Vec3::X * (self.half_extents.x * SLIDE_TRAVEL * open);
+            }
+            DoorMotion::Swing => {
+                let angle = SWING_DEGREES * open * self.swing();
+                let arm = Vec3::X * self.half_extents.x;
+                let turned = Quat::from_rotation_y((rest[3] + angle).to_radians());
+                transform.translation = center - yaw * arm + turned * arm;
+                transform.rotation.y = rest[3] + angle;
+            }
+        }
+    }
+
+    /// Ouverture (0 à 1) lue sur la position du battant : l'inverse de [`NavDoor::place`].
+    #[must_use]
+    pub fn openness(&self, transform: &Transform3d, rest: [f32; 4]) -> f32 {
+        let open = match self.motion {
+            DoorMotion::Slide => {
+                let moved = transform.translation - Vec3::new(rest[0], rest[1], rest[2]);
+                moved.length() / (self.half_extents.x * SLIDE_TRAVEL).max(1e-3)
+            }
+            DoorMotion::Swing => {
+                let turned = (transform.rotation.y - rest[3] + 180.0).rem_euclid(360.0) - 180.0;
+                turned * self.swing() / SWING_DEGREES
+            }
+        };
+        open.clamp(0.0, 1.0)
+    }
+
     /// Avance l'ouverture d'un pas ; renvoie `true` si le battant a bougé.
     pub(crate) fn step(&mut self, transform: &mut Transform3d, wanted: bool, dt: f32) -> bool {
         let rest = self.rest_of(transform);
@@ -344,7 +408,7 @@ impl NavDoor {
         } else {
             self.grip = 0.0;
         }
-        let wanted = wanted || (self.request && !self.locked);
+        let wanted = wanted || ((self.request || self.latched) && !self.locked);
         self.request = false;
         self.hold = if wanted {
             self.hold_seconds
@@ -366,25 +430,7 @@ impl NavDoor {
             (self.open - step).max(0.0)
         };
         self.rest = Some(rest);
-        let yaw = Quat::from_rotation_y(rest[3].to_radians());
-        let center = Vec3::new(rest[0], rest[1], rest[2]);
-        match self.motion {
-            DoorMotion::Slide => {
-                transform.translation =
-                    center + yaw * Vec3::X * (self.half_extents.x * 1.9 * self.open);
-            }
-            DoorMotion::Swing => {
-                let angle = 90.0 * self.open * if self.side < 0.0 { -1.0 } else { 1.0 };
-                let arm = Vec3::X * self.half_extents.x;
-                let turned = Quat::from_rotation_y((rest[3] + angle).to_radians());
-                transform.translation = center - yaw * arm + turned * arm;
-                transform.rotation.y = rest[3] + angle;
-            }
-        }
-        if self.open == 0.0 {
-            transform.translation = center;
-            transform.rotation.y = rest[3];
-        }
+        self.place(transform, rest, self.open);
         true
     }
 }
@@ -872,5 +918,36 @@ mod tests {
             door.step(&mut t, true, 0.05);
         }
         assert_eq!(door.open, 0.0);
+    }
+
+    #[test]
+    fn latched_door_stays_open_until_closed_and_pose_reads_back() {
+        for (motion, side) in [
+            (DoorMotion::Slide, 0.0),
+            (DoorMotion::Swing, 1.0),
+            (DoorMotion::Swing, -1.0),
+        ] {
+            let mut door = NavDoor {
+                motion,
+                side,
+                ..NavDoor::default()
+            };
+            let mut t = Transform3d::from_xyz(1.0, 1.0, 2.0);
+            t.rotation.y = 170.0;
+            door.set_open(true);
+            for _ in 0..200 {
+                door.step(&mut t, false, 0.05);
+                let rest = door.rest_of(&t);
+                assert!((door.openness(&t, rest) - door.open).abs() < 1e-3);
+            }
+            assert_eq!(door.open, 1.0);
+            door.set_open(false);
+            // 0,6 s de course, et un pas de plus pour l'arrondi.
+            for _ in 0..13 {
+                door.step(&mut t, false, 0.05);
+            }
+            assert_eq!(door.open, 0.0, "{motion:?}");
+            assert_eq!(t.rotation.y, 170.0);
+        }
     }
 }

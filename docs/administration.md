@@ -70,10 +70,12 @@ réponse admin, info), refus `banned`.
 
 ### Anti-triche
 
-Le serveur observe chaque joueur et bot (`se_admin::guard`) et reconnaît 12 types de triche :
+Le serveur observe chaque joueur et bot (`se_admin::guard`) et reconnaît 13 types de triche :
 vitesse, téléportation, sortie du monde (`bounds`), or ou objets gagnés trop vite, vie ou
 inventaire impossibles, actions trop rapides (`stats.actions`), rafales de paquets d'entrées,
-paquets illisibles ou falsifiés, spam et insultes dans le chat, jetons d'admin faux. Chaque
+paquets illisibles ou falsifiés, spam et insultes dans le chat, jetons d'admin faux, gestes et tirs impossibles
+(porte ouverte de très loin, tir hors de portée ou « dans le futur » :
+`impossible_actions_per_minute`, 5 par défaut). Chaque
 détection lève une alerte (Discord si configuré) ; après `ban_after` avertissements
 (3 par défaut, en 10 min) le joueur est banni automatiquement (`auto_ban_seconds`).
 

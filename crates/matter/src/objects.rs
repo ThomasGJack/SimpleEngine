@@ -68,6 +68,9 @@ pub fn plan_object(
     wet: bool,
 ) -> Result<ObjectPlan, MatterError> {
     let material = library.material(material)?;
+    if material.is_liquid() || material.is_gas() {
+        return Err(MatterError::NotSolid(material.name_fr.clone()));
+    }
     let finish = library.finish(finish.unwrap_or(&material.finish))?;
     if finish.id == "rusted"
         && (material.is("stainless_steel") || !(material.is("steel") || material.is("iron")))

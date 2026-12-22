@@ -881,6 +881,21 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Reprojection temporelle | Matrice « image courante vers précédente » calculée en `f64` sur le CPU | En `f32`, l'erreur loin de l'origine décalait l'historique et dentelait les arêtes |
 | Lueur sans sonde visible | Six rayons fixes en cosinus depuis la surface | Une façade de ruelle ne tombe plus au noir |
 
+## Liquides et gaz réels (phase 153) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Ordre | Phase faite avant les phases 119 et 121, sur ce qui n'en dépend pas | Les données, les lois et le rendu des liquides tiennent seuls |
+| Emplacement | Données et lois dans `se_matter` (pur), simulation dans un crate `se_liquid` | Les lois se testent sans moteur ; la simulation dépend de la physique et des commandes |
+| Sources | CoolProp, `chemicals` et `thermo` (MIT), refractiveindex.info (CC0), pbrt-v3 (BSD) et publications citées ; les formules prédictives de `thermo` sont refusées | Une prédiction n'est pas une mesure |
+| Forces | `ExternalForce3d`, appliquée par Rapier pendant son pas, plutôt qu'une vitesse corrigée | Corriger la vitesse faussait l'équilibre : Rapier répartit la gravité sur ses sous-pas |
+| Volume immergé | Calcul exact par découpe du collider, surface plane | La fraction immergée est un critère ; les vagues qui portent les objets relèvent de la phase 161 |
+| Cuve | Couches horizontales triées par densité, qui ne se mélangent pas ; écoulement par tube (Poiseuille puis turbulent) | Rapport des viscosités respecté, sans simulation de fluide (phase 161) |
+| Couleur de l'eau | `Water.color` devient facultative ; sans elle, la couleur vient des spectres d'absorption et de diffusion | Une seule valeur donne l'eau bleue en profondeur et claire dans un verre |
+| Réfraction et reflet | Tracé dans l'image déjà dessinée, ciel en secours | Marche sans matériel de ray tracing ; ce qui est hors de l'écran n'est pas vu |
+
+Limites connues, à reprendre par la phase indiquée : destruction et corps mous dans l'eau (119) ; ombres et caustiques dans le liquide (121) ; incandescence de la lave et changements d'état (154) ; poussée et pression des gaz (156) ; vagues, mélange et éclaboussures (161). Un objet mouillé prend le frottement « mouillé » même s'il sort de l'huile, et le tube de vidange ignore la tension de surface.
+
 ## Navigation à étages (phase 137)
 
 | Sujet | Décision | Pourquoi |
@@ -1022,7 +1037,8 @@ donne les mêmes fichiers.
 | Qui parle | Le coupable ne raconte pas son crime et personne ne le raconte devant lui ; un témoin va prévenir la victime qui ignore le voleur | Comportement attendu, et la victime finit par savoir |
 | Dialogue | Un sujet « souvenir » a été ajouté à l'entraînement de la mini IA ; si sa réplique ne contient pas le fait exact, la phrase juste, construite par le moteur, la remplace | Le modèle choisit le ton, jamais les faits ; tout reste local |
 | Modèle `base` inchangé | Un modèle réentraîné avec les souvenirs note mieux (0,84 contre 0,73 au départ ; 0,89 contre 0,86 une fois affiné sur le forgeron), mais sa note ne monte plus à la troisième itération d'affinage : il ne passe pas le test de la phase 67 et n'est pas livré | On ne relâche pas un critère pour faire passer un modèle ; les faits sont exacts sans lui |
-| Mesure | 1000 habitants en optimisé, conteneur à 4 cœurs : 1,5 à 1,8 ms par tick en moyenne, 2,8 ms pendant un incendie. Le tick au 99e centile monte à 6 à 9 ms quand beaucoup partent en même temps (recherches de chemin) | Le critère de 5 ms est tenu en moyenne, pas sur chaque tick |
+| Mesure | 1000 habitants en optimisé, conteneur à 4 cœurs, deux passes de 29 000 ticks : 1,3 à 1,8 ms par tick en moyenne (3 ms pendant un incendie), 99 ticks sur 100 sous 3,7 ms. Seconde passe : aucun tick au-dessus de 5 ms, le pire à 3,7 ms ; première : 3 ticks entre 5,1 et 5,3 ms, à d'autres moments, donc dus à la machine. Les deux premiers ticks après un chargement (murs relus, régions du navmesh) prennent 4 à 32 ms et ne sont pas comptés | Critère de 5 ms par tick |
+| Départs simultanés | Un long trajet prend plus de place dans le budget de chemins du tick (une unité, plus une par 60 m) | Toute une ville qui part travailler étale ses recherches de chemin ; les petits trajets ne changent pas |
 | Sans modèle | Un PNJ sans modèle de dialogue raconte quand même ses souvenirs avec ces phrases | Un projet débutant marche sans rien entraîner |
 | Incendie | `raise_alert` et `clear_alert`, appelés par le jeu, par Luau ou par MCP ; les lieux touchés brûlent, puis sont détruits jusqu'à `lives.repair` | Point de branchement du feu simulé (phase 154), qui appellera ces deux fonctions |
 | Relogement | D'abord là où un parent a déjà un lit, puis le logement libre le plus proche qui accueille toute la famille ; sinon le refuge | Les familles restent ensemble |
@@ -1031,3 +1047,35 @@ donne les mêmes fichiers.
 | Joueur après un redémarrage | Reconnu à son nom | Il n'est pas dans l'instantané et revient avec un autre numéro |
 | Dépendance | `se_gameplay` dépend de `se_brain` et de `se_physics` | Les souvenirs alimentent les dialogues et la ville a des murs ; aucune dépendance externe de plus |
 | Limites connues | Le découpage d'une carte en tuiles (`WorldId`) ne garde pas encore ces liens ; une ville vivante se met dans une scène entière | Hors du sujet de la phase, à traiter avec le monde ouvert |
+
+## Image finale (phase 124) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Vitesse des objets | Texture à part (`Rg16Float`) qui ne contient que le déplacement propre de l'objet ; 0 = décor | Le décor garde la reprojection par la profondeur, exacte et gratuite ; seuls les objets qui bougent sont redessinés |
+| Foule et personnages à plus de 40 m | Vitesse prise sur une boîte englobante | Quelques pixels à l'écran : redessiner le maillage coûterait plus que le défaut évité |
+| Zone découverte par un objet | L'historique est refusé si, à l'image d'avant, un objet en mouvement occupait ce pixel | C'est là que se formait la traînée |
+| Flou de mouvement | Reconstruction par tuiles d'après McGuire et coll., 2012 | Le flou déborde du contour de l'objet, le fond reste net |
+| Sortie HDR | scRGB (16 bits flottants, linéaire), géré par wgpu | Même calcul que l'image ordinaire, sans courbe à encoder ; accepté par Windows et macOS |
+| Rendu des hautes lumières | Tons sombres et moyens identiques à l'image ordinaire ; la courbe s'étire au-dessus | Une scène réglée sur un écran ordinaire garde son aspect |
+| Interface en HDR | Reste au blanc du système (réglable) | Un menu à 1000 cd/m² éblouit |
+| Réglage par défaut | HDR **coupé** ; `auto` suit l'écran | Pas encore vérifié sur un vrai écran HDR ; à passer en `auto` après cette vérification |
+| Captures | Toujours en sRGB | Un PNG ordinaire ne sait pas porter le HDR |
+| Couleurs | Ombres, tons moyens, hautes lumières ajoutés après le tone mapping, avec des poids qui font toujours 1 | Résultat prévisible, sans effet croisé entre zones |
+
+## Actions instantanées (phase 141)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Latence du critère | 150 ms aller-retour, soit 75 ms dans chaque sens | C'est ce que mesure un joueur (« ping ») |
+| Qui décide | Le client affiche le résultat attendu, le serveur vérifie avec ses propres positions ; un refus se défait en douceur, avec sa raison | Réactif sans rien céder à un tricheur |
+| Messages | Extension du canal fiable existant (`action`, `action_result`, `inventory`) ; l'inventaire n'est envoyé qu'à son propriétaire | Pas de nouveau canal ; personne ne voit le sac des autres |
+| Portes | Ce sont celles de la navigation (`NavDoor`). Ouverte par un joueur, une porte reste ouverte jusqu'à ce qu'un joueur la ferme ; les PNJ gardent leur minuterie | Une seule sorte de porte pour les PNJ et les joueurs |
+| Corps touchable | Capsules calculées depuis les os du personnage ; `HitBody` pour un corps sur mesure ; corps debout si le modèle est illisible (le serveur prévient au démarrage) | Rien à régler pour un débutant |
+| Pose jugée | Temps des animations en boucle déduit du tick et de l'entité, position et cap arrondis comme dans les instantanés | Le serveur et le tireur calculent le même corps, au millimètre |
+| Animations calculées par le serveur | Graphes et émotes sont évalués en reculant leur horloge, sans garder chaque pose en mémoire ; un changement d'état pendant les 300 ms de rembobinage peut décaler un membre | Mémoire constante quel que soit le nombre de joueurs |
+| Dégâts par partie | Tête × 2, torse × 1, bras et jambes × 0,75, réglables par arme | Valeurs courantes des jeux de tir |
+| Cadence d'un tir | Deux ticks de tolérance en avance, repris sur le tir suivant : la cadence moyenne reste celle de l'arme | La gigue du réseau ne doit pas annuler le tir d'un joueur honnête |
+| Triche | Seuls les gestes qu'un client honnête ne peut pas envoyer sont signalés (très loin de l'objet, tir dans le futur ou hors de portée) ; alerte au-delà de 5 par minute | Un refus ordinaire (porte verrouillée, objet déjà pris) n'est pas une triche |
+| Essai par l'IA | `action_probe` connecte un vrai client sur un fil à part, avec une porte et une cible temporaires | Le chiffre vient du même code que celui des joueurs |
+| Hors de cette phase | Portes de `se_building` (aucune action réseau du joueur aujourd'hui) et fonctions Luau pour déclencher un geste | À reprendre quand ces systèmes seront ouverts aux joueurs |

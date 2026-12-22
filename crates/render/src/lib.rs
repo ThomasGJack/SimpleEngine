@@ -31,6 +31,7 @@ mod filter;
 mod gpu;
 mod gpu_health;
 mod gpu_timer;
+mod hdr;
 pub mod ktx2;
 mod mirror;
 mod offscreen;
@@ -53,6 +54,7 @@ pub use filter::TextureFilter;
 pub use gpu::{GpuContext, RayTracingSupport};
 pub use gpu_health::{GPU_STRICT_ENV, GpuHealth, GpuHealthReport, MAX_LOGGED_ERRORS};
 pub use gpu_timer::GpuTimer;
+pub use hdr::{HdrChoice, HdrRequest, HdrStatus};
 pub use mirror::MirrorWindow;
 pub use offscreen::{OffscreenRenderer, ReferenceImage, ReferenceReport};
 pub use perf_overlay::{
@@ -75,15 +77,16 @@ pub use three::{
     AnimChannel, AnimProperty, AnimationClip, AnimationPose, AntiAliasing, BUILTIN_MODELS, Bloom,
     Camera3d, ColorGrading, ContactShadows, DecalInstance, DecalKind, DepthOfField,
     DirectionalLight, EFFECT_NAMES, EffectsRenderer, EmitterKind, Exposure, FieldId, FieldSettings,
-    FoliageParams, Frame3d, Gi, GrassPatch, Interpolation, LodChain, LodMesh, LodVertex,
-    MAX_CASCADES, MAX_GI_PROBES, MAX_MORPH_TARGETS, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS,
-    MAX_SURFACE_LAYERS, MassiveRenderer, MassiveStats, MaterialData, MaterialOverride, MeshData,
-    ModelData, ModelId, ModelInstance, MorphTarget, MotionBlur, NatureRenderer, NodeData, NprStyle,
-    ParticleParams, ParticleSystem, PointLight, PostSettings, ProbeGrid, Quality,
-    RayTracingSettings, RayTracingStats, ReflectionProbe, Reflections, Renderer3d, SHADOW_MAP_SIZE,
-    ScatterInstance, ScatterSettings, ShaderId, ShadingModel, ShadowFilter, Shadows, SimpleEffect,
-    Skeleton, SkinData, SkinVertex, Sky, Ssao, Ssr, StereoEye, StyleMode, StyleSettings,
-    SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern, Tonemap, Vertex3d, Vignette,
+    FoliageParams, Frame3d, Gi, GrassPatch, Interpolation, LiquidLook, LodChain, LodMesh,
+    LodVertex, MAX_CASCADES, MAX_GI_PROBES, MAX_MORPH_TARGETS, MAX_POINT_LIGHTS,
+    MAX_SHADOWED_POINT_LIGHTS, MAX_SURFACE_LAYERS, MAX_TANK_LAYERS, MassiveRenderer, MassiveStats,
+    MaterialData, MaterialOverride, MeshData, ModelData, ModelId, ModelInstance, MorphTarget,
+    MotionBlur, Mover, NatureRenderer, NodeData, NprStyle, ParticleParams, ParticleSystem,
+    PointLight, PostSettings, ProbeGrid, Quality, RayTracingSettings, RayTracingStats,
+    ReflectionProbe, Reflections, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings,
+    ShaderId, ShadingModel, ShadowFilter, Shadows, SimpleEffect, Skeleton, SkinData, SkinVertex,
+    Sky, Ssao, Ssr, StereoEye, StyleMode, StyleSettings, SurfaceLayer, SurfaceLayerKind,
+    SurfaceLayerMask, SurfacePattern, TankLayer, TankSurface, Tonemap, Vertex3d, Vignette,
     WaterSurface, sky_radiance_cpu, sun_transmittance,
 };
 pub use three::{

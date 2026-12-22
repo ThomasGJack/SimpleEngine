@@ -803,6 +803,7 @@ dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
  "mlua",
+ "se_action",
  "se_anim",
  "se_assetpipe",
  "se_assets",
@@ -821,7 +822,9 @@ dependencies = [
  "se_gameplay",
  "se_i18n",
  "se_input",
+ "se_liquid",
  "se_living_city",
+ "se_matter",
  "se_mcp",
  "se_mods",
  "se_nav",
@@ -1534,6 +1537,7 @@ dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
  "pollster",
+ "se_action",
  "se_anim",
  "se_assetpipe",
  "se_audio",
@@ -1548,6 +1552,7 @@ dependencies = [
  "se_deploy",
  "se_ecs",
  "se_gameplay",
+ "se_liquid",
  "se_matter",
  "se_mcp",
  "se_physics",
@@ -5001,6 +5006,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_action"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_combat",
+ "se_command",
+ "se_ecs",
+ "se_gameplay",
+ "se_nav",
+ "se_net",
+ "se_physics",
+ "se_xr",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "se_admin"
 version = "0.1.0"
 dependencies = [
@@ -5419,6 +5442,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_liquid"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_matter",
+ "se_physics",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "se_living_city"
 version = "0.1.0"
 dependencies = [
@@ -5475,6 +5513,7 @@ dependencies = [
  "gltf",
  "image 0.25.9",
  "rmcp",
+ "se_action",
  "se_anim",
  "se_assetpipe",
  "se_assets",
@@ -5497,6 +5536,7 @@ dependencies = [
  "se_gen",
  "se_i18n",
  "se_input",
+ "se_liquid",
  "se_matter",
  "se_mods",
  "se_nav",
@@ -5519,6 +5559,7 @@ dependencies = [
  "se_vcs",
  "se_vehicle",
  "se_world",
+ "se_xr",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5784,6 +5825,7 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_i18n",
+ "se_liquid",
  "se_matter",
  "se_physics",
  "serde",
@@ -6190,6 +6232,7 @@ dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
  "renet2_netcode",
+ "se_action",
  "se_admin",
  "se_anim",
  "se_assets",
@@ -6206,6 +6249,7 @@ dependencies = [
  "se_ecs",
  "se_gameplay",
  "se_input",
+ "se_liquid",
  "se_living_city",
  "se_lobby",
  "se_mcp",

@@ -49,9 +49,9 @@ pub use glide::{clear_between, stop_at_walls};
 pub use ground3d::ground_height_3d;
 pub use layers::{CollisionLayer, CollisionMask};
 pub use physics3d::{
-    Collider3d, ColliderShape3d, DEFAULT_GRAVITY_3D, Physics3d, Physics3dConfig, Physics3dStats,
-    PhysicsDriver, RigidBody3d, add_physics3d_systems, install_physics3d, physics3d_step,
-    register_physics3d_components,
+    Collider3d, ColliderShape3d, DEFAULT_GRAVITY_3D, ExternalForce3d, Physics3d, Physics3dConfig,
+    Physics3dStats, PhysicsDriver, RigidBody3d, add_physics3d_systems, install_physics3d,
+    physics3d_step, register_physics3d_components,
 };
 pub use query3d::{QueryFilter3d, RayHit3d, RayQuery3d, SweepHit3d, ray_in, ray_shape};
 pub use statics::{StaticCollider3d, StaticShape3d};

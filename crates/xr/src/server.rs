@@ -287,67 +287,83 @@ impl XrServer {
         let Some(&avatar) = avatars.get(&player) else {
             return;
         };
+        if self.give_or_drop(world, avatars, player).is_some() {
+            return;
+        }
         let Some(base) = world.get::<Transform3d>(avatar).copied() else {
             return;
         };
-        let carried: Option<Entity> = world
-            .query::<(Entity, &Held)>()
-            .iter(world)
-            .find(|(_, h)| h.holder == player && h.slot == HoldSlot::Carry)
-            .map(|(e, _)| e);
-        if let Some(object) = carried {
-            let at = world
-                .get::<Transform3d>(object)
-                .map_or(base.translation, |t| t.translation);
-            // Mains VR serrées et libres, à portée.
-            let mut hands: Vec<(Vec3, f32, (u32, usize))> = Vec::new();
-            for (other, entity) in avatars {
-                if *other == player {
-                    continue;
-                }
-                if let Some(rig) = world.get::<XrRig>(*entity).copied() {
-                    for hand in Hand::BOTH {
-                        if rig.grips[hand.index()]
-                            && !self.holds(world, *other, HoldSlot::Hand(hand))
-                        {
-                            hands.push((
-                                rig.hand(hand).position,
-                                GIVE_REACH,
-                                (*other, hand.index()),
-                            ));
-                        }
-                    }
-                }
-            }
-            if let Some((to, i)) = nearest_within(at, 0.0, &hands) {
-                let slot = HoldSlot::Hand(Hand::BOTH[i]);
-                world.entity_mut(object).insert(Held { holder: to, slot });
-                self.events.push(XrEvent::Grabbed {
-                    holder: to,
-                    object,
-                    slot,
-                    from: Some(player),
-                });
-            } else {
-                self.release(world, player, HoldSlot::Carry);
-            }
-            return;
-        }
         let chest = base.translation + Vec3::Y * 1.0;
         let candidates = grabbables(world);
         if let Some(object) = nearest_within(chest, USE_REACH, &candidates) {
-            let from = world.get::<Held>(object).map(|h| h.holder);
-            world.entity_mut(object).insert(Held {
-                holder: player,
-                slot: HoldSlot::Carry,
-            });
-            self.events.push(XrEvent::Grabbed {
-                holder: player,
-                object,
-                slot: HoldSlot::Carry,
-                from: from.filter(|f| *f != player),
-            });
+            self.carry(world, player, object);
         }
+    }
+
+    /// Objet porté devant lui par un joueur PC.
+    #[must_use]
+    pub fn carried(world: &mut World, player: u32) -> Option<Entity> {
+        world
+            .query::<(Entity, &Held)>()
+            .iter(world)
+            .find(|(_, h)| h.holder == player && h.slot == HoldSlot::Carry)
+            .map(|(e, _)| e)
+    }
+
+    /// Met `object` dans les bras de `player` (portée déjà vérifiée par l'appelant).
+    pub fn carry(&mut self, world: &mut World, player: u32, object: Entity) {
+        let from = world.get::<Held>(object).map(|h| h.holder);
+        world.entity_mut(object).insert(Held {
+            holder: player,
+            slot: HoldSlot::Carry,
+        });
+        self.events.push(XrEvent::Grabbed {
+            holder: player,
+            object,
+            slot: HoldSlot::Carry,
+            from: from.filter(|f| *f != player),
+        });
+    }
+
+    /// L'objet porté passe à une main VR serrée et libre à portée, sinon il est lâché.
+    /// `None` si `player` ne portait rien.
+    pub fn give_or_drop(
+        &mut self,
+        world: &mut World,
+        avatars: &BTreeMap<u32, Entity>,
+        player: u32,
+    ) -> Option<Entity> {
+        let object = Self::carried(world, player)?;
+        let at = world
+            .get::<Transform3d>(object)
+            .map_or(Vec3::ZERO, |t| t.translation);
+        // Mains VR serrées et libres, à portée.
+        let mut hands: Vec<(Vec3, f32, (u32, usize))> = Vec::new();
+        for (other, entity) in avatars {
+            if *other == player {
+                continue;
+            }
+            if let Some(rig) = world.get::<XrRig>(*entity).copied() {
+                for hand in Hand::BOTH {
+                    if rig.grips[hand.index()] && !self.holds(world, *other, HoldSlot::Hand(hand)) {
+                        hands.push((rig.hand(hand).position, GIVE_REACH, (*other, hand.index())));
+                    }
+                }
+            }
+        }
+        if let Some((to, i)) = nearest_within(at, 0.0, &hands) {
+            let slot = HoldSlot::Hand(Hand::BOTH[i]);
+            world.entity_mut(object).insert(Held { holder: to, slot });
+            self.events.push(XrEvent::Grabbed {
+                holder: to,
+                object,
+                slot,
+                from: Some(player),
+            });
+        } else {
+            self.release(world, player, HoldSlot::Carry);
+        }
+        Some(object)
     }
 
     fn holds(&self, world: &mut World, player: u32, slot: HoldSlot) -> bool {

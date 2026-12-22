@@ -167,6 +167,8 @@ impl EditorState {
         se_audio::register_audio_components(&mut engine.registry)?;
         // Phase 84 : objets à prendre à la main en VR.
         se_xr::register_xr_components(&mut engine.registry)?;
+        // Phase 141 : objets à ramasser, armes et corps touchables.
+        se_action::register_action_components(&mut engine.registry)?;
         se_mcp::install_populate(&mut engine)?;
         se_terrain::register_terrain_components(&mut engine.registry)?;
         engine
@@ -194,6 +196,7 @@ impl EditorState {
         se_terrain::install_terrain_solids(&mut engine, assets_root.clone())?;
         // Après les scripts, comme dans le client (phase 15).
         se_physics::add_physics_systems(&mut engine, se_physics::PhysicsConfig::default());
+        se_liquid::install_liquids(&mut engine);
         se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
         // Phase 31 : animation avancée (graphes, IK, ragdoll, interactions).
         se_anim::install_anim(&mut engine, assets_root.clone(), true)?;

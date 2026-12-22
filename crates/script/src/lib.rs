@@ -42,6 +42,7 @@ mod flow;
 mod game;
 mod gestures;
 mod host;
+mod liquid;
 mod log;
 mod luatype;
 mod matter;
