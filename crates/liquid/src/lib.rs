@@ -202,6 +202,22 @@ impl Basins {
         })
     }
 
+    /// Pression du liquide au point `p` (Pa), au-dessus de celle de l'air : le poids de la
+    /// colonne au-dessus, couche par couche. `None` hors du liquide.
+    #[must_use]
+    pub fn pressure(&self, p: Vec3, gravity: f32) -> Option<f32> {
+        let basin = self.0.iter().find(|b| b.holds(p))?;
+        let mut from = p.y;
+        let mut total = 0.0;
+        for (top, fluid) in &basin.layers {
+            if *top > from {
+                total += (top - from) * fluid.density as f32;
+                from = *top;
+            }
+        }
+        (total > 0.0).then_some(total * gravity)
+    }
+
     /// Liquide au point `p` : densité (kg/m³), viscosité (Pa·s) et courant (m/s).
     #[must_use]
     pub fn at(&self, p: Vec3) -> Option<(f32, f32, Vec3)> {

@@ -196,6 +196,31 @@ impl Physics3d {
         self.statics_changed = true;
     }
 
+    /// Ajoute un corps mou qui appartient à `owner`. Retiré avec [`Physics3d::remove_soft`].
+    pub fn insert_soft(
+        &mut self,
+        owner: Entity,
+        body: rp::SoftBodyBuilder,
+        surface: rp::ColliderBuilder,
+    ) -> rp::SoftBodyHandle {
+        let data = part_data(owner, 0);
+        let handle = self.rapier_mut().insert_soft_body(
+            body.surface_collider(surface.user_data(data))
+                .user_data(data),
+        );
+        if let Some(root) = self.rapier().soft_bodies.get(handle).map(|b| b.root_body()) {
+            self.body_added(root);
+        }
+        self.statics_changed = true;
+        handle
+    }
+
+    /// Retire un corps posé par [`Physics3d::insert_soft`].
+    pub fn remove_soft(&mut self, handle: rp::SoftBodyHandle) {
+        let _ = self.rapier_mut().remove_soft_body(handle);
+        self.statics_changed = true;
+    }
+
     /// Entité et numéro de morceau d'un collider (0 pour un objet entier).
     #[must_use]
     pub fn part_of_collider(&self, handle: rp::ColliderHandle) -> Option<(Entity, u64)> {

@@ -3,11 +3,14 @@
 //! - [`strength`] : quelle force casse un mur, une vitre ou un bloc, d'après sa matière réelle ;
 //! - [`geometry`] et [`pattern`] : découpe en morceaux, identique chez le serveur et les
 //!   clients ;
+//! - [`soft`] et [`soft_mesh`] : objets déformables, par éléments finis ;
 //! - [`components`] : tout l'état, dans l'ECS.
 
 pub mod components;
 pub mod geometry;
 pub mod pattern;
+pub mod soft;
+pub mod soft_mesh;
 pub mod step;
 pub mod strength;
 
@@ -16,6 +19,8 @@ pub use components::{
     SoftBody, SoftShape, register_destruction_components,
 };
 pub use pattern::{Pattern, Shard, half_extents, thinnest};
+pub use soft::{DEFAULT_SOFT_MATTER, SoftMatter, Softs};
+pub use soft_mesh::SoftMesh;
 pub use step::{
     BreakReport, RuinStats, Ruins, install_physics_with_destruction, resistance_of, weaken,
 };

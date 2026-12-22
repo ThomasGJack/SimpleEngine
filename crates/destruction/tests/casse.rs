@@ -1,5 +1,7 @@
 //! Casse en jeu : chocs, charges, morceaux, budget, flottaison, annulation.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_command::{EntityId, Signal, Signals};
