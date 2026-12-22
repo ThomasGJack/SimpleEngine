@@ -28,6 +28,11 @@ pub struct Sprite {
     /// Partie de la texture affichée : `[u0, v0, u1, v1]` dans `[0, 1]`, `v = 0` en haut
     /// (frame d'une spritesheet). [`Sprite::FULL_UV`] = toute l'image.
     pub uv: [f32; 4],
+    /// Rotation de l'image dans son cadre, autour du centre de `uv` (radians, sens
+    /// anti-horaire) : le cadre ne bouge pas (minimap qui tourne avec le joueur, phase 144).
+    pub uv_rotation: f32,
+    /// Rayon des coins arrondis, en mètres (0 = aucun ; la moitié du côté = disque).
+    pub radius: f32,
 }
 
 impl Sprite {
@@ -42,6 +47,8 @@ impl Sprite {
             color: [1.0; 4],
             filter: None,
             uv: Self::FULL_UV,
+            uv_rotation: 0.0,
+            radius: 0.0,
         }
     }
 
@@ -68,6 +75,8 @@ struct SpriteInstance {
     rotation: [f32; 2],
     /// Rectangle UV affiché `[u0, v0, u1, v1]`.
     uv: [f32; 4],
+    /// (cos, sin) de la rotation de l'image dans son cadre, rayon des coins, libre.
+    shape: [f32; 4],
 }
 
 #[repr(C)]
@@ -208,7 +217,7 @@ impl SpriteRenderer {
             Some(wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<SpriteInstance>() as wgpu::BufferAddress,
                 step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &wgpu::vertex_attr_array![1 => Float32x2, 2 => Float32x2, 3 => Float32x4, 4 => Float32x2, 5 => Float32x4],
+                attributes: &wgpu::vertex_attr_array![1 => Float32x2, 2 => Float32x2, 3 => Float32x4, 4 => Float32x2, 5 => Float32x4, 6 => Float32x4],
             }),
         ];
 
@@ -485,6 +494,7 @@ impl SpriteRenderer {
                 color: s.color,
                 rotation: [s.rotation.cos(), s.rotation.sin()],
                 uv: s.uv,
+                shape: [s.uv_rotation.cos(), s.uv_rotation.sin(), s.radius, 0.0],
             })
             .collect();
         if !instances.is_empty() {
@@ -571,8 +581,8 @@ mod tests {
 
     #[test]
     fn instance_layout_matches_shader() {
-        // 2 + 2 + 4 + 2 flottants, sans rembourrage.
-        assert_eq!(std::mem::size_of::<SpriteInstance>(), 56);
+        // 2 + 2 + 4 + 2 + 4 + 4 flottants, sans rembourrage.
+        assert_eq!(std::mem::size_of::<SpriteInstance>(), 72);
         // mat4x4 (64) + mat3x3 WGSL (3 colonnes de 16 octets).
         assert_eq!(std::mem::size_of::<CameraUniform>(), 112);
     }

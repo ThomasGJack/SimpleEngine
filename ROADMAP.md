@@ -406,15 +406,17 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Du texte pour toutes les langues et des écrans vivants.)*
 
-### [ ] Phase 143 — Texte complet
+### [x] Phase 143 — Texte complet
 - **Vague :** 4
 - **Livrables :** mise en forme de toutes les écritures (arabe, hébreu, hindi), saisie asiatique, gras, couleurs et icônes dans une phrase, par une bibliothèque Rust.
 - **Validé si :** le menu s'affiche correctement en arabe et en hindi, et le chat accepte une saisie japonaise.
+- **Fait :** `crates/client/tests/texte_complet.rs` (menu traduit en arabe et en hindi par MCP, japonais composé puis validé dans un champ et dans le chat). Reste à essayer avec un vrai clavier japonais sous Windows, et à faire relire les traductions.
 
-### [ ] Phase 144 — Interface vivante
+### [x] Phase 144 — Interface vivante
 - **Vague :** 4
 - **Livrables :** transitions, minimap et carte reliées au monde, panneaux placés dans la 3D, thèmes, options d'accessibilité appliquées partout (rendu 3D compris).
 - **Validé si :** la minimap suit le joueur dans la ville de démo ; l'interface coûte moins de 1 ms par image.
+- **Fait :** `crates/server/tests/ville_rp.rs` (la minimap suit le joueur dans la ville de démo), `crates/client/tests/interface_vivante.rs` (panneaux 3D, minimap et filtre des couleurs par MCP, coût d'un HUD complet : 0,37 ms par image, même sans optimisation du compilateur).
 
 ### [ ] Phase 165 — Accessibilité complète
 - **Vague :** 4 (après les phases 131, 143 et 144)
@@ -458,10 +460,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Validé si :** avec la demande « fais-moi un jeu de course avec 8 voitures sur une île » et cinq retouches en langage courant, l'IA livre par MCP un jeu complet (menu, course de 3 tours, adversaires, classement, sons) en moins de 30 minutes, sans code écrit par le débutant ; le jeu se compile, se joue à 4 en réseau, et l'IA termine la course.
 - **État (2026-12-22) :** fait avec les véhicules « arcade ». Par le vrai serveur MCP : jeu et cinq retouches en 3 s, course de 3 tours finie par l'IA et jeu compilé en 27 s au total (sans le temps de réflexion de l'IA qui parle au joueur) ; ce jeu compilé, avec son serveur, a été joué à 4 sur la même machine, chaque voiture conduite par l'IA, jusqu'au classement final (moins de 5 Ko/s par joueur). Suites : nouvelle physique (118, 166), motos, bateaux et avions (167 à 169), phares qui éclairent (le moteur n'a pas encore de projecteur).
 
-### [ ] Phase 166 — Atelier de véhicules
+### [x] Phase 166 — Atelier de véhicules
 - **Vague :** 3 (après les phases 110, 116 et 118)
 - **Livrables :** créer un véhicule en assemblant des pièces (châssis, moteurs, roues, pneus, amortisseurs, freins, ailes, hélices, rotors, coques, réservoirs, ballasts, propulseurs, sièges) sur un modèle 3D ; masse, centre de gravité et inertie calculés depuis les pièces et leurs matériaux (phase 152) ; assistant qui part d'un exemple ; banc d'essai (accélération, freinage, virage, soufflerie, bassin) avec courbes ; panne et usure par pièce, réparation, réglages en jeu ; création par Luau et par MCP (« fais une berline de 1 500 kg à traction ») ; anciens `.sevehicle` convertis.
 - **Validé si :** un débutant crée une voiture qui roule en moins de 10 minutes, sans code ; l'IA crée par MCP un véhicule de chaque famille et le vérifie au banc d'essai ; un même fichier donne le même résultat au serveur et chez le client ; les anciens véhicules s'ouvrent.
+- **État (2026-12-22) :** fait. Dans l'éditeur, trois clics (« Construire », « Essayer au banc », « Conduire ») donnent une voiture qui roule ; parcours rejoué à la souris et au clavier par un test, en attendant l'essai d'un vrai débutant (phase 109). Par MCP, un véhicule de chaque famille est créé d'une phrase et suit au banc les lois du mouvement. En réseau, à 100 ms de latence, une voiture, une moto, un hélicoptère et un vaisseau bougent chez leur conducteur exactement comme au serveur (0 correction sur 179 états relus). Suites : chaque famille s'affine dans les phases 167 à 170.
 
 ### [ ] Phase 167 — Motos et engins terrestres
 - **Vague :** 3 (après la phase 166)

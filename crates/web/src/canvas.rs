@@ -685,15 +685,13 @@ impl Renderer {
             let drawn = e.sprite.as_ref().and_then(|s| {
                 let (texture, texture_size) = self.assets.image(&s.image)?;
                 Some(Sprite {
-                    texture,
-                    position: t.translation,
-                    size: s.size * t.scale,
                     rotation: t.rotation,
                     color: s.color,
                     filter: s.filter.map(to_filter),
                     uv: s.region.map_or(Sprite::FULL_UV, |rect| {
                         Sprite::uv_from_pixels(rect, texture_size)
                     }),
+                    ..Sprite::new(texture, t.translation, s.size * t.scale)
                 })
             });
             match drawn {

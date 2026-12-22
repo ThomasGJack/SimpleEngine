@@ -58,6 +58,8 @@ pub struct SceneModels {
     kept: crate::model_cache::ModelCache,
     /// Phase 124 : entités en mouvement à l'image précédente.
     moved_before: MovingSet,
+    /// Phase 144 : images des écrans posés dans la scène.
+    pub(crate) panels: crate::world_panels::PanelImages,
 }
 
 /// Modèle dessiné en plus de la scène (voir [`SceneModels::overlay`]).
@@ -447,6 +449,7 @@ impl SceneModels {
             overlay: Vec::new(),
             hidden: None,
             moved_before: MovingSet::default(),
+            panels: crate::world_panels::PanelImages::default(),
         }
     }
 
@@ -776,6 +779,15 @@ pub struct BillboardItem {
 /// liste des noms possibles est donnée).
 pub fn load_model_data(path: &Path) -> Result<ModelData, se_render::RenderError> {
     let text = path.to_string_lossy();
+    if text.starts_with(se_vehicle::workshop::edit::MODEL_PREFIX) {
+        // Véhicule de l'atelier : sa forme vient de ses pièces, sans fichier.
+        let glb = se_vehicle::workshop::model_glb(&text).ok_or_else(|| RenderError::Model {
+            origin: text.to_string(),
+            message: "forme de véhicule inconnue : aucun véhicule de la scène n'a ces pièces"
+                .to_owned(),
+        })?;
+        return ModelData::from_glb_bytes(&glb, &text);
+    }
     if text.starts_with('@') {
         return ModelData::builtin(&text).ok_or_else(|| RenderError::Model {
             origin: text.to_string(),
@@ -1155,6 +1167,7 @@ impl Scene3d {
         views: &[(se_render::ViewRect, Camera3d)],
         instances: &'a [std::borrow::Cow<'a, [ModelInstance]>],
         (agents, movers): (&'a [se_render::CrowdAgent], &'a [se_render::Mover]),
+        panels: &'a [Vec<se_render::Panel3d>],
         settings: &FrameSettings,
     ) -> Vec<se_render::Frame3d<'a>> {
         views
@@ -1187,6 +1200,7 @@ impl Scene3d {
                     decals: &self.decals,
                     style: self.style,
                     upscaling: settings.upscaling,
+                    panels: panels.get(i).map_or(&[], Vec::as_slice),
                     ..se_render::Frame3d::new(*camera, instances)
                 })
             })
@@ -1835,6 +1849,12 @@ pub(crate) fn prepare_post(
     } else if wanted.is_some() && three.lut_key().is_none() {
         post.color_grading.lut = None;
     }
+    // Phase 144 : accessibilité du joueur, par-dessus les réglages du jeu.
+    let access = crate::accessibility::current(world);
+    post.color_matrix = access.color_matrix();
+    if access.reduced_motion {
+        post.motion_blur.enabled = false;
+    }
     let info = RenderInfo {
         gpu: gpu.adapter_summary(),
         detected_quality: detected.name().to_owned(),
@@ -1945,6 +1965,8 @@ pub struct WindowFrame {
     /// Une liste par vue, que les images intermédiaires déplacent ; une seule, prise à la
     /// scène, quand les vues partagent leurs objets.
     instances: Vec<Vec<ModelInstance>>,
+    /// Écrans posés dans la scène, une liste par vue (phase 144).
+    panels: Vec<Vec<se_render::Panel3d>>,
     settings: FrameSettings,
     blend: Option<crate::frame_blend::Blend3d>,
 }
@@ -2006,6 +2028,7 @@ impl WindowFrame {
             &self.views,
             &instances,
             (&self.agents, &self.movers),
+            &self.panels,
             &self.settings,
         ))
     }
@@ -2171,6 +2194,11 @@ pub fn extract_window(
     };
     scene.gather_solids(world, renderer.renderer_3d()?);
     let views = scene.view_list(camera);
+    renderer.sprites_mut().color_matrix = crate::accessibility::color_matrix(world);
+    let cameras: Vec<Camera3d> = views.iter().map(|(_, c)| *c).collect();
+    let panels = models
+        .panels
+        .prepare(world, &models.asset_root, renderer, &cameras);
     let movers = scene.movers();
     // Les images intermédiaires (phase 122) déplacent ces listes ; [`WindowFrame::recycle`]
     // remet les objets en place.
@@ -2186,6 +2214,7 @@ pub fn extract_window(
     Ok(WindowFrame {
         instances,
         movers,
+        panels,
         views,
         scene,
         agents,
@@ -2482,7 +2511,13 @@ fn offscreen_frame<T>(
     let views = scene.view_list(camera);
     let instances = scene.view_instances(&views);
     let movers = scene.movers();
-    let frames = scene.frames(&views, &instances, (&agents, &movers), &frame);
+    renderer.sprites_mut().color_matrix = crate::accessibility::color_matrix(&engine.world);
+    crate::world_panels::sync(&mut engine.world, &engine.registry, &models.asset_root);
+    let cameras: Vec<Camera3d> = views.iter().map(|(_, c)| *c).collect();
+    let panels = models
+        .panels
+        .prepare(&mut engine.world, &models.asset_root, renderer, &cameras);
+    let frames = scene.frames(&views, &instances, (&agents, &movers), &panels, &frame);
     let rects: Vec<_> = views.iter().map(|(rect, _)| *rect).collect();
     let image = render(renderer, &rects, &frames)?;
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;

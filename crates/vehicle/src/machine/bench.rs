@@ -1,0 +1,737 @@
+//! Banc d'essai de tout véhicule assemblé : accélération, freinage, virage, soufflerie,
+//! bassin, vol stationnaire. Mêmes entrées et même physique qu'en jeu ; chaque mesure est
+//! comparée à la loi qu'elle doit suivre.
+
+use std::sync::Arc;
+
+use glam::{EulerRot, Quat, Vec2, Vec3};
+use serde::Serialize;
+
+use super::sim::{Drive, Motion};
+use super::{Built, Core, Element, Flow, Machine, WATER_DENSITY};
+use crate::controls::{BUTTON_HANDBRAKE, BUTTON_THROTTLE_DOWN, BUTTON_THROTTLE_UP, drive_input};
+use crate::ground::{Lake, SimpleGround};
+use crate::params::{VehicleKind, VehicleParams};
+use crate::physics::{GRAVITY, initial_state, step};
+use crate::real::bench::{Bench, Road};
+use crate::real::params::AIR_DENSITY;
+use crate::state::{FLAG_GROUNDED, VehicleState};
+
+/// Pas du banc (s) : celui du serveur.
+const TICK: f32 = 0.05;
+
+/// Une mesure face à sa loi.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Check {
+    /// Ce qui est mesuré.
+    pub name: &'static str,
+    /// Unité.
+    pub unit: &'static str,
+    /// Mesure.
+    pub measured: f32,
+    /// Valeur attendue.
+    pub expected: f32,
+    /// D'où vient la valeur attendue.
+    pub law: &'static str,
+    /// La mesure suit la loi.
+    pub ok: bool,
+}
+
+/// Courbe à tracer.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Curve {
+    /// Nom.
+    pub name: &'static str,
+    /// Axe horizontal, avec l'unité.
+    pub x: &'static str,
+    /// Axe vertical, avec l'unité.
+    pub y: &'static str,
+    /// Points.
+    pub points: Vec<[f32; 2]>,
+}
+
+/// Résultat du banc.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Trial {
+    /// Famille.
+    pub family: VehicleKind,
+    /// Masse, réservoirs pleins (kg).
+    pub mass: f32,
+    /// Centre de gravité (m).
+    pub center: [f32; 3],
+    /// Mesures.
+    pub checks: Vec<Check>,
+    /// Courbes.
+    pub curves: Vec<Curve>,
+    /// Conseils de l'atelier.
+    pub advice: Vec<String>,
+}
+
+impl Trial {
+    /// `true` si toutes les mesures suivent leur loi.
+    #[must_use]
+    pub fn passed(&self) -> bool {
+        self.checks.iter().all(|c| c.ok)
+    }
+
+    /// Une ligne par mesure.
+    #[must_use]
+    pub fn lines(&self) -> Vec<String> {
+        self.checks
+            .iter()
+            .map(|c| {
+                format!(
+                    "{} {} : {:.2} {} ({} : {:.2})",
+                    if c.ok { "✓" } else { "✗" },
+                    c.name,
+                    c.measured,
+                    c.unit,
+                    c.law,
+                    c.expected
+                )
+            })
+            .collect()
+    }
+}
+
+struct Rig {
+    params: VehicleParams,
+    ground: SimpleGround,
+}
+
+impl Rig {
+    fn new(built: &Built) -> Self {
+        let mut ground = SimpleGround::flat();
+        if built.afloat().is_some() {
+            ground.lakes.push(Lake {
+                min: Vec2::splat(-50_000.0),
+                max: Vec2::splat(50_000.0),
+                level: 0.0,
+                depth: 80.0,
+            });
+        }
+        Self {
+            params: VehicleParams::Built(Arc::new(built.clone())),
+            ground,
+        }
+    }
+
+    fn start(&self, altitude: Option<f32>) -> VehicleState {
+        let mut s = initial_state(&self.params, &self.ground, Vec2::ZERO, altitude, 0.0);
+        // Posé : la suspension et la flottaison se calment avant la mesure.
+        if altitude.is_none() {
+            for _ in 0..60 {
+                s = self.drive(&s, 0, 0, 0);
+            }
+        }
+        s
+    }
+
+    fn drive(&self, s: &VehicleState, y: i8, x: i8, buttons: u8) -> VehicleState {
+        step(
+            &self.params,
+            s,
+            drive_input(y, x, buttons),
+            &self.ground,
+            TICK,
+        )
+    }
+
+    /// Conduit `seconds` secondes ; `each` voit chaque état avec le temps écoulé.
+    fn run(
+        &self,
+        mut s: VehicleState,
+        seconds: f32,
+        keys: (i8, i8, u8),
+        mut each: impl FnMut(f32, &VehicleState),
+    ) -> VehicleState {
+        for i in 0..(seconds / TICK) as u32 {
+            s = self.drive(&s, keys.0, keys.1, keys.2);
+            each((i + 1) as f32 * TICK, &s);
+        }
+        s
+    }
+}
+
+struct Notes {
+    checks: Vec<Check>,
+    curves: Vec<Curve>,
+}
+
+impl Notes {
+    /// Mesure acceptée entre `range.0` et `range.1` fois la valeur attendue.
+    fn check(
+        &mut self,
+        (name, unit): (&'static str, &'static str),
+        measured: f32,
+        (law, expected): (&'static str, f32),
+        range: (f32, f32),
+    ) {
+        let (a, b) = (expected * range.0, expected * range.1);
+        self.checks.push(Check {
+            name,
+            unit,
+            measured,
+            expected,
+            law,
+            ok: measured.is_finite() && measured >= a.min(b) && measured <= a.max(b),
+        });
+    }
+
+    fn curve(
+        &mut self,
+        name: &'static str,
+        (x, y): (&'static str, &'static str),
+        points: Vec<[f32; 2]>,
+    ) {
+        self.curves.push(Curve { name, x, y, points });
+    }
+}
+
+/// Une valeur sur dix : une courbe reste lisible et légère.
+fn thin(points: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
+    let step = (points.len() / 80).max(1);
+    points.into_iter().step_by(step).collect()
+}
+
+/// Essaie `built` à la vitesse `kmh` ; 0 : une vitesse adaptée au véhicule.
+#[must_use]
+pub fn trial(built: &Built, kmh: f32) -> Trial {
+    let mut notes = Notes {
+        checks: Vec::new(),
+        curves: Vec::new(),
+    };
+    let speed = if kmh > 0.0 {
+        kmh / 3.6
+    } else {
+        (built.top_speed() * 0.6).min(100.0 / 3.6)
+    };
+    match &built.core {
+        Core::Car(p) => car(
+            &mut notes,
+            &Rig::new(built),
+            &Bench::new(**p, Road::default()),
+            speed,
+        ),
+        Core::Machine(m) => {
+            let rig = Rig::new(built);
+            match built.family {
+                VehicleKind::Boat => boat(&mut notes, &rig, m),
+                VehicleKind::Submarine => {
+                    boat(&mut notes, &rig, m);
+                    dive(&mut notes, &rig, m);
+                }
+                VehicleKind::Plane => plane(&mut notes, &rig, m),
+                VehicleKind::Helicopter | VehicleKind::Spaceship => hover(&mut notes, &rig, m),
+                VehicleKind::Car | VehicleKind::Moto | VehicleKind::Horse => {
+                    road(&mut notes, &rig, m, speed);
+                }
+            }
+        }
+    }
+    Trial {
+        family: built.family,
+        mass: built.masses.mass,
+        center: built.masses.center.into(),
+        checks: notes.checks,
+        curves: notes.curves,
+        advice: built.warnings.clone(),
+    }
+}
+
+fn car(notes: &mut Notes, rig: &Rig, bench: &Bench, speed: f32) {
+    let kmh = speed * 3.6;
+    let report = bench.report(kmh, 1);
+    let run = bench.accelerate(kmh);
+    let p = &bench.params;
+    // Lancée un peu sous sa pointe, la dernière seconde ne prend pas dix minutes.
+    let near = bench.rolling(p.top_speed() * 3.6 * 0.95);
+    let fast = rig.run(near, 60.0, (1, 0, 0), |_, _| {});
+    notes.check(
+        ("durée de 0 à la vitesse d'essai", "s"),
+        report.acceleration_s.unwrap_or(f32::NAN),
+        ("énergie cinétique ÷ puissance, au mieux", {
+            (0.5 * p.mass * speed * speed / (p.power_kw * 1000.0)).max(speed / (1.2 * GRAVITY))
+        }),
+        (0.95, 4.0),
+    );
+    notes.check(
+        ("distance de freinage", "m"),
+        report.stop_m.measured,
+        ("v² ÷ 2 µ g", report.stop_m.law),
+        (0.9, 1.4),
+    );
+    notes.check(
+        ("accélération latérale en virage", "g"),
+        report.corner_g.measured,
+        ("adhérence des pneus", report.corner_g.law),
+        (0.75, 1.1),
+    );
+    notes.check(
+        ("vitesse maximale", "km/h"),
+        fast.speed * 3.6,
+        ("puissance = traînée + roulement", p.top_speed() * 3.6),
+        (0.9, 1.1),
+    );
+    let speeds = |c: &[[f32; 3]]| c.iter().map(|s| [s[0], s[2]]).collect();
+    notes.curve(
+        "accélération",
+        ("temps (s)", "vitesse (km/h)"),
+        thin(speeds(&run.curve)),
+    );
+    notes.curve(
+        "freinage",
+        ("distance (m)", "vitesse (km/h)"),
+        thin(report.brake_curve.iter().map(|s| [s[1], s[2]]).collect()),
+    );
+}
+
+/// Pleins gaz depuis l'arrêt : vitesse de pointe et courbe.
+fn sprint(
+    notes: &mut Notes,
+    rig: &Rig,
+    m: &Machine,
+    s: VehicleState,
+    seconds: f32,
+) -> VehicleState {
+    let mut points = vec![[0.0, 0.0]];
+    let end = rig.run(s, seconds, (1, 0, 0), |t, s| {
+        points.push([t, s.speed * 3.6])
+    });
+    notes.check(
+        ("vitesse maximale", "km/h"),
+        end.velocity.length() * 3.6,
+        ("poussée = traînée", m.top_speed() * 3.6),
+        (0.8, 1.15),
+    );
+    notes.curve(
+        "accélération",
+        ("temps (s)", "vitesse (km/h)"),
+        thin(points),
+    );
+    end
+}
+
+/// Virage à droite à la vitesse courante : rayon (m) et accélération (g).
+fn corner(rig: &Rig, s: VehicleState, seconds: f32, keys: (i8, i8, u8)) -> (f32, f32) {
+    let warm = rig.run(s, seconds, keys, |_, _| {});
+    let mut turned = 0.0;
+    let mut path = 0.0;
+    let mut heading = warm.velocity.x.atan2(warm.velocity.z);
+    let end = rig.run(warm, 2.0, keys, |_, s| {
+        let now = s.velocity.x.atan2(s.velocity.z);
+        turned += crate::physics::wrap_angle(now - heading).abs();
+        heading = now;
+        path += s.ground_speed() * TICK;
+    });
+    let radius = path / turned.max(1e-3);
+    (radius, end.ground_speed().powi(2) / radius / GRAVITY)
+}
+
+fn road(notes: &mut Notes, rig: &Rig, m: &Machine, speed: f32) {
+    let start = rig.start(None);
+    sprint(notes, rig, m, start, 90.0);
+    let mut s = start;
+    let mut time = 0.0;
+    while s.speed < speed && time < 60.0 {
+        s = rig.drive(&s, 1, 0, 0);
+        time += TICK;
+    }
+    notes.check(
+        ("durée de 0 à la vitesse d'essai", "s"),
+        if s.speed < speed { f32::NAN } else { time },
+        (
+            "énergie cinétique ÷ puissance, au mieux",
+            (0.5 * m.mass * speed * speed / m.power.max(1.0)).max(speed / (1.2 * GRAVITY)),
+        ),
+        (0.95, 6.0),
+    );
+    let grip = m
+        .elements
+        .iter()
+        .filter_map(|(_, _, e)| match e {
+            Element::Wheel(w) => Some(w.grip * w.load),
+            _ => None,
+        })
+        .sum::<f32>();
+    let (_, lateral) = corner(rig, s, 3.0, (0, 1, 0));
+    notes.check(
+        ("accélération latérale en virage", "g"),
+        lateral,
+        ("adhérence des pneus", grip),
+        (0.35, 1.05),
+    );
+    let from = s;
+    let mut points = vec![[0.0, s.speed * 3.6]];
+    let mut metres = 0.0;
+    for _ in 0..1200 {
+        s = rig.drive(&s, -1, 0, BUTTON_HANDBRAKE);
+        metres += s.speed.max(0.0) * TICK;
+        points.push([metres, s.speed * 3.6]);
+        if s.speed < 0.3 {
+            break;
+        }
+    }
+    notes.check(
+        ("distance de freinage", "m"),
+        metres,
+        ("v² ÷ 2 µ g", from.speed.powi(2) / (2.0 * grip * GRAVITY)),
+        (0.9, 3.0),
+    );
+    notes.curve("freinage", ("distance (m)", "vitesse (km/h)"), thin(points));
+}
+
+impl Machine {
+    /// Forces des fluides sur la machine tenue immobile dans un courant.
+    fn held(&self, rotation: Quat, at: Vec3, wind: Vec3, flow: Flow) -> (Vec3, Vec3) {
+        let body = Motion {
+            at,
+            rotation,
+            velocity: -wind,
+            spin: Vec3::ZERO,
+        };
+        let loads = self.fluid(&body, flow, &Drive::default(), &[], 1.0);
+        (rotation * loads.force, rotation * loads.moment)
+    }
+
+    /// Hauteur métacentrique (m) d'une coque en boîte : `I/V + (centre de carène − centre
+    /// de gravité)`, à flot.
+    fn metacentric_height(&self) -> Option<f32> {
+        let draft = self.draft()?;
+        let (mut inertia, mut volume, mut centre) = (0.0, 0.0, 0.0);
+        for (at, _, e) in &self.elements {
+            if let Element::Hull(h) = e {
+                let area = h.size.x * h.size.z * h.fullness;
+                inertia += area * (h.size.x.powi(2) / 12.0 + at.x * at.x);
+                volume += area * draft;
+                centre += area * draft * (at.y - 0.5 * h.size.y + 0.5 * draft);
+            }
+        }
+        Some((inertia + centre) / volume)
+    }
+}
+
+fn boat(notes: &mut Notes, rig: &Rig, m: &Machine) {
+    let s = rig.start(None);
+    let bottom = m
+        .elements
+        .iter()
+        .filter_map(|(at, _, e)| match e {
+            Element::Hull(h) => Some(at.y - 0.5 * h.size.y),
+            _ => None,
+        })
+        .fold(f32::MAX, f32::min);
+    let deep = -(s.position.y + (s.rotation() * m.cg).y + bottom);
+    notes.check(
+        ("tirant d'eau", "m"),
+        deep,
+        (
+            "Archimède : volume immergé = masse ÷ 1000",
+            m.draft().unwrap_or(0.0),
+        ),
+        (0.85, 1.15),
+    );
+    // Bassin : couple de rappel à chaque gîte, coque tenue à son tirant d'eau.
+    let flow = Flow {
+        water: Some(0.0),
+        wind: Vec3::ZERO,
+    };
+    let mut righting = Vec::new();
+    let mut small = 0.0;
+    for i in 0..=18 {
+        let angle = (i as f32 * 5.0).to_radians();
+        let turn = Quat::from_euler(EulerRot::YXZ, 0.0, 0.0, angle);
+        // Le poids doit rester porté : on cherche la hauteur qui l'équilibre.
+        let (mut low, mut high) = (-6.0f32, 6.0f32);
+        for _ in 0..24 {
+            let middle = (low + high) * 0.5;
+            let (force, _) = m.held(turn, Vec3::Y * middle, Vec3::ZERO, flow);
+            if force.y > m.mass * GRAVITY {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        let (_, moment) = m.held(turn, Vec3::Y * low, Vec3::ZERO, flow);
+        righting.push([i as f32 * 5.0, -moment.z]);
+        if i == 1 {
+            small = -moment.z;
+        }
+    }
+    let height = m.metacentric_height().unwrap_or(0.0);
+    notes.check(
+        ("couple de redressement à 5° de gîte", "N·m"),
+        small,
+        (
+            "masse × g × hauteur métacentrique × sin 5°",
+            m.mass * GRAVITY * height * 5f32.to_radians().sin(),
+        ),
+        (0.6, 1.4),
+    );
+    notes.curve(
+        "stabilité au bassin",
+        ("gîte (°)", "couple de redressement (N·m)"),
+        righting,
+    );
+    let mut resistance = Vec::new();
+    for i in 0..=20 {
+        let v = m.top_speed() * 1.2 * i as f32 / 20.0;
+        let at = s.position + s.rotation() * m.cg;
+        let (force, _) = m.held(s.rotation(), at, Vec3::Z * v, flow);
+        resistance.push([v * 3.6, force.z]);
+    }
+    notes.curve(
+        "résistance au bassin",
+        ("vitesse (km/h)", "résistance (N)"),
+        resistance,
+    );
+    let end = sprint(notes, rig, m, s, 90.0);
+    let (radius, _) = corner(rig, end, 6.0, (1, 1, 0));
+    let length = m.high.z - m.low.z;
+    notes.check(
+        ("rayon de virage", "m"),
+        radius,
+        ("une à quinze longueurs de coque", length * 5.0),
+        (0.1, 4.0),
+    );
+}
+
+fn dive(notes: &mut Notes, rig: &Rig, m: &Machine) {
+    let s = rig.start(None);
+    let mut depth = Vec::new();
+    let down = rig.run(s, 60.0, (1, 0, BUTTON_THROTTLE_DOWN), |t, s| {
+        depth.push([t, s.position.y]);
+    });
+    let hold = rig.run(down, 8.0, (1, 0, 0), |t, s| {
+        depth.push([60.0 + t, s.position.y])
+    });
+    let kept = rig.run(hold, 20.0, (1, 0, 0), |t, s| {
+        depth.push([68.0 + t, s.position.y])
+    });
+    notes.check(
+        ("profondeur après une minute de plongée", "m"),
+        -down.position.y,
+        ("5 m au moins", 5.0),
+        (1.0, 20.0),
+    );
+    notes.check(
+        ("profondeur tenue pendant 20 s", "m"),
+        -kept.position.y,
+        ("profondeur au départ", -hold.position.y),
+        (0.9, 1.1),
+    );
+    let need = (m.displacement() * WATER_DENSITY - m.mass) / WATER_DENSITY;
+    notes.check(
+        ("eau embarquée entre deux eaux", "m³"),
+        kept.machine.ballast * m.ballast(),
+        ("volume × 1000 − masse", need),
+        (0.7, 1.3),
+    );
+    notes.curve("plongée", ("temps (s)", "hauteur (m)"), thin(depth));
+}
+
+fn plane(notes: &mut Notes, rig: &Rig, m: &Machine) {
+    let flow = Flow {
+        water: None,
+        wind: Vec3::ZERO,
+    };
+    let v = m.stall_speed().unwrap_or(20.0) * 1.4;
+    let (mut lift, mut drag, mut trim) = (Vec::new(), Vec::new(), Vec::new());
+    let mut best = 0.0f32;
+    for i in -10..=25 {
+        let angle = (i as f32).to_radians();
+        let turn = Quat::from_rotation_x(angle);
+        let (force, moment) = m.held(turn, Vec3::ZERO, Vec3::Z * v, flow);
+        best = best.max(force.y);
+        lift.push([i as f32, force.y]);
+        drag.push([i as f32, force.z]);
+        trim.push([i as f32, moment.x]);
+    }
+    notes.check(
+        ("vitesse de décrochage", "km/h"),
+        // La portance suit v² : on en déduit la vitesse où elle vaut juste le poids.
+        3.6 * v * (m.mass * GRAVITY / best.max(1.0)).sqrt(),
+        (
+            "√(2 m g ÷ ρ S Cz max)",
+            m.stall_speed().unwrap_or(0.0) * 3.6,
+        ),
+        (0.75, 1.15),
+    );
+    // Stable : plus il cabre, plus l'empennage le ramène vers le bas.
+    let slope = (trim[16][1] - trim[8][1]) / 8f32.to_radians();
+    notes.check(
+        ("stabilité en tangage", "N·m/rad"),
+        slope,
+        (
+            "négative : le nez revient",
+            -0.5 * AIR_DENSITY * v * v * 4.0,
+        ),
+        (0.02, 60.0),
+    );
+    notes.curve(
+        "portance en soufflerie",
+        ("incidence (°)", "portance (N)"),
+        lift,
+    );
+    notes.curve(
+        "traînée en soufflerie",
+        ("incidence (°)", "traînée (N)"),
+        drag,
+    );
+    notes.curve(
+        "tangage en soufflerie",
+        ("incidence (°)", "moment (N·m)"),
+        trim,
+    );
+
+    let mut s = rig.start(None);
+    let rotate = m.stall_speed().unwrap_or(20.0) * 1.1;
+    let mut metres = 0.0;
+    let mut climb = Vec::new();
+    for _ in 0..1200 {
+        let pull = i8::from(s.speed > rotate);
+        s = rig.drive(&s, pull, 0, BUTTON_THROTTLE_UP);
+        climb.push([-s.position.z, s.position.y]);
+        if !s.has(FLAG_GROUNDED) && metres == 0.0 && s.position.y > m.rest() + 2.0 {
+            metres = -s.position.z;
+        }
+        if s.position.y > 60.0 {
+            break;
+        }
+    }
+    let accel = m
+        .elements
+        .iter()
+        .map(|(_, _, e)| match e {
+            Element::Propeller(p) => p.thrust(p.power, AIR_DENSITY, 0.6 * rotate),
+            Element::Thruster(t) => t.thrust * t.axis.z.abs(),
+            _ => 0.0,
+        })
+        .sum::<f32>()
+        / m.mass;
+    notes.check(
+        ("distance de décollage", "m"),
+        if metres > 0.0 { metres } else { f32::NAN },
+        (
+            "v² ÷ 2 a, a = poussée ÷ masse",
+            rotate * rotate / (2.0 * accel.max(0.1)),
+        ),
+        (0.7, 3.0),
+    );
+    notes.curve("décollage", ("distance (m)", "altitude (m)"), thin(climb));
+    // Lâché en l'air, plein gaz : il garde son altitude et atteint sa vitesse.
+    let up = rig.start(Some(300.0));
+    let up = rig.run(up, 3.0, (0, 0, BUTTON_THROTTLE_UP), |_, _| {});
+    let from = up.position.y;
+    let end = sprint_level(notes, rig, m, up);
+    notes.check(
+        ("altitude tenue pendant 90 s", "m"),
+        end.position.y,
+        ("altitude au départ", from),
+        (0.9, 1.1),
+    );
+    let (_, lateral) = corner(rig, end, 4.0, (0, 1, 0));
+    notes.check(
+        ("accélération en virage", "g"),
+        lateral,
+        ("tan(46°), l'inclinaison demandée", 0.8f32.tan()),
+        (0.6, 1.3),
+    );
+}
+
+fn sprint_level(notes: &mut Notes, rig: &Rig, m: &Machine, s: VehicleState) -> VehicleState {
+    let mut points = Vec::new();
+    let end = rig.run(s, 90.0, (0, 0, 0), |t, s| points.push([t, s.speed * 3.6]));
+    notes.check(
+        ("vitesse maximale en palier", "km/h"),
+        end.speed * 3.6,
+        ("poussée = traînée", m.top_speed() * 3.6),
+        (0.8, 1.15),
+    );
+    notes.curve(
+        "vitesse en palier",
+        ("temps (s)", "vitesse (km/h)"),
+        thin(points),
+    );
+    end
+}
+
+fn hover(notes: &mut Notes, rig: &Rig, m: &Machine) {
+    let flow = Flow {
+        water: None,
+        wind: Vec3::ZERO,
+    };
+    let full = Drive {
+        lift: 1.0,
+        ..Drive::default()
+    };
+    let body = Motion {
+        at: Vec3::ZERO,
+        rotation: Quat::IDENTITY,
+        velocity: Vec3::ZERO,
+        spin: Vec3::ZERO,
+    };
+    let push = m.fluid(&body, flow, &full, &[], 1.0).force.y;
+    notes.check(
+        ("poussée verticale maximale", "N"),
+        push,
+        ("supérieure au poids", m.mass * GRAVITY),
+        (1.05, 20.0),
+    );
+    let mut height = Vec::new();
+    let s = rig.start(None);
+    let up = rig.run(s, 8.0, (0, 0, BUTTON_THROTTLE_UP), |t, s| {
+        height.push([t, s.position.y]);
+    });
+    let calm = rig.run(up, 4.0, (0, 0, 0), |t, s| {
+        height.push([8.0 + t, s.position.y])
+    });
+    let kept = rig.run(calm, 10.0, (0, 0, 0), |t, s| {
+        height.push([12.0 + t, s.position.y])
+    });
+    notes.check(
+        ("altitude tenue pendant 10 s", "m"),
+        kept.position.y,
+        ("altitude au départ", calm.position.y),
+        (0.9, 1.1),
+    );
+    let throttle = kept.throttle * m.hover_thrust();
+    notes.check(
+        ("poussée en vol stationnaire", "N"),
+        throttle,
+        ("égale au poids", m.mass * GRAVITY),
+        (0.85, 1.15),
+    );
+    let mut points = Vec::new();
+    let fast = rig.run(kept, 20.0, (1, 0, 0), |t, s| {
+        points.push([t, s.ground_speed() * 3.6]);
+    });
+    notes.check(
+        ("vitesse après 20 s vers l'avant", "km/h"),
+        fast.ground_speed() * 3.6,
+        ("10 km/h au moins", 10.0),
+        (1.0, 1000.0),
+    );
+    notes.curve(
+        "vol stationnaire",
+        ("temps (s)", "altitude (m)"),
+        thin(height),
+    );
+    notes.curve(
+        "vitesse vers l'avant",
+        ("temps (s)", "vitesse (km/h)"),
+        thin(points),
+    );
+    // Résistance de l'air vue par une soufflerie, de face.
+    let mut drag = Vec::new();
+    for i in 0..=20 {
+        let v = 5.0 * i as f32;
+        let (force, _) = m.held(Quat::IDENTITY, Vec3::ZERO, Vec3::Z * v, flow);
+        drag.push([v * 3.6, force.z]);
+    }
+    notes.curve(
+        "traînée en soufflerie",
+        ("vitesse (km/h)", "traînée (N)"),
+        drag,
+    );
+}

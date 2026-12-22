@@ -150,6 +150,8 @@ pub struct Renderer3d {
     overrides: wgpu::Buffer,
     override_capacity: usize,
     effects: EffectsRenderer,
+    /// Phase 144 : créé au premier panneau d'interface placé dans la scène.
+    panels: Option<crate::three::PanelRenderer>,
     style_target: Option<StyleTarget>,
     upscaler: Upscaler,
     shadow_pipeline: wgpu::RenderPipeline,
@@ -414,6 +416,26 @@ impl Renderer3d {
             self.shadow_cache.clear();
         }
         self.split = (index, count);
+    }
+
+    /// Phase 144 : dessine le contenu d'un panneau placé dans la scène (nouveau si `id` est
+    /// absent). À appeler quand il change ; il est ensuite posé par
+    /// [`super::Frame3d::panels`]. `renderer` : moteur de sprites de la même cible.
+    ///
+    /// # Errors
+    /// [`RenderError::UnknownTexture`] si un sprite référence une texture non chargée.
+    pub fn update_panel(
+        &mut self,
+        gpu: &GpuContext,
+        renderer: &mut crate::SpriteRenderer,
+        id: Option<crate::three::PanelId>,
+        size: (u32, u32),
+        content: (&crate::Camera2d, &[crate::Sprite]),
+    ) -> Result<crate::three::PanelId, RenderError> {
+        let format = self.target_format;
+        self.panels
+            .get_or_insert_with(|| crate::three::PanelRenderer::new(&gpu.device, format))
+            .update(gpu, renderer, id, size, content)
     }
 
     /// Réglages de post-traitement réellement appliqués à la dernière image (après bornage

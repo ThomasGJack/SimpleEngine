@@ -174,6 +174,9 @@ pub fn mass(kind: VehicleKind) -> f32 {
         VehicleKind::Boat => 1200.0,
         VehicleKind::Plane => 900.0,
         VehicleKind::Horse => 500.0,
+        VehicleKind::Helicopter => 1000.0,
+        VehicleKind::Submarine => 24_000.0,
+        VehicleKind::Spaceship => 5000.0,
     }
 }
 
@@ -189,10 +192,12 @@ pub fn default_collider(params: &VehicleParams) -> Collider3d {
         VehicleParams::Boat(p) => (-p.draft, 1.0),
         VehicleParams::Plane(p) => (0.3 - p.gear_height, 1.2),
         VehicleParams::Horse(_) => (0.3, 1.7),
+        VehicleParams::Built(b) => b.body_height(),
     };
     // Le fuselage seul : les ailes d'un avion passent au-dessus des petits objets.
     let width = match params {
         VehicleParams::Plane(_) => 1.4,
+        VehicleParams::Built(b) => b.body_width().max(0.2),
         _ => params.width().max(0.4),
     };
     Collider3d::new(ColliderShape3d::Box {

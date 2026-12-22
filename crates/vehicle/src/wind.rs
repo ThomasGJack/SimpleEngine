@@ -7,6 +7,7 @@
 use glam::Vec3;
 
 use crate::ground::Ground;
+use crate::machine::Core;
 use crate::params::VehicleParams;
 use crate::physics::heading;
 use crate::state::{FLAG_GROUNDED, VehicleState};
@@ -36,6 +37,11 @@ fn exposure(params: &VehicleParams) -> (f32, f32) {
             let arcade = p.arcade.clamp(0.0, 1.0);
             (front * arcade, side * arcade)
         }
+        VehicleParams::Built(b) => match &b.core {
+            Core::Car(p) => exposure(&VehicleParams::RealCar(**p)),
+            // Chaque pièce sent déjà le vent.
+            Core::Machine(_) => (0.0, 0.0),
+        },
         // Avec son conducteur.
         VehicleParams::Moto(p) => per(0.6 * p.width, 1.0 * 0.75 * p.length, 280.0),
         // Franc-bord d'un mètre ; la masse est celle de l'eau déplacée.
