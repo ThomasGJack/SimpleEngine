@@ -121,6 +121,10 @@ end
 
 Les personnages guidés par la navigation ouvrent déjà seuls les portes battantes par la poignée.
 
+### Tomber et se relever
+
+`anim.push(id, { x = 0, z = -3 })` pousse un personnage : il se rattrape si la poussée est faible, sinon il tombe, bute sur les marches et les meubles, puis se relève seul. `anim.ragdoll_state(id)` dit où il en est. Par MCP, `ragdoll_push` fait la même chose et `ragdoll_settings` règle le tonus, le temps au sol et la masse (`mass`, en kg).
+
 ### Un garde qui voit et qui entend
 
 Le composant **`Senses`** donne la vue, l'ouïe et une mémoire à un personnage. Un mur cache ce qui est derrière et étouffe les sons ; une porte ouverte les laisse passer. Quand il perd quelqu'un, le garde se souvient du dernier endroit, y va, fouille autour, puis abandonne.
@@ -143,6 +147,25 @@ end
 Les pas, les chocs, les coups de feu et les sons joués par `audio.play` sur le bus des effets s'entendent sans rien écrire. Le composant `NoiseMaker` règle le bruit d'un personnage (`steps`, en décibels à un mètre) et `SeeThrough` laisse voir à travers une vitre. `senses.noise` fait un bruit sans jouer de son.
 
 Un PNJ des ressources officielles n'a pas besoin de script : le cerveau `sentinelle` fait sa ronde, enquête, poursuit, cherche et rentre à son poste.
+
+### Une ville qui vit et se souvient
+
+`lives.town` crée des maisons, des commerces et des familles. Chaque habitant a un logement, un travail, des proches et des besoins ; il se souvient et raconte.
+
+```lua
+function on_start()
+    lives.town({ residents = 60, name = "Valbrume" })
+end
+
+-- Le joueur vole un marchand : ceux qui le voient s'en souviendront.
+function voler(joueur, marchand)
+    lives.report({ kind = "theft", who = joueur, victim = marchand, what = "un collier" })
+end
+```
+
+Le lendemain, `lives.who_knows` dit qui est au courant, `lives.reputation` ce que la ville pense du joueur, et le marchand en parle de lui-même dans ses dialogues. `lives.alert({ kind = "fire", place = maison, hours = 2 })` met le feu : les habitants fuient, puis se relogent. Un coup porté à un habitant est signalé tout seul.
+
+Pour jouer un habitant avec ton propre cerveau, donne son nom à `lives.settle({ entity = pnj, brain = "mon_cerveau" })` : il reçoit les variables `night`, `evening`, `rain`, `danger`, `grief`, `work_time`, `homeless`, `hunger`, `energy`, `social`, `fun`, et les lieux `@house`, `@work`, `@friend`, `@leisure`, `@safe`, `@shelter`.
 
 ### Attendre, et parler aux autres scripts
 
@@ -175,6 +198,7 @@ La [référence de l'API](API-Luau) liste chaque fonction avec ses types, une ex
 | `camera` | Placer la caméra, lui faire suivre un personnage, zoomer |
 | `ui` | Ouvrir et fermer un écran, lire et changer ses valeurs |
 | `nav` | Envoyer un personnage quelque part en évitant les obstacles |
+| `lives` | Créer une ville vivante, signaler ce qui se passe, lire une vie et ses souvenirs |
 | `senses` | Donner la vue et l'ouïe à un personnage, savoir ce qu'il perçoit, faire du bruit |
 | `net` | Échanger des messages entre le serveur et les joueurs |
 | `input` | Actions de `input.toml` (clavier, souris, manette) de chaque joueur, visée, contextes, touches modifiables, vibrations |

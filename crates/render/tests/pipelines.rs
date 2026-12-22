@@ -1,0 +1,185 @@
+//! Validation phase 120 : aucun shader n'est compilé en pleine partie. Une caméra avance dans
+//! une scène où tout ce que le moteur sait dessiner apparaît tour à tour pour la première fois
+//! (verre, lampes, contours, ciel, herbe, eau, particules, décals, styles, qualité automatique) :
+//! le profil ne doit compter aucune création de pipeline après la première image.
+//!
+//! Rendu GPU réel (matériel ou logiciel). Sans GPU : ignoré, sauf si `SE_REQUIRE_GPU=1`.
+
+#![allow(clippy::unwrap_used)]
+
+use glam::{Mat4, Vec2, Vec3};
+use se_render::{
+    Camera3d, DecalInstance, DecalKind, Frame3d, GrassPatch, MaterialOverride, ModelData,
+    ModelInstance, OffscreenRenderer, ParticleParams, ParticleSystem, PointLight, PostSettings,
+    Quality, Sky, StyleMode, StyleSettings, WaterSurface,
+};
+
+fn renderer() -> Option<OffscreenRenderer> {
+    match OffscreenRenderer::new(160, 90) {
+        Ok(r) => Some(r),
+        Err(e) if std::env::var("SE_REQUIRE_GPU").as_deref() != Ok("1") => {
+            eprintln!("test GPU ignoré : {e}");
+            None
+        }
+        Err(e) => panic!("GPU requis (SE_REQUIRE_GPU=1) : {e}"),
+    }
+}
+
+/// Dessine deux images de chaque situation et renvoie celles où un pipeline a été créé.
+fn walk(r: &mut OffscreenRenderer, quality: Quality) -> Vec<String> {
+    let cube = r
+        .load_model(&ModelData::cube(1.0, [0.8, 0.7, 0.6, 1.0]))
+        .unwrap();
+    let ground = r
+        .load_model(&ModelData::plane(60.0, [0.3, 0.3, 0.3, 1.0]))
+        .unwrap();
+    let camera = Camera3d::look_at(Vec3::new(0.0, 2.0, 8.0), Vec3::ZERO);
+    let object = |material: Option<MaterialOverride>| ModelInstance {
+        material,
+        ..ModelInstance::new(cube, Mat4::from_translation(Vec3::Y * 0.5))
+    };
+    let plain = [ModelInstance::new(ground, Mat4::IDENTITY), object(None)];
+    let glass = [
+        plain[0],
+        object(Some(MaterialOverride {
+            base_color: [0.6, 0.8, 1.0, 0.3],
+            ..MaterialOverride::default()
+        })),
+    ];
+    let outlined = [
+        plain[0],
+        object(Some(MaterialOverride {
+            outline: 0.02,
+            toon: true,
+            ..MaterialOverride::default()
+        })),
+    ];
+    let lights = [PointLight {
+        position: Vec3::new(1.0, 2.0, 1.0),
+        shadows: true,
+        ..PointLight::default()
+    }];
+    let grass = [GrassPatch {
+        center: Vec3::ZERO,
+        area: Vec2::splat(20.0),
+        density: 4.0,
+        height: 0.4,
+        radius: 20.0,
+        color: Vec3::new(0.2, 0.5, 0.1),
+    }];
+    let water = [WaterSurface {
+        center: Vec3::new(0.0, 0.1, 0.0),
+        size: Vec2::splat(10.0),
+        river: false,
+        wave_height: 0.1,
+        flow: Vec2::ZERO,
+        color: Vec3::new(0.1, 0.3, 0.4),
+    }];
+    let particles = [ParticleSystem {
+        key: 1,
+        transform: Mat4::IDENTITY,
+        params: ParticleParams::default(),
+    }];
+    let decals = [DecalInstance {
+        transform: Mat4::from_translation(Vec3::Y * 0.1),
+        color: [0.8, 0.1, 0.1, 1.0],
+        shape: DecalKind::Splat,
+        seed: 3,
+    }];
+    let base = Frame3d {
+        continuous: true,
+        post: PostSettings::preset(quality),
+        ..Frame3d::new(camera, &plain)
+    };
+    let styled = |mode| Frame3d {
+        style: StyleSettings {
+            mode,
+            ..StyleSettings::default()
+        },
+        ..base.clone()
+    };
+    let mut cheap = base.clone();
+    cheap.post.msaa = 1;
+    cheap.post.render_scale = 0.7;
+    let scenes: Vec<(&str, Frame3d<'_>)> = vec![
+        ("départ", base.clone()),
+        (
+            "verre",
+            Frame3d {
+                instances: &glass,
+                ..base.clone()
+            },
+        ),
+        (
+            "contours",
+            Frame3d {
+                instances: &outlined,
+                ..base.clone()
+            },
+        ),
+        (
+            "lampe à ombre",
+            Frame3d {
+                point_lights: &lights,
+                ..base.clone()
+            },
+        ),
+        (
+            "ciel, herbe et eau",
+            Frame3d {
+                sky: Some(Sky {
+                    precipitation: 0.5,
+                    ..Sky::default()
+                }),
+                grass: &grass,
+                water: &water,
+                ..base.clone()
+            },
+        ),
+        (
+            "particules",
+            Frame3d {
+                particles: &particles,
+                ..base.clone()
+            },
+        ),
+        (
+            "décals",
+            Frame3d {
+                decals: &decals,
+                ..base.clone()
+            },
+        ),
+        ("dessin animé", styled(StyleMode::Toon)),
+        ("rétro", styled(StyleMode::Ps1)),
+        ("peinture", styled(StyleMode::Painted)),
+        ("qualité baissée", cheap),
+        ("retour au départ", base.clone()),
+    ];
+    let mut late = Vec::new();
+    for (name, frame) in &scenes {
+        for image in 0..2 {
+            r.draw_3d(frame).unwrap();
+            r.gpu().wait_idle().unwrap();
+            let p = r.renderer_3d().unwrap().profile();
+            if p.pipelines_created > 0 && !(*name == "départ" && image == 0) {
+                late.push(format!(
+                    "{name}, image {image} : {} pipelines, {:.1} ms",
+                    p.pipelines_created, p.pipelines_ms
+                ));
+            }
+        }
+    }
+    let p = r.renderer_3d().unwrap().profile();
+    assert_eq!(p.pipeline_stutters as usize, late.len(), "{late:?}");
+    late
+}
+
+#[test]
+fn no_pipeline_is_created_during_the_game() {
+    for quality in [Quality::Medium, Quality::High] {
+        let Some(mut r) = renderer() else { return };
+        let late = walk(&mut r, quality);
+        assert!(late.is_empty(), "{quality:?} : {late:#?}");
+    }
+}

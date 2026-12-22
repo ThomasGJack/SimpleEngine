@@ -1,0 +1,554 @@
+//! Moteur de rendu 3D : modèles sur le GPU, passe d'ombre, passe PBR en HDR, post-traitement.
+
+mod bindings;
+mod draw;
+mod frame;
+mod hlod_pass;
+mod instances;
+mod lights;
+mod materials;
+mod model;
+mod occlusion_pass;
+mod parallel;
+mod passes;
+mod rays;
+mod reference_pass;
+mod setup;
+mod streaming;
+mod views;
+
+use std::collections::{BTreeMap, HashMap};
+use std::num::NonZeroU64;
+use std::sync::Arc;
+
+use glam::{Mat3, Mat4, Vec3};
+use wgpu::util::DeviceExt;
+
+use crate::three::budget::{BudgetController, apply_level, far_update_period};
+use crate::three::crowd_gpu::CrowdRenderer;
+use crate::three::cull::{CullGrid, Frustum, SizeTest, Sphere, ViewCounts};
+use crate::three::effects::{DecalInstance, EffectsRenderer, ParticleSystem, StyleSettings};
+use crate::three::hlod::{self, HlodCache, HlodSource, PendingGrid};
+use crate::three::lighting::{
+    self, CascadeAnchors, MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS,
+    PointLight, ProbeGrid, ReflectionProbe,
+};
+use crate::three::lights_gpu::{
+    DepthArray, ENV_VIEW_BASE, EnvCube, GI_CAPTURE_SIZE, GI_CHUNK, GiCapture, LightsUniform,
+    MAIN_VIEW, OCCLUDER_SLOT, PointLightRaw, SH_FORMAT, SHADOW_SLOTS, SLOT_STRIDE, VIEW_SLOTS,
+    fullscreen_pipeline, gi_view_slot, point_shadow_slot, slot_buffer, write_slots,
+};
+use crate::three::lueur::{
+    self, LueurBindings, LueurLayout, LueurLight, LueurRenderer, LueurStats,
+};
+use crate::three::material::{
+    MaterialOverride, OverrideGpu, ShaderId, ShadingModel, SurfacePattern,
+};
+use crate::three::myriade::{self, ClusterLight, MyriadeGpu, MyriadeParams, MyriadeStats};
+use crate::three::simplify::{LodBuild, build_lods};
+
+use crate::error::format_ids;
+use crate::three::maille::{MailleModelId, MailleRenderer, MailleView};
+use crate::three::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
+use crate::three::nature::{FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface};
+use crate::three::occlusion::{
+    self, ArgEntry, Candidate, INSTANCE_BYTES, Occlusion, OcclusionCounts, OcclusionInput,
+};
+use crate::three::post::{
+    AntiAliasing, HDR_FORMAT, NORMAL_FORMAT, PostFrame, PostProcessor, PostSettings, Quality,
+    ShadowFilter, TargetLayout, ViewHistory, taa_jitter,
+};
+use crate::three::profile::{
+    CpuTimer, EARLY_SUBMIT_STAGE, GpuTimer, PassTime, RenderProfile, SUBMIT_STAGE,
+};
+use crate::three::raytrace::{
+    GBuffer, HybridOutput, HybridRequest, HybridTracer, NO_SOURCE, PathRequest, RayTracer,
+    RayTracingStats, RtFrame, TraceInstance,
+};
+use crate::three::reference::{
+    Background, MeshSurface, ReferenceStats, ReferenceTracer, SceneInstance, SceneLight, SceneMesh,
+};
+use crate::three::residency::{
+    ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner, StreamingStats, image_pyramid,
+};
+use crate::three::shadow_cache::{
+    CachePolicy, ShadowCache, ShadowDecision, ShadowKind, ShadowRequest, Signature,
+};
+use crate::three::upscale::{UpscaleMode, Upscaler, Upscaling};
+use crate::three::{
+    Camera3d, CrowdAgent, CrowdModelId, DirectionalLight, ModelData, Skeleton, SkinVertex, Vertex3d,
+};
+use crate::{GpuContext, ImageData, RenderError};
+
+use bindings::*;
+pub use frame::*;
+use lights::*;
+pub(crate) use materials::pbr_source;
+use materials::*;
+pub use model::MAX_MORPH_TARGETS;
+pub(crate) use model::upload_rgba_format;
+use model::*;
+pub(crate) use parallel::BackgroundJob;
+use parallel::*;
+use passes::*;
+use rays::*;
+pub(crate) use reference_pass::reference_batch;
+use views::*;
+
+/// Format du tampon de profondeur (caméra et carte d'ombre).
+pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// Côté par défaut d'une cascade d'ombre du soleil, en pixels (réglable par
+/// `PostSettings::shadows.resolution`).
+pub const SHADOW_MAP_SIZE: u32 = 2048;
+
+/// Phase 97 : avec la soumission anticipée, l'écart entre le lot de Lueur et le lot
+/// principal est du temps où le GPU attend le CPU, pas du travail : il ne compte pas dans
+/// le temps GPU de l'image (il reste visible dans les passes).
+fn busy_gpu_ms(passes: &[PassTime], total: f32) -> f32 {
+    let idle: f32 = passes
+        .iter()
+        .filter(|p| p.name == EARLY_WAIT_PASS)
+        .map(|p| p.ms)
+        .sum();
+    (total - idle).max(0.0)
+}
+
+/// Nom de la marque qui suit le lot soumis en avance (attente du CPU).
+const EARLY_WAIT_PASS: &str = "attente du CPU (Lueur soumis en avance)";
+
+/// Rendu 3D : PBR étendu (phase 23), une lumière directionnelle avec ombre, pipeline HDR
+/// et post-traitement (phase 19).
+pub struct Renderer3d {
+    base_module: wgpu::ShaderModule,
+    /// Pipelines PBR du moteur par nombre d'échantillons MSAA.
+    base: Vec<(u32, PbrSet)>,
+    /// Coques de contour (statique, avec squelette) par nombre d'échantillons MSAA.
+    outlines: Vec<(u32, [wgpu::RenderPipeline; 2])>,
+    post: PostProcessor,
+    detected: Quality,
+    pbr_layout: wgpu::PipelineLayout,
+    target_format: wgpu::TextureFormat,
+    custom: HashMap<ShaderId, CustomShader>,
+    overrides: wgpu::Buffer,
+    override_capacity: usize,
+    effects: EffectsRenderer,
+    style_target: Option<StyleTarget>,
+    upscaler: Upscaler,
+    shadow_pipeline: wgpu::RenderPipeline,
+    skinned_shadow_pipeline: wgpu::RenderPipeline,
+    pbr_morph_layout: wgpu::PipelineLayout,
+    /// Phase 75 : scène + matériau + groupe 2 de Vitrail (pipelines transparents).
+    pbr_glass_layout: wgpu::PipelineLayout,
+    /// Phase 75 : transparence sans tri.
+    vitrail: crate::three::vitrail::Vitrail,
+    morph_layout: wgpu::BindGroupLayout,
+    morph_weights: wgpu::Buffer,
+    morph_weight_capacity: usize,
+    scene_layout: wgpu::BindGroupLayout,
+    shadow_layout: wgpu::BindGroupLayout,
+    shadow_sampler: wgpu::Sampler,
+    joints: wgpu::Buffer,
+    joint_capacity: usize,
+    material_layout: wgpu::BindGroupLayout,
+    /// Vues des passes (caméra principale, faces des sondes) : un [`SceneUniform`] par
+    /// emplacement, à décalage dynamique.
+    view_buffer: wgpu::Buffer,
+    lights_buffer: wgpu::Buffer,
+    /// Matrices des passes d'ombre (cascades, faces des lumières ponctuelles).
+    shadow_buffer: wgpu::Buffer,
+    groups: Groups,
+    groups_dirty: bool,
+    sun_shadows: DepthArray,
+    /// Cascades du soleil dans `sun_shadows`. Avec les ombres par rayons, autant de couches
+    /// suivent : les objets animés seuls, que les rayons ne voient pas.
+    sun_cascades: u32,
+    point_shadows: DepthArray,
+    sh_view: wgpu::TextureView,
+    _sh_texture: wgpu::Texture,
+    env: Option<EnvCube>,
+    dummy_cube: wgpu::TextureView,
+    _dummy_cube_texture: wgpu::Texture,
+    env_sampler: wgpu::Sampler,
+    /// Pipelines PBR des captures de sondes (statique, avec squelette) : une seule cible
+    /// HDR, sans MSAA.
+    capture_pipelines: [wgpu::RenderPipeline; 2],
+    gi_capture: Option<GiCapture>,
+    gi_project: wgpu::RenderPipeline,
+    gi_project_layout: wgpu::BindGroupLayout,
+    gi_params: wgpu::Buffer,
+    env_mip: wgpu::RenderPipeline,
+    env_mip_layout: wgpu::BindGroupLayout,
+    gi_grid: Option<ProbeGrid>,
+    gi_cursor: u32,
+    env_position: Option<Vec3>,
+    env_cursor: usize,
+    sampler: wgpu::Sampler,
+    white: wgpu::TextureView,
+    _white_texture: wgpu::Texture,
+    instances: wgpu::Buffer,
+    instance_capacity: usize,
+    models: Vec<GpuModel>,
+    /// Chemin foule (phase 33), créé au premier modèle de foule.
+    crowd: Option<CrowdRenderer>,
+    /// Phase 24 : ray tracing matériel (GPU compatibles seulement).
+    rt: Option<RtState>,
+    /// Ombres RT dans la dernière image.
+    rt_used: bool,
+    /// Phase 104 : état du ray tracing après la dernière image.
+    rt_stats: RayTracingStats,
+    /// Phase 149 : garder l'accumulation de la référence d'un dessin au suivant.
+    reference_hold: bool,
+    /// Phase 149 : pourquoi la dernière image n'a pas pu être path tracée.
+    reference_error: Option<String>,
+    /// Phase 97 : Lueur est parti au GPU dans un lot à part dans la dernière image.
+    early_submitted: bool,
+    massive: MassiveRenderer,
+    /// Phase 105 : un modèle vient d'être chargé, les rangs sont à refaire.
+    ranks_dirty: bool,
+    /// Phase 92 : carrés lointains fusionnés (HLOD) et leurs modèles.
+    hlod: HlodCache,
+    /// Phase 105 : tampons du tri des instances, gardés d'une image à l'autre.
+    instance_scratch: InstanceScratch,
+    /// Phase 92 : carrés fusionnés dessinés et objets qu'ils remplacent (dernière image).
+    hlod_stats: (u32, u32),
+    /// Phase 92 : données HLOD par instance, mémoire gardée d'une image à l'autre.
+    hlod_scratch: Vec<Option<HlodInfo>>,
+    /// Phase 72 : géométrie virtualisée.
+    maille: MailleRenderer,
+    /// Phase 73 : doubles des modèles Maille (champ de Lueur, géométrie du ray tracing).
+    maille_proxies: BTreeMap<u32, MailleRays>,
+    nature: NatureRenderer,
+    /// Phase 70 : éclairage global dynamique.
+    lueur: LueurRenderer,
+    /// Phase 71 : tampons de Myriade et état de la dernière image.
+    myriade: MyriadeGpu,
+    myriade_stats: MyriadeStats,
+    /// Phase 91 : horodatages GPU entre les passes.
+    timer: GpuTimer,
+    /// Phase 91 : profil de la dernière image.
+    profile: RenderProfile,
+    /// Phase 91 : grille de tri des instances (réutilisée d'une image à l'autre).
+    cull_grid: CullGrid,
+    /// Phase 91 : avertissement « tampon d'instances plein » déjà affiché.
+    warned_instances: bool,
+    /// Phase 95 : cartes d'ombre gardées d'une image à l'autre.
+    shadow_cache: ShadowCache,
+    /// Phase 95 : centres des cascades lointaines stabilisées.
+    cascade_anchors: CascadeAnchors,
+    /// Phase 95 : lumière (position, portée) de chaque emplacement d'ombre ponctuelle à
+    /// l'image précédente (une lumière garde son emplacement, donc son cache).
+    point_slots: [Option<(Vec3, f32)>; MAX_SHADOWED_POINT_LIGHTS],
+    /// Phase 93 : occlusion Hi-Z et dessin indirect (GPU avec calcul et dessin indirect).
+    occlusion: Option<Occlusion>,
+    /// Phase 93 : pré-passe de profondeur des occulteurs (sans biais), par nombre
+    /// d'échantillons MSAA.
+    occluder_pipelines: Vec<(u32, wgpu::RenderPipeline)>,
+    shadow_shader: wgpu::ShaderModule,
+    shadow_pipeline_layout: wgpu::PipelineLayout,
+    /// Phase 120 : MSAA pour lequel tous les pipelines sont prêts.
+    prepared_msaa: Option<u32>,
+    /// Phase 120 : image de chargement (première image, capture) : compiler y est normal.
+    loading_frame: bool,
+    /// Phase 120 : images continues figées par une création de pipeline.
+    pipeline_stutters: u32,
+    /// Phase 93 : images continues restantes sans occlusion (elle ne cachait presque rien).
+    occlusion_pause: u32,
+    /// Phase 94 : mémoire vidéo des modèles sous budget.
+    residency: ResidencyPlanner,
+    /// Phase 94 : copie en mémoire vive de chaque modèle (pour le renvoyer au GPU après
+    /// un déchargement) ; `None` = modèle chargé sans streaming (jamais déchargé).
+    sources: Vec<Option<ModelSource>>,
+    /// Phase 94 : streaming actif à la dernière image (garde les copies des modèles
+    /// chargés ensuite).
+    streaming_on: bool,
+    /// Phase 94 : horloge des images (somme des `dt`), en secondes.
+    clock: f64,
+    /// Phase 94 : budget de mémoire vidéo des modèles de la dernière image, en octets
+    /// (sert aux modèles chargés avant l'image suivante).
+    stream_budget: u64,
+    /// Phase 94 : qualité automatique selon le budget de temps.
+    budget: BudgetController,
+    /// Phase 131 : vue d'écran partagé en cours et nombre de vues de l'image.
+    split: (usize, usize),
+    /// Phase 131 : historique des vues qui ne sont pas en cours (vide sans écran partagé).
+    view_histories: Vec<ViewHistory>,
+}
+
+impl Renderer3d {
+    /// Phase 71 : état de Myriade après la dernière image (lumières, grappes, ombres).
+    #[must_use]
+    pub fn myriade_stats(&self) -> &MyriadeStats {
+        &self.myriade_stats
+    }
+
+    /// Phase 70 : état de Lueur après la dernière image (mode de traçage, volumes, sondes).
+    #[must_use]
+    pub fn lueur_stats(&self) -> &LueurStats {
+        self.lueur.stats()
+    }
+
+    /// Phase 70 : champ de distance calculé au chargement d'un modèle (`None` : modèle
+    /// animé ou sans triangle).
+    #[must_use]
+    pub fn lueur_field(&self, id: ModelId) -> Option<&crate::three::lueur::MeshField> {
+        self.lueur.field(id.0)
+    }
+
+    /// Phase 70, diagnostic : rayons de la sonde la plus proche de `p` (cascade 0).
+    #[doc(hidden)]
+    pub fn lueur_debug_rays(&self, gpu: &GpuContext, p: Vec3) -> Vec<[f32; 4]> {
+        self.lueur.debug_rays(gpu, p)
+    }
+
+    /// Phase 70 : RT matériel utilisable par Lueur sur ce GPU.
+    #[must_use]
+    pub fn lueur_hardware_available(&self) -> bool {
+        self.lueur.hardware_available()
+    }
+
+    /// Niveau de qualité conseillé pour le GPU courant (détection automatique).
+    #[must_use]
+    pub fn detected_quality(&self) -> Quality {
+        self.detected
+    }
+
+    /// Phase 131 : choisit la vue d'écran partagé que le prochain [`Self::draw`] dessine.
+    /// Chaque vue garde son historique (TAA, exposition, flou de mouvement). `count` = 1 :
+    /// plein écran, les historiques des autres vues sont libérés.
+    ///
+    /// À plus d'une vue, ce qui suit une seule caméra est remplacé : Lueur laisse la place aux
+    /// sondes de lumière de la scène (communes à tous), et les cartes d'ombre du soleil sont
+    /// redessinées pour chaque vue. Soumettre chaque vue à part : les tampons sont partagés.
+    pub fn select_view(&mut self, index: usize, count: usize) {
+        let count = count.max(1);
+        let index = index.min(count - 1);
+        let (current, before) = self.split;
+        if current != index {
+            let len = count.max(before).max(current + 1);
+            self.view_histories.resize_with(len, ViewHistory::default);
+            self.post.swap_history(&mut self.view_histories[current]);
+            self.post.swap_history(&mut self.view_histories[index]);
+        }
+        if count == 1 {
+            self.view_histories.clear();
+        } else {
+            self.view_histories.truncate(count);
+        }
+        if before != count || current != index {
+            // Pyramide de profondeur, cartes d'ombre : elles suivaient l'autre caméra.
+            self.maille.invalidate_hzb();
+            self.shadow_cache.clear();
+        }
+        self.split = (index, count);
+    }
+
+    /// Réglages de post-traitement réellement appliqués à la dernière image (après bornage
+    /// et ajustement du MSAA aux capacités du GPU).
+    #[must_use]
+    pub fn last_post_settings(&self) -> &PostSettings {
+        &self.post.last_settings
+    }
+
+    /// Chemin de la LUT d'étalonnage chargée.
+    #[must_use]
+    pub fn lut_key(&self) -> Option<&str> {
+        self.post.lut_key()
+    }
+
+    /// Charge la LUT d'étalonnage `image` (bande de N tuiles N×N), identifiée par `key`
+    /// (son chemin) ; `None` la retire.
+    ///
+    /// # Errors
+    /// [`RenderError::InvalidLut`] si l'image n'a pas la forme attendue.
+    pub fn set_lut(
+        &mut self,
+        gpu: &GpuContext,
+        key: Option<&str>,
+        image: Option<&ImageData>,
+    ) -> Result<(), RenderError> {
+        self.post.set_lut(gpu, key, image)
+    }
+
+    /// Charge un personnage de foule (phase 33) : `lods[0]` complet (équipements fusionnés
+    /// par [`ModelData::merge_parts`]), puis jusqu'à 2 niveaux simplifiés (générés s'ils
+    /// manquent). Les instances se passent dans [`Frame3d::crowd`].
+    ///
+    /// # Errors
+    /// Voir [`CrowdRenderer::load_model`] (squelette absent ou différent entre niveaux…).
+    pub fn load_crowd_model(
+        &mut self,
+        gpu: &GpuContext,
+        name: &str,
+        lods: &[ModelData],
+    ) -> Result<CrowdModelId, RenderError> {
+        let crowd = self.crowd.get_or_insert_with(|| {
+            CrowdRenderer::new(gpu, &self.scene_layout, &self.shadow_layout)
+        });
+        crowd.load_model(gpu, name, lods)
+    }
+
+    /// Chemin foule (réglages, statistiques), s'il a été créé.
+    #[must_use]
+    pub fn crowd(&self) -> Option<&CrowdRenderer> {
+        self.crowd.as_ref()
+    }
+
+    /// Chemin foule modifiable (réglages), s'il a été créé.
+    pub fn crowd_mut(&mut self) -> Option<&mut CrowdRenderer> {
+        self.crowd.as_mut()
+    }
+
+    /// Géométrie massive (phase 21) : champs d'occurrences dessinés à chaque image.
+    #[must_use]
+    pub fn massive(&self) -> &MassiveRenderer {
+        &self.massive
+    }
+
+    /// Géométrie massive, modifiable (retirer un champ…).
+    pub fn massive_mut(&mut self) -> &mut MassiveRenderer {
+        &mut self.massive
+    }
+
+    /// Phase 72 : géométrie virtualisée (modèles découpés en clusters, LOD continu).
+    #[must_use]
+    pub fn maille(&self) -> &MailleRenderer {
+        &self.maille
+    }
+
+    /// Géométrie virtualisée, modifiable (ajouter un modèle, changer ses occurrences…).
+    pub fn maille_mut(&mut self) -> &mut MailleRenderer {
+        &mut self.maille
+    }
+
+    /// Ajoute un champ d'occurrences massif (forêt, rochers…), dessiné à chaque image.
+    ///
+    /// # Errors
+    /// [`RenderError::Model`] si le modèle est vide.
+    pub fn add_field(
+        &mut self,
+        gpu: &GpuContext,
+        model: &ModelData,
+        instances: Vec<ScatterInstance>,
+        settings: FieldSettings,
+    ) -> Result<FieldId, RenderError> {
+        self.massive.add_field(gpu, model, instances, settings)
+    }
+
+    /// Phase 105 : une image isolée (capture) ne garde rien des images précédentes. Deux
+    /// captures de la même scène sont identiques, quoi qu'on ait rendu entre les deux.
+    fn forget_history(&mut self) {
+        // Le bruit (ombres douces, Myriade, gigue, rayons) dépend du numéro d'image.
+        self.post.reset_frame_index();
+        self.lueur.forget();
+        self.maille.invalidate_hzb();
+        self.shadow_cache.clear();
+        self.cascade_anchors = CascadeAnchors::default();
+        self.point_slots = [None; MAX_SHADOWED_POINT_LIGHTS];
+        self.gi_grid = None;
+        self.env_position = None;
+        if let Some(rt) = self.rt.as_mut() {
+            rt.hybrid.forget();
+        }
+        if let Some(crowd) = self.crowd.as_mut() {
+            crowd.forget_levels();
+        }
+    }
+
+    /// Finit `encoder` (celui qui a reçu [`Self::draw`]) et le remet au GPU, en comptant ce
+    /// temps dans le profil de l'image : wgpu y vérifie toutes les ressources utilisées, ce
+    /// qui peut coûter plus que l'enregistrement lui-même.
+    pub fn submit(&mut self, gpu: &GpuContext, encoder: wgpu::CommandEncoder) {
+        let start = crate::clock::Instant::now();
+        gpu.queue.submit(std::iter::once(encoder.finish()));
+        let ms = start.elapsed().as_secs_f32() * 1000.0;
+        self.profile.submit_ms += ms;
+        self.profile.cpu_ms += ms;
+        self.profile.cpu_stages.push(PassTime {
+            name: SUBMIT_STAGE.to_owned(),
+            ms,
+        });
+    }
+
+    /// Profil de la dernière image : temps CPU, temps GPU par passe (deux images de
+    /// retard, s'il y a des horodatages), objets dessinés et écartés par vue.
+    #[must_use]
+    pub fn profile(&self) -> &RenderProfile {
+        &self.profile
+    }
+
+    /// Attend les temps GPU de la dernière image soumise (bancs d'essai) et les range
+    /// dans [`Self::profile`].
+    pub fn collect_profile(&mut self, gpu: &GpuContext) -> &RenderProfile {
+        self.timer.collect_blocking(&gpu.device);
+        if let Some(occlusion) = self.occlusion.as_mut() {
+            occlusion.wait(&gpu.device);
+        }
+        self.fill_occlusion_profile();
+        self.profile.gpu_timing = self.timer.available();
+        self.profile.passes.clone_from(&self.timer.last);
+        self.profile.gpu_ms = busy_gpu_ms(&self.timer.last, self.timer.last_total);
+        &self.profile
+    }
+
+    /// État de Vitrail (transparence sans tri, phase 75) à la dernière image avec des
+    /// objets transparents.
+    #[must_use]
+    pub fn vitrail_stats(&self) -> crate::three::VitrailStats {
+        self.vitrail.stats()
+    }
+
+    /// Nombre d'émetteurs de particules gardés sur le GPU.
+    #[must_use]
+    pub fn particle_emitter_count(&self) -> usize {
+        self.effects.emitter_count()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gpu_layouts_have_expected_sizes() {
+        assert_eq!(std::mem::size_of::<Vertex3d>(), 32);
+        assert_eq!(std::mem::size_of::<InstanceRaw>(), 144);
+        assert_eq!(std::mem::size_of::<SkinVertex>(), 32);
+        assert_eq!(std::mem::size_of::<SceneUniform>(), 208);
+        assert_eq!(std::mem::size_of::<MaterialUniform>(), 48);
+        // Un emplacement de vue (décalage dynamique) par passe.
+        assert_eq!(std::mem::size_of::<SceneUniform>(), 208);
+        assert!(std::mem::size_of::<SceneUniform>() as u64 <= SLOT_STRIDE);
+        assert_eq!(std::mem::size_of::<MorphInfo>(), 272);
+    }
+
+    #[test]
+    fn shadowed_lights_keep_their_slot_and_nearest_win() {
+        let light = |x: f32| PointLight {
+            position: Vec3::new(x, 2.0, 0.0),
+            range: 5.0,
+            ..PointLight::default()
+        };
+        let camera = Camera3d::look_at(Vec3::new(0.0, 5.0, 60.0), Vec3::ZERO);
+        let frustum = Frustum::from_view_proj(camera.projection(1.0) * camera.view());
+        let mut slots = [None; MAX_SHADOWED_POINT_LIGHTS];
+        let all: Vec<PointLight> = [-25.0, -10.0, 0.0, 10.0, 20.0].map(light).to_vec();
+        let refs: Vec<(usize, &PointLight)> = all.iter().enumerate().collect();
+        let first = select_shadowed_lights(&refs, (camera.position, &frustum), 4, &mut slots);
+        assert_eq!(first.len(), 4);
+        // La plus proche (x = 0) a l'importance maximale ; la plus lointaine (x = −25)
+        // est laissée sans ombre.
+        assert!(first.iter().any(|&(i, p)| i == 2 && (p - 1.0).abs() < 1e-6));
+        assert!(!first.iter().any(|&(i, _)| i == 0));
+        // Liste réordonnée : chaque lumière garde son emplacement.
+        let mut shuffled = refs.clone();
+        shuffled.reverse();
+        let second = select_shadowed_lights(&shuffled, (camera.position, &frustum), 4, &mut slots);
+        for (slot, &(i, _)) in first.iter().enumerate() {
+            let (j, _) = second[slot];
+            assert_eq!(
+                refs[i].1.position, shuffled[j].1.position,
+                "emplacement {slot}"
+            );
+        }
+    }
+}

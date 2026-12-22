@@ -754,6 +754,10 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 |---|---|---|
 | Langage des briques | Tout en Rust ; une brique existante n'est reprise que si elle est en Rust, très bonne et modifiable pour SE | Choix du mainteneur |
 | Lumière, physique, ragdolls | Calcul fondé sur les lois physiques, comparé à une référence (phases 149 et 150), puis optimisé à fond sans changer le résultat au-delà du seuil d'écart | Exigence du mainteneur : rendu réaliste et cohérent, puis le plus rapide possible |
+| Formules de matériau (phase 149) | Un seul modèle, `brdf.wgsl`, pour le temps réel et la référence : GGX, Smith corrélé, rebonds entre microfacettes par une table d'énergie calculée d'avance | Sans formules communes, un écart entre les deux images ne dit rien ; la table est plus juste qu'une formule ajustée (0,7 % d'erreur) |
+| Atténuation des lampes (phase 149) | 1/d² exact dans les deux rendus, borné à 5 cm ; la portée éteint la lampe en temps réel seulement | Loi physique ; l'extinction à la portée sert à ne calculer que les lampes proches |
+| Mesure d'écart d'image (phase 149) | Méthode FLIP réécrite en Rust d'après l'article de 2020, sans dépendance | Proche de ce que voit un joueur, contrairement à une différence de pixels |
+| Caustiques de la référence (phase 149) | Reflets de lampes et de soleil après un rebond mat floutés (rugosité 0,35 au moins), énergie gardée | Sans cela, l'image garde des points blancs même après des milliers d'échantillons |
 | Données des matériaux | Une seule bibliothèque pour la lumière, la physique et le son (phases 152 et 153) ; valeurs mesurées, avec unité et source, tirées de données libres ; une valeur inconnue reste marquée inconnue | MatWeb interdit la redistribution, et les compilations du NIST sont sous droits |
 | Chaleur, électricité, pression | Simulées par zones, objets et réseaux avec les lois réelles (phases 154 à 156), décidées au serveur ; pas de simulation de fluide complète dans tout le monde | Trop coûteux en temps réel avec 1000 joueurs ; les résultats utiles au jeu restent justes |
 | Compatibilité | Un projet ancien doit s'ouvrir et se jouer avec une version plus récente (phase 157) | Des jeux seront vendus et doivent durer |
@@ -936,7 +940,7 @@ donne les mêmes fichiers.
 | Obstacles | Rayons à deux hauteurs et glissement le long du mur (`stop_at_walls`) | Suffisant pour un pas ; le personnage solide de la phase 115 pourra remplacer cette règle, branchée par `RootMotionRule` |
 | Pieds du geste « coup d'épée » | Cibles IK calculées à partir de l'avancée du corps | Un pied posé ne glisse pas pendant que le personnage avance |
 
-## Corps crédible (phase 127, première partie)
+## Corps crédible (phase 127) — 2026-12-22
 
 | Sujet | Décision | Pourquoi |
 |---|---|---|
@@ -951,7 +955,25 @@ donne les mêmes fichiers.
 | Force des muscles | Harbo 2012 pour l'épaule, le coude, le poignet, la hanche, le genou et la cheville ; tronc, cou, flexion du genou et flexion plantaire **estimés**, signalés dans le code | Pas de mesure libre trouvée pour ces quatre valeurs |
 | Relevé | Poses clés en part de la hauteur du bassin, appuis par IK sur le sol réel ; la cheville est bornée et le talon se lève | Vaut pour toutes les tailles et sur des marches |
 | Objets attachés en ligne | Ce qui est attaché à une entité répliquée l'est aussi | Un objet donné en cours de partie doit se voir |
-| Reste à faire | Chute, masses, limites et forces dans le ragdoll : attend le monde physique unique (phase 114) | Le ragdoll actuel a son propre monde ; le réécrire deux fois serait perdu |
+| Butées des articulations | Limites du solveur, puis correction exacte à chaque sous-pas (tolérance 0,5°), sans déplacer le centre de masse | Le solveur seul laissait passer jusqu'à 28° au moment d'un choc |
+| Membre coincé sous le corps | Quand l'axe d'un membre franchit une surface, il ressort par où il est entré : l'articulation plie d'abord, puis le corps recule | Le solveur partage mal un choc entre une main de 0,5 kg et un corps de 75 kg ; doubler la cadence n'y changeait rien |
+| Amortissement de l'air | Aucun | La chute doit suivre la gravité ; le calme vient des muscles et des contacts |
+| Au sol | Les muscles se relâchent dès que le corps se calme ; il compte comme immobile après 0,4 s sous 0,08 m/s, 8 s au plus | Pas de bras qui retombe une fois « au sol » |
+| Relevé après une chute | Le geste est suivi par le corps physique à vitesse limitée ; l'animation ne reprend que sur les derniers 14 % ; place choisie parmi 50 (10 directions, 5 décalages) ; bloqué, il retombe et essaie ailleurs | Les membres butent sur les marches au lieu de les traverser |
+| Bras guidé (main posée) | Le coude tourne autour de l'axe épaule-poignet jusqu'à ce que l'épaule soit dans ses limites, puis le poignet est borné | Même règle anatomique que la chute |
+| Clips d'animation | Affichés tels quels, sans correction ; `body_state` signale ce qui dépasse | Un clip appartient à son auteur. La marche du moteur plie la cheville jusqu'à 38° (limite 20°) et le coude dévie de 7° |
+
+## Rendu solide (phase 120) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Perte du GPU | Tout le rendu est recréé (périphérique, textures, modèles, écrans) à partir de l'ECS et des assets ; aucun état de jeu ne vit sur la carte graphique | Rien à sauvegarder avant la perte, qui arrive sans prévenir |
+| Essai de la reprise | Outil MCP `test_gpu_loss`, qui détruit vraiment le périphérique | Une reprise jamais essayée ne marche pas le jour où elle sert |
+| Pipelines | Créés avant la première image continue pour la qualité choisie et pour le dernier palier de la qualité automatique ; toute création passe par `three/pipelines.rs`, qui la compte | Une compilation en pleine partie fige l'image ; le compteur rend l'oubli visible dans un test |
+| `renderer.rs` | Découpé en modules d'un même dossier, sans changer le contenu des fonctions | Plusieurs phases peuvent y travailler en même temps |
+| Images de référence | Comparaison perceptuelle avec une tolérance, une seule série d'images pour toutes les cartes | Deux cartes arrondissent différemment ; une série par carte serait vite périmée |
+| Machine de validation | PC fixe (RTX 5070 Ti) et rendu logiciel (lavapipe) ; portable non exigé | Consigne du mainteneur du 21 décembre 2026 : essais sur le PC fixe seulement |
+| Fusion du décor lointain | Sur d'autres fils, 4 carrés à la fois, attendue au bout de 8 images | L'image n'attend plus la fusion ; le résultat arrive au même endroit, un peu plus tard |
 
 ## Un seul monde physique, personnage solide, physique de référence (phases 114, 115 et 150) — 2026-12-22
 
@@ -987,4 +1009,25 @@ donne les mêmes fichiers.
 | Mémoire | Dans le composant `Perception` : huit souvenirs, endroits déjà fouillés, patience | État dans l'ECS : sauvegardé, rejoué, lisible par MCP |
 | Recherche | Dernier endroit perçu, puis cachettes proches que le garde ne voit pas de là où il est | Il fouille derrière les murs au lieu de tourner au hasard |
 | Bruits entre gardes | Un garde n'écoute que ce que `detects` désigne et les bruits sans auteur | Deux gardes ne s'alertent pas l'un l'autre avec leurs pas |
-| Reste à relier | Console audio (128), forme du terrain et colliders composés (114), regard vers ce qui est perçu (127) | Phases non finies ; rien à changer dans les scènes quand elles arriveront |
+| Relié depuis | Terrain et colliders composés (114) : une colline cache le joueur sans réglage, car tout partage le même monde physique ; mémoire durable (163) | Vérifié par un test |
+| Reste à relier | Propagation du son (129, dans sa propre phase), regard vers ce qui est perçu (127) | Phases non finies ; rien à changer dans les scènes quand elles arriveront |
+
+## Vies de PNJ reliées (phase 163)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Un seul système | Le module `lives` ne remplace ni les cerveaux ni les dialogues : il leur donne des variables (`night`, `rain`, `danger`, `grief`…) et des lieux (`@house`, `@work`, `@friend`, `@leisure`, `@safe`, `@shelter`) | Un arbre, une utilité, un GOAP ou une mini IA Instinct peut jouer un habitant sans code nouveau |
+| Vérité et souvenirs | Un fait est écrit une seule fois, dans la chronique `Town` ; chaque habitant retient seulement qu'il le connaît, d'où il le tient, s'il sait qui l'a fait et avec quelle certitude | Un fait raconté dix fois reste exact ; la mémoire de 1000 PNJ reste petite |
+| Rumeurs | Un fait passe de bouche en bouche entre habitants proches et éveillés, plus vite entre parents et amis, et perd 10 % de certitude à chaque fois ; on ne le répète plus sous 30 % | La rumeur s'éteint d'elle-même, sans jamais inventer |
+| Qui parle | Le coupable ne raconte pas son crime et personne ne le raconte devant lui ; un témoin va prévenir la victime qui ignore le voleur | Comportement attendu, et la victime finit par savoir |
+| Dialogue | Un sujet « souvenir » a été ajouté à l'entraînement de la mini IA ; si sa réplique ne contient pas le fait exact, la phrase juste, construite par le moteur, la remplace | Le modèle choisit le ton, jamais les faits ; tout reste local |
+| Modèle `base` inchangé | Un modèle réentraîné avec les souvenirs note mieux (0,84 contre 0,73 au départ ; 0,89 contre 0,86 une fois affiné sur le forgeron), mais sa note ne monte plus à la troisième itération d'affinage : il ne passe pas le test de la phase 67 et n'est pas livré | On ne relâche pas un critère pour faire passer un modèle ; les faits sont exacts sans lui |
+| Mesure | 1000 habitants en optimisé, conteneur à 4 cœurs : 1,5 à 1,8 ms par tick en moyenne, 2,8 ms pendant un incendie. Le tick au 99e centile monte à 6 à 9 ms quand beaucoup partent en même temps (recherches de chemin) | Le critère de 5 ms est tenu en moyenne, pas sur chaque tick |
+| Sans modèle | Un PNJ sans modèle de dialogue raconte quand même ses souvenirs avec ces phrases | Un projet débutant marche sans rien entraîner |
+| Incendie | `raise_alert` et `clear_alert`, appelés par le jeu, par Luau ou par MCP ; les lieux touchés brûlent, puis sont détruits jusqu'à `lives.repair` | Point de branchement du feu simulé (phase 154), qui appellera ces deux fonctions |
+| Relogement | D'abord là où un parent a déjà un lit, puis le logement libre le plus proche qui accueille toute la famille ; sinon le refuge | Les familles restent ensemble |
+| Calcul au loin | Un habitant est mis à jour une fois par seconde près d'un joueur, toutes les cinq secondes au loin, et jamais tous au même tick ; au-delà de la distance de gel de la navigation, il avance tout droit | Le temps écoulé est rattrapé d'un coup : la vie est la même, le calcul non |
+| Liens dans les scènes | Un composant déclare les entités qu'il cite (`ComponentRegistry::link_entities`) ; la scène et l'instantané du serveur écrivent ces liens avec des `id` propres au fichier, comme `Parent` | Les identifiants changent au chargement : sans cela, chacun se réveillait dans la maison d'un autre |
+| Joueur après un redémarrage | Reconnu à son nom | Il n'est pas dans l'instantané et revient avec un autre numéro |
+| Dépendance | `se_gameplay` dépend de `se_brain` et de `se_physics` | Les souvenirs alimentent les dialogues et la ville a des murs ; aucune dépendance externe de plus |
+| Limites connues | Le découpage d'une carte en tuiles (`WorldId`) ne garde pas encore ces liens ; une ville vivante se met dans une scène entière | Hors du sujet de la phase, à traiter avec le monde ouvert |

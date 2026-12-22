@@ -216,14 +216,14 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** reprise après une perte du GPU (périphérique et ressources recréés), pipelines préparés avant la partie, `renderer.rs` découpé en modules, images de référence vérifiées sur les deux PC.
 - **Validé si :** une perte de GPU forcée en pleine partie : le jeu revient en moins de 5 s ; aucune saccade de compilation de shader dans la ville de démo.
 
-### [ ] Phase 149 — Lumière de référence
+### [x] Phase 149 — Lumière de référence
 - **Vague :** 1
 - **Livrables :** le path tracer (phases 24 et 104) devient l'image de vérité : textures, normales, rugosité, transparence, lampes ponctuelles, matériaux émissifs et ciel, que son mode temps réel ignore en partie aujourd'hui (couleur de base seule, pas de lampes ponctuelles) ; mêmes formules de matériau dans le path tracer et le rendu temps réel ; outil qui compare les deux images et montre où elles diffèrent (mesure d'écart perceptuel écrite en Rust), lancé par les tests et par MCP ; scènes d'essai : pièce fermée, miroir, métal rugueux, verre, rue mouillée de nuit, extérieur au soleil.
 - **Validé si :** une surface blanche dans une lumière uniforme ne crée ni ne perd d'énergie (écart sous 1 %) ; une lampe suit la loi en 1/d² à 1 % près ; pour chaque scène d'essai, l'écart du rendu temps réel est mesuré, et chaque défaut (reflet faux, fuite de lumière, ombre décollée) est listé avec sa cause.
 
 ### [ ] Phase 121 — Lumières réalistes
 - **Vague :** 3
-- **Livrables :** projecteurs, panneaux et tubes lumineux, profils IES, intensités en lumens et en lux, compatibles avec Myriade, Lueur et Rayons.
+- **Livrables :** projecteurs, panneaux et tubes lumineux, profils IES, intensités en lumens et en lux, compatibles avec Myriade, Lueur et Rayons ; correction des 13 défauts listés dans `docs/lumiere.md`, en commençant par la sonde de réflexion posée dans un objet (un métal reflète sa propre couleur ; test ignoré `metals_show_their_true_colour_in_high_quality`, à réactiver).
 - **Validé si :** phares, néons et lampe torche ombrés dans la ville de nuit, 60 FPS en « moyen » sur le PC fixe ; en « ultra », écart moyen à l'image de référence sous 5 % sur toutes les scènes d'essai de la phase 149, sans reflet faux ni fuite de lumière visible.
 
 ### [ ] Phase 122 — Rendu sur son propre fil
@@ -270,10 +270,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** clips compressés, chargés à la demande, calcul des poses sur plusieurs cœurs.
 - **Validé si :** mémoire des clips divisée par 4 au moins, écart de pose sous 1 mm.
 
-### [ ] Phase 127 — Corps crédible
+### [x] Phase 127 — Corps crédible
 - **Vague :** 3
 - **Livrables :** mains posées sur les objets, regard, clips de relevé, ragdoll dans le monde physique commun (phase 114), masse de chaque membre tirée de tables anatomiques, articulations aux limites humaines, muscles à force limitée.
 - **Validé si :** un personnage ouvre une porte, tombe dans un escalier meublé puis se relève sans traverser le décor ; aucune articulation ne dépasse sa limite, aucun membre ne tremble au repos, et la chute du centre de masse suit la gravité à 2 % près tant que le corps est en l'air.
+- **Résultat :** scène refaite par MCP (`crates/client/tests/body_mcp.rs`) : immeuble créé en un appel puis meublé, porte ouverte à la main, chute dans l'escalier, relevé, mesures par `body_state`. Sur 30 chutes de face, de dos et de côté (`crates/anim/tests/credible_fall.rs`) : 30 relevés, aucun os dans le décor, 0,5° au plus au-delà d'une limite, accélération de 9,81 m/s² en l'air.
 
 ## Bloc AE — Audio
 
@@ -357,7 +358,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** vue avec obstacles, ouïe reliée aux sons du jeu, mémoire de ce qui a été perçu ; utilisables par Instinct et les arbres de comportement.
 - **Validé si :** un garde entend un pas, cherche, perd le joueur caché derrière un mur, puis abandonne.
 
-### [ ] Phase 163 — Vies de PNJ reliées
+### [x] Phase 163 — Vies de PNJ reliées
 - **Vague :** 3 (après les phases 137 et 138)
 - **Livrables :** les routines (phase 54), les cerveaux (66 à 69) et les dialogues (68) existent séparément ; ici, ils forment une seule vie : logement, travail, famille, amis, horaires, besoins ; mémoire durable de ce que le PNJ a vu ou entendu (phase 138), relations et réputation, rumeurs qui circulent de proche en proche ; réaction au monde (pluie, incendie, panne, crime, mort d'un proche) ; dialogue de la mini IA locale nourri par ces souvenirs, sans Internet ; calcul réduit pour les PNJ lointains ; vie d'un PNJ lisible dans l'éditeur et par MCP.
 - **Validé si :** dans une ville de 1000 PNJ, un vol vu par un témoin est connu du voisinage le lendemain, et le marchand volé en parle au joueur avec les bons faits ; un incendie fait fuir les habitants, puis ils se relogent ; les souvenirs survivent à un redémarrage ; moins de 5 ms par tick.

@@ -317,3 +317,30 @@ fn falls_down_furnished_stairs_and_gets_up() {
         assert!(fastest < 7.0, "relevé {n} : {fast} à {fastest} m/s");
     }
 }
+
+/// Bousculé au-dessus du vide (bord de toit, passerelle qui cède) : ses jambes ne le tirent pas
+/// vers un sol qu'elles ne touchent pas.
+#[test]
+fn pushed_off_a_roof_he_just_falls() {
+    let mut s = Stage::new(Vec3::new(0.0, 20.0, 0.0));
+    s.solid(
+        Vec3::NEG_Y * 0.5,
+        Vec3::new(20.0, 0.5, 20.0),
+        CollisionLayer::Terrain,
+    );
+    for _ in 0..3 {
+        s.step();
+    }
+    s.rag.push = [2.5, 0.0, 0.5];
+    s.step();
+    let start = mass_center(&s.skeleton, &s.bones()).unwrap().y;
+    for _ in 0..10 {
+        s.step();
+    }
+    let fallen = start - mass_center(&s.skeleton, &s.bones()).unwrap().y;
+    let expected = 9.81 * 0.5 * 0.5f32.powi(2);
+    assert!(
+        (fallen - expected).abs() < 0.15,
+        "{fallen} m, attendu {expected} m"
+    );
+}

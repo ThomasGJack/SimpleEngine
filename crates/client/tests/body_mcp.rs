@@ -374,6 +374,7 @@ fn a_guard_opens_a_door_falls_downstairs_and_gets_up() {
     let mut inside: Vec<String> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
     let mut lowest = f64::MAX;
+    let mut lying: Vec<f32> = Vec::new();
     for tick in 0..500 {
         s.ok("step", json!({"n": 1}));
         let state = s.ok("ragdoll_state", json!({"id": guard}));
@@ -390,6 +391,10 @@ fn a_guard_opens_a_door_falls_downstairs_and_gets_up() {
             for b in anatomy["in_scenery"].as_array().unwrap() {
                 inside.push(format!("{tick} {name} {b}"));
             }
+        }
+        if name == "down" {
+            let center = serde_json::from_value::<glam::Vec3>(anatomy["mass_center"].clone());
+            lying.push(center.unwrap().length());
         }
         if seen.last() != Some(&name) {
             println!(
@@ -427,6 +432,38 @@ fn a_guard_opens_a_door_falls_downstairs_and_gets_up() {
     );
     assert!(worst < 2.0, "articulation dépassée de {worst}°");
     assert!(inside.is_empty(), "{inside:?}");
+    let still = lying
+        .windows(2)
+        .map(|w| (w[1] - w[0]).abs())
+        .fold(0.0, f32::max);
+    assert!(
+        still < 0.005,
+        "le corps bouge au repos : {still} m par tick"
+    );
+    // « Lâche-le de 24 mètres au-dessus du toit » : en l'air, son centre de masse suit la gravité à 2 % près.
+    let mut high = s.component(guard, "Transform3d");
+    high["translation"] = json!([0.0, 30.0, 0.0]);
+    s.ok(
+        "set_component",
+        json!({"id": guard, "name": "Transform3d", "value": high}),
+    );
+    s.ok("step", json!({"n": 1}));
+    s.ok(
+        "ragdoll_push",
+        json!({"id": guard, "velocity": [2.5, 0, 0.5]}),
+    );
+    s.ok("step", json!({"n": 3}));
+    let heights: Vec<f64> = (0..21)
+        .map(|_| {
+            s.ok("step", json!({"n": 1}));
+            let body = s.ok("body_state", json!({"id": guard}));
+            body["anatomy"]["mass_center"][1].as_f64().unwrap()
+        })
+        .collect();
+    let speed = |i: usize| (heights[i + 1] - heights[i]) / 0.05;
+    let gravity = (speed(19) - speed(0)) / (19.0 * 0.05);
+    println!("accélération en l'air : {gravity:.3} m/s²");
+    assert!((gravity + 9.81).abs() < 0.02 * 9.81, "{gravity}");
     // Le réglage de la masse s'annule comme le reste.
     s.ok("ragdoll_settings", json!({"id": guard, "mass": 110}));
     assert_eq!(s.component(guard, "ActiveRagdoll")["mass"], 110.0);

@@ -268,6 +268,8 @@ const SUBSTEP_RATE: f32 = 120.0;
 const FALLBACK_GROUND: u64 = u64::MAX;
 /// Profondeur (m) à laquelle un sol est cherché.
 const GROUND_DEPTH: f32 = 200.0;
+/// Part de la hauteur du bassin que des jambes tendues rattrapent encore (une marche).
+const LEG_REACH: f32 = 0.3;
 /// Freinage par les appuis pendant la titubation (m/s²).
 const STEP_BRAKE: f32 = 2.2;
 
@@ -1570,6 +1572,10 @@ fn apply_balance(s: &Rig, world: &mut rp::PhysicsWorld, b: &Balance, h: f32) {
     let filter = QueryFilter3d::solid_ground().excluding(s.entity);
     let floor = ray_in(world, &down, &filter).map_or(b.fallback_floor, |hit| hit.point.y);
     let height = floor + b.pelvis_height;
+    // Des jambes poussent, elles ne tirent pas : sans sol à leur portée, aucun appui.
+    if p.y > height + b.pelvis_height * LEG_REACH {
+        return;
+    }
     let target_pelvis_rot = b.pelvis_rot;
     let wr = std::f32::consts::TAU * 3.0 * strength.clamp(0.3, 2.0).sqrt();
     let blend = (wr * h).min(1.0);

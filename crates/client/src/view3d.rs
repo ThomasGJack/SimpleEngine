@@ -438,6 +438,17 @@ impl SceneModels {
         }
     }
 
+    /// Le GPU a été perdu (phase 120) : tout ce qui vivait dans l'ancien moteur 3D sera
+    /// rechargé au prochain dessin. Ce qui est en mémoire centrale (découpage Maille,
+    /// catalogue) est gardé.
+    pub fn gpu_lost(&mut self) {
+        let old = std::mem::replace(self, Self::new(self.asset_root.clone()));
+        self.catalog = old.catalog;
+        self.maille_meshes = old.maille_meshes;
+        self.overlay = old.overlay;
+        self.hidden = old.hidden;
+    }
+
     /// Chemins `Model3d` de la scène pas encore chargés, triés et sans doublon (`None` si le
     /// nombre d'entités `Model3d` n'a pas changé depuis le dernier appel : rien à faire).
     pub fn missing_models(&mut self, world: &mut World) -> Option<Vec<String>> {
@@ -1593,6 +1604,28 @@ pub fn render_offscreen_path_traced(
 ) -> Result<se_render::ImageData> {
     offscreen_frame(renderer, size, engine, models, view, true, |r, _, f| {
         r.render_3d_path_traced(&f[0], settings)
+    })
+}
+
+/// Phase 149 : rend la scène en temps réel et en image de référence, et mesure l'écart.
+///
+/// # Errors
+/// Ray tracing indisponible (avec la raison), modèle introuvable, erreur GPU.
+pub fn compare_offscreen(
+    renderer: &mut OffscreenRenderer,
+    size: (u32, u32),
+    engine: &mut se_core::Engine,
+    models: &mut SceneModels,
+    view: (Option<Vec3>, Option<Vec3>),
+    settings: se_render::PathTraceSettings,
+) -> Result<se_render::ReferenceReport> {
+    // Zones listées de taille comparable quelle que soit la définition.
+    let compare = se_render::CompareSettings {
+        region_size: (size.1 / 9).max(16),
+        ..se_render::CompareSettings::default()
+    };
+    offscreen_frame(renderer, size, engine, models, view, true, |r, _, f| {
+        r.compare_with_reference(&f[0], settings, compare)
     })
 }
 

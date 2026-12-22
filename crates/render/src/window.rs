@@ -26,6 +26,40 @@ pub enum FrameStatus {
     Skipped,
 }
 
+/// Ce qu'il faut pour rouvrir le rendu d'une fenêtre après une perte du GPU (phase 120) : la
+/// fenêtre et les réglages. Textures et modèles sont à recharger par l'appelant.
+pub struct WindowRecovery {
+    window: Arc<Window>,
+    present_mode: wgpu::PresentMode,
+    frame_latency: u32,
+    filter: crate::TextureFilter,
+    perf_overlay: bool,
+    reason: String,
+}
+
+impl WindowRecovery {
+    /// Raison de la perte.
+    #[must_use]
+    pub fn reason(&self) -> &str {
+        &self.reason
+    }
+
+    /// Crée un nouveau périphérique et une nouvelle surface. À réessayer un peu plus tard en
+    /// cas d'échec : un pilote qui redémarre met parfois une à deux secondes.
+    ///
+    /// # Errors
+    /// Voir [`WindowRenderer::new`].
+    pub fn restore(&self) -> Result<WindowRenderer, RenderError> {
+        let mut renderer = WindowRenderer::new(self.window.clone())?;
+        renderer.sprites.set_default_filter(self.filter);
+        renderer.config.present_mode = self.present_mode;
+        renderer.config.desired_maximum_frame_latency = self.frame_latency;
+        renderer.reconfigure();
+        renderer.set_perf_overlay(self.perf_overlay);
+        Ok(renderer)
+    }
+}
+
 /// Rendu de sprites dans une fenêtre.
 pub struct WindowRenderer {
     window: Arc<Window>,
@@ -54,6 +88,25 @@ impl WindowRenderer {
     /// Création de surface, d'adaptateur ou de périphérique impossible.
     pub fn new(window: Arc<Window>) -> Result<Self, RenderError> {
         pollster::block_on(Self::new_async(window))
+    }
+
+    /// Libère tout ce qui dépend d'un GPU perdu et garde de quoi rouvrir la même fenêtre
+    /// (phase 120). La surface est rendue avant d'en créer une autre : une fenêtre n'en
+    /// accepte qu'une.
+    #[must_use]
+    pub fn into_recovery(self) -> WindowRecovery {
+        WindowRecovery {
+            present_mode: self.config.present_mode,
+            frame_latency: self.config.desired_maximum_frame_latency,
+            filter: self.sprites.default_filter(),
+            perf_overlay: self.perf.is_some(),
+            reason: self
+                .gpu
+                .health
+                .lost()
+                .unwrap_or_else(|| "rendu relancé".to_owned()),
+            window: self.window.clone(),
+        }
     }
 
     async fn new_async(window: Arc<Window>) -> Result<Self, RenderError> {

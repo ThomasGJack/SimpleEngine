@@ -63,6 +63,15 @@ impl UiRenderer {
         }
     }
 
+    /// Oublie toutes les textures : le moteur de sprites qui les portait n'existe plus (GPU
+    /// perdu, phase 120). Elles sont recréées au prochain dessin.
+    pub fn forget_textures(&mut self) {
+        self.white = None;
+        self.disc = None;
+        self.texts.clear();
+        self.images.clear();
+    }
+
     /// Nombre de textes en cache (tests).
     #[must_use]
     pub fn cached_texts(&self) -> usize {
