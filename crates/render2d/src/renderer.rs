@@ -959,7 +959,8 @@ mod tests {
     fn layouts_match_shader() {
         assert_eq!(std::mem::size_of::<Instance>(), 64);
         assert_eq!(std::mem::size_of::<GpuLight>(), 48);
-        assert_eq!(std::mem::size_of::<Params>(), 96);
+        // mat4x4 (64) + ambiance (16) + compteurs (16) + mat3x3 WGSL (3 colonnes de 16 octets).
+        assert_eq!(std::mem::size_of::<Params>(), 144);
     }
 
     #[test]
