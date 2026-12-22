@@ -195,12 +195,18 @@ struct Spot {
     burning: bool,
 }
 
+/// Rayon utile d'une pièce (m).
+const ROOM: f32 = 3.0;
+
 struct Person {
     id: EntityId,
     entity: Entity,
     at: Vec3,
     awake: bool,
     near: bool,
+    /// Son rang parmi ceux qui travaillent au même endroit, et leur nombre.
+    seat: (u32, u32),
+    work: Option<EntityId>,
 }
 
 fn within(hours: [f32; 2], h: f32) -> bool {
@@ -249,6 +255,8 @@ pub fn lives_system(world: &mut World) {
                 at,
                 awake: r.doing != Doing::Sleep,
                 near: npc.is_none_or(|n| n.lod < 2),
+                seat: (0, 1),
+                work: r.work,
             });
         }
     }
@@ -260,6 +268,7 @@ pub fn lives_system(world: &mut World) {
         return;
     }
     people.sort_unstable_by_key(|p| p.id);
+    seat_workers(&mut people);
     crimes_and_sightings(world);
     let clock = clock(world);
     let (now, hour) = (game_hours(&clock), clock.hour());
@@ -487,7 +496,7 @@ fn live(world: &mut World, around: &Around<'_>, index: usize, stats: &mut LivesS
     }
     if let Some(w) = work {
         // Chacun son poste : pas tous au même point.
-        places.insert("@work", w.at + scatter(me.id, 1.6));
+        places.insert("@work", w.at + seat(me.seat));
     }
     let shelter = around
         .spots
@@ -608,6 +617,32 @@ fn walk_unseen(world: &mut World, me: &Person, metres: f32) {
     {
         agent.destination = None;
     }
+}
+
+/// Donne à chacun son rang sur son lieu de travail (`people` est trié par identifiant).
+fn seat_workers(people: &mut [Person]) {
+    let mut taken: HashMap<EntityId, u32> = HashMap::new();
+    for p in people.iter_mut() {
+        if let Some(w) = p.work {
+            let n = taken.entry(w).or_default();
+            p.seat.0 = *n;
+            *n += 1;
+        }
+    }
+    for p in people.iter_mut() {
+        if let Some(n) = p.work.and_then(|w| taken.get(&w)) {
+            p.seat.1 = *n;
+        }
+    }
+}
+
+/// Poste de travail : une spirale régulière, où chacun a la place de son corps. Une équipe
+/// nombreuse se serre pour tenir dans la pièce.
+fn seat((rank, count): (u32, u32)) -> Vec3 {
+    let gap = (ROOM / (count.max(1) as f32).sqrt()).clamp(0.36, 0.7);
+    let r = gap * (rank as f32 + 0.5).sqrt();
+    let angle = rank as f32 * 2.399_963;
+    Vec3::new(angle.cos() * r, 0.0, angle.sin() * r)
 }
 
 /// Décalage stable autour d'un point : on ne se superpose pas.

@@ -160,8 +160,8 @@ fn queue_group_cover_and_style_by_mcp() {
     );
     rig.engine.run_ticks(20 * 45);
     let at = |rig: &mut Rig, id: u64| -> [f64; 3] {
-        let e = rig.ok("get_entity", json!({ "id": id }));
-        serde_json::from_value(e["components"]["Transform3d"]["translation"].clone()).unwrap()
+        let e = rig.ok("get_component", json!({ "id": id, "name": "Transform3d" }));
+        serde_json::from_value(e["translation"].clone()).unwrap()
     };
     let lead = at(&mut rig, people[0]);
     assert!(

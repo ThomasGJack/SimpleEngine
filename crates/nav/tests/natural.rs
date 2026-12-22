@@ -67,8 +67,9 @@ fn closest(spots: &[Vec2]) -> f32 {
     min
 }
 
-/// Deux foules de `n` PNJ, face à face, qui échangent leurs places.
-fn crossing(n: usize, width: f32) -> Engine {
+/// Deux foules de `n` PNJ, face à face, qui échangent leurs places. `seed` change qui est
+/// pressé et le décalage de chacun.
+fn crossing(n: usize, width: f32, seed: usize) -> Engine {
     let mut engine = street(200.0, width);
     let rows = ((width - 1.2) / 0.9) as usize;
     for side in [-1.0_f32, 1.0] {
@@ -76,7 +77,7 @@ fn crossing(n: usize, width: f32) -> Engine {
             let (row, line) = (i % rows, i / rows);
             let z = -(width - 1.2) / 2.0 + row as f32 * 0.9 + 0.3;
             // Marcheurs plus ou moins pressés, un peu décalés.
-            let wobble = ((i * 7919) % 100) as f32 / 100.0;
+            let wobble = ((i * 7919 + seed * (i * i + 37)) % 100) as f32 / 100.0;
             let x = side * (10.0 + line as f32 * 0.9 + wobble * 0.3);
             walker(
                 &mut engine,
@@ -138,7 +139,7 @@ const TOUCH: f32 = 0.47;
 
 #[test]
 fn two_crowds_of_500_cross_in_a_street() {
-    let mut engine = crossing(500, 12.0);
+    let mut engine = crossing(500, 12.0, 0);
     let (time, min, stopped) = cross(&mut engine, 1000, 200);
     assert!(min > TOUCH, "chevauchement : {min} m");
     assert!(stopped < 20, "embouteillage : {stopped} PNJ arrêtés");
@@ -147,9 +148,23 @@ fn two_crowds_of_500_cross_in_a_street() {
 }
 
 #[test]
+fn the_crossing_does_not_depend_on_who_stands_where() {
+    for (seed, n, width) in [
+        (1, 500, 12.0),
+        (2, 500, 12.0),
+        (3, 500, 14.0),
+        (4, 150, 5.0),
+    ] {
+        let mut engine = crossing(n, width, seed);
+        let (_, min, _) = cross(&mut engine, 2 * n as u64, 200);
+        assert!(min > TOUCH, "placement {seed} : {min} m");
+    }
+}
+
+#[test]
 fn a_narrow_street_and_a_crossroads_flow_too() {
     // Deux fois plus de monde par mètre de large.
-    let mut engine = crossing(150, 5.0);
+    let mut engine = crossing(150, 5.0, 0);
     let (_, min, _) = cross(&mut engine, 300, 200);
     assert!(min > TOUCH, "rue étroite : {min} m");
 
@@ -398,4 +413,63 @@ fn a_shooter_takes_cover_peeks_and_moves_when_flanked() {
     engine.run_ticks(5);
     let c = engine.world.get::<NavCover>(shooters[0]).unwrap();
     assert_eq!((c.state, c.spot), (CoverState::Safe, None));
+}
+
+#[test]
+fn people_standing_step_aside_for_someone_stuck() {
+    let mut engine = street(40.0, 8.0);
+    // Une rangée de badauds barre toute la rue, à 90 cm les uns des autres : 40 cm entre deux corps.
+    let idle: Vec<Entity> = (0..9)
+        .map(|i| {
+            let e = walker(
+                &mut engine,
+                Vec2::new(0.0, -3.6 + i as f32 * 0.9),
+                Vec2::ZERO,
+                1.4,
+            );
+            engine.world.get_mut::<NavAgent>(e).unwrap().destination = None;
+            e
+        })
+        .collect();
+    let hurried = walker(
+        &mut engine,
+        Vec2::new(-10.0, 0.1),
+        Vec2::new(10.0, 0.0),
+        1.4,
+    );
+    assign_ids(&mut engine.world, &engine.registry);
+    let before: Vec<Vec2> = idle.iter().map(|e| place(&engine, *e)).collect();
+    let (time, min, _) = cross(&mut engine, 1, 40);
+    assert!(engine.world.get_entity(hurried).is_err(), "passé");
+    assert!(time < 25.0 && min > TOUCH, "{time} s, écart {min} m");
+    let moved = idle
+        .iter()
+        .zip(&before)
+        .map(|(e, p)| place(&engine, *e).distance(*p))
+        .fold(0.0_f32, f32::max);
+    assert!(
+        moved < 1.5,
+        "ils ne s'éloignent pas de leur place : {moved} m"
+    );
+}
+
+#[test]
+fn a_wall_known_only_by_physics_is_a_cover() {
+    let mut engine = street(60.0, 60.0);
+    install_physics3d(&mut engine, Physics3dConfig::default()).unwrap();
+    let mut t = at(-14.0, 20.0);
+    t.translation.y = 1.5;
+    let shape = ColliderShape3d::Box {
+        half_extents: Vec3::new(0.3, 1.5, 3.0),
+    };
+    engine.world.spawn((t, Collider3d::new(shape)));
+    assign_ids(&mut engine.world, &engine.registry);
+    engine.run_ticks(2);
+    let nav = engine.world.resource::<NavWorld>();
+    let physics = engine.world.resource::<se_physics::Physics3d>();
+    let from = Vec3::new(-20.0, 0.0, 20.0);
+    let enemy = Vec3::new(0.0, 0.0, 20.0);
+    let found = se_nav::find_cover(physics, &nav.mesh, from, &[enemy], 20.0, &[]).unwrap();
+    assert!(found.position.x < -14.3 && !found.low, "{found:?}");
+    assert!(found.peek.is_some());
 }

@@ -130,8 +130,9 @@ fn ground(mesh: &NavMesh, p: Vec3) -> Option<Vec3> {
     if mesh.has_levels() {
         mesh.walk(p.y, flat)
             .or_else(|| {
-                let at = mesh.locate(p, 0.1)?;
-                Some(at.world().y)
+                // Un autre sol à peu près à la même hauteur (pente), pas le dessus du mur.
+                let y = mesh.locate(p, 0.1)?.world().y;
+                ((y - p.y).abs() < 1.5).then_some(y)
             })
             .map(|y| Vec3::new(p.x, y, p.z))
     } else {
@@ -199,7 +200,7 @@ pub fn find_cover(
         Some(position)
     } else {
         // Le coin le plus proche d'où l'on voit l'adversaire.
-        (1..=10).find_map(|i| {
+        (1..=15).find_map(|i| {
             [1.0_f32, -1.0].into_iter().find_map(|s| {
                 let o = across * (s * 0.3 * i as f32);
                 let p = ground(mesh, position + Vec3::new(o.x, 0.0, o.y))?;
@@ -338,6 +339,14 @@ pub fn nav_step_cover(
                 }
             }
             CoverState::Peeking => {
+                // La sortie se compte une fois au coin du mur (4 s au plus pour y aller).
+                let there = cover.peek.is_none_or(|p| at.distance(p) < 0.6);
+                if !there && agent.destination == cover.peek && cover.since_s < 4.0 {
+                    continue;
+                }
+                if there && agent.destination == cover.peek && cover.since_s > cover.peek_s {
+                    cover.since_s = 0.0;
+                }
                 if cover.since_s >= cover.peek_s {
                     if cover.peek != Some(spot) {
                         agent.destination = Some(spot);

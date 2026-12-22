@@ -297,8 +297,8 @@ impl Currents {
             .map(|c| (c.1, c.2 / c.1))
     }
 
-    /// Direction à prendre pour aller vers `dir` par la file la moins gênée. `side` : côté
-    /// préféré (1 à droite) ; `open` dit si l'on peut marcher en un point.
+    /// Décalage (m, positif à droite) de la file la moins gênée pour aller vers `dir`. `side` :
+    /// côté préféré (1 à droite) ; `open` dit si l'on peut marcher en un point.
     pub(crate) fn lane(
         &self,
         pos: Vec2,
@@ -307,7 +307,7 @@ impl Currents {
         velocity: Vec2,
         side: f32,
         open: impl Fn(Vec2) -> bool,
-    ) -> Vec2 {
+    ) -> f32 {
         let right = dir.perp();
         // Gêne d'une file : ceux qu'on y croiserait, ou qu'on y dépasserait.
         let trouble = |offset: f32| {
@@ -326,7 +326,7 @@ impl Currents {
         };
         let straight = trouble(0.0);
         if straight < 0.3 {
-            return dir;
+            return 0.0;
         }
         // On garde son choix : la file vers laquelle on va déjà coûte un peu moins.
         let drift = velocity.dot(right);
@@ -339,7 +339,7 @@ impl Currents {
                 found = (cost, offset);
             }
         }
-        (dir * 2.0 + right * found.1).normalize_or_zero()
+        found.1
     }
 }
 
