@@ -5,60 +5,11 @@
 
 mod common;
 
-use std::path::PathBuf;
-use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use common::Ai;
-use se_command::CommandHistory;
-use se_gameplay::GameData;
-use se_mcp::{McpConfig, McpLog, McpServer, RunState};
-use se_net::ServerConfig;
+use common::{Ai, with_ai};
 use serde_json::{Value, json};
-use server::GameServer;
-use server::mcp::{ServerMcp, server_tool_defs};
-
-/// Serveur 3D vide avec son MCP ; `script` joue le rôle de l'IA sur un autre fil.
-fn with_ai(script: impl FnOnce(&mut Ai) + Send + 'static) -> GameServer {
-    let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
-    let mut config = ServerConfig::load(assets.join("immersion.seserver")).unwrap();
-    config.bind = [127, 0, 0, 1].into();
-    config.port = 0;
-    let mut game = GameServer::new(&config).unwrap();
-    // Les objets créés par l'IA vont dans un dossier jetable.
-    let data = std::env::temp_dir().join(format!("se_actions_mcp_{}", std::process::id()));
-    std::fs::create_dir_all(&data).unwrap();
-    game.engine
-        .world
-        .get_resource_or_insert_with(GameData::default)
-        .root = data;
-    let mut mcp_config = McpConfig::with_client("claude-code");
-    mcp_config.port = 0;
-    let token = mcp_config.clients[0].token.clone();
-    let server = McpServer::start_http_with_tools(mcp_config, server_tool_defs()).unwrap();
-    let addr = server.addr().unwrap();
-    game.mcp = Some(ServerMcp {
-        server,
-        history: CommandHistory::default(),
-        run: RunState::default(),
-        log: McpLog::default(),
-        assets_root: assets,
-    });
-    let (tx, rx) = mpsc::channel();
-    let ai = thread::spawn(move || {
-        script(&mut Ai::new(addr, token));
-        tx.send(()).unwrap();
-    });
-    let begin = Instant::now();
-    while rx.try_recv().is_err() && !ai.is_finished() {
-        assert!(begin.elapsed() < Duration::from_secs(60), "essai trop long");
-        game.poll();
-        thread::sleep(Duration::from_millis(1));
-    }
-    ai.join().unwrap();
-    game
-}
 
 fn count(ai: &mut Ai) -> u64 {
     ai.call("list_players", json!({}))["total"]

@@ -29,7 +29,9 @@ use glam::{Vec2, Vec3};
 use se_command::CommandHistory;
 use se_ecs::{ComponentRegistry, Transform3d};
 use se_mcp::{McpConfig, McpLog, McpServer, RunState};
-use se_net::{ClientOptions, ClientState, LagSettings, MoveInput, NetClient, ServerConfig};
+use se_net::{
+    ClientOptions, ClientState, LagSettings, MoveInput, NetClient, ServerConfig, SmoothingSettings,
+};
 use se_vehicle::controls::{BUTTON_SPRINT, BUTTON_USE, drive_input};
 use se_vehicle::{
     GroundResource, Lake, SimpleGround, Vehicle, VehicleClient, VehicleKind,
@@ -46,7 +48,7 @@ const DRIVE_SECS: u64 = 32;
 const ONE_WAY: Duration = Duration::from_millis(75);
 /// Retard d'affichage des véhicules distants (3 ticks : absorbe la gigue et un paquet
 /// en retard sans jamais manquer d'échantillon).
-const INTERPOLATION_DELAY: Duration = Duration::from_millis(150);
+const DISPLAY_DELAY_MS: f32 = 150.0;
 /// Temps laissé aux clients, avec 8 Ko/s chacun, pour recevoir toute la flotte.
 const ARRIVAL: Duration = Duration::from_secs(8);
 /// Intervalle entre deux images affichées.
@@ -164,7 +166,7 @@ fn hundred_vehicles_smooth_at_150_ms() {
         .map(|name| {
             let mut options = ClientOptions::new(udp, *name);
             options.lag = lag;
-            options.interpolation_delay = INTERPOLATION_DELAY;
+            options.smoothing = Some(SmoothingSettings::fixed(DISPLAY_DELAY_MS));
             NetClient::connect(options).unwrap()
         })
         .collect();

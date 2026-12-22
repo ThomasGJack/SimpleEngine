@@ -8,6 +8,9 @@ use crate::geometry::{Convex, OUTER};
 
 /// Part des morceaux resserrés autour du point d'impact.
 const NEAR_SHARE: f32 = 0.4;
+/// Morceaux d'un objet au plus : la découpe compare les morceaux deux à deux, et une scène ou un
+/// serveur modifié peut en demander 65 535.
+pub const MAX_PIECES: u16 = 1000;
 
 /// Un morceau, dans le repère de l'objet.
 #[derive(Debug, Clone, PartialEq)]
@@ -223,7 +226,7 @@ impl Pattern {
         let foot = rubble.shape.bounds().0.y;
         let half = half_extents(&rubble.shape);
         let origin = Vec3::from(rubble.origin);
-        let count = usize::from(rubble.pieces).max(1);
+        let count = usize::from(rubble.pieces.clamp(1, MAX_PIECES));
         let mut random = Random(u64::from(rubble.seed) ^ 0x5e5e_1190_0000_0000);
         if let (Some(t), [solid]) = (rubble.shell, parts.as_slice())
             && t < 0.95 * half.min_element()

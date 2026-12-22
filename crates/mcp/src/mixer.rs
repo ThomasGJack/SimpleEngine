@@ -134,7 +134,7 @@ pub fn mixer_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "world_sounds",
-            description: "Sons du monde du jeu en cours : derniers chocs et pas (matières, vitesse, niveau en dB à 1 m, objet qui l'a fait), frottements qui durent, volumes en place. Tout objet physique sonne sans script ni fichier, d'après son RealMaterial, sa forme et son poids ; composant ContactSound pour changer ou couper un objet (volume, material, wall).",
+            description: "Sons du monde du jeu en cours : derniers chocs, pas et casses (matières, vitesse, niveau en dB à 1 m, objet qui l'a fait), frottements qui durent, volumes en place. Tout objet physique sonne sans script ni fichier, d'après son RealMaterial, sa forme et son poids ; composant ContactSound pour changer ou couper un objet (volume, material, wall).",
             schema: object(
                 json!({ "limit": { "type": "integer", "minimum": 1, "maximum": 64 } }),
                 &[],
@@ -143,9 +143,9 @@ pub fn mixer_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "set_world_sounds",
-            description: "Volumes des sons du monde (1 = normal, 0 = muet) : `impacts` (objets qui se cognent), `frictions` (qui glissent ou roulent), `steps` (pas des personnages). Seuls les champs donnés changent. Annulable. Un seul objet : composant ContactSound.",
+            description: "Volumes des sons du monde (1 = normal, 0 = muet) : `impacts` (objets qui se cognent), `frictions` (qui glissent ou roulent), `steps` (pas des personnages), `breaks` (vitres, murs et objets qui cassent). Seuls les champs donnés changent. Annulable. Un seul objet : composant ContactSound.",
             schema: object(
-                json!({ "impacts": gain, "frictions": gain, "steps": gain }),
+                json!({ "impacts": gain, "frictions": gain, "steps": gain, "breaks": gain }),
                 &[],
             ),
             permission: Scripts,
@@ -278,9 +278,10 @@ impl ToolContext<'_> {
                 set(args, "impacts", &mut c.world.impacts);
                 set(args, "frictions", &mut c.world.frictions);
                 set(args, "steps", &mut c.world.steps);
+                set(args, "breaks", &mut c.world.breaks);
                 Ok(format!(
-                    "sons du monde : chocs {}, frottements {}, pas {}",
-                    c.world.impacts, c.world.frictions, c.world.steps
+                    "sons du monde : chocs {}, frottements {}, pas {}, casses {}",
+                    c.world.impacts, c.world.frictions, c.world.steps, c.world.breaks
                 ))
             }),
             "world_sound_check" => world_sound_check(args),

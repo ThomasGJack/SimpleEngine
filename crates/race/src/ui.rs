@@ -104,7 +104,8 @@ pub fn follow_phase(world: &mut World) -> Result<(), String> {
         Phase::Countdown | Phase::Racing => "course_hud",
         Phase::Finished => "course_resultats",
     };
-    let paused = current == "course_pause";
+    // Un écran ouvert depuis la pause (vie privée, options…) ne relance pas la course.
+    let paused = flow.stack().iter().any(|s| s == "course_pause");
     // Un écran ajouté par le créateur du jeu (options, garage…) reste ouvert.
     let ours = current.is_empty() || SCREENS.contains(&current.as_str());
     let keep = current == wanted || (paused && wanted == "course_hud") || !ours;

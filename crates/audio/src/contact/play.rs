@@ -10,7 +10,9 @@ use kira::sound::static_sound::StaticSoundData;
 use se_matter::Library;
 
 use super::world::WorldRub;
-use super::{BodySpec, RATE, Rendered, RubKind, WorldSound, WorldSoundKind, scrape, strike};
+use super::{
+    BodySpec, Burst, RATE, Rendered, RubKind, WorldSound, WorldSoundKind, scrape, shatter, strike,
+};
 use crate::acoustics::{Acoustics, HearOptions, Listener, Source};
 use crate::engine::pcm;
 use crate::propagation::{Detour, find_detour};
@@ -181,6 +183,7 @@ impl ContactVoices {
                 let volume = match s.kind {
                     WorldSoundKind::Impact => world.impacts,
                     WorldSoundKind::Step => world.steps,
+                    WorldSoundKind::Break => world.breaks,
                 };
                 let source = source(s.position, s.level, volume);
                 let away = source.position.distance(listener.position);
@@ -192,7 +195,13 @@ impl ContactVoices {
         audible.truncate(STARTS.min(MAX_SHOTS.saturating_sub(self.shots.len())));
         for (sound, source, _) in audible {
             let take = sound.seed % TAKES;
-            let Some(key) = key(&sound.bodies, library, (step_of(sound.speed), take)) else {
+            // Le niveau suit l'énergie ; seul le nombre d'éclats change le son lui-même.
+            let burst = sound.burst.map(|b| Burst {
+                pieces: b.pieces.clamp(1, 16).next_power_of_two(),
+                energy: 1.0,
+            });
+            let extra = (step_of(sound.speed), take, burst.map(|b| b.pieces));
+            let Some(key) = key(&sound.bodies, library, extra) else {
                 continue;
             };
             let data = match self.cached(key) {
@@ -203,7 +212,11 @@ impl ContactVoices {
                         continue;
                     };
                     let speed = 2.0_f32.powf(step_of(sound.speed) as f32 / 2.0);
-                    self.keep(key, strike(&a, &b, speed, take + 1).render())
+                    let made = match burst {
+                        Some(burst) => shatter(&a, burst, take + 1),
+                        None => strike(&a, &b, speed, take + 1),
+                    };
+                    self.keep(key, made.render())
                 }
             };
             let detour = around(&source);

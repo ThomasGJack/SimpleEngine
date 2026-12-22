@@ -67,6 +67,8 @@ struct Game {
     sessions: Vec<PlaySession>,
     /// Place de chaque partie dans `sessions`.
     index: HashMap<String, usize>,
+    /// Lignes de `parties.jsonl`, parties remplacées comprises.
+    lines: usize,
     /// Comptes de sauvegarde, par empreinte de leur clé.
     accounts: BTreeMap<String, Account>,
     /// Codes de liaison en cours : code, clé du compte, expiration.
@@ -96,6 +98,7 @@ impl Game {
             crashes: read_json(&dir.join("plantages.json"))?.unwrap_or_default(),
             sessions: Vec::new(),
             index: HashMap::new(),
+            lines: 0,
             accounts: read_json(&dir.join("comptes.json"))?.unwrap_or_default(),
             codes: Vec::new(),
             recent: (0, 0, 0),
@@ -124,7 +127,7 @@ impl Game {
         }
     }
 
-    fn rewrite_sessions(&self) -> Result<(), CreatorError> {
+    fn rewrite_sessions(&mut self) -> Result<(), CreatorError> {
         let path = self.dir.join("parties.jsonl");
         let text: String = self
             .sessions
@@ -136,7 +139,9 @@ impl Game {
                 t
             });
         std::fs::create_dir_all(&self.dir).map_err(|e| CreatorError::file(&self.dir, e))?;
-        se_core::write_atomic(&path, text).map_err(|e| CreatorError::file(&path, e))
+        se_core::write_atomic(&path, text).map_err(|e| CreatorError::file(&path, e))?;
+        self.lines = self.sessions.len();
+        Ok(())
     }
 
     fn append_session(&self, session: &PlaySession) -> Result<(), CreatorError> {
@@ -322,6 +327,12 @@ async fn add_session(
         }
         g.append_session(&session).map_err(|e| io(&e))?;
         g.put(session);
+        g.lines += 1;
+        // Une partie renvoyée ajoute une ligne : sans ce ménage, le même envoi répété
+        // remplirait le disque.
+        if g.lines > 1000 + 2 * g.sessions.len() {
+            g.rewrite_sessions().map_err(|e| io(&e))?;
+        }
         Ok(json!({}))
     }))
 }
@@ -589,7 +600,8 @@ async fn erase_account(
             std::fs::remove_dir_all(&dir).map_err(|e| io(&CreatorError::file(&dir, e)))?;
         }
         g.accounts.remove(&account);
-        g.codes.clear();
+        let key = bearer(&headers).unwrap_or_default();
+        g.codes.retain(|(_, k, _)| *k != key);
         g.save_accounts()?;
         Ok(json!({}))
     }))
@@ -653,7 +665,8 @@ async fn write_save(
                 format!("partie trop grosse : {MAX_SAVE} octets au plus"),
             ));
         }
-        let save = parse(&body).map_err(|e| bad(format!("partie illisible : {e}")))?;
+        let mut save = parse(&body).map_err(|e| bad(format!("partie illisible : {e}")))?;
+        save.meta.shorten();
         let dir = g.save_dir(&account);
         let Some(a) = g.accounts.get_mut(&account) else {
             return Err((StatusCode::UNAUTHORIZED, "compte effacé".to_owned()));
