@@ -939,6 +939,18 @@ impl NetSession {
         self.advance(dt, input);
     }
 
+    /// Heure du jeu en ligne : celle du tick affiché. Aucun tick ne tourne ici, or les effets
+    /// (feu, fumée, particules, débris) vivent à cette heure, et ceux qui apparaissent la notent.
+    fn keep_time(&mut self) {
+        let Some(tick) = self.net.display_tick() else {
+            return;
+        };
+        let (rate, world) = (self.net.tick_rate(), &mut self.engine.world);
+        world.insert_resource(se_core::Tick(tick.max(0.0) as u64));
+        world.insert_resource(se_core::FixedStep((1.0 / rate) as f32));
+        world.insert_resource(crate::flag_view::DisplayClock(tick / rate));
+    }
+
     /// Une image avec une entrée déjà dans les axes du monde (casque VR : la direction vient
     /// du regard, pas de la caméra de rue).
     pub fn advance(&mut self, dt: Duration, input: MoveInput) {
@@ -956,6 +968,7 @@ impl NetSession {
         // Même monde physique que le serveur (phase 114) : décor, terrain, obstacles reçus.
         let ground = self.vehicles.ground(&self.net, &self.engine.world);
         self.vehicles.update(&self.net, &ground, dt.as_secs_f32());
+        self.keep_time();
         self.net
             .sync_world(&mut self.engine.world, &self.engine.registry);
         // Phase 170 : vaisseaux sur leur trajectoire exacte, avec leurs pièces.
@@ -988,12 +1001,6 @@ impl NetSession {
         se_terrain::terrain_solids_system(&mut self.engine.world);
         se_walk::ClientCharacters::mirror(&mut self.engine.world);
         se_wind::refresh_field(&mut self.engine.world);
-        if let Some(tick) = self.net.display_tick() {
-            let now = tick / self.net.tick_rate();
-            self.engine
-                .world
-                .insert_resource(crate::flag_view::DisplayClock(now));
-        }
         self.scripts
             .frame(&mut self.net, &mut self.engine.world, dt);
         se_pixel::animate_sprites_by(&mut self.engine.world, dt.as_secs_f32());
