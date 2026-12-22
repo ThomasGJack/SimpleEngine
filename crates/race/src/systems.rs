@@ -514,6 +514,10 @@ pub fn refresh_view(world: &mut World) {
     };
     let state = world.get::<RaceState>(entity).cloned().unwrap_or_default();
     let list = cars(world);
+    // En ligne, les pilotes sont sur le serveur, qui envoie le compteur : ne pas l'effacer.
+    if list.is_empty() {
+        return;
+    }
     let rows = rows(&list);
     update_hud(world, entity, &game, &state, &ground.track, &rows, GO);
     follow(world, &list, &ground, &state, false, 0.0);

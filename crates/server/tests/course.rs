@@ -132,6 +132,17 @@ fn four_players_race_against_four_ai() {
         let state = client.race.state().unwrap().clone();
         assert!(state.hud.speed > 20, "{:?}", state.hud);
         assert_eq!(state.hud.of, "/ 8");
+        // L'écran du jeu montre ce compteur, et ne l'efface pas.
+        let errors = client::race_view::headless_ui(
+            &mut client.engine.world,
+            &client.engine.registry,
+            &assets,
+            glam::Vec2::new(1280.0, 720.0),
+        );
+        assert!(errors.is_empty(), "{errors:?}");
+        let world = &mut client.engine.world;
+        let shown = world.query::<&se_race::RaceHud>().iter(world).next();
+        assert_eq!(shown, Some(&state.hud));
         // La ligne marquée du classement est la sienne.
         let mine = state.hud.standings.iter().find(|l| l.starts_with('›'));
         let name = &list[state.slot as usize].0.name;
