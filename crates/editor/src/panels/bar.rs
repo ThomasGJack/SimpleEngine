@@ -576,7 +576,8 @@ impl EditorUi {
             icons::show(ui, Icon::Film, 14.0, color::muted());
             ui.label(info(scene));
             ui.separator();
-            ui.label(info(se_command::count(state.entity_count(), "objet")));
+            let count = state.known_outline().rows().len();
+            ui.label(info(se_command::count(count, "objet")));
             ui.separator();
             let (mode, ink) = match state.mode() {
                 PlayMode::Edit => ("édition", color::muted()),
