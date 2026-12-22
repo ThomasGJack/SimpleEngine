@@ -155,6 +155,7 @@ pub fn starting_value(name: &str) -> Value {
         "Phone" => json!({"number": "0600000000"}),
         "RoomAir" => json!({"size": [4, 2.5, 4], "opening": [0.9, 2.0]}),
         "Spray" => json!({"liters_per_minute": 100, "radius": 1.0}),
+        "RailTrack" => json!({"points": [[0, 0.7, 0], [0, 0.7, -200]]}),
         "RealMaterial" => json!({"material": "acier"}),
         "ResourceNode" => json!({"kind": "arbre", "charges": 5}),
         "ScatterField" => json!({"model": "@cube", "count": 50, "area": [20, 20]}),
