@@ -200,6 +200,12 @@ impl SoftBody {
         self.modified = true;
     }
 
+    /// SimpleEngine: the total normal impulse the contacts gave to the surface over the last step,
+    /// for the laws that depend on the load carried (rolling resistance).
+    pub fn contact_load(&self) -> Real {
+        self.contact_load
+    }
+
     /// The particle spacing of this soft body: what the impact-adaptive substeps bound the
     /// travel per substep by, and the default contact skin of its collision meshes' colliders.
     pub fn particle_radius(&self) -> Real {

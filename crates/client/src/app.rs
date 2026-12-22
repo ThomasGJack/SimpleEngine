@@ -2075,7 +2075,10 @@ impl App {
                 self.options.game.as_ref(),
                 self.options.project.as_deref(),
             )
-            .and_then(|a| {
+            .and_then(|mut a| {
+                if let Some(window) = &self.window {
+                    a.extend(crate::net_game::window_args(window));
+                }
                 let exe = std::env::current_exe()?;
                 std::process::Command::new(exe).args(a).spawn()?;
                 Ok(())

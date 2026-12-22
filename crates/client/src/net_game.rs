@@ -229,7 +229,7 @@ struct LaunchFile {
     /// Préréglage de rendu.
     #[serde(default)]
     quality: Option<String>,
-    /// Taille de la fenêtre (`1280x720`).
+    /// Taille de la fenêtre (défaut `1280x720`).
     #[serde(default)]
     size: Option<String>,
     /// Plein écran sans bordure.
@@ -295,6 +295,25 @@ pub fn online_args(
     Ok(args)
 }
 
+/// Options qui rouvrent la partie en ligne là où le joueur avait mis la fenêtre du jeu solo.
+pub(crate) fn window_args(window: &Window) -> Vec<String> {
+    let size = window.inner_size();
+    let mut args = Vec::new();
+    if window.fullscreen().is_some() {
+        args.push("--fullscreen".to_owned());
+    } else if size.width >= 64 && size.height >= 64 {
+        args.extend([
+            "--size".to_owned(),
+            format!("{}x{}", size.width, size.height),
+        ]);
+        // Wayland ne dit pas où est la fenêtre : le système la place alors lui-même.
+        if let Ok(at) = window.outer_position() {
+            args.extend(["--position".to_owned(), format!("{},{}", at.x, at.y)]);
+        }
+    }
+    args
+}
+
 /// Options de la partie en ligne d'un jeu qui la joue dans sa propre fenêtre (téléphone) : le
 /// serveur de son `[multiplayer]`, et un cache dans le dossier du jeu.
 ///
@@ -345,7 +364,8 @@ fn read_launch_file(dir: &Path) -> Result<Option<(Vec<String>, bool)>> {
     for (flag, value) in [
         ("--title", file.title),
         ("--quality", file.quality),
-        ("--size", file.size),
+        // Même fenêtre que le jeu en solo.
+        ("--size", file.size.or_else(|| Some("1280x720".to_owned()))),
     ] {
         if let Some(value) = value {
             args.extend([flag.to_owned(), value]);
@@ -2733,6 +2753,10 @@ mod launch_tests {
         assert_eq!(options.server, "127.0.0.1:5000".parse().unwrap());
         assert_eq!(options.size, (1280, 720));
         assert!(options.name.starts_with("Visiteur "), "{}", options.name);
+        // Sans taille écrite : la même fenêtre que le jeu en solo.
+        write("version = 1\nconnect = \"127.0.0.1:5000\"\n");
+        let options = NetOptions::parse(launch_args(&dir).unwrap().unwrap()).unwrap();
+        assert_eq!(options.size, (1280, 720));
         write("version = 2\nconnect = \"x\"\n");
         assert!(
             launch_args(&dir)
