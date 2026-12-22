@@ -19,6 +19,8 @@ pub const SAVE_EXTENSION: &str = "sesave";
 pub const SAVE_VERSION: u32 = 1;
 /// Taille maximale d'une partie.
 pub const MAX_SAVE: usize = 16 * 1024 * 1024;
+/// Longueur des textes d'un résumé (caractères) : le serveur les garde tous en mémoire.
+const MAX_META_TEXT: usize = 200;
 const SYNC_FILE: &str = "synchro.json";
 
 /// Vérifie un nom d'emplacement.
@@ -57,6 +59,21 @@ pub struct SaveMeta {
     pub game_version: String,
     /// Système où elle a été enregistrée (« windows », « linux »…).
     pub device: String,
+}
+
+impl SaveMeta {
+    fn texts(&mut self) -> [&mut String; 3] {
+        [&mut self.title, &mut self.game_version, &mut self.device]
+    }
+
+    /// Coupe les textes trop longs.
+    pub(crate) fn shorten(&mut self) {
+        for text in self.texts() {
+            if let Some((end, _)) = text.char_indices().nth(MAX_META_TEXT) {
+                text.truncate(end);
+            }
+        }
+    }
 }
 
 /// Synchronisation connue d'un emplacement.
@@ -119,6 +136,11 @@ pub enum SlotSync {
     Received,
     /// Le joueur doit choisir ; rien n'a changé d'aucun côté.
     Conflict(Conflict),
+    /// Cette partie n'a pas pu être synchronisée ; les autres le sont quand même.
+    Failed {
+        /// Ce que répond le serveur ou le disque.
+        reason: String,
+    },
 }
 
 /// Parties enregistrées d'un jeu sur ce PC.
@@ -205,6 +227,7 @@ impl SaveStore {
         file.version = SAVE_VERSION;
         file.meta.saved_at = now_unix();
         std::env::consts::OS.clone_into(&mut file.meta.device);
+        file.meta.shorten();
         let text = serde_json::to_string(&file).map_err(|e| CreatorError::file(&path, e))?;
         if text.len() > MAX_SAVE {
             return Err(CreatorError::TooBig {
@@ -320,7 +343,8 @@ impl SaveStore {
         self.save_state(&SyncState::default())
     }
 
-    /// Synchronise toutes les parties. Un conflit ne bloque pas les autres.
+    /// Synchronise toutes les parties. Un conflit, une partie abîmée ou refusée ne bloque pas
+    /// les autres.
     ///
     /// # Errors
     /// Sauvegardes en ligne non activées ou serveur injoignable.
@@ -334,7 +358,15 @@ impl SaveStore {
         slots.dedup();
         let mut out = BTreeMap::new();
         for slot in slots {
-            let result = self.sync_slot(&api, &mut state, &slot, remote.get(&slot))?;
+            let result = match self.sync_slot(&api, &mut state, &slot, remote.get(&slot)) {
+                Ok(result) => result,
+                // Sans réseau ou sans compte, les suivantes échoueraient aussi.
+                Err(e @ (CreatorError::Network { .. } | CreatorError::NotLinked)) => return Err(e),
+                Err(e @ CreatorError::Refused { status: 401, .. }) => return Err(e),
+                Err(e) => SlotSync::Failed {
+                    reason: e.to_string(),
+                },
+            };
             self.save_state(&state)?;
             out.insert(slot, result);
         }
@@ -356,7 +388,7 @@ impl SaveStore {
                 state.slots.remove(slot);
                 Ok(SlotSync::Same)
             }
-            (None, Some(remote)) => self.receive(api, state, slot, remote),
+            (None, Some(remote)) => self.receive(api, state, slot, remote, None),
             (Some(bytes), None) => self.push(api, state, slot, &bytes, 0),
             (Some(bytes), Some(remote)) => {
                 if hash.as_deref() == Some(remote.hash.as_str()) {
@@ -366,16 +398,20 @@ impl SaveStore {
                 let local_changed = hash.as_deref() != Some(known.hash.as_str());
                 let remote_changed = remote.revision != known.revision;
                 match (local_changed, remote_changed) {
-                    (true, true) => Ok(SlotSync::Conflict(Conflict {
-                        slot: slot.to_owned(),
-                        local: self.load(slot).map(|f| f.meta).unwrap_or_default(),
-                        remote: remote.meta.clone(),
-                    })),
+                    (true, true) => Ok(self.conflict(slot, remote)),
                     (true, false) => self.push(api, state, slot, &bytes, known.revision),
-                    (false, _) => self.receive(api, state, slot, remote),
+                    (false, _) => self.receive(api, state, slot, remote, hash.as_deref()),
                 }
             }
         }
+    }
+
+    fn conflict(&self, slot: &str, remote: &Remote) -> SlotSync {
+        SlotSync::Conflict(Conflict {
+            slot: slot.to_owned(),
+            local: self.load(slot).map(|f| f.meta).unwrap_or_default(),
+            remote: remote.meta.clone(),
+        })
     }
 
     /// Envoie la version de ce PC ; `base` : version en ligne qu'elle remplace.
@@ -397,11 +433,8 @@ impl SaveStore {
             // L'autre PC a envoyé la sienne entre la liste et cet envoi.
             Err(CreatorError::Refused { status: 409, .. }) => {
                 let remote = remote_saves(api)?;
-                return Ok(SlotSync::Conflict(Conflict {
-                    slot: slot.to_owned(),
-                    local: self.load(slot).map(|f| f.meta).unwrap_or_default(),
-                    remote: remote.get(slot).map(|r| r.meta.clone()).unwrap_or_default(),
-                }));
+                let remote = remote.get(slot).cloned().unwrap_or_default();
+                return Ok(self.conflict(slot, &remote));
             }
             Err(e) => return Err(e),
         };
@@ -415,12 +448,15 @@ impl SaveStore {
         Ok(SlotSync::Sent)
     }
 
+    /// Reçoit la version en ligne ; `replaced` : empreinte de la partie de ce PC qu'elle
+    /// remplace (`None` : l'emplacement est vide).
     fn receive(
         &self,
         api: &CreatorApi,
         state: &mut SyncState,
         slot: &str,
         remote: &Remote,
+        replaced: Option<&str>,
     ) -> Result<SlotSync, CreatorError> {
         let (status, bytes) = api.call("GET", &format!("/sauvegardes/{slot}"), None)?;
         // Une partie coupée en route ne remplace jamais celle de ce PC.
@@ -433,6 +469,10 @@ impl SaveStore {
             });
         }
         parse(&bytes).map_err(|reason| CreatorError::file(&self.dir.join(slot), reason))?;
+        // Le joueur a enregistré pendant le téléchargement : sa partie n'est pas écrasée.
+        if self.bytes(slot)?.as_deref().map(sha256_hex).as_deref() != replaced {
+            return Ok(self.conflict(slot, remote));
+        }
         self.write(slot, &bytes)?;
         state.slots.insert(slot.to_owned(), remote.known());
         Ok(SlotSync::Received)
@@ -460,14 +500,16 @@ impl SaveStore {
             let bytes = self.bytes(slot)?.unwrap_or_default();
             self.push(&api, &mut state, slot, &bytes, remote.revision)?;
         } else {
+            let local = self.bytes(slot)?;
             if keep == Keep::Both
-                && let Some(bytes) = self.bytes(slot)?
+                && let Some(bytes) = &local
             {
                 let name = self.free_slot(slot);
-                self.write(&name, &bytes)?;
+                self.write(&name, bytes)?;
                 copy = Some(name);
             }
-            self.receive(&api, &mut state, slot, remote)?;
+            let replaced = local.as_deref().map(sha256_hex);
+            self.receive(&api, &mut state, slot, remote, replaced.as_deref())?;
         }
         self.save_state(&state)?;
         Ok(copy)

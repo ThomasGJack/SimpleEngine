@@ -39,6 +39,11 @@ fn extremes() -> [Value; 9] {
     ]
 }
 
+/// Les plus grands nombres que les champs entiers acceptent, essayés en plus sur eux.
+fn whole_extremes() -> [Value; 3] {
+    [json!(u8::MAX), json!(u16::MAX), json!(u32::MAX)]
+}
+
 fn scene_files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -164,6 +169,7 @@ fn samples(target: &mut impl Target, root: &Path) -> Vec<Components> {
         .chain(joints())
         .chain(liquids())
         .chain(gases())
+        .chain(broken())
         .collect();
     for sample in &extra {
         if let Err(e) = load(target.engine(), sample) {
@@ -285,7 +291,30 @@ fn gases() -> impl Iterator<Item = Components> {
     .map(|sample| sample.as_object().unwrap().clone())
 }
 
-/// Corps en chute libre, loin de l'entité étudiée.
+/// Un mur brisé, une caisse creuse en morceaux et un coussin.
+fn broken() -> impl Iterator<Item = Components> {
+    let at = json!({ "translation": [0, 1, 0] });
+    let whole = json!({ "box": { "half_extents": [1, 1, 0.1] } });
+    let rubble = |shell: Value| {
+        json!({ "shape": whole, "offset": [0, 0, 0], "pieces": 12, "origin": [0.1, 0.1, 0],
+            "seed": 3, "shell": shell, "anchors": "bottom", "strength": 1, "joint": 0.5,
+            "density": 2000, "friction": 0.6, "broken_at": 1, "tint": [1, 1, 1, 1],
+            "movable": true })
+    };
+    [
+        json!({ "Transform3d": at, "Rubble": rubble(json!(null)), "RubbleShards": { "loose": [
+            { "shard": 2, "position": [0, 2, 0], "rotation": [0, 0, 0, 1],
+              "velocity": [1, 0, 0], "spin": [0, 1, 0], "resting": false }], "gone": [3] } }),
+        json!({ "Transform3d": at, "Rubble": rubble(json!(0.02)) }),
+        json!({ "Transform3d": at, "RealMaterial": { "material": "flexible_foam" },
+            "SoftBody": { "shape": whole, "cells": 4, "young": 0.1, "poisson": 0.3,
+                "density": 40, "friction": 0.5, "damping": 0.2, "strength": 1, "pinned": false } }),
+    ]
+    .into_iter()
+    .map(|sample| sample.as_object().unwrap().clone())
+}
+
+/// Boule d'acier en chute libre, loin de l'entité étudiée : même un ouragan ne la porte pas.
 const WITNESS: &str = "témoin";
 
 /// Le témoin tombe comme si de rien n'était : une valeur absurde ailleurs n'a pas gagné tout
@@ -318,7 +347,7 @@ fn load(engine: &mut Engine, components: &Components) -> Result<(), String> {
         { "components": components },
         { "components": neighbour },
         { "components": { "Name": WITNESS, "Transform3d": {"translation": [60.0, 500.0, 60.0]},
-            "RigidBody3d": {}, "Collider3d": {"shape": {"sphere": {"radius": 0.5}}} } },
+            "RigidBody3d": {}, "Collider3d": {"shape": {"sphere": {"radius": 0.5}}, "density": 8000} } },
     ]});
     se_core::load_scene_str(
         &mut engine.world,
@@ -361,7 +390,14 @@ pub fn check(mut target: impl Target) {
                 if !tried.insert(format!("{component}{kind}{path}")) {
                     continue;
                 }
-                for extreme in extremes() {
+                let whole = value
+                    .pointer(&path)
+                    .is_some_and(|v| v.is_u64() || v.is_i64());
+                let mut tried_values = extremes().to_vec();
+                if whole {
+                    tried_values.extend(whole_extremes());
+                }
+                for extreme in tried_values {
                     let mut changed = sample.clone();
                     let Some(leaf) = changed
                         .get_mut(component)
