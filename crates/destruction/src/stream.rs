@@ -34,6 +34,8 @@ use crate::wire::{
 const TOLERANCE: (f32, f32) = (0.02, 0.004);
 /// Réserve de débit (s) : de quoi annoncer d'un coup une cassure de 200 morceaux.
 const RESERVE: f32 = 1.0;
+/// Octets par seconde tolérés en plus des deux budgets : voix, sons, messages.
+const BESIDES: f32 = 2048.0;
 /// Part de la réserve que les corrections en vol laissent aux annonces d'une cassure.
 const KEPT: f32 = 0.25;
 /// Octets d'une trame, pour tenir dans un paquet.
@@ -204,6 +206,13 @@ pub fn send(net: &mut NetServer, world: &mut World) {
             ..Viewer::default()
         });
         viewer.allowance = (viewer.allowance + rate * dt).min(rate * RESERVE);
+        // Pendant un effondrement, les éléments entiers qui tombent prennent aussi leur part :
+        // les morceaux attendent, pour que la somme tienne dans les deux budgets.
+        let room = net.load_of(id).map_or(f32::MAX, |(sent, budget)| {
+            budget as f32 + rate + BESIDES - sent as f32
+        });
+        let saved = (viewer.allowance - room.max(0.0)).max(0.0);
+        viewer.allowance -= saved;
         // Hors de vue, le client a tout oublié ; de nouveau visible, il faut tout redire.
         viewer.rubbles.retain(|e, _| {
             rubbles
@@ -237,6 +246,7 @@ pub fn send(net: &mut NetServer, world: &mut World) {
             (&rubbles, &softs),
             (tick, gravity, rate * RESERVE),
         );
+        viewer.allowance += saved;
         sent |= bytes > 0;
         stream.bytes.insert(id, bytes);
     }

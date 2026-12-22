@@ -6,7 +6,7 @@ use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SimLod};
-use se_ecs::{ComponentRegistry, EcsError, Environment, Transform3d, Weather};
+use se_ecs::{ComponentRegistry, EcsError, Transform3d};
 use se_net::{Bot, Everywhere, MoveInput, Player, Replicated};
 use se_physics::{Physics3d, Physics3dConfig, install_physics3d};
 
@@ -21,6 +21,7 @@ use crate::land::rail::RailTrack;
 use crate::land::{Rigging, refresh, refresh_rails};
 use crate::params::VehicleParams;
 use crate::physics::step;
+use crate::road::road_weather;
 use crate::seats::{ensure_id, seat_transform};
 use crate::solid::{WorldGround, ensure_vehicle_bodies, recoil};
 use crate::state::VehicleState;
@@ -58,20 +59,6 @@ fn driver_went_silent(world: &mut World, vehicle: Entity) -> bool {
     alone
 }
 
-/// Eau et neige sur la route (0 à 1 chacune), d'après la météo de la scène.
-#[must_use]
-pub fn road_weather(world: &World) -> (f32, f32) {
-    let Some(sky) = crate::solid::only::<Environment>(world) else {
-        return (0.0, 0.0);
-    };
-    let wet = match sky.weather {
-        Weather::Rain => 0.6,
-        Weather::Storm => 1.0,
-        _ => 0.0,
-    };
-    (wet, sky.snow.clamp(0.0, 1.0))
-}
-
 /// Véhicule prêt pour son pas : sa sorte et son état, une fois compté le choc rendu par les
 /// objets poussés pendant le dernier pas de la physique.
 fn ready(world: &mut World, entity: Entity) -> Option<(Vehicle, VehicleState)> {
@@ -93,7 +80,10 @@ fn ready(world: &mut World, entity: Entity) -> Option<(Vehicle, VehicleState)> {
         VehicleParams::RealCar(_) | VehicleParams::Built(_)
     ) {
         // Dans l'état, donc envoyée au conducteur : il prédit avec la même route mouillée.
-        (state.car.wet, state.car.snow) = road_weather(world);
+        let at = world
+            .get::<Transform3d>(entity)
+            .map_or(Vec3::ZERO, |t| t.translation);
+        (state.car.wet, state.car.snow) = road_weather(world, at, state.car.wet);
         if let VehicleParams::Built(b) = &vehicle.params
             && b.land.bike.is_some()
         {

@@ -172,7 +172,11 @@ impl Rooms {
             None => Rain::Even(0.0),
         };
         let outside = Air {
-            kelvin: environment.map_or(f64::from(Heat::ROOM), |e| f64::from(e.air_temperature())),
+            kelvin: match found {
+                Some((_, Some(sky))) => 273.15 + f64::from(sky.temperature),
+                Some((env, None)) => f64::from(env.air_temperature()),
+                None => f64::from(Heat::ROOM),
+            },
             oxygen: AIR_OXYGEN,
             wind: environment.map_or([0.0; 2], |e| e.wind),
         };

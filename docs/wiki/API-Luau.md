@@ -19,6 +19,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
 - [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (14)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
+- [structure](#structure) : Bâtiments qui portent une charge et s'effondrent, explosions, débris (3)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
 - [scene](#scene) : Niveau suivant, recommencer, retour au menu (4)
@@ -1413,6 +1414,44 @@ Limite les débris gardés, les morceaux par objet et le débit par joueur.
 
 ```lua
 destruction.settings({ max_debris = 400 })
+```
+
+## structure
+
+Bâtiments qui portent une charge et s'effondrent, explosions, débris.
+
+### structure.object
+
+`structure.object(args: {id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, rebar: number?, tie: number?, resting: boolean?, load: number?, strength: number?, joint: number?, shell: number?, floors: number?, bays: {number}?, bay: number?, storey: number?, cast: boolean?, repair: boolean?}): {EntityId}`
+
+Crée un élément porteur (post, beam, slab, wall) ou un immeuble (building), rend porteuses les constructions des joueurs (pieces) ou un objet existant, ou répare. Renvoie les éléments touchés.
+
+```lua
+local poteau = structure.object({ kind = "post", position = { 0, 0, -5 } })[1]
+structure.object({ id = poteau, load = 20000 })
+```
+
+### structure.clear
+
+`structure.clear(args: {id: EntityId?, position: {number}?, radius: number?}): number`
+
+Déblaie les morceaux détachés et les éléments tombés d'une zone, d'un objet ou de la scène ; renvoie leur nombre.
+
+```lua
+local retires = structure.clear({ position = { 0, 0, 0 }, radius = 8 })
+log.info(retires, "débris déblayés")
+```
+
+### structure.state
+
+`structure.state(args: {id: EntityId?}): {totals: any, most_loaded: {any}, fallen: {EntityId}, broken: {EntityId}, breaks: {any}, problems: {any}}`
+
+Part de la résistance employée par chaque élément (used, 1 = rupture), éléments tombés et brisés, dernières ruptures.
+
+```lua
+for _, piece in structure.state({}).most_loaded do
+    log.info(piece.name, piece.used)
+end
 ```
 
 ## wind

@@ -21,6 +21,7 @@ pub mod resources;
 pub mod script_net;
 pub mod script_players;
 pub mod shard_tools;
+pub mod shown;
 pub mod shutdown;
 pub mod smoothing;
 pub mod social;
@@ -200,6 +201,7 @@ impl GameServer {
         engine
             .registry
             .register::<se_net::NetAudible>("NetAudible")?;
+        shown::register(&mut engine.registry)?;
         // Physique 3D (phase 18) : `rapier3d`, pour les scènes 3D et les avatars 3D.
         // Les liquides (phase 153) poussent les corps juste avant le pas de physique.
         se_physics::register_physics3d_components(&mut engine.registry)?;
@@ -298,7 +300,7 @@ impl GameServer {
         }
         let admin = ServerAdmin::start(&admin, &config.name)?;
         // Monde modifiable (phase 29) : installé, rechargé depuis la base (qui fait foi).
-        let building = BuildingState::start(&mut engine, world_persistence)?;
+        let building = BuildingState::start(&mut engine, world_persistence, &scene_name(config))?;
         let mut replication = ReplicationRegistry::base();
         replication.add("Health", &engine.registry)?;
         // Phase 31 : animation avancée décidée par le serveur (phase 79 : Allure).
@@ -312,9 +314,9 @@ impl GameServer {
         ] {
             replication.add(name, &engine.registry)?;
         }
-        // Phases 123, 154 et 156 : feux, explosions, chaleur visible et jets d'eau ; le calcul
+        // Phase 154 : chaleur visible et jets d'eau (feux et explosions : `SHOWN`) ; le calcul
         // reste au serveur.
-        for name in ["Heat", "SmokeFire", "Spray"] {
+        for name in ["Heat", "Spray"] {
             replication.add(name, &engine.registry)?;
         }
         // Phase 155 : mesures de chaque appareil ; les circuits ne se calculent qu'ici.
@@ -330,8 +332,8 @@ impl GameServer {
         for name in se_destruction::REPLICATED {
             replication.add(name, &engine.registry)?;
         }
-        // Phase 162 : végétation vivante et glace des lacs.
-        for name in ["Planting", "PlantView", "Water", "IceCover"] {
+        // Phase 162 : végétation vivante et glace des lacs (l'eau est dans `SHOWN`).
+        for name in ["Planting", "PlantView", "IceCover"] {
             replication.add(name, &engine.registry)?;
         }
         // Phase 158 : de quoi refaire le même vent chez chaque client.
@@ -345,6 +347,11 @@ impl GameServer {
         for name in se_action::ACTION_REPLICATED {
             replication.add(name, &engine.registry)?;
         }
+        for name in shown::SHOWN {
+            replication.add(name, &engine.registry)?;
+        }
+        // En dernier : la taille des entités est celle de la fin du tick.
+        engine.add_fixed_systems(shown::update_reach);
         // Phase 65 : la scène (ou l'instantané) contient un `LivingCity` → ville habitée.
         let city = se_living_city::populate_from_scene(&mut engine)?;
         let mut config = config.clone();
@@ -579,6 +586,9 @@ impl GameServer {
             p.commit(&changed);
         }
         self.net.send(&mut self.engine.world, &self.engine.registry);
+        self.net.send_tilts(&self.engine.world, |world, entity| {
+            world.get::<se_vehicle::Vehicle>(entity).is_some()
+        });
         world_sounds::send(
             &mut self.world_sounds,
             &mut self.net,
@@ -846,6 +856,12 @@ pub struct UpdateShutdown {
     pub entities: usize,
     /// Chemin de l'instantané.
     pub snapshot: std::path::PathBuf,
+}
+
+/// Nom de la scène du serveur, sans son dossier : les ruines gardées en base lui appartiennent.
+fn scene_name(config: &ServerConfig) -> String {
+    let file = config.scene.as_ref().and_then(|s| s.file_name());
+    file.map_or_else(String::new, |f| f.to_string_lossy().into_owned())
 }
 
 /// Charge `scene` et marque toutes ses entités comme répliquées.

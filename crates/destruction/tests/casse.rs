@@ -339,7 +339,7 @@ fn wooden_pieces_float_and_stone_pieces_sink() {
             direction: Vec3::NEG_Y,
             speed: 60.0,
             mass: 100.0,
-            radius: 0.1,
+            radius: 0.15,
             young: 2e11,
         };
         e.world.resource_mut::<Ruins>().strike(w, None, hit);

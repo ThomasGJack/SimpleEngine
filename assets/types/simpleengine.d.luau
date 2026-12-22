@@ -260,6 +260,16 @@ declare destruction: {
     settings: (args: {max_debris: number?, max_pieces: number?, network_kb: number?}) -> EntityId,
 }
 
+-- Bâtiments qui portent une charge et s'effondrent, explosions, débris
+declare structure: {
+    -- Crée un élément porteur (post, beam, slab, wall) ou un immeuble (building), rend porteuses les constructions des joueurs (pieces) ou un objet existant, ou répare. Renvoie les éléments touchés.
+    object: (args: {id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, rebar: number?, tie: number?, resting: boolean?, load: number?, strength: number?, joint: number?, shell: number?, floors: number?, bays: {number}?, bay: number?, storey: number?, cast: boolean?, repair: boolean?}) -> {EntityId},
+    -- Déblaie les morceaux détachés et les éléments tombés d'une zone, d'un objet ou de la scène ; renvoie leur nombre.
+    clear: (args: {id: EntityId?, position: {number}?, radius: number?}) -> number,
+    -- Part de la résistance employée par chaque élément (used, 1 = rupture), éléments tombés et brisés, dernières ruptures.
+    state: (args: {id: EntityId?}) -> {totals: any, most_loaded: {any}, fallen: {EntityId}, broken: {EntityId}, breaks: {any}, problems: {any}},
+}
+
 -- Vent réel : force, abris, ventilateurs, drapeaux
 declare wind: {
     -- Règle le vent : force de 0 à 12 (Beaufort) et point cardinal d'où il vient, ou vitesse en m/s.

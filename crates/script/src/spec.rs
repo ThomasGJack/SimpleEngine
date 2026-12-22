@@ -1233,6 +1233,10 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "destruction",
         "Casse et corps mous : murs, vitres, caisses, objets déformables",
     ),
+    (
+        "structure",
+        "Bâtiments qui portent une charge et s'effondrent, explosions, débris",
+    ),
     ("wind", "Vent réel : force, abris, ventilateurs, drapeaux"),
     ("camera", "Caméra du jeu"),
     ("scene", "Niveau suivant, recommencer, retour au menu"),
