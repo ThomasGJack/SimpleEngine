@@ -43,7 +43,8 @@ qu'un cinquième de cœur. Ils réservent donc deux cœurs chacun, et non plus t
 qui la chargent vraiment, ou qui échouent avec des voisins, restent seuls (`threads-required =
 "num-test-threads"` dans le profil `ci-calme`).
 
-**Nouveau test en temps réel** : l'ajouter au filtre des tests chronométrés de
+**Nouveau test en temps réel** : rien à faire dans `crates/server/tests` et `crates/net/tests`, ils
+sont tous chronométrés d'office. Ailleurs, l'ajouter au filtre des tests chronométrés de
 `.config/nextest.toml`, aux deux endroits (le script refuse de démarrer s'ils diffèrent). Mieux :
 faire avancer le jeu tick par tick sans regarder l'horloge ; le test n'a alors besoin de rien.
 

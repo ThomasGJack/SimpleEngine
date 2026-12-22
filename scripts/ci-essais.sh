@@ -20,12 +20,12 @@ if [ -z "$filtre" ] || [ "$(grep -cF "'$filtre'" "$config")" -ne 2 ]; then
 fi
 
 # Un test qui joue une partie au rythme de l'horloge échoue au hasard sur une machine chargée : il
-# doit être dans le second passage.
+# doit être dans le second passage. (`server` et `se_net` y sont d'office.)
 oublies=""
 while IFS= read -r fichier; do
   nom="$(basename "$fichier" .rs)"
   case "$filtre" in *"binary($nom)"*) ;; *) oublies="$oublies $fichier" ;; esac
-done < <(grep -lE 'until_next_tick' crates/*/tests/*.rs)
+done < <(grep -lE 'until_next_tick' crates/*/tests/*.rs | grep -vE '^crates/(server|net)/')
 if [ -n "$oublies" ]; then
   echo "ERREUR : tests en temps réel absents du filtre des tests chronométrés de $config :" >&2
   echo "$oublies" >&2
