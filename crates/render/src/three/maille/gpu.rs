@@ -1148,7 +1148,7 @@ impl MailleRenderer {
         self.active = true;
     }
 
-    /// La pyramide ne sert plus : modèles changés, ou image suivante vue d'ailleurs (VR).
+    /// La pyramide ne sert plus : modèles changés, ou image suivante vue d'ailleurs (VR, écran partagé).
     pub(crate) fn invalidate_hzb(&mut self) {
         if let Some(hzb) = &mut self.hzb {
             hzb.invalidate();

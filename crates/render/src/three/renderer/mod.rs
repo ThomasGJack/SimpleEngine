@@ -61,7 +61,7 @@ use crate::three::occlusion::{
 };
 use crate::three::post::{
     AntiAliasing, HDR_FORMAT, NORMAL_FORMAT, PostFrame, PostProcessor, PostSettings, Quality,
-    ShadowFilter, TargetLayout, taa_jitter,
+    ShadowFilter, TargetLayout, ViewHistory, taa_jitter,
 };
 use crate::three::profile::{
     CpuTimer, EARLY_SUBMIT_STAGE, GpuTimer, PassTime, RenderProfile, SUBMIT_STAGE,
@@ -277,6 +277,10 @@ pub struct Renderer3d {
     stream_budget: u64,
     /// Phase 94 : qualité automatique selon le budget de temps.
     budget: BudgetController,
+    /// Phase 131 : vue d'écran partagé en cours et nombre de vues de l'image.
+    split: (usize, usize),
+    /// Phase 131 : historique des vues qui ne sont pas en cours (vide sans écran partagé).
+    view_histories: Vec<ViewHistory>,
 }
 
 impl Renderer3d {
@@ -315,6 +319,36 @@ impl Renderer3d {
     #[must_use]
     pub fn detected_quality(&self) -> Quality {
         self.detected
+    }
+
+    /// Phase 131 : choisit la vue d'écran partagé que le prochain [`Self::draw`] dessine.
+    /// Chaque vue garde son historique (TAA, exposition, flou de mouvement). `count` = 1 :
+    /// plein écran, les historiques des autres vues sont libérés.
+    ///
+    /// À plus d'une vue, ce qui suit une seule caméra est remplacé : Lueur laisse la place aux
+    /// sondes de lumière de la scène (communes à tous), et les cartes d'ombre du soleil sont
+    /// redessinées pour chaque vue. Soumettre chaque vue à part : les tampons sont partagés.
+    pub fn select_view(&mut self, index: usize, count: usize) {
+        let count = count.max(1);
+        let index = index.min(count - 1);
+        let (current, before) = self.split;
+        if current != index {
+            let len = count.max(before).max(current + 1);
+            self.view_histories.resize_with(len, ViewHistory::default);
+            self.post.swap_history(&mut self.view_histories[current]);
+            self.post.swap_history(&mut self.view_histories[index]);
+        }
+        if count == 1 {
+            self.view_histories.clear();
+        } else {
+            self.view_histories.truncate(count);
+        }
+        if before != count || current != index {
+            // Pyramide de profondeur, cartes d'ombre : elles suivaient l'autre caméra.
+            self.maille.invalidate_hzb();
+            self.shadow_cache.clear();
+        }
+        self.split = (index, count);
     }
 
     /// Réglages de post-traitement réellement appliqués à la dernière image (après bornage

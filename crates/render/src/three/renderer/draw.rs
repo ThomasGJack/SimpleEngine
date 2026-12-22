@@ -34,7 +34,11 @@ impl Renderer3d {
         } else {
             0.0
         };
-        self.clock += f64::from(dt);
+        // Écran partagé : le temps n'avance qu'une fois par image, pas à chaque vue.
+        let first_view = self.split.0 == 0;
+        if first_view {
+            self.clock += f64::from(dt);
+        }
         let measured = if self.profile.gpu_timing {
             self.profile.gpu_ms
         } else {
@@ -46,11 +50,20 @@ impl Renderer3d {
         if !frame.continuous {
             self.forget_history();
         }
+        // Phase 131 : le budget de temps vaut pour toute l'image, donc partagé entre les vues ;
+        // les réglages attachés à une seule caméra sont coupés (voir `select_view`).
+        if self.split.1 > 1 {
+            settings.budget.target_ms /= self.split.1 as f32;
+            settings.lueur.enabled = false;
+            settings.shadows.cache = false;
+        }
         // Une capture montre les réglages demandés, sans la baisse de qualité automatique.
-        let budget_level = if frame.continuous {
+        let budget_level = if !frame.continuous {
+            0
+        } else if first_view {
             self.budget.update(&settings.budget, measured, dt)
         } else {
-            0
+            self.budget.level()
         };
         apply_level(&mut settings, budget_level);
         // Phase 97 : lot de commandes à part pour Lueur (et la TLAS), soumis dès qu'il est
@@ -686,7 +699,8 @@ impl Renderer3d {
             sun_color: light.color * light.intensity.max(0.0),
             sun_on: light.intensity > 0.0,
             sky: [0.35, 0.55, 0.9, (light.ambient.length() * 2.0).max(0.3)],
-            reset: !frame.continuous,
+            // L'historique des rayons suit une seule caméra.
+            reset: !frame.continuous || self.split.1 > 1,
         };
         let (hybrid_out, path_done) = if tlas_built && (rt_hybrid || rt_path) {
             if !late && frame.sky.is_none() {

@@ -38,6 +38,50 @@ pub trait Ground: Send + Sync {
         let _ = radius;
         center
     }
+
+    /// Hauteur du sol sous un véhicule à l'altitude `level` (phase 114) : un pont ou un
+    /// plancher au-dessus de lui ne compte pas. Par défaut : [`Ground::height`].
+    fn height_from(&self, x: f32, z: f32, level: f32) -> f32 {
+        let _ = level;
+        self.height(x, z)
+    }
+
+    /// Comme [`Ground::push_out`], pour un véhicule à l'altitude `level`.
+    fn push_out_from(&self, center: Vec2, radius: f32, level: f32) -> Vec2 {
+        let _ = level;
+        self.push_out(center, radius)
+    }
+
+    /// Premier mur sur le trajet d'une boule de `radius` m, de `from` à `from + delta` :
+    /// part du trajet parcourue et normale du mur. Par défaut : rien.
+    fn sweep(&self, from: Vec3, delta: Vec3, radius: f32) -> Option<(f32, Vec3)> {
+        let _ = (from, delta, radius);
+        None
+    }
+}
+
+/// Un sol lu depuis l'altitude d'un véhicule.
+pub(crate) struct AtLevel<'a> {
+    pub ground: &'a dyn Ground,
+    pub level: f32,
+}
+
+impl Ground for AtLevel<'_> {
+    fn height(&self, x: f32, z: f32) -> f32 {
+        self.ground.height_from(x, z, self.level)
+    }
+
+    fn water_level(&self, x: f32, z: f32) -> Option<f32> {
+        self.ground.water_level(x, z)
+    }
+
+    fn push_out(&self, center: Vec2, radius: f32) -> Vec2 {
+        self.ground.push_out_from(center, radius, self.level)
+    }
+
+    fn sweep(&self, from: Vec3, delta: Vec3, radius: f32) -> Option<(f32, Vec3)> {
+        self.ground.sweep(from, delta, radius)
+    }
 }
 
 /// Lac rectangulaire (aligné sur les axes) : fond plat à `level - depth`.

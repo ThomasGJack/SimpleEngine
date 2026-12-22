@@ -147,6 +147,7 @@ impl ComponentRegistry {
         let _ = registry.register::<Tilemap>("Tilemap");
         let _ = registry.register::<Billboard>("Billboard");
         let _ = registry.register::<crate::UiLabel>("UiLabel");
+        let _ = registry.register::<crate::PlayerView>("PlayerView");
         let _ = registry.register::<crate::Environment>("Environment");
         let _ = registry.register::<crate::Water>("Water");
         let _ = registry.register::<crate::GrassField>("GrassField");
@@ -154,6 +155,7 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::RealMaterial>("RealMaterial");
         let _ = registry.register::<crate::Decal3d>("Decal3d");
         let _ = registry.register::<crate::ParticleEmitter>("ParticleEmitter");
+        let _ = registry.register::<crate::SmokeFire>("SmokeFire");
         let _ = registry.register::<crate::RenderStyle>("RenderStyle");
         let _ = registry.register::<crate::AdvancedRendering>("AdvancedRendering");
         let _ = registry.register::<PointLight>("PointLight");
@@ -438,6 +440,7 @@ mod tests {
                     "ParticleEmitter",
                     "Occluder2d",
                     "ScatterField",
+                    "SmokeFire",
                     "Sprite",
                     "Tilemap",
                     "Transform3d",

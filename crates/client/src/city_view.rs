@@ -109,7 +109,6 @@ impl CityView {
             decor.plan.shops.len(),
             decor.objects()
         );
-        net.set_walk_rule(Some(decor.ground.walk_rule()));
         if let Some(quality) = self.quality {
             engine.world.spawn(RenderSettings {
                 quality: Some(quality),

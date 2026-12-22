@@ -16,7 +16,7 @@ use se_vehicle::seats::{plan_enter, plan_exit, vehicle_ids, vehicle_of};
 use se_vehicle::{
     FLAG_CRASHED, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, Seated, Seats,
     VEHICLE_TYPE_EXTENSION, Vehicle, VehicleAi, VehicleControls, VehicleKind, VehicleParams,
-    VehicleType, initial_state, world_ground,
+    VehicleType, WorldGround, initial_state,
 };
 use serde_json::{Map, Value, json};
 
@@ -287,8 +287,8 @@ impl ToolContext<'_> {
             .get("yaw")
             .and_then(Value::as_f64)
             .map_or(0.0, |d| (d as f32).to_radians());
-        let ground = world_ground(&self.engine.world);
-        let state = initial_state(&ty.params, ground.0.as_ref(), Vec2::new(x, z), Some(y), yaw);
+        let ground = WorldGround::new(&self.engine.world, None);
+        let state = initial_state(&ty.params, &ground, Vec2::new(x, z), Some(y), yaw);
         let vehicle = ty.component();
         let model = ty
             .model

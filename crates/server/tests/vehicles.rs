@@ -351,7 +351,7 @@ fn hundred_vehicles_smooth_at_150_ms() {
             last_frame = now;
             for (i, p) in players.iter_mut().enumerate() {
                 p.sync_world(&mut mirrors[i], &registry);
-                vehicles[i].sync_world(p, &mut mirrors[i], &ground, FRAME.as_secs_f32());
+                vehicles[i].sync_world(p, &mut mirrors[i], FRAME.as_secs_f32());
                 if drive_start[i].is_some() {
                     smooth[i].observe(p, &mirrors[i], vehicles[i].vehicle());
                 }

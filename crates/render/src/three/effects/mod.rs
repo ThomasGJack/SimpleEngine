@@ -152,7 +152,8 @@ impl ParticleParams {
     }
 
     /// Distance que peut atteindre une particule (m).
-    fn reach(&self) -> f32 {
+    #[must_use]
+    pub fn reach(&self) -> f32 {
         let life = self.lifetime[1].max(0.0);
         self.radius.max(0.0)
             + self.size[0].max(self.size[1]).max(0.0)

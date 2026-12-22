@@ -41,10 +41,13 @@ mod lights;
 mod maille;
 mod material;
 mod material_text;
+mod player_view;
 mod real_material;
 mod registry;
 mod render_settings;
 mod scatter;
+mod smoke_fire;
+mod smoke_fire_text;
 mod ui_label;
 
 pub use bevy_ecs;
@@ -80,6 +83,7 @@ pub use material::{
     Style, Upscaler,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
+pub use player_view::PlayerView;
 pub use real_material::RealMaterial;
 pub use registry::{ComponentRegistry, DecodedComponent, SerializedComponents};
 pub use render_settings::{
@@ -91,4 +95,6 @@ pub use render_settings::{
     TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
 };
 pub use scatter::ScatterField;
-pub use ui_label::UiLabel;
+pub use smoke_fire::{EffectPreview, EffectStart, SmokeFire, SmokeFireReport, SmokeFireReports};
+pub use smoke_fire_text::{FireEffect, fire_from_text, sparks};
+pub use ui_label::{LabelAnchor, UiLabel};

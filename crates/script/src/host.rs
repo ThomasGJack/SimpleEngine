@@ -1702,10 +1702,11 @@ pub fn run_scripts(world: &mut World) {
     });
 }
 
-/// Branche les scripts sur les parties rejouables (phase 111) : actions d'`input.toml`,
-/// signaux (clics, joueurs, interface…), minuteries des scripts globaux et graine de `math.random`.
+/// Branche les scripts sur les parties rejouables (phase 111) : actions d'`input.toml` de chaque
+/// joueur, volumes et mixage lus par les scripts, signaux (clics, joueurs, interface…),
+/// minuteries des scripts globaux et graine de `math.random`.
 pub fn add_session_hooks(world: &mut World) {
-    use crate::ScriptActions;
+    use crate::{ScriptActions, ScriptAudio};
     let mut hooks = world
         .get_resource_or_insert_with(se_core::SessionHooks::default)
         .clone();
@@ -1720,6 +1721,20 @@ pub fn add_session_hooks(world: &mut World) {
                 None => {
                     world.remove_resource::<ScriptActions>();
                 }
+            }
+            Ok(())
+        },
+    );
+    hooks.channel(
+        "audio",
+        |world| serde_json::to_value(world.get_resource::<ScriptAudio>()?).ok(),
+        |world, value| {
+            let audio: Option<ScriptAudio> =
+                serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+            if let Some(audio) = audio {
+                world
+                    .get_resource_or_insert_with(ScriptAudio::default)
+                    .restore(audio);
             }
             Ok(())
         },

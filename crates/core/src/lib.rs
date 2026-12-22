@@ -5,6 +5,7 @@
 
 mod animation;
 mod asset_ids;
+mod effects;
 mod engine;
 mod error;
 mod faults;

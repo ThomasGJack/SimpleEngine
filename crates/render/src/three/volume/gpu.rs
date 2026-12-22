@@ -65,6 +65,8 @@ struct Cluster {
 /// Ce qui change d'une image à l'autre.
 pub(super) struct StepParams {
     pub(super) params: VolumeParams,
+    /// Position de la source (monde).
+    pub(super) source: Vec3,
     pub(super) obstacles: ObstacleSet,
     /// Lumière que ce volume a donnée à la scène (à ne pas compter deux fois).
     pub(super) light: Vec3,
@@ -86,6 +88,8 @@ pub(super) struct GpuVolume {
     /// Temps écoulé depuis le dernier pas (s), pour l'affichage.
     pub(super) fraction: f32,
     params: VolumeParams,
+    /// Position de la source (monde).
+    source: Vec3,
     source_cells: u32,
     source_height: f32,
     obstacles: Option<ObstacleSet>,
@@ -103,6 +107,10 @@ pub(super) struct GpuVolume {
     draw: wgpu::BindGroup,
     /// Vitesse et scalaires de l'état affiché.
     fields: [wgpu::TextureView; 2],
+    /// Vitesse d'où part le prochain pas.
+    velocity: wgpu::TextureView,
+    /// État repris d'une grille décalée (la source a bougé), et décalage en cellules.
+    inherited: Option<([wgpu::TextureView; 3], [i32; 3])>,
     light_view: wgpu::TextureView,
     readback: wgpu::Buffer,
     state: Arc<AtomicU8>,
@@ -138,9 +146,10 @@ impl GpuVolume {
         gpu: &GpuContext,
         pipelines: &Pipelines,
         grid: VolumeGrid,
-        params: VolumeParams,
+        system: &VolumeSystem,
         (first_age, cycle): (f32, u32),
     ) -> Self {
+        let params = system.params;
         let device = &gpu.device;
         let texture = |label: &str, dims: [u32; 3]| {
             device
@@ -157,7 +166,8 @@ impl GpuVolume {
                     format: wgpu::TextureFormat::Rgba16Float,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING
                         | wgpu::TextureUsages::STORAGE_BINDING
-                        | wgpu::TextureUsages::COPY_SRC,
+                        | wgpu::TextureUsages::COPY_SRC
+                        | wgpu::TextureUsages::COPY_DST,
                     view_formats: &[],
                 })
                 .create_view(&wgpu::TextureViewDescriptor::default())
@@ -260,6 +270,7 @@ impl GpuVolume {
             skipped: false,
             fraction: 0.0,
             params,
+            source: system.position,
             source_cells: 0,
             source_height,
             obstacles: None,
@@ -276,6 +287,8 @@ impl GpuVolume {
             data,
             draw,
             fields: [v0.clone(), s0.clone()],
+            velocity: v1.clone(),
+            inherited: None,
             light_view,
             readback: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("se_render.volume_readback"),
@@ -289,6 +302,92 @@ impl GpuVolume {
         };
         volume.source_cells = volume.count_source_cells();
         volume
+    }
+
+    /// Même volume dans une grille décalée de `shift` cellules, où le gaz garde sa place dans
+    /// le monde : la source a bougé (torche tenue en main, voiture en feu).
+    pub(super) fn shifted(
+        &self,
+        gpu: &GpuContext,
+        pipelines: &Pipelines,
+        system: &VolumeSystem,
+        shift: [i32; 3],
+    ) -> Self {
+        let grid = VolumeGrid {
+            origin: self.grid.origin + Vec3::from(shift.map(|s| s as f32)) * self.grid.cell,
+            ..self.grid
+        };
+        let mut next = Self::new(gpu, pipelines, grid, system, (self.first_age, self.cycle));
+        next.steps = self.steps;
+        next.skipped = true;
+        next.report = self.report;
+        let [shown, scalars] = self.fields.clone();
+        next.inherited = Some(([shown, self.velocity.clone(), scalars], shift));
+        next
+    }
+
+    /// Prépare la grille (obstacles, air au repos), puis y recopie l'état hérité.
+    fn start_from_inherited(
+        &mut self,
+        gpu: &GpuContext,
+        pipelines: &Pipelines,
+        step: &StepParams,
+        groups: [u32; 3],
+    ) {
+        let uniform = self.uniform(step, self.steps);
+        gpu.queue
+            .write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniform));
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("se_render.volume_shift"),
+            });
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("se_render.volume_shift"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(&pipelines.sim.init);
+            pass.set_bind_group(0, &self.data, &[0]);
+            pass.set_bind_group(1, &self.start, &[]);
+            pass.dispatch_workgroups(groups[0], groups[1], groups[2]);
+        }
+        self.inherit(&mut encoder);
+        gpu.queue.submit(std::iter::once(encoder.finish()));
+    }
+
+    /// Recopie l'état hérité dans la partie commune des deux grilles.
+    fn inherit(&mut self, encoder: &mut wgpu::CommandEncoder) {
+        let Some((from, shift)) = self.inherited.take() else {
+            return;
+        };
+        let dims = self.grid.dims.map(|d| d as i32);
+        let size: [i32; 3] = std::array::from_fn(|a| dims[a] - shift[a].abs());
+        if size.iter().any(|s| *s <= 0) {
+            return;
+        }
+        let corner = |sign: i32| {
+            let [x, y, z] = shift.map(|s| (s * sign).max(0) as u32);
+            wgpu::Origin3d { x, y, z }
+        };
+        let to = [&self.fields[0], &self.velocity, &self.fields[1]];
+        for (from, to) in from.iter().zip(to) {
+            let part = |texture, origin| wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin,
+                aspect: wgpu::TextureAspect::All,
+            };
+            encoder.copy_texture_to_texture(
+                part(from.texture(), corner(1)),
+                part(to.texture(), corner(-1)),
+                wgpu::Extent3d {
+                    width: size[0] as u32,
+                    height: size[1] as u32,
+                    depth_or_array_layers: size[2] as u32,
+                },
+            );
+        }
     }
 
     /// La source est-elle la même (hors réglages lus à chaque pas) ?
@@ -333,13 +432,10 @@ impl GpuVolume {
 
     /// Centre de la source dans le repère de la grille.
     fn source(&self) -> Vec3 {
-        let size = self.grid.size();
-        let y = if self.params.ground {
-            0.0
-        } else {
-            size.y / 3.0
-        };
-        Vec3::new(size.x * 0.5, y, size.z * 0.5)
+        let at = self.source - self.grid.origin;
+        // Posée au sol : le bas de la grille.
+        let y = if self.params.ground { 0.0 } else { at.y };
+        Vec3::new(at.x, y, at.z)
     }
 
     /// Cellules dans le foyer : la puissance s'y répartit sans perte (même test que `cs_force`).
@@ -463,7 +559,11 @@ impl GpuVolume {
         wait: bool,
     ) {
         self.params = step.params;
-        let moved = self.obstacles.as_ref() != Some(&step.obstacles);
+        if self.source != step.source {
+            self.source = step.source;
+            self.source_cells = self.count_source_cells();
+        }
+        let mut moved = self.obstacles.as_ref() != Some(&step.obstacles);
         if moved {
             gpu.queue.write_buffer(
                 &self.obstacle_buffer,
@@ -471,11 +571,15 @@ impl GpuVolume {
                 bytemuck::cast_slice(&step.obstacles.data),
             );
         }
-        let first = self.obstacles.is_none();
+        let mut first = self.obstacles.is_none();
         if moved {
             self.obstacles = Some(step.obstacles.clone());
         }
         let [x, y, z] = self.grid.dims.map(groups);
+        if self.inherited.is_some() {
+            self.start_from_inherited(gpu, pipelines, step, [x, y, z]);
+            (first, moved) = (false, false);
+        }
         let half = self.grid.dims[0].div_ceil(2).div_ceil(4);
         let mut left = steps;
         let mut start = true;

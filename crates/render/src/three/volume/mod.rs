@@ -47,6 +47,10 @@ const MAX_STEPS_PER_FRAME: u32 = 6;
 pub const NIGHT_BRIGHTNESS: f32 = 20.0;
 /// Durée simulée d'avance pour qu'un feu déjà allumé ait sa forme (s).
 const SETTLE: f32 = 4.0;
+/// Vent (m/s) qui décale la zone de la moitié du décalage maximal.
+const CALM_WIND: f32 = 1.5;
+/// Plus grand décalage de la zone sous le vent (part de sa largeur).
+const MAX_LEAN: f32 = 0.35;
 /// Durée au-delà de laquelle une bouffée sans source est oubliée (s).
 const BURST_LIFE: f32 = 30.0;
 
@@ -184,8 +188,12 @@ impl VolumeGrid {
             .map(|s| (((s / cell / 4.0).round() as u32) * 4).clamp(12, 160));
         let real = Vec3::from(dims.map(|d| d as f32)) * cell;
         let below = if p.ground { 0.0 } else { real.y / 3.0 };
+        // La fumée part sous le vent : la zone aussi, pour que la source garde un quart de la
+        // largeur devant elle au plus.
+        let wind = Vec3::new(p.wind.x, 0.0, p.wind.z);
+        let lean = wind / (wind.length() + CALM_WIND) * MAX_LEAN * real;
         Self {
-            origin: system.position - Vec3::new(real.x * 0.5, below, real.z * 0.5),
+            origin: system.position - Vec3::new(real.x * 0.5, below, real.z * 0.5) + lean,
             dims,
             cell,
         }
@@ -269,10 +277,16 @@ fn feeding(params: &VolumeParams, age: f32) -> bool {
 /// pour qu'un feu installé ait sa forme. Aligné sur une grille de temps, pour que deux images
 /// isolées au même instant partent du même point.
 fn first_age(params: &VolumeParams, age: f32) -> f32 {
-    if params.burst_kg > 0.0 || params.duration > 0.0 {
+    if params.burst_kg > 0.0 {
         return 0.0;
     }
     let settle = settle(params);
+    // Une source éteinte part de l'état installé qu'elle avait avant de s'éteindre.
+    let age = if params.duration > 0.0 {
+        age.min(params.duration)
+    } else {
+        age
+    };
     ((age / settle).floor() - 1.0).max(0.0) * settle
 }
 
@@ -422,8 +436,29 @@ impl VolumeRenderer {
             self.volumes.remove(&system.key);
             return false;
         }
-        let grid = VolumeGrid::new(system, input.quality);
+        let mut grid = VolumeGrid::new(system, input.quality);
         let wanted_first = first_age(p, age);
+        // Dans la fenêtre, la zone reste où elle est née tant que la source y est bien placée,
+        // puis se décale avec son gaz : une torche se porte, et le vent change sans cesse.
+        if input.continuous
+            && let Some(v) = self.volumes.get(&system.key)
+            && v.grid.dims == grid.dims
+            && v.grid.cell == grid.cell
+        {
+            let away = grid.origin - v.grid.origin;
+            let shift = (away / grid.cell).round();
+            let dims = Vec3::from(grid.dims.map(|d| d as f32));
+            // Au sol, la hauteur suit la source ; sinon elle a de la marge.
+            let slack = dims * Vec3::new(0.15, if p.ground { 0.0 } else { 0.1 }, 0.15);
+            if shift.abs().cmple(slack).all() || age < v.age() + VOLUME_STEP {
+                grid = v.grid;
+            } else if shift.abs().cmplt(dims * 0.9).all() {
+                let shift = shift.to_array().map(|s| s as i32);
+                let moved = v.shifted(gpu, &self.pipelines, system, shift);
+                grid = moved.grid;
+                self.volumes.insert(system.key, moved);
+            }
+        }
         let keep = self.volumes.get(&system.key).is_some_and(|v| {
             v.grid == grid
                 && v.cycle == cycle
@@ -433,7 +468,7 @@ impl VolumeRenderer {
                 && (input.continuous || (v.first_age == wanted_first && !v.skipped))
         });
         if !keep {
-            let volume = GpuVolume::new(gpu, &self.pipelines, grid, *p, (wanted_first, cycle));
+            let volume = GpuVolume::new(gpu, &self.pipelines, grid, system, (wanted_first, cycle));
             self.volumes.insert(system.key, volume);
         }
         let Some(volume) = self.volumes.get_mut(&system.key) else {
@@ -467,6 +502,7 @@ impl VolumeRenderer {
         };
         let step = StepParams {
             params: *p,
+            source: system.position,
             obstacles,
             light: volume.light(system).map_or(Vec3::MAX, |l| l.position),
         };

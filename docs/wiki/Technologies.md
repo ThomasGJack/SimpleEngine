@@ -24,7 +24,7 @@ SimpleEngine assemble des bibliothèques libres reconnues, chacune choisie pour 
 |---|---|---|
 | [`bevy_ecs`](https://bevyengine.org) | Stocke les entités et composants, exécute les systèmes | L'ECS le plus abouti en Rust, utilisé seul sans le reste de Bevy |
 | [`rapier2d` / `rapier3d`](https://rapier.rs) | Physique (collisions, corps rigides, articulations) | Mode « déterminisme renforcé » : mêmes calculs au bit près sur tous les PC |
-| [`kira`](https://github.com/tesselode/kira) | Audio : bus musique / effets / UI, spatialisation | Pensé pour les jeux, mixage précis |
+| [`kira`](https://github.com/tesselode/kira) | Audio : console de mixage à bus libres, spatialisation | Pensé pour les jeux, mixage précis |
 | [`taffy`](https://github.com/DioxusLabs/taffy) + [`ab_glyph`](https://github.com/alexheretic/ab-glyph) | Mise en page (flexbox) et texte de l'UI en jeu | L'UI en jeu est faite maison : légère et pilotable par l'IA |
 
 ## Scripts
@@ -49,7 +49,7 @@ SimpleEngine assemble des bibliothèques libres reconnues, chacune choisie pour 
 |---|---|---|
 | [`renet2`](https://github.com/UkoeHB/renet2) | Transport UDP fiable / non fiable | Faible latence, conçu pour les jeux |
 | Réplication maison | Envoie aux joueurs seulement ce qui change près d'eux | Zones d'intérêt par grille, deltas, positions sur 16 bits : moins de 20 Ko/s par joueur |
-| [`zstd`](https://github.com/gyscos/zstd-rs) | Compression | Paquets et archives plus petits |
+| [`structured-zstd`](https://github.com/structured-world/structured-zstd) | Compression zstd | Paquets et archives plus petits, sans bibliothèque C |
 | [PostgreSQL](https://www.postgresql.org) via [`sqlx`](https://github.com/launchbadge/sqlx) | Sauvegarde des joueurs et du monde | Base solide, sauvegarde par lots |
 
 ## Éditeur et outils

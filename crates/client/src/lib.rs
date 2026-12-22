@@ -42,6 +42,8 @@ pub mod net_game;
 pub mod pacing;
 pub mod pick;
 pub mod pong;
+mod smoke_fire;
+pub mod split_view;
 pub mod update_screen;
 pub mod view;
 pub mod view2d;
