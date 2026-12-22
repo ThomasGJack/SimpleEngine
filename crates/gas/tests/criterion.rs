@@ -462,7 +462,7 @@ fn a_weak_hull_implodes() {
     let registry = engine.registry.clone();
     plan.command.apply(&mut engine.world, &registry).unwrap();
     let hull = |y: f32, mm: f32| VolumeRequest {
-        position: Some([0.0, y, 0.0]),
+        position: Some([0.0, f64::from(y), 0.0]),
         size: Some([2.0; 3]),
         shape: Some(se_ecs::GasShape::Sphere),
         mass: Some(5.0),
@@ -680,7 +680,7 @@ fn a_thin_drum_collapses_under_vacuum() {
 fn a_propane_bottle_in_a_fire_heats_up_then_bursts() {
     let mut engine = scene();
     let bottle = |x: f32| VolumeRequest {
-        position: Some([x, 1.0, 0.0]),
+        position: Some([f64::from(x), 1.0, 0.0]),
         gas: Some("propane".into()),
         mass: Some(5.0),
         shell: Some(ShellRequest {

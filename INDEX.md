@@ -1947,7 +1947,7 @@ Démo en ligne : `assets/ville_rp.seserver` + `assets/scenes/ville_rp.sescene`.
 | racine | `crates/race/src/lib.rs` | `HUD_NAME` (entité `Course`), `install`, `start_race`, `return_to_menu`, `race_report` | Installe les règles dans un moteur (client, éditeur, serveur) |
 | `brief` | `crates/race/src/brief.rs` | `Brief` (`from_text`, `notes` = ce qui n'est pas suivi), `title`, `COLORS`, `color_of` (de `se_vehicle::paint`) | Phrase en français → réglages du jeu |
 | `settings` | `crates/race/src/settings.rs` | composants `RaceGame`, `TrackPoint` ; `RaceMode`, `Difficulty`, `Landscape`, `CarSpec`, `CarStyle`, `Handling`, `default_cars` | Tout ce qui se règle, avec bornes vérifiées |
-| `layout`, `track` | `crates/race/src/layout.rs`, `track.rs` | `generate_nodes` ; `Track` (`build`, `sample`, `project`, `advance`), `Node`, `Sample`, `Projection` | Tracé tiré au sort ou dessiné, courbe de la route, virages relevés |
+| `layout`, `track` | `crates/race/src/layout.rs`, `track.rs` | `generate_nodes` ; `Track` (`build`, `origin`, `origin_of`, `locate`, `sample`, `project`, `advance`), `Node`, `Sample`, `Projection` | Tracé tiré au sort ou dessiné, courbe de la route, virages relevés |
 | `ground` | `crates/race/src/ground.rs` | `RaceGround` (`Ground` des véhicules) | Relief, mer, barrières et décor solide |
 | `mesh`, `props`, `cars` | `crates/race/src/mesh.rs`, `props.rs`, `cars.rs` | `road_model`, `terrain_model` ; `place_props`, `prop_model` ; `car_model` | Modèles `.glb` calculés, sans image externe |
 | `scene` | `crates/race/src/scene.rs` | `build_road`, `build_cars`, `read_track`, `rebuild_commands`, `is_stale`, `Rebuild`, `ground_of` | Points et réglages → objets ; route refaite en gardant ce qui a été ajouté à la main |

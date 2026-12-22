@@ -518,7 +518,7 @@ fn lightning_strikes_the_tallest_and_burns_what_is_plugged_in() {
     let (close, far) = (s.person([12.0, 0.0, 0.0]), s.person([60.0, 0.0, 0.0]));
     let strike = |s: &mut Scene, at: [f32; 3]| {
         let request = StrikeRequest {
-            position: Some(at),
+            position: Some(at.map(f64::from)),
             kiloamps: None,
         };
         let plan = strike_command(&mut s.0.world, &request).unwrap();
