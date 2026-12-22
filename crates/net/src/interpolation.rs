@@ -18,6 +18,11 @@ const MAX_SAMPLES: usize = 32;
 /// Écart (ticks) au-delà duquel l'entité est considérée immobile entre deux échantillons :
 /// le serveur n'envoie que les changements (delta), et au loin un tick sur deux.
 const MAX_GAP_TICKS: f64 = 3.0;
+/// Écart (ticks) entre deux échantillons au-delà duquel on n'en tire plus de vitesse.
+const MAX_MOVING_GAP: f64 = 6.0;
+/// Silence (ticks) pendant lequel une entité vue en mouvement est supposée continuer : le
+/// serveur, à court de budget, l'envoie moins souvent. Au-delà, elle est tenue pour arrêtée.
+const MAX_STARVED_GAP: f64 = 20.0;
 /// Prolongement par défaut d'un mouvement sans nouvelles (ticks).
 const DEFAULT_REACH_TICKS: f64 = 5.0;
 /// Part du prolongement faite à pleine vitesse ; le reste ralentit jusqu'à l'arrêt.
@@ -249,6 +254,9 @@ impl InterpolationBuffer {
     ///   silence (> `MAX_GAP_TICKS`), elle était immobile jusque-là ; sans ce point,
     ///   l'interpolation étalerait le nouveau mouvement sur toute la durée d'immobilité. Si
     ///   des paquets ont été perdus entre-temps, ce tick est ancien et la vitesse est gardée.
+    ///   Le serveur répète la position d'une entité qui s'arrête : deux derniers échantillons
+    ///   différents veulent donc dire qu'elle bougeait encore, et que le serveur, à court de
+    ///   budget, ne l'a pas envoyée. Son mouvement est alors étalé sur le silence.
     pub fn push_pose_after(
         &mut self,
         tick: f64,
@@ -264,11 +272,15 @@ impl InterpolationBuffer {
             return;
         }
         let before = shown.and_then(|t| self.path(t));
+        // Une entité rapide peut parcourir plus que `TELEPORT_DISTANCE` pendant un silence.
+        let plausible = (self.last_step() * (tick - last_tick) as f32 * 1.5).max(TELEPORT_DISTANCE);
         // Immobile à l'écran, avec assez de temps pour rejoindre l'échantillon reçu.
+        let moving = tick - last_tick <= MAX_STARVED_GAP && self.was_moving();
         let mut hold = shown
             .filter(|&t| t > last_tick && t <= tick - 1.0)
-            .filter(|_| self.velocity().is_none());
+            .filter(|_| !moving && self.velocity().is_none());
         if let Some(seen) = seen_without
+            && !moving
             && tick - last_tick > MAX_GAP_TICKS
             && seen > last_tick.max(hold.unwrap_or(last_tick))
             && seen < tick
@@ -283,19 +295,20 @@ impl InterpolationBuffer {
             self.samples.pop_front();
         }
         if let (Some(shown), Some(before)) = (shown, before) {
-            self.absorb(shown, &before);
+            self.absorb(shown, &before, plausible);
         }
     }
 
     /// Les échantillons ont changé alors que le tick `shown` montrait `before` : l'écart
-    /// s'ajoute à celui qui se résorbe déjà.
-    fn absorb(&mut self, shown: f64, before: &NetPose) {
+    /// s'ajoute à celui qui se résorbe déjà ; au-delà de `plausible` mètres, l'entité a été
+    /// téléportée et l'affichage suit d'un coup.
+    fn absorb(&mut self, shown: f64, before: &NetPose, plausible: f32) {
         let Some(after) = self.path(shown) else {
             return;
         };
         let gap = before.point() - after.point();
         let turn = wrap_angle(before.transform.rotation - after.transform.rotation);
-        if gap.length() > TELEPORT_DISTANCE {
+        if gap.length() > plausible {
             self.blend = None;
             return;
         }
@@ -374,12 +387,32 @@ impl InterpolationBuffer {
         (ticks - slowing * slowing / (2.0 * (self.reach - full))) as f32
     }
 
+    /// Les deux derniers échantillons diffèrent : l'entité ne s'était pas arrêtée.
+    fn was_moving(&self) -> bool {
+        let mut recent = self.samples.iter().rev();
+        let (Some((_, b)), Some((_, a))) = (recent.next(), recent.next()) else {
+            return false;
+        };
+        a.point().distance(b.point()) > 1e-4
+            || wrap_angle(b.transform.rotation - a.transform.rotation).abs() > 1e-4
+    }
+
+    /// Déplacement par tick entre les deux derniers échantillons (0 après une téléportation).
+    fn last_step(&self) -> f32 {
+        let mut recent = self.samples.iter().rev();
+        let (Some((t1, b)), Some((t0, a))) = (recent.next(), recent.next()) else {
+            return 0.0;
+        };
+        let step = a.point().distance(b.point()) / (t1 - t0) as f32;
+        if step > TELEPORT_DISTANCE { 0.0 } else { step }
+    }
+
     /// Vitesse (m et radians par tick) au dernier échantillon, si l'entité avait un mouvement
     /// établi : un départ, un arrêt ou un objet déplacé d'un coup ne se prolongent pas.
     fn velocity(&self) -> Option<(glam::Vec3, f32)> {
         let mut recent = self.samples.iter().rev();
         let (&(t2, c), &(t1, b), &(t0, a)) = (recent.next()?, recent.next()?, recent.next()?);
-        if t2 - t1 > MAX_GAP_TICKS || t1 - t0 > MAX_GAP_TICKS {
+        if t2 - t1 > MAX_MOVING_GAP || t1 - t0 > MAX_MOVING_GAP {
             return None;
         }
         let (newer, older) = ((t2 - t1) as f32, (t1 - t0) as f32);
@@ -387,11 +420,20 @@ impl InterpolationBuffer {
         let previous = (b.point() - a.point()) / older;
         let spin = wrap_angle(c.transform.rotation - b.transform.rotation) / newer;
         let previous_spin = wrap_angle(b.transform.rotation - a.transform.rotation) / older;
-        // Deux pas de même longueur : un mouvement établi, même en plein virage. Rien si l'un
-        // vaut moins de la moitié de l'autre.
-        let trust = |a: f32, b: f32| (2.0 * a.min(b) / a.max(b).max(1e-6) - 1.0).max(0.0);
-        let speed = speed * trust(speed.length(), previous.length());
-        let spin = spin * trust(spin.abs(), previous_spin.abs());
+        // Déplacée d'un coup : la suite est inconnue.
+        if self.last_step() == 0.0 && c.point().distance(b.point()) > TELEPORT_DISTANCE {
+            return None;
+        }
+        // Au plus la vitesse du pas le plus lent : une entité qui accélère ou freine continue
+        // sans se figer ni dépasser son trajet. Un départ ou un arrêt (un pas quatre fois plus
+        // court que l'autre) ne donne rien.
+        let share = |new: f32, old: f32| {
+            let (low, high) = (new.min(old), new.max(old).max(1e-6));
+            let steady = (4.0 * low / high - 1.0).clamp(0.0, 1.0);
+            steady * low / new.max(1e-6)
+        };
+        let speed = speed * share(speed.length(), previous.length());
+        let spin = spin * share(spin.abs(), previous_spin.abs());
         (speed.length() > 1e-4 || spin.abs() > 1e-4).then_some((speed, spin))
     }
 
@@ -633,6 +675,44 @@ mod tests {
         buffer.push_after(30.0, Transform::from_xy(1.0, 0.0), Some(29.0), Some(27.0));
         assert_eq!(buffer.sample(20.0).unwrap().translation.x, 0.0);
         assert!((buffer.sample(29.5).unwrap().translation.x - 0.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn an_entity_sent_less_often_keeps_moving() {
+        let mut buffer = InterpolationBuffer::default();
+        // 1 m par tick, envoyée un tick sur cinq faute de budget ; l'écran a 3 ticks de retard.
+        let mut last = 0.0;
+        for tick in 1..=100u32 {
+            let shown = f64::from(tick) - 3.0;
+            if tick % 5 == 0 {
+                let pose = Transform::from_xy(tick as f32, 0.0);
+                buffer.push_after(
+                    f64::from(tick),
+                    pose,
+                    Some(f64::from(tick) - 1.0),
+                    Some(shown),
+                );
+            }
+            if tick > 40 {
+                let x = buffer.sample(shown).unwrap().translation.x;
+                assert!((x - last - 1.0).abs() < 0.05 || tick == 41, "{last} → {x}");
+                last = x;
+            }
+        }
+        // Arrêtée (le serveur répète sa position), puis repartie : pas de glissade entre-temps.
+        buffer.push_after(
+            101.0,
+            Transform::from_xy(100.0, 0.0),
+            Some(100.0),
+            Some(98.0),
+        );
+        buffer.push_after(
+            110.0,
+            Transform::from_xy(101.0, 0.0),
+            Some(109.0),
+            Some(107.0),
+        );
+        assert!((buffer.sample(109.0).unwrap().translation.x - 100.0).abs() < 1e-3);
     }
 
     #[test]

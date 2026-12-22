@@ -53,6 +53,22 @@ impl BandwidthBudget {
         self.available()
     }
 
+    /// Le client peut-il recevoir une apparition de plus ? Non au-delà d'une demi-seconde de
+    /// dette : une foule qui apparaît s'étale au lieu de priver le client de tout mouvement.
+    #[must_use]
+    pub fn allows_spawns(&self) -> bool {
+        self.tokens > -f64::from(self.bytes_per_sec) * 0.5
+    }
+
+    /// Octets d'un tick réservés aux mouvements même en dette (la moitié du budget) : pendant
+    /// l'arrivée dans une foule, les entités déjà affichées ne se figent pas.
+    #[must_use]
+    pub fn moving_share(&self, tick_rate: f64, factor: f32) -> usize {
+        let per_tick =
+            f64::from(self.bytes_per_sec) * f64::from(factor.clamp(0.0, 1.0)) / tick_rate.max(1.0);
+        (per_tick * 0.5) as usize
+    }
+
     /// Octets disponibles maintenant (0 si en dette).
     #[must_use]
     pub fn available(&self) -> usize {
@@ -267,6 +283,20 @@ fn round2(v: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn debt_delays_spawns_but_not_motion() {
+        let mut b = BandwidthBudget::new(8000);
+        b.refill(20.0);
+        assert!(b.allows_spawns());
+        b.spend(5000);
+        assert!(!b.allows_spawns());
+        assert_eq!((b.available(), b.moving_share(20.0, 1.0)), (0, 200));
+        for _ in 0..5 {
+            b.refill(20.0);
+        }
+        assert!(b.allows_spawns(), "dette en partie remboursée");
+    }
 
     #[test]
     fn bucket_limits_the_average() {
