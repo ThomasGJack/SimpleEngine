@@ -1061,3 +1061,18 @@ donne les mêmes fichiers.
 | Textures des textes | Celles des textes qui ne s'affichent plus servent aux suivants (`se_ui`) | Des chiffres qui changent sans cesse remplissaient la mémoire vidéo |
 
 Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 740 images, vitesse apparente au plus 1,07 fois la vraie, écart maximal 10 cm, retard 184 ms. Même connexion avec l'ancien réglage : 8 sauts, 5 arrêts, 60 cm.
+
+## Endurance (phase 142)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Ce que garde un joueur | `Inventory`, `Wallet`, `Skills`, `QuestLog` dès qu'ils changent ; `Job`, `CriminalRecord`, `Data` une fois par seconde. Liste réglable (`[player_save]`) | Ce qui a de la valeur ne doit jamais reculer ; les états qui changent sans arrêt peuvent perdre une seconde |
+| Ordre d'écriture | Journal local d'abord, envoi au joueur ensuite, base par lots enfin | Ce que le joueur a vu existe déjà sur le disque : tuer le serveur ou couper la base ne lui retire rien |
+| Étendue de la garantie | Processus tué ou base coupée. Une panne de courant peut coûter les derniers instants écrits par le système | Forcer le disque à chaque tick arrêterait le serveur |
+| Base injoignable | Requête abandonnée après 10 s, nouvel essai chaque seconde ; un joueur dont la sauvegarde est illisible attend en étant prévenu | Entrer avec un inventaire vide effacerait le vrai à la sauvegarde suivante |
+| Enregistrement refusé par la base | Isolé et signalé, les autres passent | Un seul joueur abîmé bloquait la sauvegarde de tous |
+| Réseau coupé quelques secondes | Un joueur qui revient avec son jeton reprend sa place si l'ancienne connexion se tait depuis 800 ms | Il recevait une session neuve tant que le serveur ne l'avait pas cru parti (15 s) |
+| Essai | 1000 bots et 50 vrais joueurs témoins, qui gagnent un objet et une pièce par seconde ; tout recul est une perte, et la base est relue à la fin | Les bots n'ont pas d'inventaire à perdre : seul un vrai client dit ce qu'un joueur voit |
+| Coupures | Par un relais TCP devant la base et un interrupteur dans le client ; le serveur témoin est un processus à part | Rien d'autre sur la machine n'est touché |
+| Tick sous 50 ms | Un tick sur 10 000 peut dépasser | Le système d'exploitation prend parfois la main ; un arrêt isolé ne se voit pas |
+| Mémoire stable | Sur chaque vie du serveur d'au moins 30 minutes, 10 minutes de mise en route écartées : hausse de 5 % ou 16 Mo au plus | Une fuite se voit sur la durée ; le démarrage remplit des caches |

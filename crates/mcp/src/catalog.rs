@@ -410,6 +410,8 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("action_object", "monde"),
     ("action_", "serveur"),
     ("combat_", "serveur"),
+    ("endurance_", "serveur"),
+    ("net_", "serveur"),
     ("sound", "audio"),
     ("audio", "audio"),
     ("music", "audio"),

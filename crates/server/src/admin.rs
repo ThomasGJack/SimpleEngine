@@ -628,11 +628,11 @@ fn gdpr_export(game: &mut GameServer, player: &str, now: i64) -> Out {
         .as_ref()
         .and_then(|v| v.token.clone())
         .and_then(|token| {
-            let p = game.persistence.as_ref()?;
-            let session = p.loader()(&token)?;
+            let session = game.persistence.as_ref()?.read(&token)?;
             Some(json!({
                 "name": session.name,
                 "position": [session.position.x, session.position.y],
+                "state": session.state,
             }))
         });
     let sanctions: Vec<Value> = lock(&game.admin.sanctions)

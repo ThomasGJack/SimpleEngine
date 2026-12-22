@@ -270,7 +270,7 @@ fn le_client_navigateur_predit_la_meme_marche() {
                 user_data: None,
                 protocol_id: se_net::NETCODE_PROTOCOL_ID,
             };
-            let socket = se_net::lag::LaggySocket::new(udp, lag).unwrap();
+            let socket = se_net::lag::LaggySocket::new(udp, lag, Default::default()).unwrap();
             let transport = renet2_netcode::NetcodeClientTransport::new(clock(), auth, socket);
             (
                 se_web::WebSession::new(format!("Web {i}"), false),

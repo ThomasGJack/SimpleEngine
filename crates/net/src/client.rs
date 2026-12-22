@@ -28,7 +28,7 @@ use se_ecs::{
 use crate::NetError;
 use crate::compress::PacketCodec;
 use crate::interpolation::{InterpolationBuffer, NetPose, ServerClock, SmoothingSettings};
-use crate::lag::{LagSettings, LaggySocket};
+use crate::lag::{LagSettings, LaggySocket, LinkSwitch};
 use crate::monitor::{ConnectionMonitor, NetHealth, NetSample};
 use crate::movement::{
     DEFAULT_PLAYER_SPEED, MoveInput, NetId, apply_input, apply_input_facing, from_plane, plane_of,
@@ -80,6 +80,8 @@ pub struct ClientOptions {
     pub protocol_version: u32,
     /// Latence / pertes simulées.
     pub lag: LagSettings,
+    /// Interrupteur de la liaison (phase 142 : coupures provoquées).
+    pub link: Option<LinkSwitch>,
     /// Fluidité des entités distantes (phase 140) ; `None` : réglages du serveur.
     pub smoothing: Option<SmoothingSettings>,
     /// Reconnexion automatique après une coupure : durée maximale des essais
@@ -106,6 +108,7 @@ impl ClientOptions {
             session_token: None,
             protocol_version: PROTOCOL_VERSION,
             lag: LagSettings::default(),
+            link: None,
             smoothing: None,
             reconnect_for: RECONNECT_WINDOW,
             connect_token: None,
@@ -687,7 +690,12 @@ fn open_transport(options: &ClientOptions) -> Result<NetcodeClientTransport, Net
             addr: bind,
             reason: e.to_string(),
         })?;
-        let socket = LaggySocket::new(socket, options.lag).map_err(NetError::transport)?;
+        let socket = LaggySocket::new(
+            socket,
+            options.lag,
+            options.link.clone().unwrap_or_default(),
+        )
+        .map_err(NetError::transport)?;
         let authentication =
             if let Some(bytes) = &options.connect_token {
                 let connect_token = renet2_netcode::ConnectToken::read(&mut bytes.as_slice())

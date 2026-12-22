@@ -58,6 +58,22 @@ extend_ms = 250      # durée du mouvement prolongé
 
 Les joueurs et le monde sont sauvegardés dans **PostgreSQL** par lots, et à chaque déconnexion. Un joueur coupé se **reconnecte par jeton** et retrouve sa position.
 
+Chaque joueur garde aussi son inventaire, son argent, ses compétences et ses quêtes. Un changement est écrit sur le disque du serveur avant d'être montré : si le serveur plante ou si la base est coupée, rien n'est perdu. Pour garder autre chose, listez les composants dans le `.seserver`, ou demandez-le à l'IA (outil `player_save`) :
+
+```toml
+[player_save]
+keep = ["Inventory", "Wallet", "Skills", "QuestLog"]   # à l'abri dès qu'ils changent
+periodic = ["Job", "CriminalRecord", "Data"]           # une fois par seconde
+```
+
+### Vérifier que votre serveur tient la durée
+
+```
+server --endurance essai-24h
+```
+
+Un serveur témoin tourne pendant 24 h avec 1000 bots et 50 joueurs, pendant que le réseau, la base et le serveur sont coupés à tour de rôle. `essai-24h/rapport.html` dit si la mémoire est stable, si des objets ont été perdus et si le serveur a tenu sa cadence. Il faut une base PostgreSQL (`SE_DATABASE_URL`). Ajoutez `--endurance-seconds 600` pour un premier essai de dix minutes, ou demandez à l'IA : `endurance_start`, `endurance_status`, `endurance_stop`.
+
 ## Au-delà de 1000 joueurs
 
 - **Sharding** : plusieurs serveurs se partagent la carte ; un joueur passe d'une zone à l'autre sans le voir.

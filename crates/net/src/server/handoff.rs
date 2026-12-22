@@ -60,6 +60,9 @@ pub enum ExportedKind {
         last_input: u32,
         /// Entrées reçues mais pas encore appliquées (numéro, entrée).
         inputs: Vec<(u32, MoveInput)>,
+        /// État de jeu de l'avatar (inventaire, argent…).
+        #[serde(default)]
+        state: serde_json::Value,
     },
 }
 
@@ -200,6 +203,7 @@ impl NetServer {
                 "aucun joueur ni bot n° {net_id} sur ce serveur ; identifiants existants (20 premiers) : {known:?}"
             )));
         };
+        let entity = viewer.entity;
         let last_input = viewer.last_applied;
         let inputs: Vec<(u32, MoveInput)> = viewer.inputs.iter().map(|(s, i)| (*s, *i)).collect();
         let (brain, remote) = match &viewer.kind {
@@ -224,6 +228,7 @@ impl NetServer {
                     }
                 };
                 let session = self.sessions.remove(&token);
+                let state = self.capture_state(world, entity).unwrap_or_default();
                 let color_index = session.as_ref().map_or(0, |s| s.color_index);
                 self.send_reliable(
                     client_id,
@@ -242,6 +247,7 @@ impl NetServer {
                     color_index,
                     last_input,
                     inputs,
+                    state,
                 }
             }
         };
@@ -354,6 +360,7 @@ impl NetServer {
             color_index,
             last_input,
             inputs,
+            state: kept,
         } = state.kind.clone()
         else {
             return Err(NetError::Handoff(format!(
@@ -368,6 +375,7 @@ impl NetServer {
                 name: state.name.clone(),
             });
         }
+        self.restore_state(world, entity, &kept);
         self.next_color = self.next_color.max(color_index + 1);
         self.arrivals.insert(
             session_token,
@@ -397,6 +405,9 @@ impl NetServer {
         let position = world
             .get::<Transform>(arrival.entity)
             .map_or(Vec2::ZERO, |t| t.translation);
+        let state = self
+            .capture_state(world, arrival.entity)
+            .unwrap_or_default();
         self.sessions.insert(
             token.clone(),
             Session {
@@ -404,6 +415,8 @@ impl NetServer {
                 position,
                 color_index: arrival.color_index,
                 connected: true,
+                left: Instant::now(),
+                state,
             },
         );
         if let Some(mut player) = world.get_mut::<Player>(arrival.entity) {
@@ -469,11 +482,13 @@ impl NetServer {
             let position = world
                 .get::<Transform>(a.entity)
                 .map_or(Vec2::ZERO, |t| t.translation);
+            let state = self.capture_state(world, a.entity).unwrap_or_default();
             self.departed.push(PlayerSession {
                 token,
                 name: a.name,
                 position,
                 color_index: a.color_index,
+                state,
             });
             world.despawn(a.entity);
         }

@@ -91,7 +91,7 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "combat_fire",
-            description: "Fait tirer l'entité `shooter` (ID réseau d'un joueur, d'un bot ou d'un PNJ : `id` dans list_players) vers le point `aim` (m ; [x, y] dans un monde 2D, [x, y, z] dans un monde 3D), comme si le tireur voyait le monde `rewind_ms` ms dans le passé (défaut 0 ; plafond 300 ms). Passe par la même validation que les vrais clients (cadence, munitions, portée, ligne de vue, cible vivante) : sert à tester le combat. Dans un monde 3D, la partie touchée (`part` : head, torso, arms, legs) multiplie les dégâts selon `parts` de l'arme ; combat_body donne où viser. Renvoie le résultat (touché, cible, partie, dégâts, santé restante ou raison du refus).",
+            description: "Fait tirer l'entité `shooter` (ID réseau d'un joueur, d'un bot ou d'un PNJ : `id` dans list_players) vers le point `aim` (m ; [x, y] dans un monde 2D, [x, y, z] dans un monde 3D), comme si le tireur voyait le monde `rewind_ms` ms dans le passé (défaut 0 ; plafond : `max_rewind_ms` de combat_stats). Passe par la même validation que les vrais clients (cadence, munitions, portée, ligne de vue, cible vivante) : sert à tester le combat. Dans un monde 3D, la partie touchée (`part` : head, torso, arms, legs) multiplie les dégâts selon `parts` de l'arme ; combat_body donne où viser. Renvoie le résultat (touché, cible, partie, dégâts, santé restante ou raison du refus).",
             schema: object(
                 json!({
                     "shooter": { "type": "integer", "minimum": 1 },
@@ -118,6 +118,9 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
     // Phase 141 : portes, objets, corps touchable, essai à latence donnée.
     defs.extend(crate::actions::tool_defs());
     defs.extend(crate::smoothing::tool_defs());
+    // Phase 142 : ce que les joueurs gardent.
+    defs.extend(crate::player_state::tool_defs());
+    defs.extend(crate::endurance::tool_defs());
     // Phase 39 : administration (kick, ban, mute, rollback, annonces…).
     defs.extend(se_admin::admin_tool_defs());
     // Phase 34 : sharding.
@@ -255,6 +258,12 @@ fn arg_count(args: &Map<String, Value>, required: bool) -> Result<Option<u64>, S
 /// Message lisible : outil inconnu, argument manquant ou invalide.
 pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Out {
     if let Some(out) = crate::social::call(game, tool, args) {
+        return out;
+    }
+    if let Some(out) = crate::endurance::call(tool, args) {
+        return out;
+    }
+    if let Some(out) = crate::player_state::call(game, tool, args) {
         return out;
     }
     if let Some(out) = crate::smoothing::call(game, tool, args) {

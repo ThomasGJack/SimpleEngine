@@ -72,9 +72,12 @@ use crate::{NetError, ServerConfig};
 pub mod handoff;
 mod lobby;
 mod replicate;
+mod sessions;
 mod web;
 
 use replicate::{CODEC, MIN_VIEWERS_PER_THREAD, Outgoing, Replicator, ViewerJob};
+
+pub use sessions::{PlayerStateKeeper, SessionLoader, SessionLookup};
 
 pub use lobby::{Admission, JoinReport, LobbyEvent, QueueMember, QueueRow};
 pub use web::{WebAccess, WebTransportKind};
@@ -254,11 +257,10 @@ pub struct PlayerSession {
     pub position: Vec2,
     /// Indice de couleur (stable d'une session à l'autre).
     pub color_index: u64,
+    /// État de jeu de l'avatar (inventaire, argent…), voir [`PlayerStateKeeper`] ; `null` si
+    /// aucun.
+    pub state: serde_json::Value,
 }
-
-/// Cherche une session inconnue en mémoire (base de données…) quand un client présente un
-/// jeton. Appelé pendant le handshake : doit rester rapide.
-pub type SessionLoader = Box<dyn FnMut(&str) -> Option<PlayerSession>>;
 
 /// Contrôle d'une autre entité que l'avatar (phase 30 : véhicules, montures), branché par
 /// le gameplay avec [`NetServer::set_control_hook`] sans que le réseau en dépende.
@@ -374,6 +376,14 @@ enum SlotState {
         token: Option<SessionToken>,
         sent: u32,
     },
+    /// Phase 142 : la sauvegarde du joueur est en cours de lecture.
+    Restoring {
+        since: Instant,
+        /// Le joueur sait pourquoi il attend.
+        told: bool,
+        name: String,
+        token: Option<SessionToken>,
+    },
 }
 
 #[derive(Debug)]
@@ -381,6 +391,8 @@ struct ClientSlot {
     state: SlotState,
     /// Phase 37 : compte vérifié de la connexion.
     account: Option<se_lobby::AccountId>,
+    /// Dernier paquet reçu de cette connexion.
+    heard: Instant,
 }
 
 #[derive(Debug, Clone)]
@@ -389,6 +401,21 @@ struct Session {
     position: Vec2,
     color_index: u64,
     connected: bool,
+    /// Dernier départ (sans objet pour un joueur connecté).
+    left: Instant,
+    state: serde_json::Value,
+}
+
+impl Session {
+    fn export(&self, token: &str) -> PlayerSession {
+        PlayerSession {
+            token: token.to_owned(),
+            name: self.name.clone(),
+            position: self.position,
+            color_index: self.color_index,
+            state: self.state.clone(),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -658,6 +685,9 @@ pub struct NetServer {
     /// Dimension des instantanés de ce tick (3 dès qu'une entité répliquée est en 3D).
     dimension: u8,
     session_loader: Option<SessionLoader>,
+    keeper: Option<Box<dyn PlayerStateKeeper>>,
+    /// Dernier passage de l'oubli des sessions absentes.
+    forgotten: Instant,
     departed: Vec<PlayerSession>,
     /// Phase 34 : joueurs transférés depuis un autre shard, attendus avec leur jeton.
     arrivals: HashMap<SessionToken, handoff::Arrival>,
@@ -972,6 +1002,8 @@ impl NetServer {
                 SNAPSHOT_DIMENSION_2D
             },
             session_loader: None,
+            keeper: None,
+            forgotten: Instant::now(),
             departed: Vec::new(),
             arrivals: HashMap::new(),
             control_hook: None,
@@ -1015,12 +1047,6 @@ impl NetServer {
     /// Événements depuis le dernier appel.
     pub fn drain_events(&mut self) -> Vec<ServerEvent> {
         std::mem::take(&mut self.events)
-    }
-
-    /// Branche la recherche des sessions absentes de la mémoire (phase 10 : base de
-    /// données). Sans elle, un jeton inconnu (serveur redémarré) donne une nouvelle session.
-    pub fn set_session_loader(&mut self, loader: SessionLoader) {
-        self.session_loader = Some(loader);
     }
 
     /// Branche le contrôle d'entités pilotées (phase 30 : véhicules), voir [`ControlHook`].
@@ -1080,10 +1106,8 @@ impl NetServer {
                     .and_then(|v| plane_pose(world, v.entity))
                     .map_or(session.position, |(t, _)| t.translation);
                 Some(PlayerSession {
-                    token: token.clone(),
-                    name: session.name.clone(),
                     position,
-                    color_index: session.color_index,
+                    ..session.export(token)
                 })
             })
             .collect()
@@ -1207,6 +1231,7 @@ impl NetServer {
                                 since: Instant::now(),
                             },
                             account: None,
+                            heard: Instant::now(),
                         },
                     );
                 }
@@ -1217,10 +1242,13 @@ impl NetServer {
         }
         let ids: Vec<u64> = self.clients.keys().copied().collect();
         for client_id in ids {
+            let mut heard = false;
             while let Some(bytes) = self.server.receive_message(client_id, CHANNEL_RELIABLE) {
+                heard = true;
                 self.on_reliable(client_id, &bytes, world);
             }
             while let Some(bytes) = self.server.receive_message(client_id, CHANNEL_UNRELIABLE) {
+                heard = true;
                 if bytes.first() == Some(&crate::protocol::KIND_VOICE_UP) {
                     if let Some(net_id) = self.playing_net_id(client_id) {
                         self.social.voice.push((net_id, bytes[1..].to_vec()));
@@ -1243,7 +1271,11 @@ impl NetServer {
                     });
                 }
             }
+            if heard && let Some(slot) = self.clients.get_mut(&client_id) {
+                slot.heard = Instant::now();
+            }
         }
+        self.sessions_update(world);
         self.lobby_update(world);
         self.expire_slots();
         self.expire_arrivals(world);
@@ -1279,18 +1311,18 @@ impl NetServer {
         if let SlotState::Playing { net_id, token } = slot.state
             && let Some(viewer) = self.viewers.remove(&net_id)
         {
+            let state = self.capture_state(world, viewer.entity);
             if let Some(session) = self.sessions.get_mut(&token) {
                 if let Some((t, _)) = plane_pose(world, viewer.entity) {
                     session.position = t.translation;
                 }
+                if let Some(state) = state {
+                    session.state = state;
+                }
                 session.connected = false;
+                session.left = Instant::now();
                 name = Some(session.name.clone());
-                self.departed.push(PlayerSession {
-                    token: token.clone(),
-                    name: session.name.clone(),
-                    position: session.position,
-                    color_index: session.color_index,
-                });
+                self.departed.push(session.export(&token));
             }
             world.despawn(viewer.entity);
         }
@@ -1706,6 +1738,35 @@ impl NetServer {
             Some(a) => Some(a.session_key()),
             None => token.filter(|t| !t.starts_with("account:")),
         };
+        self.release_silent(client_id, token.as_deref(), world);
+        // Jeton inconnu en mémoire (serveur redémarré) : la base de données le connaît peut-être.
+        if let Some(t) = &token
+            && !self.arrivals.contains_key(t)
+            && !self.sessions.contains_key(t)
+            && let Some(loader) = self.session_loader.as_mut()
+        {
+            match loader(t) {
+                SessionLookup::Found(stored) => {
+                    self.next_color = self.next_color.max(stored.color_index + 1);
+                    self.sessions.insert(
+                        t.clone(),
+                        Session {
+                            name: stored.name,
+                            position: stored.position,
+                            color_index: stored.color_index,
+                            connected: false,
+                            left: Instant::now(),
+                            state: stored.state,
+                        },
+                    );
+                }
+                SessionLookup::Unknown => {}
+                SessionLookup::Later => {
+                    self.wait_for_save(client_id, name, token);
+                    return;
+                }
+            }
+        }
         let name: String = name.trim().chars().take(32).collect();
         let name = if name.is_empty() {
             format!("Joueur {client_id}")
@@ -1719,23 +1780,6 @@ impl NetServer {
         {
             self.accept_arrival(client_id, t.clone(), world);
             return;
-        }
-        // Jeton inconnu en mémoire (serveur redémarré) : la base de données le connaît peut-être.
-        if let Some(t) = &token
-            && !self.sessions.contains_key(t)
-            && let Some(loader) = self.session_loader.as_mut()
-            && let Some(stored) = loader(t)
-        {
-            self.next_color = self.next_color.max(stored.color_index + 1);
-            self.sessions.insert(
-                t.clone(),
-                Session {
-                    name: stored.name,
-                    position: stored.position,
-                    color_index: stored.color_index,
-                    connected: false,
-                },
-            );
         }
         let resumable = token
             .clone()
@@ -1755,6 +1799,8 @@ impl NetServer {
                 position: spawn_point(spawn, index),
                 color_index: index,
                 connected: false,
+                left: Instant::now(),
+                state: serde_json::Value::Null,
             }
         });
         session.connected = true;
@@ -1763,7 +1809,9 @@ impl NetServer {
             session.position = spawn_point(spawn, session.color_index);
         }
         let (position, color) = (session.position, player_color(session.color_index));
+        let state = session.state.clone();
         let (net_id, entity) = self.spawn_avatar(world, &name, position, color, client_id);
+        self.restore_state(world, entity, &state);
         let ring = self.ring_len();
         self.viewers.insert(
             net_id,
