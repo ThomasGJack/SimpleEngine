@@ -102,8 +102,12 @@ impl Viewer<'_> {
         let stale = self
             .ui_state
             .assets_refreshed
-            .is_none_or(|t| t.elapsed() > Duration::from_secs(2));
+            .is_none_or(|t| t.elapsed() > Duration::from_secs(2))
+            || self.ui_state.assets_scene != self.state.scene_path;
         if stale {
+            self.ui_state
+                .assets_scene
+                .clone_from(&self.state.scene_path);
             self.ui_state.assets_cache = list_files(&self.state.assets_root);
             self.ui_state.assets_refreshed = Some(Instant::now());
             self.ui_state.thumbs.refresh(&self.state.assets_root);
