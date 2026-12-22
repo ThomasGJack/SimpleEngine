@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use bevy_ecs::entity::Entity;
-use glam::{Quat, Vec3};
+use glam::{DVec3, Quat, Vec3};
 use se_ecs::Transform3d;
 use se_physics::{Collider3d, ColliderShape3d, Polyhedron};
 
@@ -23,6 +23,9 @@ pub struct Block {
     pub entity: Entity,
     /// Centre (monde).
     pub center: Vec3,
+    /// Le même, exact : loin du centre du monde, `center` est arrondi à 8 mm, plus que l'écart
+    /// entre deux objets qui se touchent (phase 113).
+    pub place: DVec3,
     /// Orientation.
     pub rotation: Quat,
     /// Demi-tailles (m).
@@ -98,12 +101,25 @@ impl Block {
         let turn = t.quat();
         let offset = collider.map_or(Vec3::ZERO, |c| c.offset * t.scale)
             + body.map_or(Vec3::ZERO, |b| b.center);
+        let place = t.position() + (turn * offset).as_dvec3();
         Self {
             entity,
-            center: t.translation + turn * offset,
+            center: place.as_vec3(),
+            place,
             rotation: turn,
             half: half.max(Vec3::splat(1e-4)),
             area_ratio,
+        }
+    }
+
+    /// Même boîte, mesurée depuis le point `origin` du monde : près de lui, `center` est fin.
+    #[must_use]
+    pub fn seen_from(&self, origin: DVec3) -> Self {
+        let place = self.place - origin;
+        Self {
+            center: place.as_vec3(),
+            place,
+            ..*self
         }
     }
 
@@ -111,6 +127,13 @@ impl Block {
     #[must_use]
     pub fn local(&self, point: Vec3) -> Vec3 {
         self.rotation.inverse() * (point - self.center)
+    }
+
+    /// Point de `other`, donné depuis son centre (axes du monde), dans le repère de cet objet (m).
+    #[must_use]
+    pub fn local_of(&self, other: &Self, from_center: Vec3) -> Vec3 {
+        let between = (other.place - self.place).as_vec3();
+        self.rotation.inverse() * (between + from_center)
     }
 
     /// Point de l'objet (m) dans le monde.

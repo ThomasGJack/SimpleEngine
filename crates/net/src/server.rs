@@ -1160,6 +1160,18 @@ impl NetServer {
         &self.web.access
     }
 
+    /// Adresse par laquelle un autre ordinateur du même réseau rejoint ce serveur ; `None` s'il
+    /// n'écoute que cet ordinateur ou si la machine n'a pas de réseau.
+    #[must_use]
+    pub fn lan_addr(&self) -> Option<SocketAddr> {
+        let port = self.local_addr()?.port();
+        if self.config.bind.is_unspecified() {
+            local_interface_addrs(port).ok()?.first().copied()
+        } else {
+            (!self.config.bind.is_loopback()).then(|| SocketAddr::new(self.config.bind, port))
+        }
+    }
+
     /// Adresse UDP locale réellement ouverte.
     #[must_use]
     pub fn local_addr(&self) -> Option<SocketAddr> {
