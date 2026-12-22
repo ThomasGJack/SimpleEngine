@@ -190,6 +190,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
     ];
     defs.extend(crate::workshop::workshop_tool_defs());
     defs.extend(crate::naval::naval_tool_defs());
+    defs.extend(crate::engine_sound::engine_sound_tool_defs());
     defs
 }
 

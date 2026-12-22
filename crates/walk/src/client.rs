@@ -4,11 +4,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bevy_ecs::entity::Entity;
+use bevy_ecs::query::With;
 use bevy_ecs::world::World;
 use glam::{DVec3, Quat, Vec3};
 use se_ecs::{
-    ComponentRegistry, Environment, SerializedComponents, Transform, Transform3d, WindBlocker,
-    WindSource,
+    ComponentRegistry, Environment, LivingSky, SerializedComponents, Transform, Transform3d,
+    WindBlocker, WindSource,
 };
 use se_net::{ClientWalker, MoveInput, NetPose, Ride, WalkState};
 use se_physics::{
@@ -283,13 +284,19 @@ impl Colliders {
     }
 
     /// Vent, air et météo envoyés par le serveur.
-    pub fn set_environment(&mut self, environment: Environment) {
-        let mut current = self.world.query::<&mut Environment>();
-        if let Some(mut current) = current.iter_mut(&mut self.world).next() {
-            *current = environment;
-        } else {
-            self.world.spawn(environment);
-        }
+    /// `sky` : ciel vivant, dont les orages soufflent aussi au sol.
+    pub fn set_environment(&mut self, environment: Environment, sky: Option<LivingSky>) {
+        let mut current = self.world.query_filtered::<Entity, With<Environment>>();
+        let entity = current.iter(&self.world).next();
+        let mut entity = match entity.and_then(|e| self.world.get_entity_mut(e).ok()) {
+            Some(entity) => entity,
+            None => self.world.spawn_empty(),
+        };
+        entity.insert(environment);
+        match sky {
+            Some(sky) => entity.insert(sky),
+            None => entity.remove::<LivingSky>(),
+        };
     }
 
     /// Vent autour du décor, après [`Self::set_environment`].

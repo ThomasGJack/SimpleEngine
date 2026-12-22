@@ -54,6 +54,8 @@ pub const LOCAL_FIELDS: &[(&str, &str)] = &[
     ("NavDoor", "hold"),
     ("NavDoor", "grip"),
     ("Weapon", "last_fire_tick"),
+    // Compte à rebours du séchage : seul le serveur décide quand le film disparaît.
+    ("WetFilm", "seconds"),
 ];
 
 /// `true` si `name` voyage dans les instantanés binaires plutôt qu'en JSON.

@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(not(target_arch = "wasm32"))]
 use std::thread::JoinHandle;
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::{Duration, Instant};
 
 use glam::{DVec2, DVec3, Vec2, Vec3};
@@ -12,10 +14,11 @@ use se_sky::SkyNow;
 
 /// Demi-côtés des cartes de nuages (m), proche et lointaine.
 const HALVES: [f64; 2] = [10_000.0, 40_000.0];
-/// Points par côté.
-const SIDES: [usize; 2] = [512, 512];
-/// Temps du ciel (s) au bout duquel chaque carte est refaite.
-const REFRESH: [f64; 2] = [0.4, 3.0];
+/// Points par côté, et temps du ciel (s) au bout duquel chaque carte est refaite. Une page web
+/// calcule tout sur le fil de l'image : cartes plus petites, refaites moins souvent.
+const SIDES: [usize; 2] = if WEB { [256, 256] } else { [512, 512] };
+const REFRESH: [f64; 2] = if WEB { [2.0, 6.0] } else { [0.4, 3.0] };
+const WEB: bool = cfg!(target_arch = "wasm32");
 /// Sol mouillé : demi-côté de la carte (m), points par côté et temps du ciel entre deux calculs.
 const WET_HALF: f64 = 10_240.0;
 const WET_SIDE: usize = 64;
@@ -28,6 +31,7 @@ static REVISION: AtomicU64 = AtomicU64::new(1);
 
 /// Calcul fait à côté de l'image, qui montre l'ancien résultat en attendant : une carte prend une
 /// trentaine de millisecondes, deux images.
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug)]
 struct Aside<T> {
     thread: Option<JoinHandle<(T, Duration)>>,
@@ -35,6 +39,30 @@ struct Aside<T> {
     rest: Option<Instant>,
 }
 
+/// Le navigateur n'a pas d'autre fil : le calcul se fait tout de suite, montré à l'image d'après.
+#[cfg(target_arch = "wasm32")]
+#[derive(Debug)]
+struct Aside<T>(Option<T>);
+
+#[cfg(target_arch = "wasm32")]
+impl<T> Default for Aside<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl<T> Aside<T> {
+    fn take(&mut self) -> Option<T> {
+        self.0.take()
+    }
+
+    fn start(&mut self, compute: impl FnOnce() -> T) {
+        self.0 = Some(compute());
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 impl<T> Default for Aside<T> {
     fn default() -> Self {
         Self {
@@ -44,6 +72,7 @@ impl<T> Default for Aside<T> {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl<T: Send + 'static> Aside<T> {
     /// Résultat, s'il vient d'arriver.
     fn take(&mut self) -> Option<T> {

@@ -347,6 +347,7 @@ impl ToolContext<'_> {
             "vehicle_convert" => self.vehicle_convert(client, args),
             "vehicle_leak" => self.vehicle_leak(client, args),
             "vehicle_sonar" => self.vehicle_sonar(args),
+            "vehicle_sound" => self.vehicle_sound(client, args),
             "vehicle_trailers" => self.vehicle_trailers(client, args),
             "vehicle_arm" => self.vehicle_arm(client, args),
             "vehicle_rails" => self.vehicle_rails(client, args),

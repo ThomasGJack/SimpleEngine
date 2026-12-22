@@ -29,62 +29,6 @@ fn saw(f: f32, t: f32, n: i32) -> f32 {
         * 0.55
 }
 
-/// Moteur au ralenti, bouclable : explosions de quatre cylindres, monte dans les tours par
-/// la vitesse de lecture.
-fn engine() -> Vec<f32> {
-    // 1 s pile, fréquences entières : la boucle ne claque pas.
-    let base = 46.0;
-    let mut rng = Rng::new(3);
-    // Souffle périodique : le même bruit à chaque tour de boucle.
-    let hiss: Vec<f32> = (0..SAMPLE_RATE as usize)
-        .map(|_| rng.range(-1.0, 1.0))
-        .collect();
-    let mut low = 0.0f32;
-    let mut out = render(1.0, |t| {
-        let fire = (0.5 + 0.5 * sine(base, t)).powi(3);
-        let body = saw(base, t, 14) + 0.55 * saw(base * 0.5, t, 10) + 0.3 * sine(base * 3.0, t);
-        let i = (t * RATE) as usize % hiss.len();
-        low += (hiss[i] - low) * 0.12;
-        ((body * (0.65 + 0.5 * fire) + low * fire * 1.6) * 0.9).tanh() * 0.7
-    });
-    // Le filtre du souffle part de zéro : raccord des derniers millisecondes avec le début.
-    let n = 600;
-    let len = out.len();
-    let start = out[0];
-    let end = out[len - 1];
-    for k in 0..n {
-        out[len - n + k] += (start - end) * (k as f32 / n as f32).powi(2);
-    }
-    out
-}
-
-/// Pneus qui crissent, bouclable.
-fn squeal() -> Vec<f32> {
-    let mut rng = Rng::new(9);
-    let mut band = (0.0f32, 0.0f32);
-    let mut out = render(1.2, |t| {
-        // Résonance étroite autour de 1 kHz, qui flotte.
-        let f = 980.0 + 60.0 * sine(5.0, t / 1.2 * 1.2);
-        let w = TAU * f / RATE;
-        let x = rng.range(-1.0, 1.0);
-        let y = 2.0 * 0.992 * w.cos() * band.0 - 0.992 * 0.992 * band.1 + x * 0.05;
-        band = (y, band.0);
-        (y * 0.5 + 0.12 * x).tanh() * 0.6
-    });
-    crossfade(&mut out, 4000);
-    out
-}
-
-/// Fond la fin d'une boucle dans son début.
-fn crossfade(out: &mut Vec<f32>, n: usize) {
-    let len = out.len();
-    for k in 0..n {
-        let f = k as f32 / n as f32;
-        out[k] = out[k] * f.sqrt() + out[len - n + k] * (1.0 - f).sqrt();
-    }
-    out.truncate(len - n);
-}
-
 fn beep(f: f32, seconds: f32) -> Vec<f32> {
     render(seconds, |t| {
         let env = (t * 120.0).min(1.0) * ((seconds - t) * 25.0).clamp(0.0, 1.0);
@@ -203,8 +147,6 @@ fn music() -> Vec<f32> {
 #[must_use]
 pub fn sound_files() -> Vec<BuiltFile> {
     [
-        ("moteur", engine()),
-        ("crissement", squeal()),
         ("bip", beep(660.0, 0.16)),
         ("depart", beep(1320.0, 0.55)),
         (
@@ -248,20 +190,15 @@ mod tests {
             let seconds = se_gen::check_wav(&bytes).unwrap();
             assert!(seconds > 0.1, "{path}");
         }
-        for (name, s) in [
-            ("moteur", engine()),
-            ("crissement", squeal()),
-            ("musique", music()),
-        ] {
-            let peak = s.iter().fold(0.0f32, |m, v| m.max(v.abs()));
-            assert!((0.2..=1.0).contains(&peak), "{name} : crête {peak}");
-            // Le saut de la boucle n'est pas plus fort que ceux du son lui-même.
-            let jump = (s[0] - s[s.len() - 1]).abs();
-            let usual = s
-                .windows(2)
-                .map(|w| (w[1] - w[0]).abs())
-                .fold(0.0, f32::max);
-            assert!(jump <= usual * 1.2 + 0.02, "{name} : {jump} contre {usual}");
-        }
+        let s = music();
+        let peak = s.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!((0.2..=1.0).contains(&peak), "crête {peak}");
+        // Le saut de la boucle n'est pas plus fort que ceux du son lui-même.
+        let jump = (s[0] - s[s.len() - 1]).abs();
+        let usual = s
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max);
+        assert!(jump <= usual * 1.2 + 0.02, "{jump} contre {usual}");
     }
 }
