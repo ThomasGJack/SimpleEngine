@@ -18,7 +18,7 @@ struct Liquid {
     size: vec4<f32>,
     // xy : courant (m/s) ; z : hauteur des vagues ; w : 1 si la cuve a des parois de verre.
     flow: vec4<f32>,
-    // x : nombre de couches.
+    // x : nombre de couches ; y : épaisseur de glace (m, étendue).
     count: vec4<f32>,
     // Du fond vers la surface : haut (altitude), indice, 1 pour un métal, ligne de la table.
     layers: array<vec4<f32>, 8>,
@@ -363,8 +363,21 @@ fn fs_water(in: WaterOut) -> LiquidOut {
         let foam = smoothstep(0.55, 0.95, in.crest) * 0.7;
         color = mix(color, light, foam);
     }
-    // Neige au sol : l'eau gèle un peu sur les bords (simple éclaircissement).
-    color = mix(color, vec3<f32>(0.8), nature.params.w * 0.15);
+    let ice = liquid.count.y;
+    if ice > 0.0 {
+        // Phase 162 : la glace prend par plaques, sombre et transparente quand elle est mince,
+        // blanchie par ses bulles en épaississant, puis couverte par la neige.
+        let at = vec3<f32>(in.world.x, 0.0, in.world.z);
+        let patches = fbm(at * 0.23);
+        let fine = fbm(at * 1.7);
+        let taken = smoothstep(0.0, 0.008, ice - patches * 0.02);
+        let cloudy = (1.0 - exp(-ice * 5.0)) * (0.6 + 0.5 * fine);
+        let crack = smoothstep(0.03, 0.0, abs(patches - 0.5)) * 0.35 * smoothstep(0.02, 0.1, ice);
+        var sheet = mix(color, vec3<f32>(0.42, 0.52, 0.58) * light, clamp(cloudy + crack, 0.0, 1.0));
+        let snow = smoothstep(patches * 0.5, patches * 0.5 + 0.5, nature.params.w);
+        sheet = mix(sheet, vec3<f32>(0.78, 0.80, 0.83) * light, snow * smoothstep(0.02, 0.06, ice));
+        color = mix(color, sheet, taken);
+    }
     out.color = vec4<f32>(tonemap(color), 1.0);
     return out;
 }

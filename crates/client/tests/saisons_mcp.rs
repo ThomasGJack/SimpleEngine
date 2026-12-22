@@ -1,0 +1,430 @@
+//! Validation phase 162, uniquement par MCP : une forêt traverse les quatre saisons sans saut
+//! visible, un champ privé d'eau dépérit et le même arrosé donne une récolte, une zone quittée
+//! puis retrouvée après 30 jours est dans l'état d'un calcul continu, un million de plantes
+//! coûte moins d'une milliseconde par tick, les animaux naissent et un lac gelé porte.
+//! Rendu GPU réel ; sans GPU : images ignorées, sauf si `SE_REQUIRE_GPU=1`.
+//! `SE_SHOT_DIR=dossier` enregistre les captures.
+
+#![allow(clippy::unwrap_used)]
+
+use std::path::PathBuf;
+
+use client::capture::Capturer;
+use se_command::CommandHistory;
+use se_core::Engine;
+use se_ecs::{HerdMember, PlantLife, Transform3d};
+use se_mcp::{
+    McpLog, McpRequest, RunState, ScreenshotRequest, ToolContent, ToolContext, handle_request,
+};
+use se_render::{ImageData, TextureFilter};
+use serde_json::{Value, json};
+
+struct Session {
+    engine: Engine,
+    history: CommandHistory,
+    run: RunState,
+    log: McpLog,
+    capturer: Capturer,
+    root: PathBuf,
+}
+
+impl Session {
+    fn new() -> Self {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let mut engine = Engine::new(20.0).unwrap();
+        se_physics::install_physics3d(&mut engine, se_physics::Physics3dConfig::default()).unwrap();
+        let errors = se_gameplay::install(
+            &mut engine,
+            se_gameplay::GameplayConfig::new(root.join("resources")),
+        )
+        .unwrap();
+        assert!(errors.is_empty(), "{errors:?}");
+        se_script::register_script_component(&mut engine.registry).unwrap();
+        let mut s = Self {
+            engine,
+            history: CommandHistory::default(),
+            run: RunState { paused: true },
+            log: McpLog::default(),
+            capturer: Capturer::new(root.clone(), TextureFilter::Linear),
+            root,
+        };
+        // Même préréglage sur toutes les machines.
+        s.ok("set_render_quality", json!({"quality": "low"}));
+        s
+    }
+
+    fn ground(&mut self) {
+        self.ok(
+            "create_entity",
+            json!({"components": {
+                "Name": "sol",
+                "Model3d": {"model": "@plan"},
+                "Material3d": {"base_color": [0.075, 0.09, 0.03, 1.0], "roughness": 0.95},
+                "Transform3d": {"translation": [0, 0, 0], "scale": [3000, 1, 3000]}
+            }}),
+        );
+    }
+
+    fn call(&mut self, tool: &str, args: Value) -> Result<Vec<ToolContent>, String> {
+        let (request, rx) = McpRequest::new("ia", tool, args);
+        let assets = self.root.clone();
+        let capturer = &mut self.capturer;
+        let mut capture =
+            |engine: &mut Engine, req: &ScreenshotRequest| capturer.capture(engine, req);
+        let mut ctx = ToolContext {
+            engine: &mut self.engine,
+            history: &mut self.history,
+            run: &mut self.run,
+            log: &mut self.log,
+            assets_root: &assets,
+            screenshot: Some(&mut capture),
+            asset_server: None,
+        };
+        handle_request(&mut ctx, request);
+        rx.blocking_recv().unwrap()
+    }
+
+    fn ok(&mut self, tool: &str, args: Value) -> Value {
+        let reply = self
+            .call(tool, args)
+            .unwrap_or_else(|e| panic!("{tool} : {e}"));
+        reply
+            .iter()
+            .find_map(|c| match c {
+                ToolContent::Text(t) => serde_json::from_str(t).ok(),
+                _ => None,
+            })
+            .map(|v: Value| v.get("result").cloned().unwrap_or(v))
+            .unwrap_or(Value::Null)
+    }
+
+    /// Capture ; `None` sans GPU.
+    fn shot(
+        &mut self,
+        name: &str,
+        (w, h): (u32, u32),
+        eye: [f32; 3],
+        look: [f32; 3],
+    ) -> Option<ImageData> {
+        let args = json!({ "width": w, "height": h, "eye": eye, "look_at": look });
+        let reply = match self.call("screenshot", args) {
+            Ok(reply) => reply,
+            Err(e) if std::env::var("SE_REQUIRE_GPU").as_deref() != Ok("1") => {
+                eprintln!("test GPU ignoré : {e}");
+                return None;
+            }
+            Err(e) => panic!("{name} : {e}"),
+        };
+        let png = reply
+            .iter()
+            .find_map(|c| match c {
+                ToolContent::Png(bytes) => Some(bytes.clone()),
+                _ => None,
+            })
+            .unwrap();
+        if let (Ok(dir), false) = (std::env::var("SE_SHOT_DIR"), name.is_empty()) {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(PathBuf::from(dir).join(format!("{name}.png")), &png).unwrap();
+        }
+        Some(ImageData::from_png_bytes(&png, name).unwrap())
+    }
+
+    fn player(&mut self, x: f32) -> u64 {
+        self.ok(
+            "create_entity",
+            json!({"components": {
+                "Player": {"name": "Ana"}, "Transform3d": {"translation": [x, 0, 0]}
+            }}),
+        )["id"]
+            .as_u64()
+            .unwrap()
+    }
+}
+
+fn number(v: &Value) -> f64 {
+    v.as_f64().unwrap_or_else(|| panic!("nombre attendu : {v}"))
+}
+
+/// Écart moyen entre deux images (0 à 255).
+fn gap(a: &ImageData, b: &ImageData) -> f64 {
+    let sum: u64 = a
+        .rgba()
+        .iter()
+        .zip(b.rgba())
+        .map(|(a, b)| u64::from(a.abs_diff(*b)))
+        .sum();
+    sum as f64 / a.rgba().len() as f64
+}
+
+/// « Fais une forêt et montre-moi une année en accéléré. »
+#[test]
+fn a_forest_goes_through_the_four_seasons_without_a_jump() {
+    let mut s = Session::new();
+    s.ground();
+    // Une année en 6 minutes : un jour toutes les 20 images de simulation environ.
+    s.ok(
+        "season_set",
+        json!({"climate": "continental", "month": 5, "day": 20, "year_minutes": 6.1}),
+    );
+    s.ok("set_time_of_day", json!({"hour": 12, "day_length": 0}));
+    let forest = s.ok(
+        "plants_create",
+        json!({"kind": "forest", "width": 160, "seed": 4}),
+    );
+    assert!(number(&forest["plants"]) > 300.0, "{forest}");
+    let (eye, look) = ([0.0, 7.0, 104.0], [0.0, 7.0, 0.0]);
+    let day = 20u64;
+    let mut before: Option<ImageData> = None;
+    let mut worst = (0.0f64, 0u64);
+    let mut year = Vec::new();
+    // Une image par jour les jours pairs suffit à voir un saut : elles se suivent à 2 jours.
+    for step in 0..183u64 {
+        s.engine.run_ticks(day * 2);
+        let name = match step {
+            20 => "ete",
+            75 => "automne",
+            117 => "hiver",
+            168 => "printemps",
+            _ => "",
+        };
+        if !name.is_empty() {
+            s.shot(name, (1280, 720), eye, look);
+            eprintln!("{name} : {}", s.ok("season_state", json!({})));
+        }
+        let Some(image) = s.shot("", (240, 135), eye, look) else {
+            return;
+        };
+        if let Some(before) = &before {
+            let g = gap(before, &image);
+            if g > worst.0 {
+                worst = (g, step * 2);
+            }
+            year.push(g);
+        }
+        before = Some(image);
+    }
+    let total: f64 = year.iter().sum();
+    eprintln!("plus grand écart entre deux images : {worst:?}, somme de l'année {total:.0}");
+    assert!(total > 60.0, "la forêt change au fil de l'année : {total}");
+    assert!(worst.0 < 6.0, "saut visible : {worst:?}");
+}
+
+/// « Un champ de maïs sans pluie, le même arrosé. »
+#[test]
+fn a_dry_field_dies_and_a_watered_one_gives_a_harvest() {
+    let mut s = Session::new();
+    s.ground();
+    s.ok(
+        "season_set",
+        json!({"climate": "mediterranean", "rain": 60, "month": 5, "year_minutes": 60}),
+    );
+    s.ok("set_time_of_day", json!({"hour": 11, "day_length": 0}));
+    let field = |s: &mut Session, x: f32, irrigation: f32| {
+        s.ok(
+            "plants_create",
+            json!({
+                "kind": "field", "species": ["corn"], "x": x, "width": 40,
+                "irrigation": irrigation, "soil": "sand"
+            }),
+        )["entity"]
+            .clone()
+    };
+    let dry = field(&mut s, -24.0, 0.0);
+    let wet = field(&mut s, 24.0, 7.0);
+    // On récolte le jour où c'est mûr.
+    for _ in 0..30 {
+        s.ok("season_skip", json!({"days": 6}));
+        s.engine.run_ticks(5);
+        let state = s.ok("plants_state", json!({"entity": wet}));
+        if state["species"][0]["stage"] == "ripe" {
+            break;
+        }
+    }
+    s.shot("champs", (1280, 720), [0.0, 9.0, 40.0], [0.0, 1.0, 0.0]);
+    let (a, b) = (
+        s.ok("plants_state", json!({"entity": dry})),
+        s.ok("plants_state", json!({"entity": wet})),
+    );
+    eprintln!("sec : {a}\narrosé : {b}");
+    let first = number(&a["species"][0]["plants"]);
+    assert!(first < number(&b["species"][0]["plants"]) * 0.2, "{a}");
+    assert_eq!(b["species"][0]["stage"], "ripe", "{b}");
+    let harvest = s.ok("plants_harvest", json!({"entity": wet}));
+    let tons_per_ha = number(&harvest["total_kg"]) / 1000.0 / 0.16;
+    eprintln!("récolte : {harvest}, soit {tons_per_ha:.1} t/ha");
+    // Maïs irrigué : 8 à 14 t/ha dans les bonnes régions.
+    assert!((6.0..18.0).contains(&tons_per_ha), "{harvest}");
+    let after = s.ok("plants_state", json!({"entity": wet}));
+    assert_eq!(number(&after["species"][0]["plants"]), 0.0, "{after}");
+    s.ok("undo", json!({}));
+    let back = s.ok("plants_state", json!({"entity": wet}));
+    assert!(number(&back["species"][0]["harvest_kg"]) > 0.0, "{back}");
+}
+
+/// Une zone quittée puis retrouvée après 30 jours.
+#[test]
+fn coming_back_after_30_days_is_like_never_leaving() {
+    let run = |leaves: bool| {
+        let mut s = Session::new();
+        s.ok(
+            "season_set",
+            json!({"month": 4, "day": 10, "year_minutes": 6.1}),
+        );
+        let forest = s.ok("plants_create", json!({"kind": "forest", "width": 300}));
+        let player = s.player(0.0);
+        let go = |s: &mut Session, x: f32| {
+            s.ok(
+                "set_component",
+                json!({"id": player, "name": "Transform3d",
+                       "value": {"translation": [x, 0, 0]}}),
+            );
+        };
+        s.engine.run_ticks(40);
+        if leaves {
+            go(&mut s, 20_000.0);
+        }
+        s.engine.run_ticks(20 * 30);
+        if leaves {
+            let state = s.ok("season_state", json!({}));
+            assert!(number(&state["zones_waiting"]) > 20.0, "{state}");
+            go(&mut s, 0.0);
+        }
+        s.engine.run_ticks(20);
+        let id = forest["entity"].as_u64().unwrap();
+        let entity =
+            se_gameplay::find_entity(&mut s.engine.world, se_command::EntityId(id)).unwrap();
+        s.engine.world.get::<PlantLife>(entity).unwrap().clone()
+    };
+    let (stayed, left) = (run(false), run(true));
+    assert_eq!(stayed, left);
+    let green: f32 = stayed.zones[0].cohorts.iter().map(|c| c.leaves).sum();
+    assert!(
+        green > 1.0,
+        "les feuilles sont sorties entre-temps : {green}"
+    );
+}
+
+/// Un million de plantes autour d'un joueur, une année en 30 minutes.
+#[test]
+fn a_million_plants_cost_less_than_a_millisecond() {
+    let mut s = Session::new();
+    s.ok("season_set", json!({"year_minutes": 30}));
+    let side = if cfg!(debug_assertions) { 800 } else { 4000 };
+    let forest = s.ok(
+        "plants_create",
+        json!({"kind": "forest", "width": side, "density": 3}),
+    );
+    s.player(0.0);
+    s.engine.run_ticks(50);
+    let state = s.ok("season_state", json!({}));
+    let ticks = 3000;
+    let start = std::time::Instant::now();
+    s.engine.run_ticks(ticks);
+    let ms = start.elapsed().as_secs_f64() * 1000.0 / ticks as f64;
+    eprintln!(
+        "{} plantes : {ms:.3} ms par tick, {state}",
+        forest["plants"]
+    );
+    if !cfg!(debug_assertions) {
+        assert!(number(&forest["plants"]) > 1e6);
+        assert!(ms < 1.0, "{ms} ms par tick");
+    }
+}
+
+/// « Mets un troupeau et une meute ; en hiver, je veux marcher sur le lac. »
+#[test]
+fn animals_live_and_a_frozen_lake_bears_a_walker() {
+    let mut s = Session::new();
+    s.ground();
+    s.ok(
+        "season_set",
+        json!({"climate": "boreal", "month": 5, "year_minutes": 30}),
+    );
+    s.ok("set_time_of_day", json!({"hour": 13, "day_length": 0}));
+    s.ok("plants_create", json!({"kind": "meadow", "width": 400}));
+    let deer = s.ok(
+        "animals_add",
+        json!({"species": "deer", "count": 20, "z": -60}),
+    )["entity"]
+        .clone();
+    let lake = s.ok(
+        "create_entity",
+        json!({"components": {
+            "Name": "lac",
+            "Water": {"size": [60, 60], "depth": 4, "wave_height": 0.1},
+            "Transform3d": {"translation": [0, 0.3, 60]}
+        }}),
+    )["id"]
+        .clone();
+    s.player(0.0);
+    s.engine.run_ticks(60);
+    let members = |s: &mut Session| {
+        let mut q = s.engine.world.query::<(&HerdMember, &Transform3d)>();
+        q.iter(&s.engine.world)
+            .map(|(m, t)| (m.index, t.translation))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let first = members(&mut s);
+    assert_eq!(first.len(), 20, "tout le groupe est visible");
+    let mid = first.values().sum::<glam::Vec3>() / first.len() as f32;
+    s.shot(
+        "cerfs",
+        (1280, 720),
+        [mid.x, 3.0, mid.z + 16.0],
+        [mid.x, 0.5, mid.z],
+    );
+    s.engine.run_ticks(200);
+    let then = members(&mut s);
+    let moved = first
+        .iter()
+        .filter(|(i, p)| then.get(i).is_some_and(|q| q.distance(**p) > 1.0))
+        .count();
+    assert!(moved > 8, "{moved} animaux ont marché");
+
+    // Jusqu'à la fin du mois de janvier.
+    for _ in 0..27 {
+        s.ok("season_skip", json!({"days": 10}));
+        s.engine.run_ticks(5);
+    }
+    let group = s.ok("animals_state", json!({"entity": deer}));
+    eprintln!("{group}");
+    assert!(number(&group["groups"][0]["born"]) >= 3.0, "{group}");
+    let state = s.ok("season_state", json!({}));
+    eprintln!("{state}");
+    assert_eq!(state["ice"][0]["water"], lake);
+    assert_eq!(state["ice"][0]["walkable"], true, "{state}");
+    s.shot("lac_gele", (1280, 720), [0.0, 4.0, 22.0], [0.0, 0.0, 60.0]);
+    // Une caisse posée sur la glace y reste ; au dégel, elle passe au travers.
+    let crate_ = s.ok(
+        "create_entity",
+        json!({"components": {
+            "Name": "caisse",
+            "Transform3d": {"translation": [0, 1.4, 60]},
+            "RigidBody3d": {"kind": "dynamic"},
+            "Collider3d": {"shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}, "density": 2000.0}
+        }}),
+    )["id"]
+        .as_u64()
+        .unwrap();
+    let height = |s: &mut Session| {
+        let e = se_gameplay::find_entity(&mut s.engine.world, se_command::EntityId(crate_));
+        s.engine
+            .world
+            .get::<Transform3d>(e.unwrap())
+            .unwrap()
+            .translation
+            .y
+    };
+    s.engine.run_ticks(60);
+    let y = height(&mut s);
+    assert!((y - 0.8).abs() < 0.1, "posée sur la glace : {y}");
+    for _ in 0..13 {
+        s.ok("season_skip", json!({"days": 10}));
+        s.engine.run_ticks(5);
+    }
+    s.engine.run_ticks(60);
+    let state = s.ok("season_state", json!({}));
+    assert_eq!(state["ice"].as_array().unwrap().len(), 0, "{state}");
+    let y = height(&mut s);
+    assert!(y < 0.0, "la glace a fondu : {y}");
+}

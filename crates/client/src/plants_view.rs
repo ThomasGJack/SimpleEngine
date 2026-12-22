@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use anyhow::{Context as _, Result};
 use bevy_ecs::prelude::{Entity, World};
 use glam::Vec3;
-use se_ecs::{PlantView, Planting, Transform3d};
+use se_ecs::{PlantView, Planting, Transform3d, Water};
 use se_render::{
     FieldId, FieldLook, FieldSettings, MAX_LOOKS, ModelData, PAGE_SIZE, ScatterInstance,
 };
@@ -113,18 +113,34 @@ impl PlantsView {
         for entity in gone {
             self.forget(entity, host);
         }
+        let mut waters: Vec<(Vec3, [f32; 2])> = world
+            .query::<(&Water, &Transform3d)>()
+            .iter(world)
+            .map(|(w, t)| (t.translation, w.size))
+            .collect();
+        waters.sort_by(|a, b| a.0.x.total_cmp(&b.0.x).then(a.0.z.total_cmp(&b.0.z)));
         let solids = world.get_resource::<TerrainSolids>();
         for (entity, planting, view, transform) in query.iter(world) {
             let center = transform.map_or(Vec3::ZERO, |t| t.translation);
-            let ground = Ground { solids, center };
+            // Rien ne pousse au fond des lacs qui touchent la plantation.
+            let near = |(at, size): &&(Vec3, [f32; 2])| {
+                (at.x - center.x).abs() * 2.0 < size[0] + planting.area[0]
+                    && (at.z - center.z).abs() * 2.0 < size[1] + planting.area[1]
+            };
+            let ground = Ground {
+                solids,
+                center,
+                waters: waters.iter().filter(near).copied().collect(),
+            };
             let key = format!(
-                "{}@{center}/{}",
+                "{}@{center}/{}/{:?}",
                 serde_json::to_string(&Planting {
                     irrigation: 0.0,
                     ..planting.clone()
                 })
                 .unwrap_or_default(),
                 ground.height(center.x, center.z),
+                ground.waters,
             );
             let short = |d: &Drawn, host: &mut dyn FnMut(FieldId) -> bool| {
                 d.layers.iter().chain(&d.litter).any(|l| host(l.field))
@@ -163,6 +179,8 @@ impl PlantsView {
 struct Ground<'a> {
     solids: Option<&'a TerrainSolids>,
     center: Vec3,
+    /// Étendues d'eau proches : milieu de la surface et taille.
+    waters: Vec<(Vec3, [f32; 2])>,
 }
 
 impl Ground<'_> {
@@ -172,9 +190,14 @@ impl Ground<'_> {
             .unwrap_or(self.center.y)
     }
 
-    fn at(&self, [x, z]: [f32; 2]) -> Vec3 {
+    /// Pied d'une plante ; `None` au fond de l'eau.
+    fn at(&self, [x, z]: [f32; 2]) -> Option<Vec3> {
         let (x, z) = (self.center.x + x, self.center.z + z);
-        Vec3::new(x, self.height(x, z), z)
+        let foot = Vec3::new(x, self.height(x, z), z);
+        let drowned = self.waters.iter().any(|(at, size)| {
+            foot.y < at.y && (x - at.x).abs() * 2.0 < size[0] && (z - at.z).abs() * 2.0 < size[1]
+        });
+        (!drowned).then_some(foot)
     }
 }
 
@@ -225,10 +248,17 @@ impl Drawn {
             let looks = looks.clamp(1, MAX_LOOKS);
             let settings = FieldSettings {
                 draw_distance: distance,
-                lod1_distance: Some((height * 3.0).max(12.0)),
-                impostor_distance: Some((height * 9.0).max(26.0)),
+                // Des brins simplifiés deviendraient de grosses lames : l'herbe et les cultures
+                // passent directement à l'image de loin.
+                lod1_distance: Some(if height < 3.0 {
+                    (height * 9.0).max(20.0)
+                } else {
+                    height * 3.0
+                }),
+                impostor_distance: Some((height * 9.0).max(20.0)),
                 looks,
                 spare_pages: pages,
+                crown_shade: height > 0.1,
                 ..FieldSettings::default()
             };
             let field = host.add_field(&model, Vec::new(), settings)?;
@@ -289,12 +319,14 @@ impl Drawn {
                     let places = Places::new(&bare, zone, u8::MAX, 0, per_zone.max(1) as u32);
                     let carpet = places
                         .iter()
-                        .map(|p| ScatterInstance {
-                            position: ground.at(p.at),
-                            yaw: p.yaw,
-                            scale: p.size,
-                            look: zone as u32,
-                            rank: p.rank,
+                        .filter_map(|p| {
+                            Some(ScatterInstance {
+                                position: ground.at(p.at)?,
+                                yaw: p.yaw,
+                                scale: p.size,
+                                look: zone as u32,
+                                rank: p.rank,
+                            })
                         })
                         .collect();
                     if let Some(massive) = host.massive() {
@@ -381,14 +413,15 @@ impl Drawn {
                         .filter(|r| r.0 == id)
                         .map(|r| r.1)
                         .collect();
-                    plants.extend(places.iter().filter(|p| !gone.contains(&p.index)).map(|p| {
-                        ScatterInstance {
-                            position: ground.at(p.at),
+                    let standing = places.iter().filter(|p| !gone.contains(&p.index));
+                    plants.extend(standing.filter_map(|p| {
+                        Some(ScatterInstance {
+                            position: ground.at(p.at)?,
                             yaw: p.yaw,
                             scale: p.size,
                             look: slot as u32,
                             rank: p.rank,
-                        }
+                        })
                     }));
                 }
                 if let Some(massive) = host.massive() {

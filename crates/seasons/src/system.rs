@@ -175,7 +175,12 @@ fn climate_step(world: &mut World) -> bool {
         }
         climate.day = now + 1;
     }
-    let step = world_step(clock.seconds_per_day);
+    // Date avancée à la main : la neige est tout de suite celle du jour.
+    let step = if days.len() > 1 {
+        1.0
+    } else {
+        world_step(clock.seconds_per_day)
+    };
     let climate = climate.clone();
     if let Some((w, _)) = days.last()
         && climate.drives_weather
@@ -431,6 +436,7 @@ fn plants_step(
                 .collect()
         };
         let mut due = Vec::new();
+        let mut jumped = false;
         for (i, zone) in life.zones.iter().enumerate() {
             let late = (now + 1 - zone.day).max(0) as usize;
             if late == 0 {
@@ -440,6 +446,7 @@ fn plants_step(
                 stats.waiting += 1;
             } else if budget > 0 {
                 budget = budget.saturating_sub(late);
+                jumped |= late > 1;
                 due.push(i);
             }
         }
@@ -454,7 +461,7 @@ fn plants_step(
             .sum::<u64>();
 
         let first = world.get::<PlantView>(entity).is_none();
-        if first || (tick + id % VIEW_EVERY).is_multiple_of(VIEW_EVERY) {
+        if first || jumped || (tick + id % VIEW_EVERY).is_multiple_of(VIEW_EVERY) {
             publish(world, entity, &life, |i| first || everywhere || near[i]);
         }
         match world.get_mut::<PlantLife>(entity) {
@@ -680,8 +687,8 @@ fn band_day(
             }
         }
         if places.is_empty() {
-            // Hors de toute plantation : de l'herbe ordinaire, rare en hiver et sous la neige.
-            smooth(-6.0, 9.0, w.mean).max(0.45)
+            // Hors de toute plantation : de quoi vivre, plus juste en hiver.
+            smooth(-6.0, 9.0, w.mean).max(0.75)
         } else {
             let area = |p: usize| {
                 let size = plantings[p].1.zone_size();
@@ -696,6 +703,11 @@ fn band_day(
                     zone.grass * reach * BITE * area(*p) / 1000.0
                 })
                 .sum();
+            // Autour des plantations, une herbe ordinaire, moins haute en hiver.
+            let planted: f32 = places.iter().map(|(p, _)| area(*p)).sum();
+            let around = (std::f32::consts::PI * reach * reach - planted).max(0.0);
+            let wild = 90.0 * smooth(-6.0, 9.0, w.mean).max(0.4);
+            let offered = offered + around * wild * BITE / 1000.0;
             let share = (need / offered.max(1e-6)).min(1.0);
             for (p, z) in &places {
                 let zone = &mut lives[*p].zones[*z];

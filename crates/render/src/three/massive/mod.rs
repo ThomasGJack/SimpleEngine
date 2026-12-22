@@ -218,6 +218,8 @@ pub struct FieldSettings {
     /// Phase 162 : pages de [`PAGE_SIZE`] occurrences prévues en plus de celles du départ,
     /// pour les cellules de [`MassiveRenderer::replace_cell`].
     pub spare_pages: usize,
+    /// Phase 162 : le feuillage se fait de l'ombre (couleurs cuites, sans coût par image).
+    pub crown_shade: bool,
 }
 
 impl Default for FieldSettings {
@@ -233,6 +235,7 @@ impl Default for FieldSettings {
             near_cutoff: 0.0,
             looks: 1,
             spare_pages: 0,
+            crown_shade: false,
         }
     }
 }

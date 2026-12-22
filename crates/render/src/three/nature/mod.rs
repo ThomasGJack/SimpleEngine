@@ -226,6 +226,8 @@ pub struct WaterSurface {
     pub flow: Vec2,
     /// Profondeur (mètres) : au-delà, le fond n'est plus visible.
     pub depth: f32,
+    /// Épaisseur de glace en surface (mètres).
+    pub ice: f32,
     /// Aspect du liquide.
     pub look: LiquidLook,
 }

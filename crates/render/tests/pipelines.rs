@@ -68,6 +68,7 @@ fn walk(r: &mut OffscreenRenderer, quality: Quality) -> Vec<String> {
         color: Vec3::new(0.2, 0.5, 0.1),
     }];
     let water = [WaterSurface {
+        ice: 0.0,
         center: Vec3::new(0.0, 0.1, 0.0),
         size: Vec2::splat(10.0),
         river: false,

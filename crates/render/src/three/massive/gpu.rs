@@ -470,10 +470,14 @@ impl MassiveRenderer {
         instances: Vec<ScatterInstance>,
         settings: FieldSettings,
     ) -> Result<FieldId, RenderError> {
-        let chain = LodChain::generate(model).ok_or_else(|| RenderError::Model {
+        let mut chain = LodChain::generate(model).ok_or_else(|| RenderError::Model {
             origin: model.origin.clone(),
             message: "le modèle n'a aucun sommet : impossible d'en faire un champ".to_owned(),
         })?;
+        if settings.crown_shade {
+            chain.full.shade_crown();
+            chain.reduced.shade_crown();
+        }
         let device = &gpu.device;
         let max_pages = settings.max_resident.div_ceil(PAGE_SIZE);
         let grid = StreamGrid::new(

@@ -286,6 +286,10 @@ impl GameServer {
         for name in ["Collider3d", "Collider", se_terrain::TERRAIN_COMPONENT] {
             replication.add(name, &engine.registry)?;
         }
+        // Phase 162 : végétation vivante et glace des lacs.
+        for name in ["Planting", "PlantView", "Water", "IceCover"] {
+            replication.add(name, &engine.registry)?;
+        }
         // Phase 84 : joueurs VR (tête et mains) et objets tenus, décidés par le serveur.
         for name in se_xr::XR_REPLICATED {
             replication.add(name, &engine.registry)?;

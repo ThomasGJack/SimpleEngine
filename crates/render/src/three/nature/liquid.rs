@@ -299,7 +299,9 @@ impl LiquidRenderer {
         self.waters.clear();
         let mut uniforms = Vec::with_capacity(water.len() + tanks.len());
         for w in water {
-            let calm = w.river || w.wave_height <= 0.0;
+            // La glace étouffe la houle.
+            let waves = w.wave_height.max(0.0) * (1.0 - w.ice / 0.03).clamp(0.0, 1.0);
+            let calm = w.river || waves <= 0.0;
             let grid = if calm { 1 } else { WATER_GRID };
             self.waters.push(grid * grid * 6);
             let row = self.row(&w.look);
@@ -308,8 +310,8 @@ impl LiquidRenderer {
             uniforms.push(LiquidUniform {
                 center: w.center.extend(if w.river { 1.0 } else { 0.0 }).to_array(),
                 size: [w.size.x, w.depth, w.size.y, grid as f32],
-                flow: [w.flow.x, w.flow.y, w.wave_height.max(0.0), 0.0],
-                count: [1.0, 0.0, 0.0, 0.0],
+                flow: [w.flow.x, w.flow.y, waves, 0.0],
+                count: [1.0, w.ice.max(0.0), 0.0, 0.0],
                 layers,
             });
         }

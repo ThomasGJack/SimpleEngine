@@ -130,6 +130,38 @@ impl LodMesh {
         Self { vertices, indices }
     }
 
+    /// Assombrit l'intérieur et le dessous du feuillage, que les feuilles du dehors cachent du
+    /// ciel, et le bois sous la couronne (phase 162). Le champ entier garde le même coût.
+    pub(super) fn shade_crown(&mut self) {
+        let is_leaf = |v: &LodVertex| v.color[3] < 230;
+        let (mut low, mut high) = (Vec3::MAX, Vec3::MIN);
+        for v in self.vertices.iter().filter(|v| is_leaf(v)) {
+            low = low.min(v.position.into());
+            high = high.max(v.position.into());
+        }
+        if low.x > high.x {
+            return;
+        }
+        let (center, half) = (
+            (low + high) / 2.0,
+            ((high - low) / 2.0).max(Vec3::splat(1e-3)),
+        );
+        for v in &mut self.vertices {
+            let p = Vec3::from(v.position);
+            let out = ((p - center) / half).length().min(1.0);
+            let up = ((p.y - low.y) / (high.y - low.y).max(1e-3)).clamp(0.0, 1.0);
+            let open = if is_leaf(v) || p.y > low.y {
+                (0.6 * out * out + 0.5 * up).min(1.0)
+            } else {
+                0.4
+            };
+            let light = 0.32 + 0.68 * open;
+            for c in &mut v.color[..3] {
+                *c = (f32::from(*c) * light).round() as u8;
+            }
+        }
+    }
+
     /// Boîte englobante (min, max).
     #[must_use]
     pub fn bounds(&self) -> Option<(Vec3, Vec3)> {

@@ -147,6 +147,30 @@ impl Ground {
         zone
     }
 
+    /// Retourne la terre et sème tout à la date de la zone.
+    pub fn sow(&self, index: usize, zone: &mut PlantZone) {
+        zone.cohorts.clear();
+        zone.removed.clear();
+        for (i, s) in self.species.iter().enumerate() {
+            let count = self.amount(index, i, self.densities[i]);
+            if count > 0 {
+                zone.cohorts.push(Cohort {
+                    id: zone.next,
+                    plant: i as u8,
+                    count,
+                    alive: 1.0,
+                    leaves: if s.growth == Growth::Evergreen {
+                        1.0
+                    } else {
+                        0.0
+                    },
+                    ..Cohort::default()
+                });
+                zone.next = zone.next.wrapping_add(1);
+            }
+        }
+    }
+
     /// Calcule les jours que `weather` donne, jusqu'à `today` compris. Renvoie l'eau rendue
     /// le dernier jour (mm).
     pub fn advance(
@@ -200,6 +224,8 @@ impl Ground {
         });
 
         let mut light = 1.0f32;
+        // Lumière qui arrive à l'herbe : l'herbe semée se broute aussi, elle ne la cache pas.
+        let mut low_light = 1.0f32;
         let mut drink = 0.0;
         for &i in &order[..n] {
             let c = &mut zone.cohorts[i];
@@ -265,10 +291,13 @@ impl Ground {
             }
             drink += s.thirst * caught * ease;
             light *= (-0.5 * leaf_area).exp();
+            if s.height > 0.7 {
+                low_light *= (-0.5 * leaf_area).exp();
+            }
         }
 
         // Herbe du sol, à la lumière qui reste.
-        let room = GRASS * (0.15 + 0.85 * light);
+        let room = GRASS * (0.15 + 0.85 * low_light);
         let growing = 0.07 * smooth(3.0, 15.0, w.mean) * ease * bare_sky;
         zone.grass += (zone.grass + 4.0) * growing * (1.0 - zone.grass / room);
         zone.grass -= zone.grass * (0.004 + 0.008 * cold + 0.02 * (1.0 - ease) * (1.0 - cold));

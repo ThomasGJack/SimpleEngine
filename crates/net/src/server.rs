@@ -148,6 +148,7 @@ type FoundEntity = (
     Option<f32>,
     u32,
     Option<f32>,
+    bool,
 );
 
 /// Jeton de session (hex, 128 bits), renvoyé par le client pour reprendre sa partie.
@@ -444,6 +445,8 @@ struct Tracked {
     key: StateKey,
     /// Cellule de la grille AOI.
     cell: Cell,
+    /// Étendue vue de partout (forêt, lac : phase 162) : connue quelle que soit la distance.
+    wide: bool,
     /// Couche (phase 34).
     layer: u32,
     /// Importance réseau (phase 35).
@@ -455,6 +458,35 @@ struct Tracked {
     /// Position qui décide de la zone d'intérêt : celle de l'ancêtre le plus haut pour un
     /// objet attaché (phase 110), pour qu'une voiture et ses roues entrent et sortent ensemble.
     anchor: Vec2,
+}
+
+/// La date n'est plus celle que chaque client a calculée depuis le dernier envoi (phase 162).
+fn date_departs(
+    last: Option<se_ecs::YearClock>,
+    now: Option<se_ecs::YearClock>,
+    elapsed: f32,
+) -> bool {
+    match (last, now) {
+        (None, None) => false,
+        (Some(last), Some(now)) => {
+            let passed = if last.seconds_per_day > 0.0 {
+                f64::from(elapsed / last.seconds_per_day)
+            } else {
+                0.0
+            };
+            last.seconds_per_day != now.seconds_per_day
+                || last.latitude != now.latitude
+                || (now.day - last.day - passed).abs() > 0.5
+        }
+        _ => true,
+    }
+}
+
+impl Tracked {
+    /// À garder pour un spectateur de la cellule `cell`.
+    fn near(&self, cell: Cell) -> bool {
+        self.wide || AoiGrid::cell_distance(self.cell, cell) <= LEAVE_RADIUS
+    }
 }
 
 /// Phase 110 : liens entre entités répliquées, recalculés à chaque tick. Vide (et sans coût)
@@ -1428,7 +1460,9 @@ impl NetServer {
                     || last.season != env.season
                     || last.wind != env.wind
                     || last.day_length != env.day_length
-                    || (last.snow - env.snow).abs() > 0.1
+                    || date_departs(last.year, env.year, *ticks as f32 * step)
+                    // Avec une date, la neige vient du climat du serveur : le client l'attend.
+                    || (last.snow - env.snow).abs() > if env.year.is_some() { 0.03 } else { 0.1 }
                     // Heure changée à la main (pas seulement avancée).
                     || {
                         let expected = *ticks as f32 * step * 24.0
@@ -2474,7 +2508,12 @@ impl NetServer {
         let mut entering: Vec<u32> = Vec::new();
         if viewer.cell == Some(cell) {
             for (net_id, entity_cell) in &changes.moved {
-                let distance = AoiGrid::cell_distance(*entity_cell, cell);
+                let wide = self.tracked.get(net_id).is_some_and(|t| t.wide);
+                let distance = if wide {
+                    0
+                } else {
+                    AoiGrid::cell_distance(*entity_cell, cell)
+                };
                 let other_layer = self
                     .tracked
                     .get(net_id)
@@ -2491,27 +2530,31 @@ impl NetServer {
         } else {
             let tracked = &self.tracked;
             viewer.known.retain(|net_id, _| {
-                let keep = tracked.get(net_id).is_some_and(|t| {
-                    *net_id == viewer_id
-                        || (AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS
-                            && t.layer == my_layer)
-                });
+                let keep = tracked
+                    .get(net_id)
+                    .is_some_and(|t| *net_id == viewer_id || (t.near(cell) && t.layer == my_layer));
                 if !keep {
                     reliable.push(despawn(*net_id));
                 }
                 keep
             });
-            viewer.pending.retain(|net_id| {
-                tracked
-                    .get(net_id)
-                    .is_some_and(|t| AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS)
-            });
+            viewer
+                .pending
+                .retain(|net_id| tracked.get(net_id).is_some_and(|t| t.near(cell)));
             entering.extend(
                 self.grid
                     .around(cell, ENTER_RADIUS)
                     .map(|(id, _)| id)
                     .filter(|id| !viewer.known.contains_key(id))
                     .filter(|id| tracked.get(id).is_some_and(|t| t.layer == my_layer)),
+            );
+            entering.extend(
+                tracked
+                    .iter()
+                    .filter(|(id, t)| {
+                        t.wide && t.layer == my_layer && !viewer.known.contains_key(id)
+                    })
+                    .map(|(id, _)| *id),
             );
             if !viewer.known.contains_key(&viewer_id) {
                 entering.push(viewer_id);
@@ -2742,9 +2785,9 @@ impl NetServer {
         let known = &viewer.known;
         viewer.pending.retain(|id| {
             !known.contains_key(id)
-                && tracked.get(id).is_some_and(|t| {
-                    *id == viewer_id || AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS
-                })
+                && tracked
+                    .get(id)
+                    .is_some_and(|t| *id == viewer_id || t.near(cell))
         });
         let mut by_distance: Vec<(f32, u32)> = viewer
             .pending
@@ -3137,30 +3180,37 @@ impl NetServer {
             Option<&NetImportance>,
             Option<&Layer>,
             Option<&NetAudible>,
+            (
+                bevy_ecs::query::Has<se_ecs::Planting>,
+                bevy_ecs::query::Has<se_ecs::Water>,
+            ),
         )>();
         let mut any_3d = self.config.is_3d();
         let found: Vec<FoundEntity> = query
             .iter(world)
-            .map(|(e, _, id, t, t3, player, importance, layer, audible)| {
-                let (plane, height) = match t3 {
-                    Some(t3) => {
-                        any_3d = true;
-                        plane_of(t3)
-                    }
-                    None => (t.copied().unwrap_or_default(), 0.0),
-                };
-                (
-                    e,
-                    id.copied(),
-                    plane,
-                    height,
-                    player && t3.is_some(),
-                    player,
-                    importance.map(|i| i.0),
-                    layer.map_or(DEFAULT_LAYER, |l| l.0),
-                    audible.map(|a| a.0),
-                )
-            })
+            .map(
+                |(e, _, id, t, t3, player, importance, layer, audible, (plants, water))| {
+                    let (plane, height) = match t3 {
+                        Some(t3) => {
+                            any_3d = true;
+                            plane_of(t3)
+                        }
+                        None => (t.copied().unwrap_or_default(), 0.0),
+                    };
+                    (
+                        e,
+                        id.copied(),
+                        plane,
+                        height,
+                        player && t3.is_some(),
+                        player,
+                        importance.map(|i| i.0),
+                        layer.map_or(DEFAULT_LAYER, |l| l.0),
+                        audible.map(|a| a.0),
+                        plants || water,
+                    )
+                },
+            )
             .collect();
         self.dimension = if any_3d {
             SNAPSHOT_DIMENSION_3D
@@ -3170,7 +3220,9 @@ impl NetServer {
         let mut alive = HashSet::with_capacity(found.len());
         let mut moved = Vec::new();
         let mut attached: Vec<(u32, Entity)> = Vec::new();
-        for (entity, id, transform, height, avatar, is_player, forced, layer, audible) in found {
+        for (entity, id, transform, height, avatar, is_player, forced, layer, audible, wide) in
+            found
+        {
             let net_id = match id {
                 Some(id) => id.0,
                 None => {
@@ -3216,6 +3268,7 @@ impl NetServer {
                     entry.layer = layer;
                     entry.anchor = anchor;
                     entry.audible = audible;
+                    entry.wide = wide;
                     if (entry.key.0, entry.key.1) == (key.0, key.1) {
                         entry.idle_ticks = entry.idle_ticks.saturating_add(1);
                     } else {
@@ -3257,6 +3310,7 @@ impl NetServer {
                             importance: forced.unwrap_or_else(|| default_importance(is_player, 0)),
                             idle_ticks: 0,
                             audible,
+                            wide,
                             anchor,
                         },
                     );

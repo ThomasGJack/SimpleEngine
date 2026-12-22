@@ -5421,6 +5421,7 @@ dependencies = [
  "se_nav",
  "se_physics",
  "se_script",
+ "se_seasons",
  "se_senses",
  "se_sky",
  "serde",

@@ -47,6 +47,12 @@ pub(crate) fn unit(seed: u64, a: u64, b: u64) -> f32 {
     (hash(seed, a, b) >> 40) as f32 / (1u64 << 24) as f32
 }
 
+/// Tirage reproductible dans [0, 1[, pour ce qui se montre sans se calculer.
+#[must_use]
+pub fn roll(seed: u64, a: u64, b: u64) -> f32 {
+    unit(seed, a, b)
+}
+
 /// Passage doux de 0 (en `a`) à 1 (en `b`).
 #[must_use]
 pub(crate) fn smooth(a: f32, b: f32, x: f32) -> f32 {
