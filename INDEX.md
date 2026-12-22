@@ -254,12 +254,14 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | `flow::silt`, `flow::erode` | `crates/liquid/src/flow/silt.rs`, `erode.rs` | `Soil`, `SOILS`, `carrying`, `Carrying`, `SiltVolumes` | Érosion, transport et dépôt ; le terrain creusé est un `TerrainWear` |
 | `flow::sheet`, `flow::stream`, `flow::wire` | `crates/liquid/src/flow/sheet.rs`, `stream.rs`, `wire.rs` | `FlowSheet`, `Patch`, `PatchKey`, `Wet`, module `stream` (`send`, `receive`) | Réseau : carrés d'eau, gouttes et terrain creusé envoyés selon l'écart et la distance |
 | `drops` | `crates/liquid/src/drops/` | `LiquidDrops` (`threads`, `sway`), `Droplet`, `ThreadPoint`, `MAX_DROPS` | Gouttes et filets (seau, jet, cuve percée, gerbe) : le client refait les mêmes depuis le geste d'origine |
+| `bulk` | `crates/liquid/src/bulk/` (`grid`, `pressure`, `viscous`, `matter`, `skin`) | `Bulk` (`advance`, `fill`, `add`, `coarsen`, `skin`), `Liquid`, `Thickness`, `Cooling`, `Nozzle`, `Parcel`, `Skin` | Écoulement complet : particules APIC et grille creuse, pression, viscosité implicite, tension de surface, seuil de Bingham, refroidissement |
+| `drops::full` | `crates/liquid/src/drops/full.rs` | `LiquidDetail` ; `LiquidDrops::flowing_skin`, `flowing_cost` | Branche `bulk` aux becs, seaux, parois et cuves de la scène, dans un fil à part ; `LiquidDetail` choisit gouttes ou écoulement complet |
 | `ripples` | `crates/liquid/src/ripples.rs` | `TankRipples` (`heights`), `RIPPLE_SIDE` | Ondes à la surface des cuves, pour l'image |
-| `near` | `crates/physics/src/near.rs` | (interne) | Solides proches des gouttes |
+| `near` | `crates/physics/src/near.rs` | (interne) `NearSolid::gap`, `meets` | Solides proches des liquides versés |
 | `flow_authoring` | `crates/liquid/src/flow_authoring.rs` | `FlowRequest`, `SourceRequest`, `GateRequest`, `SpillRequest`, `flow_command`, `source_command`, `gate_command`, `spill_command`, `describe_flows`, `describe_drops` | Commandes annulables de l'eau qui coule |
 | `authoring` | `crates/liquid/src/authoring.rs` | `TankRequest`, `SurfaceRequest`, `Pour`, `OutletRequest`, `Plan`, `tank_command`, `surface_command`, `describe_state`, `describe_optics` | Commandes annulables communes au MCP, à Luau et à l'éditeur |
 
-Tests : `crates/liquid/tests/criterion.rs` (lois et critère), `crates/client/tests/liquid153.rs` (critère rejoué par MCP, avec captures). Phase 161 : `crates/liquid/tests/flow_laws.rs` (lois), `flow_world.rs`, `drops.rs`, `pouring.rs` (filets, miel, boue, cuves), `erosion.rs`, `crates/client/tests/fluides161.rs` (captures par MCP), `crates/server/tests/ville_inondee.rs` (ville de 1 km, 6 clients), `gouttes_partagees.rs`.
+Tests : `crates/liquid/tests/bulk_laws.rs` (écoulement complet comparé à des lois et mesures connues), banc et vidéo `crates/client/examples/banc_ecoulement.rs` ; `crates/liquid/tests/criterion.rs` (lois et critère), `crates/client/tests/liquid153.rs` (critère rejoué par MCP, avec captures). Phase 161 : `crates/liquid/tests/flow_laws.rs` (lois), `flow_world.rs`, `drops.rs`, `pouring.rs` (filets, miel, boue, cuves), `erosion.rs`, `crates/client/tests/fluides161.rs` (captures par MCP), `crates/server/tests/ville_inondee.rs` (ville de 1 km, 6 clients), `gouttes_partagees.rs`.
 
 ### sky (`se_sky`)
 
