@@ -81,6 +81,7 @@ Un serveur témoin tourne pendant 24 h avec 1000 bots et 50 joueurs, pendant que
 - **Sharding** : plusieurs serveurs se partagent la carte ; un joueur passe d'une zone à l'autre sans le voir.
 - **File d'attente** et liste de serveurs, comptes.
 - **Voix et chat de proximité**, canaux radio et téléphone. La voix est encodée en Opus : environ 2,7 Ko/s par personne qui parle.
+  Le joueur tient **T** pour parler autour de lui, ou au téléphone pendant un appel (stick gauche enfoncé à la manette), et **B** pour la radio et son canal (`/radio 101.5`, `/vc nom`). Le micro reste fermé le reste du temps. L'écran « Audio » fourni propose aussi l'activation vocale, ou de tout couper. Pas encore sur téléphone, ni dans un navigateur.
 - **Sons du monde** : une caisse qui tombe au serveur s'entend chez tous les joueurs proches, au moment où ils la voient toucher le sol.
 
 ## Sécurité et exploitation

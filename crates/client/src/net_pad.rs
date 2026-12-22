@@ -36,6 +36,7 @@ cross_down = ["Pad:DPadDown"]
 cross_left = ["Pad:DPadLeft"]
 cross_right = ["Pad:DPadRight"]
 select = ["Pad:Select"]
+talk = ["Pad:LeftThumb"]
 "#;
 
 /// Bouton de la manette → geste possible (texte de [`situation`]). Un bouton sans geste utile
@@ -115,6 +116,14 @@ impl NetPad {
     #[must_use]
     pub fn held(&self) -> &HashSet<KeyCode> {
         &self.held
+    }
+
+    /// Le joueur tient le stick gauche enfoncé pour parler.
+    #[must_use]
+    pub fn talks(&self) -> bool {
+        self.players
+            .player(1)
+            .is_some_and(|pad| pad.pressed("talk"))
     }
 
     /// Relâche tout.
