@@ -887,23 +887,6 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Relecture | Refusée tant que des joueurs sont connectés | Elle remplace le monde |
 | Démarrage de l'enregistrement | Le monde est reposé à neuf, sauf si des joueurs sont connectés | Les caches (physique, scripts) repartent du même point qu'à la relecture |
 
-## Fin de l'audit de fiabilité (phase 107)
-
-| Sujet | Décision | Pourquoi |
-|---|---|---|
-| Plafond d'argent | `MAX_COINS` = 2^53 − 1 par porte-monnaie ; un gain qui le dépasse est refusé, jamais tronqué | Au-delà, Luau et JSON (nombres `f64`) perdent des pièces à l'unité ; un refus se voit, une perte non |
-| Débordements en version distribuée | `overflow-checks` pour `se_gameplay`, `se_store`, `se_persist` et `server` seulement | Le rendu et la physique n'en paient pas le coût |
-| Récompense qui ne passe pas | La quête ou le combat se termine, la récompense refusée est signalée par un évènement | Un inventaire plein ne doit pas bloquer une partie |
-| Nombres impossibles dans une scène | `NaN` et infini enregistrés à 0 | Une scène qui se rouvre vaut mieux qu'une valeur déjà perdue |
-| Scène sans titre | Premier nom libre (`sans_titre_2.sescene`…), sans fenêtre de choix | Aucune question à un débutant, aucune perte |
-| `empty.sescene` | Modèle copié dans une scène sans fichier, jamais ouvert | Sinon le travail s'enregistre dans le modèle |
-| Scène changée par MCP | Reste annulable ; le fichier ouvert suit la scène, à l'annulation aussi | Ctrl+S écrit toujours dans le fichier de ce qui est affiché |
-| `save_scene` pendant une partie | Refusé dans l'éditeur, autorisé ailleurs (serveur, client) | Même règle que Ctrl+S |
-| Symboles de debug | Numéros de ligne pour nos crates, rien pour les dépendances | Les traces d'erreur restent lisibles ; le dossier de build ne remplit plus le disque |
-| Fuzzing | `cargo-fuzz` (libFuzzer, nightly) dans `fuzz/`, hors workspace | Outil de test seulement ; aucun équivalent en pur Rust aussi efficace |
-| Alertes `cargo audit` | Quatre crates non maintenus ou sans effet pour nous, acceptés un par un dans `.cargo/audit.toml` | Tirés par `rapier`, `egui_dock`, `renet2` et `ab_glyph`, sans version corrigée |
-| Dépendance ajoutée hors liste | `subtle` 2.6 (comparaison à temps constant) | Pur Rust, déjà présent par `ed25519-dalek` |
-
 ## Matériaux réels (phase 152) — 2026-12-21
 
 | Sujet | Décision | Raison |
@@ -1443,7 +1426,6 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Rotation complète et taille | Trame à part, seulement pendant le changement, un quart du débit au plus ; véhicules exclus | Un joueur debout n'a besoin que du lacet : les instantanés restent aussi petits |
 | Entité de grande portée en mouvement au-delà de 250 m | Pose exacte environ une fois par seconde par le canal fiable | Les instantanés n'écrivent qu'à ± 256 m ; assez précis pour une carte, et presque gratuit |
 | Composant nouveau | Un essai oblige à choisir : envoyé (`SHOWN`) ou réservé au serveur (`SERVER_ONLY` de `decor_en_ligne.rs`) | Un oubli marche en solo et manque en ligne sans que personne le voie |
-| Changements vus entre deux pas de physique | Corrigé dans notre copie de Rapier (`PhysicsWorld::detect_collisions`), pas chez chaque appelant | Casse, monde miroir, outils et montée de marches passent tous par là ; le pas de simulation ne change pas |
 
 ## Fluide sur mauvaise connexion (phase 140)
 
@@ -1600,12 +1582,6 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Terrain du navigateur | Demandé par `WebSession::wanted_files`, limité au dossier des assets ; la hauteur du serveur sert de sol jusqu'à son arrivée | Même sol que le client de bureau, donc même prédiction |
 | Limite connue | Le point d'impact d'un tir et le point visé par une main ou un regard restent en simple précision (4 mm d'écart au plus à 100 km) | Sous l'épaisseur d'une peau ; un seul point, sans accumulation |
 | Herbe, vagues et nuages | Numérotés depuis le centre du monde | Une prairie ne change pas de dessin quand on la traverse |
-| Apparitions en ligne | Compte à part : un quart des octets libres du tick (trois quarts au-delà de 100 en attente), lots d'environ 1 200 octets | Une apparition par tick, même en dette, privait les positions de débit pendant 10 s |
-| Dette de débit | Une seconde de budget au plus, et un quart du tick toujours gardé pour les positions | Un afflux de mises à jour ne doit jamais figer le monde |
-| Vitesse contrôlée par l'anti-triche | Le trajet marché par le joueur ; portée, poussée et chute sont retirées, un joueur conduit par une animation n'est pas suivi | Le serveur décide de ces mouvements, le joueur n'y peut rien |
-| Joueur téléporté par le jeu | Tout déplacement fait pendant la logique du serveur (scripts, physique) ou par un appel MCP est retiré de la même façon | Une mesure d'ensemble couvre toutes les fonctions Luau, présentes et à venir ; un joueur ne passe jamais par là |
-| Tracé d'un circuit | 30 km au plus, points à moins de 50 km du centre, 4 à 40 m de large, dévers de 45° au plus | La route est échantillonnée tous les quelques mètres : un point à un milliard de mètres épuisait la mémoire |
-| Taille d'une forme physique | 1 000 km au plus par dimension, refusée à la lecture | Au-delà, les calculs de Rapier débordent et la physique de tout le monde s'arrête |
 | Composant qui cite une autre entité | Il déclare son lien avec `link_entities` et s'ajoute au test `components_keep_pointing_at_the_same_entity` ; une cible disparue donne `null`, 0 ou sort de la liste | Une scène rechargée renumérote ses entités : sans lien déclaré, le composant désigne un autre objet |
 | Scène sans aucun « id » | Un numéro cité est le rang de l'entité dans le fichier, à partir de 1 | C'est ce qu'il valait déjà dans un monde neuf : les scènes écrites à la main continuent de marcher |
 | Annulation qui échoue sur un fichier | Elle reste dans la pile au premier échec et en sort au second | Un antivirus libère vite un fichier ; un fichier bloqué pour de bon ne doit pas empêcher d'annuler le reste |
