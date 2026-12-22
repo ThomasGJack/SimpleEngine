@@ -85,6 +85,11 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - Un tissu simulé écrasé sur lui-même pouvait disparaître dans un vent très fort.
+- **Fichiers abîmés.** Un terrain avec un point de grotte, de route ou de rivière démesuré, ou un dessin Aseprite à l'en-tête abîmé, remplissait la mémoire ; un `.wav` ou un `.ase` abîmé pouvait arrêter l'éditeur ou le jeu, et un replay finissant avant son début donnait une durée absurde. Tous sont refusés avec un message. Une route fait 300 km au plus, une grotte 10 km. Dix-neuf formats de plus sont abîmés exprès dans les tests.
+- **Joueur modifié qui inonde le serveur.** Il pouvait envoyer des milliers de trames de voix ou de tirs refusés par seconde, relayés à tous ses voisins jusqu'à les déconnecter. Le serveur garde le débit d'un vrai micro, ne répond des tirs refusés qu'au tireur et borne ce qu'il lit par tick. Les signalements sont limités à 5 par joueur en 5 minutes, et le journal du serveur ne peut plus être rempli ni falsifié par un message.
+- Un joueur rendu muet par un administrateur ne parle plus au micro non plus.
+- Sans traducteur branché, les messages à traduire ne s'accumulent plus en mémoire.
+- **Une annulation bloquée n'est plus perdue.** Si un fichier est occupé ou le disque plein, l'annulation échoue avec un message et peut être refaite. Retoucher un sprite ne marque plus la scène comme non enregistrée, et reste annulable après la fin de la simulation.
 - **Monde sur plusieurs serveurs : changer de zone.** Un joueur qui atteignait le serveur suivant avant son propre état y revenait au point d'arrivée, les poches vides. Le serveur l'attend maintenant un instant.
 - **Mémoire du serveur.** L'historique des joueurs, qui sert à remettre quelqu'un dans un état passé, prenait plus de 1 Go avec 1000 joueurs et gardait ceux partis depuis longtemps. Il ne garde plus que ce qui a changé et oublie les absents.
 - **Un objet brisé ne fige plus le jeu.** Une scène, ou un serveur modifié, pouvait demander 65 535 morceaux et bloquer l'éditeur ou le client plusieurs minutes : 1 000 au plus. Un débris à l'orientation absurde n'arrête plus la physique de toute la scène.
