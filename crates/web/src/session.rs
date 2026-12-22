@@ -617,7 +617,7 @@ impl WebSession {
             let Some(entity) = self.entities.get_mut(&e.net_id) else {
                 continue; // apparition pas encore reçue
             };
-            let start = pose_of(&entity.components).unwrap_or_default();
+            let start = entity.rest.unwrap_or_default();
             let e = e.complete(&entity.last.unwrap_or(SnapshotEntity {
                 net_id: e.net_id,
                 position: start.transform.translation,
@@ -638,11 +638,7 @@ impl WebSession {
             let before = self.predicted.zip(self.ride);
             self.ride = walk.ride.and_then(|(net_id, velocity)| {
                 let entity = self.entities.get(&net_id)?;
-                let pose = entity
-                    .last
-                    .as_ref()
-                    .map(snapshot_pose)
-                    .or_else(|| pose_of(&entity.components))?;
+                let pose = entity.last.as_ref().map(snapshot_pose).or(entity.rest)?;
                 Some(Ride {
                     net_id,
                     pose,

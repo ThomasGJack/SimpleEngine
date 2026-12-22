@@ -34,6 +34,9 @@ const FLASH_SECONDS: f32 = 0.08;
 const MARK_SECONDS: f32 = 0.35;
 /// Vitesse (1/s) à laquelle un objet lâché rejoint sa position au serveur.
 const SETTLE_RATE: f32 = 12.0;
+/// Ticks laissés à `Held` pour arriver après l'accord du serveur : une comparaison des
+/// composants (4 ticks), le regroupement des envois (4) et le trajet.
+const HELD_TICKS: f64 = 12.0;
 
 /// Effet local d'un tir (lumière, trait) : jamais envoyé, supprimé après quelques images.
 #[derive(Component, Debug, Clone, Copy)]
@@ -609,12 +612,17 @@ impl ActionClient {
         let mine = world
             .get::<Held>(object)
             .is_some_and(|h| h.holder == player && h.slot == HoldSlot::Carry);
-        // Composants et réponses voyagent sur le même canal : deux ticks suffisent au serveur
-        // pour montrer l'effet de son accord.
+        // Les positions montrent l'effet de l'accord en deux ticks ; `Held`, un composant,
+        // n'est comparé que de temps en temps et peut arriver plus tard.
+        let wait = if carry.dropped.is_some() {
+            2.0
+        } else {
+            HELD_TICKS
+        };
         let settled = carry
             .accepted
             .zip(net.display_tick())
-            .is_some_and(|(tick, now)| now > f64::from(tick) + 2.0);
+            .is_some_and(|(tick, now)| now > f64::from(tick) + wait);
         let Some(mut t) = world.get::<Transform3d>(object).copied() else {
             self.carry = None;
             return;
