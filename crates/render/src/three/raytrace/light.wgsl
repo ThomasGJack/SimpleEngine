@@ -10,6 +10,8 @@
 struct Params {
     inv_view_proj: mat4x4<f32>,
     view_proj: mat4x4<f32>,
+    // Vues sans le décalage de l'anticrénelage, maintenant et à l'image précédente.
+    steady_view_proj: mat4x4<f32>,
     prev_view_proj: mat4x4<f32>,
     // xyz : caméra ; w : 1 = historique à oublier.
     camera: vec4<f32>,
@@ -80,6 +82,15 @@ fn view_dir(uv: vec2<f32>) -> vec3<f32> {
 
 fn pixel_uv(p: vec2<i32>) -> vec2<f32> {
     return (vec2<f32>(p) + 0.5) / vec2<f32>(params.size.xy);
+}
+
+// Déplacement à l'écran du point `world` depuis l'image précédente. Nul quand la caméra ne bouge
+// pas : relire l'historique entre deux pixels, image après image, le rendrait flou.
+fn shift(world: vec3<f32>) -> vec2<f32> {
+    let a = params.steady_view_proj * vec4<f32>(world, 1.0);
+    let b = params.prev_view_proj * vec4<f32>(world, 1.0);
+    let moved = b.xy / max(b.w, 1e-4) - a.xy / max(a.w, 1e-4);
+    return vec2<f32>(moved.x, -moved.y) * 0.5;
 }
 
 struct Past {
@@ -166,7 +177,7 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
         let world = params.camera.xyz + dir * g.t;
         let before = params.prev_view_proj * vec4<f32>(world, 1.0);
         if before.w > 0.0 {
-            let past_uv = vec2<f32>(before.x, -before.y) / before.w * 0.5 + 0.5 + moved;
+            let past_uv = uv + shift(world) + moved;
             let t = distance(world, params.prev_camera.xyz);
             let past = recall(past_uv, g, t);
             if past.weight > 0.0 {
@@ -178,8 +189,7 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
                 var seen = past;
                 if g.roughness < 0.35 && state.z > 0.0 && !g.glass {
                     let image = params.camera.xyz + dir * (g.t + state.z);
-                    let b = params.prev_view_proj * vec4<f32>(image, 1.0);
-                    let image_uv = vec2<f32>(b.x, -b.y) / max(b.w, 1e-4) * 0.5 + 0.5 + moved;
+                    let image_uv = uv + shift(image) + moved;
                     seen = recall(mix(image_uv, past_uv, smoothstep(0.15, 0.35, g.roughness)), g, t);
                 }
                 if seen.weight > 0.0 {

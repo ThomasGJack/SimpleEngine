@@ -33,6 +33,7 @@ const STILL_SAMPLES: f32 = 2048.0;
 struct Params {
     inv_view_proj: [[f32; 4]; 4],
     view_proj: [[f32; 4]; 4],
+    steady_view_proj: [[f32; 4]; 4],
     prev_view_proj: [[f32; 4]; 4],
     camera: [f32; 4],
     prev_camera: [f32; 4],
@@ -120,7 +121,6 @@ impl Targets {
 /// Vue de l'image précédente.
 #[derive(Clone, Copy)]
 struct Past {
-    view_proj: Mat4,
     steady_view_proj: Mat4,
     camera: Vec3,
     scene: u64,
@@ -297,10 +297,16 @@ impl PathLight {
         }
     }
 
-    fn write_params(&self, gpu: &GpuContext, f: &RtFrame, size: (u32, u32), kept: f32, flags: u32) {
+    fn write_params(
+        &self,
+        gpu: &GpuContext,
+        (f, steady): (&RtFrame, Mat4),
+        size: (u32, u32),
+        kept: f32,
+        flags: u32,
+    ) {
         let past = self.past.unwrap_or(Past {
-            view_proj: f.view_proj,
-            steady_view_proj: f.view_proj,
+            steady_view_proj: steady,
             camera: f.camera,
             scene: 0,
         });
@@ -309,7 +315,8 @@ impl PathLight {
             let params = Params {
                 inv_view_proj: f.view_proj.inverse().to_cols_array_2d(),
                 view_proj: f.view_proj.to_cols_array_2d(),
-                prev_view_proj: past.view_proj.to_cols_array_2d(),
+                steady_view_proj: steady.to_cols_array_2d(),
+                prev_view_proj: past.steady_view_proj.to_cols_array_2d(),
                 camera: f.camera.extend(f32::from(u8::from(forget))).to_array(),
                 prev_camera: past.camera.extend(kept).to_array(),
                 size: [size.0, size.1, 1 << pass, flags],
@@ -396,7 +403,7 @@ impl PathLight {
         let scene = reference.scene_key();
         let kept = self.kept_frames(req, scene);
         let flags = (req.samples.max(1) << 1) | u32::from(velocity.is_some());
-        self.write_params(gpu, f, size, kept, flags);
+        self.write_params(gpu, (f, req.steady_view_proj), size, kept, flags);
         self.frame = self.frame.wrapping_add(1);
         let previous = self.current;
         self.current = 1 - previous;
@@ -465,7 +472,6 @@ impl PathLight {
             }
         }
         self.past = Some(Past {
-            view_proj: f.view_proj,
             steady_view_proj: req.steady_view_proj,
             camera: f.camera,
             scene,
@@ -531,7 +537,7 @@ mod tests {
 
     #[test]
     fn params_fit_a_slot_and_the_shader() {
-        assert_eq!(std::mem::size_of::<Params>(), 3 * 64 + 3 * 16);
+        assert_eq!(std::mem::size_of::<Params>(), 4 * 64 + 3 * 16);
         assert!(std::mem::size_of::<Params>() as u64 <= SLOT);
     }
 }
