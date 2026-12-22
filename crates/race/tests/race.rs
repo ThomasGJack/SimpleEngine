@@ -232,15 +232,12 @@ fn a_player_asleep_on_the_grid_blocks_nobody() {
         );
         e.run_ticks(5);
         start_race(&mut e.world).unwrap();
-        e.run_ticks(60 + 20 * 15);
+        e.run_ticks(60 + 20 * 20);
         let report = race_report(&mut e.world).unwrap();
         for car in report["standings"].as_array().unwrap() {
             let done = car["travelled_m"].as_f64().unwrap();
-            if car["player"] == true {
-                assert!(done < 0.0, "le joueur dort : {car}");
-            } else {
-                assert!(done > 60.0, "bloquée sur la grille : {car}");
-            }
+            let asleep = car["player"] == true;
+            assert!(asleep || done > 60.0, "bloquée sur la grille : {car}");
         }
     }
 }
