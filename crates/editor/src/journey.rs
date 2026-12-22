@@ -374,6 +374,8 @@ impl Journey {
 struct Player {
     editor: HeadlessEditor,
     dir: PathBuf,
+    /// Jeu déjà compilé, copié par le bouton « Build » au lieu d'attendre une compilation.
+    runtime: Option<PathBuf>,
 }
 
 impl Player {
@@ -382,10 +384,6 @@ impl Player {
         let mut state =
             EditorState::new(dir.join("brouillon"), dir.join("mcp.toml")).map_err(debug)?;
         state.recent_file = dir.join("projets.json");
-        if let Some(runtime) = runtime() {
-            let world = &mut state.engine.world;
-            world.insert_resource(se_mcp::BuildRuntime(runtime));
-        }
         let mut editor = HeadlessEditor::new(state, WINDOW).map_err(debug)?;
         editor.ui.welcome.set_parent(dir);
         match &journey.project {
@@ -402,10 +400,16 @@ impl Player {
         Ok(Self {
             editor,
             dir: dir.to_path_buf(),
+            runtime: runtime(),
         })
     }
 
     fn step(&mut self, step: &Step) -> Result<(), String> {
+        // À chaque étape : ouvrir un projet repart d'un moteur neuf.
+        if let Some(runtime) = &self.runtime {
+            let world = &mut self.editor.state.engine.world;
+            world.insert_resource(se_mcp::BuildRuntime(runtime.clone()));
+        }
         match step {
             Step::Click(target) => self.click(target, PointerButton::Primary, 1),
             Step::DoubleClick(target) => self.click(target, PointerButton::Primary, 2),

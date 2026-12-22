@@ -3,15 +3,18 @@
 //!
 //! `stop` (restaure la scène d'avant Play), `select_entity`, `focus_view`, `clear_console` ;
 //! phase 108 : projets (`create_project`, `open_project`…) et partie à plusieurs ; phase 109 :
-//! tutoriel (`tutorial_start`…), scènes (`create_scene`, `set_start_scene`), `add_script`.
+//! tutoriel (`tutorial_start`…), scènes (`create_scene`, `set_start_scene`), `add_script` ;
+//! phase 146 : parcours (`list_journeys`, `run_journey`).
 //! Ils sont traités par [`EditorState`] avant les outils génériques de `se_mcp`.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use se_command::{EntityId, entity_by_id};
-use se_mcp::{McpRequest, Permission, ToolDef};
+use se_mcp::{McpRequest, Permission, ToolContent, ToolDef};
 use serde_json::{Map, Value, json};
 
+use crate::journey::{BUILTIN, Journey, Step};
 use crate::state::{EditorState, PlayMode, Severity};
 
 fn object(properties: Value) -> Value {
@@ -210,12 +213,84 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             permission: Permission::Read,
         },
         ToolDef {
+            name: "list_journeys",
+            description: "Liste les parcours d'éditeur fournis (créer, annuler, jouer, sauver, builder…) : `id`, `description`, nombre d'étapes. run_journey les rejoue.",
+            schema: object(json!({})),
+            permission: Permission::Read,
+        },
+        ToolDef {
+            name: "run_journey",
+            description: "Rejoue un parcours dans un éditeur invisible, avec une souris et un clavier simulés, sur un projet temporaire : le projet ouvert n'est pas touché. `id` d'un parcours fourni (list_journeys), ou `steps` pour en essayer un nouveau, avec `project` (modèle : plateforme-2d, collecte-3d… ; absent : écran d'accueil) et `empty_scene`. Étapes : {\"click\": cible}, {\"double_click\": …}, {\"right_click\": …}, {\"drag\": {\"from\", \"to\"}}, {\"scroll\": {\"at\", \"by\"}}, {\"type\": texte}, {\"fill\": {\"field\", \"text\"}}, {\"key\": \"Ctrl+S\"}, {\"hold\": \"Maj\"}, {\"wait\": images}, {\"expect\": {\"entity\", \"no_entity\", \"entities\", \"component\", \"path\", \"value\", \"within\", \"selected\", \"mode\", \"unsaved\", \"console\", \"widget\", \"no_widget\", \"file\", \"seconds\"}}. Cible : libellé visible, {\"entity\": nom}, {\"world\": [x, y]} ou {\"field\": libellé}. Renvoie ok, étapes réussies, première erreur, et l'image finale (`screenshot` false pour s'en passer).",
+            schema: object(json!({
+                "id": { "type": "string" },
+                "steps": { "type": "array", "items": { "type": "object" }, "minItems": 1, "maxItems": 500 },
+                "project": { "type": "string" },
+                "empty_scene": { "type": "boolean" },
+                "allow_errors": { "type": "boolean" },
+                "screenshot": { "type": "boolean" }
+            })),
+            permission: Permission::Run,
+        },
+        ToolDef {
             name: "clear_console",
             description: "Vide la console de l'éditeur (les logs restent lisibles par get_logs).",
             schema: object(json!({})),
             permission: Permission::Read,
         },
     ]
+}
+
+/// Un parcours demandé par `run_journey` est en cours.
+static JOURNEY_RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// Libère [`JOURNEY_RUNNING`] à la fin du parcours, même s'il panique.
+struct JourneyRunning;
+
+impl Drop for JourneyRunning {
+    fn drop(&mut self) {
+        JOURNEY_RUNNING.store(false, Ordering::Release);
+    }
+}
+
+/// Parcours décrit par les arguments de `run_journey`.
+fn asked_journey(args: &Map<String, Value>) -> Result<Journey, String> {
+    if let Some(id) = text(args, "id")? {
+        return Journey::builtin(id);
+    }
+    if !args.contains_key("steps") {
+        return Err("« id » (voir list_journeys) ou « steps » obligatoire".to_owned());
+    }
+    let mut asked = args.clone();
+    asked.remove("screenshot");
+    let journey = Journey::parse(&Value::Object(asked).to_string())?;
+    // Un outil appelé depuis un parcours échapperait aux permissions du client.
+    if journey.steps.iter().any(|s| matches!(s, Step::Tool { .. })) {
+        return Err(
+            "étape « tool » réservée aux parcours fournis : appeler l'outil directement".to_owned(),
+        );
+    }
+    Ok(journey)
+}
+
+/// Rejoue `journey` sur un projet temporaire, supprimé ensuite.
+fn play_journey(journey: &Journey, screenshot: bool) -> se_mcp::ToolReply {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "se_run_journey_{}_{}",
+        std::process::id(),
+        COUNT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let result = journey.play(&dir).and_then(|(report, mut editor)| {
+        let report = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+        let mut content = vec![ToolContent::Json(report)];
+        if screenshot {
+            let image = editor.screenshot()?;
+            content.push(ToolContent::Png(image.to_png().map_err(|e| e.to_string())?));
+        }
+        Ok(content)
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+    result
 }
 
 fn opt_id(args: &Map<String, Value>) -> Result<Option<EntityId>, String> {
@@ -507,12 +582,65 @@ impl EditorState {
                     lines.join("\n")
                 })
             }
+            "list_journeys" => {
+                let journeys = BUILTIN
+                    .iter()
+                    .map(|(id, text)| {
+                        let journey = Journey::parse(text)?;
+                        Ok(json!({
+                            "id": id,
+                            "description": journey.description,
+                            "project": journey.project,
+                            "steps": journey.steps.len(),
+                        }))
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                Ok(Value::Array(journeys).to_string())
+            }
             "clear_console" => {
                 let n = self.console.len();
                 self.console.clear();
                 Ok(format!("console vidée ({n} lignes)"))
             }
             other => Err(format!("outil d'éditeur « {other} » inconnu")),
+        }
+    }
+
+    /// Outil `run_journey` : le parcours tourne dans son propre fil et répond à la fin, sans
+    /// figer l'éditeur ouvert. Un seul à la fois. Rend le texte du journal IA.
+    fn run_journey(
+        &self,
+        args: &Map<String, Value>,
+        reply: impl FnOnce(se_mcp::ToolReply) + Send + 'static,
+    ) -> Result<String, String> {
+        let journey = match asked_journey(args) {
+            Ok(journey) => journey,
+            Err(e) => {
+                reply(Err(e.clone()));
+                return Err(e);
+            }
+        };
+        if JOURNEY_RUNNING.swap(true, Ordering::AcqRel) {
+            let e = "un parcours est déjà en cours : attendre sa fin".to_owned();
+            reply(Err(e.clone()));
+            return Err(e);
+        }
+        let screenshot = args.get("screenshot").and_then(Value::as_bool) != Some(false);
+        let steps = journey.steps.len();
+        let thread = std::thread::Builder::new()
+            .name("se-parcours".to_owned())
+            .spawn(move || {
+                let running = JourneyRunning;
+                let result = play_journey(&journey, screenshot);
+                drop(running);
+                reply(result);
+            });
+        match thread {
+            Ok(_) => Ok(format!("parcours de {steps} étapes lancé")),
+            Err(e) => {
+                JOURNEY_RUNNING.store(false, Ordering::Release);
+                Err(format!("fil du parcours impossible à créer : {e}"))
+            }
         }
     }
 
@@ -551,6 +679,14 @@ impl EditorState {
             args,
             reply,
         } = request;
+        if tool == "run_journey" {
+            let started = self.run_journey(&args, move |result| {
+                let _ = reply.send(result);
+            });
+            self.mcp_log
+                .push(&client, &tool, Value::Object(args), started);
+            return None;
+        }
         let result = self.editor_tool(&tool, &args);
         self.mcp_log
             .push(&client, &tool, Value::Object(args), result.clone());
@@ -583,6 +719,39 @@ mod tests {
                 })
                 .collect()
         })
+    }
+
+    /// Un parcours demandé par une IA, sans toucher à la scène ouverte.
+    #[test]
+    fn a_journey_runs_beside_the_open_editor() {
+        let dir = std::env::temp_dir().join(format!("se_editor_parcours_{}", std::process::id()));
+        let mut s = EditorState::new(&dir, dir.join("mcp.toml")).unwrap();
+        let mut run = |args: Value| {
+            let (request, rx) = McpRequest::new("test", "run_journey", args);
+            assert!(s.handle_editor_tool(request).is_none());
+            rx.blocking_recv().unwrap()
+        };
+        let parts = run(
+            json!({ "project": "plateforme-2d", "empty_scene": true, "steps": [
+            { "click": "+ Entité" },
+            { "expect": { "entities": 1, "selected": "carré" } },
+            { "key": "Ctrl+Z" },
+            { "expect": { "entities": 1 } }
+        ] }),
+        )
+        .unwrap();
+        let [ToolContent::Json(report), ToolContent::Png(image)] = parts.as_slice() else {
+            panic!("rapport et image attendus");
+        };
+        assert_eq!(report["ok"], false, "{report}");
+        assert_eq!(report["done"], 3, "{report}");
+        assert!(image.starts_with(b"\x89PNG"));
+
+        let e = run(json!({ "steps": [{ "tool": { "name": "undo" } }] })).unwrap_err();
+        assert!(e.contains("réservée"), "{e}");
+        let e = run(json!({ "id": "inconnu" })).unwrap_err();
+        assert!(e.contains("palette"), "{e}");
+        assert!(!s.has_unsaved_changes());
     }
 
     #[test]

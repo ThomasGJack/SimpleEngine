@@ -171,6 +171,8 @@ const GROUPS: &[(&str, &[&str])] = &[
             "select_entity",
             "focus_view",
             "clear_console",
+            "list_journeys",
+            "run_journey",
             "restore_autosave",
             "discard_autosave",
         ],
