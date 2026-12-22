@@ -1564,15 +1564,17 @@ struct DoorView {
 
 /// Distance à laquelle un PNJ demande l'ouverture d'une porte (m).
 const DOOR_SENSE: f32 = 1.6;
-/// Distance à laquelle il lève la main vers la poignée (m).
-const DOOR_REACH: f32 = 1.1;
+/// Distance à laquelle il prépare ses mains : l'une vers la poignée, l'autre écarte ce qu'elle
+/// tient (m).
+const DOOR_REACH: f32 = 1.35;
 /// Marge devant une porte coulissante, puis devant une porte battante, à bout de bras (m).
 const DOOR_GAP: f32 = 0.35;
 const HANDLE_GAP: f32 = 0.08;
 /// Où pousse une main opposée à la poignée, en part de la distance entre le milieu de la porte et la poignée.
 const PUSH_INSET: f32 = 0.25;
 /// Main qui tient un objet pendant que l'autre ouvre, dans le repère du personnage (m).
-const ASIDE: Vec3 = Vec3::new(0.3, 0.72, 0.16);
+/// À portée d'un bras tendu quand le bassin monte sur la jambe d'appui.
+const ASIDE: Vec3 = Vec3::new(0.3, 0.8, 0.16);
 
 impl DoorView {
     /// Position de `p` dans le repère de la porte : le long du battant, puis en travers.
