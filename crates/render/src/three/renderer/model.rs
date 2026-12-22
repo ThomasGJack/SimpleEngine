@@ -267,6 +267,8 @@ pub(super) enum UploadKind {
     Hlod(Option<ModelId>, hlod::MergedParts),
     /// Géométrie calculée par le jeu (phase 119), dans l'emplacement donné s'il y en a un.
     Dynamic(Option<ModelId>),
+    /// Géométrie calculée qui prend les matériaux d'un modèle dynamique déjà envoyé.
+    Dressed(Option<ModelId>, ModelId),
 }
 
 impl GpuModel {
@@ -974,6 +976,22 @@ impl Renderer3d {
         self.upload_model(gpu, model, UploadKind::Dynamic(slot))
     }
 
+    /// Comme [`Self::load_dynamic_model`], avec les matériaux et les textures du modèle
+    /// dynamique `like`, sans les renvoyer : les pièces d'une voiture abîmée. `model` a les
+    /// mêmes matériaux, dans le même ordre, et aucune image.
+    ///
+    /// # Errors
+    /// Voir [`Self::load_model`] ; `like` inconnu.
+    pub fn load_dynamic_model_like(
+        &mut self,
+        gpu: &GpuContext,
+        model: &ModelData,
+        slot: Option<ModelId>,
+        like: ModelId,
+    ) -> Result<ModelId, RenderError> {
+        self.upload_model(gpu, model, UploadKind::Dressed(slot, like))
+    }
+
     /// Envoie un modèle au GPU. Un modèle fusionné (HLOD, phase 92) n'a ni niveaux de
     /// détail ni champ de Lueur, et peut réutiliser un emplacement ; il a une structure de
     /// rayons, sinon ses objets manqueraient dans les ombres et reflets ray tracés ;
@@ -985,9 +1003,15 @@ impl Renderer3d {
         kind: UploadKind,
     ) -> Result<ModelId, RenderError> {
         let normal = matches!(kind, UploadKind::Normal);
+        let like = match kind {
+            UploadKind::Dressed(_, like) => Some(like),
+            _ => None,
+        };
         let (slot, merged, ready, bounds) = match kind {
             UploadKind::Normal => (None, None, Vec::new(), None),
-            UploadKind::Dynamic(slot) => (slot, None, Vec::new(), None),
+            UploadKind::Dynamic(slot) | UploadKind::Dressed(slot, _) => {
+                (slot, None, Vec::new(), None)
+            }
             UploadKind::Hlod(slot, ready) => {
                 (slot, Some(ready.color), ready.buffers, Some(ready.bounds))
             }
@@ -1015,9 +1039,27 @@ impl Renderer3d {
             validate_model(gpu, model)?;
             (Vec::new(), Vec::new(), Vec::new())
         } else {
-            let images: Vec<&ImageData> = model.images.iter().collect();
-            let (textures, materials) =
-                self.upload_materials(gpu, model, &images, |_| Vec::new())?;
+            let (textures, materials) = match like {
+                Some(like) => {
+                    let known = self.models.get(like.0 as usize).filter(|m| {
+                        m.origin.is_empty() && m.materials.len() == model.materials.len()
+                    });
+                    let known = known.ok_or_else(|| RenderError::Model {
+                        origin: model.origin.clone(),
+                        message: format!(
+                            "le modèle {} n'a pas les {} matériaux attendus ; modèles chargés : {}",
+                            like.0,
+                            model.materials.len(),
+                            format_ids(0..self.models.len() as u32)
+                        ),
+                    })?;
+                    (known.textures.clone(), known.materials.clone())
+                }
+                None => {
+                    let images: Vec<&ImageData> = model.images.iter().collect();
+                    self.upload_materials(gpu, model, &images, |_| Vec::new())?
+                }
+            };
             let mut meshes =
                 self.upload_meshes(gpu, model, &morph_names, materials.len(), ready)?;
             if let Some(color) = merged {

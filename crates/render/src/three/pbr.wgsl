@@ -1687,7 +1687,9 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     let metallic = clamp(s.metallic, 0.0, 1.0);
     n = normalize(s.normal);
     // Phase 159 : la pluie assombrit et fait briller, puis laisse des flaques qui sèchent.
-    let soaked = wet_surface(in.world_pos, n, s.base_color.rgb, clamp(s.roughness, 0.04, 1.0), metallic);
+    // Sous un toit, rien n'arrive.
+    let open = open_sky(in.world_pos, n);
+    let soaked = wet_surface(in.world_pos, n, s.base_color.rgb, clamp(s.roughness, 0.04, 1.0), metallic, open);
     let roughness = soaked.roughness;
     n = normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), soaked.puddle));
     base = vec4<f32>(soaked.base, s.base_color.a);
@@ -1712,7 +1714,7 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     }
 
     // Neige accumulée (phase 22) : les surfaces tournées vers le ciel blanchissent.
-    let snow = scene.shadow.y * smoothstep(0.55, 0.9, n.y);
+    let snow = scene.shadow.y * open * smoothstep(0.55, 0.9, n.y);
     base = vec4<f32>(mix(base.rgb, vec3<f32>(0.92, 0.94, 0.97), snow), base.a);
     let v = normalize(scene.camera_pos.xyz - in.world_pos);
     let l = normalize(-scene.light_dir.xyz);

@@ -75,7 +75,7 @@ fn free_name(parent: &Path) -> String {
             }
         })
         .find(|name| se_starter::planned_dir(name, parent).is_ok())
-        .unwrap_or_default()
+        .unwrap_or_else(|| "Mon jeu".to_owned())
 }
 
 impl WelcomePage {

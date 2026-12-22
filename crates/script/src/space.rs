@@ -63,6 +63,7 @@ fn board(world: &mut World, registry: &ComponentRegistry, args: Value) -> Result
         id: id_of(args.get("who"))?,
         ship: Some(id_of(args.get("ship"))?),
         at,
+        pilot: None,
     };
     let plan = board_command(world, &asked)?;
     run(world, registry, plan)
@@ -73,6 +74,22 @@ fn leave(world: &mut World, registry: &ComponentRegistry, args: Value) -> Result
         id: id_of(Some(&args))?,
         ship: None,
         at: None,
+        pilot: None,
+    };
+    let plan = board_command(world, &asked)?;
+    run(world, registry, plan)
+}
+
+fn pilot(world: &mut World, registry: &ComponentRegistry, args: Value) -> Result<Value, String> {
+    let on = match args.get("on") {
+        None | Some(Value::Null) => true,
+        Some(v) => v.as_bool().ok_or("« on » : true ou false attendu")?,
+    };
+    let asked = BoardRequest {
+        id: id_of(args.get("who"))?,
+        ship: None,
+        at: None,
+        pilot: Some(on),
     };
     let plan = board_command(world, &asked)?;
     run(world, registry, plan)
@@ -119,7 +136,7 @@ const FLY: ApiSpec = api(
     "fly",
     &[(
         "args",
-        "{id: EntityId, goal: string?, altitude: number?, target: EntityId?, at: {number}?, throttle: number?, slide: {number}?, turn: {number}?, hold: string?, heading: {number}?, separate: boolean?}",
+        "{id: EntityId, goal: string?, altitude: number?, target: EntityId?, at: {number}?, throttle: number?, slide: {number}?, turn: {number}?, hold: string?, heading: {number}?, separate: boolean?, keys: {string}?}",
     )],
     "EntityId",
     "Pilote un vaisseau : but de l'ordinateur de bord (\"orbit\", \"dock\", \"land\" au point de départ ou à `at`, \"undock\", \"stop\") ou commandes à la main.",
@@ -137,6 +154,15 @@ const BOARD: ApiSpec = api(
     "EntityId",
     "Fait monter une entité à bord ; elle y marche normalement, en vol aussi.",
     "function on_start(self: EntityId)\n    local navette = space.ship({ kind = \"shuttle\" })\n    space.board(self, navette)\nend",
+);
+
+const PILOT: ApiSpec = api(
+    "space",
+    "pilot",
+    &[("who", "EntityId"), ("on", "boolean?")],
+    "EntityId",
+    "Donne les commandes du vaisseau à quelqu'un déjà à bord, ou les lui retire avec false. Un joueur connecté pilote alors au clavier, à la manette ou au doigt.",
+    "function on_start(self: EntityId)\n    local navette = space.ship({ kind = \"shuttle\" })\n    space.board(self, navette)\n    space.pilot(self)\n    space.pilot(self, false)\nend",
 );
 
 const LEAVE: ApiSpec = api(
@@ -162,25 +188,26 @@ const STATE: ApiSpec = api(
     "state",
     &[("ship", "EntityId")],
     "{[string]: any}",
-    "Mesures d'un vaisseau : altitude, speed, orbit, fuel, delta_v, landed, docked_to, computer…",
+    "Mesures d'un vaisseau : altitude, speed, orbit, fuel, delta_v, landed, docked_to, computer, helm (pilote)…",
     "local fusee = space.ship({ kind = \"rocket\" })\nlog.info(\"altitude\", space.state(fusee).altitude)",
 );
 
 pub(crate) fn install(ext: &mut ScriptExtensions) {
     type Call = fn(&mut World, &ComponentRegistry, Value) -> Result<Value, String>;
-    let calls: [(&ApiSpec, Call); 7] = [
+    let calls: [(&ApiSpec, Call); 8] = [
         (&SYSTEM, system),
         (&SHIP, ship),
         (&FLY, fly),
         (&BOARD, board),
+        (&PILOT, pilot),
         (&LEAVE, leave),
         (&ABOARD, aboard),
         (&STATE, state),
     ];
     for (spec, f) in calls {
         // Les noms et les types sont constants, vérifiés par les tests.
-        // Seul `board` reçoit plusieurs arguments à la suite.
-        let _ = if spec.name == "board" {
+        // `board` et `pilot` reçoivent plusieurs arguments à la suite.
+        let _ = if matches!(spec.name, "board" | "pilot") {
             ext.add_api(spec, Arc::new(f))
         } else {
             ext.add_described(ApiFunction::from(spec), Arc::new(f))

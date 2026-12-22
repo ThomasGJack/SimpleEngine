@@ -94,7 +94,7 @@ pub use three::{
     ParticleParams, ParticleSystem, PlanetBelow, PointLight, PostSettings, ProbeGrid, Quality,
     RayTracingSettings, RayTracingStats, ReflectionProbe, Reflections, Renderer3d, SHADOW_MAP_SIZE,
     ScatterInstance, ScatterSettings, ShaderId, ShadingModel, ShadowFilter, Shadows, SimpleEffect,
-    Skeleton, SkinData, SkinVertex, Sky, Ssao, Ssr, StereoEye, StyleMode, StyleSettings,
+    Skeleton, SkinData, SkinVertex, Sky, SkyVault, Ssao, Ssr, StereoEye, StyleMode, StyleSettings,
     SurfaceImages, SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern,
     SurfacePlacement, TankLayer, TankSurface, TextureMap, Tonemap, UvPlace, Vertex3d, Vignette,
     WILDLIFE, WakeField, WakeTable, WakeTrail, WaterSurface, WindMap, fold_normal, heat_glow,

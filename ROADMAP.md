@@ -4,7 +4,7 @@ La ligne directrice du moteur : rendre chaque système de base plus stable, plus
 
 **Phases terminées** (entre 0 et 104) : [`docs/roadmap-archive.md`](docs/roadmap-archive.md).
 
-**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 173.**
+**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 178**.
 
 Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à réussir.
 
@@ -27,11 +27,12 @@ On avance par vagues, pas par numéro. Les phases déjà ouvertes passent d'abor
 
 | Vague | Phases |
 |---|---|
-| En cours — finir l'existant | 65, 74, 75, 76, 105, 107, 108, 109 (106 seulement sur demande du mainteneur) |
+| En cours — finir l'existant | 65, 74, 75, 76, 105, 107, 108, 109 |
 | 1 — socle | 110, 111, 114, 115, 120, 135, 149, 150, 152 |
 | 2 — création | 116, 125, 128, 131, 133, 136, 137, 145, 146, 148, 157, 171, 172 |
 | 3 — réalisme | 118, 119, 121, 123, 124, 127, 129, 130, 138, 141, 153, 154, 155, 156, 158, 159, 160, 161, 162, 163, 166, 167, 168, 169 |
 | 4 — échelle et plateformes | 112, 113, 117, 122, 126, 132, 134, 139, 140, 142, 143, 144, 147, 151, 164, 165, 170 |
+| 5 — nouvelle génération | 173, 174, 175, 176, 177 |
 
 ## Bloc P — Premier jeu
 
@@ -72,10 +73,10 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Validé si :** sur un vrai GPU, deux captures de suite de la même scène sont identiques (seuil du test `scene3d` ramené de 300 à 0 pixel) ; la même image est rendue avec et sans occlusion (le test `tamis_ombres` la réactive) ; `set_render_effect` ne décrit que son propre effet ; la ville de 200 000 objets reste au-dessus de 30 FPS en qualité haute pendant la fusion du début, et une capture de la rue ne montre plus aucun des défauts listés.
 - **État :** mesuré le 2026-12-22 sur le PC fixe (RTX 5070 Ti, 1080p, qualité haute). Fusion de la ville de 200 000 objets en 1,3 s : médiane 16 ms, pire image de 21 à 29 ms sur 6 passages, donc toujours au-dessus de 30 FPS (pire image de 100 ms et 9 s de fusion au départ).
 
-### [ ] Phase 106 — Voûte (ciel moins cher)
+### [x] Phase 106 — Voûte (ciel moins cher)
 - **Livrables :** atmosphère par tables précalculées (transmittance, diffusion multiple, vue du ciel), nuages en résolution réduite avec reprojection temporelle, ciel rendu en demi-résolution ; réglages dans les préréglages de qualité.
 - **Validé si :** le ciel avec nuages coûte au moins deux fois moins qu'avant (environ 7 ms sur Radeon 780M avant la phase), sans traînée visible quand la caméra tourne ou que l'heure change.
-- **État :** idée gardée par le mainteneur, à ne lancer que sur sa demande.
+- **État :** mesuré le 2026-12-22 sur la Radeon 780M, en 1080p : ciel 4,2 à 6,9 fois moins cher en qualité moyenne et haute, 2,7 fois au moins en ultra (`docs/lumiere.md`, « Coût du ciel »). Aucune traînée quand la caméra tourne, que le soir tombe ou qu'un éclair passe (`crates/render/tests/voute.rs`). La lumière de l'air tient dans une seule table au lieu de trois. Reste à relever : la durée en jeu sur cette carte.
 
 ### [x] Phase 107 — Socle : fin de l'audit de fiabilité
 - **Livrables :** la CI de `main` n'est plus annulée par la fusion suivante (`cancel-in-progress` réservé aux PR) ; argent et quantités calculés sans dépassement d'entier (`checked_add`, `overflow-checks` pour le serveur distribué) ; tests unitaires des règles d'inventaire, d'artisanat et d'économie de `se_gameplay`, et de l'éditeur ; fuzzing des décodeurs réseau et des chargeurs `.sescene` et `.semod` ; symboles de debug allégés en développement (la compilation des tests remplit 60 Go) ; jeton MCP comparé en temps constant ; édition à plusieurs : le test `three_editors_converge_on_the_same_scene` (`se_collab`) échoue parfois, un éditeur perd une entité après des annulations simultanées, cause à trouver et à corriger ; dépendances signalées par `cargo audit` (abandonnées ou non sûres) remplacées ou justifiées ; essai à la main sous Windows de la confirmation de fermeture, de la restauration de l'autosave et de l'arrêt du serveur.
@@ -260,7 +261,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** plusieurs types de nuages (cumulus, stratus, cirrus, cumulonimbus) à leur altitude réelle, qui naissent, grossissent, se déforment et se dissipent, poussés par le vent de leur altitude (phase 158) ; météo locale qui se déplace sur la carte (averse visible au loin, front orageux) au lieu d'une météo unique partout ; ombres des nuages au sol, lumière diffusée dans le nuage, halo autour du soleil, arc-en-ciel ; éclairs qui illuminent le nuage et tonnerre retardé selon la distance ; pluie qui mouille les surfaces puis sèche ; état des nuages décidé au serveur ; coût du ciel traité par la phase 106 si le mainteneur la lance.
 - **Validé si :** un cumulus se forme et se dissipe en accéléré sans saut visible ; un orage traverse la carte et arrose une ville avant l'autre, au même moment pour tous les clients ; le tonnerre arrive 3 s après un éclair situé à 1 km, à 0,2 s près ; l'éclairage d'un nuage reste sous 10 % d'écart avec l'image de référence (phase 149, étendue aux volumes) ; 60 FPS en « moyen » sur le PC fixe.
 - **État :** livrée pour le lot 7, pas encore validée en entier. Rejoué par MCP seul (`crates/client/tests/ciel_mcp.rs`) : cumulus sans saut, orage qui arrose une ville puis l'autre, sol mouillé puis sec ; même ciel pour un joueur arrivé en retard (`crates/server/tests/environment.rs`) ; tonnerre à 1 km (`crates/audio/tests/thunder.rs`).
-- **Reste :** l'éclairage des nuages est à 10,1 % d'écart en moyenne, 11,7 % au pire, pour un but de 10 % (`docs/lumiere.md`, « Nuages » : autres formules et calcul en volume essayés sans succès) ; nouvelle mesure de fluidité sur le PC fixe (médiane de 11 ms en « moyen », 1080p, mais 80 saccades en 30 s, dont la cause trouvée est corrigée : cartes des nuages calculées à côté de l'image) ; ombre des nuages dans les rayons et Lueur (phase 121).
+- **Reste :** l'éclairage des nuages est à 10,1 % d'écart en moyenne, 11,7 % au pire, pour un but de 10 % (`docs/lumiere.md`, « Nuages » : autres formules et calcul en volume essayés sans succès) ; nouvelle mesure de fluidité sur le PC fixe (médiane de 11 ms en « moyen », 1080p, mais 80 saccades en 30 s, dont la cause trouvée est corrigée : cartes des nuages calculées à côté de l'image) ; ombre des nuages dans les rayons et Lueur (phase 121) ; terrain, herbe et modèles Maille mouillés aussi sous un toit (les objets, eux, y restent secs).
 
 ### [x] Phase 162 — Saisons et cycle de vie
 - **Vague :** 3 (après les phases 73 et 159)
@@ -509,6 +510,38 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 4 (après les phases 113 et 169)
 - **Livrables :** gravité de plusieurs astres, orbites, vol sans air, propulseurs et rotation dans tous les axes, carburant qui allège le vaisseau, étages, amarrage ; rentrée dans l'atmosphère et échauffement (phase 154) ; décollage et atterrissage sans écran de chargement ; intérieur où l'on marche pendant le vol, avec sa propre gravité ; accélération du temps en solo ; mode « science-fiction » plus simple à piloter.
 - **Validé si :** à 400 km au-dessus d'une planète comme la Terre, une orbite dure environ 92 minutes, à 1 % près, et ne dérive pas après 100 tours ; un vaisseau décolle, s'amarre à une station et revient au sol sans saut ni chargement ; deux joueurs marchent dans un vaisseau en vol sans trembler.
+
+## Bloc AN — Nouvelle génération : lumière, physique, optimisation
+
+*(Ajouté le 22 décembre 2026 à la demande du mainteneur : des techniques plus réalistes **et** moins chères que celles d'aujourd'hui. Chaque phase se mesure contre l'existant, sur nos bancs, dans la même séance ; une technique qui ne le bat pas reste coupée et son résultat est noté dans `docs/decisions.md`. Tout est réécrit pour SE à partir de publications, après vérification des brevets.)*
+
+### [ ] Phase 173 — Lumière partagée entre pixels
+- **Vague :** 5 (après la phase 151)
+- **Pourquoi :** la phase 151 sait déjà réemployer les chemins de lumière d'un pixel à l'autre (`path_reuse`), mais des voisins qui partagent le même chemin ont le même grain et le débruitage ne sait plus l'effacer : l'option est coupée. Des travaux de 2026 s'attaquent à ce défaut et annoncent un calcul 2 à 3 fois plus rapide que leur version précédente ([ReSTIR PT Enhanced](https://research.nvidia.com/labs/rtr/publication/lin2026restirptenhanced/)).
+- **Livrables :** repérage des chemins trop copiés entre voisins, pour casser le grain commun ; échange réciproque entre deux pixels, moitié moins cher ; lumière directe et rebonds dans les mêmes réservoirs ; en essai séparé, petit réseau entraîné pendant le jeu qui prédit quelles lampes sont visibles, pour les zones qui viennent d'apparaître ([Neural Visibility Cache](https://arxiv.org/pdf/2506.05930)). Chaque technique s'active seule, dans `ray_tracing` et par MCP.
+- **Validé si :** sur le PC fixe, en « ultra » 1080p, le temps de la lumière est divisé par 1,5 au moins par rapport à la fin de la phase 151 dans `rue_mouillee_nuit`, `verre` et `exterieur_soleil` ; l'écart à l'image de référence n'augmente dans aucune scène d'essai, ni à l'arrêt ni en mouvement (`banc_ecart_lumiere`) ; `rue_mouillee_nuit` et `salle_lampes` passent sous 0,05.
+
+### [ ] Phase 174 — Solveur physique nouvelle génération
+- **Vague :** 5
+- **Pourquoi :** 20 000 corps dont 5 000 actifs coûtent 9,3 à 9,9 ms sur 16 fils, tout près de la limite de 10 ms, et un objet lourd posé sur des légers reste le cas difficile des solveurs par impulsions. La méthode [AVBD](https://graphics.cs.utah.edu/research/projects/avbd/) (SIGGRAPH 2025) traite contacts, articulations et corps souples dans un même calcul très parallèle ; ses auteurs mesurent 3,5 ms contre 14,1 ms pour un solveur par impulsions, sur 110 000 blocs et une RTX 4090, hors détection des contacts.
+- **Livrables :** solveur maison en Rust branché sur la détection de contacts de `rapier`, au choix par monde à côté du solveur actuel ; version processeur multicœur et déterministe, qui fait foi sur le serveur ; version carte graphique pour les débris et objets de décor qui ne décident de rien ; rigides, articulations et corps souples ensemble ; réglage et comparaison des deux solveurs par MCP.
+- **Validé si :** le banc `banc_physique` (20 000 corps dont 5 000 actifs) passe sous 5 ms sur le PC fixe, avec la même empreinte de 1 à 16 fils ; tous les essais de la phase 150 passent avec les mêmes seuils ; un bloc de 1 000 kg posé sur une pile de 5 caisses de 1 kg reste immobile 60 s, avec moins de 5 mm de pénétration ; 50 000 débris tombent et s'empilent sur la carte graphique en moins de 6 ms par image, détection comprise.
+
+### [ ] Phase 175 — Réglage automatique par la mesure
+- **Vague :** 5
+- **Pourquoi :** les quatre préréglages sont les mêmes pour tous les jeux et choisis d'après le seul type de carte graphique (intégrée ou dédiée). Or SE sait déjà mesurer le temps de chaque passe et l'écart d'une image à une référence : il peut chercher seul où chaque milliseconde se voit le plus.
+- **Livrables :** essai, sur les scènes du jeu et la machine présente, de chaque réglage de rendu ; mesure de son gain en temps et de sa perte à l'image, à l'arrêt et en mouvement ; choix de la meilleure image qui tient la cadence demandée ; résultat gardé par machine dans un fichier lisible, refait quand le jeu ou le pilote change ; explication en clair (« les ombres lointaines coûtaient 1,2 ms pour un écart invisible ») ; bouton chez le joueur, dans l'éditeur, et outil MCP « fais tourner mon jeu à 60 images par seconde ».
+- **Validé si :** sur 5 scènes et sur les deux machines d'essai (RTX 5070 Ti et Radeon 780M), le réglage trouvé tient la cadence demandée quand un préréglage la tient, avec un écart à l'image « ultra » plus faible d'au moins 20 % que celui du meilleur préréglage qui la tient aussi ; la recherche dure moins de 2 minutes ; deux recherches de suite donnent la même cadence à 5 % près.
+
+### [ ] Phase 176 — Sable, neige et boue en volume
+- **Vague :** 5 (après la phase 174)
+- **Livrables :** matière en grains calculée par la méthode des points matériels ([principes sur carte graphique](https://arxiv.org/pdf/2111.00699)) : le sable coule et s'entasse, la neige se tasse et se casse en blocs, la boue colle ; valeurs tirées des matériaux réels (phase 152) ; échange de forces avec les objets, roues et personnages ; loin du joueur, la matière au repos redevient du terrain creusé, sans perte de volume ; le serveur garde seulement la forme du sol, les grains sont dessinés chez chaque joueur. Outils MCP « mets une dune », « une pelle creuse un trou ».
+- **Validé si :** un tas de sable versé s'arrête à l'angle de talus mesuré pour ce sable, à 2° près ; la masse est conservée à 0,1 % près après 60 s ; une voiture laisse des ornières et s'enlise dans la neige profonde, avec le même sol chez deux joueurs ; 200 000 grains en moins de 4 ms par image sur le PC fixe.
+
+### [ ] Phase 177 — Créatures qui apprennent à marcher
+- **Vague :** 5 (après la phase 174)
+- **Livrables :** un corps dessiné ou décrit (« une araignée à six pattes, lourde devant ») devient un squelette articulé avec masses et muscles plausibles ; un cerveau `se_brain` apprend, par la simulation physique, à se tenir debout, avancer, tourner et se relever ; une fois figé, il réagit aux bosses, aux chocs et aux pentes sans animation enregistrée ; départ sur des allures déjà apprises pour des corps proches. Création, entraînement et essai par MCP et dans l'éditeur.
+- **Validé si :** cinq corps différents (2, 4, 6 et 8 pattes, et un corps asymétrique), créés chacun d'une phrase par MCP, apprennent en moins de 10 minutes sur le PC fixe à parcourir 20 m de terrain bosselé sans tomber, dans au moins 9 essais sur 10 ; un choc latéral ne les fait pas tomber ou ils se relèvent ; 50 créatures figées coûtent moins de 1 ms de cerveau par tick, sur un fil.
 
 ## Jalons
 

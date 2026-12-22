@@ -43,10 +43,10 @@ use crate::three::lighting::{
     PointLight, ProbeGrid, ReflectionProbe,
 };
 use crate::three::lights_gpu::{
-    DepthArray, ENV_VIEW_BASE, EnvCube, GI_CAPTURE_SIZE, GI_CHUNK, GiCapture, LightsUniform,
-    MAIN_VIEW, OCCLUDER_SLOT, PointLightRaw, SH_FORMAT, SHADOW_SLOTS, SLOT_STRIDE, SUN_TINT_FORMAT,
-    TintArray, VIEW_SLOTS, fullscreen_pipeline, gi_view_slot, point_shadow_slot, slot_buffer,
-    write_slots,
+    COVER_SLOT, DepthArray, ENV_VIEW_BASE, EnvCube, GI_CAPTURE_SIZE, GI_CHUNK, GiCapture,
+    LightsUniform, MAIN_VIEW, OCCLUDER_SLOT, PointLightRaw, SH_FORMAT, SLOT_STRIDE,
+    SUN_TINT_FORMAT, TintArray, VIEW_SLOTS, fullscreen_pipeline, gi_view_slot, point_shadow_slot,
+    slot_buffer, write_slots,
 };
 use crate::three::lueur::{
     self, LueurBindings, LueurLayout, LueurLight, LueurRenderer, LueurStats,
@@ -60,6 +60,7 @@ use crate::three::volume::VolumeSystem;
 
 use crate::error::format_ids;
 use crate::three::clouds::{CloudRenderer, CloudScene, data_source};
+use crate::three::cover::{self, CoverMap, CoverView};
 use crate::three::maille::{MailleModelId, MailleRenderer, MailleView};
 use crate::three::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use crate::three::nature::{
@@ -92,6 +93,7 @@ use crate::three::shadow_cache::{
     CachePolicy, ShadowCache, ShadowDecision, ShadowKind, ShadowRequest, Signature,
 };
 use crate::three::upscale::{UpscaleMode, Upscaler, Upscaling};
+use crate::three::vault::{SkyGroups, Vault, VaultInput};
 use crate::three::wind_map::{WindBuffer, WindMap};
 use crate::three::{
     AlphaMode, Camera3d, CrowdAgent, CrowdModelId, DetailVertex, DirectionalLight, ModelData,
@@ -203,6 +205,8 @@ pub struct Renderer3d {
     /// suivent : les objets animés seuls, que les rayons ne voient pas.
     sun_cascades: u32,
     point_shadows: DepthArray,
+    /// Ce qui abrite de la pluie et de la neige.
+    cover: CoverMap,
     sh_view: wgpu::TextureView,
     _sh_texture: wgpu::Texture,
     env: Option<EnvCube>,
@@ -270,6 +274,8 @@ pub struct Renderer3d {
     nature: NatureRenderer,
     /// Phase 159 : nuages du ciel vivant et leur ombre.
     clouds: CloudRenderer,
+    /// Phase 106 : ciel et nuages repris d'une image à l'autre.
+    vault: Vault,
     /// Vent local (phase 158).
     wind: WindBuffer,
     /// Phase 153 : créé à la première image qui contient un liquide.
@@ -434,6 +440,7 @@ impl Renderer3d {
         } else {
             self.view_histories.truncate(count);
         }
+        self.vault.keep_views(count.max(2));
         if before != count || current != index {
             // Pyramide de profondeur, cartes d'ombre : elles suivaient l'autre caméra.
             self.maille.invalidate_hzb();

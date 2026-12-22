@@ -27,6 +27,7 @@ pub mod cloth_view;
 pub mod console;
 pub mod creator;
 pub mod crowd_view;
+pub mod damage_view;
 pub mod demo;
 mod drops_view;
 pub mod effects3d;
@@ -44,7 +45,6 @@ pub mod hud;
 pub mod keys;
 pub mod lamp_view;
 mod liquid_view;
-pub mod living_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
 pub mod plants_view;

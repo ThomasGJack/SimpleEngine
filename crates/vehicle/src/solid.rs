@@ -9,7 +9,7 @@ use glam::{DVec3, Quat, Vec2, Vec3};
 use se_ecs::{Environment, LivingSky, RealMaterial, Season, Weather, local_origin};
 use se_physics::{
     BodyKind, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask, KinematicMass, Physics3d,
-    QueryFilter3d, RayHit3d, RigidBody3d,
+    QueryFilter3d, RayHit3d, Reaction, RigidBody3d,
 };
 use se_sky::SkyNow;
 
@@ -413,15 +413,77 @@ pub fn ensure_vehicle_bodies(world: &mut World) {
     }
 }
 
-/// Changement de vitesse d'un véhicule de masse `mass` qui reçoit `impulse` (N·s) : jamais
-/// plus que sa propre vitesse (un objet coincé l'arrête, il ne le renvoie pas).
+/// Ce qu'un choc avec des objets mobiles ou cassés fait à un véhicule.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Recoil {
+    /// Changement de vitesse (m/s).
+    pub change: Vec3,
+    /// Énergie (J) que le choc mou contre les objets poussés a dissipée, dans la carrosserie et
+    /// dans ces objets. Celle qui a brisé ou plié le décor n'y est pas.
+    pub energy: f32,
+}
+
+/// Effet du choc `felt` sur un véhicule de masse `mass` : il ralentit, sans jamais repartir en
+/// arrière.
+///
+/// La physique pousse les objets comme si le véhicule avait une masse infinie. Une impulsion `J`
+/// à la vitesse `v` dit donc la masse `M = J / v` mise en route ; la quantité de mouvement
+/// partagée laisse au véhicule `v m / (m + M)`.
 #[must_use]
-pub fn recoil(velocity: Vec3, impulse: Vec3, mass: f32) -> Vec3 {
-    let dv = Vec3::new(impulse.x, 0.0, impulse.z) / mass.max(1.0);
-    let flat = Vec3::new(velocity.x, 0.0, velocity.z);
-    let into = -flat.dot(dv.normalize_or_zero());
+pub fn recoil(velocity: Vec3, felt: &Reaction, mass: f32) -> Recoil {
+    let mass = mass.max(1.0);
+    let flat = |a: Vec3| Vec3::new(a.x, 0.0, a.z);
+    let start = flat(velocity);
+    // Élan déjà compté avec la vraie masse : il s'ajoute tel quel, jusqu'à l'arrêt.
+    let broken = flat(felt.broken) / mass;
+    let into = -start.dot(broken.normalize_or_zero());
+    let broken = broken.clamp_length_max(into.max(0.0));
+    let start = start + broken;
+    let pushed = flat(felt.pushed) / mass;
+    let into = -start.dot(pushed.normalize_or_zero());
     if into <= 0.0 {
-        return Vec3::ZERO;
+        return Recoil {
+            change: broken,
+            energy: 0.0,
+        };
     }
-    dv.clamp_length_max(into)
+    let pushed = pushed / (1.0 + pushed.length() / into);
+    Recoil {
+        change: broken + pushed,
+        energy: 0.5 * mass * into * pushed.length(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn blow(pushed: Vec3, broken: Vec3) -> Reaction {
+        let mut felt = Reaction::default();
+        (felt.pushed, felt.broken) = (pushed, broken);
+        felt
+    }
+
+    /// Choc mou contre un objet libre : la quantité de mouvement se partage.
+    #[test]
+    fn a_car_shares_its_momentum_and_never_goes_back() {
+        let v = Vec3::new(0.0, 0.0, -20.0);
+        for other in [10.0, 1400.0, 1e7] {
+            let felt = blow(Vec3::Z * (other * 20.0), Vec3::ZERO);
+            let out = recoil(v, &felt, 1400.0);
+            let expected = -20.0 * 1400.0 / (1400.0 + other);
+            assert!(
+                ((v + out.change).z - expected).abs() < 1e-3,
+                "{other} : {out:?}"
+            );
+            // Énergie perdue par les deux corps ensemble.
+            let lost = 0.5 * 1400.0 * other / (1400.0 + other) * 400.0;
+            assert!((out.energy / lost - 1.0).abs() < 1e-3, "{out:?}");
+        }
+        // Ce qui a brisé un objet est déjà compté juste, et s'arrête à zéro.
+        let felt = blow(Vec3::ZERO, Vec3::Z * (1400.0 * 5.0));
+        assert!((recoil(v, &felt, 1400.0).change.z - 5.0).abs() < 1e-4);
+        let felt = blow(Vec3::ZERO, Vec3::Z * 1e6);
+        assert!((recoil(v, &felt, 1400.0).change.z - 20.0).abs() < 1e-4);
+    }
 }
