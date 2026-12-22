@@ -530,6 +530,9 @@ pub fn before_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>)
             apply_blow(world, physics, ruins, &limits, (target, by), &blow);
         }
         predict(world, physics, ruins, &limits, dt, gravity);
+        // Avant le pas : plusieurs vitres brisées ensemble dépasseraient le budget d'un tick, le
+        // plus chargé de tous.
+        enforce_budget(world, physics, ruins, limits.max_debris as usize);
         push_shards(world, physics, ruins, dt, gravity);
         for live in ruins.live.values_mut() {
             for (pace, handle) in live.pace.iter_mut().zip(&live.bodies) {
@@ -581,9 +584,28 @@ fn sync(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins) {
         })
         .collect();
     stale.sort_unstable();
+    // Au chargement d'une ville, tous les gravats se découpent au même tick : un par cœur.
+    let mut uncut: Vec<(Entity, Rubble)> = stale
+        .iter()
+        .filter(|e| known_pattern(world, ruins, **e).is_none())
+        .filter_map(|e| Some((*e, world.get::<Rubble>(*e)?.clone())))
+        .collect();
+    let mut cut = se_core::par_map(&uncut, 1, |_, (_, rubble)| Pattern::new(rubble))
+        .into_iter()
+        .zip(uncut.drain(..).map(|(e, _)| e))
+        .peekable();
     for entity in stale {
-        rebuild(world, physics, ruins, entity);
+        let pattern = cut
+            .next_if(|(_, e)| *e == entity)
+            .map(|(pattern, _)| Arc::new(pattern));
+        rebuild(world, physics, ruins, entity, pattern);
     }
+}
+
+/// Découpe déjà faite de `entity` : elle ne change pas quand seuls les morceaux ont bougé.
+fn known_pattern(world: &World, ruins: &Ruins, entity: Entity) -> Option<Arc<Pattern>> {
+    let live = ruins.live.get(&entity)?;
+    (live.seen[0] == modified::<Rubble>(world, entity)).then(|| live.pattern.clone())
 }
 
 fn drop_live(physics: &mut Physics3d, ruins: &mut Ruins, entity: Entity) {
@@ -595,15 +617,20 @@ fn drop_live(physics: &mut Physics3d, ruins: &mut Ruins, entity: Entity) {
     }
 }
 
-fn rebuild(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins, entity: Entity) {
+/// `pattern` : sa découpe, si elle vient d'être calculée.
+fn rebuild(
+    world: &mut World,
+    physics: &mut Physics3d,
+    ruins: &mut Ruins,
+    entity: Entity,
+    pattern: Option<Arc<Pattern>>,
+) {
     let Some(rubble) = world.get::<Rubble>(entity).cloned() else {
         return;
     };
-    // La découpe ne change pas quand seuls les morceaux ont bougé.
-    let pattern = match ruins.live.get(&entity) {
-        Some(l) if l.seen[0] == modified::<Rubble>(world, entity) => l.pattern.clone(),
-        _ => Arc::new(Pattern::new(&rubble)),
-    };
+    let pattern = pattern
+        .or_else(|| known_pattern(world, ruins, entity))
+        .unwrap_or_else(|| Arc::new(Pattern::new(&rubble)));
     drop_live(physics, ruins, entity);
     let Some(frame) = Frame::of(world, entity) else {
         return;
@@ -1532,7 +1559,7 @@ pub(crate) fn break_up(
     if let Some(look) = look {
         e.insert(look);
     }
-    rebuild(world, physics, ruins, entity);
+    rebuild(world, physics, ruins, entity, None);
     ruins.overload.remove(&entity);
 }
 
