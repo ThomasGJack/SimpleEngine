@@ -1734,3 +1734,12 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Chaleur d'un grand pneu | Surface à l'air et masse de gomme suivent le carré du rayon au-delà de 0,36 m ; les voitures ne changent pas | Avec les valeurs d'un pneu de voiture, 10 tonnes par roue le faisaient éclater en 20 s |
 | Rejoindre une course | Route, décor, sol et sons fabriqués sur un autre fil ; le compteur et les sons attendent la route ; une course retouchée en direct garde l'ancienne route jusque-là | Tout tenait dans une seule image, figée environ une seconde |
 | Image figée | 250 ms de silence comptées au plus par image ; un serveur vraiment muet est vu en 3 s | Le gel vient de la machine du joueur, pas du serveur |
+
+## Biens des joueurs en ligne et numéros d'entité (chasse aux bugs) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Joueur qui revient | Il reprend son `EntityId`, rangé dans sa sauvegarde sous `@ids` | Maison, clés, enchères et souvenirs des habitants le désignent par ce numéro |
+| Monde sauvegardé par un serveur | Les entités gardent leur numéro, et ce qui cite un joueur absent reste écrit | Avant, ces liens étaient vidés à chaque redémarrage |
+| Serveur qui plante | Un numéro donné après la dernière sauvegarde du monde ne compte plus | Il a pu être redonné : un joueur hériterait des biens d'un autre |
+| Véhicule sans nouvelles de son conducteur | Il continue sans commande après 0,5 s ; les commandes en retard rattrapent ces pas au lieu de s'y ajouter | Figé en l'air pour les autres joueurs ; se taire exprès ne doit pas faire gagner de temps |

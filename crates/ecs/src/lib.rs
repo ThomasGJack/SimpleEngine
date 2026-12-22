@@ -90,7 +90,7 @@ pub use hierarchy::{
     propagate_attachments, refresh_attachments, refresh_children, root_of, set_parent_id,
     world_transform,
 };
-pub use id::{EntityId, EntityIndex, IdAllocator, ensure_id, find_entity, peek_entity};
+pub use id::{EntityId, EntityIndex, IdAllocator, assign_ids, ensure_id, find_entity, peek_entity};
 pub use layers::{
     LayerKind, LayerMask, Layered, MAX_MATERIAL_LAYERS, MaterialLayer, layered_material_from_text,
 };
