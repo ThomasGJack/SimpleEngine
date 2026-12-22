@@ -242,7 +242,7 @@ pub const GUIDES: &[Guide] = &[
                 "Clique sur Play, puis sur Jouer dans le menu du jeu. Flèches pour conduire, \
                  Espace pour le frein à main.",
                 Some(Target::Play),
-                Goal::Play(200),
+                Goal::Play(100),
             ),
             STOP,
             step(
@@ -263,7 +263,7 @@ pub const GUIDES: &[Guide] = &[
                 "Essaie ton virage",
                 "Clique sur Play, puis sur Jouer, et roule jusqu'au virage.",
                 Some(Target::Play),
-                Goal::Play(200),
+                Goal::Play(100),
             ),
             STOP,
             SAVE,
