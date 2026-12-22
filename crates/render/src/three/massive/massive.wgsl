@@ -200,6 +200,11 @@ fn nature_albedo(albedo: vec3<f32>, n: vec3<f32>, plant: bool) -> vec3<f32> {
     return mix(c, vec3<f32>(0.92, 0.94, 0.97), snow);
 }
 
+// Pied de l'occurrence dans le repère de l'image (phase 113).
+fn field_position(inst: Instance) -> vec3<f32> {
+    return inst_position(inst) + vec3<f32>(bitcast<f32>(field.info.z), 0.0, bitcast<f32>(field.info.w));
+}
+
 // Partie d'une plante, écrite dans l'opacité de sa couleur : bois, feuilles, fleurs, fruits.
 const LEAF: f32 = 0.8;
 const BLOOM: f32 = 0.7;
@@ -311,7 +316,7 @@ fn vs_mesh(in: MeshIn, @builtin(instance_index) ii: u32) -> MeshOut {
     let inst = instances[visible[field.info.x + ii]];
     let yaw = inst_yaw(inst);
     let local = rotate_y(in.position, yaw) * inst_scale(inst, looks[inst.look >> 12u]);
-    let foot = inst_position(inst);
+    let foot = field_position(inst);
     let world = foot + local + wind_offset(foot, max(local.y, 0.0));
     var out: MeshOut;
     out.clip = scene.view_proj * vec4<f32>(world, 1.0);
@@ -352,7 +357,7 @@ struct ImpostorOut {
 fn vs_impostor(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> ImpostorOut {
     let inst = instances[visible[field.info.x + ii]];
     let yaw = inst_yaw(inst);
-    let foot = inst_position(inst);
+    let foot = field_position(inst);
     let own = inst_scale(inst, looks[inst.look >> 12u]);
     let base_axis = foot + rotate_y(vec3<f32>(field.axis.x, 0.0, field.axis.z), yaw) * own;
     // Compense l'éclaircissement : moins d'imposteurs, mais plus larges.

@@ -337,7 +337,7 @@ fn block_of(frame: &Frame) -> Option<Block3> {
         return None;
     };
     Some(Block3 {
-        center: frame.center.as_dvec3(),
+        center: frame.place_of(Vec3::ZERO),
         turn: DMat3::from_quat(frame.rotation.as_dquat()),
         half: half_extents.as_dvec3(),
     })
@@ -379,7 +379,7 @@ fn cell_of_shards(world: &World, ruins: &Ruins, entity: Entity, part: &Part) -> 
     live.pattern
         .shards
         .iter()
-        .map(|s| part.cell_at((frame.center + frame.rotation * s.center).as_dvec3()))
+        .map(|s| part.cell_at(frame.place_of(s.center)))
         .collect()
 }
 
@@ -406,7 +406,7 @@ fn read_part(
                 .copied()
                 .unwrap_or_default();
             Block3 {
-                center: (t.translation + frame.rotation * s.offset).as_dvec3(),
+                center: t.position() + (frame.rotation * s.offset).as_dvec3(),
                 turn: DMat3::from_quat(frame.rotation.as_dquat()),
                 half: s.half.as_dvec3(),
             }
@@ -509,7 +509,7 @@ fn read_decor(world: &mut World, all: &mut Structures) -> Vec<(DVec3, DVec3)> {
             continue;
         };
         let block = Block3 {
-            center: (t.translation + t.quat() * (c.offset * t.scale)).as_dvec3(),
+            center: t.position() + (t.quat() * (c.offset * t.scale)).as_dvec3(),
             turn: DMat3::from_quat(t.quat().as_dquat()),
             half: half_extents.as_dvec3(),
         };
@@ -768,11 +768,7 @@ fn contact_loads(physics: &Physics3d, entity: Entity, part: &Part) -> Vec<Six> {
         };
         let impulse = pair.total_impulse();
         let sign = if first { -1.0 } else { 1.0 };
-        let force = DVec3::new(
-            f64::from(impulse.x),
-            f64::from(impulse.y),
-            f64::from(impulse.z),
-        ) * f64::from(sign / h);
+        let force = DVec3::new(impulse.x, impulse.y, impulse.z) * (sign / h);
         let Some(rigid) = pair.rigid().filter(|_| force != DVec3::ZERO) else {
             continue;
         };
@@ -793,9 +789,10 @@ fn contact_loads(physics: &Physics3d, entity: Entity, part: &Part) -> Vec<Six> {
         for m in rigid.solver_manifolds() {
             for p in &m.points {
                 let at = *pose * p.local_p1;
-                struck |= mover.is_some_and(|b| b.velocity_at_point(at).length() > SETTLED);
-                let at = DVec3::new(f64::from(at.x), f64::from(at.y), f64::from(at.z));
-                points.push((at, f64::from(p.data.impulse)));
+                struck |=
+                    mover.is_some_and(|b| b.velocity_at_point(at).length() > f64::from(SETTLED));
+                let at = DVec3::new(at.x, at.y, at.z);
+                points.push((at, p.data.impulse));
             }
         }
         let total: f64 = points.iter().map(|p| p.1).sum();
@@ -1133,9 +1130,7 @@ fn aftermath(
             (l.point, l.frame[0], 0.6 * part.block.half.min_element())
         });
         let free: Vec<usize> = ruins.live.get(entity).map_or_else(Vec::new, |live| {
-            let place = |i: usize| {
-                (frame.center + frame.rotation * live.pattern.shards[i].center).as_dvec3()
-            };
+            let place = |i: usize| frame.place_of(live.pattern.shards[i].center);
             (0..live.pattern.shards.len())
                 .filter(|&i| {
                     falls.get(cells[i]).copied().unwrap_or(false)
@@ -1234,7 +1229,7 @@ fn show_bend(world: &mut World, b: &Building, p: usize, entity: Entity, part: &P
     let back = t.quat().inverse().as_dquat();
     let scale = t.scale.abs().max(Vec3::splat(1e-6));
     let shape = bent::shape(part, &poses, &|p| {
-        (back * (p - t.translation.as_dvec3())).as_vec3() / scale
+        (back * (p - t.position())).as_vec3() / scale
     });
     let Some(collider) = world.get::<Collider3d>(entity) else {
         return;
@@ -1257,7 +1252,7 @@ fn show_bend(world: &mut World, b: &Building, p: usize, entity: Entity, part: &P
         let model = world.get::<Model3d>(entity);
         wear.straight = Some(Straight {
             half: part.block.half.as_vec3(),
-            offset: (back * (part.block.center - t.translation.as_dvec3())).as_vec3(),
+            offset: (back * (part.block.center - t.position())).as_vec3(),
             model: model.map(|m| m.model.clone()),
             tint: model.map_or([1.0; 4], |m| m.tint),
         });
@@ -1332,7 +1327,7 @@ fn tidy(
             .shape
             .points()
             .into_iter()
-            .map(|p| (frame.center + frame.rotation * (s.center + p)).as_dvec3())
+            .map(|p| frame.place_of(s.center + p))
             .collect();
         grips.iter().any(|l| {
             let reach = [0.05, 0.5 * l.size[0], 0.5 * l.size[1]];

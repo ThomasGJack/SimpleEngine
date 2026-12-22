@@ -751,7 +751,8 @@ pub fn clear_command(world: &mut World, request: &ClearRequest) -> Result<(Plan,
     for (id, entity, place, rubble, shards, fallen) in row {
         if let (Some(rubble), Some(shards)) = (rubble, shards) {
             let mut left = shards.clone();
-            left.loose.retain(|s| !inside(s.position));
+            let origin = se_ecs::local_origin(place.position()).as_vec3();
+            left.loose.retain(|s| !inside(origin + s.position));
             let away = shards.loose.len() - left.loose.len();
             if away == 0 {
                 continue;

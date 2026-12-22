@@ -313,8 +313,7 @@ pub fn herd_members_system(world: &mut World) {
         let ahead = (1.0 - turn.abs() / 90.0).clamp(0.0, 1.0);
         let yaw = t.rotation.y.to_radians();
         let step = Vec2::new(-yaw.sin(), -yaw.cos()) * (speed * dt * ahead).min(way.length());
-        t.translation.x += step.x;
-        t.translation.z += step.y;
+        t.translate(Vec3::new(step.x, 0.0, step.y));
         if let Some(y) = se_physics::ground_height_3d(world, t.translation + Vec3::Y * 2.0) {
             t.translation.y = y;
         }
@@ -357,6 +356,7 @@ pub fn herd_members_system(world: &mut World) {
                             0.0,
                         ),
                         scale: Vec3::splat(scale),
+                        ..Transform3d::IDENTITY
                     },
                     Model3d::new(pack.kind.model),
                 ))

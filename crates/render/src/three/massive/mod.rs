@@ -18,7 +18,7 @@
 mod gpu;
 mod lod;
 
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 
 pub use gpu::{FieldId, MassiveRenderer, MassiveStats};
 pub use lod::{LodChain, LodMesh, LodVertex};
@@ -213,6 +213,9 @@ pub struct FieldSettings {
     /// Phase 73 : en deçà de cette distance (mètres, position de l'occurrence), rien n'est
     /// dessiné ici : Maille Sylve dessine ces arbres en vraie géométrie. 0 = désactivé.
     pub near_cutoff: f32,
+    /// Phase 113 : point du monde d'où sont mesurées les positions des occurrences ; un champ
+    /// posé loin du centre du monde garde des positions fines.
+    pub origin: DVec3,
     /// Phase 162 : aspects du champ ([`MassiveRenderer::set_looks`]) ; 1 au moins.
     pub looks: usize,
     /// Phase 162 : pages de [`PAGE_SIZE`] occurrences prévues en plus de celles du départ,
@@ -233,6 +236,7 @@ impl Default for FieldSettings {
             upload_budget: 262_144,
             max_resident: 4_194_304,
             near_cutoff: 0.0,
+            origin: DVec3::ZERO,
             looks: 1,
             spare_pages: 0,
             crown_shade: false,

@@ -78,6 +78,7 @@ fn follow_debris(
         };
         let turn = t.quat();
         let center = t.translation + turn * rubble.offset;
+        let origin = se_ecs::local_origin(t.position()).as_vec3();
         let mut add = |part: usize, at: Vec3, turn: Quat| {
             let Some(shard) = pattern.shards.get(part) else {
                 return;
@@ -94,7 +95,7 @@ fn follow_debris(
         }
         for s in &shards.loose {
             let q = Quat::from_array(s.rotation).normalize();
-            add(usize::from(s.shard), s.position, q);
+            add(usize::from(s.shard), origin + s.position, q);
         }
     }
     for (id, t, collider) in &fallen {

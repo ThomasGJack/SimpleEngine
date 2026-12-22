@@ -12,7 +12,7 @@ mod worker;
 
 use crate::alloc_prelude::*;
 use core::ops::Range;
-use core::sync::atomic::AtomicBool;
+use core::sync::atomic::{AtomicBool, AtomicUsize};
 
 use crate::dynamics::solver::contact_constraint::ContactConstraintsSet;
 use crate::dynamics::solver::interaction_groups::ParallelInteractionGroups;
@@ -34,12 +34,17 @@ use crate::dynamics::solver::contact_constraint::{
 use crate::dynamics::solver::contact_constraint::{
     ContactWithTwistFriction, ContactWithTwistFrictionBuilder,
 };
+#[cfg(feature = "dim3")]
+use crate::utils::SolverSimd;
 use parry::math::SimdReal;
 
 use self::sync::StageSync;
 
 /// Number of work items claimed at once by a worker.
 const BODY_BATCH: usize = 256;
+/// SimpleEngine: fewest chunks for which a small color is worth a stage of its own rather than
+/// a place in the serial tail. A chunk costs about as much as waking the other workers up.
+const MIN_SHARED_CHUNKS: usize = 8;
 const CHUNK_BATCH: usize = 8;
 const JOINT_BATCH: usize = 16;
 
@@ -204,9 +209,9 @@ struct SharedCtx<'a> {
     coulomb_builders: *mut ContactWithCoulombFrictionBuilder,
     coulomb_constraints: *mut ContactWithCoulombFriction<SimdReal>,
     #[cfg(feature = "dim3")]
-    twist_builders: *mut ContactWithTwistFrictionBuilder<SimdReal>,
+    twist_builders: *mut ContactWithTwistFrictionBuilder<SolverSimd>,
     #[cfg(feature = "dim3")]
-    twist_constraints: *mut ContactWithTwistFriction<SimdReal>,
+    twist_constraints: *mut ContactWithTwistFriction<SolverSimd>,
     use_twist: bool,
 
     bodies: *mut RigidBodySet,
@@ -224,6 +229,8 @@ struct SharedCtx<'a> {
     /// restitution seed (approaching bouncy contact); gates the end-of-step restitution
     /// pass. Published before the first substep barrier, read after it.
     any_bouncy: *const AtomicBool,
+    /// Contacts of the SIMD chunks, counted by the constraint-generation stage (statistics).
+    num_contacts: &'a AtomicUsize,
 }
 
 unsafe impl Sync for SharedCtx<'_> {}
@@ -301,6 +308,8 @@ pub(crate) struct StagedIslandSolver {
     any_ccd_active: AtomicBool,
     /// Set by the constraint-generation stage (see `SharedCtx::any_bouncy`).
     any_bouncy: AtomicBool,
+    /// See `SharedCtx::num_contacts`.
+    num_contacts: AtomicUsize,
     /// `Some(any_active)` when the last solve computed post-solve CCD activation flags for
     /// EVERY dynamic body it wrote back (multibody links skip the fused computation); the
     /// pipeline falls back to its own pass otherwise.
@@ -341,6 +350,7 @@ impl StagedIslandSolver {
             any_gyroscopic: AtomicBool::new(false),
             any_ccd_active: AtomicBool::new(false),
             any_bouncy: AtomicBool::new(false),
+            num_contacts: AtomicUsize::new(0),
             post_solve_ccd_active: None,
             sync: StageSync::new(1),
         }

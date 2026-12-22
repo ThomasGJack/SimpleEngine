@@ -237,12 +237,18 @@ fn npc_pushed_down_the_stairs_falls_and_gets_up_on_two_clients() {
     for s in &seen {
         // Poussée forte : la phase « titube » ne dure qu'un tick (elle peut tomber entre
         // deux instantanés), la suite est la même partout.
-        let tail: Vec<_> = s
+        let mut tail: Vec<_> = s
             .states
             .iter()
             .copied()
             .filter(|x| *x != Stumbling)
             .collect();
+        // Mal parti pour se relever sur une marche, il se repose et essaie ailleurs, une fois
+        // au plus : la chute compte toujours pour une.
+        if let Some(retry) = tail.windows(2).position(|w| w == [GettingUp, Falling]) {
+            let down = usize::from(tail.get(retry + 2) == Some(&Down));
+            tail.drain(retry..retry + 2 + down);
+        }
         assert_eq!(tail, vec![Falling, Down, GettingUp, Standing], "{s:?}");
         assert_eq!(s.falls, 1);
         assert_eq!(s.hands_first, Some(true), "mains d'abord : {s:?}");

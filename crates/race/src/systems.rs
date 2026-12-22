@@ -10,7 +10,7 @@ use bevy_ecs::query::With;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
-use glam::{Quat, Vec2, Vec3};
+use glam::{DVec3, Quat, Vec2, Vec3};
 use se_audio::AudioEmitter;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SessionHooks, SimLod};
@@ -841,9 +841,9 @@ fn follow(
     } else {
         rig.yaw + turn(rig.yaw, wanted) * (1.0 - (-dt * 5.0).exp())
     };
-    let (eye, rotation) = camera_pose(&rig, car.position, car.rotation(), menu, ground);
+    let (eye, rotation) = camera_pose(&rig, car.exact(), car.rotation(), menu, ground);
     camera.target = None;
-    transform.translation = eye;
+    transform.set_position(eye);
     transform.rotation = rotation;
 }
 
@@ -851,11 +851,13 @@ fn follow(
 #[must_use]
 pub fn camera_pose(
     rig: &RaceCamera,
-    position: Vec3,
+    place: DVec3,
     rotation: Quat,
     menu: bool,
     ground: &RaceGround,
-) -> (Vec3, Vec3) {
+) -> (DVec3, Vec3) {
+    // Mesurée depuis la voiture : exacte même loin du centre du monde.
+    let position = Vec3::ZERO;
     let yaw = rig.yaw.to_radians();
     let forward = Vec3::new(-yaw.sin(), 0.0, -yaw.cos());
     let (eye, look) = match (rig.view, menu) {
@@ -877,17 +879,13 @@ pub fn camera_pose(
         ),
     };
     // Jamais sous le sol, ni sous l'eau.
+    let there = place + eye.as_dvec3();
+    let (x, z) = (there.x as f32, there.z as f32);
     let floor = ground
-        .height(eye.x, eye.z)
-        .max(ground.water_level(eye.x, eye.z).unwrap_or(f32::MIN));
-    let eye = Vec3::new(eye.x, eye.y.max(floor + 0.6), eye.z);
-    let to = (look - eye).normalize_or(Vec3::NEG_Z);
-    let angles = Vec3::new(
-        to.y.asin().to_degrees(),
-        (-to.x).atan2(-to.z).to_degrees(),
-        0.0,
-    );
-    (eye, angles)
+        .height(x, z)
+        .max(ground.water_level(x, z).unwrap_or(f32::MIN));
+    let eye = eye.with_y(eye.y.max(floor + 0.6 - place.y as f32));
+    (place + eye.as_dvec3(), se_ecs::look_rotation(look - eye))
 }
 
 /// Régime (1 = ralenti) et rapport d'une voiture à `speed` : cinq vitesses qui se chevauchent.

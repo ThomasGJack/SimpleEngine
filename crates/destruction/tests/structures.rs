@@ -384,3 +384,45 @@ fn a_stronger_blast_never_spares_a_shelter() {
         assert!(fell, "{material} de {side} m");
     }
 }
+
+/// À 20 km du centre du monde, un abri tient, puis tombe au même endroit et de la même façon
+/// qu'au centre quand on lui retire deux poteaux.
+#[test]
+fn a_shelter_falls_the_same_far_from_the_centre() {
+    let mut seen = Vec::new();
+    for far in [0.0, 20_480.0] {
+        let mut e = engine();
+        let mut h = CommandHistory::default();
+        e.world.spawn((
+            EntityId(900_002),
+            Transform3d::from_xyz(far, -0.5, 200.0),
+            Collider3d::new(ColliderShape3d::Box {
+                half_extents: Vec3::new(50.0, 0.5, 50.0),
+            }),
+        ));
+        let mut posts = Vec::new();
+        for (x, z) in [(-1.75, -1.75), (1.75, -1.75), (-1.75, 1.75), (1.75, 1.75)] {
+            let at = [far + x, 0.0, 200.0 + z];
+            let post = alone(StructureKind::Post, "concrete", [0.25, 2.75, 0.25], at);
+            posts.push(make(&mut e, &mut h, &post).plan.id);
+        }
+        let size = [4.0, 0.25, 4.0];
+        let slab = alone(StructureKind::Slab, "concrete", size, [far, 2.75, 200.0]);
+        let slab = make(&mut e, &mut h, &slab).plan.id;
+        e.run_ticks(40);
+        let slab = entity(&mut e, slab);
+        assert!(standing(&e, slab), "à {far} m, l'abri tombe tout seul");
+        for id in &posts[..2] {
+            run(&mut e, &mut h, Command::DeleteEntity { id: *id });
+        }
+        e.run_ticks(100);
+        assert!(!standing(&e, slab), "à {far} m, la dalle reste en l'air");
+        let at = e.world.get::<Transform3d>(slab).unwrap().position();
+        let loose = e.world.get::<RubbleShards>(slab);
+        let shards = loose.map_or(0, |s| s.loose.len());
+        seen.push((at - glam::DVec3::new(far.into(), 0.0, 0.0), shards));
+    }
+    println!("{seen:?}");
+    assert!(seen[0].0.distance(seen[1].0) < 0.05, "{seen:?}");
+    assert_eq!(seen[0].1, seen[1].1);
+}

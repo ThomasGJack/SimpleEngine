@@ -17,7 +17,7 @@ use se_destruction::{
     Breakable, LooseShard, Pattern, Rubble, RubbleShards, SmoothMotion, SoftBody, SoftMesh,
     SoftShape,
 };
-use se_ecs::{Material3d, Model3d, Transform3d};
+use se_ecs::{Material3d, Model3d, Transform3d, local_origin};
 use se_physics::{Collider3d, ColliderShape3d};
 use se_render::{
     GpuContext, MaterialData, MeshData, ModelData, ModelId, ModelInstance, Renderer3d, Vertex3d,
@@ -275,10 +275,15 @@ impl RubbleViews {
                 .get::<Transform3d>(entity)
                 .copied()
                 .unwrap_or_default();
+            // Les morceaux et les points sont mesurés depuis ce point du monde.
+            let local = local_origin(place.position());
+            let shift = (local - scene.origin).as_vec3();
             let look = Look::of(world, entity);
             if world.get::<Rubble>(entity).is_some() {
+                let place = (place.seen_from(local), shift);
                 self.show_broken(scene, world, (gpu, three), (entity, place), now, &look)?;
             } else if world.get::<SoftBody>(entity).is_some() {
+                let place = (place.seen_from(local), shift);
                 self.show_soft(scene, world, (gpu, three), (entity, place), now, &look)?;
             } else if world.get::<Model3d>(entity).is_none()
                 && let Some(collider) = world.get::<Collider3d>(entity).cloned()
@@ -304,7 +309,7 @@ impl RubbleViews {
                         model
                     }
                 };
-                look.push(scene, entity, model, place.matrix());
+                look.push(scene, entity, model, place.seen_from(scene.origin).matrix());
             }
         }
         Ok(())
@@ -319,7 +324,7 @@ impl RubbleViews {
         scene: &mut Scene3d,
         world: &World,
         (gpu, three): (&GpuContext, &mut Renderer3d),
-        (entity, place): (Entity, Transform3d),
+        (entity, (place, shift)): (Entity, (Transform3d, Vec3)),
         Moment { alpha, tick, step }: Moment,
         look: &Look,
     ) -> Result<()> {
@@ -393,7 +398,7 @@ impl RubbleViews {
         }
         let turn = place.quat();
         if let Some(model) = view.still {
-            let at = Mat4::from_rotation_translation(turn, place.translation);
+            let at = Mat4::from_rotation_translation(turn, place.translation + shift);
             look.push(scene, entity, model, at);
         }
         let steel = Look::rebar();
@@ -436,7 +441,7 @@ impl RubbleViews {
             } else {
                 (p, q)
             };
-            let at = Mat4::from_rotation_translation(q, p) * Mat4::from_translation(-seat);
+            let at = Mat4::from_rotation_translation(q, p + shift) * Mat4::from_translation(-seat);
             look.push(scene, entity, model, at);
             let bars = view.rods.get(usize::from(s.shard));
             let bars = bars.map_or(&[][..], Vec::as_slice);
@@ -466,7 +471,7 @@ impl RubbleViews {
         scene: &mut Scene3d,
         world: &World,
         (gpu, three): (&GpuContext, &mut Renderer3d),
-        (entity, place): (Entity, Transform3d),
+        (entity, (place, shift)): (Entity, (Transform3d, Vec3)),
         Moment { alpha, tick, step }: Moment,
         look: &Look,
     ) -> Result<()> {
@@ -539,7 +544,12 @@ impl RubbleViews {
             three.set_model_bounds(view.model, bounds);
             view.shown = local;
         }
-        look.push(scene, entity, view.model, Mat4::from_translation(center));
+        look.push(
+            scene,
+            entity,
+            view.model,
+            Mat4::from_translation(center + shift),
+        );
         self.softs.insert(entity, view);
         Ok(())
     }

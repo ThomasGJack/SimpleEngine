@@ -6,7 +6,7 @@
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use se_ecs::{AimTarget, Camera3d, PlayerView, Transform3d};
 use se_physics::Physics3d;
 
@@ -65,7 +65,7 @@ pub fn aim_help(world: &World, player: u8, strength: f32) -> Option<AimHelp> {
         return None;
     }
     let (camera, eye) = camera_of(world, player)?;
-    let (from, forward) = (eye.translation, eye.forward());
+    let (from, forward) = (eye.position(), eye.forward());
     let right = forward.cross(Vec3::Y).normalize_or(Vec3::X);
     let up = right.cross(forward);
     let mut best: Option<(f32, AimHelp)> = None;
@@ -76,7 +76,7 @@ pub fn aim_help(world: &World, player: u8, strength: f32) -> Option<AimHelp> {
         if !target.enabled || e.id() == camera {
             continue;
         }
-        let to = at.translation + Vec3::from(target.offset) - from;
+        let to = (at.position() - from).as_vec3() + Vec3::from(target.offset);
         let distance = to.length();
         let ahead = to.dot(forward);
         if distance < 0.05 || distance > RANGE || ahead <= 0.0 {
@@ -128,21 +128,19 @@ fn camera_of(world: &World, player: u8) -> Option<(Entity, Transform3d)> {
 }
 
 /// Un décor fixe cache la cible : l'aide ne doit rien révéler.
-fn hidden(world: &World, from: Vec3, to: Vec3, radius: f32, target: Entity) -> bool {
+fn hidden(world: &World, from: DVec3, to: Vec3, radius: f32, target: Entity) -> bool {
+    use se_physics::convert::{exact, v};
     use se_physics::rapier3d::prelude as rp;
     let Some(physics) = world.get_resource::<Physics3d>() else {
         return false;
     };
     let length = to.length();
     let direction = to / length;
-    let ray = rp::Ray::new(
-        rp::Vector::new(from.x, from.y, from.z),
-        rp::Vector::new(direction.x, direction.y, direction.z),
-    );
+    let ray = rp::Ray::new(exact(from), v(direction));
     let filter = rp::QueryFilter::only_fixed().exclude_sensors();
     physics
         .rapier()
-        .cast_ray(&ray, (length - radius).max(0.0), true, filter)
+        .cast_ray(&ray, (length - radius).max(0.0).into(), true, filter)
         .is_some_and(|(handle, _)| physics.entity_of_collider(handle) != Some(target))
 }
 
