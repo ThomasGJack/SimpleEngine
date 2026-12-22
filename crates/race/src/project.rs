@@ -195,6 +195,38 @@ pub fn renamed(text: &str, old: &str, new: &str) -> String {
     out
 }
 
+/// Places d'une configuration de serveur.
+#[must_use]
+pub fn slots_of(text: &str) -> Option<usize> {
+    text.lines()
+        .find_map(|l| l.strip_prefix("slots = "))
+        .and_then(|v| v.trim().parse().ok())
+}
+
+/// Configuration avec `slots` places ; le reste, port compris, ne change pas.
+#[must_use]
+pub fn with_slots(text: &str, slots: usize) -> String {
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        if line.starts_with("slots = ") {
+            let end = &line[line.trim_end().len()..];
+            out.push_str(&format!("slots = {slots}{end}"));
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
+}
+
+/// Places du serveur quand la grille passe de `before` à `after` voitures : jamais plus que de
+/// voitures, sinon un joueur resterait à pied au bord de la route.
+#[must_use]
+pub fn seats_for(slots: usize, before: usize, after: usize) -> usize {
+    // Une grille trop petite limitait les places : elles reviennent avec les voitures.
+    let wanted = if slots >= before { slots.max(4) } else { slots };
+    wanted.min(after).max(1)
+}
+
 /// Fichiers cités par aucune scène, à garder dans le jeu compilé.
 pub const KEEP: [&str; 2] = ["ui", "audio/race"];
 
@@ -347,6 +379,19 @@ pub fn build_project(brief: &Brief) -> Result<RaceProject, RaceError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn there_is_never_a_player_without_a_car() {
+        assert_eq!(seats_for(4, 8, 2), 2);
+        assert_eq!(seats_for(1, 1, 8), 4);
+        assert_eq!(seats_for(3, 8, 12), 3);
+        assert_eq!(seats_for(8, 8, 12), 8);
+        // Le port choisi à la main reste.
+        let text = server_config("Course", 4).replace("5000", "6000");
+        let text = with_slots(&text, 2);
+        assert_eq!(slots_of(&text), Some(2));
+        assert!(text.contains("port = 6000"));
+    }
 
     #[test]
     fn a_new_title_reaches_the_project_files() {

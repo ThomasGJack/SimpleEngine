@@ -51,10 +51,11 @@ fn command(rng: &mut Rng, depth: u32) -> Command {
         0..=2 => {
             let mut components: se_ecs::SerializedComponents =
                 [("Name".to_owned(), json!(format!("e{}", rng.below(100))))].into();
-            // Toujours placée : ajouter un premier placement à un parent déplace ses enfants,
-            // et l'annulation ne les remet pas (cas rare, connu).
-            let (name, value) = transform(rng);
-            components.insert(name.to_owned(), value);
+            // Parfois sans placement : un dossier, un objet logique.
+            if rng.below(4) != 0 {
+                let (name, value) = transform(rng);
+                components.insert(name.to_owned(), value);
+            }
             if rng.below(3) == 0 {
                 components.insert("Parent".to_owned(), parent(rng));
             }
@@ -84,7 +85,11 @@ fn command(rng: &mut Rng, depth: u32) -> Command {
         },
         9 => Command::RemoveComponent {
             id,
-            name: "Name".to_owned(),
+            name: if rng.below(2) == 0 {
+                "Name".to_owned()
+            } else {
+                transform(rng).0.to_owned()
+            },
         },
         _ => Command::Batch {
             label: "lot".to_owned(),

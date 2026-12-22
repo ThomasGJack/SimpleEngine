@@ -67,6 +67,8 @@ pub const RECONNECT_DELAY: Duration = Duration::from_secs(1);
 /// Silence du serveur (aucun instantané) au-delà duquel la connexion est jugée perdue,
 /// sans attendre le délai de `netcode` (15 s) : serveur tué, câble débranché…
 pub const SERVER_SILENCE: Duration = Duration::from_secs(3);
+/// Ce qu'une seule image peut ajouter au silence mesuré.
+const SILENCE_PER_FRAME: Duration = Duration::from_millis(250);
 /// Phase 34 : après un transfert de shard, les entités de l'ancien serveur que le nouveau
 /// n'a pas annoncées dans ce délai sont retirées (hors de sa zone d'intérêt).
 pub const TRANSFER_STALE_AFTER: Duration = Duration::from_secs(1);
@@ -371,6 +373,8 @@ pub struct NetClient {
     silence: Duration,
     /// Le monde miroir doit être vidé (nouvelle session après une reconnexion).
     mirror_reset: bool,
+    /// Recopies faites dans le monde miroir (voir `COMPARE_FRAMES`).
+    syncs: u32,
     /// Phase 34 : transfert vers un autre shard en cours (début).
     transferring: Option<Instant>,
     /// Phase 34 : transferts réussis.
@@ -564,6 +568,7 @@ impl NetClient {
             reconnects: 0,
             silence: Duration::ZERO,
             mirror_reset: false,
+            syncs: 0,
             transferring: None,
             transfers: 0,
             tick_offset: 0,
@@ -998,7 +1003,9 @@ impl NetClient {
             }
         }
         if self.state == ClientState::Connected {
-            self.silence += dt;
+            // Une image figée chez le joueur (chargement, fenêtre bloquée) n'est pas un silence
+            // du serveur : les messages arrivés pendant ce temps viennent d'être lus.
+            self.silence += dt.min(SILENCE_PER_FRAME);
             if self.silence >= SERVER_SILENCE {
                 self.disconnected(format!(
                     "aucune nouvelle du serveur depuis {} s",
@@ -1828,13 +1835,16 @@ impl NetClient {
         self.syncs = self.syncs.wrapping_add(1);
         for net_id in ids {
             let display = self.display_pose(net_id);
-            let Some(remote) = self.entities.get_mut(&net_id) else {
+            let Some(fresh) = self.entities.get_mut(&net_id).map(|e| &mut e.fresh) else {
                 continue;
             };
             // Comparer chaque composant coûte cher : seulement quand il en arrive, puis de temps
             // en temps, au cas où un script du client en aurait changé un.
-            let mut compare = std::mem::take(&mut remote.fresh)
-                || self.syncs.wrapping_add(net_id) % COMPARE_FRAMES == 0;
+            let mut compare =
+                std::mem::take(fresh) || self.syncs.wrapping_add(net_id) % COMPARE_FRAMES == 0;
+            let Some(remote) = self.entities.get(&net_id) else {
+                continue;
+            };
             let entity = *self.mirror.entry(net_id).or_insert_with(|| {
                 compare = true;
                 world

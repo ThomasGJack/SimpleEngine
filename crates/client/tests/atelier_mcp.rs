@@ -424,3 +424,37 @@ fn an_ai_flies_every_aircraft_by_tools() {
     let text = std::fs::read_to_string(rig.assets.join(hidden["type"].as_str().unwrap())).unwrap();
     assert!(text.contains("instruments = false"), "{text}");
 }
+
+/// « une voiture rouge », puis « finalement en bleu » ; un vrai camion ; un kart à une place.
+#[test]
+fn a_color_a_weight_and_seats_are_followed() {
+    let mut rig = Rig::new("atelier_couleur");
+    let v = rig.ok(
+        "vehicle_design",
+        json!({ "name": "rouge", "text": "une voiture rouge", "position": [0, 0, 0] }),
+    );
+    let id = v["id"].clone();
+    let model = |rig: &mut Rig| {
+        rig.ok("get_component", json!({ "id": id, "name": "Model3d" }))
+            .to_string()
+    };
+    let red = model(&mut rig);
+    let set = rig.ok(
+        "vehicle_set_params",
+        json!({ "id": id, "params": { "color": "bleu" } }),
+    );
+    assert!(set.to_string().contains("#1f5fd0"), "{set}");
+    assert_ne!(model(&mut rig), red, "la voiture est redessinée");
+
+    let truck = rig.ok(
+        "vehicle_design",
+        json!({ "name": "lourd", "text": "un camion de 40 tonnes", "position": [30, 0, 0] }),
+    );
+    assert_eq!(truck["bench_passed"], true, "{truck}");
+    let kart = rig.ok(
+        "vehicle_design",
+        json!({ "name": "kart", "text": "un kart vert", "position": [60, 0, 0] }),
+    );
+    let status = rig.ok("vehicle_status", json!({ "id": kart["id"] }));
+    assert_eq!(status["seats"].as_array().unwrap().len(), 1, "{status}");
+}

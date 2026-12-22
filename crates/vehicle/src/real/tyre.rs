@@ -9,6 +9,10 @@ use super::params::RealCarParams;
 use super::state::AIR_TEMPERATURE;
 use crate::surface::SurfaceGrip;
 
+/// Rayon des pneus de voiture sur lesquels la chaleur est calée (m) ; un plus petit garde leurs
+/// valeurs.
+const CAR_TYRE_RADIUS: f32 = 0.36;
+
 /// Température (°C) à laquelle un pneu éclate.
 pub const BURST_TEMPERATURE: f32 = 180.0;
 /// Capacité thermique de la bande de roulement (J/K).
@@ -44,11 +48,68 @@ pub struct TyreForce {
     pub stiffness: f32,
 }
 
-/// Pression à chaud (bar) : gaz parfait à volume constant.
+/// Pression de l'air autour (bar).
+const OUTSIDE: f32 = 1.013;
+/// Une carcasse éclate vers quatre fois sa pression de service.
+const BURST_RATIO: f32 = 4.0;
+/// Raideur verticale d'un pneu (N/m) par bar de gonflage, et celle de la gomme seule.
+const AIR_STIFFNESS: f32 = 80_000.0;
+const CARCASS_STIFFNESS: f32 = 15_000.0;
+
+/// Pression à chaud (bar, au manomètre) : gaz parfait à volume constant. `cold` : pression à
+/// froid ; `air` : part de l'air de départ encore dans le pneu.
 #[must_use]
-pub fn hot_pressure(cold: f32, temperature: f32) -> f32 {
-    cold * (temperature + 273.0) / (AIR_TEMPERATURE + 273.0)
+pub fn hot_pressure(cold: f32, air: f32, temperature: f32) -> f32 {
+    let absolute = (cold + OUTSIDE) * air * (temperature + 273.0) / (AIR_TEMPERATURE + 273.0);
+    (absolute - OUTSIDE).max(0.0)
 }
+
+/// Part d'air ([`hot_pressure`]) qui donne `pressure` bars à froid dans un pneu réglé à `cold`.
+#[must_use]
+pub fn air_for(cold: f32, pressure: f32) -> f32 {
+    (pressure.max(0.0) + OUTSIDE) / (cold + OUTSIDE)
+}
+
+/// Volume d'air d'un pneu (m³) : 30 litres pour un 205/55 R16, de rayon 0,316 m.
+#[must_use]
+pub fn air_volume(radius: f32) -> f32 {
+    0.03 * (radius / 0.316).powi(3)
+}
+
+/// Part d'air qui reste après `dt` secondes de fuite par un trou de `hole` millimètres : loi de
+/// Barré de Saint-Venant, comme `se_gas::gas_flow`.
+#[must_use]
+pub fn leak(p: &RealCarParams, air: f32, hole: f32, temperature: f32, dt: f32) -> f32 {
+    let kelvin = temperature + 273.0;
+    let inside = (p.tyre_pressure + OUTSIDE) * air * kelvin / (AIR_TEMPERATURE + 273.0);
+    if hole <= 0.0 || inside <= OUTSIDE {
+        return air;
+    }
+    // Au-delà de ce rapport, l'air sort à la vitesse du son. γ = 1,4.
+    let ratio = (OUTSIDE / inside).max(0.528_28);
+    let flux = (7.0 * (ratio.powf(1.428_571) - ratio.powf(1.714_286)).max(0.0)).sqrt();
+    let area = 0.61 * std::f32::consts::FRAC_PI_4 * (hole * 1e-3).powi(2);
+    let rate = area * flux * (287.05 * kelvin).sqrt() / air_volume(p.wheel_radius);
+    air * (-rate * dt).exp()
+}
+
+/// Écrasement d'un pneu sous-gonflé : 0 au réglage de la voiture, 1 sur la jante.
+#[must_use]
+pub fn flatness(p: &RealCarParams, air: f32, temperature: f32, load: f32) -> f32 {
+    let sink = |pressure: f32| load / (AIR_STIFFNESS * pressure + CARCASS_STIFFNESS);
+    let normal = sink(hot_pressure(p.tyre_pressure, 1.0, temperature));
+    let sunk = sink(hot_pressure(p.tyre_pressure, air, temperature)) - normal;
+    (sunk / (FLAT_DROP * p.wheel_radius - normal).max(0.01)).clamp(0.0, 1.0)
+}
+
+/// `true` si la pression fait éclater la carcasse.
+#[must_use]
+pub fn over_inflated(p: &RealCarParams, air: f32, temperature: f32) -> bool {
+    hot_pressure(p.tyre_pressure, air, temperature) > BURST_RATIO * p.tyre_pressure
+}
+
+/// Hauteur perdue par une roue à plat, en part de son rayon.
+pub const FLAT_DROP: f32 = 0.25;
 
 /// Adhérence selon la température de la gomme : 1 à la meilleure, 0,96 un `range` plus loin.
 #[must_use]
@@ -65,7 +126,8 @@ pub fn aquaplaning_speed(pressure: f32) -> f32 {
 }
 
 impl Tyre {
-    /// Pneu dans son état du moment, sur un revêtement donné.
+    /// Pneu dans son état du moment, sur un revêtement donné. `air` : voir [`hot_pressure`] ;
+    /// `flat` : voir [`flatness`], 1 pour un pneu éclaté.
     #[must_use]
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -75,10 +137,10 @@ impl Tyre {
         speed: f32,
         temperature: f32,
         wear: f32,
-        burst: bool,
+        (air, flat): (f32, f32),
         nominal: f32,
     ) -> Self {
-        let pressure = hot_pressure(p.tyre_pressure, temperature);
+        let pressure = hot_pressure(p.tyre_pressure, air, temperature);
         // Trop ou trop peu gonflé : moins de gomme au sol.
         let inflated = pressure / (p.tyre_best_pressure * 1.1).max(0.1);
         let gap = inflated - 1.0;
@@ -86,20 +148,18 @@ impl Tyre {
         let worn = 1.0 - 0.2 * ((wear - 0.8) / 0.2).clamp(0.0, 1.0) - 0.3 * wear * wet;
         let float = ((speed / aquaplaning_speed(pressure) - 0.8) / 0.4).clamp(0.0, 1.0);
         let water = 1.0 - 0.7 * float * wet * wet;
-        let mut mu = p.tyre_grip
+        let blend = |full: f32, empty: f32| full + (empty - full) * flat;
+        let mu = p.tyre_grip
             * on.grip
             * heat_factor(temperature, p.tyre_best_temp, p.tyre_temp_range)
-            * inflation
+            * blend(inflation, 0.45)
             * worn
             * water;
-        let soft = on.softness * (1.0 / inflated).clamp(0.3, 3.0).powf(0.3);
-        let mut rolling = p.rolling_resistance * on.rolling * (1.0 / inflated).clamp(0.3, 4.0);
-        let mut peak_angle = p.tyre_peak_angle * soft;
-        if burst {
-            mu *= 0.45;
-            rolling += 0.12;
-            peak_angle *= 2.5;
-        }
+        let soft = on.softness * (1.0 / inflated.max(0.01)).clamp(0.3, 3.0).powf(0.3);
+        let rolling =
+            p.rolling_resistance * on.rolling * (1.0 / inflated.max(0.01)).clamp(0.3, 4.0)
+                + 0.12 * flat;
+        let peak_angle = p.tyre_peak_angle * soft * blend(1.0, 2.5);
         Self {
             mu: mu.max(0.01),
             slide: on.slide,
@@ -160,9 +220,12 @@ pub fn heat_and_wear(
     dt: f32,
 ) -> (f32, f32) {
     // La moitié de la chaleur du glissement part dans la route.
-    let cooling = (10.0 + 2.0 * speed) * (1.0 + 2.0 * wet);
+    // Un pneu de camion a plus de surface à l'air et plus de gomme à chauffer.
+    let area = (p.wheel_radius / CAR_TYRE_RADIUS).powi(2).max(1.0);
+    let cooling = (10.0 + 2.0 * speed) * (1.0 + 2.0 * wet) * area;
     let heat = 0.5 * slip_power + rolling_power - cooling * (temperature - AIR_TEMPERATURE);
-    let temperature = (temperature + heat * dt / TREAD_HEAT).clamp(AIR_TEMPERATURE - 5.0, 400.0);
+    let temperature =
+        (temperature + heat * dt / (TREAD_HEAT * area)).clamp(AIR_TEMPERATURE - 5.0, 400.0);
     let over = ((temperature - p.tyre_best_temp) / p.tyre_temp_range.max(1.0)).max(0.0);
     let rate = p.tyre_wear_rate * (0.5 + p.tyre_softness) * (1.0 + over * over);
     let wear = (wear + slip_power * rate * dt / WEAR_ENERGY).min(1.0);
@@ -177,7 +240,7 @@ mod tests {
     fn tyre(surface: Surface) -> Tyre {
         let p = RealCarParams::default();
         let on = surface.grip(0.0, 0.0, 0.0);
-        Tyre::new(&p, on, 0.0, 20.0, p.tyre_best_temp, 0.0, false, 3500.0)
+        Tyre::new(&p, on, 0.0, 20.0, p.tyre_best_temp, 0.0, (1.0, 0.0), 3500.0)
     }
 
     #[test]
@@ -215,16 +278,51 @@ mod tests {
     fn heat_pressure_wear_and_water_change_the_grip() {
         let p = RealCarParams::default();
         let dry = Surface::Asphalt.grip(0.0, 0.0, 0.0);
-        let mu = |temp, wear, burst| Tyre::new(&p, dry, 0.0, 20.0, temp, wear, burst, 3500.0).mu;
-        assert!(mu(p.tyre_best_temp, 0.0, false) > mu(150.0, 0.0, false));
-        assert!(mu(70.0, 0.0, false) > mu(70.0, 1.0, false));
-        assert!(mu(70.0, 0.0, true) < 0.5 * mu(70.0, 0.0, false));
-        assert!((hot_pressure(2.3, 93.0) / 2.3 - 366.0 / 293.0).abs() < 1e-3);
+        let mu =
+            |temp, wear, flat| Tyre::new(&p, dry, 0.0, 20.0, temp, wear, (1.0, flat), 3500.0).mu;
+        assert!(mu(p.tyre_best_temp, 0.0, 0.0) > mu(150.0, 0.0, 0.0));
+        assert!(mu(70.0, 0.0, 0.0) > mu(70.0, 1.0, 0.0));
+        assert!(mu(70.0, 0.0, 1.0) < 0.5 * mu(70.0, 0.0, 0.0));
+        // C'est la pression absolue qui suit la température.
+        assert!((hot_pressure(2.3, 1.0, 93.0) - 3.125).abs() < 0.01);
+        assert!((hot_pressure(2.3, air_for(2.3, 1.2), 20.0) - 1.2).abs() < 1e-4);
         // Aquaplanage : 2,3 bar, environ 95 km/h.
         assert!((aquaplaning_speed(2.3) * 3.6 - 96.0).abs() < 2.0);
         let wet = Surface::Asphalt.grip(1.0, 0.0, 0.0);
-        let at = |v| Tyre::new(&p, wet, 1.0, v, 40.0, 0.0, false, 3500.0).mu;
+        let at = |v| Tyre::new(&p, wet, 1.0, v, 40.0, 0.0, (1.0, 0.0), 3500.0).mu;
         assert!(at(35.0) < 0.5 * at(15.0));
+    }
+
+    #[test]
+    fn a_hole_empties_the_tyre_like_the_gas_simulation() {
+        let p = RealCarParams::default();
+        let volume = f64::from(air_volume(p.wheel_radius));
+        let (gas, kelvin, outside) = (287.05, 293.0, 101_300.0);
+        let mut mass = (f64::from(p.tyre_pressure) * 1e5 + outside) * volume / (gas * kelvin);
+        let full = mass;
+        let mut air = 1.0;
+        for _ in 0..1200 {
+            let up = se_gas::Upstream {
+                pressure: mass * gas * kelvin / volume,
+                density: mass / volume,
+                gamma: 1.4,
+                viscosity: 1.8e-5,
+            };
+            mass -= se_gas::gas_flow(&up, outside, 2e-3, 0.0).mass_flow * 0.05;
+            air = leak(&p, air, 2.0, 20.0, 0.05);
+        }
+        assert!((f64::from(air) - mass / full).abs() < 2e-3, "{air}");
+        // Un trou de 2 mm vide un pneu en quelques minutes, jamais sous la pression de l'air.
+        assert!(air < 0.65 && air > 0.29);
+        for _ in 0..20_000 {
+            air = leak(&p, air, 2.0, 20.0, 0.05);
+        }
+        assert!(hot_pressure(p.tyre_pressure, air, 20.0) < 0.01);
+        assert_eq!(flatness(&p, 1.0, 60.0, 3500.0), 0.0);
+        let half = flatness(&p, air_for(p.tyre_pressure, 1.0), 20.0, 3500.0);
+        assert!(half > 0.1 && half < 0.6, "{half}");
+        assert!(flatness(&p, air, 20.0, 3500.0) > 0.95);
+        assert!(!over_inflated(&p, 2.0, 100.0) && over_inflated(&p, 4.0, 20.0));
     }
 
     #[test]
