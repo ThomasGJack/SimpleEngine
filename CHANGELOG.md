@@ -166,6 +166,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Page de jeu.** Les images du projet n'étaient pas copiées dans le build web ; la page trouve maintenant le serveur du projet, montre les messages du serveur, se joue au doigt et ne garde plus une touche enfoncée quand on quitte la fenêtre. Sur un navigateur sans WebGPU, un jeu 3D montre une vue simplifiée et le dit.
 - **Jeu créé par `create_game` dans un autre projet :** ses images manquaient.
 - **Moto qui tombait au freinage en virage.** Le freinage et l'accélération tiennent compte de l'inclinaison, comme l'ABS et l'antipatinage d'une vraie moto.
+- **Eau derrière un mur mince.** Un barrage plus mince que le détail de l'eau ne laisse plus voir une nappe devant lui, de près comme de loin, même si le sol est mouillé de l'autre côté. En pause, une caméra qui s'approche voit l'eau fine.
 - **Objet ramassé sur une connexion lente** : il ne saute plus un instant en arrière entre l'accord du serveur et sa mise à jour.
 - **Une vieille explosion ne se rejoue plus chez un joueur qui arrive.** L'explosion terminée s'éteint sur le serveur au bout de 30 s ; un joueur entré plus tard ne la voit plus partir à son arrivée.
 - **Tutoriel et exemples rangés au bon endroit.** Avec un dossier de projets incomplet, comme « Jeux », ils étaient créés là où l'éditeur avait été lancé, sans le dire. L'éditeur demande maintenant un chemin complet.
