@@ -1,0 +1,25 @@
+[package]
+name = "se_openxr"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Immersion : casque VR réel par OpenXR (session, manettes, vibrations, images des deux yeux) sur le GPU du moteur"
+
+[dependencies]
+se_xr.workspace = true
+se_render.workspace = true
+glam.workspace = true
+
+# OpenXR passe par Vulkan : Windows et Linux seulement. Ailleurs, le crate compile et
+# répond que la VR n'est pas disponible.
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+wgpu.workspace = true
+openxr.workspace = true
+ash.workspace = true
+libloading.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

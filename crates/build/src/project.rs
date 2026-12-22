@@ -38,6 +38,10 @@ pub struct ProjectFile {
     /// Filtrage 2D par défaut : `nearest` ou `linear`.
     #[serde(default = "default_filter")]
     pub filter: String,
+    /// Phase 84 : jeu VR. Il démarre dans le casque OpenXR du joueur, et à l'écran si aucun
+    /// casque ne répond.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub vr: bool,
     /// Réglages Steam (absents : jeu sans Steam).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steam: Option<SteamSettings>,
@@ -352,6 +356,16 @@ mod tests {
         assert_eq!(p.filter, "nearest");
         assert_eq!(p.executable_name(), "Mon_jeu");
         assert!(p.steam.is_none());
+        assert!(!p.vr);
+    }
+
+    #[test]
+    fn vr_is_kept_when_the_project_is_saved() {
+        let text = format!("{MINIMAL}vr = true\n[steam]\napp_id = 480\n");
+        let p = ProjectFile::from_toml(&text, "test").unwrap();
+        assert!(p.vr);
+        let again = ProjectFile::from_toml(&p.to_toml().unwrap(), "test").unwrap();
+        assert_eq!(again, p);
     }
 
     #[test]

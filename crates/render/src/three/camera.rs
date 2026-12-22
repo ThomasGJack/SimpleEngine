@@ -19,6 +19,10 @@ pub struct Camera3d {
     pub near: f32,
     /// Distance du plan lointain.
     pub far: f32,
+    /// Phase 84 (VR) : pyramide décalée d'un œil, tangentes [gauche, droite, haut, bas]
+    /// (gauche et bas négatives). Remplace `fov_y` et le rapport d'image dans la
+    /// projection ; `fov_y` reste le champ englobant (ombres, niveaux de détail).
+    pub off_axis: Option<[f32; 4]>,
 }
 
 impl Default for Camera3d {
@@ -30,6 +34,7 @@ impl Default for Camera3d {
             fov_y: 50f32.to_radians(),
             near: 0.1,
             far: 500.0,
+            off_axis: None,
         }
     }
 }
@@ -62,6 +67,9 @@ impl Camera3d {
     #[must_use]
     pub fn projection(&self, aspect: f32) -> Mat4 {
         let near = self.near.max(1e-4);
+        if let Some(tangents) = self.off_axis {
+            return off_axis_projection(tangents, near, self.far.max(near * 2.0));
+        }
         glam::camera::rh::proj::directx::perspective(
             self.fov_y.clamp(0.01, 3.1),
             aspect.max(1e-4),
@@ -98,9 +106,53 @@ impl Camera3d {
     }
 }
 
+/// Perspective à pyramide décalée (main droite, profondeur 0..1), à partir des tangentes
+/// [gauche, droite, haut, bas] des bords.
+fn off_axis_projection([l, r, u, d]: [f32; 4], near: f32, far: f32) -> Mat4 {
+    let w = (r - l).max(1e-4);
+    let h = (u - d).max(1e-4);
+    Mat4::from_cols_array(&[
+        2.0 / w,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        2.0 / h,
+        0.0,
+        0.0,
+        (r + l) / w,
+        (u + d) / h,
+        far / (near - far),
+        -1.0,
+        0.0,
+        0.0,
+        near * far / (near - far),
+        0.0,
+    ])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn off_axis_matches_the_symmetric_projection_and_shifts_the_center() {
+        let cam = Camera3d::default();
+        let v = (cam.fov_y * 0.5).tan();
+        let same = Camera3d {
+            off_axis: Some([-v * 1.5, v * 1.5, v, -v]),
+            ..cam
+        };
+        // `aspect` est ignoré avec une pyramide décalée.
+        assert!(same.projection(9.0).abs_diff_eq(cam.projection(1.5), 1e-4));
+        let shifted = Camera3d {
+            off_axis: Some([-1.0, 0.5, 0.8, -1.2]),
+            ..cam
+        };
+        let edge = shifted.projection(1.0) * Vec3::new(1.0, -2.4, -2.0).extend(1.0);
+        let ndc = edge.truncate() / edge.w;
+        assert!((ndc.x - 1.0).abs() < 1e-4 && (ndc.y + 1.0).abs() < 1e-4);
+    }
 
     #[test]
     fn target_projects_to_screen_center() {
