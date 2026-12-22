@@ -119,6 +119,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Nombres relus à l'identique.** Un nombre très précis (position lointaine, dérive des nuages) pouvait changer d'un cheveu en relisant une scène ou une partie ; il revient maintenant exactement.
+- **Textures préparées.** Une entrée abîmée du cache est reconnue et refaite : elle pouvait afficher de mauvais pixels ou réclamer toute la mémoire. Une image préparée deux fois en même temps et un disque plein ne laissent plus de fichier à moitié écrit.
+- **Mini IA par imitation.** Des démonstrations aux valeurs démesurées sont refusées avec un message au lieu de remplacer le cerveau par un cerveau vide de sens. Un nombre entier (`2` pour `2.0`) compte comme une valeur.
 - **Règles d'un jeu en ligne.** L'IA de l'éditeur peut enfin les lire et les changer : `read_script` donne le texte de n'importe quel script du projet, `write_script` écrit aussi dans les ressources du serveur, et la partie en cours les recharge aussitôt. La console de l'éditeur n'est plus remplie par les mesures du serveur pendant **Jouer à plusieurs**.
 - **Jeu 2D sans caméra.** Le jeu exporté faisait un gros plan du seul héros et tout se passait hors champ. Il montre maintenant 10 m de haut autour du centre, ou tout le décor de départ ; l'éditeur et la capture de l'IA montrent la même vue, et la capture signale la caméra absente.
 - **Petits textes sombres.** Un texte noir sur un bouton clair, comme « Jouer » sur l'orange du thème, s'affichait pâle et trop fin. Il a maintenant le même poids qu'un texte clair.
