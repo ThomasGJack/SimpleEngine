@@ -215,48 +215,54 @@ fn draw_pipelines(
         count: samples,
         ..Default::default()
     };
-    let mesh = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("se_render.massive_mesh"),
-        layout: Some(mesh_layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some("vs_mesh"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &vertex_layouts,
+    let mesh = crate::three::pipelines::render(
+        device,
+        &wgpu::RenderPipelineDescriptor {
+            label: Some("se_render.massive_mesh"),
+            layout: Some(mesh_layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some("vs_mesh"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &vertex_layouts,
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(depth_state()),
+            multisample,
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("fs_mesh"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &target,
+            }),
+            multiview_mask: None,
+            cache: None,
         },
-        primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: Some(depth_state()),
-        multisample,
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: Some("fs_mesh"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: &target,
-        }),
-        multiview_mask: None,
-        cache: None,
-    });
-    let impostor = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("se_render.massive_impostor"),
-        layout: Some(impostor_layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some("vs_impostor"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[],
+    );
+    let impostor = crate::three::pipelines::render(
+        device,
+        &wgpu::RenderPipelineDescriptor {
+            label: Some("se_render.massive_impostor"),
+            layout: Some(impostor_layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some("vs_impostor"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(depth_state()),
+            multisample,
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("fs_impostor"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &target,
+            }),
+            multiview_mask: None,
+            cache: None,
         },
-        primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: Some(depth_state()),
-        multisample,
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: Some("fs_impostor"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: &target,
-        }),
-        multiview_mask: None,
-        cache: None,
-    });
+    );
     (mesh, impostor)
 }
 
@@ -327,20 +333,23 @@ impl MassiveRenderer {
             entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX)],
         });
 
-        let cull_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("se_render.massive_cull"),
-            layout: Some(
-                &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some("se_render.massive_cull_pipeline_layout"),
-                    bind_group_layouts: &[Some(&cull_layout)],
-                    immediate_size: 0,
-                }),
-            ),
-            module: &shader,
-            entry_point: Some("cull_main"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            cache: None,
-        });
+        let cull_pipeline = crate::three::pipelines::compute(
+            device,
+            &wgpu::ComputePipelineDescriptor {
+                label: Some("se_render.massive_cull"),
+                layout: Some(
+                    &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some("se_render.massive_cull_pipeline_layout"),
+                        bind_group_layouts: &[Some(&cull_layout)],
+                        immediate_size: 0,
+                    }),
+                ),
+                module: &shader,
+                entry_point: Some("cull_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                cache: None,
+            },
+        );
         let mesh_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.massive_mesh_layout"),
             bind_group_layouts: &[Some(&scene_layout), Some(&draw_layout)],
@@ -353,36 +362,39 @@ impl MassiveRenderer {
         });
         let draw_pipelines = draw_pipelines(device, &shader, (&mesh_layout, &impostor_layout), 1);
         let vertex_layouts = [Some(lod_vertex_layout())];
-        let bake_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("se_render.impostor_bake"),
-            layout: Some(
-                &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some("se_render.impostor_bake_pipeline_layout"),
-                    bind_group_layouts: &[Some(&bake_layout)],
-                    immediate_size: 0,
+        let bake_pipeline = crate::three::pipelines::render(
+            device,
+            &wgpu::RenderPipelineDescriptor {
+                label: Some("se_render.impostor_bake"),
+                layout: Some(
+                    &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some("se_render.impostor_bake_pipeline_layout"),
+                        bind_group_layouts: &[Some(&bake_layout)],
+                        immediate_size: 0,
+                    }),
+                ),
+                vertex: wgpu::VertexState {
+                    module: &bake_shader,
+                    entry_point: Some("vs_bake"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &vertex_layouts,
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(depth_state()),
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &bake_shader,
+                    entry_point: Some("fs_bake"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[
+                        Some(ATLAS_COLOR_FORMAT.into()),
+                        Some(ATLAS_NORMAL_FORMAT.into()),
+                    ],
                 }),
-            ),
-            vertex: wgpu::VertexState {
-                module: &bake_shader,
-                entry_point: Some("vs_bake"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &vertex_layouts,
+                multiview_mask: None,
+                cache: None,
             },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(depth_state()),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &bake_shader,
-                entry_point: Some("fs_bake"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[
-                    Some(ATLAS_COLOR_FORMAT.into()),
-                    Some(ATLAS_NORMAL_FORMAT.into()),
-                ],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
 
         let scene_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("se_render.massive_scene"),

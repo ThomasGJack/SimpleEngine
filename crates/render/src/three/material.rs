@@ -211,6 +211,19 @@ impl MaterialOverride {
         self.shading == ShadingModel::Glass || self.base_color[3] < 0.999
     }
 
+    /// L'image de référence (phase 149) rend exactement ce matériau ; sinon elle prend le
+    /// matériau standard de même couleur.
+    #[must_use]
+    pub fn matches_reference(&self) -> bool {
+        self.shader.is_none()
+            && !self.has_layers_or_style()
+            && !self.toon
+            && matches!(
+                self.shading,
+                ShadingModel::Standard | ShadingModel::Glass | ShadingModel::Unlit
+            )
+    }
+
     /// Couches (phase 74) ou style par objet (phase 76) : l'aspect ne tient pas dans une
     /// seule couleur, l'objet n'est donc jamais fusionné dans un HLOD (phase 92).
     #[must_use]
@@ -363,6 +376,21 @@ impl OverrideGpu {
     /// Entrée 0 : « aucun matériau d'instance ».
     pub(crate) fn none() -> Self {
         bytemuck::Zeroable::zeroed()
+    }
+
+    /// Émission RGB.
+    pub(crate) fn emission(&self) -> [f32; 3] {
+        [self.emissive[0], self.emissive[1], self.emissive[2]]
+    }
+
+    /// Couleur de base RGBA.
+    pub(crate) fn base_color(&self) -> [f32; 4] {
+        self.base_color
+    }
+
+    /// Matériau sans éclairage (`ShadingModel::Unlit`).
+    pub(crate) fn is_unlit(&self) -> bool {
+        self.emissive[3] > 4.5
     }
 }
 

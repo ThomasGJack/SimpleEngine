@@ -28,8 +28,10 @@ pub mod effects3d;
 pub mod game;
 pub mod game_io;
 pub mod game_ui;
+pub mod gpu_recovery;
 pub mod hud;
 pub mod keys;
+mod liquid_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
 // Build de distribution (sans MCP) : même interface, mais le type ne peut pas être construit.

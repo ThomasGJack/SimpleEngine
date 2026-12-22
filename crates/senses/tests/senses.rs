@@ -10,8 +10,9 @@ use se_core::{Engine, ReplayOptions, Session};
 use se_ecs::{Transform, Transform3d};
 use se_nav::{CrowdSettings, NavConfig, build_nav_world};
 use se_physics::{
-    BodyKind, Collider, Collider3d, ColliderShape3d, Physics3dConfig, PhysicsConfig, RigidBody3d,
-    install_physics, install_physics3d,
+    BodyKind, Collider, Collider3d, ColliderShape3d, CollisionLayer, Physics3d, Physics3dConfig,
+    PhysicsConfig, RigidBody3d, StaticCollider3d, StaticShape3d, install_physics,
+    install_physics3d,
 };
 use se_script::Player;
 use se_senses::{
@@ -487,4 +488,47 @@ fn animated_steps_replace_the_computed_ones() {
     assert!(steps.iter().all(|n| (n.loudness - 50.0).abs() < 1.0));
     assert!(steps.iter().all(|n| (n.position.z - 5.2).abs() < 1e-6));
     assert_eq!(mind(&e, g).mood, Mood::Curious);
+}
+
+/// Terrain de la phase 114 : on ne voit pas à travers une colline, mais bien sur un sol plat.
+#[test]
+fn a_hill_hides_and_flat_ground_does_not() {
+    for (height, seen) in [(0.0_f32, true), (4.0, false)] {
+        let mut e = engine();
+        let ground = e.world.spawn(at(Vec3::ZERO)).id();
+        let n = 41_usize;
+        // Crête en travers, à mi-chemin (z = −10).
+        let heights = (0..n * n)
+            .map(|i| {
+                let z = (i / n) as f32 - 20.0;
+                (height * (1.0 - (z + 10.0).abs() / 4.0)).max(0.0)
+            })
+            .collect();
+        let hill = StaticCollider3d::new(
+            StaticShape3d::Heightfield {
+                heights,
+                columns: n,
+                rows: n,
+                size: [40.0, 40.0],
+                holes: Vec::new(),
+            },
+            Vec3::ZERO,
+            CollisionLayer::Terrain,
+        );
+        e.world
+            .resource_mut::<Physics3d>()
+            .insert_static(ground, 0, &hill)
+            .unwrap();
+        let g = guard(&mut e, Senses::default());
+        player(&mut e, Vec3::new(0.0, 0.0, -18.0));
+        run(&mut e, 40);
+        assert_eq!(
+            events(&e).contains(&SenseEvent::See),
+            seen,
+            "crête {height} m"
+        );
+        if seen {
+            assert_eq!(mind(&e, g).mood, Mood::Alert);
+        }
+    }
 }

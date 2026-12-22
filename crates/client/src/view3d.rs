@@ -438,6 +438,17 @@ impl SceneModels {
         }
     }
 
+    /// Le GPU a été perdu (phase 120) : tout ce qui vivait dans l'ancien moteur 3D sera
+    /// rechargé au prochain dessin. Ce qui est en mémoire centrale (découpage Maille,
+    /// catalogue) est gardé.
+    pub fn gpu_lost(&mut self) {
+        let old = std::mem::replace(self, Self::new(self.asset_root.clone()));
+        self.catalog = old.catalog;
+        self.maille_meshes = old.maille_meshes;
+        self.overlay = old.overlay;
+        self.hidden = old.hidden;
+    }
+
     /// Chemins `Model3d` de la scène pas encore chargés, triés et sans doublon (`None` si le
     /// nombre d'entités `Model3d` n'a pas changé depuis le dernier appel : rien à faire).
     pub fn missing_models(&mut self, world: &mut World) -> Option<Vec<String>> {
@@ -618,6 +629,8 @@ pub struct Scene3d {
     pub sky: Option<Sky>,
     /// Étendues d'eau.
     pub water: Vec<WaterSurface>,
+    /// Cuves de liquide (phase 153).
+    pub tanks: Vec<se_render::TankSurface>,
     /// Zones d'herbe.
     pub grass: Vec<GrassPatch>,
     /// Temps de la scène en secondes (particules, shaders animés).
@@ -894,6 +907,7 @@ impl Scene3d {
                     morph_weights: &self.morph_weights,
                     sky: self.sky,
                     water: &self.water,
+                    tanks: &self.tanks,
                     grass: &self.grass,
                     crowd: agents,
                     point_lights: &self.point_lights,
@@ -925,6 +939,7 @@ pub fn has_3d(world: &mut World) -> bool {
             bevy_ecs::query::With<Billboard>,
             bevy_ecs::query::With<se_ecs::Environment>,
             bevy_ecs::query::With<se_ecs::Water>,
+            bevy_ecs::query::With<se_ecs::LiquidTank>,
             bevy_ecs::query::With<se_ecs::GrassField>,
             bevy_ecs::query::With<se_ecs::ParticleEmitter>,
             bevy_ecs::query::With<se_ecs::Decal3d>,
@@ -963,6 +978,7 @@ where
         morph_weights: Vec::new(),
         sky: None,
         water: Vec::new(),
+        tanks: Vec::new(),
         grass: Vec::new(),
         time: 0.0,
         shader_requests: Vec::new(),
@@ -1115,6 +1131,7 @@ where
     }
     // Composants rares (personnages, caméra, lumières, effets…), dans l'ordre de la scène.
     let rare = rare_entities(world, registry);
+    let (mut waters, mut tanks) = (Vec::new(), Vec::new());
     for entity in rare {
         let Ok(entity_ref) = world.get_entity(entity) else {
             continue;
@@ -1194,14 +1211,10 @@ where
             scene.sky = Some(sky_from_environment(env, time));
         }
         if let Some(water) = entity_ref.get::<se_ecs::Water>() {
-            scene.water.push(WaterSurface {
-                center: transform.translation,
-                size: glam::Vec2::from(water.size),
-                river: water.kind == se_ecs::WaterKind::River,
-                wave_height: water.wave_height,
-                flow: glam::Vec2::from(water.flow),
-                color: Vec3::from(water.color),
-            });
+            waters.push((water.clone(), transform.translation));
+        }
+        if let Some(tank) = entity_ref.get::<se_ecs::LiquidTank>() {
+            tanks.push((tank.clone(), transform.translation));
         }
         if let Some(grass) = entity_ref.get::<se_ecs::GrassField>() {
             scene.grass.push(GrassPatch {
@@ -1238,6 +1251,7 @@ where
             };
         }
     }
+    (scene.water, scene.tanks) = crate::liquid_view::surfaces(world, waters, tanks);
     // L'environnement décide du soleil (heure, saison, nuages).
     if let Some(sky) = &scene.sky {
         scene.light = sky.light();
@@ -1290,6 +1304,7 @@ fn rare_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<Entity>
         With<se_ecs::AdvancedRendering>,
         With<se_ecs::Environment>,
         With<se_ecs::Water>,
+        With<se_ecs::LiquidTank>,
         With<se_ecs::GrassField>,
         With<se_ecs::PointLight>,
         With<se_ecs::ReflectionProbe>,
@@ -1586,6 +1601,28 @@ pub fn render_offscreen_path_traced(
 ) -> Result<se_render::ImageData> {
     offscreen_frame(renderer, size, engine, models, view, true, |r, _, f| {
         r.render_3d_path_traced(&f[0], settings)
+    })
+}
+
+/// Phase 149 : rend la scène en temps réel et en image de référence, et mesure l'écart.
+///
+/// # Errors
+/// Ray tracing indisponible (avec la raison), modèle introuvable, erreur GPU.
+pub fn compare_offscreen(
+    renderer: &mut OffscreenRenderer,
+    size: (u32, u32),
+    engine: &mut se_core::Engine,
+    models: &mut SceneModels,
+    view: (Option<Vec3>, Option<Vec3>),
+    settings: se_render::PathTraceSettings,
+) -> Result<se_render::ReferenceReport> {
+    // Zones listées de taille comparable quelle que soit la définition.
+    let compare = se_render::CompareSettings {
+        region_size: (size.1 / 9).max(16),
+        ..se_render::CompareSettings::default()
+    };
+    offscreen_frame(renderer, size, engine, models, view, true, |r, _, f| {
+        r.compare_with_reference(&f[0], settings, compare)
     })
 }
 

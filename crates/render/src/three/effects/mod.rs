@@ -382,33 +382,36 @@ fn effect_pipeline(
             write_mask: wgpu::ColorWrites::ALL,
         })],
     };
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some(vs),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[],
+    crate::three::pipelines::render(
+        device,
+        &wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some(vs),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState {
+                cull_mode: cull,
+                ..Default::default()
+            },
+            depth_stencil: depth,
+            multisample: wgpu::MultisampleState {
+                count: scene.unwrap_or(1),
+                ..Default::default()
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some(fs),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &targets,
+            }),
+            multiview_mask: None,
+            cache: None,
         },
-        primitive: wgpu::PrimitiveState {
-            cull_mode: cull,
-            ..Default::default()
-        },
-        depth_stencil: depth,
-        multisample: wgpu::MultisampleState {
-            count: scene.unwrap_or(1),
-            ..Default::default()
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: Some(fs),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: &targets,
-        }),
-        multiview_mask: None,
-        cache: None,
-    })
+    )
 }
 
 impl LatePipelines {
@@ -517,14 +520,17 @@ impl EffectsRenderer {
             bind_group_layouts: &[Some(&sim_layout)],
             immediate_size: 0,
         });
-        let sim_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("se_render.particles_sim"),
-            layout: Some(&sim_pipeline_layout),
-            module: &sim,
-            entry_point: Some("cs_simulate"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            cache: None,
-        });
+        let sim_pipeline = crate::three::pipelines::compute(
+            device,
+            &wgpu::ComputePipelineDescriptor {
+                label: Some("se_render.particles_sim"),
+                layout: Some(&sim_pipeline_layout),
+                module: &sim,
+                entry_point: Some("cs_simulate"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                cache: None,
+            },
+        );
         let draw_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.particles_draw"),
             bind_group_layouts: &[Some(&draw_layout), Some(&camera_layout)],

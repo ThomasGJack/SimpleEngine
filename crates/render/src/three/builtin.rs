@@ -1,4 +1,5 @@
-//! Modèles intégrés au moteur, utilisables sans fichier : `@sapin`, `@arbre`, `@cube`, `@plan`.
+//! Modèles intégrés au moteur, utilisables sans fichier : `@sapin`, `@arbre`, `@cube`, `@plan`,
+//! `@sphere`.
 //! Pratiques pour l'IA (forêt de test en une ligne) et pour les tests.
 
 use std::f32::consts::TAU;
@@ -8,7 +9,7 @@ use glam::Vec3;
 use super::{MaterialData, MeshData, ModelData, Vertex3d};
 
 /// Noms des modèles intégrés acceptés par [`ModelData::builtin`].
-pub const BUILTIN_MODELS: [&str; 5] = ["@sapin", "@arbre", "@feuillu", "@cube", "@plan"];
+pub const BUILTIN_MODELS: [&str; 6] = ["@sapin", "@arbre", "@feuillu", "@cube", "@plan", "@sphere"];
 
 impl ModelData {
     /// Modèle intégré nommé `name` (voir [`BUILTIN_MODELS`]) ; `None` si le nom est inconnu.
@@ -20,6 +21,7 @@ impl ModelData {
             "@feuillu" => Some(Self::detailed_tree()),
             "@cube" => Some(Self::cube(1.0, [0.8, 0.8, 0.8, 1.0])),
             "@plan" => Some(Self::plane(1.0, [0.8, 0.8, 0.8, 1.0])),
+            "@sphere" => Some(Self::sphere(1.0, [0.8, 0.8, 0.8, 1.0])),
             _ => None,
         }
     }
@@ -232,6 +234,18 @@ mod tests {
         assert!(ModelData::builtin("@licorne").is_none());
         let (lo, hi) = ModelData::pine_tree().bounds().unwrap();
         assert!(lo.y >= -0.01 && hi.y > 7.0, "{lo} {hi}");
+    }
+
+    #[test]
+    fn sphere_faces_point_outward() {
+        let sphere = ModelData::sphere(2.0, [1.0; 4]);
+        let mesh = &sphere.meshes[0];
+        for tri in mesh.indices.chunks(3) {
+            let [a, b, c] =
+                [tri[0], tri[1], tri[2]].map(|i| Vec3::from(mesh.vertices[i as usize].position));
+            let n = (b - a).cross(c - a);
+            assert!(n.length() > 0.0 && n.dot(a + b + c) > 0.0, "{a} {b} {c}");
+        }
     }
 
     #[test]

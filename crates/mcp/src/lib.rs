@@ -43,6 +43,7 @@ mod generation;
 mod inputs;
 mod journal;
 mod lights;
+mod liquid;
 mod locale;
 mod materials;
 mod matter;

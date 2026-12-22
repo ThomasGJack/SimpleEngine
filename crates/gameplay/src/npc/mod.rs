@@ -24,14 +24,16 @@ use bevy_ecs::world::{Mut, World};
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_core::FixedStep;
+use se_core::SimLod;
 use se_ecs::{Name, Transform, Transform3d};
 use se_nav::{NavAgent, NavState, NavWorld};
 use se_script::Player;
-use se_senses::{Mood, Perception, Senses};
+use se_senses::{Landmarks, Mood, Perception, Senses};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::inventory::data;
+use crate::lives::Resident;
 use crate::service::{Args, ServiceDef, opt, req};
 use crate::survival::DayCycle;
 use crate::tx::{GameComponent, Tx, staged};
@@ -264,9 +266,17 @@ pub fn npc_system(world: &mut World) {
         Option<&mut NavAgent>,
         Option<&Perception>,
         Option<&Senses>,
+        Option<&Landmarks>,
+        Option<&Resident>,
     )>();
-    for (id, mut npc, flat, deep, agent, perception, senses) in q.iter_mut(world) {
+    for (id, mut npc, flat, deep, agent, perception, senses, landmarks, resident) in
+        q.iter_mut(world)
+    {
         let mut legs = Legs { flat, deep, agent };
+        if resident.is_some_and(|r| r.dead) {
+            legs.head_to(None, 0.0);
+            continue;
+        }
         stats.npcs += 1;
         let wary = perception.is_some_and(|p| p.mood != Mood::Calm);
         // Niveau de détail : recalculé une fois par seconde, réparti sur les 20 ticks.
@@ -341,6 +351,7 @@ pub fn npc_system(world: &mut World) {
             places: &places,
             perception,
             senses,
+            landmarks,
             hour,
         };
         think(&mut npc, &mut legs, def, &around, since, &mut stats);
@@ -356,10 +367,18 @@ fn equip(world: &mut World) {
     let mut q = world.query_filtered::<Entity, (With<Npc>, With<Transform3d>, Without<NavAgent>)>();
     let bare: Vec<Entity> = q.iter(world).collect();
     for e in bare {
-        world.entity_mut(e).insert(NavAgent {
+        let mut e = world.entity_mut(e);
+        e.insert(NavAgent {
             arrive_radius: 0.6,
             ..NavAgent::default()
         });
+        // Une ville entière : loin des joueurs, on marche à pas plus rares.
+        if e.contains::<Resident>()
+            && !e.contains::<SimLod>()
+            && let Some(id) = e.get::<EntityId>().copied()
+        {
+            e.insert(SimLod::with_phase(id.0));
+        }
     }
 }
 
@@ -381,14 +400,18 @@ struct Around<'a> {
     places: &'a BTreeMap<String, Vec<Spot>>,
     perception: Option<&'a Perception>,
     senses: Option<&'a Senses>,
+    landmarks: Option<&'a Landmarks>,
     hour: f32,
 }
 
 impl Around<'_> {
-    /// Lieu visé par une action : donné par les sens (`@…`), ou le plus proche portant
-    /// l'étiquette.
+    /// Lieu visé par une action : donné par la vie ou les sens (`@…`), ou le plus proche
+    /// portant l'étiquette.
     fn goal(&self, tag: &str, from: Spot) -> Option<Spot> {
         if tag.starts_with('@') {
+            if let Some(p) = self.landmarks.and_then(|l| l.0.get(tag)) {
+                return Some((*p, from.1));
+            }
             let place = self.perception?.place(tag, self.senses)?;
             return Some((place, from.1));
         }
@@ -611,6 +634,11 @@ fn brain_def(tx: &Tx<'_>, brain: &str) -> GameResult<NpcBrainDef> {
         .get(brain)
         .cloned()
         .ok_or_else(|| GameplayError::unknown("cerveau de PNJ", brain, d.npc_brains.keys()))
+}
+
+/// PNJ neuf avec ce cerveau.
+pub(crate) fn brain_npc(tx: &Tx<'_>, id: &str) -> GameResult<Npc> {
+    Ok(new_npc(&brain_def(tx, id)?))
 }
 
 fn s_spawn(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
