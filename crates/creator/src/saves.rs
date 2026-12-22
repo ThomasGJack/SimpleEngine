@@ -80,6 +80,7 @@ impl SaveMeta {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Known {
     revision: u64,
+    /// Vide : effacée sur ce PC, pas encore en ligne.
     hash: String,
 }
 
@@ -134,7 +135,7 @@ pub enum SlotSync {
     Sent,
     /// Reçue sur ce PC.
     Received,
-    /// Supprimée par le joueur sur un autre PC, donc aussi sur celui-ci.
+    /// Effacée par le joueur sur l'un de ses PC, donc partout.
     Deleted,
     /// Le joueur doit choisir ; rien n'a changé d'aucun côté.
     Conflict(Conflict),
@@ -255,25 +256,39 @@ impl SaveStore {
         self.path(slot).is_ok_and(|path| path.exists())
     }
 
-    /// Supprime une partie de ce PC, même illisible, et en ligne si elle y est (`api`).
+    /// Supprime une partie de ce PC, même illisible, et en ligne si elle y est. Sans `api`,
+    /// elle s'efface en ligne à la prochaine synchronisation.
     ///
     /// # Errors
-    /// Emplacement vide, ou serveur injoignable : rien n'est supprimé.
+    /// Emplacement vide, serveur injoignable, ou version plus récente envoyée par un autre PC :
+    /// rien n'est supprimé.
     pub fn delete(&self, slot: &str, api: Option<&CreatorApi>) -> Result<(), CreatorError> {
         if !self.is_taken(slot) {
             // Même message que la lecture, avec la liste des parties.
             self.load(slot)?;
         }
         let mut state = self.state()?;
-        if let (Some(api), true) = (api, state.slots.contains_key(slot)) {
-            account(api, &state)?.json("DELETE", &format!("/sauvegardes/{slot}"), None)?;
-        }
-        let path = self.path(slot)?;
-        std::fs::remove_file(&path).map_err(|e| CreatorError::file(&path, e))?;
-        if state.slots.remove(slot).is_some() {
+        if let Some(known) = state.slots.get_mut(slot) {
+            if let Some(api) = api {
+                let revision = known.revision;
+                if !erase_online(&account(api, &state)?, slot, revision)? {
+                    return Err(CreatorError::Refused {
+                        status: 409,
+                        reason: format!(
+                            "un autre PC a envoyé une version plus récente de « {slot} » : \
+                             synchroniser, puis effacer"
+                        ),
+                    });
+                }
+                state.slots.remove(slot);
+            } else {
+                known.hash.clear();
+            }
+            // Noté avant d'effacer : après une coupure, la partie est au pire renvoyée.
             self.save_state(&state)?;
         }
-        Ok(())
+        let path = self.path(slot)?;
+        std::fs::remove_file(&path).map_err(|e| CreatorError::file(&path, e))
     }
 
     /// Compte en ligne et versions connues. Un fichier occupé est une erreur, pas une absence
@@ -409,6 +424,14 @@ impl SaveStore {
             (None, None) => {
                 state.slots.remove(slot);
                 Ok(SlotSync::Same)
+            }
+            (None, Some(remote))
+                if known.revision == remote.revision
+                    && known.hash.is_empty()
+                    && erase_online(api, slot, known.revision)? =>
+            {
+                state.slots.remove(slot);
+                Ok(SlotSync::Deleted)
             }
             (None, Some(remote)) => self.receive(api, state, slot, remote, None, false),
             (Some(bytes), None) => {
@@ -589,6 +612,17 @@ fn account(api: &CreatorApi, state: &SyncState) -> Result<CreatorApi, CreatorErr
         return Err(CreatorError::NotLinked);
     }
     Ok(api.with_token(&state.account))
+}
+
+/// Efface la version `revision` en ligne. `false` : un autre PC en a envoyé une plus récente,
+/// et elle reste.
+fn erase_online(api: &CreatorApi, slot: &str, revision: u64) -> Result<bool, CreatorError> {
+    let path = format!("/sauvegardes/{slot}?base={revision}");
+    match api.json("DELETE", &path, None) {
+        Ok(_) => Ok(true),
+        Err(CreatorError::Refused { status: 409, .. }) => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 /// Parties d'un compte vues du serveur.
