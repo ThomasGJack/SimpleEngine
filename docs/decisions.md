@@ -714,6 +714,8 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Publication | Téléchargement sur se.simplegames.fr et serveur public, sans Steam (choix du mainteneur) | Une démo du moteur n'a pas besoin d'une page de boutique |
 | Décor | Les réglages `LivingCity` voyagent (message `extension` du serveur, `PROTOCOL_VERSION` 16), le client régénère bâtiments, forêt et avions | Des dizaines de milliers de pièces statiques sans un octet de réplication |
 | Murs | Une fonction pure partagée (`WalkRule`, `Ground::push_out`) rejouée par la prédiction, au lieu de corps `rapier3d` par bâtiment | Pas de correction le long des murs, coût constant grâce à une grille |
+| Traversées | Les piétons passent au rouge des voitures, sur les passages seulement ; une voiture reste à la ligne si la sortie du carrefour est pleine | Sans règle de priorité, piétons et voitures finissaient par s'attendre tous (test `traffic_and_walkers_never_jam`) |
+| Voitures garées | Positions exactes envoyées par message à chaque changement, lues par `WalkRule` des deux côtés | Les instantanés sont arrondis au centimètre : la prédiction serait corrigée à chaque pas contre la carrosserie |
 | Instantané `--restore` | Les entités de la ville sont recréées à chaque démarrage, seul le composant `LivingCity` compte | Une ville corrigée ou agrandie s'applique au redémarrage |
 | Refus de version | « Installe la dernière version. » au lieu de « Mets à jour via Steam. » | Les jeux du moteur ne sont pas tous sur Steam |
 

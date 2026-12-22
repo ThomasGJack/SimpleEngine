@@ -1,7 +1,7 @@
 //! Sol et murs de la ville, partagés par le serveur et la prédiction des clients.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use glam::{Vec2, Vec3};
 use se_nav::{Footprint, ObstacleShape};
@@ -20,6 +20,9 @@ pub const PLAYER_RADIUS: f32 = 0.35;
 /// Distance (m) au-delà du bord de la ville où les joueurs sont arrêtés (avant la forêt).
 const EDGE: f32 = 30.0;
 
+/// Demi-tailles (largeur, longueur) de la carrosserie d'une voiture (m).
+const CAR_BODY: Vec2 = Vec2::new(0.95, 2.2);
+
 type Grid = HashMap<(i32, i32), Vec<u32>>;
 
 /// Sol de la ville : chaussée à 0, trottoirs à [`SIDEWALK_HEIGHT`], murs des bâtiments,
@@ -33,6 +36,8 @@ pub struct CityGround {
     /// Hauteur de chaque bâtiment ; les `heights.len()` premiers murs sont des bâtiments.
     heights: Vec<f32>,
     limits: Rect,
+    /// Voitures garées et vides (centre, avant), que les joueurs à pied ne traversent pas.
+    cars: Arc<RwLock<Vec<[f32; 4]>>>,
 }
 
 fn key(p: Vec2) -> (i32, i32) {
@@ -111,6 +116,7 @@ impl CityGround {
             wall_grid,
             heights,
             limits: Rect::new(b.min - Vec2::splat(EDGE), b.max + Vec2::splat(EDGE)),
+            cars: Arc::default(),
         }
     }
 
@@ -156,6 +162,41 @@ impl CityGround {
         })
     }
 
+    /// Voitures garées et vides du moment : `[x, z, avant x, avant z]`. Le serveur les
+    /// envoie à chaque changement ([`crate::PARKED_MESSAGE_KIND`]).
+    pub fn set_parked_cars(&self, cars: Vec<[f32; 4]>) {
+        *self.cars.write().unwrap_or_else(PoisonError::into_inner) = cars;
+    }
+
+    /// Voitures données à [`Self::set_parked_cars`].
+    #[must_use]
+    pub fn parked_cars(&self) -> Vec<[f32; 4]> {
+        self.cars
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Repousse un joueur à pied hors des voitures garées.
+    fn push_out_of_cars(&self, mut p: Vec2, radius: f32) -> Vec2 {
+        let cars = self.cars.read().unwrap_or_else(PoisonError::into_inner);
+        for [x, z, fx, fz] in cars.iter().copied() {
+            let (center, forward) = (Vec2::new(x, z), Vec2::new(fx, fz));
+            let d = p - center;
+            if d.length_squared() > (CAR_BODY.length() + radius).powi(2) {
+                continue;
+            }
+            let side = Vec2::new(-forward.y, forward.x);
+            let body = Footprint::rect(Vec2::ZERO, CAR_BODY);
+            let local = Vec2::new(d.dot(side), d.dot(forward));
+            let out = push_out_of(&body, local, radius);
+            if out != local {
+                p = center + side * out.x + forward * out.y;
+            }
+        }
+        p
+    }
+
     /// Règle de marche des joueurs, dans le plan réseau `(x, −z)`. Dans un passage plus
     /// étroit que le joueur, il n'avance pas.
     #[must_use]
@@ -163,6 +204,8 @@ impl CityGround {
         let ground = Arc::clone(self);
         Arc::new(move |from, to| {
             let p = ground.push_out(Vec2::new(to.x, -to.y), PLAYER_RADIUS);
+            // Entre une voiture et un mur, le mur a le dernier mot.
+            let p = ground.push_out(ground.push_out_of_cars(p, PLAYER_RADIUS), PLAYER_RADIUS);
             let stuck = ground.blocked(p, PLAYER_RADIUS)
                 && !ground.blocked(Vec2::new(from.x, -from.y), PLAYER_RADIUS);
             if stuck { from } else { Vec2::new(p.x, -p.y) }
@@ -281,6 +324,38 @@ mod tests {
                     let inside = footprints.iter().any(|b| b.contains(at, 0.24));
                     assert!(!inside, "dans un mur : {at}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_player_does_not_enter_a_parked_car() {
+        let (plan, ground) = setup();
+        let rule = ground.walk_rule();
+        let spot = plan.parked[0];
+        let (sin, cos) = spot.yaw.sin_cos();
+        let forward = Vec2::new(-sin, -cos);
+        ground.set_parked_cars(vec![[
+            spot.position.x,
+            spot.position.y,
+            forward.x,
+            forward.y,
+        ]]);
+        for k in 0..16 {
+            let dir = Vec2::from_angle(k as f32 * 0.4);
+            let mut p = spot.position - dir * 4.0;
+            for _ in 0..60 {
+                let to = rule(
+                    Vec2::new(p.x, -p.y),
+                    Vec2::new(p.x + dir.x * 0.2, -p.y - dir.y * 0.2),
+                );
+                p = Vec2::new(to.x, -to.y);
+                let d = p - spot.position;
+                assert!(
+                    d.dot(forward).abs() > CAR_BODY.y + 0.2
+                        || d.perp_dot(forward).abs() > CAR_BODY.x + 0.2,
+                    "dans la voiture : {d}"
+                );
             }
         }
     }

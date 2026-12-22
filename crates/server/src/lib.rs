@@ -433,7 +433,7 @@ impl GameServer {
                     .send_environment(*client_id, &mut self.engine.world);
             }
         }
-        if let Some(city) = &self.city {
+        if let Some(city) = &mut self.city {
             city.on_events(&mut self.net, &mut self.engine.world, &events);
             city.pump(&mut self.net, &mut self.engine);
         }
