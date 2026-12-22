@@ -204,24 +204,36 @@ fn hundred_vehicles_smooth_at_150_ms() {
             "vehicle_spawn",
             json!({"kind": "horse", "position": [bx, 0.0, bz - 12.0], "name": "cheval de Bob"}),
         );
-        // 98 véhicules conduits par des bots.
+        // 98 véhicules conduits par des bots. Depuis la phase 118, les véhicules se percutent :
+        // ceux qui roulent forment une couronne autour des joueurs, pour mesurer ici la
+        // fluidité du réseau seule. Les chocs : `voitures_realistes.rs`.
         let mut spawned = 2;
         let fleet: [(&str, usize, [f64; 2], [f64; 2]); 5] = [
-            ("car", 36, [0.0, 0.0], [60.0, 60.0]),
-            ("moto", 16, [0.0, 0.0], [60.0, 60.0]),
+            ("car", 36, [0.0, 0.0], [12.0, 12.0]),
+            ("moto", 16, [0.0, 0.0], [12.0, 12.0]),
             ("boat", 14, [-105.0, 0.0], [35.0, 35.0]),
             ("plane", 12, [40.0, 0.0], [80.0, 80.0]),
-            ("horse", 20, [20.0, 20.0], [40.0, 40.0]),
+            ("horse", 20, [0.0, 0.0], [12.0, 12.0]),
         ];
         let mut seed = 0u32;
+        let mut ring = 0u32;
         for (kind, count, centre, area) in fleet {
             for _ in 0..count {
                 seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
                 let fx = f64::from(seed >> 16) / 65_536.0 - 0.5;
                 seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
                 let fz = f64::from(seed >> 16) / 65_536.0 - 0.5;
-                let x = centre[0] + fx * area[0] * 1.6;
-                let z = centre[1] + fz * area[1] * 1.6;
+                let (x, z) = if matches!(kind, "boat" | "plane") {
+                    (
+                        centre[0] + fx * area[0] * 1.6,
+                        centre[1] + fz * area[1] * 1.6,
+                    )
+                } else {
+                    let angle = f64::from(ring) * std::f64::consts::TAU / 72.0;
+                    ring += 1;
+                    let radius = 58.0 + fx * 10.0;
+                    (angle.cos() * radius, angle.sin() * radius)
+                };
                 let out = ai.call(
                     "vehicle_spawn",
                     json!({"kind": kind, "position": [x, 120.0, z], "yaw": fx * 360.0,
@@ -295,11 +307,12 @@ fn hundred_vehicles_smooth_at_150_ms() {
                     if t < 0.3 {
                         MoveInput::default()
                     } else {
-                        // Le conducteur reste au milieu de la flotte : il vise un point qui
-                        // tourne autour de l'origine (rayon 40 m), à vitesse modérée.
+                        // Chaque conducteur reste au milieu de la flotte, sur son propre
+                        // cercle (rayon 12 m), à vitesse modérée.
                         let state = vehicles[i].predicted_state().unwrap_or_default();
                         let angle = t * 0.15 + i as f32 * 3.0;
-                        let goal = Vec2::new(angle.cos(), angle.sin()) * 40.0;
+                        let goal = Vec2::new(angle.cos(), angle.sin()) * 12.0
+                            + Vec2::new(0.0, if i == 0 { 22.0 } else { -22.0 });
                         let here = Vec2::new(state.position.x, state.position.z);
                         let to = goal - here;
                         let desired = (-to.x).atan2(-to.y);

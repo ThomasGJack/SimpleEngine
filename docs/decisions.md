@@ -1102,7 +1102,7 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 |---|---|---|
 | Modèle | Fonction pure `se_vehicle::real::step`, la même au serveur, dans la prédiction du conducteur et au banc ; chaque tick de 50 ms est découpé en petits pas | Même résultat partout, au bit près, et une seule physique à vérifier |
 | Réglages | Une liste plate de nombres nommés (`RealCarParams`), avec neuf modèles prêts | Une IA ou un débutant change « pression des pneus » sans connaître la structure |
-| Arcade ou réaliste | `arcade` de 0 à 1 mélange les deux modèles ; les anciens véhicules gardent leur physique | Tout cran intermédiaire existe, et aucun jeu déjà fait ne change |
+| Arcade ou réaliste | `arcade` de 0 à 1 mélange les deux modèles ; les anciens véhicules gardent leur conduite, mais se percutent aussi au lieu de se traverser | Tout cran intermédiaire existe, et un jeu déjà fait se conduit pareil |
 | Références | Arrêt : v² / 2µg, plus la montée en pression des freins. Virage : µg corrigé du transfert de charge et de l'appui | Lois vérifiables sans données propriétaires ; écart admis de 10 % |
 | Températures | Calculées dans le véhicule (disque, gomme, air) | La phase 154 apportera la chaleur commune ; elle pourra lire et remplacer ces valeurs |
 | Sol | Matière lue sur l'objet touché (couche de terrain, matériau réel), pluie et neige lues dans la météo de la scène, avec effet immédiat | La route mouille dès qu'il pleut ; l'accumulation progressive viendra avec la météo par région |
