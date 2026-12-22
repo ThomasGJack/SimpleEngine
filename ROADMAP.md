@@ -217,6 +217,8 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3 (après les phases 153 et 160)
 - **Livrables :** eau qui coule, remplit, déborde et inonde, calculée sur une grille de hauteur d'eau pour les grandes étendues et par particules pour les petits volumes (seau, tuyau percé, éclaboussures) ; barrages, vannes, pompes, pluie qui ruisselle, évaporation ; vagues qui se brisent sur le rivage, sillage des bateaux, courants qui emportent objets et joueurs ; érosion et dépôt du terrain (phases 26 et 83) ; autres liquides selon leur viscosité (lave, boue, pétrole) ; quantité d'eau décidée au serveur, détails calculés chez le client ; calcul arrêté là où l'eau est immobile.
 - **Validé si :** aucune perte d'eau (moins de 0,1 % sur une heure) ; dans 1 m d'eau, une onde avance à environ 3,1 m/s, à 5 % près ; un barrage rompu inonde une ville de 1 km en suivant les rues, de la même façon chez tous les clients ; 60 FPS en « moyen » et moins de 5 ms par tick sur le PC fixe.
+- **État :** code terminé le 2026-12-22 et rejoué par MCP. Aucune goutte perdue (calcul en nombres entiers), onde de 1 m d'eau à la bonne vitesse, barrage rompu dans une ville de 1 km avec 6 clients à 16 Ko/s chacun. Reste à mesurer sur le PC fixe : images par seconde en « moyen » et temps par tick.
+- **Reste pour d'autres phases :** un mur cassable cède encore selon les chocs, pas selon la poussée de l'eau retenue (160) ; végétation, navigation et véhicules lisent le terrain d'origine là où l'eau l'a creusé ; gerbe d'un objet dans un lac `Water` ou une cuve.
 
 ## Bloc AC — Rendu et lumière
 

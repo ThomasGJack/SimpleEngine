@@ -537,7 +537,12 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["set_wind", "wind_source", "wind_state"]),
     },
     EditorAction {
-        label: "Érosion et Remettre comme au départ",
+        label: "Érosion",
+        place: "Inspecteur (Liquide réel)",
+        mcp: tools(&["liquid_flow"]),
+    },
+    EditorAction {
+        label: "Remettre comme au départ",
         place: "Inspecteur (Liquide réel)",
         mcp: tools(&["liquid_flow"]),
     },

@@ -7,9 +7,13 @@
 //! contacts, joints et sommeil restent à `rapier3d`. L'état vit dans l'ECS ([`se_ecs::Water`],
 //! [`se_ecs::LiquidTank`], [`se_ecs::WetFilm`]) ; [`LiquidReport`] ne sert qu'à l'observer.
 //!
-//! Limites : la surface est plane (les vagues affichées ne portent pas les objets, phase 161),
-//! les liquides d'une cuve se superposent sans se mélanger, et la tension de surface ne retient
-//! pas les gouttes à la sortie d'un tube.
+//! Phase 161 : l'eau qui coule ([`flow`]) est une hauteur de liquide par case, en nombres entiers,
+//! donc sans perte et identique sur toutes les machines ; les petits volumes sont des gouttes
+//! ([`LiquidDrops`]). Le serveur calcule et envoie ce qui change ([`stream`]).
+//!
+//! Limites : une hauteur par case, donc pas d'eau sur deux étages au même endroit ni de vague qui
+//! s'enroule ; un seul liquide par étendue ; les liquides d'une cuve se superposent sans se
+//! mélanger ; la tension de surface ne retient pas les gouttes à la sortie d'un tube.
 
 mod authoring;
 mod body;
