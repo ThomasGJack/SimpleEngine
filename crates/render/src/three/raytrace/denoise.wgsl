@@ -16,8 +16,7 @@ struct Params {
     // Position (xyz) à l'image précédente ; w : 1 = perspective.
     prev_camera: vec4<f32>,
     // Taille des textures RT (l, h), facteur vers le G-buffer (1 ou 2), drapeaux (1 = reset, 2 = image
-    // unique : taches isolées des reflets retirées, 4 = lumière des rebonds,
-    // 8 = dernière étape : les rebonds deviennent une proportion de ceux des sondes).
+    // unique : taches isolées des reflets retirées, 4 = lumière des rebonds).
     size: vec4<u32>,
     // x : pas du filtre (px), y : images max accumulées (reflets), z : idem (AO),
     // w : 1 = image path tracée (pas de canal AO, pas de garde de rugosité).
@@ -41,21 +40,6 @@ struct Params {
 @group(0) @binding(12) var bounce_in: texture_2d<f32>;
 @group(0) @binding(13) var bounce_hist: texture_2d<f32>;
 @group(0) @binding(14) var bounce_out: texture_storage_2d<rgba16float, write>;
-@group(0) @binding(15) var probes_tex: texture_2d<f32>;
-
-//#bounce_max
-
-// Range la lumière des rebonds ; à la dernière étape, en proportion de celle des sondes, que le
-// shader de la surface a mise dans l'image. Avant, elle se lisse mieux seule : elle ne porte pas
-// les à-coups des sondes.
-fn store_bounce(p: vec2<i32>, light: vec4<f32>) {
-    var out = light;
-    if (params.size.w & 8u) != 0u && light.a > 0.0 {
-        let probes = max(textureLoad(probes_tex, p, 0).rgb, vec3<f32>(1e-5));
-        out = vec4<f32>(min(light.rgb / probes, vec3<f32>(BOUNCE_MAX)), 1.0);
-    }
-    textureStore(bounce_out, p, out);
-}
 
 fn source_pixel(p: vec2<i32>) -> vec2<i32> {
     return min(p * i32(params.size.z), vec2<i32>(params.full.xy) - vec2<i32>(1));
@@ -66,6 +50,15 @@ fn world_at(src: vec2<i32>, depth: f32) -> vec3<f32> {
     let ndc = vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
     let w = params.inv_view_proj * ndc;
     return w.xyz / w.w;
+}
+
+// Part de la lumière des rebonds du pixel `q` qui vaut pour la surface `n` passant par `world` :
+// seuls comptent l'écart à son plan et la distance. La profondeur, elle, sépare les pixels d'un
+// plafond ou d'un sol vu en biais, qui se couvrait de traînées.
+fn same_plane(world: vec3<f32>, n: vec3<f32>, z: f32, q: vec2<i32>) -> f32 {
+    let src = source_pixel(q);
+    let away = world_at(src, textureLoad(depth_tex, src, 0).r) - world;
+    return exp(-abs(dot(away, n)) / (0.004 * z + 0.01) - length(away) / (0.12 * z + 0.05));
 }
 
 // Profondeur de vue (distance le long de l'axe de la caméra) d'un pixel RT ; < 0 = ciel.
@@ -101,6 +94,9 @@ fn without_specks(p: vec2<i32>, refl: vec4<f32>, roughness: f32) -> vec4<f32> {
     let own = luminance(refl.rgb);
     return vec4<f32>(refl.rgb * min(1.0, top.y / max(own, 1e-6)), refl.a);
 }
+
+// Pas de la passe réservée aux pixels tout juste découverts.
+const WIDEST_STEP: u32 = 16u;
 
 //#smooth
 // Rugosité au-delà de laquelle un reflet suit la surface.
@@ -367,7 +363,7 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
         textureStore(refl_out, p, refl);
         textureStore(ao_out, p, vec4<f32>(ao, 0.0, 0.0));
         textureStore(meta_out, p, vec4<f32>(-1.0, 0.0, 0.0, 0.0));
-        store_bounce(p, bounce);
+        textureStore(bounce_out, p, bounce);
         return;
     }
     let world = world_at(src, d);
@@ -422,7 +418,7 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(refl_out, p, out_refl);
     textureStore(ao_out, p, vec4<f32>(out_ao, 0.0, 0.0));
     textureStore(meta_out, p, vec4<f32>(z, min(count, 255.0), fold(n)));
-    store_bounce(p, bounce);
+    textureStore(bounce_out, p, bounce);
 }
 
 @compute @workgroup_size(8, 8)
@@ -439,17 +435,31 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     if z < 0.0 || left_out(source_pixel(p)) {
         textureStore(refl_out, p, center_refl);
         textureStore(ao_out, p, vec4<f32>(center_ao, 0.0, 0.0));
-        store_bounce(p, center_bounce);
+        textureStore(bounce_out, p, center_bounce);
         return;
+    }
+    // Dernière passe, très large : elle ne sert qu'aux rebonds des pixels tout juste découverts (bord
+    // de l'image, objet qui s'écarte), qui n'ont encore que quelques rayons.
+    var fresh = 1.0;
+    let widest = u32(params.tune.x) >= WIDEST_STEP;
+    if widest {
+        fresh = 1.0 - smoothstep(4.0, 16.0, textureLoad(meta_hist, p, 0).y);
+        if fresh <= 0.0 {
+            textureStore(refl_out, p, center_refl);
+            textureStore(ao_out, p, vec4<f32>(center_ao, 0.0, 0.0));
+            textureStore(bounce_out, p, center_bounce);
+            return;
+        }
     }
     let nr = textureLoad(normal_tex, source_pixel(p), 0);
     let n = normalize(nr.xyz);
+    let world = world_at(source_pixel(p), textureLoad(depth_tex, source_pixel(p), 0).r);
     let path = params.tune.w > 0.5;
     let step = i32(params.tune.x);
     // Un reflet se lisse sur la tache que la rugosité étale à l'écran, d'autant plus petite que le
     // point reflété est près de la surface ; un miroir reste net.
     let alpha = nr.w * nr.w;
-    let away = distance(world_at(source_pixel(p), textureLoad(depth_tex, source_pixel(p), 0).r), params.camera.xyz);
+    let away = distance(world, params.camera.xyz);
     let lobe = alpha * center_ao.g / max(center_ao.g + away, 1e-3) / params.camera.w;
     let refl_spread = select(clamp(0.5 * lobe / params.tune.x, 0.0, 1.0), 1.0, path);
     // Surface courbe : un voisin tourné de plus que cette tache voit autre chose.
@@ -482,13 +492,13 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
             sum_ao += textureLoad(ao_in, q, 0).rg * select(w, k, center);
             w_ao += select(w, k, center);
             if with_bounce() {
-                sum_bounce += textureLoad(bounce_in, q, 0) * select(w, k, center);
+                sum_bounce += textureLoad(bounce_in, q, 0) * k * wn * same_plane(world, n, z, q);
             }
         }
     }
-    textureStore(refl_out, p, sum_refl / max(w_refl, 1e-5));
-    textureStore(ao_out, p, vec4<f32>(sum_ao / max(w_ao, 1e-5), 0.0, 0.0));
+    textureStore(refl_out, p, select(sum_refl / max(w_refl, 1e-5), center_refl, widest));
+    textureStore(ao_out, p, vec4<f32>(select(sum_ao / max(w_ao, 1e-5), center_ao, widest), 0.0, 0.0));
     // Un voisin sans rebond connu n'a rien à dire (couleur et poids nuls).
     let known = select(0.0, 1.0, center_bounce.a > 0.0);
-    store_bounce(p, known * sum_bounce / max(sum_bounce.a, 1e-5));
+    textureStore(bounce_out, p, mix(center_bounce, known * sum_bounce / max(sum_bounce.a, 1e-5), fresh));
 }

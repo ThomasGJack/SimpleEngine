@@ -233,6 +233,18 @@ fn gathered(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     return params.ambient.rgb * (0.75 + 0.25 * n.y);
 }
 
+// Comme `gathered`, sans fuite à travers les murs mais plus grossier : bon pour un rebond, qui fait
+// la moyenne de toute la pièce, pas pour un reflet où l'on verrait les cases du cache.
+fn gathered_coarse(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    if (lueur.frame.y & 1u) != 0u {
+        let e = lueur_known(p, n, n);
+        if e.a > 0.0 {
+            return e.rgb * lueur.settings.w / PI;
+        }
+    }
+    return params.ambient.rgb * (0.75 + 0.25 * n.y);
+}
+
 // Éclairement de la lampe `i` au point `p`, sans ombre.
 fn lamp_light(i: u32, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let lamp = lamps[2u * i];
@@ -279,8 +291,8 @@ fn lamps_received(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     return kept_light * (total / kept_weight) * (f32(count) / f32(tries)) * light_through(p, d / dist, dist);
 }
 
-// Lumière émise et diffusée par une surface touchée.
-fn matte(p: vec3<f32>, n: vec3<f32>, m: HitMaterial) -> vec3<f32> {
+// Lumière émise et diffusée par une surface touchée ; `around` : lumière indirecte qu'elle reçoit.
+fn matte(p: vec3<f32>, n: vec3<f32>, m: HitMaterial, around: vec3<f32>) -> vec3<f32> {
     let origin = p + n * 0.01;
     var e = lamps_received(origin, n) / PI;
     if params.sun_dir.w > 0.5 {
@@ -290,7 +302,7 @@ fn matte(p: vec3<f32>, n: vec3<f32>, m: HitMaterial) -> vec3<f32> {
             e += params.sun_color.rgb * (n_dot_l / PI * light_past(origin, to_light, 2000.0));
         }
     }
-    let light = e + gathered(origin, n);
+    let light = e + around;
     // Reflet d'une surface vue dans un reflet : lumière moyenne autour d'elle.
     let f0 = mix(vec3<f32>(0.04), m.color, m.metallic);
     return abs(m.emission) + light * (m.color * (1.0 - m.metallic) + f0 * m.roughness);
@@ -298,7 +310,7 @@ fn matte(p: vec3<f32>, n: vec3<f32>, m: HitMaterial) -> vec3<f32> {
 
 // Lumière d'une surface touchée vers `-dir`. Un métal montre ce qu'il reflète : un rayon de plus.
 fn shade(p: vec3<f32>, dir: vec3<f32>, hit: Hit) -> vec3<f32> {
-    var c = matte(p, hit.normal, hit.material);
+    var c = matte(p, hit.normal, hit.material, gathered(p + hit.normal * 0.01, hit.normal));
     let f0 = mix(vec3<f32>(0.04), hit.material.color, hit.material.metallic);
     if max(f0.r, max(f0.g, f0.b)) > 0.2 {
         let next_dir = glossy_dir(-dir, hit.normal, hit.material.roughness);
@@ -308,8 +320,9 @@ fn shade(p: vec3<f32>, dir: vec3<f32>, hit: Hit) -> vec3<f32> {
         if next.found {
             let q = origin + next_dir * next.t;
             // Second métal : la lumière autour de lui, le chemin s'arrête là.
-            seen = matte(q, next.normal, next.material)
-                + gathered(q + next.normal * 0.01, next.normal) * next.material.color
+            let around = gathered(q + next.normal * 0.01, next.normal);
+            seen = matte(q, next.normal, next.material, around)
+                + around * next.material.color
                     * (next.material.metallic * (1.0 - next.material.roughness));
         }
         c += f0 * seen;
@@ -350,7 +363,8 @@ fn bounced(p: vec3<f32>, origin: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rays: u3
         // Émission négative : surface d'une lampe, dont la lumière est déjà calculée à part.
         let e = hit.material.emission;
         if min(e.r, min(e.g, e.b)) >= 0.0 {
-            sum += matte(origin + d * hit.t, hit.normal, hit.material);
+            let q = origin + d * hit.t;
+            sum += matte(q, hit.normal, hit.material, gathered_coarse(q + hit.normal * 0.01, hit.normal));
         }
     }
     // Même lecture que le shader de la surface (`indirect_light`), qui a mis cette lumière dans
@@ -382,6 +396,7 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
         textureStore(refl_out, vec2<i32>(id.xy), vec4<f32>(0.0));
         textureStore(ao_out, vec2<i32>(id.xy), vec4<f32>(1.0));
         textureStore(bounce_out, vec2<i32>(id.xy), vec4<f32>(0.0));
+        textureStore(probes_out, vec2<i32>(id.xy), vec4<f32>(0.0));
         return;
     }
     init_seed(id.xy, 17u);
@@ -404,6 +419,7 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
     // sondes ; l'herbe et les décors en masse gardent l'occlusion.
     let known = (lueur.frame.y & 1u) != 0u && textureLoad(specular_tex, vec2<i32>(src), 0).a > 0.0;
     var bounce = vec4<f32>(0.0);
+    var probes = vec4<f32>(0.0);
     if (params.opts.w & 32u) != 0u && known {
         seed = (id.x * 1973u + id.y * 9277u) | 1u;
         rand();
@@ -412,7 +428,7 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
         let b = bounced(p, origin, n, v, count, offset);
         ao.x = b.open;
         bounce = vec4<f32>(b.light, 1.0);
-        textureStore(probes_out, vec2<i32>(id.xy), vec4<f32>(b.probes, 1.0));
+        probes = vec4<f32>(b.probes, 1.0);
     } else if (params.opts.w & 2u) != 0u {
         // Occlusion ambiante : rayons cosinus courts, arrêt au premier obstacle.
         var open = 0.0;
@@ -461,6 +477,7 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     textureStore(ao_out, vec2<i32>(id.xy), vec4<f32>(ao, 0.0, 0.0));
     textureStore(bounce_out, vec2<i32>(id.xy), bounce);
+    textureStore(probes_out, vec2<i32>(id.xy), probes);
 }
 
 // Vitre la plus proche : profondeur, puis normale tournée vers la caméra et rugosité.

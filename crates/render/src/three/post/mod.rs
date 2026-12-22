@@ -20,7 +20,7 @@ pub use settings::{
 use glam::{DMat4, DVec3, Mat4, Vec3, Vec4};
 
 use super::profile::GpuTimer;
-use super::raytrace::smooth_source;
+use super::raytrace::{bounce_max_source, smooth_source};
 use super::renderer::{MotionHistory, VELOCITY_FORMAT};
 use crate::{GpuContext, ImageData, RenderError};
 
@@ -567,7 +567,7 @@ impl PostProcessor {
             },
             tex_entry(3, false),
         ];
-        entries.extend((4..=12).map(|b| tex_entry(b, true)));
+        entries.extend((4..=13).map(|b| tex_entry(b, true)));
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.post_layout"),
             entries: &entries,
@@ -586,7 +586,9 @@ impl PostProcessor {
         let ssao = module("se_render.ssao", include_str!("ssao.wgsl"));
         let lighting = module(
             "se_render.lighting",
-            &include_str!("lighting.wgsl").replacen("//#smooth", &smooth_source(), 1),
+            &include_str!("lighting.wgsl")
+                .replacen("//#smooth", &smooth_source(), 1)
+                .replacen("//#bounce_max", &bounce_max_source(), 1),
         );
         let taa = module("se_render.taa", include_str!("taa.wgsl"));
         let dof = module("se_render.dof", include_str!("dof.wgsl"));
@@ -942,7 +944,14 @@ impl PostProcessor {
                     self.rt
                         .as_ref()
                         .and_then(|rt| rt.bounce.as_ref())
-                        .unwrap_or(&self.dummy),
+                        .map_or(&self.dummy, |b| &b[0]),
+                ),
+                tex(
+                    13,
+                    self.rt
+                        .as_ref()
+                        .and_then(|rt| rt.bounce.as_ref())
+                        .map_or(&self.dummy, |b| &b[1]),
                 ),
             ],
         })

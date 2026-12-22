@@ -49,6 +49,7 @@ fn rt_fetch(tex: texture_2d<f32>, uv: vec2<f32>, z: f32, n: vec3<f32>, traced: b
 }
 
 //#smooth
+//#bounce_max
 
 // Reflet ray tracé du pixel.
 fn rt_reflection(pixel: vec2<i32>, uv: vec2<f32>, z: f32, n: vec3<f32>, roughness: f32) -> vec3<f32> {
@@ -265,7 +266,12 @@ fn fs_lighting(in: FsIn) -> @location(0) vec4<f32> {
         var kept = vec3<f32>(ao);
         if rt_flag(16u) {
             let bounce = rt_fetch(bounce_tex, in.uv, z, n_world, true);
-            kept = select(kept, bounce.rgb, bounce.a > 0.5);
+            if bounce.a > 0.5 {
+                // Les deux remontent de la mi-résolution avec les mêmes poids : dans un coin, où
+                // la lumière des sondes change vite, le rapport de leurs moyennes reste juste.
+                let probes = rt_fetch(probes_tex, in.uv, z, n_world, true);
+                kept = min(bounce.rgb / max(probes.rgb, vec3<f32>(1e-5)), vec3<f32>(BOUNCE_MAX));
+            }
         }
         color += indirect.rgb * (kept - 1.0) - specular * indirect.a * (1.0 - open);
     }
