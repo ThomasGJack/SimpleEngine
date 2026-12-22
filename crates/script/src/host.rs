@@ -247,6 +247,42 @@ pub struct ScriptHost {
     native: bool,
 }
 
+/// « attempt to call a nil value » ne dit pas quel nom : il est cherché sur la ligne en cause.
+fn name_the_culprit(world: &World, source: &str, message: String) -> String {
+    if !message.contains("attempt to call a nil") && !message.contains("attempt to index nil") {
+        return message;
+    }
+    let line = message
+        .split_once(".luau:")
+        .and_then(|(_, rest)| rest.split_once(':'))
+        .and_then(|(line, _)| line.trim().parse::<u32>().ok());
+    crate::names::KnownNames::of(world)
+        .unknown_in(source)
+        .into_iter()
+        .find(|u| Some(u.line) == line)
+        .map_or(message.clone(), |u| format!("{message} ({})", u.message))
+}
+
+/// Une ligne écrite hors de toute fonction s'exécute au chargement, sans le reste de l'API.
+fn loading_error(e: &mlua::Error) -> ScriptError {
+    const GONE: &str = "a destructed callback or destructed userdata method was called";
+    let message = crate::log::clean_lua_error(e);
+    if message.contains(GONE) {
+        ScriptError::Lua(message.replace(
+            GONE,
+            "cette ligne s'exécute au chargement du script, avant le jeu : la mettre dans \
+             « function on_start(self) … end »",
+        ))
+    } else if message.contains("attempt to index nil with") {
+        ScriptError::Lua(format!(
+            "{message}. Si c'est un module du moteur, cette ligne s'exécute trop tôt : la mettre \
+             dans « function on_start(self) … end »"
+        ))
+    } else {
+        ScriptError::Lua(message)
+    }
+}
+
 fn readonly_hint(message: String) -> String {
     if message.contains("readonly") {
         format!(
@@ -258,7 +294,55 @@ fn readonly_hint(message: String) -> String {
     }
 }
 
+/// Appels « module.fonction( » d'une ligne de script.
+fn module_calls(line: &str) -> Vec<(&str, &str)> {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    line.split('(')
+        .filter_map(|before| {
+            let before = before.trim_end();
+            let start = before.rfind(|c| !word(c) && c != '.').map_or(0, |i| {
+                i + before[i..].chars().next().map_or(1, char::len_utf8)
+            });
+            before[start..].split_once('.')
+        })
+        .filter(|(module, name)| !module.is_empty() && !name.is_empty() && !name.contains('.'))
+        .collect()
+}
+
 impl ScriptHost {
+    /// Nomme la fonction qui manque quand un script appelle « entity.destroy » au lieu de
+    /// « entity.delete », avec celles qui existent : Luau dit seulement « a nil value ».
+    fn missing_function(&self, message: String) -> String {
+        if !message.contains("attempt to call a nil value") {
+            return message;
+        }
+        let (file, line, _) = crate::log::split_location(&message, "");
+        let source = std::fs::read_to_string(self.root.join(&file)).unwrap_or_default();
+        let text = line
+            .and_then(|n| source.lines().nth((n as usize).saturating_sub(1)))
+            .unwrap_or_default();
+        for (module, name) in module_calls(text) {
+            let Ok(table) = self.api.get::<mlua::Table>(module) else {
+                continue;
+            };
+            if !matches!(table.raw_get(name), Ok(mlua::Value::Nil)) {
+                continue;
+            }
+            let mut names: Vec<String> = table
+                .pairs::<String, mlua::Value>()
+                .flatten()
+                .filter(|(_, v)| v.is_function())
+                .map(|(k, _)| k)
+                .collect();
+            names.sort();
+            return format!(
+                "{message} : « {module}.{name} » n'existe pas ; fonctions de {module} : {}",
+                names.join(", ")
+            );
+        }
+        message
+    }
+
     /// Registre de composants des scripts.
     #[must_use]
     pub fn registry(&self) -> &ComponentRegistry {
@@ -299,6 +383,7 @@ impl ScriptHost {
         ))?;
         lua.globals().raw_remove("coroutine")?;
         lua.globals().raw_remove("debug")?;
+        crate::print::install(&lua)?;
         lua.sandbox(true)?;
         // Un script (ou un mod) qui alloue sans fin reçoit une erreur « not enough memory »
         // au lieu d'épuiser la RAM du serveur.
@@ -793,7 +878,8 @@ impl ScriptHost {
             .and_then(|f| f.call::<mlua::Value>(()).map(|out| (f, out)));
         self.apply_native(self.native);
         self.disarm();
-        let (main, returned) = result?;
+        crate::print::collect(&self.lua, &mut self.logs);
+        let (main, returned) = result.map_err(|e| loading_error(&e))?;
         let on_tick: Option<Function> = env.raw_get("on_tick")?;
         let on_start: Option<Function> = env.raw_get("on_start")?;
         let mut handlers = BTreeMap::new();
@@ -1037,6 +1123,14 @@ impl ScriptHost {
         }
         self.queue_entity_starts(world, &targets, &mut calls);
         self.queue_signals(world, &targets, &mut calls);
+        // Menu de pause : les boutons répondent encore, le temps du jeu est arrêté.
+        if se_core::GamePaused::is_on(world) {
+            return if calls.is_empty() {
+                0
+            } else {
+                self.execute(world, dt, calls)
+            };
+        }
         self.queue_timers(world, dt, &mut calls);
         for name in &self.globals {
             if let Some(f) = self.scripts.get(name).and_then(|l| l.on_tick.clone()) {
@@ -1550,16 +1644,18 @@ impl ScriptHost {
                 errors.push(("<moteur>".to_owned(), clean_lua_error(&e)));
             }
         }
+        crate::print::collect(&self.lua, &mut logs);
         self.failed_starts.extend(failed_starts);
         for (path, message) in errors {
-            let message = readonly_hint(message);
+            let message = self.missing_function(readonly_hint(message));
             self.tick_errors.push((path.clone(), message.clone()));
             let entry = self.scripts.get_mut(&path);
             let repeated = entry
                 .as_ref()
                 .is_some_and(|l| l.last_error.as_deref() == Some(message.as_str()));
             if !repeated {
-                logs.push_lua_error(&path, &message);
+                let source = entry.as_ref().map_or("", |l| l.source.as_str());
+                logs.push_lua_error(&path, &name_the_culprit(world, source, message.clone()));
             }
             if let Some(l) = entry {
                 l.last_error = Some(message);

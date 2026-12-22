@@ -468,7 +468,8 @@ impl GameData {
             path: rel.to_owned(),
             message: format!("lecture impossible ({e}) dans « {} »", self.root.display()),
         })?;
-        let file: DataFile = serde_json::from_str(&text).map_err(|e| GameplayError::Data {
+        let text = text.trim_start_matches('\u{feff}');
+        let file: DataFile = serde_json::from_str(text).map_err(|e| GameplayError::Data {
             path: rel.to_owned(),
             message: format!(
                 "JSON invalide : {e} (sections connues : version, items, recipes, shops, quests, dialogues, skills, jobs, consumables, nodes, crops, creatures, activities, interactions, moodlets, classes, monsters, dungeons, npc_brains, npc_actions, director_events)"

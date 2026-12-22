@@ -84,7 +84,9 @@ pub fn step(
                     if let Some(p) = &b.land.bike {
                         step_bike(b, m, p, state, input, ground, dt)
                     } else if let Some(train) = &b.land.train {
-                        step_train(b, m, train, state, input, ground, dt)
+                        // Les voies sont tracées dans le repère du monde.
+                        let there = state.placed_from(origin);
+                        step_train(b, m, train, &there, input, ground, dt).seen_from(origin)
                     } else {
                         crate::machine::step(b, m, state, input, ground, dt)
                     }

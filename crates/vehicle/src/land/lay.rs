@@ -27,10 +27,22 @@ pub fn on_ground(
     closed: bool,
     gauge: f32,
 ) -> Result<RailTrack, String> {
-    let flat = points.iter().map(|p| Vec3::new(p.x, 0.0, p.y)).collect();
+    let rails = world.get_resource::<Rails>().cloned().unwrap_or_default();
+    let mut flat: Vec<Vec3> = points.iter().map(|p| Vec3::new(p.x, 0.0, p.y)).collect();
+    let ties = if closed {
+        [None; 2]
+    } else {
+        tie(&rails, &mut flat, gauge)
+    };
     let plan = Rail::new(&RailTrack::new(flat, closed, gauge)?);
     let most = (MAX_RAIL_POINTS - 1) as f32;
-    let count = (plan.length / SPACING).ceil().clamp(3.0, most) as usize;
+    // Une aiguille demande des points serrés, sinon la courbe quitte la voie d'un coup.
+    let spacing = if ties.iter().any(Option::is_some) {
+        SPACING / 4.0
+    } else {
+        SPACING
+    };
+    let count = (plan.length / spacing).ceil().clamp(3.0, most) as usize;
     let ground = crate::WorldGround::new(world, None);
     let last = if closed { count } else { count + 1 };
     let mut line: Vec<Vec3> = (0..last)
@@ -40,7 +52,8 @@ pub fn on_ground(
         })
         .collect();
     // Une voie monte peu : moyennes glissantes sur une centaine de mètres.
-    for _ in 0..12 {
+    let passes = (12.0 * (SPACING / spacing).powi(2)) as usize;
+    for _ in 0..passes {
         let old = line.clone();
         for (i, p) in line.iter_mut().enumerate() {
             let near = |step: isize| {
@@ -54,7 +67,123 @@ pub fn on_ground(
             p.y = 0.25 * near(-1) + 0.5 * near(0) + 0.25 * near(1);
         }
     }
+    // Près d'une aiguille, elle est à la hauteur de l'autre voie.
+    for (end, tied) in ties.iter().enumerate() {
+        let Some((rail, at, way)) = tied.and_then(|(r, at, way)| Some((rails.0.get(r)?, at, way)))
+        else {
+            continue;
+        };
+        for (i, p) in line.iter_mut().enumerate() {
+            let s = plan.length * i as f32 / count as f32;
+            let d = if end == 0 { s } else { plan.length - s };
+            let u = (d / BLEND).min(1.0);
+            let level = rail.at(at + way * d.min(rail.length)).y;
+            p.y = level + (p.y - level) * (u * u * (3.0 - 2.0 * u));
+        }
+    }
     RailTrack::new(line, closed, gauge)
+}
+
+/// Un bout tracé à cette distance d'une voie, au plus, s'y raccorde (m).
+const TIE: f32 = 6.0;
+/// Longueur où une voie déviée garde l'alignement de l'autre (m).
+const LEAD: f32 = 12.0;
+/// Longueur du raccord de hauteur (m).
+const BLEND: f32 = 80.0;
+
+/// Raccorde les bouts de `line` aux voies voisines par un aiguillage : voie, abscisse et sens
+/// du départ de chaque bout raccordé.
+fn tie(rails: &Rails, line: &mut Vec<Vec3>, gauge: f32) -> [Option<(usize, f32, f32)>; 2] {
+    let mut out = [None; 2];
+    for (end, tied) in out.iter_mut().enumerate() {
+        if line.len() < 2 {
+            break;
+        }
+        if end == 1 {
+            line.reverse();
+        }
+        let (foot, next) = (line[0], line[1]);
+        let flat = |p: Vec3| p.with_y(0.0);
+        let near = rails
+            .0
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| (r.gauge - gauge).abs() < 0.01)
+            .filter_map(|(i, r)| {
+                let (s, _) = r.nearest_flat(foot);
+                let gap = flat(r.at(s)).distance(foot);
+                (gap <= TIE).then_some((i, r, s, gap))
+            })
+            .min_by(|a, b| a.3.total_cmp(&b.3));
+        if let Some((i, rail, s, _)) = near {
+            let way = if flat(rail.tangent(s)).dot(next - foot) < 0.0 {
+                -1.0
+            } else {
+                1.0
+            };
+            line[0] = flat(rail.at(s));
+            let lead = flat(rail.at(s + way * LEAD));
+            if lead.distance(next) > 1.0 {
+                line.insert(1, lead);
+            }
+            *tied = Some((i, s, way));
+        }
+        if end == 1 {
+            line.reverse();
+        }
+    }
+    out
+}
+
+/// Écart entre une voie et sa voie d'évitement (m).
+const SIDE_GAP: f32 = 5.0;
+/// Longueur pour passer d'une voie à l'autre (m) : 270 m de rayon, 120 km/h sans danger.
+const RAMP: f32 = 90.0;
+/// Voie d'évitement la plus courte (m).
+pub const SHORTEST_SIDING: f32 = 260.0;
+
+/// Voie d'évitement de `rail`, longue de `length` mètres (bornée à la place qu'il y a),
+/// à partir du point de la voie le plus proche de `from`, ou au milieu. `right` : du côté
+/// droit dans le sens des abscisses croissantes.
+///
+/// # Errors
+/// Voie trop courte.
+pub fn siding(
+    rail: &Rail,
+    from: Option<Vec2>,
+    length: f32,
+    right: bool,
+) -> Result<Vec<Vec2>, String> {
+    let most = rail.length - 30.0;
+    if most < SHORTEST_SIDING {
+        return Err(format!(
+            "voie de {:.0} m trop courte pour un évitement : il faut au moins {:.0} m",
+            rail.length,
+            SHORTEST_SIDING + 30.0
+        ));
+    }
+    let length = length.clamp(SHORTEST_SIDING, most);
+    let start = from.map_or(0.5 * (rail.length - length), |p| {
+        rail.nearest_flat(Vec3::new(p.x, 0.0, p.y)).0
+    });
+    let start = if rail.closed {
+        start
+    } else {
+        start.clamp(15.0, rail.length - length - 15.0)
+    };
+    let side = if right { -SIDE_GAP } else { SIDE_GAP };
+    let count = (length / 15.0).round() as usize;
+    Ok((0..=count)
+        .map(|i| {
+            let d = length * i as f32 / count as f32;
+            // Les 12 premiers mètres suivent la voie : c'est l'aiguille.
+            let u = ((d.min(length - d) - LEAD) / RAMP).clamp(0.0, 1.0);
+            let ahead = rail.tangent(start + d).with_y(0.0).normalize_or_zero();
+            let left = Vec3::new(ahead.z, 0.0, -ahead.x);
+            let p = rail.at(start + d) + left * side * u * u * (3.0 - 2.0 * u);
+            Vec2::new(p.x, p.z)
+        })
+        .collect())
 }
 
 /// Ovale qui passe par `at` dans la direction `yaw`, assez long pour `train` mètres.

@@ -272,6 +272,24 @@ pub struct ApiEvent {
 }
 
 impl ApiEvent {
+    /// Module de l'API auquel l'événement se rapporte (`on_ui_action` : `ui`).
+    #[must_use]
+    pub fn module(&self) -> Option<&'static str> {
+        Some(match self.name {
+            "on_contact" | "on_contact_end" => "physics",
+            "on_enter" | "on_exit" => "zone",
+            "on_click" => "input",
+            "on_player_join" | "on_player_leave" => "net",
+            "on_arrive" => "nav",
+            "on_served" => "crowd",
+            "on_see" | "on_lose" | "on_hear" | "on_give_up" => "senses",
+            "on_anim_event" | "on_hurt" => "anim",
+            "on_break" => "destruction",
+            "on_ui_action" | "on_ui_change" => "ui",
+            _ => return None,
+        })
+    }
+
     /// En-tête à écrire : `function on_click(self: EntityId, button: string)`.
     #[must_use]
     pub fn signature(&self) -> String {
@@ -1214,6 +1232,10 @@ pub const API_MODULES: &[(&str, &str)] = &[
     (
         "destruction",
         "Casse et corps mous : murs, vitres, caisses, objets déformables",
+    ),
+    (
+        "structure",
+        "Bâtiments qui portent une charge et s'effondrent, explosions, débris",
     ),
     ("wind", "Vent réel : force, abris, ventilateurs, drapeaux"),
     ("camera", "Caméra du jeu"),

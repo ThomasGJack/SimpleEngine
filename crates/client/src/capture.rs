@@ -107,15 +107,27 @@ impl Capturer {
         let started = std::time::Instant::now();
         let mut image = None;
         if self.lost().is_none() {
-            image = Some(self.capture_once(engine, request));
+            image = Some(self.capture_once(engine, request, None));
         }
         let Some(reason) = self.lost() else {
             return image.unwrap_or_else(|| Err("capture impossible : pas de rendu".to_owned()));
         };
-        self.renderer = None;
+        let mut steps = crate::gpu_recovery::Steps::since(started);
+        // Le pilote reste chargé jusqu'à la réouverture, comme dans une fenêtre.
+        let mut driver = self
+            .renderer
+            .take()
+            .map(|(_, _, r)| r.gpu().instance.clone());
         crate::gpu_recovery::forget_in_world(&mut engine.world);
-        let image = self.capture_once(engine, request)?;
-        crate::gpu_recovery::record(&mut engine.world, started, reason);
+        steps.done("ancien rendu fermé");
+        let mut image = self.capture_once(engine, request, Some(&mut steps));
+        if driver.take().is_some() && self.renderer.is_none() {
+            // Pilote mis à jour : le relire du disque.
+            image = self.capture_once(engine, request, Some(&mut steps));
+        }
+        let image = image?;
+        steps.done("image");
+        crate::gpu_recovery::record(&mut engine.world, started, reason, steps);
         Ok(image)
     }
 
@@ -125,10 +137,12 @@ impl Capturer {
             .and_then(|(_, _, r)| r.gpu().health.lost())
     }
 
+    /// `steps` : étapes à chronométrer quand la capture suit une perte du GPU.
     fn capture_once(
         &mut self,
         engine: &mut Engine,
         request: &ScreenshotRequest,
+        steps: Option<&mut crate::gpu_recovery::Steps>,
     ) -> Result<Vec<u8>, String> {
         let size = (request.width, request.height);
         if self
@@ -161,6 +175,15 @@ impl Capturer {
                 .insert_resource(gpu_capabilities(renderer.gpu()));
         }
         let is_3d = view3d::has_3d(&mut engine.world);
+        if let Some(steps) = steps {
+            steps.done("carte graphique rouverte");
+            if is_3d {
+                renderer
+                    .renderer_3d()
+                    .map_err(|e| format!("capture impossible : {e}"))?;
+                steps.done("shaders 3D");
+            }
+        }
         // Phase 131 : vues des joueurs, sauf si l'appel impose son point de vue.
         let free_view = request.center.is_some() || request.view_height.is_some();
         let views = if is_3d || free_view {

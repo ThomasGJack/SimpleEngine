@@ -17,6 +17,7 @@ se_liquid.workspace = true
 se_matter.workspace = true
 se_net.workspace = true
 se_physics.workspace = true
+se_sky.workspace = true
 se_wind.workspace = true
 bevy_ecs.workspace = true
 glam.workspace = true

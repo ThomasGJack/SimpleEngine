@@ -358,6 +358,8 @@ fn land_status(b: &Built, state: &VehicleState, value: &mut Value) {
             "slew_deg": degrees(state.land.arm.slew),
             "links_deg": links.map(|a| degrees(*a)).collect::<Vec<_>>(),
             "payload_kg": round2(state.land.arm.payload),
+            "soil_kg": arm.digger.map(|_| state.land.arm.soil.round()),
+            "bucket_m3": arm.digger.map(|d| round2(d.capacity)),
             "lift_limit_kg": round2(arm.lift_limit(&state.land.arm)),
         });
     }

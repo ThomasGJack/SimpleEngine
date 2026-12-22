@@ -6,8 +6,8 @@ Copie de [Rapier](https://github.com/dimforge/rapier) 0.36.1 (Dimforge, licence 
 `[patch.crates-io]` du `Cargo.toml` principal les substitue à ceux de crates.io.
 
 Règle : le résultat de la simulation reste identique, au bit près, à celui de Rapier 0.36.1. Seul
-le temps de calcul change. Une exception, voulue et mesurée : la résolution des contacts en 3D,
-décrite plus bas. Chaque endroit modifié porte un commentaire « SimpleEngine ».
+le temps de calcul change. Deux exceptions, voulues et mesurées : la résolution des contacts en 3D et
+les corps mous, décrites plus bas. Chaque endroit modifié porte un commentaire « SimpleEngine ».
 
 ## Ce qui change
 
@@ -16,6 +16,7 @@ décrite plus bas. Chaque endroit modifié porte un commentaire « SimpleEngine 
 | `src/data/graph.rs` | Ajouter ou retirer une paire parcourait toutes les paires du sol, donc tous les objets du monde | On parcourt les paires des deux objets à la fois et on s'arrête à la plus courte liste |
 | `src/geometry/narrow_phase/mod.rs` | La liste des paires à revoir se faisait sur un seul fil, puis se triait | Chaque fil parcourt une partie des corps éveillés, et un tableau de bits remplace le tri |
 | `src/pipeline/physics_pipeline/substep.rs` | Une plateforme mobile faisait relire tous les objets du monde à chaque pas dès qu'un objet allait vite | La liste des décors fixes n'est refaite que si un décor fixe change |
+| `src/pipeline/collision_pipeline.rs`, `src/pipeline/physics_world.rs` | `PhysicsWorld::detect_collisions`, appelé entre deux pas, avalait les changements sans prévenir les îlots : corps déplacé jamais réveillé, contact retiré resté lié | Les îlots et les articulations suivent, comme pendant un vrai pas (`step` ne change pas) |
 | `src/geometry/narrow_phase/contacts.rs`, `src/data/arena.rs` | Chaque paire attendait que la mémoire lui apporte ses deux objets | Les objets des paires suivantes sont demandés d'avance : environ 10 % de temps en moins par pas |
 | `src/geometry/broad_phase_bvh/`, `src/pipeline/physics_pipeline/solve.rs` | Les paires qui apparaissent ou disparaissent étaient notées deux fois à la suite, par la recherche des voisins puis par celle des contacts | Les deux carnets se remplissent en même temps |
 | `src/geometry/narrow_phase/pair_management.rs`, `src/geometry/interaction_graph.rs` | Chaque paire ajoutée ou retirée était cherchée sur un seul fil | Tous les fils les cherchent d'avance ; une place qui a bougé depuis est revérifiée |
@@ -40,6 +41,21 @@ surcoût passe de 39 % à environ 19 %.
 - `src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs` : le calcul lui-même.
 
 Le résultat ne dépend toujours pas du nombre de fils. Il diffère de l'original par les arrondis.
+
+## Corps mous : matrice gardée d'un pas à l'autre
+
+Un corps mou recalculait à chaque sous-pas sa matrice de rigidité et sa factorisation, même
+immobile. Elles sont maintenant gardées tant qu'aucune cellule n'a tourné ou changé de forme de plus
+de 0,005 (radian ou déformation relative). Les forces, elles, restent exactes à chaque sous-pas :
+la forme d'équilibre est la même, seule la façon de s'en approcher change un peu. Une balle de 125
+points posée passe de 8,6 à environ 3 ms par tick.
+
+- `src/dynamics/solver/soft_fem/system/` : matrice, factorisation et réponses gardées, et résolution
+  directe quand la factorisation est celle de la matrice du sous-pas.
+- `src/dynamics/solver/soft_fem/soft_fem_skyline.rs` : produits scalaires huit termes à la fois.
+- `src/dynamics/soft_body/soft_body_shape_matching.rs` : rotation d'une cellule par la méthode de
+  Newton, deux ou trois passages au lieu de huit.
+- `src/dynamics/soft_body/soft_body_accessors.rs` : lecture de la charge des contacts.
 
 ## Changer de version
 

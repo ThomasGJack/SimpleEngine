@@ -71,6 +71,9 @@ pub fn model_glb(path: &str) -> Option<Vec<u8>> {
     if let Some(piece) = path.strip_prefix(crate::land::view::RAIL_PREFIX) {
         return crate::land::view::rail_glb(path, piece);
     }
+    if path == crate::land::units::HEAP_MODEL {
+        return Some(super::shape::heap_glb(path));
+    }
     let shapes = SHAPES.lock().unwrap_or_else(PoisonError::into_inner);
     shapes.get(path).map(|design| super::glb(path, design))
 }
@@ -276,6 +279,77 @@ pub struct RailWish {
     pub gauge: f32,
     /// Nom de l'entité.
     pub name: String,
+    /// Voie dont celle-ci est l'évitement : pas de `points`, le tracé se fait seul.
+    pub siding_of: Option<EntityId>,
+    /// Où commence l'évitement (x, z) ; au milieu de la voie par défaut.
+    pub position: Option<[f32; 2]>,
+    /// Longueur de l'évitement (m) ; 0 = 400.
+    pub length: f32,
+    /// Évitement à droite de la voie plutôt qu'à gauche.
+    pub right: bool,
+}
+
+/// Aiguillage de la scène.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SwitchReport {
+    /// Voie qui s'en détache : l'identifiant à donner pour le manœuvrer.
+    pub branch: EntityId,
+    /// Voie d'où elle part.
+    pub main: EntityId,
+    /// Place de l'aiguille (m).
+    pub position: [f32; 3],
+    /// Côté de la voie déviée pour un train qui arrive par la pointe.
+    pub side: &'static str,
+    /// Posé vers la voie déviée.
+    pub open: bool,
+}
+
+/// Aiguillages de la scène, d'une voie à l'autre.
+pub fn switches(world: &mut World) -> Vec<SwitchReport> {
+    refresh_rails(world);
+    let ids: Vec<(u32, EntityId)> = world
+        .query::<(&RailTrack, &EntityId)>()
+        .iter(world)
+        .map(|(t, id)| (Rail::new(t).id, *id))
+        .collect();
+    let id_of = |rail: u32| ids.iter().find(|(r, _)| *r == rail).map(|(_, id)| *id);
+    let rails = world.get_resource::<Rails>().cloned().unwrap_or_default();
+    rails
+        .0
+        .iter()
+        .flat_map(|rail| rail.joins.iter().map(move |j| (rail, j)))
+        .filter(|(_, j)| j.side != 0.0)
+        .filter_map(|(rail, j)| {
+            Some(SwitchReport {
+                branch: id_of(j.to)?,
+                main: id_of(rail.id)?,
+                position: rail.at(j.at).to_array(),
+                side: if j.side > 0.0 { "gauche" } else { "droite" },
+                open: j.switched,
+            })
+        })
+        .collect()
+}
+
+/// Voie la plus proche de `at` (x, z), parmi celles qu'un aiguillage dessert si `branch`.
+pub fn nearest_track(world: &mut World, at: Vec2, branch: bool) -> Option<EntityId> {
+    let served: Vec<EntityId> = if branch {
+        switches(world).iter().map(|s| s.branch).collect()
+    } else {
+        Vec::new()
+    };
+    let at = Vec3::new(at.x, 0.0, at.y);
+    world
+        .query::<(&RailTrack, &EntityId)>()
+        .iter(world)
+        .filter(|(_, id)| !branch || served.contains(id))
+        .map(|(t, id)| {
+            let rail = Rail::new(t);
+            let on = rail.at(rail.nearest_flat(at).0).with_y(0.0);
+            (on.distance(at), *id)
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, id)| id)
 }
 
 /// Crée une voie, ou retrace la voie `id`. Renvoie aussi son identifiant et la voie.
@@ -287,11 +361,39 @@ pub fn rails_command(
     id: Option<EntityId>,
     wish: &RailWish,
 ) -> Result<(Command, EntityId, Rail), String> {
-    let gauge = if wish.gauge > 0.0 {
+    let mut gauge = if wish.gauge > 0.0 {
         wish.gauge
     } else {
         lay::STANDARD_GAUGE
     };
+    let mut wish = wish.clone();
+    if let Some(main) = wish.siding_of {
+        if !wish.points.is_empty() || wish.closed {
+            return Err(
+                "« siding_of » trace seul l'évitement : retirer « points » et « closed »".into(),
+            );
+        }
+        let entity = se_command::entity_by_id(world, main).map_err(|e| e.to_string())?;
+        let track = world
+            .get::<RailTrack>(entity)
+            .ok_or_else(|| format!("l'entité {main} n'est pas une voie ferrée"))?;
+        gauge = track.gauge;
+        let length = if wish.length > 0.0 {
+            wish.length
+        } else {
+            400.0
+        };
+        let line = lay::siding(
+            &Rail::new(track),
+            wish.position.map(Vec2::from),
+            length,
+            wish.right,
+        )?;
+        wish.points = line.iter().map(|p| vec![p.x, p.y]).collect();
+        if wish.name.is_empty() {
+            wish.name = "Voie d'évitement".into();
+        }
+    }
     let flat: Vec<Vec2> = wish
         .points
         .iter()
@@ -300,7 +402,8 @@ pub fn rails_command(
             _ => None,
         })
         .collect();
-    let track = if flat.len() == wish.points.len() {
+    refresh_rails(world);
+    let mut track = if flat.len() == wish.points.len() {
         lay::on_ground(world, &flat, wish.closed, gauge)?
     } else {
         let points = wish
@@ -318,9 +421,10 @@ pub fn rails_command(
     let rail = Rail::new(&track);
     if let Some(id) = id {
         let known = se_command::entity_by_id(world, id).map_err(|e| e.to_string())?;
-        if world.get::<RailTrack>(known).is_none() {
-            return Err(format!("l'entité {id} n'est pas une voie ferrée"));
-        }
+        track.switched = world
+            .get::<RailTrack>(known)
+            .ok_or_else(|| format!("l'entité {id} n'est pas une voie ferrée"))?
+            .switched;
         let command = Command::SetComponent {
             id,
             name: "RailTrack".into(),
@@ -335,6 +439,39 @@ pub fn rails_command(
     };
     let (command, id) = rails_create(world, name, &track)?;
     Ok((command, id, rail))
+}
+
+/// Pose les aiguilles qui mènent à la voie `id` : vers elle (`open`), ou tout droit. Sans
+/// valeur, elles basculent. Renvoie aussi leur nouvelle position.
+///
+/// # Errors
+/// L'entité n'est pas une voie, ou aucun aiguillage n'y mène.
+pub fn switch_command(
+    world: &mut World,
+    id: EntityId,
+    open: Option<bool>,
+) -> Result<(Command, bool), String> {
+    let entity = se_command::entity_by_id(world, id).map_err(|e| e.to_string())?;
+    let Some(track) = world.get::<RailTrack>(entity).cloned() else {
+        return Err(format!("l'entité {id} n'est pas une voie ferrée"));
+    };
+    let forks = switches(world).iter().any(|s| s.branch == id);
+    if !forks {
+        return Err(format!(
+            "aucun aiguillage ne mène à la voie {id} : une voie s'en détache quand son premier ou son dernier point est posé à moins de 6 m d'une autre voie"
+        ));
+    }
+    let open = open.unwrap_or(track.switched == [false; 2]);
+    let value = RailTrack {
+        switched: [open; 2],
+        ..track
+    };
+    let command = Command::SetComponent {
+        id,
+        name: "RailTrack".into(),
+        value: to_value(&value)?,
+    };
+    Ok((command, open))
 }
 
 /// Attelle `trailers` au véhicule `id`, à la place de ceux qu'il a ; une liste vide dételle.

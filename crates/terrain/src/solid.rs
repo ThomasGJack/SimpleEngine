@@ -290,6 +290,15 @@ impl TerrainSolids {
         self.loaded.get(&entity)?.first_height(x, z)
     }
 
+    /// Hauteur du sol sous `(x, y, z)` avec l'usure `wear` du moment, que la physique ne
+    /// reprend que par moments.
+    #[must_use]
+    pub fn ground_now(&self, entity: Entity, wear: Option<&TerrainWear>, at: Vec3) -> Option<f32> {
+        let known = self.loaded.get(&entity)?.wear.at(at.x, at.z);
+        let top = self.ground_below(at.x, at.y, at.z)?;
+        Some(top + wear.map_or(0.0, |w| w.at(at.x, at.z)) - known)
+    }
+
     /// Usure vierge à la mesure du terrain `entity` : ses points tombent sur ceux de la carte.
     #[must_use]
     pub fn blank_wear(&self, entity: Entity) -> Option<TerrainWear> {

@@ -175,11 +175,15 @@ impl Legs<'_> {
             return agent.destination.is_none() || agent.state == NavState::Unreachable;
         }
         if let Some(t) = &mut self.deep {
-            let mut p = Vec2::new(t.translation.x, t.translation.z);
-            let d = target - p;
-            let done = step_towards(&mut p, target, dist);
-            t.translation.x = p.x;
-            t.translation.z = p.y;
+            // Mesuré depuis lui : un petit pas compte aussi très loin du centre du monde.
+            let at = t.position();
+            let d = Vec2::new(
+                (f64::from(target.x) - at.x) as f32,
+                (f64::from(target.y) - at.z) as f32,
+            );
+            let mut step = Vec2::ZERO;
+            let done = step_towards(&mut step, d, dist);
+            t.translate(Vec3::new(step.x, 0.0, step.y));
             if d.length() > 1e-3 {
                 t.rotation = Vec3::new(0.0, (-d.x).atan2(-d.y).to_degrees(), 0.0);
             }

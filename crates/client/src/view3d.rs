@@ -1905,8 +1905,8 @@ where
         }
     }
     let eye = scene.camera.map_or(Vec3::ZERO, |c| c.position);
-    let mut flows = crate::flow_view::pictures(world, eye, alpha);
-    flows.extend(crate::drops_view::pictures(world, alpha));
+    let mut flows = crate::flow_view::pictures(world, (eye + origin.as_vec3(), origin), alpha);
+    flows.extend(crate::drops_view::pictures(world, origin, alpha));
     (scene.water, scene.tanks) =
         crate::liquid_view::surfaces(world, waters, tanks, alpha, flows, &mut scene.point_lights);
     // L'environnement décide du soleil (heure, saison, nuages).
@@ -2609,6 +2609,33 @@ pub fn draw_offscreen(
         view,
         (true, true),
         |r, _, f| r.draw_3d(&f[0]),
+    )
+}
+
+/// Prête la scène extraite à `run`, qui la dessine autant de fois qu'il veut, avec ses propres
+/// réglages et sa caméra (bancs de mesure, exemple `banc_ecart_lumiere`).
+///
+/// # Errors
+/// Modèle introuvable, erreur GPU, ou erreur de `run`.
+pub fn with_offscreen_frame<T>(
+    renderer: &mut OffscreenRenderer,
+    size: (u32, u32),
+    engine: &mut se_core::Engine,
+    models: &mut SceneModels,
+    run: impl FnOnce(
+        &mut OffscreenRenderer,
+        &se_render::Frame3d<'_>,
+    ) -> Result<T, se_render::RenderError>,
+) -> Result<T> {
+    let view = (None, None);
+    offscreen_frame(
+        renderer,
+        size,
+        engine,
+        models,
+        view,
+        (true, true),
+        |r, _, f| run(r, &f[0]),
     )
 }
 

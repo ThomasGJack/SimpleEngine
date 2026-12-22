@@ -80,6 +80,7 @@ impl SaveMeta {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Known {
     revision: u64,
+    /// Vide : effacée sur ce PC, pas encore en ligne.
     hash: String,
 }
 
@@ -134,6 +135,8 @@ pub enum SlotSync {
     Sent,
     /// Reçue sur ce PC.
     Received,
+    /// Effacée par le joueur sur l'un de ses PC, donc partout.
+    Deleted,
     /// Le joueur doit choisir ; rien n'a changé d'aucun côté.
     Conflict(Conflict),
     /// Cette partie n'a pas pu être synchronisée ; les autres le sont quand même.
@@ -253,25 +256,39 @@ impl SaveStore {
         self.path(slot).is_ok_and(|path| path.exists())
     }
 
-    /// Supprime une partie de ce PC, même illisible, et en ligne si elle y est (`api`).
+    /// Supprime une partie de ce PC, même illisible, et en ligne si elle y est. Sans `api`,
+    /// elle s'efface en ligne à la prochaine synchronisation.
     ///
     /// # Errors
-    /// Emplacement vide, ou serveur injoignable : rien n'est supprimé.
+    /// Emplacement vide, serveur injoignable, ou version plus récente envoyée par un autre PC :
+    /// rien n'est supprimé.
     pub fn delete(&self, slot: &str, api: Option<&CreatorApi>) -> Result<(), CreatorError> {
         if !self.is_taken(slot) {
             // Même message que la lecture, avec la liste des parties.
             self.load(slot)?;
         }
         let mut state = self.state()?;
-        if let (Some(api), true) = (api, state.slots.contains_key(slot)) {
-            account(api, &state)?.json("DELETE", &format!("/sauvegardes/{slot}"), None)?;
-        }
-        let path = self.path(slot)?;
-        std::fs::remove_file(&path).map_err(|e| CreatorError::file(&path, e))?;
-        if state.slots.remove(slot).is_some() {
+        if let Some(known) = state.slots.get_mut(slot) {
+            if let Some(api) = api {
+                let revision = known.revision;
+                if !erase_online(&account(api, &state)?, slot, revision)? {
+                    return Err(CreatorError::Refused {
+                        status: 409,
+                        reason: format!(
+                            "un autre PC a envoyé une version plus récente de « {slot} » : \
+                             synchroniser, puis effacer"
+                        ),
+                    });
+                }
+                state.slots.remove(slot);
+            } else {
+                known.hash.clear();
+            }
+            // Noté avant d'effacer : après une coupure, la partie est au pire renvoyée.
             self.save_state(&state)?;
         }
-        Ok(())
+        let path = self.path(slot)?;
+        std::fs::remove_file(&path).map_err(|e| CreatorError::file(&path, e))
     }
 
     /// Compte en ligne et versions connues. Un fichier occupé est une erreur, pas une absence
@@ -371,14 +388,14 @@ impl SaveStore {
     pub fn sync(&self, api: &CreatorApi) -> Result<BTreeMap<String, SlotSync>, CreatorError> {
         let mut state = self.state()?;
         let api = account(api, &state)?;
-        let remote = remote_saves(&api)?;
+        let online = online_saves(&api)?;
         let mut slots = self.slots();
-        slots.extend(remote.keys().cloned());
+        slots.extend(online.saves.keys().cloned());
         slots.sort();
         slots.dedup();
         let mut out = BTreeMap::new();
         for slot in slots {
-            let result = match self.sync_slot(&api, &mut state, &slot, remote.get(&slot)) {
+            let result = match self.sync_slot(&api, &mut state, &slot, &online) {
                 Ok(result) => result,
                 // Sans réseau ou sans compte, les suivantes échoueraient aussi.
                 Err(e @ (CreatorError::Network { .. } | CreatorError::NotLinked)) => return Err(e),
@@ -398,18 +415,37 @@ impl SaveStore {
         api: &CreatorApi,
         state: &mut SyncState,
         slot: &str,
-        remote: Option<&Remote>,
+        online: &Online,
     ) -> Result<SlotSync, CreatorError> {
         let local = self.bytes(slot)?;
         let known = state.slots.get(slot).cloned().unwrap_or_default();
         let hash = local.as_deref().map(sha256_hex);
-        match (local, remote) {
+        match (local, online.saves.get(slot)) {
             (None, None) => {
                 state.slots.remove(slot);
                 Ok(SlotSync::Same)
             }
+            (None, Some(remote))
+                if known.revision == remote.revision
+                    && known.hash.is_empty()
+                    && erase_online(api, slot, known.revision)? =>
+            {
+                state.slots.remove(slot);
+                Ok(SlotSync::Deleted)
+            }
             (None, Some(remote)) => self.receive(api, state, slot, remote, None, false),
-            (Some(bytes), None) => self.push(api, state, slot, &bytes, 0),
+            (Some(bytes), None) => {
+                // Effacée sur un autre PC, et pas rejouée ici depuis : elle ne revient pas. Une
+                // partie absente du serveur sans avoir été effacée y est renvoyée.
+                let deleted = online.deleted.get(slot).copied().unwrap_or(0);
+                if deleted > known.revision && hash.as_deref() == Some(known.hash.as_str()) {
+                    let path = self.path(slot)?;
+                    std::fs::remove_file(&path).map_err(|e| CreatorError::file(&path, e))?;
+                    state.slots.remove(slot);
+                    return Ok(SlotSync::Deleted);
+                }
+                self.push(api, state, slot, &bytes, 0)
+            }
             (Some(bytes), Some(remote)) => {
                 if hash.as_deref() == Some(remote.hash.as_str()) {
                     state.slots.insert(slot.to_owned(), remote.known());
@@ -456,7 +492,7 @@ impl SaveStore {
             Ok(v) => v,
             // L'autre PC a envoyé la sienne entre la liste et cet envoi.
             Err(CreatorError::Refused { status: 409, .. }) => {
-                let remote = remote_saves(api)?;
+                let remote = online_saves(api)?.saves;
                 let remote = remote.get(slot).cloned().unwrap_or_default();
                 return Ok(self.conflict(slot, &remote));
             }
@@ -519,7 +555,7 @@ impl SaveStore {
     ) -> Result<Option<String>, CreatorError> {
         let mut state = self.state()?;
         let api = account(api, &state)?;
-        let remote = remote_saves(&api)?;
+        let remote = online_saves(&api)?.saves;
         let Some(remote) = remote.get(slot) else {
             return Ok(None);
         };
@@ -578,9 +614,30 @@ fn account(api: &CreatorApi, state: &SyncState) -> Result<CreatorApi, CreatorErr
     Ok(api.with_token(&state.account))
 }
 
-fn remote_saves(api: &CreatorApi) -> Result<BTreeMap<String, Remote>, CreatorError> {
+/// Efface la version `revision` en ligne. `false` : un autre PC en a envoyé une plus récente,
+/// et elle reste.
+fn erase_online(api: &CreatorApi, slot: &str, revision: u64) -> Result<bool, CreatorError> {
+    let path = format!("/sauvegardes/{slot}?base={revision}");
+    match api.json("DELETE", &path, None) {
+        Ok(_) => Ok(true),
+        Err(CreatorError::Refused { status: 409, .. }) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Parties d'un compte vues du serveur.
+#[derive(Debug, Default, Deserialize)]
+struct Online {
+    saves: BTreeMap<String, Remote>,
+    /// Parties effacées par le joueur, avec le numéro de l'effacement (absent d'un ancien
+    /// serveur).
+    #[serde(default)]
+    deleted: BTreeMap<String, u64>,
+}
+
+fn online_saves(api: &CreatorApi) -> Result<Online, CreatorError> {
     let v = api.json("GET", "/sauvegardes", None)?;
-    serde_json::from_value(v["saves"].clone()).map_err(|e| CreatorError::Refused {
+    serde_json::from_value(v).map_err(|e| CreatorError::Refused {
         status: 200,
         reason: format!("liste des parties illisible : {e}"),
     })

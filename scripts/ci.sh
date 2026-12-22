@@ -8,8 +8,16 @@ echo "==> cargo fmt --check"
 cargo fmt --all -- --check
 echo "==> cargo clippy -D warnings"
 cargo clippy --workspace --all-targets -- -D warnings
+echo "==> cargo clippy, client navigateur (wasm32)"
+rustup target add wasm32-unknown-unknown
+cargo clippy -p se_web --target wasm32-unknown-unknown -- -D warnings
 echo "==> cargo build"
 cargo build --workspace
+# Les tests écrivent des centaines de dossiers : ils vont dans un dossier à part, effacé à la
+# fin, au lieu de remplir le dossier temporaire du système (1,7 Go en une journée).
+TMPDIR="$(mktemp -d)"
+export TMPDIR
+trap 'rm -rf -- "${TMPDIR:?}"' EXIT
 # Phase 103 : cargo-nextest lance tous les tests de tous les binaires en parallèle
 # (`cargo install cargo-nextest --locked`) ; sinon repli sur `cargo test`.
 if cargo nextest --version >/dev/null 2>&1; then

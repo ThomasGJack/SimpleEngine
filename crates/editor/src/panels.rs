@@ -37,6 +37,7 @@ mod players;
 mod profiler;
 mod sky;
 mod smoke_fire;
+mod structure;
 mod talk;
 mod wind;
 pub use brain::BrainPanel;
@@ -705,6 +706,7 @@ impl EditorUi {
     pub fn run(&mut self, action: PaletteAction, state: &mut EditorState) {
         match action {
             PaletteAction::Welcome => self.welcome.show(),
+            PaletteAction::MakeMultiplayer => self.make_multiplayer(state),
             PaletteAction::PlayMultiplayer => self.play_multiplayer(state),
             PaletteAction::NewScene => self.request_discard(DiscardAction::NewScene, state),
             PaletteAction::Save => state.save_scene(),
@@ -1055,6 +1057,22 @@ impl EditorUi {
                     self.compat.show(state);
                     ui.close();
                 }
+                let solo = state
+                    .project
+                    .as_ref()
+                    .is_some_and(|p| p.settings.multiplayer.is_none());
+                if ui
+                    .add_enabled(solo, egui::Button::new("Rendre jouable à plusieurs"))
+                    .on_hover_text(
+                        "Prépare la partie en ligne à partir de la scène ouverte : le jeu en solo \
+                         ne change pas, et Ctrl+Z annule tout",
+                    )
+                    .on_disabled_hover_text("Pour un jeu en solo ouvert dans l'éditeur")
+                    .clicked()
+                {
+                    ui.close();
+                    self.make_multiplayer(state);
+                }
                 if ui
                     .add_enabled(
                         state.project.is_some() && state.scene_path.is_some(),
@@ -1357,6 +1375,14 @@ impl EditorUi {
     fn play(&mut self, state: &mut EditorState) {
         state.play();
         self.focus_tab(Tab::Viewport);
+    }
+
+    fn make_multiplayer(&mut self, state: &mut EditorState) {
+        match state.make_multiplayer(None, false) {
+            Ok(message) => state.say(Severity::Info, message),
+            Err(e) => state.say(Severity::Error, e),
+        }
+        self.focus_tab(Tab::Console);
     }
 
     fn play_multiplayer(&mut self, state: &mut EditorState) {
@@ -1837,10 +1863,11 @@ impl Viewer<'_> {
                 }
                 let liquid = (empty || is_3d) && self.liquid_create_ui(ui);
                 let broken = (empty || is_3d) && self.destruction_create_ui(ui);
+                let bearing = (empty || is_3d) && self.structure_create_ui(ui);
                 let wind = (empty || is_3d) && self.wind_create_ui(ui);
                 let electric = (empty || is_3d) && self.electric_create_ui(ui);
                 let gas = (empty || is_3d) && self.gas_create_ui(ui);
-                if liquid || broken || wind || electric || gas || create.is_some() {
+                if liquid || broken || bearing || wind || electric || gas || create.is_some() {
                     ui.close();
                 }
             });
@@ -2103,6 +2130,7 @@ impl Viewer<'_> {
         self.heat_ui(ui, id, entity);
         self.electric_ui(ui, id, entity);
         self.destruction_ui(ui, id, entity);
+        self.structure_ui(ui, id, entity);
         self.wind_ui(ui, id, entity);
 
         let mut remove = None;
@@ -2189,8 +2217,15 @@ impl Viewer<'_> {
                         }
                     });
                 if let Some(name) = chosen {
-                    let value = se_mcp::starting_value(name);
-                    self.state.component_on_selection(name, Some(&value));
+                    if name == "Script" {
+                        // Un script a besoin de son fichier : même action que le bouton.
+                        if let Some(file) = self.state.add_script(id) {
+                            self.code_show(&file);
+                        }
+                    } else {
+                        let value = se_mcp::starting_value(name);
+                        self.state.component_on_selection(name, Some(&value));
+                    }
                     ui.close();
                 }
             });
@@ -2763,6 +2798,117 @@ mod tests {
             "nouveau composant : donner sa valeur de départ dans `se_mcp::starting_value`, ou l'ajouter \
              à `ENGINE_COMPONENTS` si le moteur le pose seul\n{}",
             refused.join("\n")
+        );
+    }
+
+    fn shot(state: &mut EditorState) -> Value {
+        let world = &mut state.engine.world;
+        json!(se_command::world_snapshot(world, &state.engine.registry).unwrap())
+    }
+
+    /// Premier endroit où deux scènes diffèrent.
+    fn gap(a: &Value, b: &Value, path: &str) -> Option<String> {
+        if a == b {
+            return None;
+        }
+        if let (Value::Object(x), Value::Object(y)) = (a, b) {
+            let keys: std::collections::BTreeSet<_> = x.keys().chain(y.keys()).collect();
+            return keys.into_iter().find_map(|k| match (x.get(k), y.get(k)) {
+                (Some(p), Some(q)) => gap(p, q, &format!("{path}/{k}")),
+                (Some(_), None) => Some(format!("{path}/{k} perdu")),
+                _ => Some(format!("{path}/{k} apparu")),
+            });
+        }
+        Some(format!("{path} : {a:.120} → {b:.120}"))
+    }
+
+    /// Chaque composant proposé vit toute sa vie dans l'éditeur sans rien changer en douce :
+    /// ajouté, annulé, rétabli, joué puis arrêté, retiré, enregistré, rouvert, dupliqué,
+    /// supprimé.
+    #[test]
+    fn every_component_survives_its_life_in_the_editor() {
+        let dir = std::env::temp_dir().join(format!("se_panels_vie_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut state = EditorState::new(&dir, dir.join("mcp.json")).unwrap();
+        let names: Vec<String> = state
+            .engine
+            .registry
+            .names()
+            .into_iter()
+            .filter(|name| !se_mcp::ENGINE_COMPONENTS.contains(name))
+            .map(str::to_owned)
+            .collect();
+        let only = std::env::var("SE_COMPOSANT").ok();
+        let mut problems = Vec::new();
+        for name in &names {
+            if only.as_ref().is_some_and(|o| o != name) {
+                continue;
+            }
+            let mut check = |step: &str, a: &Value, b: &Value| {
+                if let Some(gap) = gap(a, b, "") {
+                    problems.push(format!("{name}, {step} : {gap}"));
+                }
+            };
+            state.new_scene();
+            state.create_object(
+                crate::state::ObjectKind::Cube,
+                glam::DVec3::new(0.0, 1.0, 0.0),
+            );
+            if ["Name", "Transform3d", "Model3d"].contains(&name.as_str()) {
+                state.component_on_selection(name, None);
+            }
+            let bare = shot(&mut state);
+            if name == "Script" {
+                let id = state.selected.unwrap();
+                state.add_script(id).unwrap();
+            } else {
+                state.component_on_selection(name, Some(&se_mcp::starting_value(name)));
+            }
+            let with = shot(&mut state);
+            state.undo();
+            check("annuler l'ajout", &bare, &shot(&mut state));
+            state.redo();
+            check("rétablir l'ajout", &with, &shot(&mut state));
+            state.save_scene();
+            let path = state.scene_path.clone().unwrap();
+            state.component_on_selection(name, None);
+            check("retirer", &bare, &shot(&mut state));
+            state.undo();
+            check("annuler le retrait", &with, &shot(&mut state));
+            state.play_seed = Some(1);
+            let mut parts = Vec::new();
+            for _ in 0..3 {
+                state.play();
+                state.step(20);
+                parts.push(shot(&mut state));
+                state.stop();
+                check("jouer puis arrêter", &with, &shot(&mut state));
+            }
+            check("rejouer", &parts[1], &parts[2]);
+            for _ in 0..3 {
+                state.update(std::time::Duration::from_millis(50));
+            }
+            check("laisser ouvert après l'arrêt", &with, &shot(&mut state));
+            state.open_scene(&path);
+            // Les numéros changent à l'ouverture.
+            let values = |v: &Value| json!(v.as_object().unwrap().values().collect::<Vec<_>>());
+            check("rouvrir", &values(&with), &values(&shot(&mut state)));
+            assert!(state.selected.is_none());
+            let _ = std::fs::remove_file(&path);
+        }
+        let errors: Vec<String> = state
+            .console
+            .iter()
+            .filter(|l| l.severity == Severity::Error)
+            .map(|l| l.text.clone())
+            .collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        println!("{} composants", names.len());
+        assert!(
+            problems.is_empty() && errors.is_empty(),
+            "\n{}\n-- console --\n{}",
+            problems.join("\n"),
+            errors.join("\n")
         );
     }
 }

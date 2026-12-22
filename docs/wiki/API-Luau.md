@@ -17,8 +17,9 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (14)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (15)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
+- [structure](#structure) : Bâtiments qui portent une charge et s'effondrent, explosions, débris (3)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
 - [scene](#scene) : Niveau suivant, recommencer, retour au menu (4)
@@ -71,7 +72,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [table](#table) : Listes et tables (13)
 - [utf8](#utf8) : Caractères accentués et symboles (6)
 - [bit32](#bit32) : Opérations sur les bits (15)
-- [globales](#globales) : Fonctions globales (20)
+- [globales](#globales) : Fonctions globales (21)
 
 ## Événements
 
@@ -690,7 +691,7 @@ physics.set_velocity(self, { 3, 0, 0 })
 
 `physics.push(id: EntityId, velocity: Vec2 | Vec3)`
 
-Ajoute une vitesse à un corps (m/s), quelle que soit sa masse : saut, recul.
+Ajoute une vitesse à un corps (m/s), quelle que soit sa masse : saut, recul. Pour pousser sans arrêt depuis on_tick, multiplier par dt.
 
 ```lua
 physics.push(self, { 0, 5, 0 })
@@ -1286,13 +1287,25 @@ log.info("charge maximale", bras.lift_limit)
 
 ### vehicle.rails
 
-`vehicle.rails(args: {points: {{number}}, closed: boolean?, gauge: number?, name: string?}): EntityId`
+`vehicle.rails(args: {points: {{number}}?, closed: boolean?, gauge: number?, name: string?, siding_of: EntityId?, position: {number}?, length: number?, right: boolean?}): EntityId`
 
-Trace une voie ferrée : points {x, z} posés sur le terrain, ou {x, y, z}.
+Trace une voie ferrée : points {x, z} posés sur le terrain, ou {x, y, z}. Un bout posé près d'une autre voie s'y raccorde par un aiguillage ; siding_of trace seul un évitement.
 
 ```lua
 vehicle.rails({ points = { { 0, 0 }, { 0, -200 }, { 60, -400 } } })
 vehicle.create({ example = "train", position = { 0, 0, -180 } })
+```
+
+### vehicle.switch_rails
+
+`vehicle.switch_rails(track: EntityId, open: boolean?): boolean`
+
+Manœuvre les aiguillages qui mènent à une voie : vers elle (true), tout droit (false), ou l'inverse de maintenant sans valeur. Renvoie leur nouvelle position.
+
+```lua
+local ligne = vehicle.rails({ points = { { 0, 0 }, { 0, -800 } } })
+local garage = vehicle.rails({ siding_of = ligne })
+log.info("vers le garage", vehicle.switch_rails(garage, true))
 ```
 
 ### vehicle.repair
@@ -1413,6 +1426,44 @@ Limite les débris gardés, les morceaux par objet et le débit par joueur.
 
 ```lua
 destruction.settings({ max_debris = 400 })
+```
+
+## structure
+
+Bâtiments qui portent une charge et s'effondrent, explosions, débris.
+
+### structure.object
+
+`structure.object(args: {id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, rebar: number?, tie: number?, resting: boolean?, load: number?, strength: number?, joint: number?, shell: number?, floors: number?, bays: {number}?, bay: number?, storey: number?, cast: boolean?, repair: boolean?}): {EntityId}`
+
+Crée un élément porteur (post, beam, slab, wall) ou un immeuble (building), rend porteuses les constructions des joueurs (pieces) ou un objet existant, ou répare. Renvoie les éléments touchés.
+
+```lua
+local poteau = structure.object({ kind = "post", position = { 0, 0, -5 } })[1]
+structure.object({ id = poteau, load = 20000 })
+```
+
+### structure.clear
+
+`structure.clear(args: {id: EntityId?, position: {number}?, radius: number?}): number`
+
+Déblaie les morceaux détachés et les éléments tombés d'une zone, d'un objet ou de la scène ; renvoie leur nombre.
+
+```lua
+local retires = structure.clear({ position = { 0, 0, 0 }, radius = 8 })
+log.info(retires, "débris déblayés")
+```
+
+### structure.state
+
+`structure.state(args: {id: EntityId?}): {totals: any, most_loaded: {any}, fallen: {EntityId}, broken: {EntityId}, breaks: {any}, problems: {any}}`
+
+Part de la résistance employée par chaque élément (used, 1 = rupture), éléments tombés et brisés, dernières ruptures.
+
+```lua
+for _, piece in structure.state({}).most_loaded do
+    log.info(piece.name, piece.used)
+end
 ```
 
 ## wind
@@ -5888,6 +5939,16 @@ Fonctions globales.
 
 ```lua
 print("bonjour", self)
+```
+
+### warn
+
+`warn(...: any)`
+
+Avertissement dans la console, comme log.warn.
+
+```lua
+warn("presque plus de munitions")
 ```
 
 ### type

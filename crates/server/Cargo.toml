@@ -51,6 +51,10 @@ se_chat.workspace = true
 se_voice.workspace = true
 # Phase 130 : chocs, frottements et pas envoyés aux joueurs proches (aucune carte son).
 se_audio.workspace = true
+# Composants d'affichage d'une scène (animations de sprites, personnages, ville générée).
+se_character.workspace = true
+se_pixel.workspace = true
+se_populate.workspace = true
 glam.workspace = true
 se_mods.workspace = true
 # Phase 140 : graphique réseau de `net_probe` en PNG.
@@ -65,8 +69,6 @@ se_sky.workspace = true
 # Phase 144 : minimap de la ville vue par un client.
 se_ui.workspace = true
 se_input.workspace = true
-# Phase 98 : banc CPU (ville procédurale de la démo RP, sans GPU).
-se_populate.workspace = true
 # Phase 101 : allocations par étape du tick (banc CPU, test « zéro allocation »).
 stats_alloc.workspace = true
 # Phase 69 : jeu de démo buildé (.sepak) et manifeste d'assets dans le test mini_vie.

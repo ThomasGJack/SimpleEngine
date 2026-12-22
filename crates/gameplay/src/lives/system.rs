@@ -289,6 +289,7 @@ pub fn lives_system(world: &mut World) {
     }
     people.sort_unstable_by_key(|p| p.id);
     crimes_and_sightings(world);
+    deaths_without_culprit(world, tick);
     let clock = clock(world);
     let (now, hour) = (game_hours(&clock), clock.hour());
     end_alerts(world, tick, now);
@@ -669,7 +670,8 @@ fn walk_unseen(world: &mut World, me: &Person, metres: f32) {
     let Some(mut t) = world.get_mut::<Transform3d>(me.entity) else {
         return;
     };
-    t.translation = t.translation.move_towards(goal, metres);
+    let step = (goal.as_dvec3() - t.position()).as_vec3();
+    t.translate(step.clamp_length_max(metres.max(0.0)));
     if t.translation.distance(goal) < 0.6
         && let Some(mut agent) = world.get_mut::<NavAgent>(me.entity)
     {
@@ -1237,6 +1239,43 @@ fn real_fire(tx: &mut Tx<'_>, object: EntityId, burning: bool, position: Vec3) -
     tx.set(town_id, town)
 }
 
+/// Ticks entre deux contrôles de la santé d'un même habitant.
+const HEALTH_CHECK: u64 = 40;
+
+/// Santé tombée à zéro (composant `Health`, s'il en porte un).
+fn is_out_of_health(world: &World, entity: Entity) -> bool {
+    world.get_resource::<KnownComponents>().is_some_and(|k| {
+        k.0.get(world, entity, "Health")
+            .ok()
+            .flatten()
+            .and_then(|h| h["current"].as_f64())
+            .is_some_and(|h| h <= 0.0)
+    })
+}
+
+/// Un habitant mort sans que personne ne l'ait tué : animal, chute, brûlure, choc électrique,
+/// santé mise à zéro par un script. Il meurt aussi pour la ville, et sa famille le pleure. Les
+/// meurtres du tick sont déjà notés ; chaque tick contrôle une part des habitants.
+fn deaths_without_culprit(world: &mut World, tick: u64) {
+    let mut query = world.query::<(Entity, &EntityId, &Resident)>();
+    let due: Vec<(Entity, EntityId)> = query
+        .iter(world)
+        .filter(|(_, id, r)| !r.dead && (id.0.wrapping_add(tick)).is_multiple_of(HEALTH_CHECK))
+        .map(|(e, id, _)| (e, *id))
+        .collect();
+    for (entity, id) in due {
+        if is_out_of_health(world, entity) {
+            apply(world, |tx| {
+                let death = Happening {
+                    victim: Some(id),
+                    ..Happening::new(EventKind::Death)
+                };
+                report(tx, &death).map(|_| ())
+            });
+        }
+    }
+}
+
 fn hurt(world: &mut World, target: EntityId, by: EntityId) {
     let (Some(t), Some(b)) = (
         crate::find_entity(world, target),
@@ -1250,14 +1289,7 @@ fn hurt(world: &mut World, target: EntityId, by: EntityId) {
     if dead || !citizen(t) || !citizen(b) || target == by {
         return;
     }
-    let killed = world.get_resource::<KnownComponents>().is_some_and(|k| {
-        k.0.get(world, t, "Health")
-            .ok()
-            .flatten()
-            .and_then(|h| h["current"].as_f64())
-            .is_some_and(|h| h <= 0.0)
-    });
-    let kind = if killed {
+    let kind = if is_out_of_health(world, t) {
         EventKind::Murder
     } else {
         EventKind::Assault
