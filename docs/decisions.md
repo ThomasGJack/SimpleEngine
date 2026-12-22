@@ -854,4 +854,6 @@ Mesures du 22 décembre 2026, machine Linux à 4 cœurs, meilleur temps de plusi
 Un message isolé (264 octets en moyenne) coûte 0,2 µs de plus à écrire : sans effet visible sur le
 tick. Serveur à 1000 bots : 8,0 Ko/s par joueur avant et après, tick moyen de 64 ms avant et 62 ms
 après sur cette machine, trop lente pour tenir les 50 ms avec l'une ou l'autre version.
-Textures relues depuis le cache (`banc_chargement`) : 36,1 ms avant, 35,7 ms après.
+Textures relues depuis le cache (`banc_chargement`) : 36,1 ms avant, 35,7 ms après. Archive de tous les
+assets du dépôt : 24,0 → 24,2 Mo, ouverte en 63 ms dans les deux cas ; celle écrite par la bibliothèque C
+donne les mêmes fichiers.
