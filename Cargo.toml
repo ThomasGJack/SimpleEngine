@@ -193,7 +193,7 @@ egui-wgpu = { version = "0.38", default-features = false }
 egui-winit = { version = "0.38", default-features = false, features = ["clipboard", "links", "wayland", "x11"] }
 egui_dock = "0.23"
 
-# Phase 15 : physique (déterminisme multiplateforme, sans SIMD ni parallélisme)
+# Phase 15 : physique, déterministe d'une plateforme à l'autre ; `parallel` (phase 117) est ajouté par `se_physics`
 rapier2d = { version = "0.36", features = ["enhanced-determinism"] }
 # Phase 12 : streaming d'assets
 sha2 = "0.10"
