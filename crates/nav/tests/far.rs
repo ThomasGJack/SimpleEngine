@@ -73,7 +73,22 @@ fn an_agent_walks_far_away_as_it_does_in_the_centre() {
     for speed in [0.05f32, 0.1, 0.3, 1.4, 5.0] {
         let ticks = if speed < 1.0 { 600 } else { 300 };
         let (near, away) = (walk(DVec3::ZERO, speed, ticks), walk(far, speed, ticks));
-        let gap = near.iter().zip(&away).map(|(a, b)| a.distance(*b)).fold(0.0, f32::max);
-        println!("{speed} m/s : écart {gap} m, {:?} / {:?}", near.last(), away.last());
+        let gap = near
+            .iter()
+            .zip(&away)
+            .map(|(a, b)| a.distance(*b))
+            .fold(0.0, f32::max);
+        // Deux pas d'arrondi pour un pas lent ; à vive allure, l'arrivée peut tomber un tick
+        // plus tôt.
+        let most = if speed < 1.0 {
+            0.02
+        } else {
+            speed * 0.05 + 0.02
+        };
+        assert!(gap < most, "{speed} m/s : écart de {gap} m");
+        assert!(
+            away[ticks as usize - 1].distance(away[0]) > 1.0,
+            "{speed} m/s : il n'avance pas"
+        );
     }
 }
