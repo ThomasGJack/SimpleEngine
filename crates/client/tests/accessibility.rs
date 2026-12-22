@@ -1,4 +1,4 @@
-//! Validation phase 64 : 10 langues affichables (latin, cyrillique, japonais, chinois),
+//! Validation phase 64 : langues livrées affichables (latin, cyrillique, japonais, chinois),
 //! écran Accessibilité utilisable au clavier et à la manette, réglages appliqués et
 //! enregistrés, légendes des sons en jeu.
 
@@ -176,10 +176,7 @@ fn sound_captions_appear_in_game() {
     let texts: Vec<String> =
         p.ui.draw_list()
             .into_iter()
-            .filter_map(|c| match c {
-                se_ui::DrawCmd::Text { text, .. } => Some(text),
-                _ => None,
-            })
+            .filter_map(|c| c.text())
             .collect();
     assert!(
         texts.iter().any(|t| t.starts_with('[') && t.ends_with(']')),

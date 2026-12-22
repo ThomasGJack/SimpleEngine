@@ -393,10 +393,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Du texte pour toutes les langues et des écrans vivants.)*
 
-### [ ] Phase 143 — Texte complet
+### [x] Phase 143 — Texte complet
 - **Vague :** 4
 - **Livrables :** mise en forme de toutes les écritures (arabe, hébreu, hindi), saisie asiatique, gras, couleurs et icônes dans une phrase, par une bibliothèque Rust.
 - **Validé si :** le menu s'affiche correctement en arabe et en hindi, et le chat accepte une saisie japonaise.
+- **Fait :** `crates/client/tests/texte_complet.rs` (menu traduit en arabe et en hindi par MCP, japonais composé puis validé dans un champ et dans le chat). Reste à essayer avec un vrai clavier japonais sous Windows, et à faire relire les traductions.
 
 ### [ ] Phase 144 — Interface vivante
 - **Vague :** 4

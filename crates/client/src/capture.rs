@@ -360,6 +360,7 @@ fn interface_sprites(
     camera: &Camera2d,
     size: (u32, u32),
 ) -> Result<Vec<se_render::Sprite>, String> {
+    crate::game_ui::sync_language(&mut engine.world);
     let labels = crate::hud::visible_labels(engine);
     let mut sprites = hud
         .sprites(&labels, renderer, camera, size)

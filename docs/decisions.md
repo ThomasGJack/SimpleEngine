@@ -84,7 +84,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Audio | `kira`, console de mixage à bus libres (phase 128) |
 | Physique 2D | AABB maison, puis `rapier2d` côté serveur |
 | UI en jeu | Maison + `taffy` (egui réservé à l'éditeur) |
-| Texte de l'UI en jeu | `ab_glyph` (rastérisation, police variable) + police Manrope (OFL, celle du thème Forge). Ajouté en phase 7 : `taffy` ne dessine pas le texte |
+| Texte de l'UI en jeu | `ab_glyph` (rastérisation, police variable), mise en forme par Parley depuis la phase 143 + police Manrope (OFL, celle du thème Forge). Ajouté en phase 7 : `taffy` ne dessine pas le texte |
 | Résolution de l'UI | Virtuelle (720 de haut), mise à l'échelle de l'écran ; texte rastérisé à la taille réelle |
 | Sortie audio absente | Le mixage avance en silence et la sortie est reprise dès qu'un périphérique apparaît (phase 128) |
 | Localisation | Clés + JSON par langue, import/export CSV |
@@ -771,7 +771,7 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Moteur physique | `rapier` gardé, modifié si besoin : réglages et points d'extension d'abord, copie modifiée ensuite, chaque changement noté ici | Rust, déterministe, multicœur depuis 0.35 ; une copie oblige à reporter les mises à jour |
 | Logique multicœur | Autorisée par les phases 112 et 117 si le résultat reste identique au bit près avec 1 ou N fils ; d'ici là, un seul fil | Garde la règle du déterminisme |
 | Voix | Opus par une bibliothèque Rust (phase 130), à la place de l'ADPCM maison | Moins de débit à qualité égale |
-| Texte | Mise en forme par une bibliothèque Rust (phase 143) | Écritures arabe, hébraïque et indiennes |
+| Texte | Mise en forme par une bibliothèque Rust (phase 143) | Écritures arabe, hébraïque et indiennes ; **Parley 0.13** retenu, voir « Texte complet (phase 143) » |
 | Mobile | Android et iOS deviennent des plateformes officielles (phase 147) | Objectif du moteur |
 | API Luau | Une seule table décrit chaque fonction (types, explication, exemple) ; complétion, fichier `.d.luau`, wiki, MCP et tests en sortent. Les nouvelles fonctions prennent des arguments à la suite, contrôlés avant l'appel ; les services de gameplay gardent leur table d'arguments, partagée avec le MCP (phase 136) | Une documentation écrite à part finit fausse ; un débutant lit `camera.follow(self)` sans aide |
 | Réseau des scripts | Messages `net.*` sur le canal d'extension existant, expéditeur donné par la connexion, 32 messages par joueur et par tick ; rien ne passe par `message.*` (préfixe `net:` réservé) (phase 136) | Un client ne peut ni usurper un joueur ni déclencher un message interne du serveur |
@@ -1095,3 +1095,19 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Triche | Seuls les gestes qu'un client honnête ne peut pas envoyer sont signalés (très loin de l'objet, tir dans le futur ou hors de portée) ; alerte au-delà de 5 par minute | Un refus ordinaire (porte verrouillée, objet déjà pris) n'est pas une triche |
 | Essai par l'IA | `action_probe` connecte un vrai client sur un fil à part, avec une porte et une cible temporaires | Le chiffre vient du même code que celui des joueurs |
 | Hors de cette phase | Portes de `se_building` (aucune action réseau du joueur aujourd'hui) et fonctions Luau pour déclencher un geste | À reprendre quand ces systèmes seront ouverts aux joueurs |
+
+## Texte complet (phase 143) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Bibliothèque | **Parley 0.13** (MIT ou Apache 2.0, tout en Rust), qui s'appuie sur HarfRust pour lier les lettres et sur ICU4X pour couper les lignes | HarfRust seul ne choisit ni les polices, ni le sens de lecture, ni les coupures : il aurait fallu les réécrire |
+| Version | 0.13 et non 0.14 | Mêmes HarfRust et Skrifa que l'éditeur (egui) : rien n'est compilé deux fois. Monter les deux ensemble |
+| Polices du système | Jamais utilisées | Le même texte s'affiche pareil sur tous les ordinateurs, et les captures restent comparables |
+| Dessin des glyphes | `ab_glyph`, comme avant | Parley ne dessine pas ; le rendu des textes latins ne change pas de moteur |
+| Polices de secours | Noto Sans Arabic, Hebrew et Devanagari (OFL, 0,8 Mo) en plus de la CJK, intégrées au client | Un projet créé depuis un modèle n'a aucune police : ses textes japonais ou arabes seraient des carrés vides. Coût : 4,2 Mo dans l'exécutable |
+| Balises | Crochets (`[b]`, `[color=#…]`, `[icon=…]`), seulement si `rich` est vrai | Lisibles dans un JSON, et le message d'un joueur n'est jamais interprété |
+| Sens de lecture | Miroir appliqué au moment du dessin, d'après la langue du jeu | Les écrans `.seui` n'ont rien à prévoir ; les images et les textes ne sont pas retournés |
+| HUD (`UiLabel`) et chat | Pas mis en miroir | Leur position est choisie par le jeu |
+| Options d'un `choice` | Non traduites par `@clé` | Leur libellé est aussi leur valeur enregistrée |
+| Chiffres | 0 à 9 dans toutes les langues ; groupes indiens en hindi (12,34,567) | Usage courant à l'écran et polices plus légères |
+| Traductions arabe, hébreu, hindi | Écrites par l'IA | À faire relire par un locuteur ; chaque jeu peut les remplacer |

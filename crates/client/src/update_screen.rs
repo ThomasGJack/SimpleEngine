@@ -70,6 +70,7 @@ impl UpdateScreen {
             return Ok(());
         };
         ui.clear();
+        ui.set_right_to_left(se_i18n::is_right_to_left(tr.language()));
         let root = ui.root();
         if notice.restarting {
             // Écran plein : le monde est figé pendant le redémarrage.

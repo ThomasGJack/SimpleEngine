@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use taffy::prelude::*;
 
+use crate::LineEditor;
 use crate::UiError;
 use crate::draw::{Color, hex};
 use crate::theme::Theme;
@@ -71,6 +72,9 @@ pub enum NodeType {
     Slider,
     /// Sélecteur ‹ valeur ›.
     Choice,
+    /// Champ de texte d'une ligne (`text` : indication grisée, `value` : texte de départ,
+    /// `max` : nombre de lettres, `action` : lancée par Entrée).
+    Input,
     /// Barre de valeur (vie, progression).
     Bar,
     /// Emplacement d'inventaire.
@@ -171,6 +175,10 @@ pub struct Node {
     /// Retour à la ligne automatique.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub wrap: bool,
+    /// Texte enrichi : `[b]gras[/b]`, `[u]souligné[/u]`, `[color=#f2782a]…[/color]`,
+    /// `[icon=ui/piece.png]` ; un crochet s'écrit `[[`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub rich: bool,
 
     // --- Mise en page (taffy) ---
     /// Largeur (nombre ou « 50% »).
@@ -252,7 +260,7 @@ impl ScreenDoc {
         let doc: Self = serde_json::from_str(text).map_err(|e| UiError::Screen {
             path: origin.to_owned(),
             reason: format!(
-                "{e} (types de nœud : panel, text, button, toggle, slider, choice, bar, slot, slots, image, setting, hints, radial)"
+                "{e} (types de nœud : panel, text, button, toggle, slider, choice, input, bar, slot, slots, image, setting, hints, radial)"
             ),
         })?;
         doc.validate(origin)?;
@@ -520,7 +528,8 @@ pub struct Bindings {
     pub entries: Vec<(WidgetId, String, Option<String>)>,
 }
 
-/// Construit un écran dans `ui` (vidé d'abord). `stored` donne les valeurs mémorisées par identifiant.
+/// Construit un écran dans `ui` (vidé d'abord). `stored` donne les valeurs mémorisées par identifiant ;
+/// `translate` traduit les textes écrits `@clé` (`@menu.play`).
 ///
 /// # Errors
 /// [`UiError::Screen`] si une couleur est invalide.
@@ -528,6 +537,7 @@ pub fn build_screen(
     ui: &mut Ui,
     doc: &ScreenDoc,
     stored: &dyn Fn(&str) -> Option<UiValue>,
+    translate: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Bindings, UiError> {
     ui.clear();
     let theme = ui.theme().clone();
@@ -535,6 +545,7 @@ pub fn build_screen(
         ui,
         theme,
         stored,
+        translate,
         bindings: Bindings::default(),
         origin: doc.name.clone(),
     };
@@ -560,6 +571,7 @@ struct Builder<'a> {
     ui: &'a mut Ui,
     theme: Theme,
     stored: &'a dyn Fn(&str) -> Option<UiValue>,
+    translate: &'a dyn Fn(&str) -> Option<String>,
     bindings: Bindings,
     origin: String,
 }
@@ -571,6 +583,15 @@ impl Builder<'_> {
                 path: self.origin.clone(),
                 reason,
             })
+        })
+    }
+
+    /// Texte `@clé` traduit dans la langue du jeu ; une clé inconnue reste visible à l'écran.
+    fn translated(&self, text: Option<&String>) -> Option<String> {
+        text.map(|t| {
+            t.strip_prefix('@')
+                .and_then(|key| (self.translate)(key))
+                .unwrap_or_else(|| t.clone())
         })
     }
 
@@ -591,7 +612,7 @@ impl Builder<'_> {
     #[allow(clippy::too_many_lines)]
     fn node(&mut self, parent: WidgetId, node: &Node) -> Result<WidgetId, UiError> {
         let t = self.theme.clone();
-        let text = node.text.clone().unwrap_or_default();
+        let text = self.translated(node.text.as_ref()).unwrap_or_default();
         let w = match node.kind {
             NodeType::Panel => {
                 let mut style = PanelStyle::plain(node.layout());
@@ -614,6 +635,7 @@ impl Builder<'_> {
                 let mut style = TextStyle::new(node.size.unwrap_or(15.0))
                     .color(self.color(node.color.as_ref(), t.text)?);
                 style.wrap = node.wrap;
+                style.rich = node.rich;
                 let w = self.ui.text(parent, text, style);
                 if node.wrap {
                     self.ui.set_layout(w, node.layout());
@@ -668,8 +690,11 @@ impl Builder<'_> {
                     layout.inset = extra.inset;
                 }
                 self.ui.set_layout(b, layout);
-                self.ui
-                    .set_button_extra(b, node.action.clone(), node.hint.clone());
+                self.ui.set_button_extra(
+                    b,
+                    node.action.clone(),
+                    self.translated(node.hint.as_ref()),
+                );
                 b
             }
             NodeType::Toggle => {
@@ -698,6 +723,18 @@ impl Builder<'_> {
                     _ => 0,
                 };
                 self.ui.choice(parent, node.options.clone(), index)
+            }
+            NodeType::Input => {
+                let value = node.value.as_ref().and_then(Value::as_str).unwrap_or("");
+                let max = node
+                    .max
+                    .map_or(crate::DEFAULT_MAX_CHARS, |m| m.max(1.0) as usize);
+                let size = node.size.unwrap_or(15.0);
+                let w = self
+                    .ui
+                    .input(parent, LineEditor::new(value, max), text, size);
+                self.ui.set_input_action(w, node.action.clone());
+                w
             }
             NodeType::Bar => {
                 let color = self.color(node.color.as_ref(), t.accent)?;
@@ -968,6 +1005,7 @@ impl Builder<'_> {
                 }
                 if node.height.is_some() && node.kind != NodeType::Image {
                     layout.size.height = extra.size.height;
+                    layout.max_size.height = px(node.height.as_ref()).map_or_else(auto, length);
                 }
             }
             self.ui.set_layout(w, layout);

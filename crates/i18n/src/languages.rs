@@ -11,10 +11,24 @@ pub struct LanguageInfo {
     pub french_name: &'static str,
     /// Écriture CJK : nécessite la police de secours (`fonts/NotoSansCJK-subset.ttf`).
     pub cjk: bool,
+    /// Se lit de droite à gauche : l'interface est affichée en miroir.
+    pub right_to_left: bool,
 }
 
-/// Les 10 langues livrées pour les textes du moteur et des démos.
-pub const SUPPORTED_LANGUAGES: [LanguageInfo; 10] = [
+/// Vrai si cette langue s'écrit de droite à gauche (arabe, hébreu, persan, ourdou…), même si
+/// elle n'est pas livrée : l'interface est alors affichée en miroir.
+#[must_use]
+pub fn is_right_to_left(code: &str) -> bool {
+    let base = code.split(['-', '_']).next().unwrap_or(code);
+    [
+        "ar", "he", "iw", "fa", "ur", "ps", "sd", "ug", "yi", "dv", "ckb",
+    ]
+    .iter()
+    .any(|l| base.eq_ignore_ascii_case(l))
+}
+
+/// Les 13 langues livrées pour les textes du moteur et des démos.
+pub const SUPPORTED_LANGUAGES: [LanguageInfo; 13] = [
     lang("fr", "Français", "français", false),
     lang("en", "English", "anglais", false),
     lang("es", "Español", "espagnol", false),
@@ -25,6 +39,9 @@ pub const SUPPORTED_LANGUAGES: [LanguageInfo; 10] = [
     lang("pl", "Polski", "polonais", false),
     lang("ja", "日本語", "japonais", true),
     lang("zh-CN", "简体中文", "chinois simplifié", true),
+    right_to_left(lang("ar", "العربية", "arabe", false)),
+    right_to_left(lang("he", "עברית", "hébreu", false)),
+    lang("hi", "हिन्दी", "hindi", false),
 ];
 
 const fn lang(
@@ -38,7 +55,13 @@ const fn lang(
         native_name,
         french_name,
         cjk,
+        right_to_left: false,
     }
+}
+
+const fn right_to_left(mut info: LanguageInfo) -> LanguageInfo {
+    info.right_to_left = true;
+    info
 }
 
 /// Informations d'une langue livrée.
@@ -67,6 +90,8 @@ pub fn match_language(tag: &str, available: &[String]) -> Option<String> {
         .copied()
         .unwrap_or_default()
         .to_ascii_lowercase();
+    // `iw` : ancien code de l'hébreu, encore renvoyé par certains systèmes.
+    let base = if base == "iw" { "he".to_owned() } else { base };
     // zh-Hans / zh-SG → chinois simplifié ; zh-Hant / TW / HK : pas livré, on ne force pas.
     let wanted = if base == "zh" {
         let traditional = parts
@@ -160,6 +185,11 @@ mod tests {
         assert_eq!(detect_from_tags(&tags, &a, "en"), "ru");
         assert_eq!(detect_from_tags(&[], &a, "en"), "en");
         assert_eq!(language_info("ZH-cn").map(|l| l.cjk), Some(true));
+        for l in SUPPORTED_LANGUAGES {
+            assert_eq!(l.right_to_left, is_right_to_left(l.code), "{}", l.code);
+        }
+        assert!(is_right_to_left("fa-IR") && !is_right_to_left("fr"));
+        assert_eq!(match_language("iw_IL", &a).as_deref(), Some("he"));
         // La détection réelle ne doit jamais échouer.
         let _ = detect_language(&a, "en");
     }

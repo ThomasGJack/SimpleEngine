@@ -54,6 +54,7 @@ pub mod pong;
 pub mod race_net;
 pub mod race_view;
 pub mod split_view;
+pub mod text_entry;
 pub mod update_screen;
 pub mod view;
 pub mod view2d;

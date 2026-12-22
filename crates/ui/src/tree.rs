@@ -4,8 +4,9 @@ use glam::Vec2;
 use taffy::prelude::*;
 
 use crate::draw::{Color, DrawCmd, Rect, hex};
+use crate::edit::LineEditor;
 use crate::theme::Theme;
-use crate::{Font, UiError};
+use crate::{Font, RichText, UiError};
 
 /// Hauteur de la résolution virtuelle par défaut : l'UI est pensée pour 720 unités de haut,
 /// puis agrandie ou réduite à la taille réelle de l'écran.
@@ -30,6 +31,8 @@ pub struct TextStyle {
     pub color: Color,
     /// Retour à la ligne automatique à la largeur disponible.
     pub wrap: bool,
+    /// Lit les balises de [`RichText`] : `[b]`, `[u]`, `[color=#f2782a]`, `[icon=…]`.
+    pub rich: bool,
 }
 
 impl TextStyle {
@@ -40,6 +43,7 @@ impl TextStyle {
             size,
             color: [1.0; 4],
             wrap: false,
+            rich: false,
         }
     }
 
@@ -48,6 +52,22 @@ impl TextStyle {
     pub fn wrapped(mut self) -> Self {
         self.wrap = true;
         self
+    }
+
+    /// Même style, avec lecture des balises de [`RichText`].
+    #[must_use]
+    pub fn rich(mut self) -> Self {
+        self.rich = true;
+        self
+    }
+
+    /// Contenu à mettre en forme.
+    fn content(&self, text: &str) -> RichText {
+        if self.rich {
+            RichText::parse(text)
+        } else {
+            RichText::plain(text)
+        }
     }
 
     /// Même style, autre couleur.
@@ -287,6 +307,12 @@ enum Kind {
         options: Vec<String>,
         index: usize,
     },
+    Input {
+        editor: LineEditor,
+        placeholder: String,
+        size: f32,
+        action: Option<String>,
+    },
     Bar {
         value: f64,
         max: f64,
@@ -312,6 +338,7 @@ impl Kind {
             Self::Toggle { .. } => "Toggle",
             Self::Slider { .. } => "Slider",
             Self::Choice { .. } => "Choice",
+            Self::Input { .. } => "Input",
             Self::Bar { .. } => "ValueBar",
             Self::Slot { .. } => "Slot",
         }
@@ -324,6 +351,7 @@ impl Kind {
                 | Self::Toggle { .. }
                 | Self::Slider { .. }
                 | Self::Choice { .. }
+                | Self::Input { .. }
                 | Self::Slot { .. }
         )
     }
@@ -467,6 +495,7 @@ pub struct Ui {
     high_contrast: bool,
     keys: HashMap<String, WidgetId>,
     theme: Theme,
+    right_to_left: bool,
 }
 
 /// Bornes de l'échelle du texte (accessibilité).
@@ -504,6 +533,7 @@ impl Ui {
             high_contrast: false,
             keys: HashMap::new(),
             theme: Theme::forge_doux(),
+            right_to_left: false,
         };
         ui.clear();
         ui
@@ -588,6 +618,30 @@ impl Ui {
     #[must_use]
     pub fn high_contrast(&self) -> bool {
         self.high_contrast
+    }
+
+    /// Met l'interface en miroir pour les langues qui se lisent de droite à gauche (arabe,
+    /// hébreu) : colonnes, alignements, curseurs et flèches sont inversés, les images non.
+    pub fn set_right_to_left(&mut self, on: bool) {
+        self.right_to_left = on;
+    }
+
+    /// Interface en miroir.
+    #[must_use]
+    pub fn right_to_left(&self) -> bool {
+        self.right_to_left
+    }
+
+    /// Zone telle qu'elle est affichée (en miroir si besoin).
+    fn shown(&self, r: Rect) -> Rect {
+        if self.right_to_left {
+            Rect {
+                x: self.size.x - r.x - r.w,
+                ..r
+            }
+        } else {
+            r
+        }
     }
 
     fn mark_all_dirty(&mut self) {
@@ -730,6 +784,100 @@ impl Ui {
         self.add(parent, layout, Kind::Choice { options, index })
     }
 
+    /// Ajoute un champ de texte d'une ligne (nom du joueur, chat, recherche). `placeholder`
+    /// s'affiche en grisé tant qu'il est vide ; `size` : taille du texte.
+    pub fn input(
+        &mut self,
+        parent: WidgetId,
+        editor: LineEditor,
+        placeholder: impl Into<String>,
+        size: f32,
+    ) -> WidgetId {
+        let layout = Style {
+            size: Size {
+                width: auto(),
+                height: length(size * 2.4),
+            },
+            min_size: Size {
+                width: length(120.0),
+                height: auto(),
+            },
+            // S'étire en largeur, jamais en hauteur dans une colonne.
+            max_size: Size {
+                width: auto(),
+                height: length(size * 2.4),
+            },
+            flex_grow: 1.0,
+            ..Style::default()
+        };
+        self.add(
+            parent,
+            layout,
+            Kind::Input {
+                editor,
+                placeholder: placeholder.into(),
+                size,
+                action: None,
+            },
+        )
+    }
+
+    /// Ligne en cours de saisie d'un champ de texte.
+    pub fn editor_mut(&mut self, id: WidgetId) -> Option<&mut LineEditor> {
+        match &mut self.widgets.get_mut(id.0)?.kind {
+            Kind::Input { editor, .. } => Some(editor),
+            _ => None,
+        }
+    }
+
+    /// Champ de texte qui a le focus et sa ligne : les touches du clavier lui reviennent.
+    #[must_use]
+    pub fn focused_input(&self) -> Option<(WidgetId, &LineEditor)> {
+        let id = self.focus?;
+        match &self.widgets.get(id.0)?.kind {
+            Kind::Input { editor, .. } => Some((id, editor)),
+            _ => None,
+        }
+    }
+
+    /// Curseur du champ de texte qui a le focus, tel qu'affiché : l'IME place sa liste de mots
+    /// à côté.
+    #[must_use]
+    pub fn caret_rect(&self) -> Option<Rect> {
+        let (id, editor) = self.focused_input()?;
+        let widget = self.widgets.get(id.0)?;
+        let Kind::Input { size, .. } = &widget.kind else {
+            return None;
+        };
+        let size = size * self.text_scale;
+        let (text, caret) = editor.visible(&self.font, size, input_width(&widget.rect));
+        Some(self.input_text(&widget.rect, &text, size, caret).1)
+    }
+
+    /// Zones du texte et du curseur d'un champ, telles qu'affichées. En miroir, la ligne est
+    /// collée à droite mais le curseur suit le texte, qui garde son propre sens de lecture.
+    fn input_text(&self, rect: &Rect, text: &RichText, size: f32, caret: f32) -> (Rect, Rect) {
+        let (w, h) = self.font.measure_rich(text, size, None);
+        let shown = self.shown(*rect);
+        let zone = Rect {
+            x: if self.right_to_left {
+                shown.x + shown.w - INPUT_PADDING - w
+            } else {
+                shown.x + INPUT_PADDING
+            },
+            y: rect.y + (rect.h - self.font.line_height(size)) * 0.5,
+            w,
+            h,
+        };
+        let caret = Rect {
+            x: zone.x + caret,
+            y: rect.y + (rect.h - size) * 0.5,
+            w: 2.0,
+            h: size,
+        };
+        (zone, caret)
+    }
+
     /// Ajoute une barre de valeur (vie, endurance, progression) de la couleur donnée.
     pub fn value_bar(
         &mut self,
@@ -827,11 +975,22 @@ impl Ui {
         }
     }
 
-    /// Action d'un bouton, s'il en a une.
+    /// Donne à un champ de texte l'action lancée par Entrée.
+    pub fn set_input_action(&mut self, id: WidgetId, new: Option<String>) {
+        if let Some(Widget {
+            kind: Kind::Input { action, .. },
+            ..
+        }) = self.widgets.get_mut(id.0)
+        {
+            *action = new;
+        }
+    }
+
+    /// Action d'un bouton ou d'un champ de texte, s'il en a une.
     #[must_use]
     pub fn action_of(&self, id: WidgetId) -> Option<&str> {
         match &self.widgets.get(id.0)?.kind {
-            Kind::Button { action, .. } => action.as_deref(),
+            Kind::Button { action, .. } | Kind::Input { action, .. } => action.as_deref(),
             _ => None,
         }
     }
@@ -892,6 +1051,7 @@ impl Ui {
             Kind::Text { text, .. } | Kind::Button { label: text, .. } => {
                 UiValue::Text(text.clone())
             }
+            Kind::Input { editor, .. } => UiValue::Text(editor.text().to_owned()),
             Kind::Slot { item, qty, .. } => UiValue::Item {
                 item: item.clone(),
                 qty: *qty,
@@ -957,6 +1117,11 @@ impl Ui {
                 let _ = self.taffy.mark_dirty(widget.node);
                 self.dirty = true;
             }
+            (Kind::Input { editor, .. }, UiValue::Text(t)) => {
+                if editor.text() != t {
+                    editor.set_text(t);
+                }
+            }
             (Kind::Toggle { .. }, _) => return Err(bad("true ou false")),
             (Kind::Slider { min, max, .. }, _) => {
                 return Err(bad(&format!("un nombre de {min} à {max}")));
@@ -966,7 +1131,9 @@ impl Ui {
                 return Err(bad(&format!("une option parmi : {}", options.join(", "))));
             }
             (Kind::Slot { .. }, _) => return Err(bad("{\"item\": \"…\", \"qty\": n}")),
-            (Kind::Text { .. } | Kind::Button { .. }, _) => return Err(bad("un texte")),
+            (Kind::Text { .. } | Kind::Button { .. } | Kind::Input { .. }, _) => {
+                return Err(bad("un texte"));
+            }
             (Kind::Panel(_) | Kind::Image { .. }, _) => {
                 return Err(bad("rien : ce widget n'a pas de valeur"));
             }
@@ -995,6 +1162,11 @@ impl Ui {
         let (label, options, range, action) = match &w.kind {
             Kind::Button { label, action, .. } => (label.clone(), Vec::new(), None, action.clone()),
             Kind::Text { text, .. } => (text.clone(), Vec::new(), None, None),
+            Kind::Input {
+                placeholder,
+                action,
+                ..
+            } => (placeholder.clone(), Vec::new(), None, action.clone()),
             Kind::Choice { options, .. } => (String::new(), options.clone(), None, None),
             Kind::Slider { min, max, step, .. } => {
                 (String::new(), Vec::new(), Some([*min, *max, *step]), None)
@@ -1002,6 +1174,7 @@ impl Ui {
             Kind::Bar { max, .. } => (String::new(), Vec::new(), Some([0.0, *max, 0.0]), None),
             _ => (String::new(), Vec::new(), None, None),
         };
+        let rect = self.shown(w.rect);
         WidgetInfo {
             key,
             kind: w.kind.name(),
@@ -1012,7 +1185,7 @@ impl Ui {
             action,
             focused: self.focus == Some(id),
             focusable: w.kind.focusable(),
-            rect: [w.rect.x, w.rect.y, w.rect.w, w.rect.h],
+            rect: [rect.x, rect.y, rect.w, rect.h],
         }
     }
 
@@ -1208,17 +1381,13 @@ impl Ui {
                             });
                             let content = widget
                                 .map(|w| match &w.kind {
-                                    Kind::Text { text, style } if style.wrap => {
-                                        let lines =
-                                            wrap_lines(font, text, style.size * scale, avail);
-                                        let width = lines
-                                            .iter()
-                                            .map(|l| font.measure(l, style.size * scale).0)
-                                            .fold(0.0, f32::max);
-                                        let height = font.line_height(style.size * scale)
-                                            * 1.3
-                                            * lines.len() as f32;
-                                        (width, height)
+                                    Kind::Text { text, style } if style.wrap || style.rich => {
+                                        let max = avail.filter(|_| style.wrap);
+                                        font.measure_rich(
+                                            &style.content(text),
+                                            style.size * scale,
+                                            max.map(|w| w + 0.5),
+                                        )
                                     }
                                     Kind::Text { text, style } => {
                                         font.measure(text, style.size * scale)
@@ -1275,7 +1444,7 @@ impl Ui {
     /// Zone d'un widget après la dernière mise en page.
     #[must_use]
     pub fn rect(&self, id: WidgetId) -> Option<Rect> {
-        self.widgets.get(id.0).map(|w| w.rect)
+        self.widgets.get(id.0).map(|w| self.shown(w.rect))
     }
 
     /// Widgets focalisables (boutons, interrupteurs, curseurs, choix, emplacements), dans l'ordre de création.
@@ -1406,8 +1575,9 @@ impl Ui {
             let horizontal = matches!(nav, Nav::Left | Nav::Right);
             if (horizontal && adjustable) || !self.navigate(nav) {
                 match nav {
-                    Nav::Left => response.adjust -= 1,
-                    Nav::Right => response.adjust += 1,
+                    // En miroir, un curseur se remplit vers la gauche.
+                    Nav::Left => response.adjust -= if self.right_to_left { -1 } else { 1 },
+                    Nav::Right => response.adjust += if self.right_to_left { -1 } else { 1 },
                     Nav::Up | Nav::Down => {}
                 }
             }
@@ -1438,7 +1608,10 @@ impl Ui {
     }
 
     /// Clic sur un widget à valeur : bascule, place le curseur, choix précédent / suivant.
-    fn click_value(&mut self, id: WidgetId, pointer: Vec2) -> bool {
+    fn click_value(&mut self, id: WidgetId, mut pointer: Vec2) -> bool {
+        if self.right_to_left {
+            pointer.x = self.size.x - pointer.x;
+        }
         let Some(w) = self.widgets.get_mut(id.0) else {
             return false;
         };
@@ -1477,6 +1650,12 @@ impl Ui {
     pub fn draw_list(&self) -> Vec<DrawCmd> {
         let mut out = Vec::new();
         self.draw_widget(self.root(), &mut out);
+        if self.right_to_left {
+            for cmd in &mut out {
+                let rect = cmd.rect_mut();
+                *rect = self.shown(*rect);
+            }
+        }
         out
     }
 
@@ -1555,25 +1734,32 @@ impl Ui {
                 } else {
                     style.color
                 };
-                if style.wrap {
-                    let line_h = self.font.line_height(size) * 1.3;
-                    for (i, line) in wrap_lines(&self.font, text, size, Some(rect.w + 0.5))
-                        .into_iter()
-                        .enumerate()
-                    {
-                        let (w, h) = self.font.measure(&line, size);
-                        out.push(DrawCmd::Text {
-                            rect: Rect {
-                                x: rect.x,
-                                y: rect.y + i as f32 * line_h,
-                                w,
-                                h,
-                            },
-                            text: line,
-                            size,
-                            color,
-                        });
+                if style.wrap || style.rich {
+                    let mut text = style.content(text);
+                    if hc {
+                        // Contraste élevé : une couleur choisie par le jeu pourrait être illisible.
+                        for span in &mut text.spans {
+                            span.color = None;
+                        }
                     }
+                    let mut zone = rect;
+                    if !style.wrap {
+                        let (w, h) = self.font.measure_rich(&text, size, None);
+                        zone = Rect {
+                            y: rect.y + (rect.h - h) * 0.5,
+                            w,
+                            h,
+                            ..rect
+                        };
+                    }
+                    out.push(DrawCmd::Paragraph {
+                        rect: zone,
+                        text,
+                        size,
+                        color,
+                        wrap: style.wrap,
+                        right: self.right_to_left,
+                    });
                 } else {
                     // Aligné à gauche et centré verticalement dans sa zone (comme en CSS).
                     let (w, h) = self.font.measure(text, size);
@@ -1752,7 +1938,12 @@ impl Ui {
                     size,
                     color: t.text,
                 });
-                for (glyph, left) in [("‹", true), ("›", false)] {
+                let arrows = if self.right_to_left {
+                    ["›", "‹"]
+                } else {
+                    ["‹", "›"]
+                };
+                for (glyph, left) in arrows.into_iter().zip([true, false]) {
                     let (gw, gh) = self.font.measure(glyph, 22.0);
                     let x = if left {
                         rect.x + 14.0
@@ -1791,6 +1982,44 @@ impl Ui {
                             );
                         }
                     }
+                }
+            }
+            Kind::Input {
+                editor,
+                placeholder,
+                size,
+                ..
+            } => {
+                let (field, border, ink) = match (hc, focused) {
+                    (true, true) => (contrast::panel(), contrast::focus(), contrast::text()),
+                    (true, false) => (contrast::panel(), contrast::text(), contrast::text()),
+                    (false, true) => (t.field, t.accent, t.text),
+                    (false, false) => (t.field, t.border, t.text),
+                };
+                let width = if focused { 2.0 } else { 1.0 };
+                round(out, rect, border, 10.0);
+                round(out, rect.inset(width), field, 10.0 - width);
+                let size = size * scale;
+                let (mut text, caret) = editor.visible(&self.font, size, input_width(&rect));
+                let empty = text.spans.is_empty();
+                if empty {
+                    text = RichText::plain(placeholder.clone());
+                }
+                let (zone, caret) = self.input_text(&rect, &text, size, caret);
+                out.push(DrawCmd::Paragraph {
+                    // Déjà en miroir : `draw_list` refait le même calcul.
+                    rect: self.shown(zone),
+                    text,
+                    size,
+                    color: if empty && !hc { t.text_muted } else { ink },
+                    wrap: false,
+                    right: self.right_to_left,
+                });
+                if focused {
+                    out.push(DrawCmd::Rect {
+                        rect: self.shown(caret),
+                        color: border,
+                    });
                 }
             }
             Kind::Bar {
@@ -1908,6 +2137,14 @@ impl Ui {
     }
 }
 
+/// Marge intérieure d'un champ de texte.
+const INPUT_PADDING: f32 = 12.0;
+
+/// Place laissée au texte d'un champ.
+fn input_width(rect: &Rect) -> f32 {
+    (rect.w - 2.0 * INPUT_PADDING).max(1.0)
+}
+
 fn round(out: &mut Vec<DrawCmd>, rect: Rect, color: Color, radius: f32) {
     if color[3] <= 0.0 || rect.w <= 0.0 || rect.h <= 0.0 {
         return;
@@ -1973,37 +2210,6 @@ fn format_value(v: f64, step: f64, suffix: &str) -> String {
     } else {
         format!("{n} {suffix}")
     }
-}
-
-/// Coupe un texte en lignes qui tiennent dans `max_width` (mots entiers).
-pub(crate) fn wrap_lines(
-    font: &Font,
-    text: &str,
-    size: f32,
-    max_width: Option<f32>,
-) -> Vec<String> {
-    let Some(max) = max_width else {
-        return vec![text.to_owned()];
-    };
-    let mut lines = Vec::new();
-    for paragraph in text.split('\n') {
-        let mut line = String::new();
-        for word in paragraph.split(' ') {
-            let candidate = if line.is_empty() {
-                word.to_owned()
-            } else {
-                format!("{line} {word}")
-            };
-            if font.measure(&candidate, size).0 <= max || line.is_empty() {
-                line = candidate;
-            } else {
-                lines.push(std::mem::take(&mut line));
-                line = word.to_owned();
-            }
-        }
-        lines.push(line);
-    }
-    lines
 }
 
 fn list_or_none(items: &[&str]) -> String {

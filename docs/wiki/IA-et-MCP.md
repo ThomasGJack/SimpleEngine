@@ -39,6 +39,14 @@ L'IA peut aussi **jouer** à ton jeu : lire l'interface, appuyer sur les actions
 
 Chaque script peut avoir un fichier `.seflow` à côté : le déroulé du script expliqué étape par étape, avec les lignes concernées et des liens vers le journal IA. L'éditeur l'affiche dans la vue **Réflexion IA** : tu comprends ce que fait un script sans lire le code.
 
+## Textes et langues
+
+« Traduis le menu de mon jeu en arabe et en hindi » suffit. Dans un écran `.seui`, un texte écrit `@menu.play` prend la traduction de cette clé ; l'IA remplit les langues avec `set_translations`, change celle du jeu avec `set_language`, puis vérifie sur une capture. En arabe et en hébreu, l'écran se met en miroir tout seul.
+
+Avec `"rich": true`, une phrase mélange les styles et les icônes : `Appuie sur [icon=ui/e.png] pour [b]ouvrir[/b] [color=#f2782a]la porte[/color]`. Le même réglage existe sur le composant `UiLabel`.
+
+Un nœud `input` est un champ de texte : nom du joueur, recherche, message. Il accepte toutes les écritures, claviers japonais et chinois compris. L'IA y écrit avec `ui_type`.
+
 ## Génération procédurale (Semis)
 
 Une phrase suffit : « île avec forêt, un labyrinthe et un donjon sous la montagne ». L'outil `proc_graph_run` la transforme en **graphe Semis** (fichier `.seproc` lisible) et génère la zone : terrain, forêt avec clairières et lisières, labyrinthe sur un replat, donjon à clés sous le sommet avec son tunnel d'accès, chemins entre les lieux. Chaque contenu a aussi son outil (`proc_terrain`, `proc_forest`, `proc_maze`, `proc_dungeon`, `proc_caves`, `proc_rivers_roads`, `proc_village`, `proc_level_2d`). La même **graine** redonne exactement le même monde, chaque appel renvoie un aperçu de dessus et des points de vue pour vérifier par capture, et tout s'annule d'un Ctrl+Z. Dans l'éditeur, le panneau **Semis** montre le graphe en nœuds que l'on déplace, règle et relance.

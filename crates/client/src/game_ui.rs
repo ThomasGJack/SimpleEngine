@@ -16,6 +16,8 @@ use se_render::{Camera2d, Sprite};
 use se_ui::{FlowEvent, TextureLoader, Theme, UiFlow, UiInput, UiRenderer};
 use winit::event::KeyEvent;
 
+use crate::text_entry;
+
 /// Dossier des écrans, relatif aux assets.
 pub const UI_DIR: &str = "ui";
 
@@ -98,11 +100,41 @@ pub fn load_flow(world: &mut World, assets: &Path, start: Option<&str>) -> (bool
         messages.push(e.to_string());
     }
     world.insert_non_send(flow);
+    sync_language(world);
     (true, messages)
+}
+
+/// Traductions déjà données aux écrans ([`se_i18n::Translator::revision`]).
+#[derive(bevy_ecs::resource::Resource)]
+struct ShownLanguage(u64);
+
+/// Donne aux écrans la langue du jeu : textes `@clé` traduits, interface en miroir pour l'arabe
+/// et l'hébreu. Ne fait rien si les traductions n'ont pas changé.
+pub fn sync_language(world: &mut World) {
+    let Some(i18n) = world.get_resource::<se_script::ScriptI18n>() else {
+        return;
+    };
+    let revision = i18n.0.revision();
+    if world
+        .get_resource::<ShownLanguage>()
+        .is_some_and(|s| s.0 == revision)
+    {
+        return;
+    }
+    let (strings, rtl) = (
+        i18n.0.strings(),
+        se_i18n::is_right_to_left(i18n.0.language()),
+    );
+    if let Some(mut flow) = world.get_non_send_mut::<UiFlow>() {
+        // Un écran devenu invalide garde son ancienne version ; `scan` signale déjà l'erreur.
+        let _ = flow.set_language(strings, rtl);
+        world.insert_resource(ShownLanguage(revision));
+    }
 }
 
 /// Donne aux widgets liés (`bind`) la valeur actuelle de l'ECS.
 pub fn apply_bindings(world: &mut World, registry: &ComponentRegistry) {
+    sync_language(world);
     let Some(mut flow) = world.remove_non_send::<UiFlow>() else {
         return;
     };
@@ -180,6 +212,32 @@ impl GameUi {
     /// Touche clavier (à transmettre en plus du jeu).
     pub fn handle_key_event(&mut self, event: &KeyEvent) {
         self.input.handle_key_event(event);
+    }
+
+    /// Saisie dans le champ de texte qui a le focus : vrai si l'événement est pour lui (il ne
+    /// doit alors ni piloter le jeu, ni naviguer dans l'écran).
+    pub fn handle_text_event(world: &mut World, event: &winit::event::WindowEvent) -> bool {
+        let Some(mut flow) = world.get_non_send_mut::<UiFlow>() else {
+            return false;
+        };
+        let Some(composing) = flow
+            .top()
+            .and_then(|ui| ui.focused_input())
+            .map(|(_, e)| e.composing())
+        else {
+            return false;
+        };
+        match text_entry::translate(event, composing) {
+            text_entry::Entry::Edit(edit) => flow.edit_text(&edit),
+            text_entry::Entry::Taken => true,
+            text_entry::Entry::Other => false,
+        }
+    }
+
+    /// Curseur du champ de texte actif (unités virtuelles), pour la fenêtre de l'IME.
+    #[must_use]
+    pub fn caret(world: &World) -> Option<se_ui::Rect> {
+        world.get_non_send::<UiFlow>()?.top()?.caret_rect()
     }
 
     /// Relâche tout (fenêtre inactive).

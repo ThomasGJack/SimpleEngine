@@ -12,6 +12,7 @@ use std::time::SystemTime;
 use glam::Vec2;
 use serde::Serialize;
 
+use crate::edit::TextEdit;
 use crate::seui::{Bindings, SEUI_EXTENSION, ScreenDoc, build_screen};
 use crate::theme::Theme;
 use crate::tree::{Ui, UiInput, UiValue, WidgetInfo};
@@ -94,6 +95,8 @@ pub struct UiFlow {
     pending: Vec<FlowEvent>,
     /// Emplacement dont l'objet est « en main » (glisser-déposer à la manette : A prend, A pose).
     held: Option<String>,
+    translations: BTreeMap<String, String>,
+    right_to_left: bool,
 }
 
 fn mtime(path: &Path) -> Option<SystemTime> {
@@ -118,6 +121,8 @@ impl UiFlow {
             errors: Vec::new(),
             pending: Vec::new(),
             held: None,
+            translations: BTreeMap::new(),
+            right_to_left: false,
         };
         flow.scan()?;
         Ok(flow)
@@ -262,7 +267,10 @@ impl UiFlow {
         let mut ui = Ui::new(self.font.clone());
         ui.set_theme(self.theme.clone());
         let values = &self.values;
-        let bindings = build_screen(&mut ui, doc, &|k| values.get(k).cloned())?;
+        let bindings = build_screen(&mut ui, doc, &|k| values.get(k).cloned(), &|k| {
+            self.translations.get(k).cloned()
+        })?;
+        ui.set_right_to_left(self.right_to_left);
         ui.layout(self.size.x, self.size.y)?;
         Ok(Layer {
             name: name.to_owned(),
@@ -288,6 +296,48 @@ impl UiFlow {
             }
         }
         Ok(())
+    }
+
+    /// Donne la langue des écrans : textes par clé (`@menu.play` dans un `.seui`) et sens de
+    /// lecture (arabe, hébreu : interface en miroir). Les écrans ouverts sont reconstruits.
+    ///
+    /// # Errors
+    /// Écran impossible à reconstruire.
+    pub fn set_language(
+        &mut self,
+        translations: BTreeMap<String, String>,
+        right_to_left: bool,
+    ) -> Result<(), UiError> {
+        if self.translations == translations && self.right_to_left == right_to_left {
+            return Ok(());
+        }
+        self.translations = translations;
+        self.right_to_left = right_to_left;
+        let mut open = self.stack();
+        open.sort();
+        open.dedup();
+        for name in open {
+            self.rebuild(&name)?;
+        }
+        Ok(())
+    }
+
+    /// Modifie le champ de texte qui a le focus (clavier, IME, IA) et mémorise sa valeur.
+    /// Faux si aucun champ n'a le focus.
+    pub fn edit_text(&mut self, edit: &TextEdit) -> bool {
+        let Some(ui) = self.top_mut() else {
+            return false;
+        };
+        let Some(id) = ui.focused_input().map(|(id, _)| id) else {
+            return false;
+        };
+        let changed = ui.editor_mut(id).is_some_and(|e| e.apply(edit));
+        if changed && let Some(key) = ui.key_of(id).map(str::to_owned) {
+            let value = ui.value(id);
+            self.values.insert(key.clone(), value.clone());
+            self.pending.push(FlowEvent::Changed { key, value });
+        }
+        true
     }
 
     /// Empile un écran.

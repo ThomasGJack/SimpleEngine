@@ -1,3 +1,5 @@
+use crate::RichText;
+
 /// Couleur RGBA linéaire (0 à 1).
 pub type Color = [f32; 4];
 
@@ -80,6 +82,21 @@ pub enum DrawCmd {
         /// Couleur.
         color: Color,
     },
+    /// Texte enrichi ou sur plusieurs lignes (phase 143), mis en forme dans `rect`.
+    Paragraph {
+        /// Zone donnée au texte.
+        rect: Rect,
+        /// Contenu : morceaux gras, colorés, soulignés, icônes.
+        text: RichText,
+        /// Taille de police (unités virtuelles).
+        size: f32,
+        /// Couleur des morceaux qui n'ont pas la leur.
+        color: Color,
+        /// Retour à la ligne automatique à la largeur de `rect`.
+        wrap: bool,
+        /// Lignes collées à droite (interface en miroir).
+        right: bool,
+    },
     /// Rectangle aux coins arrondis (`radius` = 0 : rectangle ; `radius` ≥ moitié du côté : pastille ou disque).
     RoundRect {
         /// Zone.
@@ -98,6 +115,29 @@ pub enum DrawCmd {
         /// Teinte.
         tint: Color,
     },
+}
+
+impl DrawCmd {
+    /// Texte affiché, sans balise ni icône (`None` pour une forme ou une image).
+    #[must_use]
+    pub fn text(&self) -> Option<String> {
+        match self {
+            Self::Text { text, .. } => Some(text.clone()),
+            Self::Paragraph { text, .. } => Some(text.to_plain()),
+            _ => None,
+        }
+    }
+
+    /// Zone de la primitive.
+    pub fn rect_mut(&mut self) -> &mut Rect {
+        match self {
+            Self::Rect { rect, .. }
+            | Self::Text { rect, .. }
+            | Self::Paragraph { rect, .. }
+            | Self::RoundRect { rect, .. }
+            | Self::Image { rect, .. } => rect,
+        }
+    }
 }
 
 #[cfg(test)]

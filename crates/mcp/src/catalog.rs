@@ -189,6 +189,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "ui_set",
             "ui_click",
             "ui_input",
+            "ui_type",
             "ui_open",
             "ui_get_screen",
             "ui_write_screen",

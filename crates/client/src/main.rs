@@ -1043,6 +1043,7 @@ struct App {
     game_io: client::game_io::GameIo,
     /// UI en jeu (écrans `.seui`, phase 56).
     game_ui: Option<client::game_ui::GameUi>,
+    ime: client::text_entry::ImeWindow,
     /// Greffe : navigateur de mods en jeu (ouvert par l'action « mods »).
     mod_browser: Option<client::mod_browser::ModBrowser>,
     /// Phase 131 : souris cachée et gardée dans la fenêtre.
@@ -1122,6 +1123,7 @@ impl App {
         Self {
             game_io,
             game_ui,
+            ime: client::text_entry::ImeWindow::default(),
             mouse_captured: false,
             mouse_freed: false,
             cursor: None,
@@ -1818,6 +1820,11 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if self.game_ui.is_some()
+            && client::game_ui::GameUi::handle_text_event(&mut self.engine.world, &event)
+        {
+            return;
+        }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
@@ -1931,6 +1938,8 @@ impl ApplicationHandler for App {
 
     fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
         if let Some(window) = &self.window {
+            let caret = client::game_ui::GameUi::caret(&self.engine.world);
+            self.ime.update(window, caret);
             window.request_redraw();
         }
     }

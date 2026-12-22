@@ -55,13 +55,7 @@ impl Viewer<'_> {
         let dir = self.state.assets_root.join("ui");
         if p.flow.is_none() && p.load_error.is_none() {
             let _ = std::fs::create_dir_all(&dir);
-            let font =
-                Font::from_file(self.state.assets_root.join("fonts/Manrope.ttf")).or_else(|_| {
-                    Font::from_bytes(
-                        include_bytes!("../../assets/fonts/Manrope-Regular.ttf").to_vec(),
-                        "Manrope (éditeur)",
-                    )
-                });
+            let font = Font::for_project(&self.state.assets_root);
             match font.and_then(|f| UiFlow::new(&dir, f, Theme::forge_doux())) {
                 Ok(flow) => p.flow = Some(flow),
                 Err(e) => p.load_error = Some(e.to_string()),
@@ -234,6 +228,32 @@ impl Viewer<'_> {
                                     egui::FontId::proportional((size * scale).max(4.0)),
                                     color32(c),
                                 );
+                            }
+                            DrawCmd::Paragraph { rect: r, text, size, color: c, wrap, .. } => {
+                                let zone = to_screen(&r);
+                                let base = egui::TextFormat {
+                                    font_id: egui::FontId::proportional((size * scale).max(4.0)),
+                                    color: color32(c),
+                                    ..Default::default()
+                                };
+                                let mut job = egui::text::LayoutJob::default();
+                                for span in &text.spans {
+                                    let mut format = base.clone();
+                                    if let Some([r, g, b]) = span.color {
+                                        format.color = egui::Color32::from_rgb(r, g, b);
+                                    }
+                                    if span.underline {
+                                        format.underline = Stroke::new(1.0, format.color);
+                                    }
+                                    // L'aperçu montre les icônes par un carré.
+                                    let shown = if span.icon.is_some() { "▣" } else { &span.text };
+                                    job.append(shown, 0.0, format);
+                                }
+                                if wrap {
+                                    job.wrap.max_width = zone.width() + 1.0;
+                                }
+                                let galley = painter.layout_job(job);
+                                painter.galley(zone.min, galley, color32(c));
                             }
                             DrawCmd::Image { rect: r, path, .. } => {
                                 painter.rect_stroke(

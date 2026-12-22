@@ -81,6 +81,7 @@ use crate::game_ui::GameUi;
 use crate::gpu_recovery::{GpuRecovery, GpuState};
 use crate::hud::Hud;
 use crate::race_net::RaceView;
+use crate::text_entry::{Entry, ImeWindow};
 use crate::update_screen::UpdateScreen;
 use crate::view::{SceneTextures, collect_sprites};
 use crate::view3d::{self, SceneModels};
@@ -1126,6 +1127,7 @@ struct NetApp {
     audio: Option<se_audio::AudioEngine>,
     /// Phase 84 : joueurs VR à l'écran, messages « use » envoyés.
     xr_avatars: crate::vr::avatars::XrAvatars,
+    ime: ImeWindow,
     /// Bouton de tir tenu, et curseur (pixels) ; phase 141.
     trigger: bool,
     admin_panel: AdminPanel,
@@ -1522,6 +1524,21 @@ impl ApplicationHandler for NetApp {
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         // Phase 171 : le jeu de voiture a ses propres commandes et écrans.
+        if self.session.chat.typing() {
+            // Phase 143 : clavier et IME (japonais, chinois…) écrivent dans la ligne de chat.
+            match crate::text_entry::translate(&event, self.session.chat.composing()) {
+                Entry::Edit(edit) => {
+                    self.session.chat.edit(&edit);
+                    return;
+                }
+                Entry::Taken => return,
+                Entry::Other => {}
+            }
+        } else if self.race_ui.is_some()
+            && crate::game_ui::GameUi::handle_text_event(&mut self.session.engine.world, &event)
+        {
+            return;
+        }
         if let WindowEvent::KeyboardInput { event, .. } = &event
             && !self.session.chat.typing()
         {
@@ -1544,7 +1561,6 @@ impl ApplicationHandler for NetApp {
                     KeyEvent {
                         physical_key: PhysicalKey::Code(code),
                         state,
-                        ref text,
                         ..
                     },
                 ..
@@ -1563,12 +1579,7 @@ impl ApplicationHandler for NetApp {
                             }
                         }
                         KeyCode::Escape => self.session.chat.cancel_typing(),
-                        KeyCode::Backspace => self.session.chat.backspace(),
-                        _ => {
-                            if let Some(text) = text {
-                                self.session.chat.type_text(text);
-                            }
-                        }
+                        _ => {}
                     }
                 }
             }
@@ -1642,6 +1653,12 @@ impl ApplicationHandler for NetApp {
 
     fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
         if let Some(window) = &self.window {
+            let session = &self.session;
+            let caret = session
+                .chat
+                .caret()
+                .or_else(|| GameUi::caret(&session.engine.world));
+            self.ime.update(window, caret);
             window.request_redraw();
         }
     }
@@ -1663,6 +1680,7 @@ fn run_window(options: NetOptions) -> Result<()> {
         update_screen: UpdateScreen::new(assets.clone()),
         audio: None,
         xr_avatars: crate::vr::avatars::XrAvatars::default(),
+        ime: ImeWindow::default(),
         trigger: false,
         admin_panel: AdminPanel::new(assets.clone(), admin_token),
         hud: Hud::new(assets.clone()),

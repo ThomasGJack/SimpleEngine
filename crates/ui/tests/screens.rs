@@ -299,3 +299,57 @@ fn graphics_quality_preset_sets_several_options() {
         UiValue::Text("Moyennes".into())
     );
 }
+
+#[test]
+fn right_to_left_mirrors_screens_and_input() {
+    let mut flow = flow();
+    let doc = se_ui::ScreenDoc::parse(
+        r##"{"version": 1, "name": "rtl", "root": {"type": "panel", "padding": 40, "gap": 10,
+            "children": [
+              {"type": "slider", "id": "volume", "value": 20, "width": 400},
+              {"type": "input", "id": "nom", "text": "@nom", "value": "abc", "max": 5, "width": 400},
+              {"type": "button", "id": "ok", "text": "@ok", "width": 200}]}}"##,
+        "test",
+    )
+    .unwrap();
+    flow.insert(doc).unwrap();
+    flow.open("rtl").unwrap();
+    let texts = [("ok".to_owned(), "موافق".to_owned())].into();
+    flow.set_language(texts, true).unwrap();
+    flow.frame(&UiInput::default(), SIZE).unwrap();
+    let ui = flow.top().unwrap();
+    assert_eq!(ui.text_of(ui.find("ok").unwrap()), Some("موافق"));
+    let ok = ui.rect(ui.find("ok").unwrap()).unwrap();
+    assert!((ok.x + ok.w - 1240.0).abs() < 0.5, "{ok:?}");
+    // Le curseur se remplit vers la gauche : la flèche gauche augmente.
+    let left = UiInput {
+        left: true,
+        ..UiInput::default()
+    };
+    flow.frame(&left, SIZE).unwrap();
+    assert_eq!(flow.value("volume").unwrap(), UiValue::Number(21.0));
+    // Clic près du bord gauche de la piste : presque au maximum.
+    let bar = flow.top().unwrap();
+    let r = bar.rect(bar.find("volume").unwrap()).unwrap();
+    let click = UiInput {
+        pointer: Some(Vec2::new(r.x + 95.0, r.y + r.h * 0.5)),
+        click: true,
+        ..UiInput::default()
+    };
+    flow.frame(&click, SIZE).unwrap();
+    assert!(
+        matches!(flow.value("volume").unwrap(), UiValue::Number(v) if v > 90.0),
+        "{:?}",
+        flow.value("volume")
+    );
+    // Champ de texte : cinq lettres au plus, valeur gardée quand la langue change.
+    let field = flow.top().unwrap().find("nom");
+    flow.top_mut().unwrap().set_focus(field);
+    assert!(flow.edit_text(&se_ui::TextEdit::Insert("日本語".into())));
+    assert_eq!(flow.value("nom").unwrap(), UiValue::Text("abc日本".into()));
+    let caret = flow.top().unwrap().caret_rect().unwrap();
+    assert!(caret.x > 1200.0 && caret.x < 1240.0, "{caret:?}");
+    flow.set_language(std::collections::BTreeMap::new(), false)
+        .unwrap();
+    assert_eq!(flow.value("nom").unwrap(), UiValue::Text("abc日本".into()));
+}

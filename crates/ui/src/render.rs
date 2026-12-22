@@ -7,7 +7,9 @@ use se_render::{
     WindowRenderer,
 };
 
-use crate::{DrawCmd, Rect, Ui, UiError};
+use crate::draw::Color;
+use crate::shape::TextRequest;
+use crate::{DrawCmd, Rect, RichText, Ui, UiError};
 
 /// Ce qui sait envoyer une image au GPU (fenêtre ou rendu hors écran).
 pub trait TextureLoader {
@@ -30,11 +32,53 @@ impl TextureLoader for OffscreenRenderer {
     }
 }
 
+/// Texte, pixels par unité (bits) et couleur de base.
+type TextKey = (TextRequest, u32, [u8; 3]);
+
 #[derive(Clone, Copy)]
 struct CachedText {
     texture: TextureId,
+    /// Coin de l'image par rapport au coin du texte (pixels).
+    origin: Vec2,
     size_px: Vec2,
     used: bool,
+}
+
+impl CachedText {
+    /// Sprite de ce texte, dont le coin haut gauche est celui de `rect`.
+    fn sprite(
+        &self,
+        rect: &Rect,
+        px_per_unit: f32,
+        color: Color,
+        world_center: &dyn Fn(&Rect) -> Vec2,
+        to_world: Vec2,
+    ) -> Sprite {
+        let (origin, size) = (self.origin / px_per_unit, self.size_px / px_per_unit);
+        let zone = Rect {
+            x: rect.x + origin.x,
+            y: rect.y + origin.y,
+            w: size.x,
+            h: size.y,
+        };
+        let mut s = Sprite::new(self.texture, world_center(&zone), size * to_world);
+        s.color = color;
+        s.filter = Some(TextureFilter::Linear);
+        s
+    }
+}
+
+/// Couleur linéaire → sRGB sur 8 bits (pixels d'une image).
+fn to_srgb8([r, g, b, _]: Color) -> [u8; 3] {
+    [r, g, b].map(|c| {
+        let c = c.clamp(0.0, 1.0);
+        let s = if c <= 0.003_130_8 {
+            c * 12.92
+        } else {
+            1.055 * c.powf(1.0 / 2.4) - 0.055
+        };
+        (s * 255.0).round() as u8
+    })
 }
 
 /// Transforme la liste de dessin d'un [`Ui`] en sprites, par-dessus la scène.
@@ -45,7 +89,7 @@ struct CachedText {
 pub struct UiRenderer {
     white: Option<TextureId>,
     disc: Option<TextureId>,
-    texts: HashMap<(String, u32), CachedText>,
+    texts: HashMap<TextKey, CachedText>,
     images: HashMap<String, (TextureId, Vec2)>,
     asset_root: PathBuf,
 }
@@ -183,14 +227,52 @@ impl UiRenderer {
                     if text.is_empty() {
                         continue;
                     }
-                    let size_px = (size * px_per_unit).round().max(1.0) as u32;
-                    let cached = self.text(loader, ui, &text, size_px)?;
-                    // La texture a 1 pixel de marge : on la centre sur la zone du texte.
-                    let size_world = cached.size_px / px_per_unit * to_world;
-                    let mut s = Sprite::new(cached.texture, world_center(&rect), size_world);
-                    s.color = color;
-                    s.filter = Some(TextureFilter::Linear);
-                    sprites.push(s);
+                    let request = TextRequest::line(RichText::plain(text), size);
+                    let cached = self.text(loader, ui, request, px_per_unit, [255; 3])?;
+                    sprites.push(cached.sprite(&rect, px_per_unit, color, &world_center, to_world));
+                }
+                DrawCmd::Paragraph {
+                    rect,
+                    text,
+                    size,
+                    color,
+                    wrap,
+                    right,
+                } => {
+                    let colored = text.spans.iter().any(|s| s.color.is_some());
+                    let request = TextRequest::paragraph(text, size, wrap.then_some(rect.w + 0.5))
+                        .right(right && wrap);
+                    // Une seule couleur : l'image est blanche et teintée, comme un texte simple.
+                    let (base, tint) = if colored {
+                        (to_srgb8(color), [1.0, 1.0, 1.0, color[3]])
+                    } else {
+                        ([255; 3], color)
+                    };
+                    let layout = ui.font().layout(&request);
+                    if !layout.glyphs.is_empty() {
+                        let cached = self.text(loader, ui, request, px_per_unit, base)?;
+                        sprites.push(cached.sprite(
+                            &rect,
+                            px_per_unit,
+                            tint,
+                            &world_center,
+                            to_world,
+                        ));
+                    }
+                    for (path, x, y, side) in &layout.icons {
+                        let (texture, px) = self.image(loader, path)?;
+                        // L'icône garde ses proportions dans son carré.
+                        let fit = px / px.max_element().max(1.0) * *side;
+                        let zone = Rect {
+                            x: rect.x + x + (side - fit.x) * 0.5,
+                            y: rect.y + y + (side - fit.y) * 0.5,
+                            w: fit.x,
+                            h: fit.y,
+                        };
+                        let mut s = Sprite::new(texture, world_center(&zone), fit * to_world);
+                        s.color = [1.0, 1.0, 1.0, color[3]];
+                        sprites.push(s);
+                    }
                 }
                 DrawCmd::Image { rect, path, tint } => {
                     let (texture, _) = self.image(loader, &path)?;
@@ -229,18 +311,20 @@ impl UiRenderer {
         &mut self,
         loader: &mut dyn TextureLoader,
         ui: &Ui,
-        text: &str,
-        size_px: u32,
+        request: TextRequest,
+        px_per_unit: f32,
+        base: [u8; 3],
     ) -> Result<CachedText, UiError> {
-        let key = (text.to_owned(), size_px);
+        let key = (request, px_per_unit.to_bits(), base);
         if let Some(cached) = self.texts.get_mut(&key) {
             cached.used = true;
             return Ok(*cached);
         }
-        let image = ui.font().rasterize(text, size_px as f32)?;
+        let drawn = ui.font().draw(&key.0, base, px_per_unit)?;
         let cached = CachedText {
-            texture: loader.load_texture(&image)?,
-            size_px: Vec2::new(image.width() as f32, image.height() as f32),
+            texture: loader.load_texture(&drawn.image)?,
+            origin: drawn.origin.into(),
+            size_px: Vec2::new(drawn.image.width() as f32, drawn.image.height() as f32),
             used: true,
         };
         self.texts.insert(key, cached);

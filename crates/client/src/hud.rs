@@ -13,7 +13,7 @@ use se_ui::taffy::{
     self,
     style_helpers::{auto, length},
 };
-use se_ui::{DEFAULT_FONT, Font, PanelStyle, TextStyle, TextureLoader, Ui, UiRenderer, hex, srgb};
+use se_ui::{Font, PanelStyle, TextStyle, TextureLoader, Ui, UiRenderer, hex, srgb};
 
 use crate::split_view::{self, PlacedLabel};
 
@@ -41,21 +41,13 @@ pub struct Hud {
     shown: (Vec<PlacedLabel>, f32),
 }
 
-/// Police des textes d'un jeu : `<assets>/fonts/Manrope.ttf`, ou celle du moteur si le projet
-/// n'en a pas (cas d'un projet créé depuis un modèle).
+/// Police des textes d'un jeu : celles du projet, ou celles du moteur (toutes les écritures) si
+/// le projet n'en a pas (cas d'un projet créé depuis un modèle).
 ///
 /// # Errors
 /// Police du projet illisible.
 pub fn project_font(assets: &Path) -> Result<Font> {
-    let own = assets.join(DEFAULT_FONT);
-    if own.exists() {
-        return Font::default_with_fallbacks(assets)
-            .with_context(|| format!("police « {} » illisible", own.display()));
-    }
-    Ok(Font::from_bytes(
-        include_bytes!("../../../assets/fonts/Manrope.ttf").to_vec(),
-        "Manrope.ttf (moteur)",
-    )?)
+    Font::for_project(assets).context("police du projet illisible")
 }
 
 impl Hud {
@@ -126,11 +118,9 @@ impl Hud {
             let [r, g, b, a] = label.color;
             // Une ligne de texte par ligne du composant (tableau des scores, liste d'objectifs).
             for line in label.text.lines() {
-                ui.text(
-                    panel,
-                    line.to_owned(),
-                    TextStyle::new(label.size).color(srgb(r, g, b, a)),
-                );
+                let mut style = TextStyle::new(label.size).color(srgb(r, g, b, a));
+                style.rich = label.rich;
+                ui.text(panel, line.to_owned(), style);
             }
         }
         Ok(())

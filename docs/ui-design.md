@@ -93,6 +93,7 @@ Outils MCP implémentés (`crates/mcp/src/ui.rs`, un outil = une action, chaque 
 | `ui_set` | Change la valeur d'un widget (curseur, interrupteur, liste…) | `run` |
 | `ui_click` | Active un bouton ou un élément de liste | `run` |
 | `ui_input` | Envoie des entrées comme une manette : `up`, `down`, `left`, `right`, `accept`, `back` | `run` |
+| `ui_type` | Écrit dans un champ de texte, dans toutes les écritures ; `composing` : brouillon d'un clavier japonais ; `submit` : Entrée | `run` |
 | `ui_open` | Ouvre un écran (modes `open`, `replace`, `reset`, `back`) | `run` |
 | `ui_get_screen` | Renvoie le JSON `.seui` d'un écran | `read` |
 | `ui_list_templates` | Liste les modèles d'écrans livrés avec le moteur | `read` |
@@ -115,7 +116,9 @@ Un écran = un fichier JSON dans `assets/ui/<nom>.seui` :
     { "type": "slider", "id": "volume", "key": "audio.master", "min": 0, "max": 100 } ] } }
 ```
 
-- Types : `panel`, `text`, `button`, `toggle`, `slider`, `choice`, `bar`, `slot`, `slots`, `image`, `setting`, `hints`, `radial`.
+- Types : `panel`, `text`, `button`, `toggle`, `slider`, `choice`, `input`, `bar`, `slot`, `slots`, `image`, `setting`, `hints`, `radial`.
+- Textes (phase 143) : `"text": "@menu.play"` prend la traduction de la clé dans la langue du jeu ; `"rich": true` lit `[b]gras[/b]`, `[u]souligné[/u]`, `[color=#f2782a]couleur[/color]` et `[icon=ui/piece.png]` (`[[` pour un crochet). En arabe et en hébreu, l'écran est affiché en miroir.
+- `input` : champ de texte d'une ligne. `text` = indication grisée, `value` = texte de départ, `max` = nombre de lettres, `action` = lancée par Entrée.
 - Couleurs : `#rrggbb`, jeton du thème (`accent`, `panel`, `muted`…), opacité `accent@40`.
 - Actions : `back`, `open:<écran>` (sous-menu), `replace:<écran>`, `reset:<écran>`, `none`, sinon événement `action` envoyé au jeu (ex. `quit`).
 - Liaisons : `"bind": "Joueur.Data.health"` lit la valeur dans l'ECS à chaque image (le HUD suit le jeu, l'état reste dans l'ECS).

@@ -4,7 +4,10 @@
 //! - widgets minimaux : panneau, texte, image, bouton ;
 //! - focus au clavier / à la manette (navigation spatiale) et à la souris ;
 //! - rendu par sprites `se_render` (texte rastérisé par `ab_glyph`, mis en cache) ;
-//! - polices de secours (japonais, chinois : [`Font::default_with_fallbacks`]) ;
+//! - toutes les écritures (arabe, hébreu, hindi, japonais…) mises en forme par Parley, avec
+//!   des polices de secours ([`Font::default_with_fallbacks`]) et une interface en miroir
+//!   ([`Ui::set_right_to_left`]) ;
+//! - gras, couleurs et icônes dans une phrase ([`RichText`]) ;
 //! - accessibilité : taille des textes, contraste élevé, filtres daltonisme, sous-titres
 //!   ([`AccessibilitySettings`], [`Subtitles`]).
 //!
@@ -25,12 +28,15 @@
 
 mod accessibility;
 mod draw;
+mod edit;
 mod error;
 mod flow;
 mod font;
 #[cfg(feature = "render")]
 mod render;
+mod rich;
 mod seui;
+mod shape;
 pub mod templates;
 mod theme;
 mod tree;
@@ -40,11 +46,13 @@ pub use accessibility::{
     SUBTITLE_SCALE_RANGE, SubtitleKind, SubtitleLine, Subtitles,
 };
 pub use draw::{Color, DrawCmd, Rect, hex, srgb};
+pub use edit::{DEFAULT_MAX_CHARS, EditKey, LineEditor, TextEdit};
 pub use error::UiError;
 pub use flow::{FlowEvent, FlowSnapshot, Layer, UiFlow};
-pub use font::{CJK_FALLBACK_FONT, DEFAULT_FONT, Font};
+pub use font::{CJK_FALLBACK_FONT, DEFAULT_FONT, FALLBACK_FONTS, Font};
 #[cfg(feature = "render")]
 pub use render::{TextureLoader, UiRenderer};
+pub use rich::{RichText, Span};
 pub use seui::{
     Bindings, Node, NodeType, SEUI_EXTENSION, SEUI_VERSION, ScreenDoc, build_screen, parse_color,
 };

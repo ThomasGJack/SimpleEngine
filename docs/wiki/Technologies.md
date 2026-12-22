@@ -26,6 +26,7 @@ SimpleEngine assemble des bibliothèques libres reconnues, chacune choisie pour 
 | [`rapier2d` / `rapier3d`](https://rapier.rs) | Physique (collisions, corps rigides, articulations) | Mode « déterminisme renforcé » : mêmes calculs au bit près sur tous les PC |
 | [`kira`](https://github.com/tesselode/kira) | Audio : console de mixage à bus libres, spatialisation | Pensé pour les jeux, mixage précis |
 | [`taffy`](https://github.com/DioxusLabs/taffy) + [`ab_glyph`](https://github.com/alexheretic/ab-glyph) | Mise en page (flexbox) et texte de l'UI en jeu | L'UI en jeu est faite maison : légère et pilotable par l'IA |
+| [`parley`](https://github.com/linebender/parley) | Mise en forme des textes : arabe, hébreu, hindi, japonais… | Lettres liées, sens de lecture et coupure des lignes, tout en Rust |
 
 ## Scripts
 

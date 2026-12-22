@@ -84,7 +84,7 @@
             "gap": 8,
             "children": [
               {
-                "type": "button",
+                "type": "input",
                 "id": "chat.input",
                 "text": "Écris un message…  (/ pour une commande)",
                 "action": "send",
