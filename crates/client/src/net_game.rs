@@ -23,6 +23,7 @@
 //!   --mods-url URL        mods du serveur à télécharger par hash avant de rejoindre (phase 88)
 //!   --quality Q           rendu 3D de la ville : auto, low, medium, high, ultra
 //!   --size LxH            taille de la fenêtre et des captures (défaut 960x540)
+//!   --position X,Y        coin haut gauche de la fenêtre, en pixels de l'écran
 //!   --fullscreen          plein écran sans bordure
 //!   --assets DOSSIER, --filter nearest|linear, --no-vsync
 //!   --resource-cache D    cache des scripts client reçus du serveur
@@ -82,7 +83,7 @@ const NET_OPTIONS: &str = "--connect, --name, --latency-ms, --jitter-ms, --loss,
                            --headless, \
                            --screenshot, --assets, --filter, --no-vsync, --resource-cache, \
                            --view-height, --admin-token, --mods-url, --quality, --size, \
-                           --fullscreen, --vr, --vr-simulated, --no-vr, --vr-no-mirror, \
+                           --position, --title, --fullscreen, --vr, --vr-simulated, --no-vr, --vr-no-mirror, \
                            --vr-screenshot";
 
 /// Hauteur visible de la caméra qui suit le joueur (m).
@@ -142,6 +143,8 @@ pub struct NetOptions {
     pub assets: PathBuf,
     /// Filtrage par défaut.
     pub filter: TextureFilter,
+    /// Titre de la fenêtre (`None` : nom du moteur et état de la connexion).
+    pub title: Option<String>,
     /// Synchronisation verticale.
     pub vsync: bool,
     /// Cache des scripts reçus (`None` : `.simpleengine/resource_cache/<nom>`).
@@ -152,6 +155,8 @@ pub struct NetOptions {
     pub quality: Option<se_ecs::RenderQuality>,
     /// Taille de la fenêtre et des captures (pixels).
     pub size: (u32, u32),
+    /// Coin haut gauche de la fenêtre (`None` : choisi par le système).
+    pub position: Option<(i32, i32)>,
     /// Plein écran sans bordure.
     pub fullscreen: bool,
     /// Jeton d'administrateur (panneau d'admin en jeu, F10) ; défaut : `SE_ADMIN_TOKEN`.
@@ -177,6 +182,9 @@ struct LaunchFile {
     version: u32,
     /// Serveur (`nom.de.domaine:port`).
     connect: String,
+    /// Titre de la fenêtre : le nom du jeu.
+    #[serde(default)]
+    title: Option<String>,
     /// Nom du joueur (défaut : « Visiteur » et un numéro).
     #[serde(default)]
     name: Option<String>,
@@ -223,7 +231,11 @@ pub fn launch_args(dir: &Path) -> Result<Option<Vec<String>>> {
         "--name".to_owned(),
         name,
     ];
-    for (flag, value) in [("--quality", file.quality), ("--size", file.size)] {
+    for (flag, value) in [
+        ("--title", file.title),
+        ("--quality", file.quality),
+        ("--size", file.size),
+    ] {
         if let Some(value) = value {
             args.extend([flag.to_owned(), value]);
         }
@@ -234,13 +246,24 @@ pub fn launch_args(dir: &Path) -> Result<Option<Vec<String>>> {
     Ok(Some(args))
 }
 
-/// Dossier d'assets par défaut : `assets/` à côté de l'exécutable (jeu distribué), sinon celui
-/// du dépôt.
+/// Dossier d'assets par défaut : `assets/` à côté de l'exécutable (jeu distribué), sinon
+/// l'archive `data.sepak` du jeu compilé (phase 108), sinon celui du dépôt.
 fn default_assets() -> PathBuf {
+    let pak = || {
+        let pak = crate::game::GameSource::pak_next_to_exe()?;
+        match crate::game::GameSource::from_pak(&pak) {
+            Ok(game) => Some(game.assets),
+            Err(e) => {
+                eprintln!("« {} » illisible : {e:#}", pak.display());
+                None
+            }
+        }
+    };
     std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(|dir| dir.join("assets")))
         .filter(|dir| dir.is_dir())
+        .or_else(pak)
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets"))
 }
 
@@ -275,11 +298,13 @@ impl NetOptions {
             screenshot: None,
             assets: default_assets(),
             filter: TextureFilter::Nearest,
+            title: None,
             vsync: true,
             resource_cache: None,
             view_height: VIEW_HEIGHT,
             quality: None,
             size: (960, 540),
+            position: None,
             fullscreen: false,
             admin_token: std::env::var("SE_ADMIN_TOKEN").ok(),
             mods_url: None,
@@ -349,6 +374,7 @@ impl NetOptions {
                 }
                 "--assets" => options.assets = value("--assets", args.next())?.into(),
                 "--filter" => options.filter = value("--filter", args.next())?.parse()?,
+                "--title" => options.title = Some(value("--title", args.next())?),
                 "--no-vsync" => options.vsync = false,
                 "--resource-cache" => {
                     options.resource_cache = Some(value("--resource-cache", args.next())?.into());
@@ -361,6 +387,16 @@ impl NetOptions {
                         .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
                         .filter(|(w, h)| (64..=16_384).contains(w) && (64..=16_384).contains(h))
                         .with_context(|| format!("--size : « {text} » invalide (ex. 1920x1080)"))?;
+                }
+                "--position" => {
+                    let text = value("--position", args.next())?;
+                    options.position = Some(
+                        text.split_once(',')
+                            .and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?)))
+                            .with_context(|| {
+                                format!("--position : « {text} » invalide (ex. 40,60)")
+                            })?,
+                    );
                 }
                 "--fullscreen" => options.fullscreen = true,
                 "--quality" => {
@@ -470,13 +506,25 @@ impl NetScripts {
                 Err(e) => eprintln!("ressources : {e}"),
             }
         }
+        // Phase 136 : messages des scripts du serveur, pour net.on.
+        for payload in net.drain_extensions_of(se_script_api::net::SCRIPT_MESSAGE_KIND) {
+            if let Err(e) = se_script_api::receive(world, &payload, None) {
+                eprintln!("message du serveur ignoré : {e}");
+            }
+        }
         let step = Duration::from_secs_f64(1.0 / se_core::DEFAULT_TICK_RATE);
         self.accumulator += dt;
         let mut ticks = 0;
         while self.accumulator >= step && ticks < 5 {
             self.accumulator -= step;
             self.host.run_tick(world, step.as_secs_f32());
+            se_script_api::camera_step(world, step.as_secs_f32());
             ticks += 1;
+        }
+        if let Some(mut outbox) = world.get_resource_mut::<se_script_api::NetOutbox>() {
+            for message in outbox.0.drain(..) {
+                net.send_extension(se_script_api::net::SCRIPT_MESSAGE_KIND, message.payload);
+            }
         }
         if ticks == 5 {
             self.accumulator = Duration::ZERO;
@@ -561,6 +609,8 @@ impl NetSession {
         engine
             .world
             .insert_resource(se_physics::Physics3d::default());
+        se_script_api::install_world(&mut engine.world, &mut engine.registry)?;
+        engine.world.insert_resource(se_script_api::NetRole::Client);
         // Phase 84 : mains des joueurs VR et objets tenus.
         se_xr::register_xr_components(&mut engine.registry)?;
         let cache = options.resource_cache.clone().unwrap_or_else(|| {
@@ -729,6 +779,10 @@ impl NetSession {
             )
         });
         let world = &mut self.engine.world;
+        // Phase 136 : un script client a pris la caméra en main (camera.place, camera.follow).
+        if se_script_api::camera::is_scripted(world) {
+            return;
+        }
         match self.camera3d.and_then(|e| world.get_entity_mut(e).ok()) {
             Some(mut entity) => {
                 entity.insert((transform, camera));
@@ -767,6 +821,16 @@ impl NetSession {
     pub fn player_position(&self) -> Option<Vec2> {
         let id = self.net.player()?;
         Some(self.net.display_transform(id)?.translation)
+    }
+
+    /// Titre de la fenêtre : celui du jeu (`--title`), avec l'état tant que la connexion n'est
+    /// pas établie ; sans titre, le nom du moteur et les mesures du réseau.
+    fn window_title(&self) -> String {
+        match &self.options.title {
+            Some(title) if matches!(self.net.state(), ClientState::Connected) => title.clone(),
+            Some(title) => format!("{title} — {}", self.status()),
+            None => format!("{ENGINE_NAME} — {}", self.status()),
+        }
     }
 
     /// Texte d'état (titre de fenêtre, console).
@@ -975,8 +1039,8 @@ impl NetApp {
     }
 
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
-        let attributes = Window::default_attributes()
-            .with_title(format!("{ENGINE_NAME} — {}", self.session.status()))
+        let mut attributes = Window::default_attributes()
+            .with_title(self.session.window_title())
             .with_inner_size(PhysicalSize::new(
                 self.session.options.size.0,
                 self.session.options.size.1,
@@ -987,6 +1051,9 @@ impl NetApp {
                     .fullscreen
                     .then_some(winit::window::Fullscreen::Borderless(None)),
             );
+        if let Some((x, y)) = self.session.options.position {
+            attributes = attributes.with_position(winit::dpi::PhysicalPosition::new(x, y));
+        }
         let window = Arc::new(
             event_loop
                 .create_window(attributes)
@@ -1025,10 +1092,17 @@ impl NetApp {
         if let Some(position) = self.session.player_position() {
             self.camera = Camera2d::new(position, self.session.options.view_height);
         }
+        if let Some((center, height)) =
+            se_script_api::camera::view_2d(&mut self.session.engine.world, 1.0)
+        {
+            self.camera = Camera2d::new(center, height);
+        }
         let Some(renderer) = &mut self.renderer else {
             return Ok(());
         };
         let mut labels = self.session.city.labels(self.session.player_position_3d());
+        // Phase 108 : textes du jeu répliqués par le serveur (scores, consignes).
+        labels.extend(crate::hud::visible_labels(&mut self.session.engine));
         if self.session.net.state() != &ClientState::Connected {
             // Connexion en cours, refusée ou perdue : dit à l'écran, pas seulement au titre.
             labels.push(se_ecs::UiLabel {
@@ -1119,7 +1193,7 @@ impl NetApp {
         }
         if self.last_title.elapsed() >= Duration::from_millis(250) {
             if let Some(window) = &self.window {
-                window.set_title(&format!("{ENGINE_NAME} — {}", self.session.status()));
+                window.set_title(&self.session.window_title());
             }
             self.last_title = Instant::now();
         }

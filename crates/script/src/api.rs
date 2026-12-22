@@ -10,7 +10,7 @@ use std::cell::{Cell, RefCell};
 
 use bevy_ecs::world::World;
 use mlua::{Lua, Table, Value as LuaValue, Variadic};
-use se_command::{Command, EntityId, entity_by_id, existing_ids};
+use se_command::{Command, EntityId, entity_by_id, existing_ids, id_of};
 use se_core::{PressedKeys, Tick};
 use se_ecs::{ComponentRegistry, SerializedComponents};
 
@@ -185,6 +185,7 @@ pub(crate) fn with_api<R>(
                             && crate::fast::set_fast(fast_keys, &mut world, e, &name, &value)
                                 .is_some()
                         {
+                            se_ecs::refresh_attachments(&mut world, e);
                             return Ok(());
                         }
                     }
@@ -271,6 +272,58 @@ pub(crate) fn with_api<R>(
             scope.create_function(|_, id: LuaValue| {
                 let id = to_id(&id)?;
                 Ok(entity_by_id(&mut ctx.world.borrow_mut(), id).is_ok())
+            })?,
+        )?;
+        // Phase 110 : objets attachés.
+        entity.set(
+            "attach",
+            scope.create_function(
+                |_, (id, parent, local): (LuaValue, LuaValue, Option<Table>)| {
+                    let id = to_id(&id)?;
+                    let mut value = serde_json::json!({ "id": to_id(&parent)?.0 });
+                    if let Some(local) = local {
+                        value["local"] = lua_to_json(&LuaValue::Table(local), 0)?;
+                    }
+                    apply(
+                        ctx,
+                        Command::SetComponent {
+                            id,
+                            name: se_ecs::PARENT.to_owned(),
+                            value,
+                        },
+                    )?;
+                    Ok(())
+                },
+            )?,
+        )?;
+        entity.set(
+            "detach",
+            scope.create_function(|_, id: LuaValue| {
+                let mut world = ctx.world.borrow_mut();
+                let e = entity_by_id(&mut world, to_id(&id)?).map_err(runtime)?;
+                Ok(se_ecs::detach(&mut world, e))
+            })?,
+        )?;
+        entity.set(
+            "parent",
+            scope.create_function(|_, id: LuaValue| {
+                let mut world = ctx.world.borrow_mut();
+                let e = entity_by_id(&mut world, to_id(&id)?).map_err(runtime)?;
+                let parent = se_ecs::parent_of(&world, e);
+                Ok(parent.and_then(|p| id_of(&world, p)).map(|i| i.0))
+            })?,
+        )?;
+        entity.set(
+            "children",
+            scope.create_function(|_, id: LuaValue| {
+                let mut world = ctx.world.borrow_mut();
+                let e = entity_by_id(&mut world, to_id(&id)?).map_err(runtime)?;
+                let children = se_ecs::children_of(&world, e);
+                Ok(children
+                    .into_iter()
+                    .filter_map(|c| se_ecs::ensure_id(&mut world, c))
+                    .map(|i| i.0)
+                    .collect::<Vec<_>>())
             })?,
         )?;
         entity.set_readonly(true);
@@ -518,6 +571,11 @@ pub(crate) fn with_api<R>(
             .unwrap_or_default();
         let mut namespaces: std::collections::BTreeMap<String, Table> =
             std::collections::BTreeMap::new();
+        // `net.on` et `net.off` rejoignent les fonctions ajoutées par `se_script_api`.
+        namespaces.insert(
+            "net".to_owned(),
+            crate::events_api::net_table(lua, scope, ctx)?,
+        );
         for ext in extensions {
             let table = match namespaces.get(&ext.namespace) {
                 Some(t) => t.clone(),
@@ -529,12 +587,23 @@ pub(crate) fn with_api<R>(
             };
             let call = ext.call.clone();
             let full = format!("{}.{}", ext.namespace, ext.function);
+            let positional = ext.positional.clone();
             table.set(
                 ext.function.as_str(),
-                scope.create_function(move |lua, args: Option<LuaValue>| {
-                    let args = match args {
-                        Some(v) => lua_to_json(&v, 0)?,
-                        None => serde_json::Value::Object(serde_json::Map::new()),
+                scope.create_function(move |lua, args: Variadic<LuaValue>| {
+                    let args = match (&positional, args.first()) {
+                        (Some(params), _) => {
+                            params
+                                .check(&args)
+                                .map_err(|e| runtime(format!("{full} : {e}")))?;
+                            let mut named = serde_json::Map::new();
+                            for ((name, _), v) in params.items.iter().zip(args.iter()) {
+                                named.insert(name.clone(), lua_to_json(v, 0)?);
+                            }
+                            serde_json::Value::Object(named)
+                        }
+                        (None, Some(v)) => lua_to_json(v, 0)?,
+                        (None, None) => serde_json::Value::Object(serde_json::Map::new()),
                     };
                     let mut world = ctx.world.borrow_mut();
                     match call(&mut world, ctx.registry, args) {

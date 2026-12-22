@@ -25,7 +25,7 @@ fn from_v(x: rp::Vector) -> Vec3 {
     Vec3::new(x.x, x.y, 0.0)
 }
 
-fn owner(c: &rp::Collider) -> Entity {
+pub(crate) fn owner(c: &rp::Collider) -> Entity {
     Entity::from_bits(c.user_data as u64)
 }
 

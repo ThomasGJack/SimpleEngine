@@ -42,7 +42,7 @@ const FILLERS: &[&str] = &[
 ];
 
 /// Couleur linéaire nommée (FR/EN, masculin/féminin/pluriel).
-fn color(word: &str) -> Option<[f32; 3]> {
+pub(crate) fn named_color(word: &str) -> Option<[f32; 3]> {
     let w = word.trim_end_matches('s');
     Some(match w {
         "rouge" | "red" => [0.8, 0.05, 0.04],
@@ -73,7 +73,7 @@ pub fn material_from_text(text: &str) -> Parsed<Material3d> {
     let (mut dark, mut light, mut very, mut glow) = (false, false, false, false);
     for word in words(text) {
         let w = word.as_str();
-        let known = if let Some(c) = color(w) {
+        let known = if let Some(c) = named_color(w) {
             tint = Some(c);
             true
         } else {
@@ -202,8 +202,40 @@ pub fn material_from_text(text: &str) -> Parsed<Material3d> {
                     glow = true;
                     true
                 }
-                "cartoon" | "toon" | "cel" => {
+                "cartoon" | "toon" | "cel" | "manga" | "anime" => {
                     m.style = MaterialStyle::Toon;
+                    true
+                }
+                "hachure" | "hachures" | "hachee" | "hachees" | "crayon" | "croquis"
+                | "hatching" | "hatched" | "pencil" | "sketch" => {
+                    m.style = MaterialStyle::Hatching;
+                    true
+                }
+                "aquarelle" | "lavis" | "watercolor" | "watercolour" => {
+                    m.style = MaterialStyle::Watercolor;
+                    true
+                }
+                "encre" | "ink" | "inked" | "bd" | "comics" => {
+                    m.style = MaterialStyle::Ink;
+                    if m.outline == 0.0 {
+                        m.outline = 0.02;
+                    }
+                    true
+                }
+                "ps1" | "retro" | "psx" | "32bits" => {
+                    m.style = MaterialStyle::Ps1;
+                    true
+                }
+                "peint" | "peinte" | "peinture" | "painted" | "painterly" | "huile" | "oil" => {
+                    m.style = MaterialStyle::Painted;
+                    true
+                }
+                "fin" | "fine" | "fins" | "fines" | "serre" | "serrees" | "dense" => {
+                    m.style_scale = 2.0;
+                    true
+                }
+                "epais" | "epaisse" | "large" | "larges" | "gros" | "bold" | "thick" => {
+                    m.style_scale = 0.5;
                     true
                 }
                 "contour" | "outline" | "outlined" => {
@@ -267,7 +299,7 @@ pub fn effect_from_text(text: &str) -> Parsed<ParticleEmitter> {
     let mut magic = false;
     for word in words(text) {
         let w = word.as_str();
-        let known = if let Some(c) = color(w) {
+        let known = if let Some(c) = named_color(w) {
             tint = Some(c);
             true
         } else {

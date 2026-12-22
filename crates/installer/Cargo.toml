@@ -13,6 +13,7 @@ name = "simpleengine-setup"
 path = "src/main.rs"
 
 [dependencies]
+se_starter.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 serde.workspace = true

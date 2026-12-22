@@ -239,7 +239,7 @@
     <article data-phase="81"><h4>Cohue</h4><p>Foules de personnages tous uniques.</p></article>
     <article data-phase="82"><h4>Semis</h4><p>Génération procédurale : îles, donjons, labyrinthes.</p></article>
     <article data-phase="83"><h4>Relief</h4><p>Terrain en maillage, falaises et surplombs.</p></article>
-    <article data-phase="84"><h4>Immersion</h4><p>Réalité virtuelle et XR.</p></article>
+    <article data-phase="84"><h4>Immersion</h4><p>Réalité virtuelle OpenXR, testée sur casque simulé.</p></article>
     <article data-phase="85"><h4>Sillage</h4><p>Enregistrement et rejeu des trajets.</p></article>
     <article data-phase="91"><h4>Tamis</h4><p>Optimisation des scènes chargées : LOD, HLOD, tri par vue.</p></article>
     <article data-phase="98"><h4>Élan</h4><p>Optimisation CPU : tick parallèle, chargement, Luau natif.</p></article>
@@ -300,6 +300,24 @@ cargo run -p editor</code></pre>
       <p class="petit">Prérequis : Rust 1.100 (installé automatiquement par rustup) et un GPU compatible Vulkan ou DirectX 12. Voir le <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Installer-SimpleEngine" rel="noopener">wiki</a>.</p>
     </div>
   </div>
+  <div class="dl dl--demo" id="demo">
+    <div class="dl__principal">
+      <div class="dl__entete">
+        <h3>Ville RP, la démo en ligne</h3>
+        <span class="badge">Serveur public</span>
+      </div>
+      <p>Une ville de 600 mètres de côté partagée par tous les joueurs : 1500 piétons, 400 voitures en circulation, des avions, 40 commerces et une forêt de 300&nbsp;000 arbres. Marchez, achetez, prenez le volant d'une voiture garée.</p>
+      <div class="dl__boutons">
+        <a class="bouton bouton--plein" href="/demo/VilleRP-windows-x64.zip" download>Télécharger la démo pour Windows</a>
+      </div>
+      <p class="petit">Décompressez l'archive puis lancez <code>VilleRP.exe</code> : le jeu rejoint le serveur sans compte ni installation. Windows 10 ou 11, carte graphique Vulkan ou DirectX 12, 64 joueurs au maximum. <a href="/demo/VilleRP-windows-x64.zip.sha256">Empreinte SHA-256</a>.</p>
+    </div>
+    <div class="dl__cote">
+      <img src="/img/ville_rp_en_ligne.jpg" alt="Une rue de la Ville RP avec ses piétons et ses voitures" loading="lazy" width="1280" height="720">
+      <h4>Commandes</h4>
+      <p class="petit">ZQSD pour marcher et conduire, A et E pour tourner la caméra, F pour monter en voiture, H pour l'aide.</p>
+    </div>
+  </div>
 </section>
 
 <section class="section section--sombre" id="wiki">
@@ -328,6 +346,7 @@ cargo run -p editor</code></pre>
       <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Scripts-Luau" rel="noopener">Scripts Luau</a>
       <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/IA-et-MCP" rel="noopener">L'IA et le MCP</a>
       <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Rendu-2D-et-3D" rel="noopener">Rendu 2D et 3D</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Realite-virtuelle" rel="noopener">Réalité virtuelle</a>
       <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Ressources-et-mises-a-jour-a-chaud" rel="noopener">Ressources et mises à jour à chaud</a>
       <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Creer-sa-premiere-mini-IA" rel="noopener">Créer une IA de PNJ</a>
       <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Mods" rel="noopener">Mods</a>

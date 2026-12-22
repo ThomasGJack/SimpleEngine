@@ -84,6 +84,8 @@ const REJECT_GRACE: Duration = Duration::from_millis(500);
 const INPUT_BACKLOG: usize = 8;
 /// Ticks sans entrée avant de finir la chute d'un joueur dont la connexion s'est tue (0,5 s).
 const STARVED_TICKS: u32 = 10;
+/// Silence au-delà duquel la chute finie sans le joueur est définitive (1,5 s à 20 Hz).
+const FORGIVEN_TICKS: u32 = 30;
 /// Entrées gardées au maximum par client.
 const MAX_QUEUED_INPUTS: usize = 64;
 /// Budget d'octets des entités d'un instantané (≈ 15 Ko/s à 20 Hz, en-têtes compris).
@@ -413,6 +415,47 @@ struct Tracked {
     idle_ticks: u32,
     /// Portée sonore (`NetAudible`, phase 100).
     audible: Option<f32>,
+    /// Position qui décide de la zone d'intérêt : celle de l'ancêtre le plus haut pour un
+    /// objet attaché (phase 110), pour qu'une voiture et ses roues entrent et sortent ensemble.
+    anchor: Vec2,
+}
+
+/// Phase 110 : liens entre entités répliquées, recalculés à chaque tick. Vide (et sans coût)
+/// quand rien n'est attaché.
+#[derive(Debug, Default)]
+struct NetLinks {
+    parent: IdMap<u32>,
+    children: IdMap<Vec<u32>>,
+    /// Enfants dont le lien est déjà parti vers les clients : ils n'ont plus besoin
+    /// d'instantanés tant que le client connaît leur parent.
+    announced: Vec<(u32, u32)>,
+}
+
+impl NetLinks {
+    /// Complète des apparitions : chacune amène toute sa famille, parents d'abord.
+    fn with_family(&self, picked: Vec<u32>, wanted: impl Fn(u32) -> bool) -> Vec<u32> {
+        if self.parent.is_empty() {
+            return picked;
+        }
+        let mut seen = HashSet::new();
+        let mut out = Vec::with_capacity(picked.len());
+        for id in picked {
+            let mut top = id;
+            while let Some(parent) = self.parent.get(&top).filter(|p| wanted(**p)) {
+                top = *parent;
+            }
+            let mut stack = vec![top];
+            while let Some(current) = stack.pop() {
+                if (current == id || wanted(current)) && seen.insert(current) {
+                    out.push(current);
+                }
+                if let Some(children) = self.children.get(&current) {
+                    stack.extend(children.iter().rev());
+                }
+            }
+        }
+        out
+    }
 }
 
 /// Ce qu'un spectateur sait d'une entité.
@@ -502,6 +545,16 @@ enum ViewerKind {
     Bot { brain: BotBrain },
 }
 
+/// Un joueur dont la connexion se tait en plein saut retombe, pour les autres. S'il revient
+/// vite, ses entrées reprennent là où il s'est arrêté : son client les a déjà prédites de là.
+#[derive(Debug, Clone, Copy)]
+struct UnaskedFall {
+    pose: NetPose,
+    state: WalkState,
+    /// Où la chute l'a mené ; ailleurs, le jeu l'a déplacé et il y reste.
+    reached: NetPose,
+}
+
 #[derive(Debug)]
 struct Viewer {
     entity: Entity,
@@ -511,6 +564,8 @@ struct Viewer {
     last_applied: u32,
     /// Ticks de suite sans entrée reçue.
     starved: u32,
+    /// Chute finie à la place du joueur pendant que sa connexion se taisait.
+    fall: Option<UnaskedFall>,
     known: IdMap<Known>,
     /// Cellule au tick précédent (`None` : zone d'intérêt à recalculer entièrement).
     cell: Option<Cell>,
@@ -542,6 +597,7 @@ impl Viewer {
             inputs: BTreeMap::new(),
             last_applied: 0,
             starved: 0,
+            fall: None,
             known: IdMap::default(),
             cell: None,
             bytes: vec![0; ring.max(1)],
@@ -560,6 +616,20 @@ impl Viewer {
     fn bytes_per_sec(&self) -> u32 {
         self.bytes.iter().sum()
     }
+
+    /// Oublie la chute si le jeu a déplacé le joueur depuis.
+    fn check_fall(&mut self, now: Option<NetPose>) {
+        if self.fall.is_some_and(|fall| Some(fall.reached) != now) {
+            self.fall = None;
+        }
+    }
+
+    /// Chute encore pardonnée : le joueur lui-même se voit toujours là où il s'est arrêté.
+    fn forgiven(&self) -> Option<&UnaskedFall> {
+        self.fall
+            .as_ref()
+            .filter(|_| self.starved <= FORGIVEN_TICKS)
+    }
 }
 
 /// Serveur de jeu.
@@ -571,6 +641,8 @@ pub struct NetServer {
     clients: HashMap<u64, ClientSlot>,
     sessions: HashMap<SessionToken, Session>,
     tracked: IdMap<Tracked>,
+    /// Phase 110 : objets attachés (parents et enfants répliqués).
+    links: NetLinks,
     viewers: BTreeMap<u32, Viewer>,
     grid: AoiGrid,
     next_net_id: u32,
@@ -722,9 +794,12 @@ fn plane_pose(world: &World, entity: Entity) -> Option<(Transform, f32)> {
 }
 
 /// État de marche à joindre à l'instantané d'un joueur à pied ; rien pour l'état ordinaire.
-fn walking_state(world: &World, net_id: u32, avatar: Entity) -> Option<ControlState> {
-    let state = world.get::<WalkState>(avatar)?;
-    (*state != WalkState::STANDING).then(|| ControlState {
+fn walking_state(world: &World, net_id: u32, viewer: &Viewer) -> Option<ControlState> {
+    let state = match viewer.forgiven() {
+        Some(fall) => fall.state,
+        None => *world.get::<WalkState>(viewer.entity)?,
+    };
+    (state != WalkState::STANDING).then(|| ControlState {
         net_id,
         data: state.encode(),
     })
@@ -879,6 +954,7 @@ impl NetServer {
             clients: HashMap::new(),
             sessions: HashMap::new(),
             tracked: IdMap::default(),
+            links: NetLinks::default(),
             viewers: BTreeMap::new(),
             grid: AoiGrid::new(config.aoi_cell_size),
             next_net_id: 1,
@@ -1569,6 +1645,8 @@ impl NetServer {
             NetId(net_id),
             // Les joueurs pilotent le LOD de simulation (phase 99).
             se_core::SimViewer::default(),
+            // Voiture détruite : le joueur assis dedans reste en jeu (phase 110).
+            se_ecs::KeepWhenParentRemoved,
         );
         let entity = match &self.config.player_model {
             // 3D : modèle posé au sol, teinté de la couleur du joueur. Son animation (marche /
@@ -2082,6 +2160,7 @@ impl NetServer {
                 continue;
             };
             let state = world.get::<WalkState>(viewer.entity).copied();
+            viewer.check_fall(Some(pose));
             let mut walk = WalkMove {
                 avatar: viewer.entity,
                 pose,
@@ -2106,9 +2185,19 @@ impl NetServer {
                                 && !walk.state.grounded
                             {
                                 walk.count = 1;
+                                viewer.fall.get_or_insert(UnaskedFall {
+                                    pose,
+                                    state: walk.state,
+                                    reached: pose,
+                                });
                             }
                             break;
                         };
+                        if let Some(fall) = viewer.forgiven() {
+                            walk.pose = fall.pose;
+                            walk.state = fall.state;
+                        }
+                        viewer.fall = None;
                         viewer.starved = 0;
                         viewer.last_applied = seq;
                         if let Some(hook) = self.control_hook.as_mut()
@@ -2140,6 +2229,13 @@ impl NetServer {
             }
         }
         self.walk(world, &mut moves, dt, speed, three_d);
+        for viewer in self.viewers.values_mut() {
+            if let Some(fall) = &mut viewer.fall
+                && let Some(pose) = pose_in(world, viewer.entity)
+            {
+                fall.reached = pose;
+            }
+        }
         moves.clear();
         self.moves = moves;
     }
@@ -2191,7 +2287,7 @@ impl NetServer {
         let changes = self.track_entities(world, registry);
         self.grid.clear();
         for (net_id, t) in &self.tracked {
-            self.grid.insert(*net_id, t.position);
+            self.grid.insert(*net_id, t.anchor);
         }
         let mut spawn_cache: HashMap<u32, Vec<u8>> = HashMap::new();
         let mut total = 0;
@@ -2233,6 +2329,7 @@ impl NetServer {
         let Some(me) = self.tracked.get(&viewer_id) else {
             return 0;
         };
+        viewer.check_fall(pose_in(world, viewer.entity));
         let (my_position, my_rotation, my_layer) = (me.position, me.rotation, me.layer);
         if viewer.layer != my_layer {
             // Changement de couche : zone d'intérêt recalculée entièrement.
@@ -2244,8 +2341,8 @@ impl NetServer {
         let control = match (&viewer.kind, self.control_hook.as_mut()) {
             (ViewerKind::Remote { .. }, Some(hook)) => hook
                 .control_state(world, viewer.entity)
-                .or_else(|| walking_state(world, viewer_id, viewer.entity)),
-            (ViewerKind::Remote { .. }, None) => walking_state(world, viewer_id, viewer.entity),
+                .or_else(|| walking_state(world, viewer_id, viewer)),
+            (ViewerKind::Remote { .. }, None) => walking_state(world, viewer_id, viewer),
             _ => None,
         };
         let cell = self.grid.cell_of(my_position);
@@ -2337,6 +2434,14 @@ impl NetServer {
                 }
             }
             entering = self.pick_spawns(viewer_id, viewer, my_position, cell, available);
+        }
+        // Phase 110 : une voiture apparaît avec ses roues et ses phares, dans le même lot.
+        let entering = self.links.with_family(entering, |id| {
+            !viewer.known.contains_key(&id)
+                && self.tracked.get(&id).is_some_and(|t| t.layer == my_layer)
+        });
+        if !self.links.parent.is_empty() {
+            viewer.pending.retain(|id| !entering.contains(id));
         }
         for net_id in entering {
             let Some(t) = self.tracked.get(&net_id) else {
@@ -2581,8 +2686,21 @@ impl NetServer {
         let mut candidates: Vec<Candidate> = Vec::new();
         let mut max_coord = 0u32;
         let mut height_bits = 1u32;
+        // Phase 110 : le client place lui-même un objet attaché d'après son parent.
+        let follows: HashSet<u32> = self
+            .links
+            .announced
+            .iter()
+            .filter(|(_, parent)| viewer.known.contains_key(parent))
+            .map(|(child, _)| *child)
+            .collect();
         for (net_id, known) in &mut viewer.known {
             if *net_id == viewer_id || Some(*net_id) == controlled {
+                continue;
+            }
+            if !follows.is_empty() && follows.contains(net_id) {
+                // Ses champs repartent en entier quand il sera détaché.
+                known.sent = None;
                 continue;
             }
             let Some(t) = self.tracked.get(net_id) else {
@@ -2759,7 +2877,7 @@ impl NetServer {
                 net_id: viewer_id,
                 position: my_position,
                 rotation: my_rotation,
-                height: my_height,
+                height: viewer.forgiven().map_or(my_height, |fall| fall.pose.height),
                 flags: my_flags,
                 fields: allowed,
             }),
@@ -2866,7 +2984,7 @@ impl NetServer {
                 net_id: viewer_id,
                 position: my_position,
                 rotation: my_rotation,
-                height: my_height,
+                height: viewer.forgiven().map_or(my_height, |fall| fall.pose.height),
                 flags: my_flags,
             }),
             entities,
@@ -2887,6 +3005,11 @@ impl NetServer {
 
     /// Attribue les `NetId`, relève positions, cellules, disparitions et composants modifiés.
     fn track_entities(&mut self, world: &mut World, registry: &ComponentRegistry) -> Changes {
+        // Les entrées des joueurs et le gameplay ont pu bouger des parents depuis le tick.
+        se_ecs::propagate_attachments(world);
+        self.links.parent.clear();
+        self.links.children.clear();
+        self.links.announced.clear();
         let mut query = world.query::<(
             Entity,
             &Replicated,
@@ -2929,6 +3052,7 @@ impl NetServer {
         };
         let mut alive = HashSet::with_capacity(found.len());
         let mut moved = Vec::new();
+        let mut attached: Vec<(u32, Entity)> = Vec::new();
         for (entity, id, transform, height, avatar, is_player, forced, layer, audible) in found {
             let net_id = match id {
                 Some(id) => id.0,
@@ -2939,7 +3063,20 @@ impl NetServer {
                 }
             };
             alive.insert(net_id);
-            let cell = self.grid.cell_of(transform.translation);
+            let mut anchor = transform.translation;
+            let mut layer = layer;
+            if se_ecs::parent_of(world, entity).is_some() {
+                attached.push((net_id, entity));
+                let root = se_ecs::root_of(world, entity);
+                if let Some((pose, _)) = plane_pose(world, root) {
+                    anchor = pose.translation;
+                }
+                // Un joueur garde sa couche : elle décide de ce qu'il voit.
+                if !is_player {
+                    layer = world.get::<Layer>(root).map_or(DEFAULT_LAYER, |l| l.0);
+                }
+            }
+            let cell = self.grid.cell_of(anchor);
             let avatar_flag = if avatar { FLAG_AVATAR } else { 0 };
             match self.tracked.get_mut(&net_id) {
                 Some(entry) => {
@@ -2960,6 +3097,7 @@ impl NetServer {
                         moved.push((net_id, cell));
                     }
                     entry.layer = layer;
+                    entry.anchor = anchor;
                     entry.audible = audible;
                     if (entry.key.0, entry.key.1) == (key.0, key.1) {
                         entry.idle_ticks = entry.idle_ticks.saturating_add(1);
@@ -3002,6 +3140,7 @@ impl NetServer {
                             importance: forced.unwrap_or_else(|| default_importance(is_player, 0)),
                             idle_ticks: 0,
                             audible,
+                            anchor,
                         },
                     );
                 }
@@ -3015,6 +3154,15 @@ impl NetServer {
             .collect();
         for id in &removed {
             self.tracked.remove(id);
+        }
+        // Tous les identifiants réseau sont attribués : les liens peuvent les citer.
+        attached.sort_unstable();
+        for (net_id, entity) in attached {
+            let parent = se_ecs::parent_of(world, entity).and_then(|p| world.get::<NetId>(p));
+            if let Some(NetId(parent)) = parent.filter(|p| self.tracked.contains_key(&p.0)) {
+                self.links.parent.insert(net_id, *parent);
+                self.links.children.entry(*parent).or_default().push(net_id);
+            }
         }
         let mut updated = HashMap::new();
         let tick = self.tick;
@@ -3084,6 +3232,15 @@ impl NetServer {
                 if !first && !change.all.is_empty() {
                     updated.insert(*net_id, change);
                 }
+            }
+        }
+        for (child, parent) in &self.links.parent {
+            let announced = self
+                .tracked
+                .get(child)
+                .and_then(|t| se_core::parent_id(&t.components));
+            if announced == Some(u64::from(*parent)) {
+                self.links.announced.push((*child, *parent));
             }
         }
         moved.sort_unstable();

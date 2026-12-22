@@ -14,6 +14,7 @@ pub mod metrics;
 pub mod mods;
 pub mod persistence;
 pub mod resources;
+pub mod script_net;
 pub mod script_players;
 pub mod shard_tools;
 pub mod shutdown;
@@ -186,9 +187,16 @@ impl GameServer {
         )? {
             println!("données de gameplay : {e}");
         }
+        // Matériaux réels (phase 152) : `material.*` et les `.semat` du projet.
+        if let Err(e) = se_script::install_matter(&mut engine.world, &asset_root_of(config)) {
+            println!("matériaux du projet : {e}");
+        }
         // Phase 69 : mini IA (cerveaux sur le navmesh, mini vies, dialogues, apprentissage
         // borné), avant les ressources pour que leurs scripts aient `living.*` et `talk.*`.
         install_mini_ia(&mut engine, &data_root, &asset_root_of(config), config)?;
+        // Phase 136 : physique, navigation et réseau dans les scripts.
+        se_script_api::install(&mut engine)?;
+        engine.world.insert_resource(se_script_api::NetRole::Server);
         if let Some(dir) = resources {
             let manager = resources::start_resources(&mut engine, dir)?;
             engine.world.insert_non_send(manager);
@@ -274,6 +282,7 @@ impl GameServer {
         se_vehicle::install_net_server(&mut net);
         net.set_join_filter(admin.join_filter());
         net.assign_net_ids(&mut engine.world);
+        se_net::add_session_hooks(&mut engine.world);
         if let Some(p) = &persistence {
             net.set_session_loader(p.loader());
         }
@@ -375,15 +384,21 @@ impl GameServer {
             {
                 self.script_players
                     .update(&mut self.engine.world, &self.engine.registry);
+                script_net::receive(&mut self.net, &mut self.engine.world);
             }
         }
         {
             let _s = profiler.scope("logique");
             self.building.act(&mut self.engine);
             self.engine.tick();
+            for fault in self.engine.take_new_faults() {
+                eprintln!("{fault}");
+                se_debug::crash::note(fault.to_string());
+            }
         }
         building::mark_replicated(&mut self.engine.world);
         self.net.assign_net_ids(&mut self.engine.world);
+        script_net::send(&mut self.net, &mut self.engine.world);
         if let Some(shard) = self.shard.as_mut() {
             shard.outgoing(&mut self.net, &mut self.engine.world, &self.engine.registry);
         }

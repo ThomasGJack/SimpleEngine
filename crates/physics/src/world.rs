@@ -25,9 +25,11 @@ use glam::Vec2;
 use rapier2d::prelude as rp;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep};
-use se_ecs::{ComponentRegistry, EcsError, Transform};
+use se_ecs::{AttachedTo, ComponentRegistry, EcsError, Transform};
 
+use crate::character2d::owner;
 use crate::contacts::ContactRecorder2d;
+use crate::family::Families;
 use crate::{BodyKind, Collider, ColliderShape, PhysicsError, RigidBody};
 
 /// Gravité par défaut (m/s²), Y vers le haut.
@@ -56,6 +58,7 @@ type RemovedReaders = (
     RemovedComponents<'static, 'static, Transform>,
     RemovedComponents<'static, 'static, RigidBody>,
     RemovedComponents<'static, 'static, Collider>,
+    RemovedComponents<'static, 'static, AttachedTo>,
 );
 type BodyQuery = (
     Entity,
@@ -72,8 +75,20 @@ type ChangedFilter = (
         Changed<RigidBody>,
         Changed<Collider>,
         Changed<EntityId>,
+        Changed<AttachedTo>,
     )>,
 );
+
+/// Phase 110 : un corps dynamique attaché à une autre entité suit son parent, il ne tombe pas
+/// tout seul. Détaché, il redevient dynamique.
+fn follow_parent(world: &World, entry: &mut Entry) {
+    if let Some(body) = &mut entry.body
+        && body.kind == BodyKind::Dynamic
+        && world.get::<AttachedTo>(entry.entity).is_some()
+    {
+        body.kind = BodyKind::Kinematic;
+    }
+}
 
 fn entry_of(
     (entity, transform, body, collider, id): (
@@ -98,6 +113,17 @@ fn entry_of(
             collider: collider.copied(),
         },
     )
+}
+
+/// Un objet attaché ne touche ni son parent, ni les autres enfants (phase 110).
+struct FamilyRules(Families);
+
+impl rp::PhysicsHooks for FamilyRules {
+    fn filter_contact_pair(&self, context: &rp::PairFilterContext) -> Option<rp::SolverFlags> {
+        let one = context.colliders.get(context.collider1)?;
+        let two = context.colliders.get(context.collider2)?;
+        (!self.0.same(owner(one), owner(two))).then_some(rp::SolverFlags::COMPUTE_RIGID_IMPULSES)
+    }
 }
 
 /// Ce que la physique sait d'une entité depuis le dernier tick.
@@ -147,6 +173,11 @@ pub struct Physics {
     entries: Vec<(SortKey, Entry)>,
     handles: Vec<rp::RigidBodyHandle>,
     gone: Vec<Entity>,
+    /// Corps créés depuis le dernier pas.
+    new_bodies: bool,
+    family_changes: Vec<Entity>,
+    /// Objets attachés les uns aux autres.
+    families: Families,
 }
 
 impl Physics {
@@ -242,17 +273,28 @@ impl Physics {
         self.since = Some(world.increment_change_tick());
     }
 
-    /// Pas de durée nulle : `rapier2d` prend en compte les changements sans rien déplacer.
-    /// (`detect_collisions` oublierait d'éveiller les corps neufs, figés ensuite.)
+    /// `rapier2d` prend en compte les changements sans rien déplacer (voir la version 3D).
     fn apply_changes(&mut self) {
-        self.world.integration_parameters.dt = 0.0;
-        self.world.step_with_events(&(), &self.contacts);
+        let rules = FamilyRules(self.families.clone());
+        if std::mem::take(&mut self.new_bodies) {
+            self.world.integration_parameters.dt = 0.0;
+            self.world.step_with_events(&rules, &self.contacts);
+        }
+        self.world.detect_collisions(&rules, &self.contacts);
     }
 
     /// `true` avant la première synchronisation.
     #[must_use]
     pub fn is_fresh(&self) -> bool {
         self.since.is_none()
+    }
+
+    /// Masse d'un corps en kg (`None` : entité pas encore simulée, ou corps immobile).
+    #[must_use]
+    pub fn mass_of(&self, entity: Entity) -> Option<f32> {
+        let body = self.links.get(&entity)?.body?;
+        let mass = self.world.bodies.get(body)?.mass();
+        (mass > 0.0).then_some(mass)
     }
 
     /// Calcule un tick : ECS → `rapier2d` (entités modifiées), un pas de `dt` secondes,
@@ -286,12 +328,13 @@ impl Physics {
         //    supprimées dans un ordre stable.
         self.gone.clear();
         let state = self.removed.get_or_insert_with(|| SystemState::new(world));
-        if let Ok((mut a, mut b, mut c)) = state.get_mut(world) {
+        if let Ok((mut a, mut b, mut c, mut d)) = state.get_mut(world) {
             let known = &self.known;
             self.gone.extend(
                 a.read()
                     .chain(b.read())
                     .chain(c.read())
+                    .chain(d.read())
                     .filter(|e| known.contains(e)),
             );
         }
@@ -325,6 +368,24 @@ impl Physics {
         self.gone = gone;
 
         // 2. Création, reconstruction ou mise à jour, dans l'ordre des IDs.
+        for (_, entry) in &mut entries {
+            follow_parent(world, entry);
+            self.families
+                .refresh(world, entry.entity, &mut self.family_changes);
+        }
+        for entity in self.family_changes.drain(..) {
+            let Some(link) = self.links.get(&entity) else {
+                continue;
+            };
+            if let Some(c) = self.world.colliders.get_mut(link.collider) {
+                c.set_active_hooks(rp::ActiveHooks::FILTER_CONTACT_PAIRS);
+            }
+            if let Some(body) = link.body {
+                self.world
+                    .islands
+                    .wake_up(&mut self.world.bodies, body, true);
+            }
+        }
         for (key, entry) in &entries {
             self.known.insert(entry.entity);
             match self.sync_entry(entry) {
@@ -362,7 +423,9 @@ impl Physics {
         self.handles.extend(self.world.islands.active_bodies());
         self.world.gravity = rp::Vector::new(config.gravity.x, config.gravity.y);
         self.world.integration_parameters.dt = dt;
-        self.world.step_with_events(&(), &self.contacts);
+        self.world
+            .step_with_events(&FamilyRules(self.families.clone()), &self.contacts);
+        self.new_bodies = false;
         self.report_contacts(world);
 
         // 4. Réécriture des corps éveillés avant ou après le pas.
@@ -403,6 +466,7 @@ impl Physics {
         let Some(link) = self.links.remove(&entity) else {
             return;
         };
+        self.families.forget(entity);
         self.removed_colliders.push((link.collider, link.id));
         match link.body {
             Some(body) => {
@@ -511,7 +575,12 @@ impl Physics {
             .density(collider.density)
             .sensor(collider.sensor)
             .user_data(u128::from(entry.entity.to_bits()))
-            .active_events(rp::ActiveEvents::COLLISION_EVENTS);
+            .active_events(rp::ActiveEvents::COLLISION_EVENTS)
+            .active_hooks(if self.families.contains(entry.entity) {
+                rp::ActiveHooks::FILTER_CONTACT_PAIRS
+            } else {
+                rp::ActiveHooks::empty()
+            });
 
         let (body_handle, collider_handle) = match entry.body {
             Some(body) => {
@@ -534,6 +603,7 @@ impl Physics {
                     builder = builder.lock_rotations();
                 }
                 let (b, c) = self.world.insert(builder, shape);
+                self.new_bodies = true;
                 (Some(b), c)
             }
             None => {
@@ -643,6 +713,13 @@ pub(crate) fn register_controller(registry: &mut ComponentRegistry) -> Result<()
 pub fn add_physics_systems(engine: &mut Engine, config: PhysicsConfig) {
     engine.world.insert_resource(config);
     engine.world.insert_resource(Physics::default());
+    // Partie rejouable (phase 111) : le monde rapier est refait depuis l'ECS au départ.
+    engine
+        .world
+        .get_resource_or_insert_with(se_core::SessionHooks::default)
+        .reset("physics2d", |world, _| {
+            world.insert_resource(Physics::default());
+        });
     engine.add_fixed_systems(physics_step);
 }
 

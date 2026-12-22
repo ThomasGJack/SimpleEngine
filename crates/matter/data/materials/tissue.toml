@@ -1,0 +1,290 @@
+# Fichier produit par tools/materials/import_sources.py : ne pas l'éditer à la main.
+version = 1
+family = "tissue"
+temperature = 293.15
+
+[[material]]
+id = "skin"
+name_fr = "Peau"
+name_en = "Skin"
+tags = ["tissue"]
+temperature = 310.15
+finish = "raw"
+shading = "subsurface"
+color = { value = [0.799, 0.485, 0.347], unit = "sRGB linear", source = "physicallybased" }
+density = { value = 1100.0, unit = "kg/m3", source = "pnnl-15870", range = [1020.0, 1100.0], check = { value = 1020.0, source = "physicallybased" } }
+emissivity = { value = 0.9845, unit = "1", source = "wikipedia-emissivity", range = [0.97, 0.999] }
+ior = { value = 1.4, unit = "1", source = "physicallybased" }
+
+[[material]]
+id = "muscle"
+name_fr = "Muscle"
+name_en = "Muscle"
+tags = ["tissue"]
+temperature = 310.15
+finish = "raw"
+shading = "subsurface"
+color = { value = [0.262, 0.0284, 0.0242], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1040.0, unit = "kg/m3", source = "pnnl-15870" }
+specific_heat = { value = 3500.0, unit = "J/(kg.K)", source = "wikipedia-heat" }
+
+[[material]]
+id = "fat"
+name_fr = "Graisse"
+name_en = "Adipose tissue"
+tags = ["tissue"]
+temperature = 310.15
+finish = "raw"
+shading = "subsurface"
+color = { value = [0.855, 0.68, 0.328], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 920.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "bone_cortical"
+name_fr = "Os compact"
+name_en = "Cortical bone"
+aliases = ["os", "bone"]
+tags = ["tissue", "bone"]
+temperature = 310.15
+finish = "raw"
+color = { value = [0.793, 0.793, 0.664], unit = "sRGB linear", source = "physicallybased" }
+density = { value = 1850.0, unit = "kg/m3", source = "pnnl-15870", range = [1600.0, 1990.0], check = { value = 1990.0, source = "biological-materials" }, note = "sources en désaccord, marge élargie (wikipedia-strength)" }
+young_modulus = { value = 16.0, unit = "GPa", source = "openstax-young", range = [9.0, 25.3], note = "sources en désaccord, marge élargie (biological-materials)" }
+tensile_strength = { value = 130.0, unit = "MPa", source = "wikipedia-strength", range = [50.0, 130.0], note = "sources en désaccord, marge élargie (biological-materials)" }
+compressive_strength = { value = 135.0, unit = "MPa", source = "wikipedia-compressive", range = [100.0, 170.0], check = { value = 180.0, source = "biological-materials" } }
+fracture_toughness = { value = 4.65, unit = "MPa.m^0.5", source = "biological-materials", range = [3.5, 5.8] }
+ior = { value = 1.5, unit = "1", source = "physicallybased" }
+
+[[material]]
+id = "bone_cancellous"
+name_fr = "Os spongieux"
+name_en = "Cancellous bone"
+tags = ["tissue", "bone"]
+temperature = 310.15
+finish = "raw"
+color = { value = [0.761, 0.624, 0.423], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 570.0, unit = "kg/m3", source = "biological-materials", range = [140.0, 1000.0] }
+young_modulus = { value = 1.15, unit = "GPa", source = "biological-materials", range = [0.8, 1.5] }
+tensile_strength = { value = 10.0, unit = "MPa", source = "biological-materials", range = [1.0, 100.0] }
+fracture_toughness = { value = 0.65, unit = "MPa.m^0.5", source = "biological-materials", range = [0.5, 0.8] }
+
+[[material]]
+id = "brain"
+name_fr = "Cerveau"
+name_en = "Brain"
+tags = ["tissue"]
+temperature = 310.15
+finish = "raw"
+shading = "subsurface"
+color = { value = [0.694, 0.386, 0.332], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1030.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "lung"
+name_fr = "Poumon (tissu)"
+name_en = "Lung tissue"
+tags = ["tissue"]
+temperature = 310.15
+finish = "raw"
+shading = "subsurface"
+color = { value = [0.694, 0.262, 0.238], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1050.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "eye_lens"
+name_fr = "Cristallin"
+name_en = "Eye lens"
+tags = ["tissue"]
+temperature = 310.15
+finish = "raw"
+shading = "glass"
+color = { value = [0.88, 0.839, 0.687], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1100.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "tendon"
+name_fr = "Tendon"
+name_en = "Tendon"
+tags = ["tissue"]
+temperature = 310.15
+finish = "raw"
+shading = "subsurface"
+color = { value = [0.815, 0.716, 0.578], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1200.0, unit = "kg/m3", source = "biological-materials" }
+young_modulus = { value = 1.0, unit = "GPa", source = "openstax-young", range = [1.0, 9.0], note = "sources en désaccord, marge élargie (biological-materials)" }
+tensile_strength = { value = 75.0, unit = "MPa", source = "biological-materials", range = [50.0, 100.0] }
+
+[[material]]
+id = "ligament"
+name_fr = "Ligament"
+name_en = "Ligament"
+tags = ["tissue"]
+temperature = 310.15
+finish = "raw"
+shading = "subsurface"
+color = { value = [0.791, 0.672, 0.527], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+young_modulus = { value = 0.277, unit = "GPa", source = "biological-materials", range = [0.054, 0.5] }
+tensile_strength = { value = 29.5, unit = "MPa", source = "biological-materials", range = [13.0, 46.0] }
+
+[[material]]
+id = "collagen"
+name_fr = "Collagène"
+name_en = "Collagen"
+tags = ["tissue"]
+temperature = 310.15
+finish = "raw"
+shading = "subsurface"
+color = { value = [0.823, 0.753, 0.631], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1375.0, unit = "kg/m3", source = "biological-materials", range = [1300.0, 1450.0] }
+young_modulus = { value = 0.6, unit = "GPa", source = "biological-materials", range = [0.2, 1.0] }
+tensile_strength = { value = 75.0, unit = "MPa", source = "biological-materials", range = [50.0, 100.0] }
+
+[[material]]
+id = "elastin"
+name_fr = "Élastine"
+name_en = "Elastin"
+tags = ["tissue"]
+temperature = 310.15
+finish = "raw"
+shading = "subsurface"
+color = { value = [0.807, 0.716, 0.456], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1295.0, unit = "kg/m3", source = "biological-materials", range = [1260.0, 1330.0] }
+young_modulus = { value = 0.00125, unit = "GPa", source = "biological-materials", range = [3.0e-4, 0.0022] }
+tensile_strength = { value = 2.0, unit = "MPa", source = "biological-materials", range = [1.0, 3.0] }
+
+[[material]]
+id = "keratin"
+name_fr = "Kératine (corne, ongle)"
+name_en = "Keratin"
+aliases = ["corne", "ongle", "horn"]
+tags = ["tissue"]
+temperature = 310.15
+finish = "raw"
+color = { value = [0.61, 0.479, 0.305], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1310.0, unit = "kg/m3", source = "biological-materials", range = [1280.0, 1340.0] }
+young_modulus = { value = 3.0, unit = "GPa", source = "biological-materials", range = [1.0, 5.0] }
+tensile_strength = { value = 165.0, unit = "MPa", source = "biological-materials", range = [130.0, 200.0] }
+
+[[material]]
+id = "hair"
+name_fr = "Cheveu"
+name_en = "Hair"
+aliases = ["cheveux"]
+tags = ["tissue"]
+temperature = 310.15
+finish = "raw"
+shading = "hair"
+color = { value = [0.0437, 0.0232, 0.0144], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1320.0, unit = "kg/m3", source = "wikipedia-strength" }
+young_modulus = { value = 10.0, unit = "GPa", source = "openstax-young" }
+tensile_strength = { value = 225.0, unit = "MPa", source = "wikipedia-strength", range = [200.0, 250.0] }
+
+[[material]]
+id = "antler"
+name_fr = "Bois de cerf"
+name_en = "Antler"
+tags = ["tissue", "bone"]
+temperature = 310.15
+finish = "raw"
+color = { value = [0.397, 0.258, 0.133], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1869.0, unit = "kg/m3", source = "biological-materials" }
+young_modulus = { value = 8.7, unit = "GPa", source = "biological-materials", range = [6.4, 11.0] }
+fracture_toughness = { value = 8.5, unit = "MPa.m^0.5", source = "biological-materials", range = [7.0, 10.0] }
+
+[[material]]
+id = "dentin"
+name_fr = "Dentine"
+name_en = "Dentin"
+tags = ["tissue", "bone"]
+temperature = 310.15
+finish = "raw"
+color = { value = [0.823, 0.694, 0.423], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2120.0, unit = "kg/m3", source = "biological-materials" }
+young_modulus = { value = 14.75, unit = "GPa", source = "biological-materials", range = [11.7, 17.8] }
+tensile_strength = { value = 36.9, unit = "MPa", source = "biological-materials", range = [34.5, 39.3] }
+compressive_strength = { value = 261.0, unit = "MPa", source = "biological-materials", range = [217.0, 305.0] }
+fracture_toughness = { value = 3.2, unit = "MPa.m^0.5", source = "biological-materials", range = [2.1, 4.3] }
+
+[[material]]
+id = "enamel"
+name_fr = "Émail dentaire"
+name_en = "Tooth enamel"
+tags = ["tissue", "bone"]
+temperature = 310.15
+finish = "polished"
+color = { value = [0.896, 0.863, 0.761], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2808.0, unit = "kg/m3", source = "biological-materials" }
+young_modulus = { value = 74.5, unit = "GPa", source = "biological-materials", range = [64.0, 85.0] }
+tensile_strength = { value = 10.0, unit = "MPa", source = "biological-materials" }
+compressive_strength = { value = 166.8, unit = "MPa", source = "biological-materials", range = [94.5, 239.0] }
+fracture_toughness = { value = 1.15, unit = "MPa.m^0.5", source = "biological-materials", range = [0.9, 1.4] }
+
+[[material]]
+id = "chitin"
+name_fr = "Chitine (carapace)"
+name_en = "Chitin"
+tags = ["tissue"]
+temperature = 310.15
+finish = "raw"
+color = { value = [0.198, 0.0685, 0.0194], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1700.0, unit = "kg/m3", source = "biological-materials", range = [1500.0, 1900.0] }
+young_modulus = { value = 60.0, unit = "GPa", source = "biological-materials", range = [30.0, 90.0] }
+tensile_strength = { value = 102.5, unit = "MPa", source = "biological-materials", range = [95.0, 110.0] }
+
+[[material]]
+id = "eggshell"
+name_fr = "Coquille d'œuf"
+name_en = "Eggshell"
+tags = ["tissue"]
+temperature = 310.15
+finish = "raw"
+color = { value = [0.61, 0.624, 0.631], unit = "sRGB linear", source = "physicallybased" }
+young_modulus = { value = 24.0, unit = "GPa", source = "biological-materials", range = [18.5, 29.5] }
+fracture_toughness = { value = 0.325, unit = "MPa.m^0.5", source = "biological-materials", range = [0.3, 0.35] }
+ior = { value = 1.5, unit = "1", source = "physicallybased" }
+
+[[material]]
+id = "nacre"
+name_fr = "Nacre"
+name_en = "Nacre"
+tags = ["tissue"]
+temperature = 310.15
+finish = "polished"
+color = { value = [0.8, 0.75, 0.7], unit = "sRGB linear", source = "physicallybased" }
+young_modulus = { value = 64.7, unit = "GPa", source = "biological-materials", range = [48.6, 80.8] }
+fracture_toughness = { value = 4.3, unit = "MPa.m^0.5", source = "biological-materials", range = [2.9, 5.7] }
+ior = { value = 1.68, unit = "1", source = "physicallybased" }
+
+[[material]]
+id = "coral"
+name_fr = "Corail"
+name_en = "Coral"
+tags = ["tissue"]
+temperature = 310.15
+finish = "raw"
+color = { value = [0.694, 0.181, 0.144], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+young_modulus = { value = 16.75, unit = "GPa", source = "biological-materials", range = [12.5, 21.0] }
+fracture_toughness = { value = 0.145, unit = "MPa.m^0.5", source = "biological-materials", range = [0.12, 0.17] }
+
+[[material]]
+id = "apple"
+name_fr = "Pomme (chair)"
+name_en = "Apple flesh"
+tags = ["tissue"]
+temperature = 310.15
+finish = "raw"
+color = { value = [0.871, 0.768, 0.456], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 800.0, unit = "kg/m3", source = "biological-materials", range = [600.0, 1000.0] }
+young_modulus = { value = 0.001341, unit = "GPa", source = "biological-materials", range = [3.1e-4, 0.0058] }
+compressive_strength = { value = 0.455, unit = "MPa", source = "biological-materials", range = [0.25, 0.66] }
+
+[[material]]
+id = "potato"
+name_fr = "Pomme de terre (chair)"
+name_en = "Potato flesh"
+tags = ["tissue"]
+temperature = 310.15
+finish = "raw"
+color = { value = [0.815, 0.68, 0.323], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+young_modulus = { value = 0.0045, unit = "GPa", source = "biological-materials", range = [0.0035, 0.0055] }
+compressive_strength = { value = 0.775, unit = "MPa", source = "biological-materials", range = [0.25, 1.3] }

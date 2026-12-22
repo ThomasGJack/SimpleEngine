@@ -14,7 +14,11 @@ Ce résumé n'a pas de valeur juridique : seuls `LICENSE` et `EXCEPTION-JEUX.md`
 
 ## Construire ton jeu
 
-Dans l'éditeur, bouton **Build**, ou en ligne de commande :
+Dans l'éditeur, clique sur **Build**. Le résultat est dans le dossier `dist` du projet : aucun outil à installer.
+
+Pour un projet multijoueur, le build contient deux dossiers : `game`, à donner aux joueurs, et `serveur`, à lancer sur la machine qui accueille la partie. L'adresse que rejoint le jeu est dans `game/multijoueur.toml`.
+
+En ligne de commande, pour automatiser :
 
 ```bash
 sebuild mon_jeu.seproj --out dist/MonJeu            # Windows

@@ -27,6 +27,7 @@ fn small_scene() -> SceneFile {
         for i in 0..5 {
             let x = tile as f32 * 100.0 + 10.0 + i as f32 * 15.0;
             entities.push(SceneEntity {
+                id: None,
                 components: serde_json::from_value(json!({
                     "Name": format!("caisse_{tile}_{i}"),
                     "Transform3d": { "translation": [x, 0.0, 50.0] }
@@ -36,6 +37,7 @@ fn small_scene() -> SceneFile {
         }
     }
     entities.push(SceneEntity {
+        id: None,
         components: serde_json::from_value(json!({ "Name": "réglages" })).unwrap(),
     });
     SceneFile {

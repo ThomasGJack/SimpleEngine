@@ -66,8 +66,8 @@ pub use interpolation::{InterpolationBuffer, NetPose, ServerClock};
 pub use lag::{LagSettings, LaggySocket};
 pub use layer::{DEFAULT_LAYER, Layer};
 pub use movement::{
-    DEFAULT_PLAYER_SPEED, MoveInput, NetId, Player, Replicated, apply_input, apply_input_facing,
-    from_plane, plane_of, player_color, yaw_towards,
+    DEFAULT_PLAYER_SPEED, MoveInput, NetId, Player, Replicated, add_session_hooks, apply_input,
+    apply_input_facing, from_plane, plane_of, player_color, yaw_towards,
 };
 pub use priority::NetImportance;
 pub use protocol::{

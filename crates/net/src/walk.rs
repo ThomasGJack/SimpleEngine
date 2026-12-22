@@ -187,13 +187,32 @@ pub struct RideView {
     offset: Vec3,
     /// Part de l'écart appliquée (0 à 1).
     weight: f32,
+    /// Écart joueur/plateforme encore à résorber ([`Self::rebase`]).
+    slack: Vec3,
 }
+
+/// Vitesse de résorption de [`RideView::rebase`] (fraction par seconde, exponentielle).
+const SLACK_RATE: f32 = 6.0;
 
 impl RideView {
     /// Plateforme à montrer à la prochaine image.
     #[must_use]
     pub fn net_id(&self, ride: Option<&Ride>) -> Option<u32> {
         ride.map(|r| r.net_id).or(self.net_id)
+    }
+
+    /// Un instantané a replacé le joueur et sa plateforme. Le serveur arrondit les deux
+    /// positions séparément (8 mm) : sans cela, la plateforme frémirait sous ses pieds.
+    /// `before`, `after` : joueur et plateforme prédits avant et après.
+    pub fn rebase(&mut self, before: Option<(NetPose, Ride)>, after: Option<(NetPose, Ride)>) {
+        let (Some((old, old_ride)), Some((new, new_ride))) = (before, after) else {
+            return;
+        };
+        if old_ride.net_id != new_ride.net_id || self.net_id != Some(new_ride.net_id) {
+            return;
+        }
+        let local = |player: &NetPose, ride: &Ride| player.point() - ride.pose.point();
+        self.slack += local(&new, &new_ride) - local(&old, &old_ride);
     }
 
     /// Une image. `late` : pose retardée de [`Self::net_id`] ; `back` : temps (s) entre
@@ -207,6 +226,7 @@ impl RideView {
         correction: Vec3,
         dt: f32,
     ) {
+        self.slack *= (-SLACK_RATE * dt).exp();
         if let Some(ride) = ride {
             if self.net_id != Some(ride.net_id) {
                 *self = Self {
@@ -217,7 +237,7 @@ impl RideView {
             if let Some(late) = late {
                 let mut now = *ride;
                 now.advance(-back);
-                self.offset = now.pose.point() - late.point() + correction;
+                self.offset = now.pose.point() - late.point() + correction + self.slack;
             }
         }
         let goal = if ride.is_some() { 1.0 } else { 0.0 };

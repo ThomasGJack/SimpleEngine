@@ -42,11 +42,13 @@ mod journal;
 mod lights;
 mod locale;
 mod materials;
+mod matter;
 mod mirror;
 mod mod_tools;
 mod model_info;
 mod mods;
 mod nav;
+mod nav_levels;
 mod pantin;
 mod physics;
 mod pixel;
@@ -55,6 +57,7 @@ mod play;
 mod populate;
 mod proc;
 mod quality;
+mod reliability;
 mod render;
 mod script_events;
 mod server;
@@ -68,7 +71,10 @@ mod vehicle;
 mod world;
 
 pub use bridge::{McpRequest, ToolContent, ToolReply};
-pub use build::{BuildJobs, build_running, last_build, start_build, start_web_build};
+pub use build::{
+    BuildJobs, BuiltGame, build_running, last_build, last_build_output, start_build,
+    start_web_build,
+};
 pub use catalog::{AppTools, DOMAINS, Domain, all_tools, domain_coverage, tool_group};
 pub use config::{
     ClientEntry, DEFAULT_PORT, McpConfig, McpConfigError, Permission, generate_token,

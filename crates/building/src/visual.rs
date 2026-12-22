@@ -220,6 +220,7 @@ pub fn refresh_visual(world: &mut World, entity: Entity) {
             shape: ObstacleShape::Box {
                 half_extents: [0.5, 0.5],
             },
+            height: 0.0,
         };
         if let Ok(mut e) = world.get_entity_mut(entity)
             && e.get::<NavObstacle>() != Some(&obstacle)

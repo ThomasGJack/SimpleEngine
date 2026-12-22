@@ -17,7 +17,7 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use se_command::{EntityId, entity_by_id, existing_ids};
 use se_ecs::{ComponentRegistry, EcsError};
-use se_script::ScriptExtensions;
+use se_script::{ApiFunction, ApiSpec, ScriptExtensions, api};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -407,6 +407,39 @@ pub fn register_talk_components(registry: &mut ComponentRegistry) -> Result<(), 
     Ok(())
 }
 
+/// Description de `talk.ask` (phase 136).
+const ASK: ApiSpec = api(
+    "talk",
+    "ask",
+    &[("args", "{npc: EntityId, player: EntityId, text: string}")],
+    "{source: string, text: string, proposed: any, accepted: any?, reason: string, first_sentence_s: number, words_per_s: number, model: string, tier: string}",
+    "Pose une question à un PNJ (composant TalkNpc) et renvoie sa réponse. source = \"ecrit\" quand une réplique écrite est utilisée.",
+    "local client = entity.create({ Name = \"Client\" })\ntalk.configure({ enabled = false }) -- répliques écrites seulement\nentity.set(self, \"TalkNpc\", { written = { \"Bonjour, voyageur.\" } })\nlocal reponse = talk.ask({ npc = self, player = client, text = \"Bonjour !\" })\nlog.info(reponse.text)",
+);
+
+/// Description de `talk.reload` (phase 136).
+const RELOAD: ApiSpec = api(
+    "talk",
+    "reload",
+    &[("args", "{prefix: string?}?")],
+    "{reloaded: {string}}",
+    "Relit sur le disque les modèles de dialogue dont le chemin commence par prefix (tous par défaut).",
+    "log.info(#talk.reload({ prefix = \"talk/\" }).reloaded, \"modèle(s) relu(s)\")",
+);
+
+/// Description de `talk.configure` (phase 136).
+const CONFIGURE: ApiSpec = api(
+    "talk",
+    "configure",
+    &[(
+        "args",
+        "{micro_model: string?, min_words_per_s: number?, enabled: boolean?, tier: string?}",
+    )],
+    "{micro_model: string, tier: string}",
+    "Règle les dialogues générés. tier : \"auto\", \"petit\", \"micro\" ou \"ecrit\" (répliques écrites seulement).",
+    "local reglages = talk.configure({ tier = \"auto\", min_words_per_s = 15 })\nlog.info(reglages.tier)",
+);
+
 /// Installe les ressources de dialogue (bibliothèque, lore, réglages) et l'API Luau
 /// `talk.ask(pnj, joueur, texte)`.
 pub fn install_talk(world: &mut World, root: &Path) {
@@ -442,7 +475,7 @@ pub fn install_talk(world: &mut World, root: &Path) {
         let a = talk_ask(world, EntityId(npc), EntityId(player), text)?;
         Ok(json!(a))
     });
-    let _ = ext.add("talk", "ask", call);
+    let _ = ext.add_described(ApiFunction::from(&ASK), call);
     // Phase 69 : `talk.reload({prefix = "ma-ressource/"})` relit les modèles changés.
     let reload = Arc::new(|world: &mut World, _: &ComponentRegistry, args: Value| {
         let prefix = args
@@ -461,7 +494,7 @@ pub fn install_talk(world: &mut World, root: &Path) {
         }
         Ok(json!({ "reloaded": forgotten }))
     });
-    let _ = ext.add("talk", "reload", reload);
+    let _ = ext.add_described(ApiFunction::from(&RELOAD), reload);
     // Phase 69 : `talk.configure({micro_model = "…", min_words_per_s = 15, tier = "auto"})`.
     let configure = Arc::new(|world: &mut World, _: &ComponentRegistry, args: Value| {
         let mut s = world
@@ -495,7 +528,7 @@ pub fn install_talk(world: &mut World, root: &Path) {
         }
         Ok(out)
     });
-    let _ = ext.add("talk", "configure", configure);
+    let _ = ext.add_described(ApiFunction::from(&CONFIGURE), configure);
     world.insert_resource(ext);
 }
 

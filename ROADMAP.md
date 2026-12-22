@@ -43,15 +43,16 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Ajouté le 20 décembre 2026, validé par le mainteneur : nos propres technologies, avec nos noms, libres et forkables sous la licence du moteur. Aucun code ni nom repris d'Epic. Dans le code, les identifiants restent en anglais ; le nom de marque sert dans les docs, l'éditeur et le MCP.)*
 
-### [ ] Phase 74 — Alliage (matériaux en couches)
+### [x] Phase 74 — Alliage (matériaux en couches)
 - **Livrables :** matériaux par couches empilées (base, vernis, rouille, poussière, neige, peinture écaillée, mouillé), masques et mélanges, éditeur de couches, couches créées par l'IA depuis un texte ; compatible avec les matériaux de la phase 23.
 - **Validé si :** l'IA crée « voiture rouge vernie, rouillée sur le bas, couverte de poussière » via MCP et la vérifie par capture.
 
-### [ ] Phase 75 — Vitrail (transparence sans tri)
+### [x] Phase 75 — Vitrail (transparence sans tri)
 - **Livrables :** transparence indépendante de l'ordre (OIT) par voxels, repli « weighted blended » sur petit PC, verre, eau, fumée et feuillage translucide qui se croisent sans erreur.
 - **Validé si :** 1000 objets transparents qui se croisent s'affichent sans erreur d'ordre, à 60 FPS en « moyen ».
+- **État (2026-12-21) :** fait, avec des listes de fragments par pixel plutôt que des voxels, et un repli weighted blended. Aucune erreur d'ordre sur 1000 transparents (test). En « moyen » à 1080p, 1000 transparents tournent à 167 FPS (6,0 ms) en images continues sur RTX 5070 Ti, avec le rendu du lot 2 (`--example vitrail`) ; 64-66 FPS en images isolées (`--capture`). Critère validé par Thomas sur cette machine. Radeon 780M (iGPU), mesurée avant le lot 2 et en images isolées seulement : 4 FPS en « moyen », 17 FPS en « bas » ; à remesurer.
 
-### [ ] Phase 76 — Trait (rendu stylisé)
+### [x] Phase 76 — Trait (rendu stylisé)
 - **Livrables :** contours, cel-shading, hachures, aquarelle, encre, réglables par objet et mélangeables avec le PBR dans une même scène ; regroupe les styles toon / PS1 / peint de la phase 23 ; styles créés par l'IA depuis un texte.
 - **Validé si :** une même scène rendue en 4 styles réglés par MCP, et une scène qui mélange PBR et objets stylisés.
 
@@ -83,7 +84,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Ajouté le 21 décembre 2026 : la v0.2 vise les débutants. Aujourd'hui, créer un projet ou ouvrir un exemple demande un terminal.)*
 
-### [ ] Phase 108 — Nouveau projet et modèles de jeu
+### [x] Phase 108 — Nouveau projet et modèles de jeu
 - **Livrables :** assistant « Nouveau projet » dans l'éditeur et le hub (nom, dossier, modèle), modèles 2D, 3D et multijoueur jouables dès la création ; liste des projets récents ; bouton « Ouvrir un exemple » ; un `.seproj` à double-cliquer pour chaque exemple ; création de projet par MCP.
 - **Validé si :** sans terminal, depuis une installation neuve, un débutant crée un projet à partir de chacun des trois modèles, le lance et le modifie en moins de 5 minutes.
 
@@ -95,12 +96,12 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Un objet attachable à un autre, un serveur qui survit à un plantage, plusieurs cœurs, de très grands mondes.)*
 
-### [ ] Phase 110 — Objets attachés
+### [x] Phase 110 — Objets attachés
 - **Vague :** 1
 - **Livrables :** lien parent / enfant dans l'ECS, les scènes, les prefabs, l'éditeur, Luau, MCP et la réplication ; transform local et transform monde ; supprimer un parent traite ses enfants, annulable.
 - **Validé si :** une voiture avec 4 roues, 2 phares et un passager se déplace, se sauvegarde et se réplique d'un bloc.
 
-### [ ] Phase 111 — Cœur increvable
+### [x] Phase 111 — Cœur increvable
 - **Vague :** 1
 - **Livrables :** un système qui panique est isolé, signalé et désactivé sans arrêter le serveur ; conversion automatique des anciens fichiers (`.sescene`, `.seprefab`…) vers la version courante ; enregistrement des entrées et empreinte de l'état pour rejouer un bug.
 - **Validé si :** une panique provoquée n'arrête pas le serveur ; une partie rejouée donne la même empreinte à chaque tick ; une scène d'une version antérieure s'ouvre.
@@ -134,7 +135,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** banc de scènes au résultat connu par la formule (chute libre, pendule, plan incliné, rebond, choc entre deux masses, pile de caisses, corps articulé), lancé par les tests et par MCP ; mesure de l'énergie, de la quantité de mouvement, de la pénétration et du tremblement ; masses, frottements et rebonds tirés de la bibliothèque de matériaux (phase 152) ; réglages du solveur choisis d'après ces mesures.
 - **Validé si :** chute, pendule et rebond à 1 % près de la formule ; une caisse glisse à l'angle prévu à 1° près ; quantité de mouvement conservée à 0,1 % près dans un choc sans frottement ; une pile de 10 caisses reste immobile 60 s ; pénétration au repos sous 5 mm.
 
-### [ ] Phase 152 — Matériaux réels
+### [x] Phase 152 — Matériaux réels
 - **Vague :** 1 (sert aux phases 116, 119, 121, 130, 149 et 150)
 - **Livrables :** une seule bibliothèque de matériaux pour la lumière, la physique, le son et la destruction, à la place des réglages séparés d'aujourd'hui :
   - **tableau périodique complet** : les 118 éléments, avec masse atomique, densité, état, points de fusion et d'ébullition, conductivités et indice optique quand ils ont été mesurés ;
@@ -330,7 +331,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** contact, zone, clic, arrivée et départ d'un joueur, attente, messages entre scripts ; abonnements et minuteries rangés dans l'ECS, jamais dans Luau.
 - **Validé si :** une porte automatique s'écrit en moins de 10 lignes et survit à un rechargement du script.
 
-### [ ] Phase 136 — API complète et typée
+### [x] Phase 136 — API complète et typée
 - **Vague :** 2
 - **Livrables :** physique, caméra, interface, navigation, réseau ; types, documentation et auto-complétion produits depuis une seule source.
 - **Validé si :** un test vérifie que chaque fonction a son type, sa documentation et un exemple qui tourne.
@@ -342,9 +343,9 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 ## Bloc AI — IA et navigation
 
-*(Aujourd'hui, le navmesh n'a qu'un niveau et les PNJ ne perçoivent rien par eux-mêmes.)*
+*(Aujourd'hui, les PNJ ne perçoivent rien par eux-mêmes.)*
 
-### [ ] Phase 137 — Navigation à étages
+### [x] Phase 137 — Navigation à étages
 - **Vague :** 2
 - **Livrables :** navmesh à plusieurs niveaux, échelles, sauts, portes, ascenseurs, tailles d'agent différentes.
 - **Validé si :** 100 PNJ rejoignent le 5e étage d'un immeuble par l'escalier et l'ascenseur.

@@ -21,11 +21,13 @@ use glam::{EulerRot, Quat, Vec3};
 use rapier3d::prelude as rp;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep};
-use se_ecs::{ComponentRegistry, EcsError, Transform3d};
+use se_ecs::{AttachedTo, ComponentRegistry, EcsError, Transform3d};
 use serde::{Deserialize, Serialize};
 
 use crate::contacts::ContactRecorder3d;
+use crate::family::Families;
 use crate::layers::{CollisionLayer, CollisionMask};
+use crate::query3d::owner;
 use crate::{BodyKind, PhysicsError};
 
 /// Gravité 3D par défaut (m/s²), Y vers le haut.
@@ -365,10 +367,12 @@ const BOUNCE_LOOKAHEAD: f32 = 1.0;
 ///
 /// - Les colliders d'une même entité ne se touchent pas (membres d'un ragdoll entre eux, ou
 ///   avec la capsule de leur personnage).
+/// - Un objet attaché ne touche ni son parent, ni les autres enfants (phase 110).
 /// - Un rebond rend `e` fois la vitesse à l'instant du choc. `rapier3d` voit le contact avec
 ///   jusqu'à un sous-pas de décalage, corps en l'air ou déjà enfoncé, et perdait 1 à 2 % de
 ///   hauteur à chaque rebond : le bilan d'énergie le corrige.
 struct ContactRules {
+    families: Families,
     gravity: rp::Vector,
     /// Moitié d'un pas interne du solveur (s).
     half_step: f32,
@@ -427,12 +431,16 @@ impl rp::PhysicsHooks for ContactRules {
     }
 
     fn filter_contact_pair(&self, context: &rp::PairFilterContext) -> Option<rp::SolverFlags> {
+        let (Some(one), Some(two)) = (
+            context.colliders.get(context.collider1),
+            context.colliders.get(context.collider2),
+        ) else {
+            return None;
+        };
+        let (one, two) = (owner(one), owner(two));
         // Le décor posé au nom d'une entité n'a pas de corps : il l'arrête comme les autres.
-        if context.rigid_body1.is_none() || context.rigid_body2.is_none() {
-            return Some(rp::SolverFlags::COMPUTE_RIGID_IMPULSES);
-        }
-        let owner = |h| context.colliders.get(h).map(|c| c.user_data);
-        (owner(context.collider1) != owner(context.collider2))
+        let scenery = context.rigid_body1.is_none() || context.rigid_body2.is_none();
+        (one == two && scenery || !self.families.same(one, two))
             .then_some(rp::SolverFlags::COMPUTE_RIGID_IMPULSES)
     }
 }
@@ -466,6 +474,7 @@ type RemovedReaders = (
     RemovedComponents<'static, 'static, Transform3d>,
     RemovedComponents<'static, 'static, RigidBody3d>,
     RemovedComponents<'static, 'static, Collider3d>,
+    RemovedComponents<'static, 'static, AttachedTo>,
 );
 
 struct Entry {
@@ -501,6 +510,9 @@ pub struct Physics3d {
     stats: Physics3dStats,
     // Tampons réutilisés d'un tick à l'autre (aucune allocation une fois chaud).
     entries: Vec<(SortKey, Entry)>,
+    /// Corps créés depuis le dernier pas.
+    new_bodies: bool,
+    family_changes: Vec<Entity>,
     handles: Vec<rp::RigidBodyHandle>,
     gone: Vec<Entity>,
     /// Requêtes gardées d'un tick à l'autre (recréées si le monde ECS est remplacé).
@@ -514,6 +526,8 @@ pub struct Physics3d {
     kinematic_moves: Vec<KinematicMove>,
     /// Durée du tick en cours (s).
     tick_dt: f32,
+    /// Objets attachés les uns aux autres.
+    families: Families,
     /// Colliders des véhicules cinématiques, qui encaissent les chocs.
     pushers: BTreeMap<Entity, rp::ColliderHandle>,
     /// Impulsions reçues au dernier pas par ces véhicules (N·s).
@@ -577,6 +591,17 @@ fn sort_key(entity: Entity, id: Option<&EntityId>) -> SortKey {
     }
 }
 
+/// Phase 110 : un corps dynamique attaché à une autre entité suit son parent, il ne tombe pas
+/// tout seul. Détaché, il redevient dynamique.
+fn follow_parent(world: &World, entry: &mut Entry) {
+    if let Some(body) = &mut entry.body
+        && body.kind == BodyKind::Dynamic
+        && world.get::<AttachedTo>(entry.entity).is_some()
+    {
+        body.kind = BodyKind::Kinematic;
+    }
+}
+
 type BodyQuery = (
     Entity,
     &'static Transform3d,
@@ -592,6 +617,7 @@ type ChangedFilter = (
         Changed<RigidBody3d>,
         Changed<Collider3d>,
         Changed<EntityId>,
+        Changed<AttachedTo>,
     )>,
 );
 
@@ -675,6 +701,14 @@ impl Physics3d {
             .map(|c| Entity::from_bits(c.user_data as u64))
     }
 
+    /// Masse d'un corps en kg (`None` : entité pas encore simulée, ou corps immobile).
+    #[must_use]
+    pub fn mass_of(&self, entity: Entity) -> Option<f32> {
+        let body = self.links.get(&entity)?.body?;
+        let mass = self.world.bodies.get(body)?.mass();
+        (mass > 0.0).then_some(mass)
+    }
+
     /// Calcule un tick : ECS → `rapier3d` (entités modifiées seulement), un pas de `dt`
     /// secondes, `rapier3d` → ECS (corps éveillés seulement).
     pub fn step(&mut self, world: &mut World, dt: f32, config: Physics3dConfig) {
@@ -735,13 +769,15 @@ impl Physics3d {
         // Composants retirés et entités détruites (la détection de changement ne les voit pas).
         let state = self.removed.get_or_insert_with(|| SystemState::new(world));
         self.gone.clear();
-        if let Ok((mut transforms, mut bodies, mut colliders)) = state.get_mut(world) {
+        if let Ok((mut transforms, mut bodies, mut colliders, mut attached)) = state.get_mut(world)
+        {
             let known = &self.known;
             self.gone.extend(
                 transforms
                     .read()
                     .chain(bodies.read())
                     .chain(colliders.read())
+                    .chain(attached.read())
                     .filter(|e| known.contains(e)),
             );
         }
@@ -771,7 +807,26 @@ impl Physics3d {
             }
         }
         self.applied = Some(*config);
-        let entries = std::mem::take(&mut self.entries);
+        let mut entries = std::mem::take(&mut self.entries);
+        for (_, entry) in &mut entries {
+            follow_parent(world, entry);
+            self.families
+                .refresh(world, entry.entity, &mut self.family_changes);
+        }
+        for entity in self.family_changes.drain(..) {
+            let Some(link) = self.links.get(&entity) else {
+                continue;
+            };
+            if let Some(c) = self.world.colliders.get_mut(link.collider) {
+                let hooks = c.active_hooks() | rp::ActiveHooks::FILTER_CONTACT_PAIRS;
+                c.set_active_hooks(hooks);
+            }
+            if let Some(body) = link.body {
+                self.world
+                    .islands
+                    .wake_up(&mut self.world.bodies, body, true);
+            }
+        }
         for (key, entry) in &entries {
             self.known.insert(entry.entity);
             match self.sync_entry(entry, config) {
@@ -846,17 +901,23 @@ impl Physics3d {
     fn contact_rules(&self) -> ContactRules {
         let p = &self.world.integration_parameters;
         ContactRules {
+            families: self.families.clone(),
             gravity: self.world.gravity,
             half_step: p.dt * 0.5 / p.num_solver_iterations.max(1) as f32,
         }
     }
 
-    /// Pas de durée nulle : `rapier3d` prend en compte les changements (corps, colliders,
-    /// contacts, requêtes) sans rien déplacer.
+    /// `rapier3d` prend en compte les changements (corps, colliders, contacts, requêtes) sans
+    /// rien déplacer.
     pub(crate) fn apply_changes(&mut self) {
-        self.world.integration_parameters.dt = 0.0;
         let rules = self.contact_rules();
-        self.world.step_with_events(&rules, &self.contacts);
+        // `detect_collisions` seul oublierait d'éveiller les corps neufs, figés ensuite ; un pas
+        // de durée nulle les éveille, mais laisse l'arbre des requêtes en attente.
+        if std::mem::take(&mut self.new_bodies) {
+            self.world.integration_parameters.dt = 0.0;
+            self.world.step_with_events(&rules, &self.contacts);
+        }
+        self.world.detect_collisions(&rules, &self.contacts);
     }
 
     /// Avance d'un tick de `dt` secondes en sous-pas égaux. Renvoie leur nombre.
@@ -892,6 +953,7 @@ impl Physics3d {
                 driver.before_substep(&mut self.world, h);
             }
             self.world.step_with_events(&rules, &self.contacts);
+            self.new_bodies = false;
             self.collect_reactions();
         }
         self.drivers = drivers;
@@ -1076,6 +1138,7 @@ impl Physics3d {
             return;
         };
         self.pushers.remove(&entity);
+        self.families.forget(entity);
         self.removed_colliders.push((link.collider, link.id));
         match link.body {
             Some(body) => {
@@ -1183,6 +1246,16 @@ impl Physics3d {
         config: &Physics3dConfig,
     ) {
         let t = &entry.transform;
+        let mut hooks = rp::ActiveHooks::empty();
+        // Seuls les objets qui rebondissent paient la correction du rebond.
+        hooks.set(
+            rp::ActiveHooks::MODIFY_SOLVER_CONTACTS,
+            collider.restitution > 0.0,
+        );
+        hooks.set(
+            rp::ActiveHooks::FILTER_CONTACT_PAIRS,
+            self.families.contains(entry.entity),
+        );
         let shape = rp::ColliderBuilder::new(collider.shape.shared(scale))
             .friction(collider.friction)
             .restitution(collider.restitution)
@@ -1191,12 +1264,7 @@ impl Physics3d {
             .collision_groups(collider.collides_with.groups(collider.layer))
             .user_data(u128::from(entry.entity.to_bits()))
             .active_events(rp::ActiveEvents::COLLISION_EVENTS)
-            // Seuls les objets qui rebondissent paient la correction du rebond.
-            .active_hooks(if collider.restitution > 0.0 {
-                rp::ActiveHooks::MODIFY_SOLVER_CONTACTS
-            } else {
-                rp::ActiveHooks::empty()
-            });
+            .active_hooks(hooks);
         let (body_handle, collider_handle) = match entry.body {
             Some(body) => {
                 let builder = match body.kind {
@@ -1223,6 +1291,7 @@ impl Physics3d {
                 }
                 let shape = shape.translation(v(collider.offset * t.scale));
                 let (b, c) = self.world.insert(builder, shape);
+                self.new_bodies = true;
                 if body.kind == BodyKind::Dynamic
                     && let Some(rb) = self.world.bodies.get_mut(b)
                 {
@@ -1349,6 +1418,14 @@ pub fn add_physics3d_systems(engine: &mut Engine, config: Physics3dConfig) {
         return;
     }
     engine.world.insert_resource(Physics3d::default());
+    // Partie rejouable (phase 111) : le monde rapier est refait depuis l'ECS au départ.
+    engine
+        .world
+        .get_resource_or_insert_with(se_core::SessionHooks::default)
+        .reset("physics3d", |world, _| {
+            let old = world.remove_resource::<Physics3d>();
+            world.insert_resource(old.map(Physics3d::restarted).unwrap_or_default());
+        });
     engine.add_fixed_systems(physics3d_step);
 }
 
@@ -1389,6 +1466,50 @@ mod tests {
         engine.run_ticks(100);
         let y = engine.world.get::<Transform3d>(ball).unwrap().translation.y;
         assert!((y - 0.5).abs() < 0.05, "y = {y}");
+    }
+
+    #[test]
+    fn an_attached_body_follows_its_parent_then_falls_once_detached() {
+        for incremental_sync in [true, false] {
+            let mut engine = engine();
+            engine.world.insert_resource(Physics3dConfig {
+                incremental_sync,
+                ..Physics3dConfig::default()
+            });
+            ground(&mut engine);
+            let crane = engine
+                .world
+                .spawn(Transform3d::from_xyz(0.0, 8.0, 0.0))
+                .id();
+            let load = engine
+                .world
+                .spawn((
+                    EntityId(2),
+                    Transform3d::from_xyz(0.0, 5.0, 0.0),
+                    RigidBody3d::new(BodyKind::Dynamic),
+                    Collider3d::new(ColliderShape3d::Sphere { radius: 0.5 }),
+                ))
+                .id();
+            engine.run_ticks(2);
+            se_ecs::attach(&mut engine.world, load, crane, None).unwrap();
+            let held = engine.world.get::<Transform3d>(load).unwrap().translation.y;
+            engine.run_ticks(20);
+            let y = engine.world.get::<Transform3d>(load).unwrap().translation.y;
+            assert!((y - held).abs() < 1e-3, "la charge tombe : {held} → {y}");
+            engine
+                .world
+                .get_mut::<Transform3d>(crane)
+                .unwrap()
+                .translation
+                .x = 3.0;
+            engine.run_ticks(2);
+            let x = engine.world.get::<Transform3d>(load).unwrap().translation.x;
+            assert!((x - 3.0).abs() < 1e-3, "x = {x}");
+            se_ecs::detach(&mut engine.world, load);
+            engine.run_ticks(100);
+            let y = engine.world.get::<Transform3d>(load).unwrap().translation.y;
+            assert!((y - 0.5).abs() < 0.05, "y = {y}");
+        }
     }
 
     #[test]

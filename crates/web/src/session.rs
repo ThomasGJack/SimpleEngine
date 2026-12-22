@@ -592,6 +592,7 @@ impl WebSession {
             }
         }
         if let Some(pose) = own {
+            let before = self.predicted.zip(self.ride);
             self.ride = walk.ride.and_then(|(net_id, velocity)| {
                 let entity = self.entities.get(&net_id)?;
                 let pose = entity
@@ -607,6 +608,7 @@ impl WebSession {
             });
             self.walk = walk;
             self.reconcile(pose, snapshot.ack_input);
+            self.ride_view.rebase(before, self.predicted.zip(self.ride));
         }
     }
 

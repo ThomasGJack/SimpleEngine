@@ -11,7 +11,7 @@ use std::sync::Arc;
 use bevy_ecs::world::World;
 use se_command::{EntityId, entity_by_id, existing_ids};
 use se_ecs::ComponentRegistry;
-use se_script::ScriptExtensions;
+use se_script::{ApiFunction, ApiSpec, ScriptExtensions, api};
 use serde_json::{Value, json};
 
 use crate::component::{Brain, BrainOutput};
@@ -94,6 +94,26 @@ pub fn reload_json(world: &mut World, args: &Value) -> Result<Value, String> {
     Ok(json!({ "reloaded": reloaded, "errors": errors }))
 }
 
+/// Description de `brain.decide` (phase 136).
+const DECIDE: ApiSpec = api(
+    "brain",
+    "decide",
+    &[("id", "EntityId | {entity: EntityId}")],
+    "{brain: string, choices: {[string]: string}, values: {[string]: number}, tick: number, decisions: number}",
+    "Dernière décision de la mini IA d'une entité (composant Brain). Le cerveau réfléchit côté moteur, le script lit et agit.",
+    "entity.set(self, \"Brain\", { brain = \"mini-vie/data/villageois.sebrain\" })\nlocal decision = brain.decide(self)\nfor choix, valeur in decision.choices do\n    log.info(choix, valeur)\nend",
+);
+
+/// Description de `brain.reload` (phase 136).
+const RELOAD: ApiSpec = api(
+    "brain",
+    "reload",
+    &[("args", "{prefix: string?}?")],
+    "{reloaded: {{path: string, sha256: string}}, errors: {string}}",
+    "Relit sur le disque les mini IA dont le chemin commence par prefix (toutes par défaut).",
+    "local r = brain.reload({ prefix = \"mini-vie/\" })\nfor _, erreur in r.errors do log.warn(erreur) end",
+);
+
 /// Ajoute `brain.decide` et `brain.reload` à l'API Luau.
 pub fn install_script_api(world: &mut World) {
     let mut ext = world
@@ -102,9 +122,9 @@ pub fn install_script_api(world: &mut World) {
     let call =
         Arc::new(|world: &mut World, _: &ComponentRegistry, args: Value| decide_json(world, &args));
     // « brain » n'est pas réservé et « decide » est un identifiant valide.
-    let _ = ext.add("brain", "decide", call);
+    let _ = ext.add_described(ApiFunction::from(&DECIDE), call);
     let reload =
         Arc::new(|world: &mut World, _: &ComponentRegistry, args: Value| reload_json(world, &args));
-    let _ = ext.add("brain", "reload", reload);
+    let _ = ext.add_described(ApiFunction::from(&RELOAD), reload);
     world.insert_resource(ext);
 }

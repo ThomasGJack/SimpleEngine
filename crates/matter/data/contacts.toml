@@ -1,0 +1,301 @@
+# Fichier produit par tools/materials/import_sources.py : ne pas l'éditer à la main.
+# Frottement mesuré par paire de matières, et rebond mesuré d'une bille sur une cible.
+version = 1
+
+[[friction]]
+a = "aluminium"
+b = "steel"
+state = "dry"
+source = "wikipedia-friction"
+static = [0.61, 0.61]
+kinetic = [0.47, 0.47]
+
+[[friction]]
+a = "aluminium"
+b = "aluminium"
+state = "dry"
+source = "wikipedia-friction"
+static = [1.05, 1.35]
+kinetic = [1.4, 1.5]
+
+[[friction]]
+a = "aluminium"
+b = "aluminium"
+state = "lubricated"
+source = "wikipedia-friction"
+static = [0.3, 0.3]
+
+[[friction]]
+a = "gold"
+b = "gold"
+state = "dry"
+source = "wikipedia-friction"
+kinetic = [2.5, 2.5]
+
+[[friction]]
+a = "platinum"
+b = "platinum"
+state = "dry"
+source = "wikipedia-friction"
+static = [1.2, 1.2]
+kinetic = [3.0, 3.0]
+
+[[friction]]
+a = "platinum"
+b = "platinum"
+state = "lubricated"
+source = "wikipedia-friction"
+static = [0.25, 0.25]
+
+[[friction]]
+a = "silver"
+b = "silver"
+state = "dry"
+source = "wikipedia-friction"
+static = [1.4, 1.4]
+kinetic = [1.5, 1.5]
+
+[[friction]]
+a = "silver"
+b = "silver"
+state = "lubricated"
+source = "wikipedia-friction"
+static = [0.55, 0.55]
+
+[[friction]]
+a = "brass"
+b = "steel"
+state = "dry"
+source = "wikipedia-friction"
+static = [0.35, 0.51]
+kinetic = [0.44, 0.44]
+
+[[friction]]
+a = "brass"
+b = "steel"
+state = "lubricated"
+source = "wikipedia-friction"
+static = [0.19, 0.19]
+
+[[friction]]
+a = "cast_iron"
+b = "copper"
+state = "dry"
+source = "wikipedia-friction"
+static = [1.05, 1.05]
+kinetic = [0.29, 0.29]
+
+[[friction]]
+a = "cast_iron"
+b = "zinc"
+state = "dry"
+source = "wikipedia-friction"
+static = [0.85, 0.85]
+kinetic = [0.21, 0.21]
+
+[[friction]]
+a = "concrete"
+b = "rubber"
+state = "dry"
+source = "wikipedia-friction"
+static = [1.0, 1.0]
+kinetic = [0.6, 0.85]
+
+[[friction]]
+a = "concrete"
+b = "rubber"
+state = "wet"
+source = "openstax-friction"
+static = [0.5, 0.7]
+kinetic = [0.3, 0.5]
+
+[[friction]]
+a = "concrete"
+b = "wood"
+state = "dry"
+source = "wikipedia-friction"
+static = [0.62, 0.62]
+
+[[friction]]
+a = "copper"
+b = "glass"
+state = "dry"
+source = "wikipedia-friction"
+static = [0.68, 0.68]
+kinetic = [0.53, 0.53]
+
+[[friction]]
+a = "copper"
+b = "steel"
+state = "dry"
+source = "wikipedia-friction"
+static = [0.53, 0.53]
+kinetic = [0.36, 0.36]
+
+[[friction]]
+a = "copper"
+b = "steel"
+state = "lubricated"
+source = "wikipedia-friction"
+kinetic = [0.18, 0.18]
+
+[[friction]]
+a = "glass"
+b = "glass"
+state = "dry"
+source = "wikipedia-friction"
+static = [0.9, 1.0]
+kinetic = [0.4, 0.4]
+
+[[friction]]
+a = "ice"
+b = "ice"
+state = "dry"
+source = "wikipedia-friction"
+static = [0.02, 0.09]
+
+[[friction]]
+a = "ice"
+b = "ice"
+state = "dry"
+source = "openstax-friction"
+static = [0.1, 0.1]
+kinetic = [0.03, 0.03]
+
+[[friction]]
+a = "steel"
+b = "ice"
+state = "dry"
+source = "wikipedia-friction"
+static = [0.03, 0.03]
+
+[[friction]]
+a = "steel"
+b = "ice"
+state = "dry"
+source = "openstax-friction"
+kinetic = [0.02, 0.02]
+
+[[friction]]
+a = "polyethylene"
+b = "steel"
+state = "dry"
+source = "wikipedia-friction"
+static = [0.2, 0.2]
+
+[[friction]]
+a = "ptfe"
+b = "ptfe"
+state = "dry"
+source = "wikipedia-friction"
+static = [0.04, 0.04]
+
+[[friction]]
+a = "ptfe"
+b = "ptfe"
+state = "lubricated"
+source = "wikipedia-friction"
+kinetic = [0.04, 0.04]
+
+[[friction]]
+a = "steel"
+b = "ptfe"
+state = "dry"
+source = "wikipedia-friction"
+static = [0.04, 0.2]
+kinetic = [0.04, 0.04]
+
+[[friction]]
+a = "steel"
+b = "steel"
+state = "dry"
+source = "wikipedia-friction"
+static = [0.74, 0.8]
+kinetic = [0.42, 0.62]
+
+[[friction]]
+a = "steel"
+b = "steel"
+state = "lubricated"
+source = "openstax-friction"
+static = [0.05, 0.05]
+kinetic = [0.03, 0.03]
+
+[[friction]]
+a = "wood"
+b = "metal"
+state = "dry"
+source = "wikipedia-friction"
+static = [0.2, 0.6]
+kinetic = [0.49, 0.49]
+
+[[friction]]
+a = "wood"
+b = "metal"
+state = "wet"
+source = "wikipedia-friction"
+static = [0.2, 0.2]
+
+[[friction]]
+a = "wood"
+b = "wood"
+state = "dry"
+source = "wikipedia-friction"
+static = [0.25, 0.62]
+kinetic = [0.32, 0.48]
+
+[[friction]]
+a = "wood"
+b = "wood"
+state = "wet"
+source = "wikipedia-friction"
+static = [0.2, 0.2]
+
+[[rebound]]
+ball = "wood"
+target = "concrete"
+restitution = [0.603, 0.603]
+speed = 4.25
+source = "factbook-2005"
+
+[[rebound]]
+ball = "steel"
+target = "concrete"
+restitution = [0.597, 0.597]
+speed = 4.25
+source = "factbook-2005"
+
+[[rebound]]
+ball = "glass"
+target = "concrete"
+restitution = [0.658, 0.658]
+speed = 4.25
+source = "factbook-2005"
+
+[[rebound]]
+ball = "rubber"
+target = "concrete"
+restitution = [0.828, 0.828]
+speed = 4.25
+source = "factbook-2005"
+
+[[rebound]]
+ball = "plastic"
+target = "concrete"
+restitution = [0.688, 0.688]
+speed = 4.25
+source = "factbook-2005"
+
+[[rebound]]
+ball = "steel"
+target = "pvc"
+restitution = [0.87, 0.92]
+speed = 1.0
+source = "springer-2022-cor"
+
+[[rebound]]
+ball = "steel"
+target = "silicone"
+restitution = [0.77, 0.77]
+speed = 1.0
+source = "springer-2022-cor"

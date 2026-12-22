@@ -1,0 +1,8 @@
+# bille;cible;rebond min;max;vitesse m/s;source
+wood;concrete;0.603;0.603;4.25;factbook-2005
+steel;concrete;0.597;0.597;4.25;factbook-2005
+glass;concrete;0.658;0.658;4.25;factbook-2005
+rubber;concrete;0.828;0.828;4.25;factbook-2005
+plastic;concrete;0.688;0.688;4.25;factbook-2005
+steel;pvc;0.87;0.92;1.0;springer-2022-cor
+steel;silicone;0.77;0.77;1.0;springer-2022-cor

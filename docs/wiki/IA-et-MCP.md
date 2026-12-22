@@ -16,11 +16,12 @@ Le **MCP** (Model Context Protocol) est un protocole ouvert qui permet à un ass
 |---|---|
 | Scène | `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `new_scene` |
 | Exécution | `run`, `pause`, `step`, `screenshot`, `get_logs` |
-| Scripts | `write_script`, `check_script`, `reload_script` |
+| Scripts | `write_script`, `check_script`, `script_api`, `reload_script` |
 | Ressources | `list_resources`, `restart_resource`, `push_assets` |
 | Serveur | `list_players`, `server_metrics`, `spawn_bots`, `kick_bots` |
 | Pixel art | `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_generate` |
 | Build | `build_game`, `build_status` |
+| Fiabilité | `system_list`, `system_enable`, `test_panic`, `upgrade_files`, `session_record`, `session_stop`, `session_replay` |
 | Découverte | `find_tools` (chercher un outil), `tool_coverage` (couverture par domaine) |
 
 Et aussi : rendu, terrain, végétation, villes, animation, personnages, UI, audio, cinématiques, administration, déploiement… `find_tools` donne la liste à jour.

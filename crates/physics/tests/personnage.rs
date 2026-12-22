@@ -203,6 +203,8 @@ fn plateforme_mobile_porte_le_personnage() {
     let config = Physics3dConfig::default();
     s.physics.step(&mut s.world, DT, config);
     let mut x = 20.0;
+    // Place sur la plateforme une fois posé dessus.
+    let mut place = None;
     for tick in 0..200 {
         // 2 m/s à l'horizontale et ± 1 m/s en hauteur.
         let vy = if (tick / 40) % 2 == 0 { 1.0 } else { -1.0 };
@@ -211,17 +213,24 @@ fn plateforme_mobile_porte_le_personnage() {
             t.translation += Vec3::new(2.0, vy, 0.0) * DT;
             x = t.translation.x;
         }
-        s.physics.step(&mut s.world, DT, config);
+        // Ordre du serveur : les entrées des joueurs, puis le pas de physique.
         s.go(Vec3::ZERO, false, false, 1);
+        s.physics.step(&mut s.world, DT, config);
         let top = s.world.get::<Transform3d>(e).unwrap().translation.y + 0.25;
+        if tick == 2 {
+            place = Some(s.feet.x - x);
+        }
         assert!(s.state.grounded, "tick {tick}");
         assert!(
-            (s.feet.y - top).abs() < 0.07,
+            tick % 40 < 2 || (s.feet.y - top).abs() < 0.005,
             "tick {tick} : {} / {top}",
             s.feet.y
         );
     }
-    assert!((s.feet.x - x).abs() < 0.15, "{} / {x}", s.feet.x);
+    let slipped = s.feet.x - x - place.unwrap();
+    // Porté exactement ; seuls les deux chocs vers le haut (de −1 à +1 m/s d'un coup) le
+    // font glisser, de 9 mm chacun.
+    assert!(slipped.abs() < 0.02, "glisse de {slipped} m");
 }
 
 #[test]
@@ -442,4 +451,43 @@ fn jamais_dans_un_obstacle() {
         }
     }
     assert!(travelled > 2500.0, "marcheurs bloqués : {travelled} m");
+}
+
+/// Un client replace la plateforme à chaque entrée rejouée : le sol doit rester trouvé
+/// aussitôt, elle comme le décor.
+#[test]
+fn une_plateforme_replacee_porte_tout_de_suite() {
+    let mut world = World::new();
+    let solid = |size: Vec3| {
+        Collider3d::new(ColliderShape3d::Box {
+            half_extents: size * 0.5,
+        })
+    };
+    world.spawn((
+        Transform3d::from_xyz(0.0, -0.5, 0.0),
+        solid(Vec3::new(60.0, 1.0, 60.0)),
+    ));
+    let platform = world
+        .spawn((
+            Transform3d::from_xyz(3.0, 0.1, 0.0),
+            RigidBody3d::new(BodyKind::Kinematic),
+            solid(Vec3::new(3.0, 0.2, 3.0)),
+        ))
+        .id();
+    let mut physics = Physics3d::default();
+    physics.mirror(&mut world);
+    let config = CharacterConfig::default();
+    let state = CharacterState {
+        grounded: true,
+        settled: true,
+        ..CharacterState::default()
+    };
+    for k in 0..5 {
+        let x = 4.0 + k as f32 * 0.2;
+        physics.place(platform, Vec3::new(x, 0.1, 0.0));
+        let still = CharacterInput::default();
+        let feet = Vec3::new(x, 0.2, 0.0);
+        let step = physics.move_character(&config, feet, &state, &still, 0.05, None);
+        assert_eq!(step.state.ground, Some(platform), "place {k}");
+    }
 }

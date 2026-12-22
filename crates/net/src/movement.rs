@@ -5,8 +5,11 @@
 //! [`crate::walk`] quand elle est branchée, sinon [`apply_input`] (monde sans obstacle).
 
 use bevy_ecs::component::Component;
+use bevy_ecs::entity::Entity;
+use bevy_ecs::query::With;
+use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
-use se_ecs::{Transform, Transform3d};
+use se_ecs::{EntityId, Transform, Transform3d};
 
 /// Vitesse de déplacement d'un joueur, en mètres par seconde.
 pub const DEFAULT_PLAYER_SPEED: f32 = 4.0;
@@ -28,6 +31,51 @@ pub struct Player {
     pub client_id: u64,
     /// Nom choisi par le joueur.
     pub name: String,
+}
+
+/// Branche les joueurs sur les parties rejouables (phase 111) : leur composant [`Player`]
+/// (non sauvegardé dans les scènes) est enregistré, et une relecture est refusée tant que des
+/// joueurs sont connectés.
+pub fn add_session_hooks(world: &mut World) {
+    let mut hooks = world
+        .get_resource_or_insert_with(se_core::SessionHooks::default)
+        .clone();
+    hooks.channel(
+        "players",
+        |world| {
+            let mut query = world.query::<(&EntityId, &Player)>();
+            let mut players: Vec<(u64, u64, String)> = query
+                .iter(world)
+                .map(|(id, p)| (id.0, p.client_id, p.name.clone()))
+                .collect();
+            players.sort_unstable();
+            (!players.is_empty()).then(|| serde_json::json!(players))
+        },
+        |world, value| {
+            let players: Option<Vec<(u64, u64, String)>> =
+                serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+            let mut query = world.query_filtered::<Entity, With<Player>>();
+            let current: Vec<Entity> = query.iter(world).collect();
+            for entity in current {
+                world.entity_mut(entity).remove::<Player>();
+            }
+            for (id, client_id, name) in players.unwrap_or_default() {
+                let entity = se_ecs::find_entity(world, EntityId(id))
+                    .ok_or_else(|| format!("joueur « {name} » : entité {id} introuvable"))?;
+                world
+                    .entity_mut(entity)
+                    .insert((Player { client_id, name }, se_ecs::KeepWhenParentRemoved));
+            }
+            Ok(())
+        },
+    );
+    hooks.busy("joueurs", |world| {
+        // `NetId` : un vrai joueur, pas celui d'une partie rejouée.
+        let mut query = world.query_filtered::<(), (With<Player>, With<NetId>)>();
+        let count = query.iter(world).count();
+        (count > 0).then(|| format!("{count} joueur(s) connecté(s)"))
+    });
+    world.insert_resource(hooks);
 }
 
 /// Entrée de déplacement d'un tick : chaque axe vaut -1, 0 ou 1, plus 8 boutons.

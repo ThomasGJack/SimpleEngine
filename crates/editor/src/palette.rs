@@ -55,6 +55,10 @@ impl GizmoTool {
 /// Ce que fait une entrée de la palette.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PaletteAction {
+    /// Écran d'accueil : nouveau projet, projets récents, exemples.
+    Welcome,
+    /// Serveur local et fenêtres de jeu.
+    PlayMultiplayer,
     /// Nouvelle scène vide.
     NewScene,
     /// Enregistrer la scène.
@@ -126,7 +130,7 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
     ("Ctrl+P", "Aller à un fichier ou une entité", "Général"),
     ("F1", "Liste des raccourcis", "Général"),
     ("Ctrl+,", "Paramètres", "Général"),
-    ("Ctrl+N", "Nouvelle scène", "Fichier"),
+    ("Ctrl+N", "Nouvelle scène…", "Fichier"),
     ("Ctrl+S", "Enregistrer", "Fichier"),
     ("Ctrl+B", "Build", "Fichier"),
     ("Ctrl+Z", "Annuler", "Édition"),
@@ -181,10 +185,11 @@ pub const TABS: [Tab; 8] = [
 ];
 
 /// Autres panneaux, sans raccourci (ouvrables depuis la palette).
-pub const EXTRA_TABS: [Tab; 7] = [
+pub const EXTRA_TABS: [Tab; 8] = [
     Tab::Cinematic,
     Tab::Reflection,
     Tab::Particles,
+    Tab::Layers,
     Tab::Brains,
     Tab::Semis,
     Tab::Pantin,
@@ -212,7 +217,9 @@ fn entry(label: &str, group: &'static str, action: PaletteAction) -> PaletteEntr
 pub fn base_entries() -> Vec<PaletteEntry> {
     use PaletteAction as A;
     let mut v = vec![
-        entry("Nouvelle scène", "Fichier", A::NewScene),
+        entry("Nouveau projet ou ouvrir…", "Fichier", A::Welcome),
+        entry("Jouer à plusieurs", "Lecture", A::PlayMultiplayer),
+        entry("Nouvelle scène…", "Fichier", A::NewScene),
         entry("Enregistrer", "Fichier", A::Save),
         entry("Build", "Fichier", A::Build),
         entry("Annuler", "Édition", A::Undo),

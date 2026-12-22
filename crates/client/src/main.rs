@@ -50,7 +50,8 @@
 //! ```text
 //! ```
 //!
-//! Touches : `F` nearest↔linear, flèches/ZQSD caméra, molette zoom, `V` vsync, `Échap` quitte,
+//! Touches d'une scène ouverte sans projet (un jeu, lui, garde tout son clavier sauf `Échap`) :
+//! `F` nearest↔linear, flèches/ZQSD caméra, molette zoom, `V` vsync, `Échap` quitte,
 //! `Ctrl+Z` annuler, `Ctrl+Y` / `Ctrl+Maj+Z` rétablir, `Espace` pause.
 
 use std::net::SocketAddr;
@@ -621,6 +622,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
     se_xr::register_xr_components(&mut engine.registry)?;
     // Phase 28 : PNJ (navigation), villes et végétation.
     se_nav::install_nav(&mut engine)?;
+    // Phase 136 : physique, caméra, interface, navigation et réseau dans les scripts.
+    se_script_api::install(&mut engine)?;
     se_populate::register_populate_components(&mut engine.registry)?;
     // Phase 69 : mini IA (cerveaux, mini vies, dialogues) avant l'hôte de scripts. Les
     // cerveaux sont relatifs aux ressources, les modèles de dialogue aux assets.
@@ -631,6 +634,10 @@ fn build_engine(options: &Options) -> Result<Engine> {
     se_brain::install_brains(&mut engine, brain_root)?;
     se_brain::living::install_living(&mut engine)?;
     se_brain::talk::ecs::install_talk_engine(&mut engine, &asset_root(options))?;
+    // Matériaux réels (phase 152) : `material.*` et les `.semat` du projet.
+    if let Err(e) = se_script::install_matter(&mut engine.world, &asset_root(options)) {
+        say!("matériaux du projet : {e}");
+    }
     se_terrain::register_terrain_components(&mut engine.registry)?;
     engine
         .world
@@ -669,6 +676,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
         );
         engine.world.insert_non_send(host);
         engine.world.insert_non_send(manager);
+        se_script::add_session_hooks(&mut engine.world);
         engine.add_fixed_systems(run_scripts);
     } else {
         let scripts = options
@@ -683,6 +691,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
                 dir.display()
             );
             engine.world.insert_non_send(host);
+            se_script::add_session_hooks(&mut engine.world);
             engine.add_fixed_systems(run_scripts);
         }
     }
@@ -1030,6 +1039,9 @@ fn print_script_logs(engine: &mut Engine, seq: &mut u64) {
             say!("{message}");
         }
     }
+    for fault in engine.take_new_faults() {
+        say!("{fault}");
+    }
     if let Some(host) = engine.world.get_non_send::<ScriptHost>() {
         for log in host.logs.since(*seq) {
             say!("{log}");
@@ -1195,6 +1207,14 @@ impl App {
     }
 
     fn on_key(&mut self, event_loop: &ActiveEventLoop, key: &Key) {
+        // Un jeu garde toutes ses touches : les raccourcis de développement (pause, caméra
+        // libre, zoom, annuler…) ne servent qu'à une scène ouverte sans projet.
+        if self.options.game.is_some() {
+            if matches!(key, Key::Named(NamedKey::Escape)) {
+                event_loop.exit();
+            }
+            return;
+        }
         let step = self.camera.view_height * 0.05;
         if self.modifiers.control_key()
             && let Key::Character(c) = key
@@ -1269,6 +1289,7 @@ impl App {
             scene.reload_changed(r2d, renderer.gpu());
         }
         let time = client::view2d::scene_time(&self.engine);
+        let script_view = se_script_api::camera::view_2d(&mut self.engine.world, alpha);
         let content = scene.collect(
             &mut self.engine.world,
             &self.engine.registry,
@@ -1282,6 +1303,9 @@ impl App {
         if !self.camera_fitted {
             self.camera = client::view2d::fit_camera(&content, aspect, None, None);
             self.camera_fitted = true;
+        }
+        if let Some((center, height)) = script_view {
+            self.camera = Camera2d::new(center, height);
         }
         let sprites = content.sprites(&self.camera, aspect);
         self.sprite_count = sprites.len();
@@ -1352,6 +1376,11 @@ impl App {
                 self.camera = Camera2d::new((min + max) * 0.5, (size.y.max(size.x / aspect)) * 1.1);
             }
             self.camera_fitted = true;
+        }
+        if let Some((center, height)) =
+            se_script_api::camera::view_2d(&mut self.engine.world, alpha)
+        {
+            self.camera = Camera2d::new(center, height);
         }
         // Phase 64 : filtre daltonisme du projet (assets/accessibility.toml, relu à chaud).
         renderer.sprites_mut().color_matrix = self.game_io.accessibility.color_matrix();
@@ -1543,6 +1572,15 @@ impl App {
         let alpha = self.engine.alpha();
         let render_scope = profiler.scope("rendu");
         let status = if view3d::has_3d(&mut self.engine.world) {
+            // Textes du jeu (score, consignes) et UI en jeu par-dessus la 3D.
+            let camera = Camera2d::new(Vec2::ZERO, 10.0);
+            let size = renderer.size();
+            let labels = client::hud::visible_labels(&mut self.engine);
+            let mut overlay = self.hud.sprites(&labels, renderer, &camera, size)?;
+            if let Some(ui) = &mut self.game_ui {
+                overlay.extend(ui.sprites(&self.engine.world, renderer, &camera, size)?);
+            }
+            renderer.set_overlay(camera, overlay);
             let (status, count) = view3d::render_window(
                 renderer,
                 &mut self.engine.world,
@@ -1662,7 +1700,7 @@ impl ApplicationHandler for App {
                 winit::event::MouseButton::Middle => self.script_clicks.push("middle"),
                 _ => {}
             },
-            WindowEvent::MouseWheel { delta, .. } => {
+            WindowEvent::MouseWheel { delta, .. } if self.options.game.is_none() => {
                 let lines = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / 40.0,
@@ -1757,7 +1795,8 @@ fn main() -> Result<()> {
     // Mode multijoueur (phase 8) : options et boucle propres, voir `client::net_game`.
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Jeu en ligne distribué (phase 65) : `multijoueur.toml` à côté de l'exécutable.
-    let launch = if args.is_empty() {
+    let double_clicked = args.is_empty();
+    let launch = if double_clicked {
         std::env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(Path::to_path_buf))
@@ -1782,6 +1821,9 @@ fn main() -> Result<()> {
         let dir = se_platform::paths::user_data_dir(&exe);
         if std::fs::create_dir_all(&dir).is_ok() {
             let _ = std::fs::write(dir.join("last_error.txt"), format!("{err:#}\n"));
+        }
+        if double_clicked {
+            se_debug::dialog::fatal(&exe, &format!("{err:#}"));
         }
     }
     result

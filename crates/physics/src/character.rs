@@ -482,6 +482,13 @@ pub(crate) fn step<S: Space>(
         dt,
         pushes: Vec::new(),
     };
+    // Le sol ne montera (ou ne descendra) qu'au pas de physique qui suit : on y sera déjà,
+    // sinon le personnage flotte ou s'enfonce d'un tick de trajet.
+    let lift = s.ground_velocity.y * dt;
+    let carrier = (!top_down && s.grounded && lift != 0.0)
+        .then(|| mover.drop(p, config.step_height + SKIN))
+        .flatten()
+        .map(|(_, touch)| touch.entity);
     // La vitesse portée par le sol reste celle du sol, sans faire tomber.
     if s.grounded && s.ground_velocity != Vec3::ZERO {
         p = mover.slide(p, s.ground_velocity * dt, false).position;
@@ -580,6 +587,13 @@ pub(crate) fn step<S: Space>(
             space.ray_down(p + Vec3::Y * config.step_height, config.step_height)
         {
             p.y = p.y.max(ground);
+        }
+        if carrier == Some(touch.entity) {
+            p = if lift > 0.0 {
+                mover.slide(p, Vec3::Y * lift, false).position
+            } else {
+                p + Vec3::Y * lift
+            };
         }
         s.grounded = true;
         s.vertical_speed = 0.0;

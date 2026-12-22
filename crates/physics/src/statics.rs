@@ -228,6 +228,26 @@ impl Physics3d {
         self.statics.values().map(|p| p.len()).sum()
     }
 
+    /// Monde neuf avec le même décor fixe : une partie rejouée repart de l'ECS, et le décor
+    /// n'y est pas.
+    pub(crate) fn restarted(self) -> Self {
+        let mut fresh = Self::default();
+        for (owner, parts) in &self.statics {
+            for (key, handle) in parts {
+                if let Some(collider) = self.rapier().colliders.get(*handle) {
+                    let handle = fresh.rapier_mut().insert_collider(collider.clone(), None);
+                    fresh
+                        .statics
+                        .entry(*owner)
+                        .or_default()
+                        .insert(*key, handle);
+                    fresh.statics_changed = true;
+                }
+            }
+        }
+        fresh
+    }
+
     /// Retire le décor des entités disparues.
     pub(crate) fn drop_orphan_statics(&mut self, world: &World) {
         while let Some(owner) = self

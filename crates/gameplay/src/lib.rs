@@ -14,6 +14,7 @@
 //! Installation : `se_gameplay::install(&mut engine, GameplayConfig::new("assets/resources"))?`
 //! avant de créer l'hôte de scripts.
 
+mod api_docs;
 mod craft;
 mod data;
 mod data_services;
@@ -180,6 +181,12 @@ pub fn install(
         .world
         .insert_resource(GameplayRegistry(engine.registry.clone()));
     install_script_services(&mut engine.world);
+    engine
+        .world
+        .get_resource_or_insert_with(se_core::SessionHooks::default)
+        .reset("mini vies", |world, _| {
+            world.insert_resource(life::LifeRng::default());
+        });
     engine.add_fixed_systems(
         (
             craft_system,
