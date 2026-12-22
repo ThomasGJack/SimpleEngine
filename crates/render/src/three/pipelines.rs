@@ -45,6 +45,7 @@ pub(crate) fn compute(
 /// Exécute `a` et `b` en même temps si un cœur est libre. Le pilote compile sur le fil qui crée le
 /// pipeline : en répartir la création divise le temps de chargement. Les pipelines créés comptent
 /// pour le fil appelant (temps cumulé des cœurs).
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn both<A: Send, B: Send>(
     a: impl FnOnce() -> A + Send,
     b: impl FnOnce() -> B + Send,
@@ -61,6 +62,12 @@ pub(crate) fn both<A: Send, B: Send>(
         c.set((count + na + nb, total + ta + tb));
     });
     (a, b)
+}
+
+/// Exécute `a` puis `b` : le navigateur n'a qu'un fil.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn both<A, B>(a: impl FnOnce() -> A, b: impl FnOnce() -> B) -> (A, B) {
+    (a(), b())
 }
 
 /// Pipelines créés sur ce fil depuis l'appel précédent, et temps passé (ms).
