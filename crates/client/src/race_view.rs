@@ -56,6 +56,7 @@ pub fn headless_ui(
     if se_race::systems::race_game(world).is_none() {
         return Vec::new();
     }
+    se_race::systems::refresh_view(world);
     let events = world
         .get_non_send_mut::<UiFlow>()
         .map(|mut flow| flow.take_events())

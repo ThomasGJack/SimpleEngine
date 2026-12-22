@@ -88,7 +88,6 @@ pub fn menu_screen(game: &RaceGame) -> String {
         options.push(game.laps);
         options.sort_unstable();
     }
-    let lap_label = |n: &u32| format!("{n} tour{}", if *n > 1 { "s" } else { "" });
     let row = |label: &str, control: Value| {
         json!({
             "type": "panel", "direction": "row", "align": "center", "justify": "between", "width": 380,
@@ -109,8 +108,8 @@ pub fn menu_screen(game: &RaceGame) -> String {
             "Longueur",
             json!({
                 "type": "choice", "id": "race.laps", "width": 250,
-                "options": options.iter().map(lap_label).collect::<Vec<_>>(),
-                "value": lap_label(&game.laps),
+                "options": options.iter().copied().map(lap_label).collect::<Vec<_>>(),
+                "value": lap_label(game.laps),
             }),
         ));
     }
@@ -150,6 +149,49 @@ pub fn menu_screen(game: &RaceGame) -> String {
     pretty(&doc)
 }
 
+/// Nombre de tours au menu.
+pub(crate) fn lap_label(laps: u32) -> String {
+    format!("{laps} tour{}", if laps > 1 { "s" } else { "" })
+}
+
+/// Nom d'exécutable sans accent ni espace (« Grand Prix de l'île » → `GrandPrixDeLIle`).
+#[must_use]
+pub fn executable_name(title: &str) -> String {
+    let folded = crate::brief::fold(title);
+    let words = folded.split(|c: char| !c.is_ascii_alphanumeric());
+    let name: String = words
+        .filter_map(|w| w.chars().next().map(|c| (c.to_ascii_uppercase(), &w[1..])))
+        .map(|(first, rest)| format!("{first}{rest}"))
+        .collect();
+    if name.is_empty() {
+        "Jeu".to_owned()
+    } else {
+        name
+    }
+}
+
+/// Le jeu change de titre : même texte de `.seproj` ou de `.seserver` avec le nouveau nom.
+/// Un nom choisi à la main, différent de l'ancien titre, est gardé.
+#[must_use]
+pub fn renamed(text: &str, old: &str, new: &str) -> String {
+    let pairs = [
+        (format!("name = {old:?}"), format!("name = {new:?}")),
+        (
+            format!("executable = {:?}", executable_name(old)),
+            format!("executable = {:?}", executable_name(new)),
+        ),
+    ];
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let end = &line[line.trim_end().len()..];
+        match pairs.iter().find(|(from, _)| from == line.trim_end()) {
+            Some((_, to)) => out.push_str(&format!("{to}{end}")),
+            None => out.push_str(line),
+        }
+    }
+    out
+}
+
 /// Fichiers cités par aucune scène, à garder dans le jeu compilé.
 pub const KEEP: [&str; 2] = ["ui", "audio/race"];
 
@@ -169,8 +211,9 @@ menu = true
 #[must_use]
 pub fn project_text(title: &str, assets: &str) -> String {
     format!(
-        "version = 1\nname = {title:?}\ngame_version = \"0.1.0\"\nassets = {assets:?}\n\
-         start_scene = \"{SCENE_FILE}\"\nfilter = \"linear\"\n\n{SECTIONS}"
+        "version = 1\nname = {title:?}\ngame_version = \"0.1.0\"\nexecutable = {:?}\nassets = {assets:?}\n\
+         start_scene = \"{SCENE_FILE}\"\nfilter = \"linear\"\n\n{SECTIONS}",
+        executable_name(title)
     )
 }
 
@@ -276,6 +319,19 @@ pub fn build_project(brief: &Brief) -> Result<RaceProject, RaceError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_title_reaches_the_project_files() {
+        assert_eq!(executable_name("Grand Prix de l'île"), "GrandPrixDeLIle");
+        assert_eq!(executable_name("★"), "Jeu");
+        let text = project_text("Grand Prix de l'île", "assets");
+        assert_eq!(
+            renamed(&text, "Grand Prix de l'île", "Turbo Island"),
+            project_text("Turbo Island", "assets")
+        );
+        let server = server_config("Turbo Island", 8);
+        assert_eq!(renamed(&server, "Autre", "Nouveau"), server);
+    }
 
     #[test]
     fn a_sentence_gives_a_loadable_project() {

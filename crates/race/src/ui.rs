@@ -61,13 +61,17 @@ fn change(world: &mut World, entity: Entity, key: &str, value: &UiValue) {
     };
     match key {
         "race.laps" => {
-            if let Some(laps) = label.split(' ').next().and_then(|n| n.parse().ok()) {
+            if let Some(laps) = label.split(' ').next().and_then(|n| n.parse().ok())
+                && game.laps != laps
+            {
                 game.laps = laps;
             }
         }
         "race.difficulty" => {
             let found = DIFFICULTY_LABELS.iter().find(|d| d.1 == label);
-            if let Some(difficulty) = found.and_then(|d| Difficulty::parse(d.0).ok()) {
+            if let Some(difficulty) = found.and_then(|d| Difficulty::parse(d.0).ok())
+                && game.difficulty != difficulty
+            {
                 game.difficulty = difficulty;
                 // Le réglage exact de l'essai valait pour l'ancienne difficulté.
                 game.skill = None;
@@ -109,6 +113,9 @@ pub fn follow_phase(world: &mut World) -> Result<(), String> {
     } else {
         flow.reset(wanted).map_err(|e| e.to_string())
     };
+    if wanted == "course_menu" {
+        sync_menu(&mut flow, &game);
+    }
     world.insert_non_send(flow);
     if let Some(mut state) = world.get_mut::<RaceState>(entity)
         && state.paused != paused
@@ -116,4 +123,22 @@ pub fn follow_phase(world: &mut World) -> Result<(), String> {
         state.paused = paused;
     }
     result
+}
+
+/// Les choix du menu suivent les réglages du jeu, même changés par l'IA ou dans l'éditeur.
+fn sync_menu(flow: &mut UiFlow, game: &RaceGame) {
+    let difficulty = DIFFICULTY_LABELS
+        .iter()
+        .find(|d| d.0 == game.difficulty.name())
+        .map_or("", |d| d.1);
+    for (key, label) in [
+        ("race.laps", crate::project::lap_label(game.laps)),
+        ("race.difficulty", difficulty.to_owned()),
+    ] {
+        // Choix absent du menu (contre-la-montre, menu refait à la main) : rien à suivre.
+        let wanted = UiValue::Text(label);
+        if flow.value(key).is_ok_and(|v| v != wanted) {
+            let _ = flow.set_value(key, wanted);
+        }
+    }
 }

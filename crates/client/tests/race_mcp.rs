@@ -129,6 +129,15 @@ fn a_sentence_and_five_tweaks_give_a_complete_game() {
     // « Appelle-le Turbo Island. »
     rig.ok("race_rules", json!({ "title": "Turbo Island" }));
 
+    // Avant tout tick, le menu montre déjà le jeu tel qu'il est réglé.
+    let title = rig.ok("ui_get", json!({ "key": "course.title" }));
+    assert!(title.to_string().contains("Turbo Island"), "{title}");
+    let level = rig.ok("ui_get", json!({ "key": "race.difficulty" }));
+    assert!(
+        level["value"].to_string().contains("Tranquilles"),
+        "{level}"
+    );
+
     // Menu : les boutons du joueur lancent la partie.
     let ui = rig.ok("ui_list", json!({}));
     assert!(ui.to_string().contains("course_menu"), "{ui}");
@@ -166,6 +175,8 @@ fn a_sentence_and_five_tweaks_give_a_complete_game() {
         assert!(rig.root.join(file).is_file(), "{file} manque");
     }
     let project = se_build::ProjectFile::load(&rig.root.join("jeu.seproj")).unwrap();
+    assert_eq!(project.name, "Turbo Island");
+    assert_eq!(project.executable_name(), "TurboIsland");
     assert!(project.multiplayer.unwrap().menu);
     let menu = std::fs::read_to_string(rig.assets.join("ui/course_menu.seui")).unwrap();
     assert!(menu.contains("Turbo Island"));

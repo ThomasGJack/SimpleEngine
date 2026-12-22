@@ -32,6 +32,16 @@ use crate::{Permission, ToolContext};
 /// Ticks au plus d'une course jouée d'un coup par `race_control` (30 minutes de jeu).
 const MAX_RUN_TICKS: u64 = 36_000;
 
+/// Fichiers `.seproj` d'un dossier, par ordre alphabétique.
+fn projects_in(root: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(root)?
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| p.extension().is_some_and(|e| e == "seproj"))
+        .collect();
+    found.sort();
+    Ok(found)
+}
+
 fn names<T: Copy>(all: &[T], name: impl Fn(T) -> &'static str) -> Value {
     json!({ "type": "string", "enum": all.iter().map(|v| name(*v)).collect::<Vec<_>>() })
 }
@@ -396,6 +406,9 @@ impl ToolContext<'_> {
             serde_json::to_value(&game).map_err(|e| e.to_string())?,
         )];
         commands.append(&mut extra);
+        if game.title != open.game.title {
+            commands.extend(self.race_renamed(&open.game.title, &game.title));
+        }
         if let Some(what) = what {
             let root = self.assets_root.to_path_buf();
             let world = &mut self.engine.world;
@@ -576,15 +589,28 @@ impl ToolContext<'_> {
         std::fs::read_to_string(self.race_file(rel)).is_ok_and(|t| t.contains("race_throttle"))
     }
 
+    /// Nouveau titre dans le `.seproj` et le `.seserver` du jeu.
+    fn race_renamed(&self, old: &str, new: &str) -> Vec<Command> {
+        let root = self.assets_root.parent().unwrap_or(Path::new("."));
+        let mut files = projects_in(root).unwrap_or_default();
+        files.push(self.race_file(SERVER_FILE));
+        files
+            .into_iter()
+            .filter_map(|path| {
+                let text = std::fs::read_to_string(&path).ok()?;
+                let next = project::renamed(&text, old, new);
+                (next != text).then(|| Command::WriteFile {
+                    path: path.to_string_lossy().into_owned(),
+                    contents: Some(next.into_bytes()),
+                })
+            })
+            .collect()
+    }
+
     /// `.seproj` du dossier du projet, créé ou complété pour ce jeu.
     fn race_project(&self, brief: &Brief) -> Result<Option<Command>, String> {
         let root = self.assets_root.parent().unwrap_or(Path::new("."));
-        let mut found: Vec<PathBuf> = std::fs::read_dir(root)
-            .map_err(|e| e.to_string())?
-            .filter_map(|e| Some(e.ok()?.path()))
-            .filter(|p| p.extension().is_some_and(|e| e == "seproj"))
-            .collect();
-        found.sort();
+        let found = projects_in(root).map_err(|e| e.to_string())?;
         let assets = self
             .assets_root
             .file_name()

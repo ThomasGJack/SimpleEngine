@@ -503,6 +503,22 @@ fn pilot(
     }
 }
 
+/// Compteur et caméra à jour sans faire avancer la partie : pour montrer un jeu en pause, ou
+/// qui vient d'être créé ou retouché.
+pub fn refresh_view(world: &mut World) {
+    let Some((entity, game)) = race_game(world) else {
+        return;
+    };
+    let Some(ground) = race_world(world) else {
+        return;
+    };
+    let state = world.get::<RaceState>(entity).cloned().unwrap_or_default();
+    let list = cars(world);
+    let rows = rows(&list);
+    update_hud(world, entity, &game, &state, &ground.track, &rows, GO);
+    follow(world, &list, &ground, &state, false, 0.0);
+}
+
 /// Après la physique : chocs, progression, arrivée, replacement, affichage, caméra.
 fn race_after(world: &mut World) {
     let Some((entity, game)) = race_game(world) else {

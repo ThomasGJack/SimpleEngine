@@ -98,21 +98,30 @@ fn number(word: &str) -> Option<f32> {
     words.iter().find(|(w, _)| *w == word).map(|(_, n)| *n)
 }
 
+/// Texte en minuscules, sans accents.
+pub(crate) fn fold(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'à' | 'â' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'î' | 'ï' => 'i',
+            'ô' | 'ö' => 'o',
+            'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            c => c,
+        })
+        .collect()
+}
+
 /// Texte découpé en mots simples, en minuscules et sans accents.
 struct Words(Vec<String>);
 
 impl Words {
     fn new(text: &str) -> Self {
-        let plain: String = text
-            .to_lowercase()
+        let plain: String = fold(text)
             .chars()
             .map(|c| match c {
-                'à' | 'â' | 'ä' => 'a',
-                'é' | 'è' | 'ê' | 'ë' => 'e',
-                'î' | 'ï' => 'i',
-                'ô' | 'ö' => 'o',
-                'ù' | 'û' | 'ü' => 'u',
-                'ç' => 'c',
                 c if c.is_alphanumeric() || c == ',' || c == '.' => c,
                 _ => ' ',
             })
