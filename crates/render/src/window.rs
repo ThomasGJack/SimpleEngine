@@ -66,7 +66,8 @@ impl WindowRecovery {
 /// Rendu de sprites dans une fenêtre.
 pub struct WindowRenderer {
     window: Arc<Window>,
-    surface: wgpu::Surface<'static>,
+    /// Absente quand le système a repris la fenêtre (application Android en arrière-plan).
+    surface: Option<wgpu::Surface<'static>>,
     config: wgpu::SurfaceConfiguration,
     gpu: GpuContext,
     sprites: SpriteRenderer,
@@ -150,7 +151,7 @@ impl WindowRenderer {
         let timer = GpuTimer::new(&gpu);
         Ok(Self {
             window,
-            surface,
+            surface: Some(surface),
             config,
             gpu,
             sprites,
@@ -175,10 +176,13 @@ impl WindowRenderer {
     #[must_use]
     pub fn set_hdr(&mut self, request: HdrRequest) -> bool {
         self.hdr_request = request;
+        let Some(surface) = &self.surface else {
+            return false;
+        };
         let plan = hdr::plan(
             &request,
             self.hdr_supported,
-            &self.surface.display_hdr_info(&self.gpu.adapter),
+            &surface.display_hdr_info(&self.gpu.adapter),
         );
         let active = self.hdr_status.active;
         let reopen = plan.active != active;
@@ -338,7 +342,26 @@ impl WindowRenderer {
         if self.is_minimized() {
             return;
         }
-        self.surface.configure(&self.gpu.device, &self.config);
+        if let Some(surface) = &self.surface {
+            surface.configure(&self.gpu.device, &self.config);
+        }
+    }
+
+    /// Le système reprend la fenêtre (application Android mise en arrière-plan) : rend la
+    /// surface et garde le périphérique, les textures et les pipelines (phase 147).
+    pub fn suspend(&mut self) {
+        self.surface = None;
+    }
+
+    /// La fenêtre est revenue après [`Self::suspend`] : nouvelle surface, même périphérique.
+    ///
+    /// # Errors
+    /// [`RenderError::SurfaceLost`] si la surface ne peut pas être créée.
+    pub fn resume(&mut self) -> Result<(), RenderError> {
+        let size = self.window.inner_size();
+        self.recreate_surface()?;
+        self.resize(size.width, size.height);
+        Ok(())
     }
 
     fn is_minimized(&self) -> bool {
@@ -543,7 +566,10 @@ impl WindowRenderer {
         if self.is_minimized() {
             return Ok(FrameStatus::Skipped);
         }
-        let frame = match self.surface.get_current_texture() {
+        let Some(surface) = &self.surface else {
+            return Ok(FrameStatus::Skipped);
+        };
+        let frame = match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) => frame,
             wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
                 // On affiche quand même cette image, puis on reconfigure pour la suivante.
@@ -685,11 +711,12 @@ impl WindowRenderer {
     }
 
     fn recreate_surface(&mut self) -> Result<(), RenderError> {
-        self.surface = self
-            .gpu
-            .instance
-            .create_surface(self.window.clone())
-            .map_err(|e| RenderError::SurfaceLost(e.to_string()))?;
+        self.surface = Some(
+            self.gpu
+                .instance
+                .create_surface(self.window.clone())
+                .map_err(|e| RenderError::SurfaceLost(e.to_string()))?,
+        );
         self.reconfigure();
         Ok(())
     }
