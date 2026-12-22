@@ -6,6 +6,7 @@ members = [
     "crates/access",
     "crates/destruction",
     "crates/liquid",
+    "crates/space",
     "crates/wind",
     "crates/gas",
     "crates/heat",
@@ -171,6 +172,7 @@ se_heat = { path = "crates/heat" }
 se_electric = { path = "crates/electric" }
 se_destruction = { path = "crates/destruction" }
 se_liquid = { path = "crates/liquid" }
+se_space = { path = "crates/space" }
 se_wind = { path = "crates/wind" }
 se_gas = { path = "crates/gas" }
 
@@ -397,6 +399,10 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.se_wind]
+opt-level = 2
+
+# Phase 170 : des millions de pas d'orbite dans les tests.
+[profile.dev.package.se_space]
 opt-level = 2
 
 # Phase 161 : eau sur grille (jusqu'à un million de cases par tick).

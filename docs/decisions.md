@@ -1975,3 +1975,19 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Images d'un jeu en ligne | Ni planche ni KTX2 : noms et formats du projet gardés, comme pour un jeu moddable | Le serveur désigne les images par leur nom d'origine ; le paquet est un peu plus gros, mais rien ne manque |
 | Assets cités par le serveur seul | Embarqués dans le jeu ; ses scripts et réglages restent chez lui | Une pièce créée par un script du serveur doit s'afficher, sans révéler les règles |
 | Passage du solo à la partie en ligne | Même taille, même place, même plein écran | Le joueur ne doit pas voir une autre application s'ouvrir |
+
+## Vaisseaux spatiaux (phase 170)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Trajectoires | Solution exacte de Kepler à chaque pas, les autres astres et la poussée ajoutés par-dessus | Une orbite ne dérive pas, même avec un temps mille fois plus rapide |
+| Marcher en vol | Les passagers marchent dans une copie immobile de la cabine, à l'écart du monde (Y = −50 000 m) ; seul l'affichage les replace dans le vaisseau | Physique, prédiction et réseau restent ceux de la marche au sol : rien ne peut trembler, quels que soient la vitesse et le cap |
+| Vue des passagers | Le serveur envoie à un passager ce qui entoure sa cabine et ce qui entoure son vaisseau | Il voit les autres passagers et regarde par le hublot |
+| Origine d'un vaisseau | Son nez, où se trouve l'amarre | Larguer un étage ne déplace pas l'entité |
+| Vaisseaux en réseau | Le client calcule leur place d'après leur trajectoire, sans recevoir de positions à chaque tick | 7,7 km/s font 380 m par tick : des positions interpolées trembleraient |
+| Temps accéléré | Refusé dès qu'il y a deux joueurs | Le temps est commun à tous |
+| Retour au sol | L'ordinateur de bord essaie la descente d'avance avec les mêmes lois que le vol, un essai par tick, puis corrige sa chute hors de l'air | Revient à moins de 100 m du but sans jamais être téléporté. Limite : l'orbite doit passer au-dessus du lieu visé |
+| Vaisseau de science-fiction | Il suit la vitesse demandée près du sol, garde son élan en orbite, et reprend les vraies lois (sans consommer) dès que l'ordinateur de bord pilote | Facile à la main, et un seul ordinateur de bord pour tous les vaisseaux |
+| Planète vue de l'espace | Celle qui paraît la plus grande est calculée au pixel dans le ciel ; les autres sont des globes dessinés plus près et plus petits dans la même proportion | Net à toute altitude, et pas de plan lointain à des millions de mètres |
+| Origine de l'image | Elle monte aussi avec la caméra au-dessus de 8 km | À 400 km de haut, la profondeur manquait de précision et des pièces se traversaient |
+| Exposition dans l'espace | Jamais plus forte qu'en plein jour | Le ciel noir faisait paraître la Terre toute blanche |

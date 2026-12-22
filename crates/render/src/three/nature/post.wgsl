@@ -88,9 +88,10 @@ fn fs_post(in: PostOut) -> Veil {
         // Brouillard de hauteur : densité qui décroît avec l'altitude.
         let hscale = nature.fog_color.w;
         let dy = p.y - cam.y;
-        var height_factor = exp(-max(cam.y, 0.0) / hscale);
+        let high = cam.y + nature.origin.y;
+        var height_factor = exp(-max(high, 0.0) / hscale);
         if abs(dy) > 0.01 {
-            height_factor = (exp(-max(cam.y, 0.0) / hscale) - exp(-max(p.y, 0.0) / hscale))
+            height_factor = (exp(-max(high, 0.0) / hscale) - exp(-max(high + dy, 0.0) / hscale))
                 / (dy / hscale);
         }
         fog = 1.0 - exp(-nature.params.y * scene_dist * max(height_factor, 0.05));

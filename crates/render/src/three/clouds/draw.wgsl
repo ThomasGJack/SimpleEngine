@@ -21,6 +21,10 @@ fn fs_living(in: SkyOut) -> @location(0) vec4<f32> {
     let pixel = in.clip.xy + 5.588238 * cloud_data.sky.w;
     let jitter = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
     var color = living_sky(nature.camera.xyz, rd, jitter, true, cloud_data.sun.w);
+    // Phase 170 : un vaisseau qui monte laisse les nuages sous lui et voit la planète.
+    if nature.origin.w > 0.3 {
+        color = mix(color, sky_radiance(rd), smoothstep(0.3, 0.85, nature.origin.w));
+    }
     let fog = 1.0 - exp(-nature.params.y * 400.0);
     color = mix(color, nature.fog_color.rgb, clamp(fog, 0.0, 1.0));
     return vec4<f32>(tonemap(color), 1.0);
