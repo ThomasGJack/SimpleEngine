@@ -1822,6 +1822,9 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Couleur en toutes lettres | Convertie à la lecture du composant, en lumière linéaire sauf `UiLabel` et `MapMarker` ; la liste de nombres reste le format gardé | La couleur vue est celle du code donné, et les fichiers enregistrés ne changent pas |
 | Jeu solo passé en ligne | Une scène à part, sans héros, caméra ni scripts, et des règles serveur à compléter ; les scripts solo sont listés, pas traduits | Le serveur décide de tout : un script qui lit le clavier n'y a pas de sens, et le traduire à moitié tromperait |
 | Jeu compilé passé en ligne | Rejoint le serveur directement ; `keep_solo` garde la partie solo derrière un bouton `online` | Sans bouton à l'écran, un débutant ne trouverait pas sa partie en ligne |
+| Ordre des images 2D | `Sprite.layer`, entier, puis ordre de la scène ; une tilemap est au plan 0 | L'ordre de création seul obligeait à recréer les objets |
+| Recherche par nom | `world.find` rend la première entité, `world.find_all` accepte un numéro à la fin du nom | C'est ainsi que l'éditeur nomme les copies |
+| Composant inconnu | Liste complète jusqu'à 100 noms, puis noms proches et renvoi à `describe_component` | Au-delà, le nom utile se noie |
 | Jeton de session | Jamais affiché | Il suffit pour prendre la place d'un joueur, et une console se filme |
 | Étoiles | Première à 5° sous l'horizon, toutes à 14° | C'est ce qu'on voit à l'œil nu : elles étaient là avant le coucher du soleil |
 
@@ -2037,6 +2040,21 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Vaisseaux (phase 170) | Même mélange vers la planète et le ciel noir qu'en calcul complet ; les nuages ne sont plus calculés une fois invisibles | Vérifié à trois altitudes |
 | Reflets dans l'eau | Gardent leur propre calcul du ciel | Hors du sujet de la phase ; prochaine économie possible |
 
+## Cartes des modèles glTF — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Données en plus | Un second tampon de 16 octets par sommet (tangente, couleur, second jeu d'UV), seulement pour les maillages qui en ont besoin | Un modèle sans carte garde sa mémoire, son shader et son image |
+| Tangentes | Celles du fichier, sinon calculées à la façon de MikkTSpace ; un sommet partagé par deux moitiés en miroir est dédoublé | Blender ne les écrit pas par défaut ; sans dédoublement, une couture apparaît au milieu d'un visage |
+| Occlusion | Réunie à la carte de rugosité à la lecture quand les deux images sont posées pareil ; sinon ignorée, et dit | Une image de moins à lire par pixel, et la limite de 16 textures des navigateurs |
+| Vernis et transmission | Valeurs uniques ; leurs images sont ignorées, et c'est dit | Rare dans un export Blender, une image de plus par pixel pour tous |
+| Verre d'un modèle | Rendu par notre verre (phase 121). Son ombre laisse passer tout le soleil, sans teinte, hors du préréglage « ultra » | Une vitre qui fait une ombre noire est pire ; l'ombre teintée demande les rayons |
+| Personnage animé proche | Dessiné comme un objet, avec toutes ses cartes, à moins de 20 m et pour les 24 plus proches ; la foule le reprend au-delà | La foule réduit les images à 256 pixels sans relief : invisible de loin, laid au premier plan. Ceux que la foule habille (pièces, couleurs propres) y restent |
+| 16 textures par pixel | La dernière cascade du soleil n'est plus liée une seconde fois : Maille la lit dans le tableau des cascades. Un essai compte les textures du verre | Limite des téléphones et des navigateurs ; la relever sur PC cacherait le défaut |
+| Reflets, Lueur, foules, décor lointain | Moyenne des cartes, ou lecture par point pour Lueur ; le rendu de référence lit toutes les cartes | Assez juste à ces tailles, sans texture dans les rayons |
+| Émission seule ou métal sans carte dans les reflets hybrides | Valeur de la matière, plus la valeur maximale | Un objet au facteur 1 sans carte y paraissait tout en métal ou allumé |
+| Bibliothèque `image` | Décodage JPEG activé (décodeur `zune-jpeg`, en Rust) ; il lit aussi les fichiers `.glb` d'autres logiciels | Blender écrit ses photos en JPEG |
+
 ## Jeu exporté, essayé hors du moteur (chasse aux bugs) — 2026-12-22
 
 | Sujet | Décision | Raison |
@@ -2098,3 +2116,14 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Grosse américaine | Ressorts à 1,25 et 1,35 Hz, barres plus fines : 3,6° de roulis à fond | Elle penchait autant qu'une berline |
 | Réglage simple | `suspension` souple, normale ou ferme : raideur × 0,62, 1 ou 1,7 | Un mot suffit ; chaque ressort reste réglable un par un |
 | Distance | Roues animées jusqu'à 70 m, 24 voitures au plus | Au-delà, le mouvement ne se voit plus et la voiture reste un seul modèle |
+
+## Micro du joueur en ligne (2026-12-22)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Ouverture | Micro fermé par défaut, ouvert quand le joueur tient la touche, refermé 3 s après | Vie privée d'abord ; la phrase suivante part sans attendre le pilote |
+| Touches | T : autour de soi et téléphone. B : radio et canal. Stick gauche enfoncé à la manette | Libres dans la partie en ligne ; la radio ne s'allume pas par erreur |
+| Activation vocale | Au choix du joueur seulement, seuil de niveau et 0,4 s de maintien | Un micro toujours ouvert ne doit jamais être une surprise |
+| Capture | `cpal`, déjà utilisé pour la sortie ; rééchantillonnage maison vers 16 kHz | Aucune dépendance de plus |
+| MCP | Aucun outil n'ouvre le micro du joueur ; `voice_stats` au serveur montre qui parle | Une IA ne doit pas pouvoir écouter une pièce |
+| Limites | Téléphone (autorisation Android à demander en jeu) et navigateur : à faire | Demandent chacun leur propre accès au micro |

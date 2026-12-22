@@ -610,7 +610,7 @@ fn rotate(v: Vec2, angle: f32) -> Vec2 {
 
 fn sprite_ids(engine: &mut Engine) -> Vec<EntityId> {
     let world = &mut engine.world;
-    se_core::scene_entities_with::<se_ecs::Sprite>(world)
+    se_core::sprites_in_order(world)
         .into_iter()
         .map(|e| world.get::<EntityId>(e).copied().unwrap_or(EntityId(0)))
         .collect()
