@@ -46,6 +46,7 @@ pub mod server;
 pub mod snapshot;
 pub mod tilt;
 pub mod walk;
+#[cfg(feature = "native")]
 pub mod world_ids;
 
 pub use aoi::{AoiGrid, DEFAULT_CELL_SIZE};
@@ -74,8 +75,8 @@ pub use lag::{LagSettings, LaggySocket, LinkSwitch};
 pub use layer::{DEFAULT_LAYER, Layer};
 pub use monitor::{ConnectionMonitor, NetHealth, NetQuality, NetSample};
 pub use movement::{
-    DEFAULT_PLAYER_SPEED, MoveInput, NetId, Player, Replicated, add_session_hooks, apply_input,
-    apply_input_facing, from_plane, plane_of, player_color, walk_freely, yaw_towards,
+    DEFAULT_PLAYER_SPEED, Everywhere, MoveInput, NetId, Player, Replicated, add_session_hooks,
+    apply_input, apply_input_facing, from_plane, plane_of, player_color, walk_freely, yaw_towards,
 };
 pub use priority::NetImportance;
 pub use protocol::{
@@ -101,4 +102,5 @@ pub use walk::{
     BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, ClientWalker, Ride, RideView, ServerWalker, WalkMove,
     WalkState,
 };
+#[cfg(feature = "native")]
 pub use world_ids::{WorldIds, give_back_id, remember_id};

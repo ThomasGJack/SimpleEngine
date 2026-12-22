@@ -84,6 +84,9 @@ lava_basalt;thermal_conductivity;0.6;;;lesher-spera;1473.15
 lava_basalt;surface_tension;0.360;0.350;0.370;walker-mullins;1473.15
 lava_rhyolite;density;2350;;;lesher-spera;1173.15
 lava_rhyolite;viscosity;1.2e10;;;lesher-spera;1173.15
+mud;density;1601;;;jin-fread;293.15
+mud;viscosity;2.1;;;jin-fread;293.15
+mud;yield_stress;38;;;jin-fread;293.15
 molten_iron;density;7015;;;asm-casting;1811
 molten_iron;viscosity;0.00585;;;asm-casting;1811
 molten_iron;surface_tension;1.872;;;asm-casting;1811

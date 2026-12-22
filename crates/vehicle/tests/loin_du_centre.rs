@@ -116,6 +116,10 @@ fn un_vehicule_roule_pareil_a_cent_kilometres() {
         ("atelier:berline", 40.0, true),
         ("atelier:moto", 40.0, true),
         ("atelier:camionnette", 40.0, true),
+        // Phase 167 : une vraie moto, une remorque et un engin de chantier.
+        ("atelier:moto-sport", 40.0, false),
+        ("atelier:voiture-caravane", 40.0, false),
+        ("atelier:chargeuse", 40.0, false),
     ] {
         let params = match kind {
             "car" => VehicleParams::default_for(VehicleKind::Car),
@@ -179,7 +183,13 @@ fn un_vehicule_roule_pareil_a_cent_kilometres() {
             worst[1] * 1000.0,
             -start.z
         );
-        assert!(worst[0] < 0.001, "{kind} : {} m d'écart", worst[0]);
+        // Une caravane oscille : au centre aussi, un départ décalé de 0,01 mm finit à 0,5 mm.
+        let most = if kind == "atelier:voiture-caravane" {
+            0.005
+        } else {
+            0.001
+        };
+        assert!(worst[0] < most, "{kind} : {} m d'écart", worst[0]);
         assert!(worst[1] < 0.02, "{kind} : {} m d'écart", worst[1]);
     }
 }
