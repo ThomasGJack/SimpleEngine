@@ -218,3 +218,50 @@ fn a_ground_prepared_elsewhere_is_the_one_used() {
     let next = race_world(&mut engine.world).unwrap();
     assert!(!std::sync::Arc::ptr_eq(&next, &expected), "sol périmé");
 }
+
+#[test]
+fn bikes_and_boats_race_to_the_end() {
+    for sentence in [
+        "une course de 6 motos en montagne",
+        "une course de 5 jet-skis à la plage",
+        "une course de bateaux autour d'une île",
+        "une moto contre 3 voitures",
+    ] {
+        let mut e = engine(sentence, |b| b.game.laps = 1);
+        autopilot(&mut e);
+        start_race(&mut e.world).unwrap();
+        let end = run_to_end(&mut e, 240);
+        let report = race_report(&mut e.world).unwrap();
+        assert_eq!(end.phase, Phase::Finished, "{sentence} : {report:#}");
+        for p in e.world.query::<&RaceProgress>().iter(&e.world) {
+            assert!(p.travelled > 700.0, "{sentence} : {p:?}");
+            assert!(p.respawns <= 3, "{sentence} : {p:?}");
+        }
+    }
+}
+
+#[test]
+fn a_boat_on_its_back_is_set_upright() {
+    use se_vehicle::VehicleState;
+    let mut e = engine("une course de 2 bateaux sur un lac", |_| {});
+    start_race(&mut e.world).unwrap();
+    e.run_ticks(80);
+    let roll = |e: &mut Engine, set: Option<f32>| {
+        let mut q = e.world.query::<(&se_race::RaceCar, &mut VehicleState)>();
+        let (_, mut s) = q.iter_mut(&mut e.world).find(|(c, _)| c.slot == 0).unwrap();
+        if let Some(angle) = set {
+            s.roll = angle;
+        }
+        s.roll
+    };
+    roll(&mut e, Some(3.1));
+    e.run_ticks(10);
+    let message = |e: &mut Engine| {
+        let mut q = e.world.query::<&se_race::RaceHud>();
+        q.iter(&e.world).next().unwrap().message.clone()
+    };
+    assert_eq!(message(&mut e), "Retourné : remise à flot…");
+    e.run_ticks(50);
+    assert!(roll(&mut e, None).abs() < 0.3);
+    assert_eq!(message(&mut e), "");
+}

@@ -61,10 +61,29 @@ fn cars(server: &mut GameServer) -> Vec<(RaceCar, RaceProgress)> {
 
 #[test]
 fn four_players_race_against_four_ai() {
-    let root = std::env::temp_dir().join(format!("se_course_{}", std::process::id()));
+    play("fais-moi un jeu de course avec 8 voitures sur une île", 8);
+}
+
+#[test]
+fn four_players_race_on_motorbikes() {
+    play("une course de 6 motos en montagne", 6);
+}
+
+#[test]
+fn four_players_race_on_boats() {
+    play("une course de 6 bateaux autour d'une île", 6);
+}
+
+/// Quatre joueurs et l'IA, `count` véhicules en tout.
+fn play(sentence: &str, count: usize) {
+    let root = std::env::temp_dir().join(format!(
+        "se_course_{count}_{:?}_{}",
+        std::thread::current().id(),
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&root);
     let assets = root.join("assets");
-    let brief = Brief::from_text("fais-moi un jeu de course avec 8 voitures sur une île");
+    let brief = Brief::from_text(sentence);
     let built = project::build_project(&brief).unwrap();
     write(&assets, &built.files);
     write(&assets, &built.scene.files);
@@ -123,7 +142,7 @@ fn four_players_race_against_four_ai() {
     });
     let list = cars(&mut server);
     assert!(moving, "{list:?}");
-    assert_eq!(list.len(), 8);
+    assert_eq!(list.len(), count);
     let mut names: Vec<&str> = list[..4].iter().map(|c| c.0.name.as_str()).collect();
     names.sort_unstable();
     assert_eq!(names, ["Ana", "Bob", "Chloé", "Dan"]);
@@ -131,7 +150,7 @@ fn four_players_race_against_four_ai() {
     for client in &mut clients {
         let state = client.race.state().unwrap().clone();
         assert!(state.hud.speed > 20, "{:?}", state.hud);
-        assert_eq!(state.hud.of, "/ 8");
+        assert_eq!(state.hud.of, format!("/ {count}"));
         // L'écran du jeu montre ce compteur, et ne l'efface pas.
         let errors = client::race_view::headless_ui(
             &mut client.engine.world,
@@ -152,7 +171,7 @@ fn four_players_race_against_four_ai() {
         assert!(stats.reconciliations > 50, "{stats:?}");
         assert!(stats.max_correction < 2.5, "{stats:?}");
         let mut cars = client.engine.world.query::<&se_vehicle::Vehicle>();
-        assert_eq!(cars.iter(&client.engine.world).count(), 8);
+        assert_eq!(cars.iter(&client.engine.world).count(), count);
     }
 
     // Un joueur part : l'IA reprend sa voiture et son nom.

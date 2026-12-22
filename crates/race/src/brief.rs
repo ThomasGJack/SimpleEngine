@@ -7,8 +7,8 @@ use se_gen::Rng;
 
 use crate::layout::TrackRequest;
 use crate::settings::{
-    CarSpec, CarStyle, Difficulty, Handling, Landscape, MAX_CARS, RaceGame, RaceMode, default_cars,
-    is_night,
+    CarSpec, CarStyle, Difficulty, Family, Handling, Landscape, MAX_CARS, RaceGame, RaceMode,
+    WATER_WIDTH, default_grid, is_night,
 };
 
 /// Jeu demandé : réglages, tracé, ciel et nombre de joueurs en réseau.
@@ -94,7 +94,8 @@ pub(crate) fn fold(text: &str) -> String {
 /// trois voitures.
 const UNITS: &[&str] = &[
     "tour", "lap", "voiture", "car", "joueur", "player", "km", "m", "metre", "minute", "min",
-    "seconde", "kmh", "h", "heure", "degre", "kg", "ch", "chevaux",
+    "seconde", "kmh", "h", "heure", "degre", "kg", "ch", "chevaux", "moto", "bateau", "boat",
+    "scooter",
 ];
 
 /// Mots qui désignent les autres pilotes.
@@ -109,9 +110,53 @@ const OPPONENTS: &[&str] = &[
     "other",
 ];
 
-/// Mots qui désignent une voiture.
+/// Mots qui désignent un véhicule de la course.
 const CARS: &[&str] = &[
-    "voiture", "car", "bolide", "pilote", "caisse", "auto", "kart",
+    "voiture",
+    "car",
+    "bolide",
+    "pilote",
+    "caisse",
+    "auto",
+    "kart",
+    "moto",
+    "motard",
+    "motocross",
+    "motorbike",
+    "motorcycle",
+    "scooter",
+    "vespa",
+    "bateau",
+    "boat",
+    "speedboat",
+    "vedette",
+    "yacht",
+    "hors",
+    "jet",
+    "jetski",
+];
+
+/// Mots d'une moto ou d'un bateau, et l'allure qu'ils demandent. « hors » et « jet » ne comptent
+/// que devant « bord » et « ski ».
+const RIDES: &[(&str, CarStyle)] = &[
+    ("moto", CarStyle::Moto),
+    ("motard", CarStyle::Moto),
+    ("motorbike", CarStyle::Moto),
+    ("motorcycle", CarStyle::Moto),
+    ("motogp", CarStyle::MotoSport),
+    ("superbike", CarStyle::MotoSport),
+    ("motocross", CarStyle::MotoCross),
+    ("scooter", CarStyle::Scooter),
+    ("vespa", CarStyle::Scooter),
+    ("bateau", CarStyle::Speedboat),
+    ("boat", CarStyle::Speedboat),
+    ("speedboat", CarStyle::Speedboat),
+    ("offshore", CarStyle::Speedboat),
+    ("hors", CarStyle::Speedboat),
+    ("vedette", CarStyle::Launch),
+    ("yacht", CarStyle::Launch),
+    ("jet", CarStyle::JetSki),
+    ("jetski", CarStyle::JetSki),
 ];
 
 /// Le mot commence par ce début. Un début court (4 lettres au plus) doit être le mot entier,
@@ -220,6 +265,46 @@ impl Words {
         })
     }
 
+    /// Premier véhicule nommé entre deux places : une allure précise, ou `None` pour « une
+    /// voiture » et « des motos », dont la grille varie.
+    fn ride(&self, from: usize, to: usize) -> Option<(Family, Option<CarStyle>)> {
+        let to = to.min(self.all.len());
+        for i in from.min(to)..to {
+            if self.refused[i] {
+                continue;
+            }
+            let word = &self.all[i];
+            let next = self.all.get(i + 1).map_or("", String::as_str);
+            if ["voiture", "car", "bolide", "auto", "kart"]
+                .iter()
+                .any(|s| matches(word, s))
+            {
+                return Some((Family::Car, None));
+            }
+            let Some((stem, style)) = RIDES.iter().find(|(s, _)| matches(word, s)) else {
+                continue;
+            };
+            let style = match *stem {
+                "hors" if next.starts_with("bord") => Some(CarStyle::Speedboat),
+                "jet" if next.starts_with("ski") => Some(CarStyle::JetSki),
+                "hors" | "jet" => continue,
+                "moto" | "motard" | "motorbike" | "motorcycle" => match next {
+                    "cross" | "crosses" => Some(CarStyle::MotoCross),
+                    "gp" | "sport" | "sportive" | "sportives" => Some(CarStyle::MotoSport),
+                    _ => None,
+                },
+                "bateau" | "boat" => None,
+                _ => Some(*style),
+            };
+            let family = style.unwrap_or(match *stem {
+                "bateau" | "boat" => CarStyle::Speedboat,
+                _ => CarStyle::Moto,
+            });
+            return Some((family.family(), style));
+        }
+        None
+    }
+
     /// Premier de ces nombres.
     fn count(&self, stems: &[&str]) -> Option<f32> {
         self.counts(stems).next().map(|(n, ..)| n)
@@ -284,6 +369,15 @@ fn car_count(w: &Words, mode: RaceMode) -> usize {
             })
             .flatten()
     });
+    // « contre 3 voitures » : trois en plus du joueur.
+    let others = others.or_else(|| {
+        w.all.windows(2).find_map(|p| {
+            ["contre", "against", "vs"]
+                .contains(&p[0].as_str())
+                .then(|| number(&p[1]).filter(|n| *n >= 2.0))
+                .flatten()
+        })
+    });
     // « une voiture rouge » décrit celle du joueur, « une course de 6 voitures » compte.
     let cars = w.counts(CARS).find(|(_, _, article)| !article);
     if let Some(n) = others {
@@ -302,8 +396,34 @@ fn car_count(w: &Words, mode: RaceMode) -> usize {
     .clamp(1.0, MAX_CARS as f32) as usize
 }
 
-/// Largeur de la route (m).
-fn width_of(w: &Words) -> f32 {
+/// Un véhicule nommé par la phrase.
+type Ride = (Family, Option<CarStyle>);
+
+/// Véhicules demandés : celui du joueur et ceux des autres. « une moto contre des voitures »
+/// mélange ; un bateau court toujours contre des bateaux.
+fn rides_of(w: &Words) -> (Ride, Ride) {
+    let end = w.all.len();
+    let against = w.find(&["contre", "against", "versus", "vs"]);
+    let split = against.or_else(|| w.find(OPPONENTS)).unwrap_or(end);
+    let water = w.sequence(&["sur", "l", "eau"]) || w.sequence(&["on", "water"]);
+    let own = w
+        .ride(0, split)
+        .or_else(|| w.ride(split, end))
+        .unwrap_or(if water {
+            (Family::Boat, None)
+        } else {
+            (Family::Car, None)
+        });
+    let others = w.ride(split, end).unwrap_or(own);
+    if (own.0 == Family::Boat) == (others.0 == Family::Boat) {
+        (own, others)
+    } else {
+        (own, own)
+    }
+}
+
+/// Largeur de la route, ou du chenal d'un circuit sur l'eau (m).
+fn width_of(w: &Words, water: bool) -> f32 {
     let wide = |i: usize| {
         let near = &w.all[i.saturating_sub(3)..(i + 4).min(w.all.len())];
         near.iter().any(|w| w.starts_with("large") || w == "wide")
@@ -312,18 +432,20 @@ fn width_of(w: &Words) -> f32 {
         .counts(&["m", "metre", "meter"])
         .find(|(_, i, _)| wide(*i))
     {
-        n.clamp(6.0, 30.0)
+        n.clamp(if water { 16.0 } else { 6.0 }, 30.0)
     } else if w.any(&["large", "wide"]) {
-        18.0
+        if water { 30.0 } else { 18.0 }
     } else if w.any(&["etroit", "narrow"]) {
-        8.0
+        if water { 18.0 } else { 8.0 }
+    } else if water {
+        WATER_WIDTH
     } else {
         12.0
     }
 }
 
 /// Longueur du tracé (m).
-fn length_of(w: &Words, closed: bool) -> f32 {
+fn length_of(w: &Words, closed: bool, water: bool) -> f32 {
     let metres = w
         .counts(&["m", "metre", "meter"])
         .find(|(n, ..)| *n >= 100.0);
@@ -341,6 +463,8 @@ fn length_of(w: &Words, closed: bool) -> f32 {
     } else if w.any(&["long", "longue"]) || small(&["grand", "grande", "immense", "big"]) || !closed
     {
         2600.0
+    } else if water {
+        1800.0
     } else {
         1300.0
     }
@@ -356,9 +480,18 @@ fn notes_of(w: &Words, asked_cars: Option<f32>, (length, shortest): (f32, f32)) 
     };
     note(
         w.any(&[
-            "moto", "camion", "truck", "quad", "velo", "bateau", "avion", "scooter", "bus",
+            "camion",
+            "truck",
+            "quad",
+            "velo",
+            "avion",
+            "helico",
+            "bus",
+            "voilier",
+            "pirogue",
+            "sousmarin",
         ]),
-        "les courses se font en voiture : les pilotes ont des voitures ; un autre véhicule se crée avec vehicle_design et se conduit hors course",
+        "les courses se font en voiture, en moto ou en bateau à moteur ; un autre véhicule se crée avec vehicle_design et se conduit hors course",
     );
     note(
         w.any(&["kart", "mario"]),
@@ -413,8 +546,14 @@ impl Brief {
         // Une voiture par joueur annoncé, et jamais plus de places que de voitures.
         let count = car_count(&w, mode).max(asked_players.unwrap_or(1));
         let players = asked_players.unwrap_or(4).min(count) as u32;
-        let mut cars = default_cars(count);
-        style_cars(&w, mode, &mut cars);
+        let (own, others) = rides_of(&w);
+        let water = own.0 == Family::Boat;
+        let mut cars = default_grid(count, own.0);
+        if others.0 != own.0 {
+            cars.truncate(1);
+            cars.extend(default_grid(count, others.0).into_iter().skip(1));
+        }
+        style_cars(&w, mode, (own.1, others.1), &mut cars);
         let closed = !w.any(&["rallye", "speciale", "sprint", "rally"])
             && mode != RaceMode::Pursuit
             || w.any(&["circuit", "tour", "boucle", "lap"]);
@@ -429,7 +568,7 @@ impl Brief {
         };
         let traffic = ["trafic", "traffic", "circulation"];
         let game = RaceGame {
-            title: title(mode, landscape),
+            title: title(mode, landscape, own.0),
             mode,
             laps: w
                 .count(&["tour", "lap"])
@@ -454,7 +593,7 @@ impl Brief {
                 0
             },
             closed,
-            width: width_of(&w),
+            width: width_of(&w, water),
             barriers: mode != RaceMode::FreeRoam
                 && !w.without(&["barrier", "glissiere", "rail", "mur"]),
             landscape,
@@ -469,7 +608,7 @@ impl Brief {
         };
         // Une route large demande des virages larges, donc un tracé assez long.
         let shortest = 25.0 * game.width;
-        let asked = length_of(&w, closed);
+        let asked = length_of(&w, closed, water);
         let length = asked.max(shortest.max(300.0));
         let asked_cars = w.counts(CARS).map(|(n, ..)| n).reduce(f32::max);
         Self {
@@ -480,6 +619,8 @@ impl Brief {
                     0.85
                 } else if w.any(&["rapide", "fast", "ovale", "vitesse"]) {
                     0.2
+                } else if water {
+                    0.35
                 } else {
                     0.5
                 },
@@ -515,7 +656,15 @@ impl Brief {
 }
 
 /// Voiture du joueur (style, couleur, conduite) et des autres d'après la phrase.
-fn style_cars(w: &Words, mode: RaceMode, cars: &mut [CarSpec]) {
+fn style_cars(
+    w: &Words,
+    mode: RaceMode,
+    (own_ride, other_rides): (Option<CarStyle>, Option<CarStyle>),
+    cars: &mut [CarSpec],
+) {
+    let water = cars
+        .first()
+        .is_some_and(|c| c.style.family() == Family::Boat);
     let style = if w.any(&["muscle", "americaine"]) {
         Some(CarStyle::Muscle)
     } else if w.any(&["rallye", "rally"]) {
@@ -555,15 +704,29 @@ fn style_cars(w: &Words, mode: RaceMode, cars: &mut [CarSpec]) {
         if mode == RaceMode::Pursuit && i > 0 {
             *car = CarSpec {
                 name: format!("Police {i}"),
-                style: CarStyle::Police,
+                style: if water {
+                    CarStyle::Speedboat
+                } else {
+                    CarStyle::Police
+                },
                 color: "#f1f1ee".to_owned(),
                 handling,
                 ..CarSpec::default()
             };
             continue;
         }
-        if let Some(style) = style {
-            car.style = style;
+        let ride = if i == 0 { own_ride } else { other_rides };
+        let sporty = matches!(style, Some(CarStyle::Sport | CarStyle::Gt));
+        match car.style.family() {
+            Family::Car => car.style = style.unwrap_or(car.style),
+            Family::Bike if ride.is_none() && sporty => car.style = CarStyle::MotoSport,
+            Family::Bike | Family::Boat => {
+                if let Some(ride) = ride {
+                    // Une allure précise garde sa propre vitesse de pointe.
+                    car.style = ride;
+                    car.max_speed_kmh = None;
+                }
+            }
         }
         if let Some(color) = if i == 0 { color } else { others } {
             car.color = color.to_owned();
@@ -578,9 +741,9 @@ fn style_cars(w: &Words, mode: RaceMode, cars: &mut [CarSpec]) {
     }
 }
 
-/// Titre donné d'office à un jeu de ce mode dans ce paysage.
+/// Titre donné d'office à un jeu de ce mode dans ce paysage, pour ces véhicules.
 #[must_use]
-pub fn title(mode: RaceMode, landscape: Landscape) -> String {
+pub fn title(mode: RaceMode, landscape: Landscape, family: Family) -> String {
     let place = match landscape {
         Landscape::Island => "de l'île",
         Landscape::Forest => "de la forêt",
@@ -589,10 +752,15 @@ pub fn title(mode: RaceMode, landscape: Landscape) -> String {
         Landscape::City => "de la ville",
     };
     match mode {
-        RaceMode::Race => format!("Grand Prix {place}"),
+        RaceMode::Race => match family {
+            Family::Car => format!("Grand Prix {place}"),
+            Family::Bike => format!("Grand Prix moto {place}"),
+            Family::Boat => format!("Régate à moteur {place}"),
+        },
         RaceMode::TimeTrial => format!("Chrono {place}"),
         RaceMode::Drift => format!("Dérapage {place}"),
         RaceMode::Pursuit => format!("Fugitif {place}"),
+        RaceMode::FreeRoam if family == Family::Boat => format!("Les eaux {place}"),
         RaceMode::FreeRoam => format!("Les routes {place}"),
     }
 }
@@ -703,7 +871,7 @@ mod tests {
     #[test]
     fn what_cannot_be_done_is_said() {
         for text in [
-            "une course de motos",
+            "une course de camions",
             "un jeu de kart",
             "course de F1",
             "2 joueurs en écran partagé",
@@ -713,6 +881,58 @@ mod tests {
             assert_eq!(Brief::from_text(text).notes.len(), 1, "{text}");
         }
         assert!(Brief::from_text("8 voitures sur une île").notes.is_empty());
+    }
+
+    #[test]
+    fn bikes_and_boats_are_asked_by_name() {
+        let race = |text: &str| {
+            let b = Brief::from_text(text);
+            assert!(b.notes.is_empty(), "{text} : {:?}", b.notes);
+            b.game.validate().unwrap();
+            b.track.validate().unwrap();
+            b.game
+        };
+        let family = |g: &RaceGame, i: usize| g.cars[i].style.family();
+        let g = race("une course de 6 motos en montagne");
+        assert_eq!((g.cars.len(), family(&g, 5)), (6, Family::Bike));
+        assert_eq!(g.width, 12.0);
+        assert_eq!(
+            race("course de moto-cross").cars[3].style,
+            CarStyle::MotoCross
+        );
+        assert_eq!(
+            race("des scooters en ville").cars[0].style,
+            CarStyle::Scooter
+        );
+        assert_eq!(
+            race("une moto sportive rouge").cars[0].style,
+            CarStyle::MotoSport
+        );
+        let g = race("une moto noire contre 3 voitures");
+        assert_eq!(g.cars.len(), 4);
+        assert_eq!((family(&g, 0), family(&g, 1)), (Family::Bike, Family::Car));
+        let g = race("course de voitures contre des motos");
+        assert_eq!((family(&g, 0), family(&g, 1)), (Family::Car, Family::Bike));
+        let g = race("échapper à la police à moto");
+        assert_eq!(family(&g, 0), Family::Bike);
+        assert_eq!(g.cars[1].style, CarStyle::Police);
+
+        let g = race("une course de bateaux autour d'une île");
+        assert!(g.on_water() && g.cars.len() == 8 && g.width == WATER_WIDTH);
+        assert_eq!(race("5 jet-skis à la plage").cars.len(), 5);
+        assert_eq!(
+            race("5 jet-skis à la plage").cars[4].style,
+            CarStyle::JetSki
+        );
+        assert_eq!(
+            race("course de hors-bord").cars[0].style,
+            CarStyle::Speedboat
+        );
+        assert!(race("a boat race with four boats").cars.len() == 4);
+        assert!(race("une course sur l'eau").on_water());
+        assert!(race("fuir la police en bateau").on_water());
+        assert!(!race("une course au bord de l'eau").on_water());
+        assert!(!race("une course hors du commun").on_water());
     }
 
     #[test]

@@ -4,9 +4,11 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use se_gen::{Material, Mesh, Model, shapes};
+use se_vehicle::VehicleParams;
 
 use crate::RaceError;
 use crate::mesh::{glowing, material};
+use crate::rides::ride_model;
 use crate::settings::{CarSpec, CarStyle};
 use crate::sim::craft_of;
 
@@ -14,7 +16,7 @@ use crate::sim::craft_of;
 type Station = (f32, f32, f32, f32);
 
 /// Forme galbée à travers des sections arrondies ; `power` règle la rondeur (2 : ellipse).
-fn loft(stations: &[Station], power: f32) -> Mesh {
+pub(crate) fn loft(stations: &[Station], power: f32) -> Mesh {
     const SIDES: usize = 24;
     let mut m = Mesh::default();
     // Sections intermédiaires : une courbe douce entre celles données.
@@ -122,7 +124,19 @@ fn shape(style: CarStyle) -> Shape {
     }
 }
 
-/// Modèle de `spec`.
+/// Modèle `.glb` d'un véhicule de la grille. Une moto et un bateau se dessinent d'après leurs
+/// pièces ([`ride_model`]) : ce que l'on voit est ce que la physique simule.
+///
+/// # Errors
+/// Couleur illisible.
+pub fn car_glb(spec: &CarSpec, params: &VehicleParams) -> Result<Vec<u8>, RaceError> {
+    if let VehicleParams::Built(built) = params {
+        return Ok(se_gen::write_glb(&ride_model(spec, built)?));
+    }
+    Ok(se_gen::write_glb(&car_model(spec)?))
+}
+
+/// Carrosserie de la voiture `spec`.
 ///
 /// # Errors
 /// Couleur illisible.
@@ -353,6 +367,7 @@ fn extras(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::Family;
 
     #[test]
     fn cars_match_their_physics_box() {
@@ -362,6 +377,15 @@ mod tests {
                 ..CarSpec::default()
             };
             let params = spec.params();
+            let bytes = car_glb(&spec, &params).unwrap();
+            assert!(
+                bytes.len() < 1_500_000,
+                "{style:?} : {} octets",
+                bytes.len()
+            );
+            if style.family() != Family::Car {
+                continue;
+            }
             let car = craft_of(&params).unwrap().body;
             let model = car_model(&spec).unwrap();
             let (lo, hi) = model.bounds().unwrap();

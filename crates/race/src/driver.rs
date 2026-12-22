@@ -185,13 +185,20 @@ pub fn drive(
         allowed = allowed.min((2.0 * brake * left).sqrt());
     }
 
+    // Un bateau glisse sur l'eau et réagit tard : il lui faut plus d'espace.
+    let (margin, beside, ahead) = if craft.steering == Steering::Helm {
+        (3.0, car.length + 6.0, 9.0 + v)
+    } else {
+        (0.9, car.length + 1.0, 9.0)
+    };
+
     // Voiture lente devant : passer du côté le plus large, sinon suivre.
-    let gap = car.width + 0.9;
+    let gap = car.width + margin;
     let blocker = others
         .iter()
         .filter(|o| {
             o.ahead > 0.0
-                && o.ahead < 9.0 + (v - o.speed).max(0.0) * 2.2
+                && o.ahead < ahead + (v - o.speed).max(0.0) * 2.2
                 && o.speed < v + 1.5
                 && (o.lateral - lateral).abs() < gap
         })
@@ -221,7 +228,7 @@ pub fn drive(
     // Voitures à sa hauteur : garder sa file au lieu de se rabattre dessus.
     let (mut left, mut right) = (-room, room);
     for o in others {
-        if o.ahead.abs() < car.length + 1.0 {
+        if o.ahead.abs() < beside {
             if o.lateral > at.lateral {
                 right = right.min(o.lateral - gap);
             } else {

@@ -13,7 +13,7 @@ use se_gen::write_glb;
 use serde_json::{Value, json};
 
 use crate::RaceError;
-use crate::cars::car_model;
+use crate::cars::car_glb;
 use crate::ground::{Obstacle, RaceGround, sea_level};
 use crate::mesh::{road_model, terrain_model};
 use crate::props::{LAMP_BULB, LAMP_LIT, place_props, prop_model};
@@ -121,7 +121,7 @@ fn road_digest_value(game: &RaceGame, nodes: &[Node]) -> u64 {
         })
         .collect();
     let text = json!([
-        5, // à augmenter quand les modèles changent
+        6, // à augmenter quand les modèles changent
         game.closed,
         game.on_water(),
         game.banking,
@@ -206,12 +206,20 @@ pub fn build_road(game: &RaceGame, nodes: &[Node], ground: &RaceGround) -> Built
         terrain.clone(),
         String::new(),
     );
-    if let Some(level) = sea_level(game.landscape) {
+    let sea = sea_level(game.landscape);
+    if let Some(level) = sea.or(ground.water.then_some(0.0)) {
         let center = (ground.terrain.origin + ground.terrain.max()) * 0.5;
+        // Un lac s'arrête à la carte ; la mer va jusqu'à l'horizon. Peu de houle en course.
+        let size = if sea.is_some() {
+            [6000.0, 6000.0]
+        } else {
+            (ground.terrain.max() - ground.terrain.origin).to_array()
+        };
+        let waves = if ground.water { 0.15 } else { 0.35 };
         out.entities.push(components(json!({
-            "Name": "Mer",
+            "Name": if sea.is_some() { "Mer" } else { "Lac" },
             "Transform3d": { "translation": [center.x, level, center.y] },
-            "Water": { "kind": "ocean", "size": [6000.0, 6000.0], "wave_height": 0.35, "color": [0.01, 0.11, 0.15] },
+            "Water": { "kind": "ocean", "size": size, "wave_height": waves, "color": [0.01, 0.11, 0.15] },
             "RacePiece": RacePiece { kind: PieceKind::Mer, ..RacePiece::default() },
         })));
     }
@@ -254,14 +262,18 @@ pub fn build_road(game: &RaceGame, nodes: &[Node], ground: &RaceGround) -> Built
     out
 }
 
-/// Voiture n° `index` de la circulation.
-fn traffic_spec(index: u32) -> CarSpec {
+/// Voiture n° `index` de la circulation ; des vedettes sur l'eau.
+fn traffic_spec(index: u32, water: bool) -> CarSpec {
     let colors = [
         "#8d949b", "#e7e5df", "#33415c", "#7b2d26", "#2f5d50", "#c9a227",
     ];
     CarSpec {
         name: format!("Circulation {}", index + 1),
-        style: CarStyle::City,
+        style: if water {
+            CarStyle::Launch
+        } else {
+            CarStyle::City
+        },
         color: colors[index as usize % colors.len()].to_owned(),
         handling: Handling::Easy,
         ..CarSpec::default()
@@ -276,7 +288,7 @@ pub fn build_cars(game: &RaceGame, ground: &RaceGround) -> Result<Built, RaceErr
     let mut out = Built::default();
     let track = &ground.track;
     let racers = game.cars.iter().cloned().map(|c| (c, false));
-    let traffic = (0..game.traffic).map(|i| (traffic_spec(i), true));
+    let traffic = (0..game.traffic).map(|i| (traffic_spec(i, game.on_water()), true));
     for (i, (spec, traffic)) in racers.chain(traffic).enumerate() {
         let params = spec.params();
         let slot = if traffic { i - game.cars.len() } else { i };
@@ -291,7 +303,7 @@ pub fn build_cars(game: &RaceGame, ground: &RaceGround) -> Result<Built, RaceErr
         let model = match &spec.model {
             Some(path) => path.clone(),
             None => {
-                let bytes = write_glb(&car_model(&spec)?);
+                let bytes = car_glb(&spec, &params)?;
                 // Le nom suit le contenu : une couleur changée se voit tout de suite.
                 let short = hash(&bytes) as u32;
                 let path = format!("{MODEL_DIR}/voiture_{}_{short:08x}.glb", spec.style.name());

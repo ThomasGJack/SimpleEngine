@@ -117,14 +117,17 @@ choices!(
         /// Moto sportive : la plus rapide.
         MotoSport = "moto-sport",
         /// Moto-cross : haute et légère.
+        #[serde(alias = "motocross")]
         MotoCross = "moto-cross",
         /// Scooter : lent et maniable.
         Scooter = "scooter",
         /// Hors-bord de course.
+        #[serde(alias = "bateau")]
         Speedboat = "hors-bord",
         /// Vedette : plus longue, plus lourde.
         Launch = "vedette",
         /// Jet-ski : petit et vif.
+        #[serde(alias = "jetski")]
         JetSki = "jet-ski",
     }
 );
@@ -564,7 +567,7 @@ impl RaceGame {
         for car in &self.cars {
             if (car.style.family() == Family::Boat) != water {
                 return bad(format!(
-                    "« {} » ({}) ne peut pas courir avec « {} » ({}) : un circuit est sur la terre ou sur l'eau, donc des bateaux pour tous ou pour personne",
+                    "« {} » ({}) ne peut pas courir avec « {} » ({}) : un circuit est sur la terre ou sur l'eau, donc des bateaux pour tous ou pour personne (race_cars avec car: \"all\")",
                     car.name,
                     car.style.name(),
                     self.cars[0].name,
