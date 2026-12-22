@@ -131,6 +131,9 @@ Un écran = un fichier JSON dans `assets/ui/<nom>.seui` :
 - Couleurs : `#rrggbb`, jeton du thème (`accent`, `panel`, `muted`…), opacité `accent@40`.
 - Actions : `back`, `open:<écran>` (sous-menu), `replace:<écran>`, `reset:<écran>`, `none`, sinon événement `action` envoyé au jeu (ex. `quit`).
 - Liaisons : `"bind": "Joueur.Data.health"` lit la valeur dans l'ECS à chaque image (le HUD suit le jeu, l'état reste dans l'ECS).
+- `scene:niveau2` ouvre une scène du projet et `scene_restart` recommence la scène en cours ; les menus se ferment.
+- `pause: true` : le jeu solo s'arrête (scripts, minuteries, physique) tant que l'écran est ouvert. Sans effet en ligne.
+- `hud: true` : l'écran accompagne le jeu (score, jauges). Clavier, manette et boutons tactiles restent au héros ; ses propres boutons répondent au doigt et à la souris. Un écran sans bouton se comporte ainsi d'office.
 - `overlay: true` : l'écran se dessine par-dessus le précédent (pause sur le HUD, inventaire…).
 
 ### Thème d'un jeu (`ui/theme.toml`)

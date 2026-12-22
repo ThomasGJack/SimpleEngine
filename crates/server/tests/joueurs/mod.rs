@@ -59,8 +59,7 @@ pub fn differences(
             continue;
         };
         for name in registry.names() {
-            if !["Heat", "Power", "Model3d", "Electric", "Cable", "SmokeFire"].contains(&name)
-                || ["Transform", "Transform3d", "Parent"].contains(&name)
+            if !game.net.replicates(name) || ["Transform", "Transform3d", "Parent"].contains(&name)
             {
                 continue;
             }

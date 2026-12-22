@@ -85,11 +85,8 @@ impl Ai {
 
     /// Place exacte d'une entité, mesurée depuis `origin`.
     fn place(&mut self, id: u64, origin: DVec3) -> DVec3 {
-        let t = self.call(
-            "get_component",
-            json!({ "id": id, "component": "Transform3d" }),
-        );
-        let t: Transform3d = serde_json::from_value(t["Transform3d"].clone()).unwrap();
+        let t = self.call("get_component", json!({ "id": id, "name": "Transform3d" }));
+        let t: Transform3d = serde_json::from_value(t).unwrap();
         t.position() - origin
     }
 

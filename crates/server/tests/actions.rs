@@ -461,6 +461,32 @@ fn carried_object_follows_without_delay_and_stays_where_it_is_dropped() {
     assert!(real.distance(before) < 0.05, "{real} / {before}");
 }
 
+/// L'accord du serveur part tout de suite, le composant `Held` seulement à la comparaison
+/// suivante : quel que soit l'instant du geste, l'objet ne retourne pas au sol entre les deux.
+#[test]
+fn an_object_never_leaves_the_arms_while_the_server_catches_up() {
+    let mut s = Stage::new(&["Ana"]);
+    let front = s.stand(0) + Vec3::new(0.3, 0.5, -1.0);
+    let (_, id) = s.place((model(front), Grabbable::default()));
+    for round in 0..12 {
+        s.players[0].perform(Action::Grab { target: id });
+        for image in 0..50 {
+            s.run(0.016, MoveInput::default());
+            let p = &s.players[0];
+            let me = p.transform(p.id()).unwrap();
+            let at = p.transform(id).unwrap().translation;
+            let expected = se_xr::carry_position(me.translation, me.rotation.y);
+            assert!(
+                at.distance(expected) < 1e-3,
+                "prise {round}, image {image} : {at} / {expected}"
+            );
+        }
+        s.players[0].perform(Action::Drop {});
+        // Décale la prise suivante par rapport aux ticks du serveur.
+        s.run(0.61 + 0.05 * (round % 4) as f32, MoveInput::default());
+    }
+}
+
 #[test]
 fn impossible_gestures_are_refused_and_reported() {
     let mut s = Stage::new(&["Tricheur", "Ana"]);
