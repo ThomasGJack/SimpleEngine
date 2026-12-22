@@ -264,6 +264,10 @@ pub fn check(mut target: impl Target) {
                     if outcome.is_err() {
                         failures.push(format!("panique : {case}"));
                         target = target.fresh();
+                    } else if let Some(fault) = target.engine().take_new_faults().first() {
+                        // Phase 111 : une panique arrête le système au lieu de remonter ici.
+                        failures.push(format!("{fault} : {case}"));
+                        target = target.fresh();
                     } else if took > Duration::from_secs(5) {
                         failures.push(format!("{} s : {case}", took.as_secs()));
                         target = target.fresh();

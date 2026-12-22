@@ -219,6 +219,12 @@ fn hostile_tool_calls_never_crash_the_editor() {
             if outcome.is_err() {
                 failures.push(format!("panique : {} {shown}", tool.name));
                 rig = Rig::new(&rig.dir);
+            } else if let Some(fault) = rig.state.engine.take_new_faults().first()
+                && tool.name != "test_panic"
+            {
+                // Phase 111 : une panique de système ne remonte plus jusqu'ici.
+                failures.push(format!("{fault} : {} {shown}", tool.name));
+                rig = Rig::new(&rig.dir);
             } else if start.elapsed() > TOO_SLOW {
                 eprintln!("LENT {} s", start.elapsed().as_secs());
                 failures.push(format!(

@@ -203,6 +203,9 @@ fn reply(value: &Value, text: String) -> Out {
     ))
 }
 
+/// Longueur maximale d'une échelle ou d'un saut (m).
+const MAX_LINK_LENGTH: f32 = 200.0;
+
 impl ToolContext<'_> {
     /// Hauteur du sol sous une position donnée sans `y`.
     fn on_ground(&self, (p, has_y): (Vec3, bool)) -> Vec3 {
@@ -313,6 +316,13 @@ impl ToolContext<'_> {
         };
         let from = self.required_position(args, "from")?;
         let to = self.required_position(args, "to")?;
+        // Les barreaux sont des entités : une échelle sans fin épuiserait la mémoire.
+        if (to - from).length() > MAX_LINK_LENGTH {
+            return Err(format!(
+                "passage de {:.0} m entre « from » et « to » : {MAX_LINK_LENGTH} m au plus",
+                (to - from).length()
+            ));
+        }
         let d = NavLink::default();
         let link = NavLink {
             kind,
