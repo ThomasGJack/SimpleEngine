@@ -41,7 +41,8 @@ impl Session {
             "create_entity",
             json!({"components": {
                 "Name": "sol",
-                "Model3d": {"model": "@plan", "tint": [0.1, 0.1, 0.1, 1.0]},
+                "Model3d": {"model": "@plan"},
+                "Material3d": {"base_color": [0.1, 0.1, 0.1, 1.0], "roughness": 0.9},
                 "Transform3d": {"translation": [0, 0, 0], "scale": [3000, 1, 3000]}
             }}),
         );
@@ -199,14 +200,17 @@ fn errors_tell_what_exists() {
     assert!(e.contains("humidity"), "{e}");
 }
 
-/// Luminance moyenne du quart bas de l'image : le sol.
+/// Luminance moyenne du quart droit de l'image : le sol, loin du reflet du soleil.
 fn ground(image: &ImageData) -> f32 {
-    let (w, h) = (image.width() as usize, image.height() as usize);
-    let part = &image.rgba()[w * (h * 3 / 4) * 4..];
-    part.chunks_exact(4)
-        .map(|p| 0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2]))
-        .sum::<f32>()
-        / (part.len() / 4) as f32
+    let (w, h) = (image.width(), image.height());
+    let mut sum = 0.0;
+    for y in 0..h {
+        for x in w * 3 / 4..w {
+            let [r, g, b, _] = image.pixel(x, y).unwrap();
+            sum += 0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b);
+        }
+    }
+    sum / (h * (w - w * 3 / 4)) as f32
 }
 
 #[test]
@@ -290,4 +294,26 @@ fn clouds_form_and_fade_without_a_visible_jump() {
     println!("d'une image à l'autre : {most:.2} au plus ; en dix minutes : {whole:.2}");
     assert!(whole > 4.0, "le ciel n'a pas changé : {whole}");
     assert!(most < 0.25 * whole, "{steps:?} contre {whole}");
+}
+
+#[test]
+fn the_example_scene_shows_a_storm() {
+    let mut s = Session::new();
+    s.ok("load_scene", json!({"path": "scenes/orage.sescene"}));
+    s.ok("set_render_quality", json!({"quality": "low"}));
+    let sky = s.ok("get_sky", json!({}));
+    assert_eq!(sky["systems"][0]["kind"], "storm", "{sky}");
+    let view = json!({
+        "width": 960, "height": 540, "eye": [0, 3, 22], "look_at": [-14, 9, -8]
+    });
+    if s.call("screenshot", view.clone()).is_err() {
+        return;
+    }
+    if let Ok(dir) = std::env::var("SE_SHOT_DIR") {
+        for content in s.call("screenshot", view).unwrap() {
+            if let ToolContent::Png(png) = content {
+                std::fs::write(PathBuf::from(&dir).join("orage.png"), png).unwrap();
+            }
+        }
+    }
 }

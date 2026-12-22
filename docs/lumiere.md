@@ -109,6 +109,19 @@ Classés par importance. « Vérifié » : l'effet a été coupé, ou la valeur 
 | 12 | Foule, massifs et Maille : matériau plus simple | Hors des scènes d'essai | Ces rendus ont leur propre éclairage au lieu de `brdf.wgsl` | Lecture du code |
 | 13 | Un métal reflète sa propre couleur | Un cube d'or seul dans la scène, en « medium » et plus : bleu à 0,25 au lieu de 0,40 | Sans position choisie, la sonde de réflexion se pose au milieu de la scène (`renderer/lights.rs`), donc parfois dans un objet, dont elle photographie l'intérieur | Un petit objet lointain, qui déplace le milieu de la scène, rend la bonne valeur (0,394). Test ignoré `metals_show_their_true_colour_in_high_quality` |
 
+## Nuages (phase 159)
+
+La référence des nuages suit chaque rayon de goutte en goutte jusqu'à la sortie (`crates/render/src/three/clouds/reference.wgsl`). L'écran, lui, marche dans le nuage et estime la lumière qui a rebondi. Écart moyen de lumière par carré de 2,3°, là où l'on voit un nuage, avec 256 rayons par pixel :
+
+| Vue | Écart mesuré | Hasard de la référence | Écart du modèle | Lumière totale |
+|---|---|---|---|---|
+| Cumulus, soleil dans le dos | 10,3 % | 2,2 % | 10,0 % | +1,1 % |
+| Cumulus, soleil de côté | 9,6 % | 2,2 % | 9,3 % | +3,5 % |
+| Cumulus à contre-jour | 8,9 % | 2,3 % | 8,6 % | -3,4 % |
+| Sous une couche grise | 6,0 % | 3,2 % | 5,1 % | -2,0 % |
+
+Refaire la mesure : `cargo test -p se_render --test nuages -- --ignored measure_every_view --nocapture` (`SE_ONLY`, `SE_SAMPLES`, `SE_STEPS`, `SE_SHOT_DIR`).
+
 ## Coût
 
 RTX 5070 Ti, 1920 × 1080, médiane de trois passages. « Avant » est la fin du lot 3 ; « après » contient la phase 149 et le début du lot 4, dont l'effet n'est pas séparé.
