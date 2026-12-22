@@ -238,7 +238,9 @@ fn the_2d_view_shows_tiles_and_follows_the_game_camera() {
     let image = editor.screenshot().unwrap();
     let white = image
         .rgba()
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|p| p[..3].iter().all(|c| *c > 240))
         .count();
     assert!(
@@ -248,4 +250,27 @@ fn the_2d_view_shows_tiles_and_follows_the_game_camera() {
     editor.state.stop();
     editor.frame().unwrap();
     assert_eq!(editor.viewport.camera.position, edit);
+}
+
+/// Les outils de l'éditeur se trouvent aussi avec des mots de tous les jours.
+#[test]
+fn editor_tools_are_found_with_everyday_words() {
+    let mut bench = Bench::new("plateforme-2d");
+    for (query, tool) in [
+        ("ouvrir un projet", "open_project"),
+        ("jouer à deux en ligne", "play_multiplayer"),
+        ("jouer avec un ami", "play_multiplayer"),
+        ("créer un projet", "create_project"),
+    ] {
+        let found = bench.tool("find_tools", json!({ "query": query }));
+        let found: serde_json::Value = serde_json::from_str(&text(&found)).unwrap();
+        let names: Vec<&str> = found["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t["name"].as_str())
+            .take(4)
+            .collect();
+        assert!(names.contains(&tool), "« {query} » : {names:?}");
+    }
 }

@@ -632,6 +632,7 @@ const EMPTY_WORDS: &[&str] = &[
 /// Mots courants et ceux des outils. Un mot entouré de deux sens (« son ») n'est cherché que
 /// par ses équivalents.
 const SYNONYMS: &[(&str, &[&str])] = &[
+    ("ami", &["multiplayer", "multijoueur"]),
     ("arbre", &["foret", "vegetation", "scatter"]),
     ("argent", &["wallet", "economie"]),
     ("bouton", &["input", "ui"]),
@@ -640,25 +641,30 @@ const SYNONYMS: &[(&str, &[&str])] = &[
     ("compiler", &["build"]),
     ("dessin", &["sprite"]),
     ("dessiner", &["sprite"]),
+    ("deux", &["multiplayer", "multijoueur"]),
     ("ennemi", &["pnj", "npc"]),
     ("enemy", &["pnj", "npc"]),
     ("enregistrer", &["save", "sauvegarde"]),
     ("exporter", &["build"]),
     ("image", &["sprite"]),
     ("jeu", &["project", "game"]),
-    ("jouer", &["run", "press"]),
+    ("jouer", &["run", "press", "play"]),
     ("lancer", &["run", "lance"]),
+    ("ligne", &["multiplayer", "multijoueur", "net"]),
     ("manette", &["input", "pad"]),
     ("map", &["terrain", "carte"]),
     ("menu", &["ui", "ecran"]),
     ("monstre", &["pnj", "npc"]),
+    ("multijoueur", &["multiplayer"]),
     ("musique", &["music", "audio"]),
     ("niveau", &["scene"]),
     ("objet", &["entity", "entite"]),
     ("ombre", &["shadow", "lumiere"]),
+    ("ouvrir", &["open", "ouvre"]),
     ("personnage", &["character"]),
     ("cube", &["model3d", "component", "forme"]),
     ("photo", &["screenshot"]),
+    ("projet", &["project"]),
     ("reglage", &["set", "config"]),
     ("score", &["uilabel", "ui"]),
     ("son", &["audio", "sound"]),
@@ -667,7 +673,7 @@ const SYNONYMS: &[(&str, &[&str])] = &[
     ("tester", &["run", "press"]),
     ("tirer", &["shooter", "tir"]),
     ("touche", &["input"]),
-    ("voiture", &["vehicle", "race"]),
+    ("voiture", &["vehicle", "vehicule", "race"]),
 ];
 
 /// Mots d'une demande, chacun avec ses équivalents. Une demande faite seulement de mots vides
@@ -751,7 +757,7 @@ fn relevance(def: &ToolDef, words: &[Vec<String>]) -> (usize, usize) {
     let places = [
         (12, tokens(def.name)),
         (6, tokens(tool_group(def.name))),
-        (4, tokens(&summary(def.description))),
+        (4, tokens(summary(def.description))),
         (1, tokens(def.description)),
     ];
     let mut matched = 0;
@@ -765,8 +771,12 @@ fn relevance(def: &ToolDef, words: &[Vec<String>]) -> (usize, usize) {
             })
             .map(|(points, _)| points)
             .sum::<usize>();
+        // À égalité, le premier équivalent d'abord : « voiture » vise `vehicle_*` avant `race_*`.
+        let first = same
+            .first()
+            .is_some_and(|word| tokens(def.name).iter().any(|token| same_word(token, word)));
         matched += usize::from(best > 0);
-        total += best;
+        total += best + usize::from(first);
     }
     (matched, total)
 }
@@ -795,6 +805,12 @@ pub(crate) fn find_tools(world: &World, args: &Map<String, Value>) -> Out {
         ));
     }
     let words: Vec<Vec<String>> = query.as_deref().map(search_words).unwrap_or_default();
+    // « créer un projet » : un verbe de création départage les outils sans rien exclure.
+    let creates = query.as_deref().is_some_and(|q| {
+        tokens(q).iter().any(|w| {
+            ["creer", "cree", "nouveau", "nouvelle", "create", "new"].contains(&w.as_str())
+        })
+    });
     let mut found: Vec<(usize, usize, &ToolDef)> = defs
         .iter()
         .filter(|d| {
@@ -803,7 +819,10 @@ pub(crate) fn find_tools(world: &World, args: &Map<String, Value>) -> Out {
                 .is_none_or(|g| fold(tool_group(d.name)) == g)
         })
         .map(|d| {
-            let (matched, score) = relevance(d, &words);
+            let (matched, mut score) = relevance(d, &words);
+            if creates && d.name.starts_with("create") {
+                score += 4;
+            }
             (matched, score, d)
         })
         .filter(|(matched, ..)| *matched > 0 || words.is_empty())

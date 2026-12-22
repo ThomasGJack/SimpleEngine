@@ -63,7 +63,7 @@ pub struct Viewport {
     asset_root: std::path::PathBuf,
     hud: Hud,
     /// Rendu 2D éclairé : tilemaps, lumières, parallax, météo.
-    lit: Option<(se_render2d::Renderer2d, client::view2d::Scene2d)>,
+    lit: Option<Box<(se_render2d::Renderer2d, client::view2d::Scene2d)>>,
     /// Étendue du dernier dessin 2D éclairé (une carte de tuiles n'est pas un sprite).
     lit_bounds: Option<(Vec2, Vec2)>,
     /// Caméra d'édition, gardée pendant que la vue suit celle du jeu.
@@ -266,14 +266,17 @@ impl Viewport {
         let ids = sprite_ids(engine);
         self.last_sprites = ids.into_iter().zip(sprites.iter().copied()).collect();
         let content = if advanced {
-            let (renderer, scene) = self.lit.get_or_insert_with(|| {
-                let mut renderer = se_render2d::Renderer2d::new(gpu, FORMAT);
-                renderer.set_default_filter(TextureFilter::Nearest);
-                (
-                    renderer,
-                    client::view2d::Scene2d::new(self.asset_root.clone()),
-                )
-            });
+            let (renderer, scene) = self
+                .lit
+                .get_or_insert_with(|| {
+                    let mut renderer = se_render2d::Renderer2d::new(gpu, FORMAT);
+                    renderer.set_default_filter(TextureFilter::Nearest);
+                    Box::new((
+                        renderer,
+                        client::view2d::Scene2d::new(self.asset_root.clone()),
+                    ))
+                })
+                .as_mut();
             if reload {
                 scene.reload_changed(renderer, gpu);
             }
@@ -323,10 +326,11 @@ impl Viewport {
             timer.begin(&mut encoder);
         }
         match (&content, &mut self.lit) {
-            (Some(content), Some((renderer, _))) => {
+            (Some(content), Some(lit)) => {
+                let renderer = &mut lit.0;
                 let aspect = size.0 as f32 / size.1 as f32;
-                let lit = content.sprites(&self.camera, aspect);
-                let frame = content.frame(&self.camera, &lit, [0.05, 0.05, 0.08, 1.0]);
+                let shown = content.sprites(&self.camera, aspect);
+                let frame = content.frame(&self.camera, &shown, [0.05, 0.05, 0.08, 1.0]);
                 renderer
                     .draw(gpu, &mut encoder, view, *size, &frame)
                     .map_err(|e| e.to_string())?;

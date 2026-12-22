@@ -18,6 +18,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
+- [scene](#scene) : Niveau suivant, recommencer, retour au menu (4)
 - [ui](#ui) : Écrans et menus du jeu (8)
 - [nav](#nav) : Déplacement des personnages (7)
 - [senses](#senses) : Vue, ouïe et mémoire des PNJ (8)
@@ -1122,6 +1123,50 @@ Angle de vue en degrés (3D) ou hauteur visible en mètres (2D) : plus petit = p
 ```lua
 camera.place({ 0, 5, 10 }, { 0, 0, 0 })
 camera.zoom(35)
+```
+
+## scene
+
+Niveau suivant, recommencer, retour au menu.
+
+### scene.load
+
+`scene.load(path: string, keep: {EntityId}?)`
+
+Passe à une autre scène au tick suivant. keep = entités à emporter (le score, le héros…) ; les autres disparaissent.
+
+```lua
+if #scene.list() > 0 then scene.load(scene.list()[1], { self }) end
+```
+
+### scene.restart
+
+`scene.restart()`
+
+Recommence la scène en cours depuis le début, au tick suivant.
+
+```lua
+if scene.current() then scene.restart() end
+```
+
+### scene.current
+
+`scene.current(): string?`
+
+Scène en cours (« scenes/niveau1.sescene »), ou nil si elle n'est pas enregistrée.
+
+```lua
+log.info("scène", scene.current())
+```
+
+### scene.list
+
+`scene.list(): {string}`
+
+Scènes du jeu, triées par nom.
+
+```lua
+log.info(table.concat(scene.list(), ", "))
 ```
 
 ## ui

@@ -31,8 +31,15 @@ const LONG_TOOL_TIMEOUT: Duration = Duration::from_secs(900);
 
 fn engine_timeout(tool: &str) -> Duration {
     match tool {
-        "cine_export_video" | "replay_record" | "run_journey" | "race_create" | "race_track"
-        | "race_test_drive" | "create_game" | "net_probe" => LONG_TOOL_TIMEOUT,
+        "cine_export_video"
+        | "replay_record"
+        | "run_journey"
+        | "race_create"
+        | "race_track"
+        | "race_test_drive"
+        | "create_game"
+        | "net_probe"
+        | "compare_with_reference" => LONG_TOOL_TIMEOUT,
         _ => ENGINE_TIMEOUT,
     }
 }

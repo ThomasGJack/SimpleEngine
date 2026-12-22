@@ -283,9 +283,9 @@ fn beginner_mistakes_are_explained() {
     let dir = temp_dir("debutant");
     std::fs::write(
         dir.join("move.luau"),
-        "score = 0\nfunction on_trigger(self) end\nfunction on_mort(self) end\n\
+        "function on_trigger(self) end\nfunction on_mort(self) end\n\
          function on_start(self) message.on(\"mort\", \"on_mort\") end\n\
-         function on_tick(self) score += 1 end\n",
+         function on_tick(self) score = 1 end\n",
     )
     .unwrap();
     let (mut engine, _) = engine_with_scripts(&dir);

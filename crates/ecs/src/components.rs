@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct Transform {
     /// Position en mètres (Y vers le haut).
+    #[serde(default)]
     pub translation: Vec2,
     /// Rotation en radians, sens trigonométrique (anti-horaire).
     #[serde(default)]
