@@ -188,26 +188,40 @@ jobs:
       # Dossiers de test dans le dossier temporaire du job, vidé par le runner : sinon chaque
       # passage laisse plus d'un gigaoctet sur la machine interne.
       - name: Compiler les tests
+        id: compiler
         run: cargo nextest run --workspace --locked --no-run
+      # Un raté ne rend pas la CI rouge tout de suite : l'étape « Tests ratés, rejoués seuls » juge.
       - name: Tests, sauf les chronométrés
+        id: charge
+        continue-on-error: true
         run: scripts/ci-essais.sh charge --locked
         env:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
       - name: Tests de documentation
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
         run: cargo test --workspace --locked --doc
       # En dernier et à part : c'est la seule étape qui demande une machine au calme.
       - name: Tests chronométrés (machine au calme)
-        if: ${{ !cancelled() }}
+        id: calme
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
+        continue-on-error: true
         run: scripts/ci-essais.sh calme --locked
         env:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
+      - name: Tests ratés, rejoués seuls
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
+        run: scripts/ci-essais.sh rejouer --locked
+        env:
+          SE_PASSAGES: ${{ steps.charge.outcome }} ${{ steps.calme.outcome }}
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
       - name: Durées des tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
         shell: bash
         run: |
           mkdir -p durees
@@ -215,7 +229,7 @@ jobs:
             cp "${CARGO_TARGET_DIR:-target}/nextest/$profil/junit.xml" "durees/$profil.xml" || true
           done
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
         with:
           name: durees-des-tests
           path: durees

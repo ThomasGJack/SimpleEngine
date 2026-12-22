@@ -43,6 +43,13 @@ qu'un cinquième de cœur. Ils réservent donc deux cœurs chacun, et non plus t
 qui la chargent vraiment, ou qui échouent avec des voisins, restent seuls (`threads-required =
 "num-test-threads"` dans le profil `ci-calme`).
 
+**Tests ratés, rejoués seuls** (`scripts/ci-essais.sh rejouer`, dernière étape) : chaque test raté dans
+l'un des deux passages est rejoué une fois, seul, machine libre. S'il rate encore, la CI est rouge.
+S'il réussit, elle passe et GitHub affiche un avertissement avec son nom : ce test dépend de la
+charge ou échoue par moments, il est à corriger. Au-delà de dix ratés, rien n'est rejoué. Avant
+cela, un seul test gêné par ses voisins coûtait une CI entière : la dernière CI du lot 7 a été
+relancée quatre fois, dont deux pour un seul test sur 2593.
+
 **Nouveau test en temps réel** : rien à faire dans `crates/server/tests` et `crates/net/tests`, ils
 sont tous chronométrés d'office. Ailleurs, l'ajouter au filtre des tests chronométrés de
 `.config/nextest.toml`, aux deux endroits (le script refuse de démarrer s'ils diffèrent). Mieux :

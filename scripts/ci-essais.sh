@@ -2,7 +2,8 @@
 # Tous les tests du workspace, en deux passages (voir docs/ci.md, « Deux passages ») :
 #   scripts/ci-essais.sh charge   tout sauf les tests chronométrés, sur tous les cœurs
 #   scripts/ci-essais.sh calme    les tests chronométrés : la machine doit être au calme
-#   scripts/ci-essais.sh          les deux, l'un après l'autre
+#   scripts/ci-essais.sh rejouer  les tests ratés des deux passages, un par un, machine libre
+#   scripts/ci-essais.sh          tout, l'un après l'autre
 # Les arguments suivants vont à cargo-nextest (`--locked`, `-p server`…).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -32,27 +33,71 @@ if [ -n "$oublies" ]; then
   exit 1
 fi
 
+rapports="${CARGO_TARGET_DIR:-target}/nextest"
+
 charge() {
+  # Le dossier target du PC fixe reste d'une CI à l'autre : ne jamais relire un ancien rapport.
+  rm -f "$rapports/ci/junit.xml"
   echo "==> Tests, sauf les chronométrés"
   cargo nextest run --workspace --profile ci -E "not ($filtre)" "$@"
 }
 calme() {
+  rm -f "$rapports/ci-calme/junit.xml"
   echo "==> Tests chronométrés (machine au calme)"
   cargo nextest run --workspace --profile ci-calme "$@"
+}
+
+# Un test raté parce que la machine était chargée ne doit pas coûter une CI entière. Chaque raté est
+# rejoué une fois, seul. Raté de nouveau : la CI est rouge. Réussi : elle passe, et le test est
+# signalé, car il dépend de la charge ou échoue par moments.
+rejouer() {
+  local rapport liste="" nombre=0 classe nom
+  for rapport in "$rapports/ci/junit.xml" "$rapports/ci-calme/junit.xml"; do
+    if [ ! -s "$rapport" ]; then
+      echo "ERREUR : $rapport absent, un passage n'est pas allé au bout." >&2
+      return 1
+    fi
+    while IFS=$'\t' read -r classe nom; do
+      [ -n "$nom" ] || continue
+      nombre=$((nombre + 1))
+      liste="${liste:+$liste | }(binary_id(=$classe) & test(=$nom))"
+      echo "::warning title=Test raté, rejoué seul::$classe $nom"
+    done < <(tr -d '\r' <"$rapport" | awk '
+      /<testcase / {
+        nom = $0; sub(/.*<testcase name="/, "", nom); sub(/".*/, "", nom)
+        classe = $0; sub(/.* classname="/, "", classe); sub(/".*/, "", classe)
+      }
+      /<(failure|error)[ >\/]/ { if (nom != "") print classe "\t" nom; nom = "" }')
+  done
+  if [ "$nombre" -eq 0 ]; then
+    # Un passage en échec sans test raté : compilation cassée, nextest arrêté…
+    case "${SE_PASSAGES:-}" in
+      *failure*) echo "ERREUR : un passage a échoué sans test raté dans son rapport." >&2; return 1 ;;
+    esac
+    echo "Aucun test raté."
+    return 0
+  fi
+  if [ "$nombre" -gt 10 ]; then
+    echo "ERREUR : $nombre tests ratés, ce n'est pas la charge de la machine." >&2
+    return 1
+  fi
+  echo "==> $nombre test(s) raté(s), rejoué(s) un par un"
+  cargo nextest run --workspace --profile default --no-fail-fast --retries 0 -j 1 -E "$liste" "$@"
 }
 
 case "$passage" in
   charge) charge "$@" ;;
   calme) calme "$@" ;;
+  rejouer) rejouer "$@" ;;
   tout)
-    # Un échec du premier passage n'empêche pas le second : tous les tests cassés d'un coup.
-    code=0
-    charge "$@" || code=$?
-    calme "$@" || code=$?
-    exit "$code"
+    # Un échec d'un passage n'empêche pas la suite : tous les tests cassés d'un coup.
+    SE_PASSAGES=""
+    charge "$@" || SE_PASSAGES="failure"
+    calme "$@" || SE_PASSAGES="failure"
+    rejouer "$@"
     ;;
   *)
-    echo "Passage « $passage » inconnu : charge, calme ou tout." >&2
+    echo "Passage « $passage » inconnu : charge, calme, rejouer ou tout." >&2
     exit 2
     ;;
 esac
