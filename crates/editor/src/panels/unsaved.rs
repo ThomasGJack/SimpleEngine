@@ -194,7 +194,7 @@ impl EditorUi {
             Some(Choice::Discard) => {
                 self.confirm_discard = None;
                 if scene_dirty {
-                    state.discard_autosave();
+                    state.clear_autosave();
                 }
                 self.perform_discard(action, state);
             }

@@ -1,0 +1,27 @@
+# `cargo audit` : avertissements examinés et acceptés (phase 107). Une vraie faille n'est jamais
+# mise ici : elle bloque la CI. À relire quand la dépendance concernée publie une version ; une
+# ligne devenue inutile se retire. Le détail est dans docs/decisions.md, « Audit de fiabilité ».
+
+[advisories]
+ignore = [
+    # heapless 0.8, par rapier3d → parry3d → rstar 0.13. rstar n'utilise que `BinaryHeap`
+    # (recherche du plus proche voisin) ; les défauts signalés touchent Deque, IndexMap,
+    # LinkedList, Pool et Spsc, que rien n'appelle ici.
+    "RUSTSEC-2026-0574",
+    "RUSTSEC-2026-0575",
+    "RUSTSEC-2026-0576",
+    "RUSTSEC-2026-0577",
+    "RUSTSEC-2026-0578",
+    "RUSTSEC-2026-0579",
+    "RUSTSEC-2026-0580",
+    "RUSTSEC-2026-0581",
+    "RUSTSEC-2026-0582",
+    # paste, par egui_dock (éditeur) : macro exécutée à la compilation, rien dans le binaire.
+    "RUSTSEC-2024-0436",
+    # rustls-pemfile, par renet2_netcode → wtransport 0.6 (serveur web) : lit seulement nos
+    # propres certificats. Disparaîtra quand renet2_netcode passera à wtransport 0.7.
+    "RUSTSEC-2025-0134",
+    # ttf-parser, par ab_glyph et winit : sans `unsafe`, abandonné sans défaut connu. La phase
+    # 143 (texte) choisit la bibliothèque de polices suivante.
+    "RUSTSEC-2026-0192",
+]

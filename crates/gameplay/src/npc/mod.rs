@@ -364,7 +364,7 @@ pub fn director_system(world: &mut World) {
 fn fire(world: &mut World, dir: &mut Director, e: &DirectorEventDef, tick: u64) {
     dir.tension = (dir.tension + e.tension).clamp(0.0, 100.0);
     dir.last_fired.insert(e.id.clone(), tick);
-    dir.fired += 1;
+    dir.fired = dir.fired.saturating_add(1);
     let mut touched = 0u64;
     if let Some(eff) = &e.npc_var {
         let mut q = world.query::<&mut Npc>();
@@ -644,7 +644,7 @@ fn s_dir_trigger(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
     let tick = tx.tick();
     dir.tension = (dir.tension + e.tension).clamp(0.0, 100.0);
     dir.last_fired.insert(e.id.clone(), tick);
-    dir.fired += 1;
+    dir.fired = dir.fired.saturating_add(1);
     let tension = dir.tension;
     tx.set(id, dir)?;
     let mut touched = 0;

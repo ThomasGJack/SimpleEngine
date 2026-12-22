@@ -142,7 +142,7 @@ fn open_state(options: &Options) -> Result<(EditorState, bool)> {
     let assets = project
         .as_ref()
         .map_or_else(|| assets_of(&dir), OpenProject::assets);
-    let mut state = EditorState::new(assets.clone(), dir.join(".simpleengine/mcp.toml"))?;
+    let mut state = EditorState::new(assets, dir.join(".simpleengine/mcp.toml"))?;
     println!(
         "{} {} — éditeur, projet « {} »",
         se_core::ENGINE_NAME,
@@ -152,10 +152,8 @@ fn open_state(options: &Options) -> Result<(EditorState, bool)> {
     if let Some(project) = project {
         state.set_project(project);
     } else if options.scene.is_none() {
-        let default = assets.join("scenes/empty.sescene");
-        if default.exists() {
-            state.open_scene(&default);
-        }
+        // `empty.sescene` sert de modèle : l'ouvrir ferait enregistrer le travail dedans.
+        state.start_untitled();
     }
     if let Some(scene) = &options.scene {
         state.open_scene(scene);

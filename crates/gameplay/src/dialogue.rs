@@ -6,13 +6,13 @@ use se_command::EntityId;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::economy::{add_coins, note_created};
+use crate::economy::{add_coins, note_destroyed, reward_coins};
 use crate::inventory::{ItemStack, data, give, take};
 use crate::progression::{SkillReq, Skills, join_job};
 use crate::quests::{accept, check_available, complete, quest_log, refresh, set_flag};
 use crate::service::{Args, ServiceDef, opt, req};
 use crate::tx::{GameComponent, Tx};
-use crate::{GameResult, GameplayError, Wallet, service};
+use crate::{GameResult, GameplayError, service};
 
 /// Condition d'affichage d'un choix.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -184,11 +184,13 @@ fn run_actions(tx: &mut Tx<'_>, id: EntityId, actions: &[Action]) -> GameResult<
             Action::GiveItem(s) => give(tx, id, std::slice::from_ref(s))?,
             Action::TakeItem(s) => take(tx, id, std::slice::from_ref(s))?,
             Action::GiveCoins(c) => {
-                if tx.get::<Wallet>(id)?.is_none() {
-                    tx.set(id, Wallet::default())?;
+                if *c < 0 {
+                    // Montant négatif : le joueur paie, les pièces quittent le monde.
+                    add_coins(tx, id, *c)?;
+                    note_destroyed(tx, &[], c.unsigned_abs());
+                } else {
+                    reward_coins(tx, id, *c)?;
                 }
-                add_coins(tx, id, *c)?;
-                note_created(tx, &[], (*c).max(0) as u64);
             }
             Action::JoinJob(j) => join_job(tx, id, j)?,
         }

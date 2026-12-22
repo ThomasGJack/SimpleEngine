@@ -12,9 +12,19 @@ pub const DEFAULT_HISTORY_LIMIT: usize = 1_000;
 
 #[derive(Debug, Clone)]
 struct Done {
+    /// Numéro unique, gardé quand la commande passe de l'annulation au rétablissement.
+    serial: u64,
     command: Command,
     inverse: Command,
     source: CommandSource,
+}
+
+/// Piles d'annulation et de rétablissement à un instant donné ([`CommandHistory::stacks`]).
+#[derive(Debug, Clone)]
+pub struct HistoryStacks {
+    undo: VecDeque<Done>,
+    redo: Vec<Done>,
+    next_serial: u64,
 }
 
 /// Exécuteur de commandes : historique d'annulation, de rétablissement et journal.
@@ -34,6 +44,7 @@ pub struct CommandHistory {
     /// l'éditeur le compare à celui de la dernière sauvegarde pour savoir s'il reste des
     /// modifications non enregistrées.
     revision: u64,
+    next_serial: u64,
 }
 
 impl Default for CommandHistory {
@@ -54,6 +65,7 @@ impl CommandHistory {
             record_applied: false,
             applied: Vec::new(),
             revision: 0,
+            next_serial: 0,
         }
     }
 
@@ -87,7 +99,10 @@ impl CommandHistory {
                 if self.undo.len() == self.limit {
                     self.undo.pop_front();
                 }
+                let serial = self.next_serial;
+                self.next_serial += 1;
                 self.undo.push_back(Done {
+                    serial,
                     command,
                     inverse,
                     source,
@@ -226,6 +241,52 @@ impl CommandHistory {
     #[must_use]
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Numéro de la prochaine commande à annuler, unique pour toute la vie de l'historique.
+    #[must_use]
+    pub fn last_serial(&self) -> Option<u64> {
+        self.undo.back().map(|d| d.serial)
+    }
+
+    /// `true` si la commande `serial` ([`Self::last_serial`]) est annulée et peut encore être
+    /// rétablie.
+    #[must_use]
+    pub fn is_undone(&self, serial: u64) -> bool {
+        self.redo.iter().any(|d| d.serial == serial)
+    }
+
+    /// Copie des piles, à rendre à [`Self::restore_stacks`] : l'éditeur la prend au lancement
+    /// de la simulation.
+    #[must_use]
+    pub fn stacks(&self) -> HistoryStacks {
+        HistoryStacks {
+            undo: self.undo.clone(),
+            redo: self.redo.clone(),
+            next_serial: self.next_serial,
+        }
+    }
+
+    /// Remet les piles copiées par [`Self::stacks`], quand le monde est revenu à l'état de
+    /// cet instant : les commandes passées depuis portaient sur un monde qui n'existe plus.
+    /// Les écritures de fichiers faites depuis restent annulables, elles n'ont pas été
+    /// défaites avec le monde.
+    pub fn restore_stacks(&mut self, stacks: HistoryStacks) {
+        let files: Vec<Done> = std::mem::take(&mut self.undo)
+            .into_iter()
+            .filter(|d| d.serial >= stacks.next_serial && !touches_world(&d.command))
+            .collect();
+        self.undo = stacks.undo;
+        self.redo = stacks.redo;
+        if !files.is_empty() {
+            self.redo.clear();
+        }
+        for done in files {
+            if self.undo.len() == self.limit {
+                self.undo.pop_front();
+            }
+            self.undo.push_back(done);
+        }
     }
 
     /// Oublie l'historique (ex. après un chargement de scène). Le journal est gardé.

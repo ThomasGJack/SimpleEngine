@@ -428,6 +428,25 @@ impl EditorState {
         if matches!(request.tool.as_str(), "run" | "step") {
             self.remember_scene();
         }
+        if self.mode() != PlayMode::Edit {
+            match request.tool.as_str() {
+                // Comme dans l'interface : changer de scène arrête d'abord la partie, sinon
+                // Stop remettrait l'ancienne scène à la place de la nouvelle.
+                "load_scene" | "new_scene" => self.stop(),
+                "save_scene" => {
+                    let message = "simulation en cours : la scène serait enregistrée en pleine partie. Appelez stop, puis save_scene".to_owned();
+                    self.mcp_log.push(
+                        &request.client,
+                        &request.tool,
+                        Value::Object(request.args),
+                        Err(message.clone()),
+                    );
+                    let _ = request.reply.send(Err(message));
+                    return None;
+                }
+                _ => {}
+            }
+        }
         if !editor_tool_defs().iter().any(|d| d.name == request.tool) {
             return Some(request);
         }
