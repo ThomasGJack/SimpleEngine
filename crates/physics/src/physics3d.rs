@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use crate::contacts::ContactRecorder3d;
 use crate::family::Families;
 use crate::joints::{JointSet3d, Lines};
+use crate::knocks::{ContactKnocks, KnockRecorder};
 use crate::layers::{CollisionLayer, CollisionMask};
 use crate::pairs::{Pairs, library_changed};
 use crate::query3d::owner;
@@ -448,6 +449,9 @@ pub struct Physics3d {
     links: HashMap<Entity, Link>,
     /// Contacts du pas en cours (phase 135).
     contacts: ContactRecorder3d,
+    /// Chocs et frottements (phase 130), relevés si quelqu'un les écoute.
+    knocks: KnockRecorder,
+    listened: bool,
     /// Colliders retirés depuis le dernier pas : leur fin de contact arrive après eux.
     removed_colliders: Vec<(rp::ColliderHandle, Option<(u64, bool)>)>,
     /// Entités vues (liées ou ignorées) : sert à repérer les disparitions sans tout relire.
@@ -705,7 +709,12 @@ impl Physics3d {
         let (synced, removed) = self.sync(world, dt, &config);
         self.sync_joints(world, dt);
         let synced_at = std::time::Instant::now();
+        self.listened = world.contains_resource::<ContactKnocks>();
         self.advance(world, dt, &config);
+        if let Some(mut heard) = world.get_resource_mut::<ContactKnocks>() {
+            let (knocks, rubs) = self.knocks.end();
+            heard.push(knocks, rubs);
+        }
         let stepped = std::time::Instant::now();
         let written = self.write_back_all(world);
         self.lines.stretch(world, &self.joints, &self.world);
@@ -1026,6 +1035,7 @@ impl Physics3d {
         let h = dt / count as f32;
         self.world.integration_parameters.dt = h;
         self.reactions.clear();
+        self.knocks.begin();
         let rules = self.contact_rules();
         let mut drivers = std::mem::take(&mut self.drivers);
         self.joints.begin();
@@ -1051,6 +1061,9 @@ impl Physics3d {
             self.joints.drive(&mut self.world, count + 1 - i);
             self.world.step_with_events(&rules, &self.contacts);
             self.joints.measure(&mut self.world);
+            if self.listened {
+                self.knocks.record(&self.world, h);
+            }
             self.new_bodies = false;
             self.collect_reactions();
         }
