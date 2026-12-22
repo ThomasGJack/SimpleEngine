@@ -57,11 +57,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-#[cfg(feature = "mcp")]
 use crate::capture::Capturer;
 use crate::console::Console;
 use crate::demo::spin_scene;
 use crate::frame_blend::{Picture, Shown, View2dState};
+use crate::frame_gap::FrameGap;
+#[cfg(feature = "mcp")]
 use crate::game::{GameSource, PlayerSettings, SETTINGS_FILE};
 use crate::gpu_recovery::{GpuRecovery, GpuState};
 use crate::mcp_runtime::McpRuntime;
@@ -1218,6 +1219,7 @@ struct App {
     mouse_captured: bool,
     /// Phase 147 : le téléphone affiche une autre application.
     background: bool,
+    frame_gap: FrameGap,
     /// Le joueur a repris sa souris avec Échap (un clic la rend au jeu).
     mouse_freed: bool,
     cursor: Option<Vec2>,
@@ -1324,6 +1326,7 @@ impl App {
             ime: crate::text_entry::ImeWindow::default(),
             mouse_captured: false,
             background: false,
+            frame_gap: FrameGap::new(),
             mouse_freed: false,
             cursor: None,
             cursor_moved: false,
@@ -2529,6 +2532,7 @@ impl ApplicationHandler for App {
                     self.error = Some(err);
                     event_loop.exit();
                 }
+                self.frame_gap.frame_done(Instant::now());
             }
             _ => {}
         }
@@ -2548,13 +2552,18 @@ impl ApplicationHandler for App {
         if self.background && self.options.closed.as_ref().is_some_and(|closed| closed()) {
             event_loop.exit();
         }
+        let pause = self.frame_gap.wait_until(Instant::now());
         // En arrière-plan, rien à dessiner : ne pas user la batterie.
         event_loop.set_control_flow(if self.background {
             ControlFlow::WaitUntil(Instant::now() + BACKGROUND_NAP)
         } else {
-            ControlFlow::Poll
+            pause.map_or(ControlFlow::Poll, ControlFlow::WaitUntil)
         });
-        if let Some(window) = self.window.as_ref().filter(|_| !self.background) {
+        if let Some(window) = self
+            .window
+            .as_ref()
+            .filter(|_| !self.background && pause.is_none())
+        {
             let caret = crate::game_ui::GameUi::caret(&self.engine.world);
             self.ime.update(window, caret);
             window.request_redraw();

@@ -180,7 +180,7 @@ const DECOR_REFRESH_TICKS: u32 = 200;
 const MAX_CAPTURE: usize = 200_000;
 
 /// Entité répliquée relevée à un tick : `(entité, NetId, Transform du plan, hauteur,
-/// avatar 3D ?, joueur ?, importance imposée, couche, portée sonore)`.
+/// avatar 3D ?, (joueur ?, connue partout ?), importance imposée, couche, portée sonore)`.
 type FoundEntity = (
     Entity,
     Option<NetId>,

@@ -29,6 +29,7 @@ pub mod flight;
 pub mod ground;
 pub mod impact;
 pub mod instruments;
+pub mod land;
 pub mod machine;
 pub mod models;
 pub mod net;
@@ -56,6 +57,8 @@ pub use error::VehicleError;
 pub use file::{VEHICLE_TYPE_EXTENSION, VEHICLE_TYPE_VERSION, VehicleType, default_model_path};
 pub use ground::{Ground, GroundResource, Lake, SimpleGround, water_depth};
 pub use instruments::Instruments;
+pub use land::rail::{Rail, RailTrack, Rails};
+pub use land::{LandState, Rigging, ShownLand, VehicleUnit};
 pub use machine::Built;
 pub use net::{
     VehicleClient, VehicleControlHook, VehiclePredictionStats, install_net_server,
