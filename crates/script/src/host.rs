@@ -67,6 +67,9 @@ struct Loaded {
     last_error: Option<String>,
 }
 
+/// Début d'un chemin de script écrit depuis les assets.
+const SCRIPTS_PREFIX: &str = "scripts/";
+
 /// Filtre de chargement : `Err(raison)` refuse le script (voir [`ScriptHost::set_load_filter`]).
 pub type LoadFilter = Box<dyn Fn(&str) -> Result<(), String> + Send>;
 
@@ -198,6 +201,8 @@ pub struct ScriptHost {
     lua: Lua,
     api: Table,
     root: PathBuf,
+    /// Scripts du projet hors ressources, quand `root` est le dossier des ressources.
+    loose: Option<PathBuf>,
     registry: ComponentRegistry,
     scripts: BTreeMap<String, Loaded>,
     /// Scripts dont le chargement a échoué, avec l'erreur (réessayés au prochain changement).
@@ -317,7 +322,7 @@ impl ScriptHost {
             return message;
         }
         let (file, line, _) = crate::log::split_location(&message, "");
-        let source = std::fs::read_to_string(self.root.join(&file)).unwrap_or_default();
+        let source = std::fs::read_to_string(self.script_file(&file)).unwrap_or_default();
         let text = line
             .and_then(|n| source.lines().nth((n as usize).saturating_sub(1)))
             .unwrap_or_default();
@@ -425,6 +430,7 @@ impl ScriptHost {
             lua,
             api,
             root: root.into(),
+            loose: None,
             registry,
             scripts: BTreeMap::new(),
             failed: BTreeMap::new(),
@@ -534,6 +540,36 @@ impl ScriptHost {
         &self.root
     }
 
+    /// Ajoute le dossier des scripts du projet qui n'appartiennent à aucune ressource
+    /// (`assets/scripts`) : [`Self::root`] est alors celui des ressources, et le filtre des
+    /// ressources ne s'applique qu'à lui. À appeler avant [`Self::watch`].
+    pub fn set_loose_folder(&mut self, folder: impl Into<PathBuf>) {
+        self.loose = Some(folder.into());
+    }
+
+    /// Dossier des scripts hors ressources ([`Self::set_loose_folder`]).
+    #[must_use]
+    pub fn loose_folder(&self) -> Option<&Path> {
+        self.loose.as_deref()
+    }
+
+    /// Dossier où se trouve (ou s'écrirait) le script `name` : une ressource garde les siens,
+    /// tout autre script est dans le dossier des scripts libres s'il y en a un.
+    #[must_use]
+    pub fn folder_of(&self, name: &str) -> &Path {
+        let Some(loose) = &self.loose else {
+            return &self.root;
+        };
+        let of_resource = name
+            .split_once('/')
+            .is_some_and(|(first, _)| self.root.join(first).is_dir());
+        if self.root.join(name).is_file() || (of_resource && !loose.join(name).is_file()) {
+            &self.root
+        } else {
+            loose
+        }
+    }
+
     /// Phase 157 : remplace la table des fonctions dépassées (tests d'une version à venir).
     pub fn set_replacements(&mut self, table: se_compat::Replacements, engine: se_compat::Version) {
         self.compat = Compat::new(table, engine);
@@ -616,7 +652,9 @@ impl ScriptHost {
     /// # Errors
     /// [`ScriptError::Watch`] si le dossier ne peut pas être surveillé.
     pub fn watch(&mut self) -> Result<(), ScriptError> {
-        self.watcher = Some(ScriptWatcher::new(&self.root)?);
+        self.watcher = Some(ScriptWatcher::new(
+            std::iter::once(self.root.as_path()).chain(self.loose.as_deref()),
+        )?);
         Ok(())
     }
 
@@ -759,7 +797,7 @@ impl ScriptHost {
         let mut ok = 0;
         let mut errors = Vec::new();
         for name in names {
-            let path = se_core::asset_path(&self.root, name);
+            let path = self.script_file(name);
             match std::fs::read_to_string(&path) {
                 Ok(source) => match self.bytecode.get_or_compile(&source, options) {
                     Ok(_) => ok += 1,
@@ -971,6 +1009,7 @@ impl ScriptHost {
     /// [`ScriptError::Io`] ou [`ScriptError::Lua`] (fichier + ligne).
     pub fn reload(&mut self, name: &str) -> Result<(), ScriptError> {
         if let Some(filter) = &self.filter
+            && self.folder_of(name) == self.root
             && let Err(reason) = filter(name)
         {
             let message = ScriptError::Denied {
@@ -984,7 +1023,7 @@ impl ScriptHost {
             self.failed.insert(name.to_owned(), message.to_string());
             return Err(message);
         }
-        let path = se_core::asset_path(&self.root, name);
+        let path = self.script_file(name);
         let result = std::fs::read_to_string(&path)
             .map_err(|e| ScriptError::Io {
                 path: path.display().to_string(),
@@ -1028,27 +1067,30 @@ impl ScriptHost {
             return Vec::new();
         };
         let changed = watcher.changed();
-        let root = self
-            .root
-            .canonicalize()
-            .unwrap_or_else(|_| self.root.clone());
+        let folders: Vec<PathBuf> = std::iter::once(&self.root)
+            .chain(&self.loose)
+            .map(|folder| folder.canonicalize().unwrap_or_else(|_| folder.clone()))
+            .collect();
         let mut reloaded = Vec::new();
         for path in changed {
             let path = path.canonicalize().unwrap_or(path);
-            let Ok(rel) = path.strip_prefix(&root) else {
+            let Some(rel) = folders.iter().find_map(|f| path.strip_prefix(f).ok()) else {
                 continue;
             };
-            let name = rel.to_string_lossy().replace('\\', "/");
-            if !self.scripts.contains_key(&name) && !self.failed.contains_key(&name) {
-                continue; // script pas (encore) utilisé
-            }
-            // Un éditeur peut signaler plusieurs événements : on ne recharge que si le texte
-            // a vraiment changé.
-            let unchanged = std::fs::read_to_string(&path)
-                .ok()
-                .is_some_and(|s| self.scripts.get(&name).is_some_and(|l| l.source == s));
-            if !unchanged && self.reload(&name).is_ok() {
-                reloaded.push(name);
+            let short = rel.to_string_lossy().replace('\\', "/");
+            let long = format!("{SCRIPTS_PREFIX}{short}");
+            for name in [short, long] {
+                if !self.scripts.contains_key(&name) && !self.failed.contains_key(&name) {
+                    continue; // script pas (encore) utilisé
+                }
+                // Un éditeur peut signaler plusieurs événements : on ne recharge que si le
+                // texte a vraiment changé.
+                let unchanged = std::fs::read_to_string(&path)
+                    .ok()
+                    .is_some_and(|s| self.scripts.get(&name).is_some_and(|l| l.source == s));
+                if !unchanged && self.reload(&name).is_ok() {
+                    reloaded.push(name);
+                }
             }
         }
         reloaded
@@ -1683,11 +1725,26 @@ impl ScriptHost {
         self.debug.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Fichier du script `name`. Un chemin écrit depuis les assets, comme ceux des modèles
+    /// (« scripts/porte.luau » au lieu de « porte.luau »), désigne le même fichier.
+    fn script_file(&self, name: &str) -> PathBuf {
+        let path = se_core::asset_path(self.folder_of(name), name);
+        if let Some(short) = name.strip_prefix(SCRIPTS_PREFIX)
+            && !path.exists()
+        {
+            let folder = self.folder_of(short);
+            if folder.file_name().is_some_and(|n| n == "scripts") {
+                return se_core::asset_path(folder, short);
+            }
+        }
+        path
+    }
+
     fn read_source(&self, name: &str) -> Result<String, ScriptError> {
         if let Some(loaded) = self.scripts.get(name) {
             return Ok(loaded.source.clone());
         }
-        let path = se_core::asset_path(&self.root, name);
+        let path = self.script_file(name);
         std::fs::read_to_string(&path).map_err(|e| ScriptError::Io {
             path: path.display().to_string(),
             message: e.to_string(),
@@ -1916,6 +1973,14 @@ pub fn run_scripts(world: &mut World) {
     se_core::non_send_scope(world, |world, host: &mut ScriptHost| {
         host.run_tick(world, dt);
     });
+}
+
+/// Donne à l'hôte de scripts du monde tous les composants de `registry`. À appeler une fois le
+/// moteur monté : ceux enregistrés après la création de l'hôte lui seraient inconnus.
+pub fn share_registry(world: &mut World, registry: &ComponentRegistry) {
+    if let Some(mut host) = world.get_non_send_mut::<ScriptHost>() {
+        host.registry = registry.clone();
+    }
 }
 
 /// Branche les scripts sur les parties rejouables (phase 111) : actions d'`input.toml` de chaque

@@ -46,7 +46,7 @@ impl ToolContext<'_> {
             .engine
             .world
             .get_non_send::<ScriptHost>()
-            .map(|h| h.root().to_path_buf())
+            .map(|h| h.folder_of(rel).to_path_buf())
             .ok_or("scripts désactivés : le moteur a été lancé sans dossier de scripts")?;
         let path = safe_path(&root, rel, "luau")?;
         let source = std::fs::read_to_string(&path).map_err(|e| {

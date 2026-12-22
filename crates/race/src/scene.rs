@@ -6,19 +6,20 @@
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::{DVec3, Quat, Vec2, Vec3};
+use glam::{DVec3, Quat, Vec3};
 use se_command::{Command, EntityId};
-use se_ecs::{SerializedComponents, Transform3d};
+use se_ecs::{Model3d, SerializedComponents, Transform3d};
 use se_gen::write_glb;
 use serde_json::{Value, json};
 
 use crate::RaceError;
 use crate::cars::car_glb;
-use crate::ground::{Obstacle, RaceGround, sea_level};
+use crate::ground::{RaceGround, sea_level};
 use crate::mesh::{road_model, terrain_model};
 use crate::props::{LAMP_BULB, LAMP_LIT, place_props, prop_model};
 use crate::settings::{CarSpec, CarStyle, Handling, RaceGame, TrackPoint};
 use crate::sim::{grid_place, lap_length, start_line, state_at};
+use crate::solid::SolidProp;
 use crate::state::{PieceKind, RaceCar, RacePiece};
 use crate::track::{Node, Track, origin_of};
 
@@ -40,7 +41,7 @@ pub struct SceneTrack {
     /// Points de la route, dans l'ordre.
     pub nodes: Vec<Node>,
     /// Décor solide.
-    pub obstacles: Vec<Obstacle>,
+    pub solids: Vec<SolidProp>,
     /// Empreinte de tout ce qui change le sol.
     pub digest: u64,
 }
@@ -88,29 +89,27 @@ pub fn read_track(world: &mut World) -> Option<SceneTrack> {
         .collect();
     let nodes = course_nodes(&game, &nodes);
     let origin = origin_of(&nodes);
-    let mut obstacles: Vec<Obstacle> = world
-        .query::<(&RacePiece, &Transform3d)>()
+    let mut solids: Vec<SolidProp> = world
+        .query::<(&RacePiece, &Transform3d, Option<&Model3d>)>()
         .iter(world)
-        .filter(|(p, _)| p.solid > 0.0)
-        .map(|(p, t)| {
-            let at = t.seen_from(origin).translation;
-            Obstacle {
-                center: Vec2::new(at.x, at.z),
-                radius: p.solid,
-            }
+        .filter(|(p, ..)| p.kind == PieceKind::Decor)
+        .filter_map(|(p, t, model)| {
+            let place = t.seen_from(origin);
+            SolidProp::of(model.map(|m| m.model.as_str()), &place, p.solid)
         })
         .collect();
-    let key = |o: &Obstacle| (o.center.x.to_bits(), o.center.y.to_bits());
-    obstacles.sort_by_key(key);
-    let solid = obstacles.iter().fold(0u64, |h, o| {
-        let bits = (u64::from(o.center.x.to_bits()) << 32) | u64::from(o.center.y.to_bits());
-        h.rotate_left(5) ^ bits ^ u64::from(o.radius.to_bits())
-    });
+    solids.sort_by_cached_key(SolidProp::bits);
+    let solid = solids
+        .iter()
+        .flat_map(SolidProp::bits)
+        .fold(0u64, |h, bits| {
+            (h ^ u64::from(bits)).wrapping_mul(0x0100_0000_01b3)
+        });
     let digest = road_digest_value(&game, &nodes) ^ solid;
     Some(SceneTrack {
         game,
         nodes,
-        obstacles,
+        solids,
         digest,
     })
 }
@@ -127,7 +126,7 @@ fn road_digest_value(game: &RaceGame, nodes: &[Node]) -> u64 {
         })
         .collect();
     let mut text = json!([
-        6, // à augmenter quand les modèles changent
+        8, // à augmenter quand les modèles changent
         game.closed,
         game.on_water(),
         game.banking,

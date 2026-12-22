@@ -97,7 +97,7 @@ Huit scènes dans `assets/scenes/lumiere/`, à ouvrir avec `load_scene` : `piece
 | Verre | 0,142 | 0,032 | |
 | Extérieur | 0,107 | 0,053 | 0,039 |
 | Salle des lampes | 0,150 | 0,086 | 0,075 |
-| Rue mouillée de nuit | 0,375 | 0,117 | |
+| Rue mouillée de nuit | 0,223 | 0,117 | |
 
 La salle des lampes et la rue de nuit restent au-dessus de l'objectif de 0,05. Ce qui manque : le halo des lampes très fines, et 2 à 6 % de lumière que le débruitage écarte autour des petites sources.
 
@@ -126,6 +126,18 @@ SE_SHOT_DIR=captures SE_PRESETS=low,medium,high,ultra SE_SAMPLES=2048 SE_HEIGHT=
 | 11 | Lampe coupée à sa portée | Voulu, pour le coût | Une lampe en lumens reçoit une portée où elle ne donne plus que 1 lux | Portée courte choisie à la main |
 | 12 | Foule, massifs et Maille : matériau plus simple | Éclairages séparés | La foule suit le même éclairage que les objets | Massifs et Maille gardent un matériau simplifié |
 | 13 | Un métal reflétait sa propre couleur | Sonde de réflexion posée dans un objet | La sonde cherche seule une place libre | |
+
+### Reflets en mouvement
+
+En « haut », les surfaces lisses (rugosité sous 0,4 : carrosserie, vitre, chrome) sont tracées à pleine résolution, le reste à demi-résolution. Un reflet ne se déplace pas comme la surface qui le montre : sur un toit il reste avec le décor, sur une aile bombée il glisse. À chaque pixel, `denoise.wgsl` cherche l'endroit de la surface qui montrait le même point à l'image précédente, à partir des positions, des normales voisines (la courbure) et de la vitesse de l'objet. L'historique est ensuite ramené parmi les reflets voisins de l'image actuelle, car l'ombre de la voiture se déplace avec elle.
+
+| Boule chromée à 90 km/h entre des poteaux | Écart à l'image calculée d'un coup | Grain |
+|---|---|---|
+| Suivi par la seule distance du point reflété | 6,1 / 255 | 1,67 |
+| Suivi avec la courbure | 7,7 / 255 | 1,14 |
+| Image calculée d'un coup | 0 | 1,26 |
+
+L'écart restant est un léger étalement des détails sombres au bord de la boule. Les textures en plus prennent environ 180 Mo en 1080p. La rotation de l'objet entre deux images n'est pas prise en compte. Essais : `a_glossy_object_on_the_move_keeps_a_clean_reflection` et `a_simplified_far_hill_does_not_shadow_itself` (`crates/render/tests/rayons.rs`).
 
 ## Nuages (phase 159)
 

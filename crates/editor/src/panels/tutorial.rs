@@ -25,6 +25,7 @@ pub(super) fn spotlight(
         .tutorial
         .as_ref()
         .and_then(|t| t.step.target())
+        .or_else(|| state.guide.as_ref()?.step()?.target)
         .is_some_and(|t| t == target);
     if !wanted {
         return;
@@ -45,7 +46,7 @@ pub(super) fn spotlight(
 }
 
 /// Un guillemet ne reste pas seul en bout de ligne.
-fn unbroken(text: &str) -> String {
+pub(super) fn unbroken(text: &str) -> String {
     text.replace("« ", "«\u{a0}")
         .replace(" »", "\u{a0}»")
         .replace(" :", "\u{a0}:")

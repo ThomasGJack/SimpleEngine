@@ -242,6 +242,9 @@ impl Default for PhysicsBudget {
     }
 }
 
+/// Voisins par corps éveillé au-delà desquels un tas est emmêlé.
+const TANGLED: usize = 16;
+
 /// Sous-pas gardés sur `count` quand `active` corps bougent.
 fn affordable(count: usize, active: usize, full_detail: usize) -> usize {
     if full_detail == 0 || active <= full_detail {
@@ -1526,7 +1529,16 @@ impl Physics3d {
         // 50 ms à 60 Hz tombe juste : l'arrondi ne doit pas ajouter un sous-pas.
         let steps = |rate: f32| ((dt * rate - 1e-3).ceil() as usize).clamp(1, 64);
         let full = steps(config.substep_rate);
-        let kept = affordable(full, active, config.full_detail_bodies);
+        // Des éclats emmêlés ont dix fois plus de voisins que des caisses empilées : ce sont alors
+        // les voisinages qui coûtent, pas les corps.
+        let pairs = self.world.narrow_phase.contact_graph().raw_graph();
+        let pairs = pairs.raw_edges().len();
+        let busy = if pairs > TANGLED * active {
+            active.max(pairs)
+        } else {
+            active
+        };
+        let kept = affordable(full, busy, config.full_detail_bodies);
         // Un ragdoll garde la cadence de ses muscles.
         let needed = self.drivers.values().map(|d| d.rate()).fold(0.0, f32::max);
         let count = kept.max(steps(needed));

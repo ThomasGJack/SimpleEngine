@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
   # Remplit le cache lu par les PR (une PR ne voit que son cache et celui de main).
   push:
+    branches: [main]
     paths:
       - "Cargo.lock"
       - "crates/**"

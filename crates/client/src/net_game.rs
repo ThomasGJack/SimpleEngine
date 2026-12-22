@@ -13,7 +13,9 @@
 //!   --loss P              pertes simulées (0 à 1)
 //!   --interp-ms N         retard d'affichage fixe des autres joueurs (défaut : adapté à la connexion)
 //!   --net-graph           affiche le graphique réseau (touche F8 en jeu)
-//!   --bot carre|pilote|aucun  déplacement automatique ; « pilote » : l'IA conduit la voiture
+//!   (en jeu)              F9 : formes de collision par-dessus les modèles
+//!   --bot carre|pilote|voiture|aucun  déplacement automatique ; « pilote » : l'IA conduit la
+//!                         voiture ; « voiture » : marche tout droit, monte avec F, roule
 //!                         du joueur dans un jeu de voiture (démo, tests)
 //!   --protocol-version N  annonce une autre version de protocole (test du refus)
 //!   --token JETON         reprend une session existante
@@ -129,6 +131,8 @@ pub enum BotPattern {
     Square,
     /// L'IA conduit la voiture du joueur (jeu de voiture).
     Pilot,
+    /// Marche tout droit 7 s, appuie sur F près d'une voiture garée, puis roule.
+    EnterCar,
 }
 
 impl BotPattern {
@@ -137,6 +141,16 @@ impl BotPattern {
     pub fn input(self, t: f32) -> MoveInput {
         match self {
             Self::None | Self::Pilot => MoveInput::default(),
+            Self::EnterCar => match t {
+                t if t < 7.0 => MoveInput::new(0, 1),
+                t if t < 7.3 => MoveInput::default(),
+                t if t < 7.6 => MoveInput {
+                    buttons: se_vehicle::controls::BUTTON_USE,
+                    ..MoveInput::default()
+                },
+                t if (11.0..12.5).contains(&t) => MoveInput::new(1, 1),
+                _ => MoveInput::new(0, 1),
+            },
             Self::Square => match (t as u32) % 4 {
                 0 => MoveInput::new(1, 0),
                 1 => MoveInput::new(0, 1),
@@ -498,9 +512,12 @@ impl NetOptions {
                     options.bot = match value("--bot", args.next())?.as_str() {
                         "carre" | "square" => BotPattern::Square,
                         "pilote" | "pilot" => BotPattern::Pilot,
+                        "voiture" | "car" => BotPattern::EnterCar,
                         "aucun" | "none" => BotPattern::None,
                         other => {
-                            bail!("--bot : « {other} » inconnu ; valeurs : carre, pilote, aucun")
+                            bail!(
+                                "--bot : « {other} » inconnu ; valeurs : carre, pilote, voiture, aucun"
+                            )
                         }
                     };
                 }
@@ -650,6 +667,17 @@ fn has_screens(world: &mut bevy_ecs::world::World) -> bool {
             .is_some()
 }
 
+/// Écran ouvert, rempli ou fermé par un script du serveur.
+fn obey_screen_order(world: &mut bevy_ecs::world::World, order: &serde_json::Value) {
+    let done = match world.get_non_send_mut::<se_ui::UiFlow>() {
+        Some(mut flow) => se_ui::orders::obey(&mut flow, order).unwrap_or(Ok(())),
+        None => Err("ce jeu n'a pas d'écran (dossier assets/ui)".to_owned()),
+    };
+    if let Err(e) = done {
+        eprintln!("écran demandé par le serveur : {e}");
+    }
+}
+
 /// Scripts client des ressources du serveur (phase 11).
 pub struct NetScripts {
     /// Ressources reçues (cache local).
@@ -691,7 +719,9 @@ impl NetScripts {
         }
         // Phase 136 : messages des scripts du serveur, pour net.on.
         for payload in net.drain_extensions_of(se_script_api::net::SCRIPT_MESSAGE_KIND) {
-            if let Err(e) = se_script_api::receive(world, &payload, None) {
+            if se_ui::orders::is_order(&payload) {
+                obey_screen_order(world, &payload);
+            } else if let Err(e) = se_script_api::receive(world, &payload, None) {
                 eprintln!("message du serveur ignoré : {e}");
             }
         }
@@ -703,6 +733,7 @@ impl NetScripts {
             se_script_api::ui::report_pending(world);
             self.host.run_tick(world, step.as_secs_f32());
             se_script_api::camera_step(world, step.as_secs_f32());
+            se_script_api::cine_step(world, step.as_secs_f32());
             se_script_api::ui::subtitles_step(world, step.as_secs_f32());
             ticks += 1;
         }
@@ -828,6 +859,7 @@ impl NetSession {
         });
         se_script_api::install_world(&mut engine.world, &mut engine.registry)?;
         engine.world.insert_resource(se_script_api::NetRole::Client);
+        se_script_api::start_cinematics(&mut engine.world, &engine.registry, &options.assets);
         // Phase 84 : mains des joueurs VR et objets tenus.
         se_xr::register_xr_components(&mut engine.registry)?;
         // Phase 171 : jeu de voiture construit ici d'après les réglages du serveur.
@@ -1216,6 +1248,7 @@ impl NetSession {
                 self.actions.interact(&mut self.net, &mut self.engine.world);
             }
             KeyCode::KeyH => self.city.toggle_help(),
+            KeyCode::F9 => se_physics::CollisionView::toggle(&mut self.engine.world),
             KeyCode::KeyM => crate::city_view::toggle_map(&mut self.engine.world),
             KeyCode::Digit1 => self.city.buy(&mut self.net, 0),
             KeyCode::Digit2 => self.city.buy(&mut self.net, 1),
@@ -1793,8 +1826,8 @@ impl NetApp {
     }
 
     /// Phase 144 : écrans d'un jeu en ligne. Une ville a sa minimap et sa carte ; les écrans
-    /// posés dans la scène d'un autre jeu répondent aussi.
-    fn game_frame(&mut self, size: (u32, u32)) {
+    /// posés dans la scène d'un autre jeu répondent aussi. `true` : le joueur quitte.
+    fn game_frame(&mut self, size: (u32, u32)) -> bool {
         let session = &mut self.session;
         let world = &mut session.engine.world;
         let assets = &session.options.assets;
@@ -1840,8 +1873,12 @@ impl NetApp {
             }
         }
         let Some(ui) = &mut self.game_ui else {
-            return;
+            return false;
         };
+        let player = session.net.player();
+        if let Some(player) = player.and_then(|id| session.net.mirror_entity(id)) {
+            world.insert_resource(crate::game_ui::LocalPlayer(player));
+        }
         let pointer = self.cursor.filter(|_| self.cursor_moved || self.click);
         let events = ui.frame(world, &session.engine.registry, size, pointer, self.click);
         self.cursor_moved = false;
@@ -1850,6 +1887,23 @@ impl NetApp {
             println!("{message}");
         }
         session.follow_player(&events);
+        for message in se_ui::orders::report(&events) {
+            let kind = se_script_api::net::SCRIPT_MESSAGE_KIND;
+            session.net.send_extension(kind, message);
+        }
+        events
+            .iter()
+            .any(|e| matches!(e, se_ui::FlowEvent::Action { action, .. } if action == "quit"))
+    }
+
+    /// Échap hors de tout menu : ouvre le menu de pause du jeu. `false` : il n'en a pas.
+    fn open_menu(&mut self) -> bool {
+        let world = &mut self.session.engine.world;
+        let Some(mut flow) = world.get_non_send_mut::<se_ui::UiFlow>() else {
+            return false;
+        };
+        let menu = flow.main_menu().map(str::to_owned);
+        menu.is_some_and(|menu| flow.current() != Some(&menu) && flow.open(&menu).is_ok())
     }
 
     /// La carte de la ville est ouverte : Échap la ferme au lieu de quitter.
@@ -2165,8 +2219,7 @@ impl NetApp {
         let quit = if racing {
             self.race_frame(size)
         } else {
-            self.game_frame(size);
-            false
+            self.game_frame(size)
         };
         self.session.follow_player(&[]);
         self.session.play_audio(&mut self.audio, dt);
@@ -2605,7 +2658,11 @@ impl ApplicationHandler for NetApp {
                         && (self.session.race.active()
                             || self.screen_open()
                             || self.map_open()) => {}
-                ElementState::Pressed if code == KeyCode::Escape => event_loop.exit(),
+                ElementState::Pressed if code == KeyCode::Escape => {
+                    if self.session.race.active() || !self.open_menu() {
+                        event_loop.exit();
+                    }
+                }
                 ElementState::Pressed => {
                     if !self.admin_panel.key(code, &mut self.session.net) {
                         self.press(code);
