@@ -207,6 +207,15 @@ impl Legs<'_> {
     }
 }
 
+/// Écrit une variable, sans allouer quand elle existe déjà (à chaque tick, pour chaque PNJ) ;
+/// rend l'ancienne valeur.
+pub(crate) fn set_var(npc: &mut Npc, name: &str, value: f32) -> Option<f32> {
+    if let Some(v) = npc.vars.get_mut(name) {
+        return Some(std::mem::replace(v, value));
+    }
+    npc.vars.insert(name.to_owned(), value)
+}
+
 /// Variables données par les sens ; `true` si l'état d'esprit vient de changer.
 fn feel(npc: &mut Npc, p: &Perception, here: Vec3) -> bool {
     let on = |b: bool| if b { 100.0 } else { 0.0 };
@@ -217,14 +226,14 @@ fn feel(npc: &mut Npc, p: &Perception, here: Vec3) -> bool {
         ("searches", on(p.mood == Mood::Searching)),
     ] {
         // Absente : première perception, rien à interrompre si tout est calme.
-        let before = npc.vars.insert(name.to_owned(), value).unwrap_or(0.0);
+        let before = set_var(npc, name, value).unwrap_or(0.0);
         changed |= (before - value).abs() > f32::EPSILON;
     }
     let distance = p
         .focus()
         .map_or(100.0, |f| f.position.distance(here).min(100.0));
-    npc.vars.insert("certainty".to_owned(), p.certainty * 100.0);
-    npc.vars.insert("distance".to_owned(), distance);
+    set_var(npc, "certainty", p.certainty * 100.0);
+    set_var(npc, "distance", distance);
     changed
 }
 
