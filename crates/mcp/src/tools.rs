@@ -350,6 +350,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     // Phase 44 : voir la réflexion de l'IA.
     defs.extend(crate::flow_tools::defs());
     defs.extend(crate::populate::defs());
+    defs.extend(crate::senses::defs());
     // Phase 82 : Semis, génération procédurale par graphes.
     defs.extend(crate::proc::defs());
     // Phase 77 : Figure, personnages réalistes.

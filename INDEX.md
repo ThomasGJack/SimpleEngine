@@ -20,6 +20,7 @@ Fichiers racine : `README.md` (présentation), `LICENSE` (GNU GPL v3), `EXCEPTIO
 | `render` (paquet `se_render`) | wgpu, sprites, caméra, capture, 3D | 1, 17, 19 | Phase 1 faite (fenêtre, sprites, caméra 2D, filtrage, rendu hors écran) ; phase 17 : `.glb`, caméra perspective, PBR, ombres ; phase 19 : pipeline HDR, post-traitement, préréglages |
 | `script` (paquet `se_script`) | Luau, sandbox, hot reload | 4, 58 | Phase 4 faite (`ScriptHost`, composant `Script`, API `entity`/`world`/`log`) ; phase 58 : débogueur, auto-complétion, tests Luau ; phases 135 et 136 : événements, API décrite dans une seule table |
 | `script_api` (paquet `se_script_api`) | Fonctions Luau physique, caméra, interface, navigation, réseau | 136 | Phase 136 faite |
+| `senses` (paquet `se_senses`) | Sens des PNJ : vue avec obstacles, ouïe en décibels, mémoire, recherche | 138 | Phase 138 faite |
 | `collab` (paquet `se_collab`) | Édition à plusieurs (humains + IA) | 58 | Phase 58 faite |
 | `mcp` (paquet `se_mcp`) | Serveur MCP et outils | 5 | Phase 5 faite (HTTP 127.0.0.1 + stdio, jeton, permissions, 16 outils) ; phase 14 : 7 outils pixel art ; phase 16 : `build_game`, `build_status` |
 | `physics` (paquet `se_physics`) | AABB maison + `rapier2d` | 15 | Phase 15 faite (`RigidBody`, `Collider`, `Physics`, déterministe, 500 objets à 20 Hz) |
@@ -145,7 +146,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | racine | `crates/core/src/lib.rs` | `ENGINE_NAME`, `ENGINE_VERSION`, ré-exports ci-dessous | Identité du moteur |
-| `engine` | `crates/core/src/engine.rs` | `PressedKeys` (touches enfoncées, noms en minuscules), `Engine` (`new`, `world`, `registry`, `add_fixed_systems`, `tick`, `run_ticks`, `advance`, `alpha`, `step`, `tick_count`, `load_scene`, `save_scene`, `tick_profile` (phase 98)), `Tick`, `FixedStep`, `DEFAULT_TICK_RATE` (20 Hz) | Monde ECS + logique à pas fixe, déterministe ; phase 98 : chaque appel à `add_fixed_systems` = une étape chronométrée |
+| `engine` | `crates/core/src/engine.rs` | `KnownComponents` (copie du registre des composants, lisible par les systèmes), `PressedKeys` (touches enfoncées, noms en minuscules), `Engine` (`new`, `world`, `registry`, `add_fixed_systems`, `tick`, `run_ticks`, `advance`, `alpha`, `step`, `tick_count`, `load_scene`, `save_scene`, `tick_profile` (phase 98)), `Tick`, `FixedStep`, `DEFAULT_TICK_RATE` (20 Hz) | Monde ECS + logique à pas fixe, déterministe ; phase 98 : chaque appel à `add_fixed_systems` = une étape chronométrée |
 | `profile` | `crates/core/src/profile.rs` | `TickProfile` (ressource : `record`, `record_with_allocs` (phase 101), `report`, `hottest`, `ticks`), `TickProfileReport`, `StageStats`, `PROFILE_WINDOW` (100 ticks), `short_system_name` | Phase 98 : profil CPU du tick par étape (dernier, moyenne, p95, max, part du tick) ; outil MCP `get_tick_profile` |
 | `sim_lod` | `crates/core/src/sim_lod.rs` | composants `SimLod` (`with_phase`, `ticks`, `period`, `hz`, `dt`), `SimViewer` ; ressources `SimLodConfig` (`period_at`), `SimLodStats` ; `sim_ticks`, `update_sim_lod` | Phase 99 : LOD de simulation (20 / 10 / 5 / 1 Hz selon la distance au joueur le plus proche, gel au-delà, rattrapage du temps écoulé) ; étape intégrée au tick (`sim_lod`), composants enregistrés par `Engine::new` ; outil MCP `sim_lod_config` |
 | `par` | `crates/core/src/par.rs` | `par_map`, `par_fill`, `par_for_each_mut`, `worker_threads`, `set_worker_threads` | Phase 98 : parallélisme déterministe (résultats dans l'ordre, identiques avec 1 ou N fils) ; phase 101 : réserve de fils persistante `rayon` (`join`, à la place de `bevy_tasks` dont la portée allouait à chaque appel), `par_fill` et `par_for_each_mut` sans allocation |
@@ -222,7 +223,8 @@ Données : `crates/matter/data/` (TOML), produites par `tools/materials/import_s
 | `command` | `crates/command/src/command.rs` | `Command` (`CreateEntity`, `DeleteEntity`, `SetComponent`, `RemoveComponent`, `WriteFile` (fichier annulable : texte ou base64), `MoveFile` (phase 133 : déplacement annulable, n'écrase jamais), `Batch` ; `apply`, `kind` ; phase 102 : `apply_forward`, sans préparer l'inverse), `CommandOutput` | Modification du monde, JSON `{"type": "set_component", …}` ; `apply` renvoie l'inverse ; tout ou rien |
 | `history` | `crates/command/src/history.rs` | `CommandHistory` (`execute`, `undo`, `redo`, `undo_len`, `redo_len`, `next_undo_source`, `clear`, `revision` (modifications du monde réussies, hors `WriteFile` seul : sert à l'éditeur pour « non enregistré »), champ `journal` ; phase 58 : `set_record_applied`, `take_applied` = commandes réellement appliquées, IDs résolus, pour la collaboration), `DEFAULT_HISTORY_LIMIT` | Exécution + piles undo/redo (1000 pas) |
 | `journal` | `crates/command/src/journal.rs` | `Journal` (`entries`, `since`, `len`), `JournalEntry`, `JournalAction`, `CommandSource` (`Editor`, `Mcp`, `Script`, `Engine`), `DEFAULT_JOURNAL_LIMIT` | Journal IA : source, commande, résultat |
-| `signals` | `crates/command/src/signals.rs` | `Signals` (`push`, `since`, `replace_since`, `last_seq`), `Signal` (`Contact`, `Zone`, `Click`, `Player`, `Arrive`, `Anim`, `Hurt`, `UiAction`, `UiChange`, `Message`), `SIGNAL_CAPACITY` | Phase 135 : file circulaire des événements du moteur, lue par les scripts (un curseur par lecteur) |
+| `signals` | `crates/command/src/signals.rs` | `Signals` (`push`, `since`, `replace_since`, `last_seq`), `Signal` (`Contact`, `Zone`, `Click`, `Player`, `Arrive`, `Anim`, `Hurt`, `Sense` (`SenseEvent`, phase 138), `UiAction`, `UiChange`, `Message`), `SIGNAL_CAPACITY` | Phase 135 : file circulaire des événements du moteur, lue par les scripts (un curseur par lecteur) |
+| `noise` | `crates/command/src/noise.rs` | `Noise`, `Noises` (`push`, `take`, `pending`, `replace_pending`, `recent`), `SOUND_DB`, `NOISE_CAPACITY` | Phase 138 : bruits du jeu, en dB à 1 m, lus par `se_senses` |
 | `matter` | `crates/command/src/matter.rs` | `MatterLibrary` (ressource ECS : `load`, `of`), `MatterRequest`, `matter_command` | Phase 152 : change la matière d'une entité en un seul lot annulable |
 | `id` | `crates/command/src/id.rs` | `EntityId`, `IdAllocator` (phase 58 : `starting_at`, `peek`), `resolve_ids` (dans `command.rs`), `assign_ids`, `entity_by_id`, `id_of`, `existing_ids`, `world_snapshot` ; phase 102 : `EntityIndex` (ressource, index vérifié `EntityId` → `Entity` tenu par `entity_by_id`) | IDs stables (jamais réutilisés, conservés par undo) ; recherche directe au lieu d'un parcours de toutes les entités |
 | `anim_api` | `crates/script/src/anim_api.rs` | (interne) `anim.set_param`, `anim.trigger`, `anim.play_emote`, `anim.ragdoll`, `anim.start_interaction`, `anim.push`, `anim.trip`, `anim.ragdoll_state` (phase 33 bis) | Phase 31 : raccourcis Luau vers les composants d'animation (via `Command`) ; test `crates/script/tests/anim_api.rs` |
@@ -274,6 +276,7 @@ Fonctions Luau qui ont besoin d'autres systèmes que `se_script`. `install(engin
 | `camera` | `crates/script_api/src/camera.rs` | `Camera2d`, `CameraFollow`, `ScriptCamera`, `camera_step`, `view_2d(world, alpha)`, `is_scripted` | `camera.get/place/follow/stop_follow/zoom` ; suivi amorti, interpolé au rendu |
 | `ui` | `crates/script_api/src/ui.rs` | `report_events` | `ui.open/close/current/screens/get/set` → `UiFlow` ; `on_ui_action`, `on_ui_change` |
 | `nav` | `crates/script_api/src/nav.rs` | `NavTrip`, `report_arrivals` | `nav.build/go_to/stop/state/path/nearest/random_point` ; `on_arrive` |
+| `senses` | `crates/script_api/src/senses.rs` | (interne) | `senses.give/mood/perceived/all/place/can_see/noise/forget` (phase 138) |
 | `net` | `crates/script_api/src/net.rs` | `NetRole`, `NetOutbox`, `OutgoingMessage`, `receive`, `SCRIPT_MESSAGE_KIND`, `MAX_MESSAGES_PER_TICK` | `net.role/players/send/broadcast/to_server/id/entity` ; côté serveur : `crates/server/src/script_net.rs`, côté client : `NetScripts` de `net_game.rs` |
 
 ### mcp (`se_mcp`)
@@ -309,6 +312,7 @@ Test phase 56 : `crates/mcp/tests/ui_tools.rs` (l'IA écrit un HUD et un menu pa
 | `populate` | `crates/mcp/src/populate.rs` | `install_populate` (composants + systèmes de navigation et de peuplement, appelé par l'éditeur et le client), `DEFAULT_KIT_PATH` ; (interne) `defs`, `call_populate` | Phase 28 : `city_generate`, `vegetation_scatter`, `vegetation_brush` (un `Command::Batch` par appel : `.sekit` + `.glb` manquants écrits par `WriteFile`, entités créées/supprimées) |
 | `nav` | `crates/mcp/src/nav.rs` | (interne) `defs`, `call_nav` | Phase 28 : `nav_build`, `nav_path`, `nav_add_obstacle`, `crowd_spawn`, `crowd_status` (étages compris : phase 137) |
 | `nav_levels` | `crates/mcp/src/nav_levels.rs` | (interne) `defs`, `call_nav_levels`, `arg_position`, `position_schema` (`[x, z]` ou `[x, y, z]`) | Phase 137 : `nav_tower_create`, `nav_link_add`, `nav_door_add`, `nav_door_set`, `nav_elevator_add`, `crowd_goto` |
+| `senses` | `crates/mcp/src/senses.rs` | (interne) `defs`, `call_senses` | Phase 138 : `senses_guard_create`, `senses_set`, `senses_get`, `senses_noise`, `senses_probe` ; **validation par IA** `crates/mcp/tests/senses_tools.rs` |
 | `environment` | `crates/mcp/src/environment.rs` | (interne) `defs`, `call_environment`, `TOOLS` | Phase 22 : `get_environment`, `set_weather`, `set_time_of_day`, `set_season`, `set_wind` (une action chacun, via `Command::SetComponent`, entité créée au besoin) |
 | `brain_train` | `crates/mcp/src/brain_train.rs` | (interne) `defs`, `call_brain_train` | Phase 67 : `brain_set_reward` (section `[training]` + récompense Luau vérifiée), `brain_record_demo` (`.sedemo`), `brain_train` (arrière-plan, ressource `BrainTrainer`), `brain_train_status` (courbe), `brain_stop`, `brain_eval` (cartes jamais vues), `brain_compare` (A/B, avant / après), `brain_freeze` (`confirm`, annulable) ; test `crates/mcp/tests/brain_training_tools.rs` |
 | `talk` | `crates/mcp/src/talk.rs` | (interne) `defs`, `call_talk`, `TalkTrainer` | Phase 68 : `talk_set_persona` (composant `TalkNpc`), `talk_add_lore` (section `[world]` du `.setalk` + ressource `TalkLore`), `talk_generate_dataset` (JSON, exemples de l'IA en plus), `talk_train` (affinage itératif en arrière-plan), `talk_status` (`stop`), `talk_save` (`confirm`, annulable), `talk_eval`, `talk_test` ; préfixe `talk_` car `dialogue_` est aux dialogues écrits ; test `crates/mcp/tests/talk_tools.rs` |
@@ -974,6 +978,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `mod_moddable_list`, `mod_set_moddable` (groupe « Greffe (mods) » ; case « moddable » du `.seproj`, seule la section `[mods]` est réécrite ; aussi panneau « Mods » de l'éditeur) | `crates/mcp/src/mods.rs` | 86 |
 | `nav_build`, `nav_path`, `nav_add_obstacle`, `crowd_spawn`, `crowd_status` | `crates/mcp/src/nav.rs` | 28 |
 | `nav_tower_create`, `nav_link_add`, `nav_door_add`, `nav_door_set`, `nav_elevator_add`, `crowd_goto` | `crates/mcp/src/nav_levels.rs` | 137 |
+| `senses_guard_create`, `senses_set`, `senses_get`, `senses_noise`, `senses_probe` | `crates/mcp/src/senses.rs` | 138 |
 | `get_environment`, `set_weather`, `set_time_of_day`, `set_season`, `set_wind` | `crates/mcp/src/environment.rs` | 22 |
 | `ui_list`, `ui_get`, `ui_set`, `ui_click`, `ui_input`, `ui_open`, `ui_get_screen`, `ui_write_screen`, `ui_list_templates`, `ui_import_template` (groupe « interface ») | `crates/mcp/src/ui.rs` | 56 |
 | `list_project_templates`, `create_project`, `list_projects`, `open_project`, `list_examples`, `open_example`, `play_multiplayer`, `stop_multiplayer`, `read_console` (éditeur seulement) | `crates/editor/src/mcp_tools.rs` | 108 |
@@ -1393,6 +1398,20 @@ Tests : `crates/gen/tests/village.rs` (validation : 20 objets importés par le l
 
 Outils MCP (`crates/mcp/src/gamegen.rs`, groupe « jeu complet ») : `list_game_templates`, `create_game`, `list_games`, `get_game`, `generate_level`, `create_npc`, `create_quest`, `balance_game` (jeux dans `<racine>/games/<nom>/`, `confirm` pour remplacer).
 Tests : `crates/gamegen/tests/rp_multijoueur.rs` (validation : une phrase → vrai serveur + 2 vrais clients UDP ; embauche, quête, paie décidées par le serveur), `crates/mcp/tests/game_tools.rs`. Démo : `cargo run -p se_gamegen --example rp -- <dossier>`.
+### senses (`se_senses`) — phase 138
+
+`install(engine)` (client, éditeur, serveur, par `se_script_api`). Un PNJ avec `Senses` reçoit `Perception` ; événements par `Signal::Sense`.
+
+| Module | Fichier | Éléments publics | Notes |
+|---|---|---|---|
+| `component` | `crates/senses/src/component.rs` | composants `Senses` (`Sight`, `Hearing`), `Perception` (`focus`, `place`), `NoiseMaker`, `SeeThrough` ; `Percept`, `PerceivedBy`, `Mood`, `place_names`, `MAX_PERCEPTS` | Lieux `@perceived`, `@search`, `@home`, `@patrol` pour les arbres et Instinct |
+| `sight` | `crates/senses/src/sight.rs` | `look`, `Look` | Portée, angle, trois rayons |
+| `hearing` | `crates/senses/src/hearing.rs` | `hear`, `Heard`, `level_at`, `audible_range`, `WALL_LOSS_DB`, `MAX_AUDIBLE_RANGE` | Décibels, murs, détour par le navmesh |
+| `noise` | `crates/senses/src/noise.rs` | `STEP_DB` | Pas (animés ou déduits), chocs, émetteurs sonores |
+| `system` | `crates/senses/src/system.rs` | `install`, `senses_step`, `register_senses_components`, `Body`, `SensesStats`, `senses_threshold` | Humeur, recherche, abandon ; ordre par `EntityId` |
+
+Tests : `crates/senses/tests/senses.rs`, **validation** `crates/gameplay/tests/guard.rs` et, par IA, `crates/mcp/tests/senses_tools.rs` ; `crates/brain/tests/senses.rs` (Instinct). Cerveau intégré `sentinelle` : `crates/gameplay/src/npc/sentinel.json`.
+
 ### nav (`se_nav`) — phases 28 et 137
 | `ground` | `crates/nav/src/ground.rs` | trait `Ground` (hauteur, pente, zones interdites), `FlatGround`, `HeightGrid` (`from_fn`) | Le sol vu par la navigation ; `se_terrain::Terrain` et `se_terrain::ReliefView` (phase 83, sol à l'altitude de l'agent) l'implémentent (eau et trous bloqués ; ressource `NavGroundSource`) |
 | `shape` | `crates/nav/src/shape.rs` | `ObstacleShape` (`box` / `circle`), `Footprint` (`rect`, `contains`, `aabb`) | Empreintes au sol |

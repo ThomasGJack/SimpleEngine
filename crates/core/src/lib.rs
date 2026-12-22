@@ -29,7 +29,8 @@ pub use asset_ids::{
     register_asset_root, scan_assets,
 };
 pub use engine::{
-    DEFAULT_TICK_RATE, Engine, FixedStep, PressedKeys, SystemStatus, Tick, advance_environment,
+    DEFAULT_TICK_RATE, Engine, FixedStep, KnownComponents, PressedKeys, SystemStatus, Tick,
+    advance_environment,
 };
 pub use error::CoreError;
 pub use faults::{SystemFault, SystemFaults, non_send_scope};
