@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use glam::Vec2;
 use se_input::{
-    Binding, InputMap, Motion, TOUCH_FILE, TouchControls, TouchLayout, TouchOutput, TouchSettings,
-    TouchShape,
+    Binding, InputMap, Motion, TOUCH_FILE, TouchControl, TouchControls, TouchLayout, TouchOutput,
+    TouchSettings, TouchShape,
 };
 use se_render::{Camera2d, Sprite};
 use se_ui::taffy::{
@@ -39,6 +39,8 @@ pub struct TouchInput {
     chosen: Option<TouchSettings>,
     /// L'écran a déjà été touché.
     used: bool,
+    /// Voir [`TouchInput::is_filtered`].
+    filtered: bool,
     pointer: Option<u64>,
     aspect: f32,
 }
@@ -58,6 +60,27 @@ impl TouchInput {
         self.controls = layout.map(TouchControls::new);
         self.apply_choice();
         result
+    }
+
+    /// Prend cette disposition, avec les réglages choisis par le joueur.
+    pub fn use_layout(&mut self, layout: TouchLayout) {
+        self.controls = Some(TouchControls::new(layout));
+        self.filtered = false;
+        self.apply_choice();
+    }
+
+    /// Les commandes utiles ont été choisies depuis la dernière disposition.
+    #[must_use]
+    pub fn is_filtered(&self) -> bool {
+        self.filtered
+    }
+
+    /// Ne montre que les commandes que `keep` garde.
+    pub fn show_where(&mut self, keep: impl Fn(&TouchControl) -> bool) {
+        if let Some(controls) = &mut self.controls {
+            controls.show_where(keep);
+            self.filtered = true;
+        }
     }
 
     fn apply_choice(&mut self) {
@@ -156,7 +179,11 @@ impl TouchInput {
                 (self.pointer == Some(id)).then_some(Pointer::Move(at))
             }
             TouchPhase::Ended | TouchPhase::Cancelled => {
-                if controls.is_some_and(|c| c.end(id, self.aspect)) || self.pointer != Some(id) {
+                let held = controls.is_some_and(|c| match phase {
+                    TouchPhase::Cancelled => c.cancel(id),
+                    _ => c.end(id, self.aspect),
+                });
+                if held || self.pointer != Some(id) {
                     return None;
                 }
                 self.pointer = None;

@@ -47,6 +47,7 @@ struct ActiveVoice {
     id: VoiceId,
     sound: String,
     bus: Bus,
+    looping: bool,
     distance: f32,
 }
 
@@ -81,6 +82,8 @@ pub struct SpatialAudio {
     voices: BTreeMap<Entity, ActiveVoice>,
     /// Sons non bouclés déjà joués (rejoués si `playing` repasse à vrai ou si le son change).
     played_once: BTreeMap<Entity, String>,
+    /// Sons illisibles : pas de nouvel essai avant que la source change ou soit coupée.
+    refused: BTreeMap<Entity, String>,
     /// Révision de la console déjà appliquée (une console refusée n'est pas réessayée).
     mixer_revision: Option<u64>,
     monitor_age: f32,
@@ -260,6 +263,7 @@ impl SpatialAudio {
             };
             if !emitter.playing {
                 self.played_once.remove(&e.id());
+                self.refused.remove(&e.id());
                 continue;
             }
             match engine.bus(&emitter.bus) {
@@ -288,15 +292,14 @@ impl SpatialAudio {
         self.detours.retain(|e, _| wanted.contains_key(e));
         self.motions.retain(|e, _| wanted.contains_key(e));
 
-        // Voix devenues inutiles : entité supprimée, source coupée, son ou bus changé.
+        // Voix devenues inutiles : entité supprimée, source coupée, son, bus ou boucle changé.
         let stale: Vec<Entity> = self
             .voices
             .iter()
             .filter(|(entity, v)| {
-                wanted
-                    .get(*entity)
-                    .is_none_or(|(em, bus, _)| em.sound != v.sound || *bus != v.bus)
-                    || engine.voice_finished(v.id)
+                wanted.get(*entity).is_none_or(|(em, bus, _)| {
+                    em.sound != v.sound || *bus != v.bus || em.looping != v.looping
+                }) || engine.voice_finished(v.id)
             })
             .map(|(e, _)| *e)
             .collect();
@@ -306,6 +309,8 @@ impl SpatialAudio {
             }
         }
         self.played_once.retain(|e, _| wanted.contains_key(e));
+        self.refused
+            .retain(|e, sound| wanted.get(e).is_some_and(|(em, _, _)| em.sound == *sound));
 
         for (entity, (emitter, bus, hearing)) in wanted {
             if let Some(v) = self.voices.get_mut(&entity) {
@@ -315,6 +320,9 @@ impl SpatialAudio {
                 v.distance = hearing.distance;
                 engine.move_voice(v.id, &hearing, dt, jump);
                 engine.set_voice_pitch(v.id, emitter.pitch);
+                continue;
+            }
+            if self.refused.contains_key(&entity) {
                 continue;
             }
             if !emitter.looping
@@ -339,6 +347,7 @@ impl SpatialAudio {
                             id,
                             sound: emitter.sound.clone(),
                             bus,
+                            looping: emitter.looping,
                             distance: hearing.distance,
                         },
                     );
@@ -348,8 +357,7 @@ impl SpatialAudio {
                 }
                 Err(err) => {
                     warnings.push(format!("AudioEmitter {entity:?} : {err}"));
-                    // Ne pas réessayer à chaque image un son illisible.
-                    self.played_once.insert(entity, emitter.sound.clone());
+                    self.refused.insert(entity, emitter.sound.clone());
                 }
             }
         }
@@ -567,6 +575,7 @@ impl SpatialAudio {
         }
         self.contacts.stop_all(engine);
         self.played_once.clear();
+        self.refused.clear();
         self.detours.clear();
         self.motions.clear();
     }

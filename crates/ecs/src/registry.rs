@@ -178,6 +178,17 @@ fn insert_component<T: Component + DeserializeOwned>(
 /// citation est retirée.
 pub type EntityLinks = fn(&mut Value, &mut dyn FnMut(u64) -> Option<u64>);
 
+/// Les deux bouts d'un câble citent leurs appareils.
+fn cable_links(value: &mut Value, map: &mut dyn FnMut(u64) -> Option<u64>) {
+    for end in ["from", "to"] {
+        if let Some(id) = value.get_mut(end).and_then(|p| p.get_mut("id"))
+            && let Some(new) = id.as_u64().map(|old| map(old).unwrap_or(0))
+        {
+            *id = Value::from(new);
+        }
+    }
+}
+
 /// Registre des composants que le moteur sait lire et écrire en JSON.
 ///
 /// Seuls les composants enregistrés sont sauvegardés dans les scènes ; les autres
@@ -242,8 +253,28 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::WindSource>("WindSource");
         let _ = registry.register::<crate::WindCloth>("WindCloth");
         let _ = registry.register::<crate::WindBlocker>("WindBlocker");
+        // Phase 156 : gaz et pression.
+        let _ = registry.register::<crate::GasVolume>("GasVolume");
+        let _ = registry.register::<crate::GasBlast>("GasBlast");
+        let _ = registry.register::<crate::GasLink>("GasLink");
+        let _ = registry.register::<crate::GasPiston>("GasPiston");
         let _ = registry.register::<crate::LiquidTank>("LiquidTank");
         let _ = registry.register::<crate::WetFilm>("WetFilm");
+        // Phase 154 : chaleur et feu.
+        let _ = registry.register::<crate::Heat>("Heat");
+        let _ = registry.register::<crate::HeatState>("HeatState");
+        let _ = registry.register::<crate::HeatSource>("HeatSource");
+        let _ = registry.register::<crate::RoomAir>("RoomAir");
+        let _ = registry.register::<crate::Spray>("Spray");
+        // Phase 155 : électricité.
+        let _ = registry.register::<crate::Electric>("Electric");
+        let _ = registry.register::<crate::ElectricState>("ElectricState");
+        let _ = registry.register::<crate::Cable>("Cable");
+        registry.link_entities("Cable", cable_links);
+        let _ = registry.register::<crate::Magnet>("Magnet");
+        let _ = registry.register::<crate::Power>("Power");
+        let _ = registry.register::<crate::Shock>("Shock");
+        let _ = registry.register::<crate::Bolt>("Bolt");
         let _ = registry.register::<crate::GrassField>("GrassField");
         let _ = registry.register::<crate::Material3d>("Material3d");
         let _ = registry.register::<crate::RealMaterial>("RealMaterial");

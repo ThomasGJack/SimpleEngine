@@ -381,9 +381,13 @@ impl PlayerScreens {
                 };
                 let slot = slot.to_owned();
                 self.conflicts.retain(|c| c.slot != slot);
-                self.online(world, "C'est noté.", move |s, api| {
-                    api.map_or(Ok(None), |api| s.resolve(api, &slot, keep))
-                        .map(|_| None)
+                // Une version arrivée entre-temps redemande le choix : la liste le dira.
+                self.run(world, move |store, api| {
+                    let Some(api) = api else {
+                        return Ok(None);
+                    };
+                    store.resolve(api, &slot, keep)?;
+                    store.sync(api).map(Some)
                 })?;
             }
             _ => anyhow::bail!("action « creator.{action} » inconnue"),
@@ -460,10 +464,17 @@ impl PlayerScreens {
                     _ => None,
                 })
                 .collect();
+            let failed = synced.iter().flatten().find_map(|(slot, s)| match s {
+                SlotSync::Failed { reason } => Some((slot, reason)),
+                _ => None,
+            });
             Ok(Done {
-                status: match conflicts.len() {
-                    0 => "Parties à jour en ligne.".to_owned(),
-                    n => format!("{n} partie(s) à choisir ci-dessous."),
+                status: match (conflicts.len(), failed) {
+                    (0, None) => "Parties à jour en ligne.".to_owned(),
+                    (0, Some((slot, reason))) => {
+                        format!("Partie « {slot} » non envoyée : {reason}")
+                    }
+                    (n, _) => format!("{n} partie(s) à choisir ci-dessous."),
                 },
                 conflicts: Some(conflicts),
                 code: None,
@@ -653,9 +664,9 @@ fn with_flow(world: &mut World, f: impl FnOnce(&mut UiFlow) -> Result<()>) -> Re
 
 /// Premier emplacement libre : `partie-1`, `partie-2`…
 fn free_slot(store: &se_creator::SaveStore) -> String {
-    let taken = store.list();
-    let mut n = taken.len() + 1;
-    while taken.iter().any(|(slot, _)| *slot == format!("partie-{n}")) {
+    let mut n = store.list().len() + 1;
+    // Une partie illisible ici (version plus récente du jeu) n'est pas dans la liste.
+    while store.is_taken(&format!("partie-{n}")) {
         n += 1;
     }
     format!("partie-{n}")

@@ -1311,6 +1311,9 @@ where
     };
     let mut light_found = false;
     let effects = crate::smoke_fire::EffectClock::new(world);
+    scene
+        .volumes
+        .extend(crate::smoke_fire::heat_volumes(world, effects.wind, time));
     // Chemin rapide (phase 65) : les `Model3d` sont lus par une requête typée, sans chercher
     // une vingtaine de composants rares sur chaque entité (≈ 450 ns par entité : 23 ms par
     // image pour une ville de 50 000 pièces). Même ordre qu'avant : celui de la scène.
@@ -1341,6 +1344,7 @@ where
             Option<&se_core::PreviousTransform3d>,
             Option<&se_ecs::Material3d>,
             Option<&Animator>,
+            Option<(&se_ecs::Heat, Option<&se_physics::Collider3d>)>,
         )>();
         let count = q.iter(world).len();
         order.reserve(count);
@@ -1348,7 +1352,9 @@ where
         // Cache local chemin → modèle au hachage rapide (FNV).
         let mut ids: HashMap<&str, ModelId, std::hash::BuildHasherDefault<Fnv>> =
             HashMap::default();
-        for (entity, scene_order, model, current, previous, material, animator) in q.iter(world) {
+        for (entity, scene_order, model, current, previous, material, animator, heat) in
+            q.iter(world)
+        {
             if models.hidden == Some(entity) {
                 continue;
             }
@@ -1373,10 +1379,12 @@ where
                     id
                 }
             };
-            let extra = if material.is_some() || animator.is_some() {
+            let heat = heat.and_then(|(heat, collider)| {
+                crate::effects3d::heat_look(&transform, collider, heat)
+            });
+            let extra = if material.is_some() || animator.is_some() || heat.is_some() {
                 extras.push(ModelExtras {
-                    material: material
-                        .map(|m| (crate::effects3d::material_override(m), m.shader.clone())),
+                    material: crate::effects3d::hot_material(material, heat),
                     animator: animator.map(|a| (a.clip.clone(), a.time, a.speed, a.looping)),
                 });
                 (extras.len() - 1) as u32
@@ -1485,6 +1493,27 @@ where
             ..ModelInstance::new(id, extra.transform)
         });
         scene.entities.push(Entity::PLACEHOLDER);
+    }
+    // Phase 155 : une lampe éclaire selon sa tension.
+    for (entity, part) in crate::electric_view::lamps(world) {
+        if let Some(place) = models.kept.place(entity, &scene.entities)
+            && let Some(instance) = scene.instances.get_mut(place)
+            && let Some(look) = world.get::<se_ecs::Material3d>(entity)
+        {
+            let mut look = crate::effects3d::material_override(look);
+            look.emissive = (Vec3::from(look.emissive) * part).to_array();
+            instance.material = Some(look);
+        }
+    }
+    if crate::electric_view::any(world) {
+        let cube = models.get_or_load("@cube", load)?;
+        let eye = scene.camera.map_or(Vec3::ZERO, |c| c.position);
+        let (wires, lights) = crate::electric_view::wires_and_bolts(world, eye, cube);
+        scene
+            .entities
+            .extend(std::iter::repeat_n(Entity::PLACEHOLDER, wires.len()));
+        scene.instances.extend(wires);
+        scene.point_lights.extend(lights);
     }
     // Composants rares (personnages, caméra, lumières, effets…), dans l'ordre de la scène.
     let rare = rare_entities(world, registry);
@@ -1624,7 +1653,12 @@ where
             });
         }
         if let Some(light) = entity_ref.get::<se_ecs::PointLight>() {
-            let lamp = crate::lamp_view::lamp(light, &transform);
+            let mut lamp = crate::lamp_view::lamp(light, &transform);
+            // Phase 155 : une lampe branchée éclaire selon sa tension.
+            if let Some(part) = crate::electric_view::lamp_light(entity_ref.get(), entity_ref.get())
+            {
+                lamp.color *= part;
+            }
             if !light.ies.is_empty() && !lamp.shape.is_area() {
                 scene
                     .profile_requests

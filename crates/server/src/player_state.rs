@@ -44,6 +44,9 @@ pub struct AvatarState {
     /// Tick de changement du relevé précédent.
     last: Tick,
     seen: HashMap<Entity, Seen>,
+    /// Composants sauvegardés que le jeu n'a pas su relire (forme changée par une mise à
+    /// jour) : rendus tels quels à la sauvegarde, au lieu d'être effacés.
+    unread: HashMap<Entity, Map<String, Value>>,
 }
 
 impl AvatarState {
@@ -57,9 +60,26 @@ impl AvatarState {
             watches: Vec::new(),
             last: Tick::new(0),
             seen: HashMap::new(),
+            unread: HashMap::new(),
         };
         this.reload();
         this
+    }
+
+    /// État à sauvegarder : ce que l'avatar porte, et ce qui n'a pas pu être relu.
+    fn whole_state(&self, world: &World, avatar: Entity) -> Value {
+        let mut state = state_of(&self.registry, &self.save, world, avatar);
+        if let Some(unread) = self.unread.get(&avatar) {
+            if state.is_null() {
+                state = Value::Object(Map::new());
+            }
+            if let Some(state) = state.as_object_mut() {
+                for (name, value) in unread {
+                    state.entry(name).or_insert_with(|| value.clone());
+                }
+            }
+        }
+        state
     }
 
     /// Reprend la liste si l'outil MCP l'a changée.
@@ -158,7 +178,7 @@ impl PlayerStateKeeper for AvatarState {
                 at: Instant::now(),
             },
         );
-        Some(state_of(&self.registry, &self.save, world, avatar))
+        Some(self.whole_state(world, avatar))
     }
 
     fn scanned(&mut self, world: &mut World) {
@@ -169,7 +189,9 @@ impl PlayerStateKeeper for AvatarState {
 
     fn capture(&mut self, world: &World, avatar: Entity) -> Value {
         self.seen.remove(&avatar);
-        state_of(&self.registry, &self.save, world, avatar)
+        let state = self.whole_state(world, avatar);
+        self.unread.remove(&avatar);
+        state
     }
 
     fn restore(&mut self, world: &mut World, avatar: Entity, state: &Value) {
@@ -181,7 +203,11 @@ impl PlayerStateKeeper for AvatarState {
         };
         for (name, value) in components {
             if let Err(e) = self.registry.insert(&mut entity, name, value.clone()) {
-                eprintln!("sauvegarde du joueur : {name} non repris : {e}");
+                eprintln!("sauvegarde du joueur : {name} illisible, gardé tel quel en base : {e}");
+                self.unread
+                    .entry(avatar)
+                    .or_default()
+                    .insert(name.clone(), value.clone());
             }
         }
     }
@@ -308,6 +334,17 @@ mod tests {
         assert_eq!(scan(&mut world).unwrap()["Clock"], 5);
         world.entity_mut(avatar).remove::<Bag>();
         assert_eq!(scan(&mut world), Some(json!({ "Clock": 5 })));
+
+        // Une forme que ce jeu ne sait plus lire n'est pas perdue, tant que rien ne la remplace.
+        let old = json!({ "Bag": { "slots": [7] }, "Clock": 9 });
+        state.restore(&mut world, avatar, &old);
+        assert_eq!(state.capture(&world, avatar), old);
+        state.restore(&mut world, avatar, &old);
+        world.entity_mut(avatar).insert(Bag(3));
+        assert_eq!(
+            state.capture(&world, avatar),
+            json!({ "Bag": 3, "Clock": 9 })
+        );
 
         let unknown = PlayerSave {
             keep: vec!["Sac".to_owned()],

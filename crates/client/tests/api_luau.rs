@@ -612,11 +612,28 @@ fn every_event_example_runs() {
                         queue: hero,
                         entity: other,
                     }),
+                    "on_burst" => Some(Signal::Burst {
+                        entity: hero,
+                        kind: "explosion".into(),
+                        position: [0.0, 1.0, 0.0],
+                        energy: 1e6,
+                    }),
                     "on_anim_event" => Some(Signal::Anim {
                         entity: hero,
                         name: "pas".into(),
                         clip: "marche".into(),
                         data: json!({ "pied": "gauche" }),
+                    }),
+                    "on_fire" => Some(Signal::Fire {
+                        entity: hero,
+                        burning: true,
+                        position: [0.0; 3],
+                        power: 1000.0,
+                    }),
+                    "on_power" => Some(Signal::Power {
+                        entity: hero,
+                        on: false,
+                        fault: Some(se_ecs::Fault::Burnt),
                     }),
                     "on_see" => Some(sense(SenseEvent::See, "")),
                     "on_lose" => Some(sense(SenseEvent::Lose, "")),

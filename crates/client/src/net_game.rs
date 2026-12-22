@@ -56,6 +56,7 @@
 use std::collections::HashSet;
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -69,33 +70,39 @@ use se_render::ScreenshotRequest;
 use se_render::{Camera2d, FrameStatus, Sprite, TextureFilter, WindowRenderer};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
-use winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
+use winit::event::{ElementState, KeyEvent, MouseButton, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
 use winit::window::{Window, WindowId};
 
 use se_resources::{ClientResources, ResourceBundle};
 use se_script::{ScriptHost, register_script_component};
 
 use crate::admin_panel::AdminPanel;
+use crate::app::{BACKGROUND_NAP, back_as_escape};
 use crate::capture::Capturer;
 use crate::chat_overlay::ChatOverlay;
 use crate::city_view::CityView;
 use crate::frame_blend::{Picture, Shown, View2dState};
-use crate::game_io::GameIo;
+use crate::game_io::{GameIo, USER_TOUCH_FILE};
 use crate::game_ui::GameUi;
 use crate::gpu_recovery::{GpuRecovery, GpuState};
 use crate::hud::Hud;
 use crate::net_graph::NetGraph;
+use crate::net_input::{NetTouch, move_input};
+use crate::net_pad::NetPad;
 use crate::player_data::{self, PlayerScreens};
 use crate::race_net::RaceView;
 use crate::render_thread::{DisplayClock, run_beside};
 use crate::text_entry::{Entry, ImeWindow};
+use crate::touch_view::{Pointer, TouchInput, TouchOverlay};
 use crate::update_screen::UpdateScreen;
 use crate::view::{SceneTextures, collect_sprites};
 use crate::view3d::{self, SceneModels};
 use crate::vr::VrDisplay;
 use crate::vr::net::NetVr;
+use crate::warmup::{Warmup, WarmupState};
 
 const NET_OPTIONS: &str = "--connect, --name, --project, --latency-ms, --jitter-ms, --loss, --interp-ms, --net-graph, \
                            --bot, --protocol-version, --token, --connect-token, --seconds, \
@@ -286,6 +293,22 @@ pub fn online_args(
     }
     Ok(args)
 }
+
+/// Options de la partie en ligne d'un jeu qui la joue dans sa propre fenêtre (téléphone) : le
+/// serveur de son `[multiplayer]`, et un cache dans le dossier du jeu.
+///
+/// # Errors
+/// Jeu sans section `[multiplayer]`, ou adresse introuvable.
+pub fn phone_options(game: &crate::game::GameSource) -> Result<NetOptions> {
+    let mut options = NetOptions::parse(online_args(Some(game), None)?)?;
+    let user = se_platform::paths::user_data_dir(&game.project.executable_name());
+    options.resource_cache = Some(user.join("resource_cache"));
+    options.project = Some(game.project.clone());
+    Ok(options)
+}
+
+/// Temps entre deux relevés d'images par seconde dans la console.
+const FPS_EVERY: Duration = Duration::from_secs(5);
 
 /// Nom d'un joueur qui n'en a pas choisi.
 fn visitor_name() -> String {
@@ -957,7 +980,7 @@ impl NetSession {
         };
         if !voice.is_empty() {
             // Carte son saturée : le bloc de voix est perdu, le suivant repart.
-            let _ = audio.play_pcm(se_audio::Bus::Voice, &voice, se_voice::SAMPLE_RATE);
+            let _ = audio.stream_pcm(se_audio::Bus::Voice, &voice, se_voice::SAMPLE_RATE);
         }
         if spatial {
             let step = dt.as_secs_f32().min(0.25);
@@ -1058,6 +1081,27 @@ impl NetSession {
                 entity.insert((transform, camera));
             }
             None => self.camera3d = Some(world.spawn((transform, camera)).id()),
+        }
+    }
+
+    /// Effet immédiat d'une touche qui s'enfonce (les touches tenues vont dans l'entrée de
+    /// déplacement, voir [`crate::net_input::move_input`]).
+    pub fn key_pressed(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::KeyQ => self.city.turn(1),
+            KeyCode::KeyE if self.city.decor().is_some() => self.city.turn(-1),
+            // Au volant, E est le palonnier ; à pied, il agit sur ce qui est à portée : porte,
+            // objet à ramasser ou à prendre, objet porté à lâcher. L'effet se voit tout de
+            // suite, le serveur décide.
+            KeyCode::KeyE if self.vehicles.vehicle().is_none() => {
+                self.actions.interact(&mut self.net, &mut self.engine.world);
+            }
+            KeyCode::KeyH => self.city.toggle_help(),
+            KeyCode::KeyM => crate::city_view::toggle_map(&mut self.engine.world),
+            KeyCode::Digit1 => self.city.buy(&mut self.net, 0),
+            KeyCode::Digit2 => self.city.buy(&mut self.net, 1),
+            KeyCode::Digit3 => self.city.buy(&mut self.net, 2),
+            _ => {}
         }
     }
 
@@ -1332,6 +1376,13 @@ struct NetApp {
     reader: Option<crate::reader::ScreenReader>,
     /// Les écrans n'ont pas pu être chargés : dit une fois.
     ui_failed: Option<()>,
+    /// Phase 132 : doigts et commandes à l'écran.
+    touch: NetTouch,
+    /// Manette, hors des jeux de voiture.
+    pad: NetPad,
+    touch_overlay: TouchOverlay,
+    /// Dossier des choix du joueur (touches, réglages tactiles).
+    user_dir: Option<PathBuf>,
     race_held: (bool, bool),
     cursor: Option<Vec2>,
     cursor_moved: bool,
@@ -1354,6 +1405,15 @@ struct NetApp {
     frame_times: Vec<f32>,
     last_image: Option<Instant>,
     error: Option<anyhow::Error>,
+    /// Phase 147 : première image 3D préparée sans bloquer la fenêtre, jeu caché par une autre
+    /// application, et application détruite par le système.
+    warmup: Option<Warmup>,
+    background: bool,
+    closed: Option<Rc<dyn Fn() -> bool>>,
+    /// Images montrées depuis le dernier relevé de la console.
+    fps: (Instant, u32),
+    /// La partie suit le jeu en solo, dans la même fenêtre.
+    follows_solo: bool,
 }
 
 /// Bilan de fluidité d'une partie `--seconds N` : moyenne et 1 % d'images les plus lentes,
@@ -1381,46 +1441,83 @@ fn display_position(epoch: Instant, at: Instant, lag: Duration) -> f64 {
 }
 
 impl NetApp {
-    fn keys(&self) -> MoveInput {
-        let held = |codes: &[KeyCode]| codes.iter().any(|c| self.pressed.contains(c));
-        let x = i8::from(held(&[KeyCode::KeyD, KeyCode::ArrowRight]))
-            - i8::from(held(&[KeyCode::KeyA, KeyCode::ArrowLeft]));
-        let y = i8::from(held(&[KeyCode::KeyW, KeyCode::ArrowUp]))
-            - i8::from(held(&[KeyCode::KeyS, KeyCode::ArrowDown]));
-        // Phase 30 : F monte / descend, Espace saute ou frein à main, Maj galope ou met
-        // les gaz (avion), Ctrl va au pas ou réduit les gaz, Q / E palonnier.
-        let mut buttons = 0;
-        for (codes, bit) in [
-            (&[KeyCode::KeyF][..], se_vehicle::controls::BUTTON_USE),
-            (&[KeyCode::Space][..], se_vehicle::controls::BUTTON_JUMP),
-            (
-                &[KeyCode::ShiftLeft, KeyCode::ShiftRight][..],
-                se_vehicle::controls::BUTTON_SPRINT,
-            ),
-            (
-                &[KeyCode::ControlLeft, KeyCode::ControlRight][..],
-                se_vehicle::controls::BUTTON_SLOW,
-            ),
-            (&[KeyCode::KeyQ][..], se_vehicle::controls::BUTTON_YAW_LEFT),
-            (&[KeyCode::KeyE][..], se_vehicle::controls::BUTTON_YAW_RIGHT),
-            // Phase 169 : volets, train ou parachute ; moteur.
-            (&[KeyCode::KeyC][..], se_vehicle::controls::BUTTON_CONFIG),
-            (&[KeyCode::KeyX][..], se_vehicle::controls::BUTTON_ENGINE),
-        ] {
-            if held(codes) {
-                buttons |= bit;
-            }
+    /// Doigts qui comptent en ce moment : ceux du jeu de voiture, ou ceux de la partie.
+    fn touch(&mut self) -> &mut TouchInput {
+        match &mut self.race_io {
+            Some(io) if self.session.race.active() => &mut io.touch,
+            _ => &mut self.touch.input,
         }
-        MoveInput::new(x, y).with_buttons(buttons)
+    }
+
+    /// Phase 132 : un doigt tient une commande de l'écran, sinon il sert de souris.
+    fn on_touch(&mut self, touch: &winit::event::Touch) {
+        let Some(size) = self.renderer.as_ref().map(WindowRenderer::size) else {
+            return;
+        };
+        let at = Vec2::new(touch.location.x as f32, touch.location.y as f32);
+        let menu_open = self.screen_open() || self.map_open() || self.race_menu();
+        match self
+            .touch()
+            .handle(touch.id, touch.phase, at, size, menu_open)
+        {
+            Some(Pointer::Down(at)) => {
+                self.move_cursor(at);
+                self.left_button(true);
+            }
+            Some(Pointer::Move(at)) => self.move_cursor(at),
+            Some(Pointer::Up(at)) => {
+                self.move_cursor(at);
+                self.left_button(false);
+            }
+            None => {}
+        }
+    }
+
+    /// Une touche du jeu s'enfonce au clavier.
+    fn press(&mut self, code: KeyCode) {
+        if !self.pressed.insert(code) {
+            return;
+        }
+        match code {
+            KeyCode::F8 => self.net_graph.toggle(),
+            _ => self.session.key_pressed(code),
+        }
+    }
+
+    fn move_cursor(&mut self, at: Vec2) {
+        self.cursor = Some(at);
+        self.cursor_moved = true;
+    }
+
+    fn left_button(&mut self, pressed: bool) {
+        self.trigger = pressed;
+        self.click |= pressed;
+    }
+
+    /// Commandes tactiles à dessiner, sauf sous un menu.
+    fn touch_sprites(&mut self, camera: &Camera2d, size: (u32, u32)) -> Result<Vec<Sprite>> {
+        if self.screen_open() || self.map_open() || self.race_menu() {
+            return Ok(Vec::new());
+        }
+        let touch = self.touch();
+        let shapes = (touch.shapes(size), touch.opacity());
+        let Some(renderer) = &mut self.renderer else {
+            return Ok(Vec::new());
+        };
+        self.touch_overlay.sprites(shapes, renderer, camera, size)
     }
 
     /// Phase 171 : commandes du jeu de voiture (`input.toml` : clavier et manette) ; `keys`
     /// reste utilisé si le jeu n'en a pas.
     fn race_input(&mut self, keys: MoveInput, dt: Duration) -> MoveInput {
         let world = &mut self.session.engine.world;
-        let io = self
-            .race_io
-            .get_or_insert_with(|| GameIo::load(world, &self.session.options.assets));
+        let io = self.race_io.get_or_insert_with(|| {
+            let mut io = GameIo::load(world, &self.session.options.assets);
+            if let Some(dir) = &self.user_dir {
+                io.set_user_dir(world, dir.clone());
+            }
+            io
+        });
         io.before_ticks(world, dt);
         for message in io.messages.drain(..) {
             println!("{message}");
@@ -1590,21 +1687,6 @@ impl NetApp {
         session.follow_player(&events);
     }
 
-    /// Ouvre ou ferme la carte de la ville.
-    fn toggle_map(&mut self) {
-        use crate::city_view::{HUD_SCREEN, MAP_SCREEN};
-        let world = &mut self.session.engine.world;
-        if let Some(mut flow) = world.get_non_send_mut::<se_ui::UiFlow>() {
-            if flow.current() == Some(MAP_SCREEN) {
-                flow.back();
-            } else if flow.current() == Some(HUD_SCREEN)
-                && let Err(e) = flow.open(MAP_SCREEN)
-            {
-                eprintln!("carte : {e}");
-            }
-        }
-    }
-
     /// La carte de la ville est ouverte : Échap la ferme au lieu de quitter.
     fn map_open(&self) -> bool {
         self.session
@@ -1614,24 +1696,14 @@ impl NetApp {
             .is_some_and(|f| f.current() == Some(crate::city_view::MAP_SCREEN))
     }
 
-    /// Agit sur ce qui est à portée : porte, objet à ramasser ou à prendre, objet porté à
-    /// donner ou à lâcher. L'effet se voit tout de suite, le serveur décide.
-    fn use_object(&mut self) {
-        if self.session.vehicles.vehicle().is_none() {
-            let session = &mut self.session;
-            session
-                .actions
-                .interact(&mut session.net, &mut session.engine.world);
-        }
-    }
-
     /// Bouton gauche tenu : tire vers le viseur, si le joueur a une arme (`Weapon`).
     fn shoot(&mut self, size: (u32, u32)) {
-        if !self.trigger || self.session.vehicles.vehicle().is_some() {
+        if self.session.vehicles.vehicle().is_some() {
             return;
         }
         let size = Vec2::new(size.0 as f32, size.1 as f32);
-        if let Some(cursor) = self.cursor {
+        let mouse = self.cursor.filter(|_| self.trigger);
+        if let Some(cursor) = mouse.or_else(|| self.pad.fires_at(size)) {
             self.session.shoot_at(cursor, size, &self.camera);
         }
     }
@@ -1706,6 +1778,10 @@ impl NetApp {
                 self.textures.gpu_lost();
                 self.models.gpu_lost();
                 self.hud.gpu_lost();
+                self.touch_overlay.gpu_lost();
+                if let Some(warmup) = &mut self.warmup {
+                    warmup.gpu_lost();
+                }
                 self.admin_panel.gpu_lost();
                 self.net_graph.gpu_lost();
                 self.update_screen.gpu_lost();
@@ -1723,11 +1799,91 @@ impl NetApp {
                 return Ok(());
             }
         }
+        if self.warming_up(dt)? {
+            if self.session.finished() {
+                event_loop.exit();
+            }
+            return Ok(());
+        }
         let drawn = self.draw_window(event_loop, now, dt);
         if drawn.is_err() && GpuRecovery::explains_failure(self.renderer.as_ref()) {
             return Ok(());
         }
         drawn
+    }
+
+    /// Phase 147 : prépare la première image 3D sur un autre fil. `true` tant qu'elle n'est pas
+    /// prête : la fenêtre répond et la connexion vit.
+    fn warming_up(&mut self, dt: Duration) -> Result<bool> {
+        let (Some(warmup), Some(renderer)) = (&mut self.warmup, &mut self.renderer) else {
+            return Ok(false);
+        };
+        let world = &mut self.session.engine.world;
+        if !view3d::has_3d(world) {
+            return Ok(false);
+        }
+        match warmup.advance(renderer)? {
+            WarmupState::Ready => return Ok(false),
+            WarmupState::NeedsFrame => {
+                let registry = &self.session.engine.registry;
+                let frame =
+                    view3d::extract_window(renderer, world, registry, 1.0, &mut self.models, 0.0)?;
+                warmup.first_frame(renderer, frame)?;
+            }
+            WarmupState::Busy => {}
+        }
+        warmup.draw_waiting(renderer, dt.as_secs_f32())?;
+        std::thread::sleep(Duration::from_millis(15));
+        Ok(true)
+    }
+
+    /// Relâche tout ce que le joueur tenait.
+    fn release_all(&mut self) {
+        self.pressed.clear();
+        self.touch.input.release_all();
+        self.pad.release_all();
+        self.trigger = false;
+        if let Some(io) = &mut self.race_io {
+            io.release_all(&mut self.session.engine.world);
+        }
+        if let Some(ui) = &mut self.game_ui {
+            ui.release_all();
+        }
+    }
+
+    /// Phase 147 : une autre application passe devant, le système reprend la fenêtre. Le serveur
+    /// garde la place du joueur ; au retour, la connexion reprend d'elle-même.
+    fn go_to_background(&mut self) {
+        self.background = true;
+        self.shown = None;
+        self.release_all();
+        self.suspend_audio(true);
+        if let Some(renderer) = &mut self.renderer {
+            renderer.suspend();
+        }
+        println!("jeu en arrière-plan");
+    }
+
+    fn suspend_audio(&mut self, suspended: bool) {
+        if let Some(audio) = &mut self.audio {
+            audio.set_suspended(suspended);
+        }
+        if let Some(io) = &mut self.race_io {
+            io.set_suspended(suspended);
+        }
+    }
+
+    fn come_back(&mut self) -> Result<()> {
+        self.background = false;
+        if let Some(renderer) = &mut self.renderer {
+            renderer.resume()?;
+        }
+        self.suspend_audio(false);
+        self.last_frame = Instant::now();
+        self.last_drawn = self.last_frame;
+        self.clock = DisplayClock::default();
+        println!("jeu de retour à l'écran");
+        Ok(())
     }
 
     /// Phase 122 : logique d'une image (réseau, prédiction, scripts). Quand elle est longue, le
@@ -1810,10 +1966,20 @@ impl NetApp {
     fn logic(&mut self, size: (u32, u32), dt: Duration) -> bool {
         let racing = self.session.race.active();
         let screen = !racing && self.screen_open();
+        let pad_plays = !racing && !screen && !self.session.chat.typing();
+        self.pad
+            .play(&mut self.session, pad_plays, dt.as_secs_f32());
         let keys = if self.session.chat.typing() || screen {
             MoveInput::default()
         } else {
-            self.keys()
+            if racing {
+                // Les doigts tiennent les commandes du jeu de voiture.
+                self.touch.input.release_all();
+            }
+            self.touch
+                .play(&mut self.session, &mut self.pressed, dt.as_secs_f32());
+            let held: HashSet<KeyCode> = self.pressed.union(self.pad.held()).copied().collect();
+            move_input(&held)
         };
         let keys = if racing && !self.session.chat.typing() {
             self.race_input(keys, dt)
@@ -1856,6 +2022,15 @@ impl NetApp {
         now: Instant,
         dt: Duration,
     ) -> Result<()> {
+        let Some(size) = self.renderer.as_ref().map(WindowRenderer::size) else {
+            return Ok(());
+        };
+        let camera = if view3d::has_3d(&mut self.session.engine.world) {
+            Camera2d::new(Vec2::ZERO, VIEW_HEIGHT)
+        } else {
+            self.camera
+        };
+        let touch = self.touch_sprites(&camera, size)?;
         let Some(renderer) = &mut self.renderer else {
             return Ok(());
         };
@@ -1890,10 +2065,9 @@ impl NetApp {
                 self.xr_avatars
                     .models(&mut self.session.engine.world, None, dt.as_secs_f32());
             // Interface par-dessus la 3D : aide et commerces, chat, admin, mise à jour.
-            let camera = Camera2d::new(Vec2::ZERO, VIEW_HEIGHT);
-            let size = renderer.size();
             let session = &mut self.session;
             let mut sprites = self.hud.sprites(&labels, renderer, &camera, size)?;
+            sprites.extend(touch);
             if let Some(ui) = &mut self.game_ui {
                 sprites.extend(ui.sprites(&session.engine.world, renderer, &camera, size)?);
             }
@@ -1947,10 +2121,10 @@ impl NetApp {
             &mut self.textures,
             &mut load,
         )?;
-        let size = renderer.size();
         renderer.sprites_mut().color_matrix =
             crate::accessibility::color_matrix(&self.session.engine.world);
         let mut sprites = self.hud.sprites(&labels, renderer, &self.camera, size)?;
+        sprites.extend(touch);
         sprites.extend(self.net_graph.sprites(
             self.session.net.monitor(),
             renderer,
@@ -2066,6 +2240,18 @@ impl NetApp {
             }
             self.last_title = Instant::now();
         }
+        let (since, images) = &mut self.fps;
+        *images += 1;
+        let window = since.elapsed();
+        if window >= FPS_EVERY {
+            println!(
+                "{:.1} FPS — tick {} — {}",
+                f64::from(*images) / window.as_secs_f64(),
+                self.session.engine.tick_count(),
+                self.session.status()
+            );
+            self.fps = (Instant::now(), 0);
+        }
         if self.session.finished() {
             event_loop.exit();
         }
@@ -2074,15 +2260,44 @@ impl NetApp {
 
 impl ApplicationHandler for NetApp {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.window.is_none()
-            && let Err(err) = self.init(event_loop)
-        {
+        let result = if self.window.is_none() {
+            self.init(event_loop)
+        } else if self.background {
+            self.come_back()
+        } else {
+            Ok(())
+        };
+        if let Err(err) = result {
             self.error = Some(err);
             event_loop.exit();
         }
     }
 
+    fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
+        self.go_to_background();
+    }
+
+    fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
+        // La fenêtre d'un téléphone est déjà là quand la partie en ligne suit le jeu en solo :
+        // winit n'annonce pas son retour.
+        if cause == StartCause::Init && self.follows_solo {
+            self.resumed(event_loop);
+        }
+    }
+
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        let event = match event {
+            WindowEvent::KeyboardInput {
+                device_id,
+                event,
+                is_synthetic,
+            } => WindowEvent::KeyboardInput {
+                device_id,
+                event: back_as_escape(event),
+                is_synthetic,
+            },
+            other => other,
+        };
         if let (Some(reader), Some(window)) = (&mut self.reader, &self.window) {
             reader.window_event(window, &event);
         }
@@ -2173,25 +2388,8 @@ impl ApplicationHandler for NetApp {
                             || self.map_open()) => {}
                 ElementState::Pressed if code == KeyCode::Escape => event_loop.exit(),
                 ElementState::Pressed => {
-                    if !self.admin_panel.key(code, &mut self.session.net)
-                        && self.pressed.insert(code)
-                    {
-                        let session = &mut self.session;
-                        match code {
-                            KeyCode::KeyQ => session.city.turn(1),
-                            KeyCode::KeyE if session.city.decor().is_some() => {
-                                session.city.turn(-1);
-                            }
-                            // Au volant, E est le palonnier ; à pied, il prend ou donne.
-                            KeyCode::KeyE => self.use_object(),
-                            KeyCode::KeyM => self.toggle_map(),
-                            KeyCode::F8 => self.net_graph.toggle(),
-                            KeyCode::KeyH => session.city.toggle_help(),
-                            KeyCode::Digit1 => session.city.buy(&mut session.net, 0),
-                            KeyCode::Digit2 => session.city.buy(&mut session.net, 1),
-                            KeyCode::Digit3 => session.city.buy(&mut session.net, 2),
-                            _ => {}
-                        }
+                    if !self.admin_panel.key(code, &mut self.session.net) {
+                        self.press(code);
                     }
                 }
                 ElementState::Released => {
@@ -2199,26 +2397,16 @@ impl ApplicationHandler for NetApp {
                 }
             },
             WindowEvent::CursorMoved { position, .. } => {
-                self.cursor = Some(Vec2::new(position.x as f32, position.y as f32));
-                self.cursor_moved = true;
+                self.move_cursor(Vec2::new(position.x as f32, position.y as f32));
             }
             WindowEvent::MouseInput {
                 state,
                 button: MouseButton::Left,
                 ..
-            } => {
-                self.trigger = state == ElementState::Pressed;
-                self.click |= self.trigger;
-            }
+            } => self.left_button(state == ElementState::Pressed),
+            WindowEvent::Touch(touch) => self.on_touch(&touch),
             WindowEvent::Focused(false) => {
-                self.pressed.clear();
-                self.trigger = false;
-                if let Some(io) = &mut self.race_io {
-                    io.release_all(&mut self.session.engine.world);
-                }
-                if let Some(ui) = &mut self.game_ui {
-                    ui.release_all();
-                }
+                self.release_all();
             }
             WindowEvent::RedrawRequested => {
                 if let Err(err) = self.redraw(event_loop) {
@@ -2230,8 +2418,16 @@ impl ApplicationHandler for NetApp {
         }
     }
 
-    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
-        if let Some(window) = &self.window {
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.background && self.closed.as_ref().is_some_and(|closed| closed()) {
+            event_loop.exit();
+        }
+        event_loop.set_control_flow(if self.background {
+            ControlFlow::WaitUntil(Instant::now() + BACKGROUND_NAP)
+        } else {
+            ControlFlow::Poll
+        });
+        if let Some(window) = self.window.as_ref().filter(|_| !self.background) {
             let session = &self.session;
             let caret = session
                 .chat
@@ -2244,12 +2440,46 @@ impl ApplicationHandler for NetApp {
 }
 
 fn run_window(options: NetOptions) -> Result<()> {
+    let session = NetSession::new(options)?;
+    let mut event_loop =
+        EventLoop::new().context("création de la boucle d'événements impossible")?;
+    run_session(session, &mut event_loop, None, false)
+}
+
+/// Joue la partie en ligne `session` dans une fenêtre, jusqu'à ce que le joueur quitte.
+/// `closed` : le système a détruit l'application en arrière-plan (téléphone). `follows_solo` :
+/// la boucle vient de servir au jeu en solo.
+///
+/// # Errors
+/// Fenêtre ou GPU inutilisable, serveur qui refuse le joueur.
+pub fn run_session(
+    session: NetSession,
+    event_loop: &mut EventLoop<()>,
+    closed: Option<Rc<dyn Fn() -> bool>>,
+    follows_solo: bool,
+) -> Result<()> {
+    let options = &session.options;
     let assets = options.assets.clone();
     let screenshot = options.screenshot.clone();
     let admin_token = options.admin_token.clone();
     let net_graph = options.net_graph;
-    let session = NetSession::new(options)?;
-    let event_loop = EventLoop::new().context("création de la boucle d'événements impossible")?;
+    let user_dir = options
+        .project
+        .as_ref()
+        .map(|p| se_platform::paths::user_data_dir(&p.executable_name()));
+    let mut pad = NetPad::new()?;
+    pad.open();
+    let (mut touch, problems) = NetTouch::load(&assets);
+    for problem in problems {
+        println!("commandes tactiles : {problem}");
+    }
+    let chosen = user_dir.as_ref().map(|dir| dir.join(USER_TOUCH_FILE));
+    if let Some(path) = chosen.filter(|p| p.is_file()) {
+        match se_input::TouchSettings::load(&path) {
+            Ok(settings) => touch.input.choose(Some(settings)),
+            Err(e) => println!("réglages tactiles du joueur ignorés : {e}"),
+        }
+    }
     event_loop.set_control_flow(ControlFlow::Poll);
     let now = Instant::now();
     let mut app = NetApp {
@@ -2266,13 +2496,17 @@ fn run_window(options: NetOptions) -> Result<()> {
         admin_panel: AdminPanel::new(assets.clone(), admin_token),
         hud: Hud::new(assets.clone()),
         textures: SceneTextures::new(assets.clone()),
-        models: SceneModels::new(assets),
+        models: SceneModels::new(assets.clone()),
         camera: Camera2d::new(Vec2::ZERO, VIEW_HEIGHT),
         pressed: HashSet::new(),
         race_io: None,
         game_ui: None,
         reader: None,
         ui_failed: None,
+        touch,
+        pad,
+        touch_overlay: TouchOverlay::new(assets),
+        user_dir,
         race_held: (false, false),
         cursor: None,
         cursor_moved: false,
@@ -2290,17 +2524,17 @@ fn run_window(options: NetOptions) -> Result<()> {
         frame_times: Vec::new(),
         last_image: None,
         error: None,
+        warmup: crate::warmup::like_a_phone().then(Warmup::default),
+        background: false,
+        closed,
+        fps: (Instant::now(), 0),
+        follows_solo,
     };
-    let user_dir = app
-        .session
-        .options
-        .project
-        .as_ref()
-        .map(|p| se_platform::paths::user_data_dir(&p.executable_name()));
+    let user_dir = app.user_dir.clone();
     if user_dir.is_some_and(|dir| app.session.open_player(&dir)) {
         app.ask_player();
     }
-    event_loop.run_app(&mut app)?;
+    event_loop.run_app_on_demand(&mut app)?;
     if let Err(e) = player_data::close(&mut app.session.engine.world) {
         println!("données du joueur : {e}");
     }

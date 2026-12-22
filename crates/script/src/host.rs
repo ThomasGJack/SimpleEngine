@@ -1156,6 +1156,22 @@ impl ScriptHost {
                         calls,
                     );
                 }
+                Signal::Burst {
+                    entity,
+                    kind,
+                    position,
+                    energy,
+                } => {
+                    let rest = vec![
+                        EventArg::Text(kind),
+                        EventArg::Json(serde_json::json!(position)),
+                        EventArg::Json(serde_json::json!(energy)),
+                    ];
+                    let mut all = vec![EventArg::Id(entity)];
+                    all.extend(rest.iter().cloned());
+                    self.queue_global_event("on_burst", &all, calls);
+                    self.queue_entity_event(targets, entity, "on_burst", rest, calls);
+                }
                 Signal::Sense {
                     entity,
                     event,
@@ -1193,6 +1209,31 @@ impl ScriptHost {
                     all.extend(rest.iter().cloned());
                     self.queue_global_event("on_anim_event", &all, calls);
                     self.queue_entity_event(targets, entity, "on_anim_event", rest, calls);
+                }
+                Signal::Fire {
+                    entity,
+                    burning,
+                    position,
+                    ..
+                } => {
+                    let rest = vec![
+                        EventArg::Json(burning.into()),
+                        EventArg::Json(serde_json::json!(position)),
+                    ];
+                    let mut all = vec![EventArg::Id(entity)];
+                    all.extend(rest.iter().cloned());
+                    self.queue_global_event("on_fire", &all, calls);
+                    self.queue_entity_event(targets, entity, "on_fire", rest, calls);
+                }
+                Signal::Power { entity, on, fault } => {
+                    let rest = vec![
+                        EventArg::Json(on.into()),
+                        EventArg::Json(fault.map_or(serde_json::Value::Null, |f| f.label().into())),
+                    ];
+                    let mut all = vec![EventArg::Id(entity)];
+                    all.extend(rest.iter().cloned());
+                    self.queue_global_event("on_power", &all, calls);
+                    self.queue_entity_event(targets, entity, "on_power", rest, calls);
                 }
                 Signal::Break {
                     entity,

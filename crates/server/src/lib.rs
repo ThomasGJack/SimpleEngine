@@ -15,6 +15,7 @@ pub mod mcp;
 pub mod metrics;
 pub mod mods;
 pub mod persistence;
+pub mod phone;
 pub mod player_state;
 pub mod resources;
 pub mod script_net;
@@ -203,12 +204,16 @@ impl GameServer {
         // Les liquides (phase 153) poussent les corps juste avant le pas de physique.
         se_physics::register_physics3d_components(&mut engine.registry)?;
         se_liquid::install_liquids(&mut engine);
+        // Gaz, pression et vérins (phase 156).
+        se_gas::install_gas(&mut engine);
         // Vent réel (phase 158) : les clients refont le même champ à partir du décor marqué.
         engine.world.insert_resource(se_wind::WindConfig {
             mark_scenery: true,
             ..se_wind::WindConfig::default()
         });
         se_wind::install_wind(&mut engine);
+        se_heat::install_heat(&mut engine);
+        se_electric::install_electricity(&mut engine);
         se_destruction::register_destruction_components(&mut engine.registry)?;
         // Phase 119 : la casse et les corps mous entourent le pas de physique.
         se_destruction::install_physics_with_destruction(
@@ -304,6 +309,15 @@ impl GameServer {
             "ActiveRagdoll",
             "Allure",
         ] {
+            replication.add(name, &engine.registry)?;
+        }
+        // Phases 123, 154 et 156 : feux, explosions, chaleur visible et jets d'eau ; le calcul
+        // reste au serveur.
+        for name in ["Heat", "SmokeFire", "Spray"] {
+            replication.add(name, &engine.registry)?;
+        }
+        // Phase 155 : mesures de chaque appareil ; les circuits ne se calculent qu'ici.
+        for name in se_electric::REPLICATED {
             replication.add(name, &engine.registry)?;
         }
         se_vehicle::add_replication(&mut replication, &engine.registry)?;
