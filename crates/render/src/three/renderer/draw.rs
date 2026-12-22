@@ -903,6 +903,8 @@ impl Renderer3d {
                 self.draw_late(gpu, encoder, LatePart::Decals, msaa);
                 let view = (size, msaa, true);
                 self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
+                self.timer
+                    .mark(encoder, "décals, verre et fumée (éclairage)");
                 self.draw_late(gpu, encoder, LatePart::Rest, msaa);
             } else {
                 self.draw_late(gpu, encoder, LatePart::All, msaa);
