@@ -669,6 +669,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
         );
         engine.world.insert_non_send(host);
         engine.world.insert_non_send(manager);
+        se_script::add_session_hooks(&mut engine.world);
         engine.add_fixed_systems(run_scripts);
     } else {
         let scripts = options
@@ -683,6 +684,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
                 dir.display()
             );
             engine.world.insert_non_send(host);
+            se_script::add_session_hooks(&mut engine.world);
             engine.add_fixed_systems(run_scripts);
         }
     }
@@ -1025,6 +1027,9 @@ fn print_script_logs(engine: &mut Engine, seq: &mut u64) {
         for message in library.take_messages() {
             say!("{message}");
         }
+    }
+    for fault in engine.take_new_faults() {
+        say!("{fault}");
     }
     if let Some(host) = engine.world.get_non_send::<ScriptHost>() {
         for log in host.logs.since(*seq) {

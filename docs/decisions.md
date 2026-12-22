@@ -736,3 +736,26 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Voix | Opus par une bibliothèque Rust (phase 130), à la place de l'ADPCM maison | Moins de débit à qualité égale |
 | Texte | Mise en forme par une bibliothèque Rust (phase 143) | Écritures arabe, hébraïque et indiennes |
 | Mobile | Android et iOS deviennent des plateformes officielles (phase 147) | Objectif du moteur |
+
+## Objets attachés (phase 110)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Position | `Transform` et `Transform3d` restent la position dans le monde ; la place locale est dans `Parent.local` | Rendu, physique, réseau et scripts existants marchent sans changement |
+| Écriture d'un enfant | Écrire sa position monde recalcule sa place locale par rapport au parent | Un passager marche sur un bateau qui avance sans code particulier |
+| Échelle | Position, rotation et échelle se combinent séparément, sans cisaillement | Un transform reste toujours lisible et inversible ; même choix que la plupart des moteurs |
+| Suppression | Supprimer un parent supprime ses enfants, sauf les joueurs, détachés sur place ; `keep_children` les garde tous | Pas de roue orpheline, et un joueur ne disparaît jamais avec sa voiture |
+| Réseau | La zone d'intérêt d'une famille est celle de son ancêtre ; un enfant ne reçoit aucun instantané tant que le client connaît son parent | Apparition d'un bloc, aucune pièce en retard, moins de débit |
+| Physique | Un corps dynamique attaché est piloté par son parent (cinématique) ; les formes composées restent à la phase 114 | Un objet porté ne doit pas tomber des mains de son porteur |
+
+## Cœur increvable (phase 111)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Panique d'un système | Attrapée, signalée, système désactivé jusqu'à `system_enable` ; pas de nouvel essai automatique | Un système cassé qui repanique à chaque tick coûterait plus cher que son absence |
+| Désactivation | Par la ressource `Stepping` de `bevy_ecs` (feature `bevy_debug_stepping`), posée seulement s'il y a un système à arrêter | Aucun coût quand tout va bien, aucun fork de `bevy_ecs` |
+| Profil de compilation | `panic = "unwind"` reste obligatoire (défaut de Rust) | Avec `abort`, une panique arrêterait le programme sans rien isoler |
+| Anciens fichiers | Convertis en mémoire à l'ouverture, écrits dans la nouvelle version à l'enregistrement ; `upgrade_files` pour tout un projet | Ouvrir un fichier ne le modifie jamais |
+| Partie rejouable | État de départ, entrées, modifications venues de l'extérieur du tick et empreinte par tick, en JSON (`.sesession`) | Un bug se partage par un fichier lisible, et l'écart est daté et nommé |
+| Relecture | Refusée tant que des joueurs sont connectés | Elle remplace le monde |
+| Démarrage de l'enregistrement | Le monde est reposé à neuf, sauf si des joueurs sont connectés | Les caches (physique, scripts) repartent du même point qu'à la relecture |

@@ -44,12 +44,33 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "delete_entity",
-            description: "Supprime une entité. Demande `confirm: true` (suppression). Annulable.",
+            description: "Supprime une entité et toutes celles qui lui sont attachées. `keep_children: true` détache d'abord les enfants directs, qui restent en place. Demande `confirm: true` (suppression). Annulable.",
             schema: object(
-                json!({ "id": id_prop(), "confirm": { "type": "boolean" } }),
+                json!({ "id": id_prop(), "keep_children": { "type": "boolean" }, "confirm": { "type": "boolean" } }),
                 &["id"],
             ),
             permission: Scenes,
+        },
+        ToolDef {
+            name: "attach_entity",
+            description: "Attache une entité à une autre : `id` suit alors `parent` (roue → voiture, phare → voiture, chapeau → personnage). Sans `local`, elle reste là où elle est ; `local` la place dans le repère du parent ({\"translation\": [x, y, z], \"rotation\": [degrés], \"scale\": [1, 1, 1]} en 3D, {\"translation\": [x, y]} en 2D). Rappeler l'outil avec un autre `local` la déplace (faire tourner une roue). Les enfants sont sauvegardés, répliqués et supprimés avec leur parent. Son Transform / Transform3d reste sa position dans le monde. Annulable.",
+            schema: object(
+                json!({ "id": id_prop(), "parent": id_prop(), "local": { "type": "object" } }),
+                &["id", "parent"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "detach_entity",
+            description: "Détache une entité de son parent ; elle reste où elle est dans le monde. Annulable.",
+            schema: object(json!({ "id": id_prop() }), &["id"]),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "get_hierarchy",
+            description: "Arbre des objets attachés : pour chaque entité, son ID, son nom, sa place dans le repère du parent (`local`) et ses `children`. `id` : seulement cette entité et ses enfants ; sans `id` : toutes les entités qui ont des enfants (200 racines au plus).",
+            schema: object(json!({ "id": id_prop() }), &[]),
+            permission: Read,
         },
         ToolDef {
             name: "set_component",
@@ -319,6 +340,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::deploy::defs());
     // Phase 59 : cinématiques, mode photo, replays.
     defs.extend(crate::cine::cine_tool_defs());
+    // Phase 111 : cœur increvable.
+    defs.extend(crate::reliability::defs());
     // Phase 60 : pipeline d'assets et prefabs.
     defs.extend(crate::assetpipe::assetpipe_tool_defs());
     // Phase 44 : voir la réflexion de l'IA.

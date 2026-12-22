@@ -86,6 +86,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Hiérarchie",
         mcp: tools(&["delete_entity"]),
     },
+    EditorAction {
+        label: "glisser une entité sur une autre : l'attacher",
+        place: "Hiérarchie",
+        mcp: tools(&["attach_entity", "get_hierarchy"]),
+    },
+    EditorAction {
+        label: "Détacher",
+        place: "Hiérarchie, clic droit",
+        mcp: tools(&["detach_entity"]),
+    },
     // Menu Affichage
     EditorAction {
         label: "Cadrer la scène",
