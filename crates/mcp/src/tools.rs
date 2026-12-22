@@ -378,6 +378,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     // Phase 68 : dialogues IA maison.
     defs.extend(crate::talk::defs());
     defs.extend(crate::materials::defs());
+    defs.extend(crate::patine::defs());
     defs.extend(crate::matter::defs());
     defs.extend(crate::fire::defs());
     defs.extend(crate::living_sky::defs());

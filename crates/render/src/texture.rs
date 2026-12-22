@@ -1,6 +1,7 @@
 //! Images CPU (décodage PNG) et textures GPU.
 
 use std::path::Path;
+use std::sync::{Arc, Weak};
 
 use crate::ktx2::TextureFormat as Format;
 use crate::{RenderError, TextureFilter};
@@ -20,10 +21,12 @@ pub struct TextureId(pub u32);
 pub struct ImageData {
     width: u32,
     height: u32,
-    rgba: Vec<u8>,
+    /// Partagés entre les copies : les modèles qui portent la même matière ne la gardent qu'une
+    /// fois en mémoire (phase 172).
+    rgba: Arc<Vec<u8>>,
     /// Données compressées d'origine (texture KTX2) : envoyées telles quelles si le GPU
     /// sait les lire.
-    compressed: Option<Compressed>,
+    compressed: Option<Arc<Compressed>>,
 }
 
 /// Données compressées d'une image, par niveau (l'image entière, puis de moitié en moitié).
@@ -45,6 +48,24 @@ pub struct Upload<'a> {
     pub rows: u32,
 }
 
+/// Identité d'une image : deux copies du même [`ImageData`] ont la même.
+#[derive(Debug, Clone)]
+pub(crate) struct ImageKey(Weak<Vec<u8>>);
+
+impl PartialEq for ImageKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.ptr_eq(&other.0)
+    }
+}
+
+impl Eq for ImageKey {}
+
+impl std::hash::Hash for ImageKey {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.as_ptr().hash(state);
+    }
+}
+
 /// Rôle d'une image dans une matière.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum MapRole {
@@ -64,6 +85,11 @@ pub(crate) struct MapUpload {
 }
 
 impl ImageData {
+    /// Identité de l'image. Tant que la clé existe, aucune autre image ne prend la même.
+    pub(crate) fn key(&self) -> ImageKey {
+        ImageKey(Arc::downgrade(&self.rgba))
+    }
+
     /// Construit une image à partir de pixels RGBA bruts.
     ///
     /// # Errors
@@ -89,7 +115,7 @@ impl ImageData {
         Ok(Self {
             width,
             height,
-            rgba,
+            rgba: Arc::new(rgba),
             compressed: None,
         })
     }
@@ -123,10 +149,10 @@ impl ImageData {
         };
         let mut image = Self::from_rgba(tex.width, tex.height, rgba)?;
         if tex.format != Format::Rgba8Srgb {
-            image.compressed = Some(Compressed {
+            image.compressed = Some(Arc::new(Compressed {
                 format: tex.format,
                 levels: tex.levels,
-            });
+            }));
         }
         Ok(image)
     }
@@ -287,7 +313,7 @@ impl ImageData {
                 data: levels.concat(),
             };
         }
-        let mut data = self.rgba.clone();
+        let mut data = self.rgba.to_vec();
         let mut last: std::borrow::Cow<'_, Self> = std::borrow::Cow::Borrowed(self);
         let mut levels = 1;
         while last.width > 1 || last.height > 1 {
@@ -330,7 +356,7 @@ impl ImageData {
         Self {
             width,
             height,
-            rgba,
+            rgba: Arc::new(rgba),
             compressed: None,
         }
     }

@@ -49,6 +49,7 @@ Garde tes fichiers dans Git, y compris les `.semeta`. Le dossier `.simpleengine/
 | `.seterrain`, `.serelief` | Un terrain sculpté ; un terrain avec arches et tunnels | JSON |
 | `.seworld` | Un grand monde découpé en tuiles | JSON |
 | `.seproc` | Un graphe de génération : forêt, donjon, labyrinthe | JSON |
+| `.sepatine` | Patine : matière par graphe de nœuds et ses réglages simples (+ dossier `.patine` : ses images PNG) | JSON |
 | `.sevehicle` | Un type de véhicule | TOML |
 | `.semat` | Des matériaux réels ajoutés par ton jeu | TOML |
 | `.setrail` | Un trajet enregistré, à rejouer | JSON |
