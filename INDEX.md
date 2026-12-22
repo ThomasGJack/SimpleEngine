@@ -794,6 +794,8 @@ Tests : `crates/persist/tests/postgres.rs` (PostgreSQL réel, 1000 joueurs par l
 | `joints` (phase 116) | `crates/physics/src/joints.rs` | `Joints3d`, `Joint3d`, `Joints2d`, `Joint2d`, `JointKind`, `JointMotor`, `JointState`, `JointLine` (câble visible) ; `Physics3d::joint_states`, `Physics::joint_states` | Charnières, glissières, rotules, ressorts, cordes, treuils, soudures ; rupture : message `joint_break` |
 | `join` (phase 116) | `crates/physics/src/join.rs` | `add_joint`, `change_joint`, `remove_joint`, `joint_states`, `JointEdit` | Articulation décrite avec des points du monde, commune au MCP et aux scripts |
 | `shape3d`, `shape2d` (phase 116) | `crates/physics/src/shape3d.rs`, `shape2d.rs` | `ColliderShape3d` (`validate`, `bounds`, `half_size`, `is_surface`, `polyhedron`), `ShapePart3d`, `Polyhedron`, `ColliderShape`, `ShapePart` | Boîte, sphère, capsule, cylindre, convexe, triangles, composée ; ligne en 2D |
+| `load` (phase 117) | `crates/physics/src/load.rs` | `run`, `LoadScene`, `LoadReport` | Banc de charge : durée d'un tick et empreinte de l'état ; exemple `banc_physique`, outil MCP `physics_load` |
+| `workers` (phase 117) | `crates/physics/src/workers.rs` | (interne) `Workers` | Nombre de fils de calcul selon la charge |
 | `fit` (phase 116) | `crates/physics/src/fit.rs` | `fit_shape`, `FitKind` | Forme de collision tirée des triangles d'un modèle |
 | `points` (phase 116) | `crates/physics/src/points.rs` | `Shared` | Liste partagée, copiée sans coût |
 | `pairs` (phase 116) | `crates/physics/src/pairs.rs` | (interne) `Pairs` | Frottement et rebond par couple de vrais matériaux |
@@ -809,7 +811,8 @@ Tests et démo :
 | `crates/physics/tests/un_seul_monde.rs`, `famille.rs` | Phase 114 : décor fixe, couches, requêtes, corps cinématiques, objets attachés |
 | `crates/physics/tests/personnage.rs`, `crates/walk/tests/reseau.rs`, `crates/server/tests/personnage_ville.rs` | Phase 115 : règle de marche ; plateforme et coupure en réseau ; 200 joueurs dans la ville à 150 ms, client web compris |
 | `crates/physics/tests/articulations.rs`, `contacts_formes.rs` | Phase 116 : articulations comparées aux formules, formes, matières, projectiles à 300 m/s |
-| `crates/server/tests/mecanismes.rs` | Phase 116 par MCP : porte, pont de corde, grue, projectile à 300 m/s |
+| `crates/server/tests/mecanismes.rs` | Phase 116 par MCP : porte, pont de corde, grue, projectile à 300 m/s ; phase 117 : charge et budget |
+| `crates/physics/tests/multicoeur.rs` | Phase 117 : même état au bit près avec 1 à 4 fils, sommeil, budget |
 | `crates/physics/tests/reference.rs` | Phase 150 : le banc avec quatre matières, de la mousse à l'acier |
 | `crates/server/tests/un_seul_monde.rs` | Critères des phases 114 et 150 refaits par MCP |
 | `crates/physics/tests/common/mod.rs` | Scène de test : bac + N objets (générateur pseudo-aléatoire déterministe) |
@@ -1064,7 +1067,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 
 | Outil | Fichier | Phase |
 |---|---|---|
-| `physics_raycast`, `physics_sweep`, `physics_world` ; `physics_reference` | `crates/mcp/src/physics.rs` | 114 ; 150 |
+| `physics_raycast`, `physics_sweep`, `physics_world` ; `physics_reference` ; `physics_load` | `crates/mcp/src/physics.rs` | 114 ; 150 ; 117 |
 | `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script` | `crates/mcp/src/dispatch.rs` | 5 (servis aussi par l'éditeur en phase 6) |
 | `chat_send`, `chat_history`, `set_chat_filter`, `chat_pending_translations`, `chat_submit_translation`, `chat_set_member`, `voice_stats`, `voice_bots_talk`, `set_voice_range` | `crates/server/src/social.rs` (serveur de jeu) | 36 |
 | `list_players`, `server_metrics`, `spawn_bots`, `kick_bots` ; `bandwidth_report`, `set_bandwidth_budget`, `combat_stats`, `combat_fire` | `crates/server/src/mcp.rs` | 9 ; 35 |
