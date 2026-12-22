@@ -63,5 +63,5 @@ pub use state::{
 pub use surface::{Surface, SurfaceGrip};
 pub use systems::{
     REPLICATED_COMPONENTS, add_replication, apply_step, install, install_server, place_passengers,
-    replicate_vehicles, vehicle_step_system,
+    replicate_vehicles, road_weather, vehicle_step_system,
 };
