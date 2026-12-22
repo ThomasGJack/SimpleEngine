@@ -11,8 +11,9 @@ use se_mcp::{Permission, client_config_snippet, generate_token};
 use serde_json::{Value, json};
 
 use crate::palette::{CommandPalette, GizmoTool, PaletteAction, PaletteEntry, SHORTCUTS, TABS};
-use crate::state::{EditorState, PlayMode, Severity};
+use crate::state::{EditorState, ObjectKind, PlayMode, Severity};
 use crate::theme::{self, color};
+use crate::tutorial::Target;
 use crate::viewport::Viewport;
 
 mod brain;
@@ -45,8 +46,12 @@ pub use pantin::PantinPanel;
 pub use semis::SemisPanel;
 mod mods;
 pub use mods::ModsPanel;
+mod scene3d;
+mod tutorial;
 mod unsaved;
-pub use unsaved::DiscardAction;
+mod welcome;
+pub use unsaved::{DiscardAction, ProjectAction};
+pub use welcome::WelcomePage;
 
 /// Panneaux ancrables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -218,7 +223,8 @@ fn dock_style(style: &egui::Style) -> egui_dock::Style {
 
 #[derive(Default)]
 struct TransformDrag {
-    id: Option<EntityId>,
+    /// Entité et composant (`Transform` ou `Transform3d`) en cours de réglage.
+    id: Option<(EntityId, &'static str)>,
     original: Option<Value>,
 }
 
@@ -259,6 +265,7 @@ pub struct EditorUi {
     json_bases: std::collections::HashMap<(u64, String), String>,
     transform_drag: TransformDrag,
     viewport_drag: Option<ViewportDrag>,
+    drag_3d: Option<scene3d::Drag3d>,
     panning: bool,
     assets_cache: Vec<PathBuf>,
     assets_refreshed: Option<Instant>,
@@ -271,6 +278,12 @@ pub struct EditorUi {
     fps: f32,
     frame_times: std::collections::VecDeque<Instant>,
     want_frame_all: bool,
+    /// Vue 3D : reprendre la caméra de la scène.
+    want_scene_view: bool,
+    /// Dernier projet affiché ([`EditorState::project_generation`]).
+    seen_project: u64,
+    /// Écran d'accueil (phase 108).
+    pub welcome: WelcomePage,
     /// Panneau pixel art.
     pub pixel: PixelPanel,
     /// Fenêtre Déploiement (phase 40).
@@ -312,10 +325,45 @@ pub struct EditorUi {
     gizmo_drag: Option<GizmoDrag>,
     /// Sprite à ouvrir dans le panneau Pixel art (palette).
     pending_sprite: Option<String>,
+    /// Panneau à mettre au premier plan à la prochaine image.
+    pending_focus: Option<Tab>,
+    /// Fenêtre « Nouvelle scène ».
+    new_scene: Option<unsaved::NewSceneForm>,
     /// Action en attente de la fenêtre « modifications non enregistrées ».
     pub confirm_discard: Option<DiscardAction>,
     /// L'utilisateur a confirmé la fermeture : la boucle de fenêtres doit quitter.
     pub exit_requested: bool,
+}
+
+/// Composants dans l'ordre de l'inspecteur : position, réglages du jeu et apparence d'abord, le
+/// reste par ordre alphabétique. Le nom a son propre champ.
+fn inspector_order(components: &se_ecs::SerializedComponents) -> Vec<(&String, &Value)> {
+    const FIRST: [&str; 7] = [
+        "Transform",
+        "Transform3d",
+        "Data",
+        "Sprite",
+        "Model3d",
+        "UiLabel",
+        "Script",
+    ];
+    let mut list: Vec<_> = components.iter().filter(|(n, _)| *n != "Name").collect();
+    list.sort_by_key(|(name, _)| {
+        FIRST
+            .iter()
+            .position(|first| first == name)
+            .unwrap_or(FIRST.len())
+    });
+    list
+}
+
+/// Couleur linéaire avec opacité.
+fn color_button(ui: &mut Ui, color: &mut [f32; 4]) -> egui::Response {
+    ui.horizontal(|ui| {
+        ui.label("Couleur");
+        ui.color_edit_button_rgba_unmultiplied(color)
+    })
+    .inner
 }
 
 /// Rotation ou mise à l'échelle à la souris en cours.
@@ -342,6 +390,7 @@ impl Default for EditorUi {
             json_bases: std::collections::HashMap::new(),
             transform_drag: TransformDrag::default(),
             viewport_drag: None,
+            drag_3d: None,
             panning: false,
             assets_cache: Vec::new(),
             assets_refreshed: None,
@@ -352,6 +401,9 @@ impl Default for EditorUi {
             fps: 0.0,
             frame_times: std::collections::VecDeque::new(),
             want_frame_all: true,
+            want_scene_view: true,
+            seen_project: 0,
+            welcome: WelcomePage::default(),
             pixel: PixelPanel::default(),
             deploy: DeployWindow::default(),
             cine: CinePanel::default(),
@@ -374,6 +426,8 @@ impl Default for EditorUi {
             want_frame_selection: false,
             gizmo_drag: None,
             pending_sprite: None,
+            pending_focus: None,
+            new_scene: None,
             confirm_discard: None,
             exit_requested: false,
         }
@@ -391,6 +445,9 @@ fn default_component(name: &str) -> Value {
     match name {
         "Name" => json!("entité"),
         "Transform" => json!({"translation": [0, 0]}),
+        "Transform3d" => json!({"translation": [0, 0, 0]}),
+        "Model3d" => json!({"model": "@cube"}),
+        "UiLabel" => json!({"text": "Bonjour"}),
         "Sprite" => json!({"image": client::view::BUILTIN_WHITE}),
         "Script" => json!({"path": "nouveau.luau"}),
         _ => json!({}),
@@ -412,6 +469,15 @@ impl EditorUi {
         self.fps = self.frame_times.len() as f32;
 
         self.current_window = None;
+        if self.seen_project != state.project_generation {
+            // Projet ouvert par l'IA (outils `create_project`, `open_project`…).
+            self.project_changed(state);
+        }
+        if self.welcome.open {
+            self.welcome_ui(ui, state);
+            self.unsaved_windows(ui.ctx(), state, viewport);
+            return;
+        }
         self.shortcuts(ui, state, viewport);
         egui::Panel::top("menubar")
             .frame(
@@ -434,6 +500,7 @@ impl EditorUi {
                     .inner_margin(Margin::symmetric(10, 3)),
             )
             .show(ui, |ui| self.statusbar(ui, state));
+        self.tutorial_panel(ui, state);
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(color::APP_BG))
             .show(ui, |ui| {
@@ -458,6 +525,9 @@ impl EditorUi {
                 }
                 self.dock = dock;
             });
+        if let Some(tab) = self.pending_focus.take() {
+            self.focus_tab(tab);
+        }
         if self.show_settings {
             self.settings_window(ui.ctx(), state);
         }
@@ -466,6 +536,7 @@ impl EditorUi {
         if self.show_shortcuts {
             self.shortcuts_window(ui.ctx());
         }
+        self.new_scene_window(ui.ctx(), state);
         self.unsaved_windows(ui.ctx(), state, viewport);
         if self.palette.open {
             let entries = self.palette_entries(state);
@@ -571,6 +642,8 @@ impl EditorUi {
     /// Exécute une action de la palette ou d'un raccourci.
     pub fn run(&mut self, action: PaletteAction, state: &mut EditorState) {
         match action {
+            PaletteAction::Welcome => self.welcome.show(),
+            PaletteAction::PlayMultiplayer => self.play_multiplayer(state),
             PaletteAction::NewScene => self.request_discard(DiscardAction::NewScene, state),
             PaletteAction::Save => state.save_scene(),
             PaletteAction::Undo => state.undo(),
@@ -579,7 +652,12 @@ impl EditorUi {
             PaletteAction::Duplicate => state.duplicate_selected(),
             PaletteAction::NewEntity => {
                 // Le viewport n'est pas accessible ici : au centre de la scène.
-                state.create_entity("entité", [0.0, 0.0]);
+                let kind = if client::view3d::has_3d(&mut state.engine.world) {
+                    ObjectKind::Cube
+                } else {
+                    ObjectKind::Square
+                };
+                state.create_object(kind, glam::Vec3::ZERO);
             }
             PaletteAction::Frame => self.want_frame_all = true,
             PaletteAction::FrameSelection => self.want_frame_selection = true,
@@ -605,7 +683,7 @@ impl EditorUi {
                     step,
                 });
             }
-            PaletteAction::Play => state.play(),
+            PaletteAction::Play => self.play(state),
             PaletteAction::Pause => state.pause(),
             PaletteAction::Step => state.step(1),
             PaletteAction::Stop => state.stop(),
@@ -832,6 +910,9 @@ impl EditorUi {
     /// Flèches : déplace, tourne ou redimensionne la sélection selon l'outil (une commande annulable).
     fn nudge(&mut self, state: &mut EditorState, (dx, dy): (i32, i32), fine: bool) {
         let Some(id) = state.selected else { return };
+        if self.nudge_3d(state, id, (dx, dy), fine) {
+            return;
+        }
         let Some(e) = state.entity(id) else { return };
         let Ok(Some(original)) = state
             .engine
@@ -864,20 +945,71 @@ impl EditorUi {
                 };
             }
         }
-        commit_transform(state, id, original);
+        commit_component(state, id, "Transform", original);
+    }
+
+    /// Flèches sur un objet 3D (droite/gauche : X, haut/bas : Z). Faux si ce n'en est pas un.
+    fn nudge_3d(
+        &self,
+        state: &mut EditorState,
+        id: EntityId,
+        (dx, dy): (i32, i32),
+        fine: bool,
+    ) -> bool {
+        let Some((mut t, original)) = scene3d::read_transform(state, id) else {
+            return false;
+        };
+        let (dx, dy) = (dx as f32, dy as f32);
+        match self.tool {
+            GizmoTool::Select | GizmoTool::Move => {
+                let step = if fine { 1.0 } else { 0.1 };
+                t.translation += glam::Vec3::new(dx, 0.0, -dy) * step;
+            }
+            GizmoTool::Rotate => t.rotation.y += (dx - dy) * if fine { 1.0 } else { 15.0 },
+            GizmoTool::Scale => t.scale *= 1.0 + (dx + dy) * if fine { 0.01 } else { 0.1 },
+        }
+        if let Some(e) = state.entity(id)
+            && let Some(mut live) = state.engine.world.get_mut::<se_ecs::Transform3d>(e)
+        {
+            *live = t;
+        }
+        commit_component(state, id, "Transform3d", original);
+        true
     }
 
     fn menubar(&mut self, ui: &mut Ui, state: &mut EditorState, viewport: &mut Viewport) {
         egui::MenuBar::new().ui(ui, |ui| {
             ui.label(RichText::new("SimpleEngine").color(color::ACCENT).strong());
             ui.add_space(8.0);
-            ui.menu_button("Fichier", |ui| {
-                if ui.button("Nouvelle scène").clicked() {
+            let file = ui.menu_button("Fichier", |ui| {
+                if ui.button("Nouveau projet ou ouvrir…").clicked() {
+                    self.welcome.show();
+                    ui.close();
+                }
+                ui.separator();
+                if ui.button("Nouvelle scène…").clicked() {
                     self.request_discard(DiscardAction::NewScene, state);
                     ui.close();
                 }
                 if ui.button("Enregistrer          Ctrl+S").clicked() {
                     state.save_scene();
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(
+                        state.project.is_some() && state.scene_path.is_some(),
+                        egui::Button::new("Définir comme scène de départ"),
+                    )
+                    .on_hover_text("Le jeu s'ouvre sur la scène affichée")
+                    .clicked()
+                {
+                    if let Err(e) = state.set_start_scene(None) {
+                        state.say(Severity::Error, e);
+                    }
+                    ui.close();
+                }
+                if ui.button("Ouvrir le dossier du jeu").clicked() {
+                    state.open_built_folder();
                     ui.close();
                 }
                 if ui.button("Collaboration…").clicked() {
@@ -890,6 +1022,7 @@ impl EditorUi {
                         .small(),
                 );
             });
+            tutorial::spotlight(ui.ctx(), state, Target::File, &file.response);
             ui.menu_button("Édition", |ui| {
                 if ui.button("Annuler        Ctrl+Z").clicked() {
                     state.undo();
@@ -941,6 +1074,22 @@ impl EditorUi {
                 });
             });
             ui.menu_button("Aide", |ui| {
+                let parent = se_starter::default_projects_dir();
+                if state.tutorial.is_none()
+                    && state.tutorial_resumable()
+                    && ui.button("Reprendre le tutoriel").clicked()
+                {
+                    let action = ProjectAction::Tutorial(parent.clone(), true);
+                    self.request_discard(DiscardAction::Project(action), state);
+                    ui.close();
+                }
+                if ui.button("Commencer le tutoriel").clicked() {
+                    let action = ProjectAction::Tutorial(parent, false);
+                    self.request_discard(DiscardAction::Project(action), state);
+                    ui.close();
+                }
+                ui.hyperlink_to("Ça ne marche pas", tutorial::HELP_PAGE);
+                ui.separator();
                 if ui.button("Palette de commandes   Ctrl+K").clicked() {
                     self.palette.open_with("");
                     ui.close();
@@ -1023,13 +1172,10 @@ impl EditorUi {
             } else {
                 "Play"
             };
-            if mode == PlayMode::Playing {
-                theme::accent_button(ui, play_label);
-            } else if theme::accent_button(ui, play_label)
-                .on_hover_text("F5")
-                .clicked()
-            {
-                state.play();
+            let play = theme::accent_button(ui, play_label);
+            tutorial::spotlight(ui.ctx(), state, Target::Play, &play);
+            if mode != PlayMode::Playing && play.on_hover_text("F5").clicked() {
+                self.play(state);
             }
             if ui
                 .add_enabled(mode == PlayMode::Playing, egui::Button::new("Pause"))
@@ -1040,16 +1186,39 @@ impl EditorUi {
             if ui.button("Step").on_hover_text("Un tick (50 ms)").clicked() {
                 state.step(1);
             }
-            if ui
+            let stop = ui
                 .add_enabled(mode != PlayMode::Edit, egui::Button::new("Stop"))
-                .on_hover_text("Arrête et restaure la scène d'avant Play")
-                .clicked()
-            {
+                .on_hover_text("Arrête et restaure la scène d'avant Play");
+            tutorial::spotlight(ui.ctx(), state, Target::Stop, &stop);
+            if stop.clicked() {
                 state.stop();
+            }
+            let online = state
+                .project
+                .as_ref()
+                .is_some_and(|p| p.settings.multiplayer.is_some());
+            if state.multiplayer_running() {
+                if ui
+                    .button("Arrêter la partie")
+                    .on_hover_text("Ferme les fenêtres de jeu et le serveur local")
+                    .clicked()
+                {
+                    state.stop_multiplayer();
+                }
+            } else if online
+                && ui
+                    .button("Jouer à plusieurs")
+                    .on_hover_text(
+                        "Enregistre la scène, lance le serveur sur cet ordinateur et ouvre \
+                         deux fenêtres de jeu",
+                    )
+                    .clicked()
+            {
+                self.play_multiplayer(state);
             }
             ui.separator();
             let building = state.build_running();
-            if ui
+            let build = ui
                 .add_enabled(
                     !building,
                     egui::Button::new(if building { "Build…" } else { "Build" }),
@@ -1057,9 +1226,9 @@ impl EditorUi {
                 .on_hover_text(
                     "Build de distribution (runtime sans éditeur ni MCP + data.sepak) \
                      dans dist/ ; le résultat s'affiche dans la console",
-                )
-                .clicked()
-            {
+                );
+            tutorial::spotlight(ui.ctx(), state, Target::Build, &build);
+            if build.clicked() {
                 state.build();
             }
             if ui
@@ -1091,6 +1260,22 @@ impl EditorUi {
                 self.deploy.open();
             }
         });
+    }
+
+    /// Lance le jeu et montre la vue, même depuis l'onglet Code.
+    fn play(&mut self, state: &mut EditorState) {
+        state.play();
+        self.focus_tab(Tab::Viewport);
+    }
+
+    fn play_multiplayer(&mut self, state: &mut EditorState) {
+        match state.play_multiplayer(crate::multiplayer::DEFAULT_PLAYERS) {
+            Ok(message) => state.say(Severity::Info, message),
+            Err(e) => {
+                state.say(Severity::Error, e);
+                self.focus_tab(Tab::Console);
+            }
+        }
     }
 
     fn statusbar(&mut self, ui: &mut Ui, state: &mut EditorState) {
@@ -1344,6 +1529,12 @@ impl TabViewer for Viewer<'_> {
         }
     }
 
+    fn on_tab_button(&mut self, tab: &mut Tab, response: &egui::Response) {
+        if *tab == Tab::Code {
+            tutorial::spotlight(&response.ctx, self.state, Target::Code, response);
+        }
+    }
+
     fn is_closeable(&self, _tab: &Tab) -> bool {
         false
     }
@@ -1375,6 +1566,13 @@ impl Viewer<'_> {
                 Color32::WHITE,
             );
         }
+        let playing = self.state.mode() == PlayMode::Playing;
+        self.ui_state.game_focus = playing && response.hovered();
+        self.mode_badge(&painter, rect);
+        if self.viewport.is_3d {
+            self.viewport_3d_ui(ui, &response, rect);
+            return;
+        }
         // Phase 42 : cadrage demandé par l'IA (`focus_view`).
         if let Some(target) = self.state.focus_request.take() {
             match target.and_then(|id| self.viewport.last_sprites.iter().find(|(i, _)| *i == id)) {
@@ -1392,9 +1590,8 @@ impl Viewer<'_> {
             self.viewport
                 .frame_all(rect.width() / rect.height().max(1.0));
             self.ui_state.want_frame_all = false;
+            self.ui_state.want_scene_view = false;
         }
-        let playing = self.state.mode() == PlayMode::Playing;
-        self.ui_state.game_focus = playing && response.hovered();
 
         // Zoom (molette) autour du curseur, déplacement (clic droit / milieu).
         if response.hovered() {
@@ -1428,13 +1625,28 @@ impl Viewer<'_> {
         if !playing && gizmo_tool {
             self.gizmo_drag_ui(&response, rect);
         }
+        // Phase 135 : pendant le jeu, un clic va aux scripts (`on_click`).
+        if playing && let Some(pos) = response.interact_pointer_pos() {
+            for (button, name) in [
+                (egui::PointerButton::Primary, "left"),
+                (egui::PointerButton::Secondary, "right"),
+                (egui::PointerButton::Middle, "middle"),
+            ] {
+                if response.clicked_by(button)
+                    && let Some(id) = self.viewport.pick(self.viewport.screen_to_world(rect, pos))
+                {
+                    client::pick::send_click(&mut self.state.engine.world, id, name);
+                }
+            }
+        }
         // Sélection et déplacement (édition seulement).
         if !playing && !(gizmo_tool && self.ui_state.gizmo_drag.is_some()) {
+            // L'objet pris est celui de l'appui : la souris a déjà bougé quand le glisser commence.
             if response.drag_started_by(egui::PointerButton::Primary)
-                && let Some(pos) = response.interact_pointer_pos()
+                && let Some(pos) = ui.input(|i| i.pointer.press_origin())
             {
                 let world = self.viewport.screen_to_world(rect, pos);
-                if let Some(id) = self.viewport.pick(world) {
+                if let Some(id) = self.viewport.pick_drag(world, self.state.selected) {
                     self.state.selected = Some(id);
                     if let Some(e) = self.state.entity(id)
                         && let Ok(Some(original)) =
@@ -1475,7 +1687,7 @@ impl Viewer<'_> {
             if response.drag_stopped()
                 && let Some(drag) = self.ui_state.viewport_drag.take()
             {
-                commit_transform(self.state, drag.id, drag.original);
+                commit_component(self.state, drag.id, "Transform", drag.original);
             }
             if response.clicked()
                 && let Some(pos) = response.interact_pointer_pos()
@@ -1511,31 +1723,6 @@ impl Viewer<'_> {
             draw_gizmo(&painter, self.ui_state.tool, center, s.rotation);
         }
 
-        // Pastille de mode en haut à gauche.
-        let label = match self.state.mode() {
-            PlayMode::Edit => "Édition",
-            PlayMode::Playing => "● Lecture",
-            PlayMode::Paused => "Pause",
-        };
-        let text_color = if playing { color::ACCENT } else { color::MUTED };
-        painter.text(
-            rect.left_top() + egui::vec2(10.0, 24.0),
-            egui::Align2::LEFT_TOP,
-            format!(
-                "Outil : {} ({})",
-                self.ui_state.tool.label(),
-                self.ui_state.tool.key()
-            ),
-            egui::FontId::proportional(11.0),
-            color::MUTED,
-        );
-        painter.text(
-            rect.left_top() + egui::vec2(10.0, 8.0),
-            egui::Align2::LEFT_TOP,
-            label,
-            egui::FontId::proportional(12.0),
-            text_color,
-        );
         painter.text(
             rect.right_bottom() + egui::vec2(-10.0, -8.0),
             egui::Align2::RIGHT_BOTTOM,
@@ -1547,6 +1734,39 @@ impl Viewer<'_> {
             ),
             egui::FontId::monospace(11.0),
             color::MUTED,
+        );
+    }
+
+    /// Mode et outil courants, en haut à gauche de la vue.
+    /// Mode et outil, en haut à droite : le haut à gauche est la place habituelle du score.
+    fn mode_badge(&self, painter: &egui::Painter, rect: egui::Rect) {
+        let label = match self.state.mode() {
+            PlayMode::Edit => "Édition",
+            PlayMode::Playing => "Lecture",
+            PlayMode::Paused => "Pause",
+        };
+        let text_color = if self.state.mode() == PlayMode::Playing {
+            color::ACCENT
+        } else {
+            color::MUTED
+        };
+        painter.text(
+            rect.right_top() + egui::vec2(-10.0, 24.0),
+            egui::Align2::RIGHT_TOP,
+            format!(
+                "Outil : {} ({})",
+                self.ui_state.tool.label(),
+                self.ui_state.tool.key()
+            ),
+            egui::FontId::proportional(11.0),
+            color::MUTED,
+        );
+        painter.text(
+            rect.right_top() + egui::vec2(-10.0, 8.0),
+            egui::Align2::RIGHT_TOP,
+            label,
+            egui::FontId::proportional(12.0),
+            text_color,
         );
     }
 
@@ -1613,15 +1833,54 @@ impl Viewer<'_> {
         if response.drag_stopped()
             && let Some(drag) = self.ui_state.gizmo_drag.take()
         {
-            commit_transform(self.state, drag.id, drag.original);
+            commit_component(self.state, drag.id, "Transform", drag.original);
         }
     }
 
     fn hierarchy_ui(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            if ui.button("+ Entité").clicked() {
-                let at = self.viewport.camera.position;
-                self.state.create_entity("entité", [at.x, at.y]);
+        ui.horizontal_wrapped(|ui| {
+            let empty = existing_ids(&mut self.state.engine.world).is_empty();
+            let is_3d = self.viewport.is_3d;
+            let at = if is_3d {
+                // Posé sur le sol de la vue (un cube fait 1 m de haut).
+                let target = self.viewport.orbit.unwrap_or_default().target;
+                glam::Vec3::new(target.x, target.y.max(0.5), target.z)
+            } else {
+                self.viewport.camera.position.extend(0.0)
+            };
+            let mut create = None;
+            let add = ui
+                .button("+ Entité")
+                .on_hover_text("Ajoute un carré (2D) ou un cube (3D) au centre de la vue");
+            tutorial::spotlight(ui.ctx(), self.state, Target::AddEntity, &add);
+            if add.clicked() {
+                create = Some(if is_3d {
+                    ObjectKind::Cube
+                } else {
+                    ObjectKind::Square
+                });
+            }
+            ui.menu_button("Autre", |ui| {
+                // Une scène est 2D ou 3D : seuls ses objets sont proposés, les deux si elle
+                // est vide.
+                if (empty || !is_3d) && ui.button("Carré 2D").clicked() {
+                    create = Some(ObjectKind::Square);
+                }
+                if (empty || is_3d) && ui.button("Cube 3D").clicked() {
+                    create = Some(ObjectKind::Cube);
+                }
+                if ui.button("Texte à l'écran").clicked() {
+                    create = Some(ObjectKind::Text);
+                }
+                if is_3d && ui.button("Lumière").clicked() {
+                    create = Some(ObjectKind::Light);
+                }
+                if create.is_some() {
+                    ui.close();
+                }
+            });
+            if let Some(kind) = create {
+                self.state.create_object(kind, at);
             }
             if ui
                 .add_enabled(
@@ -1777,10 +2036,7 @@ impl Viewer<'_> {
         self.matter_ui(ui, id, entity);
 
         let mut remove = None;
-        for (name, value) in &components {
-            if name == "Name" {
-                continue;
-            }
+        for (name, value) in inspector_order(&components) {
             ui.add_space(6.0);
             egui::Frame::new()
                 .fill(color::PANEL_HEADER)
@@ -1801,7 +2057,15 @@ impl Viewer<'_> {
                     });
                     if name == "Transform" {
                         self.transform_fields(ui, id, entity);
+                    } else if name == "Transform3d" {
+                        self.transform3d_fields(ui, id, entity);
+                    } else if name == "Data" {
+                        self.data_fields(ui, id, entity);
+                        egui::CollapsingHeader::new("Texte JSON")
+                            .id_salt(("data-json", id.0))
+                            .show(ui, |ui| self.json_editor(ui, id, name, value));
                     } else {
+                        self.color_field(ui, id, entity, name);
                         self.json_editor(ui, id, name, value);
                     }
                 });
@@ -1820,6 +2084,17 @@ impl Viewer<'_> {
             .filter(|n| !components.contains_key(*n))
             .collect();
         if !missing.is_empty() {
+            if !components.contains_key("Script") {
+                let button = theme::accent_button(ui, "Ajouter un script")
+                    .on_hover_text("Crée un script de départ et l'ouvre dans l'onglet Code");
+                tutorial::spotlight(ui.ctx(), self.state, Target::AddScript, &button);
+                if button.clicked()
+                    && let Some(file) = self.state.add_script(id)
+                {
+                    self.code_show(&file);
+                }
+                ui.add_space(4.0);
+            }
             ui.menu_button("+ Ajouter un composant", |ui| {
                 for name in missing {
                     if ui.button(name).clicked() {
@@ -1851,11 +2126,13 @@ impl Viewer<'_> {
             .num_columns(3)
             .spacing([6.0, 4.0])
             .show(ui, |ui| {
+                ui.spacing_mut().button_padding.x = 5.0;
                 ui.label("Position");
                 responses.push(
                     ui.add(
                         egui::DragValue::new(&mut t.translation.x)
                             .speed(0.05)
+                            .max_decimals(2)
                             .prefix("x "),
                     ),
                 );
@@ -1863,6 +2140,7 @@ impl Viewer<'_> {
                     ui.add(
                         egui::DragValue::new(&mut t.translation.y)
                             .speed(0.05)
+                            .max_decimals(2)
                             .prefix("y "),
                     ),
                 );
@@ -1880,6 +2158,7 @@ impl Viewer<'_> {
                     ui.add(
                         egui::DragValue::new(&mut t.scale.x)
                             .speed(0.02)
+                            .max_decimals(2)
                             .prefix("x "),
                     ),
                 );
@@ -1887,38 +2166,172 @@ impl Viewer<'_> {
                     ui.add(
                         egui::DragValue::new(&mut t.scale.y)
                             .speed(0.02)
+                            .max_decimals(2)
                             .prefix("y "),
                     ),
                 );
                 ui.end_row();
             });
+        self.live_edit(id, entity, "Transform", before, t, &responses);
+    }
+
+    fn transform3d_fields(&mut self, ui: &mut Ui, id: EntityId, entity: bevy_ecs::entity::Entity) {
+        let Some(mut t) = self
+            .state
+            .engine
+            .world
+            .get::<se_ecs::Transform3d>(entity)
+            .copied()
+        else {
+            return;
+        };
+        let before = t;
+        let mut responses = Vec::new();
+        egui::Grid::new(("transform3d", id.0))
+            .num_columns(4)
+            .spacing([4.0, 4.0])
+            .show(ui, |ui| {
+                ui.spacing_mut().button_padding.x = 5.0;
+                for (label, value, speed, suffix) in [
+                    ("Position", &mut t.translation, 0.05, ""),
+                    ("Rotation", &mut t.rotation, 1.0, "°"),
+                    ("Échelle", &mut t.scale, 0.02, ""),
+                ] {
+                    ui.label(label);
+                    for (axis, v) in ["x ", "y ", "z "].into_iter().zip(value.as_mut()) {
+                        responses.push(
+                            ui.add(
+                                egui::DragValue::new(v)
+                                    .speed(speed)
+                                    .max_decimals(2)
+                                    .prefix(axis)
+                                    .suffix(suffix),
+                            ),
+                        );
+                    }
+                    ui.end_row();
+                }
+            });
+        self.live_edit(id, entity, "Transform3d", before, t, &responses);
+    }
+
+    /// Réglages du jeu (`Data`) : un champ par nombre et par valeur vrai / faux.
+    fn data_fields(&mut self, ui: &mut Ui, id: EntityId, entity: bevy_ecs::entity::Entity) {
+        let Some(before) = self
+            .state
+            .engine
+            .world
+            .get::<se_script::Data>(entity)
+            .cloned()
+        else {
+            return;
+        };
+        let mut after = before.clone();
+        let mut responses = Vec::new();
+        egui::Grid::new(("data", id.0))
+            .num_columns(2)
+            .spacing([10.0, 4.0])
+            .show(ui, |ui| {
+                for (key, value) in &mut after.0 {
+                    if let Value::Bool(on) = value {
+                        ui.label(key);
+                        responses.push(ui.checkbox(on, if *on { "oui" } else { "non" }));
+                        ui.end_row();
+                    } else if let Some(mut number) = value.as_f64() {
+                        ui.label(key);
+                        let r =
+                            ui.add(egui::DragValue::new(&mut number).speed(0.1).max_decimals(3));
+                        if r.changed() {
+                            // Un nombre rond reste écrit sans décimale dans la scène.
+                            *value = if number.fract() == 0.0 && number.abs() < 1e15 {
+                                json!(number as i64)
+                            } else {
+                                json!(number)
+                            };
+                        }
+                        responses.push(r);
+                        ui.end_row();
+                    }
+                }
+            });
+        self.live_edit(id, entity, "Data", before, after, &responses);
+    }
+
+    /// Bouton de couleur des composants visibles (`Sprite`, `Model3d`).
+    fn color_field(
+        &mut self,
+        ui: &mut Ui,
+        id: EntityId,
+        entity: bevy_ecs::entity::Entity,
+        component: &str,
+    ) {
+        let world = &self.state.engine.world;
+        match component {
+            "Sprite" => {
+                if let Some(before) = world.get::<se_ecs::Sprite>(entity).cloned() {
+                    let mut after = before.clone();
+                    let r = color_button(ui, &mut after.color);
+                    tutorial::spotlight(ui.ctx(), self.state, Target::Color, &r);
+                    self.live_edit(id, entity, "Sprite", before, after, &[r]);
+                }
+            }
+            "Model3d" => {
+                if let Some(before) = world.get::<se_ecs::Model3d>(entity).cloned() {
+                    let mut after = before.clone();
+                    let r = color_button(ui, &mut after.tint);
+                    self.live_edit(id, entity, "Model3d", before, after, &[r]);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Réglage d'un composant par des champs : aperçu en direct, puis une seule commande
+    /// annulable quand la souris ou le clavier quitte les champs.
+    fn live_edit<T>(
+        &mut self,
+        id: EntityId,
+        entity: bevy_ecs::entity::Entity,
+        component: &'static str,
+        before: T,
+        after: T,
+        responses: &[egui::Response],
+    ) where
+        T: bevy_ecs::component::Component<Mutability = bevy_ecs::component::Mutable>
+            + serde::Serialize
+            + PartialEq,
+    {
+        let changed = after != before;
         let started = responses
             .iter()
             .any(|r| r.drag_started() || r.gained_focus());
         let ended = responses.iter().any(|r| r.drag_stopped() || r.lost_focus());
+        let key = Some((id, component));
         let drag = &mut self.ui_state.transform_drag;
-        if (started || (t != before && drag.id != Some(id)))
-            && drag.id != Some(id)
-            && let Ok(original) = serde_json::to_value(before)
+        if (started || changed)
+            && drag.id != key
+            && let Ok(original) = serde_json::to_value(&before)
         {
-            drag.id = Some(id);
+            drag.id = key;
             drag.original = Some(original);
         }
-        if t != before
-            && let Some(mut live) = self.state.engine.world.get_mut::<se_ecs::Transform>(entity)
-        {
+        if changed && let Some(mut live) = self.state.engine.world.get_mut::<T>(entity) {
             // Aperçu en direct ; la commande annulable est créée au relâchement.
-            *live = t;
+            *live = after;
             se_ecs::refresh_children(&mut self.state.engine.world, entity);
         }
         let dragging = responses.iter().any(egui::Response::dragged);
         let focused = responses.iter().any(egui::Response::has_focus);
-        if (ended || (!dragging && !focused))
-            && drag.id == Some(id)
+        // Les couleurs se règlent dans une fenêtre à part : on attend que la souris soit relâchée.
+        let held = responses
+            .iter()
+            .any(|r| r.ctx.input(|i| i.pointer.any_down()));
+        if (ended || (!dragging && !focused && !held))
+            && drag.id == key
             && let Some(original) = drag.original.take()
         {
             drag.id = None;
-            commit_transform(self.state, id, original);
+            commit_component(self.state, id, component, original);
         }
     }
 
@@ -2116,6 +2529,8 @@ impl Viewer<'_> {
                         "Double-clic : ouvrir la scène"
                     } else if rel.ends_with(".sesprite") {
                         "Double-clic : ouvrir dans le panneau Pixel art"
+                    } else if rel.ends_with(".luau") {
+                        "Double-clic : ouvrir dans l'onglet Code"
                     } else {
                         "Chemin à utiliser dans les composants"
                     });
@@ -2123,6 +2538,13 @@ impl Viewer<'_> {
                         let rel = rel.replace('\\', "/");
                         self.pixel_open(&rel);
                         self.ui_state.pixel.focus_tab = true;
+                    }
+                    if r.double_clicked() && rel.ends_with(".luau") {
+                        let rel = rel.replace('\\', "/");
+                        let script = rel
+                            .strip_prefix("scripts/")
+                            .map_or_else(|| format!("../{rel}"), str::to_owned);
+                        self.code_show(&script);
                     }
                     if r.double_clicked() && rel.ends_with(".sescene") {
                         self.ui_state
@@ -2189,13 +2611,9 @@ fn draw_gizmo(painter: &egui::Painter, tool: GizmoTool, center: egui::Pos2, rota
 }
 
 /// Remplace la prévisualisation par une vraie commande annulable.
-fn commit_transform(state: &mut EditorState, id: EntityId, original: Value) {
+fn commit_component(state: &mut EditorState, id: EntityId, component: &str, original: Value) {
     let Some(e) = state.entity(id) else { return };
-    let Ok(Some(current)) = state
-        .engine
-        .registry
-        .get(&state.engine.world, e, "Transform")
-    else {
+    let Ok(Some(current)) = state.engine.registry.get(&state.engine.world, e, component) else {
         return;
     };
     if current == original {
@@ -2206,11 +2624,11 @@ fn commit_transform(state: &mut EditorState, id: EntityId, original: Value) {
     let _ = state
         .engine
         .registry
-        .insert(&mut entity, "Transform", original);
+        .insert(&mut entity, component, original);
     se_ecs::refresh_children(&mut state.engine.world, e);
     state.execute(Command::SetComponent {
         id,
-        name: "Transform".into(),
+        name: component.to_owned(),
         value: current,
     });
 }

@@ -38,6 +38,9 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 |---|---|---|
 | Langage | Luau via `mlua` | Syntaxe Lua connue, typage optionnel, sandbox intégrée, très connu des IA |
 | Règle | L'état vit dans l'ECS, jamais dans Luau | Hot reload sans perte |
+| Événements (phase 135) | Fonctions nommées (`on_enter`, `timer.after(2, "close")`), jamais de fonction Luau gardée ; pas de `wait()` qui suspend un script | Une fonction ou une coroutine en attente serait perdue au rechargement et ne se sauvegarde pas |
+| Zones | Composant `Zone` testé sur la position des entités, sans rapier | Les joueurs réseau n'ont pas de corps physique ; marche en 2D, en 3D et sans physique |
+| Ordre d'un tick de scripts | `on_start`, événements et messages, minuteries, `on_tick` ; un message est reçu au tick suivant | Déterministe, aucune boucle infinie de messages |
 
 ## Éditeur et IA
 
@@ -736,6 +739,42 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Voix | Opus par une bibliothèque Rust (phase 130), à la place de l'ADPCM maison | Moins de débit à qualité égale |
 | Texte | Mise en forme par une bibliothèque Rust (phase 143) | Écritures arabe, hébraïque et indiennes |
 | Mobile | Android et iOS deviennent des plateformes officielles (phase 147) | Objectif du moteur |
+| API Luau | Une seule table décrit chaque fonction (types, explication, exemple) ; complétion, fichier `.d.luau`, wiki, MCP et tests en sortent. Les nouvelles fonctions prennent des arguments à la suite, contrôlés avant l'appel ; les services de gameplay gardent leur table d'arguments, partagée avec le MCP (phase 136) | Une documentation écrite à part finit fausse ; un débutant lit `camera.follow(self)` sans aide |
+| Réseau des scripts | Messages `net.*` sur le canal d'extension existant, expéditeur donné par la connexion, 32 messages par joueur et par tick ; rien ne passe par `message.*` (préfixe `net:` réservé) (phase 136) | Un client ne peut ni usurper un joueur ni déclencher un message interne du serveur |
+| Poussée et impulsion | `physics.push` ajoute une vitesse, quelle que soit la masse ; `physics.impulse` donne une quantité de mouvement (N·s) (phase 136) | Un débutant règle un saut en m/s ; la version physique reste disponible |
+| Navigation des scripts | `nav.go_to` construit seul le maillage des chemins s'il n'existe pas (phase 136) | Marche dès le premier essai, sans réglage |
+
+## Nouveau projet et modèles de jeu (phase 108)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Crate `se_starter` | Création de projet, modèles, projets récents et exemples dans un crate léger, sans moteur | L'éditeur, les outils MCP et l'installeur partagent le même code |
+| Modèles | Trois modèles embarqués dans les programmes, scripts commentés, réglages dans le composant `Data` | Un débutant règle son jeu depuis l'inspecteur avant de lire le code |
+| Projet sans fenêtre dédiée | L'écran d'accueil occupe toute la fenêtre ; sans projet, l'éditeur travaille dans un brouillon du dossier de données | L'éditeur et le serveur MCP restent disponibles avant le premier projet |
+| Changement de projet | La disposition des panneaux, le serveur MCP, ses jetons et les builds en cours sont gardés | Un client IA n'a pas à se reconnecter |
+| Exemples | Toujours ouverts dans une copie | Une mise à jour du moteur ne peut pas effacer le travail de l'utilisateur |
+| Vue 3D de l'éditeur | Rendu du jeu avec une caméra orbitale ; caméra de la scène pendant Play | Ce qu'on voit dans l'éditeur est ce que verra le joueur |
+| Déplacement en 3D | Seul l'objet déjà sélectionné se déplace ; glisser à côté tourne la caméra | Pas de déplacement involontaire |
+| `UiLabel` | Répliqué et dessiné partout où le jeu s'affiche | Un tableau des scores écrit par le serveur est visible sans script client |
+| « Jouer à plusieurs » | Serveur sur `127.0.0.1` et deux clients, lancés comme programmes séparés | Même code que le jeu publié, rien d'exposé sur le réseau |
+| Build sans Rust | Runtime précompilé dans `bin/runtime/`, livré par l'installeur ; compilation gardée dans le dépôt | Un débutant n'installe pas de chaîne de compilation |
+| Travail non enregistré | Les outils MCP de changement de projet refusent, sauf `discard: true` | Règle de confirmation avant écrasement |
+| Écran « Projets » du hub | Crée le projet lui-même puis lance l'éditeur avec `--project` | Fonctionne avec toutes les versions installées |
+| Dépendances | `image` dans l'éditeur, `wgpu` dans le client | Déjà dans la stack validée |
+
+## Tutoriels et aide aux débutants (phase 109)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Tutoriel | Il regarde l'état de l'éditeur et n'agit jamais à la place de l'utilisateur | Les gestes appris servent ensuite ; l'IA peut suivre le même parcours par MCP |
+| Projet du tutoriel | Un vrai projet, créé depuis le modèle de plateforme 2D | L'utilisateur termine avec un jeu compilé qu'il peut continuer |
+| Avancement | `tutoriel.json` dans le dossier de données de l'éditeur | Reprise possible, projet non modifié |
+| « Ajouter un script » | Script de départ commenté, qui bouge l'objet tout de suite | Un résultat visible avant d'écrire du code |
+| Nouvelle scène | Nom demandé à la création, option « scène de départ » cochée | Pas de fichier `sans_titre`, pas d'édition du `.seproj` à la main |
+| Erreur au démarrage | Message dans une fenêtre du système (PowerShell, `osascript`, `zenity` ou `kdialog`), sans dépendance | Un programme lancé d'un double-clic n'a pas de console |
+| Exemples | Attrape-étoiles (2D), circuit (3D, voiture), loup (en ligne), survie | Un exemple commenté par genre demandé dans la roadmap |
+| Code du wiki | Identique aux scripts de l'exemple, vérifié par un test | Un tutoriel ne peut pas se périmer sans que les tests le disent |
+| Validation | Phase non cochée tant qu'une personne qui n'a jamais codé n'a pas terminé le tutoriel | Critère de la roadmap |
 
 ## Objets attachés (phase 110)
 

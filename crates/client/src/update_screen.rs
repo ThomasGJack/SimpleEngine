@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 use se_i18n::{SUPPORTED_LANGUAGES, Translator, detect_language, engine_translator};
 use se_net::UpdateNotice;
 use se_render::{Camera2d, Sprite};
-use se_ui::{Font, PanelStyle, TextStyle, TextureLoader, Ui, UiRenderer, hex};
+use se_ui::{PanelStyle, TextStyle, TextureLoader, Ui, UiRenderer, hex};
 
 /// Construit et dessine l'écran de mise à jour avec l'UI en jeu (`se_ui`).
 pub struct UpdateScreen {
@@ -57,9 +57,7 @@ impl UpdateScreen {
 
     fn rebuild(&mut self, notice: &UpdateNotice) -> Result<()> {
         if self.ui.is_none() {
-            let font = Font::default_with_fallbacks(&self.asset_root).with_context(|| {
-                format!("polices de « {} » introuvables", self.asset_root.display())
-            })?;
+            let font = crate::hud::project_font(&self.asset_root)?;
             self.ui = Some(Ui::new(font));
         }
         let tr = self.translator()?.clone();

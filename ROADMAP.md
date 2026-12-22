@@ -84,7 +84,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Ajouté le 21 décembre 2026 : la v0.2 vise les débutants. Aujourd'hui, créer un projet ou ouvrir un exemple demande un terminal.)*
 
-### [ ] Phase 108 — Nouveau projet et modèles de jeu
+### [x] Phase 108 — Nouveau projet et modèles de jeu
 - **Livrables :** assistant « Nouveau projet » dans l'éditeur et le hub (nom, dossier, modèle), modèles 2D, 3D et multijoueur jouables dès la création ; liste des projets récents ; bouton « Ouvrir un exemple » ; un `.seproj` à double-cliquer pour chaque exemple ; création de projet par MCP.
 - **Validé si :** sans terminal, depuis une installation neuve, un débutant crée un projet à partir de chacun des trois modèles, le lance et le modifie en moins de 5 minutes.
 
@@ -324,14 +324,14 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 ## Bloc AH — Scripts Luau
 
-*(Aujourd'hui, un script n'a que `on_start` et `on_tick`.)*
+*(Avant la phase 135, un script n'avait que `on_start` et `on_tick`.)*
 
-### [ ] Phase 135 — Événements et minuteries
+### [x] Phase 135 — Événements et minuteries
 - **Vague :** 1
 - **Livrables :** contact, zone, clic, arrivée et départ d'un joueur, attente, messages entre scripts ; abonnements et minuteries rangés dans l'ECS, jamais dans Luau.
 - **Validé si :** une porte automatique s'écrit en moins de 10 lignes et survit à un rechargement du script.
 
-### [ ] Phase 136 — API complète et typée
+### [x] Phase 136 — API complète et typée
 - **Vague :** 2
 - **Livrables :** physique, caméra, interface, navigation, réseau ; types, documentation et auto-complétion produits depuis une seule source.
 - **Validé si :** un test vérifie que chaque fonction a son type, sa documentation et un exemple qui tourne.
