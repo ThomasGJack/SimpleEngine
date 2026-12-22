@@ -1367,6 +1367,7 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Hors de portée des instantanés (250 m) | Pose exacte de l'apparition, puis de chaque arrêt | Une position sur 16 bits n'y tient pas |
 | Rotation complète et taille | Trame à part, seulement pendant le changement, un quart du débit au plus ; véhicules exclus | Un joueur debout n'a besoin que du lacet : les instantanés restent aussi petits |
 | Entité de grande portée en mouvement au-delà de 250 m | Pose exacte environ une fois par seconde par le canal fiable | Les instantanés n'écrivent qu'à ± 256 m ; assez précis pour une carte, et presque gratuit |
+| Composant nouveau | Un essai oblige à choisir : envoyé (`SHOWN`) ou réservé au serveur (`SERVER_ONLY` de `decor_en_ligne.rs`) | Un oubli marche en solo et manque en ligne sans que personne le voie |
 | Changements vus entre deux pas de physique | Corrigé dans notre copie de Rapier (`PhysicsWorld::detect_collisions`), pas chez chaque appelant | Casse, monde miroir, outils et montée de marches passent tous par là ; le pas de simulation ne change pas |
 
 ## Fluide sur mauvaise connexion (phase 140)

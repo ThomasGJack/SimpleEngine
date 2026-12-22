@@ -14,6 +14,7 @@ use se_physics::{Collider, Collider3d};
 pub const SHOWN: &[&str] = &[
     // Rendu 3D.
     "AdvancedRendering",
+    "AimTarget",
     "Billboard",
     "CrowdLook",
     "CrowdOutfit",
@@ -33,6 +34,7 @@ pub const SHOWN: &[&str] = &[
     // Personnages.
     "Character",
     "Cloth",
+    "FootIk",
     "Figure",
     // Rendu 2D.
     "Light2d",

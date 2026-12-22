@@ -31,6 +31,9 @@ pub const LOCAL_FIELDS: &[(&str, &str)] = &[
     ("AnimGraph", "state"),
     ("Emote", "time"),
     ("SpriteAnimation", "time"),
+    // Pieds posés sur le sol : chaque machine les calcule pour l'image qu'elle montre.
+    ("FootIk", "feet"),
+    ("FootIk", "pelvis_offset"),
     ("Interaction", "time"),
     ("Ragdoll", "points"),
     ("Ragdoll", "previous"),

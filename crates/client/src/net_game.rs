@@ -742,6 +742,10 @@ impl NetSession {
         engine
             .world
             .insert_resource(se_physics::Physics3d::default());
+        // Pieds et corps qui tombent : le sol reçu du serveur, pas un plan à hauteur du modèle.
+        engine
+            .world
+            .insert_resource(se_anim::GroundProvider(se_physics::ground_height_3d));
         // Phase 158 : le même vent que le serveur, sans pousser les objets reçus.
         engine.world.insert_resource(se_wind::WindConfig {
             trust_marks: true,

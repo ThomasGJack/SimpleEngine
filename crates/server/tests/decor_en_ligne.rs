@@ -26,6 +26,7 @@ fn decor() -> Vec<(&'static str, Value)> {
             json!({"image": "sprites/arbre.png", "size": [2.0, 3.0]}),
         ),
         ("Decal3d", json!({"size": [1.0, 1.0, 1.0]})),
+        ("FootIk", json!({})),
         ("GrassField", json!({"area": [10.0, 10.0]})),
         ("Light2d", json!({"radius": 5.0})),
         (
@@ -360,4 +361,184 @@ fn a_far_moving_objective_stays_on_the_map() {
         false
     });
     assert!(worst < 25.0, "retard de {worst:.0} m sur la carte");
+}
+
+/// Un composant nouveau est soit envoyé aux joueurs, soit rangé ici parce qu'ils n'ont pas à le
+/// recevoir. Sans ce choix, il marche en solo et manque en ligne sans que personne le voie.
+const SERVER_ONLY: &[&str] = &[
+    "Aircraft",
+    "AuctionHouse",
+    "AudioListener",
+    "Autonomy",
+    "Brain",
+    "BrainFocus",
+    "BrainMotor",
+    "BrainOutput",
+    "BrainVars",
+    "BuildPiece",
+    "Camera2d",
+    "Camera3d",
+    "CameraFollow",
+    "CharacterController",
+    "CityPiece",
+    "Combatant",
+    "ContactSound",
+    "Crafting",
+    "CraftingStation",
+    "Creature",
+    "CreatureSpawner",
+    "CriminalRecord",
+    "Crop",
+    "CrowdGait",
+    "CrowdPriority",
+    "Data",
+    "DayCycle",
+    "DestructionSettings",
+    "DialogueState",
+    "Director",
+    "Dispatch",
+    "Door",
+    "DungeonInstance",
+    "EconomyLedger",
+    "Environment",
+    "Estate",
+    "Furniture",
+    "GroundEdit",
+    "Inventory",
+    "Job",
+    "JointLine",
+    "Joints2d",
+    "Joints3d",
+    "Key",
+    "Landmark",
+    "Ledger",
+    "LifeActivity",
+    "LifeMemory",
+    "LifeObject",
+    "LifePlace",
+    "Living",
+    "LivingCity",
+    "LivingPart",
+    "LivingPlace",
+    "Monster",
+    "Mood",
+    "NavAgent",
+    "NavCover",
+    "NavCrowd",
+    "NavElevator",
+    "NavGroup",
+    "NavLink",
+    "NavObstacle",
+    "NavQueue",
+    "NavQueueTicket",
+    "NavSurface",
+    "NavTrip",
+    "NavWander",
+    "Needs",
+    "NetAudible",
+    "NetImportance",
+    "NetReach",
+    "NoiseMaker",
+    "Npc",
+    "NpcMemory",
+    "NpcObserver",
+    "NpcPlace",
+    "Party",
+    "Perception",
+    "Phone",
+    "PhysicsBudget",
+    "Plant",
+    "Player",
+    "PlayerView",
+    "Property",
+    "QuestLog",
+    "RaceCamera",
+    "RaceCar",
+    "RaceGame",
+    "RaceHud",
+    "RacePiece",
+    "RaceProgress",
+    "RaceState",
+    "RealMaterial",
+    "Relationships",
+    "Resident",
+    "ResourceNode",
+    "RigidBody",
+    "RigidBody3d",
+    "RubbleShards",
+    "Script",
+    "ScriptState",
+    "Seated",
+    "Seats",
+    "SeeThrough",
+    "Senses",
+    "Shop",
+    "SimLod",
+    "SimViewer",
+    "Skills",
+    "SoftShape",
+    "Stroll",
+    "TalkMemory",
+    "TalkNpc",
+    "Town",
+    "TrackPoint",
+    "TrafficCar",
+    "Tree",
+    "Vegetation",
+    "VehicleAi",
+    "VehicleControls",
+    "VehicleState",
+    "Vitals",
+    "Wallet",
+    "WorldObject",
+    "Zone",
+    // Lèvres et visage capturés : rien ne les fait encore parler sur un serveur.
+    "FaceCapture",
+    "LipSync",
+];
+
+#[test]
+fn every_component_is_sent_or_known_to_stay_on_the_server() {
+    let config = ServerConfig {
+        port: 0,
+        ..ServerConfig::default()
+    };
+    let game = GameServer::new(&config).unwrap();
+    let names = game.engine.registry.names();
+    let forgotten: Vec<&str> = names
+        .iter()
+        .copied()
+        .filter(|n| !game.net.replicates(n) && !SERVER_ONLY.contains(n))
+        .collect();
+    assert!(
+        forgotten.is_empty(),
+        "visibles ou audibles : à ajouter à SHOWN (crates/server/src/shown.rs) ; sinon, à \
+         SERVER_ONLY : {forgotten:?}"
+    );
+    let useless: Vec<&&str> = SERVER_ONLY
+        .iter()
+        .filter(|n| game.net.replicates(n) || !names.contains(n))
+        .collect();
+    assert!(useless.is_empty(), "à retirer de SERVER_ONLY : {useless:?}");
+}
+
+/// Un personnage qui tombe ou pose le pied sur un plancher surélevé y trouve ce plancher chez le
+/// joueur aussi, et non un sol plat à sa propre hauteur.
+#[test]
+fn feet_and_falling_bodies_find_the_real_floor_online() {
+    let mut online = Online::start(
+        "plancher",
+        &[json!({"components": {
+            "Name": "plancher",
+            "Transform3d": {"translation": [4.0, 2.0, 0.0]},
+            "Collider3d": {"shape": {"box": {"half_extents": [2.0, 0.25, 2.0]}}},
+        }})],
+    );
+    let floor = |o: &mut Online| {
+        let world = &o.player.engine.world;
+        let ground = world.resource::<se_anim::GroundProvider>();
+        (ground.0)(world, Vec3::new(4.0, 5.0, 0.0))
+    };
+    let found = online.until(10, |o| floor(o).is_some_and(|y| (y - 2.25).abs() < 0.01));
+    assert!(found, "{:?}", floor(&mut online));
 }
