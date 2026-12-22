@@ -7,6 +7,8 @@
 //! Phase 22 : ciel, nuages, brouillard, pluie / neige, eau, herbe ([`Sky`]).
 //! Phase 23 : matériaux étendus ([`MaterialOverride`]), shaders WGSL personnalisés,
 //! particules GPU, décals, styles d'image ([`EffectsRenderer`]).
+//! Phase 123 : fumée et feu volumétriques ([`VolumeSystem`]), particules éclairées qui
+//! rebondissent sur le décor ([`Obstacle`]).
 //! Phase 21 : géométrie massive ([`MassiveRenderer`]), modèles intégrés (`@sapin`…).
 //!
 //! Phase 20 : ombres en cascades (PCF / PCSS), lumières ponctuelles ombrées, ombres de
@@ -20,6 +22,8 @@
 //! Phase 72 : Maille, géométrie virtualisée ([`MailleMesh`], [`MailleRenderer`]).
 
 mod animation;
+mod brdf;
+mod brdf_table;
 mod budget;
 mod builtin;
 mod camera;
@@ -39,15 +43,18 @@ mod model;
 mod myriade;
 mod nature;
 mod occlusion;
+mod pipelines;
 mod post;
 mod profile;
 mod raytrace;
+mod reference;
 mod renderer;
 mod residency;
 mod shadow_cache;
 mod simplify;
 mod upscale;
 mod vitrail;
+mod volume;
 
 pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
@@ -64,7 +71,8 @@ pub use crowd::{
 pub use crowd_gpu::{CrowdRenderer, IMPOSTOR_TILE};
 pub use cull::{CullGrid, Frustum, Side, SizeTest, Sphere, ViewCounts};
 pub use effects::{
-    DecalInstance, DecalKind, EffectsRenderer, EmitterKind, ParticleParams, ParticleSystem,
+    DecalInstance, DecalKind, EffectsRenderer, EmitterKind, GROUND_PATCH_SIDE, GroundPatch,
+    MAX_EFFECT_OBSTACLES, Obstacle, ObstacleShape, ParticleParams, ParticleReport, ParticleSystem,
     StyleMode, StyleSettings,
 };
 pub use hlod::{HLOD_CELL, hlod_cell};
@@ -97,8 +105,8 @@ pub use myriade::{
     cluster_index, depth_slice,
 };
 pub use nature::{
-    FoliageParams, GrassPatch, NatureRenderer, Sky, WaterSurface, sky_radiance_cpu,
-    sun_transmittance,
+    FoliageParams, GrassPatch, LiquidLook, MAX_TANK_LAYERS, NatureRenderer, Sky, TankLayer,
+    TankSurface, WaterSurface, sky_radiance_cpu, sun_transmittance,
 };
 pub use post::{
     AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
@@ -107,10 +115,13 @@ pub use post::{
     Streaming, Tonemap, Transparency, TransparencyMode, Vignette,
 };
 pub use profile::{PassTime, RenderProfile};
-pub use raytrace::{PathTraceSettings, RayTracingStats};
+pub use raytrace::RayTracingStats;
+pub(crate) use reference::reference_post;
+pub use reference::{PathTraceSettings, ReferenceStats};
+pub(crate) use renderer::reference_batch;
 pub use renderer::{
-    AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Renderer3d, SHADOW_MAP_SIZE,
-    StereoEye,
+    AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Mover, Renderer3d,
+    SHADOW_MAP_SIZE, StereoEye,
 };
 pub use residency::{
     MIN_STREAMED_SIDE, ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner,
@@ -119,3 +130,8 @@ pub use residency::{
 pub use simplify::{LodBuild, LodLevel, build_lods, simplify_mesh};
 pub use upscale::{DynamicResolution, UpscaleMode, Upscaler, Upscaling};
 pub use vitrail::VitrailStats;
+pub use volume::{
+    AIR_HEAT_CAPACITY, ENGINE_PER_LUX, FUEL_HEAT, GasState, MAX_VOLUMES, VOLUME_STEP, VolumeGrid,
+    VolumeParams, VolumeRenderer, VolumeReport, VolumeSystem, black_body_luminance, fireball,
+    flame_height, plume_velocity,
+};

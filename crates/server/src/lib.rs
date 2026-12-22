@@ -5,6 +5,7 @@
 //! avec les outils propres au serveur (`list_players`, `server_metrics`, `spawn_bots`,
 //! `kick_bots`) en plus de ceux du moteur, et les ressources de la phase 11.
 
+pub mod actions;
 pub mod admin;
 pub mod building;
 pub mod cluster;
@@ -97,8 +98,16 @@ pub struct GameServer {
     pub mods: Option<mods::ServerModsHost>,
     /// Phase 84 : joueurs VR (poses validées, saisies, dons, téléportations).
     pub xr: se_xr::XrServer,
+    /// Dernier refus VR écrit dans la console.
+    xr_logged: Option<Instant>,
+    /// Phase 141 : gestes des joueurs (portes, objets) validés et confirmés.
+    pub actions: se_action::ActionServer,
+    /// Phase 141 : essai `action_probe` en cours.
+    pub probe: Option<actions::ProbeRun>,
     /// Phase 65 : ville vivante, si la scène contient un `LivingCity`.
     pub city: Option<se_living_city::CityServer>,
+    /// Course du serveur, si la scène est un jeu de voiture (phase 171).
+    pub race: Option<se_race::net::RaceHost>,
     /// Phase 135 : joueurs annoncés aux scripts.
     script_players: script_players::ScriptPlayers,
     next_tick: Instant,
@@ -159,12 +168,16 @@ impl GameServer {
             world_persistence,
         } = setup;
         let mut engine = Engine::new(config.tick_rate)?;
+        // Terrain solide (phase 114), avant la physique du même tick.
+        se_terrain::install_terrain_solids(&mut engine, asset_root_of(config))?;
         // Physique calculée côté serveur (phase 15) ; enregistre aussi ses composants de scène.
         se_physics::install_physics(&mut engine, se_physics::PhysicsConfig::default())?;
         // Phase 35 : santé, armes et importance réseau dans les scènes et le MCP.
         se_combat::register_components(&mut engine.registry)?;
         // Phase 84 : avant la scène, qui peut contenir des objets à prendre (`Grabbable`).
         se_xr::register_xr_components(&mut engine.registry)?;
+        // Phase 141 : portes, objets à ramasser et armes, prédits par les clients.
+        se_action::register_action_components(&mut engine.registry)?;
         engine
             .registry
             .register::<se_net::NetImportance>("NetImportance")?;
@@ -173,7 +186,10 @@ impl GameServer {
             .registry
             .register::<se_net::NetAudible>("NetAudible")?;
         // Physique 3D (phase 18) : `rapier3d`, pour les scènes 3D et les avatars 3D.
-        se_physics::install_physics3d(&mut engine, se_physics::Physics3dConfig::default())?;
+        // Les liquides (phase 153) poussent les corps juste avant le pas de physique.
+        se_physics::register_physics3d_components(&mut engine.registry)?;
+        se_liquid::install_liquids(&mut engine);
+        se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
         // Monde modifiable (phase 29) : composants connus avant de relire un instantané.
         se_building::register_building_components(&mut engine.registry)?;
         // Gameplay prêt à l'emploi (phases 48+), avant l'hôte de scripts.
@@ -202,6 +218,17 @@ impl GameServer {
         let resources = resources.is_some();
         // Animation avancée (phase 31) : interactions à deux décidées ici, graphes, émotes.
         se_anim::install_anim(&mut engine, asset_root_of(config), true)?;
+        // Phase 141 : les tirs sont jugés sur la pose animée du modèle.
+        if let Some(model) = &config.player_model
+            && let Err(e) = engine
+                .world
+                .resource::<se_anim::AnimAssets>()
+                .skeleton(model)
+        {
+            eprintln!(
+                "attention : modèle des joueurs « {model} » illisible au serveur ({e}) ; les tirs seront jugés sur un corps droit"
+            );
+        }
         // Sol réel (boîtes `Collider3d`) pour l'IK, le ragdoll et le ragdoll actif (phase 33 bis).
         engine
             .world
@@ -213,6 +240,11 @@ impl GameServer {
         se_combat::install_melee(&mut engine)?;
         // Ville vivante (phase 65) : composants connus avant la scène et l'instantané.
         se_living_city::install_server(&mut engine)?;
+        // Véhicules et montures (phase 30) : pas fixe serveur, réplication du composant
+        // `Vehicle`, conduite par les entrées des joueurs (crochet de contrôle).
+        se_vehicle::install_server(&mut engine)?;
+        // Jeux de voiture (phase 171) : composants connus avant la scène, règles de course.
+        se_race::install(&mut engine)?;
         let mut restored = false;
         if let Some(dir) = restore {
             let count = load_world_snapshot(&mut engine.world, &engine.registry, dir)?;
@@ -236,9 +268,6 @@ impl GameServer {
         let admin = ServerAdmin::start(&admin, &config.name)?;
         // Monde modifiable (phase 29) : installé, rechargé depuis la base (qui fait foi).
         let building = BuildingState::start(&mut engine, world_persistence)?;
-        // Véhicules et montures (phase 30) : pas fixe serveur, réplication du composant
-        // `Vehicle`, conduite par les entrées des joueurs (crochet de contrôle).
-        se_vehicle::install_server(&mut engine)?;
         let mut replication = ReplicationRegistry::base();
         replication.add("Health", &engine.registry)?;
         // Phase 31 : animation avancée décidée par le serveur (phase 79 : Allure).
@@ -253,8 +282,15 @@ impl GameServer {
             replication.add(name, &engine.registry)?;
         }
         se_vehicle::add_replication(&mut replication, &engine.registry)?;
+        // Phase 115 : obstacles et terrain, pour que la prédiction des clients s'y heurte.
+        for name in ["Collider3d", "Collider", se_terrain::TERRAIN_COMPONENT] {
+            replication.add(name, &engine.registry)?;
+        }
         // Phase 84 : joueurs VR (tête et mains) et objets tenus, décidés par le serveur.
         for name in se_xr::XR_REPLICATED {
+            replication.add(name, &engine.registry)?;
+        }
+        for name in se_action::ACTION_REPLICATED {
             replication.add(name, &engine.registry)?;
         }
         // Phase 65 : la scène (ou l'instantané) contient un `LivingCity` → ville habitée.
@@ -271,17 +307,31 @@ impl GameServer {
                 city.plan.parked.len()
             );
         }
-        let mut net = NetServer::bind(&config, replication)?;
-        if let Some(city) = &city {
-            city.attach(&mut net);
+        // Phase 171 : la scène est un jeu de voiture → course tenue par le serveur.
+        let race = se_race::net::RaceHost::from_scene(&mut engine)?;
+        if let Some(race) = &race {
+            race.configure(&mut config);
         }
+        let mut net = NetServer::bind(&config, replication)?;
+        // Phase 115 : joueurs et bots marchent dans le monde physique, avec la règle que les
+        // clients rejouent. Le décor est posé avant la première arrivée.
+        let walk = se_walk::WalkConfig::from_section(config.character.as_ref(), config.is_3d())
+            .map_err(|e| anyhow::anyhow!("configuration du serveur : {e}"))?;
+        net.set_walker(Some(Box::new(se_walk::ServerCharacters::new(walk))));
+        se_terrain::terrain_solids_system(&mut engine.world);
         se_vehicle::install_net_server(&mut net);
+        if let Some(race) = &race {
+            race.attach(&mut net);
+        }
         net.set_join_filter(admin.join_filter());
         net.assign_net_ids(&mut engine.world);
         se_net::add_session_hooks(&mut engine.world);
         if let Some(p) = &persistence {
             net.set_session_loader(p.loader());
         }
+        let mut combat = Combat::new(CombatConfig::new(config.tick_rate));
+        // Phase 141 : la pose jugée est celle que les joueurs voient.
+        combat.avatar_clips = Some([config.walk_clip.clone(), config.idle_clip.clone()]);
         let now = Instant::now();
         Ok(Self {
             engine,
@@ -294,13 +344,17 @@ impl GameServer {
             social: social::Social::new(config.tick_rate),
             shard: None,
             tick_work: Duration::ZERO,
-            combat: Combat::new(CombatConfig::new(config.tick_rate)),
+            combat,
             registrar: None,
             admin,
             building,
             mods: None,
             xr: se_xr::XrServer::default(),
+            xr_logged: None,
+            actions: se_action::ActionServer::default(),
+            probe: None,
             city,
+            race,
             script_players: script_players::ScriptPlayers::default(),
             next_tick: now,
             last_receive: now,
@@ -324,13 +378,21 @@ impl GameServer {
         else {
             return;
         };
-        let ground = se_vehicle::world_ground(&self.engine.world);
+        let world = &self.engine.world;
+        let below = world
+            .get_resource::<se_physics::Physics3d>()
+            .and_then(|p| {
+                let filter = se_physics::QueryFilter3d::solid_ground();
+                p.ground_below(to + glam::Vec3::Y * 0.5, 4000.0, &filter)
+            })
+            .map(|hit| hit.point.y);
+        let height = below.unwrap_or_else(|| se_vehicle::world_ground(world).0.height(to.x, to.z));
         if let Some(mut transform) = self
             .engine
             .world
             .get_mut::<se_ecs::Transform3d>(viewer.entity)
         {
-            transform.translation.y = ground.0.height(to.x, to.z);
+            transform.translation.y = height;
         }
         self.admin
             .guard
@@ -359,7 +421,16 @@ impl GameServer {
                         self.land_teleport(player, from, to);
                     }
                     se_xr::XrEvent::Rejected { player, reason } => {
-                        eprintln!("VR : joueur {player} : {reason}");
+                        // Une ligne par seconde au plus : un client modifié remplirait le
+                        // disque.
+                        if self
+                            .xr_logged
+                            .is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
+                        {
+                            self.xr_logged = Some(Instant::now());
+                            let reason: String = reason.chars().take(200).collect();
+                            eprintln!("VR : joueur {player} : {reason}");
+                        }
                     }
                     _ => {}
                 }
@@ -385,6 +456,7 @@ impl GameServer {
             }
         }
         building::mark_replicated(&mut self.engine.world);
+        actions::mark_replicated(&mut self.engine.world);
         self.net.assign_net_ids(&mut self.engine.world);
         script_net::send(&mut self.net, &mut self.engine.world);
         if let Some(shard) = self.shard.as_mut() {
@@ -414,6 +486,8 @@ impl GameServer {
         self.net.sync_environment(&mut self.engine.world, step);
         // Positions du tick qui vient de partir : base de la compensation de lag.
         self.combat.record(self.net.tick(), &mut self.engine.world);
+        self.actions
+            .send_inventories(&mut self.net, &mut self.engine.world);
         lobby::refresh_registration(self);
         drop(scope);
         profiler.end_frame();
@@ -431,6 +505,12 @@ impl GameServer {
         let dt = now - self.last_receive;
         self.last_receive = now;
         self.net.receive(dt, &mut self.engine.world);
+        self.actions.pump(
+            &mut self.net,
+            &mut self.engine.world,
+            &self.engine.registry,
+            &mut self.xr,
+        );
         self.resolve_fire();
         if let Some(mut mcp) = self.mcp.take() {
             mcp.pump(self);
@@ -451,7 +531,11 @@ impl GameServer {
         admin::pump_web(self);
         self.building.queue_due(&mut self.engine);
         for event in &events {
-            if let ServerEvent::PlayerJoined { client_id, .. } = event {
+            if let ServerEvent::PlayerJoined {
+                client_id, net_id, ..
+            } = event
+            {
+                self.actions.forget(*net_id);
                 self.net
                     .send_environment(*client_id, &mut self.engine.world);
             }
@@ -460,6 +544,10 @@ impl GameServer {
             city.on_events(&mut self.net, &mut self.engine.world, &events);
             city.pump(&mut self.net, &mut self.engine);
         }
+        if let Some(race) = &mut self.race {
+            race.on_events(&mut self.net, &mut self.engine.world, &events);
+            race.pump(&mut self.net, &mut self.engine);
+        }
         if let Some(p) = self.persistence.as_mut() {
             for session in self.net.drain_departed() {
                 p.save_now(&session);
@@ -467,6 +555,9 @@ impl GameServer {
             if p.queue_due() {
                 p.queue(&self.net.connected_sessions(&self.engine.world));
             }
+        } else {
+            // Sans base, personne ne lit les départs : ne pas les accumuler.
+            self.net.drain_departed();
         }
         if let Some(mut manager) = self.engine.world.remove_non_send::<ResourceManager>() {
             // Paquets préparés par un redémarrage (console ou outil MCP `restart_resource`).
@@ -490,6 +581,19 @@ impl GameServer {
                 .combat
                 .resolve(&mut self.engine.world, &request, self.net.tick());
             self.net.send_combat_event(&event);
+            if let Some(shot) = self.combat.recent_shots().next_back()
+                && shot
+                    .verdict
+                    .suspicious(f64::from(self.net.tick()) - shot.render_tick)
+            {
+                self.actions.report(
+                    request.shooter,
+                    format!(
+                        "tir impossible : {}",
+                        event.reason.clone().unwrap_or_default()
+                    ),
+                );
+            }
             events.push(event);
         }
         events
@@ -590,7 +694,10 @@ pub fn equip_3d_avatars(world: &mut World) {
             se_physics::Collider3d::new(se_physics::ColliderShape3d::Capsule {
                 half_height: 0.6,
                 radius: 0.3,
-            }),
+            })
+            .in_layer(se_physics::CollisionLayer::Character)
+            // La position d'un personnage est celle de ses pieds.
+            .at_offset(glam::Vec3::Y * 0.9),
         ));
     }
 }

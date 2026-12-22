@@ -13,17 +13,20 @@ macro_rules! embedded {
     ($($name:literal),+ $(,)?) => { [$(($name, include_str!(concat!("../data/", $name)))),+] };
 }
 
-const FILES: [(&str, &str); 19] = embedded![
+const FILES: [(&str, &str); 22] = embedded![
     "sources.toml",
     "finishes.toml",
     "spectra.toml",
+    "fluid_spectra.toml",
     "elements.toml",
     "contacts.toml",
     "materials/ceramic.toml",
     "materials/concrete.toml",
+    "materials/gas.toml",
     "materials/glass.toml",
     "materials/ice.toml",
     "materials/leather.toml",
+    "materials/liquid.toml",
     "materials/metal.toml",
     "materials/paper.toml",
     "materials/plastic.toml",
@@ -83,11 +86,13 @@ fn fold(name: &str) -> String {
     out.trim().to_owned()
 }
 
-/// Distance d'édition, pour proposer les noms proches d'une faute de frappe.
+/// Distance d'édition, pour proposer les noms proches d'une faute de frappe. Seul le début de
+/// `a` compte : comparer un texte de plusieurs pages à chaque nom figerait le jeu.
 fn distance(a: &str, b: &str) -> usize {
+    const COMPARED: usize = 64;
     let b: Vec<char> = b.chars().collect();
     let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.chars().enumerate() {
+    for (i, ca) in a.chars().take(COMPARED).enumerate() {
         let mut diagonal = row[0];
         row[0] = i + 1;
         for (j, cb) in b.iter().enumerate() {
@@ -207,6 +212,12 @@ impl Library {
                     .iter()
                     .filter_map(|m| Some(m.sound_absorption.as_ref()?.source.as_str())),
             )
+            .chain(parsed.materials.iter().flat_map(|m| {
+                [&m.absorption, &m.scattering]
+                    .into_iter()
+                    .flatten()
+                    .map(|c| c.source.as_str())
+            }))
             .chain(parsed.friction.iter().map(|p| p.source.as_str()))
             .chain(parsed.rebound.iter().map(|p| p.source.as_str()))
             .chain(self.spectra.values().map(|s| s.source.as_str()))
@@ -403,6 +414,10 @@ impl Library {
     #[must_use]
     pub fn rebound_pairs(&self) -> &[ReboundPair] {
         &self.rebound
+    }
+
+    pub(crate) fn shared_observer(&self) -> Arc<Observer> {
+        Arc::clone(&self.observer)
     }
 
     pub(crate) fn observer(&self) -> &Observer {

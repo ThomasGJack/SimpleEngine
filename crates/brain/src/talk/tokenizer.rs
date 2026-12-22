@@ -125,6 +125,10 @@ pub fn pre_split(text: &str) -> Vec<&str> {
     out
 }
 
+/// Longueur maximale du texte d'un jeton (octets). Un fichier abîmé où chaque fusion double la
+/// précédente remplirait sinon la mémoire.
+const MAX_PIECE: usize = 1024;
+
 impl Tokenizer {
     /// Tokeniseur à partir de fusions connues (chargement d'un fichier).
     #[must_use]
@@ -149,8 +153,9 @@ impl Tokenizer {
         let mut pieces: Vec<Vec<u8>> = SPECIALS.iter().map(|s| s.as_bytes().to_vec()).collect();
         pieces.extend((0..=255u8).map(|b| vec![b]));
         for &(a, b) in &self.merges {
-            let mut p = pieces.get(a as usize).cloned().unwrap_or_default();
-            p.extend(pieces.get(b as usize).cloned().unwrap_or_default());
+            let part = |id: u32| pieces.get(id as usize).map_or(&[][..], Vec::as_slice);
+            let mut p = [part(a), part(b)].concat();
+            p.truncate(MAX_PIECE);
             pieces.push(p);
         }
         self.pieces = pieces;

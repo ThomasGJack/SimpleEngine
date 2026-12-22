@@ -1,20 +1,32 @@
-//! Hauteur du sol en 3D (phase 31) : rayon vertical vers le bas contre les `Collider3d` du
-//! monde ECS (boîtes orientées, sphères), sans passer par `rapier3d` : lecture seule,
-//! déterministe, utilisable pendant le rendu (IK des pieds, ragdoll).
+//! Hauteur du sol en 3D (phase 31) : rayon vertical vers le bas dans le monde physique
+//! commun (phase 114 : terrain, bâtiments, véhicules, caisses), utilisable pendant le rendu
+//! (IK des pieds).
 //!
-//! Les capsules (personnages) et les capteurs sont ignorés : un pied ne se pose pas sur le
-//! corps de son propre personnage.
+//! Sans [`Physics3d`] installé (outil, test, aperçu), la hauteur vient directement des
+//! `Collider3d` du monde ECS (boîtes orientées, sphères).
+//!
+//! Les personnages, leurs membres et les capteurs sont ignorés : un pied ne se pose pas sur
+//! le corps de son propre personnage.
 
 use bevy_ecs::world::World;
 use glam::{Mat4, Vec3};
 use se_ecs::Transform3d;
 
-use crate::physics3d::{Collider3d, ColliderShape3d};
+use crate::physics3d::{Collider3d, ColliderShape3d, Physics3d};
+use crate::query3d::QueryFilter3d;
+
+/// Profondeur maximale (m) à laquelle un sol est cherché.
+const MAX_DEPTH: f32 = 1000.0;
 
 /// Hauteur (Y) de la première surface sous `from` (rayon vers le bas, à partir de `from.y`
 /// compris), ou `None` s'il n'y a rien dessous.
 #[must_use]
 pub fn ground_height_3d(world: &World, from: Vec3) -> Option<f32> {
+    if let Some(physics) = world.get_resource::<Physics3d>() {
+        return physics
+            .ground_below(from, MAX_DEPTH, &QueryFilter3d::solid_ground())
+            .map(|hit| hit.point.y);
+    }
     let mut best: Option<f32> = None;
     let entities = world.iter_entities();
     for entity in entities {
@@ -26,14 +38,20 @@ pub fn ground_height_3d(world: &World, from: Vec3) -> Option<f32> {
         if collider.sensor {
             continue;
         }
-        let hit = match collider.shape {
+        let hit = match &collider.shape {
             ColliderShape3d::Box { half_extents } => {
-                ray_down_box(&transform.matrix(), half_extents, from)
+                ray_down_box(&transform.matrix(), *half_extents, from)
             }
             ColliderShape3d::Sphere { radius } => {
                 ray_down_sphere(transform.translation, radius * max_scale(transform), from)
             }
             ColliderShape3d::Capsule { .. } => None,
+            // Sans monde physique, la boîte qui contient la forme suffit.
+            other => {
+                let (low, high) = other.bounds();
+                let center = Mat4::from_translation((low + high) * 0.5);
+                ray_down_box(&(transform.matrix() * center), (high - low) * 0.5, from)
+            }
         };
         if let Some(y) = hit
             && y <= from.y + 1e-4

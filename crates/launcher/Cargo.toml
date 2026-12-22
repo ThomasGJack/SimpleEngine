@@ -9,6 +9,7 @@ description = "Launcher SimpleEngine : actualités, navigateur de serveurs, vér
 
 [dependencies]
 se_core.workspace = true
+se_starter.workspace = true
 se_render.workspace = true
 se_ui = { workspace = true, features = ["render"] }
 se_community.workspace = true

@@ -25,7 +25,7 @@ pub const SERVER_DIR: &str = "serveur";
 
 /// Binaire du serveur livré avec le runtime : `bin/server` pour `bin/runtime/client`
 /// (installation), ou à côté du runtime (dépôt).
-fn find_server(runtime: &Path) -> Option<PathBuf> {
+pub(crate) fn find_server(runtime: &Path) -> Option<PathBuf> {
     let extension = runtime
         .extension()
         .map(|e| format!(".{}", e.to_string_lossy()))
@@ -87,9 +87,14 @@ pub(crate) fn write_multiplayer(
             "# Serveur rejoint au lancement du jeu : remplacer l'adresse par celle du serveur.\n\
              version = 1\n\
              connect = {}\n\
-             title = {}\n",
+             title = {}\n{}",
             toml::Value::String(settings.address.clone()),
-            toml::Value::String(title.to_owned())
+            toml::Value::String(title.to_owned()),
+            if settings.menu {
+                "# Le jeu s'ouvre en solo ; son menu propose la partie en ligne.\nmenu = true\n"
+            } else {
+                ""
+            }
         ),
     )?;
 

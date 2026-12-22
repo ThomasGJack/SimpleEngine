@@ -76,9 +76,10 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Validé si :** le ciel avec nuages coûte au moins deux fois moins qu'avant (environ 7 ms sur Radeon 780M avant la phase), sans traînée visible quand la caméra tourne ou que l'heure change.
 - **État :** idée gardée par le mainteneur, à ne lancer que sur sa demande.
 
-### [ ] Phase 107 — Socle : fin de l'audit de fiabilité
+### [x] Phase 107 — Socle : fin de l'audit de fiabilité
 - **Livrables :** la CI de `main` n'est plus annulée par la fusion suivante (`cancel-in-progress` réservé aux PR) ; argent et quantités calculés sans dépassement d'entier (`checked_add`, `overflow-checks` pour le serveur distribué) ; tests unitaires des règles d'inventaire, d'artisanat et d'économie de `se_gameplay`, et de l'éditeur ; fuzzing des décodeurs réseau et des chargeurs `.sescene` et `.semod` ; symboles de debug allégés en développement (la compilation des tests remplit 60 Go) ; jeton MCP comparé en temps constant ; édition à plusieurs : le test `three_editors_converge_on_the_same_scene` (`se_collab`) échoue parfois, un éditeur perd une entité après des annulations simultanées, cause à trouver et à corriger ; dépendances signalées par `cargo audit` (abandonnées ou non sûres) remplacées ou justifiées ; essai à la main sous Windows de la confirmation de fermeture, de la restauration de l'autosave et de l'arrêt du serveur.
 - **Validé si :** un gain d'argent qui dépasserait la limite est refusé avec un message clair ; une heure de fuzzing par cible sans plantage ; deux fusions rapprochées donnent chacune un résultat de CI sur `main` ; les trois essais Windows sont réussis ; le test de collaboration à trois éditeurs passe 200 fois de suite.
+- **État :** faite. Gain au-delà de la limite refusé avec un message ; une heure de fuzzing pour chacune des quatre cibles, sans plantage ; les trois essais réussis sous Windows ; 200 passages de suite du test à trois éditeurs. La règle « une CI par fusion dans `main` » est en place dans `ci.yml` ; elle se constatera aux deux prochaines fusions rapprochées. La chasse aux bugs qui a suivi a laissé des tests d'entrées absurdes (scènes, réseau, scripts, outils MCP, 32 formats de fichiers, édition à plusieurs).
 
 ## Bloc Z — Premiers pas : la version 0.2 pour débutants
 
@@ -114,9 +115,10 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 ### [ ] Phase 113 — Très grands mondes
 - **Vague :** 4
 - **Livrables :** origine qui suit le joueur (rendu, physique, audio), positions précises loin du centre, compatible avec le découpage en tuiles et le réseau.
+- **À ne pas oublier (relevé en phase 115) :** le navigateur (Toile) ne charge pas encore les fichiers de terrain ; la hauteur donnée par le serveur y sert de sol. Il doit les lire comme le client de bureau.
 - **Validé si :** à 100 km du centre, ni tremblement d'image ni écart de physique par rapport au centre.
 
-### [ ] Phase 148 — Tout Rust
+### [x] Phase 148 — Tout Rust
 - **Vague :** 2
 - **Livrables :** `zstd` (C) et le chiffrement `ring` / `aws-lc` (C, assembleur) remplacés par des équivalents Rust s'ils sont aussi rapides et aussi sûrs, sinon le blocage est documenté ; liste des briques non Rust autorisées, vérifiée en CI.
 - **Validé si :** la CI refuse une nouvelle brique non Rust hors liste ; débit réseau et temps de chargement à 10 % près des mesures d'avant la phase.
@@ -125,12 +127,12 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Aujourd'hui, le déplacement réseau des joueurs ne teste aucune collision, les véhicules ne connaissent que le sol, le terrain est absent du monde physique et chaque ragdoll a le sien.)*
 
-### [ ] Phase 114 — Un seul monde physique
+### [x] Phase 114 — Un seul monde physique
 - **Vague :** 1
 - **Livrables :** terrain, Relief, bâtiments, joueurs, véhicules, ragdolls et tirs dans le même monde `rapier3d` ; groupes de collision ; une seule API de rayons et de balayages pour tout le moteur.
 - **Validé si :** une caisse posée sur le terrain est poussée par une voiture, bloque un joueur et arrête une balle.
 
-### [ ] Phase 150 — Physique de référence
+### [x] Phase 150 — Physique de référence
 - **Vague :** 1 (après la phase 114)
 - **Livrables :** banc de scènes au résultat connu par la formule (chute libre, pendule, plan incliné, rebond, choc entre deux masses, pile de caisses, corps articulé), lancé par les tests et par MCP ; mesure de l'énergie, de la quantité de mouvement, de la pénétration et du tremblement ; masses, frottements et rebonds tirés de la bibliothèque de matériaux (phase 152) ; réglages du solveur choisis d'après ces mesures.
 - **Validé si :** chute, pendule et rebond à 1 % près de la formule ; une caisse glisse à l'angle prévu à 1° près ; quantité de mouvement conservée à 0,1 % près dans un choc sans frottement ; une pile de 10 caisses reste immobile 60 s ; pénétration au repos sous 5 mm.
@@ -147,12 +149,12 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Sources :** données libres seulement, par exemple [refractiveindex.info](https://refractiveindex.info/about) (CC0) pour l'optique et [mendeleev](https://pypi.org/project/mendeleev) (MIT) pour les éléments, recoupées avec des publications. Pas de copie de MatWeb (redistribution interdite) ni des compilations sous droits du NIST. Licence de chaque source vérifiée avant import.
 - **Validé si :** les 118 éléments et au moins 300 matériaux sont présents, chaque valeur avec unité et source (vérifié en CI) ; 50 valeurs tirées au hasard sont confirmées par une seconde source ; choisir « acier », « chêne » ou « verre » règle d'un coup le poids, le frottement, le rebond, le son et l'aspect ; l'or, le cuivre et l'aluminium ont leur vraie couleur, calculée depuis leur indice optique, sans couleur réglée à la main.
 
-### [ ] Phase 115 — Personnage solide
+### [x] Phase 115 — Personnage solide
 - **Vague :** 1
 - **Livrables :** contrôleur de personnage 2D et 3D (murs, pentes, marches, saut, accroupi, plateformes mobiles), décidé au serveur et prédit chez le client avec les mêmes règles, client web compris.
 - **Validé si :** 200 bots dans une ville à 150 ms de latence : aucun ne traverse un mur et aucune correction n'est visible.
 
-### [ ] Phase 116 — Articulations, formes et contacts
+### [x] Phase 116 — Articulations, formes et contacts
 - **Vague :** 2
 - **Livrables :** charnières, glissières, ressorts, cordes ; formes convexes, maillages et formes composées ; frottement et rebond par couple de matériaux (phase 152) ; détection continue en 3D ; événements de contact et de zone.
 - **Validé si :** une porte, un pont de corde et une grue fonctionnent ; un projectile à 300 m/s ne traverse pas un mur de 10 cm.
@@ -172,10 +174,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** *(l'effondrement des bâtiments est en phase 160)* murs et vitres cassables selon la résistance réelle du matériau (phase 152), objets déformables, flottaison pour tout objet, débris limités par un budget.
 - **Validé si :** un mur se brise en 200 morceaux sur 10 clients en restant sous 20 Ko/s par joueur.
 
-### [ ] Phase 153 — Liquides et gaz réels
+### [x] Phase 153 — Liquides et gaz réels
 - **Vague :** 3 (après les phases 119, 121 et 152)
 - **Livrables :** au moins 60 liquides et 20 gaz dans la bibliothèque de la phase 152 (eau douce, eau de mer, huiles, essence, alcool, lait, sang, miel, mercure, lave…) : densité, viscosité, tension de surface, points de gel et d'ébullition, indice optique, absorption et diffusion par couleur ; reflet et réfraction calculés par les équations de Fresnel, couleur selon l'épaisseur traversée (loi de Beer-Lambert) ; flottaison, traînée et écoulement tirés de la densité et de la viscosité ; surfaces mouillées.
 - **Validé si :** le reflet de l'eau suit Fresnel à 1 % près à tous les angles ; la glace flotte avec environ 90 % de son volume sous l'eau et l'acier coule, sans réglage à la main ; l'huile reste au-dessus de l'eau ; le miel coule nettement moins vite que l'eau, dans le rapport de leurs viscosités ; l'eau profonde est bleutée et un verre d'eau reste clair avec les mêmes valeurs.
+- **Reste pour d'autres phases :** destruction et corps mous dans l'eau (119), ombres et caustiques dans le liquide (121), lave incandescente (154), poussée et pression des gaz (156), vagues qui portent, mélange et éclaboussures (161).
 
 ### [ ] Phase 154 — Chaleur et feu
 - **Vague :** 3 (après les phases 119 et 152)
@@ -216,14 +219,14 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** reprise après une perte du GPU (périphérique et ressources recréés), pipelines préparés avant la partie, `renderer.rs` découpé en modules, images de référence vérifiées sur les deux PC.
 - **Validé si :** une perte de GPU forcée en pleine partie : le jeu revient en moins de 5 s ; aucune saccade de compilation de shader dans la ville de démo.
 
-### [ ] Phase 149 — Lumière de référence
+### [x] Phase 149 — Lumière de référence
 - **Vague :** 1
 - **Livrables :** le path tracer (phases 24 et 104) devient l'image de vérité : textures, normales, rugosité, transparence, lampes ponctuelles, matériaux émissifs et ciel, que son mode temps réel ignore en partie aujourd'hui (couleur de base seule, pas de lampes ponctuelles) ; mêmes formules de matériau dans le path tracer et le rendu temps réel ; outil qui compare les deux images et montre où elles diffèrent (mesure d'écart perceptuel écrite en Rust), lancé par les tests et par MCP ; scènes d'essai : pièce fermée, miroir, métal rugueux, verre, rue mouillée de nuit, extérieur au soleil.
 - **Validé si :** une surface blanche dans une lumière uniforme ne crée ni ne perd d'énergie (écart sous 1 %) ; une lampe suit la loi en 1/d² à 1 % près ; pour chaque scène d'essai, l'écart du rendu temps réel est mesuré, et chaque défaut (reflet faux, fuite de lumière, ombre décollée) est listé avec sa cause.
 
 ### [ ] Phase 121 — Lumières réalistes
 - **Vague :** 3
-- **Livrables :** projecteurs, panneaux et tubes lumineux, profils IES, intensités en lumens et en lux, compatibles avec Myriade, Lueur et Rayons.
+- **Livrables :** projecteurs, panneaux et tubes lumineux, profils IES, intensités en lumens et en lux, compatibles avec Myriade, Lueur et Rayons ; correction des 13 défauts listés dans `docs/lumiere.md`, en commençant par la sonde de réflexion posée dans un objet (un métal reflète sa propre couleur ; test ignoré `metals_show_their_true_colour_in_high_quality`, à réactiver).
 - **Validé si :** phares, néons et lampe torche ombrés dans la ville de nuit, 60 FPS en « moyen » sur le PC fixe ; en « ultra », écart moyen à l'image de référence sous 5 % sur toutes les scènes d'essai de la phase 149, sans reflet faux ni fuite de lumière visible.
 
 ### [ ] Phase 122 — Rendu sur son propre fil
@@ -231,10 +234,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** extraction de l'état puis rendu en parallèle de la logique ; repli sur un seul fil dans le navigateur.
 - **Validé si :** un tick de 40 ms ne fait sauter aucune image à 60 FPS.
 
-### [ ] Phase 123 — Fumée, feu et particules réalistes
+### [x] Phase 123 — Fumée, feu et particules réalistes
 - **Vague :** 3
 - **Livrables :** particules éclairées et ombrées, collisions avec le décor, fumée et feu volumétriques, tri correct avec la transparence.
 - **Validé si :** une explosion de nuit éclaire sa fumée et ses étincelles rebondissent au sol.
+- **État :** validé le 2026-12-22 par MCP seul (« une explosion de nuit avec des étincelles », `crates/client/tests/fumee_mcp.rs`). Un feu de 300 kW donne 304 kW et des flammes de 1,55 m contre 1,48 m mesuré. Reste : temps par image sur le PC fixe, et vent du `WindField` (phase 158).
 
 ### [ ] Phase 159 — Nuages et météo vivants
 - **Vague :** 3 (après les phases 121 et 158)
@@ -250,6 +254,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3
 - **Livrables :** vecteurs de mouvement par objet (TAA, TAAU, flou de mouvement), sortie HDR, contrôle fin des couleurs.
 - **Validé si :** pas de traînée derrière une voiture à 100 km/h ; sortie HDR vérifiée sur un écran compatible.
+- **Reste :** le code est livré (lot 5) et le test de la voiture passe ; il manque la vérification de la sortie HDR sur un écran réel (`set_hdr_output {"mode": "auto"}`), puis passer ce réglage en `auto` par défaut.
 
 ### [ ] Phase 151 — Lumière optimisée à fond
 - **Vague :** 4 (après les phases 121 et 149)
@@ -270,10 +275,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** clips compressés, chargés à la demande, calcul des poses sur plusieurs cœurs.
 - **Validé si :** mémoire des clips divisée par 4 au moins, écart de pose sous 1 mm.
 
-### [ ] Phase 127 — Corps crédible
+### [x] Phase 127 — Corps crédible
 - **Vague :** 3
 - **Livrables :** mains posées sur les objets, regard, clips de relevé, ragdoll dans le monde physique commun (phase 114), masse de chaque membre tirée de tables anatomiques, articulations aux limites humaines, muscles à force limitée.
 - **Validé si :** un personnage ouvre une porte, tombe dans un escalier meublé puis se relève sans traverser le décor ; aucune articulation ne dépasse sa limite, aucun membre ne tremble au repos, et la chute du centre de masse suit la gravité à 2 % près tant que le corps est en l'air.
+- **Résultat :** scène refaite par MCP (`crates/client/tests/body_mcp.rs`) : immeuble créé en un appel puis meublé, porte ouverte à la main, chute dans l'escalier, relevé, mesures par `body_state`. Sur 30 chutes de face, de dos et de côté (`crates/anim/tests/credible_fall.rs`) : 30 relevés, aucun os dans le décor, 0,5° au plus au-delà d'une limite, accélération de 9,81 m/s² en l'air.
 
 ## Bloc AE — Audio
 
@@ -357,7 +363,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** vue avec obstacles, ouïe reliée aux sons du jeu, mémoire de ce qui a été perçu ; utilisables par Instinct et les arbres de comportement.
 - **Validé si :** un garde entend un pas, cherche, perd le joueur caché derrière un mur, puis abandonne.
 
-### [ ] Phase 163 — Vies de PNJ reliées
+### [x] Phase 163 — Vies de PNJ reliées
 - **Vague :** 3 (après les phases 137 et 138)
 - **Livrables :** les routines (phase 54), les cerveaux (66 à 69) et les dialogues (68) existent séparément ; ici, ils forment une seule vie : logement, travail, famille, amis, horaires, besoins ; mémoire durable de ce que le PNJ a vu ou entendu (phase 138), relations et réputation, rumeurs qui circulent de proche en proche ; réaction au monde (pluie, incendie, panne, crime, mort d'un proche) ; dialogue de la mini IA locale nourri par ces souvenirs, sans Internet ; calcul réduit pour les PNJ lointains ; vie d'un PNJ lisible dans l'éditeur et par MCP.
 - **Validé si :** dans une ville de 1000 PNJ, un vol vu par un témoin est connu du voisinage le lendemain, et le marchand volé en parle au joueur avec les bons faits ; un incendie fait fuir les habitants, puis ils se relogent ; les souvenirs survivent à un redémarrage ; moins de 5 ms par tick.
@@ -376,7 +382,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** retard d'interpolation adaptatif (fixe à 100 ms aujourd'hui), mouvement prolongé en cas de perte, graphique réseau à l'écran.
 - **Validé si :** 5 % de pertes et 50 ms de variation : aucun saut visible des autres joueurs.
 
-### [ ] Phase 141 — Actions instantanées
+### [x] Phase 141 — Actions instantanées
 - **Vague :** 3
 - **Livrables :** tirs, portes et objets prédits puis confirmés par le serveur ; touches par partie du corps en 3D, rembobinées.
 - **Validé si :** à 150 ms de latence, un tir et une porte réagissent dès l'image suivante ; les triches de la phase 41 restent détectées.
@@ -433,10 +439,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Demande du mainteneur : créer n'importe quel véhicule et le simuler à fond. La phase 30 a cinq modèles simples (voiture, moto, bateau, avion, cheval). La phase 118 fait les voitures ; ce bloc ajoute l'atelier et les autres familles. Chaque véhicule se règle d'« arcade » à « simulation », et la règle « juste d'abord, rapide ensuite » s'applique.)*
 
-### [ ] Phase 171 — Un jeu de voiture en quelques phrases
+### [x] Phase 171 — Un jeu de voiture en quelques phrases
 - **Vague :** 2 (après les phases 108 et 114 ; commence avec les véhicules « arcade » actuels, profite ensuite des phases 118 et 166)
 - **Livrables :** un débutant décrit son jeu à l'IA, qui le construit par MCP : outils de haut niveau pour le circuit ou la route (tracé, largeur, relief, virages relevés, décor, barrières), les voitures (« une petite sportive rouge, facile à conduire »), les règles (course, contre-la-montre, dérapage, poursuite, monde ouvert), les adversaires et le trafic, la caméra, le compteur et le classement, les sons, le multijoueur ; modèle de projet « Jeu de voiture » ; l'IA conduit elle-même le circuit pour vérifier qu'il se termine et règle la difficulté ; tout reste modifiable à la main dans l'éditeur ; les mêmes outils servent aux jeux de moto, de bateau et d'avion quand leurs phases sont faites.
 - **Validé si :** avec la demande « fais-moi un jeu de course avec 8 voitures sur une île » et cinq retouches en langage courant, l'IA livre par MCP un jeu complet (menu, course de 3 tours, adversaires, classement, sons) en moins de 30 minutes, sans code écrit par le débutant ; le jeu se compile, se joue à 4 en réseau, et l'IA termine la course.
+- **État (2026-12-22) :** fait avec les véhicules « arcade ». Par le vrai serveur MCP : jeu et cinq retouches en 3 s, course de 3 tours finie par l'IA et jeu compilé en 27 s au total (sans le temps de réflexion de l'IA qui parle au joueur) ; ce jeu compilé, avec son serveur, a été joué à 4 sur la même machine, chaque voiture conduite par l'IA, jusqu'au classement final (moins de 5 Ko/s par joueur). Suites : nouvelle physique (118, 166), motos, bateaux et avions (167 à 169), phares qui éclairent (le moteur n'a pas encore de projecteur).
 
 ### [ ] Phase 166 — Atelier de véhicules
 - **Vague :** 3 (après les phases 110, 116 et 118)

@@ -38,6 +38,14 @@ pub enum MatterError {
         /// Matériau.
         material: String,
     },
+    /// Un objet solide ne peut pas être fait d'un liquide ou d'un gaz.
+    #[error(
+        "« {0} » n'est pas solide : versez un liquide dans une cuve (liquid_tank) ou une étendue (liquid_surface)"
+    )]
+    NotSolid(String),
+    /// Un liquide est attendu.
+    #[error("« {0} » n'est pas un liquide ; liste : matter_list avec family = \"liquid\"")]
+    NotLiquid(String),
     /// Propriété nécessaire mais jamais mesurée.
     #[error("{property} de « {material} » : inconnue, aucune mesure dans la bibliothèque")]
     Unknown {

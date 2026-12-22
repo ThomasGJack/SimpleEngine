@@ -1,0 +1,319 @@
+//! Essai du circuit sans affichage : l'IA le conduit pour vérifier qu'il se termine, dire où
+//! il coince, et régler la force des adversaires.
+
+use glam::Vec2;
+use se_vehicle::{CarParams, FLAG_IN_WATER, VehicleParams, VehicleState, initial_state, step};
+use serde::Serialize;
+
+use crate::driver::{Driver, drive};
+use crate::ground::RaceGround;
+use crate::settings::Difficulty;
+use crate::track::Track;
+
+/// Pas de simulation de l'essai (celui du serveur).
+const DT: f32 = 0.05;
+/// Temps à partir duquel l'essai est abandonné : vitesse moyenne de 4 m/s.
+const SLOWEST: f32 = 4.0;
+
+/// Passage remarquable du circuit.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SlowSpot {
+    /// Distance depuis le départ (m).
+    pub at_m: f32,
+    /// Vitesse au plus bas (km/h).
+    pub speed_kmh: f32,
+    /// Rayon du virage (m).
+    pub radius_m: f32,
+}
+
+/// Compte rendu d'un essai.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TestDrive {
+    /// La voiture est allée au bout.
+    pub finished: bool,
+    /// Temps de chaque tour (s).
+    pub laps: Vec<f32>,
+    /// Vitesse moyenne (km/h).
+    pub average_kmh: f32,
+    /// Vitesse maximale atteinte (km/h).
+    pub top_kmh: f32,
+    /// Temps passé hors de la chaussée (s).
+    pub off_road_s: f32,
+    /// Endroit de l'arrêt si la voiture n'a pas fini (m depuis le départ).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stuck_at_m: Option<f32>,
+    /// Virages les plus lents, du plus lent au moins lent.
+    pub slowest: Vec<SlowSpot>,
+}
+
+impl TestDrive {
+    /// Meilleur tour lancé (le premier, départ arrêté, ne compte que s'il est seul).
+    #[must_use]
+    pub fn best_lap(&self) -> Option<f32> {
+        let from = usize::from(self.laps.len() > 1);
+        self.laps[from.min(self.laps.len())..]
+            .iter()
+            .copied()
+            .min_by(f32::total_cmp)
+    }
+}
+
+/// Paramètres de voiture, si ce véhicule en est une.
+#[must_use]
+pub fn car_of(params: &VehicleParams) -> Option<&CarParams> {
+    match params {
+        VehicleParams::Car(car) => Some(car),
+        _ => None,
+    }
+}
+
+/// Place de départ `slot` : deux files derrière la ligne.
+#[must_use]
+pub fn grid_place(track: &Track, slot: usize) -> (f32, f32) {
+    let row = (slot / 2) as f32;
+    let side = if slot.is_multiple_of(2) { -1.0 } else { 1.0 };
+    let behind = 7.0 + row * 9.0 + if side > 0.0 { 4.0 } else { 0.0 };
+    let s = if track.closed {
+        track.wrap(-behind)
+    } else {
+        (start_line(track) - behind).max(4.0)
+    };
+    let half = track.sample(s).half;
+    (s, side * (half * 0.42))
+}
+
+/// Distance de la ligne de départ (m) : 0 sur un circuit, assez loin pour la grille sinon.
+#[must_use]
+pub fn start_line(track: &Track) -> f32 {
+    if track.closed {
+        0.0
+    } else {
+        (track.length * 0.2).min(60.0)
+    }
+}
+
+/// Distance de la ligne d'arrivée (m).
+#[must_use]
+pub fn finish_line(track: &Track) -> f32 {
+    if track.closed {
+        0.0
+    } else {
+        track.length - (track.length * 0.15).min(45.0)
+    }
+}
+
+/// Longueur d'un tour (m), ou du départ à l'arrivée d'une route ouverte.
+#[must_use]
+pub fn lap_length(track: &Track) -> f32 {
+    if track.closed {
+        track.length
+    } else {
+        finish_line(track) - start_line(track)
+    }
+}
+
+/// État de départ d'une voiture posée à `s`, `lateral` m à droite du milieu.
+#[must_use]
+pub fn state_at(ground: &RaceGround, params: &VehicleParams, s: f32, lateral: f32) -> VehicleState {
+    let sample = ground.track.sample(s);
+    let p = sample.at(lateral);
+    initial_state(params, ground, Vec2::new(p.x, p.z), None, sample.yaw())
+}
+
+/// Conduit `laps` tours avec une voiture et un pilote de force `skill`.
+#[must_use]
+pub fn test_drive(ground: &RaceGround, params: &VehicleParams, skill: f32, laps: u32) -> TestDrive {
+    let track = &ground.track;
+    let mut report = TestDrive {
+        finished: false,
+        laps: Vec::new(),
+        average_kmh: 0.0,
+        top_kmh: 0.0,
+        off_road_s: 0.0,
+        stuck_at_m: None,
+        slowest: Vec::new(),
+    };
+    let Some(car) = car_of(params) else {
+        return report;
+    };
+    let laps = if track.closed { laps.max(1) } else { 1 };
+    let driver = Driver::new(skill);
+    let (s, lateral) = grid_place(track, 0);
+    let mut state = state_at(ground, params, s, lateral);
+    let mut last = track.project(Vec2::new(state.position.x, state.position.z));
+    let mut travelled = track.advance(start_line(track), last.s);
+    let start = travelled;
+    let lap = lap_length(track);
+    let limit = (lap * laps as f32 / SLOWEST / DT) as u32 + 400;
+    let mut lap_start = 0.0;
+    let mut speeds: Vec<(f32, f32)> = Vec::new();
+    let mut stuck = 0;
+    let mut time = 0.0;
+    let mut debt = 0.0;
+    for tick in 1..=limit {
+        let input = drive(track, &last, car, &state, &driver, &[], &mut debt, DT);
+        state = step(params, &state, input, ground, DT);
+        let now = track.project(Vec2::new(state.position.x, state.position.z));
+        travelled += track.advance(last.s, now.s);
+        last = now;
+        time = tick as f32 * DT;
+        report.top_kmh = report.top_kmh.max(state.speed * 3.6);
+        if now.distance > now.sample.half + 0.5 {
+            report.off_road_s += DT;
+        }
+        if travelled > lap.min(60.0) {
+            speeds.push((now.s, state.speed));
+        }
+        stuck = if state.ground_speed() < 1.0 || state.has(FLAG_IN_WATER) {
+            stuck + 1
+        } else {
+            0
+        };
+        if stuck > 100 {
+            break;
+        }
+        if travelled >= lap * (report.laps.len() + 1) as f32 {
+            report.laps.push(time - lap_start);
+            lap_start = time;
+            if report.laps.len() as u32 == laps {
+                report.finished = true;
+                break;
+            }
+        }
+    }
+    if !report.finished {
+        report.stuck_at_m = Some(last.s);
+    }
+    report.average_kmh = (travelled - start) / time.max(DT) * 3.6;
+    report.slowest = slowest(track, &speeds);
+    report
+}
+
+/// Les cinq minimums de vitesse les plus bas, à 40 m au moins les uns des autres.
+fn slowest(track: &Track, speeds: &[(f32, f32)]) -> Vec<SlowSpot> {
+    let mut sorted = speeds.to_vec();
+    sorted.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let mut out: Vec<SlowSpot> = Vec::new();
+    for (s, v) in sorted {
+        if out.len() == 5 {
+            break;
+        }
+        if out.iter().all(|o| track.gap(o.at_m, s) > 40.0) {
+            out.push(SlowSpot {
+                at_m: s.round(),
+                speed_kmh: (v * 3.6).round(),
+                radius_m: (1.0 / track.sample(s).curvature.abs().max(1e-3)).round(),
+            });
+        }
+    }
+    out
+}
+
+/// Écart au meilleur tour de l'IA visé pour les adversaires.
+fn target_ratio(difficulty: Difficulty) -> f32 {
+    match difficulty {
+        Difficulty::Easy => 1.15,
+        Difficulty::Normal => 1.08,
+        Difficulty::Hard => 1.02,
+    }
+}
+
+/// Force des adversaires qui donne, sur ce circuit et avec cette voiture, l'écart voulu au
+/// meilleur tour possible de l'IA. Rend la force, le tour de référence et le tour obtenu.
+#[must_use]
+pub fn tune(
+    ground: &RaceGround,
+    params: &VehicleParams,
+    difficulty: Difficulty,
+) -> Option<(f32, f32, f32)> {
+    let lap = |skill: f32| test_drive(ground, params, skill, 2).best_lap();
+    let reference = lap(1.0)?;
+    let goal = reference * target_ratio(difficulty);
+    let (mut slow, mut fast) = (0.4f32, 1.0f32);
+    let mut best = (1.0, reference);
+    for _ in 0..7 {
+        let middle = (slow + fast) * 0.5;
+        let time = lap(middle)?;
+        if (time - goal).abs() < (best.1 - goal).abs() {
+            best = (middle, time);
+        }
+        if time > goal {
+            slow = middle;
+        } else {
+            fast = middle;
+        }
+    }
+    Some(((best.0 * 1000.0).round() / 1000.0, reference, best.1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::{TrackRequest, generate_nodes};
+    use crate::settings::{CarSpec, CarStyle, Handling, Landscape, RaceGame};
+
+    pub(crate) fn ground(
+        seed: u64,
+        landscape: Landscape,
+        barriers: bool,
+        closed: bool,
+    ) -> RaceGround {
+        let game = RaceGame {
+            seed,
+            landscape,
+            closed,
+            ..RaceGame::default()
+        };
+        let request = TrackRequest {
+            seed,
+            twisty: (seed % 10) as f32 / 9.0,
+            ..TrackRequest::default()
+        };
+        let nodes = generate_nodes(&request, &game).unwrap();
+        let track = Track::build(&nodes, closed, game.banking.to_radians()).unwrap();
+        RaceGround::new(track, landscape, seed, barriers)
+    }
+
+    #[test]
+    fn the_ai_finishes_generated_tracks_and_stays_on_the_road() {
+        for seed in 0..10 {
+            for closed in [true, false] {
+                let landscape = Landscape::ALL[seed as usize % 5];
+                let g = ground(seed, landscape, seed % 2 == 0, closed);
+                let spec = CarSpec::default();
+                let r = test_drive(&g, &spec.params(), 1.0, 2);
+                assert!(r.finished, "graine {seed} {closed} : {r:?}");
+                assert!(r.off_road_s < 2.0, "graine {seed} {closed} : {r:?}");
+                assert!(r.average_kmh > 45.0, "graine {seed} {closed} : {r:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_car_can_be_driven() {
+        let g = ground(4, Landscape::Island, true, true);
+        for style in CarStyle::ALL {
+            for handling in Handling::ALL {
+                let spec = CarSpec {
+                    style: *style,
+                    handling: *handling,
+                    ..CarSpec::default()
+                };
+                let r = test_drive(&g, &spec.params(), 0.9, 1);
+                assert!(r.finished, "{style:?} {handling:?} : {r:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn stronger_drivers_are_faster_and_tuning_hits_its_target() {
+        let g = ground(3, Landscape::Forest, true, true);
+        let p = CarSpec::default().params();
+        let lap = |s| test_drive(&g, &p, s, 2).best_lap().unwrap();
+        assert!(lap(0.5) > lap(0.75) && lap(0.75) > lap(1.0));
+        let (easy, reference, time) = tune(&g, &p, Difficulty::Easy).unwrap();
+        let (hard, ..) = tune(&g, &p, Difficulty::Hard).unwrap();
+        assert!(easy < hard, "{easy} {hard}");
+        assert!((time / reference - 1.15).abs() < 0.03, "{time} {reference}");
+    }
+}

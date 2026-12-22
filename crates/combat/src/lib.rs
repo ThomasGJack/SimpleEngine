@@ -9,6 +9,8 @@
 //!    ([`PositionHistory`], ≈ 1 s de positions par tick, interpolées comme chez le client) ;
 //! 3. lance un rayon contre les boîtes des cibles **vivantes** rembobinées, vérifie la
 //!    **ligne de vue** contre les obstacles AABB (entités `Collider` immobiles) ;
+//!    Dans un monde 3D (phase 114), la balle part des yeux et le monde physique commun
+//!    (terrain, murs, véhicules, caisses) l'arrête ;
 //! 4. applique les dégâts au composant [`Health`] (état dans l'ECS, répliqué) et renvoie un
 //!    `CombatEvent` diffusé au tireur et aux joueurs qui voient la cible.
 //!
@@ -19,14 +21,18 @@
 //!   blesse à l'image de l'impact.
 //! - [`combat`] : [`Combat`] (`record`, `resolve`, `stats`, `recent_shots`), [`CombatConfig`].
 
+pub mod body;
 pub mod combat;
 pub mod components;
 pub mod history;
 pub mod melee;
 pub mod ray;
 
-pub use combat::{Combat, CombatConfig, CombatStats, ShotRecord, ShotVerdict};
-pub use components::{Health, Weapon, register_components};
-pub use history::PositionHistory;
+pub use body::{
+    BodyAt, HitBody, Zone, body_zones, clip_seconds, ray_body, ray_zones, standing_body,
+};
+pub use combat::{Combat, CombatConfig, CombatStats, ShotRecord, ShotVerdict, eye_of};
+pub use components::{Health, PartDamage, Weapon, register_components};
+pub use history::{Position, PositionHistory, Stance};
 pub use melee::{HIT_EVENT, MeleeHit, MeleeHits, MeleeRecord, install_melee};
 pub use ray::ray_aabb;

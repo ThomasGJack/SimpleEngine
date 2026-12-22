@@ -40,6 +40,7 @@ pub mod replication;
 pub mod server;
 #[cfg(feature = "native")]
 pub mod snapshot;
+pub mod walk;
 
 pub use aoi::{AoiGrid, DEFAULT_CELL_SIZE};
 pub use bandwidth::{
@@ -49,7 +50,8 @@ pub use bandwidth::{
 pub use bots::BotBrain;
 #[cfg(feature = "native")]
 pub use client::{
-    ClientOptions, ClientState, ControlUpdate, NetClient, QueueStatus, RemoteEntity, UpdateNotice,
+    ClientOptions, ClientState, ControlUpdate, NetClient, PredictionStats, QueueStatus,
+    RemoteEntity, UpdateNotice,
 };
 pub use compress::PacketCodec;
 #[cfg(feature = "native")]
@@ -64,16 +66,15 @@ pub use interpolation::{InterpolationBuffer, NetPose, ServerClock};
 pub use lag::{LagSettings, LaggySocket};
 pub use layer::{DEFAULT_LAYER, Layer};
 pub use movement::{
-    DEFAULT_PLAYER_SPEED, MoveInput, NetId, Player, Replicated, WalkRule, add_session_hooks,
-    apply_input, apply_input_facing, constrain_walk, from_plane, plane_of, player_color,
-    yaw_towards,
+    DEFAULT_PLAYER_SPEED, MoveInput, NetId, Player, Replicated, add_session_hooks, apply_input,
+    apply_input_facing, from_plane, plane_of, player_color, yaw_towards,
 };
 pub use priority::NetImportance;
 pub use protocol::{
-    CONTROL_STATE_MAX, ClientMessage, CombatEvent, ControlState, FLAG_AVATAR, FLAG_MOVING,
-    HelloMod, InputFrame, MAX_EXTENSION_BYTES, NETCODE_PROTOCOL_ID, NoticeKind, PROTOCOL_VERSION,
-    RejectReason, SNAPSHOT_DIMENSION_2D, SNAPSHOT_DIMENSION_3D, ServerMessage, Snapshot,
-    SnapshotEntity, connection_config,
+    BodyPart, CONTROL_STATE_MAX, ClientMessage, CombatEvent, ControlState, FLAG_AVATAR,
+    FLAG_MOVING, HelloMod, InputFrame, MAX_EXTENSION_BYTES, NETCODE_PROTOCOL_ID, NoticeKind,
+    POSITION_STEP, PROTOCOL_VERSION, RejectReason, SNAPSHOT_DIMENSION_2D, SNAPSHOT_DIMENSION_3D,
+    ServerMessage, Snapshot, SnapshotEntity, connection_config, dequantize_angle, quantize_angle,
 };
 pub use replication::{LOCAL_FIELDS, ReplicationRegistry, TRANSFORM3D};
 #[cfg(feature = "native")]
@@ -81,9 +82,13 @@ pub use server::handoff::{Arrival, ExportedKind, ExportedViewer, NET_ID_STRIDE, 
 #[cfg(feature = "native")]
 pub use server::{
     Admission, Bot, CONNECT_TOKEN_SECONDS, ControlHook, ExtensionMessage, FireRequest, JoinFilter,
-    JoinReport, LobbyEvent, ModCheck, NET_KEY_BYTES, NET_KEY_ENV, NetServer, PlayerSession,
-    QueueMember, QueueRow, ServerEvent, SessionLoader, SessionToken, ViewerInfo, ViewerStats,
-    WebAccess, WebTransportKind, new_net_key, parse_net_key, random_client_id,
+    JoinReport, LobbyEvent, MOVING_HOLD_TICKS, ModCheck, NET_KEY_BYTES, NET_KEY_ENV, NetServer,
+    PlayerSession, QueueMember, QueueRow, ServerEvent, SessionLoader, SessionToken, ViewerInfo,
+    ViewerStats, WebAccess, WebTransportKind, new_net_key, parse_net_key, random_client_id,
 };
 #[cfg(feature = "native")]
 pub use snapshot::{WORLD_SAVE_FILE, load_world_snapshot, save_world_snapshot};
+pub use walk::{
+    BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, ClientWalker, Ride, RideView, ServerWalker, WalkMove,
+    WalkState,
+};

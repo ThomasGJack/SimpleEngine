@@ -16,6 +16,7 @@ use std::hash::{BuildHasher, Hasher};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use subtle::ConstantTimeEq as _;
 
 /// Port HTTP par défaut.
 pub const DEFAULT_PORT: u16 = 7878;
@@ -167,9 +168,16 @@ impl McpConfig {
     /// Client correspondant à `token`.
     #[must_use]
     pub fn client_by_token(&self, token: &str) -> Option<&ClientEntry> {
-        self.clients
-            .iter()
-            .find(|c| !c.token.is_empty() && c.token == token)
+        // Temps constant : la durée de la réponse ne dit ni combien de caractères sont justes,
+        // ni quel client correspond.
+        let mut found = None;
+        for client in &self.clients {
+            let same = bool::from(client.token.as_bytes().ct_eq(token.as_bytes()));
+            if same && !client.token.is_empty() && found.is_none() {
+                found = Some(client);
+            }
+        }
+        found
     }
 
     /// Lit la configuration, ou la crée (client « claude-code », toutes permissions, jeton

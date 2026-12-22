@@ -23,6 +23,9 @@ use crate::{City, PopulateError};
 
 /// Longueur d'une voiture (m), pour les distances de sécurité.
 pub const CAR_LENGTH: f32 = 4.4;
+/// Hauteur (m) de l'origine d'une voiture au-dessus de la route : ses roues touchent le sol,
+/// comme celles d'une voiture à conduire (`ride_height`).
+pub const CAR_HEIGHT: f32 = 0.5;
 /// Distance minimale à l'arrêt entre deux voitures (m).
 const MIN_GAP: f32 = 2.0;
 /// Accélération (m/s²).
@@ -31,6 +34,13 @@ const ACCEL: f32 = 2.5;
 const BRAKE: f32 = 6.0;
 /// Recul de la ligne d'arrêt au bord du carrefour (m) : le passage piéton (3 m) reste libre.
 const STOP_LINE: f32 = 3.5;
+/// Largeur des passages piétons, au bord de chaque carrefour (m).
+pub const CROSSWALK: f32 = 3.0;
+/// Une voiture attend au plus ce temps (s) un piéton immobile sur sa voie, puis repart : un
+/// joueur absent ne bloque pas la ville.
+const PEDESTRIAN_PATIENCE: f32 = 15.0;
+/// Temps (s) pendant lequel elle l'ignore ensuite.
+const PEDESTRIAN_IGNORED: f32 = 5.0;
 /// Cycle d'un feu (s) : vert axe nord-sud, orange, rouge partout, vert axe est-ouest…
 pub const LIGHT_CYCLE: f32 = 32.0;
 /// Durée du vert pour un axe (s).
@@ -186,6 +196,53 @@ impl TrafficNetwork {
         out
     }
 
+    /// Centre des carrefours, passages piétons exclus : `(centre (x, z), demi-tailles)`. Avec
+    /// [`Self::road_segments`], les piétons ne traversent que sur les passages.
+    #[must_use]
+    pub fn crossroads(&self) -> Vec<(Vec2, Vec2)> {
+        self.north_south
+            .iter()
+            .flat_map(|ns| {
+                self.east_west.iter().map(|ew| {
+                    (
+                        Vec2::new(ns.center, ew.center),
+                        Vec2::new(ns.half_width, ew.half_width),
+                    )
+                })
+            })
+            .collect()
+    }
+
+    /// Passage piéton en `p` (x, z) : carrefour (rue nord-sud, rue est-ouest), axe de la rue
+    /// traversée et largeur de la chaussée. `None` ailleurs.
+    #[must_use]
+    pub fn crosswalk_at(&self, p: Vec2) -> Option<(usize, usize, Axis, f32)> {
+        let on = |streets: &[Street], at: f32, margin: f32| {
+            streets
+                .iter()
+                .position(|s| (at - s.center).abs() < s.half_width + margin)
+        };
+        match (
+            on(&self.north_south, p.x, 0.0),
+            on(&self.east_west, p.y, 0.0),
+        ) {
+            (Some(ns), None) => {
+                let ew = on(&self.east_west, p.y, CROSSWALK)?;
+                Some((
+                    ns,
+                    ew,
+                    Axis::NorthSouth,
+                    self.north_south[ns].half_width * 2.0,
+                ))
+            }
+            (None, Some(ew)) => {
+                let ns = on(&self.north_south, p.x, CROSSWALK)?;
+                Some((ns, ew, Axis::EastWest, self.east_west[ew].half_width * 2.0))
+            }
+            _ => None,
+        }
+    }
+
     /// État du feu pour l'axe `axis` au carrefour (`ns`, `ew`) à l'instant `time` (s).
     #[must_use]
     pub fn light(&self, ns: usize, ew: usize, axis: Axis, time: f32) -> Light {
@@ -237,6 +294,9 @@ pub struct Car {
     pub cruise: f32,
     /// Hasard propre à la voiture (choix aux carrefours).
     pub rng: Rng,
+    /// Temps passé à l'arrêt devant un piéton (s).
+    #[serde(default)]
+    pub waited: f32,
 }
 
 /// Un avion en circuit elliptique.
@@ -458,6 +518,7 @@ impl TrafficSim {
                 speed: cruise * 0.5,
                 cruise,
                 rng: car_rng,
+                waited: 0.0,
             });
         }
         if cars.len() < params.cars as usize {
@@ -494,6 +555,19 @@ impl TrafficSim {
         Ok(sim)
     }
 
+    /// `true` si un piéton qui s'engage maintenant en `p` à `speed` m/s a le temps de
+    /// traverser : les voitures de la rue ont le feu rouge jusqu'à son arrivée.
+    #[must_use]
+    pub fn can_cross(&self, p: Vec2, speed: f32) -> bool {
+        let Some((ns, ew, axis, width)) = self.network.crosswalk_at(p) else {
+            return true;
+        };
+        // Le rouge dure 17 s : même le plus lent traverse la plus large avenue.
+        let needed = (width / speed.max(0.5)).min(LIGHT_CYCLE - GREEN - AMBER - 3.0);
+        let red = |time| self.network.light(ns, ew, axis, time) == Light::Red;
+        red(self.time) && red(self.time + needed)
+    }
+
     /// Pose de la voiture `index`.
     #[must_use]
     pub fn car_pose(&self, index: usize) -> Option<Pose> {
@@ -514,7 +588,7 @@ impl TrafficSim {
             ),
         };
         Some(Pose {
-            position: Vec3::new(position.x, 0.0, position.y),
+            position: Vec3::new(position.x, CAR_HEIGHT, position.y),
             yaw_degrees: (-forward.x).atan2(-forward.y).to_degrees(),
             roll_degrees: 0.0,
         })
@@ -549,24 +623,36 @@ impl TrafficSim {
                 .then(a.cmp(&b))
         });
         let walkers = PedestrianGrid::new(pedestrians);
-        let mut leader: Option<(Axis, usize, i8, u8, f32)> = None;
+        let mut leader: Option<(Axis, usize, i8, u8, f32, f32)> = None;
         let mut targets = vec![0.0f32; self.cars.len()];
+        let mut waited = vec![0.0f32; self.cars.len()];
         for &i in &order {
             let car = &self.cars[i];
             let key = (car.axis, car.street, car.dir, car.lane);
             let mut free = f32::INFINITY;
-            if let Some((a, s, d, l, ls)) = leader
+            if let Some((a, s, d, l, ls, speed)) = leader
                 && (a, s, d, l) == key
             {
                 free = (ls - car.s).abs() - CAR_LENGTH - MIN_GAP;
+                if let Some(line) = self.blocked_exit(car, ls, speed) {
+                    free = free.min(line);
+                }
             }
             if let Some(stop) = self.stop_distance(car) {
                 free = free.min(stop);
             }
             if let Some(gap) = self.pedestrian_gap(i, &walkers) {
-                free = free.min(gap);
+                if car.waited < PEDESTRIAN_PATIENCE {
+                    // Arrêtée par ce piéton, et par rien d'autre.
+                    if car.speed < 0.1 && gap < 0.5 && gap < free {
+                        waited[i] = car.waited + dt;
+                    }
+                    free = free.min(gap);
+                } else if car.waited < PEDESTRIAN_PATIENCE + PEDESTRIAN_IGNORED {
+                    waited[i] = car.waited + dt;
+                }
             }
-            leader = Some((key.0, key.1, key.2, key.3, car.s));
+            leader = Some((key.0, key.1, key.2, key.3, car.s, car.speed));
             // Vitesse qui permet encore de s'arrêter dans l'espace libre.
             let safe = (2.0 * BRAKE * free.max(0.0)).sqrt();
             targets[i] = car.cruise.min(safe);
@@ -578,6 +664,7 @@ impl TrafficSim {
         for i in 0..self.cars.len() {
             let target = targets[i];
             let car = &mut self.cars[i];
+            car.waited = waited[i];
             car.speed = if target > car.speed {
                 (car.speed + ACCEL * dt).min(target)
             } else {
@@ -621,12 +708,22 @@ impl TrafficSim {
         let yaw = pose.yaw_degrees.to_radians();
         let fwd = Vec2::new(-yaw.sin(), -yaw.cos());
         let p = Vec2::new(pose.position.x, pose.position.z);
+        let car = &self.cars[index];
+        let street = self.network.streets(car.axis).get(car.street)?;
+        // Un piéton qui attend sur le trottoir n'arrête personne.
+        let on_road = |w: Vec2| {
+            let across = match car.axis {
+                Axis::NorthSouth => w.x,
+                Axis::EastWest => w.y,
+            };
+            (across - street.center).abs() < street.half_width
+        };
         let mut best: Option<f32> = None;
         walkers.around(p + fwd * 13.0, 14.0, |w| {
             let d = w - p;
             let ahead = d.dot(fwd);
             let side = d.perp_dot(fwd).abs();
-            if ahead > 0.0 && ahead < 25.0 && side < 1.6 {
+            if ahead > 0.0 && ahead < 25.0 && side < 1.6 && on_road(w) {
                 let gap = ahead - CAR_LENGTH * 0.5 - 1.5;
                 best = Some(best.map_or(gap, |b: f32| b.min(gap)));
             }
@@ -651,6 +748,20 @@ impl TrafficSim {
                 .find(|(_, c)| c.center < car.s)
                 .map(|(i, c)| (i, c.center))
         }
+    }
+
+    /// Distance jusqu'à la ligne d'arrêt si la voiture qui précède (en `leader`, à `speed`)
+    /// ne laisse pas la place de sortir du prochain carrefour : on n'y entre pas.
+    fn blocked_exit(&self, car: &Car, leader: f32, speed: f32) -> Option<f32> {
+        if speed > 2.0 {
+            return None;
+        }
+        let (index, at) = Self::next_crossing(&self.network, car)?;
+        let half = self.network.crossings(car.axis)[index].half_width;
+        let line = (at - car.s).abs() - half - STOP_LINE - CAR_LENGTH * 0.5;
+        let beyond = (leader - at) * f32::from(car.dir);
+        let room = half + STOP_LINE + CAR_LENGTH * 1.5 + MIN_GAP;
+        (line >= 0.0 && beyond > 0.0 && beyond < room).then_some(line)
     }
 
     /// Distance jusqu'à la ligne d'arrêt si le feu du prochain carrefour impose l'arrêt.
@@ -988,6 +1099,63 @@ mod tests {
         if s.cars[0].axis == axis {
             assert!(s.cars[0].speed < 0.5, "{:?}", s.cars[0]);
         }
+    }
+
+    #[test]
+    fn cars_ignore_walkers_on_the_sidewalk_and_a_player_who_stays_there() {
+        let mut s = sim(1);
+        let pose = s.car_pose(0).unwrap();
+        let axis = s.cars[0].axis;
+        let street = s.network.streets(axis)[s.cars[0].street].clone();
+        let yaw = pose.yaw_degrees.to_radians();
+        let fwd = Vec2::new(-yaw.sin(), -yaw.cos());
+        let right = Vec2::new(-fwd.y, fwd.x);
+        let p = Vec2::new(pose.position.x, pose.position.z);
+        let lateral = match axis {
+            Axis::NorthSouth => (p.x - street.center).abs(),
+            Axis::EastWest => (p.y - street.center).abs(),
+        };
+        let curb = p + fwd * 8.0 + right * (street.half_width - lateral + 0.1);
+        let grid = PedestrianGrid::new(&[curb]);
+        assert_eq!(s.pedestrian_gap(0, &grid), None, "sur le trottoir");
+        // Un joueur immobile au milieu de la voie : la voiture attend, puis finit par passer.
+        let blocker = [p + fwd * 12.0];
+        let start = s.cars[0].s;
+        for _ in 0..200 {
+            s.step_with_pedestrians(0.05, &blocker);
+        }
+        assert!((s.cars[0].s - start).abs() < 12.0);
+        for _ in 0..1200 {
+            s.step_with_pedestrians(0.05, &blocker);
+        }
+        assert!(s.cars[0].axis != axis || (s.cars[0].s - start).abs() > 12.0);
+    }
+
+    #[test]
+    fn walkers_cross_only_while_cars_have_a_red_light() {
+        let mut s = sim(1);
+        let (ns, ew) = (&s.network.north_south[1], &s.network.east_west[1]);
+        let on_walk = Vec2::new(ns.center, ew.center + ew.half_width + 1.5);
+        let (i, j, axis, width) = s.network.crosswalk_at(on_walk).unwrap();
+        assert_eq!((i, j, axis), (1, 1, Axis::NorthSouth));
+        assert_eq!(width, ns.half_width * 2.0);
+        assert!(
+            s.network
+                .crosswalk_at(Vec2::new(ns.center, ew.center))
+                .is_none()
+        );
+        let mut open = 0;
+        for k in 0..640 {
+            s.time = k as f32 * 0.1;
+            if s.can_cross(on_walk, 1.2) {
+                open += 1;
+                for t in 0..=10 {
+                    let at = s.time + width / 1.2 * t as f32 / 10.0;
+                    assert_eq!(s.network.light(1, 1, axis, at), Light::Red);
+                }
+            }
+        }
+        assert!(open > 60, "{open} dixièmes sur deux cycles");
     }
 
     #[test]

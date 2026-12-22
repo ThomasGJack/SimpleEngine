@@ -1,6 +1,82 @@
 [workspace]
 resolver = "3"
-members = ["crates/matter", "crates/anim", "crates/core", "crates/ecs", "crates/render", "crates/editor", "crates/client", "crates/command", "crates/script", "crates/script_api", "crates/senses", "crates/mcp", "crates/physics", "crates/input", "crates/audio", "crates/ui", "crates/i18n", "crates/net", "crates/server", "crates/assets", "crates/pixel", "crates/build", "crates/platform", "crates/resources", "crates/persist", "crates/cine", "crates/assetpipe", "crates/agents", "crates/deploy", "crates/tilemap", "crates/render2d", "crates/admin", "crates/gen", "crates/gamegen", "crates/world", "crates/lobby", "crates/nav", "crates/populate", "crates/terrain", "crates/building", "crates/combat", "crates/gameplay", "crates/vehicle", "crates/shard", "crates/chat", "crates/voice", "crates/character", "crates/cloth", "crates/shader", "crates/brain", "crates/installer", "crates/vcs", "crates/collab", "crates/proc", "crates/xr", "crates/openxr", "crates/mods", "crates/color", "crates/debug", "crates/store", "crates/community", "crates/launcher", "crates/trail", "crates/web", "crates/native_mods", "crates/native_mods/fixture", "crates/portal", "crates/living_city", "crates/starter", "crates/compat"]
+members = [
+    "crates/matter",
+    "crates/liquid",
+    "crates/anim",
+    "crates/core",
+    "crates/ecs",
+    "crates/render",
+    "crates/editor",
+    "crates/client",
+    "crates/command",
+    "crates/script",
+    "crates/script_api",
+    "crates/mcp",
+    "crates/physics",
+    "crates/input",
+    "crates/audio",
+    "crates/ui",
+    "crates/i18n",
+    "crates/net",
+    "crates/server",
+    "crates/assets",
+    "crates/pixel",
+    "crates/build",
+    "crates/platform",
+    "crates/resources",
+    "crates/persist",
+    "crates/cine",
+    "crates/assetpipe",
+    "crates/agents",
+    "crates/deploy",
+    "crates/tilemap",
+    "crates/render2d",
+    "crates/admin",
+    "crates/gen",
+    "crates/gamegen",
+    "crates/world",
+    "crates/lobby",
+    "crates/nav",
+    "crates/populate",
+    "crates/terrain",
+    "crates/building",
+    "crates/combat",
+    "crates/gameplay",
+    "crates/vehicle",
+    "crates/shard",
+    "crates/chat",
+    "crates/voice",
+    "crates/character",
+    "crates/cloth",
+    "crates/shader",
+    "crates/brain",
+    "crates/installer",
+    "crates/vcs",
+    "crates/collab",
+    "crates/proc",
+    "crates/xr",
+    "crates/openxr",
+    "crates/mods",
+    "crates/color",
+    "crates/debug",
+    "crates/store",
+    "crates/community",
+    "crates/launcher",
+    "crates/trail",
+    "crates/web",
+    "crates/native_mods",
+    "crates/native_mods/fixture",
+    "crates/portal",
+    "crates/living_city",
+    "crates/starter",
+    "crates/walk",
+    "crates/action",
+    "crates/senses",
+    "crates/race",
+    "crates/compat",
+    "crates/zstd",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -39,6 +115,7 @@ se_chat = { path = "crates/chat" }
 se_voice = { path = "crates/voice" }
 se_shard = { path = "crates/shard" }
 se_gameplay = { path = "crates/gameplay" }
+se_action = { path = "crates/action" }
 se_combat = { path = "crates/combat" }
 se_lobby = { path = "crates/lobby" }
 se_tilemap = { path = "crates/tilemap" }
@@ -61,6 +138,7 @@ se_proc = { path = "crates/proc" }
 se_vehicle = { path = "crates/vehicle" }
 se_trail = { path = "crates/trail" }
 se_living_city = { path = "crates/living_city" }
+se_race = { path = "crates/race" }
 se_xr = { path = "crates/xr" }
 se_openxr = { path = "crates/openxr" }
 se_shader = { path = "crates/shader" }
@@ -71,8 +149,10 @@ se_community = { path = "crates/community" }
 se_mods = { path = "crates/mods" }
 se_native_mods = { path = "crates/native_mods" }
 se_portal = { path = "crates/portal" }
+se_walk = { path = "crates/walk" }
 se_starter = { path = "crates/starter" }
 se_matter = { path = "crates/matter" }
+se_liquid = { path = "crates/liquid" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
@@ -157,7 +237,10 @@ tracing-tracy = "0.12"
 # Phase 64 : langue de l'interface du système (Windows, macOS ; Linux par variables d'environnement)
 sys-locale = "0.3"
 # Phase 35 (paquets réseau) et 60 (pipeline d'assets : KTX2, archives, PSD) : zstd
+# Phase 148 : ce nom désigne `crates/zstd` (voir `[patch.crates-io]` en bas), un codec en Rust.
 zstd = { version = "0.14", default-features = false }
+# Phase 148 : le codec zstd lui-même. Utilisé seulement par `crates/zstd`.
+structured-zstd = { version = "0.5", default-features = false, features = ["std", "kernel-scalar", "kernel-sse", "kernel-bmi2", "kernel-avx2", "kernel-neon", "kernel-simd128"] }
 # Phase 101 : réserve de fils persistante (Élan) : lancer des fils à chaque tick coûtait
 # des allocations et ~50 µs par fil ; `join` de rayon n'alloue pas.
 rayon = "1"
@@ -169,10 +252,27 @@ psd = "0.3"
 # aléa du système pour leurs clés (déjà dans l'arbre).
 semver = "1"
 ed25519-dalek = { version = "3", default-features = false, features = ["zeroize"] }
+# Phase 107 : comparaison de jetons en temps constant (déjà présent par ed25519-dalek, Rust pur).
+subtle = "2.6"
 getrandom = "0.2"
 # Phase 103 (Élan 6) : profil du runtime distribué d'un jeu (`sebuild`). LTO fin et une seule
 # unité de code : binaire plus petit et plus rapide ; symboles retirés (non livrés au joueur).
 # Plus lent à compiler qu'un `--release` : réservé au build de distribution.
+# Phase 107 : dans le serveur et les règles d'argent et d'objets, un dépassement d'entier
+# s'arrête au lieu de donner en silence un montant faux. Les calculs prévus passent par
+# `checked_*` / `saturating_*` ; ceci est le dernier filet. `dist` en hérite.
+[profile.release.package.se_gameplay]
+overflow-checks = true
+
+[profile.release.package.se_store]
+overflow-checks = true
+
+[profile.release.package.se_persist]
+overflow-checks = true
+
+[profile.release.package.server]
+overflow-checks = true
+
 [profile.dist]
 inherits = "release"
 lto = "thin"
@@ -192,6 +292,13 @@ split-debuginfo = "packed"
 # compilation incrémentale, mais l'éditeur en debug et les tests tournent bien plus vite.
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
+
+# Phase 107 : nos crates ne gardent que les numéros de ligne (piles d'erreur lisibles). Avec
+# les symboles complets, compiler tous les tests remplit plus de 60 Go. Pour un débogueur
+# (variables locales) : `CARGO_PROFILE_DEV_DEBUG=full cargo build -p <crate>`.
+[profile.dev]
+debug = "line-tables-only"
 
 # Phase 26 : le terrain (bruit, érosion, maillage de 1001×1001 points) est optimisé même en
 # debug, sinon les tests et l'outil MCP mettent des dizaines de secondes.
@@ -209,8 +316,23 @@ opt-level = 2
 [profile.dev.package.se_brain]
 opt-level = 2
 
+# Phase 115 : 200 joueurs simulés dans un test ; la prédiction rejoue une dizaine d'entrées par
+# instantané et par client.
+[profile.dev.package.se_physics]
+opt-level = 2
+
+[profile.dev.package.se_walk]
+opt-level = 2
+
+[profile.dev.package.se_net]
+opt-level = 2
+
 # Navmesh à étages (phase 137) : balayage des solides et A*, même raison.
 [profile.dev.package.se_nav]
+opt-level = 2
+
+# Jeux de voiture (phase 171) : maillage du terrain, textures et essais du circuit.
+[profile.dev.package.se_race]
 opt-level = 2
 
 [workspace.lints.rust]
@@ -219,3 +341,8 @@ unsafe_code = "deny"
 [workspace.lints.clippy]
 unwrap_used = "deny"
 expect_used = "deny"
+
+# Phase 148 (tout Rust) : le paquet `zstd` de crates.io compile la bibliothèque C. Notre crate
+# le remplace dans tout l'arbre, y compris pour `zip`, avec un codec en Rust.
+[patch.crates-io]
+zstd = { path = "crates/zstd" }

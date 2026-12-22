@@ -18,7 +18,7 @@ use se_nav::{
     NavMode, NavWander, NavWorld, Rng,
 };
 use se_net::{NetServer, NoticeKind, Player, Replicated, ServerConfig, ServerEvent};
-use se_populate::{Pedestrian, TrafficCar, TrafficParams, TrafficSim};
+use se_populate::{CROSSWALK, Pedestrian, TrafficCar, TrafficParams, TrafficSim};
 use se_vehicle::{GroundResource, Seated, Seats, Vehicle, VehicleKind, VehicleState};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -107,7 +107,7 @@ pub fn install_server(engine: &mut Engine) -> Result<(), LivingCityError> {
     Ok(())
 }
 
-/// Système exclusif : hauteur des joueurs à pied, obstacles vus par la circulation, retour
+/// Système exclusif : obstacles vus par la circulation, retour
 /// des voitures abandonnées, réapprovisionnement.
 fn city_step(world: &mut World) {
     let Some(CityGroundResource(ground)) = world.get_resource::<CityGroundResource>().cloned()
@@ -115,13 +115,6 @@ fn city_step(world: &mut World) {
         return;
     };
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
-    let mut players = world.query_filtered::<&mut Transform3d, (With<Player>, Without<Seated>)>();
-    for mut transform in players.iter_mut(world) {
-        let y = ground.height(transform.translation.x, transform.translation.z);
-        if transform.translation.y != y {
-            transform.translation.y = y;
-        }
-    }
     let new: Vec<Entity> = world
         .query_filtered::<Entity, (With<Player>, Without<Pedestrian>)>()
         .iter(world)
@@ -149,9 +142,9 @@ struct Detour {
     clear: f32,
 }
 
-/// Un piéton attend au plus ce temps (s) devant une voiture arrêtée dans la circulation, puis
-/// la contourne.
-const MAX_WAIT: f32 = 8.0;
+/// Un piéton attend au plus ce temps (s) devant une voiture arrêtée sur son passage, puis
+/// passe : elle l'attend elle aussi.
+const MAX_WAIT: f32 = 4.0;
 /// Voiture vue par les piétons : centre, avant, et `true` si elle est garée.
 type CarSpot = (Vec2, Vec2, bool);
 /// Demi-tailles (largeur, longueur) d'une voiture, marge comprise (m).
@@ -192,9 +185,18 @@ fn slide_around(
     (at + side * moved.x + forward * moved.y, sense)
 }
 
-/// Les piétons s'arrêtent devant une voiture de la circulation et contournent les voitures
-/// garées (les voitures, elles, freinent devant eux : [`se_populate::traffic_step`]).
+/// Les piétons traversent au feu, s'arrêtent devant une voiture de la circulation et
+/// contournent les voitures garées (les voitures, elles, freinent devant ceux qui sont sur la
+/// chaussée : [`se_populate::traffic_step`]).
 fn hold_walkers(world: &mut World, dt: f32) {
+    let traffic = world.remove_resource::<TrafficSim>();
+    hold_walkers_with(world, traffic.as_ref(), dt);
+    if let Some(traffic) = traffic {
+        world.insert_resource(traffic);
+    }
+}
+
+fn hold_walkers_with(world: &mut World, traffic: Option<&TrafficSim>, dt: f32) {
     const CELL: f32 = 8.0;
     let cell = |p: Vec2| ((p.x / CELL).floor() as i32, (p.y / CELL).floor() as i32);
     let ahead = |yaw_degrees: f32| {
@@ -238,9 +240,9 @@ fn hold_walkers(world: &mut World, dt: f32) {
     for (entity, mut t, mut agent, mut animator, waiting, detour) in walkers.iter_mut(world) {
         let p = Vec2::new(t.translation.x, t.translation.z);
         let heading = ahead(t.rotation.y);
-        // Au contact d'une voiture : il la longe au lieu de la traverser.
+        // Au contact d'une voiture garée : il la longe au lieu de la traverser.
         let touching = car_at(p);
-        if let Some((at, forward, _)) = touching {
+        if let Some((at, forward, true)) = touching {
             let sense = detour.as_ref().map(|d| d.sense);
             let (to, sense) = slide_around((at, forward), p, heading, agent.speed * dt, sense);
             t.translation.x = to.x;
@@ -256,9 +258,15 @@ fn hold_walkers(world: &mut World, dt: f32) {
             }
         }
         let inside = touching.is_some();
-        let hold = !inside && car_at(p + heading * 0.9).is_some_and(|(_, _, parked)| !parked);
+        let next = p + heading * 0.9;
+        let hold = !inside && car_at(next).is_some_and(|(_, _, parked)| !parked);
+        // Du trottoir, il ne s'engage que si les voitures ont le rouge assez longtemps.
+        let walking = waiting.as_ref().map_or(agent.speed, |w| w.speed);
+        let red_man = traffic.is_some_and(|sim| {
+            sim.network.crosswalk_at(p).is_none() && !sim.can_cross(next, walking)
+        });
         match waiting {
-            None if hold => {
+            None if hold || red_man => {
                 stop.push((
                     entity,
                     Waiting {
@@ -270,13 +278,18 @@ fn hold_walkers(world: &mut World, dt: f32) {
                 "repos".clone_into(&mut animator.clip);
             }
             Some(mut w) => {
-                w.since += dt;
-                if agent.speed == 0.0 && (!hold || w.since > MAX_WAIT) {
+                // Au feu, le temps d'attente devant une voiture ne court pas.
+                w.since = if red_man { 0.0 } else { w.since + dt };
+                if red_man && agent.speed != 0.0 {
+                    agent.speed = 0.0;
+                    "repos".clone_into(&mut animator.clip);
+                }
+                if agent.speed == 0.0 && !red_man && (!hold || w.since > MAX_WAIT) {
                     agent.speed = w.speed;
                     "marche".clone_into(&mut animator.clip);
                 }
                 // Gardé tant qu'il contourne la voiture : il ne s'arrête pas deux fois.
-                if !hold && !inside {
+                if !hold && !red_man && !inside {
                     go.push(entity);
                 }
             }
@@ -372,12 +385,12 @@ fn restock(world: &mut World, dt: f32) {
 /// # Errors
 /// Réglages hors limites, navmesh impossible.
 pub fn populate_from_scene(engine: &mut Engine) -> Result<Option<CityServer>, LivingCityError> {
-    let Some(settings) = engine
+    let Some((root, settings)) = engine
         .world
-        .query::<&LivingCity>()
+        .query::<(Entity, &LivingCity)>()
         .iter(&engine.world)
         .next()
-        .cloned()
+        .map(|(e, c)| (e, c.clone()))
     else {
         return Ok(None);
     };
@@ -391,6 +404,7 @@ pub fn populate_from_scene(engine: &mut Engine) -> Result<Option<CityServer>, Li
     for entity in old {
         world.despawn(entity);
     }
+    ground.make_solid(world, root)?;
     world.insert_resource(CityGroundResource(ground.clone()));
     let shared = Arc::new(SharedGround(ground.clone()));
     world.insert_resource(GroundResource(shared.clone()));
@@ -464,12 +478,13 @@ fn spawn_walkers(
         return Ok(0);
     }
     let bounds = plan.city.bounds;
-    // Chaussées interdites hors des passages : on marche sur les trottoirs et on traverse
-    // aux carrefours, où les voitures s'arrêtent.
+    // Chaussées et centres des carrefours interdits : on marche sur les trottoirs et on
+    // traverse sur les passages, au feu.
     let roads = plan
         .network
-        .road_segments(3.0)
+        .road_segments(CROSSWALK)
         .into_iter()
+        .chain(plan.network.crossroads())
         .map(|(center, half)| Footprint::rect(center, half));
     let parked = plan
         .parked
@@ -602,11 +617,6 @@ impl CityServer {
         }
     }
 
-    /// Branche les murs sur le déplacement des joueurs.
-    pub fn attach(&self, net: &mut NetServer) {
-        net.set_walk_rule(Some(self.ground.walk_rule()));
-    }
-
     /// Arrivées : réglages du décor pour le client, porte-monnaie et sac pour l'avatar.
     pub fn on_events(&self, net: &mut NetServer, world: &mut World, events: &[ServerEvent]) {
         for event in events {
@@ -702,6 +712,36 @@ pub fn nearest_shop(plan: &LivingPlan, at: Vec2) -> Option<(usize, &crate::ShopS
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn traffic_cars_stand_on_their_wheels() {
+        let mut engine = Engine::new(20.0).unwrap();
+        install_server(&mut engine).unwrap();
+        engine.world.spawn(LivingCity::default());
+        populate_from_scene(&mut engine).unwrap().unwrap();
+        engine.tick();
+        let world = &mut engine.world;
+        let ground = world.resource::<CityGroundResource>().0.clone();
+        let above = |t: &Transform3d| {
+            let at = t.translation;
+            at.y - ground.height(at.x, at.z)
+        };
+        // Même modèle, même hauteur : les voitures à conduire sont posées par leur suspension.
+        let parked = world
+            .query_filtered::<&Transform3d, With<ParkedCar>>()
+            .iter(world)
+            .next()
+            .map(above)
+            .unwrap();
+        let mut cars = world.query_filtered::<&Transform3d, With<TrafficCar>>();
+        assert!(cars.iter(world).count() > 0);
+        for car in cars.iter(world).map(above) {
+            assert!(
+                (car - parked).abs() < 0.05,
+                "voiture à {car} m du sol, voitures garées à {parked} m"
+            );
+        }
+    }
 
     #[test]
     fn a_walker_waits_for_a_stopped_car_then_goes_on() {

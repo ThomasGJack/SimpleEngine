@@ -5,6 +5,7 @@
 //! - `set_raytracing` : mode de ray tracing (`auto`, `off`, `shadows`, `full`,
 //!   `path_tracing`), coupé proprement sur un GPU sans RT ;
 //! - `screenshot_path_traced` : capture en path tracing (GPU à RT matériel) ;
+//! - `compare_with_reference` (phase 149) : écart entre le temps réel et l'image de référence ;
 //! - `set_frame_pacing` (phase 97) : limite de FPS, mode de présentation, latence.
 //!
 //! Le réglage vit dans le composant `AdvancedRendering` d'une seule entité, modifié par
@@ -12,13 +13,14 @@
 
 use se_command::{Command, EntityId, assign_ids, id_of};
 use se_ecs::{
-    AdvancedRendering, GpuCapabilities, PathTraceRequest, PresentMode, RayTracing, Upscaler,
+    AdvancedRendering, GpuCapabilities, HdrMode, HdrOutput, PathTraceRequest, PresentMode,
+    RayTracing, ReferenceComparison, Upscaler,
 };
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, json_text};
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolContent, ToolDef};
 
 /// Noms des outils de ce module (groupe « qualité du rendu » du catalogue).
 pub(crate) const TOOLS: &[&str] = &[
@@ -26,7 +28,10 @@ pub(crate) const TOOLS: &[&str] = &[
     "set_upscaling",
     "set_raytracing",
     "screenshot_path_traced",
+    "compare_with_reference",
     "set_frame_pacing",
+    "set_hdr_output",
+    "get_hdr_output",
 ];
 
 pub(crate) fn defs() -> Vec<ToolDef> {
@@ -56,7 +61,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "set_raytracing",
-            description: "Mode de ray tracing matériel : `auto` (le préréglage décide : high/ultra = tout en RT si le GPU le permet), `off` (rendu classique), `shadows` (ombres seulement), `full` (ombres douces + reflets + occlusion, débruités), `path_tracing` (image entière path tracée, référence très lourde). Sur un GPU sans ray tracing matériel (ou sans lecture des sommets pour le path tracing), le réglage est gardé mais le rendu se replie (carte d'ombre, SSAO, SSR) ; la réponse le dit. Détails par get_ray_tracing. Annulable.",
+            description: "Mode de ray tracing matériel : `auto` (le préréglage décide : high/ultra = tout en RT si le GPU le permet), `off` (rendu classique), `shadows` (ombres seulement), `full` (ombres douces + reflets + occlusion, débruités), `path_tracing` (image entière path tracée, référence très lourde). Sur un GPU sans ray tracing matériel, le réglage est gardé mais le rendu se replie (carte d'ombre, SSAO, SSR) ; la réponse le dit. Détails par get_ray_tracing. Annulable.",
             schema: object(
                 json!({ "mode": { "type": "string", "enum": rt } }),
                 &["mode"],
@@ -77,8 +82,27 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             permission: Permission::Scenes,
         },
         ToolDef {
+            name: "set_hdr_output",
+            description: "Sortie HDR de la fenêtre du jeu (phase 124) : hautes lumières plus fortes que le blanc sur un écran HDR ; l'interface et les tons moyens ne changent pas. `mode` : off (défaut), auto (HDR si le système dit que l'écran est en mode HDR), on (même s'il ne dit rien). `paper_white` : luminance du blanc de l'interface en cd/m² (0 = réglage du système, sinon 80-1000). `peak` : luminance la plus forte (0 = celle de l'écran, sinon 100-10000). Seuls les champs donnés changent. La fenêtre rouvre son rendu en changeant de mode (moins d'une seconde). Les captures restent en sRGB. Vérifier avec get_hdr_output. Annulable.",
+            schema: object(
+                json!({
+                    "mode": { "type": "string", "enum": HdrMode::ALL.iter().map(|m| m.name()).collect::<Vec<_>>() },
+                    "paper_white": { "type": "number", "minimum": 0, "maximum": 1000 },
+                    "peak": { "type": "number", "minimum": 0, "maximum": 10000 }
+                }),
+                &[],
+            ),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "get_hdr_output",
+            description: "État de la sortie HDR de la fenêtre (phase 124) : active ou non et pourquoi, blanc de l'interface et pointe en cd/m², marge des hautes lumières (multiple du blanc), pointe annoncée par l'écran, réglage de la scène. L'état suit un changement en moins d'une seconde.",
+            schema: object(json!({}), &[]),
+            permission: Permission::Read,
+        },
+        ToolDef {
             name: "screenshot_path_traced",
-            description: "Capture PNG en path tracing (lumière indirecte, ombres du ciel) : mêmes paramètres que screenshot (`width`, `height`, `eye`, `look_at`) plus `samples` (1-4096, défaut 64) et `bounces` (0-8, défaut 2). Erreur explicite sur un GPU sans ray tracing matériel.",
+            description: "Image de référence PNG, calculée en path tracing complet (rebonds, textures, verre, lampes, objets lumineux, ciel) : mêmes paramètres que screenshot (`width`, `height`, `eye`, `look_at`) plus `samples` (1-4096, défaut 64 ; plus = moins de grain) et `bounces` (0-32, défaut 4). Erreur explicite sur un GPU sans ray tracing matériel.",
             schema: object(
                 json!({
                     "width": { "type": "integer" },
@@ -86,7 +110,24 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                     "eye": { "type": "array", "items": { "type": "number" } },
                     "look_at": { "type": "array", "items": { "type": "number" } },
                     "samples": { "type": "integer", "minimum": 1, "maximum": 4096 },
-                    "bounces": { "type": "integer", "minimum": 0, "maximum": 8 }
+                    "bounces": { "type": "integer", "minimum": 0, "maximum": 32 }
+                }),
+                &[],
+            ),
+            permission: Permission::Run,
+        },
+        ToolDef {
+            name: "compare_with_reference",
+            description: "Vérifie que la lumière d'une scène 3D est juste : rend la même vue en temps réel et en image de référence (path tracing), à la même exposition, et mesure l'écart. Renvoie trois images dans cet ordre (temps réel, référence, carte des écarts : noir = juste, jaune clair = faux) et un JSON : `difference` (écart perceptuel moyen, 0 = identique ; au-dessous de 0.05 l'image est très proche, au-dessus de 0.15 elle est nettement différente), `luminance_ratio` (1 = même luminosité), `regions` (zones les plus fausses, en pixels, « trop clair » ou « trop sombre »), objets absents ou simplifiés. Paramètres de screenshot (`width`, `height`, `eye`, `look_at`), `samples` (1-4096, défaut 256), `bounces` (0-32, défaut 8), `images` (false = JSON seul). Scènes d'essai prêtes : assets/scenes/lumiere/. Causes connues des écarts : docs/lumiere.md. Erreur explicite sur un GPU sans ray tracing matériel.",
+            schema: object(
+                json!({
+                    "width": { "type": "integer" },
+                    "height": { "type": "integer" },
+                    "eye": { "type": "array", "items": { "type": "number" } },
+                    "look_at": { "type": "array", "items": { "type": "number" } },
+                    "samples": { "type": "integer", "minimum": 1, "maximum": 4096 },
+                    "bounces": { "type": "integer", "minimum": 0, "maximum": 32 },
+                    "images": { "type": "boolean" }
                 }),
                 &[],
             ),
@@ -254,13 +295,8 @@ impl ToolContext<'_> {
             (_, false) => format!("ray tracing {what}"),
             (Some(c), true) if possible => format!("{what} actif sur {}", c.adapter),
             (Some(c), true) => format!(
-                "{what} demandé mais impossible ici : {} ; le rendu se replie (carte d'ombre, SSAO, SSR{})",
-                c.reason,
-                if mode == RayTracing::PathTracing && c.ray_query {
-                    " ; path tracing sans lecture des sommets : rendu hybride"
-                } else {
-                    ""
-                }
+                "{what} demandé mais impossible ici : {} ; le rendu se replie (carte d'ombre, SSAO, SSR)",
+                c.reason
             ),
             (None, true) => {
                 format!("{what} demandé ; pas de GPU ici, il s'activera sur un GPU compatible")
@@ -318,19 +354,90 @@ impl ToolContext<'_> {
         Ok((vec![json_text(&value)], summary))
     }
 
-    fn screenshot_path_traced(&mut self, args: &Map<String, Value>) -> Out {
-        let int = |key: &str, default: u32, max: u32| -> Result<u32, String> {
+    fn set_hdr_output(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let mode = match args.get("mode") {
+            None | Some(Value::Null) => None,
+            Some(_) => Some(HdrMode::parse(arg_str(args, "mode")?)?),
+        };
+        let paper = number(args, "paper_white")?;
+        let peak = number(args, "peak")?;
+        if mode.is_none() && paper.is_none() && peak.is_none() {
+            return Err("rien à changer : donner mode, paper_white et/ou peak".to_owned());
+        }
+        let (value, q) = self.edit_quality(client, "set_hdr_output", |q| {
+            if let Some(m) = mode {
+                q.hdr = m;
+            }
+            if let Some(v) = paper {
+                q.hdr_paper_white = v;
+            }
+            if let Some(v) = peak {
+                q.hdr_peak = v;
+            }
+        })?;
+        let nits = |v: f32, auto: &str| {
+            if v > 0.0 {
+                format!("{v} cd/m²")
+            } else {
+                auto.to_owned()
+            }
+        };
+        let summary = format!(
+            "sortie HDR {} ; blanc de l'interface {}, pointe {}",
+            q.hdr.name(),
+            nits(q.hdr_paper_white, "du système"),
+            nits(q.hdr_peak, "de l'écran"),
+        );
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn get_hdr_output(&mut self) -> Out {
+        let setting = self.render_quality().map(|(_, q)| q).unwrap_or_default();
+        let output = self.engine.world.get_resource::<HdrOutput>().cloned();
+        let summary = match &output {
+            Some(HdrOutput(state)) => format!(
+                "sortie HDR : {}",
+                state["reason"].as_str().unwrap_or("état inconnu")
+            ),
+            None => "pas de fenêtre ici : l'image reste en sRGB".to_owned(),
+        };
+        let value = json!({
+            "output": output.map(|o| o.0),
+            "status": summary,
+            "settings": {
+                "mode": setting.hdr.name(),
+                "paper_white": setting.hdr_paper_white,
+                "peak": setting.hdr_peak,
+            },
+        });
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    /// Capture avec path tracing : échantillons et rebonds lus dans `args`, requête posée pour
+    /// la capture puis retirée si elle n'a pas été consommée (scène 2D, erreur).
+    fn capture_reference(
+        &mut self,
+        args: &Map<String, Value>,
+        (samples, bounces): (u32, u32),
+        compare: bool,
+    ) -> Result<(Vec<ToolContent>, String, PathTraceRequest), String> {
+        let int = |key: &str, default: u32, min: u32, max: u32| -> Result<u32, String> {
             match args.get(key) {
                 None | Some(Value::Null) => Ok(default),
                 Some(v) => v
                     .as_u64()
                     .and_then(|n| u32::try_from(n).ok())
-                    .filter(|n| *n <= max)
-                    .ok_or_else(|| format!("« {key} » doit être un entier entre 0 et {max}")),
+                    .filter(|n| (min..=max).contains(n))
+                    .ok_or_else(|| {
+                        format!("« {key} » doit être un entier entre {min} et {max} (reçu {v})")
+                    }),
             }
         };
-        let samples = int("samples", 64, 4096)?.max(1);
-        let bounces = int("bounces", 2, 8)?;
+        let request = PathTraceRequest {
+            samples: int("samples", samples, 1, 4096)?,
+            bounces: int("bounces", bounces, 0, 32)?,
+            compare,
+        };
         if let Some(caps) = self.gpu_capabilities()
             && !caps.path_tracing
         {
@@ -339,17 +446,79 @@ impl ToolContext<'_> {
                 caps.reason
             ));
         }
-        self.engine
-            .world
-            .insert_resource(PathTraceRequest { samples, bounces });
+        self.engine.world.insert_resource(request);
         let out = self.call_screenshot(args);
-        // Requête non consommée (scène 2D, erreur) : ne pas la laisser pour la capture suivante.
-        self.engine.world.remove_resource::<PathTraceRequest>();
+        let unused = self
+            .engine
+            .world
+            .remove_resource::<PathTraceRequest>()
+            .is_some();
         let (content, summary) = out?;
+        if unused {
+            return Err(
+                "aucune image de référence : la scène n'a pas d'objet 3D (Model3d) à éclairer"
+                    .to_owned(),
+            );
+        }
+        Ok((content, summary, request))
+    }
+
+    fn screenshot_path_traced(&mut self, args: &Map<String, Value>) -> Out {
+        let (content, summary, r) = self.capture_reference(args, (64, 4), false)?;
         Ok((
             content,
-            format!("{summary} ; path tracing {samples} échantillons, {bounces} rebonds"),
+            format!(
+                "{summary} ; path tracing {} échantillons, {} rebonds",
+                r.samples, r.bounces
+            ),
         ))
+    }
+
+    /// Phase 149 : temps réel et référence côte à côte, avec la mesure de l'écart.
+    fn compare_with_reference(&mut self, args: &Map<String, Value>) -> Out {
+        let images = match args.get("images") {
+            None | Some(Value::Null) => true,
+            Some(v) => v
+                .as_bool()
+                .ok_or_else(|| format!("« images » doit être true ou false (reçu {v})"))?,
+        };
+        let (captured, _, _) = self.capture_reference(args, (256, 8), true)?;
+        let report = self
+            .engine
+            .world
+            .remove_resource::<ReferenceComparison>()
+            .ok_or("comparaison absente : ce moteur ne sait pas rendre d'image de référence")?;
+        let verdict = match report.difference {
+            d if d < 0.05 => "très proche de la référence",
+            d if d < 0.15 => "écarts visibles",
+            _ => "nettement différent de la référence",
+        };
+        let worst = report.regions.first().map_or(String::new(), |r| {
+            format!(
+                ", zone la plus fausse à ({}, {}) : {}",
+                r.rect[0], r.rect[1], r.direction
+            )
+        });
+        let summary = format!(
+            "{verdict} : écart moyen {:.3}, luminosité ×{:.2}{worst}",
+            report.difference, report.luminance_ratio
+        );
+        let mut value = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+        if let Some(map) = value.as_object_mut() {
+            map.insert("verdict".to_owned(), json!(verdict));
+        }
+        let mut content = Vec::new();
+        if images {
+            content.extend(
+                captured
+                    .into_iter()
+                    .filter(|c| matches!(c, ToolContent::Png(_))),
+            );
+            content.push(ToolContent::Png(report.reference_png));
+            content.push(ToolContent::Png(report.heatmap_png));
+        }
+        content.push(json_text(&value));
+        Ok((content, summary))
     }
 
     /// Outils de ce module ; `None` si `tool` n'en fait pas partie.
@@ -364,7 +533,10 @@ impl ToolContext<'_> {
             "set_upscaling" => self.set_upscaling(client, args),
             "set_raytracing" => self.set_raytracing(client, args),
             "screenshot_path_traced" => self.screenshot_path_traced(args),
+            "compare_with_reference" => self.compare_with_reference(args),
             "set_frame_pacing" => self.set_frame_pacing(client, args),
+            "set_hdr_output" => self.set_hdr_output(client, args),
+            "get_hdr_output" => self.get_hdr_output(),
             _ => return None,
         })
     }

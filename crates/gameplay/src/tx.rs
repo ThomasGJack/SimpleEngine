@@ -49,6 +49,14 @@ impl GameComponent for se_senses::Perception {
     const NAME: &'static str = "Perception";
 }
 
+impl GameComponent for se_ecs::Model3d {
+    const NAME: &'static str = "Model3d";
+}
+
+impl GameComponent for se_physics::Collider3d {
+    const NAME: &'static str = "Collider3d";
+}
+
 impl GameComponent for se_ecs::Transform {
     const NAME: &'static str = "Transform";
 }
@@ -266,12 +274,22 @@ impl<'w> Tx<'w> {
 
     /// Prépare la création d'une entité ; renvoie son futur ID.
     pub fn create(&mut self, components: Vec<Box<dyn Staged>>) -> EntityId {
-        let id = self
-            .world
-            .get_resource_or_insert_with(IdAllocator::default)
-            .allocate();
-        self.writes.push(Write::Create { id, components });
+        let id = self.reserve();
+        self.create_as(id, components);
         id
+    }
+
+    /// Réserve un ID, pour des entités qui se citent entre elles ; à créer ensuite avec
+    /// [`Tx::create_as`].
+    pub fn reserve(&mut self) -> EntityId {
+        self.world
+            .get_resource_or_insert_with(IdAllocator::default)
+            .allocate()
+    }
+
+    /// Prépare la création d'une entité sous un ID réservé par [`Tx::reserve`].
+    pub fn create_as(&mut self, id: EntityId, components: Vec<Box<dyn Staged>>) {
+        self.writes.push(Write::Create { id, components });
     }
 
     /// Prépare la suppression d'une entité.
@@ -325,6 +343,22 @@ impl<'w> Tx<'w> {
             return *id;
         }
         self.create(vec![staged(Name(T::NAME.to_owned())), staged(T::default())])
+    }
+
+    /// Exécute une étape facultative : si elle échoue, ses écritures et ses évènements sont
+    /// oubliés, et le reste de la transaction continue (récompense qui ne rentre pas, joueur
+    /// parti…).
+    ///
+    /// # Errors
+    /// L'erreur de l'étape, pour information.
+    pub fn attempt<T>(&mut self, step: impl FnOnce(&mut Self) -> GameResult<T>) -> GameResult<T> {
+        let (writes, events) = (self.writes.len(), self.events.len());
+        let result = step(self);
+        if result.is_err() {
+            self.writes.truncate(writes);
+            self.events.truncate(events);
+        }
+        result
     }
 
     /// Annonce un évènement de gameplay (publié seulement si l'action réussit).

@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use winit::window::Window;
 
+use crate::hdr::{self, HdrRequest, HdrStatus, WhiteScale};
 use crate::{
     Camera2d, Frame3d, GpuContext, GpuTimer, ModelData, ModelId, PerfOverlay, RenderError,
     Renderer3d, SplitDraw, Sprite, SpriteRenderer, ViewRect, split::SplitScreen,
@@ -26,6 +27,42 @@ pub enum FrameStatus {
     Skipped,
 }
 
+/// Ce qu'il faut pour rouvrir le rendu d'une fenêtre après une perte du GPU (phase 120) : la
+/// fenêtre et les réglages. Textures et modèles sont à recharger par l'appelant.
+pub struct WindowRecovery {
+    window: Arc<Window>,
+    present_mode: wgpu::PresentMode,
+    frame_latency: u32,
+    filter: crate::TextureFilter,
+    perf_overlay: bool,
+    hdr: HdrRequest,
+    reason: String,
+}
+
+impl WindowRecovery {
+    /// Raison de la perte.
+    #[must_use]
+    pub fn reason(&self) -> &str {
+        &self.reason
+    }
+
+    /// Crée un nouveau périphérique et une nouvelle surface. À réessayer un peu plus tard en
+    /// cas d'échec : un pilote qui redémarre met parfois une à deux secondes.
+    ///
+    /// # Errors
+    /// Voir [`WindowRenderer::new`].
+    pub fn restore(&self) -> Result<WindowRenderer, RenderError> {
+        let mut renderer =
+            pollster::block_on(WindowRenderer::new_async(self.window.clone(), self.hdr))?;
+        renderer.sprites.set_default_filter(self.filter);
+        renderer.config.present_mode = self.present_mode;
+        renderer.config.desired_maximum_frame_latency = self.frame_latency;
+        renderer.reconfigure();
+        renderer.set_perf_overlay(self.perf_overlay);
+        Ok(renderer)
+    }
+}
+
 /// Rendu de sprites dans une fenêtre.
 pub struct WindowRenderer {
     window: Arc<Window>,
@@ -45,6 +82,11 @@ pub struct WindowRenderer {
     overlay: Option<(Camera2d, Vec<Sprite>)>,
     /// Écran partagé (phase 131), créé à la première image à plusieurs vues.
     split: Option<SplitScreen>,
+    /// Sortie HDR (phase 124) : demande, possibilité, état.
+    hdr_request: HdrRequest,
+    hdr_supported: bool,
+    hdr_status: HdrStatus,
+    white: Option<WhiteScale>,
 }
 
 impl WindowRenderer {
@@ -53,10 +95,30 @@ impl WindowRenderer {
     /// # Errors
     /// Création de surface, d'adaptateur ou de périphérique impossible.
     pub fn new(window: Arc<Window>) -> Result<Self, RenderError> {
-        pollster::block_on(Self::new_async(window))
+        pollster::block_on(Self::new_async(window, HdrRequest::default()))
     }
 
-    async fn new_async(window: Arc<Window>) -> Result<Self, RenderError> {
+    /// Libère tout ce qui dépend d'un GPU perdu et garde de quoi rouvrir la même fenêtre
+    /// (phase 120). La surface est rendue avant d'en créer une autre : une fenêtre n'en
+    /// accepte qu'une.
+    #[must_use]
+    pub fn into_recovery(self) -> WindowRecovery {
+        WindowRecovery {
+            present_mode: self.config.present_mode,
+            frame_latency: self.config.desired_maximum_frame_latency,
+            filter: self.sprites.default_filter(),
+            perf_overlay: self.perf.is_some(),
+            hdr: self.hdr_request,
+            reason: self
+                .gpu
+                .health
+                .lost()
+                .unwrap_or_else(|| "rendu relancé".to_owned()),
+            window: self.window.clone(),
+        }
+    }
+
+    async fn new_async(window: Arc<Window>, hdr: HdrRequest) -> Result<Self, RenderError> {
         let instance = GpuContext::create_instance();
         let surface = instance
             .create_surface(window.clone())
@@ -72,6 +134,13 @@ impl WindowRenderer {
         let caps = surface.get_capabilities(&gpu.adapter);
         if let Some(srgb) = caps.formats.iter().copied().find(|f| f.is_srgb()) {
             config.format = srgb;
+        }
+        // Phase 124 : scRGB si une sortie HDR est demandée et que l'écran est en HDR.
+        let hdr_supported = hdr::supported(&caps);
+        let hdr_status = hdr::plan(&hdr, hdr_supported, &surface.display_hdr_info(&gpu.adapter));
+        if hdr_status.active {
+            config.format = hdr::HDR_SURFACE_FORMAT;
+            config.color_space = wgpu::SurfaceColorSpace::ExtendedSrgbLinear;
         }
         config.present_mode = wgpu::PresentMode::AutoVsync;
         let present_modes = caps.present_modes.clone();
@@ -92,7 +161,35 @@ impl WindowRenderer {
             present_modes,
             overlay: None,
             split: None,
+            hdr_request: hdr,
+            hdr_supported,
+            hdr_status,
+            white: None,
         })
+    }
+
+    /// Phase 124 : demande une sortie HDR et relit l'état de l'écran (la fenêtre a pu changer
+    /// d'écran). Luminances et marge s'appliquent tout de suite. `true` : passer d'un mode à
+    /// l'autre change le format de la surface, donc tous les pipelines ; il faut rouvrir le
+    /// rendu avec [`Self::into_recovery`].
+    #[must_use]
+    pub fn set_hdr(&mut self, request: HdrRequest) -> bool {
+        self.hdr_request = request;
+        let plan = hdr::plan(
+            &request,
+            self.hdr_supported,
+            &self.surface.display_hdr_info(&self.gpu.adapter),
+        );
+        let active = self.hdr_status.active;
+        let reopen = plan.active != active;
+        self.hdr_status = HdrStatus { active, ..plan };
+        reopen
+    }
+
+    /// Phase 124 : état de la sortie HDR.
+    #[must_use]
+    pub fn hdr_status(&self) -> &HdrStatus {
+        &self.hdr_status
     }
 
     /// Temps GPU (ms) d'une image récente, si l'adaptateur sait horodater (phase 63).
@@ -494,6 +591,9 @@ impl WindowRenderer {
             timer.begin(&mut encoder);
         }
         let size = (self.config.width, self.config.height);
+        if let Some(three) = self.three.as_mut() {
+            three.set_hdr_headroom(self.hdr_status.headroom);
+        }
         let mut preset = "2D";
         let scene_3d = matches!(content, Content::Scene3d(_));
         match content {
@@ -548,6 +648,12 @@ impl WindowRenderer {
                 preset,
                 gpu_ms,
             )?;
+        }
+        if self.hdr_status.active {
+            let scale = self.hdr_status.scale;
+            self.white
+                .get_or_insert_with(|| WhiteScale::new(&self.gpu.device))
+                .draw(&mut encoder, &view, scale);
         }
         match self.three.as_mut().filter(|_| scene_3d) {
             // Le temps d'envoi compte dans le profil de l'image 3D (phase 105).

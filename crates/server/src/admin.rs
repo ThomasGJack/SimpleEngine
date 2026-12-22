@@ -323,6 +323,7 @@ fn sanctions_rows(game: &GameServer, now: i64) -> Vec<Value> {
 /// Enregistre l'état des joueurs (rollback) et vérifie les seuils d'alerte. Appelé par
 /// [`GameServer::poll`].
 pub fn maintain(game: &mut GameServer) {
+    watch_actions(game);
     guard_pass(game);
     let now = Instant::now();
     if now >= game.admin.next_history {
@@ -426,6 +427,27 @@ pub fn on_events(game: &mut GameServer, events: &[ServerEvent]) {
     }
 }
 
+/// Phase 141 : gestes impossibles relevés par la validation des actions.
+fn watch_actions(game: &mut GameServer) {
+    let suspicions = game.actions.drain_suspicions();
+    if suspicions.is_empty() {
+        return;
+    }
+    let t = game.admin.started.elapsed().as_secs_f64();
+    let mut verdicts = Vec::new();
+    for s in suspicions {
+        if let Some(viewer) = game.net.viewer_info(s.player) {
+            verdicts.extend(game.admin.guard.observe_impossible_action(
+                now_unix(),
+                t,
+                &viewer.name,
+                &s.detail,
+            ));
+        }
+    }
+    handle_verdicts(game, verdicts);
+}
+
 /// Position d'une entité dans le plan de jeu (X, Y en 2D ; X, −Z en 3D).
 fn plane_position(game: &GameServer, entity: bevy_ecs::entity::Entity) -> Option<(f32, f32)> {
     let world = &game.engine.world;
@@ -456,19 +478,22 @@ fn guard_pass(game: &mut GameServer) {
     let viewers = game.net.viewers_info();
     let mut verdicts = Vec::new();
     for v in &viewers {
+        let carried = game.net.take_carried(v.net_id);
         // Phase 30 : un joueur assis dans un véhicule est déplacé par la physique du
         // serveur (autoritaire), pas par ses entrées : sa vitesse n'est pas contrôlée, et
-        // le suivi repart de zéro à la descente (pas de faux « téléport »).
-        if game
-            .engine
-            .world
-            .get::<se_vehicle::Seated>(v.entity)
-            .is_some()
+        // le suivi repart de zéro à la descente (pas de faux « téléport »). De même quand une
+        // animation ou un script le conduit.
+        let world = &game.engine.world;
+        if world.get::<se_vehicle::Seated>(v.entity).is_some()
+            || world.get::<se_ecs::MoveLock>(v.entity).is_some()
         {
             game.admin.guard.reset_motion(&v.name);
             continue;
         }
         if let Some(pos) = plane_position(game, v.entity) {
+            let flat = world.get::<se_ecs::Transform>(v.entity).is_some();
+            let up = if flat { carried.y } else { -carried.z };
+            game.admin.guard.displace(&v.name, (carried.x, up));
             verdicts.extend(game.admin.guard.observe_motion(
                 now,
                 &v.name,

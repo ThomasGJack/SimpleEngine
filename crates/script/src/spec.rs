@@ -185,6 +185,29 @@ pub const API_TYPES: &[ApiType] = &[
               de la surface.",
     },
     ApiType {
+        name: "JointMotor",
+        definition: "{speed: number?, position: number?, max_force: number?}",
+        doc: "Moteur d'une articulation. speed seul : tourne sans fin (°/s ou m/s) ; position : \
+              va s'y mettre (° ou m ; pour une corde, longueur de câble) ; max_force : couple \
+              (N·m) ou force (N) au-delà duquel il cale.",
+    },
+    ApiType {
+        name: "Joint",
+        definition: "{kind: string, to: EntityId?, at: (Vec2 | Vec3)?, to_at: (Vec2 | Vec3)?, \
+                     axis: (Vec2 | Vec3)?, limits: {number}?, motor: JointMotor?, \
+                     friction: number?, length: number?, stiffness: number?, damping: number?, \
+                     break_force: number?, collide: boolean?}",
+        doc: "Articulation à créer : kind = \"hinge\" (charnière), \"slider\" (glissière), \
+              \"ball\" (rotule), \"spring\" (ressort), \"rope\" (corde) ou \"fixed\" (soudure) ; \
+              to = l'autre entité, ou rien pour le monde ; at, to_at et axis dans le monde.",
+    },
+    ApiType {
+        name: "JointState",
+        definition: "{kind: string, to: EntityId?, position: number, force: number, error: number}",
+        doc: "Articulation en jeu : angle (°), déplacement ou longueur (m), force transmise (N) \
+              et écart à la position parfaite (m).",
+    },
+    ApiType {
         name: "CameraView",
         definition: "{entity: EntityId, position: Vec2 | Vec3, target: Vec3?, zoom: number, \
                      following: EntityId?}",
@@ -1004,6 +1027,45 @@ pub const ENGINE_API: &[ApiSpec] = &[
         "local ami = entity.create({ Name = \"Ami\", Transform3d = { translation = { 1, 0, 0 } } })\nanim.start_interaction(self, ami)",
     ),
     api(
+        "anim",
+        "look_at",
+        &[
+            ID,
+            ("target", "EntityId | {x: number, y: number, z: number}"),
+        ],
+        "",
+        "Regarde une entité (suivie quand elle bouge) ou un point du monde. anim.release(id, \"gaze\") arrête.",
+        "anim.look_at(self, { x = 0, y = 1.5, z = -4 })",
+    ),
+    api(
+        "anim",
+        "reach",
+        &[
+            ID,
+            ("target", "EntityId | {x: number, y: number, z: number}"),
+            ("hand", "(\"right\" | \"left\")?"),
+        ],
+        "",
+        "Pose la main sur une entité ou un point du monde ; la plus proche par défaut. Elle lâche hors de portée.",
+        "anim.reach(self, { x = 0.2, y = 1.1, z = -0.4 }, \"right\")",
+    ),
+    api(
+        "anim",
+        "hold",
+        &[ID, ("item", "EntityId"), ("bone", "string?")],
+        "",
+        "Met une entité dans la main droite, ou sur un autre os (\"main_gauche\", \"tete\", \"torse\").",
+        "local torche = entity.create({ Name = \"Torche\", Transform3d = { translation = { 0, 0, 0 } } })\nanim.hold(self, torche)",
+    ),
+    api(
+        "anim",
+        "release",
+        &[ID, ("what", "(\"hands\" | \"gaze\" | \"items\")?")],
+        "",
+        "Retire les mains posées, le regard ou les objets tenus ; tout si what est absent.",
+        "anim.release(self, \"hands\")",
+    ),
+    api(
         "net",
         "on",
         &[("name", "string"), ("callback", "string")],
@@ -1028,10 +1090,14 @@ pub const API_MODULES: &[(&str, &str)] = &[
     ("timer", "Attendre, répéter"),
     ("message", "Messages entre scripts"),
     ("zone", "Qui est dans une zone"),
-    ("physics", "Rayons, vitesses, poussées"),
+    ("physics", "Rayons, vitesses, poussées, articulations"),
     (
         "material",
         "Matériaux réels : poids, frottement, son, aspect",
+    ),
+    (
+        "liquid",
+        "Liquides réels : cuves, lacs, flottaison, reflets",
     ),
     ("camera", "Caméra du jeu"),
     ("ui", "Écrans et menus du jeu"),
@@ -1062,6 +1128,10 @@ pub const API_MODULES: &[(&str, &str)] = &[
     ("police", "Police"),
     ("medic", "Médecins"),
     ("life", "Simulation de vie"),
+    (
+        "lives",
+        "Vies des habitants : logement, travail, souvenirs, rumeurs, alertes",
+    ),
     ("mmo", "Classes et combat de groupe"),
     ("party", "Groupes"),
     ("dungeon", "Donjons"),

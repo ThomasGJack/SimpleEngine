@@ -131,7 +131,7 @@ impl ModelData {
             origin: origin.to_owned(),
             message,
         };
-        let gltf = gltf::Gltf::from_slice(bytes).map_err(|e| {
+        let gltf = se_anim::glb::open_glb(bytes).map_err(|e| {
             fail(format!(
                 "{e}. Seul le format glTF binaire (.glb) est accepté : dans Blender, \
                  Fichier > Exporter > glTF 2.0, format « glTF Binary (.glb) »"
@@ -396,6 +396,41 @@ impl ModelData {
         Self::single("plan", vertices, vec![0, 1, 2, 0, 2, 3], color)
     }
 
+    /// Sphère de `size` mètres de diamètre centrée sur l'origine, à normales lissées.
+    #[must_use]
+    pub fn sphere(size: f32, color: [f32; 4]) -> Self {
+        const RINGS: u32 = 48;
+        const SECTORS: u32 = 96;
+        let mut vertices = Vec::with_capacity(((RINGS + 1) * (SECTORS + 1)) as usize);
+        let mut indices = Vec::with_capacity((RINGS * SECTORS * 6) as usize);
+        for ring in 0..=RINGS {
+            let v = ring as f32 / RINGS as f32;
+            let (radius, height) = (v * std::f32::consts::PI).sin_cos();
+            for sector in 0..=SECTORS {
+                let u = sector as f32 / SECTORS as f32;
+                let (sin, cos) = (u * std::f32::consts::TAU).sin_cos();
+                let normal = Vec3::new(radius * cos, height, -radius * sin);
+                vertices.push(Vertex3d {
+                    position: (normal * size * 0.5).to_array(),
+                    normal: normal.to_array(),
+                    uv: [u, v],
+                });
+                if ring < RINGS && sector < SECTORS {
+                    let a = ring * (SECTORS + 1) + sector;
+                    let b = a + SECTORS + 1;
+                    // Aux pôles, un des deux triangles est plat.
+                    if ring > 0 {
+                        indices.extend([a, b + 1, a + 1]);
+                    }
+                    if ring + 1 < RINGS {
+                        indices.extend([a, b, b + 1]);
+                    }
+                }
+            }
+        }
+        Self::single("sphère", vertices, indices, color)
+    }
+
     fn single(name: &str, vertices: Vec<Vertex3d>, indices: Vec<u32>, color: [f32; 4]) -> Self {
         Self {
             origin: name.to_owned(),
@@ -436,6 +471,40 @@ impl ModelData {
                     Some((min, max)) => (min.min(p), max.max(p)),
                 })
             })
+    }
+
+    /// Le modèle remplit-il à peu près sa boîte englobante (mur, caisse, sol, maison) ? Un
+    /// arbre ou une clôture, non : la fumée et les étincelles passent au travers.
+    #[must_use]
+    pub fn fills_its_box(&self) -> bool {
+        let Some((min, max)) = self.bounds() else {
+            return false;
+        };
+        let size = max - min;
+        let thin = 0.01 * size.max_element();
+        if size.min_element() <= thin {
+            // Panneau plat : plein dès qu'il a deux vraies dimensions.
+            return size.to_array().iter().filter(|s| **s > thin).count() == 2;
+        }
+        let center = (min + max) * 0.5;
+        let volume: f32 = self
+            .meshes
+            .iter()
+            .map(|m| {
+                let at = |i: &u32| {
+                    m.vertices
+                        .get(*i as usize)
+                        .map_or(Vec3::ZERO, |v| Vec3::from(v.position) - center)
+                };
+                m.indices
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .map(|[a, b, c]| at(a).dot(at(b).cross(at(c))))
+                    .sum::<f32>()
+            })
+            .sum();
+        volume.abs() / 6.0 > 0.6 * size.element_product()
     }
 
     /// Noms de toutes les blend shapes du modèle (union des maillages, ordre d'apparition).

@@ -8,6 +8,20 @@ SimpleEngine est conçu pour les jeux en ligne **massifs à rythme lent** : jusq
 - **Client** : il affiche, **prédit** le déplacement du joueur local (pas de latence ressentie) et **interpole** les autres. Pas de rollback.
 - **Transport** : UDP via `renet2`.
 
+## Des personnages solides
+
+Les joueurs ne traversent ni les murs, ni le terrain, ni les véhicules. Le serveur décide, et le client applique la même règle pour répondre sans attendre. Tout marche sans réglage ; la section `[character]` du `.seserver` change la taille ou le saut :
+
+```toml
+[character]
+height = 1.8        # taille debout (m)
+step_height = 0.35  # marche franchie sans sauter (m)
+max_slope = 50      # pente la plus raide (degrés)
+jump_height = 1.0   # hauteur d'un saut (m)
+```
+
+Dans un jeu 2D, `view = "side"` donne un jeu de plateforme et `view = "top_down"` une vue de dessus.
+
 ## Économiser la bande passante
 
 - **Zones d'intérêt** (AOI) par grille de ~50 m : chaque joueur ne reçoit que les cellules voisines.
@@ -16,6 +30,12 @@ SimpleEngine est conçu pour les jeux en ligne **massifs à rythme lent** : jusq
 - Objectif : **moins de 20 Ko/s par joueur**. Mesuré : 4 Ko/s avec 1000 bots, 8 Ko/s dans une foule serrée.
 
 Les composants envoyés aux clients sont **marqués explicitement** (registre de réplication) : rien ne part sur le réseau par accident.
+
+## Des gestes sans attente
+
+Ouvrir une porte, ramasser un objet (touche E) ou tirer (clic gauche) se voit **dès l'image suivante**, même à 150 ms de latence. Le serveur vérifie ensuite et confirme ; s'il refuse, tout revient en douceur. En 3D, un tir touche la tête, le torse, les bras ou les jambes, là où le tireur les voyait.
+
+Rien à programmer : demandez à l'IA de poser une porte (`nav_door_add`) ou un objet (`action_object_add`). Sur un serveur en marche, `action_probe` mesure ce que ressent un joueur à la latence de votre choix.
 
 ## Persistance
 
@@ -29,7 +49,7 @@ Les joueurs et le monde sont sauvegardés dans **PostgreSQL** par lots, et à ch
 
 ## Sécurité et exploitation
 
-- **Anti-triche** : 12 types de triche détectés (test `crates/server/tests/anticheat.rs`).
+- **Anti-triche** : 13 types de triche détectés (test `crates/server/tests/anticheat.rs`).
 - **Administration web** (joueurs, bannissements, métriques), outils RGPD.
 - Voir [Déployer un serveur](Deployer-un-serveur).
 

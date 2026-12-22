@@ -24,12 +24,14 @@ mod cadence;
 mod camera;
 mod clock;
 mod color_filter;
+mod compare;
 mod error;
 mod eye;
 mod filter;
 mod gpu;
 mod gpu_health;
 mod gpu_timer;
+mod hdr;
 pub mod ktx2;
 mod mirror;
 mod offscreen;
@@ -45,14 +47,16 @@ mod window;
 pub use cadence::{CadenceSummary, FrameLimiter, FrameStats, PresentChoice};
 pub use camera::Camera2d;
 pub use color_filter::filter_image;
+pub use compare::{CompareSettings, Comparison, DiffRegion, HdrImage, compare_images};
 pub use error::RenderError;
 pub use eye::EyeImage;
 pub use filter::TextureFilter;
 pub use gpu::{GpuContext, RayTracingSupport};
 pub use gpu_health::{GPU_STRICT_ENV, GpuHealth, GpuHealthReport, MAX_LOGGED_ERRORS};
 pub use gpu_timer::GpuTimer;
+pub use hdr::{HdrChoice, HdrRequest, HdrStatus};
 pub use mirror::MirrorWindow;
-pub use offscreen::OffscreenRenderer;
+pub use offscreen::{OffscreenRenderer, ReferenceImage, ReferenceReport};
 pub use perf_overlay::{
     ENV_VAR as PERF_OVERLAY_ENV, FrameClock, OverlayImage, PerfOverlay, PerfSample, overlay_font,
     overlay_lines, preset_label, rasterize_lines,
@@ -70,18 +74,25 @@ pub use split::{MAX_SPLIT_VIEWS, SPLIT_GAP, SplitDraw, SplitView, ViewRect};
 pub use sprite::{Sprite, SpriteRenderer};
 pub use texture::{ImageData, TextureId};
 pub use three::{
+    AIR_HEAT_CAPACITY, ENGINE_PER_LUX, FUEL_HEAT, GROUND_PATCH_SIDE, GasState, GroundPatch,
+    MAX_EFFECT_OBSTACLES, MAX_VOLUMES, Obstacle, ObstacleShape, ParticleReport, VOLUME_STEP,
+    VolumeGrid, VolumeParams, VolumeRenderer, VolumeReport, VolumeSystem, black_body_luminance,
+    fireball, flame_height, plume_velocity,
+};
+pub use three::{
     AnimChannel, AnimProperty, AnimationClip, AnimationPose, AntiAliasing, BUILTIN_MODELS, Bloom,
     Camera3d, ColorGrading, ContactShadows, DecalInstance, DecalKind, DepthOfField,
     DirectionalLight, EFFECT_NAMES, EffectsRenderer, EmitterKind, Exposure, FieldId, FieldSettings,
-    FoliageParams, Frame3d, Gi, GrassPatch, Interpolation, LodChain, LodMesh, LodVertex,
-    MAX_CASCADES, MAX_GI_PROBES, MAX_MORPH_TARGETS, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS,
-    MAX_SURFACE_LAYERS, MassiveRenderer, MassiveStats, MaterialData, MaterialOverride, MeshData,
-    ModelData, ModelId, ModelInstance, MorphTarget, MotionBlur, NatureRenderer, NodeData, NprStyle,
-    ParticleParams, ParticleSystem, PointLight, PostSettings, ProbeGrid, Quality,
-    RayTracingSettings, RayTracingStats, ReflectionProbe, Reflections, Renderer3d, SHADOW_MAP_SIZE,
-    ScatterInstance, ScatterSettings, ShaderId, ShadingModel, ShadowFilter, Shadows, SimpleEffect,
-    Skeleton, SkinData, SkinVertex, Sky, Ssao, Ssr, StereoEye, StyleMode, StyleSettings,
-    SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern, Tonemap, Vertex3d, Vignette,
+    FoliageParams, Frame3d, Gi, GrassPatch, Interpolation, LiquidLook, LodChain, LodMesh,
+    LodVertex, MAX_CASCADES, MAX_GI_PROBES, MAX_MORPH_TARGETS, MAX_POINT_LIGHTS,
+    MAX_SHADOWED_POINT_LIGHTS, MAX_SURFACE_LAYERS, MAX_TANK_LAYERS, MassiveRenderer, MassiveStats,
+    MaterialData, MaterialOverride, MeshData, ModelData, ModelId, ModelInstance, MorphTarget,
+    MotionBlur, Mover, NatureRenderer, NodeData, NprStyle, ParticleParams, ParticleSystem,
+    PointLight, PostSettings, ProbeGrid, Quality, RayTracingSettings, RayTracingStats,
+    ReflectionProbe, Reflections, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings,
+    ShaderId, ShadingModel, ShadowFilter, Shadows, SimpleEffect, Skeleton, SkinData, SkinVertex,
+    Sky, Ssao, Ssr, StereoEye, StyleMode, StyleSettings, SurfaceLayer, SurfaceLayerKind,
+    SurfaceLayerMask, SurfacePattern, TankLayer, TankSurface, Tonemap, Vertex3d, Vignette,
     WaterSurface, sky_radiance_cpu, sun_transmittance,
 };
 pub use three::{
@@ -107,7 +118,8 @@ pub use three::{
     TreeSettings, ViewCounts, projected_error, rock_mesh, tree_mesh,
 };
 pub use three::{
-    DynamicResolution, PathTraceSettings, UpscaleMode, Upscaler, Upscaling, VitrailStats,
+    DynamicResolution, PathTraceSettings, ReferenceStats, UpscaleMode, Upscaler, Upscaling,
+    VitrailStats,
 };
 pub use three::{
     FIELD_MAX_RES, LUEUR_CAPTURE_ITERATIONS, LUEUR_FIELD_DIMS, LUEUR_MAX_CASCADES, LUEUR_MAX_RAYS,
@@ -115,7 +127,7 @@ pub use three::{
     MeshField, Transparency, TransparencyMode,
 };
 pub use three::{HLOD_CELL, LodBuild, LodLevel, build_lods, hlod_cell, simplify_mesh};
-pub use window::{FrameStatus, WindowRenderer};
+pub use window::{FrameStatus, WindowRecovery, WindowRenderer};
 
 /// Dessin fourni par un autre crate (ex. `se_render2d`) : reçoit le contexte GPU,
 /// l'encodeur de l'image, la vue de la cible et sa taille en pixels.

@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::{Vec2, Vec3};
-use se_ecs::Transform3d;
-use se_net::{ExtensionMessage, NetId, NetServer};
+use glam::Vec3;
+use se_ecs::{Transform, Transform3d};
+use se_net::{ExtensionMessage, NetId, NetPose, NetServer};
 
 use crate::grab::{
     GIVE_REACH, Grabbable, Held, HoldSlot, USE_REACH, carry_position, nearest_within,
@@ -122,8 +122,16 @@ impl XrServer {
             *spent -= regained;
             *spent > 0.0
         });
-        let path = |from: Vec3, to: Vec3| {
-            let end = net.walk_towards(Vec2::new(from.x, -from.z), Vec2::new(to.x, -to.z));
+        // Trajet à la hauteur du départ ; le serveur pose ensuite le joueur au sol.
+        let path = |world: &World, from: Vec3, to: Vec3| {
+            let pose = |p: Vec3| NetPose {
+                transform: Transform::from_xy(p.x, -p.z),
+                height: from.y,
+            };
+            let end = net
+                .walk_towards(world, pose(from), pose(to))
+                .transform
+                .translation;
             Vec3::new(end.x, to.y, -end.y)
         };
         // Dernier message de pose de chaque joueur (ordre d'arrivée).
@@ -154,7 +162,7 @@ impl XrServer {
     /// que sur un serveur.
     pub fn tick_local(&mut self, world: &mut World, avatar: Entity, rig: &RigMessage) {
         self.spent.clear();
-        self.apply_rig(world, LOCAL_PLAYER, avatar, rig, &|_, to| to);
+        self.apply_rig(world, LOCAL_PLAYER, avatar, rig, &|_, _, to| to);
         self.follow(world, &BTreeMap::from([(LOCAL_PLAYER, avatar)]));
     }
 
@@ -168,7 +176,7 @@ impl XrServer {
         player: u32,
         avatar: Entity,
         rig: &RigMessage,
-        path: &dyn Fn(Vec3, Vec3) -> Vec3,
+        path: &dyn Fn(&World, Vec3, Vec3) -> Vec3,
     ) {
         let Some(mut base) = world.get::<Transform3d>(avatar).copied() else {
             return;
@@ -193,7 +201,7 @@ impl XrServer {
             let flat = Vec3::new(to.x - from.x, 0.0, to.z - from.z);
             let spent = self.spent.get(&player).copied().unwrap_or_default();
             if to.is_finite() && flat.length() <= self.teleport_range - spent {
-                let to = path(from, to);
+                let to = path(world, from, to);
                 self.spent.insert(player, spent + flat.length());
                 base.translation = to;
                 world.entity_mut(avatar).insert(base);
@@ -279,67 +287,83 @@ impl XrServer {
         let Some(&avatar) = avatars.get(&player) else {
             return;
         };
+        if self.give_or_drop(world, avatars, player).is_some() {
+            return;
+        }
         let Some(base) = world.get::<Transform3d>(avatar).copied() else {
             return;
         };
-        let carried: Option<Entity> = world
-            .query::<(Entity, &Held)>()
-            .iter(world)
-            .find(|(_, h)| h.holder == player && h.slot == HoldSlot::Carry)
-            .map(|(e, _)| e);
-        if let Some(object) = carried {
-            let at = world
-                .get::<Transform3d>(object)
-                .map_or(base.translation, |t| t.translation);
-            // Mains VR serrées et libres, à portée.
-            let mut hands: Vec<(Vec3, f32, (u32, usize))> = Vec::new();
-            for (other, entity) in avatars {
-                if *other == player {
-                    continue;
-                }
-                if let Some(rig) = world.get::<XrRig>(*entity).copied() {
-                    for hand in Hand::BOTH {
-                        if rig.grips[hand.index()]
-                            && !self.holds(world, *other, HoldSlot::Hand(hand))
-                        {
-                            hands.push((
-                                rig.hand(hand).position,
-                                GIVE_REACH,
-                                (*other, hand.index()),
-                            ));
-                        }
-                    }
-                }
-            }
-            if let Some((to, i)) = nearest_within(at, 0.0, &hands) {
-                let slot = HoldSlot::Hand(Hand::BOTH[i]);
-                world.entity_mut(object).insert(Held { holder: to, slot });
-                self.events.push(XrEvent::Grabbed {
-                    holder: to,
-                    object,
-                    slot,
-                    from: Some(player),
-                });
-            } else {
-                self.release(world, player, HoldSlot::Carry);
-            }
-            return;
-        }
         let chest = base.translation + Vec3::Y * 1.0;
         let candidates = grabbables(world);
         if let Some(object) = nearest_within(chest, USE_REACH, &candidates) {
-            let from = world.get::<Held>(object).map(|h| h.holder);
-            world.entity_mut(object).insert(Held {
-                holder: player,
-                slot: HoldSlot::Carry,
-            });
-            self.events.push(XrEvent::Grabbed {
-                holder: player,
-                object,
-                slot: HoldSlot::Carry,
-                from: from.filter(|f| *f != player),
-            });
+            self.carry(world, player, object);
         }
+    }
+
+    /// Objet porté devant lui par un joueur PC.
+    #[must_use]
+    pub fn carried(world: &mut World, player: u32) -> Option<Entity> {
+        world
+            .query::<(Entity, &Held)>()
+            .iter(world)
+            .find(|(_, h)| h.holder == player && h.slot == HoldSlot::Carry)
+            .map(|(e, _)| e)
+    }
+
+    /// Met `object` dans les bras de `player` (portée déjà vérifiée par l'appelant).
+    pub fn carry(&mut self, world: &mut World, player: u32, object: Entity) {
+        let from = world.get::<Held>(object).map(|h| h.holder);
+        world.entity_mut(object).insert(Held {
+            holder: player,
+            slot: HoldSlot::Carry,
+        });
+        self.events.push(XrEvent::Grabbed {
+            holder: player,
+            object,
+            slot: HoldSlot::Carry,
+            from: from.filter(|f| *f != player),
+        });
+    }
+
+    /// L'objet porté passe à une main VR serrée et libre à portée, sinon il est lâché.
+    /// `None` si `player` ne portait rien.
+    pub fn give_or_drop(
+        &mut self,
+        world: &mut World,
+        avatars: &BTreeMap<u32, Entity>,
+        player: u32,
+    ) -> Option<Entity> {
+        let object = Self::carried(world, player)?;
+        let at = world
+            .get::<Transform3d>(object)
+            .map_or(Vec3::ZERO, |t| t.translation);
+        // Mains VR serrées et libres, à portée.
+        let mut hands: Vec<(Vec3, f32, (u32, usize))> = Vec::new();
+        for (other, entity) in avatars {
+            if *other == player {
+                continue;
+            }
+            if let Some(rig) = world.get::<XrRig>(*entity).copied() {
+                for hand in Hand::BOTH {
+                    if rig.grips[hand.index()] && !self.holds(world, *other, HoldSlot::Hand(hand)) {
+                        hands.push((rig.hand(hand).position, GIVE_REACH, (*other, hand.index())));
+                    }
+                }
+            }
+        }
+        if let Some((to, i)) = nearest_within(at, 0.0, &hands) {
+            let slot = HoldSlot::Hand(Hand::BOTH[i]);
+            world.entity_mut(object).insert(Held { holder: to, slot });
+            self.events.push(XrEvent::Grabbed {
+                holder: to,
+                object,
+                slot,
+                from: Some(player),
+            });
+        } else {
+            self.release(world, player, HoldSlot::Carry);
+        }
+        Some(object)
     }
 
     fn holds(&self, world: &mut World, player: u32, slot: HoldSlot) -> bool {
@@ -403,7 +427,7 @@ mod tests {
         let mut xr = XrServer::default();
         let x = |world: &World| world.get::<Transform3d>(avatar).unwrap().translation.x;
         // Un mur en x = 11 : le trajet s'arrête devant.
-        let path = |_: Vec3, to: Vec3| Vec3::new(to.x.min(11.0), to.y, to.z);
+        let path = |_: &World, _: Vec3, to: Vec3| Vec3::new(to.x.min(11.0), to.y, to.z);
         xr.apply_rig(&mut world, 7, avatar, &jump(8.0), &path);
         assert_eq!(x(&world), 8.0);
         // Il reste 4 m : une deuxième téléportation de 5 m est refusée, une de 4 m passe.

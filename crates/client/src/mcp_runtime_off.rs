@@ -4,6 +4,7 @@
 //! sert est mort et retiré par le compilateur.
 
 use std::convert::Infallible;
+use std::path::PathBuf;
 
 use se_command::CommandHistory;
 use se_core::Engine;
@@ -25,6 +26,8 @@ pub struct McpRuntime {
     pub run: RunState,
     /// Captures d'écran.
     pub capturer: Option<Capturer>,
+    /// Dossier des assets.
+    pub assets_root: PathBuf,
     never: Infallible,
 }
 

@@ -153,7 +153,11 @@ pub fn write_glb(model: &Model) -> Vec<u8> {
             textures.push(json!({ "source": images.len() - 1 }));
             pbr["baseColorTexture"] = json!({ "index": textures.len() - 1 });
         }
-        materials.push(json!({ "name": mat.name, "pbrMetallicRoughness": pbr }));
+        let mut material = json!({ "name": mat.name, "pbrMetallicRoughness": pbr });
+        if mat.emissive != [0.0; 3] {
+            material["emissiveFactor"] = json!(mat.emissive.map(|v| v.clamp(0.0, 1.0)));
+        }
+        materials.push(material);
         meshes.push(json!({
             "name": part.name,
             "primitives": [{ "attributes": attributes, "indices": indices, "material": materials.len() - 1 }]
@@ -289,7 +293,7 @@ fn normal(m: &Mat4, n: [f32; 3]) -> [f32; 3] {
 /// # Errors
 /// Texte lisible : fichier non glTF, primitive non triangulée, données manquantes.
 pub fn read_glb(bytes: &[u8]) -> Result<Model, String> {
-    let gltf = gltf::Gltf::from_slice(bytes).map_err(|e| format!("glTF illisible : {e}"))?;
+    let gltf = se_anim::glb::open_glb(bytes).map_err(|e| format!("glTF illisible : {e}"))?;
     let blob = gltf.blob.as_deref();
     let doc = &gltf.document;
     let mut model = Model::default();
@@ -375,6 +379,7 @@ pub fn read_glb(bytes: &[u8]) -> Result<Model, String> {
                     base_color: pbr.base_color_factor(),
                     roughness: pbr.roughness_factor(),
                     metallic: pbr.metallic_factor(),
+                    emissive: mat.emissive_factor(),
                     texture,
                 },
             });

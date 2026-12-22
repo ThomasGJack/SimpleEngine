@@ -404,6 +404,7 @@ impl NetServer {
                 position,
                 color_index: arrival.color_index,
                 connected: true,
+                left_at: 0,
             },
         );
         if let Some(mut player) = world.get_mut::<Player>(arrival.entity) {
@@ -436,6 +437,7 @@ impl NetServer {
             resumed: true,
             walk_clip: self.config.is_3d().then(|| self.config.walk_clip.clone()),
             idle_clip: self.config.is_3d().then(|| self.config.idle_clip.clone()),
+            character: self.walker.as_ref().map(|w| w.config()),
         };
         self.send_reliable(client_id, &welcome);
         self.events.push(ServerEvent::PlayerJoined {

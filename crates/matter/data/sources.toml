@@ -182,6 +182,146 @@ title = "Rebond mesuré d'une sphère d'acier de 30 mm, Computational Particle M
 url = "https://doi.org/10.1007/s40571-022-00471-z"
 licence = "faits cités"
 
+[source.coolprop]
+title = "CoolProp 8.1 : Bell et al. (2014), équations d'état et corrélations de référence ajustées sur des mesures"
+url = "https://doi.org/10.1021/ie4033999"
+licence = "MIT"
+
+[source.chemicals]
+title = "Paquet Python chemicals (Bell et al.) : tables du CRC Handbook, de Perry et du VDI Heat Atlas"
+url = "https://github.com/CalebBell/chemicals"
+licence = "MIT"
+
+[source.ittc-seawater]
+title = "ITTC 7.5-02-01-03 (2011) : propriétés de l'eau douce et de l'eau de mer, salinité 35,165 g/kg"
+url = "https://home.hvl.no/ansatte/gste/ftp/MarinLab_files/Litteratur/ITTC/ITTC-75-02-01-03_Freshwater_Seawater_properties.pdf"
+licence = "faits cités"
+
+[source.nayar-2014]
+title = "Nayar et al. (2014), Surface Tension of Seawater, salinité 35 g/kg"
+url = "https://core.ac.uk/download/78062095.pdf"
+licence = "faits cités"
+
+[source.guelph-dairy]
+title = "Université de Guelph, Dairy Science and Technology eBook"
+url = "https://books.lib.uoguelph.ca/dairyscienceandtechnologyebook/chapter/physical-properties-of-milk/"
+licence = "faits cités"
+
+[source.wikipedia-viscosity]
+title = "Wikipédia (en), « List of viscosities »"
+url = "https://en.wikipedia.org/wiki/List_of_viscosities"
+licence = "CC-BY-SA-4.0"
+
+[source.wikipedia-tension]
+title = "Wikipédia (en), « Surface-tension values »"
+url = "https://en.wikipedia.org/wiki/Surface-tension_values"
+licence = "CC-BY-SA-4.0"
+
+[source.wikipedia-refraction]
+title = "Wikipédia (en), « List of refractive indices »"
+url = "https://en.wikipedia.org/wiki/List_of_refractive_indices"
+licence = "CC-BY-SA-4.0"
+
+[source.wikipedia-olive]
+title = "Wikipédia (en), « Olive oil »"
+url = "https://en.wikipedia.org/wiki/Olive_oil"
+licence = "CC-BY-SA-4.0"
+
+[source.anton-paar]
+title = "Anton Paar, tables de viscosité mesurées"
+url = "https://wiki.anton-paar.com/en/viscosity-tables-and-viscosity-charts/"
+licence = "faits cités"
+
+[source.hyperphysics]
+title = "HyperPhysics, Viscosity of Liquids and Gases"
+url = "https://hyperphysics.gsu.edu/hbase/tables/viscosity.html"
+licence = "faits cités"
+
+[source.blood-1997]
+title = "Surface tension of blood (1997), 71 sujets sains, méthode de la goutte, 22 °C"
+url = "https://dev.nlk.cz/mdv/doc/pmid09728499?lang=en"
+licence = "faits cités"
+
+[source.fao-honey]
+title = "FAO, Value-added products from beekeeping, chapitre 2 : miel, table 2.4"
+url = "https://www.fao.org/3/w0076E/w0076e04.htm"
+licence = "faits cités"
+
+[source.honey-2023]
+title = "Paramètres physico-chimiques d'un miel, Pharmaceutics 15, 643 (2023), table 3"
+url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC9965963/"
+licence = "faits cités"
+
+[source.beer-2021]
+title = "Bière servie à 6 °C, ACS Omega (2021), table 1"
+url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC8047704/"
+licence = "faits cités"
+
+[source.drinks-2022]
+title = "The presence of surfactants controls the stability of bubble chains in carbonated drinks (2022), table I"
+url = "https://arxiv.org/pdf/2211.02253"
+licence = "faits cités"
+
+[source.wine-2007]
+title = "Vins blancs et rouges tchèques, Acta Univ. Agric. Mendel. Brun. (2007), tables III et IV"
+url = "https://acta.mendelu.cz/pdfs/acu/2007/01/07.pdf"
+licence = "faits cités"
+
+[source.wine-2025]
+title = "Vins blancs roumains, Scientific Papers Horticulture (2025)"
+url = "https://horticulturejournal.usamv.ro/pdf/2025/issue_1/Art35.pdf"
+licence = "faits cités"
+
+[source.juice-2025]
+title = "Jus de pomme pressés, JMBFS, 12 % de matières dissoutes"
+url = "https://office2.jmbfs.org/index.php/JMBFS/article/download/12745/3842/51288"
+licence = "faits cités"
+
+[source.brock-2008]
+title = "Brock et al. (2008), viscosité d'huiles végétales, Ciênc. Tecnol. Aliment. 28, 564"
+url = "https://www.redalyc.org/pdf/3959/395940088010.pdf"
+licence = "faits cités"
+
+[source.cozma-2024]
+title = "Cozma et al. (2024), huiles végétales à 25 °C, actes ISAEP"
+url = "https://acta.bibl.u-szeged.hu/85675/1/proceedings_of_isaep_2024_088-092.pdf"
+licence = "faits cités"
+
+[source.sandia-fuels]
+title = "Sandia, Engine Combustion Network : propriétés des carburants"
+url = "https://ecn.sandia.gov/diesel-spray-combustion/sandia-cv/fuels/"
+licence = "faits cités"
+
+[source.tpo-2022]
+title = "Essence et gazole de référence, article PMC8929416, table 4"
+url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC8929416/"
+licence = "faits cités"
+
+[source.lesher-spera]
+title = "Lesher et Spera (2015), propriétés des magmas, Encyclopedia of Volcanoes"
+url = "https://magma.geol.ucsb.edu/papers/EoV_complete.pdf"
+licence = "faits cités"
+
+[source.walker-mullins]
+title = "Walker et Mullins (1981), tension de surface de silicates fondus, 1 200 à 1 500 °C"
+url = "https://link.springer.com/doi/10.1007/BF00371487"
+licence = "faits cités"
+
+[source.asm-casting]
+title = "ASM Handbook 15, tables 6 et 7 : métaux liquides à leur point de fusion"
+url = "https://materialsdata.nist.gov/bitstream/handle/11115/166/Thermophysical%20Properties.pdf"
+licence = "faits cités"
+
+[source.jensen-2001]
+title = "Jensen et al. (2001), A Practical Model for Subsurface Light Transport ; table de pbrt-v3"
+url = "https://github.com/mmp/pbrt-v3/blob/master/src/core/medium.cpp"
+licence = "BSD-2-Clause"
+
+[source.narasimhan-2006]
+title = "Narasimhan et al. (2006), Acquiring Scattering Properties of Participating Media by Dilution ; table de pbrt-v3"
+url = "https://github.com/mmp/pbrt-v3/blob/master/src/core/medium.cpp"
+licence = "BSD-2-Clause"
+
 [source.simpleengine]
 title = "Réglage choisi par SimpleEngine : ce n'est pas une mesure"
 url = "https://github.com/ThomasGJack/SimpleEngine"

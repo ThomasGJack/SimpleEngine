@@ -1,5 +1,5 @@
 // Code partagé des shaders de nature (phase 22) : uniforme, bruit, atmosphère, nuages.
-// Ce fichier est concaténé devant sky.wgsl, post.wgsl, water.wgsl et grass.wgsl.
+// Ce fichier est concaténé devant sky.wgsl, post.wgsl, liquid.wgsl et grass.wgsl.
 
 const PI: f32 = 3.14159265;
 const EARTH_R: f32 = 6360000.0;
@@ -27,7 +27,7 @@ struct Nature {
     tint: vec4<f32>,
     // rgb : couleur du brouillard (horizon) ; w : hauteur caractéristique du brouillard.
     fog_color: vec4<f32>,
-    // rgb : lumière ambiante (ciel) ; w : inutilisé.
+    // rgb : lumière ambiante (ciel) ; w : 0 sans ciel (fond uni, dans `fog_color`).
     ambient: vec4<f32>,
 };
 
@@ -190,6 +190,16 @@ fn clouds(ro: vec3<f32>, rd: vec3<f32>) -> vec4<f32> {
 
 // Ciel complet vu dans la direction `rd` (HDR, avant tonemapping).
 fn sky_radiance(rd: vec3<f32>) -> vec3<f32> {
+    return sky_parts(rd, 60.0);
+}
+
+// Même ciel sans le disque du soleil (phase 149 : image de référence).
+fn sky_without_sun(rd: vec3<f32>) -> vec3<f32> {
+    return sky_parts(rd, 0.0);
+}
+
+// `disk` : luminance du disque du soleil.
+fn sky_parts(rd: vec3<f32>, disk: f32) -> vec3<f32> {
     let sun = nature.sun.xyz;
     var sky = atmosphere(rd, sun);
     // Nuit : un peu de bleu nuit et des étoiles.
@@ -203,7 +213,7 @@ fn sky_radiance(rd: vec3<f32>) -> vec3<f32> {
     // Disque du soleil.
     let mu = dot(rd, sun);
     if mu > 0.99996 && rd.y > -0.01 {
-        sky += nature.sun_color.rgb * 60.0;
+        sky += nature.sun_color.rgb * disk;
     }
     let c = clouds(nature.camera.xyz, rd);
     sky = sky * c.a + c.rgb;

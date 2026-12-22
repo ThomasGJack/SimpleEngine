@@ -20,18 +20,23 @@ pub use settings::{
 use glam::{Mat4, Vec3, Vec4};
 
 use super::profile::GpuTimer;
+use super::renderer::{MotionHistory, VELOCITY_FORMAT};
 use crate::{GpuContext, ImageData, RenderError};
 
 /// Format du tampon HDR de la scène.
 pub(crate) const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Format du tampon des normales (xyz monde) + rugosité (w).
 pub(crate) const NORMAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// Bords et poids du SMAA, et image après le tone mapping sur un écran ordinaire.
 const LDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 /// Phase 96 : AO flouté + Z caméra du texel.
 const AO_BLUR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 const EXPOSURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 const DEPTH_COPY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
+/// Phase 124 : carrés de vitesse dans la largeur de l'image. Un carré fait 2 % de la largeur,
+/// la moitié du flou le plus long.
+const MOTION_TILES: u32 = 50;
 const COMMON: &str = include_str!("common.wgsl");
 
 #[repr(C)]
@@ -52,6 +57,9 @@ pub(crate) struct PostUniform {
     bloom: [f32; 4],
     grading: [f32; 4],
     grading2: [f32; 4],
+    grading_shadows: [f32; 4],
+    grading_midtones: [f32; 4],
+    grading_highlights: [f32; 4],
     fx: [f32; 4],
     dof: [f32; 4],
     motion: [f32; 4],
@@ -144,6 +152,8 @@ pub(crate) struct TargetLayout {
     pub bloom_levels: u32,
     /// SSAO et SSR calculés en demi-résolution.
     pub half_res: bool,
+    /// Phase 124 : vitesse des objets (TAA, flou de mouvement).
+    pub motion: bool,
 }
 
 impl TargetLayout {
@@ -191,11 +201,15 @@ pub(crate) struct Targets {
     weights: wgpu::TextureView,
     bloom_mips: Vec<wgpu::TextureView>,
     exposure: [wgpu::TextureView; 2],
+    /// Phase 124 : vitesse des objets (image en cours et précédente), à la taille interne.
+    velocity: Option<[wgpu::TextureView; 2]>,
+    /// Phase 124 : plus grande vitesse par carré de l'image (flou de mouvement).
+    velocity_tiles: Option<wgpu::TextureView>,
     _textures: Vec<wgpu::Texture>,
 }
 
 impl Targets {
-    fn new(device: &wgpu::Device, layout: TargetLayout) -> Self {
+    fn new(device: &wgpu::Device, layout: TargetLayout, display: wgpu::TextureFormat) -> Self {
         let TargetLayout {
             size,
             post_size,
@@ -263,8 +277,8 @@ impl Targets {
             .half_res
             .then(|| make("se_render.ssr", effect, HDR_FORMAT, 1, 1));
         let ldr = [
-            make("se_render.ldr_a", post_size, LDR_FORMAT, 1, 1),
-            make("se_render.ldr_b", post_size, LDR_FORMAT, 1, 1),
+            make("se_render.ldr_a", post_size, display, 1, 1),
+            make("se_render.ldr_b", post_size, display, 1, 1),
         ];
         let edges = make("se_render.smaa_edges", post_size, LDR_FORMAT, 1, 1);
         let weights = make("se_render.smaa_weights", post_size, LDR_FORMAT, 1, 1);
@@ -272,6 +286,22 @@ impl Targets {
             make("se_render.exposure_a", (1, 1), EXPOSURE_FORMAT, 1, 1),
             make("se_render.exposure_b", (1, 1), EXPOSURE_FORMAT, 1, 1),
         ];
+        let velocity = layout.motion.then(|| {
+            [
+                make("se_render.velocity_a", size, VELOCITY_FORMAT, 1, 1),
+                make("se_render.velocity_b", size, VELOCITY_FORMAT, 1, 1),
+            ]
+        });
+        let velocity_tiles = layout.motion.then(|| {
+            let rows = (MOTION_TILES * size.1).div_ceil(size.0.max(1));
+            make(
+                "se_render.velocity_tiles",
+                (MOTION_TILES, rows),
+                VELOCITY_FORMAT,
+                1,
+                1,
+            )
+        });
         // Bloom à mi-résolution (de la sortie du post-traitement), un niveau de mip par étage.
         let half = ((post_size.0 / 2).max(1), (post_size.1 / 2).max(1));
         let levels = layout.bloom_mips();
@@ -304,6 +334,8 @@ impl Targets {
             weights,
             bloom_mips,
             exposure,
+            velocity,
+            velocity_tiles,
             _textures: keep,
         }
     }
@@ -320,6 +352,7 @@ struct Pipelines {
     taa: wgpu::RenderPipeline,
     dof: wgpu::RenderPipeline,
     motion: wgpu::RenderPipeline,
+    motion_tiles: wgpu::RenderPipeline,
     exposure: wgpu::RenderPipeline,
     bloom_prefilter: wgpu::RenderPipeline,
     bloom_down: wgpu::RenderPipeline,
@@ -357,6 +390,7 @@ pub(crate) struct ViewHistory {
     prev_view_proj: Option<Mat4>,
     exposure_cur: usize,
     history_cur: usize,
+    motion: MotionHistory,
 }
 
 /// Chaîne de post-traitement et tampons de la scène.
@@ -377,11 +411,18 @@ pub(crate) struct PostProcessor {
     _lut_texture: Option<wgpu::Texture>,
     lut_key: Option<String>,
     pub targets: Option<Targets>,
-    srgb_target: bool,
+    /// La cible attend des couleurs linéaires (format sRGB, ou flottant en HDR).
+    linear_target: bool,
+    /// Phase 124 : format de l'image après le tone mapping (flottant en HDR).
+    display_format: wgpu::TextureFormat,
+    /// Phase 124 : marge des hautes lumières (1 = écran ordinaire).
+    headroom: f32,
     frame_index: u32,
     prev_view_proj: Option<Mat4>,
     exposure_cur: usize,
     history_cur: usize,
+    /// Phase 124 : objets suivis d'une image à l'autre.
+    pub(crate) motion: MotionHistory,
     msaa_supported: Vec<u32>,
     /// Derniers réglages effectivement appliqués (après bornage).
     pub last_settings: PostSettings,
@@ -449,31 +490,34 @@ impl PostProcessor {
                     entry: &str,
                     format: wgpu::TextureFormat,
                     blend: Option<wgpu::BlendState>| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: m,
-                    entry_point: Some("vs_full"),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers: &[],
+            crate::three::pipelines::render(
+                device,
+                &wgpu::RenderPipelineDescriptor {
+                    label: Some(entry),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: m,
+                        entry_point: Some("vs_full"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        buffers: &[],
+                    },
+                    primitive: wgpu::PrimitiveState::default(),
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: m,
+                        entry_point: Some(entry),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format,
+                            blend,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
                 },
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: m,
-                    entry_point: Some(entry),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
+            )
         };
         let additive = wgpu::BlendState {
             color: wgpu::BlendComponent {
@@ -483,6 +527,9 @@ impl PostProcessor {
             },
             alpha: wgpu::BlendComponent::REPLACE,
         };
+        // Phase 124 : une cible flottante est une sortie HDR (linéaire, au-delà de 1).
+        let hdr_target = target_format == HDR_FORMAT;
+        let display_format = if hdr_target { HDR_FORMAT } else { LDR_FORMAT };
         let pipelines = Pipelines {
             ssao: pipe(&ssao, "fs_ssao", AO_FORMAT, None),
             ssao_blur: pipe(&ssao, "fs_ssao_blur", AO_BLUR_FORMAT, None),
@@ -490,15 +537,16 @@ impl PostProcessor {
             taa: pipe(&taa, "fs_taa", HDR_FORMAT, None),
             dof: pipe(&dof, "fs_dof", HDR_FORMAT, None),
             motion: pipe(&motion, "fs_motion", HDR_FORMAT, None),
+            motion_tiles: pipe(&motion, "fs_tiles", VELOCITY_FORMAT, None),
             exposure: pipe(&exposure, "fs_exposure", EXPOSURE_FORMAT, None),
             bloom_prefilter: pipe(&bloom, "fs_prefilter", HDR_FORMAT, None),
             bloom_down: pipe(&bloom, "fs_down", HDR_FORMAT, None),
             bloom_up: pipe(&bloom, "fs_up", HDR_FORMAT, Some(additive)),
-            composite: pipe(&composite, "fs_composite", LDR_FORMAT, None),
-            fxaa: pipe(&aa, "fs_fxaa", LDR_FORMAT, None),
+            composite: pipe(&composite, "fs_composite", display_format, None),
+            fxaa: pipe(&aa, "fs_fxaa", display_format, None),
             smaa_edges: pipe(&aa, "fs_smaa_edges", LDR_FORMAT, None),
             smaa_weights: pipe(&aa, "fs_smaa_weights", LDR_FORMAT, None),
-            smaa_blend: pipe(&aa, "fs_smaa_blend", LDR_FORMAT, None),
+            smaa_blend: pipe(&aa, "fs_smaa_blend", display_format, None),
             final_pass: pipe(&final_module, "fs_final", target_format, None),
             ssr: pipe(&lighting, "fs_ssr", HDR_FORMAT, None),
             composite_out: pipe(&composite, "fs_composite_out", target_format, None),
@@ -528,27 +576,30 @@ impl PostProcessor {
             bind_group_layouts: &[Some(&depth_copy_layout)],
             immediate_size: 0,
         });
-        let depth_copy = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("se_render.depth_copy"),
-            layout: Some(&copy_layout),
-            vertex: wgpu::VertexState {
-                module: &copy_module,
-                entry_point: Some("vs_copy"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[],
+        let depth_copy = crate::three::pipelines::render(
+            device,
+            &wgpu::RenderPipelineDescriptor {
+                label: Some("se_render.depth_copy"),
+                layout: Some(&copy_layout),
+                vertex: wgpu::VertexState {
+                    module: &copy_module,
+                    entry_point: Some("vs_copy"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &copy_module,
+                    entry_point: Some("fs_copy"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(DEPTH_COPY_FORMAT.into())],
+                }),
+                multiview_mask: None,
+                cache: None,
             },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &copy_module,
-                entry_point: Some("fs_copy"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(DEPTH_COPY_FORMAT.into())],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
 
         let uniform_buffer = |label: &str| {
             device.create_buffer(&wgpu::BufferDescriptor {
@@ -599,11 +650,14 @@ impl PostProcessor {
             _lut_texture: None,
             lut_key: None,
             targets: None,
-            srgb_target: target_format.is_srgb(),
+            linear_target: target_format.is_srgb() || hdr_target,
+            display_format,
+            headroom: 1.0,
             frame_index: 0,
             prev_view_proj: None,
             exposure_cur: 0,
             history_cur: 0,
+            motion: MotionHistory::default(),
             msaa_supported,
             last_settings: PostSettings::default(),
             rt: None,
@@ -640,6 +694,30 @@ impl PostProcessor {
         swap(&mut self.prev_view_proj, &mut other.prev_view_proj);
         swap(&mut self.exposure_cur, &mut other.exposure_cur);
         swap(&mut self.history_cur, &mut other.history_cur);
+        swap(&mut self.motion, &mut other.motion);
+    }
+
+    /// Phase 124 : marge des hautes lumières ; reste à 1 si la cible n'est pas flottante.
+    pub(crate) fn set_headroom(&mut self, headroom: f32) {
+        self.headroom = if self.display_format == HDR_FORMAT && headroom.is_finite() {
+            headroom.clamp(1.0, 125.0)
+        } else {
+            1.0
+        };
+    }
+
+    /// Phase 124 : caméra de l'image précédente, si un historique existe.
+    pub(crate) fn previous_view_proj(&self) -> Option<Mat4> {
+        self.prev_view_proj
+    }
+
+    /// Phase 124 : texture de vitesse `index` et profondeur lisible de la scène.
+    pub(crate) fn velocity_target(
+        &self,
+        index: usize,
+    ) -> Option<(&wgpu::TextureView, &wgpu::TextureView)> {
+        let targets = self.targets.as_ref()?;
+        Some((&targets.velocity.as_ref()?[index], targets.post_depth()))
     }
 
     /// Clé de la LUT chargée (chemin), `None` sans LUT.
@@ -682,9 +760,10 @@ impl PostProcessor {
     /// Prépare les tampons pour une disposition donnée (résolutions, MSAA, bloom).
     pub fn ensure_targets(&mut self, device: &wgpu::Device, layout: TargetLayout) {
         if self.targets.as_ref().is_none_or(|t| t.layout != layout) {
-            self.targets = Some(Targets::new(device, layout));
+            self.targets = Some(Targets::new(device, layout, self.display_format));
             // Historique neuf : la TAA repart de l'image courante.
             self.prev_view_proj = None;
+            self.motion.clear();
         }
     }
 
@@ -783,6 +862,7 @@ impl PostProcessor {
             let (w, h) = (s.0.max(1) as f32, s.1.max(1) as f32);
             [w, h, 1.0 / w, 1.0 / h]
         };
+        let tone = |[r, g, b]: [f32; 3], w: f32| [r, g, b, w];
         let light_view = (f.view * f.light_dir.normalize_or(Vec3::NEG_Y).extend(0.0)).truncate();
         PostUniform {
             view_proj: m(view_proj),
@@ -794,7 +874,15 @@ impl PostProcessor {
             size: sz(size),
             out_size: sz(out),
             frame: [f.time, f.dt.max(0.0), self.frame_index as f32, flag(reset)],
-            jitter: [f.jitter_uv[0], f.jitter_uv[1], 0.0, 0.0],
+            jitter: {
+                let encoded = 1.055 * self.headroom.powf(1.0 / 2.4) - 0.055;
+                [
+                    f.jitter_uv[0],
+                    f.jitter_uv[1],
+                    self.headroom,
+                    encoded.max(1.0),
+                ]
+            },
             exposure: [
                 flag(s.exposure.auto),
                 s.exposure.compensation,
@@ -825,6 +913,9 @@ impl PostProcessor {
                     Tonemap::Agx => 3.0,
                 },
             ],
+            grading_shadows: tone(s.color_grading.shadows, s.color_grading.vibrance),
+            grading_midtones: tone(s.color_grading.midtones, s.color_grading.hue.to_radians()),
+            grading_highlights: tone(s.color_grading.highlights, 0.0),
             fx: [
                 if s.vignette.enabled {
                     s.vignette.intensity.clamp(0.0, 1.0)
@@ -869,7 +960,7 @@ impl PostProcessor {
             ],
             misc: [
                 s.sharpen,
-                flag(self.srgb_target),
+                flag(self.linear_target),
                 flag(f.keep_alpha),
                 self.lut.as_ref().map_or(16.0, |(_, n)| *n as f32),
             ],
@@ -957,6 +1048,8 @@ impl PostProcessor {
         frame: &PostFrame,
         mut timer: Option<&mut GpuTimer>,
     ) {
+        // Avant de prendre les cibles : la copie les lit dans `self`.
+        self.copy_depth(&gpu.device, encoder);
         let Some(targets) = self.targets.take() else {
             return;
         };
@@ -997,8 +1090,6 @@ impl PostProcessor {
             &self.uniform
         };
         let u_in = &self.uniform;
-
-        self.copy_depth(device, encoder);
 
         let mut history_cur = self.history_cur;
         let mut exposure_cur = self.exposure_cur;
@@ -1060,6 +1151,17 @@ impl PostProcessor {
             slot = Slot::Hdr(1);
             mark(encoder, "post : éclairage écran (AO, SSR, contact)");
         }
+        // Phase 124 : vitesse des objets de cette image et de la précédente (texture neutre,
+        // nulle, si rien ne bouge).
+        let velocity_of = |index: usize| {
+            targets
+                .velocity
+                .as_ref()
+                .filter(|_| self.motion.live[index])
+                .map(|v| &v[index])
+        };
+        let velocity = velocity_of(self.motion.current);
+        let past_velocity = velocity_of(1 - self.motion.current);
         if settings.anti_aliasing == AntiAliasing::Taa {
             let prev = history_cur;
             let cur = 1 - prev;
@@ -1070,8 +1172,8 @@ impl PostProcessor {
                 u_in,
                 &src,
                 Some(&targets.history[prev]),
-                None,
-                None,
+                velocity,
+                past_velocity,
             );
             Self::pass(encoder, &p.taa, &targets.history[cur], &g, false);
             history_cur = cur;
@@ -1099,10 +1201,15 @@ impl PostProcessor {
             Self::pass(encoder, &p.dof, &view_of(&targets, out), &g, false);
             slot = out;
         }
-        if settings.motion_blur.enabled && !reset {
+        if let (true, Some(tiles)) = (
+            settings.motion_blur.enabled && !reset,
+            targets.velocity_tiles.as_ref(),
+        ) {
             let src = view_of(&targets, slot);
             let out = free_after(slot);
-            let g = self.group(device, &targets, u_after, &src, None, None, None);
+            let g = self.group(device, &targets, u_after, &src, None, velocity, None);
+            Self::pass(encoder, &p.motion_tiles, tiles, &g, false);
+            let g = self.group(device, &targets, u_after, &src, Some(tiles), velocity, None);
             Self::pass(encoder, &p.motion, &view_of(&targets, out), &g, false);
             slot = out;
         }
@@ -1295,8 +1402,8 @@ mod tests {
 
     #[test]
     fn uniform_matches_wgsl_size() {
-        // 6 matrices + 18 vecteurs, comme `struct Post` dans common.wgsl.
-        assert_eq!(std::mem::size_of::<PostUniform>(), 6 * 64 + 18 * 16);
+        // 6 matrices + 21 vecteurs, comme `struct Post` dans common.wgsl.
+        assert_eq!(std::mem::size_of::<PostUniform>(), 6 * 64 + 21 * 16);
     }
 
     #[test]

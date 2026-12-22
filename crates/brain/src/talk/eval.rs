@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::data::{Exchange, Topic};
 use super::infer::{GenOptions, Reply, Talker};
 use super::model::Sequence;
+use super::recall::{choose, faithful};
 use super::tokenizer::Tokenizer;
 use super::world::{Intent, example_tokens, fold, ground, stems};
 
@@ -133,6 +134,10 @@ pub fn score_reply(e: &Exchange, r: &Reply, lexicon: &HashSet<String>) -> Exchan
     };
     let grounded = match e.topic {
         Topic::Lore => e.fact.as_deref().is_some_and(|f| share(f) >= 0.7),
+        Topic::Souvenir => match choose(&e.world.memories, &e.question, &e.memory) {
+            Some(i) => faithful(&e.world.memories[i], &r.text),
+            None => answer.contains("rien"),
+        },
         Topic::Inconnu => {
             DONT_KNOW.iter().any(|m| answer.contains(m))
                 && e.world.lore.iter().all(|f| share(&f.text) < 0.5)

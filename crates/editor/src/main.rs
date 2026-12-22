@@ -143,7 +143,7 @@ fn open_state(options: &Options) -> Result<(EditorState, bool)> {
     let assets = project
         .as_ref()
         .map_or_else(|| assets_of(&dir), OpenProject::assets);
-    let mut state = EditorState::new(assets.clone(), dir.join(".simpleengine/mcp.toml"))?;
+    let mut state = EditorState::new(assets, dir.join(".simpleengine/mcp.toml"))?;
     println!(
         "{} {} — éditeur, projet « {} »",
         se_core::ENGINE_NAME,
@@ -153,10 +153,8 @@ fn open_state(options: &Options) -> Result<(EditorState, bool)> {
     if let Some(project) = project {
         state.set_project(project);
     } else if options.scene.is_none() {
-        let default = assets.join("scenes/empty.sescene");
-        if default.exists() {
-            state.open_scene(&default);
-        }
+        // `empty.sescene` sert de modèle : l'ouvrir ferait enregistrer le travail dedans.
+        state.start_untitled();
     }
     if let Some(scene) = &options.scene {
         state.open_scene(scene);
@@ -219,6 +217,48 @@ impl App {
         self.gfx = Some(gfx);
         self.last = Instant::now();
         self.started = Instant::now();
+        Ok(())
+    }
+
+    /// Recrée le rendu de toutes les fenêtres après une perte du GPU (phase 120).
+    fn recover_gpu(&mut self, reason: &str) -> Result<()> {
+        // Par précaution : si le GPU ne revient pas, rien n'est perdu.
+        if self.state.has_unsaved_changes() {
+            self.state.autosave_now();
+        }
+        let started = Instant::now();
+        let Some(lost) = self.gfx.take() else {
+            return Ok(());
+        };
+        let main = lost.main.keep();
+        let detached: Vec<_> = self
+            .detached
+            .drain(..)
+            .map(|d| (d.tab, d.gfx.keep()))
+            .collect();
+        let gfx = Gfx::reopen(main)?;
+        for (tab, kept) in detached {
+            self.detached.push(Detached {
+                tab,
+                gfx: gfx.reopen_window(kept)?,
+                viewport_texture: None,
+            });
+        }
+        if let Some(viewport) = &mut self.viewport {
+            viewport.gpu_restored(&gfx.gpu);
+        }
+        self.gfx = Some(gfx);
+        let seconds = started.elapsed().as_secs_f32();
+        let world = &mut self.state.engine.world;
+        world.remove_resource::<se_ecs::GpuCapabilities>();
+        let mut recoveries = world.get_resource_or_insert_with(se_ecs::GpuRecoveries::default);
+        recoveries.count += 1;
+        recoveries.last_seconds = seconds;
+        recoveries.last_reason = reason.to_owned();
+        self.state.say(
+            editor::state::Severity::Warn,
+            format!("{reason} ; rendu relancé en {seconds:.1} s, rien n'est perdu"),
+        );
         Ok(())
     }
 
@@ -330,6 +370,9 @@ impl App {
             self.state.mode() == PlayMode::Playing && self.ui.game_focus && !wants_keyboard;
         if to_game || !pressed {
             self.state.game_io.handle_key_event(key);
+            if let Some(ui) = &mut self.state.game.ui {
+                ui.handle_key_event(key);
+            }
             client::keys::apply_key(&mut self.state.engine.world, &key.logical_key, pressed);
         }
     }
@@ -399,6 +442,15 @@ impl App {
             );
             gfx.main.window.set_title(&title);
         }
+        if self
+            .state
+            .engine
+            .world
+            .remove_resource::<se_ecs::GpuLossRequest>()
+            .is_some()
+        {
+            gfx.gpu.health.force_loss(&gfx.gpu.device);
+        }
         let game_camera = self.state.mode() == PlayMode::Playing;
         let rendered = {
             let _s = profiler.scope("rendu");
@@ -408,21 +460,22 @@ impl App {
                 &mut self.state.engine,
                 self.ui.viewport_pixels,
                 game_camera,
+                self.state.game.ui.as_mut(),
             )
         };
         if let Err(e) = rendered {
             self.state.say(editor::state::Severity::Error, e);
         }
-        // GPU perdu (pilote réinitialisé, carte débranchée…) : plus aucun rendu possible.
-        // La scène part dans la sauvegarde automatique, proposée au prochain lancement.
+        // GPU perdu (pilote réinitialisé, carte débranchée…) : le rendu est recréé, la scène
+        // ouverte et l'interface restent (phase 120).
         if let Some(reason) = gfx.gpu.health.lost() {
-            if self.state.has_unsaved_changes() {
-                self.state.autosave_now();
+            profiler.end_frame();
+            if let Err(e) = self.recover_gpu(&reason) {
+                eprintln!(
+                    "{reason} ; {e:#} ; modifications gardées dans la sauvegarde automatique, relancez l'éditeur"
+                );
+                event_loop.exit();
             }
-            eprintln!(
-                "{reason} ; modifications gardées dans la sauvegarde automatique, relancez l'éditeur"
-            );
-            event_loop.exit();
             return;
         }
         profiler.record_gpu(viewport.gpu_frame_ms());
@@ -575,6 +628,9 @@ impl ApplicationHandler for App {
             WindowEvent::Focused(false) => {
                 client::keys::release_all(&mut self.state.engine.world);
                 self.state.game_io.release_all(&mut self.state.engine.world);
+                if let Some(ui) = &mut self.state.game.ui {
+                    ui.release_all();
+                }
             }
             _ => {}
         }

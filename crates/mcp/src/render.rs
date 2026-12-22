@@ -11,7 +11,9 @@
 //! donc annulable, journalisé et sauvegardé avec la scène.
 
 use se_command::{Command, EntityId, entity_by_id, existing_ids};
-use se_ecs::{RenderInfo, RenderQuality, RenderSettings, SerializedComponents};
+use se_ecs::{
+    ColorGradingOverride, RenderInfo, RenderQuality, RenderSettings, SerializedComponents,
+};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, json_text};
@@ -51,7 +53,7 @@ pub(crate) const EFFECTS: [&str; 27] = [
 
 macro_rules! effect_help {
     () => {
-        "exposure {auto, compensation (EV), min_ev, max_ev, speed}, bloom {enabled, intensity, threshold, radius, levels 2-7}, color_grading {enabled, contrast, saturation, temperature -1..1, tint -1..1, lut (PNG bande N tuiles N×N relative aux assets), lut_strength}, vignette {enabled, intensity, smoothness}, grain {enabled, intensity}, chromatic_aberration {enabled, intensity}, depth_of_field {enabled, focus_distance (m), focus_range (m), max_blur (px)}, motion_blur {enabled, intensity, samples}, ssao {enabled, radius (m), intensity, samples}, ssr {enabled, intensity, max_distance (m), steps}, anti_aliasing \"none\"|\"fxaa\"|\"smaa\"|\"taa\", msaa 1|2|4, render_scale 0.25-2, sharpen 0-1, tonemap \"none\"|\"reinhard\"|\"aces\"|\"agx\", shadows {enabled, cascades 1-4, resolution (px), distance (m), filter \"pcf\"|\"pcss\", softness 0-1, point_shadows, point_resolution (px), cache (ombres inchangées non redessinées), far_cascade_interval 1-8 (cascades lointaines redessinées une image sur N), point_faces_per_frame 0-24 (budget de faces ponctuelles, 0 = sans limite)}, contact_shadows {enabled, length (m), intensity 0-1}, gi {enabled, intensity, probe_spacing (m), probes_per_frame, hysteresis 0-0.98}, reflections {enabled, intensity, resolution (px)}, lueur {enabled, mode \"auto\"|\"software\"|\"hardware\", intensity, cascades 1-3, voxel_size (m, 0.1-1), rays_per_probe 16-64, response (s), reflections} (éclairage global dynamique : remplace gi quand il est actif ; état par get_lueur), myriade {enabled, shadow_rays 0-4, ray_steps 8-64, stochastic, shadow_maps 0-16 (lumières les plus proches ombrées par cubemap), half_res} (milliers de lumières ponctuelles en grappes, ombres par lancer de rayons dans le champ de Lueur ; état par get_myriade), ray_tracing {enabled, shadows, shadow_softness (degrés, 0 = net), shadow_samples 1-8, reflections, reflection_roughness 0-1, ao, ao_radius (m), ao_samples 1-8, half_resolution, denoise, path_tracing, path_bounces 0-8, path_max_samples} (ray tracing matériel, préréglages high/ultra ; ignoré sans GPU RT, repli carte d'ombre/SSAO/SSR ; état par get_ray_tracing), culling {enabled, min_screen_px (diamètre minimal à l'écran, 0-64), shadow_min_texels (diamètre minimal dans une carte d'ombre, 0-64), lod_error_px (écart toléré à l'écran avant un niveau de détail plus simple, 0 = modèle complet), shadow_lod_scale (tolérance des ombres, 1-16), hlod_distance (m : au-delà, objets immobiles fusionnés par carrés de 64 m, 0 = jamais), occlusion (Hi-Z sur le GPU : objets cachés derrière les gros objets non dessinés)} (Tamis : objets hors champ, trop petits ou cachés non dessinés, niveaux de détail automatiques ; effet mesuré par get_render_profile), streaming {enabled, budget_mb (mémoire vidéo des modèles), upload_mb (Mo envoyés par image), keep_seconds, prefetch_m} (modèles non vus déchargés sous budget puis renvoyés à l'approche, textures plus fines selon la taille à l'écran), budget {enabled, target_ms, min_render_scale 0.25-1, far_update_m (0 = coupé)} (qualité baissée automatiquement si l'image dépasse target_ms ; animations et particules lointaines mises à jour moins souvent), cadence {early_submit (Lueur soumis au GPU avant le tri des vues), spread_lueur (cascades lointaines de Lueur une image sur 2 ou 4)} (Tamis : travail du GPU réparti dans le temps ; rythme des images par set_frame_pacing), transparency {mode \"exact\"|\"weighted\", max_layers 4-32, fragments_per_pixel 1-16} (Vitrail : transparence sans tri ; exact = listes de fragments par pixel triées, weighted = une passe approchée, préréglage bas)"
+        "exposure {auto, compensation (EV), min_ev, max_ev, speed}, bloom {enabled, intensity, threshold, radius, levels 2-7}, color_grading {enabled, contrast, saturation, temperature -1..1, tint -1..1, shadows / midtones / highlights ([r, g, b] ajoutés à chaque zone de luminosité, -1..1), vibrance -1..1 (sature les couleurs ternes), hue (degrés, -180..180), lut (PNG bande N tuiles N×N relative aux assets), lut_strength} (ambiances toutes prêtes : apply_color_look), vignette {enabled, intensity, smoothness}, grain {enabled, intensity}, chromatic_aberration {enabled, intensity}, depth_of_field {enabled, focus_distance (m), focus_range (m), max_blur (px)}, motion_blur {enabled, intensity (part de l'image où l'obturateur est ouvert), samples} (caméra et objets en mouvement), ssao {enabled, radius (m), intensity, samples}, ssr {enabled, intensity, max_distance (m), steps}, anti_aliasing \"none\"|\"fxaa\"|\"smaa\"|\"taa\", msaa 1|2|4, render_scale 0.25-2, sharpen 0-1, tonemap \"none\"|\"reinhard\"|\"aces\"|\"agx\", shadows {enabled, cascades 1-4, resolution (px), distance (m), filter \"pcf\"|\"pcss\", softness 0-1, point_shadows, point_resolution (px), cache (ombres inchangées non redessinées), far_cascade_interval 1-8 (cascades lointaines redessinées une image sur N), point_faces_per_frame 0-24 (budget de faces ponctuelles, 0 = sans limite)}, contact_shadows {enabled, length (m), intensity 0-1}, gi {enabled, intensity, probe_spacing (m), probes_per_frame, hysteresis 0-0.98}, reflections {enabled, intensity, resolution (px)}, lueur {enabled, mode \"auto\"|\"software\"|\"hardware\", intensity, cascades 1-3, voxel_size (m, 0.1-1), rays_per_probe 16-64, response (s), reflections} (éclairage global dynamique : remplace gi quand il est actif ; état par get_lueur), myriade {enabled, shadow_rays 0-4, ray_steps 8-64, stochastic, shadow_maps 0-16 (lumières les plus proches ombrées par cubemap), half_res} (milliers de lumières ponctuelles en grappes, ombres par lancer de rayons dans le champ de Lueur ; état par get_myriade), ray_tracing {enabled, shadows, shadow_softness (degrés, 0 = net), shadow_samples 1-8, reflections, reflection_roughness 0-1, ao, ao_radius (m), ao_samples 1-8, half_resolution, denoise, path_tracing, path_bounces 0-8, path_max_samples} (ray tracing matériel, préréglages high/ultra ; ignoré sans GPU RT, repli carte d'ombre/SSAO/SSR ; état par get_ray_tracing), culling {enabled, min_screen_px (diamètre minimal à l'écran, 0-64), shadow_min_texels (diamètre minimal dans une carte d'ombre, 0-64), lod_error_px (écart toléré à l'écran avant un niveau de détail plus simple, 0 = modèle complet), shadow_lod_scale (tolérance des ombres, 1-16), hlod_distance (m : au-delà, objets immobiles fusionnés par carrés de 64 m, 0 = jamais), occlusion (Hi-Z sur le GPU : objets cachés derrière les gros objets non dessinés)} (Tamis : objets hors champ, trop petits ou cachés non dessinés, niveaux de détail automatiques ; effet mesuré par get_render_profile), streaming {enabled, budget_mb (mémoire vidéo des modèles), upload_mb (Mo envoyés par image), keep_seconds, prefetch_m} (modèles non vus déchargés sous budget puis renvoyés à l'approche, textures plus fines selon la taille à l'écran), budget {enabled, target_ms, min_render_scale 0.25-1, far_update_m (0 = coupé)} (qualité baissée automatiquement si l'image dépasse target_ms ; animations et particules lointaines mises à jour moins souvent), cadence {early_submit (Lueur soumis au GPU avant le tri des vues), spread_lueur (cascades lointaines de Lueur une image sur 2 ou 4)} (Tamis : travail du GPU réparti dans le temps ; rythme des images par set_frame_pacing), transparency {mode \"exact\"|\"weighted\", max_layers 4-32, fragments_per_pixel 1-16} (Vitrail : transparence sans tri ; exact = listes de fragments par pixel triées, weighted = une passe approchée, préréglage bas)"
     };
 }
 
@@ -77,6 +79,18 @@ pub(crate) fn render_tool_defs() -> Vec<ToolDef> {
         ToolDef {
             name: "get_render_profile",
             description: "Profil de la dernière image 3D (phase 91, Tamis) : temps CPU de préparation, temps GPU par passe (ombres, sondes, Lueur, pré-passe et occlusion Hi-Z, scène, transparents, post-traitement ; si le GPU fournit des horodatages), objets reçus, dessinés par la caméra, écartés hors champ, trop petits ou cachés derrière d'autres objets (occlusion Hi-Z, phase 93), dessinés avec un niveau de détail simplifié, dessinés et écartés dans les ombres et les sondes, appels de dessin et triangles, mémoire vidéo des modèles (budget, occupation, déchargés, en attente), palier de qualité automatique et la cadence à l'écran (phase 97 : FPS, médiane, 95ᵉ et 99ᵉ centiles, saccades, mode de présentation ; fenêtre seulement). Faire une capture (screenshot) d'abord. Pour savoir ce qui coûte dans une scène lente ; régler le tri avec set_render_effect {\"effect\": \"culling\", ...}.",
+            schema: object(json!({}), &[]),
+            permission: Read,
+        },
+        ToolDef {
+            name: "test_gpu_loss",
+            description: "Essai de solidité (phase 120) : provoque une vraie perte du GPU, comme un pilote qui redémarre, à la prochaine image du jeu (ou à la prochaine capture sans fenêtre). Le rendu est recréé et la partie continue. Attendre une seconde ou faire une capture (screenshot), puis lire get_gpu_recovery.",
+            schema: object(json!({}), &[]),
+            permission: Permission::Run,
+        },
+        ToolDef {
+            name: "get_gpu_recovery",
+            description: "Reprises du rendu après une perte du GPU (phase 120) : nombre depuis le lancement, durée de la dernière de la perte à la première image revenue, raison, et essai encore en attente.",
             schema: object(json!({}), &[]),
             permission: Read,
         },
@@ -145,7 +159,131 @@ pub(crate) fn render_tool_defs() -> Vec<ToolDef> {
             ),
             permission: Scenes,
         },
+        ToolDef {
+            name: "apply_color_look",
+            description: "Donne une ambiance de couleurs à toute l'image 3D en un appel (phase 124) : neutral (retire l'étalonnage), cinema (ombres bleutées, hautes lumières chaudes), warm (fin de journée), cold (hiver), vivid (couleurs franches), noir (noir et blanc contrasté), night (nuit américaine), vintage (film ancien), horror (terne et verdâtre). `strength` 0-1 dose l'effet (défaut 1). Remplace les valeurs d'étalonnage et garde la LUT ; ajuster ensuite chaque valeur par set_render_effect {\"effect\": \"color_grading\", ...}. Annulable. Vérifier avec screenshot.",
+            schema: object(
+                json!({
+                    "look": { "type": "string", "enum": LOOKS.iter().map(|l| l.name).collect::<Vec<_>>() },
+                    "strength": { "type": "number", "minimum": 0, "maximum": 1 }
+                }),
+                &["look"],
+            ),
+            permission: Scenes,
+        },
     ]
+}
+
+/// Ambiance de couleurs toute prête (outil `apply_color_look`).
+struct Look {
+    name: &'static str,
+    contrast: f32,
+    saturation: f32,
+    temperature: f32,
+    tint: f32,
+    shadows: [f32; 3],
+    midtones: [f32; 3],
+    highlights: [f32; 3],
+    vibrance: f32,
+}
+
+const NEUTRAL: Look = Look {
+    name: "neutral",
+    contrast: 1.0,
+    saturation: 1.0,
+    temperature: 0.0,
+    tint: 0.0,
+    shadows: [0.0; 3],
+    midtones: [0.0; 3],
+    highlights: [0.0; 3],
+    vibrance: 0.0,
+};
+
+const LOOKS: [Look; 9] = [
+    NEUTRAL,
+    Look {
+        name: "cinema",
+        contrast: 1.08,
+        shadows: [-0.08, 0.02, 0.14],
+        highlights: [0.12, 0.03, -0.1],
+        vibrance: 0.1,
+        ..NEUTRAL
+    },
+    Look {
+        name: "warm",
+        temperature: 0.6,
+        midtones: [0.06, 0.02, -0.04],
+        highlights: [0.1, 0.05, -0.06],
+        vibrance: 0.15,
+        ..NEUTRAL
+    },
+    Look {
+        name: "cold",
+        temperature: -0.6,
+        saturation: 0.88,
+        shadows: [-0.04, 0.0, 0.08],
+        ..NEUTRAL
+    },
+    Look {
+        name: "vivid",
+        contrast: 1.12,
+        saturation: 1.1,
+        vibrance: 0.5,
+        ..NEUTRAL
+    },
+    Look {
+        name: "noir",
+        contrast: 1.3,
+        saturation: 0.0,
+        ..NEUTRAL
+    },
+    Look {
+        name: "night",
+        contrast: 1.05,
+        saturation: 0.6,
+        temperature: -0.8,
+        shadows: [-0.2, -0.12, 0.05],
+        midtones: [-0.8, -0.65, -0.3],
+        highlights: [-1.0, -0.95, -0.65],
+        ..NEUTRAL
+    },
+    Look {
+        name: "vintage",
+        contrast: 0.92,
+        saturation: 0.8,
+        temperature: 0.35,
+        shadows: [0.14, 0.08, 0.1],
+        highlights: [0.02, -0.02, -0.18],
+        ..NEUTRAL
+    },
+    Look {
+        name: "horror",
+        contrast: 1.18,
+        saturation: 0.55,
+        tint: -0.35,
+        shadows: [-0.08, -0.02, -0.04],
+        midtones: [-0.4, -0.25, -0.4],
+        highlights: [-0.7, -0.5, -0.7],
+        ..NEUTRAL
+    },
+];
+
+impl Look {
+    /// Valeurs d'étalonnage, dosées par `strength` (0 = neutre).
+    fn write(&self, strength: f32, grading: &mut ColorGradingOverride) {
+        let around = |v: f32, neutral: f32| Some(neutral + (v - neutral) * strength);
+        let tones = |t: [f32; 3]| Some(t.map(|v| v * strength));
+        grading.enabled = Some(true);
+        grading.contrast = around(self.contrast, 1.0);
+        grading.saturation = around(self.saturation, 1.0);
+        grading.temperature = around(self.temperature, 0.0);
+        grading.tint = around(self.tint, 0.0);
+        grading.shadows = tones(self.shadows);
+        grading.midtones = tones(self.midtones);
+        grading.highlights = tones(self.highlights);
+        grading.vibrance = around(self.vibrance, 0.0);
+        grading.hue = Some(0.0);
+    }
 }
 
 impl ToolContext<'_> {
@@ -226,6 +364,39 @@ impl ToolContext<'_> {
                 i.gpu, i.detected_quality
             ))
         );
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn test_gpu_loss(&mut self) -> Out {
+        self.engine.world.insert_resource(se_ecs::GpuLossRequest);
+        let summary = "perte du GPU demandée : elle aura lieu à la prochaine image ; lire ensuite get_gpu_recovery".to_owned();
+        Ok((vec![json_text(&json!({ "requested": true }))], summary))
+    }
+
+    fn get_gpu_recovery(&mut self) -> Out {
+        let world = &self.engine.world;
+        let pending = world.contains_resource::<se_ecs::GpuLossRequest>();
+        let r = world
+            .get_resource::<se_ecs::GpuRecoveries>()
+            .cloned()
+            .unwrap_or_default();
+        let mut summary = if r.count == 0 {
+            "aucune perte du GPU depuis le lancement".to_owned()
+        } else {
+            format!(
+                "{} reprise(s), la dernière en {:.2} s ({})",
+                r.count, r.last_seconds, r.last_reason
+            )
+        };
+        if pending {
+            summary.push_str(" ; un essai attend la prochaine image");
+        }
+        let value = json!({
+            "count": r.count,
+            "last_seconds": r.last_seconds,
+            "last_reason": r.last_reason,
+            "pending": pending,
+        });
         Ok((vec![json_text(&value)], summary))
     }
 
@@ -537,6 +708,37 @@ impl ToolContext<'_> {
         Ok((vec![json_text(&out)], summary))
     }
 
+    fn apply_color_look(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let name = arg_str(args, "look")?;
+        let look = LOOKS.iter().find(|l| l.name == name).ok_or_else(|| {
+            format!(
+                "ambiance « {name} » inconnue ; existantes : {}",
+                LOOKS.map(|l| l.name).join(", ")
+            )
+        })?;
+        let strength = match args.get("strength") {
+            None | Some(Value::Null) => 1.0,
+            Some(v) => v
+                .as_f64()
+                .filter(|s| (0.0..=1.0).contains(s))
+                .ok_or_else(|| format!("« strength » doit être entre 0 et 1 (reçu {v})"))?
+                as f32,
+        };
+        let mut settings = self
+            .render_settings_entity()
+            .map(|(_, s)| s)
+            .unwrap_or_default();
+        let grading = settings.color_grading.get_or_insert_default();
+        look.write(strength, grading);
+        let now = serde_json::to_value(&*grading).map_err(|e| e.to_string())?;
+        let summary = format!("ambiance {name}, force {strength}");
+        let out = self.write_render_settings(client, "apply_color_look", &settings, &summary)?;
+        Ok((
+            vec![json_text(&json!({ "result": out, "color_grading": now }))],
+            summary,
+        ))
+    }
+
     fn set_render_effect(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         let effect = arg_str(args, "effect")?;
         if !EFFECTS.contains(&effect) {
@@ -600,10 +802,13 @@ impl ToolContext<'_> {
             "get_lueur" => self.get_lueur(),
             "get_ray_tracing" => self.get_ray_tracing(),
             "get_render_profile" => self.get_render_profile(),
+            "test_gpu_loss" => self.test_gpu_loss(),
+            "get_gpu_recovery" => self.get_gpu_recovery(),
             "get_myriade" => self.get_myriade(),
             "lights_add" => self.lights_add(client, args),
             "set_render_quality" => self.set_render_quality(client, args),
             "set_render_effect" => self.set_render_effect(client, args),
+            "apply_color_look" => self.apply_color_look(client, args),
             _ => return None,
         })
     }

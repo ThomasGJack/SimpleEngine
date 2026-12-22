@@ -15,16 +15,20 @@ se_anim.workspace = true
 se_script.workspace = true
 se_script_api.workspace = true
 se_command.workspace = true
+se_matter.workspace = true
+se_liquid.workspace = true
 se_physics.workspace = true
 se_input.workspace = true
 se_audio = { workspace = true, features = ["device"] }
 se_terrain.workspace = true
+se_walk.workspace = true
 se_ui = { workspace = true, features = ["render"] }
 se_i18n.workspace = true
 se_mcp = { workspace = true, optional = true }
 se_nav.workspace = true
 se_populate.workspace = true
 se_build.workspace = true
+se_starter.workspace = true
 se_mods.workspace = true
 se_platform.workspace = true
 serde.workspace = true
@@ -44,9 +48,11 @@ se_debug.workspace = true
 se_chat.workspace = true
 se_voice.workspace = true
 se_vehicle.workspace = true
+se_action.workspace = true
 se_xr.workspace = true
 se_openxr.workspace = true
 se_living_city.workspace = true
+se_race.workspace = true
 se_brain.workspace = true
 bevy_ecs.workspace = true
 serde_json.workspace = true
@@ -80,6 +86,11 @@ required-features = ["mcp"]
 # Phase 30 : l'IA crée les véhicules par MCP et en fait une capture.
 [[test]]
 name = "vehicles_capture"
+required-features = ["mcp"]
+
+# Phase 171 : un jeu de voiture complet créé, retouché et joué par MCP.
+[[test]]
+name = "race_mcp"
 required-features = ["mcp"]
 
 [lints]

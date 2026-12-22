@@ -65,6 +65,7 @@ use client::capture::Capturer;
 use client::console::Console;
 use client::demo::spin_scene;
 use client::game::{GameSource, PlayerSettings, SETTINGS_FILE};
+use client::gpu_recovery::{GpuRecovery, GpuState};
 use client::mcp_runtime::McpRuntime;
 use client::view::{SceneTextures, collect_sprites, find_asset_root, load_image, sprite_bounds};
 use client::view3d::{self, SceneModels};
@@ -177,8 +178,7 @@ fn parse_number<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Resu
 impl Options {
     fn parse() -> Result<Self> {
         let mut options = Self {
-            scene: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../../assets/scenes/sprites_1000.sescene"),
+            scene: se_starter::engine_assets().join("scenes/sprites_1000.sescene"),
             assets: None,
             headless: false,
             ticks: None,
@@ -620,6 +620,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
     se_audio::register_audio_components(&mut engine.registry)?;
     // Phase 84 : objets à prendre à la main.
     se_xr::register_xr_components(&mut engine.registry)?;
+    // Phase 141 : objets à ramasser, armes et corps touchables.
+    se_action::register_action_components(&mut engine.registry)?;
     // Phase 28 : PNJ (navigation), villes et végétation.
     se_nav::install_nav(&mut engine)?;
     // Phase 136 : physique, caméra, interface, navigation et réseau dans les scripts.
@@ -702,14 +704,19 @@ fn build_engine(options: &Options) -> Result<Engine> {
             say!("{line}");
         }
     }
+    // Terrain solide (phase 114), avant la physique du même tick.
+    se_terrain::install_terrain_solids(&mut engine, asset_root(options))?;
     // Après les scripts : la physique voit leurs déplacements dans le même tick.
     add_physics_systems(&mut engine, PhysicsConfig::default());
+    se_liquid::install_liquids(&mut engine);
     se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
     // Animation avancée après la physique : IK des pieds sur le sol de ce tick.
     se_anim::install_anim(&mut engine, asset_root(options), true)?;
     engine
         .world
         .insert_resource(se_anim::GroundProvider(se_physics::ground_height_3d));
+    // Phase 171 : jeux de voiture (circuit, pilotes, règles).
+    se_race::install(&mut engine)?;
     // Phase 125 : déplacement porté par les clips arrêté par les murs, coups qui blessent.
     engine
         .world
@@ -938,6 +945,13 @@ fn run_headless_mcp(
         if !mcp.run.paused {
             engine.advance(elapsed);
         }
+        let assets = mcp.assets_root.clone();
+        let size = client::game_ui::ui_size((1280, 720));
+        for line in
+            client::race_view::headless_ui(&mut engine.world, &engine.registry, &assets, size)
+        {
+            say!("{line}");
+        }
         print_script_logs(&mut engine, &mut log_seq);
         if options.ticks.is_some_and(|max| engine.tick_count() >= max) {
             break;
@@ -997,6 +1011,8 @@ struct App {
     lit2d: Option<(se_render2d::Renderer2d, client::view2d::Scene2d)>,
     window: Option<Arc<Window>>,
     renderer: Option<WindowRenderer>,
+    /// Reprise après une perte du GPU (phase 120).
+    gpu: GpuRecovery,
     camera: Camera2d,
     camera_fitted: bool,
     /// Phase 43 : textes `UiLabel` par-dessus la scène.
@@ -1119,6 +1135,7 @@ impl App {
             hud: client::hud::Hud::new(asset_root.clone()),
             window: None,
             renderer: None,
+            gpu: GpuRecovery::default(),
             camera: Camera2d::default(),
             camera_fitted: false,
             last_frame: now,
@@ -1471,6 +1488,11 @@ impl App {
     /// UI en jeu : entrées, liaisons ECS, actions (« quit » ferme le client).
     /// Renvoie `true` si elle a réagi (le clic est pour elle, pas pour le monde).
     fn frame_ui(&mut self, event_loop: &ActiveEventLoop) -> bool {
+        let assets = self.game_io.assets().to_path_buf();
+        let world = &mut self.engine.world;
+        for message in client::race_view::ensure_ui(&mut self.game_ui, world, &assets) {
+            say!("{message}");
+        }
         let (Some(ui), Some(renderer)) = (&mut self.game_ui, &self.renderer) else {
             return false;
         };
@@ -1487,11 +1509,27 @@ impl App {
         for message in ui.messages.drain(..) {
             say!("{message}");
         }
+        for error in client::race_view::after_ui(&mut self.engine.world, &events) {
+            say!("jeu de voiture : {error}");
+        }
         if events
             .iter()
             .any(|e| matches!(e, se_ui::FlowEvent::Action { action, .. } if action == "quit"))
         {
             event_loop.exit();
+        }
+        // Phase 171 : le menu rejoint la partie en ligne, dans une nouvelle fenêtre.
+        let online = |e: &se_ui::FlowEvent| matches!(e, se_ui::FlowEvent::Action { action, .. } if action == "online");
+        if events.iter().any(online) {
+            let joined = client::net_game::online_args(self.options.game.as_ref()).and_then(|a| {
+                let exe = std::env::current_exe()?;
+                std::process::Command::new(exe).args(a).spawn()?;
+                Ok(())
+            });
+            match joined {
+                Ok(()) => event_loop.exit(),
+                Err(e) => say!("partie en ligne : {e:#}"),
+            }
         }
         for e in &events {
             // Écran des touches : l'action « rebind:sauter » attend la nouvelle touche.
@@ -1589,11 +1627,6 @@ impl App {
     }
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
-        // GPU perdu (pilote réinitialisé, carte débranchée) : arrêt propre avec un message
-        // clair plutôt qu'un plantage au prochain appel wgpu.
-        if let Some(reason) = self.renderer.as_ref().and_then(|r| r.gpu().health.lost()) {
-            return Err(anyhow::anyhow!("{reason} ; relancez le jeu"));
-        }
         let now = Instant::now();
         // Une image très longue (fenêtre déplacée…) ne doit pas déclencher un rattrapage énorme.
         let elapsed = (now - self.last_frame).min(Duration::from_millis(250));
@@ -1668,6 +1701,38 @@ impl App {
         self.update_mouse_capture();
         print_script_logs(&mut self.engine, &mut self.log_seq);
 
+        // GPU perdu (pilote réinitialisé, carte débranchée) : le rendu est recréé et le jeu
+        // continue (phase 120).
+        match self.gpu.check(&mut self.renderer, &mut self.engine.world)? {
+            GpuState::Ready => {}
+            GpuState::Restored => {
+                self.textures.gpu_lost();
+                self.models.gpu_lost();
+                self.lit2d = None;
+                self.hud.gpu_lost();
+                if let Some(ui) = &mut self.game_ui {
+                    ui.gpu_lost();
+                }
+            }
+            GpuState::Waiting => {
+                // La logique continue ; rien à montrer, on laisse le pilote redémarrer.
+                std::thread::sleep(Duration::from_millis(5));
+                return Ok(());
+            }
+        }
+        let drawn = self.draw_window(event_loop, elapsed, profiler);
+        if drawn.is_err() && GpuRecovery::explains_failure(self.renderer.as_ref()) {
+            return Ok(());
+        }
+        drawn
+    }
+
+    fn draw_window(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        elapsed: Duration,
+        profiler: &se_debug::ProfilerHandle,
+    ) -> Result<()> {
         if self.renderer.is_none() {
             return Ok(());
         }
@@ -1721,6 +1786,7 @@ impl App {
             );
         }
         if status == FrameStatus::Presented {
+            self.gpu.frame_shown(&mut self.engine.world);
             self.total_frames += 1;
             self.fps_frames += 1;
             let window = self.fps_window.elapsed();

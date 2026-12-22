@@ -22,16 +22,20 @@ mod code;
 mod collab;
 mod deploy;
 mod layers;
+mod liquid;
+mod lives;
 mod matter;
 mod particles;
 mod pixel;
 mod profiler;
+mod smoke_fire;
 mod talk;
 pub use brain::BrainPanel;
 pub use cine::CinePanel;
 pub use collab::CollabWindow;
 pub use deploy::DeployWindow;
 pub use layers::LayersPanel;
+pub use lives::LivesPanel;
 pub use particles::ParticlesPanel;
 pub use talk::TalkPanel;
 mod reflection;
@@ -261,6 +265,8 @@ pub struct EditorUi {
     hierarchy_filter: String,
     /// Recherche de la section « Matière réelle » de l'inspecteur.
     matter: matter::MatterPicker,
+    /// Recherche de la section « Liquide réel ».
+    liquid: liquid::LiquidPicker,
     json_buffers: std::collections::HashMap<(u64, String), String>,
     /// Valeur d'origine de chaque éditeur JSON : tant que le texte n'a pas été
     /// modifié, il suit la valeur vivante (utile pendant la lecture).
@@ -309,6 +315,10 @@ pub struct EditorUi {
     pub talk: TalkPanel,
     /// Instinct : vue dialogue (sinon cerveaux).
     pub brain_dialogue: bool,
+    /// Onglet « Vies » du panneau Instinct (phase 163), devant les deux autres.
+    pub brain_lives: bool,
+    /// Vies des habitants.
+    pub lives: LivesPanel,
     /// Éditeur d'UI (écrans `.seui`).
     pub ui_editor: UiEditorPanel,
     /// Panneau « Semis » (phase 82).
@@ -390,6 +400,7 @@ impl Default for EditorUi {
             show_settings: false,
             hierarchy_filter: String::new(),
             matter: matter::MatterPicker::default(),
+            liquid: liquid::LiquidPicker::default(),
             json_buffers: std::collections::HashMap::new(),
             json_bases: std::collections::HashMap::new(),
             transform_drag: TransformDrag::default(),
@@ -420,6 +431,8 @@ impl Default for EditorUi {
             collab: CollabWindow::default(),
             talk: TalkPanel::default(),
             brain_dialogue: false,
+            brain_lives: false,
+            lives: LivesPanel::default(),
             ui_editor: UiEditorPanel::default(),
             semis: SemisPanel::default(),
             pantin: PantinPanel::default(),
@@ -1517,20 +1530,21 @@ impl TabViewer for Viewer<'_> {
             Tab::Mods => self.mods_ui(ui),
             Tab::Brains => {
                 ui.horizontal(|ui| {
-                    if ui
-                        .selectable_label(!self.ui_state.brain_dialogue, "Cerveaux")
-                        .clicked()
-                    {
-                        self.ui_state.brain_dialogue = false;
-                    }
-                    if ui
-                        .selectable_label(self.ui_state.brain_dialogue, "Dialogue")
-                        .clicked()
-                    {
-                        self.ui_state.brain_dialogue = true;
+                    let u = &mut self.ui_state;
+                    for (label, dialogue, lives) in [
+                        ("Cerveaux", false, false),
+                        ("Dialogue", true, false),
+                        ("Vies", false, true),
+                    ] {
+                        let on = (u.brain_dialogue, u.brain_lives) == (dialogue, lives);
+                        if ui.selectable_label(on, label).clicked() {
+                            (u.brain_dialogue, u.brain_lives) = (dialogue, lives);
+                        }
                     }
                 });
-                if self.ui_state.brain_dialogue {
+                if self.ui_state.brain_lives {
+                    self.lives_ui(ui);
+                } else if self.ui_state.brain_dialogue {
                     self.talk_ui(ui);
                 } else {
                     self.brain_ui(ui);
@@ -1578,6 +1592,17 @@ impl Viewer<'_> {
         }
         let playing = self.state.mode() == PlayMode::Playing;
         self.ui_state.game_focus = playing && response.hovered();
+        self.state.game.size = self.ui_state.viewport_pixels;
+        if playing && let Some(pos) = response.hover_pos() {
+            let scale = ui.pixels_per_point();
+            let clicked = response.clicked();
+            let moved = ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO);
+            self.state.game.click |= clicked;
+            if clicked || moved {
+                let p = (pos - rect.min) * scale;
+                self.state.game.pointer = Some(glam::Vec2::new(p.x, p.y));
+            }
+        }
         self.mode_badge(&painter, rect);
         if self.viewport.is_3d {
             self.viewport_3d_ui(ui, &response, rect);
@@ -1904,6 +1929,7 @@ impl Viewer<'_> {
                 self.state.delete_selected();
             }
         });
+        self.liquid_create_ui(ui);
         ui.add(
             egui::TextEdit::singleline(&mut self.ui_state.hierarchy_filter)
                 .hint_text("Filtrer…")
@@ -2046,6 +2072,7 @@ impl Viewer<'_> {
 
         ui.add_space(6.0);
         self.matter_ui(ui, id, entity);
+        self.liquid_ui(ui, id, entity);
 
         let mut remove = None;
         for (name, value) in inspector_order(&components) {

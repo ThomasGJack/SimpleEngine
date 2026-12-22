@@ -485,6 +485,31 @@ pub struct ParticleEmitter {
     /// Graine du hasard.
     #[serde(default)]
     pub seed: u32,
+    /// Particules lancées d'un coup quand l'effet commence (gerbe d'étincelles, éclats).
+    #[serde(default)]
+    pub burst: u32,
+    /// La gerbe recommence toutes les `repeat` secondes ; 0 : une seule fois.
+    #[serde(default)]
+    pub repeat: f32,
+    /// Les particules touchent le sol et les objets solides.
+    #[serde(default)]
+    pub collide: bool,
+    /// Part de la vitesse gardée à chaque rebond (0 à 1).
+    #[serde(default = "ParticleEmitter::default_bounce")]
+    pub bounce: f32,
+    /// Frottement contre le décor (0 = glace).
+    #[serde(default = "ParticleEmitter::default_friction")]
+    pub friction: f32,
+    /// Éclairées et ombrées par la scène (fumée, poussière, neige) ; sinon elles ont leur
+    /// propre lumière (étincelles, magie).
+    #[serde(default)]
+    pub lit: bool,
+    /// Traînée (s) : la particule s'étire sur le chemin parcouru pendant cette durée.
+    #[serde(default)]
+    pub streak: f32,
+    /// Distance au décor (m) sur laquelle la particule s'efface au lieu d'être coupée net.
+    #[serde(default)]
+    pub soft: f32,
 }
 
 impl Default for ParticleEmitter {
@@ -508,6 +533,14 @@ impl Default for ParticleEmitter {
             intensity: Self::default_intensity(),
             blend: ParticleBlend::Additive,
             seed: 0,
+            burst: 0,
+            repeat: 0.0,
+            collide: false,
+            bounce: Self::default_bounce(),
+            friction: Self::default_friction(),
+            lit: false,
+            streak: 0.0,
+            soft: 0.0,
         }
     }
 }
@@ -551,6 +584,12 @@ impl ParticleEmitter {
     }
     fn default_intensity() -> f32 {
         1.0
+    }
+    fn default_bounce() -> f32 {
+        0.4
+    }
+    fn default_friction() -> f32 {
+        0.3
     }
 
     /// Vérifie les valeurs.
@@ -603,6 +642,23 @@ impl ParticleEmitter {
             return Err(format!(
                 "« intensity » doit être entre 0 et 1000 (reçu {})",
                 self.intensity
+            ));
+        }
+        check_unit("bounce", self.bounce)?;
+        for (name, v, max) in [
+            ("repeat", self.repeat, 1e6),
+            ("friction", self.friction, 10.0),
+            ("streak", self.streak, 1.0),
+            ("soft", self.soft, 10.0),
+        ] {
+            if !(0.0..=max).contains(&v) {
+                return Err(format!("« {name} » doit être entre 0 et {max} (reçu {v})"));
+            }
+        }
+        if self.burst > self.max_particles {
+            return Err(format!(
+                "« burst » ({}) dépasse « max_particles » ({})",
+                self.burst, self.max_particles
             ));
         }
         Ok(())
@@ -736,6 +792,19 @@ named_enum!(
     }
 );
 
+named_enum!(
+    /// Phase 124 : sortie HDR de la fenêtre.
+    HdrMode, "sortie HDR", {
+        /// Image ordinaire (sRGB), sur tous les écrans.
+        #[default]
+        Off = "off",
+        /// HDR si le système dit que l'écran est en mode HDR.
+        Auto = "auto",
+        /// HDR même si le système ne dit rien de l'écran.
+        On = "on",
+    }
+);
+
 /// Phase 24 : qualité et performance du rendu (une seule entité en porte un).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -771,6 +840,17 @@ pub struct AdvancedRendering {
     /// 3 = débit maximal).
     #[serde(default = "AdvancedRendering::default_latency")]
     pub frame_latency: u32,
+    /// Phase 124 : sortie HDR (`off`, `auto`, `on`).
+    #[serde(default)]
+    pub hdr: HdrMode,
+    /// Phase 124 : luminance du blanc de l'interface en HDR, en cd/m² (0 = réglage du
+    /// système, sinon 80 à 1000).
+    #[serde(default)]
+    pub hdr_paper_white: f32,
+    /// Phase 124 : luminance la plus forte en HDR, en cd/m² (0 = celle de l'écran, sinon 100
+    /// à 10000).
+    #[serde(default)]
+    pub hdr_peak: f32,
 }
 
 impl Default for AdvancedRendering {
@@ -785,6 +865,9 @@ impl Default for AdvancedRendering {
             fps_limit: 0.0,
             present: None,
             frame_latency: Self::default_latency(),
+            hdr: HdrMode::Off,
+            hdr_paper_white: 0.0,
+            hdr_peak: 0.0,
         }
     }
 }
@@ -844,6 +927,18 @@ impl AdvancedRendering {
                 self.frame_latency
             ));
         }
+        if !(self.hdr_paper_white == 0.0 || (80.0..=1000.0).contains(&self.hdr_paper_white)) {
+            return Err(format!(
+                "« hdr_paper_white » doit être 0 (réglage du système) ou entre 80 et 1000 cd/m² (reçu {})",
+                self.hdr_paper_white
+            ));
+        }
+        if !(self.hdr_peak == 0.0 || (100.0..=10_000.0).contains(&self.hdr_peak)) {
+            return Err(format!(
+                "« hdr_peak » doit être 0 (celle de l'écran) ou entre 100 et 10000 cd/m² (reçu {})",
+                self.hdr_peak
+            ));
+        }
         Ok(())
     }
 }
@@ -869,6 +964,81 @@ pub struct PathTraceRequest {
     pub samples: u32,
     /// Rebonds de lumière.
     pub bounces: u32,
+    /// Phase 149 : rendre aussi l'image en temps réel et mesurer l'écart. La capture renvoie
+    /// alors l'image temps réel et pose [`ReferenceComparison`].
+    pub compare: bool,
+}
+
+/// Phase 149 : écart entre le rendu temps réel et l'image de référence, posé par la capture et
+/// lu par l'outil MCP `compare_with_reference`.
+#[derive(bevy_ecs::resource::Resource, Debug, Clone, Default, PartialEq, Serialize)]
+pub struct ReferenceComparison {
+    /// Image de référence (PNG).
+    #[serde(skip)]
+    pub reference_png: Vec<u8>,
+    /// Carte des écarts (PNG) : noir = juste, jaune clair = faux.
+    #[serde(skip)]
+    pub heatmap_png: Vec<u8>,
+    /// Écart perceptuel moyen, de 0 (identique) à 1.
+    pub difference: f32,
+    /// Écart perceptuel sous lequel se trouvent 95 % des pixels.
+    pub difference_p95: f32,
+    /// Part des pixels dont l'écart se voit sans chercher.
+    pub visible_share: f32,
+    /// Luminance moyenne du temps réel divisée par celle de la référence.
+    pub luminance_ratio: f32,
+    /// Exposition commune aux deux images, en EV.
+    pub exposure_ev: f32,
+    /// Zones les plus fautives.
+    pub regions: Vec<ReferenceRegion>,
+    /// Échantillons par pixel de la référence.
+    pub samples: u32,
+    /// Objets vus par la référence.
+    pub instances: u32,
+    /// Objets lumineux traités comme des sources.
+    pub emitters: u32,
+    /// Lampes ponctuelles.
+    pub lights: u32,
+    /// Objets absents de la référence (animés par un squelette).
+    pub skipped: u32,
+    /// Objets rendus avec un matériau simplifié dans la référence.
+    pub simplified: u32,
+}
+
+/// Zone de l'image où le temps réel s'écarte de la référence.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct ReferenceRegion {
+    /// Rectangle en pixels : x, y, largeur, hauteur.
+    pub rect: [u32; 4],
+    /// Écart perceptuel moyen, de 0 à 1.
+    pub difference: f32,
+    /// « trop clair », « trop sombre » ou « autre couleur ou forme ».
+    pub direction: String,
+    /// Luminance affichée de la référence (0 à 1).
+    pub reference_luminance: f32,
+    /// Luminance affichée du temps réel (0 à 1).
+    pub realtime_luminance: f32,
+}
+
+/// Phase 120 : perte du GPU demandée pour un essai (outil MCP `test_gpu_loss`), consommée par
+/// la fenêtre du jeu, ou par la capture sans fenêtre.
+#[derive(bevy_ecs::resource::Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GpuLossRequest;
+
+/// Phase 124 : état de la sortie HDR de la fenêtre (JSON de `se_render::HdrStatus`), pour
+/// l'outil MCP `get_hdr_output` ; absent hors fenêtre.
+#[derive(bevy_ecs::resource::Resource, Debug, Clone, Default, PartialEq)]
+pub struct HdrOutput(pub serde_json::Value);
+
+/// Phase 120 : reprises du rendu après une perte du GPU.
+#[derive(bevy_ecs::resource::Resource, Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct GpuRecoveries {
+    /// Nombre de reprises réussies depuis le lancement.
+    pub count: u32,
+    /// Durée de la dernière (secondes), de la perte à la première image affichée.
+    pub last_seconds: f32,
+    /// Raison de la dernière perte.
+    pub last_reason: String,
 }
 
 #[cfg(test)]

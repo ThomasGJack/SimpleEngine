@@ -29,7 +29,8 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_anim::{
-    AnimAssets, AnimEvents, Emote, advance_local, entity_joint_positions, register_anim_components,
+    AnimAssets, AnimEvents, Emote, advance_local, entity_joint_positions, held_transforms,
+    register_anim_components,
 };
 use se_combat::Health;
 use se_command::CommandHistory;
@@ -74,7 +75,7 @@ fn assets() -> PathBuf {
             "Collider3d": { "shape": { "box": { "half_extents": half } } },
         }})
     };
-    let mut ground = boxed("sol", [0.0; 3], [30.0, 0.01, 30.0]);
+    let mut ground = boxed("sol", [0.0, -0.01, 0.0], [30.0, 0.01, 30.0]);
     ground["components"]["Model3d"] = json!({ "model": "models/sol.glb" });
     let scene = json!({ "version": 1, "entities": [
         { "components": { "Name": "soleil",
@@ -130,11 +131,18 @@ impl Seen {
         let Some(joints) = entity_joint_positions(world, e) else {
             return;
         };
+        let mut joints: Vec<Vec3> = joints.into_iter().map(|(_, p)| p).collect();
+        // Pointe de l'épée tenue : comparée comme une articulation de plus.
+        for (item, t) in held_transforms(world, 0.0) {
+            if se_ecs::parent_of(world, item) == Some(e) {
+                joints.push(t.matrix().transform_point3(Vec3::Y * 0.82));
+            }
+        }
         if self.frames.last().is_none_or(|f| f.tick < tick) {
             self.frames.push(Frame {
                 tick,
                 at: place(world, e),
-                joints: joints.into_iter().map(|(_, p)| p).collect(),
+                joints,
             });
         }
     }
@@ -228,6 +236,9 @@ fn sword_strike_wounds_and_advances_identically_on_two_clients() {
         for who in ["garde", "Alice"] {
             let found = ai.call("query_entities", json!({"name_contains": who}));
             let id = found["entities"][0]["id"].as_u64().unwrap();
+            // Une vraie épée en main (phase 127).
+            let held = ai.call("anim_hold_item", json!({"id": id}));
+            assert!(held["item"].as_u64().is_some(), "{held}");
             ai.call_text("anim_play_emote", json!({"id": id, "clip": CLIP}));
             thread::sleep(Duration::from_millis(1900));
             let log = ai.call("anim_events", json!({"id": id, "name": "hit"}));
@@ -312,7 +323,9 @@ fn sword_strike_wounds_and_advances_identically_on_two_clients() {
         println!("garde : {n} images comparées, écart place {place_gap:e} m, pose {joint_gap:e} m");
         assert!(n > 100, "{n}");
         assert!(place_gap < 2e-3 && joint_gap < 5e-3);
-        for s in &seen {
+        for (mirror, s) in mirrors.iter_mut().zip(&seen) {
+            let held = held_transforms(mirror, 0.0).len();
+            assert_eq!(held, 2, "chaque client voit les deux épées");
             println!(
                 "cible blessée à l'écran au tick {:?}, impact {hit_tick}",
                 s.wounded_at
@@ -328,6 +341,10 @@ fn sword_strike_wounds_and_advances_identically_on_two_clients() {
             assert!((events[0].time - 0.5).abs() < 1e-3);
             let server = hit["position"][2].as_f64().unwrap() as f32;
             assert!((events[0].position[2] - server).abs() < 0.03, "{events:?}");
+            println!(
+                "fin affichée {} / serveur {end}",
+                s.frames.last().unwrap().at
+            );
             assert!(s.frames.last().unwrap().at.distance(end) < 2e-3);
         }
 
