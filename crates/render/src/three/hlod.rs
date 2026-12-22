@@ -196,6 +196,8 @@ pub(crate) struct HlodCell {
     pub signature: u64,
     /// Images consécutives avec cette signature.
     pub stable: u32,
+    /// Le contenu a déjà changé depuis l'apparition du carré (objets qui bougent).
+    pub changed: bool,
     /// Modèle fusionné et la signature qu'il représente.
     pub built: Option<(u64, ModelId)>,
     /// Boîte du contenu du carré (monde).

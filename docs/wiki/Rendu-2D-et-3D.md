@@ -29,7 +29,7 @@ Le rendu de SimpleEngine repose sur **wgpu** (Vulkan et DirectX 12 sous Windows,
 
 ### Une logique lourde ne fige plus l'image
 
-Quand un calcul de jeu prend trop de temps, le rendu continue sur son propre fil et complète le mouvement entre deux ticks. Rien à régler. Pour comparer : `set_frame_pacing {"render_thread": false}`, et `--tick-cost 40` au lancement du client pour simuler des ticks de 40 ms. `get_render_profile` donne le nombre d'images montrées pendant les ticks et le retard d'affichage. Dans le navigateur, tout reste sur un seul fil.
+Quand un calcul de jeu prend trop de temps, le rendu continue sur son propre fil et complète le mouvement entre deux ticks. Rien à régler. Pour comparer : `set_frame_pacing {"render_thread": false}`, et `--tick-cost 40` au lancement du client pour simuler des ticks de 40 ms (`--logic-cost 40` avec `--connect`, où le même mécanisme couvre une réception ou une prédiction trop longue). `get_render_profile` donne le nombre d'images montrées pendant les ticks et le retard d'affichage. Dans le navigateur, tout reste sur un seul fil.
 
 ### Ray tracing matériel (« Rayons »)
 

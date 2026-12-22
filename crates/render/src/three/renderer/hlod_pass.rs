@@ -147,16 +147,28 @@ impl Renderer3d {
         let mut active: Vec<(i32, i32)> = Vec::new();
         let mut to_build: Vec<(i32, i32)> = Vec::new();
         for (key, (signature, lo, hi, count)) in &seen {
+            let fresh = !cells.contains_key(key);
             let cell = cells.entry(*key).or_default();
             if cell.signature == *signature {
                 cell.stable = cell.stable.saturating_add(1);
             } else {
                 cell.signature = *signature;
                 cell.stable = 0;
+                cell.changed |= !fresh;
             }
             cell.bounds = (*lo, *hi);
             let d = eye.clamp(*lo, *hi).distance(eye);
-            if d <= distance || *count < 2 || cell.stable < hlod::STABLE_FRAMES {
+            if d <= distance || *count < 2 {
+                continue;
+            }
+            if cell.stable < hlod::STABLE_FRAMES {
+                // Décor tout juste apparu : il sera fusionné dans quelques images, ses objets
+                // attendent déjà hors de la structure des rayons (y mettre 200 000 objets pour
+                // huit images donnait les images les plus lentes). Un carré dont le contenu
+                // bouge garde les siens.
+                if !cell.changed {
+                    pending.set(*key, true);
+                }
                 continue;
             }
             match cell.built {

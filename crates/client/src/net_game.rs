@@ -1909,6 +1909,26 @@ pub fn public_mods_url(url: &str, server: SocketAddr) -> String {
 mod launch_tests {
     use super::{LAUNCH_FILE, NetOptions, launch_args};
 
+    /// Tours de 45 ms, image toutes les 16,7 ms : ce qu'on montre est toujours entre les deux
+    /// derniers états prêts, et avance à la vitesse du temps réel.
+    #[test]
+    fn a_long_logic_shows_what_is_already_received() {
+        let epoch = Instant::now();
+        let turn = Duration::from_millis(45);
+        let mut last = None;
+        for image in 12..400u32 {
+            let t = Duration::from_micros(16_667) * image;
+            // Le tour en cours a commencé à `start` ; l'état prêt est celui du tour d'avant.
+            let start = turn * (t.as_micros() / turn.as_micros()) as u32;
+            let ready = (start - turn).as_secs_f64();
+            let shown = display_position(epoch, epoch + t, turn);
+            assert!(shown <= ready + 1e-9 && shown >= ready - turn.as_secs_f64() - 1e-9);
+            if let Some(last) = last.replace(shown) {
+                assert!((shown - last - 0.016_667).abs() < 1e-6);
+            }
+        }
+    }
+
     #[test]
     fn a_distributed_game_joins_its_server() {
         let dir = std::env::temp_dir().join(format!("se_launch_{}", std::process::id()));

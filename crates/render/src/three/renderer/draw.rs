@@ -707,7 +707,10 @@ impl Renderer3d {
             reset: !frame.continuous,
             jitter_uv: [jitter_px[0] / size.0 as f32, jitter_px[1] / size.1 as f32],
             light_dir: light.direction,
+            // Avec les ombres par rayons, un objet posé touche déjà son ombre : l'écran ne
+            // complète que les objets animés, que les rayons ne voient pas.
             contact_shadows: (settings.contact_shadows.enabled
+                && (!rt_shadows || !self.rt_used || plan.uniform.sun_dir[3] > 1.5)
                 && light.intensity > 0.0
                 && light.direction.y < 0.0)
                 .then_some((
