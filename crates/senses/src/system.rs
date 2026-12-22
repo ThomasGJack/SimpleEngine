@@ -182,6 +182,8 @@ pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
         return Ok(());
     }
     engine.world.insert_resource(SensesInstalled);
+    // Phase 130 : objets qui se cognent, frottent ou marchent.
+    se_audio::contact::install_world_sounds(engine)?;
     engine.world.init_resource::<Noises>();
     engine.world.init_resource::<SensesStats>();
     let mut hooks = engine

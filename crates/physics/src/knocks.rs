@@ -91,6 +91,8 @@ pub(crate) struct KnockRecorder {
     /// Élan d'appui de chaque paire au sous-pas d'avant : un poids posé n'est pas un choc.
     rest: HashMap<(rp::ColliderHandle, rp::ColliderHandle), (f32, u32)>,
     stamp: u32,
+    /// Vitesses (déplacement, rotation) des corps avant le sous-pas.
+    before: HashMap<rp::RigidBodyHandle, (Vec3, Vec3)>,
     knocks: BTreeMap<[Entity; 2], Knock>,
     rubs: BTreeMap<[Entity; 2], Rub>,
 }
@@ -104,6 +106,19 @@ impl KnockRecorder {
         let knocks = std::mem::take(&mut self.knocks);
         let rubs = std::mem::take(&mut self.rubs);
         (knocks.into_values().collect(), rubs.into_values().collect())
+    }
+
+    /// Retient les vitesses avant un sous-pas : un choc est ce qu'il en reste en moins.
+    pub(crate) fn watch(&mut self, world: &rp::PhysicsWorld) {
+        self.before.clear();
+        for handle in world.islands.active_bodies() {
+            if let Some(b) = world.bodies.get(handle)
+                && !b.is_fixed()
+            {
+                let speeds = (from_v(b.linvel()), from_v(b.angvel()));
+                self.before.insert(handle, speeds);
+            }
+        }
     }
 
     /// Relève les contacts du sous-pas de `h` secondes qui vient de finir.
@@ -141,13 +156,25 @@ impl KnockRecorder {
                 .iter()
                 .flatten()
                 .filter(|b| b.is_dynamic())
-                .map(|b| 1.0 / b.mass().max(1e-6))
+                .map(|b| inverse_mass_at(b, position, normal))
                 .sum();
             if inverse <= 0.0 {
                 continue;
             }
             let mut between = [one, two].map(|c| Entity::from_bits(c.user_data as u64));
-            let speed = (impulse - before * 1.2) * inverse - 1.5 * gravity * h;
+            // Vitesse d'approche perdue au point de contact, et jamais plus que n'en explique
+            // l'élan reçu ici : le reste vient d'un autre contact du même objet.
+            let approach = |c: &rp::Collider| {
+                let handle = c.parent()?;
+                let body = world.bodies.get(handle)?;
+                let (linear, angular) = *self.before.get(&handle)?;
+                let arm = position - from_v(body.mass_properties().world_com);
+                let now = from_v(body.velocity_at_point(crate::physics3d::v(position)));
+                Some((linear + angular.cross(arm) - now).dot(normal))
+            };
+            let lost = (approach(one).unwrap_or(0.0) - approach(two).unwrap_or(0.0)).abs();
+            let push = (impulse - before * 1.2) * inverse;
+            let speed = lost.min(push) - 1.5 * gravity * h;
             let velocity = |b: Option<&rp::RigidBody>| {
                 b.map_or(Vec3::ZERO, |b| {
                     from_v(b.velocity_at_point(crate::physics3d::v(position)))
@@ -188,6 +215,15 @@ impl KnockRecorder {
         let stamp = self.stamp;
         self.rest.retain(|_, (_, seen)| *seen == stamp);
     }
+}
+
+/// Inverse de la masse que sent un choc au point `at` : un coin qui touche fait tourner
+/// l'objet et l'arrête moins qu'une face.
+fn inverse_mass_at(body: &rp::RigidBody, at: Vec3, normal: Vec3) -> f32 {
+    let props = &body.mass_properties();
+    let arm = at - from_v(props.world_com);
+    let turn = from_v(props.effective_world_inv_inertia * crate::physics3d::v(arm.cross(normal)));
+    1.0 / body.mass().max(1e-6) + normal.dot(turn.cross(arm)).max(0.0)
 }
 
 /// Centre du contact, pondéré par l'appui de chaque point, et sa normale.

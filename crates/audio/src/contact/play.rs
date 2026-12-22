@@ -1,0 +1,344 @@
+//! Joue les sons du monde : chaque choc une fois, chaque frottement en boucle tant qu'il dure.
+
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{BTreeMap, HashMap};
+use std::hash::{Hash, Hasher};
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+use glam::Vec3;
+use kira::sound::static_sound::StaticSoundData;
+use se_matter::Library;
+
+use super::world::WorldRub;
+use super::{BodySpec, RATE, Rendered, RubKind, WorldSound, WorldSoundKind, scrape, strike};
+use crate::acoustics::{Acoustics, HearOptions, Listener, Source};
+use crate::engine::pcm;
+use crate::propagation::{Detour, find_detour};
+use crate::{AudioEngine, Bus, VoiceId};
+
+/// Sons calculés gardés en mémoire.
+const KEPT: usize = 192;
+/// Façons différentes de frapper le même objet : deux chocs de suite ne sont pas identiques.
+const TAKES: u32 = 4;
+/// Chocs lancés au plus par image, et à la fois.
+const STARTS: usize = 8;
+const MAX_SHOTS: usize = 32;
+/// Niveau joué à plein volume (dB à 1 m).
+const FULL_LEVEL: f32 = 100.0;
+/// Écart en décibels réels rendu par 20 dB à l'écoute : du pas au tonneau qui tombe, l'écart
+/// réel (70 dB) ne tient pas sous une musique.
+const SQUEEZE: f32 = 50.0;
+/// Niveau que l'on n'entend plus (dB) : fixe la portée d'un son.
+const INAUDIBLE: f32 = 25.0;
+/// Plus grande portée (m).
+const FARTHEST: f32 = 150.0;
+/// Arrêt d'un frottement après ce silence de la physique (s) : entre deux ticks, rien ne coupe.
+const LINGER: f32 = 0.12;
+
+type Cached = (StaticSoundData, f32);
+
+/// Un choc en cours.
+struct Shot {
+    voice: VoiceId,
+    source: Source,
+    detour: Option<Detour>,
+}
+
+/// Un frottement en cours.
+struct Loop {
+    /// `None` tant que le son se calcule.
+    voice: Option<VoiceId>,
+    sound: u64,
+    level: f32,
+    volume: f32,
+    silent: f32,
+    rub: WorldRub,
+    detour: Option<Detour>,
+}
+
+/// Voix des sons du monde.
+#[derive(Default)]
+pub(crate) struct ContactVoices {
+    cache: HashMap<u64, (Cached, u64)>,
+    clock: u64,
+    shots: Vec<Shot>,
+    loops: BTreeMap<u64, Loop>,
+    pending: BTreeMap<u64, ()>,
+    workshop: Option<(Sender<(u64, Rendered)>, Receiver<(u64, Rendered)>)>,
+}
+
+/// Volume de lecture d'un niveau réel.
+pub(crate) fn playback_gain(level: f32) -> f32 {
+    10.0_f32.powf((level - FULL_LEVEL) / SQUEEZE).min(1.0)
+}
+
+fn source(position: Vec3, level: f32, volume: f32) -> Source {
+    Source {
+        position,
+        volume: playback_gain(level) * volume,
+        min_distance: 1.0,
+        max_distance: 10.0_f32
+            .powf((level - INAUDIBLE) / 20.0)
+            .clamp(3.0, FARTHEST),
+        velocity: Vec3::ZERO,
+    }
+}
+
+/// Vitesses voisines : même son, à une demi-octave près.
+fn step_of(speed: f32) -> i32 {
+    (speed.max(1e-3).log2() * 2.0).round() as i32
+}
+
+fn key(bodies: &[BodySpec; 2], library: &Library, extra: impl Hash) -> Option<u64> {
+    let mut hasher = DefaultHasher::new();
+    for body in bodies {
+        body.body(library)?.hash(&mut hasher);
+    }
+    extra.hash(&mut hasher);
+    Some(hasher.finish())
+}
+
+impl ContactVoices {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.shots.is_empty() && self.loops.is_empty()
+    }
+
+    pub(crate) fn stop_all(&mut self, engine: &mut AudioEngine) {
+        for shot in self.shots.drain(..) {
+            engine.stop_voice(shot.voice);
+        }
+        for (_, l) in std::mem::take(&mut self.loops) {
+            if let Some(voice) = l.voice {
+                engine.stop_voice(voice);
+            }
+        }
+    }
+
+    fn keep(&mut self, key: u64, sound: Rendered) -> Cached {
+        if self.cache.len() >= KEPT
+            && let Some(oldest) = self
+                .cache
+                .iter()
+                .min_by_key(|(_, (_, used))| *used)
+                .map(|(k, _)| *k)
+        {
+            self.cache.remove(&oldest);
+        }
+        let cached = (pcm(&sound.samples, RATE), sound.level);
+        self.cache.insert(key, (cached.clone(), self.clock));
+        cached
+    }
+
+    fn cached(&mut self, key: u64) -> Option<Cached> {
+        let (sound, used) = self.cache.get_mut(&key)?;
+        *used = self.clock;
+        Some(sound.clone())
+    }
+
+    /// Lance les nouveaux sons et suit ceux qui durent. Renvoie les problèmes.
+    pub(crate) fn sync(
+        &mut self,
+        engine: &mut AudioEngine,
+        library: &Library,
+        acoustics: &Acoustics,
+        listener: &Listener,
+        sounds: Vec<WorldSound>,
+        rubs: &[WorldRub],
+        dt: f32,
+    ) -> Vec<String> {
+        self.clock += 1;
+        let mut warnings = Vec::new();
+        self.shots.retain(|s| !engine.voice_finished(s.voice));
+        let options = HearOptions::default();
+        let hear = |source: &Source, detour: Option<Detour>| {
+            acoustics.hear_by(listener, source, &options, |crossing| {
+                if crossing.obstacles > 0 { detour } else { None }
+            })
+        };
+        let around = |source: &Source| {
+            find_detour(
+                acoustics,
+                source.position,
+                listener.position,
+                source.max_distance,
+                &options.ignore,
+            )
+        };
+        for shot in &self.shots {
+            engine.move_voice(shot.voice, &hear(&shot.source, shot.detour), dt, false);
+        }
+
+        let world = engine.mixer().world;
+        let mut audible: Vec<(WorldSound, Source, f32)> = sounds
+            .into_iter()
+            .filter_map(|s| {
+                let volume = match s.kind {
+                    WorldSoundKind::Impact => world.impacts,
+                    WorldSoundKind::Step => world.steps,
+                };
+                let source = source(s.position, s.level, volume);
+                let away = source.position.distance(listener.position);
+                let heard = s.level - 20.0 * away.max(1.0).log10();
+                (volume > 0.0 && away < source.max_distance).then_some((s, source, heard))
+            })
+            .collect();
+        audible.sort_by(|a, b| b.2.total_cmp(&a.2));
+        audible.truncate(STARTS.min(MAX_SHOTS.saturating_sub(self.shots.len())));
+        for (sound, source, _) in audible {
+            let take = sound.seed % TAKES;
+            let Some(key) = key(&sound.bodies, library, (step_of(sound.speed), take)) else {
+                continue;
+            };
+            let data = match self.cached(key) {
+                Some(data) => data,
+                None => {
+                    let [Some(a), Some(b)] = [0, 1].map(|i: usize| sound.bodies[i].body(library))
+                    else {
+                        continue;
+                    };
+                    let speed = 2.0_f32.powf(step_of(sound.speed) as f32 / 2.0);
+                    self.keep(key, strike(&a, &b, speed, take + 1).render())
+                }
+            };
+            let detour = around(&source);
+            match engine.place(Bus::Effects, data.0, false, &hear(&source, detour)) {
+                Ok(voice) => self.shots.push(Shot {
+                    voice,
+                    source,
+                    detour,
+                }),
+                Err(err) => warnings.push(format!("son d'un choc : {err}")),
+            }
+        }
+
+        self.receive();
+        for l in self.loops.values_mut() {
+            l.silent += dt;
+        }
+        if world.frictions > 0.0 {
+            for rub in rubs {
+                self.follow(rub, library, world.frictions);
+            }
+        }
+        let mut loops = std::mem::take(&mut self.loops);
+        loops.retain(|_, l| {
+            if l.silent > LINGER {
+                if let Some(voice) = l.voice {
+                    engine.stop_voice(voice);
+                }
+                return false;
+            }
+            // La vitesse change à chaque tick : le niveau glisse.
+            let target = l.rub.level;
+            l.level += (target - l.level) * (1.0 - (-dt / 0.05).exp());
+            let source = source(l.rub.position, l.level, l.volume);
+            // Plus vite, les mêmes aspérités passent plus souvent.
+            let base = 2.0_f32.powf(step_of(l.rub.speed) as f32 / 2.0);
+            let pitch = (l.rub.speed.max(1e-3) / base).powf(0.3).clamp(0.8, 1.25);
+            if let Some(voice) = l.voice {
+                engine.move_voice(voice, &hear(&source, l.detour), dt, false);
+                engine.set_voice_pitch(voice, pitch);
+            } else if let Some((data, _)) = self.cached(l.sound) {
+                l.detour = around(&source);
+                match engine.place(Bus::Effects, data, true, &hear(&source, l.detour)) {
+                    Ok(voice) => l.voice = Some(voice),
+                    Err(err) => warnings.push(format!("son d'un frottement : {err}")),
+                }
+            }
+            true
+        });
+        self.loops = loops;
+        warnings
+    }
+
+    /// Suit un frottement ; son son se calcule à côté pour ne pas retarder l'image.
+    fn follow(&mut self, rub: &WorldRub, library: &Library, volume: f32) {
+        // Garder le son en cours tant que la vitesse n'a pas changé d'une octave.
+        if let Some(l) = self.loops.get_mut(&rub.key)
+            && l.rub.rolling == rub.rolling
+            && (step_of(rub.speed) - step_of(l.rub.speed)).abs() < 2
+        {
+            let speed = l.rub.speed;
+            l.rub.clone_from(rub);
+            // Le pas de vitesse reste celui du son joué.
+            if step_of(speed) != step_of(rub.speed) {
+                l.rub.speed = speed;
+            }
+            l.silent = 0.0;
+            return;
+        }
+        let step = step_of(rub.speed);
+        let kind = RubKind::of(rub.rolling);
+        let Some(sound) = key(&rub.bodies, library, (step, kind, "rub")) else {
+            return;
+        };
+        if self.cached(sound).is_none() && !self.pending.contains_key(&sound) {
+            let [Some(a), Some(b)] = [0, 1].map(|i: usize| rub.bodies[i].body(library)) else {
+                return;
+            };
+            let speed = 2.0_f32.powf(step as f32 / 2.0);
+            let force = rub.force;
+            let make = move || scrape(&a, &b, kind, speed, force, 7).render();
+            let (sender, _) = self.workshop.get_or_insert_with(channel);
+            let sender = sender.clone();
+            let work = std::thread::Builder::new()
+                .name("se-frottement".to_owned())
+                .spawn(move || {
+                    // Le jeu a pu se fermer entre-temps : personne n'attend plus ce son.
+                    let _ = sender.send((sound, make()));
+                });
+            if work.is_ok() {
+                self.pending.insert(sound, ());
+            } else {
+                // Pas de fil d'exécution (navigateur) : calcul sur place.
+                self.keep(sound, make_here(&rub.bodies, library, kind, speed, force));
+            }
+        }
+        // L'ancienne boucle s'éteint d'elle-même, sous une clé qui ne sera plus suivie.
+        if let Some(mut old) = self.loops.remove(&rub.key) {
+            old.silent = LINGER;
+            self.loops.insert(!rub.key, old);
+        }
+        self.loops.insert(
+            rub.key,
+            Loop {
+                voice: None,
+                sound,
+                level: rub.level - 12.0,
+                volume,
+                silent: 0.0,
+                rub: rub.clone(),
+                detour: None,
+            },
+        );
+    }
+
+    /// Range les frottements calculés à côté.
+    fn receive(&mut self) {
+        let done: Vec<_> = self
+            .workshop
+            .as_ref()
+            .map(|(_, r)| r.try_iter().collect())
+            .unwrap_or_default();
+        for (key, sound) in done {
+            self.pending.remove(&key);
+            self.keep(key, sound);
+        }
+    }
+}
+
+fn make_here(
+    bodies: &[BodySpec; 2],
+    library: &Library,
+    kind: RubKind,
+    speed: f32,
+    force: f32,
+) -> Rendered {
+    match [0, 1].map(|i: usize| bodies[i].body(library)) {
+        [Some(a), Some(b)] => scrape(&a, &b, kind, speed, force, 7).render(),
+        _ => Rendered {
+            samples: vec![0.0; 480],
+            level: 0.0,
+        },
+    }
+}

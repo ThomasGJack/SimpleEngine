@@ -1059,6 +1059,9 @@ impl Physics3d {
                 driver.before_substep(&mut self.world, h);
             }
             self.joints.drive(&mut self.world, count + 1 - i);
+            if self.listened {
+                self.knocks.watch(&self.world);
+            }
             self.world.step_with_events(&rules, &self.contacts);
             self.joints.measure(&mut self.world);
             if self.listened {

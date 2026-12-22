@@ -295,7 +295,7 @@ fn fade(secs: f32) -> Tween {
 }
 
 /// Échantillons mono en mémoire, prêts à jouer.
-fn pcm(samples: &[f32], sample_rate: u32) -> StaticSoundData {
+pub(crate) fn pcm(samples: &[f32], sample_rate: u32) -> StaticSoundData {
     StaticSoundData {
         sample_rate,
         frames: samples
@@ -964,7 +964,7 @@ impl AudioEngine {
         self.place(bus, pcm(samples, sample_rate), looping, hearing)
     }
 
-    fn place(
+    pub(crate) fn place(
         &mut self,
         bus: Bus,
         mut data: StaticSoundData,

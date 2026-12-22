@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use bevy_ecs::world::World;
+use se_audio::contact::WorldSounds;
 use se_audio::{
     AudioEmitter, AudioEngine, Listening, ListeningChoice, MIXER_CONFIG_FILE, MUSIC_CONFIG_FILE,
     MixDirector, MusicDirector, MusicTrigger, SpatialAudio, load_mix_director, load_music_director,
@@ -680,11 +681,14 @@ fn save_user_map(
     }
 }
 
-/// `true` si la scène a des sources sonores, des déclencheurs ou une musique dynamique active.
+/// `true` si la scène a des sources sonores, des contacts bruyants, des déclencheurs ou une musique dynamique active.
 fn has_spatial_audio(world: &mut World) -> bool {
     world
         .get_resource::<MusicDirector>()
         .is_some_and(MusicDirector::is_active)
+        || world
+            .get_resource::<WorldSounds>()
+            .is_some_and(WorldSounds::is_audible)
         || world
             .query_filtered::<(), bevy_ecs::query::Or<(
                 bevy_ecs::query::With<AudioEmitter>,
