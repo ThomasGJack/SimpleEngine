@@ -115,7 +115,9 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     ]
 }
 
-fn request<T: serde::de::DeserializeOwned>(args: &Map<String, Value>) -> Result<T, String> {
+pub(crate) fn request<T: serde::de::DeserializeOwned>(
+    args: &Map<String, Value>,
+) -> Result<T, String> {
     serde_json::from_value(Value::Object(args.clone())).map_err(|e| e.to_string())
 }
 

@@ -37,6 +37,7 @@ mod players;
 mod profiler;
 mod sky;
 mod smoke_fire;
+mod structure;
 mod talk;
 mod wind;
 pub use brain::BrainPanel;
@@ -1862,10 +1863,11 @@ impl Viewer<'_> {
                 }
                 let liquid = (empty || is_3d) && self.liquid_create_ui(ui);
                 let broken = (empty || is_3d) && self.destruction_create_ui(ui);
+                let bearing = (empty || is_3d) && self.structure_create_ui(ui);
                 let wind = (empty || is_3d) && self.wind_create_ui(ui);
                 let electric = (empty || is_3d) && self.electric_create_ui(ui);
                 let gas = (empty || is_3d) && self.gas_create_ui(ui);
-                if liquid || broken || wind || electric || gas || create.is_some() {
+                if liquid || broken || bearing || wind || electric || gas || create.is_some() {
                     ui.close();
                 }
             });
@@ -2128,6 +2130,7 @@ impl Viewer<'_> {
         self.heat_ui(ui, id, entity);
         self.electric_ui(ui, id, entity);
         self.destruction_ui(ui, id, entity);
+        self.structure_ui(ui, id, entity);
         self.wind_ui(ui, id, entity);
 
         let mut remove = None;

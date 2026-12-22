@@ -387,8 +387,8 @@ impl FireWeather {
             (None, Some(sky)) => sky.temperature,
             (None, None) => env.air_temperature() - 273.15,
         };
-        // Sans climat ni ciel vivant, la météo choisie donne déjà la température du moment.
-        let swing = if today.is_none() && sky.is_none() {
+        // Sans climat, le ciel ou la météo donne déjà la température du moment.
+        let swing = if today.is_none() {
             0.0
         } else {
             climate.map_or(5.0, |c| c.daily_swing / 2.0) * (1.0 - 0.7 * env.weather.cloud_cover())

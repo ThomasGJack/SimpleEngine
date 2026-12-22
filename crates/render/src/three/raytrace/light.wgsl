@@ -1,6 +1,8 @@
 // Phase 121 — éclairage « ultra » : débruitage de la lumière calculée par `cs_light`
 // (`reference/trace.wgsl`) et écriture dans l'image de la scène.
 //
+// 0. `cs_plan` (phase 151) : pixels dont la lumière est à calculer ; les autres, déjà bien connus,
+//    gardent la leur.
 // 1. `cs_temporal` : moyenne avec les images précédentes, retrouvées en suivant la caméra et
 //    la vitesse des objets (un reflet net suit le point reflété, pas la surface).
 // 2. `cs_variance`, puis `cs_atrous` à pas croissant : moyenne des voisins de même surface,
@@ -20,6 +22,9 @@ struct Params {
     // Taille (l, h), pas du filtre (px), tirages par image × 2 + 1 si la vitesse des objets est
     // connue.
     size: vec4<u32>,
+    // x : numéro de l'image ; y : 1 si ni la vue ni la scène ne changent ;
+    // z : 1 si les pixels bien connus attendent leur tour.
+    pace: vec4<u32>,
 };
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -93,9 +98,39 @@ fn shift(world: vec3<f32>) -> vec2<f32> {
     return vec2<f32>(moved.x, -moved.y) * 0.5;
 }
 
+// Poids de Catmull-Rom : relire l'historique entre deux pixels sans le flouter un peu plus à chaque
+// image.
+fn catmull(f: f32) -> vec4<f32> {
+    let a = f * (f * (1.0 - 0.5 * f) - 0.5);
+    let b = 1.0 + f * f * (1.5 * f - 2.5);
+    let c = f * (0.5 + f * (2.0 - 1.5 * f));
+    return vec4<f32>(a, b, c, f * f * (0.5 * f - 0.5));
+}
+
+fn sharp(tex: texture_2d<f32>, base: vec2<i32>, f: vec2<f32>) -> vec4<f32> {
+    let wx = catmull(f.x);
+    let wy = catmull(f.y);
+    let last = vec2<i32>(params.size.xy) - 1;
+    var sum = vec4<f32>(0.0);
+    var low = vec4<f32>(1e30);
+    var high = vec4<f32>(-1e30);
+    for (var y = 0; y < 4; y++) {
+        for (var x = 0; x < 4; x++) {
+            let c = textureLoad(tex, clamp(base + vec2<i32>(x - 1, y - 1), vec2<i32>(0), last), 0);
+            sum += wx[x] * wy[y] * c;
+            if x > 0 && x < 3 && y > 0 && y < 3 {
+                low = min(low, c);
+                high = max(high, c);
+            }
+        }
+    }
+    return clamp(sum, low, high);
+}
+
 struct Past {
-    // Part des quatre voisins encore valables (0 : rien à garder).
+    // Part des quatre voisins encore valables (0 : rien à garder), pour le diffus et le reflet.
     weight: f32,
+    specular_weight: f32,
     diffuse: vec4<f32>,
     specular: vec4<f32>,
     state: vec4<f32>,
@@ -119,20 +154,107 @@ fn recall(uv: vec2<f32>, g: Guide, t: f32) -> Past {
             || abs(old.roughness - g.roughness) > 0.1 || old.glass != g.glass {
             continue;
         }
+        let state = textureLoad(past_state, q, 0);
+        if state.x < 0.5 {
+            continue;
+        }
         let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
+        let ws = select(0.0, w, state.y > 0.5);
         out.weight += w;
+        out.specular_weight += ws;
         out.diffuse += w * textureLoad(past_diffuse, q, 0);
-        out.specular += w * textureLoad(past_specular, q, 0);
-        out.state += w * textureLoad(past_state, q, 0);
+        out.specular += ws * textureLoad(past_specular, q, 0);
+        out.state += w * state;
     }
     if out.weight < 0.01 {
         out.weight = 0.0;
         return out;
     }
     out.diffuse /= out.weight;
-    out.specular /= out.weight;
+    out.specular /= max(out.specular_weight, 1e-6);
     out.state /= out.weight;
+    // Loin des bords et entre deux pixels.
+    if out.weight > 0.999 && any(abs(f - 0.5) < vec2<f32>(0.45)) {
+        out.diffuse = sharp(past_diffuse, base, f);
+        if out.specular_weight > 0.999 {
+            out.specular = sharp(past_specular, base, f);
+        }
+    }
     return out;
+}
+
+// Pixels à calculer (x : 1, 2 ou 4 si leur tour revient toutes les 1, 2 ou 4 images ; 0 : pas à
+// cette image) : ceux que l'image précédente ne connaît pas ou mal, et une part des
+// autres, à tour de rôle : la moitié, le quart quand rien ne bouge et que la moyenne est longue.
+// y : 1 si le pixel vient d'apparaître, 2 si la scène n'y a rien dessiné (ciel).
+@compute @workgroup_size(8, 8)
+fn cs_plan(@builtin(global_invocation_id) id: vec3<u32>) {
+    if any(id.xy >= params.size.xy) {
+        return;
+    }
+    let p = vec2<i32>(id.xy);
+    textureStore(state_out, p, vec4<f32>(turn_of(p), 0.0, 0.0));
+}
+
+// Grain relatif sous lequel un pixel n'est plus calculé qu'à son tour.
+const CALM_GRAIN: f32 = 0.6;
+// Tirages en dessous desquels un pixel vient d'apparaître.
+const FRESH: f32 = 4.0;
+const NEW: vec2<f32> = vec2<f32>(1.0, 1.0);
+const SKY: vec2<f32> = vec2<f32>(1.0, 2.0);
+const ALWAYS: vec2<f32> = vec2<f32>(1.0, 0.0);
+
+fn turn_of(p: vec2<i32>) -> vec2<f32> {
+    let depth = textureLoad(depth_tex, p, 0).r;
+    if params.camera.w > 0.5 {
+        return NEW;
+    }
+    if depth >= 1.0 {
+        // Image isolée : le bord d'un objet y est calculé aussi.
+        return select(NEW, SKY, (params.size.w >> 1u) == 1u);
+    }
+    let uv = pixel_uv(p);
+    let w = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
+    let world = w.xyz / w.w;
+    if (params.prev_view_proj * vec4<f32>(world, 1.0)).w <= 0.0 {
+        return NEW;
+    }
+    var from_uv = uv + shift(world);
+    if (params.size.w & 1u) != 0u {
+        from_uv += textureLoad(velocity_tex, p, 0).xy;
+    }
+    let q = vec2<i32>(floor(from_uv * vec2<f32>(params.size.xy)));
+    if any(q < vec2<i32>(0)) || any(q >= vec2<i32>(params.size.xy)) {
+        return NEW;
+    }
+    let old = read_guide(textureLoad(past_guide, q, 0));
+    let t = distance(world, params.prev_camera.xyz);
+    if !old.known || abs(old.t - t) > 0.03 * t + 0.02 {
+        return NEW;
+    }
+    let state = textureLoad(past_state, q, 0);
+    let count = min(state.x, state.y);
+    if count < FRESH {
+        return NEW;
+    }
+    if count < 8.0 || params.pace.z == 0u {
+        return ALWAYS;
+    }
+    // Grain qui reste dans la moyenne, rapporté à la lumière du pixel : trop fort, le pixel a
+    // encore besoin de tous ses tirages.
+    let d = textureLoad(past_diffuse, q, 0);
+    let s = textureLoad(past_specular, q, 0);
+    let l = vec2<f32>(luminance(d.rgb), luminance(s.rgb));
+    let spread = sqrt(max(vec2<f32>(d.a, s.a) - l * l, vec2<f32>(0.0)) / state.xy);
+    if spread.x + spread.y > CALM_GRAIN * (l.x + l.y) + 1e-4 {
+        return ALWAYS;
+    }
+    let turn = params.pace.x;
+    let at = vec2<u32>(p);
+    if params.pace.y == 0u || count < 64.0 {
+        return vec2<f32>(select(0.0, 2.0, ((at.x + at.y + turn) & 1u) == 0u), 0.0);
+    }
+    return vec2<f32>(select(0.0, 4.0, ((at.x + at.y) & 1u) + 2u * (at.y & 1u) == (turn & 3u)), 0.0);
 }
 
 // État : x tirages accumulés (diffus), y (reflet), z distance du point reflété (0 : inconnue),
@@ -169,7 +291,9 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
     var diffuse = textureLoad(diffuse_tex, p, 0);
     var specular = textureLoad(specular_tex, p, 0);
     let reflected = floor(textureLoad(direct_tex, p, 0).a) / 64.0;
-    let drawn_now = f32(params.size.w >> 1u);
+    // Alpha négatif : pixel laissé de côté par `cs_plan`, sa lumière est celle d'avant.
+    let drawn_now = select(0.0, f32(params.size.w >> 1u), diffuse.a >= 0.0);
+    diffuse = max(diffuse, vec4<f32>(0.0));
     var state = vec4<f32>(drawn_now, drawn_now, reflected, f32(used));
     if params.camera.w < 0.5 {
         var moved = vec2<f32>(0.0);
@@ -184,7 +308,7 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
             let past = recall(past_uv, g, t);
             if past.weight > 0.0 {
                 state.x = max(min(past.state.x + drawn_now, params.prev_camera.w), drawn_now);
-                diffuse = mix(past.diffuse, diffuse, drawn_now / state.x);
+                diffuse = mix(past.diffuse, diffuse, drawn_now / max(state.x, 1.0));
                 let far = select(past.state.z, mix(past.state.z, reflected, 0.2), reflected > 0.0);
                 state.z = select(far, reflected, past.state.z <= 0.0);
                 // Reflet net : l'image reflétée est derrière la surface, à la distance du point vu.
@@ -194,9 +318,9 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
                     let image_uv = uv + shift(image) + moved;
                     seen = recall(mix(image_uv, past_uv, smoothstep(0.15, 0.35, g.roughness)), g, t);
                 }
-                if seen.weight > 0.0 {
+                if seen.specular_weight > 0.0 {
                     state.y = max(min(seen.state.y + drawn_now, params.prev_camera.w), drawn_now);
-                    specular = mix(seen.specular, specular, drawn_now / state.y);
+                    specular = mix(seen.specular, specular, drawn_now / max(state.y, 1.0));
                 }
             }
         }
@@ -267,7 +391,11 @@ fn cs_variance(@builtin(global_invocation_id) id: vec3<u32>) {
         let world = params.camera.xyz + view_dir(pixel_uv(p)) * g.t;
         var m1 = l;
         var m2 = l * l;
-        var total = vec2<f32>(1.0);
+        // Un pixel sans aucun tirage prend la lumière de ses voisins.
+        let known = select(vec2<f32>(0.0), vec2<f32>(1.0), count > vec2<f32>(0.5));
+        var total = known;
+        var fill_d = vec3<f32>(0.0);
+        var fill_s = vec3<f32>(0.0);
         for (var y = -2; y <= 2; y++) {
             for (var x = -2; x <= 2; x++) {
                 if x == 0 && y == 0 {
@@ -277,15 +405,24 @@ fn cs_variance(@builtin(global_invocation_id) id: vec3<u32>) {
                 if q.same <= 0.01 {
                     continue;
                 }
-                let lq = vec2<f32>(
-                    luminance(textureLoad(diffuse_tex, q.p, 0).rgb),
-                    luminance(textureLoad(specular_tex, q.p, 0).rgb),
-                );
-                let w = vec2<f32>(q.same, q.same * lobe_weight(g, state.z, q.away, q.turn));
+                let dq = textureLoad(diffuse_tex, q.p, 0).rgb;
+                let sq = textureLoad(specular_tex, q.p, 0).rgb;
+                let lq = vec2<f32>(luminance(dq), luminance(sq));
+                let drawn = select(vec2<f32>(0.0), vec2<f32>(1.0), textureLoad(state_tex, q.p, 0).xy > vec2<f32>(0.5));
+                let w = drawn * vec2<f32>(q.same, q.same * lobe_weight(g, state.z, q.away, q.turn));
+                fill_d += w.x * dq;
+                fill_s += w.y * sq;
                 m1 += w * lq;
                 m2 += w * lq * lq;
                 total += w;
             }
+        }
+        total = max(total, vec2<f32>(1e-6));
+        if known.x == 0.0 {
+            diffuse = vec4<f32>(fill_d / total.x, 0.0);
+        }
+        if known.y == 0.0 {
+            specular = vec4<f32>(fill_s / total.y, 0.0);
         }
         m1 /= total;
         let spatial = max(m2 / total - m1 * m1, vec2<f32>(0.0));
@@ -294,6 +431,9 @@ fn cs_variance(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(diffuse_out, p, vec4<f32>(diffuse.rgb, variance.x));
     textureStore(specular_out, p, vec4<f32>(specular.rgb, variance.y));
 }
+
+// Grain relatif sous lequel un pixel n'est plus filtré.
+const FINE_GRAIN: f32 = 0.02;
 
 @compute @workgroup_size(8, 8)
 fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -322,16 +462,29 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
             vw += k;
         }
     }
-    let spread = 2.0 * sqrt(v / vw) + vec2<f32>(1e-4);
+    let grain = sqrt(v / vw);
     let l = vec2<f32>(luminance(diffuse.rgb), luminance(specular.rgb));
+    // Grain invisible : la moyenne des voisins n'enlèverait que du détail.
+    if all(grain <= FINE_GRAIN * l + vec2<f32>(1e-4)) {
+        textureStore(diffuse_out, p, diffuse);
+        textureStore(specular_out, p, specular);
+        return;
+    }
+    let spread = 2.0 * grain + vec2<f32>(1e-4);
     let step = i32(params.size.z);
-    let kernel = array<f32, 3>(0.375, 0.25, 0.0625);
+    // 25 voisins au premier passage, puis 9 : les suivants ne lissent que le grain large.
+    let wide = step <= 2;
+    let reach = select(1, 2, wide);
+    var kernel = array<f32, 3>(0.5, 0.25, 0.0);
+    if wide {
+        kernel = array<f32, 3>(0.375, 0.25, 0.0625);
+    }
     let own = kernel[0] * kernel[0];
     var sum_d = diffuse * vec4<f32>(vec3<f32>(own), own * own);
     var sum_s = specular * vec4<f32>(vec3<f32>(own), own * own);
     var total = vec2<f32>(own);
-    for (var y = -2; y <= 2; y++) {
-        for (var x = -2; x <= 2; x++) {
+    for (var y = -reach; y <= reach; y++) {
+        for (var x = -reach; x <= reach; x++) {
             if x == 0 && y == 0 {
                 continue;
             }

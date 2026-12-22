@@ -55,6 +55,8 @@ pub struct InputState {
     /// Entrées tenues au changement de contexte : muettes jusqu'à ce qu'on les relâche.
     muted: HashSet<PhysicalInput>,
     axes: HashMap<Axis, f32>,
+    /// Demi-axes pris par un menu : muets jusqu'au retour du stick au centre.
+    taken_axes: HashSet<(Axis, bool)>,
     /// Mouvement de la souris depuis la dernière mise à jour (droite, haut).
     mouse: [f32; 2],
     /// Crans de molette depuis la dernière mise à jour (vers le haut).
@@ -89,6 +91,7 @@ impl InputState {
             tapped: HashSet::new(),
             muted: HashSet::new(),
             axes: HashMap::new(),
+            taken_axes: HashSet::new(),
             mouse: [0.0; 2],
             wheel: 0.0,
             aim: [0.0; 2],
@@ -206,6 +209,34 @@ impl InputState {
         self.second_set = false;
         self.assist.clear();
         Ok(())
+    }
+
+    /// Entrées qu'un menu ouvert prend pour lui, à donner avant chaque [`Self::advance`]
+    /// (vide : aucun menu). Celles qui sont encore tenues à sa fermeture restent muettes
+    /// jusqu'à ce qu'on les relâche : valider « Reprendre » ne fait pas sauter le héros.
+    pub fn reserve<'a>(&mut self, taken: impl IntoIterator<Item = &'a Binding>) {
+        let mut axes = HashSet::new();
+        for binding in taken {
+            let input = match binding {
+                Binding::Key(k) => PhysicalInput::Key(k.clone()),
+                Binding::MouseButton(b) => PhysicalInput::MouseButton(*b),
+                Binding::PadButton(b) => PhysicalInput::PadButton(*b),
+                Binding::PadAxis { axis, positive } => {
+                    axes.insert((*axis, *positive));
+                    continue;
+                }
+                Binding::MouseAxis { .. } | Binding::Wheel(_) | Binding::Touch(_) => continue,
+            };
+            self.tapped.remove(&input);
+            if self.held.contains(&input) {
+                self.muted.insert(input);
+            }
+        }
+        let still = |(axis, positive): &(Axis, bool)| {
+            signed(self.axes.get(axis).copied().unwrap_or(0.0), *positive) > self.deadzone
+        };
+        self.taken_axes.retain(still);
+        self.taken_axes.extend(axes);
     }
 
     /// Le contexte actif garde la souris dans la fenêtre.
@@ -330,6 +361,7 @@ impl InputState {
         self.tapped.clear();
         self.muted.clear();
         self.axes.clear();
+        self.taken_axes.clear();
         self.assist.clear();
         self.mouse = [0.0; 2];
         self.wheel = 0.0;
@@ -515,7 +547,7 @@ impl InputState {
             Binding::PadAxis { axis, positive } => {
                 let raw = self.axes.get(axis).copied().unwrap_or(0.0);
                 let signed = signed(raw, *positive);
-                if signed <= self.deadzone {
+                if signed <= self.deadzone || self.taken_axes.contains(&(*axis, *positive)) {
                     0.0
                 } else {
                     // Remise à l'échelle : la zone morte vaut 0, la butée vaut 1.
@@ -608,6 +640,41 @@ mod tests {
                 }],
             );
         InputState::new(map)
+    }
+
+    #[test]
+    fn a_menu_keeps_its_keys_until_they_are_released() {
+        let mut s = state();
+        let stick = Binding::PadAxis {
+            axis: Axis::LeftStickY,
+            positive: true,
+        };
+        let menu = [Binding::Key("ArrowUp".into()), stick];
+        let up = PhysicalInput::Key("ArrowUp".into());
+        s.press(up.clone());
+        s.update();
+        assert!(s.pressed("up"));
+        // Le menu s'ouvre : la touche tenue, puis le stick, ne pilotent plus le jeu.
+        s.reserve(&menu);
+        s.set_axis(Axis::LeftStickY, 1.0);
+        s.update();
+        assert!(!s.pressed("up"));
+        // Le menu se ferme, touche et stick encore tenus : toujours rien.
+        s.reserve([]);
+        s.update();
+        assert!(!s.pressed("up"));
+        s.release(&up);
+        s.set_axis(Axis::LeftStickY, 0.0);
+        s.reserve([]);
+        s.set_axis(Axis::LeftStickY, 1.0);
+        s.update();
+        assert!(s.pressed("up"));
+        // Une autre touche que celles du menu reste au jeu.
+        s.set_axis(Axis::LeftStickY, 0.0);
+        s.reserve(&menu);
+        s.press(PhysicalInput::PadButton(Button::DPadUp));
+        s.update();
+        assert!(s.pressed("up"));
     }
 
     #[test]
