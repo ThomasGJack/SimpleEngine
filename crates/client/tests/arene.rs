@@ -39,7 +39,7 @@ impl Game {
     fn new() -> Self {
         let mut engine = engine(&arena().join("scripts"));
         engine
-            .load_scene(&arena().join("scenes/arene.sescene"))
+            .load_scene(arena().join("scenes/arene.sescene"))
             .unwrap();
         let io = GameIo::load(&mut engine.world, &arena());
         Self { engine, io }
