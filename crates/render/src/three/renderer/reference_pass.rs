@@ -32,6 +32,7 @@ impl Renderer3d {
                 else {
                     return Err(format!("modèle Maille {} sans maillage", placed.model));
                 };
+                let [r, g, b] = placed.material.color;
                 list.push(SceneInstance {
                     mesh: SceneMesh {
                         key: (placed.model, placed.mesh),
@@ -39,7 +40,7 @@ impl Renderer3d {
                         indices,
                         texture: None,
                         surface: MeshSurface {
-                            base_color: placed.color,
+                            base_color: [r, g, b, 1.0],
                             metallic: 0.0,
                             roughness: 0.9,
                             emissive: [0.0; 3],

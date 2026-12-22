@@ -211,6 +211,17 @@ impl MaterialOverride {
         self.shading == ShadingModel::Glass || self.base_color[3] < 0.999
     }
 
+    /// Lumière émise par toute la surface, aplats compris ; `None` : celle du modèle.
+    pub(crate) fn emitted(&self, tint: [f32; 4]) -> Option<[f32; 3]> {
+        if self.keep_model_color {
+            return None;
+        }
+        let unlit = f32::from(u8::from(self.shading == ShadingModel::Unlit));
+        Some(std::array::from_fn(|k| {
+            (self.emissive[k] + unlit * self.base_color[k] * tint[k]).max(0.0)
+        }))
+    }
+
     /// L'image de référence (phase 149) rend exactement ce matériau ; sinon elle prend le
     /// matériau standard de même couleur.
     #[must_use]

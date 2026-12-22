@@ -17,6 +17,8 @@ use std::collections::HashMap;
 
 use glam::Mat4;
 
+use crate::GpuContext;
+
 pub use hybrid::RayTracingStats;
 pub(crate) use hybrid::{GBuffer, HybridOutput, HybridRequest, HybridTracer, PathRequest, RtFrame};
 
@@ -27,13 +29,24 @@ struct MeshBlas {
     built: bool,
 }
 
-/// Une instance de la TLAS : maillage (modèle, n°), transformation, couleur de base.
+/// Matériau moyen d'un objet, lu au point touché par un rayon (`instance_custom_data`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct HitMaterial {
+    pub color: [f32; 3],
+    pub metallic: f32,
+    /// Lumière émise.
+    pub emission: [f32; 3],
+    pub roughness: f32,
+}
+
+/// Une instance de la TLAS : maillage (modèle, n°), transformation, matériau.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct TraceInstance {
     pub model: u32,
     pub mesh: usize,
     pub transform: Mat4,
-    pub color: [f32; 4],
+    pub material: HitMaterial,
     /// Verre ou alpha : les rayons d'ombre de la référence le traversent.
     pub transparent: bool,
     /// Rang de l'objet dans la liste dessinée ([`NO_SOURCE`] : maillage simplifié).
@@ -53,8 +66,8 @@ pub(crate) struct RayTracer {
     pub vertex_return: bool,
     blas: HashMap<(u32, usize), MeshBlas>,
     tlas: Option<(wgpu::Tlas, u32)>,
-    /// Couleur de base par instance de la TLAS (`instance_custom_data`).
-    pub colors: Vec<[f32; 4]>,
+    /// Un [`HitMaterial`] par instance de la TLAS, et la place réservée.
+    materials: Option<(wgpu::Buffer, usize)>,
     /// Objets de la TLAS, dans l'ordre de leurs numéros (phase 149).
     pub placed: Vec<TraceInstance>,
     /// Nombre d'instances de la dernière TLAS.
@@ -83,8 +96,8 @@ fn instances_hash(instances: &[TraceInstance]) -> u64 {
         for v in i.transform.to_cols_array() {
             mix(v.to_bits());
         }
-        for v in i.color {
-            mix(v.to_bits());
+        for v in bytemuck::cast::<HitMaterial, [u32; 8]>(i.material) {
+            mix(v);
         }
     }
     h
@@ -106,7 +119,7 @@ impl RayTracer {
             vertex_return,
             blas: HashMap::new(),
             tlas: None,
-            colors: Vec::new(),
+            materials: None,
             placed: Vec::new(),
             instance_count: 0,
             last_hash: None,
@@ -174,12 +187,13 @@ impl RayTracer {
     /// d'un sommet (la position est en tête).
     pub fn build<'a>(
         &mut self,
-        device: &wgpu::Device,
+        gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         instances: &[TraceInstance],
         buffers: impl Fn(u32, usize) -> Option<(&'a wgpu::Buffer, &'a wgpu::Buffer)>,
         stride: u64,
     ) {
+        let device = &gpu.device;
         // Phase 149 : relevé même si la TLAS est gardée (le rang des objets peut changer).
         self.placed.clear();
         self.placed.extend(
@@ -225,7 +239,7 @@ impl RayTracer {
         let Some((tlas, capacity)) = self.tlas.as_mut() else {
             return;
         };
-        self.colors.clear();
+        let mut materials = Vec::with_capacity(count as usize);
         let mut n = 0u32;
         for slot in 0..*capacity {
             tlas[slot as usize] = None;
@@ -247,10 +261,30 @@ impl RayTracer {
                     MASK_OPAQUE
                 },
             ));
-            self.colors.push(inst.color);
+            materials.push(inst.material);
             n += 1;
         }
         self.instance_count = n;
+        if self
+            .materials
+            .as_ref()
+            .is_none_or(|(_, cap)| *cap < materials.len())
+        {
+            let cap = materials.len().next_power_of_two().max(64);
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("se_render.rt_materials"),
+                size: (cap * std::mem::size_of::<HitMaterial>()) as u64,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.materials = Some((buffer, cap));
+        }
+        if let Some((buffer, _)) = &self.materials
+            && !materials.is_empty()
+        {
+            gpu.queue
+                .write_buffer(buffer, 0, bytemuck::cast_slice(&materials));
+        }
         // Géométries des BLAS pas encore construites.
         let mut pending: Vec<(&wgpu::Blas, Vec<wgpu::BlasTriangleGeometry<'_>>)> = Vec::new();
         let mut keys = Vec::new();
@@ -299,6 +333,11 @@ impl RayTracer {
     /// TLAS de la dernière construction.
     pub fn tlas(&self) -> Option<&wgpu::Tlas> {
         self.tlas.as_ref().map(|(t, _)| t)
+    }
+
+    /// TLAS et matériaux de ses objets, dans l'ordre de leurs numéros.
+    pub fn scene(&self) -> Option<(&wgpu::Tlas, &wgpu::Buffer)> {
+        Some((self.tlas()?, &self.materials.as_ref()?.0))
     }
 }
 

@@ -64,9 +64,6 @@ impl Default for Sky {
     }
 }
 
-/// Intensité du soleil au-dessus de l'atmosphère, dans l'échelle des lumières du moteur.
-const SUN_INTENSITY: f32 = 3.4;
-
 impl Sky {
     /// Direction vers le soleil (unitaire).
     #[must_use]
@@ -100,18 +97,10 @@ impl Sky {
         let day = (to_sun.y * 6.0 + 0.3).clamp(0.0, 1.0);
         let transmit = sun_transmittance(to_sun);
         let clouds = 1.0 - 0.75 * self.cloud_cover.powf(1.5);
-        let night = self.night();
         // Nuages d'orage : bien plus sombres qu'un ciel de pluie (l'éclair rallume tout).
         let gloom = if self.lightning { 0.55 } else { 1.0 };
-        let zenith = sky_radiance_cpu(Vec3::Y, to_sun);
-        let ambient = (zenith * 0.12 * (1.0 - 0.4 * self.cloud_cover)
-            + Vec3::new(0.012, 0.016, 0.03) * night
-            + Vec3::splat(self.cloud_cover * 0.05 * day))
-            * gloom
-            * (1.0 + self.flash() * 4.0 / gloom);
-        // Au moins la lumière que le ciel apporte vraiment : sans éclairage indirect, les faces
-        // à l'ombre étaient presque noires quand le soleil descend.
-        let ambient = ambient.max(self.diffuse_light());
+        // L'ambiante est la lumière que le ciel apporte vraiment.
+        let ambient = self.diffuse_light();
         let color = transmit / transmit.max_element().max(1e-4);
         DirectionalLight {
             // La nuit, la « lumière » vient du dessus (lune) pour que les ombres restent
@@ -127,7 +116,7 @@ impl Sky {
                 Vec3::new(0.6, 0.7, 1.0)
             },
             intensity: if to_sun.y > -0.02 {
-                SUN_INTENSITY * day * clouds * gloom * transmit.max_element().min(1.0)
+                atmosphere::SUN_INTENSITY * day * clouds * gloom * transmit.max_element().min(1.0)
             } else {
                 0.08
             },
@@ -138,8 +127,7 @@ impl Sky {
 
     /// Lumière moyenne du ciel reçue par une surface horizontale (éclairement / π), à la même
     /// échelle que le soleil de [`Self::light`] : par beau temps, le ciel apporte 10 à 20 % de
-    /// la lumière du soleil. Sert à l'éclairage indirect
-    /// (Lueur) ; la luminance affichée du ciel ([`Self::fog_color`]) est, elle, exagérée.
+    /// la lumière du soleil. Sert à l'ambiante et à l'éclairage indirect (Lueur).
     #[must_use]
     pub fn diffuse_light(&self) -> Vec3 {
         let to_sun = self.to_sun();
@@ -154,8 +142,7 @@ impl Sky {
                 sum += sky_radiance_cpu(dir, to_sun);
             }
         }
-        // Le calcul ne suit qu'une diffusion ; les suivantes doublent à peu près la lumière.
-        let sky = sum / 24.0 * (2.0 * SUN_INTENSITY / atmosphere::SUN_POWER);
+        let sky = sum / 24.0;
         // Un ciel couvert éclaire presque autant, mais sans couleur.
         let gray = Vec3::splat(sky.dot(Vec3::new(0.3, 0.5, 0.2)));
         let gloom = if self.lightning { 0.55 } else { 1.0 };

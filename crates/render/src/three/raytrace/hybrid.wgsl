@@ -23,7 +23,13 @@ struct Params {
 
 @group(0) @binding(0) var<uniform> params: Params;
 //#tlas_binding
-@group(0) @binding(2) var<storage, read> colors: array<vec4<f32>>;
+struct HitMaterial {
+    color: vec3<f32>,
+    metallic: f32,
+    emission: vec3<f32>,
+    roughness: f32,
+};
+@group(0) @binding(2) var<storage, read> materials: array<HitMaterial>;
 @group(0) @binding(3) var depth_tex: texture_2d<f32>;
 @group(0) @binding(4) var normal_tex: texture_2d<f32>;
 @group(0) @binding(5) var hdr_tex: texture_2d<f32>;
@@ -51,7 +57,7 @@ struct Hit {
     found: bool,
     t: f32,
     normal: vec3<f32>,
-    color: vec3<f32>,
+    material: HitMaterial,
 };
 
 fn trace(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
@@ -68,7 +74,7 @@ fn trace(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
     out.t = h.t;
     // Normale géométrique du triangle touché (sommets lus si le GPU le permet).
     //#hit_normal
-    out.color = colors[h.instance_custom_data].rgb;
+    out.material = materials[h.instance_custom_data];
     return out;
 }
 
@@ -220,7 +226,7 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
                     }
                 }
                 if !on_screen {
-                    radiance = shade(hp + hit.normal * 0.01, hit.normal, hit.color);
+                    radiance = shade(hp + hit.normal * 0.01, hit.normal, hit.material.color) + hit.material.emission;
                 }
                 out += vec4<f32>(min(radiance, vec3<f32>(64.0)) * fade, fade);
             }

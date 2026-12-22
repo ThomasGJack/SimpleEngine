@@ -1,6 +1,7 @@
 //! Rayons matériels : structure d'accélération et passes hybrides.
 
 use super::*;
+use crate::three::raytrace::HitMaterial;
 
 /// Phase 73 : distance (m) jusqu'à laquelle les modèles Maille entrent dans les ombres, les
 /// reflets et le path tracing par rayons.
@@ -145,20 +146,27 @@ impl Renderer3d {
                     if !tracer.has_mesh((instance.model.0, index)) {
                         continue;
                     }
-                    let base = instance
-                        .material
-                        .as_ref()
-                        .map_or(mesh.base_color, |m| m.base_color);
                     let t = instance.tint;
+                    let over = instance.material.as_ref();
+                    let own = over.filter(|m| !m.keep_model_color);
+                    let base = own.map_or(mesh.base_color, |m| m.base_color);
+                    let (metallic, roughness) = own
+                        .map_or((mesh.surface.metallic, mesh.surface.roughness), |m| {
+                            (m.metallic, m.roughness)
+                        });
                     list.push(TraceInstance {
                         model: instance.model.0,
                         mesh: index,
                         transform: instance.transform,
-                        color: [base[0] * t[0], base[1] * t[1], base[2] * t[2], 1.0],
-                        transparent: instance
-                            .material
-                            .as_ref()
-                            .is_some_and(MaterialOverride::is_transparent),
+                        material: HitMaterial {
+                            color: std::array::from_fn(|c| base[c] * t[c]),
+                            metallic,
+                            emission: over
+                                .and_then(|m| m.emitted(t))
+                                .unwrap_or(mesh.surface.emissive),
+                            roughness,
+                        },
+                        transparent: over.is_some_and(MaterialOverride::is_transparent),
                         source: k as u32,
                     });
                 }
@@ -171,19 +179,23 @@ impl Renderer3d {
             let Some(rays) = self.maille_proxies.get(&near.model) else {
                 continue;
             };
-            let [r, g, b] = rays.color;
             list.push(TraceInstance {
                 model: MAILLE_RAY_KEY | near.model,
                 mesh: 0,
                 transform: near.transform,
-                color: [r, g, b, 1.0],
+                material: HitMaterial {
+                    color: rays.color,
+                    metallic: 0.0,
+                    emission: [0.0; 3],
+                    roughness: 1.0,
+                },
                 transparent: false,
                 source: NO_SOURCE,
             });
         }
         let proxies = &self.maille_proxies;
         rt.tracer.build(
-            &gpu.device,
+            gpu,
             encoder,
             &list,
             |m, i| {
@@ -235,7 +247,7 @@ impl Renderer3d {
         else {
             return (None, false);
         };
-        let Some(tlas) = rt.tracer.tlas() else {
+        let Some(scene) = rt.tracer.scene() else {
             return (None, false);
         };
         let g = GBuffer {
@@ -262,7 +274,7 @@ impl Renderer3d {
             };
             let done = rt
                 .hybrid
-                .run_path(gpu, encoder, (tlas, reference), &g, f, &req, hdr);
+                .run_path(gpu, encoder, (scene.0, reference), &g, f, &req, hdr);
             return (None, done);
         }
         if !hybrid {
@@ -278,9 +290,7 @@ impl Renderer3d {
             reflection_roughness: rts.reflection_roughness,
             rays_multiplier: if capture { 8 } else { 1 },
         };
-        let out = rt
-            .hybrid
-            .run_hybrid(gpu, encoder, (tlas, &rt.tracer.colors), &g, f, &req);
+        let out = rt.hybrid.run_hybrid(gpu, encoder, scene, &g, f, &req);
         (out, false)
     }
 

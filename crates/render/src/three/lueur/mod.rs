@@ -67,6 +67,8 @@ const MAX_STEPS: f32 = 64.0;
 /// Durée (s) de la convergence accélérée après un changement de la scène.
 const FAST_CONVERGENCE_TIME: f32 = 0.5;
 const MAX_SPLAT_VOXELS: u32 = 16 * 1024 * 1024;
+/// Travaux d'assemblage au plus (n° sur 21 bits dans les clés).
+const MAX_SPLATS: usize = (1 << 21) - 1;
 /// Taille d'un emplacement de paramètres (tampon à décalage dynamique).
 const PARAM_STRIDE: u64 = 512;
 /// Emplacements : image courante + itérations d'une capture isolée.
@@ -307,6 +309,9 @@ struct SplatRaw {
     scale_tint: [f32; 4],
     box_min: [i32; 4],
     box_size: [i32; 4],
+    /// Lumière émise ; w : premier mot du champ d'émission (0 : aucun).
+    emission: [f32; 3],
+    emission_block: u32,
 }
 
 /// Occurrence assemblée dans la scène de Lueur.
@@ -315,12 +320,26 @@ struct Included<'a> {
     slot: &'a FieldSlot,
     /// Teinte (multiplie la couleur du champ).
     tint: [f32; 3],
+    /// Lumière émise par toute la surface ; `None` : celle du modèle.
+    emission: Option<[f32; 3]>,
 }
 
 /// Champ d'un modèle rangé dans le tampon GPU.
 struct FieldSlot {
     field: MeshField,
     offset: u32,
+    /// Premier mot du champ d'émission (0 : le modèle n'émet pas).
+    emission: u32,
+}
+
+impl FieldSlot {
+    fn new(field: MeshField) -> Self {
+        Self {
+            field,
+            offset: 0,
+            emission: 0,
+        }
+    }
 }
 
 /// Lumière de l'image utile à Lueur (fournie par le moteur de rendu).
@@ -339,6 +358,7 @@ struct Resources {
     probes: wgpu::Buffer,
     rays: wgpu::Buffer,
     field_view: wgpu::TextureView,
+    emission_view: wgpu::TextureView,
     cache_view: wgpu::TextureView,
     irr_a: wgpu::Texture,
     irr_a_view: wgpu::TextureView,
@@ -349,6 +369,7 @@ struct Resources {
     vis_b: wgpu::Texture,
     vis_b_view: wgpu::TextureView,
     _field: wgpu::Texture,
+    _emission: wgpu::Texture,
     _cache: wgpu::Texture,
 }
 
@@ -573,6 +594,9 @@ enum Slot {
     IrrOut,
     VisOut,
     Tlas,
+    HitMaterials,
+    EmissionOut,
+    Emission,
 }
 
 impl Slot {
@@ -596,6 +620,9 @@ impl Slot {
             Slot::IrrOut => 16,
             Slot::VisOut => 17,
             Slot::Tlas => 18,
+            Slot::HitMaterials => 21,
+            Slot::EmissionOut => 19,
+            Slot::Emission => 20,
         }
     }
 
@@ -617,14 +644,18 @@ impl Slot {
                 count: None,
             },
             Slot::Keys | Slot::ProbesRw | Slot::RaysRw => storage(b, c, false),
-            Slot::MeshFields | Slot::Splats | Slot::Probes | Slot::RaysRo => storage(b, c, true),
+            Slot::MeshFields | Slot::Splats | Slot::Probes | Slot::RaysRo | Slot::HitMaterials => {
+                storage(b, c, true)
+            }
             Slot::FieldOut => storage_texture(b, FIELD_FORMAT, wgpu::TextureViewDimension::D3),
-            Slot::CacheOut => storage_texture(b, CACHE_FORMAT, wgpu::TextureViewDimension::D3),
+            Slot::CacheOut | Slot::EmissionOut => {
+                storage_texture(b, CACHE_FORMAT, wgpu::TextureViewDimension::D3)
+            }
             Slot::IrrOut | Slot::VisOut => {
                 storage_texture(b, ATLAS_FORMAT, wgpu::TextureViewDimension::D2)
             }
             Slot::Field => texture(b, c, float3, wgpu::TextureViewDimension::D3),
-            Slot::Cache => texture(
+            Slot::Cache | Slot::Emission => texture(
                 b,
                 c,
                 wgpu::TextureSampleType::Uint,
@@ -651,7 +682,14 @@ impl Slot {
 
 const CLEAR_SLOTS: &[Slot] = &[Slot::Params, Slot::Keys];
 const SPLAT_SLOTS: &[Slot] = &[Slot::Params, Slot::Keys, Slot::MeshFields, Slot::Splats];
-const FINALIZE_SLOTS: &[Slot] = &[Slot::Params, Slot::Keys, Slot::FieldOut];
+const FINALIZE_SLOTS: &[Slot] = &[
+    Slot::Params,
+    Slot::Keys,
+    Slot::MeshFields,
+    Slot::Splats,
+    Slot::FieldOut,
+    Slot::EmissionOut,
+];
 const LIGHT_SLOTS: &[Slot] = &[
     Slot::Params,
     Slot::Field,
@@ -660,6 +698,7 @@ const LIGHT_SLOTS: &[Slot] = &[
     Slot::Vis,
     Slot::Probes,
     Slot::CacheOut,
+    Slot::Emission,
 ];
 const RELOCATE_SLOTS: &[Slot] = &[Slot::Params, Slot::Field, Slot::Sampler, Slot::ProbesRw];
 const TRACE_SLOTS: &[Slot] = &[
@@ -682,7 +721,7 @@ const BLEND_SLOTS: &[Slot] = &[
 
 fn with_tlas(slots: &[Slot]) -> Vec<Slot> {
     let mut v = slots.to_vec();
-    v.push(Slot::Tlas);
+    v.extend([Slot::Tlas, Slot::HitMaterials]);
     v
 }
 
@@ -789,6 +828,14 @@ impl Resources {
             FIELD_FORMAT,
             wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
         );
+        let (emission, emission_view) = make_texture(
+            device,
+            "se_render.lueur_emission",
+            (fx, fy * LUEUR_MAX_CASCADES, fz),
+            wgpu::TextureDimension::D3,
+            CACHE_FORMAT,
+            wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
         let (cache, cache_view) = make_texture(
             device,
             "se_render.lueur_cache",
@@ -831,6 +878,7 @@ impl Resources {
             probes,
             rays,
             field_view,
+            emission_view,
             cache_view,
             irr_a,
             irr_a_view,
@@ -841,6 +889,7 @@ impl Resources {
             vis_b,
             vis_b_view,
             _field: field,
+            _emission: emission,
             _cache: cache,
         }
     }
@@ -973,8 +1022,7 @@ impl LueurRenderer {
         if self.fields.len() <= index {
             self.fields.resize_with(index + 1, || None);
         }
-        self.fields[index] =
-            MeshField::from_model(data).map(|field| FieldSlot { field, offset: 0 });
+        self.fields[index] = MeshField::from_model(data).map(FieldSlot::new);
         self.fields_dirty = true;
     }
 
@@ -982,8 +1030,7 @@ impl LueurRenderer {
     pub fn set_maille_field(&mut self, model: u32, field: Option<MeshField>) {
         match field {
             Some(field) => {
-                self.maille_fields
-                    .insert(model, FieldSlot { field, offset: 0 });
+                self.maille_fields.insert(model, FieldSlot::new(field));
             }
             None => {
                 self.maille_fields.remove(&model);
@@ -1078,7 +1125,8 @@ impl LueurRenderer {
         // Phase 73 : occurrences Maille proches et version de l'ensemble.
         (maille, maille_version): (&[NearInstance], u64),
         timing: (f32, bool, bool),
-        tlas: Option<&wgpu::Tlas>,
+        // TLAS et matériaux de ses objets.
+        rays: Option<(&wgpu::Tlas, &wgpu::Buffer)>,
     ) -> bool {
         // Phase 97 : `spread` répartit les cascades lointaines sur plusieurs images.
         let (dt, continuous, spread) = timing;
@@ -1152,10 +1200,15 @@ impl LueurRenderer {
                 v.to_bits().hash(&mut hasher);
             }
             let t = instance.tint;
+            let emission = instance.material.as_ref().and_then(|m| m.emitted(t));
+            for v in emission.iter().flatten() {
+                v.to_bits().hash(&mut hasher);
+            }
             included.push(Included {
                 transform: &instance.transform,
                 slot,
                 tint: [t[0] * tint[0], t[1] * tint[1], t[2] * tint[2]],
+                emission,
             });
         }
         // Phase 73 : modèles Maille. La version suffit à l'empreinte : la liste proche suit la
@@ -1169,6 +1222,7 @@ impl LueurRenderer {
                     transform: &instance.transform,
                     slot,
                     tint: [1.0; 3],
+                    emission: None,
                 });
             }
         }
@@ -1199,6 +1253,7 @@ impl LueurRenderer {
                 transform,
                 slot,
                 tint,
+                emission,
             } in &included
             {
                 let f = &slot.field;
@@ -1236,7 +1291,7 @@ impl LueurRenderer {
                         continue;
                     }
                     let count = (box_size.x * box_size.y * box_size.z) as u32;
-                    if total.saturating_add(count) > MAX_SPLAT_VOXELS {
+                    if total.saturating_add(count) > MAX_SPLAT_VOXELS || raw.len() >= MAX_SPLATS {
                         continue;
                     }
                     raw.push(SplatRaw {
@@ -1246,6 +1301,8 @@ impl LueurRenderer {
                         scale_tint: [min_scale(transform) * f.voxel, tint[0], tint[1], tint[2]],
                         box_min: [a.x, a.y, a.z, c as i32],
                         box_size: [box_size.x, box_size.y, box_size.z, total as i32],
+                        emission: emission.unwrap_or([0.0; 3]),
+                        emission_block: if emission.is_some() { 0 } else { slot.emission },
                     });
                     total += count;
                     used = true;
@@ -1269,7 +1326,7 @@ impl LueurRenderer {
         }
 
         // Mode de traçage.
-        let hardware = self.wants_hardware(settings) && tlas.is_some();
+        let hardware = self.wants_hardware(settings) && rays.is_some();
         let reason = match (settings.mode, self.hardware.is_some(), hardware) {
             (_, _, true) => "RT matériel : rayons dans la TLAS (triangles exacts)".to_owned(),
             (LueurMode::Software, _, _) => "logiciel forcé (mode « software »)".to_owned(),
@@ -1421,6 +1478,9 @@ impl LueurRenderer {
                         Slot::FieldOut | Slot::Field => {
                             wgpu::BindingResource::TextureView(&res.field_view)
                         }
+                        Slot::EmissionOut | Slot::Emission => {
+                            wgpu::BindingResource::TextureView(&res.emission_view)
+                        }
                         Slot::Sampler => wgpu::BindingResource::Sampler(&self.sampler),
                         Slot::Irr => wgpu::BindingResource::TextureView(&res.irr_a_view),
                         Slot::Vis => wgpu::BindingResource::TextureView(&res.vis_a_view),
@@ -1431,7 +1491,8 @@ impl LueurRenderer {
                         Slot::RaysRw | Slot::RaysRo => res.rays.as_entire_binding(),
                         Slot::IrrOut => wgpu::BindingResource::TextureView(&res.irr_b_view),
                         Slot::VisOut => wgpu::BindingResource::TextureView(&res.vis_b_view),
-                        Slot::Tlas => wgpu::BindingResource::AccelerationStructure(tlas?),
+                        Slot::Tlas => wgpu::BindingResource::AccelerationStructure(rays?.0),
+                        Slot::HitMaterials => rays?.1.as_entire_binding(),
                     };
                     Some(wgpu::BindGroupEntry {
                         binding: s.binding(),
@@ -1724,6 +1785,11 @@ impl LueurRenderer {
         for slot in slots.chain(self.maille_fields.values_mut()) {
             slot.offset = words.len() as u32;
             words.extend_from_slice(&slot.field.data);
+            slot.emission = 0;
+            if !slot.field.emission.is_empty() {
+                slot.emission = words.len() as u32;
+                words.extend_from_slice(&slot.field.emission);
+            }
         }
         if words.is_empty() {
             words.push(0);

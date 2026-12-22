@@ -385,7 +385,7 @@ impl Renderer3d {
                     .collect(),
             };
             let tlas = if lueur_hw && tlas_built {
-                self.rt.as_ref().and_then(|rt| rt.tracer.tlas())
+                self.rt.as_ref().and_then(|rt| rt.tracer.scene())
             } else {
                 None
             };

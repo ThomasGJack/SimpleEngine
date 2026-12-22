@@ -865,7 +865,7 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
         // la normale et la caméra contre les fuites de lumière.
         let li = lueur_received(world_pos, n, v);
         if li.a > 0.0 {
-            ambient_diffuse = (li.rgb * lueur.settings.w / PI + scene.ambient.rgb * 0.05) * m.diffuse_albedo;
+            ambient_diffuse = li.rgb * lueur.settings.w / PI * m.diffuse_albedo;
         }
     } else if lights.ambient.w > 0.5 {
         // GI par sondes (phase 20) : lumière rebondie, plus un peu d'ambiante.

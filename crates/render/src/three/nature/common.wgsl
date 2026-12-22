@@ -8,7 +8,9 @@ const BETA_R: vec3<f32> = vec3<f32>(5.8e-6, 13.5e-6, 33.1e-6);
 const BETA_M: f32 = 21e-6;
 const H_R: f32 = 7994.0;
 const H_M: f32 = 1200.0;
-const SUN_POWER: f32 = 22.0;
+// Soleil au-dessus de l'atmosphère (3,4, comme `Sky::light`) × 2 : le calcul ne suit qu'une
+// diffusion, les suivantes doublent à peu près la lumière. Même valeur dans `atmosphere.rs`.
+const SUN_POWER: f32 = 6.8;
 
 struct Nature {
     view_proj: mat4x4<f32>,

@@ -305,8 +305,6 @@ pub(crate) struct HybridTracer {
     blit: wgpu::RenderPipeline,
     params: wgpu::Buffer,
     denoise_params: wgpu::Buffer,
-    colors: wgpu::Buffer,
-    colors_capacity: usize,
     targets: Option<Targets>,
     prev_view_proj: Option<Mat4>,
     hist_cur: usize,
@@ -317,15 +315,6 @@ pub(crate) struct HybridTracer {
     path_view: Option<TraceRequest>,
     path_max: u32,
     accum_cur: usize,
-}
-
-fn colors_buffer(device: &wgpu::Device, count: usize) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("se_render.rt_colors"),
-        size: (count.max(1) * 16) as u64,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    })
 }
 
 /// Empreinte d'une vue, de ses réglages et de la scène (relance du path tracing).
@@ -504,8 +493,6 @@ impl HybridTracer {
             blit,
             params,
             denoise_params,
-            colors: colors_buffer(device, 64),
-            colors_capacity: 64,
             targets: None,
             prev_view_proj: None,
             hist_cur: 0,
@@ -540,17 +527,6 @@ impl HybridTracer {
         }
     }
 
-    fn upload_colors(&mut self, gpu: &GpuContext, colors: &[[f32; 4]]) {
-        if colors.len() > self.colors_capacity {
-            self.colors_capacity = colors.len().next_power_of_two();
-            self.colors = colors_buffer(&gpu.device, self.colors_capacity);
-        }
-        if !colors.is_empty() {
-            gpu.queue
-                .write_buffer(&self.colors, 0, bytemuck::cast_slice(colors));
-        }
-    }
-
     fn trace_params(
         &self,
         f: &RtFrame,
@@ -580,7 +556,7 @@ impl HybridTracer {
     fn trace_group(
         &self,
         device: &wgpu::Device,
-        tlas: &wgpu::Tlas,
+        (tlas, materials): (&wgpu::Tlas, &wgpu::Buffer),
         g: &GBuffer<'_>,
         t: &Targets,
     ) -> wgpu::BindGroup {
@@ -598,7 +574,7 @@ impl HybridTracer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: self.colors.as_entire_binding(),
+                    resource: materials.as_entire_binding(),
                 },
                 view_entry(3, g.depth),
                 view_entry(4, g.normal),
@@ -720,7 +696,7 @@ impl HybridTracer {
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        (tlas, colors): (&wgpu::Tlas, &[[f32; 4]]),
+        (tlas, materials): (&wgpu::Tlas, &wgpu::Buffer),
         g: &GBuffer<'_>,
         f: &RtFrame,
         req: &HybridRequest,
@@ -736,7 +712,6 @@ impl HybridTracer {
         };
         self.ensure(device, size, req.half_resolution, false);
         self.path_state = None;
-        self.upload_colors(gpu, colors);
         self.frame = self.frame.wrapping_add(1);
         let flags = u32::from(req.reflections)
             | (u32::from(req.ao) << 1)
@@ -756,7 +731,7 @@ impl HybridTracer {
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
         let t = self.targets.as_ref()?;
-        let trace = self.trace_group(device, tlas, g, t);
+        let trace = self.trace_group(device, (tlas, materials), g, t);
         Self::dispatch(encoder, &self.hybrid, &trace, None, size);
 
         let reset = f.reset || self.prev_view_proj.is_none();
