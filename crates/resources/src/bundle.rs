@@ -175,6 +175,8 @@ impl ClientResources {
             }
             std::fs::write(&path, &file.source).map_err(|e| io(&path, &e))?;
         }
+        // Une ressource sans script client n'envoie que son manifeste.
+        std::fs::create_dir_all(&dir).map_err(|e| io(&dir, &e))?;
         let manifest_path = dir.join(format!("{name}.{RESOURCE_EXTENSION}"));
         std::fs::write(&manifest_path, &bundle.manifest).map_err(|e| io(&manifest_path, &e))?;
         self.applied += 1;

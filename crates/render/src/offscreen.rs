@@ -13,6 +13,8 @@ pub struct OffscreenRenderer {
     gpu: GpuContext,
     sprites: SpriteRenderer,
     three: Option<Renderer3d>,
+    /// Interface à dessiner par-dessus la prochaine image 3D ([`Self::set_overlay`]).
+    overlay: Option<(Camera2d, Vec<Sprite>)>,
     timer: Option<GpuTimer>,
     target: wgpu::Texture,
     width: u32,
@@ -58,6 +60,7 @@ impl OffscreenRenderer {
             gpu,
             sprites,
             three: None,
+            overlay: None,
             timer,
             target,
             width,
@@ -301,6 +304,16 @@ impl OffscreenRenderer {
                 frame,
             )?;
         }
+        if let Some((camera, sprites)) = self.overlay.take() {
+            self.sprites.draw_over(
+                &self.gpu,
+                &mut encoder,
+                &view,
+                (self.width, self.height),
+                &camera,
+                &sprites,
+            )?;
+        }
         let image = self.read_back(encoder)?;
         // Phase 91 : la relecture a déjà attendu le GPU ; les temps de cette capture sont
         // prêts, on les range tout de suite dans le profil (sinon deux images de retard).
@@ -308,6 +321,12 @@ impl OffscreenRenderer {
             three.collect_profile(&self.gpu);
         }
         Ok(image)
+    }
+
+    /// Interface (HUD) à dessiner par-dessus la **prochaine** image de [`Self::render_3d`],
+    /// comme [`crate::WindowRenderer::set_overlay`].
+    pub fn set_overlay(&mut self, camera: Camera2d, sprites: Vec<Sprite>) {
+        self.overlay = (!sprites.is_empty()).then_some((camera, sprites));
     }
 
     /// Phase 24 : rend une image 3D en path tracing (GPU à ray tracing matériel seulement).

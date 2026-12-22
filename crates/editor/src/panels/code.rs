@@ -15,7 +15,7 @@ use se_command::Command;
 use se_script::{Completion, SyntaxError, TestReport, check_source, complete, run_tests};
 use se_vcs::{Repo, RepoStatus};
 
-use super::Viewer;
+use super::{Tab, Viewer};
 use crate::state::Severity;
 use crate::theme::{self, color};
 
@@ -74,6 +74,15 @@ fn scripts_root(state: &crate::state::EditorState) -> PathBuf {
             || state.assets_root.join("scripts"),
             |h| h.root().to_path_buf(),
         )
+}
+
+/// Fichier d'un script : relatif au dossier des scripts, ou à celui des assets après `../`
+/// (scripts des ressources).
+fn script_path(state: &crate::state::EditorState, rel: &str) -> PathBuf {
+    match rel.strip_prefix("../") {
+        Some(rel) => state.assets_root.join(rel),
+        None => scripts_root(state).join(rel),
+    }
 }
 
 fn scan(dir: &Path, root: &Path, out: &mut Vec<String>) {
@@ -201,15 +210,35 @@ impl Viewer<'_> {
             let mut files = Vec::new();
             scan(&root, &root, &mut files);
             files.sort();
+            // Scripts des ressources (règles d'un jeu en ligne), après ceux du projet.
+            let assets = self.state.assets_root.clone();
+            let mut resources = Vec::new();
+            scan(&assets.join("resources"), &assets, &mut resources);
+            resources.sort();
+            files.extend(resources.into_iter().map(|f| format!("../{f}")));
             self.ui_state.code.files = files;
             self.ui_state.code.scanned = Some(std::time::Instant::now());
         }
         self.ui_state.code.files.clone()
     }
 
+    /// Montre un script dans l'onglet Code, sauf si le script ouvert n'est pas enregistré.
+    pub(super) fn code_show(&mut self, rel: &str) {
+        self.ui_state.code.scanned = None;
+        if self.ui_state.code.is_dirty() && self.ui_state.code.open.as_deref() != Some(rel) {
+            self.state.say(
+                Severity::Warn,
+                format!("« {rel} » non ouvert : enregistre d'abord le script de l'onglet Code"),
+            );
+        } else if !self.ui_state.code.is_dirty() {
+            self.code_open(rel);
+        }
+        self.ui_state.pending_focus = Some(Tab::Code);
+    }
+
     /// Ouvre un script dans le panneau Code.
     pub(super) fn code_open(&mut self, rel: &str) {
-        let path = scripts_root(self.state).join(rel);
+        let path = script_path(self.state, rel);
         match std::fs::read_to_string(&path) {
             Ok(text) => {
                 let p = &mut self.ui_state.code;
@@ -230,7 +259,7 @@ impl Viewer<'_> {
         let Some(rel) = self.ui_state.code.open.clone() else {
             return;
         };
-        let path = scripts_root(self.state).join(&rel);
+        let path = script_path(self.state, &rel);
         let text = self.ui_state.code.buffer.clone();
         let command = Command::WriteFile {
             path: path.display().to_string(),
@@ -540,8 +569,11 @@ impl Viewer<'_> {
         };
         let mut clicked_line = None;
         let mut output = None;
-        egui::ScrollArea::vertical()
+        // Une ligne longue défile au lieu de passer à la suivante : les numéros restent en face.
+        let width = (ui.available_width() - 50.0).max(100.0);
+        egui::ScrollArea::both()
             .id_salt("code_scroll")
+            .auto_shrink([false, true])
             .max_height((ui.available_height() - bottom).max(80.0))
             .show(ui, |ui| {
                 ui.horizontal_top(|ui| {
@@ -575,16 +607,16 @@ impl Viewer<'_> {
                         }
                     });
                     let font2 = font.clone();
-                    let mut layouter = |ui: &Ui, text: &dyn egui::TextBuffer, wrap: f32| {
+                    let mut layouter = |ui: &Ui, text: &dyn egui::TextBuffer, _wrap: f32| {
                         let mut job = highlight(text.as_str(), &font2, error_line);
-                        job.wrap.max_width = wrap;
+                        job.wrap.max_width = f32::INFINITY;
                         ui.fonts_mut(|f| f.layout_job(job))
                     };
                     let out = egui::TextEdit::multiline(&mut self.ui_state.code.buffer)
                         .id(editor_id)
                         .code_editor()
                         .font(font.clone())
-                        .desired_width(f32::INFINITY)
+                        .desired_width(width)
                         .desired_rows(line_count)
                         .lock_focus(true)
                         .frame(egui::Frame::NONE)
