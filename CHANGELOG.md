@@ -56,6 +56,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Modifié
 - CI : après la fusion d'un lot, les tests ne sont plus refaits sur `main` si son contenu est exactement celui que la CI de la PR vient de réussir.
+- **Site et wiki mis à jour avec le lot 6** : liens vers Voitures réalistes et Suivre son jeu dans la section Documentation du site ; wiki republié.
 - **Ordre des systèmes garanti (phase 112).** Les systèmes du tick tournent dans l'ordre où ils sont installés, commandes comprises. Avant, deux étapes sans lien explicite pouvaient passer dans un autre ordre selon les systèmes présents.
 - Un mur fixe (collider en boîte) étouffe maintenant le son sans `AudioOccluder`, et un lieu sans `ReverbZone` a la réverbération de ses murs.
 - Les PNJ entendent aussi les sons posés sur les bus `radio` et ceux du projet ; musique, interface, voix et ambiance restent pour le joueur seul.
