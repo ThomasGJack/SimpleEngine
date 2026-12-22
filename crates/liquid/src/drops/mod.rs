@@ -113,6 +113,8 @@ pub struct LiquidDrops {
     full: Option<full::Full>,
     /// `true` : `drops` ne porte que des éclaboussures, qui restent des gouttes.
     pub(crate) spray: bool,
+    /// Température à la sortie du bec (K), si elle est donnée.
+    kelvin: Option<f32>,
 }
 
 /// Seau versé d'un coup : assez pour que chaque joueur refasse les mêmes gouttes.
@@ -150,6 +152,8 @@ struct Saved {
     strands: Vec<(u32, u32, f32)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     thrown: Vec<Thrown>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kelvin: Option<f32>,
 }
 
 impl Serialize for LiquidDrops {
@@ -178,6 +182,7 @@ impl Serialize for LiquidDrops {
                 .map(|(i, d)| (i, d.strand, d.age))
                 .collect(),
             thrown: self.thrown.clone(),
+            kelvin: self.kelvin,
         }
         .serialize(serializer)
     }
@@ -236,6 +241,7 @@ impl<'de> Deserialize<'de> for LiquidDrops {
             last,
             full: None,
             spray: false,
+            kelvin: saved.kelvin.filter(|k| *k > 0.0),
         })
     }
 }
@@ -635,6 +641,7 @@ pub(crate) fn seen_jet(world: &mut World, source: &LiquidSource, at: Vec3) -> Op
         radius: source.radius,
         jet: Some(stream.velocity.to_array().map(coarse)),
         liquid: Some(stream.liquid),
+        celsius: source.celsius,
         ..LiquidSource::new(coarse(stream.rate))
     })
 }
@@ -668,6 +675,9 @@ fn emit(world: &mut World, gravity: Vec3, dt: f32) {
         let mut drops = known
             .filter(|d| d.liquid == stream.liquid || !d.is_empty())
             .unwrap_or_else(|| LiquidDrops::new(&stream.liquid));
+        if drops.liquid == stream.liquid {
+            drops.kelvin = source.celsius.map(|c| c + 273.15);
+        }
         if whole && drops.liquid == stream.liquid {
             let given = (f64::from(stream.rate) * f64::from(dt)).min(stream.left);
             if let Some(from) = source.from {
@@ -832,6 +842,11 @@ const TICK: f32 = 0.05;
 #[derive(Resource, Default)]
 struct Ahead(f32);
 
+/// Viscosité (Pa.s) d'un liquide versé à `kelvin`, ou à la température où il est connu.
+fn thickness_of(fluid: &Fluid, kelvin: Option<f32>) -> f32 {
+    fluid.viscosity_at(f64::from(kelvin.unwrap_or(fluid.kelvin as f32))) as f32
+}
+
 fn fall(
     world: &mut World,
     cache: &mut Cache,
@@ -889,7 +904,7 @@ fn fall(
             let density = fluid.density as f32;
             let matter = Matter {
                 density,
-                viscosity: fluid.viscosity.value as f32 / density,
+                viscosity: thickness_of(fluid, blobs[*m].1.kelvin) / density,
                 yield_stress: fluid.yield_stress as f32,
                 tension: fluid.surface_tension.unwrap_or(0.05) as f32,
             };
@@ -933,7 +948,7 @@ fn fall(
             let mean = (energy / blob.drops.len().max(1) as f32).sqrt();
             let thickness = fluids[m]
                 .as_ref()
-                .map_or(0.0, |f| (f.viscosity.value / f.density) as f32);
+                .map_or(0.0, |f| thickness_of(f, blob.kelvin) / f.density as f32);
             // Un miel presque arrêté coule encore : il ne dort que plus tard.
             let still = STILL / (1.0 + thickness / 1e-5).sqrt();
             blob.calm = if mean < still { blob.calm + dt } else { 0.0 };

@@ -143,6 +143,8 @@ pub struct SourceRequest {
     pub from: Option<EntityId>,
     /// Liquide d'un jet.
     pub liquid: Option<String>,
+    /// Température d'un jet (°C).
+    pub celsius: Option<f32>,
 }
 
 /// Vanne, à créer (`id` absent) ou à modifier.
@@ -403,6 +405,12 @@ pub fn source_command(world: &mut World, request: SourceRequest) -> Result<Plan,
     }
     if let Some(liquid) = &request.liquid {
         source.liquid = Some(liquid_id(&library(world)?, liquid)?);
+    }
+    if let Some(celsius) = request.celsius {
+        if !(-273.0..=3000.0).contains(&celsius) {
+            return Err(format!("« celsius » : {celsius} hors de −273 à 3 000 °C"));
+        }
+        source.celsius = Some(celsius);
     }
     let was_jet = source.jet.is_some();
     if let Some(jet) = request.jet {

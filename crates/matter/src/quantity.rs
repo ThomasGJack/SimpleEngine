@@ -92,6 +92,9 @@ properties! {
     Ior = "ior", "1", "indice de réfraction", 1.0, 5.0;
     /// Viscosité dynamique d'un fluide.
     Viscosity = "viscosity", "Pa.s", "viscosité", 1e-7, 1e14;
+    /// Énergie d'activation de la viscosité : plus elle est grande, plus la chaleur le fluidifie
+    /// (loi d'Arrhenius autour de la température de mesure).
+    ViscosityActivation = "viscosity_activation", "kJ/mol", "effet de la chaleur sur la viscosité", 0.1, 1000.0;
     /// Tension de surface d'un liquide.
     SurfaceTension = "surface_tension", "N/m", "tension de surface", 1e-6, 5.0;
     /// Contrainte sous laquelle un fluide pâteux (boue, sauce) ne s'écoule pas.

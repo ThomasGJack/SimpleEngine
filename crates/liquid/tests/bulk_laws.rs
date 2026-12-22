@@ -371,3 +371,25 @@ fn the_skin_holds_the_liquid() {
         assert_eq!(loose, 0);
     }
 }
+
+/// La chaleur fluidifie comme mesuré : miel (Kamboj et al., 2020), huile (Macedo et al., 2013),
+/// eau (IAPWS).
+#[test]
+fn heat_thins_liquids_as_measured() {
+    let library = se_matter::Library::builtin().expect("bibliothèque");
+    for (name, from, to, ratio) in [
+        ("honey", 20.0, 30.0, 13.9 / 4.2),
+        ("honey", 10.0, 20.0, 57.0 / 13.9),
+        ("sunflower_oil", 24.0, 40.0, 66.0 / 38.0),
+        ("water", 20.0, 40.0, 1.0016 / 0.6527),
+    ] {
+        let fluid = library.fluid(name).expect("fluide");
+        let at = |celsius: f64| fluid.viscosity_at(celsius + 273.15);
+        let found = at(from) / at(to);
+        println!("{name}, de {from} à {to} °C : {found:.2} fois plus fluide, mesuré {ratio:.2}");
+        assert!(
+            (found / ratio - 1.0).abs() < 0.15,
+            "{name} : {found} au lieu de {ratio}"
+        );
+    }
+}

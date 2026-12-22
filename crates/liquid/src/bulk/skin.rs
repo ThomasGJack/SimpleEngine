@@ -49,6 +49,11 @@ impl Bulk {
             };
         }
         let soft = smooth(grid, wrap(self));
+        // Les reflets et les images vues au travers grossissent le moindre grain : la pente se lit
+        // sur un champ plus lisse que la place.
+        let even = smooth(grid, soft.clone());
+        let slope =
+            |c: usize| Vec3::from_array(AXES.map(|a| even[grid.up(a, c)] - even[grid.down(a, c)]));
         let ages = if self.liquid.cooling.is_some() {
             self.ages()
         } else {
@@ -80,9 +85,7 @@ impl Bulk {
             }
             let bit = |k: usize| Vec3::new((k & 1) as f32, (k >> 1 & 1) as f32, (k >> 2) as f32);
             let (mut sum, mut count) = (Vec3::ZERO, 0.0);
-            let mut normal = Vec3::ZERO;
             for (k, value) in values.iter().enumerate() {
-                normal += (bit(k) * 2.0 - 1.0) * *value;
                 for axis in [1, 2, 4] {
                     let j = k | axis;
                     if j != k && (*value < 0.0) != (values[j] < 0.0) {
@@ -91,8 +94,14 @@ impl Bulk {
                     }
                 }
             }
+            let local = sum / count;
+            let place = grid.place(i) + 0.5 + local;
+            let mut normal = Vec3::ZERO;
+            for (k, c) in around.iter().enumerate() {
+                let near = bit(k) * local + (1.0 - bit(k)) * (1.0 - local);
+                normal += slope(*c) * near.element_product();
+            }
             let normal = normal.normalize_or(Vec3::Y);
-            let place = grid.place(i) + 0.5 + sum / count;
             let mut velocity = Vec3::ZERO;
             for a in AXES {
                 let (mut total, mut weight) = (0.0, 0.0);
