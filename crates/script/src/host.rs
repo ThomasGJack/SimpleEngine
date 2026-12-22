@@ -247,6 +247,42 @@ pub struct ScriptHost {
     native: bool,
 }
 
+/// « attempt to call a nil value » ne dit pas quel nom : il est cherché sur la ligne en cause.
+fn name_the_culprit(world: &World, source: &str, message: String) -> String {
+    if !message.contains("attempt to call a nil") && !message.contains("attempt to index nil") {
+        return message;
+    }
+    let line = message
+        .split_once(".luau:")
+        .and_then(|(_, rest)| rest.split_once(':'))
+        .and_then(|(line, _)| line.trim().parse::<u32>().ok());
+    crate::names::KnownNames::of(world)
+        .unknown_in(source)
+        .into_iter()
+        .find(|u| Some(u.line) == line)
+        .map_or(message.clone(), |u| format!("{message} ({})", u.message))
+}
+
+/// Une ligne écrite hors de toute fonction s'exécute au chargement, sans le reste de l'API.
+fn loading_error(e: &mlua::Error) -> ScriptError {
+    const GONE: &str = "a destructed callback or destructed userdata method was called";
+    let message = crate::log::clean_lua_error(e);
+    if message.contains(GONE) {
+        ScriptError::Lua(message.replace(
+            GONE,
+            "cette ligne s'exécute au chargement du script, avant le jeu : la mettre dans \
+             « function on_start(self) … end »",
+        ))
+    } else if message.contains("attempt to index nil with") {
+        ScriptError::Lua(format!(
+            "{message}. Si c'est un module du moteur, cette ligne s'exécute trop tôt : la mettre \
+             dans « function on_start(self) … end »"
+        ))
+    } else {
+        ScriptError::Lua(message)
+    }
+}
+
 fn readonly_hint(message: String) -> String {
     if message.contains("readonly") {
         format!(
@@ -299,6 +335,7 @@ impl ScriptHost {
         ))?;
         lua.globals().raw_remove("coroutine")?;
         lua.globals().raw_remove("debug")?;
+        crate::print::install(&lua)?;
         lua.sandbox(true)?;
         // Un script (ou un mod) qui alloue sans fin reçoit une erreur « not enough memory »
         // au lieu d'épuiser la RAM du serveur.
@@ -793,7 +830,8 @@ impl ScriptHost {
             .and_then(|f| f.call::<mlua::Value>(()).map(|out| (f, out)));
         self.apply_native(self.native);
         self.disarm();
-        let (main, returned) = result?;
+        crate::print::collect(&self.lua, &mut self.logs);
+        let (main, returned) = result.map_err(|e| loading_error(&e))?;
         let on_tick: Option<Function> = env.raw_get("on_tick")?;
         let on_start: Option<Function> = env.raw_get("on_start")?;
         let mut handlers = BTreeMap::new();
@@ -1550,6 +1588,7 @@ impl ScriptHost {
                 errors.push(("<moteur>".to_owned(), clean_lua_error(&e)));
             }
         }
+        crate::print::collect(&self.lua, &mut logs);
         self.failed_starts.extend(failed_starts);
         for (path, message) in errors {
             let message = readonly_hint(message);
@@ -1559,7 +1598,8 @@ impl ScriptHost {
                 .as_ref()
                 .is_some_and(|l| l.last_error.as_deref() == Some(message.as_str()));
             if !repeated {
-                logs.push_lua_error(&path, &message);
+                let source = entry.as_ref().map_or("", |l| l.source.as_str());
+                logs.push_lua_error(&path, &name_the_culprit(world, source, message.clone()));
             }
             if let Some(l) = entry {
                 l.last_error = Some(message);

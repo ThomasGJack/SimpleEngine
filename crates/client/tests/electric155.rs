@@ -387,3 +387,60 @@ fn the_picture_follows_the_current() {
         "{strike}"
     );
 }
+
+/// « Fais passer un orage sur l'arbre » : la foudre de l'orage le frappe et l'allume.
+#[test]
+fn a_storm_asked_by_mcp_sets_a_tree_on_fire() {
+    let mut s = Session::new("storm");
+    s.create(json!({ "Environment": { "time_of_day": 21.0, "weather": "cloudy" } }));
+    s.object("concrete", [0.0, -0.5, 0.0], [2000.0, 1.0, 2000.0]);
+    let oak = s.object("oak", [0.0, 15.0, 0.0], [0.8, 30.0, 0.8]);
+    s.json(
+        "add_weather",
+        json!({
+            "kind": "storm", "x": 0, "z": 0, "to_x": 1, "to_z": 0, "speed": 0, "radius": 200,
+            "rain": 0, "lightning": 120, "minutes": 0, "grown": true
+        }),
+    );
+    let struck = |s: &mut Session| s.json("electric_state", json!({}))["last_strike"].clone();
+    // Pas à pas jusqu'au coup qui frappe l'arbre.
+    let mut strike = json!(null);
+    for _ in 0..1200 {
+        s.step(0.05);
+        strike = struck(&mut s);
+        if strike["target"] == json!(oak) {
+            break;
+        }
+    }
+    println!("{strike}");
+    assert_eq!(strike["target"], json!(oak), "l'arbre n'est jamais frappé");
+    assert_eq!(strike["ignited"], json!([oak]));
+    if s.gpu() {
+        let size = [960, 540];
+        let near = s.shot("orage_arbre", json!([40, 3, 70]), json!([0, 30, 0]), size);
+        let far = s.shot(
+            "orage_loin",
+            json!([1500, 40, 2000]),
+            json!([0, 450, 0]),
+            size,
+        );
+        s.step(1.0);
+        let after = s.shot(
+            "orage_apres",
+            json!([1500, 40, 2000]),
+            json!([0, 450, 0]),
+            size,
+        );
+        println!(
+            "près {:.1}, à 2,5 km {:.2}, une seconde après {:.2}",
+            mean(&near),
+            mean(&far),
+            mean(&after)
+        );
+        assert!(mean(&far) > mean(&after));
+    }
+    // Le résultat reste lisible une fois l'éclair effacé.
+    s.json("remove_weather", json!({}));
+    s.step(2.0);
+    assert!(struck(&mut s)["at"].is_array());
+}
