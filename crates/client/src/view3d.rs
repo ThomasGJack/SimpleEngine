@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::{DVec3, Vec3};
@@ -2149,6 +2150,28 @@ fn seen_matrix(mut transform: glam::Mat4, origin: DVec3) -> glam::Mat4 {
     transform
 }
 
+/// Niveau de qualité effectif : `auto` suit la carte graphique détectée.
+fn quality_of(settings: Option<&RenderSettings>, detected: Quality) -> Quality {
+    match settings.and_then(|s| s.quality).unwrap_or_default() {
+        RenderQuality::Auto => detected,
+        RenderQuality::Low => Quality::Low,
+        RenderQuality::Medium => Quality::Medium,
+        RenderQuality::High => Quality::High,
+        RenderQuality::Ultra => Quality::Ultra,
+    }
+}
+
+/// Finesse des liquides versés à ce niveau : au plus bas, ils restent des gouttes.
+fn liquid_detail(quality: Quality) -> se_liquid::LiquidDetail {
+    let cells = match quality {
+        Quality::Low => return se_liquid::LiquidDetail::Drops,
+        Quality::Medium => 6_000,
+        Quality::High => 16_000,
+        Quality::Ultra => 40_000,
+    };
+    se_liquid::LiquidDetail::Full { cells }
+}
+
 /// Réglages effectifs : préréglage (`auto` → `detected`) puis surcharges du composant.
 ///
 /// # Errors
@@ -2158,14 +2181,7 @@ pub fn resolve_post(
     settings: Option<&RenderSettings>,
     detected: Quality,
 ) -> Result<PostSettings, String> {
-    let quality = match settings.and_then(|s| s.quality).unwrap_or_default() {
-        RenderQuality::Auto => detected,
-        RenderQuality::Low => Quality::Low,
-        RenderQuality::Medium => Quality::Medium,
-        RenderQuality::High => Quality::High,
-        RenderQuality::Ultra => Quality::Ultra,
-    };
-    let preset = PostSettings::preset(quality);
+    let preset = PostSettings::preset(quality_of(settings, detected));
     let Some(settings) = settings else {
         return Ok(preset);
     };
@@ -2233,6 +2249,10 @@ pub(crate) fn prepare_post(
             ..settings.cloned().unwrap_or_default()
         });
     let settings = chosen.as_ref().or(settings);
+    let detail = liquid_detail(quality_of(settings, detected));
+    if let Some(mut own) = world.get_resource_mut::<se_liquid::LiquidDetail>() {
+        own.set_if_neq(detail);
+    }
     let mut post = resolve_post(settings, detected).unwrap_or_else(|e| {
         error = Some(e);
         PostSettings::preset(detected)

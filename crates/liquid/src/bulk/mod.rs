@@ -1,0 +1,329 @@
+//! Écoulement complet d'un liquide, calculé en temps réel : pression, viscosité, tension de
+//! surface, seuil d'écoulement et refroidissement, sur une grille fine portée par des particules.
+//!
+//! Les particules gardent le volume et la vitesse (APIC, Jiang et al., 2015). À chaque pas, leur
+//! mouvement passe sur une grille décalée où sont résolus ensemble la viscosité, avec une surface
+//! vraiment libre (forme variationnelle, Batty et Bridson, 2008), puis la pression. Toutes les
+//! grandeurs sont celles du liquide, en unités réelles : rien n'est réglé pour l'image.
+
+mod grid;
+mod matter;
+mod pressure;
+mod skin;
+mod viscous;
+
+use glam::{IVec3, Vec3};
+
+pub use matter::{Cooling, Liquid, Thickness};
+pub use skin::{Skin, SkinPoint};
+
+use grid::Grid;
+
+/// Particules par cellule.
+const PER_CELL: f32 = 8.0;
+/// Cellules parcourues au plus en un pas.
+const CFL: f32 = 4.0;
+/// Plus long pas de calcul (s).
+const LONGEST: f32 = 1.0 / 60.0;
+/// Température de l'air (K).
+const ROOM: f32 = 293.15;
+
+/// Un point du liquide : un volume fixe, sa vitesse et son mouvement autour de lui.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Parcel {
+    pub at: Vec3,
+    pub velocity: Vec3,
+    /// Variation de chaque composante de la vitesse autour de lui (1/s).
+    pub spin: [Vec3; 3],
+    /// Température (K).
+    pub kelvin: f32,
+    /// Temps passé à la surface (s).
+    pub bared: f32,
+}
+
+/// Bec : un tube d'où le liquide sort à vitesse égale.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Nozzle {
+    pub at: Vec3,
+    /// Vitesse de sortie (m/s).
+    pub velocity: Vec3,
+    /// Rayon intérieur (m).
+    pub radius: f32,
+    pub open: bool,
+}
+
+/// Paroi au point demandé : distance (négative dans le solide) et vitesse.
+pub type Walls<'a> = dyn Fn(Vec3) -> (f32, Vec3) + Sync + 'a;
+
+/// Ce qu'a coûté le dernier pas.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Effort {
+    pub cells: usize,
+    pub pressure_rounds: usize,
+    pub viscous_rounds: usize,
+    /// Durées (s) : grille, viscosité, pression, particules.
+    pub seconds: [f32; 4],
+}
+
+/// Volume de liquide calculé en entier.
+#[derive(Debug, Clone)]
+pub struct Bulk {
+    pub liquid: Liquid,
+    pub parcels: Vec<Parcel>,
+    pub nozzles: Vec<Nozzle>,
+    pub gravity: Vec3,
+    /// Côté d'une cellule (m).
+    cell: f32,
+    grid: Grid,
+    /// Volume dû par chaque bec, en particules.
+    owed: Vec<f32>,
+    /// Volume ajouté plus petit qu'une particule, en particules.
+    rest: f32,
+    /// Particules sorties depuis le début : elle fixe leur place dans le bec.
+    released: u32,
+    effort: Effort,
+    /// Durée du dernier pas (s).
+    last: f32,
+}
+
+/// Suite bien répartie entre 0 et 1.
+fn spread(n: u32, ratio: f64) -> f32 {
+    (f64::from(n) * ratio).fract() as f32
+}
+
+impl Bulk {
+    /// Aucun liquide, sur des cellules de `cell` mètres.
+    #[must_use]
+    pub fn new(liquid: Liquid, cell: f32) -> Self {
+        Self {
+            liquid,
+            parcels: Vec::new(),
+            nozzles: Vec::new(),
+            gravity: Vec3::new(0.0, -9.81, 0.0),
+            cell,
+            grid: Grid::new(cell),
+            owed: Vec::new(),
+            rest: 0.0,
+            released: 0,
+            effort: Effort::default(),
+            last: 0.0,
+        }
+    }
+
+    #[must_use]
+    pub fn cell(&self) -> f32 {
+        self.cell
+    }
+
+    #[must_use]
+    pub fn effort(&self) -> Effort {
+        self.effort
+    }
+
+    /// Volume d'une particule (m³).
+    #[must_use]
+    pub fn parcel_volume(&self) -> f32 {
+        self.cell.powi(3) / PER_CELL
+    }
+
+    /// Volume total (m³).
+    #[must_use]
+    pub fn volume(&self) -> f32 {
+        self.parcels.len() as f32 * self.parcel_volume()
+    }
+
+    /// Le décor a changé : les parois seront relevées de nouveau.
+    pub fn walls_changed(&mut self) {
+        self.grid.forget_walls();
+    }
+
+    /// Remplit de liquide au repos les points de la boîte `low`..`high` que `inside` accepte.
+    pub fn fill(&mut self, low: Vec3, high: Vec3, inside: impl Fn(Vec3) -> bool) {
+        let step = self.cell / PER_CELL.cbrt();
+        let count = ((high - low) / step).round().as_ivec3().max(IVec3::ZERO);
+        for z in 0..count.z {
+            for y in 0..count.y {
+                for x in 0..count.x {
+                    self.released = self.released.wrapping_add(1);
+                    let n = self.released;
+                    // Une grille parfaite s'effondrerait couche par couche.
+                    let stray = Vec3::new(
+                        spread(n, 0.754_877_666),
+                        spread(n, 0.569_840_29),
+                        spread(n, 0.438_579_02),
+                    ) - 0.5;
+                    let at = low + (IVec3::new(x, y, z).as_vec3() + 0.5 + stray * 0.4) * step;
+                    if inside(at) {
+                        self.parcels.push(Parcel {
+                            at,
+                            kelvin: self.liquid.kelvin,
+                            ..Parcel::default()
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    /// Ajoute une goutte de `volume` m³ centrée en `at`.
+    pub fn add(&mut self, at: Vec3, volume: f32, velocity: Vec3) {
+        let side = volume.max(0.0).cbrt();
+        self.rest += volume / self.parcel_volume();
+        let count = self.rest.floor().max(0.0);
+        self.rest -= count;
+        for _ in 0..count as u32 {
+            self.released = self.released.wrapping_add(1);
+            let n = self.released;
+            let place = Vec3::new(
+                spread(n, 0.819_172_513_4),
+                spread(n, 0.671_043_606_7),
+                spread(n, 0.549_700_477_9),
+            ) - 0.5;
+            self.parcels.push(Parcel {
+                at: at + place * side,
+                velocity,
+                kelvin: self.liquid.kelvin,
+                ..Parcel::default()
+            });
+        }
+    }
+
+    /// Double le volume des cellules : une particule sur deux porte celui de deux.
+    pub fn coarsen(&mut self) {
+        let mut odd = false;
+        self.parcels.retain(|_| {
+            odd = !odd;
+            odd
+        });
+        self.cell *= 2.0_f32.cbrt();
+        self.grid = Grid::new(self.cell);
+        for owed in &mut self.owed {
+            *owed /= 2.0;
+        }
+    }
+
+    /// Avance de `dt` secondes, en autant de pas qu'il en faut. Rend leur nombre.
+    pub fn advance(&mut self, dt: f32, walls: &Walls) -> u32 {
+        let mut left = dt;
+        let mut steps = 0;
+        while left > 1e-6 && steps < 400 {
+            let h = self.longest_step().min(left);
+            // Pas un reste minuscule.
+            let h = if left - h < 0.3 * h && left > h {
+                left / 2.0
+            } else {
+                h
+            };
+            self.step(h, walls);
+            left -= h;
+            steps += 1;
+        }
+        steps
+    }
+
+    fn longest_step(&self) -> f32 {
+        let pace = self
+            .parcels
+            .iter()
+            .map(|p| p.velocity.length_squared())
+            .fold(0.0, f32::max)
+            .sqrt()
+            .max(
+                self.nozzles
+                    .iter()
+                    .filter(|n| n.open)
+                    .map(|n| n.velocity.length())
+                    .fold(0.0, f32::max),
+            );
+        // La courbure est lissée sur trois cellules : la plus courte ride en compte six, et bat
+        // d'autant moins vite.
+        let capillary =
+            (0.6 * self.liquid.density * self.cell.powi(3) / self.liquid.tension.max(1e-6)).sqrt();
+        // Une ride amortie par la viscosité ne limite plus le pas.
+        let damped = self.liquid.thickness.at(self.liquid.kelvin) * self.cell
+            / self.liquid.tension.max(1e-6);
+        LONGEST
+            .min(CFL * self.cell / pace.max(1e-6))
+            .min(capillary.max(damped))
+    }
+
+    /// Un pas de calcul.
+    fn step(&mut self, dt: f32, walls: &Walls) {
+        self.pour(dt);
+        if self.parcels.is_empty() {
+            return;
+        }
+        let mut clock = std::time::Instant::now();
+        let mut lap = || {
+            let past = clock.elapsed().as_secs_f32();
+            clock = std::time::Instant::now();
+            past
+        };
+        let whole = |p: Vec3| {
+            let (mut far, mut velocity) = walls(p);
+            for n in self.nozzles.iter().filter(|n| n.open) {
+                let way = n.velocity.normalize_or(Vec3::NEG_Y);
+                let from = p - n.at;
+                let along = from.dot(way);
+                let aside = (from - way * along).length() - n.radius;
+                // Le liquide encore dans le tube avance d'un bloc.
+                let inside = Vec3::new(along, aside, -along - 6.0 * self.cell);
+                let d = inside.max_element().min(0.0) + inside.max(Vec3::ZERO).length();
+                if d < far {
+                    (far, velocity) = (d, n.velocity);
+                }
+            }
+            (far, velocity)
+        };
+        self.grid.fit(&mut self.parcels, &self.nozzles, &whole);
+        self.grid.gather(&self.parcels, &self.liquid);
+        self.grid.stiffen(&self.liquid);
+        self.grid.push(self.gravity * dt);
+        self.grid.pull_surface(&self.liquid);
+        let grid = lap();
+        let viscous_rounds = self.grid.thicken(&self.liquid, dt);
+        let viscous = lap();
+        let pressure_rounds = self.grid.press(&self.liquid, dt);
+        self.grid.spread();
+        let pressure = lap();
+        self.grid
+            .carry(&mut self.parcels, &self.liquid, (self.gravity, dt));
+        self.last = dt;
+        self.effort = Effort {
+            cells: self.grid.liquid_cells(),
+            pressure_rounds,
+            viscous_rounds,
+            seconds: [grid, viscous, pressure, lap()],
+        };
+    }
+
+    /// Fait sortir le liquide des becs.
+    fn pour(&mut self, dt: f32) {
+        self.owed.resize(self.nozzles.len(), 0.0);
+        for (nozzle, owed) in self.nozzles.iter().zip(&mut self.owed) {
+            if !nozzle.open {
+                continue;
+            }
+            let area = std::f32::consts::PI * nozzle.radius * nozzle.radius;
+            let speed = nozzle.velocity.length();
+            *owed += area * speed * dt * PER_CELL / self.cell.powi(3);
+            let count = owed.floor();
+            *owed -= count;
+            let way = nozzle.velocity.normalize_or(Vec3::NEG_Y);
+            let (right, up) = way.any_orthonormal_pair();
+            for i in 0..count as u32 {
+                self.released = self.released.wrapping_add(1);
+                let n = self.released;
+                let (sin, cos) = (spread(n, 0.618_033_988_7) * std::f32::consts::TAU).sin_cos();
+                let far = nozzle.radius * spread(n, 0.754_877_666).sqrt();
+                let along = (i as f32 + 0.5) / count * speed * dt;
+                self.parcels.push(Parcel {
+                    at: nozzle.at + (right * cos + up * sin) * far + way * along,
+                    velocity: nozzle.velocity,
+                    kelvin: self.liquid.kelvin,
+                    ..Parcel::default()
+                });
+            }
+        }
+    }
+}

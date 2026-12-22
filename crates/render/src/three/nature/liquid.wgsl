@@ -852,8 +852,15 @@ fn ior_of(index: u32) -> f32 {
 }
 
 fn ripple(x: i32, z: i32) -> f32 {
-    let i = clamp(x, 0, 15) + 16 * clamp(z, 0, 15);
-    return liquid.ripples[i / 4][i % 4];
+    let i = u32(clamp(x, 0, 15) + 16 * clamp(z, 0, 15));
+    // Sans indexer un vecteur par une variable : certains pilotes s'y bloquent.
+    let four = liquid.ripples[i >> 2u];
+    let two = select(four.xy, four.zw, (i & 2u) != 0u);
+    return select(two.x, two.y, (i & 1u) != 0u);
+}
+
+fn ripple_row(x: i32, z: i32) -> vec4<f32> {
+    return vec4<f32>(ripple(x - 1, z), ripple(x, z), ripple(x + 1, z), ripple(x + 2, z));
 }
 
 // Surface de la cuve en `p` : hauteur autour du niveau, puis pentes selon X et Z. Courbe de
@@ -873,14 +880,15 @@ fn ripple_at(p: vec3<f32>) -> vec3<f32> {
         3.0 * u.y * u.y * u.y - 6.0 * u.y * u.y + 4.0, t.y * t.y * t.y) / 6.0;
     let dx = vec4<f32>(-u.x * u.x, 3.0 * t.x * t.x - 4.0 * t.x, -3.0 * u.x * u.x + 4.0 * u.x, t.x * t.x) / 2.0;
     let dz = vec4<f32>(-u.y * u.y, 3.0 * t.y * t.y - 4.0 * t.y, -3.0 * u.y * u.y + 4.0 * u.y, t.y * t.y) / 2.0;
-    var out = vec3<f32>(0.0);
-    for (var j = 0; j < 4; j++) {
-        let z = i32(cell.y) + j - 1;
-        let x = i32(cell.x);
-        let row = vec4<f32>(ripple(x - 1, z), ripple(x, z), ripple(x + 1, z), ripple(x + 2, z));
-        out += vec3<f32>(dot(row, wx) * wz[j], dot(row, dx) * wz[j] * scale.x, dot(row, wx) * dz[j] * scale.y);
-    }
-    return out;
+    let x = i32(cell.x);
+    let z = i32(cell.y);
+    let a = ripple_row(x, z - 1);
+    let b = ripple_row(x, z);
+    let c = ripple_row(x, z + 1);
+    let d = ripple_row(x, z + 2);
+    let along = vec4<f32>(dot(a, wx), dot(b, wx), dot(c, wx), dot(d, wx));
+    let across = vec4<f32>(dot(a, dx), dot(b, dx), dot(c, dx), dot(d, dx));
+    return vec3<f32>(dot(along, wz), dot(across, wz) * scale.x, dot(along, dz) * scale.y);
 }
 
 // Distance où le rayon traverse la surface ondulée (niveau `level`), au plus `reach`.
@@ -900,32 +908,30 @@ fn meet_surface(p: vec3<f32>, dir: vec3<f32>, level: f32, reach: f32) -> f32 {
     if lo >= hi {
         return 1e30;
     }
-    let steps = 20;
     // Juste après une traversée, le côté est celui où va le rayon.
     let skip = lo + (hi - lo) * 1e-3 + 1e-5;
-    var last = skip;
     let start = p + dir * skip;
     let under = start.y - level - ripple_at(start).x < 0.0;
-    for (var i = 1; i <= steps; i++) {
-        let to = mix(skip, hi, f32(i) / f32(steps));
-        let at = p + dir * to;
-        if (at.y - level - ripple_at(at).x < 0.0) != under {
-            var a = last;
-            var b = to;
-            for (var k = 0; k < 7; k++) {
-                let middle = 0.5 * (a + b);
-                let q = p + dir * middle;
-                if (q.y - level - ripple_at(q).x < 0.0) == under {
-                    a = middle;
-                } else {
-                    b = middle;
-                }
-            }
-            return b;
+    // Vingt pas pour trouver où le rayon change de côté, puis sept moitiés pour s'en approcher :
+    // une seule boucle, de longueur fixe.
+    var near = skip;
+    var far = hi;
+    let step = (hi - skip) / 20.0;
+    var found = false;
+    for (var i = 0; i < 27; i++) {
+        if !found && i >= 20 {
+            break;
         }
-        last = to;
+        let to = select(min(near + step, hi), 0.5 * (near + far), found);
+        let at = p + dir * to;
+        if (at.y - level - ripple_at(at).x < 0.0) == under {
+            near = to;
+        } else {
+            far = to;
+            found = true;
+        }
     }
-    return 1e30;
+    return select(1e30, far, found);
 }
 
 struct TankPixel {
