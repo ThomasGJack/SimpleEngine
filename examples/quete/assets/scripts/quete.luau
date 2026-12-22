@@ -13,15 +13,6 @@ local OBJECTIVES = {
     [3] = "Quête terminée !",
 }
 
-local function find(name: string): number?
-    for _, id in world.query("Name") do
-        if entity.get(id, "Name") == name then
-            return id
-        end
-    end
-    return nil
-end
-
 local function distance(a: number, b: number): number
     local pa = entity.get(a, "Transform").translation
     local pb = entity.get(b, "Transform").translation
@@ -29,7 +20,7 @@ local function distance(a: number, b: number): number
 end
 
 local function say(text: string)
-    local box = find("dialogue")
+    local box = world.find("dialogue")
     if box then
         local l = entity.get(box, "UiLabel")
         l.text = text
@@ -43,21 +34,21 @@ function on_tick(self: number, dt: number)
         return
     end
     local d = entity.get(self, "Data")
-    local player = find("joueur")
+    local player = world.find("joueur")
     if player == nil then
         log.error("quête : entité « joueur » introuvable")
         return
     end
     local before = d.stage
     if d.stage == 0 then
-        local key = find("cle")
+        local key = world.find("cle")
         if key and distance(player, key) <= KEY_REACH then
             entity.delete(key)
             d.stage = 1
             say("Tu as la clé.")
         end
     elseif d.stage == 1 then
-        local door = find("porte")
+        local door = world.find("porte")
         if door and distance(player, door) <= REACH then
             local s = entity.get(door, "Sprite")
             s.color = { 0.1, 0.35, 0.12, 0.35 }
@@ -66,7 +57,7 @@ function on_tick(self: number, dt: number)
             say("La porte s'ouvre.")
         end
     elseif d.stage == 2 then
-        local guard = find("gardien")
+        local guard = world.find("gardien")
         if guard and distance(player, guard) <= REACH then
             d.stage = 3
             say("Gardien : « Merci, voyageur. Le village est sauvé ! »")

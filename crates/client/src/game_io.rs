@@ -690,7 +690,9 @@ impl GameIo {
     /// Après les ticks : joue les demandes audio des scripts, puis l'audio spatial
     /// (sources, murs, pièces) et la musique dynamique de la scène.
     pub fn after_ticks(&mut self, world: &mut World) {
-        crate::hud::listen(world, self.last_radar.elapsed().as_secs_f32().min(0.25));
+        let elapsed = self.last_radar.elapsed().as_secs_f32().min(0.25);
+        crate::hud::listen(world, elapsed);
+        se_vehicle::update_vehicle_sounds(world, elapsed, None);
         self.last_radar = Instant::now();
         let requests = world
             .get_resource_mut::<ScriptAudio>()
@@ -957,6 +959,7 @@ pub(crate) fn has_spatial_audio(world: &mut World) -> bool {
             .query_filtered::<(), bevy_ecs::query::Or<(
                 bevy_ecs::query::With<AudioEmitter>,
                 bevy_ecs::query::With<MusicTrigger>,
+                bevy_ecs::query::With<se_audio::EngineDrive>,
             )>>()
             .iter(world)
             .next()

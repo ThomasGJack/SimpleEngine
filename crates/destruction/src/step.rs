@@ -62,6 +62,10 @@ const CREEP: (f32, f32) = (20.0, 8.0);
 const SUPPORT: (f32, f32) = (0.01, 0.999);
 /// Un morceau tombé si bas a quitté la scène.
 const ABYSS: f32 = -2000.0;
+/// Un morceau plus loin que cela de son objet (m) disparaît : le réseau ne décrit pas plus loin.
+const FAR: f32 = 127.0;
+/// Vitesse (m/s) sous laquelle l'air ne freine plus un morceau.
+const BREEZE: f32 = 1.0;
 /// Cassures gardées pour les outils.
 const HISTORY: usize = 32;
 
@@ -572,6 +576,9 @@ pub fn before_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>)
         // plus chargé de tous.
         enforce_budget(world, physics, ruins, limits.max_debris as usize);
         push_shards(world, physics, ruins, dt, gravity);
+        if gravity != Vec3::ZERO {
+            slow_in_air(world, physics, ruins, dt);
+        }
         for live in ruins.live.values_mut() {
             for (pace, handle) in live.pace.iter_mut().zip(&live.bodies) {
                 let body = handle.and_then(|h| physics.rapier().bodies.get(h));
@@ -1811,6 +1818,27 @@ pub(crate) fn loosen(
     free
 }
 
+/// Freine les morceaux en vol : `v / (1 + k v dt)` est la solution exacte de `dv/dt = −k v²`.
+fn slow_in_air(world: &World, physics: &mut Physics3d, ruins: &Ruins, dt: f32) {
+    let bodies = &mut physics.rapier_mut().bodies;
+    for (entity, live) in &ruins.live {
+        let Some(density) = world.get::<Rubble>(*entity).map(|r| r.density) else {
+            continue;
+        };
+        for (shard, handle) in live.pattern.shards.iter().zip(&live.bodies) {
+            let Some(body) = handle.and_then(|h| bodies.get_mut(h)) else {
+                continue;
+            };
+            let speed = single(body.linvel().length());
+            if speed < BREEZE || body.is_sleeping() || !body.is_dynamic() {
+                continue;
+            }
+            let kept = 1.0 / (1.0 + shard.drag(density) * speed * dt);
+            body.set_linvel(body.linvel() * f64::from(kept), false);
+        }
+    }
+}
+
 /// Poussée des liquides sur les morceaux détachés.
 fn push_shards(world: &World, physics: &mut Physics3d, ruins: &Ruins, dt: f32, gravity: Vec3) {
     let Some(basins) = world.get_resource::<Basins>().filter(|b| !b.is_empty()) else {
@@ -2327,8 +2355,13 @@ fn enforce_budget(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins,
         ) else {
             continue;
         };
+        let center = world.get::<Transform3d>(*entity).map(|t| {
+            let at = t.position();
+            (at - local_origin(at)).as_vec3()
+        });
         all.extend(shards.loose.iter().map(|s| {
-            let lost = s.position.y.is_nan() || s.position.y < ABYSS;
+            let away = (s.position - center.unwrap_or_default()).abs();
+            let lost = !away.is_finite() || away.max_element() > FAR || s.position.y < ABYSS;
             (!lost, !s.resting, rubble.broken_at, s.shard, *entity)
         }));
     }

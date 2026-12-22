@@ -62,6 +62,8 @@ pub struct Trailer {
     pub high: Vec3,
     /// Sellette de semi-remorque : l'attelage tient aussi le roulis.
     pub saddle: bool,
+    /// Milieu de la surface où l'air appuie, dans le repère du plan.
+    pub press: Vec3,
     /// Frottement de l'attelage en lacet (N·m par rad/s) : stabilisateur.
     pub damping: f32,
 }
@@ -79,6 +81,32 @@ impl Trailer {
     pub fn drawbar(&self) -> f32 {
         let n = self.wheels.len().max(1) as f32;
         self.wheels.iter().map(|(at, _)| at.z).sum::<f32>() / n - self.coupling.z
+    }
+
+    /// Vent de travers (m/s) qui couche la remorque droite et arrêtée. Elle bascule autour de
+    /// la droite qui va de l'attelage à ses roues sous le vent ; une boule ne la retient pas,
+    /// une sellette reporte l'effort au sol du tracteur.
+    #[must_use]
+    pub fn overturn_wind(&self) -> f32 {
+        let n = self.wheels.len().max(1) as f32;
+        let mut foot = Vec3::new(0.0, f32::MAX, self.coupling.z + self.drawbar());
+        for (at, w) in &self.wheels {
+            foot.x += at.x.abs() / n;
+            foot.y = foot.y.min(at.y - w.radius);
+        }
+        let front = if self.saddle {
+            foot.with_z(self.coupling.z)
+        } else {
+            self.coupling
+        };
+        let axis = (foot - front).normalize_or(Vec3::Z);
+        // Moment d'un newton de poids, puis d'un newton de vent, autour de cette droite.
+        let holds = (self.cg - foot).cross(Vec3::NEG_Y).dot(axis);
+        let lays = (self.press - foot).cross(Vec3::X).dot(axis);
+        let side = 0.5 * AIR_DENSITY * self.drag.x.max(1e-3);
+        (self.mass * GRAVITY * holds / (side * -lays).max(1e-3))
+            .max(0.0)
+            .sqrt()
     }
 
     /// Répartit le poids : l'attelage porte ce que les essieux ne portent pas.
@@ -154,6 +182,8 @@ struct Body {
     q: Quat,
     velocity: Vec3,
     omega: Vec3,
+    /// Vent du lieu.
+    wind: Vec3,
     inverse_mass: f32,
     inverse_inertia: Mat3,
 }
@@ -326,6 +356,7 @@ impl<'a> Convoy<'a> {
                 q,
                 velocity: v,
                 omega: w,
+                wind: ground.wind(at + q * t.press),
                 inverse_mass: 1.0 / t.mass,
                 inverse_inertia: Mat3::IDENTITY,
             };
@@ -341,8 +372,12 @@ impl<'a> Convoy<'a> {
         let (t, b, normal) = (&self.trailers[i], &self.bodies[i], self.normals[i]);
         let mut force = Vec3::NEG_Y * (t.mass * GRAVITY);
         let mut moment = Vec3::ZERO;
-        let local = b.q.inverse() * b.velocity;
-        force -= b.q * (local * local.abs() * t.drag) * (0.5 * AIR_DENSITY);
+        // L'air appuie au milieu de la caisse, plus haut que son poids : le vent la penche.
+        let press = b.q * (t.press - t.cg);
+        let air = b.q.inverse() * (b.velocity + b.omega.cross(press) - b.wind);
+        let drag = b.q * (air * t.drag) * (-0.5 * AIR_DENSITY * air.length());
+        force += drag;
+        moment += press.cross(drag);
         let up = b.q * Vec3::Y;
         let upright = up.dot(normal);
         for ((at, w), spot) in t.wheels.iter().zip(&self.spots[i]) {
@@ -465,6 +500,7 @@ impl<'a> Convoy<'a> {
             q: pull.rotation,
             velocity: pull.velocity + pull.force * (h / pull.mass),
             omega: pull.omega,
+            wind: Vec3::ZERO,
             inverse_mass: 1.0 / pull.mass,
             inverse_inertia: world_inverse(pull.rotation, pull.inertia),
         };
@@ -794,6 +830,7 @@ mod tests {
             low: Vec3::new(-0.9, 0.0, -2.3),
             high: Vec3::new(0.9, 1.4, 2.5),
             saddle: false,
+            press: Vec3::new(0.0, 0.7, 0.1),
             damping: 0.0,
         };
         t.share_load();
@@ -876,5 +913,69 @@ mod tests {
             assert!(calm[2] < calm[0], "{calm:?}");
             assert!(wild[1] > 1.1 * wild[0], "{wild:?}");
         }
+    }
+
+    /// Sol plat balayé par un vent constant.
+    struct Windy(SimpleGround, Vec3);
+
+    impl Ground for Windy {
+        fn height(&self, x: f32, z: f32) -> f32 {
+            self.0.height(x, z)
+        }
+        fn water_level(&self, x: f32, z: f32) -> Option<f32> {
+            self.0.water_level(x, z)
+        }
+        fn wind(&self, _: Vec3) -> Vec3 {
+            self.1
+        }
+    }
+
+    #[test]
+    fn a_side_wind_lays_down_a_tall_empty_trailer() {
+        // Fourgon vide de 600 kg : 4,8 m de long, 2,2 m de haut.
+        let mut t = trailer(-0.3);
+        t.mass = 600.0;
+        t.inertia = Vec3::new(1300.0, 1300.0, 500.0);
+        t.cg.y = 0.5;
+        t.high.y = 2.2;
+        t.press = 0.5 * (t.low + t.high);
+        t.drag = Vec3::new(11.0, 6.0, 1.5);
+        t.share_load();
+        let p = car();
+        let limit = t.overturn_wind();
+        let run = |wind: f32, speed: f32| {
+            let ground = Windy(SimpleGround::flat(), Vec3::X * wind);
+            let mut s = VehicleState::at(Vec3::Y * p.ride_height, 0.0);
+            s.velocity = Vec3::NEG_Z * speed;
+            s.speed = speed;
+            s.car.wheel_speed = [speed / p.wheel_radius; 4];
+            let trailers = [t.clone()];
+            for _ in 0..100 {
+                let input = MoveInput::default();
+                s = step_towing(&p, Some((&trailers, HOOK)), &s, input, &ground, 0.05);
+            }
+            s
+        };
+        let rolls: Vec<f32> = [0.0, 0.5, 0.8, 1.05]
+            .iter()
+            .map(|k| run(k * limit, 0.0).land.tows[0].turn.z.to_degrees())
+            .collect();
+        println!(
+            "couchée par {:.0} km/h de vent ; roulis {rolls:.1?}",
+            limit * 3.6
+        );
+        assert!(rolls[0].abs() < 0.5);
+        assert!(rolls[1].abs() > 0.5 && rolls[1].abs() < rolls[2].abs());
+        assert!(rolls[2].abs() < 20.0);
+        // Vent vers +X : elle se couche à droite.
+        assert!(rolls[3] < -60.0);
+        // En roulant, elle se met de biais, sans se coucher au vent modéré.
+        let s = run(0.4 * limit, 22.0);
+        println!(
+            "à 80 km/h, vent de {:.0} km/h : {:.1}°",
+            0.4 * limit * 3.6,
+            s.land.tows[0].turn.x.to_degrees()
+        );
+        assert!(s.land.tows[0].turn.z.abs() < 0.2);
     }
 }
