@@ -242,6 +242,13 @@ impl Machine {
             .reduce(f32::min)
     }
 
+    /// Volume de chaque compartiment (m³), dans l'ordre de [`MachineState::water`].
+    pub fn compartments(&self) -> impl Iterator<Item = f32> + '_ {
+        self.hulls()
+            .flat_map(|(_, _, h)| h.form.cells.iter().map(|c| c.volume))
+            .take(MAX_CELLS)
+    }
+
     /// Masse de l'eau entrée dans les coques (kg).
     #[must_use]
     pub fn flooded(&self, water: &[f32; MAX_CELLS]) -> f32 {

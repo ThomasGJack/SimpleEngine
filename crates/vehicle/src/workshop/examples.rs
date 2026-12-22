@@ -628,7 +628,7 @@ fn sailboat() -> Vec<Part> {
 }
 
 fn submarine() -> Vec<Part> {
-    use PartKind::{Ballast, Body, Engine, Hull, Load, Propeller, Tank, Wing};
+    use PartKind::{Ballast, Body, Engine, Hull, Load, Propeller, Sonar, Tank, Wing};
     vec![
         Part::new("coque épaisse", Hull, [0.0, 0.0, 0.0], [2.2, 2.2, 7.0])
             .weighing(8800.0)
@@ -640,7 +640,7 @@ fn submarine() -> Vec<Part> {
         Part::new("kiosque", Body, [0.0, 1.5, -0.6], [0.8, 0.9, 1.6])
             .weighing(400.0)
             .with("drag", 0.3),
-        Part::new("lest", Load, [0.0, -0.85, -0.53], [0.7, 0.35, 4.4]).weighing(10_000.0),
+        Part::new("lest", Load, [0.0, -0.85, -0.51], [0.7, 0.35, 4.4]).weighing(10_000.0),
         Part::new("moteur", Engine, [0.0, -0.1, 2.5], [0.8, 0.8, 1.0])
             .weighing(900.0)
             .with("power_kw", 75.0)
@@ -667,6 +667,7 @@ fn submarine() -> Vec<Part> {
             .turned([0.0, 0.0, 90.0])
             .weighing(90.0)
             .with("control", 0.8),
+        Part::new("sonar", Sonar, [0.0, -0.3, -3.3], [0.5, 0.5, 0.4]).weighing(60.0),
     ]
 }
 

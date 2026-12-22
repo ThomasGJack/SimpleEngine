@@ -14,6 +14,8 @@
 //! - [`real`] : voitures réalistes, pièce par pièce (phase 118).
 //! - [`workshop`] : véhicules créés pièce par pièce (phase 166).
 //! - [`machine`] : leur physique, une force par pièce, et leur banc d'essai.
+//! - [`naval`] / [`sonar`] / [`wake`] : tableau de bord, écoute et sillage des bateaux
+//!   (phase 168).
 //! - [`collide`] / [`impact`] : chocs entre véhicules et contre le décor.
 //! - [`models`] : modèles `.glb` simples générés sans dépendance.
 
@@ -27,12 +29,14 @@ pub mod ground;
 pub mod impact;
 pub mod machine;
 pub mod models;
+pub mod naval;
 pub mod net;
 pub mod params;
 pub mod physics;
 pub mod real;
 pub mod seats;
 pub mod solid;
+pub mod sonar;
 pub mod state;
 pub mod surface;
 pub mod systems;

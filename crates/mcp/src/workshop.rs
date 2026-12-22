@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
 use crate::tools::{ToolDef, object};
-use crate::vehicle::{VEHICLE_TYPES_DIR, arg_between, arg_entity, leak, round2, to_value};
+use crate::vehicle::{VEHICLE_TYPES_DIR, arg_between, arg_entity, leak, round2, rounded, to_value};
 use crate::{Permission, ToolContent, ToolContext};
 
 /// Définitions des outils de l'atelier.
@@ -32,7 +32,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
         ToolDef {
             name: "vehicle_design",
             description: leak(format!(
-                "Crée un véhicule fait de pièces et l'écrit dans vehicles/<name>.sevehicle avec son modèle 3D : le plus simple est `text`, une phrase (« une berline de 1 500 kg à traction », « un hélicoptère de 2 tonnes », « un bateau de 8 m et 300 ch »). Sinon `example` ({}), `id` pour enregistrer un véhicule réglé dans la scène, ou `parts` seul avec `family` pour partir de rien. `parts` change l'exemple pièce par pièce : {{\"moteur\": {{\"power_kw\": 200}}, \"coffre\": {{\"kind\": \"load\", \"position\": [0, 0.3, 1.6], \"size\": [1, 0.4, 0.6], \"mass\": 80}}, \"aileron\": null}} (vehicle_catalog liste pièces et réglages). Repère : x à droite, y en haut, −z vers l'avant, mètres et kilogrammes. Masse, centre de gravité et inertie viennent des pièces et de leurs matériaux. `assist` de 1 (facile, défaut) à 0 (commandes directes). `wear` : vitesse d'usure (1 réelle, 0 jamais). `position` le pose aussi dans la scène (mêmes options que vehicle_spawn : yaw, bot, area). Renvoie le bilan des masses, les conseils et le banc d'essai. Écraser un véhicule existant demande `confirm: true`. Annulable.",
+                "Crée un véhicule fait de pièces et l'écrit dans vehicles/<name>.sevehicle avec son modèle 3D : le plus simple est `text`, une phrase (« une berline de 1 500 kg à traction », « un hélicoptère de 2 tonnes », « un bateau de 8 m et 300 ch »). Sinon `example` ({}), `id` pour enregistrer un véhicule réglé dans la scène, ou `parts` seul avec `family` pour partir de rien. `parts` change l'exemple pièce par pièce : {{\"moteur\": {{\"power_kw\": 200}}, \"coffre\": {{\"kind\": \"load\", \"position\": [0, 0.3, 1.6], \"size\": [1, 0.4, 0.6], \"mass\": 80}}, \"aileron\": null}} (vehicle_catalog liste pièces et réglages). Repère : x à droite, y en haut, −z vers l'avant, mètres et kilogrammes. Masse, centre de gravité et inertie viennent des pièces et de leurs matériaux. `assist` de 1 (facile, défaut) à 0 (commandes directes). `wear` : vitesse d'usure (1 réelle, 0 jamais). `position` le pose aussi dans la scène (mêmes options que vehicle_spawn : yaw, bot, area). Renvoie le bilan des masses (et la stabilité d'une coque), les conseils et le banc d'essai. Écraser un véhicule existant demande `confirm: true`. Annulable.",
                 examples.join(", ")
             )),
             schema: object(
@@ -131,14 +131,18 @@ pub(crate) fn parts_health(b: &Built, state: &VehicleState) -> Value {
 
 fn masses(b: &Built) -> Value {
     let m = &b.masses;
-    json!({
+    let mut value = json!({
         "mass_kg": round2(m.mass),
         "fuel_kg": round2(m.fuel),
         "center_of_gravity": round3(m.center),
         "inertia_kg_m2": m.inertia.to_array().map(round2),
         "size_m": round3(b.size),
         "top_speed_kmh": round2(b.top_speed() * 3.6),
-    })
+    });
+    if let Some(s) = se_vehicle::naval::stability(b) {
+        value["stability"] = rounded(json!(s));
+    }
+    value
 }
 
 /// Résultat du banc d'un véhicule fait de pièces.
@@ -208,6 +212,8 @@ impl ToolContext<'_> {
             "vehicle_part" => self.vehicle_part(client, args),
             "vehicle_repair" => self.vehicle_repair(client, args),
             "vehicle_convert" => self.vehicle_convert(client, args),
+            "vehicle_leak" => self.vehicle_leak(client, args),
+            "vehicle_sonar" => self.vehicle_sonar(args),
             _ => return None,
         })
     }

@@ -64,6 +64,7 @@ mod model_info;
 mod mods;
 mod nav;
 mod nav_levels;
+mod naval;
 mod pantin;
 mod physics;
 mod pixel;

@@ -344,3 +344,22 @@ fn waves_rock_the_boat_and_a_current_carries_it() {
     println!("courant : {}", t.s.velocity);
     assert!((t.s.velocity.x - 1.5).abs() < 0.2);
 }
+
+#[test]
+fn a_submarine_without_rudder_keeps_its_heading() {
+    let mut t = Trial::new(&example("sous-marin").unwrap(), CALM);
+    for i in 0..12 {
+        let keys = if i < 4 { BUTTON_THROTTLE_DOWN } else { 0 };
+        t.run(10.0, (0, 0, keys));
+        println!(
+            "{} s : cap {:.2}°, gîte {:.2}°, assiette {:.2}°, z {:.1}, {}",
+            (i + 1) * 10,
+            t.s.yaw.to_degrees(),
+            t.s.roll.to_degrees(),
+            t.s.pitch.to_degrees(),
+            t.s.position.z,
+            t.s.velocity
+        );
+    }
+    assert!(t.s.yaw.abs() < 0.02, "{}°", t.s.yaw.to_degrees());
+}
