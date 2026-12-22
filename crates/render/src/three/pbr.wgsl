@@ -598,6 +598,8 @@ fn gi_irradiance(world_pos: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let f = g - vec3<f32>(base);
     var sum = vec3<f32>(0.0);
     var weight = 0.0;
+    // Poids de toutes les sondes, vues ou non.
+    var every = 0.0;
     for (var i = 0; i < 8; i++) {
         let o = vec3<i32>(i & 1, (i >> 1) & 1, (i >> 2) & 1);
         let c = max(base + o, vec3<i32>(0));
@@ -608,6 +610,21 @@ fn gi_irradiance(world_pos: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         let facing = (dot(to_probe, n) + 1.0) * 0.5;
         w *= facing * facing + 0.05;
         let index = c.x + c.z * counts.x + c.y * counts.x * counts.z;
+        // Derrière un mur vu de la sonde : elle ne sait rien de ce côté.
+        let away = world_pos + n * 0.05 - probe_pos;
+        let reach = select(
+            textureLoad(gi_tex, vec2<i32>(index, 4), 0).xyz,
+            textureLoad(gi_tex, vec2<i32>(index, 3), 0).xyz,
+            away >= vec3<f32>(0.0),
+        );
+        // Fondu sur 20 cm, l'épaisseur d'un mur : pas de bord net sur les surfaces.
+        let beyond = max(abs(away) - reach, vec3<f32>(0.0)) / 0.2;
+        let seen = max(1.0 - max(beyond.x, max(beyond.y, beyond.z)), 0.0);
+        every += w;
+        w *= seen * seen;
+        if w <= 0.0 {
+            continue;
+        }
         let r = textureLoad(gi_tex, vec2<i32>(index, 0), 0);
         let gg = textureLoad(gi_tex, vec2<i32>(index, 1), 0);
         let b = textureLoad(gi_tex, vec2<i32>(index, 2), 0);
@@ -620,7 +637,8 @@ fn gi_irradiance(world_pos: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         sum += max(e, vec3<f32>(0.0)) * w;
         weight += w;
     }
-    return sum / max(weight, 1e-4);
+    // Presque aucune sonde du bon côté : la lumière s'éteint au lieu de sauter.
+    return sum / max(max(weight, every * 0.1), 1e-4);
 }
 
 // Phase 149 : modèle de matériau commun avec l'image de référence.
@@ -940,15 +958,21 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
         if li.a > 0.0 {
             ambient_diffuse = li.rgb * lueur.settings.w / PI * m.diffuse_albedo;
         }
-    } else if lights.ambient.w > 0.5 {
-        // GI par sondes (phase 20) : lumière rebondie, plus un peu d'ambiante.
+    }
+    let probes_on = !lueur_on && lights.ambient.w > 0.5;
+    if probes_on {
+        // GI par sondes (phase 20) : lumière rebondie.
         let e = gi_irradiance(world_pos, n) * lights.gi_origin.w;
-        ambient_diffuse = (e / PI + scene.ambient.rgb * 0.15) * m.diffuse_albedo;
+        ambient_diffuse = e / PI * m.diffuse_albedo;
     }
     // Reflet approximatif de l'environnement (sans carte d'environnement) : sans lui, les
     // métaux, qui n'ont pas de diffus, paraîtraient noirs à l'ombre.
     let reflected = reflect(-v, n);
     var env = scene.ambient.rgb * (2.0 + 4.0 * max(reflected.y, 0.0));
+    if probes_on {
+        // Dans une capture de sonde : la lumière reçue, sinon une pièce fermée luirait.
+        env = gi_irradiance(world_pos, reflected) * lights.gi_origin.w / PI;
+    }
     if lights.sky.w > 0.0 && scene.camera_pos.w < 0.5 {
         // Sonde de réflexion (phase 20) : mip choisi selon la rugosité.
         env = textureSampleLevel(env_cube, env_sampler, reflected, roughness * lights.probe.w).rgb

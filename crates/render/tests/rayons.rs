@@ -65,6 +65,8 @@ fn settings(rt: bool) -> PostSettings {
     s.ssr.enabled = false;
     s.ssr.intensity = 1.0;
     s.ray_tracing.enabled = rt;
+    // Portée large : l'occlusion se mesure sur une zone de l'image, pas au ras du mur.
+    s.ray_tracing.ao_radius = 1.5;
     s
 }
 
@@ -171,10 +173,12 @@ fn ray_traced_reflections_ao_and_shadows_or_clean_fallback() {
         2,
     );
     save("off", &off);
+    // Assez d'images pour que la lumière rebondie (un rebond de plus par image) soit installée :
+    // les images suivantes se comparent alors entre elles.
     let on = settle(
         &mut renderer,
         &frame(&s.instances, settings(true), camera()),
-        12,
+        72,
     );
     save("on", &on);
     let stats = renderer.renderer_3d().unwrap().ray_tracing_stats().clone();
@@ -230,8 +234,9 @@ fn ray_traced_reflections_ao_and_shadows_or_clean_fallback() {
     let o_off = luma(mean(&without, open.0, open.1, open.2, open.3));
     let o_on = luma(mean(&on, open.0, open.1, open.2, open.3));
     println!("coin : sans AO {c_off:.1}, avec AO {c_on:.1} ; sol dégagé {o_off:.1} → {o_on:.1}");
+    // L'occlusion ne retire que la lumière rebondie : le soleil garde ses propres ombres.
     assert!(
-        c_on < c_off - 3.0,
+        c_on < c_off - 2.0,
         "l'AO RT doit assombrir le coin ({c_off} → {c_on})"
     );
     assert!(

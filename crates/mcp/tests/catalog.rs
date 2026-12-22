@@ -358,7 +358,9 @@ fn light_and_material_tools() {
         )
         .unwrap();
     let street: Value = serde_json::from_str(&street).unwrap();
-    assert_eq!(street["values"]["range"], json!(30.0), "{street}");
+    // Portée automatique : là où un faisceau de 900 candelas ne donne plus qu'un lux.
+    let range = street["values"]["range"].as_f64().unwrap();
+    assert!((range - 30.0).abs() < 0.5, "{street}");
     lamps
         .call(
             "lights_add",

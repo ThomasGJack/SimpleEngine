@@ -330,13 +330,14 @@ pub(super) fn dummy_cube(device: &wgpu::Device) -> (wgpu::Texture, wgpu::Texture
     (texture, view)
 }
 
-/// Texture des harmoniques sphériques des sondes (colonne = sonde, 3 lignes R, G, B).
+/// Texture des harmoniques sphériques des sondes (colonne = sonde ; lignes R, G, B, puis
+/// profondeur libre vers +X +Y +Z et vers −X −Y −Z).
 pub(super) fn sh_texture(device: &wgpu::Device) -> (wgpu::Texture, wgpu::TextureView) {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("se_render.gi_sh"),
         size: wgpu::Extent3d {
             width: MAX_GI_PROBES,
-            height: 3,
+            height: 5,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,

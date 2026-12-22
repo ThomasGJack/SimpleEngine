@@ -33,6 +33,9 @@ pub(super) fn scene_attachment<'a>(
     })
 }
 
+/// Rebonds calculés d'un coup par les sondes de GI d'une capture isolée.
+const GI_BOUNCES: u32 = 3;
+
 impl Renderer3d {
     /// Dessine les maillages opaques des groupes (ombres : sans matériau). Le verre laisse passer
     /// la lumière, et celle des lampes est calculée à part : ni l'un ni les autres ne sont dans les
@@ -184,7 +187,8 @@ impl Renderer3d {
                 view: target.depth,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Discard,
+                    // Lue par la projection des sondes de GI.
+                    store: wgpu::StoreOp::Store,
                 }),
                 stencil_ops: None,
             }),
@@ -260,15 +264,25 @@ impl Renderer3d {
                     binding: 1,
                     resource: wgpu::BindingResource::TextureView(&capture.array_view),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&capture.depth_view),
+                },
             ],
         });
-        for (chunk_index, chunk) in chunks.iter().enumerate() {
+        // Une capture isolée part de sondes noires : trois tours pour trois rebonds. En continu,
+        // chaque mise à jour ajoute le sien.
+        let rounds = if plan.gi_reset { GI_BOUNCES } else { 1 };
+        for (chunk_index, chunk) in (0..rounds).flat_map(|_| chunks.iter().enumerate()) {
             // Les sondes d'un lot doivent être consécutives (une colonne par sonde).
             let first = chunk[0];
             for &probe in chunk.iter() {
                 for face in 0..6 {
                     let layer = ((probe - first) * 6 + face) as usize;
-                    let Some(color) = capture.layer_views.get(layer) else {
+                    let (Some(color), Some(depth)) = (
+                        capture.layer_views.get(layer),
+                        capture.layer_depths.get(layer),
+                    ) else {
                         continue;
                     };
                     self.capture_pass(
@@ -277,7 +291,7 @@ impl Renderer3d {
                         culled.capture(gi_view_slot(probe, face)),
                         &CapturePass {
                             color,
-                            depth: &capture.depth,
+                            depth,
                             view_slot: gi_view_slot(probe, face),
                         },
                     );
@@ -308,7 +322,7 @@ impl Renderer3d {
                 a: f64::from(plan.gi_blend),
             });
             pass.set_bind_group(0, &group, &[slot_offset(chunk_index as u32)]);
-            pass.set_viewport(first as f32, 0.0, (last - first + 1) as f32, 3.0, 0.0, 1.0);
+            pass.set_viewport(first as f32, 0.0, (last - first + 1) as f32, 5.0, 0.0, 1.0);
             pass.draw(0..3, 0..1);
         }
     }

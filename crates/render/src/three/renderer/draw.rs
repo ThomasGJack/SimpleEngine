@@ -494,7 +494,7 @@ impl Renderer3d {
         if let Some(grid) = &self.gi_grid {
             for &probe in &plan.gi_probes {
                 let position = grid.position(probe);
-                let faces = lighting::cube_faces(position, 0.05, 200.0);
+                let faces = lighting::cube_faces(position, 0.01, 200.0);
                 for (face, vp) in faces.iter().enumerate() {
                     views.push((
                         gi_view_slot(probe, face as u32),

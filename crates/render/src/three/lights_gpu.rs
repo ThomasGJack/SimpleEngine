@@ -205,7 +205,9 @@ pub(crate) struct GiCapture {
     pub array_view: wgpu::TextureView,
     /// Une vue par couche (sonde × 6 + face).
     pub layer_views: Vec<wgpu::TextureView>,
-    pub depth: wgpu::TextureView,
+    /// Profondeurs des mêmes couches (visibilité des sondes).
+    pub depth_view: wgpu::TextureView,
+    pub layer_depths: Vec<wgpu::TextureView>,
     _color: wgpu::Texture,
     _depth: wgpu::Texture,
 }
@@ -231,34 +233,40 @@ impl GiCapture {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
-        let layer_views = (0..layers)
-            .map(|layer| {
-                color.create_view(&wgpu::TextureViewDescriptor {
-                    dimension: Some(wgpu::TextureViewDimension::D2),
-                    base_array_layer: layer,
-                    array_layer_count: Some(1),
-                    ..Default::default()
+        let by_layer = |texture: &wgpu::Texture| {
+            (0..layers)
+                .map(|layer| {
+                    texture.create_view(&wgpu::TextureViewDescriptor {
+                        dimension: Some(wgpu::TextureViewDimension::D2),
+                        base_array_layer: layer,
+                        array_layer_count: Some(1),
+                        ..Default::default()
+                    })
                 })
-            })
-            .collect();
+                .collect()
+        };
         let depth = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("se_render.gi_capture_depth"),
             size: wgpu::Extent3d {
                 width: GI_CAPTURE_SIZE,
                 height: GI_CAPTURE_SIZE,
-                depth_or_array_layers: 1,
+                depth_or_array_layers: layers,
             },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         Self {
             array_view,
-            layer_views,
-            depth: depth.create_view(&wgpu::TextureViewDescriptor::default()),
+            layer_views: by_layer(&color),
+            depth_view: depth.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2Array),
+                ..Default::default()
+            }),
+            layer_depths: by_layer(&depth),
             _color: color,
             _depth: depth,
         }

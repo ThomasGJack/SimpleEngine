@@ -73,6 +73,11 @@ impl Renderer3d {
                     wgpu::TextureSampleType::Float { filterable: false },
                     wgpu::TextureViewDimension::D2Array,
                 ),
+                texture_entry(
+                    2,
+                    wgpu::TextureSampleType::Depth,
+                    wgpu::TextureViewDimension::D2Array,
+                ),
             ],
         });
         let env_mip_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
