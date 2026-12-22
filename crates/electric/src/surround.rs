@@ -245,6 +245,10 @@ fn pool(world: &World, cache: &mut Cache, p: Vec3) -> Option<(usize, f64, bool)>
 
 /// Écrit fuites et eau dans les circuits et réveille ceux qui changent.
 fn apply(circuit: &mut Circuit, leaks: &HashMap<Live, f64>, soaked: &HashMap<usize, f64>) {
+    let leaking = !leaks.is_empty() || !soaked.is_empty();
+    if !std::mem::replace(&mut circuit.leaking, leaking) && !leaking {
+        return;
+    }
     let differs = |a: f64, b: f64| (a - b).abs() > 0.01 * a.max(b);
     for u in 0..circuit.units.len() {
         let leak = OPEN + leaks.get(&Live::Unit(u)).copied().unwrap_or(0.0);
@@ -547,7 +551,7 @@ pub(crate) fn magnetism(
             },
         })
         .collect();
-    for unit in &circuit.units {
+    for unit in circuit.coils.iter().map(|u| &circuit.units[*u]) {
         if let Some(Device::Electromagnet { turns, pole, .. }) = unit.electric.map(|e| e.device)
             && unit.power.amps.abs() > 1e-6
             && let Some(t) = world.get::<Transform3d>(unit.entity)

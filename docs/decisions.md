@@ -965,7 +965,7 @@ Limites connues : un objet de plusieurs dizaines de mètres est calculé grossi�
 |---|---|---|
 | Emplacement | Résistivités dans `se_matter`, calcul dans un crate `se_electric` | Même découpage que la chaleur |
 | Courant alternatif | Représenté par sa valeur efficace, comme un courant continu | C'est ce que lit un multimètre ; suivre 50 périodes par seconde n'apporterait rien au jeu |
-| Calcul | Analyse nodale, factorisation creuse LDLᵀ écrite ici ; chaque circuit séparé est résolu à part, et seulement quand quelque chose y change | Aucune dépendance ; une ville au repos ne coûte presque rien |
+| Calcul | Analyse nodale, factorisation creuse LDLᵀ écrite ici ; chaque circuit séparé est résolu à part, et une coupure ne refait que les colonnes de son quartier, au bit près comme un calcul complet. Un appareil ou un câble stable n'est plus avancé ni mesuré | Aucune dépendance ; une ville au repos ne coûte presque rien |
 | Câble à deux fils | Un seul câble porte l'aller et le retour ; `wires: 1` pour un fil simple | Un débutant branche une lampe en un geste, un montage de laboratoire reste possible |
 | Chaleur d'un câble | Le métal chauffe d'abord, sa gaine ensuite ; fusion à 160 °C (CEI 60364), feu à 395 °C | Un court-circuit d'une demi-seconde retrouve le facteur 115 de la norme à 12 % près (128) |
 | Fusible, disjoncteur | Courbe thermique : ne coupe pas à 1,13 fois son calibre, coupe à 1,45 fois | Un câble trop fin fond avant que sa protection trop grosse ne saute : c'est son contact qui la fait sauter |

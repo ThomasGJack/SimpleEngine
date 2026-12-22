@@ -16,7 +16,6 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (6)
 - [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (8)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)

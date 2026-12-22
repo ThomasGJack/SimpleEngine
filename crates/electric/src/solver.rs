@@ -76,11 +76,13 @@ fn conductance(ohms: f64) -> f64 {
 
 const NONE: usize = usize::MAX;
 
-/// Réseau dont la forme est fixe : changer une valeur ne refait que les nombres.
+/// Réseau dont la forme est fixe : changer une valeur ne refait que les nombres qui en dépendent.
+///
+/// Chaque colonne de `L` se calcule à partir des précédentes, toujours dans le même ordre : un
+/// calcul partiel donne exactement le même résultat, au bit près, qu'un calcul complet.
 #[derive(Debug, Clone, Default)]
 pub struct Network {
-    /// Éléments. Leur nombre et leurs nœuds ne changent qu'avec [`Network::new`].
-    pub branches: Vec<Branch>,
+    branches: Vec<Branch>,
     /// Tension de chaque nœud (V), écrite par [`Network::solve`].
     pub volts: Vec<f64>,
     /// Place de chaque nœud dans l'élimination ; `NONE` : nœud à 0 V.
@@ -90,15 +92,56 @@ pub struct Network {
     rows: Vec<usize>,
     lower: Vec<f64>,
     diagonal: Vec<f64>,
-    /// Où chaque élément ajoute sa conductance : place dans `lower`, ou `!place` dans `diagonal`.
-    stamps: Vec<(u32, isize, f64)>,
-    /// Bouts libres de chaque élément, pour le second membre.
-    loads: Vec<(u32, usize, f64)>,
-    /// Mises à jour de l'élimination : pour chaque colonne, cible de chaque paire de lignes.
-    targets: Vec<isize>,
-    right: Vec<f64>,
-    /// Conductances de la dernière factorisation.
-    factored: Vec<f64>,
+    /// Conductances de chaque colonne : élément, place dans `lower` (`DIAGONAL` : la
+    /// diagonale), poids.
+    stamps: Lists<(u32, u32, f64)>,
+    /// Sources de chaque nœud libre : élément et sens.
+    loads: Lists<(u32, f64)>,
+    /// Colonnes déjà éliminées qui changent la diagonale d'une colonne : place dans `lower`,
+    /// colonne.
+    above: Lists<(u32, u32)>,
+    /// Celles qui changent le reste : deux places dans `lower`, colonne, place changée.
+    pairs: Lists<[u32; 4]>,
+    /// Second membre après la descente, puis solution.
+    middle: Vec<f64>,
+    solution: Vec<f64>,
+    /// Nœuds dont un élément a changé.
+    changed: Vec<usize>,
+    /// Colonnes à refaire, et leur liste.
+    marked: Vec<bool>,
+    queue: Vec<usize>,
+}
+
+const DIAGONAL: u32 = u32::MAX;
+
+/// Une liste par colonne, bout à bout.
+#[derive(Debug, Clone, Default)]
+struct Lists<T> {
+    start: Vec<u32>,
+    items: Vec<T>,
+}
+
+impl<T: Copy> Lists<T> {
+    /// Range `items` par colonne, sans changer leur ordre dans chacune.
+    fn new(columns: usize, items: &[(usize, T)]) -> Self {
+        let mut start = vec![0_u32; columns + 1];
+        for (column, _) in items {
+            start[column + 1] += 1;
+        }
+        for column in 0..columns {
+            start[column + 1] += start[column];
+        }
+        let mut order: Vec<usize> = (0..items.len()).collect();
+        order.sort_by_key(|i| items[*i].0);
+        Self {
+            start,
+            items: order.into_iter().map(|i| items[i].1).collect(),
+        }
+    }
+
+    fn of(&self, column: usize) -> &[T] {
+        &self.items[self.start[column] as usize..self.start[column + 1] as usize]
+    }
 }
 
 impl Network {
@@ -115,6 +158,23 @@ impl Network {
         network.branches = branches;
         network.layout();
         network
+    }
+
+    /// Éléments, dans l'ordre donné à [`Network::new`].
+    #[must_use]
+    pub fn branches(&self) -> &[Branch] {
+        &self.branches
+    }
+
+    /// Change la valeur d'un élément, pas ses bornes.
+    pub fn set(&mut self, index: usize, branch: Branch) {
+        let old = self.branches[index];
+        if old.conductance == branch.conductance && old.emf == branch.emf {
+            return;
+        }
+        let ends = old.used().map(|(n, _)| self.place[n]);
+        self.changed.extend(ends.filter(|p| *p != NONE));
+        self.branches[index] = branch;
     }
 
     /// Prépare les places de `L` : elles ne dépendent que de la forme du réseau.
@@ -148,37 +208,47 @@ impl Network {
             self.rows.extend_from_slice(column);
             self.start.push(self.rows.len());
         }
-        self.targets.clear();
-        for column in &columns {
+        let mut above = Vec::new();
+        let mut pairs = Vec::new();
+        for (k, column) in columns.iter().enumerate() {
+            let from = self.start[k];
             for (i, a) in column.iter().enumerate() {
-                self.targets.push(!(*a as isize));
-                for b in &column[i + 1..] {
-                    self.targets.push(self.cell(*a, *b));
+                above.push((*a, ((from + i) as u32, k as u32)));
+                for (more, b) in column[i + 1..].iter().enumerate() {
+                    let other = from + i + 1 + more;
+                    let at = self.cell(*a, *b);
+                    pairs.push((*a, [(from + i) as u32, other as u32, k as u32, at as u32]));
                 }
             }
         }
-        self.stamps.clear();
-        self.loads.clear();
+        self.above = Lists::new(n, &above);
+        self.pairs = Lists::new(n, &pairs);
+        let mut stamps = Vec::new();
+        let mut loads = Vec::new();
         for (index, branch) in self.branches.iter().enumerate() {
+            let index = index as u32;
             let ends: Vec<(usize, f64)> = self.free(branch).collect();
             for (i, (p, a)) in ends.iter().enumerate() {
-                self.loads.push((index as u32, *p, *a));
-                self.stamps.push((index as u32, !(*p as isize), a * a));
+                loads.push((*p, (index, *a)));
+                stamps.push((*p, (index, DIAGONAL, a * a)));
                 for (q, b) in &ends[i + 1..] {
                     if p == q {
-                        self.stamps
-                            .push((index as u32, !(*p as isize), 2.0 * a * b));
+                        stamps.push((*p, (index, DIAGONAL, 2.0 * a * b)));
                     } else {
-                        self.stamps
-                            .push((index as u32, self.cell(*p.min(q), *p.max(q)), a * b));
+                        let at = self.cell(*p.min(q), *p.max(q)) as u32;
+                        stamps.push((*p.min(q), (index, at, a * b)));
                     }
                 }
             }
         }
+        self.stamps = Lists::new(n, &stamps);
+        self.loads = Lists::new(n, &loads);
         self.lower = vec![0.0; self.rows.len()];
         self.diagonal = vec![0.0; n];
-        self.right = vec![0.0; n];
-        self.factored.clear();
+        self.middle = vec![0.0; n];
+        self.solution = vec![0.0; n];
+        self.marked = vec![false; n];
+        self.changed = (0..n).collect();
     }
 
     fn free<'a>(&'a self, branch: &'a Branch) -> impl Iterator<Item = (usize, f64)> + 'a {
@@ -189,84 +259,81 @@ impl Network {
     }
 
     /// Place de la ligne `row` dans la colonne `column` de `L`.
-    fn cell(&self, column: usize, row: usize) -> isize {
+    fn cell(&self, column: usize, row: usize) -> usize {
         let from = self.start[column];
         let rows = &self.rows[from..self.start[column + 1]];
         // Le remplissage contient toujours cette ligne.
-        (from + rows.partition_point(|r| *r < row)) as isize
+        from + rows.partition_point(|r| *r < row)
     }
 
-    /// Calcule les tensions. Ne refait la factorisation que si une conductance a changé.
+    /// Calcule les tensions. Seules les colonnes touchées par un changement sont refaites : celles
+    /// de ses nœuds et de leurs parents dans l'élimination.
     pub fn solve(&mut self) {
-        let same = self.factored.len() == self.branches.len()
-            && self
-                .factored
-                .iter()
-                .zip(&self.branches)
-                .all(|(g, b)| *g == b.conductance);
-        if !same {
-            self.factor();
+        if self.changed.is_empty() {
+            return;
         }
-        self.right.fill(0.0);
-        for (index, place, a) in &self.loads {
-            let b = &self.branches[*index as usize];
-            self.right[*place] -= a * b.conductance * b.emf;
-        }
-        let n = self.diagonal.len();
-        for j in 0..n {
-            let x = self.right[j];
-            for k in self.start[j]..self.start[j + 1] {
-                self.right[self.rows[k]] -= self.lower[k] * x;
+        for place in self.changed.drain(..) {
+            let mut at = place;
+            while !std::mem::replace(&mut self.marked[at], true) {
+                self.queue.push(at);
+                match self.rows[self.start[at]..self.start[at + 1]].first() {
+                    Some(parent) => at = *parent,
+                    None => break,
+                }
             }
         }
-        for j in (0..n).rev() {
-            let mut x = self.right[j] / self.diagonal[j];
+        let mut queue = std::mem::take(&mut self.queue);
+        queue.sort_unstable();
+        for j in queue.drain(..) {
+            self.marked[j] = false;
+            self.eliminate(j);
+        }
+        self.queue = queue;
+        for j in (0..self.diagonal.len()).rev() {
+            let mut x = self.middle[j] / self.diagonal[j];
             for k in self.start[j]..self.start[j + 1] {
-                x -= self.lower[k] * self.right[self.rows[k]];
+                x -= self.lower[k] * self.solution[self.rows[k]];
             }
-            self.right[j] = x;
+            self.solution[j] = x;
         }
         for (volts, place) in self.volts.iter_mut().zip(&self.place) {
-            *volts = self.right.get(*place).copied().unwrap_or(0.0);
+            *volts = self.solution.get(*place).copied().unwrap_or(0.0);
         }
     }
 
-    fn factor(&mut self) {
-        self.lower.fill(0.0);
-        self.diagonal.fill(0.0);
-        for (index, at, weight) in &self.stamps {
+    /// Refait la colonne `j` de `L` et sa part du second membre à partir des précédentes.
+    fn eliminate(&mut self, j: usize) {
+        let (from, to) = (self.start[j], self.start[j + 1]);
+        self.lower[from..to].fill(0.0);
+        let mut d = 0.0;
+        for (index, at, weight) in self.stamps.of(j) {
             let value = self.branches[*index as usize].conductance * weight;
-            if *at < 0 {
-                self.diagonal[!*at as usize] += value;
+            if *at == DIAGONAL {
+                d += value;
             } else {
                 self.lower[*at as usize] += value;
             }
         }
-        let mut next = 0;
-        for j in 0..self.diagonal.len() {
-            let d = self.diagonal[j].max(1e-15);
-            self.diagonal[j] = d;
-            let (from, to) = (self.start[j], self.start[j + 1]);
-            for a in from..to {
-                let share = self.lower[a] / d;
-                for b in a..to {
-                    let change = share * self.lower[b];
-                    let at = self.targets[next];
-                    next += 1;
-                    if at < 0 {
-                        self.diagonal[!at as usize] -= change;
-                    } else {
-                        self.lower[at as usize] -= change;
-                    }
-                }
-            }
-            for value in &mut self.lower[from..to] {
-                *value /= d;
-            }
+        let mut right = 0.0;
+        for (index, a) in self.loads.of(j) {
+            let b = &self.branches[*index as usize];
+            right -= a * b.conductance * b.emf;
         }
-        self.factored.clear();
-        self.factored
-            .extend(self.branches.iter().map(|b| b.conductance));
+        for (a, k) in self.above.of(j) {
+            let share = self.lower[*a as usize];
+            d -= share * share * self.diagonal[*k as usize];
+            right -= share * self.middle[*k as usize];
+        }
+        for [a, b, k, at] in self.pairs.of(j) {
+            self.lower[*at as usize] -=
+                self.lower[*a as usize] * self.lower[*b as usize] * self.diagonal[*k as usize];
+        }
+        let d = d.max(1e-15);
+        self.diagonal[j] = d;
+        self.middle[j] = right;
+        for value in &mut self.lower[from..to] {
+            *value /= d;
+        }
     }
 
     /// Nombre de nœuds.
@@ -385,7 +452,7 @@ mod tests {
         let mut net = Network::new(8, branches, None);
         net.solve();
         // Moins le microohm de la source.
-        close(-1.0 / net.branches[12].amps(&net.volts) - 1e-6, 5.0 / 6.0);
+        close(-1.0 / net.branches()[12].amps(&net.volts) - 1e-6, 5.0 / 6.0);
     }
 
     #[test]
@@ -426,7 +493,9 @@ mod tests {
         };
         let mut net = Network::new(144, build(1.0), Some(143));
         net.solve();
-        net.branches = build(3.0);
+        for (index, branch) in build(3.0).into_iter().enumerate() {
+            net.set(index, branch);
+        }
         net.solve();
         let mut fresh = Network::new(144, build(3.0), Some(143));
         fresh.solve();

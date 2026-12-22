@@ -29,6 +29,9 @@ const PVC_CONDUCTS: f64 = 0.17;
 const SHORT: f64 = 0.02;
 /// Écart de température (K) qui fait recalculer la résistance d'un câble.
 const DRIFT: f64 = 1.0;
+/// Écart relatif de tension en dessous duquel rien n'est recalculé : cent fois plus fin que ce
+/// qu'affiche un multimètre.
+const SAME: f64 = 1e-5;
 /// Convection de l'air calme autour d'un câble (W/(m².K)).
 const STILL_AIR: f64 = 8.0;
 
@@ -59,6 +62,12 @@ pub struct Unit {
     island: usize,
     first: usize,
     running: bool,
+    /// Ses branches ne correspondent plus à son état.
+    stale: bool,
+    /// Il évolue (batterie, moteur, échauffement) ou sa tension vient de changer.
+    active: bool,
+    /// À mesurer de nouveau.
+    fresh: bool,
     /// Le composant `Electric` a changé (fusible fondu…) et doit être écrit.
     pub touched: bool,
 }
@@ -79,11 +88,21 @@ pub struct Wire {
     pub touched: bool,
     /// Échauffement utilisé pour sa résistance.
     priced: f64,
+    /// Voir [`Unit`].
+    stale: bool,
+    active: bool,
+    fresh: bool,
+    /// Puissance perdue (W), signée par le sens du courant : maintenant, et quand sa chaleur
+    /// s'est stabilisée.
+    watts: f64,
+    settled: f64,
     thermal: WireHeat,
     from: [usize; 2],
     to: [usize; 2],
     pub units: [usize; 2],
     island: usize,
+    /// Son rang dans l'îlot.
+    rank: usize,
     first: usize,
 }
 
@@ -139,10 +158,106 @@ struct Island {
     network: Network,
     units: Vec<usize>,
     wires: Vec<usize>,
+    /// Bornes de chaque appareil et de chaque câble, serrées : toutes sont relues à chaque
+    /// calcul, le reste seulement quand elles ont changé.
+    terminals: Vec<Terminals>,
+    lines: Vec<Line>,
+    /// Appareils dont le courant dépend du reste du circuit.
+    bridges: Vec<usize>,
+    /// Protections, seules à pouvoir couper.
+    guards: Vec<usize>,
+    /// À remettre dans le réseau avant de résoudre.
+    stale_units: Vec<usize>,
+    stale_wires: Vec<usize>,
+    /// Ce qui évolue encore, seul avancé à chaque pas.
+    active_units: Vec<usize>,
+    active_wires: Vec<usize>,
+    /// À mesurer de nouveau.
+    fresh_units: Vec<usize>,
+    fresh_wires: Vec<usize>,
     /// À résoudre.
     dirty: bool,
     /// Quelque chose y évolue encore (batterie, moteur, chaleur).
     busy: bool,
+}
+
+/// Bornes d'un appareil et dernière tension qui a compté.
+#[derive(Debug, Clone, Copy)]
+struct Terminals {
+    plus: u32,
+    minus: u32,
+    volts: f64,
+}
+
+/// Fils d'un câble : bornes, conductances et dernière puissance perdue qui a compté.
+#[derive(Debug, Clone, Copy)]
+struct Line {
+    from: [u32; 2],
+    to: [u32; 2],
+    conductance: [f64; 2],
+    watts: f64,
+}
+
+impl Line {
+    /// Puissance perdue (W), signée par le sens du courant dans le premier fil.
+    fn lost(&self, volts: &[f64]) -> f64 {
+        let drop = |n: usize| volts[self.from[n] as usize] - volts[self.to[n] as usize];
+        let (go, back) = (drop(0), drop(1));
+        (self.conductance[0] * go * go + self.conductance[1] * back * back).copysign(go)
+    }
+}
+
+impl Island {
+    /// Les branches de l'appareil `u` ont changé.
+    fn renew(&mut self, u: usize, unit: &mut Unit) {
+        self.dirty = true;
+        if !std::mem::replace(&mut unit.stale, true) {
+            self.stale_units.push(u);
+        }
+        self.stir(u, unit);
+    }
+
+    /// L'appareil `u` doit être avancé et mesuré.
+    fn stir(&mut self, u: usize, unit: &mut Unit) {
+        if !std::mem::replace(&mut unit.active, true) {
+            self.active_units.push(u);
+        }
+        self.show(u, unit);
+    }
+
+    fn show(&mut self, u: usize, unit: &mut Unit) {
+        if !std::mem::replace(&mut unit.fresh, true) {
+            self.fresh_units.push(u);
+        }
+    }
+
+    /// Les branches du câble `w` ont changé.
+    fn renew_wire(&mut self, w: usize, wire: &mut Wire) {
+        self.dirty = true;
+        if !std::mem::replace(&mut wire.stale, true) {
+            self.stale_wires.push(w);
+        }
+        self.stir_wire(w, wire);
+        self.show_wire(w, wire);
+    }
+
+    fn stir_wire(&mut self, w: usize, wire: &mut Wire) {
+        if !std::mem::replace(&mut wire.active, true) {
+            self.active_wires.push(w);
+        }
+    }
+
+    fn show_wire(&mut self, w: usize, wire: &mut Wire) {
+        if !std::mem::replace(&mut wire.fresh, true) {
+            self.fresh_wires.push(w);
+        }
+    }
+}
+
+/// `true` : `a` et `b` diffèrent de plus d'une part `share` d'eux-mêmes, ou l'un est inconnu.
+fn apart(a: f64, b: f64, share: f64) -> bool {
+    let gap = (a - b).abs();
+    gap.is_nan() || gap > share * a.abs().max(b.abs()) + 1e-12
 }
 
 /// Ce qui vient d'arriver pendant un pas.
@@ -165,6 +280,11 @@ pub struct Circuit {
     pub wires: Vec<Wire>,
     pub by_id: HashMap<u64, usize>,
     islands: Vec<Island>,
+    /// Électroaimants.
+    pub coils: Vec<usize>,
+    /// De l'eau ou quelqu'un touche un conducteur.
+    pub leaking: bool,
+    scratch: Vec<Branch>,
 }
 
 /// Câble à relier.
@@ -202,6 +322,9 @@ impl Unit {
             island: 0,
             first: 0,
             running: true,
+            stale: false,
+            active: false,
+            fresh: false,
             touched: false,
         }
     }
@@ -306,6 +429,14 @@ impl Unit {
         out.push(Branch::resistor(plus, 0, 1.0 / self.leak.max(OPEN)));
     }
 
+    /// `true` : son courant dépend du reste du circuit, pas seulement de sa tension.
+    fn bridges(&self) -> bool {
+        self.electric.is_none_or(|e| {
+            e.device.has_output()
+                || matches!(e.device, Device::Battery { .. } | Device::Generator { .. })
+        })
+    }
+
     /// `true` : sa résistance dépend de sa tension.
     fn bends(&self) -> bool {
         self.electric.is_some_and(|e| {
@@ -379,13 +510,28 @@ impl Circuit {
                 leak: OPEN,
                 power: Power::default(),
                 touched: false,
+                stale: false,
+                active: false,
+                fresh: false,
+                watts: 0.0,
+                settled: f64::NAN,
                 from: [0; 2],
                 to: [0; 2],
                 units: [a, b],
                 island: 0,
+                rank: 0,
                 first: 0,
             });
         }
+        circuit.coils = (circuit.units.iter().enumerate())
+            .filter(|(_, u)| {
+                matches!(
+                    u.electric.map(|e| e.device),
+                    Some(Device::Electromagnet { .. })
+                )
+            })
+            .map(|(i, _)| i)
+            .collect();
         circuit.split();
         (circuit, missing)
     }
@@ -447,7 +593,37 @@ impl Circuit {
                 wire.first = branches.len();
                 wire.branches(&mut branches);
             }
-            self.islands[i].network = Network::new(next, branches, Some(0));
+            let island = &mut self.islands[i];
+            island.network = Network::new(next, branches, Some(0));
+            for u in island.units.clone() {
+                let unit = &mut self.units[u];
+                if unit
+                    .electric
+                    .is_some_and(|e| Guard::of(&e.device).is_some())
+                {
+                    island.guards.push(u);
+                }
+                if unit.bridges() {
+                    island.bridges.push(u);
+                }
+                island.terminals.push(Terminals {
+                    plus: unit.nodes[PLUS] as u32,
+                    minus: unit.nodes[MINUS] as u32,
+                    volts: f64::NAN,
+                });
+                island.renew(u, unit);
+            }
+            for w in island.wires.clone() {
+                let wire = &mut self.wires[w];
+                wire.rank = island.lines.len();
+                island.lines.push(Line {
+                    from: wire.from.map(|n| n as u32),
+                    to: wire.to.map(|n| n as u32),
+                    conductance: [0.0; 2],
+                    watts: f64::NAN,
+                });
+                island.renew_wire(w, wire);
+            }
         }
     }
 
@@ -467,14 +643,14 @@ impl Circuit {
 
     /// Signale qu'un appareil a changé : son îlot sera recalculé.
     pub fn wake_unit(&mut self, unit: usize) {
-        let island = self.units[unit].island;
-        self.islands[island].dirty = true;
+        let u = &mut self.units[unit];
+        self.islands[u.island].renew(unit, u);
     }
 
     /// Signale qu'un câble a changé.
     pub fn wake_wire(&mut self, wire: usize) {
-        let island = self.wires[wire].island;
-        self.islands[island].dirty = true;
+        let w = &mut self.wires[wire];
+        self.islands[w.island].renew_wire(wire, w);
     }
 
     /// Appareils du même îlot que `unit`.
@@ -512,6 +688,23 @@ impl Circuit {
         (&i.units, &i.wires)
     }
 
+    /// Appareils et câbles à mesurer de nouveau dans un îlot, dans l'ordre ; la liste repart à
+    /// zéro.
+    pub fn fresh(&mut self, island: usize) -> (Vec<usize>, Vec<usize>) {
+        let i = &mut self.islands[island];
+        let mut units = std::mem::take(&mut i.fresh_units);
+        let mut wires = std::mem::take(&mut i.fresh_wires);
+        units.sort_unstable();
+        wires.sort_unstable();
+        for &u in &units {
+            self.units[u].fresh = false;
+        }
+        for &w in &wires {
+            self.wires[w].fresh = false;
+        }
+        (units, wires)
+    }
+
     fn advance(&mut self, island: &mut Island, dt: f64, events: &mut Vec<Event>) {
         /// Coupures de suite dans un même pas.
         const MOST: usize = 24;
@@ -523,19 +716,19 @@ impl Circuit {
             }
             // Le premier qui coupe soulage les autres : on s'arrête à son instant.
             let first = island
-                .units
+                .guards
                 .iter()
                 .filter_map(|&u| self.trips(island, u).map(|(t, fault)| (t, u, fault)))
                 .filter(|(t, ..)| *t <= left)
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             let span = first.map_or(left, |(t, ..)| t);
             let before = events.len();
-            self.integrate(island, span, events);
+            self.integrate(island, span, span >= dt, events);
             left -= span;
             if let Some((_, unit, fault)) = first {
                 self.cut(unit, fault);
+                island.renew(unit, &mut self.units[unit]);
                 events.push(Event::Fault(unit, fault));
-                island.dirty = true;
             } else if events.len() == before {
                 break;
             }
@@ -556,41 +749,47 @@ impl Circuit {
     fn solve(&mut self, island: &mut Island) {
         const TRIES: usize = 24;
         self.price(island);
+        // Appareils dont la tension a changé.
+        let mut hit: Vec<usize> = Vec::new();
         for attempt in 0..TRIES {
             island.network.solve();
             let mut worst: f64 = 0.0;
-            let mut changed = false;
-            for &u in &island.units {
+            for rank in 0..island.units.len() {
+                let t = &mut island.terminals[rank];
+                let volts = &island.network.volts;
+                let volts = volts[t.plus as usize] - volts[t.minus as usize];
+                if !apart(volts, t.volts, SAME) {
+                    continue;
+                }
+                t.volts = volts;
+                let u = island.units[rank];
                 let unit = &mut self.units[u];
-                let [plus, minus, ..] = unit.nodes;
-                let volts = island.network.volts[plus] - island.network.volts[minus];
-                if unit.bends() {
-                    let gap = (volts - unit.state.volts).abs();
-                    let scale = volts.abs().max(1e-3);
-                    if gap > 1e-6 * scale {
-                        worst = worst.max(gap / scale);
-                        unit.state.volts = volts;
-                        let device = unit.electric.map(|e| e.device);
-                        let g = device
-                            .map_or(OPEN, |d| laws::load_conductance(&d, volts, unit.running));
-                        // Éteint faute de tension, il ne se rallume pas pendant ce calcul.
-                        if g <= OPEN && attempt > 0 {
-                            unit.running = false;
-                        }
-                        island.network.branches[unit.first] =
-                            Branch::resistor(plus, minus, 1.0 / (g + unit.soaked));
-                        changed = true;
+                let gap = (volts - unit.state.volts).abs() / volts.abs().max(1e-3);
+                unit.state.volts = volts;
+                hit.push(u);
+                if unit.bends() && gap > SAME {
+                    worst = worst.max(gap);
+                    let device = unit.electric.map(|e| e.device);
+                    let g =
+                        device.map_or(OPEN, |d| laws::load_conductance(&d, volts, unit.running));
+                    // Éteint faute de tension, il ne se rallume pas pendant ce calcul.
+                    if g <= OPEN && attempt > 0 {
+                        unit.running = false;
                     }
-                } else {
-                    unit.state.volts = volts;
+                    let [plus, minus, ..] = unit.nodes;
+                    let branch = Branch::resistor(plus, minus, 1.0 / (g + unit.soaked));
+                    island.network.set(unit.first, branch);
                 }
             }
-            if !changed || worst < 1e-5 {
+            if worst < SAME {
                 break;
             }
         }
-        for &u in &island.units {
+        hit.sort_unstable();
+        hit.dedup();
+        for u in hit {
             let unit = &mut self.units[u];
+            island.stir(u, unit);
             if let Some(
                 Device::Lamp {
                     volts: rated,
@@ -601,28 +800,80 @@ impl Circuit {
             ) = unit.electric.map(|e| e.device)
             {
                 let least = if unit.running { 0.7 } else { 0.85 };
-                unit.running = unit.state.volts.abs() >= least * f64::from(rated);
+                let running = unit.state.volts.abs() >= least * f64::from(rated);
+                if running != unit.running {
+                    unit.running = running;
+                    // Sa nouvelle résistance comptera au prochain calcul.
+                    let dirty = island.dirty;
+                    island.renew(u, unit);
+                    island.dirty = dirty;
+                }
+            }
+        }
+        for i in 0..island.bridges.len() {
+            let u = island.bridges[i];
+            island.stir(u, &mut self.units[u]);
+        }
+        for rank in 0..island.wires.len() {
+            let line = &mut island.lines[rank];
+            let watts = line.lost(&island.network.volts);
+            if !apart(watts, line.watts, 2.0 * SAME) {
+                continue;
+            }
+            line.watts = watts;
+            let w = island.wires[rank];
+            let wire = &mut self.wires[w];
+            wire.watts = watts;
+            island.show_wire(w, wire);
+            if apart(watts, wire.settled, 1e-3) {
+                island.stir_wire(w, wire);
             }
         }
     }
 
-    /// Remet à jour la valeur de chaque branche.
+    /// Remet dans le réseau la valeur des branches qui ont changé.
     fn price(&mut self, island: &mut Island) {
-        let mut list = Vec::with_capacity(island.network.branches.len());
-        for &u in &island.units {
-            self.units[u].branches(&mut list);
+        let mut list = std::mem::take(&mut self.scratch);
+        let mut stale = std::mem::take(&mut island.stale_units);
+        for u in stale.drain(..) {
+            let unit = &mut self.units[u];
+            unit.stale = false;
+            // Son courant change même si sa tension ne bouge pas.
+            if !std::mem::replace(&mut unit.fresh, true) {
+                island.fresh_units.push(u);
+            }
+            list.clear();
+            unit.branches(&mut list);
+            for (nth, branch) in list.iter().enumerate() {
+                island.network.set(unit.first + nth, *branch);
+            }
         }
-        for &w in &island.wires {
+        island.stale_units = stale;
+        let mut stale = std::mem::take(&mut island.stale_wires);
+        for w in stale.drain(..) {
             let wire = &mut self.wires[w];
+            wire.stale = false;
             wire.priced = wire.state.heat;
+            list.clear();
             wire.branches(&mut list);
+            for (nth, branch) in list.iter().enumerate() {
+                island.network.set(wire.first + nth, *branch);
+            }
+            let line = &mut island.lines[wire.rank];
+            for (nth, conductance) in line.conductance.iter_mut().enumerate() {
+                if nth < usize::from(wire.cable.wires.min(2)) {
+                    *conductance = list[nth].conductance;
+                }
+            }
+            line.watts = f64::NAN;
         }
-        island.network.branches = list;
+        island.stale_wires = stale;
+        self.scratch = list;
     }
 
     /// Courant (A) dans la branche `nth` d'un appareil.
     fn amps(&self, island: &Island, unit: usize, nth: usize) -> f64 {
-        island.network.branches[self.units[unit].first + nth].amps(&island.network.volts)
+        island.network.branches()[self.units[unit].first + nth].amps(&island.network.volts)
     }
 
     /// Dans combien de temps cet appareil coupe, et pourquoi.
@@ -663,159 +914,213 @@ impl Circuit {
     }
 
     /// Fait avancer charges, vitesses et chaleurs pendant `dt` secondes à courant constant.
-    fn integrate(&mut self, island: &mut Island, dt: f64, events: &mut Vec<Event>) {
+    fn integrate(&mut self, island: &mut Island, dt: f64, whole: bool, events: &mut Vec<Event>) {
+        let mut units = std::mem::take(&mut island.active_units);
+        units.sort_unstable();
+        // Un pas coupé en deux est trop court pour juger que rien ne bouge plus.
+        units.retain(|&u| {
+            let active = self.integrate_unit(island, u, dt, events) || !whole;
+            self.units[u].active = active;
+            active
+        });
+        // Une coupure a pu en ajouter.
+        units.append(&mut island.active_units);
+        island.active_units = units;
+        let mut wires = std::mem::take(&mut island.active_wires);
+        wires.sort_unstable();
+        wires.retain(|&w| {
+            let active = self.integrate_wire(island, w, dt, events) || !whole;
+            let wire = &mut self.wires[w];
+            wire.active = active;
+            if !active {
+                wire.settled = wire.watts;
+            }
+            active
+        });
+        wires.append(&mut island.active_wires);
+        island.active_wires = wires;
+        island.busy = !(island.active_units.is_empty() && island.active_wires.is_empty());
+    }
+
+    /// Avance un appareil. `false` : plus rien n'y évolue.
+    fn integrate_unit(
+        &mut self,
+        island: &mut Island,
+        u: usize,
+        dt: f64,
+        events: &mut Vec<Event>,
+    ) -> bool {
         let mut busy = false;
         let mut dirty = false;
-        for &u in &island.units {
-            let unit = &self.units[u];
-            let Some(electric) = unit.electric.filter(|e| !e.burnt) else {
-                continue;
-            };
-            let volts = unit.state.volts;
-            let mut state = unit.state;
-            let mut burnt = false;
-            match electric.device {
-                Device::Battery {
-                    volts: rated,
-                    watt_hours,
-                    rechargeable,
-                    ..
-                } => {
-                    // Courant fourni par la borne positive.
-                    let given = -self.amps(island, u, 0);
-                    if given.abs() > 1e-9 {
-                        let hours = f64::from(watt_hours) * 3600.0 / f64::from(rated);
-                        let change = if given > 0.0 {
-                            -given * dt / hours
-                        } else if rechargeable {
-                            -0.9 * given * dt / hours
-                        } else {
-                            0.0
-                        };
-                        let charge = (state.charge + change).clamp(0.0, 1.0);
-                        let step = 2e-3;
-                        dirty |= (charge / step).ceil() != (state.charge / step).ceil();
-                        busy |= charge != state.charge;
-                        state.charge = charge;
-                    }
-                }
-                Device::Generator { .. } | Device::Fuse { .. } | Device::Breaker { .. } => {
-                    if let Some(guard) = Guard::of(&electric.device) {
-                        let amps = self.amps(island, u, 0);
-                        let trip = guard.warm(state.trip, amps, dt);
-                        busy |= (trip - state.trip).abs() > 1e-4 * dt;
-                        state.trip = trip;
-                    }
-                }
-                Device::Motor {
-                    volts: rated,
-                    watts,
-                    rpm,
-                    load,
-                    blocked,
-                } => {
-                    let law = MotorLaw::new(rated, watts, rpm, load, blocked);
-                    let speed = law.turn(state.speed, volts, dt);
-                    if (speed - state.speed).abs() > 1e-4 * law.speed {
-                        dirty = true;
-                        busy = true;
-                        state.speed = speed;
-                    }
-                    let nominal = f64::from(watts) / f64::from(rated);
-                    let losses = (self.amps(island, u, 0) / nominal).powi(2);
-                    let heat = laws::winding_heat(state.heat, losses, dt);
-                    busy |= (heat - state.heat).abs() > 1e-3 * dt;
-                    state.heat = heat;
-                    burnt = heat > laws::WINDING;
-                }
-                Device::Lamp {
-                    volts: rated,
-                    kind: BulbKind::Filament,
-                    ..
-                } => {
-                    let wear = laws::filament_wear(volts, rated);
-                    // Une lampe à sa tension s'use en 1000 h : rien à suivre à cette échelle.
-                    if wear > 1e-6 {
-                        state.trip += wear * dt;
-                        busy = true;
-                        burnt = state.trip >= 1.0;
-                    }
-                }
-                Device::Lamp { volts: rated, .. } | Device::Appliance { volts: rated, .. } => {
-                    burnt = volts.abs() > 1.5 * f64::from(rated);
-                }
-                Device::Electromagnet {
-                    volts: rated,
-                    watts,
-                    ..
-                }
-                | Device::Heater {
-                    volts: rated,
-                    watts,
-                } => {
-                    let amps = self.amps(island, u, 0);
-                    let losses = amps * volts / f64::from(watts);
-                    // Un radiateur supporte mieux la chaleur qu'un bobinage.
-                    let cool = if matches!(electric.device, Device::Heater { .. }) {
-                        0.5
+        let unit = &self.units[u];
+        let Some(electric) = unit.electric.filter(|e| !e.burnt) else {
+            return false;
+        };
+        let volts = unit.state.volts;
+        let mut state = unit.state;
+        let mut burnt = false;
+        match electric.device {
+            Device::Battery {
+                volts: rated,
+                watt_hours,
+                rechargeable,
+                ..
+            } => {
+                // Courant fourni par la borne positive.
+                let given = -self.amps(island, u, 0);
+                if given.abs() > 1e-9 {
+                    let hours = f64::from(watt_hours) * 3600.0 / f64::from(rated);
+                    let change = if given > 0.0 {
+                        -given * dt / hours
+                    } else if rechargeable {
+                        -0.9 * given * dt / hours
                     } else {
-                        1.0
+                        0.0
                     };
-                    let heat = laws::winding_heat(state.heat, losses * cool, dt);
-                    busy |= (heat - state.heat).abs() > 1e-3 * dt;
-                    state.heat = heat;
-                    burnt = heat > laws::WINDING || volts.abs() > 3.0 * f64::from(rated);
+                    let charge = (state.charge + change).clamp(0.0, 1.0);
+                    let step = 2e-3;
+                    dirty |= (charge / step).ceil() != (state.charge / step).ceil();
+                    busy |= charge != state.charge;
+                    state.charge = charge;
                 }
-                _ => {}
             }
-            self.units[u].state = state;
-            if burnt {
-                self.cut(u, Fault::Burnt);
-                events.push(Event::Fault(u, Fault::Burnt));
-                dirty = true;
+            Device::Generator { .. } | Device::Fuse { .. } | Device::Breaker { .. } => {
+                if let Some(guard) = Guard::of(&electric.device) {
+                    let amps = self.amps(island, u, 0);
+                    let trip = guard.warm(state.trip, amps, dt);
+                    busy |= (trip - state.trip).abs() > 1e-4 * dt;
+                    state.trip = trip;
+                }
+            }
+            Device::Motor {
+                volts: rated,
+                watts,
+                rpm,
+                load,
+                blocked,
+            } => {
+                let law = MotorLaw::new(rated, watts, rpm, load, blocked);
+                let speed = law.turn(state.speed, volts, dt);
+                if (speed - state.speed).abs() > 1e-4 * law.speed {
+                    dirty = true;
+                    busy = true;
+                    state.speed = speed;
+                }
+                let nominal = f64::from(watts) / f64::from(rated);
+                let losses = (self.amps(island, u, 0) / nominal).powi(2);
+                let heat = laws::winding_heat(state.heat, losses, dt);
+                busy |= (heat - state.heat).abs() > 1e-3 * dt;
+                state.heat = heat;
+                burnt = heat > laws::WINDING;
+            }
+            Device::Lamp {
+                volts: rated,
+                kind: BulbKind::Filament,
+                ..
+            } => {
+                let wear = laws::filament_wear(volts, rated);
+                // Une lampe à sa tension s'use en 1000 h : rien à suivre à cette échelle.
+                if wear > 1e-6 {
+                    state.trip += wear * dt;
+                    busy = true;
+                    burnt = state.trip >= 1.0;
+                }
+            }
+            Device::Lamp { volts: rated, .. } | Device::Appliance { volts: rated, .. } => {
+                burnt = volts.abs() > 1.5 * f64::from(rated);
+            }
+            Device::Electromagnet {
+                volts: rated,
+                watts,
+                ..
+            }
+            | Device::Heater {
+                volts: rated,
+                watts,
+            } => {
+                let amps = self.amps(island, u, 0);
+                let losses = amps * volts / f64::from(watts);
+                // Un radiateur supporte mieux la chaleur qu'un bobinage.
+                let cool = if matches!(electric.device, Device::Heater { .. }) {
+                    0.5
+                } else {
+                    1.0
+                };
+                let heat = laws::winding_heat(state.heat, losses * cool, dt);
+                busy |= (heat - state.heat).abs() > 1e-3 * dt;
+                state.heat = heat;
+                burnt = heat > laws::WINDING || volts.abs() > 3.0 * f64::from(rated);
+            }
+            _ => {}
+        }
+        self.units[u].state = state;
+        if burnt {
+            self.cut(u, Fault::Burnt);
+            events.push(Event::Fault(u, Fault::Burnt));
+            dirty = true;
+        }
+        // Encore dans la liste : il n'y est pas ajouté une seconde fois.
+        if dirty {
+            island.renew(u, &mut self.units[u]);
+        } else {
+            let unit = &mut self.units[u];
+            let drains = busy && matches!(electric.device, Device::Battery { .. });
+            if drains || whole_degrees(unit.state.heat) != unit.power.celsius {
+                island.show(u, unit);
             }
         }
-        for &w in &island.wires {
-            let wire = &mut self.wires[w];
-            if wire.cable.cut {
-                continue;
-            }
-            let mut watts = 0.0;
-            for nth in 0..usize::from(wire.cable.wires.min(2)) {
-                let branch = &island.network.branches[wire.first + nth];
-                let amps = branch.amps(&island.network.volts);
-                watts += amps * amps / branch.conductance;
-            }
-            let known = [wire.state.heat, wire.state.sheath];
-            if dt <= 0.0 || (watts <= 1e-9 && known.iter().all(|h| *h < 1e-3)) {
-                continue;
-            }
-            let [heat, sheath] = wire.thermal.after(known, watts / wire.length, dt);
-            busy |= (heat - known[0]).abs().max((sheath - known[1]).abs()) > 1e-3 * dt;
-            wire.state.sheath = sheath;
-            let before = 293.15 + wire.state.heat;
-            wire.state.heat = heat;
-            let now = 293.15 + heat;
-            dirty |= (heat - wire.priced).abs() > DRIFT;
-            if wire.cable.insulated && now >= SHEATH_MELTS {
-                wire.cable.insulated = false;
-                wire.state.trip = 1.0;
-                wire.touched = true;
-                events.push(Event::Melted(w));
-                dirty = true;
-            }
-            if before < SHEATH_BURNS && now >= SHEATH_BURNS {
-                events.push(Event::Burning(w));
-            }
-            if wire.metal.thermal.melting.is_some_and(|m| now >= m) {
-                wire.cable.cut = true;
-                wire.touched = true;
-                events.push(Event::Cut(w));
-                dirty = true;
-            }
+        busy || dirty
+    }
+
+    /// Avance la chaleur d'un câble. `false` : elle est stable.
+    fn integrate_wire(
+        &mut self,
+        island: &mut Island,
+        w: usize,
+        dt: f64,
+        events: &mut Vec<Event>,
+    ) -> bool {
+        let mut busy = false;
+        let mut dirty = false;
+        let wire = &mut self.wires[w];
+        if wire.cable.cut {
+            return false;
         }
-        island.busy = busy;
-        island.dirty |= dirty;
+        let watts = wire.watts.abs();
+        let known = [wire.state.heat, wire.state.sheath];
+        if dt <= 0.0 || (watts <= 1e-9 && known.iter().all(|h| *h < 1e-3)) {
+            return false;
+        }
+        let [heat, sheath] = wire.thermal.after(known, watts / wire.length, dt);
+        busy |= (heat - known[0]).abs().max((sheath - known[1]).abs()) > 1e-3 * dt;
+        wire.state.sheath = sheath;
+        let before = 293.15 + wire.state.heat;
+        wire.state.heat = heat;
+        let now = 293.15 + heat;
+        dirty |= (heat - wire.priced).abs() > DRIFT;
+        if wire.cable.insulated && now >= SHEATH_MELTS {
+            wire.cable.insulated = false;
+            wire.state.trip = 1.0;
+            wire.touched = true;
+            events.push(Event::Melted(w));
+            dirty = true;
+        }
+        if before < SHEATH_BURNS && now >= SHEATH_BURNS {
+            events.push(Event::Burning(w));
+        }
+        if wire.metal.thermal.melting.is_some_and(|m| now >= m) {
+            wire.cable.cut = true;
+            wire.touched = true;
+            events.push(Event::Cut(w));
+            dirty = true;
+        }
+        let wire = &mut self.wires[w];
+        if dirty {
+            island.renew_wire(w, wire);
+        } else if whole_degrees(wire.state.heat) != wire.power.celsius {
+            island.show_wire(w, wire);
+        }
+        busy || dirty
     }
 
     /// Mesures d'un appareil, arrondies à ce qu'affiche un multimètre.
@@ -823,10 +1128,10 @@ impl Circuit {
     pub fn measure(&self, u: usize) -> Power {
         let unit = &self.units[u];
         let network = &self.islands[unit.island].network;
-        let amps_of = |nth: usize| network.branches[unit.first + nth].amps(&network.volts);
+        let amps_of = |nth: usize| network.branches()[unit.first + nth].amps(&network.volts);
         let volts = unit.state.volts;
         let mut power = Power {
-            celsius: whole(20.0 + unit.state.heat),
+            celsius: whole_degrees(unit.state.heat),
             fault: unit.fault,
             ..Power::default()
         };
@@ -908,7 +1213,7 @@ impl Circuit {
         let mut watts = 0.0;
         let mut amps = 0.0_f64;
         for nth in 0..usize::from(wire.cable.wires.min(2)) {
-            let branch = &network.branches[wire.first + nth];
+            let branch = &network.branches()[wire.first + nth];
             let i = branch.amps(&network.volts);
             volts += branch.volts(&network.volts).abs();
             watts += i * i / branch.conductance;
@@ -921,7 +1226,7 @@ impl Circuit {
             amps: digits(amps),
             watts: digits(watts),
             level: 0.0,
-            celsius: whole(20.0 + wire.state.heat),
+            celsius: whole_degrees(wire.state.heat),
             fault: if wire.cable.cut {
                 Some(Fault::Cut)
             } else if wire.shorted() {
@@ -942,7 +1247,7 @@ fn digits(value: f64) -> f32 {
     ((value * scale).round() / scale) as f32
 }
 
-/// Degré entier.
-fn whole(value: f64) -> f32 {
-    value.round() as f32
+/// Température affichée (°C, au degré) pour cet échauffement.
+fn whole_degrees(heat: f64) -> f32 {
+    (20.0 + heat).round() as f32
 }

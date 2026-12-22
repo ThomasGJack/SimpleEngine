@@ -175,7 +175,7 @@ pub fn electric_step(
         save(world, &mut cache);
     }
     surround::shock(world, &mut cache, dt);
-    attract(world, &mut cache);
+    attract(world, &cache);
     world.insert_resource(cache);
     storm::step(world, dt);
     let mut cache = world.remove_resource::<Cache>().unwrap_or_default();
@@ -417,8 +417,7 @@ fn publish(world: &mut World, cache: &mut Cache) {
     let moved = std::mem::take(&mut cache.moved);
     for &island in &moved {
         cache.unsaved.insert(island);
-        let (units, wires) = cache.circuit.members(island);
-        let (units, wires) = (units.to_vec(), wires.to_vec());
+        let (units, wires) = cache.circuit.fresh(island);
         for u in units {
             let power = cache.circuit.measure(u);
             let unit = &mut cache.circuit.units[u];
@@ -570,11 +569,11 @@ fn store(world: &mut World, entity: Entity, state: ElectricState) {
 }
 
 /// Aimants et électroaimants tirent les objets mobiles en fer et les autres aimants.
-fn attract(world: &mut World, cache: &mut Cache) {
-    let Some(library) = cache.library.clone() else {
+fn attract(world: &mut World, cache: &Cache) {
+    let Some(library) = &cache.library else {
         return;
     };
-    let pushes = surround::magnetism(world, &cache.circuit, &library);
+    let pushes = surround::magnetism(world, &cache.circuit, library);
     for (entity, force) in pushes {
         let Ok(mut entity) = world.get_entity_mut(entity) else {
             continue;

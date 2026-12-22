@@ -250,7 +250,7 @@ Tests : `crates/heat/tests/criterion.rs` (critère et vitesse), `crates/client/t
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | racine | `crates/electric/src/lib.rs` | `install_electricity`, `electric_step`, `ElectricReport`, `REPLICATED` | Phase 155 : un pas de tous les circuits, après `install_heat` et avant la physique |
-| `solver` | `crates/electric/src/solver.rs` | `Network`, `Branch` (`resistor`, `source`, `transformer`) | Tensions d'un circuit : loi de Kirchhoff par factorisation creuse |
+| `solver` | `crates/electric/src/solver.rs` | `Network` (`set`, `solve`, `branches`), `Branch` (`resistor`, `source`, `transformer`) | Tensions d'un circuit : loi de Kirchhoff par factorisation creuse |
 | `circuit` | `crates/electric/src/circuit.rs` | `Circuit` (`step`, `measure`, `measure_wire`, `to_earth`), `Unit`, `Wire`, `Event` | Appareils et câbles rangés par circuits séparés ; un circuit où rien ne change n'est pas calculé |
 | `laws` | `crates/electric/src/laws.rs` | `Guard`, `MotorLaw`, `battery_volts`, `load_conductance`, `lamp_light`, `winding_heat` | Lois de chaque genre d'appareil et temps de coupure des protections |
 | `shock` | `crates/electric/src/shock.rs` | `body_ohms`, `swimmer_amps`, `FATAL`, `LET_GO` | Courant dans le corps et dans l'eau |
