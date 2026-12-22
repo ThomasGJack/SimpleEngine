@@ -492,7 +492,7 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["structure_object", "structure_state"]),
     },
     EditorAction {
-        label: "Structure porteuse et Tout remettre en place",
+        label: "Tout remettre en place",
         place: "Hiérarchie",
         mcp: tools(&["structure_object"]),
     },

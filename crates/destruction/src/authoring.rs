@@ -853,8 +853,11 @@ pub fn hit(world: &mut World, request: &HitRequest) -> Result<Value, String> {
         Some(by) => Some(entity_by_id(world, by).map_err(|e| e.to_string())?),
         None => None,
     };
-    let resistance = resistance_of(world, entity)?;
     let impact = impact_of(world, entity, request)?;
+    if crate::structure::bends_here(world, entity) {
+        return strike_metal(world, (id, entity), by, impact);
+    }
+    let resistance = resistance_of(world, entity)?;
     let height = world.get::<Transform3d>(entity).map_or(0.0, |t| {
         (t.quat().inverse() * (impact.point - t.translation)).y
     });
@@ -862,18 +865,44 @@ pub fn hit(world: &mut World, request: &HitRequest) -> Result<Value, String> {
     let (force, contact) = resistance.impact_force(&impact);
     let needed = resistance.breaking_force(contact, f64::from(height));
     let speed = resistance.breaking_speed(&impact, height);
+    let held = crate::structure::withstands(world, entity, &impact);
     world
         .get_resource_mut::<Ruins>()
         .ok_or("la destruction n'est pas installée dans cette scène")?
         .strike(entity, by, impact);
     Ok(json!({
         "id": id,
-        "breaks": failure.is_some(),
+        "breaks": failure.is_some() && !held,
         "force_newtons": force,
         "breaking_force_newtons": needed,
         "breaking_speed": speed,
         "energy_joules": 0.5 * impact.mass * impact.speed * impact.speed,
         "next": "avancer d'un tick (step) pour voir le résultat, puis destruction_state",
+    }))
+}
+
+/// Coup sur un élément porteur en métal : il plie, ou se déchire.
+fn strike_metal(
+    world: &mut World,
+    (id, entity): (EntityId, Entity),
+    by: Option<Entity>,
+    impact: Impact,
+) -> Result<Value, String> {
+    let blow = crate::structure::blow(world, entity, &impact)
+        .ok_or("cet élément n'est lié à rien : avancer d'un tick (step), puis recommencer")?;
+    world
+        .get_resource_mut::<Ruins>()
+        .ok_or("la destruction n'est pas installée dans cette scène")?
+        .strike(entity, by, impact);
+    Ok(json!({
+        "id": id,
+        "breaks": blow.turn >= blow.tears_at,
+        "bends": blow.turn > 0.0,
+        "bend_degrees": blow.turn.to_degrees(),
+        "tears_at_degrees": blow.tears_at.to_degrees(),
+        "energy_joules": blow.energy,
+        "energy_before_bending_joules": blow.elastic,
+        "next": "avancer d'un tick (step) pour voir le résultat, puis structure_state",
     }))
 }
 
@@ -904,6 +933,9 @@ pub fn describe_state(world: &mut World, only: Option<EntityId>) -> Value {
             continue;
         }
         let strength = match resistance_of(world, e) {
+            _ if crate::structure::bends_here(world, e) => {
+                json!({ "bends": true, "next": "structure_state mesure ce qu'il porte" })
+            }
             Ok(r) => {
                 let impact = impact_of(world, e, &HitRequest::default());
                 json!({

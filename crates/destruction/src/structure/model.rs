@@ -845,7 +845,7 @@ impl Link {
         self.limit().is_some()
     }
 
-    fn limit(&self) -> Option<f64> {
+    pub(crate) fn limit(&self) -> Option<f64> {
         self.caps
             .iter()
             .map(|(c, law)| c.rotation(law))

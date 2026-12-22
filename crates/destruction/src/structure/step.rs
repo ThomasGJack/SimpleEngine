@@ -1390,6 +1390,37 @@ fn hinges(all: &Structures, target: Entity, impact: &Impact) -> Option<Hinges> {
     })
 }
 
+/// Effet prévu d'un choc sur un élément de métal.
+pub(crate) struct Blow {
+    /// Énergie en travers, et celle que son ressort rend (J).
+    pub(crate) energy: f64,
+    pub(crate) elastic: f64,
+    /// Pli prévu, et celui où il se déchire (rad).
+    pub(crate) turn: f64,
+    pub(crate) tears_at: f64,
+}
+
+/// `true` si l'entité est un élément porteur en métal.
+pub(crate) fn bends_here(world: &World, entity: Entity) -> bool {
+    let library = world
+        .get_resource::<Ruins>()
+        .and_then(|r| r.library.as_ref());
+    bends(world, library, entity)
+}
+
+pub(crate) fn blow(world: &World, target: Entity, impact: &Impact) -> Option<Blow> {
+    let all = world.get_resource::<Structures>()?;
+    let h = hinges(all, target, impact)?;
+    let links = &all.entries[h.index].building.links;
+    let tears = |(i, weight): &(usize, f64)| links[*i].limit().unwrap_or(0.0) / weight.abs();
+    Some(Blow {
+        energy: h.energy,
+        elastic: h.elastic,
+        turn: ((h.energy - h.elastic) / h.resist).max(0.0),
+        tears_at: h.joints.iter().map(tears).fold(f64::INFINITY, f64::min),
+    })
+}
+
 /// `true` si les aciers d'un élément en béton armé encaissent le choc : il se fissure, mais
 /// ses rotules n'atteignent pas leur rotation de rupture.
 pub(crate) fn withstands(world: &World, target: Entity, impact: &Impact) -> bool {
