@@ -3,7 +3,7 @@
 use glam::Vec3;
 use se_physics::ColliderShape3d;
 
-use crate::components::{Anchors, Rubble};
+use crate::components::{Anchors, Cut, Rubble};
 use crate::geometry::{Convex, OUTER};
 
 /// Part des morceaux resserrés autour du point d'impact.
@@ -60,14 +60,40 @@ fn inside(solid: &Convex, p: Vec3) -> bool {
         .all(|f| f.normal().dot(p - f.points[0]) <= 0.0)
 }
 
+/// Mesure des distances : une matière à fibres est « plus courte » le long de ses fibres, ce
+/// qui allonge ses morceaux.
+fn metric(cut: Cut, size: Vec3) -> Vec3 {
+    let mut m = Vec3::ONE;
+    if cut == Cut::Splinters {
+        let grain = if size.x >= size.y && size.x >= size.z {
+            0
+        } else if size.y >= size.z {
+            1
+        } else {
+            2
+        };
+        m[grain] = GRAIN;
+    }
+    m
+}
+
+/// Un éclat de bois est à peu près sept fois plus long que large.
+const GRAIN: f32 = 0.15;
+
 /// Germes des morceaux : une part près de l'impact, le reste réparti au mieux.
-fn sites(solid: &Convex, count: usize, origin: Vec3, random: &mut Random) -> Vec<Vec3> {
+fn sites(
+    solid: &Convex,
+    count: usize,
+    origin: Vec3,
+    (cut, metric): (Cut, Vec3),
+    random: &mut Random,
+) -> Vec<Vec3> {
     let (lo, hi) = solid.bounds();
     let size = hi - lo;
     let (volume, center) = solid.volume();
     // Taille d'un morceau moyen ; une paroi plus mince que cela se casse sans se dédoubler.
-    let spacing = cube_root(volume / count as f32);
-    let thin = (0..3).find(|&a| size[a] < 0.8 * spacing);
+    let spacing = cube_root(volume * metric.x * metric.y * metric.z / count as f32);
+    let thin = (0..3).find(|&a| size[a] * metric[a] < 0.8 * spacing);
     let flatten = |mut p: Vec3| {
         if let Some(axis) = thin {
             p[axis] = center[axis];
@@ -75,9 +101,12 @@ fn sites(solid: &Convex, count: usize, origin: Vec3, random: &mut Random) -> Vec
         p
     };
     let origin = flatten(origin.clamp(lo, hi));
+    let mut out: Vec<Vec3> = Vec::with_capacity(count);
+    if let (Cut::Radial, Some(axis)) = (cut, thin) {
+        star(solid, count, (origin, axis), random, &mut out);
+    }
     let reach = 0.35 * size.max_element();
     let near = (NEAR_SHARE * count as f32) as usize;
-    let mut out: Vec<Vec3> = Vec::with_capacity(count);
     let min_gap = 0.05 * spacing;
     let mut tries = 0;
     while out.len() < count && tries < 400 * count {
@@ -106,7 +135,7 @@ fn sites(solid: &Convex, count: usize, origin: Vec3, random: &mut Random) -> Vec
             }
             let gap = out
                 .iter()
-                .map(|q| q.distance_squared(p))
+                .map(|q| ((*q - p) * metric).length_squared())
                 .fold(f32::MAX, f32::min);
             if gap > min_gap * min_gap && best.is_none_or(|(g, _)| gap > g) {
                 best = Some((gap, p));
@@ -116,6 +145,78 @@ fn sites(solid: &Convex, count: usize, origin: Vec3, random: &mut Random) -> Vec
     }
     if out.is_empty() {
         out.push(center);
+    }
+    out
+}
+
+/// Sinus et cosinus par leur série : mêmes bits sur toutes les machines.
+fn sin_cos(turns: f32) -> (f32, f32) {
+    let x = (turns - (turns + 0.5).floor()) * std::f32::consts::TAU;
+    // Quart d'angle, puis deux doublements : la série courte y est exacte à 1e-7.
+    let q = 0.25 * x;
+    let q2 = q * q;
+    let mut s = q * (1.0 - q2 / 6.0 * (1.0 - q2 / 20.0 * (1.0 - q2 / 42.0)));
+    let mut c = 1.0 - q2 / 2.0 * (1.0 - q2 / 12.0 * (1.0 - q2 / 30.0 * (1.0 - q2 / 56.0)));
+    for _ in 0..2 {
+        (s, c) = (2.0 * s * c, c * c - s * s);
+    }
+    (s, c)
+}
+
+/// Fissures du verre : des rayons partent du choc, des cercles les recoupent.
+fn star(
+    solid: &Convex,
+    count: usize,
+    (origin, axis): (Vec3, usize),
+    random: &mut Random,
+    out: &mut Vec<Vec3>,
+) {
+    let (lo, hi) = solid.bounds();
+    let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+    let far = [(lo[u], lo[v]), (hi[u], lo[v]), (lo[u], hi[v]), (hi[u], hi[v])]
+        .into_iter()
+        .map(|(a, b)| {
+            let (a, b) = (a - origin[u], b - origin[v]);
+            (a * a + b * b).sqrt()
+        })
+        .fold(0.0, f32::max);
+    // Des éclats environ trois fois plus longs que larges au bord.
+    let rays = ((3.0 * count as f32).sqrt() as usize).clamp(5, 28);
+    let rings = (2 * count / rays).max(1);
+    let first = random.unit();
+    let angles: Vec<f32> = (0..rays)
+        .map(|i| (i as f32 + random.between(-0.25, 0.25)) / rays as f32 + first)
+        .collect();
+    for ring in 0..rings {
+        let t = (ring as f32 + 0.6) / rings as f32;
+        for angle in &angles {
+            if out.len() >= count {
+                return;
+            }
+            let r = far * t * t * random.between(0.85, 1.15);
+            let (s, c) = sin_cos(*angle);
+            let mut p = origin;
+            p[u] += r * c;
+            p[v] += r * s;
+            if inside(solid, p) {
+                out.push(p);
+            }
+        }
+    }
+}
+
+/// Centres des tronçons d'une barre rompue, dans l'ordre des cellules de la structure.
+fn slices(solid: &Convex, grid: [u8; 3]) -> Vec<Vec3> {
+    let (lo, hi) = solid.bounds();
+    let n = Vec3::new(f32::from(grid[0]), f32::from(grid[1]), f32::from(grid[2])).max(Vec3::ONE);
+    let mut out = Vec::new();
+    for z in 0..n.z as usize {
+        for y in 0..n.y as usize {
+            for x in 0..n.x as usize {
+                let t = (Vec3::new(x as f32, y as f32, z as f32) + 0.5) / n;
+                out.push(lo + (hi - lo) * t);
+            }
+        }
     }
     out
 }
@@ -138,7 +239,15 @@ fn cube_root(x: f32) -> f32 {
 }
 
 /// Cellules de Voronoï de `solid` : `(forme, numéro du germe)`.
-fn cells(solid: &Convex, sites: &[Vec3], first: u32) -> Vec<Convex> {
+fn cells(solid: &Convex, sites: &[Vec3], first: u32, metric: Vec3) -> Vec<Convex> {
+    let reach = |cell: &Convex, site: Vec3| {
+        cell.faces
+            .iter()
+            .flat_map(|f| &f.points)
+            .map(|p| ((*p - site) * metric).length_squared())
+            .fold(0.0, f32::max)
+            .sqrt()
+    };
     let mut order: Vec<(f32, u32)> = Vec::with_capacity(sites.len());
     sites
         .iter()
@@ -150,21 +259,21 @@ fn cells(solid: &Convex, sites: &[Vec3], first: u32) -> Vec<Convex> {
                     .iter()
                     .enumerate()
                     .filter(|(j, _)| *j != i)
-                    .map(|(j, q)| (q.distance_squared(site), j as u32)),
+                    .map(|(j, q)| (((*q - site) * metric).length_squared(), j as u32)),
             );
             order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             let mut cell = solid.clone();
-            let mut radius = cell.radius_from(site);
+            let mut radius = reach(&cell, site);
             for &(d2, j) in &order {
                 // Plus loin que deux rayons, un germe ne coupe plus rien.
                 if d2 > 4.0 * radius * radius {
                     break;
                 }
                 let other = sites[j as usize];
-                let normal = other - site;
+                let normal = (other - site) * metric * metric;
                 let offset = normal.dot((other + site) * 0.5);
                 cell.clip(normal, offset, first + j);
-                radius = cell.radius_from(site);
+                radius = reach(&cell, site);
             }
             cell
         })
@@ -219,12 +328,16 @@ impl Pattern {
     #[must_use]
     pub fn new(rubble: &Rubble) -> Self {
         let mut parts = Convex::parts_of(&rubble.shape);
-        let boxy = matches!(rubble.shape, ColliderShape3d::Box { .. });
-        let foot = rubble.shape.bounds().0.y;
         let half = half_extents(&rubble.shape);
         let origin = Vec3::from(rubble.origin);
         let count = usize::from(rubble.pieces).max(1);
         let mut random = Random(u64::from(rubble.seed) ^ 0x5e5e_1190_0000_0000);
+        if let Cut::Slices(grid) = rubble.cut
+            && let [solid] = parts.as_slice()
+        {
+            let sites = slices(solid, grid);
+            return Self::finish(cells(solid, &sites, 0, Vec3::ONE), rubble, false);
+        }
         if let (Some(t), [solid]) = (rubble.shell, parts.as_slice())
             && t < 0.95 * half.min_element()
         {
@@ -245,11 +358,20 @@ impl Pattern {
                 let target = ((seen / total) * count as f32 + 0.5) as usize;
                 let share = target.min(count).saturating_sub(done).max(1);
                 done += share;
-                let sites = sites(part, share, origin, &mut random);
+                let (lo, hi) = part.bounds();
+                let metric = metric(rubble.cut, hi - lo);
+                let sites = sites(part, share, origin, (rubble.cut, metric), &mut random);
                 let first = raw.len() as u32;
-                raw.extend(cells(part, &sites, first));
+                raw.extend(cells(part, &sites, first, metric));
             }
         }
+        Self::finish(raw, rubble, joined)
+    }
+
+    fn finish(raw: Vec<Convex>, rubble: &Rubble, joined: bool) -> Self {
+        let boxy = matches!(rubble.shape, ColliderShape3d::Box { .. });
+        let foot = rubble.shape.bounds().0.y;
+        let half = half_extents(&rubble.shape);
         let shards = raw
             .into_iter()
             .map(|mut shape| {
@@ -301,9 +423,19 @@ impl Pattern {
     /// place.
     #[must_use]
     pub fn unsupported(&self, held: impl Fn(usize) -> bool) -> Vec<usize> {
+        self.unsupported_from(held, |i| self.shards[i].anchored)
+    }
+
+    /// Comme [`Pattern::unsupported`], les appuis étant donnés par `anchored`.
+    #[must_use]
+    pub fn unsupported_from(
+        &self,
+        held: impl Fn(usize) -> bool,
+        anchored: impl Fn(usize) -> bool,
+    ) -> Vec<usize> {
         let mut safe = vec![false; self.shards.len()];
         let mut stack: Vec<usize> = (0..self.shards.len())
-            .filter(|&i| held(i) && self.shards[i].anchored)
+            .filter(|&i| held(i) && anchored(i))
             .collect();
         for &i in &stack {
             safe[i] = true;
@@ -346,6 +478,8 @@ mod tests {
             tint: [1.0; 4],
             model: None,
             movable: false,
+            cut: Cut::Blocks,
+            rebar: 0.0,
         }
     }
 
@@ -385,5 +519,70 @@ mod tests {
         vase.shape = ColliderShape3d::Sphere { radius: 0.3 };
         let p = Pattern::new(&vase);
         assert_eq!(p.shards.len(), 40);
+    }
+
+    #[test]
+    fn each_matter_breaks_its_own_way() {
+        // Allongement moyen d'un morceau : plus grand côté sur plus petit, hors épaisseur.
+        let long = |p: &Pattern, u: usize, v: usize| {
+            let all: Vec<f32> = p
+                .shards
+                .iter()
+                .map(|s| {
+                    let (lo, hi) = s.shape.bounds();
+                    (hi - lo)[u] / (hi - lo)[v]
+                })
+                .collect();
+            all.iter().sum::<f32>() / all.len() as f32
+        };
+        let mut beam = wall(60);
+        beam.shape = ColliderShape3d::Box {
+            half_extents: Vec3::new(2.0, 0.15, 0.1),
+        };
+        let blocks = Pattern::new(&beam);
+        beam.cut = Cut::Splinters;
+        let wood = Pattern::new(&beam);
+        assert_eq!(wood.shards.len(), 60);
+        assert!(long(&wood, 0, 1) > 2.0 * long(&blocks, 0, 1));
+        let v: f32 = wood.shards.iter().map(|s| s.volume).sum();
+        assert!((v / 0.24 - 1.0).abs() < 1e-3, "{v}");
+
+        let mut pane = wall(80);
+        pane.shape = ColliderShape3d::Box {
+            half_extents: Vec3::new(0.7, 0.7, 0.003),
+        };
+        pane.origin = [0.0; 3];
+        pane.cut = Cut::Radial;
+        let glass = Pattern::new(&pane);
+        assert_eq!(glass.shards.len(), 80);
+        // Les éclats du bord s'allongent vers le point d'impact.
+        let (mut along, mut across) = (0.0, 0.0);
+        for s in glass.shards.iter().filter(|s| s.center.length() > 0.3) {
+            let out = Vec3::new(s.center.x, s.center.y, 0.0).normalize();
+            let side = Vec3::new(-out.y, out.x, 0.0);
+            let spread = |d: Vec3| {
+                let all = s.shape.points().into_iter().map(|p| p.dot(d));
+                let (lo, hi) = all.fold((f32::MAX, f32::MIN), |(a, b), x| (a.min(x), b.max(x)));
+                hi - lo
+            };
+            along += spread(out);
+            across += spread(side);
+        }
+        assert!(along > 1.3 * across, "{along} contre {across}");
+
+        beam.cut = Cut::Slices([4, 1, 1]);
+        let steel = Pattern::new(&beam);
+        assert_eq!(steel.shards.len(), 4);
+        assert!(steel.shards.windows(2).all(|w| w[0].center.x < w[1].center.x));
+    }
+
+    #[test]
+    fn the_series_gives_the_sine() {
+        for i in 0..100 {
+            let t = i as f32 * 0.037 - 1.2;
+            let (s, c) = sin_cos(t);
+            let x = t * std::f32::consts::TAU;
+            assert!((s - x.sin()).abs() < 2e-6 && (c - x.cos()).abs() < 2e-6, "{t}");
+        }
     }
 }

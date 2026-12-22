@@ -30,7 +30,7 @@ use se_physics::{
 use serde::Serialize;
 
 use crate::components::{
-    Anchors, Breakable, DestructionSettings, LooseShard, Rubble, RubbleShards,
+    Anchors, Breakable, Cut, DestructionSettings, LooseShard, Rubble, RubbleShards, StructurePart,
 };
 use crate::pattern::{Pattern, half_extents, thinnest};
 use crate::strength::{Brittle, DEFAULT_YOUNG, Failure, Impact, Resistance};
@@ -65,7 +65,8 @@ pub struct BreakReport {
     pub id: Option<EntityId>,
     /// Ce qui l'a frappé.
     pub by: Option<EntityId>,
-    /// `impact` ou `load`.
+    /// `impact`, `load`, ou ce qui a cédé dans une structure : `bending`, `tension`,
+    /// `compression`, `shear`, `buckling`, `bent` (plié sans rompre), `lost_support`.
     pub cause: &'static str,
     /// Point (monde).
     pub point: Vec3,
@@ -112,11 +113,11 @@ struct Rest {
 }
 
 /// Corps physiques d'un objet brisé.
-struct Live {
-    pattern: Arc<Pattern>,
+pub(crate) struct Live {
+    pub(crate) pattern: Arc<Pattern>,
     /// Corps de chaque morceau détaché.
     bodies: Vec<Option<rp::RigidBodyHandle>>,
-    held: Vec<bool>,
+    pub(crate) held: Vec<bool>,
     rest: Vec<Rest>,
     /// Dernières modifications connues : tout autre changement vient d'ailleurs (annulation,
     /// éditeur) et demande de reconstruire.
@@ -126,9 +127,9 @@ struct Live {
 /// Cache de la destruction (ressource). Tout se reconstruit à partir de l'ECS.
 #[derive(Resource, Default)]
 pub struct Ruins {
-    live: BTreeMap<Entity, Live>,
+    pub(crate) live: BTreeMap<Entity, Live>,
     matter: HashMap<String, Result<Brittle, String>>,
-    library: Option<Library>,
+    pub(crate) library: Option<Library>,
     overload: HashMap<Entity, u8>,
     met: HashSet<Entity>,
     problems: BTreeMap<Entity, (Option<EntityId>, String)>,
@@ -137,7 +138,7 @@ pub struct Ruins {
     strikes: Vec<(Entity, Option<Entity>, Impact)>,
     tick: u64,
     stats: RuinStats,
-    registry: se_ecs::ComponentRegistry,
+    pub(crate) registry: se_ecs::ComponentRegistry,
 }
 
 impl Ruins {
@@ -201,12 +202,12 @@ impl Ruins {
         .unwrap_or(DEFAULT_YOUNG)
     }
 
-    fn problem(&mut self, world: &World, entity: Entity, text: String) {
+    pub(crate) fn problem(&mut self, world: &World, entity: Entity, text: String) {
         let id = world.get::<EntityId>(entity).copied();
         self.problems.insert(entity, (id, text));
     }
 
-    fn note(&mut self, report: BreakReport) {
+    pub(crate) fn note(&mut self, report: BreakReport) {
         if self.history.len() == HISTORY {
             self.history.pop_front();
         }
@@ -244,13 +245,19 @@ fn solid(world: &World, entity: Entity) -> Result<(), String> {
     }
 }
 
-fn matter_name(world: &World, entity: Entity) -> String {
+pub(crate) fn matter_name(world: &World, entity: Entity) -> String {
     world
         .get::<RealMaterial>(entity)
         .map_or_else(|| DEFAULT_MATTER.to_owned(), |m| m.material.clone())
 }
 
 fn resistance(world: &World, entity: Entity, matter: Brittle) -> Option<Resistance> {
+    let rebar = world.get::<StructurePart>(entity).map_or(0.0, |p| p.rebar);
+    let matter = if rebar > 0.0 {
+        matter.reinforced(rebar)
+    } else {
+        matter
+    };
     if let Some(rubble) = world.get::<Rubble>(entity) {
         return Some(Resistance::cracked(matter, rubble));
     }
@@ -270,13 +277,13 @@ fn resistance(world: &World, entity: Entity, matter: Brittle) -> Option<Resistan
 /// Solide d'un objet dans le monde.
 #[derive(Debug, Clone)]
 pub(crate) struct Frame {
-    shape: ColliderShape3d,
-    offset: Vec3,
+    pub(crate) shape: ColliderShape3d,
+    pub(crate) offset: Vec3,
     pub(crate) center: Vec3,
     pub(crate) rotation: Quat,
     velocity: Vec3,
     spin: Vec3,
-    kind: BodyKind,
+    pub(crate) kind: BodyKind,
     density: f32,
     friction: f32,
 }
@@ -378,17 +385,18 @@ pub fn install_physics_with_destruction(engine: &mut Engine, config: Physics3dCo
     se_physics::add_physics3d_systems(engine, config);
     if first {
         engine.add_fixed_systems(after_physics.after(se_physics::physics3d_step));
+        crate::structure::install(engine);
         engine.add_fixed_systems(crate::soft::after_physics.after(se_physics::physics3d_step));
     }
 }
 
-fn settings(world: &mut World) -> DestructionSettings {
+pub(crate) fn settings(world: &mut World) -> DestructionSettings {
     let mut query = world.query::<&DestructionSettings>();
     query.iter(world).next().copied().unwrap_or_default()
 }
 
 /// Donne `run` accès à la physique et au cache, sortis du monde.
-fn with_ruins(world: &mut World, run: impl FnOnce(&mut World, &mut Physics3d, &mut Ruins)) {
+pub(crate) fn with_ruins(world: &mut World, run: impl FnOnce(&mut World, &mut Physics3d, &mut Ruins)) {
     world.resource_scope(|world, mut ruins: Mut<Ruins>| {
         if world.contains_resource::<Physics3d>() {
             world.resource_scope(|world, mut physics: Mut<Physics3d>| {
@@ -990,6 +998,10 @@ fn apply_strike(
     if world.get_entity(target).is_err() {
         return None;
     }
+    if crate::structure::bends(world, ruins.library.as_ref(), target) {
+        let failure = crate::structure::fold(world, physics, ruins, limits, (target, by), impact)?;
+        return Some((failure, impact.point));
+    }
     let frame = Frame::of(world, target)?;
     let resistance = known_resistance(world, ruins, target)?;
     let facing = impact.direction.normalize_or_zero().dot(frame.axis()).abs();
@@ -1020,6 +1032,9 @@ fn apply_strike(
 
 fn known_resistance(world: &World, ruins: &mut Ruins, target: Entity) -> Option<Resistance> {
     if world.get::<Breakable>(target).is_none() && world.get::<Rubble>(target).is_none() {
+        return None;
+    }
+    if crate::structure::bends(world, ruins.library.as_ref(), target) {
         return None;
     }
     let matter = solid(world, target).and_then(|()| ruins.brittle(&matter_name(world, target)));
@@ -1073,60 +1088,104 @@ fn shatter(
     entity: Entity,
     (resistance, failure, local, shard): (&Resistance, &Failure, Vec3, Option<usize>),
 ) -> usize {
-    if let Some(breakable) = world.get::<Breakable>(entity).cloned() {
-        let Some(frame) = Frame::of(world, entity) else {
-            return 0;
-        };
+    let Some(frame) = Frame::of(world, entity) else {
+        return 0;
+    };
+    if let Some(breakable) = world.get::<Breakable>(entity) {
         let max = limits.max_pieces.clamp(2, 1000);
         let pieces = breakable
             .pieces
             .unwrap_or_else(|| resistance.pieces(failure.energy, max))
             .clamp(2, max);
-        let rubble = Rubble {
-            shape: frame.shape.clone(),
-            offset: frame.offset,
-            pieces,
-            origin: local.to_array(),
-            seed: breakable.seed,
-            shell: breakable.shell,
-            anchors: if frame.kind == BodyKind::Fixed {
-                breakable.anchors
-            } else {
-                Anchors::None
-            },
-            strength: breakable.strength,
-            joint: breakable.joint,
-            density: frame.density,
-            friction: frame.friction,
-            broken_at: ruins.tick,
-            tint: world.get::<Model3d>(entity).map_or([1.0; 4], |m| m.tint),
-            model: world.get::<Model3d>(entity).map(|m| m.model.clone()),
-            movable: frame.kind == BodyKind::Dynamic,
-        };
-        let look = look_of(world, ruins, entity);
-        let free = rubble.anchors == Anchors::None;
-        let mut e = world.entity_mut(entity);
-        e.remove::<(Breakable, Collider3d, RigidBody3d, Model3d)>();
-        // Un mur en morceaux n'étouffe plus les sons.
-        if ruins.registry.contains("AudioOccluder") {
-            let _ = ruins.registry.remove(&mut e, "AudioOccluder");
-        }
-        e.insert((rubble, RubbleShards::default()));
-        if let Some(look) = look {
-            e.insert(look);
-        }
-        rebuild(world, physics, ruins, entity);
-        ruins.overload.remove(&entity);
+        let cut = Cut::of_family(&resistance.matter().family, [1; 3]);
+        break_up(world, physics, ruins, entity, &frame, (pieces, local, cut));
+        let free = world
+            .get::<Rubble>(entity)
+            .is_none_or(|r| r.anchors == Anchors::None);
         let reach = if free { f32::MAX } else { failure.radius };
         detach(world, physics, ruins, entity, &frame, (local, reach, None))
     } else {
-        let Some(frame) = Frame::of(world, entity) else {
-            return 0;
-        };
         let reach = failure.radius.min(half_extents(&frame.shape).length());
         detach(world, physics, ruins, entity, &frame, (local, reach, shard))
     }
 }
+
+/// Remplace un objet entier par ses morceaux, tous encore en place.
+pub(crate) fn break_up(
+    world: &mut World,
+    physics: &mut Physics3d,
+    ruins: &mut Ruins,
+    entity: Entity,
+    frame: &Frame,
+    (pieces, local, cut): (u16, Vec3, Cut),
+) {
+    let Some(breakable) = world.get::<Breakable>(entity).cloned() else {
+        return;
+    };
+    let bearing = crate::structure::bearing(world, entity);
+    let straight = world
+        .get::<crate::components::StructureWear>(entity)
+        .and_then(|w| w.straight.clone());
+    let rubble = Rubble {
+        shape: frame.shape.clone(),
+        offset: frame.offset,
+        pieces,
+        origin: local.to_array(),
+        seed: breakable.seed,
+        shell: breakable.shell.filter(|_| !matches!(cut, Cut::Slices(_))),
+        anchors: match (frame.kind == BodyKind::Fixed, breakable.anchors) {
+            (false, _) => Anchors::None,
+            // Un élément porteur tient par ses joints.
+            (true, Anchors::None) if bearing => Anchors::Bottom,
+            (true, anchors) => anchors,
+        },
+        strength: breakable.strength,
+        joint: breakable.joint,
+        density: frame.density,
+        friction: frame.friction,
+        broken_at: ruins.tick,
+        tint: world
+            .get::<Model3d>(entity)
+            .map(|m| m.tint)
+            .or(straight.as_ref().map(|s| s.tint))
+            .unwrap_or([1.0; 4]),
+        model: world
+            .get::<Model3d>(entity)
+            .map(|m| m.model.clone())
+            .or(straight.and_then(|s| s.model)),
+        movable: frame.kind == BodyKind::Dynamic && !world.entity(entity).contains::<Fallen>(),
+        cut,
+        rebar: world.get::<StructurePart>(entity).map_or(0.0, |p| p.rebar),
+    };
+    let look = look_of(world, ruins, entity);
+    let mut e = world.entity_mut(entity);
+    e.remove::<(Breakable, Collider3d, RigidBody3d, Model3d, Fallen)>();
+    // Un mur en morceaux n'étouffe plus les sons, et ce n'est plus une pièce de construction.
+    forget(&ruins.registry, &mut e, &["AudioOccluder", "BuildPiece", "Door", "NavObstacle"]);
+    e.insert((rubble, RubbleShards::default()));
+    if let Some(look) = look {
+        e.insert(look);
+    }
+    rebuild(world, physics, ruins, entity);
+    ruins.overload.remove(&entity);
+}
+
+/// Retire des composants d'autres crates, connus par leur nom.
+pub(crate) fn forget(
+    registry: &se_ecs::ComponentRegistry,
+    e: &mut bevy_ecs::world::EntityWorldMut<'_>,
+    names: &[&str],
+) {
+    for name in names {
+        if registry.contains(name) {
+            let _ = registry.remove(e, name);
+        }
+    }
+}
+
+/// Élément porteur tombé d'un seul tenant : fixe à l'origine, à remettre fixe s'il est réparé.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub struct Fallen;
 
 /// Aspect d'un objet que rien ne décrit à part son modèle : celui de sa matière.
 fn look_of(world: &World, ruins: &Ruins, entity: Entity) -> Option<Material3d> {
@@ -1217,7 +1276,7 @@ fn detach(
     frame: &Frame,
     (local, reach, struck): (Vec3, f32, Option<usize>),
 ) -> usize {
-    let Some(live) = ruins.live.get_mut(&entity) else {
+    let Some(live) = ruins.live.get(&entity) else {
         return 0;
     };
     let pattern = live.pattern.clone();
@@ -1237,15 +1296,30 @@ fn detach(
                 }),
         );
     }
-    for &i in &free {
-        live.held[i] = false;
+    // Les morceaux d'un élément porteur tiennent par ses joints : la structure en décide.
+    if !crate::structure::bearing(world, entity) {
+        let falling = pattern.unsupported(|i| live.held[i] && !free.contains(&i));
+        free.extend(falling);
     }
-    let falling = pattern.unsupported(|i| live.held[i]);
-    for &i in &falling {
-        live.held[i] = false;
-    }
-    free.extend(falling);
+    loosen(world, physics, ruins, entity, frame, free)
+}
+
+/// Détache les morceaux `free`, encore en place, d'un objet brisé. Renvoie leur nombre.
+pub(crate) fn loosen(
+    world: &mut World,
+    physics: &mut Physics3d,
+    ruins: &mut Ruins,
+    entity: Entity,
+    frame: &Frame,
+    mut free: Vec<usize>,
+) -> usize {
+    let Some(live) = ruins.live.get_mut(&entity) else {
+        return 0;
+    };
+    let pattern = live.pattern.clone();
     free.sort_unstable();
+    free.dedup();
+    free.retain(|i| std::mem::take(&mut live.held[*i]));
     let q = frame.rotation;
     let mut new = Vec::with_capacity(free.len());
     for &i in &free {
@@ -1577,6 +1651,13 @@ fn check_loads(
     all.sort_unstable();
     let mut broke = false;
     for entity in all {
+        // Un élément porteur est jugé avec son bâtiment.
+        if crate::structure::bearing(world, entity) {
+            continue;
+        }
+        if crate::structure::bends(world, ruins.library.as_ref(), entity) {
+            continue;
+        }
         let (Some(frame), Some(resistance)) = (
             Frame::of(world, entity),
             known_resistance(world, ruins, entity),
