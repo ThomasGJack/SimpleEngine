@@ -209,6 +209,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Corps mous.** Une balle de mousse lancée au sol roule puis s'arrête, au lieu de se balancer plus d'une minute, et un corps mou posé coûte près de trois fois moins de calcul.
 - **Un objet posé reste droit chez tous les joueurs.** Un corps au repos frémit de quelques microns : le serveur le croyait en mouvement et n'envoyait jamais sa pose exacte. Un objet accroché à 100 m de son support pouvait s'afficher 20 cm à côté. Ces frémissements ne coûtent plus de débit non plus.
 - **Moins de débit sous la pluie.** Le séchage de chaque surface mouillée n'est plus renvoyé cinq fois par seconde aux joueurs.
+- **Un essai de l'IA ne fait plus bannir un joueur.** `action_perform` garde toutes ses vérifications, mais un refus n'est plus reproché au joueur par l'anti-triche.
+- **Un objet lâché tombe au sol.** Porté puis lâché, un objet sans corps physique restait suspendu à hauteur de main.
+- **Un joueur mort ne marche plus**, quelle que soit la cause (tir, foudre, script), et repart dès que sa vie remonte.
 - **Fumée, flammes et particules vivantes en ligne.** Chez les joueurs connectés à un serveur, tous les effets restaient figés à leur premier instant.
 - **Un joueur en train d'entrer survit à un redémarrage du serveur.** Celui qui attendait sa place ou la lecture de sa sauvegarde restait bloqué sur « connexion perdue » ; il entre maintenant tout seul, comme un joueur déjà en jeu.
 - **Aucune progression perdue quand la base hésite.** Un joueur dont la base refusait l'écriture un instant pouvait revenir avec une ancienne sauvegarde. Sa dernière version est gardée, relue à son retour et retentée.
