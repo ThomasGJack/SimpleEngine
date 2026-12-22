@@ -190,6 +190,8 @@ pub struct Contact {
 pub struct Report {
     /// Façon de chercher.
     pub mode: Mode,
+    /// L'antenne est sous l'eau ; dehors, elle n'entend rien.
+    pub under_water: bool,
     /// Vitesse du son autour de l'antenne (m/s).
     pub sound_speed_ms: f32,
     /// Eau sous l'antenne (m).
@@ -299,7 +301,7 @@ fn open_water(ground: &WorldGround<'_>, from: Vec3, to: Vec3) -> bool {
 /// Écoute depuis le véhicule `id`.
 ///
 /// # Errors
-/// Véhicule inconnu, sans sonar en état, ou antenne hors de l'eau.
+/// Véhicule inconnu, ou sans sonar en état.
 pub fn listen(world: &mut World, id: EntityId, mode: Mode) -> Result<Report, String> {
     let (entity, vehicle, state, _) = vehicle_of(world, id).map_err(|e| e.to_string())?;
     let Some((mount, antenna)) = antenna_of(&vehicle.params, &state) else {
@@ -315,12 +317,17 @@ pub fn listen(world: &mut World, id: EntityId, mode: Mode) -> Result<Report, Str
     };
     let ground = WorldGround::new(world, Some(entity));
     let ear = own.at + own.turn * mount;
-    let surface = ground
-        .water_level(ear.x, ear.z)
-        .filter(|w| *w > ear.y)
-        .ok_or_else(|| {
-            format!("le sonar du véhicule {id} est hors de l'eau : le placer sous la flottaison")
-        })?;
+    let Some(surface) = ground.water_level(ear.x, ear.z).filter(|w| *w > ear.y) else {
+        return Ok(Report {
+            mode,
+            under_water: false,
+            sound_speed_ms: 0.0,
+            below_m: 0.0,
+            reach_m: 0.0,
+            contacts: Vec::new(),
+            heard_by: Vec::new(),
+        });
+    };
     let speed = sound_speed(TEMPERATURE, SALINITY, surface - ear.y);
     let wind = {
         let w = ground.wind(Vec3::new(ear.x, surface + 10.0, ear.z));
@@ -396,6 +403,7 @@ pub fn listen(world: &mut World, id: EntityId, mode: Mode) -> Result<Report, Str
     contacts.sort_by(|a, b| b.margin_db.total_cmp(&a.margin_db));
     Ok(Report {
         mode,
+        under_water: true,
         sound_speed_ms: speed,
         below_m: ear.y - ground.height(ear.x, ear.z),
         reach_m: reach,

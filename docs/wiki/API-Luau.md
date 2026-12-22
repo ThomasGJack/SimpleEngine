@@ -14,8 +14,8 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (6)
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (8)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
@@ -870,81 +870,6 @@ local eau = liquid.optics({ liquid = "eau", angles = { 0, 80 } })
 log.info("reflet de face", eau.reflectance_by_angle["0"])
 ```
 
-## vehicle
-
-Atelier de véhicules : créer, régler, réparer pièce par pièce.
-
-### vehicle.create
-
-`vehicle.create(args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, position: {number}?, yaw: number?, name: string?}): EntityId`
-
-Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.
-
-```lua
-local auto = vehicle.create({ text = "une berline de 1500 kg à traction", position = { 20, 0, 0 } })
-vehicle.create({ example = "moto", parts = { moteur = { power_kw = 60 } }, position = { 24, 0, 0 } })
-log.info("voiture", auto)
-```
-
-### vehicle.examples
-
-`vehicle.examples(): {string}`
-
-Noms des exemples de l'atelier : un ou plusieurs par famille de véhicule.
-
-```lua
-log.info(table.concat(vehicle.examples(), ", "))
-```
-
-### vehicle.state
-
-`vehicle.state(vehicle: EntityId): {family: string, mass: number, speed_kmh: number, energy_left: number, parts: {{name: string, kind: string, state: number}}}`
-
-Masse (kg), vitesse, énergie restante (0 à 1) et état de chaque pièce (0 à 100).
-
-```lua
-local moto = vehicle.create({ example = "moto", position = { 20, 0, 0 } })
-for _, piece in vehicle.state(moto).parts do
-    log.info(piece.name, piece.state)
-end
-```
-
-### vehicle.set_part
-
-`vehicle.set_part(vehicle: EntityId, part: string, settings: any): number`
-
-Règle une pièce pendant la partie, ou en ajoute une (kind, size), et renvoie la masse du véhicule (kg).
-
-```lua
-local auto = vehicle.create({ example = "sportive", position = { 20, 0, 0 } })
-vehicle.set_part(auto, "moteur", { power_kw = 300 })
-vehicle.set_part(auto, "coffre", { kind = "load", position = { 0, 0.2, 1.4 }, size = { 1, 0.4, 0.6 }, mass = 60 })
-```
-
-### vehicle.remove_part
-
-`vehicle.remove_part(vehicle: EntityId, part: string): number`
-
-Retire une pièce et renvoie la masse du véhicule (kg).
-
-```lua
-local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
-vehicle.set_part(auto, "coffre", { kind = "load", size = { 1, 0.4, 0.6 }, mass = 60 })
-vehicle.remove_part(auto, "coffre")
-```
-
-### vehicle.repair
-
-`vehicle.repair(vehicle: EntityId, part: string?): {string}`
-
-Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.
-
-```lua
-local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
-vehicle.repair(auto, "moteur")
-log.info(#vehicle.repair(auto), "pièces remises à neuf")
-```
-
 ## gas
 
 Gaz réels : pression, fuites, vérins, explosions.
@@ -1030,6 +955,116 @@ Pression en un point : altitude, profondeur sous l'eau ou intérieur d'un volume
 ```lua
 local plongeur = gas.pressure({ point = { 0, -30, 0 } })
 log.info(plongeur.absolute_bars)
+```
+
+## vehicle
+
+Atelier de véhicules : créer, régler, réparer pièce par pièce.
+
+### vehicle.create
+
+`vehicle.create(args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, position: {number}?, yaw: number?, name: string?}): EntityId`
+
+Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.
+
+```lua
+local auto = vehicle.create({ text = "une berline de 1500 kg à traction", position = { 20, 0, 0 } })
+vehicle.create({ example = "moto", parts = { moteur = { power_kw = 60 } }, position = { 24, 0, 0 } })
+log.info("voiture", auto)
+```
+
+### vehicle.examples
+
+`vehicle.examples(): {string}`
+
+Noms des exemples de l'atelier : un ou plusieurs par famille de véhicule.
+
+```lua
+log.info(table.concat(vehicle.examples(), ", "))
+```
+
+### vehicle.state
+
+`vehicle.state(vehicle: EntityId): {family: string, mass: number, speed_kmh: number, energy_left: number, parts: {{name: string, kind: string, state: number}}}`
+
+Masse (kg), vitesse, énergie restante (0 à 1) et état de chaque pièce (0 à 100).
+
+```lua
+local moto = vehicle.create({ example = "moto", position = { 20, 0, 0 } })
+for _, piece in vehicle.state(moto).parts do
+    log.info(piece.name, piece.state)
+end
+```
+
+### vehicle.set_part
+
+`vehicle.set_part(vehicle: EntityId, part: string, settings: any): number`
+
+Règle une pièce pendant la partie, ou en ajoute une (kind, size), et renvoie la masse du véhicule (kg).
+
+```lua
+local auto = vehicle.create({ example = "sportive", position = { 20, 0, 0 } })
+vehicle.set_part(auto, "moteur", { power_kw = 300 })
+vehicle.set_part(auto, "coffre", { kind = "load", position = { 0, 0.2, 1.4 }, size = { 1, 0.4, 0.6 }, mass = 60 })
+```
+
+### vehicle.remove_part
+
+`vehicle.remove_part(vehicle: EntityId, part: string): number`
+
+Retire une pièce et renvoie la masse du véhicule (kg).
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+vehicle.set_part(auto, "coffre", { kind = "load", size = { 1, 0.4, 0.6 }, mass = 60 })
+vehicle.remove_part(auto, "coffre")
+```
+
+### vehicle.repair
+
+`vehicle.repair(vehicle: EntityId, part: string?): {string}`
+
+Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+vehicle.repair(auto, "moteur")
+log.info(#vehicle.repair(auto), "pièces remises à neuf")
+```
+
+### vehicle.naval
+
+`vehicle.naval(vehicle: EntityId): {draft_m: number?, freeboard_m: number?, metacentre_m: number?, capsize_deg: number?, displacement_m3: number, crush_depth_m: number?, dive_trim_deg: number?, depth_m: number?, flooded_kg: number, ballast_percent: number, air_percent: number, compartments: {{volume_m3: number, water_percent: number, hole_cm2: number}}}`
+
+Bateau ou sous-marin : tirant d'eau, stabilité, profondeur, eau embarquée et état de chaque compartiment.
+
+```lua
+local sousmarin = vehicle.create({ example = "sous-marin", position = { 20, 0, 0 } })
+log.info("cède à", vehicle.naval(sousmarin).crush_depth_m, "m")
+```
+
+### vehicle.sonar
+
+`vehicle.sonar(vehicle: EntityId, mode: string?): {mode: string, under_water: boolean, sound_speed_ms: number, below_m: number, reach_m: number, contacts: {{id: EntityId, name: string?, bearing_deg: number, margin_db: number, range_m: number?, depth_m: number?, echo_s: number?, closing_ms: number?}}, heard_by: {EntityId}}`
+
+Sonar du véhicule : "active" (par défaut) émet et mesure la distance, mais se fait entendre ; "passive" n'écoute que les bruits et ne donne qu'une direction.
+
+```lua
+local sousmarin: EntityId?
+
+function on_start(self: EntityId)
+    entity.create({ Transform3d = { translation = { 500, 0, 0 } }, Water = { size = { 400, 400 }, depth = 60 } })
+    sousmarin = vehicle.create({ example = "sous-marin", position = { 500, 0, 0 } })
+    vehicle.create({ example = "bateau", position = { 560, 0, -90 } })
+end
+
+function on_tick(self: EntityId, dt: number)
+    if sousmarin then
+        for _, echo in vehicle.sonar(sousmarin, "active").contacts do
+            log.info(echo.name, "à", echo.range_m, "m")
+        end
+    end
+end
 ```
 
 ## destruction

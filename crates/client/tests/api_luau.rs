@@ -106,6 +106,7 @@ impl Fixture {
             &mut engine,
             se_physics::Physics3dConfig::default(),
         );
+        se_liquid::install_liquids(&mut engine);
         se_wind::install_wind(&mut engine);
         se_anim::register_anim_components(&mut engine.registry).unwrap();
         se_nav::install_nav(&mut engine).unwrap();

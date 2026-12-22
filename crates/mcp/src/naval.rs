@@ -33,7 +33,7 @@ pub fn naval_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "vehicle_sonar",
-            description: "Écoute depuis le véhicule `id`, muni d'une pièce « sonar » sous l'eau (vehicle_part l'ajoute ; réglages power_db, frequency_khz, beam). `mode` : « active » (défaut) émet et mesure distance, profondeur et vitesse de rapprochement de chaque coque, mais les autres sonars l'entendent (`heard_by`) ; « passive » n'entend que le bruit des navires qui avancent, et ne donne que leur direction. Portée calculée par l'équation du sonar : absorption de l'eau, bruit de la mer selon le vent, taille et orientation de la cible ; le relief du fond cache. `below_m` : eau sous l'antenne.",
+            description: "Écoute depuis le véhicule `id`, muni d'une pièce « sonar » sous l'eau (vehicle_part l'ajoute ; réglages power_db, frequency_khz, beam). `mode` : « active » (défaut) émet et mesure distance, profondeur et vitesse de rapprochement de chaque coque, mais les autres sonars l'entendent (`heard_by`) ; « passive » n'entend que le bruit des navires qui avancent, et ne donne que leur direction. Portée calculée par l'équation du sonar : absorption de l'eau, bruit de la mer selon le vent, taille et orientation de la cible ; le relief du fond cache. `below_m` : eau sous l'antenne ; `under_water: false` : elle est hors de l'eau et n'entend rien.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
@@ -83,11 +83,15 @@ impl ToolContext<'_> {
         let id = arg_entity(args, "id")?;
         let mode = Mode::parse(args.get("mode").and_then(Value::as_str).unwrap_or_default())?;
         let report = listen(&mut self.engine.world, id, mode)?;
-        let summary = format!(
-            "{} navires entendus, portée {:.0} m",
-            report.contacts.len(),
-            report.reach_m
-        );
+        let summary = if !report.under_water {
+            "antenne hors de l'eau : placer la pièce « sonar » sous la flottaison".to_owned()
+        } else {
+            format!(
+                "{} navires entendus, portée {:.0} m",
+                report.contacts.len(),
+                report.reach_m
+            )
+        };
         Ok((vec![json_text(&rounded(to_value(&report)?))], summary))
     }
 }
