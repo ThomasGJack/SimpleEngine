@@ -19,6 +19,9 @@ pub enum StarterError {
     /// Fichiers du modèle impossibles à calculer.
     #[error("modèle impossible à préparer : {0}")]
     Generate(String),
+    /// Jeu solo impossible à passer en ligne.
+    #[error("{0}")]
+    Online(String),
     /// Exemple inconnu.
     #[error("exemple « {name} » introuvable ; exemples disponibles : {known}")]
     UnknownExample {
