@@ -98,6 +98,35 @@ fn shift(world: vec3<f32>) -> vec2<f32> {
     return vec2<f32>(moved.x, -moved.y) * 0.5;
 }
 
+// Poids de Catmull-Rom : relire l'historique entre deux pixels sans le flouter un peu plus à chaque
+// image.
+fn catmull(f: f32) -> vec4<f32> {
+    let a = f * (f * (1.0 - 0.5 * f) - 0.5);
+    let b = 1.0 + f * f * (1.5 * f - 2.5);
+    let c = f * (0.5 + f * (2.0 - 1.5 * f));
+    return vec4<f32>(a, b, c, f * f * (0.5 * f - 0.5));
+}
+
+fn sharp(tex: texture_2d<f32>, base: vec2<i32>, f: vec2<f32>) -> vec4<f32> {
+    let wx = catmull(f.x);
+    let wy = catmull(f.y);
+    let last = vec2<i32>(params.size.xy) - 1;
+    var sum = vec4<f32>(0.0);
+    var low = vec4<f32>(1e30);
+    var high = vec4<f32>(-1e30);
+    for (var y = 0; y < 4; y++) {
+        for (var x = 0; x < 4; x++) {
+            let c = textureLoad(tex, clamp(base + vec2<i32>(x - 1, y - 1), vec2<i32>(0), last), 0);
+            sum += wx[x] * wy[y] * c;
+            if x > 0 && x < 3 && y > 0 && y < 3 {
+                low = min(low, c);
+                high = max(high, c);
+            }
+        }
+    }
+    return clamp(sum, low, high);
+}
+
 struct Past {
     // Part des quatre voisins encore valables (0 : rien à garder), pour le diffus et le reflet.
     weight: f32,
@@ -144,6 +173,13 @@ fn recall(uv: vec2<f32>, g: Guide, t: f32) -> Past {
     out.diffuse /= out.weight;
     out.specular /= max(out.specular_weight, 1e-6);
     out.state /= out.weight;
+    // Loin des bords et entre deux pixels.
+    if out.weight > 0.999 && any(abs(f - 0.5) < vec2<f32>(0.45)) {
+        out.diffuse = sharp(past_diffuse, base, f);
+        if out.specular_weight > 0.999 {
+            out.specular = sharp(past_specular, base, f);
+        }
+    }
     return out;
 }
 
