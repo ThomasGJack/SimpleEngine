@@ -88,7 +88,7 @@ Rouvre le projet : l'éditeur propose de restaurer la sauvegarde automatique, fa
 
 ## Le jeu en ligne
 
-- **Personne ne peut rejoindre** : le serveur doit rester ouvert, et l'adresse de `multijoueur.toml` doit être celle de l'ordinateur qui le lance.
+- **Personne ne peut rejoindre** : le serveur doit rester ouvert, et l'adresse de `multijoueur.toml` doit être celle de l'ordinateur qui le lance. Le serveur l'affiche au démarrage.
 - **Ça marche chez moi, pas chez un ami** : autorise `server.exe` dans le pare-feu Windows. Par Internet, il faut aussi ouvrir le port UDP 5000 sur la box, ou louer un serveur.
 - **« version de protocole »** : le jeu et le serveur viennent de deux builds différents. Compile de nouveau et redistribue les deux.
 

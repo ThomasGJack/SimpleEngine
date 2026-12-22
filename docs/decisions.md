@@ -1168,6 +1168,7 @@ Test à 1000 joueurs sur le PC fixe, optimisé, 5 passes avant et 5 après en al
 | Sujet | Décision | Raison |
 |---|---|---|
 | Perte du GPU | Tout le rendu est recréé (périphérique, textures, modèles, écrans) à partir de l'ECS et des assets ; aucun état de jeu ne vit sur la carte graphique | Rien à sauvegarder avant la perte, qui arrive sans prévenir |
+| Pilote pendant la reprise | Gardé chargé jusqu'à la réouverture, puis relu du disque si elle échoue | Sans shader à compiler, une scène 2D mettait 9,8 s à revenir sur une machine chargée, contre 0,1 s de travail pour le moteur |
 | Essai de la reprise | Outil MCP `test_gpu_loss`, qui détruit vraiment le périphérique | Une reprise jamais essayée ne marche pas le jour où elle sert |
 | Pipelines | Créés avant la première image continue pour la qualité choisie et pour le dernier palier de la qualité automatique ; toute création passe par `three/pipelines.rs`, qui la compte | Une compilation en pleine partie fige l'image ; le compteur rend l'oubli visible dans un test |
 | `renderer.rs` | Découpé en modules d'un même dossier, sans changer le contenu des fonctions | Plusieurs phases peuvent y travailler en même temps |
@@ -1597,6 +1598,9 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Physique 3D | Rapier en double précision (`rapier3d-f64`, même famille que `rapier3d`), conversions réunies dans `se_physics::convert` ; la 2D reste en simple précision | Une seule physique pour tous les joueurs, où qu'ils soient : décaler l'origine n'aide pas un serveur dont les joueurs sont à 200 km les uns des autres |
 | Prix de la double précision | Rapier tel quel : 39 % de temps en plus sur la scène de la phase 117 (un cœur, conteneur) | Un vecteur du processeur porte deux fois moins de nombres en 64 bits qu'en 32 |
 | Changements vus entre deux pas de physique | Corrigé dans notre copie de Rapier (`PhysicsWorld::detect_collisions`), pas chez chaque appelant | Casse, monde miroir, outils et montée de marches passent tous par là ; le pas de simulation ne change pas |
+| Repère d'un circuit | `Track::origin` : le centre du monde s'il est proche, sinon un point rond près du premier point ; les points de la route (`Node`) sont en 64 bits dans le monde | Un modèle de route écrit en coordonnées du monde perd ses millimètres loin du centre ; près du centre, les fichiers produits ne changent pas |
+| Force des aimants | Au plus 7 g pour le plus léger des deux corps (`MOST_PULL`) | Un vrai aimant tire un clou à plus de 100 g, plus que ce qu'un contact souple retient : il traversait l'aimant. À 7 g il s'enfonce de moins de 2 mm. Limite connue : une petite pièce de fer ne porte pas, par une articulation, plus de six fois son poids |
+| Place dans un véhicule | Gardée dans la sauvegarde du joueur (`@seat`), rendue à moins de 500 m du véhicule | Une mise à jour du serveur ne fait plus tomber un pilote ; une voiture partie avec un autre conducteur ne téléporte pas l'ancien |
 | Une seule physique, en 64 bits | Sur le PC fixe, scène de la phase 117 à 16 fils : 9,37 ms en simple précision, 10,75 ms après la fusion, 9,56 ms ensuite (médiane de trois passages, tous sous 10 ms ; 46,7 ms sur un fil). Contrôle de la version entrée dans le lot 7, PC un peu plus occupé : 9,34, 9,87 et 9,94 ms, contre 10,04 à 10,76 pour la version précédente relancée au même moment ; la marge est mince, on ne compare que des passages de la même session. On garde le 64 bits partout, et le temps manquant s'est gagné sur ce que Rapier faisait encore sur un seul cœur (enregistrement des paires, couleurs de peu de contacts, statistiques, tampons), sans changer le résultat au bit près | Deux physiques, une près du centre et une au loin, doubleraient les essais et feraient changer un objet de règles en route |
 | Compilation de la physique | `rapier3d-f64`, `parry3d-f64` et `se_physics` en une seule unité de code, en `release` comme en `dist` | Sur le PC fixe, 5 % de temps en moins par tick ; seules ces trois compilations s'allongent |
 | Fils gardés éveillés entre deux boucles | Essayé et écarté : aucun gain mesuré sur le PC fixe | Des cœurs occupés à attendre pour rien |
@@ -1664,7 +1668,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Lissage entre images | En ultra, vue immobile : vraie moyenne ; ailleurs, un point très lumineux pèse moins | La moyenne pondérée perdait jusqu'à un quart de la lumière des petites lampes, mais elle évite le scintillement en mouvement |
 | Sonde de réflexion | Posée seule hors des objets quand la scène n'en choisit pas la place | Un métal reflétait l'intérieur de l'objet où la sonde tombait |
 | Sondes de Lueur | Place arrondie au quart de voxel ; une sonde à égale distance de deux murs ne bouge pas | Les cartes graphiques ne lisent pas une texture avec la même finesse : une sonde décalée d'un rien voyait d'autres voxels, et la façade changeait de teinte d'une carte à l'autre |
-| Cache de lumière de Lueur | Lu à un vingtième de voxel devant la surface touchée | Un sol ou un mur aux cotes rondes tombe pile entre deux voxels : la carte graphique choisissait lequel répondait |
+| Cache de lumière de Lueur | Lu à un vingtième de voxel devant la surface touchée par un rayon matériel | Un sol ou un mur aux cotes rondes tombe pile entre deux voxels : la carte graphique choisissait lequel répondait |
 | Préréglage bas | Garde sa lumière ambiante uniforme : une pièce fermée et éteinte n'y est pas noire | Aucun calcul d'éclairage indirect sur les petites machines |
 
 ## Atelier de véhicules (phase 166) — 2026-12-22
@@ -1942,3 +1946,11 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Parent supprimé par un autre éditeur | L'enfant reste, sans son lien | Mieux vaut un objet détaché qu'un objet perdu |
 | Protocole de collaboration | Version 3 | Nouvelle commande `restore_placement` |
 | Index des ID | Tenu à jour à chaque ID posé ou retiré, au lieu d'être refait quand un ID manque ; `EntityId` ne se modifie plus sur place | Vérifier qu'un ID est libre parcourait toute la scène, pour chaque objet recréé |
+
+## Jeu exporté, essayé hors du moteur (chasse aux bugs) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Images d'un jeu en ligne | Ni planche ni KTX2 : noms et formats du projet gardés, comme pour un jeu moddable | Le serveur désigne les images par leur nom d'origine ; le paquet est un peu plus gros, mais rien ne manque |
+| Assets cités par le serveur seul | Embarqués dans le jeu ; ses scripts et réglages restent chez lui | Une pièce créée par un script du serveur doit s'afficher, sans révéler les règles |
+| Passage du solo à la partie en ligne | Même taille, même place, même plein écran | Le joueur ne doit pas voir une autre application s'ouvrir |

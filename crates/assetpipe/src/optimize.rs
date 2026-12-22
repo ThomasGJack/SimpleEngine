@@ -115,13 +115,16 @@ impl PipelineReport {
     /// Résumé en une ligne.
     #[must_use]
     pub fn summary(&self) -> String {
+        // De toutes petites images grossissent une fois réunies dans une planche.
+        let percent = self.reduction_percent().round();
+        let sign = if percent < 0.0 { '+' } else { '−' };
         format!(
-            "assets : {} fichiers / {} octets → {} fichiers / {} octets (−{:.0} %)",
+            "assets : {} fichiers / {} octets → {} fichiers / {} octets ({sign}{:.0} %)",
             self.files_before,
             self.bytes_before,
             self.files_after,
             self.bytes_after,
-            self.reduction_percent()
+            percent.abs()
         )
     }
 }
@@ -603,6 +606,20 @@ mod tests {
 
     fn png(w: u32, h: u32, rgba: [u8; 4]) -> Vec<u8> {
         crate::encode_png(w, h, &rgba.repeat((w * h) as usize)).unwrap()
+    }
+
+    #[test]
+    fn a_package_that_grows_says_so() {
+        let summary = |after| {
+            let report = PipelineReport {
+                bytes_before: 100,
+                bytes_after: after,
+                ..PipelineReport::default()
+            };
+            report.summary()
+        };
+        assert!(summary(199).ends_with("(+99 %)"), "{}", summary(199));
+        assert!(summary(60).ends_with("(−40 %)"), "{}", summary(60));
     }
 
     #[test]

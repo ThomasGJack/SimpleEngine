@@ -50,7 +50,7 @@ pub struct TankRequest {
     /// Nom affiché dans la hiérarchie.
     pub name: Option<String>,
     /// Centre du fond (m).
-    pub position: Option<[f32; 3]>,
+    pub position: Option<[f64; 3]>,
     /// Taille intérieure : X, hauteur, Z (m).
     pub size: Option<[f32; 3]>,
     /// Remplace le contenu.
@@ -72,7 +72,7 @@ pub struct SurfaceRequest {
     /// Nom affiché dans la hiérarchie.
     pub name: Option<String>,
     /// Centre de la surface (m) : la hauteur est le niveau.
-    pub position: Option<[f32; 3]>,
+    pub position: Option<[f64; 3]>,
     /// Taille X, Z (m).
     pub size: Option<[f32; 2]>,
     /// Profondeur (m).
@@ -215,7 +215,7 @@ pub fn tank_command(world: &mut World, request: TankRequest) -> Result<Plan, Str
     } else {
         let id = allocate(world);
         let position = request.position.unwrap_or_default();
-        finite("position", &position)?;
+        finite("position", &position.map(|v| v as f32))?;
         let name = request.name.as_deref().unwrap_or("Cuve");
         commands.push(create(
             id,
@@ -383,18 +383,18 @@ pub(crate) fn create(id: EntityId, components: Value) -> Command {
 pub(crate) fn move_and_rename(
     world: &mut World,
     id: EntityId,
-    position: Option<[f32; 3]>,
+    position: Option<[f64; 3]>,
     name: Option<&str>,
     commands: &mut Vec<Command>,
 ) -> Result<(), String> {
     if let Some(position) = position {
-        finite("position", &position)?;
+        finite("position", &position.map(|v| v as f32))?;
         let entity = entity_by_id(world, id).map_err(|e| e.to_string())?;
         let mut t = world
             .get::<Transform3d>(entity)
             .copied()
             .unwrap_or_default();
-        t.translation = position.into();
+        t.set_position(position.into());
         commands.push(set(id, "Transform3d", json_of(&t)?));
     }
     if let Some(name) = name {
@@ -465,7 +465,7 @@ pub fn surface_command(world: &mut World, request: SurfaceRequest) -> Result<Pla
     } else {
         let id = allocate(world);
         let position = request.position.unwrap_or_default();
-        finite("position", &position)?;
+        finite("position", &position.map(|v| v as f32))?;
         commands.push(create(
             id,
             json!({

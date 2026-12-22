@@ -10,9 +10,10 @@ use std::time::{Duration, Instant};
 use bevy_ecs::change_detection::Tick;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use se_ecs::{ComponentRegistry, ComponentWatch};
+use se_ecs::{ComponentRegistry, ComponentWatch, Transform3d};
 use se_mcp::{Permission, ToolContent, ToolDef};
 use se_net::{PlayerSave, PlayerStateKeeper, give_back_id, remember_id};
+use se_vehicle::{Seated, enter_vehicle};
 use serde_json::{Map, Value, json};
 
 use crate::GameServer;
@@ -24,8 +25,16 @@ const PERIOD: Duration = Duration::from_secs(1);
 /// à son retour, ce qui lui appartient dans le monde le désigne encore.
 const IDS_KEY: &str = "@ids";
 
-/// Nombre de composants gardés par joueur, au plus.
-const MAX_COMPONENTS: usize = 64;
+/// Place occupée dans un véhicule, dans la sauvegarde d'un joueur.
+const SEAT_KEY: &str = "@seat";
+
+/// Un joueur reprend sa place si le véhicule est resté à cette distance (m). Un avion vole
+/// quelques secondes sans pilote pendant une mise à jour ; une voiture partie au loin avec
+/// un autre n'attire plus son ancien conducteur.
+const SEAT_REACH: f64 = 500.0;
+
+/// Nombre de composants gardés par joueur, au plus (un bit chacun, et un pour la place).
+const MAX_COMPONENTS: usize = 63;
 
 /// Liste partagée entre l'outil MCP et le relevé fait à chaque tick.
 pub type SharedPlayerSave = Arc<Mutex<PlayerSave>>;
@@ -51,12 +60,33 @@ pub struct AvatarState {
     /// Composants sauvegardés que le jeu n'a pas su relire (forme changée par une mise à
     /// jour) : rendus tels quels à la sauvegarde, au lieu d'être effacés.
     unread: HashMap<Entity, Map<String, Value>>,
+    /// Le joueur reprend sa place dans son véhicule (pas s'il renaît au point d'apparition).
+    seats: bool,
+}
+
+/// Rassied `avatar` à la place sauvegardée. Place prise, véhicule parti ou disparu : il
+/// reste à pied, là où il était.
+fn sit_back(world: &mut World, avatar: Entity, saved: &Value) {
+    let Ok(seated) = serde_json::from_value::<Seated>(saved.clone()) else {
+        return;
+    };
+    let Some(vehicle) = se_ecs::find_entity(world, seated.vehicle) else {
+        return;
+    };
+    let place = |e| world.get::<Transform3d>(e).map(Transform3d::position);
+    let near = place(avatar)
+        .zip(place(vehicle))
+        .is_some_and(|(a, b)| a.distance(b) <= SEAT_REACH);
+    if near && let Err(e) = enter_vehicle(world, avatar, vehicle, Some(usize::from(seated.seat))) {
+        eprintln!("retour d'un joueur dans son véhicule impossible, il reste à pied : {e}");
+    }
 }
 
 impl AvatarState {
-    /// Relevé d'après `shared`, avec les composants connus de `registry`.
+    /// Relevé d'après `shared`, avec les composants connus de `registry`. `seats` : un joueur
+    /// qui revient reprend sa place dans son véhicule.
     #[must_use]
-    pub fn new(registry: ComponentRegistry, shared: SharedPlayerSave) -> Self {
+    pub fn new(registry: ComponentRegistry, shared: SharedPlayerSave, seats: bool) -> Self {
         let mut this = Self {
             registry,
             shared,
@@ -65,6 +95,7 @@ impl AvatarState {
             last: Tick::new(0),
             seen: HashMap::new(),
             unread: HashMap::new(),
+            seats,
         };
         this.reload();
         this
@@ -79,6 +110,12 @@ impl AvatarState {
         let unread = self.unread.get(&avatar);
         if let Some(ids) = remember_id(world, avatar, unread.and_then(|u| u.get(IDS_KEY))) {
             state.insert(IDS_KEY.to_owned(), ids);
+        }
+        if self.seats
+            && let Some(seated) = world.get::<Seated>(avatar)
+            && let Ok(seated) = serde_json::to_value(seated)
+        {
+            state.insert(SEAT_KEY.to_owned(), seated);
         }
         for (name, value) in unread.into_iter().flatten() {
             state.entry(name).or_insert_with(|| value.clone());
@@ -104,6 +141,11 @@ impl AvatarState {
             .filter_map(|n| watch(n, false))
             .chain(save.periodic.iter().filter_map(|n| watch(n, true)))
             .collect();
+        if self.seats
+            && let Some(seated) = self.registry.watch("Seated")
+        {
+            self.watches.push((seated, false));
+        }
         // Liste différente : tous les joueurs sont relevés de nouveau.
         self.seen.clear();
     }
@@ -217,7 +259,7 @@ impl PlayerStateKeeper for AvatarState {
         let Ok(mut entity) = world.get_entity_mut(avatar) else {
             return;
         };
-        for (name, value) in components.iter().filter(|(name, _)| *name != IDS_KEY) {
+        for (name, value) in components.iter().filter(|(name, _)| !name.starts_with('@')) {
             if let Err(e) = self.registry.insert(&mut entity, name, value.clone()) {
                 eprintln!("sauvegarde du joueur : {name} illisible, gardé tel quel en base : {e}");
                 self.unread
@@ -225,6 +267,11 @@ impl PlayerStateKeeper for AvatarState {
                     .or_default()
                     .insert(name.clone(), value.clone());
             }
+        }
+        if self.seats
+            && let Some(seated) = components.get(SEAT_KEY)
+        {
+            sit_back(world, avatar, seated);
         }
     }
 }
@@ -235,7 +282,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     let names = json!({ "type": "array", "items": { "type": "string" } });
     vec![ToolDef {
         name: "player_save",
-        description: "Ce que les joueurs gardent quand ils partent, quand le serveur redémarre ou plante, et quand la base est coupée. Sans argument : la liste en vigueur et l'état de la sauvegarde. `keep` : composants de l'avatar mis à l'abri dès qu'ils changent (défaut Inventory, Wallet, Skills, QuestLog) ; `periodic` : composants qui changent sans arrêt, mis à l'abri chaque seconde (défaut Job, CriminalRecord, Data). Appliqué tout de suite ; `previous` donne la liste d'avant, à renvoyer pour annuler. `player` (nom) : ajoute `state`, ce qui est gardé de ce joueur connecté. Pour garder la liste après un redémarrage : section [player_save] du .seserver.",
+        description: "Ce que les joueurs gardent quand ils partent, quand le serveur redémarre ou plante, et quand la base est coupée. Sans argument : la liste en vigueur et l'état de la sauvegarde. `keep` : composants de l'avatar mis à l'abri dès qu'ils changent (défaut Inventory, Wallet, Skills, QuestLog) ; `periodic` : composants qui changent sans arrêt, mis à l'abri chaque seconde (défaut Job, CriminalRecord, Data). La place occupée dans un véhicule est toujours gardée. Appliqué tout de suite ; `previous` donne la liste d'avant, à renvoyer pour annuler. `player` (nom) : ajoute `state`, ce qui est gardé de ce joueur connecté. Pour garder la liste après un redémarrage : section [player_save] du .seserver.",
         schema: json!({ "type": "object", "properties": {
             "keep": names, "periodic": names, "player": { "type": "string" }
         } }),
@@ -332,7 +379,8 @@ mod tests {
             periodic: vec!["Clock".to_owned()],
         };
         assert!(check(&save, &registry).is_ok());
-        let mut state = AvatarState::new(registry.clone(), Arc::new(Mutex::new(save.clone())));
+        let mut state =
+            AvatarState::new(registry.clone(), Arc::new(Mutex::new(save.clone())), false);
         let mut world = World::new();
         let avatar = world.spawn((Bag(1), Clock(0))).id();
         let mut scan = |world: &mut World| {
