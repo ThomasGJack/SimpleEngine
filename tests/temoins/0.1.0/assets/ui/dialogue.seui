@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "name": "dialogue",
+  "focus": "dialogue.answer.1",
+  "overlay": true,
+  "root": {
+    "type": "panel",
+    "children": [
+      {
+        "type": "panel",
+        "background": "#18191c@0.94",
+        "radius": 16,
+        "border": "border",
+        "absolute": true,
+        "left": 240,
+        "bottom": 40,
+        "width": 800,
+        "padding": 20,
+        "gap": 14,
+        "children": [
+          {
+            "type": "panel",
+            "direction": "row",
+            "gap": 12,
+            "align": "center",
+            "children": [
+              {
+                "type": "panel",
+                "width": 56,
+                "height": 56,
+                "radius": 28,
+                "background": "#c9a46a"
+              },
+              {
+                "type": "panel",
+                "gap": 2,
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Marguerite",
+                    "size": 18
+                  },
+                  {
+                    "type": "text",
+                    "text": "Poissonnière · Port",
+                    "size": 12,
+                    "color": "text_muted"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": "Tu as pêché des truites ? Je te les prends à 12 € pièce, ou je t'échange une canne renforcée contre cinq d'entre elles.",
+            "size": 16,
+            "wrap": true,
+            "width": 740
+          },
+          {
+            "type": "panel",
+            "gap": 8,
+            "children": [
+              {
+                "type": "button",
+                "id": "dialogue.answer.1",
+                "text": "1   Je te vends mes truites.",
+                "action": "sell",
+                "variant": "primary",
+                "width": 760
+              },
+              {
+                "type": "button",
+                "id": "dialogue.answer.2",
+                "text": "2   Montre-moi ta boutique.",
+                "action": "open:shop",
+                "width": 760
+              },
+              {
+                "type": "button",
+                "id": "dialogue.answer.3",
+                "text": "3   Parle-moi de la canne renforcée.",
+                "action": "ask",
+                "width": 760
+              },
+              {
+                "type": "button",
+                "id": "dialogue.answer.4",
+                "text": "4   Au revoir.",
+                "action": "back",
+                "width": 760
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

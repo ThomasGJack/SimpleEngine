@@ -720,6 +720,34 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Instantané `--restore` | Les entités de la ville sont recréées à chaque démarrage, seul le composant `LivingCity` compte | Une ville corrigée ou agrandie s'applique au redémarrage |
 | Refus de version | « Installe la dernière version. » au lieu de « Mets à jour via Steam. » | Les jeux du moteur ne sont pas tous sur Steam |
 
+## Compatibilité dans le temps (phase 157)
+
+Règle publique : [`compatibilite.md`](compatibilite.md).
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Période d'annonce | Deux versions mineures avant la 1.0, puis jusqu'à la majeure suivante | Assez long pour corriger, assez court pour ne pas figer un moteur jeune |
+| Formats de fichiers | Lisibles pour toujours | Un vieux projet vaut plus que quelques lignes de conversion |
+| Table des remplacements | Un fichier TOML ; le code de l'ancienne fonction disparaît tout de suite | Une seule implémentation à maintenir, et la même table sert à avertir, à traduire et à réécrire |
+| Contrôle en CI | Un test qui relève l'API sur un vrai serveur et un vrai éditeur | Rien à déclarer : une fonction ajoutée est suivie dès sa publication |
+| Témoins | Depuis la 0.1.0, alors que la roadmap demande la 0.2 | Seule la 0.1.0 est publiée : sans elle, le contrôle ne vérifierait rien aujourd'hui |
+| Ouvrir un ancien projet | Jamais de mise à jour automatique des scripts | Un aperçu d'abord ; l'ancienne écriture marche en attendant |
+| Version d'ouverture (double-clic) | Celle du projet si elle est installée, sinon une plus récente | Pas de surprise au milieu d'un projet |
+| Crate `se_compat` | Nouveau, sans dépendance nouvelle | Lu par l'ECS, les scripts, le MCP et le build |
+
+## Assets sans lien cassé (phase 133)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où vit l'identifiant | Une fiche `.semeta` (TOML) à côté de chaque asset, suivie par Git | Lisible, déplacée avec le fichier, sans base centrale à fusionner |
+| Ce qu'écrivent les scènes | Toujours des chemins ; `id:…` est accepté mais jamais imposé | Une scène reste lisible par un humain et par une IA |
+| Fichier déplacé sans sa fiche | Retrouvé par son contenu, sinon par son nom s'il est unique | L'explorateur ne déplace pas la fiche tout seul |
+| Ancienne place reprise par un autre fichier | Le lien désigne le nouveau fichier | C'est ce que fait quelqu'un qui remplace une image |
+| Réparation dans l'éditeur | Automatique et hors historique ; par MCP, annulable | Annuler dans l'éditeur remettrait des liens aussitôt réparés |
+| Fichiers à nom fixe, `resources/`, `i18n/` | Pas de fiche | Le moteur les cherche à un endroit précis |
+| Jeu distribué | Pas de fiches ; un petit `asset_index.json` seulement si un lien en dépend | Rien d'inutile à télécharger |
+| Dépendances | `sha2` et `toml` (déjà utilisées) entrent dans `se_core` | Aucune nouvelle brique |
+
 ## Roadmap par système (phases 110 à 171) — 2026-12-21
 
 | Sujet | Décision | Raison |
@@ -812,6 +840,16 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Couleur des autres matériaux | Mesurée quand elle existe, sinon estimée et signalée | Peu de matériaux courants ont un indice publié |
 | Sources | Données libres, avec licence notée par source ; MatWeb et compilations du NIST exclus | Redistribution interdite |
 
+## Captures et occlusion fidèles (phase 105) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Image isolée (`screenshot`, images de référence) | Aucun historique, aucune fusion lointaine (HLOD) en attente, aucun niveau de qualité automatique ; 32 rayons d'ombre par pixel | La même scène donne la même image, et l'ombre n'a pas d'images suivantes pour se lisser |
+| Ordre de dessin | Par nom de modèle, pas par ordre de chargement | Recharger une scène ne change plus un seul pixel |
+| Fusion HLOD du début | Cellules fusionnées en parallèle ; au-delà de 20 000 objets, ceux qui attendent leur première fusion restent hors de la structure de rayons | La structure n'est plus refaite avec 200 000 objets à chaque image ; au loin, reflets et ombres tracées arrivent quelques images plus tard |
+| Reprojection temporelle | Matrice « image courante vers précédente » calculée en `f64` sur le CPU | En `f32`, l'erreur loin de l'origine décalait l'historique et dentelait les arêtes |
+| Lueur sans sonde visible | Six rayons fixes en cosinus depuis la surface | Une façade de ruelle ne tombe plus au noir |
+
 ## Navigation à étages (phase 137)
 
 | Sujet | Décision | Pourquoi |
@@ -830,7 +868,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Codec zstd | `structured-zstd` 0.5 (Apache-2.0) à la place de la bibliothèque C, nouvelle dépendance utilisée par un seul crate | Seul des cinq codecs Rust essayés à tenir nos trois usages (dictionnaire réseau, niveau 1 des textures, niveau 19 des archives) à la taille de la bibliothèque C, à 0,3 % près |
 | Codecs écartés | `zrip` : s'arrête au niveau 4, messages isolés 9 % plus gros. `zenzstd` : ne relit pas nos trames à dictionnaire telles quelles, version de trois semaines. `zstd-rs` 0.1 : lecture jusqu'à 43 % plus lente. Feature `rust-backend` du paquet `zstd` : préversion, demande encore un compilateur C sous Linux x86-64 | Mesures ci-dessous |
 | Branchement | `crates/zstd` reprend le nom et l'API du paquet `zstd`, et le remplace dans tout l'arbre par `[patch.crates-io]` | `zip` demande ce paquet pour les `.sepak` ; une dépendance future ne ramènera pas la bibliothèque C. Changer de codec ne touche qu'un crate |
-| Sûreté du décodeur | `structured-zstd` contient du code `unsafe` (SIMD) et n'a pas d'audit connu : la taille décompressée est bornée avant toute allocation, et `survives_damaged_frames` lui donne des trames abîmées à chaque CI, avec une passe longue à refaire à chaque mise à jour | Un paquet réseau vient de l'extérieur |
+| Sûreté du décodeur | `structured-zstd` contient du code `unsafe` (SIMD) et n'a pas d'audit connu : la taille décompressée est bornée avant toute allocation, et `survives_damaged_frames` lui donne des trames abîmées à chaque CI ; 10 millions d'essais sous AddressSanitizer le 22 décembre sans erreur, passe à refaire à chaque mise à jour | Un paquet réseau vient de l'extérieur |
 | Format | Inchangé : fichiers et paquets déjà écrits restent lisibles, dictionnaire réseau et `PROTOCOL_VERSION` gardés | Testé sur des trames écrites par la bibliothèque C 1.6.0 |
 | Chiffrement | **Blocage : `aws-lc-rs` et `ring` restent.** `rustls-rustcrypto` demande lui-même de ne pas l'utiliser en production et se dit incomplet. `graviola` se dit « très nouveau », n'a pas d'audit connu, repose sur de l'assembleur (vérifié formellement) et exige AVX2, ADX et BMI2 : il exclut des PC anciens | La sécurité passe avant la règle « tout en Rust » |
 | Deux bibliothèques de chiffrement | Gardées toutes les deux : `renet2_netcode` impose `ring` (par `quinn`) et active `aws-lc-rs` (par `rustls`) | N'en garder qu'une demande de modifier `renet2_netcode` ; `aws-lc-rs` apporte en plus l'échange de clés post-quantique |
@@ -857,3 +895,16 @@ après sur cette machine, trop lente pour tenir les 50 ms avec l'une ou l'autre 
 Textures relues depuis le cache (`banc_chargement`) : 36,1 ms avant, 35,7 ms après. Archive de tous les
 assets du dépôt : 24,0 → 24,2 Mo, ouverte en 63 ms dans les deux cas ; celle écrite par la bibliothèque C
 donne les mêmes fichiers.
+
+## Animation qui agit (phase 125)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où vivent les événements et le déplacement | Dans le `.seclip`, à côté des clés ; un `.glb` exporté les perd et l'outil le dit | Une seule timeline à éditer ; glTF n'a pas de place standard pour eux |
+| Instant d'un événement | Instant exact du clip et place exacte du personnage à cet instant, même entre deux ticks | Un coup a la même portée à 10, 20 ou 60 Hz |
+| Émotes sur le réseau | Ancrées sur un tick du serveur (`EmoteClock`), plus sur l'horloge de chaque client | Même image au même tick chez tous ; écart mesuré entre deux clients : 0 m |
+| Clients | Ils retrouvent seuls les événements dans le clip, pour les sons et les effets ; seul le serveur déplace et blesse | Aucun message réseau de plus, serveur autoritaire |
+| Joueur qui frappe | `MoveLock` tant que son clip le déplace : les touches sont lues mais ne le font pas marcher, et il se voit à la place du serveur | Prédire une marche que le serveur refuse le ferait trembler |
+| Coup qui blesse | Événement `hit` appliqué au même tick par `se_combat` : portée, ouverture, hauteur, décor fixe entre les deux | Une épée marche sans script ; un autre nom d'événement laisse la règle au jeu |
+| Obstacles | Rayons à deux hauteurs et glissement le long du mur (`stop_at_walls`) | Suffisant pour un pas ; le personnage solide de la phase 115 pourra remplacer cette règle, branchée par `RootMotionRule` |
+| Pieds du geste « coup d'épée » | Cibles IK calculées à partir de l'avancée du corps | Un pied posé ne glisse pas pendant que le personnage avance |

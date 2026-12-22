@@ -8,7 +8,8 @@
 struct Post {
     view_proj: mat4x4<f32>,
     inv_view_proj: mat4x4<f32>,
-    prev_view_proj: mat4x4<f32>,
+    // Point de l'écran (NDC) de cette image → le même point à l'image précédente.
+    reproject: mat4x4<f32>,
     proj: mat4x4<f32>,
     inv_proj: mat4x4<f32>,
     view: mat4x4<f32>,
@@ -109,11 +110,6 @@ fn view_z(uv: vec2<f32>, depth: f32) -> f32 {
     return view_pos(uv, depth).z;
 }
 
-fn world_pos(uv: vec2<f32>, depth: f32) -> vec3<f32> {
-    let w = post.inv_view_proj * ndc_of(uv, depth);
-    return w.xyz / w.w;
-}
-
 // Espace caméra → (uv, profondeur NDC).
 fn project_view(p: vec3<f32>) -> vec3<f32> {
     let c = post.proj * vec4<f32>(p, 1.0);
@@ -123,8 +119,7 @@ fn project_view(p: vec3<f32>) -> vec3<f32> {
 
 // UV du même point à l'image précédente (reprojection par la caméra).
 fn previous_uv(uv: vec2<f32>, depth: f32) -> vec2<f32> {
-    let p = world_pos(uv, min(depth, 0.999999));
-    let c = post.prev_view_proj * vec4<f32>(p, 1.0);
+    let c = post.reproject * ndc_of(uv, min(depth, 0.999999));
     let ndc = c.xy / c.w;
     return vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
 }

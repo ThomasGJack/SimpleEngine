@@ -14,12 +14,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use bevy_ecs::prelude::{Component, Entity, Resource, World};
-use bevy_ecs::query::{Changed, Or, QueryState, With, Without};
+use bevy_ecs::query::{Changed, Has, Or, QueryState, With, Without};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SimLod};
-use se_ecs::{ComponentRegistry, EcsError, Transform3d};
+use se_ecs::{ComponentRegistry, EcsError, MoveLock, Transform3d};
 use se_physics::{BodyKind, Collider3d, RigidBody3d};
 use serde::{Deserialize, Serialize};
 
@@ -1426,6 +1426,7 @@ type SnapQuery = QueryState<
         &'static EntityId,
         &'static Transform3d,
         Option<&'static SimLod>,
+        Has<MoveLock>,
     ),
     With<NavAgent>,
 >;
@@ -1527,14 +1528,19 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
         world.entity_mut(e).insert(NavPath::default());
     }
     snaps.clear();
-    snaps.extend(snap_query.iter(world).map(|(entity, id, t, lod)| Snap {
-        entity,
-        id: id.0,
-        pos: Vec2::new(t.translation.x, t.translation.z),
-        y: t.translation.y,
-        crossing: false,
-        ticks: se_core::sim_ticks(lod),
-    }));
+    snaps.extend(
+        snap_query
+            .iter(world)
+            .map(|(entity, id, t, lod, held)| Snap {
+                entity,
+                id: id.0,
+                pos: Vec2::new(t.translation.x, t.translation.z),
+                y: t.translation.y,
+                crossing: false,
+                // Tenu par une animation qui le déplace (phase 125) : il reprendra sa route après.
+                ticks: if held { 0 } else { se_core::sim_ticks(lod) },
+            }),
+    );
     // Tri sans tampon ; l'entité départage deux `EntityId` en double.
     snaps.sort_unstable_by_key(|s| (s.id, s.entity.to_bits()));
     passages.read(world, elevators, doors);
