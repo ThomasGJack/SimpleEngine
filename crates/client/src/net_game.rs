@@ -1525,10 +1525,14 @@ fn run_headless(options: NetOptions) -> Result<()> {
     let mut session = NetSession::new(options)?;
     let mut last = Instant::now();
     let mut report = Instant::now();
+    let mut logic_times = Vec::new();
     loop {
         std::thread::sleep(Duration::from_millis(8));
         let now = Instant::now();
         session.frame(now - last, MoveInput::default());
+        if session.options.seconds.is_some() {
+            logic_times.push(now.elapsed().as_secs_f32());
+        }
         last = now;
         if report.elapsed() >= Duration::from_secs(2) {
             println!("{}", session.status());
@@ -1542,6 +1546,9 @@ fn run_headless(options: NetOptions) -> Result<()> {
         {
             break;
         }
+    }
+    if let Some(report) = logic_report(&logic_times) {
+        println!("{report}");
     }
     if let Some(path) = &screenshot {
         session.screenshot(path)?;
