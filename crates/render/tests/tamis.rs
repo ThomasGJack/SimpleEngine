@@ -290,11 +290,18 @@ fn lods_and_hlod_keep_the_image_and_lighten_the_scene() {
         p_full.summary()
     );
     let changed = different_pixels(&reference, &lod);
-    // Moins d'un pixel pour deux objets : les silhouettes bougent d'un pixel au plus, et
-    // tranchent davantage sur le sol depuis que les reflets suivent le modèle GGX.
+    // Phase 149 : écart jugé comme l'œil le voit (les bords des sphères changent de quelques
+    // niveaux de gris, sans que l'image change).
+    let seen = se_render::compare_images(&reference, &lod, Default::default()).unwrap();
+    println!(
+        "{changed} pixels, écart {:.4}, visibles {:.4}",
+        seen.mean, seen.visible
+    );
     assert!(
-        changed * 2 < instances.len(),
-        "les niveaux de détail changent {changed} pixels"
+        seen.mean < 0.02 && seen.visible < 0.03,
+        "les niveaux de détail changent {changed} pixels, écart moyen {:.4}, visible sur {:.4}",
+        seen.mean,
+        seen.visible
     );
 
     // HLOD : les carrés lointains se fusionnent au fil des images.

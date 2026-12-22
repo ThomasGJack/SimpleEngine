@@ -48,6 +48,10 @@ pub enum RenderError {
     )]
     RayTracingUnavailable(String),
 
+    /// Image de référence ou comparaison impossible (phase 149).
+    #[error("image de référence : {0}")]
+    Reference(String),
+
     /// Shader de matériau WGSL invalide (phase 23).
     #[error("shader de matériau « {name} » invalide : {message}")]
     Shader {

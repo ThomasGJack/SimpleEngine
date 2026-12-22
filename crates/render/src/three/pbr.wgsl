@@ -18,24 +18,7 @@ struct Scene {
     shadow: vec4<f32>,
 };
 
-// Matériau d'instance (phase 23, composant Material3d). Indice 0 = aucun.
-struct Override {
-    base_color: vec4<f32>,
-    // rgb : émission ; w : modèle d'éclairage (0 standard, 1 subsurface, 2 tissu,
-    // 3 cheveux, 4 verre, 5 sans éclairage).
-    emissive: vec4<f32>,
-    // metallic, roughness, opacité, ior.
-    params: vec4<f32>,
-    // rgb : couleur diffusée / du reflet ; w : force.
-    sss: vec4<f32>,
-    // rgb : couleur du motif ; w : part du motif.
-    pattern: vec4<f32>,
-    // x : motif ; y : répétitions par mètre ; z : 1 si toon ; w : contour (m).
-    info: vec4<f32>,
-    // rgb : couleur du contour ; w : compléments (0 aucun ; sinon 1 + nombre de couches,
-    // + 8 si l'objet a un style) : voir `override_extra`.
-    outline: vec4<f32>,
-};
+//#override
 
 struct PointLightRaw {
     // xyz : position, w : portée.
@@ -73,6 +56,8 @@ struct Lights {
     gi_counts: vec4<f32>,
     // xyz : sonde de réflexion, w : dernier niveau de mip.
     probe: vec4<f32>,
+    // Phase 149 : table d'énergie des matériaux (`brdf.wgsl`), 4 valeurs par vec4.
+    brdf_table: array<vec4<u32>, 264>,
 };
 
 struct Material {
@@ -617,24 +602,11 @@ fn gi_irradiance(world_pos: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     return sum / max(weight, 1e-4);
 }
 
-fn distribution_ggx(n_dot_h: f32, roughness: f32) -> f32 {
-    let a = roughness * roughness;
-    let a2 = a * a;
-    let d = n_dot_h * n_dot_h * (a2 - 1.0) + 1.0;
-    return a2 / (PI * d * d);
+// Phase 149 : modèle de matériau commun avec l'image de référence.
+fn brdf_table(i: u32) -> u32 {
+    return lights.brdf_table[i / 4u][i % 4u];
 }
-
-fn geometry_smith(n_dot_v: f32, n_dot_l: f32, roughness: f32) -> f32 {
-    let r = roughness + 1.0;
-    let k = r * r / 8.0;
-    let gv = n_dot_v / (n_dot_v * (1.0 - k) + k);
-    let gl = n_dot_l / (n_dot_l * (1.0 - k) + k);
-    return gv * gl;
-}
-
-fn fresnel_schlick(cos_theta: f32, f0: vec3<f32>) -> vec3<f32> {
-    return f0 + (vec3<f32>(1.0) - f0) * pow(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0);
-}
+//#brdf
 
 struct FragmentOut {
     @location(0) color: vec4<f32>,
@@ -642,36 +614,20 @@ struct FragmentOut {
     @location(1) normal: vec4<f32>,
 };
 
-// Sortie HDR linéaire (le tone mapping est fait par le post-traitement, phase 19).
-// Cook-Torrance (GGX) × n·l pour une lumière de direction `l`.
-fn brdf(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, base: vec3<f32>, metallic: f32, roughness: f32, f0: vec3<f32>) -> vec3<f32> {
-    let h = normalize(v + l);
-    let n_dot_l = max(dot(n, l), 0.0);
-    let n_dot_v = max(dot(n, v), 1e-4);
-    let n_dot_h = max(dot(n, h), 0.0);
-    let f = fresnel_schlick(max(dot(h, v), 0.0), f0);
-    let specular = distribution_ggx(n_dot_h, roughness) * geometry_smith(n_dot_v, n_dot_l, roughness) * f
-        / (4.0 * n_dot_v * n_dot_l + 1e-4);
-    let kd = (vec3<f32>(1.0) - f) * (1.0 - metallic);
-    return (kd * base / PI + specular) * n_dot_l;
-}
-
-// Lumière ponctuelle (phase 20) : BRDF × couleur × atténuation à fenêtre douce.
-fn point_contrib(pos_range: vec4<f32>, color: vec3<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, base: vec3<f32>, metallic: f32, roughness: f32, f0: vec3<f32>) -> vec3<f32> {
+// Lumière ponctuelle (phase 20) : matériau × couleur × éclairement en 1/d² (phase 149).
+fn point_contrib(pos_range: vec4<f32>, color: vec3<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
     let to_light = pos_range.xyz - p;
-    let dist = length(to_light);
+    let dist2 = dot(to_light, to_light);
     let range = pos_range.w;
-    if dist >= range {
+    if dist2 >= range * range {
         return vec3<f32>(0.0);
     }
-    let pl = to_light / max(dist, 1e-4);
+    let pl = to_light / max(sqrt(dist2), 1e-4);
     if dot(n, pl) <= 0.0 {
         return vec3<f32>(0.0);
     }
-    let ratio = dist / range;
-    let window = clamp(1.0 - ratio * ratio * ratio * ratio, 0.0, 1.0);
-    let attenuation = window * window / (dist * dist + 1.0);
-    return brdf(n, v, pl, base, metallic, roughness, f0) * color * attenuation;
+    let parts = brdf_eval(m, n, v, pl);
+    return (parts.diffuse + parts.specular) * color * light_falloff(dist2, range);
 }
 
 // Phase 71 : toutes les lumières de la grappe du pixel. Celles qui ont une ombre par rayon
@@ -686,7 +642,7 @@ struct MyriadeShade {
     vis: f32,
 };
 
-fn myriade_direct(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, base: vec3<f32>, metallic: f32, roughness: f32, f0: vec3<f32>, trace: bool) -> MyriadeShade {
+fn myriade_direct(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView, trace: bool) -> MyriadeShade {
     var out: MyriadeShade;
     out.vis = 1.0;
     let cl = myriade_cluster(frag, p);
@@ -709,7 +665,7 @@ fn myriade_direct(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, bas
     var unpicked_w = 0.0;
     for (var k = 0u; k < count; k++) {
         let light = myriade_light(myriade_data[start + k]);
-        let u = point_contrib(light.pos_range, light.color_shadow.rgb, p, n, v, base, metallic, roughness, f0);
+        let u = point_contrib(light.pos_range, light.color_shadow.rgb, p, n, v, m);
         let w = dot(u, LUMA);
         if w <= 0.0 {
             continue;
@@ -816,13 +772,13 @@ fn myriade_direct(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, bas
 // Ombres par rayon en demi-résolution horizontale : le pixel de gauche de chaque paire
 // trace, celui de droite reprend sa visibilité par la dérivée fine (même quad), sauf au
 // bord d'un objet où il trace lui-même. Appelé en flot de contrôle uniforme.
-fn myriade_shade(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, base: vec3<f32>, metallic: f32, roughness: f32, f0: vec3<f32>) -> vec3<f32> {
+fn myriade_shade(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
     let right = (u32(frag.x) & 1u) == 1u;
     let dp = dpdxFine(p);
     let dn = dpdxFine(n);
     let edge = dot(dp, dp) > 0.09 || dot(dn, dn) > 0.04;
     let full = (myriade.grid.w & 8u) != 0u;
-    let r = myriade_direct(frag, p, n, v, base, metallic, roughness, f0, !right || edge || full);
+    let r = myriade_direct(frag, p, n, v, m, !right || edge || full);
     let dv = dpdxFine(r.vis);
     var vis = r.vis;
     if right && !edge && !full {
@@ -850,65 +806,10 @@ fn scene_out(color: vec3<f32>, alpha: f32, n: vec3<f32>, roughness: f32) -> Frag
 // personnalisé (ou celle par défaut), insérés par `se_shader::compose`.
 //#surface
 
-// Motifs procéduraux (phase 23), en coordonnées du modèle. Modifie `s` en place.
-fn apply_pattern(s: ptr<function, Surface>, o: Override, p: vec3<f32>) {
-    let kind = u32(o.info.x + 0.5);
-    let q = p * o.info.y;
-    let amount = clamp(o.pattern.w, 0.0, 1.0);
-    let color = o.pattern.rgb;
-    switch kind {
-        // Rouille : taches orangées, mates et non métalliques, piqûres sombres.
-        case 1u: {
-            let n = se_fbm(q);
-            let fine = se_noise(q * 7.0);
-            let edge = 1.0 - amount;
-            let m = smoothstep(edge - 0.12, edge + 0.12, n + 0.25 * (fine - 0.5));
-            let rust = mix(color * 0.6, color * 1.9, fine) * (0.75 + 0.5 * se_noise(q * 23.0));
-            (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, rust, m), (*s).base_color.a);
-            (*s).metallic = mix((*s).metallic, 0.05, m);
-            (*s).roughness = mix((*s).roughness, 0.92, m);
-        }
-        // Bruit doux.
-        case 2u: {
-            let n = se_fbm(q);
-            (*s).base_color = vec4<f32>((*s).base_color.rgb * mix(1.0, 0.55 + 0.9 * n, amount), (*s).base_color.a);
-        }
-        // Rayures fines : bruit étiré, plus claires et plus rugueuses.
-        case 3u: {
-            let n = se_noise(vec3<f32>(q.x * 0.6, q.y * 40.0, q.z * 0.6));
-            let m = smoothstep(0.82, 0.9, n) * amount;
-            (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, color, m), (*s).base_color.a);
-            (*s).roughness = mix((*s).roughness, 0.8, m);
-        }
-        // Bandes.
-        case 4u: {
-            let m = step(0.5, fract(q.x + q.z * 0.0)) * amount;
-            (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, color, m), (*s).base_color.a);
-        }
-        // Damier.
-        case 5u: {
-            let c = floor(q.x) + floor(q.y) + floor(q.z);
-            let m = step(0.5, fract(c * 0.5)) * amount;
-            (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, color, m), (*s).base_color.a);
-        }
-        // Bois : cernes autour de l'axe Y, déformés par du bruit.
-        case 6u: {
-            let r = length(q.xz) * 4.0 + se_fbm(q * 0.7) * 2.5;
-            let ring = smoothstep(0.2, 0.8, abs(fract(r) * 2.0 - 1.0));
-            (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, color, ring * amount), (*s).base_color.a);
-        }
-        // Marbre : veines sinueuses.
-        case 7u: {
-            let v = abs(sin(q.x * 2.0 + se_fbm(q) * 7.0));
-            let m = (1.0 - smoothstep(0.0, 0.18, v)) * amount;
-            (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, color, m), (*s).base_color.a);
-        }
-        default: {}
-    }
-}
+//#pattern
 
 // Lumières ponctuelles directes. Avec Myriade (`clustered`), seulement celles à cubemap.
-fn mapped_point_lights(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, base: vec3<f32>, metallic: f32, roughness: f32, f0: vec3<f32>, clustered: bool) -> vec3<f32> {
+fn mapped_point_lights(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView, clustered: bool) -> vec3<f32> {
     var total = vec3<f32>(0.0);
     // Lumières ponctuelles (phase 20) : avec Myriade, seules celles qui ont une cubemap
     // d'ombre passent ici, les autres par les grappes (phase 71).
@@ -928,7 +829,7 @@ fn mapped_point_lights(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, base: v
         if light.color_shadow.w >= 0.0 {
             point_shadow_factor = point_shadow(i32(light.color_shadow.w), light.pos_range.xyz, world_pos, n);
         }
-        total += point_contrib(light.pos_range, light.color_shadow.rgb, world_pos, n, v, base, metallic, roughness, f0)
+        total += point_contrib(light.pos_range, light.color_shadow.rgb, world_pos, n, v, m)
             * point_shadow_factor;
     }
     return total;
@@ -946,16 +847,6 @@ fn lueur_received(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>) -> vec4<f32>
     return li;
 }
 
-// Part de la lumière de l'environnement renvoyée par le reflet : intégrale du modèle GGX
-// (approximation analytique de Karis). Une surface mate vue de biais ne se couvre plus d'un
-// voile de ciel, contrairement au Fresnel seul.
-fn environment_brdf(f0: vec3<f32>, roughness: f32, n_dot_v: f32) -> vec3<f32> {
-    let r = roughness * vec4<f32>(-1.0, -0.0275, -0.572, 0.022) + vec4<f32>(1.0, 0.0425, 1.04, -0.04);
-    let a004 = min(r.x * r.x, exp2(-9.28 * n_dot_v)) * r.x + r.y;
-    let ab = vec2<f32>(-1.04, 1.04) * a004 + r.zw;
-    return max(f0 * ab.x + vec3<f32>(ab.y), vec3<f32>(0.0));
-}
-
 struct Indirect {
     diffuse: vec3<f32>,
     // Lumière venant de la direction du reflet.
@@ -964,8 +855,7 @@ struct Indirect {
 
 // Lumière indirecte d'une surface (objets et foules) : Lueur, sondes de GI ou ambiante, et
 // lumière du reflet.
-fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, base: vec3<f32>, metallic: f32, roughness: f32, f0: vec3<f32>) -> Indirect {
-    let n_dot_v = max(dot(n, v), 1e-4);
+fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView, base: vec3<f32>, metallic: f32, roughness: f32) -> Indirect {
     // Ambiante hémisphérique : un peu plus claire vers le haut.
     let sky = 0.75 + 0.25 * n.y;
     var ambient_diffuse = scene.ambient.rgb * sky * base * (1.0 - metallic);
@@ -973,16 +863,14 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, base: vec3<f
     if lueur_on {
         // Lueur (phase 70) : irradiance du cache de radiance (reflets diffus), décalée vers
         // la normale et la caméra contre les fuites de lumière.
-        let kd_amb = (vec3<f32>(1.0) - fresnel_schlick(n_dot_v, f0)) * (1.0 - metallic);
         let li = lueur_received(world_pos, n, v);
         if li.a > 0.0 {
-            ambient_diffuse = (li.rgb * lueur.settings.w / PI + scene.ambient.rgb * 0.05) * base * kd_amb;
+            ambient_diffuse = (li.rgb * lueur.settings.w / PI + scene.ambient.rgb * 0.05) * m.diffuse_albedo;
         }
     } else if lights.ambient.w > 0.5 {
         // GI par sondes (phase 20) : lumière rebondie, plus un peu d'ambiante.
-        let kd_amb = (vec3<f32>(1.0) - fresnel_schlick(n_dot_v, f0)) * (1.0 - metallic);
         let e = gi_irradiance(world_pos, n) * lights.gi_origin.w;
-        ambient_diffuse = (e / PI + scene.ambient.rgb * 0.15) * base * kd_amb;
+        ambient_diffuse = (e / PI + scene.ambient.rgb * 0.15) * m.diffuse_albedo;
     }
     // Reflet approximatif de l'environnement (sans carte d'environnement) : sans lui, les
     // métaux, qui n'ont pas de diffus, paraîtraient noirs à l'ombre.
@@ -1369,8 +1257,8 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
     var myriade_light = vec3<f32>(0.0);
     if myriade_on {
         let mv = normalize(scene.camera_pos.xyz - in.world_pos);
-        let mf0 = mix(vec3<f32>(0.04), base.rgb, metallic);
-        myriade_light = myriade_shade(in.clip.xy, in.world_pos, n, mv, base.rgb, metallic, roughness, mf0);
+        let mm = brdf_view(base.rgb, metallic, roughness, dot(n, mv));
+        myriade_light = myriade_shade(in.clip.xy, in.world_pos, n, mv, mm);
     }
     if myriade_on && (myriade.grid.w & 16u) != 0u {
         return scene_out(myriade_light, 1.0, n, roughness);
@@ -1392,22 +1280,24 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
     let n_dot_l_raw = dot(n, l);
     var n_dot_l = max(n_dot_l_raw, 0.0);
     let n_dot_v = max(dot(n, v), 1e-4);
-    let n_dot_h = max(dot(n, h), 0.0);
+    let m = brdf_view(base.rgb, metallic, roughness, n_dot_v);
+    let sun_parts = brdf_eval(m, n, v, l);
     if toon {
         // Aplats : trois niveaux de lumière aux bords nets.
         n_dot_l = smoothstep(0.0, 0.04, n_dot_l) * 0.55 + smoothstep(0.45, 0.5, n_dot_l) * 0.45;
     }
 
-    let f0 = mix(vec3<f32>(0.04), base.rgb, metallic);
-    let f = fresnel_schlick(max(dot(h, v), 0.0), f0);
-    var specular = distribution_ggx(n_dot_h, roughness) * geometry_smith(n_dot_v, n_dot_l, roughness) * f
-        / (4.0 * n_dot_v * n_dot_l + 1e-4);
+    // Reflet et diffus du soleil par unité d'éclairement (cosinus compris dans `sun_parts`).
+    let kd = vec3<f32>(m.diffuse_scale * BRDF_PI) * (1.0 - metallic);
+    var specular = sun_parts.specular;
     if toon {
-        specular = vec3<f32>(step(0.5, max(specular.r, max(specular.g, specular.b)))) * 0.6;
+        specular = vec3<f32>(step(0.5, max(specular.r, max(specular.g, specular.b)) / max(n_dot_l_raw, 1e-4))) * 0.6 * n_dot_l;
     }
-    let kd = (vec3<f32>(1.0) - f) * (1.0 - metallic);
     let shadow = sun_shadow(in.world_pos, n, max(n_dot_l_raw, 0.0), in.clip.xy);
-    var diffuse = kd * base.rgb / PI * n_dot_l * shadow;
+    var diffuse = sun_parts.diffuse * shadow;
+    if toon {
+        diffuse = kd * base.rgb / PI * n_dot_l * shadow;
+    }
     var extra = vec3<f32>(0.0);
     switch shading {
         // Diffusion sous la surface : lumière enroulée autour du terminateur, teintée, et
@@ -1439,12 +1329,12 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
             let sin_th = sqrt(max(1.0 - th * th, 0.0));
             let spec1 = pow(sin_th, 80.0) * 0.6;
             let spec2 = pow(sqrt(max(1.0 - pow(dot(t, normalize(h + n * 0.15)), 2.0), 0.0)), 20.0) * 0.4;
-            specular = (vec3<f32>(spec1) + sss.rgb * spec2) * sss.w * n_dot_l * 2.0;
+            specular = (vec3<f32>(spec1) + sss.rgb * spec2) * sss.w * n_dot_l * n_dot_l * 2.0;
         }
         default: {}
     }
-    var direct = (diffuse + specular * n_dot_l * shadow) * scene.light_color.rgb;
-    direct += mapped_point_lights(in.world_pos, n, v, base.rgb, metallic, roughness, f0, myriade_on);
+    var direct = (diffuse + specular * shadow) * scene.light_color.rgb;
+    direct += mapped_point_lights(in.world_pos, n, v, m, myriade_on);
     if myriade_on {
         direct += myriade_light;
     }
@@ -1457,17 +1347,17 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
         // Vue de diagnostic (SE_LUEUR_DEBUG=1) : irradiance indirecte seule.
         return scene_out(lueur_received(in.world_pos, n, v).rgb / PI, 1.0, n, roughness);
     }
-    let indirect = indirect_light(in.world_pos, n, v, base.rgb, metallic, roughness, f0);
+    let indirect = indirect_light(in.world_pos, n, v, m, base.rgb, metallic, roughness);
     let ambient_diffuse = indirect.diffuse;
     let env = indirect.env;
-    let ambient_specular = env * environment_brdf(f0, roughness, n_dot_v);
+    let ambient_specular = env * m.specular_albedo;
     if shading == 4u {
         // Verre : très peu de diffus, reflet de Fresnel fort (selon l'ior), teinte
         // transmise ; l'opacité monte sur les bords.
         let r0 = pow((ior - 1.0) / (ior + 1.0), 2.0);
         let fr = r0 + (1.0 - r0) * pow(1.0 - n_dot_v, 5.0);
         let tint = base.rgb * scene.ambient.rgb * 3.0;
-        let color = tint * (1.0 - fr) + env * 1.5 * fr + specular * n_dot_l * shadow * scene.light_color.rgb * 4.0 + s.emissive;
+        let color = tint * (1.0 - fr) + env * 1.5 * fr + specular * shadow * scene.light_color.rgb + s.emissive;
         let alpha = clamp(mix(s.opacity, 1.0, fr), 0.0, 1.0);
         return scene_out(color, alpha, n, roughness);
     }
@@ -1476,17 +1366,14 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
     if LAYERS_AND_STYLE && coat > 0.0 {
         // Vernis (phase 74) : second reflet très net par-dessus, de Fresnel diélectrique ;
         // il retire à la couche du dessous la lumière qu'il réfléchit.
-        let fc = fresnel_schlick(n_dot_v, vec3<f32>(0.04)).x * coat;
+        let varnish = brdf_view(vec3<f32>(0.0), 0.0, 0.06, n_dot_v);
+        let fc = varnish.specular_albedo.x * coat;
         var coat_env = scene.ambient.rgb * (2.0 + 4.0 * max(reflect(-v, n).y, 0.0));
         if lights.sky.w > 0.0 && scene.camera_pos.w < 0.5 {
             coat_env = textureSampleLevel(env_cube, env_sampler, reflect(-v, n), 0.0).rgb * lights.sky.w;
         }
-        let coat_r = 0.06;
-        let n_dot_l_coat = max(n_dot_l_raw, 0.0);
-        let coat_spec = distribution_ggx(n_dot_h, coat_r) * geometry_smith(n_dot_v, n_dot_l_coat, coat_r)
-            * 0.04 / (4.0 * n_dot_v * n_dot_l_coat + 1e-4);
         color = color * (1.0 - fc) + coat_env * fc
-            + vec3<f32>(coat_spec * coat) * n_dot_l_coat * shadow * scene.light_color.rgb;
+            + brdf_eval(varnish, n, v, l).specular * coat * shadow * scene.light_color.rgb;
     }
     if LAYERS_AND_STYLE && styled {
         color = trait_style(color, base.rgb, in.material_index, in.clip.xy, in.local_pos, n_dot_v);

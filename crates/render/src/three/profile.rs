@@ -42,6 +42,13 @@ pub struct RenderProfile {
     /// (`queue.submit`, soumission anticipée comprise). Elle grandit avec les ressources
     /// liées : une TLAS de 200 000 instances y est revérifiée en entier.
     pub submit_ms: f32,
+    /// Phase 120 : pipelines créés pendant l'image (shaders compilés). Zéro en jeu : un
+    /// pipeline créé en route fige l'image.
+    pub pipelines_created: u32,
+    /// Phase 120 : temps passé à les créer (ms).
+    pub pipelines_ms: f32,
+    /// Phase 120 : images continues qui ont créé au moins un pipeline après la première.
+    pub pipeline_stutters: u32,
     /// Temps CPU par étape, dans l'ordre de l'image.
     pub cpu_stages: Vec<PassTime>,
     /// Instances reçues.
@@ -175,6 +182,12 @@ impl RenderProfile {
             s.push_str(&format!(
                 "\n Budget de temps : {:.2} / {:.2} ms, palier {}",
                 self.budget.measured_ms, self.budget.target_ms, self.budget.level
+            ));
+        }
+        if self.pipelines_created > 0 || self.pipeline_stutters > 0 {
+            s.push_str(&format!(
+                "\n Pipelines : {} créés dans l'image ({:.1} ms), {} images figées par une compilation",
+                self.pipelines_created, self.pipelines_ms, self.pipeline_stutters
             ));
         }
         if !self.cpu_stages.is_empty() {
