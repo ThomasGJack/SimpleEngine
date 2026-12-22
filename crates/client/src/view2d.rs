@@ -456,7 +456,28 @@ impl Scene2d {
                 None => Item::Sprite(s),
             });
         }
+        self.colors.missing.publish(world);
+        self.normals.missing.publish(world);
         Ok(out)
+    }
+}
+
+/// Hauteur visible d'un jeu 2D sans caméra (mètres).
+const DEFAULT_HEIGHT: f32 = 10.0;
+
+/// Vue d'un jeu 2D sans `Camera2d` : 10 m de haut autour du centre du monde, ou tout le décor
+/// de départ s'il en dépasse. Cadrer un héros seul remplirait l'écran avec lui, et le reste du
+/// jeu se passerait hors champ.
+#[must_use]
+pub fn default_view(bounds: Option<(Vec2, Vec2)>, aspect: f32) -> Camera2d {
+    let half = Vec2::new(DEFAULT_HEIGHT * aspect, DEFAULT_HEIGHT) * 0.5;
+    match bounds {
+        Some((min, max)) if min.cmplt(-half).any() || max.cmpgt(half).any() => {
+            let extent = max - min;
+            let height = extent.y.max(extent.x / aspect) * 1.1;
+            Camera2d::new((min + max) * 0.5, height.max(DEFAULT_HEIGHT))
+        }
+        _ => Camera2d::new(Vec2::ZERO, DEFAULT_HEIGHT),
     }
 }
 
@@ -506,6 +527,7 @@ pub fn render_offscreen(
     }
     let camera = match se_script_api::camera::view_2d(world, alpha) {
         Some((center, height)) if camera == (None, None) => Camera2d::new(center, height),
+        _ if camera == (None, None) => default_view(content.bounds(), aspect),
         _ => fit_camera(&content, aspect, camera.0, camera.1),
     };
     let sprites = content.sprites(&camera, aspect);
@@ -528,6 +550,23 @@ pub fn scene_time(engine: &se_core::Engine) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Un vaisseau seul en bas de l'écran ne devient pas un gros plan.
+    #[test]
+    fn a_game_without_camera_shows_its_playground() {
+        let ship = Some((Vec2::new(-0.6, -4.6), Vec2::new(0.6, -3.4)));
+        let view = default_view(ship, 16.0 / 9.0);
+        assert_eq!((view.position, view.view_height), (Vec2::ZERO, 10.0));
+        let level = Some((Vec2::new(-20.0, -6.0), Vec2::new(20.0, 6.0)));
+        let view = default_view(level, 2.0);
+        assert!(view.view_height > 20.0, "{view:?}");
+        let far = Some((Vec2::new(100.0, 0.0), Vec2::new(101.0, 1.0)));
+        let view = default_view(far, 2.0);
+        assert_eq!(
+            (view.position, view.view_height),
+            (Vec2::new(100.5, 0.5), 10.0)
+        );
+    }
 
     #[test]
     fn detects_advanced_components() {

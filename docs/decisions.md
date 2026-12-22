@@ -1382,7 +1382,7 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Mesure de la voix | PESQ, huit enregistrements réels. ADPCM 33 kbit/s : 3,51 en bande téléphone, 2,66 en bande large. Opus 17 kbit/s : 3,91 et 3,58. Encodage 53 µs, décodage 15 µs par trame de 20 ms | Meilleur partout pour la moitié du débit ; l'ADPCM ne reste dans le code que comme point de comparaison |
 | Trame perdue | Reconstruite par le décodeur, jusqu'à 100 ms | Une perte ne fait plus de trou |
 
-**Bruit des explosions (phases 130 et 156).** Le son est l'onde de choc elle-même : la forme de Friedlander, avec le niveau et la durée que donnent les lois de Kinney et Graham loin de la charge (un test les compare à l'onde de la phase 156), puis des échos au hasard sur le terrain. Un niveau réel de 180 dB ne se joue pas : l'excédent, resserré comme les autres sons, repousse jusqu'à 60 m au plus la distance où l'explosion commence à faiblir. Portée limitée à 1500 m. En ligne, seuls l'endroit et l'énergie voyagent. Les échos et ces deux distances sont des choix d'écoute, pas des mesures. Une fuite de gaz ne siffle pas encore.
+**Bruit des explosions (phases 130 et 156).** Le son est l'onde de choc elle-même : la forme de Friedlander, avec le niveau et la durée que donnent les lois de Kinney et Graham loin de la charge (un test les compare à l'onde de la phase 156), puis des échos au hasard sur le terrain. Un niveau réel de 180 dB ne se joue pas : l'excédent, resserré comme les autres sons, repousse jusqu'à 60 m au plus la distance où l'explosion commence à faiblir. Portée limitée à 1500 m. En ligne, seuls l'endroit et l'énergie voyagent. Les échos et ces deux distances sont des choix d'écoute, pas des mesures. Une fuite siffle : la puissance du bruit suit la loi de Lighthill (vitesse du jet puissance 8), sa hauteur le nombre de Strouhal 0,2. La forme du bruit et la perte d'un sifflement trop aigu pour l'oreille sont des approximations.
 
 **Bruit de la casse (phases 119 et 130).** Un objet qui se brise rend l'énergie élastique que sa matière gardait au moment de céder : σ²/2E au plus tendu, un neuvième en moyenne pour une plaque pliée, fois le volume libéré. La moitié passe en vibrations des éclats, chacun à la hauteur de sa taille. Le temps de relâchement est celui que met la fissure à traverser l'éclat (0,29 fois la vitesse du son, 1 500 m/s dans le verre). Ordres de grandeur obtenus à 1 m : 117 dB pour une vitre, 106 dB pour un pan de brique. Le partage de l'énergie et l'étalement des tailles (de la moitié au double) sont des réglages, pas des mesures. Ensuite chaque éclat qui tombe sonne d'après sa propre taille. En ligne, la casse voyage dans une liste à part du message `world_sound` : le protocole ne change pas.
 
@@ -1686,6 +1686,18 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Conflit | Rien n'est écrasé : garder celle de ce PC, celle en ligne, ou les deux | Le joueur seul sait laquelle compte |
 | Contenu d'une partie | Toute la scène et l'état des scripts, au tick suivant l'appel | L'état vit dans l'ECS : rien à lister pour un débutant |
 | Multijoueur | `save.*` refusé sur un serveur et en ligne ; l'accord est demandé aussi en rejoignant une partie, et la réponse vaut pour le solo ; `/vieprivee` dans le chat rouvre l'écran ; ni robot, ni casque VR | Les personnages y sont gardés par la persistance du serveur ; un jeu en ligne n'a pas toujours de menu de pause |
+
+## Parcours d'un débutant (décembre 2026)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Changement de scène | Au début du tick suivant, entités à garder données par le script | Les scripts du tick finissent sur la scène qu'ils connaissent ; aucun état caché |
+| En ligne | `scene.load` et `scene.restart` refusés | Tous les joueurs partagent la scène du serveur |
+| Fichier manquant | Dessin rose vif et une seule erreur, au lieu d'une image noire | Une faute de frappe ne doit pas cacher le reste du jeu |
+| Paramètre inconnu | L'outil MCP s'exécute et le signale | Refuser casserait les clients qui envoient des champs en plus |
+| Texte sombre | Bords renforcés (`1 - (1 - a)^2,2`) quand l'encre est sombre | Le mélange se fait en lumière linéaire : sans cela, le noir sur clair pâlit et maigrit |
+| Règles en ligne | `read_script` et `write_script` acceptent `resources/<nom>/server/…` dans l'éditeur | Le serveur recharge ces fichiers à chaud ; un seul outil à connaître |
+| Export | Un script qui appelle `scene.load` fait garder toutes les scènes | Le nom du niveau est souvent calculé |
 
 ## Joueur modifié qui envoie sans arrêt (chasse aux bugs) — 2026-12-22
 

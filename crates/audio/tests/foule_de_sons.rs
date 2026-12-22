@@ -7,7 +7,8 @@ use std::path::Path;
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_audio::contact::{
-    BodySpec, Burst, Explosion, Outline, WorldSound, WorldSoundKind, WorldSounds, hear_knock,
+    BodySpec, Burst, Explosion, Outline, WorldRub, WorldSound, WorldSoundKind, WorldSounds,
+    hear_knock,
 };
 use se_audio::{AudioEmitter, AudioEngine, Bus, Listener, SpatialAudio};
 use se_ecs::Transform3d;
@@ -217,4 +218,26 @@ fn a_far_explosion_is_heard_after_its_travel_time() {
     }
     let first = first.expect("explosion muette");
     assert!((first - 1.0).abs() < 0.1, "arrivée à {first} s");
+}
+
+/// Une fuite souffle tant qu'elle dure, puis rend sa place.
+#[test]
+fn a_leak_is_heard_until_it_stops() {
+    let mut room = Room::new();
+    let leak = WorldRub::jet(1, Vec3::X * 3.0, 4000.0, 95.0);
+    room.world
+        .resource_mut::<WorldSounds>()
+        .set_rubs(vec![leak]);
+    let begin = std::time::Instant::now();
+    // Le souffle se calcule sur un autre fil.
+    while loudest(&room) < 0.05 {
+        assert!(begin.elapsed().as_secs() < 20, "fuite muette");
+        room.frame();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    room.world.resource_mut::<WorldSounds>().set_rubs(vec![]);
+    for _ in 0..60 {
+        room.frame();
+    }
+    assert_eq!(room.audio.voice_count(), 0);
 }

@@ -42,6 +42,9 @@ struct Packet {
     /// Frottements en cours ; absent si rien n'a changé.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     r: Option<Vec<SmallRub>>,
+    /// Souffles en cours, lus avec `r`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    j: Vec<SmallJet>,
 }
 
 /// Son : pas ou choc, position (cm), objets, vitesse (cm/s), volume (%), niveau (dB), tirage.
@@ -61,6 +64,10 @@ struct SmallBlast([i32; 3], f32, u16, u8);
 /// volume (%), niveau (dB).
 #[derive(Debug, Serialize, Deserialize)]
 struct SmallRub(u64, [i32; 3], [u8; 2], bool, u32, u32, u16, u8);
+
+/// Souffle : numéro, position (cm), hauteur (Hz), volume (%), niveau (dB).
+#[derive(Debug, Serialize, Deserialize)]
+struct SmallJet(u64, [i32; 3], u16, u16, u8);
 
 #[allow(clippy::cast_possible_truncation)]
 fn cm(position: Vec3) -> [i32; 3] {
@@ -215,6 +222,17 @@ impl WorldSoundSender {
                 if heard(ear, r.position, r.level, reach(r.level)).is_none() {
                     continue;
                 }
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                if r.jet {
+                    packet.j.push(SmallJet(
+                        r.key,
+                        cm(r.position),
+                        r.speed.round() as u16,
+                        hundredths(r.volume) as u16,
+                        r.level.round() as u8,
+                    ));
+                    continue;
+                }
                 let Some(bodies) = packet.pair(&r.bodies) else {
                     break;
                 };
@@ -231,8 +249,9 @@ impl WorldSoundSender {
                 ));
             }
             // La liste vide n'est envoyée qu'une fois, pour arrêter les boucles.
-            if !rubs.is_empty() || state.rubbing {
-                state.rubbing = !rubs.is_empty();
+            let heard = !rubs.is_empty() || !packet.j.is_empty();
+            if heard || state.rubbing {
+                state.rubbing = heard;
                 packet.r = Some(rubs);
             }
         }
@@ -334,7 +353,7 @@ impl WorldSoundFeed {
         let extra = self.waiting.len().saturating_sub(MAX_WAITING);
         self.waiting.drain(..extra);
         if let Some(rubs) = &packet.r {
-            let rubs = rubs
+            let mut rubs = rubs
                 .iter()
                 .map(|r| {
                     let SmallRub(key, position, bodies, rolling, speed, force, volume, level) = r;
@@ -344,6 +363,7 @@ impl WorldSoundFeed {
                         position: meters(*position),
                         bodies: packet.bodies(*bodies).ok_or_else(|| missing(*bodies))?,
                         rolling: *rolling,
+                        jet: false,
                         speed: part(*speed),
                         force: *force as f32,
                         volume: part(u32::from(*volume)),
@@ -351,6 +371,12 @@ impl WorldSoundFeed {
                     })
                 })
                 .collect::<Result<Vec<_>, String>>()?;
+            for SmallJet(key, position, hz, volume, level) in &packet.j {
+                rubs.push(WorldRub {
+                    volume: part(u32::from(*volume)),
+                    ..WorldRub::jet(*key, meters(*position), f32::from(*hz), f32::from(*level))
+                });
+            }
             self.rubs = Some((packet.t, rubs));
         }
         Ok(())
@@ -416,6 +442,7 @@ mod tests {
             position: Vec3::X,
             bodies: [body("oak", Some(12.0)), body("steel", None)],
             rolling: false,
+            jet: false,
             speed: 1.5,
             force: 118.0,
             volume: 1.0,
@@ -427,7 +454,8 @@ mod tests {
     fn player_hears_the_same_sound_when_the_picture_reaches_it() {
         let mut server = WorldSounds::default();
         server.push(crash(Vec3::new(1.234, 0.0, -3.0), 95.0));
-        server.set_rubs(vec![rub()]);
+        let hiss = WorldRub::jet(9, Vec3::Y, 4000.0, 95.0);
+        server.set_rubs(vec![rub(), hiss]);
         let mut sender = WorldSoundSender::default();
         let message = sender.pack(1, Vec3::ZERO, 100, &server, 0.05).unwrap();
         assert!(message.to_string().len() < 400, "{message}");
