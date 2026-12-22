@@ -2066,7 +2066,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 
 | Sujet | Décision | Raison |
 |---|---|---|
-| Forme d'un véhicule | 7 à 12 contours convexes empilés, tirés de la tôle du `.glb` | Épouse capot, pare-brise et toit à 3 cm près pour quelques microsecondes par choc ; la caisse entière en triangles coûterait bien plus et accrocherait les arêtes |
+| Forme d'un véhicule | 7 à 12 contours convexes empilés, tirés de la tôle du `.glb`, réunis en aussi peu de morceaux que la caisse le permet (souvent deux : bas de caisse et cabine) | Épouse capot, pare-brise et toit à 3 cm près pour quelques microsecondes par choc ; la caisse entière en triangles coûterait bien plus et accrocherait les arêtes. Une tranche par contour pinçait les gravats entrés dans un pare-chocs : la voiture s'arrêtait |
 | Roues et rétroviseurs | Hors de la forme (sauf les roues d'une moto) | Les roues ont leur propre contact avec le sol ; un rétroviseur plie sans arrêter la voiture |
 | Creux à une même hauteur | Remplis (espace entre la cabine et la caisse d'un camion) | Un contour convexe se teste vite et ne coince jamais deux voitures |
 | Envoi aux joueurs | Le serveur envoie la forme (`VehicleHull`) avec le véhicule | Le joueur prédit avec la même forme, même s'il n'a pas encore le modèle |
