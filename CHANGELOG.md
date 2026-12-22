@@ -223,6 +223,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - Ombres du soleil en qualité basse : le bord adouci d'une ombre ne dépasse plus quelques centimètres dans une carte grossière. Il éclaircissait le sol sous une voiture vue de loin.
+- **Remorque arrêtée net par un mur :** la voiture ne se dresse plus sur le nez ; l'attelage bute à 25°, comme un vrai.
+- **Miel doré** au lieu de rouge sombre, écume moins blanche et moins longue après une vague, et eau qui attend l'arrivée des murs quand un joueur rejoint une partie.
 - **La mémoire d'un serveur ne monte plus partie après partie.** À chaque changement de direction du vent, le calcul de l'abri derrière les bâtiments rend toute sa mémoire au système au lieu de la morceler. Un serveur installé par `scripts/deploy-linux.sh` rend aussitôt à Linux les gros blocs dont il ne se sert plus. Une charge créée par `gas_blast` ou un script disparaît du monde une fois sa boule de feu éteinte, au lieu d'y rester invisible (`GasBlast.vanish` pour une charge posée à la main).
 - **Un fil électrique fondu refroidit.** Un câble qui avait fondu restait affiché à la température de fusion du cuivre pour toujours ; il refroidit maintenant comme les autres.
 - **Un lampadaire sans courant s'éteint.** Un meuble lumineux du catalogue (`@lampadaire`, `@lampe`) branché comme lampe gardait son abat-jour allumé après une coupure.
