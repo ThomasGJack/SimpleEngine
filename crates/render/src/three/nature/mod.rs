@@ -96,6 +96,14 @@ impl Sky {
         ((0.08 - self.to_sun().y) / 0.16).clamp(0.0, 1.0)
     }
 
+    /// Éclat des étoiles : 0 tant que le ciel est clair, 1 en pleine nuit. Les premières
+    /// apparaissent quand le soleil est à 5° sous l'horizon, toutes sont là à 14°.
+    #[must_use]
+    pub fn stars(&self) -> f32 {
+        let t = ((-0.087 - self.to_sun().y) / 0.155).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
     /// Intensité de l'éclair à cet instant (0 à 1).
     #[must_use]
     pub fn flash(&self) -> f32 {
@@ -803,7 +811,7 @@ impl NatureRenderer {
                 // Un éclair du ciel vivant éclaire les choses, il ne blanchit pas l'image.
                 if sky.living { 0.0 } else { sky.flash() },
             ],
-            tint: sky.foliage_tint.extend(0.0).to_array(),
+            tint: sky.foliage_tint.extend(sky.stars()).to_array(),
             fog_color: fog.extend(sky.fog_height.max(1.0)).to_array(),
             ambient: light.ambient.extend(1.0).to_array(),
             origin: (self.origin.as_vec3())
@@ -979,6 +987,25 @@ mod tests {
         };
         assert!(night.night() > 0.99);
         assert!(night.light().intensity < 0.2);
+    }
+
+    #[test]
+    fn stars_wait_for_a_dark_sky() {
+        let stars = |degrees: f32| {
+            let (y, x) = degrees.to_radians().sin_cos();
+            Sky {
+                sun_direction: -Vec3::new(x, y, 0.0),
+                ..Sky::default()
+            }
+            .stars()
+        };
+        // Coucher de soleil, puis crépuscule encore clair : aucune étoile.
+        for degrees in [20.0, 4.0, 0.0, -4.0] {
+            assert_eq!(stars(degrees), 0.0, "soleil à {degrees}°");
+        }
+        let dusk = stars(-9.0);
+        assert!(dusk > 0.1 && dusk < 0.9, "{dusk}");
+        assert_eq!(stars(-20.0), 1.0);
     }
 
     #[test]

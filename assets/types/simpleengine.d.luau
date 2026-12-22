@@ -110,7 +110,7 @@ declare physics: {
     velocity: (id: EntityId) -> Vec2 | Vec3,
     -- Change la vitesse d'un corps (m/s).
     set_velocity: (id: EntityId, velocity: Vec2 | Vec3) -> (),
-    -- Ajoute une vitesse à un corps (m/s), quelle que soit sa masse : saut, recul.
+    -- Ajoute une vitesse à un corps (m/s), quelle que soit sa masse : saut, recul. Pour pousser sans arrêt depuis on_tick, multiplier par dt.
     push: (id: EntityId, velocity: Vec2 | Vec3) -> (),
     -- Donne un choc à un corps (en N·s) : plus il est lourd, moins il bouge.
     impulse: (id: EntityId, impulse: Vec2 | Vec3) -> (),
