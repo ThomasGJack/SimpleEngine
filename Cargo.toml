@@ -5,6 +5,7 @@ members = [
     "crates/matter",
     "crates/destruction",
     "crates/liquid",
+    "crates/space",
     "crates/wind",
     "crates/anim",
     "crates/core",
@@ -160,6 +161,7 @@ se_starter = { path = "crates/starter" }
 se_matter = { path = "crates/matter" }
 se_destruction = { path = "crates/destruction" }
 se_liquid = { path = "crates/liquid" }
+se_space = { path = "crates/space" }
 se_wind = { path = "crates/wind" }
 
 # Phase 1 : fenêtre, rendu, maths, images
@@ -345,6 +347,10 @@ opt-level = 2
 # Phase 158 : la carte des abris d'une ville (1,6 million de cases) arrêtait 13 s le premier tick
 # d'un serveur de développement.
 [profile.dev.package.se_wind]
+opt-level = 2
+
+# Phase 170 : des millions de pas d'orbite dans les tests.
+[profile.dev.package.se_space]
 opt-level = 2
 
 # Phase 129 : filtres des oreilles et rayons du son, calculés en continu pendant les tests.

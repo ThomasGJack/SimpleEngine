@@ -6027,6 +6027,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_space"
+version = "0.1.0"
+dependencies = [
+ "glam 0.34.3",
+ "serde",
+]
+
+[[package]]
 name = "se_starter"
 version = "0.1.0"
 dependencies = [
