@@ -55,16 +55,13 @@ fn id_of(value: Option<&Value>) -> Result<EntityId, String> {
 }
 
 fn board(world: &mut World, registry: &ComponentRegistry, args: Value) -> Result<Value, String> {
-    let list = args
-        .as_array()
-        .ok_or("space.board(qui, vaisseau) attendu")?;
-    let at = match list.get(2) {
+    let at = match args.get("at") {
         None | Some(Value::Null) => None,
         Some(v) => Some(request(v.clone())?),
     };
     let asked = BoardRequest {
-        id: id_of(list.first())?,
-        ship: Some(id_of(list.get(1))?),
+        id: id_of(args.get("who"))?,
+        ship: Some(id_of(args.get("ship"))?),
         at,
     };
     let plan = board_command(world, &asked)?;
@@ -148,7 +145,7 @@ const LEAVE: ApiSpec = api(
     &[("who", "EntityId")],
     "EntityId",
     "Fait descendre une entité au pied de son vaisseau posé.",
-    "function descendre(self: EntityId)\n    if space.aboard(self) then\n        space.leave(self)\n    end\nend",
+    "function on_start(self: EntityId)\n    local navette = space.ship({ kind = \"shuttle\" })\n    space.board(self, navette)\n    space.leave(self)\nend",
 );
 
 const ABOARD: ApiSpec = api(
@@ -157,7 +154,7 @@ const ABOARD: ApiSpec = api(
     &[("who", "EntityId")],
     "EntityId?",
     "Vaisseau à bord duquel se trouve une entité, ou nil.",
-    "function on_start(self: EntityId)\n    if space.aboard(self) then\n        log.info(\"à bord\")\n    end\nend",
+    "function on_start(self: EntityId)\n    local navette = space.ship({ kind = \"shuttle\" })\n    space.board(self, navette)\n    if space.aboard(self) then\n        log.info(\"à bord\")\n    end\nend",
 );
 
 const STATE: ApiSpec = api(
@@ -182,6 +179,11 @@ pub(crate) fn install(ext: &mut ScriptExtensions) {
     ];
     for (spec, f) in calls {
         // Les noms et les types sont constants, vérifiés par les tests.
-        let _ = ext.add_described(ApiFunction::from(spec), Arc::new(f));
+        // Seul `board` reçoit plusieurs arguments à la suite.
+        let _ = if spec.name == "board" {
+            ext.add_api(spec, Arc::new(f))
+        } else {
+            ext.add_described(ApiFunction::from(spec), Arc::new(f))
+        };
     }
 }

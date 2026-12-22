@@ -16,6 +16,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
 - [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (6)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
+- [space](#space) : Vaisseaux spatiaux : orbites, amarrage, passagers (7)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
 - [ui](#ui) : Écrans et menus du jeu (8)
@@ -993,6 +994,96 @@ Limite les débris gardés, les morceaux par objet et le débit par joueur.
 
 ```lua
 destruction.settings({ max_debris = 400 })
+```
+
+## space
+
+Vaisseaux spatiaux : orbites, amarrage, passagers.
+
+### space.system
+
+`space.system(args: {preset: string?, home: string?, latitude: number?, longitude: number?, warp: number?}): EntityId`
+
+Règle le ciel : "terre", "terre_lune" ou "petite" planète, lieu du centre du monde, temps accéléré en solo.
+
+```lua
+space.system({ preset = "terre_lune", warp = 1 })
+```
+
+### space.ship
+
+`space.ship(args: {id: EntityId?, kind: string?, name: string?, position: {number}?, orbit: {altitude: number, inclination: number?, ahead: number?}?, plan: {[string]: any}?, cabin: {[string]: any}?}): EntityId`
+
+Crée ou modifie un vaisseau : "rocket", "shuttle" (pilotage facile), "lander" ou "station", au sol ou en orbite.
+
+```lua
+local fusee = space.ship({ kind = "rocket", position = { 0, 0, 30 } })
+log.info("fusée", fusee)
+```
+
+### space.fly
+
+`space.fly(args: {id: EntityId, goal: string?, altitude: number?, target: EntityId?, at: {number}?, throttle: number?, slide: {number}?, turn: {number}?, hold: string?, heading: {number}?, separate: boolean?}): EntityId`
+
+Pilote un vaisseau : but de l'ordinateur de bord ("orbit", "dock", "land" au point de départ ou à `at`, "undock", "stop") ou commandes à la main.
+
+```lua
+local fusee = space.ship({ kind = "rocket" })
+space.fly({ id = fusee, goal = "orbit", altitude = 400000 })
+```
+
+### space.board
+
+`space.board(who: EntityId, ship: EntityId, at: {number}?): EntityId`
+
+Fait monter une entité à bord ; elle y marche normalement, en vol aussi.
+
+```lua
+function on_start(self: EntityId)
+    local navette = space.ship({ kind = "shuttle" })
+    space.board(self, navette)
+end
+```
+
+### space.leave
+
+`space.leave(who: EntityId): EntityId`
+
+Fait descendre une entité au pied de son vaisseau posé.
+
+```lua
+function on_start(self: EntityId)
+    local navette = space.ship({ kind = "shuttle" })
+    space.board(self, navette)
+    space.leave(self)
+end
+```
+
+### space.aboard
+
+`space.aboard(who: EntityId): EntityId?`
+
+Vaisseau à bord duquel se trouve une entité, ou nil.
+
+```lua
+function on_start(self: EntityId)
+    local navette = space.ship({ kind = "shuttle" })
+    space.board(self, navette)
+    if space.aboard(self) then
+        log.info("à bord")
+    end
+end
+```
+
+### space.state
+
+`space.state(ship: EntityId): {[string]: any}`
+
+Mesures d'un vaisseau : altitude, speed, orbit, fuel, delta_v, landed, docked_to, computer…
+
+```lua
+local fusee = space.ship({ kind = "rocket" })
+log.info("altitude", space.state(fusee).altitude)
 ```
 
 ## wind

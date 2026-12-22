@@ -134,7 +134,11 @@ fn two_players_walk_in_a_climbing_rocket() {
         for (i, client) in clients.iter_mut().enumerate() {
             // Le premier va et vient, le second reste debout.
             let walking = i == 0 && time > 4.0;
-            let side = if (time * 1.6) as u32.is_multiple_of(2) { 1 } else { -1 };
+            let side = if ((time * 1.6) as u32).is_multiple_of(2) {
+                1
+            } else {
+                -1
+            };
             client.advance(dt, MoveInput::new(0, if walking { side } else { 0 }));
         }
         if time > 5.0 {

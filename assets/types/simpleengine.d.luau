@@ -186,6 +186,24 @@ declare destruction: {
     settings: (args: {max_debris: number?, max_pieces: number?, network_kb: number?}) -> EntityId,
 }
 
+-- Vaisseaux spatiaux : orbites, amarrage, passagers
+declare space: {
+    -- Règle le ciel : "terre", "terre_lune" ou "petite" planète, lieu du centre du monde, temps accéléré en solo.
+    system: (args: {preset: string?, home: string?, latitude: number?, longitude: number?, warp: number?}) -> EntityId,
+    -- Crée ou modifie un vaisseau : "rocket", "shuttle" (pilotage facile), "lander" ou "station", au sol ou en orbite.
+    ship: (args: {id: EntityId?, kind: string?, name: string?, position: {number}?, orbit: {altitude: number, inclination: number?, ahead: number?}?, plan: {[string]: any}?, cabin: {[string]: any}?}) -> EntityId,
+    -- Pilote un vaisseau : but de l'ordinateur de bord ("orbit", "dock", "land" au point de départ ou à `at`, "undock", "stop") ou commandes à la main.
+    fly: (args: {id: EntityId, goal: string?, altitude: number?, target: EntityId?, at: {number}?, throttle: number?, slide: {number}?, turn: {number}?, hold: string?, heading: {number}?, separate: boolean?}) -> EntityId,
+    -- Fait monter une entité à bord ; elle y marche normalement, en vol aussi.
+    board: (who: EntityId, ship: EntityId, at: {number}?) -> EntityId,
+    -- Fait descendre une entité au pied de son vaisseau posé.
+    leave: (who: EntityId) -> EntityId,
+    -- Vaisseau à bord duquel se trouve une entité, ou nil.
+    aboard: (who: EntityId) -> EntityId?,
+    -- Mesures d'un vaisseau : altitude, speed, orbit, fuel, delta_v, landed, docked_to, computer…
+    state: (ship: EntityId) -> {[string]: any},
+}
+
 -- Vent réel : force, abris, ventilateurs, drapeaux
 declare wind: {
     -- Règle le vent : force de 0 à 12 (Beaufort) et point cardinal d'où il vient, ou vitesse en m/s.
