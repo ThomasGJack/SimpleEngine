@@ -441,6 +441,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 2
 - **Livrables :** parcours complets rejoués automatiquement, grands projets fluides.
 - **Validé si :** 20 parcours (créer, annuler, jouer, sauver, builder) passent en CI ; 100 000 objets à 60 FPS sur le PC fixe.
+- **État (2026-12-22) :** mesuré sur le PC fixe, en déplaçant un objet dans une scène 3D de 100 000 objets : 3,9 ms par image (médiane), 5,0 ms au 99e centile au plus sur trois essais, pour 16,6 ms permises.
 
 ### [x] Phase 164 — Outils pour les créateurs
 - **Vague :** 4
@@ -481,10 +482,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** flottaison calculée sur la vraie forme de la coque, stabilité, roulis et chavirement ; résistance de l'eau, hélice, gouvernail, voile poussée par le vent (phase 158) ; voie d'eau et compartiments qui se remplissent jusqu'au naufrage ; sous-marins : ballasts, barres de plongée, pression selon la profondeur et rupture de la coque (phase 156), sonar.
 - **Validé si :** le tirant d'eau d'une coque simple suit Archimède à 2 % près ; un bateau trop chargé en hauteur chavire ; en eau profonde, le sillage s'ouvre d'environ 19,5° de chaque côté ; un sous-marin équilibré garde sa profondeur, puis sa coque cède sous la limite calculée.
 
-### [ ] Phase 169 — Avions et hélicoptères
+### [x] Phase 169 — Avions et hélicoptères
 - **Vague :** 3 (après les phases 158 et 166)
 - **Livrables :** forces calculées aile par aile selon l'angle, la vitesse et la densité de l'air ; décrochage, vrille, volets, train d'atterrissage, hélices et réacteurs, effet de sol, givre ; hélicoptères et drones : rotor principal et de queue, vol stationnaire, souffle au sol, autorotation ; planeurs, parachutes, montgolfières ; pilotage assisté ou réaliste, instruments de bord.
 - **Validé si :** un avion décroche à la vitesse prévue par la formule, à 5 % près ; moteur coupé, il plane selon sa finesse ; un hélicoptère en panne se pose en autorotation ; un vent de travers le fait dériver, comme calculé ; 100 aéronefs en réseau restent fluides à 150 ms de latence.
+- **État (2026-12-22) :** fait. Au banc, avion léger, planeur et avion de ligne décrochent à moins de 5 % de la formule et planent à moins de 15 % de leur finesse calculée. Moteur en panne, des hélicoptères de 0,8 à 6 tonnes touchent le sol sous 3 m/s. Vent de travers de 10 m/s : la dérive suit le calcul à 5 % près. En réseau, 100 aéronefs simulés pièce par pièce à 150 ms de latence : aucune image figée, aucun saut. Six aéronefs créés, pilotés et mesurés par MCP. Suite : essai avec un casque VR et une manette.
 
 ### [ ] Phase 170 — Vaisseaux spatiaux
 - **Vague :** 4 (après les phases 113 et 169)

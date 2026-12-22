@@ -69,7 +69,10 @@ impl WindStance {
         if force.length() >= hold {
             return 0.0;
         }
-        (1.0 + force.dot(flat(wish).normalize_or_zero()) / hold).clamp(0.0, 1.0)
+        // Le frein de l'air calme est déjà compris dans la vitesse de marche : sans cela, le
+        // moindre souffle ralentirait d'un coup un coureur.
+        let wind = force - self.force(-wish);
+        (1.0 + wind.dot(flat(wish).normalize_or_zero()) / hold).clamp(0.0, 1.0)
     }
 
     /// Nouvelle vitesse (m/s) donnée par le vent `air` à un corps déjà emporté à `blown`, après
@@ -77,8 +80,12 @@ impl WindStance {
     #[must_use]
     pub fn blow(&self, blown: Vec3, walk: Vec3, air: Vec3, grounded: bool, dt: f32) -> Vec3 {
         let blown = flat(blown);
-        let force = self.force(air - walk - blown);
+        let mut force = self.force(air - walk - blown);
         let limit = if grounded { self.hold() } else { 0.0 };
+        if !grounded {
+            // En saut, seul l'écart avec l'air calme pousse : sans vent, un saut n'est pas freiné.
+            force -= self.force(-walk);
+        }
         let speed = blown.length();
         if speed < STILL {
             let over = force.length() - limit;
@@ -160,6 +167,12 @@ mod tests {
         let against = s.walk_factor(Vec3::NEG_X * 1.5, Vec3::X * 20.0);
         assert!((0.55..0.65).contains(&against), "{against}");
         assert_eq!(s.walk_factor(Vec3::X * 1.5, Vec3::X * 20.0), 1.0);
+        // Un souffle ne change presque rien à une course de 6 m/s, même contre lui.
+        assert_eq!(s.walk_factor(Vec3::X * 6.0, Vec3::ZERO), 1.0);
+        assert!(s.walk_factor(Vec3::X * 6.0, Vec3::X * -0.05) > 0.999);
+        let jump = |air| s.blow(Vec3::ZERO, Vec3::X * 6.0, air, false, 0.05).length();
+        assert_eq!(jump(Vec3::ZERO), 0.0);
+        assert!(jump(Vec3::X * -0.05) < 1e-3, "{}", jump(Vec3::X * -0.05));
         assert_eq!(s.walk_factor(Vec3::NEG_X * 1.5, Vec3::X * 40.0), 0.0);
     }
 }

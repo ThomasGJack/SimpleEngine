@@ -37,9 +37,20 @@ pub(super) struct View {
     /// Commande de gaz mémorisée (0 à 1).
     pub throttle: f32,
     pub on_ground: bool,
-    /// Vitesse de décrochage (m/s).
+    /// Hauteur au-dessus du sol (m).
+    pub height: f32,
+    /// Vitesse de décrochage, volets et givre compris (m/s).
     pub stall: f32,
+    /// Vitesse du meilleur plané (m/s).
+    pub glide: f32,
+    /// Part de la puissance que donnent les moteurs.
+    pub power: f32,
 }
+
+/// Vitesse d'avancement en autorotation, en part de la descente à la verticale, et hauteur de
+/// l'arrondi (m par m²/s²). Mesurés de 0,8 à 6 tonnes : toucher sous 3 m/s.
+const AUTOROTATION_SPEED: f32 = 1.4;
+const FLARE_HEIGHT: f32 = 0.03;
 
 fn button(input: MoveInput, plus: u8, minus: u8) -> f32 {
     f32::from(i8::from(input.pressed(plus)) - i8::from(input.pressed(minus)))
@@ -85,6 +96,10 @@ pub(super) fn orders(family: VehicleKind, m: &Machine, view: &View, input: MoveI
                 } else {
                     hold(-0.5, pitch, 0.3)
                 }
+            } else if view.power * view.throttle < 0.05 && view.glide > 0.0 {
+                // Sans moteur, il garde la vitesse du meilleur plané.
+                let nose = (ahead - view.glide.max(1.2 * view.stall)) * 0.03 - 0.06;
+                hold(nose.clamp(-0.4, 0.25), pitch, 0.3)
             } else if slow {
                 hold(-0.05, pitch, 0.3)
             } else {
@@ -95,7 +110,8 @@ pub(super) fn orders(family: VehicleKind, m: &Machine, view: &View, input: MoveI
             let turn = if view.on_ground {
                 0.0
             } else {
-                GRAVITY * bank.tan().clamp(-2.0, 2.0) / speed
+                // Virage coordonné : le nez reste dans l'axe de l'air reçu.
+                GRAVITY * bank.tan().clamp(-2.0, 2.0) / speed - 1.5 * view.local.x / speed
             } + rudder * 0.4;
             o.turn = rates(view.rotation, turn, pitch_rate, roll_rate);
             o.steer = if x != 0.0 { -x } else { rudder };
@@ -110,8 +126,17 @@ pub(super) fn orders(family: VehicleKind, m: &Machine, view: &View, input: MoveI
             // À grande vitesse, il tourne moins vite : l'inclinaison doit suffire.
             let turn = (-x * 0.9 + rudder * 0.6) * (8.0 / ahead.abs().max(8.0));
             // Vers l'avant, le nez baisse ; lâché, il freine jusqu'au vol stationnaire.
-            let nose = if y == 0.0 {
-                (ahead * 0.06).clamp(-0.25, 0.25)
+            // Deux secondes avant le sol, il se cabre pour freiner : plus haut s'il va plus vite.
+            let cruise = AUTOROTATION_SPEED * m.autorotation_sink();
+            let flare = (-2.0 * view.velocity.y).max(FLARE_HEIGHT * cruise * cruise);
+            let nose = if y == 0.0 && view.power < 0.05 && view.height > flare {
+                // En panne, l'aide prend de la vitesse : le rotor perd moins et la garde pour
+                // l'arrondi.
+                ((ahead - cruise) * 0.03).clamp(-0.28, 0.2)
+            } else if y == 0.0 {
+                // Près du sol, à plat : la queue ne doit pas toucher.
+                let most = (0.02 + 0.03 * view.height.max(0.0)).min(0.25);
+                (ahead * 0.06).clamp(-most, most)
             } else {
                 -0.28 * y
             };
@@ -147,6 +172,13 @@ pub(super) fn orders(family: VehicleKind, m: &Machine, view: &View, input: MoveI
                 hold(nose, pitch, 0.8),
                 hold(lean, bank, 1.0),
             );
+        }
+        VehicleKind::Aerostat => {
+            o.climb = if m.assist >= 0.3 { up * 3.0 } else { up };
+            // Commandes d'un parachute : tirer en arrière freine.
+            o.gas = y;
+            o.turn = Vec3::Y * ((rudder - x) * 0.7);
+            o.stick = Vec3::Y * (rudder - x);
         }
         VehicleKind::Submarine => {
             o.gas = y;
