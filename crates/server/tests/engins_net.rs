@@ -169,8 +169,10 @@ fn trailers_trains_and_arms_are_predicted_and_seen() {
             assert_eq!(seen.len(), *count, "{example} vu par {}", DRIVERS[k].0);
             for (a, b) in truth.iter().zip(&seen) {
                 let gap = a.translation.distance(b.translation);
-                // Encore en roue libre à la fin : 0,2 s de retard à l'affichage.
-                let late = 0.4 + 0.3 * top[i];
+                // Encore en roue libre à la fin : les autres le voient 0,2 s en retard, son
+                // conducteur 0,4 s en avance (aller-retour et marge des entrées).
+                let shift = if k == i { 0.5 } else { 0.3 };
+                let late = 0.4 + shift * top[i];
                 assert!(gap < late, "{example} vu par {} : {gap} m", DRIVERS[k].0);
             }
         }
