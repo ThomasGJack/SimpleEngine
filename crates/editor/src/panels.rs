@@ -46,6 +46,8 @@ pub use pantin::PantinPanel;
 pub use semis::SemisPanel;
 mod mods;
 pub use mods::ModsPanel;
+mod compat;
+pub use compat::CompatWindow;
 mod scene3d;
 mod tutorial;
 mod unsaved;
@@ -321,6 +323,8 @@ pub struct EditorUi {
     pub tool: GizmoTool,
     /// Fenêtre des raccourcis (F1).
     pub show_shortcuts: bool,
+    /// Fenêtre « Mettre à jour le projet » (phase 157).
+    pub compat: CompatWindow,
     want_frame_selection: bool,
     gizmo_drag: Option<GizmoDrag>,
     /// Sprite à ouvrir dans le panneau Pixel art (palette).
@@ -423,6 +427,7 @@ impl Default for EditorUi {
             palette: CommandPalette::default(),
             tool: GizmoTool::default(),
             show_shortcuts: false,
+            compat: CompatWindow::default(),
             want_frame_selection: false,
             gizmo_drag: None,
             pending_sprite: None,
@@ -536,6 +541,7 @@ impl EditorUi {
         if self.show_shortcuts {
             self.shortcuts_window(ui.ctx());
         }
+        self.compat_window(ui.ctx(), state);
         self.new_scene_window(ui.ctx(), state);
         self.unsaved_windows(ui.ctx(), state, viewport);
         if self.palette.open {
@@ -993,6 +999,10 @@ impl EditorUi {
                 }
                 if ui.button("Enregistrer          Ctrl+S").clicked() {
                     state.save_scene();
+                    ui.close();
+                }
+                if ui.button("Mettre à jour le projet…").clicked() {
+                    self.compat.show(state);
                     ui.close();
                 }
                 if ui
@@ -2655,7 +2665,10 @@ fn list_files(root: &std::path::Path) -> Vec<PathBuf> {
             let path = entry.path();
             if path.is_dir() {
                 stack.push(path);
-            } else {
+            } else if path
+                .extension()
+                .is_none_or(|e| e != se_core::META_EXTENSION)
+            {
                 out.push(path);
             }
             if out.len() > 2000 {

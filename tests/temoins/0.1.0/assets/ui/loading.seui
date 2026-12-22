@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "name": "loading",
+  "back": "none",
+  "root": {
+    "type": "panel",
+    "background": "#101114",
+    "children": [
+      {
+        "type": "panel",
+        "gap": 8,
+        "absolute": true,
+        "left": 72,
+        "bottom": 150,
+        "children": [
+          {
+            "type": "text",
+            "text": "Port de pêche",
+            "size": 40
+          },
+          {
+            "type": "text",
+            "text": "Les marchés ouvrent à l'aube : arrive tôt pour les meilleures prises.",
+            "size": 16,
+            "color": "text_muted"
+          }
+        ]
+      },
+      {
+        "type": "panel",
+        "gap": 10,
+        "absolute": true,
+        "left": 72,
+        "right": 72,
+        "bottom": 56,
+        "children": [
+          {
+            "type": "panel",
+            "direction": "row",
+            "justify": "between",
+            "children": [
+              {
+                "type": "text",
+                "text": "Téléchargement des assets · 18,4 / 26 Mo",
+                "size": 13,
+                "color": "text_muted"
+              },
+              {
+                "type": "text",
+                "text": "71 %",
+                "size": 13,
+                "color": "accent"
+              }
+            ]
+          },
+          {
+            "type": "bar",
+            "id": "loading.progress",
+            "value": 71,
+            "max": 100,
+            "width": 1136,
+            "height": 8,
+            "color": "accent"
+          },
+          {
+            "type": "panel",
+            "direction": "row",
+            "gap": 10,
+            "children": [
+              {
+                "type": "text",
+                "text": "ASTUCE",
+                "size": 12,
+                "color": "accent"
+              },
+              {
+                "type": "text",
+                "text": "Maintiens Alt pour ouvrir la roue d'emotes.",
+                "size": 13,
+                "color": "text_muted"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -602,7 +602,9 @@ mod tests {
     fn upward(mesh: &Mesh) -> f32 {
         let up = mesh
             .indices
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .filter(|t| {
                 let p = [0, 1, 2].map(|i| Vec3::from(mesh.positions[t[i] as usize]));
                 (p[1] - p[0]).cross(p[2] - p[0]).y > 0.0

@@ -369,8 +369,7 @@ impl ToolContext<'_> {
     /// commune (tour d'essai si la route ou la voiture ont changé).
     fn race_apply(
         &mut self,
-        client: &str,
-        tool: &str,
+        (client, tool): (&str, &str),
         open: &Open,
         mut game: RaceGame,
         nodes: &[Node],
@@ -732,8 +731,7 @@ impl ToolContext<'_> {
             point_commands(&open.points, &nodes)
         };
         self.race_apply(
-            client,
-            "race_track",
+            (client, "race_track"),
             &open,
             game,
             &nodes,
@@ -842,8 +840,7 @@ impl ToolContext<'_> {
         }
         let game = open.game.clone();
         self.race_apply(
-            client,
-            "race_track_point",
+            (client, "race_track_point"),
             &open,
             game,
             &nodes,
@@ -909,7 +906,7 @@ impl ToolContext<'_> {
             extra.extend(self.write(SERVER_FILE, text.into_bytes()));
         }
         let nodes = open.nodes();
-        self.race_apply(client, "race_rules", &open, game, &nodes, what, extra)
+        self.race_apply((client, "race_rules"), &open, game, &nodes, what, extra)
     }
 
     fn race_cars(&mut self, client: &str, args: &Map<String, Value>) -> Out {
@@ -993,8 +990,7 @@ impl ToolContext<'_> {
         };
         let nodes = open.nodes();
         self.race_apply(
-            client,
-            "race_cars",
+            (client, "race_cars"),
             &open,
             game,
             &nodes,
@@ -1023,7 +1019,7 @@ impl ToolContext<'_> {
                 .query::<(&EntityId, &Environment)>()
                 .iter(world)
                 .next()
-                .map(|(id, e)| (*id, e.clone()))
+                .map(|(id, e)| (*id, *e))
                 .ok_or("pas de ciel (composant Environment) dans la scène")?;
             if let Some(time) = a.time_of_day {
                 if !(0.0..=24.0).contains(&time) {
@@ -1038,7 +1034,7 @@ impl ToolContext<'_> {
             extra.push(set(
                 id,
                 "Environment",
-                serde_json::to_value(&sky).map_err(|e| e.to_string())?,
+                serde_json::to_value(sky).map_err(|e| e.to_string())?,
             ));
         }
         if let Some(lights) = a.lights {
@@ -1052,7 +1048,7 @@ impl ToolContext<'_> {
             );
         }
         let nodes = open.nodes();
-        self.race_apply(client, "race_scenery", &open, game, &nodes, what, extra)
+        self.race_apply((client, "race_scenery"), &open, game, &nodes, what, extra)
     }
 
     fn race_test(&mut self, client: &str, args: &Map<String, Value>) -> Out {
@@ -1094,8 +1090,7 @@ impl ToolContext<'_> {
             });
             game.skill = Some(skill);
             self.race_apply(
-                client,
-                "race_test_drive",
+                (client, "race_test_drive"),
                 &open,
                 game,
                 &nodes,

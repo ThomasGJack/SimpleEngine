@@ -246,7 +246,7 @@ impl UiRenderer {
         if let Some(found) = self.images.get(path) {
             return Ok(*found);
         }
-        let image = ImageData::from_png_file(self.asset_root.join(path))?;
+        let image = ImageData::from_png_file(se_core::asset_path(&self.asset_root, path))?;
         let entry = (
             loader.load_texture(&image)?,
             Vec2::new(image.width() as f32, image.height() as f32),

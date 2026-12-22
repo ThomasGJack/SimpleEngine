@@ -267,7 +267,7 @@ impl RaceView {
             .vehicle()
             .and_then(|id| net.mirror_entity(id))
             .and_then(|e| world.get::<Vehicle>(e))
-            .map(|v| v.params.clone());
+            .map(|v| v.params);
         if let (Some(state), Some(params), Some(ground)) =
             (vehicles.predicted_state(), params, race_world(world))
             && let Some(car) = se_race::sim::car_of(&params)

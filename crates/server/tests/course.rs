@@ -70,7 +70,7 @@ fn four_players_race_against_four_ai() {
     write(&assets, &built.scene.files);
 
     // Le `.seserver` livré avec le jeu, sur un port libre.
-    let mut config = ServerConfig::load(&assets.join(project::SERVER_FILE)).unwrap();
+    let mut config = ServerConfig::load(assets.join(project::SERVER_FILE)).unwrap();
     config.bind = [127, 0, 0, 1].into();
     config.port = 0;
     let mut server = GameServer::new(&config).unwrap();

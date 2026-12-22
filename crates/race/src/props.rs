@@ -281,7 +281,12 @@ fn palm(m: &mut Model, height: f32, lean: f32, seed: u64) {
         }
         // Les deux faces : une palme se voit aussi par-dessous.
         let mut under = frond.clone();
-        under.indices.chunks_exact_mut(3).for_each(|t| t.swap(1, 2));
+        under
+            .indices
+            .as_chunks_mut::<3>()
+            .0
+            .iter_mut()
+            .for_each(|t| t.swap(1, 2));
         frond.smooth_normals();
         under.smooth_normals();
         frond.append(&under);

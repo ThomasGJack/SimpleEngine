@@ -21,6 +21,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
+use editor::asset_watch::AssetWatch;
 use editor::gfx::{Gfx, WindowGfx};
 use editor::panels::{EditorUi, Tab, WindowRequest};
 use editor::project::OpenProject;
@@ -183,6 +184,8 @@ struct App {
     last: Instant,
     started: Instant,
     error: Option<anyhow::Error>,
+    /// Fichiers déplacés ou modifiés hors de l'éditeur (phase 133).
+    assets: AssetWatch,
 }
 
 impl App {
@@ -369,6 +372,7 @@ impl App {
         self.last = now;
         let profiler = self.state.profiler.clone();
         profiler.begin_frame();
+        self.assets.poll(&mut self.state);
         self.state.update(elapsed);
         if self.project_generation != self.state.project_generation {
             self.project_generation = self.state.project_generation;
@@ -624,6 +628,7 @@ fn run(options: Options) -> Result<()> {
         last: now,
         started: now,
         error: None,
+        assets: AssetWatch::default(),
     };
     event_loop.run_app(&mut app)?;
     app.state.stop_mcp();

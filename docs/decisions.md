@@ -720,6 +720,34 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Instantané `--restore` | Les entités de la ville sont recréées à chaque démarrage, seul le composant `LivingCity` compte | Une ville corrigée ou agrandie s'applique au redémarrage |
 | Refus de version | « Installe la dernière version. » au lieu de « Mets à jour via Steam. » | Les jeux du moteur ne sont pas tous sur Steam |
 
+## Compatibilité dans le temps (phase 157)
+
+Règle publique : [`compatibilite.md`](compatibilite.md).
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Période d'annonce | Deux versions mineures avant la 1.0, puis jusqu'à la majeure suivante | Assez long pour corriger, assez court pour ne pas figer un moteur jeune |
+| Formats de fichiers | Lisibles pour toujours | Un vieux projet vaut plus que quelques lignes de conversion |
+| Table des remplacements | Un fichier TOML ; le code de l'ancienne fonction disparaît tout de suite | Une seule implémentation à maintenir, et la même table sert à avertir, à traduire et à réécrire |
+| Contrôle en CI | Un test qui relève l'API sur un vrai serveur et un vrai éditeur | Rien à déclarer : une fonction ajoutée est suivie dès sa publication |
+| Témoins | Depuis la 0.1.0, alors que la roadmap demande la 0.2 | Seule la 0.1.0 est publiée : sans elle, le contrôle ne vérifierait rien aujourd'hui |
+| Ouvrir un ancien projet | Jamais de mise à jour automatique des scripts | Un aperçu d'abord ; l'ancienne écriture marche en attendant |
+| Version d'ouverture (double-clic) | Celle du projet si elle est installée, sinon une plus récente | Pas de surprise au milieu d'un projet |
+| Crate `se_compat` | Nouveau, sans dépendance nouvelle | Lu par l'ECS, les scripts, le MCP et le build |
+
+## Assets sans lien cassé (phase 133)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où vit l'identifiant | Une fiche `.semeta` (TOML) à côté de chaque asset, suivie par Git | Lisible, déplacée avec le fichier, sans base centrale à fusionner |
+| Ce qu'écrivent les scènes | Toujours des chemins ; `id:…` est accepté mais jamais imposé | Une scène reste lisible par un humain et par une IA |
+| Fichier déplacé sans sa fiche | Retrouvé par son contenu, sinon par son nom s'il est unique | L'explorateur ne déplace pas la fiche tout seul |
+| Ancienne place reprise par un autre fichier | Le lien désigne le nouveau fichier | C'est ce que fait quelqu'un qui remplace une image |
+| Réparation dans l'éditeur | Automatique et hors historique ; par MCP, annulable | Annuler dans l'éditeur remettrait des liens aussitôt réparés |
+| Fichiers à nom fixe, `resources/`, `i18n/` | Pas de fiche | Le moteur les cherche à un endroit précis |
+| Jeu distribué | Pas de fiches ; un petit `asset_index.json` seulement si un lien en dépend | Rien d'inutile à télécharger |
+| Dépendances | `sha2` et `toml` (déjà utilisées) entrent dans `se_core` | Aucune nouvelle brique |
+
 ## Roadmap par système (phases 110 à 171) — 2026-12-21
 
 | Sujet | Décision | Raison |
@@ -811,6 +839,16 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Couleur des métaux | Calculée depuis l'indice optique complexe et l'œil standard CIE 1931, jamais réglée à la main | Critère de la phase |
 | Couleur des autres matériaux | Mesurée quand elle existe, sinon estimée et signalée | Peu de matériaux courants ont un indice publié |
 | Sources | Données libres, avec licence notée par source ; MatWeb et compilations du NIST exclus | Redistribution interdite |
+
+## Captures et occlusion fidèles (phase 105) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Image isolée (`screenshot`, images de référence) | Aucun historique, aucune fusion lointaine (HLOD) en attente, aucun niveau de qualité automatique ; 32 rayons d'ombre par pixel | La même scène donne la même image, et l'ombre n'a pas d'images suivantes pour se lisser |
+| Ordre de dessin | Par nom de modèle, pas par ordre de chargement | Recharger une scène ne change plus un seul pixel |
+| Fusion HLOD du début | Cellules fusionnées en parallèle ; au-delà de 20 000 objets, ceux qui attendent leur première fusion restent hors de la structure de rayons | La structure n'est plus refaite avec 200 000 objets à chaque image ; au loin, reflets et ombres tracées arrivent quelques images plus tard |
+| Reprojection temporelle | Matrice « image courante vers précédente » calculée en `f64` sur le CPU | En `f32`, l'erreur loin de l'origine décalait l'historique et dentelait les arêtes |
+| Lueur sans sonde visible | Six rayons fixes en cosinus depuis la surface | Une façade de ruelle ne tombe plus au noir |
 
 ## Navigation à étages (phase 137)
 

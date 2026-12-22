@@ -264,12 +264,37 @@ pub fn launch(root: &Path, state: &InstallState, args: &[String]) -> Result<()> 
             version: "courante".into(),
             installed: state.installed_list(),
         })?;
+    launch_exe(root, &exe, args)
+}
+
+/// Ouvre un projet (dossier ou `.seproj`) avec la version qui l'a enregistré (phase 157), ou
+/// avec la version courante s'il n'en indique aucune.
+pub fn launch_project(root: &Path, state: &InstallState, project: &Path) -> Result<()> {
+    let dir = project_dir_for(project);
+    let args = ["--project".to_owned(), dir.display().to_string()];
+    let Some(engine) = project_engine(project) else {
+        return launch(root, state, &args);
+    };
+    let version = state.version_for(&engine).ok_or_else(|| {
+        SetupError::System(format!(
+            "ce projet vient de SimpleEngine {engine}, plus récent que les versions installées ({}) : installer la {engine} depuis « SimpleEngine Setup »",
+            state.installed_list()
+        ))
+    })?;
+    launch_exe(
+        root,
+        &root.join(&version.dir).join(&version.main_exe),
+        &args,
+    )
+}
+
+fn launch_exe(root: &Path, exe: &Path, args: &[String]) -> Result<()> {
     let dir = exe
         .parent()
         .and_then(Path::parent)
         .map(Path::to_path_buf)
         .unwrap_or_else(|| root.to_path_buf());
-    Command::new(&exe)
+    Command::new(exe)
         .args(args)
         .current_dir(dir)
         .spawn()
@@ -382,6 +407,31 @@ pub fn clipboard_text() -> Option<String> {
     (!line.is_empty()).then_some(line)
 }
 
+/// Version du moteur inscrite dans un `.seproj` (clé `engine`), ou dans le seul `.seproj` du
+/// dossier donné.
+pub fn project_engine(path: &Path) -> Option<String> {
+    let file = if path.is_dir() {
+        let mut found = std::fs::read_dir(path)
+            .ok()?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "seproj"));
+        let only = found.next()?;
+        if found.next().is_some() {
+            return None;
+        }
+        only
+    } else {
+        path.to_path_buf()
+    };
+    let text = std::fs::read_to_string(file).ok()?;
+    text.lines()
+        .map(str::trim)
+        .take_while(|l| !l.starts_with('['))
+        .find_map(|l| l.strip_prefix("engine")?.trim_start().strip_prefix('='))
+        .and_then(|v| v.split('"').nth(1).map(str::to_owned))
+}
+
 /// Dossier du projet à ouvrir pour un fichier `.seproj` (double-clic dans l'explorateur).
 pub fn project_dir_for(path: &Path) -> PathBuf {
     if path.is_dir() {
@@ -396,6 +446,7 @@ pub fn project_dir_for(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::InstalledVersion;
 
     #[test]
     fn self_delete_line_quotes_path_for_cmd() {
@@ -410,5 +461,42 @@ mod tests {
             !line.contains("\\\""),
             "aucun guillemet échappé façon C : {line}"
         );
+    }
+
+    #[test]
+    fn a_project_opens_with_the_version_that_saved_it() {
+        let dir = std::env::temp_dir().join(format!("se-open-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("jeu.seproj");
+        std::fs::write(
+            &file,
+            "version = 1\nengine = \"0.2.1\" # moteur\nname = \"a\"\n[mods]\nengine = \"9.9.9\"\n",
+        )
+        .unwrap();
+        assert_eq!(project_engine(&file).as_deref(), Some("0.2.1"));
+        assert_eq!(project_engine(&dir).as_deref(), Some("0.2.1"));
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let version = |v: &str| InstalledVersion {
+            version: v.into(),
+            dir: format!("versions/{v}"),
+            components: Vec::new(),
+            size: 0,
+            installed_at: 0,
+            main_exe: "bin/editor".into(),
+        };
+        let mut state = InstallState::default();
+        for v in ["0.2.0", "0.2.3", "0.3.0", "0.4.0"] {
+            state.upsert(version(v));
+        }
+        state.current = Some("0.3.0".into());
+        let pick = |s: &InstallState, e: &str| s.version_for(e).map(|v| v.version.clone());
+        // Même mineure, dernier correctif ; les autres versions restent installées à côté.
+        assert_eq!(pick(&state, "0.2.1").as_deref(), Some("0.2.3"));
+        assert_eq!(pick(&state, "0.4.0").as_deref(), Some("0.4.0"));
+        // Version du projet absente : la courante si elle est plus récente.
+        assert_eq!(pick(&state, "0.1.0").as_deref(), Some("0.3.0"));
+        // Projet plus récent que tout ce qui est installé.
+        assert_eq!(pick(&state, "0.5.0"), None);
     }
 }

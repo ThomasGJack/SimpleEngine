@@ -396,7 +396,7 @@ fn check_parents(entities: &[ResolvedEntity], origin: &str) -> Result<(), CoreEr
 /// # Errors
 /// Fichier absent (avec la liste des prefabs du dossier) ou invalide.
 pub fn load_prefab(assets: &Path, rel: &str) -> Result<PrefabFile, CoreError> {
-    let path: PathBuf = assets.join(rel);
+    let path: PathBuf = crate::asset_path(assets, rel);
     let text = std::fs::read_to_string(&path).map_err(|e| {
         let mut known = Vec::new();
         list_prefabs(assets, assets, &mut known);

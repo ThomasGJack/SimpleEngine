@@ -98,7 +98,7 @@ impl AnimLibrary {
     }
 
     fn read(&self, rel: &str) -> (Option<SystemTime>, Result<Arc<AnimSheet>, String>) {
-        let path = self.root.join(rel);
+        let path = se_core::asset_path(&self.root, rel);
         let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
         let sheet = std::fs::read_to_string(&path)
             .map_err(|e| {
@@ -119,7 +119,7 @@ impl AnimLibrary {
         let stale = match self.cache.get(rel) {
             None => true,
             Some(c) if tick.saturating_sub(c.checked_at) >= ANIM_RELOAD_TICKS => {
-                let path = self.root.join(rel);
+                let path = se_core::asset_path(&self.root, rel);
                 let now = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
                 if now == c.modified {
                     if let Some(c) = self.cache.get_mut(rel) {

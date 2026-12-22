@@ -68,7 +68,7 @@ impl MountedPak {
 }
 
 /// Liste triée des fichiers de `dir` (chemins relatifs avec `/`), sans fichiers ni dossiers
-/// cachés (`.git`, `.simpleengine`…).
+/// cachés (`.git`, `.simpleengine`…) ni fiches `.semeta`.
 ///
 /// # Errors
 /// Dossier illisible.
@@ -78,7 +78,9 @@ pub fn list_files(dir: &Path) -> Result<Vec<String>, BuildError> {
         for entry in entries {
             let entry = entry.map_err(|e| BuildError::io(dir, &e))?;
             let name = entry.file_name();
-            if name.to_string_lossy().starts_with('.') {
+            let name = name.to_string_lossy();
+            // Les fiches d'asset (phase 133) restent chez le créateur du jeu.
+            if name.starts_with('.') || name.ends_with(".semeta") {
                 continue;
             }
             let path = entry.path();
@@ -192,6 +194,14 @@ pub fn write_pak_with(
     zip.write_all(packed.to_toml()?.as_bytes())
         .map_err(|e| BuildError::io(out, &e))?;
     let mut raw_bytes = 0;
+    if !files.iter().any(|f| f == se_core::ASSET_INDEX_FILE)
+        && let Some(index) = link_index(assets_dir, &files)?
+    {
+        let name = format!("{PAK_ASSETS_DIR}/{}", se_core::ASSET_INDEX_FILE);
+        zip.start_file(name, deflated).map_err(zip_err)?;
+        zip.write_all(index.as_bytes())
+            .map_err(|e| BuildError::io(out, &e))?;
+    }
     for name in &files {
         let path = assets_dir.join(name);
         let data = std::fs::read(&path).map_err(|e| BuildError::io(&path, &e))?;
@@ -220,6 +230,17 @@ pub fn write_pak_with(
         pak_bytes,
         hash,
     })
+}
+
+/// Index des liens (phase 133) d'un dossier archivé sans passer par le pipeline.
+fn link_index(assets_dir: &Path, files: &[String]) -> Result<Option<String>, BuildError> {
+    let fail = |reason: String| BuildError::Pak {
+        path: assets_dir.display().to_string(),
+        reason,
+    };
+    let index = se_core::AssetIndex::load(assets_dir).map_err(fail)?;
+    se_assetpipe::ids::runtime_index(&index, &files.iter().cloned().collect())
+        .map_err(|e| fail(e.to_string()))
 }
 
 fn list_or_none(items: &[&str]) -> String {
