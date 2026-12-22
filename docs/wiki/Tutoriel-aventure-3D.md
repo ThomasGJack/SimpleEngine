@@ -2,23 +2,33 @@
 
 Un personnage animé explore une île, pousse des caisses et ramasse des cristaux. Tu vas apprendre à te déplacer dans une scène 3D, à la modifier et à régler la caméra.
 
+<p align="center"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/crates/starter/templates/collecte-3d/apercu.png" alt="Le modèle Aventure 3D : le héros, des plateformes, des caisses et des cristaux" width="480"></p>
+
 ## 1. Créer et jouer
 
-1. Écran d'accueil → **Aventure 3D** → **Créer le projet**.
-2. **Play**, souris sur la vue. Flèches ou ZQSD : marcher. Espace : sauter. R : recommencer.
-3. **Stop** pour revenir à l'édition.
+1. Sur l'écran d'accueil, choisis **Aventure 3D**, puis clique sur **Créer le projet**.
+2. Clique sur **Jouer** et place la souris sur la vue. Il y a huit cristaux à ramasser.
+3. **Arrêter** te ramène à l'édition.
+
+| Clavier | Manette | Effet |
+|---|---|---|
+| Flèches ou ZQSD | Croix ou stick gauche | Marcher |
+| Espace | A | Sauter |
+| R | Start | Recommencer |
 
 ## 2. Se déplacer dans la vue
 
 | Souris | Effet |
 |---|---|
-| Clic droit maintenu | Tourner autour de la scène |
-| Clic milieu, ou Maj + clic droit | Déplacer la vue |
+| Glisser avec le clic droit | Tourner autour de la scène |
+| Glisser avec le clic milieu, ou Maj + clic droit | Déplacer la vue |
 | Molette | Zoomer |
 | Clic sur un objet | Le sélectionner |
 | Glisser l'objet sélectionné | Le déplacer au sol, ou en hauteur avec Maj |
 
-Les outils **Tourner** et **Échelle**, en haut, changent l'effet du glissement. En 3D, X va vers la droite, Y vers le haut, et Z vers toi.
+Les outils **Tourner** et **Échelle**, en haut, changent l'effet du glissement. **F** montre toute la scène, **Maj+F** l'objet choisi.
+
+En 3D, chaque position a trois nombres : X va vers la droite, Y vers le haut, et Z vers toi.
 
 ## 3. Ajouter une plateforme
 
@@ -29,10 +39,12 @@ Les outils **Tourner** et **Échelle**, en haut, changent l'effet du glissement.
 
 ## 4. Ajouter un objet qui tombe
 
-1. **+ Entité** ajoute un cube.
-2. **+ Ajouter un composant → Collider3d** : il devient solide.
-3. **+ Ajouter un composant → RigidBody3d** : il tombe et se pousse.
-4. Monte-le de quelques mètres, puis **Play**.
+1. **Ajouter** ajoute un cube.
+2. **+ Ajouter un composant**, puis **Collider3d** : il devient solide.
+3. **+ Ajouter un composant**, puis **RigidBody3d** : il tombe et se pousse.
+4. Monte-le de quelques mètres, puis clique sur **Jouer**.
+
+Un composant est un morceau de fiche ajouté à un objet : l'un dit où il est, un autre à quoi il ressemble, un autre comment il réagit aux chocs.
 
 ## 5. Régler la caméra
 
@@ -44,7 +56,7 @@ local CAMERA_OFFSET: { number } = { 0, 6, 10 } -- place de la caméra par rappor
 
 `{ 0, 3, 6 }` donne une vue plus proche, `{ 0, 16, 5 }` une vue de dessus. Enregistre et joue.
 
-La marche et le saut se règlent dans le composant **Data** de **heros**, sans ouvrir le script.
+La marche (`speed`) et le saut (`jump`) se règlent dans le composant **Data** de **heros**, sans ouvrir le script.
 
 ## 6. Mettre tes propres modèles
 
@@ -52,6 +64,6 @@ Copie un fichier `.glb` (exporté depuis Blender par exemple) dans le dossier `a
 
 ## 7. Compiler
 
-**Ctrl+S**, puis **Build**. Menu **Fichier → Ouvrir le dossier du jeu**.
+**Ctrl+S**, puis **Exporter → Jeu pour ordinateur**. Le jeu est dans le dossier qu'ouvre **Ouvrir le dossier du jeu**, dans le menu **Fichier**.
 
-Pour voir une autre caméra et une voiture, ouvre l'exemple **Circuit 3D**. Suite : [Arène multijoueur](Tutoriel-arene-multijoueur).
+Suite : [Jeu de voiture](Tutoriel-jeu-de-voiture), [Arène multijoueur](Tutoriel-arene-multijoueur) ou l'exemple Circuit 3D, dans [Exemples](Exemples).

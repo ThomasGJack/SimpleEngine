@@ -107,6 +107,7 @@ fn detailed(rings: u32, segments: u32, column: bool) -> ModelData {
         material: 0,
         skin: Vec::new(),
         morph_targets: Vec::new(),
+        detail: Vec::new(),
     }];
     model
 }

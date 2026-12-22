@@ -18,6 +18,7 @@
 //! Phase 91 : Tamis, objets écartés avant le dessin ([`Culling`], [`RenderProfile`]).
 //! Phase 94 : modèles en mémoire vidéo sous budget ([`Streaming`], [`StreamingStats`]),
 //! budget de temps par image ([`FrameBudget`], [`BudgetStats`]).
+//! Phase 106 : Voûte, ciel et nuages repris d'une image à l'autre ([`SkyVault`]).
 //! Phase 92 : niveaux de détail générés au chargement ([`build_lods`], [`simplify_mesh`]).
 //! Phase 72 : Maille, géométrie virtualisée ([`MailleMesh`], [`MailleRenderer`]).
 
@@ -28,11 +29,14 @@ mod budget;
 mod builtin;
 mod camera;
 mod clouds;
+mod cover;
 mod crowd;
 mod crowd_gpu;
 mod cull;
+mod dress;
 mod effects;
 mod furniture;
+mod gltf_material;
 mod hlod;
 mod ies;
 mod keyed;
@@ -44,6 +48,7 @@ mod lighting;
 mod lights_gpu;
 mod lueur;
 mod maille;
+mod maps;
 mod massive;
 mod material;
 mod model;
@@ -52,6 +57,7 @@ mod nature;
 mod occlusion;
 mod panels;
 mod pipelines;
+mod planet;
 mod post;
 mod profile;
 mod raytrace;
@@ -61,6 +67,7 @@ mod residency;
 mod shadow_cache;
 mod simplify;
 mod upscale;
+mod vault;
 mod vitrail;
 mod volume;
 mod wildlife;
@@ -79,8 +86,9 @@ pub use crowd::{
     IMPOSTOR_ANGLES, IMPOSTOR_FRAMES, IMPOSTOR_LEVEL, PlannedInstance, impostor_fade, joint_names,
     look_slot_of, pack_look_color, quantize_time, select_level,
 };
-pub use crowd_gpu::{CrowdRenderer, IMPOSTOR_TILE};
+pub use crowd_gpu::{CROWD_TEXTURE_SIZE, CrowdRenderer, IMPOSTOR_TILE};
 pub use cull::{CullGrid, Frustum, Side, SizeTest, Sphere, ViewCounts};
+pub use dress::{SurfaceImages, SurfacePlacement};
 pub use effects::{
     DecalInstance, DecalKind, EffectsRenderer, EmitterKind, GROUND_PATCH_SIDE, GroundPatch,
     MAX_EFFECT_OBSTACLES, Obstacle, ObstacleShape, ParticleParams, ParticleReport, ParticleSystem,
@@ -88,7 +96,7 @@ pub use effects::{
 };
 pub use furniture::FURNITURE;
 pub use hlod::{HLOD_CELL, hlod_cell};
-pub use ies::{IesError, LightProfile};
+pub use ies::{IesError, LightProfile, PROFILE_ROWS, PROFILE_STEPS};
 pub use lamp::{CANDELA_PER_UNIT, LUX_PER_UNIT, LampKind, LampShape, LightProfileId, MAX_PROFILES};
 pub use light::DirectionalLight;
 pub use lighting::{
@@ -104,6 +112,7 @@ pub use maille::{
     MailleModelId, MailleNode, MailleRenderer, MailleSettings, MailleStats, MailleView,
     TreeSettings, projected_error, rock_mesh, tree_mesh,
 };
+pub use maps::{AlphaMode, AverageMaterial, DetailVertex, MaterialMaps, TextureMap, UvPlace};
 pub use massive::{
     FieldId, FieldLook, FieldSettings, LodChain, LodMesh, LodVertex, MAX_LOOKS, MassiveRenderer,
     MassiveStats, PAGE_SIZE, ScatterInstance, ScatterSettings,
@@ -120,16 +129,16 @@ pub use myriade::{
 };
 pub use nature::{
     FlowMesh, FlowVertex, FlowingSurface, FoliageParams, GrassPatch, LiquidLook, MAX_TANK_LAYERS,
-    NatureRenderer, Sky, TankLayer, TankSurface, WaterSurface, fold_normal, sky_radiance_cpu,
-    sun_transmittance,
+    NatureRenderer, PlanetBelow, Sky, TankLayer, TankSurface, WakeField, WakeTable, WakeTrail,
+    WaterSurface, fold_normal, sky_radiance_cpu, sun_transmittance,
 };
 pub(crate) use panels::PanelRenderer;
 pub use panels::{MAX_PANEL_SIZE, Panel3d, PanelId};
 pub use post::{
     AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
     EFFECT_NAMES, Exposure, FrameBudget, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings,
-    Quality, RayTracingSettings, Reflections, ShadowFilter, Shadows, SimpleEffect, Ssao, Ssr,
-    Streaming, Tonemap, Transparency, TransparencyMode, Vignette,
+    Quality, RayTracingSettings, Reflections, ShadowFilter, Shadows, SimpleEffect, SkyVault, Ssao,
+    Ssr, Streaming, Tonemap, Transparency, TransparencyMode, Vignette,
 };
 pub use profile::{PassTime, RenderProfile};
 pub use raytrace::RayTracingStats;

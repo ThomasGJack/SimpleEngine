@@ -317,6 +317,9 @@ pub fn asset_label(asset: &str) -> String {
         "@sphere" => "Sphère 1 m".to_owned(),
         "@cylindre" => "Cylindre 1 m".to_owned(),
         "@bouteille" => "Bouteille de gaz".to_owned(),
+        "@cone" => "Cône 1 m".to_owned(),
+        "@planete_bleue" => "Planète bleue".to_owned(),
+        "@planete_grise" => "Planète grise".to_owned(),
         "@sapin" => "Sapin".to_owned(),
         "@arbre" => "Arbre".to_owned(),
         "@feuillu" => "Feuillu détaillé".to_owned(),
@@ -337,7 +340,16 @@ pub fn library() -> Vec<(&'static str, String, &'static str)> {
             !named.any(|(id, ..)| id == *name)
         })
         .map(|name| {
-            let group = if ["@cube", "@plan", "@sphere", "@cylindre", "@bouteille"].contains(name) {
+            let group = if [
+                "@cube",
+                "@plan",
+                "@sphere",
+                "@cylindre",
+                "@cone",
+                "@bouteille",
+            ]
+            .contains(name)
+            {
                 "forme"
             } else {
                 "nature"

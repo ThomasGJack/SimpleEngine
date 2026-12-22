@@ -10,7 +10,8 @@
 //! Phase 39 : panneau d'admin en jeu et messages du serveur ([`admin_panel`]).
 //! Phase 11 : ressources (`--resources`) et console (`restart <ressource>`).
 //! Phase 33 : foules ([`crowd_view`] : animation sur GPU, LOD, imposteurs, amis).
-//! Phase 36 : chat (journal, bulles, saisie) et voix mixée ([`chat_overlay`]).
+//! Phase 36 : chat (journal, bulles, saisie) et voix mixée ([`chat_overlay`]), micro du joueur
+//! ([`voice_talk`]).
 //! Phase 84 : jeu dans un casque VR ([`vr`] : OpenXR, casque simulé).
 //! Phase 16 : jeu distribué (`data.sepak` à côté de l'exécutable), services Steam.
 
@@ -24,9 +25,11 @@ pub mod character_view;
 pub mod chat_overlay;
 pub mod city_view;
 pub mod cloth_view;
+pub mod collision_view;
 pub mod console;
 pub mod creator;
 pub mod crowd_view;
+pub mod damage_view;
 pub mod demo;
 mod drops_view;
 pub mod effects3d;
@@ -44,7 +47,6 @@ pub mod hud;
 pub mod keys;
 pub mod lamp_view;
 mod liquid_view;
-pub mod living_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
 pub mod plants_view;
@@ -56,20 +58,25 @@ pub mod mcp_runtime;
 pub mod menu_memory;
 pub mod mod_browser;
 mod model_cache;
+mod model_dates;
+mod model_notes;
 pub mod net_game;
 pub mod net_graph;
 pub mod net_input;
 pub mod net_pad;
 pub mod online_menu;
 pub mod pacing;
+pub mod patine_view;
 pub mod pick;
 pub mod player_data;
+pub mod player_options;
 pub mod pong;
 pub mod race_net;
 pub mod race_view;
 pub mod reader;
 pub mod render_thread;
 mod smoke_fire;
+pub mod space_view;
 pub mod split_view;
 pub mod text_entry;
 pub mod touch_view;
@@ -78,6 +85,7 @@ pub mod view;
 pub mod view2d;
 pub mod view3d;
 pub mod view3d_texture;
+pub mod voice_talk;
 pub mod vr;
 mod warmup;
 pub mod wind_sound;

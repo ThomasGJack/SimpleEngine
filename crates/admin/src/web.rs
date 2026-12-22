@@ -11,7 +11,7 @@
 //! Le fil HTTP ne touche jamais au monde : chaque requête devient un [`WebRequest`] traité
 //! par le serveur de jeu entre deux ticks, exactement comme un appel MCP.
 
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
@@ -69,6 +69,16 @@ impl AdminWeb {
     /// # Errors
     /// Aucun administrateur configuré, port pris.
     pub fn start(config: AdminConfig, port: u16) -> Result<Self, AdminError> {
+        Self::start_on(config, IpAddr::V4(Ipv4Addr::LOCALHOST), port)
+    }
+
+    /// Comme [`AdminWeb::start`], sur l'adresse `bind`. Réservé au conteneur Docker, dont le
+    /// `127.0.0.1` est coupé de la machine : le port n'y est publié que sur le `127.0.0.1` de
+    /// l'hôte.
+    ///
+    /// # Errors
+    /// Aucun administrateur configuré, port pris.
+    pub fn start_on(config: AdminConfig, bind: IpAddr, port: u16) -> Result<Self, AdminError> {
         if config.admins.is_empty() {
             return Err(AdminError::Web(
                 "aucun administrateur dans admin.toml : ajoutez [[admins]] avec name, role et \
@@ -88,8 +98,8 @@ impl AdminWeb {
             .build()
             .map_err(|e| AdminError::Web(e.to_string()))?;
         let listener = runtime
-            .block_on(tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)))
-            .map_err(|e| AdminError::Web(format!("port 127.0.0.1:{port} indisponible : {e}")))?;
+            .block_on(tokio::net::TcpListener::bind((bind, port)))
+            .map_err(|e| AdminError::Web(format!("port {bind}:{port} indisponible : {e}")))?;
         let addr = listener
             .local_addr()
             .map_err(|e| AdminError::Web(e.to_string()))?;

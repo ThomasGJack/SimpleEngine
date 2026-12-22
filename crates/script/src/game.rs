@@ -124,6 +124,10 @@ pub enum InputRequest {
     ResetBindings,
     /// Sensibilité de la souris (degrés par unité de mouvement).
     MouseSensitivity(f32),
+    /// Sensibilité de la souris par rapport à celle du jeu (1 : la même).
+    MouseScale(f32),
+    /// Inverse la visée verticale à la souris.
+    InvertMouse(bool),
     /// Réglages tactiles à changer, par nom (`scale`, `gyro`…).
     Touch(serde_json::Map<String, serde_json::Value>),
     /// Le joueur déplace ses boutons tactiles du doigt (`true`), ou a fini.

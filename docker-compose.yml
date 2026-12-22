@@ -3,13 +3,19 @@
 # Sans base de données : supprimer le service `db` et ajouter `--no-database` à `command`.
 services:
   server:
-    build: .
+    build:
+      context: .
+      # Ton propre jeu : décommenter et donner le dossier de ses assets.
+      # additional_contexts:
+      #   game: /chemin/mon-jeu/assets
     image: simpleengine-server
     restart: unless-stopped
     # Laisse au serveur le temps d'enregistrer joueurs et monde sur `docker compose stop`.
     stop_grace_period: 30s
     ports:
       - "5000:5000/udp"
+      # Console d'administration (jeu avec un admin.toml) : cette machine seulement.
+      - "127.0.0.1:7900:7900/tcp"
     volumes:
       - se-data:/data
     environment:
@@ -19,7 +25,7 @@ services:
       # SE_S3_BUCKET: sauvegardes
       # SE_S3_ACCESS_KEY: ...
       # SE_S3_SECRET_KEY: ...
-    command: ["--backup-every", "60"]
+    command: ["--backup-every", "60", "--admin-bind", "0.0.0.0"]
     depends_on:
       - db
   db:

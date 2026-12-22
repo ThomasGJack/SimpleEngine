@@ -172,6 +172,9 @@ pub struct MaterialOverride {
     pub npr_amount: f32,
     /// Garde couleur, métal et rugosité du modèle (phase 76).
     pub keep_model_color: bool,
+    /// Lumière émise par le modèle, multipliée par ce nombre quand `keep_model_color` : 0 éteint
+    /// un phare, 1 le montre comme dans le fichier.
+    pub glow: f32,
     /// Couches empilées de bas en haut (phase 74) ; `None` = emplacement vide.
     pub layers: [Option<SurfaceLayer>; MAX_SURFACE_LAYERS],
     /// Objet chaud ou brûlé (phase 154).
@@ -250,6 +253,7 @@ impl Default for MaterialOverride {
             npr_scale: 1.0,
             npr_amount: 1.0,
             keep_model_color: false,
+            glow: 1.0,
             layers: [None; MAX_SURFACE_LAYERS],
             heat: None,
             lamp: false,
@@ -288,7 +292,7 @@ impl MaterialOverride {
     /// Lumière émise par toute la surface, aplats compris ; `None` : celle du modèle.
     pub(crate) fn emitted(&self, tint: [f32; 4]) -> Option<[f32; 3]> {
         if self.keep_model_color {
-            return None;
+            return (self.glow <= 0.0).then_some([0.0; 3]);
         }
         let unlit = f32::from(u8::from(self.shading == ShadingModel::Unlit));
         Some(std::array::from_fn(|k| {
@@ -451,7 +455,7 @@ impl OverrideGpu {
             npr_code(m.npr),
             m.npr_amount.clamp(0.0, 1.0),
             if m.keep_model_color { 1.0 } else { 0.0 },
-            0.0,
+            m.glow.max(0.0),
         ];
         let styled = m.npr != NprStyle::None || m.keep_model_color;
         if let Some(heat) = &m.heat {
@@ -529,7 +533,7 @@ mod tests {
         OverrideGpu::push(&styled, || (Vec3::ZERO, Vec3::ONE), &mut out);
         assert_eq!((out.len(), out[5].outline[3]), (8, 9.0));
         let rows: &[[f32; 4]] = bytemuck::cast_slice(&out[6..8]);
-        assert_eq!(rows[10], [3.0, 1.0, 0.0, 0.0]);
+        assert_eq!(rows[10], [3.0, 1.0, 0.0, 1.0]);
 
         let hot = MaterialOverride {
             heat: Some(HeatLook {

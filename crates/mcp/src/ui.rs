@@ -132,48 +132,6 @@ fn action_label(action: &str) -> String {
     })
 }
 
-/// Touche lisible (`Key:KeyW` → « W », `Key:ArrowUp` → « ↑ »).
-fn key_label(key: &str) -> String {
-    if let Some(k) = key.strip_prefix("Key").filter(|k| k.len() == 1) {
-        return k.to_owned();
-    }
-    if let Some(d) = key.strip_prefix("Digit") {
-        return d.to_owned();
-    }
-    match key {
-        "ArrowUp" => "↑".into(),
-        "ArrowDown" => "↓".into(),
-        "ArrowLeft" => "←".into(),
-        "ArrowRight" => "→".into(),
-        "Space" => "Espace".into(),
-        "Enter" => "Entrée".into(),
-        "Escape" => "Échap".into(),
-        "ShiftLeft" | "ShiftRight" => "Maj".into(),
-        "ControlLeft" | "ControlRight" => "Ctrl".into(),
-        "Tab" => "Tab".into(),
-        other => other.to_owned(),
-    }
-}
-
-/// Bouton, mouvement ou molette de souris lisible.
-fn mouse_label(binding: &Binding) -> String {
-    match binding.to_string().as_str() {
-        "Mouse:Left" => "Clic gauche",
-        "Mouse:Right" => "Clic droit",
-        "Mouse:Middle" => "Clic molette",
-        "Mouse:Back" => "Souris 4",
-        "Mouse:Forward" => "Souris 5",
-        "MouseAxis:X+" => "Souris →",
-        "MouseAxis:X-" => "Souris ←",
-        "MouseAxis:Y+" => "Souris ↑",
-        "MouseAxis:Y-" => "Souris ↓",
-        "Wheel:Up" => "Molette ↑",
-        "Wheel:Down" => "Molette ↓",
-        other => return other.to_owned(),
-    }
-    .to_owned()
-}
-
 /// Bouton de manette lisible (disposition Xbox : `South` → « A »).
 fn pad_label(binding: &Binding) -> Option<String> {
     let text = binding.to_string();
@@ -214,10 +172,10 @@ fn control_row(map: &InputMap, action: &str, label: Option<&str>) -> ControlRow 
     let key = bindings
         .iter()
         .find_map(|b| match b {
-            Binding::Key(k) => Some(key_label(k)),
-            Binding::MouseButton(_) | Binding::MouseAxis { .. } | Binding::Wheel(_) => {
-                Some(mouse_label(b))
-            }
+            Binding::Key(_)
+            | Binding::MouseButton(_)
+            | Binding::MouseAxis { .. }
+            | Binding::Wheel(_) => Some(b.label()),
             _ => None,
         })
         .unwrap_or_default();

@@ -55,11 +55,28 @@ impl extremes::Target for Server {
                     "Transform": { "translation": [0.0, 0.0] },
                     "Transform3d": { "translation": [0.0, 1.0, 0.0] },
                     "Vehicle": se_vehicle::Vehicle::new(kind),
-
-
                 });
                 sample.as_object().cloned()
             })
+            .chain(std::iter::once({
+                // Un orage : sans phénomène, le ciel par défaut laissait ces nombres de côté.
+                let mut storm = se_ecs::WeatherSystem::of_kind(
+                    se_ecs::WeatherSystemKind::Storm,
+                    [100.0, 200.0],
+                );
+                storm.velocity = Some([10.0, 5.0]);
+                let sky = se_ecs::LivingSky {
+                    clock: 900.0,
+                    cover: Some(se_ecs::CloudCover::default()),
+                    systems: vec![storm],
+                    ..se_ecs::LivingSky::default()
+                };
+                let sample = serde_json::json!({
+                    "Environment": se_ecs::Environment::default(),
+                    "LivingSky": sky,
+                });
+                sample.as_object().cloned().unwrap_or_default()
+            }))
             .chain(
                 [
                     ("Held", serde_json::json!({ "holder": 1, "slot": "carry" })),

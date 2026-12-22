@@ -43,10 +43,10 @@ use crate::three::lighting::{
     PointLight, ProbeGrid, ReflectionProbe,
 };
 use crate::three::lights_gpu::{
-    DepthArray, ENV_VIEW_BASE, EnvCube, GI_CAPTURE_SIZE, GI_CHUNK, GiCapture, LightsUniform,
-    MAIN_VIEW, OCCLUDER_SLOT, PointLightRaw, SH_FORMAT, SHADOW_SLOTS, SLOT_STRIDE, SUN_TINT_FORMAT,
-    TintArray, VIEW_SLOTS, fullscreen_pipeline, gi_view_slot, point_shadow_slot, slot_buffer,
-    write_slots,
+    COVER_SLOT, DepthArray, ENV_VIEW_BASE, EnvCube, GI_CAPTURE_SIZE, GI_CHUNK, GiCapture,
+    LightsUniform, MAIN_VIEW, OCCLUDER_SLOT, PointLightRaw, SH_FORMAT, SLOT_STRIDE,
+    SUN_TINT_FORMAT, TintArray, VIEW_SLOTS, fullscreen_pipeline, gi_view_slot, point_shadow_slot,
+    slot_buffer, write_slots,
 };
 use crate::three::lueur::{
     self, LueurBindings, LueurLayout, LueurLight, LueurRenderer, LueurStats,
@@ -55,11 +55,12 @@ use crate::three::material::{
     MaterialOverride, OverrideGpu, ShaderId, ShadingModel, SurfacePattern,
 };
 use crate::three::myriade::{self, ClusterLight, MyriadeGpu, MyriadeParams, MyriadeStats};
-use crate::three::simplify::{LodBuild, build_lods};
+use crate::three::simplify::{LodBuild, LodLevel, build_lods};
 use crate::three::volume::VolumeSystem;
 
 use crate::error::format_ids;
 use crate::three::clouds::{CloudRenderer, CloudScene, data_source};
+use crate::three::cover::{self, CoverMap, CoverView};
 use crate::three::maille::{MailleModelId, MailleRenderer, MailleView};
 use crate::three::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use crate::three::nature::{
@@ -82,8 +83,8 @@ use crate::three::raytrace::{
     RayTracingStats, RtFrame, TraceInstance,
 };
 use crate::three::reference::{
-    Background, MeshSurface, ReferenceStats, ReferenceTracer, SceneInstance, SceneLight, SceneMesh,
-    SkyTable,
+    Background, MeshMaps, MeshSurface, ReferenceStats, ReferenceTracer, SceneInstance, SceneLight,
+    SceneMaps, SceneMesh, SkyTable,
 };
 use crate::three::residency::{
     ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner, StreamingStats, image_pyramid,
@@ -92,9 +93,11 @@ use crate::three::shadow_cache::{
     CachePolicy, ShadowCache, ShadowDecision, ShadowKind, ShadowRequest, Signature,
 };
 use crate::three::upscale::{UpscaleMode, Upscaler, Upscaling};
+use crate::three::vault::{SkyGroups, Vault, VaultInput};
 use crate::three::wind_map::{WindBuffer, WindMap};
 use crate::three::{
-    Camera3d, CrowdAgent, CrowdModelId, DirectionalLight, ModelData, Skeleton, SkinVertex, Vertex3d,
+    AlphaMode, Camera3d, CrowdAgent, CrowdModelId, DetailVertex, DirectionalLight, ModelData,
+    Skeleton, SkinVertex, Vertex3d,
 };
 use crate::{GpuContext, ImageData, RenderError};
 
@@ -106,8 +109,8 @@ use lights::*;
 pub(crate) use materials::pbr_source;
 use materials::*;
 pub use model::MAX_MORPH_TARGETS;
-pub(crate) use model::upload_rgba_format;
 use model::*;
+pub(crate) use model::{MaterialUniform, upload_rgba_format};
 pub use origin::{ORIGIN_REACH, ORIGIN_STEP, render_origin};
 pub(crate) use parallel::BackgroundJob;
 use parallel::*;
@@ -144,6 +147,11 @@ const EARLY_WAIT_PASS: &str = "attente du CPU (Lueur soumis en avance)";
 /// Rendu 3D : PBR étendu (phase 23), une lumière directionnelle avec ombre, pipeline HDR
 /// et post-traitement (phase 19).
 pub struct Renderer3d {
+    /// Ombres des matières découpées (statique, avec squelette), créées avec la première.
+    cut_shadow: Option<[wgpu::RenderPipeline; 2]>,
+    /// Un modèle chargé a des cartes ou des couleurs de sommets.
+    detail_used: bool,
+    map_sampler: wgpu::Sampler,
     base_module: wgpu::ShaderModule,
     /// Pipelines PBR du moteur.
     base: PbrSets,
@@ -197,6 +205,8 @@ pub struct Renderer3d {
     /// suivent : les objets animés seuls, que les rayons ne voient pas.
     sun_cascades: u32,
     point_shadows: DepthArray,
+    /// Ce qui abrite de la pluie et de la neige.
+    cover: CoverMap,
     sh_view: wgpu::TextureView,
     _sh_texture: wgpu::Texture,
     env: Option<EnvCube>,
@@ -264,6 +274,8 @@ pub struct Renderer3d {
     nature: NatureRenderer,
     /// Phase 159 : nuages du ciel vivant et leur ombre.
     clouds: CloudRenderer,
+    /// Phase 106 : ciel et nuages repris d'une image à l'autre.
+    vault: Vault,
     /// Vent local (phase 158).
     wind: WindBuffer,
     /// Phase 153 : créé à la première image qui contient un liquide.
@@ -293,6 +305,8 @@ pub struct Renderer3d {
     /// Phase 93 : pré-passe de profondeur des occulteurs (sans biais), par nombre
     /// d'échantillons MSAA.
     occluder_pipelines: Vec<(u32, wgpu::RenderPipeline)>,
+    /// Profondeur seule des objets opaques, par nombre d'échantillons (`Culling::depth_first`).
+    depth_pipelines: Vec<(u32, wgpu::RenderPipeline)>,
     shadow_shader: wgpu::ShaderModule,
     shadow_pipeline_layout: wgpu::PipelineLayout,
     /// Phase 120 : MSAA pour lequel tous les pipelines sont prêts ou prévus.
@@ -311,6 +325,8 @@ pub struct Renderer3d {
     /// Phase 94 : copie en mémoire vive de chaque modèle (pour le renvoyer au GPU après
     /// un déchargement) ; `None` = modèle chargé sans streaming (jamais déchargé).
     sources: Vec<Option<ModelSource>>,
+    /// Phase 172 : images communes à plusieurs modèles.
+    shared_images: model::SharedImages,
     /// Phase 94 : streaming actif à la dernière image (garde les copies des modèles
     /// chargés ensuite).
     streaming_on: bool,
@@ -426,6 +442,7 @@ impl Renderer3d {
         } else {
             self.view_histories.truncate(count);
         }
+        self.vault.keep_views(count.max(2));
         if before != count || current != index {
             // Pyramide de profondeur, cartes d'ombre : elles suivaient l'autre caméra.
             self.maille.invalidate_hzb();
@@ -669,7 +686,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<InstanceRaw>(), 144);
         assert_eq!(std::mem::size_of::<SkinVertex>(), 32);
         assert_eq!(std::mem::size_of::<SceneUniform>(), 208);
-        assert_eq!(std::mem::size_of::<MaterialUniform>(), 48);
+        assert_eq!(std::mem::size_of::<MaterialUniform>(), 224);
         // Un emplacement de vue (décalage dynamique) par passe.
         assert_eq!(std::mem::size_of::<SceneUniform>(), 208);
         assert!(std::mem::size_of::<SceneUniform>() as u64 <= SLOT_STRIDE);

@@ -8,14 +8,17 @@
 use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::*;
-use glam::{Quat, Vec3};
+use glam::Vec3;
 use se_ecs::{Name, Parent, Transform3d};
 use se_net::{
-    ClientOptions, LagSettings, LinkSwitch, MoveInput, NetClient, NetId, Player, Replicated,
-    ReplicationRegistry, ServerConfig,
+    ClientOptions, LagSettings, LinkSwitch, MoveInput, NetClient, NetId, Replicated, ServerConfig,
 };
 use serde_json::{Value, json};
 use server::GameServer;
+
+mod joueurs;
+
+use joueurs::{differences, poses};
 
 struct Dice(u64);
 
@@ -60,7 +63,7 @@ fn join(game: &GameServer, name: &str, dice: &mut Dice) -> Seat {
 
 /// Composants que l'agitation pose, change et retire.
 fn random_component(dice: &mut Dice) -> (&'static str, Value) {
-    match dice.roll(9) {
+    match dice.roll(17) {
         0 => (
             "PointLight",
             json!({"intensity": dice.range(1.0, 50.0), "range": 6.0}),
@@ -79,6 +82,30 @@ fn random_component(dice: &mut Dice) -> (&'static str, Value) {
         6 => (
             "Health",
             json!({"current": dice.range(1.0, 99.0), "max": 100.0}),
+        ),
+        8 | 9 => (
+            "RealMaterial",
+            json!({"material": match dice.roll(3) {
+                0 => "oak",
+                1 => "steel",
+                _ => "ice",
+            }}),
+        ),
+        10 | 11 => ("HeatSource", json!({"power": 40_000.0, "flame": true})),
+        12 => (
+            "GasVolume",
+            json!({"size": [1.0, 1.0, 1.0], "temperature": dice.range(280.0, 600.0)}),
+        ),
+        13 => (
+            "LiquidTank",
+            json!({"size": [1.0, 1.0, 1.0], "layers": [
+                {"liquid": "water", "volume": dice.range(0.1, 0.9)}
+            ]}),
+        ),
+        14 => ("WetFilm", json!({"liquid": "water"})),
+        15 => (
+            "Planting",
+            json!({"area": [6.0, 4.0], "plants": [{"species": "wheat", "density": 2.0}]}),
         ),
         7 => ("Water", json!({"size": [dice.range(1.0, 9.0), 3.0]})),
         _ => (
@@ -194,96 +221,6 @@ fn shake(game: &mut GameServer, dice: &mut Dice, made: &mut u32) {
     }
 }
 
-/// Pose de chaque objet répliqué du serveur.
-type Poses = std::collections::BTreeMap<u32, (Vec3, Quat)>;
-
-fn poses(world: &mut World) -> Poses {
-    world
-        .query_filtered::<(&NetId, &Transform3d), With<Replicated>>()
-        .iter(world)
-        .map(|(id, t)| (id.0, (t.translation, t.quat())))
-        .collect()
-}
-
-/// Écarts entre ce que voit un joueur et le monde du serveur.
-///
-/// Les objets encore en mouvement sont ignorés : le client les montre
-/// volontairement avec un peu de retard.
-fn differences(game: &mut GameServer, seat: &Seat, before: &Poses) -> Vec<String> {
-    let Some(me) = seat.net.player() else {
-        return vec!["pas d'avatar".into()];
-    };
-    let registry = game.engine.registry.clone();
-    let world = &mut game.engine.world;
-    // Un avatar affiché n'a ni capsule ni le même clip : le client l'anime lui-même.
-    let avatars: Vec<u32> = world
-        .query_filtered::<&NetId, With<Player>>()
-        .iter(world)
-        .map(|id| id.0)
-        .collect();
-    let truth: Vec<(u32, Entity)> = world
-        .query_filtered::<(Entity, &NetId), With<Replicated>>()
-        .iter(world)
-        .map(|(e, id)| (id.0, e))
-        .collect();
-    let mirror: std::collections::BTreeMap<u32, Entity> = seat.net.mirror_entities().collect();
-    let mut out = Vec::new();
-    for id in mirror.keys() {
-        if !truth.iter().any(|(t, _)| t == id) {
-            out.push(format!("{id} : fantôme, supprimé au serveur"));
-        }
-    }
-    for (id, entity) in truth {
-        if !game.net.knows(me, id) || avatars.contains(&id) {
-            continue;
-        }
-        let Some(shown) = mirror.get(&id) else {
-            out.push(format!("{id} : jamais apparu"));
-            continue;
-        };
-        for name in registry.names() {
-            if !game.net.replicates(name) || ["Transform", "Transform3d", "Parent"].contains(&name)
-            {
-                continue;
-            }
-            let read = |world: &World, e| {
-                let mut v = registry.get(world, e, name).ok().flatten();
-                if let Some(v) = &mut v {
-                    ReplicationRegistry::strip_local(name, v);
-                }
-                v
-            };
-            let (right, seen) = (read(world, entity), read(&seat.world, *shown));
-            if right != seen {
-                out.push(format!(
-                    "{id} {name} : {right:?} au serveur, {seen:?} affiché"
-                ));
-            }
-        }
-        let (Some(right), Some(seen)) = (
-            world.get::<Transform3d>(entity),
-            seat.world.get::<Transform3d>(*shown),
-        ) else {
-            continue;
-        };
-        if before.get(&id).is_none_or(|(at, turn)| {
-            at.distance(right.translation) > 0.002
-                || turn.angle_between(right.quat()).to_degrees() > 0.1
-        }) {
-            continue;
-        }
-        let gap = right.translation.distance(seen.translation);
-        let turn = right.quat().angle_between(seen.quat()).to_degrees();
-        let parent = world.get::<Parent>(entity).is_some();
-        if gap > 0.03 || turn > 1.5 || right.scale.distance(seen.scale) > 0.01 {
-            out.push(format!(
-                "{id} (attaché : {parent}) : écart {gap:.3} m, {turn:.1}°, {right:?} / {seen:?}"
-            ));
-        }
-    }
-    out
-}
-
 fn step(game: &mut GameServer, seats: &mut [Seat], last: &mut Instant) {
     game.poll();
     let now = Instant::now();
@@ -309,11 +246,20 @@ fn after_a_hectic_game_everyone_sees_the_same_world() {
     let dir = std::env::temp_dir().join(format!("se-agitation-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let scene = dir.join("scene.sescene");
-    let ground = json!({"version": 2, "entities": [{"components": {
-        "Name": "sol",
-        "Transform3d": {"translation": [0.0, -0.5, 0.0]},
-        "Collider3d": {"shape": {"box": {"half_extents": [200.0, 0.5, 200.0]}}},
-    }}]});
+    // Une année en deux minutes : saisons, neige et météo changent pendant la partie.
+    let ground = json!({"version": 2, "entities": [
+        {"components": {
+            "Name": "sol",
+            "Transform3d": {"translation": [0.0, -0.5, 0.0]},
+            "Collider3d": {"shape": {"box": {"half_extents": [200.0, 0.5, 200.0]}}},
+        }},
+        {"components": {
+            "Name": "ciel",
+            "Environment": {"year": {"seconds_per_day": 0.3}},
+            "Climate": {},
+            "LivingSky": {},
+        }},
+    ]});
     std::fs::write(&scene, ground.to_string()).unwrap();
     let config = ServerConfig {
         port: 0,
@@ -357,7 +303,13 @@ fn after_a_hectic_game_everyone_sees_the_same_world() {
             seats[i].back = Some(Instant::now() + Duration::from_millis(300 + dice.roll(3500)));
         }
     }
-    // Le calme : tout arrive, tout se pose.
+    // Le calme : tout arrive, tout se pose, la date s'arrête (les plantes poussent chaque jour).
+    let world = &mut game.engine.world;
+    for mut sky in world.query::<&mut se_ecs::Environment>().iter_mut(world) {
+        if let Some(year) = &mut sky.year {
+            year.seconds_per_day = 0.0;
+        }
+    }
     let calm = Instant::now() + Duration::from_secs(25);
     let mut wrong = Vec::new();
     while Instant::now() < calm {
@@ -370,7 +322,7 @@ fn after_a_hectic_game_everyone_sees_the_same_world() {
             .iter()
             .flat_map(|s| {
                 let name = s.net.player().unwrap_or_default();
-                differences(&mut game, s, &before)
+                differences(&mut game, (&s.net, &s.world), &before)
                     .into_iter()
                     .map(move |d| format!("joueur {name} : {d}"))
             })

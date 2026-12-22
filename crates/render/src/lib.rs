@@ -81,28 +81,31 @@ pub use three::{
     fireball, flame_height, plume_velocity, render_origin,
 };
 pub use three::{
-    AnimChannel, AnimProperty, AnimationClip, AnimationPose, AntiAliasing, BUILTIN_MODELS, Bloom,
-    Camera3d, ColorGrading, ContactShadows, DecalInstance, DecalKind, DepthOfField,
-    DirectionalLight, EFFECT_NAMES, EffectsRenderer, EmitterKind, Exposure, FURNITURE, FieldId,
-    FieldLook, FieldSettings, FlowMesh, FlowVertex, FlowingSurface, FoliageParams, Frame3d, Gi,
-    GrassPatch, HEAT_POINTS, HeatLook, Interpolation, KTX2_MIME, LiquidLook, LodChain, LodMesh,
-    LodVertex, MAX_CASCADES, MAX_GI_PROBES, MAX_LOOKS, MAX_MORPH_TARGETS, MAX_POINT_LIGHTS,
-    MAX_SHADOWED_POINT_LIGHTS, MAX_SURFACE_LAYERS, MAX_TANK_LAYERS, MISSING_MODEL, MassiveRenderer,
-    MassiveStats, MaterialData, MaterialOverride, MeshData, ModelData, ModelId, ModelInstance,
-    MorphTarget, MotionBlur, Mover, NITS_PER_UNIT, NatureRenderer, NodeData, NprStyle,
-    ORIGIN_REACH, ORIGIN_STEP, PAGE_SIZE, ParticleParams, ParticleSystem, PointLight, PostSettings,
-    ProbeGrid, Quality, RayTracingSettings, RayTracingStats, ReflectionProbe, Reflections,
-    Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, ShaderId, ShadingModel,
-    ShadowFilter, Shadows, SimpleEffect, Skeleton, SkinData, SkinVertex, Sky, Ssao, Ssr, StereoEye,
-    StyleMode, StyleSettings, SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern,
-    TankLayer, TankSurface, Tonemap, Vertex3d, Vignette, WILDLIFE, WaterSurface, WindMap,
-    fold_normal, heat_glow, sky_radiance_cpu, sun_transmittance,
+    AlphaMode, AnimChannel, AnimProperty, AnimationClip, AnimationPose, AntiAliasing,
+    AverageMaterial, BUILTIN_MODELS, Bloom, Camera3d, ColorGrading, ContactShadows, DecalInstance,
+    DecalKind, DepthOfField, DetailVertex, DirectionalLight, EFFECT_NAMES, EffectsRenderer,
+    EmitterKind, Exposure, FURNITURE, FieldId, FieldLook, FieldSettings, FlowMesh, FlowVertex,
+    FlowingSurface, FoliageParams, Frame3d, Gi, GrassPatch, HEAT_POINTS, HeatLook, Interpolation,
+    KTX2_MIME, LiquidLook, LodChain, LodMesh, LodVertex, MAX_CASCADES, MAX_GI_PROBES, MAX_LOOKS,
+    MAX_MORPH_TARGETS, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS, MAX_SURFACE_LAYERS,
+    MAX_TANK_LAYERS, MISSING_MODEL, MassiveRenderer, MassiveStats, MaterialData, MaterialMaps,
+    MaterialOverride, MeshData, ModelData, ModelId, ModelInstance, MorphTarget, MotionBlur, Mover,
+    NITS_PER_UNIT, NatureRenderer, NodeData, NprStyle, ORIGIN_REACH, ORIGIN_STEP, PAGE_SIZE,
+    ParticleParams, ParticleSystem, PlanetBelow, PointLight, PostSettings, ProbeGrid, Quality,
+    RayTracingSettings, RayTracingStats, ReflectionProbe, Reflections, Renderer3d, SHADOW_MAP_SIZE,
+    ScatterInstance, ScatterSettings, ShaderId, ShadingModel, ShadowFilter, Shadows, SimpleEffect,
+    Skeleton, SkinData, SkinVertex, Sky, SkyVault, Ssao, Ssr, StereoEye, StyleMode, StyleSettings,
+    SurfaceImages, SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern,
+    SurfacePlacement, TankLayer, TankSurface, TextureMap, Tonemap, UvPlace, Vertex3d, Vignette,
+    WILDLIFE, WakeField, WakeTable, WakeTrail, WaterSurface, WindMap, fold_normal, heat_glow,
+    sky_radiance_cpu, sun_transmittance,
 };
 pub use three::{
-    BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
-    CrowdModelId, CrowdPlanner, CrowdRenderer, CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS,
-    IMPOSTOR_ANGLES, IMPOSTOR_FRAMES, IMPOSTOR_LEVEL, IMPOSTOR_TILE, PlannedInstance,
-    impostor_fade, joint_names, look_slot_of, pack_look_color, quantize_time, select_level,
+    BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CROWD_TEXTURE_SIZE, CrowdAgent, CrowdConfig,
+    CrowdFrameStats, CrowdModelId, CrowdPlanner, CrowdRenderer, CrowdShape, DEBUG_FRIEND_COLOR,
+    DEBUG_LEVEL_COLORS, IMPOSTOR_ANGLES, IMPOSTOR_FRAMES, IMPOSTOR_LEVEL, IMPOSTOR_TILE,
+    PlannedInstance, impostor_fade, joint_names, look_slot_of, pack_look_color, quantize_time,
+    select_level,
 };
 pub use three::{
     BudgetController, BudgetStats, FrameBudget, MAX_BUDGET_LEVEL, MIN_STREAMED_SIDE, ModelNeed,
@@ -111,7 +114,7 @@ pub use three::{
 };
 pub use three::{
     CANDELA_PER_UNIT, IesError, LUX_PER_UNIT, LampKind, LampShape, LightProfile, LightProfileId,
-    MAX_PROFILES,
+    MAX_PROFILES, PROFILE_ROWS, PROFILE_STEPS,
 };
 pub use three::{
     CLUSTER_COUNT, CLUSTER_INDEX_CAPACITY, CLUSTER_X, CLUSTER_Y, CLUSTER_Z, ClusterLight, Clusters,

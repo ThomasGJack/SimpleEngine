@@ -11,8 +11,16 @@ impl Renderer3d {
         model: &ModelData,
         resident: bool,
     ) {
+        // Phase 172 : des images déjà comptées pour un autre modèle ne prennent rien de plus.
+        let mut all_shared = !model.images.is_empty();
         let source = self.streaming_on.then(|| ModelSource {
-            pyramids: model.images.iter().map(image_pyramid).collect(),
+            pyramids: (model.images.iter())
+                .map(|image| {
+                    let (pyramid, known) = self.shared_images.pyramid(image);
+                    all_shared &= known;
+                    pyramid
+                })
+                .collect(),
             data: model.clone(),
         });
         let side = model
@@ -22,8 +30,9 @@ impl Renderer3d {
             .max()
             .unwrap_or(0);
         let tex = match &source {
+            Some(src) if all_shared => vec![0; src.texture_bytes(features).len()],
             Some(src) => src.texture_bytes(features),
-            None => vec![image_bytes(&model.images, features)],
+            None => vec![image_bytes(&model.images, &MapUses::new(model), features)],
         };
         let pinned = source.is_none();
         self.residency
@@ -33,7 +42,7 @@ impl Renderer3d {
 
     /// Phase 94 : suit un modèle toujours résident (HLOD), sans copie CPU.
     pub(super) fn track_pinned(&mut self, features: wgpu::Features, model: &ModelData) {
-        let tex = vec![image_bytes(&model.images, features)];
+        let tex = vec![image_bytes(&model.images, &MapUses::new(model), features)];
         self.residency.add((mesh_bytes(model), tex, 0), true, true);
         self.sources.push(None);
     }
@@ -146,7 +155,19 @@ impl Renderer3d {
                 let images: Vec<&ImageData> = (0..source.data.images.len())
                     .filter_map(|i| source.image(i, level))
                     .collect();
-                let (textures, materials) = self.upload_materials(gpu, &source.data, &images)?;
+                let (textures, materials) = self.upload_materials(
+                    gpu,
+                    &source.data,
+                    &images,
+                    // Images réduites déjà calculées sous ce niveau.
+                    |i| {
+                        source
+                            .pyramids
+                            .get(i)
+                            .and_then(|p| p.get(level as usize..))
+                            .map_or_else(Vec::new, <[ImageData]>::to_vec)
+                    },
+                )?;
                 let meshes = match self.models.get(model as usize) {
                     Some(m) if m.meshes.is_empty() => Some(self.upload_meshes(
                         gpu,

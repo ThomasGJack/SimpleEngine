@@ -37,7 +37,7 @@ use bevy_ecs::query::{Or, QueryState, With};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
-use glam::{Quat, Vec2, Vec3};
+use glam::{DVec3, Quat, Vec2, Vec3};
 use se_core::{Engine, FixedStep};
 use se_ecs::{
     ComponentRegistry, EntityId, Environment, LiquidFlow, LiquidSource, LiquidTank, Transform3d,
@@ -156,7 +156,8 @@ impl Cache {
 #[derive(Clone)]
 struct Basin {
     id: Option<EntityId>,
-    center: Vec3,
+    /// Place exacte : le bord d'un lac loin du centre du monde est au même endroit (phase 113).
+    center: DVec3,
     half: [f32; 2],
     bottom: f32,
     /// Hauteur maximale où un objet est encore « dans » ce bassin.
@@ -233,7 +234,7 @@ impl Stream {
         // Sous un pont ou dans une cave, l'eau du dessus ne compte pas.
         (p.y >= sample.bed).then(|| Basin {
             id: self.id,
-            center: p,
+            center: p.as_dvec3(),
             half: [0.0; 2],
             bottom: sample.bed,
             top: f32::MAX,
@@ -296,7 +297,12 @@ impl Basins {
 
     /// Liquide qui entoure `p`.
     fn find(&self, p: Vec3) -> Option<Cow<'_, Basin>> {
-        if let Some(basin) = self.0.still.iter().find(|b| b.holds(p)) {
+        self.find_exactly(p.into())
+    }
+
+    fn find_exactly(&self, exact: DVec3) -> Option<Cow<'_, Basin>> {
+        let p = exact.as_vec3();
+        if let Some(basin) = self.0.still.iter().find(|b| b.holds(exact)) {
             return Some(match basin.waves {
                 Some(waves) => Cow::Owned(basin.lifted(&waves, p)),
                 None => Cow::Borrowed(basin),
@@ -372,7 +378,14 @@ impl Basins {
     /// réponse au serveur et chez le client. `None` hors de l'eau (ou plus bas que son fond).
     #[must_use]
     pub fn surface_at(&self, p: Vec3) -> Option<FlowSample> {
-        let basin = self.find(p)?;
+        self.surface_exactly(p.into())
+    }
+
+    /// Comme [`Self::surface_at`], sans arrondir `p` loin du centre du monde : en simple
+    /// précision, une rive à 100 km bougerait de 8 mm.
+    #[must_use]
+    pub fn surface_exactly(&self, p: DVec3) -> Option<FlowSample> {
+        let basin = self.find_exactly(p)?;
         let (surface, _) = basin.layers.last()?;
         Some(FlowSample {
             surface: *surface,
@@ -532,11 +545,12 @@ impl Basin {
         out
     }
 
-    fn holds(&self, p: Vec3) -> bool {
-        (p.x - self.center.x).abs() <= self.half[0]
-            && (p.z - self.center.z).abs() <= self.half[1]
-            && p.y >= self.bottom
-            && p.y <= self.top
+    fn holds(&self, p: impl Into<DVec3>) -> bool {
+        let p = p.into();
+        (p.x - self.center.x).abs() <= f64::from(self.half[0])
+            && (p.z - self.center.z).abs() <= f64::from(self.half[1])
+            && p.y >= f64::from(self.bottom)
+            && p.y <= f64::from(self.top)
     }
 }
 
@@ -706,7 +720,7 @@ pub(crate) fn share_received(world: &mut World, dt: f32) {
     world.insert_resource(basins);
 }
 
-fn clear_basins(world: &mut World) {
+pub(crate) fn clear_basins(world: &mut World) {
     if let Some(mut basins) = world.get_resource_mut::<Basins>()
         && !basins.is_empty()
     {
@@ -829,7 +843,7 @@ fn collect_basins(
             .collect();
         basins.push(Basin {
             id: id.copied(),
-            center: t.translation,
+            center: t.position(),
             half: [tank.size[0] / 2.0, tank.size[2] / 2.0],
             bottom: t.translation.y,
             top: t.translation.y + tank.size[1],
@@ -852,7 +866,7 @@ fn collect_basins(
         match cache.fluid(&water.liquid) {
             Ok(fluid) => basins.push(Basin {
                 id: id.copied(),
-                center: t.translation,
+                center: t.position(),
                 half: [water.size[0] / 2.0, water.size[1] / 2.0],
                 bottom: t.translation.y - water.depth.max(0.0),
                 top: f32::MAX,

@@ -24,6 +24,8 @@ use crate::{BuildError, PrivatePaths, ProjectFile};
 pub const WEB_PACKAGE: &str = "se_web";
 /// Cible Rust du navigateur.
 pub const WEB_TARGET: &str = "wasm32-unknown-unknown";
+/// Profil Cargo de la page : le plus petit fichier à télécharger.
+pub const WEB_PROFILE: &str = "web";
 /// Version de `wasm-bindgen` attendue (celle du `Cargo.lock`).
 pub const WASM_BINDGEN_VERSION: &str = "0.2.130";
 
@@ -56,8 +58,12 @@ pub struct WebBuildReport {
     pub files: Vec<PathBuf>,
     /// Taille du `.wasm` (octets).
     pub wasm_bytes: u64,
-    /// Images (PNG) et modèles (`.glb`) du projet copiés dans `assets/` (0 sans projet).
+    /// Fichiers du projet copiés dans `assets/` (0 sans projet).
     pub assets: usize,
+    /// Paramètres de connexion mis dans la page.
+    pub server: Option<String>,
+    /// Ce qui manque pour jouer dans la page, et comment y remédier.
+    pub advice: Option<String>,
 }
 
 impl WebBuildReport {
@@ -75,11 +81,18 @@ impl WebBuildReport {
             let _ = writeln!(s, "  - {}", f.display());
         }
         if self.assets > 0 {
+            let _ = writeln!(s, "assets : {} fichier(s) copiés dans assets/", self.assets);
+        }
+        if let Some(advice) = &self.advice {
+            let _ = writeln!(s, "à faire : {advice}");
+        }
+        if self.server.is_some() {
             let _ = writeln!(
                 s,
-                "assets : {} image(s) et modèle(s) copiés dans assets/",
-                self.assets
+                "lancer le serveur du jeu, servir ce dossier en HTTP (ex. « python3 -m \
+                 http.server » dedans), puis ouvrir la page"
             );
+            return s;
         }
         let _ = writeln!(
             s,
@@ -113,24 +126,39 @@ pub fn build_web(options: &WebBuildOptions) -> Result<WebBuildReport, BuildError
             what: "client WebAssembly".to_owned(),
             path: wasm.display().to_string(),
             hint: format!(
-                "compiler d'abord « cargo build --release -p {WEB_PACKAGE} --target {WEB_TARGET} »"
+                "compiler d'abord « cargo build --profile {WEB_PROFILE} -p {WEB_PACKAGE} --target {WEB_TARGET} »"
             ),
         });
     }
     std::fs::create_dir_all(&options.out).map_err(|e| BuildError::io(&options.out, &e))?;
     run_wasm_bindgen(&wasm, &options.out)?;
     let index = options.out.join("index.html");
-    std::fs::write(
-        &index,
-        index_html(&title, options.default_server.as_deref()),
-    )
-    .map_err(|e| BuildError::io(&index, &e))?;
+    let (server, advice) = match (&options.default_server, &project) {
+        (Some(server), _) => (Some(server.clone()), None),
+        (None, Some((path, file))) => {
+            match project_server(&file.assets_dir(path.parent().unwrap_or(Path::new(".")))) {
+                Ok(server) => (Some(server), None),
+                Err(advice) => (None, Some(advice)),
+            }
+        }
+        (None, None) => (None, None),
+    };
+    std::fs::write(&index, index_html(&title, server.as_deref()))
+        .map_err(|e| BuildError::io(&index, &e))?;
+    let licences = match &project {
+        Some((path, _)) => path.parent().unwrap_or(Path::new(".")),
+        None => Path::new("."),
+    };
+    let licences = crate::licences::write_licences(licences, &options.out)?;
     let main_js = options.out.join("main.js");
     std::fs::write(&main_js, MAIN_JS).map_err(|e| BuildError::io(&main_js, &e))?;
     let assets = match &project {
         Some((path, file)) => {
             let dir = path.parent().unwrap_or_else(|| Path::new("."));
-            copy_web_assets(&file.assets_dir(dir), &options.out.join("assets"))?
+            let (src, dst) = (file.assets_dir(dir), options.out.join("assets"));
+            let count = copy_web_assets(&src, &dst)?;
+            write_ui_files(&src, &dst)?;
+            count
         }
         None => 0,
     };
@@ -140,19 +168,115 @@ pub fn build_web(options: &WebBuildOptions) -> Result<WebBuildReport, BuildError
         .len();
     let report = WebBuildReport {
         out: options.out.clone(),
-        files: vec![index, main_js, options.out.join("se_web.js"), wasm_out],
+        files: vec![
+            index,
+            main_js,
+            options.out.join("se_web.js"),
+            wasm_out,
+            licences,
+        ],
         wasm_bytes,
         assets,
+        server,
+        advice,
     };
     let report_path = options.out.join("build_report.txt");
     std::fs::write(&report_path, report.summary()).map_err(|e| BuildError::io(&report_path, &e))?;
     Ok(report)
 }
 
-/// Extensions téléchargées par le navigateur (images des sprites, modèles 3D).
-pub const WEB_ASSET_EXTENSIONS: [&str; 2] = ["png", "glb"];
+/// Extensions téléchargées par le navigateur : images, modèles 3D, terrains, sons, écrans et
+/// polices.
+pub const WEB_ASSET_EXTENSIONS: [&str; 8] = [
+    "png",
+    "glb",
+    "seterrain",
+    "serelief",
+    "ogg",
+    "wav",
+    "seui",
+    "ttf",
+];
 
-/// Copie les images et modèles de `src` dans `dst` (mêmes chemins relatifs, que la page
+/// Ce que l'interface demande en plus : la liste des écrans (une page ne lit pas un dossier), le
+/// thème, l'accessibilité et les polices du moteur que le projet n'a pas. Le navigateur ne
+/// télécharge que ce qu'il montre.
+///
+/// # Errors
+/// Écriture impossible.
+fn write_ui_files(src: &Path, dst: &Path) -> Result<(), BuildError> {
+    let list = se_ui::ScreenList::of(src);
+    let write = |file: &str, content: &[u8]| {
+        let path = dst.join(file);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| BuildError::io(parent, &e))?;
+        }
+        std::fs::write(&path, content).map_err(|e| BuildError::io(&path, &e))
+    };
+    for file in list.theme.iter().chain(&list.accessibility) {
+        let from = src.join(file);
+        let content = std::fs::read(&from).map_err(|e| BuildError::io(&from, &e))?;
+        write(file, &content)?;
+    }
+    for (file, content) in se_ui::engine_fonts() {
+        if !src.join(file).is_file() {
+            write(file, content)?;
+        }
+    }
+    write(
+        se_ui::SCREEN_LIST_FILE,
+        serde_json::json!(list).to_string().as_bytes(),
+    )
+}
+
+/// Adresse mise dans la page quand aucune n'est donnée : le serveur du projet (`.seserver` dont
+/// la section `[web]` est ouverte), sur la machine qui sert la page (`{host}`, rempli par
+/// `main.js`). `Err` : pourquoi il n'y en a pas, et quoi faire.
+///
+/// # Errors
+/// Aucun serveur de jeu ouvert aux navigateurs dans `assets`.
+pub fn project_server(assets: &Path) -> Result<String, String> {
+    let mut configs: Vec<PathBuf> = std::fs::read_dir(assets)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| p.extension().is_some_and(|e| e == "seserver"))
+        .collect();
+    configs.sort();
+    for path in &configs {
+        let port = |web: &toml::Value, key: &str| {
+            web.get(key)
+                .and_then(toml::Value::as_integer)
+                .unwrap_or_default()
+        };
+        let Some(web) = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| toml::from_str::<toml::Value>(&text).ok())
+            .and_then(|config| config.get("web").cloned())
+        else {
+            continue;
+        };
+        let websocket = port(&web, "websocket_port");
+        if websocket != 0 {
+            // Les sockets du serveur sont numérotées dans l'ordre : UDP, WebTransport, WebSocket.
+            let socket = 1 + i64::from(port(&web, "webtransport_port") != 0);
+            return Ok(format!("ws=ws://{{host}}:{websocket}&ws_socket={socket}"));
+        }
+    }
+    Err(match configs.first() {
+        Some(path) => format!(
+            "la page ne connaît pas l'adresse du jeu : ajouter dans {} une section [web] avec \
+             « websocket_port = 5001 », ou donner « server » à build_game",
+            path.display()
+        ),
+        None => "la page a besoin d'un serveur : elle ne joue pas seule. Créer un fichier \
+                 server.seserver avec une section [web] (« websocket_port = 5001 ») dans les \
+                 assets, ou donner « server » à build_game"
+            .to_owned(),
+    })
+}
+
+/// Copie les fichiers utiles au navigateur de `src` dans `dst` (mêmes chemins relatifs, que la page
 /// télécharge à la demande). Renvoie le nombre de fichiers copiés.
 ///
 /// # Errors
@@ -216,7 +340,8 @@ fn compile_wasm(workspace: &Path) -> Result<PathBuf, BuildError> {
         .current_dir(workspace)
         .args([
             "build",
-            "--release",
+            "--profile",
+            WEB_PROFILE,
             "-p",
             WEB_PACKAGE,
             "--target",
@@ -249,7 +374,7 @@ fn compile_wasm(workspace: &Path) -> Result<PathBuf, BuildError> {
         .map_or_else(|| workspace.join("target"), PathBuf::from);
     let wasm = target_dir
         .join(WEB_TARGET)
-        .join("release")
+        .join(WEB_PROFILE)
         .join(format!("{WEB_PACKAGE}.wasm"));
     private.check(&wasm)?;
     Ok(wasm)
@@ -257,7 +382,14 @@ fn compile_wasm(workspace: &Path) -> Result<PathBuf, BuildError> {
 
 fn run_wasm_bindgen(wasm: &Path, out: &Path) -> Result<(), BuildError> {
     let output = Command::new("wasm-bindgen")
-        .args(["--target", "web", "--no-typescript", "--out-dir"])
+        .args([
+            "--target",
+            "web",
+            "--no-typescript",
+            "--remove-name-section",
+            "--remove-producers-section",
+            "--out-dir",
+        ])
         .arg(out)
         .arg(wasm)
         .output();
@@ -294,6 +426,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_page_finds_the_server_of_the_project() {
+        let dir = std::env::temp_dir().join(format!("se_web_serveur_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(project_server(&dir).unwrap_err().contains("[web]"));
+        let config = dir.join("server.seserver");
+        std::fs::write(&config, "version = 1\nport = 5000\n").unwrap();
+        let advice = project_server(&dir).unwrap_err();
+        assert!(advice.contains("server.seserver") && advice.contains("websocket_port"));
+        std::fs::write(&config, "version = 1\n[web]\nwebsocket_port = 5001\n").unwrap();
+        assert_eq!(
+            project_server(&dir).unwrap(),
+            "ws=ws://{host}:5001&ws_socket=1"
+        );
+        let both = "version = 1\n[web]\nwebsocket_port = 5001\nwebtransport_port = 5002\n";
+        std::fs::write(&config, both).unwrap();
+        assert!(project_server(&dir).unwrap().ends_with("ws_socket=2"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_page_gets_its_screens_and_their_fonts() {
+        let root = std::env::temp_dir().join(format!("se_web_ecrans_{}", std::process::id()));
+        let (src, dst) = (root.join("src"), root.join("dst"));
+        std::fs::create_dir_all(src.join("ui")).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        std::fs::write(src.join("ui/hud.seui"), "{}").unwrap();
+        write_ui_files(&src, &dst).unwrap();
+        let list = std::fs::read_to_string(dst.join(se_ui::SCREEN_LIST_FILE)).unwrap();
+        assert!(list.contains("hud.seui"), "{list}");
+        for (file, _) in se_ui::engine_fonts() {
+            assert!(dst.join(file).is_file(), "{file}");
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn page_title_is_escaped() {
         let page = index_html("<Mon jeu>", Some("ws=ws://127.0.0.1:5001&ws_socket=1"));
         assert!(page.contains("&lt;Mon jeu&gt;"));
@@ -316,7 +484,7 @@ mod tests {
         })
         .unwrap_err()
         .to_string();
-        assert!(err.contains("cargo build --release -p se_web"), "{err}");
+        assert!(err.contains("cargo build --profile web -p se_web"), "{err}");
     }
 
     #[test]

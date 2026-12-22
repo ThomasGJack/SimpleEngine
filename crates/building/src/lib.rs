@@ -27,8 +27,7 @@ mod request;
 mod visual;
 
 use bevy_ecs::world::World;
-use se_command::Command;
-use se_ecs::{ComponentRegistry, EcsError, SerializedComponents};
+use se_ecs::{ComponentRegistry, EcsError};
 
 pub use components::{
     BuildClock, BuildPiece, BuildRules, COMPONENT_NAMES, Door, Furniture, GroundEdit, Key, Ledger,
@@ -57,8 +56,8 @@ pub use visual::{CUBE_MODEL, cube_glb, is_solid, piece_visual, refresh_visual, v
 pub const BUILDING_DATA_VERSION: u32 = 1;
 
 /// Installe le monde modifiable dans `world` : composants enregistrés, index, horloge,
-/// règles (si absentes) et registre de matériaux ([`Ledger`], créé par une commande s'il
-/// n'existe pas). Idempotent.
+/// règles (si absentes). Le registre de matériaux ([`Ledger`]) naît avec la première dépense :
+/// installer n'ajoute rien à la scène. Idempotent.
 ///
 /// # Errors
 /// [`EcsError`] si un autre composant porte déjà un nom du monde modifiable.
@@ -78,28 +77,6 @@ pub fn install(world: &mut World, registry: &mut ComponentRegistry) -> Result<()
         world.insert_resource(BuildRules::default());
     }
     sync(world);
-    let has_ledger = world
-        .get_resource::<WorldObjects>()
-        .is_some_and(|i| i.ledger.is_some());
-    if !has_ledger {
-        let uid = world
-            .get_resource_mut::<WorldObjects>()
-            .map_or(1, |mut i| i.allocate_uid());
-        let mut components = SerializedComponents::new();
-        components.insert("WorldObject".to_owned(), serde_json::json!({ "uid": uid }));
-        components.insert(
-            "Ledger".to_owned(),
-            serde_json::to_value(Ledger::default()).unwrap_or(serde_json::Value::Null),
-        );
-        let command = Command::CreateEntity {
-            id: None,
-            components,
-            scene_order: None,
-        };
-        // Le registre n'est utile qu'avec les coûts activés : un échec ne bloque pas.
-        let _ = command.apply(world, registry);
-        sync(world);
-    }
     Ok(())
 }
 

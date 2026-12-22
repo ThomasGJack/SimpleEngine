@@ -181,7 +181,7 @@ impl Viewer<'_> {
     fn semis_body(&mut self, ui: &mut Ui) {
         ui.label(
             RichText::new("Semis : génération procédurale par graphes (terrain, forêt, labyrinthe, donjon, grottes, rivières, village, niveaux 2D).")
-                .color(color::MUTED),
+                .color(color::muted()),
         );
         let mut load = false;
         let mut from_text = false;
@@ -215,7 +215,7 @@ impl Viewer<'_> {
         let (rect, _) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 6.0, color::APP_BG);
+        painter.rect_filled(rect, 6.0, color::app_bg());
         let p = &mut self.ui_state.semis;
         let mut clicked = None;
         if let Some(g) = p.graph.as_mut() {
@@ -239,9 +239,9 @@ impl Viewer<'_> {
                 let pb = pos_of(b, w[1]) + Vec2::new(0.0, node_size.y * 0.5);
                 painter.line_segment(
                     [pa, pb],
-                    Stroke::new(2.0, color::ACCENT.gamma_multiply(0.7)),
+                    Stroke::new(2.0, color::accent().gamma_multiply(0.7)),
                 );
-                painter.circle_filled(pb, 4.0, color::ACCENT);
+                painter.circle_filled(pb, 4.0, color::accent());
             }
             for i in 0..g.nodes.len() {
                 let at = pos_of(&g.nodes[i], i);
@@ -269,9 +269,9 @@ impl Viewer<'_> {
                     Stroke::new(
                         if selected { 2.5 } else { 1.0 },
                         if selected {
-                            color::ACCENT
+                            color::accent()
                         } else {
-                            color::BORDER
+                            color::border()
                         },
                     ),
                     egui::StrokeKind::Inside,
@@ -297,7 +297,7 @@ impl Viewer<'_> {
                 Align2::CENTER_CENTER,
                 "Aucun graphe : « Charger » ou « Depuis le texte »",
                 FontId::proportional(13.0),
-                color::MUTED,
+                color::muted(),
             );
         }
         if clicked.is_some() {
@@ -353,7 +353,7 @@ impl Viewer<'_> {
             run = ui
                 .add_enabled(
                     p.graph.is_some(),
-                    egui::Button::new(RichText::new("Exécuter").color(color::ACCENT)),
+                    egui::Button::new(RichText::new("Exécuter").color(color::accent())),
                 )
                 .clicked();
         });
@@ -370,11 +370,11 @@ impl Viewer<'_> {
                             ui.selectable_value(&mut n.op, op, op_label(op));
                         }
                     });
-                ui.label(RichText::new(format!("outil {}", n.op.tool())).color(color::MUTED));
+                ui.label(RichText::new(format!("outil {}", n.op.tool())).color(color::muted()));
             });
             ui.label(
                 RichText::new("Réglages (JSON, mêmes champs que l'outil MCP) :")
-                    .color(color::MUTED),
+                    .color(color::muted()),
             );
             ui.add(
                 egui::TextEdit::multiline(&mut p.params)
@@ -397,7 +397,7 @@ impl Viewer<'_> {
         }
         let p = &self.ui_state.semis;
         if !p.message.is_empty() {
-            ui.label(RichText::new(&p.message).color(color::MUTED));
+            ui.label(RichText::new(&p.message).color(color::muted()));
         }
         if let Some(tex) = &p.preview {
             let side = ui.available_width().min(420.0);

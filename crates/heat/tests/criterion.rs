@@ -265,6 +265,44 @@ fn nothing_is_computed_once_everything_is_cold() {
     assert!(scene.get(id).is_none() && scene.0.world.get::<HeatState>(e).is_none());
 }
 
+/// Coût d'un incendie entre de grands murs, découpés en centaines de faces.
+#[test]
+#[ignore = "mesure de vitesse, à lancer en release"]
+fn cost_of_fires_between_walls() {
+    let mut scene = Scene::new();
+    for i in 0..12_u64 {
+        let x = i as f32 * 8.0;
+        for (k, z) in [-2.0, 2.0].into_iter().enumerate() {
+            let id = 100 + i * 2 + k as u64;
+            scene.block(id, "brick", [x, 1.3, z], [5.6, 2.6, 0.2]);
+        }
+        let id = scene.block(
+            i + 1,
+            "wood_oak_white_white",
+            [x, 0.5, 0.0],
+            [1.2, 0.6, 0.8],
+        );
+        scene.heat(HeatRequest {
+            id: Some(id),
+            ignite: true,
+            ..HeatRequest::default()
+        });
+    }
+    scene.seconds(120.0);
+    let (mut total, mut worst) = (0.0, 0.0_f64);
+    for _ in 0..200 {
+        let start = std::time::Instant::now();
+        scene.0.run_ticks(1);
+        let ms = start.elapsed().as_secs_f64() * 1000.0;
+        total += ms;
+        worst = worst.max(ms);
+    }
+    println!(
+        "12 feux entre 24 murs : {:.2} ms par tick, pire {worst:.2}",
+        total / 200.0
+    );
+}
+
 /// Coût d'un grand incendie : `cargo test --release -p se_heat --test criterion cost -- --ignored --nocapture`.
 #[test]
 #[ignore = "mesure de vitesse, à lancer en release"]
@@ -601,4 +639,29 @@ fn a_warm_object_keeps_its_temperature_when_its_matter_changes() {
     set(&mut scene, None);
     scene.seconds(0.1);
     assert!(scene.get(id).is_none(), "le feu brûle sans matière");
+}
+
+/// Une source s'éteint seule au bout de `seconds` : un script qui l'arrête ensuite continue.
+#[test]
+fn stopping_a_source_that_is_already_out_is_not_an_error() {
+    let mut scene = Scene::new();
+    let id = scene.block(1, "acier", [0.0, 1.0, 0.0], [0.2; 3]);
+    let stop = HeatRequest {
+        id: Some(id),
+        stop: true,
+        ..HeatRequest::default()
+    };
+    scene.heat(HeatRequest {
+        id: Some(id),
+        watts: Some(100.0),
+        ..HeatRequest::default()
+    });
+    scene.heat(stop.clone());
+    scene.heat(stop.clone());
+    let plan = heat_command(&mut scene.0.world, &stop).unwrap();
+    assert!(
+        plan.summary.contains("déjà sans source"),
+        "{}",
+        plan.summary
+    );
 }

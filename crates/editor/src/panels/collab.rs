@@ -123,9 +123,9 @@ impl CollabWindow {
             ui.horizontal(|ui| {
                 let badge = if ai { "IA" } else { "humain" };
                 ui.label(RichText::new(badge).small().color(if ai {
-                    color::ACCENT
+                    color::accent()
                 } else {
-                    color::OK
+                    color::ok()
                 }));
                 let mut name = p["name"].as_str().unwrap_or("?").to_owned();
                 if id == me {
@@ -143,7 +143,7 @@ impl CollabWindow {
                         "sélection {sel} · {} modif.",
                         p["edits"].as_u64().unwrap_or(0)
                     ))
-                    .color(color::MUTED)
+                    .color(color::muted())
                     .small(),
                 );
             });

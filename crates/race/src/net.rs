@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{With, Without};
 use bevy_ecs::world::World;
-use glam::Vec3;
+use glam::DVec3;
 use se_command::EntityId;
 use se_core::Engine;
 use se_ecs::{Model3d, Name, SerializedComponents};
@@ -58,7 +58,7 @@ const FIRST_WAIT: f32 = 6.0;
 /// Point de route sur le réseau.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 struct WireNode {
-    p: [f32; 3],
+    p: [f64; 3],
     w: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     b: Option<f32>,
@@ -95,7 +95,7 @@ impl Course {
     #[must_use]
     pub fn nodes(&self) -> Vec<Node> {
         let node = |n: &WireNode| Node {
-            position: Vec3::from(n.p),
+            position: DVec3::from(n.p),
             width: n.w,
             bank: n.b,
         };
@@ -318,7 +318,7 @@ impl RaceHost {
         {
             let lines = hud.standings.iter().map(|l| l.trim_matches(['›', ' ']));
             let lines: Vec<&str> = lines.filter(|l| !l.is_empty()).collect();
-            println!("course terminée : {}", lines.join(" · "));
+            eprintln!("course terminée : {}", lines.join(" · "));
         }
         if tick.is_multiple_of(STATE_EVERY) || phase != self.phase {
             self.phase = phase;

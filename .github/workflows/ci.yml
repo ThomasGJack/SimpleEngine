@@ -139,8 +139,9 @@ jobs:
       - name: Limite de taille du dossier target (runner interne)
         if: runner.environment == 'self-hosted'
         # Cargo ne retire jamais les anciens binaires de test : environ 15 Go de plus par
-        # version testée (280 Go pour deux runners en 7 h). Au-delà de la limite, on repart
-        # d'un dossier vide : la compilation complète ne coûte que quelques minutes.
+        # version testée (280 Go pour deux runners en 7 h). Au-delà de la limite, on retire ce
+        # qui vient de nos crates et on garde les dépendances ; si elles prennent à elles seules
+        # la moitié de la limite (vieilles versions accumulées), on repart d'un dossier vide.
         env:
           SE_TARGET_MAX_GB: 60
         run: |
@@ -150,11 +151,15 @@ jobs:
             echo "Pas de dossier target Cargo dans $dir : rien à vérifier."
             exit 0
           fi
-          size_gb=$(( $(du -sm "$dir" | cut -f1) / 1024 ))
+          taille() { echo $(( $(du -sm "$dir" | cut -f1) / 1024 )); }
+          size_gb="$(taille)"
           echo "Dossier target : $size_gb Go (limite : $SE_TARGET_MAX_GB Go)"
           if [ "$size_gb" -ge "$SE_TARGET_MAX_GB" ]; then
-            rm -rf "${dir:?}"
-            echo "Limite atteinte : dossier vidé, compilation complète."
+            scripts/ci-alleger-target.sh "$dir"
+            if [ "$(taille)" -ge $(( SE_TARGET_MAX_GB / 2 )) ]; then
+              rm -rf "${dir:?}"
+              echo "Trop de vieilles dépendances : dossier vidé, compilation complète."
+            fi
           fi
       - name: Dépendances système
         if: runner.environment == 'github-hosted'
@@ -182,10 +187,49 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # Dossiers de test dans le dossier temporaire du job, vidé par le runner : sinon chaque
       # passage laisse plus d'un gigaoctet sur la machine interne.
-      - run: cargo nextest run --workspace --locked --profile ci
+      - name: Compiler les tests
+        id: compiler
+        run: cargo nextest run --workspace --locked --no-run
+      # Un raté ne rend pas la CI rouge tout de suite : l'étape « Tests ratés, rejoués seuls » juge.
+      - name: Tests, sauf les chronométrés
+        id: charge
+        continue-on-error: true
+        run: scripts/ci-essais.sh charge --locked
         env:
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
       - name: Tests de documentation
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
         run: cargo test --workspace --locked --doc
+      # En dernier et à part : c'est la seule étape qui demande une machine au calme.
+      - name: Tests chronométrés (machine au calme)
+        id: calme
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
+        continue-on-error: true
+        run: scripts/ci-essais.sh calme --locked
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+      - name: Tests ratés, rejoués seuls
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
+        run: scripts/ci-essais.sh rejouer --locked
+        env:
+          SE_PASSAGES: ${{ steps.charge.outcome }} ${{ steps.calme.outcome }}
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+      - name: Durées des tests
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
+        shell: bash
+        run: |
+          mkdir -p durees
+          for profil in ci ci-calme; do
+            cp "target/nextest/$profil/junit.xml" "durees/$profil.xml" || true
+          done
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
+        with:
+          name: durees-des-tests
+          path: durees

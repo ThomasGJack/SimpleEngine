@@ -29,6 +29,8 @@
 //!   --exit-with-stdin     s'arrête proprement quand l'entrée standard se ferme ou reçoit
 //!                         `exit` : le serveur hébergé par un joueur ne survit pas à son jeu
 //!   --headless            accepté pour la cohérence ; le serveur n'a jamais de fenêtre
+//!   --game D              dossier du jeu : son .seserver, ses ressources (D/resources) et son
+//!                         admin.toml, sans autre option
 //!   --resources D         ressources (D/<nom>/<nom>.seres) : scripts server/ + shared/
 //!                         exécutés ici, client/ + shared/ envoyés aux joueurs ; console sur
 //!                         l'entrée standard (`restart <ressource>`, `list`, `stop`, `help`)
@@ -57,6 +59,8 @@
 //!   --admin-config F      administration (phase 39) : rôles, administrateurs, console web,
 //!                         alertes (défaut : admin.toml à côté du .seserver)
 //!   --admin-port N        port de la console web d'admin (127.0.0.1 ; défaut : admin.toml)
+//!   --admin-bind A        adresse de cette console (défaut 127.0.0.1) ; seulement dans un
+//!                         conteneur, avec un port publié sur le 127.0.0.1 de la machine
 //!   --no-admin-web        pas de console web
 //!   --hash-admin-token J  affiche l'empreinte SHA-256 du jeton J (pour admin.toml) et quitte
 //!   --new-net-key         affiche une nouvelle clé du mode sécurisé (SE_NET_KEY) et quitte
@@ -83,15 +87,16 @@ use se_core::{ENGINE_NAME, ENGINE_VERSION};
 use se_mcp::{McpConfig, McpLog, McpServer, RunState, TOKEN_PLACEHOLDER, client_config_hint};
 use se_net::{PROTOCOL_VERSION, ServerConfig, ServerEvent, save_world_snapshot};
 use server::endurance::{EndurancePlan, MeasureFile};
+use server::say;
 use server::{GameServer, Persistence, ServerMcp, ServerSetup, WorldPersistence, server_tool_defs};
 
 mod ops;
 
-const OPTIONS_LIST: &str = "--config, --port, --bind, --scene, --tick-rate, --bots, --ticks, \
+const OPTIONS_LIST: &str = "--game, --config, --port, --bind, --scene, --tick-rate, --bots, --ticks, \
                             --seconds, --mcp, --mcp-config, --mcp-port, --mcp-stdio, --headless, \
                             --resources, --save-dir, --restore, --update-exit, --database, \
                             --no-database, --master, --public-address, --slots, --health-file, \
-                            --check-health, --backup-every, --admin-config, --admin-port, \
+                            --check-health, --backup-every, --admin-config, --admin-port, --admin-bind, \
                             --no-admin-web, --hash-admin-token, --new-net-key, --builders, \
                             --cluster, --metrics-file, --endurance, --endurance-seconds, \
                             --endurance-players, --endurance-cut-every, --endurance-restarts, \
@@ -152,6 +157,15 @@ fn assets_root() -> PathBuf {
     se_starter::engine_assets()
 }
 
+/// Dossier `assets/` du jeu servi : celui de sa scène, ou celui du moteur sans scène.
+fn game_assets(config: &ServerConfig) -> PathBuf {
+    if config.scene.is_some() {
+        server::asset_root_of(config)
+    } else {
+        assets_root()
+    }
+}
+
 impl Options {
     fn parse() -> Result<Self> {
         let args: Vec<String> = std::env::args().skip(1).collect();
@@ -165,6 +179,20 @@ impl Options {
             })
             .transpose()?
             .map(PathBuf::from);
+        let game_dir = args
+            .iter()
+            .position(|a| a == "--game")
+            .map(|i| {
+                args.get(i + 1)
+                    .map(PathBuf::from)
+                    .context("--game attend le dossier du jeu (ses assets)")
+            })
+            .transpose()?;
+        // `--game` trouve le `.seserver` du dossier ; un `--config` explicite garde la main.
+        let config_path = match (&config_path, &game_dir) {
+            (None, Some(dir)) => Some(ServerConfig::find_in(dir)?),
+            _ => config_path,
+        };
         let default_path = assets_root().join("server.seserver");
         let admin_default = config_path
             .as_ref()
@@ -187,7 +215,9 @@ impl Options {
             ticks: None,
             seconds: None,
             exit_with_stdin: false,
-            resources: None,
+            resources: game_dir
+                .map(|dir| dir.join("resources"))
+                .filter(|dir| dir.is_dir()),
             mcp: false,
             mcp_config: PathBuf::from(".simpleengine/mcp.toml"),
             mcp_port: None,
@@ -210,7 +240,7 @@ impl Options {
         let mut it = args.into_iter();
         while let Some(arg) = it.next() {
             match arg.as_str() {
-                "--config" => {
+                "--config" | "--game" => {
                     it.next();
                 }
                 "--port" => config.port = parse_value("--port", it.next())?,
@@ -303,6 +333,9 @@ impl Options {
                 }
                 "--admin-port" => {
                     options.admin.web_port = Some(parse_value("--admin-port", it.next())?);
+                }
+                "--admin-bind" => {
+                    options.admin.web_bind = Some(parse_value("--admin-bind", it.next())?);
                 }
                 "--no-admin-web" => options.admin.no_web = true,
                 "--resources" => {
@@ -419,18 +452,18 @@ fn restart_for_update(options: &Options, game: GameServer, message: &str) -> Res
     let has_persistence = game.persistence.is_some();
     let done = game.shutdown_for_update(message, &options.save_dir)?;
     match &done.players {
-        Ok(n) if has_persistence => println!("mise à jour : {n} joueur(s) sauvegardé(s)"),
+        Ok(n) if has_persistence => say!("mise à jour : {n} joueur(s) sauvegardé(s)"),
         Ok(_) => {}
         Err(e) => eprintln!("mise à jour : sauvegarde des joueurs impossible : {e}"),
     }
-    println!(
+    say!(
         "mise à jour : {} joueur(s) prévenu(s), monde sauvegardé ({} entités) dans « {} »",
         done.notified,
         done.entities,
         done.snapshot.display()
     );
     if options.update_exit {
-        println!("arrêt pour mise à jour (code {EXIT_UPDATE}) : le superviseur relance le serveur");
+        say!("arrêt pour mise à jour (code {EXIT_UPDATE}) : le superviseur relance le serveur");
         std::process::exit(EXIT_UPDATE);
     }
     let exe = std::env::current_exe().context("chemin du binaire serveur introuvable")?;
@@ -440,7 +473,7 @@ fn restart_for_update(options: &Options, game: GameServer, message: &str) -> Res
     }
     // Pas de mot de passe de base dans les journaux.
     let shown: Vec<String> = args.iter().map(|a| se_persist::redact_url(a)).collect();
-    println!("relance de « {} » {}", exe.display(), shown.join(" "));
+    say!("relance de « {} » {}", exe.display(), shown.join(" "));
     std::process::Command::new(&exe)
         .args(&args)
         .spawn()
@@ -462,21 +495,21 @@ fn start_backup(
         &game.engine.registry,
         &options.save_dir,
     )?;
-    println!("sauvegarde : monde écrit ({saved} entités), archive en cours…");
+    say!("sauvegarde : monde écrit ({saved} entités), archive en cours…");
     backups.start()
 }
 
 /// Connexion à PostgreSQL si une URL est donnée (option ou `SE_DATABASE_URL`).
 fn start_persistence(options: &Options) -> Result<Option<Persistence>> {
     let Some(url) = &options.database else {
-        println!(
+        say!(
             "persistance : aucune base (--database URL ou {}) ; sessions gardées en mémoire",
             se_persist::DATABASE_URL_ENV
         );
         return Ok(None);
     };
     let saver = se_persist::BatchSaver::connect_postgres(url, se_persist::DEFAULT_BATCH_INTERVAL)?;
-    println!(
+    say!(
         "persistance : PostgreSQL {} (lots toutes les {} s, respawn_mode = {:?})",
         se_persist::redact_url(url),
         se_persist::DEFAULT_BATCH_INTERVAL.as_secs(),
@@ -489,13 +522,13 @@ fn start_persistence(options: &Options) -> Result<Option<Persistence>> {
 /// configuration.
 fn start_world_persistence(options: &Options) -> Result<Option<WorldPersistence>> {
     let Some(url) = &options.database else {
-        println!("monde modifiable : aucune base ; constructions gardées en mémoire");
+        say!("monde modifiable : aucune base ; constructions gardées en mémoire");
         return Ok(None);
     };
     let world = options.config.name.clone();
     let saver =
         se_persist::WorldSaver::connect_postgres(url, &world, se_persist::DEFAULT_BATCH_INTERVAL)?;
-    println!("monde modifiable : PostgreSQL, monde « {world} »");
+    say!("monde modifiable : PostgreSQL, monde « {world} »");
     Ok(Some(WorldPersistence::new(saver, "postgres")))
 }
 
@@ -530,6 +563,7 @@ fn start_mcp(options: &Options) -> Result<Option<ServerMcp>> {
         options.mcp_port,
         options.mcp_stdio.as_deref(),
         0,
+        game_assets(&options.config),
     )
 }
 
@@ -539,8 +573,9 @@ fn start_mcp_with(
     mcp_port: Option<u16>,
     mcp_stdio: Option<&str>,
     offset: u16,
+    assets_root: PathBuf,
 ) -> Result<Option<ServerMcp>> {
-    let mut config = McpConfig::load_or_create(mcp_config)?;
+    let mut config = McpConfig::load_or_create_on(mcp_config, mcp_port)?;
     config.port = mcp_port
         .unwrap_or(config.port.saturating_add(1))
         .saturating_add(offset);
@@ -552,10 +587,10 @@ fn start_mcp_with(
     }
     .map_err(anyhow::Error::msg)?;
     if let Some(url) = server.url() {
-        println!("MCP : {url} (configuration : « {} »)", mcp_config.display());
+        say!("MCP : {url} (configuration : « {} »)", mcp_config.display());
         if let Some(client) = config.clients.first() {
             // Jamais le jeton en clair : la console du serveur finit dans les journaux.
-            println!(
+            say!(
                 "MCP : pour Claude Code → {} ({TOKEN_PLACEHOLDER} : jeton du client « {} » dans « {} »)",
                 client_config_hint("claude-code", &url).trim(),
                 client.name,
@@ -568,19 +603,20 @@ fn start_mcp_with(
         history: CommandHistory::default(),
         run: RunState::default(),
         log: McpLog::default(),
-        assets_root: assets_root(),
+        assets_root,
     }))
 }
 
 /// Phase 34 : `--cluster F.secluster`.
 fn run_cluster(options: &Options, map: &std::path::Path) -> Result<()> {
-    println!(
+    say!(
         "{ENGINE_NAME} {ENGINE_VERSION} — cluster « {} », protocole {PROTOCOL_VERSION}, {} Hz, {} bots voyageurs",
         map.display(),
         options.config.tick_rate,
         options.bots
     );
     let mcp = options.mcp;
+    let assets = game_assets(&options.config);
     let (mcp_config, mcp_port) = (options.mcp_config.clone(), options.mcp_port);
     server::cluster::run_cluster(
         map,
@@ -592,7 +628,7 @@ fn run_cluster(options: &Options, map: &std::path::Path) -> Result<()> {
                 return Ok(None);
             }
             let offset = u16::try_from(index).unwrap_or(u16::MAX);
-            start_mcp_with(&mcp_config, mcp_port, None, offset)
+            start_mcp_with(&mcp_config, mcp_port, None, offset, assets.clone())
         },
     )
 }
@@ -649,6 +685,9 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let options = Options::parse()?;
+    if options.mcp_stdio.is_some() {
+        say::reserve_stdout();
+    }
     if let Some(asked) = &options.endurance {
         if !run_endurance(&options, asked)? {
             std::process::exit(1);
@@ -674,7 +713,7 @@ fn main() -> Result<()> {
         },
     )?;
     if let Some(web) = &game.admin.web {
-        println!(
+        say!(
             "console web d'admin : {} (jeton d'un administrateur d'admin.toml)",
             web.url()
         );
@@ -692,16 +731,22 @@ fn main() -> Result<()> {
             config.mods.permissions.clone(),
             config.mods.hooks.clone(),
         )? {
-            println!("{line}");
+            say!("{line}");
         }
     }
+    // Réglages du chat et de la voix : ceux du moteur, puis ceux du jeu.
     game.social.load_files(&assets_root())?;
+    game.social.load_files(&game_assets(config))?;
     if let Some(master) = &options.master {
         server::lobby::start_registration(&mut game, master, options.public_address.clone())?;
-        println!("liste de serveurs : battements de cœur vers {master}");
+        say!("liste de serveurs : battements de cœur vers {master}");
     }
     let leash = server::shutdown::StopSignal::new();
-    let console = spawn_console(options.exit_with_stdin.then(|| leash.clone()));
+    // Avec `--mcp-stdio`, l'entrée standard porte les demandes de l'IA : pas de console.
+    let console = options
+        .mcp_stdio
+        .is_none()
+        .then(|| spawn_console(options.exit_with_stdin.then(|| leash.clone())));
     if options.bots > 0 {
         game.net.spawn_bots(&mut game.engine.world, options.bots);
     }
@@ -709,19 +754,23 @@ fn main() -> Result<()> {
         let n = game
             .building
             .spawn_builders(&mut game.engine, options.builders)?;
-        println!("{n} bot(s) bâtisseur(s) ajouté(s)");
+        say!("{n} bot(s) bâtisseur(s) ajouté(s)");
     }
+    game.settle();
     let addr = game
         .net
         .local_addr()
         .context("adresse locale du serveur inconnue")?;
-    println!(
+    say!(
         "{ENGINE_NAME} {ENGINE_VERSION} — serveur « {} » sur UDP {addr}, protocole {PROTOCOL_VERSION}, {} Hz, {} places, {} bots",
-        config.name, config.tick_rate, config.slots, options.bots
+        config.name,
+        config.tick_rate,
+        config.slots,
+        options.bots
     );
     match game.net.lan_addr() {
-        Some(lan) => println!("à donner aux joueurs du même réseau : {lan}"),
-        None if config.bind.is_loopback() => println!(
+        Some(lan) => say!("à donner aux joueurs du même réseau : {lan}"),
+        None if config.bind.is_loopback() => say!(
             "ouvert à cet ordinateur seulement ; pour les autres : bind = \"0.0.0.0\" dans le .seserver"
         ),
         None => {}
@@ -729,18 +778,18 @@ fn main() -> Result<()> {
     // Phase 38 (Toile) : adresse à donner à la page du client navigateur.
     let web = game.net.web_access();
     if let Some((url, _)) = &web.webtransport {
-        println!("navigateur : WebTransport {url}");
+        say!("navigateur : WebTransport {url}");
     }
     if let Some((url, _)) = &web.websocket {
-        println!("navigateur : WebSocket {url}");
+        say!("navigateur : WebSocket {url}");
     }
     if web.websocket.is_some() || web.webtransport.is_some() {
-        println!(
+        say!(
             "navigateur : ouvrir index.html?{} (build : sebuild --web)",
             web.join_query()
         );
         if web.secure {
-            println!(
+            say!(
                 "navigateur : mode sécurisé, chaque joueur ajoute son jeton « &token=… » \
                  (outil d'admin admin_connect_token, rôle « login »)"
             );
@@ -766,36 +815,38 @@ fn main() -> Result<()> {
     let mut chatter: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
     // Ctrl+C, `docker stop`, `systemctl stop` : sortie de boucle puis sauvegarde complète.
     let stop = server::shutdown::StopSignal::install();
+    println!("serveur prêt");
     loop {
         if stop.requested() {
-            println!("arrêt demandé par le système : sauvegarde puis arrêt");
+            say!("arrêt demandé par le système : sauvegarde puis arrêt");
             break;
         }
         if leash.requested() {
             println!("l'hôte a quitté la partie : sauvegarde puis arrêt");
             break;
         }
-        while let Ok(line) = console.try_recv() {
+        while let Some(Ok(line)) = console.as_ref().map(std::sync::mpsc::Receiver::try_recv) {
             match UpdatePlan::parse(&line) {
                 Some(Ok(plan)) => {
-                    println!(
+                    say!(
                         "mise à jour annoncée : redémarrage dans {:.0} s ({})",
-                        plan.seconds, plan.message
+                        plan.seconds,
+                        plan.message
                     );
                     update = Some(plan.start());
                 }
-                Some(Err(e)) => println!("{e}"),
+                Some(Err(e)) => say!("{e}"),
                 None if line.trim().is_empty() => {}
                 None if line.trim() == "backup" => {
                     if let Err(e) = start_backup(&options, &mut game, &mut backups) {
-                        println!("sauvegarde impossible : {e:#}");
+                        say!("sauvegarde impossible : {e:#}");
                     }
                 }
                 None if line.trim_start().starts_with('/') => {
-                    println!("{}", console_admin(&mut game, &line));
+                    say!("{}", console_admin(&mut game, &line));
                 }
-                None if game.resources => println!("{}", game.console_line(&line)),
-                None => println!(
+                None if game.resources => say!("{}", game.console_line(&line)),
+                None => say!(
                     "commande inconnue ; commandes : update <secondes> [message] \
                      (et ressources avec --resources)"
                 ),
@@ -806,9 +857,10 @@ fn main() -> Result<()> {
                 .as_mut()
                 .and_then(|r| r.poll(se_deploy::now_unix()))
         {
-            println!(
+            say!(
                 "{} : redémarrage dans {:.0} s",
-                due.message, due.seconds_left
+                due.message,
+                due.seconds_left
             );
             update = Some(
                 UpdatePlan {
@@ -824,7 +876,7 @@ fn main() -> Result<()> {
             eprintln!("sauvegarde automatique impossible : {e:#}");
         }
         if let Some(line) = backups.poll() {
-            println!("{line}");
+            say!("{line}");
         }
         if let Some(h) = health.as_mut() {
             h.beat(game.ticks.total(), game.net.player_count());
@@ -847,13 +899,13 @@ fn main() -> Result<()> {
         for event in game.net.drain_lobby_events() {
             match event {
                 se_net::LobbyEvent::Queued { name, position, .. } => {
-                    println!("… {name} en file d'attente (position {position})")
+                    say!("… {name} en file d'attente (position {position})")
                 }
                 se_net::LobbyEvent::Admitted {
                     name, waited_ticks, ..
-                } => println!("… {name} sort de la file après {waited_ticks} ticks"),
+                } => say!("… {name} sort de la file après {waited_ticks} ticks"),
                 se_net::LobbyEvent::Authenticated { client_id, account } => {
-                    println!("… client {client_id} connecté avec le compte {account}");
+                    say!("… client {client_id} connecté avec le compte {account}");
                 }
             }
         }
@@ -877,29 +929,29 @@ fn main() -> Result<()> {
                     net_id,
                     resumed,
                 } => {
-                    println!(
+                    say!(
                         "+ {name} (client {client_id}, entité {net_id}){}",
                         if resumed { ", session reprise" } else { "" }
                     );
                 }
                 ServerEvent::AdminCommand { name, command, .. } => {
-                    println!("[admin] {name} : {command}");
+                    say!("[admin] {name} : {command}");
                 }
                 ServerEvent::Rejected { client_id, reason } => {
-                    println!("refus du client {client_id} : {}", reason.message());
+                    say!("refus du client {client_id} : {}", reason.message());
                 }
-                ServerEvent::Chat { name, text, .. } => println!("[chat] {name} : {text}"),
+                ServerEvent::Chat { name, text, .. } => say!("[chat] {name} : {text}"),
                 ServerEvent::Report { name, target, .. } => {
-                    println!("[signalement] {name} signale {target}");
+                    say!("[signalement] {name} signale {target}");
                 }
                 ServerEvent::Suspicious { name, what, .. } => {
-                    println!("[anti-triche] {name} : {what}");
+                    say!("[anti-triche] {name} : {what}");
                 }
                 ServerEvent::Disconnected {
                     client_id,
                     name,
                     reason,
-                } => println!(
+                } => say!(
                     "- {} (client {client_id}) : {reason}",
                     name.as_deref().unwrap_or("connexion sans handshake")
                 ),
@@ -908,11 +960,11 @@ fn main() -> Result<()> {
         if report.elapsed() >= Duration::from_secs(10) {
             for (name, lines) in std::mem::take(&mut chatter) {
                 if lines > LINES_PER_PLAYER {
-                    println!("{name} : {} autres messages", lines - LINES_PER_PLAYER);
+                    say!("{name} : {} autres messages", lines - LINES_PER_PLAYER);
                 }
             }
             let m = game.metrics();
-            println!(
+            say!(
                 "tick {} — {} joueurs, {} bots, tick moyen {:.2} ms (max {:.2}), {:.1} Hz, {:.2} Ko/s par client (max {:.2})",
                 m.ticks,
                 m.players,
@@ -936,13 +988,13 @@ fn main() -> Result<()> {
         std::thread::sleep(game.until_next_tick().min(Duration::from_millis(1)));
     }
     match game.save_players() {
-        Ok(n) if game.persistence.is_some() => println!("{n} joueur(s) sauvegardé(s)"),
+        Ok(n) if game.persistence.is_some() => say!("{n} joueur(s) sauvegardé(s)"),
         Ok(_) => {}
         Err(e) => eprintln!("sauvegarde des joueurs impossible : {e}"),
     }
     match game.save_world() {
         Ok(n) if game.building.persistence.is_some() => {
-            println!("monde modifiable : {n} objet(s) écrit(s) au dernier lot");
+            say!("monde modifiable : {n} objet(s) écrit(s) au dernier lot");
         }
         Ok(_) => {}
         Err(e) => eprintln!("sauvegarde du monde modifiable impossible : {e:#}"),
@@ -955,7 +1007,7 @@ fn main() -> Result<()> {
             &game.engine.registry,
             &options.save_dir,
         ) {
-            Ok(n) => println!(
+            Ok(n) => say!(
                 "instantané du monde écrit ({n} entités) dans « {} »",
                 options.save_dir.display()
             ),
@@ -963,6 +1015,6 @@ fn main() -> Result<()> {
         }
     }
     game.net.shutdown();
-    println!("arrêt du serveur après {} ticks", game.ticks.total());
+    say!("arrêt du serveur après {} ticks", game.ticks.total());
     Ok(())
 }

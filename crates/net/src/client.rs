@@ -21,12 +21,13 @@ use renet2::RenetClient;
 use renet2_netcode::{ClientAuthentication, NetcodeClientTransport, generate_random_bytes};
 use se_core::SceneOrder;
 use se_ecs::{
-    Animator, ComponentRegistry, LocalTransform, PARENT, Parent, SerializedComponents, Transform,
-    Transform3d,
+    Animator, ComponentRegistry, EntityId, LocalTransform, PARENT, Parent, SerializedComponents,
+    Transform, Transform3d,
 };
 use serde::Deserialize as _;
 
 use crate::NetError;
+use crate::attach::{self, Follow, parent_link};
 use crate::compress::PacketCodec;
 use crate::interpolation::{InterpolationBuffer, NetPose, ServerClock, SmoothingSettings};
 use crate::lag::{LagSettings, LaggySocket, LinkSwitch};
@@ -38,7 +39,7 @@ use crate::protocol::{
     SNAPSHOT_DIMENSION_3D, ServerMessage, Snapshot, SnapshotEntity, check_welcome,
     connection_config, decode_json, encode_json,
 };
-use crate::replication::{MOVE_LOCK, TRANSFORM};
+use crate::replication::{MOVE_LOCK, SEATED, TRANSFORM};
 use crate::replication::{ReplicationRegistry, TRANSFORM3D};
 use crate::tilt::{self, Tilt, TiltBuffer};
 use crate::walk::{ClientWalker, Ride, RideView, WalkState};
@@ -237,54 +238,16 @@ impl RemoteEntity {
         self.rest = pose_of(&self.components);
     }
 
-    /// Trop loin pour les instantanés (objectif sur la carte), l'entité avance avec les poses
-    /// exactes de ses composants, reçues environ une fois par seconde.
-    fn follow_far_pose(&mut self, latest: f64, shown: Option<f64>) {
-        /// Silence (ticks) des instantanés au-delà duquel la pose exacte prend le relais.
-        const SILENCE: f64 = 15.0;
-        let Some(pose) = self.rest else {
-            return;
-        };
-        let silent = self
-            .buffer
-            .latest_tick()
-            .is_none_or(|last| latest - last > SILENCE);
-        if silent {
-            self.buffer.push_pose_after(latest, pose, None, shown);
-        }
+    /// Voir [`attach::follow_far_pose`].
+    fn follow_far_pose(&mut self, since: f64, latest: f64, shown: Option<f64>) -> bool {
+        self.rest.is_none_or(|pose| {
+            attach::follow_far_pose(&mut self.buffer, pose, since, latest, shown)
+        })
     }
-}
-
-/// Entité attachée : passage progressif d'un placement local au suivant.
-#[derive(Debug, Clone, Copy)]
-struct Follow {
-    from: LocalTransform,
-    to: LocalTransform,
-    since: f64,
-    /// Dernière position affichée dans le monde : point de départ si l'entité est détachée.
-    shown: Option<NetPose>,
 }
 
 /// Images entre deux comparaisons complètes d'une entité avec son miroir.
 const COMPARE_FRAMES: u32 = 16;
-
-/// Durée du passage vers un nouveau placement local (ticks) : le serveur compare les
-/// composants tous les 4 ticks, le mouvement d'une roue reste continu entre deux envois.
-const FOLLOW_TICKS: f64 = 4.0;
-
-impl Follow {
-    fn at(&self, tick: f64) -> LocalTransform {
-        let alpha = ((tick - self.since) / FOLLOW_TICKS).clamp(0.0, 1.0);
-        self.from.lerp(&self.to, alpha as f32)
-    }
-}
-
-/// Parent (identifiant réseau) et placement local reçus du serveur.
-fn parent_link(components: &SerializedComponents) -> Option<(u32, LocalTransform)> {
-    let id = se_core::parent_id(components)?;
-    let local = components.get(PARENT)?.get("local")?.clone();
-    Some((u32::try_from(id).ok()?, serde_json::from_value(local).ok()?))
-}
 
 #[derive(Debug, Clone)]
 struct Welcome {
@@ -314,6 +277,17 @@ pub struct ControlUpdate {
     pub ack_input: u32,
     /// Entité et état encodé.
     pub state: ControlState,
+}
+
+/// Dernier mouvement connu d'une entité 3D ([`NetClient::motion_of`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RemoteMotion {
+    /// Pose au dernier instantané reçu.
+    pub pose: Transform3d,
+    /// Vitesse (m/s).
+    pub velocity: Vec3,
+    /// Vitesse de lacet (rad/s).
+    pub yaw_rate: f32,
 }
 
 /// Statistiques de prédiction (tests, titre de la fenêtre).
@@ -375,6 +349,9 @@ pub struct NetClient {
     silence: Duration,
     /// Le monde miroir doit être vidé (nouvelle session après une reconnexion).
     mirror_reset: bool,
+    /// Poses exactes reçues alors que les instantanés parlaient encore de l'entité, avec leur
+    /// tick : si elle vient de sortir de leur portée, aucune autre ne viendra.
+    far_poses: Vec<(u32, f64)>,
     /// Recopies faites dans le monde miroir (voir `COMPARE_FRAMES`).
     syncs: u32,
     /// Phase 34 : transfert vers un autre shard en cours (début).
@@ -599,6 +576,7 @@ impl NetClient {
             reconnects: 0,
             silence: Duration::ZERO,
             mirror_reset: false,
+            far_poses: Vec::new(),
             syncs: 0,
             transferring: None,
             transfers: 0,
@@ -693,11 +671,14 @@ impl NetClient {
 
     /// Passe en reconnexion automatique (si elle est permise), sinon en « déconnecté ».
     fn start_reconnect(&mut self, reason: String) {
-        let Some(token) = self.welcome.as_ref().map(|w| w.session_token.clone()) else {
-            self.state = ClientState::Disconnected(reason);
-            return;
+        // Un joueur pas encore entré (file d'attente, sauvegarde en cours de lecture) garde aussi
+        // sa place : seul un serveur jamais joint fait échouer tout de suite.
+        let reached = self.hello_sent || matches!(self.state, ClientState::Reconnecting(_));
+        let token = match &self.welcome {
+            Some(welcome) => Some(welcome.session_token.clone()),
+            None => self.options.session_token.clone(),
         };
-        if self.options.reconnect_for.is_zero() {
+        if self.options.reconnect_for.is_zero() || (self.welcome.is_none() && !reached) {
             self.state = ClientState::Disconnected(reason);
             return;
         }
@@ -711,7 +692,7 @@ impl NetClient {
         }
         self.transport.disconnect();
         let _ = self.transport.send_packets(&mut self.client);
-        self.options.session_token = Some(token);
+        self.options.session_token = token;
         self.reconnect_wait = RECONNECT_DELAY;
         self.state = ClientState::Reconnecting(reason);
     }
@@ -809,6 +790,12 @@ impl NetClient {
     #[must_use]
     pub fn player(&self) -> Option<u32> {
         self.welcome.as_ref().map(|w| w.player)
+    }
+
+    /// Réglages du personnage envoyés par le serveur (`se_walk::WalkConfig` en JSON).
+    #[must_use]
+    pub fn character(&self) -> Option<&serde_json::Value> {
+        self.welcome.as_ref()?.character.as_ref()
     }
 
     /// Identifiant de connexion attribué au handshake.
@@ -1280,6 +1267,7 @@ impl NetClient {
                     // l'ancienne est oublié ; les apparitions suivent ce message.
                     self.reconnects += 1;
                     self.entities.clear();
+                    self.far_poses.clear();
                     self.mirror_reset = true;
                     self.clock = ServerClock::default();
                     self.last_snapshot_tick = 0;
@@ -1353,12 +1341,11 @@ impl NetClient {
                 let (latest, shown) = (f64::from(self.last_snapshot_tick), self.render_tick());
                 let empty = self.new_buffer();
                 if let Some(entity) = self.entities.get_mut(&net_id) {
-                    let moved = has_transform(&components);
+                    let mut moved = has_transform(&components);
                     entity.components.extend(components);
                     entity.fresh = true;
                     if moved {
                         entity.read_pose();
-                        entity.follow_far_pose(latest, shown);
                     }
                     if parent_link(&entity.components).is_none()
                         && let Some(follow) = entity.follow.take()
@@ -1366,11 +1353,16 @@ impl NetClient {
                         // Détachée : repart de l'endroit où elle est affichée, pas de sa
                         // position d'avant l'attache.
                         entity.buffer = empty;
+                        // Au loin, sa place exacte a pu arriver pendant l'attache.
+                        moved = true;
                         if let Some(pose) = follow.shown {
                             entity
                                 .buffer
                                 .push_pose(f64::from(self.last_snapshot_tick), pose);
                         }
+                    }
+                    if moved && !entity.follow_far_pose(latest, latest, shown) {
+                        self.far_poses.push((net_id, latest));
                     }
                 }
             }
@@ -1389,7 +1381,9 @@ impl NetClient {
                     }
                     if moved {
                         entity.read_pose();
-                        entity.follow_far_pose(latest, shown);
+                        if !entity.follow_far_pose(latest, latest, shown) {
+                            self.far_poses.push((net_id, latest));
+                        }
                     }
                 }
             }
@@ -1472,6 +1466,14 @@ impl NetClient {
                     welcome.smoothing = settings;
                 }
                 self.apply_smoothing();
+            }
+            ServerMessage::Character(config) => {
+                if let Some(walker) = &mut self.walker {
+                    walker.configure(&config);
+                }
+                if let Some(welcome) = &mut self.welcome {
+                    welcome.character = Some(config);
+                }
             }
             ServerMessage::Combat(event) => {
                 // Un jeu sans tir ne les lit jamais.
@@ -1637,6 +1639,12 @@ impl NetClient {
                 own = Some(pose);
             }
         }
+        let entities = &mut self.entities;
+        self.far_poses.retain(|(net_id, since)| {
+            entities
+                .get_mut(net_id)
+                .is_some_and(|e| !e.follow_far_pose(*since, tick, shown))
+        });
         if let Some(pose) = own {
             let before = self.predicted.zip(self.ride);
             // Plateforme porteuse : à sa place dans cet instantané, avancée ensuite d'un pas
@@ -1673,12 +1681,14 @@ impl NetClient {
         self.control.is_none() && !self.locked()
     }
 
-    /// `true` si le serveur conduit le joueur local (animation, script).
+    /// `true` si le serveur conduit le joueur local : animation, script, ou véhicule dont il
+    /// n'est que passager.
     fn locked(&self) -> bool {
-        self.player()
-            .and_then(|id| self.entities.get(&id))
-            .and_then(|e| e.components.get(MOVE_LOCK))
-            .is_some_and(|v| !v.is_null())
+        let Some(own) = self.player().and_then(|id| self.entities.get(&id)) else {
+            return false;
+        };
+        let has = |name| own.components.get(name).is_some_and(|v| !v.is_null());
+        has(MOVE_LOCK) || (self.control.is_none() && has(SEATED))
     }
 
     /// Passage entre la prédiction et la position du serveur (début ou fin d'un
@@ -1722,7 +1732,9 @@ impl NetClient {
             Some(old) => {
                 let delta = replayed.since(&old);
                 let error = delta.length();
-                if error > 1e-3 {
+                // Porté par le serveur ou par son véhicule, il ne prédit rien : le voir avancer
+                // n'est pas une correction.
+                if error > 1e-3 && self.walks() {
                     self.stats.corrections += 1;
                     self.stats.max_correction = self.stats.max_correction.max(error);
                 }
@@ -1767,6 +1779,39 @@ impl NetClient {
             pose.shift(self.correction);
         }
         Some(pose)
+    }
+
+    /// Où est `net_id` et comment il avance, d'après les derniers instantanés, sans le retard
+    /// de l'affichage : de quoi prédire un choc avec lui.
+    #[must_use]
+    pub fn motion_of(&self, net_id: u32) -> Option<RemoteMotion> {
+        let entity = self.entities.get(&net_id)?;
+        let base = entity.base.unwrap_or_default();
+        let Some((tick, pose, velocity)) = entity.buffer.latest_motion() else {
+            return entity.rest.map(|pose| RemoteMotion {
+                pose: pose.on_3d(&base),
+                velocity: Vec3::ZERO,
+                yaw_rate: 0.0,
+            });
+        };
+        let mut pose = pose.settled(entity.rest.as_ref());
+        let Some((speed, spin)) = velocity else {
+            return Some(RemoteMotion {
+                pose: pose.on_3d(&base),
+                velocity: Vec3::ZERO,
+                yaw_rate: 0.0,
+            });
+        };
+        // Instantané sans lui : il a continué sur sa lancée, un court instant.
+        let late = (f64::from(self.last_snapshot_tick) - tick).clamp(0.0, 5.0) as f32;
+        pose.shift(speed * late);
+        pose.transform.rotation += spin * late;
+        let rate = self.tick_rate() as f32;
+        Some(RemoteMotion {
+            pose: pose.on_3d(&base),
+            velocity: Vec3::new(speed.x, speed.z, -speed.y) * rate,
+            yaw_rate: spin * rate,
+        })
     }
 
     /// Entités du monde miroir, par identifiant réseau.
@@ -1870,27 +1915,34 @@ impl NetClient {
             }
         }
         // Supprimer un parent supprime ses enfants : ceux que le serveur garde sont détachés
-        // avant.
+        // avant, y compris ceux qui viennent de changer de parent.
         for (net_id, entity) in &self.mirror {
-            let orphan = self
+            let Some(link) = world.get::<Parent>(*entity).map(|p| p.id) else {
+                continue;
+            };
+            let kept = self
                 .entities
                 .get(net_id)
                 .and_then(|remote| parent_link(&remote.components))
-                .is_none_or(|(parent, _)| !self.entities.contains_key(&parent));
-            if orphan && let Ok(mut entity) = world.get_entity_mut(*entity) {
+                .filter(|(parent, _)| self.entities.contains_key(parent))
+                .and_then(|(parent, _)| self.mirror.get(&parent))
+                .and_then(|parent| world.get::<EntityId>(*parent))
+                .is_some_and(|id| *id == link);
+            if !kept && let Ok(mut entity) = world.get_entity_mut(*entity) {
                 entity.remove::<Parent>();
             }
         }
         self.mirror.retain(|net_id, entity| {
-            if !self.entities.contains_key(net_id) {
-                if let Ok(entity) = world.get_entity_mut(*entity) {
-                    entity.despawn();
-                }
-                return false;
+            let kept = self.entities.contains_key(net_id);
+            if !kept && let Ok(entity) = world.get_entity_mut(*entity) {
+                entity.despawn();
             }
-            // Supprimée par un script client ou avec son parent : recréée ci-dessous.
-            world.get_entity(*entity).is_ok()
+            kept
         });
+        // Supprimée par un script client ou avec son parent : recréée ci-dessous. Après toutes
+        // les suppressions, qui peuvent en emporter d'autres.
+        self.mirror
+            .retain(|_, entity| world.get_entity(*entity).is_ok());
         let ids: Vec<u32> = self.entities.keys().copied().collect();
         let tick = self.render_tick();
         self.syncs = self.syncs.wrapping_add(1);
@@ -2003,17 +2055,8 @@ impl NetClient {
             ) else {
                 continue;
             };
-            let follow = remote.follow.get_or_insert(Follow {
-                from: *local,
-                to: *local,
-                since: tick,
-                shown: None,
-            });
-            if follow.to != *local {
-                follow.from = follow.at(tick);
-                follow.to = *local;
-                follow.since = tick;
-            }
+            let follow = remote.follow.get_or_insert(Follow::new(*local, tick));
+            follow.aim(*local, tick);
             let shown = follow.at(tick);
             let Some(id) = se_ecs::ensure_id(world, *parent) else {
                 continue;
@@ -2022,8 +2065,10 @@ impl NetClient {
                 id,
                 local: Some(shown),
             };
-            if world.get::<Parent>(*entity) != Some(&link) {
-                world.entity_mut(*entity).insert(link);
+            if world.get::<Parent>(*entity) != Some(&link)
+                && let Ok(mut child) = world.get_entity_mut(*entity)
+            {
+                child.insert(link);
             }
         }
         se_ecs::propagate_attachments(world);

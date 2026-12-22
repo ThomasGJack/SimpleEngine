@@ -5,6 +5,7 @@
 //! d'egui : un bouton déplacé reste trouvé, un bouton renommé ou disparu fait échouer le
 //! parcours. Le temps avance d'un soixantième de seconde par image, quelle que soit la machine.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 
@@ -78,6 +79,8 @@ pub struct HeadlessEditor {
     modifiers: Modifiers,
     pointer: Pos2,
     render_scale: f32,
+    /// Pixels par point de l'interface.
+    density: f32,
     project_generation: u64,
     widgets: Vec<Widget>,
     jobs: Vec<egui::ClippedPrimitive>,
@@ -102,6 +105,7 @@ impl HeadlessEditor {
         let software = gpu.adapter.get_info().device_type == wgpu::DeviceType::Cpu;
         Ok(Self {
             render_scale: if software { 0.2 } else { 1.0 },
+            density: 1.0,
             project_generation: state.project_generation,
             state,
             ui: EditorUi::default(),
@@ -123,6 +127,13 @@ impl HeadlessEditor {
     /// Finesse du viewport (1 : un pixel par point). Ne change ni l'interface ni les gestes.
     pub fn set_render_scale(&mut self, scale: f32) {
         self.render_scale = scale.clamp(0.05, 1.0);
+    }
+
+    /// Finesse de l'écran, en pixels par point (2 : écran très fin, comme en 4K). Les gestes et
+    /// les places restent en points.
+    pub fn set_density(&mut self, density: f32) {
+        self.density = density.clamp(0.5, 4.0);
+        self.egui.set_pixels_per_point(self.density);
     }
 
     /// Une image : logique, viewport, interface, comme la boucle de la fenêtre.
@@ -153,6 +164,7 @@ impl HeadlessEditor {
         self.time += FRAME.as_secs_f64();
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
+            max_texture_side: Some(8192),
             time: Some(self.time),
             predicted_dt: FRAME.as_secs_f32(),
             events: std::mem::take(&mut self.events),
@@ -164,12 +176,21 @@ impl HeadlessEditor {
             .egui
             .run_ui(input, |root| ui.show(root, state, viewport));
         if let Some(tree) = output.platform_output.accesskit_update.take() {
-            self.widgets = widgets_of(&tree.nodes, Rect::from_min_size(Pos2::ZERO, self.size));
+            let screen = Rect::from_min_size(Pos2::ZERO, self.size);
+            // Partie visible de chaque élément : une ligne défilée sous un bouton ne se clique pas.
+            let visible: HashMap<u64, Rect> = self.egui.viewport(|v| {
+                let layers = v.prev_pass.widgets.layers();
+                layers
+                    .flat_map(|(_, list)| list)
+                    .map(|w| (w.id.value(), w.interact_rect))
+                    .collect()
+            });
+            self.widgets = widgets_of(&tree.nodes, screen, &visible);
         }
         let unused = update_textures(&self.gpu, &mut self.renderer, &mut output.textures_delta);
         self.jobs = self
             .egui
-            .tessellate(std::mem::take(&mut output.shapes), 1.0);
+            .tessellate(std::mem::take(&mut output.shapes), output.pixels_per_point);
         for id in &unused {
             self.renderer.free_texture(id);
         }
@@ -212,7 +233,7 @@ impl HeadlessEditor {
     /// # Errors
     /// Lecture de l'image impossible.
     pub fn screenshot(&mut self) -> Result<ImageData, String> {
-        let size = [self.size.x as u32, self.size.y as u32];
+        let size = [self.size.x, self.size.y].map(|v| (v * self.density).round() as u32);
         let texture = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("editor.headless"),
             size: wgpu::Extent3d {
@@ -230,7 +251,7 @@ impl HeadlessEditor {
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let screen = egui_wgpu::ScreenDescriptor {
             size_in_pixels: size,
-            pixels_per_point: 1.0,
+            pixels_per_point: self.density,
         };
         draw_egui(&self.gpu, &mut self.renderer, &view, &self.jobs, &screen);
         se_render::read_texture(&self.gpu, &texture).map_err(|e| e.to_string())
@@ -382,10 +403,14 @@ impl HeadlessEditor {
 }
 
 /// Éléments nommés de l'arbre d'accessibilité dont le centre est dans `screen`.
-fn widgets_of(nodes: &[(egui::accesskit::NodeId, Node)], screen: Rect) -> Vec<Widget> {
+fn widgets_of(
+    nodes: &[(egui::accesskit::NodeId, Node)],
+    screen: Rect,
+    visible: &HashMap<u64, Rect>,
+) -> Vec<Widget> {
     let mut list: Vec<Widget> = nodes
         .iter()
-        .filter_map(|(_, node)| {
+        .filter_map(|(id, node)| {
             let b = node.bounds()?;
             let rect = Rect::from_min_max(
                 Pos2::new(b.x0 as f32, b.y0 as f32),
@@ -405,6 +430,12 @@ fn widgets_of(nodes: &[(egui::accesskit::NodeId, Node)], screen: Rect) -> Vec<Wi
             if (label.is_empty() && !field) || !screen.contains(rect.center()) {
                 return None;
             }
+            if visible
+                .get(&id.0)
+                .is_some_and(|v| !v.contains(rect.center()))
+            {
+                return None;
+            }
             Some(Widget {
                 label: label.to_owned(),
                 role,
@@ -421,4 +452,17 @@ fn widgets_of(nodes: &[(egui::accesskit::NodeId, Node)], screen: Rect) -> Vec<Wi
             .unwrap_or(std::cmp::Ordering::Equal)
     });
     list
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// L'éditeur passe de main en main par copie : trop gros, il déborde la pile d'un fil (2 Mo)
+    /// à l'ouverture d'un projet. Un gros champ se range dans une `Box`.
+    #[test]
+    fn the_editor_stays_small_enough_for_the_stack() {
+        let size = std::mem::size_of::<HeadlessEditor>();
+        assert!(size < 40_000, "{size} octets");
+    }
 }

@@ -22,8 +22,14 @@ pub const USER_MENU_FILE: &str = "menu_user.json";
 pub const ADDRESS_KEY: &str = "online.address";
 /// Début des identifiants des écrans d'options.
 const OPTIONS: &str = "options.";
-/// Écrans d'options déjà gardés ailleurs ([`crate::accessibility`]).
-const KEPT_ELSEWHERE: [&str; 2] = ["options.accessibility.", "options.assist."];
+/// Écrans d'options déjà gardés ailleurs ([`crate::accessibility`], [`crate::player_options`]).
+const KEPT_ELSEWHERE: [&str; 5] = [
+    "options.accessibility.",
+    "options.assist.",
+    "options.audio.",
+    "options.graphics.",
+    "options.controls.",
+];
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Saved {
@@ -175,7 +181,7 @@ mod tests {
         };
         let events = [
             set(NAME_KEY, UiValue::Text("Léa".into())),
-            set("options.audio.music", UiValue::Number(40.0)),
+            set("options.camera.shake", UiValue::Number(40.0)),
             set("options.accessibility.text", UiValue::Number(150.0)),
             set("race.laps", UiValue::Text("3 tours".into())),
             click("race.color:#1f5fd0"),
@@ -187,7 +193,7 @@ mod tests {
         assert_eq!(text(&world, COLOR_KEY), "#1f5fd0");
         let mut flow = world.get_non_send_mut::<UiFlow>().unwrap();
         assert_eq!(
-            flow.stored("options.audio.music"),
+            flow.stored("options.camera.shake"),
             Some(&UiValue::Number(40.0))
         );
         // Ni les réglages gardés ailleurs, ni ceux d'une seule partie.
