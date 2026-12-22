@@ -66,6 +66,9 @@ impl EditorUi {
                 }
             }
         }
+        if std::mem::take(&mut self.fit_dock) {
+            super::fit_sides(&mut self.dock, ctx.content_rect().width());
+        }
         theme::follow(ctx, &self.prefs);
     }
 
@@ -77,6 +80,7 @@ impl EditorUi {
     ) {
         if new.simple != self.prefs.simple {
             self.dock = super::layout(new.simple);
+            self.fit_dock = true;
         }
         if (new.zoom - self.prefs.zoom).abs() > f32::EPSILON {
             ctx.set_zoom_factor(new.zoom);

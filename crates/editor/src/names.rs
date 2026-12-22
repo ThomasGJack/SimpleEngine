@@ -325,6 +325,7 @@ const FIELDS: &[(&str, &str)] = &[
     ("temperature", "Température"),
     ("text", "Texte"),
     ("texture", "Image"),
+    ("time", "Temps"),
     ("tint", "Teinte"),
     ("translation", "Position"),
     ("velocity", "Vitesse"),

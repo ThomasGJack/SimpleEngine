@@ -392,7 +392,7 @@ pub fn pill(ui: &mut egui::Ui, text: &str, dot: Color32) -> egui::Response {
     egui::Frame::new()
         .fill(color::panel_header())
         .corner_radius(CornerRadius::same(CONTROL_RADIUS))
-        .inner_margin(Margin::symmetric(10, 5))
+        .inner_margin(Margin::symmetric(10, 1))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 let point = |ui: &mut egui::Ui| {

@@ -247,6 +247,22 @@ fn dock_of(center: Vec<Tab>, right: Vec<Tab>, bottom: Vec<Tab>) -> DockState<Tab
     dock
 }
 
+/// Sur un écran étroit, donne aux colonnes de gauche et de droite la place de leur contenu.
+pub(super) fn fit_sides(dock: &mut DockState<Tab>, width: f32) {
+    const LEFT: f32 = 236.0;
+    const RIGHT: f32 = 286.0;
+    let mut sides = dock.main_surface_mut().iter_mut().filter_map(|n| match n {
+        egui_dock::Node::Horizontal(split) => Some(&mut split.fraction),
+        _ => None,
+    });
+    let (Some(left), Some(right)) = (sides.next(), sides.next()) else {
+        return;
+    };
+    *left = left.max(LEFT / width).min(0.3);
+    let rest = width * (1.0 - *left);
+    *right = right.min(1.0 - RIGHT / rest).max(0.5);
+}
+
 /// Style des onglets aux couleurs Forge Doux.
 fn dock_style(style: &egui::Style) -> egui_dock::Style {
     let mut s = egui_dock::Style::from_egui(style);
@@ -318,6 +334,8 @@ pub struct EditorUi {
     /// Préférences d'affichage.
     pub prefs: Prefs,
     prefs_loaded: bool,
+    /// Disposition neuve : les colonnes de côté sont à régler sur la largeur de l\'écran.
+    fit_dock: bool,
     toasts: Vec<Toast>,
     /// Messages de la console déjà vus ([`EditorState::said`]).
     seen_said: u64,
@@ -483,6 +501,7 @@ impl Default for EditorUi {
             show_display: false,
             prefs: Prefs::default(),
             prefs_loaded: false,
+            fit_dock: true,
             toasts: Vec::new(),
             seen_said: 0,
             thumbs: Thumbs::default(),
@@ -813,6 +832,7 @@ impl EditorUi {
             PaletteAction::ResetLayout => {
                 self.os_windows.clear();
                 self.dock = layout(self.prefs.simple);
+                self.fit_dock = true;
             }
             PaletteAction::Focus(tab) => self.focus_tab(tab),
             PaletteAction::Detach(tab) => self.detach(tab),
@@ -1512,7 +1532,7 @@ impl Viewer<'_> {
             &label,
             dot,
         );
-        if playing || rect.width() < 460.0 {
+        if playing || rect.width() < 600.0 {
             return;
         }
         let empty = self.state.entity_count() == 0;

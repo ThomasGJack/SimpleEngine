@@ -3,15 +3,20 @@
 //!
 //! `cargo run -p editor --example captures -- DOSSIER [--size 1440x900] [--density 2]
 //! [--light] [--full] [--only collecte-3d]`
+//!
+//! `--film FICHIER` écrit à la place une visite animée, en images RGBA brutes à 30 par seconde
+//! (à donner à ffmpeg : `-f rawvideo -pix_fmt rgba -s 1440x900 -r 30`).
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow};
-use editor::headless::HeadlessEditor;
+use editor::headless::{HeadlessEditor, Widget};
 use editor::palette::PaletteAction;
 use editor::panels::Tab;
 use editor::prefs::{Look, Prefs};
 use editor::state::EditorState;
+use egui::Pos2;
 
 struct Shots {
     out: PathBuf,
@@ -98,6 +103,109 @@ impl Shots {
     }
 }
 
+/// Visite animée : la souris glisse d'un élément à l'autre, chaque image est écrite.
+struct Film {
+    editor: HeadlessEditor,
+    out: std::io::BufWriter<std::fs::File>,
+    pointer: Pos2,
+}
+
+impl Film {
+    /// Une image du film pour deux images de l'éditeur.
+    fn roll(&mut self, count: u32) -> Result<()> {
+        for _ in 0..count {
+            self.editor.frames(2).map_err(|e| anyhow!(e))?;
+            let image = self.editor.screenshot().map_err(|e| anyhow!(e))?;
+            let mut pixels = image.rgba().to_vec();
+            draw_pointer(&mut pixels, image.width(), self.pointer);
+            self.out.write_all(&pixels)?;
+        }
+        Ok(())
+    }
+
+    fn glide(&mut self, label: &str, count: u32) -> Result<()> {
+        let widgets = self.editor.widgets();
+        let same = |w: &&Widget| w.label == label && w.role != egui::accesskit::Role::Label;
+        let found = widgets.iter().find(same);
+        let to = found
+            .with_context(|| format!("« {label} » absent"))?
+            .rect
+            .center();
+        let from = self.pointer;
+        for i in 1..=count {
+            let t = i as f32 / count as f32;
+            self.pointer = from.lerp(to, t * t * (3.0 - 2.0 * t));
+            self.editor.move_to(self.pointer).map_err(|e| anyhow!(e))?;
+            self.roll(1)?;
+        }
+        Ok(())
+    }
+
+    fn press(&mut self, label: &str, wait: u32) -> Result<()> {
+        self.glide(label, 11)?;
+        self.editor
+            .click_at(self.pointer, egui::PointerButton::Primary, 1)
+            .map_err(|e| anyhow!(e))?;
+        self.roll(wait)
+    }
+}
+
+/// Flèche blanche bordée de noir.
+fn draw_pointer(pixels: &mut [u8], row: u32, at: Pos2) {
+    for y in 0..20_u32 {
+        let width = if y < 14 { y } else { (20 - y) * 2 };
+        for x in 0..=width {
+            let (px, py) = (at.x as u32 + x, at.y as u32 + y);
+            if px >= row {
+                continue;
+            }
+            let edge = x == 0 || x == width || y == 19;
+            let shade = if edge { 0 } else { 255 };
+            let i = ((py * row + px) * 4) as usize;
+            if let Some(pixel) = pixels.get_mut(i..i + 4) {
+                pixel.copy_from_slice(&[shade, shade, shade, 255]);
+            }
+        }
+    }
+}
+
+fn film(shots: &Shots, path: &str) -> Result<()> {
+    let error = |e: String| anyhow!(e);
+    let mut editor = shots.open()?;
+    let state = &mut editor.state;
+    state
+        .create_project("Le donjon", &shots.dir, "plateforme-2d")
+        .map_err(error)?;
+    for _ in 0..40 {
+        // Laisse le fil des vignettes travailler.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        editor.frame().map_err(error)?;
+    }
+    editor.ui.welcome.show();
+    let mut film = Film {
+        editor,
+        out: std::io::BufWriter::new(std::fs::File::create(path)?),
+        pointer: Pos2::new(700.0, 640.0),
+    };
+    film.roll(16)?;
+    film.glide("Nouveau jeu", 13)?;
+    film.glide("Faire mon premier jeu", 11)?;
+    film.glide("Brancher une IA", 11)?;
+    film.press("Créer un jeu", 16)?;
+    film.editor.ui.welcome.open = false;
+    film.roll(12)?;
+    film.press("Images", 9)?;
+    film.press("Tout", 7)?;
+    film.press("Chercher une commande", 14)?;
+    film.editor.ui.palette.open = false;
+    film.press("Jouer", 26)?;
+    film.press("Arrêter", 10)?;
+    film.press("Passer au thème clair", 20)?;
+    film.press("Complet", 16)?;
+    film.out.flush()?;
+    Ok(())
+}
+
 fn run(shots: &Shots, prefs: &Prefs) -> Result<()> {
     let recent = shots.dir.join("projets.json");
     prefs.save(&Prefs::file(&recent)).map_err(|e| anyhow!(e))?;
@@ -150,7 +258,10 @@ fn main() -> Result<()> {
     };
     std::fs::create_dir_all(&shots.out)?;
     std::fs::create_dir_all(&shots.dir)?;
-    let done = run(&shots, &prefs);
+    let done = match value("--film") {
+        Some(path) => film(&shots, path),
+        None => run(&shots, &prefs),
+    };
     let _ = std::fs::remove_dir_all(Path::new(&shots.dir));
     done?;
     println!("captures dans « {} »", shots.out.display());
