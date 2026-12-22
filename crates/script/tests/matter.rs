@@ -8,7 +8,7 @@ use se_ecs::{Material3d, Model3d, RealMaterial, Transform3d};
 use se_script::{Script, ScriptHost, install_matter, register_script_component, run_scripts};
 
 const SCRIPT: &str = r#"--!strict
-function on_start(self: number)
+function on_tick(self: number, _dt: number)
     material.apply({entity = self, material = "chêne", finish = "raboté"})
     local oak = material.info({material = "chêne"})
     local iron = material.element({element = "fer"})
@@ -41,6 +41,14 @@ fn luau_puts_an_object_in_oak() {
         Script::new("oak.luau"),
     ));
     engine.run_ticks(2);
+    let errors: Vec<String> = engine
+        .world
+        .non_send::<ScriptHost>()
+        .logs
+        .entries()
+        .map(ToString::to_string)
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
     let entity = entity_by_id(&mut engine.world, EntityId(1)).unwrap();
     let matter = engine.world.get::<RealMaterial>(entity).unwrap();
     assert_eq!(matter.material, "wood_oak_white_white");
