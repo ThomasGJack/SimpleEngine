@@ -334,6 +334,22 @@ impl App {
         }
     }
 
+    /// Phase 131 : souris et molette vont au jeu pendant la lecture, sur le viewport.
+    fn mouse_event(&mut self, event: &WindowEvent) {
+        let to_game = self.state.mode() == PlayMode::Playing && self.ui.game_focus;
+        match event {
+            WindowEvent::MouseInput { state, button, .. }
+                if to_game || *state == ElementState::Released =>
+            {
+                self.state.game_io.handle_mouse_button(*button, *state);
+            }
+            WindowEvent::MouseWheel { delta, .. } if to_game => {
+                self.state.game_io.handle_scroll(*delta);
+            }
+            _ => {}
+        }
+    }
+
     /// Événement d'une fenêtre de panneau détaché.
     fn detached_event(&mut self, index: usize, event: &WindowEvent) {
         let Some(gfx) = &self.gfx else { return };
@@ -350,6 +366,9 @@ impl App {
             WindowEvent::KeyboardInput { event: key, .. } => {
                 let key = key.clone();
                 self.key_event(&key, wants_keyboard);
+            }
+            WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } => {
+                self.mouse_event(event);
             }
             _ => {}
         }
@@ -550,6 +569,9 @@ impl ApplicationHandler for App {
             WindowEvent::Resized(size) => gfx.main.resize(&gfx.gpu, size.width, size.height),
             WindowEvent::RedrawRequested => self.frame(event_loop),
             WindowEvent::KeyboardInput { event: key, .. } => self.key_event(key, wants_keyboard),
+            WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } => {
+                self.mouse_event(&event);
+            }
             WindowEvent::Focused(false) => {
                 client::keys::release_all(&mut self.state.engine.world);
                 self.state.game_io.release_all(&mut self.state.engine.world);
@@ -558,6 +580,20 @@ impl ApplicationHandler for App {
         }
         if repaint && let Some(gfx) = &self.gfx {
             gfx.main.window.request_redraw();
+        }
+    }
+
+    fn device_event(
+        &mut self,
+        _event_loop: &ActiveEventLoop,
+        _id: winit::event::DeviceId,
+        event: winit::event::DeviceEvent,
+    ) {
+        if let winit::event::DeviceEvent::MouseMotion { delta: (x, y) } = event
+            && self.state.mode() == PlayMode::Playing
+            && self.ui.game_focus
+        {
+            self.state.game_io.move_mouse(x as f32, y as f32);
         }
     }
 

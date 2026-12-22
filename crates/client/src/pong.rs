@@ -824,7 +824,7 @@ impl Pong {
         match bus {
             Bus::Effects => self.play(Bus::Effects, "bounce"),
             Bus::Ui => self.play(Bus::Ui, "ui_move"),
-            Bus::Music => {}
+            _ => {}
         }
     }
 

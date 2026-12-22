@@ -147,6 +147,7 @@ impl ComponentRegistry {
         let _ = registry.register::<Tilemap>("Tilemap");
         let _ = registry.register::<Billboard>("Billboard");
         let _ = registry.register::<crate::UiLabel>("UiLabel");
+        let _ = registry.register::<crate::PlayerView>("PlayerView");
         let _ = registry.register::<crate::Environment>("Environment");
         let _ = registry.register::<crate::Water>("Water");
         let _ = registry.register::<crate::LiquidTank>("LiquidTank");
