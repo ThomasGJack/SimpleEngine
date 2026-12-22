@@ -923,7 +923,6 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 
 | Sujet | Décision | Raison |
 |---|---|---|
-| Ordre | Phase faite avant la 119 ; la part de résistance qui reste est dans `Heat.strength` | La destruction n'a plus qu'à la lire |
 | Emplacement | Données et lois dans `se_matter`, simulation dans un crate `se_heat` | Même découpage que les liquides |
 | Sources | Wood Handbook (USDA), FAA, NIST, FSRI, UCF, BRANZ et publications citées dans `sources.toml` ; une valeur estimée est marquée | Aucun nombre choisi pour l'effet |
 | Découpage | 64 cellules par objet en général, 512 au plus, plus une surface calculée par face | Une cellule épaisse ne sait pas quand sa surface s'allume ; la surface donne la bonne durée d'allumage sans grille fine |
