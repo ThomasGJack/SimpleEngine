@@ -5,6 +5,7 @@
 
 use std::f32::consts::PI;
 use std::hash::{Hash, Hasher};
+use std::sync::{Arc, Mutex};
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,10 @@ pub(crate) const HIGHEST: f32 = 16_000.0;
 /// Modes gardés par tiers d'octave : au-delà, l'oreille ne les sépare plus. Les gardés portent
 /// l'énergie des autres.
 const PER_BAND: usize = 5;
+/// Derniers objets calculés, du plus récent au plus ancien : une scène n'a que quelques sortes
+/// d'objets qui se cognent, et les mêmes à chaque tick.
+static KNOWN: Mutex<Vec<(SoundBody, Arc<[Mode]>)>> = Mutex::new(Vec::new());
+const KNOWN_BODIES: usize = 64;
 /// Célérité (m/s) et impédance (Pa·s/m) de l'air.
 const AIR_SPEED: f32 = 343.0;
 pub(crate) const AIR_IMPEDANCE: f32 = 413.0;
@@ -285,7 +290,22 @@ impl SoundBody {
 
     /// Modes audibles, du plus grave au plus aigu.
     #[must_use]
-    pub fn modes(&self) -> Vec<Mode> {
+    pub fn modes(&self) -> Arc<[Mode]> {
+        // Verrou perdu par un fil arrêté : on recalcule, le résultat est le même.
+        let Ok(mut known) = KNOWN.lock() else {
+            return self.vibrations().into();
+        };
+        if let Some(place) = known.iter().position(|(body, _)| body == self) {
+            known[..=place].rotate_right(1);
+            return known[0].1.clone();
+        }
+        let modes: Arc<[Mode]> = self.vibrations().into();
+        known.truncate(KNOWN_BODIES - 1);
+        known.insert(0, (*self, modes.clone()));
+        modes
+    }
+
+    fn vibrations(&self) -> Vec<Mode> {
         if self.substance.grain > 0.0 {
             return Vec::new();
         }

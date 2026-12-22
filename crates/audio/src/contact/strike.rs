@@ -125,7 +125,7 @@ pub fn strike(a: &SoundBody, b: &SoundBody, speed: f32, seed: u32) -> Strike {
     let mut partials = Vec::new();
     let mut vibration = 0.0;
     for body in [a, b] {
-        for mode in body.modes() {
+        for mode in body.modes().iter() {
             // Le point touché n'est ni toujours au ventre, ni toujours au nœud du mode.
             let place = (PI * dice.next()).sin().max(0.1);
             let velocity = momentum * pulse(mode.hz, contact) * place / mode.mass;
@@ -379,7 +379,7 @@ pub fn scrape(
     let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9) | 1);
     let mut partials = Vec::new();
     for body in [a, b] {
-        for mode in body.modes() {
+        for mode in body.modes().iter() {
             let place = (PI * dice.next()).sin().max(0.1);
             let above = mode.hz / cutoff;
             // Bruit blanc de densité S sur un mode : ⟨v²⟩ = S / (8·M²·δ).

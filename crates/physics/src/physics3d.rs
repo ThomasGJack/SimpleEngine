@@ -1065,7 +1065,7 @@ impl Physics3d {
             self.world.step_with_events(&rules, &self.contacts);
             self.joints.measure(&mut self.world);
             if self.listened {
-                self.knocks.record(&self.world, h);
+                self.knocks.record(&self.world, h, i == count);
             }
             self.new_bodies = false;
             self.collect_reactions();

@@ -210,6 +210,8 @@ pub fn install_world_sounds(engine: &mut Engine) -> Result<(), EcsError> {
     if engine.world.contains_resource::<WorldSounds>() {
         return Ok(());
     }
+    // Lue ici : le premier choc d'une partie ne doit pas attendre la bibliothèque.
+    let _ = Library::builtin();
     engine.world.init_resource::<WorldSounds>();
     engine.world.init_resource::<ContactKnocks>();
     engine

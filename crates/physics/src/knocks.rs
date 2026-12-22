@@ -4,6 +4,7 @@
 //! son n'en paie pas le prix.
 
 use std::collections::{BTreeMap, HashMap};
+use std::hash::{BuildHasherDefault, Hasher};
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
@@ -85,16 +86,40 @@ impl ContactKnocks {
     }
 }
 
+/// Hachage court pour des numéros de colliders : des milliers de contacts à chaque sous-pas,
+/// et rien qui vienne d'un joueur.
+#[derive(Default)]
+pub(crate) struct HandleHasher(u64);
+
+impl Hasher for HandleHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.write_u32(u32::from(*b));
+        }
+    }
+
+    fn write_u32(&mut self, x: u32) {
+        self.0 = (self.0.rotate_left(5) ^ u64::from(x)).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+
+type Pair = (rp::ColliderHandle, rp::ColliderHandle);
+
 /// Relevé d'un tick.
 #[derive(Default)]
 pub(crate) struct KnockRecorder {
     /// Élan d'appui de chaque paire au sous-pas d'avant : un poids posé n'est pas un choc.
-    rest: HashMap<(rp::ColliderHandle, rp::ColliderHandle), (f32, u32)>,
+    rest: HashMap<Pair, (f32, u32), BuildHasherDefault<HandleHasher>>,
     stamp: u32,
-    /// Vitesses (déplacement, rotation) des corps avant le sous-pas.
-    before: HashMap<rp::RigidBodyHandle, (Vec3, Vec3)>,
+    /// Vitesses (déplacement, rotation) des corps avant le sous-pas, rangées par numéro de
+    /// corps ; la marque dit de quel sous-pas elles datent.
+    before: Vec<(u32, Vec3, Vec3)>,
     knocks: BTreeMap<[Entity; 2], Knock>,
-    rubs: BTreeMap<[Entity; 2], Rub>,
+    rubs: Vec<Rub>,
 }
 
 impl KnockRecorder {
@@ -104,26 +129,32 @@ impl KnockRecorder {
 
     pub(crate) fn end(&mut self) -> (Vec<Knock>, Vec<Rub>) {
         let knocks = std::mem::take(&mut self.knocks);
-        let rubs = std::mem::take(&mut self.rubs);
-        (knocks.into_values().collect(), rubs.into_values().collect())
+        // Un frottement par couple d'objets : celui qui appuie le plus.
+        let mut rubs = std::mem::take(&mut self.rubs);
+        rubs.sort_by(|a, b| a.between.cmp(&b.between).then(b.force.total_cmp(&a.force)));
+        rubs.dedup_by_key(|r| r.between);
+        (knocks.into_values().collect(), rubs)
     }
 
     /// Retient les vitesses avant un sous-pas : un choc est ce qu'il en reste en moins.
     pub(crate) fn watch(&mut self, world: &rp::PhysicsWorld) {
-        self.before.clear();
+        self.stamp = self.stamp.wrapping_add(1);
         for handle in world.islands.active_bodies() {
             if let Some(b) = world.bodies.get(handle)
                 && !b.is_fixed()
             {
-                let speeds = (from_v(b.linvel()), from_v(b.angvel()));
-                self.before.insert(handle, speeds);
+                let place = handle.into_raw_parts().0 as usize;
+                if self.before.len() <= place {
+                    self.before.resize(place + 1, (0, Vec3::ZERO, Vec3::ZERO));
+                }
+                self.before[place] = (self.stamp, from_v(b.linvel()), from_v(b.angvel()));
             }
         }
     }
 
-    /// Relève les contacts du sous-pas de `h` secondes qui vient de finir.
-    pub(crate) fn record(&mut self, world: &rp::PhysicsWorld, h: f32) {
-        self.stamp = self.stamp.wrapping_add(1);
+    /// Relève les contacts du sous-pas de `h` secondes qui vient de finir. Les frottements ne
+    /// sont lus qu'au `last` sous-pas du tick.
+    pub(crate) fn record(&mut self, world: &rp::PhysicsWorld, h: f32, last: bool) {
         self.rubs.clear();
         let gravity = world.gravity.length();
         for pair in world.contact_pairs() {
@@ -167,22 +198,17 @@ impl KnockRecorder {
             let approach = |c: &rp::Collider| {
                 let handle = c.parent()?;
                 let body = world.bodies.get(handle)?;
-                let (linear, angular) = *self.before.get(&handle)?;
+                let place = handle.into_raw_parts().0 as usize;
+                let (_, linear, angular) = *self
+                    .before
+                    .get(place)
+                    .filter(|(stamp, ..)| *stamp == self.stamp)?;
                 let arm = position - from_v(body.mass_properties().world_com);
                 Some((linear + angular.cross(arm)).dot(normal))
             };
             let closing = approach(one).unwrap_or(0.0) - approach(two).unwrap_or(0.0);
             let push = (impulse - before * 1.2) * inverse;
             let speed = closing.min(push) - 1.5 * gravity * h;
-            let velocity = |b: Option<&rp::RigidBody>| {
-                b.map_or(Vec3::ZERO, |b| {
-                    from_v(b.velocity_at_point(crate::physics3d::v(position)))
-                })
-            };
-            let along = |v: Vec3| (v - normal * v.dot(normal)).length();
-            let slip = along(velocity(bodies[0]) - velocity(bodies[1]));
-            let centre = |b: Option<&rp::RigidBody>| b.map_or(Vec3::ZERO, |b| from_v(b.linvel()));
-            let roll = along(centre(bodies[0]) - centre(bodies[1])) - slip;
             between.sort_unstable();
             if speed > MIN_KNOCK {
                 let knock = Knock {
@@ -196,19 +222,28 @@ impl KnockRecorder {
                 if kept.speed < speed {
                     *kept = knock;
                 }
-            } else if slip > MIN_SLIDE || roll > MIN_SLIDE {
-                let force = impulse / h;
-                let rub = Rub {
+                continue;
+            }
+            if !last {
+                continue;
+            }
+            let velocity = |b: Option<&rp::RigidBody>| {
+                b.map_or(Vec3::ZERO, |b| {
+                    from_v(b.velocity_at_point(crate::physics3d::v(position)))
+                })
+            };
+            let along = |v: Vec3| (v - normal * v.dot(normal)).length();
+            let slip = along(velocity(bodies[0]) - velocity(bodies[1]));
+            let centre = |b: Option<&rp::RigidBody>| b.map_or(Vec3::ZERO, |b| from_v(b.linvel()));
+            let roll = along(centre(bodies[0]) - centre(bodies[1])) - slip;
+            if slip > MIN_SLIDE || roll > MIN_SLIDE {
+                self.rubs.push(Rub {
                     between,
                     position,
                     slip,
                     roll: roll.max(0.0),
-                    force,
-                };
-                let kept = self.rubs.entry(between).or_insert(rub);
-                if kept.force < force {
-                    *kept = rub;
-                }
+                    force: impulse / h,
+                });
             }
         }
         let stamp = self.stamp;
