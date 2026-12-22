@@ -646,6 +646,7 @@ impl Default for Physics3d {
             queries: Default::default(),
             statics: Default::default(),
             statics_changed: Default::default(),
+            scenery_revision: 0,
             drivers: Default::default(),
             kinematic_moves: Default::default(),
             tick_dt: Default::default(),
