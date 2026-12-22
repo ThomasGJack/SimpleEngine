@@ -21,11 +21,11 @@ pub fn start_resources(engine: &mut Engine, dir: &Path) -> Result<ResourceManage
     host.watch()?;
     manager.install_filter(&mut host);
     for report in manager.start_all(&mut host) {
-        println!("{}", report.summary("démarrée"));
+        say!("{}", report.summary("démarrée"));
     }
     for info in manager.list() {
         if let Some(e) = info.error {
-            println!("ressource « {} » : {e}", info.name);
+            say!("ressource « {} » : {e}", info.name);
         }
     }
     // Les joueurs reçoivent les paquets à leur arrivée : rien à diffuser maintenant.
@@ -33,7 +33,7 @@ pub fn start_resources(engine: &mut Engine, dir: &Path) -> Result<ResourceManage
     engine.world.insert_non_send(host);
     se_script::add_session_hooks(&mut engine.world);
     engine.add_fixed_systems(run_scripts);
-    println!(
+    say!(
         "ressources : « {} » ({} démarrée(s)) — console : « help »",
         dir.display(),
         manager.started().len()
@@ -63,7 +63,7 @@ pub fn broadcast_bundles(net: &mut NetServer, manager: &mut ResourceManager) {
     for bundle in manager.drain_outbox() {
         let value = serde_json::to_value(&bundle).unwrap_or_default();
         let n = net.broadcast_resource(&value);
-        println!(
+        say!(
             "ressource « {} » envoyée à {n} joueur(s) ({} o)",
             bundle.resource,
             bundle.byte_len()

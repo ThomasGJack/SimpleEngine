@@ -7,6 +7,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Cinématiques et trajets dans le jeu.** `cine.play("cine/intro.secine")` et `trail.play(self, "trails/ronde.setrail")` les lancent d'un script ; sans script, les composants `CinePlayback` et `TrailPlayback` démarrent avec la scène. Un jeu compilé les joue comme l'éditeur.
+- **Licences jointes aux jeux compilés.** Chaque build contient `LICENCES.txt`, avec la mention obligatoire du moteur et les crédits du projet.
 - **Vent sur les remorques et les trains.** Le vent de travers fait pencher une remorque haute et vide, la met de biais, puis la couche ; il freine ou pousse un train, et peut coucher un wagon vide, plus tôt encore dans une courbe. L'outil `vehicle_trailers` annonce la vitesse du vent qui les couche.
 - **Pelleteuses : vérins alimentés par le moteur.** Tous les vérins se partagent la puissance du moteur : chargés ou menés ensemble, ils ralentissent, comme sur une vraie pelle. L'état du véhicule par MCP donne la pression de chaque vérin (`pressure_bar`).
 - **Feuille de route : phases 173 à 177.** Lumière partagée entre pixels, nouveau solveur physique, réglage automatique du rendu par la mesure, sable, neige et boue en volume, créatures qui apprennent à marcher. Rien n'est encore codé.
@@ -159,6 +161,11 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- **Mettre son jeu en ligne envoie bien ce jeu.** Le déploiement partait avec la démo du moteur. Il prend maintenant le projet ouvert, son fichier `.seserver` quel que soit son nom et ses ressources. En Docker, la console d'administration est joignable depuis l'ordinateur qui héberge le serveur (`admin_port`, 7900 ; 0 pour la fermer).
+- **`resources = [...]` ne bloque plus les scripts du projet** : ceux de `assets/scripts/` tournent à côté de ceux des ressources.
+- **Une IA branchée le reste.** Un jeu ouvert par double-clic utilise le même jeton que l'écran d'accueil. L'ancien fichier `.simpleengine/mcp.toml` d'un projet n'est plus lu par l'éditeur ; `--mcp-config FICHIER` en désigne un autre.
+- **`server --mcp-stdio` utilisable** : les messages du serveur ne se mélangent plus aux réponses, et la console ne prend plus les demandes de l'IA.
+- **Menu pause** : le nom et le nombre de joueurs d'un serveur imaginaire sont retirés.
 - **Constructions visibles partout.** Dans une scène modifiée à plusieurs, une pièce, une plante ou une parcelle posée par l'un restait invisible chez l'autre. Dans un projet neuf, leur modèle manquait : il arrive maintenant avec la première construction.
 - **Les orages arrivent dans le navigateur.** Un joueur sur une page web voyait un ciel dégagé sous un orage local : il a maintenant les mêmes nuages, la même averse et le même vent que les joueurs sur PC. Chrome refusait aussi le programme qui dessine les nuages, et la page restait bloquée sur « connexion » : corrigé, et un essai relit désormais tous les programmes de dessin.
 - **Grands arbres dans le vent.** Un pin de 20 m se couchait à 40° par bonne brise ; sa cime s'écarte maintenant de quelques décimètres, comme en vrai. Herbes et buissons plient comme avant.

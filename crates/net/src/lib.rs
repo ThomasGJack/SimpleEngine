@@ -65,7 +65,7 @@ pub use compress::PacketCodec;
 #[cfg(feature = "native")]
 pub use config::{
     BrainLearningConfig, ModsServerConfig, PlayerSave, RespawnMode, SERVER_CONFIG_EXTENSION,
-    SERVER_CONFIG_VERSION, ServerConfig, WebConfig,
+    SERVER_CONFIG_NAMES, SERVER_CONFIG_VERSION, ServerConfig, WebConfig,
 };
 pub use environment::{EnvironmentState, EnvironmentWatch, environment_of, write_environment};
 pub use error::NetError;

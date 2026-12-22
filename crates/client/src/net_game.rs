@@ -702,6 +702,7 @@ impl NetScripts {
             se_script_api::ui::report_pending(world);
             self.host.run_tick(world, step.as_secs_f32());
             se_script_api::camera_step(world, step.as_secs_f32());
+            se_script_api::cine_step(world, step.as_secs_f32());
             se_script_api::ui::subtitles_step(world, step.as_secs_f32());
             ticks += 1;
         }
@@ -825,6 +826,7 @@ impl NetSession {
         });
         se_script_api::install_world(&mut engine.world, &mut engine.registry)?;
         engine.world.insert_resource(se_script_api::NetRole::Client);
+        se_script_api::start_cinematics(&mut engine.world, &engine.registry, &options.assets);
         // Phase 84 : mains des joueurs VR et objets tenus.
         se_xr::register_xr_components(&mut engine.registry)?;
         // Phase 171 : jeu de voiture construit ici d'après les réglages du serveur.

@@ -119,13 +119,18 @@ impl ToolContext<'_> {
     pub(crate) fn script_file(&self, rel: &str) -> Result<(PathBuf, bool), String> {
         let root = self.scripts_root();
         let resources = self.assets_root.join("resources");
+        let folder = self
+            .engine
+            .world
+            .get_non_send::<ScriptHost>()
+            .map_or_else(|| root.clone(), |h| h.folder_of(rel).to_path_buf());
         let inner = rel.strip_prefix("resources/").unwrap_or(rel);
         let mut parts = inner.split('/');
         let of_resource = parts.next().is_some_and(|name| {
             se_resources::is_valid_resource_name(name) && resources.join(name).is_dir()
         }) && matches!(parts.next(), Some("server" | "client" | "shared"));
         if !of_resource {
-            return Ok((safe_path(&root, rel, "luau")?, false));
+            return Ok((safe_path(&folder, rel, "luau")?, false));
         }
         let here = root == resources;
         Ok((safe_path(&resources, inner, "luau")?, !here))
@@ -167,6 +172,14 @@ impl ToolContext<'_> {
         let resources = self.assets_root.join("resources");
         if root != resources {
             walk(&root, "", &mut out);
+        }
+        if let Some(loose) = self
+            .engine
+            .world
+            .get_non_send::<ScriptHost>()
+            .and_then(|h| h.loose_folder())
+        {
+            walk(loose, "", &mut out);
         }
         walk(&resources, "resources/", &mut out);
         out.sort();

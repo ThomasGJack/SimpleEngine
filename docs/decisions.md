@@ -2009,6 +2009,21 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Lecture par l'IA | Un service de lecture ne change jamais la scène ; les scripts gardent la création du registre au premier appel | Demander l'heure ajoutait un objet |
 | Fichiers écrits par l'IA | Scripts, traductions et guide de style passent par `WriteFile` ; captures et contenus générés restent hors de l'historique | Un texte écrit à la main ne se refait pas, un modèle généré se refait avec la même graine |
 
+## Du projet au jeu publié (défauts relevés à la lecture) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Jeu à déployer | Le projet ouvert, donné par `--game` : son `.seserver` (`server`, `serveur`, sinon le seul présent), ses ressources, son `admin.toml` | Les modèles, écrits en français, créent `serveur.seserver` ; le déploiement envoyait la démo du moteur |
+| Console d'administration en Docker | Ouverte sur toutes les interfaces du conteneur, publiée sur `127.0.0.1` de l'hôte seulement, et si le jeu a un `admin.toml` | Écouter sur `127.0.0.1` dans un conteneur la rend injoignable ; l'ouvrir à Internet serait un risque |
+| Scripts hors ressources | Autorisés dans un jeu solo et dans l'éditeur ; toujours refusés par un serveur | Le débutant garde ses scripts en ajoutant une ressource ; un serveur ne lance que ce qu'il déclare |
+| Jeton MCP | Un seul par personne, pour tous les projets ouverts dans l'éditeur | On branche son IA une fois. Un projet téléchargé ne peut plus imposer un jeton connu d'un autre |
+| Cinématique dans le jeu | Un composant, `CinePlayback` ; `cine.play` ne fait que le poser | L'état reste dans l'ECS, un script rechargé ne l'interrompt pas |
+| Cinématique en ligne | Le serveur anime les objets, sans toucher à la caméra des joueurs | Aucun message réseau de plus ; chaque client peut jouer la sienne |
+| Licences | `LICENCES.txt` écrit par le build, sans réglage pour l'enlever | La mention est obligatoire |
+| Écrans `main.seui` et `servers.seui` | Leurs textes d'exemple restent | Ce sont des écrans de démonstration, remplacés par ceux du jeu |
+
+**Manque connu, non traité :** Relief (terrain volumique, `.serelief`) n'a ni outil MCP, ni fonction Luau, ni bouton dans l'éditeur.
+
 ## Version navigateur (chasse aux bugs) — 2026-12-22
 
 | Sujet | Décision | Pourquoi |

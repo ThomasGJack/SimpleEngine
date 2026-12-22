@@ -23,6 +23,8 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [structure](#structure) : Bâtiments qui portent une charge et s'effondrent, explosions, débris (3)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
+- [cine](#cine) : Cinématiques : objets, caméra et événements (3)
+- [trail](#trail) : Trajets à suivre (Sillage) (3)
 - [scene](#scene) : Niveau suivant, recommencer, retour au menu (4)
 - [ui](#ui) : Écrans et menus du jeu (8)
 - [nav](#nav) : Déplacement des personnages (7)
@@ -1699,6 +1701,86 @@ Angle de vue en degrés (3D) ou hauteur visible en mètres (2D) : plus petit = p
 ```lua
 camera.place({ 0, 5, 10 }, { 0, 0, 0 })
 camera.zoom(35)
+```
+
+## cine
+
+Cinématiques : objets, caméra et événements.
+
+### cine.play
+
+`cine.play(path: string, options: {speed: number?, loop: boolean?, restore_camera: boolean?}?): EntityId`
+
+Joue une cinématique .secine : objets, caméra et événements. Une seule à la fois. À la fin, la caméra du jeu reprend sa place (sauf restore_camera = false). Les scripts abonnés reçoivent « cine_event » ({ cine, text, time }) et « cine_end » ({ cine }).
+
+```lua
+function on_start(self: EntityId)
+    message.on("cine_end", "fini")
+    cine.play("cine/intro.secine")
+end
+function fini(self: EntityId, data: { cine: string })
+    log.info(data.cine, "terminée")
+end
+```
+
+### cine.stop
+
+`cine.stop(): boolean`
+
+Arrête la cinématique en cours et rend la caméra au jeu ; true s'il y en avait une. Pour « passer » une introduction.
+
+```lua
+cine.play("cine/intro.secine")
+cine.stop()
+```
+
+### cine.state
+
+`cine.state(): {cine: string, time: number, status: string, message: string}?`
+
+Cinématique en cours ou finie, ou nil. status : waiting, playing, finished ou error (message dit pourquoi).
+
+```lua
+cine.play("cine/intro.secine")
+local etat = cine.state()
+if etat and etat.status == "playing" then log.info(etat.cine, etat.time) end
+```
+
+## trail
+
+Trajets à suivre (Sillage).
+
+### trail.play
+
+`trail.play(id: EntityId, path: string, options: {mode: string?, loop: boolean?, clearance: number?}?)`
+
+Fait suivre un trajet .setrail à une entité 3D. mode : exact (défaut), inputs (rejoue les commandes d'une voiture) ou mixed (contourne les TrailObstacle, à clearance mètres).
+
+```lua
+trail.play(self, "trails/ronde.setrail", { loop = true })
+```
+
+### trail.stop
+
+`trail.stop(id: EntityId): boolean`
+
+L'entité quitte son trajet et reste où elle est ; false si elle n'en suivait pas.
+
+```lua
+trail.play(self, "trails/ronde.setrail")
+trail.stop(self)
+```
+
+### trail.state
+
+`trail.state(id: EntityId): {path: string, status: string, message: string}?`
+
+Trajet suivi par une entité, ou nil. status : waiting, following, avoiding, rejoining, finished ou error (message dit pourquoi).
+
+```lua
+trail.play(self, "trails/ronde.setrail")
+local trajet = trail.state(self)
+if trajet and trajet.status == "finished" then log.info("arrivé") end
 ```
 
 ## scene

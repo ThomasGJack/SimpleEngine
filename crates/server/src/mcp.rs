@@ -161,9 +161,10 @@ impl ServerMcp {
             crate::smoothing::advance_probe(game),
         ];
         for answer in finished.into_iter().flatten() {
-            println!(
+            say!(
                 "[mcp] {} → {} : fini",
-                answer.request.client, answer.request.tool
+                answer.request.client,
+                answer.request.tool
             );
             self.answer(answer.request, answer.result);
         }
@@ -176,7 +177,7 @@ impl ServerMcp {
                 let probe = DEFERRED.contains(&request.tool.as_str());
                 self.handle_server_tool(game, &def, request);
                 if probe {
-                    println!("{line} : essai demandé");
+                    say!("{line} : essai demandé");
                     handled += 1;
                     continue;
                 }
@@ -194,8 +195,8 @@ impl ServerMcp {
             }
             if let Some(entry) = self.log.entries().last() {
                 match &entry.result {
-                    Ok(s) => println!("{line} : {s}"),
-                    Err(e) => println!("{line} : erreur : {e}"),
+                    Ok(s) => say!("{line} : {s}"),
+                    Err(e) => say!("{line} : erreur : {e}"),
                 }
             }
             handled += 1;

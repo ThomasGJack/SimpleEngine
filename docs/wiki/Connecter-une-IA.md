@@ -25,16 +25,15 @@ Si elle dit **MCP arrêté**, coche **Serveur MCP activé**, puis clique sur **E
 
 Le jeton est un mot de passe de 64 caractères, créé au hasard au premier lancement. Dans la fenêtre des réglages, section **Clients autorisés**, clique sur **Copier** à côté de **Jeton**.
 
-Il est rangé dans un fichier `mcp.toml`, dont le chemin est écrit en bas de la même fenêtre. Cet emplacement dépend de la façon dont l'éditeur a été lancé :
+Il est rangé dans un fichier `mcp.toml`, dont le chemin est écrit en bas de la même fenêtre. C'est le même pour tous tes projets, que tu les ouvres par l'écran d'accueil ou par un double-clic :
 
-| Lancement | Fichier |
+| Système | Fichier |
 |---|---|
-| Par l'écran d'accueil, sous Windows | `%LOCALAPPDATA%\SimpleEngine\editeur\mcp.toml` |
-| Par l'écran d'accueil, sous Linux | `~/.local/share/simpleengine/editeur/mcp.toml` |
-| Par l'écran d'accueil, sous macOS | `~/Library/Application Support/SimpleEngine/editeur/mcp.toml` |
-| Avec un projet (`--project`, double-clic sur un `.seproj`) | `<projet>/.simpleengine/mcp.toml` |
+| Windows | `%LOCALAPPDATA%\SimpleEngine\editeur\mcp.toml` |
+| Linux | `~/.local/share/simpleengine/editeur/mcp.toml` |
+| macOS | `~/Library/Application Support/SimpleEngine/editeur/mcp.toml` |
 
-Le jeton ne change pas quand tu ouvres un autre projet sans quitter l'éditeur. En revanche, un éditeur lancé directement sur un projet utilise le jeton de ce projet.
+Tu branches donc ton assistant une seule fois. Pour donner à un éditeur sa propre configuration, lance-le avec `--mcp-config FICHIER`. Un ancien fichier `<projet>/.simpleengine/mcp.toml` n'est plus lu par l'éditeur.
 
 > [!WARNING]
 > Ne publie jamais `mcp.toml`. Les projets créés par l'éditeur ont un `.gitignore` qui écarte le dossier `.simpleengine/`. En cas de fuite, clique sur **Régénérer**, puis sur **Enregistrer et appliquer**.
