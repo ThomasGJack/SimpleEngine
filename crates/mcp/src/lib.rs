@@ -43,6 +43,7 @@ mod journal;
 mod lights;
 mod locale;
 mod materials;
+mod matter;
 mod mirror;
 mod mod_tools;
 mod model_info;

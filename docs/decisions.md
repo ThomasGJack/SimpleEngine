@@ -790,3 +790,16 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Partie rejouable | État de départ, entrées, modifications venues de l'extérieur du tick et empreinte par tick, en JSON (`.sesession`) | Un bug se partage par un fichier lisible, et l'écart est daté et nommé |
 | Relecture | Refusée tant que des joueurs sont connectés | Elle remplace le monde |
 | Démarrage de l'enregistrement | Le monde est reposé à neuf, sauf si des joueurs sont connectés | Les caches (physique, scripts) repartent du même point qu'à la relecture |
+
+## Matériaux réels (phase 152) — 2026-12-21
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Emplacement | Un crate pur `se_matter`, sans dépendance au moteur ; données TOML embarquées, complétées par les `.semat` du projet | Lumière, physique, son et destruction lisent la même source |
+| Valeur inconnue | Absente du fichier et listée comme inconnue ; si un système a besoin d'un nombre, il prend une valeur marquée `estimated` ou `engine_default`, et la commande le dit | Ne jamais faire passer une hypothèse pour une mesure |
+| Valeurs théoriques | Densités calculées d'éléments jamais pesés écartées | Ce ne sont pas des mesures |
+| Seconde source | Une confirmation doit être indépendante : les lignes d'une base qui recopient la première source ne comptent pas. En cas de désaccord, la marge couvre les deux et une note le dit | Une copie ne confirme rien |
+| Frottement et rebond d'un objet seul | Frottement du matériau contre lui-même, rebond contre du béton ; `Library::contact` donne la valeur du couple | Rapier n'a qu'un coefficient par collider ; le couple réel arrive avec les phases 116 et 150 |
+| Couleur des métaux | Calculée depuis l'indice optique complexe et l'œil standard CIE 1931, jamais réglée à la main | Critère de la phase |
+| Couleur des autres matériaux | Mesurée quand elle existe, sinon estimée et signalée | Peu de matériaux courants ont un indice publié |
+| Sources | Données libres, avec licence notée par source ; MatWeb et compilations du NIST exclus | Redistribution interdite |

@@ -41,6 +41,7 @@ mod lights;
 mod maille;
 mod material;
 mod material_text;
+mod real_material;
 mod registry;
 mod render_settings;
 mod scatter;
@@ -78,6 +79,7 @@ pub use material::{
     RayTracing, RenderStyle, Shading, Style, Upscaler,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
+pub use real_material::RealMaterial;
 pub use registry::{ComponentRegistry, DecodedComponent, SerializedComponents};
 pub use render_settings::{
     AntiAliasingMode, BloomOverride, CadenceOverride, ColorGradingOverride, ContactShadowsOverride,

@@ -42,6 +42,7 @@ mod flow;
 mod game;
 mod host;
 mod log;
+mod matter;
 mod state;
 mod testing;
 mod watch;
@@ -74,6 +75,7 @@ pub use host::{
     ScriptHost, add_session_hooks, memory_limit_from_env, run_scripts,
 };
 pub use log::{LogLevel, ScriptLog, ScriptLogs};
+pub use matter::install_matter;
 pub use state::{
     EVENT_HANDLERS, GlobalScriptStates, MAX_TIMERS, ScriptState, ScriptTimer, Subscription,
     TimerRef,

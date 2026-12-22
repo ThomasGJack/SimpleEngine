@@ -155,7 +155,7 @@ fn current() -> PublicApi {
     add_engine(&mut api, &mut editor.engine);
     let config = ServerConfig {
         port: 0,
-        ..ServerConfig::load(&root().join("assets/server.seserver")).unwrap()
+        ..ServerConfig::load(root().join("assets/server.seserver")).unwrap()
     };
     let mut server = {
         let resources = root().join("assets/resources");

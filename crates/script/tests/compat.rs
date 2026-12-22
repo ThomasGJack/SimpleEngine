@@ -1,6 +1,8 @@
 //! Phase 157 : une fonction Luau remplacée marche encore, avertit avec la nouvelle écriture,
 //! puis explique quoi écrire une fois retirée.
 
+#![allow(clippy::unwrap_used)]
+
 use bevy_ecs::world::World;
 use se_compat::{Replacements, Version};
 use se_ecs::ComponentRegistry;

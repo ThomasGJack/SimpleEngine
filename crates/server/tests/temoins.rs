@@ -90,6 +90,53 @@ fn errors(state: &EditorState) -> Vec<String> {
         .collect()
 }
 
+/// `true` si la scène fait tourner des scripts de ressources : elle se joue avec
+/// `--resources`, l'éditeur ne connaît que `scripts/`.
+fn needs_resources(project: &Path, scene: &Path) -> bool {
+    let text = std::fs::read_to_string(scene).unwrap();
+    let scene: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let assets = project.join("assets");
+    scene["entities"].as_array().is_some_and(|entities| {
+        entities
+            .iter()
+            .filter_map(|e| e["components"]["Script"]["path"].as_str())
+            .any(|p| {
+                !assets.join("scripts").join(p).exists()
+                    && assets.join("resources").join(p).exists()
+            })
+    })
+}
+
+/// Fait tourner un serveur avec ses ressources. Renvoie les erreurs.
+fn serve(project: &Path, file: &Path, scene: Option<&Path>) -> Vec<String> {
+    let mut config = ServerConfig {
+        port: 0,
+        ..ServerConfig::load(file).unwrap()
+    };
+    if let Some(scene) = scene {
+        config.scene = Some(scene.to_owned());
+    }
+    let resources = project.join("assets/resources");
+    let setup = ServerSetup {
+        resources: Some(&resources),
+        ..ServerSetup::default()
+    };
+    let name = scene.unwrap_or(file).display().to_string();
+    let mut server = match GameServer::with_setup(&config, setup) {
+        Ok(server) => server,
+        Err(e) => return vec![format!("{} : {e:#}", file.display())],
+    };
+    for _ in 0..TICKS {
+        server.tick();
+    }
+    let host = server.engine.world.get_non_send::<ScriptHost>().unwrap();
+    host.logs
+        .entries()
+        .filter(|l| l.level == LogLevel::Error)
+        .map(|l| format!("{name} : {l}"))
+        .collect()
+}
+
 /// Ouvre et joue toutes les scènes d'un projet dans l'éditeur. Renvoie les erreurs.
 fn open_and_play(project: &Path, work: &Path) -> (usize, Vec<String>) {
     let mut found = Vec::new();
@@ -109,8 +156,13 @@ fn open_and_play(project: &Path, work: &Path) -> (usize, Vec<String>) {
                 loaded.len()
             ));
         }
-        state.step(TICKS);
-        state.update(Duration::ZERO);
+        if needs_resources(project, scene) {
+            let config = project.join("assets/server.seserver");
+            found.extend(serve(project, &config, Some(scene)));
+        } else {
+            state.step(TICKS);
+            state.update(Duration::ZERO);
+        }
         found.extend(
             errors(&state)
                 .into_iter()
@@ -194,25 +246,7 @@ fn projects_of_every_published_version_open_play_and_build() {
         }
         // Les serveurs d'exemple démarrent et tournent.
         for file in with_extension(&work.join("projet/assets"), "seserver") {
-            let config = ServerConfig {
-                port: 0,
-                ..ServerConfig::load(&file).unwrap()
-            };
-            let resources = work.join("projet/assets/resources");
-            let setup = ServerSetup {
-                resources: Some(&resources),
-                ..ServerSetup::default()
-            };
-            match GameServer::with_setup(&config, setup) {
-                Ok(mut server) => {
-                    (0..TICKS).for_each(|_| server.tick());
-                    if let Some(host) = server.engine.world.get_non_send::<ScriptHost>() {
-                        let lines = host.logs.entries().filter(|l| l.level == LogLevel::Error);
-                        found.extend(lines.map(|l| format!("{} : {l}", file.display())));
-                    }
-                }
-                Err(e) => found.push(format!("{} : {e:#}", file.display())),
-            }
+            found.extend(serve(&work.join("projet"), &file, None));
         }
         println!("témoins {name} : {scenes} scènes ouvertes et jouées");
         assert!(scenes > 0);

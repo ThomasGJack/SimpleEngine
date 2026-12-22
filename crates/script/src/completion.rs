@@ -40,6 +40,36 @@ pub type ApiDoc = (&'static str, &'static str, &'static str, &'static str);
 /// API exposée aux scripts : module, fonction, signature, documentation.
 pub const API_DOCS: &[ApiDoc] = &[
     (
+        "material",
+        "apply",
+        "material.apply({entity: number, material: string, finish: string?, wet: boolean?}): table",
+        "Donne une matière réelle à une entité : poids, frottement, rebond, son et aspect.",
+    ),
+    (
+        "material",
+        "info",
+        "material.info({material: string}): table",
+        "Fiche d'un matériau : grandeurs avec unité, marge et source, et propriétés inconnues.",
+    ),
+    (
+        "material",
+        "contact",
+        "material.contact({a: string, b: string, surface: string?}): table",
+        "Frottement et rebond entre deux matériaux (surface : dry, wet ou lubricated).",
+    ),
+    (
+        "material",
+        "element",
+        "material.element({element: string}): table",
+        "Fiche d'un élément du tableau périodique, par symbole, nom ou numéro.",
+    ),
+    (
+        "material",
+        "list",
+        "material.list({query: string?, family: string?}): {string}",
+        "Identifiants des matériaux dont le nom contient `query`.",
+    ),
+    (
         "entity",
         "get",
         "entity.get(id: number, composant: string): table?",
