@@ -20,6 +20,7 @@ use super::light::DirectionalLight;
 use super::lighting::PointLight;
 use super::material::OverrideGpu;
 use super::post::{AntiAliasing, PostSettings};
+use super::raytrace::SceneTlas;
 use crate::GpuContext;
 
 /// Côtés de la table du ciel (voir `sky.wgsl`).
@@ -347,6 +348,12 @@ impl ReferenceTracer {
                         vertex_return: false,
                     },
                 ),
+                layout_entry(
+                    9,
+                    wgpu::BindingType::AccelerationStructure {
+                        vertex_return: false,
+                    },
+                ),
                 layout_entry(2, read),
                 layout_entry(3, read),
                 layout_entry(4, read),
@@ -547,7 +554,7 @@ impl ReferenceTracer {
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        tlas: &wgpu::Tlas,
+        tlas: SceneTlas<'_>,
         request: &TraceRequest,
         (accum_in, accum_out): (&wgpu::TextureView, &wgpu::TextureView),
     ) {
@@ -573,7 +580,11 @@ impl ReferenceTracer {
                 bind(0, &self.params),
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::AccelerationStructure(tlas),
+                    resource: wgpu::BindingResource::AccelerationStructure(tlas.still),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 9,
+                    resource: wgpu::BindingResource::AccelerationStructure(tlas.moving),
                 },
                 bind(2, &scene.instances),
                 bind(3, &pool.geometry),
