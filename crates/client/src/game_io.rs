@@ -19,7 +19,8 @@ use se_audio::{
 };
 use se_i18n::Translator;
 use se_input::{
-    Binding, Capture, Gamepads, InputDevice, InputMap, InputState, LocalPlayers, PadChange,
+    Binding, Capture, Gamepads, InputDevice, InputMap, InputState, LocalPlayers, Motion, PadChange,
+    TouchSettings,
 };
 use se_script::{AudioRequest, InputRequest, ScriptActions, ScriptAudio, ScriptI18n};
 use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta};
@@ -29,6 +30,12 @@ use winit::keyboard::PhysicalKey;
 pub const INPUT_FILE: &str = "input.toml";
 /// Touches et réglages choisis par le joueur, dans son dossier de données.
 pub const USER_INPUT_FILE: &str = "input_user.toml";
+/// Réglages tactiles choisis par le joueur, dans son dossier de données.
+pub const USER_TOUCH_FILE: &str = "touch_user.toml";
+
+/// Lit le gyroscope de l'appareil : rotation depuis la dernière lecture, `None` s'il n'y en a
+/// pas. L'argument dit si le jeu s'en sert ; sinon l'appareil peut l'éteindre.
+pub type MotionSource = Box<dyn FnMut(bool) -> Option<Motion>>;
 /// Dossier des traductions, relatif aux assets.
 pub const I18N_DIR: &str = "i18n";
 
@@ -57,6 +64,10 @@ pub struct GameIo {
     last_check: Instant,
     /// Écran tactile (phase 147) : `touch.toml` ou liaisons de manette.
     pub touch: TouchInput,
+    /// Gyroscope (téléphone, ou essai).
+    pub motion: Option<MotionSource>,
+    /// Contexte pour lequel les commandes utiles ont été choisies.
+    shown_for: Option<Option<String>>,
     /// Messages pour la console (chargement, sons illisibles…).
     pub messages: Vec<String>,
     /// Réglages d'accessibilité du projet (`assets/accessibility.toml`, relu à chaud) :
@@ -79,6 +90,8 @@ impl GameIo {
             stamp: None,
             last_check: Instant::now(),
             touch: TouchInput::default(),
+            motion: None,
+            shown_for: None,
             messages: Vec::new(),
             accessibility: se_ui::AccessibilitySettings::default(),
         };
@@ -106,6 +119,7 @@ impl GameIo {
         if let Err(err) = self.touch.load(&self.assets, map) {
             self.messages.push(err);
         }
+        self.shown_for = None;
         let i18n_dir = self.assets.join(I18N_DIR);
         if i18n_dir.is_dir() {
             match load_translator(&i18n_dir, world) {
@@ -177,6 +191,15 @@ impl GameIo {
 
     /// Dossier des données du joueur : ses touches y sont relues et gardées.
     pub fn set_user_dir(&mut self, world: &mut World, dir: PathBuf) {
+        let chosen = dir.join(USER_TOUCH_FILE);
+        if chosen.exists() {
+            match TouchSettings::load(&chosen) {
+                Ok(settings) => self.touch.choose(Some(settings)),
+                Err(err) => self
+                    .messages
+                    .push(format!("réglages tactiles du joueur ignorés : {err}")),
+            }
+        }
         self.user_dir = Some(dir);
         if let Some(base) = self.input.as_ref().map(|i| i.base.clone()) {
             self.use_map(world, base);
@@ -369,7 +392,11 @@ impl GameIo {
     /// `elapsed` est la durée de jeu que ces ticks vont couvrir (vitesse de visée au stick).
     pub fn before_ticks(&mut self, world: &mut World, elapsed: Duration) {
         self.reload_if_changed(world);
-        for output in self.touch.outputs() {
+        self.show_useful_controls();
+        let dt = elapsed.as_secs_f32();
+        let motion = self.read_motion();
+        let has_gyro = motion.is_some();
+        for output in self.touch.outputs(dt, motion) {
             if let Some((key, pressed)) = output.key() {
                 crate::keys::set_key(world, key, pressed);
             }
@@ -383,6 +410,13 @@ impl GameIo {
         let Some(mut actions) = world.get_resource_mut::<ScriptActions>() else {
             return;
         };
+        let fingers = self.touch.touches();
+        if actions.touch.fingers != fingers {
+            actions.touch.fingers = fingers;
+        }
+        if actions.touch.gyro != has_gyro {
+            actions.touch.gyro = has_gyro;
+        }
         input.players.set_count(actions.player_count());
         for change in input.pads.poll_players(&mut input.players) {
             let (pad, text) = match change {
@@ -422,6 +456,22 @@ impl GameIo {
                     }
                     continue;
                 }
+                InputRequest::Touch(changes) => {
+                    match changed_touch(&self.touch, changes) {
+                        Ok(settings) => {
+                            self.touch.choose(Some(settings));
+                            save_touch(self.user_dir.as_deref(), &self.touch, &mut self.messages);
+                        }
+                        Err(err) => self.messages.push(err),
+                    }
+                    continue;
+                }
+                InputRequest::EditTouch(editing) => {
+                    if self.touch.edit(editing) {
+                        save_touch(self.user_dir.as_deref(), &self.touch, &mut self.messages);
+                    }
+                    continue;
+                }
                 InputRequest::ResetBindings => map = base,
                 InputRequest::MouseSensitivity(value) => {
                     let mut settings = map.settings();
@@ -435,6 +485,10 @@ impl GameIo {
             input.players.set_map(&map);
             describe_map(&map, &mut actions);
             save_user_map(self.user_dir.as_deref(), &map, input, &mut self.messages);
+        }
+        let settings = touch_json(&self.touch);
+        if actions.touch.settings != settings {
+            actions.touch.settings = settings;
         }
         input.players.advance(elapsed.as_secs_f32());
         if let Some((player, action)) = input.rebinding.clone()
@@ -485,6 +539,7 @@ impl GameIo {
                 match input.players.player(player).map(InputState::last_device) {
                     _ if player > 1 => "gamepad",
                     Some(InputDevice::Gamepad) => "gamepad",
+                    Some(InputDevice::Touch) => "touch",
                     _ => "keyboard",
                 }
             } else {
@@ -510,6 +565,39 @@ impl GameIo {
                     .rumble(pad, rumble.strong, rumble.weak, rumble.seconds);
             }
         }
+    }
+
+    /// Cache les commandes tactiles qui ne servent pas dans le contexte en cours. Une touche que
+    /// la carte ne connaît pas est lue directement par un script : elle reste.
+    fn show_useful_controls(&mut self) {
+        let Some(input) = &self.input else { return };
+        let context = input
+            .players
+            .player(1)
+            .and_then(InputState::context)
+            .map(str::to_owned);
+        if self.shown_for.as_ref() == Some(&context) {
+            return;
+        }
+        let map = input.players.map();
+        let bound = |layer: Option<&str>, b: &Binding| {
+            map.actions().any(|a| map.bindings_in(layer, a).contains(b))
+        };
+        self.touch.show_only(|b| {
+            let everywhere = bound(None, b);
+            let elsewhere = map.contexts().any(|(name, _)| bound(Some(name), b));
+            everywhere || context.as_deref().is_some_and(|c| bound(Some(c), b)) || !elsewhere
+        });
+        self.shown_for = Some(context);
+    }
+
+    /// Lit le gyroscope, et l'éteint quand aucun réglage ne s'en sert.
+    fn read_motion(&mut self) -> Option<Motion> {
+        let wanted = self
+            .touch
+            .controls()
+            .is_some_and(|c| c.settings().gyro != se_input::GyroMode::Off);
+        self.motion.as_mut().and_then(|read| read(wanted))
     }
 
     /// Après les ticks : joue les demandes audio des scripts, puis l'audio spatial
@@ -690,6 +778,56 @@ fn describe_map(map: &InputMap, actions: &mut ScriptActions) {
         })
         .collect();
     actions.mouse_sensitivity = map.settings().mouse_sensitivity;
+}
+
+/// Réglages tactiles en place, tels que les scripts les lisent.
+fn touch_json(touch: &TouchInput) -> serde_json::Map<String, serde_json::Value> {
+    let Some(controls) = touch.controls() else {
+        return serde_json::Map::new();
+    };
+    let mut map = match serde_json::to_value(controls.settings()) {
+        Ok(serde_json::Value::Object(map)) => map,
+        _ => serde_json::Map::new(),
+    };
+    map.entry("places").or_insert_with(|| serde_json::json!({}));
+    map
+}
+
+/// Réglages tactiles après les changements demandés par un script.
+fn changed_touch(
+    touch: &TouchInput,
+    changes: serde_json::Map<String, serde_json::Value>,
+) -> Result<TouchSettings, String> {
+    let mut all = touch_json(touch);
+    all.extend(changes);
+    // Une table Luau vide n'est ni liste ni objet : aucune place choisie.
+    if all.get("places").is_some_and(|p| !p.is_object()) {
+        all.insert("places".to_owned(), serde_json::json!({}));
+    }
+    let settings: TouchSettings = serde_json::from_value(all.into())
+        .map_err(|e| format!("input.set_touch_settings : {e}"))?;
+    settings.check()?;
+    Ok(settings)
+}
+
+/// Garde les réglages tactiles du joueur dans son dossier (rien si `dir` est absent).
+fn save_touch(dir: Option<&Path>, touch: &TouchInput, messages: &mut Vec<String>) {
+    let (Some(dir), Some(controls)) = (dir, touch.controls()) else {
+        return;
+    };
+    let result = toml::to_string_pretty(controls.settings())
+        .map_err(|e| e.to_string())
+        .and_then(|text| {
+            std::fs::create_dir_all(dir)
+                .and_then(|()| std::fs::write(dir.join(USER_TOUCH_FILE), text))
+                .map_err(|e| e.to_string())
+        });
+    if let Err(err) = result {
+        messages.push(format!(
+            "réglages tactiles non gardés dans « {} » : {err}",
+            dir.display()
+        ));
+    }
 }
 
 /// Garde ce que le joueur a changé dans son dossier (rien si `dir` est absent).
