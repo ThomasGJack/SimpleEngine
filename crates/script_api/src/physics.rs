@@ -221,10 +221,9 @@ fn raycast(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Val
             let filter = rp::QueryFilter::default()
                 .exclude_sensors()
                 .predicate(&seen);
-            let Some((handle, hit)) =
-                physics
-                    .rapier()
-                    .cast_ray_and_get_normal(&ray, distance.into(), true, filter)
+            let Some((handle, hit)) = physics
+                .rapier()
+                .cast_ray_and_get_normal(&ray, distance, true, filter)
             else {
                 return Ok(Value::Null);
             };
@@ -236,7 +235,7 @@ fn raycast(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Val
             );
             (
                 physics.entity_of_collider(handle),
-                hit.time_of_impact as f32,
+                hit.time_of_impact,
                 json!(point),
                 json!(normal),
             )
@@ -257,10 +256,9 @@ fn raycast(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Val
             let filter = rp::QueryFilter::default()
                 .exclude_sensors()
                 .predicate(&seen);
-            let Some((handle, hit)) =
-                physics
-                    .rapier()
-                    .cast_ray_and_get_normal(&ray, distance.into(), true, filter)
+            let Some((handle, hit)) = physics
+                .rapier()
+                .cast_ray_and_get_normal(&ray, distance, true, filter)
             else {
                 return Ok(Value::Null);
             };
@@ -272,7 +270,7 @@ fn raycast(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Val
                 .map(|c| entity_from(c.user_data));
             (
                 entity,
-                hit.time_of_impact as f32,
+                hit.time_of_impact,
                 json!(point),
                 json!(Vec2::new(hit.normal.x, hit.normal.y)),
             )

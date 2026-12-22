@@ -587,8 +587,7 @@ impl RagdollSim {
     /// vitesses `velocities` (m/s par nœud, ou vide).
     fn new(
         physics: &mut Physics3d,
-        entity: Entity,
-        origin: DVec3,
+        (entity, origin): (Entity, DVec3),
         skeleton: &Skeleton,
         globals: &[Mat4],
         velocities: &[Vec3],
@@ -1166,8 +1165,7 @@ pub fn step(
             let feet_y = target_pos[0].y;
             *sim = RagdollSim::new(
                 physics,
-                entity,
-                rag.origin,
+                (entity, rag.origin),
                 skeleton,
                 targets,
                 &velocities,
@@ -1237,8 +1235,7 @@ pub fn step(
         let feet_y = target_pos[0].y;
         *sim = RagdollSim::new(
             physics,
-            entity,
-            rag.origin,
+            (entity, rag.origin),
             skeleton,
             &globals,
             &[],
