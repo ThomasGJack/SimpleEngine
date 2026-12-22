@@ -41,6 +41,14 @@ impl GameComponent for Name {
     const NAME: &'static str = "Name";
 }
 
+impl GameComponent for se_ecs::Transform3d {
+    const NAME: &'static str = "Transform3d";
+}
+
+impl GameComponent for se_senses::Perception {
+    const NAME: &'static str = "Perception";
+}
+
 impl GameComponent for se_ecs::Transform {
     const NAME: &'static str = "Transform";
 }

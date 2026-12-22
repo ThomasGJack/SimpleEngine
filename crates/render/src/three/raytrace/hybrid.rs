@@ -706,6 +706,15 @@ impl HybridTracer {
         gpu.queue.write_buffer(&self.denoise_params, 0, &data);
     }
 
+    /// Phase 105 : oublie les images précédentes (tirage des rayons, accumulation).
+    pub(crate) fn forget(&mut self) {
+        self.frame = 0;
+        self.hist_cur = 0;
+        self.accum_cur = 0;
+        self.path_state = None;
+        self.prev_view_proj = None;
+    }
+
     /// Reflets et occlusion ray tracés, débruités. `None` si rien n'est demandé.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn run_hybrid(

@@ -50,7 +50,7 @@ pub enum CollabError {
 #[must_use]
 pub fn shareable(command: Command) -> Option<Command> {
     match command {
-        Command::WriteFile { .. } => None,
+        Command::WriteFile { .. } | Command::MoveFile { .. } => None,
         Command::Batch { label, commands } => {
             let commands: Vec<Command> = commands.into_iter().filter_map(shareable).collect();
             (!commands.is_empty()).then_some(Command::Batch { label, commands })

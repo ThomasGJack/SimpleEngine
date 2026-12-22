@@ -1,0 +1,5 @@
+version = 1
+name = "survie"
+description = "Ressource officielle (phase 50) : faim, soif, santé, endurance, cycle jour/nuit, ressources qui repoussent, cultures, chasse. Actions dans le moteur (se_gameplay) : survival.*"
+resource_version = "1.0.0"
+dependencies = ["inventaire", "quetes"]

@@ -28,6 +28,18 @@ fn copy_tree(from: &Path, to: &Path) -> Result<usize, BuildError> {
     Ok(files.len())
 }
 
+/// Copie les fiches `.semeta` (phase 133) : le pipeline y lit les liens et les réglages.
+fn copy_sheets(from: &Path, to: &Path) -> Result<(), BuildError> {
+    for f in list_files(from)? {
+        let sheet = se_core::meta_path(&f);
+        let src = from.join(&sheet);
+        if src.is_file() {
+            std::fs::copy(&src, to.join(&sheet)).map_err(|e| BuildError::io(&src, &e))?;
+        }
+    }
+    Ok(())
+}
+
 /// Copie `assets_dir` dans `staging` et y ajoute les ressources du projet absentes (prises
 /// dans `engine_assets/resources`) et les modèles de dialogue du moteur
 /// (`engine_assets/talk`). Renvoie les dossiers ajoutés (relatifs aux assets).
@@ -43,6 +55,7 @@ pub fn stage_resources(
     let _ = std::fs::remove_dir_all(staging);
     std::fs::create_dir_all(staging).map_err(|e| BuildError::io(staging, &e))?;
     copy_tree(assets_dir, staging)?;
+    copy_sheets(assets_dir, staging)?;
     let mut added = Vec::new();
     for name in &project.resources {
         let rel = format!("{RESOURCES_DIR}/{name}");

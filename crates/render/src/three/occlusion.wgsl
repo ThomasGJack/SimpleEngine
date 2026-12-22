@@ -2,6 +2,12 @@
 // Chaque candidat (instance opaque gardée par le tri CPU de la phase 91) est testé contre
 // la pyramide Hi-Z ; les visibles sont recopiés, groupe par groupe, dans le tampon
 // d'instances compacté, et leur nombre devient celui des dessins indirects.
+//
+// L'ordre des instances est gardé (phase 105) : à profondeur égale ou avec un mélange, le
+// dernier dessiné gagne. Un rang tiré d'un compteur atomique dépendrait de l'ordre
+// d'exécution des fils du GPU, et l'image changerait d'une capture à l'autre. D'où trois
+// étapes : `cull` note les visibles (un bit par candidat), `scan` cumule les blocs de 256
+// candidats, `compact` recopie chaque visible à son rang.
 
 struct Candidate {
     lo: vec3<f32>,
@@ -26,9 +32,19 @@ const WORDS: u32 = 36u;
 @group(0) @binding(1) var<storage, read> candidates: array<Candidate>;
 @group(0) @binding(2) var<storage, read> src: array<u32>;
 @group(0) @binding(3) var<storage, read_write> dst: array<u32>;
-// [0, groupes) : visibles par groupe ; [groupes] : total ; puis début de chaque groupe.
+// [0, groupes) : visibles par groupe ; [groupes] : total ; puis début de chaque groupe dans
+// le tampon d'instances ; puis premier candidat de chaque groupe.
 @group(0) @binding(4) var<storage, read_write> counters: array<atomic<u32>>;
 @group(0) @binding(5) var hiz: texture_2d<f32>;
+// Un bit par candidat visible, puis visibles avant chaque bloc de 256 candidats.
+@group(0) @binding(6) var<storage, read_write> ranks: array<atomic<u32>>;
+
+// Mots de 32 candidats par bloc.
+const BLOCK_WORDS: u32 = 8u;
+
+fn block_base() -> u32 {
+    return (params.counts.x + 31u) / 32u;
+}
 
 fn hiz_texel(p: vec2<u32>, level: u32, dims: vec2<u32>) -> vec2<u32> {
     return min(p >> vec2<u32>(level, level), dims - vec2<u32>(1u, 1u));
@@ -78,7 +94,9 @@ fn visible(c: Candidate) -> bool {
         if (l != level) {
             continue;
         }
-        let dims = textureDimensions(hiz, l);
+        // Taille calculée, pas demandée à la texture : lavapipe la donne fausse au dernier
+        // niveau, et la lecture hors de la texture (0) cachait les plus grands objets.
+        let dims = max(vec2<u32>(size) >> vec2<u32>(l, l), vec2<u32>(1u, 1u));
         let a = hiz_texel(lo_texel, l, dims);
         // L'étendue tient dans deux texels du niveau choisi ; trois par prudence au plus.
         let b = min(hiz_texel(hi_texel, l, dims), a + vec2<u32>(2u, 2u));
@@ -88,7 +106,9 @@ fn visible(c: Candidate) -> bool {
             }
         }
     }
-    return zmin <= zmax;
+    // Marge d'arrondi : une façade parallèle à l'écran a la même profondeur que sa boîte, au
+    // dernier bit près ; sans marge elle pouvait se cacher elle-même.
+    return zmin <= zmax + 1.0e-6;
 }
 
 @compute @workgroup_size(64)
@@ -101,12 +121,53 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     if (params.counts.z != 0u && !visible(c)) {
         return;
     }
+    let word = i / 32u;
+    atomicOr(&ranks[word], 1u << (i & 31u));
+    atomicAdd(&ranks[block_base() + word / BLOCK_WORDS], 1u);
+    atomicAdd(&counters[c.group_index], 1u);
+    atomicAdd(&counters[params.counts.y], 1u);
+}
+
+// Visibles de chaque bloc → visibles avant le bloc (un seul fil : quelques centaines de blocs).
+@compute @workgroup_size(1)
+fn scan() {
+    let words = block_base();
+    let blocks = (words + BLOCK_WORDS - 1u) / BLOCK_WORDS;
+    var sum = 0u;
+    for (var b = 0u; b < blocks; b = b + 1u) {
+        let n = atomicLoad(&ranks[words + b]);
+        atomicStore(&ranks[words + b], sum);
+        sum = sum + n;
+    }
+}
+
+// Visibles avant le candidat `i`.
+fn rank_of(i: u32) -> u32 {
+    let word = i / 32u;
+    let block = word / BLOCK_WORDS;
+    var rank = atomicLoad(&ranks[block_base() + block]);
+    for (var w = block * BLOCK_WORDS; w < word; w = w + 1u) {
+        rank = rank + countOneBits(atomicLoad(&ranks[w]));
+    }
+    let before = (1u << (i & 31u)) - 1u;
+    return rank + countOneBits(atomicLoad(&ranks[word]) & before);
+}
+
+@compute @workgroup_size(64)
+fn compact(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    if (i >= params.counts.x) {
+        return;
+    }
+    if ((atomicLoad(&ranks[i / 32u]) & (1u << (i & 31u))) == 0u) {
+        return;
+    }
+    let c = candidates[i];
     let groups = params.counts.y;
-    let rank = atomicAdd(&counters[c.group_index], 1u);
-    atomicAdd(&counters[groups], 1u);
     let start = atomicLoad(&counters[groups + 1u + c.group_index]);
+    let first = atomicLoad(&counters[2u * groups + 1u + c.group_index]);
     let src_at = c.src * WORDS;
-    let to = (start + rank) * WORDS;
+    let to = (start + rank_of(i) - rank_of(first)) * WORDS;
     for (var w = 0u; w < WORDS; w = w + 1u) {
         dst[to + w] = src[src_at + w];
     }

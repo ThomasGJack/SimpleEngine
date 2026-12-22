@@ -463,6 +463,11 @@ fn frustum_planes(view_proj: Mat4) -> [Vec4; 6] {
 }
 
 impl CrowdPlanner {
+    /// Oublie les niveaux de l'image précédente (image isolée : pas d'hystérésis).
+    pub fn forget_levels(&mut self) {
+        self.previous.clear();
+    }
+
     /// Niveau retenu à l'image précédente pour `key`.
     #[must_use]
     pub fn previous_level(&self, key: u64) -> Option<u8> {
@@ -787,6 +792,7 @@ mod tests {
                         Vec4::from(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
                     ],
                 }],
+                ..AnimationClip::default()
             }],
         }
     }

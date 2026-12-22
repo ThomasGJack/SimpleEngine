@@ -568,7 +568,7 @@ auction.cancel({ seller = self, listing = offre.listing })"#,
     ),
     (
         "npc_status",
-        "{brain: string, vars: {[string]: number}, action: string?, plan: {string}, lod: number, target: Vec2?, position: Vec2?, done: number}",
+        "{brain: string, vars: {[string]: number}, action: string?, plan: {string}, lod: number, target: Vec2?, position: (Vec2 | Vec3)?, mood: string?, done: number}",
         r#"npc.spawn({ entity = self, brain = "villageois", persona = "Boulanger bavard." })
 local etat = npc.status({ npc = self })
 log.info(etat.brain, etat.action)"#,
