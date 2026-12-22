@@ -1,5 +1,5 @@
 // Code partagé des shaders de nature (phase 22) : uniforme, bruit, atmosphère, nuages.
-// Ce fichier est concaténé devant sky.wgsl, post.wgsl, water.wgsl et grass.wgsl.
+// Ce fichier est concaténé devant sky.wgsl, post.wgsl, liquid.wgsl et grass.wgsl.
 
 const PI: f32 = 3.14159265;
 const EARTH_R: f32 = 6360000.0;
@@ -27,7 +27,7 @@ struct Nature {
     tint: vec4<f32>,
     // rgb : couleur du brouillard (horizon) ; w : hauteur caractéristique du brouillard.
     fog_color: vec4<f32>,
-    // rgb : lumière ambiante (ciel) ; w : inutilisé.
+    // rgb : lumière ambiante (ciel) ; w : 0 sans ciel (fond uni, dans `fog_color`).
     ambient: vec4<f32>,
 };
 

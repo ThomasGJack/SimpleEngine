@@ -4,6 +4,7 @@
 
 use std::sync::OnceLock;
 
+use se_command::Command;
 use se_gameplay::{ServiceKind, find_service, publish, run_for_command, services};
 use serde_json::{Map, Value, json};
 
@@ -46,7 +47,10 @@ impl ToolContext<'_> {
             let (value, command, events) =
                 run_for_command(&mut self.engine.world, &def, &args).map_err(|e| e.to_string())?;
             let summary = match command {
-                Some(command) => {
+                Some(mut command) => {
+                    if tool == "lives_town" {
+                        self.add_town_models(&mut command);
+                    }
                     let out = self.execute(client, tool, command)?;
                     out["summary"].as_str().unwrap_or_default().to_owned()
                 }
@@ -56,5 +60,16 @@ impl ToolContext<'_> {
             let shown = json!({ "result": value });
             Ok((vec![json_text(&shown)], summary))
         })())
+    }
+
+    /// Une ville demande un cube et une silhouette : écrits dans le projet s'ils manquent,
+    /// dans la même commande (annulée avec elle).
+    fn add_town_models(&self, command: &mut Command) {
+        let Command::Batch { commands, .. } = command else {
+            return;
+        };
+        let mut files = crate::populate::missing_default_models(self.assets_root);
+        files.extend(crate::nav_levels::cube_if_missing(self.assets_root));
+        commands.splice(0..0, files);
     }
 }
