@@ -945,7 +945,9 @@ pub fn load_model_data(path: &Path) -> Result<ModelData, se_render::RenderError>
             }
         });
     }
-    ModelData::from_glb_file(path)
+    let model = ModelData::from_glb_file(path)?;
+    crate::model_notes::record(path, &model.notes);
+    Ok(model)
 }
 
 pub use se_look::sky_from_environment;
@@ -1950,6 +1952,7 @@ where
         .moving
         .merge(&std::mem::replace(&mut models.moved_before, moving));
     models.missing.publish(world);
+    crate::model_notes::publish(world);
     Ok(scene)
 }
 

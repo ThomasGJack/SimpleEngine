@@ -587,3 +587,108 @@ fn a_solo_game_becomes_multiplayer() {
         assert!(!assets.join(file).exists(), "{file}");
     }
 }
+
+/// Un casse-tête parti d'un projet vide : le héros passe devant la caisse grâce à son plan, et un
+/// script retrouve ses objets par leur nom.
+#[test]
+fn a_puzzle_starts_from_an_empty_project() {
+    let mut bench = Bench::new("vide");
+    // Le héros est créé avant la caisse : sans plan, elle le cacherait.
+    for (name, color, layer) in [
+        ("heros", "red", 1),
+        ("caisse 1", "blue", 0),
+        ("caisse 2", "blue", 0),
+    ] {
+        let x = if name == "caisse 2" { 3 } else { 0 };
+        bench.tool(
+            "create_entity",
+            json!({ "components": { "Name": name, "Transform": { "translation": [x, 0] },
+                "Sprite": { "color": color, "size": [2, 2], "layer": layer } } }),
+        );
+    }
+    let center = |bench: &mut Bench| {
+        let parts = bench.tool("screenshot", json!({}));
+        let png = parts
+            .iter()
+            .find_map(|p| match p {
+                ToolContent::Png(data) => Some(data.clone()),
+                _ => None,
+            })
+            .unwrap();
+        let image = se_render::ImageData::from_png_bytes(&png, "capture").unwrap();
+        let [red, _, blue, _] = image.pixel(image.width() / 2, image.height() / 2).unwrap();
+        [red, blue]
+    };
+    let [red, blue] = center(&mut bench);
+    assert!(red > blue, "le héros est caché : {red} {blue}");
+
+    bench.tool(
+        "write_script",
+        json!({ "path": "compte.luau", "source": "function on_start(self: number)\n  local n = #world.find_all(\"caisse\")\n  entity.set(world.find(\"heros\"), \"Data\", { caisses = n, rien = world.find(\"dragon\") == nil })\nend\n" }),
+    );
+    bench.tool(
+        "create_entity",
+        json!({ "components": { "Name": "partie", "Script": { "path": "compte.luau" } } }),
+    );
+    bench.state.play();
+    for _ in 0..3 {
+        bench.state.update(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(errors(&mut bench), Vec::<String>::new());
+    assert_eq!(
+        bench.component("heros", "Data"),
+        json!({ "caisses": 2, "rien": true })
+    );
+
+    // Une seule touche se donne sans liste.
+    bench.tool("press_action", json!({ "action": "move_left", "ticks": 1 }));
+
+    // Un mot d'un autre moteur mène au bon composant, sans la liste des 150 autres.
+    let e = bench
+        .state
+        .run_tool(
+            "create_entity",
+            json!({ "components": { "Tags": ["mur"] } }),
+        )
+        .unwrap_err();
+    assert!(e.contains("« Name »") && e.len() < 700, "{e}");
+}
+
+/// Les champs cités par l'aide d'un composant existent : celle de `Camera2d` en annonçait un autre.
+#[test]
+fn component_help_names_real_fields() {
+    let mut bench = Bench::new("vide");
+    let list = text(&bench.tool("describe_component", json!({})));
+    let list: serde_json::Value = serde_json::from_str(&list).unwrap();
+    let mut checked = 0;
+    for (name, role) in list["usual"].as_object().unwrap() {
+        // D'autres aides citent aussi des fonctions de script ou des champs de `shape`.
+        if !["Camera2d", "Camera3d", "Sprite", "Transform"].contains(&name.as_str()) {
+            continue;
+        }
+        let one = text(&bench.tool("describe_component", json!({ "name": name })));
+        let one: serde_json::Value = serde_json::from_str(&one).unwrap();
+        let fields: Vec<&str> = one["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|f| f.as_str())
+            .collect();
+        let words: Vec<&str> = role.as_str().unwrap().split_whitespace().collect();
+        for pair in words.windows(2) {
+            let word = pair[0].trim_matches(|c: char| !c.is_alphanumeric() && c != '_');
+            let field = pair[1] == "=" || word.contains('_');
+            if field
+                && !fields.is_empty()
+                && word.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+            {
+                assert!(
+                    fields.contains(&word),
+                    "{name} : « {word} » absent de {fields:?}"
+                );
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 0);
+}

@@ -65,6 +65,24 @@ pub(super) type PbrSets = Vec<(PbrVariant, PbrSet)>;
 pub(super) struct PbrVariant {
     pub(super) samples: u32,
     pub(super) layers_and_style: bool,
+    /// Matières à cartes et couleurs de sommets des modèles glTF.
+    pub(super) detail: bool,
+}
+
+/// Tampons de sommets d'un pipeline : os et cartes seulement s'il les lit.
+pub(super) fn vertex_buffers(
+    skinned: bool,
+    detail: bool,
+) -> Vec<Option<wgpu::VertexBufferLayout<'static>>> {
+    let [vertex, instance, skin, extra] = vertex_layouts();
+    let mut buffers = vec![vertex, instance];
+    if skinned || detail {
+        buffers.push(skin.filter(|_| skinned));
+    }
+    if detail {
+        buffers.push(extra);
+    }
+    buffers
 }
 
 /// Pipelines PBR d'une variante dans une liste.
@@ -93,8 +111,8 @@ pub(super) fn make_pipeline(
     fragment: Option<wgpu::FragmentState<'_>>,
     (bias, depth_write, cull_mode): (wgpu::DepthBiasState, bool, Option<wgpu::Face>),
 ) -> wgpu::RenderPipeline {
-    let layouts = vertex_layouts();
-    let buffers = if skinned { &layouts[..] } else { &layouts[..2] };
+    let detail = vs_entry.starts_with("vs_detail") || vs_entry.starts_with("vs_shadow_cut");
+    let buffers = &vertex_buffers(skinned, detail);
     crate::three::pipelines::render(
         device,
         &wgpu::RenderPipelineDescriptor {
@@ -143,8 +161,8 @@ pub(super) fn make_oit_pipeline(
     skinned: bool,
     fragment: Option<wgpu::FragmentState<'_>>,
 ) -> wgpu::RenderPipeline {
-    let layouts = vertex_layouts();
-    let buffers = if skinned { &layouts[..] } else { &layouts[..2] };
+    let detail = vs_entry.starts_with("vs_detail") || vs_entry.starts_with("vs_shadow_cut");
+    let buffers = &vertex_buffers(skinned, detail);
     crate::three::pipelines::render(
         device,
         &wgpu::RenderPipelineDescriptor {
@@ -236,18 +254,35 @@ pub(super) fn add_pbr_set(
     let PbrVariant {
         samples,
         layers_and_style,
+        detail,
     } = variant;
     let make = |label: &'static str, vs: &'static str, skinned: bool, transparent: bool| {
+        let vs = match vs {
+            _ if !detail => vs,
+            "vs_main" => "vs_detail",
+            "vs_skinned" => "vs_detail_skinned",
+            "vs_morph" => "vs_detail_morph",
+            _ => "vs_detail_morph_skinned",
+        };
+        let entry_point = Some(match (transparent, detail) {
+            (true, false) => "fs_oit",
+            (true, true) => "fs_oit_detail",
+            (false, false) => "fs_main",
+            (false, true) => "fs_detail",
+        });
         let layout = if transparent {
             glass_layout
-        } else if vs.starts_with("vs_morph") {
+        } else if vs.contains("morph") {
             morph_layout
         } else {
             layout
         };
         let (device, layout, shader) = (device.clone(), layout.clone(), shader.clone());
         Later::new(move || {
-            let constants = [("LAYERS_AND_STYLE", f64::from(u8::from(layers_and_style)))];
+            let constants = [
+                ("LAYERS_AND_STYLE", f64::from(u8::from(layers_and_style))),
+                ("DETAIL", f64::from(u8::from(detail))),
+            ];
             let compilation_options = wgpu::PipelineCompilationOptions {
                 constants: &constants,
                 ..Default::default()
@@ -258,7 +293,7 @@ pub(super) fn add_pbr_set(
                 // shader).
                 let fragment = Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some("fs_oit"),
+                    entry_point,
                     compilation_options,
                     targets: &crate::three::vitrail::oit_targets(),
                 });
@@ -268,7 +303,7 @@ pub(super) fn add_pbr_set(
                     scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), SceneWrite::Surface);
                 let fragment = Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some("fs_main"),
+                    entry_point,
                     compilation_options,
                     targets: &targets,
                 });
@@ -287,7 +322,7 @@ pub(super) fn add_pbr_set(
     // Le verre ne dépend pas du nombre d'échantillons : il sert à toutes les variantes.
     let (glass, glass_skinned) = sets
         .iter()
-        .find(|(v, _)| v.layers_and_style == layers_and_style)
+        .find(|(v, _)| (v.layers_and_style, v.detail) == (layers_and_style, detail))
         .map_or_else(
             || {
                 (

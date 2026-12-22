@@ -8,6 +8,12 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Ajouté
 - **Courses de motos et de bateaux.** « Une course de 6 motos en montagne », « 5 jet-skis à la plage », « une moto contre 3 voitures » : le jeu complet se crée en une phrase, avec adversaires et jusqu'en ligne. Motos routières, sportives, moto-cross et scooters ; hors-bord, vedettes et jet-skis, chacun avec son pilote. Un bateau court sur l'eau, entre des bouées, des berges et des tribunes ; `race_cars` change toute la grille de véhicule et refait le circuit s'il le faut. Une moto tombée se relève en accélérant, un bateau retourné est remis à flot en deux secondes, et l'écran le dit.
+- **Les modèles Blender gardent toutes leurs textures.** Relief, rugosité, métal, occlusion, émission, couleurs de sommets, vernis, verre et découpe d'un `.glb` s'affichent, sur les objets, les véhicules et les personnages animés, dans l'éditeur, le jeu et les reflets. Avant, seule l'image de couleur était lue. Rien à régler : réexporter le modèle suffit. Les textures JPEG sont acceptées.
+- **Savoir ce qu'un modèle perd.** Ce que le moteur n'affiche pas (velouté, irisation…) est dit une fois dans la console, et `inspect_model` liste les cartes de chaque matière avec ses avertissements.
+- **Toutes les textures d'un modèle sont compressées à l'export** (relief en BC5, ASTC ou EAC), au lieu de la seule couleur.
+- **Projet vide.** Un modèle de plus, pour partir de sa propre idée : une caméra 2D et les touches habituelles.
+- **Choisir ce qui passe devant en 2D.** `Sprite.layer` : le plus grand nombre est devant, 0 par défaut. Le même ordre vaut dans l'éditeur, le jeu, le navigateur et les captures.
+- **Trouver un objet par son nom en Luau.** `world.find("heros")` et `world.find_all("piece")` (« piece », « piece 2 »…) remplacent la boucle que chaque script recopiait ; les modèles et les exemples s'en servent.
 - **Phase 168 — bateaux et sous-marins.** Un bateau flotte sur la vraie forme de sa coque : il s'enfonce selon son poids, roule dans les vagues, revient droit, et chavire si on le charge trop haut. Voiliers poussés par le vent, avec leur quille et leur gîte. Une coque percée se remplit compartiment par compartiment, penche, puis coule ; une pompe peut la sauver. Un sous-marin tient sa profondeur avec ses ballasts et ses barres, vide l'eau à l'air comprimé, et sa coque cède à la profondeur calculée. Derrière un bateau s'ouvre un vrai sillage, à 19,5° de chaque côté, qui fait bouger ceux qu'il croise. Sonar actif et passif. Outils MCP `vehicle_leak` et `vehicle_sonar`, fonctions Luau `vehicle.naval`, `vehicle.leak`, `vehicle.sonar`, section **Flottaison** de l'atelier.
 - **Abordages en bateau.** Une petite coque heurtée de côté glisse et se redresse, au lieu de se retourner au moindre choc un peu vif.
 - **Bateaux rapides (phase 168).** Une coque lancée se soulève et glisse sur l'eau. « Un hors-bord 200 km/h » les atteint, en ligne droite comme en virage, au lieu de se cabrer et de se retourner.
@@ -112,6 +118,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ### Modifié
 
 - **Jeu web plus léger :** 12,1 Mo au lieu de 18,9 (4 Mo compressés au lieu de 5,5), avec un profil de compilation à part (`--profile web`).
+- Un `.glb` qui avait déjà des cartes de relief, de rugosité ou d'émission change d'aspect : elles étaient ignorées. Dans les reflets, un objet texturé prend la couleur moyenne de son image, et plus seulement celle de sa matière.
 - **Objets très légers dans l'air.** Un ballon, une balle de ping-pong ou une feuille atteignent leur vraie vitesse de chute ou de montée : le frottement de l'air tient compte du poids et de la portance dans le même pas de calcul.
 - **Pression des pneus à chaud** : c'est la pression absolue qui suit la température (2,3 bars à froid donnent 3,1 bars à 93 °C, au lieu de 2,9).
 - Format `.sevehicle` version 2 (`[params.built]`). Les fichiers en version 1 s'ouvrent toujours, et `vehicle_convert` les traduit en pièces.
@@ -227,6 +234,11 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Mini IA par imitation.** Des démonstrations aux valeurs démesurées sont refusées avec un message au lieu de remplacer le cerveau par un cerveau vide de sens. Un nombre entier (`2` pour `2.0`) compte comme une valeur.
 - **Règles d'un jeu en ligne.** L'IA de l'éditeur peut enfin les lire et les changer : `read_script` donne le texte de n'importe quel script du projet, `write_script` écrit aussi dans les ressources du serveur, et la partie en cours les recharge aussitôt. La console de l'éditeur n'est plus remplie par les mesures du serveur pendant **Jouer à plusieurs**.
 - **Jeu 2D sans caméra.** Le jeu exporté faisait un gros plan du seul héros et tout se passait hors champ. Il montre maintenant 10 m de haut autour du centre, ou tout le décor de départ ; l'éditeur et la capture de l'IA montrent la même vue, et la capture signale la caméra absente.
+- **`Camera2d` mal décrite.** `describe_component` annonçait un champ `view_height` qui s'appelle `height` ; les deux sont acceptés.
+- **Outils MCP.** `press_action` et les autres outils qui attendent une liste (`actions`) acceptent une seule valeur (`action`).
+- **Composant inconnu.** L'erreur donne les noms proches, ou ce qui remplace un mot venu d'un autre moteur (`Tags`, `Velocity`, `Mesh`…), au lieu d'une liste de 150 noms.
+- **Installeur.** Avec un quatrième modèle, le bouton « Créer et ouvrir » serait sorti de la fenêtre : la liste est plus serrée.
+- `world.query` ne convertit plus chaque composant en texte pour savoir s'il est là.
 - **Essai à plusieurs.** Le jeton de session d'un joueur ne s'affiche plus dans la console, et les mesures d'images par seconde des fenêtres de jeu n'y cachent plus les messages. Annuler un changement du projet remet aussi ses réglages dans l'éditeur.
 - **Outil MCP mal nommé.** `open_scene` propose d'abord `load_scene`, `add_entity` propose `create_entity`.
 - **Scripts Luau.** `print` n'écrivait nulle part de visible et `warn` n'existait pas : les deux s'affichent dans la console. Une fonction inventée ou venue d'un autre moteur (`wait`, `script.Parent`, `Vector3`…) est signalée dès l'écriture du script par `write_script` et `check_script`, avec ce qu'il faut écrire à la place, et l'erreur en jeu la nomme.

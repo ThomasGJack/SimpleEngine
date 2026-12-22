@@ -82,8 +82,8 @@ use crate::three::raytrace::{
     RayTracingStats, RtFrame, TraceInstance,
 };
 use crate::three::reference::{
-    Background, MeshSurface, ReferenceStats, ReferenceTracer, SceneInstance, SceneLight, SceneMesh,
-    SkyTable,
+    Background, MeshMaps, MeshSurface, ReferenceStats, ReferenceTracer, SceneInstance, SceneLight,
+    SceneMaps, SceneMesh, SkyTable,
 };
 use crate::three::residency::{
     ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner, StreamingStats, image_pyramid,
@@ -94,7 +94,8 @@ use crate::three::shadow_cache::{
 use crate::three::upscale::{UpscaleMode, Upscaler, Upscaling};
 use crate::three::wind_map::{WindBuffer, WindMap};
 use crate::three::{
-    Camera3d, CrowdAgent, CrowdModelId, DirectionalLight, ModelData, Skeleton, SkinVertex, Vertex3d,
+    AlphaMode, Camera3d, CrowdAgent, CrowdModelId, DetailVertex, DirectionalLight, ModelData,
+    Skeleton, SkinVertex, Vertex3d,
 };
 use crate::{GpuContext, ImageData, RenderError};
 
@@ -106,8 +107,8 @@ use lights::*;
 pub(crate) use materials::pbr_source;
 use materials::*;
 pub use model::MAX_MORPH_TARGETS;
-pub(crate) use model::upload_rgba_format;
 use model::*;
+pub(crate) use model::{MaterialUniform, upload_rgba_format};
 pub use origin::{ORIGIN_REACH, ORIGIN_STEP, render_origin};
 pub(crate) use parallel::BackgroundJob;
 use parallel::*;
@@ -144,6 +145,11 @@ const EARLY_WAIT_PASS: &str = "attente du CPU (Lueur soumis en avance)";
 /// Rendu 3D : PBR étendu (phase 23), une lumière directionnelle avec ombre, pipeline HDR
 /// et post-traitement (phase 19).
 pub struct Renderer3d {
+    /// Ombres des matières découpées (statique, avec squelette), créées avec la première.
+    cut_shadow: Option<[wgpu::RenderPipeline; 2]>,
+    /// Un modèle chargé a des cartes ou des couleurs de sommets.
+    detail_used: bool,
+    map_sampler: wgpu::Sampler,
     base_module: wgpu::ShaderModule,
     /// Pipelines PBR du moteur.
     base: PbrSets,
@@ -669,7 +675,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<InstanceRaw>(), 144);
         assert_eq!(std::mem::size_of::<SkinVertex>(), 32);
         assert_eq!(std::mem::size_of::<SceneUniform>(), 208);
-        assert_eq!(std::mem::size_of::<MaterialUniform>(), 48);
+        assert_eq!(std::mem::size_of::<MaterialUniform>(), 224);
         // Un emplacement de vue (décalage dynamique) par passe.
         assert_eq!(std::mem::size_of::<SceneUniform>(), 208);
         assert!(std::mem::size_of::<SceneUniform>() as u64 <= SLOT_STRIDE);

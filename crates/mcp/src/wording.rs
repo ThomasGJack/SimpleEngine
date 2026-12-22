@@ -48,6 +48,25 @@ pub fn understand(
             args.insert(meant.to_owned(), value);
         }
     }
+    // « action » pour une liste « actions » : une seule valeur est une liste d'un élément.
+    let single: Vec<(String, String)> = args
+        .iter()
+        .filter(|(said, value)| !known.contains_key(*said) && !value.is_array())
+        .map(|(said, _)| (said.clone(), format!("{said}s")))
+        .filter(|(_, meant)| {
+            !args.contains_key(meant)
+                && known
+                    .get(meant)
+                    .and_then(|p| p.get("type"))
+                    .and_then(Value::as_str)
+                    == Some("array")
+        })
+        .collect();
+    for (said, meant) in single {
+        if let Some(value) = args.remove(&said) {
+            args.insert(meant, Value::Array(vec![value]));
+        }
+    }
     let named: Vec<(String, String)> = ["id", "parent"]
         .into_iter()
         .filter(|key| {

@@ -19,5 +19,8 @@ image.workspace = true
 psd.workspace = true
 toml.workspace = true
 
+[dev-dependencies]
+glam.workspace = true
+
 [lints]
 workspace = true
