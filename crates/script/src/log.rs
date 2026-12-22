@@ -141,7 +141,7 @@ pub(crate) fn clean_lua_error(e: &mlua::Error) -> String {
 }
 
 /// « move.luau:3: message » → (`move.luau`, Some(3), `message`).
-fn split_location(message: &str, default_file: &str) -> (String, Option<u32>, String) {
+pub(crate) fn split_location(message: &str, default_file: &str) -> (String, Option<u32>, String) {
     if let Some(idx) = message.find(".luau:") {
         let file_end = idx + ".luau".len();
         let rest = &message[file_end + 1..];
@@ -181,7 +181,7 @@ fn explain(message: &str) -> Option<&'static str> {
     ];
     HINTS
         .iter()
-        .find(|(error, _)| message.contains(error))
+        .find(|(error, _)| message.contains(error) && !message.contains("n'existe pas"))
         .map(|(_, hint)| *hint)
 }
 

@@ -258,7 +258,55 @@ fn readonly_hint(message: String) -> String {
     }
 }
 
+/// Appels « module.fonction( » d'une ligne de script.
+fn module_calls(line: &str) -> Vec<(&str, &str)> {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    line.split('(')
+        .filter_map(|before| {
+            let before = before.trim_end();
+            let start = before.rfind(|c| !word(c) && c != '.').map_or(0, |i| {
+                i + before[i..].chars().next().map_or(1, char::len_utf8)
+            });
+            before[start..].split_once('.')
+        })
+        .filter(|(module, name)| !module.is_empty() && !name.is_empty() && !name.contains('.'))
+        .collect()
+}
+
 impl ScriptHost {
+    /// Nomme la fonction qui manque quand un script appelle « entity.destroy » au lieu de
+    /// « entity.delete », avec celles qui existent : Luau dit seulement « a nil value ».
+    fn missing_function(&self, message: String) -> String {
+        if !message.contains("attempt to call a nil value") {
+            return message;
+        }
+        let (file, line, _) = crate::log::split_location(&message, "");
+        let source = std::fs::read_to_string(self.root.join(&file)).unwrap_or_default();
+        let text = line
+            .and_then(|n| source.lines().nth((n as usize).saturating_sub(1)))
+            .unwrap_or_default();
+        for (module, name) in module_calls(text) {
+            let Ok(table) = self.api.get::<mlua::Table>(module) else {
+                continue;
+            };
+            if !matches!(table.raw_get(name), Ok(mlua::Value::Nil)) {
+                continue;
+            }
+            let mut names: Vec<String> = table
+                .pairs::<String, mlua::Value>()
+                .flatten()
+                .filter(|(_, v)| v.is_function())
+                .map(|(k, _)| k)
+                .collect();
+            names.sort();
+            return format!(
+                "{message} : « {module}.{name} » n'existe pas ; fonctions de {module} : {}",
+                names.join(", ")
+            );
+        }
+        message
+    }
+
     /// Registre de composants des scripts.
     #[must_use]
     pub fn registry(&self) -> &ComponentRegistry {
@@ -1560,7 +1608,7 @@ impl ScriptHost {
         }
         self.failed_starts.extend(failed_starts);
         for (path, message) in errors {
-            let message = readonly_hint(message);
+            let message = self.missing_function(readonly_hint(message));
             self.tick_errors.push((path.clone(), message.clone()));
             let entry = self.scripts.get_mut(&path);
             let repeated = entry

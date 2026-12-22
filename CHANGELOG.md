@@ -7,6 +7,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Mettre un jeu solo en pause.** Un écran `.seui` avec `"pause": true` arrête scripts, minuteries et physique tant qu'il est ouvert. `"hud": true` marque un affichage qui laisse les commandes au jeu.
+- **Changer de niveau depuis un bouton, sans script.** Actions `scene:niveau2` et `scene_restart` dans un écran `.seui`.
 - **Passer au niveau suivant en Luau.** `scene.load("niveau2")` change de scène, `scene.restart()` recommence, `scene.current` et `scene.list` disent où l'on est. On peut emporter des entités : `scene.load("niveau2", { heros })`.
 - **Une image ou un modèle manquant ne cache plus le jeu.** Un dessin rose vif prend sa place, la console le dit une seule fois avec les fichiers au nom proche, et la capture de l'IA nomme l'entité concernée. Avant, toute la vue devenait noire.
 - **Trouver un outil avec ses mots.** `find_tools` comprend « ajouter un ennemi » ou « exporter mon jeu ». Un paramètre mal écrit est signalé au lieu d'être ignoré, `save_scene` enregistre la scène ouverte sans chemin ni confirmation, et un `Sprite` sans image est un rectangle de couleur.
@@ -115,6 +117,12 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- **Menus des petits jeux.** « Reprendre » et `ui.close()` ferment enfin un menu ouvert seul, Échap ne referme plus la pause dans l'image où il l'ouvre, et les flèches, Espace ou le stick d'un menu ne font plus bouger ni sauter le héros derrière. Un simple affichage du score ne cache plus les boutons tactiles et ne bloque plus les clics. Un clic fait par l'IA arrive aux scripts, même en avançant pas à pas.
+- **Reprendre une partie.** Une partie enregistrée retrouve les numéros de ses entités (un script garde sa cible), son niveau, sa gravité et son contexte d'entrées ; « recommencer » relance le bon niveau et le menu ne reste plus devant. Le temps de jeu repart de zéro à chaque lancement.
+- **Changer de scène.** La gravité et le contexte d'entrées d'un niveau ne suivent plus dans le suivant, ni dans l'éditeur après Stop. Une scène ouverte par l'IA pendant le jeu devient celle qu'on recommence.
+- **Jeu exporté avec ses menus.** Les écrans, le mixage, la musique, les réglages d'accessibilité, les matériaux et les scènes citées par un bouton manquaient dans le jeu construit.
+- **Menus et images en ligne.** Un script client ouvre les écrans du projet (`ui.open` répondait « pas d'interface ici ») et reçoit leurs boutons. `client --connect --project jeu.seproj` montre les images du projet au lieu de carrés roses.
+- **Fonction inconnue dans un script.** L'erreur la nomme et donne celles qui existent : « entity.destroy n'existe pas ; fonctions de entity : create, delete… ».
 - **Rejoindre une course ne fige plus l'image.** La route, le décor et les sons se fabriquent en arrière-plan ; un circuit retouché pendant la partie se remplace sans à-coup.
 - **Règles d'un jeu en ligne.** L'IA de l'éditeur peut enfin les lire et les changer : `read_script` donne le texte de n'importe quel script du projet, `write_script` écrit aussi dans les ressources du serveur, et la partie en cours les recharge aussitôt. La console de l'éditeur n'est plus remplie par les mesures du serveur pendant **Jouer à plusieurs**.
 - **Jeu 2D sans caméra.** Le jeu exporté faisait un gros plan du seul héros et tout se passait hors champ. Il montre maintenant 10 m de haut autour du centre, ou tout le décor de départ ; l'éditeur et la capture de l'IA montrent la même vue, et la capture signale la caméra absente.

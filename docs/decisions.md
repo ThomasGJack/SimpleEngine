@@ -1734,3 +1734,16 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Chaleur d'un grand pneu | Surface à l'air et masse de gomme suivent le carré du rayon au-delà de 0,36 m ; les voitures ne changent pas | Avec les valeurs d'un pneu de voiture, 10 tonnes par roue le faisaient éclater en 20 s |
 | Rejoindre une course | Route, décor, sol et sons fabriqués sur un autre fil ; le compteur et les sons attendent la route ; une course retouchée en direct garde l'ancienne route jusque-là | Tout tenait dans une seule image, figée environ une seconde |
 | Image figée | 250 ms de silence comptées au plus par image ; un serveur vraiment muet est vu en 3 s | Le gel vient de la machine du joueur, pas du serveur |
+
+## Petits jeux 2D : menus, pause et parties enregistrées (chasse aux bugs) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Pause | Demandée par l'écran (`"pause": true`), en solo seulement ; les scripts reçoivent encore les boutons, pas `on_tick` ni les minuteries | Un débutant n'a rien à écrire, et un joueur n'arrête jamais une partie en ligne |
+| Affichage de jeu | `"hud": true`, ou écran sans aucun bouton : les commandes restent au jeu | Un score ne doit pas prendre le clavier |
+| Touches d'un menu | Muettes pour le jeu jusqu'à ce qu'elles soient relâchées | « Valider » avec Espace faisait sauter le héros |
+| « Retour » sur un écran seul | Un bouton le ferme toujours ; Échap ne ferme qu'une superposition | Échap ne doit pas laisser un menu principal vide |
+| Changement de scène | Gravité et contexte d'entrées du projet remis ; les réglages du joueur (volume, touches) restent | Chaque niveau démarre comme si on lançait le jeu dessus |
+| Numéros des entités | Gardés à la reprise d'une partie, refaits à l'ouverture d'une scène | Les scripts rangent des numéros dans `Data` |
+| Écrans en ligne | Chargés chez le joueur dès la connexion, aucun ouvert d'office ; la scène ne change que sur le serveur | Un script client doit pouvoir ouvrir un menu dès `on_start` |
+| `--project` avec `--connect` | Donne aussi les images et le filtre du projet ; `--assets` et `--filter` passent avant | Le jeu en cours de création s'affichait avec les images du moteur |
