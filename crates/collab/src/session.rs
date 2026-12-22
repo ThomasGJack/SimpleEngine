@@ -13,7 +13,10 @@ use bevy_ecs::world::World;
 use se_command::{Command, CommandHistory, EntityId, IdAllocator, world_snapshot};
 use se_ecs::ComponentRegistry;
 
-use crate::wire::{Msg, PROTOCOL_VERSION, PeerInfo, PeerKind, Snapshot, read_loop, send};
+use crate::wire::{
+    IO_TIMEOUT, MAX_COMMANDS, MAX_HELLO, MAX_SCENE, Msg, PROTOCOL_VERSION, PeerInfo, PeerKind,
+    Snapshot, read_loop, send,
+};
 use crate::{CollabError, shareable};
 
 /// Port par défaut d'une session (TCP).
@@ -22,6 +25,13 @@ pub const DEFAULT_COLLAB_PORT: u16 = 7979;
 /// Taille de la plage d'IDs de chaque éditeur : l'éditeur n° `p` crée ses entités à
 /// partir de `p × ID_RANGE + 1` (l'hôte, n° 0, garde les IDs de la scène).
 pub const ID_RANGE: u64 = 1 << 40;
+
+/// Connexions acceptées en même temps par l'hôte.
+const MAX_CONNECTIONS: usize = 32;
+/// Numéro d'éditeur le plus grand : ses IDs tiennent dans 63 bits.
+const MAX_PEER: u32 = 1 << 22;
+/// Longueur d'un nom d'éditeur, en caractères.
+const MAX_NAME: usize = 40;
 
 const JOIN_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -120,6 +130,17 @@ fn io_err(what: impl Into<String>) -> impl FnOnce(std::io::Error) -> CollabError
         what,
         message: e.to_string(),
     }
+}
+
+/// Compare sans s'arrêter à la première différence : le temps de réponse ne renseigne pas
+/// sur le jeton.
+fn same_token(given: &str, expected: &str) -> bool {
+    given.len() == expected.len()
+        && given
+            .bytes()
+            .zip(expected.bytes())
+            .fold(0, |diff, (a, b)| diff | (a ^ b))
+            == 0
 }
 
 fn snapshot(world: &mut World, registry: &ComponentRegistry) -> Snapshot {
@@ -226,7 +247,9 @@ impl CollabSession {
         thread::Builder::new()
             .name("collab-read".into())
             .spawn(move || {
-                read_loop(reader, |m| tx_read.send(Incoming::Msg(0, m)).is_ok());
+                read_loop(reader, MAX_SCENE, MAX_SCENE, |m| {
+                    tx_read.send(Incoming::Msg(0, m)).is_ok()
+                });
                 let _ = tx_read.send(Incoming::Closed(0));
             })
             .map_err(io_err("fil de lecture"))?;
@@ -243,6 +266,11 @@ impl CollabSession {
                         peers,
                     }),
                 )) => {
+                    if !(1..=MAX_PEER).contains(&peer) {
+                        return Err(CollabError::Refused(format!(
+                            "numéro d'éditeur {peer} invalide"
+                        )));
+                    }
                     return Ok(Self {
                         role: Role::Guest {
                             stream,
@@ -431,6 +459,9 @@ impl CollabSession {
             return;
         };
         match incoming {
+            Incoming::Connected(_, stream) if conns.len() >= MAX_CONNECTIONS => {
+                let _ = stream.shutdown(Shutdown::Both);
+            }
             Incoming::Connected(conn, stream) => {
                 conns.insert(conn, Conn { stream, peer: None });
             }
@@ -465,12 +496,19 @@ impl CollabSession {
                         },
                         None,
                     ) => {
+                        let name: String = name
+                            .chars()
+                            .filter(|c| !c.is_control())
+                            .take(MAX_NAME)
+                            .collect();
                         let refusal = if protocol != PROTOCOL_VERSION {
                             Some(format!(
                                 "protocole {protocol} ; l'hôte parle le protocole {PROTOCOL_VERSION} (mettre l'éditeur à jour)"
                             ))
-                        } else if given != *token {
+                        } else if !same_token(&given, token) {
                             Some("jeton de session invalide".to_owned())
+                        } else if *next_peer > MAX_PEER {
+                            Some("trop d'éditeurs sont passés, relancer la session".to_owned())
                         } else {
                             None
                         };
@@ -512,6 +550,13 @@ impl CollabSession {
                     }
                     (Msg::Commands { commands }, Some(peer)) => {
                         for command in commands {
+                            // Un éditeur normal n'envoie jamais d'écriture de fichier.
+                            let Some(command) = shareable(command) else {
+                                events.push(CollabEvent::Error(format!(
+                                    "l'éditeur n° {peer} a demandé une écriture de fichier : refusée"
+                                )));
+                                continue;
+                            };
                             let kind = command.kind();
                             match command.clone().apply(world, registry) {
                                 Ok(_) => {
@@ -603,6 +648,12 @@ impl CollabSession {
     ) {
         match incoming {
             Incoming::Msg(_, Ok(Msg::Apply { origin, command })) => {
+                let Some(command) = shareable(command) else {
+                    events.push(CollabEvent::Error(
+                        "l'hôte a demandé une écriture de fichier : refusée".into(),
+                    ));
+                    return;
+                };
                 if origin == self.me {
                     // Notre commande, à sa place dans l'ordre de l'hôte : déjà appliquée ici,
                     // sauf si une commande d'un autre vient de la faire défaire.
@@ -648,7 +699,10 @@ impl CollabSession {
 
 fn broadcast(conns: &mut BTreeMap<u64, Conn>, msg: &Msg) {
     for c in conns.values_mut().filter(|c| c.peer.is_some()) {
-        let _ = send(&mut c.stream, msg);
+        if send(&mut c.stream, msg).is_err() {
+            // Le fil de lecture voit la fermeture et annonce le départ.
+            let _ = c.stream.shutdown(Shutdown::Both);
+        }
     }
 }
 
@@ -659,6 +713,8 @@ fn accept_loop(listener: &TcpListener, tx: &Sender<Incoming>, stop: &AtomicBool)
             Ok((stream, _)) => {
                 let _ = stream.set_nonblocking(false);
                 let _ = stream.set_nodelay(true);
+                let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
+                let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
                 let conn = next;
                 next += 1;
                 let (Ok(reader), Ok(writer)) = (stream.try_clone(), stream.try_clone()) else {
@@ -671,7 +727,9 @@ fn accept_loop(listener: &TcpListener, tx: &Sender<Incoming>, stop: &AtomicBool)
                 let _ = thread::Builder::new()
                     .name(format!("collab-peer-{conn}"))
                     .spawn(move || {
-                        read_loop(reader, |m| tx.send(Incoming::Msg(conn, m)).is_ok());
+                        read_loop(reader, MAX_HELLO, MAX_COMMANDS, |m| {
+                            tx.send(Incoming::Msg(conn, m)).is_ok()
+                        });
                         let _ = tx.send(Incoming::Closed(conn));
                     });
             }
