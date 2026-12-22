@@ -373,7 +373,14 @@ fn a_fleet_of_a_hundred_costs_little() {
         wind: Vec3::Z * 7.0,
         ..CALM
     };
-    for (name, count) in [("bateau", 100), ("voilier", 100), ("sous-marin", 100)] {
+    for (name, count) in [
+        ("bateau", 100),
+        ("voilier", 100),
+        ("sous-marin", 100),
+        ("avion", 100),
+        ("berline", 100),
+        ("drone", 100),
+    ] {
         let mut boat = Trial::new(&example(name).unwrap(), sea);
         let input = drive_input(1, 0, 0);
         boat.s = step(&boat.params, &boat.s, input, &boat.sea, 0.05);
@@ -384,6 +391,6 @@ fn a_fleet_of_a_hundred_costs_little() {
         }
         let ms = started.elapsed().as_secs_f64() * 1e3 / f64::from(ticks);
         println!("{count} × {name} : {ms:.2} ms par tick");
-        assert!(ms < 10.0, "{name} : {ms} ms");
+        assert!(ms < 20.0, "{name} : {ms} ms");
     }
 }

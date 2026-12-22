@@ -285,6 +285,114 @@ pub struct HullForm {
     pub low: Vec3,
     /// Coin haut (m).
     pub high: Vec3,
+    /// Faces par paquets, pour le calcul des forces.
+    pub(super) panels: Vec<Panels>,
+    /// Sommets par paquets, par axe.
+    columns: Vec<[Lane; 3]>,
+}
+
+/// Vagues vues d'une coque : la case de leur grille est une fonction linéaire du point.
+pub(super) struct Swell {
+    /// Case du centre de la pièce.
+    pub start: Vec2,
+    /// Cases par mètre, en travers et vers l'avant.
+    pub across: Vec3,
+    pub ahead: Vec3,
+    pub heights: [[f32; 5]; 3],
+}
+
+impl Swell {
+    /// Hauteur au-dessus de l'eau calme, entre quatre cases.
+    pub fn height(&self, across: f32, ahead: f32) -> f32 {
+        let (g, h) = (across.clamp(0.0, 2.0), ahead.clamp(0.0, 4.0));
+        let (i, j) = ((g as usize).min(1), (h as usize).min(3));
+        let (u, v) = (g - i as f32, h - j as f32);
+        let mix = |a: f32, b: f32, k: f32| a + (b - a) * k;
+        let (near, far) = (&self.heights[i], &self.heights[i + 1]);
+        mix(mix(near[j], near[j + 1], v), mix(far[j], far[j + 1], v), u)
+    }
+}
+
+/// Faces traitées ensemble : le compilateur en tire des instructions vectorielles.
+pub(super) const LANES: usize = 8;
+
+/// Une valeur par face d'un paquet.
+pub(super) type Lane = [f32; LANES];
+
+/// Paquet de faces. Les places vides ont une aire nulle.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(super) struct Panels {
+    /// Numéro des sommets.
+    pub ids: [[u16; LANES]; 3],
+    /// Coins (m), par coin puis par axe.
+    pub corners: [[Lane; 3]; 3],
+    /// Centre (m), par axe.
+    pub centre: [Lane; 3],
+    /// Normale sortante × aire (m²), par axe.
+    pub normal: [Lane; 3],
+    /// Aire (m²).
+    pub area: Lane,
+}
+
+impl Panels {
+    fn pack(points: &[Vec3], faces: &[[u16; 3]]) -> Vec<Self> {
+        faces
+            .chunks(LANES)
+            .map(|chunk| {
+                let mut out = Self::default();
+                for (k, face) in chunk.iter().enumerate() {
+                    let n = normal(points, *face);
+                    let p = face.map(|i| points[usize::from(i)]);
+                    let middle = (p[0] + p[1] + p[2]) / 3.0;
+                    for axis in 0..3 {
+                        out.normal[axis][k] = n[axis];
+                        out.centre[axis][k] = middle[axis];
+                        for (corner, p) in p.iter().enumerate() {
+                            out.corners[corner][axis][k] = p[axis];
+                        }
+                    }
+                    for (ids, i) in out.ids.iter_mut().zip(face) {
+                        ids[k] = *i;
+                    }
+                    out.area[k] = n.length();
+                }
+                out
+            })
+            .collect()
+    }
+}
+
+/// Partie sous l'eau d'une face coupée par la surface ; `d` : profondeur de chaque coin (m).
+pub(super) fn cut(p: [Vec3; 3], d: [f32; 3], mut each: impl FnMut(Patch)) {
+    let whole = 0.5 * (p[1] - p[0]).cross(p[2] - p[0]);
+    let mut patch = |corners: [Vec3; 3], depths: [f32; 3], share: f32| {
+        if share > 0.0 {
+            each(Patch {
+                corners,
+                depths,
+                normal: whole * share,
+            });
+        }
+    };
+    match d.iter().filter(|d| **d > 0.0).count() {
+        0 => {}
+        3 => patch(p, d, 1.0),
+        1 => {
+            let a = d.iter().position(|d| *d > 0.0).unwrap_or(0);
+            let (b, c) = ((a + 1) % 3, (a + 2) % 3);
+            let (s, t) = (d[a] / (d[a] - d[b]), d[a] / (d[a] - d[c]));
+            let cut = [p[a], p[a].lerp(p[b], s), p[a].lerp(p[c], t)];
+            patch(cut, [d[a], 0.0, 0.0], s * t);
+        }
+        _ => {
+            let c = d.iter().position(|d| *d <= 0.0).unwrap_or(0);
+            let (a, b) = ((c + 1) % 3, (c + 2) % 3);
+            let (s, t) = (d[b] / (d[b] - d[c]), d[a] / (d[a] - d[c]));
+            let (pb, pa) = (p[b].lerp(p[c], s), p[a].lerp(p[c], t));
+            patch([p[a], p[b], pb], [d[a], d[b], 0.0], s);
+            patch([p[a], pb, pa], [d[a], 0.0, 0.0], t * (1.0 - s));
+        }
+    }
 }
 
 impl HullForm {
@@ -338,7 +446,22 @@ impl HullForm {
         let area = faces.iter().map(|f| normal(&points, *f).length()).sum();
         let low = points.iter().copied().fold(Vec3::MAX, Vec3::min);
         let high = points.iter().copied().fold(Vec3::MIN, Vec3::max);
+        let panels = Panels::pack(&points, &faces);
+        let columns = points
+            .chunks(LANES)
+            .map(|chunk| {
+                let mut out = [[0.0; LANES]; 3];
+                for (k, p) in chunk.iter().enumerate() {
+                    for axis in 0..3 {
+                        out[axis][k] = p[axis];
+                    }
+                }
+                out
+            })
+            .collect();
         Self {
+            columns,
+            panels,
             points,
             faces,
             volume,
@@ -351,40 +474,36 @@ impl HullForm {
         }
     }
 
-    /// Faces sous l'eau, `depth` donnant la profondeur de chaque sommet (positive dessous).
-    pub(super) fn wetted(&self, depth: &[f32], mut each: impl FnMut(Patch)) {
-        for face in &self.faces {
-            let p = face.map(|i| self.points[usize::from(i)]);
-            let d = face.map(|i| depth[usize::from(i)]);
-            let whole = 0.5 * (p[1] - p[0]).cross(p[2] - p[0]);
-            let mut patch = |corners: [Vec3; 3], depths: [f32; 3], share: f32| {
-                if share > 0.0 {
-                    each(Patch {
-                        corners,
-                        depths,
-                        normal: whole * share,
-                    });
+    /// Profondeur de chaque sommet sous une eau plate à `level` m au-dessus du centre de la
+    /// pièce, plus la hauteur des vagues.
+    pub(super) fn depths(&self, up: Vec3, level: f32, swell: Option<&Swell>) -> Vec<f32> {
+        let mut out = Vec::with_capacity(self.columns.len() * LANES);
+        for [x, y, z] in &self.columns {
+            let along = |v: Vec3, start: f32| -> Lane {
+                let mut lane = [0.0; LANES];
+                for k in 0..LANES {
+                    lane[k] = start + v.x * x[k] + v.y * y[k] + v.z * z[k];
                 }
+                lane
             };
-            match d.iter().filter(|d| **d > 0.0).count() {
-                0 => {}
-                3 => patch(p, d, 1.0),
-                1 => {
-                    let a = d.iter().position(|d| *d > 0.0).unwrap_or(0);
-                    let (b, c) = ((a + 1) % 3, (a + 2) % 3);
-                    let (s, t) = (d[a] / (d[a] - d[b]), d[a] / (d[a] - d[c]));
-                    let cut = [p[a], p[a].lerp(p[b], s), p[a].lerp(p[c], t)];
-                    patch(cut, [d[a], 0.0, 0.0], s * t);
-                }
-                _ => {
-                    let c = d.iter().position(|d| *d <= 0.0).unwrap_or(0);
-                    let (a, b) = ((c + 1) % 3, (c + 2) % 3);
-                    let (s, t) = (d[b] / (d[b] - d[c]), d[a] / (d[a] - d[c]));
-                    let (pb, pa) = (p[b].lerp(p[c], s), p[a].lerp(p[c], t));
-                    patch([p[a], p[b], pb], [d[a], d[b], 0.0], s);
-                    patch([p[a], pb, pa], [d[a], 0.0, 0.0], t * (1.0 - s));
+            let mut depth = along(-up, level);
+            if let Some(s) = swell {
+                let (i, j) = (along(s.across, s.start.x), along(s.ahead, s.start.y));
+                for k in 0..LANES {
+                    depth[k] += s.height(i[k], j[k]);
                 }
             }
+            out.extend(depth);
+        }
+        out.truncate(self.points.len());
+        out
+    }
+
+    /// Faces sous l'eau, `depth` donnant la profondeur de chaque sommet (positive dessous).
+    fn wetted(&self, depth: &[f32], mut each: impl FnMut(Patch)) {
+        for face in &self.faces {
+            let p = face.map(|i| self.points[usize::from(i)]);
+            cut(p, face.map(|i| depth[usize::from(i)]), &mut each);
         }
     }
 

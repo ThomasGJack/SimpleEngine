@@ -1497,6 +1497,7 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Air comprimé | Chasser l'eau en coûte plus en profondeur (Boyle et Mariotte) ; les petites corrections passent par la pompe | Un sous-marin qui plonge et remonte sans cesse finit à court d'air |
 | Rupture de coque | Pression de flambage d'un tube raidi, d'après l'épaisseur, la matière et l'écart des couples | La profondeur limite est connue avant de plonger |
 | Sillage | Ondes stationnaires de Kelvin, calculées une fois dans une table de huit tailles, puis posées derrière chaque bateau et courbées avec sa route | Le bon angle sans simuler la mer ; le serveur et l'image lisent la même hauteur |
+| Coût d'une coque | Faces calculées par paquets de huit, voiles réglées une fois par pas, coques sautées quand on n'essaie que les commandes. 100 bateaux dans la houle : 6,4 ms par tick dans un conteneur, au lieu de 19 ; 100 sous-marins : 9,1 au lieu de 38 | Après 10 000 ticks, la hauteur sur l'eau est la même à 0,03 mm près |
 | Limite du sillage | Huit dessinés par étendue d'eau, les plus proches de la caméra ; eau profonde seulement | Coût borné ; près du bord, l'angle réel s'ouvre davantage |
 | Eau qui coule (161) | Un sillage n'y est pas dessiné | Cette eau fait déjà ses propres vagues autour des corps |
 | Sonar | Équation du sonar, à la demande, sans composant répliqué ; le relief du fond cache, pas les autres coques | Rien ne coûte tant que personne n'écoute |

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use glam::{Quat, Vec2, Vec3};
 
-use super::hull::{HullForm, MAX_CELLS, Wet};
+use super::hull::{HullForm, LANES, Lane, MAX_CELLS, Panels, Swell, Wet, cut};
 use super::sim::{Loads, Motion, SUBSTEP};
 use super::{Element, Flow, Machine, WATER_DENSITY};
 use crate::physics::GRAVITY;
@@ -390,18 +390,8 @@ impl Machine {
         if middle.y - reach > calm + high {
             return;
         }
-        let depth: Vec<f32> = if flow.waves.is_some() {
-            form.points
-                .iter()
-                .map(|p| {
-                    let place = middle + body.rotation * *p;
-                    flow.water_at(place).unwrap_or(calm) - place.y
-                })
-                .collect()
-        } else {
-            let level = calm - middle.y;
-            form.points.iter().map(|p| level - up.dot(*p)).collect()
-        };
+        let swell = flow.waves.map(|w| w.seen(middle, body.rotation));
+        let depth = form.depths(up, calm - middle.y, swell.as_ref());
         // Toute entière sous l'eau : le volume exact, sans différence de grands nombres.
         let sunk = depth.iter().all(|d| *d > 0.0);
         if sunk {
@@ -423,24 +413,22 @@ impl Machine {
         let skin = friction(speed, size.z);
         let plan = (size.x * size.z * 0.8).max(1e-3);
         let heave = near * 0.5 * (WATER_DENSITY * GRAVITY * plan * self.mass).sqrt() / plan;
-        form.wetted(&depth, |f| {
-            if !sunk {
-                out.push(
-                    at + f.press(),
-                    f.normal * (-WATER_DENSITY * GRAVITY * f.depth()),
-                );
-            }
-            let c = at + f.centre();
-            let v = local + body.spin.cross(c);
-            let n = f.normal.abs();
-            let area = Vec3::new(
-                n.x * side,
-                n.y * side,
-                n.z * front + f.normal.length() * skin,
-            );
-            let drag = v * v.abs() * area * (-0.5 * WATER_DENSITY);
-            slow.push(c, drag - up * (v.dot(up) * heave * 0.5 * n.y));
-        });
+        // Un mouvement infime, mis au carré, donnerait des nombres dénormalisés : dix fois plus
+        // lents à calculer, pour une force nulle.
+        let still = |v: Vec3| Vec3::select(v.abs().cmpgt(Vec3::splat(1e-6)), v, Vec3::ZERO);
+        let stream = Stream {
+            at,
+            local: still(local),
+            spin: still(body.spin),
+            up,
+            side,
+            front,
+            skin,
+            heave: 0.5 * heave,
+        };
+        for panels in &form.panels {
+            stream.push(panels, &depth, !sunk, out, slow);
+        }
     }
 
     /// Une résistance freine, elle ne renvoie jamais en arrière.
@@ -475,6 +463,139 @@ impl Machine {
         if let Some(b) = struck.and_then(|(i, _)| state.breach.get_mut(i)) {
             *b = breach_of(breach_area(*b) + area).max(1);
         }
+    }
+}
+
+/// Eau qui passe le long d'une coque, dans le repère du véhicule.
+struct Stream {
+    /// Centre de la coque (m).
+    at: Vec3,
+    /// Vitesse de la coque dans l'eau (m/s).
+    local: Vec3,
+    spin: Vec3,
+    up: Vec3,
+    /// Résistance d'une face de côté, de face, et frottement.
+    side: f32,
+    front: f32,
+    skin: f32,
+    /// Amortissement vertical par les vagues que la coque lève.
+    heave: f32,
+}
+
+impl Stream {
+    /// Pression (`out`, si `press`) et résistance (`slow`) sur un paquet de faces.
+    fn push(&self, f: &Panels, depth: &[f32], press: bool, out: &mut Loads, slow: &mut Loads) {
+        let d = f
+            .ids
+            .map(|ids| ids.map(|i| depth.get(usize::from(i)).copied().unwrap_or(-1.0)));
+        // 1 pour une face toute mouillée ; les faces coupées par la surface passent une à une.
+        let mut whole = [0.0f32; LANES];
+        let mut cuts = 0u8;
+        for k in 0..LANES {
+            let wet = [d[0][k] > 0.0, d[1][k] > 0.0, d[2][k] > 0.0];
+            if wet == [true; 3] {
+                whole[k] = 1.0;
+            } else if wet != [false; 3] && f.area[k] > 0.0 {
+                cuts |= 1 << k;
+            }
+        }
+        if whole != [0.0; LANES] {
+            if press {
+                self.press(f, &d, &whole, out);
+            }
+            self.drag(f, &whole, slow);
+        }
+        while cuts != 0 {
+            let k = cuts.trailing_zeros() as usize;
+            cuts &= cuts - 1;
+            let corner = |c: usize| Vec3::from_array(f.corners[c].map(|axis| axis[k]));
+            let corners = [corner(0), corner(1), corner(2)];
+            cut(corners, [d[0][k], d[1][k], d[2][k]], |p| {
+                if press {
+                    let force = p.normal * (-WATER_DENSITY * GRAVITY * p.depth());
+                    out.push(self.at + p.press(), force);
+                }
+                let c = self.at + p.centre();
+                slow.push(c, self.resist(c, p.normal, p.normal.length()));
+            });
+        }
+    }
+
+    /// Résistance d'une face de centre `c` et de normale × aire `n`.
+    fn resist(&self, c: Vec3, n: Vec3, area: f32) -> Vec3 {
+        let v = self.local + self.spin.cross(c);
+        let a = n.abs();
+        let area = Vec3::new(
+            a.x * self.side,
+            a.y * self.side,
+            a.z * self.front + area * self.skin,
+        );
+        v * v.abs() * area * (-0.5 * WATER_DENSITY) - self.up * (v.dot(self.up) * self.heave * a.y)
+    }
+
+    fn press(&self, f: &Panels, d: &[Lane; 3], whole: &Lane, out: &mut Loads) {
+        const SHARE: f32 = -WATER_DENSITY * GRAVITY / 12.0;
+        let mut sums = [[0.0f32; LANES]; 6];
+        let [n0, n1, n2] = &f.normal;
+        for k in 0..LANES {
+            let sum = d[0][k] + d[1][k] + d[2][k];
+            let w = [d[0][k] + sum, d[1][k] + sum, d[2][k] + sum];
+            // Centre de poussée × 4 fois la somme des profondeurs.
+            let p = |axis: usize| {
+                f.corners[0][axis][k] * w[0]
+                    + f.corners[1][axis][k] * w[1]
+                    + f.corners[2][axis][k] * w[2]
+            };
+            let (x, y, z) = (p(0), p(1), p(2));
+            let n = [n0[k], n1[k], n2[k]].map(|n| n * SHARE * whole[k]);
+            sums[0][k] = 4.0 * sum * n[0];
+            sums[1][k] = 4.0 * sum * n[1];
+            sums[2][k] = 4.0 * sum * n[2];
+            sums[3][k] = y * n[2] - z * n[1];
+            sums[4][k] = z * n[0] - x * n[2];
+            sums[5][k] = x * n[1] - y * n[0];
+        }
+        let [x, y, z, mx, my, mz] = sums.map(|s| s.iter().sum::<f32>());
+        out.push(self.at, Vec3::new(x, y, z));
+        out.moment += Vec3::new(mx, my, mz);
+    }
+
+    fn drag(&self, f: &Panels, whole: &Lane, slow: &mut Loads) {
+        const HALF: f32 = -0.5 * WATER_DENSITY;
+        let (at, spin, up, local) = (self.at, self.spin, self.up, self.local);
+        let mut sums = [[0.0f32; LANES]; 6];
+        for k in 0..LANES {
+            let c = [
+                at.x + f.centre[0][k],
+                at.y + f.centre[1][k],
+                at.z + f.centre[2][k],
+            ];
+            let v = [
+                local.x + spin.y * c[2] - spin.z * c[1],
+                local.y + spin.z * c[0] - spin.x * c[2],
+                local.z + spin.x * c[1] - spin.y * c[0],
+            ];
+            let n = [
+                f.normal[0][k].abs(),
+                f.normal[1][k].abs(),
+                f.normal[2][k].abs(),
+            ];
+            let rise = (v[0] * up.x + v[1] * up.y + v[2] * up.z) * self.heave * n[1];
+            let x = (v[0] * v[0].abs() * n[0] * self.side * HALF - up.x * rise) * whole[k];
+            let y = (v[1] * v[1].abs() * n[1] * self.side * HALF - up.y * rise) * whole[k];
+            let z = (v[2] * v[2].abs() * (n[2] * self.front + f.area[k] * self.skin) * HALF
+                - up.z * rise)
+                * whole[k];
+            sums[0][k] = x;
+            sums[1][k] = y;
+            sums[2][k] = z;
+            sums[3][k] = c[1] * z - c[2] * y;
+            sums[4][k] = c[2] * x - c[0] * z;
+            sums[5][k] = c[0] * y - c[1] * x;
+        }
+        let [x, y, z, mx, my, mz] = sums.map(|s| s.iter().sum::<f32>());
+        slow.force += Vec3::new(x, y, z);
+        slow.moment += Vec3::new(mx, my, mz);
     }
 }
 
@@ -522,23 +643,25 @@ impl Waves {
         self.heights.iter().flatten().copied().fold(0.0, f32::max)
     }
 
+    /// Les mêmes vagues, dans le repère d'une pièce placée en `at` et tournée de `turn`.
+    fn seen(&self, at: Vec3, turn: Quat) -> Swell {
+        let half = self.half.max(Vec2::splat(1e-3));
+        let side = Vec2::new(-self.ahead.y, self.ahead.x) / half.x;
+        let ahead = self.ahead * (2.0 / half.y);
+        let d = Vec2::new(at.x, at.z) - self.centre;
+        let back = turn.inverse();
+        Swell {
+            start: Vec2::new(d.dot(side) + 1.0, d.dot(ahead) + 2.0),
+            across: back * Vec3::new(side.x, 0.0, side.y),
+            ahead: back * Vec3::new(ahead.x, 0.0, ahead.y),
+            heights: self.heights,
+        }
+    }
+
     /// Hauteur au-dessus de l'eau calme.
     fn at(&self, p: Vec2) -> f32 {
-        let d = p - self.centre;
-        let side = Vec2::new(-self.ahead.y, self.ahead.x);
-        let grid = |v: f32, half: f32, n: usize| {
-            let g = ((v / half.max(1e-3) + 1.0) * 0.5 * (n - 1) as f32).clamp(0.0, (n - 1) as f32);
-            let i = (g as usize).min(n - 2);
-            (i, g - i as f32)
-        };
-        let (i, u) = grid(d.dot(side), self.half.x, 3);
-        let (j, v) = grid(d.dot(self.ahead), self.half.y, 5);
-        let mix = |a: f32, b: f32, k: f32| a + (b - a) * k;
-        mix(
-            mix(self.heights[i][j], self.heights[i][j + 1], v),
-            mix(self.heights[i + 1][j], self.heights[i + 1][j + 1], v),
-            u,
-        )
+        let s = self.seen(Vec3::new(p.x, 0.0, p.y), Quat::IDENTITY);
+        s.height(s.start.x, s.start.y)
     }
 }
 

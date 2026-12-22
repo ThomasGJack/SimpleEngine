@@ -134,49 +134,66 @@ pub(super) struct Drive {
     pub lift: f32,
     /// Part des voiles établie (0 à 1).
     pub canvas: f32,
+    /// Angle de chaque voile, réglé une fois par pas ; `None` : cherché à chaque calcul.
+    pub sheets: [Option<f32>; SHEETS],
+    /// Essai des seules commandes : coques et voiles, qui n'en dépendent pas, sont sautées.
+    pub probe: bool,
 }
 
-/// Force d'une voile, bordée au mieux pour avancer. `v` : vitesse du mât dans l'air (repère
-/// du véhicule).
-fn sail_force(s: &Sail, v: Vec3, rho: f32) -> Vec3 {
+/// Voiles dont le réglage est gardé pendant tout un pas.
+const SHEETS: usize = 4;
+
+/// Force d'une voile bordée à `angle` ; `None` si elle faseye.
+fn sail_at(s: &Sail, v: Vec3, rho: f32, angle: f32) -> Option<Vec3> {
     let air = -v;
-    let mut best = Vec3::ZERO;
+    let along = Quat::from_rotation_y(angle) * Vec3::NEG_Z;
+    let flat = along.cross(Vec3::Y);
+    // La toile se creuse sous le vent.
+    let normal = if air.dot(flat) >= 0.0 { flat } else { -flat };
+    // Trop près du vent, la toile faseye : elle ne porte rien, elle traîne.
+    if air.dot(normal).atan2(air.dot(-along)) < 0.05 {
+        return None;
+    }
+    let wing = Wing {
+        area: s.area,
+        aspect: s.aspect,
+        pair: 1.0,
+        along,
+        normal,
+        incidence: 0.0,
+        camber: s.camber,
+        control: 0.0,
+        stall: s.stall,
+    };
+    Some(wing_force(&wing, v, rho, 0.0))
+}
+
+/// Angle d'une voile bordée au mieux pour avancer : de bordé plat à perpendiculaire, d'un bord
+/// ou de l'autre. `v` : vitesse du mât dans l'air (repère du véhicule).
+fn trim_sail(s: &Sail, v: Vec3, rho: f32) -> f32 {
+    let mut best = 0.0;
     let mut score = 0.0;
     for i in 0..=32 {
-        // Écoute : de bordée plat à perpendiculaire, d'un bord ou de l'autre.
         let angle = (i as f32 - 16.0) * std::f32::consts::FRAC_PI_2 / 16.0;
-        let along = Quat::from_rotation_y(angle) * Vec3::NEG_Z;
-        let flat = along.cross(Vec3::Y);
-        // La toile se creuse sous le vent.
-        let normal = if air.dot(flat) >= 0.0 { flat } else { -flat };
-        let wing = Wing {
-            area: s.area,
-            aspect: s.aspect,
-            pair: 1.0,
-            along,
-            normal,
-            incidence: 0.0,
-            camber: s.camber,
-            control: 0.0,
-            stall: s.stall,
-        };
-        // Trop près du vent, la toile faseye : elle ne porte rien, elle traîne.
-        let entry = air.dot(normal).atan2(air.dot(-along));
-        if entry < 0.05 {
+        let Some(force) = sail_at(s, v, rho, angle) else {
             continue;
-        }
-        let force = wing_force(&wing, v, rho, 0.0);
+        };
         let drive = -force.z - 0.05 * force.x.abs();
         if drive > score {
             score = drive;
-            best = force;
+            best = angle;
         }
     }
-    if score > 0.0 {
-        best
-    } else {
-        v * v.length() * (-0.5 * rho * s.area * 0.1)
-    }
+    best
+}
+
+/// Force d'une voile bordée à `sheet`, ou au mieux. Une voile qui ne peut pas faire avancer le
+/// bateau est choquée : elle ne fait que traîner.
+fn sail_force(s: &Sail, v: Vec3, rho: f32, sheet: Option<f32>) -> Vec3 {
+    let angle = sheet.unwrap_or_else(|| trim_sail(s, v, rho));
+    sail_at(s, v, rho, angle)
+        .filter(|force| -force.z > 0.05 * force.x.abs())
+        .unwrap_or_else(|| v * v.length() * (-0.5 * rho * s.area * 0.1))
 }
 
 /// Moment qu'une commande pleine donne à chaque pièce orientable.
@@ -258,6 +275,7 @@ impl Machine {
         let mut slow = Loads::default();
         let mut reaction = 0.0;
         let mut single = 0u32;
+        let mut sail = 0;
         for (at, part, e) in &self.elements {
             let k = self.health(health, *part);
             let place = body.at + body.rotation * *at;
@@ -349,11 +367,14 @@ impl Machine {
                         out.moment.y += d.turn.y * torque * 0.6;
                     }
                 }
+                Element::Hull(_) | Element::Sail(_) if d.probe => {}
                 Element::Hull(h) => self.float(h, *at, body, &flow, &mut out, &mut slow),
                 Element::Ballast { .. } => {}
                 Element::Sail(s) => {
+                    let sheet = d.sheets.get(sail).copied().flatten();
+                    sail += 1;
                     if !water && d.canvas > 0.0 {
-                        let force = sail_force(s, v, rho);
+                        let force = sail_force(s, v, rho, sheet);
                         out.push(*at, force * (d.canvas * (0.3 + 0.7 * k)));
                     }
                 }
@@ -392,11 +413,36 @@ impl Machine {
         out
     }
 
+    /// Meilleur angle de chaque voile.
+    fn sheets(&self, body: &Motion, flow: &Flow) -> [Option<f32>; SHEETS] {
+        let air = body.rotation.inverse() * (body.velocity - flow.wind);
+        let mut out = [None; SHEETS];
+        let sails = self.elements.iter().filter_map(|(at, _, e)| match e {
+            Element::Sail(s) => Some((*at, s)),
+            _ => None,
+        });
+        for (sheet, (at, s)) in out.iter_mut().zip(sails) {
+            let rho = flow.density(body.at + body.rotation * at);
+            *sheet = Some(trim_sail(s, air + body.spin.cross(at), rho));
+        }
+        out
+    }
+
     /// Moment disponible autour de chaque axe pour une commande de 1.
     fn authority(&self, body: &Motion, flow: Flow, d: &Drive, health: &[u8], power: f32) -> Vec3 {
         let probe = |turn: Vec3| {
-            self.fluid(body, flow, &Drive { turn, ..*d }, health, power)
-                .moment
+            self.fluid(
+                body,
+                flow,
+                &Drive {
+                    turn,
+                    probe: true,
+                    ..*d
+                },
+                health,
+                power,
+            )
+            .moment
         };
         Vec3::new(
             probe(Vec3::X).x - probe(Vec3::NEG_X).x,
@@ -722,8 +768,7 @@ pub fn step(
     let mut drive = Drive {
         turn: Vec3::ZERO,
         gas: o.gas,
-        lift: 0.0,
-        canvas: 0.0,
+        ..Drive::default()
     };
     if m.elements
         .iter()
@@ -739,6 +784,7 @@ pub fn step(
         let heel = 1.0 - (body.rotation * Vec3::Y).y.clamp(-1.0, 1.0);
         let ease = (1.0 - (heel - 0.09) * 12.0).clamp(0.05, 1.0);
         drive.canvas = n.throttle * (1.0 + (ease - 1.0) * m.assist);
+        drive.sheets = m.sheets(&body, &flow);
     }
     if hover > 0.0 {
         let resting = s.has(FLAG_GROUNDED) && o.climb <= 0.0;
