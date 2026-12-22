@@ -98,9 +98,14 @@ const STEP: Duration = Duration::from_millis(50);
 
 impl Game {
     fn new() -> Self {
+        Self::with_cells(ServerConfig::default().aoi_cell_size)
+    }
+
+    fn with_cells(aoi_cell_size: f32) -> Self {
         let config = ServerConfig {
             bind: [127, 0, 0, 1].into(),
             port: 0,
+            aoi_cell_size,
             ..ServerConfig::default()
         };
         let server = NetServer::bind(&config, ReplicationRegistry::base()).unwrap();
@@ -287,6 +292,36 @@ fn riders_survive_when_their_old_carrier_disappears() {
         pose(&mut g.mirror, "ancien").is_none() && place(g, -5.0) && seen(g).len() == 24
     });
     assert_eq!(before, seen(&mut game), "les mêmes entités, pas des copies");
+}
+
+/// Un circuit règle de grandes cellules d'intérêt pour voir toute la piste : une borne à 330 m,
+/// posée ou déplacée, est à sa place et non ramenée à 256 m du joueur.
+#[test]
+fn wide_interest_cells_show_far_objects_where_they_are() {
+    let mut game = Game::with_cells(400.0);
+    let post = game
+        .world
+        .spawn((
+            Name::new("borne"),
+            Transform3d::from_xyz(330.0, 0.0, 12.0),
+            Replicated,
+        ))
+        .id();
+    let gap = |g: &mut Game, wanted: Vec3| {
+        pose(&mut g.mirror, "borne").map_or(f32::MAX, |t| t.translation.distance(wanted))
+    };
+    game.until("borne affichée", |g| {
+        pose(&mut g.mirror, "borne").is_some()
+    });
+    let begun = Instant::now();
+    while begun.elapsed() < Duration::from_secs(2) {
+        game.frame(|_| {});
+        let off = gap(&mut game, Vec3::new(330.0, 0.0, 12.0));
+        assert!(off < 0.05, "borne à {off} m de sa place");
+    }
+    let place = Vec3::new(-300.0, 0.0, 20.0);
+    game.world.get_mut::<Transform3d>(post).unwrap().translation = place;
+    game.until("borne déplacée", |g| gap(g, place) < 0.05);
 }
 
 /// Un objet visible de loin sort de la portée des instantanés (250 m) et s'arrête, ou se détache
