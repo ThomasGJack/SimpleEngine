@@ -5,6 +5,13 @@ name: Build Linux, Steam Deck, macOS (distribution)
 
 on:
   workflow_dispatch:
+  # Remplit le cache lu par les PR (une PR ne voit que son cache et celui de main).
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.lock"
+      - "crates/**"
+      - ".github/workflows/release-unix.yml"
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
@@ -38,13 +45,21 @@ jobs:
       - name: Paquets Linux
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-x11-0
-      - uses: actions/cache@v4
+      # Dépendances déjà compilées. main garnit le cache à chaque fusion et la PR du lot suivant
+      # le relit : seuls nos crates sont recompilés. (Swatinem/rust-cache ne connaît pas encore
+      # le dossier build/<paquet>/<empreinte> de Cargo 1.100 : il jetterait des dépendances.)
+      - uses: actions/cache/restore@v4
+        id: cache
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: dist-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          key: dist-v2-${{ matrix.platform }}-${{ hashFiles('Cargo.lock') }}
+          # Seconde ligne : cache d'avant ce découpage, relu à la première exécution.
+          restore-keys: |
+            dist-v2-${{ matrix.platform }}-
+            dist-${{ runner.os }}-
       - name: Build de distribution
         run: cargo run --release -p se_build --bin sebuild -- demo.seproj --platform ${{ matrix.platform }} --steam --out dist/SimpleDemo-${{ matrix.platform }}
       - name: Le jeu se lance (headless)
@@ -54,3 +69,15 @@ jobs:
           name: SimpleDemo-${{ matrix.platform }}
           path: dist/SimpleDemo-${{ matrix.platform }}
           include-hidden-files: false
+      - name: Ne garder que les dépendances dans le cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: scripts/ci-alleger-target.sh target
+      - uses: actions/cache/save@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: dist-v2-${{ matrix.platform }}-${{ hashFiles('Cargo.lock') }}

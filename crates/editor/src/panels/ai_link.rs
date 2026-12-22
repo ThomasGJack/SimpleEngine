@@ -547,11 +547,12 @@ impl EditorUi {
             AiStatus::Ready => "Crée ton jeu en parlant à une IA".to_owned(),
             AiStatus::Connected(names) => format!("Ouvertes : {}", names.join(", ")),
         };
-        if theme::pill(ui, &status.label(), dot)
+        let label = status.label();
+        let pill = theme::pill(ui, &label, dot)
             .interact(egui::Sense::click())
-            .on_hover_text(hint)
-            .clicked()
-        {
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        pill.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+        if pill.on_hover_text(hint).clicked() {
             self.open_ai_assistant();
         }
     }

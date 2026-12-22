@@ -31,6 +31,8 @@ impl Shots {
         let mut state = EditorState::new(self.dir.join("brouillon"), self.dir.join("mcp.toml"))?;
         state.recent_file = self.dir.join("projets.json");
         state.projects_dir.clone_from(&self.dir);
+        // L'accès des IA ouvert, comme au premier lancement.
+        state.start_mcp();
         let mut editor = HeadlessEditor::new(state, self.size)?;
         editor.set_density(self.density);
         editor.set_render_scale(1.0);
@@ -76,6 +78,22 @@ impl Shots {
         editor.frames(20).map_err(error)?;
         self.save(&mut editor, &format!("{template}-palette"))?;
         editor.ui.palette.open = false;
+        editor.ui.open_learn();
+        editor.frames(20).map_err(error)?;
+        self.save(&mut editor, &format!("{template}-apprendre"))?;
+        editor.ui.open_ai_assistant();
+        editor.frames(20).map_err(error)?;
+        self.save(&mut editor, &format!("{template}-brancher-une-ia"))?;
+        let close = editor.widgets().iter().find(|w| w.label == "Close window");
+        let at = close.context("fenêtre sans croix")?.rect.center();
+        editor
+            .click_at(at, egui::PointerButton::Primary, 1)
+            .map_err(error)?;
+        let close = editor.widgets().iter().find(|w| w.label == "Fermer l'aide");
+        let at = close.context("aide sans croix")?.rect.center();
+        editor
+            .click_at(at, egui::PointerButton::Primary, 1)
+            .map_err(error)?;
         editor.state.play();
         editor.state.save_scene();
         editor.frames(24).map_err(error)?;

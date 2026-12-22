@@ -795,7 +795,7 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["remove_component"]),
     },
     EditorAction {
-        label: "(menu) + Ajouter un composant",
+        label: "+ Ajouter un composant",
         place: "Inspecteur",
         mcp: tools(&["set_component"]),
     },

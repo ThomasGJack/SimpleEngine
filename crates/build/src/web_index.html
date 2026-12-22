@@ -17,12 +17,18 @@
     #messages { position: fixed; left: 12px; top: 10px; max-width: min(90vw, 560px); padding: 8px 14px;
                 border-radius: 10px; background: rgba(24, 25, 28, 0.85); font-size: 15px;
                 white-space: pre-line; pointer-events: none; }
+    #chat { position: fixed; left: 12px; bottom: 52px; width: min(80vw, 420px); padding: 8px 12px; border: 0;
+            border-radius: 10px; background: rgba(35, 36, 40, 0.92); color: inherit; font: 15px system-ui, sans-serif; }
+    /* Sans clavier, la ligne reste à portée de doigt ; sinon Entrée l'ouvre. */
+    #chat:not(:focus) { opacity: 0; pointer-events: none; }
+    @media (pointer: coarse) { #chat:not(:focus) { opacity: 0.75; pointer-events: auto; width: 90px; } }
     #hud b { color: #f08a2c; }
   </style>
 </head>
 <body>
   <canvas id="toile" tabindex="0"></canvas>
   <div id="messages" role="log" aria-live="polite"></div>
+  <input id="chat" type="text" maxlength="200" autocomplete="off" placeholder="Message" aria-label="Message aux autres joueurs">
   <div id="hud" role="status"><b>{{TITLE}}</b> · chargement…</div>
   <!-- Pas de script en ligne : la page marche avec une CSP « script-src 'self' 'wasm-unsafe-eval' ». -->
   <script type="module" src="./main.js"></script>

@@ -249,20 +249,36 @@ fn dock_of(center: Vec<Tab>, right: Vec<Tab>, bottom: Vec<Tab>) -> DockState<Tab
     dock
 }
 
-/// Sur un écran étroit, donne aux colonnes de gauche et de droite la place de leur contenu.
-pub(super) fn fit_sides(dock: &mut DockState<Tab>, width: f32) {
+/// Garde la largeur des colonnes Objets et Inspecteur quand la place du dock change (fenêtre
+/// redimensionnée, aide ouverte), au lieu de les rétrécir jusqu'à couper leur contenu. Une
+/// disposition refaite à la main n'est pas touchée.
+fn keep_sides(dock: &mut DockState<Tab>, before: f32, width: f32) {
     const LEFT: f32 = 236.0;
     const RIGHT: f32 = 286.0;
-    let mut sides = dock.main_surface_mut().iter_mut().filter_map(|n| match n {
-        egui_dock::Node::Horizontal(split) => Some(&mut split.fraction),
-        _ => None,
-    });
-    let (Some(left), Some(right)) = (sides.next(), sides.next()) else {
-        return;
+    let tree = dock.main_surface_mut();
+    let root = NodeIndex::root();
+    let middle = root.right();
+    let holds = |node: NodeIndex, tab: Tab| {
+        tree.len() > node.0 && tree[node].tabs().is_some_and(|tabs| tabs.contains(&tab))
     };
-    *left = left.max(LEFT / width).min(0.3);
-    let rest = width * (1.0 - *left);
-    *right = right.min(1.0 - RIGHT / rest).max(0.5);
+    if width < 1.0 || !holds(root.left(), Tab::Hierarchy) || !holds(middle.right(), Tab::Inspector)
+    {
+        return;
+    }
+    let mut fraction = |node: NodeIndex, change: &dyn Fn(f32) -> f32| match &mut tree[node] {
+        egui_dock::Node::Horizontal(split) => {
+            split.fraction = change(split.fraction);
+            split.fraction
+        }
+        _ => 0.0,
+    };
+    let left = fraction(root, &|f| f);
+    let new = fraction(root, &|f| ((f * before).max(LEFT) / width).min(0.3));
+    let old = before * (1.0 - left);
+    let rest = width * (1.0 - new);
+    fraction(middle, &|f| {
+        (1.0 - (old * (1.0 - f)).max(RIGHT) / rest).max(0.5)
+    });
 }
 
 /// Style des onglets aux couleurs Forge Doux.
@@ -336,8 +352,8 @@ pub struct EditorUi {
     /// Préférences d'affichage.
     pub prefs: Prefs,
     prefs_loaded: bool,
-    /// Disposition neuve : les colonnes de côté sont à régler sur la largeur de l\'écran.
-    fit_dock: bool,
+    /// Largeur du dock à la dernière image ; 0 : disposition neuve.
+    dock_width: f32,
     toasts: Vec<Toast>,
     /// Messages de la console déjà vus ([`EditorState::said`]).
     seen_said: u64,
@@ -505,7 +521,7 @@ impl Default for EditorUi {
             show_display: false,
             prefs: Prefs::default(),
             prefs_loaded: false,
-            fit_dock: true,
+            dock_width: 0.0,
             toasts: Vec::new(),
             seen_said: 0,
             thumbs: Thumbs::default(),
@@ -653,6 +669,12 @@ impl EditorUi {
             .show(ui, |ui| {
                 let style = dock_style(ui.style());
                 let mut dock = std::mem::replace(&mut self.dock, DockState::new(vec![]));
+                let width = ui.available_width();
+                if (width - self.dock_width).abs() > 0.5 {
+                    let new = self.dock_width < 1.0;
+                    keep_sides(&mut dock, if new { width } else { self.dock_width }, width);
+                    self.dock_width = width;
+                }
                 let mut viewer = Viewer {
                     ui_state: self,
                     state,
@@ -841,7 +863,7 @@ impl EditorUi {
             PaletteAction::ResetLayout => {
                 self.os_windows.clear();
                 self.dock = layout(self.prefs.simple);
-                self.fit_dock = true;
+                self.dock_width = 0.0;
             }
             PaletteAction::Focus(tab) => self.focus_tab(tab),
             PaletteAction::Detach(tab) => self.detach(tab),

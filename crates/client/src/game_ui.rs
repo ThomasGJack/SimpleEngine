@@ -58,7 +58,33 @@ pub fn ui_size(screen: (u32, u32)) -> Vec2 {
     )
 }
 
-/// Valeur JSON d'un chemin `Entité.Composant.champ[.sous-champ…]` (entité trouvée par son `Name`).
+/// Joueur de cet écran dans une partie en ligne : `@joueur` dans une liaison.
+#[derive(bevy_ecs::resource::Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalPlayer(pub bevy_ecs::entity::Entity);
+
+/// Joueur désigné par `@joueur` : celui de la connexion, sinon le premier de la scène.
+fn local_player(world: &mut World) -> Option<bevy_ecs::entity::Entity> {
+    use bevy_ecs::query::{With, Without};
+    if let Some(player) = world.get_resource::<LocalPlayer>() {
+        return Some(player.0);
+    }
+    let player = world
+        .query_filtered::<bevy_ecs::entity::Entity, With<se_script::Player>>()
+        .iter(world)
+        .next();
+    player.or_else(|| {
+        world
+            .query_filtered::<bevy_ecs::entity::Entity, (
+                With<se_physics::CharacterController>,
+                Without<se_nav::NavAgent>,
+            )>()
+            .iter(world)
+            .next()
+    })
+}
+
+/// Valeur JSON d'un chemin `Entité.Composant.champ[.sous-champ…]` (entité trouvée par son `Name`,
+/// ou `@joueur` : le joueur devant cet écran).
 #[must_use]
 pub fn resolve_path(
     world: &mut World,
@@ -67,20 +93,17 @@ pub fn resolve_path(
 ) -> Option<serde_json::Value> {
     let mut parts = path.split('.');
     let (entity_name, component) = (parts.next()?, parts.next()?);
-    let mut query = world.query::<(bevy_ecs::entity::Entity, &Name)>();
-    let entity = query
-        .iter(world)
-        .find(|(_, n)| n.0 == entity_name)
-        .map(|(e, _)| e)?;
-    let mut value = registry.get(world, entity, component).ok()??;
-    for field in parts {
-        // Un nombre désigne la case d'une liste (`Course.RaceHud.standings.0`).
-        value = match field.parse::<usize>() {
-            Ok(index) if value.is_array() => value.get(index)?.clone(),
-            _ => value.get(field)?.clone(),
-        };
-    }
-    Some(value)
+    let entity = if entity_name == se_ui::orders::PLAYER {
+        local_player(world)?
+    } else {
+        let mut query = world.query::<(bevy_ecs::entity::Entity, &Name)>();
+        query
+            .iter(world)
+            .find(|(_, n)| n.0 == entity_name)
+            .map(|(e, _)| e)?
+    };
+    let value = registry.get(world, entity, component).ok()??;
+    se_ui::field_at(&value, parts).cloned()
 }
 
 /// Charge les écrans `<assets>/ui/*.seui` dans le monde (ressource [`UiFlow`]), sans fenêtre

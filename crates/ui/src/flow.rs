@@ -120,6 +120,13 @@ impl Layer {
                 };
                 let _ = self.ui.set_value(*id, value);
             }
+            // Pas encore de valeur : « Score : » plutôt que « Score : {} ».
+            if let Some(template) = self.bindings.templates.get(id)
+                && self.ui.value(*id) == UiValue::Text(template.clone())
+            {
+                let empty = UiValue::Text(template.replace("{}", ""));
+                let _ = self.ui.set_value(*id, empty);
+            }
             if let Some(m) = max.as_deref().and_then(resolve).and_then(|v| v.as_f64()) {
                 self.ui.set_bar_max(*id, m);
             }
@@ -349,6 +356,46 @@ impl UiFlow {
         }
         self.theme = theme;
         self.rebuild_open()
+    }
+
+    /// Police des écrans.
+    #[must_use]
+    pub fn font(&self) -> &Font {
+        &self.font
+    }
+
+    /// Change la police des écrans (écritures ajoutées après coup) ; ceux qui sont ouverts sont
+    /// reconstruits.
+    ///
+    /// # Errors
+    /// Écran impossible à reconstruire.
+    pub fn set_font(&mut self, font: Font) -> Result<(), UiError> {
+        self.font = font;
+        self.rebuild_open()
+    }
+
+    /// Affichage de jeu (score, vie) à montrer d'office : l'écran `hud`, sinon le seul écran
+    /// marqué `"hud": true`.
+    #[must_use]
+    pub fn main_hud(&self) -> Option<&str> {
+        self.only("hud", |doc| doc.hud)
+    }
+
+    /// Menu à ouvrir avec Échap : l'écran `pause`, sinon le seul écran marqué `"pause": true`.
+    #[must_use]
+    pub fn main_menu(&self) -> Option<&str> {
+        self.only("pause", |doc| doc.pause)
+    }
+
+    fn only(&self, name: &str, wanted: impl Fn(&ScreenDoc) -> bool) -> Option<&str> {
+        if let Some((name, _)) = self.docs.get_key_value(name) {
+            return Some(name);
+        }
+        let mut found = self.docs.iter().filter(|(_, (doc, _))| wanted(doc));
+        match (found.next(), found.next()) {
+            (Some((name, _)), None) => Some(name),
+            _ => None,
+        }
     }
 
     /// Réglages d'accessibilité du joueur, appliqués à tous les écrans : taille des textes,

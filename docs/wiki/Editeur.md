@@ -126,7 +126,7 @@ Le jeu en solo ne change pas, et Ctrl+Z annule tout. Les scripts de la scène ne
 
 | Bouton | Résultat |
 |---|---|
-| **Build** (Ctrl+B) | Le jeu pour ordinateur, sans l'éditeur, dans `dist/` |
+| **Exporter → Jeu pour ordinateur** (Ctrl+B) | Le jeu pour ordinateur, sans l'éditeur, dans `dist/` |
 | **Exporter → Jeu pour navigateur** | La version navigateur, dans `dist/web` |
 | **Exporter → Jeu pour Android** | Un fichier `.apk` pour téléphone et tablette, dans `dist/android` |
 | **Déployer** | Met en ligne le serveur d'un jeu multijoueur |

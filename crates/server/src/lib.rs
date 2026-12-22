@@ -27,6 +27,7 @@ pub mod shown;
 pub mod shutdown;
 pub mod smoothing;
 pub mod social;
+pub mod walking;
 pub mod world_sounds;
 
 use std::path::{Path, PathBuf};
@@ -114,6 +115,8 @@ pub struct GameServer {
     pub xr: se_xr::XrServer,
     /// Dernier refus VR écrit dans la console.
     xr_logged: Option<Instant>,
+    /// Allure des joueurs donnée à leurs animations.
+    graph_feed: walking::GraphFeed,
     /// Phase 141 : gestes des joueurs (portes, objets) validés et confirmés.
     pub actions: se_action::ActionServer,
     /// Phase 141 : essai `action_probe` en cours.
@@ -260,6 +263,8 @@ impl GameServer {
         if let Some(dir) = resources {
             let manager = resources::start_resources(&mut engine, dir)?;
             engine.world.insert_non_send(manager);
+        } else {
+            resources::start_scene_scripts(&mut engine, &asset_root_of(config))?;
         }
         let resources = resources.is_some();
         // Animation avancée (phase 31) : interactions à deux décidées ici, graphes, émotes.
@@ -299,6 +304,7 @@ impl GameServer {
         if !engine.registry.contains("Data") {
             se_script::register_script_component(&mut engine.registry)?;
         }
+        se_script::share_registry(&mut engine.world, &engine.registry);
         let mut restored = false;
         if let Some(dir) = restore {
             let count = load_world_snapshot(&mut engine.world, &engine.registry, dir)?;
@@ -456,6 +462,7 @@ impl GameServer {
             mods: None,
             xr: se_xr::XrServer::default(),
             xr_logged: None,
+            graph_feed: walking::GraphFeed::default(),
             actions: se_action::ActionServer::default(),
             probe: None,
             net_probe: None,
@@ -526,7 +533,8 @@ impl GameServer {
                 p.ground_below(to + glam::Vec3::Y * 0.5, 4000.0, &filter)
             })
             .map(|hit| hit.point.y);
-        let height = below.unwrap_or_else(|| se_vehicle::world_ground(world).0.height(to.x, to.z));
+        let height =
+            below.unwrap_or_else(|| se_vehicle::world_ground(world).ground.height(to.x, to.z));
         if let Some(mut transform) = self
             .engine
             .world
@@ -555,6 +563,7 @@ impl GameServer {
             let _s = profiler.scope("entrées");
             se_action::ActionServer::hold_dead_players(&mut self.engine.world);
             self.net.apply_inputs(&mut self.engine.world, step);
+            self.graph_feed.run(&mut self.engine.world, step);
             se_action::ActionServer::free_dead_hands(&mut self.engine.world, &mut self.xr);
             self.xr.tick(&mut self.net, &mut self.engine.world);
             for event in self.xr.drain_events() {

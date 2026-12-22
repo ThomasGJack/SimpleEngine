@@ -3,6 +3,7 @@
   "description": "Ouvrir un exemple du moteur dans une copie.",
   "steps": [
     {"expect": {"widget": "Ouvrir un exemple"}},
+    {"click": "Tous les exemples"},
     {"click": "Pong"},
     {"expect": {"widget": "Objets", "console": "Pong", "unsaved": false}},
     {"expect": {"file": "*.seproj"}}

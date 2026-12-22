@@ -99,7 +99,7 @@ fn nothing_is_cut_at_the_starting_size() {
             "accueil",
             &["Faire mon premier jeu", "Ouvrir un projet…"][..],
         ),
-        ("barre", &["Jouer", "Exporter", "Brancher une IA"][..]),
+        ("barre", &["Jouer", "Exporter", "IA : accès coupé"][..]),
     ] {
         let steps = if name == "accueil" {
             r#"{"wait": 3}"#

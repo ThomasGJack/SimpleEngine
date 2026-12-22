@@ -7,7 +7,7 @@
     {"click": {"label": "?", "in": "Inspecteur"}},
     {"expect": {"widget": "Lire la suite sur le wiki"}},
     {"click": "Toute l'aide"},
-    {"expect": {"widget": "PARCOURS GUIDÉS"}},
+    {"expect": {"widget": "Parcours guidés"}},
     {"fill": {"field": {"field": "Fermer l'aide"}, "text": "éclairer"}},
     {"expect": {"widget": "Lire la suite sur le wiki"}},
     {"click": "Fermer l'aide"},

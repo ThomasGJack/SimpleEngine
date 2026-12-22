@@ -53,6 +53,30 @@ max_slope = 50      # pente la plus raide (degrés)
 jump_height = 1.0   # hauteur d'un saut (m)
 ```
 
+Pour que les joueurs courent en tenant **Maj** (bouton « Courir » au tactile), ajoute une vitesse de course. L'élan et l'endurance sont facultatifs :
+
+```toml
+sprint_speed = 2.5      # vitesse de course, en multiple de la marche (1 = on ne court pas)
+acceleration = 8.0      # élan (m/s²) ; 0 = vitesse atteinte tout de suite
+braking = 12.0          # freinage (m/s²) ; 0 = arrêt immédiat
+stamina = 6.0           # secondes de course avant l'essoufflement ; 0 = sans limite
+stamina_recovery = 8.0  # secondes pour récupérer
+```
+
+L'outil MCP `walk_settings` change ces valeurs en pleine partie, pour tous les joueurs à la fois.
+
+### Des animations qui suivent le joueur
+
+Donne un graphe d'animation aux joueurs (`AnimGraph`) : le serveur remplit les paramètres suivants dès que le graphe les déclare, sans script.
+
+| Paramètre | Valeur |
+|---|---|
+| `walk.speed` | vitesse au sol (m/s) |
+| `walk.rise` | vitesse verticale en l'air (m/s, négative en chute) |
+| `walk.grounded`, `walk.crouched`, `walk.winded` | au sol, accroupi, essoufflé (0 ou 1) |
+| `drive.seat` | 0 à pied, 1 au volant, 2 et plus passager |
+| `drive.steer` | volant, de -1 (gauche) à 1 (droite) |
+
 En 2D, `view = "side"` donne un jeu de plateforme et `view = "top_down"` une vue de dessus.
 
 ## Choisir ce que chacun reçoit
@@ -158,5 +182,23 @@ connect = "mon-jeu.fr:5000"
 ```
 
 On peut aussi jouer depuis un navigateur : les réglages et les limites sont dans [Plateformes](Plateformes#navigateur).
+
+## Commander les écrans d'un joueur
+
+Un script du serveur ouvre et remplit les écrans `.seui` d'un joueur, sur PC comme dans le navigateur. Les boutons qu'il presse reviennent au serveur :
+
+```lua
+function on_start()
+    net.on("ui.action", "bouton")
+end
+function bouton(data: any, player: number?)
+    if player and data.action == "acheter" then
+        ui.set("hud.pieces", 12, player)
+        ui.open("boutique", false, player)
+    end
+end
+```
+
+Dans un écran, `@joueur.Name` affiche le nom du joueur qui regarde.
 
 **Suite :** [Tutoriel : arène multijoueur](Tutoriel-arene-multijoueur) · [Déployer un serveur](Deployer-un-serveur) · [Administrer un serveur](Administrer-un-serveur)
