@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "soleil",
+        "DirectionalLight": {
+          "direction": [
+            -0.35,
+            -1.0,
+            -0.45
+          ],
+          "intensity": 3.0
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/sol.glb"
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                60.0,
+                0.01,
+                60.0
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "village",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            0.02,
+            -36.0
+          ]
+        },
+        "Model3d": {
+          "model": "models/village.glb"
+        }
+      }
+    }
+  ]
+}

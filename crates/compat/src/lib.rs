@@ -17,7 +17,7 @@ mod version;
 
 pub use replaced::{Kind, Replaced, Replacements};
 pub use rewrite::{ManualFix, Rewrite, rewrite_luau};
-pub use surface::{McpSurface, PUBLISHED_APIS, PublicApi, breaks, published_apis};
+pub use surface::{FormatSurface, McpSurface, PublicApi, breaks, published_apis};
 pub use version::{ENGINE_VERSION, Relation, Version, engine_version, relation};
 
 /// Erreurs de lecture des données de compatibilité.

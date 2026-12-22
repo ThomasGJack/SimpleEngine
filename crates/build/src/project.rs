@@ -217,11 +217,7 @@ impl ProjectFile {
                 self.version
             ));
         }
-        if let Some(Err(reason)) = self
-            .engine
-            .as_deref()
-            .map(str::parse::<se_compat::Version>)
-        {
+        if let Some(Err(reason)) = self.engine.as_deref().map(str::parse::<se_compat::Version>) {
             return fail(format!("engine : {reason}"));
         }
         if self.name.trim().is_empty() {

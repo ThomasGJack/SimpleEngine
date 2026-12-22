@@ -720,6 +720,21 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Instantané `--restore` | Les entités de la ville sont recréées à chaque démarrage, seul le composant `LivingCity` compte | Une ville corrigée ou agrandie s'applique au redémarrage |
 | Refus de version | « Installe la dernière version. » au lieu de « Mets à jour via Steam. » | Les jeux du moteur ne sont pas tous sur Steam |
 
+## Compatibilité dans le temps (phase 157)
+
+Règle publique : [`compatibilite.md`](compatibilite.md).
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Période d'annonce | Deux versions mineures avant la 1.0, puis jusqu'à la majeure suivante | Assez long pour corriger, assez court pour ne pas figer un moteur jeune |
+| Formats de fichiers | Lisibles pour toujours | Un vieux projet vaut plus que quelques lignes de conversion |
+| Table des remplacements | Un fichier TOML ; le code de l'ancienne fonction disparaît tout de suite | Une seule implémentation à maintenir, et la même table sert à avertir, à traduire et à réécrire |
+| Contrôle en CI | Un test qui relève l'API sur un vrai serveur et un vrai éditeur | Rien à déclarer : une fonction ajoutée est suivie dès sa publication |
+| Témoins | Depuis la 0.1.0, alors que la roadmap demande la 0.2 | Seule la 0.1.0 est publiée : sans elle, le contrôle ne vérifierait rien aujourd'hui |
+| Ouvrir un ancien projet | Jamais de mise à jour automatique des scripts | Un aperçu d'abord ; l'ancienne écriture marche en attendant |
+| Version d'ouverture (double-clic) | Celle du projet si elle est installée, sinon une plus récente | Pas de surprise au milieu d'un projet |
+| Crate `se_compat` | Nouveau, sans dépendance nouvelle | Lu par l'ECS, les scripts, le MCP et le build |
+
 ## Assets sans lien cassé (phase 133)
 
 | Sujet | Décision | Pourquoi |

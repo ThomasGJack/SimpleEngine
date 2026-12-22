@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, SetupError};
+use crate::version::Version;
 
 /// Version actuelle du format `install.json`.
 pub const STATE_VERSION: u32 = 1;

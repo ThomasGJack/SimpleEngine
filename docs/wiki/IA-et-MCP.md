@@ -17,6 +17,8 @@ Le **MCP** (Model Context Protocol) est un protocole ouvert qui permet à un ass
 | Scène | `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `new_scene` |
 | Exécution | `run`, `pause`, `step`, `screenshot`, `get_logs` |
 | Scripts | `write_script`, `check_script`, `reload_script` |
+| Assets | `asset_info`, `asset_sync`, `asset_move`, `asset_import_settings`, `asset_reimport` |
+| Compatibilité | `project_compat`, `upgrade_project`, `rollback_project` |
 | Ressources | `list_resources`, `restart_resource`, `push_assets` |
 | Serveur | `list_players`, `server_metrics`, `spawn_bots`, `kick_bots` |
 | Pixel art | `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_generate` |

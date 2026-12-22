@@ -146,7 +146,10 @@ impl Replacements {
                 )));
             }
             if entry.old == entry.new {
-                return Err(fail(format!("« {} » est remplacée par elle-même", entry.old)));
+                return Err(fail(format!(
+                    "« {} » est remplacée par elle-même",
+                    entry.old
+                )));
             }
             if table.entries[..i]
                 .iter()
@@ -212,7 +215,9 @@ mod tests {
     #[test]
     fn a_short_period_is_refused() {
         let short = ENTRY.replace("0.5.0", "0.4.0");
-        let err = Replacements::from_toml(&short, "t").unwrap_err().to_string();
+        let err = Replacements::from_toml(&short, "t")
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("au moins jusqu'à la 0.5.0"), "{err}");
         let twice = format!("{ENTRY}{ENTRY}");
         assert!(Replacements::from_toml(&twice, "t").is_err());

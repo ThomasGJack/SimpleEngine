@@ -837,6 +837,7 @@ Se branche via `WindowRenderer::render_custom` / `OffscreenRenderer::render_cust
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
+| `panels::compat` | `crates/editor/src/panels/compat.rs` | `CompatWindow` ; `EditorState::project_file`, `upgrade_plan`, `announce_compat` | Phase 157 : fenêtre « Mettre à jour le projet » (aperçu, mise à jour, retour arrière) |
 | `asset_watch` | `crates/editor/src/asset_watch.rs` | `AssetWatch` (`start`, `poll`), `sync_assets` | Phase 133 : suit les fichiers déplacés, ajoutés ou modifiés hors de l'éditeur |
 | `main` | `crates/editor/src/main.rs` | `main()` | `cargo run -p editor [-- --project D] [--modkit KIT] [--scene F] [--seconds N]` (phase 86 : `--modkit` ouvre un jeu compilé à travers son kit de mod) ; config MCP dans `<projet>/.simpleengine/mcp.toml` ; clavier → jeu pendant la lecture quand la souris est sur le viewport |
 | `state` | `crates/editor/src/state.rs` | `EditorState` (champ `profiler` et `export_profile` (phase 63) ; `new`, `mode`, `execute`, `undo`, `redo`, `create_entity`, `delete_selected`, `open_scene`, `save_scene`, `play`, `pause`, `step`, `stop`, `update`, `start_mcp`, `stop_mcp`, `save_mcp_config`, `mcp_url`, `run_tool` / `run_tool_quiet` : un panneau appelle un outil MCP comme l'IA, client « editeur »), `PlayMode` | État de l'éditeur sans UI : moteur, historique, MCP, console ; Stop restaure la scène (IDs compris) |
@@ -931,6 +932,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `.semeta` | `se_core::AssetMeta::from_toml` | `AssetMeta::to_toml` (écrite par `se_assetpipe::ids`) | `crates/core/src/asset_ids.rs` |
 | `.seprefab` | `se_core::load_prefab` / `resolve_prefab_file` | `PrefabFile::to_json` (outils MCP `prefab_create`, `prefab_variant`) | `crates/core/src/prefab.rs` |
 | `.ktx2` (BC7 + zstd) | `se_render::ImageData::from_file` / `ktx2::read_ktx2` | `se_render::ktx2::write_ktx2` | `crates/render/src/ktx2.rs` |
+| `upgrade` | `crates/build/src/upgrade.rs` | `plan`, `plan_with`, `UpgradePlan` (`ops`, `summary`), `FileChange`, `ManualChange`, `apply`, `rollback`, `backups`, `Backup`, `stamp`, `set_engine`, `find_project`, `BACKUP_DIR` | Phase 157 : mise à jour d'un projet avec aperçu, sauvegarde et retour arrière |
 | `.seproj` (phase 84 : `vr = true`) | `ProjectFile::to_toml` | `crates/build/src/project.rs` |
 | `.sepak` | `se_build::mount_pak` | `se_build::write_pak` | `crates/build/src/pak.rs` |
 | `input.toml` | `se_input::InputMap::load` | `InputMap::to_toml_string` | `crates/input/src/map.rs` |
@@ -1001,6 +1003,16 @@ Tests : `crates/build/tests/pak_dist.rs` (aller-retour build → montage, déter
 Tests : `crates/web/tests/session.rs` (session + joueur PC sur un vrai serveur, UDP) ; `crates/web/tests/browser.mjs` (validation : Chromium + Playwright, WebSocket/WebGL2 puis WebTransport/WebGPU, à côté d'un joueur PC `client --connect` ; scénarios 2D, 3D et mode sécurisé avec jetons de `admin_connect_token`) ; `crates/net/tests/web_token.rs` (jetons web, feature `web`). CI : job « Client navigateur (wasm32) » (clippy sur la cible wasm32). WebGPU dans Chromium sans écran : lancer le test avec un écran (`DISPLAY`, Xvfb), sinon le GPU est perdu à la première image.
 Phase 60 : `ProjectFile.pipeline` = `PipelineSettings` (`[pipeline]` : `keep`, `strip_unused`, `atlas`, `textures` = `auto|bc7|png`, `minify_json`) ; `BuildOptions.optimize` (`sebuild --no-optimize` pour l'ancien comportement) ; `write_pak_with` + `PakCompression` (`Deflate`, `Zstd`) ; `BuildReport.pipeline`. Exemple chiffré : `cargo run -p se_build --example pipeline_report -- dossier` (`report.json`, `atlas.png`, BC7 avant/après).
 
+### se_compat (`crates/compat`) — compatibilité dans le temps (phase 157)
+Règle publique : `docs/compatibilite.md`. Tests : `crates/server/tests/public_api.rs` (retraits sans remplacement, `SE_FREEZE_API=1` pour figer), `crates/server/tests/temoins.rs` (projets de chaque version publiée, `tests/temoins/`). Avant une publication : `scripts/figer-version.sh`.
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `version` | `crates/compat/src/version.rs` | `ENGINE_VERSION`, `engine_version`, `Version` (`earliest_removal`), `Relation`, `relation` | Version du moteur et d'un projet |
+| `replaced` | `crates/compat/src/replaced.rs` | `Replacements` (`shipped`, `find`, `of`, `explain`), `Replaced` (`served_by`, `message`, `writing`), `Kind` | Table `data/remplacements.toml` des écritures remplacées ; lue par `se_ecs` (composants), `se_script` (`compat_api`), `se_mcp` (`replaced`) |
+| `surface` | `crates/compat/src/surface.rs` | `PublicApi`, `McpSurface`, `FormatSurface`, `published_apis`, `breaks` | API publique figée (`api/<version>.json`) et ruptures |
+| `rewrite` | `crates/compat/src/rewrite.rs` | `rewrite_luau`, `Rewrite`, `ManualFix` | Réécrit les appels dépassés d'un script |
+
 ### assetpipe (`se_assetpipe`, phase 60)
 
 | Module | Fichier | Éléments publics | Rôle |
@@ -1016,6 +1028,7 @@ Phase 60 : `ProjectFile.pipeline` = `PipelineSettings` (`[pipeline]` : `keep`, `
 
 Codec KTX2 / BC7 : `crates/render/src/ktx2.rs` (`encode_bc7`, `decode_bc7`, `encode_bc7_block`, `decode_bc7_block`, `write_ktx2`, `read_ktx2`, `Ktx2Texture`, `TextureFormat`) ; `ImageData::from_file` lit les `.ktx2` (`from_ktx2_bytes`, `bc7_blocks`, `to_png`), envoi BC7 direct au GPU si `TEXTURE_COMPRESSION_BC`, sinon décodage RGBA.
 Outils MCP (`crates/mcp/src/assetpipe.rs`, groupes « assets » et « prefabs ») : `find_unused_assets`, `asset_report`, `build_atlas`, `compress_textures`, `import_asset`, `prefab_create`, `prefab_variant`, `prefab_instantiate` (écritures par `Command::WriteFile`, instanciation par `Command::Batch`, tout annulable ; `confirm` avant écrasement).
+Outils MCP de la phase 157 (`crates/mcp/src/upgrade.rs`, groupe « compatibilité ») : `project_compat`, `upgrade_project`, `rollback_project`. Les anciens noms d'outils et d'arguments sont traduits par `crates/mcp/src/replaced.rs`.
 Outils MCP de la phase 133 (`crates/mcp/src/asset_links.rs`, groupe « assets », `plan_command` partagé avec l'éditeur) : `asset_info`, `asset_sync`, `asset_move`, `asset_import_settings`, `asset_reimport`. **Validation** : `crates/client/tests/asset_links.rs` (100 fichiers du projet de démo déplacés à la main puis par MCP, images identiques).
 Tests : unitaires du crate, `crates/mcp/tests/assetpipe_tools.rs` (l'IA pilote tout le pipeline par MCP), **validation** `crates/client/tests/asset_pipeline.rs` (data.sepak du jeu de démo 721 712 → 70 588 octets, −90 %, et le jeu optimisé se lance seul avec ses 1000 entités).
 

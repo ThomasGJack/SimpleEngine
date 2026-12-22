@@ -34,9 +34,9 @@ mod components3d;
 mod crowd;
 mod environment;
 mod error;
-mod layers;
 mod hierarchy;
 mod id;
+mod layers;
 mod lights;
 mod maille;
 mod material;
@@ -60,9 +60,6 @@ pub use crowd::{
 };
 pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather};
 pub use error::EcsError;
-pub use layers::{
-    LayerKind, LayerMask, Layered, MAX_MATERIAL_LAYERS, MaterialLayer, layered_material_from_text,
-};
 pub use hierarchy::{
     AttachedTo, Attachments, KeepWhenParentRemoved, LocalTransform, PARENT, Parent, attach,
     check_attach, children_of, descendants_of, detach, parent_id, parent_of, parents_first,
@@ -70,6 +67,9 @@ pub use hierarchy::{
     world_transform,
 };
 pub use id::{EntityId, EntityIndex, IdAllocator, ensure_id, find_entity};
+pub use layers::{
+    LayerKind, LayerMask, Layered, MAX_MATERIAL_LAYERS, MaterialLayer, layered_material_from_text,
+};
 pub use lights::{PointLight, ReflectionProbe};
 pub use maille::Maille;
 pub use material::{

@@ -15,9 +15,9 @@ use se_core::FixedStep;
 use se_ecs::ComponentRegistry;
 
 use crate::api::{ApiContext, with_api};
-use crate::compat_api::Compat;
 use crate::budget::{ScriptBudget, ScriptProfiler, ScriptReport};
 use crate::bytecode::{BytecodeCache, BytecodeStats, CompileOptions, OPTIMIZATION_LEVEL};
+use crate::compat_api::Compat;
 use crate::debug::{
     DBG_FN, DBG_HELPER, DebugPause, DebugState, StackFrame, instrument, nearest_lines,
 };
@@ -457,7 +457,10 @@ impl ScriptHost {
         world: &mut bevy_ecs::world::World,
     ) -> Result<Vec<String>, ScriptError> {
         let mut logs = ScriptLogs::default();
-        let compat = Compat::new(se_compat::Replacements::default(), se_compat::engine_version());
+        let compat = Compat::new(
+            se_compat::Replacements::default(),
+            se_compat::engine_version(),
+        );
         let ctx = ApiContext {
             world: std::cell::RefCell::new(world),
             registry: &self.registry,
@@ -467,24 +470,30 @@ impl ScriptHost {
             has_function: &|_, _| Ok(()),
             compat: &compat,
         };
-        let mut names = with_api(&self.lua, &self.api, &ctx, || -> mlua::Result<Vec<String>> {
-            let mut names = Vec::new();
-            for pair in self.api.pairs::<String, mlua::Value>() {
-                let (module, value) = pair?;
-                match value {
-                    mlua::Value::Table(table) => {
-                        for pair in table.pairs::<mlua::Value, mlua::Value>() {
-                            if let (mlua::Value::String(name), mlua::Value::Function(_)) = pair? {
-                                names.push(format!("{module}.{}", name.to_string_lossy()));
+        let mut names = with_api(
+            &self.lua,
+            &self.api,
+            &ctx,
+            || -> mlua::Result<Vec<String>> {
+                let mut names = Vec::new();
+                for pair in self.api.pairs::<String, mlua::Value>() {
+                    let (module, value) = pair?;
+                    match value {
+                        mlua::Value::Table(table) => {
+                            for pair in table.pairs::<mlua::Value, mlua::Value>() {
+                                if let (mlua::Value::String(name), mlua::Value::Function(_)) = pair?
+                                {
+                                    names.push(format!("{module}.{}", name.to_string_lossy()));
+                                }
                             }
                         }
+                        mlua::Value::Function(_) if module != DBG_FN => names.push(module),
+                        _ => {}
                     }
-                    mlua::Value::Function(_) if module != DBG_FN => names.push(module),
-                    _ => {}
                 }
-            }
-            Ok(names)
-        })??;
+                Ok(names)
+            },
+        )??;
         names.sort();
         Ok(names)
     }

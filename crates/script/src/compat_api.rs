@@ -41,7 +41,9 @@ impl Compat {
 
     /// Oublie les avertissements d'un script rechargé : ils reviennent s'il n'est pas corrigé.
     pub(crate) fn forget(&self, script: &str) {
-        self.warned.borrow_mut().retain(|(file, _, _)| file != script);
+        self.warned
+            .borrow_mut()
+            .retain(|(file, _, _)| file != script);
     }
 
     fn adapter(&self, lua: &Lua, name: &str, source: &str) -> mlua::Result<Function> {
@@ -52,7 +54,9 @@ impl Compat {
             .load(format!("return {source}"))
             .set_name(format!("=remplacement de {name}"))
             .eval()?;
-        self.adapters.borrow_mut().insert(name.to_owned(), f.clone());
+        self.adapters
+            .borrow_mut()
+            .insert(name.to_owned(), f.clone());
         Ok(f)
     }
 }

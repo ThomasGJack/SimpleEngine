@@ -106,7 +106,10 @@ removed_in = "0.5.0"
         let v = Version::new(0, 4, 0);
         let out = call("spawn", json!({ "what": { "Name": "a" } }), v).unwrap();
         assert_eq!(out.tool, "create_entity");
-        assert_eq!(Value::Object(out.args), json!({ "components": { "Name": "a" } }));
+        assert_eq!(
+            Value::Object(out.args),
+            json!({ "components": { "Name": "a" } })
+        );
         assert!(out.warnings[0].contains("écrire : create_entity"));
 
         let out = call("step", json!({ "count": 3 }), v).unwrap();
@@ -121,6 +124,9 @@ removed_in = "0.5.0"
     #[test]
     fn removed_tools_say_what_to_call() {
         let err = call("spawn", json!({}), Version::new(0, 5, 0)).unwrap_err();
-        assert!(err.contains("n'existe plus") && err.contains("create_entity"), "{err}");
+        assert!(
+            err.contains("n'existe plus") && err.contains("create_entity"),
+            "{err}"
+        );
     }
 }

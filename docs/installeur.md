@@ -33,6 +33,8 @@ SimpleEngine/
 
 Intégration Windows : raccourcis bureau et menu Démarrer, entrée dans **Paramètres → Applications** (avec Modifier et Désinstaller), double-clic sur un `.seproj` = ouvrir le projet dans l'éditeur. Linux : fichiers `.desktop`.
 
+Plusieurs versions vivent côte à côte dans `versions/`. Un double-clic sur un `.seproj` ouvre celle qui a enregistré le projet (clé `engine`) si elle est installée, sinon une plus récente.
+
 Tes projets ne sont jamais dans ce dossier : désinstaller ne les touche pas.
 
 ## Sécurité

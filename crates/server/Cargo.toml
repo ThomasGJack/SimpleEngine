@@ -57,6 +57,8 @@ glam.workspace = true
 se_admin.workspace = true
 # Phase 31 : capture GPU de la poignée de main vue par un client (test handshake).
 client = { path = "../client" }
+editor = { path = "../editor" }
+se_compat.workspace = true
 se_render.workspace = true
 # Phase 100 : entraînement du dictionnaire zstd (exemple train_net_dictionary).
 zstd = { workspace = true, features = ["zdict_builder"] }

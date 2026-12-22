@@ -1,13 +1,11 @@
 //! API publique d'une version, et ce qui casse quand elle change.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 use crate::{CompatError, Kind, Replacements, Version};
-
-/// API figées des versions publiées : une entrée par version, jamais retirée.
-pub const PUBLISHED_APIS: &[(&str, &str)] = &[("0.1.0", include_str!("../api/0.1.0.json"))];
 
 /// Un outil MCP vu de l'extérieur.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -16,6 +14,15 @@ pub struct McpSurface {
     pub params: BTreeSet<String>,
     /// Arguments obligatoires.
     pub required: BTreeSet<String>,
+}
+
+/// Versions d'un format de fichier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FormatSurface {
+    /// Plus ancienne version encore lue.
+    pub reads_from: u32,
+    /// Version écrite.
+    pub writes: u32,
 }
 
 /// Ce qu'un jeu ou une IA peut utiliser d'une version.
@@ -30,8 +37,8 @@ pub struct PublicApi {
     pub mcp: BTreeMap<String, McpSurface>,
     /// Composants de scène et leurs champs (vide : champs inconnus).
     pub components: BTreeMap<String, BTreeSet<String>>,
-    /// Formats de fichiers : extension → version écrite.
-    pub formats: BTreeMap<String, u32>,
+    /// Formats de fichiers, par constante de version (`core::SCENE_VERSION`).
+    pub formats: BTreeMap<String, FormatSurface>,
 }
 
 impl PublicApi {
@@ -60,15 +67,32 @@ impl PublicApi {
     }
 }
 
-/// Toutes les API figées.
+/// API figées des versions publiées : tous les `<version>.json` de `dir`
+/// (`crates/compat/api`), de la plus ancienne à la plus récente.
 ///
 /// # Errors
-/// Fichier `api/<version>.json` invalide.
-pub fn published_apis() -> Result<Vec<PublicApi>, CompatError> {
-    PUBLISHED_APIS
-        .iter()
-        .map(|(version, text)| PublicApi::from_json(text, &format!("api/{version}.json")))
-        .collect()
+/// Dossier illisible, fichier invalide, ou nom différent de la version qu'il contient.
+pub fn published_apis(dir: &Path) -> Result<Vec<PublicApi>, CompatError> {
+    let fail = |origin: &Path, reason: String| CompatError::Data {
+        origin: origin.display().to_string(),
+        reason,
+    };
+    let mut apis = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(|e| fail(dir, e.to_string()))? {
+        let path = entry.map_err(|e| fail(dir, e.to_string()))?.path();
+        if path.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).map_err(|e| fail(&path, e.to_string()))?;
+        let api = PublicApi::from_json(&text, &path.display().to_string())?;
+        let version: Version = api.version.parse().map_err(|e| fail(&path, e))?;
+        if path.file_stem().is_none_or(|n| *n != *api.version) {
+            return Err(fail(&path, format!("contient la version {version}")));
+        }
+        apis.push((version, api));
+    }
+    apis.sort_by_key(|(version, _)| *version);
+    Ok(apis.into_iter().map(|(_, api)| api).collect())
 }
 
 /// Ce que `new` retire ou durcit par rapport à `old` sans remplacement annoncé. Liste vide :
@@ -154,15 +178,25 @@ pub fn breaks(
             }
         }
     }
-    for (ext, version) in &old.formats {
-        match new.formats.get(ext) {
+    for (name, format) in &old.formats {
+        // La constante a pu changer de crate.
+        let constant = name.rsplit("::").next().unwrap_or(name);
+        let now = new.formats.get(name).or_else(|| {
+            new.formats
+                .iter()
+                .find(|(n, _)| n.rsplit("::").next() == Some(constant))
+                .map(|(_, f)| f)
+        });
+        match now {
             None => out.push(format!(
-                "format .{ext} : plus lu ; un format publié reste lisible pour toujours"
+                "format {name} : plus lu ; un format publié reste lisible pour toujours"
             )),
-            Some(now) if now < version => out.push(format!(
-                "format .{ext} : version {now} plus petite que la version {version} publiée en {}",
-                old.version
-            )),
+            Some(now) if now.reads_from > format.writes || now.writes < format.writes => {
+                out.push(format!(
+                    "format {name} : la version {} publiée en {} n'est plus lue (versions lues : {} à {}) ; ajouter une étape de conversion (crates/core/src/migrate.rs)",
+                    format.writes, old.version, now.reads_from, now.writes
+                ));
+            }
             Some(_) => {}
         }
     }
@@ -177,7 +211,13 @@ mod tests {
         PublicApi {
             version: "0.2.0".to_owned(),
             luau: luau.iter().map(|s| (*s).to_owned()).collect(),
-            formats: BTreeMap::from([("sescene".to_owned(), 1)]),
+            formats: BTreeMap::from([(
+                "core::SCENE_VERSION".to_owned(),
+                FormatSurface {
+                    reads_from: 1,
+                    writes: 1,
+                },
+            )]),
             mcp: BTreeMap::from([(
                 "run".to_owned(),
                 McpSurface {
@@ -228,21 +268,30 @@ mod tests {
         let run = new.mcp.get_mut("run").unwrap();
         run.params = BTreeSet::from(["scene".to_owned()]);
         run.required = BTreeSet::from(["scene".to_owned()]);
-        new.components.insert(
-            "Sprite".to_owned(),
-            BTreeSet::from(["texture".to_owned()]),
+        new.components
+            .insert("Sprite".to_owned(), BTreeSet::from(["texture".to_owned()]));
+        let scene = new.formats.get_mut("core::SCENE_VERSION").unwrap();
+        // Convertie : pas une casse.
+        scene.writes = 2;
+        assert_eq!(
+            breaks(&old, &new, &Replacements::default(), engine).len(),
+            3
         );
-        new.formats.clear();
+        new.formats
+            .get_mut("core::SCENE_VERSION")
+            .unwrap()
+            .reads_from = 2;
         let found = breaks(&old, &new, &Replacements::default(), engine);
         assert_eq!(found.len(), 4, "{found:#?}");
     }
 
     #[test]
     fn published_files_are_readable() {
-        let apis = published_apis().unwrap();
-        for ((name, _), api) in PUBLISHED_APIS.iter().zip(&apis) {
-            assert_eq!(*name, api.version);
-            assert!(!api.luau.is_empty() && !api.mcp.is_empty());
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("api");
+        let apis = published_apis(&dir).unwrap();
+        assert_eq!(apis[0].version, "0.1.0");
+        for api in apis {
+            assert!(!api.luau.is_empty() && !api.mcp.is_empty() && !api.formats.is_empty());
         }
     }
 }

@@ -30,3 +30,7 @@ Tous les panneaux s'ancrent où tu veux (glisser l'onglet).
 ## Construire le jeu
 
 Le bouton **Build** produit une version distribuable du jeu (archive `.sepak`, option Steam). Voir [Publier et vendre son jeu](Publier-et-vendre-son-jeu).
+
+## Ouvrir un projet d'une version plus ancienne
+
+Un ancien projet s'ouvre et se joue sans rien faire. L'éditeur signale ce qu'il peut moderniser ; **Fichier > Mettre à jour le projet…** montre chaque changement avant de l'écrire et garde les originaux, pour revenir en arrière. La règle complète : [Compatibilité dans le temps](https://github.com/ThomasGJack/SimpleEngine/blob/main/docs/compatibilite.md).

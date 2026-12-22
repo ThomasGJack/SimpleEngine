@@ -7,8 +7,8 @@
 
 use std::path::{Path, PathBuf};
 
-use se_compat::{Relation, Replacements, Version, engine_version, relation, rewrite_luau};
-use se_core::content_hash;
+use se_compat::{Kind, Relation, Replacements, Version, engine_version, relation, rewrite_luau};
+use se_core::{FileKind, content_hash, upgrade_text};
 use serde::{Deserialize, Serialize};
 
 use crate::BuildError;
@@ -152,11 +152,10 @@ pub fn plan_with(
                     message: m.message,
                 }));
             out.text
-        } else if let Some((text, what)) = convert(&file, &before)? {
+        } else {
+            let (text, what) = convert(&file, &before, table)?;
             changes = what;
             text
-        } else {
-            continue;
         };
         if after != before {
             plan.files.push(change(rel, changes, before, after));
@@ -179,10 +178,42 @@ pub fn plan_with(
     Ok(plan)
 }
 
-/// Convertit une scène ou un prefab d'un ancien format ; `None` : déjà à jour.
-fn convert(path: &Path, text: &str) -> Result<Option<(String, Vec<String>)>, BuildError> {
-    let _ = (path, text);
-    Ok(None)
+/// Convertit une scène ou un prefab d'un ancien format (phase 111) et renomme ses composants
+/// remplacés. Renvoie le texte et ce qui a changé.
+fn convert(
+    path: &Path,
+    text: &str,
+    table: &Replacements,
+) -> Result<(String, Vec<String>), BuildError> {
+    let kind = path
+        .extension()
+        .and_then(|e| FileKind::from_extension(&e.to_string_lossy()));
+    let Some(kind) = kind else {
+        return Ok((text.to_owned(), Vec::new()));
+    };
+    let origin = path.display().to_string();
+    let upgraded = upgrade_text(kind, text, &origin).map_err(|e| BuildError::Project {
+        path: origin,
+        reason: e.to_string(),
+    })?;
+    let mut changes = Vec::new();
+    let mut text = match upgraded {
+        Some((text, done)) => {
+            changes.push(format!("format {} → {}", done.from, done.to));
+            changes.extend(done.changes.iter().map(|c| (*c).to_owned()));
+            text
+        }
+        None => text.to_owned(),
+    };
+    for entry in table.of(Kind::Component) {
+        // Clé JSON, telle que le moteur l'écrit.
+        let (old, new) = (format!("\"{}\":", entry.old), format!("\"{}\":", entry.new));
+        if text.contains(&old) {
+            text = text.replace(&old, &new);
+            changes.push(format!("composant {} → {}", entry.old, entry.new));
+        }
+    }
+    Ok((text, changes))
 }
 
 /// Dossier d'un `.seproj` (`.` s'il est donné sans dossier).
@@ -528,7 +559,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         for (path, text) in [
             ("jeu.seproj", PROJECT),
-            ("assets/scripts/a.luau", "-- entity.has\nif entity.has(1) then end\n"),
+            (
+                "assets/scripts/a.luau",
+                "-- entity.has\nif entity.has(1) then end\n",
+            ),
             ("resources/r/server/b.luau", "entity.has(2)\n"),
             ("assets/scripts/c.luau", "entity.exists(1)\n"),
         ] {
@@ -549,7 +583,11 @@ mod tests {
         let paths: Vec<&str> = plan.files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(
             paths,
-            ["assets/scripts/a.luau", "resources/r/server/b.luau", "jeu.seproj"]
+            [
+                "assets/scripts/a.luau",
+                "resources/r/server/b.luau",
+                "jeu.seproj"
+            ]
         );
         assert_eq!(plan.files[0].preview.len(), 1);
         assert_eq!(plan.files[0].preview[0].0, 2);
@@ -583,6 +621,40 @@ mod tests {
         );
         assert!(rollback(&file, false).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn old_scenes_are_converted_and_components_renamed() {
+        let file = project("scene");
+        let scene = file.parent().unwrap().join("assets/scenes/a.sescene");
+        std::fs::create_dir_all(scene.parent().unwrap()).unwrap();
+        std::fs::write(
+            &scene,
+            "{\"version\": 1, \"entities\": [{\"components\": {\"Label\": \"Label\"}}]}",
+        )
+        .unwrap();
+        let table = Replacements::from_toml(
+            "[[replaced]]\nkind = \"component\"\nold = \"Label\"\nnew = \"Name\"\nsince = \"0.3.0\"\nremoved_in = \"0.5.0\"\n",
+            "t",
+        )
+        .unwrap();
+        let plan = plan_with(&file, &table, Version::new(0, 3, 0)).unwrap();
+        let change = plan
+            .files
+            .iter()
+            .find(|f| f.path.ends_with("a.sescene"))
+            .unwrap();
+        assert!(
+            change.after.contains("\"Name\": \"Label\""),
+            "{}",
+            change.after
+        );
+        assert!(
+            change
+                .after
+                .contains(&format!("\"version\": {}", se_core::SCENE_VERSION))
+        );
+        std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 
     #[test]

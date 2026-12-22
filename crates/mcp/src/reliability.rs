@@ -45,7 +45,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "upgrade_files",
-            description: "Convertit les anciens fichiers du projet (.sescene, .seprefab) vers la version courante, en un seul lot annulable. `dry_run: true` : liste seulement. `path` : un seul fichier. Un ancien fichier s'ouvre aussi sans cet outil ; il est converti à l'enregistrement.",
+            description: "Convertit les anciens fichiers du projet (.sescene, .seprefab) vers la version courante, en un seul lot annulable. `dry_run: true` : liste seulement. `path` : un seul fichier. Un ancien fichier s'ouvre aussi sans cet outil ; il est converti à l'enregistrement. Pour tout un projet avec ses scripts et une sauvegarde : upgrade_project.",
             schema: object(
                 json!({ "path": { "type": "string" }, "dry_run": { "type": "boolean" } }),
                 &[],
