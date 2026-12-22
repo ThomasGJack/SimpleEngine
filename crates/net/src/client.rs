@@ -22,8 +22,8 @@ use renet2::RenetClient;
 use renet2_netcode::{ClientAuthentication, NetcodeClientTransport, generate_random_bytes};
 use se_core::SceneOrder;
 use se_ecs::{
-    Animator, ComponentRegistry, LocalTransform, PARENT, Parent, SerializedComponents, Transform,
-    Transform3d,
+    Animator, ComponentRegistry, EntityId, LocalTransform, PARENT, Parent, SerializedComponents,
+    Transform, Transform3d,
 };
 use serde::Deserialize as _;
 
@@ -239,20 +239,24 @@ impl RemoteEntity {
     }
 
     /// Trop loin pour les instantanés (objectif sur la carte), l'entité avance avec les poses
-    /// exactes de ses composants, reçues environ une fois par seconde.
-    fn follow_far_pose(&mut self, latest: f64, shown: Option<f64>) {
+    /// exactes de ses composants, reçues environ une fois par seconde. `since` : tick où cette
+    /// pose est arrivée. `false` : trop tôt pour savoir si les instantanés se sont tus.
+    fn follow_far_pose(&mut self, since: f64, latest: f64, shown: Option<f64>) -> bool {
         /// Silence (ticks) des instantanés au-delà duquel la pose exacte prend le relais.
         const SILENCE: f64 = 15.0;
-        let Some(pose) = self.rest else {
-            return;
+        /// Un instantané parti avant la pose peut arriver après elle, de peu.
+        const LATE: f64 = 4.0;
+        let (Some(pose), last) = (self.rest, self.buffer.latest_tick()) else {
+            return true;
         };
-        let silent = self
-            .buffer
-            .latest_tick()
-            .is_none_or(|last| latest - last > SILENCE);
-        if silent {
-            self.buffer.push_pose_after(latest, pose, None, shown);
+        if last.is_some_and(|last| last > since + LATE) {
+            return true;
         }
+        if last.is_some_and(|last| latest - last <= SILENCE) {
+            return false;
+        }
+        self.buffer.push_pose_after(latest, pose, None, shown);
+        true
     }
 }
 
@@ -376,6 +380,9 @@ pub struct NetClient {
     silence: Duration,
     /// Le monde miroir doit être vidé (nouvelle session après une reconnexion).
     mirror_reset: bool,
+    /// Poses exactes reçues alors que les instantanés parlaient encore de l'entité, avec leur
+    /// tick : si elle vient de sortir de leur portée, aucune autre ne viendra.
+    far_poses: Vec<(u32, f64)>,
     /// Recopies faites dans le monde miroir (voir `COMPARE_FRAMES`).
     syncs: u32,
     /// Phase 34 : transfert vers un autre shard en cours (début).
@@ -597,6 +604,7 @@ impl NetClient {
             reconnects: 0,
             silence: Duration::ZERO,
             mirror_reset: false,
+            far_poses: Vec::new(),
             syncs: 0,
             transferring: None,
             transfers: 0,
@@ -1278,6 +1286,7 @@ impl NetClient {
                     // l'ancienne est oublié ; les apparitions suivent ce message.
                     self.reconnects += 1;
                     self.entities.clear();
+                    self.far_poses.clear();
                     self.mirror_reset = true;
                     self.clock = ServerClock::default();
                     self.last_snapshot_tick = 0;
@@ -1354,7 +1363,6 @@ impl NetClient {
                     entity.fresh = true;
                     if moved {
                         entity.read_pose();
-                        entity.follow_far_pose(latest, shown);
                     }
                     if parent_link(&entity.components).is_none()
                         && let Some(follow) = entity.follow.take()
@@ -1367,6 +1375,9 @@ impl NetClient {
                                 .buffer
                                 .push_pose(f64::from(self.last_snapshot_tick), pose);
                         }
+                    }
+                    if moved && !entity.follow_far_pose(latest, latest, shown) {
+                        self.far_poses.push((net_id, latest));
                     }
                 }
             }
@@ -1385,7 +1396,9 @@ impl NetClient {
                     }
                     if moved {
                         entity.read_pose();
-                        entity.follow_far_pose(latest, shown);
+                        if !entity.follow_far_pose(latest, latest, shown) {
+                            self.far_poses.push((net_id, latest));
+                        }
                     }
                 }
             }
@@ -1628,6 +1641,12 @@ impl NetClient {
                 own = Some(pose);
             }
         }
+        let entities = &mut self.entities;
+        self.far_poses.retain(|(net_id, since)| {
+            entities
+                .get_mut(net_id)
+                .is_some_and(|e| !e.follow_far_pose(*since, tick, shown))
+        });
         if let Some(pose) = own {
             let before = self.predicted.zip(self.ride);
             // Plateforme porteuse : à sa place dans cet instantané, avancée ensuite d'un pas
@@ -1855,27 +1874,34 @@ impl NetClient {
             }
         }
         // Supprimer un parent supprime ses enfants : ceux que le serveur garde sont détachés
-        // avant.
+        // avant, y compris ceux qui viennent de changer de parent.
         for (net_id, entity) in &self.mirror {
-            let orphan = self
+            let Some(link) = world.get::<Parent>(*entity).map(|p| p.id) else {
+                continue;
+            };
+            let kept = self
                 .entities
                 .get(net_id)
                 .and_then(|remote| parent_link(&remote.components))
-                .is_none_or(|(parent, _)| !self.entities.contains_key(&parent));
-            if orphan && let Ok(mut entity) = world.get_entity_mut(*entity) {
+                .filter(|(parent, _)| self.entities.contains_key(parent))
+                .and_then(|(parent, _)| self.mirror.get(&parent))
+                .and_then(|parent| world.get::<EntityId>(*parent))
+                .is_some_and(|id| *id == link);
+            if !kept && let Ok(mut entity) = world.get_entity_mut(*entity) {
                 entity.remove::<Parent>();
             }
         }
         self.mirror.retain(|net_id, entity| {
-            if !self.entities.contains_key(net_id) {
-                if let Ok(entity) = world.get_entity_mut(*entity) {
-                    entity.despawn();
-                }
-                return false;
+            let kept = self.entities.contains_key(net_id);
+            if !kept && let Ok(entity) = world.get_entity_mut(*entity) {
+                entity.despawn();
             }
-            // Supprimée par un script client ou avec son parent : recréée ci-dessous.
-            world.get_entity(*entity).is_ok()
+            kept
         });
+        // Supprimée par un script client ou avec son parent : recréée ci-dessous. Après toutes
+        // les suppressions, qui peuvent en emporter d'autres.
+        self.mirror
+            .retain(|_, entity| world.get_entity(*entity).is_ok());
         let ids: Vec<u32> = self.entities.keys().copied().collect();
         let tick = self.render_tick();
         self.syncs = self.syncs.wrapping_add(1);
@@ -2007,8 +2033,10 @@ impl NetClient {
                 id,
                 local: Some(shown),
             };
-            if world.get::<Parent>(*entity) != Some(&link) {
-                world.entity_mut(*entity).insert(link);
+            if world.get::<Parent>(*entity) != Some(&link)
+                && let Ok(mut child) = world.get_entity_mut(*entity)
+            {
+                child.insert(link);
             }
         }
         se_ecs::propagate_attachments(world);
