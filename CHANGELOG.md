@@ -119,6 +119,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- **Une vieille explosion ne se rejoue plus chez un joueur qui arrive.** L'explosion terminée s'éteint sur le serveur au bout de 30 s ; un joueur entré plus tard ne la voit plus partir à son arrivée.
 - Loin du centre de la carte, les nuages bas sur l'horizon, les câbles électriques, les éclairs, les plantations et les troupeaux gardent leur place exacte.
 - **Même lumière indirecte sur toutes les cartes graphiques.** Une façade à l'ombre changeait un peu de teinte entre deux cartes : la place des sondes de Lueur dépendait de leur arrondi.
 - **Nombres relus à l'identique.** Un nombre très précis (position lointaine, dérive des nuages) pouvait changer d'un cheveu en relisant une scène ou une partie ; il revient maintenant exactement.
