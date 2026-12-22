@@ -188,6 +188,16 @@ impl Renderer3d {
             .map(|&(_, index)| all[index as usize])
             .collect();
         let keys: Vec<u128> = keyed.iter().map(|k| k.0 >> 32).collect();
+        // Pipelines complets créés à la première image qui montre des couches ou un style.
+        if keys.iter().any(|&k| key_layers_and_style(k)) {
+            self.ensure_pbr(
+                &gpu.device,
+                PbrVariant {
+                    samples: msaa,
+                    layers_and_style: true,
+                },
+            );
+        }
         let spheres: Vec<Sphere> = keyed
             .iter()
             .map(|&(_, index)| prepared[index as usize].1)

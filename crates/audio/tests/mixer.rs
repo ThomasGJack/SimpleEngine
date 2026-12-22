@@ -153,7 +153,7 @@ fn echo_follows_the_volume_of_its_bus() {
         transmission: 1.0,
         cutoff_hz: 20_000.0,
         reverb_send: 1.0,
-        source_zone: None,
+        ..Hearing::default()
     };
     audio
         .play_spatial(Bus::Effects, asset("bounce.ogg"), true, &heard)

@@ -30,6 +30,10 @@ const ANIMATED_MEMORY: f32 = 1.5;
 /// Changement de vitesse sous lequel un choc ne s'entend pas (m/s).
 const MIN_IMPACT: f32 = 1.0;
 
+/// Bus qui n'existent que pour le joueur : un PNJ n'entend ni la musique ni les menus. La voix
+/// des joueurs passe par le réseau, l'ambiance fait partie du décor.
+const UNHEARD_BUSES: [&str; 4] = ["music", "ui", "voice", "ambience"];
+
 /// Suivi d'une entité bruyante (cache non enregistré, remis à zéro par les parties rejouables).
 #[derive(Component, Debug, Clone, Copy, Default)]
 pub(crate) struct NoiseTrack {
@@ -157,7 +161,7 @@ pub(crate) fn make_noises(world: &mut World, dt: f32) {
         if let Some(e) = emitter {
             // Une source en boucle déjà en marche au départ fait partie du décor.
             let was = now.playing.unwrap_or(e.looping);
-            if e.playing && !was && e.bus == "effects" && e.volume > 0.0 {
+            if e.playing && !was && !UNHEARD_BUSES.contains(&e.bus.as_str()) && e.volume > 0.0 {
                 push(&mut noises, "sound", SOUND_DB + 20.0 * e.volume.log10());
             }
             now.playing = Some(e.playing);
