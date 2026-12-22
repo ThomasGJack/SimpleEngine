@@ -21,9 +21,7 @@ impl Scene {
     }
 
     fn run(&mut self, command: se_command::Command) {
-        command
-            .apply(&mut self.0.world, &self.0.registry)
-            .unwrap();
+        command.apply(&mut self.0.world, &self.0.registry).unwrap();
     }
 
     fn block(&mut self, id: u64, material: &str, at: [f32; 3], size: [f32; 3]) -> EntityId {
@@ -114,9 +112,15 @@ fn a_steel_bar_follows_the_heat_equation() {
             let exact = bar(x, until, 1.0, alpha, 20.0, 500.0);
             let found = t.as_f64().unwrap();
             // 5 % de l'écart appliqué, et 5 % de la valeur là où la barre a vraiment chauffé.
-            assert!((found - exact).abs() < 0.05 * 480.0, "{x} m, {until} s : {found} / {exact}");
+            assert!(
+                (found - exact).abs() < 0.05 * 480.0,
+                "{x} m, {until} s : {found} / {exact}"
+            );
             if exact > 60.0 {
-                assert!((found / exact - 1.0).abs() < 0.05, "{x} m, {until} s : {found} / {exact}");
+                assert!(
+                    (found / exact - 1.0).abs() < 0.05,
+                    "{x} m, {until} s : {found} / {exact}"
+                );
             }
         }
     }
@@ -125,11 +129,15 @@ fn a_steel_bar_follows_the_heat_equation() {
 #[test]
 fn a_liter_of_water_boils_on_time_then_turns_to_steam() {
     let mut scene = Scene::new();
-    let tank = json!({ "size": [0.1, 0.12, 0.1], "layers": [ { "liquid": "water", "volume": 0.001 } ] });
+    let tank =
+        json!({ "size": [0.1, 0.12, 0.1], "layers": [ { "liquid": "water", "volume": 0.001 } ] });
     scene.run(se_command::Command::CreateEntity {
         id: Some(EntityId(1)),
         components: [
-            ("Transform3d".to_owned(), json!({ "translation": [0, 0, 0] })),
+            (
+                "Transform3d".to_owned(),
+                json!({ "translation": [0, 0, 0] }),
+            ),
             ("LiquidTank".to_owned(), tank),
         ]
         .into_iter()
@@ -151,7 +159,10 @@ fn a_liter_of_water_boils_on_time_then_turns_to_steam() {
         assert!(seconds < 600.0);
     }
     println!("{seconds} s, calcul {expected:.0} s");
-    assert!((seconds / expected - 1.0).abs() < 0.05, "{seconds} / {expected}");
+    assert!(
+        (seconds / expected - 1.0).abs() < 0.05,
+        "{seconds} / {expected}"
+    );
     // Puis 1 kW évapore 0,44 g/s, sans dépasser 100 °C.
     scene.seconds(300.0);
     let heat = scene.get(EntityId(1)).unwrap();
@@ -162,7 +173,12 @@ fn a_liter_of_water_boils_on_time_then_turns_to_steam() {
 /// Table en chêne, rideau en coton à 10 cm, mur en béton à 10 cm de l'autre côté.
 fn room(scene: &mut Scene) -> [EntityId; 3] {
     [
-        scene.block(1, "wood_oak_white_white", [0.0, 0.75, 0.0], [1.2, 0.03, 0.8]),
+        scene.block(
+            1,
+            "wood_oak_white_white",
+            [0.0, 0.75, 0.0],
+            [1.2, 0.03, 0.8],
+        ),
         scene.block(2, "cotton_curtain", [0.7, 1.3, 0.0], [0.002, 2.2, 1.4]),
         scene.block(3, "concrete", [-0.8, 1.25, 0.0], [0.2, 2.5, 3.0]),
     ]
@@ -180,12 +196,25 @@ fn fire_goes_from_the_table_to_the_curtain_but_not_to_concrete() {
     let mut log = Vec::new();
     for i in 0..120 {
         scene.seconds(10.0);
-        let mut h = |id| scene.get(id).map(|h: Heat| (h.power / 1000.0, h.surface - 273.0, h.remaining));
-        log.push(format!("{} s table {:?} rideau {:?} mur {:?}", (i + 1) * 10, h(table), h(curtain), h(wall)));
+        let mut h = |id| {
+            scene
+                .get(id)
+                .map(|h: Heat| (h.power / 1000.0, h.surface - 273.0, h.remaining))
+        };
+        log.push(format!(
+            "{} s table {:?} rideau {:?} mur {:?}",
+            (i + 1) * 10,
+            h(table),
+            h(curtain),
+            h(wall)
+        ));
     }
     println!("{}\n{:?}", log.join("\n"), scene.fires());
     let fires = scene.fires();
-    assert!(fires.contains(&(1, true)) && fires.contains(&(2, true)), "{fires:?}");
+    assert!(
+        fires.contains(&(1, true)) && fires.contains(&(2, true)),
+        "{fires:?}"
+    );
     assert!(!fires.iter().any(|f| f.0 == 3), "{fires:?}");
 }
 
@@ -233,4 +262,30 @@ fn nothing_is_computed_once_everything_is_cold() {
     scene.seconds(7200.0);
     let e = find_entity(&mut scene.0.world, id).unwrap();
     assert!(scene.get(id).is_none() && scene.0.world.get::<HeatState>(e).is_none());
+}
+
+/// Coût d'un grand incendie : `cargo test --release -p se_heat --test criterion cost -- --ignored --nocapture`.
+#[test]
+#[ignore = "mesure de vitesse, à lancer en release"]
+fn cost_of_a_large_fire() {
+    for (total, lit) in [(1000, 0), (1000, 50), (1000, 1000)] {
+        let mut scene = Scene::new();
+        for i in 0..total {
+            let at = [(i % 32) as f32 * 3.0, 0.5, (i / 32) as f32 * 3.0];
+            let id = scene.block(i + 1, "wood_oak_white_white", at, [1.2, 0.03, 0.8]);
+            if i < lit {
+                scene.heat(HeatRequest {
+                    id: Some(id),
+                    ignite: true,
+                    ..HeatRequest::default()
+                });
+            }
+        }
+        scene.seconds(60.0);
+        let start = std::time::Instant::now();
+        scene.seconds(20.0);
+        let ms = start.elapsed().as_secs_f64() * 1000.0 / 400.0;
+        let burning = scene.fires().iter().filter(|f| f.1).count();
+        println!("{total} tables, {burning} en flammes : {ms:.2} ms par tick");
+    }
 }

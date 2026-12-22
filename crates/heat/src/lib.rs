@@ -29,8 +29,8 @@ use glam::Vec3;
 use se_command::{EntityId, Signal, Signals};
 use se_core::{Engine, FixedStep};
 use se_ecs::{
-    Environment, Heat, HeatSource, HeatState, LiquidTank, RealMaterial, RoomAir,
-    Spray, SprayAgent, Transform3d,
+    Environment, Heat, HeatSource, HeatState, LiquidTank, RealMaterial, RoomAir, Spray, SprayAgent,
+    Transform3d,
 };
 use se_liquid::LiquidReport;
 use se_matter::{AIR_OXYGEN, Library, STEFAN_BOLTZMANN, Thermal};
@@ -145,9 +145,7 @@ impl Rooms {
         let mut environments = world.query::<&Environment>();
         let environment = environments.iter(world).next().copied();
         let outside = Air {
-            kelvin: environment.map_or(f64::from(Heat::ROOM), |e| {
-                f64::from(e.air_temperature())
-            }),
+            kelvin: environment.map_or(f64::from(Heat::ROOM), |e| f64::from(e.air_temperature())),
             oxygen: AIR_OXYGEN,
             wind: environment.map_or([0.0; 2], |e| e.wind),
             rain: environment.map_or(0.0, |e| f64::from(e.rain_rate())),
@@ -162,7 +160,9 @@ impl Rooms {
     }
 
     fn index(&self, point: Vec3) -> Option<usize> {
-        self.rooms.iter().position(|(_, at, r)| r.contains(*at, point))
+        self.rooms
+            .iter()
+            .position(|(_, at, r)| r.contains(*at, point))
     }
 
     fn air(&self, point: Vec3) -> Air {
@@ -279,10 +279,17 @@ impl Active {
             self.thing.block.radius(),
             self.burn.hottest,
             self.around.air,
-            self.thermal.emissivity.value * self.grid.sides().map(|s| {
-                let t = self.thermal.state(self.state.enthalpy[s.cell]).0;
-                (t.powi(4) - self.around.air.powi(4)).max(0.0) * self.grid.area(s.axis)
-            }).sum::<f64>() * STEFAN_BOLTZMANN * self.thing.block.area_ratio,
+            self.thermal.emissivity.value
+                * self
+                    .grid
+                    .sides()
+                    .map(|s| {
+                        let t = self.thermal.state(self.state.enthalpy[s.cell]).0;
+                        (t.powi(4) - self.around.air.powi(4)).max(0.0) * self.grid.area(s.axis)
+                    })
+                    .sum::<f64>()
+                * STEFAN_BOLTZMANN
+                * self.thing.block.area_ratio,
         )
     }
 }
@@ -355,7 +362,15 @@ pub fn heat_step(world: &mut World, any: &mut QueryState<(), AnyHeat>) {
     let mut solids = gather(world, &mut cache, &things, &rooms, dt, &mut report);
     let mut tanks = gather_tanks(world, &mut cache, &rooms, &mut report);
     if exchange {
-        exchange_heat(world, &mut cache, &things, &mut solids, &mut tanks, &rooms, dt);
+        exchange_heat(
+            world,
+            &mut cache,
+            &things,
+            &mut solids,
+            &mut tanks,
+            &rooms,
+            dt,
+        );
     }
     spray(world, &mut solids, &mut tanks, dt);
 
@@ -402,7 +417,8 @@ pub fn heat_step(world: &mut World, any: &mut QueryState<(), AnyHeat>) {
 
 /// Sans `Heat`, plus d'état : annuler une commande éteint le feu et oublie les dégâts.
 fn forget(world: &mut World) {
-    let mut query = world.query_filtered::<Entity, (With<HeatState>, bevy_ecs::query::Without<Heat>)>();
+    let mut query =
+        world.query_filtered::<Entity, (With<HeatState>, bevy_ecs::query::Without<Heat>)>();
     let orphans: Vec<Entity> = query.iter(world).collect();
     for e in orphans {
         world.entity_mut(e).remove::<HeatState>();
@@ -445,7 +461,10 @@ fn gather(
         Option<&Heat>,
         Option<&HeatSource>,
         Option<&HeatState>,
-    ), (Or<(With<Heat>, With<HeatSource>)>, bevy_ecs::query::Without<LiquidTank>)>();
+    ), (
+        Or<(With<Heat>, With<HeatSource>)>,
+        bevy_ecs::query::Without<LiquidTank>,
+    )>();
     let mut out = Vec::new();
     for (entity, id, material, t, collider, heat, source, state) in query.iter(world) {
         if !t.translation.is_finite() || !t.scale.is_finite() {
@@ -511,9 +530,15 @@ fn gather(
         });
     }
     out.sort_by_key(|a| (a.thing.id.map_or(u64::MAX, |i| i.0), a.thing.block.entity));
-    if let Some(liquids) = world.get_resource::<LiquidReport>().filter(|r| !r.bodies.is_empty()) {
+    if let Some(liquids) = world
+        .get_resource::<LiquidReport>()
+        .filter(|r| !r.bodies.is_empty())
+    {
         for a in &mut out {
-            if let Some(body) = liquids.bodies.iter().find(|b| b.id.is_some() && b.id == a.thing.id)
+            if let Some(body) = liquids
+                .bodies
+                .iter()
+                .find(|b| b.id.is_some() && b.id == a.thing.id)
             {
                 a.around.submerged = f64::from(body.submerged);
             }
@@ -641,8 +666,7 @@ fn exchange_heat(
                 let reach = e.reach(WAKE) + block.radius();
                 (e.entity == block.entity && e.flame)
                     || (e.entity != block.entity
-                        && (block.center - (e.base + e.tip) / 2.0).length_squared()
-                            < reach * reach)
+                        && (block.center - (e.base + e.tip) / 2.0).length_squared() < reach * reach)
             })
             .collect();
         let touching: Vec<&Warm> = warm
@@ -866,7 +890,11 @@ fn spray(world: &mut World, solids: &mut [Active], tanks: &mut [ActiveTank], dt:
         let ground = std::f64::consts::PI * f64::from(jet.radius).powi(2);
         // Un litre d'eau pèse un kilogramme, réparti sur le disque couvert.
         let water = f64::from(jet.liters_per_minute) / 60.0 * dt / ground.max(0.01);
-        let foam = if jet.agent == SprayAgent::Foam { FOAM } else { 0.0 };
+        let foam = if jet.agent == SprayAgent::Foam {
+            FOAM
+        } else {
+            0.0
+        };
         for a in solids.iter_mut() {
             let block = a.thing.block;
             if (block.center - at).length() > jet.radius + block.radius() {
@@ -879,7 +907,10 @@ fn spray(world: &mut World, solids: &mut [Active], tanks: &mut [ActiveTank], dt:
                 }
             }
         }
-        for t in tanks.iter_mut().filter(|t| (t.surface() - at).length() <= jet.radius) {
+        for t in tanks
+            .iter_mut()
+            .filter(|t| (t.surface() - at).length() <= jet.radius)
+        {
             // L'eau coule sous un liquide plus léger : seule la mousse l'étouffe.
             t.state.foam[0] = t.state.foam[0].max(foam);
         }
@@ -1035,10 +1066,20 @@ fn air_rooms(
             .map_or(0.0, |f| f.radiant.value)
     };
     for a in solids {
-        add(a.thing.block.center, a.burn.power, radiant(Some(&a.thermal)), a.burn.soot);
+        add(
+            a.thing.block.center,
+            a.burn.power,
+            radiant(Some(&a.thermal)),
+            a.burn.soot,
+        );
     }
     for t in tanks {
-        add(t.center, t.burn.power, radiant(t.thermals.last()), t.burn.soot);
+        add(
+            t.center,
+            t.burn.power,
+            radiant(t.thermals.last()),
+            t.burn.soot,
+        );
     }
     let outside = rooms.outside.kelvin;
     for ((entity, _, air), (power, radiated, soot)) in rooms.rooms.iter_mut().zip(fires) {
@@ -1115,7 +1156,10 @@ fn finish(
         let heat = visible(&a, seat, burning);
         let gone = (heat.remaining <= 0.0
             && !burning
-            && a.thermal.fuel.as_ref().is_some_and(|f| f.residue.value <= 0.25))
+            && a.thermal
+                .fuel
+                .as_ref()
+                .is_some_and(|f| f.residue.value <= 0.25))
             || heat.melted >= 0.98;
         if gone {
             cache.exposures.remove(&entity);
@@ -1126,7 +1170,9 @@ fn finish(
         let air = rooms.air(a.thing.block.center).kelvin;
         let quiet = !burning
             && a.source.is_none()
-            && a.exposures.iter().all(|e| *e == Exposure::default() || e.covered)
+            && a.exposures
+                .iter()
+                .all(|e| *e == Exposure::default() || e.covered)
             && a.state
                 .enthalpy
                 .iter()
@@ -1192,12 +1238,15 @@ fn visible(a: &Active, seat: Option<(Vec3, Vec3)>, burning: bool) -> Heat {
     }
     let strength = sum.iter().map(|s| s.1 / s.2).fold(1.0, f64::min);
     let points = slices.min(8);
+    // Des deux bouts vers le milieu : le bout chauffé garde sa vraie température.
+    let at = |slice: usize| sum[slice].0 / sum[slice].2;
     let profile: Vec<f32> = (0..points)
         .map(|p| {
-            let (from, to) = (p * slices / points, (p + 1) * slices / points);
-            let part = &sum[from..to.max(from + 1)];
-            let mean = part.iter().map(|s| s.0 / s.2).sum::<f64>() / part.len() as f64;
-            round_to(mean, 5.0)
+            let place = p as f64 * (slices - 1) as f64 / (points - 1).max(1) as f64;
+            let low = place as usize;
+            let part = place - low as f64;
+            let high = (low + 1).min(slices - 1);
+            round_to(at(low) * (1.0 - part) + at(high) * part, 5.0)
         })
         .collect();
     let mean = |v: &[f64]| v.iter().sum::<f64>() / n;
@@ -1215,7 +1264,11 @@ fn visible(a: &Active, seat: Option<(Vec3, Vec3)>, burning: bool) -> Heat {
             0.0
         },
         soot: coarse(a.burn.soot),
-        steam: coarse(if a.burn.steam > 1e-6 { a.burn.steam } else { 0.0 }),
+        steam: coarse(if a.burn.steam > 1e-6 {
+            a.burn.steam
+        } else {
+            0.0
+        }),
         seat: scale(center),
         extent: scale(half),
         char: if fuel {
@@ -1260,11 +1313,19 @@ fn finish_tanks(
         let heat = Heat {
             temperature: round_to(t.burn.kelvin, 0.1),
             surface: round_to(t.burn.kelvin, 0.1),
-            power: if burning { coarse(t.burn.power.max(1.0)) } else { 0.0 },
+            power: if burning {
+                coarse(t.burn.power.max(1.0))
+            } else {
+                0.0
+            },
             soot: coarse(t.burn.soot),
             steam: coarse(t.burn.steam),
             seat: [0.0, (top * 100.0).round() / 100.0, 0.0],
-            extent: if burning { [x / 2.0, 0.0, z / 2.0] } else { [0.0; 3] },
+            extent: if burning {
+                [x / 2.0, 0.0, z / 2.0]
+            } else {
+                [0.0; 3]
+            },
             melted: round_to(t.burn.melted, 0.01),
             ..Heat::default()
         };

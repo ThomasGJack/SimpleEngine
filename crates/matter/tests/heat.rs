@@ -11,20 +11,39 @@ fn every_solid_and_liquid_has_a_complete_profile() {
         let Ok(t) = library.thermal(&m.id) else {
             continue;
         };
-        assert!(t.specific_heat.value > 50.0 && t.specific_heat.value < 20_000.0, "{t:?}");
+        assert!(
+            t.specific_heat.value > 50.0 && t.specific_heat.value < 20_000.0,
+            "{t:?}"
+        );
         assert!(t.conductivity.value > 0.0, "{t:?}");
         assert!((0.0..=1.0).contains(&t.emissivity.value), "{t:?}");
         if let Some(f) = &t.fuel {
             burning += 1;
             assert!((1e6..1.5e8).contains(&f.combustion.value), "{} {f:?}", m.id);
             assert!((1e4..1e7).contains(&f.gasification.value), "{} {f:?}", m.id);
-            assert!((150.0..1000.0).contains(&f.ignition.value), "{} {f:?}", m.id);
+            assert!(
+                (150.0..1000.0).contains(&f.ignition.value),
+                "{} {f:?}",
+                m.id
+            );
         }
         println!(
             "{} c={:.0} k={} e={} Tf={:?} Teb={:?} {} {}",
-            m.id, t.specific_heat.value, t.conductivity.value, t.emissivity.value, t.melting, t.boiling,
-            t.fuel.as_ref().map_or("-".into(), |f| format!("allume={:.0} dHc={:.1} L={:.2} r={} s={} x={}",
-                f.ignition.value, f.combustion.value/1e6, f.gasification.value/1e6, f.residue.value, f.soot.value, f.radiant.value)),
+            m.id,
+            t.specific_heat.value,
+            t.conductivity.value,
+            t.emissivity.value,
+            t.melting,
+            t.boiling,
+            t.fuel.as_ref().map_or("-".into(), |f| format!(
+                "allume={:.0} dHc={:.1} L={:.2} r={} s={} x={}",
+                f.ignition.value,
+                f.combustion.value / 1e6,
+                f.gasification.value / 1e6,
+                f.residue.value,
+                f.soot.value,
+                f.radiant.value
+            )),
             m.family,
         );
     }

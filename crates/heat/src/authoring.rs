@@ -110,7 +110,9 @@ fn positive(name: &str, values: &[f32]) -> Result<(), String> {
     if values.iter().all(|v| v.is_finite() && *v > 0.0) {
         Ok(())
     } else {
-        Err(format!("« {name} » : nombres positifs attendus, reçu {values:?}"))
+        Err(format!(
+            "« {name} » : nombres positifs attendus, reçu {values:?}"
+        ))
     }
 }
 
@@ -174,7 +176,9 @@ pub fn heat_command(world: &mut World, request: &HeatRequest) -> Result<Plan, St
     if request.ignite && thermal.fuel.is_none() {
         return Err(format!(
             "« {} » ne brûle pas",
-            library.material(&material).map_or(material.as_str(), |m| &m.name_fr)
+            library
+                .material(&material)
+                .map_or(material.as_str(), |m| &m.name_fr)
         ));
     }
     if let Some(seconds) = request.seconds {
@@ -193,10 +197,19 @@ pub fn heat_command(world: &mut World, request: &HeatRequest) -> Result<Plan, St
             json_of(&Heat {
                 temperature,
                 surface: temperature,
+                melted: f32::from(u8::from(
+                    thermal.melting.is_some_and(|m| f64::from(temperature) > m),
+                )),
                 ..Heat::default()
             })?,
         ));
         said.push(format!("départ à {start} °C"));
+    }
+    if request.watts.is_some() && request.celsius.is_some() {
+        return Err(
+            "« watts » et « celsius » ensemble : choisissez une puissance ou une température imposée"
+                .to_owned(),
+        );
     }
     let heats = request.ignite || request.watts.is_some() || request.celsius.is_some();
     if heats {
@@ -206,10 +219,7 @@ pub fn heat_command(world: &mut World, request: &HeatRequest) -> Result<Plan, St
         }
         let source = HeatSource {
             power,
-            temperature: request
-                .celsius
-                .map(|c| kelvin("celsius", c))
-                .transpose()?,
+            temperature: request.celsius.map(|c| kelvin("celsius", c)).transpose()?,
             face: request.face,
             flame: request.ignite,
             insulated: request.insulated,

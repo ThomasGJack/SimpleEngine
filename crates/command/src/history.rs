@@ -36,6 +36,29 @@ pub struct CommandHistory {
     revision: u64,
 }
 
+/// Retire d'une annulation ce que la simulation a déjà fait elle-même : un composant à enlever
+/// qui n'est plus là (source de chaleur épuisée), une entité à supprimer qui a disparu (jet
+/// d'eau vide). Le reste de l'annulation s'applique normalement.
+fn without_done(command: Command, world: &mut World, registry: &ComponentRegistry) -> Command {
+    let keep = |command: &Command, world: &mut World| match command {
+        Command::RemoveComponent { id, name } => crate::entity_by_id(world, *id)
+            .map_or(true, |e| !matches!(registry.get(world, e, name), Ok(None))),
+        Command::DeleteEntity { id } => crate::entity_by_id(world, *id).is_ok(),
+        _ => true,
+    };
+    match command {
+        Command::Batch { label, commands } => Command::Batch {
+            label,
+            commands: commands.into_iter().filter(|c| keep(c, world)).collect(),
+        },
+        single if !keep(&single, world) => Command::Batch {
+            label: "déjà fait".to_owned(),
+            commands: Vec::new(),
+        },
+        single => single,
+    }
+}
+
 impl Default for CommandHistory {
     fn default() -> Self {
         Self::with_limit(DEFAULT_HISTORY_LIMIT)
@@ -119,7 +142,7 @@ impl CommandHistory {
             .undo
             .pop_back()
             .ok_or(CommandError::NothingTo("rien à annuler"))?;
-        match done.inverse.clone().apply(world, registry) {
+        match without_done(done.inverse.clone(), world, registry).apply(world, registry) {
             Ok((output, inverse)) => {
                 if self.record_applied {
                     self.applied.push(done.inverse.clone());
@@ -161,7 +184,7 @@ impl CommandHistory {
             .pop()
             .ok_or(CommandError::NothingTo("rien à rétablir"))?;
         // `done.inverse` est ici la commande d'origine, avec les IDs déjà attribués.
-        match done.inverse.clone().apply(world, registry) {
+        match without_done(done.inverse.clone(), world, registry).apply(world, registry) {
             Ok((output, inverse)) => {
                 if self.record_applied {
                     self.applied.push(done.inverse.clone());

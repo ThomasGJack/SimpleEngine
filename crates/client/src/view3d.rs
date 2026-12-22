@@ -1016,6 +1016,7 @@ where
             Option<&se_core::PreviousTransform3d>,
             Option<&se_ecs::Material3d>,
             Option<&Animator>,
+            Option<(&se_ecs::Heat, Option<&se_physics::Collider3d>)>,
         )>();
         let count = q.iter(world).len();
         order.reserve(count);
@@ -1023,7 +1024,9 @@ where
         // Cache local chemin → modèle au hachage rapide (FNV).
         let mut ids: HashMap<&str, ModelId, std::hash::BuildHasherDefault<Fnv>> =
             HashMap::default();
-        for (entity, scene_order, model, current, previous, material, animator) in q.iter(world) {
+        for (entity, scene_order, model, current, previous, material, animator, heat) in
+            q.iter(world)
+        {
             if models.hidden == Some(entity) {
                 continue;
             }
@@ -1040,10 +1043,12 @@ where
                     id
                 }
             };
-            let extra = if material.is_some() || animator.is_some() {
+            let heat = heat.and_then(|(heat, collider)| {
+                crate::effects3d::heat_look(entity, &transform, collider, heat)
+            });
+            let extra = if material.is_some() || animator.is_some() || heat.is_some() {
                 extras.push(ModelExtras {
-                    material: material
-                        .map(|m| (crate::effects3d::material_override(m), m.shader.clone())),
+                    material: crate::effects3d::hot_material(material, heat),
                     animator: animator.map(|a| (a.clip.clone(), a.time, a.speed, a.looping)),
                 });
                 (extras.len() - 1) as u32

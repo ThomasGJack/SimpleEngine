@@ -112,7 +112,9 @@ pub fn step(
         Some(s) => heat[0] += s.power * dt,
         None => {}
     }
-    burn(state, tank, thermals, exposure, around, dt, &mut heat, &mut out);
+    burn(
+        state, tank, thermals, exposure, around, dt, &mut heat, &mut out,
+    );
 
     let (mut joules, mut capacity, mut liquid, mut total) = (0.0, 0.0, 0.0, 0.0);
     for (i, thermal) in thermals.iter().enumerate() {
@@ -129,7 +131,11 @@ pub fn step(
                 let gone = (spare / thermal.vaporization.value).min(mass);
                 state.enthalpy[i] = most;
                 state.mass[i] -= gone;
-                out.steam += if thermal.fuel.is_none() { gone / dt } else { 0.0 };
+                out.steam += if thermal.fuel.is_none() {
+                    gone / dt
+                } else {
+                    0.0
+                };
             }
         }
         let (t, melted) = thermal.state(state.enthalpy[i]);
@@ -180,15 +186,14 @@ fn burn(
     // La flamme voisine chauffe d'abord une fine couche : le point d'éclair est vite atteint.
     let skin = kelvin + (exposure.radiation / 500.0).min(300.0);
     let lights = exposure.pilot && skin >= fuel.ignition.value;
-    state.burning[0] =
-        alive && (state.burning[0] || lights || kelvin >= fuel.autoignition.value);
+    state.burning[0] = alive && (state.burning[0] || lights || kelvin >= fuel.autoignition.value);
     if !state.burning[0] {
         return;
     }
     let area = tank.base_area();
     let width = (4.0 * area / std::f64::consts::PI).sqrt();
-    let flux = ((POOL_SMALL + POOL_LARGE * (1.0 - (-2.0 * width).exp())) * oxygen)
-        + exposure.radiation;
+    let flux =
+        ((POOL_SMALL + POOL_LARGE * (1.0 - (-2.0 * width).exp())) * oxygen) + exposure.radiation;
     // Le liquide qui monte vers la surface chauffe jusqu'à l'ébullition, puis s'évapore.
     let need = fuel.gasification.value
         + thermal.specific_heat.value

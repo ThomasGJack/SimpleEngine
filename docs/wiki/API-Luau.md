@@ -14,6 +14,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [physics](#physics) : Rayons, vitesses, poussées (9)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
+- [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [camera](#camera) : Caméra du jeu (5)
 - [ui](#ui) : Écrans et menus du jeu (6)
 - [nav](#nav) : Déplacement des personnages (7)
@@ -165,6 +166,18 @@ Fin d'un trajet lancé par nav.go_to : true si le but est atteint, false s'il es
 ```lua
 function on_arrive(self: EntityId, reached: boolean)
     log.info(if reached then "arrivé" else "pas de chemin")
+end
+```
+
+### on_fire
+
+L'objet prend feu (true) ou s'éteint (false) ; position : centre des flammes. Un objet entièrement brûlé a déjà disparu : seuls les scripts globaux reçoivent alors l'extinction.
+
+```lua
+function on_fire(self: EntityId, burning: boolean, position: Vec3)
+    if burning then
+        log.warn("au feu !", position)
+    end
 end
 ```
 
@@ -777,6 +790,79 @@ Reflet selon l'angle (degrés) et couleur selon l'épaisseur (mètres) d'un liqu
 ```lua
 local eau = liquid.optics({ liquid = "eau", angles = { 0, 80 } })
 log.info("reflet de face", eau.reflectance_by_angle["0"])
+```
+
+## heat
+
+Chaleur et feu : allumer, éteindre, mesurer.
+
+### heat.object
+
+`heat.object(args: {id: EntityId, ignite: boolean?, watts: number?, celsius: number?, face: string?, insulated: boolean?, seconds: number?, start_celsius: number?, stop: boolean?}): EntityId`
+
+Allume, chauffe ou refroidit un objet en vraie matière ou une cuve ; renvoie son identifiant.
+
+```lua
+local caisse = entity.create({ Transform3d = { translation = { 0, 1, 0 } }, RealMaterial = { material = "pine_white" } })
+material.apply(caisse, "pin")
+heat.object({ id = caisse, ignite = true })
+```
+
+### heat.room
+
+`heat.room(args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, opening: {number}?, open: boolean?}): EntityId`
+
+Crée ou modifie l'air d'une pièce fermée : chaleur, oxygène et fumée.
+
+```lua
+local piece = heat.room({ position = { 0, 0, 0 }, size = { 4, 2.5, 4 } })
+heat.room({ id = piece, open = false })
+```
+
+### heat.spray
+
+`heat.spray(args: {id: EntityId?, name: string?, target: EntityId?, position: {number}?, agent: string?, liters_per_minute: number?, radius: number?, liters: number?, on: boolean?}): EntityId`
+
+Verse de l'eau ("water") ou de la mousse ("foam") sur un objet ou un endroit.
+
+```lua
+heat.spray({ position = { 0, 1, 0 }, radius = 2, liters = 30, agent = "foam" })
+```
+
+### heat.state
+
+`heat.state(args: {id: EntityId?}): {objects: {any}, rooms: {any}, computed: number, problems: {string}}`
+
+Températures en °C, flammes, combustible et résistance restants de tout ce qui est chaud.
+
+```lua
+for _, objet in heat.state({}).objects do
+    log.info(objet.id, objet.celsius, objet.burning)
+end
+```
+
+### heat.at
+
+`heat.at(position: {number}): {air_celsius: number, oxygen_percent: number, smoke_g_per_m3: number, radiation_kw_per_m2: number, in_flames: boolean, danger: string}`
+
+Ce que subit quelqu'un à cet endroit ; danger : "aucun", "douloureux" ou "mortel".
+
+```lua
+local ici = heat.at({ 0, 1, 0 })
+if ici.danger ~= "aucun" then
+    log.warn("trop chaud", ici.radiation_kw_per_m2)
+end
+```
+
+### heat.glow
+
+`heat.glow(celsius: number): {celsius: number, color: {number}, luminance_cd_per_m2: number, visible: boolean}`
+
+Couleur d'un objet chauffé à cette température (loi de Planck).
+
+```lua
+local rouge = heat.glow(800).color
+log.info(rouge[1], rouge[2], rouge[3])
 ```
 
 ## camera

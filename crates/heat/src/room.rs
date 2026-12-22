@@ -30,7 +30,8 @@ pub fn step(room: &mut RoomAir, power: f64, radiated: f64, soot: f64, outside: f
     // Implicite : stable quel que soit le pas.
     let loss = WALLS * walls + vent * AIR_HEAT;
     let capacity = mass * AIR_HEAT;
-    let next = (kelvin * capacity + dt * (power - radiated + loss * outside)) / (capacity + dt * loss);
+    let next =
+        (kelvin * capacity + dt * (power - radiated + loss * outside)) / (capacity + dt * loss);
     room.temperature = next.clamp(100.0, 1500.0) as f32;
 
     // Fractions en masse : l'oxygène pèse 32 g/mol, l'air 29.

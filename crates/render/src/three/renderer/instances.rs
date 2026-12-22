@@ -258,10 +258,8 @@ impl Renderer3d {
         if let Some(material) = &instance.material {
             r.joints[2] = overrides.len() as u32;
             let extent = || {
-                let (lo, hi) = self
-                    .model_bounds(instance.model)
-                    .unwrap_or((Vec3::ZERO, Vec3::ONE));
-                (lo.y, hi.y)
+                self.model_bounds(instance.model)
+                    .unwrap_or((Vec3::ZERO, Vec3::ONE))
             };
             OverrideGpu::push(material, extent, overrides);
         }

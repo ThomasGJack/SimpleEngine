@@ -1177,6 +1177,21 @@ impl ScriptHost {
                     self.queue_global_event("on_anim_event", &all, calls);
                     self.queue_entity_event(targets, entity, "on_anim_event", rest, calls);
                 }
+                Signal::Fire {
+                    entity,
+                    burning,
+                    position,
+                    ..
+                } => {
+                    let rest = vec![
+                        EventArg::Json(burning.into()),
+                        EventArg::Json(serde_json::json!(position)),
+                    ];
+                    let mut all = vec![EventArg::Id(entity)];
+                    all.extend(rest.iter().cloned());
+                    self.queue_global_event("on_fire", &all, calls);
+                    self.queue_entity_event(targets, entity, "on_fire", rest, calls);
+                }
                 Signal::Hurt { target, damage, by } => {
                     let rest = vec![EventArg::Json(damage.into()), EventArg::id_or_nil(by)];
                     let mut all = vec![EventArg::Id(target)];

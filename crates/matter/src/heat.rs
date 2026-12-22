@@ -114,12 +114,10 @@ fn table(rows: &[(f64, f64)], x: f64) -> f64 {
     if rows.first().is_some_and(|r| x <= r.0) {
         return first;
     }
-    rows.windows(2)
-        .find(|w| x <= w[1].0)
-        .map_or(last, |w| {
-            let t = (x - w[0].0) / (w[1].0 - w[0].0);
-            w[0].1 + t * (w[1].1 - w[0].1)
-        })
+    rows.windows(2).find(|w| x <= w[1].0).map_or(last, |w| {
+        let t = (x - w[0].0) / (w[1].0 - w[0].0);
+        w[0].1 + t * (w[1].1 - w[0].1)
+    })
 }
 
 impl Thermal {
@@ -250,42 +248,49 @@ impl Library {
             .value(Property::MeltingPoint)
             .or_else(|| (m.family == "ice").then_some(CELSIUS))
             .or_else(|| steel.then_some(1790.0));
-        let fuel = fuel_class(m).map(|(class, [ignition, combustion, gasification, residue, soot])| {
-            let why = format!("valeur de la classe « {class} »");
-            let autoignition = if m.is_liquid() || m.is_gas() {
-                or(Property::IgnitionTemperature, 1.0, 520.0, &why)
-            } else {
-                Sourced::new(
-                    873.15,
-                    Origin::Measured,
-                    "usda-fire : cellulose sans flamme pilote, environ 600 °C",
-                )
-            };
-            let pilot = if m.is_liquid() {
-                or(Property::FlashPoint, 1.0, ignition, &why)
-            } else {
-                or(Property::IgnitionTemperature, 1.0, ignition, &why)
-            };
-            let latent = if m.is_liquid() {
-                Property::HeatOfVaporization
-            } else {
-                Property::HeatOfGasification
-            };
-            Fuel {
-                ignition: pilot,
-                autoignition,
-                combustion: or(Property::HeatOfCombustion, 1e6, combustion * 1e6, &why),
-                gasification: or(
-                    latent,
-                    if m.is_liquid() { 1e3 } else { 1e6 },
-                    gasification * 1e6,
-                    &why,
-                ),
-                residue: or(Property::CharYield, 1.0, residue, &why),
-                soot: or(Property::SootYield, 1.0, soot, &why),
-                radiant: or(Property::RadiantFraction, 1.0, 0.3, "feux de nappe : 0,25 à 0,35"),
-            }
-        });
+        let fuel = fuel_class(m).map(
+            |(class, [ignition, combustion, gasification, residue, soot])| {
+                let why = format!("valeur de la classe « {class} »");
+                let autoignition = if m.is_liquid() || m.is_gas() {
+                    or(Property::IgnitionTemperature, 1.0, 520.0, &why)
+                } else {
+                    Sourced::new(
+                        873.15,
+                        Origin::Measured,
+                        "usda-fire : cellulose sans flamme pilote, environ 600 °C",
+                    )
+                };
+                let pilot = if m.is_liquid() {
+                    or(Property::FlashPoint, 1.0, ignition, &why)
+                } else {
+                    or(Property::IgnitionTemperature, 1.0, ignition, &why)
+                };
+                let latent = if m.is_liquid() {
+                    Property::HeatOfVaporization
+                } else {
+                    Property::HeatOfGasification
+                };
+                Fuel {
+                    ignition: pilot,
+                    autoignition,
+                    combustion: or(Property::HeatOfCombustion, 1e6, combustion * 1e6, &why),
+                    gasification: or(
+                        latent,
+                        if m.is_liquid() { 1e3 } else { 1e6 },
+                        gasification * 1e6,
+                        &why,
+                    ),
+                    residue: or(Property::CharYield, 1.0, residue, &why),
+                    soot: or(Property::SootYield, 1.0, soot, &why),
+                    radiant: or(
+                        Property::RadiantFraction,
+                        1.0,
+                        0.3,
+                        "feux de nappe : 0,25 à 0,35",
+                    ),
+                }
+            },
+        );
         Ok(Thermal {
             id: m.id.clone(),
             density,
@@ -310,13 +315,21 @@ impl Library {
             fusion: or(
                 Property::HeatOfFusion,
                 1e3,
-                if m.family == "ice" { 333_600.0 } else { 247_000.0 },
+                if m.family == "ice" {
+                    333_600.0
+                } else {
+                    247_000.0
+                },
                 if m.family == "ice" { "glace" } else { "fer" },
             ),
             boiling: m.value(Property::BoilingPoint),
             vaporization: or(Property::HeatOfVaporization, 1e3, 1e6, "matières voisines"),
             fuel,
-            moisture: if m.family == "wood" { WOOD_MOISTURE } else { 0.0 },
+            moisture: if m.family == "wood" {
+                WOOD_MOISTURE
+            } else {
+                0.0
+            },
             weakening: if steel {
                 Weakening::Steel
             } else if metal {
@@ -366,8 +379,10 @@ pub fn blackbody(kelvin: f64) -> ([f32; 3], f64) {
         xyz[0] += radiance
             * (1.056 * bell(nm, 599.8, 37.9, 31.0) + 0.362 * bell(nm, 442.0, 16.0, 26.7)
                 - 0.065 * bell(nm, 501.1, 20.4, 26.2));
-        xyz[1] += radiance * (0.821 * bell(nm, 568.8, 46.9, 40.5) + 0.286 * bell(nm, 530.9, 16.3, 31.1));
-        xyz[2] += radiance * (1.217 * bell(nm, 437.0, 11.8, 36.0) + 0.681 * bell(nm, 459.0, 26.0, 13.8));
+        xyz[1] +=
+            radiance * (0.821 * bell(nm, 568.8, 46.9, 40.5) + 0.286 * bell(nm, 530.9, 16.3, 31.1));
+        xyz[2] +=
+            radiance * (1.217 * bell(nm, 437.0, 11.8, 36.0) + 0.681 * bell(nm, 459.0, 26.0, 13.8));
     }
     let [x, y, z] = xyz;
     let luminance = 683.0 * y;

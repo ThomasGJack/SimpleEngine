@@ -178,6 +178,7 @@ impl GameServer {
         // Les liquides (phase 153) poussent les corps juste avant le pas de physique.
         se_physics::register_physics3d_components(&mut engine.registry)?;
         se_liquid::install_liquids(&mut engine);
+        se_heat::install_heat(&mut engine);
         se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
         // Monde modifiable (phase 29) : composants connus avant de relire un instantané.
         se_building::register_building_components(&mut engine.registry)?;
@@ -255,6 +256,10 @@ impl GameServer {
             "ActiveRagdoll",
             "Allure",
         ] {
+            replication.add(name, &engine.registry)?;
+        }
+        // Phase 154 : chaleur visible et jets d'eau ; le calcul reste au serveur.
+        for name in ["Heat", "Spray"] {
             replication.add(name, &engine.registry)?;
         }
         se_vehicle::add_replication(&mut replication, &engine.registry)?;

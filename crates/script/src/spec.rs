@@ -331,6 +331,16 @@ pub const API_EVENTS: &[ApiEvent] = &[
         example: "function on_arrive(self: EntityId, reached: boolean)\n    log.info(if reached then \"arrivé\" else \"pas de chemin\")\nend",
     },
     ApiEvent {
+        name: "on_fire",
+        params: &[
+            ("self", "EntityId"),
+            ("burning", "boolean"),
+            ("position", "Vec3"),
+        ],
+        doc: "L'objet prend feu (true) ou s'éteint (false) ; position : centre des flammes. Un objet entièrement brûlé a déjà disparu : seuls les scripts globaux reçoivent alors l'extinction.",
+        example: "function on_fire(self: EntityId, burning: boolean, position: Vec3)\n    if burning then\n        log.warn(\"au feu !\", position)\n    end\nend",
+    },
+    ApiEvent {
         name: "on_see",
         params: &[("self", "EntityId"), ("other", "EntityId?")],
         doc: "L'entité, qui porte des sens (composant Senses), vient de repérer quelqu'un.",
@@ -1037,6 +1047,7 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "liquid",
         "Liquides réels : cuves, lacs, flottaison, reflets",
     ),
+    ("heat", "Chaleur et feu : allumer, éteindre, mesurer"),
     ("camera", "Caméra du jeu"),
     ("ui", "Écrans et menus du jeu"),
     ("nav", "Déplacement des personnages"),

@@ -75,6 +75,12 @@ impl Block {
         self.center + self.rotation * local
     }
 
+    /// Axe local le plus long : celui de [`se_ecs::Heat::profile`].
+    #[must_use]
+    pub fn long_axis(&self) -> usize {
+        longest(self.half.to_array().map(f64::from))
+    }
+
     /// Rayon de la sphère qui l'entoure.
     #[must_use]
     pub fn radius(&self) -> f32 {
@@ -163,7 +169,8 @@ impl Grid {
     #[must_use]
     pub fn center(&self, cell: usize) -> Vec3 {
         let p = self.place(cell);
-        let at = |i: usize| ((p[i] as f64 + 0.5 - self.cells[i] as f64 / 2.0) * self.step[i]) as f32;
+        let at =
+            |i: usize| ((p[i] as f64 + 0.5 - self.cells[i] as f64 / 2.0) * self.step[i]) as f32;
         Vec3::new(at(0), at(1), at(2))
     }
 
@@ -209,11 +216,19 @@ impl Grid {
     /// Axe le plus long.
     #[must_use]
     pub fn long_axis(&self) -> usize {
-        let size = |i: usize| self.step[i] * self.cells[i] as f64;
-        (0..3).fold(0, |best, i| {
-            if size(i) > size(best) * 1.0001 { i } else { best }
-        })
+        longest([0, 1, 2].map(|i| self.step[i] * self.cells[i] as f64))
     }
+}
+
+/// Plus grande des trois tailles ; à égalité, la première.
+fn longest(size: [f64; 3]) -> usize {
+    (0..3).fold(0, |best, i| {
+        if size[i] > size[best] * 1.0001 {
+            i
+        } else {
+            best
+        }
+    })
 }
 
 impl Side {

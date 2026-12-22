@@ -40,6 +40,7 @@ mod extension;
 mod fast;
 mod flow;
 mod game;
+mod heat;
 mod host;
 mod liquid;
 mod log;

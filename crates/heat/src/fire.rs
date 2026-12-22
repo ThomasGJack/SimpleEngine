@@ -146,7 +146,9 @@ fn lean(power: f64, radius: f32, wind: [f32; 2]) -> Vec3 {
     }
     // Vitesse de l'air appelé par le feu : (g Q / (ρ cp T D))^(1/3).
     let width = (2.0 * f64::from(radius)).max(0.05);
-    let pull = (9.81 * power / (1.2 * 1005.0 * 293.0 * width)).cbrt().max(0.1);
+    let pull = (9.81 * power / (1.2 * 1005.0 * 293.0 * width))
+        .cbrt()
+        .max(0.1);
     let ratio = speed / pull;
     let cosine = if ratio <= 1.0 {
         1.0

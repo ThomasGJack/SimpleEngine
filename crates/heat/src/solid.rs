@@ -130,9 +130,15 @@ pub fn matches(state: &HeatState, grid: &Grid) -> bool {
     state.cells.map(usize::from) == grid.cells
         && state.skin.len() == grid.sides().count()
         && state.enthalpy.len() == n
-        && [&state.fuel, &state.water, &state.film, &state.foam, &state.creep]
-            .iter()
-            .all(|v| v.len() == n)
+        && [
+            &state.fuel,
+            &state.water,
+            &state.film,
+            &state.foam,
+            &state.creep,
+        ]
+        .iter()
+        .all(|v| v.len() == n)
         && state.burning.len() == n
 }
 
@@ -146,6 +152,32 @@ fn gain(ts: f64, e: &Exposure, around: &Around, emissivity: f64, burning: bool) 
         air_convection(ts - around.air, around.wind) * (around.air - ts)
     };
     emissivity * (e.radiation + sky) + air + e.gas.1 * (e.gas.0 - ts)
+}
+
+/// Zéro de `miss(t) = g(t) − t` où `g` décroît, à partir d'une estimation : il est toujours
+/// entre `t` et `t + miss(t)`. Fausse position (Illinois), quelques évaluations suffisent.
+fn balance(guess: f64, miss: impl Fn(f64) -> f64) -> f64 {
+    const CLOSE: f64 = 1e-3;
+    let (mut a, mut fa) = (guess, miss(guess));
+    if fa.abs() < CLOSE {
+        return a;
+    }
+    let mut b = (a + fa).clamp(1.0, 4000.0);
+    let mut fb = miss(b);
+    for _ in 0..40 {
+        if fb.abs() < CLOSE || (a - b).abs() < CLOSE {
+            break;
+        }
+        let next = (a * fb - b * fa) / (fb - fa);
+        let found = miss(next);
+        if found * fb < 0.0 {
+            (a, fa) = (b, fb);
+        } else {
+            fa *= 0.5;
+        }
+        (b, fb) = (next, found);
+    }
+    b
 }
 
 /// Avance un objet de `dt` secondes.
@@ -189,8 +221,7 @@ pub fn step(
         given: Vec::with_capacity(exposures.len()),
         ..Burn::default()
     };
-    let oxygen =
-        ((around.oxygen - LEAST_OXYGEN) / (AIR_OXYGEN - LEAST_OXYGEN)).clamp(0.0, 1.0);
+    let oxygen = ((around.oxygen - LEAST_OXYGEN) / (AIR_OXYGEN - LEAST_OXYGEN)).clamp(0.0, 1.0);
     let flame = (FLAME_CONVECTION + FLAME_RADIATION * (1.0 - (-2.0 * flame_size).exp())) * oxygen;
     let mut gas = vec![0.0; n];
     let mut burning_area = vec![0.0; n];
@@ -223,8 +254,14 @@ pub fn step(
         let rate = 4.0 / (std::f64::consts::PI * inertia);
         let settle = std::f64::consts::PI * thick * thick * thermal.density * wet_heat / (16.0 * k);
         let keep = (-dt / settle).exp();
+        // Flux retourné : l'écart s'efface dans l'épaisseur au rythme du premier mode de la
+        // plaque, d²/(π² α), donc θ² en π³/8 ≈ 3,9 fois moins de temps que τ.
+        let fade = (-dt * std::f64::consts::PI.powi(3) / (8.0 * settle)).exp();
         let old = state.skin[i];
-        let skin = |q: f64| old * keep + q * q.abs() * rate * settle * (1.0 - keep);
+        let skin = |q: f64| {
+            old * if q * old < 0.0 { fade } else { keep }
+                + q * q.abs() * rate * settle * (1.0 - keep)
+        };
         // Une face brûle si elle est restée à la température où elle se change en gaz.
         let ignition = thermal
             .fuel
@@ -246,18 +283,16 @@ pub fn step(
         }
 
         // Température de surface : l'unique point où le flux reçu à `ts` donne bien `ts`.
-        let miss = |ts: f64| tc + root(skin(gain(ts, &own, around, emissivity, burning))) - ts;
-        let (mut low, mut high) = (around.air.min(tc).min(200.0), 3500.0_f64.max(tc));
-        for _ in 0..22 {
-            let middle = 0.5 * (low + high);
-            if miss(middle) > 0.0 {
-                low = middle;
-            } else {
-                high = middle;
-            }
-        }
-        let mut ts = 0.5 * (low + high);
+        let mut ts = balance(tc + root(old), |ts| {
+            tc + root(skin(gain(ts, &own, around, emissivity, burning))) - ts
+        });
         let mut q = gain(ts, &own, around, emissivity, burning);
+        if q < 0.0 && ts > around.air && tc <= around.air {
+            // Une surface tiède ne refroidit jamais l'objet sous la température de l'air.
+            state.skin[i] = 0.0;
+            out.hottest = out.hottest.max(tc);
+            continue;
+        }
         if state.film[cell] > 0.0 && ts > BOILING {
             // Mouillée, la surface ne dépasse pas 100 °C : le reste évapore l'eau.
             let into = (across * (BOILING - tc)).max(-1.0e6);
@@ -286,7 +321,8 @@ pub fn step(
                 q = inward;
                 burning_area[cell] += area;
             } else if (ts >= ignition && (e.pilot || state.burning[cell]))
-                || ts >= fuel.autoignition.value {
+                || ts >= fuel.autoignition.value
+            {
                 lit[cell] = true;
             }
         }

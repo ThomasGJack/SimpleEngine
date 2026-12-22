@@ -140,6 +140,22 @@ declare liquid: {
     optics: (args: {liquid: string, angles: {number}?, meters: {number}?}) -> any,
 }
 
+-- Chaleur et feu : allumer, éteindre, mesurer
+declare heat: {
+    -- Allume, chauffe ou refroidit un objet en vraie matière ou une cuve ; renvoie son identifiant.
+    object: (args: {id: EntityId, ignite: boolean?, watts: number?, celsius: number?, face: string?, insulated: boolean?, seconds: number?, start_celsius: number?, stop: boolean?}) -> EntityId,
+    -- Crée ou modifie l'air d'une pièce fermée : chaleur, oxygène et fumée.
+    room: (args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, opening: {number}?, open: boolean?}) -> EntityId,
+    -- Verse de l'eau ("water") ou de la mousse ("foam") sur un objet ou un endroit.
+    spray: (args: {id: EntityId?, name: string?, target: EntityId?, position: {number}?, agent: string?, liters_per_minute: number?, radius: number?, liters: number?, on: boolean?}) -> EntityId,
+    -- Températures en °C, flammes, combustible et résistance restants de tout ce qui est chaud.
+    state: (args: {id: EntityId?}) -> {objects: {any}, rooms: {any}, computed: number, problems: {string}},
+    -- Ce que subit quelqu'un à cet endroit ; danger : "aucun", "douloureux" ou "mortel".
+    at: (position: {number}) -> {air_celsius: number, oxygen_percent: number, smoke_g_per_m3: number, radiation_kw_per_m2: number, in_flames: boolean, danger: string},
+    -- Couleur d'un objet chauffé à cette température (loi de Planck).
+    glow: (celsius: number) -> {celsius: number, color: {number}, luminance_cd_per_m2: number, visible: boolean},
+}
+
 -- Caméra du jeu
 declare camera: {
     -- Caméra du jeu, ou nil s'il n'y en a pas encore.

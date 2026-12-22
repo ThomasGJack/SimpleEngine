@@ -253,7 +253,12 @@ impl Environment {
         let swing = 5.0 * (1.0 - self.weather.cloud_cover() * 0.7);
         let hour = (self.time_of_day - 15.0) / 24.0 * std::f32::consts::TAU;
         let air = mean + swing * hour.cos();
-        273.15 + if self.weather == Weather::Snow { air.min(-1.0) } else { air }
+        273.15
+            + if self.weather == Weather::Snow {
+                air.min(-1.0)
+            } else {
+                air
+            }
     }
 
     /// Eau de pluie reçue par le sol (kg/(m².s)) : 10 mm/h sous l'averse la plus forte.

@@ -18,7 +18,8 @@ pub struct Heat {
     pub temperature: f32,
     /// Température la plus haute de la surface (K).
     pub surface: f32,
-    /// Températures (K) le long du plus grand axe local, du côté négatif au côté positif.
+    /// Températures (K) le long du plus grand axe local, du côté négatif au côté positif,
+    /// bouts compris.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub profile: Vec<f32>,
     /// Puissance dégagée par les flammes (W) ; 0 : pas de flamme.

@@ -91,8 +91,8 @@ pub use massive::{
     ScatterInstance, ScatterSettings,
 };
 pub use material::{
-    MAX_SURFACE_LAYERS, MaterialOverride, NprStyle, ShaderId, ShadingModel, SurfaceLayer,
-    SurfaceLayerKind, SurfaceLayerMask, SurfacePattern,
+    HEAT_POINTS, HeatLook, MAX_SURFACE_LAYERS, MaterialOverride, NITS_PER_UNIT, NprStyle, ShaderId,
+    ShadingModel, SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask, SurfacePattern, heat_glow,
 };
 pub use model::{MaterialData, MeshData, ModelData, MorphTarget, SkinVertex, Vertex3d};
 pub use myriade::{
