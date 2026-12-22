@@ -76,8 +76,9 @@ impl<'a> WorldGround<'a> {
 
     /// Eau de la scène à la verticale de (x, z).
     fn water(&self, x: f32, z: f32) -> Option<se_liquid::FlowSample> {
-        let (x, z) = self.round(x, z);
-        self.basins?.surface_at(Vec3::new(x, SKY, z))
+        let (x, z) = self.place(x, z);
+        self.basins?
+            .surface_exactly(DVec3::new(x, f64::from(SKY), z))
     }
 
     /// Fond de l'eau de la scène en (x, z), sauf si le sol de repli connaît lui-même cette eau :
