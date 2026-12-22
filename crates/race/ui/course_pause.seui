@@ -17,6 +17,7 @@
           { "type": "text", "text": "Pause", "size": 30 },
           { "type": "button", "id": "course.resume", "text": "Reprendre", "action": "back", "variant": "primary", "width": 320 },
           { "type": "button", "id": "course.restart", "text": "Recommencer", "action": "race.start", "width": 320 },
+          { "type": "button", "id": "course.privacy", "text": "Vie privée", "action": "privacy", "width": 320 },
           { "type": "button", "id": "course.quit", "text": "Retour au menu", "action": "race.menu", "width": 320 }
         ]
       }

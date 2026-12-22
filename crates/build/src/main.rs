@@ -5,7 +5,8 @@
 //!
 //!   --out DOSSIER     sortie (défaut : dist/<exécutable>)
 //!   --steam           runtime compilé avec Steamworks (+ steam_api64.dll)
-//!   --platform NOM    windows | linux | macos | steamdeck (défaut : machine actuelle), ou
+//!   --platform NOM    windows | linux | macos | steamdeck (défaut : machine actuelle),
+//!                     android : .apk signé (phase 147),
 //!                     mobile : assets seuls, textures de téléphone (data.sepak, phase 134)
 //!   --mobile-textures FORMAT  astc | etc2 (avec --platform mobile ; défaut : le projet)
 //!   --target CIBLE    cible Rust (ex. x86_64-pc-windows-msvc ; défaut : celle de la plateforme)
@@ -19,24 +20,27 @@
 //!   --force           (avec --rollback) même si des fichiers ont été retouchés depuis
 //!   --server PARAMS   (avec --web) serveur par défaut de la page, ex. ws=ws://1.2.3.4:5001
 //!   --cargo ARGS…     lance cargo avec ces arguments, sans chemin personnel dans le résultat
+//!   --android-runtime DOSSIER  compile la bibliothèque Android livrée avec l'installeur
 //!   --check FICHIER…  échoue si un exécutable contient un chemin personnel de cette machine
 //! ```
 
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use se_build::android::{Abi, export_runtime};
 use se_build::{BuildOptions, DistPlatform, PrivatePaths, ProjectFile, build};
 
 const USAGE: &str = "usage : sebuild <projet.seproj> [--out DOSSIER] [--steam] \
-                     [--platform windows|linux|macos|steamdeck|mobile] [--mobile-textures astc|etc2] [--target CIBLE] [--runtime FICHIER] \
+                     [--platform windows|linux|macos|steamdeck|android|mobile] [--mobile-textures astc|etc2] [--target CIBLE] [--runtime FICHIER] \
                      [--no-optimize] [--sync-assets] [--upgrade [--dry-run]] [--rollback [--force]] [--web [--server PARAMS]]\n        \
-                     sebuild --cargo ARGUMENTS…\n        sebuild --check FICHIER…";
+                     sebuild --cargo ARGUMENTS…\n        sebuild --android-runtime DOSSIER [--target CIBLE]\n        sebuild --check FICHIER…";
 
 fn main() -> Result<()> {
     let workspace = se_build::default_workspace();
     let mut first = std::env::args().skip(1);
     match first.next().as_deref() {
         Some("--cargo") => return run_cargo(&workspace, first.collect()),
+        Some("--android-runtime") => return export_android_runtime(&workspace, first.collect()),
         Some("--check") => return check_files(&workspace, first.collect()),
         _ => {}
     }
@@ -101,6 +105,12 @@ fn main() -> Result<()> {
             }
             path => project = Some(PathBuf::from(path)),
         }
+    }
+    if mobile_textures.is_some() && !mobile {
+        bail!(
+            "--mobile-textures va avec --platform mobile ; pour un .apk, régler \
+             mobile_textures dans la section [pipeline] du .seproj"
+        );
     }
     if web {
         let out = out.unwrap_or_else(|| PathBuf::from("dist/web"));
@@ -186,6 +196,19 @@ fn run_cargo(workspace: &std::path::Path, args: Vec<String>) -> Result<()> {
     if !status.success() {
         bail!("cargo {} a échoué ({status})", args.join(" "));
     }
+    Ok(())
+}
+
+/// `--android-runtime` : la bibliothèque Android que l'installeur livre à l'éditeur.
+fn export_android_runtime(workspace: &std::path::Path, args: Vec<String>) -> Result<()> {
+    let (out, target) = match args.as_slice() {
+        [out] => (out, None),
+        [out, option, target] if option == "--target" => (out, Some(target.as_str())),
+        _ => bail!("usage : sebuild --android-runtime DOSSIER [--target CIBLE]"),
+    };
+    let abi = Abi::from_target(target)?;
+    let library = export_runtime(workspace, abi, std::path::Path::new(out))?;
+    println!("runtime Android : {}", library.display());
     Ok(())
 }
 

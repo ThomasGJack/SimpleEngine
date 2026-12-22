@@ -8,6 +8,8 @@
 
 use glam::{Mat4, Vec3, Vec4, Vec4Swizzles};
 
+use super::renderer::parallel::{par_chunks, par_fill, par_jobs_if};
+
 /// Position d'un volume par rapport à une pyramide de vue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
@@ -203,14 +205,15 @@ pub struct CullGrid {
     /// Objets trop grands pour une case, ou sans bornes : testés un par un.
     loose: Vec<u32>,
     total: usize,
+    /// Case de chaque objet ([`NO_CELL`] : objet libre) ; mémoire gardée d'une image à l'autre.
+    cell_by_item: Vec<u32>,
 }
+
+/// Objet hors de la grille.
+const NO_CELL: u32 = u32::MAX;
 
 /// Côté maximal de la grille, en cases.
 const MAX_DIM: usize = 64;
-/// Travail (instances × vues) au-delà duquel les vues se répartissent sur plusieurs fils.
-const PARALLEL_MIN: usize = 16_384;
-/// Résultat d'une vue avec son indice.
-type Indexed = (usize, (Vec<u32>, ViewCounts));
 /// Côté minimal d'une case, en mètres.
 const MIN_CELL: f32 = 8.0;
 
@@ -241,11 +244,14 @@ impl CullGrid {
         self.total = spheres.len();
         self.loose.clear();
         self.items.clear();
-        let mut lo = Vec3::splat(f32::MAX);
-        let mut hi = Vec3::splat(f32::MIN);
-        for s in spheres.iter().filter(|s| s.known()) {
-            lo = lo.min(s.center);
-            hi = hi.max(s.center);
+        let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+        for (a, b) in par_chunks(spheres, |part, _| {
+            let empty = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+            part.iter()
+                .filter(|s| s.known())
+                .fold(empty, |(lo, hi), s| (lo.min(s.center), hi.max(s.center)))
+        }) {
+            (lo, hi) = (lo.min(a), hi.max(b));
         }
         if lo.x > hi.x {
             self.dims = [0, 0];
@@ -271,10 +277,13 @@ impl CullGrid {
         // Tri par comptage : nombre par case, débuts, puis remplissage.
         self.starts.clear();
         self.starts.resize(cells + 1, 0);
-        for s in spheres {
-            if let Some(c) = cell_of(s) {
-                self.starts[c + 1] += 1;
-            }
+        // Case de chaque objet, calculée une fois et en parallèle.
+        let mut cell_by_item = std::mem::take(&mut self.cell_by_item);
+        par_fill(&mut cell_by_item, spheres.len(), |i| {
+            cell_of(&spheres[i]).map_or(NO_CELL, |c| c as u32)
+        });
+        for &c in cell_by_item.iter().filter(|c| **c != NO_CELL) {
+            self.starts[c as usize + 1] += 1;
         }
         for c in 0..cells {
             self.starts[c + 1] += self.starts[c];
@@ -284,8 +293,8 @@ impl CullGrid {
         self.boxes.clear();
         self.boxes
             .resize(cells, (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)));
-        for (i, s) in spheres.iter().enumerate() {
-            match cell_of(s) {
+        for (i, (s, &c)) in spheres.iter().zip(&cell_by_item).enumerate() {
+            match (c != NO_CELL).then_some(c as usize) {
                 Some(c) => {
                     self.items[fill[c] as usize] = i as u32;
                     fill[c] += 1;
@@ -296,6 +305,7 @@ impl CullGrid {
                 None => self.loose.push(i as u32),
             }
         }
+        self.cell_by_item = cell_by_item;
         for b in &mut self.boxes {
             *b = if b.0.x > b.1.x {
                 (Vec3::ZERO, Vec3::splat(-1.0))
@@ -337,49 +347,12 @@ impl CullGrid {
         views: &[(Frustum, SizeTest)],
         cull: bool,
     ) -> Vec<(Vec<u32>, ViewCounts)> {
-        let threads = std::thread::available_parallelism()
-            .map_or(1, std::num::NonZeroUsize::get)
-            .min(8)
-            .min(views.len());
         let one = |&(frustum, size): &(Frustum, SizeTest)| {
             let mut list = Vec::new();
             let counts = self.query(spheres, &frustum, size, cull, &mut list);
             (list, counts)
         };
-        if threads <= 1 || self.total * views.len() < PARALLEL_MIN {
-            return views.iter().map(one).collect();
-        }
-        let next = std::sync::atomic::AtomicUsize::new(0);
-        let mut results: Vec<Option<(Vec<u32>, ViewCounts)>> = vec![None; views.len()];
-        let parts: Vec<Vec<Indexed>> = std::thread::scope(|scope| {
-            let handles: Vec<_> = (0..threads)
-                .map(|_| {
-                    scope.spawn(|| {
-                        let mut done = Vec::new();
-                        loop {
-                            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                            let Some(view) = views.get(i) else {
-                                break;
-                            };
-                            done.push((i, one(view)));
-                        }
-                        done
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|h| h.join().unwrap_or_default())
-                .collect()
-        });
-        for (i, r) in parts.into_iter().flatten() {
-            results[i] = Some(r);
-        }
-        results
-            .into_iter()
-            .zip(views)
-            .map(|(r, v)| r.unwrap_or_else(|| one(v)))
-            .collect()
+        par_jobs_if(self.total * views.len(), views.len(), |i| one(&views[i]))
     }
 
     /// Cases `cells` (et objets libres si `loose`) contre la pyramide, ajoutés à `out`.

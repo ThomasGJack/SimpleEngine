@@ -25,7 +25,7 @@ Le **MCP** (Model Context Protocol) est un protocole ouvert qui permet à un ass
 | Véhicules | `vehicle_spawn`, `vehicle_set_params`, `vehicle_bench`, `vehicle_status` ([Voitures réalistes](Voitures-realistes)) |
 | Pixel art | `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_generate` |
 | Build | `build_game`, `build_status` |
-| Fiabilité | `system_list`, `system_enable`, `test_panic`, `upgrade_files`, `session_record`, `session_stop`, `session_replay` |
+| Fiabilité | `system_list`, `system_enable`, `tick_threads`, `test_panic`, `upgrade_files`, `session_record`, `session_stop`, `session_replay` |
 | Découverte | `find_tools` (chercher un outil), `tool_coverage` (couverture par domaine) |
 
 Et aussi : rendu, terrain, végétation, villes, animation, personnages, UI, audio, cinématiques, administration, déploiement… `find_tools` donne la liste à jour.
@@ -51,5 +51,7 @@ Une phrase suffit : « île avec forêt, un labyrinthe et un donjon sous la mont
 - **Vies des habitants** (outils `lives_*`) : « crée une ville de 100 habitants où l'on se souvient de tout » suffit. L'IA crée la ville, signale un vol ou déclenche un incendie, puis lit la vie d'un habitant, la chronique et qui est au courant de quoi.
 - **Foules** (outils `crowd_*`) : « fais la queue devant la boutique », « cette famille marche ensemble », « les gardes se mettent à l'abri du joueur ». `crowd_status` dit si quelqu'un est bloqué ou chevauche son voisin.
 - **Son en relief** (outils `audio_*`) : « mets une radio derrière la porte et vérifie qu'on l'entend moins une fois fermée » suffit. L'IA place le son, lit par où il arrive et combien il perd, puis enregistre ce qu'on entend à un endroit dans un fichier à écouter au casque.
+- **Sons du monde** (outils `world_sound*`) : rien à demander, tout objet qui tombe, frotte ou marche sonne d'après sa matière. « Baisse les bruits de pas » ou « fais entendre du verre qui tombe sur du granit » suffisent pour régler ou essayer.
 - **Sens des PNJ** (outils `senses_*`) : « ajoute un garde qui fait sa ronde et cherche le joueur » suffit. L'IA crée le garde, règle sa vue et son ouïe, fait un bruit pour l'essayer et peut dire pourquoi il voit ou n'entend pas quelqu'un.
+- **Destruction et objets mous** (outils `destruction_*` et `soft_body`) : « construis un mur de brique et casse-le avec une boule de 60 kg » suffit. L'IA choisit la matière, dit à quelle vitesse l'objet cède, le brise, puis le répare. « Pose une balle en mousse sur l'eau » marche aussi.
 - **Instinct, les mini IA locales** (`se_brain`, fichiers `.sebrain`) : de tout petits réseaux de neurones pour les PNJ, qui apprennent dans l'éditeur et tournent dans ton jeu sans Internet ni GPU.

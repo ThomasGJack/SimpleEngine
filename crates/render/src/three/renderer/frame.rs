@@ -96,6 +96,8 @@ pub struct Frame3d<'a> {
     pub sky: Option<Sky>,
     /// Nuages du ciel vivant (phase 159), avec un `sky` dont `living` est vrai.
     pub clouds: Option<&'a CloudScene>,
+    /// Vent local autour de la caméra (phase 158) ; `None` : celui du ciel, partout le même.
+    pub wind_map: Option<&'a WindMap>,
     /// Étendues d'eau ou d'un autre liquide.
     pub water: &'a [WaterSurface],
     /// Cuves, verres et aquariums (phase 153).
@@ -158,6 +160,7 @@ impl<'a> Frame3d<'a> {
             morph_weights: &[],
             sky: None,
             clouds: None,
+            wind_map: None,
             water: &[],
             tanks: &[],
             grass: &[],

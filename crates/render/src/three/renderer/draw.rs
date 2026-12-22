@@ -285,7 +285,7 @@ impl Renderer3d {
                         || self
                             .models
                             .get(i.model.0 as usize)
-                            .is_some_and(|m| m.skeleton.is_some())
+                            .is_some_and(|m| m.is_animated())
                 }))
         {
             plan.uniform.sun_dir[3] = 2.0;
@@ -525,6 +525,7 @@ impl Renderer3d {
         cpu.mark("tri par vue, poses et envoi des instances");
 
         // Maille d'abord : ses clusters retenus pour la caméra projettent aussi leur ombre.
+        self.wind.write(gpu, frame.wind_map);
         let foliage = frame.sky.as_ref().map(FoliageParams::from);
         self.maille.prepare(
             gpu,

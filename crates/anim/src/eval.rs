@@ -230,6 +230,19 @@ pub fn entity_palette(
     evaluate_entity(world, entity, extra, root).map(|r| r.palette())
 }
 
+/// Comme [`entity_palette`] pour plusieurs entités (avec leur matrice monde), sur tous les
+/// cœurs (phase 126). Résultats dans l'ordre de `entities`.
+#[must_use]
+pub fn entity_palettes(
+    world: &World,
+    entities: &[(Entity, Mat4)],
+    extra: f32,
+) -> Vec<Option<Vec<Mat4>>> {
+    se_core::par_map(entities, 4, |_, &(entity, root)| {
+        entity_palette(world, entity, extra, Some(root))
+    })
+}
+
 /// Position monde de chaque nœud nommé (outils MCP, tests).
 #[must_use]
 pub fn entity_joint_positions(world: &World, entity: Entity) -> Option<Vec<(String, Vec3)>> {

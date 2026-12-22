@@ -603,6 +603,8 @@ struct Viewer {
     starved: u32,
     /// Trajet imposé par le monde depuis [`NetServer::take_carried`].
     carried: Vec3,
+    /// Place de l'avatar au début de la logique du tick en cours.
+    before_logic: Option<Vec3>,
     /// Chute finie à la place du joueur pendant que sa connexion se taisait.
     fall: Option<UnaskedFall>,
     known: IdMap<Known>,
@@ -638,6 +640,7 @@ impl Viewer {
             last_applied: 0,
             starved: 0,
             carried: Vec3::ZERO,
+            before_logic: None,
             fall: None,
             known: IdMap::default(),
             cell: None,
@@ -848,6 +851,17 @@ fn walking_state(world: &World, net_id: u32, viewer: &Viewer) -> Option<ControlS
 
 fn pose_in(world: &World, entity: Entity) -> Option<NetPose> {
     plane_pose(world, entity).map(|(transform, height)| NetPose { transform, height })
+}
+
+/// Position d'une entité dans la scène, 2D ou 3D.
+fn place_in(world: &World, entity: Entity) -> Option<Vec3> {
+    world
+        .get::<Transform3d>(entity)
+        .map(|t| t.translation)
+        .or_else(|| {
+            let at = world.get::<Transform>(entity)?.translation;
+            Some(Vec3::new(at.x, at.y, 0.0))
+        })
 }
 
 /// Écrit la pose dans l'entité (`Transform3d` si elle en a un, sinon `Transform`).
@@ -1111,6 +1125,45 @@ impl NetServer {
                 payload,
             },
         );
+    }
+
+    /// `true` si le client du joueur `viewer` connaît l'entité `net_id` : son apparition lui a
+    /// été envoyée et elle est dans sa zone d'intérêt.
+    #[must_use]
+    pub fn knows(&self, viewer: u32, net_id: u32) -> bool {
+        self.viewers
+            .get(&viewer)
+            .is_some_and(|v| v.known.contains_key(&net_id))
+    }
+
+    /// Phase 119 : envoie une trame binaire de module au joueur `viewer`, comptée dans son
+    /// débit ; lue avec [`crate::NetClient::drain_frames_of`]. À suivre de
+    /// [`NetServer::flush`]. Un bot la compte sans la recevoir.
+    pub fn send_frame(&mut self, viewer: u32, reliable: bool, kind: u8, payload: &[u8]) {
+        let ring = self.ring_len();
+        let slot = self.tick as usize % ring;
+        let Some(v) = self.viewers.get_mut(&viewer) else {
+            return;
+        };
+        let size = payload.len() + 2 + PACKET_OVERHEAD;
+        v.bytes[slot] += size as u32;
+        self.bytes_sent_last_tick += size;
+        if let ViewerKind::Remote { client_id } = v.kind {
+            let mut bytes = Vec::with_capacity(payload.len() + 2);
+            bytes.extend([crate::protocol::KIND_MODULE_DOWN, kind]);
+            bytes.extend_from_slice(payload);
+            let channel = if reliable {
+                CHANNEL_RELIABLE
+            } else {
+                CHANNEL_UNRELIABLE
+            };
+            self.server.send_message(client_id, channel, bytes);
+        }
+    }
+
+    /// Fait partir les trames de module déjà confiées, sans attendre le tick suivant.
+    pub fn flush(&mut self) {
+        self.transport.send_packets(&mut self.server);
     }
 
     /// Sessions des joueurs en jeu, avec leur position actuelle (sauvegarde par lots).
@@ -1427,6 +1480,8 @@ impl NetServer {
                 let changed = last.weather != env.weather
                     || last.season != env.season
                     || last.wind != env.wind
+                    || last.gusts != env.gusts
+                    || last.roughness != env.roughness
                     || last.day_length != env.day_length
                     || (last.snow - env.snow).abs() > 0.1
                     // Heure changée à la main (pas seulement avancée).
@@ -1454,6 +1509,7 @@ impl NetServer {
             self.environment_sent = Some((env, sky.clone(), 0));
             self.broadcast(&ServerMessage::Environment {
                 environment: env,
+                tick: self.tick(),
                 sky,
             });
         }
@@ -1463,7 +1519,15 @@ impl NetServer {
     /// Envoie l'`Environment` actuel du monde à un joueur qui vient d'arriver.
     pub fn send_environment(&mut self, client_id: u64, world: &mut World) {
         if let Some((environment, sky)) = environment_of(world) {
-            self.send_reliable(client_id, &ServerMessage::Environment { environment, sky });
+            let tick = self.tick();
+            self.send_reliable(
+                client_id,
+                &ServerMessage::Environment {
+                    environment,
+                    tick,
+                    sky,
+                },
+            );
         }
     }
 
@@ -2184,6 +2248,26 @@ impl NetServer {
             .get_mut(&net_id)
             .map(|v| std::mem::take(&mut v.carried))
             .unwrap_or_default()
+    }
+
+    /// À appeler juste avant la logique du jeu, avec [`Self::end_logic`] juste après : ce que
+    /// les scripts, la physique ou l'IA (MCP) déplacent entre les deux est décidé par le serveur, donc
+    /// compté dans [`Self::take_carried`].
+    pub fn begin_logic(&mut self, world: &World) {
+        for viewer in self.viewers.values_mut() {
+            viewer.before_logic = place_in(world, viewer.entity);
+        }
+    }
+
+    /// Voir [`Self::begin_logic`].
+    pub fn end_logic(&mut self, world: &World) {
+        for viewer in self.viewers.values_mut() {
+            if let Some(before) = viewer.before_logic.take()
+                && let Some(after) = place_in(world, viewer.entity)
+            {
+                viewer.carried += after - before;
+            }
+        }
     }
 
     /// Annonce à tous les joueurs en jeu. Renvoie le nombre de destinataires.

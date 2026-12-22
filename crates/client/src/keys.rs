@@ -17,7 +17,13 @@ pub fn key_name(key: &Key) -> Option<String> {
 
 /// Note l'appui ou le relâchement de `key` dans le monde.
 pub fn apply_key(world: &mut World, key: &Key, pressed: bool) {
-    let Some(name) = key_name(key) else { return };
+    if let Some(name) = key_name(key) {
+        set_key(world, name, pressed);
+    }
+}
+
+/// Note l'appui ou le relâchement de la touche `name` (`"w"`, `"arrowup"`).
+pub fn set_key(world: &mut World, name: String, pressed: bool) {
     let mut keys = world.get_resource_or_insert_with(PressedKeys::default);
     if pressed {
         keys.0.insert(name);

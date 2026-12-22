@@ -15,6 +15,7 @@
 //! Phase 16 : jeu distribué (`data.sepak` à côté de l'exécutable), services Steam.
 
 pub mod admin_panel;
+pub mod app;
 pub mod capture;
 pub mod character_view;
 pub mod chat_overlay;
@@ -25,6 +26,7 @@ pub mod creator;
 pub mod crowd_view;
 pub mod demo;
 pub mod effects3d;
+pub mod flag_view;
 pub mod frame_blend;
 pub mod game;
 pub mod game_io;
@@ -36,6 +38,7 @@ mod liquid_view;
 pub mod living_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
+pub mod rubble_view;
 // Build de distribution (sans MCP) : même interface, mais le type ne peut pas être construit.
 #[cfg(not(feature = "mcp"))]
 #[path = "mcp_runtime_off.rs"]
@@ -45,15 +48,19 @@ mod model_cache;
 pub mod net_game;
 pub mod pacing;
 pub mod pick;
+pub mod player_data;
 pub mod pong;
 pub mod race_net;
 pub mod race_view;
 pub mod render_thread;
 mod smoke_fire;
 pub mod split_view;
+pub mod touch_view;
 pub mod update_screen;
 pub mod view;
 pub mod view2d;
 pub mod view3d;
 pub mod view3d_texture;
 pub mod vr;
+mod warmup;
+pub mod wind_sound;

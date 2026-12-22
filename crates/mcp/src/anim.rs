@@ -90,6 +90,16 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
             permission: Permission::Read,
         },
         ToolDef {
+            name: "anim_memory",
+            description: "Mémoire des clips d'animation (phase 126) : clips connus et en mémoire, taille compressée et taille sans compression, plus grand écart de pose mesuré (mm), budget. Les clips sont lus au premier usage ; au-delà du budget, ceux qui ne sont plus joués rendent leur mémoire. « model » : détail clip par clip d'un modèle .glb. « budget_mb » : change le budget jusqu'à l'arrêt du moteur (défaut 64, 24 sur téléphone).",
+            schema: object(
+                json!({ "model": { "type": "string", "description": "Modèle .glb, ex. models/personnage.glb" },
+                        "budget_mb": { "type": "number", "minimum": 1, "maximum": 4096 } }),
+                &[],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
             name: "anim_ragdoll",
             description: "Active (ou coupe) le ragdoll d'une entité : chute physique déterministe des os depuis la pose actuelle, « impulse » = vitesse initiale [x, y, z] en m/s. Annulable.",
             schema: object(
@@ -227,6 +237,7 @@ impl ToolContext<'_> {
             "anim_set_param" => self.anim_set_param(client, args),
             "anim_play_emote" => self.anim_play_emote(client, args),
             "anim_events" => self.anim_events(args),
+            "anim_memory" => self.anim_memory(args),
             "anim_ragdoll" => self.anim_ragdoll(client, args),
             "anim_foot_ik" => self.anim_foot_ik(client, args),
             "anim_start_interaction" => self.anim_start_interaction(client, args),
@@ -281,6 +292,53 @@ impl ToolContext<'_> {
                 value,
             },
         )
+    }
+
+    fn anim_memory(&mut self, args: &Map<String, Value>) -> Out {
+        const MEGA: f64 = 1024.0 * 1024.0;
+        if let Some(mb) = args.get("budget_mb").and_then(Value::as_f64) {
+            if !(1.0..=4096.0).contains(&mb) {
+                return Err(format!("budget_mb = {mb} : attendu entre 1 et 4096 (Mo)"));
+            }
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            se_anim::set_clip_budget((mb * MEGA) as u64);
+        }
+        let clips = match args.get("model").and_then(Value::as_str) {
+            Some(model) => {
+                let skeleton = self
+                    .anim_assets()
+                    .skeleton(model)
+                    .map_err(|e| e.to_string())?;
+                let list: Vec<Value> = skeleton
+                    .clips
+                    .iter()
+                    .map(|c| {
+                        let u = c.keys.usage();
+                        json!({ "name": c.name, "duration": c.duration, "loaded": u.loaded,
+                                "bytes": u.bytes, "uncompressed_bytes": u.raw_bytes,
+                                "error_mm": u.error * 1000.0 })
+                    })
+                    .collect();
+                Some(list)
+            }
+            None => None,
+        };
+        let m = se_anim::clip_memory();
+        let ratio = (m.bytes > 0).then(|| m.raw_bytes as f64 / m.bytes as f64);
+        let text = json_text(
+            &json!({ "clips": m.clips, "loaded": m.loaded, "bytes": m.bytes,
+                     "uncompressed_bytes": m.raw_bytes, "ratio": ratio,
+                     "worst_error_mm": m.worst_error * 1000.0,
+                     "budget_mb": m.budget as f64 / MEGA,
+                     "loads": m.loads, "unloads": m.unloads, "model_clips": clips }),
+        );
+        let summary = format!(
+            "{} clip(s) en mémoire sur {}, {:.1} Ko",
+            m.loaded,
+            m.clips,
+            m.bytes as f64 / 1024.0
+        );
+        Ok((vec![text], summary))
     }
 
     fn anim_graph_write(

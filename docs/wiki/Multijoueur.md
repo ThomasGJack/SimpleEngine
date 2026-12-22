@@ -45,7 +45,8 @@ Les joueurs et le monde sont sauvegardés dans **PostgreSQL** par lots, et à ch
 
 - **Sharding** : plusieurs serveurs se partagent la carte ; un joueur passe d'une zone à l'autre sans le voir.
 - **File d'attente** et liste de serveurs, comptes.
-- **Voix et chat de proximité**, canaux radio et téléphone.
+- **Voix et chat de proximité**, canaux radio et téléphone. La voix est encodée en Opus : environ 2,7 Ko/s par personne qui parle.
+- **Sons du monde** : une caisse qui tombe au serveur s'entend chez tous les joueurs proches, au moment où ils la voient toucher le sol.
 
 ## Sécurité et exploitation
 

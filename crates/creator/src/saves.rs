@@ -1,0 +1,520 @@
+//! Parties enregistrées : sur le PC d'abord, en ligne si le joueur le demande.
+//!
+//! Chaque emplacement est un fichier `.sesave` lisible. En ligne, chaque envoi porte le numéro
+//! de la version dont il part ; si une autre version est arrivée entre-temps, rien n'est
+//! écrasé : le joueur choisit ([`Keep`]).
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::error::{read_json, write_json};
+use crate::{CreatorApi, CreatorError, check_name, now_unix, sha256_hex};
+
+/// Extension d'une partie enregistrée.
+pub const SAVE_EXTENSION: &str = "sesave";
+/// Version du format `.sesave`.
+pub const SAVE_VERSION: u32 = 1;
+/// Taille maximale d'une partie.
+pub const MAX_SAVE: usize = 16 * 1024 * 1024;
+const SYNC_FILE: &str = "synchro.json";
+
+/// Vérifie un nom d'emplacement.
+///
+/// # Errors
+/// [`CreatorError::Name`].
+pub fn check_slot(slot: &str) -> Result<(), CreatorError> {
+    check_name("partie", slot, 32)
+}
+
+/// Partie enregistrée.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SaveFile {
+    /// Version du format ([`SAVE_VERSION`]).
+    pub version: u32,
+    /// Résumé affiché.
+    pub meta: SaveMeta,
+    /// État du monde (contenu d'une `.sescene`).
+    pub world: Value,
+    /// Données ajoutées par le jeu.
+    #[serde(default)]
+    pub data: Value,
+}
+
+/// Ce qui s'affiche dans la liste des parties et quand il faut choisir.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SaveMeta {
+    /// Titre (« Forêt, niveau 12 »).
+    pub title: String,
+    /// Date (secondes Unix).
+    pub saved_at: u64,
+    /// Temps de jeu (s).
+    pub played: f64,
+    /// Version du jeu.
+    pub game_version: String,
+    /// Système où elle a été enregistrée (« windows », « linux »…).
+    pub device: String,
+}
+
+/// Synchronisation connue d'un emplacement.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Known {
+    revision: u64,
+    hash: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct SyncState {
+    /// Clé du compte de sauvegarde (vide : hors ligne).
+    account: String,
+    slots: BTreeMap<String, Known>,
+}
+
+/// Version en ligne d'une partie.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Remote {
+    /// Numéro de version, qui augmente à chaque envoi.
+    pub revision: u64,
+    /// Empreinte du contenu.
+    pub hash: String,
+    /// Résumé.
+    pub meta: SaveMeta,
+}
+
+/// Deux versions différentes d'une même partie.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Conflict {
+    /// Emplacement.
+    pub slot: String,
+    /// Version de ce PC.
+    pub local: SaveMeta,
+    /// Version en ligne.
+    pub remote: SaveMeta,
+}
+
+/// Choix du joueur devant un conflit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Keep {
+    /// Garder la partie de ce PC.
+    Local,
+    /// Garder la partie en ligne.
+    Remote,
+    /// Garder les deux : celle de ce PC est copiée dans un autre emplacement.
+    Both,
+}
+
+/// Résultat de la synchronisation d'un emplacement.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", tag = "state")]
+pub enum SlotSync {
+    /// Rien à faire.
+    Same,
+    /// Envoyée en ligne.
+    Sent,
+    /// Reçue sur ce PC.
+    Received,
+    /// Le joueur doit choisir ; rien n'a changé d'aucun côté.
+    Conflict(Conflict),
+}
+
+/// Parties enregistrées d'un jeu sur ce PC.
+#[derive(Debug, Clone)]
+pub struct SaveStore {
+    dir: PathBuf,
+}
+
+impl SaveStore {
+    /// Parties rangées dans `dir` (créé à la première écriture).
+    #[must_use]
+    pub fn new(dir: &Path) -> Self {
+        Self {
+            dir: dir.to_path_buf(),
+        }
+    }
+
+    fn path(&self, slot: &str) -> Result<PathBuf, CreatorError> {
+        check_slot(slot)?;
+        Ok(self.dir.join(format!("{slot}.{SAVE_EXTENSION}")))
+    }
+
+    /// Emplacements occupés, de la partie la plus récente à la plus ancienne. Une partie
+    /// illisible est laissée de côté.
+    #[must_use]
+    pub fn list(&self) -> Vec<(String, SaveMeta)> {
+        let mut out: Vec<(String, SaveMeta)> = self
+            .slots()
+            .into_iter()
+            .filter_map(|slot| {
+                let meta = self.load(&slot).ok()?.meta;
+                Some((slot, meta))
+            })
+            .collect();
+        out.sort_by(|a, b| b.1.saved_at.cmp(&a.1.saved_at).then(a.0.cmp(&b.0)));
+        out
+    }
+
+    fn slots(&self) -> Vec<String> {
+        let mut slots: Vec<String> = std::fs::read_dir(&self.dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let path = e.path();
+                let slot = path.file_stem()?.to_str()?.to_owned();
+                (path.extension()? == SAVE_EXTENSION && check_slot(&slot).is_ok()).then_some(slot)
+            })
+            .collect();
+        slots.sort();
+        slots
+    }
+
+    fn bytes(&self, slot: &str) -> Result<Option<Vec<u8>>, CreatorError> {
+        let path = self.path(slot)?;
+        match std::fs::read(&path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(CreatorError::file(&path, e)),
+        }
+    }
+
+    /// Lit une partie.
+    ///
+    /// # Errors
+    /// Emplacement vide (avec la liste des autres) ou fichier illisible.
+    pub fn load(&self, slot: &str) -> Result<SaveFile, CreatorError> {
+        let bytes = self.bytes(slot)?.ok_or_else(|| CreatorError::UnknownSlot {
+            slot: slot.to_owned(),
+            known: match self.slots() {
+                slots if slots.is_empty() => "aucune".to_owned(),
+                slots => slots.join(", "),
+            },
+        })?;
+        parse(&bytes).map_err(|reason| CreatorError::file(&self.dir.join(slot), reason))
+    }
+
+    /// Enregistre une partie ; la date, le système et la version du format sont remplis ici.
+    ///
+    /// # Errors
+    /// Nom refusé, partie trop grosse ou disque plein.
+    pub fn save(&self, slot: &str, mut file: SaveFile) -> Result<SaveMeta, CreatorError> {
+        let path = self.path(slot)?;
+        file.version = SAVE_VERSION;
+        file.meta.saved_at = now_unix();
+        std::env::consts::OS.clone_into(&mut file.meta.device);
+        let text = serde_json::to_string(&file).map_err(|e| CreatorError::file(&path, e))?;
+        if text.len() > MAX_SAVE {
+            return Err(CreatorError::TooBig {
+                slot: slot.to_owned(),
+                size: text.len(),
+                max: MAX_SAVE,
+            });
+        }
+        self.write(slot, text.as_bytes())?;
+        Ok(file.meta)
+    }
+
+    fn write(&self, slot: &str, bytes: &[u8]) -> Result<(), CreatorError> {
+        let path = self.path(slot)?;
+        std::fs::create_dir_all(&self.dir).map_err(|e| CreatorError::file(&self.dir, e))?;
+        se_core::write_atomic(&path, bytes).map_err(|e| CreatorError::file(&path, e))
+    }
+
+    /// Supprime une partie de ce PC, et en ligne si elle y est (`api`).
+    ///
+    /// # Errors
+    /// Emplacement vide, ou serveur injoignable : rien n'est supprimé.
+    pub fn delete(&self, slot: &str, api: Option<&CreatorApi>) -> Result<(), CreatorError> {
+        self.load(slot)?;
+        let mut state = self.state();
+        if let (Some(api), true) = (api, state.slots.contains_key(slot)) {
+            account(api, &state)?.json("DELETE", &format!("/sauvegardes/{slot}"), None)?;
+        }
+        let path = self.path(slot)?;
+        std::fs::remove_file(&path).map_err(|e| CreatorError::file(&path, e))?;
+        if state.slots.remove(slot).is_some() {
+            self.save_state(&state)?;
+        }
+        Ok(())
+    }
+
+    fn state(&self) -> SyncState {
+        read_json(&self.dir.join(SYNC_FILE))
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+    }
+
+    fn save_state(&self, state: &SyncState) -> Result<(), CreatorError> {
+        write_json(&self.dir.join(SYNC_FILE), state)
+    }
+
+    /// Les sauvegardes en ligne sont activées sur ce PC.
+    #[must_use]
+    pub fn is_online(&self) -> bool {
+        !self.state().account.is_empty()
+    }
+
+    /// Active les sauvegardes en ligne : crée un compte sans nom ni e-mail.
+    ///
+    /// # Errors
+    /// Serveur injoignable.
+    pub fn go_online(&self, api: &CreatorApi) -> Result<(), CreatorError> {
+        if self.is_online() {
+            return Ok(());
+        }
+        let v = api.json("POST", "/comptes", None)?;
+        self.set_account(&v)
+    }
+
+    fn set_account(&self, v: &Value) -> Result<(), CreatorError> {
+        let account = v["account"]
+            .as_str()
+            .filter(|a| crate::is_hex(a, 64))
+            .ok_or_else(|| CreatorError::Refused {
+                status: 200,
+                reason: "clé de compte absente de la réponse".to_owned(),
+            })?;
+        self.save_state(&SyncState {
+            account: account.to_owned(),
+            slots: BTreeMap::new(),
+        })
+    }
+
+    /// Code court à entrer sur l'autre PC. Il sert une fois et expire en dix minutes.
+    ///
+    /// # Errors
+    /// Sauvegardes en ligne non activées ou serveur injoignable.
+    pub fn link_code(&self, api: &CreatorApi) -> Result<String, CreatorError> {
+        let v = account(api, &self.state())?.json("POST", "/comptes/code", None)?;
+        Ok(v["code"].as_str().unwrap_or_default().to_owned())
+    }
+
+    /// Relie ce PC au compte de l'autre avec son code. Les parties de ce PC sont gardées et
+    /// comparées à celles du compte à la prochaine synchronisation.
+    ///
+    /// # Errors
+    /// Code faux, utilisé ou expiré.
+    pub fn link_with(&self, api: &CreatorApi, code: &str) -> Result<(), CreatorError> {
+        let body = json!({ "code": code }).to_string();
+        let v = api.json("POST", "/comptes/lier", Some(body.as_bytes()))?;
+        self.set_account(&v)
+    }
+
+    /// Arrête les sauvegardes en ligne sur ce PC. Avec `erase`, efface aussi le compte et ses
+    /// parties en ligne. Les parties de ce PC restent.
+    ///
+    /// # Errors
+    /// Serveur injoignable pendant un effacement : rien ne change.
+    pub fn go_offline(&self, api: &CreatorApi, erase: bool) -> Result<(), CreatorError> {
+        let state = self.state();
+        if state.account.is_empty() {
+            return Ok(());
+        }
+        if erase {
+            account(api, &state)?.json("DELETE", "/comptes", None)?;
+        }
+        self.save_state(&SyncState::default())
+    }
+
+    /// Synchronise toutes les parties. Un conflit ne bloque pas les autres.
+    ///
+    /// # Errors
+    /// Sauvegardes en ligne non activées ou serveur injoignable.
+    pub fn sync(&self, api: &CreatorApi) -> Result<BTreeMap<String, SlotSync>, CreatorError> {
+        let mut state = self.state();
+        let api = account(api, &state)?;
+        let remote = remote_saves(&api)?;
+        let mut slots = self.slots();
+        slots.extend(remote.keys().cloned());
+        slots.sort();
+        slots.dedup();
+        let mut out = BTreeMap::new();
+        for slot in slots {
+            let result = self.sync_slot(&api, &mut state, &slot, remote.get(&slot))?;
+            self.save_state(&state)?;
+            out.insert(slot, result);
+        }
+        Ok(out)
+    }
+
+    fn sync_slot(
+        &self,
+        api: &CreatorApi,
+        state: &mut SyncState,
+        slot: &str,
+        remote: Option<&Remote>,
+    ) -> Result<SlotSync, CreatorError> {
+        let local = self.bytes(slot)?;
+        let known = state.slots.get(slot).cloned().unwrap_or_default();
+        let hash = local.as_deref().map(sha256_hex);
+        match (local, remote) {
+            (None, None) => {
+                state.slots.remove(slot);
+                Ok(SlotSync::Same)
+            }
+            (None, Some(remote)) => self.receive(api, state, slot, remote),
+            (Some(bytes), None) => self.push(api, state, slot, &bytes, 0),
+            (Some(bytes), Some(remote)) => {
+                if hash.as_deref() == Some(remote.hash.as_str()) {
+                    state.slots.insert(slot.to_owned(), remote.known());
+                    return Ok(SlotSync::Same);
+                }
+                let local_changed = hash.as_deref() != Some(known.hash.as_str());
+                let remote_changed = remote.revision != known.revision;
+                match (local_changed, remote_changed) {
+                    (true, true) => Ok(SlotSync::Conflict(Conflict {
+                        slot: slot.to_owned(),
+                        local: self.load(slot).map(|f| f.meta).unwrap_or_default(),
+                        remote: remote.meta.clone(),
+                    })),
+                    (true, false) => self.push(api, state, slot, &bytes, known.revision),
+                    (false, _) => self.receive(api, state, slot, remote),
+                }
+            }
+        }
+    }
+
+    /// Envoie la version de ce PC ; `base` : version en ligne qu'elle remplace.
+    fn push(
+        &self,
+        api: &CreatorApi,
+        state: &mut SyncState,
+        slot: &str,
+        bytes: &[u8],
+        base: u64,
+    ) -> Result<SlotSync, CreatorError> {
+        let sent = api.json(
+            "PUT",
+            &format!("/sauvegardes/{slot}?base={base}"),
+            Some(bytes),
+        );
+        let v = match sent {
+            Ok(v) => v,
+            // L'autre PC a envoyé la sienne entre la liste et cet envoi.
+            Err(CreatorError::Refused { status: 409, .. }) => {
+                let remote = remote_saves(api)?;
+                return Ok(SlotSync::Conflict(Conflict {
+                    slot: slot.to_owned(),
+                    local: self.load(slot).map(|f| f.meta).unwrap_or_default(),
+                    remote: remote.get(slot).map(|r| r.meta.clone()).unwrap_or_default(),
+                }));
+            }
+            Err(e) => return Err(e),
+        };
+        state.slots.insert(
+            slot.to_owned(),
+            Known {
+                revision: v["revision"].as_u64().unwrap_or(0),
+                hash: sha256_hex(bytes),
+            },
+        );
+        Ok(SlotSync::Sent)
+    }
+
+    fn receive(
+        &self,
+        api: &CreatorApi,
+        state: &mut SyncState,
+        slot: &str,
+        remote: &Remote,
+    ) -> Result<SlotSync, CreatorError> {
+        let (status, bytes) = api.call("GET", &format!("/sauvegardes/{slot}"), None)?;
+        // Une partie coupée en route ne remplace jamais celle de ce PC.
+        if status != 200 || sha256_hex(&bytes) != remote.hash {
+            return Err(CreatorError::Refused {
+                status,
+                reason: format!(
+                    "partie « {slot} » reçue abîmée ou modifiée entre-temps ; réessayer"
+                ),
+            });
+        }
+        parse(&bytes).map_err(|reason| CreatorError::file(&self.dir.join(slot), reason))?;
+        self.write(slot, &bytes)?;
+        state.slots.insert(slot.to_owned(), remote.known());
+        Ok(SlotSync::Received)
+    }
+
+    /// Applique le choix du joueur devant un conflit. Renvoie l'emplacement de la copie avec
+    /// [`Keep::Both`].
+    ///
+    /// # Errors
+    /// Serveur injoignable ; les deux versions restent alors intactes.
+    pub fn resolve(
+        &self,
+        api: &CreatorApi,
+        slot: &str,
+        keep: Keep,
+    ) -> Result<Option<String>, CreatorError> {
+        let mut state = self.state();
+        let api = account(api, &state)?;
+        let remote = remote_saves(&api)?;
+        let Some(remote) = remote.get(slot) else {
+            return Ok(None);
+        };
+        let mut copy = None;
+        if keep == Keep::Local {
+            let bytes = self.bytes(slot)?.unwrap_or_default();
+            self.push(&api, &mut state, slot, &bytes, remote.revision)?;
+        } else {
+            if keep == Keep::Both
+                && let Some(bytes) = self.bytes(slot)?
+            {
+                let name = self.free_slot(slot);
+                self.write(&name, &bytes)?;
+                copy = Some(name);
+            }
+            self.receive(&api, &mut state, slot, remote)?;
+        }
+        self.save_state(&state)?;
+        Ok(copy)
+    }
+
+    fn free_slot(&self, slot: &str) -> String {
+        let base: String = slot.chars().take(28).collect();
+        let taken = self.slots();
+        (2..)
+            .map(|n| format!("{base}-{n}"))
+            .find(|name| !taken.contains(name))
+            .unwrap_or(base)
+    }
+}
+
+impl Remote {
+    fn known(&self) -> Known {
+        Known {
+            revision: self.revision,
+            hash: self.hash.clone(),
+        }
+    }
+}
+
+fn account(api: &CreatorApi, state: &SyncState) -> Result<CreatorApi, CreatorError> {
+    if state.account.is_empty() {
+        return Err(CreatorError::NotLinked);
+    }
+    Ok(api.with_token(&state.account))
+}
+
+fn remote_saves(api: &CreatorApi) -> Result<BTreeMap<String, Remote>, CreatorError> {
+    let v = api.json("GET", "/sauvegardes", None)?;
+    serde_json::from_value(v["saves"].clone()).map_err(|e| CreatorError::Refused {
+        status: 200,
+        reason: format!("liste des parties illisible : {e}"),
+    })
+}
+
+/// Lit le contenu d'un `.sesave`.
+pub(crate) fn parse(bytes: &[u8]) -> Result<SaveFile, String> {
+    let file: SaveFile = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    if file.version > SAVE_VERSION {
+        return Err(format!(
+            "partie au format {}, ce jeu lit jusqu'au format {SAVE_VERSION} : mettre le jeu à jour",
+            file.version
+        ));
+    }
+    Ok(file)
+}

@@ -1048,6 +1048,8 @@ impl PostProcessor {
         frame: &PostFrame,
         mut timer: Option<&mut GpuTimer>,
     ) {
+        // Avant de prendre les cibles : la copie les lit dans `self`.
+        self.copy_depth(&gpu.device, encoder);
         let Some(targets) = self.targets.take() else {
             return;
         };
@@ -1088,8 +1090,6 @@ impl PostProcessor {
             &self.uniform
         };
         let u_in = &self.uniform;
-
-        self.copy_depth(device, encoder);
 
         let mut history_cur = self.history_cur;
         let mut exposure_cur = self.exposure_cur;

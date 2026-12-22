@@ -57,6 +57,9 @@ struct LueurParams {
     jobs: vec4<u32>,
     // 8 lumières ponctuelles : (position, portée), (couleur × intensité, 0).
     points: array<vec4<f32>, 16>,
+    // Partie de chaque cascade à reconstruire : premier voxel, puis premier voxel exclu.
+    region_min: array<vec4<i32>, 3>,
+    region_max: array<vec4<i32>, 3>,
 };
 
 struct ProbeState {

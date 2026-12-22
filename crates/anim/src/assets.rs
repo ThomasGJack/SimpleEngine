@@ -18,6 +18,7 @@ use std::time::SystemTime;
 use bevy_ecs::resource::Resource;
 
 use crate::AnimError;
+use crate::clip_store;
 use crate::graph::AnimGraphAsset;
 use crate::pantin::{AuthoredClip, bake};
 use crate::retarget::{BoneMap, retarget_clip};
@@ -105,6 +106,11 @@ impl AnimAssets {
         }
         let resolved = self.resolve_clip(model, name);
         if let Ok(mut map) = self.clips.write() {
+            // Au-delà du budget, les clips fabriqués ici (reciblés, `.seclip`) et plus joués
+            // sont oubliés : ils seront refaits si on les redemande.
+            if clip_store::over_budget() {
+                map.retain(|_, clip| !clip.as_ref().is_ok_and(|c| c.keys.is_idle()));
+            }
             map.insert(key, resolved.clone());
         }
         resolved
@@ -135,6 +141,7 @@ impl AnimAssets {
                 })?;
             let mut out = retarget_clip(&source, clip, &target, &map, 30.0);
             out.name = name.to_owned();
+            out.compress(&target);
             return Ok(Arc::new(out));
         }
         target
@@ -173,6 +180,7 @@ impl AnimAssets {
             bake(&moved, target).map_err(fail)?
         };
         path.clone_into(&mut baked.name);
+        baked.compress(target);
         Ok(Arc::new(baked))
     }
 
