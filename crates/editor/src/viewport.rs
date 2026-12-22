@@ -449,18 +449,11 @@ fn rotate(v: Vec2, angle: f32) -> Vec2 {
     Vec2::new(v.x * c - v.y * s, v.x * s + v.y * c)
 }
 
-fn sprite_ids(engine: &mut Engine) -> Vec<se_command::EntityId> {
-    let entities = se_core::scene_entities(&mut engine.world, &engine.registry);
-    entities
+fn sprite_ids(engine: &mut Engine) -> Vec<EntityId> {
+    let world = &mut engine.world;
+    se_core::scene_entities_with::<bevy_ecs::query::With<se_ecs::Sprite>>(world, &engine.registry)
         .into_iter()
-        .filter(|e| engine.world.get::<se_ecs::Sprite>(*e).is_some())
-        .map(|e| {
-            engine
-                .world
-                .get::<se_command::EntityId>(e)
-                .copied()
-                .unwrap_or(se_command::EntityId(0))
-        })
+        .map(|e| world.get::<EntityId>(e).copied().unwrap_or(EntityId(0)))
         .collect()
 }
 

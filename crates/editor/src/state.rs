@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::outline::{Outline, Row};
 use bevy_ecs::entity::Entity;
 use client::capture::Capturer;
 use se_command::{
@@ -116,6 +117,8 @@ pub struct EditorState {
     /// État de l'historique au dernier enregistrement (ou à l'ouverture) de la scène :
     /// différent de [`CommandHistory::state`] = modifications non enregistrées.
     saved_state: u64,
+    /// Liste des entités (Hiérarchie, palette, barre d'état).
+    outline: Outline,
     /// Révision écrite par la dernière sauvegarde automatique.
     autosaved_revision: u64,
     /// Heure de la dernière sauvegarde automatique (ou du dernier enregistrement).
@@ -243,6 +246,7 @@ impl EditorState {
             collab: None,
             collab_token: None,
             saved_state: 0,
+            outline: Outline::default(),
             autosaved_revision: 0,
             last_autosave: Instant::now(),
             autosave_interval: AUTOSAVE_INTERVAL,
@@ -371,8 +375,7 @@ impl EditorState {
 
     /// Nombre d'entités de la scène.
     pub fn entity_count(&mut self) -> usize {
-        let world = &mut self.engine.world;
-        world.query::<&EntityId>().iter(world).count()
+        self.outline().rows().len()
     }
 
     /// Reprend les numéros de build et de déploiement déjà annoncés de `other`.
@@ -539,30 +542,26 @@ impl EditorState {
         }
     }
 
-    /// Lignes de l'arbre de la hiérarchie : `(entité, profondeur)`, chaque enfant sous son
-    /// parent, le reste dans l'ordre des identifiants.
-    pub fn hierarchy_rows(&mut self) -> Vec<(EntityId, usize)> {
-        let ids = existing_ids(&mut self.engine.world);
-        let world = &mut self.engine.world;
-        let mut rows = Vec::with_capacity(ids.len());
-        let mut stack = Vec::new();
-        for id in ids {
-            let Ok(entity) = entity_by_id(world, id) else {
-                continue;
-            };
-            if se_ecs::parent_of(world, entity).is_some() {
-                continue;
-            }
-            stack.push((entity, 0));
-            while let Some((entity, depth)) = stack.pop() {
-                if let Some(id) = world.get::<EntityId>(entity) {
-                    rows.push((*id, depth));
-                }
-                let children = se_ecs::children_of(world, entity);
-                stack.extend(children.into_iter().rev().map(|c| (c, depth + 1)));
-            }
-        }
-        rows
+    /// Entités de la scène, en arbre, à jour.
+    pub fn outline(&mut self) -> &mut Outline {
+        self.outline.refresh(&mut self.engine.world);
+        &mut self.outline
+    }
+
+    /// Lignes de la Hiérarchie dont le nom contient `filter` (toutes s'il est vide), parmi
+    /// `range`.
+    pub fn hierarchy_rows(&mut self, filter: &str, range: std::ops::Range<usize>) -> Vec<Row> {
+        self.outline.refresh(&mut self.engine.world);
+        let rows = self.outline.filtered(&self.engine.world, filter);
+        rows.get(range.start.min(rows.len())..range.end.min(rows.len()))
+            .unwrap_or_default()
+            .to_vec()
+    }
+
+    /// Nombre de lignes de la Hiérarchie pour `filter`.
+    pub fn hierarchy_len(&mut self, filter: &str) -> usize {
+        self.outline.refresh(&mut self.engine.world);
+        self.outline.filtered(&self.engine.world, filter).len()
     }
 
     /// Supprime l'entité sélectionnée.

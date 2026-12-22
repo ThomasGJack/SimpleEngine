@@ -5,10 +5,11 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use anyhow::{Context, Result};
+use bevy_ecs::query::With;
 use bevy_ecs::world::World;
 use glam::Vec2;
 use se_assets::{AssetManifest, SyncReport, resolve_in};
-use se_core::{interpolated_transform, scene_entities};
+use se_core::{interpolated_transform, scene_entities_with};
 use se_ecs::{ComponentRegistry, Sprite, SpriteFilter};
 use se_render::{TextureFilter, TextureId};
 
@@ -244,7 +245,7 @@ pub fn collect_sprites<E>(
 where
     E: std::error::Error + Send + Sync + 'static,
 {
-    let entities = scene_entities(world, registry);
+    let entities = scene_entities_with::<With<Sprite>>(world, registry);
     let mut sprites = Vec::with_capacity(entities.len());
     for entity in entities {
         let Ok(entity_ref) = world.get_entity(entity) else {

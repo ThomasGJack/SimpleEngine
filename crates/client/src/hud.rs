@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use bevy_ecs::query::With;
 use se_core::Engine;
 use se_ecs::UiLabel;
 use se_render::{Camera2d, Sprite};
@@ -15,7 +16,8 @@ use se_ui::{DEFAULT_FONT, Font, PanelStyle, TextStyle, TextureLoader, Ui, UiRend
 /// Textes à l'écran, dans l'ordre de la scène.
 #[must_use]
 pub fn visible_labels(engine: &mut Engine) -> Vec<UiLabel> {
-    let entities = se_core::scene_entities(&mut engine.world, &engine.registry);
+    let entities =
+        se_core::scene_entities_with::<With<UiLabel>>(&mut engine.world, &engine.registry);
     entities
         .into_iter()
         .filter_map(|e| engine.world.get::<UiLabel>(e).cloned())

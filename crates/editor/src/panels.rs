@@ -268,6 +268,11 @@ pub struct EditorUi {
     drag_3d: Option<scene3d::Drag3d>,
     panning: bool,
     assets_cache: Vec<PathBuf>,
+    /// Révision de la liste des entités et nombre d'assets repris par la palette.
+    palette_source: Option<(u64, usize)>,
+    /// Lignes visibles de la Hiérarchie, et sélection déjà ramenée à l'écran.
+    hierarchy_shown: std::ops::Range<usize>,
+    hierarchy_selected: Option<EntityId>,
     assets_refreshed: Option<Instant>,
     copied: Option<(String, Instant)>,
     journal_view_commands: bool,
@@ -403,6 +408,9 @@ impl Default for EditorUi {
             drag_3d: None,
             panning: false,
             assets_cache: Vec::new(),
+            palette_source: None,
+            hierarchy_shown: 0..0,
+            hierarchy_selected: None,
             assets_refreshed: None,
             copied: None,
             journal_view_commands: false,
@@ -602,8 +610,13 @@ impl EditorUi {
         self.new_scene_window(ui.ctx(), state);
         self.unsaved_windows(ui.ctx(), state, viewport);
         if self.palette.open {
-            let entries = self.palette_entries(state);
-            if let Some(action) = self.palette.show(ui.ctx(), &entries) {
+            let source = (state.outline().revision(), self.assets_cache.len());
+            if self.palette_source != Some(source) {
+                let entries = self.palette_entries(state);
+                self.palette.set_entries(entries);
+                self.palette_source = Some((source.0, self.assets_cache.len()));
+            }
+            if let Some(action) = self.palette.show(ui.ctx()) {
                 self.run(action, state);
             }
         }
@@ -669,7 +682,7 @@ impl EditorUi {
     /// Entrées de la palette : commandes fixes, entités de la scène, fichiers ouvrables.
     fn palette_entries(&mut self, state: &mut EditorState) -> Vec<PaletteEntry> {
         let mut entries = crate::palette::base_entries();
-        for id in existing_ids(&mut state.engine.world) {
+        for crate::outline::Row { id, .. } in state.outline().rows().to_vec() {
             let name = entity_name(state, id);
             entries.push(PaletteEntry {
                 label: format!(
@@ -1365,7 +1378,7 @@ impl EditorUi {
                 .unwrap_or_else(|| "scène sans titre".into());
             ui.label(mono(scene));
             ui.separator();
-            let count = existing_ids(&mut state.engine.world).len();
+            let count = state.entity_count();
             ui.label(mono(format!("{count} entités")));
             ui.separator();
             ui.label(mono(format!("tick {}", state.engine.tick_count())));
@@ -1899,7 +1912,7 @@ impl Viewer<'_> {
 
     fn hierarchy_ui(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
-            let empty = existing_ids(&mut self.state.engine.world).is_empty();
+            let empty = self.state.entity_count() == 0;
             let is_3d = self.viewport.is_3d;
             let at = if is_3d {
                 // Posé sur le sol de la vue (un cube fait 1 m de haut).
@@ -1958,93 +1971,105 @@ impl Viewer<'_> {
                 .desired_width(f32::INFINITY),
         );
         ui.add_space(4.0);
-        let filter = self.ui_state.hierarchy_filter.to_lowercase();
-        // Phase 110 : arbre. Avec un filtre, la liste est à plat.
-        let rows = if filter.is_empty() {
-            self.state.hierarchy_rows()
-        } else {
-            existing_ids(&mut self.state.engine.world)
-                .into_iter()
-                .map(|id| (id, 0))
-                .collect()
-        };
+        let filter = self.ui_state.hierarchy_filter.clone();
+        // Phase 146 : seules les lignes visibles sont dessinées, quelle que soit la scène.
+        let count = self.state.hierarchy_len(&filter);
+        let height = (ui.text_style_height(&egui::TextStyle::Button)
+            + 2.0 * ui.spacing().button_padding.y)
+            .max(22.0);
+        let mut area = egui::ScrollArea::vertical().auto_shrink(false);
+        if self.ui_state.hierarchy_selected != self.state.selected {
+            // Sélection faite ailleurs (viewport, IA…) : sa ligne vient à l'écran.
+            self.ui_state.hierarchy_selected = self.state.selected;
+            let rows = self.state.hierarchy_rows(&filter, 0..count);
+            if let Some(row) = rows
+                .iter()
+                .position(|row| Some(row.id) == self.state.selected)
+                && !self.ui_state.hierarchy_shown.contains(&row)
+            {
+                let line = height + ui.spacing().item_spacing.y;
+                let middle = ui.available_height() * 0.5;
+                area = area.vertical_scroll_offset((row as f32 * line - middle).max(0.0));
+            }
+        }
         let mut attach: Option<(EntityId, Option<EntityId>)> = None;
-        egui::ScrollArea::vertical()
-            .auto_shrink(false)
-            .show(ui, |ui| {
-                for (id, depth) in rows {
-                    let name = entity_name(self.state, id);
-                    if !filter.is_empty() && !name.to_lowercase().contains(&filter) {
-                        continue;
-                    }
-                    let selected = self.state.selected == Some(id);
-                    let label = if name.is_empty() {
-                        "(sans nom)"
-                    } else {
-                        name.as_str()
-                    };
-                    // Présence (phase 58) : qui d'autre a sélectionné cette entité.
-                    let watchers = self.state.collab_watchers(id);
-                    let right = if watchers.is_empty() {
-                        RichText::new(format!("#{id}"))
-                            .monospace()
-                            .color(color::MUTED)
-                            .small()
-                    } else {
-                        RichText::new(format!("{} · #{id}", watchers.join(", ")))
-                            .color(color::ACCENT)
-                            .small()
-                    };
-                    let r = ui
-                        .horizontal(|ui| {
-                            ui.add_space(depth as f32 * 14.0);
-                            ui.add(
-                                egui::Button::selectable(selected, RichText::new(label))
-                                    .right_text(right)
-                                    .sense(egui::Sense::click_and_drag())
-                                    .min_size(egui::vec2(ui.available_width(), 22.0)),
-                            )
-                        })
-                        .inner;
-                    if r.clicked() {
-                        self.state.selected = Some(id);
-                    }
-                    r.dnd_set_drag_payload(id);
-                    if r.dnd_hover_payload::<EntityId>()
-                        .is_some_and(|dragged| *dragged != id)
-                    {
-                        ui.painter().rect_stroke(
-                            r.rect,
-                            4.0,
-                            egui::Stroke::new(1.5, color::ACCENT),
-                            egui::StrokeKind::Inside,
-                        );
-                    }
-                    if let Some(dragged) = r.dnd_release_payload::<EntityId>()
-                        && *dragged != id
-                    {
-                        attach = Some((*dragged, Some(id)));
-                    }
-                    if depth > 0 {
-                        r.context_menu(|ui| {
-                            if ui.button("Détacher").clicked() {
-                                attach = Some((id, None));
-                                ui.close();
-                            }
-                        });
-                    }
-                    r.on_hover_text(
-                        "Glisser sur une autre entité pour l'y attacher ; dans le vide sous la \
-                         liste (ou clic droit) pour la détacher",
+        area.show_rows(ui, height, count, |ui, range| {
+            self.ui_state.hierarchy_shown = range.clone();
+            let last = range.end == count;
+            for crate::outline::Row { id, depth, .. } in self.state.hierarchy_rows(&filter, range) {
+                let name = entity_name(self.state, id);
+                let selected = self.state.selected == Some(id);
+                let label = if name.is_empty() {
+                    "(sans nom)"
+                } else {
+                    name.as_str()
+                };
+                // Présence (phase 58) : qui d'autre a sélectionné cette entité.
+                let watchers = self.state.collab_watchers(id);
+                let right = if watchers.is_empty() {
+                    RichText::new(format!("#{id}"))
+                        .monospace()
+                        .color(color::MUTED)
+                        .small()
+                } else {
+                    RichText::new(format!("{} · #{id}", watchers.join(", ")))
+                        .color(color::ACCENT)
+                        .small()
+                };
+                let r = ui
+                    .horizontal(|ui| {
+                        ui.add_space(depth as f32 * 14.0);
+                        ui.add(
+                            egui::Button::selectable(selected, RichText::new(label))
+                                .right_text(right)
+                                .sense(egui::Sense::click_and_drag())
+                                .min_size(egui::vec2(ui.available_width(), height)),
+                        )
+                    })
+                    .inner;
+                if r.clicked() {
+                    self.state.selected = Some(id);
+                    self.ui_state.hierarchy_selected = Some(id);
+                }
+                r.dnd_set_drag_payload(id);
+                if r.dnd_hover_payload::<EntityId>()
+                    .is_some_and(|dragged| *dragged != id)
+                {
+                    ui.painter().rect_stroke(
+                        r.rect,
+                        4.0,
+                        egui::Stroke::new(1.5, color::ACCENT),
+                        egui::StrokeKind::Inside,
                     );
                 }
-                // Le vide sous la liste : lâcher ici détache.
-                let rest = ui.available_size().max(egui::vec2(0.0, 24.0));
-                let (_, empty) = ui.allocate_exact_size(rest, egui::Sense::hover());
-                if let Some(dragged) = empty.dnd_release_payload::<EntityId>() {
-                    attach = Some((*dragged, None));
+                if let Some(dragged) = r.dnd_release_payload::<EntityId>()
+                    && *dragged != id
+                {
+                    attach = Some((*dragged, Some(id)));
                 }
-            });
+                if depth > 0 {
+                    r.context_menu(|ui| {
+                        if ui.button("Détacher").clicked() {
+                            attach = Some((id, None));
+                            ui.close();
+                        }
+                    });
+                }
+                r.on_hover_text(
+                    "Glisser sur une autre entité pour l'y attacher ; dans le vide sous la \
+                         liste (ou clic droit) pour la détacher",
+                );
+            }
+            if !last {
+                return;
+            }
+            // Le vide sous la liste : lâcher ici détache.
+            let rest = ui.available_size().max(egui::vec2(0.0, 24.0));
+            let (_, empty) = ui.allocate_exact_size(rest, egui::Sense::hover());
+            if let Some(dragged) = empty.dnd_release_payload::<EntityId>() {
+                attach = Some((*dragged, None));
+            }
+        });
         if let Some((child, parent)) = attach {
             self.state.attach_entity(child, parent);
         }

@@ -180,6 +180,18 @@ impl HeadlessEditor {
         Ok(())
     }
 
+    /// Attend que le GPU ait fini les images envoyées (mesures).
+    ///
+    /// # Errors
+    /// GPU perdu.
+    pub fn wait_gpu(&self) -> Result<(), String> {
+        self.gpu
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
     /// `count` images.
     ///
     /// # Errors

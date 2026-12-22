@@ -13,6 +13,7 @@ pub mod journey;
 pub mod mcp_tools;
 pub mod multiplayer;
 pub mod orbit;
+pub mod outline;
 pub mod palette;
 pub mod panels;
 pub mod project;

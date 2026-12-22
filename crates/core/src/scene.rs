@@ -96,7 +96,17 @@ pub struct SceneOrder(pub u64);
 /// Une entité fait partie de la scène si elle porte au moins un composant enregistré.
 #[must_use]
 pub fn scene_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<Entity> {
-    let mut query = world.query::<(Entity, Option<&SceneOrder>)>();
+    scene_entities_with::<()>(world, registry)
+}
+
+/// Comme [`scene_entities`], pour les seules entités qui passent `F` : bien plus rapide sur un
+/// grand monde quand un seul composant intéresse l'appelant (phase 146).
+#[must_use]
+pub fn scene_entities_with<F: bevy_ecs::query::QueryFilter>(
+    world: &mut World,
+    registry: &ComponentRegistry,
+) -> Vec<Entity> {
+    let mut query = world.query_filtered::<(Entity, Option<&SceneOrder>), F>();
     let mut entities: Vec<(u64, u32, Entity)> = query
         .iter(world)
         .map(|(entity, order)| (order.map_or(u64::MAX, |o| o.0), entity.index_u32(), entity))

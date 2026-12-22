@@ -47,8 +47,8 @@ pub use prefab::{
 pub use profile::{PROFILE_WINDOW, StageStats, TickProfile, TickProfileReport, short_system_name};
 pub use scene::{
     SCENE_EXTENSION, SCENE_VERSION, SceneEntity, SceneFile, SceneOrder, load_scene, load_scene_str,
-    parent_id, resolve_scene_ids, save_scene, scene_entities, scene_of_entities, scene_to_string,
-    set_parent_id, world_to_scene,
+    parent_id, resolve_scene_ids, save_scene, scene_entities, scene_entities_with,
+    scene_of_entities, scene_to_string, set_parent_id, world_to_scene,
 };
 pub use session::{
     DEFAULT_SESSION_TICKS, Divergence, Fingerprint, RecordingStatus, ReplayOptions,
