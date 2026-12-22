@@ -221,6 +221,25 @@ pub struct RemoteEntity {
     tilt: TiltBuffer,
 }
 
+impl RemoteEntity {
+    /// Trop loin pour les instantanés (objectif sur la carte), l'entité avance avec les poses
+    /// exactes de ses composants, reçues environ une fois par seconde.
+    fn follow_far_pose(&mut self, latest: f64, shown: Option<f64>) {
+        /// Silence (ticks) des instantanés au-delà duquel la pose exacte prend le relais.
+        const SILENCE: f64 = 15.0;
+        let Some(pose) = self.rest else {
+            return;
+        };
+        let silent = self
+            .buffer
+            .latest_tick()
+            .is_none_or(|last| latest - last > SILENCE);
+        if silent {
+            self.buffer.push_pose_after(latest, pose, None, shown);
+        }
+    }
+}
+
 /// Entité attachée : passage progressif d'un placement local au suivant.
 #[derive(Debug, Clone, Copy)]
 struct Follow {
@@ -1274,12 +1293,14 @@ impl NetClient {
                 );
             }
             ServerMessage::Update { net_id, components } => {
+                let (latest, shown) = (f64::from(self.last_snapshot_tick), self.render_tick());
                 let empty = self.new_buffer();
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     let moved = has_transform(&components);
                     entity.components.extend(components);
                     if moved {
                         entity.rest = pose_of(&entity.components);
+                        entity.follow_far_pose(latest, shown);
                     }
                     if parent_link(&entity.components).is_none()
                         && let Some(follow) = entity.follow.take()
@@ -1297,6 +1318,7 @@ impl NetClient {
             }
             ServerMessage::Patch { net_id, components } => {
                 // Phase 100 : delta par champ (JSON Merge Patch) sur le composant connu.
+                let (latest, shown) = (f64::from(self.last_snapshot_tick), self.render_tick());
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     let moved = has_transform(&components);
                     for (name, patch) in components {
@@ -1308,6 +1330,7 @@ impl NetClient {
                     }
                     if moved {
                         entity.rest = pose_of(&entity.components);
+                        entity.follow_far_pose(latest, shown);
                     }
                 }
             }

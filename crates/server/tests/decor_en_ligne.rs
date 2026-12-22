@@ -320,3 +320,44 @@ fn a_tipping_crate_and_a_growing_ball_are_seen_as_they_are() {
         "{right:?} / {shown:?}"
     );
 }
+
+/// Un objectif de quête reste sur la carte de tous, même à 600 m et en mouvement.
+#[test]
+fn a_far_moving_objective_stays_on_the_map() {
+    let mut online = Online::start(
+        "objectif",
+        &[at(
+            600.0,
+            json!({"Name": "convoi", "MapMarker": {"label": "Convoi", "edge": true}}),
+        )],
+    );
+    assert!(
+        online.until(10, |o| o.seen("MapMarker").is_some()),
+        "objectif absent de la carte"
+    );
+    let shown = |o: &mut Online| {
+        let world = &mut o.player.engine.world;
+        world
+            .query::<(&se_ecs::MapMarker, &Transform3d)>()
+            .iter(world)
+            .map(|(_, t)| t.translation.z)
+            .next()
+            .unwrap()
+    };
+    // 15 m/s pendant 4 s, sans jamais s'arrêter.
+    let mut worst = 0.0f32;
+    let start = std::time::Instant::now();
+    online.until(4, |o| {
+        let z = start.elapsed().as_secs_f32() * 15.0;
+        let world = &mut o.game.engine.world;
+        for (_, mut t) in world
+            .query::<(&se_ecs::MapMarker, &mut Transform3d)>()
+            .iter_mut(world)
+        {
+            t.translation.z = z;
+        }
+        worst = worst.max((shown(o) - z).abs());
+        false
+    });
+    assert!(worst < 25.0, "retard de {worst:.0} m sur la carte");
+}

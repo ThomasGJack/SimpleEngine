@@ -154,6 +154,9 @@ const REFRESH_TICKS: u32 = 40;
 /// `COMPONENT_CHECK_TICKS` (étalé selon l'identifiant) : une couleur changée arrive en
 /// 200 ms au plus, sans sérialiser 1000 entités à chaque tick.
 const COMPONENT_CHECK_TICKS: u32 = 4;
+/// Une entité vue au-delà des instantanés (objectif sur la carte, phare) envoie sa pose tous les
+/// tant de ticks pendant qu'elle bouge. Multiple de [`COMPONENT_CHECK_TICKS`].
+const FAR_POSE_TICKS: u32 = 5 * COMPONENT_CHECK_TICKS;
 /// Octets d'un objet dans une trame d'orientations, en moyenne.
 const TILT_BYTES: usize = 7;
 /// Ticks sans déplacement avant qu'un avatar 3D passe « immobile » (200 ms à 20 Hz).
@@ -2958,6 +2961,8 @@ impl NetServer {
         }
         let mut updated = HashMap::new();
         let tick = self.tick;
+        // Portée au-delà des instantanés, zone d'intérêt ordinaire comprise.
+        let far = reach_cells(replicate::SNAPSHOT_RANGE, self.grid.cell_size()) - ENTER_RADIUS;
         for (net_id, tracked) in &mut self.tracked {
             let first = tracked.components.is_empty();
             if !first && (tick.wrapping_add(*net_id)) % COMPONENT_CHECK_TICKS != 0 {
@@ -2973,12 +2978,15 @@ impl NetServer {
                 .iter()
                 .any(|name| current.contains_key(*name))
                 || tracked.tilting.is_some()
+                || tracked.reach > 0
             {
                 let resting = tracked.still_ticks >= MOVING_HOLD_TICKS
                     && !tracked.turning
                     && tracked.tilting.is_none_or(|t| t >= MOVING_HOLD_TICKS);
+                let far_away =
+                    tracked.reach > far && tick.wrapping_add(*net_id) % FAR_POSE_TICKS == 0;
                 for name in ["Transform3d", "Transform"] {
-                    let pose = if resting || first {
+                    let pose = if resting || first || far_away {
                         registry.get(world, tracked.entity, name).ok().flatten()
                     } else {
                         tracked.components.get(name).cloned()

@@ -61,10 +61,12 @@ pub(super) struct Replicator<'a> {
     pub(super) capturing: bool,
 }
 
-/// Un instantané ne sait écrire une position qu'à ± 256 m de son origine. Plus loin, une
-/// entité de grande portée garde la pose exacte reçue à son apparition.
+/// Distance (m) servie par les instantanés : ils n'écrivent une position qu'à ± 256 m de leur
+/// origine. Plus loin, une entité de grande portée garde la dernière pose exacte reçue.
+pub(super) const SNAPSHOT_RANGE: f32 = 250.0;
+
 fn in_snapshot_range(position: Vec2, origin: Vec2) -> bool {
-    (position - origin).abs().max_element() < 250.0
+    (position - origin).abs().max_element() < SNAPSHOT_RANGE
 }
 
 impl Replicator<'_> {

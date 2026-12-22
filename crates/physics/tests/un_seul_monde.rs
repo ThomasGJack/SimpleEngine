@@ -274,7 +274,7 @@ fn a_sleeping_body_moved_before_a_refresh_still_falls() {
             .resource_scope(|world, mut p: Mut<Physics3d>| p.mirror(world));
     };
     assert_eq!(
-        e.world.resource::<Physics3d>().active_bodies(),
+        e.world.resource::<Physics3d>().active_body_count(),
         0,
         "tout dort"
     );

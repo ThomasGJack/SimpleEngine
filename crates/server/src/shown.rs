@@ -95,6 +95,8 @@ type Resized = (
             Changed<se_ecs::RenderSettings>,
             Changed<se_ecs::AdvancedRendering>,
             Changed<se_ecs::RenderStyle>,
+            Changed<se_ecs::MapMarker>,
+            Changed<se_ecs::WorldPanel>,
         )>,
     )>,
 );
@@ -124,6 +126,8 @@ fn reach_of(entity: &EntityRef) -> f32 {
         || entity.contains::<se_ecs::Weather2d>()
         || entity.contains::<se_ecs::ParallaxLayer>()
         || entity.contains::<se_terrain::TerrainComponent>()
+        // La grande carte et le bord de la minimap montrent un objectif où qu'il soit.
+        || entity.get::<se_ecs::MapMarker>().is_some_and(|m| m.visible)
     {
         return f32::INFINITY;
     }
@@ -173,6 +177,9 @@ fn reach_of(entity: &EntityRef) -> f32 {
     }
     if let Some(l) = entity.get::<se_ecs::Light2d>() {
         add(l.radius);
+    }
+    if let Some(p) = entity.get::<se_ecs::WorldPanel>() {
+        add(p.range);
     }
     if let Some(w) = entity.get::<se_ecs::WindSource>() {
         add(w.radius.max(w.height));
