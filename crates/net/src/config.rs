@@ -133,7 +133,8 @@ pub struct ServerConfig {
     /// Vitesse des joueurs (m/s).
     #[serde(default = "ServerConfig::default_player_speed")]
     pub player_speed: f32,
-    /// Point d'apparition (m).
+    /// Point d'apparition (m), vu de dessus : `[x, y]`. Dans un monde 3D, `y` va vers le fond,
+    /// donc `z = -y` : `[10.0, 20.0]` fait naître les joueurs en x = 10, z = -20.
     #[serde(default)]
     pub spawn: Vec2,
     /// Adresses publiques supplémentaires (IP:port) par lesquelles les clients joignent le

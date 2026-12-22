@@ -249,10 +249,10 @@ impl Structures {
     }
 
     /// Pousse un élément pendant `ticks`, en un point (monde), en newtons.
-    pub fn push(&mut self, entity: Entity, point: Vec3, force: Vec3, ticks: u32) {
+    pub fn push(&mut self, entity: Entity, point: DVec3, force: Vec3, ticks: u32) {
         self.pushes.push(Push {
             entity,
-            point: point.as_dvec3(),
+            point,
             force: force.as_dvec3(),
             ticks,
             wave: false,

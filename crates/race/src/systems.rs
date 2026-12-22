@@ -97,6 +97,9 @@ pub struct RaceServer;
 struct Shared(Arc<RaceGround>);
 
 impl Ground for Shared {
+    fn origin(&self) -> DVec3 {
+        self.0.origin()
+    }
     fn height(&self, x: f32, z: f32) -> f32 {
         self.0.height(x, z)
     }
@@ -449,7 +452,7 @@ fn race_before(world: &mut World) {
         let controls = if human {
             local.unwrap_or_default()
         } else if let Some(car) = car_on_road(&view.params, &view.state) {
-            let at = track.project(Vec2::new(view.state.position.x, view.state.position.z));
+            let at = track.locate(view.state.exact());
             let traffic: Vec<Traffic> = others
                 .iter()
                 .filter(|o| o.0 != view.entity)
@@ -680,7 +683,7 @@ fn progress(
     for view in &mut list {
         let p = &mut view.progress;
         let s = &view.state;
-        let at = track.project(Vec2::new(s.position.x, s.position.z));
+        let at = track.locate(s.exact());
         let step = track.advance(p.s, at.s);
         // Un raccourci d'une branche à l'autre de la route ne fait pas avancer.
         let honest = step.abs() < 12.0;
@@ -793,7 +796,7 @@ fn finished(game: &RaceGame, state: &mut RaceState, list: &[CarView], dt: f32) -
             let near = racers
                 .iter()
                 .skip(1)
-                .any(|v| v.state.position.distance(player.state.position) < 7.0);
+                .any(|v| v.state.exact().distance(player.state.exact()) < 7.0);
             state.caught = if near && player.state.ground_speed() < 4.0 {
                 state.caught + dt
             } else {
@@ -893,7 +896,7 @@ pub fn camera_pose(
         ),
     };
     // Jamais sous le sol, ni sous l'eau.
-    let there = place + eye.as_dvec3();
+    let there = place - ground.track.origin + eye.as_dvec3();
     let (x, z) = (there.x as f32, there.z as f32);
     let floor = ground
         .height(x, z)

@@ -60,7 +60,7 @@ fn base_entities(brief: &Brief, nodes: &[Node]) -> Vec<Value> {
             "RaceCamera": RaceCamera::default(),
         }),
     ];
-    let round = |v: f32| (v * 100.0).round() / 100.0;
+    let round = |v: f64| (v * 100.0).round() / 100.0;
     list.extend(nodes.iter().enumerate().map(|(i, n)| {
         json!({
             "Name": format!("Point {i}"),
