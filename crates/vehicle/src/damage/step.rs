@@ -25,6 +25,7 @@ use super::shape::bent;
 use super::strike::{Frame, Outcome, blast, pierce, strike, torn_by_wind};
 use super::{Crash, EngineTrouble, VehicleDamage, VehicleDebris, VehicleShell};
 use crate::components::Vehicle;
+use crate::hull::VehicleHull;
 use crate::params::{VehicleKind, VehicleParams};
 use crate::solid::default_collider;
 use crate::state::VehicleState;
@@ -91,7 +92,8 @@ fn bends(params: &VehicleParams) -> bool {
     )
 }
 
-/// Coins de la caisse d'un véhicule, dans son repère.
+/// Coins de la caisse d'un véhicule d'après ses dimensions déclarées, dans son repère. Avec un
+/// modèle, [`VehicleHull::bounds`] les remplace.
 #[must_use]
 pub fn body_box(params: &VehicleParams) -> (Vec3, Vec3) {
     let shape = default_collider(params);
@@ -131,7 +133,9 @@ impl Subject {
         {
             return None;
         }
-        let (low, high) = body_box(&vehicle.params);
+        let (low, high) = world
+            .get::<VehicleHull>(entity)
+            .map_or_else(|| body_box(&vehicle.params), VehicleHull::bounds);
         let layout = world
             .get::<Model3d>(entity)
             .map_or_else(Default::default, |m| Layout::of_model(&m.model));

@@ -18,6 +18,7 @@
 //! - [`machine`] : leur physique, une force par pièce, et leur banc d'essai.
 //! - [`naval`] / [`sonar`] / [`wake`] : tableau de bord, écoute et sillage des bateaux
 //!   (phase 168).
+//! - [`hull`] : forme de collision tirée du modèle ; [`flat`] : contours vus de dessus.
 //! - [`collide`] / [`impact`] : chocs entre véhicules et contre le décor.
 //! - [`damage`] : tôle froissée, pièces cassées et arrachées, feu du moteur.
 //! - [`models`] : modèles `.glb` simples générés sans dépendance.
@@ -29,8 +30,10 @@ pub mod controls;
 pub mod damage;
 pub mod error;
 pub mod file;
+pub mod flat;
 pub mod flight;
 pub mod ground;
+pub mod hull;
 pub mod impact;
 pub mod instruments;
 pub mod land;
@@ -65,7 +68,8 @@ pub use damage::{
 };
 pub use error::VehicleError;
 pub use file::{VEHICLE_TYPE_EXTENSION, VEHICLE_TYPE_VERSION, VehicleType, default_model_path};
-pub use ground::{Ground, GroundResource, Lake, SimpleGround, water_depth};
+pub use ground::{Ground, GroundResource, Lake, SimpleGround, Wall, water_depth};
+pub use hull::{Placed, VehicleHull};
 pub use instruments::Instruments;
 pub use land::rail::{Rail, RailTrack, Rails};
 pub use land::{LandState, Rigging, ShownLand, VehicleUnit};
@@ -77,7 +81,7 @@ pub use net::{
 pub use params::{
     BoatParams, CarParams, HorseParams, MotoParams, PlaneParams, VehicleKind, VehicleParams,
 };
-pub use physics::{GRAVITY, initial_state, resting_height, step};
+pub use physics::{GRAVITY, initial_state, resting_height, step, step_hull};
 pub use real::{CarState, PRESETS, RealCarParams};
 pub use seats::{
     ENTER_REACH, EnterPlan, ExitPlan, MAX_EXIT_SPEED, ensure_id, enter_vehicle, entity_of,

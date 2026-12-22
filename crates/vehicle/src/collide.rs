@@ -11,16 +11,16 @@ use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_ecs::{Transform3d, local_origin};
-use se_physics::ColliderShape3d;
 
 use crate::components::{ScriptedMotion, Vehicle};
 use crate::damage::crush::absorbed;
 use crate::damage::step::Crashes;
 use crate::damage::{Crash, VehicleShell, crushed};
+use crate::flat;
+use crate::hull::{SIDES, VehicleHull, turned};
 use crate::impact::{BODY_FRICTION, Body, collide};
 use crate::params::VehicleParams;
 use crate::physics::wrap_angle;
-use crate::solid::default_collider;
 use crate::state::VehicleState;
 
 /// Écart de position (m) entre deux instants essayés le long d'un pas.
@@ -48,88 +48,14 @@ pub struct VehicleHit {
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct VehicleHits(pub Vec<VehicleHit>);
 
-/// Rectangle orienté, vu de dessus.
-#[derive(Debug, Clone, Copy)]
-struct Rect {
-    center: Vec2,
-    /// Vers la droite et vers l'arrière du véhicule.
-    axes: [Vec2; 2],
-    half: Vec2,
-}
-
-impl Rect {
-    fn new(center: Vec2, yaw: f32, half: Vec2) -> Self {
-        let (sin, cos) = yaw.sin_cos();
-        Self {
-            center,
-            axes: [Vec2::new(cos, -sin), Vec2::new(sin, cos)],
-            half,
-        }
-    }
-
-    fn reach(&self, axis: Vec2) -> f32 {
-        self.half.x * self.axes[0].dot(axis).abs() + self.half.y * self.axes[1].dot(axis).abs()
-    }
-
-    fn corners(&self) -> [Vec2; 4] {
-        let (x, y) = (self.axes[0] * self.half.x, self.axes[1] * self.half.y);
-        let c = self.center;
-        [c - x - y, c + x - y, c + x + y, c - x + y]
-    }
-}
-
-/// Recouvrement de deux rectangles : normale de `a` vers `b`, profondeur.
-fn overlap(a: &Rect, b: &Rect) -> Option<(Vec2, f32)> {
-    let gap = b.center - a.center;
-    let mut best: Option<(Vec2, f32)> = None;
-    for axis in a.axes.into_iter().chain(b.axes) {
-        let along = gap.dot(axis);
-        let depth = a.reach(axis) + b.reach(axis) - along.abs();
-        if depth <= 0.0 {
-            return None;
-        }
-        if best.is_none_or(|(_, d)| depth < d) {
-            best = Some((if along < 0.0 { -axis } else { axis }, depth));
-        }
-    }
-    best
-}
-
-/// Milieu de la surface commune à deux rectangles.
-fn contact(a: &Rect, b: &Rect) -> Vec2 {
-    let mut shape: Vec<Vec2> = a.corners().to_vec();
-    for (axis, half) in [
-        (b.axes[0], b.half.x),
-        (-b.axes[0], b.half.x),
-        (b.axes[1], b.half.y),
-        (-b.axes[1], b.half.y),
-    ] {
-        let out = |p: Vec2| (p - b.center).dot(axis) - half;
-        let mut kept = Vec::with_capacity(shape.len() + 1);
-        for (i, &p) in shape.iter().enumerate() {
-            let q = shape[(i + 1) % shape.len()];
-            let (dp, dq) = (out(p), out(q));
-            if dp <= 0.0 {
-                kept.push(p);
-            }
-            if (dp > 0.0) != (dq > 0.0) {
-                kept.push(p + (q - p) * (dp / (dp - dq)));
-            }
-        }
-        if kept.is_empty() {
-            break;
-        }
-        shape = kept;
-    }
-    shape.iter().sum::<Vec2>() / shape.len().max(1) as f32
-}
-
 /// Un véhicule pendant le calcul.
 struct Car {
     entity: Entity,
     params: VehicleParams,
     state: VehicleState,
-    half: Vec2,
+    hull: VehicleHull,
+    /// Rayon du disque qui contient la caisse (m).
+    reach: f32,
     /// Bas et haut de la carrosserie autour de la position (m).
     span: (f32, f32),
     driven: bool,
@@ -138,22 +64,85 @@ struct Car {
     stiffness: f32,
 }
 
+/// Contour d'une caisse vue de dessus.
+type Outline = [Vec2; SIDES];
+
+/// Endroit où deux caisses se recouvrent.
+struct Contact {
+    /// De la première vers la seconde.
+    normal: Vec2,
+    depth: f32,
+    point: Vec2,
+    /// Hauteurs où elles se recouvrent.
+    band: (f32, f32),
+    /// Leurs coupes à la hauteur la plus enfoncée.
+    outlines: (Outline, Outline),
+}
+
+/// Caisses de `a` et `b`, `back` secondes avant la fin du pas, entre les hauteurs `low` et
+/// `high`.
+fn touch(a: &Car, b: &Car, back: f32, (low, high): (f32, f32)) -> Option<Contact> {
+    let (pa, pb) = (a.pose(back), b.pose(back));
+    let (la, lb) = (crushed(&a.params, &a.state), crushed(&b.params, &b.state));
+    let near = (pa.0 - pb.0).length_squared() < (a.reach + b.reach).powi(2);
+    // Vues de dessus tout entières d'abord : presque toujours, elles ne se touchent pas.
+    if !near
+        || flat::overlap(
+            &turned(a.hull.outline(la), pa.1, pa.0),
+            &turned(b.hull.outline(lb), pb.1, pb.0),
+        )
+        .is_none()
+    {
+        return None;
+    }
+    let (ya, yb) = (a.state.position.y, b.state.position.y);
+    // Entre deux contours, une caisse varie droit : le pire est à l'une de ces hauteurs.
+    let mut heights: Vec<f32> = [low, high]
+        .into_iter()
+        .chain(a.hull.heights(low - ya, high - ya).map(|y| y + ya))
+        .chain(b.hull.heights(low - yb, high - yb).map(|y| y + yb))
+        .collect();
+    heights.sort_unstable_by(f32::total_cmp);
+    let mut found: Option<Contact> = None;
+    for y in heights {
+        let sa = turned(a.hull.section(y - ya, la), pa.1, pa.0);
+        let sb = turned(b.hull.section(y - yb, lb), pb.1, pb.0);
+        let Some((normal, depth)) = flat::overlap(&sa, &sb) else {
+            continue;
+        };
+        let band = found.as_ref().map_or((y, y), |f| (f.band.0, y));
+        match &mut found {
+            Some(f) if f.depth >= depth => f.band = band,
+            _ => {
+                found = Some(Contact {
+                    normal,
+                    depth,
+                    point: Vec2::ZERO,
+                    band,
+                    outlines: (sa, sb),
+                });
+            }
+        }
+    }
+    let mut found = found?;
+    // Une coupe vaut pour ce qui l'entoure.
+    found.band = (
+        (found.band.0 - 0.05).max(low),
+        (found.band.1 + 0.05).min(high),
+    );
+    found.point = flat::common(&found.outlines.0, &found.outlines.1);
+    Some(found)
+}
+
 impl Car {
-    /// Rectangle, `back` secondes avant la fin du pas.
-    fn rect(&self, back: f32) -> Rect {
+    /// Position à plat et lacet, `back` secondes avant la fin du pas.
+    fn pose(&self, back: f32) -> (Vec2, f32) {
         let s = &self.state;
-        // Une voiture écrasée est plus courte.
-        let (front, rear) = crushed(&self.params, s);
-        let mut rect = Rect::new(
-            Vec2::new(
-                s.position.x - s.velocity.x * back,
-                s.position.z - s.velocity.z * back,
-            ),
-            s.yaw - s.yaw_rate * back,
-            self.half - Vec2::Y * (0.5 * (front + rear)),
+        let at = Vec2::new(
+            s.position.x - s.velocity.x * back,
+            s.position.z - s.velocity.z * back,
         );
-        rect.center += rect.axes[1] * (0.5 * (front - rear));
-        rect
+        (at, s.yaw - s.yaw_rate * back)
     }
 
     fn body(&self) -> Body {
@@ -177,7 +166,8 @@ impl Car {
         self.moved = true;
         // Les deux tôles restent au contact : chaque caisse avance de ce qu'elle a perdu.
         let lost = crushed(&self.params, s);
-        let ahead = -self.rect(0.0).axes[1].dot(into);
+        let (sin, cos) = s.yaw.sin_cos();
+        let ahead = -Vec2::new(sin, cos).dot(into);
         self.shift(
             into * ((lost.0 - whole.0) * ahead.max(0.0) + (lost.1 - whole.1) * (-ahead).max(0.0)),
         );
@@ -187,7 +177,7 @@ impl Car {
     fn crash(
         &self,
         (point, into): (Vec2, Vec2),
-        other: &Rect,
+        other: &Outline,
         (energy, jolt): (f32, f32),
         (low, high): (f32, f32),
     ) -> Crash {
@@ -196,7 +186,7 @@ impl Car {
         let push = Vec3::new(-into.x, 0.0, -into.y);
         let side = push.cross(Vec3::Y);
         let side = Vec2::new(side.x, side.z);
-        let along = other.corners().map(|c| (c - point).dot(side));
+        let along = other.map(|c| (c - point).dot(side));
         let local = Vec3::new(point.x - s.position.x, 0.0, point.y - s.position.z);
         Crash {
             at: turn * local,
@@ -234,22 +224,22 @@ struct Met {
 }
 
 /// Un contact entre `a` et `b`. `look_back` : cherche son instant le long du pas `dt`. `band` :
-/// hauteurs où ils se touchent.
+/// hauteurs communes aux deux.
 fn meet(a: &mut Car, b: &mut Car, dt: f32, look_back: bool, band: (f32, f32)) -> Option<Met> {
     let mut found = None;
     let back = if look_back { dt } else { 0.0 };
     let travel = (a.state.velocity - b.state.velocity).length() * back
-        + (a.state.yaw_rate.abs() * a.half.y + b.state.yaw_rate.abs() * b.half.y) * back;
+        + (a.state.yaw_rate.abs() * a.reach + b.state.yaw_rate.abs() * b.reach) * back;
     let steps = (travel / TRAVEL).ceil().clamp(1.0, 64.0);
     for k in 0..=steps as u32 {
         let left = back * (1.0 - k as f32 / steps);
-        let (ra, rb) = (a.rect(left), b.rect(left));
-        if let Some((normal, _)) = overlap(&ra, &rb) {
-            found = Some((left, normal, contact(&ra, &rb)));
+        if let Some(contact) = touch(a, b, left, band) {
+            found = Some((left, contact));
             break;
         }
     }
-    let (left, normal, point) = found?;
+    let (left, contact) = found?;
+    let (normal, point, band) = (contact.normal, contact.point, contact.band);
     // Le choc se calcule là où les deux corps étaient à cet instant.
     let (mut x, mut y) = (a.body(), b.body());
     x.center -= x.velocity * left;
@@ -266,10 +256,15 @@ fn meet(a: &mut Car, b: &mut Car, dt: f32, look_back: bool, band: (f32, f32)) ->
         // Un véhicule sur son trajet imposé ne dévie pas, mais sa tôle a senti le choc.
         let (ja, jb) = (ja.max(0.3 * closing), jb.max(0.3 * closing));
         crashes = Some((
-            a.crash((point, normal), &b.rect(left), (energy * soft, ja), band),
+            a.crash(
+                (point, normal),
+                &contact.outlines.1,
+                (energy * soft, ja),
+                band,
+            ),
             b.crash(
                 (point, -normal),
-                &a.rect(left),
+                &contact.outlines.0,
                 (energy * (1.0 - soft), jb),
                 band,
             ),
@@ -279,7 +274,11 @@ fn meet(a: &mut Car, b: &mut Car, dt: f32, look_back: bool, band: (f32, f32)) ->
         a.take(&x, left, normal);
         b.take(&y, left, -normal);
     }
-    if let Some((normal, depth)) = overlap(&a.rect(0.0), &b.rect(0.0)) {
+    let common = (
+        (a.state.position.y + a.span.0).max(b.state.position.y + b.span.0),
+        (a.state.position.y + a.span.1).min(b.state.position.y + b.span.1),
+    );
+    if let Some(Contact { normal, depth, .. }) = touch(a, b, 0.0, common) {
         let (wa, wb) = (x.inv_mass, y.inv_mass);
         let total = wa + wb;
         if total > 0.0 {
@@ -306,21 +305,20 @@ pub fn vehicle_collisions(world: &mut World, dt: f32) {
             &VehicleState,
             Option<&ScriptedMotion>,
             Option<&VehicleShell>,
+            Option<&VehicleHull>,
         )>()
         .iter(world)
-        .map(|(entity, id, v, state, driven, shell)| {
-            let shape = default_collider(&v.params);
-            let half = match shape.shape {
-                ColliderShape3d::Box { half_extents } => half_extents,
-                _ => Vec3::new(v.params.width(), 1.0, v.params.length()) * 0.5,
-            };
-            let middle = shape.offset.y;
+        .map(|(entity, id, v, state, driven, shell, hull)| {
+            let hull = hull
+                .cloned()
+                .unwrap_or_else(|| VehicleHull::of_params(&v.params));
             let car = Car {
                 entity,
                 params: v.params.clone(),
                 state: *state,
-                half: Vec2::new(half.x, half.z),
-                span: (middle - half.y, middle + half.y),
+                reach: hull.reach(),
+                span: hull.span(),
+                hull,
                 driven: driven.is_some(),
                 moved: false,
                 stiffness: shell.map_or(1.0, |s| s.stiffness),
@@ -399,7 +397,7 @@ fn near_pairs(cars: &[Car], dt: f32) -> Vec<(usize, usize)> {
         .enumerate()
         .map(|(i, c)| {
             // Une marge pour les voitures poussées par un choc du même pas.
-            let r = c.half.length() + 0.5;
+            let r = c.reach + 0.5;
             let x = c.state.position.x;
             let back = x - c.state.velocity.x * dt;
             (x.min(back) - r, x.max(back) + r, i)
@@ -413,10 +411,8 @@ fn near_pairs(cars: &[Car], dt: f32) -> Vec<(usize, usize)> {
                 break;
             }
             let (a, b) = (&cars[i], &cars[j]);
-            let reach = a.half.length()
-                + b.half.length()
-                + 1.0
-                + (a.state.velocity - b.state.velocity).length() * dt;
+            let reach =
+                a.reach + b.reach + 1.0 + (a.state.velocity - b.state.velocity).length() * dt;
             let gap = (a.state.exact() - b.state.exact()).as_vec3();
             if Vec2::new(gap.x, gap.z).length_squared() < reach * reach {
                 pairs.push((i.min(j), i.max(j)));

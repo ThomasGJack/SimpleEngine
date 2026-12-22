@@ -18,12 +18,13 @@ use crate::components::{
 use crate::damage::step::{Crashes, damage_system};
 use crate::damage::{Crash, CrashLog};
 use crate::ground::GroundResource;
+use crate::hull::VehicleHull;
 use crate::land::rail::RailTrack;
 use crate::land::{Rigging, refresh, refresh_rails};
 use crate::params::VehicleParams;
-use crate::physics::step;
+use crate::physics::step_hull;
 use crate::seats::{ensure_id, seat_transform};
-use crate::solid::{WorldGround, ensure_vehicle_bodies, recoil};
+use crate::solid::{WorldGround, ensure_vehicle_bodies, hull_of, recoil};
 use crate::state::VehicleState;
 
 /// Sous-pas maximal (en ticks) d'un véhicule lointain qui rattrape son retard.
@@ -94,7 +95,8 @@ pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) 
     };
     let log = CrashLog::default();
     let ground = WorldGround::around(world, Some(entity), state.exact()).noting(&log);
-    let next = step(&vehicle.params, &state, input, &ground, dt);
+    let hull = hull_of(world, entity, &vehicle.params);
+    let next = step_hull(&vehicle.params, &hull, &state, input, &ground, dt);
     settle(world, entity, next);
     note(world, entity, log.into_inner());
 }
@@ -113,6 +115,7 @@ fn note(world: &mut World, entity: Entity, crashes: Vec<Crash>) {
 struct Job {
     entity: Entity,
     vehicle: Vehicle,
+    hull: VehicleHull,
     state: VehicleState,
     ai: Option<VehicleAi>,
     input: MoveInput,
@@ -131,8 +134,9 @@ impl Job {
         for _ in 0..self.substeps {
             let ground =
                 WorldGround::around(world, Some(self.entity), self.state.exact()).noting(&log);
-            self.state = step(
+            self.state = step_hull(
                 &self.vehicle.params,
+                &self.hull,
                 &self.state,
                 self.input,
                 &ground,
@@ -209,6 +213,7 @@ pub fn vehicle_step_system(world: &mut World) {
         let substeps = ticks.div_ceil(MAX_LOD_SUBSTEP_TICKS);
         jobs.push(Job {
             entity,
+            hull: hull_of(world, entity, &vehicle.params),
             vehicle,
             state,
             ai: world.get::<VehicleAi>(entity).copied(),
@@ -362,6 +367,7 @@ pub fn install_server(engine: &mut Engine) -> Result<(), EcsError> {
 /// Composants de véhicule répliqués vers les clients (le conducteur relit les paramètres).
 pub const REPLICATED_COMPONENTS: &[&str] = &[
     "Vehicle",
+    "VehicleHull",
     "VehicleRigging",
     "RailTrack",
     "VehicleDamage",

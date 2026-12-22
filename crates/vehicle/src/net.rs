@@ -21,9 +21,10 @@ use se_net::{ControlHook, ControlState, MoveInput, NetClient, NetId, NetServer};
 use crate::components::{InputEdge, Seated, Vehicle, VehicleControls};
 use crate::controls::BUTTON_USE;
 use crate::ground::{Ground, GroundResource};
+use crate::hull::VehicleHull;
 use crate::land::{LandState, Rigging, ShownLand, refresh};
 use crate::params::{VehicleKind, VehicleParams};
-use crate::physics::{GRAVITY, step, wrap_angle};
+use crate::physics::{GRAVITY, step_hull, wrap_angle};
 use crate::seats::{enter_vehicle, entity_of, exit_vehicle, nearest_free_vehicle, seat_transform};
 use crate::state::VehicleState;
 use crate::systems::apply_step;
@@ -124,6 +125,8 @@ const CORRECTION_RATE: f32 = 10.0;
 pub struct VehicleClient {
     vehicle: Option<u32>,
     params: Option<(serde_json::Value, VehicleParams)>,
+    /// Enveloppe reçue du serveur, avec le texte d'où elle vient.
+    hull: Option<(Option<serde_json::Value>, VehicleHull)>,
     /// Tick serveur du dernier état relu.
     base_tick: u32,
     /// (numéro de la dernière entrée appliquée, état prédit).
@@ -204,6 +207,7 @@ impl VehicleClient {
             self.predicted = None;
             self.previous = None;
             self.params = None;
+            self.hull = None;
         }
         // Paramètres répliqués (composant « Vehicle ») : relus seulement s'ils changent.
         let Some(value) = client
@@ -215,11 +219,27 @@ impl VehicleClient {
         };
         if self.params.as_ref().is_none_or(|(v, _)| v != value) {
             match serde_json::from_value::<Vehicle>(value.clone()) {
-                Ok(v) => self.params = Some((value.clone(), v.params)),
+                Ok(v) => {
+                    self.params = Some((value.clone(), v.params));
+                    self.hull = None;
+                }
                 Err(_) => return,
             }
         }
         let Some((_, params)) = self.params.clone() else {
+            return;
+        };
+        let text = client
+            .entities()
+            .get(&net_id)
+            .and_then(|e| e.components.get("VehicleHull"));
+        if self.hull.as_ref().is_none_or(|(v, _)| v.as_ref() != text) {
+            let hull = text
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_else(|| VehicleHull::of_params(&params));
+            self.hull = Some((text.cloned(), hull));
+        }
+        let Some((_, hull)) = self.hull.clone() else {
             return;
         };
         let step_dt = client.step_seconds();
@@ -228,14 +248,21 @@ impl VehicleClient {
             let Some(base) = VehicleState::decode(&control.state.data) else {
                 return;
             };
-            self.reconcile(client, &params, base, control.ack_input, ground, step_dt);
+            self.reconcile(
+                client,
+                (&params, &hull),
+                base,
+                control.ack_input,
+                ground,
+                step_dt,
+            );
         }
         // Entrées envoyées depuis le dernier pas prédit : la réponse est immédiate.
         if let Some((mut seq, mut state)) = self.predicted {
             for (s, input) in client.pending_inputs() {
                 if s > seq {
                     self.previous = Some(state);
-                    state = step(&params, &state, input, ground, step_dt);
+                    state = step_hull(&params, &hull, &state, input, ground, step_dt);
                     seq = s;
                 }
             }
@@ -248,7 +275,7 @@ impl VehicleClient {
     fn reconcile(
         &mut self,
         client: &NetClient,
-        params: &VehicleParams,
+        (params, hull): (&VehicleParams, &VehicleHull),
         base: VehicleState,
         ack: u32,
         ground: &dyn Ground,
@@ -275,7 +302,7 @@ impl VehicleClient {
                 continue;
             }
             before_last = state;
-            state = step(params, &state, input, ground, step_dt);
+            state = step_hull(params, hull, &state, input, ground, step_dt);
             last = seq;
             self.stats.replayed_steps += 1;
             if let Some((old_seq, old_state)) = old

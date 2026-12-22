@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::damage::{VehicleDamage, VehicleDebris, VehicleShell};
 use crate::error::VehicleError;
+use crate::hull::VehicleHull;
 use crate::land::rail::RailTrack;
 use crate::land::state::Rigging;
 use crate::params::{VehicleKind, VehicleParams};
@@ -217,7 +218,8 @@ pub fn seat_offset(params: &VehicleParams, seat: usize) -> Vec3 {
 }
 
 /// Enregistre les composants « Vehicle », « VehicleState », « Seats », « Seated »,
-/// « VehicleControls », « VehicleAi », « VehicleRigging » et « RailTrack ». Sans effet s'ils le sont déjà.
+/// « VehicleControls », « VehicleAi », « VehicleRigging », « VehicleHull »,
+/// « VehicleDamage », « VehicleShell », « VehicleDebris » et « RailTrack ». Sans effet s'ils le sont déjà.
 ///
 /// # Errors
 /// Nom déjà pris par un autre composant.
@@ -240,6 +242,7 @@ pub fn register_vehicle_components(registry: &mut ComponentRegistry) -> Result<(
     registry.register::<VehicleControls>("VehicleControls")?;
     registry.register::<VehicleAi>("VehicleAi")?;
     registry.register::<Rigging>("VehicleRigging")?;
+    registry.register::<VehicleHull>("VehicleHull")?;
     registry.register::<VehicleDamage>("VehicleDamage")?;
     registry.register::<VehicleShell>("VehicleShell")?;
     registry.register::<VehicleDebris>("VehicleDebris")?;

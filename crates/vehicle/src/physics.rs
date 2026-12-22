@@ -27,7 +27,8 @@ use crate::controls::{
 };
 use crate::damage::crush::absorbed;
 use crate::damage::{Crash, crushed};
-use crate::ground::{AtLevel, Ground, water_depth};
+use crate::ground::{AtLevel, Ground, Wall, water_depth};
+use crate::hull::{Placed, VehicleHull};
 use crate::impact::hit_wall;
 use crate::land::drive::{step_bike, step_train};
 use crate::land::trailer::Trailer;
@@ -41,10 +42,25 @@ use crate::state::{FLAG_CRASHED, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, V
 /// Gravité (m/s²).
 pub const GRAVITY: f32 = 9.81;
 
-/// Avance `state` d'un pas de `dt` secondes avec l'entrée `input`.
+/// Avance `state` d'un pas de `dt` secondes avec l'entrée `input`. Contre les murs, le véhicule
+/// est une boîte de ses dimensions déclarées : [`step_hull`] suit son modèle.
 #[must_use]
 pub fn step(
     params: &VehicleParams,
+    state: &VehicleState,
+    input: MoveInput,
+    ground: &dyn Ground,
+    dt: f32,
+) -> VehicleState {
+    let hull = VehicleHull::of_params(params);
+    step_hull(params, &hull, state, input, ground, dt)
+}
+
+/// Comme [`step`], avec l'enveloppe `hull` pour se heurter aux murs.
+#[must_use]
+pub fn step_hull(
+    params: &VehicleParams,
+    hull: &VehicleHull,
     state: &VehicleState,
     input: MoveInput,
     ground: &dyn Ground,
@@ -99,8 +115,8 @@ pub fn step(
         crash_on_walls(params, state, &mut next, ground);
     } else if params.kind() != VehicleKind::Train {
         // Un train reste sur sa voie, tracée hors des murs.
-        stop_at_walls(params, state, &mut next, ground);
-        hit_walls(params, &mut next, ground);
+        let met = stop_at_walls(params, hull, state, &mut next, ground);
+        hit_walls(params, hull, &mut next, met, ground);
     }
     next.placed_from(origin)
 }
@@ -231,33 +247,64 @@ fn wall_crash(
 /// Changement de vitesse (m/s) sous lequel un frottement ne compte pas comme un choc.
 const NOTED_JOLT: f32 = 1.0;
 
-/// Un véhicule rapide franchit plusieurs mètres par pas : son avant est balayé sur tout le
-/// trajet pour qu'il ne passe pas à travers un mur mince (phase 114).
+/// Caisse d'un véhicule à la place de `state`, une fois ses tôles écrasées.
+fn placed<'a>(params: &VehicleParams, hull: &'a VehicleHull, state: &VehicleState) -> Placed<'a> {
+    Placed {
+        hull,
+        lost: crushed(params, state),
+        position: state.position,
+        rotation: state.rotation(),
+        yaw: state.yaw,
+    }
+}
+
+/// Déplacement (m) par pas sous lequel un mur ne peut pas être traversé.
+const SLOW: f32 = 0.25;
+/// Enfoncement (m) laissé au premier contact, pour lire toute la surface touchée : au moins, au
+/// plus, et par m/s. Une tôle se plie d'autant plus que le choc est fort, et s'appuie alors sur
+/// tout le mur au lieu d'un point.
+const BITE: (f32, f32, f32) = (0.02, 0.12, 0.008);
+/// Chemin (m) d'un bout de la caisse en rotation, entre deux essais.
+const TURN_STEP: f32 = 0.15;
+
+/// Un véhicule rapide franchit plusieurs mètres par pas : sa caisse est balayée sur tout le
+/// trajet pour qu'elle ne passe pas à travers un mur mince (phase 114). Renvoie le mur
+/// rencontré.
 fn stop_at_walls(
     params: &VehicleParams,
+    hull: &VehicleHull,
     before: &VehicleState,
     next: &mut VehicleState,
     ground: &dyn Ground,
-) {
-    let radius = (params.width() * 0.5).max(0.3);
+) -> Option<Wall> {
     let delta = next.position - before.position;
-    if Vec2::new(delta.x, delta.z).length() < radius * 0.5 {
-        return;
+    let length = Vec2::new(delta.x, delta.z).length();
+    let mut met = None;
+    if length >= SLOW
+        && let Some((fraction, wall)) = ground.sweep_body(&placed(params, hull, before), delta)
+    {
+        let speed = Vec2::new(before.velocity.x, before.velocity.z);
+        let into = -speed.dot(wall.push.normalize_or_zero());
+        let bite = (into * BITE.2).clamp(BITE.0, BITE.1);
+        let share = (fraction + bite / length).min(1.0);
+        next.position.x = before.position.x + delta.x * share;
+        next.position.z = before.position.z + delta.z * share;
+        met = Some(wall);
     }
-    let (fwd, _) = heading(before.yaw);
-    let along = delta.dot(fwd);
-    let lost = crushed(params, before);
-    let lost = if along < 0.0 { lost.1 } else { lost.0 };
-    let reach = (params.length() * 0.5 - radius - lost).max(0.0);
-    let lead = fwd * (reach * along.signum());
-    if let Some((fraction, normal)) = ground.sweep(before.position + lead, delta, radius * 0.5) {
-        next.position.x = before.position.x + delta.x * fraction;
-        next.position.z = before.position.z + delta.z * fraction;
-        let normal = Vec2::new(normal.x, normal.z).normalize_or_zero();
-        let nose = next.position + lead;
-        let at = Vec2::new(nose.x, nose.z) - normal * (radius * 0.5);
-        meet_wall(params, next, at, normal, ground);
+    // Une voiture en toupie balaie large : ses bouts vont plus vite qu'elle.
+    let turn = wrap_angle(next.yaw - before.yaw);
+    let steps = (turn.abs() * hull.reach() / TURN_STEP).ceil().min(12.0);
+    for k in 1..steps as u32 {
+        let t = k as f32 / steps;
+        let mut there = *next;
+        there.position = before.position.lerp(next.position, t);
+        there.yaw = wrap_angle(before.yaw + turn * t);
+        if let Some(wall) = ground.touch(&placed(params, hull, &there)) {
+            (next.position, next.yaw) = (there.position, there.yaw);
+            return Some(wall);
+        }
     }
+    met
 }
 
 /// Un avion qui touche un mur en vol ou au roulage s'y écrase (phase 114).
@@ -279,25 +326,38 @@ fn crash_on_walls(
     next.flags |= FLAG_CRASHED;
 }
 
-/// Murs (phase 65) : le véhicule, vu comme deux disques (avant et arrière), est repoussé hors
-/// des obstacles de [`Ground::push_out`] et perd la vitesse qui l'y enfonçait.
-fn hit_walls(params: &VehicleParams, state: &mut VehicleState, ground: &dyn Ground) {
-    let radius = (params.width() * 0.5).max(0.3);
-    for side in [1.0, -1.0] {
-        let lost = crushed(params, state);
-        let lost = if side < 0.0 { lost.1 } else { lost.0 };
-        let reach = (params.length() * 0.5 - radius - lost).max(0.0);
-        let (fwd, _) = heading(state.yaw);
-        let disc = state.position + fwd * (reach * side);
-        let at = Vec2::new(disc.x, disc.z);
-        let push = ground.push_out(at, radius) - at;
-        if push == Vec2::ZERO {
-            continue;
+/// Murs (phase 65) : la caisse est repoussée hors des obstacles de [`Ground::touch`] et perd
+/// la vitesse qui l'y enfonçait. `met` : mur rencontré pendant le trajet.
+fn hit_walls(
+    params: &VehicleParams,
+    hull: &VehicleHull,
+    state: &mut VehicleState,
+    met: Option<Wall>,
+    ground: &dyn Ground,
+) {
+    let mut met = met;
+    // Un coin entre deux murs demande quelques passes.
+    for _ in 0..4 {
+        let found = ground.touch(&placed(params, hull, state));
+        // Un mur effleuré par le balayage compte même s'il n'est pas enfoncé.
+        let Some(wall) = found.or_else(|| met.take()) else {
+            break;
+        };
+        met = None;
+        if found.is_some() {
+            state.position.x += wall.push.x;
+            state.position.z += wall.push.y;
         }
-        state.position.x += push.x;
-        state.position.z += push.y;
-        let normal = push.normalize_or_zero();
-        meet_wall(params, state, at + push - normal * radius, normal, ground);
+        meet_wall(
+            params,
+            state,
+            wall.at,
+            wall.push.normalize_or_zero(),
+            ground,
+        );
+        if found.is_none() {
+            break;
+        }
     }
 }
 
