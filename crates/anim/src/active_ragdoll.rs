@@ -240,6 +240,10 @@ const GETUP_GATHER: f32 = 0.9;
 const GETUP_END: f32 = 0.86;
 /// Écart du bassin (m) à partir duquel un relevé est manqué.
 const GETUP_MISS: f32 = 0.2;
+/// Hauteur d'un pas fait en se relevant (m).
+const STEP_CLEARANCE: f32 = 0.06;
+/// Écart d'un pied (m) à partir duquel l'animation reprend sous les pieds.
+const GETUP_STRIDE: f32 = 0.35;
 /// Retard du corps sur le geste qu'il suit (s).
 const GUIDE_LAG: f32 = 0.06;
 /// Vitesses maximales d'un membre pendant le relevé (m/s, puis rad/s).
@@ -523,6 +527,16 @@ impl RagdollSim {
         physics.remove_static(self.0.entity, FALLBACK_GROUND);
         for part in &self.0.parts {
             physics.rapier_mut().remove_body(part.body);
+        }
+    }
+
+    /// Oublie ce corps après la remise à neuf du monde physique : ses os n'y sont plus, mais le
+    /// sol de secours, si.
+    pub(crate) fn forget(&self, physics: &mut Physics3d) {
+        if self.is_alive(physics) {
+            self.remove(physics);
+        } else {
+            physics.remove_static(self.0.entity, FALLBACK_GROUND);
         }
     }
 
@@ -1127,7 +1141,11 @@ pub fn step(
             let from = captured(rag, n);
             let back = from.and_then(|from| blend(skeleton, &from, targets, smoothstep(f)));
             match back {
-                Some(globals) => write_matrices(rag, &globals),
+                Some(mut globals) => {
+                    let place = Place::new(skeleton, physics, entity, root);
+                    lift_feet(skeleton, &mut globals, &bones.feet, &place);
+                    write_matrices(rag, &globals);
+                }
                 None => write_pose(rag, &target_pos, &target_rot),
             }
             rag.physics_weight = 1.0 - smoothstep(f);
@@ -1192,6 +1210,21 @@ pub fn step(
         .torso
         .map_or(com_now, |i| globals[i].w_axis.truncate());
     let lean_now = horizontal(upper_now - feet_center).length();
+    // Racine du personnage pour que l'animation reprenne sous les pieds actuels.
+    let under_feet = |physics: &Physics3d| {
+        let gy = floor_below(physics, feet_center);
+        let root_offset = horizontal(target_pos[0] - target_pelvis);
+        let at = Vec3::new(feet_center.x, gy, feet_center.z) + root_offset;
+        // Debout contre un mur, pas dedans.
+        let standing = ColliderShape3d::Capsule {
+            half_height: 0.45,
+            radius: 0.3,
+        };
+        let lift = Vec3::Y * 0.9;
+        let filter = QueryFilter3d::solid_ground().excluding(entity);
+        let free = physics.push_out(&standing, at + lift, Quat::IDENTITY, 0.4, &filter);
+        Vec3::new(free.x, gy, free.z)
+    };
     match rag.state {
         RagdollState::Stumbling => {
             let capacity = rag.strength.clamp(0.3, 2.0);
@@ -1207,13 +1240,7 @@ pub fn step(
                 start_fall(rag, dir);
             } else if speed < 0.2 && lean_now < 0.15 && rag.timer > 0.3 {
                 // Rattrapé : l'animation reprend sous les pieds actuels.
-                let gy = floor_below(physics, feet_center);
-                let root_offset = horizontal(target_pos[0] - target_pelvis);
-                outcome.new_root = Some(Vec3::new(
-                    feet_center.x + root_offset.x,
-                    gy,
-                    feet_center.z + root_offset.z,
-                ));
+                outcome.new_root = Some(under_feet(physics));
                 begin_getup(rag, None, RECOVER_TIME);
                 drop_body(sim, physics);
                 return outcome;
@@ -1268,6 +1295,14 @@ pub fn step(
                 let missed = bones
                     .pelvis
                     .map_or(0.0, |i| position(&globals[i]).distance(position(&goal[i])));
+                // Un pied resté sur une autre marche ou contre un meuble : debout, il glisserait.
+                let stride = (bones.feet.iter().flatten())
+                    .map(|&i| position(&globals[i]).distance(position(&goal[i])))
+                    .fold(0.0, f32::max);
+                // Il finit de ramener ses jambes sous lui avant de pousser dessus.
+                if rag.timer > GETUP_GATHER * 0.6 && rag.timer < GETUP_GATHER && stride > 0.2 {
+                    rag.timer -= dt * 0.8;
+                }
                 if f > GETUP_END && missed > GETUP_MISS && rag.tries < 4 {
                     rag.tries += 1;
                     rag.lying = None;
@@ -1275,6 +1310,14 @@ pub fn step(
                     rag.timer = 0.0;
                     rag.calm = 0.0;
                     physics.remove_driver(entity);
+                    return outcome;
+                }
+                // Debout, un pied resté sur une autre marche : l'animation reprend là où il est,
+                // au lieu de traîner le pied jusqu'à la place prévue.
+                if f > GETUP_END && end < 0.1 && stride > GETUP_STRIDE {
+                    outcome.new_root = Some(under_feet(physics));
+                    begin_getup(rag, None, RECOVER_TIME);
+                    drop_body(sim, physics);
                     return outcome;
                 }
                 if let Some(mut shown) = blend(skeleton, &globals, &goal, end) {
@@ -1294,6 +1337,8 @@ pub fn step(
                     drop_body(sim, physics);
                     return outcome;
                 }
+                let mut goal = goal;
+                step_over(skeleton, &mut goal, &globals, &bones.feet, &place);
                 guide(rag, &s.0, physics, &goal);
                 return outcome;
             }
@@ -1774,6 +1819,38 @@ fn blend(skeleton: &Skeleton, a: &[Mat4], b: &[Mat4], w: f32) -> Option<Vec<Mat4
     Some(out)
 }
 
+/// Un pied loin de sa place y va par un pas : il se lève au-dessus du sol qui l'en sépare, au
+/// lieu de buter contre le nez d'une marche.
+fn step_over(
+    skeleton: &Skeleton,
+    goal: &mut [Mat4],
+    now: &[Mat4],
+    feet: &[Option<usize>; 2],
+    place: &Place,
+) {
+    let to_place = place.root.inverse();
+    for foot in feet.iter().flatten().copied() {
+        let (from, to) = (position(&now[foot]), position(&goal[foot]));
+        let away = Vec2::new(to.x - from.x, to.z - from.z).length();
+        if away < 0.08 {
+            continue;
+        }
+        let [a, b] = [from, to].map(|p| to_place.transform_point3(p));
+        let highest = [0.0, 0.25, 0.5, 0.75, 1.0]
+            .map(|w| a.lerp(b, w))
+            .iter()
+            .map(|p| place.ground(p.x, p.z))
+            .fold(f32::MIN, f32::max);
+        let over = (highest - place.ground(b.x, b.z)).min(0.5) + STEP_CLEARANCE;
+        let lift = Vec3::Y * (over * smoothstep((away - 0.08) / 0.12));
+        goal[foot].w_axis += lift.extend(0.0);
+        // Le genou suit le pied.
+        if let Some(knee) = skeleton.nodes[foot].parent {
+            goal[knee].w_axis += (lift * 0.5).extend(0.0);
+        }
+    }
+}
+
 /// Pendant le retour à l'animation, un pied qui passe d'une marche à l'autre la contourne par le
 /// dessus : le genou plie jusqu'à ce que le talon et les orteils soient au-dessus du sol.
 fn lift_feet(skeleton: &Skeleton, globals: &mut [Mat4], feet: &[Option<usize>; 2], place: &Place) {
@@ -1825,6 +1902,19 @@ fn lift_feet(skeleton: &Skeleton, globals: &mut [Mat4], feet: &[Option<usize>; 2
         let goal = at_hip + reach.normalize_or(Vec3::NEG_Y) * reach.length().max(closest);
         two_bone_ik(skeleton, &mut pose, root, chain, goal, bend, 1.0);
         align_hinge(skeleton, &mut pose, root, &rest, chain, -1.0);
+        // La hanche non plus : une jambe ramenée sous le corps ne se tord pas pour y arriver.
+        if let Some(pelvis) = skeleton.nodes[hip].parent {
+            let now = pose.globals(skeleton, root);
+            let up = rotation(&now[pelvis]) * rotation(&rest[pelvis]).inverse();
+            let thigh = rotation(&now[hip]) * rotation(&rest[hip]).inverse();
+            let side = position(&rest[hip]).x.signum();
+            let kept = joints::joint_limits(BodyPart::Thigh, side)
+                .and_then(|l| joints::clamp_joint(joints::joint_angles(up, thigh), l, 0.0));
+            if let Some(kept) = kept {
+                let turned = up * kept * rotation(&rest[hip]);
+                pose.nodes[hip].rotation = (rotation(&now[pelvis]).inverse() * turned).normalize();
+            }
+        }
         // La cheville ne plie pas plus qu'un humain : le talon se lève.
         let now = pose.globals(skeleton, root);
         let shank = rotation(&now[knee]) * rotation(&rest[knee]).inverse();
@@ -1905,6 +1995,8 @@ struct Bed {
     pelvis: Vec3,
     /// Lacet du personnage relevé (degrés).
     yaw: f32,
+    /// Pieds là où ils reposent : les ramener de loin les coince dans les marches.
+    feet: [Option<(usize, Vec3)>; 2],
 }
 
 impl Bed {
@@ -1916,6 +2008,7 @@ impl Bed {
                 lying: Lying::Back,
                 pelvis: globals.first().map_or(position(&root), position),
                 yaw: 0.0,
+                feet: [None; 2],
             };
         };
         // Le torse décide : on peut avoir le bassin sur le côté.
@@ -1930,6 +2023,7 @@ impl Bed {
             lying,
             pelvis: position(&globals[pelvis]),
             yaw: lying.yaw(axis),
+            feet: ["pied.G", "pied.D"].map(|name| bone(name).map(|i| (i, position(&globals[i])))),
         }
     }
 
@@ -1990,24 +2084,25 @@ impl Bed {
             for (x, z) in [(0.1, 0.06), (-0.1, 0.06), (0.1, -0.18), (-0.1, -0.18)] {
                 cost += 20.0 * (place.ground(x, z).abs() - 0.02).max(0.0);
             }
-            for f in [self.lying.ready(), 0.45, 0.6, 0.75, 0.9] {
+            for f in [self.lying.ready(), 0.45, 0.6, 0.75, 0.9, 0.96] {
                 let Some(pose) = getup_pose(skeleton, self.lying, f, &|x, z| place.ground(x, z))
                 else {
                     continue;
                 };
-                for (node, m) in skeleton
-                    .nodes
-                    .iter()
-                    .zip(pose.globals(skeleton, place.root))
-                {
+                let pose = pose.globals(skeleton, place.root);
+                if f == self.lying.ready() {
+                    for (foot, from) in self.feet.iter().flatten() {
+                        cost += 0.7 * position(&pose[*foot]).distance(*from) / scale.x;
+                    }
+                }
+                for (node, m) in skeleton.nodes.iter().zip(pose) {
                     let part = joints::part_of(&node.name);
                     // Pieds et mains sont posés exprès sur le sol.
                     if matches!(part, None | Some(BodyPart::Foot | BodyPart::Hand)) {
                         continue;
                     }
-                    cost += physics
-                        .overlap(&limb, position(&m), Quat::IDENTITY, &filter)
-                        .len() as f32;
+                    let touched = physics.overlap(&limb, position(&m), Quat::IDENTITY, &filter);
+                    cost += 3.0 * touched.len() as f32;
                 }
             }
             if cost < best.0 {

@@ -1000,6 +1000,10 @@ donne les mêmes fichiers.
 | Relevé après une chute | Le geste est suivi par le corps physique à vitesse limitée ; l'animation ne reprend que sur les derniers 14 % ; place choisie parmi 50 (10 directions, 5 décalages) ; bloqué, il retombe et essaie ailleurs | Les membres butent sur les marches au lieu de les traverser |
 | Bras guidé (main posée) | Le coude tourne autour de l'axe épaule-poignet jusqu'à ce que l'épaule soit dans ses limites, puis le poignet est borné | Même règle anatomique que la chute |
 | Clips d'animation | Affichés tels quels, sans correction ; `body_state` signale ce qui dépasse | Un clip appartient à son auteur. La marche du moteur plie la cheville jusqu'à 38° (limite 20°) et le coude dévie de 7° |
+| Marche du personnage du moteur | Le pied se pose sur le talon, reste à plat 28 % du cycle, puis roule sur la pointe ; le bassin monte sur la jambe d'appui | À plat pendant tout l'appui, la cheville pliait de 48° pour 20° possibles |
+| Personnages de foule | Leurs modèles simplifiés gardent leurs 9 os et leurs anciens clips | Un squelette plus riche coûterait la moitié de calcul en plus par passant |
+| Relevé, pied resté sur une autre marche | L'animation reprend sous les pieds réels | Traîner le pied jusqu'à la place prévue le faisait traverser le nez de la marche |
+| Enregistrement commencé pendant une chute | Le corps renaît de ses os, sans son élan, à l'enregistrement comme à la relecture | Les deux partent du même état, donc la partie se rejoue à l'identique |
 
 ## Jeu de voiture en quelques phrases (phase 171)
 
