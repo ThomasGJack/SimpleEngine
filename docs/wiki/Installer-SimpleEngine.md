@@ -16,7 +16,7 @@ La version à télécharger est la **0.1.0**, sortie le 20 décembre 2026. Le mo
 | Exemples | Pong et Quête | Huit petits jeux, à ouvrir d'un clic |
 | Écrire un script | Dans ton propre éditeur de texte | Dans l'onglet **Code** de l'éditeur |
 | Connecter une IA | Oui, avec moins d'outils | Oui |
-| Bouton **Build** (fabriquer le jeu à distribuer) | Demande le code source et Rust | Fonctionne, avec les outils déjà installés pour compiler |
+| Bouton **Exporter → Jeu pour ordinateur** (fabriquer le jeu à distribuer) | Demande le code source et Rust | Fonctionne, avec les outils déjà installés pour compiler |
 | Pages de ce wiki | Beaucoup ne s'appliquent pas | Toutes s'appliquent |
 
 Choisis la 0.1.0 pour jeter un coup d'œil à l'éditeur sans rien préparer. Choisis les sources pour créer un jeu dès maintenant. Si tu ne veux rien compiler, attends la prochaine version : elle sera annoncée sur [Discord](https://discord.gg/WWAdCtxHwz) et proposée par le programme d'installation.
@@ -44,7 +44,7 @@ Copy-Item -Recurse examples\pong "$HOME\pong"
 bin\editor.exe --project "$HOME\pong" --scene "$HOME\pong\assets\scenes\pong.sescene"
 ```
 
-Clique sur **Play** et place la souris sur la vue. Le joueur de gauche utilise les touches marquées W et S, celui de droite les flèches haut et bas.
+Clique sur **Jouer** et place la souris sur la vue. Le joueur de gauche utilise les touches marquées W et S, celui de droite les flèches haut et bas.
 
 ## Installer la 0.1.0 sous Linux
 

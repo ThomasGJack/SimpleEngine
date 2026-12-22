@@ -11,6 +11,7 @@
     {"key": "W"},
     {"key": "Maj+Droite"},
     {"expect": {"entity": "tour", "component": "Transform", "path": "/translation/0", "value": 1, "within": 0.02}},
+    {"click": "Complet"},
     {"click": "Journal IA"},
     {"expect": {"widget": "create_entity"}},
     {"key": "Ctrl+Z"},

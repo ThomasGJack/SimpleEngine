@@ -71,7 +71,7 @@ impl Viewer<'_> {
         };
         let Some(now) = state["volumes"].get(0) else {
             for problem in state["problems"].as_array().into_iter().flatten() {
-                ui.label(RichText::new(problem.as_str().unwrap_or_default()).color(color::MUTED));
+                ui.label(RichText::new(problem.as_str().unwrap_or_default()).color(color::muted()));
             }
             return;
         };

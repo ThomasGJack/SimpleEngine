@@ -198,7 +198,7 @@ Un geste hors des commandes se lie à une action dans `input.toml` : `Touch:Tap`
 
 ### Jeu en ligne
 
-La section `[multiplayer]` indique au bouton **Build** que le jeu se joue en ligne :
+La section `[multiplayer]` indique au bouton **Exporter → Jeu pour ordinateur** que le jeu se joue en ligne :
 
 ```toml
 [multiplayer]

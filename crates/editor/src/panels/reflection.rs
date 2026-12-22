@@ -105,7 +105,7 @@ impl Viewer<'_> {
             ui.toggle_value(&mut panel.follow, "Suivre l'exécution");
         });
         let Some(script) = panel.script.clone() else {
-            ui.label(RichText::new("Aucun script dans le projet.").color(color::MUTED));
+            ui.label(RichText::new("Aucun script dans le projet.").color(color::muted()));
             return;
         };
         // Relecture quand le script ou son explication changent.
@@ -141,7 +141,7 @@ impl Viewer<'_> {
         let flow = match &cached.flow {
             Ok(f) => f.clone(),
             Err(e) => {
-                ui.label(RichText::new(e).color(color::ERROR));
+                ui.label(RichText::new(e).color(color::error()));
                 return;
             }
         };
@@ -168,8 +168,8 @@ impl Viewer<'_> {
 
     fn flow_header(&self, ui: &mut Ui, flow: &ScriptFlow) {
         egui::Frame::new()
-            .fill(color::PANEL_HEADER)
-            .stroke(Stroke::new(1.0, color::BORDER))
+            .fill(color::panel_header())
+            .stroke(Stroke::new(1.0, color::border()))
             .corner_radius(CornerRadius::same(theme::PANEL_RADIUS))
             .inner_margin(egui::Margin::same(12))
             .show(ui, |ui| {
@@ -183,7 +183,7 @@ impl Viewer<'_> {
                         &flow.summary
                     })
                     .size(15.0)
-                    .color(color::TEXT),
+                    .color(color::text()),
                 );
                 ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
@@ -191,23 +191,27 @@ impl Viewer<'_> {
                         theme::pill(
                             ui,
                             "Deviné depuis le code : l'IA ne l'a pas encore expliqué",
-                            color::WARN,
+                            color::warn(),
                         );
                     } else {
                         theme::pill(
                             ui,
                             &format!("Expliqué par l'IA « {} »", flow.author.client),
-                            color::OK,
+                            color::ok(),
                         );
                         if let Some(seq) = flow.author.script_entry {
                             theme::pill(
                                 ui,
                                 &format!("Écrit à l'appel n° {seq} du journal IA"),
-                                color::MUTED,
+                                color::muted(),
                             );
                         }
                         if let Some(seq) = flow.author.flow_entry {
-                            theme::pill(ui, &format!("Expliqué à l'appel n° {seq}"), color::MUTED);
+                            theme::pill(
+                                ui,
+                                &format!("Expliqué à l'appel n° {seq}"),
+                                color::muted(),
+                            );
                         }
                     }
                 });
@@ -218,10 +222,10 @@ impl Viewer<'_> {
 /// Couleur et nom de la pastille d'un type d'étape.
 fn kind_chip(kind: StepKind) -> (&'static str, Color32) {
     match kind {
-        StepKind::Start => ("DÉBUT", color::ACCENT),
-        StepKind::Decision => ("CHOIX", color::WARN),
-        StepKind::Action => ("ACTION", color::MUTED),
-        StepKind::End => ("FIN", color::OK),
+        StepKind::Start => ("DÉBUT", color::accent()),
+        StepKind::Decision => ("CHOIX", color::warn()),
+        StepKind::Action => ("ACTION", color::muted()),
+        StepKind::End => ("FIN", color::ok()),
     }
 }
 
@@ -236,7 +240,7 @@ fn draw_flow(ui: &mut Ui, flow: &ScriptFlow, active: &[(String, f32)]) {
     const BRANCH_H: f32 = 24.0;
     let font_title = FontId::proportional(15.0);
     let font_detail = FontId::proportional(13.0);
-    let font_chip = theme::section_font();
+    let font_chip = theme::bold(11.0);
     let card_w = (ui.available_width() - CARD_X - 12.0).clamp(320.0, 720.0);
     let inner_w = card_w - 2.0 * PAD;
 
@@ -253,10 +257,13 @@ fn draw_flow(ui: &mut Ui, flow: &ScriptFlow, active: &[(String, f32)]) {
         .map(|(i, s)| {
             let title =
                 ui.painter()
-                    .layout(s.title.clone(), font_title.clone(), color::TEXT, inner_w);
-            let detail =
-                ui.painter()
-                    .layout(s.detail.clone(), font_detail.clone(), color::MUTED, inner_w);
+                    .layout(s.title.clone(), font_title.clone(), color::text(), inner_w);
+            let detail = ui.painter().layout(
+                s.detail.clone(),
+                font_detail.clone(),
+                color::muted(),
+                inner_w,
+            );
             // Branches à afficher : toutes celles d'un choix, ou un saut qui ne va pas à
             // l'étape suivante.
             let succ = if flow.auto {
@@ -319,7 +326,7 @@ fn draw_flow(ui: &mut Ui, flow: &ScriptFlow, active: &[(String, f32)]) {
                 Pos2::new(rail_x, first + 24.0),
                 Pos2::new(rail_x, last + 24.0),
             ],
-            Stroke::new(2.0, color::BORDER),
+            Stroke::new(2.0, color::border()),
         );
     }
 
@@ -335,13 +342,13 @@ fn draw_flow(ui: &mut Ui, flow: &ScriptFlow, active: &[(String, f32)]) {
             painter.circle_filled(
                 center,
                 14.0,
-                color::ACCENT.gamma_multiply(0.35 + 0.65 * glow),
+                color::accent().gamma_multiply(0.35 + 0.65 * glow),
             );
         } else {
             painter.circle(
                 center,
                 14.0,
-                color::PANEL,
+                color::panel(),
                 Stroke::new(1.5, kind_color.gamma_multiply(0.8)),
             );
         }
@@ -351,9 +358,9 @@ fn draw_flow(ui: &mut Ui, flow: &ScriptFlow, active: &[(String, f32)]) {
             format!("{}", i + 1),
             FontId::proportional(13.0),
             if is_active {
-                color::ON_ACCENT
+                color::on_accent()
             } else {
-                color::TEXT
+                color::text()
             },
         );
 
@@ -363,14 +370,14 @@ fn draw_flow(ui: &mut Ui, flow: &ScriptFlow, active: &[(String, f32)]) {
             Vec2::new(card_w, l.height),
         );
         let border = if is_active {
-            color::ACCENT.gamma_multiply(0.35 + 0.65 * glow)
+            color::accent().gamma_multiply(0.35 + 0.65 * glow)
         } else {
-            color::BORDER
+            color::border()
         };
         painter.rect(
             card,
             CornerRadius::same(theme::PANEL_RADIUS),
-            color::PANEL_HEADER,
+            color::panel_header(),
             Stroke::new(1.0, border),
             egui::StrokeKind::Inside,
         );
@@ -384,7 +391,7 @@ fn draw_flow(ui: &mut Ui, flow: &ScriptFlow, active: &[(String, f32)]) {
                     ne: 0,
                     se: 0,
                 },
-                color::ACCENT.gamma_multiply(0.35 + 0.65 * glow),
+                color::accent().gamma_multiply(0.35 + 0.65 * glow),
             );
         }
 
@@ -405,8 +412,8 @@ fn draw_flow(ui: &mut Ui, flow: &ScriptFlow, active: &[(String, f32)]) {
                 Pos2::new(x, chip_y),
                 "EN COURS",
                 &font_chip,
-                color::ON_ACCENT,
-                color::ACCENT.gamma_multiply(0.35 + 0.65 * glow),
+                color::on_accent(),
+                color::accent().gamma_multiply(0.35 + 0.65 * glow),
             );
         }
         if let Some([a, z]) = step.lines {
@@ -415,7 +422,7 @@ fn draw_flow(ui: &mut Ui, flow: &ScriptFlow, active: &[(String, f32)]) {
             } else {
                 format!("lignes {a}–{z}")
             };
-            let g = painter.layout_no_wrap(text, FontId::monospace(11.0), color::MUTED);
+            let g = painter.layout_no_wrap(text, FontId::monospace(11.0), color::muted());
             let w = g.size().x + 14.0;
             let r = Rect::from_min_size(
                 Pos2::new(card.right() - PAD - w, chip_y),
@@ -424,12 +431,12 @@ fn draw_flow(ui: &mut Ui, flow: &ScriptFlow, active: &[(String, f32)]) {
             painter.rect_filled(
                 r,
                 CornerRadius::same(theme::CONTROL_RADIUS),
-                color::VIEWPORT,
+                color::viewport(),
             );
             painter.galley(
                 Pos2::new(r.left() + 7.0, r.center().y - g.size().y / 2.0),
                 g,
-                color::MUTED,
+                color::muted(),
             );
         }
 
@@ -438,7 +445,7 @@ fn draw_flow(ui: &mut Ui, flow: &ScriptFlow, active: &[(String, f32)]) {
         painter.galley(
             Pos2::new(card.left() + PAD, ty),
             l.title.clone(),
-            color::TEXT,
+            color::text(),
         );
         ty += l.title.size().y;
         if !step.detail.is_empty() {
@@ -446,7 +453,7 @@ fn draw_flow(ui: &mut Ui, flow: &ScriptFlow, active: &[(String, f32)]) {
             painter.galley(
                 Pos2::new(card.left() + PAD, ty),
                 l.detail.clone(),
-                color::MUTED,
+                color::muted(),
             );
             ty += l.detail.size().y;
         }
@@ -462,8 +469,8 @@ fn draw_flow(ui: &mut Ui, flow: &ScriptFlow, active: &[(String, f32)]) {
                 painter.rect(
                     r,
                     CornerRadius::same(theme::CONTROL_RADIUS),
-                    color::PANEL,
-                    Stroke::new(1.0, color::BORDER),
+                    color::panel(),
+                    Stroke::new(1.0, color::border()),
                     egui::StrokeKind::Inside,
                 );
                 let mut bx = r.left() + 8.0;
@@ -484,19 +491,19 @@ fn draw_flow(ui: &mut Ui, flow: &ScriptFlow, active: &[(String, f32)]) {
                     &painter,
                     Pos2::new(bx + 6.0, r.center().y),
                     Vec2::new(1.0, 0.0),
-                    color::MUTED,
+                    color::muted(),
                 );
                 bx += 14.0;
                 let tg = painter.layout(
                     target.clone(),
                     FontId::proportional(12.0),
-                    color::TEXT,
+                    color::text(),
                     (r.right() - bx - 8.0).max(40.0),
                 );
                 painter.galley(
                     Pos2::new(bx, r.center().y - tg.size().y.min(16.0) / 2.0),
                     tg,
-                    color::TEXT,
+                    color::text(),
                 );
                 ty += BRANCH_H;
             }

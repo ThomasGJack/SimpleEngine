@@ -10,7 +10,8 @@ use se_ecs::ComponentRegistry;
 use serde_json::{Value, json};
 
 /// Tirages, et dimension du monde de l'essai.
-struct Rng(u64, bool);
+/// Graine, puis dimension des places : 3D, 2D ou (`None`) les deux mélangées, même sur un objet.
+struct Rng(u64, Option<bool>);
 
 impl Rng {
     fn below(&mut self, n: u64) -> u64 {
@@ -25,8 +26,12 @@ impl Rng {
     }
 }
 
+fn dimension(seed: u64) -> Option<bool> {
+    (seed % 3 != 2).then_some(seed.is_multiple_of(2))
+}
+
 fn transform(rng: &mut Rng) -> (&'static str, Value) {
-    if rng.1 {
+    if rng.1.unwrap_or_else(|| rng.below(2) == 0) {
         let at = [rng.coord(), rng.coord(), rng.coord()];
         let turn = [rng.coord(), rng.coord(), rng.coord()];
         ("Transform3d", json!({"translation": at, "rotation": turn}))
@@ -131,7 +136,7 @@ fn undo_and_redo_are_exact_with_attached_objects() {
         seed..seed + 1
     });
     for seed in seeds {
-        let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ (seed + 1), seed % 2 == 0);
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ (seed + 1), dimension(seed));
         let mut world = World::new();
         let registry = ComponentRegistry::with_base_components();
         let mut history = CommandHistory::default();
@@ -285,7 +290,7 @@ fn commands_do_the_same_on_a_fresh_copy() {
     let registry = ComponentRegistry::with_base_components();
     for seed in seeds {
         // Sans rotation : les angles d'Euler ont plusieurs écritures.
-        let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ (seed + 1), seed % 2 == 0);
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ (seed + 1), dimension(seed));
         let mut world = World::new();
         let mut inverses: Vec<Command> = Vec::new();
         for step in 0..80 {

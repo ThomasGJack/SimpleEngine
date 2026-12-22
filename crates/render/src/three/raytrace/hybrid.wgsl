@@ -393,6 +393,49 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(ao_out, vec2<i32>(id.xy), vec4<f32>(ao, 0.0, 0.0));
 }
 
+// Vitre la plus proche : profondeur, puis normale tournée vers la caméra et rugosité.
+@group(1) @binding(0) var glass_depth: texture_2d<f32>;
+@group(1) @binding(1) var glass_normal: texture_2d<f32>;
+
+// Reflet des vitres : un rayon dans la direction du miroir. Alpha : distance de la vitre.
+@compute @workgroup_size(8, 8)
+fn cs_glass(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= params.full.x || id.y >= params.full.y {
+        return;
+    }
+    let at = vec2<i32>(id.xy);
+    let depth = textureLoad(glass_depth, at, 0).r;
+    // Rien à voir : pas de vitre, ou une surface opaque devant elle.
+    if depth >= 1.0 || depth > textureLoad(depth_tex, at, 0).r {
+        textureStore(refl_out, at, vec4<f32>(0.0));
+        return;
+    }
+    init_seed(id.xy, 91u);
+    let full = vec2<f32>(params.full.xy);
+    let p = world_at((vec2<f32>(at) + 0.5) / full, depth);
+    let nr = textureLoad(glass_normal, at, 0);
+    let n = normalize(nr.xyz);
+    let away = p - params.camera.xyz;
+    let dist = length(away);
+    let d = reflect(away / max(dist, 1e-4), n);
+    let origin = p + n * (0.002 + dist * 0.0005);
+    let rays = clamp(params.full.w, 1u, 8u);
+    let hit = trace(origin, d, FAR);
+    var radiance = vec3<f32>(0.0);
+    if !hit.found {
+        radiance = sky(d);
+    } else if min(hit.material.emission.r, min(hit.material.emission.g, hit.material.emission.b)) < 0.0 {
+        // Le verre calcule déjà le reflet des lampes ; derrière leur surface, rien.
+        radiance = -hit.material.emission * lamp_seen_share(nr.w);
+    } else {
+        // Le point touché est le même à chaque tour : seuls les tirages de lampes changent.
+        for (var k = 0u; k < rays; k++) {
+            radiance += seen_or_shaded(origin + d * hit.t, d, hit, full) / f32(rays);
+        }
+    }
+    textureStore(refl_out, at, vec4<f32>(min(radiance, vec3<f32>(64.0)), dist));
+}
+
 // Couleur du point touché `hp`.
 fn seen_or_shaded(hp: vec3<f32>, d: vec3<f32>, hit: Hit, full: vec2<f32>) -> vec3<f32> {
     let clip = params.view_proj * vec4<f32>(hp, 1.0);

@@ -57,7 +57,7 @@ fn list_models(root: &Path) -> Vec<String> {
 fn loss_curve(ui: &mut Ui, curve: &[Value], versions: &[Value]) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 110.0), Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 6.0, color::APP_BG);
+    painter.rect_filled(rect, 6.0, color::app_bg());
     let pts: Vec<(f32, f32)> = curve
         .iter()
         .filter_map(|p| Some((p["step"].as_f64()? as f32, p["loss"].as_f64()? as f32)))
@@ -72,7 +72,7 @@ fn loss_curve(ui: &mut Ui, curve: &[Value], versions: &[Value]) {
             )
         };
         let line: Vec<Pos2> = pts.iter().map(|&p| to(p)).collect();
-        painter.add(egui::Shape::line(line, Stroke::new(1.5, color::ACCENT)));
+        painter.add(egui::Shape::line(line, Stroke::new(1.5, color::accent())));
     }
     // Notes des versions, de gauche à droite, sur 1.
     let n = versions.len().max(1) as f32;
@@ -82,7 +82,7 @@ fn loss_curve(ui: &mut Ui, curve: &[Value], versions: &[Value]) {
             rect.left() + 10.0 + (rect.width() - 20.0) * (i as f32 + 0.5) / n,
             rect.bottom() - 6.0 - (rect.height() - 12.0) * s,
         );
-        painter.circle_filled(c, 4.0, color::OK);
+        painter.circle_filled(c, 4.0, color::ok());
     }
     let _ = Rect::NOTHING;
 }
@@ -121,7 +121,7 @@ impl Viewer<'_> {
         if self.ui_state.talk.models.is_empty() {
             ui.label(
                 RichText::new("Aucun modèle de dialogue (.setalk) : demandez à l'IA d'en affiner un depuis talk/base.setalk (talk_train).")
-                    .color(color::MUTED),
+                    .color(color::muted()),
             );
             return;
         }
@@ -181,7 +181,9 @@ impl Viewer<'_> {
                     )
                 })
                 .collect();
-            ui.label(RichText::new(format!("Notes : {}", notes.join("  →  "))).color(color::MUTED));
+            ui.label(
+                RichText::new(format!("Notes : {}", notes.join("  →  "))).color(color::muted()),
+            );
             loss_curve(
                 ui,
                 j["curve"].as_array().map_or(&[], Vec::as_slice),
@@ -213,7 +215,7 @@ impl Viewer<'_> {
         if npcs.is_empty() {
             ui.label(
                 RichText::new("Aucun PNJ de la scène n'utilise ce modèle (talk_set_persona).")
-                    .color(color::MUTED),
+                    .color(color::muted()),
             );
         } else {
             ui.horizontal_wrapped(|ui| {
@@ -228,7 +230,7 @@ impl Viewer<'_> {
                 }
             });
             for (q, a) in &self.ui_state.talk.chat {
-                ui.label(RichText::new(format!("Joueur : {q}")).color(color::MUTED));
+                ui.label(RichText::new(format!("Joueur : {q}")).color(color::muted()));
                 ui.label(a);
             }
             let mut send = false;
@@ -260,7 +262,7 @@ impl Viewer<'_> {
             }
         }
         if !self.ui_state.talk.message.is_empty() {
-            ui.label(RichText::new(&self.ui_state.talk.message).color(color::WARN));
+            ui.label(RichText::new(&self.ui_state.talk.message).color(color::warn()));
         }
     }
 }

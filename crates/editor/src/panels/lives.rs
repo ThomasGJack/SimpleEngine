@@ -178,7 +178,7 @@ impl Viewer<'_> {
         if o["residents"].as_u64().unwrap_or(0) == 0 {
             ui.label(
                 RichText::new("Aucun habitant dans la scène : créez une ville, ou demandez à l'IA (lives_settle).")
-                    .color(color::MUTED),
+                    .color(color::muted()),
             );
             self.lives_message(ui);
             return;
@@ -236,7 +236,7 @@ impl Viewer<'_> {
                 } else {
                     "Panne en cours"
                 };
-                ui.label(RichText::new(name).color(color::WARN));
+                ui.label(RichText::new(name).color(color::warn()));
                 if ui.button("Terminer l'alerte").clicked() {
                     self.lives_tool("lives_end_alert", json!({ "alert": a["id"] }), false);
                 }
@@ -278,7 +278,9 @@ impl Viewer<'_> {
     fn lives_person(&mut self, ui: &mut Ui) {
         let s = &self.ui_state.lives.status;
         if s.is_null() {
-            ui.label(RichText::new("Choisissez un habitant pour lire sa vie.").color(color::MUTED));
+            ui.label(
+                RichText::new("Choisissez un habitant pour lire sa vie.").color(color::muted()),
+            );
             return;
         }
         ui.label(RichText::new(text(&s["name"])).strong());
@@ -341,7 +343,7 @@ impl Viewer<'_> {
 
     fn lives_message(&self, ui: &mut Ui) {
         if !self.ui_state.lives.message.is_empty() {
-            ui.label(RichText::new(&self.ui_state.lives.message).color(color::WARN));
+            ui.label(RichText::new(&self.ui_state.lives.message).color(color::warn()));
         }
     }
 }

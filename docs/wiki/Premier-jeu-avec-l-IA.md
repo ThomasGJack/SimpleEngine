@@ -27,7 +27,7 @@ Commence petit, pour voir comment l'IA travaille :
 - « Le héros saute trop haut, corrige ça et explique ce que tu as changé. »
 - « Ajoute un ennemi qui fait des allers-retours. Le toucher renvoie au départ. »
 
-Lance ensuite le jeu avec **Play** et juge toi-même le résultat.
+Lance ensuite le jeu avec **Jouer** et juge toi-même le résultat.
 
 ## 4. Demander un jeu entier
 

@@ -15,18 +15,18 @@ L'éditeur crée un projet nommé « Mon premier jeu » dans `Documents/SimpleEn
 
 | Étape | Ce que tu fais |
 |---|---|
-| 1. Joue à ton jeu | Clique sur **Play**, place la souris sur la vue et joue au moins 8 secondes. Flèches pour marcher, Espace pour sauter |
-| 2. Reviens à l'édition | Clique sur **Stop**. La scène revient comme avant **Play** |
-| 3. Crée ton premier objet | Clique sur **+ Entité**, à gauche. Un carré blanc apparaît |
+| 1. Joue à ton jeu | Clique sur **Jouer**, place la souris sur la vue et joue au moins 8 secondes. Flèches pour marcher, Espace pour sauter |
+| 2. Reviens à l'édition | Clique sur **Arrêter**. La scène revient comme avant **Jouer** |
+| 3. Crée ton premier objet | Clique sur **Ajouter**, à gauche. Un carré blanc apparaît |
 | 4. Place l'objet | Fais glisser le carré dans le niveau |
 | 5. Choisis sa couleur | À droite, dans « Sprite », clique sur le carré de couleur |
 | 6. Ajoute ton premier script | En bas de l'inspecteur, clique sur **Ajouter un script** |
 | 7. Modifie le script | Dans l'onglet **Code**, trouve `local DISTANCE`, remplace 1 par 3, puis clique sur **Enregistrer le script** |
-| 8. Regarde le résultat | **Play** : ton carré va et vient. Puis **Stop** |
+| 8. Regarde le résultat | **Jouer** : ton carré va et vient. Puis **Arrêter** |
 | 9. Enregistre | Menu **Fichier**, **Enregistrer**, ou Ctrl+S |
-| 10. Compile ton jeu | Clique sur **Build** et attends la fin |
+| 10. Compile ton jeu | Clique sur **Exporter → Jeu pour ordinateur** et attends la fin |
 
-À la dernière étape, le premier **Build** est long si tu as compilé l'éditeur toi-même, car il prépare aussi le programme qui fait tourner les jeux.
+À la dernière étape, le premier **Exporter → Jeu pour ordinateur** est long si tu as compilé l'éditeur toi-même, car il prépare aussi le programme qui fait tourner les jeux.
 
 <p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/tutoriel-jeu-compile.jpg" alt="Le jeu du tutoriel, avec ses plateformes, ses pièces et un carré turquoise ajouté par le joueur" width="760"></p>
 <p align="center"><em>Le jeu obtenu à la fin. Le carré turquoise est l'objet créé pendant le tutoriel.</em></p>
@@ -41,11 +41,11 @@ L'éditeur crée un projet nommé « Mon premier jeu » dans `Documents/SimpleEn
 
 | Zone | Rôle |
 |---|---|
-| **Hiérarchie**, à gauche | La liste des objets de la scène, appelés entités |
-| **Viewport**, au centre | La scène, et le jeu quand il tourne |
+| **Objets**, à gauche | La liste des objets de la scène, appelés entités |
+| **Scène**, au centre | La scène, et le jeu quand il tourne |
 | **Inspecteur**, à droite | Les réglages de l'objet sélectionné |
-| **Console**, en bas | Les messages et les erreurs, avec le fichier et la ligne |
-| **Assets**, en bas | Les fichiers du projet : scènes, images, sons, scripts |
+| **Messages**, en bas | Les messages et les erreurs, avec le fichier et la ligne |
+| **Fichiers**, en bas | Les fichiers du projet : scènes, images, sons, scripts |
 
 Trois raccourcis suffisent pour commencer : **Ctrl+Z** annule, **Ctrl+S** enregistre, **F5** lance le jeu. **F1** affiche tous les autres.
 
