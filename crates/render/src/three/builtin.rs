@@ -383,6 +383,13 @@ mod tests {
             let model = ModelData::builtin(name).unwrap();
             assert!(model.triangle_count() > 0, "{name}");
         }
+        for (word, name) in [("@plane", "@plan"), ("@cylinder", "@cylindre")] {
+            let model = ModelData::builtin(word).unwrap();
+            assert_eq!(
+                model.triangle_count(),
+                ModelData::builtin(name).unwrap().triangle_count()
+            );
+        }
         assert!(ModelData::builtin("@licorne").is_none());
         let (lo, hi) = ModelData::pine_tree().bounds().unwrap();
         assert!(lo.y >= -0.01 && hi.y > 7.0, "{lo} {hi}");
