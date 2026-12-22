@@ -748,11 +748,18 @@ impl Machine {
             .max(1e-3)
     }
 
+    /// Il porte une voile.
+    #[must_use]
+    pub fn has_sails(&self) -> bool {
+        self.elements
+            .iter()
+            .any(|(_, _, e)| matches!(e, Element::Sail(_)))
+    }
+
     /// Vitesse de pointe (m/s) : poussée = traînée.
     #[must_use]
     pub fn top_speed(&self) -> f32 {
-        let sails = |e: &Element| matches!(e, Element::Sail(_));
-        if self.power <= 0.0 && self.elements.iter().any(|(_, _, e)| sails(e)) {
+        if self.power <= 0.0 && self.has_sails() {
             // Un voilier bute sur sa vague dès qu'elle a sa longueur : c² = g L / 2π.
             let length = self
                 .hulls()

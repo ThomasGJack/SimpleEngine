@@ -14,6 +14,7 @@ use se_vehicle::controls::{
     BUTTON_CONFIG, BUTTON_ENGINE, BUTTON_JUMP, BUTTON_SLOW, BUTTON_SPRINT, BUTTON_USE,
     BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT,
 };
+use se_vehicle::machine::Core;
 use se_vehicle::{Seated, Vehicle, VehicleKind};
 use winit::keyboard::KeyCode;
 
@@ -63,7 +64,7 @@ const KEYS: [KeyCode; 23] = [
 
 /// Boutons de la disposition fournie : touche, texte, place. Plusieurs partagent une touche ou
 /// une place : la situation du joueur choisit ([`situation`]).
-const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 23] = [
+const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 25] = [
     (KeyCode::Space, "Sauter", [0.86, 0.84]),
     (KeyCode::Space, "Frein", [0.86, 0.84]),
     (KeyCode::KeyE, "Agir", [0.765, 0.72]),
@@ -76,6 +77,8 @@ const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 23] = [
     (KeyCode::ControlLeft, "Gaz -", [0.85, 0.52]),
     (KeyCode::ShiftLeft, "Monter +", [0.945, 0.40]),
     (KeyCode::ControlLeft, "Descendre -", [0.85, 0.52]),
+    (KeyCode::ShiftLeft, "Voiles +", [0.945, 0.40]),
+    (KeyCode::ControlLeft, "Voiles -", [0.85, 0.52]),
     (KeyCode::KeyQ, "Lacet <", [0.765, 0.84]),
     (KeyCode::KeyE, "Lacet >", [0.86, 0.84]),
     (KeyCode::KeyC, "Volets", [0.68, 0.12]),
@@ -121,11 +124,18 @@ fn situation(session: &mut NetSession) -> Useful {
         .vehicle()
         .and_then(|id| session.net.mirror_entity(id))
         .and_then(|e| world.get::<Vehicle>(e))
-        .map(|v| v.params.kind());
-    if let Some(kind) = driven {
+        .map(|v| {
+            // Sans moteur, avancer et reculer hissent déjà les voiles.
+            let sails = v.params.built().is_some_and(
+                |b| matches!(&b.core, Core::Machine(m) if m.power > 0.0 && m.has_sails()),
+            );
+            (v.params.kind(), sails)
+        });
+    if let Some((kind, sails)) = driven {
         let mut useful = vec![(KeyF, "Descendre")];
         useful.extend_from_slice(match kind {
-            VehicleKind::Car | VehicleKind::Moto => &[(Space, "Frein")][..],
+            VehicleKind::Car | VehicleKind::Moto | VehicleKind::Train => &[(Space, "Frein")][..],
+            VehicleKind::Boat if sails => &[(ShiftLeft, "Voiles +"), (ControlLeft, "Voiles -")],
             VehicleKind::Boat => &[],
             VehicleKind::Plane => &[
                 (ShiftLeft, "Gaz +"),

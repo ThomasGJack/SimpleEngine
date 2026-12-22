@@ -508,4 +508,3 @@ pub(super) fn envelope(
 pub(super) fn gentle(mass: f32, speed: f32) -> f32 {
     0.4 * mass * speed / SUBSTEP
 }
-

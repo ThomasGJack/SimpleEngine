@@ -127,8 +127,8 @@ const STATE: ApiSpec = api(
     "liquid",
     "state",
     &[("args", "{id: EntityId?}")],
-    "{tanks: {any}, flows: {any}, bodies: {any}, problems: {string}}",
-    "Niveaux et débits des cuves, volume des étendues qui coulent, part immergée des objets, au dernier tick.",
+    "{tanks: {any}, flows: {any}, bodies: {any}, drops: {any}, problems: {string}}",
+    "Niveaux et débits des cuves, volume des étendues qui coulent, part immergée des objets, gouttes en vol, au dernier tick.",
     "for _, corps in liquid.state({}).bodies do\n    log.info(corps.id, corps.submerged_percent)\nend",
 );
 

@@ -150,8 +150,8 @@ declare liquid: {
     tank: (args: {id: EntityId?, position: {number}?, size: {number}?, contents: {{liquid: string, liters: number}}?, add: {{liquid: string, liters: number}}?, outlet: {diameter: number?, length: number?, height: number?, open: boolean?, into: EntityId?}?, glass: boolean?}) -> EntityId,
     -- Crée ou modifie un lac, une mer ou une rivière de n'importe quel liquide.
     surface: (args: {id: EntityId?, position: {number}?, size: {number}?, depth: number?, liquid: string?, wave_height: number?, flow: {number}?}) -> EntityId,
-    -- Niveaux et débits des cuves, volume des étendues qui coulent, part immergée des objets, au dernier tick.
-    state: (args: {id: EntityId?}) -> {tanks: {any}, flows: {any}, bodies: {any}, problems: {string}},
+    -- Niveaux et débits des cuves, volume des étendues qui coulent, part immergée des objets, gouttes en vol, au dernier tick.
+    state: (args: {id: EntityId?}) -> {tanks: {any}, flows: {any}, bodies: {any}, drops: {any}, problems: {string}},
     -- Reflet selon l'angle (degrés) et couleur selon l'épaisseur (mètres) d'un liquide.
     optics: (args: {liquid: string, angles: {number}?, meters: {number}?}) -> any,
     -- Crée ou modifie une étendue où un liquide coule sur le sol, déborde et inonde.
@@ -254,8 +254,8 @@ declare wind: {
     source: (args: {id: EntityId?, name: string?, kind: string?, position: {number}?, direction: {number}?, radius: number?, speed: number?, height: number?, on: boolean?}) -> EntityId,
     -- Crée ou modifie un tissu dans le vent : "side" (drapeau), "top" (rideau) ou "corners" (voile).
     cloth: (args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, size: {number}?, pins: string?, density: number?, colors: {{number}}?}) -> EntityId,
-    -- Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri, sound donne la force du souffle, du sifflement et du feuillage (0 à 1).
-    at: (position: {number}) -> {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, height: number, position: {number}, sound: {roar: number, whistle: number, whistle_hz: number, leaves: number}},
+    -- Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri, storm_outflow est la part soufflée par un orage, sound donne la force du souffle, du sifflement et du feuillage (0 à 1).
+    at: (position: {number}) -> {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, height: number, storm_outflow: number, position: {number}, sound: {roar: number, whistle: number, whistle_hz: number, leaves: number}},
     -- Poussée du vent sur un objet, en newtons, avec son poids pour comparer.
     push: (id: EntityId) -> {newtons: number, weight: number, force: {number}, wind: {number}, velocity: {number}, id: EntityId},
 }

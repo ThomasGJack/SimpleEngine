@@ -844,10 +844,7 @@ pub fn step(
         gas: o.gas,
         ..Drive::default()
     };
-    if m.elements
-        .iter()
-        .any(|(_, _, e)| matches!(e, Element::Sail(_)))
-    {
+    if m.has_sails() {
         // Hisser et affaler. L'aide choque les écoutes quand la gîte devient forte.
         let hoist = if o.sheet == 0.0 {
             0.0

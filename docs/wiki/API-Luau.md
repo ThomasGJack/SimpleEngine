@@ -865,9 +865,9 @@ log.info("lac", lac)
 
 ### liquid.state
 
-`liquid.state(args: {id: EntityId?}): {tanks: {any}, flows: {any}, bodies: {any}, problems: {string}}`
+`liquid.state(args: {id: EntityId?}): {tanks: {any}, flows: {any}, bodies: {any}, drops: {any}, problems: {string}}`
 
-Niveaux et débits des cuves, volume des étendues qui coulent, part immergée des objets, au dernier tick.
+Niveaux et débits des cuves, volume des étendues qui coulent, part immergée des objets, gouttes en vol, au dernier tick.
 
 ```lua
 for _, corps in liquid.state({}).bodies do
@@ -1380,9 +1380,9 @@ log.info("drapeau", drapeau)
 
 ### wind.at
 
-`wind.at(position: {number}): {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, height: number, position: {number}, sound: {roar: number, whistle: number, whistle_hz: number, leaves: number}}`
+`wind.at(position: {number}): {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, height: number, storm_outflow: number, position: {number}, sound: {roar: number, whistle: number, whistle_hz: number, leaves: number}}`
 
-Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri, sound donne la force du souffle, du sifflement et du feuillage (0 à 1).
+Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri, storm_outflow est la part soufflée par un orage, sound donne la force du souffle, du sifflement et du feuillage (0 à 1).
 
 ```lua
 function on_start(self: EntityId)
