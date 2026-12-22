@@ -262,3 +262,11 @@ pre code { background: none; padding: 0; }
 .blocs-groupe__titre { font-size: 1.15rem; margin: 0 0 4px; }
 .blocs-groupe > .petit { margin: 0 0 16px; color: var(--texte-2); }
 .bloc__lettre { min-width: 34px; width: auto !important; padding: 0 6px; }
+.aide { display: flex; flex-direction: column; }
+.aide .carte__icone { color: var(--accent); }
+.aide > p:not(.aide__pas) { flex: 1; }
+.aide__pas { margin: 16px 0 18px !important; padding: 12px 14px; background: var(--panel-2); border: 1px solid var(--bord); border-radius: 10px; font-size: .92rem !important; }
+.aide__pas strong { display: block; color: var(--texte); font-family: var(--titre); font-size: .78rem; text-transform: uppercase; letter-spacing: .1em; margin-bottom: 4px; }
+.aide__titre { font-size: clamp(2rem, 4.4vw, 3rem); }
+.aide__note { margin-top: 28px; }
+.nav a[aria-current="page"] { color: var(--accent); }
