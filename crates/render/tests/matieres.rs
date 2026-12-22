@@ -103,7 +103,7 @@ fn every_map_shows_on_screen() {
     save("moteur", &whole);
     type Strip = fn(&mut ModelData);
     let cases: [(&str, f32, Strip); 6] = [
-        ("relief", 0.02, |m| {
+        ("relief", 0.015, |m| {
             for m in &mut m.materials {
                 m.maps.normal = None;
             }

@@ -30,7 +30,7 @@ La mesure suit la méthode FLIP publiée par Andersson et al. (2020), réécrite
 
 ## Ce que calcule la référence
 
-Rebonds multiples (8 par défaut), textures et motifs, normales lissées, rugosité, métal, verre réfracté et teinté, surfaces à alpha, lampes ponctuelles, objets lumineux de toute forme, soleil avec son diamètre, ciel physique ou fond uniforme.
+Rebonds multiples (32 par défaut : après huit, une pièce claire manquait encore de lumière), textures et motifs, normales lissées, rugosité, métal, verre réfracté et teinté, surfaces à alpha, lampes ponctuelles, objets lumineux de toute forme, soleil avec son diamètre, ciel physique ou fond uniforme.
 
 Les formules de matériau sont **les mêmes** que celles du temps réel : un seul fichier, `crates/render/src/three/brdf.wgsl`, inclus par les deux.
 
@@ -82,7 +82,39 @@ Mesuré par `crates/render/tests/lampes.rs` : projecteur à 1,9 % de la référe
 
 ## Scènes d'essai
 
-Huit scènes dans `assets/scenes/lumiere/`, à ouvrir avec `load_scene` : `piece_fermee`, `miroir`, `metal_rugueux`, `verre`, `rue_mouillee_nuit`, `exterieur_soleil`, `salle_lampes` (une lampe de chaque type). `piece_noire` est la pièce fermée sans sa lampe, en plein soleil dehors : tout ce qui s'y voit est une fuite de lumière.
+Neuf scènes dans `assets/scenes/lumiere/`, à ouvrir avec `load_scene` : `piece_fermee`, `miroir`, `metal_rugueux`, `verre`, `rue_mouillee_nuit`, `exterieur_soleil`, `salle_lampes` (une lampe de chaque type), `piece_fenetre` (une pièce que seul le soleil entré par la fenêtre éclaire). `piece_noire` est la pièce fermée sans sa lampe, en plein soleil dehors : tout ce qui s'y voit est une fuite de lumière.
+
+### Route éclairée par ses propres phares
+
+Lumière renvoyée au conducteur, dans la géométrie normalisée à 30 m (lampe à 0,65 m, œil à 1,2 m), en mcd/m²/lx. Essai : `a_dry_road_sends_headlights_back_to_the_driver` (`crates/render/tests/lumiere.rs`).
+
+| Matière | Avant | Maintenant | Mesures publiées, à sec |
+|---|---|---|---|
+| Goudron très sombre (couleur 0,05) | 2,0 | 6,4 | environ 10 |
+| Béton clair (couleur 0,3) | 3,6 | 32,6 | jusqu'à 40 |
+| Peinture mate, sans billes de verre | 5 | 84 | 300 à 400 avec billes |
+
+Sources : rapport technique RS101 de Road Sensors, et « Reflective properties of selected road surfaces for an automobile headlamp ». Limites : les billes de verre des marquages et la route mouillée n'ont pas de modèle à part ; sous un panneau ou un tube, le relief est calculé pour le centre de la lampe.
+
+### Pièce éclairée par sa fenêtre
+
+Le cas le plus dur pour Lueur : le soleil n'entre que par une tache au sol, tout le reste est du rebond. Avec les seules sondes, espacées d'environ un mètre, les murs se couvraient de taches de la taille d'une maille, et la lumière de toute la pièce battait d'une image à l'autre.
+
+En « haut » et avec le ray tracing matériel (`ray_tracing.bounce_light`, actif par défaut), chaque pixel suit maintenant ses propres rayons jusqu'au premier rebond ; les sondes ne donnent que les rebonds suivants. Tout est calculé pendant le jeu.
+
+1. `hybrid.wgsl` (`bounced`) : deux rayons par texel à mi-résolution, éclairés par le soleil, les lampes, les objets lumineux et le cache de Lueur au point touché.
+2. `denoise.wgsl` : moyenne sur 32 images, puis quatre passes de lissage le long de la surface. Une cinquième, très large, ne touche que les pixels tout juste découverts.
+3. `post/lighting.wgsl` : cette lumière remplace celle des sondes. Le shader de la surface y a mis une approximation sans à-coup (`lueur_ambient`), et le rapport des deux corrige l'image sans connaître la matière.
+
+| 640 × 360, « haut » | Avant | Maintenant |
+|---|---|---|
+| Écart à la référence, caméra immobile | 0,127 | 0,109 |
+| Écart à la référence, caméra en mouvement | 0,138 | 0,112 |
+| Grain entre deux passages | 0,078 | 0,028 |
+
+La référence (1 024 rayons par pixel) garde du grain, qui compte dans les deux colonnes. En lumière, six endroits de la pièce d'essai sont entre 0,82 et 1,05 fois la référence et varient de moins de 3 % : `bounced_light_matches_the_reference_and_stays_steady` (`crates/render/tests/lueur.rs`).
+
+Limites : en « moyen » ou sans ray tracing matériel, les sondes restent seules et les taches aussi ; l'herbe, les massifs et la foule gardent les sondes ; le coût sur une vraie carte graphique reste à mesurer.
 
 ### Écarts mesurés
 

@@ -503,16 +503,21 @@ fn hash_u32(x: u32) -> u32 {
     return (h >> 22u) ^ h;
 }
 
-fn rand01(x: u32) -> f32 {
-    return f32(hash_u32(x) & 0xFFFFFFu) / 16777216.0;
+// Suite de Roberts en trois dimensions : chaque tirage tombe loin des précédents. Une petite tache
+// de soleil est vue aussi souvent qu'elle le mérite, là où le hasard ferait battre la lumière.
+fn spread(n: u32, salt: u32, axis: u32) -> f32 {
+    let step = select(select(2360945575u, 2882110345u, axis == 1u), 3518319155u, axis == 0u);
+    return f32((n * step + hash_u32(salt * 3u + axis)) >> 8u) / 16777216.0;
 }
 
-// Rotation aléatoire de l'image (même pour toutes les sondes) : quaternion uniforme.
-fn frame_rotation() -> mat3x3<f32> {
+// Rotation des rayons de la sonde `index` à cette image : quaternion uniforme. Chaque sonde a la
+// sienne : leurs erreurs se compensent au lieu de faire varier toute la pièce ensemble.
+fn probe_rotation(index: i32) -> mat3x3<f32> {
     let f = lueur.frame.x;
-    let u1 = rand01(f * 3u + 1u);
-    let u2 = rand01(f * 3u + 2u) * 2.0 * LUEUR_PI;
-    let u3 = rand01(f * 3u + 3u) * 2.0 * LUEUR_PI;
+    let salt = u32(index) + 1u;
+    let u1 = spread(f, salt, 0u);
+    let u2 = spread(f, salt, 1u) * 2.0 * LUEUR_PI;
+    let u3 = spread(f, salt, 2u) * 2.0 * LUEUR_PI;
     let a = sqrt(1.0 - u1);
     let b = sqrt(u1);
     let q = vec4<f32>(a * sin(u2), a * cos(u2), b * sin(u3), b * cos(u3));
@@ -554,7 +559,7 @@ fn trace(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) 
     let origin = lueur_probe_center(c, i) + state.offset.xyz;
     // Tous les fils du groupe lancent un rayon (pas de divergence autour des requêtes de
     // rayons) ; seuls les `rays` premiers écrivent.
-    let dir = ray_direction(ray % rays, rays, frame_rotation());
+    let dir = ray_direction(ray % rays, rays, probe_rotation(index));
     let far = length(lueur_extent(lueur_cascade_count() - 1));
     let t = lueur_trace(origin, dir, far, i32(lueur.misc.w));
     var out = vec4<f32>(lueur_sky(dir), 1e4);
@@ -606,7 +611,7 @@ fn blend(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_id) lid
     let state = lueur_probes[index];
     let rays = u32(lueur.settings.y);
     let flat_id = lid.x + lid.y * 8u;
-    let rot = frame_rotation();
+    let rot = probe_rotation(index);
     if flat_id < rays {
         shared_dir[flat_id] = ray_direction(flat_id, rays, rot);
         shared_ray[flat_id] = rays_ro[u32(index) * MAX_RAYS + flat_id];

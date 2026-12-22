@@ -587,6 +587,9 @@ pub(crate) struct LueurRenderer {
     stats: LueurStats,
     /// Vue de diagnostic : `SE_LUEUR_DEBUG=1` irradiance indirecte seule, `2` cache monde.
     debug_view: u32,
+    /// Des rayons calculent les rebonds de chaque pixel : le shader des surfaces n'en met
+    /// qu'une approximation dans l'image (`lueur_ambient`).
+    pixel_bounce: bool,
     /// Temps restant (s) de convergence accélérée après un changement de la scène.
     fast_time: f32,
 }
@@ -1078,6 +1081,11 @@ fn min_scale(m: &Mat4) -> f32 {
 }
 
 impl LueurRenderer {
+    /// Rebonds calculés par des rayons pour chaque pixel, à cette image et aux suivantes.
+    pub(crate) fn set_pixel_bounce(&mut self, on: bool) {
+        self.pixel_bounce = on;
+    }
+
     pub fn new(gpu: &GpuContext, ray_query: bool) -> Self {
         let device = &gpu.device;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -1173,6 +1181,7 @@ impl LueurRenderer {
             ground: None,
             frame: 0,
             fast_time: 0.0,
+            pixel_bounce: false,
             debug_view: match std::env::var("SE_LUEUR_DEBUG").as_deref() {
                 Ok("1") => 16,
                 Ok("2") => 32,
@@ -1643,6 +1652,9 @@ impl LueurRenderer {
         }
         if restart {
             flags |= 8;
+        }
+        if self.pixel_bounce {
+            flags |= 128;
         }
         flags |= self.debug_view;
         let base_params = LueurParams {

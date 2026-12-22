@@ -20,7 +20,7 @@ pub use settings::{
 use glam::{DMat4, DVec3, Mat4, Vec3, Vec4};
 
 use super::profile::GpuTimer;
-use super::raytrace::smooth_source;
+use super::raytrace::{bounce_max_source, smooth_source};
 use super::renderer::{MotionHistory, VELOCITY_FORMAT};
 use crate::{GpuContext, ImageData, RenderError};
 
@@ -567,7 +567,7 @@ impl PostProcessor {
             },
             tex_entry(3, false),
         ];
-        entries.extend((4..=11).map(|b| tex_entry(b, true)));
+        entries.extend((4..=13).map(|b| tex_entry(b, true)));
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.post_layout"),
             entries: &entries,
@@ -586,7 +586,9 @@ impl PostProcessor {
         let ssao = module("se_render.ssao", include_str!("ssao.wgsl"));
         let lighting = module(
             "se_render.lighting",
-            &include_str!("lighting.wgsl").replacen("//#smooth", &smooth_source(), 1),
+            &include_str!("lighting.wgsl")
+                .replacen("//#smooth", &smooth_source(), 1)
+                .replacen("//#bounce_max", &bounce_max_source(), 1),
         );
         let taa = module("se_render.taa", include_str!("taa.wgsl"));
         let dof = module("se_render.dof", include_str!("dof.wgsl"));
@@ -937,6 +939,20 @@ impl PostProcessor {
                         .and_then(|rt| rt.smooth.as_ref())
                         .unwrap_or(&self.dummy),
                 ),
+                tex(
+                    12,
+                    self.rt
+                        .as_ref()
+                        .and_then(|rt| rt.bounce.as_ref())
+                        .map_or(&self.dummy, |b| &b[0]),
+                ),
+                tex(
+                    13,
+                    self.rt
+                        .as_ref()
+                        .and_then(|rt| rt.bounce.as_ref())
+                        .map_or(&self.dummy, |b| &b[1]),
+                ),
             ],
         })
     }
@@ -985,10 +1001,12 @@ impl PostProcessor {
         let rt_refl = self.rt.as_ref().is_some_and(|r| r.reflections.is_some());
         let rt_half = self.rt.as_ref().is_some_and(|r| r.half);
         let rt_smooth = self.rt.as_ref().is_some_and(|r| r.smooth.is_some());
+        let rt_bounce = self.rt.as_ref().is_some_and(|r| r.bounce.is_some());
         let rt_flags = (u32::from(rt_refl)
             | (u32::from(rt_ao) << 1)
             | (u32::from(rt_half) << 2)
-            | (u32::from(rt_smooth) << 3)) as f32;
+            | (u32::from(rt_smooth) << 3)
+            | (u32::from(rt_bounce) << 4)) as f32;
         let view_proj = f.proj * f.view;
         let prev = self.prev_view_proj.unwrap_or(view_proj);
         let m = |m: Mat4| m.to_cols_array_2d();
@@ -1154,6 +1172,7 @@ impl PostProcessor {
             normal: &t.normal,
             hdr: &t.hdr[0],
             specular: &t.specular,
+            indirect: &t.indirect,
             velocity: t
                 .velocity
                 .as_ref()
