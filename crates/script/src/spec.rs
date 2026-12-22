@@ -331,6 +331,39 @@ pub const API_EVENTS: &[ApiEvent] = &[
         example: "function on_arrive(self: EntityId, reached: boolean)\n    log.info(if reached then \"arrivé\" else \"pas de chemin\")\nend",
     },
     ApiEvent {
+        name: "on_see",
+        params: &[("self", "EntityId"), ("other", "EntityId?")],
+        doc: "L'entité, qui porte des sens (composant Senses), vient de repérer quelqu'un.",
+        example: "function on_see(self: EntityId, other: EntityId?)\n    log.info(\"halte !\", other)\nend",
+    },
+    ApiEvent {
+        name: "on_lose",
+        params: &[
+            ("self", "EntityId"),
+            ("other", "EntityId?"),
+            ("position", "Vec3"),
+        ],
+        doc: "Elle ne le voit plus ; position : le dernier endroit où elle l'a vu.",
+        example: "function on_lose(self: EntityId, other: EntityId?, position: Vec3)\n    nav.go_to(self, position)\nend",
+    },
+    ApiEvent {
+        name: "on_hear",
+        params: &[
+            ("self", "EntityId"),
+            ("kind", "string"),
+            ("position", "Vec3"),
+            ("source", "EntityId?"),
+        ],
+        doc: "Elle entend un bruit : \"step\", \"sound\", \"impact\", \"shot\" ou un genre choisi par senses.noise. La position est approximative.",
+        example: "function on_hear(self: EntityId, kind: string, position: Vec3, source: EntityId?)\n    log.info(\"bruit\", kind, position[1], position[3])\nend",
+    },
+    ApiEvent {
+        name: "on_give_up",
+        params: &[("self", "EntityId")],
+        doc: "Elle abandonne ses recherches et retrouve son calme.",
+        example: "function on_give_up(self: EntityId)\n    log.info(\"sans doute un chat\")\nend",
+    },
+    ApiEvent {
         name: "on_anim_event",
         params: &[
             ("self", "EntityId"),
@@ -1003,6 +1036,7 @@ pub const API_MODULES: &[(&str, &str)] = &[
     ("camera", "Caméra du jeu"),
     ("ui", "Écrans et menus du jeu"),
     ("nav", "Déplacement des personnages"),
+    ("senses", "Vue, ouïe et mémoire des PNJ"),
     ("net", "Messages entre le serveur et les joueurs"),
     ("input", "Actions du joueur (input.toml)"),
     ("audio", "Sons et musique"),

@@ -210,9 +210,13 @@ pub struct NpcActionDef {
     /// Durée (secondes de jeu, une fois sur place).
     #[serde(default = "five")]
     pub seconds: f32,
-    /// Lieu où aller d'abord (entités `NpcPlace` de même `tag`).
+    /// Lieu où aller d'abord : `tag` d'une entité `NpcPlace`, ou lieu donné par les sens
+    /// du PNJ (`@perceived`, `@search`, `@home`, `@patrol`), suivi s'il bouge.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goto: Option<String>,
+    /// Vitesse pour y aller (m/s) ; absente : celle du cerveau.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<f32>,
     /// Variations des variables à la fin.
     #[serde(default)]
     pub effects: BTreeMap<String, f32>,
@@ -371,6 +375,7 @@ mod tests {
             id: id.into(),
             seconds: 1.0,
             goto: None,
+            speed: None,
             effects: BTreeMap::new(),
             pre: pre.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect(),
             post: post.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect(),

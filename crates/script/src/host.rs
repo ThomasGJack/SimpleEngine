@@ -10,7 +10,7 @@ use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::world::World;
 use mlua::thread::ThreadStatus;
 use mlua::{Function, IntoLuaMulti, Lua, LuaOptions, MultiValue, StdLib, Table, Thread, VmState};
-use se_command::{EntityId, Signal, Signals, assign_ids, entity_by_id};
+use se_command::{EntityId, SenseEvent, Signal, Signals, assign_ids, entity_by_id};
 use se_core::FixedStep;
 use se_ecs::ComponentRegistry;
 
@@ -1138,6 +1138,28 @@ impl ScriptHost {
                     let all = [EventArg::Id(entity), done.clone()];
                     self.queue_global_event("on_arrive", &all, calls);
                     self.queue_entity_event(targets, entity, "on_arrive", vec![done], calls);
+                }
+                Signal::Sense {
+                    entity,
+                    event,
+                    other,
+                    kind,
+                    position,
+                } => {
+                    let position = EventArg::Json(serde_json::json!(position));
+                    let (name, rest) = match event {
+                        SenseEvent::See => ("on_see", vec![EventArg::id_or_nil(other)]),
+                        SenseEvent::Lose => ("on_lose", vec![EventArg::id_or_nil(other), position]),
+                        SenseEvent::Hear => (
+                            "on_hear",
+                            vec![EventArg::Text(kind), position, EventArg::id_or_nil(other)],
+                        ),
+                        SenseEvent::GiveUp => ("on_give_up", Vec::new()),
+                    };
+                    let mut all = vec![EventArg::Id(entity)];
+                    all.extend(rest.iter().cloned());
+                    self.queue_global_event(name, &all, calls);
+                    self.queue_entity_event(targets, entity, name, rest, calls);
                 }
                 Signal::Anim {
                     entity,

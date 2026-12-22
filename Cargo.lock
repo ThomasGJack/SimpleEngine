@@ -5114,6 +5114,7 @@ dependencies = [
  "se_nav",
  "se_populate",
  "se_script",
+ "se_senses",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5249,6 +5250,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "bevy_ecs",
+ "glam 0.34.3",
  "se_core",
  "se_ecs",
  "se_matter",
@@ -5364,7 +5366,10 @@ dependencies = [
  "se_command",
  "se_core",
  "se_ecs",
+ "se_nav",
+ "se_physics",
  "se_script",
+ "se_senses",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5499,6 +5504,7 @@ dependencies = [
  "se_resources",
  "se_script",
  "se_script_api",
+ "se_senses",
  "se_shader",
  "se_store",
  "se_terrain",
@@ -5794,7 +5800,25 @@ dependencies = [
  "se_net",
  "se_physics",
  "se_script",
+ "se_senses",
  "se_ui",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "se_senses"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_audio",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_nav",
+ "se_physics",
+ "se_script",
  "serde",
  "serde_json",
 ]

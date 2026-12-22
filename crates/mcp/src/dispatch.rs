@@ -1046,6 +1046,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_figure(client, other, args) => out,
             other if let Some(out) = self.call_mirror(client, other, args) => out,
             other if let Some(out) = self.call_populate(client, other, args) => out,
+            other if let Some(out) = self.call_senses(client, other, args) => out,
             other if let Some(out) = self.call_environment(client, other, args) => out,
             other if let Some(out) = self.call_brain(client, other, args) => out,
             other if let Some(out) = self.call_brain_live(other, args) => out,
