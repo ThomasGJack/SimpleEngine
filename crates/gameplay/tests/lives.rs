@@ -126,17 +126,22 @@ fn at_work(engine: &mut Engine) -> String {
 
 /// Avance jusqu'au jour et à l'heure voulus ; rend la durée moyenne d'un tick (ms).
 fn until(engine: &mut Engine, day: u32, hour: f32) -> f64 {
-    let start = Instant::now();
-    let mut ticks = 0u32;
+    let mut times = Vec::new();
     while {
         let (d, h) = clock(engine);
         d < day || (d == day && h < hour)
     } {
+        let start = Instant::now();
         engine.run_ticks(1);
-        ticks += 1;
-        assert!(ticks < 200_000, "l'horloge n'avance pas");
+        times.push(start.elapsed().as_secs_f64() * 1000.0);
+        assert!(times.len() < 200_000, "l'horloge n'avance pas");
     }
-    start.elapsed().as_secs_f64() * 1000.0 / f64::from(ticks.max(1))
+    let mean = times.iter().sum::<f64>() / times.len().max(1) as f64;
+    times.sort_by(f64::total_cmp);
+    if let Some(slow) = times.get(times.len() * 99 / 100) {
+        println!("99 ticks sur 100 sous {slow:.2} ms");
+    }
+    mean
 }
 
 fn activity(engine: &mut Engine) -> String {
@@ -216,6 +221,9 @@ fn a_town_of_a_thousand_lives_one_story() {
     engine.world.get_mut::<Transform3d>(e).unwrap().translation = Vec3::new(900.0, 0.0, 900.0);
 
     let ms = until(&mut engine, 0, 21.0);
+    if !cfg!(debug_assertions) {
+        assert!(ms < 5.0, "{ms:.2} ms par tick");
+    }
     println!("journée : {ms:.2} ms par tick ; {}", activity(&mut engine));
     let ms = until(&mut engine, 1, 11.0);
     println!(
@@ -603,4 +611,33 @@ fn errors_say_what_to_do() {
             .to_string();
         assert!(e.contains(word), "{tool} : {e}");
     }
+}
+
+/// Personne à moins de deux kilomètres : la navigation est gelée, la vie continue.
+#[test]
+fn a_town_far_from_every_player_still_lives() {
+    let mut engine = engine();
+    let town = call(
+        &mut engine,
+        "lives.town",
+        json!({ "residents": 60, "seed": 2 }),
+    );
+    navmesh(&mut engine, town["side"].as_f64().unwrap() as f32);
+    engine.world.spawn((
+        se_core::SimViewer::default(),
+        Transform3d::from_xyz(2000.0, 0.0, 0.0),
+    ));
+    set_hour(&mut engine, 7.0);
+    until(&mut engine, 0, 10.5);
+    let world = &mut engine.world;
+    let mut q = world.query::<(&EntityId, &Resident)>();
+    let jobs: Vec<(EntityId, EntityId)> = q
+        .iter(world)
+        .filter_map(|(id, r)| Some((*id, r.work?)))
+        .collect();
+    let there = jobs
+        .iter()
+        .filter(|(me, w)| at(world, *me).distance(at(world, *w)) < 4.0)
+        .count();
+    assert!(there * 10 >= jobs.len() * 9, "{there} sur {}", jobs.len());
 }

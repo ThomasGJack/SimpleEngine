@@ -12,9 +12,9 @@ use glam::Vec3;
 use se_brain::talk::recall::EventKind;
 use se_brain::{Brain, BrainVars};
 use se_command::{EntityId, SenseEvent, Signal, Signals};
-use se_core::{KnownComponents, Tick};
+use se_core::{KnownComponents, SimLod, Tick};
 use se_ecs::{Environment, Transform, Transform3d};
-use se_nav::NavWorld;
+use se_nav::{NavAgent, NavWorld};
 use se_script::Player;
 use se_senses::Landmarks;
 use serde::Serialize;
@@ -330,7 +330,7 @@ pub fn lives_system(world: &mut World) {
     let alarmed = around.town.alerts.iter().any(|a| a.kind == AlertKind::Fire);
     for (i, p) in people.iter().enumerate() {
         let period = PERIOD[usize::from(!p.near && !alarmed)];
-        if (p.id.0 + tick) % period != 0 {
+        if !(p.id.0 + tick).is_multiple_of(period) {
             continue;
         }
         stats.updated += 1;
@@ -443,6 +443,7 @@ fn live(world: &mut World, around: &Around<'_>, index: usize, stats: &mut LivesS
         0.0
     };
     life.updated = around.now;
+    walk_unseen(world, me, hours as f32 / around.stride.max(1e-6));
     let listeners = around.listeners(index);
     let home = around.spot(life.home).filter(|s| s.usable);
     let work = around.spot(life.work).filter(|s| s.usable && s.lit);
@@ -584,6 +585,32 @@ fn live(world: &mut World, around: &Around<'_>, index: usize, stats: &mut LivesS
     decide(world, me, &mut life, &vars, places, home, danger);
     let mut e = world.entity_mut(me.entity);
     e.insert((life, memory, relations));
+}
+
+/// Trop loin des joueurs, la navigation est gelée : l'habitant avance tout droit de `metres`
+/// vers sa destination, sans chemin ni collision que personne ne pourrait voir.
+fn walk_unseen(world: &mut World, me: &Person, metres: f32) {
+    if world
+        .get::<SimLod>(me.entity)
+        .is_none_or(|l| l.period() != 0)
+    {
+        return;
+    }
+    let Some(goal) = world
+        .get::<NavAgent>(me.entity)
+        .and_then(|a| a.destination)
+    else {
+        return;
+    };
+    let Some(mut t) = world.get_mut::<Transform3d>(me.entity) else {
+        return;
+    };
+    t.translation = t.translation.move_towards(goal, metres);
+    if t.translation.distance(goal) < 0.6
+        && let Some(mut agent) = world.get_mut::<NavAgent>(me.entity)
+    {
+        agent.destination = None;
+    }
 }
 
 /// Décalage stable autour d'un point : on ne se superpose pas.
