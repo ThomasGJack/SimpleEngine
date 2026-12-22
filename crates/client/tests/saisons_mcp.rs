@@ -331,30 +331,39 @@ fn coming_back_after_30_days_is_like_never_leaving() {
     );
 }
 
-/// Un million de plantes autour d'un joueur, une année en 30 minutes.
+/// Plus d'un million de plantes, une année en 30 minutes : d'abord avec les réglages de départ
+/// (loin du joueur, les zones attendent son retour), puis toutes calculées chaque jour.
 #[test]
 fn a_million_plants_cost_less_than_a_millisecond() {
-    let mut s = Session::new();
-    s.ok("season_set", json!({"year_minutes": 30}));
-    let side = if cfg!(debug_assertions) { 800 } else { 4000 };
-    let forest = s.ok(
-        "plants_create",
-        json!({"kind": "forest", "width": side, "density": 3}),
-    );
-    s.player(0.0);
-    s.engine.run_ticks(50);
-    let state = s.ok("season_state", json!({}));
-    let ticks = 3000;
-    let start = std::time::Instant::now();
-    s.engine.run_ticks(ticks);
-    let ms = start.elapsed().as_secs_f64() * 1000.0 / ticks as f64;
-    eprintln!(
-        "{} plantes : {ms:.3} ms par tick, {state}",
-        forest["plants"]
-    );
-    if !cfg!(debug_assertions) {
-        assert!(number(&forest["plants"]) > 1e6);
-        assert!(ms < 1.0, "{ms} ms par tick");
+    let full = !cfg!(debug_assertions);
+    for (side, radius) in [
+        (if full { 4000 } else { 800 }, 300),
+        (if full { 1700 } else { 400 }, 2000),
+    ] {
+        let mut s = Session::new();
+        s.ok(
+            "season_set",
+            json!({"year_minutes": 30, "active_radius": radius}),
+        );
+        let forest = s.ok(
+            "plants_create",
+            json!({"kind": "forest", "width": side, "density": 3}),
+        );
+        s.player(0.0);
+        s.engine.run_ticks(50);
+        let state = s.ok("season_state", json!({}));
+        let ticks = 3000;
+        let start = std::time::Instant::now();
+        s.engine.run_ticks(ticks);
+        let ms = start.elapsed().as_secs_f64() * 1000.0 / ticks as f64;
+        eprintln!(
+            "{} plantes, rayon {radius} m : {ms:.3} ms par tick, {state}",
+            forest["plants"]
+        );
+        if full {
+            assert!(number(&forest["plants"]) > 1e6);
+            assert!(ms < 1.0, "{ms} ms par tick");
+        }
     }
 }
 
