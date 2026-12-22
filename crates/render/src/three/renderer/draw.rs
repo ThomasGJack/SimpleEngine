@@ -143,7 +143,9 @@ impl Renderer3d {
         // Tout ce qui précède est du chargement ; la suite ne doit plus rien compiler.
         let first = self.prepared_msaa.is_none();
         if frame.continuous {
-            self.prepare_pipelines(gpu, &settings);
+            // La première image d'abord ; les pipelines qu'elle n'a pas demandés ensuite.
+            self.start_background();
+            self.plan_pipelines(gpu, &settings);
         }
         self.ensure_samples(&gpu.device, msaa);
         self.loading_frame = first || !frame.continuous;

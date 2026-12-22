@@ -1,9 +1,11 @@
 //! Phase 120 : création des pipelines du moteur 3D, comptée et chronométrée.
 //!
 //! Compiler un shader prend de quelques millisecondes à plusieurs centaines : en pleine partie,
-//! l'image se fige. [`Renderer3d::prepare_pipelines`](super::Renderer3d::prepare_pipelines) les
-//! crée tous avant la première image, et le profil
-//! ([`RenderProfile::pipelines_created`](super::RenderProfile)) signale ceux qui y échappent.
+//! l'image se fige. Avant la première image, au contraire, chacun fait attendre le joueur : elle
+//! ne crée que ceux dont la scène a besoin ([`Later`]), et les autres suivent à côté, sur
+//! quelques fils ([`BackgroundWork`]). Le profil
+//! ([`RenderProfile::pipelines_created`](super::RenderProfile)) signale ceux qu'une image a dû
+//! créer ou attendre.
 
 use std::cell::Cell;
 
@@ -73,4 +75,243 @@ pub(crate) fn both<A, B>(a: impl FnOnce() -> A, b: impl FnOnce() -> B) -> (A, B)
 /// Pipelines créés sur ce fil depuis l'appel précédent, et temps passé (ms).
 pub(crate) fn take() -> (u32, f32) {
     CREATED.with(Cell::take)
+}
+
+/// Travail à faire à côté du jeu.
+pub(crate) type Job = Box<dyn FnOnce() + Send>;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use native::{BackgroundWork, Later};
+#[cfg(target_arch = "wasm32")]
+pub(crate) use web::{BackgroundWork, Later};
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    use std::cell::Cell;
+    use std::collections::VecDeque;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+    use std::thread::JoinHandle;
+
+    use super::{CREATED, Instant, Job};
+
+    struct Slot<T> {
+        value: OnceLock<T>,
+        make: Box<dyn Fn() -> T + Send + Sync>,
+    }
+
+    /// Pipeline créé à sa première utilisation, ou d'avance par [`BackgroundWork`].
+    pub(crate) struct Later<T>(Arc<Slot<T>>);
+
+    impl<T> Clone for Later<T> {
+        fn clone(&self) -> Self {
+            Self(Arc::clone(&self.0))
+        }
+    }
+
+    impl<T: Send + Sync + 'static> Later<T> {
+        pub(crate) fn new(make: impl Fn() -> T + Send + Sync + 'static) -> Self {
+            Self(Arc::new(Slot {
+                value: OnceLock::new(),
+                make: Box::new(make),
+            }))
+        }
+
+        /// Le pipeline, créé sur-le-champ s'il manque. Attendre un autre fil qui le crée
+        /// fige l'image tout autant : cela compte aussi.
+        pub(crate) fn get(&self) -> &T {
+            if let Some(ready) = self.0.value.get() {
+                return ready;
+            }
+            let start = Instant::now();
+            let mut created_here = false;
+            let value = self.0.value.get_or_init(|| {
+                created_here = true;
+                (self.0.make)()
+            });
+            if !created_here {
+                let ms = start.elapsed().as_secs_f32() * 1000.0;
+                CREATED.with(|c| {
+                    let (count, total) = c.get();
+                    c.set((count + 1, total + ms));
+                });
+            }
+            value
+        }
+
+        /// Ajoute sa création à `jobs` s'il manque encore.
+        pub(crate) fn plan(&self, jobs: &mut Vec<Job>) {
+            if self.0.value.get().is_none() {
+                let slot = self.clone();
+                jobs.push(Box::new(move || {
+                    slot.get();
+                }));
+            }
+        }
+    }
+
+    type Queue = Arc<Mutex<VecDeque<Job>>>;
+
+    /// Exécute les travaux en attente jusqu'au dernier, ou jusqu'à `stop`.
+    fn work(queue: &Queue, stop: &AtomicBool) {
+        while !stop.load(Ordering::Relaxed) {
+            let next = queue
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .pop_front();
+            let Some(job) = next else { break };
+            job();
+        }
+    }
+
+    /// Fils qui créent les pipelines en attente pendant que le jeu tourne. Ils s'arrêtent
+    /// quand le moteur 3D disparaît : le pilote ne doit plus compiler quand le jeu se ferme.
+    #[derive(Default)]
+    pub(crate) struct BackgroundWork {
+        queue: Queue,
+        stop: Arc<AtomicBool>,
+        threads: Vec<JoinHandle<()>>,
+    }
+
+    impl BackgroundWork {
+        /// Lance `jobs`, dans l'ordre. Un quart des cœurs au plus : le reste est au jeu.
+        pub(crate) fn run(&mut self, jobs: Vec<Job>) {
+            let count = (cores() / 4).clamp(1, 4).min(jobs.len());
+            self.queue
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .extend(jobs);
+            for _ in 0..count {
+                let (queue, stop) = (Arc::clone(&self.queue), Arc::clone(&self.stop));
+                // Sans fil disponible, chaque pipeline attendra sa première utilisation.
+                if let Ok(thread) = std::thread::Builder::new()
+                    .name("shaders".to_owned())
+                    .spawn(move || work(&queue, &stop))
+                {
+                    self.threads.push(thread);
+                }
+            }
+        }
+
+        /// Termine les travaux lancés, sur tous les cœurs : ici, rien d'autre ne presse.
+        pub(crate) fn finish(&mut self) {
+            // Le temps passé ici n'est pas celui d'une image : le compte du fil reste le sien.
+            let counted = CREATED.with(Cell::take);
+            std::thread::scope(|s| {
+                for _ in 1..cores() {
+                    s.spawn(|| work(&self.queue, &self.stop));
+                }
+                work(&self.queue, &self.stop);
+            });
+            for thread in self.threads.drain(..) {
+                // Un fil en échec laisse son pipeline à créer : la première image qui le
+                // demande montrera l'erreur.
+                let _ = thread.join();
+            }
+            CREATED.with(|c| c.set(counted));
+        }
+    }
+
+    fn cores() -> usize {
+        std::thread::available_parallelism().map_or(1, usize::from)
+    }
+
+    impl Drop for BackgroundWork {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Relaxed);
+            for thread in self.threads.drain(..) {
+                let _ = thread.join();
+            }
+        }
+    }
+}
+
+/// Le navigateur n'a qu'un fil et compile lui-même à côté : tout est créé d'avance.
+#[cfg(target_arch = "wasm32")]
+mod web {
+    use super::Job;
+
+    #[derive(Clone)]
+    pub(crate) struct Later<T>(T);
+
+    impl<T> Later<T> {
+        pub(crate) fn new(make: impl Fn() -> T + 'static) -> Self {
+            Self(make())
+        }
+
+        pub(crate) fn get(&self) -> &T {
+            &self.0
+        }
+
+        pub(crate) fn plan(&self, _jobs: &mut Vec<Job>) {}
+    }
+
+    #[derive(Default)]
+    pub(crate) struct BackgroundWork {}
+
+    impl BackgroundWork {
+        pub(crate) fn run(&mut self, _jobs: Vec<Job>) {}
+
+        pub(crate) fn finish(&mut self) {}
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::time::Duration;
+
+    use super::{BackgroundWork, Later, take};
+
+    fn counted(made: &Arc<AtomicU32>, ms: u64) -> Later<u32> {
+        let made = Arc::clone(made);
+        Later::new(move || {
+            std::thread::sleep(Duration::from_millis(ms));
+            made.fetch_add(1, Ordering::Relaxed)
+        })
+    }
+
+    #[test]
+    fn each_pipeline_is_created_once_by_whoever_needs_it_first() {
+        let made = Arc::new(AtomicU32::new(0));
+        let slots: Vec<_> = (0..20).map(|_| counted(&made, 1)).collect();
+        slots[7].get();
+        let mut jobs = Vec::new();
+        slots.iter().for_each(|s| s.plan(&mut jobs));
+        assert_eq!(jobs.len(), 19);
+        let mut background = BackgroundWork::default();
+        background.run(jobs);
+        slots.iter().rev().for_each(|s| {
+            s.get();
+        });
+        background.finish();
+        assert_eq!(made.load(Ordering::Relaxed), 20);
+    }
+
+    #[test]
+    fn waiting_for_another_thread_counts_as_a_stutter() {
+        let slot = counted(&Arc::default(), 200);
+        let mut jobs = Vec::new();
+        slot.plan(&mut jobs);
+        let mut background = BackgroundWork::default();
+        background.run(jobs);
+        std::thread::sleep(Duration::from_millis(50));
+        take();
+        slot.get();
+        assert_eq!(take().0, 1);
+        slot.get();
+        assert_eq!(take().0, 0);
+    }
+
+    #[test]
+    fn closing_the_engine_drops_what_is_still_waiting() {
+        let made = Arc::new(AtomicU32::new(0));
+        let mut jobs = Vec::new();
+        (0..1000).for_each(|_| counted(&made, 5).plan(&mut jobs));
+        let mut background = BackgroundWork::default();
+        background.run(jobs);
+        drop(background);
+        assert!(made.load(Ordering::Relaxed) < 100);
+    }
 }

@@ -8,10 +8,10 @@ mod save;
 mod sheet;
 mod silt;
 mod step;
-#[cfg(feature = "net")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod stream;
 mod wake;
-#[cfg(feature = "net")]
+#[cfg(not(target_arch = "wasm32"))]
 mod wire;
 
 pub(crate) use field::step_flows;

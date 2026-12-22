@@ -12,7 +12,7 @@ glam.workspace = true
 se_command.workspace = true
 se_core.workspace = true
 se_ecs.workspace = true
-se_liquid = { path = "../liquid", default-features = false }
+se_liquid.workspace = true
 se_matter.workspace = true
 se_physics.workspace = true
 se_sky.workspace = true
