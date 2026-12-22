@@ -66,9 +66,10 @@ const HIT: f32 = 0.25;
 const MARGIN: f32 = 4.0;
 /// Pas maximal d'un rayon.
 const MAX_STEPS: f32 = 64.0;
+/// Durée (s) de la convergence accélérée après un changement de la scène : le temps que les rebonds
+/// d'une pièce qu'on vient de fermer s'éteignent. Plus court, la fin de l'extinction traîne.
+const FAST_CONVERGENCE_TIME: f32 = 0.75;
 /// Voxels assemblés au plus par reconstruction (protège les très grosses scènes).
-/// Durée (s) de la convergence accélérée après un changement de la scène.
-const FAST_CONVERGENCE_TIME: f32 = 0.5;
 const MAX_SPLAT_VOXELS: u32 = 16 * 1024 * 1024;
 /// Travaux d'assemblage au plus (n° sur 21 bits dans les clés).
 const MAX_SPLATS: usize = (1 << 21) - 1;
@@ -1573,7 +1574,7 @@ impl LueurRenderer {
             LUEUR_CAPTURE_ITERATIONS
         };
         // Après un changement de la scène (porte, volet, objet déplacé), la lumière converge
-        // quatre fois plus vite pendant une demi-seconde : les rebonds multiples suivent.
+        // quatre fois plus vite pendant un moment : les rebonds multiples suivent.
         if dirty != 0 && continuous {
             self.fast_time = FAST_CONVERGENCE_TIME;
         }
