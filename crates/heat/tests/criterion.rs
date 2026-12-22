@@ -343,3 +343,57 @@ fn a_wall_shelters_a_fire_from_the_wind() {
     println!("derrière le mur {behind:.2} m/s, à découvert {open:.2} m/s");
     assert!(open > 3.0 && behind.abs() < open / 3.0);
 }
+
+#[test]
+fn a_shower_only_puts_out_the_fires_under_it() {
+    use se_ecs::{CloudCover, Environment, LivingSky, WeatherSystem, WeatherSystemKind};
+    let mut s = Scene::new();
+    let mut sky = LivingSky {
+        cover: Some(CloudCover {
+            cumulus: 0.0,
+            stratus: 0.0,
+            cirrus: 0.0,
+            rain: 0.0,
+        }),
+        ..LivingSky::default()
+    };
+    sky.add(WeatherSystem {
+        velocity: Some([0.0, 0.0]),
+        life: 0.0,
+        rain: 0.0,
+        ..WeatherSystem::of_kind(WeatherSystemKind::Shower, [0.0, 0.0])
+    });
+    sky.clock += 1200.0;
+    s.0.world.spawn((Environment::default(), sky));
+    // Même planche en feu sous l'averse et dix kilomètres plus loin, au sec.
+    for (id, x) in [(1, 0.0), (2, 10_000.0)] {
+        let plank = s.block(id, "oak", [x, 0.0, 0.0], [1.0, 0.03, 1.0]);
+        s.heat(HeatRequest {
+            id: Some(plank),
+            ignite: true,
+            ..HeatRequest::default()
+        });
+    }
+    // Rien ne tombe encore : les deux brûlent.
+    s.seconds(480.0);
+    for id in [1, 2] {
+        assert!(s.get(EntityId(id)).unwrap().power > 1.0e5);
+    }
+    let mut skies = s.0.world.query::<&mut LivingSky>();
+    for mut sky in skies.iter_mut(&mut s.0.world) {
+        sky.systems[0].rain = 100.0;
+    }
+    let out = |s: &Scene, id: u64| s.fires().contains(&(id, false));
+    let mut waited = 0;
+    while !out(&s, 1) && waited < 400 {
+        s.seconds(5.0);
+        waited += 5;
+    }
+    let dry = s.get(EntityId(2)).unwrap();
+    println!(
+        "averse : éteint en {waited} s ; au sec : {:.0} W",
+        dry.power
+    );
+    assert!(out(&s, 1), "l'averse n'éteint pas le feu");
+    assert!(dry.burning() && !out(&s, 2), "{dry:?}");
+}
