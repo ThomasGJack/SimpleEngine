@@ -1,0 +1,716 @@
+// Phase 123 — simulation d'un gaz chaud (faible nombre de Mach) sur grille décalée (MAC).
+// Précédé de common.wgsl.
+//
+// Un pas : combustion, refroidissement, poussée d'Archimède (cs_force) → divergence et
+// coefficients (cs_divergence) → pression, Gauss-Seidel rouge-noir (cs_pressure) →
+// projection (cs_project) → advection (cs_advect puis cs_correct, MacCormack borné).
+
+@group(0) @binding(0) var<uniform> P: VolumeParams;
+@group(0) @binding(1) var linear_clamp: sampler;
+// xyz : perméabilité (1/ρ) des faces basses, w : second membre.
+@group(0) @binding(2) var<storage, read_write> coef: array<vec4<f32>>;
+@group(0) @binding(3) var<storage, read_write> pressure: array<f32>;
+// x : distance au décor (m, négative dedans), y : dilatation (1/s), z : chaleur dégagée
+// (W/m³), w : rayonnement perdu (W/m³).
+@group(0) @binding(4) var<storage, read_write> cells: array<vec4<f32>>;
+@group(0) @binding(5) var<storage, read> obstacles: array<vec4<f32>>;
+@group(0) @binding(6) var<storage, read_write> clusters: array<Cluster>;
+@group(0) @binding(7) var<uniform> planck: array<vec4<f32>, 64>;
+// Sommes avant (0 à 3) et après (4 à 7) le transport, facteurs du pas suivant (8 à 11).
+@group(0) @binding(8) var<storage, read_write> totals: array<atomic<u32>, 12>;
+
+@group(1) @binding(0) var vel_in: texture_3d<f32>;
+@group(1) @binding(1) var scal_in: texture_3d<f32>;
+@group(1) @binding(2) var scal_aux: texture_3d<f32>;
+@group(1) @binding(3) var vel_out: texture_storage_3d<rgba16float, write>;
+@group(1) @binding(4) var scal_out: texture_storage_3d<rgba16float, write>;
+@group(1) @binding(5) var vel_aux: texture_3d<f32>;
+
+fn cell_index(c: vec3<i32>) -> u32 {
+    let d = vec3<i32>(P.dims.xyz);
+    let q = clamp(c, vec3<i32>(0), d - 1);
+    return u32(q.x + d.x * (q.y + d.y * q.z));
+}
+
+fn inside(c: vec3<i32>) -> bool {
+    return all(c >= vec3<i32>(0)) && all(c < vec3<i32>(P.dims.xyz));
+}
+
+// Bord ouvert : dernière cellule de chaque côté (et le bas, sans sol), à la pression de l'air.
+fn is_open(c: vec3<i32>) -> bool {
+    let d = vec3<i32>(P.dims.xyz);
+    return c.x <= 0 || c.z <= 0 || c.x >= d.x - 1 || c.z >= d.z - 1 || c.y >= d.y - 1
+        || (c.y <= 0 && P.misc.w < 0.5);
+}
+
+fn is_solid(c: vec3<i32>) -> bool {
+    if c.y < 0 && P.misc.w > 0.5 {
+        return true;
+    }
+    return inside(c) && cells[cell_index(c)].x < 0.0;
+}
+
+fn scal(c: vec3<i32>) -> vec4<f32> {
+    return textureLoad(scal_in, clamp(c, vec3<i32>(0), vec3<i32>(P.dims.xyz) - 1), 0);
+}
+
+fn vel(c: vec3<i32>) -> vec3<f32> {
+    return textureLoad(vel_in, clamp(c, vec3<i32>(0), vec3<i32>(P.dims.xyz) - 1), 0).xyz;
+}
+
+// Composante `a` de la vitesse au centre de sa face basse `p`, corrigée (MacCormack) : le
+// trajet refait à l'envers donne l'erreur de l'interpolation, qui sinon use les tourbillons.
+fn corrected_velocity(c: vec3<i32>, a: i32, p: vec3<f32>, dt: f32) -> f32 {
+    let hat = textureLoad(vel_aux, c, 0)[a];
+    let start = departure(p, dt);
+    let back = departure(p, -dt);
+    if out_of_grid(start) || out_of_grid(back) || is_open(c) {
+        return hat;
+    }
+    let d = vec3<f32>(P.dims.xyz);
+    var shift = vec3<f32>(0.0);
+    shift[a] = 0.5;
+    let again = textureSampleLevel(vel_aux, linear_clamp, (back / P.origin_h.w + shift) / d, 0.0)[a];
+    let base = vec3<i32>(floor(start / P.origin_h.w + shift - 0.5));
+    var lo = vel(base)[a];
+    var hi = lo;
+    for (var k = 1; k < 8; k++) {
+        let v = vel(base + vec3<i32>(k & 1, (k >> 1) & 1, (k >> 2) & 1))[a];
+        lo = min(lo, v);
+        hi = max(hi, v);
+    }
+    return clamp(hat + 0.5 * (vel(c)[a] - again), lo, hi);
+}
+
+// Vitesse au point `p` (repère de la grille, m) : chaque composante est sur sa face basse.
+fn velocity_at(p: vec3<f32>) -> vec3<f32> {
+    let d = vec3<f32>(P.dims.xyz);
+    let q = p / P.origin_h.w;
+    if any(q < vec3<f32>(0.0)) || any(q > d) {
+        return P.wind.xyz;
+    }
+    let x = textureSampleLevel(vel_in, linear_clamp, (q + vec3<f32>(0.5, 0.0, 0.0)) / d, 0.0).x;
+    let y = textureSampleLevel(vel_in, linear_clamp, (q + vec3<f32>(0.0, 0.5, 0.0)) / d, 0.0).y;
+    let z = textureSampleLevel(vel_in, linear_clamp, (q + vec3<f32>(0.0, 0.0, 0.5)) / d, 0.0).z;
+    return vec3<f32>(x, y, z);
+}
+
+// Point de départ de la particule de gaz arrivée en `p` (Runge-Kutta d'ordre 2).
+fn departure(p: vec3<f32>, dt: f32) -> vec3<f32> {
+    let mid = p - 0.5 * dt * velocity_at(p);
+    return p - dt * velocity_at(mid);
+}
+
+fn out_of_grid(p: vec3<f32>) -> bool {
+    let size = vec3<f32>(P.dims.xyz) * P.origin_h.w;
+    return any(p < vec3<f32>(0.0)) || any(p > size);
+}
+
+fn hash31(p: vec3<f32>) -> f32 {
+    let q = fract(p * vec3<f32>(0.1031, 0.1030, 0.0973));
+    let r = q + dot(q, q.yzx + 33.33);
+    return fract((r.x + r.y) * r.z);
+}
+
+fn noise(p: vec3<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = mix(hash31(i), hash31(i + vec3<f32>(1.0, 0.0, 0.0)), u.x);
+    let b = mix(hash31(i + vec3<f32>(0.0, 1.0, 0.0)), hash31(i + vec3<f32>(1.0, 1.0, 0.0)), u.x);
+    let c = mix(hash31(i + vec3<f32>(0.0, 0.0, 1.0)), hash31(i + vec3<f32>(1.0, 0.0, 1.0)), u.x);
+    let d = mix(hash31(i + vec3<f32>(0.0, 1.0, 1.0)), hash31(i + vec3<f32>(1.0, 1.0, 1.0)), u.x);
+    return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);
+}
+
+// Absorption moyenne (Planck) des gaz brûlés purs, CO₂ et H₂O (1/m).
+const GAS_ABSORPTION: f32 = 0.1;
+// Absorption moyenne de la suie par kelvin (m²/kg/K) : 1186 f T, suie à 1800 kg/m³.
+const SOOT_ABSORPTION: f32 = 0.66;
+
+//#obstacles
+
+@compute @workgroup_size(4, 4, 4)
+fn cs_init(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if any(gid >= P.dims.xyz) {
+        return;
+    }
+    let c = vec3<i32>(gid);
+    let world = P.origin_h.xyz + (vec3<f32>(gid) + 0.5) * P.origin_h.w;
+    cells[cell_index(c)] = vec4<f32>(obstacle_distance(world, P.dims.w), 0.0, 0.0, 0.0);
+    pressure[cell_index(c)] = 0.0;
+    textureStore(vel_out, c, vec4<f32>(P.wind.xyz, 0.0));
+    textureStore(scal_out, c, vec4<f32>(0.0));
+}
+
+// Le décor a bougé : seules les distances changent.
+@compute @workgroup_size(4, 4, 4)
+fn cs_obstacles(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if any(gid >= P.dims.xyz) {
+        return;
+    }
+    let world = P.origin_h.xyz + (vec3<f32>(gid) + 0.5) * P.origin_h.w;
+    let i = cell_index(vec3<i32>(gid));
+    cells[i].x = obstacle_distance(world, P.dims.w);
+}
+
+// Vitesse au centre d'une cellule.
+fn center_velocity(c: vec3<i32>) -> vec3<f32> {
+    let a = vel(c);
+    return 0.5 * vec3<f32>(
+        a.x + vel(c + vec3<i32>(1, 0, 0)).x,
+        a.y + vel(c + vec3<i32>(0, 1, 0)).y,
+        a.z + vel(c + vec3<i32>(0, 0, 1)).z,
+    );
+}
+
+fn curl(c: vec3<i32>) -> vec3<f32> {
+    let x1 = center_velocity(c + vec3<i32>(1, 0, 0));
+    let x0 = center_velocity(c - vec3<i32>(1, 0, 0));
+    let y1 = center_velocity(c + vec3<i32>(0, 1, 0));
+    let y0 = center_velocity(c - vec3<i32>(0, 1, 0));
+    let z1 = center_velocity(c + vec3<i32>(0, 0, 1));
+    let z0 = center_velocity(c - vec3<i32>(0, 0, 1));
+    return vec3<f32>(
+        (y1.z - y0.z) - (z1.y - z0.y),
+        (z1.x - z0.x) - (x1.z - x0.z),
+        (x1.y - x0.y) - (y1.x - y0.x),
+    ) / (2.0 * P.origin_h.w);
+}
+
+// Confinement des tourbillons (Steinhoff et Underhill) : rend aux petits tourbillons
+// l'énergie que l'advection numérique leur retire.
+fn confinement(c: vec3<i32>) -> vec3<f32> {
+    let w = curl(c);
+    let g = vec3<f32>(
+        length(curl(c + vec3<i32>(1, 0, 0))) - length(curl(c - vec3<i32>(1, 0, 0))),
+        length(curl(c + vec3<i32>(0, 1, 0))) - length(curl(c - vec3<i32>(0, 1, 0))),
+        length(curl(c + vec3<i32>(0, 0, 1))) - length(curl(c - vec3<i32>(0, 0, 1))),
+    );
+    let l = length(g);
+    if l < 1e-4 {
+        return vec3<f32>(0.0);
+    }
+    return P.misc.y * P.origin_h.w * cross(g / l, w);
+}
+
+@compute @workgroup_size(4, 4, 4)
+fn cs_force(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if any(gid >= P.dims.xyz) {
+        return;
+    }
+    let c = vec3<i32>(gid);
+    let h = P.origin_h.w;
+    let dt = P.time.x;
+    let i = cell_index(c);
+    var s = scal(c);
+    if is_solid(c) {
+        // Prolonge le gaz voisin dans le solide : l'interpolation au ras d'un mur ne
+        // mélange pas de vide.
+        var sum = vec4<f32>(0.0);
+        var n = 0.0;
+        for (var a = 0; a < 6; a++) {
+            var o = vec3<i32>(0);
+            o[a / 2] = select(-1, 1, (a & 1) == 1);
+            if inside(c + o) && !is_solid(c + o) {
+                sum += scal(c + o);
+                n += 1.0;
+            }
+        }
+        textureStore(scal_out, c, sum / max(n, 1.0));
+        textureStore(vel_out, c, vec4<f32>(0.0));
+        cells[i] = vec4<f32>(cells[i].x, 0.0, 0.0, 0.0);
+        return;
+    }
+    for (var k = 0u; k < 4u; k++) {
+        s[k] *= bitcast<f32>(atomicLoad(&totals[8u + k]));
+    }
+    let before = T0 + temperature_excess(s.x);
+    let p = (vec3<f32>(gid) + 0.5) * h;
+    // Sources : foyer plat (cylindre bas) et bouffée (boule bosselée).
+    let rel = p - P.source.xyz;
+    let mass = RHO0 * T0 / before * h * h * h;
+    let near = length(rel.xz) <= P.source.w && rel.y >= 0.0 && rel.y <= P.misc.z;
+    var kick = vec3<f32>(0.0);
+    var jolt = vec3<f32>(0.0);
+    if near && (P.feed.x > 0.0 || P.feed.y > 0.0) {
+        let q = vec3<f32>(p.xz / max(P.source.w, h) * 2.5, P.time.y * 5.0 + P.time.w);
+        let share = 0.4 + 1.2 * noise(q);
+        let fuel = P.feed.x * share / mass;
+        s.z += fuel;
+        s.w += fuel;
+        s.y += P.feed.y / mass;
+        if P.feed.y > 0.0 {
+            s.x = mix(s.x, max(P.misc.x, s.x), 1.0 - exp(-dt * 20.0));
+        }
+        kick = (vec3<f32>(noise(q + 17.3), noise(q + 41.9), noise(q + 5.7)) - 0.5)
+            * vec3<f32>(1.0, 0.4, 1.0) * 0.8 * sqrt(P.source.w);
+    }
+    if P.feed.z > 0.0 {
+        let lumps = noise(p / P.feed.w * 2.6 + P.time.w) * 0.6
+            + noise(p / P.feed.w * 5.7 + P.time.w) * 0.3;
+        if length(rel) < P.feed.w * (0.45 + 1.15 * lumps) {
+            s.z += P.feed.z / mass;
+            s.w += P.feed.z / mass;
+            // Souffle : tourbillons de deux tailles, plus forts au bord.
+            let q = p / P.feed.w;
+            let spin = vec3<f32>(noise(q * 2.3 + 3.1), noise(q * 2.3 + 19.4), noise(q * 2.3 + 47.2))
+                + 0.6 * vec3<f32>(noise(q * 5.9 + 8.6), noise(q * 5.9 + 27.7), noise(q * 5.9 + 61.3))
+                - 0.8;
+            jolt = spin * 2.0 * P.misc.y;
+        }
+    }
+    s.w = min(s.w, 1.0);
+    s.z = clamp(s.z, 0.0, s.w);
+    // Combustion : limitée par l'oxygène présent (0,232 de l'air) et par le mélange.
+    let oxygen = max(0.232 * (1.0 - s.w) - P.fuel.y * (s.w - s.z), 0.0);
+    let burnt = min(s.z, oxygen / P.fuel.y) * (1.0 - exp(-dt / P.fuel.w));
+    s.z -= burnt;
+    s.x += burnt * P.fuel.x;
+    s.y += burnt * P.fuel.z;
+    // Une flamme est plus fine qu'une cellule et plus chaude que sa moyenne : la part
+    // qu'elle rayonne est imposée, comme dans FDS (McGrattan et coll.).
+    let radiated = burnt * P.fuel.x * RADIATIVE_FRACTION;
+    s.x -= radiated;
+    let hot = T0 + temperature_excess(s.x);
+    // Gaz déjà brûlés et suie (gaz gris) : dh/dt = −4 κ σ (T⁴ − T0⁴) / ρ. Un milieu opaque
+    // garde sa chaleur : seule la part qui sort sur la taille du foyer est perdue.
+    let density = RHO0 * T0 / hot;
+    let kappa = GAS_ABSORPTION * (s.w - s.z) * 15.0 + SOOT_ABSORPTION * hot * s.y * density;
+    let t2 = hot * hot;
+    let loss = 4.0 * kappa / (1.0 + kappa * P.wind.w) * 5.670e-8
+        * (t2 * t2 - T0 * T0 * T0 * T0) / (density * CP0);
+    let cooled = s.x / (1.0 + dt * max(loss, 0.0) / max(s.x, 1.0));
+    let lost = s.x - cooled + radiated;
+    s.x = max(cooled, 0.0);
+    let after = T0 + temperature_excess(s.x);
+    let rho = RHO0 * T0 / before;
+    cells[i] = vec4<f32>(
+        cells[i].x,
+        // Un gaz chauffé se dilate : ∇·u = (1/T) dT/dt.
+        clamp((after / before - 1.0) / dt, -20.0, 100.0),
+        burnt * P.fuel.x * CP0 * rho / dt,
+        lost * CP0 * rho / dt,
+    );
+    textureStore(scal_out, c, s);
+
+    // Forces sur les faces basses. Pression hydrostatique de l'air retirée :
+    // a = g (ρ0 − ρ) / ρ = g (T / T0 − 1).
+    var u = vel(c);
+    let below = T0 + temperature_excess(scal(c - vec3<i32>(0, 1, 0)).x);
+    let t_face = 0.5 * (before + select(below, before, c.y == 0));
+    u.y += dt * GRAVITY * (t_face / T0 - 1.0);
+    if P.misc.y > 0.0 && P.feed.z == 0.0 && !is_open(c) {
+        u += dt * confinement(c);
+    }
+    u += kick * dt * 6.0 + jolt;
+    // 40 m/s au plus : au-delà, l'hypothèse de faible nombre de Mach ne tient plus.
+    let speed = length(u);
+    if speed > 40.0 {
+        u *= 40.0 / speed;
+    }
+    for (var a = 0; a < 3; a++) {
+        var o = vec3<i32>(0);
+        o[a] = -1;
+        if is_solid(c + o) {
+            u[a] = 0.0;
+        }
+    }
+    textureStore(vel_out, c, vec4<f32>(u, 0.0));
+}
+
+fn mobility(c: vec3<i32>) -> f32 {
+    return (T0 + temperature_excess(scal(c).x)) / T0;
+}
+
+@compute @workgroup_size(4, 4, 4)
+fn cs_divergence(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if any(gid >= P.dims.xyz) {
+        return;
+    }
+    let c = vec3<i32>(gid);
+    let i = cell_index(c);
+    if is_solid(c) {
+        coef[i] = vec4<f32>(0.0);
+        return;
+    }
+    let own = mobility(c);
+    var beta = vec3<f32>(0.0);
+    var div = 0.0;
+    let u = vel(c);
+    for (var a = 0; a < 3; a++) {
+        var o = vec3<i32>(0);
+        o[a] = 1;
+        if inside(c - o) && !is_solid(c - o) {
+            // Densité moyenne sur la face : perméabilité harmonique.
+            let other = mobility(c - o);
+            beta[a] = 2.0 * own * other / (own + other);
+        }
+        var high = u[a];
+        if inside(c + o) {
+            high = vel(c + o)[a];
+        }
+        div += high - u[a];
+    }
+    let h = P.origin_h.w;
+    coef[i] = vec4<f32>(beta, div / h - cells[i].y);
+}
+
+// Somme des voisins pondérée : xyz inutiles, renvoie (Σ β p, Σ β).
+fn stencil(c: vec3<i32>) -> vec2<f32> {
+    var r = vec2<f32>(0.0);
+    let own = coef[cell_index(c)];
+    for (var a = 0; a < 3; a++) {
+        var o = vec3<i32>(0);
+        o[a] = 1;
+        let low = own[a];
+        r += vec2<f32>(low * pressure[cell_index(c - o)], low);
+        if inside(c + o) {
+            let j = cell_index(c + o);
+            let up = coef[j][a];
+            r += vec2<f32>(up * pressure[j], up);
+        }
+    }
+    return r;
+}
+
+fn relax(gid: vec3<u32>, color: u32) {
+    // Une cellule sur deux : x compressé.
+    let c = vec3<i32>(vec3<u32>(gid.x * 2u + ((gid.y + gid.z + color) & 1u), gid.yz));
+    if !inside(c) {
+        return;
+    }
+    let i = cell_index(c);
+    if is_open(c) || is_solid(c) {
+        pressure[i] = 0.0;
+        return;
+    }
+    let s = stencil(c);
+    if s.y <= 0.0 {
+        pressure[i] = 0.0;
+        return;
+    }
+    let h = P.origin_h.w;
+    let next = (s.x - h * h * coef[i].w) / s.y;
+    pressure[i] = mix(pressure[i], next, P.time.z);
+}
+
+@compute @workgroup_size(4, 4, 4)
+fn cs_pressure_red(@builtin(global_invocation_id) gid: vec3<u32>) {
+    relax(gid, 0u);
+}
+
+@compute @workgroup_size(4, 4, 4)
+fn cs_pressure_black(@builtin(global_invocation_id) gid: vec3<u32>) {
+    relax(gid, 1u);
+}
+
+@compute @workgroup_size(4, 4, 4)
+fn cs_project(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if any(gid >= P.dims.xyz) {
+        return;
+    }
+    let c = vec3<i32>(gid);
+    let i = cell_index(c);
+    var u = vel(c);
+    let beta = coef[i].xyz;
+    for (var a = 0; a < 3; a++) {
+        var o = vec3<i32>(0);
+        o[a] = 1;
+        if inside(c - o) {
+            u[a] -= beta[a] * (pressure[i] - pressure[cell_index(c - o)]) / P.origin_h.w;
+        }
+        if is_solid(c - o) || is_solid(c) {
+            u[a] = 0.0;
+        }
+    }
+    // w : puissance rayonnée par la flamme (kW/m³), pour l'affichage.
+    textureStore(vel_out, c, vec4<f32>(u, cells[i].z * RADIATIVE_FRACTION * 0.001));
+}
+
+fn scalars_at(p: vec3<f32>) -> vec4<f32> {
+    let size = vec3<f32>(P.dims.xyz) * P.origin_h.w;
+    return textureSampleLevel(scal_in, linear_clamp, p / size, 0.0);
+}
+
+// --- Bilan de masse ---------------------------------------------------------------------
+//
+// Le transport par remontée des trajectoires ne conserve pas exactement la masse quand la
+// densité varie d'un facteur six. Les sommes avant et après le transport donnent l'écart ;
+// le pas suivant le retire. Sommes entières : le résultat ne dépend pas de l'ordre des
+// cellules.
+
+// Part d'une cellule qui sort de la grille pendant le pas : gaz soufflé vers le bord ouvert.
+fn leaving(c: vec3<i32>) -> f32 {
+    var out = 0.0;
+    let u = vel(c);
+    for (var a = 0; a < 3; a++) {
+        var o = vec3<i32>(0);
+        o[a] = 1;
+        if is_open(c + o) {
+            out += max(vel(c + o)[a], 0.0);
+        }
+        if is_open(c - o) {
+            out += max(-u[a], 0.0);
+        }
+    }
+    return min(out * P.time.x / P.origin_h.w, 1.0);
+}
+
+fn total_of(gid: vec3<u32>, before: bool) -> vec4<f32> {
+    let c = vec3<i32>(gid);
+    if any(gid >= P.dims.xyz) || is_solid(c) || is_open(c) {
+        return vec4<f32>(0.0);
+    }
+    let s = scal(c);
+    let h = P.origin_h.w;
+    var kept = 1.0;
+    if before {
+        // Masse d'avant la dilatation de ce pas : le transport pousse l'excédent à côté.
+        kept = (1.0 - leaving(c)) * (1.0 + cells[cell_index(c)].y * P.time.x);
+    }
+    return s * (RHO0 * T0 / (T0 + temperature_excess(s.x))) * h * h * h * kept * P.units;
+}
+
+var<workgroup> w_total: array<vec4<f32>, 64>;
+
+fn add_total(group: vec3<u32>, lane: u32, slot: u32) {
+    let at = vec3<u32>(lane % 4u, (lane / 4u) % 4u, lane / 16u);
+    w_total[lane] = total_of(group * 4u + at, slot == 0u);
+    workgroupBarrier();
+    if lane == 0u {
+        var sum = vec4<f32>(0.0);
+        for (var i = 0u; i < 64u; i++) {
+            sum += w_total[i];
+        }
+        for (var k = 0u; k < 4u; k++) {
+            atomicAdd(&totals[slot + k], u32(sum[k] + 0.5));
+        }
+    }
+}
+
+@compute @workgroup_size(64)
+fn cs_total_before(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
+    add_total(group, lane, 0u);
+}
+
+@compute @workgroup_size(64)
+fn cs_total_after(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
+    add_total(group, lane, 4u);
+}
+
+// Facteurs du pas suivant.
+@compute @workgroup_size(1)
+fn cs_total_ratio() {
+    for (var k = 0u; k < 4u; k++) {
+        let before = f32(atomicExchange(&totals[k], 0u));
+        let after = f32(atomicExchange(&totals[4u + k], 0u));
+        atomicStore(&totals[8u + k], bitcast<u32>(clamp(before / max(after, 1.0), 0.3, 1.5)));
+    }
+}
+
+struct Blend {
+    value: vec4<f32>,
+    lo: vec4<f32>,
+    hi: vec4<f32>,
+};
+
+// Mélange de gaz au point `p` : moyenne pondérée par la masse. Un gaz brûlant est six fois
+// plus léger que l'air ; une moyenne simple créerait du combustible et de la chaleur.
+fn blend_at(tex: texture_3d<f32>, p: vec3<f32>) -> Blend {
+    let q = p / P.origin_h.w - 0.5;
+    let base = vec3<i32>(floor(q));
+    let f = fract(q);
+    let last = vec3<i32>(P.dims.xyz) - 1;
+    var b: Blend;
+    b.lo = vec4<f32>(1e9);
+    b.hi = vec4<f32>(-1e9);
+    var total = 0.0;
+    for (var k = 0; k < 8; k++) {
+        let o = vec3<i32>(k & 1, (k >> 1) & 1, (k >> 2) & 1);
+        let v = textureLoad(tex, clamp(base + o, vec3<i32>(0), last), 0);
+        let w = select(1.0 - f, f, o == vec3<i32>(1));
+        let mass = w.x * w.y * w.z * T0 / (T0 + temperature_excess(v.x));
+        b.value += v * mass;
+        total += mass;
+        b.lo = min(b.lo, v);
+        b.hi = max(b.hi, v);
+    }
+    b.value /= max(total, 1e-6);
+    return b;
+}
+
+// Vitesse transportée, et première estimation des scalaires.
+@compute @workgroup_size(4, 4, 4)
+fn cs_advect(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if any(gid >= P.dims.xyz) {
+        return;
+    }
+    let c = vec3<i32>(gid);
+    let h = P.origin_h.w;
+    let dt = P.time.x;
+    let corner = vec3<f32>(gid) * h;
+    let half_cell = 0.5 * h;
+    let fx = corner + vec3<f32>(0.0, half_cell, half_cell);
+    let fy = corner + vec3<f32>(half_cell, 0.0, half_cell);
+    let fz = corner + vec3<f32>(half_cell, half_cell, 0.0);
+    let u = vec3<f32>(
+        velocity_at(departure(fx, dt)).x,
+        velocity_at(departure(fy, dt)).y,
+        velocity_at(departure(fz, dt)).z,
+    );
+    textureStore(vel_out, c, vec4<f32>(u, 0.0));
+    let departed = departure(corner + vec3<f32>(half_cell), dt);
+    var s = vec4<f32>(0.0);
+    if !out_of_grid(departed) && !is_open(c) {
+        s = blend_at(scal_in, departed).value;
+    }
+    textureStore(scal_out, c, s);
+}
+
+// Correction de MacCormack, bornée par les valeurs du point de départ.
+@compute @workgroup_size(4, 4, 4)
+fn cs_correct(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if any(gid >= P.dims.xyz) {
+        return;
+    }
+    let c = vec3<i32>(gid);
+    let h = P.origin_h.w;
+    let dt = P.time.x;
+    let p = (vec3<f32>(gid) + 0.5) * h;
+    let hat = textureLoad(scal_aux, c, 0);
+    let departed = departure(p, dt);
+    let to = departure(p, -dt);
+    var s = hat;
+    if !out_of_grid(departed) && !out_of_grid(to) && !is_open(c) {
+        let back = blend_at(scal_aux, to).value;
+        let start = blend_at(scal_in, departed);
+        s = clamp(hat + 0.5 * (scal(c) - back), start.lo, start.hi);
+    }
+    textureStore(scal_out, c, max(s, vec4<f32>(0.0)));
+    let corner = vec3<f32>(gid) * h;
+    let u = vec3<f32>(
+        corrected_velocity(c, 0, corner + vec3<f32>(0.0, 0.5, 0.5) * h, dt),
+        corrected_velocity(c, 1, corner + vec3<f32>(0.5, 0.0, 0.5) * h, dt),
+        corrected_velocity(c, 2, corner + vec3<f32>(0.5, 0.5, 0.0) * h, dt),
+    );
+    textureStore(vel_out, c, vec4<f32>(u, 0.0));
+}
+
+// --- Mesures et lumière ----------------------------------------------------------------
+
+fn emission_of(m: Medium, flame: f32) -> vec3<f32> {
+    return m.extinction * (vec3<f32>(1.0) - m.albedo) * black_body(m.temperature) * P.look.w
+        + flame_emission(flame);
+}
+
+fn extinction_at(p: vec3<f32>) -> f32 {
+    if out_of_grid(p) {
+        return 0.0;
+    }
+    return medium(scalars_at(p), P.look.rgb).extinction;
+}
+
+// Épaisseur optique vers `dir` sur `reach` mètres : pas qui s'allongent.
+fn optical_depth(p: vec3<f32>, dir: vec3<f32>, reach: f32, steps: i32) -> f32 {
+    var tau = 0.0;
+    let n = f32(steps);
+    var previous = 0.0;
+    for (var i = 1; i <= steps; i++) {
+        let f = f32(i) / n;
+        let t = reach * f * f;
+        tau += extinction_at(p + dir * 0.5 * (t + previous)) * (t - previous);
+        previous = t;
+    }
+    return tau;
+}
+
+const LANES: u32 = 64u;
+var<workgroup> w_center: array<vec4<f32>, 64>;
+var<workgroup> w_emission: array<vec4<f32>, 64>;
+var<workgroup> w_escaped: array<vec4<f32>, 64>;
+var<workgroup> w_power: array<vec4<f32>, 64>;
+
+@compute @workgroup_size(64)
+fn cs_reduce(
+    @builtin(workgroup_id) group: vec3<u32>,
+    @builtin(local_invocation_index) lane: u32,
+) {
+    let h = P.origin_h.w;
+    let volume = h * h * h;
+    let size = vec3<f32>(P.dims.xyz) * h;
+    let reach = max(size.x, max(size.y, size.z)) * 0.5;
+    let lo = group * P.dims.xyz / CLUSTERS;
+    let hi = (group + 1u) * P.dims.xyz / CLUSTERS;
+    let span = hi - lo;
+    let count = span.x * span.y * span.z;
+    var center = vec4<f32>(0.0);
+    var emission = vec4<f32>(0.0);
+    var escaped = vec4<f32>(0.0);
+    var power = vec4<f32>(0.0);
+    for (var k = lane; k < count; k += LANES) {
+        let c = vec3<i32>(lo + vec3<u32>(k % span.x, (k / span.x) % span.y, k / (span.x * span.y)));
+        if is_solid(c) {
+            continue;
+        }
+        let i = cell_index(c);
+        let s = scal(c);
+        let m = medium(s, P.look.rgb);
+        let p = (vec3<f32>(c) + 0.5) * h;
+        let density = RHO0 * T0 / m.temperature;
+        emission.w += s.y * density * volume;
+        escaped.w += s.x * CP0 * density * volume;
+        power.x += cells[i].z * volume;
+        power.y += cells[i].w * volume;
+        if m.temperature > T0 + 600.0 {
+            power.w += volume;
+        }
+        if !is_open(c) {
+            // Ce que la projection laisse : ∇·u − dilatation attendue.
+            var div = 0.0;
+            let u = vel(c);
+            for (var a = 0; a < 3; a++) {
+                var o = vec3<i32>(0);
+                o[a] = 1;
+                div += vel(c + o)[a] - u[a];
+            }
+            power.z = max(power.z, abs(div / h - cells[i].y));
+        }
+        let e = emission_of(m, textureLoad(vel_in, c, 0).w) * volume;
+        let l = e.r + e.g + e.b;
+        if l > 0.0 {
+            emission += vec4<f32>(e, 0.0);
+            center += vec4<f32>(p * l, l);
+            var out = 0.0;
+            for (var a = 0; a < 6; a++) {
+                var d = vec3<f32>(0.0);
+                d[a / 2] = select(-1.0, 1.0, (a & 1) == 1);
+                out += exp(-optical_depth(p, d, reach, 5));
+            }
+            escaped += vec4<f32>(e * out / 6.0, 0.0);
+        }
+    }
+    w_center[lane] = center;
+    w_emission[lane] = emission;
+    w_escaped[lane] = escaped;
+    w_power[lane] = power;
+    workgroupBarrier();
+    if lane != 0u {
+        return;
+    }
+    for (var k = 1u; k < LANES; k++) {
+        center += w_center[k];
+        emission += w_emission[k];
+        escaped += w_escaped[k];
+        power = vec4<f32>(power.xy + w_power[k].xy, max(power.z, w_power[k].z), power.w + w_power[k].w);
+    }
+    let middle = (vec3<f32>(lo) + vec3<f32>(hi)) * 0.5 * h;
+    var place = middle;
+    if center.w > 0.0 {
+        place = center.xyz / center.w;
+    }
+    let width = vec3<f32>(span) * h;
+    let index = group.x + CLUSTERS.x * (group.y + CLUSTERS.y * group.z);
+    // Dispersion d'un pavé plein : un douzième du carré de sa diagonale.
+    clusters[index] = Cluster(vec4<f32>(place, dot(width, width) / 12.0), emission, escaped, power);
+}

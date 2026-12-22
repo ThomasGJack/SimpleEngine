@@ -3,13 +3,8 @@
 use super::*;
 
 impl Renderer3d {
-    /// Enregistre dans `encoder` le dessin de `frame` vers `final_target` (taille
-    /// `target_size`) : ombre, scène HDR, puis toute la chaîne de post-traitement de
-    /// `frame.post`, et enfin le style de l'image (phase 23) s'il est actif.
-    ///
-    /// # Errors
-    /// [`RenderError::UnknownModel`] si une instance référence un modèle non chargé.
-    pub fn draw(
+    /// Dessine `frame`, volumes de fumée déjà simulés (voir [`Self::draw`]).
+    pub(super) fn draw_frame(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
@@ -530,6 +525,10 @@ impl Renderer3d {
         self.timer.mark(encoder, "sondes GI");
         self.env_passes(gpu, encoder, frame, &culled, &plan);
         self.timer.mark(encoder, "sonde de reflets");
+        if self.volumes.count() > 0 {
+            self.light_volumes(gpu, encoder);
+            self.timer.mark(encoder, "lumière dans la fumée");
+        }
         cpu.mark("ombres et sondes (enregistrement)");
 
         let rt_group = if rt_shadows && tlas_built {
@@ -555,10 +554,17 @@ impl Renderer3d {
         self.effects.prepare(
             gpu,
             encoder,
-            (&frame.camera, aspect, size),
-            frame.time,
-            frame.particles,
-            frame.decals,
+            &EffectsInput {
+                camera: &frame.camera,
+                view_proj: main_view_proj,
+                size,
+                time: frame.time,
+                continuous: frame.continuous,
+                particles: frame.particles,
+                decals: frame.decals,
+                obstacles: frame.obstacles,
+                grounds: frame.grounds,
+            },
         );
 
         if fsr {
@@ -573,7 +579,14 @@ impl Renderer3d {
             self.timer.mark(encoder, "pré-passe et occlusion (Hi-Z)");
         }
         let has_glass = culled.main.iter().any(|g| g.transparent);
-        let late = self.effects.has_late_work() || has_glass;
+        let volumes = self.volumes.count();
+        let late = self.effects.has_late_work() || has_glass || volumes > 0;
+        // Phase 123 : dès que deux sortes de transparents se mélangent (verre, fumée,
+        // particules), tout passe par Vitrail : l'ordre est juste au pixel près.
+        let ordered = has_glass
+            || volumes > 1
+            || (volumes > 0 && self.effects.has_particles())
+            || self.effects.interleaved();
         self.draw_scene(
             encoder,
             frame,
@@ -591,8 +604,29 @@ impl Renderer3d {
         }
         // Phase 75 : le verre passe par Vitrail (transparence sans tri) entre les décals et
         // les particules.
+        if self.effects.has_particles() {
+            self.bind_particles(gpu);
+        }
+        if volumes > 0
+            && let Some(depth) = self.post.scene_views().map(|(d, _)| d)
+        {
+            let sun = &plan.uniform;
+            self.volumes.prepare_draw(
+                gpu,
+                main_view_proj,
+                frame.camera.position,
+                (
+                    Vec3::from_slice(&sun.sun_dir[..3]),
+                    Vec3::from_slice(&sun.sun_color[..3]),
+                ),
+                size,
+                settings.quality,
+                depth,
+                self.post.frame_index(),
+            );
+        }
         if late {
-            if has_glass {
+            if ordered {
                 let transparent = culled.main.iter().filter(|g| g.transparent).count() as u32;
                 if let Some(depth) = self.post.scene_views().map(|(d, _)| d) {
                     self.vitrail.prepare(
@@ -608,14 +642,19 @@ impl Renderer3d {
                 if let Some((mut pass, group)) = self.vitrail.begin_accumulate(encoder) {
                     pass.set_bind_group(2, group, &[]);
                     let groups = (culled.main.as_slice(), None);
-                    self.draw_groups(&mut pass, groups, true, rt_group.as_ref(), msaa);
+                    if has_glass {
+                        self.draw_groups(&mut pass, groups, true, rt_group.as_ref(), msaa);
+                    }
+                    pass.set_bind_group(2, group, &[]);
+                    self.volumes.draw_oit(&mut pass);
+                    self.effects.draw_particles_oit(&mut pass);
                 }
                 self.draw_late(gpu, encoder, LatePart::Rest, msaa);
             } else {
                 self.draw_late(gpu, encoder, LatePart::All, msaa);
             }
             self.timer
-                .mark(encoder, "passe tardive (verre, décals, particules)");
+                .mark(encoder, "passe tardive (verre, décals, fumée, particules)");
         }
         if frame.stereo.is_some() {
             // L'image suivante est celle de l'autre œil : une pyramide faite ici y cacherait

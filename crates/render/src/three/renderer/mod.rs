@@ -16,6 +16,7 @@ mod reference_pass;
 mod setup;
 mod streaming;
 mod views;
+mod volumes;
 
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
@@ -26,7 +27,9 @@ use wgpu::util::DeviceExt;
 use crate::three::budget::{BudgetController, apply_level, far_update_period};
 use crate::three::crowd_gpu::CrowdRenderer;
 use crate::three::cull::{CullGrid, Frustum, SizeTest, Sphere, ViewCounts};
-use crate::three::effects::{DecalInstance, EffectsRenderer, ParticleSystem, StyleSettings};
+use crate::three::effects::{
+    DecalInstance, EffectsInput, EffectsRenderer, GroundPatch, Obstacle, ParticleSystem, StyleSettings,
+};
 use crate::three::hlod::{self, HlodCache, HlodSource, PendingGrid};
 use crate::three::lighting::{
     self, CascadeAnchors, MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS,
@@ -45,6 +48,7 @@ use crate::three::material::{
 };
 use crate::three::myriade::{self, ClusterLight, MyriadeGpu, MyriadeParams, MyriadeStats};
 use crate::three::simplify::{LodBuild, build_lods};
+use crate::three::volume::VolumeSystem;
 
 use crate::error::format_ids;
 use crate::three::maille::{MailleModelId, MailleRenderer, MailleView};
@@ -139,6 +143,10 @@ pub struct Renderer3d {
     pbr_glass_layout: wgpu::PipelineLayout,
     /// Phase 75 : transparence sans tri.
     vitrail: crate::three::vitrail::Vitrail,
+    /// Phase 123 : fumée et feu volumétriques.
+    volumes: crate::three::volume::VolumeRenderer,
+    /// Lumières des flammes de l'image.
+    volume_lights: Vec<PointLight>,
     morph_layout: wgpu::BindGroupLayout,
     morph_weights: wgpu::Buffer,
     morph_weight_capacity: usize,

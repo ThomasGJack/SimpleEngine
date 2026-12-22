@@ -508,7 +508,9 @@ impl Renderer3d {
         if part == LatePart::Rest {
             self.vitrail.composite(&mut pass, msaa);
         }
-        if part != LatePart::Decals {
+        // Après Vitrail, fumée et particules sont déjà dans l'image.
+        if part == LatePart::All {
+            self.volumes.draw(&mut pass, msaa);
             self.effects.draw_particles(&mut pass, msaa);
         }
     }
