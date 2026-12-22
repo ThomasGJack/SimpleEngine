@@ -546,9 +546,21 @@ fn drop_live(physics: &mut Physics3d, ruins: &mut Ruins, entity: Entity) {
 }
 
 fn rebuild(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins, entity: Entity) {
+    /// Au-delà (m), la physique perd toute précision et l'objet dérange tout le monde autour.
+    const LARGEST: f32 = 1000.0;
     let Some(rubble) = world.get::<Rubble>(entity).cloned() else {
         return;
     };
+    let size = half_extents(&rubble.shape).max_element() * 2.0;
+    if !size.is_finite() || size > LARGEST {
+        drop_live(physics, ruins, entity);
+        ruins.problem(
+            world,
+            entity,
+            format!("débris d'un objet de {size} m : {LARGEST} m au plus, le découper en plusieurs objets"),
+        );
+        return;
+    }
     // La découpe ne change pas quand seuls les morceaux ont bougé.
     let pattern = match ruins.live.get(&entity) {
         Some(l) if l.seen[0] == modified::<Rubble>(world, entity) => l.pattern.clone(),
