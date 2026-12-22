@@ -13,6 +13,7 @@ se_assetpipe.workspace = true
 se_anim.workspace = true
 se_render.workspace = true
 se_ecs.workspace = true
+se_access.workspace = true
 se_audio.workspace = true
 se_terrain.workspace = true
 se_proc.workspace = true

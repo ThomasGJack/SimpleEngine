@@ -1150,6 +1150,8 @@ struct NetApp {
     race_io: Option<GameIo>,
     /// Écrans du jeu : course, ville, panneaux posés dans la scène.
     game_ui: Option<GameUi>,
+    /// Lecteur d'écran du système (phase 165).
+    reader: Option<crate::reader::ScreenReader>,
     /// Les écrans n'ont pas pu être chargés : dit une fois.
     ui_failed: Option<()>,
     race_held: (bool, bool),
@@ -1406,7 +1408,8 @@ impl NetApp {
                     .options
                     .fullscreen
                     .then_some(winit::window::Fullscreen::Borderless(None)),
-            );
+            )
+            .with_visible(false);
         if let Some((x, y)) = self.session.options.position {
             attributes = attributes.with_position(winit::dpi::PhysicalPosition::new(x, y));
         }
@@ -1415,6 +1418,7 @@ impl NetApp {
                 .create_window(attributes)
                 .context("création de la fenêtre impossible")?,
         );
+        self.reader = Some(crate::reader::ScreenReader::attach(event_loop, &window));
         let mut renderer = WindowRenderer::new(window.clone())?;
         renderer.set_vsync(self.session.options.vsync);
         renderer
@@ -1502,6 +1506,7 @@ impl NetApp {
         let Some(renderer) = &mut self.renderer else {
             return Ok(());
         };
+        crate::hud::listen(&mut self.session.engine.world, dt.as_secs_f32());
         let world = &self.session.engine.world;
         self.hud.sync(world);
         let access = crate::accessibility::current(world);
@@ -1521,6 +1526,10 @@ impl NetApp {
         let mut labels = crate::split_view::place_labels(labels, &[]);
         // Phase 108 : textes du jeu répliqués par le serveur (scores, consignes).
         labels.extend(crate::hud::visible_labels(&mut self.session.engine));
+        if let (Some(reader), Some(window)) = (&mut self.reader, &self.window) {
+            let chat = self.session.chat.log().back();
+            reader.frame(&mut self.session.engine.world, &labels, chat, window);
+        }
         if view3d::has_3d(&mut self.session.engine.world) {
             // Phase 84 : mains et casque des joueurs VR.
             self.models.overlay =
@@ -1630,6 +1639,9 @@ impl ApplicationHandler for NetApp {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if let (Some(reader), Some(window)) = (&mut self.reader, &self.window) {
+            reader.window_event(window, &event);
+        }
         // Phase 171 : le jeu de voiture a ses propres commandes et écrans.
         if self.session.chat.typing() {
             // Phase 143 : clavier et IME (japonais, chinois…) écrivent dans la ligne de chat.
@@ -1803,6 +1815,7 @@ fn run_window(options: NetOptions) -> Result<()> {
         pressed: HashSet::new(),
         race_io: None,
         game_ui: None,
+        reader: None,
         ui_failed: None,
         race_held: (false, false),
         cursor: None,

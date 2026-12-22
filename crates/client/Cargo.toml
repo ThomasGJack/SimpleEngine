@@ -20,6 +20,7 @@ se_matter.workspace = true
 se_liquid.workspace = true
 se_physics.workspace = true
 se_input.workspace = true
+se_access.workspace = true
 se_audio = { workspace = true, features = ["device"] }
 se_terrain.workspace = true
 se_walk.workspace = true
@@ -59,6 +60,8 @@ serde_json.workspace = true
 glam.workspace = true
 wgpu.workspace = true
 winit.workspace = true
+accesskit.workspace = true
+accesskit_winit.workspace = true
 anyhow.workspace = true
 
 [features]
@@ -91,6 +94,11 @@ required-features = ["mcp"]
 # Phase 171 : un jeu de voiture complet créé, retouché et joué par MCP.
 [[test]]
 name = "race_mcp"
+required-features = ["mcp"]
+
+# Phase 165 : la vérification et les réglages par MCP.
+[[test]]
+name = "acces_complet"
 required-features = ["mcp"]
 
 [lints]

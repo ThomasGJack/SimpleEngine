@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use bevy_ecs::world::World;
+use glam::Vec2;
+use se_access::{CommandSets, PlayerAssist, SoundRadar};
 use se_core::Engine;
 use se_ecs::{LabelAnchor, UiLabel};
 use se_render::{Camera2d, Sprite};
@@ -15,7 +17,7 @@ use se_ui::taffy::{
     style_helpers::{auto, length},
 };
 use se_ui::{
-    AccessibilitySettings, Font, PanelStyle, Subtitles, TextStyle, TextureLoader, Ui, UiRenderer,
+    AccessibilitySettings, DrawCmd, Font, PanelStyle, Rect, Subtitles, TextStyle, TextureLoader, Ui, UiRenderer,
     hex, srgb,
 };
 
@@ -41,6 +43,23 @@ pub fn visible_labels(engine: &mut Engine) -> Vec<PlacedLabel> {
     split_view::place_labels(labels, &views)
 }
 
+/// Relit les sons à montrer à l'écran, si le joueur l'a demandé ; `dt` secondes après la dernière
+/// fois. Leur nom vient de la clé `sound.<fichier>` des traductions du jeu, sinon du fichier.
+pub fn listen(world: &mut World, dt: f32) {
+    if !world
+        .get_resource::<AccessibilitySettings>()
+        .is_some_and(|s| s.sound_captions)
+    {
+        world.remove_resource::<SoundRadar>();
+        return;
+    }
+    let mut radar = world.remove_resource::<SoundRadar>().unwrap_or_default();
+    let i18n = world.get_resource::<se_script::ScriptI18n>();
+    let translate = |key: &str| i18n.and_then(|t| t.0.get(key)).map(str::to_owned);
+    radar.update(world, &translate, dt);
+    world.insert_resource(radar);
+}
+
 /// Dessine les [`UiLabel`] par-dessus la scène.
 pub struct Hud {
     asset_root: PathBuf,
@@ -49,6 +68,8 @@ pub struct Hud {
     shown: (Vec<PlacedLabel>, f32),
     access: AccessibilitySettings,
     subtitles: Subtitles,
+    sounds: SoundRadar,
+    sets: Option<CommandSets>,
 }
 
 /// Police des textes d'un jeu : celles du projet, ou celles du moteur (toutes les écritures) si
@@ -73,6 +94,8 @@ impl Hud {
             shown: (Vec::new(), 0.0),
             access: AccessibilitySettings::default(),
             subtitles: Subtitles::default(),
+            sounds: SoundRadar::default(),
+            sets: None,
         }
     }
 
@@ -91,6 +114,50 @@ impl Hud {
             self.subtitles = subtitles.cloned().unwrap_or_default();
             self.shown = (Vec::new(), 0.0);
         }
+        match world.get_resource::<SoundRadar>() {
+            Some(sounds) => self.sounds.clone_from(sounds),
+            None => self.sounds = SoundRadar::default(),
+        }
+        self.sets = world
+            .get_resource::<PlayerAssist>()
+            .and_then(|a| a.sets.clone());
+    }
+
+    /// Dessins par-dessus les textes : sons à l'écran, jeu de commandes actif.
+    fn overlay(&self, font: &Font, size: Vec2) -> Vec<DrawCmd> {
+        let mut out = self.sounds.draw(font, &self.access, size);
+        if let Some(sets) = &self.sets {
+            let text = format!(
+                "Commandes {} / 2   ·   {} : changer",
+                if sets.second { 2 } else { 1 },
+                sets.switch
+            );
+            let text_size = 14.0 * self.access.text_scale;
+            let (w, h) = font.measure(&text, text_size);
+            let rect = Rect {
+                x: (size.x - w) * 0.5 - 12.0,
+                y: size.y - h - 18.0,
+                w: w + 24.0,
+                h: h + 10.0,
+            };
+            out.push(DrawCmd::RoundRect {
+                rect,
+                color: hex(0x14_14_18, if sets.second { 0.95 } else { 0.8 }),
+                radius: 8.0,
+            });
+            out.push(DrawCmd::Text {
+                rect: Rect {
+                    x: rect.x + 12.0,
+                    y: rect.y + 5.0,
+                    w,
+                    h,
+                },
+                text,
+                size: text_size,
+                color: hex(if sets.second { 0xff_e0_8a } else { 0xff_ff_ff }, 1.0),
+            });
+        }
+        out
     }
 
     /// Le GPU a été perdu : les textures seront recréées au prochain dessin (phase 120).
@@ -183,6 +250,9 @@ impl Hud {
         screen: (u32, u32),
     ) -> Result<Vec<Sprite>> {
         let quiet = self.subtitles.visible(&self.access).is_empty();
+        let quiet = quiet
+            && self.sets.is_none()
+            && (!self.access.sound_captions || self.sounds.signs().is_empty());
         if labels.is_empty() && quiet {
             self.shown.0.clear();
             return Ok(Vec::new());
@@ -194,9 +264,12 @@ impl Hud {
             self.rebuild(labels, width, height)?;
             self.shown = (labels.to_vec(), width);
         }
+        let overlay = self.ui.as_ref().map(|ui| ui.font().clone());
+        let overlay = overlay.map(|font| self.overlay(&font, Vec2::new(width, height)));
         let Some(ui) = self.ui.as_mut() else {
             return Ok(Vec::new());
         };
+        ui.set_overlay(overlay.unwrap_or_default());
         ui.layout(width, height)?;
         Ok(self.renderer.sprites(loader, ui, camera, screen)?)
     }

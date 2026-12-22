@@ -20,7 +20,7 @@ use crate::tools::object;
 use crate::{Permission, ToolContext, ToolDef};
 
 /// Fichier des actions du jeu, relatif aux assets.
-const INPUT_FILE: &str = "input.toml";
+pub(crate) const INPUT_FILE: &str = "input.toml";
 
 /// Actions d'un modèle : nom et liaisons.
 type Preset = &'static [(&'static str, &'static [&'static str])];
@@ -252,7 +252,7 @@ fn joined<'a>(names: impl Iterator<Item = &'a str>) -> String {
     }
 }
 
-fn write(path: &Path, map: &InputMap) -> Result<Command, String> {
+pub(crate) fn write(path: &Path, map: &InputMap) -> Result<Command, String> {
     Ok(Command::WriteFile {
         path: path.to_string_lossy().into_owned(),
         contents: Some(

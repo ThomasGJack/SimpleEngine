@@ -43,6 +43,7 @@ pub use gilrs;
 pub use map::{
     INPUT_MAP_VERSION, InputContext, InputMap, InputSettings, MAX_LOCAL_PLAYERS, Rebound,
 };
+pub use gilrs::Axis;
 pub use one_hand::OneHandLayout;
 pub use players::{LocalPlayers, PadChange, PadId};
 pub use state::{Capture, DEFAULT_DEADZONE, InputDevice, InputState};

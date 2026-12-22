@@ -195,11 +195,13 @@ impl App {
                 .create_window(
                     Window::default_attributes()
                         .with_title(format!("{} — éditeur", se_core::ENGINE_NAME))
-                        .with_inner_size(LogicalSize::new(1440.0, 860.0)),
+                        .with_inner_size(LogicalSize::new(1440.0, 860.0))
+                        .with_visible(false),
                 )
                 .context("création de la fenêtre impossible")?,
         );
-        let gfx = Gfx::new(window)?;
+        let mut gfx = Gfx::new(window)?;
+        gfx.main.attach_reader(event_loop);
         println!("GPU : {}", gfx.gpu.adapter_summary());
         for tab in std::mem::take(&mut self.options.detach) {
             self.ui.detach(tab);
@@ -323,7 +325,7 @@ impl App {
                 d.viewport_texture = Some((id, generation));
                 swapped = Some(viewport.texture_id.replace(id));
             }
-            let input = d.gfx.egui_state.take_egui_input(&d.gfx.window);
+            let input = d.gfx.take_input();
             let ui_state = &mut self.ui;
             let state = &mut self.state;
             let tab = d.tab;
@@ -484,7 +486,7 @@ impl App {
         {
             let _s = profiler.scope("interface");
             let main = &mut gfx.main;
-            let input = main.egui_state.take_egui_input(&main.window);
+            let input = main.take_input();
             let ui_state = &mut self.ui;
             let state = &mut self.state;
             let output = main
@@ -525,7 +527,8 @@ fn open_detached(
     };
     let mut attributes = Window::default_attributes()
         .with_title(format!("{} — {}", se_core::ENGINE_NAME, tab.title()))
-        .with_inner_size(size);
+        .with_inner_size(size)
+        .with_visible(false);
     let current = main.current_monitor();
     let other = event_loop
         .available_monitors()
@@ -542,7 +545,8 @@ fn open_detached(
             .create_window(attributes)
             .context("création de la fenêtre impossible")?,
     );
-    let gfx = gfx.open_window(window)?;
+    let mut gfx = gfx.open_window(window)?;
+    gfx.attach_reader(event_loop);
     Ok(Detached {
         tab,
         gfx,

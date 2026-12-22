@@ -158,6 +158,9 @@ se_liquid = { path = "crates/liquid" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
+# Lecteurs d'écran du système (phase 165) : Narrateur et NVDA (UI Automation), VoiceOver, Orca.
+accesskit = "0.25"
+accesskit_winit = "0.34"
 wgpu = "30"
 glam = { version = "0.34", features = ["bytemuck", "serde"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
@@ -192,7 +195,7 @@ toml = "1"
 # Phase 6 : éditeur
 egui = "0.38"
 egui-wgpu = { version = "0.38", default-features = false }
-egui-winit = { version = "0.38", default-features = false, features = ["clipboard", "links", "wayland", "x11"] }
+egui-winit = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "links", "wayland", "x11"] }
 egui_dock = "0.23"
 
 # Phase 15 : physique (déterminisme multiplateforme, sans SIMD ni parallélisme)

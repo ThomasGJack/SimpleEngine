@@ -315,6 +315,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::pixel::pixel_tool_defs());
     defs.extend(crate::ui::defs());
     defs.extend(crate::ui_world::defs());
+    // Phase 165 : accessibilité complète.
+    defs.extend(crate::access::defs());
     defs.extend(crate::render::render_tool_defs());
     defs.extend(crate::crowd::defs());
     defs.extend(crate::pantin::defs());

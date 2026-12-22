@@ -373,6 +373,7 @@ fn interface_sprites(
     crate::game_ui::sync_settings(&mut engine.world);
     crate::world_map::update(&mut engine.world, assets, true);
     let labels = crate::hud::visible_labels(engine);
+    crate::hud::listen(&mut engine.world, 0.0);
     hud.sync(&engine.world);
     renderer.sprites_mut().color_matrix = crate::accessibility::color_matrix(&engine.world);
     let mut sprites = hud

@@ -513,6 +513,8 @@ pub struct Ui {
     theme: Theme,
     contrast: Theme,
     right_to_left: bool,
+    /// Dessins ajoutés par-dessus les widgets.
+    overlay: Vec<DrawCmd>,
     effect: Effect,
 }
 
@@ -554,6 +556,7 @@ impl Ui {
             theme: Theme::forge_doux(),
             contrast: Theme::forge_doux().high_contrast(),
             right_to_left: false,
+            overlay: Vec::new(),
             effect: Effect::NONE,
         };
         ui.clear();
@@ -1167,6 +1170,15 @@ impl Ui {
         let labels: Vec<&String> = rows.values().collect();
         out.retain(|n: &AccessNode| n.role != AccessRole::Text || !labels.contains(&&n.name));
         out
+    }
+
+    /// Taille d'un texte (`None` : ce n'en est pas un).
+    #[must_use]
+    pub fn text_size(&self, id: WidgetId) -> Option<f32> {
+        match &self.widgets.get(id.0)?.kind {
+            Kind::Text { style, .. } => Some(style.size),
+            _ => None,
+        }
     }
 
     fn first_text(&self, w: &Widget) -> Option<String> {
@@ -1978,6 +1990,12 @@ impl Ui {
         }
     }
 
+    /// Dessins ajoutés par-dessus les widgets, en unités de l'écran virtuel (repères de sons,
+    /// flèches…). Remplace les précédents.
+    pub fn set_overlay(&mut self, commands: Vec<DrawCmd>) {
+        self.overlay = commands;
+    }
+
     /// Primitives de dessin, du fond vers l'avant (après [`Ui::layout`]).
     #[must_use]
     pub fn draw_list(&self) -> Vec<DrawCmd> {
@@ -1990,6 +2008,8 @@ impl Ui {
                 }
             }
         }
+        // Jamais en miroir : une flèche à droite reste à droite.
+        out.extend(self.overlay.iter().cloned());
         out
     }
 

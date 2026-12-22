@@ -235,7 +235,7 @@ impl ToolContext<'_> {
         Ok(request)
     }
 
-    fn capture(&mut self, request: &ScreenshotRequest) -> Result<Vec<u8>, String> {
+    pub(crate) fn capture(&mut self, request: &ScreenshotRequest) -> Result<Vec<u8>, String> {
         let Some(capture) = self.screenshot.as_mut() else {
             return Err(
                 "capture indisponible : ce moteur tourne sans rendu (pas de GPU)".to_owned(),

@@ -1043,6 +1043,8 @@ struct App {
     game_io: client::game_io::GameIo,
     /// UI en jeu (écrans `.seui`, phase 56).
     game_ui: Option<client::game_ui::GameUi>,
+    /// Lecteur d'écran du système (phase 165).
+    reader: Option<client::reader::ScreenReader>,
     ime: client::text_entry::ImeWindow,
     /// Greffe : navigateur de mods en jeu (ouvert par l'action « mods »).
     mod_browser: Option<client::mod_browser::ModBrowser>,
@@ -1123,6 +1125,7 @@ impl App {
         Self {
             game_io,
             game_ui,
+            reader: None,
             ime: client::text_entry::ImeWindow::default(),
             mouse_captured: false,
             mouse_freed: false,
@@ -1179,7 +1182,8 @@ impl App {
             });
         let mut attributes = Window::default_attributes()
             .with_title(title)
-            .with_inner_size(PhysicalSize::new(profile.width, profile.height));
+            .with_inner_size(PhysicalSize::new(profile.width, profile.height))
+            .with_visible(false);
         if real_deck && profile.fullscreen {
             attributes = attributes.with_fullscreen(Some(Fullscreen::Borderless(None)));
         }
@@ -1188,6 +1192,7 @@ impl App {
                 .create_window(attributes)
                 .context("création de la fenêtre impossible")?,
         );
+        self.reader = Some(client::reader::ScreenReader::attach(event_loop, &window));
         let mut renderer = WindowRenderer::new(window.clone())?;
         renderer.set_vsync(self.options.vsync);
         renderer
@@ -1341,6 +1346,9 @@ impl App {
         };
         let size = renderer.size();
         let labels = client::hud::visible_labels(&mut self.engine);
+        if let (Some(reader), Some(window)) = (&mut self.reader, &self.window) {
+            reader.frame(&mut self.engine.world, &labels, None, window);
+        }
         self.hud.sync(&self.engine.world);
         let mut sprites = self.hud.sprites(&labels, renderer, camera, size)?;
         if let Some(ui) = &mut self.game_ui {
@@ -1662,7 +1670,8 @@ impl App {
         if !self.paused {
             let _s = profiler.scope("logique");
             self.game_io.before_ticks(&mut self.engine.world, elapsed);
-            self.engine.advance(elapsed);
+            self.engine
+                .advance(se_access::game_time(&self.engine.world, elapsed));
             self.game_io.after_ticks(&mut self.engine.world);
         }
         for message in self.game_io.messages.drain(..) {
@@ -1824,6 +1833,9 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if let (Some(reader), Some(window)) = (&mut self.reader, &self.window) {
+            reader.window_event(window, &event);
+        }
         if self.game_ui.is_some()
             && client::game_ui::GameUi::handle_text_event(&mut self.engine.world, &event)
         {

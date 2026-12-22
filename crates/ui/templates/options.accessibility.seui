@@ -215,6 +215,15 @@
               },
               {
                 "type": "setting",
+                "text": "Sons montrés à l'écran",
+                "control": {
+                  "type": "toggle",
+                  "id": "options.accessibility.captions",
+                  "value": false
+                }
+              },
+              {
+                "type": "setting",
                 "text": "Mode daltonien",
                 "control": {
                   "type": "choice",
@@ -261,34 +270,29 @@
               },
               {
                 "type": "setting",
-                "text": "Secousses de caméra",
+                "text": "Commandes adaptées",
                 "control": {
-                  "type": "slider",
-                  "id": "options.accessibility.shake",
-                  "value": 50,
-                  "min": 0,
-                  "max": 100,
-                  "step": 5,
-                  "suffix": " %"
+                  "type": "button",
+                  "id": "options.accessibility.assist",
+                  "text": "Régler",
+                  "action": "open:options.assist",
+                  "width": 160,
+                  "justify": "center"
                 }
               },
               {
-                "type": "setting",
-                "text": "Maintenir → basculer",
-                "control": {
-                  "type": "toggle",
-                  "id": "options.accessibility.hold_toggle",
-                  "value": true
-                }
-              },
-              {
-                "type": "setting",
-                "text": "Lecture d'écran (menus)",
-                "control": {
-                  "type": "toggle",
-                  "id": "options.accessibility.reader",
-                  "value": false
-                }
+                "type": "text",
+                "text": "Le lecteur d'écran du système lit les menus et l'affichage du jeu dès qu'il est allumé.",
+                "size": 13,
+                "color": "text_muted",
+                "wrap": true,
+                "width": 540,
+                "padding": [
+                  8,
+                  0,
+                  0,
+                  0
+                ]
               }
             ]
           },

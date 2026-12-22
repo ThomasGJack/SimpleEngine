@@ -206,6 +206,17 @@ const GROUPS: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "accessibilité",
+        &[
+            "check_accessibility",
+            "check_flashes",
+            "read_screen_aloud",
+            "get_visible_sounds",
+            "get_input_assist",
+            "set_input_assist",
+        ],
+    ),
+    (
         "éditeur",
         &[
             "select_entity",

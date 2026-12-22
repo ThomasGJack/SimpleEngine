@@ -228,7 +228,7 @@ impl Audit {
                 "options",
                 "ui",
                 "aucun menu n'ouvre les options d'accessibilité",
-                "créer l'écran avec l'outil MCP ui_from_template (options.accessibility), et l'ouvrir depuis le menu avec l'action « open:options.accessibility »",
+                "créer l'écran avec l'outil MCP ui_import_template (options.accessibility), et l'ouvrir depuis le menu avec l'action « open:options.accessibility »",
             );
         }
         self.big_text(&mut flow, &names);
