@@ -1150,6 +1150,14 @@ impl NetServer {
         }
     }
 
+    /// Octets envoyés à un joueur sur la dernière seconde, et son budget pour les entités
+    /// (octets/s) : un module qui envoie ses propres trames peut leur laisser la place.
+    #[must_use]
+    pub fn load_of(&self, viewer: u32) -> Option<(u32, u32)> {
+        let v = self.viewers.get(&viewer)?;
+        Some((v.bytes_per_sec(), v.budget.bytes_per_sec))
+    }
+
     /// Fait partir les trames de module déjà confiées, sans attendre le tick suivant.
     pub fn flush(&mut self) {
         self.transport.send_packets(&mut self.server);
@@ -3371,10 +3379,12 @@ impl NetServer {
                 .serialize(world, registry, tracked.entity, false);
             // Phase 115 : un obstacle arrêté envoie une fois sa pose exacte. Les instantanés
             // l'arrondissent à 8 mm, assez pour que le client, prédit contre lui, bute un pas
-            // plus tôt ou plus tard que le serveur.
+            // plus tôt ou plus tard que le serveur. Un obstacle qui perd sa collision (brisé)
+            // garde sa pose : l'annoncer retirée figerait l'objet chez les clients.
             if ["Collider3d", "Collider"]
                 .iter()
                 .any(|name| current.contains_key(*name))
+                || has_pose(&tracked.components)
             {
                 let resting = tracked.still_ticks >= MOVING_HOLD_TICKS && !tracked.turning;
                 for name in ["Transform3d", "Transform"] {
@@ -3613,6 +3623,10 @@ fn local_interface_addrs(port: u16) -> std::io::Result<Vec<SocketAddr>> {
     } else {
         vec![SocketAddr::new(ip, port)]
     })
+}
+
+fn has_pose(components: &SerializedComponents) -> bool {
+    components.contains_key("Transform3d") || components.contains_key("Transform")
 }
 
 #[cfg(test)]

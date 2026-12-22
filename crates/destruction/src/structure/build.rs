@@ -495,17 +495,19 @@ fn raise(
                     );
                 }
                 if i < nx && j < nz {
+                    // Un joint de 3 cm la sépare des chaînages : elle ne s'y coince pas en tombant.
                     // La dalle pose sur la moitié de chaque poutre, jusqu'au bord en rive.
                     let lo = if j == 0 { 0.5 * post } else { 0.0 };
                     let hi = if j + 1 == nz { 0.5 * post } else { 0.0 };
                     let deep = bay + lo + hi;
+                    let wide = if cast { clear } else { clear - 0.06 };
                     add(
                         format!("dalle {place} étage {}", floor + 1),
                         at(x + 0.5 * bay, top - 0.5 * thick, z + 0.5 * (bay + hi - lo)),
-                        Vec3::new(clear, thick, deep),
+                        Vec3::new(wide, thick, deep),
                         (if cast { 0.004 } else { 0.006 }, Link::Resting),
                         // 150 kg/m² : meubles et habitants.
-                        request.load.unwrap_or(150.0) * clear * deep,
+                        request.load.unwrap_or(150.0) * wide * deep,
                     );
                 }
             }

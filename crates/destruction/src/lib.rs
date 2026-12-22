@@ -11,6 +11,7 @@ pub mod authoring;
 pub mod components;
 pub mod geometry;
 pub mod pattern;
+pub mod persist;
 pub mod rebar;
 pub mod soft;
 pub mod soft_mesh;
