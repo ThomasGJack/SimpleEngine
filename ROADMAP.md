@@ -303,10 +303,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Validé si :** au casque et à l'aveugle, on distingue devant, derrière et dessus dans 8 cas sur 10 ; la durée de réverbération d'une salle simple suit la formule de Sabine à 10 % près ; fermer une porte en bois étouffe surtout les aigus.
 - **État :** codée et mesurée ; il reste l'essai d'écoute par une personne (`audio_blind_test` prépare les sons). Réverbération à 3 % de Sabine ; porte en bois fermée : 20 dB en moins aux graves, 30 aux aigus ; retard et effet Doppler à moins de 0,1 % du calcul ; écarts entre oreilles conformes aux formules publiées. Un modèle d'auditeur reconnaît la direction 93 fois sur 100 en tournant la tête de 10°, comme dans un jeu, mais 73 fois sur 100 tête immobile. Critère refait par MCP avec `audio_space_check` (`crates/mcp/tests/audio_tools.rs`). Les murs pris en compte sont des boîtes : grottes, collines et maillages n'arrêtent pas encore le son du joueur.
 
-### [ ] Phase 130 — Sons du monde
+### [x] Phase 130 — Sons du monde
 - **Vague :** 3
 - **Livrables :** pas, chocs et frottements produits selon le matériau et la force du contact (phase 116) ; voix en Opus par une bibliothèque Rust, sur son propre bus.
 - **Validé si :** une caisse en bois qui tombe sur du métal sonne juste sans script ; la voix consomme moins qu'en ADPCM à qualité au moins égale.
+- **Résultat :** une caisse en bois lâchée sur de l'acier donne ses chocs puis se tait, sans script ni fichier son ; hauteur d'une barre d'acier à 0,1 % de la formule, durée de contact à 1 % de celle de Hertz, amortissement à 1 %, et bois, métal et verre reconnus à leur seule résonance (`crates/audio/src/contact/tests.rs`). Le même choc s'entend chez un joueur en ligne quand il voit la caisse toucher le sol, et ses pas sonnent selon ce sol (`crates/server/tests/sons_du_monde.rs`). Voix en Opus : 17 kbit/s au lieu de 33, note PESQ de 3,6 au lieu de 2,7 sur huit voix réelles. Critère refait par MCP avec `world_sound_check` et `voice_codec_check`.
 
 ## Bloc AF — Entrées
 

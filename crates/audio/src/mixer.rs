@@ -183,6 +183,28 @@ impl MixConfig {
     }
 }
 
+/// Volume des sons du monde, calculés d'après la matière des objets (0 : coupés).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WorldMix {
+    /// Objets qui se cognent.
+    pub impacts: f32,
+    /// Objets qui glissent ou roulent.
+    pub frictions: f32,
+    /// Pas des personnages.
+    pub steps: f32,
+}
+
+impl Default for WorldMix {
+    fn default() -> Self {
+        Self {
+            impacts: 1.0,
+            frictions: 1.0,
+            steps: 1.0,
+        }
+    }
+}
+
 /// Contenu de `mixer.toml`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -204,6 +226,9 @@ pub struct MixerConfig {
     /// États du jeu ; clé absente = `game`, `menu`, `pause`, `cinematic`.
     #[serde(default = "default_mixes")]
     pub mixes: Vec<MixConfig>,
+    /// Sons du monde : chocs, frottements et pas.
+    #[serde(default)]
+    pub world: WorldMix,
 }
 
 fn default_mix() -> String {
@@ -257,6 +282,7 @@ impl Default for MixerConfig {
             buses: default_buses(),
             ducking: default_ducking(),
             mixes: default_mixes(),
+            world: WorldMix::default(),
         }
     }
 }
@@ -377,6 +403,10 @@ impl MixerConfig {
         }
         in_range("limiter.ceiling_db", self.limiter.ceiling_db, -24.0, 0.0)?;
         in_range("limiter.release_secs", self.limiter.release_secs, 0.01, 5.0)?;
+        let world = &self.world;
+        in_range("world.impacts", world.impacts, 0.0, 4.0)?;
+        in_range("world.frictions", world.frictions, 0.0, 4.0)?;
+        in_range("world.steps", world.steps, 0.0, 4.0)?;
         if self.buses.len() > MAX_BUSES {
             return Err(format!(
                 "{} bus : {MAX_BUSES} au plus, bus standard compris",

@@ -6,6 +6,7 @@
 
 use std::path::PathBuf;
 
+use se_audio::contact::{WorldSounds, check_drop, check_world_sounds};
 use se_audio::{
     AudioMonitor, Bus, BusConfig, DuckingConfig, MAX_BUS_GAIN, MIXER_CONFIG_FILE, MixCheckOptions,
     MixConfig, MixDirector, MixerConfig, check_device_recovery, check_ducking, check_mix,
@@ -131,7 +132,83 @@ pub fn mixer_tool_defs() -> Vec<ToolDef> {
             ),
             permission: Read,
         },
+        ToolDef {
+            name: "world_sounds",
+            description: "Sons du monde du jeu en cours : derniers chocs et pas (matières, vitesse, niveau en dB à 1 m, objet qui l'a fait), frottements qui durent, volumes en place. Tout objet physique sonne sans script ni fichier, d'après son RealMaterial, sa forme et son poids ; composant ContactSound pour changer ou couper un objet (volume, material, wall).",
+            schema: object(
+                json!({ "limit": { "type": "integer", "minimum": 1, "maximum": 64 } }),
+                &[],
+            ),
+            permission: Read,
+        },
+        ToolDef {
+            name: "set_world_sounds",
+            description: "Volumes des sons du monde (1 = normal, 0 = muet) : `impacts` (objets qui se cognent), `frictions` (qui glissent ou roulent), `steps` (pas des personnages). Seuls les champs donnés changent. Annulable. Un seul objet : composant ContactSound.",
+            schema: object(
+                json!({ "impacts": gain, "frictions": gain, "steps": gain }),
+                &[],
+            ),
+            permission: Scripts,
+        },
+        ToolDef {
+            name: "world_sound_check",
+            description: "Vérifie les sons du monde par la mesure, sans écouter et sans toucher au jeu. Sans réglage : fait tomber une caisse en bois sur un sol en acier et compare hauteur, durée et vitesse aux formules de la physique (`ok`). Avec `object` et `floor` (matières de la bibliothèque : oak, steel, glass…), fait tomber une caisse de `side` mètres depuis `height` mètres et renvoie chaque choc entendu.",
+            schema: object(
+                json!({
+                    "object": { "type": "string" },
+                    "floor": { "type": "string" },
+                    "side": { "type": "number", "minimum": 0.05, "maximum": 5 },
+                    "height": { "type": "number", "minimum": 0.05, "maximum": 20 },
+                    "tilt": { "type": "number", "minimum": 0, "maximum": 45 }
+                }),
+                &[],
+            ),
+            permission: Read,
+        },
     ]
+}
+
+fn world_sound_check(args: &Map<String, Value>) -> Out {
+    let text = |name: &str| args.get(name).and_then(Value::as_str);
+    let (object, floor) = (text("object"), text("floor"));
+    let sized = ["side", "height", "tilt"]
+        .iter()
+        .any(|k| args.contains_key(*k));
+    if object.is_none() && floor.is_none() && !sized {
+        let check = check_world_sounds().map_err(|e| e.to_string())?;
+        let summary = format!(
+            "caisse en bois sur métal : {} choc(s), {}",
+            check.drop.knocks.len(),
+            if check.ok {
+                "conforme aux formules"
+            } else {
+                "écart avec les formules, voir measures"
+            }
+        );
+        return answer(
+            &serde_json::to_value(&check).map_err(|e| e.to_string())?,
+            summary,
+        );
+    }
+    let drop = check_drop(
+        object.unwrap_or("oak"),
+        floor.unwrap_or("steel"),
+        number(args, "side").unwrap_or(0.5).clamp(0.05, 5.0),
+        number(args, "height").unwrap_or(1.0).clamp(0.05, 20.0),
+        number(args, "tilt").unwrap_or(0.0).clamp(0.0, 45.0),
+    )
+    .map_err(|e| e.to_string())?;
+    let loudest = drop.knocks.iter().map(|k| k.level).fold(0.0, f32::max);
+    let summary = format!(
+        "{} sur {} : {} choc(s), le plus fort {loudest:.0} dB à 1 m",
+        drop.materials[0],
+        drop.materials[1],
+        drop.knocks.len()
+    );
+    answer(
+        &serde_json::to_value(&drop).map_err(|e| e.to_string())?,
+        summary,
+    )
 }
 
 fn number(args: &Map<String, Value>, name: &str) -> Option<f32> {
@@ -196,6 +273,17 @@ impl ToolContext<'_> {
             "request_audio_mix" => self.request_audio_mix(args),
             "audio_status" => self.audio_status(),
             "audio_mix_check" => self.audio_mix_check(args),
+            "world_sounds" => self.world_sounds(args),
+            "set_world_sounds" => self.edit_console(client, "set_world_sounds", |c| {
+                set(args, "impacts", &mut c.world.impacts);
+                set(args, "frictions", &mut c.world.frictions);
+                set(args, "steps", &mut c.world.steps);
+                Ok(format!(
+                    "sons du monde : chocs {}, frottements {}, pas {}",
+                    c.world.impacts, c.world.frictions, c.world.steps
+                ))
+            }),
+            "world_sound_check" => world_sound_check(args),
             _ => return None,
         })
     }
@@ -287,6 +375,28 @@ impl ToolContext<'_> {
         let summary = format!("{device}, mixage « {} »", monitor.levels.mix);
         answer(
             &serde_json::to_value(monitor).map_err(|e| e.to_string())?,
+            summary,
+        )
+    }
+
+    fn world_sounds(&self, args: &Map<String, Value>) -> Out {
+        let volumes = self.console()?.world;
+        let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(20);
+        let limit = usize::try_from(limit.clamp(1, 64)).unwrap_or(64);
+        let Some(sounds) = self.engine.world.get_resource::<WorldSounds>() else {
+            return Err(
+                "les sons du monde démarrent avec le jeu : lancez-le avec play ; pour vérifier sans jouer : world_sound_check"
+                    .to_owned(),
+            );
+        };
+        let latest: Vec<_> = sounds.recent().rev().take(limit).collect();
+        let summary = format!(
+            "{} son(s) récent(s), {} frottement(s) en cours",
+            latest.len(),
+            sounds.rubs().len()
+        );
+        answer(
+            &json!({ "latest_first": latest, "rubs": sounds.rubs(), "volumes": volumes }),
             summary,
         )
     }

@@ -1,12 +1,18 @@
 //! Mixage côté client : décode les trames reçues, applique le gain du serveur et l'effet du
-//! mode (radio, téléphone), et additionne les voix en un flux mono 8 kHz à envoyer à
-//! `se_audio` (flux PCM sur le bus effets).
+//! mode (radio, téléphone), et additionne les voix en un flux mono 16 kHz à envoyer à
+//! `se_audio` (flux PCM sur le bus `voice`).
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, VecDeque};
 
 use crate::VoiceError;
-use crate::codec::{AdpcmCodec, SAMPLE_RATE, rms};
+use crate::codec::{FRAME_SAMPLES, SAMPLE_RATE, VoiceDecoder, rms};
 use crate::frame::{DownFrame, VoiceMode};
+
+/// Trames perdues que le décodeur sait inventer ; au-delà, un vrai silence.
+const MAX_CONCEALED: u16 = 5;
+/// Une voix muette plus longtemps que ce délai est oubliée, avec l'état de son décodeur (ms).
+const FORGET_MS: u32 = 2_000;
 
 /// Retard maximal gardé par voix (au-delà, les plus anciens échantillons sont jetés).
 pub const MAX_QUEUE_MS: u32 = 200;
@@ -19,30 +25,35 @@ struct Filter {
 }
 
 impl Filter {
-    /// Passe-bande grossier (≈ 400–2 500 Hz à 8 kHz) + saturation douce : effet « talkie ».
+    /// Passe-bande grossier (≈ 400–2 500 Hz) + saturation douce : effet « talkie ».
     fn radio(&mut self, x: f32) -> f32 {
-        let hp = 0.75 * (self.hp_prev_out + x - self.hp_prev_in);
+        let hp = 0.866 * (self.hp_prev_out + x - self.hp_prev_in);
         self.hp_prev_in = x;
         self.hp_prev_out = hp;
-        self.lp += 0.55 * (hp - self.lp);
+        self.lp += 0.33 * (hp - self.lp);
         (self.lp * 2.2).tanh() * 0.8
     }
 
     /// Passe-haut seul (téléphone, voix « fine »).
     fn phone(&mut self, x: f32) -> f32 {
-        let hp = 0.85 * (self.hp_prev_out + x - self.hp_prev_in);
+        let hp = 0.922 * (self.hp_prev_out + x - self.hp_prev_in);
         self.hp_prev_in = x;
         self.hp_prev_out = hp;
         hp
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Stream {
+    decoder: VoiceDecoder,
+    /// Numéro de la dernière trame décodée.
+    last: Option<u16>,
     queue: VecDeque<f32>,
+    /// Échantillons mixés depuis que la file est vide.
+    idle: usize,
     filter: Filter,
     gain: f32,
-    mode: Option<VoiceMode>,
+    mode: VoiceMode,
     level: f32,
 }
 
@@ -87,11 +98,36 @@ impl VoiceMixer {
     /// # Errors
     /// Audio illisible.
     pub fn push(&mut self, frame: &DownFrame) -> Result<(), VoiceError> {
-        let samples = AdpcmCodec::decode_frame(&frame.audio)?;
-        let stream = self.streams.entry(frame.speaker).or_default();
+        let stream = match self.streams.entry(frame.speaker) {
+            Entry::Occupied(e) => e.into_mut(),
+            Entry::Vacant(e) => e.insert(Stream {
+                decoder: VoiceDecoder::new()?,
+                last: None,
+                queue: VecDeque::new(),
+                idle: 0,
+                filter: Filter::default(),
+                gain: 0.0,
+                mode: frame.mode,
+                level: 0.0,
+            }),
+        };
+        let ahead = stream.last.map_or(1, |last| frame.seq.wrapping_sub(last));
+        if ahead == 0 || ahead > u16::MAX / 2 {
+            // Doublon, ou trame arrivée après la suivante : déjà remplacée.
+            return Ok(());
+        }
+        let mut samples = Vec::with_capacity(FRAME_SAMPLES);
+        if ahead <= MAX_CONCEALED + 1 {
+            for _ in 1..ahead {
+                samples.extend(stream.decoder.conceal()?);
+            }
+        }
+        samples.extend(stream.decoder.decode(&frame.audio)?);
+        stream.last = Some(frame.seq);
+        stream.idle = 0;
         let gain = frame.gain_f32();
         stream.gain = gain;
-        stream.mode = Some(frame.mode);
+        stream.mode = frame.mode;
         let mut processed = Vec::with_capacity(samples.len());
         for s in samples {
             let x = match frame.mode {
@@ -122,13 +158,12 @@ impl VoiceMixer {
     pub fn heard(&self) -> Vec<HeardVoice> {
         self.streams
             .iter()
-            .filter_map(|(speaker, s)| {
-                Some(HeardVoice {
-                    speaker: *speaker,
-                    gain: s.gain,
-                    mode: s.mode?,
-                    level: s.level,
-                })
+            .filter(|(_, s)| !s.queue.is_empty())
+            .map(|(speaker, s)| HeardVoice {
+                speaker: *speaker,
+                gain: s.gain,
+                mode: s.mode,
+                level: s.level,
             })
             .collect()
     }
@@ -143,8 +178,8 @@ impl VoiceMixer {
             .unwrap_or(0)
     }
 
-    /// Produit `count` échantillons mixés (8 kHz mono, −1.0 à 1.0) ; les voix épuisées sont
-    /// oubliées.
+    /// Produit `count` échantillons mixés (16 kHz mono, −1.0 à 1.0) ; les voix muettes depuis
+    /// deux secondes sont oubliées.
     pub fn mix(&mut self, count: usize) -> Vec<f32> {
         let mut out = vec![0.0f32; count];
         for stream in self.streams.values_mut() {
@@ -154,8 +189,12 @@ impl VoiceMixer {
             {
                 *o += s;
             }
+            if stream.queue.is_empty() {
+                stream.idle += count;
+            }
         }
-        self.streams.retain(|_, s| !s.queue.is_empty());
+        let forget = (SAMPLE_RATE * FORGET_MS / 1000) as usize;
+        self.streams.retain(|_, s| s.idle < forget);
         for o in &mut out {
             // Limiteur doux : plusieurs voix fortes ne saturent pas.
             if o.abs() > 0.9 {
@@ -169,33 +208,80 @@ impl VoiceMixer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codec::FRAME_SAMPLES;
+    use crate::codec::VoiceEncoder;
     use crate::frame::gain_to_u8;
     use crate::synth::tone_frame;
 
-    fn down(speaker: u32, gain: f32, mode: VoiceMode) -> DownFrame {
-        DownFrame {
-            speaker,
-            seq: 0,
-            mode,
-            gain: gain_to_u8(gain),
-            audio: AdpcmCodec::encode_frame(&tone_frame(400.0, 0.5, 0)),
+    /// Un ton de `count` trames, encodé d'une traite.
+    fn talk(speaker: u32, gain: f32, mode: VoiceMode, count: u16) -> Vec<DownFrame> {
+        let mut codec = VoiceEncoder::new().unwrap();
+        (0..count)
+            .map(|seq| DownFrame {
+                speaker,
+                seq,
+                mode,
+                gain: gain_to_u8(gain),
+                audio: codec
+                    .encode(&tone_frame(400.0, 0.5, u64::from(seq)))
+                    .unwrap(),
+            })
+            .collect()
+    }
+
+    fn hear(frames: &[DownFrame]) -> Vec<f32> {
+        let mut mixer = VoiceMixer::new();
+        let mut out = Vec::new();
+        for f in frames {
+            mixer.push(f).unwrap();
+            assert_eq!(mixer.heard()[0].mode, f.mode);
+            out.extend(mixer.mix(mixer.buffered()));
         }
+        assert_eq!(mixer.buffered(), 0);
+        assert!(mixer.heard().is_empty());
+        out
     }
 
     #[test]
     fn gain_scales_the_mix() {
-        let mut loud = VoiceMixer::new();
-        loud.push(&down(1, 1.0, VoiceMode::Proximity)).unwrap();
-        let mut quiet = VoiceMixer::new();
-        quiet.push(&down(1, 0.25, VoiceMode::Proximity)).unwrap();
-        let a = rms(&loud.mix(FRAME_SAMPLES));
-        let b = rms(&quiet.mix(FRAME_SAMPLES));
+        let a = rms(&hear(&talk(1, 1.0, VoiceMode::Proximity, 10)));
+        let b = rms(&hear(&talk(1, 0.25, VoiceMode::Proximity, 10)));
         assert!((b / a - 0.25).abs() < 0.02, "{a} {b}");
-        assert_eq!(loud.buffered(), 0);
-        let mut radio = VoiceMixer::new();
-        radio.push(&down(2, 1.0, VoiceMode::Radio)).unwrap();
-        assert_eq!(radio.heard()[0].mode, VoiceMode::Radio);
-        assert!(rms(&radio.mix(FRAME_SAMPLES)) > 0.05);
+        assert!(rms(&hear(&talk(2, 1.0, VoiceMode::Radio, 10))) > 0.05);
+    }
+
+    #[test]
+    fn a_lost_frame_is_filled_and_a_late_one_ignored() {
+        let mut frames = talk(1, 1.0, VoiceMode::Proximity, 20);
+        let whole = hear(&frames);
+        let lost = frames.remove(12);
+        let patched = hear(&frames);
+        assert_eq!(patched.len(), whole.len(), "la durée est gardée");
+        let hole = rms(&patched[12 * FRAME_SAMPLES..13 * FRAME_SAMPLES]);
+        assert!(hole > 0.3 * rms(&whole), "trou comblé : {hole}");
+        frames.push(lost);
+        assert_eq!(hear_late(&frames), whole.len());
+    }
+
+    fn hear_late(frames: &[DownFrame]) -> usize {
+        let mut mixer = VoiceMixer::new();
+        frames
+            .iter()
+            .map(|f| {
+                mixer.push(f).unwrap();
+                mixer.mix(mixer.buffered()).len()
+            })
+            .sum()
+    }
+
+    #[test]
+    fn a_silent_voice_is_forgotten() {
+        let mut mixer = VoiceMixer::new();
+        mixer
+            .push(&talk(1, 1.0, VoiceMode::Proximity, 1)[0])
+            .unwrap();
+        for _ in 0..120 {
+            mixer.mix(FRAME_SAMPLES);
+        }
+        assert!(mixer.streams.is_empty());
     }
 }
