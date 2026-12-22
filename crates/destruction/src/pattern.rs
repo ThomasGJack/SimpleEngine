@@ -65,7 +65,7 @@ fn inside(solid: &Convex, p: Vec3) -> bool {
 
 /// Mesure des distances : une matière à fibres est « plus courte » le long de ses fibres, ce
 /// qui allonge ses morceaux.
-fn metric(cut: Cut, size: Vec3) -> Vec3 {
+pub(crate) fn metric(cut: Cut, size: Vec3) -> Vec3 {
     let mut m = Vec3::ONE;
     if cut == Cut::Splinters {
         let grain = if size.x >= size.y && size.x >= size.z {

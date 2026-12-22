@@ -1628,20 +1628,19 @@ fn detach(
         return Vec::new();
     };
     let pattern = live.pattern.clone();
+    // Une écharde qui passe sous la charge cède, même si son milieu est loin.
+    let cut = world.get::<Rubble>(entity).map_or(Cut::Blocks, |r| r.cut);
+    let metric = crate::pattern::metric(cut, 2.0 * half_extents(&frame.shape));
+    let away = |i: usize| ((pattern.shards[i].center - local) * metric).length_squared();
     let mut free: Vec<usize> = (0..pattern.shards.len())
-        .filter(|&i| {
-            live.held[i] && (Some(i) == struck || pattern.shards[i].center.distance(local) <= reach)
-        })
+        .filter(|&i| live.held[i] && (Some(i) == struck || away(i) <= reach * reach))
         .collect();
     if free.is_empty() {
         // Le morceau le plus proche du choc cède toujours.
         free.extend(
             (0..pattern.shards.len())
                 .filter(|&i| live.held[i])
-                .min_by(|&a, &b| {
-                    let d = |i: usize| pattern.shards[i].center.distance_squared(local);
-                    d(a).total_cmp(&d(b))
-                }),
+                .min_by(|&a, &b| away(a).total_cmp(&away(b))),
         );
     }
     // Les morceaux d'un élément porteur tiennent par ses joints : la structure en décide.
