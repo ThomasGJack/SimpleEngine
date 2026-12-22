@@ -24,3 +24,6 @@ __pycache__/
 
 # Modèles du kit de ville, générés par le client au besoin
 /assets/models/kit/
+
+# Journaux d'outils
+*.log
