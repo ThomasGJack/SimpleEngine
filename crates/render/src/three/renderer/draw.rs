@@ -227,9 +227,21 @@ impl Renderer3d {
                 PbrVariant {
                     samples: msaa,
                     layers_and_style: true,
+                    detail: false,
                 },
             );
+            if self.detail_used {
+                self.ensure_pbr(
+                    &gpu.device,
+                    PbrVariant {
+                        samples: msaa,
+                        layers_and_style: true,
+                        detail: true,
+                    },
+                );
+            }
         }
+        self.ensure_detail(&gpu.device, msaa);
         // Phase 93 : en pause, l'occlusion reste active pour les captures isolées.
         if frame.continuous {
             self.occlusion_pause = self.occlusion_pause.saturating_sub(1);
@@ -515,7 +527,7 @@ impl Renderer3d {
                 1.0 / self.sun_shadows.size as f32,
                 frame.sky.map_or(0.0, |s| s.snow_cover),
                 frame.time,
-                0.0,
+                self.sun_cascades.saturating_sub(1) as f32,
             ],
         };
         let capture_view = |view_proj: Mat4, position: Vec3| SceneUniform {
@@ -689,7 +701,7 @@ impl Renderer3d {
             foliage,
             frame.continuous,
         );
-        let has_glass = culled.main.iter().any(|g| g.transparent);
+        let has_glass = culled.main.iter().any(|g| self.shows_through(g));
         let has_liquid = !frame.water.is_empty() || !frame.tanks.is_empty();
         if has_liquid {
             if frame.sky.is_none() {

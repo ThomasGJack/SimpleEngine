@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "components": {
+        "Name": "camera",
+        "Transform": { "translation": [0, 0] },
+        "Camera2d": { "height": 10 }
+      }
+    }
+  ]
+}

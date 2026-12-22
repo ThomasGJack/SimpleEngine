@@ -111,6 +111,8 @@ Les outils `whitelist_add` et `whitelist_remove` gèrent une liste d'invités, e
 
 Le moteur fournit une discussion écrite et une voix de proximité, plus faible quand on s'éloigne. `set_voice_range` et `set_chat_filter` les règlent.
 
+Pour parler, le joueur tient **T** : ceux qui sont autour l'entendent, ou son correspondant pendant un appel. **B** parle à la radio et à son canal (`/radio 101.5`, `/vc nom`). À la manette, c'est le stick gauche enfoncé. Le micro reste fermé le reste du temps. L'écran « Audio » fourni propose aussi l'activation vocale, ou de tout couper. Parler ne marche pas encore sur téléphone, ni dans un navigateur.
+
 ## Combien de joueurs ?
 
 L'objectif est de **1000 joueurs par serveur**. Il a été mesuré avec des **bots**, des joueurs simulés par le serveur, et pas encore avec 1000 vraies personnes. Le serveur dispose de 50 ms pour calculer un tick.

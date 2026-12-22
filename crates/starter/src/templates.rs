@@ -102,6 +102,21 @@ const PLATEFORME_2D: Template = Template {
     generate: None,
 };
 
+const VIDE: Template = Template {
+    id: "vide",
+    title: "Projet vide",
+    summary: "Une caméra et les touches habituelles, rien d'autre : pour partir de sa propre idée.",
+    start_scene: "scenes/jeu.sescene",
+    filter: "nearest",
+    extra: "",
+    preview: include_bytes!("../templates/vide/apercu.png"),
+    files: &[
+        own!("vide", "assets/input.toml"),
+        own!("vide", "assets/scenes/jeu.sescene"),
+    ],
+    generate: None,
+};
+
 const COLLECTE_3D: Template = Template {
     id: "collecte-3d",
     title: "Aventure 3D",
@@ -177,16 +192,17 @@ const JEU_DE_VOITURE: Template = Template {
     }),
 };
 
-/// Tous les modèles, du plus simple au plus avancé.
+/// Tous les modèles : les jeux, du plus simple au plus avancé, puis le projet vide.
 #[cfg(not(feature = "course"))]
-pub const TEMPLATES: [Template; 3] = [PLATEFORME_2D, COLLECTE_3D, ARENE_MULTIJOUEUR];
-/// Tous les modèles, du plus simple au plus avancé.
+pub const TEMPLATES: [Template; 4] = [PLATEFORME_2D, COLLECTE_3D, ARENE_MULTIJOUEUR, VIDE];
+/// Tous les modèles : les jeux, du plus simple au plus avancé, puis le projet vide.
 #[cfg(feature = "course")]
-pub const TEMPLATES: [Template; 4] = [
+pub const TEMPLATES: [Template; 5] = [
     PLATEFORME_2D,
     COLLECTE_3D,
     JEU_DE_VOITURE,
     ARENE_MULTIJOUEUR,
+    VIDE,
 ];
 
 /// Modèle d'identifiant `id`.

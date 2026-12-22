@@ -5,15 +5,6 @@
 local TURN_SPEED: number = 4 -- vitesse de rotation
 local REACH: number = 0.8 -- distance de ramassage, en mètres
 
-local function find(name: string): number?
-    for _, id in world.query("Name") do
-        if entity.get(id, "Name") == name then
-            return id
-        end
-    end
-    return nil
-end
-
 function on_tick(self: number, dt: number)
     local data = entity.get(self, "Data")
     if data.taken then
@@ -26,7 +17,7 @@ function on_tick(self: number, dt: number)
     transform.scale = { math.max(0.15, math.abs(math.cos(time * TURN_SPEED))), 1 }
     entity.set(self, "Transform", transform)
 
-    local hero = find("heros")
+    local hero = world.find("heros")
     if hero == nil then
         return
     end

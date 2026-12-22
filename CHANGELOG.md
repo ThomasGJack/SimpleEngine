@@ -7,6 +7,12 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Les modèles Blender gardent toutes leurs textures.** Relief, rugosité, métal, occlusion, émission, couleurs de sommets, vernis, verre et découpe d'un `.glb` s'affichent, sur les objets, les véhicules et les personnages animés, dans l'éditeur, le jeu et les reflets. Avant, seule l'image de couleur était lue. Rien à régler : réexporter le modèle suffit. Les textures JPEG sont acceptées.
+- **Savoir ce qu'un modèle perd.** Ce que le moteur n'affiche pas (velouté, irisation…) est dit une fois dans la console, et `inspect_model` liste les cartes de chaque matière avec ses avertissements.
+- **Toutes les textures d'un modèle sont compressées à l'export** (relief en BC5, ASTC ou EAC), au lieu de la seule couleur.
+- **Projet vide.** Un modèle de plus, pour partir de sa propre idée : une caméra 2D et les touches habituelles.
+- **Choisir ce qui passe devant en 2D.** `Sprite.layer` : le plus grand nombre est devant, 0 par défaut. Le même ordre vaut dans l'éditeur, le jeu, le navigateur et les captures.
+- **Trouver un objet par son nom en Luau.** `world.find("heros")` et `world.find_all("piece")` (« piece », « piece 2 »…) remplacent la boucle que chaque script recopiait ; les modèles et les exemples s'en servent.
 - **Vent sur les remorques et les trains.** Le vent de travers fait pencher une remorque haute et vide, la met de biais, puis la couche ; il freine ou pousse un train, et peut coucher un wagon vide, plus tôt encore dans une courbe. L'outil `vehicle_trailers` annonce la vitesse du vent qui les couche.
 - **Pelleteuses : vérins alimentés par le moteur.** Tous les vérins se partagent la puissance du moteur : chargés ou menés ensemble, ils ralentissent, comme sur une vraie pelle. L'état du véhicule par MCP donne la pression de chaque vérin (`pressure_bar`).
 - **Feuille de route : phases 173 à 177.** Lumière partagée entre pixels, nouveau solveur physique, réglage automatique du rendu par la mesure, sable, neige et boue en volume, créatures qui apprennent à marcher. Rien n'est encore codé.
@@ -121,6 +127,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Phase 135 — événements et minuteries des scripts.** Un script réagit au lieu de tout surveiller à chaque tick : `on_enter` / `on_exit` (nouveau composant `Zone`), `on_contact` / `on_contact_end` (2D et 3D), `on_click`, `on_player_join` / `on_player_leave`, et `on_start(self)` pour les scripts d'entité. Attente avec `timer.after` et `timer.every`, messages entre scripts avec `message.on`, `send` et `broadcast`, `entity.patch` pour ne changer que quelques champs. Abonnements et minuteries sont dans l'ECS (composant `ScriptState`) : ils continuent après un rechargement et se sauvegardent avec la scène. Une porte automatique tient en 9 lignes (`assets/scripts/porte_auto.luau`). Outils MCP `script_events` (qui attend quoi) et `send_script_event` (provoquer un événement pour essayer).
 
 ### Modifié
+- Un personnage animé vu à moins de 20 m se dessine avec toutes les images de son modèle, en pleine taille. Avant, même au premier plan, il gardait des textures de foule réduites à 256 pixels. Réglages `full_distance` et `full_budget` de `crowd.toml` (`crowd_settings_set`).
+- Un `.glb` qui avait déjà des cartes de relief, de rugosité ou d'émission change d'aspect : elles étaient ignorées. Dans les reflets, un objet texturé prend la couleur moyenne de son image, et plus seulement celle de sa matière.
 - **README et wiki refaits.** Le README est plus court et montre le moteur en images. Le wiki est rangé par besoin (débuter, créer, travailler avec une IA, coder, mettre en ligne) et gagne une vingtaine de pages : lumière, monde, physique, personnages, PNJ, son, interface, plateformes, performances, liste des outils MCP… Les chiffres indiquent leur machine et leur test.
 - **Incendie entre de grands murs :** la chaleur reçue par chaque face se calcule sur tous les cœurs, avec le même résultat (environ 20 % de temps en moins sur 4 cœurs).
 
@@ -162,6 +170,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Caisses empilées.** Une caisse en bois pesait autant qu'un bloc plein (200 kg) et se brisait sous deux autres : elle pèse maintenant une trentaine de kilos. Pour une caisse déjà posée dans une scène, rappeler `destruction_object` avec son `id` et `shell`.
 - **Vingt murs qui explosent ensemble.** Ce choc bloquait le serveur une demi-seconde : il coûte six fois moins, avec des morceaux plus gros quand beaucoup d'objets cassent d'un coup.
 - **`on_break` reçu une seule fois par objet**, même quand la brèche s'agrandit. Un objet réparé peut casser de nouveau.
+- **Le micro marche en ligne.** Le chat vocal était prêt au serveur, mais le jeu ne lisait jamais le micro : aucun joueur ne pouvait parler. On tient T pour parler autour de soi ou au téléphone (stick gauche enfoncé à la manette), B pour la radio et son canal. Le micro reste fermé sinon ; l'écran dit quand la voix part, ou pourquoi elle ne part pas. Le réglage « Chat vocal » des options audio (touche, activation vocale, désactivé) est maintenant suivi.
+- **Éteindre une source de chaleur déjà éteinte n'arrête plus le script.** `heat.object{ id = …, stop = true }` et `heat_object` ne signalent plus d'erreur : l'objet est déjà dans l'état demandé.
+- **`check_script` dit quels scripts existent** quand le chemin est faux, et sa description annonce les scripts des ressources.
 - **Constructions visibles partout.** Dans une scène modifiée à plusieurs, une pièce, une plante ou une parcelle posée par l'un restait invisible chez l'autre. Dans un projet neuf, leur modèle manquait : il arrive maintenant avec la première construction.
 - **Les orages arrivent dans le navigateur.** Un joueur sur une page web voyait un ciel dégagé sous un orage local : il a maintenant les mêmes nuages, la même averse et le même vent que les joueurs sur PC. Chrome refusait aussi le programme qui dessine les nuages, et la page restait bloquée sur « connexion » : corrigé, et un essai relit désormais tous les programmes de dessin.
 - **Grands arbres dans le vent.** Un pin de 20 m se couchait à 40° par bonne brise ; sa cime s'écarte maintenant de quelques décimètres, comme en vrai. Herbes et buissons plient comme avant.
@@ -256,6 +267,11 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Mini IA par imitation.** Des démonstrations aux valeurs démesurées sont refusées avec un message au lieu de remplacer le cerveau par un cerveau vide de sens. Un nombre entier (`2` pour `2.0`) compte comme une valeur.
 - **Règles d'un jeu en ligne.** L'IA de l'éditeur peut enfin les lire et les changer : `read_script` donne le texte de n'importe quel script du projet, `write_script` écrit aussi dans les ressources du serveur, et la partie en cours les recharge aussitôt. La console de l'éditeur n'est plus remplie par les mesures du serveur pendant **Jouer à plusieurs**.
 - **Jeu 2D sans caméra.** Le jeu exporté faisait un gros plan du seul héros et tout se passait hors champ. Il montre maintenant 10 m de haut autour du centre, ou tout le décor de départ ; l'éditeur et la capture de l'IA montrent la même vue, et la capture signale la caméra absente.
+- **`Camera2d` mal décrite.** `describe_component` annonçait un champ `view_height` qui s'appelle `height` ; les deux sont acceptés.
+- **Outils MCP.** `press_action` et les autres outils qui attendent une liste (`actions`) acceptent une seule valeur (`action`).
+- **Composant inconnu.** L'erreur donne les noms proches, ou ce qui remplace un mot venu d'un autre moteur (`Tags`, `Velocity`, `Mesh`…), au lieu d'une liste de 150 noms.
+- **Installeur.** Avec un quatrième modèle, le bouton « Créer et ouvrir » serait sorti de la fenêtre : la liste est plus serrée.
+- `world.query` ne convertit plus chaque composant en texte pour savoir s'il est là.
 - **Essai à plusieurs.** Le jeton de session d'un joueur ne s'affiche plus dans la console, et les mesures d'images par seconde des fenêtres de jeu n'y cachent plus les messages. Annuler un changement du projet remet aussi ses réglages dans l'éditeur.
 - **Outil MCP mal nommé.** `open_scene` propose d'abord `load_scene`, `add_entity` propose `create_entity`.
 - **Scripts Luau.** `print` n'écrivait nulle part de visible et `warn` n'existait pas : les deux s'affichent dans la console. Une fonction inventée ou venue d'un autre moteur (`wait`, `script.Parent`, `Vector3`…) est signalée dès l'écriture du script par `write_script` et `check_script`, avec ce qu'il faut écrire à la place, et l'erreur en jeu la nomme.

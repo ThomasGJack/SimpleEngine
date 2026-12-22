@@ -59,11 +59,18 @@ impl LodMesh {
         for mesh in &model.meshes {
             let base = out.vertices.len() as u32;
             let color = colors.get(mesh.material).copied().unwrap_or([200; 4]);
-            out.vertices.extend(mesh.vertices.iter().map(|v| LodVertex {
-                position: v.position,
-                normal: v.normal,
-                color,
-            }));
+            out.vertices
+                .extend(mesh.vertices.iter().enumerate().map(|(i, v)| LodVertex {
+                    position: v.position,
+                    normal: v.normal,
+                    color: mesh.detail.get(i).map_or(color, |d| {
+                        let own = d.color();
+                        std::array::from_fn(|k| match k {
+                            3 => color[3],
+                            _ => (f32::from(color[k]) * own[k]).round() as u8,
+                        })
+                    }),
+                }));
             out.indices.extend(mesh.indices.iter().map(|i| base + i));
         }
         out

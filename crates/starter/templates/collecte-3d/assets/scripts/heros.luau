@@ -12,15 +12,6 @@
 local HALF_HEIGHT: number = 0.9 -- du centre de la capsule aux pieds
 local CAMERA_OFFSET: { number } = { 0, 6, 10 } -- place de la caméra par rapport au héros
 
-local function find(name: string): number?
-    for _, id in world.query("Name") do
-        if entity.get(id, "Name") == name then
-            return id
-        end
-    end
-    return nil
-end
-
 local function create_body(position: { number }): number
     return entity.create({
         Name = "corps du heros",
@@ -57,7 +48,7 @@ end
 function on_tick(self: number, dt: number)
     local settings = entity.get(self, "Data")
     local transform = entity.get(self, "Transform3d")
-    local body = find("corps du heros")
+    local body = world.find("corps du heros")
     if body == nil then
         create_body(transform.translation)
         return
@@ -114,7 +105,7 @@ function on_tick(self: number, dt: number)
     end
 
     -- La caméra reste derrière le héros et le regarde.
-    local camera = find("camera")
+    local camera = world.find("camera")
     if camera ~= nil then
         local view = entity.get(camera, "Transform3d")
         view.translation = {
