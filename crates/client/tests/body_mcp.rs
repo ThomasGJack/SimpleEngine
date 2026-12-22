@@ -472,6 +472,6 @@ fn a_guard_opens_a_door_falls_downstairs_and_gets_up() {
     let e = s
         .call("ragdoll_settings", json!({"id": guard, "mass": 0}))
         .unwrap_err();
-    assert!(e.contains("entre 5 et 500"), "{e}");
+    assert!(e.contains("5 à 500"), "{e}");
     let _ = std::fs::remove_dir_all(&s.assets);
 }
