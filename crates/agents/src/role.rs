@@ -136,6 +136,7 @@ impl AgentRole {
             ],
             Self::Qa => &[
                 "system_list",
+                "tick_threads",
                 "session_record",
                 "session_stop",
                 "session_replay",

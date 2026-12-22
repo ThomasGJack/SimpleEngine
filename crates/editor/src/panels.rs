@@ -23,15 +23,18 @@ mod cine;
 mod code;
 mod collab;
 mod deploy;
+mod destruction;
 mod layers;
 mod liquid;
 mod lives;
 mod matter;
 mod particles;
 mod pixel;
+mod players;
 mod profiler;
 mod smoke_fire;
 mod talk;
+mod wind;
 pub use brain::BrainPanel;
 pub use cine::CinePanel;
 pub use collab::CollabWindow;
@@ -43,6 +46,7 @@ pub use talk::TalkPanel;
 mod reflection;
 pub use code::{CodePanel, GitPanel, highlight};
 pub use pixel::PixelPanel;
+pub use players::PlayersWindow;
 pub use reflection::{ReflectionPanel, load_flow};
 mod ui_editor;
 pub use ui_editor::UiEditorPanel;
@@ -309,6 +313,8 @@ pub struct EditorUi {
     pub pixel: PixelPanel,
     /// Fenêtre Déploiement (phase 40).
     pub deploy: DeployWindow,
+    /// Fenêtre « Joueurs et plantages » (phase 164).
+    pub players: PlayersWindow,
     /// Panneau cinématique.
     pub cine: CinePanel,
     /// Panneau « Réflexion IA » (phase 44).
@@ -437,6 +443,7 @@ impl Default for EditorUi {
             welcome: WelcomePage::default(),
             pixel: PixelPanel::default(),
             deploy: DeployWindow::default(),
+            players: PlayersWindow::default(),
             cine: CinePanel::default(),
             reflection: ReflectionPanel::default(),
             particles: ParticlesPanel::default(),
@@ -476,7 +483,7 @@ fn entity_name(state: &mut EditorState, id: EntityId) -> String {
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-const ENGINE_COMPONENTS: [&str; 22] = [
+const ENGINE_COMPONENTS: [&str; 25] = [
     "CameraFollow",
     "Combatant",
     "Crafting",
@@ -495,8 +502,11 @@ const ENGINE_COMPONENTS: [&str; 22] = [
     "NavTrip",
     "Parent",
     "Party",
+    "Rubble",
+    "RubbleShards",
     "Seated",
     "Seats",
+    "SoftShape",
     "Terrain",
     "WetFilm",
 ];
@@ -542,6 +552,9 @@ fn default_component(name: &str) -> Value {
         "ScatterField" => json!({"model": "@cube", "count": 50, "area": [20, 20]}),
         "Script" => json!({"path": "nouveau.luau"}),
         "Shop" => json!({"entries": []}),
+        "SoftBody" => {
+            json!({"shape": {"box": {"half_extents": [0.4, 0.4, 0.4]}}, "young": 0.05, "density": 200})
+        }
         "Sprite" => json!({"image": client::view::BUILTIN_WHITE}),
         "SpriteAnimation" => json!({"anim": "images/animation.seanim"}),
         "Stroll" => json!({"center": [0, 0], "radius": [5, 5], "speed": 1.4}),
@@ -635,6 +648,7 @@ impl EditorUi {
             self.settings_window(ui.ctx(), state);
         }
         self.deploy.show(ui.ctx(), state);
+        self.players.show(ui.ctx(), state);
         self.collab.show(ui.ctx(), state);
         if self.show_shortcuts {
             self.shortcuts_window(ui.ctx());
@@ -1119,6 +1133,16 @@ impl EditorUi {
                     state.open_built_folder();
                     ui.close();
                 }
+                if ui
+                    .button("Joueurs et plantages…")
+                    .on_hover_text(
+                        "Joueurs, niveau où ils abandonnent, images par seconde, plantages réunis",
+                    )
+                    .clicked()
+                {
+                    self.players.open(state);
+                    ui.close();
+                }
                 if ui.button("Collaboration…").clicked() {
                     self.collab.open = true;
                     ui.close();
@@ -1349,6 +1373,17 @@ impl EditorUi {
                 .clicked()
             {
                 state.build_web();
+            }
+            if ui
+                .add_enabled(!building, egui::Button::new("Build Android"))
+                .on_hover_text(
+                    "Application pour téléphone et tablette : un fichier .apk signé dans \
+                     dist/android, à ouvrir sur le téléphone pour l'installer. Commandes \
+                     tactiles : assets/touch.toml, sinon les boutons de manette du jeu",
+                )
+                .clicked()
+            {
+                state.build_android();
             }
             let deploying = state
                 .deploy_status()
@@ -1852,7 +1887,9 @@ impl Viewer<'_> {
                     create = Some(ObjectKind::Light);
                 }
                 let liquid = (empty || is_3d) && self.liquid_create_ui(ui);
-                if liquid || create.is_some() {
+                let broken = (empty || is_3d) && self.destruction_create_ui(ui);
+                let wind = (empty || is_3d) && self.wind_create_ui(ui);
+                if liquid || broken || wind || create.is_some() {
                     ui.close();
                 }
             });
@@ -2110,6 +2147,8 @@ impl Viewer<'_> {
         ui.add_space(6.0);
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);
+        self.destruction_ui(ui, id, entity);
+        self.wind_ui(ui, id, entity);
 
         let mut remove = None;
         for (name, value) in inspector_order(&components) {

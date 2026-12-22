@@ -7,6 +7,7 @@ temperature = 293.15
 id = "brick"
 name_fr = "Brique de terre cuite"
 name_en = "Fired clay brick"
+aliases = ["brique", "briques"]
 tags = ["brick", "mineral"]
 finish = "raw"
 color = { value = [0.262, 0.095, 0.061], unit = "sRGB linear", source = "physicallybased" }

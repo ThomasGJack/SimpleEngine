@@ -30,10 +30,12 @@ mod cine;
 mod code;
 mod community;
 mod config;
+mod creator;
 mod crowd;
 mod debug;
 mod debugger;
 mod deploy;
+mod destruction;
 mod dispatch;
 mod editing;
 mod environment;
@@ -55,6 +57,7 @@ mod matter;
 mod mechanisms;
 mod mirror;
 mod mixer;
+mod mobile;
 mod mod_tools;
 mod model_info;
 mod mods;
@@ -83,6 +86,7 @@ mod twod;
 mod ui;
 mod upgrade;
 mod vehicle;
+mod wind;
 mod world;
 
 pub use asset_links::plan_command;
@@ -90,13 +94,14 @@ pub use assetpipe::prefab_commands;
 pub use bounds::check_bounds;
 pub use bridge::{McpRequest, ToolContent, ToolReply};
 pub use build::{
-    BuildJobs, BuildRuntime, BuiltGame, build_running, last_build, last_build_output, start_build,
-    start_web_build,
+    BuildJobs, BuildRuntime, BuiltGame, build_running, last_build, last_build_output,
+    start_android_build, start_build, start_web_build,
 };
 pub use catalog::{AppTools, DOMAINS, Domain, all_tools, domain_coverage, tool_group};
 pub use config::{
     ClientEntry, DEFAULT_PORT, McpConfig, McpConfigError, Permission, generate_token,
 };
+pub use creator::{CreatorStudio, creator_api, creator_local, prepare_saves};
 pub use deploy::{DEFAULT_SAVE_DIR, DeployJobs, deploy_status, start_deploy};
 pub use dispatch::{RunState, ScreenshotFn, ScreenshotRequest, ToolContext, handle_request};
 pub use journal::{McpLog, McpLogEntry};

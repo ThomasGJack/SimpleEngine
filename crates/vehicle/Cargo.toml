@@ -14,6 +14,7 @@ se_ecs.workspace = true
 se_command.workspace = true
 se_net.workspace = true
 se_physics.workspace = true
+se_wind.workspace = true
 bevy_ecs.workspace = true
 glam.workspace = true
 serde.workspace = true

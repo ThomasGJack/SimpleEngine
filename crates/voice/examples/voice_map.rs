@@ -13,26 +13,33 @@ use std::path::PathBuf;
 
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont, point};
 use anyhow::{Context, Result};
+use std::cell::RefCell;
+
 use glam::Vec2;
 use image::{Rgb, RgbImage};
-use se_voice::{
-    AdpcmCodec, UpFrame, VoiceConfig, VoiceMixer, VoiceRouter, bot_pitch, rms, tone_frame,
-};
+use se_voice::{BotVoices, UpFrame, VoiceConfig, VoiceMixer, VoiceRouter, rms};
 
 const W: u32 = 1400;
 const H: u32 = 720;
 const TICKS: u64 = 12;
 
+thread_local! {
+    static BOTS: RefCell<BotVoices> = RefCell::default();
+}
+
 fn frames_for(tick: u64, speakers: &[u32]) -> Vec<(u32, UpFrame)> {
     let mut out = Vec::new();
     for seq in tick * 5 / 2..(tick + 1) * 5 / 2 {
         for id in speakers {
+            let Ok(audio) = BOTS.with_borrow_mut(|b| b.frame(*id, seq)) else {
+                continue;
+            };
             out.push((
                 *id,
                 UpFrame {
                     seq: seq as u16,
                     flags: 0,
-                    audio: AdpcmCodec::encode_frame(&tone_frame(bot_pitch(*id), 0.3, seq)),
+                    audio,
                 },
             ));
         }

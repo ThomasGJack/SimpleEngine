@@ -27,4 +27,4 @@ pub use error::ClothError;
 pub use gpu::GpuCloth;
 pub use mesh::{ClothModel, Csr};
 pub use nedo::{NedoHistory, NedoOutput, NedoWeights, forward_cpu};
-pub use params::{ClothParams, SolverKind};
+pub use params::{ClothAir, ClothParams, SolverKind};

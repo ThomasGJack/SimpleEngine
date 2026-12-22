@@ -117,13 +117,14 @@ fn plus_one() -> f32 {
 #[derive(Resource, Default, Debug)]
 pub struct GaitSpeeds(HashMap<(String, String), Option<f32>>);
 
-/// Vitesse naturelle d'un clip en place (m/s) : vitesse moyenne, vers l'arrière, du pied le
-/// plus bas (le pied d'appui glisse sous le corps à la vitesse du sol). Sans os de pied (LOD
-/// simplifiés), la cheville est estimée sous le genou. `None` sans jambes.
+/// Vitesse naturelle d'un clip en place (m/s) : vitesse moyenne, vers l'arrière, du bout de
+/// semelle le plus bas (talon ou pointe : le pied d'appui roule sous le corps à la vitesse du
+/// sol). Sans os de pied (LOD simplifiés), la cheville est estimée sous le genou. `None` sans
+/// jambes.
 #[must_use]
 pub fn natural_speed(skeleton: &Skeleton, clip: &AnimationClip) -> Option<f32> {
-    // Pied (ou, sans pied, cheville estimée sous le genou au repos) de chaque jambe :
-    // (nœud, point dans le repère local de ce nœud).
+    // Semelle (ou, sans pied, cheville estimée sous le genou au repos) de chaque jambe :
+    // (nœud, talon et pointe dans le repère local de ce nœud).
     let find = |name: &str| {
         skeleton
             .nodes
@@ -131,14 +132,20 @@ pub fn natural_speed(skeleton: &Skeleton, clip: &AnimationClip) -> Option<f32> {
             .position(|n| n.name == name || standard_name(&n.name) == Some(name))
     };
     let rest = LocalPose::rest(skeleton).globals(skeleton, Mat4::IDENTITY);
-    let contact = |foot: &str, shin: &str| -> Option<(usize, Vec3)> {
+    let contact = |foot: &str, shin: &str| -> Option<(usize, [Vec3; 2])> {
         if let Some(i) = find(foot) {
-            return Some((i, Vec3::ZERO));
+            let m = rest.get(i)?;
+            // Avant = −Z.
+            let sole = [0.07, -0.17].map(|z| {
+                let under = Vec3::new(m.w_axis.x, 0.0, m.w_axis.z + z);
+                m.inverse().transform_point3(under)
+            });
+            return Some((i, sole));
         }
         let i = find(shin)?;
         let knee = rest.get(i)?.w_axis.truncate();
         let ankle = Vec3::new(knee.x, (knee.y * 0.1).min(0.08), knee.z);
-        Some((i, rest.get(i)?.inverse().transform_point3(ankle)))
+        Some((i, [rest.get(i)?.inverse().transform_point3(ankle); 2]))
     };
     let (left, right) = (contact("pied.G", "tibia.G")?, contact("pied.D", "tibia.D")?);
     if clip.duration <= 0.0 {
@@ -149,24 +156,33 @@ pub fn natural_speed(skeleton: &Skeleton, clip: &AnimationClip) -> Option<f32> {
     let at = |t: f32| {
         let pose = LocalPose::sample(skeleton, clip, t, true);
         let g = pose.globals(skeleton, Mat4::IDENTITY);
-        let p =
-            |(i, local): (usize, Vec3)| g.get(i).map_or(Vec3::ZERO, |m| m.transform_point3(local));
-        (p(left), p(right))
+        let p = |i: usize, local: Vec3| g.get(i).map_or(Vec3::ZERO, |m| m.transform_point3(local));
+        [
+            p(left.0, left.1[0]),
+            p(left.0, left.1[1]),
+            p(right.0, right.1[0]),
+            p(right.0, right.1[1]),
+        ]
     };
-    let mut total = 0.0;
+    // (distance, durée) semelle au sol, puis sur tout le cycle (clip qui ne touche pas le sol).
+    let (mut grounded, mut whole) = ((0.0, 0.0), (0.0, 0.0));
     let mut prev = at(0.0);
     for s in 1..=samples {
         let now = at(dt * s as f32);
-        let (before, after) = if prev.0.y <= prev.1.y {
-            (prev.0, now.0)
-        } else {
-            (prev.1, now.1)
-        };
-        let d = after - before;
-        total += Vec3::new(d.x, 0.0, d.z).length();
+        let lowest = (0..prev.len())
+            .min_by(|&a, &b| prev[a].y.total_cmp(&prev[b].y))
+            .unwrap_or(0);
+        let d = now[lowest] - prev[lowest];
+        let far = Vec3::new(d.x, 0.0, d.z).length();
+        whole = (whole.0 + far, whole.1 + dt);
+        // Entre deux foulées d'une course, aucun pied ne donne la vitesse du sol.
+        if prev[lowest].y.max(now[lowest].y) < 0.003 {
+            grounded = (grounded.0 + far, grounded.1 + dt);
+        }
         prev = now;
     }
-    Some(total / clip.duration)
+    let (far, time) = if grounded.1 > 0.0 { grounded } else { whole };
+    Some(far / time)
 }
 
 impl GaitSpeeds {
