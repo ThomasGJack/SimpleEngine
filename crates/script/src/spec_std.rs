@@ -32,6 +32,14 @@ pub const STD_API: &[ApiSpec] = &[
     ),
     api(
         "",
+        "warn",
+        &[("...", "any")],
+        "",
+        "Avertissement dans la console, comme log.warn.",
+        "warn(\"presque plus de munitions\")",
+    ),
+    api(
+        "",
         "type",
         &[("value", "any")],
         "string",

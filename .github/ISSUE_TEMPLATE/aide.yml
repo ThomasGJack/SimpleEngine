@@ -1,0 +1,24 @@
+name: Demander de l'aide
+description: Une question, un blocage, quelque chose que tu n'arrives pas à faire.
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: La page [Ça ne marche pas](https://github.com/ThomasGJack/SimpleEngine/wiki/Ca-ne-marche-pas) répond aux problèmes les plus courants.
+  - type: textarea
+    id: goal
+    attributes:
+      label: Ce que tu veux faire
+      description: Explique avec tes mots. Pas besoin de vocabulaire technique.
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: Ce que tu as essayé et ce qui s'est passé
+      description: Le message exact ou une capture d'écran aide beaucoup. Ne publie jamais le fichier mcp.toml, il contient un jeton secret.
+  - type: input
+    id: context
+    attributes:
+      label: Version de SimpleEngine et système
+      placeholder: "ex. v0.1.0, Windows 11"
