@@ -157,6 +157,8 @@ struct Options {
     no_mods: bool,
     /// Phase 147 : dit si le système a détruit l'application en arrière-plan.
     closed: Option<Box<dyn Fn() -> bool>>,
+    /// Phase 132 : gyroscope du téléphone.
+    motion: Option<crate::game_io::MotionSource>,
     /// Phase 89 : profil de mods, dépôt, modpack (code court) et mise à jour.
     profile: Option<String>,
     depot: Option<PathBuf>,
@@ -219,6 +221,7 @@ impl Default for Options {
             mods: None,
             no_mods: false,
             closed: None,
+            motion: None,
             profile: None,
             depot: None,
             modpack: None,
@@ -1125,6 +1128,7 @@ struct App {
     game_io: crate::game_io::GameIo,
     /// UI en jeu (écrans `.seui`, phase 56).
     game_ui: Option<crate::game_ui::GameUi>,
+    ime: crate::text_entry::ImeWindow,
     /// Greffe : navigateur de mods en jeu (ouvert par l'action « mods »).
     mod_browser: Option<crate::mod_browser::ModBrowser>,
     /// Phase 131 : souris cachée et gardée dans la fenêtre.
@@ -1179,7 +1183,7 @@ type View2d = (crate::split_view::ActiveView, Camera2d);
 
 impl App {
     fn new(
-        options: Options,
+        mut options: Options,
         mut engine: Engine,
         mcp: Option<McpRuntime>,
         streamer: Option<(AssetStreamer, SyncReport)>,
@@ -1192,6 +1196,7 @@ impl App {
             .unwrap_or_else(|| find_asset_root(&options.scene));
         let now = Instant::now();
         let mut game_io = crate::game_io::GameIo::load(&mut engine.world, &asset_root);
+        game_io.motion = options.motion.take();
         if let Some(game) = &options.game {
             let dir = se_platform::paths::user_data_dir(&game.project.executable_name());
             game_io.messages.clear();
@@ -1234,6 +1239,7 @@ impl App {
             game_io,
             game_ui,
             player,
+            ime: crate::text_entry::ImeWindow::default(),
             mouse_captured: false,
             background: false,
             mouse_freed: false,
@@ -1582,12 +1588,14 @@ impl App {
         };
         let size = renderer.size();
         let labels = crate::hud::visible_labels(&mut self.engine);
+        self.hud.sync(&self.engine.world);
         let mut sprites = self.hud.sprites(&labels, renderer, camera, size)?;
         if let Some(ui) = &mut self.game_ui {
             sprites.extend(ui.sprites(&self.engine.world, renderer, camera, size)?);
         }
-        if !crate::game_ui::GameUi::is_open(&self.engine.world) {
-            let shapes = self.game_io.touch.shapes(size);
+        if !crate::game_ui::GameUi::is_open(&self.engine.world) || self.game_io.touch.is_editing() {
+            let touch = &self.game_io.touch;
+            let shapes = (touch.shapes(size), touch.opacity());
             sprites.extend(self.touch_overlay.sprites(shapes, renderer, camera, size)?);
         }
         Ok(sprites)
@@ -1612,6 +1620,8 @@ impl App {
             self.last_reload_check = now;
             scene.reload_changed(r2d, renderer.gpu());
         }
+        r2d.color_matrix = crate::accessibility::color_matrix(&self.engine.world);
+        renderer.sprites_mut().color_matrix = r2d.color_matrix;
         let time = crate::view2d::scene_time(&self.engine);
         let script_view = se_script_api::camera::view_2d(&mut self.engine.world, alpha);
         let content = scene.collect(
@@ -1703,8 +1713,9 @@ impl App {
         let mut sprites =
             collect_sprites(&mut self.engine.world, alpha, &mut self.textures, &mut load)?;
         self.sprite_count = sprites.len();
-        // Phase 64 : filtre daltonisme du projet (assets/accessibility.toml, relu à chaud).
-        renderer.sprites_mut().color_matrix = self.game_io.accessibility.color_matrix();
+        // Phase 64 : filtre daltonisme du joueur ou du projet.
+        renderer.sprites_mut().color_matrix =
+            crate::accessibility::color_matrix(&self.engine.world);
         if !views.is_empty() {
             // Phase 131 : une vue par joueur.
             let rects: Vec<_> = views.iter().map(|(v, _)| v.rect).collect();
@@ -2311,6 +2322,11 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if self.game_ui.is_some()
+            && crate::game_ui::GameUi::handle_text_event(&mut self.engine.world, &event)
+        {
+            return;
+        }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
@@ -2412,6 +2428,8 @@ impl ApplicationHandler for App {
             ControlFlow::Poll
         });
         if let Some(window) = self.window.as_ref().filter(|_| !self.background) {
+            let caret = crate::game_ui::GameUi::caret(&self.engine.world);
+            self.ime.update(window, caret);
             window.request_redraw();
         }
     }
@@ -2553,6 +2571,7 @@ fn run_local() -> Result<()> {
 #[cfg(target_os = "android")]
 pub fn run_android(
     android: winit::platform::android::activity::AndroidApp,
+    motion: crate::game_io::MotionSource,
     closed: impl Fn() -> bool + 'static,
 ) -> Result<()> {
     use std::io::Read;
@@ -2591,6 +2610,7 @@ pub fn run_android(
     let mut options = Options {
         no_mods: true,
         closed: Some(Box::new(closed)),
+        motion: Some(motion),
         ..Options::default()
     };
     options.use_game(Some(game))?;

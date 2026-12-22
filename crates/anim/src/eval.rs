@@ -206,6 +206,7 @@ pub fn evaluate_entity(
         foot_ik::apply(fik, &skeleton, &mut pose, root);
     }
     let mut globals = pose.globals(&skeleton, root);
+    crate::gale::lean_pose(world, entity.id(), &root, &mut globals);
     // Ragdoll actif (phase 33 bis) : pose physique mélangée à l'animation.
     if let Some(rag) = entity.get::<ActiveRagdoll>().filter(|r| r.drives_pose())
         && let Some(mixed) = active_ragdoll::globals(rag, &skeleton, root, &globals)

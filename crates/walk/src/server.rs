@@ -7,8 +7,9 @@ use se_physics::{
     CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterView, Collider3d,
     ColliderShape3d, CollisionLayer, Physics, Physics3d,
 };
+use se_wind::WindField;
 
-use crate::{WalkConfig, face, feet_of, from_state, intent, set_feet, to_state};
+use crate::{WalkConfig, air_at, face, feet_of, from_state, intent, set_feet, to_state};
 
 /// Identifiant d'une plateforme qui n'est pas répliquée : elle porte, mais le client ne peut
 /// pas la montrer.
@@ -37,7 +38,13 @@ impl ServerCharacters {
         Self { config }
     }
 
-    fn walk_3d(&self, physics: &Physics3d, walk: &WalkMove, dt: f32, speed: f32) -> Walked {
+    fn walk_3d(
+        &self,
+        (physics, wind): (&Physics3d, Option<&WindField>),
+        walk: &WalkMove,
+        dt: f32,
+        speed: f32,
+    ) -> Walked {
         let mut out = Walked {
             pose: walk.pose,
             state: to_state(&walk.state),
@@ -45,14 +52,12 @@ impl ServerCharacters {
             carried: Vec3::ZERO,
         };
         for input in &walk.inputs[..walk.count] {
-            let step = physics.move_character(
-                &self.config.character,
-                feet_of(&out.pose),
-                &out.state,
-                &intent(*input, speed, true),
-                dt,
-                Some(walk.avatar),
-            );
+            let config = &self.config.character;
+            let feet = feet_of(&out.pose);
+            let mut wanted = intent(*input, speed, true);
+            wanted.air = air_at(wind, config, feet, out.state.crouched);
+            let step =
+                physics.move_character(config, feet, &out.state, &wanted, dt, Some(walk.avatar));
             set_feet(&mut out.pose, step.position);
             face(&mut out.pose, *input);
             out.state = step.state;
@@ -128,8 +133,9 @@ impl ServerWalker for ServerCharacters {
             if physics.is_fresh() {
                 physics.mirror(world);
             }
+            let around = (&physics, world.get_resource::<WindField>());
             let walked =
-                se_core::par_map(moves, 16, |_, walk| self.walk_3d(&physics, walk, dt, speed));
+                se_core::par_map(moves, 16, |_, walk| self.walk_3d(around, walk, dt, speed));
             for (walk, walked) in moves.iter_mut().zip(&walked) {
                 let crouched = walk.state.crouched;
                 store(world, walk, walked);

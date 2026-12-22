@@ -834,6 +834,21 @@ impl Renderer3d {
             );
         }
         self.timer.mark(encoder, "agrandissement FSR et style");
+        if !frame.panels.is_empty() {
+            self.post.copy_depth(&gpu.device, encoder);
+            if let (Some(panels), Some((depth, _))) = (&self.panels, self.post.scene_views()) {
+                let aspect = target_size.0.max(1) as f32 / target_size.1.max(1) as f32;
+                panels.draw(
+                    gpu,
+                    encoder,
+                    final_target,
+                    depth,
+                    (&frame.camera, aspect),
+                    frame.panels,
+                );
+            }
+            self.timer.mark(encoder, "panneaux d'interface");
+        }
         self.timer.end_frame(encoder);
         cpu.mark("scène et post-traitement (enregistrement)");
         self.profile.cpu_stages = cpu.stages;

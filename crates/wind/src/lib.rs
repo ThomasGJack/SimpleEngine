@@ -15,7 +15,7 @@
 //! `WindSource`. Les clients reçoivent ces composants et refont le même calcul.
 //!
 //! Limites : l'air qui tourne en rond derrière un mur est rendu par de l'air calme ; un objet
-//! qui bouge n'abrite pas les autres ; les personnages ne sont pas poussés.
+//! qui bouge n'abrite pas les autres.
 
 mod authoring;
 mod drag;

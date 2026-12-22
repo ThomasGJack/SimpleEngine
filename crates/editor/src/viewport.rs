@@ -240,6 +240,8 @@ impl Viewport {
             return Ok(());
         };
         let labels = visible_labels(engine);
+        self.hud.sync(&engine.world);
+        self.sprites.color_matrix = client::accessibility::color_matrix(&engine.world);
         let mut loader = HudLoader {
             sprites: &mut self.sprites,
             gpu,
@@ -305,6 +307,7 @@ impl Viewport {
             TextureTarget {
                 gpu,
                 three: &mut three.renderer,
+                sprites: &mut self.sprites,
                 encoder: &mut encoder,
                 view,
                 size: *size,
@@ -322,6 +325,8 @@ impl Viewport {
         )
         .map_err(|e| format!("{e:#}"))?;
         let labels = visible_labels(engine);
+        self.hud.sync(&engine.world);
+        self.sprites.color_matrix = client::accessibility::color_matrix(&engine.world);
         let camera = Camera2d::new(Vec2::ZERO, 10.0);
         let mut loader = HudLoader {
             sprites: &mut self.sprites,

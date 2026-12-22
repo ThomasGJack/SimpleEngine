@@ -46,6 +46,7 @@ pub mod emote;
 pub mod error;
 pub mod eval;
 pub mod foot_ik;
+pub mod gale;
 pub mod getup;
 pub mod glb;
 pub mod graph;

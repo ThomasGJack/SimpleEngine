@@ -48,7 +48,7 @@ SimpleEngine est le moteur de jeu de **SimpleGames** : 2D et 3D, écrit en Rust,
 | ECS | `bevy_ecs` seul |
 | Scripts | Luau via `mlua` (feature `luau`), sandbox activée |
 | Éditeur | `egui`, `egui-wgpu`, `egui-winit`, `egui_dock` |
-| UI en jeu | maison + `taffy` (**egui est réservé à l'éditeur**) |
+| UI en jeu | maison + `taffy`, textes mis en forme par `parley` (**egui est réservé à l'éditeur**) |
 | MCP | `rmcp`, Streamable HTTP sur `127.0.0.1` + stdio |
 | Async | `tokio`, uniquement dans les threads réseau et MCP |
 | Réseau | `renet2` (UDP) + réplication par composants |

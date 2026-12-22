@@ -1,9 +1,48 @@
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
+use kira::sound::FromFileError;
 use kira::sound::static_sound::StaticSoundData;
+use kira::sound::streaming::StreamingSoundData;
 use serde::Serialize;
 
 use crate::AudioError;
+
+/// Son entier en mémoire.
+pub(crate) fn load_sound(path: &Path) -> Result<StaticSoundData, AudioError> {
+    // La durée d'un son à zéro échantillon par seconde n'existe pas : `kira` s'arrête net.
+    open_sound(path, |p| {
+        StaticSoundData::from_file(p).inspect(|sound| {
+            let _ = sound.duration();
+        })
+    })
+}
+
+/// Son lu au fur et à mesure.
+pub(crate) fn stream_sound(path: &Path) -> Result<StreamingSoundData<FromFileError>, AudioError> {
+    open_sound(path, |p| {
+        StreamingSoundData::from_file(p).inspect(|sound| {
+            let _ = sound.duration();
+        })
+    })
+}
+
+/// Ouvre un son. Les lecteurs s'arrêtent net sur certains en-têtes abîmés : c'est une erreur de
+/// lecture comme une autre.
+fn open_sound<T>(
+    path: &Path,
+    read: impl FnOnce(&Path) -> Result<T, FromFileError>,
+) -> Result<T, AudioError> {
+    let reason = match catch_unwind(AssertUnwindSafe(|| read(path))) {
+        Ok(Ok(sound)) => return Ok(sound),
+        Ok(Err(e)) => e.to_string(),
+        Err(_) => "en-tête abîmé".to_owned(),
+    };
+    Err(AudioError::Load {
+        path: path.to_path_buf(),
+        reason,
+    })
+}
 
 /// Résumé d'un fichier son, pour qu'une IA vérifie un asset sans l'écouter.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -24,10 +63,7 @@ pub struct SoundInfo {
 /// [`AudioError::Load`] si le fichier est absent ou illisible.
 pub fn sound_info(path: impl AsRef<Path>) -> Result<SoundInfo, AudioError> {
     let path = path.as_ref();
-    let data = StaticSoundData::from_file(path).map_err(|e| AudioError::Load {
-        path: path.to_path_buf(),
-        reason: e.to_string(),
-    })?;
+    let data = load_sound(path)?;
     let mut peak = 0.0_f32;
     let mut sum = 0.0_f64;
     for frame in data.frames.iter() {
@@ -51,10 +87,7 @@ pub fn sound_info(path: impl AsRef<Path>) -> Result<SoundInfo, AudioError> {
 /// [`AudioError::Load`] si le fichier est absent ou illisible.
 pub fn sound_samples(path: impl AsRef<Path>) -> Result<(Vec<f32>, u32), AudioError> {
     let path = path.as_ref();
-    let data = StaticSoundData::from_file(path).map_err(|e| AudioError::Load {
-        path: path.to_path_buf(),
-        reason: e.to_string(),
-    })?;
+    let data = load_sound(path)?;
     let samples = data
         .frames
         .iter()
@@ -70,10 +103,7 @@ pub fn sound_samples(path: impl AsRef<Path>) -> Result<(Vec<f32>, u32), AudioErr
 /// [`AudioError::Load`] si le fichier est absent ou illisible.
 pub fn sound_envelope(path: impl AsRef<Path>, rate: f32) -> Result<Vec<f32>, AudioError> {
     let path = path.as_ref();
-    let data = StaticSoundData::from_file(path).map_err(|e| AudioError::Load {
-        path: path.to_path_buf(),
-        reason: e.to_string(),
-    })?;
+    let data = load_sound(path)?;
     let window = ((data.sample_rate as f32 / rate.max(1.0)) as usize).max(1);
     Ok(data
         .frames

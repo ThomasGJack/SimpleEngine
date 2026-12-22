@@ -22,6 +22,8 @@ struct Done {
     /// État du monde ([`CommandHistory::state`]) avant et après la commande.
     before: u64,
     after: u64,
+    /// L'annulation (ou le rétablissement) a déjà échoué une fois sur un fichier.
+    failed: bool,
 }
 
 /// Commande réellement appliquée, avec celle qui la défait ([`CommandHistory::take_applied`]).
@@ -178,6 +180,7 @@ impl CommandHistory {
                     source,
                     before,
                     after: self.state,
+                    failed: false,
                 });
                 self.redo.clear();
                 Ok(output)
@@ -223,16 +226,24 @@ impl CommandHistory {
                 if touches_world(&done.command) {
                     self.state = done.before;
                 }
-                self.redo.push(Done { inverse, ..done });
+                self.redo.push(Done {
+                    inverse,
+                    failed: false,
+                    ..done
+                });
                 Ok(output)
             }
             Err(e) => {
                 self.journal.push(
                     source,
                     JournalAction::Undo,
-                    done.command,
+                    done.command.clone(),
                     Err(e.to_string()),
                 );
+                let (e, kept) = retry_later(e, done);
+                if let Some(kept) = kept {
+                    self.undo.push_back(kept);
+                }
                 Err(e)
             }
         }
@@ -271,16 +282,24 @@ impl CommandHistory {
                 if touches_world(&done.command) {
                     self.state = done.after;
                 }
-                self.undo.push_back(Done { inverse, ..done });
+                self.undo.push_back(Done {
+                    inverse,
+                    failed: false,
+                    ..done
+                });
                 Ok(output)
             }
             Err(e) => {
                 self.journal.push(
                     source,
                     JournalAction::Redo,
-                    done.command,
+                    done.command.clone(),
                     Err(e.to_string()),
                 );
+                let (e, kept) = retry_later(e, done);
+                if let Some(kept) = kept {
+                    self.redo.push(kept);
+                }
                 Err(e)
             }
         }
@@ -323,6 +342,7 @@ impl CommandHistory {
                     source: first.source,
                     before: first.before,
                     after: added.after,
+                    failed: false,
                 }
             }
         });
@@ -431,11 +451,28 @@ impl CommandHistory {
     }
 }
 
-/// `false` pour une commande qui n'écrit qu'un fichier (script, donnée) : elle ne rend pas
-/// la scène « non enregistrée ».
+/// Commande dont l'annulation ou le rétablissement a échoué : un fichier occupé (antivirus,
+/// autre logiciel) ou un disque plein peut se libérer, donc elle reste dans sa pile. Au second
+/// échec, ou pour une autre erreur, elle en sort : les commandes d'avant restent accessibles.
+fn retry_later(e: CommandError, done: Done) -> (CommandError, Option<Done>) {
+    match e {
+        CommandError::Io(reason) if !done.failed => (
+            CommandError::Io(format!("{reason} ; rien n'est perdu, réessayer")),
+            Some(Done {
+                failed: true,
+                ..done
+            }),
+        ),
+        e => (e, None),
+    }
+}
+
+/// `false` pour une commande qui n'écrit que des fichiers (script, sprite, donnée) : elle ne
+/// rend pas la scène « non enregistrée ».
 fn touches_world(command: &Command) -> bool {
-    !matches!(
-        command,
-        Command::WriteFile { .. } | Command::MoveFile { .. }
-    )
+    match command {
+        Command::WriteFile { .. } | Command::MoveFile { .. } => false,
+        Command::Batch { commands, .. } => commands.iter().any(touches_world),
+        _ => true,
+    }
 }

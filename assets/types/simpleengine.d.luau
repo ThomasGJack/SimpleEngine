@@ -246,6 +246,10 @@ declare ui: {
     get: (key: string) -> UiValue,
     -- Change la valeur d'un élément de l'écran du dessus.
     set: (key: string, value: UiValue) -> (),
+    -- Affiche la réplique d'un personnage en sous-titre, si le joueur les a gardés. Sans durée : le temps de la lire.
+    subtitle: (text: string, speaker: string?, seconds: number?) -> (),
+    -- Décrit un son important pour les joueurs qui n'entendent pas : montré si le joueur a demandé les légendes des sons.
+    caption: (text: string, seconds: number?) -> (),
 }
 
 -- Déplacement des personnages
@@ -376,6 +380,16 @@ declare input: {
     mouse_sensitivity: () -> number,
     -- Règle la sensibilité de la souris (0 à 10).
     set_mouse_sensitivity: (value: number) -> (),
+    -- Doigts posés sur l'écran, places de 0 à 1 depuis le coin en haut à gauche. Pour jouer, lier plutôt un geste à une action (« Touch:Tap », « Touch:SwipeLeft »…).
+    touches: () -> { { id: number, x: number, y: number } },
+    -- L'appareil a un gyroscope pour viser.
+    has_gyro: () -> boolean,
+    -- Réglages tactiles du joueur : scale, opacity, left_handed, look_sensitivity, invert_look_y, gyro (off, on, touching), gyro_sensitivity, places. Vide sans commandes tactiles.
+    touch_settings: () -> { [string]: any },
+    -- Change des réglages tactiles, gardés chez le joueur. `gyro = "touching"` vise au gyroscope tant qu'un doigt tient la zone de visée.
+    set_touch_settings: (changes: { [string]: any }) -> (),
+    -- Laisse le joueur déplacer ses boutons du doigt (true), puis garde leur place et reprend le jeu (false).
+    edit_touch: (editing: boolean) -> (),
 }
 
 -- Sons et musique

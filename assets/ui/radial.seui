@@ -7,7 +7,7 @@
     "type": "panel",
     "align": "center",
     "justify": "center",
-    "background": "#0c0d10@0.45",
+    "background": "scrim@0.45",
     "children": [
       {
         "type": "panel",

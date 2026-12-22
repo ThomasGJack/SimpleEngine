@@ -39,6 +39,10 @@ pub struct UiLabel {
     /// Fond sombre derrière le texte (à couper pour un viseur).
     #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
     pub background: bool,
+    /// Phase 143 : lit les balises de `text` : `[b]gras[/b]`, `[u]souligné[/u]`,
+    /// `[color=#f2782a]couleur[/color]`, `[icon=ui/piece.png]` (`[[` pour un crochet).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub rich: bool,
 }
 
 /// Point de départ de la position d'un [`UiLabel`].
@@ -82,6 +86,7 @@ impl UiLabel {
             visible: true,
             player: 0,
             anchor: LabelAnchor::TopLeft,
+            rich: false,
             background: true,
         }
     }
