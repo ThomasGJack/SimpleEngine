@@ -1589,7 +1589,7 @@ Tests : `crates/build/tests/pak_dist.rs` (aller-retour build → montage, déter
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `fire` | `crates/look/src/fire.rs` | `HeatFires` (`volumes`), `Hearth` (`of`), `volume_system` | `SmokeFire` et `Heat` → volumes de feu et de fumée |
+| `fire` | `crates/look/src/fire.rs` | `HeatFires` (`volumes`), `Hearth` (`of`, `of_plants` : incendie de végétation), `volume_system` | `SmokeFire` et `Heat` → volumes de feu et de fumée |
 | `lamp` | `crates/look/src/lamp.rs` | `lamp`, `push_surface` | `PointLight` → lampe et surface lumineuse |
 | `material` | `crates/look/src/material.rs` | `material_override`, `surface_layers`, `particle_system`, `decal_instance`, `style_settings` | Matières, particules, marques, style de l'image |
 | `scene` | `crates/look/src/scene.rs` | `sky_from_environment`, `to_render_camera`, `sun`, `grass_patch` | Ciel, caméra, soleil, herbe |
