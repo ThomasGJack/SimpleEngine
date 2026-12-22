@@ -392,6 +392,7 @@ pub fn install_physics_with_destruction(engine: &mut Engine, config: Physics3dCo
     if first {
         engine.add_fixed_systems(after_physics.after(se_physics::physics3d_step));
         crate::structure::install(engine);
+        crate::ground::install(engine);
         engine.add_fixed_systems(crate::soft::after_physics.after(se_physics::physics3d_step));
     }
 }

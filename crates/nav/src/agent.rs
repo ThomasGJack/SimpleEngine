@@ -9,7 +9,7 @@
 //! sauts et ascenseurs ([`NavAgent::crossing`]), ouvre les portes devant lui, et suit le
 //! navmesh de sa taille ([`AgentSize`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -514,6 +514,41 @@ impl NavWorld {
     }
 }
 
+/// Solides qui ne sont pas des entités : débris d'un mur brisé, éléments tombés (phase 160).
+/// Le navmesh les suit comme le décor, et ils survivent à sa reconstruction.
+#[derive(Resource, Default)]
+pub struct LooseSolids {
+    all: BTreeMap<u64, NavSolid>,
+    changed: BTreeSet<u64>,
+}
+
+impl LooseSolids {
+    /// Pose, déplace (`Some`) ou retire (`None`) un solide. La clé reçoit
+    /// [`EXTERNAL_OBSTACLE_BIT`], pour ne pas se confondre avec une entité.
+    pub fn set(&mut self, key: u64, solid: Option<NavSolid>) {
+        let key = key | EXTERNAL_OBSTACLE_BIT;
+        let old = match solid {
+            Some(s) => self.all.insert(key, s),
+            None => self.all.remove(&key),
+        };
+        if old != solid {
+            self.changed.insert(key);
+        }
+    }
+
+    /// Nombre de solides posés.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.all.len()
+    }
+
+    /// `true` si aucun solide n'est posé.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.all.is_empty()
+    }
+}
+
 /// Obstacles des entités [`NavObstacle`] (clé = `EntityId`).
 pub fn collect_obstacles(world: &mut World) -> Vec<(u64, Footprint)> {
     let mut query = world.query::<(&EntityId, &NavObstacle, Option<&Transform3d>)>();
@@ -563,7 +598,11 @@ pub fn build_nav_world_sizes(
         |g| g.0.clone(),
     );
     let obstacles = collect_obstacles(world);
-    let solids = collect_solids(world);
+    let mut solids = collect_solids(world);
+    if let Some(mut loose) = world.get_resource_mut::<LooseSolids>() {
+        loose.changed.clear();
+        solids.extend(loose.all.iter().map(|(key, s)| (*key, *s)));
+    }
     let links = collect_links(world);
     let build = |config: NavConfig| {
         NavMesh::build_with_levels(
@@ -748,6 +787,7 @@ pub fn nav_sync_obstacles(world: &mut World) {
         if !solids_unchanged {
             sync_solids(world);
         }
+        sync_loose(world);
         sync.last_solids = solids;
         if sync.links.iter(world).next().is_some()
             || !world.resource::<NavWorld>().mesh.links().is_empty()
@@ -834,6 +874,25 @@ fn sync_solids(world: &mut World) {
     if changes.is_empty() {
         return;
     }
+    let mut dirty = BTreeSet::new();
+    for mesh in nav.meshes_mut() {
+        dirty.extend(mesh.update_solids(changes.iter().copied()));
+    }
+    nav.dirty_tiles.extend(dirty);
+}
+
+fn sync_loose(world: &mut World) {
+    let changes: Vec<(u64, Option<NavSolid>)> = match world.get_resource_mut::<LooseSolids>() {
+        Some(mut loose) if !loose.changed.is_empty() => std::mem::take(&mut loose.changed)
+            .into_iter()
+            .map(|key| (key, loose.all.get(&key).copied()))
+            .collect(),
+        _ => return,
+    };
+    let Some(mut nav) = world.get_resource_mut::<NavWorld>() else {
+        return;
+    };
+    let nav = &mut *nav;
     let mut dirty = BTreeSet::new();
     for mesh in nav.meshes_mut() {
         dirty.extend(mesh.update_solids(changes.iter().copied()));

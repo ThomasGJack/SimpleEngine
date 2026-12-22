@@ -10,6 +10,7 @@
 pub mod authoring;
 pub mod components;
 pub mod geometry;
+pub mod ground;
 pub mod pattern;
 pub mod persist;
 pub mod rebar;
