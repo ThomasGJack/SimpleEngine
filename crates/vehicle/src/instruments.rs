@@ -186,7 +186,7 @@ impl Instruments {
     #[must_use]
     pub fn labels(&self) -> Vec<UiLabel> {
         const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 0.95];
-        const SKY: [f32; 4] = [0.45, 0.95, 0.75, 0.95];
+        const HORIZON: [f32; 4] = [1.0, 0.78, 0.2, 1.0];
         const RED: [f32; 4] = [1.0, 0.35, 0.3, 1.0];
         let label =
             |text: String, role: &str, position: [f32; 2], size: f32, color: [f32; 4]| UiLabel {
@@ -215,7 +215,7 @@ impl Instruments {
         for i in -6i8..=6 {
             let along = f32::from(i) * 16.0;
             let at = Vec3::new(along * cos - up * sin, along * sin + up * cos, 0.0);
-            out.push(mark(at.x.round(), at.y.round(), "·", SKY));
+            out.push(mark(at.x.round(), at.y.round(), "•", HORIZON));
         }
         for (x, text) in [(-40.0, "—"), (0.0, "•"), (40.0, "—")] {
             out.push(mark(x, 0.0, text, WHITE));
@@ -334,7 +334,7 @@ mod tests {
         let line: Vec<_> = i
             .labels()
             .into_iter()
-            .filter(|l| l.role == "horizon" && l.text == "·")
+            .filter(|l| l.role == "horizon" && l.color[2] < 0.5)
             .collect();
         assert!(line[12].position[1] < line[0].position[1]);
     }

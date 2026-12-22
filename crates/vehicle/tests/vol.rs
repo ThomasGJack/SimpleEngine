@@ -1,6 +1,8 @@
 //! Critères de la phase 169, en vol : mêmes entrées et même pas que le serveur. Le décrochage,
 //! le plané et l'autorotation sont au banc d'essai (`atelier.rs`).
 
+#![allow(clippy::unwrap_used)]
+
 use std::sync::Arc;
 
 use glam::{Vec2, Vec3};

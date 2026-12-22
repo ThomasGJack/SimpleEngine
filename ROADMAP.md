@@ -432,12 +432,13 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 2
 - **Livrables :** parcours complets rejoués automatiquement, grands projets fluides.
 - **Validé si :** 20 parcours (créer, annuler, jouer, sauver, builder) passent en CI ; 100 000 objets à 60 FPS sur le PC fixe.
+- **État (2026-12-22) :** mesuré sur le PC fixe, en déplaçant un objet dans une scène 3D de 100 000 objets : 3,9 ms par image (médiane), 5,0 ms au 99e centile au plus sur trois essais, pour 16,6 ms permises.
 
 ### [x] Phase 164 — Outils pour les créateurs
 - **Vague :** 4
 - **Livrables :** les rapports de plantage locaux (phase 63), les statistiques et sauvegardes Steam (61) et le portail de mods (90) existent ; il manque : envoi du rapport de plantage au créateur, avec l'accord du joueur, plantages identiques regroupés ; tableau de bord du jeu (joueurs, durée, niveau où ils abandonnent, FPS par machine) ; sauvegardes en ligne sans Steam, avec choix en cas de conflit ; hébergement par le créateur ou sur le portail ; rien n'est envoyé sans accord, données anonymes et effaçables (RGPD) ; lecture par MCP, pour que l'IA propose des corrections.
 - **Validé si :** 100 plantages identiques donnent une seule fiche avec la ligne en cause ; une partie commencée sur un PC continue sur un autre ; un joueur qui refuse n'envoie aucune donnée (vérifié sur le réseau) ; l'IA cite par MCP le niveau le plus abandonné.
-- **État (2026-12-22) :** fait, essayé en local seulement : aucun serveur en ligne n'a été ouvert. Cent plantages de dix joueurs donnent une fiche avec la ligne ; une partie enregistrée sur un PC est reprise sur l'autre avec un code ; un refus n'ouvre aucune connexion (faux serveur qui les compte) ; l'IA cite par MCP le niveau le plus abandonné. Reste : poser la question aussi quand on rejoint une partie en ligne.
+- **État (2026-12-22) :** fait, essayé en local seulement : aucun serveur en ligne n'a été ouvert. Cent plantages de dix joueurs donnent une fiche avec la ligne ; une partie enregistrée sur un PC est reprise sur l'autre avec un code ; un refus n'ouvre aucune connexion (faux serveur qui les compte) ; l'IA cite par MCP le niveau le plus abandonné. La question est aussi posée quand on rejoint une partie en ligne.
 
 ### [ ] Phase 147 — Builds mobiles
 - **Vague :** 4

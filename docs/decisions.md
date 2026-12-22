@@ -1454,6 +1454,22 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Banc en Luau | Non proposé : il dure trop longtemps pour un tick de jeu | Il est dans l'éditeur et dans le MCP |
 | Limite | 32 pièces, exemplaires symétriques compris | Tient dans l'état envoyé ; les trains et remorques relèvent de la phase 167 |
 
+## Avions et hélicoptères (phase 169) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Ailes | Chaque aile est coupée en tranches ; portance et traînée d'après l'angle, l'allongement, la vitesse et la densité de l'air ; au-delà du décrochage, loi de la plaque plane | La vrille, le roulis et l'effet du souffle naissent du calcul, sans règle écrite pour eux |
+| Vitesse de décrochage | `√(2 m g ÷ ρ S Cz max)`, mesurée en vol au banc par l'accélération subie (V ÷ √n) | Un seul chiffre à comparer à la formule, même si l'avion n'est pas en palier parfait |
+| Rotors | Théorie de l'élément de pale et du souffle induit, régime calculé d'après son inertie | L'autorotation est le résultat du bilan d'énergie, pas une chute ralentie |
+| Panne d'hélicoptère, aide active | Il prend 20 m/s d'air vers l'avant puis se cabre avant le sol | C'est la manœuvre réelle ; à la verticale, il touchait à 8 m/s |
+| Volets, train, parachute | Une seule commande `config` ; avec l'aide, volets et train se gèrent seuls et le parachute s'ouvre à temps | Huit boutons seulement voyagent sur le réseau, et un débutant n'a rien à apprendre |
+| Givre | Il vient de la météo (pluie, brouillard ou neige, sous 0 °C), alourdit la traînée et avance le décrochage ; il fond dans l'air chaud | Le ciel de la scène suffit, rien à régler |
+| Vent de travers | Le pilote assisté garde le nez dans l'axe de l'air : l'avion dérive exactement avec la masse d'air | Lutter contre l'air coûtait de la vitesse et faussait la dérive |
+| Banc d'un aéronef | Toujours piloté avec l'aide, même si le plan la coupe | Il mesure l'appareil, pas le pilote |
+| Souffle des rotors | Ajouté au vent de l'instant (tissus, fumée, objets), absent du vent moyen que lisent les véhicules | Serveur et client ne placent pas les appareils voisins au même endroit au même instant : la prédiction tremblerait |
+| Instruments | Affichés au pilote par défaut ; `instruments: false` les cache et `vehicle.instruments` donne les valeurs | Un jeu prêt sans travail, et un tableau de bord à soi si on le veut |
+| VR | Pas de touche pour couper le moteur | Plus de bouton libre ; la commande existe au clavier, en Luau et par MCP |
+
 ## Déplacer un objet dans une grande scène 3D (suite des phases 65 et 146)
 
 | Sujet | Décision | Raison |

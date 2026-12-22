@@ -217,7 +217,14 @@ pub fn trial(built: &Built, kmh: f32) -> Trial {
             speed,
         ),
         Core::Machine(m) => {
-            let rig = Rig::new(built);
+            let mut flown = built.clone();
+            if let Core::Machine(m) = &mut flown.core
+                && built.flies()
+            {
+                // Le banc mesure l'appareil, pas son pilote : l'aide tient les commandes.
+                m.assist = 1.0;
+            }
+            let rig = Rig::new(&flown);
             match built.family {
                 VehicleKind::Boat => boat(&mut notes, &rig, m),
                 VehicleKind::Submarine => {

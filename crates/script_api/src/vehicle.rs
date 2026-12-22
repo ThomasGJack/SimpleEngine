@@ -247,7 +247,7 @@ fn drive(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Resul
     let axis = |name: &str| match wanted.get(name).filter(|v| !v.is_null()) {
         None => Ok(0i8),
         Some(v) => match v.as_f64() {
-            Some(n) if n == -1.0 => Ok(-1),
+            Some(-1.0) => Ok(-1),
             Some(0.0) => Ok(0),
             Some(1.0) => Ok(1),
             _ => Err(format!("« {name} » : -1, 0 ou 1 attendu, reçu {v}")),

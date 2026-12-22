@@ -836,7 +836,9 @@ pub fn step(
         };
         m.configure(&mut state.flight, &now, &air, dt);
         m.heat(&mut state.flight, &body, &air, o.climb, power > 0.0, dt);
-        if aero.stalled > 0.3 && touching <= 0.0 && now.speed > 3.0 {
+        // La dérive d'un hélicoptère qui descend n'a rien à alerter.
+        let winged = now.stall > 0.0;
+        if winged && aero.stalled > 0.3 && touching <= 0.0 && now.speed > 3.0 {
             n.flags |= FLAG_STALL;
         }
     }

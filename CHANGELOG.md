@@ -7,6 +7,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Phase 169 — avions et hélicoptères.** Les forces se calculent aile par aile et pale par pale : décrochage à la vitesse de la formule, vrille, volets, train rentrant, effet de sol, givre, hélices et réacteurs, autorotation. Nouveaux exemples : `planeur`, `avion-de-ligne`, `montgolfiere`, `parachute`. Instruments de bord à l'écran (vitesse, hauteur, horizon, alertes), touches C (volets, train, parachute) et X (moteur). Le souffle des rotors agite tissus, fumée et objets légers. Luau : `vehicle.drive`, `vehicle.instruments`. MCP : boutons `config` et `engine`, instruments dans `vehicle_status`, réglage `instruments` de `vehicle_design`.
+- Un avion créé en vol est déjà porté par le vent.
 - **Phase 166 — atelier de véhicules.** « Fais une berline de 1 500 kg à traction », « un hélicoptère de 2 tonnes » : le véhicule est assemblé pièce par pièce (châssis, moteurs, roues, suspensions, freins, ailes, hélices, rotors, coques, réservoirs, ballasts, propulseurs, sièges), dessiné en 3D et prêt à conduire. Masse, centre de gravité et inertie viennent des pièces et de leurs matériaux réels. Quatorze exemples, de la citadine au vaisseau spatial. Banc d'essai pour chaque famille, avec courbes. Les pièces s'usent, cassent dans les chocs et se réparent, même en jeu. Panneau « Atelier » de l'éditeur, outils MCP `vehicle_design`, `vehicle_catalog`, `vehicle_part`, `vehicle_repair`, `vehicle_convert`, module Luau `vehicle`.
 - Le vent agit sur chaque pièce d'un véhicule assemblé : ailes, carrosserie, rotors.
 - **Hélicoptères, sous-marins et vaisseaux** rejoignent les sortes de véhicules.
