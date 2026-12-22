@@ -110,7 +110,8 @@ impl Viewer<'_> {
         }
         ui.horizontal(|ui| {
             let kinds = Shown::ALL.map(|(kind, label)| (kind, None, label, label));
-            if let Some(kind) = fx::segments(ui, "genre", self.ui_state.assets_shown, &kinds) {
+            let shown = self.ui_state.assets_shown;
+            if let Some(kind) = fx::segments_or_list(ui, "genre", shown, &kinds, 170.0) {
                 self.ui_state.assets_shown = kind;
             }
             fx::search_field(

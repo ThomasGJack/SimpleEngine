@@ -2176,6 +2176,21 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Réglage simple | `suspension` souple, normale ou ferme : raideur × 0,62, 1 ou 1,7 | Un mot suffit ; chaque ressort reste réglable un par un |
 | Distance | Roues animées jusqu'à 70 m, 24 voitures au plus | Au-delà, le mouvement ne se voit plus et la voiture reste un seul modèle |
 
+## Volant, compteurs et feux — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Qui décide | Le serveur tient `VehicleLights` (phares, clignotants, contact, frein, recul) ; l'affichage regarde le soleil pour les phares automatiques | Tous voient les mêmes feux, et rien n'est envoyé tant que rien ne change |
+| Touches | Boutons du palonnier et des volets, inutilisés sur une voiture : A et E, C ; en course L, A et E | Protocole inchangé ; C change déjà la vue en course |
+| Ordre des phares | Automatiques, pleins phares, éteints, croisement | Chaque appui se voit, de jour comme de nuit |
+| Voiture garée | Contact coupé : phares automatiques et tableau de bord éteints | Un parking ne s'allume pas à la nuit |
+| Feux du modèle | Le fichier donne la couleur allumée ; `MaterialOverride::glow` la multiplie (0 éteint) | Ni texture ni matériau en plus, et la peinture posée sur la voiture ne couvre pas ses feux |
+| Forme du faisceau | Répartition calculée, coupée au-dessus de l'horizon en croisement, 24 000 et 50 000 candelas au plus fort | Un simple cône brûlait la route devant les roues et n'éclairait rien au loin |
+| Nombre de lampes | Deux faisceaux pour les 3 voitures les plus proches, un seul pour les 9 suivantes ; ombres pour la plus proche | Le coût reste borné avec cent voitures |
+| De loin | Une petite boule lumineuse par feu, de taille constante à l'image, jusqu'à 400 m | Un phare lointain ferait moins d'un pixel, alors qu'un vrai éblouit |
+| Compte-tours des autres | Régime déduit de la vitesse et de la boîte de leur voiture | Rien de plus sur le réseau |
+| Niveaux de détail | Calculés pour chaque pièce découpée, hors du fil d'affichage | Les pièces séparées n'en avaient pas : une voiture proche restait à pleine finesse jusqu'à 70 m |
+
 ## Refonte de l'éditeur — 2026-12-22
 
 | Sujet | Décision | Raison |
@@ -2202,6 +2217,15 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Outils listés | Une trentaine, puis `tool_help` et `use_tool`. Liste complète pour Claude Code, qui les charge à la demande | Plusieurs logiciels et les modèles locaux débordent avec plus de 500 outils |
 | Dépendances | `ureq` dans `se_mcp` et `toml` dans l'éditeur, déjà dans le workspace | Appeler l'éditeur ouvert, et modifier les réglages de Codex |
 | Parcours guidés | Même règle que le tutoriel : ils regardent, sans agir | Les gestes appris servent ensuite |
+
+## Voiture retournée et réglages fins en course — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Remettre sur ses roues | R tenue une seconde, décidée par le serveur, sur place et à l'arrêt ; sans effet sur une voiture debout ou qui roule | Une pression par erreur ne change rien, et personne ne s'en sert pour avancer |
+| Commande | Même bouton que le moteur des aéronefs (`BUTTON_RIGHTING`) | Une voiture n'en faisait rien ; protocole inchangé |
+| Réglages d'une voiture de course | `CarSpec.tuning`, posé sur le style, avec les noms de `RealCarParams` | Le style reste le point de départ ; un nom inconnu est refusé avec la liste |
+| Fichier `.sevehicle` en course | `race_cars` copie ses réglages et son modèle dans la scène | La course reste complète sans le fichier, et tout s'annule |
 
 ### Conducteur et passagers (lot 8)
 
@@ -2234,6 +2258,27 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Mélange du verre | Les fragments d'un pixel sont pris quatre par quatre, du plus proche au plus lointain, sans tableau trié | Un tableau est mis à zéro pour chaque pixel de l'écran, même sans rien de transparent |
 | Fil de rendu en ligne | Retard d'affichage seulement si la logique seule dépasse la moitié de la durée habituelle d'une image | La mesure comprenait l'attente de la carte graphique : le mode s'entretenait seul, sans une image de plus |
 | Rayon d'ombre | Objets opaques et transparents cherchés ensemble ; le détail n'est demandé que si le premier obstacle est du verre | Une surface au soleil, le cas courant, coûte un parcours au lieu de deux |
+
+## Optimisations du lot 8 — 2026-12-22
+
+Mesures dans un conteneur de 4 cœurs sans carte graphique, où un même programme varie de 50 % d'une heure à l'autre : avant et après sont toujours lancés à la suite.
+
+| Sujet | Avant | Après | Décision |
+|---|---|---|---|
+| Ville 3D, 1000 joueurs simulés, 27 000 objets (`bandwidth_city`) | 168 à 181 ms par tick | 42 à 70 ms | Gardé. Une centaine de composants sont répliqués, un objet en porte cinq : seuls ceux qu'il porte sont cherchés. La relecture se partage entre les cœurs, et le message d'apparition s'écrit hors du verrou commun |
+| Vue de l'éditeur, 100 000 objets 2D (`grand_projet`) | 14,5 ms | 9,9 ms | Gardé. La scène est lue en une requête, et un sprite hors de la vue n'est pas envoyé à la carte graphique |
+| Démarrage du client sans fenêtre | 128 ms | 100 ms | Gardé. Les 24 fichiers de matières embarqués sont lus sur quatre fils, ajoutés dans le même ordre |
+
+La ville tient dans les 50 ms d'un tick quand le conteneur est calme, pas toujours sinon ; le PC de référence reste à mesurer.
+
+| Vu, pas fait | Raison |
+|---|---|
+| Messages d'apparition gardés d'un tick à l'autre | Prochain gain probable du serveur ; demande de savoir quand les jeter |
+| Navigation : environ 1 000 allocations par tick dans la grande ville | Le tick entier y prend 2,8 ms, rien à gagner de visible |
+| Cache des pipelines de `wgpu` gardé sur le disque (téléphones, premier lancement) | Ne se mesure que sur une vraie carte graphique |
+| Interface de l'éditeur (7 ms avec 100 000 objets) | La recherche de la sélection parcourt toute la liste ; à reprendre avec la nouvelle interface |
+| Scripts Luau, sons, chargement | Déjà dans leur budget |
+| Taille des jeux exportés, mémoire vidéo | Non mesurées ici |
 
 ## CI finale plus courte — 2026-12-22
 
