@@ -951,11 +951,16 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Drapeaux, vêtements | Simulés à l'écran par `se_cloth`, avec la force d'une plaque inclinée ; le battement est une onde de travers qui descend le vent | Une surface seule ne bat pas : son sillage n'est pas calculé. L'amplitude est donc approchée, pas prédite |
 | Fluides et vent | `se_liquid` ajoute sa force au lieu d'écraser celle des autres | Un bateau reçoit l'eau et le vent |
 | Son | Fabriqué par calcul : pression en `U³` (Curle), sifflement à la fréquence de Strouhal | Aucun fichier à fournir, et le son suit la rafale |
+| Personnages | `F = ½ ρ S v²` avec `S` = 0,75 m² (adulte habillé), retenue par les semelles `G = µ m g` ; au-delà, glissade à `(F − G) / m` ; inclinaison `tan θ = F / (m g)` | Lois vérifiées par formule ; un adulte de 75 kg glisse à 34 m/s, l'ordre de grandeur observé en ouragan |
+| Marche contre le vent | Vitesse réduite de la part `F / G` que les semelles emploient déjà | Simple et continue jusqu'à l'arrêt ; dans le dos, le vent ne fait pas marcher plus vite |
+| Joueurs en ligne | Vent moyen, sans rafales ; l'élan donné par le vent voyage dans l'état de marche | Aucune correction mesurée à 62 m/s avec 100 ms de latence. Le client navigateur, qui n'a pas le champ de vent, est corrigé par le serveur |
+| Cheveux, jupes, capes | Pièces « souples » du catalogue (`soft`), simulées à l'écran pour les 12 personnages les plus proches, à moins de 30 m et dès 1 m/s | Aucun réglage pour un débutant ; sans vent, l'image et le coût ne changent pas |
+| PNJ de navigation | Ils se penchent et tombent, mais gardent leur vitesse de marche | Freiner une foule demanderait de lire le vent pour chaque agent |
 | Dépendances | Aucune nouvelle | |
 
 Une « caisse légère » du critère est un carton vide de 1 m et 4,5 kg : à force 11, il est emporté sur plus de 100 m par petits bonds d'environ 15 cm. Une caisse de 8 kg glisse sans presque décoller.
 
-Limites connues : derrière un mur, l'air est calme au lieu de tourbillonner ; un objet mobile n'abrite pas ; la carte des abris s'arrête à 4 km ; les personnages ne sont pas poussés ; un tir instantané ne dévie pas ; les cheveux ne bougent pas ; les vagues et les nuages suivent le vent général ; un client n'abrite que derrière le décor qu'il a reçu ; seuls les 12 tissus les plus proches sont simulés à chaque image. Les flammes et la fumée (phase 123) suivent le vent moyen du lieu, sans les rafales, pour qu'une image isolée soit toujours la même. La propagation du feu (phase 154) lira `WindField::mean_at`.
+Limites connues : derrière un mur, l'air est calme au lieu de tourbillonner ; un objet mobile n'abrite pas ; la carte des abris s'arrête à 4 km ; un tir instantané ne dévie pas ; les vagues et les nuages suivent le vent général ; un client n'abrite que derrière le décor qu'il a reçu ; seuls les 12 tissus les plus proches sont simulés à chaque image. Les flammes et la fumée (phase 123) suivent le vent moyen du lieu, sans les rafales, pour qu'une image isolée soit toujours la même. La propagation du feu (phase 154) lira `WindField::mean_at`.
 
 ## Navigation à étages (phase 137)
 

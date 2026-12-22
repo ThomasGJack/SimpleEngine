@@ -14,6 +14,8 @@ use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
+use crate::WindStance;
+
 /// Écart gardé entre la capsule et le décor (m).
 const SKIN: f32 = 0.01;
 /// Petite poussée hors d'une surface touchée : le balayage suivant n'y reste pas collé.
@@ -59,6 +61,12 @@ pub struct CharacterConfig {
     pub crouch_speed: f32,
     /// Force de poussée sur les objets (N).
     pub push_force: f32,
+    /// Masse (kg), face au vent.
+    pub mass: f32,
+    /// Frottement des semelles : 0.7 sur un sol sec, 0.4 mouillé, 0.1 sur la glace.
+    pub grip: f32,
+    /// Surface de traînée debout (m²) ; 0 = le vent ne le pousse pas.
+    pub wind_area: f32,
     /// Vue d'un jeu 2D (sans effet en 3D).
     pub view: CharacterView,
 }
@@ -75,6 +83,9 @@ impl Default for CharacterConfig {
             gravity: 9.81,
             crouch_speed: 0.5,
             push_force: 400.0,
+            mass: 75.0,
+            grip: 0.7,
+            wind_area: 0.75,
             view: CharacterView::TopDown,
         }
     }
@@ -159,6 +170,14 @@ impl CharacterConfig {
             "push_force",
             self.push_force,
             "doit être ≥ 0",
+        )?;
+        check(self.mass > 0.0, "mass", self.mass, "doit être > 0")?;
+        check(self.grip >= 0.0, "grip", self.grip, "doit être ≥ 0")?;
+        check(
+            self.wind_area >= 0.0,
+            "wind_area",
+            self.wind_area,
+            "doit être ≥ 0",
         )
     }
 
@@ -170,6 +189,23 @@ impl CharacterConfig {
         } else {
             self.height
         }
+    }
+
+    /// Prise au vent : accroupi, on en offre moins.
+    #[must_use]
+    pub fn stance(&self, crouched: bool) -> WindStance {
+        WindStance {
+            mass: self.mass,
+            grip: self.grip,
+            area: self.wind_area * self.height_of(crouched) / self.height,
+            gravity: self.gravity,
+        }
+    }
+
+    /// Point (hauteur au-dessus des pieds, m) où l'air pousse.
+    #[must_use]
+    pub fn wind_height(&self, crouched: bool) -> f32 {
+        self.height_of(crouched) * 0.55
     }
 
     /// Capsule de collision (demi-hauteur du cylindre, rayon, hauteur du centre) : elle
@@ -204,6 +240,8 @@ pub struct CharacterState {
     pub floor: Option<f32>,
     /// Vitesse du sol porteur (plateforme, véhicule), en m/s.
     pub ground_velocity: Vec3,
+    /// Vitesse horizontale donnée par le vent (m/s).
+    pub blown: Vec3,
     /// Entité sous les pieds. Propre à chaque machine.
     #[serde(skip)]
     pub ground: Option<Entity>,
@@ -219,6 +257,9 @@ pub struct CharacterInput {
     pub jump: bool,
     /// Bouton « accroupi » tenu.
     pub crouch: bool,
+    /// Vitesse de l'air autour de lui (m/s), écrite par le moteur à chaque pas.
+    #[serde(skip)]
+    pub air: Vec3,
 }
 
 /// Objet poussé pendant un pas (à appliquer là où la physique fait autorité).
@@ -541,6 +582,18 @@ pub(crate) fn step<S: Space>(
         wish *= config.crouch_speed;
     }
 
+    let windy = config.wind_area > 0.0 && (input.air != Vec3::ZERO || s.blown != Vec3::ZERO);
+    if windy {
+        let stance = config.stance(s.crouched);
+        if s.grounded {
+            wish *= stance.walk_factor(wish, input.air);
+        }
+        // En l'air, on ne marche pas : seul l'élan du corps compte.
+        s.blown = stance.blow(s.blown, wish, input.air, s.grounded, dt);
+    } else {
+        s.blown = Vec3::ZERO;
+    }
+
     if input.jump && !s.jump_held && s.grounded && !s.crouched {
         s.vertical_speed = (2.0 * config.gravity * config.jump_height).sqrt();
         s.grounded = false;
@@ -550,7 +603,7 @@ pub(crate) fn step<S: Space>(
     let mut support: Option<Touch> = None;
     let start = p;
     if s.grounded {
-        p = mover.walk(p, wish * dt);
+        p = mover.walk(p, (wish + s.blown) * dt);
         s.grounded = false;
         if let Some((landed, touch)) = mover.drop(p, config.step_height + SKIN)
             && mover.walkable(&touch)
@@ -563,7 +616,7 @@ pub(crate) fn step<S: Space>(
         let fall = s.vertical_speed * dt - 0.5 * config.gravity * dt * dt;
         s.vertical_speed = (s.vertical_speed - config.gravity * dt).max(-MAX_FALL_SPEED);
         // L'élan d'une plateforme quittée reste.
-        let drift = flat(s.ground_velocity) * dt;
+        let drift = flat(s.ground_velocity + s.blown) * dt;
         let moved = mover.slide(p, wish * dt + drift + Vec3::Y * fall, false);
         p = moved.position;
         let climbed = p.y - start.y;
@@ -582,6 +635,16 @@ pub(crate) fn step<S: Space>(
                 Some(_) => s.vertical_speed = s.vertical_speed.max(climbed / dt),
                 None => {}
             }
+        }
+    }
+
+    // Un mur arrête ce que le vent emporte.
+    let speed = s.blown.length();
+    if speed > 0.0 {
+        let heading = s.blown / speed;
+        let gone = (p - start).dot(heading) / dt - wish.dot(heading);
+        if gone < speed - 1e-3 {
+            s.blown = heading * gone.max(0.0);
         }
     }
 

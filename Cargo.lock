@@ -5128,6 +5128,7 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_physics",
+ "se_wind",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6170,6 +6171,7 @@ dependencies = [
  "se_ecs",
  "se_net",
  "se_physics",
+ "se_wind",
  "serde",
  "serde_json",
 ]
