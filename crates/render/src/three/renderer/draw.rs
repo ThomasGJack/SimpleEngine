@@ -527,7 +527,8 @@ impl Renderer3d {
                 1.0 / self.sun_shadows.size as f32,
                 frame.sky.map_or(0.0, |s| s.snow_cover),
                 frame.time,
-                0.0,
+                // Couche de la dernière cascade (ombre simple des modèles Maille).
+                plan.cascade_count.saturating_sub(1) as f32,
             ],
         };
         let capture_view = |view_proj: Mat4, position: Vec3| SceneUniform {
@@ -810,7 +811,7 @@ impl Renderer3d {
             frame,
             (&culled.main, culled.occlusion.as_ref()),
             order.is_empty(),
-            (msaa, late || has_liquid),
+            (msaa, late || has_liquid, settings.culling.depth_first),
             rt_group.as_ref(),
         );
         self.timer.mark(encoder, "scène (opaques, ciel, foules)");

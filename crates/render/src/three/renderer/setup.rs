@@ -451,7 +451,6 @@ impl Renderer3d {
                 overrides: &overrides,
                 sun_shadows: &sun_shadows,
                 sun_tint: &sun_tint.view,
-                sun_cascades: 1,
                 point_shadows: &point_shadows.view,
                 shadow_sampler: &shadow_sampler,
                 sh: &sh_view,
@@ -608,6 +607,7 @@ impl Renderer3d {
             point_slots: [None; MAX_SHADOWED_POINT_LIGHTS],
             occlusion: occlusion::supported(&gpu.adapter).then(|| Occlusion::new(device)),
             occluder_pipelines: Vec::new(),
+            depth_pipelines: Vec::new(),
             shadow_shader,
             shadow_pipeline_layout,
             occlusion_pause: 0,
@@ -640,7 +640,6 @@ impl Renderer3d {
             overrides: &self.overrides,
             sun_shadows: &self.sun_shadows,
             sun_tint: &self.sun_tint.view,
-            sun_cascades: self.sun_cascades,
             point_shadows: &self.point_shadows.view,
             shadow_sampler: &self.shadow_sampler,
             sh: &self.sh_view,
@@ -858,6 +857,23 @@ impl Renderer3d {
         if for_samples(&self.outlines, samples).is_none() {
             let outlines = outline_set(device, &self.pbr_layout, &self.base_module, samples);
             self.outlines.push((samples, outlines));
+        }
+        if for_samples(&self.depth_pipelines, samples).is_none() {
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("se_render.depth_first_layout"),
+                bind_group_layouts: &[Some(&self.scene_layout)],
+                immediate_size: 0,
+            });
+            let pipeline = make_pipeline(
+                device,
+                "se_render.depth_first",
+                &layout,
+                (&self.base_module, "vs_main"),
+                (false, samples),
+                None,
+                (wgpu::DepthBiasState::default(), true, None),
+            );
+            self.depth_pipelines.push((samples, pipeline));
         }
         if self.occlusion.is_some() && for_samples(&self.occluder_pipelines, samples).is_none() {
             // Phase 105 : mêmes échantillons que la scène, sinon un bord d'occulteur cache

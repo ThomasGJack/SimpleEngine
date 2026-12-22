@@ -63,7 +63,8 @@ pub(super) fn depth(
     texture_entry(binding, wgpu::TextureSampleType::Depth, view_dimension)
 }
 
-/// Liaisons du groupe 0 de la passe PBR (la variante RT ajoute la TLAS en liaison 12).
+/// Liaisons du groupe 0 de la passe PBR : 16 textures au plus par étape,
+/// verre et cartes glTF compris, et la place est prise (la variante RT ajoute la TLAS en liaison 12).
 pub(super) fn scene_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
     let mut entries = vec![
         dynamic_entry(
@@ -71,7 +72,6 @@ pub(super) fn scene_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
             wgpu::ShaderStages::VERTEX_FRAGMENT,
             std::mem::size_of::<SceneUniform>() as u64,
         ),
-        depth(1, wgpu::TextureViewDimension::D2),
         sampler_entry(2, wgpu::SamplerBindingType::Comparison),
         storage_entry(3),
         storage_entry(4),
@@ -234,8 +234,6 @@ pub(super) struct GroupInputs<'a> {
     pub(super) overrides: &'a wgpu::Buffer,
     pub(super) sun_shadows: &'a DepthArray,
     pub(super) sun_tint: &'a wgpu::TextureView,
-    /// Cascades du soleil (les couches suivantes ne servent qu'aux ombres par rayons).
-    pub(super) sun_cascades: u32,
     pub(super) point_shadows: &'a wgpu::TextureView,
     pub(super) shadow_sampler: &'a wgpu::Sampler,
     pub(super) sh: &'a wgpu::TextureView,
@@ -257,21 +255,11 @@ pub(super) fn scene_group_entries<'a>(
     i: &GroupInputs<'a>,
     env: &'a wgpu::TextureView,
 ) -> Vec<wgpu::BindGroupEntry<'a>> {
-    // Liaison 1 : dernière cascade seule (ombre simple des modèles Maille).
-    let last_cascade = i
-        .sun_shadows
-        .layer_views
-        .get(i.sun_cascades.saturating_sub(1) as usize)
-        .unwrap_or(&i.sun_shadows.view);
     let texture = wgpu::BindingResource::TextureView;
     let mut entries = vec![
         wgpu::BindGroupEntry {
             binding: 0,
             resource: slot_binding(i.view_buffer, std::mem::size_of::<SceneUniform>() as u64),
-        },
-        wgpu::BindGroupEntry {
-            binding: 1,
-            resource: texture(last_cascade),
         },
         wgpu::BindGroupEntry {
             binding: 2,

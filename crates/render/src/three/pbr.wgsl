@@ -348,7 +348,8 @@ struct SkinIn {
 };
 
 struct VertexOut {
-    @builtin(position) clip: vec4<f32>,
+    // Même profondeur au bit près dans la pré-passe (`depth_prepass`).
+    @builtin(position) @invariant clip: vec4<f32>,
     @location(0) world_pos: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
@@ -399,7 +400,8 @@ fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
 
 // Maillage dont la matière a des cartes ou des couleurs de sommets.
 struct DetailOut {
-    @builtin(position) clip: vec4<f32>,
+    // Même profondeur au bit près dans la pré-passe (`depth_prepass`).
+    @builtin(position) @invariant clip: vec4<f32>,
     @location(0) world_pos: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
@@ -611,10 +613,21 @@ fn sun_share(sunlight: vec3<f32>, color: vec3<f32>) -> f32 {
 
 // Couleur du soleil qui arrive (noir : à l'ombre) : cascade choisie selon la distance à la caméra principale.
 fn sun_shadow(world_pos: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>) -> vec3<f32> {
+    return sun_shadow_over(world_pos, n, n_dot_l, pixel, mat2x3<f32>(dpdx(world_pos), dpdy(world_pos)));
+}
+
+// `footprint` : dérivées de `world_pos` à l'écran, à calculer avant toute condition.
+fn sun_shadow_over(
+    world_pos: vec3<f32>,
+    n: vec3<f32>,
+    n_dot_l: f32,
+    pixel: vec2<f32>,
+    footprint: mat2x3<f32>,
+) -> vec3<f32> {
     if lights.sun_dir.w < 0.5 {
         return vec3<f32>(1.0);
     }
-    let traced = rt_shadow(world_pos, n_dot_l, pixel);
+    let traced = rt_shadow(world_pos, n_dot_l, pixel, footprint);
     if traced.r >= 0.0 {
         // Les rayons ne voient pas les objets animés (os, foules) : leur ombre vient de
         // cartes à part, rangées après les cascades.
@@ -1735,8 +1748,14 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     if toon {
         specular = vec3<f32>(step(0.5, max(specular.r, max(specular.g, specular.b)) / max(n_dot_l_raw, 1e-4))) * 0.6 * n_dot_l;
     }
-    let shadow = sun_shadow(in.world_pos, n, max(n_dot_l_raw, 0.0), in.clip.xy)
-        * cloud_shadow(in.world_pos);
+    // Dos au soleil, l'ombre ne change rien et n'est pas cherchée. Le tissu prend la lumière un peu
+    // au-delà, le vernis suit une autre normale.
+    let footprint = mat2x3<f32>(dpdx(in.world_pos), dpdy(in.world_pos));
+    var shadow = vec3<f32>(0.0);
+    if n_dot_l_raw > 0.0 || (shading == 2u && n_dot_l_raw > -0.3) || (DETAIL && coat > 0.0) {
+        shadow = sun_shadow_over(in.world_pos, n, max(n_dot_l_raw, 0.0), in.clip.xy, footprint)
+            * cloud_shadow(in.world_pos);
+    }
     var diffuse = sun_parts.diffuse * shadow;
     if toon {
         diffuse = kd * base.rgb / PI * n_dot_l * shadow;

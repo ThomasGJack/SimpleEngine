@@ -449,6 +449,9 @@ overrides!(
         hlod_distance: f32,
         /// Occlusion Hi-Z sur le GPU (phase 93) : objets cachés non dessinés.
         occlusion: bool,
+        /// Profondeur des objets opaques dessinée d'abord : rien n'est calculé pour les pixels
+        /// cachés.
+        depth_first: bool,
     }
 );
 

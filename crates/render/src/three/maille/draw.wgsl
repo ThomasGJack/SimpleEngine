@@ -14,8 +14,8 @@ struct Scene {
 };
 
 @group(0) @binding(0) var<uniform> scene: Scene;
-@group(0) @binding(1) var shadow_map: texture_depth_2d;
 @group(0) @binding(2) var shadow_sampler: sampler_comparison;
+@group(0) @binding(7) var shadow_map: texture_depth_2d_array;
 
 fn shadow_factor(world_pos: vec3<f32>, n_dot_l: f32) -> f32 {
     if scene.light_dir.w < 0.5 {
@@ -29,11 +29,13 @@ fn shadow_factor(world_pos: vec3<f32>, n_dot_l: f32) -> f32 {
     }
     let bias = max(0.0025 * (1.0 - n_dot_l), 0.0006);
     let texel = scene.shadow.x;
+    let layer = i32(scene.shadow.w);
     var lit = 0.0;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
             let offset = vec2<f32>(f32(x), f32(y)) * texel;
-            lit += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + offset, ndc.z - bias);
+            lit += textureSampleCompareLevel(
+                shadow_map, shadow_sampler, uv + offset, layer, ndc.z - bias);
         }
     }
     return lit / 9.0;
