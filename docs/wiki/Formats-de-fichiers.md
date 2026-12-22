@@ -84,7 +84,7 @@ Depuis la version 2 des scènes, une entité peut en suivre une autre. Le parent
 
 Déplacer la voiture déplace la roue ; la supprimer supprime la roue. Les scènes en version 1 s'ouvrent toujours.
 
-Les composants qui désignent d'autres entités (la maison ou la famille d'un habitant dans `Resident`, les relations dans `Relationships`) emploient ces mêmes `id` : les liens restent justes quand la scène est rechargée.
+Les composants qui désignent d'autres entités (la maison ou la famille d'un habitant dans `Resident`, les relations dans `Relationships`, le chef d'un `NavGroup`) emploient ces mêmes `id` : les liens restent justes quand la scène est rechargée.
 
 ## Conventions
 
