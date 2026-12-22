@@ -22,7 +22,6 @@ use bevy_ecs::schedule::{
     FlattenedDependencies, NodeId, ScheduleBuildError, ScheduleBuildPass, ScheduleGraph, SystemKey,
     SystemSetKey,
 };
-use bevy_ecs::system::System;
 use bevy_ecs::world::World;
 
 use crate::profile::short_system_name;

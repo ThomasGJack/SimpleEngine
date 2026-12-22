@@ -1498,7 +1498,7 @@ struct Marks {
 /// d'un tick à l'autre (collecte en place de la bibliothèque standard).
 fn recycle<'b>(mut rows: Vec<Row<'_>>) -> Vec<Row<'b>> {
     rows.clear();
-    rows.into_iter().filter_map(|_| None).collect()
+    rows.into_iter().map_while(|_| None).collect()
 }
 
 /// Agents traités d'un bloc par un fil : en dessous, un seul fil va plus vite.
