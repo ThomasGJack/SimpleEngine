@@ -138,6 +138,7 @@ static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 fn hundred_vehicles_smooth_at_150_ms() {
     smooth_at_150_ms(
         "terre et mer",
+        false,
         &[
             ("car", 36, [0.0, 0.0], [8.0, 8.0]),
             ("moto", 16, [0.0, 0.0], [8.0, 8.0]),
@@ -154,6 +155,7 @@ fn hundred_aircraft_smooth_at_150_ms() {
     let sky = [150.0, 150.0];
     smooth_at_150_ms(
         "aéronefs",
+        true,
         &[
             ("avion", 40, [0.0, 0.0], sky),
             ("avion-de-ligne", 8, [0.0, 0.0], sky),
@@ -164,7 +166,8 @@ fn hundred_aircraft_smooth_at_150_ms() {
     );
 }
 
-fn smooth_at_150_ms(label: &str, fleet: &[Squad]) {
+/// `built` : la flotte vient des exemples de l'atelier (« moto » existe aussi en simple sorte).
+fn smooth_at_150_ms(label: &str, built: bool, fleet: &[Squad]) {
     let _alone = ONE_AT_A_TIME
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -264,7 +267,7 @@ fn smooth_at_150_ms(label: &str, fleet: &[Squad]) {
         let mut spawned = 2;
         // Un modèle de l'atelier : écrit une fois, posé autant de fois qu'il faut.
         for (kind, ..) in &fleet {
-            if se_vehicle::workshop::example(kind).is_ok() {
+            if built {
                 ai.call("vehicle_design", json!({"name": kind, "example": kind}));
             }
         }
@@ -282,7 +285,6 @@ fn smooth_at_150_ms(label: &str, fleet: &[Squad]) {
                 let fx = f64::from(seed >> 16) / 65_536.0 - 0.5;
                 seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
                 let fz = f64::from(seed >> 16) / 65_536.0 - 0.5;
-                let built = se_vehicle::workshop::example(kind).is_ok();
                 let (x, z) = if built || matches!(kind, "boat" | "plane") {
                     (
                         centre[0] + fx * area[0] * 1.6,
