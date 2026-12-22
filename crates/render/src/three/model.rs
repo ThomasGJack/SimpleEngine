@@ -32,6 +32,9 @@ pub struct SkinVertex {
     pub weights: [f32; 4],
 }
 
+/// Type MIME d'une texture KTX2 placée dans un `.glb` par le build.
+pub const KTX2_MIME: &str = "image/ktx2";
+
 /// Matériau PBR « metallic-roughness » simplifié (celui de glTF et du Principled BSDF de Blender).
 #[derive(Debug, Clone, PartialEq)]
 pub struct MaterialData {
@@ -154,7 +157,8 @@ impl ModelData {
         for (index, image) in gltf.images().enumerate() {
             let data = match image.source() {
                 gltf::image::Source::View { view, mime_type } => {
-                    if mime_type != "image/png" {
+                    // KTX2 : textures compressées par le build (phase 134).
+                    if !matches!(mime_type, "image/png" | KTX2_MIME) {
                         return Err(fail(format!(
                             "texture n° {index} au format « {mime_type} » ; seul le PNG est \
                              accepté (dans Blender : export glTF > Textures > Format « PNG »)"
@@ -175,10 +179,12 @@ impl ModelData {
                     )));
                 }
             };
-            images.push(ImageData::from_png_bytes(
-                data,
-                &format!("{origin}, texture n° {index}"),
-            )?);
+            let origin = format!("{origin}, texture n° {index}");
+            images.push(if data.starts_with(&crate::ktx2::KTX2_IDENTIFIER) {
+                ImageData::from_ktx2_bytes(data, &origin)?
+            } else {
+                ImageData::from_png_bytes(data, &origin)?
+            });
         }
 
         let mut materials: Vec<MaterialData> = gltf

@@ -304,7 +304,7 @@ impl Renderer3d {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let white_texture = upload_rgba(
+        let white_texture = upload_color(
             gpu,
             "se_render.white",
             &ImageData::from_rgba(1, 1, vec![255; 4])?,

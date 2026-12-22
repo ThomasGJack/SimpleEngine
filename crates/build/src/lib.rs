@@ -6,6 +6,7 @@
 //!   `.sepak`, scripts `steamcmd`).
 //!
 //! - [`upgrade`] (phase 157) : mise à jour d'un projet, avec aperçu et retour arrière.
+//! - [`mobile`] (phase 134) : paquet d'assets pour téléphone, textures ASTC ou ETC2.
 //! - [`platforms`] (phase 61) : Windows, Linux, macOS (`.app`), Steam Deck.
 //!
 //! Le binaire `sebuild` expose [`dist::build`] en ligne de commande ; le bouton « Build » de
@@ -13,6 +14,7 @@
 
 pub mod dist;
 mod error;
+pub mod mobile;
 pub mod mods;
 mod multiplayer;
 pub mod pak;
@@ -27,6 +29,7 @@ pub use dist::{
     installed_root,
 };
 pub use error::BuildError;
+pub use mobile::{MobileBuildOptions, MobileBuildReport, build_mobile};
 pub use mods::{
     MODKIT_DIR, MODKIT_FILE, MODKIT_VERSION, ModKitManifest, ModKitReport, ModdableKind,
     ModsSettings, engine_version, export_modkit, matches_any, matches_pattern,
@@ -38,5 +41,5 @@ pub use project::{
     SteamSettings,
 };
 pub use resources::{RESOURCES_DIR, TALK_DIR, stage_resources};
-pub use se_assetpipe::{PipelineReport, TextureMode};
+pub use se_assetpipe::{PipelineReport, TextureMode, TextureTarget};
 pub use web::{WebBuildOptions, WebBuildReport, build_web, copy_web_assets};
