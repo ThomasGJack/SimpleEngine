@@ -62,6 +62,39 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), BuildError> {
     Ok(())
 }
 
+/// Assets que le serveur peut montrer aux joueurs sans qu'une scène du jeu les cite : ceux de
+/// ses réglages (`scene`, `player_sprite`…) et de ses scripts. Les scripts et les réglages du
+/// serveur n'en font pas partie : ils restent chez lui.
+pub(crate) fn served_assets(
+    settings: &MultiplayerSettings,
+    assets: &Path,
+) -> Result<Vec<String>, BuildError> {
+    let config = std::fs::read_to_string(assets.join(&settings.server)).unwrap_or_default();
+    let mut sources: Vec<String> = config
+        .parse::<toml::Table>()
+        .unwrap_or_default()
+        .values()
+        .filter_map(toml::Value::as_str)
+        .filter(|name| !name.is_empty() && assets.join(name).is_file())
+        .map(str::to_owned)
+        .collect();
+    let server_only = format!("{RESOURCES_DIR}/");
+    sources.extend(
+        crate::pak::list_files(assets)?
+            .into_iter()
+            .filter(|file| file.starts_with(&server_only)),
+    );
+    let usage = se_assetpipe::analyze(assets, &sources).map_err(|e| BuildError::Pak {
+        path: assets.display().to_string(),
+        reason: format!("assets montrés par le serveur : {e}"),
+    })?;
+    Ok(usage
+        .used
+        .into_keys()
+        .filter(|file| !file.starts_with(&server_only) && *file != settings.server)
+        .collect())
+}
+
 /// Écrit `multijoueur.toml` dans `beside` et, si un binaire de serveur accompagne `runtime`,
 /// le dossier `serveur/` dans `out`.
 pub(crate) fn write_multiplayer(
@@ -140,8 +173,9 @@ pub(crate) fn write_multiplayer(
              1. Lancer « {script} ». La fenêtre reste ouverte tant que la partie est en ligne.\n\
              2. Donner aux joueurs le dossier « game ». Son fichier « {LAUNCH_FILE} » contient\n   \
                 l'adresse du serveur, actuellement {address}.\n\
-             3. Pour jouer sur un réseau local, y mettre l'adresse de cet ordinateur ; pour jouer\n   \
-                par Internet, louer un serveur ou ouvrir le port UDP sur la box.\n",
+             3. Pour jouer sur un réseau local, y mettre l'adresse de cet ordinateur : le serveur\n   \
+                l'affiche au lancement. Pour jouer par Internet, louer un serveur ou ouvrir le\n   \
+                port UDP sur la box.\n",
             address = settings.address
         ),
     )?;

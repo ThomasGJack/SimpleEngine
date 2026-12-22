@@ -92,6 +92,8 @@ pub(crate) struct SoftFemSystem {
     pub(super) matrix: BlockMatrix,
     pub(super) cg: ConjugateGradient,
     pub(super) cells: Vec<FemCell>,
+    /// SimpleEngine: the cells of the previous step (their buffer is reused).
+    pub(super) old_cells: Vec<FemCell>,
     /// Slots of every cell's `(DIM+1)²` blocks, row-major over its particles.
     pub(super) cell_blocks: Vec<[u32; CELL_BLOCKS]>,
     pub(super) volume_cells: Vec<FemVolumeCell>,
@@ -136,4 +138,22 @@ pub(crate) struct SoftFemSystem {
     pub(super) columns: Vec<Vector>,
     pub(super) column_of: Vec<u32>,
     pub(super) num_columns: usize,
+    /// SimpleEngine: the columns already solved, among the `num_columns` loaded ones.
+    pub(super) solved_columns: usize,
+    /// SimpleEngine: the state the kept operator was assembled at (see [`Self::operator_holds`]).
+    pub(super) kept: Vec<KeptCell>,
+    pub(super) kept_dt: Real,
+    pub(super) kept_zeta: Real,
+    /// SimpleEngine: bumped by every assembly of `matrix`; `step_version` is the one `step_matrix`
+    /// and its factorization come from, `columns_version` the one of `columns`.
+    pub(super) matrix_version: u64,
+    pub(super) step_version: u64,
+    pub(super) columns_version: u64,
+}
+
+/// SimpleEngine: a cell as the kept operator saw it.
+#[derive(Copy, Clone, Debug)]
+pub(super) struct KeptCell {
+    pub(super) rotation: Rotation,
+    pub(super) strain: StrainVector,
 }

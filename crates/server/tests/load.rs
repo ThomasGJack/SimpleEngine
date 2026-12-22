@@ -72,7 +72,9 @@ fn bots_load_measured_by_server_metrics() {
         }
         let added = ai.call("spawn_bots", json!({"n": 200}));
         assert_eq!(added["bots"], 200);
-        thread::sleep(Duration::from_secs(5));
+        // Les mesures portent sur les 100 derniers ticks (5 s) : une seconde de plus en sort
+        // toujours le tick où 200 joueurs arrivent d'un coup, au lieu d'une fois sur deux.
+        thread::sleep(Duration::from_secs(6));
         let m200 = ai.call("server_metrics", json!({}));
         tx.send(m200).unwrap();
         let added = ai.call("spawn_bots", json!({"n": 800}));

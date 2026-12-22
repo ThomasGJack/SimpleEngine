@@ -420,3 +420,23 @@ fn a_frozen_frame_is_not_a_silent_server() {
     }
     assert!(mute.elapsed() > Duration::from_millis(2500));
 }
+
+/// Un serveur gardé pour cet ordinateur ne donne aucune adresse aux autres ; ouvert à tous, il ne
+/// donne jamais la boucle locale, qui désigne chaque joueur lui-même.
+#[test]
+fn the_address_to_share_is_never_this_computer_only() {
+    let open_to = |bind: [u8; 4]| {
+        let config = ServerConfig {
+            bind: bind.into(),
+            port: 0,
+            ..ServerConfig::default()
+        };
+        NetServer::bind(&config, ReplicationRegistry::base()).unwrap()
+    };
+    assert_eq!(open_to([127, 0, 0, 1]).lan_addr(), None);
+    let server = open_to([0, 0, 0, 0]);
+    if let Some(shared) = server.lan_addr() {
+        assert!(!shared.ip().is_loopback() && !shared.ip().is_unspecified());
+        assert_eq!(shared.port(), server.local_addr().unwrap().port());
+    }
+}
