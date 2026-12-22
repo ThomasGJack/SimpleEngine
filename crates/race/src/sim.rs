@@ -2,7 +2,9 @@
 //! il coince, et régler la force des adversaires.
 
 use glam::Vec2;
-use se_vehicle::{CarParams, FLAG_IN_WATER, VehicleParams, VehicleState, initial_state, step};
+use se_vehicle::{
+    CarParams, FLAG_IN_WATER, Surface, VehicleParams, VehicleState, initial_state, step,
+};
 use serde::Serialize;
 
 use crate::driver::{Driver, drive};
@@ -58,13 +60,34 @@ impl TestDrive {
     }
 }
 
-/// Paramètres de voiture, si ce véhicule en est une.
+/// Ce qu'un pilote doit savoir de sa voiture, si ce véhicule en est une. D'une voiture
+/// réaliste, il garde une marge sur ce que les pneus tiennent au mieux.
 #[must_use]
-pub fn car_of(params: &VehicleParams) -> Option<&CarParams> {
+pub fn car_of(params: &VehicleParams) -> Option<CarParams> {
     match params {
-        VehicleParams::Car(car) => Some(car),
+        VehicleParams::Car(car) => Some(*car),
+        VehicleParams::RealCar(p) => {
+            let car = p.as_arcade(p.top_speed());
+            Some(CarParams {
+                brake: car.brake * 0.85,
+                max_lateral_accel: car.max_lateral_accel * 0.85,
+                ..car
+            })
+        }
         _ => None,
     }
+}
+
+/// Comme [`car_of`], sur la route du moment : un pilote ralentit sous la pluie et la neige.
+#[must_use]
+pub fn car_on_road(params: &VehicleParams, state: &VehicleState) -> Option<CarParams> {
+    let mut car = car_of(params)?;
+    if let VehicleParams::RealCar(p) = params {
+        let road = Surface::Asphalt.grip(state.car.wet, state.car.snow, p.tyre_winter);
+        car.brake *= road.grip;
+        car.max_lateral_accel *= road.grip;
+    }
+    Some(car)
 }
 
 /// Place de départ `slot` : deux files derrière la ligne.
@@ -151,7 +174,7 @@ pub fn test_drive(ground: &RaceGround, params: &VehicleParams, skill: f32, laps:
     let mut time = 0.0;
     let mut debt = 0.0;
     for tick in 1..=limit {
-        let input = drive(track, &last, car, &state, &driver, &[], &mut debt, DT);
+        let input = drive(track, &last, &car, &state, &driver, &[], &mut debt, DT);
         state = step(params, &state, input, ground, DT);
         let now = track.project(Vec2::new(state.position.x, state.position.z));
         travelled += track.advance(last.s, now.s);

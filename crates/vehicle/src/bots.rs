@@ -106,7 +106,7 @@ pub fn ai_input(
     // x = +1 tourne à droite (lacet qui diminue).
     let steer = toward(-error, 0.0, 0.08);
     match params {
-        VehicleParams::Car(_) | VehicleParams::Moto(_) => {
+        VehicleParams::Car(_) | VehicleParams::RealCar(_) | VehicleParams::Moto(_) => {
             let sharp = error.abs() > 0.9 && state.ground_speed() > 12.0;
             drive_input(if sharp { 0 } else { 1 }, steer, 0)
         }

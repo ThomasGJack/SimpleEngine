@@ -164,6 +164,50 @@ pub(super) fn pack_key(
         | (u128::from(rank) << 32)
 }
 
+/// Phase 105 : range les éléments `0..n` par clé croissante, dans leur ordre d'origine à clé
+/// égale : `sorted` reçoit leurs indices, `keys` leurs clés sans les 32 bits bas. Une scène a
+/// peu de clés différentes (une par modèle) : les compter évite de comparer chaque objet.
+pub(super) fn group_by_key(
+    n: usize,
+    key: impl Fn(usize) -> u128,
+    sorted: &mut Vec<u32>,
+    keys: &mut Vec<u128>,
+) {
+    // Clés rencontrées et nombre d'éléments ; `recent` évite presque toujours la table.
+    let mut groups: Vec<(u128, u32)> = Vec::new();
+    let mut known: HashMap<u128, u32> = HashMap::new();
+    let mut recent = [u32::MAX; 256];
+    let mut group_of: Vec<u32> = Vec::with_capacity(n);
+    for i in 0..n {
+        let k = key(i);
+        let mixed = ((k >> 32) as u64 ^ (k >> 64) as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let slot = &mut recent[(mixed >> 56) as usize];
+        if groups.get(*slot as usize).is_none_or(|g| g.0 != k) {
+            *slot = *known.entry(k).or_insert_with(|| {
+                groups.push((k, 0));
+                groups.len() as u32 - 1
+            });
+        }
+        groups[*slot as usize].1 += 1;
+        group_of.push(*slot);
+    }
+    let mut by_key: Vec<u32> = (0..groups.len() as u32).collect();
+    by_key.sort_unstable_by_key(|&g| groups[g as usize].0);
+    keys.clear();
+    let mut next = vec![0u32; groups.len()];
+    for g in by_key {
+        let (k, count) = groups[g as usize];
+        next[g as usize] = keys.len() as u32;
+        keys.resize(keys.len() + count as usize, k >> 32);
+    }
+    sorted.resize(n, 0);
+    for (i, &g) in group_of.iter().enumerate() {
+        let place = &mut next[g as usize];
+        sorted[*place as usize] = i as u32;
+        *place += 1;
+    }
+}
+
 /// Phase 91 : la clé compacte (sans indice) désigne-t-elle un objet transparent ?
 pub(super) fn key_transparent(key: u128) -> bool {
     (key >> 67) & 1 == 1
@@ -381,4 +425,28 @@ pub(super) fn view_lods(
         start = end;
     }
     lods
+}
+
+#[cfg(test)]
+mod tests {
+    use super::group_by_key;
+
+    #[test]
+    fn grouping_matches_a_stable_sort() {
+        // Clés comme celles du rendu : transparence, shader, contour et rang du modèle.
+        let key = |i: usize| {
+            let r = (i as u128).wrapping_mul(0x9E37_79B9) >> 7;
+            ((r % 2) << 98) | ((r % 5) << 65) | ((r % 700) << 32)
+        };
+        for n in [0, 1, 40, 20_000] {
+            let mut expected: Vec<u32> = (0..n as u32).collect();
+            expected.sort_by_key(|&i| key(i as usize));
+            // Restes d'une image précédente plus grande.
+            let (mut sorted, mut keys) = (vec![7; 30_000], vec![9; 30_000]);
+            group_by_key(n, key, &mut sorted, &mut keys);
+            assert_eq!(sorted, expected);
+            let wanted: Vec<u128> = expected.iter().map(|&i| key(i as usize) >> 32).collect();
+            assert_eq!(keys, wanted);
+        }
+    }
 }

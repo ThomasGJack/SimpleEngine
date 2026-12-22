@@ -8,8 +8,8 @@ use anyhow::{Context, Result};
 use bevy_ecs::world::World;
 use glam::Vec2;
 use se_assets::{AssetManifest, SyncReport, resolve_in};
-use se_core::{interpolated_transform, scene_entities};
-use se_ecs::{ComponentRegistry, Sprite, SpriteFilter};
+use se_core::{interpolated_transform, scene_entities_with};
+use se_ecs::{Sprite, SpriteFilter};
 use se_render::{TextureFilter, TextureId};
 
 /// Dossier d'assets d'une scène : le premier dossier parent nommé `assets`, sinon le
@@ -263,7 +263,6 @@ fn to_render_filter(filter: SpriteFilter) -> TextureFilter {
 /// Image introuvable ou invalide.
 pub fn collect_sprites<E>(
     world: &mut World,
-    registry: &ComponentRegistry,
     alpha: f32,
     textures: &mut SceneTextures,
     load: &mut impl FnMut(&Path) -> Result<(TextureId, (u32, u32)), E>,
@@ -271,7 +270,7 @@ pub fn collect_sprites<E>(
 where
     E: std::error::Error + Send + Sync + 'static,
 {
-    let entities = scene_entities(world, registry);
+    let entities = scene_entities_with::<Sprite>(world);
     let mut sprites = Vec::with_capacity(entities.len());
     for entity in entities {
         let Ok(entity_ref) = world.get_entity(entity) else {

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "description": "Jouer le modèle 3D, avancer, arrêter.",
+  "project": "collecte-3d",
+  "steps": [
+    {"key": "F5"},
+    {"expect": {"mode": "lecture"}},
+    {"wait": 20},
+    {"tool": {"name": "press_action", "args": {"actions": ["move_right"], "ticks": 10}}},
+    {"expect": {"entity": "heros", "component": "Transform3d", "path": "/translation/0", "above": 0.5}},
+    {"click": "Stop"},
+    {"expect": {"mode": "edition", "unsaved": false}},
+    {"expect": {"entity": "heros", "component": "Transform3d", "path": "/translation/0", "value": 0, "within": 0.02}}
+  ]
+}
