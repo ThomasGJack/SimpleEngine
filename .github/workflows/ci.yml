@@ -180,6 +180,12 @@ jobs:
           cargo nextest --version || cargo install cargo-nextest --locked --root "$tools"
           cargo nextest --version
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # Dossiers de test dans le dossier temporaire du job, vidé par le runner : sinon chaque
+      # passage laisse plus d'un gigaoctet sur la machine interne.
       - run: cargo nextest run --workspace --locked --profile ci
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
       - name: Tests de documentation
         run: cargo test --workspace --locked --doc

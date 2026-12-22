@@ -32,6 +32,8 @@
 
 mod aim_target;
 mod body;
+mod clock;
+mod color_text;
 mod components;
 mod components2d;
 mod components3d;
@@ -66,6 +68,7 @@ mod wind;
 pub use aim_target::AimTarget;
 pub use bevy_ecs;
 pub use body::{BoneSocket, HandTarget, LOOK_AT, LookAt, REACH, Reach, map_body_targets};
+pub use clock::{LONG_PLAY, add_exact, fold_loop, is_zero};
 pub use components::{Name, Sprite, SpriteFilter, Transform};
 pub use components2d::{
     AutoTileRule, Billboard, BillboardMode, Light2d, Light2dKind, Lighting2d, Occluder2d,
@@ -95,7 +98,7 @@ pub use hierarchy::{
     propagate_attachments, refresh_attachments, refresh_children, root_of, set_parent_id,
     world_transform,
 };
-pub use id::{EntityId, EntityIndex, IdAllocator, ensure_id, find_entity, peek_entity};
+pub use id::{EntityId, EntityIndex, IdAllocator, assign_ids, ensure_id, find_entity, peek_entity};
 pub use layers::{
     LayerKind, LayerMask, Layered, MAX_MATERIAL_LAYERS, MaterialLayer, layered_material_from_text,
 };

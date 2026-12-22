@@ -35,6 +35,8 @@ const SPIN_UP: i64 = 420;
 const TOO_FAST: f32 = 60.0;
 /// Part de l'herbe d'une zone qu'un troupeau peut manger en un jour.
 const BITE: f32 = 0.05;
+/// Herbe ordinaire hors des plantations (g/m²).
+const WILD: f32 = 90.0;
 
 /// Joueurs autour desquels la végétation est calculée chaque jour. Vide : partout.
 #[derive(Resource, Debug, Clone, Default)]
@@ -689,8 +691,12 @@ fn band_day(
             }
         }
         if places.is_empty() {
-            // Hors de toute plantation : de quoi vivre, plus juste en hiver.
-            smooth(-6.0, 9.0, w.mean).max(0.75)
+            // Hors de toute plantation : l'herbe de son domaine, plus juste en hiver. Elle
+            // nourrit un nombre limité d'animaux, sinon des lapins se multiplieraient sans fin.
+            let range = bands[i].herd.range;
+            let offered = std::f32::consts::PI * range * range * WILD * BITE / 1000.0;
+            let season = smooth(-6.0, 9.0, w.mean).max(0.75);
+            season * (offered / need.max(1e-6)).min(1.0)
         } else {
             let area = |p: usize| {
                 let size = plantings[p].1.zone_size();
@@ -708,7 +714,7 @@ fn band_day(
             // Autour des plantations, une herbe ordinaire, moins haute en hiver.
             let planted: f32 = places.iter().map(|(p, _)| area(*p)).sum();
             let around = (std::f32::consts::PI * reach * reach - planted).max(0.0);
-            let wild = 90.0 * smooth(-6.0, 9.0, w.mean).max(0.4);
+            let wild = WILD * smooth(-6.0, 9.0, w.mean).max(0.4);
             let offered = offered + around * wild * BITE / 1000.0;
             let share = (need / offered.max(1e-6)).min(1.0);
             for (p, z) in &places {

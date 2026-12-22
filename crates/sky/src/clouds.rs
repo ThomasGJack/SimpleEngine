@@ -1,6 +1,8 @@
 //! Les nuages qui montent : cumulus du ciel et cellules des averses, orages et fronts. Tous se
 //! déduisent de l'état du ciel : même état, mêmes nuages, sur toutes les machines.
 
+use std::cell::RefCell;
+
 use glam::{DVec2, Vec2};
 use se_ecs::{CloudCover, Environment, LivingSky, WeatherSystem, WeatherSystemKind};
 
@@ -84,9 +86,24 @@ impl Updrafts {
     const FIRST: f32 = 150.0;
     const RATIO: f32 = 1.4;
 
-    /// Table pour cet air.
+    /// Table pour cet air. Son calcul prend un tiers de milliseconde et l'air change rarement :
+    /// chaque fil garde sa dernière table.
     #[must_use]
     pub fn new(air: &Air) -> Self {
+        thread_local! {
+            static LAST: RefCell<Option<(Air, Updrafts)>> = const { RefCell::new(None) };
+        }
+        LAST.with_borrow_mut(|last| match last {
+            Some((known, table)) if known == air => table.clone(),
+            _ => {
+                let table = Self::compute(air);
+                *last = Some((*air, table.clone()));
+                table
+            }
+        })
+    }
+
+    fn compute(air: &Air) -> Self {
         Self {
             base: air.cloud_base(),
             table: std::array::from_fn(|i| air.updraft(Self::width(i))),

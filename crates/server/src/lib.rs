@@ -403,6 +403,9 @@ impl GameServer {
         player_state::check(&config.player_save, &engine.registry)
             .map_err(|e| anyhow::anyhow!("[player_save] : {e}"))?;
         let player_save = player_state::SharedPlayerSave::new(config.player_save.clone().into());
+        // Ce qui appartient à un joueur le désigne par son identifiant, qu'il retrouve à son
+        // retour.
+        engine.world.init_resource::<se_net::WorldIds>();
         net.set_state_keeper(Box::new(player_state::AvatarState::new(
             engine.registry.clone(),
             player_save.clone(),
@@ -545,6 +548,7 @@ impl GameServer {
         building::mark_replicated(&mut self.engine.world);
         se_destruction::stream::mark_replicated(&mut self.engine.world);
         actions::mark_replicated(&mut self.engine.world);
+        actions::end_explosions(&mut self.engine.world);
         self.net.assign_net_ids(&mut self.engine.world);
         script_net::send(&mut self.net, &mut self.engine.world);
         if let Some(shard) = self.shard.as_mut() {
