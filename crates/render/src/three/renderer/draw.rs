@@ -563,7 +563,22 @@ impl Renderer3d {
         if let Some(sky) = &frame.sky {
             self.nature.ensure_samples(&gpu.device, msaa);
             self.nature
-                .prepare(gpu, sky, &frame.camera, aspect, frame.water, frame.grass);
+                .prepare(gpu, sky, &frame.camera, aspect, frame.grass);
+        }
+        let has_glass = culled.main.iter().any(|g| g.transparent);
+        let has_liquid = !frame.water.is_empty() || !frame.tanks.is_empty();
+        if has_liquid {
+            if frame.sky.is_none() {
+                self.nature.prepare_without_sky(
+                    gpu,
+                    &frame.camera,
+                    aspect,
+                    (&frame.light, frame.clear_color, frame.time),
+                );
+            }
+            self.liquid
+                .get_or_insert_with(|| LiquidRenderer::new(gpu, self.nature.shared().0))
+                .prepare(gpu, msaa, size, (frame.water, frame.tanks), has_glass);
         }
         self.effects.set_far_update(settings.budget.far_update_m);
         self.effects.prepare(
@@ -586,17 +601,25 @@ impl Renderer3d {
             self.record_occlusion(gpu, encoder, &culled, main_view_proj, (size, msaa));
             self.timer.mark(encoder, "pré-passe et occlusion (Hi-Z)");
         }
-        let has_glass = culled.main.iter().any(|g| g.transparent);
         let late = self.effects.has_late_work() || has_glass;
         self.draw_scene(
             encoder,
             frame,
             (&culled.main, culled.occlusion.as_ref()),
             order.is_empty(),
-            (msaa, late),
+            (msaa, late || has_liquid),
             rt_group.as_ref(),
         );
         self.timer.mark(encoder, "scène (opaques, ciel, foules)");
+        if has_liquid {
+            if has_glass {
+                self.vitrail.ensure_samples(&gpu.device, 1);
+                self.post.copy_depth(&gpu.device, encoder);
+                self.accumulate_glass(gpu, encoder, &settings, &culled, (size, msaa), &rt_group);
+            }
+            self.draw_liquids(gpu, encoder, frame, msaa, (late, has_glass));
+            self.timer.mark(encoder, "liquides");
+        }
         // Passe tardive : décals (profondeur lue), verre et particules (profondeur testée).
         // Maille relit aussi la profondeur (pyramide pour l'image suivante).
         let depth_copied = late || (msaa > 1 && !self.maille.is_empty());
@@ -607,23 +630,8 @@ impl Renderer3d {
         // les particules.
         if late {
             if has_glass {
-                let transparent = culled.main.iter().filter(|g| g.transparent).count() as u32;
-                if let Some(depth) = self.post.scene_views().map(|(d, _)| d) {
-                    self.vitrail.prepare(
-                        gpu,
-                        encoder,
-                        size,
-                        &settings.transparency,
-                        depth,
-                        transparent,
-                    );
-                }
                 self.draw_late(gpu, encoder, LatePart::Decals, msaa);
-                if let Some((mut pass, group)) = self.vitrail.begin_accumulate(encoder) {
-                    pass.set_bind_group(2, group, &[]);
-                    let groups = (culled.main.as_slice(), None);
-                    self.draw_groups(&mut pass, groups, true, rt_group.as_ref(), msaa);
-                }
+                self.accumulate_glass(gpu, encoder, &settings, &culled, (size, msaa), &rt_group);
                 self.draw_late(gpu, encoder, LatePart::Rest, msaa);
             } else {
                 self.draw_late(gpu, encoder, LatePart::All, msaa);
@@ -631,7 +639,11 @@ impl Renderer3d {
             self.timer
                 .mark(encoder, "passe tardive (verre, décals, particules)");
         }
-        if frame.stereo.is_some() {
+        if has_liquid {
+            // La surface est dans la profondeur : ce qui est vu à travers ne doit pas être
+            // tenu pour caché à l'image suivante.
+            self.maille.invalidate_hzb();
+        } else if frame.stereo.is_some() {
             // L'image suivante est celle de l'autre œil : une pyramide faite ici y cacherait
             // des objets visibles de lui seul.
             self.maille.invalidate_hzb();

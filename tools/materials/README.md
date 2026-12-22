@@ -26,6 +26,21 @@ Le dossier des sources contient :
 
 `raw/` contient les tables recopiées depuis des publications (Wood Handbook de l'USDA, couleurs mesurées de bois, frottements, rebonds) ; chaque fichier cite la sienne en tête.
 
+## Liquides et gaz (phase 153)
+
+`import_fluids.py` construit `materials/liquid.toml`, `materials/gas.toml` et `fluid_spectra.toml`, avec les mêmes règles.
+
+```
+pip install CoolProp chemicals thermo numpy
+python3 -I tools/materials/import_fluids.py <dossier des sources>
+```
+
+- Corps purs : [CoolProp](https://github.com/CoolProp/CoolProp) (MIT), confirmé par les tables de [chemicals](https://github.com/CalebBell/chemicals) et [thermo](https://github.com/CalebBell/thermo) (MIT) qui viennent de mesures.
+- Mélanges et métaux fondus : `raw/fluid_literature.csv`, chaque ligne avec sa publication.
+- Absorption de l'eau : `raw/water_visible.csv`. Absorption et diffusion du lait, des jus, du vin et de la bière : table de [pbrt-v3](https://github.com/mmp/pbrt-v3) (BSD), mesurée par Jensen et al. (2001) et Narasimhan et al. (2006).
+
+Une couleur choisie faute de mesure est marquée `estimated`.
+
 ## Règles
 
 - MatWeb n'est pas utilisable (redistribution interdite) : ses valeurs sont refusées par le script, même recopiées ailleurs.

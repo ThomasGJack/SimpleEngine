@@ -21,8 +21,8 @@ mod sight;
 mod system;
 
 pub use component::{
-    Hearing, MAX_PERCEPTS, Mood, NoiseMaker, PerceivedBy, Percept, Perception, SeeThrough, Senses,
-    Sight, place_names,
+    Hearing, Landmarks, MAX_PERCEPTS, Mood, NoiseMaker, PerceivedBy, Percept, Perception,
+    SeeThrough, Senses, Sight, all_place_names, place_names,
 };
 pub use hearing::{Heard, MAX_AUDIBLE_RANGE, WALL_LOSS_DB, audible_range, hear, level_at};
 pub use noise::STEP_DB;
