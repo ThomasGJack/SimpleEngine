@@ -32,10 +32,10 @@ Dans l'éditeur, ouvre le panneau **Atelier**, à côté de l'inspecteur.
 | `voiture-caravane`, `camion-remorque` | un véhicule et sa remorque |
 | `train`, `train-marchandises` | une locomotive et ses wagons, avec leur voie |
 | `pelleteuse`, `chargeuse`, `bulldozer` | engins de chantier |
-| `bateau` | vedette de 6 m |
+| `bateau`, `voilier` | vedette de 6 m ; voilier poussé par le vent |
 | `avion` | avion léger à hélice |
 | `helicoptere`, `drone` | rotor principal et anticouple, ou quatre rotors |
-| `sous-marin` | plonge avec ses ballasts |
+| `sous-marin` | plonge avec ses ballasts, avec un sonar |
 | `vaisseau` | propulseurs dans toutes les directions |
 
 ## Motos et vélos
@@ -71,6 +71,20 @@ Tiens le **frein à main** (Espace) pour commander le bras :
 
 Les curseurs **Bras hydraulique** de l'atelier font la même chose, et règlent la charge portée. Bras tendu et trop chargé, l'engin bascule.
 
+## Bateaux et voiliers
+
+Un bateau flotte sur la forme de sa coque : plus il est lourd, plus il s'enfonce. Garde le poids en bas. Une grosse charge sur le pont, et il se couche au premier virage. La section **Flottaison** de l'atelier affiche le tirant d'eau et l'angle à partir duquel il chavire.
+
+Le voilier avance avec le vent de la scène. Il ne remonte pas droit face au vent : pars en biais, d'un côté puis de l'autre.
+
+**Percer** ouvre un trou dans la coque. L'eau entre d'autant plus vite que le trou est profond, et le bateau penche avant de couler. Trois réglages de la coque aident à le sauver : `compartments` (des cloisons), `pump` (une pompe) et `foam` (de la mousse qui flotte toujours).
+
+## Sous-marins
+
+**Page bas** remplit les ballasts, **Page haut** les vide. Sans rien toucher, le sous-marin garde sa profondeur. Regarde « cède à » dans la section **Flottaison** : plus bas, la coque s'écrase. Une coque plus épaisse (`thickness`) descend plus profond, mais pèse plus.
+
+Le sonar actif donne la distance de chaque coque, et trahit ta position. Le sonar passif écoute les moteurs sans se faire entendre, et n'indique qu'une direction.
+
 ## Changer une pièce
 
 Clique sur une pièce de la liste : sa place, sa taille et ses réglages apparaissent. La masse, le centre de gravité et l'inertie sont recalculés depuis les pièces et leurs matériaux. Un lourd chargement à l'arrière lève l'avant ; un moteur plus fort demande des freins plus gros. L'atelier prévient quand quelque chose ne va pas : ailes trop petites, rotor trop faible, coque qui coule, ballasts insuffisants.
@@ -94,6 +108,8 @@ Chaque pièce a un état, de 100 % à 0. Elle s'use en servant, et un choc abîm
 | `vehicle_arm` | place le bras d'un engin et sa charge |
 | `vehicle_rails` | pose une voie ferrée |
 | `vehicle_bench` | banc d'essai, avec courbes |
+| `vehicle_leak` | perce, bouche ou remplit une coque |
+| `vehicle_sonar` | écoute sous l'eau |
 | `vehicle_repair` | répare une pièce ou tout le véhicule |
 | `vehicle_convert` | traduit un ancien véhicule en pièces |
 
@@ -108,7 +124,7 @@ function on_start(self: EntityId)
 end
 ```
 
-`vehicle.set_trailers`, `vehicle.set_arm` et `vehicle.rails` font la même chose que les outils du même nom. `vehicle.state` donne l'état des pièces, `vehicle.repair` les répare : de quoi faire un garage dans ton jeu. La liste complète est dans l'[API Luau](API-Luau).
+`vehicle.set_trailers`, `vehicle.set_arm` et `vehicle.rails` font la même chose que les outils du même nom. `vehicle.state` donne l'état des pièces, `vehicle.repair` les répare : de quoi faire un garage dans ton jeu. Pour un bateau, `vehicle.naval`, `vehicle.leak` et `vehicle.sonar`. La liste complète est dans l'[API Luau](API-Luau).
 
 ## Anciens véhicules
 

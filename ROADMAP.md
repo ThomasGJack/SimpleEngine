@@ -469,10 +469,12 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** motos et vélos (inclinaison, contre-braquage, poids du pilote, fourche, roue arrière, chute) ; quads, camions à remorque articulée, engins à chenilles, trains sur rails avec attelages, engins de chantier à bras hydraulique (phase 156).
 - **Validé si :** à 15 m/s dans un virage de 30 m de rayon, une moto penche d'environ 37°, à 2° près ; une remorque trop chargée à l'arrière se met à osciller ; un train de 20 wagons s'arrête sur la distance calculée, à 10 % près.
 
-### [ ] Phase 168 — Bateaux et sous-marins
+### [x] Phase 168 — Bateaux et sous-marins
 - **Vague :** 3 (après les phases 153, 161 et 166)
 - **Livrables :** flottaison calculée sur la vraie forme de la coque, stabilité, roulis et chavirement ; résistance de l'eau, hélice, gouvernail, voile poussée par le vent (phase 158) ; voie d'eau et compartiments qui se remplissent jusqu'au naufrage ; sous-marins : ballasts, barres de plongée, pression selon la profondeur et rupture de la coque (phase 156), sonar.
 - **Validé si :** le tirant d'eau d'une coque simple suit Archimède à 2 % près ; un bateau trop chargé en hauteur chavire ; en eau profonde, le sillage s'ouvre d'environ 19,5° de chaque côté ; un sous-marin équilibré garde sa profondeur, puis sa coque cède sous la limite calculée.
+- **État :** validé le 2026-12-22 par MCP seul (`crates/client/tests/naval168.rs`). Barge : 1,00 m de tirant d'eau, à moins de 2 % d'Archimède. La même charge laisse le bateau droit en bas et le retourne en haut. Sillage : aucun pixel de vague hors du coin de 19,5°. Sous-marin : 18,47 m tenus pendant une minute, coque cédée au passage de la limite calculée, 261 m.
+- **Reste pour d'autres phases :** vagues d'un bateau dans l'eau simulée de la phase 161, usure par le sel, torpilles et combat naval.
 
 ### [ ] Phase 169 — Avions et hélicoptères
 - **Vague :** 3 (après les phases 158 et 166)

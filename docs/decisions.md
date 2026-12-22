@@ -1486,6 +1486,22 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | État du conducteur | Paquet porté de 255 à 512 octets | Remorques et bras s'y ajoutent sans être tronqués |
 | Vent | Pas encore sur les deux-roues | `Flow.wind` arrive avec la phase 166 fusionnée au lot |
 
+## Bateaux et sous-marins (phase 168) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Flottaison | La coque est un maillage fermé ; la pression de l'eau est sommée sur chaque triangle mouillé, coupé par la surface | Tirant d'eau, stabilité et chavirement en sortent sans réglage |
+| Résistance | Frottement (ligne ITTC 1957) et vagues selon la vitesse rapportée à la longueur | Une coque courte bute sur sa propre vague, comme en vrai |
+| Compartiments | Six au plus pour tout le véhicule ; l'eau entre par la loi de Torricelli et court du côté bas | Tient dans l'état envoyé au conducteur ; l'eau libre fait chavirer |
+| Moteur noyé | Il s'arrête quand l'eau embarquée dépasse 60 % du volume de la coque | Pas de circuit d'admission à décrire |
+| Air comprimé | Chasser l'eau en coûte plus en profondeur (Boyle et Mariotte) ; les petites corrections passent par la pompe | Un sous-marin qui plonge et remonte sans cesse finit à court d'air |
+| Rupture de coque | Pression de flambage d'un tube raidi, d'après l'épaisseur, la matière et l'écart des couples | La profondeur limite est connue avant de plonger |
+| Sillage | Ondes stationnaires de Kelvin, calculées une fois dans une table de huit tailles, puis posées derrière chaque bateau et courbées avec sa route | Le bon angle sans simuler la mer ; le serveur et l'image lisent la même hauteur |
+| Limite du sillage | Huit dessinés par étendue d'eau, les plus proches de la caméra ; eau profonde seulement | Coût borné ; près du bord, l'angle réel s'ouvre davantage |
+| Eau qui coule (161) | Un sillage n'y est pas dessiné | Cette eau fait déjà ses propres vagues autour des corps |
+| Sonar | Équation du sonar, à la demande, sans composant répliqué ; le relief du fond cache, pas les autres coques | Rien ne coûte tant que personne n'écoute |
+| Sonar hors de l'eau | Réponse vide avec `under_water: false`, et non une erreur | Un script qui écoute à chaque tick ne remplit pas la console |
+
 ## Déplacer un objet dans une grande scène 3D (suite des phases 65 et 146)
 
 | Sujet | Décision | Raison |
