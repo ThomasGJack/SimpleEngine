@@ -424,6 +424,7 @@ impl GameServer {
         {
             let _s = profiler.scope("entrées");
             self.net.apply_inputs(&mut self.engine.world, step);
+            se_action::ActionServer::free_dead_hands(&mut self.engine.world, &mut self.xr);
             self.xr.tick(&mut self.net, &mut self.engine.world);
             for event in self.xr.drain_events() {
                 match event {
