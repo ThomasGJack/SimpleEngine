@@ -22,6 +22,7 @@ mod drag;
 mod field;
 mod flow;
 mod gust;
+mod patch;
 mod profile;
 mod source;
 mod system;
@@ -33,5 +34,6 @@ pub use authoring::{
 pub use drag::{AIR_DENSITY, AirPush, Airfoil};
 pub use field::WindField;
 pub use flow::FlowLimits;
+pub use patch::WindPatch;
 pub use profile::{gust_factor, height_factor};
 pub use system::{WindConfig, WindReport, install_wind, refresh_field, wind_step};

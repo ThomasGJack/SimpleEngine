@@ -18,6 +18,10 @@ struct Emitter {
     spawn: vec4<u32>,
     // dt, temps.
     time: vec4<f32>,
+    // xyz : vent (m/s) ; w : hauteur de l'émetteur.
+    wind: vec4<f32>,
+    // xyz : vent 8 m plus haut.
+    wind_above: vec4<f32>,
 };
 
 struct Particle {

@@ -44,6 +44,61 @@ impl Ambient {
     }
 }
 
+/// Part du vent qui ne bouge pas en un point.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Still {
+    p: Vec3,
+    mean: Vec3,
+    /// Rotation des rafales, dans le sens de l'écoulement.
+    turn: Vec2,
+    strength: f32,
+    /// Part verticale des rafales.
+    rise: f32,
+}
+
+impl Default for Still {
+    fn default() -> Self {
+        Self {
+            p: Vec3::ZERO,
+            mean: Vec3::ZERO,
+            turn: Vec2::X,
+            strength: 0.0,
+            rise: 0.0,
+        }
+    }
+}
+
+/// Vent libre, carte et sources dont dépendent des [`Still`].
+#[derive(Clone)]
+pub(crate) struct Steady {
+    ambient: Ambient,
+    ground: f32,
+    map: Option<Arc<FlowMap>>,
+    sources: Arc<Vec<Placed>>,
+}
+
+impl PartialEq for Steady {
+    fn eq(&self, other: &Self) -> bool {
+        let same_map = match (&self.map, &other.map) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        same_map
+            && self.ambient == other.ambient
+            && self.ground == other.ground
+            && *self.sources == *other.sources
+    }
+}
+
+impl std::fmt::Debug for Steady {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Steady")
+            .field("ambient", &self.ambient)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Vent partout dans le monde, à l'instant du dernier tick. Présent dès qu'une scène a un
 /// `Environment` ou une source de vent ; absent, l'air est immobile.
 #[derive(Resource, Clone)]
@@ -191,28 +246,38 @@ impl WindField {
     }
 
     fn sample(&self, p: Vec3, gusts: bool) -> Vec3 {
-        if !p.is_finite() {
-            return Vec3::ZERO;
+        let still = self.still(p);
+        if gusts {
+            self.gusty(&still)
+        } else {
+            still.mean
         }
-        let mut wind = Vec3::ZERO;
+    }
+
+    /// Tout ce qui ne change pas en `p` tant que [`Self::steady`] reste le même.
+    pub(crate) fn still(&self, p: Vec3) -> Still {
+        let mut still = Still {
+            p,
+            ..Still::default()
+        };
+        if !p.is_finite() {
+            still.p = Vec3::ZERO;
+            return still;
+        }
         if self.speed > 0.0 {
             let height = p.y - self.ground_at(p);
             let free = height_factor(height, self.ambient.roughness);
             let flow = self.unit_flow(p, free);
-            wind = flow * self.speed;
-            if gusts && height > 0.0 {
-                let strength = flow.length() / free.max(0.1);
-                let mut gust = self.turbulence.at(p);
-                // Au ras du sol, l'air ne monte ni ne descend.
-                gust.y *= (height / 5.0).min(1.0);
+            still.mean = flow * self.speed;
+            if height > 0.0 {
                 // La rafale suit l'écoulement : déviée, freinée ou accélérée comme lui.
+                still.strength = (flow.length() / free.max(0.1)).min(2.0);
+                // Au ras du sol, l'air ne monte ni ne descend.
+                still.rise = (height / 5.0).min(1.0);
                 let flat = Vec2::new(flow.x, flow.z);
                 if flat.length_squared() > 1e-6 {
-                    let turn = Vec2::new(self.along.x, -self.along.z).rotate(flat.normalize());
-                    let g = turn.rotate(Vec2::new(gust.x, gust.z));
-                    gust = Vec3::new(g.x, gust.y, g.y);
+                    still.turn = Vec2::new(self.along.x, -self.along.z).rotate(flat.normalize());
                 }
-                wind += gust * strength.min(2.0);
             }
         }
         for source in self.sources.iter() {
@@ -224,8 +289,54 @@ impl WindField {
                 Some(map) if source.is_blocked_by_walls() => map.clear_between(source.position, p),
                 _ => 1.0,
             };
-            wind += blow * through;
+            still.mean += blow * through;
         }
-        wind
+        still
+    }
+
+    /// Vent de cet instant à partir de la part immobile.
+    pub(crate) fn gusty(&self, still: &Still) -> Vec3 {
+        if still.strength <= 0.0 {
+            return still.mean;
+        }
+        let gust = self.turbulence.at(still.p);
+        let flat = still.turn.rotate(Vec2::new(gust.x, gust.z));
+        still.mean + Vec3::new(flat.x, gust.y * still.rise, flat.y) * still.strength
+    }
+
+    /// Ce dont dépendent les [`Still`] ; `None` pendant le passage d'une carte à l'autre.
+    pub(crate) fn steady(&self) -> Option<Steady> {
+        (!self.is_fading()).then(|| Steady {
+            ambient: Ambient {
+                drift: [0.0; 2],
+                ..self.ambient
+            },
+            ground: self.ground,
+            map: self.map.clone(),
+            sources: Arc::clone(&self.sources),
+        })
+    }
+
+    /// Rugosité du sol (m).
+    #[must_use]
+    pub fn roughness(&self) -> f32 {
+        self.ambient.roughness
+    }
+
+    /// Le même vent `seconds` secondes plus tard (ou plus tôt) : image entre deux ticks.
+    #[must_use]
+    pub fn later(&self, seconds: f32) -> Self {
+        let mut later = self.clone();
+        for (drift, wind) in later
+            .ambient
+            .drift
+            .iter_mut()
+            .zip(self.ambient.wind.to_array())
+        {
+            *drift += wind * seconds;
+        }
+        let sigma = self.speed * gust_factor(self.ambient.roughness) * self.ambient.gusts;
+        later.turbulence = Gusts::new(sigma, self.along, later.ambient.drift);
+        later
     }
 }

@@ -48,6 +48,7 @@ mod shadow_cache;
 mod simplify;
 mod upscale;
 mod vitrail;
+mod wind_map;
 
 pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
@@ -119,3 +120,4 @@ pub use residency::{
 pub use simplify::{LodBuild, LodLevel, build_lods, simplify_mesh};
 pub use upscale::{DynamicResolution, UpscaleMode, Upscaler, Upscaling};
 pub use vitrail::VitrailStats;
+pub use wind_map::WindMap;

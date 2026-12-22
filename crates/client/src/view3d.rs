@@ -638,6 +638,10 @@ pub struct Scene3d {
     pub point_lights: Vec<PointLight>,
     /// Sonde de réflexion (premier composant `ReflectionProbe`, phase 20).
     pub reflection_probe: Option<ReflectionProbe>,
+    /// Vent réel à l'instant affiché (phase 158).
+    pub wind: Option<se_wind::WindField>,
+    /// Grille de vent autour de la caméra, pour l'herbe, les arbres et la pluie.
+    pub wind_map: Option<se_render::WindMap>,
 }
 
 /// Sprite 2.5D à placer face à la caméra.
@@ -750,6 +754,29 @@ impl Scene3d {
         } else {
             anyhow::bail!("Animator : {}", errors.join(" ; "))
         }
+    }
+
+    /// Échantillonne le vent autour de `eye` : tout ce qui plie dans l'image lit cette grille.
+    pub fn map_wind(&mut self, world: &mut World, eye: Vec3) {
+        use se_wind::{WindPatch, height_factor};
+        // Sans ciel, il n'y a ni herbe ni pluie.
+        let (Some(field), Some(_)) = (&self.wind, &self.sky) else {
+            return;
+        };
+        let mut patch = world.get_resource_or_insert_with(WindPatch::default);
+        patch.update(field, eye);
+        let ((low_center, low), (high_center, high)) = (patch.low(), patch.high());
+        let roughness = field.roughness();
+        self.wind_map = Some(se_render::WindMap {
+            low_center,
+            low_cell: WindPatch::LOW_CELL,
+            low: low.to_vec(),
+            high_center,
+            high_cell: WindPatch::HIGH_CELL,
+            high: high.to_vec(),
+            low_ratio: height_factor(WindPatch::LOW_HEIGHT, roughness)
+                / height_factor(WindPatch::HIGH_HEIGHT, roughness).max(1e-3),
+        });
     }
 
     /// Boîte englobante des instances et des personnages de foule.
@@ -895,6 +922,7 @@ impl Scene3d {
                     joint_palette: &self.joint_palette,
                     morph_weights: &self.morph_weights,
                     sky: self.sky,
+                    wind_map: self.wind_map.as_ref(),
                     water: &self.water,
                     tanks: &self.tanks,
                     grass: &self.grass,
@@ -977,6 +1005,8 @@ where
         quality: None,
         point_lights: Vec::new(),
         reflection_probe: None,
+        wind: None,
+        wind_map: None,
     };
     let time = world.get_resource::<se_core::Tick>().map_or(0, |t| t.0) as f32
         * world
@@ -986,6 +1016,10 @@ where
         .get_resource::<se_core::FixedStep>()
         .map_or(0.05, |s| s.0);
     scene.time = time;
+    // Le champ est celui du dernier tick ; l'image montre un instant entre les deux derniers.
+    scene.wind = world
+        .get_resource::<se_wind::WindField>()
+        .map(|field| field.later((alpha - 1.0) * step));
     let mut light_found = false;
     // Chemin rapide (phase 65) : les `Model3d` sont lus par une requête typée, sans chercher
     // une vingtaine de composants rares sur chaque entité (≈ 450 ns par entité : 23 ms par
@@ -1177,11 +1211,14 @@ where
             scene.settings = Some(settings.clone());
         }
         if let Some(emitter) = entity_ref.get::<se_ecs::ParticleEmitter>() {
-            scene.particles.push(crate::effects3d::particle_system(
-                entity.to_bits(),
-                transform.matrix(),
-                emitter,
-            ));
+            let mut system =
+                crate::effects3d::particle_system(entity.to_bits(), transform.matrix(), emitter);
+            if let Some(wind) = &scene.wind {
+                let at = transform.translation + Vec3::Y * 0.5;
+                system.params.wind = wind.at(at);
+                system.params.wind_above = wind.at(at + Vec3::Y * 8.0);
+            }
+            scene.particles.push(system);
         }
         if let Some(decal) = entity_ref.get::<se_ecs::Decal3d>() {
             scene
@@ -1516,6 +1553,7 @@ pub fn render_window(
     let aspect = w.max(1) as f32 / h.max(1) as f32;
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
     let camera = scene.camera_or_framing(three, aspect);
+    scene.map_wind(world, camera.position);
     let post = prepare_post(
         world,
         gpu,
@@ -1774,6 +1812,7 @@ fn offscreen_frame<T>(
         // Point de vue libre : une seule vue.
         scene.views.clear();
     }
+    scene.map_wind(&mut engine.world, camera.position);
     let frame = FrameSettings {
         post,
         dt: 1.0 / 60.0,

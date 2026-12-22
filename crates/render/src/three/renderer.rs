@@ -52,6 +52,7 @@ use super::shadow_cache::{
     CachePolicy, ShadowCache, ShadowDecision, ShadowKind, ShadowRequest, Signature,
 };
 use super::upscale::{UpscaleMode, Upscaler, Upscaling};
+use super::wind_map::{WindBuffer, WindMap};
 use super::{
     Camera3d, CrowdAgent, CrowdModelId, DirectionalLight, ModelData, Skeleton, SkinVertex, Vertex3d,
 };
@@ -156,6 +157,8 @@ pub struct Frame3d<'a> {
     pub morph_weights: &'a [f32],
     /// Ciel physique, nuages, brouillard, pluie / neige, vent et saison (phase 22).
     pub sky: Option<Sky>,
+    /// Vent local autour de la caméra (phase 158) ; `None` : celui du ciel, partout le même.
+    pub wind_map: Option<&'a WindMap>,
     /// Étendues d'eau ou d'un autre liquide.
     pub water: &'a [WaterSurface],
     /// Cuves, verres et aquariums (phase 153).
@@ -205,6 +208,7 @@ impl<'a> Frame3d<'a> {
             crowd: &[],
             morph_weights: &[],
             sky: None,
+            wind_map: None,
             water: &[],
             tanks: &[],
             grass: &[],
@@ -562,6 +566,8 @@ pub struct Renderer3d {
     /// Phase 73 : doubles des modèles Maille (champ de Lueur, géométrie du ray tracing).
     maille_proxies: BTreeMap<u32, MailleRays>,
     nature: NatureRenderer,
+    /// Vent local (phase 158).
+    wind: WindBuffer,
     /// Phase 153 : créé à la première image qui contient un liquide.
     liquid: Option<LiquidRenderer>,
     /// Phase 70 : éclairage global dynamique.
@@ -2258,7 +2264,8 @@ impl Renderer3d {
         let outlines = vec![(1, outline_set(device, &pipeline_layout, &shader, 1))];
         let capture_pipelines = capture_set(device, &pipeline_layout, &shader);
         let post = PostProcessor::new(gpu, target_format)?;
-        let maille = MailleRenderer::new(gpu, &scene_layout, &shadow_layout);
+        let wind = WindBuffer::new(device);
+        let maille = MailleRenderer::new(gpu, &scene_layout, &shadow_layout, wind.buffer());
         Ok(Self {
             base_module: shader,
             base,
@@ -2323,14 +2330,15 @@ impl Renderer3d {
             rt_used: false,
             rt_stats: RayTracingStats::default(),
             early_submitted: false,
-            massive: MassiveRenderer::new(gpu),
+            massive: MassiveRenderer::new(gpu, wind.buffer()),
             maille,
             maille_proxies: BTreeMap::new(),
             ranks_dirty: false,
             hlod: HlodCache::default(),
             hlod_stats: (0, 0),
             hlod_scratch: Vec::new(),
-            nature: NatureRenderer::new(gpu),
+            nature: NatureRenderer::new(gpu, wind.buffer()),
+            wind,
             liquid: None,
             lueur,
             timer: GpuTimer::new(&gpu.device, &gpu.queue),
@@ -3803,6 +3811,7 @@ impl Renderer3d {
         cpu.mark("tri par vue, poses et envoi des instances");
 
         // Maille d'abord : ses clusters retenus pour la caméra projettent aussi leur ombre.
+        self.wind.write(gpu, frame.wind_map);
         let foliage = frame.sky.as_ref().map(FoliageParams::from);
         self.maille.prepare(
             gpu,

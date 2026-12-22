@@ -100,6 +100,17 @@ fn cs_simulate(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     vel += emitter.gravity_drag.xyz * dt;
     vel = vel / (1.0 + emitter.gravity_drag.w * dt);
+    // Vent (phase 158) : la traînée tire vers la vitesse de l'air, jamais au-delà. Sans vent,
+    // rien ne change.
+    let above = clamp((p.pos_age.y - emitter.wind.w) / 8.0, 0.0, 1.0);
+    let wind = mix(emitter.wind.xyz, emitter.wind_above.xyz, above);
+    let speed = length(wind);
+    if speed > 1e-3 {
+        let along = wind / speed;
+        let missing = max(speed - dot(vel, along), 0.0);
+        let grip = max(emitter.gravity_drag.w, 1.5) * (1.0 + speed / 10.0);
+        vel += along * missing * (1.0 - exp(-grip * dt));
+    }
     p.pos_age = vec4<f32>(p.pos_age.xyz + vel * dt, age);
     p.vel_life = vec4<f32>(vel, p.vel_life.w);
     particles[i] = p;

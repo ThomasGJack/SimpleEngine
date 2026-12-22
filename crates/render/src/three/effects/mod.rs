@@ -50,6 +50,10 @@ pub struct ParticleParams {
     pub gravity: Vec3,
     /// Freinage.
     pub drag: f32,
+    /// Vent (m/s) à la hauteur de l'émetteur : les particules prennent sa vitesse (phase 158).
+    pub wind: Vec3,
+    /// Vent (m/s) 8 m plus haut, pour la fumée qui monte.
+    pub wind_above: Vec3,
     /// Tourbillons.
     pub turbulence: f32,
     /// Zone d'émission.
@@ -82,6 +86,8 @@ impl Default for ParticleParams {
             spread: 25.0,
             gravity: Vec3::ZERO,
             drag: 0.0,
+            wind: Vec3::ZERO,
+            wind_above: Vec3::ZERO,
             turbulence: 0.0,
             shape: EmitterKind::Point,
             radius: 0.2,
@@ -201,6 +207,8 @@ struct EmitterUniform {
     color_end: [f32; 4],
     spawn: [u32; 4],
     time: [f32; 4],
+    wind: [f32; 4],
+    wind_above: [f32; 4],
 }
 
 #[repr(C)]
@@ -845,6 +853,8 @@ impl EffectsRenderer {
                         p.seed.wrapping_mul(31).wrapping_add(emitter.frame),
                     ],
                     time: [*dt, time + slot as f32 * 0.37, 0.0, 0.0],
+                    wind: p.wind.extend(system.transform.w_axis.y).to_array(),
+                    wind_above: p.wind_above.extend(0.0).to_array(),
                 };
                 emitter.cursor = (emitter.cursor + count) % emitter.capacity;
                 let offset = slot as u64 * SLOT_SIZE;

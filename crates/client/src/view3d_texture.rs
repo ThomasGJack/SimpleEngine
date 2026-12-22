@@ -166,6 +166,7 @@ pub fn render_texture(
     scene.simulate_cloth(world, gpu, three);
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
     let camera = choose(scene.camera_or_framing(three, aspect));
+    scene.map_wind(world, camera.position);
     let post = prepare_post(
         world,
         gpu,
@@ -182,7 +183,9 @@ pub fn render_texture(
         joint_palette: &scene.joint_palette,
         morph_weights: &scene.morph_weights,
         sky: scene.sky,
+        wind_map: scene.wind_map.as_ref(),
         water: &scene.water,
+        tanks: &scene.tanks,
         grass: &scene.grass,
         crowd: &agents,
         point_lights: &scene.point_lights,
