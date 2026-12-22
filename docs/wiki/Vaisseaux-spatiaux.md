@@ -15,18 +15,34 @@ Demande à l'IA : « Pose une fusée ici, mets une station en orbite à 400 km, 
 | Se détacher, rentrer | `space_fly` avec `goal: "undock"`, puis `goal: "land"` | `space.fly` |
 | Tout mesurer | `space_state` | `space.state` |
 
-La fusée revient à moins de 100 m de son pas de tir. Pour un autre endroit, donne `at: [x, y, z]`. Il doit se trouver sous l'orbite : pars de l'équateur (latitude 0) pour retrouver une station qui tourne au-dessus de lui.
+La fusée revient à moins de 100 m de son pas de tir, la navette à moins de 200 m. Pour un autre endroit, donne `at: [x, y, z]`. Il doit se trouver sous l'orbite : pars de l'équateur (latitude 0) pour retrouver une station qui tourne au-dessus de lui.
 
 ## Choisir un vaisseau
 
 | Modèle | Caractère |
 |---|---|
 | `rocket` | fusée à deux étages et capsule, va en orbite et en revient |
-| `shuttle` | navette de science-fiction : va où tu pousses, sans carburant à surveiller |
+| `shuttle` | navette de science-fiction : va où tu pousses et s'arrête quand tu lâches, sans carburant à surveiller |
 | `lander` | module d'atterrissage, pour la Lune |
 | `station` | sans moteur, à laisser en orbite |
 
 `plan` change les étages, la poussée, le bouclier ou la vitesse d'atterrissage ; `cabin` change la pesanteur à bord.
+
+## Piloter au clavier
+
+Mets le script `piloter_vaisseau.luau` (dans `assets/scripts`) sur le vaisseau : composant `Script`, ou « mets le script de pilotage sur la navette ». Il marche en solo.
+
+| Touche | Effet |
+|---|---|
+| Espace, X | avancer, reculer |
+| Z, S | baisser ou lever le nez |
+| Q, D | pencher à gauche ou à droite |
+| A, E | tourner sur soi |
+| F | larguer un étage |
+| O | l'ordinateur de bord va en orbite |
+| G | il rentre se poser au point de départ |
+
+La navette s'arrête quand tu lâches tout. En orbite, elle garde son élan, comme dans l'espace.
 
 ## Choisir un ciel
 

@@ -6,7 +6,7 @@
 use glam::{DQuat, DVec3};
 use serde::{Deserialize, Serialize};
 
-use crate::kepler::Motion;
+use crate::kepler::{Motion, Orbit};
 use crate::sky::{Body, Sky};
 
 /// Constante de Stefan-Boltzmann (W/(m²·K⁴)).
@@ -159,6 +159,10 @@ pub struct Controls {
     pub hold: Hold,
     /// Direction voulue pour [`Hold::Heading`], dans les axes fixes de l'astre.
     pub heading: DVec3,
+    /// L'ordinateur de bord pilote : il compte sur les lois du mouvement, même dans un vaisseau
+    /// de science-fiction.
+    #[serde(skip)]
+    pub computer: bool,
     /// Largue l'étage du bas : un changement de `false` à `true` par étage.
     pub separate: bool,
 }
@@ -365,13 +369,14 @@ pub fn step(
     let mass = plan.mass(state);
     let half = plan.length(state) / 2.0;
     let arcade = plan.piloting == Piloting::Arcade;
+    let easy = arcade && !controls.computer;
     let up = state.motion.position.normalize_or(DVec3::Y);
     let carried = body.surface_velocity(state.motion.position);
 
     // Rotation.
     let turning = plan.turning.to_radians().max(1e-6);
     let wanted = match controls.hold {
-        Hold::Free if arcade => (controls.turn * 1.2 - state.spin) / (turning * 0.1),
+        Hold::Free if easy => (controls.turn * 1.2 - state.spin) / (turning * 0.1),
         Hold::Free => controls.turn,
         Hold::Steady => (controls.turn * 0.5 - state.spin) / (turning * 0.1),
         Hold::Prograde => steer(state, state.motion.velocity.normalize_or(up), turning),
@@ -404,7 +409,7 @@ pub fn step(
     }
     push +=
         state.attitude * controls.slide.clamp(DVec3::NEG_ONE, DVec3::ONE) * (plan.thrusters / mass);
-    if arcade {
+    if easy {
         push = fly_easily(sky, plan, state, controls, (at, time));
     }
 
@@ -413,7 +418,7 @@ pub fn step(
     let density = body.air.map_or(0.0, |a| a.density_at(altitude));
     let flow = carried - state.motion.velocity;
     let speed = flow.length();
-    if density > 0.0 && !arcade {
+    if density > 0.0 && !easy {
         let area = std::f64::consts::PI * plan.width * plan.width / 4.0;
         // Part de la base que l'air frappe : 0 nez en avant, 1 base en avant.
         let back = (1.0 + (state.attitude * DVec3::Y).dot(flow / speed.max(1e-9))) / 2.0;
@@ -461,8 +466,15 @@ pub fn step(
     }
 }
 
-/// Pilotage de science-fiction : l'accélération qui donne la vitesse demandée par rapport au sol
-/// proche ou, plus haut, par rapport à l'orbite, pesanteur compensée.
+/// Une orbite qui ne redescend ni au sol ni dans l'air : lâcher les commandes y est sans risque.
+pub(crate) fn in_orbit(body: &Body, motion: &Motion) -> bool {
+    let top = body.air.map_or(1_000.0, |a| a.top);
+    let orbit = Orbit::of(body.mu(), motion, 0.0);
+    motion.position.length() > body.radius + top && orbit.lowest() > body.radius + top
+}
+
+/// Pilotage de science-fiction : l'accélération qui donne la vitesse demandée par rapport au
+/// sol, pesanteur compensée. En orbite, le vaisseau garde son élan et les gaz l'accélèrent.
 fn fly_easily(
     sky: &Sky,
     plan: &ShipPlan,
@@ -470,14 +482,27 @@ fn fly_easily(
     controls: &Controls,
     (at, time): (usize, f64),
 ) -> DVec3 {
+    /// Accélération des gaz en orbite (m/s²).
+    const ORBIT_PUSH: f64 = 20.0;
     let body = &sky.bodies()[at];
     let mut order = controls.slide.clamp(DVec3::NEG_ONE, DVec3::ONE);
     order.y += controls.throttle.clamp(0.0, 1.0);
-    let wanted = body.surface_velocity(state.motion.position)
-        + state.attitude * order.clamp_length_max(1.0) * plan.cruise;
+    if in_orbit(body, &state.motion) {
+        return state.attitude * order.clamp_length_max(1.0) * ORBIT_PUSH;
+    }
+    let ground = body.surface_velocity(state.motion.position);
+    let order = state.attitude * order.clamp_length_max(1.0) * plan.cruise;
+    if state.landed && order.dot(state.motion.position) <= 0.0 {
+        // Posé et rien ne le pousse vers le haut : il reste au sol.
+        return DVec3::ZERO;
+    }
+    let wanted = ground + order;
+    // Suivre le sol, c'est tourner avec lui.
+    let turning = DVec3::Y * body.spin();
     let gravity = sky.gravity(at, &sky.motions(time), state.motion.position);
     let limit = plan.cruise.max(20.0) / 2.0;
     ((wanted - state.motion.velocity) * 1.5).clamp_length_max(limit) - gravity
+        + turning.cross(ground)
 }
 
 /// Échauffement et refroidissement de la coque : `c dT/dt = q − ε σ (T⁴ − T₀⁴)`.

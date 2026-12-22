@@ -7,7 +7,8 @@ use glam::DVec3;
 use se_space::homing::{on_ground, overhead};
 use se_space::pilot::{latches, longest_step, port};
 use se_space::{
-    Goal, Orbit, Phase, Pilot, ShipPlan, ShipState, Sky, Stage, Target, earth, on_pad, step,
+    Goal, Orbit, Phase, Pilot, Piloting, ShipPlan, ShipState, Sky, Stage, Target, earth, on_pad,
+    step,
 };
 
 fn station() -> ShipPlan {
@@ -25,10 +26,34 @@ fn station() -> ShipPlan {
 
 #[test]
 fn launch_dock_and_come_back() {
+    round_trip(&ShipPlan::default(), 100.0);
+}
+
+/// Même voyage pour la navette de science-fiction, confiée à l'ordinateur de bord.
+#[test]
+fn the_easy_shuttle_makes_the_trip_too() {
+    let plan = ShipPlan {
+        stages: vec![Stage {
+            mass: 30_000.0,
+            fuel: 8_000.0,
+            thrust: 900_000.0,
+            exhaust: 3_100.0,
+            length: 12.0,
+        }],
+        width: 8.0,
+        piloting: Piloting::Arcade,
+        turning: 60.0,
+        ..ShipPlan::default()
+    };
+    // Son moteur puissant freine très bas : moins de temps pour rattraper l'écart.
+    round_trip(&plan, 200.0);
+}
+
+fn round_trip(plan: &ShipPlan, near: f64) {
     let sky = Sky::new(vec![earth()]).unwrap();
     let body = &sky.bodies()[0];
-    let (plan, base) = (ShipPlan::default(), station());
-    let mut ship = on_pad(&plan, body, (0.0, 0.0));
+    let base = station();
+    let mut ship = on_pad(plan, body, (0.0, 0.0));
     let pad = ship.motion.position;
     let mut hub = ShipState {
         body: "Terre".into(),
@@ -51,9 +76,9 @@ fn launch_dock_and_come_back() {
             port: at,
             facing,
         };
-        let controls = pilot.fly(&sky, &plan, &ship, Some(&target), 0.0, (now, dt));
+        let controls = pilot.fly(&sky, plan, &ship, Some(&target), 0.0, (now, dt));
         let before = ship.motion;
-        let r = step(&sky, &plan, &mut ship, &controls, 0.0, (now, dt));
+        let r = step(&sky, plan, &mut ship, &controls, 0.0, (now, dt));
         // Sans saut : jamais plus loin que la vitesse ne le permet (et le largage d'un étage).
         let jump = ship.motion.position.distance(before.position) - before.velocity.length() * dt;
         assert!(jump < 25.0, "saut de {jump} m");
@@ -82,7 +107,7 @@ fn launch_dock_and_come_back() {
             );
         }
         assert!(!pilot.is_idle(), "{pilot:?}");
-        let ((a, na), (b, nb)) = (port(&plan, &ship), port(&base, &hub));
+        let ((a, na), (b, nb)) = (port(plan, &ship), port(&base, &hub));
         let speed = ship.motion.velocity.distance(hub.motion.velocity);
         if latches(a.distance(b), na.angle_between(-nb).to_degrees(), speed) {
             break true;
@@ -108,8 +133,8 @@ fn launch_dock_and_come_back() {
     ship.motion.velocity += away * 0.5;
     while !pilot.is_idle() {
         let dt = longest_step(&pilot, now);
-        let controls = pilot.fly(&sky, &plan, &ship, None, 0.0, (now, dt));
-        step(&sky, &plan, &mut ship, &controls, 0.0, (now, dt));
+        let controls = pilot.fly(&sky, plan, &ship, None, 0.0, (now, dt));
+        step(&sky, plan, &mut ship, &controls, 0.0, (now, dt));
         now += dt;
         hottest = hottest.max(ship.temperature);
         if std::mem::discriminant(&phase) != std::mem::discriminant(&pilot.phase) {
@@ -137,5 +162,5 @@ fn launch_dock_and_come_back() {
     let there = overhead(body, on_ground(body, pad, 0.0), now) * body.radius;
     let off = there.distance(ship.motion.position.normalize() * body.radius);
     println!("à {off:.0} m du pas de tir");
-    assert!(off < 100.0, "posé à {off} m du pas de tir");
+    assert!(off < near, "posé à {off} m du pas de tir");
 }

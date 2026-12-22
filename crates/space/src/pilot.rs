@@ -224,6 +224,7 @@ impl Pilot {
     ) -> Controls {
         let mut controls = Controls {
             hold: Hold::Steady,
+            computer: true,
             ..Controls::default()
         };
         let Some(body) = sky.find(&state.body).map(|i| &sky.bodies()[i]) else {
@@ -296,7 +297,7 @@ impl Pilot {
                 // Couché trop tôt, il retombe : le nez remonte si la montée faiblit.
                 let climb = view.state.motion.velocity.dot(up);
                 if part >= 1.0 {
-                    tilt -= ((60.0 - climb) / 400.0).clamp(-0.1, 0.5);
+                    tilt -= ((60.0 - climb) / 150.0).clamp(-0.1, 0.8);
                 }
                 controls.hold = Hold::Heading;
                 controls.heading = up * tilt.cos() + east * tilt.sin();
@@ -306,13 +307,31 @@ impl Pilot {
             }
             Phase::Coast => {
                 let m = &view.state.motion;
+                let in_air = view.height < view.body.air.map_or(0.0, |a| a.top);
+                if in_air
+                    && view
+                        .orbit()
+                        .highest()
+                        .is_some_and(|h| h < radius - 10_000.0)
+                {
+                    // L'air l'a freiné : il repousse.
+                    self.phase = Phase::Climb;
+                    return;
+                }
                 let speed = circular_speed(view.mu(), m.position.length());
                 let missing = view.level(speed) - m.velocity;
                 let burn = missing.length() * view.mass / view.thrust().max(1.0);
                 let climb = m.velocity.dot(view.up());
                 let fall = view.mu() / m.position.length_squared()
                     - m.velocity.length_squared() / m.position.length();
-                let to_top = climb / fall.max(0.05);
+                let to_top = if view.orbit().eccentricity < 0.002 || (climb <= 0.0 && fall > 0.0) {
+                    0.0
+                } else if fall <= 0.0 {
+                    // Plus vite que sur un cercle : le sommet est encore loin.
+                    f64::INFINITY
+                } else {
+                    climb / fall
+                };
                 controls.hold = Hold::Heading;
                 controls.heading = view.level(1.0);
                 if to_top <= burn / 2.0 + view.dt {

@@ -356,7 +356,10 @@ fn calm(ship: &Flying, sky: &Sky, now: f64) -> f64 {
         || c.turn != DVec3::ZERO
         || c.separate
         || (idle && flight.state.spin.length() > 1e-3)
-        || ship.ship.plan.piloting == crate::ship::Piloting::Arcade;
+        || (ship.ship.plan.piloting == crate::ship::Piloting::Arcade
+            && !sky
+                .find(&flight.state.body)
+                .is_some_and(|i| crate::ship::in_orbit(&sky.bodies()[i], &flight.state.motion)));
     if busy && idle {
         return FINE;
     }
