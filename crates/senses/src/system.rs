@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
+use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
 use glam::{Quat, Vec2, Vec3};
 use se_audio::{Acoustics, refresh_acoustics};
@@ -215,7 +216,8 @@ pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
             world.entity_mut(e).remove::<NoiseTrack>();
         }
     });
-    engine.add_fixed_systems(senses_step);
+    // Les chocs du tick sont connus avant que les PNJ écoutent.
+    engine.add_fixed_systems(senses_step.after(se_audio::contact::collect_world_sounds));
     Ok(())
 }
 

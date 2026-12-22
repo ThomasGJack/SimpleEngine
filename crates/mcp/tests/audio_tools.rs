@@ -347,3 +347,36 @@ fn ai_places_sounds_around_the_player_and_proves_it() {
     assert!(err.contains("headphones"), "{err}");
     std::fs::remove_dir_all(&h.assets).unwrap();
 }
+
+/// Phase 130, critère refait par l'IA : la caisse en bois sur du métal sonne juste sans script,
+/// deux matières s'essaient, les volumes se règlent et s'annulent.
+#[test]
+fn ai_checks_and_tunes_the_sounds_of_the_world() {
+    let mut h = Harness::new("sons-du-monde");
+    let check = json_of(&h.ok("world_sound_check", json!({})));
+    assert_eq!(check["ok"], true, "{check}");
+    assert_eq!(check["drop"]["quiet_at_rest"], true);
+
+    let level = |v: &Value| v["knocks"][0]["level"].as_f64().unwrap();
+    let mut fall = |height: f64| {
+        json_of(&h.ok(
+            "world_sound_check",
+            json!({ "object": "glass", "floor": "granite", "side": 0.3, "height": height }),
+        ))
+    };
+    let (low, high) = (fall(0.2), fall(2.0));
+    assert!(level(&high) > level(&low) + 5.0, "{low} {high}");
+    let err = h
+        .call("world_sound_check", json!({ "object": "kryptonite" }))
+        .unwrap_err();
+    assert!(err.contains("kryptonite"), "{err}");
+
+    h.ok("set_world_sounds", json!({ "steps": 0.5 }));
+    let console = json_of(&h.ok("audio_console", json!({})));
+    assert_eq!(console["world"]["steps"], 0.5, "{console}");
+    assert_eq!(console["world"]["impacts"], 1.0);
+    h.ok("undo", json!({}));
+    let console = json_of(&h.ok("audio_console", json!({})));
+    assert_eq!(console["world"]["steps"], 1.0);
+    std::fs::remove_dir_all(&h.assets).unwrap();
+}

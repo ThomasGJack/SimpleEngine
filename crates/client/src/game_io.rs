@@ -682,7 +682,7 @@ fn save_user_map(
 }
 
 /// `true` si la scène a des sources sonores, des contacts bruyants, des déclencheurs ou une musique dynamique active.
-fn has_spatial_audio(world: &mut World) -> bool {
+pub(crate) fn has_spatial_audio(world: &mut World) -> bool {
     world
         .get_resource::<MusicDirector>()
         .is_some_and(MusicDirector::is_active)

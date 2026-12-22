@@ -366,8 +366,7 @@ impl SpatialAudio {
                 library,
                 &self.acoustics,
                 &listener,
-                sounds,
-                &rubs,
+                (sounds, &rubs),
                 dt,
             ));
         }

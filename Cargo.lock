@@ -4827,6 +4827,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5974e397833d890f2f74963408e0d4a6cd8eda2f6a445ae06750291b5d7a997e"
 
 [[package]]
+name = "ruopus"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8afabea38fd637ea167c84d1e9a05e85774418a93010e39046c1ff7eec0040bd"
+
+[[package]]
 name = "rustc-hash"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6058,6 +6064,7 @@ dependencies = [
  "anyhow",
  "glam 0.34.3",
  "image 0.25.9",
+ "ruopus",
  "se_net",
  "serde",
  "thiserror 2.0.21",
@@ -6280,6 +6287,7 @@ dependencies = [
  "se_admin",
  "se_anim",
  "se_assets",
+ "se_audio",
  "se_brain",
  "se_build",
  "se_building",

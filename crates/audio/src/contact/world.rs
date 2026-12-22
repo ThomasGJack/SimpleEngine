@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, VecDeque};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
+use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::{EntityId, MatterLibrary};
@@ -218,7 +219,7 @@ pub fn install_world_sounds(engine: &mut Engine) -> Result<(), EcsError> {
             world.insert_resource(WorldSounds::default());
             world.insert_resource(ContactKnocks::default());
         });
-    engine.add_fixed_systems(collect_world_sounds);
+    engine.add_fixed_systems(collect_world_sounds.after(se_physics::physics3d_step));
     Ok(())
 }
 

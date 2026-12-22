@@ -451,21 +451,26 @@ impl Hash for SoundBody {
     fn hash<H: Hasher>(&self, state: &mut H) {
         let s = &self.substance;
         let mut put = |x: f32| ((x.abs().max(1e-9).log2() * 16.0).round() as i32).hash(state);
-        [s.density, s.young, s.loss, s.grain, self.mass].map(&mut put);
-        match self.form {
-            Form::Plate { a, b, t } => [1.0, a, b, t].map(put),
+        for x in [s.density, s.young, s.loss, s.grain, self.mass] {
+            put(x);
+        }
+        let numbers = match self.form {
+            Form::Plate { a, b, t } => [1.0, a, b, t],
             Form::Crate { size, t } => {
                 let [a, b, c] = sorted(size);
                 put(t);
-                [2.0, a, b, c].map(put)
+                [2.0, a, b, c]
             }
-            Form::Bar { length, t } => [3.0, length, t, 1.0].map(put),
-            Form::Ball { radius } => [4.0, radius, 1.0, 1.0].map(put),
+            Form::Bar { length, t } => [3.0, length, t, 1.0],
+            Form::Ball { radius } => [4.0, radius, 1.0, 1.0],
             Form::Block { size } => {
                 let [a, b, c] = sorted(size);
-                [5.0, a, b, c].map(put)
+                [5.0, a, b, c]
             }
-            Form::Shell { radius, length, t } => [6.0, radius, length, t].map(put),
+            Form::Shell { radius, length, t } => [6.0, radius, length, t],
         };
+        for x in numbers {
+            put(x);
+        }
     }
 }

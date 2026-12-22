@@ -621,6 +621,11 @@ pub struct NetSession {
     pub actions: se_action::ActionClient,
     /// Obstacles prêtés à la prédiction du joueur (phase 115).
     walk: se_walk::ClientCharacters,
+    /// Phase 130 : chocs, frottements et pas envoyés par le serveur.
+    world_sounds: se_audio::contact::WorldSoundFeed,
+    spatial: se_audio::SpatialAudio,
+    /// Problèmes de son déjà écrits.
+    audio_warnings: std::collections::BTreeSet<String>,
 }
 
 /// Position de la caméra 3D par rapport au joueur (m) : derrière (+Z) et au-dessus.
@@ -700,6 +705,9 @@ impl NetSession {
             city,
             race,
             walk,
+            world_sounds: se_audio::contact::WorldSoundFeed::default(),
+            spatial: se_audio::SpatialAudio::new(),
+            audio_warnings: std::collections::BTreeSet::new(),
             net,
             engine,
             scripts,
@@ -764,6 +772,19 @@ impl NetSession {
         self.scripts
             .frame(&mut self.net, &mut self.engine.world, dt);
         self.chat.receive(&mut self.net, dt.as_secs_f64());
+        for message in self
+            .net
+            .drain_extensions_of(se_audio::contact::WORLD_SOUND_KIND)
+        {
+            if let Err(e) = self.world_sounds.receive(message) {
+                eprintln!("message du serveur ignoré : {e}");
+            }
+        }
+        self.world_sounds.release(
+            &mut self.engine.world,
+            self.net.display_tick(),
+            dt.as_secs_f32(),
+        );
         self.update_3d(dt);
         let notice = self
             .net
@@ -798,18 +819,32 @@ impl NetSession {
         }
     }
 
-    /// Joue la voix reçue (`audio` est créé à la première voix).
-    pub fn play_voice(&mut self, audio: &mut Option<se_audio::AudioEngine>, dt: Duration) {
+    /// Joue la voix reçue et les sons du monde (`audio` est créé au premier son).
+    pub fn play_audio(&mut self, audio: &mut Option<se_audio::AudioEngine>, dt: Duration) {
         let voice = self.chat.voice_samples(dt.as_secs_f64());
-        if voice.is_empty() {
+        let world = &mut self.engine.world;
+        let spatial = crate::game_io::has_spatial_audio(world) || self.spatial.has_voices();
+        if voice.is_empty() && !spatial {
             return;
         }
         if audio.is_none() {
             *audio = se_audio::AudioEngine::new_or_silent().ok();
         }
-        if let Some(audio) = audio {
+        let Some(audio) = audio else {
+            return;
+        };
+        if !voice.is_empty() {
             // Carte son saturée : le bloc de voix est perdu, le suivant repart.
             let _ = audio.play_pcm(se_audio::Bus::Voice, &voice, se_voice::SAMPLE_RATE);
+        }
+        if spatial {
+            let step = dt.as_secs_f32().min(0.25);
+            let report = self.spatial.sync(world, audio, &self.options.assets, step);
+            for warning in report.warnings {
+                if self.audio_warnings.insert(warning.clone()) {
+                    eprintln!("son : {warning}");
+                }
+            }
         }
     }
 
@@ -1356,7 +1391,7 @@ impl NetApp {
         {
             event_loop.exit();
         }
-        self.session.play_voice(&mut self.audio, dt);
+        self.session.play_audio(&mut self.audio, dt);
         if let Some(position) = self.session.player_position() {
             self.camera = Camera2d::new(position, self.session.options.view_height);
         }

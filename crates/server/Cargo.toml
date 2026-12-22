@@ -44,6 +44,8 @@ serde.workspace = true
 anyhow.workspace = true
 se_chat.workspace = true
 se_voice.workspace = true
+# Phase 130 : chocs, frottements et pas envoyés aux joueurs proches (aucune carte son).
+se_audio.workspace = true
 glam.workspace = true
 se_mods.workspace = true
 se_starter.workspace = true

@@ -36,6 +36,8 @@ const FARTHEST: f32 = 150.0;
 const LINGER: f32 = 0.12;
 
 type Cached = (StaticSoundData, f32);
+/// Frottement calculé à côté, avec sa clé.
+type Made = (u64, Rendered);
 
 /// Un choc en cours.
 struct Shot {
@@ -64,7 +66,7 @@ pub(crate) struct ContactVoices {
     shots: Vec<Shot>,
     loops: BTreeMap<u64, Loop>,
     pending: BTreeMap<u64, ()>,
-    workshop: Option<(Sender<(u64, Rendered)>, Receiver<(u64, Rendered)>)>,
+    workshop: Option<(Sender<Made>, Receiver<Made>)>,
 }
 
 /// Volume de lecture d'un niveau réel.
@@ -72,14 +74,19 @@ pub(crate) fn playback_gain(level: f32) -> f32 {
     10.0_f32.powf((level - FULL_LEVEL) / SQUEEZE).min(1.0)
 }
 
+/// Distance à laquelle un son de ce niveau ne s'entend plus (m).
+pub(crate) fn reach(level: f32) -> f32 {
+    10.0_f32
+        .powf((level - INAUDIBLE) / 20.0)
+        .clamp(3.0, FARTHEST)
+}
+
 fn source(position: Vec3, level: f32, volume: f32) -> Source {
     Source {
         position,
         volume: playback_gain(level) * volume,
         min_distance: 1.0,
-        max_distance: 10.0_f32
-            .powf((level - INAUDIBLE) / 20.0)
-            .clamp(3.0, FARTHEST),
+        max_distance: reach(level),
         velocity: Vec3::ZERO,
     }
 }
@@ -142,8 +149,7 @@ impl ContactVoices {
         library: &Library,
         acoustics: &Acoustics,
         listener: &Listener,
-        sounds: Vec<WorldSound>,
-        rubs: &[WorldRub],
+        (sounds, rubs): (Vec<WorldSound>, &[WorldRub]),
         dt: f32,
     ) -> Vec<String> {
         self.clock += 1;
