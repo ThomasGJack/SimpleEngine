@@ -28,8 +28,7 @@ fn planck(wavelength: f64, temperature: f64) -> f64 {
     const H: f64 = 6.626_070_15e-34;
     const C: f64 = 299_792_458.0;
     const K: f64 = 1.380_649e-23;
-    2.0 * H * C * C
-        / (wavelength.powi(5) * ((H * C / (wavelength * K * temperature)).exp() - 1.0))
+    2.0 * H * C * C / (wavelength.powi(5) * ((H * C / (wavelength * K * temperature)).exp() - 1.0))
 }
 
 /// Observateur standard CIE 1931, ajustement analytique de Wyman, Sloan et Shirley (2013).
@@ -136,8 +135,7 @@ mod tests {
 
     #[test]
     fn black_body_matches_known_values() {
-        let luminance =
-            |t: f32| black_body_luminance(t).dot(Vec3::new(0.2126, 0.7152, 0.0722));
+        let luminance = |t: f32| black_body_luminance(t).dot(Vec3::new(0.2126, 0.7152, 0.0722));
         // Platine à son point de fusion (2042 K) : 60 cd/cm², ancienne définition de la candela.
         let platinum = luminance(2042.0);
         assert!((platinum / 600_000.0 - 1.0).abs() < 0.05, "{platinum}");
@@ -146,7 +144,10 @@ mod tests {
         assert!(c.x > 2.0 * c.y && c.y > 5.0 * c.z, "{c}");
         // Blanc neutre vers 6500 K.
         let w = black_body_luminance(6500.0);
-        assert!((w.x / w.y - 1.0).abs() < 0.08 && (w.z / w.y - 1.0).abs() < 0.12, "{w}");
+        assert!(
+            (w.x / w.y - 1.0).abs() < 0.08 && (w.z / w.y - 1.0).abs() < 0.12,
+            "{w}"
+        );
     }
 
     #[test]

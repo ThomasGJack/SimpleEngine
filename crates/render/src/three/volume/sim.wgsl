@@ -58,30 +58,6 @@ fn vel(c: vec3<i32>) -> vec3<f32> {
     return textureLoad(vel_in, clamp(c, vec3<i32>(0), vec3<i32>(P.dims.xyz) - 1), 0).xyz;
 }
 
-// Composante `a` de la vitesse au centre de sa face basse `p`, corrigée (MacCormack) : le
-// trajet refait à l'envers donne l'erreur de l'interpolation, qui sinon use les tourbillons.
-fn corrected_velocity(c: vec3<i32>, a: i32, p: vec3<f32>, dt: f32) -> f32 {
-    let hat = textureLoad(vel_aux, c, 0)[a];
-    let start = departure(p, dt);
-    let back = departure(p, -dt);
-    if out_of_grid(start) || out_of_grid(back) || is_open(c) {
-        return hat;
-    }
-    let d = vec3<f32>(P.dims.xyz);
-    var shift = vec3<f32>(0.0);
-    shift[a] = 0.5;
-    let again = textureSampleLevel(vel_aux, linear_clamp, (back / P.origin_h.w + shift) / d, 0.0)[a];
-    let base = vec3<i32>(floor(start / P.origin_h.w + shift - 0.5));
-    var lo = vel(base)[a];
-    var hi = lo;
-    for (var k = 1; k < 8; k++) {
-        let v = vel(base + vec3<i32>(k & 1, (k >> 1) & 1, (k >> 2) & 1))[a];
-        lo = min(lo, v);
-        hi = max(hi, v);
-    }
-    return clamp(hat + 0.5 * (vel(c)[a] - again), lo, hi);
-}
-
 // Vitesse au point `p` (repère de la grille, m) : chaque composante est sur sa face basse.
 fn velocity_at(p: vec3<f32>) -> vec3<f32> {
     let d = vec3<f32>(P.dims.xyz);
@@ -203,7 +179,6 @@ fn cs_force(@builtin(global_invocation_id) gid: vec3<u32>) {
     let h = P.origin_h.w;
     let dt = P.time.x;
     let i = cell_index(c);
-    var s = scal(c);
     if is_solid(c) {
         // Prolonge le gaz voisin dans le solide : l'interpolation au ras d'un mur ne
         // mélange pas de vide.
@@ -222,6 +197,7 @@ fn cs_force(@builtin(global_invocation_id) gid: vec3<u32>) {
         cells[i] = vec4<f32>(cells[i].x, 0.0, 0.0, 0.0);
         return;
     }
+    var s = scal(c);
     for (var k = 0u; k < 4u; k++) {
         s[k] *= bitcast<f32>(atomicLoad(&totals[8u + k]));
     }
@@ -298,7 +274,9 @@ fn cs_force(@builtin(global_invocation_id) gid: vec3<u32>) {
     // a = g (ρ0 − ρ) / ρ = g (T / T0 − 1).
     var u = vel(c);
     let below = T0 + temperature_excess(scal(c - vec3<i32>(0, 1, 0)).x);
-    let t_face = 0.5 * (before + select(below, before, c.y == 0));
+    let lower = select(below, before, c.y == 0);
+    // Densité de la face : moyenne des deux cellules, la même que pour la pression.
+    let t_face = 2.0 * before * lower / (before + lower);
     u.y += dt * GRAVITY * (t_face / T0 - 1.0);
     if P.misc.y > 0.0 && P.feed.z == 0.0 && !is_open(c) {
         u += dt * confinement(c);
@@ -428,6 +406,79 @@ fn cs_project(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(vel_out, c, vec4<f32>(u, cells[i].z * RADIATIVE_FRACTION * 0.001));
 }
 
+struct FaceBlend {
+    value: f32,
+    lo: f32,
+    hi: f32,
+};
+
+// Composante `a` de la vitesse au point `p`, moyenne pondérée par la masse : un gaz léger et
+// rapide qui se mélange à de l'air lourd et calme ralentit (la quantité de mouvement est
+// gardée, pas la vitesse). `hat` : lit la première estimation au lieu du départ.
+fn face_blend(p: vec3<f32>, a: i32, hat: bool) -> FaceBlend {
+    var shift = vec3<f32>(0.5);
+    shift[a] = 0.0;
+    let q = p / P.origin_h.w - shift;
+    let base = vec3<i32>(floor(q));
+    let f = fract(q);
+    let last = vec3<i32>(P.dims.xyz) - 1;
+    var step = vec3<i32>(0);
+    step[a] = 1;
+    var b: FaceBlend;
+    b.lo = 1e9;
+    b.hi = -1e9;
+    var total = 0.0;
+    for (var k = 0; k < 8; k++) {
+        let o = vec3<i32>(k & 1, (k >> 1) & 1, (k >> 2) & 1);
+        let c = clamp(base + o, vec3<i32>(0), last);
+        let w = select(1.0 - f, f, o == vec3<i32>(1));
+        var v = 0.0;
+        // Masse de part et d'autre de la face.
+        var mass = w.x * w.y * w.z;
+        if hat {
+            v = textureLoad(vel_aux, c, 0)[a];
+            mass *= density_of(textureLoad(scal_aux, c, 0))
+                + density_of(textureLoad(scal_aux, max(c - step, vec3<i32>(0)), 0));
+        } else {
+            v = vel(c)[a];
+            mass *= density_of(scal(c)) + density_of(scal(c - step));
+        }
+        b.value += v * mass;
+        total += mass;
+        b.lo = min(b.lo, v);
+        b.hi = max(b.hi, v);
+    }
+    b.value /= max(total, 1e-6);
+    return b;
+}
+
+// Densité relative à l'air ambiant.
+fn density_of(s: vec4<f32>) -> f32 {
+    return T0 / (T0 + temperature_excess(s.x));
+}
+
+fn advected_velocity(p: vec3<f32>, a: i32, dt: f32) -> f32 {
+    let start = departure(p, dt);
+    if out_of_grid(start) {
+        return P.wind[a];
+    }
+    return face_blend(start, a, false).value;
+}
+
+// Correction de MacCormack : le trajet refait à l'envers donne l'erreur de l'interpolation,
+// qui sinon use les tourbillons.
+fn corrected_velocity(c: vec3<i32>, a: i32, p: vec3<f32>, dt: f32) -> f32 {
+    let hat = textureLoad(vel_aux, c, 0)[a];
+    let start = departure(p, dt);
+    let back = departure(p, -dt);
+    if out_of_grid(start) || out_of_grid(back) || is_open(c) {
+        return hat;
+    }
+    let again = face_blend(back, a, true).value;
+    let bounds = face_blend(start, a, false);
+    return clamp(hat + 0.5 * (vel(c)[a] - again), bounds.lo, bounds.hi);
+}
+
 fn scalars_at(p: vec3<f32>) -> vec4<f32> {
     let size = vec3<f32>(P.dims.xyz) * P.origin_h.w;
     return textureSampleLevel(scal_in, linear_clamp, p / size, 0.0);
@@ -555,9 +606,9 @@ fn cs_advect(@builtin(global_invocation_id) gid: vec3<u32>) {
     let fy = corner + vec3<f32>(half_cell, 0.0, half_cell);
     let fz = corner + vec3<f32>(half_cell, half_cell, 0.0);
     let u = vec3<f32>(
-        velocity_at(departure(fx, dt)).x,
-        velocity_at(departure(fy, dt)).y,
-        velocity_at(departure(fz, dt)).z,
+        advected_velocity(fx, 0, dt),
+        advected_velocity(fy, 1, dt),
+        advected_velocity(fz, 2, dt),
     );
     textureStore(vel_out, c, vec4<f32>(u, 0.0));
     let departed = departure(corner + vec3<f32>(half_cell), dt);
@@ -630,6 +681,7 @@ var<workgroup> w_center: array<vec4<f32>, 64>;
 var<workgroup> w_emission: array<vec4<f32>, 64>;
 var<workgroup> w_escaped: array<vec4<f32>, 64>;
 var<workgroup> w_power: array<vec4<f32>, 64>;
+var<workgroup> w_peak: array<vec4<f32>, 64>;
 
 @compute @workgroup_size(64)
 fn cs_reduce(
@@ -648,6 +700,7 @@ fn cs_reduce(
     var emission = vec4<f32>(0.0);
     var escaped = vec4<f32>(0.0);
     var power = vec4<f32>(0.0);
+    var peak = vec4<f32>(0.0);
     for (var k = lane; k < count; k += LANES) {
         let c = vec3<i32>(lo + vec3<u32>(k % span.x, (k / span.x) % span.y, k / (span.x * span.y)));
         if is_solid(c) {
@@ -665,6 +718,12 @@ fn cs_reduce(
         if m.temperature > T0 + 600.0 {
             power.w += volume;
         }
+        peak = max(peak, vec4<f32>(
+            select(0.0, p.y + 0.5 * h - P.source.y, m.temperature > T0 + 500.0),
+            vel(c).y,
+            m.temperature,
+            0.0,
+        ));
         if !is_open(c) {
             // Ce que la projection laisse : ∇·u − dilatation attendue.
             var div = 0.0;
@@ -694,6 +753,7 @@ fn cs_reduce(
     w_emission[lane] = emission;
     w_escaped[lane] = escaped;
     w_power[lane] = power;
+    w_peak[lane] = peak;
     workgroupBarrier();
     if lane != 0u {
         return;
@@ -703,6 +763,7 @@ fn cs_reduce(
         emission += w_emission[k];
         escaped += w_escaped[k];
         power = vec4<f32>(power.xy + w_power[k].xy, max(power.z, w_power[k].z), power.w + w_power[k].w);
+        peak = max(peak, w_peak[k]);
     }
     let middle = (vec3<f32>(lo) + vec3<f32>(hi)) * 0.5 * h;
     var place = middle;
@@ -712,5 +773,5 @@ fn cs_reduce(
     let width = vec3<f32>(span) * h;
     let index = group.x + CLUSTERS.x * (group.y + CLUSTERS.y * group.z);
     // Dispersion d'un pavé plein : un douzième du carré de sa diagonale.
-    clusters[index] = Cluster(vec4<f32>(place, dot(width, width) / 12.0), emission, escaped, power);
+    clusters[index] = Cluster(vec4<f32>(place, dot(width, width) / 12.0), emission, escaped, power, peak);
 }

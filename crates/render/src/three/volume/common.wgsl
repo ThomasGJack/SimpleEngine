@@ -42,6 +42,9 @@ struct Cluster {
     // x : chaleur dégagée (W), y : rayonnement perdu (W), z : divergence restante (max, 1/s),
     // w : volume de gaz chaud (m³, plus de 600 K au-dessus de l'air).
     power: vec4<f32>,
+    // Plus grandes valeurs — x : hauteur d'une flamme (m, plus de 500 K au-dessus de l'air),
+    // y : vitesse verticale (m/s), z : température (K).
+    peak: vec4<f32>,
 };
 
 const CLUSTERS: vec3<u32> = vec3<u32>(4u, 6u, 4u);

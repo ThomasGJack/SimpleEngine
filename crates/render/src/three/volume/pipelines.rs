@@ -61,8 +61,11 @@ pub(super) struct Pipelines {
 pub(crate) fn sources() -> [(&'static str, String); 3] {
     let common = include_str!("common.wgsl");
     let emission = include_str!("emission.wgsl");
-    let sim = include_str!("sim.wgsl")
-        .replacen("//#obstacles", include_str!("../effects/obstacles.wgsl"), 1);
+    let sim = include_str!("sim.wgsl").replacen(
+        "//#obstacles",
+        include_str!("../effects/obstacles.wgsl"),
+        1,
+    );
     let draw = include_str!("draw.wgsl");
     [
         ("volume_sim", format!("{common}\n{sim}\n{emission}")),

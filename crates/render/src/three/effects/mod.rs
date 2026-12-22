@@ -1187,12 +1187,12 @@ impl EffectsRenderer {
         }
         // Du plus loin au plus près : juste tant que deux émetteurs ne se mélangent pas.
         let distance = |key: &u64| {
-            particles
-                .iter()
-                .find(|p| p.key == *key)
-                .map_or(0.0, |p| {
-                    p.transform.w_axis.truncate().distance_squared(camera.position)
-                })
+            particles.iter().find(|p| p.key == *key).map_or(0.0, |p| {
+                p.transform
+                    .w_axis
+                    .truncate()
+                    .distance_squared(camera.position)
+            })
         };
         self.order
             .sort_by(|a, b| distance(b).total_cmp(&distance(a)).then(a.cmp(b)));

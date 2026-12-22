@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::three::effects::SceneInputs;
-use crate::three::volume::{VolumeInput, VolumeReport, VolumeScene};
+use crate::three::volume::{GasState, VolumeInput, VolumeReport, VolumeScene};
 
 /// Éclairement du sol par le soleil et le ciel (unités du moteur).
 fn daylight(light: &DirectionalLight) -> f32 {
@@ -65,6 +65,18 @@ impl Renderer3d {
     #[must_use]
     pub fn volume_reports(&self) -> Vec<(u64, VolumeReport)> {
         self.volumes.reports()
+    }
+
+    /// Température, vitesse et fumée du volume `key` en plusieurs points du monde ; `None`
+    /// hors de sa zone. Attend le GPU : pour mesurer, pas à chaque image.
+    #[must_use]
+    pub fn probe_volume(
+        &self,
+        gpu: &GpuContext,
+        key: u64,
+        points: &[Vec3],
+    ) -> Vec<Option<GasState>> {
+        self.volumes.probe(gpu, key, points)
     }
 
     /// Lumière dans la fumée, une fois les cartes d'ombre de l'image dessinées.

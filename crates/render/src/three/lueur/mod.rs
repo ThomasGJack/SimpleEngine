@@ -1746,7 +1746,7 @@ impl LueurRenderer {
 }
 
 /// Demi-flottant IEEE → f32 (diagnostic).
-fn half_to_f32(h: u16) -> f32 {
+pub(crate) fn half_to_f32(h: u16) -> f32 {
     let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
     let exp = i32::from((h >> 10) & 0x1F);
     let mant = f32::from(h & 0x3FF);

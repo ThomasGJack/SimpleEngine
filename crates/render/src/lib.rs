@@ -70,6 +70,12 @@ pub use se_color::{
 pub use sprite::{Sprite, SpriteRenderer};
 pub use texture::{ImageData, TextureId};
 pub use three::{
+    AIR_HEAT_CAPACITY, ENGINE_PER_LUX, FUEL_HEAT, GROUND_PATCH_SIDE, GasState, GroundPatch,
+    MAX_EFFECT_OBSTACLES, MAX_VOLUMES, Obstacle, ObstacleShape, VOLUME_STEP, VolumeGrid,
+    VolumeParams, VolumeRenderer, VolumeReport, VolumeSystem, black_body_luminance, fireball,
+    flame_height, plume_velocity,
+};
+pub use three::{
     AnimChannel, AnimProperty, AnimationClip, AnimationPose, AntiAliasing, BUILTIN_MODELS, Bloom,
     Camera3d, ColorGrading, ContactShadows, DecalInstance, DecalKind, DepthOfField,
     DirectionalLight, EFFECT_NAMES, EffectsRenderer, EmitterKind, Exposure, FieldId, FieldSettings,
@@ -114,12 +120,6 @@ pub use three::{
     FIELD_MAX_RES, LUEUR_CAPTURE_ITERATIONS, LUEUR_FIELD_DIMS, LUEUR_MAX_CASCADES, LUEUR_MAX_RAYS,
     LUEUR_PROBE_DIMS, LUEUR_PROBE_STEP, Lueur, LueurCascade, LueurLayout, LueurMode, LueurStats,
     MeshField, Transparency, TransparencyMode,
-};
-pub use three::{
-    AIR_HEAT_CAPACITY, ENGINE_PER_LUX, FUEL_HEAT, GROUND_PATCH_SIDE, GroundPatch,
-    MAX_EFFECT_OBSTACLES, MAX_VOLUMES, Obstacle, ObstacleShape, VOLUME_STEP, VolumeGrid,
-    VolumeParams, VolumeRenderer, VolumeReport, VolumeSystem, black_body_luminance, fireball,
-    flame_height, plume_velocity,
 };
 pub use three::{HLOD_CELL, LodBuild, LodLevel, build_lods, hlod_cell, simplify_mesh};
 pub use window::{FrameStatus, WindowRecovery, WindowRenderer};

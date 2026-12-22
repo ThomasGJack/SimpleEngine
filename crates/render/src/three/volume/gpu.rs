@@ -7,17 +7,18 @@ use glam::Vec3;
 
 use super::super::effects::{ObstacleSet, obstacle_buffer};
 use super::super::lighting::PointLight;
+use super::super::lueur::half_to_f32;
 use super::pipelines::{Pipelines, SLOT};
 use super::{
-    BURST_LIFE, VOLUME_STEP, VolumeGrid, VolumeParams, VolumeReport, VolumeScene, VolumeSystem,
-    gas,
+    BURST_LIFE, GasState, VOLUME_STEP, VolumeGrid, VolumeParams, VolumeReport, VolumeScene,
+    VolumeSystem, gas,
 };
 use crate::GpuContext;
 
 /// Paquets de cellules (`CLUSTERS` de `sim.wgsl`).
 const CLUSTERS: [u32; 3] = [4, 6, 4];
 const CLUSTER_COUNT: usize = (CLUSTERS[0] * CLUSTERS[1] * CLUSTERS[2]) as usize;
-const CLUSTER_BYTES: u64 = 64;
+const CLUSTER_BYTES: u64 = 80;
 /// Pas enregistrés par lot de commandes.
 const BATCH: u32 = 32;
 /// Itérations de pression (rouge + noir) par pas ; la solution du pas précédent sert de départ.
@@ -58,6 +59,7 @@ struct Cluster {
     emission: [f32; 4],
     escaped: [f32; 4],
     power: [f32; 4],
+    peak: [f32; 4],
 }
 
 /// Ce qui change d'une image à l'autre.
@@ -99,6 +101,8 @@ pub(super) struct GpuVolume {
     correct: wgpu::BindGroup,
     result: wgpu::BindGroup,
     draw: wgpu::BindGroup,
+    /// Vitesse et scalaires de l'état affiché.
+    fields: [wgpu::TextureView; 2],
     light_view: wgpu::TextureView,
     readback: wgpu::Buffer,
     state: Arc<AtomicU8>,
@@ -152,16 +156,20 @@ impl GpuVolume {
                     dimension: wgpu::TextureDimension::D3,
                     format: wgpu::TextureFormat::Rgba16Float,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING
-                        | wgpu::TextureUsages::STORAGE_BINDING,
+                        | wgpu::TextureUsages::STORAGE_BINDING
+                        | wgpu::TextureUsages::COPY_SRC,
                     view_formats: &[],
                 })
                 .create_view(&wgpu::TextureViewDescriptor::default())
         };
-        let velocity: [_; 3] = std::array::from_fn(|_| texture("se_render.volume_velocity", grid.dims));
-        let scalars: [_; 3] = std::array::from_fn(|_| texture("se_render.volume_scalars", grid.dims));
+        let velocity: [_; 3] =
+            std::array::from_fn(|_| texture("se_render.volume_velocity", grid.dims));
+        let scalars: [_; 3] =
+            std::array::from_fn(|_| texture("se_render.volume_scalars", grid.dims));
         let light_view = texture("se_render.volume_light", grid.dims.map(|d| d / 2));
         let unused = texture("se_render.volume_unused", [1; 3]);
-        let unused_out: [_; 2] = std::array::from_fn(|_| texture("se_render.volume_unused", [1; 3]));
+        let unused_out: [_; 2] =
+            std::array::from_fn(|_| texture("se_render.volume_unused", [1; 3]));
         let buffer = |label: &str, size: u64, usage: wgpu::BufferUsages| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -267,6 +275,7 @@ impl GpuVolume {
             clusters,
             data,
             draw,
+            fields: [v0.clone(), s0.clone()],
             light_view,
             readback: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("se_render.volume_readback"),
@@ -377,8 +386,7 @@ impl GpuVolume {
             / (BURST_FRACTION * gas::AIR_DENSITY * 4.0 * std::f32::consts::PI))
             .cbrt()
             .max(1.5 * self.grid.cell);
-        let ball_cells =
-            4.0 / 3.0 * std::f32::consts::PI * ball.powi(3) / self.grid.cell.powi(3);
+        let ball_cells = 4.0 / 3.0 * std::f32::consts::PI * ball.powi(3) / self.grid.cell.powi(3);
         let mut source = self.source();
         if p.burst_kg > 0.0 && p.ground {
             source.y = 0.0;
@@ -393,12 +401,7 @@ impl GpuVolume {
                 self.grid.dims[2],
                 step.obstacles.count,
             ],
-            time: [
-                VOLUME_STEP,
-                age,
-                RELAXATION,
-                (p.seed % 997) as f32 * 3.17,
-            ],
+            time: [VOLUME_STEP, age, RELAXATION, (p.seed % 997) as f32 * 3.17],
             source: source.extend(self.source_radius()).to_array(),
             feed: [
                 share(p.heat_kw * 1000.0 / gas::FUEL_HEAT),
@@ -428,8 +431,13 @@ impl GpuVolume {
                 self.source_height,
                 if p.ground { 1.0 } else { 0.0 },
             ],
-            wind: p.wind
-                .extend(if p.burst_kg > 0.0 { ball } else { self.source_radius() })
+            wind: p
+                .wind
+                .extend(if p.burst_kg > 0.0 {
+                    ball
+                } else {
+                    self.source_radius()
+                })
                 .to_array(),
             look: p
                 .albedo
@@ -437,7 +445,11 @@ impl GpuVolume {
                 .extend(p.brightness.max(0.0))
                 .to_array(),
             units: units(p),
-            light: step.light.min(Vec3::splat(1e9)).extend(self.fraction).to_array(),
+            light: step
+                .light
+                .min(Vec3::splat(1e9))
+                .extend(self.fraction)
+                .to_array(),
         }
     }
 
@@ -595,6 +607,9 @@ impl GpuVolume {
                 r.radiated += c.power[1];
                 r.divergence = r.divergence.max(c.power[2]);
                 r.flame_volume += c.power[3];
+                r.flame_height = r.flame_height.max(c.peak[0]);
+                r.rise_speed = r.rise_speed.max(c.peak[1]);
+                r.hottest = r.hottest.max(c.peak[2]);
                 r.smoke += c.emission[3];
                 r.enthalpy += c.escaped[3];
                 let light = Vec3::new(c.escaped[0], c.escaped[1], c.escaped[2]);
@@ -626,6 +641,80 @@ impl GpuVolume {
             range: (intensity / LIGHT_CUTOFF).sqrt().clamp(2.0, 120.0),
             shadows: system.params.light_shadows,
         })
+    }
+
+    /// État du gaz aux points `points` (monde), relu du GPU ; `None` hors de la grille.
+    pub(super) fn probe(&self, gpu: &GpuContext, points: &[Vec3]) -> Vec<Option<GasState>> {
+        let [w, h, d] = self.grid.dims;
+        let row = (w * 8).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let slice = u64::from(row * h);
+        let size = slice * u64::from(d);
+        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.volume_probe"),
+            size: size * 2,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        for (i, view) in self.fields.iter().enumerate() {
+            encoder.copy_texture_to_buffer(
+                view.texture().as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &buffer,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: size * i as u64,
+                        bytes_per_row: Some(row),
+                        rows_per_image: Some(h),
+                    },
+                },
+                view.texture().size(),
+            );
+        }
+        gpu.queue.submit(std::iter::once(encoder.finish()));
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        let Ok(data) = buffer.slice(..).get_mapped_range() else {
+            return vec![None; points.len()];
+        };
+        let texel = |field: u64, c: [u32; 3]| -> [f32; 4] {
+            let at = field * size
+                + slice * u64::from(c[2])
+                + u64::from(row * c[1])
+                + u64::from(c[0] * 8);
+            let at = at as usize;
+            std::array::from_fn(|k| {
+                half_to_f32(u16::from_le_bytes([data[at + 2 * k], data[at + 2 * k + 1]]))
+            })
+        };
+        points
+            .iter()
+            .map(|p| {
+                let q = (*p - self.grid.origin) / self.grid.cell;
+                if q.min_element() < 0.0 || !q.is_finite() {
+                    return None;
+                }
+                let c = q.to_array().map(|v| v as u32);
+                if c[0] >= w || c[1] >= h || c[2] >= d {
+                    return None;
+                }
+                let next = |axis: usize| {
+                    let mut n = c;
+                    n[axis] = (n[axis] + 1).min(self.grid.dims[axis] - 1);
+                    n
+                };
+                let (own, s) = (texel(0, c), texel(1, c));
+                let temperature = gas::AIR_TEMPERATURE + gas::temperature_excess(s[0]);
+                Some(GasState {
+                    temperature,
+                    // Chaque composante est sur la face basse de la cellule.
+                    velocity: Vec3::from(std::array::from_fn(|a| {
+                        0.5 * (own[a] + texel(0, next(a))[a])
+                    })),
+                    smoke: s[1] * gas::AIR_DENSITY * gas::AIR_TEMPERATURE / temperature,
+                })
+            })
+            .collect()
     }
 
     pub(super) fn light_pass(

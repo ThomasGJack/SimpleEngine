@@ -28,7 +28,8 @@ use crate::three::budget::{BudgetController, apply_level, far_update_period};
 use crate::three::crowd_gpu::CrowdRenderer;
 use crate::three::cull::{CullGrid, Frustum, SizeTest, Sphere, ViewCounts};
 use crate::three::effects::{
-    DecalInstance, EffectsInput, EffectsRenderer, GroundPatch, Obstacle, ParticleSystem, StyleSettings,
+    DecalInstance, EffectsInput, EffectsRenderer, GroundPatch, Obstacle, ParticleSystem,
+    StyleSettings,
 };
 use crate::three::hlod::{self, HlodCache, HlodSource, PendingGrid};
 use crate::three::lighting::{

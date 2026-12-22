@@ -131,7 +131,7 @@ pub use simplify::{LodBuild, LodLevel, build_lods, simplify_mesh};
 pub use upscale::{DynamicResolution, UpscaleMode, Upscaler, Upscaling};
 pub use vitrail::VitrailStats;
 pub use volume::{
-    AIR_HEAT_CAPACITY, ENGINE_PER_LUX, FUEL_HEAT, MAX_VOLUMES, VOLUME_STEP, VolumeGrid,
+    AIR_HEAT_CAPACITY, ENGINE_PER_LUX, FUEL_HEAT, GasState, MAX_VOLUMES, VOLUME_STEP, VolumeGrid,
     VolumeParams, VolumeRenderer, VolumeReport, VolumeSystem, black_body_luminance, fireball,
     flame_height, plume_velocity,
 };

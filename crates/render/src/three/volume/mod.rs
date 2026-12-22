@@ -219,6 +219,12 @@ pub struct VolumeReport {
     pub enthalpy: f32,
     /// Volume de gaz à plus de 600 K au-dessus de l'air (m³) : flammes.
     pub flame_volume: f32,
+    /// Hauteur des flammes au-dessus de la source (m, gaz à plus de 500 K au-dessus de l'air).
+    pub flame_height: f32,
+    /// Plus grande vitesse verticale (m/s).
+    pub rise_speed: f32,
+    /// Température la plus haute (K, moyenne d'une cellule).
+    pub hottest: f32,
     /// Plus grande divergence laissée par le calcul de pression (1/s).
     pub divergence: f32,
     /// Intensité lumineuse envoyée à la scène (RGB, unités du moteur).
@@ -227,6 +233,17 @@ pub struct VolumeReport {
     pub light_position: Vec3,
     /// Cellules de la grille.
     pub cells: u32,
+}
+
+/// Gaz en un point d'un volume.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GasState {
+    /// Température (K).
+    pub temperature: f32,
+    /// Vitesse (m/s).
+    pub velocity: Vec3,
+    /// Fumée (kg/m³).
+    pub smoke: f32,
 }
 
 /// Où en est un effet : âge (s) et cycle (`repeat`).
@@ -327,6 +344,18 @@ impl VolumeRenderer {
         out
     }
 
+    /// État du gaz du volume `key` en plusieurs points (attend le GPU : mesure, pas un jeu).
+    pub(crate) fn probe(
+        &self,
+        gpu: &GpuContext,
+        key: u64,
+        points: &[Vec3],
+    ) -> Vec<Option<GasState>> {
+        self.volumes
+            .get(&key)
+            .map_or_else(|| vec![None; points.len()], |v| v.probe(gpu, points))
+    }
+
     /// Volumes à dessiner dans l'image.
     pub(crate) fn count(&self) -> usize {
         self.order.len()
@@ -334,7 +363,11 @@ impl VolumeRenderer {
 
     /// Avance chaque volume jusqu'à l'instant de l'image et renvoie les lumières des
     /// flammes. Une image isolée attend le GPU : sa lumière est celle de l'instant affiché.
-    pub(crate) fn simulate(&mut self, gpu: &GpuContext, input: &VolumeInput<'_>) -> Vec<PointLight> {
+    pub(crate) fn simulate(
+        &mut self,
+        gpu: &GpuContext,
+        input: &VolumeInput<'_>,
+    ) -> Vec<PointLight> {
         self.volumes
             .retain(|key, _| input.systems.iter().any(|s| s.key == *key));
         self.order.clear();
@@ -374,7 +407,12 @@ impl VolumeRenderer {
     }
 
     /// Simule un volume ; `false` s'il n'y a rien à dessiner.
-    fn advance(&mut self, gpu: &GpuContext, input: &VolumeInput<'_>, system: &VolumeSystem) -> bool {
+    fn advance(
+        &mut self,
+        gpu: &GpuContext,
+        input: &VolumeInput<'_>,
+        system: &VolumeSystem,
+    ) -> bool {
         let p = &system.params;
         let Some((age, cycle)) = age(p, input.time) else {
             self.volumes.remove(&system.key);
@@ -409,7 +447,9 @@ impl VolumeRenderer {
         if volume.asleep(p, age) {
             return false;
         }
-        let behind = ((age - volume.first_age) / VOLUME_STEP + 1e-3).floor().max(0.0) as u32;
+        let behind = ((age - volume.first_age) / VOLUME_STEP + 1e-3)
+            .floor()
+            .max(0.0) as u32;
         let mut steps = behind.saturating_sub(volume.steps);
         if input.continuous && steps > MAX_STEPS_PER_FRAME {
             // Fenêtre : le retard se rattrape en plusieurs images. Au-delà de la durée
@@ -471,7 +511,10 @@ impl VolumeRenderer {
                 view_proj: view_proj.to_cols_array_2d(),
                 inv_view_proj: view_proj.inverse().to_cols_array_2d(),
                 eye: eye.extend(march_steps(quality) as f32).to_array(),
-                sun_dir: sun_direction.normalize_or(Vec3::NEG_Y).extend(0.0).to_array(),
+                sun_dir: sun_direction
+                    .normalize_or(Vec3::NEG_Y)
+                    .extend(0.0)
+                    .to_array(),
                 sun_color: sun.extend(0.0).to_array(),
                 target_size: [size.0 as f32, size.1 as f32, noise, noise],
             },

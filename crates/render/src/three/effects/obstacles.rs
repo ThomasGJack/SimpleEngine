@@ -99,9 +99,9 @@ pub struct GroundPatch {
 }
 
 /// Taille en octets du tampon d'obstacles d'un effet.
-pub(crate) const OBSTACLE_BYTES: u64 =
-    ((3 * MAX_EFFECT_OBSTACLES + 1) * 16 + (GROUND_PATCH_SIDE * GROUND_PATCH_SIDE).div_ceil(4) * 16)
-        as u64;
+pub(crate) const OBSTACLE_BYTES: u64 = ((3 * MAX_EFFECT_OBSTACLES + 1) * 16
+    + (GROUND_PATCH_SIDE * GROUND_PATCH_SIDE).div_ceil(4) * 16)
+    as u64;
 
 /// Obstacles d'un effet, prêts pour le GPU (voir `obstacles.wgsl`).
 #[derive(Debug, Clone, Default, PartialEq)]
