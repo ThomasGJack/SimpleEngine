@@ -49,6 +49,27 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Fichier",
         mcp: tools(&["save_scene"]),
     },
+    // Compatibilité entre versions (phase 157)
+    EditorAction {
+        label: "Mettre à jour le projet…",
+        place: "Fichier",
+        mcp: tools(&["project_compat"]),
+    },
+    EditorAction {
+        label: "Actualiser",
+        place: "Fenêtre Mettre à jour le projet",
+        mcp: tools(&["project_compat"]),
+    },
+    EditorAction {
+        label: "Mettre à jour",
+        place: "Fenêtre Mettre à jour le projet",
+        mcp: tools(&["upgrade_project"]),
+    },
+    EditorAction {
+        label: "Annuler la mise à jour",
+        place: "Fenêtre Mettre à jour le projet",
+        mcp: tools(&["rollback_project"]),
+    },
     // Fenêtres « Modifications non enregistrées » et « Sauvegarde automatique trouvée »
     EditorAction {
         label: "Ne pas enregistrer",
