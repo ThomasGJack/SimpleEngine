@@ -311,8 +311,9 @@ impl GameServer {
         ] {
             replication.add(name, &engine.registry)?;
         }
-        // Phase 154 : chaleur visible et jets d'eau ; le calcul reste au serveur.
-        for name in ["Heat", "Spray"] {
+        // Phases 123, 154 et 156 : feux, explosions, chaleur visible et jets d'eau ; le calcul
+        // reste au serveur.
+        for name in ["Heat", "SmokeFire", "Spray"] {
             replication.add(name, &engine.registry)?;
         }
         // Phase 155 : mesures de chaque appareil ; les circuits ne se calculent qu'ici.
@@ -326,6 +327,10 @@ impl GameServer {
         }
         // Phase 119 : objets cassables, brisés et mous ; leurs poses voyagent à part.
         for name in se_destruction::REPLICATED {
+            replication.add(name, &engine.registry)?;
+        }
+        // Phase 162 : végétation vivante et glace des lacs.
+        for name in ["Planting", "PlantView", "Water", "IceCover"] {
             replication.add(name, &engine.registry)?;
         }
         // Phase 158 : de quoi refaire le même vent chez chaque client.

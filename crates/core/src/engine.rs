@@ -48,12 +48,21 @@ pub struct KnownComponents(pub ComponentRegistry);
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
 pub struct FixedStep(pub f32);
 
+/// L'environnement et, s'il y en a un, son ciel vivant (phase 159).
+type SkyQuery = QueryState<(
+    &'static mut se_ecs::Environment,
+    Option<&'static mut se_ecs::LivingSky>,
+)>;
+
 /// Avance l'[`se_ecs::Environment`] (heure, neige) de `dt` secondes : fait à chaque tick, sur
 /// le serveur comme sur les clients (qui sont recalés par le serveur).
 pub fn advance_environment(world: &mut World, dt: f32) {
-    let mut query = world.query::<&mut se_ecs::Environment>();
-    for mut env in query.iter_mut(world) {
+    let mut query = world.query::<(&mut se_ecs::Environment, Option<&mut se_ecs::LivingSky>)>();
+    for (mut env, sky) in query.iter_mut(world) {
         env.advance(dt);
+        if let Some(mut sky) = sky {
+            sky.advance(dt, &env);
+        }
     }
 }
 
@@ -180,7 +189,7 @@ pub struct Engine {
     /// sans sonde, voir [`crate::set_alloc_probe`]).
     stage_allocs: Vec<AllocCounters>,
     /// Requête de l'étape `advance_environment`, gardée (créer une requête alloue).
-    env_query: Option<(WorldId, QueryState<&'static mut se_ecs::Environment>)>,
+    env_query: Option<(WorldId, SkyQuery)>,
     /// Requêtes et tampons du LOD de simulation (phase 99).
     sim_lod: crate::SimLodCache,
     /// Systèmes désactivés, par nom complet (phase 111).
@@ -734,8 +743,11 @@ impl Engine {
         }
         let dt = self.clock.step().as_secs_f32();
         if let Some((_, query)) = self.env_query.as_mut() {
-            for mut env in query.iter_mut(&mut self.world) {
+            for (mut env, sky) in query.iter_mut(&mut self.world) {
                 env.advance(dt);
+                if let Some(mut sky) = sky {
+                    sky.advance(dt, &env);
+                }
             }
         }
     }

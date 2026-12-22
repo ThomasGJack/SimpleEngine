@@ -13,11 +13,14 @@ use se_action::{
 };
 use se_combat::{Health, Weapon};
 use se_command::EntityId;
-use se_ecs::{Bolt, Cable, Electric, LiquidTank, Magnet, Model3d, Spray, Transform3d};
+use se_ecs::{
+    Bolt, Cable, Electric, GasVolume, HerdMember, LiquidTank, Magnet, Model3d, Planting, SmokeFire,
+    Spray, Transform3d, Water,
+};
 use se_mcp::{McpRequest, Permission, ToolContent, ToolDef};
 use se_nav::NavDoor;
 use se_net::{NetId, Replicated};
-use se_physics::{CollisionMask, Physics3d, QueryFilter3d, RayQuery3d};
+use se_physics::{CollisionMask, Physics3d, QueryFilter3d, RayQuery3d, RigidBody3d};
 use se_xr::Grabbable;
 use serde_json::{Map, Value, json};
 
@@ -32,7 +35,8 @@ const PROBE_ROOM: f32 = 7.0;
 
 type Out = Result<(Vec<ToolContent>, String), String>;
 
-/// Une porte, un objet, un appareil électrique, une cuve ou un jet d'eau posé pendant la partie (MCP, script) part vers les joueurs, comme
+/// Une porte, un feu, un volume de gaz, un appareil électrique, une cuve, un corps physique, une
+/// plantation, un lac ou un animal posé pendant la partie (MCP, script) part vers les joueurs, comme
 /// ceux de la scène.
 pub fn mark_replicated(world: &mut World) {
     let mut query = world.query_filtered::<Entity, (
@@ -40,6 +44,12 @@ pub fn mark_replicated(world: &mut World) {
             With<NavDoor>,
             With<Pickup>,
             With<Grabbable>,
+            With<Planting>,
+            With<Water>,
+            With<HerdMember>,
+            With<SmokeFire>,
+            With<GasVolume>,
+            (With<RigidBody3d>, With<Model3d>),
             With<Electric>,
             With<Cable>,
             With<Magnet>,

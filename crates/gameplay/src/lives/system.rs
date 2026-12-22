@@ -13,10 +13,11 @@ use se_brain::talk::recall::EventKind;
 use se_brain::{Brain, BrainVars};
 use se_command::{EntityId, SenseEvent, Signal, Signals};
 use se_core::{KnownComponents, SimLod, Tick};
-use se_ecs::{Environment, Transform, Transform3d};
+use se_ecs::{Environment, LivingSky, Transform, Transform3d};
 use se_nav::{NavAgent, NavWorld};
 use se_script::Player;
 use se_senses::Landmarks;
+use se_sky::SkyNow;
 use serde::Serialize;
 use serde_json::json;
 
@@ -290,7 +291,7 @@ pub fn lives_system(world: &mut World) {
     crimes_and_sightings(world);
     let clock = clock(world);
     let (now, hour) = (game_hours(&clock), clock.hour());
-    end_alerts(world, now);
+    end_alerts(world, tick, now);
 
     let mut q = world.query::<(Entity, &mut Town)>();
     let Some((town_entity, town)) = q
@@ -333,8 +334,7 @@ pub fn lives_system(world: &mut World) {
     spots.sort_unstable_by_key(|s| s.id);
     rehouse(world, &town, &people, &spots, (tick, now), &mut stats);
 
-    let mut q = world.query::<&Environment>();
-    let rain = q.iter(world).any(|e| e.weather.precipitation() > 0.0);
+    let rain = rain_on(world, &people);
     let mut grid: Vec<((i32, i32), usize)> = people
         .iter()
         .enumerate()
@@ -352,7 +352,7 @@ pub fn lives_system(world: &mut World) {
         hour,
         slot,
         tick,
-        rain,
+        rain: &rain,
         night,
         stride: 24.0 / clock.day_length.max(1.0) / 1.4,
     };
@@ -371,6 +371,32 @@ pub fn lives_system(world: &mut World) {
     world.insert_resource(stats);
 }
 
+/// Pluie sur chaque habitant : celle du ciel vivant là où il est (phase 159), ou celle de la
+/// météo générale.
+fn rain_on(world: &mut World, people: &[Person]) -> Vec<bool> {
+    let mut q = world.query::<(&Environment, Option<&LivingSky>)>();
+    let Some((env, sky)) = q.iter(world).next() else {
+        return vec![false; people.len()];
+    };
+    let Some(sky) = sky else {
+        return vec![env.weather.precipitation() > 0.0; people.len()];
+    };
+    let now = SkyNow::new(sky, env);
+    if now.layer_rain() > 0.1 || sky.systems.is_empty() {
+        return vec![now.layer_rain() > 0.1; people.len()];
+    }
+    // Un seul calcul par carré de 32 m : une foule tient dans quelques-uns.
+    let mut known: HashMap<(i32, i32), bool> = HashMap::new();
+    people
+        .iter()
+        .map(|p| {
+            *known
+                .entry((p.at.x as i32 >> 5, p.at.z as i32 >> 5))
+                .or_insert_with(|| now.sample(p.at.x.into(), p.at.z.into()).rain > 0.1)
+        })
+        .collect()
+}
+
 /// Tout ce qu'un habitant peut consulter à ce tick.
 struct Around<'a> {
     town: &'a Town,
@@ -382,7 +408,8 @@ struct Around<'a> {
     hour: f32,
     slot: u64,
     tick: u64,
-    rain: bool,
+    /// Pluie sur chaque habitant, dans l'ordre de `people`.
+    rain: &'a [bool],
     night: bool,
     /// Heures de jeu par mètre parcouru au pas.
     stride: f32,
@@ -550,7 +577,7 @@ fn live(world: &mut World, around: &Around<'_>, index: usize, stats: &mut LivesS
             s.usable
                 && s.kind == PlaceKind::Leisure
                 && (s.lit || !s.covered)
-                && (s.covered || !around.rain)
+                && (s.covered || !around.rain[index])
         })
         .collect();
     // Un des trois lieux les plus proches de chez lui, qui change toutes les trois heures.
@@ -611,7 +638,7 @@ fn live(world: &mut World, around: &Around<'_>, index: usize, stats: &mut LivesS
         ("danger", on(danger)),
         ("night", on(around.night)),
         ("evening", on(within(EVENING, around.hour))),
-        ("rain", on(around.rain)),
+        ("rain", on(around.rain[index])),
         ("outage", on(around.spot(life.home).is_some_and(|h| !h.lit))),
         ("homeless", on(home.is_none())),
         ("grief", on(life.grief_until > around.now)),
@@ -1063,7 +1090,10 @@ fn apply(world: &mut World, f: impl FnOnce(&mut Tx<'_>) -> GameResult<()>) {
     }
 }
 
-fn end_alerts(world: &mut World, now: f64) {
+fn end_alerts(world: &mut World, tick: u64, now: f64) {
+    if tick.is_multiple_of(20) {
+        burnt_away(world);
+    }
     let mut q = world.query::<&Town>();
     let over: Vec<u64> = q
         .iter(world)
@@ -1073,6 +1103,39 @@ fn end_alerts(world: &mut World, now: f64) {
         .collect();
     for id in over {
         apply(world, |tx| clear_alert(tx, id));
+    }
+}
+
+/// Un objet en feu qui n'existe plus (consumé, cassé, retiré par le jeu) ne dira jamais qu'il
+/// s'est éteint : il sort de l'alerte, qui finit avec le dernier.
+fn burnt_away(world: &mut World) {
+    let mut q = world.query::<&Town>();
+    let fires: Vec<(u64, Vec<EntityId>)> = q
+        .iter(world)
+        .flat_map(|t| &t.alerts)
+        .filter(|a| a.caught > 0)
+        .map(|a| (a.id, a.burning.clone()))
+        .collect();
+    for (id, burning) in fires {
+        let left: Vec<EntityId> = burning
+            .iter()
+            .copied()
+            .filter(|b| crate::find_entity(world, *b).is_some())
+            .collect();
+        if left.len() == burning.len() && !left.is_empty() {
+            continue;
+        }
+        apply(world, |tx| {
+            if left.is_empty() {
+                return clear_alert(tx, id);
+            }
+            let town_id = tx.singleton::<Town>();
+            let mut town = tx.get::<Town>(town_id)?.unwrap_or_default();
+            if let Some(alert) = town.alerts.iter_mut().find(|a| a.id == id) {
+                alert.burning = left;
+            }
+            tx.set(town_id, town)
+        });
     }
 }
 
@@ -1183,7 +1246,8 @@ fn hurt(world: &mut World, target: EntityId, by: EntityId) {
     };
     let citizen =
         |e: Entity| world.get::<Resident>(e).is_some() || world.get::<Player>(e).is_some();
-    if !citizen(t) || !citizen(b) || target == by {
+    let dead = world.get::<Resident>(t).is_some_and(|r| r.dead);
+    if dead || !citizen(t) || !citizen(b) || target == by {
         return;
     }
     let killed = world.get_resource::<KnownComponents>().is_some_and(|k| {

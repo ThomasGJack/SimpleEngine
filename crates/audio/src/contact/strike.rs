@@ -2,7 +2,7 @@
 
 use std::f32::consts::PI;
 
-use super::body::{AIR_IMPEDANCE, Form, HIGHEST};
+use super::body::{AIR_IMPEDANCE, Form, HIGHEST, bounded};
 use super::{Burst, SoundBody};
 
 /// Fréquence d'échantillonnage des sons calculés (Hz).
@@ -107,11 +107,14 @@ fn meeting(a: &SoundBody, b: &SoundBody) -> (f32, f32, f32) {
     )
 }
 
+/// Un choc plus rapide (m/s) vient d'une physique qui a échappé au jeu.
+const FASTEST: f32 = 1000.0;
+
 /// Choc de deux objets à `speed` m/s. `seed` change le point touché, donc le dosage des
 /// vibrations, jamais leur hauteur.
 #[must_use]
 pub fn strike(a: &SoundBody, b: &SoundBody, speed: f32, seed: u32) -> Strike {
-    let speed = speed.max(1e-3);
+    let speed = bounded(speed, [1e-3, FASTEST]);
     let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9) | 1);
     let (radius, modulus, mass) = meeting(a, b);
     let grain = a.substance.grain.max(b.substance.grain);
