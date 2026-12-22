@@ -322,7 +322,7 @@ fn default_assets() -> PathBuf {
         .and_then(|exe| exe.parent().map(|dir| dir.join("assets")))
         .filter(|dir| dir.is_dir())
         .or_else(pak)
-        .unwrap_or_else(|| PathBuf::from(crate::SOURCE_DIR).join("../../assets"))
+        .unwrap_or_else(se_starter::engine_assets)
 }
 
 fn value(flag: &str, v: Option<String>) -> Result<String> {
@@ -1457,7 +1457,6 @@ impl NetApp {
         };
         let mut sprites = collect_sprites(
             &mut self.session.engine.world,
-            &self.session.engine.registry,
             1.0,
             &mut self.textures,
             &mut load,

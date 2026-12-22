@@ -63,14 +63,7 @@ fn render(
             r.load_texture(&i).map(|id| (id, size))
         })
     };
-    let sprites = collect_sprites(
-        &mut engine.world,
-        &engine.registry,
-        1.0,
-        textures,
-        &mut load,
-    )
-    .unwrap();
+    let sprites = collect_sprites(&mut engine.world, 1.0, textures, &mut load).unwrap();
     r.render(&Camera2d::new(Vec2::ZERO, 6.0), &sprites).unwrap()
 }
 

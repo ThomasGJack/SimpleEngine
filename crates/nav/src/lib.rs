@@ -10,8 +10,12 @@
 //! - Phase 137 : étages lus dans les solides du décor ([`NavSolid`]), échelles et sauts
 //!   ([`NavLink`]), portes ([`NavDoor`]), ascenseurs ([`NavElevator`]), tailles d'agent
 //!   ([`AgentSize`]).
+//! - Phase 139 : évitement anticipé, files d'attente ([`NavQueue`]), groupes ([`NavGroup`]) et
+//!   abris au combat ([`NavCover`]).
 
 mod agent;
+mod avoid;
+mod cover;
 mod error;
 mod flow;
 mod ground;
@@ -21,13 +25,15 @@ mod links;
 mod mesh;
 mod rng;
 mod shape;
+mod social;
 
 pub use agent::{
-    AgentSize, CrowdSettings, CrowdStats, EXTERNAL_OBSTACLE_BIT, NavAgent, NavGroundSource,
-    NavMode, NavObstacle, NavPath, NavState, NavWander, NavWorld, build_nav_world,
-    build_nav_world_sizes, collect_obstacles, install_nav, nav_step_agents, nav_sync_obstacles,
-    register_nav_components,
+    AgentSize, CrowdBodies, CrowdBody, CrowdSettings, CrowdStats, EXTERNAL_OBSTACLE_BIT, NavAgent,
+    NavCrowd, NavGroundSource, NavMode, NavObstacle, NavPath, NavState, NavWander, NavWorld,
+    PATH_UNIT_M, build_nav_world, build_nav_world_sizes, collect_obstacles, crowd_gaps,
+    install_nav, nav_step_agents, nav_sync_obstacles, register_nav_components,
 };
+pub use cover::{CoverSpot, CoverState, NavCover, find_cover, nav_step_cover};
 pub use error::NavError;
 pub use flow::{FlowCache, FlowField};
 pub use ground::{FlatGround, Ground, HeightGrid};
@@ -41,3 +47,6 @@ pub use links::{
 pub use mesh::{CLIMB_COST, CellRect, NavConfig, NavMesh, NavRoute, NavStats, PolyId, RouteLink};
 pub use rng::Rng;
 pub use shape::{Footprint, ObstacleShape};
+pub use social::{
+    NavGroup, NavQueue, NavQueueTicket, leave_queue, nav_step_groups, nav_step_queues, queue_places,
+};

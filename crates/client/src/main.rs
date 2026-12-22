@@ -178,8 +178,7 @@ fn parse_number<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Resu
 impl Options {
     fn parse() -> Result<Self> {
         let mut options = Self {
-            scene: PathBuf::from(client::SOURCE_DIR)
-                .join("../../assets/scenes/sprites_1000.sescene"),
+            scene: se_starter::engine_assets().join("scenes/sprites_1000.sescene"),
             assets: None,
             headless: false,
             ticks: None,
@@ -1445,13 +1444,8 @@ impl App {
             let size = (img.width(), img.height());
             renderer.load_texture(&img).map(|id| (id, size))
         };
-        let mut sprites = collect_sprites(
-            &mut self.engine.world,
-            &self.engine.registry,
-            alpha,
-            &mut self.textures,
-            &mut load,
-        )?;
+        let mut sprites =
+            collect_sprites(&mut self.engine.world, alpha, &mut self.textures, &mut load)?;
         self.sprite_count = sprites.len();
         // Phase 64 : filtre daltonisme du projet (assets/accessibility.toml, relu à chaud).
         renderer.sprites_mut().color_matrix = self.game_io.accessibility.color_matrix();

@@ -572,9 +572,6 @@ impl ToolContext<'_> {
                     rag.protect = b;
                 }
                 if let Some(x) = num("mass") {
-                    if !(5.0..=500.0).contains(&x) {
-                        return Err(format!("« mass » = {x} kg : attendu entre 5 et 500"));
-                    }
                     rag.mass = x;
                 }
                 format!(

@@ -84,7 +84,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "crowd_spawn",
-            description: "Fait apparaître `count` PNJ (1 à 5000) sur les rues de la ville (ou dans `min`/`max` [x, z]), qui marchent seuls à 20 Hz : `mode` « path » (A* individuel), « flow » (flow fields partagés par destination, pour les foules) ou « mixed » (moitié-moitié, défaut). Destinations : lieux remarquables (Landmark) les plus proches (`nearest`, défaut 3) si la scène en a, sinon promenade dans un rayon `wander_radius` (défaut 60 m). `speed` [min, max] m/s (défaut [1,2, 1,8]), `seed`, `model` (.glb, défaut le PNJ du kit). `y` : étage où ils apparaissent (hauteur du sol). `wander: false` : ils attendent sur place un crowd_goto. `size` : taille d'agent donnée à nav_build. Demande un navmesh (nav_build). Annulable d'un undo.",
+            description: "Fait apparaître `count` PNJ (1 à 5000) sur les rues de la ville (ou dans `min`/`max` [x, z]), qui marchent seuls à 20 Hz : `mode` « path » (A* individuel), « flow » (flow fields partagés par destination, pour les foules) ou « mixed » (moitié-moitié, défaut). Destinations : lieux remarquables (Landmark) les plus proches (`nearest`, défaut 3) si la scène en a, sinon promenade dans un rayon `wander_radius` (défaut 60 m). `speed` [min, max] m/s (défaut [1,2, 1,8]), `seed`, `model` (.glb, défaut le PNJ du kit). `y` : étage où ils apparaissent (hauteur du sol). `wander: false` : ils attendent sur place un crowd_goto. `size` : taille d'agent donnée à nav_build. Renvoie leurs `ids`, à donner à crowd_goto, crowd_join ou crowd_group. Demande un navmesh (nav_build). Annulable d'un undo.",
             schema: object(
                 json!({
                     "count": { "type": "integer", "minimum": 1, "maximum": MAX_SPAWN },
@@ -106,7 +106,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "crowd_status",
-            description: "État de la foule : PNJ par état (moving, waiting, arrived, unreachable, idle, climbing, jumping, queuing, riding, opening), par hauteur (`by_height`), ascenseurs (étage, phase, passagers transportés) et par mode, bloqués (sans avancer depuis plus de 30 ticks), arrivées cumulées, chemins calculés / invalidés, abandons, durée du dernier pas de foule (ms), flow fields en cache, statistiques du navmesh. Lecture seule.",
+            description: "État de la foule : PNJ par état (moving, waiting, arrived, unreachable, idle, climbing, jumping, queuing, riding, opening), par hauteur (`by_height`), ascenseurs (étage, phase, passagers transportés) et par mode, bloqués (sans avancer depuis plus de 30 ticks), arrivées cumulées, chemins calculés / invalidés, abandons, écart entre les deux PNJ les plus proches (`closest_m`) et paires qui se chevauchent (`overlaps`), files, groupes, abris, durée du dernier pas de foule (ms), flow fields en cache, statistiques du navmesh. Lecture seule.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
         },
@@ -558,6 +558,11 @@ impl ToolContext<'_> {
                 scene_order: None,
             });
         }
+        let ids_of = |world: &mut bevy_ecs::world::World| -> std::collections::BTreeSet<u64> {
+            let mut q = world.query_filtered::<&EntityId, bevy_ecs::query::With<NavAgent>>();
+            q.iter(world).map(|id| id.0).collect()
+        };
+        let before = ids_of(&mut self.engine.world);
         self.execute(
             client,
             "crowd_spawn",
@@ -566,6 +571,9 @@ impl ToolContext<'_> {
                 commands,
             },
         )?;
+        // Pour leur donner un ordre ensuite (crowd_goto, crowd_join, crowd_group…).
+        let after = ids_of(&mut self.engine.world);
+        let ids: Vec<u64> = after.difference(&before).copied().collect();
         let dest = if !wanders {
             "aucune, ils attendent crowd_goto".to_owned()
         } else if targets.is_empty() {
@@ -578,7 +586,9 @@ impl ToolContext<'_> {
         );
         Ok((
             vec![
-                json_text(&json!({"created": created, "mode": mode, "targets": targets.len()})),
+                json_text(
+                    &json!({"created": created, "ids": ids, "mode": mode, "targets": targets.len()}),
+                ),
                 ToolContent::Text(s.clone()),
             ],
             s,
@@ -646,9 +656,28 @@ impl ToolContext<'_> {
             .into_iter()
             .map(|(y, n)| json!({"y": y as f32 * 0.5, "agents": n}))
             .collect();
+        let (closest, overlaps) = se_nav::crowd_gaps(world);
+        let mut covers: std::collections::BTreeMap<String, usize> = Default::default();
+        for c in world.query::<&se_nav::NavCover>().iter(world) {
+            let state = json!(c.state).as_str().unwrap_or_default().to_owned();
+            *covers.entry(state).or_default() += 1;
+        }
+        let queues: Vec<Value> = world
+            .query::<(&EntityId, &se_nav::NavQueue)>()
+            .iter(world)
+            .map(|(id, q)| json!({ "id": id.0, "served": q.served }))
+            .collect();
+        let in_queue = world.query::<&se_nav::NavQueueTicket>().iter(world).count();
+        let in_groups = world.query::<&se_nav::NavGroup>().iter(world).count();
         let nav = world.get_resource::<NavWorld>();
         let value = json!({
             "agents": total,
+            "closest_m": closest,
+            "overlaps": overlaps,
+            "queues": queues,
+            "in_queue": in_queue,
+            "in_groups": in_groups,
+            "covers": covers,
             "by_state": by_state,
             "by_height": by_height,
             "elevators": elevators,

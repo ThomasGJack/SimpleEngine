@@ -6,7 +6,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use glam::{Quat, Vec2, Vec3};
-use se_audio::collect_acoustics;
+use se_audio::{Acoustics, refresh_acoustics};
 use se_command::{EntityId, Noise, Noises, SenseEvent, Signal, Signals};
 use se_core::{Engine, FixedStep, KnownComponents, SessionHooks, Tick};
 use se_ecs::{ComponentRegistry, EcsError, Transform, Transform3d, find_entity, root_of};
@@ -351,6 +351,10 @@ struct HeardNoise {
     level: f32,
 }
 
+/// Murs tels que l'ouïe les voit, gardés d'un tick à l'autre tant que rien ne bouge (cache).
+#[derive(Resource, Default)]
+struct SoundWalls(Acoustics);
+
 /// Ce que chaque PNJ entend ce tick, dans l'ordre de `perceivers`.
 fn sounds(
     world: &mut World,
@@ -378,7 +382,8 @@ fn sounds(
         .iter()
         .map(|p| p.2.hearing.acuity)
         .fold(0.0, f32::max);
-    let mut acoustics = None;
+    let mut walls = world.remove_resource::<SoundWalls>().unwrap_or_default();
+    let mut fresh = false;
     for noise in noises {
         let reach = audible_range(noise.loudness, THRESHOLD_DB - finest);
         let source = noise.source.and_then(|id| find_entity(world, id));
@@ -396,9 +401,13 @@ fn sounds(
             if source.is_some_and(|s| root_of(world, s) == root_of(world, *listener)) {
                 continue;
             }
-            let acoustics = acoustics.get_or_insert_with(|| collect_acoustics(world).0);
+            if !fresh {
+                // Les réglages douteux sont déjà signalés par la console audio.
+                let _ = refresh_acoustics(world, &mut walls.0);
+                fresh = true;
+            }
             stats.sounds += 1;
-            let h = hear(world, acoustics, *listener, *ear, noise, source, floor);
+            let h = hear(world, &walls.0, *listener, *ear, noise, source, floor);
             if h.level >= floor {
                 out[*i].push(HeardNoise {
                     kind: noise.kind.clone(),
@@ -409,6 +418,7 @@ fn sounds(
             }
         }
     }
+    world.insert_resource(walls);
     out
 }
 

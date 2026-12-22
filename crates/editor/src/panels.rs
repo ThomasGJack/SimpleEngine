@@ -476,7 +476,7 @@ fn entity_name(state: &mut EditorState, id: EntityId) -> String {
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-const ENGINE_COMPONENTS: [&str; 20] = [
+const ENGINE_COMPONENTS: [&str; 22] = [
     "CameraFollow",
     "Combatant",
     "Crafting",
@@ -490,6 +490,8 @@ const ENGINE_COMPONENTS: [&str; 20] = [
     "JointLine",
     "LifeActivity",
     "Monster",
+    "NavGroup",
+    "NavQueueTicket",
     "NavTrip",
     "Parent",
     "Party",

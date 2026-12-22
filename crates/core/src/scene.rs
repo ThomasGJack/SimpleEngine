@@ -29,6 +29,7 @@ use std::path::Path;
 
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
+use bevy_ecs::query::With;
 use bevy_ecs::world::World;
 use se_ecs::{
     ComponentRegistry, DecodedComponent, EntityId, IdAllocator, Name, Parent, SerializedComponents,
@@ -100,22 +101,25 @@ pub struct SceneOrder(pub u64);
 /// Une entité fait partie de la scène si elle porte au moins un composant enregistré.
 #[must_use]
 pub fn scene_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<Entity> {
-    scene_entities_with::<()>(world, registry)
-}
-
-/// Comme [`scene_entities`], pour les seules entités qui passent `F` : bien plus rapide sur un
-/// grand monde quand un seul composant intéresse l'appelant (phase 146).
-#[must_use]
-pub fn scene_entities_with<F: bevy_ecs::query::QueryFilter>(
-    world: &mut World,
-    registry: &ComponentRegistry,
-) -> Vec<Entity> {
-    let mut query = world.query_filtered::<(Entity, Option<&SceneOrder>), F>();
+    let mut query = world.query::<(Entity, Option<&SceneOrder>)>();
     let mut entities: Vec<(u64, u32, Entity)> = query
         .iter(world)
         .map(|(entity, order)| (order.map_or(u64::MAX, |o| o.0), entity.index_u32(), entity))
         .collect();
     entities.retain(|(_, _, entity)| registry.has_any(world, *entity));
+    entities.sort_unstable();
+    entities.into_iter().map(|(_, _, entity)| entity).collect()
+}
+
+/// Entités qui portent le composant `C`, dans l'ordre de [`scene_entities`]. Ne parcourt que
+/// celles-ci : à préférer à chaque image ou à chaque tick dans un monde très peuplé.
+#[must_use]
+pub fn scene_entities_with<C: Component>(world: &mut World) -> Vec<Entity> {
+    let mut query = world.query_filtered::<(Entity, Option<&SceneOrder>), With<C>>();
+    let mut entities: Vec<(u64, u32, Entity)> = query
+        .iter(world)
+        .map(|(entity, order)| (order.map_or(u64::MAX, |o| o.0), entity.index_u32(), entity))
+        .collect();
     entities.sort_unstable();
     entities.into_iter().map(|(_, _, entity)| entity).collect()
 }
@@ -732,6 +736,18 @@ mod tests {
         load_scene_str(&mut world, &registry, &text, "test").unwrap();
         assert_eq!(scene_entities(&mut world, &registry).len(), 50);
         assert_eq!(scene_to_string(&mut world, &registry).unwrap(), text);
+    }
+
+    #[test]
+    fn entities_with_a_component_keep_the_scene_order() {
+        let (mut world, registry) = sample_world(20);
+        world.spawn(Name::new("sans position"));
+        let expected: Vec<Entity> = scene_entities(&mut world, &registry)
+            .into_iter()
+            .filter(|e| world.get::<Transform>(*e).is_some())
+            .collect();
+        assert_eq!(expected.len(), 20);
+        assert_eq!(scene_entities_with::<Transform>(&mut world), expected);
     }
 
     #[test]
