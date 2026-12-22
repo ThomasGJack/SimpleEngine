@@ -19,7 +19,7 @@ use crate::real::params::AIR_DENSITY;
 use crate::workshop::{Design, MassReport, PartKind};
 
 pub use sim::{Flow, Loads, step};
-pub use water::{Hull, Hydro, Waves, breach_area, breach_of, crush_depth, friction, wave_factor};
+pub use water::{Hull, Hydro, Waves, breach_area, breach_of, friction, wave_factor};
 
 /// Masse volumique de l'eau (kg/m³).
 pub const WATER_DENSITY: f32 = 1000.0;
@@ -644,14 +644,12 @@ impl Machine {
         self.hover_thrust() / (self.mass * GRAVITY) - 1.0
     }
 
-    /// Largeur des coques (m).
-    fn breadth(&self) -> f32 {
-        let (low, high) = self
-            .hulls()
-            .fold((f32::MAX, f32::MIN), |(l, r), (at, _, h)| {
-                (l.min(at.x + h.form.low.x), r.max(at.x + h.form.high.x))
-            });
-        (high - low).max(0.0)
+    /// Coins bas et haut de l'ensemble des coques, par rapport au centre de gravité.
+    #[must_use]
+    pub fn hull_bounds(&self) -> Option<(Vec3, Vec3)> {
+        self.hulls()
+            .map(|(at, _, h)| (at + h.form.low, at + h.form.high))
+            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
     }
 
     fn ballast(&self) -> f32 {
@@ -818,7 +816,7 @@ impl Machine {
                 ));
             }
             if let Some(h) = self.hydro {
-                let need = 0.03 * self.breadth();
+                let need = 0.03 * self.hull_bounds().map_or(0.0, |(l, h)| h.x - l.x);
                 if h.metacentre <= 0.0 {
                     out.push(format!(
                         "il chavire tout seul : hauteur métacentrique de {:.2} m ; baisser les charges, élargir la coque ou ajouter du lest",

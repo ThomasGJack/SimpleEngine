@@ -81,24 +81,6 @@ pub fn wave_factor(speed: f32, length: f32, volume: f32) -> f32 {
     1.0 + heavy * (-((froude - 0.5) / 0.15).powi(2)).exp()
 }
 
-/// Profondeur (m) où cède un cylindre d'acier ou d'alliage : écrasement de la tôle
-/// (`σ t / r`) ou flambage entre deux couples (von Mises, forme de Windenburg et Trilling),
-/// le plus faible des deux l'emportant. Longueurs en m, `young` et `strength` en Pa.
-#[must_use]
-pub fn crush_depth(
-    radius: f32,
-    thickness: f32,
-    frames: f32,
-    (young, poisson, strength): (f32, f32, f32),
-) -> f32 {
-    let slim = thickness / (2.0 * radius);
-    let crush = strength * thickness / radius;
-    let gap = (frames / (2.0 * radius) - 0.45 * slim.sqrt()).max(0.02);
-    let buckle = 2.42 * young * slim.powf(2.5) / ((1.0 - poisson * poisson).powf(0.75) * gap);
-    let pressure = 1.0 / (crush.powi(-2) + buckle.powi(-2)).sqrt();
-    pressure / (WATER_DENSITY * GRAVITY)
-}
-
 /// Flottaison d'un véhicule en eau calme.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hydro {

@@ -24,6 +24,7 @@ mod code;
 mod collab;
 mod deploy;
 mod destruction;
+mod gas;
 mod layers;
 mod liquid;
 mod lives;
@@ -1900,7 +1901,8 @@ impl Viewer<'_> {
                 let liquid = (empty || is_3d) && self.liquid_create_ui(ui);
                 let broken = (empty || is_3d) && self.destruction_create_ui(ui);
                 let wind = (empty || is_3d) && self.wind_create_ui(ui);
-                if liquid || broken || wind || create.is_some() {
+                let gas = (empty || is_3d) && self.gas_create_ui(ui);
+                if liquid || broken || wind || gas || create.is_some() {
                     ui.close();
                 }
             });
@@ -2158,6 +2160,7 @@ impl Viewer<'_> {
         ui.add_space(6.0);
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);
+        self.gas_ui(ui, id, entity);
         self.destruction_ui(ui, id, entity);
         self.wind_ui(ui, id, entity);
 

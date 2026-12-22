@@ -35,6 +35,7 @@ mod components3d;
 mod crowd;
 mod environment;
 mod error;
+mod gas;
 mod hierarchy;
 mod id;
 mod layers;
@@ -67,8 +68,11 @@ pub use crowd::{
     CROWD_SETTINGS_FILE, CROWD_SETTINGS_VERSION, CrowdLook, CrowdOutfit, CrowdPriority,
     CrowdPriorityLevel, CrowdSettings, CrowdStats, LOOK_SLOTS,
 };
-pub use environment::{Environment, GrassField, Season, Water, WaterKind, Weather};
+pub use environment::{Environment, GrassField, Season, Wake, Water, WaterKind, Weather};
 pub use error::EcsError;
+pub use gas::{
+    GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasPump, GasShape, GasShell, GasVolume,
+};
 pub use hierarchy::{
     AttachedTo, Attachments, KeepWhenParentRemoved, LocalTransform, PARENT, Parent, attach,
     check_attach, children_of, descendants_of, detach, parent_id, parent_of, parents_first,

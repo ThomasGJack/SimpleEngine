@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use glam::{Mat3, Vec3};
+use se_ecs::{GasShape, GasShell, GasVolume};
 use se_matter::{Library, Property};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -11,8 +12,8 @@ use serde_json::Value;
 use super::part::{Part, PartKind};
 use crate::machine::hull::{HullForm, MAX_CELLS};
 use crate::machine::{
-    Built, Core, Element, Fitted, Hull, Machine, Propeller, Rotor, Sail, Thruster, Wheel, Wing,
-    crush_depth,
+    Built, Core, Element, Fitted, Hull, Machine, Propeller, Rotor, Sail, Thruster, WATER_DENSITY,
+    Wheel, Wing,
 };
 use crate::params::VehicleKind;
 use crate::physics::GRAVITY;
@@ -1019,16 +1020,22 @@ fn crush(p: &Piece, form: &HullForm) -> Result<f32, String> {
         _ => p.mass / (value(Property::Density, 2700.0) * form.area),
     };
     let s = p.part.dims();
-    Ok(crush_depth(
-        0.5 * s.x.max(s.y),
-        thickness,
-        p.part.get("frames"),
-        (
-            value(Property::YoungModulus, 70.0) * 1e9,
-            value(Property::PoissonRatio, 0.3),
-            value(Property::YieldStrength, 200.0) * 1e6,
-        ),
-    ))
+    // Entre deux couples, la tôle est un tube court.
+    let tube = GasVolume {
+        shell: Some(GasShell {
+            material: name.to_owned(),
+            thickness,
+        }),
+        ..GasVolume::new(GasShape::Cylinder, [s.x, p.part.get("frames"), s.y])
+    };
+    let pressure = se_gas::collapse_pressure(&tube, library()?)
+        .map_err(|e| format!("pièce « {} » : {e}", p.part.name))?
+        .unwrap_or(f64::MAX);
+    // Comprimée, la tôle se plisse dès sa limite élastique, bien avant de se déchirer.
+    let yields = f64::from(value(Property::YieldStrength, 200.0) * 2.0e6 * thickness)
+        / f64::from(s.x.max(s.y));
+    let pressure = pressure.min(yields);
+    Ok((pressure / f64::from(WATER_DENSITY * GRAVITY)) as f32)
 }
 
 /// Répartit le poids sur les roues : chaque ressort est réglé pour sa charge.

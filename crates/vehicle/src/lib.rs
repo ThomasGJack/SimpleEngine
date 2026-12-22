@@ -36,6 +36,7 @@ pub mod solid;
 pub mod state;
 pub mod surface;
 pub mod systems;
+pub mod wake;
 mod wind;
 pub mod workshop;
 

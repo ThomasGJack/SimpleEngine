@@ -171,6 +171,7 @@ pub fn install_matter(world: &mut World, assets: &Path) -> Result<(), String> {
         );
     }
     crate::liquid::install(&mut ext);
+    crate::gas::install(&mut ext);
     crate::destruction::install(&mut ext);
     crate::wind::install(&mut ext);
     world.insert_resource(ext);

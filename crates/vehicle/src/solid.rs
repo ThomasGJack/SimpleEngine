@@ -24,6 +24,8 @@ const STEP_UP: f32 = 0.5;
 const STEEP_UP: f32 = 4.0;
 /// Profondeur des rayons (m).
 const DEPTH: f32 = 4000.0;
+/// Altitude d'où l'on cherche l'eau en dessous (m) : au-dessus de toute étendue, hors des cuves.
+const SKY: f32 = 10_000.0;
 /// Bas de la carrosserie au-dessus de la position du véhicule (m).
 const CLEARANCE: f32 = 0.1;
 
@@ -34,6 +36,7 @@ pub struct WorldGround<'a> {
     physics: Option<&'a Physics3d>,
     terrains: Option<&'a se_terrain::TerrainSolids>,
     wind: Option<&'a se_wind::WindField>,
+    basins: Option<&'a se_liquid::Basins>,
     base: GroundResource,
     exclude: Option<Entity>,
 }
@@ -47,12 +50,24 @@ impl<'a> WorldGround<'a> {
             physics: world.get_resource::<Physics3d>(),
             terrains: world.get_resource::<se_terrain::TerrainSolids>(),
             wind: world.get_resource::<se_wind::WindField>(),
+            basins: world.get_resource::<se_liquid::Basins>(),
             base: world
                 .get_resource::<GroundResource>()
                 .cloned()
                 .unwrap_or_default(),
             exclude: vehicle,
         }
+    }
+
+    /// Eau de la scène à la verticale de (x, z).
+    fn water(&self, x: f32, z: f32) -> Option<se_liquid::FlowSample> {
+        self.basins?.surface_at(Vec3::new(x, SKY, z))
+    }
+
+    /// Sans terrain : le fond de l'eau, sinon le sol de repli.
+    fn floor(&self, x: f32, z: f32) -> f32 {
+        self.water(x, z)
+            .map_or_else(|| self.base.0.height(x, z), |w| w.bed)
     }
 
     fn filter(&self, layers: CollisionMask) -> QueryFilter3d {
@@ -90,11 +105,14 @@ impl Ground for WorldGround<'_> {
     fn height(&self, x: f32, z: f32) -> f32 {
         let terrain = CollisionMask::of(&[CollisionLayer::Terrain]);
         self.hit(x, z, DEPTH, 2.0 * DEPTH, terrain)
-            .map_or_else(|| self.base.0.height(x, z), |h| h.point.y)
+            .map_or_else(|| self.floor(x, z), |h| h.point.y)
     }
 
     fn height_from(&self, x: f32, z: f32, level: f32) -> f32 {
-        let fallback = || self.base.0.height_from(x, z, level);
+        let fallback = || match self.water(x, z) {
+            Some(sample) => sample.bed,
+            None => self.base.0.height_from(x, z, level),
+        };
         let Some(hit) = self
             .hit(x, z, level + STEP_UP, DEPTH, solid_layers())
             .or_else(|| self.hit(x, z, level + STEEP_UP, STEEP_UP, solid_layers()))
@@ -115,6 +133,10 @@ impl Ground for WorldGround<'_> {
     }
 
     fn water_level(&self, x: f32, z: f32) -> Option<f32> {
+        // Étendues d'eau et eau qui coule de la scène, vagues comprises (phase 161).
+        if let Some(sample) = self.water(x, z) {
+            return Some(sample.surface);
+        }
         self.terrains
             .and_then(|t| t.water_at(x, z))
             .or_else(|| self.base.0.water_level(x, z))
@@ -122,6 +144,11 @@ impl Ground for WorldGround<'_> {
 
     fn wind(&self, p: Vec3) -> Vec3 {
         self.wind.map_or(Vec3::ZERO, |field| field.mean_at(p))
+    }
+
+    fn current(&self, p: Vec3) -> Vec3 {
+        self.water(p.x, p.z)
+            .map_or(Vec3::ZERO, |s| Vec3::new(s.velocity.x, 0.0, s.velocity.y))
     }
 
     fn surface(&self, x: f32, z: f32) -> Surface {

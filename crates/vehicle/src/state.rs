@@ -108,9 +108,13 @@ impl MachineState {
         for (i, (w, b)) in self.water.iter().zip(&self.breach).enumerate() {
             holed |= u16::from(w.to_bits() != 0) << i | u16::from(*b != 0) << (i + 8);
         }
+        // Dernier bit : le masque des coques suit.
+        moving |= u16::from(holed != 0) << 15;
         out.extend_from_slice(&moving.to_le_bytes());
         out.extend_from_slice(&worn.to_le_bytes());
-        out.extend_from_slice(&holed.to_le_bytes());
+        if holed != 0 {
+            out.extend_from_slice(&holed.to_le_bytes());
+        }
         for f in floats.iter().filter(|f| f.to_bits() != 0) {
             out.extend_from_slice(&f.to_le_bytes());
         }
@@ -123,10 +127,14 @@ impl MachineState {
 
     fn decode(bytes: &[u8]) -> Option<Self> {
         let (moving, rest) = bytes.split_first_chunk::<2>()?;
-        let (worn, rest) = rest.split_first_chunk::<4>()?;
-        let (holed, mut rest) = rest.split_first_chunk::<2>()?;
-        let holed = u16::from_le_bytes(*holed);
+        let (worn, mut rest) = rest.split_first_chunk::<4>()?;
         let (moving, worn) = (u16::from_le_bytes(*moving), u32::from_le_bytes(*worn));
+        let mut holed = 0;
+        if moving & (1 << 15) != 0 {
+            let (mask, after) = rest.split_first_chunk::<2>()?;
+            holed = u16::from_le_bytes(*mask);
+            rest = after;
+        }
         let mut f = [0.0f32; 11];
         for (i, v) in f.iter_mut().enumerate() {
             if moving & (1 << i) != 0 {

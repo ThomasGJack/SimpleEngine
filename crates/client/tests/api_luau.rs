@@ -612,6 +612,12 @@ fn every_event_example_runs() {
                         queue: hero,
                         entity: other,
                     }),
+                    "on_burst" => Some(Signal::Burst {
+                        entity: hero,
+                        kind: "explosion".into(),
+                        position: [0.0, 1.0, 0.0],
+                        energy: 1e6,
+                    }),
                     "on_anim_event" => Some(Signal::Anim {
                         entity: hero,
                         name: "pas".into(),

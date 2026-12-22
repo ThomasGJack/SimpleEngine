@@ -94,6 +94,11 @@ fn value(
 }
 
 impl Brittle {
+    /// Vitesse du son dans la matière (m/s).
+    fn sound(&self) -> f64 {
+        (self.young / self.density.max(1.0)).sqrt()
+    }
+
     /// Grandeurs de `name`.
     ///
     /// # Errors
@@ -171,6 +176,21 @@ pub struct Impact {
     pub radius: f32,
     /// Module d'Young du corps qui frappe (Pa).
     pub young: f32,
+}
+
+/// Onde de choc d'une explosion à la surface d'un objet.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Blow {
+    /// Point visé (monde).
+    pub point: Vec3,
+    /// Sens de l'onde (monde, normé).
+    pub direction: Vec3,
+    /// Surpression de l'onde qui passe (Pa).
+    pub pressure: f32,
+    /// Surpression sur une surface qui lui fait face (Pa).
+    pub reflected: f32,
+    /// Durée d'un choc constant de même poussée (s).
+    pub duration: f32,
 }
 
 /// Rigidité prise pour un corps dont la matière n'est pas donnée (bois dur, pierre tendre).
@@ -473,6 +493,58 @@ impl Resistance {
         // Une force brève ne suffit pas : il faut aussi l'énergie d'ouvrir la première fissure
         // traversante (Griffith).
         (energy >= self.crack_energy(f64::from(failure.radius))).then_some(failure)
+    }
+
+    /// Ce que fait une onde de choc de surpression `pressure` (Pa) et d'impulsion `impulse`
+    /// (Pa.s) sur toute la face : `None` si l'objet tient.
+    ///
+    /// L'objet répond comme un ressort : une onde longue compte double, une onde plus brève que
+    /// son oscillation ne compte que par son impulsion (diagramme pression-impulsion).
+    #[must_use]
+    pub fn blast(&self, pressure: f64, impulse: f64) -> Option<Failure> {
+        let steady = |pulse: f64| (2.0 * pressure).min(pulse * impulse);
+        let (area, depth, radius, broken) = match self.form {
+            Form::Plate { short, long, thick } => {
+                let rigidity = self.matter.young * thick.powi(3)
+                    / (12.0 * (1.0 - self.matter.poisson.powi(2)));
+                let wave = (rigidity / (self.matter.density * thick)).sqrt();
+                let area = short * long;
+                // Plaque appuyée sur ses bords, même effet de la charge répartie que `crumbles`.
+                let pulse = PI * PI * (short.powi(-2) + long.powi(-2)) * wave;
+                let mut broken =
+                    self.stress(0.15 * steady(pulse) * area, 0.25 * short) > self.limit;
+                if let Some((height, _)) = self.cantilever {
+                    // Mur tenu par son pied : premier mode d'une poutre encastrée.
+                    let load = steady(3.516 / (height * height) * wave);
+                    broken |= 3.0 * load * height * height / (thick * thick) > self.limit;
+                }
+                (area, thick, short, broken)
+            }
+            // Dans un bloc, l'onde se réfléchit au dos et revient en traction.
+            Form::Block { height, depth } => (
+                self.volume / depth,
+                depth,
+                height,
+                pressure.min(impulse * self.matter.sound() / depth) > self.limit,
+            ),
+        };
+        let energy = impulse * impulse / (2.0 * self.matter.density * depth) * area;
+        (broken && energy >= self.crack_energy(radius)).then_some(Failure {
+            force: (pressure * area) as f32,
+            radius: radius as f32,
+            energy: energy as f32,
+            absorbed: 0.0,
+        })
+    }
+
+    /// Vitesse (m/s) que l'impulsion d'une onde (Pa.s) donne aux morceaux.
+    #[must_use]
+    pub fn thrown(&self, impulse: f64) -> f64 {
+        let depth = match self.form {
+            Form::Plate { thick, .. } => thick,
+            Form::Block { depth, .. } => depth,
+        };
+        impulse / (self.matter.density * depth)
     }
 
     /// Énergie (J) de la première fissure traversante, autour d'une zone de rayon `radius`.

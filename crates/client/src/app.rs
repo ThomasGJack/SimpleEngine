@@ -740,6 +740,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
     // Après les scripts : la physique voit leurs déplacements dans le même tick.
     add_physics_systems(&mut engine, PhysicsConfig::default());
     se_liquid::install_liquids(&mut engine);
+    se_gas::install_gas(&mut engine);
     se_wind::install_wind(&mut engine);
     se_destruction::register_destruction_components(&mut engine.registry)?;
     // Phase 119 : la casse et les corps mous entourent le pas de physique.

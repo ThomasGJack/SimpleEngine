@@ -102,6 +102,21 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
             permission: Scenes,
         },
         ToolDef {
+            name: "vehicle_tyre",
+            description: "Crève, gonfle ou change un pneu d'une voiture réaliste `id`. `wheel` : « avant gauche », « avant droite », « arrière gauche », « arrière droite » ou « toutes » (défaut). Sans autre argument : crève le pneu (trou de 3 mm). `hole_mm` : trou de 0,1 à 25 mm ; le pneu se vide selon la vraie loi de fuite, la voiture tire de son côté puis roule sur la jante. `pressure` : pression à froid en bars (gonfler ou dégonfler ; plus de quatre fois la pression normale : il éclate). `repair: true` : pneu neuf, gonflé. vehicle_status montre la pression. Annulable.",
+            schema: object(
+                json!({
+                    "id": { "type": "integer", "minimum": 1 },
+                    "wheel": { "type": "string" },
+                    "hole_mm": { "type": "number", "minimum": 0.1, "maximum": 25 },
+                    "pressure": { "type": "number", "minimum": 0, "maximum": 50 },
+                    "repair": { "type": "boolean" }
+                }),
+                &["id"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
             name: "vehicle_enter",
             description: "Fait monter l'entité `passenger` (joueur, PNJ) dans le véhicule `id`, à la place `seat` (0 = conducteur ; défaut : première libre en commençant par le volant). Le passager suit le véhicule. Annulable.",
             schema: object(
@@ -227,6 +242,27 @@ pub(crate) fn arg_between(
     }
 }
 
+/// Roues d'une voiture, dans l'ordre du moteur.
+const WHEEL_NAMES: [&str; 4] = [
+    "avant gauche",
+    "avant droite",
+    "arrière gauche",
+    "arrière droite",
+];
+
+/// Pression d'un pneu au manomètre (bars), à sa température du moment.
+fn tyre_pressure(p: &RealCarParams, c: &se_vehicle::CarState, wheel: usize) -> f64 {
+    if c.is_burst(wheel) {
+        return 0.0;
+    }
+    let (air, temperature) = (c.tyre_air[wheel], c.tyre_temp[wheel]);
+    round2(se_vehicle::real::tyre::hot_pressure(
+        p.tyre_pressure,
+        air,
+        temperature,
+    ))
+}
+
 /// État d'une voiture réaliste, en unités parlantes.
 fn car_status(p: &RealCarParams, s: &VehicleState) -> Value {
     let c = &s.car;
@@ -237,10 +273,12 @@ fn car_status(p: &RealCarParams, s: &VehicleState) -> Value {
         "rpm": f64::from(c.rpm.round()),
         "gas": round2(c.gas),
         "brake": round2(c.brake),
-        "wheel_order": ["avant gauche", "avant droite", "arrière gauche", "arrière droite"],
+        "wheel_order": WHEEL_NAMES,
         "wheel_kmh": c.wheel_speed.map(|w| round2(w * p.wheel_radius * 3.6)),
         "tyre_temp_c": round(c.tyre_temp),
         "tyre_wear_percent": percent(c.tyre_wear),
+        "tyre_pressure_bars": std::array::from_fn::<f64, 4, _>(|i| tyre_pressure(p, c, i)),
+        "tyre_hole_mm": c.tyre_hole.map(|h| f64::from(h) / 10.0),
         "burst_tyres": (0..4).filter(|i| c.is_burst(*i)).collect::<Vec<_>>(),
         "brake_temp_c": round(c.brake_temp),
         "damage_percent": {
@@ -348,6 +386,7 @@ impl ToolContext<'_> {
             "vehicle_spawn" => self.vehicle_spawn(client, args),
             "vehicle_set_params" => self.vehicle_set_params(client, args),
             "vehicle_create_type" => self.vehicle_create_type(client, args),
+            "vehicle_tyre" => self.vehicle_tyre(client, args),
             "vehicle_enter" => self.vehicle_enter(client, args),
             "vehicle_exit" => self.vehicle_exit(client, args),
             "vehicle_drive" => self.vehicle_drive(client, args),
@@ -547,6 +586,74 @@ impl ToolContext<'_> {
         Ok((
             vec![json_text(&value)],
             format!("paramètres du véhicule {id} modifiés"),
+        ))
+    }
+
+    fn vehicle_tyre(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let id = arg_entity(args, "id")?;
+        let (_, vehicle, mut state, _) =
+            vehicle_of(&mut self.engine.world, id).map_err(|e| e.to_string())?;
+        let VehicleParams::RealCar(p) = &vehicle.params else {
+            return Err(format!(
+                "le véhicule {id} n'est pas une voiture réaliste : lui donner un modèle réaliste avec vehicle_set_params (`preset`, ex. « berline »)"
+            ));
+        };
+        let wheel = args
+            .get("wheel")
+            .and_then(Value::as_str)
+            .unwrap_or("toutes");
+        let wheels = match WHEEL_NAMES.iter().position(|n| *n == wheel.trim()) {
+            Some(i) => i..i + 1,
+            None if wheel.trim() == "toutes" => 0..4,
+            None => {
+                return Err(format!(
+                    "roue « {wheel} » inconnue ; choix : {}, toutes",
+                    WHEEL_NAMES.join(", ")
+                ));
+            }
+        };
+        let repair = args.get("repair").and_then(Value::as_bool) == Some(true);
+        let filled = args.contains_key("pressure");
+        let pressure = arg_between(args, "pressure", p.tyre_pressure, 0.0..=50.0)?;
+        let hole = arg_between(args, "hole_mm", 3.0, 0.1..=25.0)?;
+        let punctured = args.contains_key("hole_mm") || !(repair || filled);
+        let new = se_vehicle::CarState::default();
+        for i in wheels {
+            let car = &mut state.car;
+            if repair {
+                car.burst &= !(1 << i);
+                car.tyre_hole[i] = 0;
+                car.tyre_wear[i] = 0.0;
+                car.tyre_temp[i] = new.tyre_temp[i];
+                car.tyre_air[i] = 1.0;
+            }
+            if filled {
+                if car.is_burst(i) {
+                    return Err(format!(
+                        "le pneu {} est éclaté : ajouter `repair: true` pour le changer",
+                        WHEEL_NAMES[i]
+                    ));
+                }
+                car.tyre_air[i] = se_vehicle::real::tyre::air_for(p.tyre_pressure, pressure);
+            }
+            if punctured {
+                car.tyre_hole[i] = (hole * 10.0).round() as u8;
+            }
+        }
+        let status = car_status(p, &state);
+        self.execute(
+            client,
+            "vehicle_tyre",
+            Command::SetComponent {
+                id,
+                name: "VehicleState".into(),
+                value: to_value(&state)?,
+            },
+        )?;
+        let value = json!({ "id": id.0, "car": status });
+        Ok((
+            vec![json_text(&value)],
+            format!("pneus du véhicule {id} modifiés"),
         ))
     }
 
