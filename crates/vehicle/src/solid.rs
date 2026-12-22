@@ -78,10 +78,20 @@ impl<'a> WorldGround<'a> {
         self.basins?.surface_at(Vec3::new(x, SKY, z))
     }
 
+    /// Fond de l'eau de la scène en (x, z), sauf si le sol de repli connaît lui-même cette eau :
+    /// une île de course sait où elle sort de la mer.
+    fn bed(&self, x: f32, z: f32) -> Option<f32> {
+        let sample = self.water(x, z)?;
+        self.base
+            .0
+            .water_level(x, z)
+            .is_none()
+            .then_some(sample.bed)
+    }
+
     /// Sans terrain : le fond de l'eau, sinon le sol de repli.
     fn floor(&self, x: f32, z: f32) -> f32 {
-        self.water(x, z)
-            .map_or_else(|| self.base.0.height(x, z), |w| w.bed)
+        self.bed(x, z).unwrap_or_else(|| self.base.0.height(x, z))
     }
 
     fn filter(&self, layers: CollisionMask) -> QueryFilter3d {
@@ -123,9 +133,9 @@ impl Ground for WorldGround<'_> {
     }
 
     fn height_from(&self, x: f32, z: f32, level: f32) -> f32 {
-        let fallback = || match self.water(x, z) {
-            Some(sample) => sample.bed,
-            None => self.base.0.height_from(x, z, level),
+        let fallback = || {
+            self.bed(x, z)
+                .unwrap_or_else(|| self.base.0.height_from(x, z, level))
         };
         let Some(hit) = self
             .hit(x, z, level + STEP_UP, DEPTH, solid_layers())
