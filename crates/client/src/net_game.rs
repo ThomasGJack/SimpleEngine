@@ -2381,6 +2381,9 @@ impl NetApp {
             },
             |at| {
                 let position = display_position(epoch, at, lag).max(drawn_at);
+                if !shown.moves(drawn_at, position) {
+                    return false;
+                }
                 let dt = at.duration_since(last).as_secs_f32();
                 let lit = lit2d.as_mut().map(|(r2d, _)| r2d);
                 let status = shown.draw(&mut renderer, lit, position, dt);

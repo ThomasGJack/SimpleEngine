@@ -2389,3 +2389,11 @@ Reste : le client navigateur garde les pales immobiles ; un modèle à squelette
 | Vue intérieure | Sa voiture n'est pas dessinée, sauf si `cabin` dit que le modèle a un habitacle | Les vitres d'un modèle sont opaques dans le moteur ; la vue marche ainsi avec toutes les voitures |
 | Champ choisi par le joueur | Horizontal, en 16:9, de 60 à 100° | C'est l'habitude des réglages de jeu |
 | Touche C en aéronef | Reste aux volets ; V change toujours de vue | La touche servait déjà |
+
+## Grande carte en ligne, à l'arrêt — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Objets reçus à comparer | Le passage de contrôle (une image sur 16) ne relit que les composants écrits depuis le précédent, d'après les marques de changement de l'ECS | Un script qui change un objet reçu est toujours corrigé, et un décor immobile ne coûte rien |
+| Tissus simulés et budget de mémoire vidéo | Leur modèle est dynamique : toujours en mémoire vidéo, hors du streaming | La simulation écrit dans son tampon ; un modèle en attente n'en a pas |
+| Image déjà montrée | Le fil de rendu attend l'état suivant au lieu de la redessiner | La redessiner retarde la prochaine et gonfle le compteur |

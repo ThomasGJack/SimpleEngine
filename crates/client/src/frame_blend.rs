@@ -666,6 +666,14 @@ impl Shown {
         }
     }
 
+    /// À la position `at`, l'image serait-elle différente de celle déjà dessinée en `drawn` ?
+    /// Non quand l'état suivant est atteint, ou pas encore reçu : la redessiner retarderait
+    /// la prochaine sans rien montrer de neuf.
+    #[must_use]
+    pub fn moves(&self, drawn: f64, at: f64) -> bool {
+        self.progress(at) > self.progress(drawn)
+    }
+
     /// Dessine et présente l'image à la position `at` ; `dt` : secondes depuis la précédente.
     ///
     /// # Errors
@@ -739,6 +747,31 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use se_render::TextureId;
+
+    /// Rien de neuf avant le premier état suivant, ni une fois qu'il est atteint.
+    #[test]
+    fn an_image_is_never_shown_twice() {
+        let sprites = || Picture::Sprites {
+            now: View2dState {
+                content: Vec::new(),
+                camera: Camera2d::new(glam::Vec2::ZERO, 10.0),
+                views: Vec::new(),
+            },
+            ui: Vec::new(),
+            next: None,
+        };
+        let mut shown = Shown {
+            picture: sprites(),
+            at: 1.0,
+            goal: None,
+            overlay: None,
+        };
+        assert!(!shown.moves(1.0, 1.5));
+        shown.advance(sprites(), None, 1.0, 2.0);
+        assert!(shown.moves(1.0, 1.5));
+        assert!(shown.moves(1.5, 2.5));
+        assert!(!shown.moves(2.0, 2.5));
+    }
 
     #[test]
     fn a_turning_object_keeps_its_size() {
