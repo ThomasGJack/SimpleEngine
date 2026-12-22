@@ -19,7 +19,8 @@ struct Post {
     out_size: vec4<f32>,
     // x : temps (s), y : dt (s), z : numéro d'image, w : 1 = historique à réinitialiser.
     frame: vec4<f32>,
-    // xy : gigue TAA courante, en UV.
+    // xy : gigue TAA courante, en UV ; phase 124 — z : marge HDR (1 = écran ordinaire),
+    // w : la même encodée sRGB.
     jitter: vec4<f32>,
     // x : auto (0/1), y : compensation EV, z : EV min, w : EV max.
     exposure: vec4<f32>,
@@ -31,6 +32,11 @@ struct Post {
     grading: vec4<f32>,
     // x : étalonnage actif, y : LUT active, z : force de la LUT, w : tone mapping (0..3).
     grading2: vec4<f32>,
+    // Phase 124 — rgb : teinte des ombres, tons moyens, hautes lumières (−1..1) ;
+    // w : vibrance, rotation de teinte (rad), libre.
+    grading_shadows: vec4<f32>,
+    grading_midtones: vec4<f32>,
+    grading_highlights: vec4<f32>,
     // x : vignette (0 = coupée), y : douceur, z : grain, w : aberration chromatique.
     fx: vec4<f32>,
     // x : distance nette, y : profondeur nette, z : flou max (px), w : actif.

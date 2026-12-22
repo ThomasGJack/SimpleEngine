@@ -107,6 +107,8 @@ pub struct RenderProfile {
     pub budget: BudgetStats,
     /// Phase 94 : instances lointaines qui ont partagé une pose déjà calculée.
     pub far_poses_shared: u32,
+    /// Phase 124 : objets en mouvement redessinés pour leur vitesse (TAA, flou de mouvement).
+    pub movers: u32,
     /// Phase 94 : simulations de particules lointaines sautées.
     pub far_particles_skipped: u32,
     /// Phase 97 : Lueur (et la TLAS) sont partis au GPU dans un lot à part, avant le tri

@@ -289,3 +289,36 @@ fn cost_of_a_large_fire() {
         println!("{total} tables, {burning} en flammes : {ms:.2} ms par tick");
     }
 }
+
+#[test]
+fn every_collision_shape_heats_with_its_own_mass_and_surface() {
+    use se_heat::{Block, long_axis};
+    use se_physics::{Collider3d, ColliderShape3d};
+    let shape = |v: Value| -> Collider3d {
+        Collider3d::new(serde_json::from_value::<ColliderShape3d>(v).unwrap())
+    };
+    let corners: Vec<[f32; 3]> = (0..8)
+        .map(|i| [i & 1, i >> 1 & 1, i >> 2 & 1].map(|b| if b == 0 { -1.0 } else { 1.0 }))
+        .map(|[x, y, z]: [f32; 3]| [x * 0.1, y * 0.5, z * 0.2])
+        .collect();
+    let bar = json!({ "box": { "half_extents": [0.1, 0.5, 0.2] } });
+    let t = se_ecs::Transform3d::default();
+    let of = |v: Value| Block::new(bevy_ecs::entity::Entity::PLACEHOLDER, &t, Some(&shape(v)));
+    let expected = of(bar.clone());
+    for same in [
+        json!({ "convex": { "points": corners } }),
+        json!({ "compound": { "parts": [{ "shape": bar }] } }),
+    ] {
+        let block = of(same.clone());
+        assert!((block.half - expected.half).length() < 1e-3, "{block:?}");
+        assert!((block.area_ratio - 1.0).abs() < 1e-3, "{block:?}");
+        assert_eq!(long_axis(&t, Some(&shape(same))), 1);
+    }
+    // Tonneau : même volume et même surface que le vrai cylindre.
+    let barrel = of(json!({ "cylinder": { "half_height": 0.4, "radius": 0.3 } }));
+    let volume = 8.0 * barrel.half.element_product();
+    assert!((volume - std::f32::consts::PI * 0.09 * 0.8).abs() < 1e-3);
+    let [x, y, z] = barrel.half.to_array().map(f64::from);
+    let area = 8.0 * (x * y + y * z + z * x) * barrel.area_ratio;
+    assert!((area - std::f64::consts::TAU * 0.3 * 1.1).abs() < 1e-3);
+}

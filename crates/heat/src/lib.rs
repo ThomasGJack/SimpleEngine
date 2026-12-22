@@ -40,7 +40,7 @@ pub use authoring::{
     HeatRequest, Plan, RoomRequest, SprayRequest, blackbody_report, describe_heat, describe_point,
     heat_command, room_command, spray_command,
 };
-pub use grid::{Block, Grid, Side};
+pub use grid::{Block, Grid, Side, long_axis};
 
 use fire::{Emitter, hotter};
 use solid::{Around, Exposure, Input, Source};
@@ -81,6 +81,7 @@ struct Cache {
     library: Option<Library>,
     thermals: HashMap<String, Result<Thermal, String>>,
     exposures: HashMap<Entity, Vec<Exposure>>,
+    shapes: grid::Shapes,
     /// Compteur de pas : seulement un rythme, jamais une donnée du jeu.
     tick: u64,
 }
@@ -196,7 +197,8 @@ struct Thing {
     soaked: bool,
 }
 
-fn things(world: &mut World) -> Vec<Thing> {
+fn things(world: &mut World, shapes: &mut grid::Shapes) -> Vec<Thing> {
+    shapes.retain(|e| world.get::<Collider3d>(e).is_some());
     let mut query = world.query::<(
         Entity,
         Option<&EntityId>,
@@ -208,7 +210,7 @@ fn things(world: &mut World) -> Vec<Thing> {
         .iter(world)
         .filter(|(_, _, _, t, _)| t.translation.is_finite() && t.scale.is_finite())
         .map(|(entity, id, material, t, collider)| Thing {
-            block: Block::new(entity, t, collider),
+            block: shapes.block(entity, t, collider),
             id: id.copied(),
             material: material.material.clone(),
             soaked: material.wet,
@@ -355,7 +357,7 @@ pub fn heat_step(world: &mut World, any: &mut QueryState<(), AnyHeat>) {
     let mut rooms = Rooms::read(world);
     let exchange = cache.tick.is_multiple_of(EXCHANGE);
     let things = if exchange || needs_start(world) {
-        things(world)
+        things(world, &mut cache.shapes)
     } else {
         Vec::new()
     };
@@ -478,7 +480,7 @@ fn gather(
             }
         };
         let thing = Thing {
-            block: Block::new(entity, t, collider),
+            block: cache.shapes.block(entity, t, collider),
             id: id.copied(),
             material: material.material.clone(),
             soaked: material.wet,

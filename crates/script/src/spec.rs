@@ -185,6 +185,29 @@ pub const API_TYPES: &[ApiType] = &[
               de la surface.",
     },
     ApiType {
+        name: "JointMotor",
+        definition: "{speed: number?, position: number?, max_force: number?}",
+        doc: "Moteur d'une articulation. speed seul : tourne sans fin (°/s ou m/s) ; position : \
+              va s'y mettre (° ou m ; pour une corde, longueur de câble) ; max_force : couple \
+              (N·m) ou force (N) au-delà duquel il cale.",
+    },
+    ApiType {
+        name: "Joint",
+        definition: "{kind: string, to: EntityId?, at: (Vec2 | Vec3)?, to_at: (Vec2 | Vec3)?, \
+                     axis: (Vec2 | Vec3)?, limits: {number}?, motor: JointMotor?, \
+                     friction: number?, length: number?, stiffness: number?, damping: number?, \
+                     break_force: number?, collide: boolean?}",
+        doc: "Articulation à créer : kind = \"hinge\" (charnière), \"slider\" (glissière), \
+              \"ball\" (rotule), \"spring\" (ressort), \"rope\" (corde) ou \"fixed\" (soudure) ; \
+              to = l'autre entité, ou rien pour le monde ; at, to_at et axis dans le monde.",
+    },
+    ApiType {
+        name: "JointState",
+        definition: "{kind: string, to: EntityId?, position: number, force: number, error: number}",
+        doc: "Articulation en jeu : angle (°), déplacement ou longueur (m), force transmise (N) \
+              et écart à la position parfaite (m).",
+    },
+    ApiType {
         name: "CameraView",
         definition: "{entity: EntityId, position: Vec2 | Vec3, target: Vec3?, zoom: number, \
                      following: EntityId?}",
@@ -1038,7 +1061,7 @@ pub const API_MODULES: &[(&str, &str)] = &[
     ("timer", "Attendre, répéter"),
     ("message", "Messages entre scripts"),
     ("zone", "Qui est dans une zone"),
-    ("physics", "Rayons, vitesses, poussées"),
+    ("physics", "Rayons, vitesses, poussées, articulations"),
     (
         "material",
         "Matériaux réels : poids, frottement, son, aspect",

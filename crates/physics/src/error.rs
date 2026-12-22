@@ -7,11 +7,22 @@ use thiserror::Error;
 pub enum PhysicsError {
     /// Dimensions ou matériau d'un collider invalides.
     #[error(
-        "collider invalide : {detail} ; formes acceptées : {{\"box\": {{\"half_extents\": [x, y]}}}} ou {{\"circle\": {{\"radius\": r}}}}"
+        "collider invalide : {detail} ; formes acceptées : {shapes}",
+        shapes = crate::shape2d::SHAPES_2D
     )]
     InvalidCollider {
         /// Champ et valeur fautifs.
         detail: String,
+    },
+    /// Articulation ignorée, avec la raison (phase 116).
+    #[error("articulation {index} de l'entité {entity} ignorée : {reason}")]
+    JointSkipped {
+        /// ID stable de l'entité qui la porte.
+        entity: String,
+        /// Rang dans `links`, à partir de 0.
+        index: usize,
+        /// Raison lisible.
+        reason: String,
     },
     /// Entité ignorée par la physique, avec la raison.
     #[error("entité {entity} ignorée par la physique : {reason}")]

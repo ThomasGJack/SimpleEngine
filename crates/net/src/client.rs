@@ -29,7 +29,7 @@ use crate::compress::PacketCodec;
 use crate::interpolation::{InterpolationBuffer, NetPose, ServerClock};
 use crate::lag::{LagSettings, LaggySocket};
 use crate::movement::{
-    DEFAULT_PLAYER_SPEED, MoveInput, apply_input, apply_input_facing, from_plane, plane_of,
+    DEFAULT_PLAYER_SPEED, MoveInput, NetId, apply_input, apply_input_facing, from_plane, plane_of,
 };
 use crate::protocol::{
     CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, CombatEvent, ControlState, FIELDS_ALL,
@@ -1572,10 +1572,11 @@ impl NetClient {
             let Some(remote) = self.entities.get(&net_id) else {
                 continue;
             };
-            let entity = *self
-                .mirror
-                .entry(net_id)
-                .or_insert_with(|| world.spawn(SceneOrder(u64::from(net_id))).id());
+            let entity = *self.mirror.entry(net_id).or_insert_with(|| {
+                world
+                    .spawn((SceneOrder(u64::from(net_id)), NetId(net_id)))
+                    .id()
+            });
             let Ok(mut entity_mut) = world.get_entity_mut(entity) else {
                 continue;
             };

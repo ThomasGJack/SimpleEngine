@@ -77,7 +77,6 @@ pub fn material_override(m: &se_ecs::Material3d) -> MaterialOverride {
 /// Phase 154 : aspect d'un objet chaud ou noirci ; `None` s'il n'y a rien à voir.
 #[must_use]
 pub fn heat_look(
-    entity: bevy_ecs::entity::Entity,
     transform: &se_ecs::Transform3d,
     collider: Option<&se_physics::Collider3d>,
     heat: &se_ecs::Heat,
@@ -104,7 +103,7 @@ pub fn heat_look(
         a + (b - a) * (at - low as f32)
     });
     Some(HeatLook {
-        axis: se_heat::Block::new(entity, transform, collider).long_axis(),
+        axis: se_heat::long_axis(transform, collider),
         kelvin,
         char: heat.char,
     })
