@@ -4,7 +4,7 @@ use glam::{Vec2, Vec3};
 use se_gen::{Material, Mesh, Model, value_noise};
 use se_vehicle::Ground;
 
-use crate::ground::{RaceGround, natural_height, smooth};
+use crate::ground::{RaceGround, natural_height, shore_height, smooth};
 use crate::settings::{Landscape, RaceGame, RaceMode};
 use crate::sim::{finish_line, grid_place, start_line};
 use crate::track::{SHOULDER, Sample, Track};
@@ -118,9 +118,83 @@ fn whole(track: &Track) -> Ribbon<'_> {
     }
 }
 
-/// Route : chaussée, bas-côtés, lignes, vibreurs, grille de départ, glissières.
+/// Écart entre deux bouées d'une ligne droite (m) ; moitié moins en virage.
+const BUOY_GAP: f32 = 16.0;
+
+/// Circuit sur l'eau : deux lignes de bouées, plus serrées et plus grosses en virage, et un
+/// boudin flottant là où passent les glissières d'une route.
+fn channel_model(ground: &RaceGround, game: &RaceGame) -> Model {
+    let track = &ground.track;
+    let mut model = Model {
+        name: "circuit".to_owned(),
+        ..Model::default()
+    };
+    let red = material("bouee_rouge", [214, 42, 30], 0.42, 0.0);
+    let green = material("bouee_verte", [26, 140, 74], 0.42, 0.0);
+    let yellow = material("bouee_jaune", [246, 186, 26], 0.42, 0.0);
+    let white = material("bouee_blanche", [240, 240, 236], 0.42, 0.0);
+    // Bouée conique et son collier ; la grosse, en virage, est un cylindre gonflé.
+    let cone = |p: Vec3| {
+        let mut body = se_gen::shapes::frustum(0.42, 0.14, 1.15, 14);
+        body.append(&se_gen::shapes::sphere(0.14, 5, 10).placed([0.0, 1.15, 0.0], [1.0; 3], 0.0));
+        body.placed([p.x, -0.25, p.z], [1.0; 3], 0.0)
+    };
+    let collar =
+        |p: Vec3| se_gen::shapes::cylinder(0.5, 0.16, 14).placed([p.x, -0.02, p.z], [1.0; 3], 0.0);
+    let big = |p: Vec3, y: f32, tall: f32| {
+        se_gen::shapes::cylinder(0.75, tall, 18).placed([p.x, y, p.z], [1.0; 3], 0.0)
+    };
+    // Rouge à gauche, vert à droite, comme un chenal ; jaune dans les virages.
+    for (side, paint) in [(-1.0f32, &red), (1.0, &green)] {
+        let mut s = 0.0;
+        while s < track.length - BUOY_GAP * 0.25 {
+            let sample = track.sample(s);
+            let p = sample.at(side * sample.half);
+            if sample.curvature.abs() > 1.0 / 90.0 {
+                model.add(&yellow, &big(p, -0.4, 1.0));
+                model.add(&white, &big(p, 0.6, 0.35));
+                model.add(&yellow, &big(p, 0.95, 0.5));
+                s += BUOY_GAP * 0.5;
+            } else {
+                model.add(paint, &cone(p));
+                model.add(&white, &collar(p));
+                s += BUOY_GAP;
+            }
+        }
+    }
+    if game.barriers {
+        let samples = whole(track).samples();
+        for side in [-1.0f32, 1.0] {
+            for (i, w) in samples.windows(2).enumerate() {
+                let line = |s: &Sample| {
+                    let p = s.at(side * RaceGround::barrier_line(s.half));
+                    Vec3::new(p.x, 0.0, p.z)
+                };
+                let (a, b) = (line(&w[0]), line(&w[1]));
+                let length = a.distance(b);
+                if length < 0.05 {
+                    continue;
+                }
+                let middle = (a + b) * 0.5;
+                let yaw = (b.x - a.x).atan2(b.z - a.z);
+                let tube = se_gen::shapes::cylinder(0.24, length * 0.96, 10)
+                    .rotated(0, std::f32::consts::FRAC_PI_2)
+                    .placed([0.0, 0.0, -length * 0.48], [1.0; 3], 0.0)
+                    .placed([middle.x, 0.06, middle.z], [1.0; 3], yaw);
+                model.add(if i % 4 < 2 { &yellow } else { &white }, &tube);
+            }
+        }
+    }
+    model
+}
+
+/// Route : chaussée, bas-côtés, lignes, vibreurs, grille de départ, glissières ; des bouées sur
+/// l'eau.
 #[must_use]
 pub fn road_model(ground: &RaceGround, game: &RaceGame) -> Model {
+    if ground.water {
+        return channel_model(ground, game);
+    }
     let track = &ground.track;
     let mut model = Model {
         name: "circuit".to_owned(),
@@ -423,11 +497,13 @@ fn terrain_texture(ground: &RaceGround, landscape: Landscape, seed: u64) -> Vec<
             let d = t.road_distance(p.x, p.y);
             let (b, m, f) = (broad.at(u, v), mid.at(u, v), fine.at(u, v));
             let mut c = blend(pal.ground, pal.accent, b * 0.7 + m * 0.5);
-            c = blend(
-                pal.edge,
-                c,
-                smooth(SHOULDER - 0.5, SHOULDER + 5.0, d + (m - 0.5) * 3.0),
-            );
+            if !ground.water {
+                c = blend(
+                    pal.edge,
+                    c,
+                    smooth(SHOULDER - 0.5, SHOULDER + 5.0, d + (m - 0.5) * 3.0),
+                );
+            }
             let rocky = smooth(0.42, 0.7, slope + (m - 0.5) * 0.25);
             c = blend(c, pal.cliff, rocky);
             match landscape {
@@ -441,6 +517,16 @@ fn terrain_texture(ground: &RaceGround, landscape: Landscape, seed: u64) -> Vec<
                     c = blend(c, snow, high * (1.0 - 0.6 * smooth(0.9, 1.4, slope)));
                 }
                 _ => {}
+            }
+            if ground.water {
+                // Berges : sable, ou quais en ville ; vase sous la surface.
+                let shore = if landscape == Landscape::City {
+                    [160.0, 158.0, 152.0]
+                } else {
+                    sand
+                };
+                c = blend(c, shore, 1.0 - smooth(0.7, 1.9, h + (m - 0.5) * 0.9));
+                c = blend(c, wet, 1.0 - smooth(-0.3, 0.4, h));
             }
             // Au bord de la carte, la teinte de l'horizon.
             let rim = (u.min(v)).min((1.0 - u).min(1.0 - v)) * size.max_element();
@@ -470,7 +556,11 @@ pub fn terrain_model(ground: &RaceGround, game: &RaceGame) -> Model {
     let uv = |p: Vec2| -> [f32; 2] { ((p - t.origin) / size).into() };
     let mut land = Mesh::default();
     // Sous la route et ses bords, la grille s'efface : la bande fine prend le relais.
-    let sunk = SHOULDER + 2.5;
+    let sunk = if ground.water {
+        f32::NEG_INFINITY
+    } else {
+        SHOULDER + 2.5
+    };
     for (i, h) in t.heights.iter().enumerate() {
         let p = t.origin + Vec2::new((i % t.nx) as f32, (i / t.nx) as f32) * t.cell;
         let y = if t.distances[i] < sunk { h - 0.8 } else { *h };
@@ -489,7 +579,11 @@ pub fn terrain_model(ground: &RaceGround, game: &RaceGame) -> Model {
 
     // Bande fine : suit exactement le sol de la physique de part et d'autre de la route.
     let track = &ground.track;
-    let samples = whole(track).samples();
+    let samples = if ground.water {
+        Vec::new()
+    } else {
+        whole(track).samples()
+    };
     let steps = 9u32;
     let mut verge = Mesh::default();
     for side in [-1.0f32, 1.0] {
@@ -506,7 +600,7 @@ pub fn terrain_model(ground: &RaceGround, game: &RaceGame) -> Model {
             }
         }
         let w = steps + 1;
-        for i in 0..samples.len() as u32 - 1 {
+        for i in 0..(samples.len() as u32).saturating_sub(1) {
             for k in 0..steps {
                 let a = base + i * w + k;
                 let (b, c, d) = (a + 1, a + w, a + w + 1);
@@ -555,7 +649,12 @@ fn horizon(model: &mut Model, ground: &RaceGround, game: &RaceGame) {
             let y = if k == 0 {
                 t.heights[i]
             } else {
-                natural_height(game.landscape, game.seed, q, 10_000.0)
+                let natural = if ground.water {
+                    shore_height
+                } else {
+                    natural_height
+                };
+                natural(game.landscape, game.seed, q, 10_000.0)
             };
             mesh.positions.push([q.x, y, q.y]);
         }
@@ -632,6 +731,31 @@ mod tests {
             assert!(upward(&terrain.parts[0].mesh) > 0.999);
             assert!(upward(&terrain.parts[1].mesh) > 0.95, "horizon");
             assert!(terrain.triangle_count() < 400_000);
+        }
+    }
+
+    #[test]
+    fn a_water_course_has_buoys_and_dry_shores() {
+        for landscape in Landscape::ALL {
+            let game = RaceGame {
+                landscape: *landscape,
+                cars: crate::settings::default_grid(4, crate::settings::Family::Boat),
+                ..RaceGame::default()
+            };
+            let g = RaceGround::on_water(circle(160.0), *landscape, 3, true);
+            let course = road_model(&g, &game);
+            check(&course);
+            assert!(course.triangle_count() < 150_000);
+            let (lo, hi) = course.bounds().unwrap();
+            assert!(lo[1] > -1.0 && hi[1] < 2.0, "{lo:?} {hi:?}");
+            let terrain = terrain_model(&g, &game);
+            check(&terrain);
+            // L'eau couvre le parcours, la terre est visible autour.
+            assert!(g.terrain.heights.iter().any(|h| *h > 2.0), "{landscape:?}");
+            for s in 0..40 {
+                let p = g.track.sample(s as f32 * 20.0).position;
+                assert!(g.height(p.x, p.z) < -3.0, "{landscape:?}");
+            }
         }
     }
 
