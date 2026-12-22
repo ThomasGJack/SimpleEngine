@@ -95,6 +95,8 @@ pub struct GameServer {
     pub mods: Option<mods::ServerModsHost>,
     /// Phase 84 : joueurs VR (poses validées, saisies, dons, téléportations).
     pub xr: se_xr::XrServer,
+    /// Dernier refus VR écrit dans la console.
+    xr_logged: Option<Instant>,
     /// Phase 65 : ville vivante, si la scène contient un `LivingCity`.
     pub city: Option<se_living_city::CityServer>,
     next_tick: Instant,
@@ -288,6 +290,7 @@ impl GameServer {
             building,
             mods: None,
             xr: se_xr::XrServer::default(),
+            xr_logged: None,
             city,
             next_tick: now,
             last_receive: now,
@@ -346,7 +349,16 @@ impl GameServer {
                         self.land_teleport(player, from, to);
                     }
                     se_xr::XrEvent::Rejected { player, reason } => {
-                        eprintln!("VR : joueur {player} : {reason}");
+                        // Une ligne par seconde au plus : un client modifié remplirait le
+                        // disque.
+                        if self
+                            .xr_logged
+                            .is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
+                        {
+                            self.xr_logged = Some(Instant::now());
+                            let reason: String = reason.chars().take(200).collect();
+                            eprintln!("VR : joueur {player} : {reason}");
+                        }
                     }
                     _ => {}
                 }

@@ -73,6 +73,13 @@ struct Conn {
     peer: Option<u32>,
 }
 
+/// Commande locale envoyée à l'hôte, pas encore revenue.
+struct Unacked {
+    command: Command,
+    /// De quoi la défaire ; `None` si elle n'a pas pu être appliquée ici.
+    inverse: Option<Command>,
+}
+
 enum Role {
     Host {
         token: String,
@@ -100,10 +107,10 @@ pub struct CollabSession {
     /// `before_local` a posé notre allocateur d'IDs (et `after_local` doit le relire).
     local_open: bool,
     pending_snapshot: Option<Snapshot>,
-    /// (Invité) pour chacune de nos commandes pas encore relayées : nombre de commandes
-    /// étrangères appliquées au moment de l'envoi.
-    own_unacked: VecDeque<u64>,
-    foreign_count: u64,
+    /// (Invité) nos commandes que l'hôte n'a pas encore relayées, dans l'ordre d'envoi.
+    unacked: VecDeque<Unacked>,
+    /// (Invité) les commandes de `unacked` sont défaites : le monde est celui de l'hôte.
+    rolled_back: bool,
     stop: Arc<AtomicBool>,
 }
 
@@ -182,8 +189,8 @@ impl CollabSession {
             own_next: None,
             local_open: false,
             pending_snapshot: None,
-            own_unacked: VecDeque::new(),
-            foreign_count: 0,
+            unacked: VecDeque::new(),
+            rolled_back: false,
             stop,
         })
     }
@@ -248,8 +255,8 @@ impl CollabSession {
                         own_next: Some(u64::from(peer) * ID_RANGE + 1),
                         local_open: false,
                         pending_snapshot: Some(snapshot),
-                        own_unacked: VecDeque::new(),
-                        foreign_count: 0,
+                        unacked: VecDeque::new(),
+                        rolled_back: false,
                         stop: Arc::new(AtomicBool::new(false)),
                     });
                 }
@@ -346,11 +353,11 @@ impl CollabSession {
         {
             self.own_next = Some(alloc.peek());
         }
-        let commands: Vec<Command> = history
+        let (commands, inverses): (Vec<Command>, Vec<Option<Command>>) = history
             .take_applied()
             .into_iter()
-            .filter_map(shareable)
-            .collect();
+            .filter_map(|a| Some((shareable(a.command)?, shareable(a.inverse))))
+            .unzip();
         if commands.is_empty() {
             return;
         }
@@ -366,9 +373,13 @@ impl CollabSession {
                 }
             }
             Role::Guest { stream, connected } => {
-                for _ in &commands {
-                    self.own_unacked.push_back(self.foreign_count);
-                }
+                self.unacked.extend(
+                    commands
+                        .iter()
+                        .cloned()
+                        .zip(inverses)
+                        .map(|(command, inverse)| Unacked { command, inverse }),
+                );
                 if send(stream, &Msg::Commands { commands }).is_err() {
                     *connected = false;
                 }
@@ -399,6 +410,7 @@ impl CollabSession {
                 self.guest_message(incoming, world, registry, &mut events);
             }
         }
+        self.replay_unacked(world, registry);
         events
     }
 
@@ -553,6 +565,35 @@ impl CollabSession {
         }
     }
 
+    /// (Invité) Défait nos commandes que l'hôte n'a pas encore relayées, de la dernière à la
+    /// première : le monde redevient exactement celui de l'hôte.
+    fn roll_back_unacked(&mut self, world: &mut World, registry: &ComponentRegistry) {
+        if std::mem::replace(&mut self.rolled_back, true) {
+            return;
+        }
+        for own in self.unacked.iter_mut().rev() {
+            if let Some(inverse) = own.inverse.take() {
+                let _ = inverse.apply(world, registry);
+            }
+        }
+    }
+
+    /// (Invité) Remet nos commandes en route par-dessus l'état de l'hôte. Une commande devenue
+    /// impossible sera refusée par l'hôte aussi.
+    fn replay_unacked(&mut self, world: &mut World, registry: &ComponentRegistry) {
+        if !std::mem::take(&mut self.rolled_back) {
+            return;
+        }
+        for own in &mut self.unacked {
+            own.inverse = own
+                .command
+                .clone()
+                .apply(world, registry)
+                .ok()
+                .map(|(_, inverse)| inverse);
+        }
+    }
+
     fn guest_message(
         &mut self,
         incoming: Incoming,
@@ -563,22 +604,27 @@ impl CollabSession {
         match incoming {
             Incoming::Msg(_, Ok(Msg::Apply { origin, command })) => {
                 if origin == self.me {
-                    // Notre commande, relayée dans l'ordre de l'hôte : déjà appliquée ici,
-                    // sauf si une commande d'un autre est passée entre-temps.
-                    let sent_at = self.own_unacked.pop_front();
-                    if sent_at != Some(self.foreign_count) {
+                    // Notre commande, à sa place dans l'ordre de l'hôte : déjà appliquée ici,
+                    // sauf si une commande d'un autre vient de la faire défaire.
+                    self.unacked.pop_front();
+                    if self.rolled_back {
                         let _ = command.apply(world, registry);
                     }
                 } else {
+                    // L'autre est passé avant nos commandes encore en route : on les défait,
+                    // et `replay_unacked` les remettra par-dessus.
+                    self.roll_back_unacked(world, registry);
                     let kind = command.kind();
                     let _ = command.apply(world, registry);
-                    self.foreign_count += 1;
                     events.push(CollabEvent::Applied { origin, kind });
                 }
             }
             Incoming::Msg(_, Ok(Msg::Resync { reason, snapshot })) => {
+                // La scène reçue date du refus de notre plus ancienne commande en route ; les
+                // suivantes arriveront chez l'hôte après.
                 apply_snapshot(world, registry, snapshot);
-                self.own_unacked.clear();
+                self.unacked.pop_front();
+                self.rolled_back = true;
                 events.push(CollabEvent::Resynced { reason });
             }
             Incoming::Msg(_, Ok(Msg::Roster { peers })) => self.peers = peers,

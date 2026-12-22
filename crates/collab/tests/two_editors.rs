@@ -238,3 +238,65 @@ fn three_editors_converge_on_the_same_scene() {
             .any(|e| matches!(e, CollabEvent::PeerLeft(p) if p.name == "Claude"))
     );
 }
+
+/// Une commande d'Alice est refusée pendant que ses suivantes sont en route : les créations
+/// qu'elle fait juste après le refus existent partout, et une création annulée nulle part.
+#[test]
+fn edits_in_flight_survive_a_refusal() {
+    let mut host = Editor {
+        engine: Engine::new(20.0).unwrap(),
+        history: CommandHistory::default(),
+        session: CollabSession::host("127.0.0.1:0", "s", "Hôte", PeerKind::Human).unwrap(),
+        events: Vec::new(),
+    };
+    host.exec(create("arbre", 0.0));
+    let addr = host.session.addr().to_string();
+    let session = std::thread::scope(|s| {
+        let h = s.spawn(|| CollabSession::join(&addr, "s", "Alice", PeerKind::Human));
+        while !h.is_finished() {
+            host.pump();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        h.join().unwrap().unwrap()
+    });
+    let mut alice = Editor {
+        engine: Engine::new(20.0).unwrap(),
+        history: CommandHistory::default(),
+        session,
+        events: Vec::new(),
+    };
+    alice.pump();
+    for round in 0..12_u32 {
+        let target = host.exec(create("éphémère", 0.0)).unwrap();
+        settle(&mut [&mut host, &mut alice]);
+        // Croisement : l'hôte supprime ce qu'Alice déplace, puis Alice continue.
+        host.exec(Command::DeleteEntity { id: target });
+        alice.exec(set_x(target, 1.0));
+        alice.exec(create(&format!("avant{round}"), 1.0));
+        host.pump();
+        std::thread::sleep(Duration::from_micros(u64::from(round) * 50));
+        alice.pump();
+        alice.exec(create(&format!("après{round}"), 2.0));
+        if round % 2 == 0 {
+            alice.edit(|engine, history| {
+                let _ = history.undo(&mut engine.world, &engine.registry, CommandSource::Editor);
+            });
+        }
+        host.exec(set_x(EntityId(1), f64::from(round)));
+        settle(&mut [&mut host, &mut alice]);
+        assert_eq!(alice.snapshot(), host.snapshot(), "tour {round}");
+        let scene = host.snapshot();
+        assert!(scene.contains(&format!("avant{round}\"")), "tour {round}");
+        assert_eq!(
+            scene.contains(&format!("après{round}\"")),
+            round % 2 == 1,
+            "tour {round}"
+        );
+    }
+    assert!(
+        alice
+            .events
+            .iter()
+            .any(|e| matches!(e, CollabEvent::Resynced { .. }))
+    );
+}

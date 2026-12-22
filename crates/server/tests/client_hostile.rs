@@ -104,7 +104,6 @@ fn unreliable(rng: &mut Rng) -> Vec<u8> {
                     x: rng.next() as i8,
                     y: rng.next() as i8,
                     buttons: rng.next() as u8,
-                    ..MoveInput::default()
                 })
                 .collect();
             InputFrame { first_seq, inputs }.encode()

@@ -31,8 +31,8 @@ const SKIPPED: &[&str] = &[
 /// Un appel plus long gèle la fenêtre de l'éditeur.
 const TOO_SLOW: Duration = Duration::from_secs(20);
 
-/// Temps passé sur un outil lent (génération de terrain…), sauf avec `SE_EXTREMES=tout`.
-const BUDGET: Duration = Duration::from_secs(4);
+/// Temps passé au plus sur chaque outil, sauf avec `SE_EXTREMES=tout`.
+const BUDGET: Duration = Duration::from_millis(300);
 
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();

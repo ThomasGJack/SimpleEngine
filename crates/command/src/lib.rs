@@ -17,7 +17,7 @@ mod matter;
 
 pub use command::{Command, CommandOutput, resolve_ids};
 pub use error::CommandError;
-pub use history::{CommandHistory, DEFAULT_HISTORY_LIMIT, HistoryStacks};
+pub use history::{AppliedCommand, CommandHistory, DEFAULT_HISTORY_LIMIT, HistoryStacks};
 pub use id::{assign_ids, entity_by_id, existing_ids, id_of, world_snapshot};
 pub use journal::{CommandSource, DEFAULT_JOURNAL_LIMIT, Journal, JournalAction, JournalEntry};
 pub use matter::{MatterLibrary, MatterRequest, matter_command};
