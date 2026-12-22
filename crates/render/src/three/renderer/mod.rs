@@ -10,7 +10,7 @@ mod materials;
 mod model;
 mod occlusion_pass;
 mod origin;
-mod parallel;
+pub(in crate::three) mod parallel;
 mod passes;
 mod rays;
 mod reference_pass;
@@ -227,6 +227,7 @@ pub struct Renderer3d {
     hlod: HlodCache,
     /// Phase 105 : tampons du tri des instances, gardés d'une image à l'autre.
     instance_scratch: InstanceScratch,
+    sort_scratch: SortScratch,
     /// Phase 92 : carrés fusionnés dessinés et objets qu'ils remplacent (dernière image).
     hlod_stats: (u32, u32),
     /// Phase 92 : données HLOD par instance, mémoire gardée d'une image à l'autre.

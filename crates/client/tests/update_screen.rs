@@ -32,14 +32,7 @@ fn shot(
         let size = (img.width(), img.height());
         r.load_texture(&img).map(|id| (id, size))
     };
-    let mut sprites = collect_sprites(
-        &mut engine.world,
-        &engine.registry,
-        1.0,
-        textures,
-        &mut load,
-    )
-    .unwrap();
+    let mut sprites = collect_sprites(&mut engine.world, 1.0, textures, &mut load).unwrap();
     let camera = Camera2d::new(Vec2::ZERO, 14.0);
     sprites.extend(screen.sprites(notice, r, &camera, (640, 360)).unwrap());
     r.render(&camera, &sprites).unwrap()

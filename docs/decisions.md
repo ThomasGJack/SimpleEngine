@@ -359,6 +359,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | GI | « DDGI » simplifié : grille de sondes ajustée à la scène (256 au plus), chaque sonde capture la scène en 6 faces 16×16, projetée en harmoniques sphériques L1 (texture 256×3), quelques sondes par image avec hystérésis ; sans tracé de rayons | Marche sur iGPU (Vulkan / DX12) sans RT ni compute ; lumière rebondie qui suit le soleil |
 | Reflets | Une sonde de réflexion (cubemap HDR + mips filtrés en boîte), une face mise à jour par image ; captures sans la sonde elle-même | Métaux et verre crédibles à faible coût |
 | Ombres de contact | Pas de rayon court dans le tampon de profondeur, dans la passe d'éclairage écran du post-traitement | Détails fins que les cascades ratent |
+| Ombres de contact : lumière retirée (phase 105) | Seulement la part du soleil dans la couleur du pixel, rangée dans la longueur de la normale ; avec les ombres par rayons, seulement si la scène a des objets animés | Une ombre ne retire que la lumière qu'elle cache ; les rayons voient déjà le contact des objets fixes |
 | Cycle jour / nuit | Pas de composant propre : l'heure est celle d'`Environment` (phase 22, outil MCP `set_time_of_day`) ; soleil, ambiante et fond viennent de `Sky::light()` / `fog_color()` ; les sondes voient la couleur du ciel physique | Une seule source de vérité pour l'heure, synchronisée par le serveur |
 | Déterminisme | Une capture MCP (image isolée) remet les sondes à zéro et les recalcule toutes | `undo` redonne exactement la même image |
 
@@ -377,6 +378,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Tissu | Composant `Cloth` (données) ; `ClothSystem` côté client charge le vêtement une 2e fois sans skinning et le calcul WGSL écrit directement dans son tampon de sommets ; épingles = sommets du haut skinnés, corps = 9 capsules sur les os | Purement visuel, jamais répliqué (budget réseau, serveur autoritaire) |
 | WGSL tissu | Au plus 4 tampons de stockage par étape (limite par défaut de `wgpu`) : entiers, flottants (bits) et poids du réseau réunis dans un seul tampon en lecture ; pas d'atomiques flottantes (rassemblement par listes d'adjacence) | iGPU AMD de Thomas, lavapipe |
 | Cible partagée | Plusieurs worktrees dans une même `CARGO_TARGET_DIR` produisent des artefacts de même empreinte ; en cas d'erreur « introuvable » incohérente, `cargo clean -p <paquet>` | Constaté pendant la phase 32 |
+
 ## Animation avancée (phase 31)
 
 | Sujet | Décision | Raison |
@@ -394,6 +396,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Réplication | Composants répliqués ajoutés par le serveur : `AnimGraph`, `Emote`, `Interaction`, `Ragdoll` ; champs locaux (`LOCAL_FIELDS`) : phase/état/fondu des graphes, temps des émotes et interactions, points du ragdoll ; **retrait d'un composant** envoyé comme `null` dans `Update` (version de protocole inchangée : un ancien client ignore le `null`) | Pas de renvoi à chaque tick ; fin d'interaction visible chez les clients |
 | MCP | Module `crates/mcp/src/anim.rs` (2 lignes dans `tools.rs`/`dispatch.rs`) : `anim_graph_create`, `anim_graph_set` (`Command::WriteFile`, confirmation avant écrasement), `anim_inspect`, `anim_set_param`, `anim_play_emote`, `anim_ragdoll`, `anim_foot_ik`, `anim_start_interaction`, `anim_retarget` ; `list_players` donne `entity_id` | Un outil = une action ; tout annulable |
 | Luau | `anim.set_param`, `anim.trigger`, `anim.play_emote`, `anim.ragdoll`, `anim.start_interaction` : raccourcis vers `Command::SetComponent` (aucune dépendance de `se_script` vers `se_anim`) | L'état reste dans l'ECS |
+
 ## Sharding et zones multi-serveurs (phase 34) — 2026-12-19
 
 | Sujet | Décision | Raison |
@@ -409,6 +412,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Couches | Composant `Layer(u32)` (0 = monde commun) ; l'AOI filtre par couche ; outil `set_layer` | Intérieurs, phases de quête, instances légères sans changer de serveur |
 | Instances | `create_instance` lance un serveur dédié (port choisi par le système, scène optionnelle) sur son fil ; `close_instance` renvoie les occupants vers `return_to` ; une instance vide depuis `idle_close_secs` se ferme seule | Donjons à la demande pilotables par l'IA |
 | Validation | `LockstepCluster` : zones en pas synchronisés sur un fil (mesure de chaque zone séparée) ; en release, 3 × 1000 bots dans 3 bandes de 600 × 1500 m (densité du test de charge de la phase 9) | Vérifie « chaque bot dans exactement un shard à chaque tick », sans dépendre de l'ordonnancement des fils |
+
 ## Bande passante et combat (phase 35) — 2026-12-19
 
 | Sujet | Décision | Raison |
@@ -424,6 +428,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Combat | Crate `se_combat` : historique ≈ 1 s des positions (entités `NetId` + `Health`), rembobinage au tick affiché par le tireur (`render_tick` envoyé avec `fire`), plafond 300 ms ; validation serveur : tireur vivant, cadence (ticks), munitions, portée, tick ni futur ni trop ancien, ligne de vue (`Collider` immobiles), cible vivante | Combat juste jusqu'à ≈ 150 ms de RTT + 100 ms d'interpolation, sans laisser un tricheur tirer dans le passé lointain |
 | État | `Health` et `Weapon` sont des composants ECS (enregistrés, `Health` répliqué) ; `CombatEvent` envoyé au tireur et aux joueurs qui voient la cible ou le tireur | Le client ne décide jamais d'une touche (CLAUDE.md §2.3) |
 | Coût CPU | Dans la foule extrême du test (1000 × 1000 entités vues par tick), le tick moyen passe d'environ 55 à 75 ms sur la machine de CI partagée ; avec des bots répartis (test de la phase 9), il reste sous 25 ms | À optimiser plus tard si une foule aussi dense devient un cas réel |
+
 ## Voix et chat (phase 36) — 2026-12-19
 
 | Sujet | Décision | Raison |
@@ -438,6 +443,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Traduction IA | Chaque message destiné à un joueur d'une autre langue (`/lang`) crée une tâche ; l'IA la traite par MCP (`chat_pending_translations` → `chat_submit_translation`) ou un `Translator` branché dans le serveur | Aucune clé d'API ni appel réseau dans le moteur ; l'IA qui pilote le serveur fait la traduction |
 | Bulles | Côté client, une bulle par entité (la plus récente), dessinée avec `se_ui` au-dessus de la position interpolée | egui réservé à l'éditeur |
 | Bots | `voice_bots_talk` : sinus par bot, une trame par 20 ms | Test de charge de la voix sans micro |
+
 ## Comptes, liste de serveurs, file d'attente (phase 37, 2026-12-19)
 
 | Sujet | Décision | Raison |
@@ -467,6 +473,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Branches | Copies de scène dans `.simpleengine/branches/` ; fusion à trois voies par entité (clé `Name`) et composant ; conflit = rien n'est écrit | Pas de dépendance à Git pour les scènes |
 | Mode nuit | `night.toml` ; un fil par agent, une branche `nuit-<agent>` ; fusion seulement si la vérification passe, puis revérification de `main` (retour arrière sinon) ; rapport du matin en Markdown | « Rien ne casse pendant la nuit » |
 | MCP distant | Passerelle de flotte : jetons OAuth 2 `client_credentials` (secrets hachés SHA-256, durée limitée, portée = permissions, révocables). Elle écoute **uniquement sur 127.0.0.1** comme le serveur du moteur ; l'accès depuis une autre machine passe par un tunnel choisi par l'exploitant | `CLAUDE.md` interdit d'exposer le MCP hors localhost : à rediscuter avec Thomas si besoin |
+
 ## Génération de contenu (phase 46)
 
 | Sujet | Décision | Raison |
@@ -880,6 +887,23 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Relecture | Refusée tant que des joueurs sont connectés | Elle remplace le monde |
 | Démarrage de l'enregistrement | Le monde est reposé à neuf, sauf si des joueurs sont connectés | Les caches (physique, scripts) repartent du même point qu'à la relecture |
 
+## Fin de l'audit de fiabilité (phase 107)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Plafond d'argent | `MAX_COINS` = 2^53 − 1 par porte-monnaie ; un gain qui le dépasse est refusé, jamais tronqué | Au-delà, Luau et JSON (nombres `f64`) perdent des pièces à l'unité ; un refus se voit, une perte non |
+| Débordements en version distribuée | `overflow-checks` pour `se_gameplay`, `se_store`, `se_persist` et `server` seulement | Le rendu et la physique n'en paient pas le coût |
+| Récompense qui ne passe pas | La quête ou le combat se termine, la récompense refusée est signalée par un évènement | Un inventaire plein ne doit pas bloquer une partie |
+| Nombres impossibles dans une scène | `NaN` et infini enregistrés à 0 | Une scène qui se rouvre vaut mieux qu'une valeur déjà perdue |
+| Scène sans titre | Premier nom libre (`sans_titre_2.sescene`…), sans fenêtre de choix | Aucune question à un débutant, aucune perte |
+| `empty.sescene` | Modèle copié dans une scène sans fichier, jamais ouvert | Sinon le travail s'enregistre dans le modèle |
+| Scène changée par MCP | Reste annulable ; le fichier ouvert suit la scène, à l'annulation aussi | Ctrl+S écrit toujours dans le fichier de ce qui est affiché |
+| `save_scene` pendant une partie | Refusé dans l'éditeur, autorisé ailleurs (serveur, client) | Même règle que Ctrl+S |
+| Symboles de debug | Numéros de ligne pour nos crates, rien pour les dépendances | Les traces d'erreur restent lisibles ; le dossier de build ne remplit plus le disque |
+| Fuzzing | `cargo-fuzz` (libFuzzer, nightly) dans `fuzz/`, hors workspace | Outil de test seulement ; aucun équivalent en pur Rust aussi efficace |
+| Alertes `cargo audit` | Quatre crates non maintenus ou sans effet pour nous, acceptés un par un dans `.cargo/audit.toml` | Tirés par `rapier`, `egui_dock`, `renet2` et `ab_glyph`, sans version corrigée |
+| Dépendance ajoutée hors liste | `subtle` 2.6 (comparaison à temps constant) | Pur Rust, déjà présent par `ed25519-dalek` |
+
 ## Matériaux réels (phase 152) — 2026-12-21
 
 | Sujet | Décision | Raison |
@@ -929,6 +953,30 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Portes et cabines | Corps cinématiques dont l'état est dans des composants, pilotés à pas fixe par la navigation | Même résultat à chaque exécution, sauvegarde et réplication gratuites |
 | Dépendances | `se_nav` dépend de `se_physics` pour lire `Collider3d` | Une seule description de la forme d'un objet |
 
+## Éditeur testé (phase 146) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Rejouer l'éditeur | Le vrai `EditorUi`, sans fenêtre, avec des évènements de souris et de clavier egui ; les éléments sont trouvés par leur libellé dans l'arbre d'accessibilité (AccessKit, déjà dans egui) | Un parcours vérifie ce que voit et clique une personne, sans dépendance de plus et sans écran en CI |
+| Format | Un fichier JSON `.sejourney` par parcours, embarqué dans l'éditeur | Lisible et écrit aussi bien par un humain que par une IA |
+| `run_journey` | Projet temporaire, dans un fil à part, un seul à la fois ; l'étape `tool` est réservée aux parcours fournis | L'éditeur ouvert ne bouge pas et un client MCP ne contourne pas ses permissions |
+| Bouton « Build » en test | Le jeu copié est un exécutable déjà compilé | Le parcours vérifie l'archive et le dossier produits, pas dix minutes de compilation |
+| Scène « enregistrée » | Comparée à l'état de l'historique, pas au nombre de modifications | Tout annuler ramène vraiment à la scène du fichier |
+| Composants d'une entité | Ceux que le moteur remplit pendant la partie ne sont pas proposés à l'ajout | Ils n'ont pas de sens hors d'une partie ; MCP et Luau y ont toujours accès |
+| 60 images par seconde avec 100 000 objets | Jugé sur le temps médian d'une image entière, GPU compris, en 1920 × 1080 sur le PC fixe (RTX 5070 Ti) | Mesuré le 22 décembre sur `d6110f67` : 3D 6,3 ms à l'arrêt et 15,4 ms en déplaçant un objet, 2D 9,1 ms (objectif 16,6). En 3D, une image sur cent dépasse encore l'objectif : 17 ms à l'arrêt, 22 ms pendant un déplacement |
+
+## Construire vite (phase 145) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Meubles et murs | Calculés par le moteur (`@table`, `@mur`…), sans fichier ; origine au sol, face avant vers +Z | Disponibles dans tout projet dès sa création, sans licence à suivre ni téléchargement |
+| Aimant | Actif par défaut : grille de 0,25 m et angles de 15° ; Ctrl l'inverse le temps d'un geste | Une pièce est alignée sans réglage |
+| Poser un objet | Rayon contre les triangles des modèles, pas contre leur boîte ; l'objet se pose sur la surface visée (sol, table, mur) | Un livre va sur l'étagère visée, pas sur le dessus du meuble |
+| Copies | Numérotées (« chaise 2 ») | Lisible dans la hiérarchie et facile à nommer pour une IA |
+| Plusieurs objets réglés ensemble | Seul le champ modifié est recopié | Le reste des réglages de chaque objet est gardé |
+| Un geste | Une seule entrée d'historique, même pour 50 objets | Un Ctrl+Z annule ce que la personne vient de faire |
+| Validation | Parcours `piece-meublee` : 56 objets posés à la souris en 76 gestes. Le temps humain est estimé par la méthode KLM (temps moyens par geste publiés) : environ 5 minutes | Le parcours est rejoué en CI. C'est une estimation, pas un chronométrage avec une personne |
+
 ## Tout Rust (phase 148) — 2026-12-22
 
 | Sujet | Décision | Raison |
@@ -963,6 +1011,8 @@ après sur cette machine, trop lente pour tenir les 50 ms avec l'une ou l'autre 
 Textures relues depuis le cache (`banc_chargement`) : 36,1 ms avant, 35,7 ms après. Archive de tous les
 assets du dépôt : 24,0 → 24,2 Mo, ouverte en 63 ms dans les deux cas ; celle écrite par la bibliothèque C
 donne les mêmes fichiers.
+
+Test à 1000 joueurs sur le PC fixe, optimisé, 5 passes avant et 5 après en alternance : tick moyen 29,1 ms avant, 29,2 ms après ; 8,0 Ko/s par joueur et 20 ticks par seconde dans les deux cas. Ce test compresse peu : il montre que rien n'a ralenti, pas la vitesse du codec. Il échoue avant comme après, car sa limite relative (1,6 fois l'ancien mode de réplication + 5 ms, soit 26 ms) est dépassée : défaut antérieur, à traiter côté réseau.
 
 ## Animation qui agit (phase 125)
 
@@ -1108,6 +1158,7 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Dialogue | Un sujet « souvenir » a été ajouté à l'entraînement de la mini IA ; si sa réplique ne contient pas le fait exact, la phrase juste, construite par le moteur, la remplace | Le modèle choisit le ton, jamais les faits ; tout reste local |
 | Modèle `base` inchangé | Un modèle réentraîné avec les souvenirs note mieux (0,84 contre 0,73 au départ ; 0,89 contre 0,86 une fois affiné sur le forgeron), mais sa note ne monte plus à la troisième itération d'affinage : il ne passe pas le test de la phase 67 et n'est pas livré | On ne relâche pas un critère pour faire passer un modèle ; les faits sont exacts sans lui |
 | Mesure | 1000 habitants en optimisé, conteneur à 4 cœurs, deux passes de 29 000 ticks : 1,3 à 1,8 ms par tick en moyenne (3 ms pendant un incendie), 99 ticks sur 100 sous 3,7 ms. Seconde passe : aucun tick au-dessus de 5 ms, le pire à 3,7 ms ; première : 3 ticks entre 5,1 et 5,3 ms, à d'autres moments, donc dus à la machine. Les deux premiers ticks après un chargement (murs relus, régions du navmesh) prennent 4 à 32 ms et ne sont pas comptés | Critère de 5 ms par tick |
+| Mesure avec les corps solides | Depuis la phase 139, les habitants s'évitent et ne se traversent plus, ce qui coûte plus cher. Conteneur à 4 cœurs, même séance, deux passes de 10 500 ticks par version : 3,3 ms par tick en moyenne au lieu de 3,9, et 4 % des ticks au-dessus de 5 ms au lieu de 13 %. Le gain vient des sens calculés sur plusieurs cœurs et de copies supprimées ; la journée est identique (mêmes activités aux mêmes heures). Les ticks restants au-dessus de 5 ms viennent surtout des recherches de chemin et de l'évitement aux heures de pointe : à remesurer sur le PC fixe. |
 | Départs simultanés | Un long trajet prend plus de place dans le budget de chemins du tick (une unité, plus une par 60 m) | Toute une ville qui part travailler étale ses recherches de chemin ; les petits trajets ne changent pas |
 | Sans modèle | Un PNJ sans modèle de dialogue raconte quand même ses souvenirs avec ces phrases | Un projet débutant marche sans rien entraîner |
 | Incendie | `raise_alert` et `clear_alert`, appelés par le jeu, par Luau ou par MCP ; les lieux touchés brûlent, puis sont détruits jusqu'à `lives.repair` | Point de branchement du feu simulé (phase 154), qui appellera ces deux fonctions |
@@ -1153,6 +1204,24 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Porte | 12 kg/m² (porte intérieure alvéolaire) et 2 mm de jour dessous, réglable par `gap` | Une porte en chêne massif laisserait surtout passer le son par le jour, donc toutes les bandes pareil |
 | Coût | Premiers échos pour les 4 sources les plus proches ; 48 voix réelles au plus | 4,0 ms de calcul par image de 16,7 ms sur le conteneur de test, sous le quart du temps réel |
 | Ouïe des PNJ | Même calcul que pour le joueur, sur les mêmes murs | Un garde n'entend pas ce que le joueur, à sa place, n'entendrait pas |
+
+## Textures pour chaque machine (phase 134)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Encodeurs | Écrits par nous, en Rust (`se_render::blocks`) | Les briques existantes sont des enveloppes de C ou d'ISPC (`intel_tex_2`, `astcenc`, `basis-universal`) ou ne couvrent pas les cinq familles de blocs |
+| Contrôle | Chaque format est relu par un décodeur indépendant en Rust, `texture2ddecoder` (tests seulement) ; BC7, BC5, BC6H et RGB9E5 passent aussi par le GPU | Un encodeur relu par son propre décodeur peut se tromper deux fois pareil |
+| Défauts trouvés dans ce décodeur | Il lit de travers une extrémité BC6H égale à 512 et l'ordre des indices EAC à deux canaux ; les tests les contournent, en suivant la norme Khronos | La norme fait foi, pas la bibliothèque |
+| Mobile | ASTC 4×4 par défaut, ETC2 au choix (`pipeline.mobile_textures`) | ASTC est lu par les appareils depuis 2015 environ, avec une qualité proche du BC7 ; ETC2 couvre tout Android |
+| HDR | BC6H sur PC, RGB9E5 sur mobile | L'ASTC HDR manque à beaucoup d'appareils ; RGB9E5 est lu partout |
+| Normales | Deux canaux ; le bleu se recalcule dans le shader | Toute la précision va aux deux canaux utiles |
+| Textures des `.glb` | Seules les couleurs de base sont converties, et le fichier garde son nom | Ce sont les seules que le moteur dessine ; aucun lien à réécrire. Le type `image/ktx2` sort de la norme glTF : ces fichiers ne vivent que dans le jeu construit |
+| GPU qui ne lit pas le format | Décodage sur le processeur, en RGBA | Un paquet marche partout, plus lourd en mémoire vidéo |
+| Paquet mobile | Assets seuls | Les applications Android et iOS sont l'objet de la phase 147 |
+| Réglage `bc7` | Devient `compressed` ; l'ancien nom reste lu | Le format dépend maintenant de la machine |
+| Limites connues | ASTC et ETC2 n'ont pas encore été lus par un vrai GPU mobile (aucun sous la main), seulement par le décodeur indépendant ; un ciel panoramique HDR n'existe pas encore | À vérifier avec la phase 147 |
+
+Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 dB, ETC2 42,5 dB. Normales : BC5 53,5 dB, ASTC 52,2 dB, EAC 54,5 dB. HDR : 1,1 % d'erreur moyenne en BC6H, 0,1 % en RGB9E5.
 
 ## Image finale (phase 124) — 2026-12-22
 
@@ -1207,6 +1276,18 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Affichage | Un modèle pour les morceaux en place, un par morceau détaché ; les emplacements servent de nouveau | Ombres, rayons et vitesse des objets justes, mémoire stable |
 | Limites connues | Une vitre porte une ombre pleine (phase 121) ; Lueur ignore les morceaux ; une balle s'arrête à la première vitre | À reprendre dans ces systèmes. L'effondrement des bâtiments est en phase 160 |
 
+## Rendu sur son propre fil (phase 122) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Qui change de fil | Le rendu ; le monde ECS et les scripts restent sur le fil principal | L'hôte Luau et la fenêtre sont liés à leur fil, et le rendu n'a besoin que d'un état extrait |
+| Quand | Le moteur de rendu est prêté à un second fil le temps du tick ; il ne dessine que si l'image suivante est due avant la fin | Un tick court ne coûte rien et n'ajoute aucune latence ; un tick long et imprévu est couvert aussi |
+| Images intermédiaires | Mélange de la dernière image montrée et de l'état du tick déjà calculé (positions, rotations, os, foule, lumières, caméras, sprites) | Pas de copie du monde ; seuls les objets qui bougent sont recalculés |
+| Retard d'affichage | Égal à la durée des ticks quand ils dépassent 4 ms, un tick au plus ; nul sinon | Le mouvement reste régulier au lieu de s'arrêter à chaque tick ; aucune extrapolation, donc aucun objet qui revient en arrière |
+| Navigateur | Un seul fil, tout à la suite | Pas de fil avec accès au GPU dans WebAssembly sans réglages particuliers du site |
+| Jeu en réseau | Même fil de rendu, entre les deux derniers états reçus ; actif seulement si la réception et la prédiction prennent plus de la moitié du temps d'une image | Cette logique tourne à chaque image, pas à pas fixe : deux tours de retard suffisent à garder un mouvement régulier, et rien ne change quand elle est rapide |
+| Casque VR | Inchangé | Le casque a sa propre reprojection |
+
 ## Fumée, feu et particules (phase 123) — 2026-12-22
 
 | Sujet | Décision | Pourquoi |
@@ -1225,6 +1306,7 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Fumée côté serveur | Calculée par le client seul, jamais utilisée pour décider d'un résultat | Elle est décorative ; les dégâts du feu viennent de la phase 154 |
 | Décor | `Collider3d`, terrain, et à défaut les modèles qui remplissent 60 % de leur boîte | Une scène sans collision réglée marche, et un arbre n'arrête pas la fumée comme un mur |
 | Nombre d'effets | 8 simulés au plus, les plus proches de la caméra | Mémoire et temps bornés ; les petits effets nombreux restent des particules |
+
 ## Vie privée des programmes distribués
 
 | Sujet | Décision | Pourquoi |
@@ -1276,3 +1358,19 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Apparitions en ligne | Compte à part : un quart des octets libres du tick (trois quarts au-delà de 100 en attente), lots d'environ 1 200 octets | Une apparition par tick, même en dette, privait les positions de débit pendant 10 s |
 | Dette de débit | Une seconde de budget au plus, et un quart du tick toujours gardé pour les positions | Un afflux de mises à jour ne doit jamais figer le monde |
 | Vitesse contrôlée par l'anti-triche | Le trajet marché par le joueur ; portée, poussée et chute sont retirées, un joueur conduit par une animation n'est pas suivi | Le serveur décide de ces mouvements, le joueur n'y peut rien |
+
+## Véhicules réalistes (phase 118) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Modèle | Fonction pure `se_vehicle::real::step`, la même au serveur, dans la prédiction du conducteur et au banc ; chaque tick de 50 ms est découpé en petits pas | Même résultat partout, au bit près, et une seule physique à vérifier |
+| Réglages | Une liste plate de nombres nommés (`RealCarParams`), avec neuf modèles prêts | Une IA ou un débutant change « pression des pneus » sans connaître la structure |
+| Arcade ou réaliste | `arcade` de 0 à 1 mélange les deux modèles ; les anciens véhicules gardent leur conduite, mais se percutent aussi au lieu de se traverser | Tout cran intermédiaire existe, et un jeu déjà fait se conduit pareil |
+| Références | Arrêt : v² / 2µg, plus la montée en pression des freins. Virage : µg corrigé du transfert de charge et de l'appui | Lois vérifiables sans données propriétaires ; écart admis de 10 % |
+| Températures | Calculées dans le véhicule (disque, gomme, air) | La phase 154 apportera la chaleur commune ; elle pourra lire et remplacer ces valeurs |
+| Sol | Matière lue sur l'objet touché (couche de terrain, matériau réel), pluie et neige lues dans la météo de la scène, avec effet immédiat | La route mouille dès qu'il pleut ; l'accumulation progressive viendra avec la météo par région |
+| Chocs entre véhicules | Impulsion de corps rigides dans le plan de la route, masse et inertie réelles, instant du choc recherché dans le tick, ordre par identifiant ; calcul au serveur seulement | Deux joueurs voient le même choc ; à 100 km/h une voiture avance de 1,4 m par tick et traverserait l'autre sans cette recherche |
+| Dégâts | Par côté, selon le changement de vitesse subi ; ils touchent le moteur, la traînée, le parallélisme et les pneus ; réparables, réglables par `damage_rate` | Le joueur sent où il a tapé |
+| Aide au clavier | Le braquage est limité à ce que les pneus tiennent (`steer_help`), correcteur de trajectoire coupable | Une touche vaut « tout à fond » : sans aide, une voiture réaliste part en tête-à-queue |
+| Camions | Deux essieux ; remorques et essieux multiples en phase 166 | Suffit au critère, et l'attelage est un sujet à part |
+| Rallye et piste | Sans ABS ni correcteur de trajectoire | Comme les vraies ; un réglage les remet |

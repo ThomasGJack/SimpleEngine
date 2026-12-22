@@ -17,8 +17,8 @@ use se_render::{
 
 use crate::effects3d::ShaderHost;
 use crate::view3d::{
-    FieldHost, SceneModels, collect_3d, load_model_data, prepare_post, publish_lueur,
-    resolve_shaders, sync_fields, sync_maille,
+    FieldHost, FrameSettings, SceneModels, collect_3d, load_model_data, prepare_post,
+    publish_lueur, resolve_shaders, sync_fields, sync_maille,
 };
 
 /// Moteur 3D emprunté, avec le GPU qui va avec.
@@ -107,6 +107,17 @@ impl ModelBox {
     }
 }
 
+/// Boîtes des modèles d'une image.
+#[derive(Debug, Clone)]
+pub enum Boxes {
+    /// Les mêmes qu'à l'image `known`.
+    Same,
+    /// Celles de l'image `known`, sauf la position des modèles donnés par leur place.
+    Moved(Vec<(u32, Mat4)>),
+    /// Un élément par modèle, dans l'ordre de la scène.
+    All(Vec<ModelBox>),
+}
+
 /// Image 3D dessinée : la caméra utilisée et les modèles visibles.
 #[derive(Debug, Clone)]
 pub struct DrawnView {
@@ -114,8 +125,10 @@ pub struct DrawnView {
     pub origin: DVec3,
     /// Caméra de l'image.
     pub camera: Camera3d,
-    /// Un élément par modèle, dans l'ordre de la scène.
-    pub boxes: Vec<ModelBox>,
+    /// Boîtes des modèles.
+    pub boxes: Boxes,
+    /// À redonner à l'image suivante ([`TextureTarget::known`]).
+    pub revision: Option<u64>,
 }
 
 /// Où et comment dessiner.
@@ -130,11 +143,14 @@ pub struct TextureTarget<'a> {
     pub view: &'a wgpu::TextureView,
     /// Taille en pixels.
     pub size: (u32, u32),
+    /// [`DrawnView::revision`] des boîtes que l'appelant a encore ; `None` : aucune.
+    pub known: Option<u64>,
 }
 
-/// Dessine la scène 3D du monde dans une texture. `choose` reçoit la caméra de la scène (ou
-/// un cadrage de l'ensemble s'il n'y en a pas) et l'origine d'où elle est mesurée, et rend celle
-/// à utiliser. `eye` : position de l'œil dans le monde, `None` pour la caméra de la scène.
+/// Dessine la scène 3D du monde dans une texture. `choose` reçoit de quoi calculer la caméra de
+/// la scène (ou un cadrage de l'ensemble s'il n'y en a pas, plus long) et l'origine d'où elle est
+/// mesurée, et rend celle à utiliser. `eye` : position de l'œil dans le monde, `None` pour la
+/// caméra de la scène.
 ///
 /// # Errors
 /// Modèle introuvable, erreur GPU.
@@ -145,7 +161,10 @@ pub fn render_texture(
     alpha: f32,
     models: &mut SceneModels,
     dt: f32,
-    (eye, choose): (Option<DVec3>, impl FnOnce(Camera3d, DVec3) -> Camera3d),
+    (eye, choose): (
+        Option<DVec3>,
+        impl FnOnce(&dyn Fn() -> Camera3d, DVec3) -> Camera3d,
+    ),
 ) -> Result<DrawnView> {
     let TextureTarget {
         gpu,
@@ -153,6 +172,7 @@ pub fn render_texture(
         encoder,
         view,
         size,
+        known,
     } = target;
     models.follow_eye(world, alpha, eye);
     let origin = models.origin();
@@ -173,7 +193,7 @@ pub fn render_texture(
     let _ = scene.apply_animations(three);
     scene.simulate_cloth(world, gpu, three);
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
-    let camera = choose(scene.camera_or_framing(three, aspect), origin);
+    let camera = choose(&|| scene.camera_or_framing(three, aspect), origin);
     let post = prepare_post(
         world,
         gpu,
@@ -182,41 +202,49 @@ pub fn render_texture(
         (scene.settings.as_ref(), scene.quality.as_ref()),
     );
     scene.gather_solids(world, three);
-    let instances = scene.all_instances(camera.position);
     let movers = scene.movers();
-    let frame = se_render::Frame3d {
-        light: scene.light,
+    // La vue de l'éditeur a sa propre caméra : jamais d'écran partagé.
+    let views = [(se_render::ViewRect::FULL, camera)];
+    let instances = scene.view_instances(&views);
+    let settings = FrameSettings {
         post,
         dt,
         continuous: true,
-        joint_palette: &scene.joint_palette,
-        morph_weights: &scene.morph_weights,
-        sky: scene.sky,
-        water: &scene.water,
-        tanks: &scene.tanks,
-        grass: &scene.grass,
-        crowd: &agents,
-        movers: &movers,
-        point_lights: &scene.point_lights,
-        reflection_probe: scene.reflection_probe,
-        time: scene.time
-            + alpha.clamp(0.0, 1.0)
-                * world
-                    .get_resource::<se_core::FixedStep>()
-                    .map_or(0.0, |s| s.0),
-        particles: &scene.particles,
-        volumes: &scene.volumes,
-        obstacles: &scene.obstacles,
-        grounds: &scene.grounds,
-        decals: &scene.decals,
-        style: scene.style,
+        ahead: alpha.clamp(0.0, 1.0)
+            * world
+                .get_resource::<se_core::FixedStep>()
+                .map_or(0.0, |s| s.0),
         upscaling: models.upscaling_for(scene.quality.as_ref()),
-        origin,
-        ..se_render::Frame3d::new(camera, &instances)
     };
-    three.draw(gpu, encoder, view, size, &frame)?;
+    for frame in &scene.frames(&views, &instances, (&agents, &movers), &settings) {
+        three.draw(gpu, encoder, view, size, frame)?;
+    }
     publish_lueur(world, gpu, three);
-    let boxes = scene
+    let revision = models.only_models(&scene).then(|| models.model_revision());
+    drop(instances);
+    let moved = revision.and_then(|_| models.moved_since(known));
+    let kept = if revision.is_some() && revision == known {
+        Some(Boxes::Same)
+    } else {
+        moved.map(|places| {
+            Boxes::Moved(
+                places
+                    .iter()
+                    .filter_map(|i| Some((*i, scene.instances.get(*i as usize)?.transform)))
+                    .collect(),
+            )
+        })
+    };
+    if let Some(boxes) = kept {
+        models.recycle(scene);
+        return Ok(DrawnView {
+            origin,
+            camera,
+            boxes,
+            revision,
+        });
+    }
+    let boxes: Vec<ModelBox> = scene
         .entities
         .iter()
         .zip(&scene.instances)
@@ -230,10 +258,14 @@ pub fn render_texture(
             })
         })
         .collect();
+    // Un modèle vide n'a pas de boîte : les places ne correspondraient plus.
+    let revision = revision.filter(|_| boxes.len() == scene.entities.len());
+    models.recycle(scene);
     Ok(DrawnView {
         origin,
         camera,
-        boxes,
+        boxes: Boxes::All(boxes),
+        revision,
     })
 }
 

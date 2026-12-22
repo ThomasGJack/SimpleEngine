@@ -235,6 +235,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 4
 - **Livrables :** extraction de l'état puis rendu en parallèle de la logique ; repli sur un seul fil dans le navigateur.
 - **Validé si :** un tick de 40 ms ne fait sauter aucune image à 60 FPS.
+- **Reste :** livré pour le client local (2D mesurée : 59 FPS, 0 saccade avec des ticks de 40 ms) ; il manque la mesure en 3D sur la RTX et le passage du client en réseau sur le même fil.
 
 ### [x] Phase 123 — Fumée, feu et particules réalistes
 - **Vague :** 3
@@ -328,7 +329,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** identifiant stable par asset, lisible dans un fichier texte à côté, chemins toujours acceptés ; réglages d'import par asset ; réimport du seul fichier modifié.
 - **Validé si :** déplacer 100 fichiers du projet de démo ne casse aucune scène.
 
-### [ ] Phase 134 — Textures pour chaque machine
+### [x] Phase 134 — Textures pour chaque machine
 - **Vague :** 4
 - **Livrables :** ASTC et ETC2 pour mobile, BC5 pour les normales, BC6H pour le HDR, choisis au build ; encodeurs en Rust.
 - **Validé si :** le même projet produit un paquet PC et un paquet mobile, chacun avec ses textures compressées.
@@ -418,12 +419,12 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Les gestes de base pour construire une scène, des tests et le mobile.)*
 
-### [ ] Phase 145 — Construire vite
+### [x] Phase 145 — Construire vite
 - **Vague :** 2
 - **Livrables :** sélection multiple, grille et aimantation, glisser un asset dans la scène, arbre parent / enfant (phase 110), recherche.
 - **Validé si :** une pièce meublée de 50 objets se construit à la souris en moins de 10 minutes.
 
-### [ ] Phase 146 — Éditeur testé
+### [x] Phase 146 — Éditeur testé
 - **Vague :** 2
 - **Livrables :** parcours complets rejoués automatiquement, grands projets fluides.
 - **Validé si :** 20 parcours (créer, annuler, jouer, sauver, builder) passent en CI ; 100 000 objets à 60 FPS sur le PC fixe.

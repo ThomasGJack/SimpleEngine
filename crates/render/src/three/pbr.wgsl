@@ -483,6 +483,12 @@ fn pcss(uv: vec2<f32>, depth: f32, layer: i32, angle: f32, range: f32, texel: f3
     return pcf(uv, depth - penumbra * slope, layer, penumbra, angle);
 }
 
+// Part (0..1) de la lumière directe du soleil dans la couleur d'un pixel.
+fn sun_share(sunlight: vec3<f32>, color: vec3<f32>) -> f32 {
+    let weights = vec3<f32>(0.2126, 0.7152, 0.0722);
+    return clamp(dot(sunlight, weights) / max(dot(color, weights), 1e-5), 0.0, 1.0);
+}
+
 // Ombre du soleil : cascade choisie selon la distance à la caméra principale.
 fn sun_shadow(world_pos: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>) -> f32 {
     if lights.sun_dir.w < 0.5 {
@@ -610,7 +616,8 @@ fn brdf_table(i: u32) -> u32 {
 
 struct FragmentOut {
     @location(0) color: vec4<f32>,
-    // xyz : normale monde, w : rugosité.
+    // xyz : normale monde, w : rugosité. Longueur de la normale moins 1 : part du soleil
+    // dans la couleur (voir `sun_share`), seule lumière qu'une ombre de contact retire.
     @location(1) normal: vec4<f32>,
 };
 
@@ -1375,8 +1382,9 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
         color = color * (1.0 - fc) + coat_env * fc
             + brdf_eval(varnish, n, v, l).specular * coat * shadow * scene.light_color.rgb;
     }
+    let share = sun_share((diffuse + specular * shadow) * scene.light_color.rgb, color);
     if LAYERS_AND_STYLE && styled {
         color = trait_style(color, base.rgb, in.material_index, in.clip.xy, in.local_pos, n_dot_v);
     }
-    return scene_out(color, base.a, n, roughness);
+    return scene_out(color, base.a, n * (1.0 + share), roughness);
 }

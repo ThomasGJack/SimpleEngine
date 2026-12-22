@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "description": "Créer des objets, tout annuler, tout rétablir.",
+  "project": "plateforme-2d",
+  "empty_scene": true,
+  "steps": [
+    {"expect": {"entities": 0}},
+    {"click": "+ Entité"},
+    {"expect": {"entities": 1, "selected": "carré", "unsaved": true}},
+    {"click": "Autre"},
+    {"click": "Carré 2D"},
+    {"expect": {"entities": 2}},
+    {"click": "Autre"},
+    {"click": "Texte à l'écran"},
+    {"expect": {"entities": 3, "selected": "texte"}},
+    {"key": "Ctrl+Z"},
+    {"expect": {"entities": 2}},
+    {"click": {"label": "Annuler"}},
+    {"key": "Ctrl+Z"},
+    {"expect": {"entities": 0}},
+    {"key": "Ctrl+Y"},
+    {"click": "Rétablir"},
+    {"key": "Ctrl+Maj+Z"},
+    {"expect": {"entities": 3, "entity": "texte"}}
+  ]
+}

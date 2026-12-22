@@ -158,16 +158,28 @@ impl Renderer3d {
         let mut active: Vec<(i32, i32)> = Vec::new();
         let mut to_build: Vec<(i32, i32)> = Vec::new();
         for (key, (signature, lo, hi, count)) in &seen {
+            let fresh = !cells.contains_key(key);
             let cell = cells.entry(*key).or_default();
             if cell.signature == *signature {
                 cell.stable = cell.stable.saturating_add(1);
             } else {
                 cell.signature = *signature;
                 cell.stable = 0;
+                cell.changed |= !fresh;
             }
             cell.bounds = (*lo, *hi);
             let d = eye.clamp(*lo, *hi).distance(eye);
-            if d <= distance || *count < 2 || cell.stable < hlod::STABLE_FRAMES {
+            if d <= distance || *count < 2 {
+                continue;
+            }
+            if cell.stable < hlod::STABLE_FRAMES {
+                // Décor tout juste apparu : il sera fusionné dans quelques images, ses objets
+                // attendent déjà hors de la structure des rayons (y mettre 200 000 objets pour
+                // huit images donnait les images les plus lentes). Un carré dont le contenu
+                // bouge garde les siens.
+                if !cell.changed {
+                    pending.set(*key, true);
+                }
                 continue;
             }
             match cell.built {
@@ -227,9 +239,9 @@ impl Renderer3d {
                     self.hlod.free.extend(old);
                     hlod::EMPTY
                 }
-                Some((merged, color)) => {
+                Some((merged, parts)) => {
                     let slot = old.or_else(|| self.hlod.free.pop());
-                    self.upload_model(gpu, &merged, UploadKind::Hlod(slot, color))?
+                    self.upload_model(gpu, &merged, UploadKind::Hlod(slot, parts))?
                 }
             };
             if let Some(cell) = self.hlod.cells.get_mut(&key) {
@@ -284,6 +296,7 @@ impl Renderer3d {
                     sources.insert(m.model, source);
                 }
             }
+            let (device, rays) = (gpu.device.clone(), self.rt.is_some());
             running.push(hlod::Merge {
                 cell: key,
                 signature: cell.signature,
@@ -292,8 +305,17 @@ impl Renderer3d {
                 result: BackgroundJob::spawn(move || {
                     let merged =
                         hlod::merge_cell(&members, |id| sources.get(&id).cloned(), origin, sizes)?;
-                    let color = hlod::mean_color(&merged);
-                    Some((merged, color))
+                    let parts = hlod::MergedParts {
+                        color: hlod::mean_color(&merged),
+                        buffers: merged
+                            .meshes
+                            .iter()
+                            .filter(|m| !m.indices.is_empty())
+                            .map(|m| mesh_buffers(&device, m, rays))
+                            .collect(),
+                        bounds: merged.bounds().unwrap_or((Vec3::ZERO, Vec3::ZERO)),
+                    };
+                    Some((merged, parts))
                 }),
             });
         }

@@ -578,7 +578,7 @@ impl Renderer3d {
     pub(super) fn decide_shadows(
         &mut self,
         frame: &Frame3d<'_>,
-        (order, base, slot_of): (&[&ModelInstance], &[InstanceRaw], &[u32]),
+        order: &[&ModelInstance],
         (lists, views): (&[(Vec<u32>, ViewCounts)], &[CullView]),
         (settings, plan, crowd_shadows): (&PostSettings, &LightingPlan, bool),
     ) -> HashMap<u32, Mat4> {
@@ -611,7 +611,7 @@ impl Renderer3d {
                 }
                 sig.add(instance.model.0);
                 sig.add(model.map_or(0, |m| m.revision));
-                sig.add_matrix(&base[slot_of[i as usize] as usize].model);
+                sig.add_matrix(&instance.transform.to_cols_array_2d());
             }
             Some(sig.finish())
         });

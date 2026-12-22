@@ -223,7 +223,7 @@ fn raycast(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Val
                 .predicate(&seen);
             let Some((handle, hit)) = physics
                 .rapier()
-                .cast_ray_and_get_normal(&ray, distance, true, filter)
+                .cast_ray_and_get_normal(&ray, f64::from(distance), true, filter)
             else {
                 return Ok(Value::Null);
             };
@@ -235,7 +235,7 @@ fn raycast(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Val
             );
             (
                 physics.entity_of_collider(handle),
-                hit.time_of_impact,
+                hit.time_of_impact as f32,
                 json!(point),
                 json!(normal),
             )
