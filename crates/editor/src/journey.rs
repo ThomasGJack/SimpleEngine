@@ -100,7 +100,7 @@ pub enum Step {
         args: Map<String, Value>,
     },
     /// Vérifie l'état de l'éditeur.
-    Expect(Expect),
+    Expect(Box<Expect>),
 }
 
 /// Endroit de la fenêtre.
@@ -819,9 +819,9 @@ fn parse_keys(text: &str) -> Result<(Option<Key>, Modifiers), String> {
     let mut key = None;
     for part in text.split('+').map(str::trim).filter(|p| !p.is_empty()) {
         match part {
-            "Ctrl" => modifiers = modifiers | Modifiers::COMMAND | Modifiers::CTRL,
-            "Maj" => modifiers = modifiers | Modifiers::SHIFT,
-            "Alt" => modifiers = modifiers | Modifiers::ALT,
+            "Ctrl" => modifiers |= Modifiers::COMMAND | Modifiers::CTRL,
+            "Maj" => modifiers |= Modifiers::SHIFT,
+            "Alt" => modifiers |= Modifiers::ALT,
             other => {
                 let name = match other {
                     "Suppr" => "Delete",
