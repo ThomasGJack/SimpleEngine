@@ -14,6 +14,7 @@ se_debug.workspace = true
 se_anim.workspace = true
 se_ecs.workspace = true
 se_net = { workspace = true, features = ["web"] }
+se_action.workspace = true
 se_combat.workspace = true
 se_lobby.workspace = true
 se_liquid.workspace = true
@@ -32,6 +33,7 @@ se_brain.workspace = true
 se_nav.workspace = true
 # Phase 65 : ville vivante de la démo publique.
 se_living_city.workspace = true
+se_race.workspace = true
 serde_json.workspace = true
 bevy_ecs.workspace = true
 se_mcp.workspace = true

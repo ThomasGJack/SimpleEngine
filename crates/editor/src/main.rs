@@ -143,7 +143,7 @@ fn open_state(options: &Options) -> Result<(EditorState, bool)> {
     let assets = project
         .as_ref()
         .map_or_else(|| assets_of(&dir), OpenProject::assets);
-    let mut state = EditorState::new(assets.clone(), dir.join(".simpleengine/mcp.toml"))?;
+    let mut state = EditorState::new(assets, dir.join(".simpleengine/mcp.toml"))?;
     println!(
         "{} {} — éditeur, projet « {} »",
         se_core::ENGINE_NAME,
@@ -153,10 +153,8 @@ fn open_state(options: &Options) -> Result<(EditorState, bool)> {
     if let Some(project) = project {
         state.set_project(project);
     } else if options.scene.is_none() {
-        let default = assets.join("scenes/empty.sescene");
-        if default.exists() {
-            state.open_scene(&default);
-        }
+        // `empty.sescene` sert de modèle : l'ouvrir ferait enregistrer le travail dedans.
+        state.start_untitled();
     }
     if let Some(scene) = &options.scene {
         state.open_scene(scene);
@@ -372,6 +370,9 @@ impl App {
             self.state.mode() == PlayMode::Playing && self.ui.game_focus && !wants_keyboard;
         if to_game || !pressed {
             self.state.game_io.handle_key_event(key);
+            if let Some(ui) = &mut self.state.game.ui {
+                ui.handle_key_event(key);
+            }
             client::keys::apply_key(&mut self.state.engine.world, &key.logical_key, pressed);
         }
     }
@@ -459,6 +460,7 @@ impl App {
                 &mut self.state.engine,
                 self.ui.viewport_pixels,
                 game_camera,
+                self.state.game.ui.as_mut(),
             )
         };
         if let Err(e) = rendered {
@@ -626,6 +628,9 @@ impl ApplicationHandler for App {
             WindowEvent::Focused(false) => {
                 client::keys::release_all(&mut self.state.engine.world);
                 self.state.game_io.release_all(&mut self.state.engine.world);
+                if let Some(ui) = &mut self.state.game.ui {
+                    ui.release_all();
+                }
             }
             _ => {}
         }

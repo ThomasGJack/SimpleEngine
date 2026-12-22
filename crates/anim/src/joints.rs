@@ -1,0 +1,246 @@
+//! Phase 127 : articulations humaines d'un squelette, en angles lisibles.
+//!
+//! Angles d'un os par rapport à son parent, depuis la station debout, autour des axes du
+//! personnage au repos (il regarde vers −Z) : X latéral, Y le long du corps, Z avant-arrière.
+//! Flexion de la hanche, de l'épaule, du coude et relevé du pied : +X ; flexion du genou, du
+//! tronc et du cou : −X. La flexion du poignet se fait autour de Z (paume contre la cuisse).
+//!
+//! Le ragdoll actif s'en sert pour ses butées et ses muscles, les tests et l'outil MCP
+//! `body_state` pour vérifier qu'aucune articulation ne dépasse sa limite.
+
+use glam::{Mat4, Quat, Vec3};
+
+use crate::anatomy::{BodyPart, JointRange};
+use crate::body::{position, rotation};
+use crate::pose::LocalPose;
+use crate::retarget::standard_name;
+use crate::skeleton::Skeleton;
+
+/// Amplitude maximale du bras en flexion dans la simulation (degrés) : au-delà, les trois
+/// angles d'une épaule ne sont plus uniques.
+const SHOULDER_MAX: f32 = 150.0;
+
+/// Membre d'un os du moteur ou Mixamo.
+pub(crate) fn part_of(name: &str) -> Option<BodyPart> {
+    BodyPart::of_bone(name).or_else(|| standard_name(name).and_then(BodyPart::of_bone))
+}
+
+/// Butées `[minimum, maximum]` (degrés) autour de X, Y et Z. `side` : 1 pour un membre du côté
+/// +X (la droite du personnage), −1 de l'autre. `None` pour le bassin.
+#[must_use]
+pub fn joint_limits(part: BodyPart, side: f32) -> Option<[[f32; 2]; 3]> {
+    let JointRange {
+        flexion,
+        extension,
+        abduction,
+        adduction,
+        inward,
+        outward,
+    } = part.range()?;
+    // Côté droit, puis miroir : Y et Z changent de sens.
+    let sided = |r: [f32; 2]| if side >= 0.0 { r } else { [-r[1], -r[0]] };
+    Some(match part {
+        BodyPart::Pelvis => return None,
+        BodyPart::Torso | BodyPart::Head => [
+            [-flexion, extension],
+            [-outward, inward],
+            [-adduction, abduction],
+        ],
+        BodyPart::Shank => [[-flexion, 0.0], [0.0; 2], [0.0; 2]],
+        BodyPart::Forearm => [[0.0, flexion], [0.0; 2], [0.0; 2]],
+        BodyPart::Hand => [
+            [-adduction, abduction],
+            sided([-outward, inward]),
+            sided([-flexion, extension]),
+        ],
+        BodyPart::UpperArm | BodyPart::Thigh | BodyPart::Foot => [
+            [-extension, flexion.min(SHOULDER_MAX)],
+            sided([-outward, inward]),
+            sided([-adduction, abduction]),
+        ],
+    })
+}
+
+/// Couple maximal (N·m, corps de 75 kg) des muscles pour tourner dans le sens positif puis
+/// négatif, autour de X, Y et Z. La torsion et l'écartement n'ont pas de table : la moitié de
+/// la flexion et la plus faible des deux valeurs (estimé).
+#[must_use]
+pub fn joint_strength(part: BodyPart) -> [[f32; 2]; 3] {
+    let [flexion, extension] = part.strength();
+    let weak = flexion.min(extension);
+    let x = match part {
+        BodyPart::Torso | BodyPart::Head | BodyPart::Shank => [extension, flexion],
+        _ => [flexion, extension],
+    };
+    [x, [weak * 0.5; 2], [weak; 2]]
+}
+
+/// Angles (degrés) de `child` par rapport à `parent`, rotations comptées depuis le repos.
+pub(crate) fn joint_angles(parent: Quat, child: Quat) -> Vec3 {
+    let mut q = (parent.inverse() * child).normalize();
+    if q.w < 0.0 {
+        q = -q;
+    }
+    let angle = |c: f32| (2.0 * c.clamp(-1.0, 1.0).asin()).to_degrees();
+    Vec3::new(angle(q.x), angle(q.y), angle(q.z))
+}
+
+/// Rotation (depuis le repos) dont les angles sont `angles`, ramenés dans `limits` ; `None` si
+/// rien ne dépasse de plus de `slack` degrés.
+pub(crate) fn clamp_joint(angles: Vec3, limits: [[f32; 2]; 3], slack: f32) -> Option<Quat> {
+    let mut out = angles.to_array();
+    let mut over = 0.0f32;
+    for (a, [low, high]) in out.iter_mut().zip(limits) {
+        let kept = a.clamp(low, high);
+        over = over.max((*a - kept).abs());
+        *a = kept;
+    }
+    if over <= slack {
+        return None;
+    }
+    let v = Vec3::from(out.map(|a| (a.to_radians() * 0.5).sin()));
+    Some(Quat::from_xyzw(v.x, v.y, v.z, (1.0 - v.length_squared()).max(0.0).sqrt()).normalize())
+}
+
+/// Une articulation à un instant.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JointReading {
+    /// Os porté par l'articulation.
+    pub bone: String,
+    /// Membre.
+    pub part: BodyPart,
+    /// Angles autour de X, Y et Z (degrés).
+    pub angles: Vec3,
+    /// Butées de chaque axe (degrés).
+    pub limits: [[f32; 2]; 3],
+}
+
+impl JointReading {
+    /// Dépassement de la butée la plus franchie (degrés), 0 si tout est dans les limites.
+    #[must_use]
+    pub fn excess(&self) -> f32 {
+        self.limits
+            .iter()
+            .zip(self.angles.to_array())
+            .map(|([low, high], a)| (low - a).max(a - high))
+            .fold(0.0, f32::max)
+    }
+}
+
+/// Articulations de la pose `globals` (matrices monde par nœud).
+#[must_use]
+pub fn read_joints(skeleton: &Skeleton, globals: &[Mat4]) -> Vec<JointReading> {
+    let rest = LocalPose::rest(skeleton).globals(skeleton, Mat4::IDENTITY);
+    if globals.len() != rest.len() {
+        return Vec::new();
+    }
+    let turned = |i: usize| rotation(&globals[i]) * rotation(&rest[i]).inverse();
+    let mut out = Vec::new();
+    for (i, node) in skeleton.nodes.iter().enumerate() {
+        let Some(part) = part_of(&node.name) else {
+            continue;
+        };
+        let mut above = node.parent;
+        while let Some(p) = above.filter(|&p| part_of(&skeleton.nodes[p].name).is_none()) {
+            above = skeleton.nodes[p].parent;
+        }
+        let side = position(&rest[i]).x.signum();
+        let (Some(p), Some(limits)) = (above, joint_limits(part, side)) else {
+            continue;
+        };
+        out.push(JointReading {
+            bone: node.name.clone(),
+            part,
+            angles: joint_angles(turned(p), turned(i)),
+            limits,
+        });
+    }
+    out
+}
+
+/// Bout d'un membre au repos (repère du modèle) : début, puis fin de l'axe mesuré par de Leva.
+pub(crate) fn segment_axis(
+    skeleton: &Skeleton,
+    rest: &[Mat4],
+    node: usize,
+    part: BodyPart,
+) -> [Vec3; 2] {
+    let at = position(&rest[node]);
+    let child = |wanted: BodyPart| {
+        skeleton
+            .nodes
+            .iter()
+            .enumerate()
+            .find(|(_, n)| n.parent == Some(node) && part_of(&n.name) == Some(wanted))
+            .map(|(i, _)| position(&rest[i]))
+    };
+    let or = |found: Option<Vec3>, offset: Vec3| found.unwrap_or(at + offset);
+    // Longueurs par défaut d'un homme de 1,80 m, pour les bouts sans os.
+    match part {
+        // De Leva compte le tronc du haut vers le bas.
+        BodyPart::Pelvis => [at + Vec3::Y * 0.10, at + Vec3::NEG_Y * 0.05],
+        BodyPart::Torso => [or(child(BodyPart::Head), Vec3::Y * 0.5), at],
+        BodyPart::Head => [at + Vec3::Y * 0.25, at],
+        BodyPart::UpperArm => [at, or(child(BodyPart::Forearm), Vec3::NEG_Y * 0.28)],
+        BodyPart::Forearm => [at, or(child(BodyPart::Hand), Vec3::NEG_Y * 0.27)],
+        BodyPart::Hand => [at, at + Vec3::NEG_Y * 0.10],
+        BodyPart::Thigh => [at, or(child(BodyPart::Shank), Vec3::NEG_Y * 0.42)],
+        BodyPart::Shank => [at, or(child(BodyPart::Foot), Vec3::NEG_Y * 0.43)],
+        // Du talon aux orteils, sous la cheville.
+        BodyPart::Foot => {
+            let sole = Vec3::new(at.x, at.y * 0.5, at.z);
+            [sole + Vec3::Z * 0.06, sole + Vec3::NEG_Z * 0.20]
+        }
+    }
+}
+
+/// Centre de masse d'une pose (matrices monde par nœud) ; `None` sans bassin.
+#[must_use]
+pub fn mass_center(skeleton: &Skeleton, globals: &[Mat4]) -> Option<Vec3> {
+    let rest = LocalPose::rest(skeleton).globals(skeleton, Mat4::IDENTITY);
+    let (mut sum, mut mass) = (Vec3::ZERO, 0.0);
+    for (i, node) in skeleton.nodes.iter().enumerate() {
+        let (Some(part), Some(now)) = (part_of(&node.name), globals.get(i)) else {
+            continue;
+        };
+        let segment = part.segment();
+        let [a, b] = segment_axis(skeleton, &rest, i, part);
+        let local = rest[i]
+            .inverse()
+            .transform_point3(a.lerp(b, segment.center));
+        sum += now.transform_point3(local) * segment.mass;
+        mass += segment.mass;
+    }
+    (mass > 0.0).then(|| sum / mass)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn limits_mirror_from_one_side_to_the_other() {
+        for part in BodyPart::ALL {
+            let (Some(r), Some(l)) = (joint_limits(part, 1.0), joint_limits(part, -1.0)) else {
+                assert_eq!(part, BodyPart::Pelvis);
+                continue;
+            };
+            assert_eq!(r[0], l[0], "{part:?}");
+            if part.is_paired() {
+                assert_eq!(r[2], [-l[2][1], -l[2][0]], "{part:?}");
+            }
+            for [low, high] in r {
+                assert!(low <= 0.0 && high >= 0.0, "{part:?} : debout hors limites");
+            }
+        }
+    }
+
+    #[test]
+    fn a_raised_thigh_reads_as_flexion() {
+        let up = Quat::from_rotation_x(60f32.to_radians());
+        // Cuisse vers l'avant (−Z).
+        assert!((up * Vec3::NEG_Y).z < 0.0);
+        let a = joint_angles(Quat::IDENTITY, up);
+        assert!((a.x - 60.0).abs() < 1e-3 && a.y.abs() < 1e-3, "{a}");
+    }
+}

@@ -12,9 +12,28 @@ pub const DEFAULT_HISTORY_LIMIT: usize = 1_000;
 
 #[derive(Debug, Clone)]
 struct Done {
+    /// Numéro unique, gardé quand la commande passe de l'annulation au rétablissement.
+    serial: u64,
     command: Command,
     inverse: Command,
     source: CommandSource,
+}
+
+/// Commande réellement appliquée, avec celle qui la défait ([`CommandHistory::take_applied`]).
+#[derive(Debug, Clone)]
+pub struct AppliedCommand {
+    /// Commande, IDs résolus.
+    pub command: Command,
+    /// Son inverse.
+    pub inverse: Command,
+}
+
+/// Piles d'annulation et de rétablissement à un instant donné ([`CommandHistory::stacks`]).
+#[derive(Debug, Clone)]
+pub struct HistoryStacks {
+    undo: VecDeque<Done>,
+    redo: Vec<Done>,
+    next_serial: u64,
 }
 
 /// Exécuteur de commandes : historique d'annulation, de rétablissement et journal.
@@ -28,12 +47,13 @@ pub struct CommandHistory {
     /// Phase 58 : garder les commandes réellement appliquées (IDs résolus), pour les
     /// diffuser aux autres éditeurs (édition à plusieurs).
     record_applied: bool,
-    applied: Vec<Command>,
+    applied: Vec<AppliedCommand>,
     /// Compteur de modifications du monde (exécution, annulation, rétablissement réussis,
     /// hors écriture de fichiers seule) :
     /// l'éditeur le compare à celui de la dernière sauvegarde pour savoir s'il reste des
     /// modifications non enregistrées.
     revision: u64,
+    next_serial: u64,
 }
 
 impl Default for CommandHistory {
@@ -54,6 +74,7 @@ impl CommandHistory {
             record_applied: false,
             applied: Vec::new(),
             revision: 0,
+            next_serial: 0,
         }
     }
 
@@ -76,7 +97,10 @@ impl CommandHistory {
         match command.clone().apply(world, registry) {
             Ok((output, inverse)) => {
                 if self.record_applied {
-                    self.applied.push(command.clone());
+                    self.applied.push(AppliedCommand {
+                        command: command.clone(),
+                        inverse: inverse.clone(),
+                    });
                 }
                 self.journal.push(
                     source.clone(),
@@ -87,7 +111,10 @@ impl CommandHistory {
                 if self.undo.len() == self.limit {
                     self.undo.pop_front();
                 }
+                let serial = self.next_serial;
+                self.next_serial += 1;
                 self.undo.push_back(Done {
+                    serial,
                     command,
                     inverse,
                     source,
@@ -122,7 +149,10 @@ impl CommandHistory {
         match done.inverse.clone().apply(world, registry) {
             Ok((output, inverse)) => {
                 if self.record_applied {
-                    self.applied.push(done.inverse.clone());
+                    self.applied.push(AppliedCommand {
+                        command: done.inverse.clone(),
+                        inverse: inverse.clone(),
+                    });
                 }
                 self.journal.push(
                     source,
@@ -164,7 +194,10 @@ impl CommandHistory {
         match done.inverse.clone().apply(world, registry) {
             Ok((output, inverse)) => {
                 if self.record_applied {
-                    self.applied.push(done.inverse.clone());
+                    self.applied.push(AppliedCommand {
+                        command: done.inverse.clone(),
+                        inverse: inverse.clone(),
+                    });
                 }
                 self.journal.push(
                     source,
@@ -188,6 +221,47 @@ impl CommandHistory {
         }
     }
 
+    /// Exécute `command` et la joint à la dernière commande : les deux s'annulent d'un coup.
+    /// Sert aux conséquences calculées d'une modification (route refaite quand un point de
+    /// circuit bouge). Sans commande à annuler, c'est une exécution ordinaire.
+    ///
+    /// # Errors
+    /// Voir [`Self::execute`].
+    pub fn extend_last(
+        &mut self,
+        world: &mut World,
+        registry: &ComponentRegistry,
+        source: CommandSource,
+        command: Command,
+    ) -> Result<CommandOutput, CommandError> {
+        let first = self.undo.pop_back();
+        let output = self.execute(world, registry, source, command);
+        let Some(first) = first else {
+            return output;
+        };
+        let added = output.is_ok().then(|| self.undo.pop_back()).flatten();
+        self.undo.push_back(match added {
+            None => first,
+            Some(added) => {
+                let label = match &first.command {
+                    Command::Batch { label, .. } => label.clone(),
+                    _ => "modification et ses conséquences".to_owned(),
+                };
+                let batch = |commands| Command::Batch {
+                    label: label.clone(),
+                    commands,
+                };
+                Done {
+                    serial: first.serial,
+                    command: batch(vec![first.command, added.command]),
+                    inverse: batch(vec![added.inverse, first.inverse]),
+                    source: first.source,
+                }
+            }
+        });
+        output
+    }
+
     /// Active (ou coupe) l'enregistrement des commandes appliquées ([`Self::take_applied`]).
     /// Les créations reçoivent alors leur ID avant exécution, pour être rejouables ailleurs.
     pub fn set_record_applied(&mut self, on: bool) {
@@ -199,7 +273,7 @@ impl CommandHistory {
 
     /// Commandes appliquées (exécutions, annulations, rétablissements) depuis le dernier
     /// appel, dans l'ordre, IDs compris. Vide si l'enregistrement est coupé.
-    pub fn take_applied(&mut self) -> Vec<Command> {
+    pub fn take_applied(&mut self) -> Vec<AppliedCommand> {
         std::mem::take(&mut self.applied)
     }
 
@@ -226,6 +300,52 @@ impl CommandHistory {
     #[must_use]
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Numéro de la prochaine commande à annuler, unique pour toute la vie de l'historique.
+    #[must_use]
+    pub fn last_serial(&self) -> Option<u64> {
+        self.undo.back().map(|d| d.serial)
+    }
+
+    /// `true` si la commande `serial` ([`Self::last_serial`]) est annulée et peut encore être
+    /// rétablie.
+    #[must_use]
+    pub fn is_undone(&self, serial: u64) -> bool {
+        self.redo.iter().any(|d| d.serial == serial)
+    }
+
+    /// Copie des piles, à rendre à [`Self::restore_stacks`] : l'éditeur la prend au lancement
+    /// de la simulation.
+    #[must_use]
+    pub fn stacks(&self) -> HistoryStacks {
+        HistoryStacks {
+            undo: self.undo.clone(),
+            redo: self.redo.clone(),
+            next_serial: self.next_serial,
+        }
+    }
+
+    /// Remet les piles copiées par [`Self::stacks`], quand le monde est revenu à l'état de
+    /// cet instant : les commandes passées depuis portaient sur un monde qui n'existe plus.
+    /// Les écritures de fichiers faites depuis restent annulables, elles n'ont pas été
+    /// défaites avec le monde.
+    pub fn restore_stacks(&mut self, stacks: HistoryStacks) {
+        let files: Vec<Done> = std::mem::take(&mut self.undo)
+            .into_iter()
+            .filter(|d| d.serial >= stacks.next_serial && !touches_world(&d.command))
+            .collect();
+        self.undo = stacks.undo;
+        self.redo = stacks.redo;
+        if !files.is_empty() {
+            self.redo.clear();
+        }
+        for done in files {
+            if self.undo.len() == self.limit {
+                self.undo.pop_front();
+            }
+            self.undo.push_back(done);
+        }
     }
 
     /// Oublie l'historique (ex. après un chargement de scène). Le journal est gardé.

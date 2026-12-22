@@ -10,10 +10,13 @@
 //! - Les outils qui modifient le monde passent par `se_command` (annulables, journalisés
 //!   avec la source `Mcp { client, tool }`). Chaque appel est aussi noté dans [`McpLog`].
 
+mod action;
 mod anim;
 mod asset_links;
 mod assetpipe;
 mod audio;
+mod body;
+mod bounds;
 mod brain;
 mod brain_live;
 mod brain_train;
@@ -34,18 +37,21 @@ mod dispatch;
 mod editing;
 mod environment;
 mod figure;
+mod fire;
 mod flow_tools;
 mod game_data;
 mod gamegen;
 mod gameplay;
 mod generation;
 mod inputs;
+mod joints;
 mod journal;
 mod lights;
 mod liquid;
 mod locale;
 mod materials;
 mod matter;
+mod mechanisms;
 mod mirror;
 mod mixer;
 mod mod_tools;
@@ -61,6 +67,7 @@ mod play;
 mod populate;
 mod proc;
 mod quality;
+mod race;
 mod reliability;
 mod render;
 mod replaced;
@@ -78,6 +85,7 @@ mod vehicle;
 mod world;
 
 pub use asset_links::plan_command;
+pub use bounds::check_bounds;
 pub use bridge::{McpRequest, ToolContent, ToolReply};
 pub use build::{
     BuildJobs, BuiltGame, build_running, last_build, last_build_output, start_build,

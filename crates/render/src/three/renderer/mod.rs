@@ -15,7 +15,9 @@ mod rays;
 mod reference_pass;
 mod setup;
 mod streaming;
+mod velocity;
 mod views;
+mod volumes;
 
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
@@ -27,7 +29,10 @@ use wgpu::util::DeviceExt;
 use crate::three::budget::{BudgetController, apply_level, far_update_period};
 use crate::three::crowd_gpu::CrowdRenderer;
 use crate::three::cull::{CullGrid, Frustum, SizeTest, Sphere, ViewCounts};
-use crate::three::effects::{DecalInstance, EffectsRenderer, ParticleSystem, StyleSettings};
+use crate::three::effects::{
+    DecalInstance, EffectsInput, EffectsRenderer, GroundPatch, Obstacle, ParticleSystem,
+    StyleSettings,
+};
 use crate::three::hlod::{self, HlodCache, HlodSource, PendingGrid};
 use crate::three::lighting::{
     self, CascadeAnchors, MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS,
@@ -46,6 +51,7 @@ use crate::three::material::{
 };
 use crate::three::myriade::{self, ClusterLight, MyriadeGpu, MyriadeParams, MyriadeStats};
 use crate::three::simplify::{LodBuild, build_lods};
+use crate::three::volume::VolumeSystem;
 
 use crate::error::format_ids;
 use crate::three::maille::{MailleModelId, MailleRenderer, MailleView};
@@ -96,6 +102,9 @@ use parallel::*;
 use passes::*;
 use rays::*;
 pub(crate) use reference_pass::reference_batch;
+pub use velocity::Mover;
+use velocity::VelocityPass;
+pub(crate) use velocity::{MotionHistory, VELOCITY_FORMAT};
 use views::*;
 
 /// Format du tampon de profondeur (caméra et carte d'ombre).
@@ -144,6 +153,10 @@ pub struct Renderer3d {
     pbr_glass_layout: wgpu::PipelineLayout,
     /// Phase 75 : transparence sans tri.
     vitrail: crate::three::vitrail::Vitrail,
+    /// Phase 123 : fumée et feu volumétriques.
+    volumes: crate::three::volume::VolumeRenderer,
+    /// Lumières des flammes de l'image.
+    volume_lights: Vec<PointLight>,
     morph_layout: wgpu::BindGroupLayout,
     morph_weights: wgpu::Buffer,
     morph_weight_capacity: usize,
@@ -277,6 +290,8 @@ pub struct Renderer3d {
     split: (usize, usize),
     /// Phase 131 : historique des vues qui ne sont pas en cours (vide sans écran partagé).
     view_histories: Vec<ViewHistory>,
+    /// Phase 124 : passe de vitesse des objets.
+    velocity: Option<VelocityPass>,
 }
 
 impl Renderer3d {
@@ -352,6 +367,12 @@ impl Renderer3d {
     #[must_use]
     pub fn last_post_settings(&self) -> &PostSettings {
         &self.post.last_settings
+    }
+
+    /// Phase 124 : marge des hautes lumières sur un écran HDR, en multiples du blanc de
+    /// l'interface. Sans effet si le moteur n'a pas été créé pour une cible `Rgba16Float`.
+    pub fn set_hdr_headroom(&mut self, headroom: f32) {
+        self.post.set_headroom(headroom);
     }
 
     /// Chemin de la LUT d'étalonnage chargée.

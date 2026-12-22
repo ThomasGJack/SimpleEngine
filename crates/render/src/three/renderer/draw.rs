@@ -3,13 +3,8 @@
 use super::*;
 
 impl Renderer3d {
-    /// Enregistre dans `encoder` le dessin de `frame` vers `final_target` (taille
-    /// `target_size`) : ombre, scène HDR, puis toute la chaîne de post-traitement de
-    /// `frame.post`, et enfin le style de l'image (phase 23) s'il est actif.
-    ///
-    /// # Errors
-    /// [`RenderError::UnknownModel`] si une instance référence un modèle non chargé.
-    pub fn draw(
+    /// Dessine `frame`, volumes de fumée déjà simulés (voir [`Self::draw`]).
+    pub(super) fn draw_frame(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
@@ -112,6 +107,7 @@ impl Renderer3d {
                 msaa,
                 bloom_levels: settings.bloom.levels,
                 half_res: settings.half_res_effects,
+                motion: settings.anti_aliasing == AntiAliasing::Taa || settings.motion_blur.enabled,
             },
         );
         // Tout ce qui précède est du chargement ; la suite ne doit plus rien compiler.
@@ -376,12 +372,10 @@ impl Renderer3d {
                     ),
                     |s| s.diffuse_light() / 0.883,
                 ),
-                points: frame
-                    .point_lights
-                    .iter()
-                    .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
+                points: important_lights(frame.point_lights, frame.shared_camera().position)
+                    .into_iter()
                     .take(MAX_POINT_LIGHTS)
-                    .map(|p| (p.position, p.range, p.color * p.intensity))
+                    .map(|(_, p)| (p.position, p.range, p.color * p.intensity))
                     .collect(),
             };
             let tlas = if lueur_hw && tlas_built {
@@ -543,6 +537,10 @@ impl Renderer3d {
         self.timer.mark(encoder, "sondes GI");
         self.env_passes(gpu, encoder, frame, &culled, &plan);
         self.timer.mark(encoder, "sonde de reflets");
+        if self.volumes.count() > 0 {
+            self.light_volumes(gpu, encoder);
+            self.timer.mark(encoder, "lumière dans la fumée");
+        }
         cpu.mark("ombres et sondes (enregistrement)");
 
         let rt_group = if rt_shadows && tlas_built {
@@ -583,10 +581,17 @@ impl Renderer3d {
         self.effects.prepare(
             gpu,
             encoder,
-            (&frame.camera, aspect, size),
-            frame.time,
-            frame.particles,
-            frame.decals,
+            &EffectsInput {
+                camera: &frame.camera,
+                view_proj: main_view_proj,
+                size,
+                time: frame.time,
+                continuous: frame.continuous,
+                particles: frame.particles,
+                decals: frame.decals,
+                obstacles: frame.obstacles,
+                grounds: frame.grounds,
+            },
         );
 
         if fsr {
@@ -600,7 +605,14 @@ impl Renderer3d {
             self.record_occlusion(gpu, encoder, &culled, main_view_proj, (size, msaa));
             self.timer.mark(encoder, "pré-passe et occlusion (Hi-Z)");
         }
-        let late = self.effects.has_late_work() || has_glass;
+        let volumes = self.volumes.count();
+        let late = self.effects.has_late_work() || has_glass || volumes > 0;
+        // Phase 123 : dès que deux sortes de transparents se mélangent (verre, fumée,
+        // particules), tout passe par Vitrail : l'ordre est juste au pixel près.
+        let ordered = has_glass
+            || volumes > 1
+            || (volumes > 0 && self.effects.has_particles())
+            || self.effects.interleaved();
         self.draw_scene(
             encoder,
             frame,
@@ -614,7 +626,8 @@ impl Renderer3d {
             if has_glass {
                 self.vitrail.ensure_samples(&gpu.device, 1);
                 self.post.copy_depth(&gpu.device, encoder);
-                self.accumulate_glass(gpu, encoder, &settings, &culled, (size, msaa), &rt_group);
+                let view = (size, msaa, false);
+                self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
             }
             self.draw_liquids(gpu, encoder, frame, msaa, (late, has_glass));
             self.timer.mark(encoder, "liquides");
@@ -627,16 +640,38 @@ impl Renderer3d {
         }
         // Phase 75 : le verre passe par Vitrail (transparence sans tri) entre les décals et
         // les particules.
+        if self.effects.has_particles() {
+            self.bind_particles(gpu);
+        }
+        if volumes > 0
+            && let Some(depth) = self.post.scene_views().map(|(d, _)| d)
+        {
+            let sun = &plan.uniform;
+            self.volumes.prepare_draw(
+                gpu,
+                main_view_proj,
+                frame.camera.position,
+                (
+                    Vec3::from_slice(&sun.sun_dir[..3]),
+                    Vec3::from_slice(&sun.sun_color[..3]),
+                ),
+                size,
+                settings.quality,
+                depth,
+                self.post.frame_index(),
+            );
+        }
         if late {
-            if has_glass {
+            if ordered {
                 self.draw_late(gpu, encoder, LatePart::Decals, msaa);
-                self.accumulate_glass(gpu, encoder, &settings, &culled, (size, msaa), &rt_group);
+                let view = (size, msaa, true);
+                self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
                 self.draw_late(gpu, encoder, LatePart::Rest, msaa);
             } else {
                 self.draw_late(gpu, encoder, LatePart::All, msaa);
             }
             self.timer
-                .mark(encoder, "passe tardive (verre, décals, particules)");
+                .mark(encoder, "passe tardive (verre, décals, fumée, particules)");
         }
         if has_liquid {
             // La surface est dans la profondeur : ce qui est vu à travers ne doit pas être
@@ -728,6 +763,22 @@ impl Renderer3d {
             // Fond transparent (`clear_color` d'alpha < 1, sans ciel) : l'alpha est gardé.
             keep_alpha: frame.clear_color[3] < 1.0 && frame.sky.is_none(),
         };
+        // Phase 124 : vitesse des objets, pour la TAA et le flou de mouvement.
+        self.velocity_pass(
+            gpu,
+            encoder,
+            frame,
+            (view, proj, jitter_ndc),
+            (
+                LodMetric::Perspective {
+                    eye: frame.camera.position,
+                    focal,
+                    tolerance: settings.culling.lod_error_px,
+                },
+                frame.continuous && (taa || settings.motion_blur.enabled),
+            ),
+        );
+        self.timer.mark(encoder, "vitesse des objets");
         // Sortie du style (image finale avant style) ; avec FSR 1, le post-traitement
         // s'arrête à la taille de rendu et l'agrandissement écrit vers cette sortie.
         let styled_out = match (&self.style_target, styled) {

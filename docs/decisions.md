@@ -717,6 +717,8 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Publication | Téléchargement sur se.simplegames.fr et serveur public, sans Steam (choix du mainteneur) | Une démo du moteur n'a pas besoin d'une page de boutique |
 | Décor | Les réglages `LivingCity` voyagent (message `extension` du serveur, `PROTOCOL_VERSION` 16), le client régénère bâtiments, forêt et avions | Des dizaines de milliers de pièces statiques sans un octet de réplication |
 | Murs | Une fonction pure partagée (`WalkRule`, `Ground::push_out`) rejouée par la prédiction, au lieu de corps `rapier3d` par bâtiment | Pas de correction le long des murs, coût constant grâce à une grille |
+| Traversées | Les piétons passent au rouge des voitures, sur les passages seulement ; une voiture reste à la ligne si la sortie du carrefour est pleine | Sans règle de priorité, piétons et voitures finissaient par s'attendre tous (test `traffic_and_walkers_never_jam`) |
+| Rayons | Deux TLAS (décor, objets mobiles), interrogées par chaque rayon ; un modèle est mobile dès que ses instances changent à nombre égal, puis redevient décor après 600 images sans mouvement | Refaire la TLAS de 34 000 instances coûtait 10 ms par image sur le PC fixe ; image identique, testée au bit près |
 | Instantané `--restore` | Les entités de la ville sont recréées à chaque démarrage, seul le composant `LivingCity` compte | Une ville corrigée ou agrandie s'applique au redémarrage |
 | Refus de version | « Installe la dernière version. » au lieu de « Mets à jour via Steam. » | Les jeux du moteur ne sont pas tous sur Steam |
 
@@ -802,6 +804,27 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Pendant la coupure | Le mixage continue en silence | La musique et les sons reprennent là où ils en seraient, sans rien relancer |
 | Carte figée | Sans appel de la carte pendant 2 s, elle est rouverte | Certains pilotes s'arrêtent sans signaler d'erreur (vu avec un serveur de son arrêté) |
 | Client multijoueur | La voix des joueurs passe sur le bus `voice` ; ce mode a son propre moteur audio, sans musique pour l'instant | La baisse de la musique y servira quand il jouera les sons de la scène |
+
+## Fin de l'audit de fiabilité (phase 107)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Plafond d'argent | `MAX_COINS` = 2^53 − 1 par porte-monnaie ; un gain qui le dépasse est refusé, jamais tronqué | Au-delà, Luau et JSON (nombres `f64`) perdent des pièces à l'unité ; un refus se voit, une perte non |
+| Débordements en version distribuée | `overflow-checks` pour `se_gameplay`, `se_store`, `se_persist` et `server` seulement | Le rendu et la physique n'en paient pas le coût |
+| Récompense qui ne passe pas | La quête ou le combat se termine, la récompense refusée est signalée par un évènement | Un inventaire plein ne doit pas bloquer une partie |
+| Nombres impossibles dans une scène | `NaN` et infini enregistrés à 0 | Une scène qui se rouvre vaut mieux qu'une valeur déjà perdue |
+| Scène sans titre | Premier nom libre (`sans_titre_2.sescene`…), sans fenêtre de choix | Aucune question à un débutant, aucune perte |
+| `empty.sescene` | Modèle copié dans une scène sans fichier, jamais ouvert | Sinon le travail s'enregistre dans le modèle |
+| Scène changée par MCP | Reste annulable ; le fichier ouvert suit la scène, à l'annulation aussi | Ctrl+S écrit toujours dans le fichier de ce qui est affiché |
+| `save_scene` pendant une partie | Refusé dans l'éditeur, autorisé ailleurs (serveur, client) | Même règle que Ctrl+S |
+| Symboles de debug | Numéros de ligne pour nos crates, rien pour les dépendances | Les traces d'erreur restent lisibles ; le dossier de build ne remplit plus le disque |
+| Fuzzing | `cargo-fuzz` (libFuzzer, nightly) dans `fuzz/`, hors workspace | Outil de test seulement ; aucun équivalent en pur Rust aussi efficace |
+| Alertes `cargo audit` | Quatre crates non maintenus ou sans effet pour nous, acceptés un par un dans `.cargo/audit.toml` | Tirés par `rapier`, `egui_dock`, `renet2` et `ab_glyph`, sans version corrigée |
+| Dépendance ajoutée hors liste | `subtle` 2.6 (comparaison à temps constant) | Pur Rust, déjà présent par `ed25519-dalek` |
+| Fichiers `.glb` | Contrôlés par `se_anim::glb::open_glb` avant le crate `gltf`, qui panique sur un fichier abîmé | Un modèle téléchargé ou mal exporté ne doit pas fermer l'éditeur ; garder le crate évite de réécrire un lecteur |
+| Édition à plusieurs | Aucune commande de fichier n'est acceptée du réseau, 32 connexions au plus, 5 s pour se présenter ou lire | Rejoindre une session ne donne pas accès au disque des autres |
+| Sessions des joueurs partis | 50 000 en mémoire, les plus anciennes oubliées d'abord | La base de données garde le reste ; sans elle, la mémoire reste bornée |
+| Tests d'entrées absurdes | Version courte dans la suite, version longue par variable d'environnement | La suite reste rapide, la chasse longue se lance à la main |
 
 ## Nouveau projet et modèles de jeu (phase 108)
 
@@ -955,6 +978,47 @@ donne les mêmes fichiers.
 | Obstacles | Rayons à deux hauteurs et glissement le long du mur (`stop_at_walls`) | Suffisant pour un pas ; le personnage solide de la phase 115 pourra remplacer cette règle, branchée par `RootMotionRule` |
 | Pieds du geste « coup d'épée » | Cibles IK calculées à partir de l'avancée du corps | Un pied posé ne glisse pas pendant que le personnage avance |
 
+## Corps crédible (phase 127) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Objet tenu | `Parent` (phase 110) et `BoneSocket` : l'objet reste une entité du monde, placée après l'animation de chaque tick, et à l'affichage d'après la pose de l'image | Un seul système d'attache, et une épée collée à la main à toute cadence |
+| « main_droite » | Le côté +X du personnage, qui regarde −Z, quel que soit le nom de l'os | Les modèles du moteur nomment « .D » leur côté gauche ; les renommer casserait les clips existants |
+| Épée par défaut | Modèle embarqué dans `se_mcp`, copié dans le projet à la première demande, tenue lame basse | « Donne-lui une épée » marche dans un projet vide |
+| Gestes | Ressorts critiques en forme exacte, pas d'intégration par pas | Même geste à 20, 60 ou 144 Hz, sans vibration |
+| Poignée | La main libre ouvre ; opposée à la poignée, elle pousse le battant plus près du corps. La main qui tient un objet s'écarte le long du corps. La porte part 0,2 s après le contact | Rien ne traverse la porte |
+| Sens des portes battantes | Elles s'éloignent de celui qui ouvre | Il n'a pas à reculer |
+| Masses des membres | De Leva 1996 (masse, centre, rayon de giration), corps de 75 kg | Table publiée la plus citée |
+| Amplitude des articulations | CDC, complétée par le ministère australien des anciens combattants | Mesures publiques |
+| Force des muscles | Harbo 2012 pour l'épaule, le coude, le poignet, la hanche, le genou et la cheville ; tronc, cou, flexion du genou et flexion plantaire **estimés**, signalés dans le code | Pas de mesure libre trouvée pour ces quatre valeurs |
+| Relevé | Poses clés en part de la hauteur du bassin, appuis par IK sur le sol réel ; la cheville est bornée et le talon se lève | Vaut pour toutes les tailles et sur des marches |
+| Objets attachés en ligne | Ce qui est attaché à une entité répliquée l'est aussi | Un objet donné en cours de partie doit se voir |
+| Butées des articulations | Limites du solveur, puis correction exacte à chaque sous-pas (tolérance 0,5°), sans déplacer le centre de masse | Le solveur seul laissait passer jusqu'à 28° au moment d'un choc |
+| Membre coincé sous le corps | Quand l'axe d'un membre franchit une surface, il ressort par où il est entré : l'articulation plie d'abord, puis le corps recule | Le solveur partage mal un choc entre une main de 0,5 kg et un corps de 75 kg ; doubler la cadence n'y changeait rien |
+| Amortissement de l'air | Aucun | La chute doit suivre la gravité ; le calme vient des muscles et des contacts |
+| Au sol | Les muscles se relâchent dès que le corps se calme ; il compte comme immobile après 0,4 s sous 0,08 m/s, 8 s au plus | Pas de bras qui retombe une fois « au sol » |
+| Relevé après une chute | Le geste est suivi par le corps physique à vitesse limitée ; l'animation ne reprend que sur les derniers 14 % ; place choisie parmi 50 (10 directions, 5 décalages) ; bloqué, il retombe et essaie ailleurs | Les membres butent sur les marches au lieu de les traverser |
+| Bras guidé (main posée) | Le coude tourne autour de l'axe épaule-poignet jusqu'à ce que l'épaule soit dans ses limites, puis le poignet est borné | Même règle anatomique que la chute |
+| Clips d'animation | Affichés tels quels, sans correction ; `body_state` signale ce qui dépasse | Un clip appartient à son auteur. La marche du moteur plie la cheville jusqu'à 38° (limite 20°) et le coude dévie de 7° |
+
+## Jeu de voiture en quelques phrases (phase 171)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Compréhension de la phrase | Mots-clés français dans le moteur (`Brief::from_text`) ; l'IA précise le reste avec les arguments des outils | Même résultat à chaque fois, sans modèle de langage dans le moteur |
+| Modèles, relief et sons | Calculés par `se_race` et écrits en `.glb` et `.wav` ; le nom suit le contenu | Aucun fichier à fournir, aucun droit d'auteur, rien à recharger à la main |
+| Circuit livré | Toujours essayé par l'IA avant d'être rendu ; un tracé qu'elle ne termine pas est refusé avec l'endroit du blocage | Un débutant ne reçoit jamais un circuit impossible |
+| Difficulté | Adversaires réglés pour finir 15, 8 ou 2 % plus lentement que l'IA d'essai, sur ce circuit et avec cette voiture | « Facile » veut dire la même chose partout |
+| Pilotes | Mêmes entrées qu'un clavier, même physique que le joueur | Aucune triche, et l'IA prouve que le jeu est jouable |
+| Conduite | Véhicules « arcade » actuels | Les phases 118 et 166 remplaceront la physique sans changer les outils |
+| En ligne | Le serveur envoie les réglages et les points ; chaque joueur calcule la route et le décor. Seules les voitures passent par le réseau | Moins de 5 Ko/s par joueur à 8 voitures |
+| Places libres | Tenues par l'IA, qui rend le volant à l'arrivée d'un joueur et le reprend à son départ | On joue tout de suite, seul ou à plusieurs |
+| Point déplacé dans l'éditeur | Route refaite après 0,35 s sans mouvement, jointe à la modification : une seule annulation | Aucun bouton à connaître |
+| Modèle « Jeu de voiture » | Calculé à la création, dans l'éditeur seulement ; l'installeur propose les trois modèles embarqués | Les fichiers font 12 Mo, et l'installeur devrait embarquer une bonne partie du moteur |
+| Nuit | La route s'éclaire toute seule (`RaceGame.lit`) : lampadaires avec une vraie lumière, fenêtres allumées. Pas de phares qui éclairent : le moteur n'a pas encore de projecteur | On voit la route sans rien régler |
+| Plus de 16 lumières sans Myriade | Les plus importantes vues de la caméra, au lieu des premières de la scène | Une longue rue garde ses lampadaires proches |
+| Moto, bateau, avion | Pas encore : les outils s'étendront avec les phases 167 à 169 | Prévu par la roadmap |
+
 ## Rendu solide (phase 120) — 2026-12-22
 
 | Sujet | Décision | Raison |
@@ -988,6 +1052,25 @@ donne les mêmes fichiers.
 | Obstacle au repos | Sa pose exacte est envoyée une fois, en plus des instantanés arrondis à 8 mm | Un mur décalé de 8 mm suffit à créer une correction |
 | Protocole | `PROTOCOL_VERSION` 18 | État de marche dans l'instantané, réglages du personnage dans `welcome` |
 | Terrain dans le navigateur | Les fichiers de terrain n'y sont pas chargés : la hauteur du serveur sert de sol | À lever quand Toile saura charger les terrains |
+
+## Articulations, formes et contacts (phase 116) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Articulations | Une liste dans un composant (`Joints3d`, `Joints2d`) de l'un des deux objets ; `to` absent = le monde | État dans l'ECS, lisible en JSON, sauvé et répliqué comme le reste |
+| Valeurs par défaut | Ce qui n'est pas donné (second point, longueur, raideur) est rempli au premier tick d'après la position des objets | Un débutant relie deux objets là où il les a posés |
+| Unités | Degrés, mètres, newtons, newtons-mètres | Celles du reste des fichiers |
+| Points et axes des outils | Donnés dans le monde (`at`, `to_at`, `axis`), convertis dans le repère de l'objet | Personne ne calcule un point local de tête |
+| Précision | Corps articulés seulement : 12 pas internes et 7 passages de solveur en plus | Un pont de 39 planches s'étirait de 7 mm par corde et rebondissait sans fin ; 0,3 mm maintenant |
+| Treuil | Câble enroulé à chaque sous-pas, avec une fermeté de 30 Hz | Tout à fait raide, il lançait la charge en l'air. Il cède de 5 mm sous 400 kg |
+| Sommeil | Un corps articulé ne s'endort que presque immobile (0,01) | Un pendule ou un ressort restait figé à un bout de sa course |
+| Objets reliés | Ils se cognent s'ils sont liés par une corde ou un ressort, pas s'ils partagent un gond | Une porte ne doit pas buter sur son propre cadre ; une charge doit heurter son crochet |
+| Matières | Avec `RealMaterial` des deux côtés, frottement et rebond du couple ; un réglage fait à la main sur le collider l'emporte | Juste par défaut, libre pour le jeu |
+| Frottement | Passage progressif du frottement statique au frottement dynamique (courbe de Stribeck, 0,02 m/s) | Un seuil net faisait glisser le caoutchouc ou coller la glace |
+| Triangles | Forme `mesh` réservée au décor, arrêtée des deux côtés ; un objet creux qui tombe est découpé en morceaux convexes | Une surface n'a ni masse ni intérieur |
+| Détection continue | Tous les corps contre le décor ; contre les objets mobiles, seulement ceux qui traversent leur propre épaisseur en un sous-pas | `rapier` ignore les chocs entre deux corps ainsi surveillés : les surveiller tous laissait passer les balles à travers un mur mobile |
+
+Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant qu'un treuil tourne, la force lue est plus faible que la vraie (elle est exacte à l'arrêt) ; un capteur et une `Zone` sur la même entité enverraient `on_enter` deux fois, il faut choisir l'un des deux ; dans une forme composée, une échelle différente selon les axes n'est exacte que pour les morceaux alignés sur ces axes.
 
 ## Sens des PNJ (phase 138)
 
@@ -1044,3 +1127,54 @@ donne les mêmes fichiers.
 | Groupes | Le chef a un vrai chemin, les autres visent une place autour de lui sans calcul de chemin tant qu'ils la voient ; la place revient au plus proche | Peu coûteux, et personne ne se croise pour changer de côté |
 | Abris | Cherchés par rayons dans le monde physique, quatre recherches par tick au plus, revérifiés deux fois par seconde | Un abri arrête vraiment les tirs, quel que soit le décor ; un obstacle sans collider n'en est pas un |
 | Limites connues | L'état « caché » est dans `NavCover`, mais aucune posture accroupie n'est jouée d'office | À relier avec les personnages (phase 127) |
+
+## Image finale (phase 124) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Vitesse des objets | Texture à part (`Rg16Float`) qui ne contient que le déplacement propre de l'objet ; 0 = décor | Le décor garde la reprojection par la profondeur, exacte et gratuite ; seuls les objets qui bougent sont redessinés |
+| Foule et personnages à plus de 40 m | Vitesse prise sur une boîte englobante | Quelques pixels à l'écran : redessiner le maillage coûterait plus que le défaut évité |
+| Zone découverte par un objet | L'historique est refusé si, à l'image d'avant, un objet en mouvement occupait ce pixel | C'est là que se formait la traînée |
+| Flou de mouvement | Reconstruction par tuiles d'après McGuire et coll., 2012 | Le flou déborde du contour de l'objet, le fond reste net |
+| Sortie HDR | scRGB (16 bits flottants, linéaire), géré par wgpu | Même calcul que l'image ordinaire, sans courbe à encoder ; accepté par Windows et macOS |
+| Rendu des hautes lumières | Tons sombres et moyens identiques à l'image ordinaire ; la courbe s'étire au-dessus | Une scène réglée sur un écran ordinaire garde son aspect |
+| Interface en HDR | Reste au blanc du système (réglable) | Un menu à 1000 cd/m² éblouit |
+| Réglage par défaut | HDR **coupé** ; `auto` suit l'écran | Pas encore vérifié sur un vrai écran HDR ; à passer en `auto` après cette vérification |
+| Captures | Toujours en sRGB | Un PNG ordinaire ne sait pas porter le HDR |
+| Couleurs | Ombres, tons moyens, hautes lumières ajoutés après le tone mapping, avec des poids qui font toujours 1 | Résultat prévisible, sans effet croisé entre zones |
+
+## Actions instantanées (phase 141)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Latence du critère | 150 ms aller-retour, soit 75 ms dans chaque sens | C'est ce que mesure un joueur (« ping ») |
+| Qui décide | Le client affiche le résultat attendu, le serveur vérifie avec ses propres positions ; un refus se défait en douceur, avec sa raison | Réactif sans rien céder à un tricheur |
+| Messages | Extension du canal fiable existant (`action`, `action_result`, `inventory`) ; l'inventaire n'est envoyé qu'à son propriétaire | Pas de nouveau canal ; personne ne voit le sac des autres |
+| Portes | Ce sont celles de la navigation (`NavDoor`). Ouverte par un joueur, une porte reste ouverte jusqu'à ce qu'un joueur la ferme ; les PNJ gardent leur minuterie | Une seule sorte de porte pour les PNJ et les joueurs |
+| Corps touchable | Capsules calculées depuis les os du personnage ; `HitBody` pour un corps sur mesure ; corps debout si le modèle est illisible (le serveur prévient au démarrage) | Rien à régler pour un débutant |
+| Pose jugée | Temps des animations en boucle déduit du tick et de l'entité, position et cap arrondis comme dans les instantanés | Le serveur et le tireur calculent le même corps, au millimètre |
+| Animations calculées par le serveur | Graphes et émotes sont évalués en reculant leur horloge, sans garder chaque pose en mémoire ; un changement d'état pendant les 300 ms de rembobinage peut décaler un membre | Mémoire constante quel que soit le nombre de joueurs |
+| Dégâts par partie | Tête × 2, torse × 1, bras et jambes × 0,75, réglables par arme | Valeurs courantes des jeux de tir |
+| Cadence d'un tir | Deux ticks de tolérance en avance, repris sur le tir suivant : la cadence moyenne reste celle de l'arme | La gigue du réseau ne doit pas annuler le tir d'un joueur honnête |
+| Triche | Seuls les gestes qu'un client honnête ne peut pas envoyer sont signalés (très loin de l'objet, tir dans le futur ou hors de portée) ; alerte au-delà de 5 par minute | Un refus ordinaire (porte verrouillée, objet déjà pris) n'est pas une triche |
+| Essai par l'IA | `action_probe` connecte un vrai client sur un fil à part, avec une porte et une cible temporaires | Le chiffre vient du même code que celui des joueurs |
+| Hors de cette phase | Portes de `se_building` (aucune action réseau du joueur aujourd'hui) et fonctions Luau pour déclencher un geste | À reprendre quand ces systèmes seront ouverts aux joueurs |
+
+## Fumée, feu et particules (phase 123) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Fumée et feu | Gaz simulé sur une grille par effet (écoulement à faible Mach), pas des images animées | Une explosion, une torche ou un incendie sortent du même calcul, et le vent, les murs et la lumière agissent sans réglage |
+| Combustion | Limitée par l'oxygène présent, mélange au rythme de la poussée d'Archimède (modèle de FDS) | Un grand feu manque d'air et fume, comme en vrai |
+| Rayonnement | 30 % de la chaleur imposés dans les flammes, plus les pertes du gaz et de la suie | Une cellule de 10 cm ne voit pas les filaments de flamme : sa température moyenne rayonnerait trop peu (même choix que FDS) |
+| Couleur des flammes | Corps noir à la température réelle de la suie, 1800 K (propre) à 1400 K (chargée), 1900 K dans une explosion | La température moyenne d'une cellule donnerait un feu rouge sombre |
+| Bilan de masse | Interpolation pondérée par la masse, puis correction globale à chaque pas | Sans elle, la chaleur dégagée dérivait de 1,4 à 2,8 fois |
+| Mélange fin | Diffusion par les tourbillons plus petits qu'une cellule, tirée de l'écart de vitesse entre voisines (fonction de structure, Métais et Lesieur) | Sans elle, une part du combustible brûlait trop haut : flammes deux fois trop longues |
+| Écarts mesurés, feu de 300 kW | Chaleur 304 kW ; rayonnement 34 % ; flammes 1,55 m contre 1,48 m (Heskestad) ; vitesse sur l'axe à 19 % près de McCaffrey ; température juste jusqu'à 1 m, puis 15 à 45 % trop haute | Grille de 10 cm en qualité basse ; suivis par `crates/render/tests/fumee.rs` |
+| Éclat | Automatique : physique en plein jour, jusqu'à 40 fois la nuit (l'œil s'habitue au noir), 12 fois pour une explosion, qui éblouit ; `brightness` 1 force la valeur physique | Les lampes du moteur sont réglées pour un œil habitué au noir ; à l'échelle du soleil, un feu y serait invisible |
+| Ordre d'affichage | Volumes, vitres et particules transparentes passent par Vitrail dès qu'ils peuvent se croiser ; sinon dessin direct | Tri juste par pixel, sans payer Vitrail pour un feu seul |
+| Pas de temps | 1/30 s, 6 pas au plus par image ; une capture isolée repart du même instant | Coût borné, et la même image à chaque capture |
+| Départ d'un effet | Noté par le moteur quand le composant apparaît (`EffectStart`), hors des scènes | Une explosion créée en jeu commence maintenant, sans que le script compte le temps |
+| Fumée côté serveur | Calculée par le client seul, jamais utilisée pour décider d'un résultat | Elle est décorative ; les dégâts du feu viennent de la phase 154 |
+| Décor | `Collider3d`, terrain, et à défaut les modèles qui remplissent 60 % de leur boîte | Une scène sans collision réglée marche, et un arbre n'arrête pas la fumée comme un mur |
+| Nombre d'effets | 8 simulés au plus, les plus proches de la caméra | Mémoire et temps bornés ; les petits effets nombreux restent des particules |

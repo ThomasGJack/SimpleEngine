@@ -39,6 +39,12 @@ pub const LOCAL_FIELDS: &[(&str, &str)] = &[
     ("Allure", "predicted"),
     ("Allure", "predicted_tick"),
     ("Allure", "predicted_from"),
+    // Phase 141 : le battant voyage dans les instantanés, son avancement ne sert qu'au serveur.
+    ("NavDoor", "request"),
+    ("NavDoor", "open"),
+    ("NavDoor", "hold"),
+    ("NavDoor", "grip"),
+    ("Weapon", "last_fire_tick"),
 ];
 
 /// `true` si `name` voyage dans les instantanés binaires plutôt qu'en JSON.
@@ -55,18 +61,21 @@ pub struct ReplicationRegistry {
 
 impl ReplicationRegistry {
     /// Composants de base : `Name`, `Sprite`, `Transform` et, en 3D, `Transform3d`,
-    /// `Model3d`, `Animator`, `Parent`, `DirectionalLight` (le soleil de la carte), et `UiLabel`
+    /// `Model3d`, `Animator`, `Parent`, `BoneSocket`, `Reach`, `LookAt`, `DirectionalLight` (le soleil de la carte), et `UiLabel`
     /// (scores, consignes ; phase 108). La caméra 3D reste
     /// locale : chaque client suit son joueur.
     #[must_use]
     pub fn base() -> Self {
         let mut names: Vec<String> = [
             "Animator",
+            "BoneSocket",
             "DirectionalLight",
+            se_ecs::LOOK_AT,
             "Model3d",
             MOVE_LOCK,
             "Name",
             PARENT,
+            se_ecs::REACH,
             "Sprite",
             TRANSFORM,
             TRANSFORM3D,
@@ -143,6 +152,13 @@ impl ReplicationRegistry {
             }
             if let Ok(Some(mut value)) = registry.get(world, entity, name) {
                 Self::strip_local(name, &mut value);
+                // Phase 127 : entité touchée ou regardée, citée par son identifiant réseau.
+                if name == se_ecs::REACH || name == se_ecs::LOOK_AT {
+                    se_ecs::map_body_targets(name, &mut value, |id| {
+                        let target = se_ecs::peek_entity(world, se_ecs::EntityId(id))?;
+                        world.get::<NetId>(target).map(|id| u64::from(id.0))
+                    });
+                }
                 out.insert(name.clone(), value);
             }
         }

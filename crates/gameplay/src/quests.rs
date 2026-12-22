@@ -11,13 +11,13 @@ use se_command::EntityId;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::economy::{add_coins, note_created, note_destroyed};
+use crate::economy::{note_created, note_destroyed, reward_coins};
 use crate::events::{GameEvent, GameEvents};
 use crate::inventory::{ItemStack, data, inventory};
 use crate::progression::{SkillReq, add_xp, check_skill};
 use crate::service::{Args, ServiceDef, opt, req};
 use crate::tx::{GameComponent, Tx};
-use crate::{GameResult, GameplayError, GameplayRegistry, Wallet, service};
+use crate::{GameResult, GameplayError, GameplayRegistry, service};
 
 /// Genre d'objectif.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -335,7 +335,9 @@ pub fn refresh(tx: &mut Tx<'_>, id: EntityId, events: &[GameEvent]) -> GameResul
         .map(|aq| aq.quest.clone())
         .collect();
     for q in ready {
-        complete(tx, id, &q)?;
+        // Récompense qui ne rentre pas (inventaire plein…) : la progression est gardée et la
+        // quête est retentée au prochain passage.
+        let _ = tx.attempt(|tx| complete(tx, id, &q));
     }
     Ok(changed)
 }
@@ -383,11 +385,7 @@ pub fn complete(tx: &mut Tx<'_>, id: EntityId, quest: &str) -> GameResult<Value>
         note_created(tx, &r.items, 0);
     }
     if r.coins > 0 {
-        if tx.get::<Wallet>(id)?.is_none() {
-            tx.set(id, Wallet::default())?;
-        }
-        add_coins(tx, id, r.coins)?;
-        note_created(tx, &[], r.coins as u64);
+        reward_coins(tx, id, r.coins)?;
     }
     for x in &r.xp {
         add_xp(tx, id, &x.skill, x.xp)?;

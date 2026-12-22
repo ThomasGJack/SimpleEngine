@@ -11,7 +11,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [timer](#timer) : Attendre, répéter (4)
 - [message](#message) : Messages entre scripts (4)
 - [zone](#zone) : Qui est dans une zone (2)
-- [physics](#physics) : Rayons, vitesses, poussées (9)
+- [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
 - [camera](#camera) : Caméra du jeu (5)
@@ -22,7 +22,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [input](#input) : Actions du joueur (input.toml) (22)
 - [audio](#audio) : Sons et musique (10)
 - [i18n](#i18n) : Traductions (4)
-- [anim](#anim) : Animation des personnages (8)
+- [anim](#anim) : Animation des personnages (12)
 - [log](#log) : Console (3)
 - [inventory](#inventory) : Inventaires (8)
 - [wallet](#wallet) : Argent (4)
@@ -271,6 +271,9 @@ end
 | `Vec2` | `{number}` | Point ou vecteur 2D : { x, y }, en mètres. |
 | `Vec3` | `{number}` | Point ou vecteur 3D : { x, y, z }, en mètres, Y vers le haut. |
 | `RayHit` | `{entity: EntityId, distance: number, point: Vec2 \| Vec3, normal: Vec2 \| Vec3}` | Premier objet touché par un rayon : entité, distance, point touché et direction de la surface. |
+| `JointMotor` | `{speed: number?, position: number?, max_force: number?}` | Moteur d'une articulation. speed seul : tourne sans fin (°/s ou m/s) ; position : va s'y mettre (° ou m ; pour une corde, longueur de câble) ; max_force : couple (N·m) ou force (N) au-delà duquel il cale. |
+| `Joint` | `{kind: string, to: EntityId?, at: (Vec2 \| Vec3)?, to_at: (Vec2 \| Vec3)?, axis: (Vec2 \| Vec3)?, limits: {number}?, motor: JointMotor?, friction: number?, length: number?, stiffness: number?, damping: number?, break_force: number?, collide: boolean?}` | Articulation à créer : kind = "hinge" (charnière), "slider" (glissière), "ball" (rotule), "spring" (ressort), "rope" (corde) ou "fixed" (soudure) ; to = l'autre entité, ou rien pour le monde ; at, to_at et axis dans le monde. |
+| `JointState` | `{kind: string, to: EntityId?, position: number, force: number, error: number}` | Articulation en jeu : angle (°), déplacement ou longueur (m), force transmise (N) et écart à la position parfaite (m). |
 | `CameraView` | `{entity: EntityId, position: Vec2 \| Vec3, target: Vec3?, zoom: number, following: EntityId?}` | Caméra du jeu : position, point regardé (3D), zoom (angle de vue en degrés en 3D, hauteur visible en mètres en 2D) et entité suivie. |
 | `UiValue` | `boolean \| number \| string \| {item: string, qty: number}` | Valeur d'un élément d'interface : interrupteur, curseur, texte ou emplacement d'inventaire. |
 | `ItemStack` | `{item: string, count: number}` | Objets d'un même genre |
@@ -577,7 +580,7 @@ log.info(zone.count(self), "visiteur(s)")
 
 ## physics
 
-Rayons, vitesses, poussées.
+Rayons, vitesses, poussées, articulations.
 
 ### physics.raycast
 
@@ -659,6 +662,56 @@ Masse d'un corps en kg ; nil s'il est immobile ou pas encore simulé (il l'est d
 
 ```lua
 log.info("masse", physics.mass(self), "kg")
+```
+
+### physics.join
+
+`physics.join(id: EntityId, joint: Joint): number`
+
+Relie un objet à un autre, ou au monde, et rend le rang de l'articulation (1 pour la première).
+
+```lua
+local place = entity.get(self, "Transform3d").translation
+physics.join(self, {
+    kind = "hinge",
+    at = { place[1] - 0.5, place[2], place[3] },
+    axis = { 0, 1, 0 },
+    limits = { 0, 110 },
+})
+```
+
+### physics.motor
+
+`physics.motor(id: EntityId, motor: JointMotor?, index: number?)`
+
+Commande une articulation : ouvrir une porte, lever une charge ; nil coupe le moteur.
+
+```lua
+physics.join(self, { kind = "hinge", axis = { 0, 1, 0 } })
+physics.motor(self, { position = 90, speed = 45 }) -- s'ouvre à 90° en deux secondes
+```
+
+### physics.joints
+
+`physics.joints(id: EntityId): {JointState}`
+
+Angle, longueur et force de chaque articulation de l'objet ; vide avant le premier tick.
+
+```lua
+for _, lien in physics.joints(self) do
+    log.info(lien.kind, lien.position, lien.force, "N")
+end
+```
+
+### physics.unjoin
+
+`physics.unjoin(id: EntityId, index: number?)`
+
+Détache un objet : une articulation, ou toutes sans index.
+
+```lua
+physics.join(self, { kind = "rope", at = { 0, 1, 0 }, to_at = { 0, 3, 0 } })
+physics.unjoin(self) -- lâche la corde
 ```
 
 ### physics.gravity
@@ -1666,6 +1719,47 @@ Lance une interaction entre deux personnages (poignée de main par défaut).
 ```lua
 local ami = entity.create({ Name = "Ami", Transform3d = { translation = { 1, 0, 0 } } })
 anim.start_interaction(self, ami)
+```
+
+### anim.look_at
+
+`anim.look_at(id: EntityId, target: EntityId | {x: number, y: number, z: number})`
+
+Regarde une entité (suivie quand elle bouge) ou un point du monde. anim.release(id, "gaze") arrête.
+
+```lua
+anim.look_at(self, { x = 0, y = 1.5, z = -4 })
+```
+
+### anim.reach
+
+`anim.reach(id: EntityId, target: EntityId | {x: number, y: number, z: number}, hand: ("right" | "left")?)`
+
+Pose la main sur une entité ou un point du monde ; la plus proche par défaut. Elle lâche hors de portée.
+
+```lua
+anim.reach(self, { x = 0.2, y = 1.1, z = -0.4 }, "right")
+```
+
+### anim.hold
+
+`anim.hold(id: EntityId, item: EntityId, bone: string?)`
+
+Met une entité dans la main droite, ou sur un autre os ("main_gauche", "tete", "torse").
+
+```lua
+local torche = entity.create({ Name = "Torche", Transform3d = { translation = { 0, 0, 0 } } })
+anim.hold(self, torche)
+```
+
+### anim.release
+
+`anim.release(id: EntityId, what: ("hands" | "gaze" | "items")?)`
+
+Retire les mains posées, le regard ou les objets tenus ; tout si what est absent.
+
+```lua
+anim.release(self, "hands")
 ```
 
 ## log
