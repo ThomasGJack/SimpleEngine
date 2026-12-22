@@ -18,10 +18,10 @@ use bevy_ecs::world::{Mut, World};
 use glam::{DVec3, Quat, Vec3};
 use se_command::{EntityId, MatterLibrary, Signal, Signals};
 use se_core::{Engine, FixedStep};
-use se_ecs::{Material3d, Model3d, RealMaterial, Transform3d};
+use se_ecs::{Material3d, Model3d, RealMaterial, Transform3d, local_origin};
 use se_liquid::{Basins, Solid};
 use se_matter::{Library, Property};
-use se_physics::convert::{from_exact, from_q, from_v, pose_of, rotation, single, v};
+use se_physics::convert::{from_exact, from_q, from_v, pose_at, pose_of, single, v};
 use se_physics::rapier3d::parry::query::ShapeCastOptions;
 use se_physics::rapier3d::prelude as rp;
 use se_physics::{
@@ -115,6 +115,8 @@ struct Rest {
 /// Corps physiques d'un objet brisé.
 struct Live {
     pattern: Arc<Pattern>,
+    /// Point du monde d'où les positions des morceaux sont mesurées ([`LooseShard::position`]).
+    origin: DVec3,
     /// Corps de chaque morceau détaché.
     bodies: Vec<Option<rp::RigidBodyHandle>>,
     held: Vec<bool>,
@@ -274,6 +276,10 @@ pub(crate) struct Frame {
     shape: ColliderShape3d,
     offset: Vec3,
     pub(crate) center: Vec3,
+    /// Point du monde d'où sont mesurés les morceaux ([`LooseShard::position`]), et le centre
+    /// vu de là.
+    pub(crate) origin: DVec3,
+    pub(crate) local_center: Vec3,
     pub(crate) rotation: Quat,
     velocity: Vec3,
     spin: Vec3,
@@ -286,11 +292,15 @@ impl Frame {
     pub(crate) fn of(world: &World, entity: Entity) -> Option<Self> {
         let t = world.get::<Transform3d>(entity)?;
         let rotation = t.quat();
+        let origin = local_origin(t.position());
+        let local = t.seen_from(origin).translation;
         if let Some(r) = world.get::<Rubble>(entity) {
             return Some(Self {
                 shape: r.shape.clone(),
                 offset: r.offset,
                 center: t.translation + rotation * r.offset,
+                origin,
+                local_center: local + rotation * r.offset,
                 rotation,
                 velocity: Vec3::ZERO,
                 spin: Vec3::ZERO,
@@ -306,6 +316,8 @@ impl Frame {
             shape: c.shape.scaled(t.scale),
             offset,
             center: t.translation + rotation * offset,
+            origin,
+            local_center: local + rotation * offset,
             rotation,
             velocity: body.map_or(Vec3::ZERO, |b| b.velocity),
             spin: body.map_or(Vec3::ZERO, |b| b.angular_velocity),
@@ -313,6 +325,11 @@ impl Frame {
             density: c.density,
             friction: c.friction,
         })
+    }
+
+    /// Place dans le monde d'un point de l'objet, sans arrondi loin du centre.
+    pub(crate) fn place_of(&self, local: Vec3) -> DVec3 {
+        self.origin + (self.local_center + self.rotation * local).as_dvec3()
     }
 
     fn velocity_at(&self, p: Vec3) -> Vec3 {
@@ -551,6 +568,7 @@ fn rebuild(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins, entity
         held: (0..n).map(|i| shards.held(i)).collect(),
         rest: vec![Rest::default(); n],
         seen: stamps(world, entity),
+        origin: frame.origin,
         pattern,
     };
     for i in 0..n {
@@ -574,7 +592,7 @@ fn hold(physics: &mut Physics3d, entity: Entity, frame: &Frame, pattern: &Patter
         StaticShape3d::Convex {
             points: shard.shape.points(),
         },
-        frame.center + frame.rotation * shard.center,
+        frame.place_of(shard.center),
         CollisionLayer::Object,
     );
     part.rotation = frame.rotation;
@@ -600,9 +618,9 @@ fn release(
         .collect();
     let q = state.rotation;
     let body = rp::RigidBodyBuilder::dynamic()
-        .pose(rp::Pose::from_parts(
-            v(state.position),
-            rotation(Quat::from_array(q)),
+        .pose(pose_at(
+            frame.origin + state.position.as_dvec3(),
+            Quat::from_array(q),
         ))
         .linvel(v(state.velocity))
         .angvel(v(state.spin))
@@ -1242,12 +1260,12 @@ fn detach(
     let q = frame.rotation;
     let mut new = Vec::with_capacity(free.len());
     for &i in &free {
-        let at = frame.center + q * pattern.shards[i].center;
+        let seat = q * pattern.shards[i].center;
         let state = LooseShard {
             shard: i as u16,
-            position: at,
+            position: frame.local_center + seat,
             rotation: q.to_array(),
-            velocity: frame.velocity_at(at),
+            velocity: frame.velocity + frame.spin.cross(seat),
             spin: frame.spin,
             resting: false,
         };
@@ -1447,7 +1465,7 @@ fn read_shards(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins) {
                 continue;
             }
             changed = true;
-            s.position = from_v(body.translation());
+            s.position = (from_exact(body.translation()) - live.origin).as_vec3();
             s.rotation = from_q(*body.rotation()).to_array();
             s.velocity = from_v(body.linvel());
             s.spin = from_v(body.angvel());

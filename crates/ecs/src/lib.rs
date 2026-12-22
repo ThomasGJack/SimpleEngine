@@ -61,8 +61,8 @@ pub use components2d::{
     TileShape, Tilemap, Weather2d, Weather2dKind,
 };
 pub use components3d::{
-    Animator, Camera3d, DirectionalLight, FINE_FROM, Model3d, MoveLock, Transform3d, join_position,
-    local_origin, split_position,
+    Animator, Camera3d, DirectionalLight, FINE_FROM, LOCAL_STEP, Model3d, MoveLock, Transform3d,
+    join_position, local_origin, split_position,
 };
 pub use crowd::{
     CROWD_SETTINGS_FILE, CROWD_SETTINGS_VERSION, CrowdLook, CrowdOutfit, CrowdPriority,

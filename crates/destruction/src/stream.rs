@@ -11,9 +11,9 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Or, With, Without};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
-use glam::{Quat, Vec3};
+use glam::{DVec3, Quat, Vec3};
 use se_core::FixedStep;
-use se_ecs::Transform3d;
+use se_ecs::{LOCAL_STEP, Transform3d, local_origin};
 use se_net::{NetClient, NetId, NetServer, Replicated};
 use se_physics::{
     CollisionLayer, Physics3d, Physics3dConfig, QueryFilter3d, StaticCollider3d, StaticShape3d,
@@ -98,6 +98,8 @@ impl DestructionStream {
 
 struct RubbleNow {
     entity: Entity,
+    /// Point du monde d'où tout est mesuré ([`LooseShard::position`]).
+    origin: DVec3,
     net_id: u32,
     epoch: u16,
     center: Vec3,
@@ -118,6 +120,8 @@ enum Now {
 
 struct SoftNow {
     entity: Entity,
+    /// Point du monde d'où tout est mesuré ([`SoftShape::points`]).
+    origin: DVec3,
     net_id: u32,
     points: Vec<Vec3>,
     center: Vec3,
@@ -192,7 +196,7 @@ pub fn send(net: &mut NetServer, world: &mut World) {
     stream.bytes.clear();
     let mut sent = false;
     for (id, entity) in players {
-        let Some(eye) = world.get::<Transform3d>(entity).map(|t| t.translation) else {
+        let Some(eye) = world.get::<Transform3d>(entity).map(Transform3d::position) else {
             continue;
         };
         let viewer = stream.viewers.entry(id).or_insert_with(|| Viewer {
@@ -214,11 +218,13 @@ pub fn send(net: &mut NetServer, world: &mut World) {
         let mut wishes = Vec::new();
         for (i, r) in rubbles.iter().enumerate() {
             if net.knows(id, r.net_id) {
+                let eye = (eye - r.origin).as_vec3();
                 wish_shards(viewer, &mut wishes, (i, r), eye, (tick, dt, gravity));
             }
         }
         for (i, s) in softs.iter().enumerate() {
             if net.knows(id, s.net_id) {
+                let eye = (eye - s.origin).as_vec3();
                 wish_soft(viewer, &mut wishes, (i, s), eye, (tick, dt));
             }
         }
@@ -273,8 +279,11 @@ fn rubbles_now(
                     *slot = Now::Gone;
                 }
             }
+            let origin = local_origin(place.position());
+            let place = place.seen_from(origin);
             Some(RubbleNow {
                 entity,
+                origin,
                 net_id: id.0,
                 epoch: epoch_of(rubble),
                 center: place.translation,
@@ -300,12 +309,12 @@ fn softs_now(
     dt: f32,
     gravity: f32,
 ) -> Vec<SoftNow> {
-    let mut query = world.query::<(Entity, &NetId, &SoftShape)>();
+    let mut query = world.query::<(Entity, &NetId, &Transform3d, &SoftShape)>();
     let softs = world.get_resource::<crate::soft::Softs>();
     let mut speeds = HashMap::new();
     let mut out: Vec<SoftNow> = query
         .iter(world)
-        .filter_map(|(entity, id, shape)| {
+        .filter_map(|(entity, id, place, shape)| {
             let skin = softs?.mesh(entity)?.skin();
             let n = shape.points.len().max(1) as f32;
             let velocity = shape.velocities.iter().sum::<Vec3>() / n;
@@ -316,6 +325,7 @@ fn softs_now(
                 .is_some_and(|old| ((velocity.y - old.y) / dt + gravity).abs() < 0.1 * gravity);
             Some(SoftNow {
                 entity,
+                origin: local_origin(place.position()),
                 net_id: id.0,
                 points: skin
                     .iter()
@@ -578,7 +588,13 @@ fn floor_under(world: &World, r: &RubbleNow, shard: u16, at: Vec3) -> f32 {
         });
     world
         .get_resource::<Physics3d>()
-        .and_then(|p| p.ground_below(at, 120.0, &filter.layers(layers)))
+        .and_then(|p| {
+            p.ground_below(
+                (r.origin + at.as_dvec3()).as_vec3(),
+                120.0,
+                &filter.layers(layers),
+            )
+        })
         .map_or(at.y - 120.0, |hit| (hit.point.y + thin).min(at.y))
 }
 
@@ -844,6 +860,7 @@ impl DestructionReceiver {
             let old = world.get::<SoftShape>(entity).map(|s| &s.points);
             let close = 1.0 - fade;
             let center = frame.points.iter().sum::<Vec3>() / frame.points.len().max(1) as f32;
+            let shift = shift + rebase(world, entity, center);
             let mut points = vec![center + shift; view.mesh.points.len()];
             for (i, p) in view.skin.iter().zip(&frame.points) {
                 let i = *i as usize;
@@ -866,6 +883,18 @@ impl DestructionReceiver {
     }
 }
 
+/// Les points d'un corps mou sont mesurés depuis un point du monde qui change en route
+/// ([`SoftShape::points`]) : écart entre celui de la trame, centrée en `center`, et celui du
+/// corps tel que ce client le voit.
+fn rebase(world: &World, entity: Entity, center: Vec3) -> Vec3 {
+    let Some(t) = world.get::<Transform3d>(entity) else {
+        return Vec3::ZERO;
+    };
+    let here = t.seen_from(local_origin(t.position())).translation;
+    let away = (here - center).with_y(0.0);
+    (away / LOCAL_STEP as f32).round() * LOCAL_STEP as f32
+}
+
 /// Morceaux encore en place, solides pour la marche prédite du joueur.
 fn solidify(world: &mut World, entity: Entity, view: &mut RubbleView) {
     let Some(frame) = ObjectFrame::of(world, entity) else {
@@ -885,7 +914,7 @@ fn solidify(world: &mut World, entity: Entity, view: &mut RubbleView) {
                 StaticShape3d::Convex {
                     points: shard.shape.points(),
                 },
-                frame.center + frame.rotation * shard.center,
+                frame.place_of(shard.center),
                 CollisionLayer::Object,
             );
             part.rotation = frame.rotation;

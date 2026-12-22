@@ -690,7 +690,7 @@ fn socket_frame(
     Some(Transform3d {
         translation: pose.root.inverse().transform_point3(at),
         rotation: Vec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees()),
-        scale: Vec3::ONE,
+        ..Transform3d::IDENTITY
     })
 }
 

@@ -88,7 +88,7 @@ impl From<Transform3d> for Transform3dText {
 }
 
 /// Pas (m) des repères locaux loin du centre du monde ([`local_origin`]).
-const LOCAL_STEP: f64 = 1024.0;
+pub const LOCAL_STEP: f64 = 1024.0;
 
 /// Phase 113 : origine d'un repère proche de `position`, où un calcul en simple précision reste
 /// exact. C'est le centre du monde près de lui, sinon un multiple de 1 024 m sur X et Z.

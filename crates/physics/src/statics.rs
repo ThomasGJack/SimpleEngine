@@ -12,7 +12,7 @@ use rapier3d::prelude as rp;
 
 use crate::PhysicsError;
 use crate::layers::{CollisionLayer, CollisionMask};
-use crate::physics3d::{Physics3d, from_exact, from_q, from_v, pose_of, v};
+use crate::physics3d::{Physics3d, from_exact, from_q, from_v, pose_at, v};
 
 /// Forme d'un morceau de décor.
 #[derive(Debug, Clone, PartialEq)]
@@ -62,8 +62,8 @@ pub enum StaticShape3d {
 pub struct StaticCollider3d {
     /// Forme.
     pub shape: StaticShape3d,
-    /// Position (m).
-    pub position: Vec3,
+    /// Position (m), exacte loin du centre du monde.
+    pub position: DVec3,
     /// Orientation.
     pub rotation: Quat,
     /// Couche.
@@ -77,10 +77,10 @@ pub struct StaticCollider3d {
 impl StaticCollider3d {
     /// Décor de `layer` à `position`, frottement 0,8, sans rebond.
     #[must_use]
-    pub fn new(shape: StaticShape3d, position: Vec3, layer: CollisionLayer) -> Self {
+    pub fn new(shape: StaticShape3d, position: impl Into<DVec3>, layer: CollisionLayer) -> Self {
         Self {
             shape,
-            position,
+            position: position.into(),
             rotation: Quat::IDENTITY,
             layer,
             friction: 0.8,
@@ -245,7 +245,7 @@ impl Physics3d {
                 entity: owner.to_string(),
                 reason,
             })?
-            .position(pose_of(collider.position, collider.rotation))
+            .position(pose_at(collider.position, collider.rotation))
             .friction(collider.friction.into())
             .restitution(collider.restitution.into())
             .collision_groups(CollisionMask::ALL.groups(collider.layer))

@@ -467,7 +467,12 @@ fn segment_mass(
     let axes = rotation(&rest[node]).inverse();
     (
         center,
-        rp::MassProperties::with_principal_inertia_frame(rv(local), mass, rv(around), rq(axes)),
+        rp::MassProperties::with_principal_inertia_frame(
+            rv(local),
+            mass.into(),
+            rv(around),
+            rq(axes),
+        ),
     )
 }
 
@@ -619,7 +624,7 @@ impl RagdollSim {
                 .pose(pose(pos, rot.normalize()))
                 .linvel(rv(vel))
                 .ccd_enabled(true)
-                .soft_ccd_prediction(SOFT_CCD)
+                .soft_ccd_prediction(SOFT_CCD.into())
                 .additional_solver_iterations(EXTRA_ITERATIONS)
                 .user_data(u128::from(entity.to_bits()));
             if let Some((_, mass)) = table {
@@ -669,7 +674,7 @@ impl RagdollSim {
             if let Some(k) = parent {
                 let pnode = parts[k].node;
                 let (_, prot, ppos) = rest[pnode].to_scale_rotation_translation();
-                let limits = role.limits().map(|l| l.map(f32::to_radians));
+                let limits = role.limits().map(|l| l.map(|a| f64::from(a.to_radians())));
                 let locked = if role.is_hinge() {
                     rp::JointAxesMask::LOCKED_REVOLUTE_AXES
                 } else {
