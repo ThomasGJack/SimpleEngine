@@ -68,6 +68,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Pinceau de végétation.** Une densité démesurée ne gèle plus l'éditeur : le pinceau s'arrête quand le disque est plein et refuse plus de 200 000 plantes par coup.
 - **Édition à plusieurs.** Une entité créée pendant qu'une autre modification était refusée pouvait disparaître chez un seul éditeur. Chaque invité rejoue maintenant ses modifications en route par-dessus l'ordre de l'hôte : toutes les scènes restent identiques.
 - **Jetons comparés à temps constant** (jeton MCP, mot de passe du serveur) : le temps de réponse ne renseigne plus sur le début du secret.
+- **Objets ordinaires : moins de surcoût dû aux couches et aux styles.** Le code d'Alliage et de Trait (phases 74 et 76) restait dans le shader de tous les objets. Seuls les objets qui s'en servent passent maintenant par la version complète. Dans la ville de 50 000 objets (RTX 5070 Ti), la passe de la scène est 3 à 5 % plus rapide ; l'image ne change pas.
 - **Portes posées en cours de partie.** Une porte ajoutée par une IA sur un serveur ouvert est maintenant envoyée aux joueurs connectés.
 - **Latence simulée : départ d'un joueur.** Un client lancé avec `--latency-ms` prévient bien le serveur quand il ferme ; sa place est libérée tout de suite.
 - Build : un script désigné par une scène (`Script.path`, relatif à `scripts/`) n'est plus pris pour un fichier inutilisé et retiré du jeu.
