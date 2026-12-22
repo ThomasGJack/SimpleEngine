@@ -39,6 +39,8 @@ impl Session {
         )
         .unwrap();
         assert!(errors.is_empty(), "{errors:?}");
+        se_liquid::install_liquids(&mut engine);
+        se_heat::install_heat(&mut engine);
         se_script::register_script_component(&mut engine.registry).unwrap();
         let mut s = Self {
             engine,
@@ -286,6 +288,59 @@ fn a_dry_field_dies_and_a_watered_one_gives_a_harvest() {
     s.ok("undo", json!({}));
     let back = s.ok("plants_state", json!({"entity": wet}));
     assert!(number(&back["species"][0]["harvest_kg"]) > 0.0, "{back}");
+}
+
+/// « Mets le feu à la pinède, en plein été, avec du vent. »
+#[test]
+fn a_forest_fire_runs_with_the_wind_then_a_command_stops_it() {
+    let mut s = Session::new();
+    s.ground();
+    s.ok(
+        "season_set",
+        json!({"climate": "mediterranean", "month": 8, "day": 10, "year_minutes": 5000}),
+    );
+    s.ok("set_time_of_day", json!({"hour": 15, "day_length": 0}));
+    s.ok("set_wind", json!({"x": 9, "z": 0}));
+    let forest = s.ok(
+        "plants_create",
+        json!({"kind": "forest", "width": 180, "seed": 4}),
+    )["entity"]
+        .clone();
+    s.engine.run_ticks(20);
+    let before = s.ok("plants_state", json!({"entity": forest}));
+    eprintln!("avant : {before}");
+    let lit = s.ok(
+        "plants_ignite",
+        json!({"entity": forest, "x": -70, "z": 0, "radius": 6}),
+    );
+    assert!(number(&lit["fire_risk"]["burns_percent"]) > 90.0, "{lit}");
+    s.engine.run_ticks(20 * 60);
+    let during = s.ok("plants_state", json!({"entity": forest}));
+    eprintln!("pendant : {during}");
+    assert!(number(&during["fire"]["burnt_percent"]) > 1.0, "{during}");
+    assert!(number(&during["fire"]["power_mw"]) > 1.0, "{during}");
+    // Des flammes de 30 m demandent une minute par image sans carte graphique.
+    let seen = std::env::var("SE_SHOT_DIR").is_ok();
+    let (eye, look) = ([105.0, 34.0, 75.0], [10.0, 10.0, 0.0]);
+    if seen {
+        s.shot("incendie", (960, 540), eye, look);
+        s.ok("set_time_of_day", json!({"hour": 20.7, "day_length": 0}));
+        s.shot("incendie-soir", (960, 540), eye, look);
+        s.ok("set_time_of_day", json!({"hour": 15, "day_length": 0}));
+    }
+    s.ok("plants_extinguish", json!({"entity": forest}));
+    let after = s.ok("plants_state", json!({"entity": forest}));
+    assert!(after["fire"].is_null(), "{after}");
+    // La liste donne d'abord les arbres.
+    let trees = |v: &Value| number(&v["species"][0]["plants"]);
+    assert!(trees(&after) < trees(&before), "{after}");
+    s.engine.run_ticks(100);
+    assert!(s.ok("plants_state", json!({"entity": forest}))["fire"].is_null());
+    if seen {
+        s.shot("apres-incendie", (1280, 720), eye, look);
+        let (eye, look) = ([-20.0, 27.0, 50.0], [-25.0, 6.0, 0.0]);
+        s.shot("arbres-brules", (1280, 720), eye, look);
+    }
 }
 
 /// Une zone quittée puis retrouvée après 30 jours.

@@ -29,7 +29,7 @@ struct Look {
     life: vec4<f32>,
     // rgb : couleur des feuilles qui jaunissent ; w : jaunissement.
     turn: vec4<f32>,
-    // x : fleurs, y : fruits, z : part encore tendre (vert clair), w : libre.
+    // x : fleurs, y : fruits, z : part encore tendre (vert clair), w : bois noirci par le feu.
     yield_: vec4<f32>,
 };
 
@@ -236,8 +236,11 @@ fn staggered(share: f32, rank: f32) -> f32 {
 fn plant_part(color: vec4<f32>, life: Life) -> vec4<f32> {
     let look = looks[life.look];
     let part = color.a;
-    if look.life.w < 0.5 || part > 0.9 {
+    if look.life.w < 0.5 {
         return vec4<f32>(color.rgb, 1.0);
+    }
+    if part > 0.9 {
+        return vec4<f32>(charred(color.rgb, life.look), 1.0);
     }
     if part > 0.75 {
         if life.grain >= look.life.z {
@@ -259,12 +262,20 @@ fn plant_part(color: vec4<f32>, life: Life) -> vec4<f32> {
     return vec4<f32>(c, select(0.0, 1.0, life.grain < look.yield_.y * 2.5));
 }
 
-// Balancement dû au vent, croissant avec la hauteur (le pied ne bouge pas).
-fn wind_offset(base: vec3<f32>, height: f32) -> vec3<f32> {
+// Écorce noircie d'un arbre brûlé.
+fn charred(wood: vec3<f32>, look: u32) -> vec3<f32> {
+    return wood * mix(1.0, 0.12, looks[look].yield_.w);
+}
+
+// Balancement dû au vent, croissant avec la hauteur (le pied ne bouge pas). `tall` : hauteur de
+// la plante. Au-delà de 2 m, un tronc épaissit plus vite qu'il ne monte : la cime d'un pin de
+// 20 m s'écarte de 2 % de sa hauteur par bonne brise, une fougère bien davantage.
+fn wind_offset(base: vec3<f32>, height: f32, tall: f32) -> vec3<f32> {
     let wind = wind_yield(wind_above(base.xz, scene.nature.xy));
     // Le vent local porte déjà les rafales ; l'arbre y ajoute son propre balancement.
     let phase = dot(base.xz, vec2<f32>(0.11, 0.07)) - scene.nature.z * 1.6;
-    let sway = (0.8 + 0.15 * sin(phase)) * height * height * 0.004;
+    let stiff = pow(min(1.0, 2.0 / max(tall, 0.01)), 1.5);
+    let sway = (0.8 + 0.15 * sin(phase)) * height * height * 0.004 * stiff;
     return vec3<f32>(wind.x, 0.0, wind.y) * sway;
 }
 
@@ -315,9 +326,10 @@ struct MeshOut {
 fn vs_mesh(in: MeshIn, @builtin(instance_index) ii: u32) -> MeshOut {
     let inst = instances[visible[field.info.x + ii]];
     let yaw = inst_yaw(inst);
-    let local = rotate_y(in.position, yaw) * inst_scale(inst, looks[inst.look >> 12u]);
+    let scale = inst_scale(inst, looks[inst.look >> 12u]);
+    let local = rotate_y(in.position, yaw) * scale;
     let foot = field_position(inst);
-    let world = foot + local + wind_offset(foot, max(local.y, 0.0));
+    let world = foot + local + wind_offset(foot, max(local.y, 0.0), field.extent.z * scale);
     var out: MeshOut;
     out.clip = scene.view_proj * vec4<f32>(world, 1.0);
     out.normal = rotate_y(in.normal, yaw);
@@ -376,7 +388,7 @@ fn vs_impostor(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32)
     let height = mix(field.extent.y, field.extent.z, v);
     var world = axis + right * (u * 2.0 - 1.0) * field.extent.x * scale
         + vec3<f32>(0.0, height * scale, 0.0);
-    world += wind_offset(foot, max(height * scale, 0.0));
+    world += wind_offset(foot, max(height * scale, 0.0), field.extent.z * scale);
 
     // Angle pré-rendu le plus proche de la direction de vue, dans le repère du modèle.
     let local = rotate_y(to_cam, -yaw);
@@ -416,7 +428,7 @@ fn fs_impostor(in: ImpostorOut) -> SurfaceOut {
         if bare.a < 0.4 {
             discard;
         }
-        color = bare.rgb;
+        color = charred(bare.rgb, in.look);
         t = t_bare;
         kind = 1u;
     }

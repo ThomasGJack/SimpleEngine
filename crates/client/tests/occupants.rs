@@ -31,7 +31,18 @@ struct Session {
 
 impl Session {
     fn new() -> Self {
-        let assets = assets();
+        // Les modèles calculés par le MCP vont dans un dossier à part.
+        let assets = std::env::temp_dir().join(format!(
+            "se_occupants_{}_{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(assets.join("models")).unwrap();
+        std::fs::copy(
+            crate::assets().join("models/personnage.glb"),
+            assets.join("models/personnage.glb"),
+        )
+        .unwrap();
         let mut engine = Engine::new(20.0).unwrap();
         se_anim::install_anim(&mut engine, assets.clone(), true).unwrap();
         se_vehicle::install(&mut engine).unwrap();
@@ -43,6 +54,10 @@ impl Session {
             capturer: Capturer::new(assets.clone(), TextureFilter::Linear),
             assets,
         }
+    }
+
+    fn end(self) {
+        let _ = std::fs::remove_dir_all(&self.assets);
     }
 
     fn call(&mut self, tool: &str, args: Value) -> Result<Vec<ToolContent>, String> {
@@ -176,6 +191,7 @@ fn everyone_fits_their_seat() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+    s.end();
 }
 
 /// Images de la montée, de la conduite et de la descente.
@@ -252,6 +268,7 @@ fn boarding_and_leaving_are_continuous() {
         println!("{} m/s : {}", fastest.0, fastest.1);
         assert!(fastest.0 < 8.0, "à-coup : {fastest:?}");
     }
+    s.end();
 }
 
 /// Un mur à 90 km/h : le conducteur traverse le pare-brise, tombe et se relève ; à 20 km/h il
@@ -307,5 +324,6 @@ fn a_big_crash_throws_the_driver() {
             assert!(at.y.abs() < 1.6, "{at}");
             assert!(s.get::<Model3d>(driver).is_some());
         }
+        s.end();
     }
 }
