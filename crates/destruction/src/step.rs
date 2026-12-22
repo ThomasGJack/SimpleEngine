@@ -137,8 +137,8 @@ struct Hulls {
     loose: Option<rp::SharedShape>,
 }
 
-/// Morceaux découpés en un tick après lesquels le reste attend le suivant : deux vitres.
-const CUT_PER_TICK: usize = 400;
+/// Morceaux découpés en un tick après lesquels le reste attend le suivant : une vitre.
+const CUT_PER_TICK: usize = 200;
 
 /// Morceaux dont un même cœur calcule les formes d'affilée.
 const HULLS_PER_TASK: usize = 16;
@@ -1163,8 +1163,8 @@ fn predict(
         let mut broke = false;
         for s in &strikers {
             // Assez d'éclats pour ce tick : ceux qui volent frapperont la suite au prochain. Une
-            // voiture ou une balle, elle, passe à travers sans attendre.
-            if s.shard.is_some() && ruins.cut >= CUT_PER_TICK {
+            // voiture, elle, passe à travers sans attendre.
+            if !s.heavy && ruins.cut >= CUT_PER_TICK {
                 continue;
             }
             let target = |e: Entity, c: &rp::Collider| {
