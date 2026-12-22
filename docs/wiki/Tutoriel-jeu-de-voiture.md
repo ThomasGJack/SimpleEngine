@@ -68,7 +68,7 @@ Dans un écran `.seui`, donne ces identifiants (`id`) à tes widgets ; le moteur
 | `race.menu` ou `menu` | Pendant une partie en ligne : revient au menu du jeu |
 | `quit` | Ferme le jeu |
 
-Les voitures proposées sont celles de la grille, ou la liste `garage` de l'objet **Course** (`race_cars` par l'IA). Sur un modèle `.glb` à toi, seul le matériau dont le nom contient `paint`, `peinture` ou `carrosserie` change de couleur ; un modèle sans ce matériau garde la sienne. En ligne, le serveur vérifie le choix et change la voiture avant le départ, jamais pendant une course.
+Les voitures proposées sont celles de la grille, ou la liste `garage` de l'objet **Course** (`race_cars` par l'IA). Sur un modèle `.glb` à toi, seul le matériau dont le nom contient `paint`, `peinture` ou `carrosserie` change de couleur ; un modèle sans ce matériau garde la sienne. En ligne, le serveur vérifie le choix et change la voiture avant le départ ; une fois parti, le changement attend la course suivante.
 
 Pour des amis hors de chez toi, ouvre le port UDP du `.seserver` sur ta box. Un téléphone peut rejoindre une partie, pas l'héberger.
 

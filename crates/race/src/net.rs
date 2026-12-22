@@ -24,7 +24,10 @@ use serde_json::{Value, json};
 use crate::garage::{CarChoice, dress, racer};
 use crate::scene::{BuiltFile, build_cars, build_road, ground_of, read_track};
 use crate::settings::{CarSpec, RaceGame};
-use crate::state::{Phase, PieceKind, RaceCamera, RaceCar, RaceHud, RacePiece, RaceState};
+use crate::sim::grid_place;
+use crate::state::{
+    Phase, PieceKind, RaceCamera, RaceCar, RaceHud, RacePiece, RaceProgress, RaceState,
+};
 use crate::systems::{RaceServer, hud_of, race_game, race_world, return_to_menu, start_race};
 use crate::track::Node;
 use crate::{HUD_NAME, RaceError};
@@ -41,6 +44,9 @@ pub const RESPAWN_KIND: &str = "race_respawn";
 pub const CHOICE_KIND: &str = "race_choice";
 /// Voitures peintes par leurs joueurs, dont chacun doit fabriquer le modèle ([`CarSpec`]).
 pub const PAINTED_KIND: &str = "race_painted";
+
+/// Distance (m) sous laquelle une voiture n'a pas quitté la grille.
+const STILL: f32 = 3.0;
 
 /// Ticks entre deux envois du compteur (4 par seconde à 20 Hz).
 const STATE_EVERY: u64 = 5;
@@ -300,8 +306,7 @@ impl RaceHost {
         let phase = world
             .get::<RaceState>(entity)
             .map_or(Phase::Menu, |s| s.phase);
-        // Jamais pendant la course : une voiture ne change pas sous son pilote.
-        if matches!(phase, Phase::Menu | Phase::Countdown) && self.dress_cars(world, &players) {
+        if phase != Phase::Finished && self.dress_cars(world, &players) {
             let painted = self.painted().unwrap_or_else(|| json!([]));
             for client_id in clients(world) {
                 net.send_extension(client_id, PAINTED_KIND, painted.clone());
@@ -391,9 +396,22 @@ impl RaceHost {
             if self.dressed.get(&slot) == wanted.as_ref() {
                 continue;
             }
-            if let Some(entity) = racer(world, slot)
-                && let Err(e) = dress(world, entity, wanted.as_ref().unwrap_or(plain))
-            {
+            let Some(entity) = racer(world, slot) else {
+                continue;
+            };
+            // Une voiture ne change pas sous son pilote. Partie lancée, un joueur au
+            // chargement plus long que le compte à rebours a encore la sienne s'il n'a pas
+            // démarré.
+            let started = race_world(world)
+                .zip(world.get::<RaceProgress>(entity))
+                .is_some_and(|(ground, p)| {
+                    let (start, _) = grid_place(&ground.track, slot as usize);
+                    ground.track.advance(start, p.s).abs() > STILL
+                });
+            if started {
+                continue;
+            }
+            if let Err(e) = dress(world, entity, wanted.as_ref().unwrap_or(plain)) {
                 eprintln!("jeu de voiture : {e}");
             }
             match wanted {

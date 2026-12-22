@@ -215,6 +215,8 @@ impl RaceView {
         if let Some(payload) = net.drain_extensions_of(COURSE_KIND).pop() {
             let course: Course =
                 serde_json::from_value(payload).context("course illisible : client à jour ?")?;
+            // Arrivée ou reconnexion : le serveur ne connaît pas encore la voiture voulue.
+            self.asked = CarChoice::default();
             // Une reconnexion à la même course garde la route.
             let known = match &self.preparing {
                 Some(p) => Some(&p.course),
