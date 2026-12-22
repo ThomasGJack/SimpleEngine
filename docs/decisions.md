@@ -1111,3 +1111,20 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Aide au clavier | Le braquage est limité à ce que les pneus tiennent (`steer_help`), correcteur de trajectoire coupable | Une touche vaut « tout à fond » : sans aide, une voiture réaliste part en tête-à-queue |
 | Camions | Deux essieux ; remorques et essieux multiples en phase 166 | Suffit au critère, et l'attelage est un sujet à part |
 | Rallye et piste | Sans ABS ni correcteur de trajectoire | Comme les vraies ; un réglage les remet |
+
+## Atelier de véhicules (phase 166) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Plan | Seul le plan (`Design` : famille, aide, usure, pièces) est enregistré et envoyé ; masses, réglages et modèle sont recalculés à l'arrivée | Un même fichier donne le même véhicule partout, et un fichier reste lisible à la main |
+| Voitures | Une voiture à quatre roues devient une voiture réaliste (phase 118) aux réglages tirés de ses pièces | Une seule physique de voiture à vérifier |
+| Autres familles | Un corps rigide, une force par pièce, et une répartition des commandes entre gouvernes, rotors et propulseurs selon leur place | Un quadrirotor, un avion ou un engin inventé volent sans code particulier |
+| Aide | `assist` de 1 à 0 : à 1, l'engin se tient seul (assiette, altitude, équilibre du motard, freinage d'un vaisseau) | Une touche du clavier suffit à un débutant ; à 0, les commandes sont directes |
+| Matériaux | Bibliothèque du moteur seulement ; sinon `mass` | Un `.semat` propre au jeu pourrait manquer chez un joueur et changer la masse |
+| Usure | Calculée dans le pas de physique, d'après l'usage à pleine charge et la durée de vie de chaque sorte de pièce ; `wear` règle la vitesse (0 : jamais) | Serveur et conducteur voient la même panne au même instant |
+| Chocs | Une pièce s'abîme selon sa distance au point d'impact et le changement de vitesse | Le joueur sent où il a tapé |
+| Modèle 3D | Chemin `@atelier/<empreinte>` : chaque programme dessine la forme depuis le plan. `vehicle_design` écrit aussi un `.glb`, remplaçable par un vrai modèle | Rien à télécharger quand un véhicule est créé ou changé en pleine partie |
+| État envoyé au conducteur | Seules les valeurs non nulles et les pièces abîmées voyagent | Le paquet de conduite est limité à 255 octets ; au-delà, il était tronqué et la prédiction s'arrêtait |
+| Anciens véhicules | Ils s'ouvrent et se conduisent comme avant ; la traduction en pièces est un choix (`vehicle_convert`). Le cheval n'est pas concerné | Un jeu déjà fait ne change pas de comportement |
+| Banc en Luau | Non proposé : il dure trop longtemps pour un tick de jeu | Il est dans l'éditeur et dans le MCP |
+| Limite | 32 pièces, exemplaires symétriques compris | Tient dans l'état envoyé ; les trains et remorques relèvent de la phase 167 |
