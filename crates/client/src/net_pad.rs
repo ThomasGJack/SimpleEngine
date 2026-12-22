@@ -36,6 +36,7 @@ cross_down = ["Pad:DPadDown"]
 cross_left = ["Pad:DPadLeft"]
 cross_right = ["Pad:DPadRight"]
 select = ["Pad:Select"]
+start = ["Pad:Start"]
 talk = ["Pad:LeftThumb"]
 "#;
 
@@ -94,6 +95,7 @@ pub struct NetPad {
     /// Dernière direction visée au stick droit, Y vers le haut.
     aim: Vec2,
     fire: bool,
+    view_held: bool,
 }
 
 impl NetPad {
@@ -109,6 +111,7 @@ impl NetPad {
             held: HashSet::new(),
             aim: Vec2::Y,
             fire: false,
+            view_held: false,
         })
     }
 
@@ -123,12 +126,32 @@ impl NetPad {
         &self.held
     }
 
+    /// Le bouton `action` de la carte des boutons (`select`, `start`) est tenu.
+    #[must_use]
+    pub fn holds(&self, action: &str) -> bool {
+        self.players.player(1).is_some_and(|p| p.pressed(action))
+    }
+
+    /// Le bouton `action` vient de s'enfoncer.
+    #[must_use]
+    pub fn just_pressed(&self, action: &str) -> bool {
+        self.players
+            .player(1)
+            .is_some_and(|p| p.just_pressed(action))
+    }
+
+    /// La manette sert en ce moment.
+    #[must_use]
+    pub fn used(&self) -> bool {
+        self.players
+            .player(1)
+            .is_some_and(|p| p.map().actions().any(|a| p.pressed(a)))
+    }
+
     /// Le joueur tient le stick gauche enfoncé pour parler.
     #[must_use]
     pub fn talks(&self) -> bool {
-        self.players
-            .player(1)
-            .is_some_and(|pad| pad.pressed("talk"))
+        self.holds("talk")
     }
 
     /// Relâche tout.
@@ -164,6 +187,14 @@ impl NetPad {
             pad.value("aim_right") - pad.value("aim_left"),
             pad.value("aim_up") - pad.value("aim_down"),
         );
+        session.view.move_stick(aim.x, aim.y, dt);
+        // RB change de vue, là où il ne sert à rien d'autre.
+        let busy = |labels: &[&str]| useful.iter().any(|(_, t)| labels.contains(t));
+        let (view, before) = (pad.pressed("r1"), self.view_held);
+        self.view_held = view;
+        if view && !before && !busy(&["Lacet >", "Vue >"]) {
+            session.view.next_view();
+        }
         if aim.length() > 0.3 {
             self.aim = aim.normalize();
         }

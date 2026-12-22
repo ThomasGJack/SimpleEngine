@@ -41,6 +41,7 @@ pub use mods::{
     MODKIT_DIR, MODKIT_FILE, MODKIT_VERSION, ModKitManifest, ModKitReport, ModdableKind,
     ModsSettings, engine_version, export_modkit, matches_any, matches_pattern,
 };
+pub use multiplayer::SERVER_DIR;
 pub use pak::{
     MountedPak, PakCompression, PakReport, mount_pak, mounted_pak, write_pak, write_pak_with,
 };

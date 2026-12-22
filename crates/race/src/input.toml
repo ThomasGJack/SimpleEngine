@@ -12,3 +12,8 @@ race_camera = ["Key:KeyC", "Pad:RightTrigger"]
 race_lights = ["Key:KeyL", "Pad:DPadUp"]
 race_indicator_left = ["Key:KeyQ", "Pad:LeftThumb"]
 race_indicator_right = ["Key:KeyE", "Pad:RightThumb"]
+# Regarder autour de la voiture ; relâché, le regard revient vers la route.
+camera_look_left = ["PadAxis:RightStickX-"]
+camera_look_right = ["PadAxis:RightStickX+"]
+camera_look_up = ["PadAxis:RightStickY+"]
+camera_look_down = ["PadAxis:RightStickY-"]

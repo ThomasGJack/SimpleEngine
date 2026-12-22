@@ -13,7 +13,7 @@
     {"fill": {"field": "Chercher un fichier", "text": "sescene"}},
     {"double_click": "scenes/niveau1.sescene"},
     {"expect": {"entity": "heros", "no_entity": "balise"}},
-    {"wait": 130},
+    {"wait": 40},
     {"double_click": {"label": "scenes/sans_titre.sescene", "in": "Fichiers"}},
     {"expect": {"entity": "balise", "entities": 1, "unsaved": false}}
   ]

@@ -93,6 +93,14 @@ pub fn resolve_path(
 ) -> Option<serde_json::Value> {
     let mut parts = path.split('.');
     let (entity_name, component) = (parts.next()?, parts.next()?);
+    let own = match entity_name {
+        crate::player_hud::LOCAL_PLAYER => crate::player_hud::value(world, component),
+        crate::key_labels::KEYS => crate::key_labels::value(world, component),
+        _ => None,
+    };
+    if let Some(value) = own {
+        return se_ui::field_at(&value, parts).cloned();
+    }
     let entity = if entity_name == se_ui::orders::PLAYER {
         local_player(world)?
     } else {
@@ -195,10 +203,26 @@ pub fn apply_bindings(world: &mut World, registry: &ComponentRegistry) {
         return;
     };
     let paths = flow.binding_paths();
+    let reads = |root: &str| {
+        paths
+            .iter()
+            .any(|p| p.split('.').next().is_some_and(|first| first == root))
+    };
+    if reads(crate::player_hud::LOCAL_PLAYER) {
+        crate::player_hud::refresh(world);
+    }
+    if reads(crate::key_labels::KEYS) {
+        crate::key_labels::ensure(world);
+    }
     if !paths.is_empty() {
         let values: std::collections::HashMap<String, serde_json::Value> = paths
             .into_iter()
-            .filter_map(|p: String| resolve_path(world, registry, &p).map(|v| (p, v)))
+            .filter_map(|p: String| {
+                // Sinon une valeur d'écran (`online.lan`), rangée sous le même nom.
+                let value = resolve_path(world, registry, &p)
+                    .or_else(|| serde_json::to_value(flow.stored(&p)?).ok())?;
+                Some((p, value))
+            })
             .collect();
         flow.apply_bindings(&|p| values.get(p).cloned());
     }
@@ -225,16 +249,17 @@ fn panel_pointer(
     crate::world_panels::pointer(world, &view, click).1
 }
 
-/// Ce que le moteur fait lui-même des événements des écrans : options, accessibilité et repère
-/// de la carte. Renvoie les lignes pour la console.
+/// Ce que le moteur fait lui-même des événements des écrans : options, accessibilité, choix
+/// gardés d'une partie à l'autre et repère de la carte. Renvoie les lignes pour la console.
 pub fn on_events(world: &mut World, events: &[FlowEvent]) -> Option<String> {
     crate::world_map::on_events(world, events);
-    let options = crate::player_options::on_events(world, events);
-    let access = crate::accessibility::on_events(world, events);
-    match (options, access) {
-        (Some(a), Some(b)) => Some(format!("{a}\n{b}")),
-        (a, b) => a.or(b),
-    }
+    let lines = [
+        crate::menu_memory::on_events(world, events),
+        crate::player_options::on_events(world, events),
+        crate::accessibility::on_events(world, events),
+    ];
+    let lines: Vec<String> = lines.into_iter().flatten().collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 /// UI en jeu d'un client.

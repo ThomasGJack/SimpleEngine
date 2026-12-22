@@ -227,6 +227,11 @@ pub struct CarSpec {
     /// Modèle `.glb` du projet, à la place de la carrosserie du moteur.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// Repeint ce modèle de `color`, si un de ses matériaux s'appelle « paint », « peinture » ou
+    /// « carrosserie ». Mis par le choix du joueur ([`crate::garage`]) ; sans lui, le modèle garde
+    /// ses couleurs.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub paint: bool,
     /// Bruit du moteur ; absent : celui du style.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engine_sound: Option<se_audio::EngineSound>,
@@ -243,6 +248,7 @@ impl Default for CarSpec {
             max_speed_kmh: None,
             tuning: BTreeMap::new(),
             model: None,
+            paint: false,
             engine_sound: None,
         }
     }
@@ -473,6 +479,10 @@ pub struct RaceGame {
     pub skill: Option<f32>,
     /// Voitures, dans l'ordre de la grille ; la première est celle du joueur.
     pub cars: Vec<CarSpec>,
+    /// Voitures proposées au choix du joueur (`name` : nom de la voiture) ; vide : les modèles
+    /// différents de la grille.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub garage: Vec<CarSpec>,
     /// Voitures de la circulation, qui roulent tranquillement.
     pub traffic: u32,
     /// Route qui revient à son départ.
@@ -506,6 +516,7 @@ impl Default for RaceGame {
             difficulty: Difficulty::default(),
             skill: None,
             cars: default_cars(8),
+            garage: Vec::new(),
             traffic: 0,
             closed: true,
             width: 12.0,
@@ -642,6 +653,12 @@ impl RaceGame {
                 self.cars.len()
             ));
         }
+        if self.garage.len() > MAX_CARS {
+            return bad(format!(
+                "garage : {} voitures, {MAX_CARS} au plus",
+                self.garage.len()
+            ));
+        }
         if !(1..=99).contains(&self.laps) {
             return bad(format!("laps = {} hors limites (1 à 99)", self.laps));
         }
@@ -655,7 +672,7 @@ impl RaceGame {
         range("decor", self.decor, 0.0, 3.0)?;
         range("skill", self.opponent_skill(), 0.4, 1.0)?;
         let water = self.on_water();
-        for car in &self.cars {
+        for car in self.cars.iter().chain(&self.garage) {
             if (car.style.family() == Family::Boat) != water {
                 return bad(format!(
                     "« {} » ({}) ne peut pas courir avec « {} » ({}) : un circuit est sur la terre ou sur l'eau, donc des bateaux pour tous ou pour personne (race_cars avec car: \"all\")",

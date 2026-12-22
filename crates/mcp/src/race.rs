@@ -130,7 +130,7 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "race_cars",
-            description: "Change les voitures, motos ou bateaux : `count` (nombre sur la grille), et pour la voiture `car` (0 = joueur, défaut ; \"all\" = toutes, \"opponents\" = adversaires) : `name`, `style`, `color` (rouge, bleu… ou #rrggbb), `handling` (facile, normale, glissante, realiste : pneus, suspension, freins, moteur, boîte et dégâts simulés), `suspension` (souple : la caisse plonge et penche davantage ; normale ; ferme : elle reste à plat), `max_speed` (km/h), `tuning` (réglages fins d'une voiture réaliste, posés sur ceux du style : {\"mass\": 1350, \"power_kw\": 300, \"front_drive\": 0.4, \"tyre_grip\": 1.1}, mêmes noms que vehicle_set_params ; null retire un réglage), `vehicle` (fichier .sevehicle des assets : la voiture réaliste reprend tous ses réglages et son modèle), `model` (.glb des assets à la place du modèle fourni, \"\" pour y revenir ; ses roues tournent et braquent si leurs objets s'appellent wheel_fl, wheel_fr, wheel_rl et wheel_rr), `engine` (bruit du moteur : berline, citadine, sportive, gt, muscle, rallye, police, piste, tout_terrain, camion, moto, electrique, ou un objet `{\"preset\": \"muscle\", \"crackle\": 0.8}` ; détail des réglages dans vehicle_sound). Ex. « une petite sportive rouge facile à conduire » → style sportive, color rouge, handling facile. Motos : moto, moto-sport, moto-cross, scooter, mélangeables avec des voitures. Bateaux : hors-bord, vedette, jet-ski ; donner un bateau au joueur ou à `all` met tout le monde sur l'eau et le circuit entre des bouées (tracé gardé s'il reste praticable), une voiture ou une moto ramène sur la terre. Annulable.",
+            description: "Change les voitures, motos ou bateaux : `count` (nombre sur la grille), et pour la voiture `car` (0 = joueur, défaut ; \"all\" = toutes, \"opponents\" = adversaires) : `name`, `style`, `color` (rouge, bleu… ou #rrggbb), `handling` (facile, normale, glissante, realiste : pneus, suspension, freins, moteur, boîte et dégâts simulés), `suspension` (souple : la caisse plonge et penche davantage ; normale ; ferme : elle reste à plat), `max_speed` (km/h), `tuning` (réglages fins d'une voiture réaliste, posés sur ceux du style : {\"mass\": 1350, \"power_kw\": 300, \"front_drive\": 0.4, \"tyre_grip\": 1.1}, mêmes noms que vehicle_set_params ; null retire un réglage), `vehicle` (fichier .sevehicle des assets : la voiture réaliste reprend tous ses réglages et son modèle), `model` (.glb des assets à la place du modèle fourni, \"\" pour y revenir ; ses roues tournent et braquent si leurs objets s'appellent wheel_fl, wheel_fr, wheel_rl et wheel_rr), `engine` (bruit du moteur : berline, citadine, sportive, gt, muscle, rallye, police, piste, tout_terrain, camion, moto, electrique, ou un objet `{\"preset\": \"muscle\", \"crackle\": 0.8}` ; détail des réglages dans vehicle_sound). `garage` : voitures que le joueur peut choisir au menu et en ligne, ex. [{\"name\": \"Orvane\", \"model\": \"models/orvane.glb\", \"style\": \"gt\"}] (liste vide : celles de la grille). Ex. « une petite sportive rouge facile à conduire » → style sportive, color rouge, handling facile. Motos : moto, moto-sport, moto-cross, scooter, mélangeables avec des voitures. Bateaux : hors-bord, vedette, jet-ski ; donner un bateau au joueur ou à `all` met tout le monde sur l'eau et le circuit entre des bouées (tracé gardé s'il reste praticable), une voiture ou une moto ramène sur la terre. Annulable.",
             schema: object(
                 json!({
                     "count": { "type": "integer", "minimum": 1, "maximum": MAX_CARS },
@@ -140,7 +140,8 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
                     "max_speed": number, "model": { "type": "string" },
                     "tuning": { "type": "object", "additionalProperties": { "type": ["number", "null"] } },
                     "vehicle": { "type": "string" },
-                    "engine": { "description": "Bruit du moteur : un nom, \"auto\" (celui du style) ou un objet de réglages" }
+                    "engine": { "description": "Bruit du moteur : un nom, \"auto\" (celui du style) ou un objet de réglages" },
+                    "garage": { "type": "array", "maxItems": MAX_CARS, "items": { "type": "object" } }
                 }),
                 &[],
             ),
@@ -270,6 +271,7 @@ struct CarsArgs {
     vehicle: Option<String>,
     model: Option<String>,
     engine: Option<Value>,
+    garage: Option<Vec<CarSpec>>,
 }
 
 #[derive(Deserialize)]
@@ -787,6 +789,7 @@ impl ToolContext<'_> {
                     }
                 }
                 file.multiplayer = Some(se_build::MultiplayerSettings {
+                    names: true,
                     server: SERVER_FILE.to_owned(),
                     address: file
                         .multiplayer
@@ -1112,6 +1115,16 @@ impl ToolContext<'_> {
                 n..n + 1
             }
         };
+        if let Some(garage) = a.garage {
+            for car in &garage {
+                if let Some(model) = &car.model
+                    && !self.race_file(model).is_file()
+                {
+                    return Err(format!("modèle « {model} » introuvable dans les assets"));
+                }
+            }
+            game.garage = garage;
+        }
         let color = a.color.as_deref().map(color_of).transpose()?;
         if let Some(model) = a.model.as_deref().filter(|m| !m.is_empty())
             && !self.race_file(model).is_file()
@@ -1194,9 +1207,9 @@ impl ToolContext<'_> {
         {
             twin.color = old;
         }
-        if game.cars == open.game.cars {
+        if game.cars == open.game.cars && game.garage == open.game.garage {
             return Err(
-                "rien à changer : donner count, name, style, color, handling, suspension, max_speed, tuning, vehicle, model ou engine"
+                "rien à changer : donner count, name, style, color, handling, suspension, max_speed, tuning, vehicle, model, engine ou garage"
                     .to_owned(),
             );
         }
