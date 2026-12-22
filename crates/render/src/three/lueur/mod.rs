@@ -31,6 +31,7 @@ pub use field::{FIELD_MAX_RES, MeshField};
 
 use super::maille::NearInstance;
 use super::post::{Lueur, LueurMode};
+use super::raytrace::SceneTlas;
 use super::renderer::ModelInstance;
 use crate::GpuContext;
 
@@ -568,6 +569,7 @@ enum Slot {
     IrrOut,
     VisOut,
     Tlas,
+    TlasMoving,
 }
 
 impl Slot {
@@ -591,6 +593,7 @@ impl Slot {
             Slot::IrrOut => 16,
             Slot::VisOut => 17,
             Slot::Tlas => 18,
+            Slot::TlasMoving => 19,
         }
     }
 
@@ -632,7 +635,7 @@ impl Slot {
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 count: None,
             },
-            Slot::Tlas => wgpu::BindGroupLayoutEntry {
+            Slot::Tlas | Slot::TlasMoving => wgpu::BindGroupLayoutEntry {
                 binding: b,
                 visibility: c,
                 ty: wgpu::BindingType::AccelerationStructure {
@@ -677,7 +680,7 @@ const BLEND_SLOTS: &[Slot] = &[
 
 fn with_tlas(slots: &[Slot]) -> Vec<Slot> {
     let mut v = slots.to_vec();
-    v.push(Slot::Tlas);
+    v.extend([Slot::Tlas, Slot::TlasMoving]);
     v
 }
 
@@ -1070,7 +1073,7 @@ impl LueurRenderer {
         // Phase 73 : occurrences Maille proches et version de l'ensemble.
         (maille, maille_version): (&[NearInstance], u64),
         timing: (f32, bool, bool),
-        tlas: Option<&wgpu::Tlas>,
+        tlas: Option<SceneTlas<'_>>,
     ) -> bool {
         // Phase 97 : `spread` répartit les cascades lointaines sur plusieurs images.
         let (dt, continuous, spread) = timing;
@@ -1423,7 +1426,10 @@ impl LueurRenderer {
                         Slot::RaysRw | Slot::RaysRo => res.rays.as_entire_binding(),
                         Slot::IrrOut => wgpu::BindingResource::TextureView(&res.irr_b_view),
                         Slot::VisOut => wgpu::BindingResource::TextureView(&res.vis_b_view),
-                        Slot::Tlas => wgpu::BindingResource::AccelerationStructure(tlas?),
+                        Slot::Tlas => wgpu::BindingResource::AccelerationStructure(tlas?.still),
+                        Slot::TlasMoving => {
+                            wgpu::BindingResource::AccelerationStructure(tlas?.moving)
+                        }
                     };
                     Some(wgpu::BindGroupEntry {
                         binding: s.binding(),

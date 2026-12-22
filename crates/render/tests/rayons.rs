@@ -434,3 +434,63 @@ fn merged_far_objects_stay_in_ray_traced_shadows_and_reflections() {
         "la fusion change {changed} pixels des ombres ou reflets"
     );
 }
+
+/// Phase 65 : ce qui bouge a sa propre TLAS. Le décor n'est refait qu'au départ de l'objet, et
+/// l'image est au bit près celle d'une scène construite d'un bloc.
+#[test]
+fn moving_objects_leave_the_scenery_structure_alone_without_changing_the_image() {
+    let build = || {
+        let mut renderer = OffscreenRenderer::new(W, H).ok()?;
+        let mut instances = scene(&mut renderer).instances;
+        let car = renderer
+            .load_model(&ModelData::cube(1.0, [0.1, 0.3, 0.9, 1.0]))
+            .unwrap();
+        instances.push(ModelInstance::new(car, Mat4::IDENTITY));
+        Some((renderer, instances))
+    };
+    let (Some((mut moved, mut instances)), Some((mut still, _))) = (build(), build()) else {
+        eprintln!("pas de GPU : test ignoré");
+        return;
+    };
+    if !moved.gpu().ray_tracing().ray_query {
+        eprintln!("GPU sans ray tracing : test ignoré");
+        return;
+    }
+    let mut post = settings(true);
+    post.lueur.enabled = true;
+    let last = instances.len() - 1;
+    let mut started = [0; 2];
+    for i in 0..12u16 {
+        let x = 1.6 + 0.05 * f32::from(i);
+        instances[last].transform = Mat4::from_translation(Vec3::new(x, 0.5, 1.5));
+        moved
+            .draw_3d(&frame(&instances, post.clone(), camera()))
+            .unwrap();
+        if i == 2 {
+            started = moved.renderer_3d().unwrap().ray_tracing_stats().rebuilds;
+        }
+    }
+    let stats = moved.renderer_3d().unwrap().ray_tracing_stats().clone();
+    assert_eq!(stats.rebuilds[0], started[0], "décor refait : {stats:?}");
+    assert_eq!(stats.rebuilds[1], started[1] + 9, "{stats:?}");
+    assert_eq!(stats.instances as usize, instances.len());
+
+    // Même nombre d'images (le bruit des rayons en dépend), objet immobile dès le départ : tout
+    // est dans la TLAS du décor. La capture est isolée, sans historique, et sans Lueur.
+    for _ in 0..12 {
+        still
+            .draw_3d(&frame(&instances, post.clone(), camera()))
+            .unwrap();
+    }
+    let rebuilds = still.renderer_3d().unwrap().ray_tracing_stats().rebuilds;
+    assert_eq!(rebuilds, [1, 1]);
+    let capture = Frame3d {
+        continuous: false,
+        ..frame(&instances, settings(true), camera())
+    };
+    let a = moved.render_3d(&capture).unwrap();
+    let b = still.render_3d(&capture).unwrap();
+    save("mobile", &a);
+    let differing = a.rgba().iter().zip(b.rgba()).filter(|(x, y)| x != y);
+    assert_eq!(differing.count(), 0, "l'image change avec deux TLAS");
+}

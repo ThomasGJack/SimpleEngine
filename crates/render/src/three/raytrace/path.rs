@@ -4,6 +4,7 @@
 
 use glam::{Mat4, Vec3};
 
+use super::SceneTlas;
 use crate::GpuContext;
 
 #[repr(C)]
@@ -75,6 +76,14 @@ impl PathTracer {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::AccelerationStructure {
+                        vertex_return: true,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
                     visibility: wgpu::ShaderStages::COMPUTE,
                     ty: wgpu::BindingType::AccelerationStructure {
                         vertex_return: true,
@@ -183,7 +192,7 @@ impl PathTracer {
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        (tlas, colors): (&wgpu::Tlas, &[[f32; 4]]),
+        (tlas, colors): (SceneTlas<'_>, &[[f32; 4]]),
         view: &TraceView,
         (target, size): (&wgpu::TextureView, (u32, u32)),
         settings: PathTraceSettings,
@@ -243,7 +252,11 @@ impl PathTracer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::AccelerationStructure(tlas),
+                    resource: wgpu::BindingResource::AccelerationStructure(tlas.still),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::AccelerationStructure(tlas.moving),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,

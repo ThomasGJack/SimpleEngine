@@ -17,6 +17,7 @@ struct Params {
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var tlas: acceleration_structure<vertex_return>;
+@group(0) @binding(4) var tlas_moving: acceleration_structure<vertex_return>;
 @group(0) @binding(2) var<storage, read> colors: array<vec4<f32>>;
 @group(0) @binding(3) var out_tex: texture_storage_2d<rgba16float, write>;
 
@@ -37,11 +38,11 @@ struct Hit {
     color: vec3<f32>,
 };
 
-fn trace(origin: vec3<f32>, dir: vec3<f32>) -> Hit {
+fn trace_static(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
     var out: Hit;
     out.found = false;
     var rq: ray_query<vertex_return>;
-    rayQueryInitialize(&rq, tlas, RayDesc(0u, 0xFFu, 0.001, 100000.0, origin, dir));
+    rayQueryInitialize(&rq, tlas, RayDesc(0u, 0xFFu, 0.001, t_max, origin, dir));
     rayQueryProceed(&rq);
     let h = rayQueryGetCommittedIntersection(&rq);
     if h.kind == RAY_QUERY_INTERSECTION_NONE {
@@ -60,11 +61,50 @@ fn trace(origin: vec3<f32>, dir: vec3<f32>) -> Hit {
     return out;
 }
 
+fn trace_moving(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> Hit {
+    var out: Hit;
+    out.found = false;
+    var rq: ray_query<vertex_return>;
+    rayQueryInitialize(&rq, tlas_moving, RayDesc(0u, 0xFFu, 0.001, t_max, origin, dir));
+    rayQueryProceed(&rq);
+    let h = rayQueryGetCommittedIntersection(&rq);
+    if h.kind == RAY_QUERY_INTERSECTION_NONE {
+        return out;
+    }
+    let v = getCommittedHitVertexPositions(&rq);
+    let n_obj = cross(v[1] - v[0], v[2] - v[0]);
+    var n = normalize(h.object_to_world * vec4<f32>(n_obj, 0.0));
+    if dot(n, dir) > 0.0 {
+        n = -n;
+    }
+    out.found = true;
+    out.t = h.t;
+    out.normal = n;
+    out.color = colors[h.instance_custom_data].rgb;
+    return out;
+}
+
+// Point touché le plus proche, décor immobile et objets qui bougent confondus.
+fn trace(origin: vec3<f32>, dir: vec3<f32>) -> Hit {
+    let still = trace_static(origin, dir, 100000.0);
+    let moving = trace_moving(origin, dir, max(select(100000.0, still.t, still.found), 0.002));
+    if moving.found && (!still.found || moving.t < still.t) {
+        return moving;
+    }
+    return still;
+}
+
 fn occluded(origin: vec3<f32>, dir: vec3<f32>) -> bool {
     var rq: ray_query<vertex_return>;
     rayQueryInitialize(&rq, tlas, RayDesc(4u, 0xFFu, 0.001, 100000.0, origin, dir));
     rayQueryProceed(&rq);
-    return rayQueryGetCommittedIntersection(&rq).kind != RAY_QUERY_INTERSECTION_NONE;
+    if rayQueryGetCommittedIntersection(&rq).kind != RAY_QUERY_INTERSECTION_NONE {
+        return true;
+    }
+    var moving: ray_query<vertex_return>;
+    rayQueryInitialize(&moving, tlas_moving, RayDesc(4u, 0xFFu, 0.001, 100000.0, origin, dir));
+    rayQueryProceed(&moving);
+    return rayQueryGetCommittedIntersection(&moving).kind != RAY_QUERY_INTERSECTION_NONE;
 }
 
 fn sky(dir: vec3<f32>) -> vec3<f32> {
