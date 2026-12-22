@@ -22,6 +22,10 @@ use crate::theme::{self, color};
 
 const CURVES: [&str; 5] = ["linear", "smooth", "ease_in", "ease_out", "step"];
 
+/// Lignes de la timeline qui ne sont pas des os.
+const EVENT_ROW: &str = "Événements";
+const ROOT_ROW: &str = "Déplacement";
+
 /// État du panneau.
 pub struct PantinPanel {
     path: String,
@@ -54,6 +58,8 @@ pub struct PantinPanel {
     cine_target: String,
     cine_start: f32,
     export_path: String,
+    event_name: String,
+    forward: f32,
     message: String,
 }
 
@@ -90,6 +96,8 @@ impl Default for PantinPanel {
             cine_target: String::new(),
             cine_start: 0.0,
             export_path: "models/personnage_anim.glb".to_owned(),
+            event_name: "hit".to_owned(),
+            forward: 1.0,
             message: String::new(),
         }
     }
@@ -279,6 +287,8 @@ impl Viewer<'_> {
                 .color(color::MUTED),
             );
         });
+        self.pantin_actions_row(ui, &clip);
+        let p = &mut self.ui_state.pantin;
         let rows: Vec<(String, Vec<f32>, bool)> = {
             let mut rows: Vec<(String, Vec<f32>, bool)> = Vec::new();
             for layer in &clip.layers {
@@ -297,6 +307,15 @@ impl Viewer<'_> {
                         true,
                     ));
                 }
+            }
+            // Ce que le clip fait en jeu (phase 125) : une ligne chacun, en haut.
+            if !clip.root.keys.is_empty() {
+                let times = clip.root.keys.iter().map(|k| k.t).collect();
+                rows.insert(0, (ROOT_ROW.to_owned(), times, true));
+            }
+            if !clip.events.is_empty() {
+                let times = clip.events.iter().map(|e| e.t).collect();
+                rows.insert(0, (EVENT_ROW.to_owned(), times, false));
             }
             rows
         };
@@ -360,13 +379,34 @@ impl Viewer<'_> {
                 }
             }
         }
+        for event in &clip.events {
+            // Trait sur toute la hauteur : on voit quelle pose tombe sur l'événement.
+            let x = x_of(event.t);
+            painter.line_segment(
+                [Pos2::new(x, track_rect.top()), Pos2::new(x, rect.bottom())],
+                Stroke::new(1.0, Color32::from_rgb(230, 120, 90)),
+            );
+            painter.text(
+                Pos2::new(x + 7.0, track_rect.top() + row_h * 0.5),
+                Align2::LEFT_CENTER,
+                &event.name,
+                FontId::proportional(10.0),
+                color::TEXT,
+            );
+        }
         let head = x_of(p.time);
         painter.line_segment(
             [Pos2::new(head, rect.top()), Pos2::new(head, rect.bottom())],
             Stroke::new(2.0, color::ACCENT),
         );
         if let Some((bone, t)) = clicked_key {
-            p.bone = bone;
+            if bone == EVENT_ROW {
+                if let Some(e) = clip.events.iter().find(|e| (e.t - t).abs() < 1e-4) {
+                    p.event_name.clone_from(&e.name);
+                }
+            } else if bone != ROOT_ROW {
+                p.bone = bone;
+            }
             p.time = t;
             p.load_key_values();
         } else if let Some(pos) = pointer
@@ -380,6 +420,57 @@ impl Viewer<'_> {
         if preview {
             let args = json!({"path": p.path, "t": p.time});
             let _ = self.state.run_tool_quiet("pantin_inspect", args);
+        }
+    }
+
+    /// Événement et déplacement du clip : ce qu'il fait en jeu (phase 125).
+    fn pantin_actions_row(&mut self, ui: &mut Ui, clip: &AuthoredClip) {
+        let p = &mut self.ui_state.pantin;
+        let mut action: Option<(&str, Value)> = None;
+        ui.horizontal(|ui| {
+            ui.label("Événement");
+            ui.add(egui::TextEdit::singleline(&mut p.event_name).desired_width(80.0))
+                .on_hover_text(
+                    "« hit » blesse les personnages devant ; tout autre nom arrive aux scripts",
+                );
+            let here = clip
+                .events
+                .iter()
+                .find(|e| e.name == p.event_name && (e.t - p.time).abs() < 0.02);
+            if let Some(e) = here {
+                if ui.button("Retirer").clicked() {
+                    action = Some((
+                        "pantin_event",
+                        json!({"path": p.path, "action": "remove", "name": e.name, "t": e.t}),
+                    ));
+                }
+            } else if ui
+                .add_enabled(
+                    !p.event_name.trim().is_empty(),
+                    egui::Button::new("Poser ici"),
+                )
+                .clicked()
+            {
+                action = Some((
+                    "pantin_event",
+                    json!({"path": p.path, "action": "add", "name": p.event_name.trim(), "t": p.time}),
+                ));
+            }
+            ui.separator();
+            ui.label("Avancer de");
+            ui.add(egui::DragValue::new(&mut p.forward).speed(0.05).suffix(" m"));
+            if ui.button("Appliquer").clicked() {
+                action = Some((
+                    "pantin_root_motion",
+                    json!({"path": p.path, "forward": p.forward}),
+                ));
+            }
+            if !clip.root.is_empty() && ui.button("Sans déplacement").clicked() {
+                action = Some(("pantin_root_motion", json!({"path": p.path, "clear": true})));
+            }
+        });
+        if let Some((tool, args)) = action {
+            self.pantin_tool(tool, args);
         }
     }
 

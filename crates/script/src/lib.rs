@@ -9,6 +9,11 @@
 //! état de jeu dans le composant [`Data`] ; leurs variables globales sont
 //! gelées après le chargement, si bien qu'un rechargement ne perd jamais rien.
 //!
+//! Phase 135 : les scripts réagissent. `on_enter`, `on_contact`, `on_click`,
+//! `on_player_join`… sont appelées si elles existent ([`API_EVENTS`]) ; `timer.after`,
+//! `timer.every` et `message.on` désignent une fonction par son nom et sont rangés dans
+//! l'ECS ([`ScriptState`]), jamais dans Luau.
+//!
 //! ```lua
 //! --!strict
 //! local SPEED: number = 2 -- mètres par seconde
@@ -29,15 +34,21 @@ mod component;
 mod convert;
 mod debug;
 mod error;
+mod events_api;
 mod extension;
 mod fast;
 mod flow;
 mod game;
 mod host;
 mod log;
+mod luatype;
 mod matter;
+mod spec;
+mod spec_std;
+mod state;
 mod testing;
 mod watch;
+mod zone;
 
 pub use budget::{
     DEFAULT_SCRIPT_BUDGET, DEFAULT_SCRIPTS_TICK_BUDGET, ScriptBudget, ScriptProfiler, ScriptReport,
@@ -47,14 +58,12 @@ pub use bytecode::{
     BYTECODE_EXTENSION, BytecodeCache, BytecodeKey, BytecodeStats, CompileOptions, LUAU_VERSION,
     OPTIMIZATION_LEVEL, bytecode_key,
 };
-pub use completion::{
-    API_DOCS, ApiDoc, Completion, CompletionKind, GLOBAL_FUNCTIONS, KEYWORDS, complete,
-    declared_names, modules,
-};
+pub use completion::{Completion, CompletionKind, KEYWORDS, complete, declared_names};
 pub use component::{Data, Script, register_script_component};
 pub use convert::{json_to_lua, lua_to_json};
 pub use debug::{DebugPause, StackFrame, breakable_lines};
 pub use error::ScriptError;
+pub use events_api::NET_MESSAGE_PREFIX;
 pub use extension::{RESERVED_NAMESPACES, ScriptExtension, ScriptExtensions, ScriptFn};
 pub use flow::{
     FLOW_EXTENSION, FLOW_VERSION, FlowAuthor, FlowStep, ScriptFlow, StepKind, auto_flow,
@@ -66,7 +75,14 @@ pub use host::{
     ScriptHost, add_session_hooks, memory_limit_from_env, run_scripts,
 };
 pub use log::{LogLevel, ScriptLog, ScriptLogs};
+pub use luatype::{LuaType, TypeList};
 pub use matter::install_matter;
+pub use spec::{
+    API_EVENTS, API_MODULES, API_TYPES, ApiEvent, ApiFunction, ApiParam, ApiSpec, ApiType, api,
+    api_functions, base_api, definitions, markdown, module_doc,
+};
+pub use state::{GlobalScriptStates, MAX_TIMERS, ScriptState, ScriptTimer, Subscription, TimerRef};
 pub use testing::{
     SyntaxError, TEST_SUFFIX, TestCase, TestReport, check_source, list_test_files, run_tests,
 };
+pub use zone::{Player, Zone, ZoneOccupants, update_zones};

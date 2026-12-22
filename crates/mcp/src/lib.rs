@@ -59,6 +59,7 @@ mod quality;
 mod race;
 mod reliability;
 mod render;
+mod script_events;
 mod server;
 mod talk;
 mod terrain;

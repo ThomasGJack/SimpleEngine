@@ -13,9 +13,9 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::{
-    Animator, Billboard, Camera3d, DirectionalLight, EcsError, Light2d, Lighting2d, Model3d, Name,
-    Occluder2d, ParallaxLayer, PixelStyle, PointLight, ReflectionProbe, RenderSettings, Sprite,
-    SpriteNormal, Tilemap, Transform, Transform3d, Weather2d,
+    Animator, Billboard, Camera3d, DirectionalLight, EcsError, Light2d, Lighting2d, Model3d,
+    MoveLock, Name, Occluder2d, ParallaxLayer, PixelStyle, PointLight, ReflectionProbe,
+    RenderSettings, Sprite, SpriteNormal, Tilemap, Transform, Transform3d, Weather2d,
 };
 
 /// Composants d'une entité sous forme JSON, triés par nom (sortie déterministe).
@@ -124,6 +124,7 @@ impl ComponentRegistry {
         let _ = registry.register::<Camera3d>("Camera3d");
         let _ = registry.register::<DirectionalLight>("DirectionalLight");
         let _ = registry.register::<Animator>("Animator");
+        let _ = registry.register::<MoveLock>("MoveLock");
         let _ = registry.register::<RenderSettings>("RenderSettings");
         let _ = registry.register::<crate::CrowdPriority>("CrowdPriority");
         let _ = registry.register::<crate::CrowdOutfit>("CrowdOutfit");
@@ -279,6 +280,16 @@ impl ComponentRegistry {
         Ok(out)
     }
 
+    /// `true` si `entity` porte le composant `name` (faux aussi si `name` est inconnu).
+    /// Simple test de présence, sans sérialisation.
+    #[must_use]
+    pub fn has(&self, world: &World, entity: Entity, name: &str) -> bool {
+        self.entries
+            .iter()
+            .find(|e| e.name == name)
+            .is_some_and(|entry| world.get_entity(entity).is_ok_and(|e| (entry.contains)(&e)))
+    }
+
     /// `true` si `entity` porte au moins un composant enregistré.
     #[must_use]
     pub fn has_any(&self, world: &World, entity: Entity) -> bool {
@@ -331,6 +342,8 @@ mod tests {
         let copy = copy.id();
         assert_eq!(registry.serialize_entity(&world, copy).unwrap(), json);
         assert!(registry.has_any(&world, copy));
+        assert!(registry.has(&world, copy, "Name"));
+        assert!(!registry.has(&world, copy, "Sprite") && !registry.has(&world, copy, "Rien"));
     }
 
     #[test]

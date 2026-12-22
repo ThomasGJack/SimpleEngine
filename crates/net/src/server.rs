@@ -2106,6 +2106,8 @@ impl NetServer {
                 continue;
             };
             let mut transform = start;
+            // Conduit par une animation ou un script (phase 125) : ne marche pas.
+            let locked = world.get::<se_ecs::MoveLock>(viewer.entity).is_some();
             match &mut viewer.kind {
                 ViewerKind::Remote { .. } => {
                     let count = if viewer.inputs.len() > INPUT_BACKLOG {
@@ -2129,10 +2131,14 @@ impl NetServer {
                             }
                             continue;
                         }
+                        if locked {
+                            continue;
+                        }
                         let next = step(transform, input, dt, speed);
                         transform = constrain_walk(self.walk_rule.as_ref(), transform, next);
                     }
                 }
+                ViewerKind::Bot { .. } if locked => {}
                 ViewerKind::Bot { brain } => {
                     let input = brain.next_input(transform.translation);
                     let next = step(transform, input, dt, speed);

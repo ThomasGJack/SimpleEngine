@@ -268,6 +268,8 @@ fn run_file(
             registry,
             logs: std::cell::RefCell::new(&mut logs),
             current: std::cell::RefCell::new(rel.to_owned()),
+            entity: std::cell::Cell::new(None),
+            has_function: &|_, _| Ok(()),
         };
         with_api(&lua, &api, &ctx, || {
             lua.load(&source)
@@ -319,6 +321,8 @@ fn run_file(
             registry,
             logs: std::cell::RefCell::new(&mut logs),
             current: std::cell::RefCell::new(rel.to_owned()),
+            entity: std::cell::Cell::new(None),
+            has_function: &|_, _| Ok(()),
         };
         let result = with_api(&lua, &api, &ctx, || f.call::<()>(())).and_then(|r| r);
         let case = match result {
