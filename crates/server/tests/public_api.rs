@@ -140,6 +140,11 @@ fn formats() -> BTreeMap<String, FormatSurface> {
         let oldest = kind.steps().iter().map(|s| s.from).min();
         out.get_mut(constant).unwrap().reads_from = oldest.unwrap_or(kind.version());
     }
+    // `input.toml` : la version 1 (actions seules) est lue telle quelle, sans conversion.
+    let first = "version = 1\n[actions]\njump = [\"Key:Space\"]\n";
+    if se_input::InputMap::from_toml_str(first).is_ok_and(|map| map.actions().count() == 1) {
+        out.get_mut("input::INPUT_MAP_VERSION").unwrap().reads_from = 1;
+    }
     out
 }
 
