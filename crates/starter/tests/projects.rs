@@ -104,6 +104,9 @@ fn bad_requests_explain_what_to_do() {
     // Un dossier vide convient.
     std::fs::create_dir(parent.join("Vide")).unwrap();
     assert!(planned_dir("Vide", &parent).is_ok());
+    // Un dossier incomplet mettrait le projet là où l'éditeur a été lancé.
+    let error = planned_dir("Vide", std::path::Path::new("Jeux")).unwrap_err();
+    assert!(error.to_string().contains("chemin complet"), "{error}");
     std::fs::remove_dir_all(&parent).unwrap();
 }
 

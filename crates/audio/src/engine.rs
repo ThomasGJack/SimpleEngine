@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use kira::sound::FromFileError;
@@ -36,6 +37,9 @@ pub enum AudioOutput {
     /// Moteur muet (serveur, tests, PC sans sortie audio) : tout fonctionne, rien n'est entendu.
     Silent,
 }
+
+/// Moteur en cours d'ouverture, demandé par [`AudioEngine::prepare`].
+static PREPARED: Mutex<Option<JoinHandle<Result<AudioEngine, AudioError>>>> = Mutex::new(None);
 
 /// Le gestionnaire kira dépend du backend ; on garde l'un ou l'autre.
 enum Manager {
@@ -451,6 +455,31 @@ impl AudioEngine {
     /// # Errors
     /// Seulement si le moteur muet lui-même ne peut pas être créé (ne devrait pas arriver).
     pub fn new_or_silent() -> Result<Self, AudioError> {
+        let prepared = PREPARED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        // Un fil qui a échoué sans réponse : on ouvre la carte ici.
+        prepared
+            .and_then(|thread| thread.join().ok())
+            .unwrap_or_else(Self::open_or_silent)
+    }
+
+    /// Ouvre la carte son à l'avance, sans attendre : le prochain [`Self::new_or_silent`] la
+    /// reçoit prête. Le système met jusqu'à une demi-seconde à répondre, et le jeu se figeait
+    /// d'autant à son premier son. À appeler au lancement d'un jeu qui a une fenêtre.
+    pub fn prepare() {
+        let mut prepared = PREPARED.lock().unwrap_or_else(PoisonError::into_inner);
+        if prepared.is_none() {
+            // Sans fil disponible, le premier son ouvrira la carte comme avant.
+            *prepared = std::thread::Builder::new()
+                .name("se_audio_open".to_owned())
+                .spawn(Self::open_or_silent)
+                .ok();
+        }
+    }
+
+    fn open_or_silent() -> Result<Self, AudioError> {
         Self::new().or_else(|err| {
             eprintln!("[se_audio] {err} ; audio coupé");
             Self::new_silent()
@@ -1376,6 +1405,15 @@ impl AudioEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_prepared_engine_is_handed_over_once() {
+        AudioEngine::prepare();
+        AudioEngine::prepare();
+        assert!(AudioEngine::new_or_silent().is_ok());
+        assert!(PREPARED.lock().unwrap().is_none());
+        assert!(AudioEngine::new_or_silent().is_ok());
+    }
 
     #[test]
     fn decibels_mapping() {

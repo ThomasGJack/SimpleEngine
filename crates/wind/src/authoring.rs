@@ -2,7 +2,7 @@
 //! chacune donne une seule commande annulable.
 
 use bevy_ecs::world::World;
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use se_command::{Command, EntityId, IdAllocator, entity_by_id, id_of};
 use se_ecs::{ClothPins, Environment, Name, Transform3d, WindCloth, WindSource, WindSourceKind};
 use se_physics::{Collider3d, RigidBody3d};
@@ -95,7 +95,7 @@ pub struct SourceRequest {
     /// `fan`, `rotor` ou `tornado`.
     pub kind: Option<String>,
     /// Position (m).
-    pub position: Option<[f32; 3]>,
+    pub position: Option<[f64; 3]>,
     /// Sens du souffle d'un ventilateur.
     pub direction: Option<[f32; 3]>,
     /// Rayon (m).
@@ -117,7 +117,7 @@ pub struct ClothRequest {
     /// Nom affiché dans la hiérarchie.
     pub name: Option<String>,
     /// Coin haut attaché (m).
-    pub position: Option<[f32; 3]>,
+    pub position: Option<[f64; 3]>,
     /// Angle autour de la verticale (degrés).
     pub yaw: Option<f32>,
     /// Largeur et hauteur (m).
@@ -148,6 +148,16 @@ fn number(name: &str, value: f32, low: f32, high: f32) -> Result<f32, String> {
         Err(format!(
             "« {name} » = {value} : nombre de {low} à {high} attendu"
         ))
+    }
+}
+
+/// Position demandée, exacte même loin du centre du monde (phase 113).
+fn place_of(p: [f64; 3]) -> Result<DVec3, String> {
+    let p = DVec3::from(p);
+    if p.is_finite() {
+        Ok(p)
+    } else {
+        Err("« position » contient un nombre infini ou invalide".to_owned())
     }
 }
 
@@ -363,7 +373,7 @@ pub fn source_command(world: &mut World, request: SourceRequest) -> Result<Plan,
     let mut t = transform_of(world, request.id)?;
     let moved = request.position.is_some() || request.direction.is_some() || request.id.is_none();
     if let Some(p) = request.position {
-        t.translation = point("position", p)?;
+        t.set_position(place_of(p)?);
     }
     if let Some(d) = request.direction {
         let d = point("direction", d)?;
@@ -433,7 +443,7 @@ pub fn cloth_command(world: &mut World, request: ClothRequest) -> Result<Plan, S
     let mut t = transform_of(world, request.id)?;
     let moved = request.position.is_some() || request.yaw.is_some() || request.id.is_none();
     if let Some(p) = request.position {
-        t.translation = point("position", p)?;
+        t.set_position(place_of(p)?);
     }
     if let Some(yaw) = request.yaw {
         t.rotation = Vec3::Y * number("yaw", yaw, -360.0, 360.0)?;
