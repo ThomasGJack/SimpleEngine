@@ -2,10 +2,12 @@
 //! dessus ou vue de côté selon [`CharacterView`]. La position est le centre du sprite.
 
 use bevy_ecs::entity::Entity;
+use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use rapier2d::parry::query::{ShapeCastOptions, contact};
 use rapier2d::prelude as rp;
 
+use crate::RigidBody;
 use crate::character::{
     Capsule, CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterStep,
     CharacterView, Space, Touch, free_place, step,
@@ -158,6 +160,16 @@ impl Physics {
             if body.is_dynamic() && impulse > 0.0 {
                 body.apply_impulse(v(dir * impulse), true);
             }
+        }
+    }
+
+    /// Écrit dans l'ECS la vitesse donnée par une poussée faite entre deux ticks (joueur du
+    /// réseau, balle) : une partie enregistrée la rejoue comme tout changement extérieur.
+    pub fn publish_velocity(&self, world: &mut World, entity: Entity) {
+        if let Some((linear, angular)) = self.velocity_of(entity)
+            && let Some(mut body) = world.get_mut::<RigidBody>(entity)
+        {
+            (body.velocity, body.angular_velocity) = (linear, angular);
         }
     }
 

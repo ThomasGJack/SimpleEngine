@@ -131,6 +131,9 @@ impl ServerWalker for ServerCharacters {
                     fit_capsule(world, walk, &self.config.character);
                 }
                 physics.push_bodies(&walked.pushes);
+                for push in &walked.pushes {
+                    physics.publish_velocity(world, push.entity);
+                }
             }
             world.insert_resource(physics);
         } else {
@@ -145,6 +148,9 @@ impl ServerWalker for ServerCharacters {
                     walk.state = WalkState::STANDING;
                 }
                 physics.push_bodies(&walked.pushes);
+                for push in &walked.pushes {
+                    physics.publish_velocity(world, push.entity);
+                }
             }
             world.insert_resource(physics);
         }

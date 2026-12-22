@@ -88,7 +88,7 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "combat_fire",
-            description: "Fait tirer l'entité `shooter` (ID d'entité d'un joueur, bot ou PNJ avec NetId) vers le point `aim` (m ; [x, y] dans un monde 2D, [x, y, z] dans un monde 3D), comme si le tireur voyait le monde `rewind_ms` ms dans le passé (défaut 0 ; plafond 300 ms). Passe par la même validation que les vrais clients (cadence, munitions, portée, ligne de vue, cible vivante) : sert à tester le combat. Renvoie le résultat (touché, cible, dégâts, santé restante ou raison du refus).",
+            description: "Fait tirer l'entité `shooter` (ID réseau d'un joueur, d'un bot ou d'un PNJ : `id` dans list_players) vers le point `aim` (m ; [x, y] dans un monde 2D, [x, y, z] dans un monde 3D), comme si le tireur voyait le monde `rewind_ms` ms dans le passé (défaut 0 ; plafond 300 ms). Passe par la même validation que les vrais clients (cadence, munitions, portée, ligne de vue, cible vivante) : sert à tester le combat. Renvoie le résultat (touché, cible, dégâts, santé restante ou raison du refus).",
             schema: object(
                 json!({
                     "shooter": { "type": "integer", "minimum": 1 },

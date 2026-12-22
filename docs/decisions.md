@@ -845,3 +845,25 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Coup qui blesse | Événement `hit` appliqué au même tick par `se_combat` : portée, ouverture, hauteur, décor fixe entre les deux | Une épée marche sans script ; un autre nom d'événement laisse la règle au jeu |
 | Obstacles | Rayons à deux hauteurs et glissement le long du mur (`stop_at_walls`) | Suffisant pour un pas ; le personnage solide de la phase 115 pourra remplacer cette règle, branchée par `RootMotionRule` |
 | Pieds du geste « coup d'épée » | Cibles IK calculées à partir de l'avancée du corps | Un pied posé ne glisse pas pendant que le personnage avance |
+
+## Un seul monde physique, personnage solide, physique de référence (phases 114, 115 et 150) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Moteur physique | `rapier` gardé, sans copie modifiée : ses points d'extension (`PhysicsHooks`, réglages du solveur) ont suffi | Mises à jour gratuites ; une copie modifiée reste permise si un défaut l'exige |
+| Décor fixe | Terrain, Relief et ville entrent comme colliders fixes rattachés à une entité (`insert_static`), sans entité par morceau | Des dizaines de milliers de pièces sans alourdir l'ECS |
+| Sous-pas | 60 Hz, 4 itérations, quel que soit le tick du jeu | Pile de 10 caisses immobile 60 s, pénétration au repos sous 5 mm |
+| Frottement | Modèle `Simplified` de `rapier` | Le modèle `Coulomb` donnait 6 à 14 % de frottement en moins sur une pente |
+| Rebond | Vitesse de rebond corrigée de la part de chute que le sous-pas ajoute avant le choc | Sans cela, le rebond dépend de l'instant du choc dans le sous-pas |
+| Contacts | Raideur 45 Hz, pas de réutilisation des contacts d'un pas à l'autre, sommeil après 1 s immobile | Un objet posé près de son angle de glissement s'endormait avant de partir |
+| Objets attachés | Les membres d'une famille (`Parent`) ne se cognent pas ; détachés, ils sont réveillés | Un coffre fixé sur un camion ne doit pas le pousser |
+| Contrôleur de personnage | Maison, sur les requêtes de `rapier`, le même code au serveur, chez le client et dans le navigateur | Prédiction identique au bit près |
+| Repère | En 3D, la position d'un personnage est celle de ses pieds | C'est l'origine des modèles, et rien ne bouge quand il s'accroupit |
+| Joueurs entre eux | Ils ne se bloquent pas | Le client ne connaît les autres qu'avec retard : les bloquer ferait trembler |
+| Monde sans sol | La hauteur de départ sert de sol | Les scènes d'exemple sans collision restent jouables |
+| Plateformes | Le personnage est posé là où la plateforme sera après le pas de physique ; à l'écran, elle est montrée là où le joueur est prédit | Écart sous les pieds ramené de 25 mm à 1 mm à 0,5 m/s |
+| Entrées perdues | Chaque paquet porte toutes les entrées non confirmées (3 octets chacune) | Une rafale de paquets perdus ne coûte aucune correction |
+| Coupure en l'air | Après 0,5 s de silence, le serveur termine la chute ; si le joueur revient dans les 1,5 s, il reprend où il en était | Ni joueur suspendu, ni correction au retour |
+| Obstacle au repos | Sa pose exacte est envoyée une fois, en plus des instantanés arrondis à 8 mm | Un mur décalé de 8 mm suffit à créer une correction |
+| Protocole | `PROTOCOL_VERSION` 18 | État de marche dans l'instantané, réglages du personnage dans `welcome` |
+| Terrain dans le navigateur | Les fichiers de terrain n'y sont pas chargés : la hauteur du serveur sert de sol | À lever quand Toile saura charger les terrains |

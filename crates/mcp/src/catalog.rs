@@ -97,7 +97,12 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
     (
         "physique",
-        &["physics_raycast", "physics_sweep", "physics_world"],
+        &[
+            "physics_raycast",
+            "physics_sweep",
+            "physics_world",
+            "physics_reference",
+        ],
     ),
     (
         "débogueur",

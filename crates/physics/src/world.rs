@@ -236,6 +236,12 @@ impl Physics {
         self.world.bodies.get_mut(handle)
     }
 
+    pub(crate) fn velocity_of(&self, entity: Entity) -> Option<(Vec2, f32)> {
+        let body = self.world.bodies.get(self.links.get(&entity)?.body?)?;
+        let linear = body.linvel();
+        Some((Vec2::new(linear.x, linear.y), body.angvel()))
+    }
+
     pub(crate) fn teleport(&mut self, entity: Entity, at: Vec2) {
         let Some(link) = self.links.get(&entity) else {
             return;

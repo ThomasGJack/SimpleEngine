@@ -590,8 +590,11 @@ impl Combat {
                 .map(|t| plane(t.translation));
         }
         if let Some(hit) = blocker {
-            if let Some(mut physics) = world.get_resource_mut::<Physics3d>() {
-                physics.apply_impulse(hit.entity, dir * BULLET_MOMENTUM, hit.point);
+            if let Some(mut physics) = world.remove_resource::<Physics3d>() {
+                if physics.apply_impulse(hit.entity, dir * BULLET_MOMENTUM, hit.point) {
+                    physics.publish_velocity(world, hit.entity);
+                }
+                world.insert_resource(physics);
             }
             let name = match (
                 world.get::<NetId>(hit.entity),
