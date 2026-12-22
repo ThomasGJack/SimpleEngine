@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/matter",
     "crates/liquid",
+    "crates/wind",
     "crates/anim",
     "crates/core",
     "crates/ecs",
@@ -149,6 +150,7 @@ se_walk = { path = "crates/walk" }
 se_starter = { path = "crates/starter" }
 se_matter = { path = "crates/matter" }
 se_liquid = { path = "crates/liquid" }
+se_wind = { path = "crates/wind" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"

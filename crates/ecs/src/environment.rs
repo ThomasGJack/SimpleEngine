@@ -183,7 +183,7 @@ pub struct Environment {
     /// Météo.
     #[serde(default)]
     pub weather: Weather,
-    /// Vent (X, Z) en m/s.
+    /// Vent moyen (X, Z) en m/s, à 10 m du sol en terrain dégagé (mesure des stations météo).
     #[serde(default = "Environment::default_wind")]
     pub wind: [f32; 2],
     /// Saison.
@@ -192,6 +192,20 @@ pub struct Environment {
     /// Neige accumulée (0 à 1) : monte quand il neige, fond sinon.
     #[serde(default)]
     pub snow: f32,
+    /// Force des rafales : 1 = naturelle, 0 = vent régulier.
+    #[serde(default = "Environment::default_gusts")]
+    pub gusts: f32,
+    /// Rugosité du sol en mètres (0,0002 mer, 0,05 prairie, 1 forêt) : plus elle est grande,
+    /// plus le vent est freiné près du sol et turbulent.
+    #[serde(default = "Environment::default_roughness")]
+    pub roughness: f32,
+    /// Chemin parcouru par le vent (X, Z) en mètres : place les rafales. Avance seul.
+    #[serde(default, skip_serializing_if = "is_still")]
+    pub wind_drift: [f32; 2],
+}
+
+fn is_still(drift: &[f32; 2]) -> bool {
+    *drift == [0.0; 2]
 }
 
 impl Default for Environment {
@@ -203,11 +217,16 @@ impl Default for Environment {
             wind: Self::default_wind(),
             season: Season::Summer,
             snow: 0.0,
+            gusts: Self::default_gusts(),
+            roughness: Self::default_roughness(),
+            wind_drift: [0.0; 2],
         }
     }
 }
 
 impl Environment {
+    /// Les rafales se répètent au bout de cette distance (m).
+    pub const GUST_PERIOD: f32 = 1024.0;
     /// Neige accumulée par seconde quand il neige (couche complète en 2 min).
     pub const SNOW_RATE: f32 = 1.0 / 120.0;
     /// Fonte par seconde (4 min ; 3 fois plus lente en hiver).
@@ -222,9 +241,27 @@ impl Environment {
     fn default_wind() -> [f32; 2] {
         [2.0, 1.0]
     }
+    fn default_gusts() -> f32 {
+        1.0
+    }
+    fn default_roughness() -> f32 {
+        0.05
+    }
 
-    /// Avance de `dt` secondes : heure, neige qui tombe ou fond. Déterministe.
+    /// Chemin du vent `seconds` secondes plus tard (ou plus tôt).
+    #[must_use]
+    pub fn drift_after(&self, seconds: f64) -> [f32; 2] {
+        let period = f64::from(Self::GUST_PERIOD);
+        std::array::from_fn(|i| {
+            let d = f64::from(self.wind_drift[i]) + f64::from(self.wind[i]) * seconds;
+            let d = d.rem_euclid(period) as f32;
+            if d.is_finite() { d } else { 0.0 }
+        })
+    }
+
+    /// Avance de `dt` secondes : heure, rafales, neige qui tombe ou fond. Déterministe.
     pub fn advance(&mut self, dt: f32) {
+        self.wind_drift = self.drift_after(f64::from(dt));
         if self.day_length > 0.0 {
             self.time_of_day = (self.time_of_day + dt * 24.0 / self.day_length).rem_euclid(24.0);
         }

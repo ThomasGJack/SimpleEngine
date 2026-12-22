@@ -48,6 +48,7 @@ mod registry;
 mod render_settings;
 mod scatter;
 mod ui_label;
+mod wind;
 
 pub use bevy_ecs;
 pub use components::{Name, Sprite, SpriteFilter, Transform};
@@ -95,3 +96,4 @@ pub use render_settings::{
 };
 pub use scatter::ScatterField;
 pub use ui_label::{LabelAnchor, UiLabel};
+pub use wind::{ClothPins, WindBlocker, WindCloth, WindSource, WindSourceKind};
