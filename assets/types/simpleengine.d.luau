@@ -128,6 +128,18 @@ declare material: {
     list: (args: {query: string?, family: string?}) -> {string},
 }
 
+-- Liquides réels : cuves, lacs, flottaison, reflets
+declare liquid: {
+    -- Crée ou modifie une cuve de vrais liquides, rangés par densité, et renvoie son identifiant.
+    tank: (args: {id: EntityId?, position: {number}?, size: {number}?, contents: {{liquid: string, liters: number}}?, add: {{liquid: string, liters: number}}?, outlet: {diameter: number?, length: number?, height: number?, open: boolean?, into: EntityId?}?, glass: boolean?}) -> EntityId,
+    -- Crée ou modifie un lac, une mer ou une rivière de n'importe quel liquide.
+    surface: (args: {id: EntityId?, position: {number}?, size: {number}?, depth: number?, liquid: string?, wave_height: number?, flow: {number}?}) -> EntityId,
+    -- Niveaux et débits des cuves, part immergée des objets, au dernier tick.
+    state: (args: {id: EntityId?}) -> {tanks: {any}, bodies: {any}, problems: {string}},
+    -- Reflet selon l'angle (degrés) et couleur selon l'épaisseur (mètres) d'un liquide.
+    optics: (args: {liquid: string, angles: {number}?, meters: {number}?}) -> any,
+}
+
 -- Caméra du jeu
 declare camera: {
     -- Caméra du jeu, ou nil s'il n'y en a pas encore.
