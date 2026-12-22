@@ -10,7 +10,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use se_ecs::Model3d;
 use se_gen::write_glb;
-use se_vehicle::{Vehicle, default_collider, paint};
+use se_vehicle::{Cabin, Vehicle, default_collider, paint};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -327,6 +327,7 @@ pub(crate) fn dress(world: &mut World, entity: Entity, spec: &CarSpec) -> Result
         type_name: spec.style.name().to_owned(),
         params,
         seats,
+        cabin: Cabin::default(),
     };
     if let Some(mut shown) = car.get_mut::<Model3d>()
         && shown.model != model
