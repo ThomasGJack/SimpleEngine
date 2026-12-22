@@ -1361,7 +1361,8 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Émission | Un objet lumineux éclaire vraiment son entourage (Lueur, reflets, ultra) ; la surface d'une lampe est vue mais ne compte pas deux fois | Un néon ou une fenêtre éclaire sans réglage |
 | Ultra | Lumière de chaque pixel calculée par les mêmes rayons que la référence, un chemin par pixel et par image, puis débruitée | Même calcul des deux côtés : l'écart restant ne vient que du débruitage |
 | Haute | Reflets par rayons avec le vrai matériau, Lueur pour l'indirect, occlusion sur la lumière indirecte seulement | L'occlusion assombrissait aussi la lumière directe |
-| Verre | Trois classes de transparence pour les ombres par rayons, sans teinte | Trois rayons courts au lieu de relire chaque matériau ; la teinte n'est juste qu'en ultra |
+| Verre | Chaque face laisse (1 − reflet) × (1 − opacité) × √couleur, partout : ombres par rayons, carte de teinte du soleil sans ray tracing, fond vu à travers | Même calcul que la référence ; la carte de teinte et la passe de filtre n'existent que si la scène montre du verre |
+| Lissage entre images | En ultra, vue immobile : vraie moyenne ; ailleurs, un point très lumineux pèse moins | La moyenne pondérée perdait jusqu'à un quart de la lumière des petites lampes, mais elle évite le scintillement en mouvement |
 | Sonde de réflexion | Posée seule hors des objets quand la scène n'en choisit pas la place | Un métal reflétait l'intérieur de l'objet où la sonde tombait |
 | Préréglage bas | Garde sa lumière ambiante uniforme : une pièce fermée et éteinte n'y est pas noire | Aucun calcul d'éclairage indirect sur les petites machines |
 

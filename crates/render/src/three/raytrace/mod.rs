@@ -50,6 +50,9 @@ pub(crate) struct HitMaterial {
     /// Lumière émise.
     pub emission: [f32; 3],
     pub roughness: f32,
+    /// Part de lumière laissée par chaque face d'un objet transparent.
+    pub through: [f32; 3],
+    pub pad: f32,
 }
 
 /// Une instance de la TLAS : maillage (modèle, n°), transformation, matériau.
@@ -60,8 +63,7 @@ pub(crate) struct TraceInstance {
     pub transform: Mat4,
     pub material: HitMaterial,
     /// Verre ou alpha : les rayons d'ombre de la référence le traversent.
-    /// Part de lumière qui traverse l'objet ; `None` : opaque.
-    pub through: Option<f32>,
+    pub through: bool,
     /// Surface d'une lampe : vue dans les reflets, elle ne fait pas d'ombre à sa propre lumière.
     pub lamp: bool,
     /// Carré de décor lointain fusionné (HLOD).
@@ -87,19 +89,6 @@ pub(crate) const NO_SOURCE: u32 = u32::MAX;
 const MASK_OPAQUE: u8 = 0x01;
 const MASK_LAMP: u8 = 0x20;
 const MASK_TRANSPARENT: u8 = 0x02;
-
-/// Masque d'un objet transparent : un bit de plus dit à peu près combien de lumière le traverse.
-/// `transmission.wgsl` lance un rayon par classe au lieu de relire chaque matériau.
-fn through_mask(through: f32) -> u8 {
-    MASK_TRANSPARENT
-        | if through >= 0.75 {
-            0x04
-        } else if through >= 0.4 {
-            0x08
-        } else {
-            0x10
-        }
-}
 
 /// Lumière qui traverse les objets transparents, sur les ombres et les reflets ray tracés.
 pub(crate) const TRANSMISSION_WGSL: &str = include_str!("transmission.wgsl");
@@ -293,11 +282,11 @@ fn instance_hash(i: &TraceInstance) -> u64 {
         h ^= h >> 29;
     };
     mix(i.model, i.mesh as u32);
-    mix(i.through.unwrap_or(2.0).to_bits(), u32::from(i.lamp));
+    mix(u32::from(i.through), u32::from(i.lamp));
     for [a, b] in i.transform.to_cols_array().as_chunks::<2>().0 {
         mix(a.to_bits(), b.to_bits());
     }
-    let material = bytemuck::cast::<HitMaterial, [u32; 8]>(i.material);
+    let material = bytemuck::cast::<HitMaterial, [u32; 12]>(i.material);
     for [a, b] in material.as_chunks::<2>().0 {
         mix(*a, *b);
     }
@@ -351,7 +340,8 @@ impl RayTracer {
             vertex_count,
             index_format: Some(wgpu::IndexFormat::Uint32),
             index_count: Some(index_count),
-            flags: wgpu::AccelerationStructureGeometryFlags::OPAQUE,
+            flags: wgpu::AccelerationStructureGeometryFlags::OPAQUE
+                | wgpu::AccelerationStructureGeometryFlags::NO_DUPLICATE_ANY_HIT_INVOCATION,
         };
         let blas = device.create_blas(
             &wgpu::CreateBlasDescriptor {
@@ -469,8 +459,10 @@ impl RayTracer {
                     first + n,
                     if inst.lamp {
                         MASK_LAMP
+                    } else if inst.through {
+                        MASK_TRANSPARENT
                     } else {
-                        inst.through.map_or(MASK_OPAQUE, through_mask)
+                        MASK_OPAQUE
                     },
                 ));
                 self.materials.push(inst.material);
@@ -602,8 +594,10 @@ mod tests {
                 metallic: 0.0,
                 emission: [0.0; 3],
                 roughness: 1.0,
+                through: [0.0; 3],
+                pad: 0.0,
             },
-            through: None,
+            through: false,
             lamp: false,
             merged: false,
             source: 0,

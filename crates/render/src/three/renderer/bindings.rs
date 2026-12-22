@@ -6,6 +6,10 @@ use super::*;
 pub(super) const RT_TLAS_BINDING: u32 = 12;
 /// TLAS des objets qui bougent, au même groupe.
 pub(super) const RT_TLAS_MOVING_BINDING: u32 = 31;
+/// Matériaux des objets touchés par les rayons (teinte du verre).
+pub(super) const RT_MATERIALS_BINDING: u32 = 32;
+/// Carte de teinte du soleil derrière les objets transparents.
+pub(super) const SUN_TINT_BINDING: u32 = 33;
 /// Phase 104 : réglages des ombres RT douces (cône du soleil, rayons, image).
 pub(super) const RT_SHADOW_PARAMS_BINDING: u32 = 30;
 
@@ -74,6 +78,11 @@ pub(super) fn scene_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
             wgpu::TextureViewDimension::Cube,
         ),
         sampler_entry(11, wgpu::SamplerBindingType::Filtering),
+        texture_entry(
+            SUN_TINT_BINDING,
+            wgpu::TextureSampleType::Float { filterable: true },
+            wgpu::TextureViewDimension::D2Array,
+        ),
     ];
     // Phase 70 : Lueur.
     entries.extend(lueur::pbr_layout_entries(wgpu::ShaderStages::FRAGMENT));
@@ -198,6 +207,7 @@ pub(super) struct GroupInputs<'a> {
     pub(super) morph_weights: &'a wgpu::Buffer,
     pub(super) overrides: &'a wgpu::Buffer,
     pub(super) sun_shadows: &'a DepthArray,
+    pub(super) sun_tint: &'a wgpu::TextureView,
     /// Cascades du soleil (les couches suivantes ne servent qu'aux ombres par rayons).
     pub(super) sun_cascades: u32,
     pub(super) point_shadows: &'a wgpu::TextureView,
@@ -273,6 +283,10 @@ pub(super) fn scene_group_entries<'a>(
             binding: 11,
             resource: wgpu::BindingResource::Sampler(i.env_sampler),
         },
+        wgpu::BindGroupEntry {
+            binding: SUN_TINT_BINDING,
+            resource: texture(i.sun_tint),
+        },
     ];
     entries.extend(i.lueur.entries());
     entries.extend(i.myriade.bind_entries());
@@ -299,6 +313,10 @@ pub(super) fn make_groups(device: &wgpu::Device, i: &GroupInputs<'_>) -> Groups 
             wgpu::BindGroupEntry {
                 binding: 1,
                 resource: i.joints.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: i.overrides.as_entire_binding(),
             },
         ],
     });

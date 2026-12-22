@@ -7,6 +7,8 @@ struct HitMaterial {
     metallic: f32,
     emission: vec3<f32>,
     roughness: f32,
+    // Part de lumière laissée par chaque face (transparents).
+    through: vec3<f32>,
 };
 @group(0) @binding(21) var<storage, read> hit_materials: array<HitMaterial>;
 

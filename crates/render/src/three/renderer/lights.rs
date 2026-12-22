@@ -336,7 +336,7 @@ impl Renderer3d {
         gpu: &GpuContext,
         frame: &Frame3d<'_>,
         settings: &PostSettings,
-        (aspect, bounds, empty): (f32, Option<(Vec3, Vec3)>, bool),
+        (aspect, bounds, [empty, glass]): (f32, Option<(Vec3, Vec3)>, [bool; 2]),
     ) -> LightingPlan {
         let device = &gpu.device;
         let light = &frame.light;
@@ -387,6 +387,19 @@ impl Renderer3d {
         if (self.sun_shadows.size, self.sun_shadows.layers) != sun_size {
             self.sun_shadows =
                 DepthArray::new(device, "se_render.sun_shadows", sun_size.0, sun_size.1);
+            self.groups_dirty = true;
+            self.shadow_cache.clear();
+        }
+
+        // Teinte du soleil derrière le verre : les rayons la calculent eux-mêmes.
+        let tinted = sun_on && !ray_traced && glass;
+        let tint_size = if tinted {
+            ((sh.resolution / 2).max(2), sh.cascades)
+        } else {
+            (1, 1)
+        };
+        if (self.sun_tint.size, self.sun_tint.layers) != tint_size {
+            self.sun_tint = TintArray::new(device, tint_size.0, tint_size.1);
             self.groups_dirty = true;
             self.shadow_cache.clear();
         }
@@ -688,6 +701,13 @@ impl Renderer3d {
                 }
                 sig.add(instance.model.0);
                 sig.add_matrix(&instance.transform.to_cols_array_2d());
+                let through = instance
+                    .material
+                    .as_ref()
+                    .and_then(|m| m.let_through(instance.tint));
+                if let Some(through) = through {
+                    through.iter().for_each(|c| sig.add(c.to_bits()));
+                }
             }
             Some(sig.finish())
         });

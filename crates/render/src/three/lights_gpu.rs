@@ -119,6 +119,52 @@ impl DepthArray {
     }
 }
 
+/// Format de [`TintArray`] : couleur laissée, profondeur de la vitre la plus proche du soleil.
+pub(crate) const SUN_TINT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+/// Phase 121 : cartes de teinte du soleil, une couche par cascade.
+pub(crate) struct TintArray {
+    pub size: u32,
+    pub layers: u32,
+    pub view: wgpu::TextureView,
+    pub layer_views: Vec<wgpu::TextureView>,
+}
+
+impl TintArray {
+    pub fn new(device: &wgpu::Device, size: u32, layers: u32) -> Self {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("se_render.sun_tint"),
+            size: wgpu::Extent3d {
+                width: size,
+                height: size,
+                depth_or_array_layers: layers,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: SUN_TINT_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let view = |dimension, base_array_layer, array_layer_count| {
+            texture.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(dimension),
+                base_array_layer,
+                array_layer_count,
+                ..Default::default()
+            })
+        };
+        Self {
+            size,
+            layers,
+            view: view(wgpu::TextureViewDimension::D2Array, 0, None),
+            layer_views: (0..layers)
+                .map(|k| view(wgpu::TextureViewDimension::D2, k, Some(1)))
+                .collect(),
+        }
+    }
+}
+
 /// Cubemap HDR de la sonde de réflexion (avec mips) et sa profondeur de capture.
 pub(crate) struct EnvCube {
     pub size: u32,

@@ -261,3 +261,100 @@ fn lumens_give_the_expected_lux() {
     println!("{lux:.1} lux, attendu {expected:.1}");
     assert!((lux / expected - 1.0).abs() < 0.08, "{lux} {expected}");
 }
+
+/// Couleur moyenne autour de la colonne `x`, au milieu de l'image, par rapport au sol nu.
+fn beside_bare_floor(image: &ImageData, x: u32) -> [f32; 3] {
+    let mean = |cx: u32| -> [f32; 3] {
+        let mut sum = [0.0f32; 3];
+        for y in SIZE / 2 - 3..SIZE / 2 + 3 {
+            for x in cx - 3..cx + 3 {
+                let p = &image.rgba()[((y * SIZE + x) * 4) as usize..][..3];
+                for (s, v) in sum.iter_mut().zip(p) {
+                    *s += linear(*v);
+                }
+            }
+        }
+        sum
+    };
+    let (seen, open) = (mean(x), mean(SIZE * 3 / 4));
+    std::array::from_fn(|c| seen[c] / open[c])
+}
+
+#[test]
+fn glass_tints_the_sun_instead_of_casting_a_full_shadow() {
+    let Ok(mut renderer) = OffscreenRenderer::new(SIZE, SIZE) else {
+        eprintln!("pas de GPU : test ignoré");
+        return;
+    };
+    let cube = renderer
+        .load_model(&ModelData::cube(1.0, [1.0; 4]))
+        .unwrap();
+    let place = |scale: Vec3, at: Vec3, material: MaterialOverride| {
+        let mut i = ModelInstance::new(
+            cube,
+            Mat4::from_scale_rotation_translation(scale, Quat::IDENTITY, at),
+        );
+        i.material = Some(material);
+        i
+    };
+    let floor = MaterialOverride {
+        base_color: [0.5, 0.5, 0.5, 1.0],
+        roughness: 1.0,
+        ..MaterialOverride::default()
+    };
+    // Vitre rouge de 2 cm ; le soleil penché envoie sa lumière à côté d'elle, vue de dessus.
+    let pane = MaterialOverride {
+        shading: se_render::ShadingModel::Glass,
+        base_color: [0.9, 0.25, 0.1, 1.0],
+        opacity: 0.0,
+        roughness: 0.0,
+        ..MaterialOverride::default()
+    };
+    let instances = [
+        place(
+            Vec3::new(20.0, 0.1, 20.0),
+            Vec3::new(0.0, -0.05, 0.0),
+            floor,
+        ),
+        place(Vec3::new(1.6, 0.02, 1.6), Vec3::new(-3.2, 2.0, 0.0), pane),
+    ];
+    let camera = Camera3d::look_at(Vec3::new(0.0, 8.0, 0.01), Vec3::ZERO);
+    // Champ de 53° : la vue couvre 8 m au sol, de -4 à 4.
+    let camera = Camera3d {
+        fov_y: 2.0 * 0.5f32.atan(),
+        ..camera
+    };
+    let slope = 1.2 / 2.0;
+    let mut f = frame(&instances, &[], camera, Quality::Low);
+    f.light.intensity = 1.5;
+    f.light.direction = Vec3::new(slope, -1.0, 0.0);
+    // Deux faces : 4 % de reflet et √couleur à chacune, à peu près droit devant.
+    let expected = [0.9f32, 0.25, 0.1].map(|c| c * 0.96 * 0.96);
+    let check = |name: &str, image: &ImageData, tolerance: f32| {
+        save(&format!("vitre_{name}"), image);
+        // La vitre est au bord gauche de la vue, sa lumière teintée un peu plus à droite.
+        for (what, x) in [("lumière au sol", SIZE / 4), ("sol vu à travers", 6)] {
+            let got = beside_bare_floor(image, x);
+            println!("vitre, {name}, {what} : {got:.3?} pour {expected:.3?}");
+            for (g, e) in got.iter().zip(expected) {
+                assert!(
+                    (g - e).abs() < tolerance,
+                    "{name}, {what} : {got:?} au lieu de {expected:?}"
+                );
+            }
+        }
+    };
+    let low = renderer.render_3d(&f).unwrap();
+    check("bas", &low, 0.03);
+    f.post = raw(Quality::High);
+    f.ray_traced_shadows = true;
+    let high = renderer.render_3d(&f).unwrap();
+    check("haut", &high, 0.03);
+    let settings = PathTraceSettings {
+        samples: 64,
+        bounces: 1,
+    };
+    if let Ok(r) = renderer.render_reference(&f, settings) {
+        check("reference", &r.image, 0.04);
+    }
+}

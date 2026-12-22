@@ -62,6 +62,7 @@ impl Renderer3d {
             entries: &[
                 dynamic_entry(0, wgpu::ShaderStages::VERTEX, 64),
                 storage_entry(1),
+                storage_entry(2),
             ],
         });
         let gi_project_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -147,6 +148,51 @@ impl Renderer3d {
             None,
             (shadow_bias, true, None),
         );
+        // Teinte du soleil : produit des faces traversées, profondeur de la plus proche du soleil.
+        let sun_tint_target = [Some(wgpu::ColorTargetState {
+            format: SUN_TINT_FORMAT,
+            blend: Some(wgpu::BlendState {
+                color: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::Dst,
+                    dst_factor: wgpu::BlendFactor::Zero,
+                    operation: wgpu::BlendOperation::Add,
+                },
+                alpha: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::One,
+                    dst_factor: wgpu::BlendFactor::One,
+                    operation: wgpu::BlendOperation::Min,
+                },
+            }),
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
+        let sun_tint_pipelines = ["vs_tint", "vs_tint_skinned"].map(|entry| {
+            let layouts = vertex_layouts();
+            let skinned = entry.ends_with("skinned");
+            crate::three::pipelines::render(
+                device,
+                &wgpu::RenderPipelineDescriptor {
+                    label: Some("se_render.sun_tint_pipeline"),
+                    layout: Some(&shadow_pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &shadow_shader,
+                        entry_point: Some(entry),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        buffers: if skinned { &layouts[..] } else { &layouts[..2] },
+                    },
+                    primitive: wgpu::PrimitiveState::default(),
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shadow_shader,
+                        entry_point: Some("fs_tint"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &sun_tint_target,
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                },
+            )
+        });
         // Hystérésis : nouvelle valeur × (1 − h) + ancienne × h, h = constante de mélange.
         let hysteresis = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::OneMinusConstant,
@@ -189,6 +235,7 @@ impl Renderer3d {
             mapped_at_creation: false,
         });
         let sun_shadows = DepthArray::new(device, "se_render.sun_shadows", 1, 1);
+        let sun_tint = TintArray::new(device, 1, 1);
         let point_shadows = DepthArray::new(device, "se_render.point_shadows", 1, 6);
         let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("se_render.shadow_sampler"),
@@ -227,6 +274,7 @@ impl Renderer3d {
                 morph_weights: &morph_weights,
                 overrides: &overrides,
                 sun_shadows: &sun_shadows,
+                sun_tint: &sun_tint.view,
                 sun_cascades: 1,
                 point_shadows: &point_shadows.view,
                 shadow_sampler: &shadow_sampler,
@@ -252,6 +300,10 @@ impl Renderer3d {
                         count: None,
                     });
                 }
+                entries.push(storage_entry_for(
+                    RT_MATERIALS_BINDING,
+                    wgpu::ShaderStages::FRAGMENT,
+                ));
                 entries.push(wgpu::BindGroupLayoutEntry {
                     binding: RT_SHADOW_PARAMS_BINDING,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -380,6 +432,8 @@ impl Renderer3d {
             groups,
             groups_dirty: false,
             sun_shadows,
+            sun_tint,
+            sun_tint_pipelines,
             sun_cascades: 1,
             point_shadows,
             sh_view,
@@ -478,6 +532,7 @@ impl Renderer3d {
             morph_weights: &self.morph_weights,
             overrides: &self.overrides,
             sun_shadows: &self.sun_shadows,
+            sun_tint: &self.sun_tint.view,
             sun_cascades: self.sun_cascades,
             point_shadows: &self.point_shadows.view,
             shadow_sampler: &self.shadow_sampler,

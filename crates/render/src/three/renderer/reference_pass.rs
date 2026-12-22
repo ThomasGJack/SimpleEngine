@@ -85,7 +85,7 @@ impl Renderer3d {
                     .as_ref()
                     .filter(|m| !m.keep_model_color)
                     .map(OverrideGpu::from),
-                transparent: placed.through.is_some(),
+                transparent: placed.through,
                 lamp: placed.lamp,
                 approximate: instance
                     .material

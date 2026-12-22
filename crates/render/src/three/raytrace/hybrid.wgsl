@@ -30,6 +30,8 @@ struct HitMaterial {
     metallic: f32,
     emission: vec3<f32>,
     roughness: f32,
+    // Part de lumière laissée par chaque face (transparents).
+    through: vec3<f32>,
 };
 @group(0) @binding(2) var<storage, read> materials: array<HitMaterial>;
 @group(0) @binding(3) var depth_tex: texture_2d<f32>;

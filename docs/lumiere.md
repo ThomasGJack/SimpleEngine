@@ -86,7 +86,20 @@ Huit scènes dans `assets/scenes/lumiere/`, à ouvrir avec `load_scene` : `piece
 
 ### Écarts mesurés
 
-<!--TABLE-->
+Écart moyen à la référence (0 : identique), image de 90 lignes, 256 rayons par pixel en ultra et 64 en haute. Sur une image aussi petite, une lampe plus fine qu'un pixel pèse lourd : les mêmes scènes en 270 lignes sont données à part.
+
+| Scène | Haute | Ultra | Ultra, 270 lignes |
+|---|---|---|---|
+| Pièce noire | 0,000 | 0,000 | |
+| Pièce fermée | 0,191 | 0,048 | |
+| Miroir | 0,117 | 0,042 | |
+| Métal rugueux | 0,115 | 0,046 | |
+| Verre | 0,142 | 0,032 | |
+| Extérieur | 0,107 | 0,053 | 0,039 |
+| Salle des lampes | 0,150 | 0,086 | 0,075 |
+| Rue mouillée de nuit | 0,375 | 0,132 | |
+
+La salle des lampes et la rue de nuit restent au-dessus de l'objectif de 0,05. Ce qui manque : le halo des lampes très fines, et 2 à 6 % de lumière que le débruitage écarte autour des petites sources.
 
 Pour refaire le tableau :
 
@@ -105,8 +118,8 @@ SE_SHOT_DIR=captures SE_PRESETS=low,medium,high,ultra SE_SAMPLES=2048 SE_HEIGHT=
 | 3 | Reflet sans la teinte du métal | Matériau absent du G-buffer | Part réfléchie par la surface gardée pour chaque pixel | |
 | 4 | Ombres trop noires au pied des objets | L'occlusion assombrissait aussi la lumière directe | Elle ne touche que la lumière indirecte | |
 | 5 | Ombres sans bleu dehors | Lueur prenait la couleur du brouillard pour tout le ciel | Vrai ciel, vu par les rayons | |
-| 6 | Ombre opaque sous le verre | Verre traité comme un mur | La lumière traverse selon l'opacité | Avec les cartes d'ombre (sans ray tracing), le verre ne fait pas d'ombre teintée ; pas de caustique |
-| 7 | Verre sans réfraction | Transparence simple | Réfraction exacte en « ultra » | Transparence simple dans les autres préréglages |
+| 6 | Ombre opaque sous le verre | Verre traité comme un mur | La lumière traverse et prend la teinte du verre, avec ou sans ray tracing | Pas de caustique ; sans ray tracing, la lumière des lampes (pas celle du soleil) traverse le verre sans teinte |
+| 7 | Verre sans réfraction | Transparence simple | Réfraction exacte en « ultra » | Dans les autres préréglages, le fond prend la bonne teinte, mais n'est pas dévié |
 | 8 | Ciel inventé et objets sans lampes dans les reflets | Éclairage approché au point touché | Ciel, lampes, objets lumineux et Lueur au point touché | Objets animés absents des reflets par rayons |
 | 9 | Une pièce fermée et éteinte n'était pas noire | Part fixe de `ambient`, sondes à travers les murs | Plus de part fixe ; une sonde sait à quelle distance est le mur | Le préréglage bas garde une ambiance uniforme. Sans Lueur, une fuite huit fois plus faible qu'avant reste possible |
 | 10 | Ombres des lampes à bord net | Lampe sans taille | Panneaux et tubes ont une taille ; ombre douce en « ultra » | Dans les autres préréglages, leur ombre part du centre de la lampe |

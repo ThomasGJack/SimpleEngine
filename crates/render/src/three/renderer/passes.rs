@@ -73,6 +73,60 @@ impl Renderer3d {
         }
     }
 
+    /// Phase 121 : cartes de teinte du soleil, ce que les objets transparents laissent de chaque
+    /// couleur.
+    pub(super) fn sun_tint_passes(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        culled: &CulledViews,
+        plan: &LightingPlan,
+    ) {
+        if self.sun_tint.size <= 1 {
+            return;
+        }
+        for (slot, view) in (0..plan.cascade_count).zip(&self.sun_tint.layer_views) {
+            if culled.reused.contains_key(&slot) {
+                continue;
+            }
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("se_render.sun_tint_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, &self.groups.shadow, &[slot_offset(slot)]);
+            pass.set_vertex_buffer(1, self.instances.slice(..));
+            let [plain, skinned] = &self.sun_tint_pipelines;
+            for g in culled.shadow(slot).iter().filter(|g| g.transparent) {
+                let Some(model) = self.models.get(g.model.0 as usize) else {
+                    continue;
+                };
+                for mesh in model.level(g.lod) {
+                    match &mesh.skin {
+                        Some(skin) => {
+                            pass.set_pipeline(skinned);
+                            pass.set_vertex_buffer(2, skin.slice(..));
+                        }
+                        None => pass.set_pipeline(plain),
+                    }
+                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
+                }
+            }
+        }
+    }
+
     /// Cartes d'ombre : une passe par cascade du soleil (foule comprise) et par face de
     /// lumière ponctuelle.
     pub(super) fn shadow_passes(

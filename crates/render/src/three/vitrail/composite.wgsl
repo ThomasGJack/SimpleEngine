@@ -90,24 +90,62 @@ fn fs_composite(in: FsIn) -> FsOut {
     }
     // D'avant en arrière : couleur accumulée, transmission restante.
     var c = vec3<f32>(0.0);
-    var t = 1.0;
+    var t = vec3<f32>(1.0);
     for (var i = 0u; i < count; i++) {
         let f = color[i];
+        // Opacité 0 : filtre d'un verre teinté.
+        if f.a == 0.0 {
+            t *= f.rgb;
+            continue;
+        }
         c += t * f.a * f.rgb;
         t *= 1.0 - f.a;
     }
     let accum = textureLoad(accum_tex, vec2<i32>(px), 0);
-    let reveal = textureLoad(reveal_tex, vec2<i32>(px), 0).r;
-    let coverage = clamp(1.0 - reveal, 0.0, 1.0);
+    let reveal = textureLoad(reveal_tex, vec2<i32>(px), 0);
+    let coverage = clamp(1.0 - reveal.a, 0.0, 1.0);
     if coverage > 1e-4 && accum.a > 1e-6 {
         c += t * (accum.rgb / accum.a) * coverage;
-        t *= 1.0 - coverage;
+        t *= reveal.rgb;
     }
-    if t > 0.9999 {
+    // Le mélange ne connaît qu'une opacité : `fs_filter` a déjà teinté le fond.
+    let clearest = max(t.r, max(t.g, t.b));
+    if clearest > 0.9999 {
         discard;
     }
-    out.color = vec4<f32>(c, 1.0 - t);
-    out.indirect = vec4<f32>(0.0, 0.0, 0.0, 1.0 - t);
+    out.color = vec4<f32>(c, 1.0 - clearest);
+    out.indirect = vec4<f32>(0.0, 0.0, 0.0, 1.0 - clearest);
     out.specular = out.indirect;
+    return out;
+}
+
+// Phase 121 : teinte du fond par les verres colorés, avant `fs_composite`. Un produit : l'ordre des
+// verres n'y change rien.
+@fragment
+fn fs_filter(in: FsIn) -> FsOut {
+    let px = vec2<u32>(in.clip.xy);
+    if px.x >= oit.info.y || px.y >= oit.info.z {
+        discard;
+    }
+    var t = max(textureLoad(reveal_tex, vec2<i32>(px), 0).rgb, vec3<f32>(1e-6));
+    if oit.info.x == 1u {
+        var index = heads[2u + px.y * oit.info.y + px.x];
+        for (var guard = 0u; guard < 4096u && index != 0u; guard++) {
+            let base = 3u * (index - 1u);
+            if (nodes[base + 1u] >> 24u) == 0u {
+                t *= decode_rgb9e5(nodes[base]);
+            }
+            index = nodes[base + 2u];
+        }
+    }
+    let ratio = t / max(max(t.r, max(t.g, t.b)), 1e-12);
+    if min(ratio.r, min(ratio.g, ratio.b)) > 0.999 {
+        discard;
+    }
+    var out: FsOut;
+    out.color = vec4<f32>(ratio, 1.0);
+    out.normal = vec4<f32>(0.0);
+    out.indirect = out.color;
+    out.specular = out.color;
     return out;
 }

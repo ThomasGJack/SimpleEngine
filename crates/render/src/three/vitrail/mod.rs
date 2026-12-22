@@ -18,8 +18,8 @@ use crate::GpuContext;
 
 /// Format de la somme pondérée (rgb × a × poids, a × poids).
 const ACCUM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-/// Format du produit des transmissions.
-const REVEAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
+/// Format du produit des transmissions (rgb : par couleur, a : sans la teinte du verre).
+const REVEAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Taille d'un fragment de la liste (3 × u32 : RGB9E5, alpha + profondeur, suivant).
 const NODE_BYTES: u64 = 12;
 
@@ -72,12 +72,15 @@ pub(crate) struct Vitrail {
     composite_layout: wgpu::BindGroupLayout,
     composite_module: wgpu::ShaderModule,
     composite_pipeline_layout: wgpu::PipelineLayout,
-    composite: Vec<(u32, wgpu::RenderPipeline)>,
+    /// Par nombre d'échantillons : teinte du fond, puis composition.
+    composite: Vec<(u32, [wgpu::RenderPipeline; 2])>,
     params: wgpu::Buffer,
     targets: Option<Targets>,
     /// Groupe 2 des pipelines `fs_oit` et groupe de composition de l'image en cours.
     groups: Option<(wgpu::BindGroup, wgpu::BindGroup)>,
     stats: VitrailStats,
+    /// Un verre coloré est affiché : sa teinte demande une passe de plus.
+    pub(crate) tinted: bool,
 }
 
 fn buffer_entry(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
@@ -166,6 +169,7 @@ impl Vitrail {
             targets: None,
             groups: None,
             stats: VitrailStats::default(),
+            tinted: false,
         }
     }
 
@@ -197,43 +201,68 @@ impl Vitrail {
                 operation: wgpu::BlendOperation::Add,
             },
         };
-        let pipeline = crate::three::pipelines::render(
-            device,
-            &wgpu::RenderPipelineDescriptor {
-                label: Some("se_render.vitrail_composite"),
-                layout: Some(&self.composite_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &self.composite_module,
-                    entry_point: Some("vs_full"),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers: &[],
-                },
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: super::renderer::DEPTH_FORMAT,
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::Always),
-                    stencil: wgpu::StencilState::default(),
-                    bias: wgpu::DepthBiasState::default(),
-                }),
-                multisample: wgpu::MultisampleState {
-                    count: samples,
-                    ..Default::default()
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &self.composite_module,
-                    entry_point: Some("fs_composite"),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    targets: &super::post::scene_targets(
-                        Some(premultiplied),
-                        super::post::SceneWrite::Veil,
-                    ),
-                }),
-                multiview_mask: None,
-                cache: None,
+        // Teinte : fond × couleur, alpha gardé ; la normale n'est pas touchée.
+        let filtered = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::Src,
+                operation: wgpu::BlendOperation::Add,
             },
-        );
-        self.composite.push((samples, pipeline));
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        let mut filter_targets =
+            super::post::scene_targets(Some(filtered), super::post::SceneWrite::Veil);
+        for (k, target) in filter_targets.iter_mut().enumerate() {
+            if let Some(t) = target {
+                t.blend = Some(filtered);
+                if k == 1 {
+                    t.blend = None;
+                    t.write_mask = wgpu::ColorWrites::empty();
+                }
+            }
+        }
+        let veil = super::post::scene_targets(Some(premultiplied), super::post::SceneWrite::Veil);
+        let pipelines =
+            [("fs_filter", filter_targets), ("fs_composite", veil)].map(|(entry, targets)| {
+                crate::three::pipelines::render(
+                    device,
+                    &wgpu::RenderPipelineDescriptor {
+                        label: Some("se_render.vitrail_composite"),
+                        layout: Some(&self.composite_pipeline_layout),
+                        vertex: wgpu::VertexState {
+                            module: &self.composite_module,
+                            entry_point: Some("vs_full"),
+                            compilation_options: wgpu::PipelineCompilationOptions::default(),
+                            buffers: &[],
+                        },
+                        primitive: wgpu::PrimitiveState::default(),
+                        depth_stencil: Some(wgpu::DepthStencilState {
+                            format: super::renderer::DEPTH_FORMAT,
+                            depth_write_enabled: Some(false),
+                            depth_compare: Some(wgpu::CompareFunction::Always),
+                            stencil: wgpu::StencilState::default(),
+                            bias: wgpu::DepthBiasState::default(),
+                        }),
+                        multisample: wgpu::MultisampleState {
+                            count: samples,
+                            ..Default::default()
+                        },
+                        fragment: Some(wgpu::FragmentState {
+                            module: &self.composite_module,
+                            entry_point: Some(entry),
+                            compilation_options: wgpu::PipelineCompilationOptions::default(),
+                            targets: &targets,
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    },
+                )
+            });
+        self.composite.push((samples, pipelines));
     }
 
     /// Prépare l'image : (ré)alloue les cibles, vide les listes, écrit les réglages et
@@ -420,11 +449,15 @@ impl Vitrail {
         let Some((_, group)) = self.groups.as_ref() else {
             return;
         };
-        let Some((_, pipeline)) = self.composite.iter().find(|(s, _)| *s == samples) else {
+        let Some((_, [filter, blend])) = self.composite.iter().find(|(s, _)| *s == samples) else {
             return;
         };
-        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, group, &[]);
+        if self.tinted {
+            pass.set_pipeline(filter);
+            pass.draw(0..3, 0..1);
+        }
+        pass.set_pipeline(blend);
         pass.draw(0..3, 0..1);
     }
 }

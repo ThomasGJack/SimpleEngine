@@ -42,8 +42,9 @@ use crate::three::lighting::{
 };
 use crate::three::lights_gpu::{
     DepthArray, ENV_VIEW_BASE, EnvCube, GI_CAPTURE_SIZE, GI_CHUNK, GiCapture, LightsUniform,
-    MAIN_VIEW, OCCLUDER_SLOT, PointLightRaw, SH_FORMAT, SHADOW_SLOTS, SLOT_STRIDE, VIEW_SLOTS,
-    fullscreen_pipeline, gi_view_slot, point_shadow_slot, slot_buffer, write_slots,
+    MAIN_VIEW, OCCLUDER_SLOT, PointLightRaw, SH_FORMAT, SHADOW_SLOTS, SLOT_STRIDE, SUN_TINT_FORMAT,
+    TintArray, VIEW_SLOTS, fullscreen_pipeline, gi_view_slot, point_shadow_slot, slot_buffer,
+    write_slots,
 };
 use crate::three::lueur::{
     self, LueurBindings, LueurLayout, LueurLight, LueurRenderer, LueurStats,
@@ -180,6 +181,9 @@ pub struct Renderer3d {
     groups: Groups,
     groups_dirty: bool,
     sun_shadows: DepthArray,
+    /// Teinte du soleil derrière les objets transparents (1×1 : aucun, ou ombres par rayons).
+    sun_tint: TintArray,
+    sun_tint_pipelines: [wgpu::RenderPipeline; 2],
     /// Cascades du soleil dans `sun_shadows`. Avec les ombres par rayons, autant de couches
     /// suivent : les objets animés seuls, que les rayons ne voient pas.
     sun_cascades: u32,

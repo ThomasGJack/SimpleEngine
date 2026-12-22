@@ -276,11 +276,18 @@ impl Renderer3d {
         ));
 
         // Phase 20 : cascades, lumières ponctuelles, sondes de GI et de réflexion.
+        let glass = keys.iter().any(|&k| key_transparent(k));
+        self.vitrail.tinted = glass
+            && order.iter().any(|i| {
+                i.material
+                    .as_ref()
+                    .is_some_and(|m| m.is_tinted_glass(i.tint))
+            });
         let mut plan = self.plan_lighting(
             gpu,
             frame,
             &settings,
-            (aspect, bounds, empty && !crowd_shadows),
+            (aspect, bounds, [empty && !crowd_shadows, glass]),
         );
         if self.groups_dirty {
             self.rebuild_groups(&gpu.device);
@@ -568,6 +575,7 @@ impl Renderer3d {
         self.timer
             .mark(encoder, "Maille (parcours et rastérisation logicielle)");
         self.shadow_passes(encoder, &culled, &plan, crowd_shadows);
+        self.sun_tint_passes(encoder, &culled, &plan);
         self.timer.mark(encoder, "ombres");
         self.gi_passes(gpu, encoder, frame, &culled, &plan);
         self.timer.mark(encoder, "sondes GI");
@@ -850,6 +858,7 @@ impl Renderer3d {
             },
             // Fond transparent (`clear_color` d'alpha < 1, sans ciel) : l'alpha est gardé.
             keep_alpha: frame.clear_color[3] < 1.0 && frame.sky.is_none(),
+            traced: rt_light,
         };
         // Sortie du style (image finale avant style) ; avec FSR 1, le post-traitement
         // s'arrête à la taille de rendu et l'agrandissement écrit vers cette sortie.

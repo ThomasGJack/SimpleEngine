@@ -158,6 +158,8 @@ pub(crate) struct PostFrame {
     pub gi_strength: f32,
     /// Garde l'alpha de la scène jusqu'à la cible (fond transparent demandé).
     pub keep_alpha: bool,
+    /// Phase 121 : image entièrement éclairée par rayons (ultra).
+    pub traced: bool,
 }
 
 fn flag(b: bool) -> f32 {
@@ -980,7 +982,13 @@ impl PostProcessor {
                 s.exposure.min_ev,
                 s.exposure.max_ev,
             ],
-            exposure2: [s.exposure.speed, 0.0, 0.0, 0.0],
+            exposure2: [
+                s.exposure.speed,
+                0.0,
+                0.0,
+                // Vue immobile, lumière déjà débruitée : moyenne sans correction (`taa.wgsl`).
+                flag(f.traced && prev == view_proj),
+            ],
             bloom: [
                 s.bloom.intensity,
                 s.bloom.threshold,

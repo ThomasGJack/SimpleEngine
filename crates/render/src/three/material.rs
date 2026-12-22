@@ -215,19 +215,25 @@ impl MaterialOverride {
         self.shading == ShadingModel::Glass || self.base_color[3] < 0.999
     }
 
-    /// Part de lumière qui traverse un objet fermé de ce matériau ; `None` : opaque.
-    pub(crate) fn let_through(&self, tint: [f32; 4]) -> Option<f32> {
+    /// Verre qui ne laisse pas passer toutes les couleurs également.
+    pub(crate) fn is_tinted_glass(&self, tint: [f32; 4]) -> bool {
+        let [r, g, b, _]: [f32; 4] = std::array::from_fn(|k| self.base_color[k] * tint[k]);
+        self.shading == ShadingModel::Glass && (r != g || g != b)
+    }
+
+    /// Part de chaque couleur laissée par une face de ce matériau, vue droit devant ; `None` :
+    /// opaque. Un objet fermé en a deux : le verre y teinte de √couleur à chaque fois.
+    pub(crate) fn let_through(&self, tint: [f32; 4]) -> Option<[f32; 3]> {
         if !self.is_transparent() {
             return None;
         }
         let [r, g, b, a] = std::array::from_fn(|k| (self.base_color[k] * tint[k]).clamp(0.0, 1.0));
         if self.shading != ShadingModel::Glass {
-            return Some(1.0 - a);
+            return Some([1.0 - a; 3]);
         }
-        // Deux faces, chacune renvoie une part de la lumière et teinte de √couleur.
         let r0 = ((self.ior - 1.0) / (self.ior + 1.0)).powi(2);
-        let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        Some((1.0 - r0).powi(2) * (1.0 - self.opacity).clamp(0.0, 1.0) * luminance)
+        let kept = (1.0 - r0) * (1.0 - self.opacity).clamp(0.0, 1.0);
+        Some([r, g, b].map(|c| kept * c.sqrt()))
     }
 
     /// Lumière émise par toute la surface, aplats compris ; `None` : celle du modèle.

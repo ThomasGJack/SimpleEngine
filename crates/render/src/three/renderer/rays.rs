@@ -186,6 +186,7 @@ impl Renderer3d {
                         // Signe lu par `hybrid.wgsl` : surface d'une lampe.
                         emission = emission.map(|e| -e.max(1e-6));
                     }
+                    let through = over.and_then(|m| m.let_through(t));
                     list.push(
                         TraceInstance {
                             model: instance.model.0,
@@ -196,8 +197,10 @@ impl Renderer3d {
                                 metallic,
                                 emission,
                                 roughness,
+                                through: through.unwrap_or_default(),
+                                pad: 0.0,
                             },
-                            through: over.and_then(|m| m.let_through(t)),
+                            through: through.is_some(),
                             lamp,
                             source: k as u32,
                             merged,
@@ -232,8 +235,10 @@ impl Renderer3d {
                         metallic: 0.0,
                         emission: [0.0; 3],
                         roughness: 1.0,
+                        through: [0.0; 3],
+                        pad: 0.0,
                     },
-                    through: None,
+                    through: false,
                     lamp: false,
                     merged: false,
                     source: NO_SOURCE,
@@ -265,7 +270,7 @@ impl Renderer3d {
     /// Groupe 0 des pipelines à ombres RT (liaisons de la scène + TLAS).
     pub(super) fn rt_scene_group(&self, gpu: &GpuContext) -> Option<wgpu::BindGroup> {
         let rt = self.rt.as_ref()?;
-        let tlas = rt.tracer.tlas()?;
+        let (tlas, materials) = rt.tracer.scene()?;
         let inputs = self.group_inputs();
         let mut entries = scene_group_entries(&inputs, inputs.env);
         entries.push(wgpu::BindGroupEntry {
@@ -279,6 +284,10 @@ impl Renderer3d {
         entries.push(wgpu::BindGroupEntry {
             binding: RT_SHADOW_PARAMS_BINDING,
             resource: rt.shadow_params.as_entire_binding(),
+        });
+        entries.push(wgpu::BindGroupEntry {
+            binding: RT_MATERIALS_BINDING,
+            resource: materials.as_entire_binding(),
         });
         Some(gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.scene3d_rt_group"),

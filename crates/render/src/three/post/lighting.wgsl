@@ -244,9 +244,10 @@ fn fs_lighting(in: FsIn) -> @location(0) vec4<f32> {
             ao = textureSampleLevel(aux1_tex, lin_sampler, in.uv, 0.0).r;
         }
     }
+    var open = 1.0;
     if shaded {
         // Occlusion du reflet déduite de l'ambiante (Lagarde et de Rousiers, 2014).
-        let open = clamp(pow(n_dot_v + ao, exp2(-16.0 * nr.w - 1.0)) - 1.0 + ao, 0.0, 1.0);
+        open = clamp(pow(n_dot_v + ao, exp2(-16.0 * nr.w - 1.0)) - 1.0 + ao, 0.0, 1.0);
         color -= indirect.rgb * (1.0 - ao) + specular * indirect.a * (1.0 - open);
     }
     if shaded && post.light.w > 0.5 {
