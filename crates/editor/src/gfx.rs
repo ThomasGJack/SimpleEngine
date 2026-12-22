@@ -6,7 +6,10 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use se_render::GpuContext;
+use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;
+
+use crate::reader::ReaderLink;
 
 /// Une fenêtre du système : surface wgpu et intégration egui (contexte egui propre).
 ///
@@ -23,6 +26,8 @@ pub struct WindowGfx {
     pub egui_state: egui_winit::State,
     /// Rendu egui.
     pub renderer: egui_wgpu::Renderer,
+    /// Lecteur d'écran du système (phase 165).
+    reader: Option<ReaderLink>,
     /// Copie des textures d'egui (police, aperçus) : egui ne les envoie qu'une fois, il faut
     /// pouvoir les redonner à un nouveau GPU (phase 120).
     textures: HashMap<egui::TextureId, egui::epaint::ImageDelta>,
@@ -33,6 +38,7 @@ pub struct KeptWindow {
     window: Arc<Window>,
     egui: egui::Context,
     egui_state: egui_winit::State,
+    reader: Option<ReaderLink>,
     textures: HashMap<egui::TextureId, egui::epaint::ImageDelta>,
 }
 
@@ -121,6 +127,7 @@ impl KeptWindow {
         let mut gfx = WindowGfx::with_surface(self.window, surface, gpu)?;
         gfx.egui = self.egui;
         gfx.egui_state = self.egui_state;
+        gfx.reader = self.reader;
         for (id, image) in &self.textures {
             gfx.renderer
                 .update_texture(&gpu.device, &gpu.queue, *id, image);
@@ -166,6 +173,7 @@ impl WindowGfx {
             window: self.window,
             egui: self.egui,
             egui_state: self.egui_state,
+            reader: self.reader,
             textures: self.textures,
         }
     }
@@ -208,8 +216,27 @@ impl WindowGfx {
             egui,
             egui_state,
             renderer,
+            reader: None,
             textures: HashMap::new(),
         })
+    }
+
+    /// Relie la fenêtre (créée cachée) au lecteur d'écran du système, puis la montre.
+    pub fn attach_reader(&mut self, event_loop: &ActiveEventLoop) {
+        self.reader = Some(ReaderLink::attach(
+            event_loop,
+            &self.window,
+            &self.egui,
+            &mut self.egui_state,
+        ));
+    }
+
+    /// Entrées de l'image : fenêtre et demandes du lecteur d'écran.
+    pub fn take_input(&mut self) -> egui::RawInput {
+        if let Some(reader) = &self.reader {
+            reader.obey(&mut self.egui_state);
+        }
+        self.egui_state.take_egui_input(&self.window)
     }
 
     /// Redimensionne la surface.
@@ -224,6 +251,9 @@ impl WindowGfx {
 
     /// Dessine la sortie d'egui et présente l'image.
     pub fn paint(&mut self, gpu: &GpuContext, mut output: egui::FullOutput) {
+        if let Some(update) = &mut output.platform_output.accesskit_update {
+            crate::reader::name_controls(update);
+        }
         self.egui_state
             .handle_platform_output(&self.window, std::mem::take(&mut output.platform_output));
         let ppp = output.pixels_per_point;

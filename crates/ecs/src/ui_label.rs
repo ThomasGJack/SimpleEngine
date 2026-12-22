@@ -74,6 +74,10 @@ fn yes() -> bool {
 }
 
 impl UiLabel {
+    /// Fond derrière le texte (couleur sRGB et opacité) : assez opaque pour rester lisible
+    /// devant un décor blanc.
+    pub const BACK: (u32, f32) = (0x14_14_18, 0.94);
+
     /// Texte visible en haut à gauche, taille et couleur par défaut.
     #[must_use]
     pub fn new(text: impl Into<String>) -> Self {
