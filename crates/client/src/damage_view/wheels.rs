@@ -1,10 +1,12 @@
-//! Roues et ressorts à l'écran : tour, braquage, et chaque roue posée sur le sol. Tout se
+//! Roues et ressorts à l'écran : tour, braquage, chaque roue posée sur le sol, et la caisse
+//! qui penche. Tout se
 //! déduit de la place affichée de la voiture : aucune donnée en plus sur le réseau.
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::{DVec3, Mat4, Vec3};
 use se_render::ModelInstance;
+use se_vehicle::sway::Sway;
 use se_vehicle::{Ground, ShownDrive, VehicleParams, VehicleState, WorldGround};
 
 use super::pieces::Wheel;
@@ -37,7 +39,7 @@ impl Rolling {
     }
 }
 
-/// Mouvement des roues et de ce qui pend, déduit de la place affichée : aucune donnée en plus
+/// Mouvement des roues et de la caisse, déduit de la place affichée : aucune donnée en plus
 /// sur le réseau.
 #[derive(Default)]
 pub(super) struct Motion {
@@ -46,9 +48,15 @@ pub(super) struct Motion {
     pub(super) steer: f32,
     pub(super) sink: [f32; 4],
     pub(super) speed: f32,
+    sway: Sway,
 }
 
 impl Motion {
+    /// Inclinaison de la caisse sur ses ressorts, en plus de celle du véhicule.
+    pub(super) fn lean(&self) -> Mat4 {
+        self.sway.matrix()
+    }
+
     pub(super) fn advance(
         &mut self,
         scene: &Scene3d,
@@ -73,16 +81,28 @@ impl Motion {
             .filter(|(e, _)| *e == entity)
             .map(|(_, state)| state);
         let state = driven.or_else(|| world.get::<VehicleState>(entity).copied());
+        // Une voiture réaliste simulée ici penche déjà : c'est sa physique.
+        let leans = state.is_some() && matches!(params, VehicleParams::RealCar(_));
+        if leans || moved.length() >= JUMP {
+            self.sway = Sway::default();
+        } else {
+            self.sway.advance(params, moved, yaw, dt);
+        }
         if moved.length() < JUMP {
             let along = moved.dot(ahead);
-            let real = matches!(params, VehicleParams::RealCar(_));
+            // Rayon simulé : celui du modèle peut différer un peu, le pneu ne doit pas glisser.
+            let real = match params {
+                VehicleParams::RealCar(p) => Some(p.wheel_radius),
+                _ => None,
+            };
             for (i, wheel) in wheels.iter().enumerate() {
                 let Some(wheel) = wheel else { continue };
-                let turn = match &state {
+                let rolled = match (&state, real) {
                     // Roue bloquée ou qui patine.
-                    Some(s) if real => s.car.wheel_speed[i] * dt.clamp(-0.2, 0.2),
-                    _ => along / wheel.radius,
+                    (Some(s), Some(radius)) => s.car.wheel_speed[i] * radius * dt.clamp(-0.2, 0.2),
+                    _ => along,
                 };
+                let turn = rolled / wheel.radius;
                 // Vers l'avant (−Z), le haut de la roue avance : tour négatif autour de X.
                 self.turn[i] -= f64::from(turn);
             }
@@ -118,11 +138,15 @@ impl Motion {
         } else {
             1.0 - (-25.0 * dt.abs()).exp()
         };
+        let travel = match params {
+            VehicleParams::RealCar(p) => p.suspension_travel.max(0.12),
+            _ => 0.12,
+        } + 0.05;
         for (sink, wheel) in self.sink.iter_mut().zip(wheels) {
             let Some(wheel) = wheel else { continue };
             let p = m.transform_point3(wheel.center) + shift;
             let floor = ground.height_from(p.x, p.z, p.y);
-            let wanted = (floor + wheel.radius - p.y).clamp(-0.12, 0.12);
+            let wanted = (floor + wheel.radius - p.y).clamp(-travel, travel);
             *sink += (wanted - *sink) * blend;
         }
     }

@@ -1,10 +1,10 @@
 //! `SmokeFire` et objets chauds (`Heat`) → volumes de feu et de fumée du moteur de rendu
 //! (phases 123 et 154).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use glam::Vec3;
-use se_ecs::{Heat, SmokeFire, Transform3d};
+use se_ecs::{Heat, SmokeFire, Transform3d, VegetationFire};
 use se_render::{VolumeParams, VolumeSystem};
 
 /// Volume du rendu pour `fire` ; `None` s'il n'émet rien ou n'a jamais été allumé. `start` :
@@ -79,7 +79,12 @@ pub struct Hearth {
     /// Suie et vapeur (g/s).
     soot: f32,
     steam: f32,
+    /// Front d'un incendie de végétation : chaque foyer garde sa place le long du front.
+    plants: bool,
 }
+
+/// Volumes au plus pour un incendie : le rendu en simule huit à la fois.
+const FRONT: usize = 6;
 
 impl Hearth {
     /// Foyer d'un objet chaud ; `None` s'il ne brûle pas et ne donne pas de vapeur. `key` :
@@ -113,11 +118,59 @@ impl Hearth {
             power: heat.power * 1e-3,
             soot: heat.soot * 1e3,
             steam,
+            plants: false,
         })
     }
 
+    fn of_front(key: u64, fire: &VegetationFire) -> Self {
+        Self {
+            key,
+            position: Vec3::from(fire.at) + Vec3::Y * 0.1,
+            radius: fire.radius,
+            power: fire.power,
+            // 15 g de suie par kg d'herbe ou d'aiguilles brûlées (18 600 kJ/kg).
+            soot: fire.power / 18_600.0 * 15.0,
+            steam: 0.0,
+            plants: true,
+        }
+    }
+
+    /// Foyers affichés de l'incendie qui parcourt la plantation numéro `key` : quelques-uns au
+    /// plus, car un long front est découpé en tronçons de plus en plus grands, toujours aux
+    /// mêmes places du monde.
+    #[must_use]
+    pub fn of_plants(key: u64, fires: &[VegetationFire]) -> Vec<Self> {
+        let mut side = 12.0f32;
+        loop {
+            let mut parts: BTreeMap<(i32, i32), Self> = BTreeMap::new();
+            for f in fires {
+                let place = |v: f32| (v / side).floor() as i32;
+                let one = Self::of_front(key, f);
+                parts
+                    .entry((place(f.at[0]), place(f.at[2])))
+                    .and_modify(|h| h.merge(&one))
+                    .or_insert(one);
+            }
+            if parts.len() <= FRONT || side > 10_000.0 {
+                return parts
+                    .into_iter()
+                    .map(|((i, k), h)| Self {
+                        // Le bit de poids fort sépare ces clés de celles des objets.
+                        key: (key.rotate_left(40) ^ u64::from(side.to_bits()))
+                            .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                            .wrapping_add(u64::from(i as u32) << 32 | u64::from(k as u32))
+                            | 1 << 63,
+                        ..h
+                    })
+                    .collect();
+            }
+            side *= 2.0;
+        }
+    }
+
     fn joins(&self, other: &Self) -> bool {
-        (self.power > 0.0) == (other.power > 0.0)
+        !(self.plants && other.plants)
+            && (self.power > 0.0) == (other.power > 0.0)
             && self.position.distance(other.position) < self.radius + other.radius + 0.4
     }
 
@@ -221,6 +274,24 @@ impl HeatFires {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn a_long_front_is_shown_as_a_few_fires_with_all_its_power() {
+        let fires: Vec<VegetationFire> = (0..40u32)
+            .map(|i| VegetationFire {
+                block: i,
+                at: [i as f32 * 12.0, 0.0, 3.0],
+                radius: 5.0,
+                power: 1000.0,
+            })
+            .collect();
+        let shown = Hearth::of_plants(7, &fires);
+        assert!((2..=FRONT).contains(&shown.len()), "{}", shown.len());
+        let power: f32 = shown.iter().map(|h| h.power).sum();
+        assert!((power - 40_000.0).abs() < 1.0);
+        let volumes = HeatFires::default().volumes(shown.clone(), 1.0, |_| Vec3::ZERO);
+        assert_eq!(volumes.len(), shown.len());
+    }
 
     #[test]
     fn a_fire_put_out_keeps_its_smoke_a_while() {

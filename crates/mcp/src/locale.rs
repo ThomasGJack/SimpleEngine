@@ -17,6 +17,7 @@ use se_script::ScriptI18n;
 use se_ui::{ACCESSIBILITY_FILE, AccessibilitySettings};
 use serde_json::{Map, Value, json};
 
+use crate::dispatch::FileChange;
 use crate::{Permission, ToolContent, ToolDef};
 
 type Out = Result<(Vec<ToolContent>, String), String>;
@@ -103,7 +104,6 @@ pub fn call(
     Some(match tool {
         "translation_coverage" => coverage(assets, args),
         "list_missing_translations" => list_missing(assets, args),
-        "set_translations" => set_translations(assets, args),
         "set_language" => set_language(world, args),
         "get_accessibility" => get_accessibility(assets, args),
         _ => return None,
@@ -259,7 +259,11 @@ fn list_missing(assets: &Path, args: &Map<String, Value>) -> Out {
     )
 }
 
-fn set_translations(assets: &Path, args: &Map<String, Value>) -> Out {
+/// Prépare `set_translations` ; l'appelant écrit le fichier par une commande annulable.
+pub(crate) fn set_translations(
+    assets: &Path,
+    args: &Map<String, Value>,
+) -> Result<FileChange, String> {
     let rel = arg(args, "dir")?;
     let language = arg(args, "language")?;
     let fallback = args.get("fallback").and_then(Value::as_str).unwrap_or("en");
@@ -360,15 +364,18 @@ fn set_translations(assets: &Path, args: &Map<String, Value>) -> Out {
     }
     let count = new_strings.len();
     file.strings.extend(new_strings);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("« {} » : {e}", dir.display()))?;
-    std::fs::write(&path, file.to_json()).map_err(|e| format!("écriture impossible : {e}"))?;
     let cov = files.get(fallback).map(|r| language_coverage(r, &file));
     let percent = cov.as_ref().map_or(100.0, |c| c.percent);
     let summary = format!("{count} texte(s) écrit(s) en {language} ; couverture {percent} %");
-    json_out(
+    let answer = json_out(
         &json!({ "file": format!("{rel}/{language}.json"), "written": count, "unknown_keys": unknown, "coverage": cov }),
         summary,
-    )
+    )?;
+    Ok(FileChange {
+        path,
+        contents: file.to_json().into_bytes(),
+        answer,
+    })
 }
 
 fn set_language(world: &mut World, args: &Map<String, Value>) -> Out {
@@ -510,7 +517,10 @@ mod tests {
     fn ai_translation_loop_reaches_full_coverage() {
         let root = temp();
         let mut world = World::new();
-        let mut run = |tool: &str, a: Value| call(&mut world, &root, tool, &args(a)).unwrap();
+        let mut run = |tool: &str, a: Value| match tool {
+            "set_translations" => set_translations(&root, &args(a)).and_then(FileChange::write),
+            _ => call(&mut world, &root, tool, &args(a)).unwrap(),
+        };
         run("set_translations", json!({"dir": "i18n", "language": "en", "strings": {
             "menu.play": "Play", "hud.score": "{player} scores", "lobby.players.one": "{count} player", "lobby.players.other": "{count} players"
         }})).unwrap();
