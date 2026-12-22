@@ -320,6 +320,7 @@ impl EditorState {
             .world
             .insert_resource(se_anim::RootMotionRule(se_physics::stop_at_walls));
         se_combat::install_melee(&mut engine)?;
+        se_script::share_registry(&mut engine.world, &engine.registry);
         let mcp_config_path = mcp_config_path.into();
         let mcp_config = McpConfig::load_or_create(&mcp_config_path)?;
         let game_io = client::game_io::GameIo::load(&mut engine.world, &assets_root);

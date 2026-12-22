@@ -140,6 +140,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - En ligne, le conducteur ne se fait plus recaler en touchant une autre voiture : les chocs entre véhicules sont prédits comme le reste de la conduite, avec le calcul du serveur (dans une course à huit, 13 cm d'écart au plus, contre plus de 2 m).
 - En ligne, un passager reste assis dans la voiture. Il se voyait flotter à un ou deux mètres d'elle, et ses touches le faisaient marcher.
 - Le compteur « corrections » du client ne monte plus à chaque instant quand le joueur est en voiture ou porté par une animation.
+- Un serveur lancé sans dossier de ressources exécute les scripts posés dans sa scène (composant `Script`, dossier `assets/scripts`), comme en solo et dans l'éditeur. Ils étaient ignorés sans un mot.
+- Les scripts du serveur peuvent lire et écrire tous les composants : `AnimGraph`, `Emote`, `ActiveRagdoll`, ceux des courses et de la ville leur étaient inconnus.
+- Un script nommé depuis le dossier des assets (`scripts/porte.luau` au lieu de `porte.luau`) est trouvé.
+- Une zone (`Zone`) voit passer un joueur rapide : une voiture à 200 km/h franchissait une ligne d'arrivée fine sans déclencher `on_enter`.
 - **Ouvrir un projet en ligne de commande.** `client --project` accepte le dossier du projet, un projet neuf sans scène s'ouvre avec `--mcp` pour être construit par l'IA, et le fichier MCP créé porte le port de `--mcp-port`. Un dossier donné à la place d'un fichier est nommé dans l'erreur, au lieu de « Accès refusé ».
 - **Le serveur d'un jeu écrit dans le dossier du jeu.** Ses outils MCP et ses réglages de chat et de voix utilisaient les assets du moteur, même pour la scène d'un autre projet.
 - **En ligne, changer de porteur ne fait plus planter le jeu d'un joueur.** Un passager qui passe d'un véhicule à un autre au moment où le premier disparaît reste affiché, sur le second.
