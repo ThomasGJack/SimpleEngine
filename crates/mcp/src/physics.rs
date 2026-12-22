@@ -105,7 +105,8 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 json!({
                     "bodies": { "type": "integer", "minimum": 1, "maximum": MAX_LOAD, "description": "Corps en tout (4000 par défaut)" },
                     "active": { "type": "integer", "minimum": 0, "maximum": MAX_LOAD, "description": "Dont en mouvement (le quart par défaut)" },
-                    "threads": { "type": "integer", "minimum": 0, "maximum": 256, "description": "Fils du second essai (0, par défaut : automatique)" }
+                    "threads": { "type": "integer", "minimum": 0, "maximum": 256, "description": "Fils du second essai (0, par défaut : automatique)" },
+                    "sounds": { "type": "boolean", "description": "Relever aussi les chocs et les frottements, comme dans un jeu qui a du son (défaut : false)" }
                 }),
                 &[],
             ),
@@ -150,6 +151,7 @@ impl ToolContext<'_> {
             layers,
             fixed_only: args.get("fixed_only").and_then(Value::as_bool) == Some(true),
             exclude,
+            ..QueryFilter3d::default()
         })
     }
 
@@ -350,6 +352,7 @@ impl ToolContext<'_> {
             active,
             warmup: 40,
             ticks: 20,
+            sounds: args.get("sounds").and_then(Value::as_bool).unwrap_or(false),
         };
         let config = self.engine.world.get_resource::<Physics3dConfig>();
         let config = config.copied().unwrap_or_default();

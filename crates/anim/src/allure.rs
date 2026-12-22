@@ -29,7 +29,7 @@ use std::sync::{Arc, Mutex};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
-use glam::{Mat4, Quat, Vec2, Vec3};
+use glam::{DVec3, Mat4, Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::assets::AnimAssets;
@@ -791,8 +791,20 @@ pub struct RootState {
     /// Vitesse « simulée » : ressort vers la vitesse voulue, indépendant de l'animation
     /// (point de départ de la trajectoire comparée).
     pub simulated: Vec3,
+    /// Point du monde d'où sont mesurées ces positions.
+    pub origin: DVec3,
     /// Position au dernier tick (déplacement externe : vitesse mesurée).
     pub last: Vec3,
+}
+
+impl RootState {
+    /// Mesure ces positions depuis `origin`.
+    pub(crate) fn measure_from(&mut self, origin: DVec3) {
+        let shift = (self.origin - origin).as_vec3();
+        self.anchor += shift;
+        self.last += shift;
+        self.origin = origin;
+    }
 }
 
 /// États du déplacement par l'appui, par entité (ressource de l'autorité).
@@ -1014,6 +1026,7 @@ pub fn apply_feet(
     clips: &dyn Fn(&str) -> Option<Arc<AnimationClip>>,
     pose: &mut LocalPose,
     root: Mat4,
+    origin: DVec3,
     extra: f32,
 ) {
     let (track, tick) = allure.shown();
@@ -1042,7 +1055,7 @@ pub fn apply_feet(
         let p = |i: usize| globals.get(i).map_or(Vec3::ZERO, |m| m.w_axis.truncate());
         let ankle = p(leg.chain[2]);
         let target = if let Some(l) = lock {
-            Vec3::from(*l)
+            (Vec3::from(*l).as_dvec3() - origin).as_vec3()
         } else if let Some(dest) = &destination
             && let Some(d) = dest.get(leg.chain[2])
         {

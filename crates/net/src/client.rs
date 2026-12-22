@@ -30,9 +30,7 @@ use crate::compress::PacketCodec;
 use crate::interpolation::{InterpolationBuffer, NetPose, ServerClock, SmoothingSettings};
 use crate::lag::{LagSettings, LaggySocket, LinkSwitch};
 use crate::monitor::{ConnectionMonitor, NetHealth, NetSample};
-use crate::movement::{
-    DEFAULT_PLAYER_SPEED, MoveInput, NetId, apply_input, apply_input_facing, from_plane, plane_of,
-};
+use crate::movement::{DEFAULT_PLAYER_SPEED, MoveInput, NetId, apply_input, walk_freely};
 use crate::protocol::{
     CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, CombatEvent, ControlState, FIELDS_ALL,
     FLAG_AVATAR, FLAG_MOVING, InputFrame, NETCODE_PROTOCOL_ID, NoticeKind, PROTOCOL_VERSION,
@@ -1075,7 +1073,7 @@ impl NetClient {
                 ride.advance(dt);
             }
         } else if self.three_d {
-            pose.transform = apply_input_facing(pose.transform, input, dt, speed);
+            pose = walk_freely(pose, input, dt, speed);
         } else {
             pose.transform = apply_input(pose.transform, input, dt, speed);
         }
@@ -1529,6 +1527,13 @@ impl NetClient {
             pose.transform.translation = e.position;
             pose.transform.rotation = e.rotation;
             pose.height = e.height;
+            // Seule la position du joueur local voyage au complet ; les autres sont arrondies
+            // au pas du réseau.
+            pose.fine = if Some(e.net_id) == player {
+                snapshot.own_fine
+            } else {
+                Vec3::ZERO
+            };
             entity.buffer.push_pose_after(tick, pose, previous, shown);
             entity.flags = e.flags;
             if Some(e.net_id) == player {
@@ -1549,6 +1554,7 @@ impl NetClient {
                             ..Transform::IDENTITY
                         },
                         height: last.height,
+                        fine: Vec3::ZERO,
                     },
                     None => pose_of(&e.components)?,
                 };
@@ -1591,7 +1597,7 @@ impl NetClient {
         let before = self.display_pose(id);
         self.shows_server = locked;
         if let (Some(a), Some(b)) = (before, self.display_pose(id)) {
-            self.correction += a.point() - b.point();
+            self.correction += a.since(&b);
         }
     }
 
@@ -1617,7 +1623,7 @@ impl NetClient {
                 self.previous_predicted = Some(replayed);
             }
             Some(old) => {
-                let delta = replayed.point() - old.point();
+                let delta = replayed.since(&old);
                 let error = delta.length();
                 if error > 1e-3 {
                     self.stats.corrections += 1;
@@ -1848,7 +1854,7 @@ impl NetClient {
             if let Some(pose) = display.filter(|_| !follows) {
                 match transform3d_of(&remote.components) {
                     Some(base) => {
-                        entity_mut.insert(from_plane(&base, &pose.transform, pose.height));
+                        entity_mut.insert(pose.on_3d(&base));
                     }
                     None => {
                         entity_mut.insert(pose.transform);
@@ -1915,14 +1921,8 @@ impl NetClient {
                     .and_then(|r| r.follow.as_mut())
             {
                 follow.shown = se_ecs::world_transform(world, *entity).map(|t| match t {
-                    LocalTransform::D3(t) => {
-                        let (transform, height) = plane_of(&t);
-                        NetPose { transform, height }
-                    }
-                    LocalTransform::D2(transform) => NetPose {
-                        transform,
-                        height: 0.0,
-                    },
+                    LocalTransform::D3(t) => NetPose::from_3d(&t),
+                    LocalTransform::D2(transform) => NetPose::flat(transform),
                 });
             }
         }
@@ -1963,8 +1963,7 @@ fn has_transform(components: &SerializedComponents) -> bool {
 /// Pose réseau d'une entité d'après ses composants (3D projetée au sol, sinon 2D).
 fn pose_of(components: &SerializedComponents) -> Option<NetPose> {
     if let Some(t3) = transform3d_of(components) {
-        let (transform, height) = plane_of(&t3);
-        return Some(NetPose { transform, height });
+        return Some(NetPose::from_3d(&t3));
     }
     transform_of(components).map(NetPose::flat)
 }

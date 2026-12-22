@@ -5,8 +5,8 @@ use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{With, Without};
 use bevy_ecs::world::World;
-use glam::{Quat, Vec2, Vec3};
-use se_ecs::{Environment, LivingSky, RealMaterial, Season, Weather};
+use glam::{DVec3, Quat, Vec2, Vec3};
+use se_ecs::{Environment, LivingSky, RealMaterial, Season, Weather, local_origin};
 use se_physics::{
     BodyKind, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask, KinematicMass, Physics3d,
     QueryFilter3d, RayHit3d, RigidBody3d,
@@ -14,7 +14,7 @@ use se_physics::{
 use se_sky::SkyNow;
 
 use crate::components::Vehicle;
-use crate::ground::{Ground, GroundResource};
+use crate::ground::{Ground, GroundResource, read_between};
 use crate::params::{VehicleKind, VehicleParams};
 use crate::surface::Surface;
 
@@ -50,6 +50,7 @@ pub struct WorldGround<'a> {
     wind: Option<&'a se_wind::WindField>,
     base: GroundResource,
     exclude: Option<Entity>,
+    origin: DVec3,
 }
 
 impl<'a> WorldGround<'a> {
@@ -66,7 +67,29 @@ impl<'a> WorldGround<'a> {
                 .cloned()
                 .unwrap_or_default(),
             exclude: vehicle,
+            origin: DVec3::ZERO,
         }
+    }
+
+    /// Le même sol, mesuré depuis un point proche de `position` : exact même à 100 km du
+    /// centre (phase 113).
+    #[must_use]
+    pub fn around(world: &'a World, vehicle: Option<Entity>, position: DVec3) -> Self {
+        Self {
+            origin: near_origin(position),
+            ..Self::new(world, vehicle)
+        }
+    }
+
+    /// Coordonnées (x, z) dans le monde.
+    fn place(&self, x: f32, z: f32) -> (f64, f64) {
+        (self.origin.x + f64::from(x), self.origin.z + f64::from(z))
+    }
+
+    /// Les mêmes, arrondies : assez pour un revêtement ou un lac.
+    fn round(&self, x: f32, z: f32) -> (f32, f32) {
+        let (x, z) = self.place(x, z);
+        (x as f32, z as f32)
     }
 
     fn filter(&self, layers: CollisionMask) -> QueryFilter3d {
@@ -74,6 +97,7 @@ impl<'a> WorldGround<'a> {
             layers,
             fixed_only: true,
             exclude: self.exclude,
+            origin: self.origin,
         }
     }
 
@@ -90,6 +114,19 @@ impl<'a> WorldGround<'a> {
     }
 }
 
+/// Pas (m) du repère d'un véhicule loin du centre. Une voiture réaliste avance de moins d'un
+/// millimètre par sous-pas : à 500 m de l'origine, l'arrondi de chacun s'accumulerait (2 mm par
+/// seconde de virage).
+const NEAR_STEP: f64 = 16.0;
+
+/// Origine tout près de `position`, zéro près du centre du monde comme [`local_origin`].
+fn near_origin(position: DVec3) -> DVec3 {
+    if local_origin(position) == DVec3::ZERO {
+        return DVec3::ZERO;
+    }
+    (position.with_y(0.0) / NEAR_STEP).round() * NEAR_STEP
+}
+
 /// Couches sur lesquelles un véhicule roule et contre lesquelles il bute.
 fn solid_layers() -> CollisionMask {
     CollisionMask::of(&[
@@ -100,15 +137,27 @@ fn solid_layers() -> CollisionMask {
 }
 
 impl Ground for WorldGround<'_> {
+    fn origin(&self) -> DVec3 {
+        self.origin
+    }
+
     /// Sans altitude de référence, seul le terrain compte (pas le toit des bâtiments).
     fn height(&self, x: f32, z: f32) -> f32 {
         let terrain = CollisionMask::of(&[CollisionLayer::Terrain]);
-        self.hit(x, z, DEPTH, 2.0 * DEPTH, terrain)
-            .map_or_else(|| self.base.0.height(x, z), |h| h.point.y)
+        self.hit(x, z, DEPTH, 2.0 * DEPTH, terrain).map_or_else(
+            || {
+                let (x, z) = self.place(x, z);
+                read_between(x, z, |x, z| self.base.0.height(x, z))
+            },
+            |h| h.point.y,
+        )
     }
 
     fn height_from(&self, x: f32, z: f32, level: f32) -> f32 {
-        let fallback = || self.base.0.height_from(x, z, level);
+        let fallback = || {
+            let (x, z) = self.place(x, z);
+            read_between(x, z, |x, z| self.base.0.height_from(x, z, level))
+        };
         let Some(hit) = self
             .hit(x, z, level + STEP_UP, DEPTH, solid_layers())
             .or_else(|| self.hit(x, z, level + STEEP_UP, STEEP_UP, solid_layers()))
@@ -129,13 +178,15 @@ impl Ground for WorldGround<'_> {
     }
 
     fn water_level(&self, x: f32, z: f32) -> Option<f32> {
+        let (x, z) = self.round(x, z);
         self.terrains
             .and_then(|t| t.water_at(x, z))
             .or_else(|| self.base.0.water_level(x, z))
     }
 
     fn wind(&self, p: Vec3) -> Vec3 {
-        self.wind.map_or(Vec3::ZERO, |field| field.mean_at(p))
+        self.wind
+            .map_or(Vec3::ZERO, |field| field.mean_at(p + self.origin.as_vec3()))
     }
 
     /// Température moyenne de la saison en climat tempéré ; il gèle quand il neige.
@@ -163,7 +214,11 @@ impl Ground for WorldGround<'_> {
             only::<LivingSky>(self.world),
             only::<Environment>(self.world),
         ) {
-            let here = SkyNow::new(sky, env).sample(at.x.into(), at.z.into());
+            let (x, z) = (
+                self.origin.x + f64::from(at.x),
+                self.origin.z + f64::from(at.z),
+            );
+            let here = SkyNow::new(sky, env).sample(x, z);
             return match (here.rain > 0.1, here.snowing) {
                 (true, false) => 1.0,
                 (true, true) => 0.6,
@@ -186,6 +241,7 @@ impl Ground for WorldGround<'_> {
     fn surface_from(&self, x: f32, z: f32, level: f32) -> Surface {
         let hit = self.hit(x, z, level + STEP_UP, DEPTH, solid_layers());
         let on_terrain = hit.is_none_or(|h| h.layer == CollisionLayer::Terrain);
+        let (x, z) = self.round(x, z);
         if on_terrain {
             if let Some(layer) = self.terrains.and_then(|t| t.layer_at(x, z)) {
                 return Surface::of_material(&layer).unwrap_or_default();
@@ -197,7 +253,8 @@ impl Ground for WorldGround<'_> {
     }
 
     fn push_out_from(&self, center: Vec2, radius: f32, level: f32) -> Vec2 {
-        let center = self.base.0.push_out_from(center, radius, level);
+        let there = Vec2::from(self.round(center.x, center.y));
+        let center = center + (self.base.0.push_out_from(there, radius, level) - there);
         let Some(physics) = self.physics else {
             return center;
         };

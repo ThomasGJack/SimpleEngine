@@ -21,7 +21,8 @@ use crate::dynamics::FrictionModel;
 use super::sync::StageSync;
 use super::worker::run_worker;
 use super::{
-    CHUNK_BATCH, ChunkSegment, GroupLayout, LAYOUT_REF_WORKERS, SharedCtx, StagedIslandSolver,
+    CHUNK_BATCH, ChunkSegment, GroupLayout, LAYOUT_REF_WORKERS, MIN_SHARED_CHUNKS, SharedCtx,
+    StagedIslandSolver,
 };
 
 impl StagedIslandSolver {
@@ -342,11 +343,33 @@ impl StagedIslandSolver {
                 }
             }
 
+            // SimpleEngine: the small colors come next, in the same order, one stage each up to
+            // the last one that several workers can share. Their chunks touch disjoint
+            // bodies, so the result is the one of the serial tail, which shrinks.
+            let small_color = |&(color, refs): &(u8, &[ContactRef])| {
+                (color as usize) < NUM_COLORS - 1
+                    && !refs.is_empty()
+                    && refs.len().div_ceil(SIMD_WIDTH) < min_color_chunks
+            };
+            let num_shared = graph
+                .buckets()
+                .filter(small_color)
+                .collect::<Vec<_>>()
+                .iter()
+                .rposition(|(_, refs)| refs.len().div_ceil(SIMD_WIDTH) >= MIN_SHARED_CHUNKS)
+                .map_or(0, |last| last + 1);
+            for (color, refs) in graph.buckets().filter(small_color).take(num_shared) {
+                let range_start = next_chunk;
+                push_segment(&mut self.chunk_segments, &mut next_chunk, refs);
+                self.color_ranges.push((color, range_start..next_chunk));
+            }
+
             let overflow_start = next_chunk;
             // The overflow grouper's output lands in `overflow_chunk_refs`; its segments are
             // created only once the vec stops growing (they hold raw pointers into it). The
             // overflow color sorts last, so deferring them preserves the global chunk order.
             let mut overflow_grouped_len = 0usize;
+            let mut num_small = 0;
             for (color, refs) in graph.buckets() {
                 let is_overflow_color = (color as usize) == NUM_COLORS - 1;
                 if is_overflow_color {
@@ -369,7 +392,10 @@ impl StagedIslandSolver {
                         .extend_from_slice(&set.interaction_groups.nongrouped_ref_interactions);
                 } else if refs.len().div_ceil(SIMD_WIDTH) < min_color_chunks {
                     // A real color too small to parallelize: body-disjoint already.
-                    push_segment(&mut self.chunk_segments, &mut next_chunk, refs);
+                    num_small += usize::from(!refs.is_empty());
+                    if num_small > num_shared {
+                        push_segment(&mut self.chunk_segments, &mut next_chunk, refs);
+                    }
                 }
             }
             // The overflow segments: the grouped prefix is a multiple of SIMD_WIDTH
@@ -596,13 +622,14 @@ impl StagedIslandSolver {
             .zip(set.generic_velocity_constraints.iter())
             .any(|(b, c)| b.has_bouncy_seed(c.num_contacts));
         self.any_bouncy.store(generic_bouncy, Ordering::Relaxed);
+        self.num_contacts.store(0, Ordering::Relaxed);
 
         // Constraint statistics, summed over the CCD substeps.
         if counters.enabled {
+            // SimpleEngine: the workers count the other contacts while they read them.
             let num_rigid_contacts: usize = graph
-                .buckets()
-                .flat_map(|(_, refs)| refs)
-                .chain(graph.generic())
+                .generic()
+                .iter()
                 .map(|r| store.get(*r).data.solver_contacts.len())
                 .sum();
             counters.solver.nconstraints += graph.len() + joint_indices.len();
@@ -651,6 +678,7 @@ impl StagedIslandSolver {
             any_gyroscopic: &self.any_gyroscopic as *const _,
             any_ccd_active: &self.any_ccd_active as *const _,
             any_bouncy: &self.any_bouncy as *const _,
+            num_contacts: &self.num_contacts,
         };
 
         let ctx_ref = &ctx;
@@ -685,6 +713,9 @@ impl StagedIslandSolver {
         }
 
         counters.solver.velocity_resolution_time.pause();
+        if counters.enabled {
+            counters.solver.ncontacts += self.num_contacts.load(Ordering::Relaxed);
+        }
         // NOTE: impulse and rigid-body writeback now happen as parallel stages of
         //       `run_worker`, so their time is included in the resolution counter.
 

@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use client::capture::Capturer;
 use client::cloth_view::ClothSystem;
-use glam::{Mat4, Vec3};
+use glam::{DVec3, Mat4, Vec3};
 use se_command::{CommandHistory, EntityId};
 use se_core::Engine;
 use se_mcp::{
@@ -278,7 +278,9 @@ fn hair_skirt_and_cape_fly_downwind() {
         let world = &s.engine.world;
         let field = world.get_resource::<se_wind::WindField>().unwrap();
         let body = world.get_entity(entity).unwrap();
-        if let Some(lean) = se_anim::gale::character_lean(field, &body, &Mat4::IDENTITY) {
+        if let Some(lean) =
+            se_anim::gale::character_lean(field, &body, &Mat4::IDENTITY, DVec3::ZERO)
+        {
             let upright = lean.inverse();
             for p in &mut points {
                 *p = upright.transform_point3(*p);

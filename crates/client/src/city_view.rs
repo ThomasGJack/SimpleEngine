@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use bevy_ecs::entity::Entity;
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use se_core::Engine;
 use se_ecs::{Camera3d, RenderQuality, RenderSettings, Transform3d, UiLabel};
 use se_living_city::{BUY_MESSAGE_KIND, CITY_MESSAGE_KIND, Decor, LivingCity, ShopSpot};
@@ -191,7 +191,7 @@ impl CityView {
         engine: &mut Engine,
         dt: Duration,
         server_time: Option<f64>,
-        player: Vec3,
+        player: DVec3,
         vehicle_yaw: Option<f32>,
         (entity, facing): (Option<Entity>, Option<f32>),
     ) -> Option<(Transform3d, Camera3d)> {
@@ -220,21 +220,25 @@ impl CityView {
         crate::world_map::set_focus(
             &mut engine.world,
             Some(MapFocus {
-                position: crate::world_map::on_map(player),
+                position: crate::world_map::on_map(player.as_vec3()),
                 heading: facing.map_or(heading, |yaw| -yaw),
                 view: heading,
                 entity,
             }),
         );
-        let target = player + Vec3::Y * look;
-        let eye = player - forward * back + Vec3::Y * height;
+        // Tout se mesure depuis le joueur : exact même loin du centre du monde.
+        let target = Vec3::Y * look;
+        let eye = Vec3::Y * height - forward * back;
         // Un mur entre la caméra et le joueur : elle s'avance.
-        let free = decor.ground.free_fraction(target, eye).max(0.12);
+        let at = player.as_vec3();
+        let free = decor.ground.free_fraction(at + target, at + eye).max(0.12);
         let eye = target.lerp(eye, free);
         Some((
-            Transform3d::from_xyz(eye.x, eye.y, eye.z),
+            Transform3d {
+                rotation: se_ecs::look_rotation(target + forward * 2.0 - eye),
+                ..Transform3d::at(player + eye.as_dvec3())
+            },
             Camera3d {
-                target: Some(target + forward * 2.0),
                 far: FAR,
                 fov: 60.0,
                 ..Camera3d::default()

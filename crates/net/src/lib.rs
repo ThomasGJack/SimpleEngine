@@ -73,7 +73,7 @@ pub use layer::{DEFAULT_LAYER, Layer};
 pub use monitor::{ConnectionMonitor, NetHealth, NetQuality, NetSample};
 pub use movement::{
     DEFAULT_PLAYER_SPEED, MoveInput, NetId, Player, Replicated, add_session_hooks, apply_input,
-    apply_input_facing, from_plane, plane_of, player_color, yaw_towards,
+    apply_input_facing, from_plane, plane_of, player_color, walk_freely, yaw_towards,
 };
 pub use priority::NetImportance;
 pub use protocol::{

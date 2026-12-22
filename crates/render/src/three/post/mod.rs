@@ -17,7 +17,7 @@ pub use settings::{
     Streaming, Tonemap, Transparency, TransparencyMode, Vignette,
 };
 
-use glam::{Mat4, Vec3, Vec4};
+use glam::{DMat4, DVec3, Mat4, Vec3, Vec4};
 
 use super::profile::GpuTimer;
 use super::renderer::{MotionHistory, VELOCITY_FORMAT};
@@ -484,6 +484,21 @@ pub(crate) struct ViewHistory {
     motion: MotionHistory,
 }
 
+impl ViewHistory {
+    /// Phase 113 : l'origine de l'image s'est déplacée de `delta`.
+    pub(crate) fn move_origin(&mut self, delta: DVec3) {
+        move_view(&mut self.prev_view_proj, delta);
+        self.motion.move_origin(delta);
+    }
+}
+
+/// Phase 113 : même vue, pour des positions mesurées depuis une origine déplacée de `delta`.
+pub(crate) fn move_view(view_proj: &mut Option<Mat4>, delta: DVec3) {
+    if let Some(m) = view_proj {
+        *m = (m.as_dmat4() * DMat4::from_translation(delta)).as_mat4();
+    }
+}
+
 /// Chaîne de post-traitement et tampons de la scène.
 pub(crate) struct PostProcessor {
     layout: wgpu::BindGroupLayout,
@@ -792,6 +807,12 @@ impl PostProcessor {
         swap(&mut self.exposure_cur, &mut other.exposure_cur);
         swap(&mut self.history_cur, &mut other.history_cur);
         swap(&mut self.motion, &mut other.motion);
+    }
+
+    /// Phase 113 : l'origine de l'image s'est déplacée de `delta`.
+    pub(crate) fn move_origin(&mut self, delta: DVec3) {
+        move_view(&mut self.prev_view_proj, delta);
+        self.motion.move_origin(delta);
     }
 
     /// Phase 124 : marge des hautes lumières ; reste à 1 si la cible n'est pas flottante.

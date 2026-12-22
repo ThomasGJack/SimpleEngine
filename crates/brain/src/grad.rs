@@ -235,6 +235,13 @@ pub(crate) fn imitation_loss(
     let mut at = 0;
     for (action, target) in spec.actions.iter().zip(targets) {
         let w = action.width();
+        // « 2 » au lieu de « 2.0 » dans un fichier écrit à la main se lit comme un rang.
+        let target = match (action, target) {
+            (Action::Speed { .. } | Action::Value { .. }, ActionTarget::Index(i)) => {
+                &ActionTarget::Value(*i as f32)
+            }
+            _ => target,
+        };
         let o = &logits[at..at + w];
         let d = &mut dlogits[at..at + w];
         match (action, target) {
@@ -384,6 +391,13 @@ pub fn imitate(
                 good as f32 / total as f32
             },
         };
+        if !params.iter().all(|p| p.is_finite()) {
+            return Err(
+                "les exemples contiennent des valeurs démesurées : le cerveau n'apprend rien \
+                 (entrées attendues autour de −1 à 1) ; enregistrez-les de nouveau"
+                    .to_owned(),
+            );
+        }
     }
     Ok(report)
 }
@@ -393,7 +407,7 @@ pub fn imitate(
 /// une fois par exemple, hors jeu. Le cerveau obtenu décide en une passe de réseau.
 ///
 /// # Errors
-/// Cerveau GRU, aucun exemple valide.
+/// Cerveau GRU, valeurs démesurées, aucun exemple valide.
 pub fn distill(
     net: &mut Network,
     spec: &BrainSpec,
@@ -506,6 +520,39 @@ mod tests {
         // La cible rejouée donne la bonne décision.
         let out = outputs_for(&spec, &samples[0].targets);
         assert_eq!(targets_of(&spec, &out)[0], samples[0].targets[0]);
+    }
+
+    /// Démonstrations écrites à la main : un nombre entier est une valeur, et une entrée
+    /// démesurée est refusée au lieu de donner un cerveau vide de sens.
+    #[test]
+    fn handwritten_demos_teach_or_are_refused() {
+        let spec = BrainSpec::from_toml_str(
+            "version = 1\nname = \"t\"\nhidden = [4]\n\
+             [[senses]]\nkind = \"rays\"\ncount = 2\nrange = 1.0\n\
+             [[actions]]\nkind = \"value\"\nname = \"v\"\nmin = 0.0\nmax = 4.0\n",
+            "t",
+        )
+        .unwrap();
+        let demos = |input: &str| -> Vec<Sample> {
+            let one = format!(r#"{{ "inputs": [{input}, 0.5], "targets": [4] }}"#);
+            serde_json::from_str(&format!("[{one}, {one}]")).unwrap()
+        };
+        let mut net = Network::random(&spec, 1);
+        let first = imitate(&mut net, &spec, &demos("0.2"), 1, 0.05, 1).unwrap();
+        let last = imitate(&mut net, &spec, &demos("0.2"), 200, 0.05, 1).unwrap();
+        assert!(last.loss < first.loss * 0.2, "{first:?} puis {last:?}");
+        // Au-delà de ce que tient un `f32`, la lecture du fichier refuse déjà.
+        assert!(serde_json::from_str::<Sample>(r#"{ "inputs": [1e39], "targets": [4] }"#).is_err());
+        for mad in ["1e30", "3e38", "-3e38"] {
+            let mut net = Network::random(&spec, 1);
+            if imitate(&mut net, &spec, &demos(mad), 20, 0.05, 1).is_ok() {
+                assert!(net.params().iter().all(|p| p.is_finite()), "{mad}");
+            }
+        }
+        let mut endless = demos("0.2");
+        endless[0].inputs[0] = f32::INFINITY;
+        let e = imitate(&mut net, &spec, &endless, 20, 0.05, 1).unwrap_err();
+        assert!(e.contains("démesurées"), "{e}");
     }
 
     #[test]

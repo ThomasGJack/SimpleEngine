@@ -18,6 +18,17 @@ use crate::pipeline::{ActiveEvents, EventHandler};
 use crate::prelude::CollisionEventFlags;
 use parry::utils::hashmap::HashMap;
 
+/// What is known of a pair's contact edge before its event is applied (SimpleEngine).
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum EdgeHint {
+    /// Nothing: look the edge up.
+    Unknown,
+    /// The pair has no edge.
+    Absent,
+    /// The edge was there; a removal may have moved it since, so it must be checked.
+    At(u32),
+}
+
 impl NarrowPhase {
     /// Maintain the narrow-phase internal state by taking collider removal into account.
     #[profiling::function]
@@ -374,12 +385,13 @@ impl NarrowPhase {
                 &pair.0,
                 events,
                 pair.1,
+                EdgeHint::Unknown,
             );
         }
 
         // Add the removed pair to the relevant graph.
         for pair in pairs_to_remove {
-            self.add_pair(colliders, &pair.0);
+            self.add_pair(colliders, &pair.0, EdgeHint::Unknown);
         }
     }
 
@@ -392,6 +404,7 @@ impl NarrowPhase {
         pair: &ColliderPair,
         events: &dyn EventHandler,
         mode: PairRemovalMode,
+        hint: EdgeHint,
     ) {
         if let (Some(co1), Some(co2)) =
             (colliders.get(pair.collider1), colliders.get(pair.collider2))
@@ -440,6 +453,10 @@ impl NarrowPhase {
                     let contact_pair = self.contact_graph.remove_edge_with(
                         gid1.contact_graph_index,
                         gid2.contact_graph_index,
+                        match hint {
+                            EdgeHint::At(edge) => Some(edge),
+                            _ => None,
+                        },
                         &mut |e| {
                             removed_index = e.index();
                             // Mirror the edges vec's swap_remove on the solver hints
@@ -574,7 +591,7 @@ impl NarrowPhase {
     }
 
     #[profiling::function]
-    fn add_pair(&mut self, colliders: &ColliderSet, pair: &ColliderPair) {
+    fn add_pair(&mut self, colliders: &ColliderSet, pair: &ColliderPair, hint: EdgeHint) {
         if let (Some(co1), Some(co2)) =
             (colliders.get(pair.collider1), colliders.get(pair.collider2))
         {
@@ -627,11 +644,12 @@ impl NarrowPhase {
                     gid2.contact_graph_index = self.contact_graph.graph.add_node(pair.collider2);
                 }
 
-                if self
-                    .contact_graph
-                    .graph
-                    .find_edge(gid1.contact_graph_index, gid2.contact_graph_index)
-                    .is_none()
+                if hint == EdgeHint::Absent
+                    || self
+                        .contact_graph
+                        .graph
+                        .find_edge(gid1.contact_graph_index, gid2.contact_graph_index)
+                        .is_none()
                 {
                     let interaction = if let Some(mut retired) = self.retired_pairs.pop() {
                         retired.reset_for_reuse(pair.collider1, pair.collider2);
@@ -675,10 +693,12 @@ impl NarrowPhase {
         broad_phase_events: &[BroadPhasePairEvent],
         events: &dyn EventHandler,
     ) {
-        for event in broad_phase_events {
+        let hints = self.edge_hints(broad_phase_events);
+        for (i, event) in broad_phase_events.iter().enumerate() {
+            let hint = hints.get(i).copied().unwrap_or(EdgeHint::Unknown);
             match event {
                 BroadPhasePairEvent::AddPair(pair) => {
-                    self.add_pair(colliders, pair);
+                    self.add_pair(colliders, pair, hint);
                 }
                 BroadPhasePairEvent::DeletePair(pair) => {
                     self.remove_pair(
@@ -688,9 +708,48 @@ impl NarrowPhase {
                         pair,
                         events,
                         PairRemovalMode::Auto,
+                        hint,
                     );
                 }
             }
         }
+    }
+
+    /// SimpleEngine: looks up, on every thread, the contact edge of each pair of `events`. The
+    /// broad phase reports a pair once per update, so a missing edge stays missing until its
+    /// own event. Empty (no hint) without threads or for a handful of events.
+    #[cfg(feature = "parallel")]
+    fn edge_hints(&self, events: &[BroadPhasePairEvent]) -> Vec<EdgeHint> {
+        use rayon::prelude::*;
+
+        const MIN_EVENTS: usize = 64;
+        if events.len() < MIN_EVENTS || rayon::current_num_threads() < 2 {
+            return Vec::new();
+        }
+        let hint = |event: &BroadPhasePairEvent| {
+            let (BroadPhasePairEvent::AddPair(pair) | BroadPhasePairEvent::DeletePair(pair)) =
+                event;
+            let (Some(gid1), Some(gid2)) = (
+                self.graph_indices.get(pair.collider1.0),
+                self.graph_indices.get(pair.collider2.0),
+            ) else {
+                return EdgeHint::Absent;
+            };
+            let edge = self
+                .contact_graph
+                .graph
+                .find_edge(gid1.contact_graph_index, gid2.contact_graph_index);
+            edge.map_or(EdgeHint::Absent, |e| EdgeHint::At(e.index() as u32))
+        };
+        events
+            .par_iter()
+            .with_min_len(MIN_EVENTS / 2)
+            .map(hint)
+            .collect()
+    }
+
+    #[cfg(not(feature = "parallel"))]
+    fn edge_hints(&self, _events: &[BroadPhasePairEvent]) -> Vec<EdgeHint> {
+        Vec::new()
     }
 }

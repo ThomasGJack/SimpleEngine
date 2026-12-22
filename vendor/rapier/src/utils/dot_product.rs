@@ -4,6 +4,8 @@ use crate::math::SimdReal;
 use crate::math::{Real, Vector};
 #[cfg(not(target_arch = "spirv"))]
 use crate::utils::SimdRealCopy;
+#[cfg(all(feature = "dim3", feature = "f64"))]
+use crate::utils::SolverSimd;
 #[cfg(not(target_arch = "spirv"))]
 use na::{Vector1, Vector2, Vector3};
 use simba::simd::SimdRealField;
@@ -66,6 +68,16 @@ impl DotProduct<SimdReal> for SimdReal {
     type Result = SimdReal;
 
     fn gdot(&self, rhs: SimdReal) -> Self::Result {
+        *self * rhs
+    }
+}
+
+// SimpleEngine : voir `utils::solver_simd`.
+#[cfg(all(feature = "dim3", feature = "f64"))]
+impl DotProduct<SolverSimd> for SolverSimd {
+    type Result = SolverSimd;
+
+    fn gdot(&self, rhs: SolverSimd) -> Self::Result {
         *self * rhs
     }
 }
