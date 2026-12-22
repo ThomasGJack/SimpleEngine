@@ -47,6 +47,8 @@ pub const DEFAULT_INTERPOLATION_DELAY: Duration = Duration::from_millis(100);
 const CORRECTION_RATE: f32 = 12.0;
 /// Entrées non confirmées gardées au maximum (≈ 3 s à 20 Hz).
 const MAX_PENDING_INPUTS: usize = 64;
+/// Trames de module en attente de lecture, au maximum.
+const MAX_WAITING_FRAMES: usize = 4096;
 /// Délai après lequel une connexion `netcode` toujours en cours est relancée de zéro.
 ///
 /// Si le tout premier paquet de confirmation du serveur est perdu, `renetcode2` peut rester
@@ -353,11 +355,15 @@ pub struct NetClient {
     chat: VecDeque<(String, String)>,
     /// Environnement reçu du serveur, pas encore appliqué au monde (phase 22).
     environment: Option<se_ecs::Environment>,
+    /// Tick serveur de `environment`.
+    environment_tick: u32,
     environment_pending: bool,
     /// Phase 36 : messages de chat riches et trames de voix reçus, pas encore lus.
     social: SocialInbox,
     /// Phase 65 : messages de module du serveur, pas encore lus (sorte, contenu).
     extensions: Vec<(String, serde_json::Value)>,
+    /// Trames binaires de module (phase 119).
+    frames: Vec<(u8, Vec<u8>)>,
 }
 
 /// Phase 36 : chat et voix reçus par le client.
@@ -507,6 +513,7 @@ impl NetClient {
             resources: Vec::new(),
             social: SocialInbox::default(),
             environment: None,
+            environment_tick: 0,
             environment_pending: false,
             update: None,
             reconnect_since: None,
@@ -525,6 +532,7 @@ impl NetClient {
             combat: Vec::new(),
             queue: None,
             extensions: Vec::new(),
+            frames: Vec::new(),
             notices: VecDeque::new(),
             chat: VecDeque::new(),
         })
@@ -752,7 +760,9 @@ impl NetClient {
         self.client.rtt()
     }
 
-    fn tick_rate(&self) -> f64 {
+    /// Ticks par seconde du serveur.
+    #[must_use]
+    pub fn tick_rate(&self) -> f64 {
         self.welcome
             .as_ref()
             .map_or(se_core::DEFAULT_TICK_RATE, |w| w.tick_rate)
@@ -843,6 +853,9 @@ impl NetClient {
             self.hello_sent = true;
         }
         while let Some(bytes) = self.client.receive_message(CHANNEL_RELIABLE) {
+            if self.take_frame(&bytes) {
+                continue;
+            }
             // Phase 35 : un message peut être un lot (compressé ou non) de messages JSON.
             match self.codec.unpack_reliable(&bytes) {
                 Ok(messages) => {
@@ -854,6 +867,9 @@ impl NetClient {
             }
         }
         while let Some(bytes) = self.client.receive_message(CHANNEL_UNRELIABLE) {
+            if self.take_frame(&bytes) {
+                continue;
+            }
             let bytes = self.codec.unpack_unreliable(&bytes).unwrap_or_default();
             if let Some((&crate::protocol::KIND_VOICE_DOWN, payload)) = bytes.split_first() {
                 self.social.voice.push(payload.to_vec());
@@ -1020,6 +1036,27 @@ impl NetClient {
         mine.into_iter().map(|(_, payload)| payload).collect()
     }
 
+    /// Trames binaires de module de la sorte `kind` (phase 119), dans l'ordre d'arrivée.
+    pub fn drain_frames_of(&mut self, kind: u8) -> Vec<Vec<u8>> {
+        let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.frames)
+            .into_iter()
+            .partition(|(k, _)| *k == kind);
+        self.frames = rest;
+        mine.into_iter().map(|(_, payload)| payload).collect()
+    }
+
+    /// Range une trame de module ; `false` si `bytes` est autre chose.
+    fn take_frame(&mut self, bytes: &[u8]) -> bool {
+        let [crate::protocol::KIND_MODULE_DOWN, kind, payload @ ..] = bytes else {
+            return false;
+        };
+        // Un programme qui ne lit pas cette sorte ne doit pas remplir la mémoire.
+        if self.frames.len() < MAX_WAITING_FRAMES {
+            self.frames.push((*kind, payload.to_vec()));
+        }
+        true
+    }
+
     fn on_reliable(&mut self, bytes: &[u8]) {
         let message: ServerMessage = match decode_json(bytes, "message serveur") {
             Ok(m) => m,
@@ -1168,8 +1205,9 @@ impl NetClient {
                     self.extensions.push((kind, payload));
                 }
             }
-            ServerMessage::Environment { environment } => {
+            ServerMessage::Environment { environment, tick } => {
                 self.environment = Some(environment);
+                self.environment_tick = tick;
                 self.environment_pending = true;
             }
             ServerMessage::ChatMessage { message } => {
@@ -1527,6 +1565,14 @@ impl NetClient {
         self.clock.now()
     }
 
+    /// Âge (s) d'un message parti au tick `tick` du serveur : un paquet retenu en route
+    /// raconte un instant déjà passé.
+    #[must_use]
+    pub fn age_of(&self, tick: u32) -> f64 {
+        let now = self.clock.now().unwrap_or(f64::from(tick));
+        (now - f64::from(tick)).max(0.0) / self.tick_rate()
+    }
+
     /// Tick (fractionnaire) affiché pour les entités interpolées : horloge serveur estimée
     /// moins le délai d'interpolation (envoyé avec les tirs, phase 35).
     #[must_use]
@@ -1544,11 +1590,28 @@ impl NetClient {
     /// Recopie l'environnement reçu dans le monde (une entité `Environment`, créée au
     /// besoin) ; ensuite le moteur l'avance seul à chaque tick.
     fn apply_environment(&mut self, world: &mut World) {
-        if !std::mem::take(&mut self.environment_pending) {
-            return;
-        }
         let Some(env) = self.environment else {
             return;
+        };
+        // Rafales : placées par le tick affiché, donc au même endroit chez tous les joueurs et
+        // d'accord avec les objets qu'elles poussent (phase 158).
+        let drift = self.display_tick().map(|tick| {
+            env.drift_after((tick - f64::from(self.environment_tick)) / self.tick_rate())
+        });
+        if !std::mem::take(&mut self.environment_pending) {
+            if let Some(drift) = drift
+                && let Some(mut current) = world
+                    .query::<&mut se_ecs::Environment>()
+                    .iter_mut(world)
+                    .next()
+            {
+                current.wind_drift = drift;
+            }
+            return;
+        }
+        let env = se_ecs::Environment {
+            wind_drift: drift.unwrap_or(env.wind_drift),
+            ..env
         };
         let mut query = world.query::<&mut se_ecs::Environment>();
         if let Some(mut current) = query.iter_mut(world).next() {

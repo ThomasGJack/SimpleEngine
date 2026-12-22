@@ -489,7 +489,10 @@ fn boat(notes: &mut Notes, rig: &Rig, m: &Machine) {
         (0.85, 1.15),
     );
     // Bassin : couple de rappel à chaque gîte, coque tenue à son tirant d'eau.
-    let flow = Flow { water: Some(0.0) };
+    let flow = Flow {
+        water: Some(0.0),
+        wind: Vec3::ZERO,
+    };
     let mut righting = Vec::new();
     let mut small = 0.0;
     for i in 0..=18 {
@@ -585,7 +588,10 @@ fn dive(notes: &mut Notes, rig: &Rig, m: &Machine) {
 }
 
 fn plane(notes: &mut Notes, rig: &Rig, m: &Machine) {
-    let flow = Flow { water: None };
+    let flow = Flow {
+        water: None,
+        wind: Vec3::ZERO,
+    };
     let v = m.stall_speed().unwrap_or(20.0) * 1.4;
     let (mut lift, mut drag, mut trim) = (Vec::new(), Vec::new(), Vec::new());
     let mut best = 0.0f32;
@@ -708,7 +714,10 @@ fn sprint_level(notes: &mut Notes, rig: &Rig, s: VehicleState) -> VehicleState {
 }
 
 fn hover(notes: &mut Notes, rig: &Rig, m: &Machine) {
-    let flow = Flow { water: None };
+    let flow = Flow {
+        water: None,
+        wind: Vec3::ZERO,
+    };
     let full = Drive {
         lift: 1.0,
         ..Drive::default()

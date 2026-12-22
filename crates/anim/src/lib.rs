@@ -24,6 +24,8 @@
 //! - [`body`] : mains posées sur les objets, regard et objets tenus (phase 127).
 //! - [`cohue`] : démarche des foules (phase 81), un « Allure simplifié » : clip et vitesse
 //!   de lecture choisis d'après le déplacement, phase du pas gardée ; passants ([`Stroll`]).
+//! - [`compress`] et [`clip_store`] (phase 126) : clips compressés à moins d'un millimètre
+//!   près, lus au premier usage, rendus au-delà du budget de mémoire.
 //! - [`assets`] : cache des squelettes, clips et graphes ([`AnimAssets`]).
 //! - [`eval`] : pose finale d'une entité (palette d'os pour le rendu).
 //! - [`system`] : installation dans le moteur ([`install_anim`]) et pas fixe.
@@ -37,7 +39,9 @@ pub mod anatomy;
 pub mod assets;
 pub mod blend_tree;
 pub mod body;
+pub mod clip_store;
 pub mod cohue;
+pub mod compress;
 pub mod emote;
 pub mod error;
 pub mod eval;
@@ -67,12 +71,16 @@ pub use blend_tree::{weights_1d, weights_2d};
 pub use body::{
     BONE_ALIASES, anatomy_report, body_report, check_bone, held_transforms, step_sockets,
 };
+pub use clip_store::{
+    ClipKeys, ClipMemory, ClipUsage, DEFAULT_CLIP_BUDGET, clip_budget, clip_memory,
+    next_clip_frame, set_clip_budget,
+};
 pub use cohue::{CrowdGait, Stroll, cohue_step, natural_speed};
 pub use emote::{Emote, EmoteClock};
 pub use error::AnimError;
 pub use eval::{
-    PoseResult, advanced_anim_entities, entity_joint_positions, entity_palette, evaluate_entity,
-    has_advanced_anim, is_authored_clip,
+    PoseResult, advanced_anim_entities, entity_joint_positions, entity_palette, entity_palettes,
+    evaluate_entity, has_advanced_anim, is_authored_clip,
 };
 pub use foot_ik::{FlatGround, FootIk, FootState, GroundProvider, GroundQuery, LegChain};
 pub use getup::{Lying, getup_pose};
@@ -89,8 +97,8 @@ pub use pose::{BoneMask, LocalPose, Trs, palette};
 pub use ragdoll::Ragdoll;
 pub use retarget::{BoneMap, MIXAMO_BONES, normalize_bone_name, retarget_clip, standard_name};
 pub use skeleton::{
-    AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
-    load_skeleton_glb,
+    AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, PoseJob, Skeleton, SkinData,
+    load_skeleton_glb, original_curves, sample_poses,
 };
 pub use system::{
     AnimSettings, advance_local, anim_step, install_anim, predict_local, register_anim_components,

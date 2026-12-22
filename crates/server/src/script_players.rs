@@ -21,6 +21,18 @@ impl ScriptPlayers {
     /// À appeler avant chaque tick de logique.
     pub fn update(&mut self, world: &mut World, registry: &ComponentRegistry) {
         let mut query = world.query::<(Entity, &se_net::Player, Option<&se_script::Player>)>();
+        // Personne n'est arrivé ni parti : rien à écrire, rien à allouer.
+        let mut settled = 0;
+        let changed = query.iter(world).any(|(e, p, tag)| {
+            settled += 1;
+            let known = world
+                .get::<EntityId>(e)
+                .is_some_and(|id| self.known.contains_key(id));
+            !known || tag.is_none_or(|t| t.name != p.name)
+        });
+        if !changed && settled == self.known.len() {
+            return;
+        }
         let players: Vec<(Entity, String, bool)> = query
             .iter(world)
             .map(|(e, p, tag)| (e, p.name.clone(), tag.is_some_and(|t| t.name == p.name)))

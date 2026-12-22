@@ -242,6 +242,12 @@ pub fn step_towing(
     };
     let depth = water_depth(ground, s.position.x, s.position.z);
     let drowned = depth > p.max_wade_depth;
+    let wind = ground.wind(s.position + Vec3::Y);
+    let wind = if wind.is_finite() { wind } else { Vec3::ZERO };
+    let windy = wind.length_squared() > 0.01;
+    // Traînée du flanc en plus de celle de l'avant : Cx d'environ 1, vitres et bas de caisse
+    // arrondis.
+    let flank = (0.85 * p.length * p.height - p.drag_area).max(0.0);
 
     let grip = tyres.iter().flatten().map(|t| t.mu).sum::<f32>() / WHEELS as f32;
     let local = q.inverse() * s.velocity;
@@ -455,9 +461,16 @@ pub fn step_towing(
         }
 
         // Air : traînée et appui sur chaque essieu.
-        let air = velocity.length();
+        let flow = velocity - wind;
+        let air = flow.length();
         let press = 0.5 * AIR_DENSITY * air;
-        force -= velocity * (press * p.drag_area * (1.0 + 0.3 * car.damage[0]));
+        force -= flow * (press * p.drag_area * (1.0 + 0.3 * car.damage[0]));
+        if windy {
+            // Le flanc offre plus de prise que l'avant (phase 158).
+            let side = q * Vec3::X;
+            let still = 0.5 * AIR_DENSITY * velocity.length() * velocity.dot(side);
+            force -= side * ((press * flow.dot(side) - still) * flank);
+        }
         for (area, z) in [(p.downforce_front, -half), (p.downforce_rear, half)] {
             let down = up * (-press * air * area);
             force += down;

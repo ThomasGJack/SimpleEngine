@@ -58,6 +58,8 @@ pub struct AccountProof {
 /// son instantané, pose exacte des obstacles à l'arrêt) ;
 /// 19 = phase 141 (partie du corps et point d'arrivée dans un résultat de tir, portes, objets et
 /// armes répliqués, gestes confirmés par le serveur) ;
+/// 20 = phase 119 (objets brisés et corps mous, trames de module binaires) ;
+/// 21 = phase 130 (voix en Opus, chocs et frottements du monde envoyés aux joueurs proches) ;
 /// 22 = phase 167 (état du véhicule conduit jusqu'à 512 octets : trains, remorques, bras ;
 /// composants `VehicleRigging` et `RailTrack` répliqués).
 pub const PROTOCOL_VERSION: u32 = 22;
@@ -91,6 +93,9 @@ const KIND_SNAPSHOT: u8 = 3;
 pub const KIND_VOICE_UP: u8 = 6;
 /// Phase 36 : premier octet d'une trame de voix serveur → client (canal non fiable).
 pub const KIND_VOICE_DOWN: u8 = 7;
+/// Phase 119 : premier octet d'une trame binaire de module serveur → client, sur les deux
+/// canaux. Suivent la sorte (un octet) et un contenu opaque pour le réseau.
+pub const KIND_MODULE_DOWN: u8 = 9;
 
 /// Configuration des canaux `renet2`, identique côté serveur et client.
 #[must_use]
@@ -429,6 +434,9 @@ pub enum ServerMessage {
     Environment {
         /// État complet.
         environment: se_ecs::Environment,
+        /// Tick serveur de cet état : place les rafales au même endroit chez tous (phase 158).
+        #[serde(default)]
+        tick: u32,
     },
     /// Phase 65 : message d'un module de gameplay du serveur (ex. `living_city` : réglages de
     /// la ville, dont le client génère le décor), opaque pour le réseau.

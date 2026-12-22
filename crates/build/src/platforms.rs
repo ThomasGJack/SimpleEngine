@@ -1,4 +1,5 @@
-//! Plateformes de distribution (phase 61) : Windows, Linux, macOS et Steam Deck.
+//! Plateformes de distribution (phase 61) : Windows, Linux, macOS, Steam Deck, et Android
+//! (phase 147, voir [`crate::android`]).
 //!
 //! - **Linux** : exécutable + `data.sepak` (+ `libsteam_api.so` cherchée à côté grâce au
 //!   `rpath $ORIGIN`), lanceur `.desktop`.
@@ -24,13 +25,21 @@ pub enum DistPlatform {
     MacOs,
     /// Steam Deck (SteamOS, x86_64) : binaire Linux + profil Deck.
     SteamDeck,
+    /// Android (téléphones et tablettes, arm64) : `<Jeu>.apk`.
+    Android,
 }
 
 impl DistPlatform {
     /// Toutes les plateformes, dans l'ordre des menus.
-    pub const ALL: [Self; 4] = [Self::Windows, Self::Linux, Self::MacOs, Self::SteamDeck];
+    pub const ALL: [Self; 5] = [
+        Self::Windows,
+        Self::Linux,
+        Self::MacOs,
+        Self::SteamDeck,
+        Self::Android,
+    ];
 
-    /// Nom court : `windows`, `linux`, `macos`, `steamdeck`.
+    /// Nom court : `windows`, `linux`, `macos`, `steamdeck`, `android`.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -38,6 +47,7 @@ impl DistPlatform {
             Self::Linux => "linux",
             Self::MacOs => "macos",
             Self::SteamDeck => "steamdeck",
+            Self::Android => "android",
         }
     }
 
@@ -56,7 +66,7 @@ impl DistPlatform {
             .find(|p| p.name() == wanted)
             .ok_or_else(|| {
                 format!(
-                    "plateforme « {name} » inconnue ; plateformes : {} (mobile et consoles : \
+                    "plateforme « {name} » inconnue ; plateformes : {} (iOS et consoles : \
                      non pris en charge)",
                     Self::ALL.map(Self::name).join(", ")
                 )
@@ -70,6 +80,7 @@ impl DistPlatform {
             Self::Windows => "x86_64-pc-windows-msvc",
             Self::Linux | Self::SteamDeck => "x86_64-unknown-linux-gnu",
             Self::MacOs => "aarch64-apple-darwin",
+            Self::Android => "aarch64-linux-android",
         }
     }
 
@@ -92,6 +103,8 @@ impl DistPlatform {
             Some(Self::Windows)
         } else if target.contains("apple-darwin") {
             Some(Self::MacOs)
+        } else if target.contains("android") {
+            Some(Self::Android)
         } else if target.contains("linux") {
             Some(Self::Linux)
         } else {
@@ -104,7 +117,8 @@ impl DistPlatform {
     pub fn depot(self, steam: &SteamSettings) -> u32 {
         match self {
             Self::Windows => steam.depot(),
-            Self::Linux | Self::SteamDeck => steam.linux_depot(),
+            // Steam ne distribue pas de jeu Android : `sebuild` refuse les deux ensemble.
+            Self::Linux | Self::SteamDeck | Self::Android => steam.linux_depot(),
             Self::MacOs => steam.macos_depot(),
         }
     }
@@ -114,7 +128,7 @@ impl DistPlatform {
     pub fn steam_os(self) -> &'static str {
         match self {
             Self::Windows => "windows",
-            Self::Linux | Self::SteamDeck => "linux",
+            Self::Linux | Self::SteamDeck | Self::Android => "linux",
             Self::MacOs => "macos",
         }
     }
@@ -134,7 +148,8 @@ pub fn finish_platform(
     workspace: &Path,
 ) -> Result<(PathBuf, Vec<PathBuf>), BuildError> {
     match platform {
-        DistPlatform::Windows => Ok((executable.to_path_buf(), Vec::new())),
+        // Tout est déjà dans l'APK.
+        DistPlatform::Windows | DistPlatform::Android => Ok((executable.to_path_buf(), Vec::new())),
         DistPlatform::Linux => {
             make_executable(executable)?;
             let desktop = write_desktop_entry(project, game_dir)?;
@@ -306,6 +321,6 @@ mod tests {
         );
         let steam: SteamSettings = toml::from_str("app_id = 480").unwrap();
         let depots = DistPlatform::ALL.map(|p| p.depot(&steam));
-        assert_eq!(depots, [481, 482, 483, 482]);
+        assert_eq!(depots, [481, 482, 483, 482, 482]);
     }
 }

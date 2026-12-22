@@ -148,6 +148,7 @@ pub fn step_bike(
         bike = bike.pick_up(&p, ground);
         n.flags &= !FLAG_CRASHED;
     }
+    ask.lean = (ask.lean + bike::crosswind_lean(&p, &bike, ground)).clamp(-most, most);
     let was = bike.fallen;
     let next = bike::step(&p, &bike, &ask, ground, dt);
     write_bike(b, &next, &mut n);

@@ -8,6 +8,7 @@ publish.workspace = true
 description = "Serveur de jeu SimpleEngine (headless, autoritaire)"
 
 [dependencies]
+se_destruction.workspace = true
 se_gameplay.workspace = true
 se_core.workspace = true
 se_debug.workspace = true
@@ -18,6 +19,7 @@ se_action.workspace = true
 se_combat.workspace = true
 se_lobby.workspace = true
 se_liquid.workspace = true
+se_wind.workspace = true
 se_physics.workspace = true
 se_terrain.workspace = true
 se_walk.workspace = true
@@ -44,6 +46,8 @@ serde.workspace = true
 anyhow.workspace = true
 se_chat.workspace = true
 se_voice.workspace = true
+# Phase 130 : chocs, frottements et pas envoyés aux joueurs proches (aucune carte son).
+se_audio.workspace = true
 glam.workspace = true
 se_mods.workspace = true
 se_starter.workspace = true

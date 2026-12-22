@@ -402,6 +402,27 @@ impl BikeState {
     }
 }
 
+/// Vent au niveau du pilote (m/s).
+fn air_at(ground: &dyn Ground, at: Vec3) -> Vec3 {
+    let wind = ground.wind(at + Vec3::Y);
+    if wind.is_finite() { wind } else { Vec3::ZERO }
+}
+
+/// Supplément de poussée de travers (N) : de profil, l'ensemble offre plus de surface.
+fn side_push(p: &BikeParams, air: Vec3, side: Vec3) -> f32 {
+    air.dot(side) * air.length() * 0.5 * AIR_DENSITY * p.drag_area * 0.6
+}
+
+/// Inclinaison (rad, positive à gauche) qui tient la ligne droite dans le vent de travers.
+#[must_use]
+pub fn crosswind_lean(p: &BikeParams, s: &BikeState, ground: &dyn Ground) -> f32 {
+    let air = air_at(ground, s.position) - s.velocity;
+    let right = Vec3::new(s.yaw().cos(), 0.0, -s.yaw().sin());
+    let push =
+        air.dot(right) * air.length() * 0.5 * AIR_DENSITY * p.drag_area + side_push(p, air, right);
+    (push / (p.total_mass() * GRAVITY)).atan()
+}
+
 /// Avance `s` d'un pas de `dt` secondes.
 #[must_use]
 pub fn step(
@@ -414,7 +435,7 @@ pub fn step(
     let mut n = *s;
     let steps = (dt / SUBSTEP).ceil().max(1.0);
     let normal = ground.normal(s.position.x, s.position.z);
-    let wind = Vec3::ZERO;
+    let wind = air_at(ground, s.position);
     let half = p.total_mass() * GRAVITY * 0.5;
     let on = ground
         .surface(s.position.x, s.position.z)
@@ -533,6 +554,7 @@ fn substep(p: &BikeParams, n: &mut BikeState, input: &BikeInput, road: &Road<'_>
     // Air : appliqué au centre de gravité.
     let air = road.wind - n.velocity;
     force += air * air.length() * 0.5 * AIR_DENSITY * p.drag_area;
+    force += side * side_push(p, air, side);
 
     let throttle = if n.fallen {
         0.0
@@ -826,5 +848,39 @@ mod tests {
             !s.fallen && (35.0..60.0).contains(&metres),
             "{metres} {s:?}"
         );
+    }
+
+    struct Windy(Vec3);
+
+    impl Ground for Windy {
+        fn height(&self, _x: f32, _z: f32) -> f32 {
+            0.0
+        }
+        fn wind(&self, _p: Vec3) -> Vec3 {
+            self.0
+        }
+    }
+
+    #[test]
+    fn the_rider_leans_into_a_crosswind() {
+        let p = BikeParams::default();
+        // 15 m/s venus de la gauche, à 25 m/s.
+        let ground = Windy(Vec3::X * 15.0);
+        let mut s = BikeState::new(&p, Vec3::ZERO, 0.0, 25.0);
+        for _ in 0..200 {
+            let input = BikeInput {
+                lean: crosswind_lean(&p, &s, &ground),
+                gas: (0.3 + (25.0 - s.speed())).clamp(0.0, 1.0),
+                ..BikeInput::default()
+            };
+            s = step(&p, &s, &input, &ground, DT);
+        }
+        let lean = s.lean().to_degrees();
+        println!(
+            "vent de travers : {lean:.1}°, cap {:.1}°",
+            s.yaw().to_degrees()
+        );
+        assert!(!s.fallen && (2.0..12.0).contains(&lean), "{lean}");
+        assert!(s.yaw().abs() < 0.3, "cap {}", s.yaw());
     }
 }

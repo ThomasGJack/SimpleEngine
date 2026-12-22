@@ -9,7 +9,7 @@
 //! lancés une fois) au lieu de fils lancés à chaque appel : [`par_for_each_mut`] et
 //! [`par_fill`] n'allouent rien, ce qui garde le tick sans allocation une fois chaud.
 //!
-//! Découpage : un morceau par fil ([`worker_threads`] : tous les cœurs par défaut), réglable
+//! Découpage : quelques morceaux par fil ([`worker_threads`] : tous les cœurs par défaut), réglable
 //! avec [`set_worker_threads`] (`1` = tout sur le fil appelant, utile pour comparer). Le
 //! découpage ne change jamais le résultat.
 
@@ -38,10 +38,42 @@ pub fn set_worker_threads(threads: usize) {
     WORKERS.store(threads, Ordering::Relaxed);
 }
 
-/// Taille des morceaux : au moins `min_chunk` éléments, au plus un morceau par fil.
-fn chunk_size(len: usize, min_chunk: usize) -> usize {
+/// Valeur donnée à [`set_worker_threads`] (`0` = automatique).
+#[must_use]
+pub fn chosen_worker_threads() -> usize {
+    WORKERS.load(Ordering::Relaxed)
+}
+
+/// Morceaux par fil en réglage automatique : un fil en retard laisse les suivants aux autres.
+const PARTS_PER_THREAD: usize = 3;
+
+/// Taille des morceaux : au moins `min_chunk` éléments ; quelques morceaux par fil en
+/// automatique, un seul quand le nombre de fils est fixé.
+pub(crate) fn chunk_size(len: usize, min_chunk: usize) -> usize {
     let workers = worker_threads().max(1);
-    len.div_ceil(workers).max(min_chunk.max(1))
+    let parts = if workers > 1 && WORKERS.load(Ordering::Relaxed) == 0 {
+        workers * PARTS_PER_THREAD
+    } else {
+        workers
+    };
+    len.div_ceil(parts).max(min_chunk.max(1))
+}
+
+/// Lance `a` et `b` en même temps (l'une après l'autre avec un seul fil) et rend leurs
+/// résultats. Le compilateur garantit qu'elles n'écrivent pas au même endroit : le résultat
+/// ne dépend pas du nombre de fils. N'alloue rien.
+pub fn par_join<A, B, RA, RB>(a: A, b: B) -> (RA, RB)
+where
+    A: FnOnce() -> RA + Send,
+    B: FnOnce() -> RB + Send,
+    RA: Send,
+    RB: Send,
+{
+    if worker_threads() <= 1 {
+        (a(), b())
+    } else {
+        rayon::join(a, b)
+    }
 }
 
 /// Applique `f(index, élément)` à chaque élément, en parallèle par morceaux d'au moins

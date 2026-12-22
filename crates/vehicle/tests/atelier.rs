@@ -238,3 +238,60 @@ fn a_shock_breaks_the_side_it_hits() {
         of("réservoir")
     );
 }
+
+/// Terrain plat balayé par un vent régulier.
+struct Windy(Vec3);
+
+impl se_vehicle::Ground for Windy {
+    fn height(&self, _: f32, _: f32) -> f32 {
+        0.0
+    }
+
+    fn water_level(&self, _: f32, _: f32) -> Option<f32> {
+        None
+    }
+
+    fn wind(&self, _: Vec3) -> Vec3 {
+        self.0
+    }
+}
+
+/// État après `seconds` de vol ou d'arrêt, sans autre commande que `gas`.
+fn left_alone(
+    name: &str,
+    wind: Vec3,
+    height: Option<f32>,
+    seconds: u32,
+) -> se_vehicle::VehicleState {
+    let params = VehicleParams::Built(Arc::new(build(name)));
+    let ground = Windy(wind);
+    let mut s = se_vehicle::physics::initial_state(&params, &ground, glam::Vec2::ZERO, height, 0.0);
+    for _ in 0..seconds * 20 {
+        s = se_vehicle::step(&params, &s, se_net::MoveInput::default(), &ground, 0.05);
+    }
+    s
+}
+
+#[test]
+fn the_wind_carries_what_flies_and_spares_what_is_parked() {
+    let wind = Vec3::new(8.0, 0.0, 0.0);
+    for name in EXAMPLES.iter().map(|e| e.name) {
+        let family = build(name).family;
+        if matches!(family, VehicleKind::Car | VehicleKind::Moto) {
+            let parked = left_alone(name, wind, None, 20).position;
+            println!("{name} garé : {parked}");
+            assert!(
+                parked.x.abs() < 0.3 && parked.z.abs() < 0.3,
+                "{name} garé : {parked}"
+            );
+        }
+        if matches!(family, VehicleKind::Plane | VehicleKind::Helicopter) {
+            let calm = left_alone(name, Vec3::ZERO, Some(200.0), 20);
+            let blown = left_alone(name, wind, Some(200.0), 20);
+            let drift = blown.position - calm.position;
+            println!("{name} : dérive de {drift}, vitesse {}", blown.velocity);
+            // Poussé par l'air, jamais plus vite que lui ; l'aide au pilotage finit par compenser.
+            assert!(drift.x > 3.0 && blown.velocity.x < 8.5, "{name} : {drift}");
+        }
+    }
+}

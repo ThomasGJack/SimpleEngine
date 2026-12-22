@@ -8,14 +8,16 @@
 //! - `ui` : ouvrir un écran `.seui`, lire et changer ses valeurs ;
 //! - `nav` : envoyer un personnage quelque part, chercher un chemin ;
 //! - `senses` : ce que les PNJ voient, entendent et retiennent ;
-//! - `net` : messages entre le serveur et les joueurs ;
 //! - `vehicle` : créer un véhicule pièce par pièce, le régler, le réparer.
+//! - `save` et `stats` : parties enregistrées, niveaux suivis par le créateur (phase 164) ;
+//! - `net` : messages entre le serveur et les joueurs.
 //!
 //! Chaque fonction est écrite avec sa description ([`ApiSpec`]) : types, documentation et
 //! exemple. Installation : [`install`] sur un moteur, [`install_world`] sur un monde miroir
 //! sans boucle de jeu (client réseau).
 
 pub mod camera;
+pub mod creator;
 pub mod nav;
 pub mod net;
 mod physics;
@@ -172,6 +174,7 @@ pub fn install_world(world: &mut World, registry: &mut ComponentRegistry) -> Res
     se_senses::register_senses_components(registry)?;
     world.get_resource_or_insert_with(NetRole::default);
     world.get_resource_or_insert_with(NetOutbox::default);
+    world.get_resource_or_insert_with(creator::PlayerData::default);
     let mut ext = world
         .remove_resource::<ScriptExtensions>()
         .unwrap_or_default();
@@ -183,6 +186,7 @@ pub fn install_world(world: &mut World, registry: &mut ComponentRegistry) -> Res
         senses::FUNCTIONS,
         net::FUNCTIONS,
         vehicle::FUNCTIONS,
+        creator::FUNCTIONS,
     ]
     .into_iter()
     .flatten()
@@ -221,6 +225,7 @@ pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
     se_senses::install(engine)?;
     se_vehicle::install(engine)?;
     engine.add_fixed_systems((nav::report_arrivals, camera::follow_system));
+    engine.add_fixed_systems(creator::step);
     Ok(())
 }
 
@@ -239,6 +244,7 @@ mod tests {
             senses::FUNCTIONS,
             net::FUNCTIONS,
             vehicle::FUNCTIONS,
+            creator::FUNCTIONS,
         ]
         .into_iter()
         .flatten()

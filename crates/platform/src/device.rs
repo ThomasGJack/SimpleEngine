@@ -1,9 +1,10 @@
-//! Détection de l'appareil (phase 61) : système (Windows, Linux, macOS) et Steam Deck, puis
+//! Détection de l'appareil (phase 61) : système (Windows, Linux, macOS, Android), Steam Deck
+//! et téléphone, puis
 //! profil recommandé (taille de fenêtre, échelle du texte, manette d'abord, préréglage de rendu).
 //!
 //! La détection lit seulement des sources sans effet de bord, réunies dans [`DeviceProbe`]
 //! pour être testable :
-//! - variable `SE_DEVICE` (`steam_deck` ou `desktop`) : force un profil (tests, IA) ;
+//! - variable `SE_DEVICE` (`steam_deck`, `mobile` ou `desktop`) : force un profil (tests, IA) ;
 //! - variable `SteamDeck=1`, posée par Steam sur le Deck ;
 //! - `/etc/os-release` (`ID=steamos`) ;
 //! - DMI : fabricant `Valve`, produit `Jupiter` (LCD) ou `Galileo` (OLED).
@@ -20,6 +21,10 @@ pub enum Os {
     Linux,
     /// macOS.
     MacOs,
+    /// Android (phase 147).
+    Android,
+    /// iOS (phase 147).
+    Ios,
     /// Autre système (non pris en charge officiellement).
     Other,
 }
@@ -34,18 +39,24 @@ impl Os {
             Self::MacOs
         } else if cfg!(target_os = "linux") {
             Self::Linux
+        } else if cfg!(target_os = "android") {
+            Self::Android
+        } else if cfg!(target_os = "ios") {
+            Self::Ios
         } else {
             Self::Other
         }
     }
 
-    /// Nom court : `windows`, `linux`, `macos`, `other`.
+    /// Nom court : `windows`, `linux`, `macos`, `android`, `ios`, `other`.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::Windows => "windows",
             Self::Linux => "linux",
             Self::MacOs => "macos",
+            Self::Android => "android",
+            Self::Ios => "ios",
             Self::Other => "other",
         }
     }
@@ -107,6 +118,8 @@ pub struct DeviceInfo {
     pub steam_deck: bool,
     /// `true` sous SteamOS (Deck, ou SteamOS sur une autre machine).
     pub steam_os: bool,
+    /// `true` sur un téléphone ou une tablette (ou profil forcé).
+    pub mobile: bool,
     /// Ce qui a décidé (lisible par l'IA).
     pub reason: String,
 }
@@ -127,10 +140,17 @@ pub fn detect(probe: &DeviceProbe) -> DeviceInfo {
         os,
         steam_deck,
         steam_os,
+        mobile: !steam_deck && matches!(os, Os::Android | Os::Ios),
         reason,
     };
     match probe.forced.as_deref() {
         Some("steam_deck") => return info(true, "profil forcé par SE_DEVICE=steam_deck".into()),
+        Some("mobile") => {
+            return DeviceInfo {
+                mobile: true,
+                ..info(false, "profil forcé par SE_DEVICE=mobile".into())
+            };
+        }
         Some("desktop") => return info(false, "profil forcé par SE_DEVICE=desktop".into()),
         _ => {}
     }
@@ -151,9 +171,12 @@ pub fn detect(probe: &DeviceProbe) -> DeviceInfo {
     }
     let reason = match (probe.forced.as_deref(), steam_os) {
         (Some(other), _) => format!(
-            "SE_DEVICE=« {other} » inconnu (valeurs : steam_deck, desktop) ; ordinateur {}",
+            "SE_DEVICE=« {other} » inconnu (valeurs : steam_deck, mobile, desktop) ; ordinateur {}",
             os.name()
         ),
+        (None, _) if matches!(os, Os::Android | Os::Ios) => {
+            format!("téléphone ou tablette {}", os.name())
+        }
         (None, true) => "SteamOS hors Steam Deck".to_owned(),
         (None, false) => format!("ordinateur {}", os.name()),
     };
@@ -163,7 +186,7 @@ pub fn detect(probe: &DeviceProbe) -> DeviceInfo {
 /// Profil d'affichage et de contrôle recommandé pour un appareil.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DeviceProfile {
-    /// Nom : `desktop` ou `steam_deck`.
+    /// Nom : `desktop`, `steam_deck` ou `mobile`.
     pub name: &'static str,
     /// Taille de fenêtre en pixels physiques.
     pub width: u32,
@@ -216,11 +239,28 @@ impl DeviceProfile {
         }
     }
 
+    /// Téléphone ou tablette : plein écran, commandes tactiles, texte agrandi.
+    #[must_use]
+    pub fn mobile() -> Self {
+        Self {
+            name: "mobile",
+            width: 1280,
+            height: 720,
+            fullscreen: true,
+            min_text_scale: 1.4,
+            gamepad_first: false,
+            render_preset: "bas",
+            fps_cap: Some(60),
+        }
+    }
+
     /// Profil de l'appareil détecté.
     #[must_use]
     pub fn for_device(device: &DeviceInfo) -> Self {
         if device.steam_deck {
             Self::steam_deck()
+        } else if device.mobile {
+            Self::mobile()
         } else {
             Self::desktop()
         }
@@ -273,6 +313,23 @@ mod tests {
     }
 
     #[test]
+    fn phones_get_the_mobile_profile() {
+        let phone = DeviceProbe {
+            os: Some(Os::Android),
+            ..DeviceProbe::default()
+        };
+        let forced = DeviceProbe {
+            forced: Some("mobile".into()),
+            ..linux()
+        };
+        for probe in [phone, forced] {
+            let d = detect(&probe);
+            assert!(d.mobile && !d.steam_deck, "{d:?}");
+            assert_eq!(DeviceProfile::for_device(&d).name, "mobile");
+        }
+    }
+
+    #[test]
     fn steamos_without_deck_and_bad_override() {
         let probe = DeviceProbe {
             os_release: Some("ID=steamos".into()),
@@ -286,6 +343,6 @@ mod tests {
             forced: Some("console".into()),
             ..linux()
         };
-        assert!(detect(&bad).reason.contains("steam_deck, desktop"));
+        assert!(detect(&bad).reason.contains("steam_deck, mobile, desktop"));
     }
 }

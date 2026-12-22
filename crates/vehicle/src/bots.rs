@@ -17,6 +17,11 @@ use crate::state::{FLAG_GROUNDED, VehicleState};
 
 /// Distance (m) à laquelle un point visé est atteint.
 const REACHED: f32 = 12.0;
+/// Freinage (m/s²) sur lequel compte un bot terrestre pour ne pas sortir de sa zone.
+const ZONE_BRAKING: f32 = 3.0;
+/// Débord toléré autour de la zone (m), et allure (m/s) pour tourner court ou y revenir.
+const ZONE_MARGIN: f32 = 6.0;
+const TURNING_SPEED: f32 = 5.0;
 /// Ticks avant d'abandonner un point visé (bloqué contre une rive…).
 const GIVE_UP_TICKS: u32 = 900;
 
@@ -60,6 +65,34 @@ impl VehicleAi {
         self.area_min + (self.area_max - self.area_min) * t
     }
 
+    /// Un point est atteint à cette distance (m), réduite dans une petite zone.
+    fn reach(&self) -> f32 {
+        let size = self.area_max - self.area_min;
+        (size.min_element() * 0.25).clamp(5.0, REACHED)
+    }
+
+    /// Vitesse (m/s) qu'un bot terrestre peut tenir sans sortir de sa zone, au cap `yaw`.
+    fn safe_speed(&self, here: Vec2, yaw: f32, error: f32) -> f32 {
+        let forward = Vec2::new(-yaw.sin(), -yaw.cos());
+        let (min, max) = (self.area_min - ZONE_MARGIN, self.area_max + ZONE_MARGIN);
+        let mut room = f32::INFINITY;
+        for (p, f, lo, hi) in [
+            (here.x, forward.x, min.x, max.x),
+            (here.y, forward.y, min.y, max.y),
+        ] {
+            if f.abs() > 1e-3 {
+                let left = if f > 0.0 { hi - p } else { p - lo };
+                room = room.min((left / f.abs()).max(0.0));
+            }
+        }
+        let mut speed = (2.0 * ZONE_BRAKING * room).sqrt();
+        if error.abs() > 0.9 {
+            // Point visé sur le côté ou derrière : plus il est près, plus il faut tourner court.
+            speed = speed.min(self.target.distance(here) * 0.3);
+        }
+        speed.max(TURNING_SPEED)
+    }
+
     fn pick_target(&mut self, params: &VehicleParams, ground: &dyn Ground) {
         self.ticks = 0;
         // Un bateau ne vise que de l'eau (16 essais, sinon il reste où il est).
@@ -100,7 +133,8 @@ pub fn ai_input(
 ) -> MoveInput {
     let here = Vec2::new(state.position.x, state.position.z);
     ai.ticks += 1;
-    if ai.target == Vec2::ZERO || here.distance(ai.target) < REACHED || ai.ticks > GIVE_UP_TICKS {
+    if ai.target == Vec2::ZERO || here.distance(ai.target) < ai.reach() || ai.ticks > GIVE_UP_TICKS
+    {
         ai.pick_target(params, ground);
     }
     let to = ai.target - here;
@@ -108,17 +142,17 @@ pub fn ai_input(
     let desired = (-to.x).atan2(-to.y);
     let error = wrap_angle(desired - state.yaw);
     // x = +1 tourne à droite (lacet qui diminue).
-    let steer = toward(-error, 0.0, 0.08);
+    let steer = toward(error, 0.0, 0.08);
     match params {
         VehicleParams::Car(_) | VehicleParams::RealCar(_) | VehicleParams::Moto(_) => {
-            let sharp = error.abs() > 0.9 && state.ground_speed() > 12.0;
-            drive_input(if sharp { 0 } else { 1 }, steer, 0)
+            roll_on(ai, state, here, error, steer)
         }
         VehicleParams::Boat(b) => sail(state, ground, here, steer, b.draft * 2.0),
         VehicleParams::Built(b) => built_input(ai, b, state, ground, error, steer),
         VehicleParams::Horse(h) => {
             let mut buttons = 0;
-            if state.stamina > 0.6 {
+            let safe = ai.safe_speed(here, state.yaw, error);
+            if state.stamina > 0.6 && safe > h.gallop_speed {
                 buttons |= BUTTON_SPRINT;
             }
             // Petit saut de temps en temps (front montant : un tick sur 2).
@@ -129,6 +163,18 @@ pub fn ai_input(
         }
         VehicleParams::Plane(p) => fly(ai, state, error, p.lift_speed),
     }
+}
+
+/// Véhicule à roues : gaz jusqu'à l'allure qui le garde dans sa zone.
+fn roll_on(ai: &VehicleAi, state: &VehicleState, here: Vec2, error: f32, steer: i8) -> MoveInput {
+    let sharp = error.abs() > 0.9 && state.ground_speed() > 12.0;
+    let spare = ai.safe_speed(here, state.yaw, error) - state.ground_speed();
+    let throttle = if spare < -1.0 {
+        -1
+    } else {
+        i8::from(spare > 0.0 && !sharp)
+    };
+    drive_input(throttle, steer, 0)
 }
 
 /// Bateau : regard 3 s devant ; rive proche, il coupe les gaz (marche arrière) et vire.
@@ -180,8 +226,8 @@ fn built_input(
         // Un train suit sa voie : il avance.
         VehicleKind::Train => drive_input(1, 0, 0),
         VehicleKind::Car | VehicleKind::Moto | VehicleKind::Horse => {
-            let sharp = error.abs() > 0.9 && state.ground_speed() > 12.0;
-            drive_input(i8::from(!sharp), steer, 0)
+            let here = Vec2::new(state.position.x, state.position.z);
+            roll_on(ai, state, here, error, steer)
         }
         VehicleKind::Boat | VehicleKind::Submarine => {
             let here = Vec2::new(state.position.x, state.position.z);
@@ -242,6 +288,51 @@ mod tests {
     use crate::ground::{Lake, SimpleGround};
     use crate::params::VehicleKind;
     use crate::physics::{initial_state, step};
+
+    #[test]
+    fn ground_bots_stay_in_their_zone() {
+        let g = SimpleGround::flat();
+        let mut kinds: Vec<(String, VehicleParams)> =
+            [VehicleKind::Car, VehicleKind::Moto, VehicleKind::Horse]
+                .map(|k| (format!("{k:?}"), VehicleParams::default_for(k)))
+                .to_vec();
+        for name in ["citadine", "sportive", "camion"] {
+            let p = crate::real::RealCarParams::preset(name).unwrap();
+            kinds.push((name.to_owned(), VehicleParams::RealCar(p)));
+        }
+        for name in ["berline", "moto"] {
+            let built = crate::workshop::example(name).unwrap().assemble().unwrap();
+            kinds.push((
+                format!("{name} en pièces"),
+                VehicleParams::Built(std::sync::Arc::new(built)),
+            ));
+        }
+        let mut failed = Vec::new();
+        for (name, params) in &kinds {
+            for half in [12.0, 40.0, 140.0] {
+                for index in 0..6 {
+                    let mut ai = VehicleAi::new(index, Vec2::splat(-half), Vec2::splat(half));
+                    let (start, yaw) = bot_start(&mut ai, params, &g);
+                    let at = Vec2::new(start.x, start.z);
+                    let mut s = initial_state(params, &g, at, Some(start.y), yaw);
+                    let (mut far, mut travelled) = (0.0f32, 0.0);
+                    // Une minute.
+                    for _ in 0..1200 {
+                        let input = ai_input(&mut ai, params, &s, &g);
+                        s = step(params, &s, input, &g, 0.05);
+                        far = far.max(s.position.x.abs().max(s.position.z.abs()) - half);
+                        travelled += s.ground_speed() * 0.05;
+                    }
+                    if far > 14.0 || travelled < 150.0 {
+                        failed.push(format!(
+                            "{name}, zone ±{half} m, bot {index} : sort de {far:.0} m, roule {travelled:.0} m"
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(failed.is_empty(), "{}", failed.join("\n"));
+    }
 
     #[test]
     fn bots_reach_targets_and_planes_stay_airborne() {
