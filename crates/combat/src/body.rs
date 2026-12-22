@@ -162,6 +162,7 @@ pub fn body_zones(world: &World, entity: Entity, at: &BodyAt<'_>) -> Vec<Zone> {
         translation: at.position,
         rotation: Vec3::new(0.0, at.yaw, 0.0),
         scale: e.get::<Transform3d>().map_or(Vec3::ONE, |t| t.scale),
+        ..Transform3d::IDENTITY
     };
     let root = transform.matrix();
     let scale = transform.scale.abs().max_element();

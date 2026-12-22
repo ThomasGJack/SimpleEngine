@@ -117,6 +117,7 @@ impl VehicleState {
                 self.roll.to_degrees(),
             ),
             scale: base.scale,
+            ..Transform3d::IDENTITY
         }
     }
 

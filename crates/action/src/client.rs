@@ -801,6 +801,7 @@ fn spawn_effects(world: &mut World, from: Vec3, to: Vec3, flat: bool) {
             translation: (from + to) * 0.5,
             rotation: Vec3::new(pitch, yaw, 0.0),
             scale: Vec3::new(0.012, 0.012, length),
+            ..Transform3d::IDENTITY
         },
     ));
 }

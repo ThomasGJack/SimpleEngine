@@ -1722,6 +1722,7 @@ mod tests {
                         ),
                         rotation: Vec3::new(i as f32 * 7.0, i as f32 * 13.0, 0.0),
                         scale: Vec3::ONE,
+                        ..Transform3d::IDENTITY
                     },
                     RigidBody3d::new(BodyKind::Dynamic),
                     Collider3d::new(ColliderShape3d::Box {
@@ -1803,6 +1804,7 @@ mod tests {
                         ),
                         rotation: Vec3::new(0.0, i as f32 * 11.0, 0.0),
                         scale: Vec3::ONE,
+                        ..Transform3d::IDENTITY
                     },
                     RigidBody3d::new(BodyKind::Dynamic),
                     Collider3d::new(ColliderShape3d::Box {

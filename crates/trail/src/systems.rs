@@ -399,6 +399,7 @@ fn apply_pose(
         translation: position,
         rotation,
         scale: base.scale,
+        ..Transform3d::IDENTITY
     });
     if e.contains::<Vehicle>() {
         let mut state = e.get::<VehicleState>().copied().unwrap_or_default();

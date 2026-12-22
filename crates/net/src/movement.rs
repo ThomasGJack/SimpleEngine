@@ -212,6 +212,7 @@ mod tests {
             translation: Vec3::new(3.0, 1.5, -7.0),
             rotation: Vec3::new(10.0, 90.0, 0.0),
             scale: Vec3::splat(2.0),
+            ..Transform3d::IDENTITY
         };
         let (plane, height) = plane_of(&t3);
         assert_eq!(plane.translation, Vec2::new(3.0, 7.0));

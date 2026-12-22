@@ -1010,6 +1010,7 @@ mod deep {
                             translation: (a + b) * 0.5,
                             rotation: degrees(turn),
                             scale: Vec3::new(line.thickness, a.distance(b), line.thickness),
+                            ..Transform3d::IDENTITY
                         }
                     }
                     // Câble rompu : plus rien à voir.

@@ -183,6 +183,7 @@ pub fn seat_transform(vehicle: &Vehicle, state: &VehicleState, seat: usize) -> T
             state.roll.to_degrees(),
         ),
         scale: Vec3::ONE,
+        ..Transform3d::IDENTITY
     }
 }
 
@@ -245,6 +246,7 @@ pub fn plan_exit(
             translation: at,
             rotation: Vec3::new(0.0, state.yaw.to_degrees(), 0.0),
             scale: Vec3::ONE,
+            ..Transform3d::IDENTITY
         },
     })
 }

@@ -56,7 +56,10 @@ pub use components2d::{
     ParallaxLayer, PixelStyle, SpriteNormal, TILE_FLIP_D, TILE_FLIP_H, TILE_FLIP_V, TILE_ID_MASK,
     TileShape, Tilemap, Weather2d, Weather2dKind,
 };
-pub use components3d::{Animator, Camera3d, DirectionalLight, Model3d, MoveLock, Transform3d};
+pub use components3d::{
+    Animator, Camera3d, DirectionalLight, FINE_FROM, Model3d, MoveLock, Transform3d, join_position,
+    split_position,
+};
 pub use crowd::{
     CROWD_SETTINGS_FILE, CROWD_SETTINGS_VERSION, CrowdLook, CrowdOutfit, CrowdPriority,
     CrowdPriorityLevel, CrowdSettings, CrowdStats, LOOK_SLOTS,
