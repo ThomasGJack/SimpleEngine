@@ -1010,6 +1010,17 @@ donne les mêmes fichiers.
 
 Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant qu'un treuil tourne, la force lue est plus faible que la vraie (elle est exacte à l'arrêt) ; un capteur et une `Zone` sur la même entité enverraient `on_enter` deux fois, il faut choisir l'un des deux ; dans une forme composée, une échelle différente selon les axes n'est exacte que pour les morceaux alignés sur ces axes.
 
+## Physique sur plusieurs cœurs (phase 117) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Calcul parallèle | Feature `parallel` de `rapier2d` et `rapier3d`, hors navigateur, sans copie modifiée | Son découpage ne dépend que de la scène : 1, 2, 3 ou 4 fils donnent le même état au bit près, contacts et articulations compris (`tests/multicoeur.rs`) |
+| Nombre de fils | Automatique : un seul sous 256 corps éveillés, puis un de plus par tranche de 256, dans la limite des cœurs | Réveiller des fils pour une petite scène coûte plus qu'il ne rapporte |
+| Réserve de fils | Partagée par tous les mondes physiques du programme | Plusieurs mondes ne doivent pas multiplier les fils |
+| Budget | Compté en corps éveillés, jamais en millisecondes | Une décision prise à l'horloge changerait d'une machine à l'autre : une partie ne se rejouerait plus à l'identique |
+| Budget dépassé | Deux tiers des sous-pas, puis un tiers au double du seuil (10 000 corps par défaut) ; un ragdoll garde la cadence de ses muscles | Les sous-pas portent tout le coût ; réduire les itérations du solveur n'en touche qu'un tiers |
+| Réutilisation des contacts | Toujours coupée | Plus rapide, mais les piles glissent (phase 150) : juste d'abord |
+
 ## Sens des PNJ (phase 138)
 
 | Sujet | Décision | Pourquoi |
