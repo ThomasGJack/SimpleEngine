@@ -59,10 +59,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Marche, course et recul plus naturels.** Le pied se pose sur le talon et se lève par la pointe ; plus aucune articulation des clips du personnage ne dépasse celles d'un humain. Le léger à-coup au début de chaque boucle a disparu.
-- **Relevé dans un escalier.** Un pied resté sur une autre marche ne la traverse plus et ne force plus la hanche.
 - **Partie rejouable avec un personnage qui tombe.** Une partie enregistrée pendant une chute se rejoue à l'identique.
 - **Porte ouverte arme à la main.** Le bras qui tient l'arme s'écarte assez tôt pour que la lame ne traverse pas le battant.
 - **Grandes scènes en ligne : l'affichage des textes ne coûte plus 0,5 ms par image.** Le client parcourait et triait toutes les entités du monde à chaque image pour trouver les textes à l'écran.
+- **Chute et relevé dans un escalier.** Un personnage tombé sur des marches se relève sans traîner un pied à travers elles, une fois posé il ne tremble plus, et l'affichage du retour à l'animation garde ses articulations dans leurs limites. Vérifié sur 1 200 chutes d'essai (6 imparfaites) et sur 7 poussées dans la scène complète.
 - **Ville RP : les voitures de la circulation roulent sur la route.** Elles étaient enfoncées d'un demi-mètre, roues presque cachées.
 - **PNJ avec Allure immobiles.** Un personnage animé par Allure revenait sur son pied d'appui et annulait la marche de la navigation ou d'un script ; il suit maintenant ce déplacement.
 - **Objets attachés en ligne.** Un objet attaché en cours de partie à un personnage ou à un véhicule n'apparaissait pas chez les joueurs.

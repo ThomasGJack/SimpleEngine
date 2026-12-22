@@ -69,7 +69,7 @@ pub use physics3d::{
     register_physics3d_components,
 };
 pub use points::Shared;
-pub use query3d::{QueryFilter3d, RayHit3d, RayQuery3d, SweepHit3d, ray_in, ray_shape};
+pub use query3d::{QueryFilter3d, RayHit3d, RayQuery3d, SweepHit3d, nearest_in, ray_in, ray_shape};
 pub use shape2d::{ColliderShape, ShapePart};
 pub use shape3d::{ColliderShape3d, Polyhedron, ShapePart3d};
 pub use statics::{StaticCollider3d, StaticShape3d};
