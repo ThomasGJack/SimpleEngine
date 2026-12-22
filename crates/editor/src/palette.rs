@@ -59,6 +59,8 @@ pub enum PaletteAction {
     Welcome,
     /// Serveur local et fenêtres de jeu.
     PlayMultiplayer,
+    /// Prépare la partie en ligne d'un jeu solo.
+    MakeMultiplayer,
     /// Nouvelle scène vide.
     NewScene,
     /// Enregistrer la scène.
@@ -248,6 +250,7 @@ pub fn base_entries() -> Vec<PaletteEntry> {
     let mut v = vec![
         entry("Nouveau projet ou ouvrir…", "Fichier", A::Welcome),
         entry("Jouer à plusieurs", "Lecture", A::PlayMultiplayer),
+        entry("Rendre jouable à plusieurs", "Fichier", A::MakeMultiplayer),
         entry("Nouvelle scène…", "Fichier", A::NewScene),
         entry("Enregistrer", "Fichier", A::Save),
         entry("Build", "Fichier", A::Build),

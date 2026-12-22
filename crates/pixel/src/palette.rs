@@ -45,6 +45,7 @@ impl Palette {
     /// # Errors
     /// [`PixelError::BadFile`] : JSON invalide ou version inconnue.
     pub fn from_json(text: &str, file: &str) -> Result<Self, PixelError> {
+        let text = text.trim_start_matches('\u{feff}');
         let palette: Self = serde_json::from_str(text).map_err(|e| PixelError::BadFile {
             file: file.to_owned(),
             reason: e.to_string(),

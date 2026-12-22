@@ -15,6 +15,7 @@ mod create;
 mod dialog;
 mod error;
 mod examples;
+mod online;
 mod paths;
 mod recent;
 mod templates;
@@ -25,6 +26,7 @@ pub use create::{
 pub use dialog::{open_folder, pick_folder};
 pub use error::StarterError;
 pub use examples::{Example, copy_example, example, examples};
+pub use online::{ONLINE_RULES, ONLINE_SERVER, OnlineGame, OnlineView, SoloGame, make_online};
 pub use paths::{bring_engine_asset, data_dir, default_projects_dir, engine_assets, engine_root};
 pub use recent::{RECENT_FILE, RECENT_LIMIT, RecentProject, RecentProjects};
 pub use templates::{TEMPLATES, Template, TemplateFile, template};

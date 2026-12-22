@@ -54,6 +54,7 @@ impl AnimSheet {
     /// # Errors
     /// [`PixelError::BadFile`] (JSON, version, clip hors limites, aucune frame).
     pub fn from_json(text: &str, file: &str) -> Result<Self, PixelError> {
+        let text = text.trim_start_matches('\u{feff}');
         let bad = |reason: String| PixelError::BadFile {
             file: file.to_owned(),
             reason,
@@ -116,6 +117,19 @@ impl AnimSheet {
                 )),
             },
         }
+    }
+
+    /// Durée d'un tour de `clip` (s).
+    #[must_use]
+    pub fn seconds(&self, clip: &Clip) -> f64 {
+        let last = self.frames.len().saturating_sub(1);
+        let frames = self.frames.get(clip.from.min(last)..=clip.to.min(last));
+        let ms: u64 = frames
+            .unwrap_or_default()
+            .iter()
+            .map(|f| u64::from(f.duration_ms.max(1)))
+            .sum();
+        ms as f64 / 1000.0
     }
 
     /// Frame affichée au temps `time` (secondes) dans `clip`.

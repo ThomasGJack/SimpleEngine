@@ -134,6 +134,8 @@ pub enum SlotSync {
     Sent,
     /// Reçue sur ce PC.
     Received,
+    /// Supprimée par le joueur sur un autre PC, donc aussi sur celui-ci.
+    Deleted,
     /// Le joueur doit choisir ; rien n'a changé d'aucun côté.
     Conflict(Conflict),
     /// Cette partie n'a pas pu être synchronisée ; les autres le sont quand même.
@@ -371,14 +373,14 @@ impl SaveStore {
     pub fn sync(&self, api: &CreatorApi) -> Result<BTreeMap<String, SlotSync>, CreatorError> {
         let mut state = self.state()?;
         let api = account(api, &state)?;
-        let remote = remote_saves(&api)?;
+        let online = online_saves(&api)?;
         let mut slots = self.slots();
-        slots.extend(remote.keys().cloned());
+        slots.extend(online.saves.keys().cloned());
         slots.sort();
         slots.dedup();
         let mut out = BTreeMap::new();
         for slot in slots {
-            let result = match self.sync_slot(&api, &mut state, &slot, remote.get(&slot)) {
+            let result = match self.sync_slot(&api, &mut state, &slot, &online) {
                 Ok(result) => result,
                 // Sans réseau ou sans compte, les suivantes échoueraient aussi.
                 Err(e @ (CreatorError::Network { .. } | CreatorError::NotLinked)) => return Err(e),
@@ -398,18 +400,29 @@ impl SaveStore {
         api: &CreatorApi,
         state: &mut SyncState,
         slot: &str,
-        remote: Option<&Remote>,
+        online: &Online,
     ) -> Result<SlotSync, CreatorError> {
         let local = self.bytes(slot)?;
         let known = state.slots.get(slot).cloned().unwrap_or_default();
         let hash = local.as_deref().map(sha256_hex);
-        match (local, remote) {
+        match (local, online.saves.get(slot)) {
             (None, None) => {
                 state.slots.remove(slot);
                 Ok(SlotSync::Same)
             }
             (None, Some(remote)) => self.receive(api, state, slot, remote, None, false),
-            (Some(bytes), None) => self.push(api, state, slot, &bytes, 0),
+            (Some(bytes), None) => {
+                // Effacée sur un autre PC, et pas rejouée ici depuis : elle ne revient pas. Une
+                // partie absente du serveur sans avoir été effacée y est renvoyée.
+                let deleted = online.deleted.get(slot).copied().unwrap_or(0);
+                if deleted > known.revision && hash.as_deref() == Some(known.hash.as_str()) {
+                    let path = self.path(slot)?;
+                    std::fs::remove_file(&path).map_err(|e| CreatorError::file(&path, e))?;
+                    state.slots.remove(slot);
+                    return Ok(SlotSync::Deleted);
+                }
+                self.push(api, state, slot, &bytes, 0)
+            }
             (Some(bytes), Some(remote)) => {
                 if hash.as_deref() == Some(remote.hash.as_str()) {
                     state.slots.insert(slot.to_owned(), remote.known());
@@ -456,7 +469,7 @@ impl SaveStore {
             Ok(v) => v,
             // L'autre PC a envoyé la sienne entre la liste et cet envoi.
             Err(CreatorError::Refused { status: 409, .. }) => {
-                let remote = remote_saves(api)?;
+                let remote = online_saves(api)?.saves;
                 let remote = remote.get(slot).cloned().unwrap_or_default();
                 return Ok(self.conflict(slot, &remote));
             }
@@ -519,7 +532,7 @@ impl SaveStore {
     ) -> Result<Option<String>, CreatorError> {
         let mut state = self.state()?;
         let api = account(api, &state)?;
-        let remote = remote_saves(&api)?;
+        let remote = online_saves(&api)?.saves;
         let Some(remote) = remote.get(slot) else {
             return Ok(None);
         };
@@ -578,9 +591,19 @@ fn account(api: &CreatorApi, state: &SyncState) -> Result<CreatorApi, CreatorErr
     Ok(api.with_token(&state.account))
 }
 
-fn remote_saves(api: &CreatorApi) -> Result<BTreeMap<String, Remote>, CreatorError> {
+/// Parties d'un compte vues du serveur.
+#[derive(Debug, Default, Deserialize)]
+struct Online {
+    saves: BTreeMap<String, Remote>,
+    /// Parties effacées par le joueur, avec le numéro de l'effacement (absent d'un ancien
+    /// serveur).
+    #[serde(default)]
+    deleted: BTreeMap<String, u64>,
+}
+
+fn online_saves(api: &CreatorApi) -> Result<Online, CreatorError> {
     let v = api.json("GET", "/sauvegardes", None)?;
-    serde_json::from_value(v["saves"].clone()).map_err(|e| CreatorError::Refused {
+    serde_json::from_value(v).map_err(|e| CreatorError::Refused {
         status: 200,
         reason: format!("liste des parties illisible : {e}"),
     })

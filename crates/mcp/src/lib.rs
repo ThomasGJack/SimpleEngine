@@ -95,6 +95,7 @@ mod ui_world;
 mod upgrade;
 mod vehicle;
 mod wind;
+mod wording;
 mod workshop;
 mod world;
 
@@ -121,3 +122,4 @@ pub use server::{McpServer, TOKEN_PLACEHOLDER, client_config_hint, client_config
 pub use terrain::TerrainCache;
 pub use tools::{ToolDef, tool_defs};
 pub use upgrade::upgrade_command;
+pub use wording::understand;

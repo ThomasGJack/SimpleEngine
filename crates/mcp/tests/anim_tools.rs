@@ -4,6 +4,8 @@
 
 #![allow(clippy::unwrap_used)]
 
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use se_anim::{AnimGraph, Emote, FootIk, Interaction, Ragdoll, install_anim};
 use se_command::{CommandHistory, EntityId, entity_by_id};
 use se_core::Engine;
@@ -21,7 +23,13 @@ struct Harness {
 
 impl Harness {
     fn new() -> Self {
-        let assets = std::env::temp_dir().join(format!("se_anim_mcp_{}", std::process::id()));
+        // Un dossier par essai : ils tournent en parallèle et effacent le leur.
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let assets = std::env::temp_dir().join(format!(
+            "se_anim_mcp_{}_{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         let _ = std::fs::remove_dir_all(&assets);
         std::fs::create_dir_all(assets.join("models")).unwrap();
         let source = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))

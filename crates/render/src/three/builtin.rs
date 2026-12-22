@@ -46,12 +46,12 @@ impl ModelData {
             "@arbre" => Some(Self::broadleaf_tree()),
             "@feuillu" => Some(Self::detailed_tree()),
             "@cube" => Some(Self::cube(1.0, [0.8, 0.8, 0.8, 1.0])),
-            "@plan" => Some(Self::plane(1.0, [0.8, 0.8, 0.8, 1.0])),
+            "@plan" | "@plane" => Some(Self::plane(1.0, [0.8, 0.8, 0.8, 1.0])),
             "@sphere" => Some(Self::sphere(1.0, [0.8, 0.8, 0.8, 1.0])),
             // Remplace un modèle introuvable ; absent de la liste, car personne ne le choisit.
             MISSING_MODEL => Some(Self::cube(1.0, [1.0, 0.0, 0.8, 1.0])),
             "@bouteille" => Some(Self::turned(name, &gas_bottle())),
-            "@cylindre" => Some(Self::cylinder(0.5, 1.0, 32, [0.8, 0.8, 0.8, 1.0])),
+            "@cylindre" | "@cylinder" => Some(Self::cylinder(0.5, 1.0, 32, [0.8, 0.8, 0.8, 1.0])),
             _ => furniture::furniture(name).or_else(|| wildlife(name)),
         }
     }
@@ -389,6 +389,13 @@ mod tests {
         for name in BUILTIN_MODELS {
             let model = ModelData::builtin(name).unwrap();
             assert!(model.triangle_count() > 0, "{name}");
+        }
+        for (word, name) in [("@plane", "@plan"), ("@cylinder", "@cylindre")] {
+            let model = ModelData::builtin(word).unwrap();
+            assert_eq!(
+                model.triangle_count(),
+                ModelData::builtin(name).unwrap().triangle_count()
+            );
         }
         assert!(ModelData::builtin("@licorne").is_none());
         let (lo, hi) = ModelData::pine_tree().bounds().unwrap();
