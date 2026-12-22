@@ -461,10 +461,15 @@ mod tests {
         let land = (2.0_f32 * 4.9 / 9.81).sqrt();
         let (p, _) = f.at(0.5, 9.81);
         assert!((p.y - (5.0 - 0.5 * 9.81 * 0.25)).abs() < 1e-4);
-        for t in [land + 0.1, 10.0] {
+        // Au sol, le frottement l'arrête au bout de v² / 2a.
+        let brake = SLIDING * 9.81;
+        for (t, slid) in [
+            (land + 0.1, 0.2 - 0.5 * brake * 0.01),
+            (10.0, 4.0 / (2.0 * brake)),
+        ] {
             let (p, _) = f.at(t, 9.81);
             assert!(
-                (p.y - 0.1).abs() < 1e-3 && (p.x - 2.0 * land).abs() < 1e-3,
+                (p.y - 0.1).abs() < 1e-3 && (p.x - 2.0 * land - slid).abs() < 1e-3,
                 "{p}"
             );
         }

@@ -115,14 +115,13 @@ impl Ground for WorldGround<'_> {
     /// Sans altitude de référence, seul le terrain compte (pas le toit des bâtiments).
     fn height(&self, x: f32, z: f32) -> f32 {
         let terrain = CollisionMask::of(&[CollisionLayer::Terrain]);
-        self.hit(x, z, DEPTH, 2.0 * DEPTH, terrain)
-            .map_or_else(
-                || {
-                    let (x, z) = self.place(x, z);
-                    read_between(x, z, |x, z| self.base.0.height(x, z))
-                },
-                |h| h.point.y,
-            )
+        self.hit(x, z, DEPTH, 2.0 * DEPTH, terrain).map_or_else(
+            || {
+                let (x, z) = self.place(x, z);
+                read_between(x, z, |x, z| self.base.0.height(x, z))
+            },
+            |h| h.point.y,
+        )
     }
 
     fn height_from(&self, x: f32, z: f32, level: f32) -> f32 {

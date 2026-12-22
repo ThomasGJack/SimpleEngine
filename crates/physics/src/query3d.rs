@@ -10,8 +10,8 @@ use glam::{DVec3, Quat, Vec3};
 use rapier3d::parry::query::{ShapeCastOptions, contact};
 use rapier3d::prelude as rp;
 
-use crate::layers::{CollisionLayer, CollisionMask, layer_of};
 use crate::convert::{exact, from_exact, from_v, pose_at, pose_of, single, v};
+use crate::layers::{CollisionLayer, CollisionMask, layer_of};
 use crate::physics3d::{ColliderShape3d, Physics3d};
 
 /// Rayon pour [`Physics3d::cast_ray`] et [`Physics3d::cast_rays`].

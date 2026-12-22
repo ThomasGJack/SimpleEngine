@@ -290,7 +290,10 @@ mod tests {
         let bytes = far.encode();
         assert_eq!(VehicleState::decode(&bytes), Some(far));
         assert_eq!(VehicleState::decode(&bytes[..STATE_BYTES + 5]), None);
-        assert_eq!(far.transform(&Transform3d::IDENTITY).position(), far.exact());
+        assert_eq!(
+            far.transform(&Transform3d::IDENTITY).position(),
+            far.exact()
+        );
         let t = s.transform(&Transform3d::IDENTITY);
         assert!((t.quat().dot(s.rotation()).abs() - 1.0).abs() < 1e-5);
     }

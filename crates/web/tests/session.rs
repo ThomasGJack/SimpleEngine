@@ -215,7 +215,13 @@ fn browser_loads_the_terrain_files() {
         );
     };
     std::fs::remove_dir_all(&folder).unwrap();
-    assert!((ground - terrain.height_at(spot.x, spot.z)).abs() < 0.01, "{ground}");
+    assert!(
+        (ground - terrain.height_at(spot.x, spot.z)).abs() < 0.01,
+        "{ground}"
+    );
     assert_eq!(asked.len(), 4, "{asked:?}");
-    assert!(asked.iter().all(|p| p.starts_with("terrains/")), "{asked:?}");
+    assert!(
+        asked.iter().all(|p| p.starts_with("terrains/")),
+        "{asked:?}"
+    );
 }

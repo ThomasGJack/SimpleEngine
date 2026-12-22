@@ -229,6 +229,7 @@ fn falls_down_furnished_stairs_and_gets_up() {
             cases.push((yaw, push.to_array()));
         }
     }
+    let mut failures = Vec::new();
     for (n, (yaw, push)) in cases.into_iter().enumerate() {
         let mut s = furnished_stairs();
         s.yaw = yaw;
@@ -305,17 +306,25 @@ fn falls_down_furnished_stairs_and_gets_up() {
             inside.len(),
             &inside[..inside.len().min(4)]
         );
-        assert_eq!(
-            s.rag.state,
-            RagdollState::Standing,
-            "chute {n} : pas relevé"
+        let mut wrong = |bad: bool, what: String| {
+            if bad {
+                failures.push(what);
+            }
+        };
+        wrong(
+            s.rag.state != RagdollState::Standing,
+            format!("chute {n} : pas relevé"),
         );
-        assert!(worst.0 < 1.0, "chute {n} : {}", worst.1);
-        assert!(worst_up.0 < 1.0, "relevé {n} : {}", worst_up.1);
-        assert!(inside.is_empty(), "chute {n} : {inside:?}");
-        assert!(shake < 0.2, "chute {n} : tremble à {shake} m/s");
-        assert!(fastest < 7.0, "relevé {n} : {fast} à {fastest} m/s");
+        wrong(worst.0 >= 1.0, format!("chute {n} : {}", worst.1));
+        wrong(worst_up.0 >= 1.0, format!("relevé {n} : {}", worst_up.1));
+        wrong(!inside.is_empty(), format!("chute {n} : {inside:?}"));
+        wrong(shake >= 0.2, format!("chute {n} : tremble à {shake} m/s"));
+        wrong(
+            fastest >= 7.0,
+            format!("relevé {n} : {fast} à {fastest} m/s"),
+        );
     }
+    assert!(failures.is_empty(), "{failures:#?}");
 }
 
 /// Bousculé au-dessus du vide (bord de toit, passerelle qui cède) : ses jambes ne le tirent pas

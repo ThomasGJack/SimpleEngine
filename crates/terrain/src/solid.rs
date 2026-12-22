@@ -125,7 +125,9 @@ impl Delivered {
             Ok(file) => file,
             Err(e) => return Some(Err(e.to_string())),
         };
-        let names = [&file.heights, &file.holes].into_iter().chain(&file.weights);
+        let names = [&file.heights, &file.holes]
+            .into_iter()
+            .chain(&file.weights);
         let mut ready = true;
         for name in names {
             // Toutes les images sont demandées d'un coup.

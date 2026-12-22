@@ -1841,11 +1841,26 @@ fn lift_feet(skeleton: &Skeleton, globals: &mut [Mat4], feet: &[Option<usize>; 2
         let goal = at_hip + reach.normalize_or(Vec3::NEG_Y) * reach.length().max(closest);
         two_bone_ik(skeleton, &mut pose, root, chain, goal, bend, 1.0);
         align_hinge(skeleton, &mut pose, root, &rest, chain, -1.0);
+        let side = position(&rest[foot]).x.signum();
+        let now = pose.globals(skeleton, root);
+        // La hanche non plus : la jambe s'arrête sur sa butée.
+        if let (Some(pelvis), Some(limits)) = (
+            skeleton.nodes[hip].parent,
+            joints::joint_limits(BodyPart::Thigh, side),
+        ) {
+            let trunk = rotation(&now[pelvis]) * rotation(&rest[pelvis]).inverse();
+            let thigh = rotation(&now[hip]) * rotation(&rest[hip]).inverse();
+            let angles = joints::joint_angles(trunk, thigh);
+            if let Some(kept) = joints::clamp_joint(angles, limits, 0.0) {
+                let held = trunk * kept * rotation(&rest[hip]);
+                pose.nodes[hip].rotation = (rotation(&now[pelvis]).inverse() * held).normalize();
+            }
+        }
         // La cheville ne plie pas plus qu'un humain : le talon se lève.
         let now = pose.globals(skeleton, root);
         let shank = rotation(&now[knee]) * rotation(&rest[knee]).inverse();
         let angles = joints::joint_angles(shank, turn);
-        let limits = joints::joint_limits(BodyPart::Foot, position(&rest[foot]).x.signum());
+        let limits = joints::joint_limits(BodyPart::Foot, side);
         if let Some(kept) = limits.and_then(|l| joints::clamp_joint(angles, l, 0.0)) {
             let flat = shank * kept * rotation(&rest[foot]);
             pose.nodes[foot].rotation = (rotation(&now[knee]).inverse() * flat).normalize();

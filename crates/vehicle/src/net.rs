@@ -258,7 +258,10 @@ impl VehicleClient {
         let mut before_last = base;
         let mut delta: Option<(Vec3, f32)> = None;
         let compare = |now: &VehicleState, old: &VehicleState| {
-            ((now.exact() - old.exact()).as_vec3(), wrap_angle(now.yaw - old.yaw))
+            (
+                (now.exact() - old.exact()).as_vec3(),
+                wrap_angle(now.yaw - old.yaw),
+            )
         };
         if let Some((old_seq, old_state)) = old
             && old_seq == ack

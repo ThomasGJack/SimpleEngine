@@ -11,6 +11,7 @@ use se_ecs::{Name, Transform3d};
 use se_physics::{Collider3d, ColliderShape3d, CollisionLayer};
 use se_vehicle::{
     GroundResource, SimpleGround, Vehicle, VehicleControls, VehicleParams, VehicleState,
+    VehicleType,
 };
 
 const FAR: DVec3 = DVec3::new(100_000.0, 0.0, -100_000.0);
@@ -41,10 +42,23 @@ fn run(origin: DVec3, params: VehicleParams) -> Run {
             },
         ));
     };
-    solid("rampe", Vec3::new(0.0, 0.0, -45.0), 8.0, Vec3::new(8.0, 0.2, 10.0));
-    solid("mur", Vec3::new(0.0, 2.0, -140.0), 0.0, Vec3::new(60.0, 4.0, 1.0));
+    solid(
+        "rampe",
+        Vec3::new(0.0, 0.0, -45.0),
+        8.0,
+        Vec3::new(8.0, 0.2, 10.0),
+    );
+    solid(
+        "mur",
+        Vec3::new(0.0, 2.0, -140.0),
+        0.0,
+        Vec3::new(60.0, 4.0, 1.0),
+    );
     let mut cars = Vec::new();
-    for (id, at) in [(1, Vec3::new(0.1, 0.6, 0.2)), (2, Vec3::new(0.7, 0.6, -75.3))] {
+    for (id, at) in [
+        (1, Vec3::new(0.1, 0.6, 0.2)),
+        (2, Vec3::new(0.7, 0.6, -75.3)),
+    ] {
         let mut state = VehicleState::at(Vec3::ZERO, 0.0);
         state.set_exact(origin + at.as_dvec3());
         let vehicle = Vehicle {
@@ -53,7 +67,12 @@ fn run(origin: DVec3, params: VehicleParams) -> Run {
             seats: 0,
         };
         let pose = state.transform(&Transform3d::IDENTITY);
-        cars.push(engine.world.spawn((EntityId(id), vehicle, state, pose)).id());
+        cars.push(
+            engine
+                .world
+                .spawn((EntityId(id), vehicle, state, pose))
+                .id(),
+        );
     }
     engine.world.entity_mut(cars[0]).insert(VehicleControls {
         throttle: 1,
@@ -96,17 +115,28 @@ fn un_vehicule_roule_pareil_a_cent_kilometres() {
             };
             for game in [&mut near, &mut far] {
                 let car = game.cars[0];
-                game.engine.world.get_mut::<VehicleControls>(car).unwrap().steer = steer;
+                game.engine
+                    .world
+                    .get_mut::<VehicleControls>(car)
+                    .unwrap()
+                    .steer = steer;
                 game.engine.tick();
             }
             for ((a, sa), (b, sb)) in near.states().into_iter().zip(far.states()) {
                 worst = worst.max((a - b).length());
-                assert!((sa.velocity - sb.velocity).length() < 0.02, "{kind} tick {tick}");
+                assert!(
+                    (sa.velocity - sb.velocity).length() < 0.02,
+                    "{kind} tick {tick}"
+                );
             }
             start = start.min(near.states()[0].0);
         }
         assert!(start.z < -30.0, "{kind} n'a pas avancé : {start}");
-        println!("{kind} : écart maximal {:.3} mm, avant {:.1} m", worst * 1000.0, -start.z);
+        println!(
+            "{kind} : écart maximal {:.3} mm, avant {:.1} m",
+            worst * 1000.0,
+            -start.z
+        );
         assert!(worst < 0.01, "{kind} : {worst} m d'écart");
     }
 }

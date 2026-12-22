@@ -5,6 +5,7 @@ use bevy_ecs::world::World;
 use glam::{DVec3, Quat, Vec3};
 use rapier3d::parry::query::{ShapeCastOptions, contact};
 use rapier3d::prelude as rp;
+use se_ecs::local_origin;
 
 use crate::character::{
     Capsule, CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterStep, Space,

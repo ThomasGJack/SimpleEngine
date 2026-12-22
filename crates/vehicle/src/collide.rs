@@ -276,8 +276,7 @@ pub fn vehicle_collisions(world: &mut World, dt: f32) {
                     hits.push(VehicleHit {
                         a: a.entity,
                         b: b.entity,
-                        point: Vec3::new(point.x, (low + high) * 0.5, point.y)
-                            + origin.as_vec3(),
+                        point: Vec3::new(point.x, (low + high) * 0.5, point.y) + origin.as_vec3(),
                         speed,
                     });
                 }

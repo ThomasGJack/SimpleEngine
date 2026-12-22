@@ -754,10 +754,8 @@ impl Renderer {
         };
         // Loin du centre du monde, l'image se mesure depuis un point proche du joueur.
         let eye = scene.own().and_then(|e| e.transform3d);
-        self.origin = se_render::render_origin(
-            eye.map_or(DVec3::ZERO, |t| t.position()),
-            self.origin,
-        );
+        self.origin =
+            se_render::render_origin(eye.map_or(DVec3::ZERO, |t| t.position()), self.origin);
         let origin = self.origin;
         let mut instances = Vec::with_capacity(scene.entities.len());
         for e in &scene.entities {

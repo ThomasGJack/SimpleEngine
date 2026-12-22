@@ -258,12 +258,20 @@ pub(crate) fn read_between(x: f64, z: f64, map: impl Fn(f32, f32) -> f32) -> f32
         } else {
             near.next_down()
         };
-        (near, next, (gap / (f64::from(next) - f64::from(near))) as f32)
+        (
+            near,
+            next,
+            (gap / (f64::from(next) - f64::from(near))) as f32,
+        )
     };
     let ((x0, x1, u), (z0, z1, w)) = (around(x), around(z));
     let row = |z: f32| {
         let a = map(x0, z);
-        if u == 0.0 { a } else { a + (map(x1, z) - a) * u }
+        if u == 0.0 {
+            a
+        } else {
+            a + (map(x1, z) - a) * u
+        }
     };
     let a = row(z0);
     if w == 0.0 { a } else { a + (row(z1) - a) * w }
