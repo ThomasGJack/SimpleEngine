@@ -12,13 +12,17 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use se_ecs::{ComponentRegistry, ComponentWatch};
 use se_mcp::{Permission, ToolContent, ToolDef};
-use se_net::{PlayerSave, PlayerStateKeeper};
+use se_net::{PlayerSave, PlayerStateKeeper, give_back_id, remember_id};
 use serde_json::{Map, Value, json};
 
 use crate::GameServer;
 
 /// Rythme de sauvegarde des composants qui changent sans arrêt.
 const PERIOD: Duration = Duration::from_secs(1);
+
+/// Place de l'identifiant d'entité dans la sauvegarde d'un joueur (voir [`se_net::world_ids`]) :
+/// à son retour, ce qui lui appartient dans le monde le désigne encore.
+const IDS_KEY: &str = "@ids";
 
 /// Nombre de composants gardés par joueur, au plus.
 const MAX_COMPONENTS: usize = 64;
@@ -68,18 +72,22 @@ impl AvatarState {
 
     /// État à sauvegarder : ce que l'avatar porte, et ce qui n'a pas pu être relu.
     fn whole_state(&self, world: &World, avatar: Entity) -> Value {
-        let mut state = state_of(&self.registry, &self.save, world, avatar);
-        if let Some(unread) = self.unread.get(&avatar) {
-            if state.is_null() {
-                state = Value::Object(Map::new());
-            }
-            if let Some(state) = state.as_object_mut() {
-                for (name, value) in unread {
-                    state.entry(name).or_insert_with(|| value.clone());
-                }
-            }
+        let mut state = match state_of(&self.registry, &self.save, world, avatar) {
+            Value::Object(state) => state,
+            _ => Map::new(),
+        };
+        let unread = self.unread.get(&avatar);
+        if let Some(ids) = remember_id(world, avatar, unread.and_then(|u| u.get(IDS_KEY))) {
+            state.insert(IDS_KEY.to_owned(), ids);
         }
-        state
+        for (name, value) in unread.into_iter().flatten() {
+            state.entry(name).or_insert_with(|| value.clone());
+        }
+        if state.is_empty() {
+            Value::Null
+        } else {
+            Value::Object(state)
+        }
     }
 
     /// Reprend la liste si l'outil MCP l'a changée.
@@ -150,6 +158,9 @@ pub fn state_of(
 
 impl PlayerStateKeeper for AvatarState {
     fn changed(&mut self, world: &mut World, avatar: Entity) -> Option<Value> {
+        if world.get::<se_command::EntityId>(avatar).is_none() {
+            se_command::assign_ids(world, &self.registry);
+        }
         let now = world.change_tick();
         let entity = world.get_entity(avatar).ok()?;
         let (mut present, mut kept, mut periodic) = (0_u64, false, false);
@@ -198,10 +209,15 @@ impl PlayerStateKeeper for AvatarState {
         let Some(components) = state.as_object() else {
             return;
         };
+        if let Some(ids) = components.get(IDS_KEY) {
+            give_back_id(world, avatar, ids);
+            let kept = self.unread.entry(avatar).or_default();
+            kept.insert(IDS_KEY.to_owned(), ids.clone());
+        }
         let Ok(mut entity) = world.get_entity_mut(avatar) else {
             return;
         };
-        for (name, value) in components {
+        for (name, value) in components.iter().filter(|(name, _)| *name != IDS_KEY) {
             if let Err(e) = self.registry.insert(&mut entity, name, value.clone()) {
                 eprintln!("sauvegarde du joueur : {name} illisible, gardé tel quel en base : {e}");
                 self.unread

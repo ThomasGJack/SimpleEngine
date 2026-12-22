@@ -227,10 +227,13 @@ fn lueur_cache_radiance(p: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
     if c < 0 {
         return vec3<f32>(0.0);
     }
-    var acc = lueur_cache_towards(c, p, dir);
+    // Lu juste devant la surface : un sol ou un mur aux cotes rondes tombe pile entre deux voxels,
+    // et l'arrondi de la carte graphique choisirait lequel répond.
+    let front = p - dir * (lueur_voxel(c) * 0.05);
+    var acc = lueur_cache_towards(c, front, dir);
     if acc.a <= 0.0 {
         // Coin : aucune face de ce voxel ne regarde le rayon, le voxel d'avant répond.
-        acc = lueur_cache_towards(c, p - dir * lueur_voxel(c), dir);
+        acc = lueur_cache_towards(c, front - dir * lueur_voxel(c), dir);
     }
     return acc.rgb / max(acc.a, 1e-4);
 }

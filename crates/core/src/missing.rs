@@ -98,7 +98,12 @@ pub fn missing_asset_message(root: &Path, what: &str, wanted: &str, error: &str)
         return format!("{what} « {wanted} » illisible : {error}");
     }
     let near = similar_assets(root, wanted);
-    let hint = if near.is_empty() {
+    // « sphere » : une forme du moteur dont on a oublié le « @ », ou qu'on ne connaît pas.
+    let hint = if what == "modèle" && !wanted.contains(['.', '/']) {
+        "un modèle est un fichier .glb des assets, ou une forme du moteur : @cube, @sphere, \
+         @cylindre, @plan, @arbre"
+            .to_owned()
+    } else if near.is_empty() {
         "aucun fichier de ce type dans les assets du projet".to_owned()
     } else {
         format!("fichiers proches : {}", near.join(", "))
@@ -134,6 +139,8 @@ mod tests {
         assert!(!text.contains("os error"), "{text}");
         let text = missing_asset_message(&root, "modèle", "x.glb", "os error 2");
         assert!(text.contains("aucun fichier de ce type"), "{text}");
+        let text = missing_asset_message(&root, "modèle", "sphere", "os error 2");
+        assert!(text.contains("@sphere"), "{text}");
         // Fichier présent mais abîmé : la vraie cause.
         let text = missing_asset_message(&root, "image", "images/ennemi.png", "PNG invalide");
         assert!(text.contains("illisible : PNG invalide"), "{text}");
