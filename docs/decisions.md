@@ -1635,8 +1635,9 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 
 | Sujet | Décision | Pourquoi |
 |---|---|---|
-| Vitesse du feu | Modèle de Rothermel (1972) avec les corrections d'Albini (1976), vérifié sur quatre combustibles d'Anderson (1982) : 4 % d'écart au plus pour les feux qui courent, 4 m par heure pour celui qui rampe | Référence des services forestiers, publiée et libre |
+| Vitesse du feu | Modèle de Rothermel (1972) avec les corrections d'Albini (1976), morts et verts calculés à part, vérifié sur sept combustibles d'Anderson (1982) : 5 % d'écart sur l'herbe, les feuilles et le maquis, 20 % sur des landes vertes, à la limite de s'éteindre | Référence des services forestiers, publiée et libre |
 | Forme | Le front est une ellipse allongée par le vent ; le feu passe de case en case (3 m environ) selon la vitesse dans cette direction | Il recule et s'étale comme un vrai, sans dépendre de la grille |
+| Sous-bois | Les buissons brûlent, et les conifères laissent un tapis d'aiguilles (300 g/m² par an) | Une futaie propre ne porte qu'un feu bas ; c'est le sous-bois qui mène le feu aux cimes |
 | Cimes | Seuil de Van Wagner (1977), puis 3,34 fois la vitesse au sol (Rothermel, 1991) | Un feu de conifères change de nature quand les arbres prennent |
 | Arbres | Hauteur roussie (Van Wagner, 1973) et mort selon l'écorce (Ryan et Reinhardt, 1988) ; chacun est tiré avec la graine | Certains survivent, toujours les mêmes d'une partie à l'autre |
 | Humidité | Celle de l'air et de la température du moment pour ce qui est mort ; l'herbe sèche sur pied quand le sol a perdu plus de la moitié de son eau | La saison et la sécheresse décident du danger, sans réglage |

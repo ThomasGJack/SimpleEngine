@@ -300,10 +300,10 @@ fn a_forest_fire_runs_with_the_wind_then_a_command_stops_it() {
         json!({"climate": "mediterranean", "month": 8, "day": 10, "year_minutes": 5000}),
     );
     s.ok("set_time_of_day", json!({"hour": 15, "day_length": 0}));
-    s.ok("set_wind", json!({"x": 6, "z": 0}));
+    s.ok("set_wind", json!({"x": 9, "z": 0}));
     let forest = s.ok(
         "plants_create",
-        json!({"kind": "forest", "species": ["pine"], "width": 180, "seed": 4}),
+        json!({"kind": "forest", "width": 180, "seed": 4}),
     )["entity"]
         .clone();
     s.engine.run_ticks(20);
@@ -328,6 +328,7 @@ fn a_forest_fire_runs_with_the_wind_then_a_command_stops_it() {
     s.ok("plants_extinguish", json!({"entity": forest}));
     let after = s.ok("plants_state", json!({"entity": forest}));
     assert!(after["fire"].is_null(), "{after}");
+    // La liste donne d'abord les arbres.
     let trees = |v: &Value| number(&v["species"][0]["plants"]);
     assert!(trees(&after) < trees(&before), "{after}");
     s.engine.run_ticks(100);

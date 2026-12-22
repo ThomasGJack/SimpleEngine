@@ -20,6 +20,9 @@ const GOOD_DAYS: f32 = 125.0;
 const SHORT_DAY: f32 = 11.5;
 /// Feuilles mortes laissées par une couverture complète (g/m²).
 const LEAF_MASS: f32 = 350.0;
+/// Aiguilles tombées en un an d'une couverture complète de conifères (g/m² ; 200 à 400 mesurés
+/// sous les pins sylvestres et maritimes).
+const NEEDLES: f32 = 300.0;
 /// Herbe au plus sous une pleine lumière (g/m²).
 const GRASS: f32 = 260.0;
 /// Part de l'eau du sol prise sans effort.
@@ -100,6 +103,12 @@ impl Ground {
                 });
             }
         }
+        // Le tapis d'aiguilles d'une forêt adulte a des années.
+        zone.litter = (self.species.iter().zip(&self.densities))
+            .filter(|(s, _)| s.growth == Growth::Evergreen)
+            .map(|(s, d)| NEEDLES * 1.5 * (d / s.density).min(1.0) * grown(maturity))
+            .sum::<f32>()
+            .min(NEEDLES * 1.5);
         for day in past {
             self.live(None, &mut zone, day);
             for c in &mut zone.cohorts {
@@ -227,6 +236,7 @@ impl Ground {
         // Lumière qui arrive à l'herbe : l'herbe semée se broute aussi, elle ne la cache pas.
         let mut low_light = 1.0f32;
         let mut drink = 0.0;
+        let mut needles = 0.0f32;
         for &i in &order[..n] {
             let c = &mut zone.cohorts[i];
             let s = self.species[usize::from(c.plant)];
@@ -268,6 +278,9 @@ impl Ground {
                     perennial(c, s, w, (heat, ease), wilt, cold);
                     let share = (density / s.density).min(1.0) * c.height;
                     zone.litter += (before - c.leaves).max(0.0) * LEAF_MASS * share;
+                    if s.growth == Growth::Evergreen {
+                        needles += share * c.alive * c.leaves;
+                    }
                     c.age += light * ease * pace * c.leaves / (GOOD_DAYS * s.mature_years);
                     c.height = grown(c.age);
                     if light < s.shade {
@@ -302,9 +315,16 @@ impl Ground {
         zone.grass += (zone.grass + 4.0) * growing * (1.0 - zone.grass / room);
         zone.grass -= zone.grass * (0.004 + 0.008 * cold + 0.02 * (1.0 - ease) * (1.0 - cold));
         zone.grass = zone.grass.max(0.0);
-        // Les feuilles mortes pourrissent, plus vite quand il fait doux et humide.
-        zone.litter *=
-            1.0 - 0.0035 * (w.mean.clamp(-5.0, 30.0) / 10.0 * 0.69).exp() * ease.max(0.2);
+        // Un conifère renouvelle ses aiguilles toute l'année.
+        let needles = needles.min(1.0);
+        zone.litter += needles * NEEDLES / 365.0;
+        // Les feuilles mortes pourrissent, plus vite quand il fait doux et humide ; les aiguilles
+        // cireuses, deux à trois fois plus lentement.
+        zone.litter *= 1.0
+            - 0.0035
+                * (1.0 - 0.6 * needles)
+                * (w.mean.clamp(-5.0, 30.0) / 10.0 * 0.69).exp()
+                * ease.max(0.2);
 
         let bare = 0.6 * light * (filled * 2.0).min(1.0) + light * 0.3 * ease;
         zone.water = (zone.water - w.evaporation * bare_sky * (drink + bare.min(1.0))).max(0.0);
