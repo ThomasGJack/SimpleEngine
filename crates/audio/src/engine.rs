@@ -3,23 +3,24 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use kira::effect::filter::{FilterBuilder, FilterHandle, FilterMode};
-use kira::effect::reverb::{ReverbBuilder, ReverbHandle};
 use kira::sound::FromFileError;
 use kira::sound::PlaybackState;
 use kira::sound::static_sound::{StaticSoundData, StaticSoundHandle};
 use kira::sound::streaming::{StreamingSoundData, StreamingSoundHandle};
 use kira::track::{MainTrackBuilder, SendTrackBuilder, SendTrackHandle, TrackBuilder, TrackHandle};
-use kira::{AudioManager, AudioManagerSettings, Capacities, Decibels, Mix, Panning, Tween};
+use kira::{AudioManager, AudioManagerSettings, Capacities, Decibels, Tween};
 
-use crate::acoustics::{Hearing, ReverbParams, reverb_preset};
+use crate::acoustics::{Ambience, Hearing, ReverbParams, reverb_preset};
 use crate::limiter::{LimiterBuilder, LimiterMeter, LimiterShared, db_to_gain, gain_to_db};
 use crate::mixer::{MixConfig, MixerConfig};
 use crate::output::{
     DeviceStatus, OFFLINE_BLOCK, OfflineBackend, OutputFactory, OutputTimings, SupervisedBackend,
     SupervisedSettings,
 };
+use crate::reverb::{ReverbBuilder, ReverbShared};
+use crate::room::RoomSound;
 use crate::strip::{DuckRule, StripBuilder, StripShared};
+use crate::voice::{Mode, Stage, VoiceBuilder, VoiceShared};
 use crate::{AudioError, Bus};
 
 /// Où part le son.
@@ -74,12 +75,88 @@ const AUDIBLE_GAIN: f32 = 0.001;
 /// Avantage d'une voix déjà jouée sur une voix virtuelle (évite les bascules incessantes).
 const KEEP_BONUS: f32 = 1.25;
 
-/// Partie kira d'une voix réellement jouée : son propre sous-bus (filtre passe-bas + envoi
-/// vers la réverbération).
+/// Façon d'écouter les sons placés dans le monde (phase 129).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Listening {
+    /// D'après le nom du périphérique : enceintes si c'en sont (écran, barre de son…), casque
+    /// sinon.
+    #[default]
+    Auto,
+    /// Casque ou écouteurs : son en relief tout autour de la tête.
+    Headphones,
+    /// Enceintes : gauche et droite seulement.
+    Speakers,
+}
+
+impl Listening {
+    /// Tous les choix, avec leur nom dans les réglages.
+    pub const ALL: [(&'static str, Self); 3] = [
+        ("auto", Self::Auto),
+        ("headphones", Self::Headphones),
+        ("speakers", Self::Speakers),
+    ];
+
+    /// Choix par nom.
+    ///
+    /// # Errors
+    /// [`AudioError::UnknownListening`], avec la liste des noms.
+    pub fn parse(name: &str) -> Result<Self, AudioError> {
+        Self::ALL
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, l)| *l)
+            .ok_or_else(|| AudioError::UnknownListening {
+                name: name.to_owned(),
+            })
+    }
+
+    /// `true` s'il faut le son en relief du casque sur le périphérique `device`.
+    ///
+    /// « Haut-parleurs » n'est pas retenu : Windows nomme ainsi la prise casque de la plupart
+    /// des PC.
+    #[must_use]
+    pub fn is_binaural(self, device: Option<&str>) -> bool {
+        const SPEAKERS: [&str; 7] = [
+            "hdmi",
+            "displayport",
+            "soundbar",
+            "barre de son",
+            "monitor",
+            "enceinte",
+            "tv",
+        ];
+        match self {
+            Self::Headphones => true,
+            Self::Speakers => false,
+            Self::Auto => device.is_none_or(|name| {
+                let name = name.to_lowercase();
+                !SPEAKERS.iter().any(|s| {
+                    name.split(|c: char| !c.is_alphanumeric() && c != ' ')
+                        .any(|part| {
+                            part.split(' ')
+                                .any(|word| word == *s || word == format!("{s}s"))
+                                || (s.contains(' ') && part.contains(s))
+                        })
+                })
+            }),
+        }
+    }
+}
+
+/// Partie kira d'une voix réellement jouée : son propre sous-bus, avec le son en relief.
 struct RealVoice {
-    track: TrackHandle,
-    filter: FilterHandle,
+    /// Libère la piste quand il disparaît, une fois le son arrêté.
+    _track: TrackHandle,
+    shared: Arc<VoiceShared>,
     sound: StaticSoundHandle,
+}
+
+impl RealVoice {
+    fn stop(&mut self) {
+        self.shared.close();
+        self.sound.stop(smooth());
+    }
 }
 
 /// Une voix spatiale. Phase 102 : au-delà de [`AudioEngine::max_real_voices`], les voix les
@@ -94,8 +171,34 @@ struct Voice {
     real: Option<RealVoice>,
     /// Position de lecture (s) tant que la voix est virtuelle.
     position: f64,
-    /// Son non bouclé terminé pendant qu'il était virtuel.
+    /// Son non bouclé terminé.
     finished: bool,
+    /// Secondes depuis que le son est entièrement parti de la source : il peut être encore en
+    /// route.
+    in_flight: f32,
+}
+
+impl Voice {
+    /// Envoie les trajets au fil audio.
+    fn send(&self, real: &RealVoice, bus_gain: f32, dt: f32, jump: bool) {
+        let mut arrivals = self.hearing.playable();
+        let max = crate::voice::MAX_ARRIVALS;
+        arrivals.truncate(max);
+        // La réverbération sort hors du bus : elle suit son volume ici.
+        let wet = self.hearing.reverb_send * bus_gain;
+        real.shared
+            .set(&arrivals, wet, self.hearing.speed, dt, jump);
+    }
+
+    /// Temps que met le dernier son parti à arriver (s).
+    fn longest_path(&self) -> f32 {
+        let paths = self.hearing.arrivals.iter();
+        paths.map(|a| a.delay).fold(0.0, f32::max) + 0.05
+    }
+
+    fn max_delay(&self) -> f32 {
+        self.hearing.max_delay.max(self.longest_path())
+    }
 }
 
 /// Musique en cours : décodée en flux (phase 102) ou en mémoire.
@@ -187,6 +290,19 @@ fn fade(secs: f32) -> Tween {
     }
 }
 
+/// Échantillons mono en mémoire, prêts à jouer.
+fn pcm(samples: &[f32], sample_rate: u32) -> StaticSoundData {
+    StaticSoundData {
+        sample_rate,
+        frames: samples
+            .iter()
+            .map(|s| kira::Frame::from_mono(s.clamp(-1.0, 1.0)))
+            .collect(),
+        settings: kira::sound::static_sound::StaticSoundSettings::default(),
+        slice: None,
+    }
+}
+
 /// Convertit un volume linéaire (0.0 à 1.0) en décibels kira (silence sous 0,1 %).
 #[must_use]
 pub fn volume_to_decibels(volume: f32) -> Decibels {
@@ -213,8 +329,11 @@ pub struct AudioEngine {
     music: Option<(PathBuf, MusicHandle)>,
     played: Vec<u64>,
     output: AudioOutput,
-    reverb_send: SendTrackHandle,
-    reverb: ReverbHandle,
+    /// Garde la piste de réverbération en vie.
+    _reverb_track: SendTrackHandle,
+    reverb: Arc<ReverbShared>,
+    stage: Arc<Stage>,
+    listening: Listening,
     ambience: ReverbParams,
     voices: HashMap<VoiceId, Voice>,
     next_voice: u64,
@@ -312,14 +431,14 @@ impl AudioEngine {
     ) -> Result<Self, AudioError> {
         // Réverbération partagée : chaque voix spatiale y envoie une part de son signal.
         let ambience = reverb_preset(crate::acoustics::OUTDOOR_PRESET)?;
-        let mut send = SendTrackBuilder::new();
-        let reverb = send.add_effect(
-            ReverbBuilder::new()
-                .feedback(f64::from(ambience.feedback))
-                .damping(f64::from(ambience.damping))
-                .mix(Mix::WET),
-        );
-        let reverb_send = manager.add_send_track(send)?;
+        let stage = Stage::new();
+        let reverb = ReverbShared::new();
+        reverb.set(&RoomSound::from_params(&ambience));
+        let reverb_track =
+            manager.add_send_track(SendTrackBuilder::new().with_effect(ReverbBuilder {
+                shared: reverb.clone(),
+                stage: stage.clone(),
+            }))?;
         let mixer = MixerConfig::default();
         let mut engine = Self {
             manager,
@@ -332,8 +451,10 @@ impl AudioEngine {
             music: None,
             played: Vec::new(),
             output,
-            reverb_send,
+            _reverb_track: reverb_track,
             reverb,
+            stage,
+            listening: Listening::Auto,
             ambience,
             voices: HashMap::new(),
             next_voice: 1,
@@ -482,14 +603,12 @@ impl AudioEngine {
             }
         }
         // L'écho des voix suit le volume de leur bus.
-        let send_id = self.reverb_send.id();
-        for voice in self.voices.values_mut() {
+        for voice in self.voices.values() {
             if changed.contains(&voice.bus.index())
-                && let Some(real) = &mut voice.real
+                && let Some(real) = &voice.real
                 && let Some(bus) = self.buses.get(voice.bus.index())
             {
-                let send = volume_to_decibels(voice.hearing.reverb_send * bus.gain);
-                let _ = real.track.set_send(send_id, send, fade(fade_secs));
+                voice.send(real, bus.gain, 0.0, false);
             }
         }
     }
@@ -635,16 +754,7 @@ impl AudioEngine {
                 "fréquence d'échantillonnage nulle (8000 attendu pour la voix)".to_owned(),
             ));
         }
-        let frames: std::sync::Arc<[kira::Frame]> = samples
-            .iter()
-            .map(|s| kira::Frame::from_mono(s.clamp(-1.0, 1.0)))
-            .collect();
-        let data = StaticSoundData {
-            sample_rate,
-            frames,
-            settings: kira::sound::static_sound::StaticSoundSettings::default(),
-            slice: None,
-        };
+        let data = pcm(samples, sample_rate);
         self.play_data(bus, data).map(|_| ())
     }
 
@@ -755,17 +865,56 @@ impl AudioEngine {
         Ok(())
     }
 
-    /// Change le caractère de la réverbération (pièce où se trouve l'auditeur), en fondu.
+    /// Change le caractère de la réverbération (pièce où se trouve l'auditeur), en fondu, avec
+    /// un préréglage.
     pub fn set_ambience(&mut self, reverb: ReverbParams) {
-        if reverb == self.ambience {
-            return;
+        if reverb != self.ambience {
+            self.ambience = reverb;
+            self.reverb.set(&RoomSound::from_params(&reverb));
         }
-        let tween = fade(0.4);
-        self.reverb
-            .set_feedback(f64::from(reverb.feedback.clamp(0.0, 0.98)), tween);
-        self.reverb
-            .set_damping(f64::from(reverb.damping.clamp(0.0, 1.0)), tween);
-        self.ambience = reverb;
+    }
+
+    /// Applique la réverbération calculée ou choisie pour une pièce, en fondu.
+    pub fn set_room(&mut self, ambience: &Ambience) {
+        self.ambience = ambience.reverb;
+        if self.reverb.room() != ambience.room {
+            self.reverb.set(&ambience.room);
+        }
+    }
+
+    /// Réverbération par bande actuellement appliquée.
+    #[must_use]
+    pub fn room(&self) -> RoomSound {
+        self.reverb.room()
+    }
+
+    /// Casque, enceintes ou choix automatique.
+    pub fn set_listening(&mut self, listening: Listening) {
+        self.listening = listening;
+        self.update_listening();
+    }
+
+    /// Choix d'écoute du joueur.
+    #[must_use]
+    pub fn listening(&self) -> Listening {
+        self.listening
+    }
+
+    /// `true` si le son en relief du casque est en service.
+    #[must_use]
+    pub fn is_binaural(&self) -> bool {
+        self.stage.mode() == Mode::Binaural
+    }
+
+    /// Suit le périphérique branché.
+    pub(crate) fn update_listening(&mut self) {
+        let device = self.device_status().and_then(|s| s.device).map(|d| d.name);
+        let binaural = self.listening.is_binaural(device.as_deref());
+        self.stage.set_mode(if binaural {
+            Mode::Binaural
+        } else {
+            Mode::Panned
+        });
     }
 
     /// Réverbération actuellement appliquée.
@@ -786,7 +935,38 @@ impl AudioEngine {
         looping: bool,
         hearing: &Hearing,
     ) -> Result<VoiceId, AudioError> {
-        let mut data = self.sound(path.as_ref())?;
+        let data = self.sound(path.as_ref())?;
+        self.place(bus, data, looping, hearing)
+    }
+
+    /// Comme [`Self::play_spatial`], avec un son mono en mémoire à `sample_rate` Hz (voix,
+    /// vérifications).
+    ///
+    /// # Errors
+    /// Fréquence nulle ou bus inconnu.
+    pub fn play_spatial_pcm(
+        &mut self,
+        bus: Bus,
+        samples: &[f32],
+        sample_rate: u32,
+        looping: bool,
+        hearing: &Hearing,
+    ) -> Result<VoiceId, AudioError> {
+        if sample_rate == 0 {
+            return Err(AudioError::Limit(
+                "fréquence d'échantillonnage nulle".to_owned(),
+            ));
+        }
+        self.place(bus, pcm(samples, sample_rate), looping, hearing)
+    }
+
+    fn place(
+        &mut self,
+        bus: Bus,
+        mut data: StaticSoundData,
+        looping: bool,
+        hearing: &Hearing,
+    ) -> Result<VoiceId, AudioError> {
         if looping {
             data = data.loop_region(..);
         }
@@ -806,6 +986,7 @@ impl AudioEngine {
                 real: None,
                 position: 0.0,
                 finished: false,
+                in_flight: 0.0,
             },
         );
         self.rebalance(0.0);
@@ -814,28 +995,27 @@ impl AudioEngine {
 
     /// Crée la partie kira d'une voix, à la position `position` (s).
     fn start_real(&mut self, id: VoiceId) -> Result<(), AudioError> {
-        let send_id = self.reverb_send.id();
         let Some(voice) = self.voices.get(&id) else {
             return Ok(());
         };
-        let hearing = voice.hearing.clone();
-        let data = voice
-            .data
-            .clone()
-            .start_position(voice.position)
-            .volume(volume_to_decibels(hearing.gain))
-            .panning(Panning(hearing.pan));
+        let mut data = voice.data.clone().start_position(voice.position);
+        if voice.position > 0.0 {
+            // Reprise en cours de son : sans claquement.
+            data = data.fade_in_tween(smooth());
+        }
+        let shared = VoiceShared::new();
+        let effect = VoiceBuilder {
+            shared: shared.clone(),
+            stage: self.stage.clone(),
+            max_delay: voice.max_delay(),
+        };
         let unknown = self.unknown_bus(voice.bus);
         let parent = self.buses.get_mut(voice.bus.index()).ok_or(unknown)?;
-        let mut builder = TrackBuilder::new().sound_capacity(4).with_send(
-            send_id,
-            volume_to_decibels(hearing.reverb_send * parent.gain),
-        );
-        let filter = builder.add_effect(
-            FilterBuilder::new()
-                .mode(FilterMode::LowPass)
-                .cutoff(f64::from(hearing.cutoff_hz)),
-        );
+        let bus_gain = parent.gain;
+        let builder = TrackBuilder::new()
+            .sound_capacity(4)
+            .persist_until_sounds_finish(true)
+            .with_effect(effect);
         let mut track = parent
             .track
             .add_sub_track(builder)
@@ -844,11 +1024,13 @@ impl AudioEngine {
             .play(data)
             .map_err(|e| AudioError::Limit(e.to_string()))?;
         if let Some(v) = self.voices.get_mut(&id) {
-            v.real = Some(RealVoice {
-                track,
-                filter,
+            let real = RealVoice {
+                _track: track,
+                shared,
                 sound,
-            });
+            };
+            v.send(&real, bus_gain, 0.0, false);
+            v.real = Some(real);
         }
         Ok(())
     }
@@ -859,6 +1041,14 @@ impl AudioEngine {
     pub fn rebalance(&mut self, dt: f32) {
         let dt = f64::from(dt.max(0.0));
         for v in self.voices.values_mut() {
+            if let Some(real) = &v.real
+                && real.sound.state() == PlaybackState::Stopped
+            {
+                #[allow(clippy::cast_possible_truncation)]
+                let dt = dt as f32;
+                v.in_flight += dt;
+                v.finished |= v.in_flight >= v.longest_path();
+            }
             if v.real.is_some() || v.finished {
                 continue;
             }
@@ -903,7 +1093,7 @@ impl AudioEngine {
                     v.finished = !v.looping;
                 }
                 v.position = real.sound.position();
-                real.sound.stop(smooth());
+                real.stop();
                 self.virtualized += 1;
             }
         }
@@ -978,21 +1168,22 @@ impl AudioEngine {
     /// Met à jour une voix (l'auditeur ou la source a bougé, une porte s'est fermée…).
     /// Renvoie `false` si la voix n'existe plus.
     pub fn update_voice(&mut self, id: VoiceId, hearing: &Hearing) -> bool {
-        let send_id = self.reverb_send.id();
+        self.move_voice(id, hearing, 1.0 / 60.0, false)
+    }
+
+    /// Comme [`Self::update_voice`], pour une source qui se déplace : `dt` est le temps jusqu'à
+    /// la prochaine mise à jour (l'effet Doppler glisse dessus) ; `jump` = téléportation, sans
+    /// Doppler.
+    pub fn move_voice(&mut self, id: VoiceId, hearing: &Hearing, dt: f32, jump: bool) -> bool {
         let Some(voice) = self.voices.get_mut(&id) else {
             return false;
         };
-        if voice.hearing != *hearing {
-            if let Some(real) = &mut voice.real {
-                let bus_gain = self.buses.get(voice.bus.index()).map_or(1.0, |b| b.gain);
-                let t = smooth();
-                real.sound.set_volume(volume_to_decibels(hearing.gain), t);
-                real.sound.set_panning(Panning(hearing.pan), t);
-                real.filter.set_cutoff(f64::from(hearing.cutoff_hz), t);
-                let send = volume_to_decibels(hearing.reverb_send * bus_gain);
-                let _ = real.track.set_send(send_id, send, t);
-            }
+        if voice.hearing != *hearing || jump {
             voice.hearing = hearing.clone();
+            if let Some(real) = &voice.real {
+                let bus_gain = self.buses.get(voice.bus.index()).map_or(1.0, |b| b.gain);
+                voice.send(real, bus_gain, dt, jump);
+            }
         }
         true
     }
@@ -1002,17 +1193,14 @@ impl AudioEngine {
         if let Some(voice) = self.voices.remove(&id)
             && let Some(mut real) = voice.real
         {
-            real.sound.stop(smooth());
+            real.stop();
         }
     }
 
     /// `true` si la voix a fini de jouer (son non bouclé terminé) ou n'existe pas.
     #[must_use]
     pub fn voice_finished(&self, id: VoiceId) -> bool {
-        self.voices.get(&id).is_none_or(|v| match &v.real {
-            Some(real) => real.sound.state() == PlaybackState::Stopped,
-            None => v.finished,
-        })
+        self.voices.get(&id).is_none_or(|v| v.finished)
     }
 
     /// Dernier réglage appliqué à une voix.

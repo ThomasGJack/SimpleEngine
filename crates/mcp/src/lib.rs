@@ -14,6 +14,7 @@ mod anim;
 mod asset_links;
 mod assetpipe;
 mod audio;
+mod audio_space;
 mod brain;
 mod brain_live;
 mod brain_train;

@@ -21,7 +21,7 @@ fn hearing(distance: f32, pan: f32) -> Hearing {
         transmission: 1.0,
         cutoff_hz: 20_000.0 - distance * 150.0,
         reverb_send: 0.2,
-        source_zone: None,
+        ..Hearing::default()
     }
 }
 

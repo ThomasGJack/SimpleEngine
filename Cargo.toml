@@ -297,6 +297,10 @@ opt-level = 2
 [profile.dev.package.se_net]
 opt-level = 2
 
+# Phase 129 : filtres des oreilles et rayons du son, calculés en continu pendant les tests.
+[profile.dev.package.se_audio]
+opt-level = 2
+
 # Navmesh à étages (phase 137) : balayage des solides et A*, même raison.
 [profile.dev.package.se_nav]
 opt-level = 2

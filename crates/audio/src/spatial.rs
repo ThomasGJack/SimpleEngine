@@ -10,13 +10,20 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use serde::Serialize;
 
-use crate::acoustics::{Hearing, Listener, Source};
+use glam::Vec3;
+use se_ecs::root_of;
+
+use crate::acoustics::{Acoustics, Ambience, HearOptions, Hearing, Listener, Source};
 use crate::components::{
-    AudioEmitter, MusicTrigger, collect_acoustics, entity_pose, find_listener,
+    AudioEmitter, MusicTrigger, collect_acoustics, entity_pose, find_listener_entity, holders,
+    refresh_acoustics,
 };
 use crate::mixer::MixDirector;
 use crate::music::{MUSIC_CONFIG_FILE, MusicChange, MusicConfig, MusicDirector};
-use crate::{AudioEngine, AudioError, Bus, DeviceStatus, MixLevels, VoiceId, VoiceStats};
+use crate::propagation::{Detour, find_detour};
+use crate::{
+    AudioEngine, AudioError, Bus, DeviceStatus, Listening, MixLevels, VoiceId, VoiceStats,
+};
 
 /// Compte rendu d'une mise à jour (journal, outils MCP, tests).
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -39,7 +46,33 @@ struct ActiveVoice {
     id: VoiceId,
     sound: String,
     bus: Bus,
+    distance: f32,
 }
+
+/// Dernier passage trouvé autour des murs pour une source.
+struct KnownDetour {
+    source: Vec3,
+    ear: Vec3,
+    /// Version des murs, et image du calcul.
+    walls: u64,
+    frame: u64,
+    detour: Option<Detour>,
+}
+
+/// Passages recalculés au plus par mise à jour : les plus anciens d'abord.
+const DETOURS_PER_UPDATE: usize = 6;
+/// Déplacement à partir duquel un passage est à revoir (m).
+const DETOUR_MOVE: f32 = 0.25;
+/// Sources les plus proches qui ont droit à leurs premiers échos.
+const ECHO_SOURCES: usize = 8;
+const ECHOES: usize = 6;
+/// La pièce est mesurée de nouveau après ce déplacement (m), au plus à cet intervalle (s).
+const ROOM_MOVE: f32 = 0.5;
+const ROOM_SECS: f32 = 0.2;
+/// Lissage de la vitesse des sources (s), et vitesse au-delà de laquelle c'est une
+/// téléportation (m/s).
+const MOTION_SECS: f32 = 0.08;
+const TELEPORT_SPEED: f32 = 400.0;
 
 /// Pilote de l'audio spatial et de la musique dynamique pour un monde.
 #[derive(Default)]
@@ -50,6 +83,18 @@ pub struct SpatialAudio {
     /// Révision de la console déjà appliquée (une console refusée n'est pas réessayée).
     mixer_revision: Option<u64>,
     monitor_age: f32,
+    /// Murs de la dernière mise à jour : rien n'est refait s'ils n'ont pas bougé.
+    acoustics: Acoustics,
+    walls: u64,
+    frame: u64,
+    detours: BTreeMap<Entity, KnownDetour>,
+    /// Dernière position et vitesse lissée de chaque source (effet Doppler).
+    motions: BTreeMap<Entity, (Vec3, Vec3)>,
+    /// Pièce mesurée : endroit, version des murs, âge.
+    room: Option<(Ambience, Vec3, u64)>,
+    room_age: f32,
+    /// Oreille imposée, à la place de l'auditeur du monde.
+    ear: Option<Listener>,
 }
 
 /// Intervalle entre deux publications des mesures (s).
@@ -65,7 +110,16 @@ pub struct AudioMonitor {
     pub levels: MixLevels,
     /// Voix spatiales.
     pub voices: VoiceStats,
+    /// Choix d'écoute du joueur, et si le son en relief du casque est en service.
+    pub listening: Listening,
+    /// Voir [`AudioEngine::is_binaural`].
+    pub binaural: bool,
 }
+
+/// Écoute choisie par le joueur (casque, enceintes, automatique), posée par un script, l'IA ou
+/// un menu d'options ; appliquée à la prochaine mise à jour du son.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ListeningChoice(pub Listening);
 
 /// Source décrite par un émetteur et sa position.
 #[must_use]
@@ -75,6 +129,7 @@ pub fn emitter_source(emitter: &AudioEmitter, position: glam::Vec3) -> Source {
         volume: emitter.volume,
         min_distance: emitter.min_distance,
         max_distance: emitter.max_distance,
+        velocity: glam::Vec3::ZERO,
     }
 }
 
@@ -110,7 +165,7 @@ pub fn drive_music(
     }
     let mut fired = BTreeSet::new();
     let mut has_triggers = false;
-    for e in world.iter_entities() {
+    for e in holders::<MusicTrigger>(world) {
         let Some(trigger) = e.get::<MusicTrigger>() else {
             continue;
         };
@@ -136,19 +191,23 @@ pub fn drive_music(
 /// Ce que l'auditeur du monde entend de chaque émetteur actif (sans carte son).
 #[must_use]
 pub fn hear_all(world: &World) -> Vec<(Entity, Hearing)> {
-    let listener = find_listener(world);
+    let (ear, listener) = find_listener_entity(world);
     let (acoustics, _) = collect_acoustics(world);
-    world
-        .iter_entities()
+    let mut heard: Vec<_> = holders::<AudioEmitter>(world)
+        .iter()
         .filter_map(|e| {
             let emitter = e.get::<AudioEmitter>()?;
-            let (pos, _) = entity_pose(&e)?;
-            Some((
-                e.id(),
-                acoustics.hear(&listener, &emitter_source(emitter, pos)),
-            ))
+            let (pos, _) = entity_pose(e)?;
+            let options = HearOptions {
+                ignore: [Some(e.id()), ear].map(|e| e.map(|e| root_of(world, e))),
+                ..HearOptions::default()
+            };
+            let source = emitter_source(emitter, pos);
+            Some((e.id(), acoustics.hear_with(&listener, &source, &options)))
         })
-        .collect()
+        .collect();
+    heard.sort_by_key(|(e, _)| *e);
+    heard
 }
 
 impl SpatialAudio {
@@ -156,6 +215,11 @@ impl SpatialAudio {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Écoute depuis `ear` au lieu de l'auditeur du monde (enregistrement à un endroit donné).
+    pub fn listen_from(&mut self, ear: Option<Listener>) {
+        self.ear = ear;
     }
 
     /// Voix associée à une entité émettrice.
@@ -173,13 +237,21 @@ impl SpatialAudio {
         assets: &Path,
         dt: f32,
     ) -> SpatialReport {
-        let listener = find_listener(world);
-        let (acoustics, mut warnings) = collect_acoustics(world);
-        let ambience = acoustics.ambience(listener.position);
-        engine.set_ambience(ambience.reverb);
+        let (ear, listener) = match self.ear {
+            Some(listener) => (None, listener),
+            None => find_listener_entity(world),
+        };
+        let before = self.acoustics.revision();
+        let mut warnings = refresh_acoustics(world, &mut self.acoustics);
+        if self.acoustics.revision() != before {
+            self.walls += 1;
+        }
+        self.frame += 1;
+        let ambience = self.measure_room(listener.position, dt);
+        engine.set_room(&ambience);
 
-        let mut wanted = BTreeMap::new();
-        for e in world.iter_entities() {
+        let mut sources = Vec::new();
+        for e in holders::<AudioEmitter>(world) {
             let (Some(emitter), Some((pos, _))) = (e.get::<AudioEmitter>(), entity_pose(&e)) else {
                 continue;
             };
@@ -187,16 +259,31 @@ impl SpatialAudio {
                 self.played_once.remove(&e.id());
                 continue;
             }
-            let bus = match engine.bus(&emitter.bus) {
-                Ok(bus) => bus,
-                Err(err) => {
-                    warnings.push(format!("AudioEmitter {:?} : {err}", e.id()));
-                    continue;
-                }
-            };
-            let hearing = acoustics.hear(&listener, &emitter_source(emitter, pos));
-            wanted.insert(e.id(), (emitter.clone(), bus, hearing));
+            match engine.bus(&emitter.bus) {
+                Ok(bus) => sources.push((e.id(), emitter.clone(), bus, pos)),
+                Err(err) => warnings.push(format!("AudioEmitter {:?} : {err}", e.id())),
+            }
         }
+        // Les plus proches d'abord : elles seules ont leurs premiers échos.
+        let away = |p: Vec3| p.distance_squared(listener.position);
+        sources.sort_by(|a, b| away(a.3).total_cmp(&away(b.3)).then(a.0.cmp(&b.0)));
+        let refresh_before = self.oldest_detours();
+        let mut wanted = BTreeMap::new();
+        for (rank, (entity, emitter, bus, pos)) in sources.into_iter().enumerate() {
+            let options = HearOptions {
+                reflections: if rank < ECHO_SOURCES { ECHOES } else { 0 },
+                ignore: [Some(entity), ear].map(|e| e.map(|e| root_of(world, e))),
+                ..HearOptions::default()
+            };
+            let source = Source {
+                velocity: self.follow(entity, pos, dt),
+                ..emitter_source(&emitter, pos)
+            };
+            let hearing = self.hear(entity, &listener, &source, &options, refresh_before);
+            wanted.insert(entity, (emitter, bus, hearing));
+        }
+        self.detours.retain(|e, _| wanted.contains_key(e));
+        self.motions.retain(|e, _| wanted.contains_key(e));
 
         // Voix devenues inutiles : entité supprimée, source coupée, son ou bus changé.
         let stale: Vec<Entity> = self
@@ -218,8 +305,12 @@ impl SpatialAudio {
         self.played_once.retain(|e, _| wanted.contains_key(e));
 
         for (entity, (emitter, bus, hearing)) in wanted {
-            if let Some(v) = self.voices.get(&entity) {
-                engine.update_voice(v.id, &hearing);
+            if let Some(v) = self.voices.get_mut(&entity) {
+                // Trop vite pour être un mouvement : téléportation, sans effet Doppler.
+                let moved = (hearing.distance - v.distance).abs();
+                let jump = moved > 2.0 + 300.0 * dt;
+                v.distance = hearing.distance;
+                engine.move_voice(v.id, &hearing, dt, jump);
                 continue;
             }
             if !emitter.looping
@@ -243,6 +334,7 @@ impl SpatialAudio {
                             id,
                             sound: emitter.sound.clone(),
                             bus,
+                            distance: hearing.distance,
                         },
                     );
                     if !emitter.looping {
@@ -281,6 +373,104 @@ impl SpatialAudio {
             music_change,
             warnings,
         }
+    }
+
+    /// Réverbération autour de l'auditeur ; les murs ne sont sondés que s'il a bougé.
+    fn measure_room(&mut self, ear: Vec3, dt: f32) -> Ambience {
+        self.room_age += dt;
+        let calculated = self
+            .acoustics
+            .zone_at(ear)
+            .is_none_or(|z| z.reverb.is_none());
+        if calculated && let Some((ambience, at, walls)) = &self.room {
+            let zone = self.acoustics.zone_at(ear).map(|z| &z.name);
+            let fresh = *walls == self.walls && at.distance(ear) < ROOM_MOVE;
+            if ambience.zone.as_ref() == zone && (fresh || self.room_age < ROOM_SECS) {
+                return ambience.clone();
+            }
+        }
+        self.room_age = 0.0;
+        let ambience = self.acoustics.ambience(ear);
+        self.room = calculated.then(|| (ambience.clone(), ear, self.walls));
+        ambience
+    }
+
+    /// Vitesse d'une source, d'après ses positions successives.
+    fn follow(&mut self, entity: Entity, position: Vec3, dt: f32) -> Vec3 {
+        let (last, speed) = self
+            .motions
+            .get(&entity)
+            .copied()
+            .unwrap_or((position, Vec3::ZERO));
+        let measured = (position - last) / dt.max(1e-3);
+        let speed = if measured.length() > TELEPORT_SPEED {
+            Vec3::ZERO
+        } else {
+            // Un pas de simulation tombe tantôt avant, tantôt après l'image : on lisse.
+            speed.lerp(measured, 1.0 - (-dt / MOTION_SECS).exp())
+        };
+        self.motions.insert(entity, (position, speed));
+        speed
+    }
+
+    /// Image avant laquelle un passage est à revoir : les plus anciens passent d'abord.
+    fn oldest_detours(&self) -> u64 {
+        let mut frames: Vec<u64> = self.detours.values().map(|d| d.frame).collect();
+        if frames.len() <= DETOURS_PER_UPDATE {
+            return u64::MAX;
+        }
+        *frames.select_nth_unstable(DETOURS_PER_UPDATE - 1).1
+    }
+
+    /// Ce qu'on entend d'une source, en gardant d'une image à l'autre le passage trouvé
+    /// autour des murs.
+    fn hear(
+        &mut self,
+        entity: Entity,
+        listener: &Listener,
+        source: &Source,
+        options: &HearOptions,
+        refresh_before: u64,
+    ) -> Hearing {
+        let Self {
+            acoustics,
+            detours,
+            walls,
+            frame,
+            ..
+        } = self;
+        acoustics.hear_by(listener, source, options, |crossing| {
+            if crossing.obstacles == 0 || listener.flat {
+                return None;
+            }
+            let ear = listener.position;
+            if let Some(known) = detours.get(&entity) {
+                let still = known.walls == *walls
+                    && known.source.distance(source.position) < DETOUR_MOVE
+                    && known.ear.distance(ear) < DETOUR_MOVE;
+                if still || known.frame > refresh_before {
+                    return known.detour;
+                }
+            }
+            let detour = find_detour(
+                acoustics,
+                source.position,
+                ear,
+                source.max_distance,
+                &options.ignore,
+            );
+            detours.insert(
+                entity,
+                KnownDetour {
+                    source: source.position,
+                    ear,
+                    walls: *walls,
+                    frame: *frame,
+                    detour,
+                },
+            );
+            detour
+        })
     }
 
     /// Applique la console du projet si elle a changé : à faire avant de jouer un son sur un
@@ -322,13 +512,21 @@ impl SpatialAudio {
                 warnings.push(err.to_string());
             }
         }
+        if let Some(ListeningChoice(choice)) = world.get_resource().copied()
+            && engine.listening() != choice
+        {
+            engine.set_listening(choice);
+        }
         self.monitor_age += dt;
         if self.monitor_age >= MONITOR_SECS || !world.contains_resource::<AudioMonitor>() {
             self.monitor_age = 0.0;
+            engine.update_listening();
             world.insert_resource(AudioMonitor {
                 device: engine.device_status(),
                 levels: engine.take_levels(),
                 voices: engine.voice_stats(),
+                listening: engine.listening(),
+                binaural: engine.is_binaural(),
             });
         }
         warnings
@@ -346,5 +544,7 @@ impl SpatialAudio {
             engine.stop_voice(v.id);
         }
         self.played_once.clear();
+        self.detours.clear();
+        self.motions.clear();
     }
 }

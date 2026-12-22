@@ -16,6 +16,7 @@
 //! `AudioOccluder`, `MusicTrigger`) décrivent la scène ; [`SpatialAudio::sync`] l'applique.
 
 pub mod acoustics;
+pub mod bands;
 mod bus;
 mod check;
 mod components;
@@ -23,34 +24,46 @@ mod components;
 mod device;
 mod engine;
 mod error;
+mod geometry;
+mod hrtf;
 mod info;
 mod limiter;
 mod map;
 mod mixer;
 mod music;
 mod output;
+mod propagation;
+mod relief;
+mod reverb;
+mod room;
 mod settings;
 mod spatial;
 mod strip;
+mod surface;
+mod voice;
 
 pub use acoustics::{
-    Aabb, Acoustics, Ambience, Hearing, Listener, Obstacle, REVERB_PRESETS, ReverbParams, Source,
-    Zone, reverb_preset, reverb_preset_names,
+    Aabb, Acoustics, Ambience, Arrival, ArrivalKind, Crossing, HearOptions, Hearing, Listener,
+    Obstacle, REVERB_PRESETS, ReverbParams, Source, WaterVolume, WayAround, Zone, reverb_preset,
+    reverb_preset_names,
 };
+pub use bands::{BAND_HZ, BANDS, Bands, broadband_loss_db};
 pub use bus::Bus;
 pub use check::{
     DeviceCheck, DuckingCheck, MixCheck, MixCheckOptions, check_device_recovery, check_ducking,
     check_mix,
 };
 pub use components::{
-    AudioEmitter, AudioListener, AudioOccluder, MusicTrigger, OCCLUDER_MATERIALS, ReverbZone,
-    collect_acoustics, entity_pose, find_listener, register_audio_components,
+    AUTO_PRESET, AudioEmitter, AudioListener, AudioOccluder, MusicTrigger, OCCLUDER_MATERIALS,
+    ReverbZone, collect_acoustics, entity_pose, find_listener, find_listener_entity, is_wall,
+    refresh_acoustics, register_audio_components,
 };
 pub use engine::{
-    AudioEngine, AudioOutput, BusLevel, DEFAULT_MAX_REAL_VOICES, MixLevels, VoiceId, VoiceStats,
-    volume_to_decibels,
+    AudioEngine, AudioOutput, BusLevel, DEFAULT_MAX_REAL_VOICES, Listening, MixLevels, VoiceId,
+    VoiceStats, volume_to_decibels,
 };
 pub use error::AudioError;
+pub use geometry::Block;
 pub use info::{SoundInfo, sound_envelope, sound_info, sound_samples};
 pub use limiter::{LimiterConfig, LimiterMeter, gain_to_db};
 pub use map::{AudioMap, AudioMapOptions, MapPlane, render_audio_map};
@@ -65,8 +78,15 @@ pub use output::{
     DeviceInfo, DeviceStatus, MixSource, OutputFactory, OutputStream, OutputSystem, OutputTimings,
     SimulatedOutput,
 };
+pub use relief::{
+    DoorCheck, LocalizationCheck, MotionCheck, PositionCue, ReliefCheck, RoomCheck, check_door,
+    check_localization, check_motion, check_position_cues, check_relief, check_room, render_ears,
+    write_blind_test, write_wav,
+};
+pub use room::RoomSound;
 pub use settings::{AUDIO_SETTINGS_VERSION, AudioSettings};
 pub use spatial::{
-    AudioMonitor, SpatialAudio, SpatialReport, drive_music, emitter_source, hear_all,
-    load_music_director,
+    AudioMonitor, ListeningChoice, SpatialAudio, SpatialReport, drive_music, emitter_source,
+    hear_all, load_music_director,
 };
+pub use surface::{DOOR_GAP, PLAIN_WALL_DB, Surface};

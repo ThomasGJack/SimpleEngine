@@ -328,6 +328,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::physics::defs());
     defs.extend(crate::audio::audio_tool_defs());
     defs.extend(crate::mixer::mixer_tool_defs());
+    defs.extend(crate::audio_space::audio_space_tool_defs());
     defs.extend(crate::generation::defs());
     defs.extend(crate::gamegen::defs());
     defs.extend(crate::world::world_tool_defs());
