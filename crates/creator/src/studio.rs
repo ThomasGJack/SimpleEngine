@@ -97,8 +97,8 @@ impl Studio {
     pub fn api(&mut self, config: &CreatorConfig) -> Result<CreatorApi, CreatorError> {
         if !config.check()? {
             return Err(CreatorError::Server(
-                "aucun serveur dans le projet ; creator_setup avec \"local\": true en démarre un \
-                 sur ce PC"
+                "ce jeu n'est relié à aucun serveur, ses joueurs n'envoient rien. Un serveur \
+                 d'essai sur ce PC suffit pour commencer (MCP : creator_setup avec \"local\": true)"
                     .to_owned(),
             ));
         }
