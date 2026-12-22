@@ -15,7 +15,6 @@ use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::With;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use renet2::RenetClient;
@@ -25,6 +24,7 @@ use se_ecs::{
     Animator, ComponentRegistry, LocalTransform, PARENT, Parent, SerializedComponents, Transform,
     Transform3d,
 };
+use serde::Deserialize as _;
 
 use crate::NetError;
 use crate::compress::PacketCodec;
@@ -40,12 +40,17 @@ use crate::protocol::{
 };
 use crate::replication::{MOVE_LOCK, TRANSFORM};
 use crate::replication::{ReplicationRegistry, TRANSFORM3D};
+use crate::tilt::{self, Tilt, TiltBuffer};
 use crate::walk::{ClientWalker, Ride, RideView, WalkState};
 
 /// Vitesse de résorption d'un écart de prédiction (fraction par seconde, exponentielle).
 const CORRECTION_RATE: f32 = 12.0;
 /// Entrées non confirmées gardées au maximum (≈ 3 s à 20 Hz).
 const MAX_PENDING_INPUTS: usize = 64;
+/// Messages de module d'une même sorte en attente de lecture, au maximum.
+const MAX_WAITING_EXTENSIONS: usize = 1024;
+/// Sortes différentes de messages de module en attente, au maximum.
+const MAX_WAITING_KINDS: usize = 64;
 /// Trames de module en attente de lecture, au maximum.
 const MAX_WAITING_FRAMES: usize = 4096;
 /// Délai après lequel une connexion `netcode` toujours en cours est relancée de zéro.
@@ -212,11 +217,42 @@ pub struct RemoteEntity {
     /// Pose exacte du dernier composant `Transform`/`Transform3d` reçu : apparition, puis
     /// chaque arrêt d'un obstacle ([`NetPose::settled`]).
     rest: Option<NetPose>,
+    /// `Transform3d` de `components`, déjà lu : l'affichage le demande à chaque image.
+    base: Option<Transform3d>,
     /// Phase 100 : dernier état reçu champ par champ (les instantanés n'envoient que les
     /// champs qui changent).
     last: Option<SnapshotEntity>,
     /// Phase 110 : placement affiché dans le repère du parent.
     follow: Option<Follow>,
+    /// Objet qui penche ou change de taille ([`crate::tilt`]).
+    tilt: TiltBuffer,
+    /// Composants reçus depuis la dernière recopie dans le monde miroir.
+    fresh: bool,
+}
+
+impl RemoteEntity {
+    /// Relit la pose exacte après un changement de `Transform`/`Transform3d` dans `components`.
+    fn read_pose(&mut self) {
+        self.base = transform3d_of(&self.components);
+        self.rest = pose_of(&self.components);
+    }
+
+    /// Trop loin pour les instantanés (objectif sur la carte), l'entité avance avec les poses
+    /// exactes de ses composants, reçues environ une fois par seconde.
+    fn follow_far_pose(&mut self, latest: f64, shown: Option<f64>) {
+        /// Silence (ticks) des instantanés au-delà duquel la pose exacte prend le relais.
+        const SILENCE: f64 = 15.0;
+        let Some(pose) = self.rest else {
+            return;
+        };
+        let silent = self
+            .buffer
+            .latest_tick()
+            .is_none_or(|last| latest - last > SILENCE);
+        if silent {
+            self.buffer.push_pose_after(latest, pose, None, shown);
+        }
+    }
 }
 
 /// Entité attachée : passage progressif d'un placement local au suivant.
@@ -228,6 +264,9 @@ struct Follow {
     /// Dernière position affichée dans le monde : point de départ si l'entité est détachée.
     shown: Option<NetPose>,
 }
+
+/// Images entre deux comparaisons complètes d'une entité avec son miroir.
+const COMPARE_FRAMES: u32 = 16;
 
 /// Durée du passage vers un nouveau placement local (ticks) : le serveur compare les
 /// composants tous les 4 ticks, le mouvement d'une roue reste continu entre deux envois.
@@ -336,6 +375,8 @@ pub struct NetClient {
     silence: Duration,
     /// Le monde miroir doit être vidé (nouvelle session après une reconnexion).
     mirror_reset: bool,
+    /// Recopies faites dans le monde miroir (voir `COMPARE_FRAMES`).
+    syncs: u32,
     /// Phase 34 : transfert vers un autre shard en cours (début).
     transferring: Option<Instant>,
     /// Phase 34 : transferts réussis.
@@ -364,8 +405,10 @@ pub struct NetClient {
     environment: Option<se_ecs::Environment>,
     /// Ciel vivant reçu avec l'environnement (phase 159).
     living_sky: Option<Box<se_ecs::LivingSky>>,
-    /// Tick serveur de `environment`.
-    environment_tick: u32,
+    /// Tick de `environment`, recalé comme ceux des instantanés.
+    environment_tick: i64,
+    /// `environment` est arrivé avant le recalage des ticks d'un nouveau shard.
+    environment_early: bool,
     environment_pending: bool,
     /// Phase 36 : messages de chat riches et trames de voix reçus, pas encore lus.
     social: SocialInbox,
@@ -373,6 +416,29 @@ pub struct NetClient {
     extensions: Vec<(String, serde_json::Value)>,
     /// Trames binaires de module (phase 119).
     frames: Vec<(u8, Vec<u8>)>,
+}
+
+/// Range un message de module. Chaque sorte a sa place : une sorte que personne ne lit, ou une
+/// rafale pendant un chargement, ne fait perdre que ses propres messages, les plus anciens
+/// d'abord. Le dernier inventaire ou le dernier état de course arrive donc toujours.
+fn keep_extension(
+    waiting: &mut Vec<(String, serde_json::Value)>,
+    kind: String,
+    payload: serde_json::Value,
+) {
+    let same = waiting.iter().filter(|(k, _)| *k == kind).count();
+    if same == 0 {
+        let kinds: std::collections::BTreeSet<&str> =
+            waiting.iter().map(|(k, _)| k.as_str()).collect();
+        if kinds.len() >= MAX_WAITING_KINDS {
+            return;
+        }
+    } else if same >= MAX_WAITING_EXTENSIONS
+        && let Some(oldest) = waiting.iter().position(|(k, _)| *k == kind)
+    {
+        waiting.remove(oldest);
+    }
+    waiting.push((kind, payload));
 }
 
 /// Phase 36 : chat et voix reçus par le client.
@@ -525,6 +591,7 @@ impl NetClient {
             environment: None,
             living_sky: None,
             environment_tick: 0,
+            environment_early: false,
             environment_pending: false,
             update: None,
             reconnect_since: None,
@@ -532,6 +599,7 @@ impl NetClient {
             reconnects: 0,
             silence: Duration::ZERO,
             mirror_reset: false,
+            syncs: 0,
             transferring: None,
             transfers: 0,
             tick_offset: 0,
@@ -1140,11 +1208,35 @@ impl NetClient {
         let [crate::protocol::KIND_MODULE_DOWN, kind, payload @ ..] = bytes else {
             return false;
         };
+        if *kind == tilt::TILT_FRAME {
+            self.read_tilts(payload);
+            return true;
+        }
         // Un programme qui ne lit pas cette sorte ne doit pas remplir la mémoire.
         if self.frames.len() < MAX_WAITING_FRAMES {
             self.frames.push((*kind, payload.to_vec()));
         }
         true
+    }
+
+    /// Orientations complètes d'objets qui penchent.
+    fn read_tilts(&mut self, payload: &[u8]) {
+        let (tick, tilts) = match tilt::decode(payload) {
+            Ok(read) => read,
+            Err(e) => {
+                eprintln!("réseau : {e}");
+                return;
+            }
+        };
+        let tick = f64::from(tick) + self.tick_offset as f64;
+        for (net_id, tilt) in tilts {
+            // Objet pas encore apparu : sa pose exacte viendra avec lui.
+            let Some(entity) = self.entities.get_mut(&net_id) else {
+                continue;
+            };
+            let before = entity.base.map(|t| Tilt::of(&t));
+            entity.tilt.push(tick, tilt, before);
+        }
     }
 
     fn on_reliable(&mut self, bytes: &[u8]) {
@@ -1192,6 +1284,8 @@ impl NetClient {
                     self.clock = ServerClock::default();
                     self.last_snapshot_tick = 0;
                     self.tick_offset = 0;
+                    self.environment = None;
+                    self.environment_pending = false;
                     self.pending.clear();
                     self.input_seq = 0;
                     self.predicted = None;
@@ -1231,7 +1325,8 @@ impl NetClient {
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     // Déjà connue (transfert de shard) : l'interpolation continue.
                     entity.components = components;
-                    entity.rest = pose_of(&entity.components);
+                    entity.fresh = true;
+                    entity.read_pose();
                     return;
                 }
                 let mut buffer = self.new_buffer();
@@ -1242,22 +1337,28 @@ impl NetClient {
                 self.entities.insert(
                     net_id,
                     RemoteEntity {
+                        base: transform3d_of(&components),
                         components,
                         buffer,
                         flags: 0,
                         rest,
                         last: None,
                         follow: None,
+                        tilt: TiltBuffer::default(),
+                        fresh: true,
                     },
                 );
             }
             ServerMessage::Update { net_id, components } => {
+                let (latest, shown) = (f64::from(self.last_snapshot_tick), self.render_tick());
                 let empty = self.new_buffer();
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     let moved = has_transform(&components);
                     entity.components.extend(components);
+                    entity.fresh = true;
                     if moved {
-                        entity.rest = pose_of(&entity.components);
+                        entity.read_pose();
+                        entity.follow_far_pose(latest, shown);
                     }
                     if parent_link(&entity.components).is_none()
                         && let Some(follow) = entity.follow.take()
@@ -1275,8 +1376,10 @@ impl NetClient {
             }
             ServerMessage::Patch { net_id, components } => {
                 // Phase 100 : delta par champ (JSON Merge Patch) sur le composant connu.
+                let (latest, shown) = (f64::from(self.last_snapshot_tick), self.render_tick());
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     let moved = has_transform(&components);
+                    entity.fresh = true;
                     for (name, patch) in components {
                         let target = entity
                             .components
@@ -1285,7 +1388,8 @@ impl NetClient {
                         crate::patch::apply_merge_patch(target, &patch);
                     }
                     if moved {
-                        entity.rest = pose_of(&entity.components);
+                        entity.read_pose();
+                        entity.follow_far_pose(latest, shown);
                     }
                 }
             }
@@ -1294,10 +1398,7 @@ impl NetClient {
             }
             ServerMessage::Resource { bundle } => self.resources.push(bundle),
             ServerMessage::Extension { kind, payload } => {
-                // Une sorte que personne ne lit ne s'accumule pas sans fin.
-                if self.extensions.len() < 256 {
-                    self.extensions.push((kind, payload));
-                }
+                keep_extension(&mut self.extensions, kind, payload);
             }
             ServerMessage::Environment {
                 environment,
@@ -1305,7 +1406,8 @@ impl NetClient {
                 sky,
             } => {
                 self.environment = Some(environment);
-                self.environment_tick = tick;
+                self.environment_tick = i64::from(tick) + self.tick_offset;
+                self.environment_early = self.rebase_ticks;
                 self.living_sky = sky;
                 self.environment_pending = true;
             }
@@ -1460,7 +1562,11 @@ impl NetClient {
                 .last_snapshot_at
                 .map_or(1.0, |at| at.elapsed().as_secs_f64() * self.tick_rate());
             let expected = i64::from(self.last_snapshot_tick) + (elapsed.round() as i64).max(1);
-            self.tick_offset = expected - i64::from(snapshot.tick);
+            let offset = expected - i64::from(snapshot.tick);
+            if std::mem::take(&mut self.environment_early) {
+                self.environment_tick += offset - self.tick_offset;
+            }
+            self.tick_offset = offset;
         }
         let mapped = (i64::from(snapshot.tick) + self.tick_offset).clamp(0, i64::from(u32::MAX));
         let snapshot_tick = mapped as u32;
@@ -1502,7 +1608,7 @@ impl NetClient {
             let Some(entity) = self.entities.get_mut(&e.net_id) else {
                 continue; // apparition pas encore reçue (canal fiable)
             };
-            let mut pose = pose_of(&entity.components).unwrap_or_default();
+            let mut pose = entity.rest.unwrap_or_default();
             // Phase 100 : les champs absents gardent leur dernière valeur (ou celle de
             // l'apparition).
             let base = entity.last.unwrap_or(SnapshotEntity {
@@ -1547,7 +1653,7 @@ impl NetClient {
                         height: last.height,
                         fine: Vec3::ZERO,
                     },
-                    None => pose_of(&e.components)?,
+                    None => e.rest?,
                 };
                 Some(Ride {
                     net_id,
@@ -1708,42 +1814,48 @@ impl NetClient {
     /// Recopie l'environnement reçu dans le monde (une entité `Environment`, créée au
     /// besoin) ; ensuite le moteur l'avance seul à chaque tick.
     fn apply_environment(&mut self, world: &mut World) {
+        // Ticks d'un nouveau shard pas encore recalés : l'instant du message est inconnu.
+        if self.environment_early {
+            return;
+        }
         let Some(env) = self.environment else {
             return;
         };
-        // Rafales : placées par le tick affiché, donc au même endroit chez tous les joueurs et
-        // d'accord avec les objets qu'elles poussent (phase 158).
-        let drift = self.display_tick().map(|tick| {
-            env.drift_after((tick - f64::from(self.environment_tick)) / self.tick_rate())
-        });
-        if !std::mem::take(&mut self.environment_pending) {
-            if let Some(drift) = drift
-                && let Some(mut current) = world
-                    .query::<&mut se_ecs::Environment>()
-                    .iter_mut(world)
-                    .next()
-            {
-                current.wind_drift = drift;
-            }
+        // Rafales et ciel : placés par le tick affiché, donc au même endroit chez tous les
+        // joueurs et d'accord avec les objets qu'ils poussent (phases 158 et 159).
+        let age = self
+            .display_tick()
+            .map(|tick| (tick - self.environment_tick as f64) / self.tick_rate());
+        let drift = age.map(|age| env.drift_after(age));
+        let sky_now = |sky: &se_ecs::LivingSky| {
+            let mut sky = sky.clone();
+            sky.advance(age.unwrap_or(0.0) as f32, &env);
+            sky
+        };
+        if std::mem::take(&mut self.environment_pending) {
+            let env = se_ecs::Environment {
+                wind_drift: drift.unwrap_or(env.wind_drift),
+                ..env
+            };
+            let sky = self.living_sky.as_deref().map(|sky| Box::new(sky_now(sky)));
+            crate::write_environment(world, (env, sky));
             return;
         }
-        let env = se_ecs::Environment {
-            wind_drift: drift.unwrap_or(env.wind_drift),
-            ..env
+        let (Some(drift), Some(age)) = (drift, age) else {
+            return;
         };
-        let mut query = world.query_filtered::<Entity, With<se_ecs::Environment>>();
-        let known = query.iter(world).next();
-        let entity = known.unwrap_or_else(|| {
-            world
-                .spawn(se_ecs::Name("environnement (serveur)".to_owned()))
-                .id()
-        });
-        let mut entity = world.entity_mut(entity);
-        entity.insert(env);
-        match &self.living_sky {
-            Some(sky) => entity.insert((**sky).clone()),
-            None => entity.remove::<se_ecs::LivingSky>(),
+        let mut query = world.query::<(&mut se_ecs::Environment, Option<&mut se_ecs::LivingSky>)>();
+        let Some((mut current, shown)) = query.iter_mut(world).next() else {
+            return;
         };
+        current.wind_drift = drift;
+        // Un jeu figé un moment (fenêtre déplacée, machine chargée) reprend l'heure du ciel.
+        if let (Some(sky), Some(mut shown)) = (self.living_sky.as_deref(), shown)
+            && (sky.clock + age * f64::from(sky.speed) - shown.clock).abs()
+                > 0.25 * f64::from(sky.speed.max(1.0))
+        {
+            *shown = sky_now(sky);
+        }
     }
 
     /// Recopie les entités répliquées dans `world` (monde miroir pour le rendu) : apparitions,
@@ -1780,12 +1892,22 @@ impl NetClient {
             world.get_entity(*entity).is_ok()
         });
         let ids: Vec<u32> = self.entities.keys().copied().collect();
+        let tick = self.render_tick();
+        self.syncs = self.syncs.wrapping_add(1);
         for net_id in ids {
             let display = self.display_pose(net_id);
+            let Some(fresh) = self.entities.get_mut(&net_id).map(|e| &mut e.fresh) else {
+                continue;
+            };
+            // Comparer chaque composant coûte cher : seulement quand il en arrive, puis de temps
+            // en temps, au cas où un script du client en aurait changé un.
+            let mut compare =
+                std::mem::take(fresh) || self.syncs.wrapping_add(net_id) % COMPARE_FRAMES == 0;
             let Some(remote) = self.entities.get(&net_id) else {
                 continue;
             };
             let entity = *self.mirror.entry(net_id).or_insert_with(|| {
+                compare = true;
                 world
                     .spawn((SceneOrder(u64::from(net_id)), NetId(net_id)))
                     .id()
@@ -1793,7 +1915,7 @@ impl NetClient {
             let Ok(mut entity_mut) = world.get_entity_mut(entity) else {
                 continue;
             };
-            for (name, value) in &remote.components {
+            for (name, value) in remote.components.iter().filter(|_| compare) {
                 if name == TRANSFORM || name == TRANSFORM3D || name == PARENT {
                     continue;
                 }
@@ -1837,9 +1959,16 @@ impl NetClient {
                 entity_mut.remove::<Parent>();
             }
             if let Some(pose) = display.filter(|_| !follows) {
-                match transform3d_of(&remote.components) {
+                match remote.base {
                     Some(base) => {
-                        entity_mut.insert(pose.on_3d(&base));
+                        let mut shown = pose.on_3d(&base);
+                        if let Some(tilt) = tick
+                            .filter(|tick| !remote.tilt.is_over(*tick))
+                            .and_then(|tick| remote.tilt.sample(tick))
+                        {
+                            tilt.apply(&mut shown);
+                        }
+                        entity_mut.insert(shown);
                     }
                     None => {
                         entity_mut.insert(pose.transform);
@@ -1932,13 +2061,13 @@ impl Drop for NetClient {
 fn transform_of(components: &SerializedComponents) -> Option<Transform> {
     components
         .get(TRANSFORM)
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .and_then(|v| Transform::deserialize(v).ok())
 }
 
 fn transform3d_of(components: &SerializedComponents) -> Option<Transform3d> {
     components
         .get(TRANSFORM3D)
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .and_then(|v| Transform3d::deserialize(v).ok())
 }
 
 fn has_transform(components: &SerializedComponents) -> bool {
@@ -1951,4 +2080,32 @@ fn pose_of(components: &SerializedComponents) -> Option<NetPose> {
         return Some(NetPose::from_3d(&t3));
     }
     transform_of(components).map(NetPose::flat)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Des messages que personne ne lit ne bloquent pas ceux des autres modules, et une rafale
+    /// garde les messages les plus récents.
+    #[test]
+    fn a_kind_nobody_reads_does_not_block_the_others() {
+        let mut waiting = Vec::new();
+        for i in 0..MAX_WAITING_EXTENSIONS + 500 {
+            keep_extension(&mut waiting, "inconnu".into(), json!(i));
+        }
+        keep_extension(&mut waiting, "inventory".into(), json!("dernier"));
+        assert_eq!(waiting.len(), MAX_WAITING_EXTENSIONS + 1);
+        assert_eq!(waiting[0].1, json!(500));
+        assert_eq!(
+            waiting.last(),
+            Some(&("inventory".to_owned(), json!("dernier")))
+        );
+        for i in 0..MAX_WAITING_KINDS * 2 {
+            keep_extension(&mut waiting, format!("sorte {i}"), json!(null));
+        }
+        let kinds: std::collections::BTreeSet<_> = waiting.iter().map(|(k, _)| k).collect();
+        assert_eq!(kinds.len(), MAX_WAITING_KINDS);
+    }
 }

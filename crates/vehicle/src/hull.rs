@@ -439,11 +439,12 @@ impl VehicleHull {
             .collect()
     }
 
-    /// Forme de collision du véhicule dans le monde physique.
+    /// Forme de collision du véhicule dans le monde physique, `lost` mètres d'avant et d'arrière
+    /// écrasés.
     #[must_use]
-    pub fn collider(&self) -> Collider3d {
+    pub fn collider(&self, lost: (f32, f32)) -> Collider3d {
         let parts: Shared<ShapePart3d> = self
-            .parts((0.0, 0.0))
+            .parts(lost)
             .into_iter()
             .map(|shape| ShapePart3d {
                 shape,

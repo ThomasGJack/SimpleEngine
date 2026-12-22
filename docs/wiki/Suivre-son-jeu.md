@@ -43,7 +43,7 @@ if not save.load("partie-1") then
 end
 ```
 
-`save.write` garde toute la scène et l'état des scripts. Un bouton dont l'action est `saves` ouvre l'écran des parties. Si ton jeu est relié à un serveur, le joueur peut y choisir **Garder mes parties en ligne**, sans compte ni adresse e-mail. Pour continuer sur un autre PC, il y entre un code de huit lettres. Si les deux PC ont avancé chacun de leur côté, rien n'est écrasé : il garde l'une, l'autre ou les deux.
+`save.write` garde toute la scène, le niveau en cours et l'état des scripts. Un bouton dont l'action est `saves` ouvre l'écran des parties. Si ton jeu est relié à un serveur, le joueur peut y choisir **Garder mes parties en ligne**, sans compte ni adresse e-mail. Pour continuer sur un autre PC, il y entre un code de huit lettres. Si les deux PC ont avancé chacun de leur côté, rien n'est écrasé : il garde l'une, l'autre ou les deux.
 
 Dans un jeu multijoueur, c'est le serveur du jeu qui garde les personnages : ces fonctions servent aux jeux solo.
 

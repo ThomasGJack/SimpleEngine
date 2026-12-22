@@ -9,6 +9,7 @@
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
+use super::dig::{Digger, ToolShape};
 use crate::physics::GRAVITY;
 
 /// Segments d'un bras, au plus.
@@ -25,6 +26,17 @@ pub struct ArmState {
     pub links: [f32; MAX_LINKS],
     /// Charge accrochée au bout (kg).
     pub payload: f32,
+    /// Terre dans le godet ou poussée par la lame (kg).
+    pub soil: f32,
+}
+
+/// Effort du sol sur l'outil (N).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Resistance {
+    /// À plat, quand il tranche.
+    pub cut: f32,
+    /// Vers le bas, quand il s'enfonce.
+    pub sink: f32,
 }
 
 /// Segment et son vérin.
@@ -73,6 +85,8 @@ pub struct Arm {
     pub cab: (f32, Vec3),
     /// Segments, du véhicule vers le bout.
     pub links: Vec<Link>,
+    /// Godet ou lame : le dernier segment.
+    pub digger: Option<Digger>,
 }
 
 /// Déplacement d'une partie mobile par rapport au plan : un point `p` va en `q × p + at`.
@@ -134,6 +148,27 @@ impl Arm {
         Some(frames.last()?.point(self.links.last()?.tip))
     }
 
+    /// Direction du dernier segment, de son axe à son bout (repère du véhicule).
+    #[must_use]
+    pub fn reach(&self, s: &ArmState) -> Vec3 {
+        let (_, frames) = self.frames(s);
+        frames
+            .last()
+            .zip(self.links.last())
+            .map_or(Vec3::NEG_Z, |(f, l)| {
+                (f.rotation * (l.tip - l.pivot)).normalize_or(Vec3::NEG_Z)
+            })
+    }
+
+    /// Terre que le bras soulève (kg) : celle d'une lame reste au sol.
+    #[must_use]
+    pub fn lifted(&self, s: &ArmState) -> f32 {
+        match self.digger {
+            Some(d) if d.shape != ToolShape::Blade => s.soil,
+            _ => 0.0,
+        }
+    }
+
     /// Poids mobiles : (position au repos, position réelle, masse), la charge en dernier.
     #[must_use]
     pub fn weights(&self, s: &ArmState) -> Vec<(Vec3, Vec3, f32)> {
@@ -163,8 +198,13 @@ impl Arm {
             .iter()
             .zip(&frames[i..])
             .map(|(l, f)| (f.point(l.cg), l.mass));
+        let soil = frames
+            .last()
+            .zip(self.links.last())
+            .map(|(f, l)| (f.point(l.cg), self.lifted(s)));
         -outer
             .chain(tip)
+            .chain(soil)
             .map(|(p, m)| (p - pivot).cross(down * (m * GRAVITY)).dot(axis))
             .sum::<f32>()
     }
@@ -172,8 +212,15 @@ impl Arm {
     /// Charge maximale (kg) que les vérins soulèvent dans cette position.
     #[must_use]
     pub fn lift_limit(&self, s: &ArmState) -> f32 {
-        let bare = ArmState { payload: 0.0, ..*s };
-        let unit = ArmState { payload: 1.0, ..*s };
+        let bare = ArmState {
+            payload: 0.0,
+            soil: 0.0,
+            ..*s
+        };
+        let unit = ArmState {
+            payload: 1.0,
+            ..bare
+        };
         (0..self.links.len())
             .map(|i| {
                 let own = self.needed(&bare, i, Vec3::NEG_Y);
@@ -188,13 +235,15 @@ impl Arm {
             .max(0.0)
     }
 
-    /// Avance le bras. `orders` : tourelle puis segments (−1 à 1).
+    /// Avance le bras. `orders` : tourelle puis segments (−1 à 1). `soil` : ce que le sol
+    /// oppose à l'outil.
     #[must_use]
     pub fn step(
         &self,
         s: &ArmState,
         orders: &[f32; MAX_LINKS + 1],
         down: Vec3,
+        soil: Resistance,
         dt: f32,
     ) -> ArmState {
         let mut n = *s;
@@ -206,7 +255,19 @@ impl Arm {
             if order == 0.0 {
                 continue;
             }
-            let needed = self.needed(&n, i, down) * order.signum();
+            let mut needed = self.needed(&n, i, down) * order.signum();
+            if soil != Resistance::default() {
+                let (_, frames) = self.frames(&n);
+                let (frame, tip) = (frames[i], self.tip(&n).unwrap_or_default());
+                // Chemin du bout pour un radian de vérin.
+                let sweep = (frame.rotation * Vec3::X * order.signum())
+                    .cross(tip - frame.point(link.pivot));
+                let sinks = sweep.dot(down);
+                let flat = sweep - down * sinks;
+                let bites = flat.dot(self.bite(&n)) > 0.0;
+                let cut = if bites { soil.cut } else { 0.3 * soil.cut };
+                needed += soil.sink * sinks.max(0.0) + cut * flat.length();
+            }
             // Il ralentit à l'approche de sa limite, puis cale.
             let spare = (1.0 - needed / link.torque().max(1.0)).clamp(0.0, 1.0);
             let rate = link.rate() * order * (spare * 5.0).min(1.0);
@@ -236,6 +297,7 @@ mod tests {
             turret: Some((Vec3::ZERO, 1.0)),
             cab: (3000.0, Vec3::new(0.0, 1.0, 1.0)),
             links: vec![link(-0.5, -5.5, 1500.0), link(-5.5, -8.0, 700.0)],
+            digger: None,
         }
     }
 
@@ -253,7 +315,7 @@ mod tests {
         let raise = |payload: f32| {
             let mut s = ArmState { payload, ..s };
             for _ in 0..20 {
-                s = arm.step(&s, &up, Vec3::NEG_Y, 0.05);
+                s = arm.step(&s, &up, Vec3::NEG_Y, Resistance::default(), 0.05);
             }
             s.links[0]
         };

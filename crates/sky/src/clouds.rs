@@ -1,6 +1,8 @@
 //! Les nuages qui montent : cumulus du ciel et cellules des averses, orages et fronts. Tous se
 //! déduisent de l'état du ciel : même état, mêmes nuages, sur toutes les machines.
 
+use std::cell::RefCell;
+
 use glam::{DVec2, Vec2};
 use se_ecs::{CloudCover, Environment, LivingSky, WeatherSystem, WeatherSystemKind};
 
@@ -15,6 +17,9 @@ const CYCLE: f64 = 2400.0;
 const RADIUS: (f32, f32) = (180.0, 260.0);
 /// Rayon le plus grand d'un cumulus (m) ; au-delà, c'est une averse ou un orage.
 const WIDEST: f32 = 1300.0;
+/// Hauteur d'un cumulus de beau temps rapportée à sa largeur, au plus. Choix d'image, pas une
+/// mesure : au-delà, les petits nuages lointains ressemblent à des colonnes.
+const TALLEST: f32 = 1.0;
 /// Part de sa vie où un nuage compte pleinement dans la couverture du ciel.
 const DUTY: f32 = 0.3;
 
@@ -84,9 +89,24 @@ impl Updrafts {
     const FIRST: f32 = 150.0;
     const RATIO: f32 = 1.4;
 
-    /// Table pour cet air.
+    /// Table pour cet air. Son calcul prend un tiers de milliseconde et l'air change rarement :
+    /// chaque fil garde sa dernière table.
     #[must_use]
     pub fn new(air: &Air) -> Self {
+        thread_local! {
+            static LAST: RefCell<Option<(Air, Updrafts)>> = const { RefCell::new(None) };
+        }
+        LAST.with_borrow_mut(|last| match last {
+            Some((known, table)) if known == air => table.clone(),
+            _ => {
+                let table = Self::compute(air);
+                *last = Some((*air, table.clone()));
+                table
+            }
+        })
+    }
+
+    fn compute(air: &Air) -> Self {
         Self {
             base: air.cloud_base(),
             table: std::array::from_fn(|i| air.updraft(Self::width(i))),
@@ -196,6 +216,7 @@ fn cumulus(
                 continue;
             }
             let (growth, amount) = life(age as f32);
+            let tall = (up.top - updrafts.base).min(TALLEST * 2.0 * radius);
             let place = DVec2::new(
                 i as f64 + f64::from(of(key.wrapping_add(3))),
                 j as f64 + f64::from(of(key.wrapping_add(4))),
@@ -203,7 +224,7 @@ fn cumulus(
             out.push(Cell {
                 center: place * SITE + drift,
                 radius: radius * (0.45 + 0.55 * growth),
-                top: updrafts.base + (up.top - updrafts.base) * (0.25 + 0.75 * growth),
+                top: updrafts.base + tall * (0.25 + 0.75 * growth),
                 amount: amount * present,
                 rain: 0.0,
                 anvil: 0.0,

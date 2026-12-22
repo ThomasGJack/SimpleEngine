@@ -970,15 +970,14 @@ pub fn brain_move(world: &mut World) {
         .map(|(_, e, pos, v)| {
             let here = xz(*pos);
             let step = *v * dt;
-            let full = here + step;
             // Tout droit, sinon glisser le long de l'obstacle : composantes x / z, puis
             // directions tournées de ±30°, ±60°, ±90° (ordre fixe : déterministe).
             let turned =
-                |c: f32, s: f32| here + Vec2::new(step.x * c - step.y * s, step.x * s + step.y * c);
+                |c: f32, s: f32| Vec2::new(step.x * c - step.y * s, step.x * s + step.y * c);
             let next = [
-                full,
-                here + Vec2::new(step.x, 0.0),
-                here + Vec2::new(0.0, step.y),
+                step,
+                Vec2::new(step.x, 0.0),
+                Vec2::new(0.0, step.y),
                 turned(0.866_025_4, 0.5),
                 turned(0.866_025_4, -0.5),
                 turned(0.5, 0.866_025_4),
@@ -987,19 +986,20 @@ pub fn brain_move(world: &mut World) {
                 turned(0.0, -1.0),
             ]
             .into_iter()
-            .find(|p| free(*p) && p.distance_squared(here) > 1e-8);
+            .find(|s| free(here + *s) && s.length_squared() > 1e-8);
             match next {
-                Some(p) => (*e, Vec3::new(p.x, pos.y, p.y), p != full),
-                None => (*e, *pos, true),
+                Some(s) => (*e, Vec3::new(s.x, 0.0, s.y), s != step),
+                None => (*e, Vec3::ZERO, true),
             }
         })
         .collect();
-    for (e, p, blocked) in moves {
+    for (e, moved, blocked) in moves {
         let Ok(mut ent) = world.get_entity_mut(e) else {
             continue;
         };
         if let Some(mut t) = ent.get_mut::<Transform3d>() {
-            t.translation = p;
+            // Un petit pas compte aussi très loin du centre du monde.
+            t.translate(moved);
         }
         if blocked && let Some(mut m) = ent.get_mut::<BrainMotor>() {
             m.blocked += 1;

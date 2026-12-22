@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use crate::ScriptExtensions;
 use crate::spec::{ApiFunction, ApiSpec, api};
 
-fn request<T: DeserializeOwned>(args: Value) -> Result<T, String> {
+pub(crate) fn request<T: DeserializeOwned>(args: Value) -> Result<T, String> {
     serde_json::from_value(args).map_err(|e| e.to_string())
 }
 

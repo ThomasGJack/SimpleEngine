@@ -1,0 +1,222 @@
+version = 2
+name = "vehicule"
+model = "models/vehicles/vehicule.glb"
+seats = 0
+
+[params.built]
+family = "car"
+assist = 1.0
+wear = 1.0
+
+[[params.built.parts]]
+name = "châssis"
+kind = "chassis"
+position = [
+    0.0,
+    -0.28013012,
+    0.164226,
+]
+size = [
+    1.4683927,
+    0.14623417,
+    4.175237,
+]
+mass = 450.00003
+
+[[params.built.parts]]
+name = "carrosserie"
+kind = "body"
+position = [
+    0.0,
+    0.30292362,
+    0.164226,
+]
+size = [
+    1.8354908,
+    1.3123417,
+    4.6391525,
+]
+mass = 405.00003
+
+[params.built.parts.settings]
+drag = 0.28
+
+[[params.built.parts]]
+name = "moteur"
+kind = "engine"
+position = [
+    0.0,
+    -0.029246822,
+    -1.36855,
+]
+size = [
+    0.73419636,
+    0.5118196,
+    0.64948136,
+]
+mass = 195.0
+
+[params.built.parts.settings]
+electric = 0.0
+power_kw = 113.7931
+redline_rpm = 6500.0
+
+[[params.built.parts]]
+name = "roue avant"
+kind = "wheel"
+position = [
+    0.79220474,
+    -0.17548099,
+    -1.36855,
+]
+size = [
+    0.21108145,
+    0.6555324,
+    0.6555324,
+]
+mirror = true
+mass = 19.5
+
+[params.built.parts.settings]
+drive = 1.0
+grip = 1.0
+pressure = 2.4
+steer = 35.0
+
+[[params.built.parts]]
+name = "roue arrière"
+kind = "wheel"
+position = [
+    0.79220474,
+    -0.17548099,
+    1.36855,
+]
+size = [
+    0.21108145,
+    0.6555324,
+    0.6555324,
+]
+mirror = true
+mass = 19.5
+
+[params.built.parts.settings]
+drive = 0.0
+grip = 1.0
+pressure = 2.4
+steer = 0.0
+
+[[params.built.parts]]
+name = "suspension avant"
+kind = "suspension"
+position = [
+    0.626664,
+    -0.011597887,
+    -1.36855,
+]
+size = [
+    0.1,
+    0.3277662,
+    0.1,
+]
+mirror = true
+mass = 16.5
+
+[params.built.parts.settings]
+antiroll = 19500.0
+frequency = 1.5
+travel = 0.112500004
+
+[[params.built.parts]]
+name = "suspension arrière"
+kind = "suspension"
+position = [
+    0.626664,
+    -0.011597887,
+    1.36855,
+]
+size = [
+    0.1,
+    0.3277662,
+    0.1,
+]
+mirror = true
+mass = 16.5
+
+[params.built.parts.settings]
+antiroll = 19500.0
+frequency = 1.6500001
+travel = 0.112500004
+
+[[params.built.parts]]
+name = "frein avant"
+kind = "brake"
+position = [
+    0.7522047,
+    -0.17548099,
+    -1.36855,
+]
+size = [
+    0.05,
+    0.3277662,
+    0.3277662,
+]
+mirror = true
+mass = 9.0
+
+[params.built.parts.settings]
+fade_temp = 300.0
+force = 0.36
+
+[[params.built.parts]]
+name = "frein arrière"
+kind = "brake"
+position = [
+    0.7522047,
+    -0.17548099,
+    1.36855,
+]
+size = [
+    0.05,
+    0.3277662,
+    0.3277662,
+]
+mirror = true
+mass = 9.0
+
+[params.built.parts.settings]
+fade_temp = 300.0
+force = 0.19
+
+[[params.built.parts]]
+name = "sièges avant"
+kind = "seat"
+position = [
+    0.36709818,
+    0.08545533,
+    -0.09278305,
+]
+size = [
+    0.4588727,
+    0.73117083,
+    0.6030898,
+]
+mirror = true
+mass = 75.0
+
+[[params.built.parts]]
+name = "réservoir"
+kind = "tank"
+position = [
+    0.0,
+    -0.1777662,
+    1.0264125,
+]
+size = [
+    1.0095199,
+    0.21935126,
+    0.55669826,
+]
+mass = 24.0
+
+[params.built.parts.settings]
+capacity = 128.85905

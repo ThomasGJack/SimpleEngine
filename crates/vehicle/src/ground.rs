@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::damage::CrashLog;
 use crate::hull::Placed;
+use crate::land::dig::Earth;
 use crate::land::rail::Rail;
 use crate::surface::Surface;
 
@@ -97,6 +98,13 @@ pub trait Ground: Send + Sync {
     fn surface_from(&self, x: f32, z: f32, level: f32) -> Surface {
         let _ = level;
         self.surface(x, z)
+    }
+
+    /// Sol qu'un engin peut creuser au point `at`, posé sur le sol, et sa hauteur du moment.
+    /// Par défaut : aucun.
+    fn earth(&self, at: Vec3) -> Option<(&'static Earth, f32)> {
+        let _ = at;
+        None
     }
 
     /// Voies ferrées de la scène (phase 167). Par défaut : aucune.
@@ -241,6 +249,10 @@ impl Ground for AtLevel<'_> {
 
     fn rails(&self) -> &[Arc<Rail>] {
         self.ground.rails()
+    }
+
+    fn earth(&self, at: Vec3) -> Option<(&'static Earth, f32)> {
+        self.ground.earth(at)
     }
 
     fn sweep(&self, from: Vec3, delta: Vec3, radius: f32) -> Option<(f32, Vec3)> {

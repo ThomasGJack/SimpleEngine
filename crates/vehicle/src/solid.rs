@@ -10,18 +10,23 @@ use bevy_ecs::query::{With, Without};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use glam::{DVec3, Quat, Vec2, Vec3};
-use se_ecs::{Environment, Model3d, RealMaterial, Season, Transform3d, Weather, local_origin};
+use se_ecs::{
+    Environment, LivingSky, Model3d, RealMaterial, Season, Transform3d, Weather, local_origin,
+};
 use se_physics::{
     BodyKind, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask, KinematicMass, Physics3d,
     QueryFilter3d, RayHit3d, RigidBody3d, SolidShape,
 };
+use se_sky::SkyNow;
 
 use crate::components::Vehicle;
-use crate::damage::CrashLog;
+use crate::damage::{CrashLog, crushed};
 use crate::ground::{Ground, GroundResource, Wall, read_between};
 use crate::hull::{Placed, VehicleHull};
+use crate::land::dig::{Earth, earth};
 use crate::land::rail::{Rail, Rails};
 use crate::params::{VehicleKind, VehicleParams};
+use crate::state::VehicleState;
 use crate::surface::Surface;
 
 /// Composant porté par une seule entité (la météo) ; en cas de doute, la première. Seuls les
@@ -258,6 +263,9 @@ impl Ground for WorldGround<'_> {
 
     /// Température moyenne de la saison en climat tempéré ; il gèle quand il neige.
     fn warmth(&self, _: Vec3) -> f32 {
+        if let Some(sky) = only::<LivingSky>(self.world) {
+            return sky.temperature - 15.0;
+        }
         only::<Environment>(self.world).map_or(0.0, |e| {
             let season: f32 = match e.season {
                 Season::Spring | Season::Autumn => -3.0,
@@ -272,13 +280,46 @@ impl Ground for WorldGround<'_> {
         })
     }
 
-    fn icing(&self, _: Vec3) -> f32 {
+    fn icing(&self, at: Vec3) -> f32 {
+        // Ciel vivant : la pluie et les nuages sont en un lieu, pas partout.
+        if let (Some(sky), Some(env)) = (
+            only::<LivingSky>(self.world),
+            only::<Environment>(self.world),
+        ) {
+            let (x, z) = (
+                self.origin.x + f64::from(at.x),
+                self.origin.z + f64::from(at.z),
+            );
+            let here = SkyNow::new(sky, env).sample(x, z);
+            return match (here.rain > 0.1, here.snowing) {
+                (true, false) => 1.0,
+                (true, true) => 0.6,
+                _ if env.weather == Weather::Fog => 0.4,
+                _ => 0.0,
+            };
+        }
         only::<Environment>(self.world).map_or(0.0, |e| match e.weather {
             Weather::Clear | Weather::Cloudy => 0.0,
             Weather::Fog => 0.4,
             Weather::Snow => 0.6,
             Weather::Rain | Weather::Storm => 1.0,
         })
+    }
+
+    fn earth(&self, at: Vec3) -> Option<(&'static Earth, f32)> {
+        let terrains = self.terrains?;
+        let (x, z) = self.round(at.x, at.z);
+        let at = Vec3::new(x, at.y, z);
+        let land = terrains.terrain_at(at.x, at.z)?;
+        let above = at + Vec3::Y;
+        let top = terrains.ground_below(above.x, above.y, above.z)?;
+        // Un pont ou une dalle posés dessus ne se creusent pas.
+        if (top - at.y).abs() > 0.5 {
+            return None;
+        }
+        let soil = earth(terrains.layer_of(land, at.x, at.z).unwrap_or("dirt"))?;
+        let wear = self.world.get::<se_terrain::TerrainWear>(land);
+        Some((soil, terrains.ground_now(land, wear, above)?))
     }
 
     fn surface(&self, x: f32, z: f32) -> Surface {
@@ -442,8 +483,13 @@ struct HullSource {
     kind: VehicleKind,
     /// Bas de la caisse, d'après la garde au sol déclarée.
     lowest: f32,
+    /// Avant et arrière écrasés, au pas de [`CRUSH_STEP`].
+    lost: (f32, f32),
     date: Option<SystemTime>,
 }
+
+/// Une tôle écrasée de moins que cela (m) ne change pas la forme que les objets heurtent.
+const CRUSH_STEP: f32 = 0.04;
 
 /// Ticks avant de regarder si un modèle a été réexporté.
 #[derive(Resource, Default)]
@@ -472,7 +518,7 @@ fn refresh_hulls(world: &mut World) {
         clock = HullClock::default();
     }
     let mut todo = Vec::new();
-    for (entity, vehicle, model, place, hull, source) in world
+    for (entity, vehicle, model, place, hull, source, state) in world
         .query::<(
             Entity,
             &Vehicle,
@@ -480,6 +526,7 @@ fn refresh_hulls(world: &mut World) {
             Option<&Transform3d>,
             Option<&VehicleHull>,
             Option<&HullSource>,
+            Option<&VehicleState>,
         )>()
         .iter(world)
     {
@@ -498,20 +545,26 @@ fn refresh_hulls(world: &mut World) {
         let (scale, kind) = (place.map_or(Vec3::ONE, |t| t.scale), vehicle.kind());
         let usual = default_collider(&vehicle.params);
         let lowest = usual.offset.y + usual.shape.bounds().0.y;
+        let lost = state.map_or((0.0, 0.0), |s| {
+            let (front, rear) = crushed(&vehicle.params, s);
+            let step = |v: f32| (v / CRUSH_STEP).floor() * CRUSH_STEP;
+            (step(front), step(rear))
+        });
         if let Some(s) = source
-            && (s.date, s.scale, s.kind, s.lowest) == (date, scale, kind, lowest)
+            && (s.date, s.scale, s.kind, s.lowest, s.lost) == (date, scale, kind, lowest, lost)
             && s.model == path
         {
             continue;
         }
-        let source = HullSource {
+        let now = HullSource {
             model: path.to_owned(),
             scale,
             kind,
             lowest,
+            lost,
             date,
         };
-        todo.push((entity, vehicle.params.clone(), source));
+        todo.push((entity, vehicle.params.clone(), now));
     }
     *world.get_resource_or_insert_with(HullClock::default) = clock;
     for (entity, params, source) in todo {
@@ -520,12 +573,15 @@ fn refresh_hulls(world: &mut World) {
         // Une forme choisie par l'auteur reste ; celle du moteur suit le modèle.
         let ours = e.get::<Collider3d>().is_none_or(|c| {
             *c == default_collider(&params)
-                || e.get::<VehicleHull>().is_some_and(|h| *c == h.collider())
+                || e.get::<VehicleHull>().is_some_and(|h| {
+                    let lost = e.get::<HullSource>().map_or((0.0, 0.0), |s| s.lost);
+                    *c == h.collider(lost)
+                })
         });
         if ours {
             e.insert(
                 hull.as_ref()
-                    .map_or_else(|| default_collider(&params), VehicleHull::collider),
+                    .map_or_else(|| default_collider(&params), |h| h.collider(source.lost)),
             );
         }
         match hull {
@@ -548,7 +604,8 @@ pub fn ensure_vehicle_bodies(world: &mut World) {
         .query_filtered::<(Entity, &Vehicle, Option<&VehicleHull>), Without<Collider3d>>()
         .iter(world)
         .map(|(e, v, hull)| {
-            let shape = hull.map_or_else(|| default_collider(&v.params), VehicleHull::collider);
+            let shape =
+                hull.map_or_else(|| default_collider(&v.params), |h| h.collider((0.0, 0.0)));
             (e, shape)
         })
         .collect();
@@ -567,7 +624,7 @@ pub fn ensure_vehicle_bodies(world: &mut World) {
     let weightless: Vec<(Entity, f32)> = world
         .query_filtered::<(Entity, &Vehicle), Without<KinematicMass>>()
         .iter(world)
-        .map(|(e, v)| (e, mass(v.kind())))
+        .map(|(e, v)| (e, v.params.mass()))
         .collect();
     for (entity, mass) in weightless {
         world.entity_mut(entity).insert(KinematicMass(mass));

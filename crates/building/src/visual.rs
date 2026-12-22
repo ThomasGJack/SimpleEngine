@@ -6,6 +6,7 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::Vec3;
+use se_destruction::StructurePart;
 use se_ecs::{Model3d, Transform3d};
 use se_nav::{NavObstacle, ObstacleShape};
 use se_physics::{Collider3d, ColliderShape3d, CollisionLayer};
@@ -180,8 +181,26 @@ pub fn piece_visual(p: &BuildPiece, open: bool) -> (Transform3d, [f32; 4]) {
     }
 }
 
+/// Solide d'une pièce : le cube unité affiché, à l'échelle du [`Transform3d`].
+pub(crate) fn piece_collider() -> Collider3d {
+    Collider3d {
+        friction: 0.8,
+        ..Collider3d::new(ColliderShape3d::Box {
+            half_extents: Vec3::splat(0.5),
+        })
+        .in_layer(CollisionLayer::Building)
+    }
+}
+
 /// Recalcule l'affichage de `entity` (après une modification).
 pub fn refresh_visual(world: &mut World, entity: Entity) {
+    // Une pièce brisée ou tombée reste où elle est ; ses morceaux barrent le passage eux-mêmes.
+    if se_destruction::structure::pieces::ruined(world, entity) {
+        if let Ok(mut e) = world.get_entity_mut(entity) {
+            e.remove::<NavObstacle>();
+        }
+        return;
+    }
     let Some((transform, tint)) = visual_of(world, entity) else {
         return;
     };
@@ -202,16 +221,12 @@ pub fn refresh_visual(world: &mut World, entity: Entity) {
     // et tirs, avec la boîte affichée.
     let solid = is_solid(world, entity);
     if let Ok(mut e) = world.get_entity_mut(entity) {
-        let collider = Collider3d {
-            friction: 0.8,
-            ..Collider3d::new(ColliderShape3d::Box {
-                half_extents: Vec3::splat(0.5),
-            })
-            .in_layer(CollisionLayer::Building)
-        };
+        let collider = piece_collider();
+        // La matière d'une pièce porteuse règle son poids et son frottement.
+        let bearing = e.contains::<StructurePart>() && e.contains::<Collider3d>();
         if !solid {
             e.remove::<Collider3d>();
-        } else if e.get::<Collider3d>() != Some(&collider) {
+        } else if !bearing && e.get::<Collider3d>() != Some(&collider) {
             e.insert(collider);
         }
     }

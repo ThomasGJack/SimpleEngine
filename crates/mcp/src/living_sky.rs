@@ -62,7 +62,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "add_weather",
-            description: "Fait naître une averse (`shower`), un orage (`storm`) ou un front orageux (`front`, une ligne d'orages) en `x`, `z` (m). Il se déplace avec le vent, ou vers `to_x`, `to_z` à `speed` m/s (12 par défaut). Réglages facultatifs : `radius` (m), `rain` (mm/h au cœur), `lightning` (éclairs par minute), `minutes` (durée de vie, 0 = ne finit pas), `length` (longueur d'un front, m), `grown: true` : déjà formé au lieu de grandir pendant dix minutes. Crée le ciel vivant s'il manque. Annulable.",
+            description: "Fait naître une averse (`shower`), un orage (`storm`) ou un front orageux (`front`, une ligne d'orages) en `x`, `z` (m). Il se déplace avec le vent, ou vers `to_x`, `to_z` à `speed` m/s (12 par défaut). Réglages facultatifs : `radius` (m), `rain` (mm/h au cœur), `lightning` (éclairs par minute), `minutes` (durée de vie, 0 = ne finit pas), `length` (longueur d'un front, m), `grown: true` : déjà formé au lieu de grandir pendant dix minutes. Ses éclairs au sol frappent pour de vrai (feu, blessures, appareils grillés : `last_strike` de electric_state) ; `lightning: 0` pour un orage sans danger. Crée le ciel vivant s'il manque. Annulable.",
             schema: object(
                 json!({
                     "kind": { "type": "string", "enum": kinds },

@@ -67,7 +67,7 @@ fn ray_body(body: &[[Vec3; 3]], from: Vec3, dir: Vec3) -> Option<f32> {
 
 /// Écarts (m) entre la forme et la tôle, vus de six côtés : positif, la forme dépasse.
 fn gaps(hull: &VehicleHull, body: &[[Vec3; 3]]) -> Vec<(&'static str, Vec<f32>)> {
-    let shape = hull.collider().shape;
+    let shape = hull.collider((0.0, 0.0)).shape;
     let (low, high) = hull.bounds();
     let (middle, half) = ((low + high) * 0.5, (high - low) * 0.5);
     let sides = [
@@ -128,7 +128,7 @@ fn the_shape_hugs_the_model() {
         }
         // Le point de tôle le plus loin hors de la forme, au plus court.
         let mut world = World::new();
-        world.spawn((Transform3d::default(), hull.collider()));
+        world.spawn((Transform3d::default(), hull.collider((0.0, 0.0))));
         let mut physics = Physics3d::default();
         physics.mirror(&mut world);
         let out = body
@@ -151,10 +151,7 @@ fn the_shape_hugs_the_model() {
             .fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(*p), h.max(*p)));
         for (ours, real) in [(low, ends.0), (high, ends.1)] {
             let gap = (ours - real).abs();
-            assert!(
-                gap.x < 0.03 && gap.z < 0.03,
-                "{name} : {ours} pour {real}"
-            );
+            assert!(gap.x < 0.03 && gap.z < 0.03, "{name} : {ours} pour {real}");
         }
     }
 }
@@ -321,7 +318,7 @@ fn roof_and_hood_are_where_they_look() {
     for (name, glb, params) in cars() {
         let (hull, body) = hull_of(&name, &glb, &params);
         let mut world = World::new();
-        world.spawn((Transform3d::default(), hull.collider()));
+        world.spawn((Transform3d::default(), hull.collider((0.0, 0.0))));
         let mut physics = Physics3d::default();
         physics.mirror(&mut world);
         let (low, high) = hull.bounds();

@@ -313,3 +313,22 @@ fn beginner_mistakes_are_explained() {
     let errors = said(LogLevel::Error);
     assert!(errors.contains("entity.set(self, \"Data\""), "{errors}");
 }
+
+/// Un débutant se trompe de nom : l'erreur donne la fonction fautive et celles qui existent.
+#[test]
+fn a_wrong_function_name_is_named_with_the_right_ones() {
+    let dir = temp_dir("mauvais_nom");
+    std::fs::write(
+        dir.join("move.luau"),
+        "function on_start(self: number)\n    local t = math.abs(-1) entity.destroy(self)\nend\n",
+    )
+    .unwrap();
+    let (mut engine, _) = engine_with_scripts(&dir);
+    engine.tick();
+    let host = engine.world.get_non_send::<ScriptHost>().unwrap();
+    let logs: Vec<_> = host.logs.entries().map(|l| l.message.clone()).collect();
+    assert!(
+        logs[0].contains("« entity.destroy » n'existe pas") && logs[0].contains("delete"),
+        "{logs:?}"
+    );
+}

@@ -734,6 +734,8 @@ pub struct Physics3d {
     reactions: BTreeMap<Entity, Vec3>,
     /// Eau où marchent les personnages.
     pub(crate) waters: Option<crate::WaterMap>,
+    /// Impulsions à rendre au prochain pas (choc réglé par un autre système, N·s).
+    owed: BTreeMap<Entity, Vec3>,
 }
 
 impl Default for Physics3d {
@@ -780,6 +782,7 @@ impl Default for Physics3d {
             pushers: Default::default(),
             reactions: Default::default(),
             waters: None,
+            owed: Default::default(),
             knocks: Default::default(),
             listened: Default::default(),
         }
@@ -945,6 +948,12 @@ impl Physics3d {
     /// dernier pas. Lue une seule fois : la lecture la remet à zéro.
     pub fn take_reaction(&mut self, entity: Entity) -> Vec3 {
         self.reactions.remove(&entity).unwrap_or(Vec3::ZERO)
+    }
+
+    /// Rend `impulse` (N·s) au véhicule cinématique `entity`, en plus de ce que les corps
+    /// dynamiques lui renverront pendant le prochain pas : l'élan pris par un mur qui casse.
+    pub fn give_reaction(&mut self, entity: Entity, impulse: Vec3) {
+        *self.owed.entry(entity).or_default() += impulse;
     }
 
     /// `true` si le corps de `entity` dort (immobile, plus simulé).
@@ -1439,7 +1448,10 @@ impl Physics3d {
         p.contact_softness.natural_frequency = firmness.into();
         // Contre un support fixe, deux fois plus ferme (rapport d'origine de `rapier3d`).
         p.static_contact_softness.natural_frequency = 2.0 * rp::Real::from(firmness);
-        self.reactions.clear();
+        // Rapier serre quatre fois plus les contacts des corps mous : plus vite que les sous-pas, ce
+        // ressort rend plus qu'il n'a reçu, et une balle de mousse roulait des minutes.
+        p.soft_bodies.contact_stiffening = 1.0;
+        self.reactions = std::mem::take(&mut self.owed);
         self.knocks.begin();
         let rules = self.contact_rules();
         let mut drivers = std::mem::take(&mut self.drivers);
@@ -1701,6 +1713,7 @@ impl Physics3d {
         if !(t.translation.is_finite() && t.rotation.is_finite() && t.scale.is_finite()) {
             return Err("Transform3d contient une valeur non finie (NaN ou infini)".to_owned());
         }
+        crate::shape3d::within_world(&t.translation.to_array())?;
         let scale = t.scale.abs();
         if scale.min_element() <= 0.0 {
             return Err(format!("échelle du Transform3d nulle ({})", t.scale));

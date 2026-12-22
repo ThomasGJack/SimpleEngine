@@ -137,13 +137,24 @@ pub(crate) const FUNCTIONS: Functions = &[
             "rails",
             &[(
                 "args",
-                "{points: {{number}}, closed: boolean?, gauge: number?, name: string?}",
+                "{points: {{number}}?, closed: boolean?, gauge: number?, name: string?, siding_of: EntityId?, position: {number}?, length: number?, right: boolean?}",
             )],
             "EntityId",
-            "Trace une voie ferrée : points {x, z} posés sur le terrain, ou {x, y, z}.",
+            "Trace une voie ferrée : points {x, z} posés sur le terrain, ou {x, y, z}. Un bout posé près d'une autre voie s'y raccorde par un aiguillage ; siding_of trace seul un évitement.",
             "vehicle.rails({ points = { { 0, 0 }, { 0, -200 }, { 60, -400 } } })\nvehicle.create({ example = \"train\", position = { 0, 0, -180 } })",
         ),
         rails,
+    ),
+    (
+        api(
+            "vehicle",
+            "switch_rails",
+            &[("track", "EntityId"), ("open", "boolean?")],
+            "boolean",
+            "Manœuvre les aiguillages qui mènent à une voie : vers elle (true), tout droit (false), ou l'inverse de maintenant sans valeur. Renvoie leur nouvelle position.",
+            "local ligne = vehicle.rails({ points = { { 0, 0 }, { 0, -800 } } })\nlocal garage = vehicle.rails({ siding_of = ligne })\nlog.info(\"vers le garage\", vehicle.switch_rails(garage, true))",
+        ),
+        switch_rails,
     ),
     (
         api(
@@ -368,6 +379,17 @@ fn rails(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Resul
     let (command, id, _) = edit::rails_command(world, None, &wish)?;
     run(world, registry, command)?;
     json(id)
+}
+
+fn switch_rails(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    a: &Args<'_>,
+) -> Result<Value, String> {
+    let open = a.value("open").and_then(Value::as_bool);
+    let (command, open) = edit::switch_command(world, a.id("track")?, open)?;
+    run(world, registry, command)?;
+    json(open)
 }
 
 fn instruments(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {

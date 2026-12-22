@@ -103,8 +103,120 @@ pub struct RailState {
     pub gas: f32,
     /// Il a déraillé : angle de couchage (rad), positif vers la gauche.
     pub tipped: f32,
+    /// Voies où roule encore l'arrière du train, de la plus récente à la plus ancienne.
+    pub links: [Link; MAX_TURNOUTS],
     /// Véhicules.
     pub cars: [CarOnRail; MAX_CARS],
+}
+
+/// Aiguillages franchis sous un même train, au plus.
+pub const MAX_TURNOUTS: usize = 4;
+
+/// Aiguillage que le train est en train de franchir.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Link {
+    /// Voie de l'arrière ([`Rail::id`]), 0 = pas d'aiguillage.
+    pub rail: u32,
+    /// Le train y avance vers les abscisses décroissantes.
+    pub backward: bool,
+    /// Abscisse de l'aiguille sur la voie de devant (m).
+    pub join: f32,
+    /// Abscisse de l'aiguille sur la voie de l'arrière (m).
+    pub left: f32,
+}
+
+/// Tronçon de voie sous le train.
+struct Stretch<'a> {
+    rail: &'a Rail,
+    way: f32,
+    /// Abscisse du bout avant (m).
+    front: f32,
+    /// Longueur jusqu'à l'aiguille (m) ; infinie pour le dernier.
+    run: f32,
+}
+
+/// Chemin suivi par le train, mesuré vers l'arrière depuis l'attelage avant.
+struct Route<'a>(Vec<Stretch<'a>>);
+
+fn way_of(backward: bool) -> f32 {
+    if backward { -1.0 } else { 1.0 }
+}
+
+/// Longueur parcourue entre l'aiguille `join` et `front`. Négative : revenu en deçà.
+fn run_from(rail: &Rail, way: f32, front: f32, join: f32) -> f32 {
+    let d = way * (front - join);
+    if rail.closed {
+        let d = d.rem_euclid(rail.length);
+        // Le train vient de repasser l'aiguille en reculant.
+        if d > rail.length - 10.0 {
+            d - rail.length
+        } else {
+            d
+        }
+    } else {
+        d
+    }
+}
+
+impl<'a> Route<'a> {
+    fn new(rails: &'a [Arc<Rail>], s: &RailState) -> Option<Self> {
+        let find = |id: u32| rails.iter().find(|r| r.id == id).map(AsRef::as_ref);
+        let mut out = vec![Stretch {
+            rail: find(s.rail)?,
+            way: way_of(s.backward),
+            front: s.at,
+            run: f32::INFINITY,
+        }];
+        for link in s.links.iter().take_while(|l| l.rail != 0) {
+            // Voie retirée de la scène : l'arrière reste dans le prolongement.
+            let (Some(rail), Some(last)) = (find(link.rail), out.last_mut()) else {
+                break;
+            };
+            last.run = run_from(last.rail, last.way, last.front, link.join);
+            out.push(Stretch {
+                rail,
+                way: way_of(link.backward),
+                front: link.left,
+                run: f32::INFINITY,
+            });
+        }
+        Some(Self(out))
+    }
+
+    /// Tronçon à `back` mètres derrière l'attelage avant, et distance depuis son bout avant.
+    fn stretch(&self, back: f32) -> (&Stretch<'a>, f32) {
+        let mut left = back;
+        for (i, t) in self.0.iter().enumerate() {
+            if left <= t.run || i + 1 == self.0.len() {
+                return (t, left);
+            }
+            left -= t.run;
+        }
+        (&self.0[0], back)
+    }
+
+    fn at(&self, back: f32) -> Vec3 {
+        let (t, d) = self.stretch(back);
+        t.rail.at(t.front - t.way * d)
+    }
+
+    /// Direction de marche.
+    fn tangent(&self, back: f32) -> Vec3 {
+        (self.at(back - 0.5) - self.at(back + 0.5)).normalize_or(Vec3::NEG_Z)
+    }
+
+    /// Courbure (1/m), positive quand la voie tourne à gauche dans le sens de la marche.
+    fn curvature(&self, back: f32) -> f32 {
+        const REACH: f32 = 6.0;
+        let flat = |d: f32| self.tangent(d).with_y(0.0);
+        let (a, b) = (flat(back + REACH), flat(back - REACH));
+        a.cross(b).y.atan2(a.dot(b)) / (2.0 * REACH)
+    }
+
+    fn gauge(&self) -> f32 {
+        self.0[0].rail.gauge
+    }
 }
 
 /// Ce que demande le mécanicien.
@@ -114,6 +226,8 @@ pub struct TrainInput {
     pub gas: f32,
     /// Frein (0 à 1).
     pub brake: f32,
+    /// Côté choisi au prochain aiguillage : 1 à gauche, −1 à droite, 0 comme il est posé.
+    pub hand: i8,
 }
 
 /// Adhérence d'un essieu moteur à `speed` m/s : Curtius et Kniffler.
@@ -193,17 +307,18 @@ impl Train {
         (GRAVITY * radius * 0.5 * gauge / tall).sqrt()
     }
 
-    /// Position et orientation du véhicule `i`, dont l'attelage avant est à l'abscisse `s`.
-    fn pose(&self, i: usize, rail: &Rail, s: f32, way: f32, tipped: f32) -> (Vec3, Quat) {
+    /// Position et orientation du véhicule `i`, dont l'attelage avant est `back` mètres derrière
+    /// la tête du train.
+    fn pose(&self, i: usize, route: &Route<'_>, back: f32, tipped: f32) -> (Vec3, Quat) {
         let c = &self.cars[i];
-        let point = |z: f32| rail.at(s - way * (z - c.ends[0]));
+        let point = |z: f32| route.at(back + z - c.ends[0]);
         let (front, back) = (point(c.bogies[0]), point(c.bogies[1]));
         let ahead = (front - back).normalize_or(Vec3::NEG_Z);
         let right = ahead.cross(Vec3::Y).normalize_or(Vec3::X);
         let up = right.cross(ahead);
         let q = Quat::from_mat3(&Mat3::from_cols(right, up, -ahead)).normalize();
         // Couché, il pivote autour du rail extérieur.
-        let pivot = right * (-tipped.signum() * 0.5 * rail.gauge);
+        let pivot = right * (-tipped.signum() * 0.5 * route.gauge());
         let lie = Quat::from_axis_angle(-ahead, tipped);
         let foot = q * Vec3::new(0.0, c.ground, c.bogies[0]);
         let at = front - foot;
@@ -214,18 +329,20 @@ impl Train {
         (hinge + lie * (at - hinge), (lie * q).normalize())
     }
 
-    /// Positions et orientations de tous les véhicules.
+    /// Positions et orientations de tous les véhicules ; vide si la voie n'existe plus.
     #[must_use]
-    pub fn poses(&self, rail: &Rail, s: &RailState) -> Vec<(Vec3, Quat)> {
-        let way = if s.backward { -1.0 } else { 1.0 };
-        let mut at = s.at;
+    pub fn poses(&self, rails: &[Arc<Rail>], s: &RailState) -> Vec<(Vec3, Quat)> {
+        let Some(route) = Route::new(rails, s) else {
+            return Vec::new();
+        };
+        let mut back = 0.0;
         (0..self.cars.len())
             .map(|i| {
                 if i > 0 {
                     let gap = f32::from(s.cars[i].gap) * 1e-4;
-                    at -= way * (self.cars[i - 1].length() + gap);
+                    back += self.cars[i - 1].length() + gap;
                 }
-                self.pose(i, rail, at, way, s.tipped)
+                self.pose(i, &route, back, s.tipped)
             })
             .collect()
     }
@@ -280,12 +397,41 @@ impl Train {
         })
     }
 
+    /// Retrouve la place d'un train vu de loin : `known` est la voie de sa tête quand il
+    /// franchit un aiguillage, `shown` donne alors les voies de l'arrière.
+    pub(super) fn seen(
+        &self,
+        rails: &[Arc<Rail>],
+        known: Option<&Arc<Rail>>,
+        position: Vec3,
+        rotation: Quat,
+        shown: &RailState,
+    ) -> Option<RailState> {
+        let mut state = if let Some(rail) = known {
+            let c = self.cars.first()?;
+            let middle = 0.5 * (c.bogies[0] + c.bogies[1]);
+            let (s, _) = rail.nearest(position + rotation * Vec3::new(0.0, c.ground, middle));
+            RailState {
+                rail: rail.id,
+                backward: shown.backward,
+                at: s + way_of(shown.backward) * (middle - c.ends[0]),
+                links: shown.links,
+                ..RailState::default()
+            }
+        } else {
+            self.place(rails, position, rotation)?
+        };
+        state.tipped = shown.tipped;
+        Some(state)
+    }
+
     /// Avance le train de `dt` secondes. `speed` : vitesse de la locomotive dans son sens de
-    /// marche (m/s). Renvoie l'état, la vitesse et la plus grande force d'attelage (N).
+    /// marche (m/s). Renvoie l'état, la vitesse et la plus grande force d'attelage (N). Sans
+    /// voie connue, rien ne bouge.
     #[must_use]
     pub fn step(
         &self,
-        rail: &Rail,
+        rails: &[Arc<Rail>],
         s: &RailState,
         speed: f32,
         input: &TrainInput,
@@ -293,10 +439,10 @@ impl Train {
     ) -> (RailState, f32, f32) {
         let n = self.cars.len().min(MAX_CARS);
         let mut next = *s;
-        if n == 0 {
+        let route = Route::new(rails, s);
+        let (Some(route), true) = (route, n > 0) else {
             return (next, 0.0, 0.0);
-        }
-        let way = if s.backward { -1.0 } else { 1.0 };
+        };
         let mut v: Vec<f32> = (0..n)
             .map(|i| speed + f32::from(s.cars[i].speed) * 1e-3)
             .collect();
@@ -310,25 +456,39 @@ impl Train {
         }
 
         // Voie sous chaque véhicule : pente, courbe et bouts.
-        let mut at = s.at;
+        let mut back = 0.0;
         let mut slope = vec![0.0f32; n];
         let mut bend = vec![0.0f32; n];
         for i in 0..n {
             if i > 0 {
-                at -= way * (self.cars[i - 1].length() + gap[i]);
+                back += self.cars[i - 1].length() + gap[i];
             }
-            let middle = at - way * 0.5 * self.cars[i].length();
-            slope[i] = rail.tangent(middle).y * way;
-            let k = rail.curvature(middle);
+            let middle = back + 0.5 * self.cars[i].length();
+            slope[i] = route.tangent(middle).y;
+            let k = route.curvature(middle);
             let radius = 1.0 / k.abs().max(1e-6);
             bend[i] = curve_resistance(radius);
-            let limit = GRAVITY * 0.5 * rail.gauge / self.cars[i].cg_height;
+            let limit = GRAVITY * 0.5 * route.gauge() / self.cars[i].cg_height;
             if v[i] * v[i] * k.abs() > limit && next.tipped == 0.0 {
                 // Il verse vers l'extérieur du virage.
-                next.tipped = -k.signum() * way * 1e-3;
+                next.tipped = -k.signum() * 1e-3;
             }
         }
-        let tail = at - way * self.cars[n - 1].length();
+        let long = back + self.cars[n - 1].length();
+        // Heurtoirs : distance qui reste devant la tête et derrière la queue.
+        let room = |t: &Stretch<'_>, d: f32, way: f32| {
+            let s = t.front - t.way * d;
+            if t.rail.goes_on(way) {
+                f32::INFINITY
+            } else if way > 0.0 {
+                t.rail.length - s
+            } else {
+                s
+            }
+        };
+        let head_room = room(&route.0[0], 0.0, route.0[0].way);
+        let (last, d) = route.stretch(long);
+        let tail_room = room(last, d, -last.way);
         if next.tipped != 0.0 {
             next.tipped = (next.tipped.abs() + 1.6 * dt)
                 .min(1.4)
@@ -379,19 +539,15 @@ impl Train {
                     most = most.max(f.abs());
                 }
             }
-            if !rail.closed {
-                // Heurtoirs aux deux bouts.
-                let (head, tail) = (s.at + way * moved, tail + way * moved);
-                let mut stop = |i: usize, over: f32, side: f32| {
-                    if over > 0.0 {
-                        let m = self.cars[i].mass;
-                        force[i] -= side * m * (60.0 * over + 8.0 * (v[i] * side).max(0.0));
-                    }
-                };
-                let front_out = if way > 0.0 { head - rail.length } else { -head };
-                let back_out = if way > 0.0 { -tail } else { tail - rail.length };
-                stop(0, front_out, 1.0);
-                stop(n - 1, back_out, -1.0);
+            // Heurtoirs aux deux bouts.
+            for (i, over, side) in [
+                (0, moved - head_room, 1.0),
+                (n - 1, -moved - tail_room, -1.0),
+            ] {
+                if over > 0.0 {
+                    let m = self.cars[i].mass;
+                    force[i] -= side * m * (60.0 * over + 8.0 * (v[i] * side).max(0.0));
+                }
             }
             for i in 0..n {
                 let c = &self.cars[i];
@@ -412,10 +568,10 @@ impl Train {
             }
             moved += v[0] * h;
         }
-        next.at = s.at + way * moved;
-        if rail.closed {
-            next.at = rail.wrap(next.at);
-        }
+        let longer: f32 = (1..n)
+            .map(|i| gap[i] - f32::from(s.cars[i].gap) * 1e-4)
+            .sum();
+        follow(rails, &mut next, moved, (long, long + longer), input.hand);
         for i in 0..n {
             let round = |x: f32, scale: f32| {
                 (x * scale)
@@ -431,6 +587,98 @@ impl Train {
             };
         }
         (next, v[0], most)
+    }
+}
+
+/// Avance la tête de `moved` mètres et choisit les voies aux aiguillages. `long` : longueur du
+/// train avant et après le pas ; `hand` : voir [`TrainInput::hand`].
+fn follow(rails: &[Arc<Rail>], s: &mut RailState, moved: f32, long: (f32, f32), hand: i8) {
+    let find = |id: u32| rails.iter().find(|r| r.id == id).map(AsRef::as_ref);
+    let count = |s: &RailState| s.links.iter().take_while(|l| l.rail != 0).count();
+    // Tête, en avant : la voie quittée passe sous l'arrière.
+    let mut left = moved;
+    while let Some(rail) = find(s.rail) {
+        let way = way_of(s.backward);
+        let taken = if left > 0.0 {
+            rail.turnout(s.at, way, left, hand)
+        } else {
+            None
+        };
+        let Some((d, join)) = taken else {
+            s.at += way * left;
+            break;
+        };
+        s.links.rotate_right(1);
+        s.links[0] = Link {
+            rail: s.rail,
+            backward: s.backward,
+            join: join.to_at,
+            left: join.at,
+        };
+        (s.rail, s.backward, s.at) = (join.to, join.to_way < 0.0, join.to_at);
+        left -= d;
+    }
+    // Tête, en arrière : elle retourne sur la voie d'où elle venait.
+    while let (Some(rail), true) = (find(s.rail), s.links[0].rail != 0) {
+        let link = s.links[0];
+        let run = run_from(rail, way_of(s.backward), s.at, link.join);
+        if run >= 0.0 {
+            break;
+        }
+        (s.rail, s.backward) = (link.rail, link.backward);
+        s.at = link.left + way_of(link.backward) * run;
+        s.links.rotate_left(1);
+        s.links[MAX_TURNOUTS - 1] = Link::default();
+    }
+    if let Some(rail) = find(s.rail)
+        && rail.closed
+    {
+        s.at = rail.wrap(s.at);
+    }
+    // Queue : elle quitte les voies dépassées, ou choisit la sienne en reculant.
+    let Some(route) = Route::new(rails, s) else {
+        return;
+    };
+    let mut before = 0.0;
+    for (k, t) in route.0.iter().enumerate() {
+        if before + t.run > long.1 {
+            for link in s.links.iter_mut().skip(k) {
+                *link = Link::default();
+            }
+            break;
+        }
+        before += t.run;
+    }
+    let mut back = (long.1 - long.0) - moved;
+    let Some(route) = Route::new(rails, s) else {
+        return;
+    };
+    let (mut last, d) = route.stretch(long.1);
+    let mut from = last.front - last.way * (d - back.max(0.0));
+    let mut other;
+    while back > 0.0 && count(s) < MAX_TURNOUTS {
+        let Some((d, join)) = last.rail.turnout(from, -last.way, back, hand) else {
+            break;
+        };
+        let Some(rail) = find(join.to) else {
+            break;
+        };
+        let k = count(s);
+        s.links[k] = Link {
+            rail: join.to,
+            backward: join.to_way > 0.0,
+            join: join.at,
+            left: join.to_at,
+        };
+        back -= d;
+        from = join.to_at;
+        other = Stretch {
+            rail,
+            way: -join.to_way,
+            front: join.to_at,
+            run: f32::INFINITY,
+        };
+        last = &other;
     }
 }
 
@@ -472,15 +720,17 @@ mod tests {
         }
     }
 
-    fn straight(length: f32, rise: f32) -> Rail {
+    fn straight(length: f32, rise: f32) -> [Arc<Rail>; 1] {
         let end = Vec3::new(0.0, rise, -length);
         let track = RailTrack::new(vec![Vec3::ZERO, end * 0.5, end], false, 1.435);
-        Rail::new(&track.unwrap_or_else(|e| panic!("{e}")))
+        [Arc::new(Rail::new(
+            &track.unwrap_or_else(|e| panic!("{e}")),
+        ))]
     }
 
-    fn on(t: &Train, rail: &Rail, at: f32) -> RailState {
+    fn on(t: &Train, rails: &[Arc<Rail>], at: f32) -> RailState {
         let mut s = RailState {
-            rail: rail.id,
+            rail: rails[0].id,
             at,
             ..RailState::default()
         };
@@ -499,6 +749,7 @@ mod tests {
             let stop = TrainInput {
                 gas: 0.0,
                 brake: 1.0,
+                hand: 0,
             };
             let mut time = 0.0;
             let mut force = 0.0f32;
@@ -527,6 +778,7 @@ mod tests {
         let pull = TrainInput {
             gas: 0.6,
             brake: 0.0,
+            hand: 0,
         };
         let mut started = [0.0f32; 21];
         for k in 0..1200 {
@@ -552,10 +804,10 @@ mod tests {
                 Vec3::new(200.0 * a.cos(), 0.0, 200.0 * a.sin())
             })
             .collect();
-        let rail =
-            Rail::new(&RailTrack::new(points, true, 1.435).unwrap_or_else(|e| panic!("{e}")));
-        assert!((rail.length / (std::f32::consts::TAU * 200.0) - 1.0).abs() < 0.01);
-        let radius = 1.0 / rail.curvature(300.0).abs();
+        let track = RailTrack::new(points, true, 1.435).unwrap_or_else(|e| panic!("{e}"));
+        let rail = [Arc::new(Rail::new(&track))];
+        assert!((rail[0].length / (std::f32::consts::TAU * 200.0) - 1.0).abs() < 0.01);
+        let radius = 1.0 / rail[0].curvature(300.0).abs();
         assert!((radius / 200.0 - 1.0).abs() < 0.05, "{radius}");
         let t = train(3);
         let limit = t.overturn_speed(200.0, 1.435);
@@ -602,7 +854,112 @@ mod tests {
         let held = run(TrainInput {
             gas: 0.0,
             brake: 1.0,
+            hand: 0,
         });
         assert!(held.abs() < 0.01, "{held}");
+    }
+
+    /// Voie droite et voie déviée à gauche, qui la rejoint plus loin.
+    fn siding(switched: bool) -> Vec<Arc<Rail>> {
+        let main = vec![Vec3::ZERO, Vec3::new(0.0, 0.0, -1500.0)];
+        let side = [
+            (0.0, -400.0),
+            (0.0, -412.0),
+            (-5.0, -470.0),
+            (-8.0, -520.0),
+            (-8.0, -900.0),
+            (-5.0, -950.0),
+            (0.0, -1008.0),
+            (0.0, -1020.0),
+        ]
+        .map(|(x, z)| Vec3::new(x, 0.0, z));
+        let mut rails: Vec<Rail> = [main, side.to_vec()]
+            .into_iter()
+            .map(|p| RailTrack::new(p, false, 1.435).unwrap_or_else(|e| panic!("{e}")))
+            .map(|t| Rail::new(&t))
+            .collect();
+        super::super::rail::connect(&mut rails, &[[false; 2], [switched; 2]]);
+        rails.into_iter().map(Arc::new).collect()
+    }
+
+    /// Avance ou recule jusqu'à `until`, en vérifiant que la rame reste entière.
+    fn ride(
+        t: &Train,
+        rails: &[Arc<Rail>],
+        s: &mut RailState,
+        speed: f32,
+        hand: i8,
+        until: impl Fn(&[(Vec3, Quat)]) -> bool,
+    ) {
+        let input = TrainInput {
+            hand,
+            ..TrainInput::default()
+        };
+        let mut last = t.poses(rails, s);
+        for _ in 0..3000 {
+            (*s, _, _) = t.step(rails, s, speed, &input, DT);
+            let now = t.poses(rails, s);
+            for (k, (a, b)) in last.iter().zip(&now).enumerate() {
+                let moved = a.0.distance(b.0);
+                assert!(
+                    (moved - speed.abs() * DT).abs() < 0.12,
+                    "véhicule {k} : {moved} m en un pas"
+                );
+                assert!(a.1.angle_between(b.1) < 0.05, "véhicule {k} : à-coup");
+            }
+            for (k, pair) in now.windows(2).enumerate() {
+                let gap = pair[0].0.distance(pair[1].0);
+                let wanted = 0.5 * (t.cars[k].length() + t.cars[k + 1].length());
+                assert!((gap - wanted).abs() < 0.2, "attelage {k} : {gap} m");
+            }
+            if until(&now) {
+                return;
+            }
+            last = now;
+        }
+        panic!("jamais arrivé : {:?}", last[0]);
+    }
+
+    #[test]
+    fn a_whole_train_follows_the_switch() {
+        let t = train(8);
+        // Vers la gauche : la voie déviée est du côté des x négatifs.
+        for (switched, hand, side) in [
+            (false, 0, false),
+            (true, 0, true),
+            (false, 1, true),
+            (true, -1, false),
+        ] {
+            let rails = siding(switched);
+            let mut s = on(&t, &rails, 350.0);
+            ride(&t, &rails, &mut s, 15.0, hand, |p| p[8].0.z < -600.0);
+            let xs: Vec<f32> = t.poses(&rails, &s).iter().map(|p| p.0.x).collect();
+            assert!(
+                xs.iter()
+                    .all(|x| (*x < -7.5) == side && (*x > -0.1) != side),
+                "{switched} {hand} : {xs:?}"
+            );
+            assert_eq!(s.links, [Link::default(); MAX_TURNOUTS]);
+            // Au bout de la voie déviée, il retrouve la voie principale.
+            ride(&t, &rails, &mut s, 15.0, 0, |p| p[8].0.z < -1100.0);
+            assert_eq!(s.rail, rails[0].id);
+            assert!(t.poses(&rails, &s).iter().all(|p| p.0.x.abs() < 0.05));
+            // Et il revient en marche arrière par la voie posée.
+            ride(&t, &rails, &mut s, -10.0, 0, |p| p[0].0.z > -700.0);
+            let x = t.poses(&rails, &s)[0].0.x;
+            assert_eq!(x < -7.5, switched, "{x}");
+            ride(&t, &rails, &mut s, -10.0, 0, |p| p[0].0.z > -300.0);
+            assert_eq!(s.rail, rails[0].id);
+        }
+    }
+
+    #[test]
+    fn a_train_that_stops_on_the_switch_goes_back_the_way_it_came() {
+        let (t, rails) = (train(8), siding(true));
+        let mut s = on(&t, &rails, 350.0);
+        ride(&t, &rails, &mut s, 12.0, 0, |p| p[0].0.z < -480.0);
+        assert_eq!((s.rail, s.links[0].rail), (rails[1].id, rails[0].id));
+        ride(&t, &rails, &mut s, -12.0, 0, |p| p[0].0.z > -300.0);
+        assert_eq!((s.rail, s.links[0].rail), (rails[0].id, 0));
     }
 }

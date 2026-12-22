@@ -161,7 +161,7 @@ fn open(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value,
 }
 
 fn close(world: &mut World, _: &ComponentRegistry, _: &Args<'_>) -> Result<Value, String> {
-    with_flow(world, |flow| Ok(json!(flow.back())))
+    with_flow(world, |flow| Ok(json!(flow.close_top())))
 }
 
 fn current(world: &mut World, _: &ComponentRegistry, _: &Args<'_>) -> Result<Value, String> {
@@ -184,18 +184,42 @@ fn set(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, 
         .map_err(|e| format!("valeur illisible : {e}"))?;
     with_flow(world, |flow| {
         // Le changement d'un script n'est pas un choix du joueur : pas de `on_ui_change`.
-        let waiting = flow.take_events();
-        let done = flow.set_value(a.text("key"), value);
-        flow.take_events();
-        flow.push_events(waiting);
-        done.map(|_| ()).map_err(|e| e.to_string())
+        flow.set_value_quietly(a.text("key"), value)
+            .map_err(|e| e.to_string())
     })?;
     Ok(Value::Null)
+}
+
+/// Un menu de pause est ouvert dans un jeu solo. En ligne, la partie continue pour les autres.
+pub(crate) fn pauses_game(world: &World) -> bool {
+    matches!(
+        world.get_resource::<crate::NetRole>(),
+        None | Some(crate::NetRole::Local)
+    ) && world
+        .get_non_send::<UiFlow>()
+        .is_some_and(|flow| flow.pauses_game())
+}
+
+/// Système : transmet aux scripts les clics de l'IA (`ui_click`), même sans fenêtre et quand la
+/// partie avance tick par tick. L'affichage les reçoit ensuite, sans les redire aux scripts.
+pub fn report_pending(world: &mut World) {
+    let events = world
+        .get_non_send_mut::<UiFlow>()
+        .map(|mut flow| flow.take_untold())
+        .unwrap_or_default();
+    if !events.is_empty() {
+        report_events(world, &events);
+    }
 }
 
 /// Transmet aux scripts ce que le joueur a fait dans l'interface (`on_ui_action`,
 /// `on_ui_change`).
 pub fn report_events(world: &mut World, events: &[FlowEvent]) {
+    for event in events {
+        if let FlowEvent::Action { action, .. } = event {
+            crate::scene::ui_action(world, action);
+        }
+    }
     let signals: Vec<Signal> = events
         .iter()
         .filter_map(|e| match e {

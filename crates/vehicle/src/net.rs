@@ -18,7 +18,7 @@ use glam::{DVec3, Vec3};
 use se_ecs::Transform3d;
 use se_net::{ControlHook, ControlState, MoveInput, NetClient, NetId, NetServer};
 
-use crate::components::{InputEdge, Seated, Vehicle, VehicleControls};
+use crate::components::{DriverLink, InputEdge, ScriptedMotion, Seated, Vehicle, VehicleControls};
 use crate::controls::BUTTON_USE;
 use crate::ground::{Ground, GroundResource};
 use crate::hull::VehicleHull;
@@ -54,7 +54,11 @@ impl ControlHook for VehicleControlHook {
                 let _ = exit_vehicle(world, avatar, false);
                 return true;
             }
-            if seated.seat == 0 {
+            // Sur un trajet imposé, le conducteur n'est qu'un passager.
+            if seated.seat == 0
+                && world.get::<ScriptedMotion>(vehicle).is_none()
+                && takes_step(world, vehicle)
+            {
                 apply_step(world, vehicle, input, dt);
                 if let (Some(v), Some(s)) = (
                     world.get::<Vehicle>(vehicle).cloned(),
@@ -90,6 +94,9 @@ impl ControlHook for VehicleControlHook {
             .iter_entities()
             .find(|e| e.get::<se_command::EntityId>() == Some(&seated.vehicle))?
             .id();
+        if world.get::<ScriptedMotion>(entity).is_some() {
+            return None;
+        }
         let net_id = world.get::<NetId>(entity)?.0;
         let state = world.get::<VehicleState>(entity)?;
         Some(ControlState {
@@ -97,6 +104,24 @@ impl ControlHook for VehicleControlHook {
             data: state.encode(),
         })
     }
+}
+
+/// `true` si la commande reçue fait avancer le véhicule. Une seconde commande dans le même tick
+/// vient d'un conducteur qui rattrape son retard : elle ne compte pas si le véhicule a déjà
+/// avancé sans lui.
+fn takes_step(world: &mut World, vehicle: Entity) -> bool {
+    let mut link = world
+        .get::<DriverLink>(vehicle)
+        .copied()
+        .unwrap_or_default();
+    let late = link.stepped && link.owed > 0;
+    if late {
+        link.owed -= 1;
+    } else {
+        link.stepped = true;
+    }
+    world.entity_mut(vehicle).insert(link);
+    !late
 }
 
 /// Branche la conduite des véhicules sur le serveur réseau.
@@ -404,6 +429,11 @@ impl VehicleClient {
         }
         self.remote_visuals(client, world, dt, &mut shown);
         world.insert_resource(shown);
+        let driven = self
+            .vehicle
+            .zip(self.predicted)
+            .and_then(|(id, (_, state))| Some((client.mirror_entity(id)?, state)));
+        world.insert_resource(ShownDrive(driven));
         // Remorques, wagons et bras suivent la pose qui vient d'être écrite.
         refresh(world);
         // Souffle des rotors, que le vent de l'image emporte.
@@ -526,6 +556,10 @@ impl VehicleClient {
         self.visuals.retain(|id, _| seen.contains(id));
     }
 }
+
+/// Véhicule conduit par ce client et son état prédit : le braquage et la vitesse de ses roues.
+#[derive(bevy_ecs::resource::Resource, Debug, Clone, Copy, Default)]
+pub struct ShownDrive(pub Option<(bevy_ecs::entity::Entity, VehicleState)>);
 
 /// Entrée locale d'un véhicule conduit sans réseau (jeu solo, éditeur) : écrit
 /// `VehicleControls` sur le véhicule de `driver`.

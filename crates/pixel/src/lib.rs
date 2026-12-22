@@ -32,7 +32,8 @@ pub use aseprite::import_aseprite;
 pub use canvas::{Canvas, MAX_SIZE, check_size};
 pub use color::Rgba;
 pub use component::{
-    ANIM_RELOAD_TICKS, AnimLibrary, SpriteAnimation, animate_sprites, register_pixel_components,
+    ANIM_RELOAD_TICKS, AnimLibrary, SpriteAnimation, animate_sprites, animate_sprites_by,
+    register_pixel_components,
 };
 pub use draw::{Brush, DrawOp, Symmetry, pick};
 pub use editor::{PixelEditor, Tool};

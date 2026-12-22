@@ -545,6 +545,12 @@ impl PartKind {
                     set("lever", 0.6, (0.05, 5.0), "bras de levier du vérin (m)"),
                     set("pressure", 300.0, (10.0, 700.0), "pression maximale (bar)"),
                     set("flow", 150.0, (1.0, 2000.0), "débit de la pompe (L/min)"),
+                    set(
+                        "tool",
+                        0.0,
+                        (0.0, 2.0),
+                        "au bout du bras : 0 rien, 1 godet, 2 lame",
+                    ),
                 ];
                 S
             }

@@ -12,6 +12,7 @@ use bevy_ecs::query::With;
 use bevy_ecs::world::World;
 use glam::{Mat4, Quat, Vec3};
 use se_destruction::geometry::Convex;
+use se_destruction::rebar::{Rod, rods};
 use se_destruction::{
     Breakable, LooseShard, Pattern, Rubble, RubbleShards, SmoothMotion, SoftBody, SoftMesh,
     SoftShape,
@@ -38,6 +39,10 @@ struct BrokenView {
     still: Option<ModelId>,
     /// Modèle de chaque morceau déjà détaché.
     loose: BTreeMap<u16, ModelId>,
+    /// Armatures de chaque morceau (vide sans acier), leur modèle commun et ceux des détachés.
+    rods: Vec<Vec<Rod>>,
+    still_rods: Option<ModelId>,
+    loose_rods: BTreeMap<u16, ModelId>,
     /// Deux derniers états connus et le tick du second.
     before: HashMap<u16, Pose>,
     now: HashMap<u16, Pose>,
@@ -122,6 +127,42 @@ fn push_convex(
     }
 }
 
+/// Barre d'acier : un tube à six pans le long de sa ligne.
+fn push_rod((vertices, indices): (&mut Vec<Vertex3d>, &mut Vec<u32>), rod: &Rod, offset: Vec3) {
+    const SIDES: u32 = 6;
+    let first = vertices.len() as u32;
+    let mut length = 0.0;
+    let mut side = Vec3::ZERO;
+    for (k, p) in rod.path.iter().enumerate() {
+        let before = rod.path[k.saturating_sub(1)];
+        let after = rod.path[(k + 1).min(rod.path.len() - 1)];
+        let way = (after - before).normalize_or(Vec3::Y);
+        // Le même repère d'un point à l'autre : le tube ne se vrille pas.
+        side = (side - way * side.dot(way))
+            .try_normalize()
+            .unwrap_or_else(|| way.any_orthonormal_vector());
+        let up = way.cross(side);
+        length += p.distance(before);
+        for s in 0..=SIDES {
+            let turn = s as f32 / SIDES as f32;
+            let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
+            let normal = side * cos + up * sin;
+            vertices.push(Vertex3d {
+                position: (*p + offset + normal * rod.radius).to_array(),
+                normal: normal.to_array(),
+                uv: [turn * 0.1, length],
+            });
+        }
+    }
+    let ring = SIDES + 1;
+    for k in 0..(rod.path.len() as u32).saturating_sub(1) {
+        for s in 0..SIDES {
+            let a = first + k * ring + s;
+            indices.extend([a, a + 1, a + ring, a + 1, a + ring + 1, a + ring]);
+        }
+    }
+}
+
 /// Normale du côté rond d'une forme au point `p` ; `None` si elle n'en a pas.
 fn radial(shape: &ColliderShape3d, p: Vec3) -> Option<Vec3> {
     match shape {
@@ -170,6 +211,8 @@ impl RubbleViews {
             if !keep {
                 free.extend(view.still.take());
                 free.extend(std::mem::take(&mut view.loose).into_values());
+                free.extend(view.still_rods.take());
+                free.extend(std::mem::take(&mut view.loose_rods).into_values());
             }
             keep
         });
@@ -252,12 +295,15 @@ impl RubbleViews {
                     Some(view) => view.model,
                     None => {
                         let (mut v, mut i) = (Vec::new(), Vec::new());
-                        push_convex(
-                            (&mut v, &mut i),
-                            &Convex::of_shape(&collider.shape),
-                            collider.offset,
-                            (&collider.shape, collider.offset),
-                        );
+                        // Une barre pliée est faite de plusieurs solides.
+                        for part in Convex::parts_of(&collider.shape) {
+                            push_convex(
+                                (&mut v, &mut i),
+                                &part,
+                                collider.offset,
+                                (&collider.shape, collider.offset),
+                            );
+                        }
                         let model = self.upload((gpu, three), &model_data(v, i))?;
                         self.whole.insert(entity, WholeView { collider, model });
                         model
@@ -293,6 +339,9 @@ impl RubbleViews {
             BrokenView {
                 rubble: rubble.clone(),
                 held: vec![false; pattern.shards.len()],
+                rods: rods(rubble, &pattern),
+                still_rods: None,
+                loose_rods: BTreeMap::new(),
                 pattern,
                 still: None,
                 loose: BTreeMap::new(),
@@ -333,14 +382,29 @@ impl RubbleViews {
             if !i.is_empty() {
                 view.still = Some(self.upload((gpu, three), &model_data(v, i))?);
             }
+            self.free.extend(view.still_rods.take());
+            let (mut v, mut i) = (Vec::new(), Vec::new());
+            let kept = view.rods.iter().zip(&view.held).filter(|(_, h)| **h);
+            for rod in kept.flat_map(|(rods, _)| rods) {
+                push_rod((&mut v, &mut i), rod, rubble.offset);
+            }
+            if !i.is_empty() {
+                view.still_rods = Some(self.upload((gpu, three), &model_data(v, i))?);
+            }
             for i in &shards.gone {
                 self.free.extend(view.loose.remove(i));
+                self.free.extend(view.loose_rods.remove(i));
             }
         }
         let turn = place.quat();
         if let Some(model) = view.still {
             let at = Mat4::from_rotation_translation(turn, place.translation + shift);
             look.push(scene, entity, model, at);
+        }
+        let steel = Look::rebar();
+        if let Some(model) = view.still_rods {
+            let at = Mat4::from_rotation_translation(turn, place.translation);
+            steel.push(scene, entity, model, at);
         }
         for s in &shards.loose {
             let Some(shard) = view.pattern.shards.get(usize::from(s.shard)) else {
@@ -379,6 +443,24 @@ impl RubbleViews {
             };
             let at = Mat4::from_rotation_translation(q, p + shift) * Mat4::from_translation(-seat);
             look.push(scene, entity, model, at);
+            let bars = view.rods.get(usize::from(s.shard));
+            let bars = bars.map_or(&[][..], Vec::as_slice);
+            if bars.is_empty() {
+                continue;
+            }
+            let model = match view.loose_rods.get(&s.shard) {
+                Some(model) => *model,
+                None => {
+                    let (mut v, mut i) = (Vec::new(), Vec::new());
+                    for rod in bars {
+                        push_rod((&mut v, &mut i), rod, rubble.offset);
+                    }
+                    let model = self.upload((gpu, three), &model_data(v, i))?;
+                    view.loose_rods.insert(s.shard, model);
+                    model
+                }
+            };
+            steel.push(scene, entity, model, at);
         }
         self.broken.insert(entity, view);
         Ok(())
@@ -484,6 +566,23 @@ impl Look {
         Self {
             material: world.get::<Material3d>(entity).cloned(),
             tint: world.get::<Rubble>(entity).map_or([1.0; 4], |r| r.tint),
+        }
+    }
+
+    /// Acier d'armature : piqué de rouille, mat.
+    fn rebar() -> Self {
+        Self {
+            material: Some(Material3d {
+                base_color: [0.16, 0.11, 0.085, 1.0],
+                metallic: 0.7,
+                roughness: 0.65,
+                pattern: se_ecs::Pattern::Rust,
+                pattern_color: [0.2, 0.075, 0.03],
+                pattern_scale: 12.0,
+                pattern_amount: 0.5,
+                ..Material3d::default()
+            }),
+            tint: [1.0; 4],
         }
     }
 

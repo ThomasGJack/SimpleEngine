@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::entity::Entity;
+use bevy_ecs::{entity::Entity, world::Mut};
 use glam::{Quat, Vec3};
 use se_core::Engine;
 use se_ecs::Transform3d;
@@ -248,4 +248,119 @@ fn ray_filters() {
         hit(QueryFilter3d::default().layers(CollisionMask::of(&[CollisionLayer::Terrain]))),
         None
     );
+}
+
+/// Une position démesurée tapée dans l'inspecteur arrêtait la physique de tout le jeu.
+#[test]
+fn objects_absurdly_far_away_never_stop_the_others() {
+    let mut silent = Vec::new();
+    for far in [1.0e6_f32, 1.0e9, 9.0e11, 2.0e12, 1.0e18, 1.0e30, 3.0e38] {
+        let mut e = engine();
+        for i in 0..12 {
+            let turn = i as f32 * 17.0;
+            let (mut at, body, shape) = cube(Vec3::new(i as f32 * 0.3, far, 0.0), 0.5);
+            at.rotation = Vec3::new(turn, turn * 2.0, turn * 3.0);
+            e.world.spawn((at, body, shape));
+        }
+        let near = e.world.spawn(cube(Vec3::new(0.0, 10.0, 0.0), 0.5)).id();
+        e.run_ticks(60);
+        assert_eq!(e.faults().total(), 0, "à {far:e} m");
+        let y = e.world.get::<Transform3d>(near).unwrap().translation.y;
+        assert!(y < 0.0, "à {far:e} m, l'objet proche ne tombe plus : {y}");
+        let told = e.world.resource::<Physics3d>().warnings().len();
+        if (told > 0) != (far > 1.0e12) {
+            silent.push(far);
+        }
+    }
+    assert!(
+        silent.is_empty(),
+        "message attendu ou de trop à {silent:?} m"
+    );
+}
+
+/// Une échelle démesurée non plus : l'objet est mis de côté avec un message.
+#[test]
+fn objects_absurdly_large_never_stop_the_others() {
+    let mut silent = Vec::new();
+    for size in [1.0e-30_f32, 1.0e-6, 1.0e5, 1.0e7, 1.0e30, 3.0e38] {
+        for axis in [Vec3::X, Vec3::Y, Vec3::ONE] {
+            let mut e = engine();
+            e.world.spawn((
+                Transform3d::from_xyz(0.0, 0.0, 0.0),
+                Collider3d::new(ColliderShape3d::Box {
+                    half_extents: Vec3::new(50.0, 0.5, 50.0),
+                }),
+            ));
+            for i in 0..4 {
+                let (mut at, body, shape) = cube(Vec3::new(i as f32 * 0.4, 1.0, 0.0), 0.5);
+                at.scale = Vec3::ONE + axis * (size - 1.0);
+                at.scale = at.scale.max(Vec3::splat(size.min(1.0)));
+                e.world.spawn((at, body, shape));
+            }
+            let near = e.world.spawn(cube(Vec3::new(20.0, 9.0, 20.0), 0.5)).id();
+            e.run_ticks(10);
+            assert_eq!(e.faults().total(), 0, "échelle {size:e} {axis}");
+            let y = e.world.get::<Transform3d>(near).unwrap().translation.y;
+            assert!(y < 9.0, "échelle {size:e} : l'objet proche ne tombe plus");
+            let told = !e.world.resource::<Physics3d>().warnings().is_empty();
+            if told != (size > 1.0e6) {
+                silent.push((size, axis));
+            }
+        }
+    }
+    assert!(silent.is_empty(), "message attendu ou de trop : {silent:?}");
+}
+
+/// Une recopie de la scène entre deux pas (casse, monde miroir) ne doit pas avaler les réveils :
+/// l'objet restait suspendu en l'air, et la physique s'arrêtait dans une version de débogage.
+#[test]
+fn a_sleeping_body_moved_before_a_refresh_still_falls() {
+    let mut e = engine();
+    let ground = e
+        .world
+        .spawn((
+            Transform3d::from_xyz(0.0, -0.5, 0.0),
+            Collider3d::new(ColliderShape3d::Box {
+                half_extents: Vec3::new(20.0, 0.5, 20.0),
+            }),
+        ))
+        .id();
+    let moved = e.world.spawn(cube(Vec3::new(0.0, 0.5, 0.0), 0.5)).id();
+    let above = e.world.spawn(cube(Vec3::new(0.0, 1.5, 0.0), 0.5)).id();
+    let left = e.world.spawn(cube(Vec3::new(5.0, 0.5, 0.0), 0.5)).id();
+    e.run_ticks(80);
+    let height = |e: &Engine, id| e.world.get::<Transform3d>(id).unwrap().translation.y;
+    let refresh = |e: &mut Engine| {
+        e.world
+            .resource_scope(|world, mut p: Mut<Physics3d>| p.mirror(world));
+    };
+    assert_eq!(
+        e.world.resource::<Physics3d>().active_body_count(),
+        0,
+        "tout dort"
+    );
+
+    // La caisse du bas part en hauteur : elle retombe, et celle du dessus aussi.
+    e.world.get_mut::<Transform3d>(moved).unwrap().translation = Vec3::new(3.0, 4.0, 0.0);
+    refresh(&mut e);
+    e.run_ticks(60);
+    assert!(
+        (height(&e, moved) - 0.5).abs() < 0.02,
+        "{}",
+        height(&e, moved)
+    );
+    assert!(
+        (height(&e, above) - 0.5).abs() < 0.02,
+        "{}",
+        height(&e, above)
+    );
+
+    // Le sol disparaît sous des caisses endormies.
+    e.run_ticks(60);
+    e.world.despawn(ground);
+    refresh(&mut e);
+    e.run_ticks(20);
+    for id in [moved, above, left] {
+        assert!(height(&e, id) < -1.0, "{}", height(&e, id));
+    }
 }
