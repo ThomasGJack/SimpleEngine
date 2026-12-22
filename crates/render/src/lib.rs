@@ -113,7 +113,7 @@ pub use three::{
     MeshField, Transparency, TransparencyMode,
 };
 pub use three::{HLOD_CELL, LodBuild, LodLevel, build_lods, hlod_cell, simplify_mesh};
-pub use window::{FrameStatus, WindowRenderer};
+pub use window::{FrameStatus, WindowRecovery, WindowRenderer};
 
 /// Dessin fourni par un autre crate (ex. `se_render2d`) : reçoit le contexte GPU,
 /// l'encodeur de l'image, la vue de la cible et sa taille en pixels.

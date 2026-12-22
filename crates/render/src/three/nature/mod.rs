@@ -359,30 +359,33 @@ fn nature_pipeline(
         write_mask: wgpu::ColorWrites::empty(),
     });
     let targets = [color, normals];
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some(vs),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[],
+    crate::three::pipelines::render(
+        device,
+        &wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some(vs),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: depth,
+            multisample: wgpu::MultisampleState {
+                count: samples,
+                ..Default::default()
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some(fs),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: if scene { &targets } else { &targets[..1] },
+            }),
+            multiview_mask: None,
+            cache: None,
         },
-        primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: depth,
-        multisample: wgpu::MultisampleState {
-            count: samples,
-            ..Default::default()
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: Some(fs),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: if scene { &targets } else { &targets[..1] },
-        }),
-        multiview_mask: None,
-        cache: None,
-    })
+    )
 }
 
 /// Dessine le ciel, l'eau, l'herbe et les effets d'après-rendu.

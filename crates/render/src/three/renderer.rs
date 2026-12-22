@@ -583,6 +583,12 @@ pub struct Renderer3d {
     occluder_pipelines: Vec<(u32, wgpu::RenderPipeline)>,
     shadow_shader: wgpu::ShaderModule,
     shadow_pipeline_layout: wgpu::PipelineLayout,
+    /// Phase 120 : MSAA pour lequel tous les pipelines sont prêts.
+    prepared_msaa: Option<u32>,
+    /// Phase 120 : image de chargement (première image, capture) : compiler y est normal.
+    loading_frame: bool,
+    /// Phase 120 : images continues figées par une création de pipeline.
+    pipeline_stutters: u32,
     /// Phase 93 : images continues restantes sans occlusion (elle ne cachait presque rien).
     occlusion_pause: u32,
     /// Phase 94 : mémoire vidéo des modèles sous budget.
@@ -1264,39 +1270,42 @@ fn make_pipeline(
 ) -> wgpu::RenderPipeline {
     let layouts = vertex_layouts();
     let buffers = if skinned { &layouts[..] } else { &layouts[..2] };
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some(vs_entry),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers,
+    crate::three::pipelines::render(
+        device,
+        &wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some(vs_entry),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers,
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                // Pas d'élimination par défaut : les plans à une face exportés de Blender restent
+                // visibles des deux côtés (le shader retourne la normale des faces arrière). Les
+                // coques de contour éliminent les faces avant.
+                cull_mode,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(depth_write),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState::default(),
+                bias,
+            }),
+            multisample: wgpu::MultisampleState {
+                count: samples,
+                ..Default::default()
+            },
+            fragment,
+            multiview_mask: None,
+            cache: None,
         },
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            front_face: wgpu::FrontFace::Ccw,
-            // Pas d'élimination par défaut : les plans à une face exportés de Blender restent
-            // visibles des deux côtés (le shader retourne la normale des faces arrière). Les
-            // coques de contour éliminent les faces avant.
-            cull_mode,
-            ..Default::default()
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(depth_write),
-            depth_compare: Some(wgpu::CompareFunction::LessEqual),
-            stencil: wgpu::StencilState::default(),
-            bias,
-        }),
-        multisample: wgpu::MultisampleState {
-            count: samples,
-            ..Default::default()
-        },
-        fragment,
-        multiview_mask: None,
-        cache: None,
-    })
+    )
 }
 
 /// Pipeline transparent de Vitrail (phase 75) : un échantillon, sans profondeur attachée,
@@ -1311,27 +1320,30 @@ fn make_oit_pipeline(
 ) -> wgpu::RenderPipeline {
     let layouts = vertex_layouts();
     let buffers = if skinned { &layouts[..] } else { &layouts[..2] };
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some(vs_entry),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers,
+    crate::three::pipelines::render(
+        device,
+        &wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some(vs_entry),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers,
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment,
+            multiview_mask: None,
+            cache: None,
         },
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            front_face: wgpu::FrontFace::Ccw,
-            cull_mode: None,
-            ..Default::default()
-        },
-        depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
-        fragment,
-        multiview_mask: None,
-        cache: None,
-    })
+    )
 }
 
 fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
@@ -2338,6 +2350,9 @@ impl Renderer3d {
             shadow_shader,
             shadow_pipeline_layout,
             occlusion_pause: 0,
+            prepared_msaa: None,
+            loading_frame: true,
+            pipeline_stutters: 0,
             myriade,
             myriade_stats: MyriadeStats::default(),
         })
@@ -2435,6 +2450,26 @@ impl Renderer3d {
         image: Option<&ImageData>,
     ) -> Result<(), RenderError> {
         self.post.set_lut(gpu, key, image)
+    }
+
+    /// Phase 120 : crée d'avance tous les pipelines qu'une partie peut demander avec
+    /// `settings` : passes à l'échantillonnage MSAA choisi et sans MSAA (dernier palier de la
+    /// qualité automatique), ciel, herbe et eau, foule, Maille. Appelé tout seul avant la
+    /// première image continue ; sans effet ensuite tant que les réglages ne changent pas.
+    /// À appeler pendant un écran de chargement pour choisir le moment.
+    pub fn prepare_pipelines(&mut self, gpu: &GpuContext, settings: &PostSettings) {
+        let msaa = self.post.msaa_for(settings.msaa);
+        if self.prepared_msaa == Some(msaa) {
+            return;
+        }
+        self.prepared_msaa = Some(msaa);
+        self.crowd.get_or_insert_with(|| {
+            CrowdRenderer::new(gpu, &self.scene_layout, &self.shadow_layout)
+        });
+        for samples in [msaa, 1] {
+            self.ensure_samples(&gpu.device, samples);
+            self.nature.ensure_samples(&gpu.device, samples);
+        }
     }
 
     /// Crée au besoin les pipelines (moteur, contours, shaders de matériau, effets, massif)
@@ -3336,7 +3371,13 @@ impl Renderer3d {
                 half_res: settings.half_res_effects,
             },
         );
+        // Tout ce qui précède est du chargement ; la suite ne doit plus rien compiler.
+        let first = self.prepared_msaa.is_none();
+        if frame.continuous {
+            self.prepare_pipelines(gpu, &settings);
+        }
         self.ensure_samples(&gpu.device, msaa);
+        self.loading_frame = first || !frame.continuous;
         // Style (phase 23) : appliqué après le post-traitement, sur l'image finale (LDR).
         let styled = frame.style.is_active();
         if styled
@@ -3977,6 +4018,13 @@ impl Renderer3d {
         self.profile.cpu_stages = cpu.stages;
         self.profile.cpu_ms = cpu_start.elapsed().as_secs_f32() * 1000.0;
         self.profile.submit_ms = early_submit_ms;
+        let (created, ms) = super::pipelines::take();
+        if created > 0 && !self.loading_frame {
+            self.pipeline_stutters += 1;
+        }
+        self.profile.pipelines_created = created;
+        self.profile.pipelines_ms = ms;
+        self.profile.pipeline_stutters = self.pipeline_stutters;
         self.profile.gpu_timing = self.timer.available();
         self.profile.passes.clone_from(&self.timer.last);
         self.profile.gpu_ms = busy_gpu_ms(&self.timer.last, self.timer.last_total);

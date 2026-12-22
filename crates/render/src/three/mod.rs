@@ -39,6 +39,7 @@ mod model;
 mod myriade;
 mod nature;
 mod occlusion;
+mod pipelines;
 mod post;
 mod profile;
 mod raytrace;

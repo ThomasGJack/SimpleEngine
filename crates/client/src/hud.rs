@@ -62,6 +62,11 @@ impl Hud {
         }
     }
 
+    /// Le GPU a été perdu : les textures seront recréées au prochain dessin (phase 120).
+    pub fn gpu_lost(&mut self) {
+        self.renderer.forget_textures();
+    }
+
     fn rebuild(&mut self, labels: &[UiLabel]) -> Result<()> {
         if self.ui.is_none() {
             self.ui = Some(Ui::new(project_font(&self.asset_root)?));

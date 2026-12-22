@@ -871,6 +871,22 @@ pub struct PathTraceRequest {
     pub bounces: u32,
 }
 
+/// Phase 120 : perte du GPU demandée pour un essai (outil MCP `test_gpu_loss`), consommée par
+/// la fenêtre du jeu, ou par la capture sans fenêtre.
+#[derive(bevy_ecs::resource::Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GpuLossRequest;
+
+/// Phase 120 : reprises du rendu après une perte du GPU.
+#[derive(bevy_ecs::resource::Resource, Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct GpuRecoveries {
+    /// Nombre de reprises réussies depuis le lancement.
+    pub count: u32,
+    /// Durée de la dernière (secondes), de la perte à la première image affichée.
+    pub last_seconds: f32,
+    /// Raison de la dernière perte.
+    pub last_reason: String,
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]

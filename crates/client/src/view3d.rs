@@ -438,6 +438,17 @@ impl SceneModels {
         }
     }
 
+    /// Le GPU a été perdu (phase 120) : tout ce qui vivait dans l'ancien moteur 3D sera
+    /// rechargé au prochain dessin. Ce qui est en mémoire centrale (découpage Maille,
+    /// catalogue) est gardé.
+    pub fn gpu_lost(&mut self) {
+        let old = std::mem::replace(self, Self::new(self.asset_root.clone()));
+        self.catalog = old.catalog;
+        self.maille_meshes = old.maille_meshes;
+        self.overlay = old.overlay;
+        self.hidden = old.hidden;
+    }
+
     /// Chemins `Model3d` de la scène pas encore chargés, triés et sans doublon (`None` si le
     /// nombre d'entités `Model3d` n'a pas changé depuis le dernier appel : rien à faire).
     pub fn missing_models(&mut self, world: &mut World) -> Option<Vec<String>> {

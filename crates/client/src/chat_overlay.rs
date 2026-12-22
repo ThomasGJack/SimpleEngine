@@ -57,6 +57,11 @@ impl ChatOverlay {
         }
     }
 
+    /// Le GPU a été perdu : les textures seront recréées au prochain dessin (phase 120).
+    pub fn gpu_lost(&mut self) {
+        self.renderer.forget_textures();
+    }
+
     /// Lit le chat et la voix reçus par `net` ; `dt` = secondes écoulées.
     pub fn receive(&mut self, net: &mut NetClient, dt: f64) {
         self.clock += dt;

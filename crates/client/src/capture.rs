@@ -86,6 +86,42 @@ impl Capturer {
         engine: &mut Engine,
         request: &ScreenshotRequest,
     ) -> Result<Vec<u8>, String> {
+        // Phase 120 : perte du GPU provoquée pour un essai, ou réelle depuis la dernière
+        // capture. Le rendu est recréé et la capture refaite une fois.
+        if engine
+            .world
+            .remove_resource::<se_ecs::GpuLossRequest>()
+            .is_some()
+            && let Some((_, _, r)) = &self.renderer
+        {
+            r.gpu().health.force_loss(&r.gpu().device);
+        }
+        let started = std::time::Instant::now();
+        let mut image = None;
+        if self.lost().is_none() {
+            image = Some(self.capture_once(engine, request));
+        }
+        let Some(reason) = self.lost() else {
+            return image.unwrap_or_else(|| Err("capture impossible : pas de rendu".to_owned()));
+        };
+        self.renderer = None;
+        crate::gpu_recovery::forget_in_world(&mut engine.world);
+        let image = self.capture_once(engine, request)?;
+        crate::gpu_recovery::record(&mut engine.world, started, reason);
+        Ok(image)
+    }
+
+    fn lost(&self) -> Option<String> {
+        self.renderer
+            .as_ref()
+            .and_then(|(_, _, r)| r.gpu().health.lost())
+    }
+
+    fn capture_once(
+        &mut self,
+        engine: &mut Engine,
+        request: &ScreenshotRequest,
+    ) -> Result<Vec<u8>, String> {
         let size = (request.width, request.height);
         if self
             .renderer
@@ -98,7 +134,8 @@ impl Capturer {
             self.renderer = Some((size.0, size.1, renderer));
             // Nouveau contexte GPU : les textures doivent être rechargées.
             self.textures = SceneTextures::new(self.asset_root.clone());
-            self.models = SceneModels::new(self.asset_root.clone());
+            self.models.gpu_lost();
+            self.hud.gpu_lost();
             self.lit2d = None;
             self.ui = se_ui::UiRenderer::new(self.asset_root.clone());
             if let Some(report) = &self.last_sync {
