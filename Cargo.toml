@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/matter",
+    "crates/destruction",
     "crates/liquid",
     "crates/anim",
     "crates/core",
@@ -148,6 +149,7 @@ se_portal = { path = "crates/portal" }
 se_walk = { path = "crates/walk" }
 se_starter = { path = "crates/starter" }
 se_matter = { path = "crates/matter" }
+se_destruction = { path = "crates/destruction" }
 se_liquid = { path = "crates/liquid" }
 
 # Phase 1 : fenêtre, rendu, maths, images

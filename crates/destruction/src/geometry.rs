@@ -1,0 +1,406 @@
+//! Polyèdres convexes : découpe par un plan, volume, triangles.
+//!
+//! Le serveur et chaque client recalculent les mêmes morceaux à partir de quelques nombres :
+//! seules les quatre opérations et la racine carrée sont utilisées, dont le résultat est
+//! identique sur toutes les machines (pas de sinus ni de puissance).
+
+use glam::{Quat, Vec3};
+use se_physics::ColliderShape3d;
+
+/// Étiquette des faces extérieures : `OUTER + numéro de la face d'origine`. En dessous, c'est
+/// le numéro du morceau voisin.
+pub const OUTER: u32 = 1 << 24;
+
+/// Face plane d'un polyèdre, sommets dans le sens direct vus de l'extérieur.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Face {
+    /// Sommets.
+    pub points: Vec<Vec3>,
+    /// Voisin ou face extérieure (voir [`OUTER`]).
+    pub tag: u32,
+}
+
+impl Face {
+    /// Normale sortante, de longueur double de l'aire.
+    #[must_use]
+    pub fn normal(&self) -> Vec3 {
+        let Some(&a) = self.points.first() else {
+            return Vec3::ZERO;
+        };
+        self.points
+            .windows(2)
+            .map(|w| (w[0] - a).cross(w[1] - a))
+            .sum()
+    }
+}
+
+/// Polyèdre convexe fermé.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Convex {
+    /// Faces.
+    pub faces: Vec<Face>,
+}
+
+impl Convex {
+    /// Boîte centrée. Faces : −X, +X, −Y, +Y, −Z, +Z.
+    #[must_use]
+    pub fn cuboid(h: Vec3) -> Self {
+        let mut faces = Vec::with_capacity(6);
+        for axis in 0..3 {
+            for side in [-1.0_f32, 1.0] {
+                let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+                let mut points: Vec<Vec3> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+                    .into_iter()
+                    .map(|(a, b): (f32, f32)| {
+                        let mut p = Vec3::ZERO;
+                        p[axis] = side * h[axis];
+                        p[u] = a * h[u];
+                        p[v] = b * h[v];
+                        p
+                    })
+                    .collect();
+                if side < 0.0 {
+                    points.reverse();
+                }
+                faces.push(Face {
+                    points,
+                    tag: OUTER + faces.len() as u32,
+                });
+            }
+        }
+        Self { faces }
+    }
+
+    /// Boule ou capsule verticale : cube quadrillé projeté sur la sphère, puis étiré.
+    fn rounded(radius: f32, half_height: f32) -> Self {
+        const CELLS: i32 = 4;
+        let mut faces = Vec::new();
+        let corner = |axis: usize, side: f32, i: i32, j: i32| {
+            let mut p = Vec3::ZERO;
+            p[axis] = side;
+            p[(axis + 1) % 3] = 2.0 * i as f32 / CELLS as f32 - 1.0;
+            p[(axis + 2) % 3] = 2.0 * j as f32 / CELLS as f32 - 1.0;
+            let p = sphere_point(p) * radius;
+            // Un quadrillage pair a des sommets sur l'équateur : ils font la partie droite.
+            (p, p.y)
+        };
+        let lift = |p: Vec3, up: bool| p + Vec3::Y * if up { half_height } else { -half_height };
+        let mut push = |points: Vec<Vec3>| {
+            // Les quads courbes ne sont pas plans : deux triangles.
+            for k in 1..points.len() - 1 {
+                let tri = vec![points[0], points[k], points[k + 1]];
+                let face = Face {
+                    points: tri,
+                    tag: OUTER + faces.len() as u32,
+                };
+                if face.normal().length_squared() > 0.0 {
+                    faces.push(face);
+                }
+            }
+        };
+        for axis in 0..3 {
+            for side in [-1.0_f32, 1.0] {
+                for i in 0..CELLS {
+                    for j in 0..CELLS {
+                        let mut quad = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)];
+                        if side < 0.0 {
+                            quad.reverse();
+                        }
+                        let ring = quad.map(|(a, b)| corner(axis, side, a, b));
+                        let up = ring.iter().map(|r| r.1).sum::<f32>() > 0.0;
+                        push(ring.iter().map(|r| lift(r.0, up)).collect());
+                        // Côté du cylindre sous une arête posée sur l'équateur.
+                        if half_height > 0.0 && up {
+                            for k in 0..4 {
+                                let (a, b) = (ring[k], ring[(k + 1) % 4]);
+                                if a.1.abs() < 1e-6 * radius && b.1.abs() < 1e-6 * radius {
+                                    push(vec![
+                                        lift(a.0, true),
+                                        lift(a.0, false),
+                                        lift(b.0, false),
+                                        lift(b.0, true),
+                                    ]);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Self { faces }
+    }
+
+    /// Polyèdre d'une forme de collision déjà mise à l'échelle.
+    #[must_use]
+    pub fn of_shape(shape: &ColliderShape3d) -> Self {
+        match *shape {
+            ColliderShape3d::Box { half_extents } => Self::cuboid(half_extents),
+            ColliderShape3d::Sphere { radius } => Self::rounded(radius, 0.0),
+            ColliderShape3d::Capsule {
+                half_height,
+                radius,
+            } => Self::rounded(radius, half_height),
+        }
+    }
+
+    /// Garde la partie où `normal · p ≤ offset`. La coupe reçoit l'étiquette `tag`.
+    pub fn clip(&mut self, normal: Vec3, offset: f32, tag: u32) {
+        let mut rim: Vec<Vec3> = Vec::new();
+        let mut kept = Vec::with_capacity(self.faces.len() + 1);
+        for face in &self.faces {
+            let n = face.points.len();
+            let mut points = Vec::with_capacity(n + 1);
+            for i in 0..n {
+                let (a, b) = (face.points[i], face.points[(i + 1) % n]);
+                let (da, db) = (normal.dot(a) - offset, normal.dot(b) - offset);
+                if da <= 0.0 {
+                    points.push(a);
+                }
+                if (da < 0.0 && db > 0.0) || (da > 0.0 && db < 0.0) {
+                    let p = a + (b - a) * (da / (da - db));
+                    points.push(p);
+                    rim.push(p);
+                } else if da == 0.0 {
+                    rim.push(a);
+                }
+            }
+            if points.len() >= 3 {
+                kept.push(Face {
+                    points,
+                    tag: face.tag,
+                });
+            }
+        }
+        self.faces = kept;
+        if let Some(points) = ordered_rim(&rim, normal) {
+            self.faces.push(Face { points, tag });
+        }
+    }
+
+    /// Volume et centre de masse.
+    #[must_use]
+    pub fn volume(&self) -> (f32, Vec3) {
+        let Some(apex) = self.faces.first().and_then(|f| f.points.first()).copied() else {
+            return (0.0, Vec3::ZERO);
+        };
+        let (mut volume, mut moment) = (0.0, Vec3::ZERO);
+        for t in self.triangles() {
+            let (a, b, c) = (t[0] - apex, t[1] - apex, t[2] - apex);
+            let v = a.dot(b.cross(c)) / 6.0;
+            volume += v;
+            moment += (a + b + c) * (0.25 * v);
+        }
+        if volume <= 0.0 {
+            (0.0, apex)
+        } else {
+            (volume, apex + moment / volume)
+        }
+    }
+
+    /// Triangles des faces, en éventail.
+    pub fn triangles(&self) -> impl Iterator<Item = [Vec3; 3]> + '_ {
+        self.faces.iter().flat_map(|f| {
+            (1..f.points.len().saturating_sub(1))
+                .map(|i| [f.points[0], f.points[i], f.points[i + 1]])
+        })
+    }
+
+    /// Sommets distincts.
+    #[must_use]
+    pub fn points(&self) -> Vec<Vec3> {
+        let (lo, hi) = self.bounds();
+        let same = (1e-5 * (hi - lo).length()).max(1e-7);
+        let mut out: Vec<Vec3> = Vec::new();
+        for p in self.faces.iter().flat_map(|f| &f.points) {
+            if out.iter().all(|q| q.distance_squared(*p) > same * same) {
+                out.push(*p);
+            }
+        }
+        out
+    }
+
+    /// Boîte englobante.
+    #[must_use]
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        self.faces
+            .iter()
+            .flat_map(|f| &f.points)
+            .fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |b, p| {
+                (b.0.min(*p), b.1.max(*p))
+            })
+    }
+
+    /// Distance maximale d'un sommet à `center`.
+    #[must_use]
+    pub fn radius_from(&self, center: Vec3) -> f32 {
+        self.faces
+            .iter()
+            .flat_map(|f| &f.points)
+            .map(|p| p.distance_squared(center))
+            .fold(0.0, f32::max)
+            .sqrt()
+    }
+
+    /// Le même polyèdre, déplacé de `-center`.
+    pub fn recenter(&mut self, center: Vec3) {
+        for p in self.faces.iter_mut().flat_map(|f| &mut f.points) {
+            *p -= center;
+        }
+    }
+
+    /// Faces placées dans le monde (flottaison).
+    #[must_use]
+    pub fn placed(&self, at: Vec3, rotation: Quat) -> Vec<Vec<Vec3>> {
+        self.faces
+            .iter()
+            .map(|f| f.points.iter().map(|p| at + rotation * *p).collect())
+            .collect()
+    }
+
+    /// Parois d'un objet creux : un morceau convexe par face, épais de `thickness`. Leur
+    /// union est exactement la matière entre l'extérieur et le vide intérieur.
+    #[must_use]
+    pub fn walls(&self, thickness: f32) -> Vec<Self> {
+        let (_, center) = self.volume();
+        // Un seul rapport pour toutes les faces : les parois se rejoignent sans trou.
+        let inner = self
+            .faces
+            .iter()
+            .map(|f| (f.points[0] - center).dot(f.normal().normalize_or_zero()))
+            .fold(f32::MAX, f32::min);
+        let planar = self.faces.len() == 6;
+        let shrink = |p: Vec3| {
+            if planar {
+                // Boîte : même épaisseur partout.
+                let d = p - center;
+                let (_, hi) = self.bounds();
+                let h = hi - center;
+                center + d - Vec3::splat(thickness.min(0.95 * h.min_element())) * d.signum()
+            } else {
+                center + (p - center) * (1.0 - (thickness / inner).min(0.95))
+            }
+        };
+        self.faces
+            .iter()
+            .map(|f| {
+                let inside: Vec<Vec3> = f.points.iter().map(|p| shrink(*p)).collect();
+                let n = f.points.len();
+                let mut faces = vec![
+                    f.clone(),
+                    Face {
+                        points: inside.iter().rev().copied().collect(),
+                        tag: OUTER | INNER_SIDE,
+                    },
+                ];
+                for i in 0..n {
+                    let j = (i + 1) % n;
+                    faces.push(Face {
+                        points: vec![f.points[j], f.points[i], inside[i], inside[j]],
+                        tag: OUTER | SEAM,
+                    });
+                }
+                Self { faces }
+            })
+            .collect()
+    }
+}
+
+/// Face tournée vers le vide d'un objet creux.
+pub const INNER_SIDE: u32 = 1 << 23;
+/// Jonction entre deux parois d'un objet creux.
+pub const SEAM: u32 = 1 << 22;
+
+/// Point du cube [-1, 1]³ envoyé sur la boule de rayon 1, réparti régulièrement (sans
+/// trigonométrie).
+#[must_use]
+pub fn sphere_point(p: Vec3) -> Vec3 {
+    let q = p * p;
+    Vec3::new(
+        p.x * (1.0 - q.y / 2.0 - q.z / 2.0 + q.y * q.z / 3.0).max(0.0).sqrt(),
+        p.y * (1.0 - q.z / 2.0 - q.x / 2.0 + q.z * q.x / 3.0).max(0.0).sqrt(),
+        p.z * (1.0 - q.x / 2.0 - q.y / 2.0 + q.x * q.y / 3.0).max(0.0).sqrt(),
+    )
+}
+
+/// Contour de la coupe, dans le sens direct autour de `normal`, sans points confondus.
+fn ordered_rim(rim: &[Vec3], normal: Vec3) -> Option<Vec<Vec3>> {
+    if rim.len() < 3 {
+        return None;
+    }
+    let center = rim.iter().sum::<Vec3>() / rim.len() as f32;
+    let size = rim
+        .iter()
+        .map(|p| p.distance_squared(center))
+        .fold(0.0, f32::max)
+        .sqrt();
+    if size <= 0.0 {
+        return None;
+    }
+    let u = normal.any_orthogonal_vector().normalize_or_zero();
+    let v = normal.normalize_or_zero().cross(u);
+    // Pseudo-angle : croît avec l'angle, sans arc tangente.
+    let angle = |p: Vec3| {
+        let (x, y) = ((p - center).dot(u), (p - center).dot(v));
+        let s = x.abs() + y.abs();
+        let r = if s > 0.0 { x / s } else { 0.0 };
+        if y >= 0.0 { 1.0 - r } else { 3.0 + r }
+    };
+    let mut sorted: Vec<(f32, Vec3)> = rim.iter().map(|p| (angle(*p), *p)).collect();
+    sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let same = 1e-4 * size;
+    let mut out: Vec<Vec3> = Vec::with_capacity(sorted.len());
+    for (_, p) in sorted {
+        if out.iter().all(|q| q.distance_squared(p) > same * same) {
+            out.push(p);
+        }
+    }
+    (out.len() >= 3).then_some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cut_box_keeps_its_volume() {
+        let whole = Convex::cuboid(Vec3::new(1.0, 2.0, 0.5));
+        assert!((whole.volume().0 - 8.0).abs() < 1e-5);
+        let n = Vec3::new(0.3, 0.8, -0.2).normalize();
+        let (mut low, mut high) = (whole.clone(), whole.clone());
+        low.clip(n, 0.4, 7);
+        high.clip(-n, -0.4, 7);
+        assert!((low.volume().0 + high.volume().0 - 8.0).abs() < 1e-4);
+        assert!(low.faces.iter().any(|f| f.tag == 7));
+        // Chaque face regarde dehors.
+        let (_, c) = low.volume();
+        assert!(low.faces.iter().all(|f| f.normal().dot(f.points[0] - c) > 0.0));
+    }
+
+    #[test]
+    fn round_shapes_are_closed() {
+        for (shape, exact) in [
+            (ColliderShape3d::Sphere { radius: 1.0 }, 4.18879),
+            (
+                ColliderShape3d::Capsule {
+                    half_height: 1.0,
+                    radius: 0.5,
+                },
+                0.5236 + 1.5708,
+            ),
+        ] {
+            let c = Convex::of_shape(&shape);
+            let area: Vec3 = c.faces.iter().map(Face::normal).sum();
+            assert!(area.length() < 1e-4, "{shape:?} ouverte : {area}");
+            let v = c.volume().0;
+            assert!(v < exact && v > 0.88 * exact, "{shape:?} : {v} contre {exact}");
+        }
+    }
+
+    #[test]
+    fn walls_of_a_crate_weigh_the_right_volume() {
+        let walls = Convex::cuboid(Vec3::splat(0.5)).walls(0.05);
+        let total: f32 = walls.iter().map(|w| w.volume().0).sum();
+        assert_eq!(walls.len(), 6);
+        assert!((total - (1.0 - 0.9_f32.powi(3))).abs() < 1e-5, "{total}");
+    }
+}

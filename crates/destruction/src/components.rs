@@ -1,0 +1,265 @@
+//! Composants de la destruction et des corps mous. Tout l'état est ici : la simulation se
+//! reconstruit à partir d'eux.
+
+use bevy_ecs::component::Component;
+use glam::Vec3;
+use se_ecs::{ComponentRegistry, EcsError};
+use se_physics::ColliderShape3d;
+use serde::{Deserialize, Serialize};
+
+/// Par où un objet cassable tient au reste du décor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Anchors {
+    /// Par le bas : mur posé sur sa fondation.
+    #[default]
+    Bottom,
+    /// Par ses quatre bords : vitre dans son cadre, cloison entre deux murs.
+    Edges,
+    /// Par rien : tout tombe au premier choc qui casse. Toujours le cas d'un objet mobile.
+    None,
+}
+
+/// Objet qui se brise quand un choc ou une charge dépasse la résistance de sa matière
+/// (`RealMaterial`). Il lui faut un `Collider3d`.
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Breakable {
+    /// Nombre de morceaux ; absent : d'après l'énergie du choc et la ténacité de la matière.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pieces: Option<u16>,
+    /// Épaisseur des parois d'un objet creux (m) : caisse, vase. Absente : plein.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shell: Option<f32>,
+    /// Points d'attache.
+    pub anchors: Anchors,
+    /// Part de la résistance réelle de la matière : 1 = matière saine. Le feu, l'usure ou un
+    /// réglage de jeu la baissent.
+    pub strength: f32,
+    /// Résistance à la flexion des joints (MPa), pour un mur maçonné : il cède au mortier
+    /// bien avant la brique.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub joint: Option<f32>,
+    /// Graine de la découpe.
+    pub seed: u32,
+}
+
+impl Default for Breakable {
+    fn default() -> Self {
+        Self {
+            pieces: None,
+            shell: None,
+            anchors: Anchors::Bottom,
+            strength: 1.0,
+            joint: None,
+            seed: 1,
+        }
+    }
+}
+
+/// Objet brisé : de quoi recalculer ses morceaux, chez le serveur comme chez les clients.
+/// Le `Transform3d` de l'entité reste celui de l'objet entier.
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rubble {
+    /// Forme de l'objet entier, à l'échelle.
+    pub shape: ColliderShape3d,
+    /// Centre de la forme dans le repère de l'entité (m, à l'échelle).
+    #[serde(default)]
+    pub offset: Vec3,
+    /// Nombre de morceaux demandés.
+    pub pieces: u16,
+    /// Point d'impact dans le repère de la forme : les morceaux y sont plus petits.
+    pub origin: [f32; 3],
+    /// Graine.
+    pub seed: u32,
+    /// Épaisseur des parois d'un objet creux (m).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<f32>,
+    /// Points d'attache.
+    pub anchors: Anchors,
+    /// Part de la résistance restante.
+    pub strength: f32,
+    /// Résistance des joints (MPa).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joint: Option<f32>,
+    /// Densité (kg/m³).
+    pub density: f32,
+    /// Frottement.
+    pub friction: f32,
+    /// Tick où l'objet s'est brisé : les plus anciens débris partent les premiers.
+    #[serde(default)]
+    pub broken_at: u64,
+    /// Teinte de l'objet entier.
+    #[serde(default = "Rubble::white")]
+    pub tint: [f32; 4],
+}
+
+impl Rubble {
+    fn white() -> [f32; 4] {
+        [1.0; 4]
+    }
+}
+
+/// Morceau détaché.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LooseShard {
+    /// Numéro du morceau.
+    pub shard: u16,
+    /// Centre de masse (monde, m).
+    pub position: Vec3,
+    /// Orientation (quaternion).
+    pub rotation: [f32; 4],
+    /// Vitesse (m/s).
+    #[serde(default)]
+    pub velocity: Vec3,
+    /// Rotation (rad/s).
+    #[serde(default)]
+    pub spin: Vec3,
+    /// Immobile et endormi.
+    #[serde(default)]
+    pub resting: bool,
+}
+
+/// État des morceaux d'un [`Rubble`]. Un morceau absent des deux listes est encore en place.
+#[derive(Component, Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct RubbleShards {
+    /// Morceaux détachés, par numéro croissant.
+    pub loose: Vec<LooseShard>,
+    /// Morceaux retirés par le budget, par numéro croissant.
+    pub gone: Vec<u16>,
+}
+
+impl RubbleShards {
+    /// `true` si le morceau `i` est encore en place.
+    #[must_use]
+    pub fn held(&self, i: usize) -> bool {
+        self.loose
+            .binary_search_by_key(&i, |s| usize::from(s.shard))
+            .is_err()
+            && self
+                .gone
+                .binary_search_by_key(&i, |s| usize::from(*s))
+                .is_err()
+    }
+}
+
+/// Objet mou : se déforme selon la rigidité réelle de sa matière (`RealMaterial`) et reprend
+/// sa forme. Remplace `RigidBody3d` et `Collider3d`.
+#[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SoftBody {
+    /// Forme au repos, avant l'échelle.
+    pub shape: ColliderShape3d,
+    /// Cellules le long du plus grand côté (2 à 10).
+    #[serde(default = "SoftBody::default_cells")]
+    pub cells: u8,
+    /// Module d'Young imposé (MPa) à la place de celui de la matière.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub young: Option<f32>,
+    /// Coefficient de Poisson imposé (0 à 0,49).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poisson: Option<f32>,
+    /// Densité imposée (kg/m³).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub density: Option<f32>,
+    /// Frottement.
+    #[serde(default = "SoftBody::default_friction")]
+    pub friction: f32,
+    /// Part de l'énergie de déformation perdue à chaque oscillation (0 à 1).
+    #[serde(default = "SoftBody::default_damping")]
+    pub damping: f32,
+    /// Part de la rigidité réelle : 1 = matière saine.
+    #[serde(default = "SoftBody::default_strength")]
+    pub strength: f32,
+    /// Points du dessous fixés à leur place.
+    #[serde(default)]
+    pub pinned: bool,
+}
+
+impl SoftBody {
+    fn default_cells() -> u8 {
+        4
+    }
+    fn default_friction() -> f32 {
+        0.6
+    }
+    fn default_damping() -> f32 {
+        0.1
+    }
+    fn default_strength() -> f32 {
+        1.0
+    }
+
+    /// Corps mou de cette forme, réglages par défaut.
+    #[must_use]
+    pub fn new(shape: ColliderShape3d) -> Self {
+        Self {
+            shape,
+            cells: Self::default_cells(),
+            young: None,
+            poisson: None,
+            density: None,
+            friction: Self::default_friction(),
+            damping: Self::default_damping(),
+            strength: Self::default_strength(),
+            pinned: false,
+        }
+    }
+}
+
+/// Points d'un [`SoftBody`] (monde). Vide : au repos, à la place donnée par `Transform3d`.
+#[derive(Component, Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct SoftShape {
+    /// Positions (m).
+    pub points: Vec<Vec3>,
+    /// Vitesses (m/s).
+    pub velocities: Vec<Vec3>,
+    /// Immobile.
+    pub resting: bool,
+}
+
+/// Limites de la destruction dans la scène (une seule entité la porte ; sans elle, les
+/// valeurs par défaut).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct DestructionSettings {
+    /// Morceaux détachés gardés en même temps ; au-delà, les plus anciens au repos partent.
+    pub max_debris: u32,
+    /// Morceaux d'un objet au plus.
+    pub max_pieces: u16,
+    /// Débit réservé aux morceaux et aux corps mous, par joueur (Ko/s).
+    pub network_kb: f32,
+}
+
+impl Default for DestructionSettings {
+    fn default() -> Self {
+        Self {
+            max_debris: 800,
+            max_pieces: 200,
+            network_kb: 8.0,
+        }
+    }
+}
+
+/// Noms des composants envoyés aux clients. Les poses voyagent à part (voir [`crate::stream`]).
+pub const REPLICATED: &[&str] = &["Rubble", "SoftBody"];
+
+/// Enregistre les composants (sans effet s'ils le sont déjà).
+///
+/// # Errors
+/// [`EcsError::DuplicateName`] si un autre composant porte l'un de ces noms.
+pub fn register_destruction_components(registry: &mut ComponentRegistry) -> Result<(), EcsError> {
+    if registry.contains("Breakable") {
+        return Ok(());
+    }
+    registry.register::<Breakable>("Breakable")?;
+    registry.register::<Rubble>("Rubble")?;
+    registry.register::<RubbleShards>("RubbleShards")?;
+    registry.register::<SoftBody>("SoftBody")?;
+    registry.register::<SoftShape>("SoftShape")?;
+    registry.register::<DestructionSettings>("DestructionSettings")
+}
