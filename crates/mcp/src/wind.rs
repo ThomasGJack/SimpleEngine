@@ -75,7 +75,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "wind_state",
-            description: "Mesure le vent au dernier tick. `at` : jusqu'à 64 points [x, y, z], avec pour chacun la vitesse instantanée et moyenne (m/s), la force de Beaufort et `exposure` (1 = à découvert, 0 = à l'abri). `id` : force en newtons reçue par un objet, comparée à son poids. Sans argument : vent général, sources, coût par tick. Avancez le jeu avec `step` avant de mesurer.",
+            description: "Mesure le vent au dernier tick. `at` : jusqu'à 64 points [x, y, z], avec pour chacun la vitesse instantanée et moyenne (m/s), la force de Beaufort et `exposure` (1 = à découvert, 0 = à l'abri), et `sound` : volumes de 0 à 1 du souffle, du sifflement et du feuillage entendus là. `id` : force en newtons reçue par un objet, comparée à son poids. Sans argument : vent général, sources, coût par tick. Avancez le jeu avec `step` avant de mesurer.",
             schema: object(
                 json!({
                     "at": { "type": "array", "items": vec3, "minItems": 1, "maxItems": 64 },

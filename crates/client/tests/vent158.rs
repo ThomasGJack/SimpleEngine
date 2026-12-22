@@ -185,6 +185,11 @@ fn a_panel_crates_and_a_wall_through_the_mcp() {
         mean(&measured, 1)
     );
     assert!(mean(&measured, 0) < 0.5 * mean(&measured, 1), "{measured}");
+    let roar = |i: usize| measured[i]["sound"]["roar"].as_f64().unwrap();
+    assert!(
+        roar(0) < 0.3 * roar(1),
+        "le vent s'entend moins à l'abri : {measured}"
+    );
     s.json("delete_entity", json!({ "id": wall, "confirm": true }));
     s.step(80);
     let measured = s.json("wind_state", probe)["at"].clone();

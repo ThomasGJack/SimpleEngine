@@ -786,7 +786,57 @@ impl AudioEngine {
         looping: bool,
         hearing: &Hearing,
     ) -> Result<VoiceId, AudioError> {
-        let mut data = self.sound(path.as_ref())?;
+        let data = self.sound(path.as_ref())?;
+        self.add_voice(bus, data, looping, hearing)
+    }
+
+    /// Joue en boucle des échantillons mono fabriqués par le moteur (vent…), avec le même
+    /// suivi qu'un son placé dans le monde.
+    ///
+    /// # Errors
+    /// Aucun échantillon, fréquence nulle, [`AudioError::UnknownBus`].
+    pub fn play_loop(
+        &mut self,
+        bus: Bus,
+        samples: &[f32],
+        sample_rate: u32,
+        hearing: &Hearing,
+    ) -> Result<VoiceId, AudioError> {
+        if samples.is_empty() || sample_rate == 0 {
+            return Err(AudioError::Limit(format!(
+                "boucle de {} échantillons à {sample_rate} Hz : il en faut au moins 1",
+                samples.len()
+            )));
+        }
+        let data = StaticSoundData {
+            sample_rate,
+            frames: samples
+                .iter()
+                .map(|s| kira::Frame::from_mono(s.clamp(-1.0, 1.0)))
+                .collect(),
+            settings: kira::sound::static_sound::StaticSoundSettings::default(),
+            slice: None,
+        };
+        self.add_voice(bus, data, true, hearing)
+    }
+
+    /// Change la vitesse de lecture d'une voix, donc sa hauteur (1 = d'origine).
+    pub fn set_voice_speed(&mut self, id: VoiceId, speed: f64) {
+        if let Some(real) = self.voices.get_mut(&id).and_then(|v| v.real.as_mut())
+            && speed.is_finite()
+            && speed > 0.0
+        {
+            real.sound.set_playback_rate(speed, smooth());
+        }
+    }
+
+    fn add_voice(
+        &mut self,
+        bus: Bus,
+        mut data: StaticSoundData,
+        looping: bool,
+        hearing: &Hearing,
+    ) -> Result<VoiceId, AudioError> {
         if looping {
             data = data.loop_region(..);
         }

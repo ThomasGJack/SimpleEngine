@@ -470,11 +470,13 @@ fn vector(v: Vec3) -> Value {
 ///
 /// # Errors
 /// Aucun vent dans la scène, ou partie jamais avancée.
-pub fn describe_at(world: &World, p: Vec3) -> Result<Value, String> {
+pub fn describe_at(world: &mut World, p: Vec3) -> Result<Value, String> {
+    let leaves = crate::leaves_near(world, p);
     let field = world.get_resource::<WindField>().ok_or(
         "pas de vent : ajoutez un « Environment » (set_wind) ou une source (wind_source), puis avancez la partie d'un tick (step)",
     )?;
     let (now, mean) = (field.at(p), field.mean_at(p));
+    let sound = field.sound(p, leaves);
     Ok(json!({
         "position": vector(p),
         "height": round(p.y - field.ground_at(p)),
@@ -484,6 +486,12 @@ pub fn describe_at(world: &World, p: Vec3) -> Result<Value, String> {
         "mean_wind": vector(mean),
         "mean_speed": round(mean.length()),
         "exposure": round(field.exposure(p)),
+        "sound": {
+            "roar": round(sound.roar),
+            "whistle": round(sound.whistle),
+            "whistle_hz": round(sound.whistle_hz),
+            "leaves": round(sound.leaves),
+        },
     }))
 }
 

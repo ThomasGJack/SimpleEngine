@@ -546,6 +546,7 @@ pub struct NetSession {
     options: NetOptions,
     started: Instant,
     last_state: ClientState,
+    wind: crate::wind_sound::WindVoices,
     last_notice: Option<(bool, u32)>,
     /// Phase 36 : chat reçu (journal, bulles) et voix mixée.
     pub chat: ChatOverlay,
@@ -645,6 +646,7 @@ impl NetSession {
             options,
             started: Instant::now(),
             last_state: ClientState::Connecting,
+            wind: crate::wind_sound::WindVoices::default(),
             last_notice: None,
             camera3d: None,
             vehicles: se_vehicle::VehicleClient::new(),
@@ -749,6 +751,20 @@ impl NetSession {
         if let Some(audio) = audio {
             // Carte son saturée : le bloc de voix est perdu, le suivant repart.
             let _ = audio.play_pcm(se_audio::Bus::Voice, &voice, se_voice::SAMPLE_RATE);
+        }
+    }
+
+    /// Fait entendre le vent du lieu (phase 158 ; `audio` est créé au premier souffle).
+    pub fn play_wind(&mut self, audio: &mut Option<se_audio::AudioEngine>) {
+        if !self.wind.listen(&mut self.engine.world) {
+            return;
+        }
+        if audio.is_none() {
+            *audio = se_audio::AudioEngine::new_or_silent().ok();
+        }
+        if let Some(audio) = audio {
+            // Carte son saturée : le vent réessaie à l'image suivante.
+            let _ = self.wind.play(audio);
         }
     }
 
@@ -1198,6 +1214,7 @@ impl NetApp {
         self.shoot();
         self.session.frame(dt, keys);
         self.session.play_voice(&mut self.audio, dt);
+        self.session.play_wind(&mut self.audio);
         if let Some(position) = self.session.player_position() {
             self.camera = Camera2d::new(position, self.session.options.view_height);
         }
