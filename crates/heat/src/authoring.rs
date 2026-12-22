@@ -251,13 +251,16 @@ pub fn heat_command(world: &mut World, request: &HeatRequest) -> Result<Plan, St
             said.push(format!("face à {celsius} °C"));
         }
     } else if request.stop {
-        if world.get::<HeatSource>(entity).is_none() {
-            return Err(format!("l'entité {id} n'a pas de source de chaleur"));
+        // Une source s'éteint aussi toute seule (`seconds`) : l'arrêter ensuite n'est pas une
+        // erreur, l'objet est déjà dans l'état demandé.
+        if world.get::<HeatSource>(entity).is_some() {
+            commands.push(remove(id, "HeatSource"));
+            said.push("source retirée".to_owned());
+        } else {
+            said.push("déjà sans source".to_owned());
         }
-        commands.push(remove(id, "HeatSource"));
-        said.push("source retirée".to_owned());
     }
-    if commands.is_empty() {
+    if commands.is_empty() && !request.stop {
         return Err(
             "rien à faire : donnez « ignite », « watts », « celsius », « start_celsius » ou « stop »"
                 .to_owned(),

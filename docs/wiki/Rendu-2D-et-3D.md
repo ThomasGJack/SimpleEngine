@@ -11,6 +11,7 @@ Une image posée dans la scène s'appelle un **sprite**. Glisse un PNG du pannea
 | Besoin | Composant | Outil MCP |
 |---|---|---|
 | Une image | `Sprite` | `create_entity`, `place_assets` |
+| Une image devant les autres | `Sprite.layer` (le plus grand est devant) | `set_component` |
 | Un décor en cases (carrées, isométriques ou hexagonales) | `Tilemap` | `tilemap_create`, `tilemap_paint` |
 | Une carte dessinée avec le logiciel Tiled | `Tilemap` | `tilemap_import_tmx` |
 | Une torche, un projecteur | `Light2d` | `light_add` avec `kind: "2d"` |
@@ -51,6 +52,8 @@ Le moteur lit les modèles `.glb`, le format que Blender exporte directement. Gl
 | La caméra du jeu | `Camera3d` | `create_entity` |
 | Des milliers d'arbres ou de rochers identiques | `ScatterField` | `create_entity` |
 | Un modèle très détaillé, allégé tout seul au loin (« Maille ») | `Maille` | `create_entity` |
+
+Un modèle Blender garde toutes ses images : couleur, relief, rugosité et métal, occlusion, émission, couleurs de sommets, vernis, verre et découpe. Branche-les sur le nœud *Principled BSDF*, puis exporte en *glTF Binary*. Ce qui n'est pas affiché (velouté, irisation, images du vernis) est signalé dans la console, et l'IA le voit avec `inspect_model`.
 
 La lumière a sa propre page : [Lumière](Lumiere).
 

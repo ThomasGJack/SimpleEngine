@@ -75,7 +75,7 @@ if destruction.hit({ id = vase, speed = 12, mass = 1 }) then
 end
 ```
 
-Les sortes sont `wall`, `pane` (vitre), `floor`, `crate`, `vase` et `block`. L'objet cède quand le choc dépasse la résistance de sa matière, et le script reçoit `on_break`. Il porte le composant `Breakable` ; `"repair": true` le remet entier.
+Les sortes sont `wall`, `pane` (vitre), `floor`, `crate`, `vase` et `block`. L'objet cède quand le choc dépasse la résistance de sa matière, et le script reçoit `on_break`, une seule fois par objet. Il porte le composant `Breakable` tant qu'il est entier, puis `Rubble` une fois brisé : `world.query("Rubble")` retrouve les objets brisés, et `"repair": true` les remet entiers.
 
 Dans l'éditeur, le menu **Autre** crée un **Objet cassable**. L'inspecteur a les boutons **Rendre cassable**, **Frapper** et **Réparer**.
 

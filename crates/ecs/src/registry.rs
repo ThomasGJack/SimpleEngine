@@ -424,9 +424,36 @@ impl ComponentRegistry {
                 .map_or_else(String::new, |e| format!(" ; {}", e.message(engine)));
             EcsError::UnknownComponent {
                 name: name.to_owned(),
-                known: self.known() + &hint,
+                known: self.what_exists(name) + &hint,
             }
         })
+    }
+
+    /// Erreur d'un composant absent : ce qu'on cherchait sans doute, puis ce qui existe.
+    #[must_use]
+    pub fn unknown(&self, name: &str) -> EcsError {
+        EcsError::UnknownComponent {
+            name: name.to_owned(),
+            known: self.what_exists(name),
+        }
+    }
+
+    fn what_exists(&self, name: &str) -> String {
+        let names = self.names();
+        let mut text = String::new();
+        if let Some(near) = crate::unknown::meant(name, &names) {
+            text = format!("{near} ; ");
+        }
+        // Le registre complet d'un jeu dépasse 150 noms : l'erreur deviendrait illisible.
+        if names.len() > 100 {
+            text.push_str(&format!(
+                "{} composants existent, describe_component les décrit",
+                names.len()
+            ));
+        } else {
+            text.push_str(&format!("composants enregistrés : {}", self.known()));
+        }
+        text
     }
 
     /// `true` si `name` est enregistré.
@@ -635,22 +662,23 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(
-            err.starts_with("composant « Health » inconnu ; composants enregistrés : ")
-                && [
-                    "Model3d",
-                    "Material3d",
-                    "Name",
-                    "ParticleEmitter",
-                    "Occluder2d",
-                    "ScatterField",
-                    "SmokeFire",
-                    "Sprite",
-                    "Tilemap",
-                    "Transform3d",
-                    "Water",
-                ]
-                .iter()
-                .all(|c| err.contains(c)),
+            err.starts_with(
+                "composant « Health » inconnu ; noms proches : Heat ; composants enregistrés : "
+            ) && [
+                "Model3d",
+                "Material3d",
+                "Name",
+                "ParticleEmitter",
+                "Occluder2d",
+                "ScatterField",
+                "SmokeFire",
+                "Sprite",
+                "Tilemap",
+                "Transform3d",
+                "Water",
+            ]
+            .iter()
+            .all(|c| err.contains(c)),
             "{err}"
         );
     }

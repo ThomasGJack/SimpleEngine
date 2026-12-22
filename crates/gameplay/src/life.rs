@@ -273,10 +273,7 @@ impl Default for LifeRng {
 }
 
 fn day_length(world: &mut World) -> f32 {
-    let mut q = world.query::<&DayCycle>();
-    q.iter(world)
-        .next()
-        .map_or(1200.0, |c| c.day_length.max(1.0))
+    DayCycle::now(world).map_or(1200.0, |c| c.day_length.max(1.0))
 }
 
 fn add_moodlet(data: &GameData, mood: &mut Mood, id: &str) {
