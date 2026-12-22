@@ -164,6 +164,7 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::RealMaterial>("RealMaterial");
         let _ = registry.register::<crate::Decal3d>("Decal3d");
         let _ = registry.register::<crate::ParticleEmitter>("ParticleEmitter");
+        let _ = registry.register::<crate::SmokeFire>("SmokeFire");
         let _ = registry.register::<crate::RenderStyle>("RenderStyle");
         let _ = registry.register::<crate::AdvancedRendering>("AdvancedRendering");
         let _ = registry.register::<PointLight>("PointLight");
@@ -465,6 +466,7 @@ mod tests {
                     "ParticleEmitter",
                     "Occluder2d",
                     "ScatterField",
+                    "SmokeFire",
                     "Sprite",
                     "Tilemap",
                     "Transform3d",

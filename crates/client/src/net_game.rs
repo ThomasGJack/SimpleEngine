@@ -12,7 +12,8 @@
 //!   --jitter-ms N         gigue simulée (±)
 //!   --loss P              pertes simulées (0 à 1)
 //!   --interp-ms N         retard d'affichage des autres joueurs (défaut 100)
-//!   --bot carre|aucun     déplacement automatique (démo, tests)
+//!   --bot carre|pilote|aucun  déplacement automatique ; « pilote » : l'IA conduit la voiture
+//!                         du joueur dans un jeu de voiture (démo, tests)
 //!   --protocol-version N  annonce une autre version de protocole (test du refus)
 //!   --token JETON         reprend une session existante
 //!   --connect-token HEX   jeton de connexion du mode sécurisé (outil admin_connect_token)
@@ -36,6 +37,9 @@
 //!
 //! Phase 65 : si le serveur est une ville vivante (`se_living_city`), le client en calcule le
 //! décor lui-même (voir [`crate::city_view`]). `--quality` choisit le préréglage de rendu.
+//!
+//! Phase 171 : si le serveur tient un jeu de voiture, le client construit la route chez lui et
+//! affiche le compteur, les résultats et la caméra du jeu (voir [`crate::race_net`]).
 //!
 //! Touches : ZQSD / WASD (position physique) ou flèches pour se déplacer, `E` ouvre ou ferme la
 //! porte à portée, ramasse ou prend l'objet (ou donne celui qu'on porte à une main VR tendue ;
@@ -72,8 +76,11 @@ use crate::admin_panel::AdminPanel;
 use crate::capture::Capturer;
 use crate::chat_overlay::ChatOverlay;
 use crate::city_view::CityView;
+use crate::game_io::GameIo;
+use crate::game_ui::GameUi;
 use crate::gpu_recovery::{GpuRecovery, GpuState};
 use crate::hud::Hud;
+use crate::race_net::RaceView;
 use crate::update_screen::UpdateScreen;
 use crate::view::{SceneTextures, collect_sprites};
 use crate::view3d::{self, SceneModels};
@@ -98,6 +105,8 @@ pub enum BotPattern {
     None,
     /// Carré de 1 s par côté.
     Square,
+    /// L'IA conduit la voiture du joueur (jeu de voiture).
+    Pilot,
 }
 
 impl BotPattern {
@@ -105,7 +114,7 @@ impl BotPattern {
     #[must_use]
     pub fn input(self, t: f32) -> MoveInput {
         match self {
-            Self::None => MoveInput::default(),
+            Self::None | Self::Pilot => MoveInput::default(),
             Self::Square => match (t as u32) % 4 {
                 0 => MoveInput::new(1, 0),
                 1 => MoveInput::new(0, 1),
@@ -199,13 +208,65 @@ struct LaunchFile {
     /// Plein écran sans bordure.
     #[serde(default)]
     fullscreen: bool,
+    /// Phase 171 : le jeu s'ouvre en solo, son menu rejoint le serveur (action `online`).
+    #[serde(default)]
+    menu: bool,
 }
 
-/// Options lues dans `dir/multijoueur.toml`, `None` si le fichier n'existe pas.
+/// Options lues dans `dir/multijoueur.toml` pour rejoindre le serveur au lancement ; `None`
+/// si le fichier n'existe pas ou si c'est le menu du jeu qui propose la partie en ligne.
 ///
 /// # Errors
 /// Fichier illisible ou d'une autre version.
 pub fn launch_args(dir: &Path) -> Result<Option<Vec<String>>> {
+    Ok(read_launch_file(dir)?.and_then(|(args, menu)| (!menu).then_some(args)))
+}
+
+/// Options pour rejoindre le serveur depuis le menu du jeu (action d'écran `online`) :
+/// `multijoueur.toml` à côté de l'exécutable, sinon la section `[multiplayer]` du projet
+/// ouvert.
+///
+/// # Errors
+/// Fichier illisible, ou jeu sans adresse de serveur.
+pub fn online_args(game: Option<&crate::game::GameSource>) -> Result<Vec<String>> {
+    let beside = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf));
+    if let Some(dir) = beside
+        && let Some((args, _)) = read_launch_file(&dir)?
+    {
+        return Ok(args);
+    }
+    let game = game.context("partie en ligne : lancer le jeu avec --project ou le jeu compilé")?;
+    let settings = game.project.multiplayer.as_ref().with_context(|| {
+        format!(
+            "« {} » n'a pas de section [multiplayer] dans son .seproj",
+            game.project.name
+        )
+    })?;
+    Ok([
+        "--connect",
+        &settings.address,
+        "--name",
+        &visitor_name(),
+        "--title",
+        &game.project.name,
+        "--assets",
+        &game.assets.to_string_lossy(),
+    ]
+    .map(str::to_owned)
+    .to_vec())
+}
+
+/// Nom d'un joueur qui n'en a pas choisi.
+fn visitor_name() -> String {
+    let number = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_micros() % 9000 + 1000);
+    format!("Visiteur {number}")
+}
+
+fn read_launch_file(dir: &Path) -> Result<Option<(Vec<String>, bool)>> {
     let path = dir.join(LAUNCH_FILE);
     if !path.is_file() {
         return Ok(None);
@@ -221,12 +282,7 @@ pub fn launch_args(dir: &Path) -> Result<Option<Vec<String>>> {
             file.version
         );
     }
-    let name = file.name.unwrap_or_else(|| {
-        let number = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.subsec_micros() % 9000 + 1000);
-        format!("Visiteur {number}")
-    });
+    let name = file.name.unwrap_or_else(visitor_name);
     let mut args = vec![
         "--connect".to_owned(),
         file.connect,
@@ -245,7 +301,7 @@ pub fn launch_args(dir: &Path) -> Result<Option<Vec<String>>> {
     if file.fullscreen {
         args.push("--fullscreen".to_owned());
     }
-    Ok(Some(args))
+    Ok(Some((args, file.menu)))
 }
 
 /// Dossier d'assets par défaut : `assets/` à côté de l'exécutable (jeu distribué), sinon
@@ -348,8 +404,11 @@ impl NetOptions {
                 "--bot" => {
                     options.bot = match value("--bot", args.next())?.as_str() {
                         "carre" | "square" => BotPattern::Square,
+                        "pilote" | "pilot" => BotPattern::Pilot,
                         "aucun" | "none" => BotPattern::None,
-                        other => bail!("--bot : « {other} » inconnu ; valeurs : carre, aucun"),
+                        other => {
+                            bail!("--bot : « {other} » inconnu ; valeurs : carre, pilote, aucun")
+                        }
                     };
                 }
                 "--protocol-version" => {
@@ -556,6 +615,8 @@ pub struct NetSession {
     pub vehicles: se_vehicle::VehicleClient,
     /// Ville vivante (phase 65) : décor, caméra, achats.
     pub city: CityView,
+    /// Jeu de voiture (phase 171) : route, écrans, caméra.
+    pub race: RaceView,
     /// Phase 141 : portes, objets et tirs affichés avant la réponse du serveur.
     pub actions: se_action::ActionClient,
     /// Obstacles prêtés à la prédiction du joueur (phase 115).
@@ -617,6 +678,9 @@ impl NetSession {
         engine.world.insert_resource(se_script_api::NetRole::Client);
         // Phase 84 : mains des joueurs VR et objets tenus.
         se_xr::register_xr_components(&mut engine.registry)?;
+        // Phase 171 : jeu de voiture construit ici d'après les réglages du serveur.
+        se_race::state::register_race_components(&mut engine.registry)?;
+        se_audio::register_audio_components(&mut engine.registry)?;
         // Phase 141 : portes, objets et armes, pour prédire les gestes du joueur.
         se_action::register_action_components(&mut engine.registry)?;
         let cache = options.resource_cache.clone().unwrap_or_else(|| {
@@ -630,9 +694,11 @@ impl NetSession {
         let scripts = NetScripts::new(cache, &engine)?;
         let chat = ChatOverlay::new(options.assets.clone());
         let city = CityView::new(options.assets.clone(), options.quality);
+        let race = RaceView::new(options.assets.clone(), options.quality);
         Ok(Self {
             chat,
             city,
+            race,
             walk,
             net,
             engine,
@@ -651,9 +717,13 @@ impl NetSession {
     pub fn frame(&mut self, dt: Duration, keys: MoveInput) {
         let input = match self.options.bot {
             BotPattern::None => keys,
+            BotPattern::Pilot => {
+                self.race
+                    .autopilot(&self.net, &self.vehicles, &mut self.engine.world, dt)
+            }
             bot => bot.input(self.started.elapsed().as_secs_f32()),
         };
-        let input = self.city.input(input);
+        let input = self.race.input(self.city.input(input));
         self.advance(dt, input);
     }
 
@@ -667,6 +737,9 @@ impl NetSession {
         self.walk.take_back(&mut self.engine.world);
         if let Err(e) = self.city.receive(&mut self.net, &mut self.engine) {
             eprintln!("ville : {e:#}");
+        }
+        if let Err(e) = self.race.receive(&mut self.net, &mut self.engine) {
+            eprintln!("jeu de voiture : {e:#}");
         }
         // Même monde physique que le serveur (phase 114) : décor, terrain, obstacles reçus.
         let own = self
@@ -784,7 +857,9 @@ impl NetSession {
         let in_city = self
             .city
             .update(&mut self.engine, dt, server_time, player, vehicle_yaw);
-        let (transform, camera) = in_city.unwrap_or_else(|| {
+        let car = self.vehicles.display_transform(&self.net);
+        let in_race = self.race.update(&mut self.engine.world, dt, car);
+        let (transform, camera) = in_city.or(in_race).unwrap_or_else(|| {
             let eye = player + FOLLOW_OFFSET;
             (
                 Transform3d::from_xyz(eye.x, eye.y, eye.z),
@@ -1053,11 +1128,17 @@ struct NetApp {
     xr_avatars: crate::vr::avatars::XrAvatars,
     /// Bouton de tir tenu, et curseur (pixels) ; phase 141.
     trigger: bool,
-    cursor: Vec2,
     admin_panel: AdminPanel,
     hud: Hud,
     camera: Camera2d,
     pressed: HashSet<KeyCode>,
+    /// Phase 171 : commandes, sons et écrans d'un jeu de voiture.
+    race_io: Option<GameIo>,
+    race_ui: Option<GameUi>,
+    race_held: (bool, bool),
+    cursor: Option<Vec2>,
+    cursor_moved: bool,
+    click: bool,
     last_frame: Instant,
     last_title: Instant,
     /// Rythme des images (phase 97).
@@ -1116,6 +1197,81 @@ impl NetApp {
         MoveInput::new(x, y).with_buttons(buttons)
     }
 
+    /// Phase 171 : commandes du jeu de voiture (`input.toml` : clavier et manette) ; `keys`
+    /// reste utilisé si le jeu n'en a pas.
+    fn race_input(&mut self, keys: MoveInput, dt: Duration) -> MoveInput {
+        let world = &mut self.session.engine.world;
+        let io = self
+            .race_io
+            .get_or_insert_with(|| GameIo::load(world, &self.session.options.assets));
+        io.before_ticks(world, dt);
+        for message in io.messages.drain(..) {
+            println!("{message}");
+        }
+        let Some(actions) = world
+            .get_resource::<se_script::ScriptActions>()
+            .filter(|a| a.contains("race_throttle"))
+        else {
+            return keys;
+        };
+        let held = |name: &str| i8::from(actions.pressed(name));
+        let buttons = if held("race_handbrake") > 0 {
+            se_vehicle::controls::BUTTON_HANDBRAKE
+        } else {
+            0
+        };
+        let input = MoveInput::new(
+            held("race_right") - held("race_left"),
+            held("race_throttle") - held("race_brake"),
+        )
+        .with_buttons(buttons);
+        let now = (held("race_respawn") > 0, held("race_camera") > 0);
+        let before = std::mem::replace(&mut self.race_held, now);
+        if now.0 && !before.0 {
+            self.session.race.respawn(&mut self.session.net);
+        }
+        if now.1 && !before.1 {
+            self.session.race.next_camera();
+        }
+        input
+    }
+
+    /// Un écran à boutons du jeu de voiture est ouvert : Entrée valide au lieu d'ouvrir le chat.
+    fn race_menu(&self) -> bool {
+        self.race_ui.is_some()
+            && self
+                .session
+                .engine
+                .world
+                .get_non_send::<se_ui::UiFlow>()
+                .and_then(|flow| flow.current())
+                .is_some_and(|screen| screen != "course_hud")
+    }
+
+    /// Phase 171 : écrans et sons du jeu de voiture. `true` : le joueur quitte.
+    fn race_frame(&mut self, size: (u32, u32)) -> bool {
+        let session = &mut self.session;
+        let world = &mut session.engine.world;
+        let assets = session.options.assets.clone();
+        for message in crate::race_view::ensure_ui(&mut self.race_ui, world, &assets) {
+            println!("{message}");
+        }
+        if let Some(io) = &mut self.race_io {
+            io.after_ticks(world);
+        }
+        let Some(ui) = &mut self.race_ui else {
+            return false;
+        };
+        let pointer = self.cursor.filter(|_| self.cursor_moved || self.click);
+        let events = ui.frame(world, &session.engine.registry, size, pointer, self.click);
+        self.cursor_moved = false;
+        self.click = false;
+        for message in ui.messages.drain(..) {
+            println!("{message}");
+        }
+        session.race.on_ui(world, &events)
+    }
+
     /// Agit sur ce qui est à portée : porte, objet à ramasser ou à prendre, objet porté à
     /// donner ou à lâcher. L'effet se voit tout de suite, le serveur décide.
     fn use_object(&mut self) {
@@ -1136,7 +1292,9 @@ impl NetApp {
             return;
         }
         let size = Vec2::new(size.0 as f32, size.1 as f32);
-        self.session.shoot_at(self.cursor, size, &self.camera);
+        if let Some(cursor) = self.cursor {
+            self.session.shoot_at(cursor, size, &self.camera);
+        }
     }
 
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
@@ -1183,8 +1341,21 @@ impl NetApp {
         } else {
             self.keys()
         };
-        self.shoot();
+        let racing = self.session.race.active();
+        let keys = if racing && !self.session.chat.typing() {
+            self.race_input(keys, dt)
+        } else {
+            keys
+        };
+        if !racing {
+            self.shoot();
+        }
         self.session.frame(dt, keys);
+        if let Some(size) = self.renderer.as_ref().filter(|_| racing).map(|r| r.size())
+            && self.race_frame(size)
+        {
+            event_loop.exit();
+        }
         self.session.play_voice(&mut self.audio, dt);
         if let Some(position) = self.session.player_position() {
             self.camera = Camera2d::new(position, self.session.options.view_height);
@@ -1207,6 +1378,9 @@ impl NetApp {
                 self.admin_panel.gpu_lost();
                 self.update_screen.gpu_lost();
                 self.session.chat.gpu_lost();
+                if let Some(ui) = &mut self.race_ui {
+                    ui.gpu_lost();
+                }
             }
             GpuState::Waiting => {
                 std::thread::sleep(Duration::from_millis(5));
@@ -1250,6 +1424,9 @@ impl NetApp {
             let size = renderer.size();
             let session = &mut self.session;
             let mut sprites = self.hud.sprites(&labels, renderer, &camera, size)?;
+            if let Some(ui) = &mut self.race_ui {
+                sprites.extend(ui.sprites(&session.engine.world, renderer, &camera, size)?);
+            }
             sprites.extend(session.chat.sprites(renderer, &camera, size, &|_| None)?);
             sprites.extend(
                 self.admin_panel
@@ -1344,6 +1521,17 @@ impl ApplicationHandler for NetApp {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        // Phase 171 : le jeu de voiture a ses propres commandes et écrans.
+        if let WindowEvent::KeyboardInput { event, .. } = &event
+            && !self.session.chat.typing()
+        {
+            if let Some(io) = &mut self.race_io {
+                io.handle_key_event(event);
+            }
+            if let Some(ui) = &mut self.race_ui {
+                ui.handle_key_event(event);
+            }
+        }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
@@ -1360,7 +1548,7 @@ impl ApplicationHandler for NetApp {
                         ..
                     },
                 ..
-            } if self.session.chat.typing() || code == KeyCode::Enter => {
+            } if self.session.chat.typing() || (code == KeyCode::Enter && !self.race_menu()) => {
                 // Phase 36 : saisie du chat (Entrée ouvre / envoie, Échap annule).
                 if state == ElementState::Pressed {
                     match code {
@@ -1393,6 +1581,8 @@ impl ApplicationHandler for NetApp {
                     },
                 ..
             } => match state {
+                // Les écrans du jeu de voiture s'occupent d'Échap (pause, quitter).
+                ElementState::Pressed if code == KeyCode::Escape && self.race_ui.is_some() => {}
                 ElementState::Pressed if code == KeyCode::Escape => event_loop.exit(),
                 ElementState::Pressed => {
                     if !self.admin_panel.key(code, &mut self.session.net)
@@ -1418,18 +1608,28 @@ impl ApplicationHandler for NetApp {
                     self.pressed.remove(&code);
                 }
             },
-            WindowEvent::Focused(false) => {
-                self.pressed.clear();
-                self.trigger = false;
-            }
             WindowEvent::CursorMoved { position, .. } => {
-                self.cursor = Vec2::new(position.x as f32, position.y as f32);
+                self.cursor = Some(Vec2::new(position.x as f32, position.y as f32));
+                self.cursor_moved = true;
             }
             WindowEvent::MouseInput {
                 state,
                 button: MouseButton::Left,
                 ..
-            } => self.trigger = state == ElementState::Pressed,
+            } => {
+                self.trigger = state == ElementState::Pressed;
+                self.click |= self.trigger;
+            }
+            WindowEvent::Focused(false) => {
+                self.pressed.clear();
+                self.trigger = false;
+                if let Some(io) = &mut self.race_io {
+                    io.release_all(&mut self.session.engine.world);
+                }
+                if let Some(ui) = &mut self.race_ui {
+                    ui.release_all();
+                }
+            }
             WindowEvent::RedrawRequested => {
                 if let Err(err) = self.redraw(event_loop) {
                     self.error = Some(err);
@@ -1464,13 +1664,18 @@ fn run_window(options: NetOptions) -> Result<()> {
         audio: None,
         xr_avatars: crate::vr::avatars::XrAvatars::default(),
         trigger: false,
-        cursor: Vec2::ZERO,
         admin_panel: AdminPanel::new(assets.clone(), admin_token),
         hud: Hud::new(assets.clone()),
         textures: SceneTextures::new(assets.clone()),
         models: SceneModels::new(assets),
         camera: Camera2d::new(Vec2::ZERO, VIEW_HEIGHT),
         pressed: HashSet::new(),
+        race_io: None,
+        race_ui: None,
+        race_held: (false, false),
+        cursor: None,
+        cursor_moved: false,
+        click: false,
         last_frame: now,
         last_title: now,
         pacing: crate::pacing::Pacing::new(crate::pacing::PacingOptions::default()),

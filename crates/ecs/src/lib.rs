@@ -48,6 +48,8 @@ mod real_material;
 mod registry;
 mod render_settings;
 mod scatter;
+mod smoke_fire;
+mod smoke_fire_text;
 mod ui_label;
 
 pub use bevy_ecs;
@@ -97,4 +99,8 @@ pub use render_settings::{
     TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
 };
 pub use scatter::ScatterField;
+pub use smoke_fire::{
+    EffectPreview, EffectStart, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,
+};
+pub use smoke_fire_text::{FireEffect, fire_from_text, sparks};
 pub use ui_label::{LabelAnchor, UiLabel};

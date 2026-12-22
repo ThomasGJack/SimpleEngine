@@ -644,6 +644,12 @@ pub struct Scene3d {
     pub shader_requests: Vec<(usize, String)>,
     /// Émetteurs de particules (phase 23).
     pub particles: Vec<se_render::ParticleSystem>,
+    /// Fumées et feux simulés (phase 123).
+    pub volumes: Vec<se_render::VolumeSystem>,
+    /// Objets solides que les effets ne traversent pas (phase 123).
+    pub obstacles: Vec<se_render::Obstacle>,
+    /// Sol du terrain sous chaque effet (phase 123).
+    pub grounds: Vec<se_render::GroundPatch>,
     /// Décals (phase 23).
     pub decals: Vec<se_render::DecalInstance>,
     /// Style de l'image (phase 23).
@@ -932,11 +938,18 @@ struct FrameSettings {
     post: PostSettings,
     dt: f32,
     continuous: bool,
+    /// Temps écoulé depuis le tick (s), ajouté à celui des effets.
+    ahead: f32,
     upscaling: se_render::Upscaling,
 }
 
 /// Phase 131 : une image par vue (plein écran ou écran partagé).
 impl Scene3d {
+    /// Phase 123 : ce que la fumée contourne et où les étincelles rebondissent.
+    pub(crate) fn gather_solids(&mut self, world: &mut World, three: &Renderer3d) {
+        (self.obstacles, self.grounds) = crate::smoke_fire::gather_solids(self, world, three);
+    }
+
     fn view_list(&self, camera: Camera3d) -> Vec<(se_render::ViewRect, Camera3d)> {
         if self.views.is_empty() {
             vec![(se_render::ViewRect::FULL, camera)]
@@ -982,8 +995,12 @@ impl Scene3d {
                     movers,
                     point_lights: &self.point_lights,
                     reflection_probe: self.reflection_probe,
-                    time: self.time,
+                    // Dans la fenêtre, les effets avancent entre deux ticks.
+                    time: self.time + settings.ahead,
                     particles: &self.particles,
+                    volumes: &self.volumes,
+                    obstacles: &self.obstacles,
+                    grounds: &self.grounds,
                     decals: &self.decals,
                     style: self.style,
                     upscaling: settings.upscaling,
@@ -1012,6 +1029,7 @@ pub fn has_3d(world: &mut World) -> bool {
             bevy_ecs::query::With<se_ecs::LiquidTank>,
             bevy_ecs::query::With<se_ecs::GrassField>,
             bevy_ecs::query::With<se_ecs::ParticleEmitter>,
+            bevy_ecs::query::With<se_ecs::SmokeFire>,
             bevy_ecs::query::With<se_ecs::Decal3d>,
         )>>()
         .iter(world)
@@ -1054,6 +1072,9 @@ where
         time: 0.0,
         shader_requests: Vec::new(),
         particles: Vec::new(),
+        volumes: Vec::new(),
+        obstacles: Vec::new(),
+        grounds: Vec::new(),
         decals: Vec::new(),
         style: se_render::StyleSettings::default(),
         quality: None,
@@ -1069,6 +1090,7 @@ where
         .map_or(0.05, |s| s.0);
     scene.time = time;
     let mut light_found = false;
+    let effects = crate::smoke_fire::EffectClock::new(world);
     // Chemin rapide (phase 65) : les `Model3d` sont lus par une requête typée, sans chercher
     // une vingtaine de composants rares sur chaque entité (≈ 450 ns par entité : 23 ms par
     // image pour une ville de 50 000 pièces). Même ordre qu'avant : celui de la scène.
@@ -1275,10 +1297,21 @@ where
             scene.settings = Some(settings.clone());
         }
         if let Some(emitter) = entity_ref.get::<se_ecs::ParticleEmitter>() {
-            scene.particles.push(crate::effects3d::particle_system(
-                entity.to_bits(),
-                transform.matrix(),
-                emitter,
+            let mut system =
+                crate::effects3d::particle_system(entity.to_bits(), transform.matrix(), emitter);
+            system.params.start = effects.start(entity, entity_ref.get(), time);
+            scene.particles.push(system);
+        }
+        if let Some(fire) = entity_ref.get::<se_ecs::SmokeFire>() {
+            let start = effects.start(entity, entity_ref.get(), time);
+            let stop = entity_ref
+                .get::<se_ecs::EffectStart>()
+                .and_then(|s| s.stop.map(|stop| stop - s.start));
+            scene.volumes.extend(crate::smoke_fire::volume_system(
+                (entity.to_bits(), transform.translation),
+                fire,
+                (start, stop.filter(|_| !effects.shows(entity))),
+                effects.wind,
             ));
         }
         if let Some(decal) = entity_ref.get::<se_ecs::Decal3d>() {
@@ -1401,7 +1434,7 @@ fn rare_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<Entity>
         With<se_ecs::GrassField>,
         With<se_ecs::PointLight>,
         With<se_ecs::ReflectionProbe>,
-        With<se_ecs::DirectionalLight>,
+        Or<(With<se_ecs::DirectionalLight>, With<se_ecs::SmokeFire>)>,
     )>>();
     let mut list: Vec<(u64, u32, Entity)> = q
         .iter(world)
@@ -1529,7 +1562,8 @@ pub(crate) fn prepare_post(
 /// Met à jour l'état de Lueur, de Myriade et du ray tracing (outils MCP `get_lueur`,
 /// `get_myriade`, `get_ray_tracing`) et le profil de l'image (phase 91, `get_render_profile`)
 /// dans [`RenderInfo`] après l'image.
-pub(crate) fn publish_lueur(world: &mut World, three: &Renderer3d) {
+pub(crate) fn publish_lueur(world: &mut World, gpu: &se_render::GpuContext, three: &Renderer3d) {
+    crate::smoke_fire::publish(world, gpu, three);
     let state = three.lueur_stats().to_json();
     let lights = three.myriade_stats().to_json();
     let rt = three.ray_tracing_stats().to_json();
@@ -1631,8 +1665,13 @@ pub fn render_window(
         post,
         dt,
         continuous: true,
+        ahead: alpha.clamp(0.0, 1.0)
+            * world
+                .get_resource::<se_core::FixedStep>()
+                .map_or(0.0, |s| s.0),
         upscaling: models.upscaling_for(scene.quality.as_ref()),
     };
+    scene.gather_solids(world, renderer.renderer_3d()?);
     let views = scene.view_list(camera);
     let instances = scene.view_instances(&views);
     let movers = scene.movers();
@@ -1645,7 +1684,8 @@ pub fn render_window(
         }
     };
     let count = instances.first().map_or(0, Vec::len);
-    publish_lueur(world, renderer.renderer_3d()?);
+    let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+    publish_lueur(world, gpu, three);
     if !agents.is_empty() {
         let stats = models.crowd.stats(renderer.renderer_3d()?, None);
         world.insert_resource(stats);
@@ -1905,6 +1945,7 @@ fn offscreen_frame<T>(
         post,
         dt: 1.0 / 60.0,
         continuous: false,
+        ahead: 0.0,
         // Capture : échelle fixe (pas de résolution dynamique hors écran).
         upscaling: scene
             .quality
@@ -1913,13 +1954,15 @@ fn offscreen_frame<T>(
                 crate::effects3d::upscaling(q, None)
             }),
     };
+    scene.gather_solids(&mut engine.world, renderer.renderer_3d()?);
     let views = scene.view_list(camera);
     let instances = scene.view_instances(&views);
     let movers = scene.movers();
     let frames = scene.frames(&views, &instances, (&agents, &movers), &frame);
     let rects: Vec<_> = views.iter().map(|(rect, _)| *rect).collect();
     let image = render(renderer, &rects, &frames)?;
-    publish_lueur(&mut engine.world, renderer.renderer_3d()?);
+    let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+    publish_lueur(&mut engine.world, gpu, three);
     if !agents.is_empty() {
         let stats = models.crowd.stats(renderer.renderer_3d()?, None);
         engine.world.insert_resource(stats);
