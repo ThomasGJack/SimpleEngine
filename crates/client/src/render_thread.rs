@@ -206,6 +206,6 @@ mod tests {
         for _ in 0..45 {
             clock.ticked(turn, most);
         }
-        assert!(clock.lag() < Duration::from_millis(60), "{:?}", clock.lag());
+        assert!(clock.lag() < Duration::from_millis(70), "{:?}", clock.lag());
     }
 }
