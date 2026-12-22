@@ -666,12 +666,8 @@ mod tests {
             let sample = circle(160.0).sample(100.0);
             let p = sample.at(0.0);
             let far = Vec2::new(p.x, p.z) + Vec2::new(sample.dir.x, sample.dir.y) * 6.0;
-            let g = RaceGround::new(circle(160.0), Landscape::City, 9, true).with_obstacles([
-                Obstacle {
-                    center: far,
-                    radius,
-                },
-            ]);
+            let g = RaceGround::new(circle(160.0), Landscape::City, 9, true)
+                .with_obstacles([Obstacle::round(far, radius)]);
             let from = p + Vec3::Y * 1.5;
             (g, from, Vec3::new(sample.dir.x, 0.0, sample.dir.y))
         };
