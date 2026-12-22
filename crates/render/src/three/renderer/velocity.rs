@@ -297,6 +297,8 @@ impl Renderer3d {
         let eye = frame.camera.position;
 
         let mut palette: Vec<Mat4> = Vec::new();
+        let mut wanted: Vec<WantedPose> = Vec::new();
+        let mut copies: Vec<(usize, std::ops::Range<usize>)> = Vec::new();
         let mut joints: Vec<Mat4> = vec![Mat4::IDENTITY];
         let mut objects = HashMap::with_capacity(frame.movers.len());
         let mut meshes: Vec<(f32, MeshDraw)> = Vec::new();
@@ -343,10 +345,17 @@ impl Renderer3d {
                 }) {
                     Some(given) => palette.extend_from_slice(given),
                     None => {
-                        let (clip, time, looping) = instance
-                            .pose
-                            .map_or((None, 0.0, true), |p| (p.clip, p.time, p.looping));
-                        skeleton.sample_pose(clip, time, looping, &mut palette);
+                        let pose = instance.pose.unwrap_or(AnimationPose {
+                            clip: None,
+                            time: 0.0,
+                            looping: true,
+                        });
+                        wanted.push(WantedPose::reserve(
+                            instance.model,
+                            pose,
+                            skeleton,
+                            &mut palette,
+                        ));
                     }
                 }
                 kept.1 = palette.len() as u32 - kept.0;
@@ -382,7 +391,9 @@ impl Renderer3d {
             if kept.1 > 0 {
                 let range = |(start, n): (u32, u32)| start as usize..(start + n) as usize;
                 offsets[0] = joints.len() as u32;
-                joints.extend_from_slice(&palette[range(kept)]);
+                // Pose encore à calculer : recopiée à la fin.
+                copies.push((joints.len(), range(kept)));
+                joints.resize(joints.len() + kept.1 as usize, Mat4::IDENTITY);
                 offsets[1] = offsets[0];
                 if before.joints.1 == kept.1
                     && let Some(old) = history.palette.get(range(before.joints))
@@ -394,6 +405,11 @@ impl Renderer3d {
             let raw = matrices.motion(&instance.transform, &before.transform, offsets);
             let lod = metric.pick(model, &sphere);
             meshes.push((distance, (instance.model.0, lod, raw)));
+        }
+        self.fill_poses(&wanted, &mut palette);
+        for (at, from) in copies {
+            let to = at..at + from.len();
+            joints[to].copy_from_slice(&palette[from]);
         }
         let mut crowd = HashMap::with_capacity(frame.crowd.len());
         for agent in frame.crowd {

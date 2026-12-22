@@ -222,72 +222,122 @@ pub fn senses_step(world: &mut World) {
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
     let tick = world.get_resource::<Tick>().map_or(0, |t| t.0);
     make_noises(world, dt);
-    let mut noises = world.get_resource_or_insert_with(Noises::default).take();
-    let mut query = world.query::<(Entity, &EntityId, &Senses)>();
-    let mut perceivers: Vec<(Entity, EntityId, Senses)> = query
-        .iter(world)
-        .map(|(e, id, s)| (e, *id, s.clone()))
+    let noises = world.get_resource_or_insert_with(Noises::default).take();
+    let noise_count = noises.len();
+    let mut noises: Vec<(Noise, Option<Entity>)> = noises
+        .into_iter()
+        .filter(|n| !is_animated_step(n))
+        .map(|n| {
+            let source = n.source.and_then(|id| find_entity(world, id));
+            (n, source)
+        })
         .collect();
+    let mut walls = world.remove_resource::<SoundWalls>().unwrap_or_default();
+    let mut query = world.query::<(Entity, &EntityId, &Senses)>();
+    // Rien n'est écrit avant la fin du pas : tout le monde lit le même monde.
+    let view: &World = world;
+    let mut perceivers: Vec<Perceiver<'_>> =
+        query.iter(view).map(|(e, id, s)| (e, *id, s)).collect();
     let mut stats = SensesStats {
         perceivers: perceivers.len(),
-        noises: noises.len(),
+        noises: noise_count,
         ..SensesStats::default()
     };
     if perceivers.is_empty() {
+        world.insert_resource(walls);
         world.insert_resource(stats);
         return;
     }
     perceivers.sort_unstable_by_key(|p| p.1);
     // Un PNJ ne s'alarme pas des sons d'un autre : deux gardes se répondraient sans fin.
-    noises.retain(|n| {
-        !is_animated_step(n)
-            && (n.kind != "sound"
-                || n.source
-                    .and_then(|id| find_entity(world, id))
-                    .is_none_or(|e| world.get::<Senses>(e).is_none()))
+    noises.retain(|(n, source)| {
+        n.kind != "sound" || source.is_none_or(|e| view.get::<Senses>(e).is_none())
     });
-    let targets = targets(world, &perceivers, &mut stats);
+    let targets = targets(view, &perceivers, &mut stats);
     stats.targets = targets.values().map(Vec::len).sum();
-    let heard = sounds(world, &perceivers, &noises, tick, &mut stats);
+    let heard = sounds(view, &mut walls.0, &perceivers, &noises, tick, &mut stats);
+    // Chaque PNJ ne lit que le monde et n'écrit que son propre état : calculés sur plusieurs
+    // cœurs, puis appliqués dans l'ordre des identifiants.
+    let (targets, heard) = (&targets, &heard);
+    let passed = se_core::par_map(&perceivers, 64, |i, (entity, id, senses)| {
+        perceive(
+            view,
+            (*entity, *id, senses),
+            targets
+                .get(&senses.detects)
+                .map_or(&[][..], |v| v.as_slice()),
+            heard[i].clone(),
+            (tick, dt),
+        )
+    });
     let mut signals = Vec::new();
     let mut written = Vec::new();
-    for ((entity, id, senses), mut heard) in perceivers.into_iter().zip(heard) {
-        let Some(mut body) = Body::of(world, entity) else {
-            continue;
-        };
-        let before = world.get::<Perception>(entity);
-        let mut perception = before.cloned().unwrap_or_default();
-        let every = interval(senses.rate_hz, dt);
-        let looks = (tick + id.0).is_multiple_of(every);
-        let mut mind = Mind {
-            world,
-            id,
-            senses: &senses,
-            body: &mut body,
-            p: &mut perception,
-            targets: targets.get(&senses.detects).map_or(&[][..], Vec::as_slice),
-            dt,
-            signals: &mut signals,
-        };
-        mind.posture();
-        mind.age();
-        if looks {
-            #[allow(clippy::cast_precision_loss)]
-            let step = every as f32 * dt;
-            stats.looks += mind.see(step);
-        }
-        let refreshed = mind.listen(&mut heard) | mind.lose();
-        mind.think(refreshed);
-        if before != Some(&perception) {
-            written.push((entity, perception));
+    for (step, (entity, ..)) in passed.into_iter().zip(&perceivers) {
+        stats.looks += step.looks;
+        signals.extend(step.signals);
+        if let Some(p) = step.perception {
+            written.push((*entity, p));
         }
     }
+    world.insert_resource(walls);
     world.insert_batch(written);
     let mut journal = world.get_resource_or_insert_with(Signals::default);
     for signal in signals {
         journal.push(signal);
     }
     world.insert_resource(stats);
+}
+
+/// Un PNJ qui perçoit.
+type Perceiver<'a> = (Entity, EntityId, &'a Senses);
+
+/// Ce qui change pour un PNJ pendant un pas.
+#[derive(Default)]
+struct Passed {
+    looks: usize,
+    signals: Vec<Signal>,
+    /// Nouvelle perception, si elle a changé.
+    perception: Option<Perception>,
+}
+
+/// Un pas des sens d'un PNJ.
+fn perceive(
+    world: &World,
+    (entity, id, senses): (Entity, EntityId, &Senses),
+    targets: &[Target],
+    mut heard: Vec<HeardNoise>,
+    (tick, dt): (u64, f32),
+) -> Passed {
+    let mut out = Passed::default();
+    let Some(mut body) = Body::of(world, entity) else {
+        return out;
+    };
+    let before = world.get::<Perception>(entity);
+    let mut perception = before.cloned().unwrap_or_default();
+    let every = interval(senses.rate_hz, dt);
+    let mut mind = Mind {
+        world,
+        id,
+        senses,
+        body: &mut body,
+        p: &mut perception,
+        targets,
+        dt,
+        signals: &mut out.signals,
+    };
+    mind.posture();
+    mind.age();
+    if (tick + id.0).is_multiple_of(every) {
+        #[allow(clippy::cast_precision_loss)]
+        let step = every as f32 * dt;
+        out.looks = mind.see(step);
+    }
+    let refreshed = mind.listen(&mut heard) | mind.lose();
+    mind.think(refreshed);
+    if before != Some(&perception) {
+        out.perception = Some(perception);
+    }
+    out
 }
 
 fn interval(rate_hz: f32, dt: f32) -> u64 {
@@ -298,8 +348,8 @@ fn interval(rate_hz: f32, dt: f32) -> u64 {
 
 /// Entités guettées, par liste de composants, triées par X.
 fn targets(
-    world: &mut World,
-    perceivers: &[(Entity, EntityId, Senses)],
+    world: &World,
+    perceivers: &[Perceiver<'_>],
     stats: &mut SensesStats,
 ) -> BTreeMap<Vec<String>, Vec<Target>> {
     let mut lists: BTreeMap<Vec<String>, Vec<Target>> = BTreeMap::new();
@@ -308,28 +358,28 @@ fn targets(
             lists.insert(senses.detects.clone(), Vec::new());
         }
     }
-    let registry = world
-        .get_resource::<KnownComponents>()
-        .map(|k| k.0.clone())
-        .unwrap_or_default();
+    let empty = KnownComponents::default();
+    let registry = &world.get_resource::<KnownComponents>().unwrap_or(&empty).0;
     for name in lists.keys().flatten() {
         if !registry.contains(name) && !stats.unknown_detects.contains(name) {
             stats.unknown_detects.push(name.clone());
         }
     }
-    let mut query = world.query::<(Entity, &EntityId, Option<&Transform>, Option<&Transform3d>)>();
-    let all: Vec<(Entity, EntityId)> = query
-        .iter(world)
-        .filter(|(_, _, flat, deep)| flat.is_some() || deep.is_some())
-        .map(|(e, id, _, _)| (e, *id))
-        .collect();
     for (names, list) in &mut lists {
-        for (entity, id) in &all {
-            if names.iter().any(|n| registry.has(world, *entity, n))
-                && let Some(body) = Body::of(world, *entity)
-            {
-                list.push(Target { id: *id, body });
+        // Toutes les entités d'un archétype portent les mêmes composants : une seule est testée.
+        for archetype in world.archetypes().iter() {
+            let entities = archetype.entities();
+            let Some(first) = entities.first() else {
+                continue;
+            };
+            if !names.iter().any(|n| registry.has(world, first.id(), n)) {
+                continue;
             }
+            list.extend(entities.iter().filter_map(|e| {
+                let id = *world.get::<EntityId>(e.id())?;
+                let body = Body::of(world, e.id())?;
+                Some(Target { id, body })
+            }));
         }
         list.sort_unstable_by(|a, b| {
             a.body
@@ -357,13 +407,17 @@ struct SoundWalls(Acoustics);
 
 /// Ce que chaque PNJ entend ce tick, dans l'ordre de `perceivers`.
 fn sounds(
-    world: &mut World,
-    perceivers: &[(Entity, EntityId, Senses)],
-    noises: &[Noise],
+    world: &World,
+    walls: &mut Acoustics,
+    perceivers: &[Perceiver<'_>],
+    noises: &[(Noise, Option<Entity>)],
     tick: u64,
     stats: &mut SensesStats,
 ) -> Vec<Vec<HeardNoise>> {
     let mut out: Vec<Vec<HeardNoise>> = vec![Vec::new(); perceivers.len()];
+    if noises.is_empty() {
+        return out;
+    }
     // Oreilles triées par X : un bruit ne teste que celles à sa portée.
     let mut ears: Vec<(Vec3, usize, bool)> = perceivers
         .iter()
@@ -374,7 +428,7 @@ fn sounds(
             Some((body.eye(s.sight.eye_height), i, body.flat))
         })
         .collect();
-    if noises.is_empty() || ears.is_empty() {
+    if ears.is_empty() {
         return out;
     }
     ears.sort_unstable_by(|a, b| a.0.x.total_cmp(&b.0.x).then(a.1.cmp(&b.1)));
@@ -382,11 +436,10 @@ fn sounds(
         .iter()
         .map(|p| p.2.hearing.acuity)
         .fold(0.0, f32::max);
-    let mut walls = world.remove_resource::<SoundWalls>().unwrap_or_default();
     let mut fresh = false;
-    for noise in noises {
+    for (noise, source) in noises {
+        let source = *source;
         let reach = audible_range(noise.loudness, THRESHOLD_DB - finest);
-        let source = noise.source.and_then(|id| find_entity(world, id));
         let start = ears.partition_point(|e| e.0.x < noise.position.x - reach);
         for (ear, i, flat) in &ears[start..] {
             if ear.x > noise.position.x + reach {
@@ -403,11 +456,11 @@ fn sounds(
             }
             if !fresh {
                 // Les réglages douteux sont déjà signalés par la console audio.
-                let _ = refresh_acoustics(world, &mut walls.0);
+                let _ = refresh_acoustics(world, walls);
                 fresh = true;
             }
             stats.sounds += 1;
-            let h = hear(world, &walls.0, *listener, *ear, noise, source, floor);
+            let h = hear(world, walls, *listener, *ear, noise, source, floor);
             if h.level >= floor {
                 out[*i].push(HeardNoise {
                     kind: noise.kind.clone(),
@@ -418,7 +471,6 @@ fn sounds(
             }
         }
     }
-    world.insert_resource(walls);
     out
 }
 

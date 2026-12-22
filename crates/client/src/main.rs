@@ -1974,10 +1974,11 @@ impl App {
         let Some(renderer) = &mut self.renderer else {
             return Ok(());
         };
-        if let Some(shown) = self.shown.take() {
-            shown.recycle(&mut self.models);
-        }
         let (status, picture) = if is_3d {
+            // L'image d'avant a fini de servir : sa liste de modèles passe à la suivante.
+            if let Some(shown) = self.shown.take() {
+                shown.recycle(&mut self.models);
+            }
             let (status, frame) = view3d::render_window_kept(
                 renderer,
                 &mut self.engine.world,

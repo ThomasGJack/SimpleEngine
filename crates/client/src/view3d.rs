@@ -580,7 +580,7 @@ impl SceneModels {
     /// ne change (phase 146). Facultatif : sans cet appel, la liste est refaite.
     pub fn recycle(&mut self, scene: Scene3d) {
         self.kept
-            .give_back(scene.turn, scene.instances, scene.entities);
+            .give_back(scene.revision, scene.instances, scene.entities);
     }
 
     /// Change chaque fois qu'un `Model3d` de la scène change ou bouge.
@@ -646,8 +646,6 @@ pub struct Scene3d {
     pub light: DirectionalLight,
     /// Modèles à dessiner, dans l'ordre de la scène.
     pub instances: Vec<ModelInstance>,
-    /// Tour de lecture de la scène (voir [`SceneModels::recycle`]).
-    pub(crate) turn: u64,
     /// Réglages de rendu de la scène (premier composant `RenderSettings` trouvé).
     pub settings: Option<RenderSettings>,
     /// Animations demandées : (indice dans `instances`, clip, temps, boucle).
@@ -696,6 +694,8 @@ pub struct Scene3d {
     pub point_lights: Vec<PointLight>,
     /// Sonde de réflexion (premier composant `ReflectionProbe`, phase 20).
     pub reflection_probe: Option<ReflectionProbe>,
+    /// Révision de la liste des modèles (voir [`crate::model_cache`]).
+    pub(crate) revision: u64,
 }
 
 /// Phase 124 : ensemble d'entités, un bit par indice : tester 200 000 objets par image doit
@@ -1102,7 +1102,6 @@ where
     E: std::error::Error + Send + Sync + 'static,
 {
     let mut scene = Scene3d {
-        turn: 0,
         camera: None,
         views: Vec::new(),
         light: DirectionalLight::default(),
@@ -1131,6 +1130,7 @@ where
         quality: None,
         point_lights: Vec::new(),
         reflection_probe: None,
+        revision: 0,
     };
     let time = world.get_resource::<se_core::Tick>().map_or(0, |t| t.0) as f32
         * world
@@ -1159,7 +1159,6 @@ where
         }
     }
     let mut moving = Vec::new();
-    scene.turn = models.kept.turn();
     (scene.instances, scene.entities) = lent.unwrap_or_else(|| models.kept.buffers());
     let mut order: Vec<((u64, u32), u32)> = Vec::new();
     let mut rows: Vec<(Entity, ModelId, Transform3d, [f32; 4], u32)> = Vec::new();
@@ -1226,13 +1225,22 @@ where
     let extra_time = alpha.clamp(0.0, 1.0) * step;
     scene.instances.reserve(order.len());
     scene.entities.reserve(order.len());
+    // Animation avancée (phase 31) : poses calculées sur le CPU, à l'instant affiché.
+    let posed: Vec<(Entity, glam::Mat4)> = order
+        .iter()
+        .map(|(_, row)| &rows[*row as usize])
+        .filter(|r| advanced.contains(&r.0))
+        .map(|r| (r.0, r.2.matrix()))
+        .collect();
+    let mut poses = se_anim::entity_palettes(world, &posed, extra_time).into_iter();
     for (_, row) in order {
         let (entity, id, transform, tint, extra) = rows[row as usize];
         let mut extra = extras.get_mut(extra as usize).map(std::mem::take);
         let matrix = transform.matrix();
-        // Animation avancée (phase 31) : pose calculée sur le CPU, à l'instant affiché.
         let joints = if advanced.contains(&entity) {
-            se_anim::entity_palette(world, entity, extra_time, Some(matrix))
+            poses
+                .next()
+                .flatten()
                 .filter(|p| !p.is_empty())
                 .and_then(|p| {
                     let start = u32::try_from(scene.joint_palette.len()).ok()?;
@@ -1279,6 +1287,7 @@ where
             .kept
             .remember(scene.instances.len(), moving, reusable);
     }
+    scene.revision = models.kept.revision();
     // Écran partagé : caméras des joueurs. Une seule : elle devient la caméra de la scène.
     for view in crate::split_view::views_3d(world) {
         let Ok(entity) = world.get_entity(view.entity) else {
@@ -1716,8 +1725,8 @@ pub struct WindowFrame {
     agents: Vec<se_render::CrowdAgent>,
     movers: Vec<se_render::Mover>,
     views: Vec<(se_render::ViewRect, Camera3d)>,
-    /// Objets de chaque vue, copiés seulement s'ils dépendent de la vue ou se déplacent entre
-    /// deux états ; vide : ceux de `scene`.
+    /// Une liste par vue, que les images intermédiaires déplacent ; une seule, prise à la
+    /// scène, quand les vues partagent leurs objets.
     instances: Vec<Vec<ModelInstance>>,
     settings: FrameSettings,
     blend: Option<crate::frame_blend::Blend3d>,
@@ -1727,22 +1736,55 @@ impl WindowFrame {
     /// Nombre d'objets et de personnages.
     #[must_use]
     pub fn object_count(&self) -> usize {
-        self.instances
-            .first()
-            .map_or(self.scene.instances.len(), Vec::len)
-            + self.agents.len()
+        self.instances.first().map_or(0, Vec::len) + self.agents.len()
+    }
+
+    /// Objets de la scène, sans les sprites tournés vers la caméra.
+    fn objects(&self) -> &[ModelInstance] {
+        match self.instances.first() {
+            Some(list) if self.scene.billboards.is_empty() => list,
+            _ => &self.scene.instances,
+        }
+    }
+
+    /// Rend la scène avant de lire l'image suivante : sa liste de modèles resservira
+    /// ([`SceneModels::recycle`]).
+    pub fn recycle(mut self, models: &mut SceneModels) {
+        if self.scene.billboards.is_empty()
+            && let Some(mut list) = self.instances.pop()
+        {
+            if let Some(blend) = &self.blend {
+                blend.put_back(&mut list);
+            }
+            self.scene.instances = list;
+        }
+        models.recycle(self.scene);
+    }
+
+    /// Comme [`Self::recycle`], avec une copie : l'image reste à l'écran pendant que la
+    /// suivante est lue.
+    pub(crate) fn lend_copy(&self, models: &mut SceneModels) {
+        if !models.kept.wants(self.scene.revision) {
+            return;
+        }
+        let mut list = self.objects().to_vec();
+        if self.scene.billboards.is_empty()
+            && let Some(blend) = &self.blend
+        {
+            blend.put_back(&mut list);
+        }
+        models
+            .kept
+            .give_back(self.scene.revision, list, self.scene.entities.clone());
     }
 
     /// Dessine et présente l'image.
     fn draw(&self, renderer: &mut WindowRenderer) -> Result<FrameStatus, se_render::RenderError> {
-        let instances = if self.instances.is_empty() {
-            self.scene.view_instances(&self.views)
-        } else {
-            self.instances
-                .iter()
-                .map(|list| std::borrow::Cow::Borrowed(list.as_slice()))
-                .collect()
-        };
+        let instances: Vec<_> = self
+            .instances
+            .iter()
+            .map(|list| std::borrow::Cow::Borrowed(list.as_slice()))
+            .collect();
         let frames = self.scene.frames(
             &self.views,
             &instances,
@@ -1758,23 +1800,6 @@ impl WindowFrame {
         }
     }
 
-    /// Copie les objets de la scène, que les images intermédiaires vont déplacer.
-    fn own_instances(&mut self) {
-        if self.instances.is_empty() {
-            self.instances = self
-                .scene
-                .view_instances(&self.views)
-                .into_iter()
-                .map(std::borrow::Cow::into_owned)
-                .collect();
-        }
-    }
-
-    /// Rend les listes de l'image, qui ne sera plus montrée (voir [`SceneModels::recycle`]).
-    pub fn recycle(self, models: &mut SceneModels) {
-        models.recycle(self.scene);
-    }
-
     /// Phase 122, jeu en réseau : fait partir cette image, pas encore montrée, de l'état où
     /// `shown` a été dessinée en dernier ; [`Self::draw_toward`] avance ensuite vers la sienne.
     pub(crate) fn follow(&mut self, shown: &Self) {
@@ -1782,10 +1807,9 @@ impl WindowFrame {
         let next: Vec<Camera3d> = self.views.iter().map(|v| v.1).collect();
         let blend = crate::frame_blend::Blend3d::following(
             (&shown.scene, &shown.instances, &shown.agents, &cameras),
-            (&self.scene, &self.agents, &next),
+            (&self.scene, self.objects(), &self.agents, &next),
         );
         self.blend = Some(blend);
-        self.own_instances();
     }
 
     /// Lit l'état du tick déjà calculé (`alpha` = 1), vers lequel [`Self::draw_toward`] avance.
@@ -1799,19 +1823,17 @@ impl WindowFrame {
         registry: &ComponentRegistry,
         models: &mut SceneModels,
     ) -> Result<()> {
+        self.lend_copy(models);
         let mut next = collect_3d(world, registry, 1.0, models, &mut window_loader(renderer))?;
         let (gpu, three) = renderer.gpu_and_3d()?;
         let agents = models.crowd.extract(&mut next, world, gpu, three);
         let _ = next.apply_animations(three);
         let cameras: Vec<Camera3d> = self.views.iter().map(|v| v.1).collect();
         self.blend = crate::frame_blend::Blend3d::new(
-            (&self.scene, &self.agents, &cameras),
+            (&self.scene, self.objects(), &self.agents, &cameras),
             (&next, &agents),
         );
         models.recycle(next);
-        if self.blend.is_some() {
-            self.own_instances();
-        }
         Ok(())
     }
 
@@ -1911,20 +1933,27 @@ pub fn extract_window(
     };
     scene.gather_solids(world, renderer.renderer_3d()?);
     let views = scene.view_list(camera);
-    let mut frame = WindowFrame {
-        instances: Vec::new(),
-        movers: scene.movers(),
+    let movers = scene.movers();
+    // Les images intermédiaires (phase 122) déplacent ces listes ; [`WindowFrame::recycle`]
+    // remet les objets en place.
+    let instances = if scene.billboards.is_empty() {
+        vec![std::mem::take(&mut scene.instances)]
+    } else {
+        scene
+            .view_instances(&views)
+            .into_iter()
+            .map(std::borrow::Cow::into_owned)
+            .collect()
+    };
+    Ok(WindowFrame {
+        instances,
+        movers,
         views,
         scene,
         agents,
         settings,
         blend: None,
-    };
-    // Panneaux tournés vers la caméra : leur place dépend de la vue.
-    if !frame.scene.billboards.is_empty() {
-        frame.own_instances();
-    }
-    Ok(frame)
+    })
 }
 
 /// Publie dans le monde les mesures de la dernière image dessinée (outils MCP).

@@ -1560,11 +1560,14 @@ impl NetApp {
                 &camera,
                 size,
             )?);
-            // Affichage sans retard : l'image précédente ne resservira pas.
-            if self.clock.lag().is_zero()
-                && let Some(shown) = self.shown.take()
-            {
-                shown.recycle(&mut self.models);
+            // La liste de modèles de l'image d'avant resert ; en logique longue, cette image est
+            // encore à l'écran et n'en prête qu'une copie.
+            if self.clock.lag().is_zero() {
+                if let Some(shown) = self.shown.take() {
+                    shown.recycle(&mut self.models);
+                }
+            } else if let Some(shown) = &self.shown {
+                shown.lend_copy(&mut self.models);
             }
             let frame = view3d::extract_window(
                 renderer,

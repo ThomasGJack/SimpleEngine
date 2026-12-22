@@ -960,7 +960,7 @@ impl ToolContext<'_> {
                 "« {rel} » exporté dans « {out} » (clip « {} », {size} octets)",
                 baked.name
             ),
-            &json!({ "path": out, "clip": baked.name, "bytes": size, "frames": baked.channels.first().map_or(0, |c| c.times.len()) }),
+            &json!({ "path": out, "clip": baked.name, "bytes": size, "frames": baked.channels().first().map_or(0, |c| c.times.len()) }),
         )
     }
 }

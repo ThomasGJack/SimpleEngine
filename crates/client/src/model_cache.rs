@@ -46,8 +46,6 @@ pub(crate) struct ModelCache {
     ready: bool,
     /// La liste est prêtée à la scène en cours et peut être rendue.
     lent: bool,
-    /// Numéro du dernier prêt : une scène plus ancienne ne peut plus rendre sa liste.
-    turn: u64,
     instances: Vec<ModelInstance>,
     entities: Vec<Entity>,
     /// Nombre de modèles de la liste (la scène ajoute d'autres instances après eux).
@@ -93,7 +91,6 @@ impl ModelCache {
         alpha: f32,
         hidden: Option<Entity>,
     ) -> Option<(Vec<ModelInstance>, Vec<Entity>)> {
-        self.turn += 1;
         let watch = match &mut self.watch {
             Some((id, watch)) if *id == world.id() => watch,
             slot => {
@@ -195,24 +192,27 @@ impl ModelCache {
         self.lent = reusable;
     }
 
-    /// Numéro du prêt en cours, à donner à [`Self::give_back`].
-    pub(crate) fn turn(&self) -> u64 {
-        self.turn
+    /// `true` si la liste de la révision `revision` est attendue.
+    pub(crate) fn wants(&self, revision: u64) -> bool {
+        !self.ready && self.lent && revision == self.revision
     }
 
-    /// Rend la liste prêtée au tour `turn` après le dessin. Sans effet si une autre scène a été
-    /// lue depuis : les changements entre les deux ne seraient pas vus.
+    /// Rend la liste de la révision `revision` après le dessin. Une liste plus ancienne que la
+    /// dernière, ou rendue deux fois, ne sert que de mémoire.
     pub(crate) fn give_back(
         &mut self,
-        turn: u64,
+        revision: u64,
         instances: Vec<ModelInstance>,
         entities: Vec<Entity>,
     ) {
-        if turn != self.turn {
+        if self.ready {
             return;
         }
         self.instances = instances;
         self.entities = entities;
+        if revision != self.revision {
+            return;
+        }
         self.ready = std::mem::take(&mut self.lent)
             && self.instances.len() >= self.len
             && self.entities.len() >= self.len;
@@ -245,6 +245,37 @@ mod tests {
             Ok(ModelId(path.to_string_lossy().len() as u32))
         };
         collect_3d(world, &registry, alpha, models, &mut load).unwrap()
+    }
+
+    /// Fenêtre du jeu (phase 122) : la liste d'une image plus ancienne, encore montrée pendant
+    /// que la suivante est lue, ne resert jamais à la place de la nouvelle.
+    #[test]
+    fn an_older_list_never_comes_back() {
+        let mut world = World::new();
+        let mut kept = SceneModels::new("/assets");
+        let ids: Vec<Entity> = (0..50)
+            .map(|i| {
+                let place = Transform3d::from_xyz(i as f32, 0.0, 0.0);
+                world.spawn((Model3d::new("a.glb"), place)).id()
+            })
+            .collect();
+        let old = collect(&mut world, &mut kept, 1.0);
+        world.get_mut::<Transform3d>(ids[3]).unwrap().translation.y = 2.0;
+        let new = collect(&mut world, &mut kept, 1.0);
+        let wanted = new.instances.clone();
+        kept.recycle(old);
+        kept.recycle(new);
+        let revision = kept.model_revision();
+        let again = collect(&mut world, &mut kept, 1.0);
+        assert_eq!(kept.model_revision(), revision, "la liste resert");
+        assert_eq!(again.instances, wanted);
+        // Rendues dans l'autre ordre.
+        world.get_mut::<Transform3d>(ids[4]).unwrap().translation.y = 3.0;
+        let new = collect(&mut world, &mut kept, 1.0);
+        let wanted = new.instances.clone();
+        kept.recycle(new);
+        kept.recycle(again);
+        assert_eq!(collect(&mut world, &mut kept, 1.0).instances, wanted);
     }
 
     /// Toute suite de changements donne la même liste qu'une collecte neuve.
@@ -315,30 +346,5 @@ mod tests {
         }
         assert!(patched > 3, "un déplacement ne refait pas tout ({patched})");
         assert!(reused > 10, "la liste doit resservir ({reused})");
-    }
-
-    /// Phase 122 : une image encore à l'écran pendant qu'une autre est lue rend sa liste trop
-    /// tard ; elle est refusée, et le déplacement vu entre-temps n'est pas perdu.
-    #[test]
-    fn an_older_scene_never_gives_back_a_stale_list() {
-        let mut world = World::new();
-        let mut kept = SceneModels::new("/assets");
-        let entity = world
-            .spawn((Model3d::new("a.glb"), Transform3d::default()))
-            .id();
-        let shown = collect(&mut world, &mut kept, 1.0);
-        world.get_mut::<Transform3d>(entity).unwrap().translation.x = 5.0;
-        let next = collect(&mut world, &mut kept, 1.0);
-        kept.recycle(shown);
-        let scene = collect(&mut world, &mut kept, 1.0);
-        assert_eq!(scene.instances, next.instances);
-        assert_eq!(scene.instances[0].transform.w_axis.x, 5.0);
-        // La dernière lue, elle, resservira telle quelle.
-        kept.recycle(next);
-        kept.recycle(scene);
-        let before = kept.model_revision();
-        let again = collect(&mut world, &mut kept, 1.0);
-        assert_eq!(kept.model_revision(), before);
-        assert_eq!(again.instances[0].transform.w_axis.x, 5.0);
     }
 }
