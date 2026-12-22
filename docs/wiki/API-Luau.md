@@ -13,7 +13,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [zone](#zone) : Qui est dans une zone (2)
 - [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
-- [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
+- [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (9)
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
@@ -879,9 +879,9 @@ log.info("lac", lac)
 
 ### liquid.state
 
-`liquid.state(args: {id: EntityId?}): {tanks: {any}, bodies: {any}, problems: {string}}`
+`liquid.state(args: {id: EntityId?}): {tanks: {any}, flows: {any}, worn_grounds: {any}, drops: {any}, bodies: {any}, problems: {string}}`
 
-Niveaux et débits des cuves, part immergée des objets, au dernier tick.
+Niveaux et débits des cuves, volume des étendues qui coulent, terrain creusé et déposé, gouttes en l'air, part immergée des objets, au dernier tick.
 
 ```lua
 for _, corps in liquid.state({}).bodies do
@@ -898,6 +898,61 @@ Reflet selon l'angle (degrés) et couleur selon l'épaisseur (mètres) d'un liqu
 ```lua
 local eau = liquid.optics({ liquid = "eau", angles = { 0, 80 } })
 log.info("reflet de face", eau.reflectance_by_angle["0"])
+```
+
+### liquid.flow
+
+`liquid.flow(args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, cell: number?, liquid: string?, pools: {{level: number, min: {number}, max: {number}}}?, edges: any?, ground: string?, yield_stress: number?, rain: number?, absorption: number?, erosion: number?, soil: string?, reset: boolean?}): EntityId`
+
+Crée ou modifie une étendue où un liquide coule sur le sol, déborde et inonde.
+
+```lua
+local crue = liquid.flow({ position = { 0, 0, 0 }, size = { 60, 60 }, rain = 50, edges = "wall" })
+log.info("étendue", crue)
+```
+
+### liquid.source
+
+`liquid.source(args: {id: EntityId?, name: string?, position: {number}?, liters_per_second: number?, radius: number?, open: boolean?, into: EntityId?, jet: {number}?, from: EntityId?, liquid: string?}): EntityId`
+
+Crée ou modifie une source ; un débit négatif pompe, vers la cuve ou l'entité « into ».
+
+```lua
+local tuyau = liquid.source({ position = { 0, 0, 0 }, liters_per_second = 20 })
+liquid.source({ id = tuyau, open = false })
+```
+
+### liquid.gate
+
+`liquid.gate(args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, width: number?, height: number?, opening: number?}): EntityId`
+
+Crée ou modifie une vanne ; « opening » va de 0 (fermée) à 1 (levée).
+
+```lua
+local vanne = liquid.gate({ position = { 0, 0, 0 }, width = 6, height = 3 })
+liquid.gate({ id = vanne, opening = 0.5 })
+```
+
+### liquid.pour
+
+`liquid.pour(args: {position: {number}, liters: number, radius: number?, liquid: string?, velocity: {number}?}): EntityId`
+
+Verse un seau (ou en retire, si négatif) et renvoie l'étendue qui l'a reçu.
+
+```lua
+liquid.pour({ position = { 0, 0, 0 }, liters = 10 })
+```
+
+### liquid.at
+
+`liquid.at(position: {number}): {position: {number}, wet: boolean, surface: number?, depth: number?, velocity: {number}?}`
+
+Eau en un point, vagues comprises : sous l'eau ou non, hauteur de la surface, profondeur, courant.
+
+```lua
+if liquid.at({ 0, 1, 0 }).wet then
+    log.info("la tête est sous l'eau")
+end
 ```
 
 ## gas

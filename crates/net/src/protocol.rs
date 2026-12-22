@@ -64,8 +64,9 @@ pub struct AccountProof {
 /// 23 = phase 159 (`environment.sky` : ciel vivant du serveur, mêmes nuages, averses et éclairs
 /// pour tous) et phase 162 (date dans `environment`, plantations et étendues d'eau connues à toute
 /// distance, glace) ;
-/// 24 = phase 167 (état du véhicule conduit jusqu'à 512 octets : trains, remorques, bras ;
-/// composants `VehicleRigging` et `RailTrack` répliqués).
+/// 24 = phase 161 (étendues d'eau calculées par le serveur, gouttes et terrain creusé) et phase 167
+/// (état du véhicule conduit jusqu'à 512 octets : trains, remorques, bras ; composants
+/// `VehicleRigging` et `RailTrack` répliqués).
 pub const PROTOCOL_VERSION: u32 = 24;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.

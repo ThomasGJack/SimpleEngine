@@ -1,5 +1,7 @@
 //! Contrôleur de personnage dans le monde physique 3D (voir [`crate::character`]).
 
+use std::sync::Arc;
+
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::{Quat, Vec3};
@@ -7,8 +9,8 @@ use rapier3d::parry::query::{ShapeCastOptions, contact};
 use rapier3d::prelude as rp;
 
 use crate::character::{
-    Capsule, CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterStep, Space,
-    Touch, free_place, step,
+    Capsule, CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterStep,
+    CharacterWater, Space, Touch, free_place, step,
 };
 use crate::layers::{CollisionLayer, CollisionMask, layer_of};
 use crate::physics3d::{Physics3d, RigidBody3d, from_v, pose_of, v};
@@ -25,7 +27,11 @@ pub fn character_blockers() -> CollisionMask {
         .without(CollisionLayer::Debris)
 }
 
+/// Eau connue en un point (les pieds d'un personnage).
+pub type WaterMap = Arc<dyn Fn(Vec3) -> Option<CharacterWater> + Send + Sync>;
+
 struct Space3d<'a> {
+    waters: Option<&'a WaterMap>,
     world: &'a rp::PhysicsWorld,
     exclude: Option<Entity>,
 }
@@ -107,6 +113,10 @@ impl Space for Space3d<'_> {
             .map(|(_, hit)| (from.y - hit.time_of_impact, from_v(hit.normal)))
     }
 
+    fn water(&self, feet: Vec3) -> Option<CharacterWater> {
+        self.waters.and_then(|water| water(feet))
+    }
+
     fn penetration(&self, capsule: Capsule, p: Vec3) -> Option<Vec3> {
         let shape = shape(capsule);
         let here = at(capsule, p);
@@ -126,6 +136,17 @@ impl Space for Space3d<'_> {
 }
 
 impl Physics3d {
+    /// Eau à la verticale de `p`, telle que les personnages la sentent ; `None` au sec.
+    #[must_use]
+    pub fn water_at(&self, p: Vec3) -> Option<CharacterWater> {
+        self.waters.as_ref().and_then(|water| water(p))
+    }
+
+    /// Eau où les personnages marchent, nagent et dérivent. Donnée par `se_liquid`.
+    pub fn set_waters(&mut self, waters: Option<WaterMap>) {
+        self.waters = waters;
+    }
+
     /// Un pas de personnage : `feet` est la position de ses pieds. Lecture seule (utilisable
     /// en parallèle pour une foule) ; appliquer ensuite [`Physics3d::push_bodies`] là où la
     /// physique fait autorité.
@@ -140,6 +161,7 @@ impl Physics3d {
         exclude: Option<Entity>,
     ) -> CharacterStep {
         let space = Space3d {
+            waters: self.waters.as_ref(),
             world: self.rapier(),
             exclude,
         };
@@ -184,6 +206,7 @@ impl Physics3d {
     #[must_use]
     pub fn glide(&self, config: &CharacterConfig, from: Vec3, to: Vec3) -> Vec3 {
         let space = Space3d {
+            waters: self.waters.as_ref(),
             world: self.rapier(),
             exclude: None,
         };
@@ -222,6 +245,7 @@ impl Physics3d {
     #[must_use]
     pub fn stand_at(&self, config: &CharacterConfig, feet: Vec3) -> Vec3 {
         let space = Space3d {
+            waters: self.waters.as_ref(),
             world: self.rapier(),
             exclude: None,
         };

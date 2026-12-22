@@ -67,7 +67,7 @@ const USUAL: &[(&str, &str)] = &[
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-pub const ENGINE_COMPONENTS: [&str; 36] = [
+pub const ENGINE_COMPONENTS: [&str; 39] = [
     "Bolt",
     "Cable",
     "CameraFollow",
@@ -78,6 +78,7 @@ pub const ENGINE_COMPONENTS: [&str; 36] = [
     "DungeonInstance",
     "ElectricState",
     "Emote",
+    "FlowField",
     "GasPiston",
     "Held",
     "HerdMember",
@@ -86,6 +87,7 @@ pub const ENGINE_COMPONENTS: [&str; 36] = [
     "Job",
     "JointLine",
     "LifeActivity",
+    "LiquidDrops",
     "Monster",
     "NavGroup",
     "NavQueueTicket",
@@ -102,6 +104,7 @@ pub const ENGINE_COMPONENTS: [&str; 36] = [
     "Shock",
     "SoftShape",
     "Terrain",
+    "TerrainWear",
     "VehicleRigging",
     "WetFilm",
 ];
@@ -124,6 +127,9 @@ pub fn starting_value(name: &str) -> Value {
         "BoneSocket" => json!({"bone": "main_droite"}),
         "Joints2d" | "Joints3d" => json!({"links": []}),
         "Vehicle" => json!({"params": {"car": {}}}),
+        "LiquidFlow" => json!({"size": [100, 100], "cell": 0.5}),
+        "LiquidGate" => json!({"width": 4, "height": 3}),
+        "LiquidSource" => json!({"rate": 0.01}),
         "LiquidTank" => json!({"size": [1, 1, 1]}),
         "Health" => json!({"current": 100, "max": 100}),
         "Weapon" => json!({"damage": 25, "range": 30, "cooldown_ticks": 4, "ammo": 30}),

@@ -318,6 +318,7 @@ pub fn refresh_acoustics(world: &World, acoustics: &mut Acoustics) -> Vec<String
             })
         })
         .collect();
+    let waters = with_real_waters(world, waters);
     let mut obstacles = collect_obstacles(world, &mut warnings);
     // Une échelle ou une position illisible ferait échouer le calcul de tous les sons.
     obstacles.retain(|o| o.block.is_usable());
@@ -328,6 +329,33 @@ pub fn refresh_acoustics(world: &World, acoustics: &mut Acoustics) -> Vec<String
         *acoustics = Acoustics::new(zones, obstacles, waters);
     }
     warnings
+}
+
+/// Ajoute l'eau qui coule et celle des cuves (phases 153 et 161) là où quelqu'un écoute et où un
+/// son est joué : leur surface change d'un endroit et d'un instant à l'autre.
+fn with_real_waters(world: &World, mut waters: Vec<WaterVolume>) -> Vec<WaterVolume> {
+    /// Demi-côté (m) de l'eau retenue autour d'un point.
+    const AROUND: f32 = 0.05;
+    let Some(physics) = world.get_resource::<Physics3d>() else {
+        return waters;
+    };
+    let ear = find_listener(world).position;
+    let sources = holders::<AudioEmitter>(world)
+        .into_iter()
+        .filter_map(|e| entity_pose(&e))
+        .map(|(p, _)| p);
+    for p in std::iter::once(ear).chain(sources) {
+        if waters.iter().any(|w| w.contains(p)) {
+            continue;
+        }
+        if let Some(water) = physics.water_at(p).filter(|w| w.surface > p.y) {
+            waters.push(WaterVolume {
+                center: p.with_y(water.surface),
+                half: Vec2::splat(AROUND),
+            });
+        }
+    }
+    waters
 }
 
 fn unplaced(entity: Entity, what: &str) -> String {

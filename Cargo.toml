@@ -372,6 +372,10 @@ opt-level = 2
 [profile.dev.package.se_wind]
 opt-level = 2
 
+# Phase 161 : eau sur grille (jusqu'à un million de cases par tick).
+[profile.dev.package.se_liquid]
+opt-level = 2
+
 # Phase 129 : filtres des oreilles et rayons du son, calculés en continu pendant les tests.
 [profile.dev.package.se_audio]
 opt-level = 2

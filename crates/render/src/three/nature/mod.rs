@@ -8,6 +8,8 @@
 mod atmosphere;
 mod liquid;
 
+use std::sync::Arc;
+
 use glam::{Vec2, Vec3};
 use wgpu::util::DeviceExt;
 
@@ -210,6 +212,61 @@ pub struct WaterSurface {
     pub ice: f32,
     /// Aspect du liquide.
     pub look: LiquidLook,
+    /// Phase 161 : liquide qui coule, dessiné par ces maillages au lieu d'un rectangle.
+    pub flowing: Option<FlowingSurface>,
+}
+
+/// Surface d'un liquide qui coule.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FlowingSurface {
+    /// `true` : gouttes. Les maillages sont fermés, [`FlowVertex::slope`] est la normale pliée
+    /// (voir [`fold_normal`]), `flow` et `rise` sont la vitesse entière.
+    pub drops: bool,
+    /// Maillages visibles. Un même `Arc` n'est envoyé au GPU qu'une fois.
+    pub meshes: Vec<Arc<FlowMesh>>,
+    /// Retard de l'image sur les maillages (s) : la surface y était plus basse ou plus haute
+    /// selon [`FlowVertex::rise`].
+    pub lag: f32,
+    /// Le liquide peut mousser (ni boue, ni lave).
+    pub foams: bool,
+}
+
+/// Morceau de surface.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FlowMesh {
+    /// Sommets.
+    pub vertices: Vec<FlowVertex>,
+    /// Triangles.
+    pub indices: Vec<u16>,
+}
+
+/// Normale pliée sur un carré : deux nombres au lieu de trois.
+#[must_use]
+pub fn fold_normal(n: Vec3) -> [f32; 2] {
+    let n = n / (n.x.abs() + n.y.abs() + n.z.abs()).max(1e-9);
+    if n.y >= 0.0 {
+        return [n.x, n.z];
+    }
+    let side = |v: f32| if v < 0.0 { -1.0 } else { 1.0 };
+    [(1.0 - n.z.abs()) * side(n.x), (1.0 - n.x.abs()) * side(n.z)]
+}
+
+/// Sommet d'un [`FlowMesh`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct FlowVertex {
+    /// Position dans le monde (m).
+    pub position: [f32; 3],
+    /// Pente de la surface vers +X et +Z.
+    pub slope: [f32; 2],
+    /// Courant (m/s).
+    pub flow: [f32; 2],
+    /// Épaisseur de liquide (m).
+    pub depth: f32,
+    /// Vitesse de montée de la surface (m/s).
+    pub rise: f32,
+    /// Part couverte d'écume (0 à 1).
+    pub foam: f32,
 }
 
 /// Une zone d'herbe dense.

@@ -267,6 +267,9 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::GasLink>("GasLink");
         let _ = registry.register::<crate::GasPiston>("GasPiston");
         let _ = registry.register::<crate::LiquidTank>("LiquidTank");
+        let _ = registry.register::<crate::LiquidFlow>("LiquidFlow");
+        let _ = registry.register::<crate::LiquidSource>("LiquidSource");
+        let _ = registry.register::<crate::LiquidGate>("LiquidGate");
         let _ = registry.register::<crate::WetFilm>("WetFilm");
         // Phase 154 : chaleur et feu.
         let _ = registry.register::<crate::Heat>("Heat");

@@ -617,6 +617,8 @@ pub struct Physics3d {
     pushers: BTreeMap<Entity, rp::ColliderHandle>,
     /// Impulsions reçues au dernier pas par ces véhicules (N·s).
     reactions: BTreeMap<Entity, Vec3>,
+    /// Eau où marchent les personnages.
+    pub(crate) waters: Option<crate::WaterMap>,
 }
 
 impl Default for Physics3d {
@@ -661,6 +663,7 @@ impl Default for Physics3d {
             workers: Default::default(),
             pushers: Default::default(),
             reactions: Default::default(),
+            waters: None,
             knocks: Default::default(),
             listened: Default::default(),
         }
@@ -701,6 +704,14 @@ pub(crate) fn from_v(x: rp::Vector) -> Vec3 {
 
 pub(crate) fn pose_of(translation: Vec3, q: Quat) -> rp::Pose {
     rp::Pose::from_parts(v(translation), rp::Rotation::from_xyzw(q.x, q.y, q.z, q.w))
+}
+
+pub(crate) fn place_of(pose: &rp::Pose) -> (Vec3, Quat) {
+    let q = pose.rotation;
+    (
+        from_v(pose.translation),
+        Quat::from_xyzw(q.x, q.y, q.z, q.w),
+    )
 }
 
 fn pose(t: &Transform3d) -> rp::Pose {

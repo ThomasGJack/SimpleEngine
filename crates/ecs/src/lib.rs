@@ -47,6 +47,7 @@ mod layers;
 mod lights;
 mod links;
 mod liquid;
+mod liquid_flow;
 mod living_sky;
 mod maille;
 mod material;
@@ -99,6 +100,7 @@ pub use layers::{
 pub use lights::{LampKind, PointLight, ReflectionProbe};
 pub use links::{EntityMap, each, link_id, link_id_keys, link_id_or_zero, link_ids};
 pub use liquid::{LiquidLayer, LiquidOutlet, LiquidTank, WetFilm};
+pub use liquid_flow::{FlowEdge, FlowPool, FlowSwell, LiquidFlow, LiquidGate, LiquidSource};
 pub use living_sky::{
     CloudCover, DRIFT_ALTITUDES, LivingSky, WET_MEMORY, WeatherSystem, WeatherSystemKind,
     wind_aloft,
