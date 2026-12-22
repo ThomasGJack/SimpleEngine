@@ -129,8 +129,8 @@ pub use render_settings::{
     CullingOverride, DepthOfFieldOverride, ExposureOverride, FrameBudgetOverride, GiOverride,
     LueurModeOption, LueurOverride, MotionBlurOverride, MyriadeOverride, RayTracingOverride,
     ReflectionsOverride, RenderInfo, RenderQuality, RenderSettings, ShadowFilterMode,
-    ShadowsOverride, SimpleEffectOverride, SsaoOverride, SsrOverride, StreamingOverride,
-    TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
+    ShadowsOverride, SimpleEffectOverride, SkyVaultOverride, SsaoOverride, SsrOverride,
+    StreamingOverride, TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
 };
 pub use scatter::ScatterField;
 pub use seasons::{

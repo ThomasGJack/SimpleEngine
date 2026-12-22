@@ -1558,9 +1558,10 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Halo et arc-en-ciel | Issus des fonctions de phase : cristaux hexagonaux (22°), gouttes de Descartes (42° et 51°) | Ils apparaissent là où il faut sans être dessinés |
 | Tonnerre | Son calculé : une onde de choc par morceau d'éclair, qui arrive selon sa distance (Few, 1969) | Claquement près, roulement au loin, sans fichier de son |
 | Eau au sol | 0,5 mm retenus, évaporation de Penman ; couleur mouillée d'après Twomey (1986) | Un bitume sèche en trente à soixante minutes au soleil |
-| Limites | La pluie mouille aussi un sol couvert par un toit, comme la neige de la phase 22  | À reprendre avec l'abri du vent (158) |
+| Abri de la pluie et de la neige | Carte de profondeur vue de dessus, 128 m autour de la caméra, un point tous les 12,5 cm, dessinée seulement par temps humide et gardée tant que rien n'y change | Exact pour tout objet du jeu, sans réglage ; l'abri du vent (158) est trop grossier pour un seuil de porte |
+| Ce qui n'abrite pas | Objets en mouvement, personnages, surfaces transparentes, modèles Maille ; terrain, herbe et modèles Maille restent mouillés partout | Une voiture qui passe laisserait une trace sèche sur la route ; les modèles Maille ne dessinent que ce que voit la caméra |
 | Pluie d'un orage local | Routes, feux, objets chauds et givre des avions la lisent là où ils sont ; l'eau d'une route est suivie par carrés de 64 m | L'orage mouille un quartier et pas l'autre ; l'adhérence baisse sous l'averse, puis revient quand la route sèche |
-| Coût du ciel | Mesure sur le PC fixe à faire ; la phase 106 reste réservée au mainteneur | Le PC est occupé par la CI du lot 5 |
+| Coût du ciel | Réduit par la phase 106, voir « Voûte » | Lancée par le mainteneur le 2026-12-22 |
 
 ## Animation légère (phase 126)
 
@@ -1997,6 +1998,9 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Parent supprimé par un autre éditeur | L'enfant reste, sans son lien | Mieux vaut un objet détaché qu'un objet perdu |
 | Protocole de collaboration | Version 3 | Nouvelle commande `restore_placement` |
 | Index des ID | Tenu à jour à chaque ID posé ou retiré, au lieu d'être refait quand un ID manque ; `EntityId` ne se modifie plus sur place | Vérifier qu'un ID est libre parcourait toute la scène, pour chaque objet recréé |
+| Outils de mesure de l'IA | `audio_record`, `check_flashes`, `perf_baseline`, `perf_check`, `replay_record`, `session_record` et `brain_record_demo` rendent la scène éditée juste après | Mesurer faisait avancer le jeu : les objets tombaient sans annulation possible |
+| Registre de matériaux | Créé avec la première dépense ou le premier gain, dans la même annulation | Il était créé dans la scène dès la première lecture, sans annulation possible |
+| Lecture par l'IA | Un service de lecture ne change jamais la scène ; les scripts gardent la création du registre au premier appel | Demander l'heure ajoutait un objet |
 
 ## Version navigateur (chasse aux bugs) — 2026-12-22
 
@@ -2010,6 +2014,20 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Sons | `AudioEmitter` par Web Audio, après le premier geste du joueur | Les navigateurs interdisent le son avant |
 | Pas encore dans le navigateur | Voix, scripts et écrans d'interface côté client, personnages composés, dessin du terrain, eau, drapeaux, panneaux, véhicules de l'atelier, bruit du vent, tir à la souris ; en 2D, grilles de tuiles, lumières et décors à défilement | Chacun demande son propre chantier ; le jeu continue sans eux |
 | Mesure à refaire | Première image d'un jeu 3D en WebGPU sur une vraie carte graphique | Le conteneur n'a pas de carte : 40 s de préparation en rendu logiciel, sans valeur pour un joueur |
+
+## Voûte, ciel moins cher (phase 106) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Forme et lumière des nuages | Inchangées : la Voûte décide seulement où et quand le calcul est refait | L'écart à la référence de la phase 159 reste valable |
+| Lumière de l'air | Une table par angle avec le soleil et hauteur du regard, refaite quand le soleil bouge ; les fonctions de phase restent calculées par pixel | Le tour du soleil reste net avec une petite table |
+| Nuages | Un pixel par bloc de 16 recalculé à chaque image, le reste repris là où le nuage se trouvait (distance du nuage, caméra, vent) | Même image une fois au repos, avec moins de grain |
+| Ce qui a changé trop vite | Tout est recalculé sur l'image : éclair, saut du soleil, de la caméra ou du zoom, grande rotation | Aucune traînée ; ces images coûtent plus cher, comme avant |
+| Résolution par défaut | Pleine résolution en moyen, haut et ultra, moitié en bas | À moitié, le bord des nuages est un peu plus flou |
+| Nuages et pluie devant le décor | Un pixel sur quatre, ramené à l'écran en suivant la profondeur | Le bord des immeubles et des arbres reste net |
+| Captures | Calcul complet, réglage ignoré | Une image isolée n'a pas de précédente, et doit être la même à chaque fois |
+| Vaisseaux (phase 170) | Même mélange vers la planète et le ciel noir qu'en calcul complet ; les nuages ne sont plus calculés une fois invisibles | Vérifié à trois altitudes |
+| Reflets dans l'eau | Gardent leur propre calcul du ciel | Hors du sujet de la phase ; prochaine économie possible |
 
 ## Jeu exporté, essayé hors du moteur (chasse aux bugs) — 2026-12-22
 

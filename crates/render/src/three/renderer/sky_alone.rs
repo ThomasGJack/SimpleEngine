@@ -27,7 +27,7 @@ impl Renderer3d {
         };
         let aspect = size.0 as f32 / size.1.max(1) as f32;
         self.nature.prepare(gpu, &sky, &frame.camera, aspect, &[]);
-        if self.clouds.wake(gpu, self.nature.shared().0, 1) {
+        if self.clouds.wake(gpu, self.nature.shared().0, None) {
             self.rebuild_groups(&gpu.device);
         }
         let (steps, seed) = match how {

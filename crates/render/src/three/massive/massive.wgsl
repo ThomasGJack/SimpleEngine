@@ -292,7 +292,7 @@ struct SurfaceOut {
 // `plant` : 0 pour un décor (teinte de saison par la couleur), 1 pour le bois d'une plante
 // vivante, 2 pour ses feuilles.
 fn shade(albedo_in: vec3<f32>, n: vec3<f32>, at: vec3<f32>, plant: u32) -> SurfaceOut {
-    let albedo = nature_albedo(wet_surface(at, n, albedo_in, 0.9, 0.0).base, n, plant > 0u);
+    let albedo = nature_albedo(wet_surface(at, n, albedo_in, 0.9, 0.0, 1.0).base, n, plant > 0u);
     let l = normalize(-scene.light_dir.xyz);
     let n_dot_l = dot(n, l);
     // Feuillage : un peu de lumière traverse les feuilles (même règle que Maille Sylve, pour

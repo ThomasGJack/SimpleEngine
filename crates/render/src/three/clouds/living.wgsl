@@ -410,14 +410,13 @@ fn bolts(ro: vec3<f32>, rd: vec3<f32>) -> vec3<f32> {
 // près de l'œil. À l'horizon, le trajet dépasse 800 km : en tronçons égaux, le premier serait déjà si
 // long qu'il n'y resterait plus de bleu, et l'horizon deviendrait jaune en plein jour.
 fn clear_air(dir: vec3<f32>, sun: vec3<f32>) -> vec3<f32> {
-    let rd = normalize(vec3<f32>(dir.x, max(dir.y, 0.002), dir.z));
+    return air_color(clear_air_light(dir, sun), dot(air_direction(dir), sun));
+}
+
+fn clear_air_light(dir: vec3<f32>, sun: vec3<f32>) -> AirLight {
+    let rd = air_direction(dir);
     let ro = vec3<f32>(0.0, EARTH_R + 2.0, 0.0);
     let far = ray_sphere(ro, rd, ATMO_R).y;
-    let mu = dot(rd, sun);
-    let phase_r = 3.0 / (16.0 * PI) * (1.0 + mu * mu);
-    let g = 0.76;
-    let phase_m = 3.0 / (8.0 * PI) * ((1.0 - g * g) * (1.0 + mu * mu))
-        / ((2.0 + g * g) * pow(1.0 + g * g - 2.0 * g * mu, 1.5));
     var sum_r = vec3<f32>(0.0);
     var sum_m = vec3<f32>(0.0);
     var crossed = vec2<f32>(0.0);
@@ -448,20 +447,13 @@ fn clear_air(dir: vec3<f32>, sun: vec3<f32>) -> vec3<f32> {
         sum_m += kept * here.y;
         crossed += here;
     }
-    return (sum_r * BETA_R * phase_r + sum_m * BETA_M * phase_m) * SUN_POWER;
+    return AirLight(sum_r * BETA_R * SUN_POWER, sum_m * BETA_M * SUN_POWER);
 }
 
-// Point de l'image, avec sa vraie hauteur : l'origine de l'image monte avec un vaisseau.
-fn in_world(p: vec3<f32>) -> vec3<f32> {
-    return p + vec3<f32>(0.0, nature.origin.y, 0.0);
-}
-
-// Ciel vivant complet dans la direction `rd`. `disk` : avec le disque du soleil.
-fn living_sky(eye: vec3<f32>, rd: vec3<f32>, jitter: f32, disk: bool, steps: f32) -> vec3<f32> {
-    let ro = in_world(eye);
+// Ce qui est derrière les nuages : air, étoiles, disque du soleil (`disk`), cirrus (`veil`), sol
+// sous l'horizon et traits des éclairs.
+fn behind_clouds(ro: vec3<f32>, rd: vec3<f32>, air: vec3<f32>, veil: vec4<f32>, disk: bool) -> vec3<f32> {
     let night = nature.sun.w;
-    let air = (clear_air(rd, nature.sun.xyz) + vec3<f32>(0.004, 0.006, 0.014) * night)
-        * (1.0 - nature.origin.w);
     var sky = air;
     if disk {
         if night > 0.01 && rd.y > 0.0 {
@@ -471,17 +463,28 @@ fn living_sky(eye: vec3<f32>, rd: vec3<f32>, jitter: f32, disk: bool, steps: f32
             sky += nature.sun_color.rgb * 60.0;
         }
     }
-    let veil = cirrus_veil(ro, rd);
     sky = sky * veil.a + veil.rgb;
     // Sous l'horizon : sol sombre, en général caché par le terrain.
     if rd.y < 0.0 {
         sky = mix(sky, cloud_data.ground.rgb, clamp(-rd.y * 8.0, 0.0, 1.0));
     }
-    sky += bolts(ro, rd);
+    return sky + bolts(ro, rd);
+}
+
+// Lueur de la nuit, ajoutée à l'air.
+fn night_air() -> vec3<f32> {
+    return vec3<f32>(0.004, 0.006, 0.014) * nature.sun.w;
+}
+
+// Ciel vivant complet dans la direction `rd`. `disk` : avec le disque du soleil.
+fn living_sky(eye: vec3<f32>, rd: vec3<f32>, jitter: f32, disk: bool, steps: f32) -> vec3<f32> {
+    let ro = in_world(eye);
+    let air = (clear_air(rd, nature.sun.xyz) + night_air()) * (1.0 - nature.origin.w);
+    let sky = behind_clouds(ro, rd, air, cirrus_veil(ro, rd), disk);
     let c = march_clouds(ro, rd, FARTHEST, jitter, steps);
-    if c.transmit < 1.0 {
-        let clear = haze(c.distance, rd);
-        sky = sky * c.transmit + c.color * clear + air * (1.0 - clear) * (1.0 - c.transmit);
+    if c.transmit >= 1.0 {
+        return sky;
     }
-    return sky;
+    let clear = haze(c.distance, rd);
+    return sky * c.transmit + c.color * clear + air * (1.0 - clear) * (1.0 - c.transmit);
 }
