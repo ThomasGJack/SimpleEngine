@@ -188,6 +188,12 @@ impl PartKind {
                         "carburant brûlé (g par kWh fourni)",
                     ),
                     set("gears", 6.0, (1.0, 8.0), "nombre de rapports de la boîte"),
+                    set(
+                        "limit_kmh",
+                        0.0,
+                        (0.0, 1500.0),
+                        "voiture : vitesse bridée (km/h), 0 = aucune",
+                    ),
                 ];
                 S
             }

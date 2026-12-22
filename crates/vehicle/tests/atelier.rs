@@ -139,8 +139,7 @@ fn old_vehicles_become_parts_and_keep_their_pace() {
                 0.06,
             ),
             ("poids sur l'avant", p.front_weight, car.front_weight, 0.03),
-            // La boîte est étagée à neuf : elle ne bride plus la pointe des voitures de course.
-            ("pointe", p.top_speed(), car.top_speed(), 0.15),
+            ("pointe", p.top_speed(), car.top_speed(), 0.05),
             ("freinage", p.brake_force, car.brake_force, 0.02),
         ] {
             assert!(

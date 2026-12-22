@@ -667,7 +667,7 @@ fn car(
         arcade: 0.0,
         ..base
     };
-    gear_for(&mut p, main.part.get("gears"));
+    gear_for(&mut p, main.part.get("gears"), main.part.get("limit_kmh"));
     if let Some((name, value, expected)) = p.mistake() {
         let hint = match name {
             "front_weight" => {
@@ -683,8 +683,9 @@ fn car(
     Ok(p)
 }
 
-/// Étage la boîte : premier rapport à la limite d'adhérence, dernier à la vitesse maximale.
-fn gear_for(p: &mut RealCarParams, gears: f32) {
+/// Étage la boîte : premier rapport à la limite d'adhérence, dernier à la vitesse maximale,
+/// ou au bout du régime à la vitesse bridée `limit_kmh`.
+fn gear_for(p: &mut RealCarParams, gears: f32, limit_kmh: f32) {
     // Vitesse où la puissance égale la traînée et le roulement.
     let power = p.power_kw * 1000.0 * p.driveline_efficiency;
     let mut top = 5.0;
@@ -695,9 +696,15 @@ fn gear_for(p: &mut RealCarParams, gears: f32) {
     {
         top += 0.5;
     }
+    let limited = limit_kmh > 0.0 && limit_kmh / 3.6 < top;
+    if limited {
+        top = (limit_kmh / 3.6).max(1.0);
+    }
     let wheel_at_top = top / p.wheel_radius * RPM;
     // Un seul rapport : le moteur électrique va presque au bout de son régime.
-    let at_top = if p.electric > 0.5 {
+    let at_top = if limited {
+        p.redline_rpm
+    } else if p.electric > 0.5 {
         p.redline_rpm * 0.95
     } else {
         p.power_rpm * 1.05

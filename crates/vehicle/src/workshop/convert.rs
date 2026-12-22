@@ -184,6 +184,17 @@ fn real_car(p: &RealCarParams) -> Result<Design, String> {
         }
     }
     balance(&mut design, p)?;
+    // Une boîte courte ou un régime bas bridait l'ancienne voiture : elle le reste.
+    let old = p.top_speed();
+    if design.assemble()?.top_speed() > old * 1.03 {
+        for q in design
+            .parts
+            .iter_mut()
+            .filter(|q| q.kind == PartKind::Engine)
+        {
+            q.settings.insert("limit_kmh".to_owned(), old * 3.6);
+        }
+    }
     Ok(design)
 }
 
