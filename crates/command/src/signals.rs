@@ -64,6 +64,26 @@ pub enum Signal {
         /// `true` : but atteint ; `false` : inaccessible ou abandonné.
         reached: bool,
     },
+    /// Événement posé sur la timeline d'un clip, atteint en jeu (phase 125).
+    Anim {
+        /// Entité qui joue le clip.
+        entity: EntityId,
+        /// Nom de l'événement.
+        name: String,
+        /// Clip.
+        clip: String,
+        /// Données de l'événement.
+        data: Value,
+    },
+    /// Personnage blessé par un coup.
+    Hurt {
+        /// Personnage touché.
+        target: EntityId,
+        /// Points de vie retirés.
+        damage: f32,
+        /// Attaquant.
+        by: Option<EntityId>,
+    },
     /// Bouton de l'interface activé par le joueur.
     UiAction {
         /// Action du bouton.

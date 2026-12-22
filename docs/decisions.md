@@ -832,3 +832,16 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Escalier ou ascenseur | Chaque agent compare la durée : 1 m de montée coûte 2,2 m de marche, l'attente dépend du nombre de personnes devant la cabine | La foule se répartit sans règle écrite à la main |
 | Portes et cabines | Corps cinématiques dont l'état est dans des composants, pilotés à pas fixe par la navigation | Même résultat à chaque exécution, sauvegarde et réplication gratuites |
 | Dépendances | `se_nav` dépend de `se_physics` pour lire `Collider3d` | Une seule description de la forme d'un objet |
+
+## Animation qui agit (phase 125)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où vivent les événements et le déplacement | Dans le `.seclip`, à côté des clés ; un `.glb` exporté les perd et l'outil le dit | Une seule timeline à éditer ; glTF n'a pas de place standard pour eux |
+| Instant d'un événement | Instant exact du clip et place exacte du personnage à cet instant, même entre deux ticks | Un coup a la même portée à 10, 20 ou 60 Hz |
+| Émotes sur le réseau | Ancrées sur un tick du serveur (`EmoteClock`), plus sur l'horloge de chaque client | Même image au même tick chez tous ; écart mesuré entre deux clients : 0 m |
+| Clients | Ils retrouvent seuls les événements dans le clip, pour les sons et les effets ; seul le serveur déplace et blesse | Aucun message réseau de plus, serveur autoritaire |
+| Joueur qui frappe | `MoveLock` tant que son clip le déplace : les touches sont lues mais ne le font pas marcher, et il se voit à la place du serveur | Prédire une marche que le serveur refuse le ferait trembler |
+| Coup qui blesse | Événement `hit` appliqué au même tick par `se_combat` : portée, ouverture, hauteur, décor fixe entre les deux | Une épée marche sans script ; un autre nom d'événement laisse la règle au jeu |
+| Obstacles | Rayons à deux hauteurs et glissement le long du mur (`stop_at_walls`) | Suffisant pour un pas ; le personnage solide de la phase 115 pourra remplacer cette règle, branchée par `RootMotionRule` |
+| Pieds du geste « coup d'épée » | Cibles IK calculées à partir de l'avancée du corps | Un pied posé ne glisse pas pendant que le personnage avance |

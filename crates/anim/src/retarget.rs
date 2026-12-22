@@ -313,6 +313,21 @@ pub fn retarget_clip(
         name: clip.name.clone(),
         duration: clip.duration,
         channels,
+        events: clip.events.clone(),
+        // Un personnage plus grand avance d'autant plus.
+        root: clip.root.as_ref().map(|r| crate::action::RootMotion {
+            from_bone: None,
+            keys: r
+                .keys
+                .iter()
+                .map(|k| crate::action::RootKey {
+                    forward: k.forward * map.scale,
+                    right: k.right * map.scale,
+                    up: k.up * map.scale,
+                    ..*k
+                })
+                .collect(),
+        }),
     }
 }
 
@@ -403,6 +418,7 @@ mod tests {
                     ],
                 },
             ],
+            ..AnimationClip::default()
         });
         s
     }

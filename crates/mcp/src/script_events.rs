@@ -13,12 +13,14 @@ use crate::dispatch::{Out, ToolContext, arg_str, json_text};
 use crate::tools::object;
 use crate::{Permission, ToolContent, ToolDef};
 
-const EVENTS: [&str; 9] = [
+const EVENTS: [&str; 11] = [
     "click",
     "enter",
     "exit",
     "contact",
     "contact_end",
+    "anim_event",
+    "hurt",
     "player_join",
     "player_leave",
     "message",
@@ -36,7 +38,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "send_script_event",
-            description: "Provoque un événement de script, reçu au prochain tick (faire step ensuite). `event` : « click » (on_click de `id` ; `button` : left, right ou middle ; `other` = joueur), « enter » / « exit » (on_enter / on_exit de la zone `id` pour `other`), « contact » / « contact_end » (entre `id` et `other`), « player_join » / « player_leave » (`id` = joueur, `name` = son nom), « message » (abonnés `name` de l'entité `id`, avec `data`), « broadcast » (tous les abonnés à `name`). Pour essayer une vraie zone, déplacer plutôt l'entité avec set_component puis step.",
+            description: "Provoque un événement de script, reçu au prochain tick (faire step ensuite). `event` : « click » (on_click de `id` ; `button` : left, right ou middle ; `other` = joueur), « enter » / « exit » (on_enter / on_exit de la zone `id` pour `other`), « contact » / « contact_end » (entre `id` et `other`), « anim_event » (événement d'animation `name` avec `data`, reçu par on_anim_event de `id`), « hurt » (on_hurt de `id`, blessé par `other` ; `data` = dégâts, sans toucher à sa vie), « player_join » / « player_leave » (`id` = joueur, `name` = son nom), « message » (abonnés `name` de l'entité `id`, avec `data`), « broadcast » (tous les abonnés à `name`). Pour essayer une vraie zone, déplacer plutôt l'entité avec set_component puis step.",
             schema: object(
                 json!({
                     "event": { "type": "string", "enum": EVENTS },
@@ -150,6 +152,21 @@ impl ToolContext<'_> {
                 a: need(id, "id")?,
                 b: need(other, "other")?,
                 started: event == "contact",
+            },
+            "anim_event" => Signal::Anim {
+                entity: need(id, "id")?,
+                name: arg_str(args, "name")?.to_owned(),
+                clip: String::new(),
+                data: args.get("data").cloned().unwrap_or(Value::Null),
+            },
+            "hurt" => Signal::Hurt {
+                target: need(id, "id")?,
+                damage: args
+                    .get("data")
+                    .and_then(Value::as_f64)
+                    .ok_or("argument « data » requis : dégâts (nombre)")?
+                    as f32,
+                by: other,
             },
             "player_join" | "player_leave" => Signal::Player {
                 player: need(id, "id")?,

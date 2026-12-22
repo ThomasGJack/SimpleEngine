@@ -12,7 +12,7 @@ use std::path::Path;
 use se_anim::pantin::{
     self, AuthoredClip, BoneKey, CLIP_EXTENSION, Curve, IkKey, LayerMode, TEXT_GESTURES,
 };
-use se_anim::{Skeleton, load_skeleton_glb};
+use se_anim::{ClipEvent, RootKey, RootMotion, Skeleton, load_skeleton_glb};
 use se_cine::{CINE_EXTENSION, Cinematic, Target};
 use se_command::{Command, EntityId, entity_by_id};
 use serde_json::{Map, Value, json};
@@ -35,6 +35,8 @@ pub const TOOLS: &[&str] = &[
     "pantin_retarget",
     "pantin_import",
     "pantin_from_text",
+    "pantin_event",
+    "pantin_root_motion",
     "pantin_play",
     "pantin_to_cine",
     "pantin_export",
@@ -72,7 +74,7 @@ pub fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "pantin_inspect",
-            description: "Lit un clip .seclip : durée, couches (mode, poids, masque, nombre de clés), pistes d'os et IK avec leurs clés, poses enregistrées, instants des clés, os du squelette, et position (repère du modèle) de chaque os à l'instant `t` (défaut 0) pour vérifier la pose.",
+            description: "Lit un clip .seclip : durée, couches (mode, poids, masque, nombre de clés), pistes d'os et IK avec leurs clés, événements et déplacement (events, root), poses enregistrées, instants des clés, os du squelette, et position (repère du modèle) de chaque os à l'instant `t` (défaut 0) pour vérifier la pose.",
             schema: object(
                 json!({ "path": path_prop(), "t": { "type": "number", "minimum": 0 } }),
                 &["path"],
@@ -170,12 +172,37 @@ pub fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "pantin_from_text",
-            description: "Crée un clip .seclip depuis un texte (ex. « salue de la main, fait une révérence puis applaudit ») : gestes reconnus enchaînés dans l'ordre du texte sur `duration` s (défaut 10), calculés depuis la géométrie du squelette (IK pour mains et pieds). Gestes : salut, révérence, oui, non, saut, applaudit, pointe, regarde autour, victoire, danse, s'étire. Corriger ensuite avec pantin_set_key. Annulable.",
+            description: "Crée un clip .seclip depuis un texte (ex. « salue de la main, fait une révérence puis applaudit ») : gestes reconnus enchaînés dans l'ordre du texte sur `duration` s (défaut 10, ou 1 par coup d'épée), calculés depuis la géométrie du squelette (IK pour mains et pieds). Gestes : salut, révérence, oui, non, saut, applaudit, pointe, regarde autour, victoire, danse, s'étire, coup d'épée (il avance d'un pas et blesse à l'image de l'impact : événement `hit`, à régler avec pantin_event ; jouer avec anim_play_emote). Corriger ensuite avec pantin_set_key. Annulable.",
             schema: object(
                 json!({ "path": path_prop(), "model": { "type": "string" }, "text": { "type": "string" },
                         "duration": { "type": "number", "exclusiveMinimum": 0, "maximum": 600 },
                         "confirm": { "type": "boolean" } }),
                 &["path", "model", "text"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "pantin_event",
+            description: "Événements posés sur la timeline d'un clip (phase 125) : `action` « add » (événement `name` à `t` s avec des données libres `data` ; remplace celui de même nom au même instant), « remove » (à `t`, ou tous ceux de ce nom sans `t`), « list ». Quand un personnage joue le clip, l'événement arrive à cet instant exact, une seule fois, à l'identique chez tous les joueurs. `hit` blesse les personnages (composant Health) devant lui, sans script : data {\"damage\": 25, \"reach\": 1.6, \"arc\": 100, \"height\": 1.5}, tout est facultatif. Tout autre nom est libre (pas, lancer, son…). Vérifier avec anim_events. Annulable.",
+            schema: object(
+                json!({ "path": path_prop(), "action": { "type": "string", "enum": ["add", "remove", "list"] },
+                        "name": { "type": "string" }, "t": { "type": "number", "minimum": 0 },
+                        "data": { "description": "Données libres (JSON)" } }),
+                &["path", "action"],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "pantin_root_motion",
+            description: "Déplacement porté par le clip (root motion, phase 125) : le personnage avance, monte ou tourne vraiment en jouant l'animation, arrêté par les murs. Au plus simple `forward` (m) entre `from_t` et `to_t` s (défaut tout le clip), avec `right`, `up` (m) et `turn` (degrés vers la gauche) facultatifs. Ou `keys` : [{\"t\", \"forward\", \"right\", \"up\", \"turn\", \"curve\"}], places par rapport au départ, qui remplacent les précédentes. Ou `from_bone` (ex. bassin) : le déplacement au sol de cet os devient celui du personnage (clip importé qui avance). `clear: true` retire tout. Annulable.",
+            schema: object(
+                json!({ "path": path_prop(), "forward": { "type": "number" }, "right": { "type": "number" },
+                        "up": { "type": "number" }, "turn": { "type": "number" },
+                        "from_t": { "type": "number", "minimum": 0 }, "to_t": { "type": "number", "minimum": 0 },
+                        "curve": curve_prop(),
+                        "keys": { "type": "array", "items": { "type": "object" } },
+                        "from_bone": { "type": "string" }, "clear": { "type": "boolean" } }),
+                &["path"],
             ),
             permission: Scenes,
         },
@@ -202,7 +229,7 @@ pub fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "pantin_export",
-            description: "Exporte le clip dans un .glb : copie du modèle du clip avec l'animation ajoutée (pré-calculée à 30 i/s, nommée `clip_name`, défaut le nom du clip), lisible par le jeu (Animator classique, GPU), Blender et tout outil glTF. Écrit `out` (.glb). Annulable ; `confirm: true` pour écraser.",
+            description: "Exporte le clip dans un .glb : copie du modèle du clip avec l'animation ajoutée (pré-calculée à 30 i/s, nommée `clip_name`, défaut le nom du clip), lisible par le jeu (Animator classique, GPU), Blender et tout outil glTF. Un .glb ne garde ni les événements ni le déplacement du clip : pour agir en jeu, jouer le .seclip. Écrit `out` (.glb). Annulable ; `confirm: true` pour écraser.",
             schema: object(
                 json!({ "path": path_prop(), "out": { "type": "string" }, "clip_name": { "type": "string" },
                         "confirm": { "type": "boolean" } }),
@@ -276,6 +303,18 @@ fn load_clip(root: &Path, rel: &str) -> Result<AuthoredClip, String> {
         format!("clip « {rel} » introuvable : créez-le avec pantin_create ou pantin_from_text")
     })?;
     AuthoredClip::from_json(&text, rel)
+}
+
+fn event_list(clip: &AuthoredClip) -> String {
+    if clip.events.is_empty() {
+        return "aucun".to_owned();
+    }
+    let names: Vec<String> = clip
+        .events
+        .iter()
+        .map(|e| format!("{} à {} s", e.name, e.t))
+        .collect();
+    names.join(", ")
 }
 
 impl ToolContext<'_> {
@@ -678,7 +717,7 @@ impl ToolContext<'_> {
         let rel = arg_str(args, "path")?;
         let model = arg_str(args, "model")?;
         let text = arg_str(args, "text")?;
-        let duration = arg_f32(args, "duration")?.unwrap_or(10.0);
+        let duration = arg_f32(args, "duration")?.unwrap_or_else(|| pantin::text_duration(text));
         let skel = skeleton(self.assets_root, model)?;
         let stem = Path::new(rel)
             .file_stem()
@@ -699,8 +738,132 @@ impl ToolContext<'_> {
                 gestures.join(" → ")
             ),
             &json!({ "path": rel, "gestures": gestures, "keys": clip.key_count(), "duration": duration,
+                     "events": clip.events, "moves_forward": -clip.root.sample(duration).offset.z,
                      "known_gestures": TEXT_GESTURES.iter().map(|(g, _)| *g).collect::<Vec<_>>() }),
         )
+    }
+
+    fn pantin_event(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let action = arg_str(args, "action")?;
+        if action == "list" {
+            let clip = load_clip(self.assets_root, arg_str(args, "path")?)?;
+            return reply(
+                format!("{} événement(s)", clip.events.len()),
+                &json!({ "duration": clip.duration, "events": clip.events }),
+            );
+        }
+        let name = arg_str(args, "name")?.to_owned();
+        let t = arg_f32(args, "t")?;
+        match action {
+            "add" => {
+                let t = t.ok_or("argument « t » manquant (instant de l'événement, s)")?;
+                let data = args.get("data").cloned().unwrap_or_default();
+                if name == se_combat::HIT_EVENT && !data.is_null() {
+                    serde_json::from_value::<se_combat::MeleeHit>(data.clone()).map_err(|e| {
+                        format!("données de « hit » : {e} ; champs : damage, reach, arc, height")
+                    })?;
+                }
+                self.edit_clip(client, "pantin_event", args, |clip, _| {
+                    let summary = format!("événement « {name} » à {t} s");
+                    clip.set_event(ClipEvent { t, name, data })?;
+                    Ok(summary)
+                })
+            }
+            "remove" => self.edit_clip(client, "pantin_event", args, |clip, _| {
+                match clip.remove_event(&name, t) {
+                    0 => Err(format!(
+                        "aucun événement « {name} » à retirer ; événements : {}",
+                        event_list(clip)
+                    )),
+                    n => Ok(format!("{n} événement(s) « {name} » retiré(s)")),
+                }
+            }),
+            other => Err(format!(
+                "action « {other} » inconnue ; actions : add, remove, list"
+            )),
+        }
+    }
+
+    fn pantin_root_motion(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let clear = args.get("clear").and_then(Value::as_bool).unwrap_or(false);
+        let from_bone = args
+            .get("from_bone")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let keys: Option<Vec<RootKey>> = match args.get("keys") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(serde_json::from_value(v.clone()).map_err(|e| {
+                format!("clés invalides : {e} ; champs : t, forward, right, up, turn, curve")
+            })?),
+        };
+        let mut offsets = [0.0; 4];
+        let mut simple = false;
+        for (slot, name) in offsets.iter_mut().zip(["forward", "right", "up", "turn"]) {
+            if let Some(v) = arg_f32(args, name)? {
+                *slot = v;
+                simple = true;
+            }
+        }
+        if !clear && from_bone.is_none() && keys.is_none() && !simple {
+            return Err(
+                "rien à régler : donnez forward (m), keys, from_bone, ou clear: true".to_owned(),
+            );
+        }
+        if simple && keys.is_some() {
+            return Err("donnez forward / right / up / turn, ou keys, pas les deux".to_owned());
+        }
+        let from_t = arg_f32(args, "from_t")?.unwrap_or(0.0);
+        let to_t = arg_f32(args, "to_t")?;
+        let curve = arg_curve(args)?;
+        self.edit_clip(client, "pantin_root_motion", args, |clip, _| {
+            if clear {
+                clip.root = RootMotion::default();
+            }
+            if let Some(bone) = from_bone {
+                clip.root.from_bone = Some(bone);
+            }
+            if let Some(keys) = keys {
+                clip.root.keys.clear();
+                for key in keys {
+                    clip.set_root_key(key)?;
+                }
+            }
+            if simple {
+                let to_t = to_t.unwrap_or(clip.duration);
+                if to_t <= from_t {
+                    return Err(format!("to_t ({to_t} s) doit suivre from_t ({from_t} s)"));
+                }
+                clip.root.keys.clear();
+                clip.set_root_key(RootKey {
+                    t: from_t,
+                    curve,
+                    ..RootKey::default()
+                })?;
+                let [forward, right, up, turn] = offsets;
+                clip.set_root_key(RootKey {
+                    t: to_t,
+                    forward,
+                    right,
+                    up,
+                    turn,
+                    curve: Curve::Linear,
+                })?;
+            }
+            if clip.root.is_empty() {
+                return Ok("déplacement retiré".to_owned());
+            }
+            let end = clip.root.sample(clip.duration);
+            let bone = clip
+                .root
+                .from_bone
+                .as_ref()
+                .map(|b| format!(", plus celui de l'os {b}"))
+                .unwrap_or_default();
+            Ok(format!(
+                "déplacement : {:.2} m en avant, {:.2} m à droite, {:.2} m en haut, {:.0}°{bone}",
+                -end.offset.z, end.offset.x, end.offset.y, end.yaw
+            ))
+        })
     }
 
     fn pantin_play(&mut self, client: &str, args: &Map<String, Value>) -> Out {
@@ -821,6 +984,8 @@ pub(crate) fn call(
         "pantin_retarget" => ctx.pantin_retarget(client, args),
         "pantin_import" => ctx.pantin_import(client, args),
         "pantin_from_text" => ctx.pantin_from_text(client, args),
+        "pantin_event" => ctx.pantin_event(client, args),
+        "pantin_root_motion" => ctx.pantin_root_motion(client, args),
         "pantin_play" => ctx.pantin_play(client, args),
         "pantin_to_cine" => ctx.pantin_to_cine(client, args),
         "pantin_export" => ctx.pantin_export(client, args),

@@ -260,7 +260,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Relier l'animation au reste du jeu.)*
 
-### [ ] Phase 125 — Animation qui agit
+### [x] Phase 125 — Animation qui agit
 - **Vague :** 2
 - **Livrables :** événements posés sur la timeline, déplacement porté par le clip (« root motion »), exposés à Luau, MCP et au réseau.
 - **Validé si :** un coup d'épée blesse à la bonne image et avance le personnage, à l'identique sur deux clients.
