@@ -293,13 +293,6 @@ fn water_reflects_like_fresnel_at_every_angle() {
     // reflet × fond.
     s.create(json!({ "DirectionalLight": { "direction": [0, -1, 0], "intensity": 0.0, "ambient": [0, 0, 0] } }));
     s.measuring();
-    // Diagnostic : SE_EFFECTS={"ssao":{"enabled":false},…}
-    if let Ok(text) = std::env::var("SE_EFFECTS") {
-        let effects: Value = serde_json::from_str(&text).unwrap();
-        for (effect, settings) in effects.as_object().unwrap() {
-            s.effect(effect, settings.clone());
-        }
-    }
     s.effect("exposure", json!({ "auto": false, "compensation": 0.0 }));
     s.json(
         "liquid_surface",

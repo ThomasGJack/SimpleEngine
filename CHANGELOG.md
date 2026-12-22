@@ -55,6 +55,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- **Occlusion ambiante d'écran.** Sur une carte graphique récente, un sol ou un plan d'eau vu de biais s'assombrissait lui-même (jusqu'à 33 % vers l'horizon). Un plan nu garde maintenant toute sa lumière, et l'occlusion comme les ombres de contact n'assombrissent plus le reflet d'un liquide.
 - **Ville RP : les voitures de la circulation roulent sur la route.** Elles étaient enfoncées d'un demi-mètre, roues presque cachées.
 - **PNJ avec Allure immobiles.** Un personnage animé par Allure revenait sur son pied d'appui et annulait la marche de la navigation ou d'un script ; il suit maintenant ce déplacement.
 - **Objets attachés en ligne.** Un objet attaché en cours de partie à un personnage ou à un véhicule n'apparaissait pas chez les joueurs.
