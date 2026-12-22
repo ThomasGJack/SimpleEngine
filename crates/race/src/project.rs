@@ -222,6 +222,22 @@ pub fn scene_text(entities: &[se_ecs::SerializedComponents]) -> String {
     pretty(&json!({ "version": se_core::SCENE_VERSION, "entities": entities }))
 }
 
+/// Fichiers identiques dans tous les jeux de voiture : sons, écrans de course, commandes.
+#[must_use]
+pub fn common_files() -> Vec<BuiltFile> {
+    let mut files = crate::sounds::sound_files();
+    files.extend(
+        [
+            ("ui/course_hud.seui", HUD),
+            ("ui/course_pause.seui", PAUSE),
+            ("ui/course_resultats.seui", RESULTS),
+            ("input.toml", INPUT),
+        ]
+        .map(|(path, text)| (path.to_owned(), text.as_bytes().to_vec())),
+    );
+    files
+}
+
 /// Construit le jeu décrit par `brief`.
 ///
 /// # Errors
@@ -243,14 +259,10 @@ pub fn build_project(brief: &Brief) -> Result<RaceProject, RaceError> {
         scene.entities.extend(part.entities);
         scene.files.extend(part.files);
     }
-    let mut files = crate::sounds::sound_files();
+    let mut files = common_files();
     let text = |path: &str, text: String| (path.to_owned(), text.into_bytes());
     files.extend([
-        text("ui/course_hud.seui", HUD.to_owned()),
-        text("ui/course_pause.seui", PAUSE.to_owned()),
-        text("ui/course_resultats.seui", RESULTS.to_owned()),
         text(MENU_FILE, menu_screen(&brief.game)),
-        text("input.toml", INPUT.to_owned()),
         text(SERVER_FILE, server_config(&brief.game.title, brief.players)),
         text(SCENE_FILE, scene_text(&scene.entities)),
     ]);

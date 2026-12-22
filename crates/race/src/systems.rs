@@ -10,7 +10,7 @@ use bevy_ecs::query::With;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
-use glam::{Vec2, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use se_audio::AudioEmitter;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SessionHooks, SimLod};
@@ -41,6 +41,30 @@ pub const ACTIONS: [&str; 7] = [
     "race_respawn",
     "race_camera",
 ];
+
+/// Un joueur en réseau demande à être replacé.
+#[derive(bevy_ecs::component::Component, Debug, Clone, Copy)]
+struct AskRespawn;
+
+/// Le joueur `avatar` demande à être replacé sur la route au prochain tick.
+pub(crate) fn ask_respawn(world: &mut World, avatar: Entity) {
+    let Some(seated) = world.get::<se_vehicle::Seated>(avatar).copied() else {
+        return;
+    };
+    if let Some(car) = se_vehicle::seats::entity_of(world, seated.vehicle) {
+        world.entity_mut(car).insert(AskRespawn);
+    }
+}
+
+/// Partie et compteur vus par la voiture de la place `slot`.
+pub(crate) fn hud_of(world: &mut World, slot: u32) -> Option<(RaceState, crate::RaceHud)> {
+    let (entity, game) = race_game(world)?;
+    let ground = race_world(world)?;
+    let state = world.get::<RaceState>(entity)?.clone();
+    let list = cars(world);
+    let hud = crate::hud::hud_for(&game, &state, &ground.track, &rows(&list), slot, GO);
+    Some((state, hud))
+}
 
 /// Durée du « Partez ! » (s).
 const GO: f32 = 1.2;
@@ -357,12 +381,12 @@ fn race_before(world: &mut World) {
     for view in &list {
         let mut e = world.entity_mut(view.entity);
         e.remove::<SimLod>();
-        if view.remote {
-            continue;
-        }
         if !moving {
             // Freinée sur la grille ou en pause : elle ne bouge pas du tout.
             hold(&mut e);
+            continue;
+        }
+        if view.remote {
             continue;
         }
         let mut progress = view.progress.clone();
@@ -670,7 +694,8 @@ fn progress(
         if racing && game.mode == RaceMode::Drift && p.finish == 0.0 {
             p.score += drift_points(s, at.distance <= at.sample.half + 1.0, dt);
         }
-        let asked = respawn && view.car.slot == 0 && !view.car.traffic && !view.remote;
+        let asked = respawn && view.car.slot == 0 && !view.car.traffic && !view.remote
+            || world.entity_mut(view.entity).take::<AskRespawn>().is_some();
         let limit = if wet { 1.0 } else { 3.0 };
         let free = matches!(game.mode, RaceMode::FreeRoam) && !wet && !stuck;
         if asked || (p.lost > limit && !free) {
@@ -786,11 +811,7 @@ fn follow(
         return;
     };
     if switch {
-        rig.view = match rig.view {
-            CameraView::Poursuite => CameraView::Capot,
-            CameraView::Capot => CameraView::Haut,
-            CameraView::Haut => CameraView::Poursuite,
-        };
+        rig.view = rig.view.next();
     }
     let car = &player.state;
     let menu = state.phase == Phase::Menu;
@@ -805,27 +826,39 @@ fn follow(
     } else {
         rig.yaw + turn(rig.yaw, wanted) * (1.0 - (-dt * 5.0).exp())
     };
+    let (eye, rotation) = camera_pose(&rig, car.position, car.rotation(), menu, ground);
+    camera.target = None;
+    transform.translation = eye;
+    transform.rotation = rotation;
+}
+
+/// Pose de la caméra `rig` (œil et angles en degrés) pour une voiture en `position`.
+#[must_use]
+pub fn camera_pose(
+    rig: &RaceCamera,
+    position: Vec3,
+    rotation: Quat,
+    menu: bool,
+    ground: &RaceGround,
+) -> (Vec3, Vec3) {
     let yaw = rig.yaw.to_radians();
     let forward = Vec3::new(-yaw.sin(), 0.0, -yaw.cos());
     let (eye, look) = match (rig.view, menu) {
         (_, true) => (
-            car.position - forward * 9.5 + Vec3::Y * 2.4,
-            car.position + forward * 1.0,
+            position - forward * 9.5 + Vec3::Y * 2.4,
+            position + forward * 1.0,
         ),
         (CameraView::Poursuite, _) => (
-            car.position - forward * rig.distance + Vec3::Y * rig.height,
-            car.position + forward * 4.0 + Vec3::Y * 0.75,
+            position - forward * rig.distance + Vec3::Y * rig.height,
+            position + forward * 4.0 + Vec3::Y * 0.75,
         ),
-        (CameraView::Capot, _) => {
-            let nose = car.rotation();
-            (
-                car.position + nose * Vec3::new(0.0, 0.62, -0.35),
-                car.position + nose * Vec3::new(0.0, 0.45, -12.0),
-            )
-        }
+        (CameraView::Capot, _) => (
+            position + rotation * Vec3::new(0.0, 0.62, -0.35),
+            position + rotation * Vec3::new(0.0, 0.45, -12.0),
+        ),
         (CameraView::Haut, _) => (
-            car.position + Vec3::new(0.0, 46.0, 14.0),
-            car.position + forward * 3.0,
+            position + Vec3::new(0.0, 46.0, 14.0),
+            position + forward * 3.0,
         ),
     };
     // Jamais sous le sol, ni sous l'eau.
@@ -834,17 +867,17 @@ fn follow(
         .max(ground.water_level(eye.x, eye.z).unwrap_or(f32::MIN));
     let eye = Vec3::new(eye.x, eye.y.max(floor + 0.6), eye.z);
     let to = (look - eye).normalize_or(Vec3::NEG_Z);
-    camera.target = None;
-    transform.translation = eye;
-    transform.rotation = Vec3::new(
+    let angles = Vec3::new(
         to.y.asin().to_degrees(),
         (-to.x).atan2(-to.z).to_degrees(),
         0.0,
     );
+    (eye, angles)
 }
 
 /// Régime (1 = ralenti) et rapport d'une voiture à `speed` : cinq vitesses qui se chevauchent.
-fn revs(speed: f32, top: f32) -> f32 {
+#[must_use]
+pub fn revs(speed: f32, top: f32) -> f32 {
     let x = (speed.abs() / top.max(1.0)).clamp(0.0, 1.0) * 5.0;
     let gear = x.floor().min(4.0);
     let in_gear = x - gear;

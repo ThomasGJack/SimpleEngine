@@ -180,6 +180,18 @@ pub enum CameraView {
     Haut,
 }
 
+impl CameraView {
+    /// Vue suivante (touche C).
+    #[must_use]
+    pub fn next(self) -> Self {
+        match self {
+            Self::Poursuite => Self::Capot,
+            Self::Capot => Self::Haut,
+            Self::Haut => Self::Poursuite,
+        }
+    }
+}
+
 /// Caméra qui suit la voiture du joueur. Posée sur l'entité qui porte `Camera3d`.
 #[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]

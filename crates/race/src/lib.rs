@@ -13,6 +13,7 @@ pub mod ground;
 pub mod hud;
 pub mod layout;
 pub mod mesh;
+pub mod net;
 pub mod project;
 pub mod props;
 pub mod scene;

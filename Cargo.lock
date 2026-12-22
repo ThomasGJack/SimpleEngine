@@ -6141,6 +6141,7 @@ dependencies = [
  "se_persist",
  "se_physics",
  "se_populate",
+ "se_race",
  "se_render",
  "se_resources",
  "se_script",
