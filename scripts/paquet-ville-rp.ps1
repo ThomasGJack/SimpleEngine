@@ -20,12 +20,15 @@ $depot = Split-Path -Parent $PSScriptRoot
 Set-Location $depot
 
 if (-not $SansCompiler) {
-    cargo build --profile dist -p client --no-default-features
+    # « sebuild --cargo » : cargo, sans les chemins personnels de cette machine dans l'exe.
+    cargo run --release -p se_build --bin sebuild -- --cargo build --profile dist -p client --no-default-features
     if ($LASTEXITCODE -ne 0) { throw "compilation du client impossible" }
 }
 $cible = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "target" }
 $exe = Join-Path $cible "dist\client.exe"
 if (-not (Test-Path $exe)) { throw "« $exe » introuvable : relancer sans -SansCompiler" }
+cargo run --release -p se_build --bin sebuild -- --check $exe
+if ($LASTEXITCODE -ne 0) { throw "« $exe » contient des chemins personnels : ne pas le publier" }
 
 $jeu = Join-Path $Sortie "VilleRP"
 if (Test-Path $jeu) { Remove-Item -Recurse -Force $jeu }

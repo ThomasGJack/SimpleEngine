@@ -18,7 +18,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::{BuildError, ProjectFile};
+use crate::{BuildError, PrivatePaths, ProjectFile};
 
 /// Paquet Cargo du client navigateur.
 pub const WEB_PACKAGE: &str = "se_web";
@@ -209,7 +209,10 @@ pub fn index_html(title: &str, default_server: Option<&str>) -> String {
 
 fn compile_wasm(workspace: &Path) -> Result<PathBuf, BuildError> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let output = Command::new(cargo)
+    let private = PrivatePaths::of_this_machine(workspace);
+    let mut command = Command::new(cargo);
+    private.apply(&mut command, &[]);
+    let output = command
         .current_dir(workspace)
         .args([
             "build",
@@ -244,10 +247,12 @@ fn compile_wasm(workspace: &Path) -> Result<PathBuf, BuildError> {
     }
     let target_dir = std::env::var_os("CARGO_TARGET_DIR")
         .map_or_else(|| workspace.join("target"), PathBuf::from);
-    Ok(target_dir
+    let wasm = target_dir
         .join(WEB_TARGET)
         .join("release")
-        .join(format!("{WEB_PACKAGE}.wasm")))
+        .join(format!("{WEB_PACKAGE}.wasm"));
+    private.check(&wasm)?;
+    Ok(wasm)
 }
 
 fn run_wasm_bindgen(wasm: &Path, out: &Path) -> Result<(), BuildError> {

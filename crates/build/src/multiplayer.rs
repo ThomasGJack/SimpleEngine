@@ -25,7 +25,7 @@ pub const SERVER_DIR: &str = "serveur";
 
 /// Binaire du serveur livré avec le runtime : `bin/server` pour `bin/runtime/client`
 /// (installation), ou à côté du runtime (dépôt).
-fn find_server(runtime: &Path) -> Option<PathBuf> {
+pub(crate) fn find_server(runtime: &Path) -> Option<PathBuf> {
     let extension = runtime
         .extension()
         .map(|e| format!(".{}", e.to_string_lossy()))

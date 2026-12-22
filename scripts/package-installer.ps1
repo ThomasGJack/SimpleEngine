@@ -19,11 +19,18 @@ $target = "windows-x64"
 Write-Host "==> SimpleEngine $Version ($target)"
 
 $env:RUSTFLAGS = "-C target-feature=+crt-static"
-cargo build --release --locked -p editor -p client -p server -p installer
+# « sebuild --cargo » : cargo, sans les chemins personnels de cette machine dans les binaires.
+cargo build --release --locked -p se_build --bin sebuild
+if ($LASTEXITCODE -ne 0) { Write-Host "ECHEC : cargo build (sebuild)" -ForegroundColor Red; exit $LASTEXITCODE }
+Copy-Item -Force "target\release\sebuild.exe" "target\sebuild-paquet.exe"
+$sebuild = "target\sebuild-paquet.exe"
+& $sebuild --cargo build --release --locked -p editor -p client -p server -p installer
 if ($LASTEXITCODE -ne 0) { Write-Host "ECHEC : cargo build" -ForegroundColor Red; exit $LASTEXITCODE }
 # Runtime des jeux : le bouton « Build » de l'éditeur installé le copie, sans Rust.
-cargo build --profile dist --locked -p client --no-default-features
+& $sebuild --cargo build --profile dist --locked -p client --no-default-features
 if ($LASTEXITCODE -ne 0) { Write-Host "ECHEC : cargo build (runtime)" -ForegroundColor Red; exit $LASTEXITCODE }
+& $sebuild --check target\release\editor.exe target\release\client.exe target\release\server.exe target\release\simpleengine-setup.exe target\dist\client.exe
+if ($LASTEXITCODE -ne 0) { Write-Host "ECHEC : chemins personnels dans un exécutable" -ForegroundColor Red; exit $LASTEXITCODE }
 
 $stage = Join-Path $Out "SimpleEngine-$Version-$target"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
