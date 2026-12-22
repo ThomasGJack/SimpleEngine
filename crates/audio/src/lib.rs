@@ -31,6 +31,7 @@ mod info;
 mod limiter;
 mod map;
 mod mixer;
+pub mod motor;
 mod music;
 mod output;
 mod propagation;
@@ -73,6 +74,10 @@ pub use map::{AudioMap, AudioMapOptions, MapPlane, render_audio_map};
 pub use mixer::{
     BusConfig, DuckingConfig, MAX_BUS_GAIN, MAX_BUSES, MIXER_CONFIG_FILE, MIXER_CONFIG_VERSION,
     MixConfig, MixDirector, MixerConfig, WorldMix, load_mix_director,
+};
+pub use motor::{
+    ENGINE_SOUND_PRESETS, EarGearbox, EngineDrive, EngineLayout, EngineSound, EngineSoundCheck,
+    TyreGround, check_engine_sound,
 };
 pub use music::{
     MUSIC_CONFIG_FILE, MUSIC_CONFIG_VERSION, MusicChange, MusicConfig, MusicDirector, MusicState,
