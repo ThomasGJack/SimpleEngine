@@ -155,6 +155,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Constructions visibles partout.** Dans une scène modifiée à plusieurs, une pièce, une plante ou une parcelle posée par l'un restait invisible chez l'autre. Dans un projet neuf, leur modèle manquait : il arrive maintenant avec la première construction.
+- **Les orages arrivent dans le navigateur.** Un joueur sur une page web voyait un ciel dégagé sous un orage local : il a maintenant les mêmes nuages, la même averse et le même vent que les joueurs sur PC. Chrome refusait aussi le programme qui dessine les nuages, et la page restait bloquée sur « connexion » : corrigé, et un essai relit désormais tous les programmes de dessin.
 - **Grands arbres dans le vent.** Un pin de 20 m se couchait à 40° par bonne brise ; sa cime s'écarte maintenant de quelques décimètres, comme en vrai. Herbes et buissons plient comme avant.
 - **Un script remplacé par l'IA se récupère.** `write_script`, `set_translation`, `set_translations` et `set_style_guide` remplaçaient le fichier sans retour possible. Ctrl+Z, ou `undo`, rend maintenant l'ancien texte.
 - **Boule, lanterne ou enseigne qui porte sa lumière.** En qualité moyenne et au-dessus, un objet lumineux faisait de l'ombre à la lumière posée sur lui et la pièce restait noire. Il éclaire maintenant autour de lui dans toutes les qualités.
