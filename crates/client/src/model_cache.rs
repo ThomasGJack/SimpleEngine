@@ -73,6 +73,11 @@ impl ModelCache {
             .flatten()
     }
 
+    /// Objets entre deux positions dans la liste prêtée.
+    pub(crate) fn moving(&self) -> &[Entity] {
+        &self.moving
+    }
+
     /// Nombre de modèles de la dernière liste.
     pub(crate) fn len(&self) -> usize {
         self.len
@@ -283,6 +288,12 @@ mod tests {
             let expected = collect(&mut world, &mut fresh, alpha);
             assert_eq!(scene.entities, expected.entities, "étape {step}");
             assert_eq!(scene.instances, expected.instances, "étape {step}");
+            for e in &entities {
+                assert!(
+                    scene.moving.contains(*e) || !expected.moving.contains(*e),
+                    "étape {step} : {e} bouge"
+                );
+            }
             kept.recycle(scene);
         }
         assert!(patched > 3, "un déplacement ne refait pas tout ({patched})");

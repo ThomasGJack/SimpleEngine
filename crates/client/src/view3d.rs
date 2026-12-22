@@ -52,6 +52,8 @@ pub struct SceneModels {
     pub hidden: Option<Entity>,
     /// Modèles de l'image précédente (phase 146).
     kept: crate::model_cache::ModelCache,
+    /// Phase 124 : entités en mouvement à l'image précédente.
+    moved_before: MovingSet,
 }
 
 /// Modèle dessiné en plus de la scène (voir [`SceneModels::overlay`]).
@@ -438,6 +440,7 @@ impl SceneModels {
             preload_seen: None,
             overlay: Vec::new(),
             hidden: None,
+            moved_before: MovingSet::default(),
         }
     }
 
@@ -640,6 +643,8 @@ pub struct Scene3d {
     pub animations: Vec<(usize, String, f32, bool)>,
     /// Entité de chaque instance (même ordre que `instances`).
     pub entities: Vec<bevy_ecs::entity::Entity>,
+    /// Phase 124 : entités qui bougent ou s'animent (anticrénelage, flou de mouvement).
+    pub moving: MovingSet,
     /// Boîte englobante des personnages passés au chemin foule (cadrage automatique).
     pub crowd_bounds: Option<(Vec3, Vec3)>,
     /// Personnages modulaires (phase 32) : instances à relier à leur palette d'os.
@@ -676,9 +681,46 @@ pub struct Scene3d {
     pub reflection_probe: Option<ReflectionProbe>,
 }
 
+/// Phase 124 : ensemble d'entités, un bit par indice : tester 200 000 objets par image doit
+/// rester gratuit.
+#[derive(Debug, Clone, Default)]
+pub struct MovingSet(Vec<u64>);
+
+impl MovingSet {
+    fn insert(&mut self, entity: Entity) {
+        let index = entity.index_u32() as usize;
+        if self.0.len() <= index / 64 {
+            self.0.resize(index / 64 + 1, 0);
+        }
+        self.0[index / 64] |= 1 << (index % 64);
+    }
+
+    fn merge(&mut self, other: &Self) {
+        if self.0.len() < other.0.len() {
+            self.0.resize(other.0.len(), 0);
+        }
+        for (a, b) in self.0.iter_mut().zip(&other.0) {
+            *a |= b;
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.iter().all(|w| *w == 0)
+    }
+
+    pub(crate) fn contains(&self, entity: Entity) -> bool {
+        let index = entity.index_u32() as usize;
+        self.0
+            .get(index / 64)
+            .is_some_and(|w| w >> (index % 64) & 1 == 1)
+    }
+}
+
 /// Sprite 2.5D à placer face à la caméra.
 #[derive(Debug, Clone, Copy)]
 pub struct BillboardItem {
+    /// Entité affichée.
+    pub entity: Entity,
     /// Modèle (silhouette du sprite).
     pub model: ModelId,
     /// Bas du sprite.
@@ -887,6 +929,40 @@ impl Scene3d {
     }
 }
 
+impl Scene3d {
+    /// Phase 124 : objets de [`Self::all_instances`] qui bougent, avec une identité stable :
+    /// l'entité et le rang de la pièce (un personnage en a plusieurs).
+    #[must_use]
+    pub fn movers(&self) -> Vec<se_render::Mover> {
+        let mut out = Vec::new();
+        if self.moving.is_empty() {
+            return out;
+        }
+        let mut piece = 0_u64;
+        let mut last = None;
+        let billboards = self.billboards.iter().map(|b| b.entity);
+        // `entities` a une entrée par instance ; les sprites 2.5D viennent après.
+        for (index, entity) in self.entities.iter().copied().chain(billboards).enumerate() {
+            if last == Some(entity) {
+                piece += 1;
+            } else {
+                piece = 0;
+                last = Some(entity);
+            }
+            if self.moving.contains(entity) {
+                let mut hash = Fnv::default();
+                std::hash::Hasher::write_u64(&mut hash, entity.to_bits());
+                std::hash::Hasher::write_u64(&mut hash, piece);
+                out.push(se_render::Mover {
+                    instance: index as u32,
+                    key: std::hash::Hasher::finish(&hash),
+                });
+            }
+        }
+        out
+    }
+}
+
 /// Réglages d'une image, communs à toutes ses vues.
 pub(crate) struct FrameSettings {
     pub post: PostSettings,
@@ -922,7 +998,7 @@ impl Scene3d {
         &'a self,
         views: &[(se_render::ViewRect, Camera3d)],
         instances: &'a [std::borrow::Cow<'a, [ModelInstance]>],
-        agents: &'a [se_render::CrowdAgent],
+        (agents, movers): (&'a [se_render::CrowdAgent], &'a [se_render::Mover]),
         settings: &FrameSettings,
     ) -> Vec<se_render::Frame3d<'a>> {
         views
@@ -942,6 +1018,7 @@ impl Scene3d {
                     tanks: &self.tanks,
                     grass: &self.grass,
                     crowd: agents,
+                    movers,
                     point_lights: &self.point_lights,
                     reflection_probe: self.reflection_probe,
                     time: self.time,
@@ -1004,6 +1081,7 @@ where
         billboards: Vec::new(),
         animations: Vec::new(),
         entities: Vec::new(),
+        moving: MovingSet::default(),
         crowd_bounds: None,
         characters: Vec::new(),
         joint_palette: Vec::new(),
@@ -1039,6 +1117,11 @@ where
     // Phase 146 : une liste qui n'a pas changé resert.
     let lent = models.kept.lend(world, alpha, models.hidden);
     let collected = lent.is_none();
+    if !collected {
+        for entity in models.kept.moving() {
+            scene.moving.insert(*entity);
+        }
+    }
     let mut moving = Vec::new();
     (scene.instances, scene.entities) = lent.unwrap_or_else(|| models.kept.buffers());
     let mut order: Vec<((u64, u32), u32)> = Vec::new();
@@ -1069,8 +1152,12 @@ where
                 (Some(c), None) => *c,
                 _ => Transform3d::default(),
             };
-            if crate::model_cache::is_moving(current, previous) {
+            let between = crate::model_cache::is_moving(current, previous);
+            if between {
                 moving.push(entity);
+            }
+            if animator.is_some() || between || advanced.contains(&entity) {
+                scene.moving.insert(entity);
             }
             let id = match ids.get(model.model.as_str()) {
                 Some(id) => *id,
@@ -1198,6 +1285,7 @@ where
                 entity_ref.get::<se_character::LipSync>(),
                 &mut load_part,
             )?;
+            scene.moving.insert(entity);
             // Une entité par instance : le chemin foule (phase 33) les parcourt ensemble.
             scene.entities.resize(scene.instances.len(), entity);
             slot.clip = entity_ref.get::<Animator>().map(|a| {
@@ -1212,7 +1300,9 @@ where
             && !b.image.is_empty()
         {
             let id = models.get_or_load(&b.image, load)?;
+            scene.moving.insert(entity);
             scene.billboards.push(BillboardItem {
+                entity,
                 model: id,
                 position: transform.translation,
                 size: [b.size[0] * transform.scale.x, b.size[1] * transform.scale.y],
@@ -1304,6 +1394,12 @@ where
     if let Some(sky) = &scene.sky {
         scene.light = sky.light();
     }
+    // Un objet qui vient de s'arrêter a encore bougé depuis l'image précédente : il termine
+    // son dernier pas interpolé.
+    let moving = scene.moving.clone();
+    scene
+        .moving
+        .merge(&std::mem::replace(&mut models.moved_before, moving));
     Ok(scene)
 }
 
@@ -1590,7 +1686,8 @@ pub fn render_window(
     };
     let views = scene.view_list(camera);
     let instances = scene.view_instances(&views);
-    let frames = scene.frames(&views, &instances, &agents, &frame);
+    let movers = scene.movers();
+    let frames = scene.frames(&views, &instances, (&agents, &movers), &frame);
     let status = match frames.as_slice() {
         [frame] => renderer.render_3d(frame)?,
         frames => {
@@ -1871,7 +1968,8 @@ fn offscreen_frame<T>(
     };
     let views = scene.view_list(camera);
     let instances = scene.view_instances(&views);
-    let frames = scene.frames(&views, &instances, &agents, &frame);
+    let movers = scene.movers();
+    let frames = scene.frames(&views, &instances, (&agents, &movers), &frame);
     let rects: Vec<_> = views.iter().map(|(rect, _)| *rect).collect();
     let image = render(renderer, &rects, &frames)?;
     publish_lueur(&mut engine.world, renderer.renderer_3d()?);
@@ -1916,6 +2014,46 @@ mod tests {
         assert_eq!(scene.instances.len(), 2);
         assert!(scene.camera.is_none());
         assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn moving_entities_are_followed_until_they_stop() {
+        let registry = ComponentRegistry::with_base_components();
+        let mut world = World::new();
+        world.spawn((Model3d::new("a.glb"), Transform3d::from_xyz(1.0, 0.0, 0.0)));
+        let car = world
+            .spawn((Model3d::new("a.glb"), Transform3d::from_xyz(2.0, 0.0, 0.0)))
+            .id();
+        let mut models = SceneModels::new("/assets");
+        let mut frame = |world: &mut World| {
+            let mut load = |_: &Path| -> Result<ModelId, std::io::Error> { Ok(ModelId(3)) };
+            let scene = collect_3d(world, &registry, 0.5, &mut models, &mut load).unwrap();
+            scene
+                .movers()
+                .iter()
+                .map(|m| (scene.entities[m.instance as usize], m.key))
+                .collect::<Vec<_>>()
+        };
+        assert!(frame(&mut world).is_empty(), "rien ne bouge");
+        world.entity_mut(car).insert((
+            Transform3d::from_xyz(3.0, 0.0, 0.0),
+            se_core::PreviousTransform3d(Transform3d::from_xyz(2.0, 0.0, 0.0)),
+        ));
+        let moving = frame(&mut world);
+        assert_eq!(moving.len(), 1, "seule la voiture bouge : {moving:?}");
+        assert_eq!(moving[0].0, car);
+        // Arrêtée : encore suivie une image, pour finir son dernier déplacement.
+        world
+            .entity_mut(car)
+            .insert(se_core::PreviousTransform3d(Transform3d::from_xyz(
+                3.0, 0.0, 0.0,
+            )));
+        assert_eq!(
+            frame(&mut world),
+            moving,
+            "même identité d'une image à l'autre"
+        );
+        assert!(frame(&mut world).is_empty(), "arrêtée");
     }
 
     #[test]

@@ -190,6 +190,7 @@ pub fn render_texture(
         &models.asset_root,
         (scene.settings.as_ref(), scene.quality.as_ref()),
     );
+    let movers = scene.movers();
     // La vue de l'éditeur a sa propre caméra : jamais d'écran partagé.
     let views = [(se_render::ViewRect::FULL, camera)];
     let instances = scene.view_instances(&views);
@@ -199,7 +200,7 @@ pub fn render_texture(
         continuous: true,
         upscaling: models.upscaling_for(scene.quality.as_ref()),
     };
-    for frame in &scene.frames(&views, &instances, &agents, &settings) {
+    for frame in &scene.frames(&views, &instances, (&agents, &movers), &settings) {
         three.draw(gpu, encoder, view, size, frame)?;
     }
     publish_lueur(world, three);
