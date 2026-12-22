@@ -948,31 +948,8 @@ pub fn load_model_data(path: &Path) -> Result<ModelData, se_render::RenderError>
     ModelData::from_glb_file(path)
 }
 
-/// Ciel du moteur de rendu à partir de l'`Environment` du monde ; `time` anime nuages,
-/// vagues, herbe et pluie.
-#[must_use]
-pub fn sky_from_environment(env: &se_ecs::Environment, time: f32) -> Sky {
-    use se_ecs::Weather;
-    let weather = env.weather;
-    Sky {
-        sun_direction: Vec3::from(env.sun_direction()),
-        cloud_cover: weather.cloud_cover(),
-        fog_density: weather.fog_density(),
-        fog_height: if weather == Weather::Fog { 80.0 } else { 400.0 },
-        precipitation: weather.precipitation(),
-        snowing: weather == Weather::Snow,
-        snow_cover: env.snow,
-        wind: glam::Vec2::from(env.wind),
-        foliage_tint: Vec3::from(env.foliage_tint()),
-        time,
-        lightning: weather == Weather::Storm,
-        vacuum: 0.0,
-        eclipsed: false,
-        planet: None,
-        living: false,
-        glow: 0.0,
-    }
-}
+pub use se_look::sky_from_environment;
+pub(crate) use se_look::to_render_camera;
 
 /// Personnages dont les cheveux et vêtements souples bougent au vent : les plus proches.
 const FLOWING_CHARACTERS: usize = 12;
@@ -1915,14 +1892,9 @@ where
             });
         }
         if let Some(grass) = entity_ref.get::<se_ecs::GrassField>() {
-            scene.grass.push(GrassPatch {
-                center: transform.translation,
-                area: glam::Vec2::from(grass.area),
-                density: grass.density,
-                height: grass.height,
-                radius: grass.radius,
-                color: Vec3::from(grass.color),
-            });
+            scene
+                .grass
+                .push(se_look::grass_patch(transform.translation, grass));
         }
         if let Some(light) = entity_ref.get::<se_ecs::PointLight>() {
             let mut lamp = crate::lamp_view::lamp(light, &transform);
@@ -1959,15 +1931,7 @@ where
         }
         if !light_found && let Some(light) = entity_ref.get::<se_ecs::DirectionalLight>() {
             light_found = true;
-            scene.light = DirectionalLight {
-                direction: light.direction,
-                color: Vec3::from(light.color),
-                intensity: light
-                    .lux
-                    .map_or(light.intensity, |lux| lux / se_render::LUX_PER_UNIT),
-                ambient: Vec3::from(light.ambient),
-                shadows: light.shadows,
-            };
+            scene.light = se_look::sun(light);
         }
     }
     let eye = scene.camera.map_or(Vec3::ZERO, |c| c.position);
@@ -2054,38 +2018,6 @@ fn seen_matrix(mut transform: glam::Mat4, origin: DVec3) -> glam::Mat4 {
     let at = transform.w_axis.truncate().as_dvec3() - origin;
     transform.w_axis = at.as_vec3().extend(1.0);
     transform
-}
-
-/// Caméra du rendu, mesurée depuis `origin`.
-fn camera_up(transform: &Transform3d, camera: &se_ecs::Camera3d) -> Vec3 {
-    let rotation = transform.quat();
-    // Une caméra penchée (à bord d'un vaisseau) garde son propre haut ; les autres sont droites.
-    if camera.target.is_none() && (rotation * Vec3::X).y.abs() > 1e-4 {
-        rotation * Vec3::Y
-    } else {
-        Vec3::Y
-    }
-}
-
-pub(crate) fn to_render_camera(
-    transform: &Transform3d,
-    camera: &se_ecs::Camera3d,
-    origin: DVec3,
-) -> Camera3d {
-    let position = transform.seen_from(origin).translation;
-    let target = camera.target.map_or_else(
-        || position + transform.forward(),
-        |t| (t.as_dvec3() - origin).as_vec3(),
-    );
-    Camera3d {
-        position,
-        target,
-        up: camera_up(transform, camera),
-        fov_y: camera.fov.to_radians(),
-        near: camera.near,
-        far: camera.far,
-        off_axis: None,
-    }
 }
 
 /// Réglages effectifs : préréglage (`auto` → `detected`) puis surcharges du composant.

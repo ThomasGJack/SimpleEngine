@@ -13,6 +13,7 @@
 //! Tout le réseau tourne sur le fil du moteur (sockets UDP non bloquantes) : pas de `tokio`.
 
 pub mod aoi;
+pub mod attach;
 pub mod bandwidth;
 pub mod bitpack;
 pub mod bots;
