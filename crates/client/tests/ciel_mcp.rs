@@ -329,3 +329,52 @@ fn the_example_scene_shows_a_storm() {
         }
     }
 }
+
+/// Phase 106 : la Voûte se règle par MCP, une valeur impossible est refusée avec les champs
+/// attendus, et une capture isolée ne change pas d'un pixel, quel que soit le réglage.
+#[test]
+fn the_vault_is_set_by_mcp_and_leaves_captures_alone() {
+    let mut s = Session::new();
+    s.ok("set_time_of_day", json!({"hour": 14, "day_length": 0}));
+    s.ok("set_wind", json!({"x": 0, "z": 0}));
+    s.ok(
+        "set_sky",
+        json!({"cumulus": 0.35, "stratus": 0, "cirrus": 0}),
+    );
+
+    let set = |s: &mut Session, settings: Value| {
+        s.ok(
+            "set_render_effect",
+            json!({"effect": "sky", "settings": settings}),
+        )
+    };
+    let light = set(&mut s, json!({"resolution": 2, "refresh": 4}));
+    assert_eq!(light["sky"], json!({"resolution": 2, "refresh": 4}));
+    let look = [0.0, 9.0, -14.0];
+    let vaulted = s.shot("voute", look);
+
+    let off = set(&mut s, json!({"enabled": false}));
+    assert_eq!(off["sky"]["enabled"], json!(false));
+    if let (Some(vaulted), Some(whole)) = (vaulted, s.shot("voute_coupee", look)) {
+        assert_eq!(vaulted.rgba(), whole.rgba());
+    }
+
+    s.ok("undo", json!({}));
+    let seen = s.ok("get_render_settings", json!({}));
+    assert!(
+        seen.to_string().contains(r#""refresh":4"#)
+            && !seen.to_string().contains(r#""sky":{"enabled":false"#),
+        "{seen}"
+    );
+
+    let wrong = s
+        .call(
+            "set_render_effect",
+            json!({"effect": "sky", "settings": {"refresh": "vite"}}),
+        )
+        .unwrap_err();
+    assert!(
+        wrong.contains("sky") && wrong.contains("refresh"),
+        "{wrong}"
+    );
+}
