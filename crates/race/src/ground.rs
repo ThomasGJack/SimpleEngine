@@ -6,7 +6,7 @@
 
 use glam::{Vec2, Vec3};
 use se_gen::{fbm, value_noise};
-use se_vehicle::Ground;
+use se_vehicle::{Ground, Surface};
 
 use crate::settings::Landscape;
 use crate::track::{Projection, SHOULDER, Track};
@@ -221,6 +221,8 @@ pub struct RaceGround {
     /// Glissières posées.
     pub barriers: bool,
     sea: Option<f32>,
+    /// Sol hors de la route.
+    around: Surface,
     obstacles: std::collections::HashMap<(i32, i32), Vec<Obstacle>>,
 }
 
@@ -234,6 +236,12 @@ impl RaceGround {
             terrain,
             barriers,
             sea: sea_level(landscape),
+            around: match landscape {
+                Landscape::Island | Landscape::Forest => Surface::Grass,
+                Landscape::Desert => Surface::Sand,
+                Landscape::Mountain => Surface::Gravel,
+                Landscape::City => Surface::Concrete,
+            },
             obstacles: std::collections::HashMap::new(),
         }
     }
@@ -288,6 +296,13 @@ impl Ground for RaceGround {
 
     fn water_level(&self, _x: f32, _z: f32) -> Option<f32> {
         self.sea
+    }
+
+    fn surface(&self, x: f32, z: f32) -> Surface {
+        match self.near(x, z) {
+            Some(p) if p.distance < p.sample.half + SHOULDER => Surface::Asphalt,
+            _ => self.around,
+        }
     }
 
     fn push_out(&self, center: Vec2, radius: f32) -> Vec2 {

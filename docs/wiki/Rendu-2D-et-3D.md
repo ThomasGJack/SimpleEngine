@@ -46,6 +46,10 @@ Côté IA : `fire_create`, `fire_set`, `fire_measure` (image et mesures à l'âg
 - **Réglage fin** : effet `color_grading`, avec une couleur pour les ombres (`shadows`), les tons moyens (`midtones`) et les hautes lumières (`highlights`), `vibrance` et `hue`, en plus du contraste, de la saturation, de la température et d'une LUT.
 - **Sortie HDR** : `set_hdr_output {"mode": "auto"}` l'active si l'écran est en mode HDR ; `get_hdr_output` dit si elle marche, et sinon pourquoi. Elle est coupée par défaut, car elle n'a pas encore été vérifiée sur un écran HDR réel.
 
+### Une logique lourde ne fige plus l'image
+
+Quand un calcul de jeu prend trop de temps, le rendu continue sur son propre fil et complète le mouvement entre deux ticks. Rien à régler. Pour comparer : `set_frame_pacing {"render_thread": false}`, et `--tick-cost 40` au lancement du client pour simuler des ticks de 40 ms (`--logic-cost 40` avec `--connect`, où le même mécanisme couvre une réception ou une prédiction trop longue). `get_render_profile` donne le nombre d'images montrées pendant les ticks et le retard d'affichage. Dans le navigateur, tout reste sur un seul fil.
+
 ### Ray tracing matériel (« Rayons »)
 
 Sur une carte qui le permet (NVIDIA RTX, AMD Radeon RX 6000 et plus, Intel Arc, avec un pilote Vulkan ou DirectX 12 récent), le moteur trace des rayons pour :

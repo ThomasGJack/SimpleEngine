@@ -105,6 +105,52 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Inspecteur",
         mcp: tools(&["add_script"]),
     },
+    // Construire vite (phase 145)
+    EditorAction {
+        label: "Grouper",
+        place: "Inspecteur, Hiérarchie (Ctrl+G)",
+        mcp: tools(&["group_entities"]),
+    },
+    EditorAction {
+        label: "Dégrouper",
+        place: "Hiérarchie (Ctrl+Maj+G)",
+        mcp: tools(&["ungroup_entities"]),
+    },
+    EditorAction {
+        label: "Dupliquer",
+        place: "Inspecteur, Hiérarchie",
+        mcp: tools(&["duplicate_entities"]),
+    },
+    EditorAction {
+        label: "Poser dessous",
+        place: "Inspecteur, Hiérarchie (Fin)",
+        mcp: tools(&["drop_entities"]),
+    },
+    EditorAction {
+        label: "(Ctrl ou Maj + clic, cadre, Ctrl+A) sélection multiple",
+        place: "Viewport, Hiérarchie",
+        mcp: tools(&["select_entities", "get_selection"]),
+    },
+    EditorAction {
+        label: "(glisser) déplacer, tourner, redimensionner la sélection",
+        place: "Viewport",
+        mcp: tools(&["move_entities"]),
+    },
+    EditorAction {
+        label: "(glisser un asset) poser dans la scène",
+        place: "Assets, Viewport",
+        mcp: tools(&["place_assets"]),
+    },
+    EditorAction {
+        label: "(recherche) assets",
+        place: "Assets",
+        mcp: tools(&["search_assets"]),
+    },
+    EditorAction {
+        label: "(menu Aimant) grille et pas de rotation",
+        place: "barre d'outils",
+        mcp: tools(&["set_snap"]),
+    },
     // Partie à plusieurs (phase 108)
     EditorAction {
         label: "Jouer à plusieurs",
@@ -329,22 +375,22 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["create_entity"]),
     },
     EditorAction {
-        label: "+ Cuve d'eau",
+        label: "Cuve d'eau",
         place: "Hiérarchie",
         mcp: tools(&["liquid_tank"]),
     },
     EditorAction {
-        label: "+ Étendue d'eau",
+        label: "Étendue d'eau",
         place: "Hiérarchie",
         mcp: tools(&["liquid_surface"]),
     },
     EditorAction {
-        label: "+ Objet cassable",
+        label: "Objet cassable",
         place: "Hiérarchie",
         mcp: tools(&["destruction_object"]),
     },
     EditorAction {
-        label: "+ Objet mou",
+        label: "Objet mou",
         place: "Hiérarchie",
         mcp: tools(&["soft_body"]),
     },

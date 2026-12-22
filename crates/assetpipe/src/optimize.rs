@@ -1,5 +1,5 @@
 //! Pipeline complet appliqué au build : copie des seuls assets utilisés, atlas, textures
-//! KTX2/BC7, JSON compacté, puis vérification qu'aucune référence n'a été cassée.
+//! KTX2 au format de la machine visée, JSON compacté, puis vérification qu'aucune référence n'a été cassée.
 //!
 //! Les sources du projet ne sont jamais modifiées : tout se passe dans une copie (`out`).
 
@@ -14,7 +14,8 @@ use crate::PipeError;
 use crate::atlas::{AtlasTable, MAX_ATLAS_ITEM, build_atlas_from_files, rewrite_sprites};
 use crate::refs::{RefKind, UnusedAsset, UsageReport, analyze, list_files};
 use crate::textures::{
-    CompressedTexture, TextureMode, compress_file_cached, png_size, should_compress, shrink_file,
+    CompressedTexture, TextureMode, TextureTarget, TextureUsage, cached, compress_file, is_hdr,
+    png_size, should_compress, shrink_file,
 };
 
 /// Fichier témoin d'un dossier produit par le pipeline (seul cas où il est vidé).
@@ -33,6 +34,8 @@ pub struct PipelineOptions {
     pub atlas: bool,
     /// Compression des textures.
     pub textures: TextureMode,
+    /// Machine visée : elle fixe le format des textures compressées (phase 134).
+    pub target: TextureTarget,
     /// Filtre 2D du projet = `linear` (le pixel art reste en PNG en mode `auto`).
     pub linear_filter: bool,
     /// Réécrit les JSON de données sans espaces.
@@ -51,6 +54,7 @@ impl PipelineOptions {
             strip_unused: true,
             atlas: true,
             textures: TextureMode::Auto,
+            target: TextureTarget::Pc,
             linear_filter: false,
             minify_json: true,
             asset_compression: true,
@@ -86,7 +90,7 @@ pub struct PipelineReport {
     pub removed: Vec<UnusedAsset>,
     /// Atlas créé.
     pub atlas: Option<AtlasInfo>,
-    /// Textures converties en KTX2 BC7.
+    /// Textures converties en KTX2.
     pub textures: Vec<CompressedTexture>,
     /// JSON compactés et octets gagnés.
     pub minified: (usize, u64),
@@ -244,6 +248,88 @@ fn cut_in_pixels(out: &Path, rel: &str) -> Result<bool, PipeError> {
     Ok(false)
 }
 
+/// Rôle de l'image `rel` d'après les JSON de `out` : une normal map n'est désignée que par
+/// des composants `SpriteNormal`.
+fn usage_of(out: &Path, rel: &str) -> Result<TextureUsage, PipeError> {
+    fn count(value: &Value, parent: &str, rel: &str, found: &mut (u32, u32)) {
+        match value {
+            Value::String(s) if s == rel => {
+                if parent == "SpriteNormal" {
+                    found.0 += 1;
+                } else {
+                    found.1 += 1;
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|v| count(v, parent, rel, found)),
+            Value::Object(map) => {
+                for (key, v) in map {
+                    // `{"SpriteNormal": {"image": …}}` : le nom du composant suit la valeur.
+                    let parent = if v.is_object() || v.is_array() {
+                        key
+                    } else {
+                        parent
+                    };
+                    count(v, parent, rel, found);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut found = (0, 0);
+    for file in list_files(out)?.into_iter().filter(|f| is_data_json(f)) {
+        let path = out.join(&file);
+        let text = std::fs::read_to_string(&path).map_err(|e| PipeError::io(&path, &e))?;
+        if let Ok(value) = serde_json::from_str::<Value>(&text) {
+            count(&value, "", rel, &mut found);
+        }
+    }
+    Ok(match found {
+        (1.., 0) => TextureUsage::Normal,
+        _ => TextureUsage::Color,
+    })
+}
+
+/// Recompresse les textures des modèles `.glb` de `out`. Renvoie leurs bilans.
+fn compress_models(
+    out: &Path,
+    models: &[(&str, TextureMode)],
+    options: &PipelineOptions,
+    cache: &Path,
+    used: &mut BTreeSet<String>,
+) -> Result<Vec<CompressedTexture>, PipeError> {
+    let mut done = Vec::new();
+    for (rel, mode) in models {
+        let path = out.join(rel);
+        let source = std::fs::read(&path).map_err(|e| PipeError::io(&path, &e))?;
+        let kind = match mode {
+            TextureMode::Auto => "glb-auto",
+            TextureMode::Compressed => "glb-compressed",
+            TextureMode::Png => continue,
+        };
+        // Un modèle sans rien à convertir a une entrée vide dans le cache.
+        let (packed, entry) = cached(
+            Some(cache),
+            &format!("{}-{kind}", options.target.name()),
+            &source,
+            || {
+                Ok(crate::glb::compress_glb(&source, *mode, options.target)
+                    .map_err(|e| PipeError::Invalid {
+                        what: (*rel).to_owned(),
+                        reason: e.to_string(),
+                    })?
+                    .unwrap_or_default())
+            },
+        )?;
+        used.extend(entry);
+        if packed.is_empty() {
+            continue;
+        }
+        done.extend(crate::glb::describe_glb(rel, &source, &packed));
+        std::fs::write(&path, &packed).map_err(|e| PipeError::io(&path, &e))?;
+    }
+    Ok(done)
+}
+
 /// Exécute le pipeline : lit `assets`, écrit la copie optimisée dans `out` (créé ; vidé
 /// seulement s'il vient d'un pipeline précédent).
 ///
@@ -295,10 +381,10 @@ pub fn optimize(
             .push(format!("{links} lien(s) vers des assets déplacés suivis"));
     }
     let mut imports: BTreeMap<&str, ImportSettings> = BTreeMap::new();
-    for rel in keep
-        .iter()
-        .filter(|f| f.to_ascii_lowercase().ends_with(".png"))
-    {
+    for rel in keep.iter().filter(|f| {
+        let f = f.to_ascii_lowercase();
+        [".png", ".hdr", ".glb"].iter().any(|e| f.ends_with(e))
+    }) {
         if assets.join(se_core::meta_path(rel)).is_file() {
             let import = crate::ids::sheet_of(assets, rel)?.import;
             if !import.is_default() {
@@ -307,6 +393,9 @@ pub fn optimize(
         }
     }
     for (rel, max) in imports.iter().filter_map(|(r, i)| Some((*r, i.max_size?))) {
+        if !rel.to_ascii_lowercase().ends_with(".png") {
+            continue;
+        }
         if cut_in_pixels(out, rel)? {
             report.steps.push(format!(
                 "« {rel} » gardée en pleine taille : une scène ou une animation y découpe des zones en pixels"
@@ -376,16 +465,20 @@ pub fn optimize(
         }
     }
 
-    // 3. Textures KTX2 BC7 (images référencées seulement par des données JSON).
+    // 3. Textures KTX2 (images référencées seulement par des données JSON).
     let compress_of = |i: &ImportSettings| i.compress.clone().filter(|_| options.asset_compression);
-    let bc7_wanted = |i: &ImportSettings| compress_of(i).is_some_and(|c| c != "png");
-    if options.textures != TextureMode::Png || imports.values().any(bc7_wanted) {
+    let compress_wanted = |i: &ImportSettings| compress_of(i).is_some_and(|c| c != "png");
+    if options.textures != TextureMode::Png || imports.values().any(compress_wanted) {
         let cache = assets.join(TEXTURE_CACHE_DIR);
-        let mut cached = BTreeSet::new();
+        let mode_of = |rel: &str| match imports.get(rel).and_then(compress_of) {
+            Some(m) => TextureMode::parse(&m),
+            None => Ok(options.textures),
+        };
+        let mut entries = BTreeSet::new();
         let atlas_image = report.atlas.as_ref().map(|a| a.image.clone());
         let mut candidates: Vec<String> = keep
             .iter()
-            .filter(|f| f.to_ascii_lowercase().ends_with(".png"))
+            .filter(|f| f.to_ascii_lowercase().ends_with(".png") || is_hdr(f))
             .filter(|f| out.join(f).is_file())
             .filter(|f| {
                 all_refs(&usage, f, |k| {
@@ -396,35 +489,63 @@ pub fn optimize(
             .collect();
         candidates.extend(atlas_image);
         for rel in candidates {
-            let (w, h) = png_size(&out.join(&rel))?;
             let import = imports.get(rel.as_str());
-            let mode = match import.and_then(compress_of) {
-                Some(m) => TextureMode::parse(&m)?,
-                None => options.textures,
-            };
+            let mode = mode_of(&rel)?;
             let linear = match import.and_then(|i| i.filter.as_deref()) {
                 Some(f) => f == "linear",
                 None => options.linear_filter,
             };
-            if !should_compress(mode, w, h, linear) {
+            // Une image HDR n'a pas de pixel art à protéger : convertie sauf mode « png ».
+            let wanted = if is_hdr(&rel) {
+                mode != TextureMode::Png
+            } else {
+                let (w, h) = png_size(&out.join(&rel))?;
+                should_compress(mode, w, h, linear)
+            };
+            if !wanted {
                 continue;
             }
-            let (done, entry) = compress_file_cached(out, &rel, Some(&cache))?;
-            cached.extend(entry);
+            let role = usage_of(out, &rel)?;
+            let (done, entry) = compress_file(out, &rel, Some(&cache), options.target, role)?;
+            entries.extend(entry);
             edit_json(out, |v| replace_strings(v, &rel, &done.output))?;
             let _ = std::fs::remove_file(out.join(&rel));
             report.textures.push(done);
         }
-        purge_cache(&cache, &cached);
+        // 3 bis. Textures de couleur des modèles : le fichier garde son nom, donc tout ce
+        // qui le désigne (scène, script, ressource) reste valable.
+        let models = keep
+            .iter()
+            .filter(|f| f.to_ascii_lowercase().ends_with(".glb"))
+            .map(|f| Ok((f.as_str(), mode_of(f)?)))
+            .collect::<Result<Vec<_>, PipeError>>()?;
+        report.textures.extend(compress_models(
+            out,
+            &models,
+            options,
+            &cache,
+            &mut entries,
+        )?);
+        purge_cache(&cache, &entries);
         if !report.textures.is_empty() {
             let vram: u64 = report
                 .textures
                 .iter()
-                .map(|t| t.vram_before - t.vram_after)
+                .map(|t| t.vram_before.saturating_sub(t.vram_after))
                 .sum();
+            let mut formats: BTreeMap<&str, u32> = BTreeMap::new();
+            for t in &report.textures {
+                *formats.entry(&t.format).or_default() += 1;
+            }
+            let formats: Vec<String> = formats
+                .iter()
+                .map(|(name, n)| format!("{n} en {name}"))
+                .collect();
             report.steps.push(format!(
-                "{} texture(s) en KTX2 BC7 + zstd ({vram} octets de mémoire vidéo économisés)",
-                report.textures.len()
+                "{} texture(s) compressée(s) pour {} : {} ({vram} octets de mémoire vidéo économisés)",
+                report.textures.len(),
+                options.target.name(),
+                formats.join(", ")
             ));
         }
     }
@@ -507,7 +628,7 @@ mod tests {
         w("img/fond.png", &png(600, 64, [10, 20, 30, 255]));
         w("img/inutile.png", &png(64, 64, [1, 2, 3, 255]));
         let mut options = PipelineOptions::for_scene("scenes/main.sescene");
-        options.textures = TextureMode::Bc7;
+        options.textures = TextureMode::Compressed;
         let out = base.join("out");
         let report = optimize(&assets, &out, &options).unwrap();
         assert_eq!(report.removed.len(), 1);

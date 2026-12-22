@@ -160,7 +160,9 @@ se_liquid = { path = "crates/liquid" }
 winit = "0.30"
 wgpu = "30"
 glam = { version = "0.34", features = ["bytemuck", "serde"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
+# Tests seulement : décodeur indépendant qui contrôle nos encodeurs de textures (phase 134).
+texture2ddecoder = "0.1.2"
+image = { version = "0.25", default-features = false, features = ["png", "hdr"] }
 gltf = { version = "1.4", default-features = false, features = ["utils", "names"] }
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "1"
@@ -195,7 +197,7 @@ egui-wgpu = { version = "0.38", default-features = false }
 egui-winit = { version = "0.38", default-features = false, features = ["clipboard", "links", "wayland", "x11"] }
 egui_dock = "0.23"
 
-# Phase 15 : physique (déterminisme multiplateforme, sans SIMD ni parallélisme)
+# Phase 15 : physique, déterministe d'une plateforme à l'autre ; `parallel` (phase 117) est ajouté par `se_physics`
 rapier2d = { version = "0.36", features = ["enhanced-determinism"] }
 # Phase 12 : streaming d'assets
 sha2 = "0.10"

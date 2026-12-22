@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "description": "Trouver une commande et une entité avec la palette (Ctrl+K).",
+  "project": "plateforme-2d",
+  "steps": [
+    {"key": "Ctrl+K"},
+    {"type": "cube bleu"},
+    {"key": "Échap"},
+    {"key": "Ctrl+K"},
+    {"type": "heros"},
+    {"key": "Entrée"},
+    {"expect": {"selected": "heros"}},
+    {"key": "Ctrl+K"},
+    {"type": "dupliquer"},
+    {"key": "Entrée"},
+    {"expect": {"entity": "heros 2"}},
+    {"key": "Ctrl+Z"},
+    {"expect": {"unsaved": false}}
+  ]
+}

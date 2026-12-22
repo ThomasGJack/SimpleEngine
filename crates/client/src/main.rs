@@ -13,6 +13,7 @@
 //!   --ticks N         s'arrête après N ticks logiques
 //!   --fast            headless : enchaîne les ticks sans attendre le temps réel
 //!   --tick-rate HZ    fréquence logique (défaut 20)
+//!   --tick-cost MS    ajoute MS millisecondes à chaque tick (essai d'une logique lourde)
 //!   --save FICHIER    sauvegarde la scène en sortant
 //!   --demo-spin       fait tourner la scène (montre l'interpolation)
 //!   --seconds N       ferme la fenêtre après N secondes
@@ -64,9 +65,11 @@ use anyhow::{Context, Result, bail};
 use client::capture::Capturer;
 use client::console::Console;
 use client::demo::spin_scene;
+use client::frame_blend::{Picture, Shown, View2dState};
 use client::game::{GameSource, PlayerSettings, SETTINGS_FILE};
 use client::gpu_recovery::{GpuRecovery, GpuState};
 use client::mcp_runtime::McpRuntime;
+use client::render_thread::DisplayClock;
 use client::view::{SceneTextures, collect_sprites, find_asset_root, load_image, sprite_bounds};
 use client::view3d::{self, SceneModels};
 use glam::Vec2;
@@ -93,8 +96,8 @@ mod local_vr;
 /// Intervalle de vérification des images modifiées sur le disque.
 const TEXTURE_RELOAD_INTERVAL: Duration = Duration::from_millis(500);
 
-const OPTIONS_LIST: &str = "--headless, --ticks, --fast, --tick-rate, --save, --demo-spin, \
-                            --seconds, --filter, --no-vsync, --assets, --scripts, --mcp, \
+const OPTIONS_LIST: &str = "--headless, --ticks, --fast, --tick-rate, --tick-cost, --save, \
+                            --demo-spin, --seconds, --filter, --no-vsync, --assets, --scripts, --mcp, \
                             --mcp-config, --mcp-port, --mcp-stdio, --paused, --serve-assets, \
                             --asset-server, --asset-cache, --zones, --resources, --pak, \
                             --project, --achievement, --ui, --mods, --no-mods, --fps-limit, \
@@ -121,6 +124,8 @@ struct Options {
     ticks: Option<u64>,
     fast: bool,
     tick_rate: f64,
+    /// Millisecondes ajoutées à chaque tick (essai d'une logique lourde, phase 122).
+    tick_cost: f64,
     save: Option<PathBuf>,
     demo_spin: bool,
     seconds: Option<f64>,
@@ -184,6 +189,7 @@ impl Options {
             ticks: None,
             fast: false,
             tick_rate: DEFAULT_TICK_RATE,
+            tick_cost: 0.0,
             save: None,
             demo_spin: false,
             seconds: None,
@@ -230,6 +236,7 @@ impl Options {
                 "--ticks" => options.ticks = Some(parse_number("--ticks", args.next())?),
                 "--fast" => options.fast = true,
                 "--tick-rate" => options.tick_rate = parse_number("--tick-rate", args.next())?,
+                "--tick-cost" => options.tick_cost = parse_number("--tick-cost", args.next())?,
                 "--save" => {
                     options.save = Some(args.next().context("--save attend un fichier")?.into());
                 }
@@ -601,6 +608,10 @@ fn save_player_settings(
 
 fn build_engine(options: &Options) -> Result<Engine> {
     let mut engine = Engine::new(options.tick_rate)?;
+    if options.tick_cost > 0.0 {
+        let cost = Duration::from_secs_f64((options.tick_cost / 1000.0).min(1.0));
+        engine.add_fixed_systems(move || std::thread::sleep(cost));
+    }
     if options.demo_spin {
         engine.add_fixed_systems(spin_scene);
     }
@@ -1018,6 +1029,14 @@ struct App {
     renderer: Option<WindowRenderer>,
     /// Reprise après une perte du GPU (phase 120).
     gpu: GpuRecovery,
+    /// Phase 122 : dernière image montrée, redessinée pendant un tick long.
+    shown: Option<Shown>,
+    clock: DisplayClock,
+    /// Durée des ticks de cette image.
+    ticked: Option<Duration>,
+    last_drawn: Instant,
+    /// Temps entre deux rafraîchissements de l'écran.
+    refresh: Duration,
     camera: Camera2d,
     camera_fitted: bool,
     /// Phase 43 : textes `UiLabel` par-dessus la scène.
@@ -1078,6 +1097,10 @@ fn print_script_logs(engine: &mut Engine, seq: &mut u64) {
         }
     }
 }
+
+/// Écran sans fréquence connue : 60 Hz.
+const DEFAULT_REFRESH: Duration = Duration::from_micros(16_667);
+const NO_WINDOW: &str = "fenêtre pas encore ouverte";
 
 /// Vue 2D d'un joueur et sa caméra.
 type View2d = (client::split_view::ActiveView, Camera2d);
@@ -1141,6 +1164,11 @@ impl App {
             window: None,
             renderer: None,
             gpu: GpuRecovery::default(),
+            shown: None,
+            clock: DisplayClock::default(),
+            ticked: None,
+            last_drawn: now,
+            refresh: DEFAULT_REFRESH,
             camera: Camera2d::default(),
             camera_fitted: false,
             last_frame: now,
@@ -1198,11 +1226,25 @@ impl App {
         say!("GPU : {}", renderer.gpu().adapter_summary());
         self.window = Some(window);
         self.renderer = Some(renderer);
+        self.update_refresh();
         let now = Instant::now();
         self.started = now;
         self.last_frame = now;
         self.fps_window = now;
         Ok(())
+    }
+
+    /// Rafraîchissement de l'écran où se trouve la fenêtre.
+    fn update_refresh(&mut self) {
+        self.refresh = self
+            .window
+            .as_ref()
+            .and_then(|w| w.current_monitor())
+            .and_then(|m| m.refresh_rate_millihertz())
+            .filter(|hz| *hz >= 20_000)
+            .map_or(DEFAULT_REFRESH, |hz| {
+                Duration::from_secs_f64(1000.0 / f64::from(hz))
+            });
     }
 
     fn update_title(&self) {
@@ -1355,10 +1397,8 @@ impl App {
     }
 
     /// Image d'une scène 2D avancée (phase 25) avec `se_render2d`.
-    fn render_lit_2d(&mut self, alpha: f32, views: &[View2d]) -> Result<FrameStatus> {
-        let Some(renderer) = &mut self.renderer else {
-            return Ok(FrameStatus::Skipped);
-        };
+    fn render_lit_2d(&mut self, alpha: f32, views: &[View2d]) -> Result<(FrameStatus, Picture)> {
+        let renderer = self.renderer.as_mut().context(NO_WINDOW)?;
         let filter = self.options.filter;
         let root = self.textures.asset_root().to_path_buf();
         let (r2d, scene) = self.lit2d.get_or_insert_with(|| {
@@ -1385,9 +1425,15 @@ impl App {
             // Phase 131 : une vue par joueur.
             self.sprite_count = 0;
             let rects: Vec<_> = views.iter().map(|(v, _)| v.rect).collect();
-            return Ok(renderer.render_split(&rects, &mut |target| {
+            let status = renderer.render_split(&rects, &mut |target| {
                 content.draw_view(r2d, &views[target.index].1, target)
-            })?);
+            })?;
+            let now = View2dState {
+                content,
+                camera: self.camera,
+                views: views.to_vec(),
+            };
+            return Ok((status, Picture::Lit { now, next: None }));
         }
         let (w, h) = renderer.size();
         let aspect = w.max(1) as f32 / h.max(1) as f32;
@@ -1401,15 +1447,19 @@ impl App {
         let sprites = content.sprites(&self.camera, aspect);
         self.sprite_count = sprites.len();
         let frame = content.frame(&self.camera, &sprites, [0.05, 0.05, 0.08, 1.0]);
-        Ok(renderer.render_custom(&mut |gpu, encoder, view, size| {
+        let status = renderer.render_custom(&mut |gpu, encoder, view, size| {
             r2d.draw(gpu, encoder, view, size, &frame)
-        })?)
+        })?;
+        let now = View2dState {
+            content,
+            camera: self.camera,
+            views: Vec::new(),
+        };
+        Ok((status, Picture::Lit { now, next: None }))
     }
 
-    fn render_sprites(&mut self, alpha: f32, views: &[View2d]) -> Result<FrameStatus> {
-        let Some(renderer) = &mut self.renderer else {
-            return Ok(FrameStatus::Skipped);
-        };
+    fn render_sprites(&mut self, alpha: f32, views: &[View2d]) -> Result<(FrameStatus, Picture)> {
+        let renderer = self.renderer.as_mut().context(NO_WINDOW)?;
         while let Some(event) = self.streamer.as_ref().and_then(AssetStreamer::try_next) {
             match event {
                 AssetEvent::Synced(report) => {
@@ -1449,22 +1499,28 @@ impl App {
             let size = (img.width(), img.height());
             renderer.load_texture(&img).map(|id| (id, size))
         };
-        let mut sprites = collect_sprites(
-            &mut self.engine.world,
-            &self.engine.registry,
-            alpha,
-            &mut self.textures,
-            &mut load,
-        )?;
+        let mut sprites =
+            collect_sprites(&mut self.engine.world, alpha, &mut self.textures, &mut load)?;
         self.sprite_count = sprites.len();
         // Phase 64 : filtre daltonisme du projet (assets/accessibility.toml, relu à chaud).
         renderer.sprites_mut().color_matrix = self.game_io.accessibility.color_matrix();
         if !views.is_empty() {
             // Phase 131 : une vue par joueur.
             let rects: Vec<_> = views.iter().map(|(v, _)| v.rect).collect();
-            return Ok(renderer.render_split(&rects, &mut |target| {
+            let status = renderer.render_split(&rects, &mut |target| {
                 client::split_view::draw_sprites(&views[target.index].1, &sprites, target)
-            })?);
+            })?;
+            let now = View2dState {
+                content: sprites,
+                camera: self.camera,
+                views: views.to_vec(),
+            };
+            let picture = Picture::Sprites {
+                now,
+                ui: Vec::new(),
+                next: None,
+            };
+            return Ok((status, picture));
         }
         if !self.camera_fitted {
             if let Some((min, max)) = sprite_bounds(&sprites) {
@@ -1483,11 +1539,150 @@ impl App {
             self.camera = Camera2d::new(center, height);
         }
         let camera = self.camera;
-        sprites.extend(self.interface_sprites(&camera)?);
-        let Some(renderer) = &mut self.renderer else {
-            return Ok(FrameStatus::Skipped);
+        let ui = self.interface_sprites(&camera)?;
+        let scene_sprites = sprites.len();
+        sprites.extend_from_slice(&ui);
+        let renderer = self.renderer.as_mut().context(NO_WINDOW)?;
+        let status = renderer.render(&camera, &sprites)?;
+        sprites.truncate(scene_sprites);
+        let now = View2dState {
+            content: sprites,
+            camera,
+            views: Vec::new(),
         };
-        Ok(renderer.render(&self.camera, &sprites)?)
+        let next = None;
+        Ok((status, Picture::Sprites { now, ui, next }))
+    }
+
+    /// Phase 122 : avance la logique ; si un tick est prévu et que la fenêtre a déjà une
+    /// image, le rendu continue sur son propre fil jusqu'à la fin du tick.
+    fn advance_game(
+        &mut self,
+        now: Instant,
+        elapsed: Duration,
+        profiler: &se_debug::ProfilerHandle,
+    ) {
+        let step = self.engine.step();
+        let position = self.engine.tick_count() as f64 - 1.0 + f64::from(self.engine.alpha());
+        let after = position + elapsed.as_secs_f64() / step.as_secs_f64();
+        let goal = self.engine.tick_count() as f64;
+        let ready =
+            self.shown.is_some() && !self.paused && after >= goal && self.pacing.render_thread();
+        self.ticked = None;
+        if !ready {
+            self.game_logic(elapsed, profiler);
+            if self.pacing.render_thread() {
+                self.note_ticks(Duration::ZERO, step);
+            } else {
+                self.clock = DisplayClock::default();
+            }
+            return;
+        }
+        let started = Instant::now();
+        // Ticks longs : lire maintenant l'état du tick déjà calculé, vers lequel avancer
+        // pendant le suivant. Ticks courts : aucune image intermédiaire n'est attendue.
+        if !self.clock.lag().is_zero()
+            && let Err(e) = self.aim_at_tick(goal)
+        {
+            say!("[rendu] images intermédiaires : {e:#}");
+        }
+        let extraction = started.elapsed();
+        let (Some(mut renderer), Some(mut shown)) = (self.renderer.take(), self.shown.take())
+        else {
+            self.game_logic(elapsed, profiler);
+            return;
+        };
+        let mut lit = self.lit2d.take();
+        let clock = self.clock;
+        let gap = self.pacing.interval(self.refresh);
+        let mut last = self.last_drawn;
+        let ((), images) = client::render_thread::run_beside(
+            last + gap,
+            gap,
+            || self.game_logic(elapsed, profiler),
+            |at| {
+                let position = clock.shown(after, at.duration_since(now), step);
+                let dt = at.duration_since(last).as_secs_f32();
+                let lit = lit.as_mut().map(|(r2d, _)| r2d);
+                let status = shown.draw(&mut renderer, lit, position, dt);
+                let drawn = matches!(status, Ok(FrameStatus::Presented));
+                if drawn {
+                    last = at;
+                }
+                drawn
+            },
+        );
+        self.renderer = Some(renderer);
+        self.shown = Some(shown);
+        self.lit2d = lit;
+        self.last_drawn = last;
+        self.note_ticks(extraction, step);
+        if let Some(at) = images.last() {
+            self.models.image_shown(*at);
+        }
+        self.total_frames += images.len() as u64;
+        self.fps_frames += images.len() as u32;
+        self.pacing
+            .shown_during_tick(&images, last, self.clock.lag());
+    }
+
+    /// Règle le retard d'affichage sur la durée des ticks ; l'image qui suit demande encore
+    /// une extraction.
+    fn note_ticks(&mut self, extraction: Duration, step: Duration) {
+        if let Some(ticked) = self.ticked {
+            self.clock.ticked(ticked + extraction * 2, step);
+        }
+    }
+
+    /// Lit l'état du tick déjà calculé (alpha = 1) pour les images intermédiaires.
+    fn aim_at_tick(&mut self, goal: f64) -> Result<()> {
+        let (Some(shown), Some(renderer)) = (&mut self.shown, &mut self.renderer) else {
+            return Ok(());
+        };
+        if shown.at >= goal {
+            return Ok(());
+        }
+        let world = &mut self.engine.world;
+        let registry = &self.engine.registry;
+        let (camera, views) = match &shown.picture {
+            Picture::Scene3d(_) => (Camera2d::default(), Vec::new()),
+            Picture::Sprites { now, .. } => (now.camera, client::split_view::views_2d(world, 1.0)),
+            Picture::Lit { now, .. } => (now.camera, client::split_view::views_2d(world, 1.0)),
+        };
+        let camera = se_script_api::camera::view_2d(world, 1.0)
+            .map_or(camera, |(center, height)| Camera2d::new(center, height));
+        match &mut shown.picture {
+            Picture::Scene3d(frame) => {
+                frame.aim_at_tick(renderer, world, registry, &mut self.models)?;
+            }
+            Picture::Sprites { next, .. } => {
+                let mut load = |path: &Path| {
+                    let img = load_image(path)?;
+                    let size = (img.width(), img.height());
+                    renderer.load_texture(&img).map(|id| (id, size))
+                };
+                let content = collect_sprites(world, 1.0, &mut self.textures, &mut load)?;
+                *next = Some(View2dState {
+                    content,
+                    camera,
+                    views,
+                });
+            }
+            Picture::Lit { now, next } => {
+                let Some((r2d, scene)) = &mut self.lit2d else {
+                    return Ok(());
+                };
+                let time = now.content.time;
+                let content = scene.collect(world, registry, 1.0, time, r2d, renderer.gpu())?;
+                *next = Some(View2dState {
+                    content,
+                    camera,
+                    views,
+                });
+            }
+        }
+        shown.goal = Some(goal);
+        Ok(())
     }
 
     /// UI en jeu : entrées, liaisons ECS, actions (« quit » ferme le client).
@@ -1638,7 +1833,7 @@ impl App {
         self.last_frame = now;
         let profiler = self.profiler();
         profiler.begin_frame();
-        let result = self.redraw_frame(event_loop, elapsed, &profiler);
+        let result = self.redraw_frame(event_loop, (now, elapsed), &profiler);
         profiler.end_frame();
         result
     }
@@ -1660,7 +1855,10 @@ impl App {
         if !self.paused {
             let _s = profiler.scope("logique");
             self.game_io.before_ticks(&mut self.engine.world, elapsed);
-            self.engine.advance(elapsed);
+            let started = Instant::now();
+            if self.engine.advance(elapsed) > 0 {
+                self.ticked = Some(started.elapsed());
+            }
             self.game_io.after_ticks(&mut self.engine.world);
         }
         for message in self.game_io.messages.drain(..) {
@@ -1697,10 +1895,10 @@ impl App {
     fn redraw_frame(
         &mut self,
         event_loop: &ActiveEventLoop,
-        elapsed: Duration,
+        (now, elapsed): (Instant, Duration),
         profiler: &se_debug::ProfilerHandle,
     ) -> Result<()> {
-        self.game_logic(elapsed, profiler);
+        self.advance_game(now, elapsed, profiler);
         let taken = self.frame_ui(event_loop);
         self.click_world(taken);
         self.update_mouse_capture();
@@ -1711,6 +1909,7 @@ impl App {
         match self.gpu.check(&mut self.renderer, &mut self.engine.world)? {
             GpuState::Ready => {}
             GpuState::Restored => {
+                self.shown = None;
                 self.textures.gpu_lost();
                 self.models.gpu_lost();
                 self.lit2d = None;
@@ -1720,12 +1919,13 @@ impl App {
                 }
             }
             GpuState::Waiting => {
+                self.shown = None;
                 // La logique continue ; rien à montrer, on laisse le pilote redémarrer.
                 std::thread::sleep(Duration::from_millis(5));
                 return Ok(());
             }
         }
-        let drawn = self.draw_window(event_loop, elapsed, profiler);
+        let drawn = self.draw_window(event_loop, now, profiler);
         if drawn.is_err() && GpuRecovery::explains_failure(self.renderer.as_ref()) {
             return Ok(());
         }
@@ -1735,13 +1935,27 @@ impl App {
     fn draw_window(
         &mut self,
         event_loop: &ActiveEventLoop,
-        elapsed: Duration,
+        now: Instant,
         profiler: &se_debug::ProfilerHandle,
     ) -> Result<()> {
         if self.renderer.is_none() {
             return Ok(());
         }
-        let alpha = self.engine.alpha();
+        // Position montrée entre les deux derniers ticks (phase 122 : en retard sur la logique
+        // quand les ticks sont longs, pour garder un mouvement régulier).
+        let tick = self.engine.tick_count() as f64;
+        let position = tick - 1.0 + f64::from(self.engine.alpha());
+        let position = match &self.shown {
+            Some(shown) if self.paused && shown.at > tick - 1.0 && shown.at <= tick => shown.at,
+            _ if self.paused => position,
+            _ => self
+                .clock
+                .shown(position, now.elapsed(), self.engine.step())
+                .clamp(tick - 1.0, tick),
+        };
+        let alpha = (position - (tick - 1.0)) as f32;
+        let drawn_at = Instant::now();
+        let dt = drawn_at.duration_since(self.last_drawn).as_secs_f32();
         let render_scope = profiler.scope("rendu");
         let is_3d = view3d::has_3d(&mut self.engine.world);
         let views = if is_3d {
@@ -1751,34 +1965,43 @@ impl App {
         };
         // L'interface est posée par-dessus la 3D, la 2D éclairée et les vues des joueurs ; ailleurs, elle fait
         // partie des sprites de la scène.
+        let mut overlay = None;
         if is_3d || !views.is_empty() || client::view2d::has_advanced_2d(&mut self.engine.world) {
             let camera = Camera2d::new(Vec2::ZERO, se_ui::DEFAULT_VIRTUAL_HEIGHT);
             let sprites = self.interface_sprites(&camera)?;
             if let Some(renderer) = &mut self.renderer
                 && !sprites.is_empty()
             {
+                overlay = Some((camera, sprites.clone()));
                 renderer.set_overlay(camera, sprites);
             }
         }
         let Some(renderer) = &mut self.renderer else {
             return Ok(());
         };
-        let status = if is_3d {
-            let (status, count) = view3d::render_window(
+        let (status, picture) = if is_3d {
+            let (status, frame) = view3d::render_window_kept(
                 renderer,
                 &mut self.engine.world,
                 &self.engine.registry,
                 alpha,
                 &mut self.models,
-                elapsed.as_secs_f32(),
+                dt,
             )?;
-            self.sprite_count = count;
-            status
+            self.sprite_count = frame.object_count();
+            (status, Picture::Scene3d(Box::new(frame)))
         } else if client::view2d::has_advanced_2d(&mut self.engine.world) {
             self.render_lit_2d(alpha, &views)?
         } else {
             self.render_sprites(alpha, &views)?
         };
+        self.last_drawn = drawn_at;
+        self.shown = Some(Shown {
+            picture,
+            at: position,
+            goal: None,
+            overlay,
+        });
         drop(render_scope);
         if let Some(renderer) = &mut self.renderer {
             profiler.record_gpu(renderer.gpu_frame_ms());
@@ -1801,6 +2024,7 @@ impl App {
                 self.fps_window = Instant::now();
                 say!("{:.1} FPS — tick {}", self.fps, self.engine.tick_count());
                 self.update_title();
+                self.update_refresh();
             }
         }
         if self.time_is_up() {
@@ -1998,6 +2222,7 @@ fn run_with_window(mut options: Options) -> Result<()> {
         app.textures.len(),
         app.models.len()
     );
+    say!("{}", app.pacing.report());
     Ok(())
 }
 
