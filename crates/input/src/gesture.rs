@@ -176,6 +176,11 @@ impl Gestures {
         }
     }
 
+    /// Oublie un doigt : le système a repris le geste (volet des notifications, paume…).
+    pub(crate) fn cancel(&mut self, id: u64) {
+        self.tracks.retain(|t| t.id != id);
+    }
+
     /// Gestes depuis le dernier appel, avec leur ampleur (crans pour un pincement, sinon 1).
     pub(crate) fn take(&mut self, now: f32, aspect: f32) -> Vec<(Gesture, f32)> {
         for t in &mut self.tracks {

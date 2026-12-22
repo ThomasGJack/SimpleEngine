@@ -1,0 +1,95 @@
+# Phase 155 : résistivité et effet de la température, écrits à la main depuis les sources citées.
+# Complète les matériaux nommés, ou ceux d'une classe (`steel`), sans remplacer ce qu'ils ont déjà :
+# la première ligne qui donne une valeur l'emporte, l'inox passe donc avant l'acier.
+version = 1
+temperature = 293.15
+
+[[heat]]
+for = "copper"
+resistivity_temperature_coefficient = { value = 0.00393, unit = "1/K", source = "hyperphysics-resistivity" }
+
+[[heat]]
+for = "aluminium"
+resistivity_temperature_coefficient = { value = 0.00429, unit = "1/K", source = "hyperphysics-resistivity" }
+
+[[heat]]
+for = "silver"
+resistivity_temperature_coefficient = { value = 0.0038, unit = "1/K", source = "hyperphysics-resistivity" }
+
+[[heat]]
+for = "tungsten"
+resistivity_temperature_coefficient = { value = 0.0045, unit = "1/K", source = "hyperphysics-resistivity" }
+
+[[heat]]
+for = "iron"
+resistivity_temperature_coefficient = { value = 0.00651, unit = "1/K", source = "hyperphysics-resistivity" }
+
+[[heat]]
+for = "platinum"
+resistivity_temperature_coefficient = { value = 0.003927, unit = "1/K", source = "hyperphysics-resistivity" }
+
+[[heat]]
+for = "gold"
+resistivity_temperature_coefficient = { value = 0.0034, unit = "1/K", source = "wikipedia-resistivity" }
+
+[[heat]]
+for = "nickel"
+resistivity_temperature_coefficient = { value = 0.006, unit = "1/K", source = "wikipedia-resistivity" }
+
+[[heat]]
+for = "zinc"
+resistivity_temperature_coefficient = { value = 0.0037, unit = "1/K", source = "wikipedia-resistivity" }
+
+[[heat]]
+for = "tin"
+resistivity_temperature_coefficient = { value = 0.0045, unit = "1/K", source = "wikipedia-resistivity" }
+
+[[heat]]
+for = "lead"
+resistivity_temperature_coefficient = { value = 0.0039, unit = "1/K", source = "wikipedia-resistivity" }
+
+[[heat]]
+for = "titanium"
+resistivity_temperature_coefficient = { value = 0.0038, unit = "1/K", source = "wikipedia-resistivity" }
+
+[[heat]]
+for = "lithium"
+resistivity_temperature_coefficient = { value = 0.006, unit = "1/K", source = "wikipedia-resistivity" }
+
+[[heat]]
+for = "calcium"
+resistivity_temperature_coefficient = { value = 0.0041, unit = "1/K", source = "wikipedia-resistivity" }
+
+[[heat]]
+for = "molybdenum"
+resistivity_temperature_coefficient = { value = 0.004579, unit = "1/K", source = "allaboutcircuits-alpha" }
+
+[[heat]]
+for = "stainless_steel"
+electrical_resistivity = { value = 6.9e-7, unit = "ohm.m", source = "wikipedia-resistivity" }
+resistivity_temperature_coefficient = { value = 0.00094, unit = "1/K", source = "wikipedia-resistivity" }
+
+[[heat]]
+for = "steel"
+electrical_resistivity = { value = 1.43e-7, unit = "ohm.m", source = "wikipedia-resistivity", note = "acier au carbone 1010" }
+resistivity_temperature_coefficient = { value = 0.003, unit = "1/K", source = "allaboutcircuits-alpha", note = "acier à 0,5 % de carbone" }
+
+[[heat]]
+for = "water"
+electrical_resistivity = { value = 60.0, unit = "ohm.m", source = "ellingson-conductivity", range = [20.0, 200.0], note = "eau du robinet, de 5 à 50 mS/m" }
+
+[[heat]]
+for = "seawater"
+electrical_resistivity = { value = 0.21, unit = "ohm.m", source = "wikipedia-resistivity" }
+
+[[heat]]
+for = "wood"
+electrical_resistivity = { value = 3000.0, unit = "ohm.m", source = "wikipedia-resistivity", range = [1000.0, 10000.0], note = "bois humide ; étuvé, le bois isole" }
+
+[[heat]]
+for = "earth"
+electrical_resistivity = { value = 100.0, unit = "ohm.m", source = "ellingson-conductivity", range = [10.0, 10000.0], note = "terre humide à sèche" }
+
+[[heat]]
+for = "sand"
+electrical_resistivity = { value = 10000.0, unit = "ohm.m", source = "ellingson-conductivity", note = "sol sec" }
