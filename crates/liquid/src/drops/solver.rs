@@ -53,6 +53,8 @@ pub(super) struct Moving {
     /// Position au début du sous-pas, et vitesse avant les contacts.
     from: Vec3,
     impact: Vec3,
+    /// Où le filet vient de se poser, avant que la pression n'en écarte la goutte.
+    pub touched: Option<Vec3>,
     /// Côté du cube de même volume.
     side: f32,
 }
@@ -134,6 +136,7 @@ impl Moving {
             owner,
             from: drop.at,
             impact: drop.velocity,
+            touched: None,
             side: drop.volume.cbrt(),
         }
     }
@@ -579,8 +582,10 @@ fn touch_down(
                 let ground = || {
                     solids.iter().any(|s| {
                         s.within(p, 0.6 * m.side)
-                            && s.nearest(p, back)
-                                .is_some_and(|n| n.distance < 0.55 * m.side)
+                            && s.nearest(p, back).is_some_and(|n| {
+                                // La paroi d'où il sort, il s'en éloigne : il ne s'y pose pas.
+                                n.distance < 0.55 * m.side && m.drop.velocity.dot(n.normal) < 0.0
+                            })
                     })
                 };
                 (liquid || ground()).then_some(p)
@@ -612,6 +617,7 @@ fn touch_down(
             let stray = Vec3::new(turn.cos(), 0.0, turn.sin()) * 0.25 * m.side;
             m.drop.at = p + Vec3::new(cos, 0.0, sin) * coil.radius + stray;
             m.from = m.drop.at - m.drop.velocity * h;
+            m.touched = Some(m.drop.at);
             m.drop.flying = false;
         }
         spout.coil.turn = (spout.coil.turn + turned) % (2.0 * PI);
@@ -638,11 +644,13 @@ fn substep(
     stretch(cloud, spouts, h);
     se_core::par_for_each_mut(cloud, CHUNK, |_, m| {
         m.impact = m.drop.velocity.clamp_length_max(FASTEST);
+        m.touched = None;
         m.from = m.drop.at;
         m.drop.at += m.impact * h;
         m.drop.age += h;
         // Une goutte rapide ne traverse pas une paroi fine.
-        if m.impact.length() * h > 0.25 * m.side {
+        // Encore dans le bec, elle peut être dans l'épaisseur de la cuve.
+        if (!m.drop.flying || m.drop.age > h) && m.impact.length() * h > 0.25 * m.side {
             let mut first = 1.0;
             let mut stop = m.drop.at;
             for solid in solids

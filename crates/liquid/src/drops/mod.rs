@@ -825,7 +825,8 @@ fn fall(
         let sink = |m: &Moving| {
             let r = m.drop.volume.cbrt() / 2.0;
             let liquid = &blobs[m.owner].1.liquid;
-            pools.iter().any(|p| p.takes(m.drop.at, r, liquid, &solids))
+            let at = m.touched.unwrap_or(m.drop.at);
+            pools.iter().any(|p| p.takes(at, r, liquid, &solids))
         };
         let mut spouts: Vec<Spout> = members
             .iter()
