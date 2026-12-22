@@ -56,7 +56,7 @@ pub use gpu_health::{GPU_STRICT_ENV, GpuHealth, GpuHealthReport, MAX_LOGGED_ERRO
 pub use gpu_timer::GpuTimer;
 pub use hdr::{HdrChoice, HdrRequest, HdrStatus};
 pub use mirror::MirrorWindow;
-pub use offscreen::{OffscreenRenderer, ReferenceImage, ReferenceReport};
+pub use offscreen::{OffscreenRenderer, ReferenceImage, ReferenceReport, read_texture};
 pub use perf_overlay::{
     ENV_VAR as PERF_OVERLAY_ENV, FrameClock, OverlayImage, PerfOverlay, PerfSample, overlay_font,
     overlay_lines, preset_label, rasterize_lines,
@@ -82,9 +82,9 @@ pub use three::{
 pub use three::{
     AnimChannel, AnimProperty, AnimationClip, AnimationPose, AntiAliasing, BUILTIN_MODELS, Bloom,
     Camera3d, ColorGrading, ContactShadows, DecalInstance, DecalKind, DepthOfField,
-    DirectionalLight, EFFECT_NAMES, EffectsRenderer, EmitterKind, Exposure, FieldId, FieldSettings,
-    FoliageParams, Frame3d, Gi, GrassPatch, Interpolation, LiquidLook, LodChain, LodMesh,
-    LodVertex, MAX_CASCADES, MAX_GI_PROBES, MAX_MORPH_TARGETS, MAX_POINT_LIGHTS,
+    DirectionalLight, EFFECT_NAMES, EffectsRenderer, EmitterKind, Exposure, FURNITURE, FieldId,
+    FieldSettings, FoliageParams, Frame3d, Gi, GrassPatch, Interpolation, LiquidLook, LodChain,
+    LodMesh, LodVertex, MAX_CASCADES, MAX_GI_PROBES, MAX_MORPH_TARGETS, MAX_POINT_LIGHTS,
     MAX_SHADOWED_POINT_LIGHTS, MAX_SURFACE_LAYERS, MAX_TANK_LAYERS, MassiveRenderer, MassiveStats,
     MaterialData, MaterialOverride, MeshData, ModelData, ModelId, ModelInstance, MorphTarget,
     MotionBlur, Mover, NatureRenderer, NodeData, NprStyle, ParticleParams, ParticleSystem,
