@@ -22,7 +22,7 @@ pub(crate) const FUNCTIONS: Functions = &[
             ],
             "",
             "Ouvre un écran .seui par-dessus les autres, ou à la place de l'écran courant. Depuis le serveur, donner le joueur : l'écran s'ouvre chez lui, et net.on(\"ui.action\", …) dit quels boutons il presse.",
-            "ui.open(\"pause\")\nfor _, joueur in net.players() do\n    ui.open(\"score\", false, joueur.entity)\nend",
+            "ui.open(\"pause\")\nfor _, joueur in net.players() do\n    ui.open(\"shop\", false, joueur.entity)\nend",
         ),
         open,
     ),
