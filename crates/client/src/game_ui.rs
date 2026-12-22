@@ -67,13 +67,27 @@ pub fn resolve_path(
 ) -> Option<serde_json::Value> {
     let mut parts = path.split('.');
     let (entity_name, component) = (parts.next()?, parts.next()?);
+    let own = match entity_name {
+        crate::player_hud::LOCAL_PLAYER => crate::player_hud::value(world, component),
+        crate::key_labels::KEYS => crate::key_labels::value(world, component),
+        _ => None,
+    };
+    if let Some(value) = own {
+        return field_of(value, parts);
+    }
     let mut query = world.query::<(bevy_ecs::entity::Entity, &Name)>();
     let entity = query
         .iter(world)
         .find(|(_, n)| n.0 == entity_name)
         .map(|(e, _)| e)?;
-    let mut value = registry.get(world, entity, component).ok()??;
-    for field in parts {
+    field_of(registry.get(world, entity, component).ok()??, parts)
+}
+
+fn field_of<'a>(
+    mut value: serde_json::Value,
+    fields: impl Iterator<Item = &'a str>,
+) -> Option<serde_json::Value> {
+    for field in fields {
         // Un nombre désigne la case d'une liste (`Course.RaceHud.standings.0`).
         value = match field.parse::<usize>() {
             Ok(index) if value.is_array() => value.get(index)?.clone(),
@@ -171,6 +185,17 @@ pub fn apply_bindings(world: &mut World, registry: &ComponentRegistry) {
         return;
     };
     let paths = flow.binding_paths();
+    let reads = |root: &str| {
+        paths
+            .iter()
+            .any(|p| p.split('.').next().is_some_and(|first| first == root))
+    };
+    if reads(crate::player_hud::LOCAL_PLAYER) {
+        crate::player_hud::refresh(world);
+    }
+    if reads(crate::key_labels::KEYS) {
+        crate::key_labels::ensure(world);
+    }
     if !paths.is_empty() {
         let values: std::collections::HashMap<String, serde_json::Value> = paths
             .into_iter()

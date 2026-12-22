@@ -272,6 +272,22 @@ impl Viewer<'_> {
                                     Stroke::NONE,
                                 ));
                             }
+                            DrawCmd::Arc { center, radius, width, start, sweep, color: c } => {
+                                let middle = radius - width * 0.5;
+                                // Un segment tous les 4 degrés environ.
+                                let count = (sweep.abs() / 0.07).ceil().max(1.0) as u32;
+                                let points = (0..=count)
+                                    .map(|i| {
+                                        let a = start + sweep * i as f32 / count as f32;
+                                        let p = center + glam::Vec2::new(a.sin(), -a.cos()) * middle;
+                                        rect.min + egui::vec2(p.x * scale, p.y * scale)
+                                    })
+                                    .collect();
+                                painter.add(egui::Shape::line(
+                                    points,
+                                    Stroke::new((width * scale).max(1.0), color32(c)),
+                                ));
+                            }
                             DrawCmd::Image { rect: r, path, .. } => {
                                 painter.rect_stroke(
                                     to_screen(&r),

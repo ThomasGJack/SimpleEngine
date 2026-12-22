@@ -27,6 +27,8 @@ pub struct Capturer {
     hud: crate::hud::Hud,
     /// Rendu de l'UI en jeu (écrans `.seui` ouverts), par-dessus la scène.
     ui: se_ui::UiRenderer,
+    /// Noms au-dessus des joueurs d'une partie en ligne.
+    names: Option<crate::name_tags::NameTags>,
 }
 
 impl Capturer {
@@ -42,6 +44,7 @@ impl Capturer {
             lit2d: None,
             hud: crate::hud::Hud::new(asset_root.clone()),
             ui: se_ui::UiRenderer::new(asset_root.clone()),
+            names: None,
             asset_root,
             filter,
             last_sync: None,
@@ -52,6 +55,11 @@ impl Capturer {
     /// VR).
     pub fn set_overlay(&mut self, overlay: Vec<view3d::OverlayModel>) {
         self.models.overlay = overlay;
+    }
+
+    /// Noms des joueurs à dessiner sous l'interface des prochaines captures.
+    pub fn set_names(&mut self, names: crate::name_tags::NameTags) {
+        self.names = Some(names);
     }
 
     /// Périphérique de rendu, une fois la première capture faite.
@@ -209,7 +217,13 @@ impl Capturer {
             }
         }
         if (is_3d && request.eye.is_none() && !traced) || advanced || !views.is_empty() {
-            let sprites = interface_sprites(
+            let mut sprites = match &mut self.names {
+                Some(names) if is_3d => names
+                    .sprites(&mut **renderer, &screen, size)
+                    .map_err(|e| format!("noms des joueurs : {e:#}"))?,
+                _ => Vec::new(),
+            };
+            sprites.extend(interface_sprites(
                 &self.asset_root,
                 &mut self.hud,
                 &mut self.ui,
@@ -217,7 +231,7 @@ impl Capturer {
                 renderer,
                 &screen,
                 size,
-            )?;
+            )?);
             if !sprites.is_empty() {
                 renderer.set_overlay(screen, sprites);
             }

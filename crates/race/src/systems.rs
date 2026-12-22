@@ -17,6 +17,7 @@ use se_core::{Engine, FixedStep, SessionHooks, SimLod};
 use se_ecs::{Camera3d, EcsError, SerializedComponents, Transform3d};
 use se_net::{Bot, Player};
 use se_script::{AudioRequest, ScriptActions, ScriptAudio};
+use se_vehicle::dashboard::{Dashboard, revs};
 use se_vehicle::{
     Ground, GroundResource, Seats, Surface, Vehicle, VehicleControls, VehicleHits, VehicleParams,
     VehicleState,
@@ -627,6 +628,7 @@ pub(crate) struct Row {
     pub progress: RaceProgress,
     pub speed: f32,
     pub top_speed: f32,
+    pub board: Dashboard,
 }
 
 fn rows(list: &[CarView]) -> Vec<Row> {
@@ -639,6 +641,7 @@ fn rows(list: &[CarView]) -> Vec<Row> {
             progress: v.progress.clone(),
             speed: v.state.speed,
             top_speed: v.params.top_speed(),
+            board: Dashboard::read(&v.params, &v.state),
         })
         .collect();
     rows.sort_by_key(|r| r.progress.rank);
@@ -900,16 +903,6 @@ pub fn camera_pose(
         .max(ground.water_level(x, z).unwrap_or(f32::MIN));
     let eye = eye.with_y(eye.y.max(floor + 0.6 - place.y as f32));
     (place + eye.as_dvec3(), se_ecs::look_rotation(look - eye))
-}
-
-/// Régime (1 = ralenti) et rapport d'une voiture à `speed` : cinq vitesses qui se chevauchent.
-#[must_use]
-pub fn revs(speed: f32, top: f32) -> f32 {
-    let x = (speed.abs() / top.max(1.0)).clamp(0.0, 1.0) * 5.0;
-    let gear = x.floor().min(4.0);
-    let in_gear = x - gear;
-    let low = if gear == 0.0 { 0.0 } else { 0.42 };
-    0.85 + 1.75 * (low + (1.0 - low) * in_gear)
 }
 
 /// Bruit des moteurs (hauteur selon le régime) et crissement des pneus du joueur.

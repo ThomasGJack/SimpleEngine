@@ -40,6 +40,7 @@ pub mod priority;
 pub mod probe;
 pub mod protocol;
 pub mod replication;
+pub mod roster;
 #[cfg(feature = "native")]
 pub mod server;
 #[cfg(feature = "native")]

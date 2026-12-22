@@ -72,7 +72,7 @@ pub use se_color::{
     apply_color_matrix,
 };
 pub use split::{MAX_SPLIT_VIEWS, SPLIT_GAP, SplitDraw, SplitView, ViewRect};
-pub use sprite::{Sprite, SpriteRenderer};
+pub use sprite::{Sprite, SpriteArc, SpriteRenderer};
 pub use texture::{ImageData, TextureId, Upload, decode_hdr_file};
 pub use three::{
     AIR_HEAT_CAPACITY, ENGINE_PER_LUX, FUEL_HEAT, GROUND_PATCH_SIDE, GasState, GroundPatch,

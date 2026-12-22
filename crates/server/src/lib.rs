@@ -18,6 +18,7 @@ pub mod persistence;
 pub mod phone;
 pub mod player_state;
 pub mod resources;
+mod roster;
 pub mod script_net;
 pub mod script_players;
 pub mod shard_tools;
@@ -91,6 +92,8 @@ pub struct GameServer {
     pub persistence: Option<Persistence>,
     /// Chat et voix (phase 36).
     pub social: social::Social,
+    /// Joueurs présents, annoncés aux clients.
+    presence: roster::Presence,
     /// Phase 34 : sharding (zone ou instance d'un cluster), s'il est branché.
     pub shard: Option<se_shard::ShardNode>,
     /// Phase 34 : durée de travail du tick en cours (logique puis réplication).
@@ -425,6 +428,7 @@ impl GameServer {
             restored,
             persistence,
             social: social::Social::new(config.tick_rate),
+            presence: roster::Presence::default(),
             shard: None,
             tick_work: Duration::ZERO,
             combat,
@@ -604,6 +608,7 @@ impl GameServer {
         self.combat.record(self.net.tick(), &mut self.engine.world);
         self.actions
             .send_inventories(&mut self.net, &mut self.engine.world);
+        self.presence.send_seats(&mut self.net, &self.engine.world);
         lobby::refresh_registration(self);
         drop(scope);
         profiler.end_frame();
@@ -658,6 +663,9 @@ impl GameServer {
                 self.net
                     .send_environment(*client_id, &mut self.engine.world);
             }
+        }
+        for line in self.presence.on_events(&mut self.net, &events) {
+            self.social.chat.system(None, &line);
         }
         if let Some(city) = &self.city {
             city.on_events(&mut self.net, &mut self.engine.world, &events);

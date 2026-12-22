@@ -85,6 +85,11 @@ pub(crate) fn hud_for(
     let kmh = (me.speed.abs() * 3.6).round();
     hud.speed = kmh as u32;
     hud.speed_percent = (me.speed.abs() / me.top_speed.max(1.0) * 100.0).clamp(0.0, 100.0);
+    hud.speed_max = me.board.speed_max;
+    hud.rpm = me.board.rpm;
+    hud.rpm_max = me.board.rpm_max;
+    hud.rpm_red = me.board.rpm_red;
+    hud.gear.clone_from(&me.board.gear);
     let clock = if matches!(state.phase, Phase::Racing | Phase::Finished) {
         // À l'arrivée, le chronomètre du joueur s'arrête sur son temps.
         if p.finish > 0.0 {

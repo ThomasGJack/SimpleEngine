@@ -23,6 +23,7 @@ pub mod bots;
 pub mod collide;
 pub mod components;
 pub mod controls;
+pub mod dashboard;
 pub mod error;
 pub mod file;
 pub mod flight;
@@ -53,6 +54,7 @@ pub use components::{
     InputEdge, ScriptedMotion, Seated, Seats, Vehicle, VehicleAi, VehicleControls,
     register_vehicle_components, seat_offset,
 };
+pub use dashboard::Dashboard;
 pub use error::VehicleError;
 pub use file::{VEHICLE_TYPE_EXTENSION, VEHICLE_TYPE_VERSION, VehicleType, default_model_path};
 pub use ground::{Ground, GroundResource, Lake, SimpleGround, water_depth};

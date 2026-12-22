@@ -124,6 +124,21 @@ impl Layer {
                 self.ui.set_bar_max(*id, m);
             }
         }
+        for (id, path) in &self.bindings.reds {
+            if let Some(red) = resolve(path).and_then(|v| v.as_f64()) {
+                self.ui.set_gauge_red(*id, red);
+            }
+        }
+        let mut changed = false;
+        for (id, condition) in &self.bindings.conditions {
+            let shown = condition.holds(resolve(&condition.path).as_ref());
+            changed |= self.ui.set_hidden(*id, !shown);
+        }
+        if changed {
+            // Sans attendre l'image suivante : un panneau qui apparaît a déjà sa place.
+            let size = self.ui.size();
+            let _ = self.ui.layout(size.x, size.y);
+        }
     }
 
     /// Chemins liés à l'ECS.
@@ -133,6 +148,8 @@ impl Layer {
             .entries
             .iter()
             .flat_map(|(_, p, m)| std::iter::once(p.clone()).chain(m.clone()))
+            .chain(self.bindings.reds.iter().map(|(_, p)| p.clone()))
+            .chain(self.bindings.conditions.iter().map(|(_, c)| c.path.clone()))
             .collect()
     }
 

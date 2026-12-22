@@ -33,6 +33,7 @@ mod edit;
 mod error;
 mod flow;
 mod font;
+mod gauge;
 mod map;
 pub mod reader;
 #[cfg(feature = "render")]
@@ -54,14 +55,15 @@ pub use edit::{DEFAULT_MAX_CHARS, EditKey, LineEditor, TextEdit};
 pub use error::UiError;
 pub use flow::{FlowEvent, FlowSnapshot, Layer, MapRequest, UiFlow};
 pub use font::{CJK_FALLBACK_FONT, DEFAULT_FONT, FALLBACK_FONTS, Font};
+pub use gauge::GaugeLook;
 pub use map::{MapGround, MapLook, MapPoint, MapShape, MapView};
 pub use reader::{AccessNode, AccessRole};
 #[cfg(feature = "render")]
 pub use render::{TextureLoader, UiRenderer};
 pub use rich::{RichText, Span};
 pub use seui::{
-    Bindings, MapSource, Node, NodeType, SEUI_EXTENSION, SEUI_VERSION, ScreenDoc, build_screen,
-    parse_color,
+    Bindings, Condition, MapSource, Node, NodeType, SEUI_EXTENSION, SEUI_VERSION, ScreenDoc,
+    build_screen, parse_color,
 };
 pub use taffy;
 pub use theme::{MIN_CONTRAST, THEME_FILE, THEME_VERSION, Theme, ThemeFile, contrast_ratio, forge};

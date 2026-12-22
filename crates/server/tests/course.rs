@@ -155,6 +155,33 @@ fn four_players_race_against_four_ai() {
         assert_eq!(cars.iter(&client.engine.world).count(), 8);
     }
 
+    // Le compteur et la liste des joueurs se lisent par `bind`, sans toucher à la scène.
+    for client in &mut clients {
+        let engine = &mut client.engine;
+        let mut read = |field: &str| {
+            let path = format!("Joueur local.PlayerHud.{field}");
+            client::game_ui::resolve_path(&mut engine.world, &engine.registry, &path).unwrap()
+        };
+        assert_eq!(read("player_count"), 4);
+        assert_eq!(
+            (read("driving"), read("in_vehicle")),
+            (true.into(), true.into())
+        );
+        let (rpm, red, max) = (read("rpm"), read("rpm_red"), read("rpm_max"));
+        assert!(
+            rpm.as_u64() >= Some(700) && red.as_u64() < max.as_u64(),
+            "{rpm} {red} {max}"
+        );
+        assert!(read("speed").as_u64() > Some(20));
+        assert!(!read("gear").as_str().unwrap().is_empty());
+    }
+    if let Ok(dir) = std::env::var("SE_INTERFACE_PNG") {
+        std::fs::create_dir_all(&dir).unwrap();
+        clients[1]
+            .screenshot(&Path::new(&dir).join("course_en_ligne.png"))
+            .unwrap();
+    }
+
     // Un joueur part : l'IA reprend sa voiture et son nom.
     let first = |c: &NetSession| c.race.state().unwrap().slot == 0;
     let index = clients.iter().position(first).unwrap();

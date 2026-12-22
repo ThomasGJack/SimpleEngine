@@ -1213,6 +1213,8 @@ struct App {
     game_io: crate::game_io::GameIo,
     /// UI en jeu (écrans `.seui`, phase 56).
     game_ui: Option<crate::game_ui::GameUi>,
+    /// Aide des touches à la première partie.
+    screens: crate::play_screens::PlayScreens,
     /// Lecteur d'écran du système (phase 165).
     reader: Option<crate::reader::ScreenReader>,
     ime: crate::text_entry::ImeWindow,
@@ -1285,11 +1287,14 @@ impl App {
         let now = Instant::now();
         let mut game_io = crate::game_io::GameIo::load(&mut engine.world, &asset_root);
         game_io.motion = options.motion.take();
+        let mut user_dir = None;
         if let Some(game) = &options.game {
             let dir = se_platform::paths::user_data_dir(&game.project.executable_name());
             game_io.messages.clear();
-            game_io.set_user_dir(&mut engine.world, dir);
+            game_io.set_user_dir(&mut engine.world, dir.clone());
+            user_dir = Some(dir);
         }
+        let screens = crate::play_screens::PlayScreens::new(user_dir.as_deref(), true);
         for message in game_io.messages.drain(..) {
             say!("{message}");
         }
@@ -1325,6 +1330,7 @@ impl App {
         Self {
             game_io,
             game_ui,
+            screens,
             player,
             ime: crate::text_entry::ImeWindow::default(),
             mouse_captured: false,
@@ -2030,6 +2036,14 @@ impl App {
         for error in crate::race_view::after_ui(&mut self.engine.world, &events) {
             say!("jeu de voiture : {error}");
         }
+        self.screens.follow(&mut self.engine.world, &events);
+        // Le menu du jeu a eu le temps de s'ouvrir : l'aide attend que la partie commence.
+        if self.engine.tick_count() > 20 {
+            self.screens.first_help(&mut self.engine.world);
+        }
+        for message in self.screens.messages.drain(..) {
+            say!("{message}");
+        }
         for line in self
             .player
             .frame(&mut self.engine.world, &self.engine.registry, &events)
@@ -2474,6 +2488,7 @@ impl ApplicationHandler for App {
             WindowEvent::KeyboardInput { event, .. } => {
                 let event = back_as_escape(event);
                 self.game_io.handle_key_event(&event);
+                crate::key_labels::learn(&mut self.engine.world, &event);
                 if let Some(ui) = &mut self.game_ui {
                     ui.handle_key_event(&event);
                     // Un écran ouvert garde Échap (retour) et la navigation pour lui.

@@ -36,6 +36,7 @@ cross_down = ["Pad:DPadDown"]
 cross_left = ["Pad:DPadLeft"]
 cross_right = ["Pad:DPadRight"]
 select = ["Pad:Select"]
+start = ["Pad:Start"]
 "#;
 
 /// Bouton de la manette → geste possible (texte de [`situation`]). Un bouton sans geste utile
@@ -102,6 +103,28 @@ impl NetPad {
     #[must_use]
     pub fn held(&self) -> &HashSet<KeyCode> {
         &self.held
+    }
+
+    /// Le bouton `action` de la carte des boutons (`select`, `start`) est tenu.
+    #[must_use]
+    pub fn holds(&self, action: &str) -> bool {
+        self.players.player(1).is_some_and(|p| p.pressed(action))
+    }
+
+    /// Le bouton `action` vient de s'enfoncer.
+    #[must_use]
+    pub fn just_pressed(&self, action: &str) -> bool {
+        self.players
+            .player(1)
+            .is_some_and(|p| p.just_pressed(action))
+    }
+
+    /// La manette sert en ce moment.
+    #[must_use]
+    pub fn used(&self) -> bool {
+        self.players
+            .player(1)
+            .is_some_and(|p| p.map().actions().any(|a| p.pressed(a)))
     }
 
     /// Relâche tout.

@@ -416,6 +416,8 @@ impl GameIo {
         let Some(input) = &mut self.input else {
             return;
         };
+        let device = input.players.first_mut().last_device();
+        crate::key_labels::publish(world, Some(input.players.map()), device);
         let Some(mut actions) = world.get_resource_mut::<ScriptActions>() else {
             return;
         };

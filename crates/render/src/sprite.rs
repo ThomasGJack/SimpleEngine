@@ -33,6 +33,20 @@ pub struct Sprite {
     pub uv_rotation: f32,
     /// Rayon des coins arrondis, en mètres (0 = aucun ; la moitié du côté = disque).
     pub radius: f32,
+    /// Arc de cercle au lieu d'un rectangle (cadran) : inscrit dans `size`, d'une couleur unie,
+    /// net à toutes les tailles. `uv` et `radius` ne servent alors pas.
+    pub arc: Option<SpriteArc>,
+}
+
+/// Arc de cercle dessiné par un sprite.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SpriteArc {
+    /// Départ, en radians depuis le haut, sens horaire.
+    pub start: f32,
+    /// Ouverture, en radians (sens horaire).
+    pub sweep: f32,
+    /// Épaisseur, en mètres, vers l'intérieur.
+    pub width: f32,
 }
 
 impl Sprite {
@@ -49,6 +63,7 @@ impl Sprite {
             uv: Self::FULL_UV,
             uv_rotation: 0.0,
             radius: 0.0,
+            arc: None,
         }
     }
 
@@ -75,7 +90,8 @@ struct SpriteInstance {
     rotation: [f32; 2],
     /// Rectangle UV affiché `[u0, v0, u1, v1]`.
     uv: [f32; 4],
-    /// (cos, sin) de la rotation de l'image dans son cadre, rayon des coins, libre.
+    /// (cos, sin) de la rotation de l'image dans son cadre, rayon des coins, épaisseur d'un arc
+    /// (`uv` porte alors son départ et son ouverture).
     shape: [f32; 4],
 }
 
@@ -493,8 +509,13 @@ impl SpriteRenderer {
                 size: s.size.to_array(),
                 color: s.color,
                 rotation: [s.rotation.cos(), s.rotation.sin()],
-                uv: s.uv,
-                shape: [s.uv_rotation.cos(), s.uv_rotation.sin(), s.radius, 0.0],
+                uv: s.arc.map_or(s.uv, |a| [a.start, a.sweep, 0.0, 0.0]),
+                shape: [
+                    s.uv_rotation.cos(),
+                    s.uv_rotation.sin(),
+                    s.radius,
+                    s.arc.map_or(0.0, |a| a.width.max(0.0)),
+                ],
             })
             .collect();
         if !instances.is_empty() {

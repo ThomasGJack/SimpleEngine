@@ -18,9 +18,10 @@ use se_net::{MoveInput, NetClient, Player};
 use se_race::driver::{Driver, drive};
 use se_race::net::{COURSE_KIND, Course, RESPAWN_KIND, STATE_KIND, StateMessage, course_entity};
 use se_race::state::{Phase, RaceCamera, RaceState};
-use se_race::systems::{RaceWorld, adopt_world, camera_pose, prepared_world, race_world, revs};
+use se_race::systems::{RaceWorld, adopt_world, camera_pose, prepared_world, race_world};
 use se_script::{AudioRequest, ScriptAudio};
 use se_ui::{FlowEvent, UiFlow};
+use se_vehicle::dashboard::revs;
 use se_vehicle::{Vehicle, VehicleClient, controls};
 
 /// Course en cours de construction sur un autre fil : l'image du joueur ne s'arrête pas.
