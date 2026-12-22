@@ -74,6 +74,22 @@ pub use lobby::{Admission, JoinReport, LobbyEvent, QueueMember, QueueRow};
 pub use web::{WebAccess, WebTransportKind};
 
 /// Délai laissé à un client pour envoyer `hello` après la connexion.
+/// Messages de module gardés par joueur en attendant que leur module les lise.
+const MAX_PENDING_EXTENSIONS: usize = 256;
+
+/// Nom affichable : sans caractère de contrôle (un retour à la ligne fabriquerait de fausses
+/// lignes de journal) ni caractère invisible ou de sens d'écriture (deux noms identiques à
+/// l'œil désigneraient deux joueurs), 32 caractères au plus.
+fn clean_name(name: &str) -> String {
+    let hidden = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    };
+    let visible: String = name.chars().filter(|c| !hidden(*c)).collect();
+    visible.trim().chars().take(32).collect()
+}
+
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 /// Délai entre un refus et la coupure (le message de refus doit arriver).
 const REJECT_GRACE: Duration = Duration::from_millis(500);
@@ -1460,6 +1476,20 @@ impl NetServer {
                                 MAX_EXTENSION_BYTES
                             ),
                         }
+                    } else if self
+                        .extensions
+                        .iter()
+                        .filter(|m| m.net_id == net_id)
+                        .count()
+                        >= MAX_PENDING_EXTENSIONS
+                    {
+                        ServerEvent::Suspicious {
+                            net_id,
+                            name,
+                            what: format!(
+                                "plus de {MAX_PENDING_EXTENSIONS} messages de module en attente"
+                            ),
+                        }
                     } else {
                         self.extensions.push(ExtensionMessage {
                             net_id,
@@ -1548,8 +1578,10 @@ impl NetServer {
             self.reject(client_id, version_reason(protocol_version));
             return;
         }
+        // Nom nettoyé avant tout : un caractère invisible ne contourne pas un bannissement.
+        let name = clean_name(&name);
         if let Some(filter) = self.join_filter.as_mut()
-            && let Some(message) = filter(name.trim(), session_token.as_deref())
+            && let Some(message) = filter(&name, session_token.as_deref())
         {
             self.reject(client_id, RejectReason::Banned { message });
             return;
@@ -1644,7 +1676,7 @@ impl NetServer {
             Some(a) => Some(a.session_key()),
             None => token.filter(|t| !t.starts_with("account:")),
         };
-        let name: String = name.trim().chars().take(32).collect();
+        let name = clean_name(&name);
         let name = if name.is_empty() {
             format!("Joueur {client_id}")
         } else {
@@ -1664,7 +1696,7 @@ impl NetServer {
             && let Some(loader) = self.session_loader.as_mut()
             && let Some(stored) = loader(t)
         {
-            self.next_color = self.next_color.max(stored.color_index + 1);
+            self.next_color = self.next_color.max(stored.color_index.saturating_add(1));
             self.sessions.insert(
                 t.clone(),
                 Session {
@@ -2148,6 +2180,11 @@ impl NetServer {
     /// Réplique l'état vers les clients (et les bots) puis envoie les paquets.
     pub fn send(&mut self, world: &mut World, registry: &ComponentRegistry) {
         self.tick = self.tick.wrapping_add(1);
+        // Message dont aucun module ne veut (module absent, client modifié) : oublié, sinon il
+        // resterait en mémoire pour toujours.
+        let (now, keep) = (self.tick, self.ring_len() as u32);
+        self.extensions
+            .retain(|m| now.wrapping_sub(m.received_tick) <= keep);
         let changes = self.track_entities(world, registry);
         self.grid.clear();
         for (net_id, t) in &self.tracked {
@@ -3257,4 +3294,18 @@ fn local_interface_addrs(port: u16) -> std::io::Result<Vec<SocketAddr>> {
     } else {
         vec![SocketAddr::new(ip, port)]
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clean_name;
+
+    #[test]
+    fn names_are_cleaned() {
+        assert_eq!(clean_name("  Ana\u{200b}\n"), "Ana");
+        assert_eq!(clean_name("A\r\n[admin] banni"), "A[admin] banni");
+        assert_eq!(clean_name("\u{202e}\u{feff}"), "");
+        assert_eq!(clean_name("Zoé 🦊 名"), "Zoé 🦊 名");
+        assert_eq!(clean_name(&"é".repeat(100)).chars().count(), 32);
+    }
 }

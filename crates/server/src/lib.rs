@@ -444,6 +444,9 @@ impl GameServer {
             if p.queue_due() {
                 p.queue(&self.net.connected_sessions(&self.engine.world));
             }
+        } else {
+            // Sans base, personne ne lit les départs : ne pas les accumuler.
+            self.net.drain_departed();
         }
         if let Some(mut manager) = self.engine.world.remove_non_send::<ResourceManager>() {
             // Paquets préparés par un redémarrage (console ou outil MCP `restart_resource`).
