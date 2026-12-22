@@ -804,6 +804,7 @@ dependencies = [
  "image 0.25.9",
  "mlua",
  "se_anim",
+ "se_assetpipe",
  "se_assets",
  "se_audio",
  "se_brain",
@@ -1533,6 +1534,7 @@ dependencies = [
  "image 0.25.9",
  "pollster",
  "se_anim",
+ "se_assetpipe",
  "se_audio",
  "se_brain",
  "se_build",
@@ -5125,6 +5127,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "se_assetpipe",
+ "se_compat",
+ "se_core",
  "se_render",
  "serde",
  "serde_json",
@@ -5264,6 +5268,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_compat"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
 name = "se_core"
 version = "0.1.0"
 dependencies = [
@@ -5273,7 +5287,9 @@ dependencies = [
  "se_ecs",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror 2.0.21",
+ "toml",
 ]
 
 [[package]]
@@ -5311,6 +5327,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
+ "se_compat",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5460,6 +5477,7 @@ dependencies = [
  "se_combat",
  "se_command",
  "se_community",
+ "se_compat",
  "se_core",
  "se_debug",
  "se_deploy",
@@ -5751,6 +5769,7 @@ dependencies = [
  "notify",
  "se_anim",
  "se_command",
+ "se_compat",
  "se_core",
  "se_ecs",
  "se_i18n",
@@ -5879,6 +5898,7 @@ dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
  "se_color",
+ "se_core",
  "se_render",
  "serde",
  "serde_json",
@@ -6118,6 +6138,7 @@ dependencies = [
  "anyhow",
  "bevy_ecs",
  "client",
+ "editor",
  "glam 0.34.3",
  "image 0.25.9",
  "se_admin",
@@ -6129,6 +6150,7 @@ dependencies = [
  "se_chat",
  "se_combat",
  "se_command",
+ "se_compat",
  "se_core",
  "se_debug",
  "se_deploy",

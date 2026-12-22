@@ -252,7 +252,7 @@ impl ShaderCache {
     /// Fichier illisible ou WGSL invalide : message avec le chemin, la ligne et la colonne.
     /// Si une version précédente était valide, elle reste en service.
     pub fn resolve(&mut self, host: &mut dyn ShaderHost, rel: &str) -> Result<ShaderId, String> {
-        let path = self.root.join(rel);
+        let path = se_core::asset_path(&self.root, rel);
         let modified = Self::modified(&path);
         if let Some(entry) = self.entries.get(rel)
             && entry.modified == modified

@@ -230,7 +230,12 @@ impl SpatialAudio {
             {
                 continue;
             }
-            match engine.play_spatial(bus, assets.join(&emitter.sound), emitter.looping, &hearing) {
+            match engine.play_spatial(
+                bus,
+                se_core::asset_path(assets, &emitter.sound),
+                emitter.looping,
+                &hearing,
+            ) {
                 Ok(id) => {
                     self.voices.insert(
                         entity,
@@ -257,7 +262,8 @@ impl SpatialAudio {
 
         let music_change = drive_music(world, &listener, dt, &mut warnings);
         if let Some(change) = &music_change {
-            let path = (!change.track.is_empty()).then(|| assets.join(&change.track));
+            let path =
+                (!change.track.is_empty()).then(|| se_core::asset_path(assets, &change.track));
             if let Err(err) = engine.crossfade_music(path.as_deref(), change.fade_secs) {
                 warnings.push(format!("musique « {} » : {err}", change.state));
             }

@@ -13,13 +13,23 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
 
+use se_core::AssetIndex;
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::PipeError;
 
 /// Fichiers et dossiers (suffixe `/`) lus directement par le moteur, toujours conservés.
-pub const ENGINE_FILES: &[&str] = &["input.toml", "xr.toml", "i18n/", "fonts/"];
+pub const ENGINE_FILES: &[&str] = &[
+    "input.toml",
+    "xr.toml",
+    "i18n/",
+    "fonts/",
+    se_core::ASSET_INDEX_FILE,
+];
+
+/// Dossier des scripts d'une scène, relatif aux assets.
+pub(crate) const SCRIPTS_DIR: &str = "scripts";
 
 /// Extensions des sources d'édition (jamais chargées par le jeu).
 pub const EDITOR_SOURCES: &[&str] = &["sesprite", "ase", "aseprite", "psd", "fbx", "blend"];
@@ -115,7 +125,8 @@ impl UsageReport {
     }
 }
 
-/// Liste triée des fichiers du dossier (chemins relatifs avec `/`), sans fichiers cachés.
+/// Liste triée des fichiers du dossier (chemins relatifs avec `/`), sans fichiers cachés ni
+/// fiches `.semeta`.
 ///
 /// # Errors
 /// Dossier illisible.
@@ -124,7 +135,9 @@ pub fn list_files(dir: &Path) -> Result<Vec<String>, PipeError> {
         let entries = std::fs::read_dir(dir).map_err(|e| PipeError::io(dir, &e))?;
         for entry in entries {
             let entry = entry.map_err(|e| PipeError::io(dir, &e))?;
-            if entry.file_name().to_string_lossy().starts_with('.') {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            // Fichiers cachés et fiches d'asset (phase 133) : jamais des assets du jeu.
+            if name.starts_with('.') || name.ends_with(".semeta") {
                 continue;
             }
             let path = entry.path();
@@ -160,7 +173,7 @@ const ASSET_EXTENSIONS: &[&str] = &[
 ];
 
 /// Normalise `a/./b/../c` → `a/c` ; `None` si le chemin sort du dossier.
-fn normalize(path: &str) -> Option<String> {
+pub(crate) fn normalize(path: &str) -> Option<String> {
     let mut parts: Vec<&str> = Vec::new();
     for part in path.split(['/', '\\']) {
         match part {
@@ -174,27 +187,37 @@ fn normalize(path: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-/// Dossier des scripts du jeu, dans les assets.
-const SCRIPTS_DIR: &str = "scripts";
+/// Dossiers qui servent de base à un chemin écrit dans `from`, dans l'ordre d'essai : les
+/// assets, le dossier des scripts (`Script.path`, `use_script`), le dossier du fichier.
+pub(crate) fn bases(text: &str, from: &str) -> Vec<String> {
+    let mut out = vec![String::new()];
+    if text.ends_with(".luau") {
+        out.push(SCRIPTS_DIR.to_owned());
+    }
+    if let Some((dir, _)) = from.rsplit_once('/') {
+        out.push(dir.to_owned());
+    }
+    out
+}
 
 /// Résout une chaîne vers des fichiers existants (motif `*` accepté dans le dernier segment).
-fn resolve(text: &str, from: &str, files: &BTreeSet<String>) -> Vec<String> {
+/// Les identifiants `id:…` et les anciens chemins sont suivis avec `index` (phase 133).
+fn resolve(text: &str, from: &str, files: &BTreeSet<String>, index: &AssetIndex) -> Vec<String> {
     let text = text.trim();
     if text.is_empty() || text.len() > 260 || text.contains('\n') || text.starts_with('@') {
         return Vec::new();
     }
-    let dir = from.rsplit_once('/').map_or("", |(d, _)| d);
-    let mut candidates = vec![text.to_owned()];
-    if !dir.is_empty() {
-        candidates.push(format!("{dir}/{text}"));
+    if text.starts_with(se_core::ASSET_ID_PREFIX) {
+        let found = index.resolve(text).filter(|p| files.contains(*p));
+        return found.map(str::to_owned).into_iter().collect();
     }
-    if text.ends_with(".luau") {
-        // Le composant « Script » donne un chemin relatif au dossier des scripts.
-        candidates.push(format!("{SCRIPTS_DIR}/{text}"));
-    }
+    let candidates: Vec<String> = bases(text, from)
+        .iter()
+        .filter_map(|base| normalize(&format!("{base}/{text}")))
+        .collect();
     let mut out = Vec::new();
-    for c in candidates {
-        let Some(norm) = normalize(&c) else { continue };
+    for norm in &candidates {
+        let norm = norm.clone();
         if let Some((prefix, suffix)) = norm.split_once('*') {
             out.extend(
                 files
@@ -214,10 +237,15 @@ fn resolve(text: &str, from: &str, files: &BTreeSet<String>) -> Vec<String> {
             out.extend(files.iter().filter(|f| f.starts_with(&prefix)).cloned());
         }
         if !out.is_empty() {
-            break;
+            return out;
         }
     }
-    out
+    candidates
+        .iter()
+        .find_map(|c| index.resolve(c).filter(|p| files.contains(*p)))
+        .map(str::to_owned)
+        .into_iter()
+        .collect()
 }
 
 fn looks_like_asset(text: &str) -> bool {
@@ -301,6 +329,7 @@ fn luau_strings(text: &str) -> Vec<String> {
 pub fn analyze(assets: &Path, roots: &[String]) -> Result<UsageReport, PipeError> {
     let all = list_files(assets)?;
     let files: BTreeSet<String> = all.iter().cloned().collect();
+    let index = AssetIndex::load(assets).unwrap_or_default();
     let mut report = UsageReport::default();
     let mut queue = VecDeque::new();
     let add =
@@ -314,7 +343,7 @@ pub fn analyze(assets: &Path, roots: &[String]) -> Result<UsageReport, PipeError
             }
         };
     for root in roots {
-        let found = resolve(root, "", &files);
+        let found = resolve(root, "", &files, &index);
         if found.is_empty() {
             let mut near: Vec<&str> = all
                 .iter()
@@ -349,7 +378,7 @@ pub fn analyze(assets: &Path, roots: &[String]) -> Result<UsageReport, PipeError
         }
     }
     for engine in ENGINE_FILES {
-        for f in resolve(engine, "", &files) {
+        for f in resolve(engine, "", &files, &index) {
             add(
                 f,
                 Reference {
@@ -400,7 +429,7 @@ pub fn analyze(assets: &Path, roots: &[String]) -> Result<UsageReport, PipeError
             _ => {}
         }
         for (text, kind) in found {
-            let targets = resolve(&text, &file, &files);
+            let targets = resolve(&text, &file, &files, &index);
             if targets.is_empty() {
                 if looks_like_asset(&text) {
                     report.missing.push((file.clone(), text));
@@ -490,10 +519,13 @@ mod tests {
 
         w(
             "scenes/main.sescene",
-            r#"{"version":1,"entities":[{"components":{"Script":{"path":"scripts/orbit.luau"}}}]}"#,
+            r#"{"version":1,"entities":[{"components":{"Script":{"path":"orbit.luau"}}}]}"#,
         );
         let report = analyze(&dir, &["scenes/*.sescene".into()]).unwrap();
-        assert!(report.used.contains_key("img/b.png"), "chaîne Luau suivie");
+        assert!(
+            report.used.contains_key("img/b.png"),
+            "script relatif à scripts/ trouvé, chaîne Luau suivie"
+        );
         assert!(!report.used.contains_key("img/c.png"), "commentaire ignoré");
         let e = analyze(&dir, &["scenes/x.sescene".into()])
             .unwrap_err()

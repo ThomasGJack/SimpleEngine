@@ -29,6 +29,7 @@ mod anim_api;
 mod api;
 mod budget;
 mod bytecode;
+mod compat_api;
 mod completion;
 mod component;
 mod convert;

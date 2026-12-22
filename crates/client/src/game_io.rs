@@ -510,8 +510,10 @@ impl GameIo {
             let result = match request {
                 AudioRequest::Play { bus, path } => audio
                     .bus(&bus)
-                    .and_then(|bus| audio.play(bus, self.assets.join(path))),
-                AudioRequest::Music { path } => audio.play_music(self.assets.join(path)),
+                    .and_then(|bus| audio.play(bus, se_core::asset_path(&self.assets, &path))),
+                AudioRequest::Music { path } => {
+                    audio.play_music(se_core::asset_path(&self.assets, &path))
+                }
                 AudioRequest::StopMusic => {
                     audio.stop_music();
                     Ok(())

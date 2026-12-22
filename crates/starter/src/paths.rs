@@ -64,6 +64,7 @@ fn is_engine_root(dir: &Path) -> bool {
 
 /// Racine du moteur qui contient `assets/` et `examples/`, cherchée au-dessus de l'exécutable
 /// en cours : le dossier de version installé (`bin/editor`) ou le dépôt (`target/debug/editor`).
+/// Compilé en debug avec un dossier `target` hors du dépôt : le dépôt d'origine.
 #[must_use]
 pub fn engine_root() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
@@ -72,4 +73,8 @@ pub fn engine_root() -> Option<PathBuf> {
         .take(ENGINE_ROOT_DEPTH)
         .find(|dir| is_engine_root(dir))
         .map(Path::to_path_buf)
+        .or_else(|| {
+            let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            (cfg!(debug_assertions) && is_engine_root(&repo)).then_some(repo)
+        })
 }
