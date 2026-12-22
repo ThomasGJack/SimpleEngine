@@ -496,7 +496,7 @@ fn guard_pass(game: &mut GameServer) {
     game.admin.last_guard = Instant::now();
     let now = now_unix();
     let t = game.admin.started.elapsed().as_secs_f64();
-    let max_speed = game.net.config().player_speed;
+    let max_speed = game.net.top_speed();
     let viewers = game.net.viewers_info();
     let mut verdicts = Vec::new();
     for v in &viewers {

@@ -2131,6 +2131,18 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Origine de l'image | Elle monte aussi avec la caméra au-dessus de 8 km | À 400 km de haut, la profondeur manquait de précision et des pièces se traversaient |
 | Exposition dans l'espace | Jamais plus forte qu'en plein jour | Le ciel noir faisait paraître la Terre toute blanche |
 
+## Course à pied et allure des joueurs — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Réglages | `sprint_speed`, `acceleration`, `braking`, `stamina`, `stamina_recovery` dans `CharacterConfig`, neutres par défaut | Un jeu existant garde exactement sa marche ; joueurs, PNJ et prédiction partagent la même règle |
+| Vitesse de course | Un multiple de la marche, touche Maj (même bit que le sprint d'un véhicule) | Aucun nouveau bouton à envoyer ; changer `player_speed` garde les proportions |
+| État envoyé | Élan, endurance et essoufflement dans un second octet de `WalkState`, présent seulement s'il sert | Les huit bits du premier sont pris ; un jeu sans course n'envoie rien de plus |
+| Essoufflement | On recourt après avoir retrouvé 30 % de l'endurance | Sinon le joueur alterne course et marche à chaque pas |
+| Réglage en cours de partie | `walk_settings` change l'allure, pas la taille du corps ; `previous` annule | Une capsule qui grandit pendant la partie coincerait un joueur dans un mur |
+| Anti-triche | Vitesse admise : marche × `sprint_speed` | Le serveur calcule déjà la course ; il ne doit pas la prendre pour une triche |
+| Animations des joueurs | Paramètres `walk.*` et `drive.*` écrits par le serveur, seulement s'ils sont déclarés par le graphe, arrondis au dixième | Noms à part : aucun graphe existant ne change ; une vitesse qui tremble ne part pas à chaque tick |
+
 ## Roues et suspensions à l'écran — 2026-12-22
 
 | Sujet | Décision | Raison |

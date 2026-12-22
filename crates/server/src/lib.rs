@@ -30,6 +30,7 @@ pub mod shown;
 pub mod shutdown;
 pub mod smoothing;
 pub mod social;
+pub mod walking;
 pub mod world_sounds;
 
 use std::path::{Path, PathBuf};
@@ -117,6 +118,8 @@ pub struct GameServer {
     pub xr: se_xr::XrServer,
     /// Dernier refus VR écrit dans la console.
     xr_logged: Option<Instant>,
+    /// Allure des joueurs donnée à leurs animations.
+    graph_feed: walking::GraphFeed,
     /// Phase 141 : gestes des joueurs (portes, objets) validés et confirmés.
     pub actions: se_action::ActionServer,
     /// Phase 141 : essai `action_probe` en cours.
@@ -463,6 +466,7 @@ impl GameServer {
             mods: None,
             xr: se_xr::XrServer::default(),
             xr_logged: None,
+            graph_feed: walking::GraphFeed::default(),
             actions: se_action::ActionServer::default(),
             probe: None,
             net_probe: None,
@@ -563,6 +567,7 @@ impl GameServer {
             let _s = profiler.scope("entrées");
             se_action::ActionServer::hold_dead_players(&mut self.engine.world);
             self.net.apply_inputs(&mut self.engine.world, step);
+            self.graph_feed.run(&mut self.engine.world, step);
             se_action::ActionServer::free_dead_hands(&mut self.engine.world, &mut self.xr);
             self.xr.tick(&mut self.net, &mut self.engine.world);
             for event in self.xr.drain_events() {
