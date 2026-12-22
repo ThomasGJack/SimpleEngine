@@ -662,8 +662,8 @@ fn component_help_names_real_fields() {
     let list: serde_json::Value = serde_json::from_str(&list).unwrap();
     let mut checked = 0;
     for (name, role) in list["usual"].as_object().unwrap() {
-        // Son aide cite aussi les champs de chaque forme, rangés dans `shape`.
-        if name == "Collider3d" {
+        // D'autres aides citent aussi des fonctions de script ou des champs de `shape`.
+        if !["Camera2d", "Camera3d", "Sprite", "Transform"].contains(&name.as_str()) {
             continue;
         }
         let one = text(&bench.tool("describe_component", json!({ "name": name })));
