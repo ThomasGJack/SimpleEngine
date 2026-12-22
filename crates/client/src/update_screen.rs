@@ -34,6 +34,11 @@ impl UpdateScreen {
         }
     }
 
+    /// Le GPU a été perdu : les textures seront recréées au prochain dessin (phase 120).
+    pub fn gpu_lost(&mut self) {
+        self.renderer.forget_textures();
+    }
+
     /// Change la langue des textes (`fr`, `ja`…) ; langue non livrée → anglais.
     ///
     /// # Errors

@@ -329,6 +329,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["create_entity"]),
     },
     EditorAction {
+        label: "+ Cuve d'eau",
+        place: "Hiérarchie",
+        mcp: tools(&["liquid_tank"]),
+    },
+    EditorAction {
+        label: "+ Étendue d'eau",
+        place: "Hiérarchie",
+        mcp: tools(&["liquid_surface"]),
+    },
+    EditorAction {
         label: "(clic) sélectionner une entité",
         place: "Hiérarchie, Viewport",
         mcp: tools(&["select_entity", "query_entities"]),
@@ -338,6 +348,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(nom d'un matériau réel), finition et Mouillé",
         place: "Inspecteur (Matière réelle)",
         mcp: tools(&["matter_list", "matter_info", "matter_apply"]),
+    },
+    EditorAction {
+        label: "(nom d'un liquide réel), litres à verser et Robinet ouvert",
+        place: "Inspecteur (Liquide réel)",
+        mcp: tools(&["matter_list", "liquid_tank", "liquid_surface"]),
+    },
+    EditorAction {
+        label: "Vider",
+        place: "Inspecteur (Liquide réel)",
+        mcp: tools(&["liquid_tank"]),
     },
     EditorAction {
         label: "×",
@@ -676,6 +696,37 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Suivre l'exécution",
         place: "Réflexion IA",
         mcp: tools(&["get_script_flow"]),
+    },
+    // Vies des habitants (phase 163)
+    EditorAction {
+        label: "(liste) choisir un habitant",
+        place: "Vies",
+        mcp: tools(&["lives_status", "lives_overview", "lives_facts"]),
+    },
+    EditorAction {
+        label: "Créer une ville",
+        place: "Vies",
+        mcp: tools(&["lives_town", "nav_build"]),
+    },
+    EditorAction {
+        label: "Terminer l'alerte",
+        place: "Vies",
+        mcp: tools(&["lives_end_alert"]),
+    },
+    EditorAction {
+        label: "Mettre le feu",
+        place: "Vies",
+        mcp: tools(&["lives_alert"]),
+    },
+    EditorAction {
+        label: "Couper le courant",
+        place: "Vies",
+        mcp: tools(&["lives_alert"]),
+    },
+    EditorAction {
+        label: "Réparer le lieu",
+        place: "Vies",
+        mcp: tools(&["lives_repair"]),
     },
     // Instinct (phase 67)
     EditorAction {

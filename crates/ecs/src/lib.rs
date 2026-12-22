@@ -38,9 +38,11 @@ mod hierarchy;
 mod id;
 mod layers;
 mod lights;
+mod liquid;
 mod maille;
 mod material;
 mod material_text;
+mod player_view;
 mod real_material;
 mod registry;
 mod render_settings;
@@ -72,13 +74,16 @@ pub use layers::{
     LayerKind, LayerMask, Layered, MAX_MATERIAL_LAYERS, MaterialLayer, layered_material_from_text,
 };
 pub use lights::{PointLight, ReflectionProbe};
+pub use liquid::{LiquidLayer, LiquidOutlet, LiquidTank, WetFilm};
 pub use maille::Maille;
 pub use material::{
-    AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, Material3d,
-    MaterialStyle, ParticleBlend, ParticleEmitter, PathTraceRequest, Pattern, PresentMode,
-    RayTracing, RenderStyle, Shading, Style, Upscaler,
+    AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, GpuLossRequest,
+    GpuRecoveries, Material3d, MaterialStyle, ParticleBlend, ParticleEmitter, PathTraceRequest,
+    Pattern, PresentMode, RayTracing, ReferenceComparison, ReferenceRegion, RenderStyle, Shading,
+    Style, Upscaler,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
+pub use player_view::PlayerView;
 pub use real_material::RealMaterial;
 pub use registry::{ComponentRegistry, DecodedComponent, SerializedComponents};
 pub use render_settings::{
@@ -90,4 +95,4 @@ pub use render_settings::{
     TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
 };
 pub use scatter::ScatterField;
-pub use ui_label::UiLabel;
+pub use ui_label::{LabelAnchor, UiLabel};

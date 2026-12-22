@@ -158,6 +158,11 @@ impl GameUi {
         (Some(ui), messages)
     }
 
+    /// Le GPU a été perdu : les textures seront recréées au prochain dessin (phase 120).
+    pub fn gpu_lost(&mut self) {
+        self.renderer.forget_textures();
+    }
+
     /// Dossier des assets.
     #[must_use]
     pub fn assets(&self) -> &Path {

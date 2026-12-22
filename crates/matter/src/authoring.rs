@@ -150,6 +150,11 @@ fn copy_base(base: &Material, entry: &mut Table) -> Result<(), toml::ser::Error>
     if let Some(color) = table.get_mut("color").and_then(toml::Value::as_table_mut) {
         color.insert("unit".into(), "sRGB linear".into());
     }
+    for key in ["absorption", "scattering"] {
+        if let Some(entry) = table.get_mut(key).and_then(toml::Value::as_table_mut) {
+            entry.insert("unit".into(), "1/m".into());
+        }
+    }
     if let Some(sound) = table
         .get_mut("sound_absorption")
         .and_then(toml::Value::as_table_mut)

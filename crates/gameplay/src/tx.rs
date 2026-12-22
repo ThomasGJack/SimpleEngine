@@ -41,6 +41,22 @@ impl GameComponent for Name {
     const NAME: &'static str = "Name";
 }
 
+impl GameComponent for se_ecs::Transform3d {
+    const NAME: &'static str = "Transform3d";
+}
+
+impl GameComponent for se_senses::Perception {
+    const NAME: &'static str = "Perception";
+}
+
+impl GameComponent for se_ecs::Model3d {
+    const NAME: &'static str = "Model3d";
+}
+
+impl GameComponent for se_physics::Collider3d {
+    const NAME: &'static str = "Collider3d";
+}
+
 impl GameComponent for se_ecs::Transform {
     const NAME: &'static str = "Transform";
 }
@@ -258,12 +274,22 @@ impl<'w> Tx<'w> {
 
     /// Prépare la création d'une entité ; renvoie son futur ID.
     pub fn create(&mut self, components: Vec<Box<dyn Staged>>) -> EntityId {
-        let id = self
-            .world
-            .get_resource_or_insert_with(IdAllocator::default)
-            .allocate();
-        self.writes.push(Write::Create { id, components });
+        let id = self.reserve();
+        self.create_as(id, components);
         id
+    }
+
+    /// Réserve un ID, pour des entités qui se citent entre elles ; à créer ensuite avec
+    /// [`Tx::create_as`].
+    pub fn reserve(&mut self) -> EntityId {
+        self.world
+            .get_resource_or_insert_with(IdAllocator::default)
+            .allocate()
+    }
+
+    /// Prépare la création d'une entité sous un ID réservé par [`Tx::reserve`].
+    pub fn create_as(&mut self, id: EntityId, components: Vec<Box<dyn Staged>>) {
+        self.writes.push(Write::Create { id, components });
     }
 
     /// Prépare la suppression d'une entité.

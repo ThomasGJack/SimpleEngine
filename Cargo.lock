@@ -821,7 +821,9 @@ dependencies = [
  "se_gameplay",
  "se_i18n",
  "se_input",
+ "se_liquid",
  "se_living_city",
+ "se_matter",
  "se_mcp",
  "se_mods",
  "se_nav",
@@ -1034,8 +1036,6 @@ dependencies = [
  "block2 0.6.2",
  "coreaudio-rs",
  "dasp_sample",
- "futures-channel",
- "futures-util",
  "jni",
  "js-sys",
  "libc",
@@ -1051,8 +1051,6 @@ dependencies = [
  "objc2-core-audio-types",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
- "wasm-bindgen",
- "wasm-bindgen-futures",
  "web-sys",
  "windows",
  "windows-core",
@@ -1553,6 +1551,7 @@ dependencies = [
  "se_deploy",
  "se_ecs",
  "se_gameplay",
+ "se_liquid",
  "se_matter",
  "se_mcp",
  "se_physics",
@@ -2891,7 +2890,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "92df3bfdb0c2f061c5899695d1c1c8616b427005970f4b7fb129f587435b4644"
 dependencies = [
  "atomic-arena",
- "cpal",
  "glam 0.34.3",
  "mint",
  "pastey",
@@ -5097,6 +5095,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bevy_ecs",
+ "cpal",
  "glam 0.34.3",
  "image 0.25.9",
  "kira",
@@ -5122,6 +5121,7 @@ dependencies = [
  "se_nav",
  "se_populate",
  "se_script",
+ "se_senses",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5258,6 +5258,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "bevy_ecs",
+ "glam 0.34.3",
  "se_core",
  "se_ecs",
  "se_matter",
@@ -5370,10 +5371,14 @@ version = "0.1.0"
 dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
+ "se_brain",
  "se_command",
  "se_core",
  "se_ecs",
+ "se_nav",
+ "se_physics",
  "se_script",
+ "se_senses",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5416,6 +5421,21 @@ dependencies = [
  "thiserror 2.0.21",
  "toml",
  "winit",
+]
+
+[[package]]
+name = "se_liquid"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_matter",
+ "se_physics",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -5497,6 +5517,7 @@ dependencies = [
  "se_gen",
  "se_i18n",
  "se_input",
+ "se_liquid",
  "se_matter",
  "se_mods",
  "se_nav",
@@ -5510,6 +5531,7 @@ dependencies = [
  "se_resources",
  "se_script",
  "se_script_api",
+ "se_senses",
  "se_shader",
  "se_store",
  "se_terrain",
@@ -5805,6 +5827,7 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_i18n",
+ "se_liquid",
  "se_matter",
  "se_physics",
  "serde",
@@ -5826,7 +5849,25 @@ dependencies = [
  "se_net",
  "se_physics",
  "se_script",
+ "se_senses",
  "se_ui",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "se_senses"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_audio",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_nav",
+ "se_physics",
+ "se_script",
  "serde",
  "serde_json",
 ]
@@ -6209,6 +6250,8 @@ dependencies = [
  "se_deploy",
  "se_ecs",
  "se_gameplay",
+ "se_input",
+ "se_liquid",
  "se_living_city",
  "se_lobby",
  "se_mcp",
@@ -6714,6 +6757,12 @@ name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
+
+[[package]]
+name = "structured-zstd"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f781d7a4b17e058535872a45177501004415aa83dc28bcef77200ca3add993da"
 
 [[package]]
 name = "subtle"
@@ -8666,29 +8715,8 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 [[package]]
 name = "zstd"
 version = "0.14.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "465cb081cac3a28a84ef547702dba1fe0f4a9f22e4e57a0b675ceee028c2af80"
 dependencies = [
- "zstd-safe",
-]
-
-[[package]]
-name = "zstd-safe"
-version = "8.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9b09bddd92c53b91833f4df03e0ea07e02d8367cfcd15a3b9acda94fc273f793"
-dependencies = [
- "zstd-sys",
-]
-
-[[package]]
-name = "zstd-sys"
-version = "2.2.0+zstd.1.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3f4089cda6dda4dc43c43dd9f8964140064fd2f752f3da46c3a483c3c175160"
-dependencies = [
- "cc",
- "pkg-config",
+ "structured-zstd",
 ]
 
 [[package]]

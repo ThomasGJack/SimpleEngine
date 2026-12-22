@@ -1,0 +1,238 @@
+# Briques non Rust autorisées (phase 148).
+#
+# Le moteur est en Rust. Tout paquet de l'arbre des dépendances qui compile du C ou du C++, se
+# lie à une bibliothèque extérieure ou livre des binaires doit être inscrit ici, avec sa raison.
+# Le test `native_deps` de `se_build` refuse le reste, et les lignes devenues inutiles :
+#   cargo test -p se_build --test native_deps
+# Une nouvelle ligne demande une justification dans docs/decisions.md.
+
+version = 1
+
+# --- Scripts : exception choisie par le mainteneur (docs/decisions.md).
+
+[[brique]]
+nom = "luau0-src"
+categorie = "script"
+raison = "Sources C++ de Luau, le langage des scripts ; aucun équivalent Rust éprouvé."
+
+[[brique]]
+nom = "mlua-sys"
+categorie = "script"
+raison = "Compile et relie Luau pour `mlua`."
+
+# --- Chiffrement TLS : blocage documenté en phase 148 (docs/decisions.md). À réexaminer quand un
+# fournisseur en Rust pour `rustls` aura été audité.
+
+[[brique]]
+nom = "aws-lc-rs"
+categorie = "chiffrement"
+raison = "Fournisseur TLS par défaut de `rustls` (HTTPS sortant : installeur, mises à jour, Discord)."
+
+[[brique]]
+nom = "aws-lc-sys"
+categorie = "chiffrement"
+raison = "Bibliothèque C et assembleur derrière `aws-lc-rs`."
+
+[[brique]]
+nom = "ring"
+categorie = "chiffrement"
+raison = "Fournisseur TLS imposé par `quinn` et `rcgen` (WebTransport du client navigateur)."
+
+# --- Options : absentes d'un build normal, ou chargées seulement si le joueur a Steam ou un casque.
+
+[[brique]]
+nom = "openxr-sys"
+categorie = "option"
+raison = "Interface OpenXR (casques VR) ; le chargeur du système est ouvert au lancement, rien n'est compilé."
+
+[[brique]]
+nom = "renderdoc-sys"
+categorie = "option"
+raison = "Déclarations de RenderDoc (débogage GPU) dans `wgpu` ; rien n'est compilé."
+
+[[brique]]
+nom = "steamworks-sys"
+categorie = "option"
+raison = "DLL Steam, fournie seulement par Valve (feature `steam`)."
+
+[[brique]]
+nom = "tracy-client-sys"
+categorie = "option"
+raison = "Client du profileur Tracy en C++ (feature `tracy`)."
+
+# --- Système : liaisons vers ce que le système d'exploitation fournit déjà. Aucune bibliothèque
+# étrangère n'est ajoutée au jeu.
+
+[[brique]]
+nom = "alsa-sys"
+categorie = "système"
+raison = "Son sous Linux (ALSA)."
+
+[[brique]]
+nom = "android-activity"
+categorie = "système"
+raison = "Point d'entrée d'une application Android, fourni par le système en C et C++."
+
+[[brique]]
+nom = "core-foundation-sys"
+categorie = "système"
+raison = "Bibliothèques de base de macOS et iOS."
+
+[[brique]]
+nom = "drm-sys"
+categorie = "système"
+raison = "Affichage direct du noyau Linux (déclarations)."
+
+[[brique]]
+nom = "inotify-sys"
+categorie = "système"
+raison = "Surveillance de fichiers du noyau Linux."
+
+[[brique]]
+nom = "jni-sys"
+categorie = "système"
+raison = "Interface Java d'Android."
+
+[[brique]]
+nom = "khronos-egl"
+categorie = "système"
+raison = "Contexte OpenGL ES du système (EGL), ouvert au lancement."
+
+[[brique]]
+nom = "kqueue-sys"
+categorie = "système"
+raison = "Surveillance de fichiers de macOS et BSD."
+
+[[brique]]
+nom = "libudev-sys"
+categorie = "système"
+raison = "Détection des manettes sous Linux (udev)."
+
+[[brique]]
+nom = "ndk-sys"
+categorie = "système"
+raison = "Interface native d'Android."
+
+[[brique]]
+nom = "objc-sys"
+categorie = "système"
+raison = "Moteur Objective-C de macOS et iOS."
+
+[[brique]]
+nom = "security-framework-sys"
+categorie = "système"
+raison = "Certificats du système sous macOS."
+
+[[brique]]
+nom = "tiny-xlib"
+categorie = "système"
+raison = "Fenêtre X11 de l'installeur ; Xlib du système, ouverte au lancement."
+
+[[brique]]
+nom = "wayland-backend"
+categorie = "système"
+raison = "Protocole Wayland ; petit relais C pour les messages de journal de la bibliothèque du système."
+
+[[brique]]
+nom = "wayland-sys"
+categorie = "système"
+raison = "Bibliothèque Wayland du système."
+
+[[brique]]
+nom = "windows-sys"
+categorie = "système"
+raison = "Déclarations de l'API Windows."
+
+[[brique]]
+nom = "x11-dl"
+categorie = "système"
+raison = "Fenêtre X11 sous Linux ; Xlib du système, ouverte au lancement."
+
+[[brique]]
+nom = "windows_aarch64_gnullvm"
+categorie = "système"
+raison = "Table des fonctions de l'API Windows pour l'éditeur de liens ; aucun code."
+
+[[brique]]
+nom = "windows_aarch64_msvc"
+categorie = "système"
+raison = "Table des fonctions de l'API Windows pour l'éditeur de liens ; aucun code."
+
+[[brique]]
+nom = "windows_i686_gnu"
+categorie = "système"
+raison = "Table des fonctions de l'API Windows pour l'éditeur de liens ; aucun code."
+
+[[brique]]
+nom = "windows_i686_gnullvm"
+categorie = "système"
+raison = "Table des fonctions de l'API Windows pour l'éditeur de liens ; aucun code."
+
+[[brique]]
+nom = "windows_i686_msvc"
+categorie = "système"
+raison = "Table des fonctions de l'API Windows pour l'éditeur de liens ; aucun code."
+
+[[brique]]
+nom = "windows_x86_64_gnu"
+categorie = "système"
+raison = "Table des fonctions de l'API Windows pour l'éditeur de liens ; aucun code."
+
+[[brique]]
+nom = "windows_x86_64_gnullvm"
+categorie = "système"
+raison = "Table des fonctions de l'API Windows pour l'éditeur de liens ; aucun code."
+
+[[brique]]
+nom = "windows_x86_64_msvc"
+categorie = "système"
+raison = "Table des fonctions de l'API Windows pour l'éditeur de liens ; aucun code."
+
+# --- Outils : servent pendant le build, absents des programmes livrés.
+
+[[brique]]
+nom = "installer"
+categorie = "outil"
+raison = "Notre installeur : icône et propriétés du .exe, par `embed-resource` et le `rc.exe` de Microsoft."
+
+[[brique]]
+nom = "vswhom-sys"
+categorie = "outil"
+raison = "Trouve `rc.exe` pour `embed-resource` (C++, build de l'installeur sous Windows)."
+
+# --- Rust : repérées par leur nom, leur champ `links` ou un fichier de test, mais le code est en Rust.
+
+[[brique]]
+nom = "js-sys"
+categorie = "rust"
+raison = "Déclarations du JavaScript du navigateur (client web)."
+
+[[brique]]
+nom = "libloading"
+categorie = "rust"
+raison = "Ouvre une bibliothèque au lancement ; les deux DLL du paquet servent à ses tests."
+
+[[brique]]
+nom = "linux-raw-sys"
+categorie = "rust"
+raison = "Constantes et structures du noyau Linux."
+
+[[brique]]
+nom = "rayon-core"
+categorie = "rust"
+raison = "Le champ `links` empêche seulement deux versions dans un même programme."
+
+[[brique]]
+nom = "wasm-bindgen-shared"
+categorie = "rust"
+raison = "Le champ `links` empêche seulement deux versions dans un même programme."
+
+[[brique]]
+nom = "web-sys"
+categorie = "rust"
+raison = "Déclarations des API du navigateur (client web)."
+
+[[brique]]
+nom = "wit-bindgen"
+categorie = "rust"
+raison = "Objets livrés pour la cible WASI, que le moteur ne vise pas."

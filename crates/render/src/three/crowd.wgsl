@@ -67,26 +67,19 @@ fn fs_crowd(in: MeshOut, @builtin(front_facing) front: bool) -> CrowdOut {
         n = -n;
     }
     let v = normalize(scene.camera_pos.xyz - in.world_pos);
-    let f0 = mix(vec3<f32>(0.04), base.rgb, metallic);
+    let m = brdf_view(base.rgb, metallic, roughness, dot(n, v));
     let clustered = myriade_active();
     var direct = vec3<f32>(0.0);
     if clustered {
-        direct = myriade_shade(in.clip.xy, in.world_pos, n, v, base.rgb, metallic, roughness, f0);
+        direct = myriade_shade(in.clip.xy, in.world_pos, n, v, m);
     }
     let l = normalize(-scene.light_dir.xyz);
-    let h = normalize(v + l);
-    let n_dot_l = max(dot(n, l), 0.0);
-    let n_dot_v = max(dot(n, v), 1e-4);
-    let n_dot_h = max(dot(n, h), 0.0);
-    let f = fresnel_schlick(max(dot(h, v), 0.0), f0);
-    let specular = distribution_ggx(n_dot_h, roughness) * geometry_smith(n_dot_v, n_dot_l, roughness) * f
-        / (4.0 * n_dot_v * n_dot_l + 1e-4);
-    let kd = (vec3<f32>(1.0) - f) * (1.0 - metallic);
-    let shadow = sun_shadow(in.world_pos, n, n_dot_l, in.clip.xy);
-    direct += (kd * base.rgb / PI + specular) * scene.light_color.rgb * n_dot_l * shadow;
-    direct += mapped_point_lights(in.world_pos, n, v, base.rgb, metallic, roughness, f0, clustered);
-    let indirect = indirect_light(in.world_pos, n, v, base.rgb, metallic, roughness, f0);
-    let ambient_specular = indirect.env * environment_brdf(f0, roughness, n_dot_v);
+    let sun = brdf_eval(m, n, v, l);
+    let shadow = sun_shadow(in.world_pos, n, max(dot(n, l), 0.0), in.clip.xy);
+    direct += (sun.diffuse + sun.specular) * scene.light_color.rgb * shadow;
+    direct += mapped_point_lights(in.world_pos, n, v, m, clustered);
+    let indirect = indirect_light(in.world_pos, n, v, m, base.rgb, metallic, roughness);
+    let ambient_specular = indirect.env * m.specular_albedo;
     let color = direct + indirect.diffuse + ambient_specular + material.emissive.rgb;
     // Couleur linéaire HDR : le tone mapping est fait par le post-traitement.
     var out: CrowdOut;

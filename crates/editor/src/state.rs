@@ -198,6 +198,7 @@ impl EditorState {
         se_terrain::install_terrain_solids(&mut engine, assets_root.clone())?;
         // Après les scripts, comme dans le client (phase 15).
         se_physics::add_physics_systems(&mut engine, se_physics::PhysicsConfig::default());
+        se_liquid::install_liquids(&mut engine);
         se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
         // Phase 31 : animation avancée (graphes, IK, ragdoll, interactions).
         se_anim::install_anim(&mut engine, assets_root.clone(), true)?;
@@ -816,7 +817,13 @@ impl EditorState {
             self.take_snapshot();
         }
         self.run.paused = true;
-        self.game_io.before_ticks(&mut self.engine.world);
+        let step = self
+            .engine
+            .world
+            .get_resource::<se_core::FixedStep>()
+            .map_or(0.05, |s| s.0);
+        let elapsed = Duration::from_secs_f32(step * n as f32);
+        self.game_io.before_ticks(&mut self.engine.world, elapsed);
         self.engine.run_ticks(n);
         self.game_io.after_ticks(&mut self.engine.world);
         self.flush_game_messages();
@@ -882,7 +889,7 @@ impl EditorState {
                 // Lancé par l'IA (outil `run`) : on mémorise aussi la scène.
                 self.take_snapshot();
             }
-            self.game_io.before_ticks(&mut self.engine.world);
+            self.game_io.before_ticks(&mut self.engine.world, elapsed);
             self.engine.advance(elapsed);
             self.game_io.after_ticks(&mut self.engine.world);
             self.game_screens();

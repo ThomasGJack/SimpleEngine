@@ -128,6 +128,18 @@ declare material: {
     list: (args: {query: string?, family: string?}) -> {string},
 }
 
+-- Liquides réels : cuves, lacs, flottaison, reflets
+declare liquid: {
+    -- Crée ou modifie une cuve de vrais liquides, rangés par densité, et renvoie son identifiant.
+    tank: (args: {id: EntityId?, position: {number}?, size: {number}?, contents: {{liquid: string, liters: number}}?, add: {{liquid: string, liters: number}}?, outlet: {diameter: number?, length: number?, height: number?, open: boolean?, into: EntityId?}?, glass: boolean?}) -> EntityId,
+    -- Crée ou modifie un lac, une mer ou une rivière de n'importe quel liquide.
+    surface: (args: {id: EntityId?, position: {number}?, size: {number}?, depth: number?, liquid: string?, wave_height: number?, flow: {number}?}) -> EntityId,
+    -- Niveaux et débits des cuves, part immergée des objets, au dernier tick.
+    state: (args: {id: EntityId?}) -> {tanks: {any}, bodies: {any}, problems: {string}},
+    -- Reflet selon l'angle (degrés) et couleur selon l'épaisseur (mètres) d'un liquide.
+    optics: (args: {liquid: string, angles: {number}?, meters: {number}?}) -> any,
+}
+
 -- Caméra du jeu
 declare camera: {
     -- Caméra du jeu, ou nil s'il n'y en a pas encore.
@@ -176,6 +188,26 @@ declare nav: {
     random_point: (center: Vec3, radius: number) -> Vec3?,
 }
 
+-- Vue, ouïe et mémoire des PNJ
+declare senses: {
+    -- Donne la vue et l'ouïe à une entité, ou règle les siennes : portée en mètres (25), angle de vue en degrés (120), composants guettés ({ "Player" }).
+    give: (id: EntityId, range: number?, angle: number?, detects: {string}?) -> (),
+    -- État d'esprit : calme, curieux (a entendu un bruit), en alerte (voit sa cible) ou en pleine recherche.
+    mood: (id: EntityId) -> "calm" | "curious" | "alert" | "searching",
+    -- Ce qui occupe l'entité : dernière position connue, ancienneté en secondes, visible ou non, certitude de 0 à 1. nil si tout est calme.
+    perceived: (id: EntityId) -> { entity: EntityId?, by: "sight" | "hearing", kind: string, position: Vec3, age: number, visible: boolean, certainty: number }?,
+    -- Tous ses souvenirs, le plus important d'abord.
+    all: (id: EntityId) -> {{ entity: EntityId?, by: "sight" | "hearing", kind: string, position: Vec3, age: number, visible: boolean }},
+    -- Un lieu calculé par les sens : dernière position de la cible, prochain endroit à fouiller, poste de départ ou point de ronde. nil s'il n'y en a pas.
+    place: (id: EntityId, name: "@perceived" | "@search" | "@home" | "@patrol") -> Vec3?,
+    -- L'entité peut-elle voir cette autre entité en ce moment : portée, angle et obstacles compris.
+    can_see: (id: EntityId, other: EntityId) -> boolean,
+    -- Fait un bruit que les PNJ peuvent entendre, sans rien jouer. Niveau en décibels à 1 m : pas 50, conversation 60 (défaut), cri 85, coup de feu 140.
+    noise: (position: Vec2 | Vec3, loudness: number?, kind: string?, source: EntityId?) -> (),
+    -- L'entité oublie tout ce qu'elle a perçu et redevient calme.
+    forget: (id: EntityId) -> (),
+}
+
 -- Messages entre le serveur et les joueurs
 declare net: {
     -- S'abonne aux messages reçus par le réseau : la fonction reçoit (self, donnée, joueur) ; joueur vaut nil chez le client.
@@ -202,23 +234,53 @@ declare net: {
 declare input: {
     -- Touche physique enfoncée ("w", "space"…).
     key_down: (key: string) -> boolean,
-    -- Action de input.toml enfoncée.
-    pressed: (action: string) -> boolean,
+    -- Action de input.toml enfoncée (joueur 1 par défaut).
+    pressed: (action: string, player: number?) -> boolean,
     -- Action enfoncée pendant ce tick.
-    just_pressed: (action: string) -> boolean,
+    just_pressed: (action: string, player: number?) -> boolean,
     -- Action relâchée pendant ce tick.
-    just_released: (action: string) -> boolean,
+    just_released: (action: string, player: number?) -> boolean,
     -- Valeur analogique d'une action (0 à 1).
-    value: (action: string) -> number,
+    value: (action: string, player: number?) -> number,
     -- Axe de -1 à 1 à partir de deux actions.
-    axis: (negative: string, positive: string) -> number,
+    axis: (negative: string, positive: string, player: number?) -> number,
+    -- Visée depuis le tick précédent, en degrés (souris ou stick) ; crans pour la molette.
+    motion: (negative: string, positive: string, player: number?) -> number,
     -- Noms des actions connues (input.toml).
     actions: () -> {string},
+    -- Contexte d'entrées du joueur (à pied, en voiture, menu…), ou nil.
+    context: (player: number?) -> string?,
+    -- Change le contexte d'entrées du joueur (`[contexts.menu]` de input.toml) : seules ses actions répondent, avec celles valables partout.
+    set_context: (name: string, player: number?) -> (),
+    -- Nombre de joueurs sur cet écran.
+    players: () -> number,
+    -- Change le nombre de joueurs sur cet écran (1 à 8).
+    set_players: (count: number) -> (),
+    -- Appareil du joueur : "keyboard", "gamepad" ou "none".
+    device: (player: number?) -> string,
+    -- Fait vibrer la manette du joueur (forces de 0 à 1).
+    rumble: (strong: number, weak: number, seconds: number, player: number?) -> (),
+    -- Cache et garde la souris dans la fenêtre ; sans argument, le contexte décide.
+    capture_mouse: (on: boolean?) -> (),
+    -- Touches actuelles d'une action, à afficher dans un menu.
+    bindings: (action: string) -> {string},
+    -- Attend la prochaine touche du joueur pour cette action (Échap annule).
+    rebind: (action: string, player: number?) -> (),
+    -- Action dont on attend la nouvelle touche, ou nil.
+    rebinding: () -> string?,
+    -- Abandonne le choix de touche en cours.
+    cancel_rebind: () -> (),
+    -- Revient aux touches prévues par le jeu.
+    reset_bindings: () -> (),
+    -- Sensibilité de la souris.
+    mouse_sensitivity: () -> number,
+    -- Règle la sensibilité de la souris (0 à 10).
+    set_mouse_sensitivity: (value: number) -> (),
 }
 
 -- Sons et musique
 declare audio: {
-    -- Joue un son sur un bus : "music", "effects" ou "ui".
+    -- Joue un son sur un bus : "music", "effects", "ui", "voice", "ambience", "radio" ou un bus du jeu.
     play: (bus: string, sound: string) -> (),
     -- Lance une musique en boucle.
     music: (sound: string) -> (),
@@ -232,6 +294,12 @@ declare audio: {
     set_volume: (bus: string, volume: number) -> (),
     -- Volume actuel d'un bus.
     volume: (bus: string) -> number,
+    -- Noms des bus du jeu.
+    buses: () -> {string},
+    -- Passe à un mixage ("game", "menu", "pause", "cinematic"…) ; nil revient à celui par défaut.
+    set_mix: (mix: string?, fade: number?) -> (),
+    -- Mixage demandé, ou nil.
+    mix: () -> string?,
 }
 
 -- Traductions
@@ -544,6 +612,40 @@ declare life: {
     set_autonomy: (args: {entity: EntityId, enabled: boolean?}) -> {entity: EntityId, autonomy: boolean},
 }
 
+-- Vies des habitants : logement, travail, souvenirs, rumeurs, alertes
+declare lives: {
+    -- Crée une ville vivante : maisons, commerces, école, places, refuge, et des familles qui y habitent, y travaillent et se connaissent (5000 habitants au plus). Même graine, même ville. Arguments : residents = habitants (défaut 40) ; x = centre X ; y = hauteur du sol ; z = centre Z ; seed = graine (défaut 1) ; name = nom de la ville ; buildings = murs et modèles 3D (défaut vrai) ; ground = dalle de sol sous la ville (défaut vrai).
+    town: (args: {residents: number?, x: number?, y: number?, z: number?, seed: number?, name: string?, buildings: boolean?, ground: boolean?}?) -> {town: EntityId, residents: number, places: {[string]: number}, first_place: EntityId, first_resident: EntityId, side: number},
+    -- Fait d'une entité un lieu de vie, ou en crée un à (x, y, z) : `home`, `work`, `leisure` ou `shelter`. Arguments : kind = home, work, leisure ou shelter ; name = nom avec son article, ex. « la bijouterie » ; entity = ID d'une entité existante ; x = position X ; y = position Y ; z = position Z ; capacity = lits ou postes (défaut 4) ; job = métier exercé ici ; open = heure d'ouverture (défaut 8 au travail, 0 ailleurs) ; close = heure de fermeture (défaut 18 au travail, 24 ailleurs) ; covered = à l'abri de la pluie (défaut vrai).
+    place: (args: {kind: string, name: string, entity: EntityId?, x: number?, y: number?, z: number?, capacity: number?, job: string?, open: number?, close: number?, covered: boolean?}) -> {place: EntityId, kind: string},
+    -- Fait d'une entité un habitant (sens, mémoire, relations, dialogue, cerveau `habitant`), ou change son logement, son travail ou son métier. Arguments : entity = ID ; home = ID du logement ; work = ID du lieu de travail ; job = métier (défaut : celui du lieu de travail) ; brain = cerveau (défaut `habitant`).
+    settle: (args: {entity: EntityId, home: EntityId?, work: EntityId?, job: string?, brain: string?}) -> {resident: EntityId, home: EntityId?, work: EntityId?, job: string},
+    -- Relie deux habitants, dans les deux sens : `b` est l'ami, le conjoint, l'enfant, le parent ou la fratrie de `a`. Arguments : a = habitant ; b = l'autre ; tie = ami, conjoint, enfant, parent ou fratrie.
+    tie: (args: {a: EntityId, b: EntityId, tie: string}) -> {a: EntityId, b: EntityId, tie: string},
+    -- Signale ce qui vient de se passer (vol, aide, cadeau, mort…). Les habitants qui le voient s'en souviennent, en parlent autour d'eux et changent d'avis sur l'auteur. Arguments : kind = theft, assault, murder, death, help, gift, fire, outage ou other ; who = ID de l'auteur ; victim = ID de la victime ou du bénéficiaire ; what = objet, ex. « un collier » ; pour other, la phrase ; x = position X (défaut : celle de l'auteur) ; y = position Y ; z = position Z ; gravity = gravité de 1 à 10 ; secret = personne ne l'a vu (défaut faux).
+    report: (args: {kind: string, who: EntityId?, victim: EntityId?, what: string?, x: number?, y: number?, z: number?, gravity: number?, secret: boolean?}) -> {fact: number, witnesses: {EntityId}},
+    -- Fait raconter un fait à un habitant par un autre (ou par un joueur). Arguments : to = ID de celui qui écoute ; fact = numéro du fait ; from = ID de celui qui raconte.
+    tell: (args: {to: EntityId, fact: number, from: EntityId?}) -> {fact: number, to: EntityId, learned: boolean},
+    -- Déclenche un incendie (`fire` : les habitants fuient, les lieux touchés brûlent) ou une panne (`outage` : les lieux touchés ferment). Arguments : kind = fire ou outage ; place = ID d'un lieu touché (sinon x, y, z) ; x = position X ; y = position Y ; z = position Z ; radius = rayon en mètres (défaut 8) ; hours = durée en heures de jeu (défaut : jusqu'à lives.end_alert).
+    alert: (args: {kind: string, place: EntityId?, x: number?, y: number?, z: number?, radius: number?, hours: number?}) -> {alert: number, fact: number},
+    -- Termine une alerte : le feu s'éteint et ceux qui ont perdu leur toit se relogent, ou le courant revient. Arguments : alert = numéro de l'alerte.
+    end_alert: (args: {alert: number}) -> {alert: number},
+    -- Répare un lieu détruit : il rouvre. Arguments : place = ID du lieu.
+    repair: (args: {place: EntityId}) -> {place: EntityId, name: string},
+    -- Vie d'un habitant : logement, travail, proches, besoins, activité, opinions et souvenirs en clair. Arguments : entity = ID.
+    status: (args: {entity: EntityId}) -> {id: EntityId, name: string, job: string, position: Vec3?, home: any, work: any, lost_home: any, family: {{id: EntityId, name: string, tie: string}}, friends: {{id: EntityId, name: string}}, needs: {[string]: number}, doing: string, doing_text: string, dead: boolean, grieving: boolean, opinions: {{id: EntityId, name: string, opinion: number}}, memories: {string}, known_facts: {any}},
+    -- Vue d'ensemble : habitants par activité, sans-abri, lieux par état, alertes, derniers faits, activité du moteur.
+    overview: (args: {[string]: any}?) -> {town: string, day: number, hour: number, residents: number, dead: number, homeless: number, doing: {[string]: number}, places: {[string]: number}, damaged: {any}, alerts: {any}, facts: number, latest: {any}, engine: any},
+    -- Chronique de la ville, du plus récent au plus ancien, avec le nombre d'habitants au courant. Arguments : kind = seulement ce genre de fait ; limit = nombre de faits (défaut 20).
+    facts: (args: {kind: string?, limit: number?}?) -> {facts: {{fact: number, kind: string, who: EntityId?, who_name: string, victim: EntityId?, victim_name: string, what: string, place: EntityId?, place_name: string, position: Vec3, gravity: number, day: number, hour: number, known_by: number}}, total: number},
+    -- Qui est au courant d'un fait, d'où il le tient, et quelle part du voisinage. Arguments : fact = numéro du fait ; radius = rayon du voisinage, en mètres (défaut 40) ; limit = habitants listés (défaut 50).
+    who_knows: (args: {fact: number, radius: number?, limit: number?}) -> {fact: {fact: number, kind: string, who: EntityId?, who_name: string, victim: EntityId?, victim_name: string, what: string, place: EntityId?, place_name: string, position: Vec3, gravity: number, day: number, hour: number}, residents: number, known_by: number, neighbours: number, neighbours_aware: number, sources: {[string]: number}, who: {{id: EntityId, name: string?, via: any, knows_who: boolean, certainty: number}}},
+    -- Ce que la ville pense de quelqu'un : moyenne de -100 à 100, et combien l'apprécient ou s'en méfient. Arguments : entity = ID.
+    reputation: (args: {entity: EntityId}) -> {entity: EntityId, name: string, known_by: number, liked_by: number, distrusted_by: number, average: number},
+    -- Phrases exactes qu'un habitant peut raconter à quelqu'un, la plus marquante d'abord. Arguments : entity = ID ; listener = ID de celui qui écoute ; limit = nombre de phrases (défaut 5).
+    recall: (args: {entity: EntityId, listener: EntityId?, limit: number?}) -> {entity: EntityId, memories: {{kind: string, sentence: string, days_ago: number}}},
+}
+
 -- Classes et combat de groupe
 declare mmo: {
     -- Donne une classe (données `classes` : points de vie, dégâts, soins, provocation) ; hors donjon. Arguments : entity = joueur ; class = classe.
@@ -597,13 +699,13 @@ declare npc: {
     -- Crée `count` PNJ (20 000 au plus) d'un cerveau, répartis dans un disque (x, y, radius), variables de départ variées (±20). Arguments : brain = cerveau ; count = nombre ; x = centre X ; y = centre Y ; radius = rayon (m, défaut 50).
     spawn_many: (args: {brain: string, count: number, x: number?, y: number?, radius: number?}) -> {brain: string, count: number, first: EntityId?},
     -- Cerveau, variables, action, plan GOAP, niveau de détail, position, actions terminées. Arguments : npc = PNJ.
-    status: (args: {npc: EntityId}) -> {brain: string, vars: {[string]: number}, action: string?, plan: {string}, lod: number, target: Vec2?, position: Vec2?, done: number},
+    status: (args: {npc: EntityId}) -> {brain: string, vars: {[string]: number}, action: string?, plan: {string}, lod: number, target: Vec2?, position: (Vec2 | Vec3)?, mood: string?, done: number},
     -- Pose une variable (0 à 100) et force une nouvelle réflexion. Arguments : npc = PNJ ; var = variable ; value = valeur.
     set_var: (args: {npc: EntityId, var: string, value: number}) -> {npc: EntityId, var: string, value: number},
     -- Marque une entité (joueur, caméra) comme observateur : les PNJ proches passent au niveau de détail 0. Arguments : entity = ID ; enabled = défaut vrai.
     observe: (args: {entity: EntityId, enabled: boolean?}) -> {entity: EntityId},
-    -- Crée un lieu étiqueté (taverne, forge, lit…) où les actions `goto` envoient les PNJ. Arguments : tag = étiquette ; x = X ; y = Y.
-    place: (args: {tag: string, x: number?, y: number?}) -> {entity: EntityId, tag: string},
+    -- Crée un lieu étiqueté (taverne, forge, lit…) où les actions `goto` envoient les PNJ. Arguments : tag = étiquette ; x = X ; y = Y ; z = Z, pour un monde 3D.
+    place: (args: {tag: string, x: number?, y: number?, z: number?}) -> {entity: EntityId, tag: string},
     -- Simulation des PNJ : nombre, répartition par niveau de détail, réflexions, actions terminées par cerveau et par action.
     stats: (args: {[string]: any}?) -> {npcs: number, lod: {number}, thinks: number, done_by_brain: {[string]: number}, done_by_action: {[string]: number}},
     -- Ajoute un souvenir à un PNJ (importance 1 à 10). Arguments : npc = PNJ ; text = souvenir ; importance = 1 à 10 (défaut 5).

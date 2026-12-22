@@ -1,0 +1,694 @@
+//! Lumières d'une image : cascades, ombres réutilisées, sondes et Myriade.
+
+use super::*;
+
+/// Phase 105 : rayons d'ombre par pixel d'une image isolée (une image continue en lance un
+/// ou deux et compte sur le TAA).
+pub(super) const STILL_SHADOW_RAYS: u32 = 32;
+
+/// Lumières valides et leur rang dans `lights`. Au-delà de [`MAX_POINT_LIGHTS`], les plus
+/// importantes vues de `camera` d'abord : une longue rue garde ses lampadaires proches.
+pub(super) fn important_lights(lights: &[PointLight], camera: Vec3) -> Vec<(usize, &PointLight)> {
+    let mut valid: Vec<(usize, &PointLight)> = lights
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
+        .collect();
+    if valid.len() > MAX_POINT_LIGHTS {
+        let key = |p: &PointLight| {
+            myriade::priority(
+                &ClusterLight {
+                    position: p.position,
+                    range: p.range,
+                    color: p.color * p.intensity,
+                    ray_shadows: p.shadows,
+                },
+                camera,
+            )
+        };
+        valid.sort_by(|a, b| key(b.1).total_cmp(&key(a.1)));
+    }
+    valid
+}
+
+/// Phase 95 — Tamis : lumières ponctuelles qui reçoivent une carte d'ombre, avec leur
+/// importance (1 = la plus proche, 0 = la plus lointaine) ; l'emplacement est l'indice dans
+/// la liste. Seules les lumières dont la sphère d'influence touche le champ de la caméra
+/// comptent ; les plus proches gagnent ; une lumière déjà ombrée garde son emplacement
+/// (`slots`, mis à jour), donc sa carte en cache.
+pub(super) fn select_shadowed_lights(
+    points: &[(usize, &PointLight)],
+    (eye, camera): (Vec3, &Frustum),
+    max_maps: usize,
+    slots: &mut [Option<(Vec3, f32)>; MAX_SHADOWED_POINT_LIGHTS],
+) -> Vec<(usize, f32)> {
+    let mut candidates: Vec<(usize, f32)> = points
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, p))| {
+            p.shadows && camera.sphere(p.position, p.range) != crate::three::cull::Side::Outside
+        })
+        .map(|(i, (_, p))| (i, (p.position.distance(eye) - p.range).max(0.0)))
+        .collect();
+    candidates.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+    candidates.truncate(max_maps.min(MAX_SHADOWED_POINT_LIGHTS));
+    let n = candidates.len();
+    let importance = |rank: usize| {
+        if n <= 1 {
+            1.0
+        } else {
+            1.0 - rank as f32 / (n - 1) as f32
+        }
+    };
+    let same = |p: &PointLight, (pos, range): (Vec3, f32)| {
+        p.position.distance(pos) < 1e-3 && (p.range - range).abs() < 1e-3
+    };
+    let mut out: Vec<Option<(usize, f32)>> = vec![None; n];
+    let mut free: Vec<usize> = Vec::new();
+    let mut placed = vec![false; n];
+    // Lumières qui gardent leur emplacement.
+    for (slot, out_slot) in out.iter_mut().enumerate() {
+        let Some(prev) = slots[slot] else {
+            free.push(slot);
+            continue;
+        };
+        match candidates
+            .iter()
+            .enumerate()
+            .find(|(k, (i, _))| !placed[*k] && same(points[*i].1, prev))
+        {
+            Some((k, &(i, _))) => {
+                placed[k] = true;
+                *out_slot = Some((i, importance(k)));
+            }
+            None => free.push(slot),
+        }
+    }
+    // Les autres prennent les emplacements libres.
+    let mut free = free.into_iter();
+    for (k, &(i, _)) in candidates.iter().enumerate() {
+        if !placed[k]
+            && let Some(slot) = free.next()
+        {
+            out[slot] = Some((i, importance(k)));
+        }
+    }
+    let out: Vec<(usize, f32)> = out.into_iter().flatten().collect();
+    *slots = [None; MAX_SHADOWED_POINT_LIGHTS];
+    for (slot, &(i, _)) in out.iter().enumerate() {
+        slots[slot] = Some((points[i].1.position, points[i].1.range));
+    }
+    out
+}
+
+/// Une passe de dessin de la scène vers une face de sonde.
+pub(super) struct CapturePass<'a> {
+    pub(super) color: &'a wgpu::TextureView,
+    pub(super) depth: &'a wgpu::TextureView,
+    pub(super) view_slot: u32,
+}
+
+/// La grille de sondes doit-elle être refaite (scène agrandie ou déplacée) ?
+pub(super) fn grid_changed(old: Option<&ProbeGrid>, new: &ProbeGrid) -> bool {
+    match old {
+        None => true,
+        Some(old) => {
+            let tolerance = old.spacing.min_element() * 0.25;
+            old.counts != new.counts
+                || (old.origin - new.origin).abs().max_element() > tolerance
+                || (old.spacing - new.spacing).abs().max_element() > tolerance
+        }
+    }
+}
+
+/// Pipelines des captures de sondes (statique, avec squelette) : couleur HDR seule, sans
+/// MSAA (les sondes ne passent pas par le post-traitement).
+pub(super) fn capture_set(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+) -> [wgpu::RenderPipeline; 2] {
+    let targets = [
+        Some(wgpu::ColorTargetState {
+            format: HDR_FORMAT,
+            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+            write_mask: wgpu::ColorWrites::ALL,
+        }),
+        None,
+    ];
+    let make = |label: &str, vs: &str, skinned: bool| {
+        make_pipeline(
+            device,
+            label,
+            layout,
+            (shader, vs),
+            (skinned, 1),
+            Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("fs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &targets,
+            }),
+            (wgpu::DepthBiasState::default(), true, None),
+        )
+    };
+    [
+        make("se_render.probe_capture", "vs_main", false),
+        make("se_render.probe_capture_skinned", "vs_skinned", true),
+    ]
+}
+
+/// Éclairage préparé pour une image (phase 20).
+pub(super) struct LightingPlan {
+    pub(super) uniform: LightsUniform,
+    /// (emplacement, matrice) des passes d'ombre.
+    pub(super) shadow_views: Vec<(u32, [[f32; 4]; 4])>,
+    pub(super) cascade_count: u32,
+    /// Matrice de la dernière cascade (ombre simple des foules).
+    pub(super) last_cascade: Mat4,
+    /// (couche de la carte des lumières ponctuelles, emplacement de la matrice).
+    pub(super) point_passes: Vec<(u32, u32)>,
+    /// Phase 95 : (centre, demi-côté) de chaque cascade, première cascade lointaine.
+    pub(super) cascade_info: Vec<(Vec3, f32)>,
+    pub(super) far_from: usize,
+    /// Phase 95 : (position, portée, importance 0..1) de chaque lumière ombrée, par
+    /// emplacement.
+    pub(super) point_info: Vec<(Vec3, f32, f32)>,
+    pub(super) gi_on: bool,
+    /// Sondes à recapturer, triées.
+    pub(super) gi_probes: Vec<u32>,
+    /// Constante d'hystérésis (part de l'ancienne valeur).
+    pub(super) gi_blend: f32,
+    /// Remise à zéro des sondes avant la mise à jour.
+    pub(super) gi_reset: bool,
+    pub(super) env_faces: Vec<usize>,
+    /// Indices (dans `Frame3d::point_lights`) des lumières ombrées par cubemap.
+    pub(super) shadow_mapped: Vec<usize>,
+}
+
+impl Renderer3d {
+    /// Phase 71 : range les lumières dans les grappes de la caméra et envoie le tout au GPU.
+    pub(super) fn prepare_myriade(
+        &mut self,
+        gpu: &GpuContext,
+        frame: &Frame3d<'_>,
+        settings: &PostSettings,
+        (view, proj, size): (Mat4, Mat4, (u32, u32)),
+        (shadow_mapped, has_scene, taa): (&[usize], bool, bool),
+    ) {
+        let m = &settings.myriade;
+        let valid: Vec<(usize, &PointLight)> = frame
+            .point_lights
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
+            .collect();
+        let active = m.enabled && has_scene;
+        let ray_field = self.lueur.stats().active;
+        let rays = if ray_field { m.shadow_rays } else { 0 };
+        let mut lights: Vec<ClusterLight> = valid
+            .iter()
+            .copied()
+            .filter(|(i, _)| !shadow_mapped.contains(i))
+            .map(|(_, p)| ClusterLight {
+                position: p.position,
+                range: p.range,
+                color: p.color * p.intensity,
+                ray_shadows: p.shadows,
+            })
+            .collect();
+        let camera = frame.camera.position;
+        lights
+            .sort_by(|a, b| myriade::priority(b, camera).total_cmp(&myriade::priority(a, camera)));
+        lights.truncate(myriade::MAX_MYRIADE_LIGHTS);
+        let near = frame.camera.near.max(1e-4);
+        let far = frame.camera.far.max(near * 2.0);
+        let clusters = if active {
+            myriade::build_clusters(view, proj, near, far, &lights)
+        } else {
+            myriade::Clusters::default()
+        };
+        let stochastic = m.stochastic && taa;
+        let flags = u32::from(active)
+            | (u32::from(stochastic) << 1)
+            | (u32::from(rays > 0) << 2)
+            | (u32::from(!m.half_res) << 3)
+            | (u32::from(std::env::var("SE_MYRIADE_DEBUG").as_deref() == Ok("1")) << 4);
+        let params = MyriadeParams {
+            grid: [
+                myriade::CLUSTER_X,
+                myriade::CLUSTER_Y,
+                myriade::CLUSTER_Z,
+                flags,
+            ],
+            screen: [
+                size.0 as f32,
+                size.1 as f32,
+                near,
+                myriade::CLUSTER_Z as f32 / (far / near).ln(),
+            ],
+            shadow: [
+                rays,
+                m.ray_steps,
+                self.post.frame_index(),
+                lights.len() as u32,
+            ],
+        };
+        self.myriade.upload(&gpu.queue, &params, &lights, &clusters);
+        self.myriade_stats = MyriadeStats {
+            active,
+            lights: valid.len() as u32,
+            clustered: if active { lights.len() as u32 } else { 0 },
+            visible: clusters.visible,
+            shadow_mapped: shadow_mapped.len() as u32,
+            ray_shadowed: if active && rays > 0 {
+                lights.iter().filter(|l| l.ray_shadows).count() as u32
+            } else {
+                0
+            },
+            shadow_rays: if active { rays } else { 0 },
+            stochastic: active && stochastic && rays > 0,
+            half_res: active && rays > 0 && m.half_res,
+            ray_field,
+            clusters_used: clusters.used,
+            max_per_cluster: clusters.max_per_cluster,
+            dropped: clusters.dropped,
+        };
+    }
+
+    /// Prépare l'éclairage de l'image : cascades, lumières ponctuelles, textures d'ombre,
+    /// sondes à mettre à jour, uniforme des lumières.
+    pub(super) fn plan_lighting(
+        &mut self,
+        gpu: &GpuContext,
+        frame: &Frame3d<'_>,
+        settings: &PostSettings,
+        (aspect, bounds, empty): (f32, Option<(Vec3, Vec3)>, bool),
+    ) -> LightingPlan {
+        let device = &gpu.device;
+        let light = &frame.light;
+        let sh = &settings.shadows;
+        let (min, max) = bounds.unwrap_or((Vec3::splat(-5.0), Vec3::splat(5.0)));
+        let center = (min + max) * 0.5;
+        let radius = ((max - min).length() * 0.5).max(1.0);
+        let sun_dir = light.direction.normalize_or(Vec3::NEG_Y);
+
+        // Soleil : cascades.
+        let sun_on = sh.enabled && light.shadows && !empty && light.intensity > 0.0;
+        // Phase 95 : cascades stabilisées (agrandies de 20 %, centre gardé tant que la vue
+        // y tient) pour que leur carte puisse rester en cache ; les lointaines peuvent en
+        // plus attendre quelques images (`far_cascade_interval`).
+        let far_from = match sh.cascades {
+            0 | 1 => MAX_CASCADES,
+            2 => 1,
+            _ => 2,
+        };
+        if sh.cache {
+            // Seule la première cascade suit la caméra au texel près : les autres sont
+            // stabilisées (une caméra qui marche ne redessine que la plus proche).
+            self.cascade_anchors.from = far_from.min(1);
+            self.cascade_anchors.margin = 1.2;
+        } else {
+            self.cascade_anchors = CascadeAnchors::default();
+        }
+        let cascades = if sun_on {
+            lighting::cascades_anchored(
+                frame.shared_camera(),
+                aspect,
+                sun_dir,
+                (sh.distance, sh.cascades as usize, sh.resolution),
+                radius,
+                &mut self.cascade_anchors,
+            )
+        } else {
+            Vec::new()
+        };
+        let ray_traced =
+            self.rt.is_some() && (frame.ray_traced_shadows || settings.ray_tracing.wants_shadows());
+        self.sun_cascades = if sun_on { sh.cascades } else { 1 };
+        let sun_size = if sun_on {
+            (sh.resolution, sh.cascades * if ray_traced { 2 } else { 1 })
+        } else {
+            (1, 1)
+        };
+        if (self.sun_shadows.size, self.sun_shadows.layers) != sun_size {
+            self.sun_shadows =
+                DepthArray::new(device, "se_render.sun_shadows", sun_size.0, sun_size.1);
+            self.groups_dirty = true;
+            self.shadow_cache.clear();
+        }
+
+        // Lumières ponctuelles : les premières avec `shadows` reçoivent une cubemap d'ombre.
+        // Avec beaucoup de lumières, les plus importantes vues de la caméra d'abord (cartes
+        // d'ombre pour les proches, rayons pour les autres avec Myriade).
+        let valid = important_lights(frame.point_lights, frame.camera.position);
+        let points: Vec<(usize, &PointLight)> = valid.into_iter().take(MAX_POINT_LIGHTS).collect();
+        let max_maps = if settings.myriade.enabled {
+            (settings.myriade.shadow_maps as usize).min(MAX_SHADOWED_POINT_LIGHTS)
+        } else {
+            4
+        };
+        let point_shadows_on = sh.enabled && sh.point_shadows && !empty;
+        // Phase 95 : les lumières ombrées sont choisies par importance (les plus proches
+        // de la caméra, parmi celles qui touchent le champ), et gardent leur emplacement.
+        let shadowed = if point_shadows_on {
+            let camera_frustum =
+                Frustum::from_view_proj(frame.camera.projection(aspect) * frame.camera.view());
+            select_shadowed_lights(
+                &points,
+                (frame.camera.position, &camera_frustum),
+                max_maps,
+                &mut self.point_slots,
+            )
+        } else {
+            self.point_slots = [None; MAX_SHADOWED_POINT_LIGHTS];
+            Vec::new()
+        };
+        let shadow_mapped: Vec<usize> = shadowed.iter().map(|&(i, _)| points[i].0).collect();
+        let mut raw_points = [PointLightRaw::default(); MAX_POINT_LIGHTS];
+        for (i, (_, p)) in points.iter().enumerate() {
+            let slot = shadowed
+                .iter()
+                .position(|&(index, _)| index == i)
+                .map_or(-1.0, |slot| slot as f32);
+            raw_points[i] = PointLightRaw {
+                pos_range: p.position.extend(p.range).to_array(),
+                color_shadow: (p.color * p.intensity).extend(slot).to_array(),
+            };
+        }
+        let point_size = if shadowed.is_empty() {
+            (1, 6)
+        } else {
+            (sh.point_resolution, shadowed.len() as u32 * 6)
+        };
+        if (self.point_shadows.size, self.point_shadows.layers) != point_size {
+            self.point_shadows = DepthArray::new(
+                device,
+                "se_render.point_shadows",
+                point_size.0,
+                point_size.1,
+            );
+            self.groups_dirty = true;
+            self.shadow_cache.clear();
+        }
+        let mut point_vp = [[[0.0; 4]; 4]; MAX_SHADOWED_POINT_LIGHTS * 6];
+        let mut shadow_views: Vec<(u32, [[f32; 4]; 4])> = cascades
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (i as u32, c.view_proj.to_cols_array_2d()))
+            .collect();
+        let mut point_passes = Vec::new();
+        let mut point_info = Vec::with_capacity(shadowed.len());
+        for (slot, &(index, priority)) in shadowed.iter().enumerate() {
+            let p = points[index].1;
+            point_info.push((p.position, p.range, priority));
+            for (face, vp) in lighting::point_faces(p.position, p.range)
+                .iter()
+                .enumerate()
+            {
+                let cols = vp.to_cols_array_2d();
+                point_vp[slot * 6 + face] = cols;
+                shadow_views.push((point_shadow_slot(slot, face), cols));
+                point_passes.push(((slot * 6 + face) as u32, point_shadow_slot(slot, face)));
+            }
+        }
+
+        // GI par sondes : grille ajustée à la scène, mise à jour progressive.
+        let gi_on = settings.gi.enabled && !empty;
+        let mut gi_probes = Vec::new();
+        let mut gi_blend = 0.0;
+        let mut gi_reset = false;
+        if gi_on {
+            let grid = ProbeGrid::fit(min, max, settings.gi.probe_spacing);
+            let changed = grid_changed(self.gi_grid.as_ref(), &grid);
+            if changed {
+                self.gi_grid = Some(grid);
+                self.gi_cursor = 0;
+            }
+            let count = self.gi_grid.map_or(0, |g| g.len());
+            if changed || !frame.continuous {
+                gi_probes = (0..count).collect();
+                gi_reset = true;
+            } else {
+                let n = settings.gi.probes_per_frame.clamp(1, count.max(1));
+                gi_probes = (0..n).map(|i| (self.gi_cursor + i) % count).collect();
+                gi_probes.sort_unstable();
+                gi_probes.dedup();
+                self.gi_cursor = (self.gi_cursor + n) % count;
+                gi_blend = settings.gi.hysteresis;
+            }
+            if self.gi_capture.is_none() {
+                self.gi_capture = Some(GiCapture::new(device));
+            }
+        } else {
+            self.gi_grid = None;
+        }
+
+        // Sonde de réflexion.
+        let reflections_on = settings.reflections.enabled && !empty;
+        let mut env_faces = Vec::new();
+        if reflections_on {
+            let size = settings.reflections.resolution.clamp(8, 1024);
+            if self.env.as_ref().is_none_or(|e| e.size != size) {
+                self.env = Some(EnvCube::new(device, size));
+                self.groups_dirty = true;
+            }
+            let position = frame
+                .reflection_probe
+                .map_or(Vec3::new(center.x, min.y + 1.5, center.z), |p| p.position);
+            let moved = self
+                .env_position
+                .is_none_or(|old| old.distance(position) > 0.25);
+            if moved {
+                self.env_position = Some(position);
+            }
+            let all_captured = self
+                .env
+                .as_ref()
+                .is_some_and(|e| e.captured.iter().all(|c| *c));
+            if moved || !frame.continuous || !all_captured {
+                env_faces = (0..6).collect();
+            } else {
+                env_faces = vec![self.env_cursor];
+                self.env_cursor = (self.env_cursor + 1) % 6;
+            }
+        } else if self.env.is_some() {
+            self.env = None;
+            self.env_position = None;
+            self.groups_dirty = true;
+        }
+
+        // Repère du choix des cascades : la caméra qui les a placées.
+        let shared = frame.shared_camera();
+        let forward = (shared.target - shared.position).normalize_or(Vec3::NEG_Z);
+        let mut cascade_vp = [[[0.0; 4]; 4]; MAX_CASCADES];
+        let mut cascade_far = [0.0; 4];
+        let mut cascade_texel = [0.0; 4];
+        for (i, c) in cascades.iter().enumerate() {
+            cascade_vp[i] = c.view_proj.to_cols_array_2d();
+            cascade_far[i] = c.far;
+            cascade_texel[i] = c.texel;
+        }
+        let grid = self.gi_grid.filter(|_| gi_on);
+        // Couleur du ciel (reflets sans sonde) : brouillard du ciel physique, sinon le fond.
+        let [r, g, b] = frame.sky.map_or(
+            [
+                frame.clear_color[0] as f32,
+                frame.clear_color[1] as f32,
+                frame.clear_color[2] as f32,
+            ],
+            |s| s.fog_color().to_array(),
+        );
+        let uniform = LightsUniform {
+            sun_dir: sun_dir.extend(f32::from(u8::from(sun_on))).to_array(),
+            sun_color: (light.color * light.intensity.max(0.0))
+                .extend(1.0)
+                .to_array(),
+            ambient: light
+                .ambient
+                .extend(f32::from(u8::from(grid.is_some())))
+                .to_array(),
+            sky: [
+                r,
+                g,
+                b,
+                if reflections_on {
+                    settings.reflections.intensity
+                } else {
+                    0.0
+                },
+            ],
+            main_cam_pos: shared.position.extend(cascades.len() as f32).to_array(),
+            main_cam_fwd: forward
+                .extend(if sh.filter == ShadowFilter::Pcss {
+                    1.0
+                } else {
+                    0.0
+                })
+                .to_array(),
+            cascade_vp,
+            cascade_far,
+            cascade_texel,
+            shadow: [
+                1.0 / self.sun_shadows.size as f32,
+                sh.softness,
+                points.len() as f32,
+                1.0 / self.point_shadows.size as f32,
+            ],
+            points: raw_points,
+            point_vp,
+            gi_origin: grid
+                .map_or(Vec3::ZERO, |g| g.origin)
+                .extend(settings.gi.intensity)
+                .to_array(),
+            gi_spacing: grid.map_or(Vec3::ONE, |g| g.spacing).extend(0.0).to_array(),
+            gi_counts: {
+                let [x, y, z] = grid.map_or([1, 1, 1], |g| g.counts);
+                [x as f32, y as f32, z as f32, 0.0]
+            },
+            probe: self
+                .env_position
+                .unwrap_or(Vec3::ZERO)
+                .extend(self.env.as_ref().map_or(0.0, |e| (e.mips - 1) as f32))
+                .to_array(),
+            brdf_table: crate::three::brdf::table_rows(),
+        };
+        LightingPlan {
+            uniform,
+            shadow_views,
+            cascade_count: cascades.len() as u32,
+            last_cascade: cascades.last().map_or(Mat4::IDENTITY, |c| c.view_proj),
+            point_passes,
+            cascade_info: cascades.iter().map(|c| (c.center, c.radius)).collect(),
+            far_from,
+            point_info,
+            gi_on: grid.is_some(),
+            gi_probes,
+            gi_blend,
+            gi_reset,
+            env_faces,
+            shadow_mapped,
+        }
+    }
+
+    /// Phase 95 — Tamis : signature de chaque carte d'ombre (matrice, modèles et positions
+    /// des objets dessinés) et décision du cache. Renvoie les cartes gardées de l'image
+    /// précédente avec la matrice qui les a dessinées.
+    pub(super) fn decide_shadows(
+        &mut self,
+        frame: &Frame3d<'_>,
+        (order, base, slot_of): (&[&ModelInstance], &[InstanceRaw], &[u32]),
+        (lists, views): (&[(Vec<u32>, ViewCounts)], &[CullView]),
+        (settings, plan, crowd_shadows): (&PostSettings, &LightingPlan, bool),
+    ) -> HashMap<u32, Mat4> {
+        let sh = &settings.shadows;
+        let shadow_views: Vec<usize> = (0..views.len())
+            .filter(|&v| views[v].kind == ViewKind::Shadow)
+            .collect();
+        if shadow_views.is_empty() {
+            self.shadow_cache.counts = Default::default();
+            return HashMap::new();
+        }
+        let models = &self.models;
+        // Phase 105 : une vue par fil. Avec 200 000 objets, les cascades en contiennent presque
+        // autant chacune, et les parcourir l'une après l'autre coûtait plusieurs millisecondes.
+        let work: usize = shadow_views.iter().map(|&v| lists[v].0.len()).sum();
+        let signatures: Vec<Option<u64>> = par_jobs_if(work, shadow_views.len(), |k| {
+            let v = shadow_views[k];
+            let slot = views[v].slot;
+            if slot < plan.cascade_count && (crowd_shadows || self.maille.casts_shadows()) {
+                return None; // foule animée dans les cascades
+            }
+            let mut sig = Signature::default();
+            for &i in &lists[v].0 {
+                let instance = order[i as usize];
+                let animated = instance.morph_weights.is_some()
+                    || models
+                        .get(instance.model.0 as usize)
+                        .is_some_and(|m| m.skeleton.is_some());
+                if animated {
+                    return None;
+                }
+                sig.add(instance.model.0);
+                sig.add_matrix(&base[slot_of[i as usize] as usize].model);
+            }
+            Some(sig.finish())
+        });
+        let requests: Vec<ShadowRequest> = shadow_views
+            .iter()
+            .zip(&signatures)
+            .filter_map(|(&v, &signature)| {
+                let slot = views[v].slot;
+                let (_, cols) = plan.shadow_views.iter().find(|(s, _)| *s == slot)?;
+                let kind = if slot < plan.cascade_count {
+                    let (center, radius) = *plan.cascade_info.get(slot as usize)?;
+                    ShadowKind::Cascade {
+                        index: slot as usize,
+                        center,
+                        radius,
+                    }
+                } else {
+                    let layer = plan.point_passes.iter().find(|(_, s)| *s == slot)?.0;
+                    let (position, range, priority) = *plan.point_info.get(layer as usize / 6)?;
+                    ShadowKind::PointFace {
+                        priority,
+                        position,
+                        range,
+                    }
+                };
+                Some(ShadowRequest {
+                    slot,
+                    kind,
+                    view_proj: Mat4::from_cols_array_2d(cols),
+                    signature,
+                })
+            })
+            .collect();
+        let policy = CachePolicy {
+            enabled: sh.cache,
+            far_from: plan.far_from,
+            far_interval: sh.far_cascade_interval,
+            point_faces_per_frame: sh.point_faces_per_frame,
+        };
+        let decisions = self
+            .shadow_cache
+            .decide(&requests, policy, frame.continuous);
+        requests
+            .iter()
+            .zip(decisions)
+            .filter_map(|(r, d)| match d {
+                ShadowDecision::Reuse(m) => Some((r.slot, m)),
+                ShadowDecision::Render => None,
+            })
+            .collect()
+    }
+
+    /// Phase 95 : remplace dans l'uniforme des lumières (et dans les vues, pour la
+    /// dernière cascade) la matrice des cartes gardées par celle qui les a dessinées.
+    pub(super) fn apply_reused_shadows(
+        plan: &mut LightingPlan,
+        reused: &HashMap<u32, Mat4>,
+        views: &mut [(u32, SceneUniform)],
+    ) {
+        if reused.is_empty() {
+            return;
+        }
+        for (&slot, m) in reused {
+            let cols = m.to_cols_array_2d();
+            if slot < plan.cascade_count {
+                plan.uniform.cascade_vp[slot as usize] = cols;
+                if slot + 1 == plan.cascade_count {
+                    plan.last_cascade = *m;
+                }
+            } else if let Some(&(layer, _)) = plan.point_passes.iter().find(|(_, s)| *s == slot)
+                && let Some(vp) = plan.uniform.point_vp.get_mut(layer as usize)
+            {
+                *vp = cols;
+            }
+        }
+        let last = plan.last_cascade.to_cols_array_2d();
+        for (_, v) in views.iter_mut() {
+            v.light_view_proj = last;
+        }
+    }
+}

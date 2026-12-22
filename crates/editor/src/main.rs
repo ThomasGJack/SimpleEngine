@@ -222,6 +222,48 @@ impl App {
         Ok(())
     }
 
+    /// Recrée le rendu de toutes les fenêtres après une perte du GPU (phase 120).
+    fn recover_gpu(&mut self, reason: &str) -> Result<()> {
+        // Par précaution : si le GPU ne revient pas, rien n'est perdu.
+        if self.state.has_unsaved_changes() {
+            self.state.autosave_now();
+        }
+        let started = Instant::now();
+        let Some(lost) = self.gfx.take() else {
+            return Ok(());
+        };
+        let main = lost.main.keep();
+        let detached: Vec<_> = self
+            .detached
+            .drain(..)
+            .map(|d| (d.tab, d.gfx.keep()))
+            .collect();
+        let gfx = Gfx::reopen(main)?;
+        for (tab, kept) in detached {
+            self.detached.push(Detached {
+                tab,
+                gfx: gfx.reopen_window(kept)?,
+                viewport_texture: None,
+            });
+        }
+        if let Some(viewport) = &mut self.viewport {
+            viewport.gpu_restored(&gfx.gpu);
+        }
+        self.gfx = Some(gfx);
+        let seconds = started.elapsed().as_secs_f32();
+        let world = &mut self.state.engine.world;
+        world.remove_resource::<se_ecs::GpuCapabilities>();
+        let mut recoveries = world.get_resource_or_insert_with(se_ecs::GpuRecoveries::default);
+        recoveries.count += 1;
+        recoveries.last_seconds = seconds;
+        recoveries.last_reason = reason.to_owned();
+        self.state.say(
+            editor::state::Severity::Warn,
+            format!("{reason} ; rendu relancé en {seconds:.1} s, rien n'est perdu"),
+        );
+        Ok(())
+    }
+
     /// Ouvre une fenêtre pour chaque panneau détaché qui n'en a pas, ferme les autres.
     fn sync_windows(&mut self, event_loop: &ActiveEventLoop) {
         self.detached
@@ -337,6 +379,22 @@ impl App {
         }
     }
 
+    /// Phase 131 : souris et molette vont au jeu pendant la lecture, sur le viewport.
+    fn mouse_event(&mut self, event: &WindowEvent) {
+        let to_game = self.state.mode() == PlayMode::Playing && self.ui.game_focus;
+        match event {
+            WindowEvent::MouseInput { state, button, .. }
+                if to_game || *state == ElementState::Released =>
+            {
+                self.state.game_io.handle_mouse_button(*button, *state);
+            }
+            WindowEvent::MouseWheel { delta, .. } if to_game => {
+                self.state.game_io.handle_scroll(*delta);
+            }
+            _ => {}
+        }
+    }
+
     /// Événement d'une fenêtre de panneau détaché.
     fn detached_event(&mut self, index: usize, event: &WindowEvent) {
         let Some(gfx) = &self.gfx else { return };
@@ -353,6 +411,9 @@ impl App {
             WindowEvent::KeyboardInput { event: key, .. } => {
                 let key = key.clone();
                 self.key_event(&key, wants_keyboard);
+            }
+            WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } => {
+                self.mouse_event(event);
             }
             _ => {}
         }
@@ -383,6 +444,15 @@ impl App {
             );
             gfx.main.window.set_title(&title);
         }
+        if self
+            .state
+            .engine
+            .world
+            .remove_resource::<se_ecs::GpuLossRequest>()
+            .is_some()
+        {
+            gfx.gpu.health.force_loss(&gfx.gpu.device);
+        }
         let game_camera = self.state.mode() == PlayMode::Playing;
         let rendered = {
             let _s = profiler.scope("rendu");
@@ -398,16 +468,16 @@ impl App {
         if let Err(e) = rendered {
             self.state.say(editor::state::Severity::Error, e);
         }
-        // GPU perdu (pilote réinitialisé, carte débranchée…) : plus aucun rendu possible.
-        // La scène part dans la sauvegarde automatique, proposée au prochain lancement.
+        // GPU perdu (pilote réinitialisé, carte débranchée…) : le rendu est recréé, la scène
+        // ouverte et l'interface restent (phase 120).
         if let Some(reason) = gfx.gpu.health.lost() {
-            if self.state.has_unsaved_changes() {
-                self.state.autosave_now();
+            profiler.end_frame();
+            if let Err(e) = self.recover_gpu(&reason) {
+                eprintln!(
+                    "{reason} ; {e:#} ; modifications gardées dans la sauvegarde automatique, relancez l'éditeur"
+                );
+                event_loop.exit();
             }
-            eprintln!(
-                "{reason} ; modifications gardées dans la sauvegarde automatique, relancez l'éditeur"
-            );
-            event_loop.exit();
             return;
         }
         profiler.record_gpu(viewport.gpu_frame_ms());
@@ -554,6 +624,9 @@ impl ApplicationHandler for App {
             WindowEvent::Resized(size) => gfx.main.resize(&gfx.gpu, size.width, size.height),
             WindowEvent::RedrawRequested => self.frame(event_loop),
             WindowEvent::KeyboardInput { event: key, .. } => self.key_event(key, wants_keyboard),
+            WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } => {
+                self.mouse_event(&event);
+            }
             WindowEvent::Focused(false) => {
                 client::keys::release_all(&mut self.state.engine.world);
                 self.state.game_io.release_all(&mut self.state.engine.world);
@@ -565,6 +638,20 @@ impl ApplicationHandler for App {
         }
         if repaint && let Some(gfx) = &self.gfx {
             gfx.main.window.request_redraw();
+        }
+    }
+
+    fn device_event(
+        &mut self,
+        _event_loop: &ActiveEventLoop,
+        _id: winit::event::DeviceId,
+        event: winit::event::DeviceEvent,
+    ) {
+        if let winit::event::DeviceEvent::MouseMotion { delta: (x, y) } = event
+            && self.state.mode() == PlayMode::Playing
+            && self.ui.game_focus
+        {
+            self.state.game_io.move_mouse(x as f32, y as f32);
         }
     }
 

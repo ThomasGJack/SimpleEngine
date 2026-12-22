@@ -312,14 +312,17 @@ fn compute(
     module: &wgpu::ShaderModule,
     entry: &str,
 ) -> wgpu::ComputePipeline {
-    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-        label: Some("se_render.maille_compute"),
-        layout: Some(layout),
-        module,
-        entry_point: Some(entry),
-        compilation_options: wgpu::PipelineCompilationOptions::default(),
-        cache: None,
-    })
+    crate::three::pipelines::compute(
+        device,
+        &wgpu::ComputePipelineDescriptor {
+            label: Some("se_render.maille_compute"),
+            layout: Some(layout),
+            module,
+            entry_point: Some(entry),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            cache: None,
+        },
+    )
 }
 
 /// Plans du cône de vue (normales vers l'intérieur, normalisées), profondeur 0..1.
@@ -558,7 +561,8 @@ impl MailleRenderer {
             bind_group_layouts: &[Some(shadow_layout), Some(&draw_group_layout)],
             immediate_size: 0,
         });
-        self.shadow_pipeline = Some(device.create_render_pipeline(
+        self.shadow_pipeline = Some(crate::three::pipelines::render(
+            device,
             &wgpu::RenderPipelineDescriptor {
                 label: Some("se_render.maille_shadow"),
                 layout: Some(&shadow_layout),
@@ -629,33 +633,36 @@ impl MailleRenderer {
             bias: wgpu::DepthBiasState::default(),
         };
         let make = |vs: &str, fs: &str, cull: Option<wgpu::Face>| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("se_render.maille_draw"),
-                layout: Some(layout),
-                vertex: wgpu::VertexState {
-                    module,
-                    entry_point: Some(vs),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers: &[],
+            crate::three::pipelines::render(
+                device,
+                &wgpu::RenderPipelineDescriptor {
+                    label: Some("se_render.maille_draw"),
+                    layout: Some(layout),
+                    vertex: wgpu::VertexState {
+                        module,
+                        entry_point: Some(vs),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        buffers: &[],
+                    },
+                    primitive: wgpu::PrimitiveState {
+                        cull_mode: cull,
+                        ..wgpu::PrimitiveState::default()
+                    },
+                    depth_stencil: Some(depth.clone()),
+                    multisample: wgpu::MultisampleState {
+                        count: samples,
+                        ..Default::default()
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module,
+                        entry_point: Some(fs),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &targets,
+                    }),
+                    multiview_mask: None,
+                    cache: None,
                 },
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: cull,
-                    ..wgpu::PrimitiveState::default()
-                },
-                depth_stencil: Some(depth.clone()),
-                multisample: wgpu::MultisampleState {
-                    count: samples,
-                    ..Default::default()
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module,
-                    entry_point: Some(fs),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    targets: &targets,
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
+            )
         };
         let one = make("vs_hw", "fs_hw", Some(wgpu::Face::Back));
         let two = make("vs_hw", "fs_hw", None);
@@ -1141,7 +1148,7 @@ impl MailleRenderer {
         self.active = true;
     }
 
-    /// La pyramide ne sert plus : modèles changés, ou image suivante vue d'ailleurs (VR).
+    /// La pyramide ne sert plus : modèles changés, ou image suivante vue d'ailleurs (VR, écran partagé).
     pub(crate) fn invalidate_hzb(&mut self) {
         if let Some(hzb) = &mut self.hzb {
             hzb.invalidate();

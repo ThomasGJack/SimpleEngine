@@ -18,6 +18,7 @@ use se_command::EntityId;
 use se_core::{Engine, FixedStep, Tick};
 use se_ecs::{EcsError, Name, Transform3d};
 use se_nav::{FlowField, NavAgent, NavMesh, NavWorld};
+use se_senses::{Landmarks, Perception, Senses};
 use serde::Serialize;
 
 use crate::component::{
@@ -293,12 +294,40 @@ fn flow_key(p: Vec3) -> (i32, i32) {
     ((p.x * 2.0).round() as i32, (p.z * 2.0).round() as i32)
 }
 
-fn resolve(target: &Target, named: &BTreeMap<String, Vec3>) -> Option<Vec3> {
+/// Où sont les cibles pour un PNJ : entités nommées, et lieux donnés par ses sens.
+#[derive(Clone, Copy)]
+struct Places<'a> {
+    named: &'a BTreeMap<String, Vec3>,
+    own: Option<(&'a Perception, Option<&'a Senses>)>,
+    landmarks: Option<&'a Landmarks>,
+}
+
+impl<'a> Places<'a> {
+    fn of(world: &'a World, entity: Entity, named: &'a BTreeMap<String, Vec3>) -> Self {
+        let own = world
+            .get::<Perception>(entity)
+            .map(|p| (p, world.get::<Senses>(entity)));
+        Self {
+            named,
+            own,
+            landmarks: world.get::<Landmarks>(entity),
+        }
+    }
+}
+
+fn resolve(target: &Target, places: Places<'_>) -> Option<Vec3> {
     match target {
         Target::Point(p) => Some(Vec3::from_array(*p)),
-        Target::Named(n) => named.get(n).copied(),
+        Target::Named(n) if target.is_place() => {
+            if let Some(p) = places.landmarks.and_then(|l| l.0.get(n)) {
+                return Some(*p);
+            }
+            let (perception, senses) = places.own?;
+            perception.place(n, senses)
+        }
+        Target::Named(n) => places.named.get(n).copied(),
         // Sans variables (action move_to) : la première étape.
-        Target::Step { of, .. } => of.first().and_then(|t| resolve(t, named)),
+        Target::Step { of, .. } => of.first().and_then(|t| resolve(t, places)),
     }
 }
 
@@ -311,6 +340,7 @@ fn sense_inputs(brain: &LoadedBrain, row: &Row, ctx: &Ctx<'_>, out: &mut Vec<f32
     out.clear();
     let here = xz(row.pos);
     let vars = ctx.world.get::<BrainVars>(row.entity);
+    let places = Places::of(ctx.world, row.entity, ctx.named);
     let value = |name: &str| {
         vars.and_then(|v| v.values.get(name))
             .copied()
@@ -318,7 +348,7 @@ fn sense_inputs(brain: &LoadedBrain, row: &Row, ctx: &Ctx<'_>, out: &mut Vec<f32
     };
     for sense in &brain.spec.senses {
         match sense {
-            Sense::Target { target, scale } => match resolve(target.pick(value), ctx.named) {
+            Sense::Target { target, scale } => match resolve(target.pick(value), places) {
                 Some(t) => {
                     let d = xz(t) - here;
                     let dist = d.length();
@@ -328,13 +358,13 @@ fn sense_inputs(brain: &LoadedBrain, row: &Row, ctx: &Ctx<'_>, out: &mut Vec<f32
                 None => out.extend([0.0, 0.0, 4.0]),
             },
             Sense::NavDistance { target, scale } => {
-                let d = resolve(target.pick(value), ctx.named)
+                let d = resolve(target.pick(value), places)
                     .and_then(|t| ctx.flows.get(&flow_key(t)).cloned().flatten())
                     .and_then(|f| f.distance(here));
                 out.push(d.map_or(1.0, |d| (d / scale).clamp(0.0, 1.0)));
             }
             Sense::NavDirection { target } => {
-                let d = resolve(target.pick(value), ctx.named)
+                let d = resolve(target.pick(value), places)
                     .and_then(|t| ctx.flows.get(&flow_key(t)).cloned().flatten())
                     .and_then(|f| f.direction(here));
                 let d = d.unwrap_or(Vec2::ZERO);
@@ -402,6 +432,24 @@ fn sense_inputs(brain: &LoadedBrain, row: &Row, ctx: &Ctx<'_>, out: &mut Vec<f32
                 let phase = phase - floor_fast(phase);
                 out.extend([sin_turn(phase), sin_turn(phase + 0.25)]);
             }
+            Sense::Perceived { scale } => {
+                match places.own.and_then(|(p, _)| Some((p, p.focus()?))) {
+                    Some((p, focus)) => {
+                        let d = xz(focus.position) - here;
+                        let dist = d.length();
+                        let dir = if dist > 1e-6 { d / dist } else { Vec2::ZERO };
+                        let visible = if focus.visible { 1.0 } else { 0.0 };
+                        out.extend([
+                            dir.x,
+                            dir.y,
+                            (dist / scale).clamp(0.0, 4.0),
+                            visible,
+                            p.certainty,
+                        ]);
+                    }
+                    None => out.extend([0.0, 0.0, 4.0, 0.0, 0.0]),
+                }
+            }
             Sense::Bias => out.push(1.0),
         }
     }
@@ -428,7 +476,7 @@ fn steer_dir(o: &[f32]) -> Vec2 {
 fn decode_nav(
     brain: &LoadedBrain,
     outputs: &[f32],
-    named: &BTreeMap<String, Vec3>,
+    places: Places<'_>,
 ) -> (Option<Vec3>, Option<f32>, Option<Vec2>) {
     let (mut dest, mut speed, mut vel) = (None, None, None);
     let mut at = 0;
@@ -436,7 +484,7 @@ fn decode_nav(
         let o = &outputs[at..at + action.width()];
         at += action.width();
         match action {
-            Action::MoveTo { targets } => dest = resolve(&targets[argmax(o)], named),
+            Action::MoveTo { targets } => dest = resolve(&targets[argmax(o)], places),
             Action::Speed { min, max } => speed = Some(min + (max - min) * sigmoid(o[0])),
             Action::Steer { speed } => vel = Some(steer_dir(o) * *speed),
             _ => {}
@@ -545,7 +593,11 @@ fn run_batch(
         .enumerate()
         .map(|(i, (row, memory))| {
             let outputs = scratch.outputs[i * width..(i + 1) * width].to_vec();
-            let (destination, speed, velocity) = decode_nav(brain, &outputs, ctx.named);
+            let (destination, speed, velocity) = decode_nav(
+                brain,
+                &outputs,
+                Places::of(ctx.world, row.entity, ctx.named),
+            );
             // Les entrées ne sont gardées que pour `decide_now` (débogage).
             let inputs = if ctx.keep_inputs {
                 scratch.inputs[i].clone()
@@ -618,7 +670,11 @@ fn named_positions(world: &mut World, wanted: &BTreeSet<String>) -> BTreeMap<Str
 pub fn redecode(world: &mut World, decision: &mut Decision) {
     let wanted: BTreeSet<String> = decision.brain.spec.named_targets().into_iter().collect();
     let named = named_positions(world, &wanted);
-    let (destination, speed, velocity) = decode_nav(&decision.brain, &decision.outputs, &named);
+    let (destination, speed, velocity) = decode_nav(
+        &decision.brain,
+        &decision.outputs,
+        Places::of(world, decision.entity, &named),
+    );
     decision.destination = destination;
     decision.speed = speed;
     decision.velocity = velocity;
@@ -768,11 +824,14 @@ fn decide_inner(
                 let (Sense::NavDistance { target, .. } | Sense::NavDirection { target }) = s else {
                     continue;
                 };
-                for goal in target
-                    .leaves()
-                    .into_iter()
-                    .filter_map(|t| resolve(t, &named))
-                {
+                for goal in target.leaves().into_iter().filter_map(|t| {
+                    let places = Places {
+                        named: &named,
+                        own: None,
+                        landmarks: None,
+                    };
+                    resolve(t, places)
+                }) {
                     runtime
                         .flows
                         .entry(flow_key(goal))

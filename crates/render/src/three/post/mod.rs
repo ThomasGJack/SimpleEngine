@@ -348,6 +348,17 @@ enum Slot {
     Post(usize),
 }
 
+/// Phase 131 : ce qui suit une vue d'une image à l'autre (TAA, exposition, flou). En écran
+/// partagé, chaque joueur a le sien.
+#[derive(Default)]
+pub(crate) struct ViewHistory {
+    targets: Option<Targets>,
+    frame_index: u32,
+    prev_view_proj: Option<Mat4>,
+    exposure_cur: usize,
+    history_cur: usize,
+}
+
 /// Chaîne de post-traitement et tampons de la scène.
 pub(crate) struct PostProcessor {
     layout: wgpu::BindGroupLayout,
@@ -438,31 +449,34 @@ impl PostProcessor {
                     entry: &str,
                     format: wgpu::TextureFormat,
                     blend: Option<wgpu::BlendState>| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: m,
-                    entry_point: Some("vs_full"),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers: &[],
+            crate::three::pipelines::render(
+                device,
+                &wgpu::RenderPipelineDescriptor {
+                    label: Some(entry),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: m,
+                        entry_point: Some("vs_full"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        buffers: &[],
+                    },
+                    primitive: wgpu::PrimitiveState::default(),
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: m,
+                        entry_point: Some(entry),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format,
+                            blend,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
                 },
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: m,
-                    entry_point: Some(entry),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
+            )
         };
         let additive = wgpu::BlendState {
             color: wgpu::BlendComponent {
@@ -517,27 +531,30 @@ impl PostProcessor {
             bind_group_layouts: &[Some(&depth_copy_layout)],
             immediate_size: 0,
         });
-        let depth_copy = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("se_render.depth_copy"),
-            layout: Some(&copy_layout),
-            vertex: wgpu::VertexState {
-                module: &copy_module,
-                entry_point: Some("vs_copy"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[],
+        let depth_copy = crate::three::pipelines::render(
+            device,
+            &wgpu::RenderPipelineDescriptor {
+                label: Some("se_render.depth_copy"),
+                layout: Some(&copy_layout),
+                vertex: wgpu::VertexState {
+                    module: &copy_module,
+                    entry_point: Some("vs_copy"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &copy_module,
+                    entry_point: Some("fs_copy"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(DEPTH_COPY_FORMAT.into())],
+                }),
+                multiview_mask: None,
+                cache: None,
             },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &copy_module,
-                entry_point: Some("fs_copy"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(DEPTH_COPY_FORMAT.into())],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
 
         let uniform_buffer = |label: &str| {
             device.create_buffer(&wgpu::BufferDescriptor {
@@ -619,6 +636,16 @@ impl PostProcessor {
     /// nombre d'images rendues avant elle (gigue, bruit des ombres et de Myriade).
     pub(crate) fn reset_frame_index(&mut self) {
         self.frame_index = 0;
+    }
+
+    /// Phase 131 : échange l'historique en cours avec celui d'une autre vue.
+    pub(crate) fn swap_history(&mut self, other: &mut ViewHistory) {
+        use std::mem::swap;
+        swap(&mut self.targets, &mut other.targets);
+        swap(&mut self.frame_index, &mut other.frame_index);
+        swap(&mut self.prev_view_proj, &mut other.prev_view_proj);
+        swap(&mut self.exposure_cur, &mut other.exposure_cur);
+        swap(&mut self.history_cur, &mut other.history_cur);
     }
 
     /// Clé de la LUT chargée (chemin), `None` sans LUT.

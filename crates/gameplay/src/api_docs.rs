@@ -568,7 +568,7 @@ auction.cancel({ seller = self, listing = offre.listing })"#,
     ),
     (
         "npc_status",
-        "{brain: string, vars: {[string]: number}, action: string?, plan: {string}, lod: number, target: Vec2?, position: Vec2?, done: number}",
+        "{brain: string, vars: {[string]: number}, action: string?, plan: {string}, lod: number, target: Vec2?, position: (Vec2 | Vec3)?, mood: string?, done: number}",
         r#"npc.spawn({ entity = self, brain = "villageois", persona = "Boulanger bavard." })
 local etat = npc.status({ npc = self })
 log.info(etat.brain, etat.action)"#,
@@ -980,6 +980,109 @@ survival.attack({ entity = self, target = lapin })"#,
         "{entity: EntityId, revived: boolean}",
         r#"entity.set(self, "Vitals", { health = 0, dead = true })
 survival.revive({ entity = self })"#,
+    ),
+    (
+        "lives_town",
+        "{town: EntityId, residents: number, places: {[string]: number}, first_place: EntityId, first_resident: EntityId, side: number}",
+        r#"local ville = lives.town({ residents = 12, seed = 7, name = "Valbrume" })
+log.info("habitants", ville.residents, "maisons", ville.places.home)"#,
+    ),
+    (
+        "lives_place",
+        "{place: EntityId, kind: string}",
+        r#"local forge = lives.place({ kind = "work", name = "la forge", x = 6, z = 4, capacity = 2, job = "forgeron" })
+log.info("forge", forge.place)"#,
+    ),
+    (
+        "lives_settle",
+        "{resident: EntityId, home: EntityId?, work: EntityId?, job: string}",
+        r#"local maison = lives.place({ kind = "home", name = "chez Alma", x = -6, z = 2 }).place
+local forge = lives.place({ kind = "work", name = "la forge", x = 6, z = 4, job = "forgeron" }).place
+lives.settle({ entity = self, home = maison, work = forge })"#,
+    ),
+    (
+        "lives_tie",
+        "{a: EntityId, b: EntityId, tie: string}",
+        r#"local ville = lives.town({ residents = 4, buildings = false })
+lives.settle({ entity = self })
+lives.tie({ a = self, b = ville.first_resident, tie = "ami" })"#,
+    ),
+    (
+        "lives_report",
+        "{fact: number, witnesses: {EntityId}}",
+        r#"local ville = lives.town({ residents = 4, buildings = false })
+local vol = lives.report({ kind = "theft", victim = ville.first_resident, what = "un collier" })
+log.info("témoins", #vol.witnesses)"#,
+    ),
+    (
+        "lives_tell",
+        "{fact: number, to: EntityId, learned: boolean}",
+        r#"local ville = lives.town({ residents = 4, buildings = false })
+local vol = lives.report({ kind = "theft", what = "un collier", x = 200, secret = true })
+lives.tell({ to = ville.first_resident, fact = vol.fact })"#,
+    ),
+    (
+        "lives_alert",
+        "{alert: number, fact: number}",
+        r#"local ville = lives.town({ residents = 4, buildings = false })
+lives.alert({ kind = "fire", place = ville.first_place, radius = 10, hours = 2 })"#,
+    ),
+    (
+        "lives_end_alert",
+        "{alert: number}",
+        r#"local ville = lives.town({ residents = 4, buildings = false })
+local panne = lives.alert({ kind = "outage", x = 0, z = 0, radius = 100 })
+lives.end_alert({ alert = panne.alert })"#,
+    ),
+    (
+        "lives_repair",
+        "{place: EntityId, name: string}",
+        r#"local ville = lives.town({ residents = 4, buildings = false })
+local feu = lives.alert({ kind = "fire", place = ville.first_place })
+lives.end_alert({ alert = feu.alert })
+lives.repair({ place = ville.first_place })"#,
+    ),
+    (
+        "lives_status",
+        "{id: EntityId, name: string, job: string, position: Vec3?, home: any, work: any, lost_home: any, family: {{id: EntityId, name: string, tie: string}}, friends: {{id: EntityId, name: string}}, needs: {[string]: number}, doing: string, doing_text: string, dead: boolean, grieving: boolean, opinions: {{id: EntityId, name: string, opinion: number}}, memories: {string}, known_facts: {any}}",
+        r#"local ville = lives.town({ residents = 4, buildings = false })
+local vie = lives.status({ entity = ville.first_resident })
+log.info(vie.name, vie.doing_text)"#,
+    ),
+    (
+        "lives_overview",
+        "{town: string, day: number, hour: number, residents: number, dead: number, homeless: number, doing: {[string]: number}, places: {[string]: number}, damaged: {any}, alerts: {any}, facts: number, latest: {any}, engine: any}",
+        r#"local ville = lives.overview({})
+log.info(ville.residents, "habitants,", ville.homeless, "sans toit")"#,
+    ),
+    (
+        "lives_facts",
+        "{facts: {{fact: number, kind: string, who: EntityId?, who_name: string, victim: EntityId?, victim_name: string, what: string, place: EntityId?, place_name: string, position: Vec3, gravity: number, day: number, hour: number, known_by: number}}, total: number}",
+        r#"lives.report({ kind = "other", what = "une étoile filante est passée", x = 0 })
+for _, fait in lives.facts({ limit = 5 }).facts do
+    log.info(fait.kind, fait.what, "su par", fait.known_by)
+end"#,
+    ),
+    (
+        "lives_who_knows",
+        "{fact: {fact: number, kind: string, who: EntityId?, who_name: string, victim: EntityId?, victim_name: string, what: string, place: EntityId?, place_name: string, position: Vec3, gravity: number, day: number, hour: number}, residents: number, known_by: number, neighbours: number, neighbours_aware: number, sources: {[string]: number}, who: {{id: EntityId, name: string?, via: any, knows_who: boolean, certainty: number}}}",
+        r#"local ville = lives.town({ residents = 4, buildings = false })
+local vol = lives.report({ kind = "theft", victim = ville.first_resident, what = "un collier" })
+log.info("au courant", lives.who_knows({ fact = vol.fact }).known_by)"#,
+    ),
+    (
+        "lives_reputation",
+        "{entity: EntityId, name: string, known_by: number, liked_by: number, distrusted_by: number, average: number}",
+        r#"log.info("réputation", lives.reputation({ entity = self }).average)"#,
+    ),
+    (
+        "lives_recall",
+        "{entity: EntityId, memories: {{kind: string, sentence: string, days_ago: number}}}",
+        r#"local ville = lives.town({ residents = 4, buildings = false })
+lives.report({ kind = "theft", victim = ville.first_resident, what = "un collier" })
+for _, souvenir in lives.recall({ entity = ville.first_resident }).memories do
+    log.info(souvenir.sentence)
+end"#,
     ),
 ];
 
