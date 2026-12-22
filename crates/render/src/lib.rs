@@ -93,11 +93,11 @@ pub use three::{
     ORIGIN_REACH, ORIGIN_STEP, PAGE_SIZE, ParticleParams, ParticleSystem, PlanetBelow, PointLight,
     PostSettings, ProbeGrid, Quality, RayTracingSettings, RayTracingStats, ReflectionProbe,
     Reflections, Renderer3d, SHADOW_MAP_SIZE, ScatterInstance, ScatterSettings, ShaderId,
-    ShadingModel, ShadowFilter, Shadows, SimpleEffect, Skeleton, SkinData, SkinVertex, Sky, Ssao,
-    Ssr, StereoEye, StyleMode, StyleSettings, SurfaceLayer, SurfaceLayerKind, SurfaceLayerMask,
-    SurfacePattern, TankLayer, TankSurface, Tonemap, Vertex3d, Vignette, WILDLIFE, WakeField,
-    WakeTable, WakeTrail, WaterSurface, WindMap, fold_normal, heat_glow, sky_radiance_cpu,
-    sun_transmittance,
+    ShadingModel, ShadowFilter, Shadows, SimpleEffect, Skeleton, SkinData, SkinVertex, Sky,
+    SkyVault, Ssao, Ssr, StereoEye, StyleMode, StyleSettings, SurfaceLayer, SurfaceLayerKind,
+    SurfaceLayerMask, SurfacePattern, TankLayer, TankSurface, Tonemap, Vertex3d, Vignette,
+    WILDLIFE, WakeField, WakeTable, WakeTrail, WaterSurface, WindMap, fold_normal, heat_glow,
+    sky_radiance_cpu, sun_transmittance,
 };
 pub use three::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
