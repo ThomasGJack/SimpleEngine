@@ -56,6 +56,11 @@ struct Post {
     extra: vec4<f32>,
     // Phase 96 — taille de sortie du post-traitement : l, h, 1/l, 1/h (sortie de la TAAU).
     post_size: vec4<f32>,
+    // Phase 144 — filtre de couleur du joueur (daltonisme) : lignes de la matrice, en RGB
+    // linéaire ; vision_r.w : actif (0/1).
+    vision_r: vec4<f32>,
+    vision_g: vec4<f32>,
+    vision_b: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> post: Post;
@@ -158,10 +163,20 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     return select(hi, lo, c <= vec3<f32>(0.04045));
 }
 
+// Phase 144 : filtre de couleur du joueur sur une couleur finale encodée sRGB.
+fn for_player(c: vec3<f32>) -> vec3<f32> {
+    if post.vision_r.w < 0.5 {
+        return c;
+    }
+    let lin = srgb_to_linear(c);
+    let seen = vec3<f32>(dot(post.vision_r.xyz, lin), dot(post.vision_g.xyz, lin), dot(post.vision_b.xyz, lin));
+    return clamp(linear_to_srgb(max(seen, vec3<f32>(0.0))), vec3<f32>(0.0), vec3<f32>(post.jitter.w));
+}
+
 // Phase 96 : conversion vers le format de la cible, pour les passes fusionnées avec la
 // passe finale (décodage gamma si la cible est sRGB : le matériel réencode).
 fn encode_out(c: vec4<f32>) -> vec4<f32> {
-    var rgb = c.rgb;
+    var rgb = for_player(c.rgb);
     if post.misc.y > 0.5 {
         rgb = srgb_to_linear(rgb);
     }

@@ -14,19 +14,23 @@
 //! [contexts.on_foot.actions]
 //! fire       = ["Mouse:Left", "Pad:RightTrigger2"]
 //! look_right = ["MouseAxis:X+", "PadAxis:RightStickX+"]
-//! next       = ["Wheel:Up", "Pad:DPadRight"]
+//! next       = ["Wheel:Up", "Pad:DPadRight", "Touch:SwipeLeft"]
 //! ```
 //!
 //! Les touches sont **physiques** (position sur le clavier) : `KeyW` est la touche Z d'un clavier
-//! AZERTY. Sources : clavier et souris `winit`, manettes `gilrs`. À plusieurs sur un écran,
-//! [`LocalPlayers`] donne une manette à chacun.
+//! AZERTY. Sources : clavier et souris `winit`, manettes `gilrs`, doigts et
+//! gyroscope d'un téléphone. À plusieurs sur un écran, [`LocalPlayers`] donne une manette à
+//! chacun.
 
 mod binding;
 mod error;
 mod gamepad;
+mod gesture;
+mod gyro;
 mod map;
 mod players;
 mod state;
+mod touch;
 
 pub use binding::{
     Binding, MouseButton, PhysicalInput, key_names, mouse_button_names, pad_axis_names,
@@ -34,9 +38,15 @@ pub use binding::{
 };
 pub use error::InputError;
 pub use gamepad::{Gamepads, MAX_RUMBLE_SECS};
+pub use gesture::{Gesture, gesture_names};
 pub use gilrs;
+pub use gyro::{Motion, to_screen};
 pub use map::{
     INPUT_MAP_VERSION, InputContext, InputMap, InputSettings, MAX_LOCAL_PLAYERS, Rebound,
 };
 pub use players::{LocalPlayers, PadChange, PadId};
 pub use state::{Capture, DEFAULT_DEADZONE, InputDevice, InputState};
+pub use touch::{
+    GyroMode, TOUCH_FILE, TOUCH_VERSION, TouchControl, TouchControls, TouchLayout, TouchOutput,
+    TouchSettings, TouchShape,
+};

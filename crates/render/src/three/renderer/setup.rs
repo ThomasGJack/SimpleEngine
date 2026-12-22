@@ -409,6 +409,7 @@ impl Renderer3d {
             override_capacity,
             effects: EffectsRenderer::new(gpu, target_format, vitrail.glass_layout()),
             style_target: None,
+            panels: None,
             upscaler: Upscaler::new(gpu, target_format),
             shadow_pipeline,
             skinned_shadow_pipeline,
@@ -579,6 +580,43 @@ impl Renderer3d {
                 layers_and_style: true,
             },
         );
+    }
+
+    /// Phase 147 : dessine `frame` hors écran et attend le GPU. Les shaders sont ensuite
+    /// compilés et les données envoyées : l'image suivante, à l'écran, ne fait plus attendre.
+    ///
+    /// # Errors
+    /// Voir [`Self::draw`].
+    pub fn warm_up(
+        &mut self,
+        gpu: &GpuContext,
+        size: (u32, u32),
+        frame: &Frame3d<'_>,
+    ) -> Result<(), RenderError> {
+        let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("se_render.warm_up"),
+            size: wgpu::Extent3d {
+                width: size.0.max(1),
+                height: size.1.max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.target_format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("se_render.warm_up_encoder"),
+            });
+        self.select_view(0, 1);
+        self.draw(gpu, &mut encoder, &view, size, frame)?;
+        self.submit(gpu, encoder);
+        gpu.wait_idle()
     }
 
     /// Crée au besoin les pipelines PBR d'une variante (moteur, shaders de matériau, ombres

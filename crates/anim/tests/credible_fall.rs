@@ -71,6 +71,7 @@ impl Stage {
                 place,
                 &mut physics,
                 self.entity,
+                Vec3::ZERO,
                 DT,
             )
         });

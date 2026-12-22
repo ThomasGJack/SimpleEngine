@@ -87,7 +87,7 @@ impl Replay {
     /// Lit un replay JSON (`file` sert aux messages d'erreur).
     ///
     /// # Errors
-    /// JSON invalide ou version inconnue.
+    /// JSON invalide, version inconnue, durée ou cadence impossible.
     pub fn from_json(text: &str, file: &str) -> Result<Self, CineError> {
         let value: Value = serde_json::from_str(text).map_err(|e| CineError::Parse {
             file: file.to_owned(),
@@ -101,9 +101,23 @@ impl Replay {
                 expected: REPLAY_VERSION,
             });
         }
-        serde_json::from_value(value).map_err(|e| CineError::Parse {
+        let replay: Self = serde_json::from_value(value).map_err(|e| CineError::Parse {
             file: file.to_owned(),
             message: e.to_string(),
+        })?;
+        let wrong = if replay.end_tick < replay.start_tick {
+            format!(
+                "fin au tick {} avant le début au tick {}",
+                replay.end_tick, replay.start_tick
+            )
+        } else if !(replay.tick_rate > 0.0 && replay.tick_rate <= 1000.0) {
+            format!("{} ticks par seconde : de 1 à 1000", replay.tick_rate)
+        } else {
+            return Ok(replay);
+        };
+        Err(CineError::Parse {
+            file: file.to_owned(),
+            message: wrong,
         })
     }
 
@@ -131,7 +145,7 @@ impl Replay {
     )]
     pub fn tick_at(&self, seconds: f64) -> u64 {
         let t = (seconds.max(0.0) * self.tick_rate).floor() as u64;
-        (self.start_tick + t).min(self.end_tick)
+        self.start_tick.saturating_add(t).min(self.end_tick)
     }
 
     /// État du monde à la fin du tick `tick` (avant le premier : état initial).

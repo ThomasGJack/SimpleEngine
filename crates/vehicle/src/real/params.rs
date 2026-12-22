@@ -39,6 +39,12 @@ params_struct!(
         wheel_radius: 0.32,
         /// Inertie d'une roue (kg·m²).
         wheel_inertia: 1.1,
+        /// Inertie de tangage (kg·m²) ; 0 = celle d'une boîte des dimensions de la voiture.
+        inertia_pitch: 0.0,
+        /// Inertie de lacet (kg·m²) ; 0 = celle d'une boîte.
+        inertia_yaw: 0.0,
+        /// Inertie de roulis (kg·m²) ; 0 = celle d'une boîte.
+        inertia_roll: 0.0,
         /// Braquage maximal (rad).
         max_steer: 0.6,
         /// Vitesse de braquage (rad/s).

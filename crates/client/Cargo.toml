@@ -7,9 +7,11 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+se_destruction.workspace = true
 se_gameplay.workspace = true
 se_core.workspace = true
 se_ecs.workspace = true
+se_color.workspace = true
 se_render.workspace = true
 se_anim.workspace = true
 se_script.workspace = true
@@ -46,6 +48,7 @@ se_tilemap.workspace = true
 image.workspace = true
 se_resources.workspace = true
 se_debug.workspace = true
+se_creator.workspace = true
 se_chat.workspace = true
 se_voice.workspace = true
 se_vehicle.workspace = true
@@ -61,6 +64,10 @@ glam.workspace = true
 wgpu.workspace = true
 winit.workspace = true
 anyhow.workspace = true
+
+# Phase 147 : le jeu tourne dans l'activité fournie par le système (`NativeActivity`), sans Java.
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { workspace = true, features = ["android-native-activity"] }
 
 [features]
 # Build de développement : le serveur MCP peut être démarré (`--mcp`). Le build de

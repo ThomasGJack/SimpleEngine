@@ -157,9 +157,14 @@ impl Renderer3d {
         let mut pose: Vec<Mat4> = vec![Mat4::IDENTITY];
         let mut weights: Vec<f32> = vec![0.0; MAX_MORPH_TARGETS];
         weights.extend_from_slice(frame.morph_weights);
-        let needed: Vec<u32> = (0..order.len() as u32)
-            .filter(|&i| slot_of[i as usize] != u32::MAX)
-            .collect();
+        let needed: Vec<u32> = par_chunks(&slot_of, |part, start| {
+            (start as u32..)
+                .zip(part)
+                .filter(|(_, slot)| **slot != u32::MAX)
+                .map(|(i, _)| i)
+                .collect::<Vec<u32>>()
+        })
+        .concat();
         for (k, &index) in needed.iter().enumerate() {
             slot_of[index as usize] = k as u32;
         }
@@ -352,7 +357,7 @@ impl Renderer3d {
                 }
                 None => {
                     let start = raw.len() as u32;
-                    raw.extend(list.iter().map(|&i| slot_of[i as usize]));
+                    par_append(&mut raw, list, |i| slot_of[i as usize]);
                     written.push((index, start));
                     start
                 }

@@ -7,7 +7,7 @@
     "type": "panel",
     "align": "center",
     "justify": "center",
-    "background": "#0c0d10@0.6",
+    "background": "scrim@0.6",
     "children": [
       {
         "type": "panel",
@@ -73,6 +73,20 @@
                 "id": "pause.report",
                 "text": "Signaler un joueur",
                 "action": "report",
+                "width": 320
+              },
+              {
+                "type": "button",
+                "id": "pause.saves",
+                "text": "Parties enregistrées",
+                "action": "saves",
+                "width": 320
+              },
+              {
+                "type": "button",
+                "id": "pause.privacy",
+                "text": "Vie privée",
+                "action": "privacy",
                 "width": 320
               },
               {

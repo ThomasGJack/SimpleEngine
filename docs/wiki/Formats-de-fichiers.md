@@ -23,6 +23,7 @@ Tous les fichiers SimpleEngine commencent par **`.se`**, sont en **JSON ou TOML 
 | `.seproc` | Semis : graphe de génération procédurale (terrain, forêt, labyrinthe, donjon…) | JSON |
 | `.setrail` | Sillage : trajet enregistré ou généré (position, rotation, vitesse, entrées par tick) pour poursuites, PNJ, hélicoptères, caméras | JSON |
 | `.sesession` | Partie rejouable : état de départ, entrées et empreinte de l'état à chaque tick, pour reproduire un bug | JSON |
+| `.sesave` | Partie enregistrée par un joueur : scène, état des scripts, données du jeu, titre et temps de jeu | JSON |
 | `.luau` | Script | Luau |
 
 Assets standards : `.png` (images), `.hdr` (images en lumière réelle), `.ogg` (sons), `.glb` (modèles 3D).
@@ -60,7 +61,7 @@ sebuild mon_jeu.seproj --platform mobile                             # paquet mo
 sebuild mon_jeu.seproj --platform mobile --mobile-textures etc2      # tout Android
 ```
 
-Le paquet mobile contient les assets du jeu, pas encore l'application. Une image dont un côté n'est pas un multiple de 4 pixels reste en PNG. Une IA fait la même chose avec `build_game`, et compare les formats avec `asset_report`.
+Le paquet mobile contient les assets seuls ; pour une application à installer, voir [Android](Publier-et-vendre-son-jeu#android). Le réglage `mobile_textures = "etc2"` de la section `[pipeline]` vaut aussi pour elle. Une image dont un côté n'est pas un multiple de 4 pixels reste en PNG. Une IA fait la même chose avec `build_game`, et compare les formats avec `asset_report`.
 
 ## Exemple : une entité dans une scène
 
@@ -91,6 +92,53 @@ Les composants qui désignent d'autres entités (la maison ou la famille d'un ha
 - **Y vers le haut**, **1 unité = 1 mètre**.
 - Filtrage 2D : `filter = "nearest"` (pixel art net) ou `"linear"` (HD lissé) dans le `.seproj`, surchargeable par asset.
 
+## Projet sur téléphone
+
+Section facultative du `.seproj` :
+
+```toml
+[mobile]
+application_id = "com.monstudio.monjeu"  # à choisir avant de publier, ne change plus ensuite
+orientation = "landscape"                # landscape, portrait ou auto
+icon = "icone.png"                       # PNG, dans assets/
+version_code = 3                         # facultatif, calculé depuis game_version
+```
+
+Les commandes à l'écran sont dans `assets/touch.toml`. Positions de 0 à 1 depuis le coin en haut à gauche, tailles en part de la hauteur :
+
+```toml
+version = 1
+
+[[control]]
+kind = "stick"
+zone = [0.0, 0.3, 0.45, 1.0]   # gauche, haut, droite, bas
+left = "PadAxis:LeftStickX-"
+right = "PadAxis:LeftStickX+"
+
+[[control]]
+kind = "button"
+at = [0.9, 0.78]
+label = "Sauter"
+binding = "Key:Space"
+```
+
+Une zone de visée fait tourner la vue comme la souris, et `[settings]` donne les réglages de départ, que le joueur peut changer :
+
+```toml
+[[control]]
+kind = "look"
+zone = [0.45, 0.0, 1.0, 1.0]
+tap = "Mouse:Left"             # un toucher bref tire
+
+[settings]
+gyro = "touching"              # off, on, ou touching : tant qu'un doigt vise
+scale = 1.0                    # taille des commandes
+```
+
+Sans ce fichier, elles sont déduites des liaisons d'`input.toml`.
+
+Un geste hors des commandes se lie à une action dans `input.toml` : `Touch:Tap`, `Touch:DoubleTap`, `Touch:Hold`, `Touch:SwipeLeft`, `Touch:SwipeRight`, `Touch:SwipeUp`, `Touch:SwipeDown`, `Touch:PinchIn`, `Touch:PinchOut`.
+
 ## Projet en ligne
 
 La section `[multiplayer]` du `.seproj` indique au bouton **Build** que le jeu se joue en ligne :
@@ -102,3 +150,14 @@ address = "127.0.0.1:5000"      # adresse que le jeu rejoint au lancement
 ```
 
 Le build contient alors le fichier `multijoueur.toml`, où changer l'adresse sans recompiler, et le dossier `serveur/`.
+
+## Données des joueurs
+
+La section `[creator]` du `.seproj` relie le jeu au serveur de son créateur (voir [Suivre son jeu](Suivre-son-jeu)). Sans elle, le jeu n'envoie rien :
+
+```toml
+[creator]
+url = "https://stats.monjeu.example"   # https obligatoire hors de ce PC
+game = "mon_jeu"                       # nom du jeu sur le serveur
+cloud_saves = true                     # propose les parties en ligne
+```

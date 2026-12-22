@@ -8,6 +8,7 @@ publish.workspace = true
 description = "Serveur de jeu SimpleEngine (headless, autoritaire)"
 
 [dependencies]
+se_destruction.workspace = true
 se_gameplay.workspace = true
 se_core.workspace = true
 se_debug.workspace = true
@@ -45,14 +46,20 @@ serde.workspace = true
 anyhow.workspace = true
 se_chat.workspace = true
 se_voice.workspace = true
+# Phase 130 : chocs, frottements et pas envoyés aux joueurs proches (aucune carte son).
+se_audio.workspace = true
 glam.workspace = true
 se_mods.workspace = true
+# Phase 140 : graphique réseau de `net_probe` en PNG.
+image.workspace = true
 se_starter.workspace = true
 se_assets.workspace = true
 # Arrêt propre sur Ctrl+C / SIGTERM (fil « signaux », voir src/shutdown.rs).
 tokio.workspace = true
 
 [dev-dependencies]
+# Phase 144 : minimap de la ville vue par un client.
+se_ui.workspace = true
 se_input.workspace = true
 # Phase 98 : banc CPU (ville procédurale de la démo RP, sans GPU).
 se_populate.workspace = true
@@ -60,7 +67,6 @@ se_populate.workspace = true
 stats_alloc.workspace = true
 # Phase 69 : jeu de démo buildé (.sepak) et manifeste d'assets dans le test mini_vie.
 se_build.workspace = true
-image.workspace = true
 ab_glyph.workspace = true
 glam.workspace = true
 se_admin.workspace = true

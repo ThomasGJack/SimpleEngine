@@ -353,6 +353,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["build_game"]),
     },
     EditorAction {
+        label: "Build Android",
+        place: "Barre d'outils (phase 147, téléphones)",
+        mcp: tools(&["build_game"]),
+    },
+    EditorAction {
         label: "(libellé calculé) Déployer / Déployer…",
         place: "barre d'outils",
         mcp: tools(&["deploy_server", "deploy_status"]),
@@ -367,6 +372,27 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Simuler",
         place: "Déploiement",
         mcp: tools(&["deploy_server"]),
+    },
+    // Fenêtre Joueurs et plantages (phase 164)
+    EditorAction {
+        label: "Joueurs et plantages…",
+        place: "Fichier",
+        mcp: tools(&["creator_dashboard", "creator_crashes"]),
+    },
+    EditorAction {
+        label: "Relire les chiffres",
+        place: "Joueurs et plantages",
+        mcp: tools(&["creator_dashboard", "creator_crashes"]),
+    },
+    EditorAction {
+        label: "Démarrer un serveur d'essai",
+        place: "Joueurs et plantages",
+        mcp: tools(&["creator_setup"]),
+    },
+    EditorAction {
+        label: "Marquer corrigé",
+        place: "Joueurs et plantages",
+        mcp: tools(&["creator_crash_fixed"]),
     },
     // Hiérarchie
     EditorAction {
@@ -383,6 +409,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Étendue d'eau",
         place: "Hiérarchie",
         mcp: tools(&["liquid_surface"]),
+    },
+    EditorAction {
+        label: "Objet cassable",
+        place: "Hiérarchie",
+        mcp: tools(&["destruction_object"]),
+    },
+    EditorAction {
+        label: "Objet mou",
+        place: "Hiérarchie",
+        mcp: tools(&["soft_body"]),
     },
     EditorAction {
         label: "Ventilateur, Tornade",
@@ -409,6 +445,36 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(nom d'un liquide réel), litres à verser et Robinet ouvert",
         place: "Inspecteur (Liquide réel)",
         mcp: tools(&["matter_list", "liquid_tank", "liquid_surface"]),
+    },
+    EditorAction {
+        label: "Rendre cassable",
+        place: "Inspecteur (Casse et corps mous)",
+        mcp: tools(&["destruction_object", "destruction_state"]),
+    },
+    EditorAction {
+        label: "Réparer",
+        place: "Inspecteur (Casse et corps mous)",
+        mcp: tools(&["destruction_object", "destruction_state"]),
+    },
+    EditorAction {
+        label: "Résistance et nombre de morceaux",
+        place: "Inspecteur (Casse et corps mous)",
+        mcp: tools(&["destruction_object", "destruction_state"]),
+    },
+    EditorAction {
+        label: "Rendre mou",
+        place: "Inspecteur (Casse et corps mous)",
+        mcp: tools(&["soft_body"]),
+    },
+    EditorAction {
+        label: "Rigidité et Dessous fixé",
+        place: "Inspecteur (Casse et corps mous)",
+        mcp: tools(&["soft_body"]),
+    },
+    EditorAction {
+        label: "Frapper",
+        place: "Inspecteur (Casse et corps mous)",
+        mcp: tools(&["destruction_hit"]),
     },
     EditorAction {
         label: "Force, Vient de…, Sol…, Rafales et En marche",
@@ -853,6 +919,62 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Exécuter",
         place: "Semis",
         mcp: tools(&["proc_graph_run"]),
+    },
+    // Atelier de véhicules (phase 166)
+    EditorAction {
+        label: "Construire",
+        place: "Atelier",
+        mcp: tools(&["vehicle_design"]),
+    },
+    EditorAction {
+        label: "(exemple de véhicule)",
+        place: "Atelier",
+        mcp: tools(&["vehicle_design"]),
+    },
+    EditorAction {
+        label: "Traduire en pièces",
+        place: "Atelier",
+        mcp: tools(&["vehicle_convert"]),
+    },
+    EditorAction {
+        label: "Conduire",
+        place: "Atelier",
+        mcp: tools(&["vehicle_drive"]),
+    },
+    EditorAction {
+        label: "Rendre le volant",
+        place: "Atelier",
+        mcp: tools(&["vehicle_drive"]),
+    },
+    EditorAction {
+        label: "Essayer au banc",
+        place: "Atelier",
+        mcp: tools(&["vehicle_bench"]),
+    },
+    EditorAction {
+        label: "Réparer tout",
+        place: "Atelier",
+        mcp: tools(&["vehicle_repair"]),
+    },
+    EditorAction {
+        label: "Enregistrer le véhicule",
+        place: "Atelier",
+        mcp: tools(&["vehicle_design"]),
+    },
+    EditorAction {
+        label: "Retirer la pièce",
+        place: "Atelier",
+        mcp: tools(&["vehicle_part"]),
+    },
+    EditorAction {
+        label: "Ajouter la pièce",
+        place: "Atelier",
+        mcp: tools(&["vehicle_part"]),
+    },
+    EditorAction {
+        label: "(curseurs) place, taille et réglages d'une pièce",
+        place: "Atelier",
+        mcp: tools(&["vehicle_part", "vehicle_catalog"]),
     },
     // Pantin (phase 80)
     EditorAction {

@@ -370,6 +370,13 @@ impl RayTracer {
         self.blas.remove(&key);
     }
 
+    /// Les sommets d'un maillage ont changé (phase 119) : sa BLAS est à refaire.
+    pub fn mesh_changed(&mut self, key: (u32, usize)) {
+        if let Some(mesh) = self.blas.get_mut(&key) {
+            mesh.built = false;
+        }
+    }
+
     /// Vrai si le maillage a une BLAS.
     pub fn has_mesh(&self, key: (u32, usize)) -> bool {
         self.blas.contains_key(&key)
@@ -378,6 +385,12 @@ impl RayTracer {
     /// Version du maillage, différente à chaque ajout ou remplacement ; `None` sans BLAS.
     pub fn mesh_version(&self, key: (u32, usize)) -> Option<u64> {
         self.blas.get(&key).map(|b| b.version)
+    }
+
+    /// Image isolée : tous les objets rejoignent le décor. Des faces superposées sont départagées
+    /// par la structure où elles sont ; ce qui a été dessiné avant ne doit pas s'y voir.
+    pub fn forget_motion(&mut self) {
+        self.sides = Sides::default();
     }
 
     /// Construit les BLAS en attente et la TLAS des `instances`.

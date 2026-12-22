@@ -363,6 +363,11 @@ impl Renderer3d {
             self.sync_maille_proxies(gpu);
             self.maille.update_near(eye, radius);
         }
+        if !frame.continuous
+            && let Some(rt) = self.rt.as_mut()
+        {
+            rt.tracer.forget_motion();
+        }
         let tlas_built = (rays || lueur_hw)
             && self
                 .build_tlas(
@@ -882,7 +887,12 @@ impl Renderer3d {
             },
             // Fond transparent (`clear_color` d'alpha < 1, sans ciel) : l'alpha est gardé.
             keep_alpha: frame.clear_color[3] < 1.0 && frame.sky.is_none(),
-            traced: rt_light,
+            settled: self
+                .rt
+                .as_ref()
+                .and_then(|rt| rt.light.as_ref())
+                .filter(|_| rt_light)
+                .map_or(0, |light| light.settled()),
         };
         // Sortie du style (image finale avant style) ; avec FSR 1, le post-traitement
         // s'arrête à la taille de rendu et l'agrandissement écrit vers cette sortie.
@@ -928,6 +938,21 @@ impl Renderer3d {
             );
         }
         self.timer.mark(encoder, "agrandissement FSR et style");
+        if !frame.panels.is_empty() {
+            self.post.copy_depth(&gpu.device, encoder);
+            if let (Some(panels), Some((depth, _))) = (&self.panels, self.post.scene_views()) {
+                let aspect = target_size.0.max(1) as f32 / target_size.1.max(1) as f32;
+                panels.draw(
+                    gpu,
+                    encoder,
+                    final_target,
+                    depth,
+                    (&frame.camera, aspect),
+                    frame.panels,
+                );
+            }
+            self.timer.mark(encoder, "panneaux d'interface");
+        }
         self.timer.end_frame(encoder);
         cpu.mark("scène et post-traitement (enregistrement)");
         self.profile.cpu_stages = cpu.stages;

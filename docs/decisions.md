@@ -84,7 +84,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Audio | `kira`, console de mixage à bus libres (phase 128) |
 | Physique 2D | AABB maison, puis `rapier2d` côté serveur |
 | UI en jeu | Maison + `taffy` (egui réservé à l'éditeur) |
-| Texte de l'UI en jeu | `ab_glyph` (rastérisation, police variable) + police Manrope (OFL, celle du thème Forge). Ajouté en phase 7 : `taffy` ne dessine pas le texte |
+| Texte de l'UI en jeu | `ab_glyph` (rastérisation, police variable), mise en forme par Parley depuis la phase 143 + police Manrope (OFL, celle du thème Forge). Ajouté en phase 7 : `taffy` ne dessine pas le texte |
 | Résolution de l'UI | Virtuelle (720 de haut), mise à l'échelle de l'écran ; texte rastérisé à la taille réelle |
 | Sortie audio absente | Le mixage avance en silence et la sortie est reprise dès qu'un périphérique apparaît (phase 128) |
 | Localisation | Clés + JSON par langue, import/export CSV |
@@ -280,7 +280,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Réplication | Marqueur `Replicated` + `ReplicationRegistry` (défaut `Name`, `Sprite`, `Transform`) ; `NetId` jamais réutilisé ; `Transform` par instantanés, autres composants en JSON à l'apparition puis s'ils changent | Règle CLAUDE.md §9 (« registre équivalent ») ; mêmes noms et JSON que les scènes |
 | Entrées | Une entrée numérotée par tick client (20 Hz), les 8 dernières renvoyées à chaque paquet ; serveur : une par tick, deux si plus de 8 en attente | Résiste aux pertes ; le rattrapage tardif évite que la gigue accélère le joueur vu par les autres |
 | Prédiction | `apply_input` partagé ; à chaque instantané : position serveur + rejeu des entrées non confirmées ; l'écart est résorbé à l'affichage (exponentielle, 12/s) | Prédiction exacte en pratique (0 correction dans les tests) |
-| Interpolation | Autres entités affichées 100 ms (2 ticks) dans le passé, horloge serveur lissée, pas d'extrapolation | Fluide avec gigue et pertes ; mieux vaut un arrêt qu'un retour en arrière |
+| Interpolation | Autres entités affichées 100 ms (2 ticks) dans le passé, horloge serveur lissée, pas d'extrapolation (remplacé en phase 140 : retard adapté, mouvement prolongé) | Fluide avec gigue et pertes ; mieux vaut un arrêt qu'un retour en arrière |
 | Connexion | Relance automatique si `netcode` reste « en connexion » 2 s (5 tentatives) | Si la première confirmation du serveur est perdue, `renetcode2` reste bloqué (le serveur n'envoie plus de *keep-alive* tant qu'il envoie autre chose) |
 | Latence simulée | `LaggySocket` côté client : latence dans chaque sens, gigue, pertes | Test de validation « 100 ms » sans outil externe ; `client --latency-ms 100` |
 | Client | Mode `client --connect` séparé (`net_game`) avec monde miroir jamais « tické » | Le client ne décide rien ; le mode solo reste intact |
@@ -430,7 +430,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Sujet | Décision | Raison |
 |---|---|---|
 | Dépendances | **Aucune nouvelle** : `se_chat` (serde, toml, thiserror, glam) et `se_voice` (idem ; `image` + `ab_glyph` en dev pour la capture) | Tout est déjà dans le workspace |
-| Codec | IMA ADPCM 4 bits maison, 8 kHz mono, trames de 20 ms indépendantes (en-tête = état du prédicteur) : 80 o d'audio, 92 o par trame descendante ≈ 4,6 Ko/s par voix. Trait `VoiceCodec` pour brancher Opus plus tard | Opus ≈ 2× plus compact mais bibliothèque C (cmake, liaison par plateforme) ; ADPCM = Rust pur, déterministe, une perte ne corrompt pas la suite |
+| Codec (remplacé par Opus, phase 130) | IMA ADPCM 4 bits maison, 8 kHz mono, trames de 20 ms indépendantes (en-tête = état du prédicteur) : 80 o d'audio, 92 o par trame descendante ≈ 4,6 Ko/s par voix. Trait `VoiceCodec` pour brancher Opus plus tard | Opus ≈ 2× plus compact mais bibliothèque C (cmake, liaison par plateforme) ; ADPCM = Rust pur, déterministe, une perte ne corrompt pas la suite |
 | Transport | Voix sur le canal non fiable de `renet2`, 1er octet `KIND_VOICE_UP` (6) / `KIND_VOICE_DOWN` (7) ; chat en JSON fiable : `ClientMessage::Chat` de la phase 41 (modération : sourdine, spam, toxicité) puis `se_chat` (commandes, canaux, portée), renvoyé par `ServerMessage::ChatMessage` avec le message `se_chat` opaque ; `PROTOCOL_VERSION` 12 | Une voix en retard ne vaut rien : pas de renvoi ; une seule entrée du chat, modérée avant d'être routée ; le réseau ne dépend pas du chat |
 | Routage | Serveur : chaque trame repart vers les auditeurs dans le rayon (25 m, grille), avec un **gain calculé par le serveur** (courbe `inverse` par défaut, plein volume sous 1,5 m, 0 au rayon) ; radio = même fréquence, pleine voix sans limite de distance ; téléphone 1 à 1 ; canaux nommés (`/vc`) | Serveur autoritaire : un client ne peut pas s'entendre « de loin » ; le client n'a qu'à appliquer le gain |
 | Débit | Au plus **4 voix par auditeur** et par tick (les plus fortes, radio/téléphone d'abord), voix sous 1 % non transmises → ≤ 18,4 Ko/s de voix par joueur même dans une foule | Objectif < 20 Ko/s par joueur (CLAUDE.md §9) |
@@ -770,8 +770,8 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Briques C à remplacer | `zstd` : fait en phase 148. `ring` / `aws-lc` : gardés, voir « Tout Rust (phase 148) » | La règle ne doit pas coûter en débit ni en sécurité |
 | Moteur physique | `rapier` gardé, modifié si besoin : réglages et points d'extension d'abord, copie modifiée ensuite, chaque changement noté ici | Rust, déterministe, multicœur depuis 0.35 ; une copie oblige à reporter les mises à jour |
 | Logique multicœur | Autorisée par les phases 112 et 117 si le résultat reste identique au bit près avec 1 ou N fils ; d'ici là, un seul fil | Garde la règle du déterminisme |
-| Voix | Opus par une bibliothèque Rust (phase 130), à la place de l'ADPCM maison | Moins de débit à qualité égale |
-| Texte | Mise en forme par une bibliothèque Rust (phase 143) | Écritures arabe, hébraïque et indiennes |
+| Voix | **Fait.** Opus par une bibliothèque Rust (phase 130), à la place de l'ADPCM maison | Moins de débit à qualité égale |
+| Texte | Mise en forme par une bibliothèque Rust (phase 143) | Écritures arabe, hébraïque et indiennes ; **Parley 0.13** retenu, voir « Texte complet (phase 143) » |
 | Mobile | Android et iOS deviennent des plateformes officielles (phase 147) | Objectif du moteur |
 | API Luau | Une seule table décrit chaque fonction (types, explication, exemple) ; complétion, fichier `.d.luau`, wiki, MCP et tests en sortent. Les nouvelles fonctions prennent des arguments à la suite, contrôlés avant l'appel ; les services de gameplay gardent leur table d'arguments, partagée avec le MCP (phase 136) | Une documentation écrite à part finit fausse ; un débutant lit `camera.follow(self)` sans aide |
 | Réseau des scripts | Messages `net.*` sur le canal d'extension existant, expéditeur donné par la connexion, 32 messages par joueur et par tick ; rien ne passe par `message.*` (préfixe `net:` réservé) (phase 136) | Un client ne peut ni usurper un joueur ni déclencher un message interne du serveur |
@@ -920,6 +920,8 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Fusion HLOD du début | Cellules fusionnées en parallèle ; au-delà de 20 000 objets, ceux qui attendent leur première fusion restent hors de la structure de rayons | La structure n'est plus refaite avec 200 000 objets à chaque image ; au loin, reflets et ombres tracées arrivent quelques images plus tard |
 | Reprojection temporelle | Matrice « image courante vers précédente » calculée en `f64` sur le CPU | En `f32`, l'erreur loin de l'origine décalait l'historique et dentelait les arêtes |
 | Lueur sans sonde visible | Six rayons fixes en cosinus depuis la surface | Une façade de ruelle ne tombe plus au noir |
+| Ombres fines par rayons | Deux rayons par pixel (un avant), répartis dans la surface que le pixel voit et décalés à chaque image | D'un seul point par pixel, l'ombre d'un poteau plus fine qu'un pixel passait entre deux rayons. Les bords d'ombre sont plus lisses : images de référence `soleil`, `metal` et `verre` refaites après contrôle à l'œil |
+| Boucles parallèles du rendu | Réserve de fils `rayon`, comme `se_core::par`, au lieu de fils lancés à chaque boucle | Une image de 200 000 objets en compte une vingtaine, et lancer des fils coûte cher, surtout sous Windows. Avec les autres changements du lot 6, l'image passe de 14,3 à 8,0 ms après la fusion sur le PC fixe ; la part de chacun n'est pas mesurée. `rayon` était déjà dans le moteur |
 
 ## Liquides et gaz réels (phase 153) — 2026-12-22
 
@@ -950,11 +952,16 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Drapeaux, vêtements | Simulés à l'écran par `se_cloth`, avec la force d'une plaque inclinée ; le battement est une onde de travers qui descend le vent | Une surface seule ne bat pas : son sillage n'est pas calculé. L'amplitude est donc approchée, pas prédite |
 | Fluides et vent | `se_liquid` ajoute sa force au lieu d'écraser celle des autres | Un bateau reçoit l'eau et le vent |
 | Son | Fabriqué par calcul : pression en `U³` (Curle), sifflement à la fréquence de Strouhal | Aucun fichier à fournir, et le son suit la rafale |
+| Personnages | `F = ½ ρ S v²` avec `S` = 0,75 m² (adulte habillé), retenue par les semelles `G = µ m g` ; au-delà, glissade à `(F − G) / m` ; inclinaison `tan θ = F / (m g)` | Lois vérifiées par formule ; un adulte de 75 kg glisse à 34 m/s, l'ordre de grandeur observé en ouragan |
+| Marche contre le vent | Vitesse réduite de la part `F / G` que les semelles emploient déjà | Simple et continue jusqu'à l'arrêt ; dans le dos, le vent ne fait pas marcher plus vite |
+| Joueurs en ligne | Vent moyen, sans rafales ; l'élan donné par le vent voyage dans l'état de marche | Aucune correction mesurée à 62 m/s avec 100 ms de latence. Le client navigateur, qui n'a pas le champ de vent, est corrigé par le serveur |
+| Cheveux, jupes, capes | Pièces « souples » du catalogue (`soft`), simulées à l'écran pour les 12 personnages les plus proches, à moins de 30 m et dès 1 m/s | Aucun réglage pour un débutant ; sans vent, l'image et le coût ne changent pas |
+| PNJ de navigation | Ils se penchent et tombent, mais gardent leur vitesse de marche | Freiner une foule demanderait de lire le vent pour chaque agent |
 | Dépendances | Aucune nouvelle | |
 
 Une « caisse légère » du critère est un carton vide de 1 m et 4,5 kg : à force 11, il est emporté sur plus de 100 m par petits bonds d'environ 15 cm. Une caisse de 8 kg glisse sans presque décoller.
 
-Limites connues : derrière un mur, l'air est calme au lieu de tourbillonner ; un objet mobile n'abrite pas ; la carte des abris s'arrête à 4 km ; les personnages ne sont pas poussés ; un tir instantané ne dévie pas ; les cheveux ne bougent pas ; les vagues et les nuages suivent le vent général ; un client n'abrite que derrière le décor qu'il a reçu ; seuls les 12 tissus les plus proches sont simulés à chaque image. Les flammes et la fumée (phase 123) suivent le vent moyen du lieu, sans les rafales, pour qu'une image isolée soit toujours la même. La propagation du feu (phase 154) lira `WindField::mean_at`.
+Limites connues : derrière un mur, l'air est calme au lieu de tourbillonner ; un objet mobile n'abrite pas ; la carte des abris s'arrête à 4 km ; un tir instantané ne dévie pas ; les vagues et les nuages suivent le vent général ; un client n'abrite que derrière le décor qu'il a reçu ; seuls les 12 tissus les plus proches sont simulés à chaque image. Les flammes et la fumée (phase 123) suivent le vent moyen du lieu, sans les rafales, pour qu'une image isolée soit toujours la même. La propagation du feu (phase 154) lira `WindField::mean_at`.
 
 ## Navigation à étages (phase 137)
 
@@ -1063,6 +1070,12 @@ Test à 1000 joueurs sur le PC fixe, optimisé, 5 passes avant et 5 après en al
 | Relevé après une chute | Le geste est suivi par le corps physique à vitesse limitée ; l'animation ne reprend que sur les derniers 14 % ; place choisie parmi 50 (10 directions, 5 décalages) ; bloqué, il retombe et essaie ailleurs | Les membres butent sur les marches au lieu de les traverser |
 | Bras guidé (main posée) | Le coude tourne autour de l'axe épaule-poignet jusqu'à ce que l'épaule soit dans ses limites, puis le poignet est borné | Même règle anatomique que la chute |
 | Clips d'animation | Affichés tels quels, sans correction ; `body_state` signale ce qui dépasse | Un clip appartient à son auteur. La marche du moteur plie la cheville jusqu'à 38° (limite 20°) et le coude dévie de 7° |
+| Marche du personnage du moteur | Le pied se pose sur le talon, reste à plat 28 % du cycle, puis roule sur la pointe ; le bassin monte sur la jambe d'appui | À plat pendant tout l'appui, la cheville pliait de 48° pour 20° possibles |
+| Personnages de foule | Leurs modèles simplifiés gardent leurs 9 os et leurs anciens clips | Un squelette plus riche coûterait la moitié de calcul en plus par passant |
+| Enregistrement commencé pendant une chute | Le corps renaît de ses os, sans son élan, à l'enregistrement comme à la relecture | Les deux partent du même état, donc la partie se rejoue à l'identique |
+| Relevé, pied resté sur une autre marche | L'animation reprend sous les pieds réels ; très loin de sa place, il se repose et réessaie une fois | Traîner le pied jusqu'à la place prévue le faisait traverser le nez de la marche |
+| Corps posé au sol | Sa pose est tenue tant que rien ne le pousse ni ne lui retire son appui (centre de masse sous 0,3 m/s) | Le frottement réel retient un membre coincé ; le solveur le faisait trembler sans fin |
+| Regard d'un PNJ | Les sens posent un `LookAt` marqué `auto` vers ce qui est vu ou entendu, 3 s après la perte, et le retirent au calme | Un seul système de regard, répliqué comme les autres ; un regard donné par un script ou l'IA passe avant |
 
 ## Jeu de voiture en quelques phrases (phase 171)
 
@@ -1135,16 +1148,35 @@ Test à 1000 joueurs sur le PC fixe, optimisé, 5 passes avant et 5 après en al
 
 Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant qu'un treuil tourne, la force lue est plus faible que la vraie (elle est exacte à l'arrêt) ; un capteur et une `Zone` sur la même entité enverraient `on_enter` deux fois, il faut choisir l'un des deux ; dans une forme composée, une échelle différente selon les axes n'est exacte que pour les morceaux alignés sur ces axes.
 
+## Tick sur plusieurs cœurs (phase 112) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Systèmes en parallèle | Exécuteur parallèle de `bevy_ecs` (feature `multi_threaded`, hors navigateur), encadré par deux passes à nous (`crates/core/src/ordering.rs`) | Seul, il laisse libre l'ordre de deux systèmes en conflit. Nos passes en fixent un pour chaque paire : celui des ajouts |
+| Ordre des étapes | Toujours celui des appels à `add_fixed_systems`, sauf contrainte explicite | C'était la règle écrite, mais le tri de `bevy_ecs` pouvait ranger autrement deux étapes sans lien |
+| Commandes | Appliquées avant que commence tout système ajouté après celui qui les émet ; deux systèmes à commandes ne tournent jamais ensemble | Les numéros d'entités créées seraient sinon distribués au fil le plus rapide |
+| Quand paralléliser | Automatique, décidé tous les 100 ticks sur le temps mesuré : gain attendu de plus de 0,25 ms par tick | Lancer des tâches coûte des dizaines de microsecondes. L'horloge ne choisit que la vitesse, jamais le résultat |
+| Systèmes exclusifs | Restent seuls ; les plus lourds se découpent à l'intérieur (`se_core::par_*`) | La plupart lisent et écrivent tout le monde ; le vrai travail est dans leurs boucles |
+| Foule | Une ligne par agent, chaque passe n'écrit que dans sa ligne ; budget de chemins, flow fields, ascenseurs et échelles décidés entre deux passes, dans l'ordre des `EntityId` | Même empreinte que la version d'avant, avec 1, 3 ou 4 fils |
+| Objets immobiles | Marque de changement commune par table (`summary_tick`) sur `Transform` et `Transform3d` | Un million d'objets immobiles : 1,1 ms avant, 0,03 ms après |
+| Panique sur un autre fil | Rapportée au moteur par l'exécuteur, système désactivé comme en phase 111 ; deux paniques au même tick : la seconde est vue au tick suivant | Un autre fil n'a pas accès au moteur qui l'emploie |
+| Dépendances | `indexmap` et `bevy_platform` citées directement par `se_core` | Types de l'interface des passes ; déjà apportées par `bevy_ecs` |
+| Mesure du critère | PC fixe (8 cœurs, 16 fils), 1 million d'objets : 1,20 ms par tick sur 1 fil, 0,55 ms sur 8, 0,48 ms en automatique, même empreinte | Le critère demandait 2 fois plus vite sur 8 cœurs |
+
 ## Physique sur plusieurs cœurs (phase 117) — 2026-12-22
 
 | Sujet | Décision | Pourquoi |
 |---|---|---|
-| Calcul parallèle | Feature `parallel` de `rapier2d` et `rapier3d`, hors navigateur, sans copie modifiée | Son découpage ne dépend que de la scène : 1, 2, 3 ou 4 fils donnent le même état au bit près, contacts et articulations compris (`tests/multicoeur.rs`) |
-| Nombre de fils | Automatique : un seul sous 400 corps éveillés, puis un de plus par tranche de 200, arrondi à la puissance de deux, dans la limite des cœurs | Réveiller des fils pour une petite scène coûte plus qu'il ne rapporte |
+| Calcul parallèle | Feature `parallel` de `rapier2d` et `rapier3d`, hors navigateur | Son découpage ne dépend que de la scène : 1, 2, 3 ou 4 fils donnent le même état au bit près, contacts et articulations compris (`tests/multicoeur.rs`) |
+| Nombre de fils | Automatique : un seul sous 400 corps éveillés, puis un par tranche de 200, arrondi à la puissance de deux, dans la limite de la machine | Mesuré sur un processeur de 8 cœurs et 16 fils : 1 600 corps vont aussi vite sur 8 fils que sur 16, 5 000 y gagnent encore 8 % |
 | Réserve de fils | Partagée par tous les mondes physiques du programme | Plusieurs mondes ne doivent pas multiplier les fils |
 | Budget | Compté en corps éveillés, jamais en millisecondes | Une décision prise à l'horloge changerait d'une machine à l'autre : une partie ne se rejouerait plus à l'identique |
 | Budget dépassé | Deux tiers des sous-pas, puis un tiers au double du seuil (10 000 corps par défaut) ; un ragdoll garde la cadence de ses muscles | Les sous-pas portent tout le coût ; réduire les itérations du solveur n'en touche qu'un tiers |
+| Contacts au-delà du budget | Leur fermeté baisse avec le nombre de sous-pas (45 Hz à 60 sous-pas par seconde, 15 Hz à 20) | Trop fermes pour le rythme, ils faisaient trembler les piles : elles ne s'endormaient jamais et la scène restait bloquée au-dessus de son budget |
+| Boîte contre boîte | Calcul du moteur (`boxes.rs`), branché sur `rapier3d` par son aiguilleur ; `parry3d` garde les autres formes | Le cas le plus courant, plus de deux fois plus rapide ; mêmes points, mêmes numéros et même ordre que `parry3d`, vérifié sur 60 000 paires |
+| Copie de Rapier | `vendor/rapier` remplace `rapier2d` et `rapier3d` 0.36.1 de crates.io ; trois parcours corrigés, listés dans son `LISEZ-MOI.md`, et aucune règle de simulation touchée | Trois opérations relisaient tout le monde à chaque pas : le coût d'un objet qui tombe grandissait avec le nombre d'objets endormis. Rien ne permettait de l'éviter de l'extérieur. Même état au bit près qu'avec l'original ; Rapier reste sous licence Apache 2.0, compatible avec la nôtre |
 | Réutilisation des contacts | Toujours coupée | Plus rapide, mais les piles glissent (phase 150) : juste d'abord |
+| Mesure du critère | PC fixe (8 cœurs, 16 fils), 20 000 corps dont 5 000 actifs : 9,33 ms par tick en médiane, 95 % des ticks sous 9,94 ms, 39,2 ms sur un seul fil, même empreinte de 1 à 16 fils | Le critère demandait moins de 10 ms ; la marge est mince, à remesurer avec le calcul en 64 bits de la phase 113 |
 
 ## Sens des PNJ (phase 138)
 
@@ -1182,6 +1214,43 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Joueur après un redémarrage | Reconnu à son nom | Il n'est pas dans l'instantané et revient avec un autre numéro |
 | Dépendance | `se_gameplay` dépend de `se_brain` et de `se_physics` | Les souvenirs alimentent les dialogues et la ville a des murs ; aucune dépendance externe de plus |
 | Limites connues | Le découpage d'une carte en tuiles (`WorldId`) ne garde pas encore ces liens ; une ville vivante se met dans une scène entière | Hors du sujet de la phase, à traiter avec le monde ouvert |
+
+## Jeux sur téléphone (phase 147, Android)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Fabrication de l'APK | Écrite par nous, en Rust : manifeste et ressources binaires, archive alignée, signature v2 | Aucun Java, Gradle ni Android Studio à installer : le bouton marche sur un PC de débutant |
+| Compilation du runtime | Avec le NDK, une fois par version du moteur ; l'installeur livre le résultat | Le créateur d'un jeu n'a pas à compiler |
+| Application | `NativeActivity`, sans code Java | Une seule bibliothèque, en Rust |
+| Système minimal | Android 9 (API 28), processeur `arm64-v8a` ; `x86_64` pour l'émulateur | Vulkan courant et signature v2 suffisante ; les téléphones 32 bits sont trop faibles pour le moteur |
+| Pages mémoire | Bibliothèque alignée sur 16 Ko | Demandé par Android 15 et Google Play |
+| Signature | ECDSA P-256 (`ring`, certificat `rcgen`), une clé par application, créée au premier build dans les données de l'utilisateur, hors du projet | Une clé dans le projet finirait publiée ; sans la même clé, un téléphone refuse la mise à jour. Le bilan du build dit où elle est et d'en garder une copie |
+| Commandes tactiles | Elles produisent des touches, boutons ou axes déjà connus | Aucun script à changer ; un jeu jouable à la manette l'est au doigt |
+| Qualité | Sur un téléphone, le préréglage de la scène devient « bas » et le jeu est limité à 60 images par seconde ; les effets réglés un à un par le créateur restent | Un préréglage choisi pour un PC ne tient pas sur un téléphone, et 120 images par seconde vident la batterie |
+| Première image 3D | Sur un téléphone, moteur 3D créé et première image dessinée hors écran sur un autre fil, avec une barre d'attente ; la partie commence ensuite | Compiler les shaders prend plusieurs secondes, et Android ferme un jeu qui ne lit pas ses événements pendant 5 secondes |
+| Mise en arrière-plan | Surface de rendu et carte son rendues, partie figée, réglages sauvés | Android ferme sans prévenir une application en arrière-plan |
+| Jeux en ligne | Refusés avec une explication, sauf s'ils ont un mode solo (`menu = true`) | Le client réseau a sa propre boucle, pas encore portée |
+| Essais | Émulateur sur les machines de GitHub | Ni les conteneurs ni le runner interne n'ont le kit Android |
+| Changement de réglage du téléphone | Le jeu déclare qu'il gère toutes les configurations, y compris les couleurs et polices du système | Sinon Android recrée l'activité et la partie repart de zéro |
+| Activité détruite par Android | État lu par JNI (`Activity.isDestroyed`, crate `jni`, déjà tiré par `android-activity`) quand le jeu est en arrière-plan ; le jeu se termine alors | winit ne transmet pas cet événement, et Android déclare bloqué un jeu qui ne se termine pas |
+| Pilote graphique de l'émulateur | `lavapipe` ; avec `swiftshader_indirect`, la 3D sort noire | Défaut du pilote de l'émulateur : la même scène est juste avec SwiftShader sur un PC. Les images par seconde de l'émulateur ne disent rien d'un téléphone |
+| Limites connues | Manettes Bluetooth non lues (`gilrs` ne connaît pas Android) ; bande noire à côté de la caméra sur certains écrans | À voir avec un téléphone réel |
+| Google Play | Un `.apk` seulement ; le format `.aab` exigé par la boutique reste à faire | Le premier but est de jouer sur son téléphone |
+| Reste à faire | 30 images par seconde sur un téléphone réel ; iOS (Mac et compte développeur Apple) | Matériel et compte absents |
+
+## Doigts et gyroscope (phase 132)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Visée au doigt | Zone de visée au lieu d'un manche : la vue suit le doigt, 140° par hauteur d'écran | Un manche donne une vitesse, le doigt donne un angle : on vise juste du premier coup |
+| Gestes | Des liaisons comme les autres (`Touch:SwipeLeft`, `Touch:PinchIn`…), hors des commandes affichées | Un jeu lit une action, sans savoir d'où elle vient |
+| Gyroscope | Rotation autour de la verticale réelle, donnée par la pesanteur, et non autour d'un axe du téléphone ; tremblement de la main atténué sans retard | Tourner à droite vise à droite, téléphone droit ou penché. Méthode publiée par Jibb Smart, réécrite |
+| Gyroscope au départ | Coupé, sauf si le jeu choisit `on` ou `touching` ; le joueur a le dernier mot | Une vue qui bouge seule surprend ; `touching` permet de se recaler en levant le doigt |
+| Réglages du joueur | Taille, opacité, gaucher, vitesses, place des boutons, gardés dans `touch_user.toml` à côté de ses touches | Un téléphone et une main ne se ressemblent pas |
+| Commandes affichées | Seulement celles qui servent dans le contexte en cours | Un bouton de tir n'a rien à faire dans un menu |
+| Lecture du capteur | `ASensorManager` par `ndk-sys` (déjà tiré par `android-activity`), dans `crates/android`, sur son propre fil ; capteur éteint quand il ne sert pas | winit ne le donne pas ; 200 mesures par seconde sans dépendre de l'image, et sans vider la batterie |
+| Essai par une IA | `touch_play` pose des doigts sur la disposition du jeu, sans téléphone | Même code que l'écran tactile : ce que l'IA vérifie est ce que le joueur aura |
+| Limites connues | Le client en ligne n'a pas de commandes tactiles ; le gyroscope d'une manette n'est pas lu (`gilrs` ne le donne pas) ; précision du gyroscope pas encore mesurée sur un téléphone réel : dans l'émulateur, à 3 images par seconde, la vue a tourné de 35° pour environ 46° simulés | Phase 147 pour le jeu en ligne et le téléphone réel |
 
 ## Foules naturelles (phase 139)
 
@@ -1229,11 +1298,32 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Normales | Deux canaux ; le bleu se recalcule dans le shader | Toute la précision va aux deux canaux utiles |
 | Textures des `.glb` | Seules les couleurs de base sont converties, et le fichier garde son nom | Ce sont les seules que le moteur dessine ; aucun lien à réécrire. Le type `image/ktx2` sort de la norme glTF : ces fichiers ne vivent que dans le jeu construit |
 | GPU qui ne lit pas le format | Décodage sur le processeur, en RGBA | Un paquet marche partout, plus lourd en mémoire vidéo |
-| Paquet mobile | Assets seuls | Les applications Android et iOS sont l'objet de la phase 147 |
+| Paquet mobile | Assets seuls ; l'APK de la phase 147 embarque exactement ce paquet | Une seule fabrication des textures de téléphone |
 | Réglage `bc7` | Devient `compressed` ; l'ancien nom reste lu | Le format dépend maintenant de la machine |
 | Limites connues | ASTC et ETC2 n'ont pas encore été lus par un vrai GPU mobile (aucun sous la main), seulement par le décodeur indépendant ; un ciel panoramique HDR n'existe pas encore | À vérifier avec la phase 147 |
 
 Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 dB, ETC2 42,5 dB. Normales : BC5 53,5 dB, ASTC 52,2 dB, EAC 54,5 dB. HDR : 1,1 % d'erreur moyenne en BC6H, 0,1 % en RGB9E5.
+
+## Sons du monde (phase 130) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Origine des sons | Calculés : chaque objet a ses modes de vibration, tirés de sa matière (phase 152), de sa forme et de son poids. Aucun fichier son | Tout couple de matières sonne, y compris celles ajoutées par un jeu |
+| Force du choc | Vitesse d'approche au point touché, juste avant le contact, relevée dans la physique ; énergie des vibrations limitée à la moitié de celle du choc | L'élan échangé compte aussi le rebond et donnerait un choc trop fort |
+| Durée du choc | Formule de Hertz ; un sol meuble (terre, sable) crisse au lieu de résonner | Elle fixe la brillance : dur et léger = aigu |
+| Amortissement | Métaux : Cremer et Heckl. Brique, béton cellulaire, aggloméré, aluminium : table de Hopkins. Les autres matières ont un ordre de grandeur, pas une mesure | Aucune table libre ne couvre tout |
+| Frottements et pas | Niveau réglé sur des cas connus (caisse traînée, marche), forme calculée | Pas de formule simple pour la rugosité réelle ; à ne pas présenter comme une mesure |
+| Objet sans matière | Contreplaqué s'il bouge, béton s'il est fixe, terre pour le terrain | Un débutant entend un son plausible sans rien régler |
+| Écart entre faible et fort | 50 dB réels rendus par 20 dB à l'écoute | Un pas et un tonneau qui tombe diffèrent de 70 dB : le pas serait inaudible |
+| En ligne | Le serveur envoie la description du contact (matières, forme, vitesse), jamais le son ; 2 Ko/s au plus par joueur, les plus forts d'abord ; joué au tick affiché | Le son tombe avec l'image, qui a un léger retard sur le serveur |
+| Pas du joueur | Envoyés par le serveur comme les autres, donc entendus avec le retard de la connexion | Une seule règle ; à prédire chez le joueur si ce retard gêne |
+| Joueurs reconnus sans script | Le serveur pose l'étiquette `Player` même sans dossier de ressources | Sans elle, ni pas ni zone ne voyaient les joueurs d'un jeu sans script |
+| Coût | 1000 caisses qui tombent ou glissent ensemble : aucun écart mesurable par tick une fois les modes gardés en mémoire (64 objets) | Le premier calcul coûte 0,3 ms, les suivants 0,01 ms |
+| Voix | Opus par `ruopus` (MIT, Rust pur, aucune dépendance), 16 kHz, 16 kbit/s, mode voix imposé (SILK, bande moyenne) | Le choix automatique de la bibliothèque donne une voix moins bonne à ce débit |
+| Mesure de la voix | PESQ, huit enregistrements réels. ADPCM 33 kbit/s : 3,51 en bande téléphone, 2,66 en bande large. Opus 17 kbit/s : 3,91 et 3,58. Encodage 53 µs, décodage 15 µs par trame de 20 ms | Meilleur partout pour la moitié du débit ; l'ADPCM ne reste dans le code que comme point de comparaison |
+| Trame perdue | Reconstruite par le décodeur, jusqu'à 100 ms | Une perte ne fait plus de trou |
+
+**Bruit de la casse (phases 119 et 130).** Un objet qui se brise rend l'énergie élastique que sa matière gardait au moment de céder : σ²/2E au plus tendu, un neuvième en moyenne pour une plaque pliée, fois le volume libéré. La moitié passe en vibrations des éclats, chacun à la hauteur de sa taille. Le temps de relâchement est celui que met la fissure à traverser l'éclat (0,29 fois la vitesse du son, 1 500 m/s dans le verre). Ordres de grandeur obtenus à 1 m : 117 dB pour une vitre, 106 dB pour un pan de brique. Le partage de l'énergie et l'étalement des tailles (de la moitié au double) sont des réglages, pas des mesures. Ensuite chaque éclat qui tombe sonne d'après sa propre taille. En ligne, la casse voyage dans une liste à part du message `world_sound` : le protocole ne change pas.
 
 ## Image finale (phase 124) — 2026-12-22
 
@@ -1267,6 +1357,62 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Essai par l'IA | `action_probe` connecte un vrai client sur un fil à part, avec une porte et une cible temporaires | Le chiffre vient du même code que celui des joueurs |
 | Hors de cette phase | Portes de `se_building` (aucune action réseau du joueur aujourd'hui) et fonctions Luau pour déclencher un geste | À reprendre quand ces systèmes seront ouverts aux joueurs |
 
+## Fluide sur mauvaise connexion (phase 140)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Lecture du critère | 5 % de pertes et ± 50 ms de variation dans chaque sens, 120 ms d'aller-retour ; jugé image par image sur un joueur qui marche en carré | Le cas le plus dur de l'énoncé : avec un instantané toutes les 50 ms, un sur huit arrive après son successeur |
+| Saut et arrêt visibles | Saut : plus de 1,7 fois la vitesse de marche entre deux images. Arrêt : trois images de suite presque immobile alors que le joueur marche | Mesurable par un test et par une IA |
+| Retard d'affichage | Attente réellement mesurée entre deux instantanés sur 3 s, gigue et pertes comprises, sans les deux pires cas ; entre 100 et 200 ms | Une bonne connexion garde le retard d'avant ; une mauvaise ne paie que ce qu'il lui faut |
+| Horloge | L'horloge ralentit de 10 % ou accélère de 3 % au plus, elle ne saute et ne recule jamais | L'ancienne correction, à chaque instantané, se voyait comme un tremblement |
+| Mouvement prolongé | 250 ms au plus : 100 ms à pleine vitesse, puis freinage. Seulement un mouvement établi (deux pas semblables) | Un départ, un arrêt ou un objet déplacé d'un coup ne doit pas être inventé |
+| Retour à la vraie position | L'écart se résorbe en 250 ms ; au-delà de 8 m, l'entité est replacée d'un coup | Une téléportation reste une téléportation |
+| Tirs | Rembobinage permis : 200 ms d'aller-retour plus le retard maximal, soit 400 ms (300 avant) | Sinon, tous les tirs d'un joueur en mauvaise connexion seraient refusés. Contrepartie : on peut être touché un peu plus tard après s'être abrité ; `max_delay_ms` plus petit la réduit |
+| Protocole | Pas de nouvelle version : un champ facultatif à l'accueil et un message envoyé seulement quand le réglage change | Un client d'avant la phase 140 continue de jouer |
+| Entité moins souvent envoyée | Ses deux derniers échantillons diffèrent : elle bougeait encore, son mouvement est étalé sur le silence (1 s au plus). Le serveur répète toujours la position d'une entité qui s'arrête | Un silence voulait dire « immobile » : à court de débit, les véhicules s'arrêtaient puis repartaient d'un coup |
+| Envoi à 1000 joueurs | Un spectateur = une tâche sur `se_core::par`, état du monde en lecture seule, envoi dans l'ordre sur le fil du serveur | Le coût est par spectateur ; mêmes octets avec 1 ou N fils (test `parallel`) |
+| Annulation | `net_smoothing` renvoie les valeurs d'avant (`previous`), à renvoyer pour annuler | Le réglage du serveur ne vit pas dans la scène, donc pas dans son historique |
+| Textures des textes | Celles des textes qui ne s'affichent plus servent aux suivants (`se_ui`) | Des chiffres qui changent sans cesse remplissaient la mémoire vidéo |
+
+Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 740 images, vitesse apparente au plus 1,07 fois la vraie, écart maximal 10 cm, retard 184 ms. Même connexion avec l'ancien réglage : 8 sauts, 5 arrêts, 60 cm.
+
+## Endurance (phase 142)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Ce que garde un joueur | `Inventory`, `Wallet`, `Skills`, `QuestLog` dès qu'ils changent ; `Job`, `CriminalRecord`, `Data` une fois par seconde. Liste réglable (`[player_save]`) | Ce qui a de la valeur ne doit jamais reculer ; les états qui changent sans arrêt peuvent perdre une seconde |
+| Ordre d'écriture | Journal local d'abord, envoi au joueur ensuite, base par lots enfin | Ce que le joueur a vu existe déjà sur le disque : tuer le serveur ou couper la base ne lui retire rien |
+| Étendue de la garantie | Processus tué ou base coupée. Une panne de courant peut coûter les derniers instants écrits par le système | Forcer le disque à chaque tick arrêterait le serveur |
+| Base injoignable | Requête abandonnée après 10 s, nouvel essai chaque seconde ; un joueur dont la sauvegarde est illisible attend en étant prévenu | Entrer avec un inventaire vide effacerait le vrai à la sauvegarde suivante |
+| Enregistrement refusé par la base | Isolé et signalé, les autres passent | Un seul joueur abîmé bloquait la sauvegarde de tous |
+| Réseau coupé quelques secondes | Un joueur qui revient avec son jeton reprend sa place si l'ancienne connexion se tait depuis 800 ms | Il recevait une session neuve tant que le serveur ne l'avait pas cru parti (15 s) |
+| Essai | 1000 bots et 50 vrais joueurs témoins, qui gagnent un objet et une pièce par seconde ; tout recul est une perte, et la base est relue à la fin | Les bots n'ont pas d'inventaire à perdre : seul un vrai client dit ce qu'un joueur voit |
+| Coupures | Par un relais TCP devant la base et un interrupteur dans le client ; le serveur témoin est un processus à part | Rien d'autre sur la machine n'est touché |
+| Tick sous 50 ms | Un tick sur 10 000 peut dépasser, plus deux par démarrage du serveur | Le système d'exploitation prend parfois la main ; au démarrage et à l'arrêt, le monde se charge ou s'enregistre en entier pendant que les joueurs attendent |
+| Mémoire stable | Sur chaque vie du serveur d'au moins 90 minutes, 45 minutes de mise en route écartées : hausse de 5 % ou 16 Mo au plus | Une fuite se voit sur la durée ; le démarrage remplit des caches, et l'historique des joueurs met 30 minutes à se remplir |
+| Historique des joueurs (`admin_rollback`) | Seuls les composants changés depuis l'état précédent sont gardés, en texte ; un joueur parti est oublié après la durée de l'historique | Un état complet toutes les 5 s pour 1000 joueurs montait à plus de 1 Go en 30 minutes, et les joueurs partis n'étaient jamais oubliés |
+
+## Destruction, corps mous et eau (phase 119) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Quand une plaque casse | Contrainte de flexion (Roark, tables 11.4) comparée à la résistance en traction de la matière ; force du choc par Hertz et la raideur de la plaque, corrigée selon Olsson (2000) pour les chocs légers | Formules publiées, vérifiées par un exemple calculé à la main ; aucun « point de vie » |
+| Limites du choc | Il faut aussi l'énergie d'ouvrir une fissure (Griffith), et la force plafonne quand la matière s'écrase sous une pointe (3 fois la résistance en compression, prise à 10 fois celle en traction) | Sans cela, une bille de 1 g ou une balle de 9 mm abattait un mur de brique |
+| Nombre de morceaux | 5 % de l'énergie du choc va dans les fissures | Valeur choisie, pas mesurée ici ; le nombre se fixe aussi par objet (`pieces`) |
+| Objet déjà fissuré | Résistance × 0,3 | Un mur entamé cède plus facilement ; valeur choisie, pas mesurée |
+| Matières cassables | Fragiles seulement (verre, brique, béton, pierre, céramique, plâtre, glace, bois). Les métaux et le caoutchouc sont refusés avec un conseil | Un métal plie, il ne se brise pas : à faire avec la plasticité |
+| Matière sans ténacité connue | Médiane de sa famille, signalée dans `assumptions` | Un résultat plausible plutôt qu'une erreur, et dit comme tel |
+| Morceaux au repos | Figés, puis réveillés par un choc ou la perte d'un appui | Aucun tremblement, et rien à calculer ni à envoyer |
+| Formes | Boîte, boule, capsule, cylindre, convexe et composée se brisent ; une surface « mesh » est refusée. Un corps mou est une boîte, une boule, une capsule ou un cylindre | Une surface n'a ni épaisseur ni masse ; un corps mou demande un maillage régulier de tétraèdres |
+| Bloc épais | Charge ponctuelle (ISRM 1985) : il se fend sur une longueur proche de son épaisseur | Un choc touche un point, pas toute la hauteur |
+| Personnages | Ils passent à travers les petits débris, pas à travers les morceaux encore en place | Comme dans les autres jeux : ne pas rester coincé dans un tas de gravats |
+| Corps mous | Éléments finis néo-hookéens de rapier (feature `fem`), avec la rigidité réelle ; pression de l'eau sur la peau. 1,5 % d'écart sur une colonne sous son poids | Une seule physique ; pas de dépendance en plus |
+| Limites des corps mous | Pas de déformation permanente, rigidité au plus de 1 GPa, coefficient de Poisson plafonné à 0,45 | L'état plastique ne se sauvegarde pas encore ; au-delà le calcul se bloque |
+| Réseau | La découpe se refait chez chaque client ; seules les poses voyagent, et seulement quand elles s'écartent d'une trajectoire que le serveur et le client calculent tous les deux. 8 Ko/s par joueur, avec une réserve d'une seconde | 200 morceaux lancés jusqu'à 11 m/s : 15,8 Ko/s au plus fort, 11 cm d'écart moyen pendant la chute (retard du réseau mis à part), 2 mm au repos. La trajectoire prévue compte la glissade au sol, et un message retardé rattrape son âge |
+| Protocole | 20, avec une trame binaire réservée aux modules (`KIND_MODULE_DOWN`) | Un client plus ancien ne saurait pas lire les morceaux |
+| Affichage | Un modèle pour les morceaux en place, un par morceau détaché ; les emplacements servent de nouveau | Ombres, rayons et vitesse des objets justes, mémoire stable |
+| Limites connues | Une vitre porte une ombre pleine (phase 121) ; Lueur ignore les morceaux ; une balle s'arrête à la première vitre | À reprendre dans ces systèmes. L'effondrement des bâtiments est en phase 160 |
+
 ## Rendu sur son propre fil (phase 122) — 2026-12-22
 
 | Sujet | Décision | Pourquoi |
@@ -1277,6 +1423,7 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Retard d'affichage | Égal à la durée des ticks quand ils dépassent 4 ms, un tick au plus ; nul sinon | Le mouvement reste régulier au lieu de s'arrêter à chaque tick ; aucune extrapolation, donc aucun objet qui revient en arrière |
 | Navigateur | Un seul fil, tout à la suite | Pas de fil avec accès au GPU dans WebAssembly sans réglages particuliers du site |
 | Jeu en réseau | Même fil de rendu, entre les deux derniers états reçus ; actif seulement si la réception et la prédiction prennent plus de la moitié du temps d'une image | Cette logique tourne à chaque image, pas à pas fixe : deux tours de retard suffisent à garder un mouvement régulier, et rien ne change quand elle est rapide |
+| Retard en réseau | Il suit la plus courte des deux dernières durées de tour et baisse d'un vingtième de l'écart à chaque tour | Un pic isolé (chargement) gardait 290 ms de retard pendant 15 s ; deux tours longs de suite sont une vraie charge |
 | Casque VR | Inchangé | Le casque a sa propre reprojection |
 
 ## Fumée, feu et particules (phase 123) — 2026-12-22
@@ -1333,6 +1480,12 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Joueur téléporté par le jeu | Tout déplacement fait pendant la logique du serveur (scripts, physique) ou par un appel MCP est retiré de la même façon | Une mesure d'ensemble couvre toutes les fonctions Luau, présentes et à venir ; un joueur ne passe jamais par là |
 | Tracé d'un circuit | 30 km au plus, points à moins de 50 km du centre, 4 à 40 m de large, dévers de 45° au plus | La route est échantillonnée tous les quelques mètres : un point à un milliard de mètres épuisait la mémoire |
 | Taille d'une forme physique | 1 000 km au plus par dimension, refusée à la lecture | Au-delà, les calculs de Rapier débordent et la physique de tout le monde s'arrête |
+| Composant qui cite une autre entité | Il déclare son lien avec `link_entities` et s'ajoute au test `components_keep_pointing_at_the_same_entity` ; une cible disparue donne `null`, 0 ou sort de la liste | Une scène rechargée renumérote ses entités : sans lien déclaré, le composant désigne un autre objet |
+| Scène sans aucun « id » | Un numéro cité est le rang de l'entité dans le fichier, à partir de 1 | C'est ce qu'il valait déjà dans un monde neuf : les scènes écrites à la main continuent de marcher |
+| Annulation qui échoue sur un fichier | Elle reste dans la pile au premier échec et en sort au second | Un antivirus libère vite un fichier ; un fichier bloqué pour de bon ne doit pas empêcher d'annuler le reste |
+| Vent d'une scène | Limité à 150 m/s par axe, rafales à 3 fois celles du terrain, sources à 200 m/s et 2 km de rayon, quel que soit le chemin (scène, script, MCP) | Au-delà, il n'y a plus de sens physique et tous les objets partent à l'infini |
+| Horloge d'un monde restauré | Le tick est écrit dans `world.tick`, à côté de l'instantané | Des composants et des scripts notent des numéros de tick ; un moteur plus ancien relit toujours la même sauvegarde |
+| Biens d'un joueur absent | Les joueurs ne sont pas dans l'instantané : après un redémarrage, un logement ou une enchère qui les citait ne désigne plus personne | Leur numéro d'entité change à chaque connexion ; garder l'ancien donnerait le bien à un inconnu. Un lien par compte reste à faire |
 
 ## Véhicules réalistes (phase 118) — 2026-12-22
 
@@ -1366,6 +1519,55 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Sonde de réflexion | Posée seule hors des objets quand la scène n'en choisit pas la place | Un métal reflétait l'intérieur de l'objet où la sonde tombait |
 | Préréglage bas | Garde sa lumière ambiante uniforme : une pièce fermée et éteinte n'y est pas noire | Aucun calcul d'éclairage indirect sur les petites machines |
 
+## Atelier de véhicules (phase 166) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Plan | Seul le plan (`Design` : famille, aide, usure, pièces) est enregistré et envoyé ; masses, réglages et modèle sont recalculés à l'arrivée | Un même fichier donne le même véhicule partout, et un fichier reste lisible à la main |
+| Voitures | Une voiture à quatre roues devient une voiture réaliste (phase 118) aux réglages tirés de ses pièces | Une seule physique de voiture à vérifier |
+| Autres familles | Un corps rigide, une force par pièce, et une répartition des commandes entre gouvernes, rotors et propulseurs selon leur place | Un quadrirotor, un avion ou un engin inventé volent sans code particulier |
+| Aide | `assist` de 1 à 0 : à 1, l'engin se tient seul (assiette, altitude, équilibre du motard, freinage d'un vaisseau) | Une touche du clavier suffit à un débutant ; à 0, les commandes sont directes |
+| Matériaux | Bibliothèque du moteur seulement ; sinon `mass` | Un `.semat` propre au jeu pourrait manquer chez un joueur et changer la masse |
+| Usure | Calculée dans le pas de physique, d'après l'usage à pleine charge et la durée de vie de chaque sorte de pièce ; `wear` règle la vitesse (0 : jamais) | Serveur et conducteur voient la même panne au même instant |
+| Chocs | Une pièce s'abîme selon sa distance au point d'impact et le changement de vitesse | Le joueur sent où il a tapé |
+| Modèle 3D | Chemin `@atelier/<empreinte>` : chaque programme dessine la forme depuis le plan. `vehicle_design` écrit aussi un `.glb`, remplaçable par un vrai modèle | Rien à télécharger quand un véhicule est créé ou changé en pleine partie |
+| État envoyé au conducteur | Seules les valeurs non nulles et les pièces abîmées voyagent | Le paquet de conduite est limité à 255 octets ; au-delà, il était tronqué et la prédiction s'arrêtait |
+| Anciens véhicules | Ils s'ouvrent et se conduisent comme avant ; la traduction en pièces est un choix (`vehicle_convert`). Le cheval n'est pas concerné | Un jeu déjà fait ne change pas de comportement |
+| Banc en Luau | Non proposé : il dure trop longtemps pour un tick de jeu | Il est dans l'éditeur et dans le MCP |
+| Limite | 32 pièces, exemplaires symétriques compris | Tient dans l'état envoyé ; les trains et remorques relèvent de la phase 167 |
+
+## Texte complet (phase 143) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Bibliothèque | **Parley 0.13** (MIT ou Apache 2.0, tout en Rust), qui s'appuie sur HarfRust pour lier les lettres et sur ICU4X pour couper les lignes | HarfRust seul ne choisit ni les polices, ni le sens de lecture, ni les coupures : il aurait fallu les réécrire |
+| Version | 0.13 et non 0.14 | Mêmes HarfRust et Skrifa que l'éditeur (egui) : rien n'est compilé deux fois. Monter les deux ensemble |
+| Polices du système | Jamais utilisées | Le même texte s'affiche pareil sur tous les ordinateurs, et les captures restent comparables |
+| Dessin des glyphes | `ab_glyph`, comme avant | Parley ne dessine pas ; le rendu des textes latins ne change pas de moteur |
+| Polices de secours | Noto Sans Arabic, Hebrew et Devanagari (OFL, 0,8 Mo) en plus de la CJK, intégrées au client | Un projet créé depuis un modèle n'a aucune police : ses textes japonais ou arabes seraient des carrés vides. Coût : 4,2 Mo dans l'exécutable |
+| Balises | Crochets (`[b]`, `[color=#…]`, `[icon=…]`), seulement si `rich` est vrai | Lisibles dans un JSON, et le message d'un joueur n'est jamais interprété |
+| Sens de lecture | Miroir appliqué au moment du dessin, d'après la langue du jeu | Les écrans `.seui` n'ont rien à prévoir ; les images et les textes ne sont pas retournés |
+| HUD (`UiLabel`) et chat | Pas mis en miroir | Leur position est choisie par le jeu |
+| Options d'un `choice` | Non traduites par `@clé` | Leur libellé est aussi leur valeur enregistrée |
+| Chiffres | 0 à 9 dans toutes les langues ; groupes indiens en hindi (12,34,567) | Usage courant à l'écran et polices plus légères |
+| Traductions arabe, hébreu, hindi | Écrites par l'IA | À faire relire par un locuteur ; chaque jeu peut les remplacer |
+
+## Interface vivante (phase 144) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Fond de la carte | Dessiné une fois d'après la scène (sols, bâtiments, eau, terrain), sur un autre fil, et refait seulement quand le décor change | Rien à fournir pour un débutant, et presque rien par image. Une deuxième caméra vue de dessus redessinerait toute la scène à chaque image |
+| Jeu qui connaît mieux son monde | Il donne son fond (`world_map::set_ground`) et le joueur suivi (`set_focus`) | La ville de démo dessine ses rues et ses parcs d'après son plan |
+| Orientation | Le nord est l'axe −Z ; la minimap tourne avec la caméra, la grande carte garde le nord en haut | Usage courant des jeux en monde ouvert ; réglable par `rotate` |
+| Panneaux 3D | Dessinés après la mise à l'échelle et les effets, avec le test de profondeur de la scène | Le texte reste net et garde ses couleurs. Conséquence : ils ne reçoivent ni lumière ni ombre, et n'apparaissent pas dans les reflets |
+| Image d'un panneau | Refaite seulement quand son contenu change | Un écran immobile ne coûte qu'un rectangle |
+| Thème | Un fichier `ui/theme.toml` : une base livrée et les couleurs à remplacer | Un jeu change d'allure sans toucher à ses écrans |
+| Contraste | Seuil WCAG AA (4,5) : signalé, jamais imposé | L'auteur garde la main ; le joueur a le contraste élevé |
+| Transition par défaut | Fondu de 0,16 s, qui ne bloque jamais les entrées | Un menu doit répondre tout de suite |
+| Mouvement réduit | Coupe les transitions et le flou de mouvement | Les deux causes de gêne que l'interface et le rendu ajoutent d'eux-mêmes |
+| Coût | Calcul mesuré sur le HUD complet, minimap et cent repères : 0,37 ms par image sans optimisation du compilateur | Critère de la phase : moins de 1 ms par image. Le dessin par la carte graphique reste à mesurer sur le PC fixe |
+| Hors de cette phase | Lecteur d'écran, maintenir ou basculer, alerte de flashs | Phase 165 |
+
 ## Déplacer un objet dans une grande scène 3D (suite des phases 65 et 146)
 
 | Sujet | Décision | Raison |
@@ -1374,3 +1576,40 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Objets nouveaux | Jusqu'à 64 à la fois, ils entrent parmi les mobiles ; au-delà, le décor est refait avec eux ; un mobile immobile pendant 600 images rejoint le décor | Poser un objet ne coûte pas une reconstruction, charger une cellule n'encombre pas les mobiles |
 | Liste des modèles dans la fenêtre du jeu | L'image montrée prend la liste à la scène au lieu de la copier ; les images intermédiaires de la phase 122 la déplacent, puis elle est remise en place au bit près et rendue. Un numéro de révision empêche une liste plus ancienne de resservir | Sans cela, une scène de 100 000 objets immobiles était relue et recopiée à chaque image |
 | Champ de Lueur | Seule la boîte qui contient l'ancienne et la nouvelle place des objets changés est effacée puis réassemblée ; tout est refait au-delà de 256 changements, pour une image isolée, ou si le dernier assemblage a manqué de place | Résultat identique au bit près à une reconstruction complète (test `partial_updates_give_the_same_field_as_a_full_build`) |
+
+## Outils pour les créateurs (phase 164)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Accord | Deux cases décochées (plantages, statistiques), refus aussi visible que l'accord, question posée une fois, changement d'avis par l'action `privacy` | RGPD : un accord est libre, précis et réversible |
+| Refus | Aucune connexion ouverte et rien d'écrit dans la file d'envoi, vérifié par un faux serveur qui compte les connexions | C'est la seule preuve qui vaille |
+| Données | Numéro au hasard, début arrondi à l'heure, noms de dossiers personnels retirés, derniers messages du jeu jamais envoyés | Le journal peut contenir une discussion |
+| Adresses | `https` obligatoire hors de la machine, aucune redirection suivie | L'accord donné pour un serveur ne vaut pas pour un autre |
+| Fiche de plantage | Empreinte : fichier, fonction et forme du message ; la ligne n'y entre que si la fonction est inconnue | Un bug garde sa fiche quand le fichier bouge un peu |
+| Niveau abandonné | Dernier niveau d'un joueur qui n'est pas revenu depuis 7 jours (réglable) | Un joueur qui dort n'a pas abandonné |
+| Hébergement | Programme `se_creator` à part, fichiers lisibles, ou routes ajoutées au portail si son dossier contient `createurs/` | Le créateur reste maître des données ; un portail déjà en ligne ne change pas |
+| Jeton du créateur | Dans le dossier de l'utilisateur, jamais dans le `.seproj`, masqué dans le journal IA | Un projet partagé n'ouvre pas le tableau de bord |
+| Serveur d'essai | Port 7950 de `127.0.0.1`, relancé tout seul à la lecture des chiffres | Essayer sans rien publier |
+| Parties en ligne | Compte sans e-mail, relié à un autre PC par un code de huit lettres valable dix minutes et une seule fois ; code saisi à l'écran lettre par lettre | Aucune donnée personnelle ; marche à la manette |
+| Conflit | Rien n'est écrasé : garder celle de ce PC, celle en ligne, ou les deux | Le joueur seul sait laquelle compte |
+| Contenu d'une partie | Toute la scène et l'état des scripts, au tick suivant l'appel | L'état vit dans l'ECS : rien à lister pour un débutant |
+| Multijoueur | `save.*` refusé sur un serveur et en ligne ; l'accord est demandé aussi en rejoignant une partie, et la réponse vaut pour le solo ; `/vieprivee` dans le chat rouvre l'écran ; ni robot, ni casque VR | Les personnages y sont gardés par la persistance du serveur ; un jeu en ligne n'a pas toujours de menu de pause |
+
+## Joueur modifié qui envoie sans arrêt (chasse aux bugs) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Voix | 55 trames par seconde et par orateur, une demi-seconde d'avance ; le reste est oublié et compté (`flooded`) | Chaque trame part vers tous ceux qui entendent : 7 000 trames par seconde arrivaient chez le voisin |
+| Tir refusé | Réponse au seul tireur | Diffusé sur le canal fiable, il remplissait celui des voisins jusqu'à les déconnecter |
+| Messages fiables | 64 lus par tick et par joueur, 16 tirs ; les suivants attendent dans son canal | La mémoire du canal est bornée : seul celui qui inonde est déconnecté |
+| Signalements | 5 par joueur en 5 minutes, 2 000 gardés | Un joueur ne doit pas enterrer les signalements des autres |
+| Joueur muet | Son micro est coupé aussi | Une sanction qui se contourne par la voix ne sert à rien |
+| Journal du serveur | 40 lignes par joueur toutes les 10 secondes, sans caractère de contrôle | Sinon il remplit le disque ou fabrique de fausses lignes |
+
+## Tests de main non refaits quand le contenu est déjà testé — 2026-12-22
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Fusion d'un lot dans `main` | « Clippy et tests » sauté si `main` a le même arbre git que la PR d'intégration, dont la CI est réussie | Même contenu, même machine : 30 minutes de PC fixe pour le même résultat |
+| En cas de doute | La CI complète tourne (contenu différent, `main` avancé entre-temps, autre branche, dépôt dérivé, API muette) | Un contrôle qui se trompe doit coûter du temps, jamais laisser passer un défaut |
+| Toujours refaits | Format, audit des failles, client navigateur | Courts, et une faille peut être publiée entre-temps |

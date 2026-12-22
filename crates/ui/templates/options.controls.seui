@@ -12,7 +12,7 @@
       0,
       0
     ],
-    "background": "#0c0d10@0.6",
+    "background": "scrim@0.6",
     "children": [
       {
         "type": "panel",

@@ -37,15 +37,49 @@ Ouvrir une porte, ramasser un objet (touche E) ou tirer (clic gauche) se voit **
 
 Rien à programmer : demandez à l'IA de poser une porte (`nav_door_add`) ou un objet (`action_object_add`). Sur un serveur en marche, `action_probe` mesure ce que ressent un joueur à la latence de votre choix.
 
+## Fluide même sur une mauvaise connexion
+
+En Wi-Fi ou en 4G, des paquets se perdent et d'autres arrivent en retard. Les autres joueurs continuent pourtant d'avancer sans à-coups : leur retard d'affichage s'allonge juste ce qu'il faut, et leur mouvement est prolongé un court instant quand le serveur se tait.
+
+En jeu, **F8** affiche l'état de la connexion : aller-retour, pertes, débit et une barre par dixième de seconde (rouge : une mise à jour du serveur manque).
+
+Tout marche sans réglage. La section `[smoothing]` du `.seserver`, ou l'outil MCP `net_smoothing` en cours de partie, change les limites :
+
+```toml
+[smoothing]
+min_delay_ms = 100   # retard sur une bonne connexion
+max_delay_ms = 200   # retard maximal quand elle se dégrade
+extend_ms = 250      # durée du mouvement prolongé
+```
+
+`net_probe` connecte deux joueurs témoins avec les pertes et la variation de votre choix, puis compte les sauts et les arrêts visibles.
+
 ## Persistance
 
 Les joueurs et le monde sont sauvegardés dans **PostgreSQL** par lots, et à chaque déconnexion. Un joueur coupé se **reconnecte par jeton** et retrouve sa position.
+
+Chaque joueur garde aussi son inventaire, son argent, ses compétences et ses quêtes. Un changement est écrit sur le disque du serveur avant d'être montré : si le serveur plante ou si la base est coupée, rien n'est perdu. Pour garder autre chose, listez les composants dans le `.seserver`, ou demandez-le à l'IA (outil `player_save`) :
+
+```toml
+[player_save]
+keep = ["Inventory", "Wallet", "Skills", "QuestLog"]   # à l'abri dès qu'ils changent
+periodic = ["Job", "CriminalRecord", "Data"]           # une fois par seconde
+```
+
+### Vérifier que votre serveur tient la durée
+
+```
+server --endurance essai-24h
+```
+
+Un serveur témoin tourne pendant 24 h avec 1000 bots et 50 joueurs, pendant que le réseau, la base et le serveur sont coupés à tour de rôle. `essai-24h/rapport.html` dit si la mémoire est stable, si des objets ont été perdus et si le serveur a tenu sa cadence. Il faut une base PostgreSQL (`SE_DATABASE_URL`). Ajoutez `--endurance-seconds 600` pour un premier essai de dix minutes, ou demandez à l'IA : `endurance_start`, `endurance_status`, `endurance_stop`.
 
 ## Au-delà de 1000 joueurs
 
 - **Sharding** : plusieurs serveurs se partagent la carte ; un joueur passe d'une zone à l'autre sans le voir.
 - **File d'attente** et liste de serveurs, comptes.
-- **Voix et chat de proximité**, canaux radio et téléphone.
+- **Voix et chat de proximité**, canaux radio et téléphone. La voix est encodée en Opus : environ 2,7 Ko/s par personne qui parle.
+- **Sons du monde** : une caisse qui tombe au serveur s'entend chez tous les joueurs proches, au moment où ils la voient toucher le sol.
 
 ## Sécurité et exploitation
 

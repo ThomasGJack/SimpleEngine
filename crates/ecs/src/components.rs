@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 /// Position, rotation et échelle d'une entité dans le monde 2D.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[component(summary_tick)]
 #[serde(deny_unknown_fields)]
 pub struct Transform {
     /// Position en mètres (Y vers le haut).

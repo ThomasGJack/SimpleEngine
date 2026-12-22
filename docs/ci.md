@@ -44,6 +44,13 @@ Pour un débogueur : `CARGO_PROFILE_DEV_DEBUG=full cargo build`.
 Un nouveau push annule la CI précédente d'une PR, jamais celle de `main` : chaque fusion garde
 son propre résultat.
 
+Quand `main` reçoit exactement le contenu que la CI de la PR d'intégration vient de réussir, le job
+« Clippy et tests » n'est pas refait : il occuperait le PC fixe 30 minutes pour le même résultat.
+`scripts/ci-deja-teste.sh` exige que le commit soit une fusion, que son arbre git soit celui de la
+PR, que `main` ait déjà été dans la PR et que la CI de cette PR soit réussie, depuis une branche
+`chore/integration-lot-*` de ce dépôt. Une seule condition manquante, et la CI complète tourne. Le
+format, l'audit des failles et le client navigateur tournent toujours.
+
 ### Briques non Rust
 
 Le moteur est en Rust (phase 148). Le test `native_deps` de `se_build`, lancé avec les autres,
@@ -84,8 +91,14 @@ d'intégration ouverte à la fois** (branche `chore/integration-lot-<N>`, PR en 
    l'historique de chaque piste. On supprime la branche et on ouvre le lot suivant.
 
 Un correctif urgent peut encore passer par sa propre petite PR, marquée prête tout de suite.
-Après la fusion, la CI repasse une fois sur `main` (elle remplit le cache et vérifie le
-résultat de la fusion).
+Après la fusion, la CI repasse sur `main`, sans refaire les tests si le contenu est exactement
+celui de la PR d'intégration (voir « Une CI par fusion dans main »).
+
+## Android
+
+`.github/workflows/android.yml` tourne sur les machines de GitHub : ni les conteneurs ni le PC fixe n'ont le kit Android. Il fabrique l'APK de Pong et du circuit pour `arm64-v8a` et `x86_64`, les fait relire par `aapt2`, `apksigner` et `zipalign`, puis lance la version `x86_64` dans un émulateur (`scripts/essai-android.sh` : toucher, retour à l'accueil, reprise, images par seconde, captures). Les images par seconde d'un émulateur ne disent rien d'un téléphone.
+
+La publication (`release.yml`) compile le runtime Android dans un job à part et le met dans les installeurs. Pour un installeur fabriqué à la main : `sebuild --android-runtime target/android-runtime` avant `scripts/package-installer`, sur une machine qui a le NDK.
 
 ## Runner interne (PC fixe)
 

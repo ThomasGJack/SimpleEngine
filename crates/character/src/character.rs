@@ -109,6 +109,8 @@ pub struct PartDraw {
     pub tint: [f32; 4],
     /// Blend shapes de la pièce et leur poids.
     pub morphs: BTreeMap<String, f32>,
+    /// Pièce souple : bouge dans le vent.
+    pub soft: Option<crate::SoftPart>,
 }
 
 /// Couleur « #rrggbb » → RVB sRGB 0..1.
@@ -484,6 +486,7 @@ impl Character {
                     1.0,
                 ],
                 morphs,
+                soft: part.soft,
             });
         }
         out

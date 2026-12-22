@@ -12,7 +12,7 @@
     "children": [
       {
         "type": "panel",
-        "background": "#18191c@0.95",
+        "background": "bg@0.95",
         "radius": 16,
         "border": "border",
         "padding": 32,

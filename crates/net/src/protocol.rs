@@ -57,8 +57,11 @@ pub struct AccountProof {
 /// 18 = phase 115 (réglages du personnage dans `welcome`, état de marche exact du joueur dans
 /// son instantané, pose exacte des obstacles à l'arrêt) ;
 /// 19 = phase 141 (partie du corps et point d'arrivée dans un résultat de tir, portes, objets et
-/// armes répliqués, gestes confirmés par le serveur).
-pub const PROTOCOL_VERSION: u32 = 19;
+/// armes répliqués, gestes confirmés par le serveur) ;
+/// 20 = phase 119 (objets brisés et corps mous, trames de module binaires) ;
+/// 21 = phase 130 (voix en Opus, chocs et frottements du monde envoyés aux joueurs proches) ;
+/// 22 = phase 158 (élan donné par le vent dans l'état de marche).
+pub const PROTOCOL_VERSION: u32 = 22;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,6 +92,9 @@ const KIND_SNAPSHOT: u8 = 3;
 pub const KIND_VOICE_UP: u8 = 6;
 /// Phase 36 : premier octet d'une trame de voix serveur → client (canal non fiable).
 pub const KIND_VOICE_DOWN: u8 = 7;
+/// Phase 119 : premier octet d'une trame binaire de module serveur → client, sur les deux
+/// canaux. Suivent la sorte (un octet) et un contenu opaque pour le réseau.
+pub const KIND_MODULE_DOWN: u8 = 9;
 
 /// Configuration des canaux `renet2`, identique côté serveur et client.
 #[must_use]
@@ -379,7 +385,12 @@ pub enum ServerMessage {
         /// Réglages du personnage (phase 115), pour une prédiction identique au serveur.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         character: Option<serde_json::Value>,
+        /// Réglages de fluidité du serveur (phase 140) ; absents : ceux par défaut.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        smoothing: Option<crate::interpolation::SmoothingSettings>,
     },
+    /// Réglages de fluidité changés en cours de partie (phase 140).
+    Smoothing(crate::interpolation::SmoothingSettings),
     /// Handshake refusé ; le serveur coupe la connexion juste après.
     Reject {
         /// Raison structurée.

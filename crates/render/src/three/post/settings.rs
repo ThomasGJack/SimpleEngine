@@ -799,7 +799,7 @@ impl Default for RayTracingSettings {
             enabled: false,
             shadows: true,
             shadow_softness: 0.5,
-            shadow_samples: 1,
+            shadow_samples: 2,
             reflections: true,
             reflection_roughness: 1.0,
             ao: true,
@@ -910,6 +910,14 @@ pub struct PostSettings {
     /// Phase 96 : SSAO et reflets en espace écran calculés en demi-résolution (quatre fois
     /// moins de pixels), puis ramenés à pleine résolution en suivant la profondeur.
     pub half_res_effects: bool,
+    /// Phase 144 : filtre de couleur du joueur (daltonisme), en RGB linéaire, appliqué à
+    /// l'image finale. Réglage de la personne qui joue, jamais écrit dans une scène.
+    #[serde(skip, default = "no_filter")]
+    pub color_matrix: se_color::ColorMatrix,
+}
+
+fn no_filter() -> se_color::ColorMatrix {
+    se_color::IDENTITY
 }
 
 impl Default for PostSettings {
@@ -975,6 +983,7 @@ impl PostSettings {
             culling: Culling::default(),
             streaming: Streaming::default(),
             budget: FrameBudget::default(),
+            color_matrix: no_filter(),
             cadence: Cadence::default(),
             myriade: Myriade::default(),
             half_res_effects: true,
