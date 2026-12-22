@@ -180,6 +180,18 @@ impl ComponentRegistry {
         Ok(())
     }
 
+    /// Nombre de composants enregistrés.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// `true` si aucun composant n'est enregistré.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
     /// Noms enregistrés, dans l'ordre alphabétique.
     #[must_use]
     pub fn names(&self) -> Vec<&'static str> {

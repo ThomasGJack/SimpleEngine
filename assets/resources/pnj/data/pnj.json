@@ -30,6 +30,9 @@
       "vars": { "alerte": 0, "fatigue": 10 },
       "drift": { "fatigue": 0.05, "alerte": -0.5 },
       "tree": { "type": "selector", "children": [
+        { "type": "sequence", "children": [{ "type": "condition", "var": "sees", "op": ">", "value": 50 }, { "type": "action", "action": "sentinelle_poursuivre" }] },
+        { "type": "sequence", "children": [{ "type": "condition", "var": "searches", "op": ">", "value": 50 }, { "type": "action", "action": "sentinelle_fouiller" }] },
+        { "type": "sequence", "children": [{ "type": "condition", "var": "hears", "op": ">", "value": 50 }, { "type": "action", "action": "sentinelle_verifier" }] },
         { "type": "sequence", "children": [{ "type": "condition", "var": "alerte", "op": ">", "value": 50 }, { "type": "action", "action": "poursuivre" }] },
         { "type": "sequence", "children": [{ "type": "condition", "var": "fatigue", "op": ">", "value": 70 }, { "type": "action", "action": "se_reposer" }] },
         { "type": "action", "action": "patrouiller" }
