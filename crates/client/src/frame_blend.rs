@@ -493,13 +493,6 @@ pub struct Shown {
 }
 
 impl Shown {
-    /// L'image ne sera plus montrée : ses listes resservent à la suivante.
-    pub fn recycle(self, models: &mut crate::view3d::SceneModels) {
-        if let Picture::Scene3d(frame) = self.picture {
-            frame.recycle(models);
-        }
-    }
-
     /// Phase 122, jeu en réseau : `picture` est le nouvel état du monde, à la position `goal`.
     /// L'affichage y va depuis la position `drawn`, où l'image a été dessinée en dernier.
     pub fn advance(

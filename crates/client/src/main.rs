@@ -1974,9 +1974,6 @@ impl App {
         let Some(renderer) = &mut self.renderer else {
             return Ok(());
         };
-        if let Some(shown) = self.shown.take() {
-            shown.recycle(&mut self.models);
-        }
         let (status, picture) = if is_3d {
             let (status, frame) = view3d::render_window_kept(
                 renderer,
