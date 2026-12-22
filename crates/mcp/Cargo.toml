@@ -8,7 +8,9 @@ publish.workspace = true
 
 [dependencies]
 se_core.workspace = true
+se_compat.workspace = true
 se_anim.workspace = true
+se_combat.workspace = true
 se_ecs.workspace = true
 se_shader.workspace = true
 se_command.workspace = true
@@ -37,12 +39,13 @@ se_gen.workspace = true
 se_gamegen.workspace = true
 se_world.workspace = true
 se_nav.workspace = true
+se_physics.workspace = true
+se_senses.workspace = true
 se_brain.workspace = true
 se_populate.workspace = true
 se_proc.workspace = true
 se_terrain.workspace = true
 se_building.workspace = true
-se_physics.workspace = true
 se_vehicle.workspace = true
 se_trail.workspace = true
 se_vcs.workspace = true

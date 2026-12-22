@@ -230,7 +230,29 @@ pub struct GameData {
     pub sources: Vec<String>,
 }
 
+/// Cerveau `sentinelle` et ses actions, fournis avec le moteur (phase 138).
+const SENTINEL: &str = include_str!("npc/sentinel.json");
+const RESIDENT: &str = include_str!("lives/habitant.json");
+
 impl GameData {
+    /// Définitions fournies avec le moteur ; celles du projet les remplacent.
+    ///
+    /// # Errors
+    /// JSON embarqué invalide (vérifié par les tests).
+    pub fn merge_builtin(&mut self) -> GameResult<()> {
+        for (source, text) in [
+            ("moteur/sentinelle.json", SENTINEL),
+            ("moteur/habitant.json", RESIDENT),
+        ] {
+            let file: DataFile = serde_json::from_str(text).map_err(|e| GameplayError::Data {
+                path: source.to_owned(),
+                message: e.to_string(),
+            })?;
+            self.merge(file, source)?;
+        }
+        Ok(())
+    }
+
     /// Données vides, fichiers cherchés sous `root`.
     #[must_use]
     pub fn new(root: impl Into<PathBuf>) -> Self {

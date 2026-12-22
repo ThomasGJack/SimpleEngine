@@ -23,6 +23,7 @@ mod collab;
 mod deploy;
 mod layers;
 mod liquid;
+mod lives;
 mod matter;
 mod particles;
 mod pixel;
@@ -33,6 +34,7 @@ pub use cine::CinePanel;
 pub use collab::CollabWindow;
 pub use deploy::DeployWindow;
 pub use layers::LayersPanel;
+pub use lives::LivesPanel;
 pub use particles::ParticlesPanel;
 pub use talk::TalkPanel;
 mod reflection;
@@ -47,6 +49,8 @@ pub use pantin::PantinPanel;
 pub use semis::SemisPanel;
 mod mods;
 pub use mods::ModsPanel;
+mod compat;
+pub use compat::CompatWindow;
 mod scene3d;
 mod tutorial;
 mod unsaved;
@@ -310,6 +314,10 @@ pub struct EditorUi {
     pub talk: TalkPanel,
     /// Instinct : vue dialogue (sinon cerveaux).
     pub brain_dialogue: bool,
+    /// Onglet « Vies » du panneau Instinct (phase 163), devant les deux autres.
+    pub brain_lives: bool,
+    /// Vies des habitants.
+    pub lives: LivesPanel,
     /// Éditeur d'UI (écrans `.seui`).
     pub ui_editor: UiEditorPanel,
     /// Panneau « Semis » (phase 82).
@@ -324,6 +332,8 @@ pub struct EditorUi {
     pub tool: GizmoTool,
     /// Fenêtre des raccourcis (F1).
     pub show_shortcuts: bool,
+    /// Fenêtre « Mettre à jour le projet » (phase 157).
+    pub compat: CompatWindow,
     want_frame_selection: bool,
     gizmo_drag: Option<GizmoDrag>,
     /// Sprite à ouvrir dans le panneau Pixel art (palette).
@@ -420,6 +430,8 @@ impl Default for EditorUi {
             collab: CollabWindow::default(),
             talk: TalkPanel::default(),
             brain_dialogue: false,
+            brain_lives: false,
+            lives: LivesPanel::default(),
             ui_editor: UiEditorPanel::default(),
             semis: SemisPanel::default(),
             pantin: PantinPanel::default(),
@@ -427,6 +439,7 @@ impl Default for EditorUi {
             palette: CommandPalette::default(),
             tool: GizmoTool::default(),
             show_shortcuts: false,
+            compat: CompatWindow::default(),
             want_frame_selection: false,
             gizmo_drag: None,
             pending_sprite: None,
@@ -540,6 +553,7 @@ impl EditorUi {
         if self.show_shortcuts {
             self.shortcuts_window(ui.ctx());
         }
+        self.compat_window(ui.ctx(), state);
         self.new_scene_window(ui.ctx(), state);
         self.unsaved_windows(ui.ctx(), state, viewport);
         if self.palette.open {
@@ -997,6 +1011,10 @@ impl EditorUi {
                 }
                 if ui.button("Enregistrer          Ctrl+S").clicked() {
                     state.save_scene();
+                    ui.close();
+                }
+                if ui.button("Mettre à jour le projet…").clicked() {
+                    self.compat.show(state);
                     ui.close();
                 }
                 if ui
@@ -1511,20 +1529,21 @@ impl TabViewer for Viewer<'_> {
             Tab::Mods => self.mods_ui(ui),
             Tab::Brains => {
                 ui.horizontal(|ui| {
-                    if ui
-                        .selectable_label(!self.ui_state.brain_dialogue, "Cerveaux")
-                        .clicked()
-                    {
-                        self.ui_state.brain_dialogue = false;
-                    }
-                    if ui
-                        .selectable_label(self.ui_state.brain_dialogue, "Dialogue")
-                        .clicked()
-                    {
-                        self.ui_state.brain_dialogue = true;
+                    let u = &mut self.ui_state;
+                    for (label, dialogue, lives) in [
+                        ("Cerveaux", false, false),
+                        ("Dialogue", true, false),
+                        ("Vies", false, true),
+                    ] {
+                        let on = (u.brain_dialogue, u.brain_lives) == (dialogue, lives);
+                        if ui.selectable_label(on, label).clicked() {
+                            (u.brain_dialogue, u.brain_lives) = (dialogue, lives);
+                        }
                     }
                 });
-                if self.ui_state.brain_dialogue {
+                if self.ui_state.brain_lives {
+                    self.lives_ui(ui);
+                } else if self.ui_state.brain_dialogue {
                     self.talk_ui(ui);
                 } else {
                     self.brain_ui(ui);
@@ -1598,7 +1617,9 @@ impl Viewer<'_> {
         }
 
         // Zoom (molette) autour du curseur, déplacement (clic droit / milieu).
-        if response.hovered() {
+        // La molette va au jeu en lecture, s'il s'en sert (phase 131).
+        let wheel_to_game = playing && self.state.game_io.uses_wheel();
+        if response.hovered() && !wheel_to_game {
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
             if scroll != 0.0 {
                 let factor = (-scroll * 0.002).exp();
@@ -2650,7 +2671,10 @@ fn list_files(root: &std::path::Path) -> Vec<PathBuf> {
             let path = entry.path();
             if path.is_dir() {
                 stack.push(path);
-            } else {
+            } else if path
+                .extension()
+                .is_none_or(|e| e != se_core::META_EXTENSION)
+            {
                 out.push(path);
             }
             if out.len() > 2000 {

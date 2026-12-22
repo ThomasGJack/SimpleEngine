@@ -97,6 +97,11 @@ impl ClothSystem {
         }
     }
 
+    /// Le GPU a été perdu (phase 120) : les tissus repartent de leur pose.
+    pub fn gpu_lost(&mut self) {
+        self.states.clear();
+    }
+
     /// Temps réel écoulé depuis l'appel précédent (borné entre 1/300 et 1/30 s).
     pub fn tick(&mut self) -> f32 {
         let now = std::time::Instant::now();
@@ -149,7 +154,7 @@ impl ClothSystem {
         cloth: &Cloth,
         key: String,
     ) -> Result<ClothState> {
-        let mut data = ModelData::from_glb_file(self.asset_root.join(model_path))?;
+        let mut data = ModelData::from_glb_file(se_core::asset_path(&self.asset_root, model_path))?;
         let skeleton = data.skeleton.clone();
         let mesh = data
             .meshes

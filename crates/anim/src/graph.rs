@@ -662,6 +662,28 @@ impl AnimGraph {
             .sum()
     }
 
+    /// Clip dominant de l'état courant : nom, instant (s, tours compris) et boucle. Sert aux
+    /// événements et au déplacement portés par le clip (phase 125).
+    pub(crate) fn dominant<'a>(
+        &self,
+        asset: &'a AnimGraphAsset,
+        clips: &dyn Fn(&str) -> Option<Arc<AnimationClip>>,
+    ) -> Option<(&'a str, f32, bool)> {
+        let def = asset.states.get(&self.state)?;
+        let children = Self::children(&def.motion);
+        if !children.iter().any(|(c, _)| crate::is_authored_clip(c)) {
+            return None;
+        }
+        let mut w = Vec::new();
+        self.weights(asset, &def.motion, &mut w);
+        let ((clip, looping), _) = children
+            .into_iter()
+            .zip(w)
+            .rev()
+            .max_by(|a, b| a.1.total_cmp(&b.1))?;
+        Some((clip, self.phase * clips(clip)?.duration, looping))
+    }
+
     /// Pose d'un état au temps normalisé `phase` (enfants synchronisés en phase).
     fn state_pose(
         &self,

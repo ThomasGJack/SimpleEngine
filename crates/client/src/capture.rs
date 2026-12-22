@@ -33,6 +33,7 @@ impl Capturer {
     #[must_use]
     pub fn new(asset_root: impl Into<std::path::PathBuf>, filter: TextureFilter) -> Self {
         let asset_root = asset_root.into();
+        se_core::register_asset_root(&asset_root);
         Self {
             renderer: None,
             textures: SceneTextures::new(asset_root.clone()),
@@ -86,6 +87,42 @@ impl Capturer {
         engine: &mut Engine,
         request: &ScreenshotRequest,
     ) -> Result<Vec<u8>, String> {
+        // Phase 120 : perte du GPU provoquée pour un essai, ou réelle depuis la dernière
+        // capture. Le rendu est recréé et la capture refaite une fois.
+        if engine
+            .world
+            .remove_resource::<se_ecs::GpuLossRequest>()
+            .is_some()
+            && let Some((_, _, r)) = &self.renderer
+        {
+            r.gpu().health.force_loss(&r.gpu().device);
+        }
+        let started = std::time::Instant::now();
+        let mut image = None;
+        if self.lost().is_none() {
+            image = Some(self.capture_once(engine, request));
+        }
+        let Some(reason) = self.lost() else {
+            return image.unwrap_or_else(|| Err("capture impossible : pas de rendu".to_owned()));
+        };
+        self.renderer = None;
+        crate::gpu_recovery::forget_in_world(&mut engine.world);
+        let image = self.capture_once(engine, request)?;
+        crate::gpu_recovery::record(&mut engine.world, started, reason);
+        Ok(image)
+    }
+
+    fn lost(&self) -> Option<String> {
+        self.renderer
+            .as_ref()
+            .and_then(|(_, _, r)| r.gpu().health.lost())
+    }
+
+    fn capture_once(
+        &mut self,
+        engine: &mut Engine,
+        request: &ScreenshotRequest,
+    ) -> Result<Vec<u8>, String> {
         let size = (request.width, request.height);
         if self
             .renderer
@@ -98,7 +135,8 @@ impl Capturer {
             self.renderer = Some((size.0, size.1, renderer));
             // Nouveau contexte GPU : les textures doivent être rechargées.
             self.textures = SceneTextures::new(self.asset_root.clone());
-            self.models = SceneModels::new(self.asset_root.clone());
+            self.models.gpu_lost();
+            self.hud.gpu_lost();
             self.lit2d = None;
             self.ui = se_ui::UiRenderer::new(self.asset_root.clone());
             if let Some(report) = &self.last_sync {
@@ -115,20 +153,50 @@ impl Capturer {
                 .world
                 .insert_resource(gpu_capabilities(renderer.gpu()));
         }
-        if view3d::has_3d(&mut engine.world) {
+        let is_3d = view3d::has_3d(&mut engine.world);
+        // Phase 131 : vues des joueurs, sauf si l'appel impose son point de vue.
+        let free_view = request.center.is_some() || request.view_height.is_some();
+        let views = if is_3d || free_view {
+            Vec::new()
+        } else {
+            let alpha = engine.alpha();
+            crate::split_view::views_2d(&mut engine.world, alpha)
+        };
+        let advanced = !is_3d && view2d::has_advanced_2d(&mut engine.world);
+        // Interface posée par-dessus la 3D, la 2D éclairée et les vues des joueurs.
+        let screen = Camera2d::new(Vec2::ZERO, se_ui::DEFAULT_VIRTUAL_HEIGHT);
+        let traced = engine.world.contains_resource::<se_ecs::PathTraceRequest>();
+        if (is_3d && request.eye.is_none() && !traced) || advanced || !views.is_empty() {
+            let sprites =
+                interface_sprites(&mut self.hud, &mut self.ui, engine, renderer, &screen, size)?;
+            if !sprites.is_empty() {
+                renderer.set_overlay(screen, sprites);
+            }
+        }
+        if is_3d {
             // Scène 3D : vue de sa caméra, ou de `eye` / `look_at` (`center` / `view_height`
             // ne servent qu'en 2D).
             let view = (request.eye.map(Vec3::from), request.look_at.map(Vec3::from));
-            // Textes du jeu (score, consignes) par-dessus la 3D, comme dans la fenêtre.
-            let labels = crate::hud::visible_labels(engine);
-            let camera = Camera2d::new(Vec2::ZERO, 10.0);
-            let hud = self
-                .hud
-                .sprites(&labels, renderer, &camera, size)
-                .map_err(|e| format!("HUD : {e:#}"))?;
-            renderer.set_overlay(camera, hud);
             // Phase 24 : capture path tracée si l'outil l'a demandé.
             let image = match engine.world.remove_resource::<se_ecs::PathTraceRequest>() {
+                Some(pt) if pt.compare => {
+                    let report = view3d::compare_offscreen(
+                        renderer,
+                        size,
+                        engine,
+                        &mut self.models,
+                        view,
+                        se_render::PathTraceSettings {
+                            samples: pt.samples,
+                            bounces: pt.bounces,
+                        },
+                    )
+                    .map_err(|e| format!("comparaison impossible : {e:#}"))?;
+                    engine
+                        .world
+                        .insert_resource(reference_comparison(&report).map_err(|e| e.to_string())?);
+                    Ok(report.realtime)
+                }
                 Some(pt) => view3d::render_offscreen_path_traced(
                     renderer,
                     size,
@@ -145,7 +213,7 @@ impl Capturer {
             .map_err(|e| format!("capture impossible : {e:#}"))?;
             return image.to_png().map_err(|e| e.to_string());
         }
-        if view2d::has_advanced_2d(&mut engine.world) {
+        if advanced {
             let (r2d, scene) = self.lit2d.get_or_insert_with(|| {
                 let mut r2d = Renderer2d::new(renderer.gpu(), renderer.format());
                 r2d.set_default_filter(self.filter);
@@ -162,6 +230,7 @@ impl Capturer {
                 alpha,
                 time,
                 (request.center.map(Vec2::from), request.view_height),
+                &views,
             )
             .map_err(|e| format!("capture impossible : {e:#}"))?;
             return image.to_png().map_err(|e| e.to_string());
@@ -192,6 +261,15 @@ impl Capturer {
             &mut load,
         )
         .map_err(|e| format!("{e:#}"))?;
+        if !views.is_empty() {
+            let rects: Vec<_> = views.iter().map(|(v, _)| v.rect).collect();
+            let image = renderer
+                .render_split(&rects, &mut |target| {
+                    crate::split_view::draw_sprites(&views[target.index].1, &sprites, target)
+                })
+                .map_err(|e| format!("capture impossible : {e}"))?;
+            return image.to_png().map_err(|e| e.to_string());
+        }
         let scene_sprites = sprites.len();
         let aspect = size.0 as f32 / size.1 as f32;
         let script_view = se_script_api::camera::view_2d(&mut engine.world, alpha);
@@ -211,28 +289,79 @@ impl Capturer {
                 Camera2d::new(center, height)
             }
         };
-        let labels = crate::hud::visible_labels(engine);
-        let hud = self
-            .hud
-            .sprites(&labels, renderer, &camera, size)
-            .map_err(|e| format!("HUD : {e:#}"))?;
-        sprites.extend(hud);
-        // L'UI en jeu ouverte (HUD, menus) apparaît aussi : l'IA voit ce que voit le joueur.
-        if let Some(flow) = engine.world.get_non_send::<se_ui::UiFlow>() {
-            let layers = flow.visible();
-            if !layers.is_empty() {
-                let ui = self
-                    .ui
-                    .sprites_layers(renderer, &layers, &camera, size)
-                    .map_err(|e| format!("capture de l'UI impossible : {e}"))?;
-                sprites.extend(ui);
-            }
-        }
+        sprites.extend(interface_sprites(
+            &mut self.hud,
+            &mut self.ui,
+            engine,
+            renderer,
+            &camera,
+            size,
+        )?);
         let image = renderer
             .render(&camera, &sprites)
             .map_err(|e| format!("capture impossible : {e}"))?;
         image.to_png().map_err(|e| e.to_string())
     }
+}
+
+/// Phase 149 : résultat d'une comparaison, sous la forme lue par l'outil MCP.
+fn reference_comparison(
+    report: &se_render::ReferenceReport,
+) -> Result<se_ecs::ReferenceComparison, se_render::RenderError> {
+    let c = &report.comparison;
+    let stats = report.reference.stats;
+    Ok(se_ecs::ReferenceComparison {
+        reference_png: report.reference.image.to_png()?,
+        heatmap_png: c.heatmap.to_png()?,
+        difference: c.mean,
+        difference_p95: c.p95,
+        visible_share: c.visible,
+        luminance_ratio: c.luminance_ratio,
+        exposure_ev: report.reference.exposure_ev,
+        regions: c
+            .regions
+            .iter()
+            .map(|r| se_ecs::ReferenceRegion {
+                rect: [r.x, r.y, r.width, r.height],
+                difference: r.difference,
+                direction: r.direction().to_owned(),
+                reference_luminance: r.reference_luminance,
+                realtime_luminance: r.test_luminance,
+            })
+            .collect(),
+        samples: report.reference.samples,
+        instances: stats.instances,
+        emitters: stats.emitters,
+        lights: stats.lights,
+        skipped: stats.skipped,
+        simplified: stats.simplified,
+    })
+}
+
+/// Textes `UiLabel` et écrans `.seui` ouverts, vus par `camera` : l'IA voit ce que voit le
+/// joueur.
+fn interface_sprites(
+    hud: &mut crate::hud::Hud,
+    ui: &mut se_ui::UiRenderer,
+    engine: &mut Engine,
+    renderer: &mut OffscreenRenderer,
+    camera: &Camera2d,
+    size: (u32, u32),
+) -> Result<Vec<se_render::Sprite>, String> {
+    let labels = crate::hud::visible_labels(engine);
+    let mut sprites = hud
+        .sprites(&labels, renderer, camera, size)
+        .map_err(|e| format!("HUD : {e:#}"))?;
+    if let Some(flow) = engine.world.get_non_send::<se_ui::UiFlow>() {
+        let layers = flow.visible();
+        if !layers.is_empty() {
+            sprites.extend(
+                ui.sprites_layers(renderer, &layers, camera, size)
+                    .map_err(|e| format!("capture de l'UI impossible : {e}"))?,
+            );
+        }
+    }
+    Ok(sprites)
 }
 
 /// Phase 24 : capacités du GPU (ray tracing) pour l'outil MCP `get_render_capabilities`.
@@ -242,7 +371,7 @@ pub fn gpu_capabilities(gpu: &se_render::GpuContext) -> se_ecs::GpuCapabilities 
     se_ecs::GpuCapabilities {
         adapter: gpu.adapter_summary(),
         ray_query: rt.ray_query,
-        path_tracing: rt.vertex_return,
+        path_tracing: rt.ray_query,
         reason: rt.reason,
     }
 }

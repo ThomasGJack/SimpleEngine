@@ -53,8 +53,10 @@ pub struct AccountProof {
 /// (instantanés à delta par champ type 8, message `patch`, dictionnaire zstd entraîné) ;
 /// 15 = phase 88 (`hello.mods` : mods du client, refus `mods`) ; 16 = phase 65 (`extension`
 /// du serveur vers le client : décor de la ville vivante) ; 17 = phase 110 (composant
-/// `Parent` : un objet attaché suit son parent chez le client, sans instantané à lui).
-pub const PROTOCOL_VERSION: u32 = 17;
+/// `Parent` : un objet attaché suit son parent chez le client, sans instantané à lui) ;
+/// 18 = phase 115 (réglages du personnage dans `welcome`, état de marche exact du joueur dans
+/// son instantané, pose exacte des obstacles à l'arrêt).
+pub const PROTOCOL_VERSION: u32 = 18;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,9 +79,6 @@ pub const NETCODE_PROTOCOL_ID: u64 = 0x5345_4E45_5400_0001;
 pub const CHANNEL_UNRELIABLE: u8 = 0;
 /// Canal fiable et ordonné : handshake, apparition / mise à jour / disparition d'entités.
 pub const CHANNEL_RELIABLE: u8 = 1;
-
-/// Nombre d'entrées renvoyées à chaque paquet (redondance contre les pertes).
-pub const INPUT_REDUNDANCY: usize = 8;
 
 const KIND_INPUT: u8 = 1;
 const KIND_SNAPSHOT: u8 = 3;
@@ -142,6 +141,9 @@ pub enum ClientMessage {
         seq: u32,
         /// Point visé (m).
         aim: [f32; 2],
+        /// Hauteur du point visé (m) dans un monde 3D (phase 114).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        aim_height: Option<f32>,
         /// Tick serveur affiché par le client au moment du tir.
         render_tick: f64,
     },
@@ -336,6 +338,9 @@ pub enum ServerMessage {
         /// Monde 3D : animation des avatars immobiles (ex. « repos »).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         idle_clip: Option<String>,
+        /// Réglages du personnage (phase 115), pour une prédiction identique au serveur.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        character: Option<serde_json::Value>,
     },
     /// Handshake refusé ; le serveur coupe la connexion juste après.
     Reject {
@@ -590,6 +595,23 @@ pub struct SnapshotEntity {
     pub fields: u8,
 }
 
+impl SnapshotEntity {
+    /// Complète les champs que l'instantané ne porte pas avec ceux de `base`, dernière valeur
+    /// connue (phase 100).
+    #[must_use]
+    pub fn complete(&self, base: &Self) -> Self {
+        let pick = |field: u8| if self.fields & field != 0 { self } else { base };
+        Self {
+            net_id: self.net_id,
+            position: pick(FIELD_POSITION).position,
+            rotation: pick(FIELD_ROTATION).rotation,
+            height: pick(FIELD_HEIGHT).height,
+            flags: pick(FIELD_FLAGS).flags,
+            fields: FIELDS_ALL,
+        }
+    }
+}
+
 /// Champ d'instantané : position dans le plan.
 pub const FIELD_POSITION: u8 = 1;
 /// Champ d'instantané : rotation (lacet en 3D).
@@ -615,7 +637,8 @@ pub const FLAG_MOVING: u8 = 2;
 /// le relit, en pleine précision, pour rejouer les entrées pas encore confirmées.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ControlState {
-    /// Identifiant réseau de l'entité pilotée.
+    /// Identifiant réseau de l'entité pilotée. Celui du joueur lui-même quand il est à pied :
+    /// `data` est alors son [`crate::WalkState`] (phase 115).
     pub net_id: u32,
     /// État encodé (au plus 255 octets).
     pub data: Vec<u8>,

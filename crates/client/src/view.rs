@@ -46,6 +46,8 @@ struct Loaded {
     id: TextureId,
     size: (u32, u32),
     modified: Option<SystemTime>,
+    /// Filtrage imposé par la fiche de l'image (phase 133).
+    filter: Option<TextureFilter>,
 }
 
 fn modified_time(path: &Path) -> Option<SystemTime> {
@@ -74,6 +76,12 @@ impl SceneTextures {
         }
     }
 
+    /// Oublie les textures chargées (GPU perdu, phase 120) ; elles sont relues au prochain
+    /// dessin, depuis les mêmes fichiers.
+    pub fn gpu_lost(&mut self) {
+        self.by_image.clear();
+    }
+
     /// Fichier à lire pour `image` : objet du cache de streaming s'il le contient, sinon
     /// le dossier d'assets local.
     #[must_use]
@@ -81,7 +89,7 @@ impl SceneTextures {
         self.streamed
             .as_ref()
             .and_then(|(root, index)| resolve_in(root, index, image))
-            .unwrap_or_else(|| self.asset_root.join(image))
+            .unwrap_or_else(|| se_core::asset_path(&self.asset_root, image))
     }
 
     /// Prend en compte une synchronisation du streaming : les textures déjà chargées dont
@@ -181,9 +189,26 @@ impl SceneTextures {
                 self.asset_root.display()
             )
         })?;
-        self.by_image
-            .insert(image.to_owned(), Loaded { id, size, modified });
+        self.by_image.insert(
+            image.to_owned(),
+            Loaded {
+                id,
+                size,
+                modified,
+                filter: self.sheet_filter(image),
+            },
+        );
         Ok((id, size))
+    }
+
+    /// Filtrage imposé à `image` par sa fiche d'asset ; `None` : celui du projet.
+    #[must_use]
+    pub fn filter_of(&self, image: &str) -> Option<TextureFilter> {
+        self.by_image.get(image).and_then(|l| l.filter)
+    }
+
+    fn sheet_filter(&self, image: &str) -> Option<TextureFilter> {
+        se_core::asset_filter(&self.asset_root, image)?.parse().ok()
     }
 
     /// Rechargement à chaud : recharge avec `replace` (même identifiant de texture) chaque
@@ -201,9 +226,11 @@ impl SceneTextures {
         for image in names {
             let path = self.path_of(&image);
             let modified = modified_time(&path);
+            let filter = self.sheet_filter(&image);
             let Some(loaded) = self.by_image.get_mut(&image) else {
                 continue;
             };
+            loaded.filter = filter;
             if modified.is_none() || modified == loaded.modified {
                 continue;
             }
@@ -264,7 +291,10 @@ where
             size: sprite.size * transform.scale,
             rotation: transform.rotation,
             color: sprite.color,
-            filter: sprite.filter.map(to_render_filter),
+            filter: sprite
+                .filter
+                .map(to_render_filter)
+                .or_else(|| textures.filter_of(&sprite.image)),
             uv,
         });
     }

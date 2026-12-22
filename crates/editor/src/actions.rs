@@ -163,6 +163,27 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Fichier",
         mcp: tools(&["save_scene"]),
     },
+    // Compatibilité entre versions (phase 157)
+    EditorAction {
+        label: "Mettre à jour le projet…",
+        place: "Fichier",
+        mcp: tools(&["project_compat"]),
+    },
+    EditorAction {
+        label: "Actualiser",
+        place: "Fenêtre Mettre à jour le projet",
+        mcp: tools(&["project_compat"]),
+    },
+    EditorAction {
+        label: "Mettre à jour",
+        place: "Fenêtre Mettre à jour le projet",
+        mcp: tools(&["upgrade_project"]),
+    },
+    EditorAction {
+        label: "Annuler la mise à jour",
+        place: "Fenêtre Mettre à jour le projet",
+        mcp: tools(&["rollback_project"]),
+    },
     // Fenêtres « Modifications non enregistrées » et « Sauvegarde automatique trouvée »
     EditorAction {
         label: "Ne pas enregistrer",
@@ -676,6 +697,37 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Réflexion IA",
         mcp: tools(&["get_script_flow"]),
     },
+    // Vies des habitants (phase 163)
+    EditorAction {
+        label: "(liste) choisir un habitant",
+        place: "Vies",
+        mcp: tools(&["lives_status", "lives_overview", "lives_facts"]),
+    },
+    EditorAction {
+        label: "Créer une ville",
+        place: "Vies",
+        mcp: tools(&["lives_town", "nav_build"]),
+    },
+    EditorAction {
+        label: "Terminer l'alerte",
+        place: "Vies",
+        mcp: tools(&["lives_end_alert"]),
+    },
+    EditorAction {
+        label: "Mettre le feu",
+        place: "Vies",
+        mcp: tools(&["lives_alert"]),
+    },
+    EditorAction {
+        label: "Couper le courant",
+        place: "Vies",
+        mcp: tools(&["lives_alert"]),
+    },
+    EditorAction {
+        label: "Réparer le lieu",
+        place: "Vies",
+        mcp: tools(&["lives_repair"]),
+    },
     // Instinct (phase 67)
     EditorAction {
         label: "(liste) choisir un cerveau",
@@ -742,6 +794,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["proc_graph_run"]),
     },
     // Pantin (phase 80)
+    EditorAction {
+        label: "Poser ici",
+        place: "Pantin",
+        mcp: tools(&["pantin_event"]),
+    },
+    EditorAction {
+        label: "Sans déplacement",
+        place: "Pantin",
+        mcp: tools(&["pantin_root_motion"]),
+    },
     EditorAction {
         label: "Nouveau clip",
         place: "Pantin",

@@ -63,6 +63,15 @@ impl UiRenderer {
         }
     }
 
+    /// Oublie toutes les textures : le moteur de sprites qui les portait n'existe plus (GPU
+    /// perdu, phase 120). Elles sont recréées au prochain dessin.
+    pub fn forget_textures(&mut self) {
+        self.white = None;
+        self.disc = None;
+        self.texts.clear();
+        self.images.clear();
+    }
+
     /// Nombre de textes en cache (tests).
     #[must_use]
     pub fn cached_texts(&self) -> usize {
@@ -246,7 +255,7 @@ impl UiRenderer {
         if let Some(found) = self.images.get(path) {
             return Ok(*found);
         }
-        let image = ImageData::from_png_file(self.asset_root.join(path))?;
+        let image = ImageData::from_png_file(se_core::asset_path(&self.asset_root, path))?;
         let entry = (
             loader.load_texture(&image)?,
             Vec2::new(image.width() as f32, image.height() as f32),

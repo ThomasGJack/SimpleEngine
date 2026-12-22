@@ -159,6 +159,74 @@ fn finalize(@builtin(global_invocation_id) id: vec3<u32>) {
 
 // --- 2. Cache monde -----------------------------------------------------------------------
 
+const GATHER_RAYS: i32 = 6;
+
+// Irradiance mesurée sur place : rayons répartis selon le cosinus autour de `n`. Toujours les
+// mêmes directions : pas de scintillement. Au point touché, le cache monde est en cours
+// d'écriture ; on prend la couleur du champ éclairée par le soleil et par les sondes.
+fn lueur_gather(origin: vec3<f32>, n: vec3<f32>, far: f32, steps: i32) -> vec3<f32> {
+    let side = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), abs(n.x) > 0.5);
+    let t0 = cross(n, side);
+    let t1 = cross(n, t0);
+    let to_sun = -normalize(lueur.sun_dir.xyz);
+    var sum = vec3<f32>(0.0);
+    var count = f32(GATHER_RAYS);
+    for (var i = 0; i < GATHER_RAYS; i++) {
+        let r2 = (f32(i) + 0.5) / f32(GATHER_RAYS);
+        let phi = 2.39996323 * f32(i);
+        let r = sqrt(r2);
+        let dir = t0 * (r * cos(phi)) + t1 * (r * sin(phi)) + n * sqrt(1.0 - r2);
+        let t = lueur_trace(origin, dir, far, steps);
+        if t < 0.0 {
+            sum += lueur_sky(dir);
+            continue;
+        }
+        let hit = origin + dir * t;
+        let c = lueur_cascade_at(hit, 0.5);
+        // Hors des volumes : ciel atténué, comme dans `trace`.
+        if c < 0 {
+            sum += lueur_sky(dir) * 0.25;
+            continue;
+        }
+        // Contact immédiat (champ grossier : le départ touche déjà la surface épaissie) : ce
+        // rayon ne dit rien, les autres comptent pour lui. Y mettre du ciel éclairait les
+        // coins d'une pièce fermée.
+        if t < lueur_voxel(c) * 0.25 {
+            count -= 1.0;
+            continue;
+        }
+        let voxel = lueur_voxel(c);
+        let v = clamp(
+            vec3<i32>(floor((hit + dir * voxel * 0.5 - lueur.cascades[c].xyz) / voxel)),
+            vec3<i32>(0),
+            vec3<i32>(FIELD_X - 1, FIELD_Y - 1, FIELD_Z - 1),
+        );
+        let albedo = min(textureLoad(lueur_field, vec3<i32>(v.x, v.y + FIELD_Y * c, v.z), 0).gba, vec3<f32>(0.9));
+        // Face touchée : axe principal du gradient du champ.
+        let h = voxel;
+        let g = vec3<f32>(
+            lueur_distance(hit + vec3<f32>(h, 0.0, 0.0)).x - lueur_distance(hit - vec3<f32>(h, 0.0, 0.0)).x,
+            lueur_distance(hit + vec3<f32>(0.0, h, 0.0)).x - lueur_distance(hit - vec3<f32>(0.0, h, 0.0)).x,
+            lueur_distance(hit + vec3<f32>(0.0, 0.0, h)).x - lueur_distance(hit - vec3<f32>(0.0, 0.0, h)).x,
+        );
+        var hn = -dir;
+        if dot(g, g) > 1e-8 {
+            hn = normalize(g);
+        }
+        if dot(hn, dir) > 0.0 {
+            hn = -hn;
+        }
+        let base = hit + hn * voxel;
+        var e = lueur_irradiance(base, hn, hn, 0.0).rgb;
+        let ndl = dot(hn, to_sun);
+        if lueur.sun_dir.w > 0.5 && ndl > 0.0 {
+            e += lueur.sun_color.rgb * ndl * lueur_shadow(base, to_sun, far, steps);
+        }
+        sum += albedo * e / LUEUR_PI;
+    }
+    return sum / max(count, 1.0) * LUEUR_PI;
+}
+
 @compute @workgroup_size(4, 4, 4)
 fn light(@builtin(global_invocation_id) id: vec3<u32>) {
     if id.x >= u32(FIELD_X) || id.y >= u32(FIELD_Y * MAX_LUEUR_CASCADES) || id.z >= u32(FIELD_Z) {
@@ -221,14 +289,17 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
             if pdl <= 0.0 {
                 continue;
             }
-            let ratio = dist / pos.w;
-            let window = clamp(1.0 - ratio * ratio * ratio * ratio, 0.0, 1.0);
-            let atten = window * window / (dist * dist + 1.0);
+            let atten = light_falloff(dist * dist, pos.w);
             let vis = lueur_shadow(start, dir, max(dist - voxel, 0.0), 32);
             e += lueur.points[i * 2u + 1u].rgb * atten * pdl * vis;
         }
         // Lumière indirecte (image précédente) : un rebond de plus à chaque image.
-        let irr = lueur_irradiance(p + n * voxel * 0.5, n, n, 0.0);
+        var irr = lueur_irradiance(p + n * voxel * 0.5, n, n, 0.0);
+        if irr.r + irr.g + irr.b <= 0.0 {
+            // Aucune sonde ne voit cette face (ruelle plus étroite que l'écart des sondes,
+            // bord des volumes) : sans rien, elle resterait noire. Quelques rayons d'ici.
+            irr = vec4<f32>(lueur_gather(start, n, far, steps), 1.0);
+        }
         e += irr.rgb;
         textureStore(cache_out, lueur_cache_texel(c, v, face + 6), vec4<u32>(lueur_pack_rgb9e5(irr.rgb)));
         let radiance = albedo * e / LUEUR_PI;

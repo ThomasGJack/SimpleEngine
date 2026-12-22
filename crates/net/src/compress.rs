@@ -17,7 +17,6 @@
 //! ([`LEGACY_DICTIONARY`]) pour comparer.
 
 use zstd::bulk::{Compressor, Decompressor};
-use zstd::zstd_safe::CParameter;
 
 use crate::NetError;
 
@@ -64,8 +63,8 @@ fn io_err(what: &'static str) -> impl Fn(std::io::Error) -> NetError {
 
 /// Compresseur + décompresseur zstd réutilisables (dictionnaire chargé une fois).
 pub struct PacketCodec {
-    compressor: Option<Compressor<'static>>,
-    decompressor: Option<Decompressor<'static>>,
+    compressor: Option<Compressor>,
+    decompressor: Option<Decompressor>,
 }
 
 impl std::fmt::Debug for PacketCodec {
@@ -83,7 +82,7 @@ impl Default for PacketCodec {
 }
 
 impl PacketCodec {
-    /// Prépare les contextes zstd. Si zstd ne peut pas s'initialiser (mémoire), le codec
+    /// Prépare les contextes zstd. Si le dictionnaire est refusé, le codec
     /// reste utilisable : il ne compresse plus rien et la décompression échoue proprement.
     #[must_use]
     pub fn new() -> Self {
@@ -93,14 +92,7 @@ impl PacketCodec {
     /// Codec avec un autre dictionnaire (comparaisons, entraînement).
     #[must_use]
     pub fn with_dictionary(dictionary: &'static [u8]) -> Self {
-        let compressor = Compressor::with_dictionary(LEVEL, dictionary)
-            .and_then(|mut c| {
-                c.set_parameter(CParameter::DictIdFlag(false))?;
-                c.set_parameter(CParameter::ChecksumFlag(false))?;
-                c.set_parameter(CParameter::ContentSizeFlag(true))?;
-                Ok(c)
-            })
-            .ok();
+        let compressor = Compressor::with_dictionary(LEVEL, dictionary).ok();
         let decompressor = Decompressor::with_dictionary(dictionary).ok();
         Self {
             compressor,

@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "language": "en",
+  "name": "English",
+  "strings": {
+    "menu.title": "PONG",
+    "menu.subtitle": "A SimpleEngine demo",
+    "menu.solo": "1 player",
+    "menu.duo": "2 players",
+    "menu.options": "Settings",
+    "menu.quit": "Quit",
+    "options.title": "Settings",
+    "options.music": "Music: < {value} >",
+    "options.effects": "Effects: < {value} >",
+    "options.ui": "Interface: < {value} >",
+    "options.language": "Language: {value}",
+    "options.back": "Back",
+    "pause.title": "Paused",
+    "pause.resume": "Resume",
+    "pause.options": "Settings",
+    "pause.menu": "Main menu",
+    "over.winner": "{player} wins!",
+    "over.replay": "Play again",
+    "over.menu": "Main menu",
+    "player.left": "Player 1",
+    "player.right": "Player 2",
+    "player.cpu": "The computer",
+    "hint.keyboard": "Arrows: select · Enter: confirm · Esc: back",
+    "hint.gamepad": "D-pad: select · A: confirm · B: back",
+    "hud.keyboard": "W / S and ↑ / ↓: paddles · Esc: pause",
+    "hud.gamepad": "Sticks: paddles · Start: pause"
+  }
+}

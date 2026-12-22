@@ -461,7 +461,7 @@ impl LiquidRenderer {
         }))
     }
 
-    fn ensure_pipelines(&mut self, device: &wgpu::Device, samples: u32) {
+    pub(crate) fn ensure_pipelines(&mut self, device: &wgpu::Device, samples: u32) {
         if self.pipelines.iter().any(|(n, _)| *n == samples) {
             return;
         }
@@ -681,36 +681,39 @@ fn pipeline(
             write_mask,
         })
     };
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some(vs),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[],
+    crate::three::pipelines::render(
+        device,
+        &wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some(vs),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState {
+                cull_mode: cull,
+                ..Default::default()
+            },
+            depth_stencil: depth,
+            multisample: wgpu::MultisampleState {
+                count: samples,
+                ..Default::default()
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some(fs),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[
+                    target(formats[0], wgpu::ColorWrites::ALL),
+                    target(formats[1], second),
+                ],
+            }),
+            multiview_mask: None,
+            cache: None,
         },
-        primitive: wgpu::PrimitiveState {
-            cull_mode: cull,
-            ..Default::default()
-        },
-        depth_stencil: depth,
-        multisample: wgpu::MultisampleState {
-            count: samples,
-            ..Default::default()
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: Some(fs),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: &[
-                target(formats[0], wgpu::ColorWrites::ALL),
-                target(formats[1], second),
-            ],
-        }),
-        multiview_mask: None,
-        cache: None,
-    })
+    )
 }
 
 #[cfg(test)]

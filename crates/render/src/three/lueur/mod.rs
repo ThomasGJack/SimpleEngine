@@ -421,7 +421,12 @@ pub(crate) fn compute_source(hardware: bool) -> String {
         },
         1,
     );
-    let source = format!("{}\n{}", include_str!("common.wgsl"), body);
+    let source = format!(
+        "{}\n{}\n{}",
+        include_str!("common.wgsl"),
+        include_str!("../falloff.wgsl"),
+        body
+    );
     if hardware {
         format!("enable wgpu_ray_query;\n{source}")
     } else {
@@ -698,14 +703,17 @@ fn pass(
         bind_group_layouts: &[Some(&layout)],
         immediate_size: 0,
     });
-    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-        label: Some(&label),
-        layout: Some(&pipeline_layout),
-        module,
-        entry_point: Some(entry),
-        compilation_options: wgpu::PipelineCompilationOptions::default(),
-        cache: None,
-    });
+    let pipeline = crate::three::pipelines::compute(
+        device,
+        &wgpu::ComputePipelineDescriptor {
+            label: Some(&label),
+            layout: Some(&pipeline_layout),
+            module,
+            entry_point: Some(entry),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            cache: None,
+        },
+    );
     (layout, pipeline)
 }
 
@@ -1665,7 +1673,15 @@ impl LueurRenderer {
         out
     }
 
-    /// Envoie les champs des modèles au GPU (après un chargement).
+    /// Phase 105 : oublie les images précédentes (image isolée : volumes, champ et sondes
+    /// refaits de zéro).
+    pub fn forget(&mut self) {
+        self.layout = None;
+        self.ground = None;
+        self.frame = 0;
+        self.fast_time = 0.0;
+    }
+
     /// Bas de ce qui est sous l'œil (boîtes des instances qui couvrent sa position en x, z),
     /// recalculé quand la scène change ou que l'œil change de case de 4 m.
     fn ground_under(
@@ -1697,6 +1713,7 @@ impl LueurRenderer {
         ground
     }
 
+    /// Envoie les champs des modèles au GPU (après un chargement).
     fn upload_fields(&mut self, gpu: &GpuContext) {
         if !self.fields_dirty {
             return;

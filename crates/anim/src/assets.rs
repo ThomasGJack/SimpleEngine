@@ -86,7 +86,7 @@ impl AnimAssets {
         {
             return found;
         }
-        let loaded = load_skeleton_glb(&self.root.join(model)).map(Arc::new);
+        let loaded = load_skeleton_glb(&se_core::asset_path(&self.root, model)).map(Arc::new);
         if let Ok(mut map) = self.skeletons.write() {
             map.insert(model.to_owned(), loaded.clone());
         }
@@ -154,7 +154,7 @@ impl AnimAssets {
         target: &Skeleton,
         path: &str,
     ) -> Result<Arc<AnimationClip>, AnimError> {
-        let full = self.root.join(path);
+        let full = se_core::asset_path(&self.root, path);
         if let Ok(mut stamps) = self.authored.write() {
             stamps.insert(path.to_owned(), modified(&full));
         }
@@ -184,7 +184,7 @@ impl AnimAssets {
         if let Some((_, found)) = self.graphs.read().ok().and_then(|m| m.get(path).cloned()) {
             return found;
         }
-        let full = self.root.join(path);
+        let full = se_core::asset_path(&self.root, path);
         let stamp = modified(&full);
         let loaded = std::fs::read_to_string(&full)
             .map_err(|e| format!("fichier illisible ({e})"))
@@ -210,7 +210,7 @@ impl AnimAssets {
         map.retain(|path, (stamp, loaded)| match stamp {
             // Graphe inséré en mémoire : gardé ; fichier absent : réessayé au prochain accès.
             None => loaded.is_ok(),
-            Some(_) => modified(&root.join(path)) == *stamp,
+            Some(_) => modified(&se_core::asset_path(root, path)) == *stamp,
         });
     }
 
@@ -218,7 +218,7 @@ impl AnimAssets {
         let changed: Vec<String> = match self.authored.read() {
             Ok(stamps) => stamps
                 .iter()
-                .filter(|(path, stamp)| modified(&self.root.join(path)) != **stamp)
+                .filter(|(path, stamp)| modified(&se_core::asset_path(&self.root, path)) != **stamp)
                 .map(|(path, _)| path.clone())
                 .collect(),
             Err(_) => return,

@@ -8,11 +8,12 @@
 //! jusqu'à la prochaine fusion.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use glam::{Mat3, Vec3};
 
 use super::model::{MaterialData, MeshData, ModelData, Vertex3d};
-use super::renderer::{ModelId, ModelInstance};
+use super::renderer::{BackgroundJob, ModelId, ModelInstance};
 use crate::ImageData;
 
 /// Modèle « carré vide » : tout y est trop petit pour être vu à la distance de fusion.
@@ -21,22 +22,33 @@ pub(crate) const EMPTY: ModelId = ModelId(u32::MAX);
 pub const HLOD_CELL: f32 = 64.0;
 /// Images de contenu inchangé avant la fusion d'un carré.
 pub(crate) const STABLE_FRAMES: u32 = 8;
-/// Carrés fusionnés au plus par image (étale le coût de construction).
-pub(crate) const BUILDS_PER_FRAME: usize = 2;
+/// Carrés fusionnés en même temps, chacun sur son fil, pendant que le jeu continue.
+pub(crate) const MERGES_AT_ONCE: usize = 4;
+/// Une fusion en cours depuis ce nombre d'images est attendue : le décor lointain finit par
+/// être prêt même si les autres fils sont très occupés.
+pub(crate) const MERGE_MAX_AGE: u32 = 8;
+/// Phase 105 : à partir de ce nombre d'instances, les objets des carrés en attente de fusion
+/// restent hors de la structure des rayons (TLAS) jusqu'à leur fusion. Chaque carré fusionné
+/// la fait reconstruire en entier : avec 200 000 objets, wgpu y passait ~50 ms par image.
+pub(crate) const DEFER_RAYS_ABOVE: usize = 20_000;
 /// Largeur de la palette (texels) ; un carré fusionne au plus `PALETTE_WIDTH²` objets.
 const PALETTE_WIDTH: u32 = 256;
 /// Un modèle plus lourd que ce nombre de triangles (au niveau le plus simple) n'est jamais
 /// fusionné : il garderait trop de géométrie.
 const MAX_SOURCE_TRIANGLES: usize = 4096;
 
-/// Géométrie qu'un modèle apporte à un HLOD : son niveau de détail le plus simple et la
-/// couleur moyenne de chaque matériau (couleur de base × moyenne de la texture, linéaire).
+/// Géométrie qu'un modèle apporte à un HLOD : son niveau de détail le plus simple et sa
+/// couleur moyenne (couleur de base × moyenne de la texture, linéaire), chaque matériau
+/// comptant selon la surface qu'il couvre.
 #[derive(Debug, Clone)]
 pub(crate) struct HlodSource {
     meshes: Vec<MeshData>,
-    colors: Vec<[f32; 4]>,
-    /// (métal, rugosité) de chaque matériau.
-    surfaces: Vec<(f32, f32)>,
+    color: [f32; 4],
+    /// Couleur moyenne des textures seules (blanc sans texture) : une surcharge de matériau
+    /// remplace la couleur de base, pas la texture.
+    texture: [f32; 4],
+    /// Métal et rugosité moyens.
+    surface: (f32, f32),
     /// Boîte du modèle (repère du modèle).
     bounds: (Vec3, Vec3),
 }
@@ -49,19 +61,38 @@ impl HlodSource {
         if triangles == 0 || triangles > MAX_SOURCE_TRIANGLES {
             return None;
         }
-        let colors = model
+        let materials: Vec<([f32; 4], &MaterialData)> = model
             .materials
             .iter()
-            .map(|m| material_color(m, &model.images))
+            .map(|m| (texture_color(m, &model.images), m))
             .collect();
+        let (mut color, mut texture, mut surface) = ([0.0; 4], [0.0; 4], (0.0, 0.0));
+        let mut total = 0.0_f32;
+        for mesh in meshes {
+            let Some((tex, m)) = materials.get(mesh.material) else {
+                continue;
+            };
+            let area = mesh_area(mesh).max(1e-9);
+            for k in 0..4 {
+                color[k] += m.base_color[k] * tex[k] * area;
+                texture[k] += tex[k] * area;
+            }
+            surface.0 += m.metallic * area;
+            surface.1 += m.roughness * area;
+            total += area;
+        }
+        if total > 0.0 {
+            color = color.map(|c| c / total);
+            texture = texture.map(|c| c / total);
+            surface = (surface.0 / total, surface.1 / total);
+        } else {
+            (color, texture, surface) = ([0.8; 4], [1.0; 4], (0.0, 0.5));
+        }
         Some(Self {
             meshes: meshes.to_vec(),
-            colors,
-            surfaces: model
-                .materials
-                .iter()
-                .map(|m| (m.metallic, m.roughness))
-                .collect(),
+            color,
+            texture,
+            surface,
             bounds: model.bounds()?,
         })
     }
@@ -84,8 +115,26 @@ fn linear_to_srgb(c: f32) -> f32 {
     }
 }
 
-fn material_color(m: &MaterialData, images: &[ImageData]) -> [f32; 4] {
-    let mut c = m.base_color;
+fn mesh_area(mesh: &MeshData) -> f32 {
+    let at = |i: u32| {
+        mesh.vertices
+            .get(i as usize)
+            .map(|v| Vec3::from(v.position))
+    };
+    mesh.indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .filter_map(|t| {
+            let (a, b, c) = (at(t[0])?, at(t[1])?, at(t[2])?);
+            Some((b - a).cross(c - a).length() * 0.5)
+        })
+        .sum()
+}
+
+/// Couleur moyenne (linéaire) de la texture d'un matériau ; blanc sans texture.
+fn texture_color(m: &MaterialData, images: &[ImageData]) -> [f32; 4] {
+    let mut c = [1.0; 4];
     if let Some(image) = m.base_color_texture.and_then(|i| images.get(i)) {
         let rgba = image.rgba();
         let pixels = (rgba.len() / 4).max(1);
@@ -165,12 +214,78 @@ impl HlodCell {
     }
 }
 
+/// Carrés marqués dans une grille dense : lue une fois par objet, elle coûte bien moins
+/// qu'une table de hachage.
+#[derive(Debug, Default)]
+pub(crate) struct PendingGrid {
+    min: (i32, i32),
+    size: (usize, usize),
+    cells: Vec<bool>,
+    count: usize,
+}
+
+impl PendingGrid {
+    pub fn new(min: (i32, i32), size: (usize, usize)) -> Self {
+        Self {
+            min,
+            size,
+            cells: vec![false; size.0 * size.1],
+            count: 0,
+        }
+    }
+
+    fn slot(&self, cell: (i32, i32)) -> Option<usize> {
+        let x = usize::try_from(i64::from(cell.0) - i64::from(self.min.0)).ok()?;
+        let z = usize::try_from(i64::from(cell.1) - i64::from(self.min.1)).ok()?;
+        (x < self.size.0 && z < self.size.1).then_some(x + z * self.size.0)
+    }
+
+    pub fn set(&mut self, cell: (i32, i32), value: bool) {
+        if let Some(slot) = self.slot(cell)
+            && self.cells[slot] != value
+        {
+            self.cells[slot] = value;
+            if value {
+                self.count += 1;
+            } else {
+                self.count -= 1;
+            }
+        }
+    }
+
+    pub fn contains(&self, cell: (i32, i32)) -> bool {
+        self.slot(cell).is_some_and(|slot| self.cells[slot])
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+}
+
 /// Cache des carrés et des modèles fusionnés (emplacements réutilisés).
 #[derive(Debug, Default)]
 pub(crate) struct HlodCache {
     pub cells: HashMap<(i32, i32), HlodCell>,
     /// Modèles fusionnés devenus inutiles, à réutiliser.
     pub free: Vec<ModelId>,
+    /// Carrés stables qui attendent leur première fusion (dernière image).
+    pub pending: PendingGrid,
+    /// Fusions en cours sur d'autres fils.
+    pub merges: Vec<Merge>,
+}
+
+/// Fusion d'un carré en cours sur un autre fil.
+#[derive(Debug)]
+pub(crate) struct Merge {
+    pub cell: (i32, i32),
+    /// Contenu du carré au lancement : s'il a changé entre-temps, le résultat est jeté.
+    pub signature: u64,
+    /// Distance de la caméra au carré au lancement.
+    pub distance: f32,
+    /// Images écoulées depuis le lancement.
+    pub age: u32,
+    /// Modèle fusionné et sa couleur moyenne ; `None` s'il n'y a rien à voir.
+    pub result: BackgroundJob<Option<(ModelData, [f32; 4])>>,
 }
 
 /// Tailles qui décident du sort d'un objet dans un carré fusionné, en mètres de diamètre.
@@ -196,12 +311,12 @@ const BOX_FACES: [(Vec3, [usize; 4]); 6] = [
 /// les plus simples (ou une boîte pour les petits objets), normales tournées, une couleur
 /// de palette par objet.
 pub(crate) fn merge_cell(
-    members: &[&ModelInstance],
-    source: impl Fn(ModelId) -> Option<HlodSource>,
+    members: &[ModelInstance],
+    source: impl Fn(ModelId) -> Option<Arc<HlodSource>>,
     origin: Vec3,
     sizes: MergeSizes,
 ) -> Option<ModelData> {
-    let mut sources: HashMap<u32, Option<HlodSource>> = HashMap::new();
+    let mut sources: HashMap<u32, Option<Arc<HlodSource>>> = HashMap::new();
     let mut vertices: Vec<Vertex3d> = Vec::new();
     let mut indices: Vec<u32> = Vec::new();
     let count = members.len().min((PALETTE_WIDTH * PALETTE_WIDTH) as usize) as u32;
@@ -222,12 +337,11 @@ pub(crate) fn merge_cell(
             ((k / PALETTE_WIDTH) as f32 + 0.5) / rows as f32,
         ];
         let normal_matrix = Mat3::from_mat4(instance.transform).inverse().transpose();
-        // Couleur : celle du premier matériau utilisé (surcharge prioritaire) × teinte.
-        let first = src.meshes.first().map_or(0, |m| m.material);
-        let base = instance.material.as_ref().map_or_else(
-            || src.colors.get(first).copied().unwrap_or([0.8; 4]),
-            |m| m.base_color,
-        );
+        // Même calcul que le shader : couleur de base (surcharge prioritaire) × texture ×
+        // teinte.
+        let base = instance.material.as_ref().map_or(src.color, |m| {
+            std::array::from_fn(|c| m.base_color[c] * src.texture[c])
+        });
         let px = (k * 4) as usize;
         for c in 0..3 {
             let v = linear_to_srgb(base[c] * instance.tint[c]);
@@ -245,10 +359,10 @@ pub(crate) fn merge_cell(
         if size < sizes.drop_below {
             continue;
         }
-        let (m, r) = instance.material.as_ref().map_or_else(
-            || src.surfaces.get(first).copied().unwrap_or((0.0, 0.5)),
-            |o| (o.metallic, o.roughness),
-        );
+        let (m, r) = instance
+            .material
+            .as_ref()
+            .map_or(src.surface, |o| (o.metallic, o.roughness));
         metallic += m;
         roughness += r;
         kept += 1.0;
@@ -368,6 +482,20 @@ mod tests {
     use glam::Mat4;
 
     #[test]
+    fn pending_grid_marks_cells() {
+        let mut grid = PendingGrid::new((-2, 3), (4, 2));
+        assert!(grid.is_empty() && !grid.contains((-2, 3)));
+        grid.set((1, 4), true);
+        grid.set((1, 4), true);
+        assert!(grid.contains((1, 4)) && !grid.contains((0, 4)) && !grid.is_empty());
+        // Hors de la grille : ignoré.
+        grid.set((2, 4), true);
+        assert!(!grid.contains((2, 4)) && !grid.contains((-3, 4)) && !grid.contains((1, 5)));
+        grid.set((1, 4), false);
+        assert!(grid.is_empty());
+    }
+
+    #[test]
     fn cells_and_hashes() {
         assert_eq!(hlod_cell(Vec3::new(10.0, 5.0, -1.0)), (0, -1));
         assert_eq!(hlod_cell(Vec3::new(64.0, 0.0, 130.0)), (1, 2));
@@ -379,9 +507,32 @@ mod tests {
     }
 
     #[test]
+    fn override_keeps_the_texture_color() {
+        // Damier noir et blanc : moyenne linéaire 0,5. Surcharge rouge : rouge sombre, comme
+        // à l'écran, et non rouge vif.
+        let mut cube = ModelData::cube(1.0, [1.0; 4]);
+        let rgba = vec![255, 255, 255, 255, 0, 0, 0, 255];
+        cube.images = vec![ImageData::from_rgba(2, 1, rgba).expect("image")];
+        cube.materials[0].base_color_texture = Some(0);
+        let source = HlodSource::new(&cube, None).map(Arc::new);
+        let mut i = ModelInstance::new(ModelId(0), Mat4::IDENTITY);
+        i.material = Some(super::super::MaterialOverride {
+            base_color: [1.0, 0.0, 0.0, 1.0],
+            ..Default::default()
+        });
+        let sizes = MergeSizes {
+            drop_below: 0.0,
+            box_below: 0.0,
+        };
+        let merged = merge_cell(&[i], |_| source.clone(), Vec3::ZERO, sizes).expect("fusion");
+        assert_eq!(merged.images[0].rgba()[0], 188);
+        assert_eq!(&merged.images[0].rgba()[1..3], &[0, 0]);
+    }
+
+    #[test]
     fn merge_places_and_colors_every_member() {
         let cube = ModelData::cube(1.0, [1.0, 0.0, 0.0, 1.0]);
-        let source = HlodSource::new(&cube, None);
+        let source = HlodSource::new(&cube, None).map(Arc::new);
         assert!(source.is_some());
         let a = ModelInstance::new(
             ModelId(0),
@@ -401,7 +552,7 @@ mod tests {
             box_below: 0.0,
         };
         let merged = merge_cell(
-            &[&a, &b],
+            &[a, b],
             |_| source.clone(),
             Vec3::new(10.0, 0.0, 0.0),
             sizes,
@@ -429,7 +580,7 @@ mod tests {
             drop_below: 2.0,
             box_below: 4.0,
         };
-        let Some(small) = merge_cell(&[&a, &b], |_| source.clone(), Vec3::ZERO, sizes) else {
+        let Some(small) = merge_cell(&[a, b], |_| source.clone(), Vec3::ZERO, sizes) else {
             panic!("fusion vide");
         };
         assert_eq!(small.triangle_count(), 12);

@@ -1,0 +1,7 @@
+# Réglages de la voix (phase 36), lus par le serveur au démarrage (`se_voice::VoiceConfig`).
+version = 1
+proximity_radius = 25.0        # au-delà, on n'entend plus (m)
+full_volume_distance = 1.5     # en dessous, plein volume (m)
+attenuation = "inverse"        # linear | inverse | smooth
+max_streams_per_listener = 4   # voix transmises par auditeur (les plus fortes) : 4 × 4,6 Ko/s
+min_gain = 0.01                # voix plus faibles non transmises

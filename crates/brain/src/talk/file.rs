@@ -251,9 +251,11 @@ pub fn save_talk(root: &Path, rel: &str, spec: &mut TalkSpec, talker: &Talker) -
 /// # Errors
 /// Fichier absent ou TOML invalide.
 pub fn read_talk_spec(root: &Path, rel: &str) -> BrainResult<TalkSpec> {
-    let text = std::fs::read_to_string(root.join(rel)).map_err(|source| BrainError::Io {
-        path: rel.to_owned(),
-        source,
+    let text = std::fs::read_to_string(se_core::asset_path(root, rel)).map_err(|source| {
+        BrainError::Io {
+            path: rel.to_owned(),
+            source,
+        }
     })?;
     let spec: TalkSpec = toml::from_str(&text).map_err(|e| BrainError::Parse {
         path: rel.to_owned(),
@@ -290,7 +292,7 @@ pub fn load_talk(root: &Path, rel: &str) -> BrainResult<(TalkSpec, Talker)> {
             ),
         ));
     }
-    let wpath = root.join(rel).with_file_name(&spec.weights);
+    let wpath = se_core::asset_path(root, rel).with_file_name(&spec.weights);
     let bytes = std::fs::read(&wpath).map_err(|source| BrainError::Io {
         path: wpath.display().to_string(),
         source,

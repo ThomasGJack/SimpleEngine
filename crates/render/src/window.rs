@@ -6,7 +6,7 @@ use winit::window::Window;
 
 use crate::{
     Camera2d, Frame3d, GpuContext, GpuTimer, ModelData, ModelId, PerfOverlay, RenderError,
-    Renderer3d, Sprite, SpriteRenderer,
+    Renderer3d, SplitDraw, Sprite, SpriteRenderer, ViewRect, split::SplitScreen,
 };
 
 /// Contenu d'une image : sprites 2D, scène 3D ou dessin fourni par un autre crate.
@@ -14,6 +14,7 @@ enum Content<'a> {
     Sprites(&'a Camera2d, &'a [Sprite]),
     Scene3d(&'a Frame3d<'a>),
     Custom(&'a mut crate::CustomDraw<'a>),
+    Split(&'a [ViewRect], &'a mut SplitDraw<'a>),
 }
 
 /// Résultat d'une tentative de rendu d'image.
@@ -23,6 +24,40 @@ pub enum FrameStatus {
     Presented,
     /// Image sautée (fenêtre minimisée, cachée ou surface en cours de reconfiguration).
     Skipped,
+}
+
+/// Ce qu'il faut pour rouvrir le rendu d'une fenêtre après une perte du GPU (phase 120) : la
+/// fenêtre et les réglages. Textures et modèles sont à recharger par l'appelant.
+pub struct WindowRecovery {
+    window: Arc<Window>,
+    present_mode: wgpu::PresentMode,
+    frame_latency: u32,
+    filter: crate::TextureFilter,
+    perf_overlay: bool,
+    reason: String,
+}
+
+impl WindowRecovery {
+    /// Raison de la perte.
+    #[must_use]
+    pub fn reason(&self) -> &str {
+        &self.reason
+    }
+
+    /// Crée un nouveau périphérique et une nouvelle surface. À réessayer un peu plus tard en
+    /// cas d'échec : un pilote qui redémarre met parfois une à deux secondes.
+    ///
+    /// # Errors
+    /// Voir [`WindowRenderer::new`].
+    pub fn restore(&self) -> Result<WindowRenderer, RenderError> {
+        let mut renderer = WindowRenderer::new(self.window.clone())?;
+        renderer.sprites.set_default_filter(self.filter);
+        renderer.config.present_mode = self.present_mode;
+        renderer.config.desired_maximum_frame_latency = self.frame_latency;
+        renderer.reconfigure();
+        renderer.set_perf_overlay(self.perf_overlay);
+        Ok(renderer)
+    }
 }
 
 /// Rendu de sprites dans une fenêtre.
@@ -42,6 +77,8 @@ pub struct WindowRenderer {
     present_modes: Vec<wgpu::PresentMode>,
     /// Interface dessinée par-dessus la prochaine image 3D (phase 65).
     overlay: Option<(Camera2d, Vec<Sprite>)>,
+    /// Écran partagé (phase 131), créé à la première image à plusieurs vues.
+    split: Option<SplitScreen>,
 }
 
 impl WindowRenderer {
@@ -51,6 +88,25 @@ impl WindowRenderer {
     /// Création de surface, d'adaptateur ou de périphérique impossible.
     pub fn new(window: Arc<Window>) -> Result<Self, RenderError> {
         pollster::block_on(Self::new_async(window))
+    }
+
+    /// Libère tout ce qui dépend d'un GPU perdu et garde de quoi rouvrir la même fenêtre
+    /// (phase 120). La surface est rendue avant d'en créer une autre : une fenêtre n'en
+    /// accepte qu'une.
+    #[must_use]
+    pub fn into_recovery(self) -> WindowRecovery {
+        WindowRecovery {
+            present_mode: self.config.present_mode,
+            frame_latency: self.config.desired_maximum_frame_latency,
+            filter: self.sprites.default_filter(),
+            perf_overlay: self.perf.is_some(),
+            reason: self
+                .gpu
+                .health
+                .lost()
+                .unwrap_or_else(|| "rendu relancé".to_owned()),
+            window: self.window.clone(),
+        }
     }
 
     async fn new_async(window: Arc<Window>) -> Result<Self, RenderError> {
@@ -88,6 +144,7 @@ impl WindowRenderer {
             requested_size: (size.width, size.height),
             present_modes,
             overlay: None,
+            split: None,
         })
     }
 
@@ -373,6 +430,33 @@ impl WindowRenderer {
         self.render_content(Content::Scene3d(frame))
     }
 
+    /// Rend et présente une image d'écran partagé (phase 131) : `draw` est appelé une fois par
+    /// rectangle de `rects`, avec la texture de la vue. L'interface donnée à
+    /// [`Self::set_overlay`] est dessinée par-dessus l'ensemble.
+    ///
+    /// # Errors
+    /// Erreur renvoyée par `draw`, ou [`RenderError::SurfaceLost`].
+    pub fn render_split<'a>(
+        &mut self,
+        rects: &'a [ViewRect],
+        draw: &'a mut SplitDraw<'a>,
+    ) -> Result<FrameStatus, RenderError> {
+        self.render_content(Content::Split(rects, draw))
+    }
+
+    /// Écran partagé 3D : une image par rectangle (mêmes modèles, caméras différentes).
+    ///
+    /// # Errors
+    /// Voir [`Self::render_3d`].
+    pub fn render_split_3d(
+        &mut self,
+        rects: &[ViewRect],
+        frames: &[Frame3d<'_>],
+    ) -> Result<FrameStatus, RenderError> {
+        self.renderer_3d()?;
+        self.render_split(rects, &mut |view| crate::split::draw_frame(view, frames))
+    }
+
     /// Interface (HUD, chat) à dessiner par-dessus la **prochaine** image 3D ; à redonner à
     /// chaque image.
     pub fn set_overlay(&mut self, camera: Camera2d, sprites: Vec<Sprite>) {
@@ -464,6 +548,7 @@ impl WindowRenderer {
         }
         let size = (self.config.width, self.config.height);
         let mut preset = "2D";
+        let scene_3d = matches!(content, Content::Scene3d(_));
         match content {
             Content::Sprites(camera, sprites) => {
                 self.sprites
@@ -471,21 +556,35 @@ impl WindowRenderer {
             }
             Content::Scene3d(scene) => {
                 if let Some(three) = self.three.as_mut() {
+                    three.select_view(0, 1);
                     three.draw(&self.gpu, &mut encoder, &view, size, scene)?;
                     preset = three.last_post_settings().quality.name();
                 }
-                if let Some((camera, sprites)) = self.overlay.take() {
-                    self.sprites.draw_over(
-                        &self.gpu,
-                        &mut encoder,
-                        &view,
-                        size,
-                        &camera,
-                        &sprites,
-                    )?;
-                }
+                self.draw_overlay(&mut encoder, &view, size)?;
             }
-            Content::Custom(draw) => draw(&self.gpu, &mut encoder, &view, size)?,
+            Content::Custom(draw) => {
+                draw(&self.gpu, &mut encoder, &view, size)?;
+                self.draw_overlay(&mut encoder, &view, size)?;
+            }
+            Content::Split(rects, draw) => {
+                let format = self.config.format;
+                let split = self
+                    .split
+                    .get_or_insert_with(|| SplitScreen::new(&self.gpu, format));
+                split.draw(
+                    &self.gpu,
+                    &mut self.sprites,
+                    self.three.as_mut(),
+                    &mut encoder,
+                    (&view, size),
+                    rects,
+                    draw,
+                )?;
+                if let Some(three) = &self.three {
+                    preset = three.last_post_settings().quality.name();
+                }
+                self.draw_overlay(&mut encoder, &view, size)?;
+            }
         }
         if let Some(timer) = self.timer.as_mut() {
             timer.end(&mut encoder);
@@ -503,13 +602,33 @@ impl WindowRenderer {
                 gpu_ms,
             )?;
         }
-        self.gpu.queue.submit([encoder.finish()]);
+        match self.three.as_mut().filter(|_| scene_3d) {
+            // Le temps d'envoi compte dans le profil de l'image 3D (phase 105).
+            Some(three) => three.submit(&self.gpu, encoder),
+            None => {
+                self.gpu.queue.submit([encoder.finish()]);
+            }
+        }
         if let Some(timer) = self.timer.as_mut() {
             timer.after_submit();
         }
         self.window.pre_present_notify();
         self.gpu.queue.present(frame);
         Ok(FrameStatus::Presented)
+    }
+
+    fn draw_overlay(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        size: (u32, u32),
+    ) -> Result<(), RenderError> {
+        match self.overlay.take() {
+            Some((camera, sprites)) => self
+                .sprites
+                .draw_over(&self.gpu, encoder, view, size, &camera, &sprites),
+            None => Ok(()),
+        }
     }
 
     fn recreate_surface(&mut self) -> Result<(), RenderError> {

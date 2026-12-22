@@ -431,7 +431,8 @@ impl ToolContext<'_> {
 
     fn load_scene(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         let rel = arg_str(args, "path")?;
-        let path = safe_path(self.assets_root, rel, "sescene")?;
+        safe_path(self.assets_root, rel, "sescene")?;
+        let path = se_core::asset_path(self.assets_root, rel);
         let text = std::fs::read_to_string(&path)
             .map_err(|e| format!("scène « {rel} » illisible : {e}"))?;
         let mut scene =
@@ -449,9 +450,12 @@ impl ToolContext<'_> {
             .get_resource::<IdAllocator>()
             .copied()
             .unwrap_or_default();
-        se_core::resolve_scene_ids(&mut scene.entities, &format!("« {rel} »"), || {
-            alloc.allocate().0
-        })
+        se_core::resolve_scene_links(
+            &mut scene.entities,
+            &self.engine.registry,
+            &format!("« {rel} »"),
+            || alloc.allocate().0,
+        )
         .map_err(|e| e.to_string())?;
         self.engine.world.insert_resource(alloc);
         let ordered = se_ecs::parents_first(
@@ -1017,7 +1021,9 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_code(other, args) => out,
             other if let Some(out) = self.call_debugger(other, args) => out,
             other if let Some(out) = self.call_script_events(other, args) => out,
+            other if let Some(out) = self.call_physics(other, args) => out,
             other if let Some(out) = self.call_audio(client, other, args) => out,
+            other if let Some(out) = self.call_mixer(client, other, args) => out,
             other if let Some(out) = crate::generation::call(self.assets_root, other, args) => out,
             other if let Some(out) = crate::gamegen::call(self.assets_root, other, args) => out,
             other if let Some(out) = self.call_world(client, other, args) => out,
@@ -1037,11 +1043,14 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_building(client, other, args) => out,
             other if let Some(out) = self.call_reliability(client, other, args) => out,
             other if let Some(out) = self.call_assetpipe(client, other, args) => out,
+            other if let Some(out) = self.call_asset_links(client, other, args) => out,
+            other if let Some(out) = self.call_upgrade(client, other, args) => out,
             other if let Some(out) = self.call_flow(client, other, args) => out,
             other if let Some(out) = self.call_proc(client, other, args) => out,
             other if let Some(out) = self.call_figure(client, other, args) => out,
             other if let Some(out) = self.call_mirror(client, other, args) => out,
             other if let Some(out) = self.call_populate(client, other, args) => out,
+            other if let Some(out) = self.call_senses(client, other, args) => out,
             other if let Some(out) = self.call_environment(client, other, args) => out,
             other if let Some(out) = self.call_brain(client, other, args) => out,
             other if let Some(out) = self.call_brain_live(other, args) => out,
@@ -1054,6 +1063,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_quality(client, other, args) => out,
             other if let Some(out) = self.call_community(client, other, args) => out,
             other if let Some(out) = self.call_debug(client, other, args) => out,
+            other if let Some(out) = self.call_inputs(client, other, args) => out,
             other
                 if let Some(out) =
                     crate::locale::call(&mut self.engine.world, self.assets_root, other, args) =>

@@ -4,15 +4,14 @@
 //!   chargement du modèle ;
 //! - une TLAS (scène) reconstruite à chaque image avec les instances visibles ;
 //! - ombres du soleil par requête de rayon dans le shader PBR (`shadow_rt.wgsl`) ;
-//! - path tracing des captures ([`PathTracer`], `path_trace.wgsl`) ;
 //! - phase 104 (« Rayons ») : ombres douces, reflets, occlusion ambiante, path tracing temps
-//!   réel et débruitage (`hybrid.rs`).
+//!   réel et débruitage (`hybrid.rs`). Le path tracing lui-même (temps réel et captures) est
+//!   l'image de référence de la phase 149 (`three::reference`).
 //!
 //! Sur un GPU sans ray tracing, rien de ce module n'est créé : le rendu garde la carte
 //! d'ombre et la capture classique (voir [`crate::GpuContext::ray_tracing`]).
 
 mod hybrid;
-mod path;
 
 use std::collections::HashMap;
 
@@ -20,8 +19,6 @@ use glam::Mat4;
 
 pub use hybrid::RayTracingStats;
 pub(crate) use hybrid::{GBuffer, HybridOutput, HybridRequest, HybridTracer, PathRequest, RtFrame};
-pub(crate) use path::TraceView;
-pub use path::{PathTraceSettings, PathTracer};
 
 /// BLAS d'un maillage et la description de sa géométrie.
 struct MeshBlas {
@@ -37,7 +34,18 @@ pub(crate) struct TraceInstance {
     pub mesh: usize,
     pub transform: Mat4,
     pub color: [f32; 4],
+    /// Verre ou alpha : les rayons d'ombre de la référence le traversent.
+    pub transparent: bool,
+    /// Rang de l'objet dans la liste dessinée ([`NO_SOURCE`] : maillage simplifié).
+    pub source: u32,
 }
+
+/// [`TraceInstance::source`] d'un objet qui ne vient pas de la liste dessinée.
+pub(crate) const NO_SOURCE: u32 = u32::MAX;
+
+/// Masques des rayons : objets opaques, objets transparents.
+const MASK_OPAQUE: u8 = 0x01;
+const MASK_TRANSPARENT: u8 = 0x02;
 
 /// Structures d'accélération de la scène.
 pub(crate) struct RayTracer {
@@ -47,6 +55,8 @@ pub(crate) struct RayTracer {
     tlas: Option<(wgpu::Tlas, u32)>,
     /// Couleur de base par instance de la TLAS (`instance_custom_data`).
     pub colors: Vec<[f32; 4]>,
+    /// Objets de la TLAS, dans l'ordre de leurs numéros (phase 149).
+    pub placed: Vec<TraceInstance>,
     /// Nombre d'instances de la dernière TLAS.
     pub instance_count: u32,
     /// Phase 91 : empreinte des instances de la dernière TLAS (reconstruite seulement si
@@ -69,6 +79,7 @@ fn instances_hash(instances: &[TraceInstance]) -> u64 {
     for i in instances {
         mix(i.model);
         mix(i.mesh as u32);
+        mix(u32::from(i.transparent));
         for v in i.transform.to_cols_array() {
             mix(v.to_bits());
         }
@@ -96,6 +107,7 @@ impl RayTracer {
             blas: HashMap::new(),
             tlas: None,
             colors: Vec::new(),
+            placed: Vec::new(),
             instance_count: 0,
             last_hash: None,
             meshes_added: 0,
@@ -168,6 +180,14 @@ impl RayTracer {
         buffers: impl Fn(u32, usize) -> Option<(&'a wgpu::Buffer, &'a wgpu::Buffer)>,
         stride: u64,
     ) {
+        // Phase 149 : relevé même si la TLAS est gardée (le rang des objets peut changer).
+        self.placed.clear();
+        self.placed.extend(
+            instances
+                .iter()
+                .filter(|i| self.blas.contains_key(&(i.model, i.mesh)) && i.transform.is_finite())
+                .copied(),
+        );
         // Phase 91 : mêmes instances et toutes les BLAS prêtes : la TLAS reste valable.
         let hash = instances_hash(instances) ^ self.meshes_added.rotate_left(32);
         if self.last_hash == Some(hash)
@@ -184,8 +204,14 @@ impl RayTracer {
             .count()
             .max(1) as u32;
         let flags = self.flags();
-        if self.tlas.as_ref().is_none_or(|(_, cap)| *cap < count) {
-            let capacity = count.next_power_of_two();
+        // Refaite aussi quand elle est devenue bien trop grande (décor lointain fusionné) :
+        // wgpu parcourt tous ses emplacements à chaque construction.
+        let capacity = count.next_power_of_two();
+        if self
+            .tlas
+            .as_ref()
+            .is_none_or(|(_, cap)| *cap < count || *cap / 4 >= capacity)
+        {
             self.tlas = Some((
                 device.create_tlas(&wgpu::CreateTlasDescriptor {
                     label: Some("se_render.tlas"),
@@ -215,7 +241,11 @@ impl RayTracer {
                 &mesh.blas,
                 rows_3x4(inst.transform),
                 n,
-                0xFF,
+                if inst.transparent {
+                    MASK_TRANSPARENT
+                } else {
+                    MASK_OPAQUE
+                },
             ));
             self.colors.push(inst.color);
             n += 1;
@@ -261,10 +291,9 @@ impl RayTracer {
         }
     }
 
-    /// Empreinte des instances de la dernière construction (phase 104 : relance du path
-    /// tracing quand la scène change).
-    pub fn scene_key(&self) -> u64 {
-        self.last_hash.unwrap_or(0)
+    /// Change quand un maillage est ajouté ou remplacé.
+    pub fn revision(&self) -> u64 {
+        self.meshes_added
     }
 
     /// TLAS de la dernière construction.

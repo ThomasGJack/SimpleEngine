@@ -1,0 +1,290 @@
+{
+  "version": 1,
+  "name": "main",
+  "focus": "main.continue",
+  "back": "none",
+  "root": {
+    "type": "panel",
+    "direction": "row",
+    "children": [
+      {
+        "type": "panel",
+        "width": 520,
+        "height": "100%",
+        "padding": [
+          72,
+          72,
+          72,
+          72
+        ],
+        "gap": 10,
+        "background": "#121316@0.86",
+        "children": [
+          {
+            "type": "panel",
+            "direction": "row",
+            "align": "center",
+            "gap": 12,
+            "children": [
+              {
+                "type": "image",
+                "path": "branding/png/icone/icone_128.png",
+                "width": 40,
+                "height": 40
+              },
+              {
+                "type": "text",
+                "text": "FAIT AVEC SIMPLEENGINE",
+                "size": 12,
+                "color": "text_muted"
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "direction": "row",
+            "children": [
+              {
+                "type": "text",
+                "text": "Simple",
+                "size": 56
+              },
+              {
+                "type": "text",
+                "text": "Demo",
+                "size": 56,
+                "color": "accent"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": "Vis, construis, échange. 1000 joueurs par monde.",
+            "size": 15,
+            "color": "text_muted"
+          },
+          {
+            "type": "panel",
+            "gap": 10,
+            "padding": [
+              24,
+              0,
+              0,
+              0
+            ],
+            "children": [
+              {
+                "type": "button",
+                "id": "main.continue",
+                "text": "Continuer",
+                "action": "play",
+                "variant": "primary",
+                "hint": "Village · jour 12",
+                "width": 340
+              },
+              {
+                "type": "button",
+                "id": "main.new",
+                "text": "Nouvelle partie",
+                "action": "new_game",
+                "width": 340
+              },
+              {
+                "type": "button",
+                "id": "main.multiplayer",
+                "text": "Multijoueur",
+                "action": "open:servers",
+                "hint": "1 248 serveurs",
+                "width": 340
+              },
+              {
+                "type": "button",
+                "id": "main.options",
+                "text": "Options",
+                "action": "open:options.graphics",
+                "width": 340
+              },
+              {
+                "type": "button",
+                "id": "main.credits",
+                "text": "Crédits",
+                "action": "credits",
+                "width": 340
+              },
+              {
+                "type": "button",
+                "id": "main.quit",
+                "text": "Quitter",
+                "action": "quit",
+                "width": 340
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "absolute": true,
+            "left": 72,
+            "bottom": 26,
+            "children": [
+              {
+                "type": "text",
+                "text": "v0.4.2 · protocole 7 · FR",
+                "size": 12,
+                "color": "text_muted"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "panel",
+        "grow": 1,
+        "align": "end",
+        "justify": "center",
+        "gap": 64,
+        "padding": [
+          0,
+          48,
+          0,
+          0
+        ],
+        "children": [
+          {
+            "type": "panel",
+            "background": "panel",
+            "radius": 16,
+            "border": "border",
+            "padding": 20,
+            "gap": 12,
+            "width": 360,
+            "children": [
+              {
+                "type": "text",
+                "text": "NOUVEAUTÉS",
+                "size": 12,
+                "color": "text_muted"
+              },
+              {
+                "type": "text",
+                "text": "Mise à jour 0.4 : la pêche",
+                "size": 19
+              },
+              {
+                "type": "panel",
+                "height": 140,
+                "background": "#3d7fa8",
+                "radius": 10
+              },
+              {
+                "type": "text",
+                "text": "Cannes, appâts, 24 poissons et un nouveau métier. Les marchés du port ouvrent à l'aube.",
+                "size": 14,
+                "color": "text_muted",
+                "wrap": true,
+                "width": 318
+              },
+              {
+                "type": "button",
+                "id": "main.news",
+                "text": "Lire les notes de version ›",
+                "action": "patch_notes",
+                "variant": "ghost",
+                "size": 14
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "background": "panel",
+            "radius": 16,
+            "border": "border",
+            "padding": 20,
+            "gap": 10,
+            "width": 360,
+            "children": [
+              {
+                "type": "text",
+                "text": "DERNIER SERVEUR",
+                "size": 12,
+                "color": "text_muted"
+              },
+              {
+                "type": "panel",
+                "direction": "row",
+                "justify": "between",
+                "align": "center",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Forge FR #1 · RP",
+                    "size": 15
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "align": "center",
+                    "gap": 6,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "width": 8,
+                        "height": 8,
+                        "radius": 4,
+                        "background": "ok"
+                      },
+                      {
+                        "type": "text",
+                        "text": "812 / 1000",
+                        "size": 13,
+                        "color": "ok"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "direction": "row",
+                "justify": "between",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Ping 24 ms",
+                    "size": 13,
+                    "color": "text_muted"
+                  },
+                  {
+                    "type": "text",
+                    "text": "Reprise à ta dernière position",
+                    "size": 13,
+                    "color": "text_muted"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "hints",
+        "items": [
+          [
+            "A",
+            "Valider"
+          ],
+          [
+            "B",
+            "Retour"
+          ],
+          [
+            "Y",
+            "Profil"
+          ]
+        ],
+        "absolute": true,
+        "right": 32,
+        "bottom": 22
+      }
+    ]
+  }
+}
