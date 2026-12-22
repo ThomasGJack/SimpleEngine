@@ -1,3 +1,5 @@
+use std::collections::{BTreeMap, HashMap, HashSet};
+
 use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta};
 
 use gilrs::{Axis, Button};
@@ -28,6 +30,15 @@ pub struct LocalPlayers {
     seats: Vec<Option<PadId>>,
     /// Manettes branchées, dans l'ordre.
     pads: Vec<PadId>,
+    /// Ce que chaque manette tient, tel qu'elle l'a annoncé.
+    held: BTreeMap<PadId, PadState>,
+}
+
+/// Boutons enfoncés et sticks d'une manette.
+#[derive(Debug, Clone, Default)]
+struct PadState {
+    buttons: HashSet<Button>,
+    axes: HashMap<Axis, f32>,
 }
 
 impl LocalPlayers {
@@ -39,6 +50,7 @@ impl LocalPlayers {
             states: vec![InputState::new(map)],
             seats: vec![None],
             pads: Vec::new(),
+            held: BTreeMap::new(),
         };
         players.set_count(count);
         players
@@ -162,8 +174,15 @@ impl LocalPlayers {
     pub fn pad_disconnected(&mut self, pad: PadId) -> Option<PadChange> {
         let owner = self.owner(pad);
         self.pads.retain(|p| *p != pad);
+        let held = self.held.remove(&pad).unwrap_or_default();
         let owner = owner?;
-        self.states[owner].release_gamepad();
+        // Seulement ce qu'elle tenait : une autre manette du même joueur continue.
+        for button in held.buttons {
+            self.release_button(owner, button);
+        }
+        for axis in held.axes.into_keys() {
+            self.follow_axis(owner, axis);
+        }
         self.seats[owner] = None;
         // Une manette en trop (sans place) prend la relève.
         if self.states.len() > 1
@@ -180,15 +199,51 @@ impl LocalPlayers {
 
     /// Bouton d'une manette, transmis à son joueur.
     pub fn pad_button(&mut self, pad: PadId, button: Button, pressed: bool) {
-        if let Some(owner) = self.owner(pad) {
-            self.states[owner].handle_pad_button(button, pressed);
+        let held = self.held.entry(pad).or_default();
+        if pressed {
+            held.buttons.insert(button);
+        } else {
+            held.buttons.remove(&button);
         }
+        let Some(owner) = self.owner(pad) else {
+            return;
+        };
+        if pressed {
+            self.states[owner].handle_pad_button(button, true);
+        } else {
+            self.release_button(owner, button);
+        }
+    }
+
+    /// Relâche un bouton, sauf si une autre manette du même joueur le tient.
+    fn release_button(&mut self, owner: usize, button: Button) {
+        let still = self
+            .held
+            .iter()
+            .any(|(pad, h)| h.buttons.contains(&button) && self.owner(*pad) == Some(owner));
+        if !still {
+            self.states[owner].handle_pad_button(button, false);
+        }
+    }
+
+    /// Donne au joueur la position la plus poussée de cet axe, parmi ses manettes : le stick au
+    /// repos d'une manette posée sur la table n'arrête pas celui qu'il tient.
+    fn follow_axis(&mut self, owner: usize, axis: Axis) {
+        let value = self
+            .held
+            .iter()
+            .filter(|(pad, _)| self.owner(**pad) == Some(owner))
+            .filter_map(|(_, h)| h.axes.get(&axis).copied())
+            .fold(0.0f32, |a, v| if v.abs() > a.abs() { v } else { a });
+        self.states[owner].set_axis(axis, value);
     }
 
     /// Axe d'une manette, transmis à son joueur.
     pub fn pad_axis(&mut self, pad: PadId, axis: Axis, value: f32) {
+        let value = if value.is_finite() { value } else { 0.0 };
+        self.held.entry(pad).or_default().axes.insert(axis, value);
         if let Some(owner) = self.owner(pad) {
-            self.states[owner].set_axis(axis, value);
+            self.follow_axis(owner, axis);
         }
     }
 
@@ -308,5 +363,45 @@ mod tests {
         assert!(!p.has_device(2));
         assert_eq!(who_jumps(&mut p, 2), [3], "les autres gardent leur place");
         assert_eq!(p.pad_connected(1), Some(PadChange::Joined(1, 2)));
+    }
+
+    /// Un joueur seul, deux manettes branchées : celle qu'on débranche, ou qui dort sur la
+    /// table, n'arrête pas l'autre.
+    #[test]
+    fn a_second_pad_never_stops_the_one_in_use() {
+        let map = InputMap::new()
+            .with("jump", [Binding::PadButton(Button::South)])
+            .with(
+                "throttle",
+                [Binding::PadAxis {
+                    axis: Axis::LeftStickY,
+                    positive: true,
+                }],
+            );
+        let mut p = LocalPlayers::new(map);
+        p.pad_connected(0);
+        p.pad_connected(1);
+        p.pad_axis(0, Axis::LeftStickY, 1.0);
+        p.pad_button(0, Button::South, true);
+        p.pad_button(1, Button::South, true);
+        let check = |p: &mut LocalPlayers, what: &str| {
+            p.advance(0.016);
+            let state = p.player(1).unwrap();
+            assert!(
+                state.value("throttle") > 0.99,
+                "{what} : le stick est lâché"
+            );
+            assert!(state.pressed("jump"), "{what} : le bouton est lâché");
+        };
+        p.pad_axis(1, Axis::LeftStickY, 0.03);
+        check(&mut p, "stick au repos");
+        p.pad_button(1, Button::South, false);
+        check(&mut p, "bouton relâché ailleurs");
+        p.pad_disconnected(1);
+        check(&mut p, "autre manette débranchée");
+        p.pad_disconnected(0);
+        p.advance(0.016);
+        let state = p.player(1).unwrap();
+        assert!(state.value("throttle").abs() < 1e-6 && !state.pressed("jump"));
     }
 }

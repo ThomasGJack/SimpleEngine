@@ -16,6 +16,32 @@ pub struct Motion {
     pub up: [f32; 3],
 }
 
+/// Un trou plus long entre deux mesures (s) n'est pas un mouvement connu : le téléphone dormait.
+const LONGEST_GAP: f32 = 0.5;
+
+/// Additionne les vitesses de rotation mesurées par un gyroscope. Entre deux mesures, la vitesse
+/// passe de l'une à l'autre en ligne droite : une mesure perdue par un téléphone occupé ne fait
+/// pas perdre l'angle parcouru.
+#[derive(Debug, Clone, Default)]
+pub struct Turning {
+    last: Option<(i64, [f32; 3])>,
+}
+
+impl Turning {
+    /// Rotation (radians) depuis la mesure précédente. `time` : instant de la mesure (ns) ;
+    /// `rate` : vitesse autour de chaque axe (rad/s).
+    pub fn add(&mut self, time: i64, rate: [f32; 3]) -> [f32; 3] {
+        let Some((before, old)) = self.last.replace((time, rate)) else {
+            return [0.0; 3];
+        };
+        let dt = (time - before) as f32 * 1e-9;
+        if !(0.0..=LONGEST_GAP).contains(&dt) {
+            return [0.0; 3];
+        }
+        std::array::from_fn(|i| (old[i] + rate[i]) * 0.5 * dt)
+    }
+}
+
 /// Rotation (°/s) sous laquelle la main tremble plus qu'elle ne vise : le mouvement y est
 /// réduit sans être coupé.
 const TREMBLE: f32 = 1.5;
@@ -108,5 +134,35 @@ mod tests {
         assert_eq!(to_screen([9.8, 0.0, 0.0], 1), [0.0, 9.8, 0.0]);
         assert_eq!(to_screen([-9.8, 0.0, 0.0], 3), [0.0, 9.8, 0.0]);
         assert_eq!(to_screen([0.0, -9.8, 0.0], 2), [0.0, 9.8, 0.0]);
+    }
+
+    #[test]
+    fn a_busy_phone_loses_measures_but_not_the_angle() {
+        // Deux secondes qui accélèrent puis freinent, 200 mesures par seconde.
+        let rate = |t: f32| (t * std::f32::consts::FRAC_PI_2).sin();
+        let turned = |kept: &dyn Fn(i64) -> bool| -> f32 {
+            let mut turning = Turning::default();
+            (0..=400)
+                .filter(|&i| kept(i))
+                .map(|i| turning.add(i * 5_000_000, [0.0, rate(i as f32 * 0.005), 0.0])[1])
+                .sum::<f32>()
+                .to_degrees()
+        };
+        let whole = turned(&|_| true);
+        assert!((whole - 72.95).abs() < 0.1, "{whole}°");
+        // Une mesure tous les 150 ms seulement, puis un trou de 0,4 s.
+        for lost in [
+            turned(&|i| i % 30 == 0 || i == 400),
+            turned(&|i| !(120..200).contains(&i)),
+        ] {
+            assert!(
+                (lost - whole).abs() < whole * 0.02,
+                "{lost}° au lieu de {whole}"
+            );
+        }
+        // Le téléphone s'est endormi : rien n'est inventé.
+        let mut turning = Turning::default();
+        turning.add(0, [0.0, 1.0, 0.0]);
+        assert_eq!(turning.add(3_000_000_000, [0.0, 1.0, 0.0]), [0.0; 3]);
     }
 }

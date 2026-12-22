@@ -21,7 +21,7 @@ use serde::Serialize;
 
 use crate::drag::{Airfoil, FreeBody};
 use crate::field::{Ambient, WindField};
-use crate::flow::{FlowLimits, FlowMap, Layout, flat_ground};
+use crate::flow::{FlowLimits, FlowMap, FlowTask, Layout, advance, finish, flat_ground};
 use crate::source::{Placed, RotorWashes};
 
 /// Directions de vent qui ont leur carte d'abri (une tous les 10°).
@@ -82,7 +82,13 @@ struct Job {
     key: Key,
     /// Tick où la carte entre en service : le même à chaque relecture d'une session.
     ready: u64,
-    thread: JoinHandle<(FlowMap, f32)>,
+    work: Work,
+}
+
+enum Work {
+    Thread(JoinHandle<(FlowMap, f32)>),
+    /// Sans fil disponible (navigateur) : un morceau à chaque image.
+    Pieces(FlowTask),
 }
 
 /// Cache du vent, refait depuis l'ECS.
@@ -222,6 +228,18 @@ pub fn refresh_field(world: &mut World) {
     let mut environments = world.query();
     let mut sources = world.query();
     refresh(world, &mut environments, &mut sources);
+}
+
+/// `true` tant que le vent de `world` se met en place : décor pas encore lu, ou carte d'abri en
+/// cours de calcul.
+#[must_use]
+pub fn is_settling(world: &World) -> bool {
+    world
+        .get_resource::<WindField>()
+        .is_some_and(|f| !f.is_calm())
+        && world
+            .get_resource::<WindCache>()
+            .is_none_or(|c| c.map.is_none() || c.job.is_some())
 }
 
 fn refresh(
@@ -398,17 +416,32 @@ impl WindCache {
         patient: bool,
     ) {
         // Un client affiche : il prend la carte dès qu'elle est prête, sans jamais l'attendre.
-        if self.job.as_ref().is_some_and(|j| match patient {
-            true => j.thread.is_finished(),
-            false => self.tick >= j.ready,
-        }) && let Some(job) = self.job.take()
-        {
-            // Un fil interrompu laisse le vent sans abri plutôt que d'arrêter la partie.
-            let map = job.thread.join().ok().map(|(map, ms)| {
-                self.report.map_ms = ms;
-                Arc::new(map)
-            });
-            self.adopt(job.key, map);
+        if let Some(mut job) = self.job.take() {
+            let due = !patient && self.tick >= job.ready;
+            let done = match job.work {
+                Work::Thread(thread) if due || patient && thread.is_finished() => {
+                    // Un fil interrompu laisse le vent sans abri plutôt que d'arrêter la partie.
+                    Ok(thread.join().ok().map(|(map, ms)| {
+                        self.report.map_ms = ms;
+                        map
+                    }))
+                }
+                Work::Pieces(task) if due => Ok(Some(finish(task))),
+                Work::Pieces(mut task) => match advance(&mut task) {
+                    Some(map) if patient => Ok(Some(map)),
+                    // Le serveur change de carte à un tick fixé d'avance.
+                    Some(map) => Err(Work::Pieces(Box::pin(std::future::ready(map)))),
+                    None => Err(Work::Pieces(task)),
+                },
+                thread => Err(thread),
+            };
+            match done {
+                Ok(map) => self.adopt(job.key, map.map(Arc::new)),
+                Err(work) => {
+                    job.work = work;
+                    self.job = Some(job);
+                }
+            }
         }
         let blowing = ambient.wind.length_squared() > 0.0;
         if self.tick < 2 || !blowing && !any_source {
@@ -439,7 +472,7 @@ impl WindCache {
         let scenery = Arc::clone(&self.scenery);
         let compute = move || {
             let started = Instant::now();
-            let map = FlowMap::solve(layout.fill(&scenery), wanted.heading, wanted.roughness);
+            let map = finish(layout.solve(scenery, wanted.heading, wanted.roughness));
             (map, started.elapsed().as_secs_f32() * 1000.0)
         };
         self.report.maps += 1;
@@ -453,18 +486,22 @@ impl WindCache {
         let spawned = std::thread::Builder::new()
             .name("vent".to_owned())
             .spawn(compute);
-        match spawned {
-            Ok(thread) => {
-                self.job = Some(Job {
-                    key: wanted,
-                    ready,
-                    thread,
-                });
-                self.report.computing = true;
+        let work = match spawned {
+            Ok(thread) => Work::Thread(thread),
+            Err(_) => {
+                let Some(layout) = Layout::new(&self.scenery, limits) else {
+                    return;
+                };
+                let scenery = Arc::clone(&self.scenery);
+                Work::Pieces(layout.solve(scenery, wanted.heading, wanted.roughness))
             }
-            // Plus de fil disponible : le vent reste sans abri jusqu'au prochain changement.
-            Err(_) => self.adopt(wanted, None),
-        }
+        };
+        self.job = Some(Job {
+            key: wanted,
+            ready,
+            work,
+        });
+        self.report.computing = true;
     }
 
     fn adopt(&mut self, key: Key, map: Option<Arc<FlowMap>>) {

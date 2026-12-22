@@ -20,6 +20,7 @@ use crate::output::{
 };
 use crate::reverb::{ReverbBuilder, ReverbShared};
 use crate::room::RoomSound;
+use crate::stream::{StreamData, StreamShared};
 use crate::strip::{DuckRule, StripBuilder, StripShared};
 use crate::voice::{Mode, Stage, VoiceBuilder, VoiceShared};
 use crate::{AudioError, Bus};
@@ -332,6 +333,8 @@ pub struct AudioEngine {
     master: f32,
     cache: HashMap<PathBuf, StaticSoundData>,
     music: Option<(PathBuf, MusicHandle)>,
+    /// Son continu de chaque bus ([`Self::stream_pcm`]).
+    streams: HashMap<usize, Arc<StreamShared>>,
     played: Vec<u64>,
     output: AudioOutput,
     /// Garde la piste de réverbération en vie.
@@ -454,6 +457,7 @@ impl AudioEngine {
             master: 1.0,
             cache: HashMap::new(),
             music: None,
+            streams: HashMap::new(),
             played: Vec::new(),
             output,
             _reverb_track: reverb_track,
@@ -744,9 +748,8 @@ impl AudioEngine {
         self.play_data(bus, data).map(|_| ())
     }
 
-    /// Joue un bloc d'échantillons mono (−1.0 à 1.0) à `sample_rate` Hz sur un bus. Sert au
-    /// mixage de la voix (phase 36) : le client y envoie, bloc par bloc, le mélange des voix
-    /// reçues. Un bloc vide est ignoré.
+    /// Joue un bloc d'échantillons mono (−1.0 à 1.0) à `sample_rate` Hz sur un bus. Un bloc vide
+    /// est ignoré. Pour un son qui arrive par morceaux : [`Self::stream_pcm`].
     ///
     /// # Errors
     /// Fréquence nulle, bus inconnu ou trop de sons simultanés.
@@ -766,6 +769,46 @@ impl AudioEngine {
         }
         let data = pcm(samples, sample_rate);
         self.play_data(bus, data).map(|_| ())
+    }
+
+    /// Ajoute des échantillons mono à un son continu sur un bus : les blocs donnés d'une image à
+    /// l'autre se suivent sans trou ni recouvrement, même quand les images sont irrégulières.
+    /// Un seul flux par bus ; il commence après 50 ms de réserve.
+    ///
+    /// # Errors
+    /// Fréquence nulle, bus inconnu ou trop de sons simultanés.
+    pub fn stream_pcm(
+        &mut self,
+        bus: Bus,
+        samples: &[f32],
+        sample_rate: u32,
+    ) -> Result<(), AudioError> {
+        if samples.is_empty() {
+            return Ok(());
+        }
+        if sample_rate == 0 {
+            return Err(AudioError::Limit(
+                "fréquence d'échantillonnage nulle".to_owned(),
+            ));
+        }
+        let current = self.streams.get(&bus.index());
+        if current.is_none_or(|s| s.rate() != sample_rate) {
+            let unknown = self.unknown_bus(bus);
+            let target = self.buses.get_mut(bus.index()).ok_or(unknown)?;
+            let shared = StreamShared::new(sample_rate);
+            target
+                .track
+                .play(StreamData(shared.clone()))
+                .map_err(|e| AudioError::Limit(e.to_string()))?;
+            self.played[bus.index()] += 1;
+            if let Some(old) = self.streams.insert(bus.index(), shared) {
+                old.close();
+            }
+        }
+        if let Some(stream) = self.streams.get(&bus.index()) {
+            stream.push(samples);
+        }
+        Ok(())
     }
 
     fn play_data(
@@ -962,16 +1005,6 @@ impl AudioEngine {
             ));
         }
         self.place(bus, pcm(samples, sample_rate), looping, hearing)
-    }
-
-    /// Change la vitesse de lecture d'une voix, donc sa hauteur (1 = d'origine).
-    pub fn set_voice_speed(&mut self, id: VoiceId, speed: f64) {
-        if let Some(real) = self.voices.get_mut(&id).and_then(|v| v.real.as_mut())
-            && speed.is_finite()
-            && speed > 0.0
-        {
-            real.sound.set_playback_rate(speed, smooth());
-        }
     }
 
     pub(crate) fn place(
@@ -1253,6 +1286,13 @@ impl AudioEngine {
     #[must_use]
     pub fn voice_hearing(&self, id: VoiceId) -> Option<&Hearing> {
         self.voices.get(&id).map(|v| &v.hearing)
+    }
+
+    /// Volume entendu de chaque voix spatiale en cours.
+    #[must_use]
+    pub fn voice_gains(&self) -> Vec<f32> {
+        let playing = self.voices.values().filter(|v| !v.finished);
+        playing.map(|v| v.hearing.gain).collect()
     }
 
     /// Nombre de voix spatiales en cours (réelles et virtuelles).
