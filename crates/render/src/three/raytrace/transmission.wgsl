@@ -19,3 +19,35 @@ fn light_through(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
     }
     return through;
 }
+
+// Comme `mask_blocked` pour les objets opaques puis `light_through`, en un seul parcours quand
+// rien ne gêne, le cas de presque toute surface au soleil : opaques et transparents sont cherchés
+// ensemble, et le premier obstacle trouvé dit s'il arrête tout.
+fn light_past(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
+    var any: ray_query;
+    // 1 opaque | 4 arrêt au premier obstacle.
+    rayQueryInitialize(&any, tlas, RayDesc(5u, 0x03u, 0.001, t_max, origin, dir));
+    rayQueryProceed(&any);
+    let hit = rayQueryGetCommittedIntersection(&any);
+    var found = hit.kind != RAY_QUERY_INTERSECTION_NONE;
+    if found && all(materials[hit.instance_custom_data].through <= vec3<f32>(0.0)) {
+        return vec3<f32>(0.0);
+    }
+    if !found {
+        var moving: ray_query;
+        rayQueryInitialize(&moving, tlas_moving, RayDesc(5u, 0x03u, 0.001, t_max, origin, dir));
+        rayQueryProceed(&moving);
+        let other = rayQueryGetCommittedIntersection(&moving);
+        found = other.kind != RAY_QUERY_INTERSECTION_NONE;
+        if found && all(materials[other.instance_custom_data].through <= vec3<f32>(0.0)) {
+            return vec3<f32>(0.0);
+        }
+    }
+    if !found {
+        return vec3<f32>(1.0);
+    }
+    if mask_blocked(origin, dir, t_max, 0x01u) {
+        return vec3<f32>(0.0);
+    }
+    return light_through(origin, dir, t_max);
+}

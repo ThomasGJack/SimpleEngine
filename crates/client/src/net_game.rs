@@ -2777,6 +2777,11 @@ pub fn run_session(
     if let Some(path) = &screenshot {
         app.session.screenshot(path)?;
     }
+    if app.closed.as_ref().is_some_and(|closed| closed()) {
+        // Même raison qu'en solo : ne pas attendre la carte graphique. La session, elle, se ferme
+        // et prévient le serveur.
+        std::mem::forget(app.renderer.take());
+    }
     app.session.exit_status()
 }
 

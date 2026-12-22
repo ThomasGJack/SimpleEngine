@@ -1,4 +1,5 @@
-// Phase 106 — Voûte : le même ciel, moins cher. Concaténé derrière `clouds/living.wgsl`.
+// Phase 106 — Voûte : le même ciel, moins cher. Concaténé derrière `clouds/living.wgsl` et
+// `air.wgsl`.
 //
 // Trois raccourcis, dont aucun ne change la formule du ciel :
 // - la lumière de l'air vient d'une petite table, refaite quand le soleil bouge ;
@@ -11,18 +12,6 @@
 const LIVES: bool = LIVING;
 // Taille de la table de l'air.
 const AIR_SIZE: vec2<u32> = vec2<u32>(AIR_WIDTH, AIR_HEIGHT);
-
-struct Vault {
-    // Matrice de l'image précédente, et position qu'y avait la caméra (w : inutilisé).
-    before_view_proj: mat4x4<f32>,
-    before_eye: vec4<f32>,
-    // xyz : chemin de la caméra depuis l'image précédente, vu d'un nuage que le vent pousse.
-    travel: vec4<f32>,
-    // xy : taille de la couche ; zw : taille de l'image des rayons (pixels).
-    sizes: vec4<f32>,
-    // xy : pixel recalculé dans chaque bloc ; z : côté d'un bloc ; w : part du nouveau calcul.
-    block: vec4<f32>,
-};
 
 @group(2) @binding(0) var<uniform> vault: Vault;
 @group(2) @binding(1) var air_r: texture_2d<f32>;
@@ -55,20 +44,14 @@ fn vs_far(@builtin(vertex_index) vi: u32) -> Full {
 }
 
 fn view_ray(ndc: vec2<f32>) -> vec3<f32> {
-    let far = nature.inv_view_proj * vec4<f32>(ndc, 1.0, 1.0);
-    let near = nature.inv_view_proj * vec4<f32>(ndc, 0.0, 1.0);
+    let far = vault.inv_view_proj * vec4<f32>(ndc, 1.0, 1.0);
+    let near = vault.inv_view_proj * vec4<f32>(ndc, 0.0, 1.0);
     return normalize(far.xyz / far.w - near.xyz / near.w);
 }
 
 // --- Table de l'air -------------------------------------------------------------------------
 // En largeur : angle horizontal avec le soleil, de 0 à 180°. En hauteur : racine de la hauteur
 // du regard, pour des lignes serrées près de l'horizon, où l'air change le plus vite.
-
-fn toward_sun() -> vec2<f32> {
-    let flat_sun = nature.sun.xz;
-    let size = length(flat_sun);
-    return select(vec2<f32>(1.0, 0.0), flat_sun / max(size, 1e-6), size > 1e-4);
-}
 
 struct AirOut {
     @location(0) r: vec4<f32>,
@@ -95,17 +78,6 @@ fn fs_air(in: Full) -> AirOut {
     return AirOut(vec4<f32>(air.r, 1.0), vec4<f32>(air.m, 1.0));
 }
 
-// Air sans nuage dans la direction `dir`, lu dans la table.
-fn table_air(dir: vec3<f32>) -> vec3<f32> {
-    let rd = air_direction(dir);
-    let size = vec2<f32>(textureDimensions(air_r));
-    let away = acos(clamp(dot(normalize(rd.xz + vec2<f32>(1e-7, 0.0)), toward_sun()), -1.0, 1.0)) / PI;
-    let uv = (vec2<f32>(away, sqrt(rd.y)) * (size - 1.0) + 0.5) / size;
-    let r = textureSampleLevel(air_r, smooth_edge, uv, 0.0).rgb;
-    let m = textureSampleLevel(air_m, smooth_edge, uv, 0.0).rgb;
-    return air_color(AirLight(r, m), dot(rd, nature.sun.xyz));
-}
-
 // --- Rayons ---------------------------------------------------------------------------------
 
 struct Ray {
@@ -119,7 +91,11 @@ struct Ray {
 fn trace(at: vec2<f32>) -> Ray {
     let uv = (at + 0.5) / vault.sizes.xy;
     let rd = view_ray(vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0));
-    let ro = in_world(nature.camera.xyz);
+    let ro = in_world(vault.eye.xyz);
+    // L'eau ne reflète pas ce qui est sous l'horizon.
+    if vault.eye.w > 0.5 && rd.y < -0.1 {
+        return Ray(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec4<f32>(45.0));
+    }
     // Phase 170 : dans l'espace, `fs_sky` ne montre plus les nuages.
     if nature.origin.w >= select(0.3, 0.85, LIVES) {
         return Ray(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec4<f32>(45.0));
