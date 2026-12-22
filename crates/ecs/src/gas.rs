@@ -59,6 +59,10 @@ pub struct GasShell {
 pub struct GasBlast {
     /// Masse de TNT de même énergie (kg).
     pub tnt: f32,
+    /// L'objet entier disparaît une fois la boule de feu éteinte : une charge seule, sans rien
+    /// d'autre à garder.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub vanish: bool,
 }
 
 /// Flamme qui parcourt un mélange de gaz et d'air.

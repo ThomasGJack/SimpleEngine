@@ -195,3 +195,15 @@ Les `.sevehicle` d'avant s'ouvrent et se conduisent comme avant. **Traduire en p
 - Pour aller en orbite et t'amarrer à une station, voir [Vaisseaux spatiaux](Vaisseaux-spatiaux).
 
 Suite : [Jeu de voiture](Tutoriel-jeu-de-voiture), [Vaisseaux spatiaux](Vaisseaux-spatiaux) ou l'[API Luau](API-Luau).
+
+## Remplacer la forme par un modèle Blender, avec des pales qui tournent
+
+Donne un nom à l'objet des pales, mets son origine sur le moyeu, puis exporte en `.glb` sans animation :
+
+| Objet | Axe de rotation |
+|---|---|
+| `rotor` ou `pales` | vertical |
+| `rotor_queue` | de gauche à droite |
+| `helice` | de l'arrière vers l'avant |
+
+Plusieurs objets portent un numéro : `helice_1`, `helice_2`. Pour un autre axe, ajoute à l'objet une propriété personnalisée `axis`, dans le repère du moteur (X à droite, Y en haut, Z vers l'arrière). Les pales sont arrêtées sans pilote, puis suivent le régime du moteur.

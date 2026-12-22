@@ -490,6 +490,7 @@ mod tests {
         let place = |r: &Role| (*r, usual_place(*r, LOW, HIGH));
         Layout {
             places: Role::ALL.iter().map(place).collect(),
+            blades: Vec::new(),
         }
     }
 

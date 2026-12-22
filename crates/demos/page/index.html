@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#121316">
+  <title>Démos techniques · SimpleEngine</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./demo.css">
+</head>
+<body>
+  <canvas id="vue" tabindex="0" aria-label="Démo interactive"></canvas>
+  <header id="haut" hidden>
+    <div id="nom"></div>
+    <dl id="chiffres"></dl>
+  </header>
+  <p id="annonce" role="status" hidden></p>
+  <p id="aide" hidden></p>
+  <div id="reglages" role="group" aria-label="Réglages" hidden></div>
+  <main id="accueil">
+    <div id="carte">
+      <h1 id="titre"></h1>
+      <p id="texte"></p>
+      <button id="lancer" type="button">Lancer la démo</button>
+      <div id="attente" hidden>
+        <div id="barre" role="progressbar" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+        <p id="etat" role="status"></p>
+      </div>
+      <p id="poids"></p>
+      <nav id="autres" aria-label="Autres démos"></nav>
+    </div>
+  </main>
+  <noscript>Cette démo a besoin de JavaScript.</noscript>
+  <!-- Pas de script en ligne : la page suit « script-src 'self' 'wasm-unsafe-eval' ». -->
+  <script type="module" src="./demo.js"></script>
+</body>
+</html>

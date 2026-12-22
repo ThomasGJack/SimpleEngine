@@ -26,12 +26,14 @@ pub struct SceneModels {
     pub(crate) asset_root: PathBuf,
     by_path: HashMap<String, ModelId>,
     missing: crate::view::Missing,
+    /// Matières Patine (phase 172).
+    patines: crate::patine_view::Patines,
     /// Date du fichier de chaque modèle chargé : un `.glb` refait sous le même nom est relu.
     dates: crate::model_dates::ModelDates,
     /// Chemin foule (phase 33) : personnages animés, réglages `crowd.toml`.
     pub crowd: crate::crowd_view::CrowdView,
     /// Objets brisés et corps mous (phase 119).
-    pub rubble: crate::rubble_view::RubbleViews,
+    pub rubble: se_look::RubbleViews,
     /// Formes de collision affichées.
     pub collisions: crate::collision_view::CollisionViews,
     /// Voitures : roues qui tournent, tôle pliée, pièces tombées.
@@ -512,7 +514,7 @@ impl SceneModels {
         Self {
             crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
             lamps: crate::lamp_view::ProfileCache::new(asset_root.clone()),
-            rubble: crate::rubble_view::RubbleViews::default(),
+            rubble: se_look::RubbleViews::default(),
             collisions: crate::collision_view::CollisionViews::default(),
             cars: crate::damage_view::CarViews::default(),
             ground: crate::ground_view::GroundViews::default(),
@@ -521,6 +523,7 @@ impl SceneModels {
             by_path: HashMap::new(),
             dates: crate::model_dates::ModelDates::default(),
             missing: crate::view::Missing::default(),
+            patines: crate::patine_view::Patines::default(),
             kept: crate::model_cache::ModelCache::default(),
             catalog: None,
             fields: HashMap::new(),
@@ -557,7 +560,7 @@ impl SceneModels {
     pub fn missing_models(&mut self, world: &mut World) -> Option<Vec<String>> {
         // Remorques, wagons, bras et voies : des modèles déduits de l'état (phase 167).
         se_vehicle::land::refresh(world);
-        let mut query = world.query::<&Model3d>();
+        let mut query = world.query::<(&Model3d, Option<&se_ecs::Material3d>)>();
         let count = query.iter(world).len();
         if self.preload_seen == Some(count) {
             return None;
@@ -565,7 +568,11 @@ impl SceneModels {
         self.preload_seen = Some(count);
         let mut missing: Vec<String> = Vec::new();
         let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
-        for model in query.iter(world) {
+        for (model, material) in query.iter(world) {
+            // Un objet habillé a son propre modèle, fait à partir de celui-ci.
+            if material.is_some_and(|m| m.patine.is_some()) {
+                continue;
+            }
             let path = model.model.as_str();
             if !self.by_path.contains_key(path) && seen.insert(path) {
                 missing.push(path.to_owned());
@@ -960,6 +967,9 @@ pub fn load_model_data(path: &Path) -> Result<ModelData, se_render::RenderError>
         })?;
         return ModelData::from_glb_bytes(&glb, &text);
     }
+    if text.starts_with(crate::patine_view::PREFIX) {
+        return crate::patine_view::load(&text);
+    }
     if text.starts_with('@') {
         return ModelData::builtin(&text).ok_or_else(|| RenderError::Model {
             origin: text.to_string(),
@@ -1000,6 +1010,16 @@ const FLOWING_DISTANCE: f32 = 30.0;
 const FLOWING_WIND: f32 = 1.0;
 
 impl Scene3d {
+    /// De quoi ajouter les objets brisés et les corps mous à la scène.
+    pub(crate) fn rubble(&mut self) -> se_look::RubbleScene<'_> {
+        se_look::RubbleScene {
+            origin: self.origin,
+            instances: &mut self.instances,
+            entities: &mut self.entities,
+            shader_requests: &mut self.shader_requests,
+        }
+    }
+
     /// Résout les noms de clips des `Animator` et pose les instances.
     ///
     /// # Errors
@@ -1602,7 +1622,7 @@ where
             .get_entity(*e)
             .is_ok_and(|e| e.contains::<Model3d>() && !e.contains::<Animator>())
     });
-    if posed_alone || models.any_repaired() {
+    if posed_alone | models.any_repaired() | models.patines.changed() {
         models.kept.forget();
     }
     let lent = models
@@ -1664,13 +1684,21 @@ where
             if animator.is_some() || between || advanced.contains(&entity) {
                 scene.moving.insert(entity);
             }
-            let id = match ids.get(model.model.as_str()) {
-                Some(id) => *id,
-                None => {
-                    let id = models.get_or_load(&model.model, load)?;
-                    ids.insert(model.model.as_str(), id);
-                    id
-                }
+            // Phase 172 : une matière Patine habille une copie du modèle.
+            let dressed = (material.and_then(|m| m.patine.as_ref())).and_then(|patine| {
+                let scale = transform.scale;
+                (models.patines).dressed(&models.asset_root, &model.model, patine, scale)
+            });
+            let id = match dressed {
+                Some(name) => models.get_or_load(&name, load)?,
+                None => match ids.get(model.model.as_str()) {
+                    Some(id) => *id,
+                    None => {
+                        let id = models.get_or_load(&model.model, load)?;
+                        ids.insert(model.model.as_str(), id);
+                        id
+                    }
+                },
             };
             let heat = heat.and_then(|(heat, collider)| {
                 crate::effects3d::heat_look(&transform, collider, heat)
@@ -1694,6 +1722,18 @@ where
             ));
             rows.push((entity, id, transform, model.tint, extra));
         }
+    }
+    let repaired: Vec<String> = (models.missing.names())
+        .filter(|name| models.patines.readable(name))
+        .map(str::to_owned)
+        .collect();
+    for file in repaired {
+        models.missing.found(&file);
+    }
+    for (file, path, message) in models.patines.problems() {
+        let message =
+            se_core::missing_asset_message(&models.asset_root, "matière", &file, &message);
+        models.missing.fail(&file, &path, message);
     }
     order.sort_unstable_by_key(|o| o.0);
     let extra_time = alpha.clamp(0.0, 1.0) * step;
@@ -2436,7 +2476,7 @@ impl WindowFrame {
         let (gpu, three) = renderer.gpu_and_3d()?;
         models
             .rubble
-            .extract(&mut next, world, (gpu, &mut *three), 1.0)?;
+            .extract(&mut next.rubble(), world, (gpu, &mut *three), 1.0)?;
         let look = crate::damage_view::Look::of(&next, None, 1.0, false);
         models.dress_cars(&mut next, world, (gpu, &mut *three), look);
         models
@@ -2521,7 +2561,7 @@ pub fn extract_window(
         let (gpu, three) = renderer.gpu_and_3d()?;
         models
             .rubble
-            .extract(&mut scene, world, (gpu, &mut *three), alpha)?;
+            .extract(&mut scene.rubble(), world, (gpu, &mut *three), alpha)?;
         let look = crate::damage_view::Look::of(&scene, None, alpha, false);
         models.dress_cars(&mut scene, world, (gpu, &mut *three), look);
         models
@@ -2885,9 +2925,12 @@ fn offscreen_frame<T>(
     )?;
     let agents = {
         let (gpu, three) = renderer.gpu_and_3d()?;
-        models
-            .rubble
-            .extract(&mut scene, &mut engine.world, (gpu, &mut *three), alpha)?;
+        models.rubble.extract(
+            &mut scene.rubble(),
+            &mut engine.world,
+            (gpu, &mut *three),
+            alpha,
+        )?;
         let look = crate::damage_view::Look::of(&scene, eye, alpha, true);
         models.dress_cars(&mut scene, &mut engine.world, (gpu, &mut *three), look);
         models.collisions.extract(

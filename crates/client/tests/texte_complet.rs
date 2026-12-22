@@ -204,7 +204,13 @@ fn the_ai_translates_a_menu_into_arabic_and_hindi() {
         .unwrap_err();
     assert!(err.contains("menu.name"), "{err}");
 
-    // Tout s'annule : l'écran écrit disparaît.
+    // Tout s'annule, du dernier geste au premier : les trois traductions, puis l'écran écrit.
+    for language in ["hi", "ar", "en"] {
+        let file = rig.root.join(format!("i18n/{language}.json"));
+        assert!(file.exists(), "{language}");
+        rig.ok("undo", json!({}));
+        assert!(!file.exists(), "{language}");
+    }
     rig.ok("undo", json!({}));
     assert!(!rig.root.join("ui/menu.seui").exists());
     let _ = std::fs::remove_dir_all(&rig.root);

@@ -325,6 +325,8 @@ pub struct Renderer3d {
     /// Phase 94 : copie en mémoire vive de chaque modèle (pour le renvoyer au GPU après
     /// un déchargement) ; `None` = modèle chargé sans streaming (jamais déchargé).
     sources: Vec<Option<ModelSource>>,
+    /// Phase 172 : images communes à plusieurs modèles.
+    shared_images: model::SharedImages,
     /// Phase 94 : streaming actif à la dernière image (garde les copies des modèles
     /// chargés ensuite).
     streaming_on: bool,

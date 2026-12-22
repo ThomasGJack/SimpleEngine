@@ -5,10 +5,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use kira::sound::FromFileError;
 use kira::sound::PlaybackState;
 use kira::sound::static_sound::{StaticSoundData, StaticSoundHandle};
-use kira::sound::streaming::StreamingSoundHandle;
 use kira::track::{MainTrackBuilder, SendTrackBuilder, SendTrackHandle, TrackBuilder, TrackHandle};
 use kira::{AudioManager, AudioManagerSettings, Capacities, Decibels, PlaybackRate, Tween};
 
@@ -235,9 +233,14 @@ impl Voice {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+type StreamHandle = kira::sound::streaming::StreamingSoundHandle<kira::sound::FromFileError>;
+#[cfg(target_arch = "wasm32")]
+type StreamHandle = StaticSoundHandle;
+
 /// Musique en cours : décodée en flux (phase 102) ou en mémoire.
 enum MusicHandle {
-    Streaming(StreamingSoundHandle<FromFileError>),
+    Streaming(StreamHandle),
     Static(StaticSoundHandle),
 }
 

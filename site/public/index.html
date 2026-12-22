@@ -138,7 +138,7 @@
   <div class="section__tete">
     <p class="surtitre">Démos techniques</p>
     <h2>À essayer dans le navigateur</h2>
-    <p class="chapo">Des scènes du moteur qui tournent directement dans votre navigateur, sans rien installer. Un navigateur compatible WebGPU est nécessaire (Chrome, Edge ou Firefox récents).</p>
+    <p class="chapo">Des scènes du moteur qui tournent directement dans votre navigateur, sans rien installer. Les démos en 3D demandent WebGPU (Chrome ou Edge récents, Safari 26). Le casse-briques fonctionne presque partout, téléphones compris.</p>
   </div>
   <div class="demos" data-demos></div>
 </section>
@@ -271,6 +271,17 @@
     <article data-phase="38"><h4>Toile</h4><p>Jouer dans le navigateur, avec les joueurs PC.</p></article>
     <article data-phase="86"><h4>Greffe</h4><p>Mods : kit, API Luau isolée, multijoueur, portail.</p></article>
   </div>
+</section>
+
+<section class="section section--sombre" id="mesures" data-section-perfs hidden>
+  <div class="section__tete">
+    <p class="surtitre">Performances</p>
+    <h2>Mesuré, pas promis</h2>
+    <p class="chapo">Chaque chiffre sort d'un test automatisé, sur une vraie machine. Quand une ancienne mesure existe, vous voyez le gain.</p>
+  </div>
+  <div class="mesures__filtres" role="group" aria-label="Choisir la machine" data-perfs-filtres></div>
+  <div class="mesures" data-perfs></div>
+  <p class="petit mesures__pied" data-perfs-pied></p>
 </section>
 
 <section class="section section--sombre" id="roadmap">

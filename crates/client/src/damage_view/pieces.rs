@@ -9,7 +9,9 @@ use glam::{Quat, Vec2, Vec3};
 use se_render::{DetailVertex, MaterialData, MeshData, ModelData, Skeleton, Vertex3d};
 use se_vehicle::damage::details::detail;
 use se_vehicle::damage::parts::{Named, Place, hinge, named, usual_place};
-use se_vehicle::damage::{Axle, Dent, Detail, Lamp, Layout, Parts, Role, bent, bent_normal};
+use se_vehicle::damage::{
+    Axle, Blades, Dent, Detail, Lamp, Layout, Parts, Role, bent, bent_normal,
+};
 
 use super::lamps::Sockets;
 
@@ -33,6 +35,8 @@ pub(super) enum Slot {
     Wheel(usize),
     /// Étrier ou moyeu, qui braque.
     Hub(usize),
+    /// Hélice ou rotor, rang dans [`CarModel::blades`].
+    Blades(usize),
     /// Volant ou aiguille.
     Turning(Detail),
     /// Écran ou feu, plus ou moins allumé.
@@ -55,6 +59,7 @@ pub(super) enum On {
 struct Piece {
     role: Role,
     hub: Option<usize>,
+    blades: Option<usize>,
     detail: Option<Detail>,
     mesh: MeshData,
     low: Vec3,
@@ -242,6 +247,7 @@ impl CarModel {
                     pieces.push(Piece {
                         role,
                         hub,
+                        blades: (layout.blades.iter()).position(|b| b.name == mesh.name),
                         detail,
                         mesh,
                         low,
@@ -321,9 +327,14 @@ impl CarModel {
         })
     }
 
-    /// Le modèle a des roues à part.
-    pub(super) fn rolls(&self) -> bool {
-        self.wheels.iter().any(Option::is_some)
+    /// Le modèle a des roues, des hélices ou des rotors à part.
+    pub(super) fn moves(&self) -> bool {
+        self.wheels.iter().any(Option::is_some) || !self.layout.blades.is_empty()
+    }
+
+    /// Hélices et rotors.
+    pub(super) fn blades(&self) -> &[Blades] {
+        &self.layout.blades
     }
 
     /// Couleur du verre, s'il y en a : part de lumière qui traverse une vitre.
@@ -372,6 +383,9 @@ impl CarModel {
     }
 
     fn slot(&self, p: &Piece, wreck: &Wreck) -> Option<Slot> {
+        if let Some(i) = p.blades {
+            return Some(Slot::Blades(i));
+        }
         if let Some(i) = p.hub {
             return (!wreck.gone.has(Role::WHEELS[i])).then_some(Slot::Hub(i));
         }
@@ -416,14 +430,14 @@ impl CarModel {
         Some(if clear { Slot::Glass } else { Slot::Body })
     }
 
-    /// Formes de la voiture abîmée, sauf ses roues et ses étriers, qui ne plient pas.
+    /// Formes de la voiture abîmée, sauf ses roues, ses étriers et ses hélices, qui ne plient pas.
     pub(super) fn wrecked(&self, wreck: &Wreck) -> Vec<(Slot, ModelData)> {
         let mut out: Vec<(Slot, Vec<MeshData>)> = Vec::new();
         for p in &self.pieces {
             let Some(slot) = self.slot(p, wreck) else {
                 continue;
             };
-            if matches!(slot, Slot::Wheel(_) | Slot::Hub(_)) {
+            if matches!(slot, Slot::Wheel(_) | Slot::Hub(_) | Slot::Blades(_)) {
                 continue;
             }
             // Un volant garde sa forme ; il se déplace avec la tôle.

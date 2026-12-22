@@ -2143,6 +2143,38 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Origine de l'image | Elle monte aussi avec la caméra au-dessus de 8 km | À 400 km de haut, la profondeur manquait de précision et des pièces se traversaient |
 | Exposition dans l'espace | Jamais plus forte qu'en plein jour | Le ciel noir faisait paraître la Terre toute blanche |
 
+## Démos du site dans le navigateur — 2026-12-22
+
+- **La simulation tourne dans la page**, sans serveur : rien à héberger que des fichiers, et aucune
+  charge sur le serveur de jeu. Le crate `se_demos` prend `se_web` et `se_destruction` sans leur
+  feature `online` (par défaut).
+- **`web-time` 1.1** (déjà dans l'arbre par `winit`) remplace `std::time::Instant` dans `core`,
+  `physics`, `nav` et `wind` : l'horloge standard arrête un programme WebAssembly. Sur PC, c'est la
+  même horloge.
+- **`se_audio` se compile pour le navigateur** : `kira` n'y lit pas la musique au fur et à mesure,
+  elle est lue d'un coup. Les démos sont muettes pour l'instant.
+- **La 3D demande WebGPU** ; sans lui, la page le dit avant de télécharger et propose le
+  casse-briques, qui marche en WebGL2.
+- **Qualité** : base « basse » avec de meilleures ombres, puis moins de pixels si l'image
+  passe sous 38 images par seconde. Les effets, eux, ne changent pas en cours de partie : cela
+  refait les calculs de la carte graphique et fige l'image. Pas encore mesuré sur une vraie carte graphique.
+- **Caisses de la démolition** : résistance multipliée par quatre. Au réglage d'origine, une caisse
+  en pin de 2 cm casse sous le poids de celles posées dessus dès les premiers ticks.
+
+## Créateur de matières (phase 172, Patine)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Material Maker | Ses nœuds (MIT) et son format sont repris ; le moteur qui les calcule est écrit en Rust pour SE. L'application Godot n'est pas embarquée | Création directe dans l'éditeur et par MCP, sans second logiciel ; règle « tout en Rust » |
+| Calcul | GLSL généré par matière, traduit par `naga` et lancé par `wgpu` | Même résultat que Material Maker, sur toutes nos cartes |
+| Nœuds laissés | Maillage, peinture et quelques effets ; code dont la licence interdit l'usage commercial. Un graphe qui s'en sert s'ouvre, et le manque est dit | Hors sujet ici, ou incompatible avec un jeu vendu |
+| Où vit la matière | Un champ `patine` de `Material3d`, pas un composant de plus | Annulation, réseau, sauvegarde et scripts marchent sans code en plus |
+| Pose | En mètres, face par face, par défaut ; coordonnées du modèle au choix | Une brique garde sa taille partout, et un cube étiré ne déforme rien |
+| Affichage | L'objet habillé est un modèle à part, aux échelles arrondies à 5 % ; les images sont partagées | Le rendu ordinaire n'a rien de plus à calculer |
+| Réglages pendant la partie | Dix pas par réglage, calculés sur un autre fil ; l'image précédente reste affichée | Une pluie qui monte ne fait calculer que quelques images |
+| Images sur disque | PNG à côté du fichier, refaites si le graphe change, compressées à l'export | Lisibles partout, même sans carte graphique |
+| Limites | Navigateur, éclats d'objets brisés et foules : pas encore habillés | Notées dans la phase |
+
 ## Collisions des véhicules à la forme du modèle — 2026-12-22
 
 | Sujet | Décision | Raison |
@@ -2259,6 +2291,8 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Ce qui n'y passe pas | Objets animés par des os, à formes mélangées, découpés, teintés transparents, ou à shader de matériau | Leur profondeur ou leurs pixels dépendent du dessin complet |
 | Verre (Vitrail) | Un carré de 2 × 2 pixels entièrement caché est jeté avant le calcul de la lumière | Le test se faisait après. Jeter par carré entier garde les dérivées, donc la même image |
 | Mélange du verre | Les fragments d'un pixel sont pris quatre par quatre, du plus proche au plus lointain, sans tableau trié | Un tableau est mis à zéro pour chaque pixel de l'écran, même sans rien de transparent |
+| Fil de rendu en ligne | Retard d'affichage seulement si la logique seule dépasse la moitié de la durée habituelle d'une image | La mesure comprenait l'attente de la carte graphique : le mode s'entretenait seul, sans une image de plus |
+| Sol vu de près | Grain calculé en mètres dans le repère du modèle, sur les matières de sol écrites par le moteur ou marquées `se_ground` | Le groupe de textures du shader est plein (16) ; une image plus fine sur 1 km pèserait des centaines de Mo ; chaque taille de grain s'efface avant de scintiller |
 | Rayon d'ombre | Objets opaques et transparents cherchés ensemble ; le détail n'est demandé que si le premier obstacle est du verre | Une surface au soleil, le cas courant, coûte un parcours au lieu de deux |
 
 ## Optimisations du lot 8 — 2026-12-22
@@ -2327,3 +2361,15 @@ Pour plus tard :
 - les véhicules de l'atelier plient, mais n'ont pas de portières ni de pare-chocs à perdre ;
 - coût d'affichage à mesurer sur une vraie carte graphique ;
 - `longue_route::every_vehicle_drives_for_hours` échoue aussi sans la déformation (trains et voilier immobiles).
+
+## Hélices et rotors à l'écran — 2026-12-22
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Découpage | Même chemin que les roues : l'objet est séparé du modèle d'après son nom | Un seul mécanisme pour tout ce qui tourne sur un véhicule |
+| Régime | Lu dans l'état du véhicule quand ce programme le connaît (rotor, gaz, moteur coupé, accident) ; sinon, un pilote à bord ou un engin qui bouge | Aucune donnée de plus sur le réseau |
+| Vitesse dessinée | 200 m/s au bout des pales, au plus 40 rad/s à l'écran | Au-delà, deux images de suite montrent des pales arrêtées ou qui reculent |
+| Haut régime | Pales qui s'effacent et disque transparent, qui ne jette qu'une ombre légère | L'œil voit un disque, pas des pales |
+| Distance | 400 m pour un avion ou un hélicoptère, 70 m pour un bateau | Un rotor de 10 m se voit de loin |
+
+Reste : le client navigateur garde les pales immobiles ; un modèle à squelette tourne avec ses propres clips.

@@ -197,7 +197,7 @@ pub fn render_texture(
     let mut scene = collect_3d(world, registry, alpha, models, &mut load)?;
     models
         .rubble
-        .extract(&mut scene, world, (gpu, &mut *three), alpha)?;
+        .extract(&mut scene.rubble(), world, (gpu, &mut *three), alpha)?;
     let near = eye.map(|e| (e - origin).as_vec3());
     let look = crate::damage_view::Look::of(&scene, near, alpha, false);
     models.dress_cars(&mut scene, world, (gpu, &mut *three), look);

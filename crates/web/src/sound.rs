@@ -87,7 +87,7 @@ impl Sounds {
             }
             .await;
             if let Err(e) = &decoded {
-                crate::browser::log(&format!("Toile : {e}"));
+                crate::log(&format!("Toile : {e}"));
             }
             *slot.borrow_mut() = Some(decoded.ok());
         });

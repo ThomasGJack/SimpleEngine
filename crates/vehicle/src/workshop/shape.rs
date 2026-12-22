@@ -6,7 +6,7 @@ use glam::{Quat, Vec2, Vec3};
 use super::design::Design;
 use super::part::{Part, PartKind};
 use super::shape_land::{self, Look, YELLOW};
-use crate::models::{Mesh, write_glb};
+use crate::models::{Mesh, Turning, write_glb, write_glb_with};
 use crate::params::VehicleKind;
 
 pub(super) type Color = [f32; 4];
@@ -47,6 +47,8 @@ pub(crate) struct Pose {
 #[derive(Default)]
 pub(crate) struct Sketch {
     pub groups: Vec<(Mesh, Color)>,
+    /// Hélices et rotors, que l'image fait tourner.
+    pub turning: Vec<Turning>,
 }
 
 impl Sketch {
@@ -174,7 +176,7 @@ pub fn glb(name: &str, design: &Design) -> Vec<u8> {
             draw(&mut sketch, look, design, part, pose, color);
         }
     }
-    write_glb(name, &sketch.groups)
+    write_glb_with(name, &sketch.groups, &sketch.turning)
 }
 
 /// Tôle pliée suivant `profile` (hauteur, longueur), large de `wide`.
@@ -435,6 +437,7 @@ fn draw(k: &mut Sketch, look: Look, design: &Design, part: &Part, pose: Pose, co
             } else {
                 2
             };
+            let mut blades = Sketch::default();
             for i in 0..count {
                 let a = i as f32 / count as f32 * std::f32::consts::TAU;
                 let turn = if flat {
@@ -448,8 +451,8 @@ fn draw(k: &mut Sketch, look: Look, design: &Design, part: &Part, pose: Pose, co
                 } else {
                     Vec3::new(radius, blade * 1.3, s.min_element() * 0.4)
                 };
-                let middle = pose.at + arm * Vec3::X * (radius * 0.5);
-                k.block(
+                let middle = arm * Vec3::X * (radius * 0.5);
+                blades.block(
                     Pose {
                         at: middle,
                         turn: arm,
@@ -458,6 +461,11 @@ fn draw(k: &mut Sketch, look: Look, design: &Design, part: &Part, pose: Pose, co
                     DARK,
                 );
             }
+            k.turning.push(Turning {
+                at: pose.at,
+                axis: pose.turn * if flat { Vec3::Y } else { Vec3::Z },
+                groups: blades.groups,
+            });
             if flat {
                 let foot = pose.at - pose.turn * Vec3::Y * (radius * 0.18);
                 k.rod(

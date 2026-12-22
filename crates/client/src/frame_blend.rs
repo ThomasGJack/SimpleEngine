@@ -67,7 +67,7 @@ pub(crate) struct Blend3d {
     /// Objet, temps dans le clip au départ et à l'arrivée.
     poses: Vec<(usize, f32, f32)>,
     /// Roues : objet, moyeu au départ et à l'arrivée, tour au départ et à l'arrivée, siège.
-    wheels: Vec<(usize, [Placement; 2], [f64; 2], Vec3)>,
+    wheels: Vec<Turned>,
     palette: Vec<(Mat4, Mat4)>,
     morphs: Vec<(f32, f32)>,
     agents: Vec<(usize, Placement, Placement, f32, f32)>,
@@ -77,6 +77,9 @@ pub(crate) struct Blend3d {
     lights: Vec<(usize, Beam, Beam)>,
     cameras: Vec<(Camera3d, Camera3d)>,
 }
+
+/// Pièce qui tourne : rang de l'objet, moyeux et angles des deux états, siège, axe.
+type Turned = (usize, [Placement; 2], [f64; 2], Vec3, Vec3);
 
 impl Blend3d {
     /// `None` si la scène a changé d'objets entre les deux : l'image garde son état.
@@ -334,10 +337,10 @@ impl Blend3d {
                     o.transform = a.between(b, t);
                 }
             }
-            for (i, hubs, turns, seat) in &self.wheels {
+            for (i, hubs, turns, seat, axis) in &self.wheels {
                 if let Some(o) = list.get_mut(*i) {
                     let hub = hubs[0].between(&hubs[1], t);
-                    o.transform = Rolling::pose(&hub, mix_turn(turns, t), *seat);
+                    o.transform = Rolling::pose(&hub, mix_turn(turns, t), *seat, *axis);
                 }
             }
             for (i, a, b) in &self.poses {
@@ -352,7 +355,7 @@ impl Blend3d {
             }
         }
         // L'image suivante repart d'ici.
-        for (i, hubs, turns, _) in &self.wheels {
+        for (i, hubs, turns, ..) in &self.wheels {
             if let Some(w) = scene.wheels.iter_mut().find(|w| w.index == *i) {
                 w.hub = hubs[0].between(&hubs[1], t);
                 w.turn = mix_turn(turns, t);
@@ -436,13 +439,9 @@ fn wheels_of(scene: &Scene3d) -> HashMap<usize, &Rolling> {
 }
 
 /// De la roue `a` à la roue `b`, dont l'objet garde sa place dans la liste.
-fn turn_between(
-    a: &Rolling,
-    b: &Rolling,
-    moved: impl Fn(&Mat4) -> Mat4,
-) -> (usize, [Placement; 2], [f64; 2], Vec3) {
+fn turn_between(a: &Rolling, b: &Rolling, moved: impl Fn(&Mat4) -> Mat4) -> Turned {
     let hubs = [Placement::new(&moved(&a.hub)), Placement::new(&b.hub)];
-    (b.index, hubs, [a.turn, b.turn], b.seat)
+    (b.index, hubs, [a.turn, b.turn], b.seat, b.axis)
 }
 
 /// Le tour d'une roue ne prend pas le plus court chemin : elle peut en faire plus d'un entre
