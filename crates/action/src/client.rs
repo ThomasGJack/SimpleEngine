@@ -58,6 +58,9 @@ struct DoorPrediction {
     accepted: Option<u32>,
 }
 
+/// Délai (s) laissé au serveur, après son accord, pour montrer l'objet dans nos bras.
+const SHOWN_WITHIN: f64 = 1.0;
+
 /// Objet dans les bras, ou qui vient d'être lâché.
 #[derive(Debug, Clone, Copy)]
 struct Carry {
@@ -66,6 +69,8 @@ struct Carry {
     accepted: Option<u32>,
     /// Lâché ici : l'objet y reste jusqu'à ce que le serveur l'y montre.
     dropped: Option<Vec3>,
+    /// Le serveur l'a montré dans nos bras.
+    shown: bool,
 }
 
 /// Où en est un tir.
@@ -328,6 +333,7 @@ impl ActionClient {
                     seq,
                     accepted: None,
                     dropped: None,
+                    shown: false,
                 });
             }
             (Action::Drop {}, _) => {
@@ -341,6 +347,7 @@ impl ActionClient {
                         seq,
                         accepted: None,
                         dropped: Some(at),
+                        shown: false,
                     });
                 }
             }
@@ -603,6 +610,7 @@ impl ActionClient {
                 seq: 0,
                 accepted: Some(0),
                 dropped: None,
+                shown: true,
             });
         }
         let Some(carry) = self.carry.as_mut() else {
@@ -646,7 +654,14 @@ impl ActionClient {
                 t.translation = at;
             }
         } else {
-            if settled && !mine {
+            carry.shown |= mine;
+            // Accord reçu mais objet pas encore montré dans nos bras : le composant est en route
+            // sur une connexion lente. Le reposer un instant le ferait sauter en arrière.
+            let late = carry
+                .accepted
+                .zip(net.display_tick())
+                .is_some_and(|(tick, now)| now > f64::from(tick) + SHOWN_WITHIN * net.tick_rate());
+            if settled && !mine && (carry.shown || late) {
                 // Donné, volé ou lâché par le serveur.
                 self.carry = None;
                 return;
