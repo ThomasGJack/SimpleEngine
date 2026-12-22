@@ -216,9 +216,9 @@ impl Renderer3d {
                     self.hlod.free.extend(old);
                     hlod::EMPTY
                 }
-                Some((merged, color)) => {
+                Some((merged, parts)) => {
                     let slot = old.or_else(|| self.hlod.free.pop());
-                    self.upload_model(gpu, &merged, UploadKind::Hlod(slot, color))?
+                    self.upload_model(gpu, &merged, UploadKind::Hlod(slot, parts))?
                 }
             };
             if let Some(cell) = self.hlod.cells.get_mut(&key) {
@@ -273,6 +273,7 @@ impl Renderer3d {
                     sources.insert(m.model, source);
                 }
             }
+            let (device, rays) = (gpu.device.clone(), self.rt.is_some());
             running.push(hlod::Merge {
                 cell: key,
                 signature: cell.signature,
@@ -281,8 +282,17 @@ impl Renderer3d {
                 result: BackgroundJob::spawn(move || {
                     let merged =
                         hlod::merge_cell(&members, |id| sources.get(&id).cloned(), origin, sizes)?;
-                    let color = hlod::mean_color(&merged);
-                    Some((merged, color))
+                    let parts = hlod::MergedParts {
+                        color: hlod::mean_color(&merged),
+                        buffers: merged
+                            .meshes
+                            .iter()
+                            .filter(|m| !m.indices.is_empty())
+                            .map(|m| mesh_buffers(&device, m, rays))
+                            .collect(),
+                        bounds: merged.bounds().unwrap_or((Vec3::ZERO, Vec3::ZERO)),
+                    };
+                    Some((merged, parts))
                 }),
             });
         }

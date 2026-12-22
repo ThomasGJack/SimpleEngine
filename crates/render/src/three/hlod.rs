@@ -284,8 +284,19 @@ pub(crate) struct Merge {
     pub distance: f32,
     /// Images écoulées depuis le lancement.
     pub age: u32,
-    /// Modèle fusionné et sa couleur moyenne ; `None` s'il n'y a rien à voir.
-    pub result: BackgroundJob<Option<(ModelData, [f32; 4])>>,
+    /// Modèle fusionné, déjà envoyé au GPU par le fil de fusion ; `None` s'il n'y a rien à voir.
+    pub result: BackgroundJob<Option<(ModelData, MergedParts)>>,
+}
+
+/// Ce que le fil de fusion prépare d'un carré en plus de sa géométrie.
+#[derive(Debug)]
+pub(crate) struct MergedParts {
+    /// Couleur moyenne, pour les rayons.
+    pub color: [f32; 4],
+    /// Tampons du GPU, un par maillage.
+    pub buffers: Vec<(wgpu::Buffer, wgpu::Buffer)>,
+    /// Boîte du carré.
+    pub bounds: (Vec3, Vec3),
 }
 
 /// Tailles qui décident du sort d'un objet dans un carré fusionné, en mètres de diamètre.

@@ -21,6 +21,8 @@ impl Renderer3d {
         let mut group_sizes = Vec::new();
         let mut entries = Vec::new();
         let mut occluders: Vec<(f32, u32, u8)> = Vec::new();
+        let mut pieces = Vec::new();
+        let mut tested = 0usize;
         for g in groups {
             let Some(model) = self
                 .models
@@ -32,7 +34,7 @@ impl Renderer3d {
             };
             let gpu_group = group_starts.len() as u32;
             group_starts.push(g.range.start);
-            group_first.push(candidates.len() as u32);
+            group_first.push(tested as u32);
             // Phase 92 : les appels indirects dessinent le niveau de détail du groupe.
             let meshes = model.level(g.lod);
             group_sizes.push((
@@ -56,15 +58,29 @@ impl Renderer3d {
             // Un occulteur doit cacher exactement sa forme : ni os, ni blend shapes, ni
             // shader de matériau (qui pourrait jeter des pixels).
             let rigid = g.shader.is_none() && !deformable;
-            for slot in g.range.clone() {
+            let bounds = exact.then_some(model.bounds);
+            let mut from = g.range.start;
+            while from < g.range.end {
+                let to = g.range.end.min(from + 2048);
+                pieces.push((gpu_group, g, bounds, rigid, from..to));
+                from = to;
+            }
+            tested += g.range.len();
+        }
+        // Phase 105 : boîtes et occulteurs par morceaux, répartis entre les fils.
+        let done = par_jobs_if(tested, pieces.len(), |k| {
+            let (group, g, bounds, rigid, range) = &pieces[k];
+            let mut candidates = Vec::with_capacity(range.len());
+            let mut occluders: Vec<(f32, u32, u8)> = Vec::new();
+            for slot in range.clone() {
                 let Some(&i) = list.get(slot as usize) else {
                     continue;
                 };
                 let sphere = spheres[i as usize];
                 let (lo, hi) = if g.outline {
                     (Vec3::ONE, Vec3::ZERO)
-                } else if exact {
-                    world_box(&order[i as usize].transform, model.bounds)
+                } else if let Some(bounds) = *bounds {
+                    world_box(&order[i as usize].transform, bounds)
                 } else if sphere.radius >= 0.0 {
                     (
                         sphere.center - Vec3::splat(sphere.radius),
@@ -75,11 +91,11 @@ impl Renderer3d {
                 };
                 candidates.push(Candidate {
                     lo: lo.to_array(),
-                    group: gpu_group,
+                    group: *group,
                     hi: hi.to_array(),
                     src: slot,
                 });
-                if rigid && sphere.radius > 0.0 {
+                if *rigid && sphere.radius > 0.0 {
                     let distance = sphere.center.distance(eye).max(sphere.radius);
                     let pixels = 2.0 * sphere.radius * focal / distance;
                     if pixels >= OCCLUDER_MIN_PX {
@@ -87,6 +103,11 @@ impl Renderer3d {
                     }
                 }
             }
+            (candidates, occluders)
+        });
+        for (c, o) in done {
+            candidates.extend(c);
+            occluders.extend(o);
         }
         if occluders.len() > MAX_OCCLUDERS {
             occluders.select_nth_unstable_by(MAX_OCCLUDERS - 1, |a, b| b.0.total_cmp(&a.0));
