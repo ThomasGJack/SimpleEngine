@@ -882,6 +882,23 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Relecture | Refusée tant que des joueurs sont connectés | Elle remplace le monde |
 | Démarrage de l'enregistrement | Le monde est reposé à neuf, sauf si des joueurs sont connectés | Les caches (physique, scripts) repartent du même point qu'à la relecture |
 
+## Fin de l'audit de fiabilité (phase 107)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Plafond d'argent | `MAX_COINS` = 2^53 − 1 par porte-monnaie ; un gain qui le dépasse est refusé, jamais tronqué | Au-delà, Luau et JSON (nombres `f64`) perdent des pièces à l'unité ; un refus se voit, une perte non |
+| Débordements en version distribuée | `overflow-checks` pour `se_gameplay`, `se_store`, `se_persist` et `server` seulement | Le rendu et la physique n'en paient pas le coût |
+| Récompense qui ne passe pas | La quête ou le combat se termine, la récompense refusée est signalée par un évènement | Un inventaire plein ne doit pas bloquer une partie |
+| Nombres impossibles dans une scène | `NaN` et infini enregistrés à 0 | Une scène qui se rouvre vaut mieux qu'une valeur déjà perdue |
+| Scène sans titre | Premier nom libre (`sans_titre_2.sescene`…), sans fenêtre de choix | Aucune question à un débutant, aucune perte |
+| `empty.sescene` | Modèle copié dans une scène sans fichier, jamais ouvert | Sinon le travail s'enregistre dans le modèle |
+| Scène changée par MCP | Reste annulable ; le fichier ouvert suit la scène, à l'annulation aussi | Ctrl+S écrit toujours dans le fichier de ce qui est affiché |
+| `save_scene` pendant une partie | Refusé dans l'éditeur, autorisé ailleurs (serveur, client) | Même règle que Ctrl+S |
+| Symboles de debug | Numéros de ligne pour nos crates, rien pour les dépendances | Les traces d'erreur restent lisibles ; le dossier de build ne remplit plus le disque |
+| Fuzzing | `cargo-fuzz` (libFuzzer, nightly) dans `fuzz/`, hors workspace | Outil de test seulement ; aucun équivalent en pur Rust aussi efficace |
+| Alertes `cargo audit` | Quatre crates non maintenus ou sans effet pour nous, acceptés un par un dans `.cargo/audit.toml` | Tirés par `rapier`, `egui_dock`, `renet2` et `ab_glyph`, sans version corrigée |
+| Dépendance ajoutée hors liste | `subtle` 2.6 (comparaison à temps constant) | Pur Rust, déjà présent par `ed25519-dalek` |
+
 ## Matériaux réels (phase 152) — 2026-12-21
 
 | Sujet | Décision | Raison |
@@ -930,6 +947,30 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Escalier ou ascenseur | Chaque agent compare la durée : 1 m de montée coûte 2,2 m de marche, l'attente dépend du nombre de personnes devant la cabine | La foule se répartit sans règle écrite à la main |
 | Portes et cabines | Corps cinématiques dont l'état est dans des composants, pilotés à pas fixe par la navigation | Même résultat à chaque exécution, sauvegarde et réplication gratuites |
 | Dépendances | `se_nav` dépend de `se_physics` pour lire `Collider3d` | Une seule description de la forme d'un objet |
+
+## Éditeur testé (phase 146) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Rejouer l'éditeur | Le vrai `EditorUi`, sans fenêtre, avec des évènements de souris et de clavier egui ; les éléments sont trouvés par leur libellé dans l'arbre d'accessibilité (AccessKit, déjà dans egui) | Un parcours vérifie ce que voit et clique une personne, sans dépendance de plus et sans écran en CI |
+| Format | Un fichier JSON `.sejourney` par parcours, embarqué dans l'éditeur | Lisible et écrit aussi bien par un humain que par une IA |
+| `run_journey` | Projet temporaire, dans un fil à part, un seul à la fois ; l'étape `tool` est réservée aux parcours fournis | L'éditeur ouvert ne bouge pas et un client MCP ne contourne pas ses permissions |
+| Bouton « Build » en test | Le jeu copié est un exécutable déjà compilé | Le parcours vérifie l'archive et le dossier produits, pas dix minutes de compilation |
+| Scène « enregistrée » | Comparée à l'état de l'historique, pas au nombre de modifications | Tout annuler ramène vraiment à la scène du fichier |
+| Composants d'une entité | Ceux que le moteur remplit pendant la partie ne sont pas proposés à l'ajout | Ils n'ont pas de sens hors d'une partie ; MCP et Luau y ont toujours accès |
+| 60 images par seconde avec 100 000 objets | Jugé sur le temps médian d'une image entière, GPU compris, en 1920 × 1080 sur le PC fixe (RTX 5070 Ti) | Mesuré le 22 décembre sur `d6110f67` : 3D 6,3 ms à l'arrêt et 15,4 ms en déplaçant un objet, 2D 9,1 ms (objectif 16,6). En 3D, une image sur cent dépasse encore l'objectif : 17 ms à l'arrêt, 22 ms pendant un déplacement |
+
+## Construire vite (phase 145) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Meubles et murs | Calculés par le moteur (`@table`, `@mur`…), sans fichier ; origine au sol, face avant vers +Z | Disponibles dans tout projet dès sa création, sans licence à suivre ni téléchargement |
+| Aimant | Actif par défaut : grille de 0,25 m et angles de 15° ; Ctrl l'inverse le temps d'un geste | Une pièce est alignée sans réglage |
+| Poser un objet | Rayon contre les triangles des modèles, pas contre leur boîte ; l'objet se pose sur la surface visée (sol, table, mur) | Un livre va sur l'étagère visée, pas sur le dessus du meuble |
+| Copies | Numérotées (« chaise 2 ») | Lisible dans la hiérarchie et facile à nommer pour une IA |
+| Plusieurs objets réglés ensemble | Seul le champ modifié est recopié | Le reste des réglages de chaque objet est gardé |
+| Un geste | Une seule entrée d'historique, même pour 50 objets | Un Ctrl+Z annule ce que la personne vient de faire |
+| Validation | Parcours `piece-meublee` : 56 objets posés à la souris en 76 gestes. Le temps humain est estimé par la méthode KLM (temps moyens par geste publiés) : environ 5 minutes | Le parcours est rejoué en CI. C'est une estimation, pas un chronométrage avec une personne |
 
 ## Tout Rust (phase 148) — 2026-12-22
 

@@ -50,6 +50,8 @@ pub struct SceneModels {
     pub overlay: Vec<OverlayModel>,
     /// Phase 84 : entité à ne pas dessiner (son propre corps, vu depuis sa tête).
     pub hidden: Option<Entity>,
+    /// Modèles de l'image précédente (phase 146).
+    kept: crate::model_cache::ModelCache,
     /// Phase 124 : entités en mouvement à l'image précédente.
     moved_before: MovingSet,
 }
@@ -428,6 +430,7 @@ impl SceneModels {
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
             by_path: HashMap::new(),
+            kept: crate::model_cache::ModelCache::default(),
             catalog: None,
             fields: HashMap::new(),
             maille_meshes: HashMap::new(),
@@ -573,6 +576,28 @@ impl SceneModels {
         self.by_path.len()
     }
 
+    /// Rend la scène après le dessin : sa liste de modèles resservira à l'image suivante si rien
+    /// ne change (phase 146). Facultatif : sans cet appel, la liste est refaite.
+    pub fn recycle(&mut self, scene: Scene3d) {
+        self.kept.give_back(scene.instances, scene.entities);
+    }
+
+    /// Change chaque fois qu'un `Model3d` de la scène change ou bouge.
+    #[must_use]
+    pub fn model_revision(&self) -> u64 {
+        self.kept.revision()
+    }
+
+    /// Places des modèles déplacés depuis la révision `known`, si rien d'autre n'a changé.
+    pub(crate) fn moved_since(&self, known: Option<u64>) -> Option<&[u32]> {
+        self.kept.moved_since(known)
+    }
+
+    /// `true` si `scene` ne contient que des `Model3d` (ni personnage, ni modèle ajouté).
+    pub(crate) fn only_models(&self, scene: &Scene3d) -> bool {
+        scene.entities.len() == self.kept.len()
+    }
+
     /// `true` si aucun modèle n'est chargé.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -693,7 +718,11 @@ impl MovingSet {
         }
     }
 
-    fn contains(&self, entity: Entity) -> bool {
+    fn is_empty(&self) -> bool {
+        self.0.iter().all(|w| *w == 0)
+    }
+
+    pub(crate) fn contains(&self, entity: Entity) -> bool {
         let index = entity.index_u32() as usize;
         self.0
             .get(index / 64)
@@ -893,9 +922,13 @@ pub fn resolve_shaders(
 }
 
 impl Scene3d {
-    /// Modèles + sprites 2.5D tournés vers une caméra placée en `eye`.
+    /// Modèles + sprites 2.5D tournés vers une caméra placée en `eye`. Sans sprite 2.5D, la
+    /// liste n'est pas recopiée.
     #[must_use]
-    pub fn all_instances(&self, eye: Vec3) -> Vec<ModelInstance> {
+    pub fn all_instances(&self, eye: Vec3) -> std::borrow::Cow<'_, [ModelInstance]> {
+        if self.billboards.is_empty() {
+            return self.instances.as_slice().into();
+        }
         let mut out = self.instances.clone();
         out.extend(self.billboards.iter().map(|b| ModelInstance {
             model: b.model,
@@ -906,7 +939,7 @@ impl Scene3d {
             material: None,
             morph_weights: None,
         }));
-        out
+        out.into()
     }
 }
 
@@ -916,6 +949,9 @@ impl Scene3d {
     #[must_use]
     pub fn movers(&self) -> Vec<se_render::Mover> {
         let mut out = Vec::new();
+        if self.moving.is_empty() {
+            return out;
+        }
         let mut piece = 0_u64;
         let mut last = None;
         let billboards = self.billboards.iter().map(|b| b.entity);
@@ -942,13 +978,13 @@ impl Scene3d {
 }
 
 /// Réglages d'une image, communs à toutes ses vues.
-struct FrameSettings {
-    post: PostSettings,
-    dt: f32,
-    continuous: bool,
+pub(crate) struct FrameSettings {
+    pub post: PostSettings,
+    pub dt: f32,
+    pub continuous: bool,
     /// Temps écoulé depuis le tick (s), ajouté à celui des effets.
-    ahead: f32,
-    upscaling: se_render::Upscaling,
+    pub ahead: f32,
+    pub upscaling: se_render::Upscaling,
 }
 
 /// Phase 131 : une image par vue (plein écran ou écran partagé).
@@ -967,7 +1003,10 @@ impl Scene3d {
     }
 
     /// Objets de chaque vue ; une seule liste s'ils ne dépendent pas de la caméra.
-    fn view_instances(&self, views: &[(se_render::ViewRect, Camera3d)]) -> Vec<Vec<ModelInstance>> {
+    pub(crate) fn view_instances(
+        &self,
+        views: &[(se_render::ViewRect, Camera3d)],
+    ) -> Vec<std::borrow::Cow<'_, [ModelInstance]>> {
         let shared = self.billboards.is_empty();
         views
             .iter()
@@ -976,10 +1015,10 @@ impl Scene3d {
             .collect()
     }
 
-    fn frames<'a>(
+    pub(crate) fn frames<'a>(
         &'a self,
         views: &[(se_render::ViewRect, Camera3d)],
-        instances: &'a [Vec<ModelInstance>],
+        instances: &'a [std::borrow::Cow<'a, [ModelInstance]>],
         (agents, movers): (&'a [se_render::CrowdAgent], &'a [se_render::Mover]),
         settings: &FrameSettings,
     ) -> Vec<se_render::Frame3d<'a>> {
@@ -1107,10 +1146,20 @@ where
     let held = se_anim::held_transforms(world, alpha.clamp(0.0, 1.0));
     // Lignes en colonnes ; seul l'ordre (16 octets par ligne) est trié. Matériaux et
     // animations, rares dans une grande scène, sont rangés à part.
+    // Phase 146 : une liste qui n'a pas changé resert.
+    let lent = models.kept.lend(world, alpha, models.hidden);
+    let collected = lent.is_none();
+    if !collected {
+        for entity in models.kept.moving() {
+            scene.moving.insert(*entity);
+        }
+    }
+    let mut moving = Vec::new();
+    (scene.instances, scene.entities) = lent.unwrap_or_else(|| models.kept.buffers());
     let mut order: Vec<((u64, u32), u32)> = Vec::new();
     let mut rows: Vec<(Entity, ModelId, Transform3d, [f32; 4], u32)> = Vec::new();
     let mut extras: Vec<ModelExtras> = Vec::new();
-    {
+    if collected {
         let mut q = world.query::<(
             Entity,
             Option<&se_core::SceneOrder>,
@@ -1136,10 +1185,11 @@ where
                 (None, Some(c), None) => *c,
                 _ => Transform3d::default(),
             };
-            if animator.is_some()
-                || previous.is_some_and(|p| current.is_some_and(|c| p.0 != *c))
-                || advanced.contains(&entity)
-            {
+            let between = crate::model_cache::is_moving(current, previous);
+            if between {
+                moving.push(entity);
+            }
+            if animator.is_some() || between || advanced.contains(&entity) {
                 scene.moving.insert(entity);
             }
             let id = match ids.get(model.model.as_str()) {
@@ -1215,6 +1265,14 @@ where
                 .animations
                 .push((scene.instances.len() - 1, clip, time, looping));
         }
+    }
+    if collected {
+        // Une animation ou un shader change l'image sans changer de composant.
+        let reusable =
+            advanced.is_empty() && scene.animations.is_empty() && scene.shader_requests.is_empty();
+        models
+            .kept
+            .remember(scene.instances.len(), moving, reusable);
     }
     // Écran partagé : caméras des joueurs. Une seule : elle devient la caméra de la scène.
     for view in crate::split_view::views_3d(world) {
@@ -1665,9 +1723,14 @@ impl WindowFrame {
 
     /// Dessine et présente l'image.
     fn draw(&self, renderer: &mut WindowRenderer) -> Result<FrameStatus, se_render::RenderError> {
+        let instances: Vec<_> = self
+            .instances
+            .iter()
+            .map(|list| std::borrow::Cow::Borrowed(list.as_slice()))
+            .collect();
         let frames = self.scene.frames(
             &self.views,
-            &self.instances,
+            &instances,
             (&self.agents, &self.movers),
             &self.settings,
         );
@@ -1812,7 +1875,12 @@ pub fn extract_window(
     scene.gather_solids(world, renderer.renderer_3d()?);
     let views = scene.view_list(camera);
     Ok(WindowFrame {
-        instances: scene.view_instances(&views),
+        // Copiées : les images intermédiaires (phase 122) les déplacent.
+        instances: scene
+            .view_instances(&views)
+            .into_iter()
+            .map(std::borrow::Cow::into_owned)
+            .collect(),
         movers: scene.movers(),
         views,
         scene,

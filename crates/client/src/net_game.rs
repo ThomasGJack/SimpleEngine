@@ -1576,7 +1576,6 @@ impl NetApp {
         };
         let content = collect_sprites(
             &mut self.session.engine.world,
-            &self.session.engine.registry,
             1.0,
             &mut self.textures,
             &mut load,

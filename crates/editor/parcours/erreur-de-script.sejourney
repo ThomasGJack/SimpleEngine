@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "description": "Une erreur de script est affichée en clair et n'arrête pas l'éditeur.",
+  "project": "plateforme-2d",
+  "empty_scene": true,
+  "allow_errors": true,
+  "steps": [
+    {"tool": {"name": "write_script", "args": {"path": "casse.luau", "source": "function on_tick()\n  local x = nil\n  x.y = 1\nend\n"}}},
+    {"tool": {"name": "create_entity", "args": {"components": {"Name": "robot", "Script": {"path": "casse.luau"}}}}},
+    {"key": "F5"},
+    {"expect": {"console": "casse.luau"}},
+    {"key": "Maj+F5"},
+    {"expect": {"mode": "edition", "entity": "robot"}},
+    {"click": "+ Entité"},
+    {"expect": {"entities": 2}}
+  ]
+}
