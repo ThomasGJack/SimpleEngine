@@ -287,9 +287,15 @@ impl MassiveRenderer {
     /// couleur linéaire `Rgba16Float` + normales, profondeur `Depth32Float`), sans tone mapping.
     /// `clouds` : disposition du groupe des nuages, pour leur ombre (phase 159).
     #[must_use]
-    pub fn new(gpu: &GpuContext, clouds: &wgpu::BindGroupLayout) -> Self {
+    pub(crate) fn new(
+        gpu: &GpuContext,
+        clouds: &wgpu::BindGroupLayout,
+        wind: &wgpu::Buffer,
+    ) -> Self {
         let device = &gpu.device;
         let source = [
+            &super::super::wind_map::shader_block(0, 1),
+            "\n",
             include_str!("massive.wgsl"),
             &crate::three::clouds::shade_source(3),
         ]
@@ -316,7 +322,10 @@ impl MassiveRenderer {
         });
         let scene_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.massive_scene_layout"),
-            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
+            entries: &[
+                uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                uniform_entry(1, wgpu::ShaderStages::VERTEX),
+            ],
         });
         let draw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.massive_draw_layout"),
@@ -422,10 +431,16 @@ impl MassiveRenderer {
         let scene_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.massive_scene_group"),
             layout: &scene_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: scene_buffer.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: scene_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wind.as_entire_binding(),
+                },
+            ],
         });
         let quad_indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("se_render.massive_quad"),

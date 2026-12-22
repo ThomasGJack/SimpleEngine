@@ -49,12 +49,13 @@ fn outside(p: vec3<f32>, rd: vec3<f32>) -> bool {
     return p.y > max(cloud_data.cirrus.w, cloud_data.stratus.z) + 50.0 && rd.y >= 0.0 || p.y < 0.0;
 }
 
-// Première goutte rencontrée depuis `ro`.
-fn meet(ro: vec3<f32>, rd: vec3<f32>) -> Meeting {
+// Première goutte rencontrée depuis `ro`. `round` : trajet assez long pour que la rondeur de la
+// Terre compte.
+fn meet(ro: vec3<f32>, rd: vec3<f32>, round: bool) -> Meeting {
     var out: Meeting;
     var t = 0.0;
     for (var i = 0; i < 4000 && t < FARTHEST; i++) {
-        let p = ro + rd * t;
+        let p = select(ro + rd * t, on_ray(ro, rd, t), round);
         if outside(p, rd) {
             break;
         }
@@ -66,7 +67,7 @@ fn meet(ro: vec3<f32>, rd: vec3<f32>) -> Meeting {
             continue;
         }
         t += step;
-        let q = ro + rd * t;
+        let q = select(ro + rd * t, on_ray(ro, rd, t), round);
         let m = matter(q, cloud_map(q.xz), true);
         if roll() * most < m.water + m.ice + m.rain {
             out.found = true;
@@ -140,7 +141,7 @@ fn fs_reference(in: RefOut) -> @location(0) vec4<f32> {
         var rd = eye;
         var weight = vec3<f32>(1.0);
         for (var bounce = 0; bounce < 400; bounce++) {
-            let hit = meet(ro, rd);
+            let hit = meet(ro, rd, bounce == 0);
             if !hit.found {
                 if bounce > 0 {
                     sum += weight * select(cloud_data.ground.rgb, cloud_data.sky.rgb, rd.y > 0.0);
@@ -164,7 +165,7 @@ fn fs_reference(in: RefOut) -> @location(0) vec4<f32> {
     }
     let covered = hits / f32(samples);
     let clear = haze(reach / max(hits, 1.0), eye);
-    let air = atmosphere(eye, nature.sun.xyz) * AIR_SCALE;
+    let air = clear_air(eye, nature.sun.xyz) * AIR_SCALE;
     var sky = air;
     let veil = cirrus_veil(nature.camera.xyz, eye);
     sky = sky * veil.a + veil.rgb;

@@ -541,7 +541,11 @@ pub struct NatureRenderer {
 }
 
 fn source(main: &str) -> String {
-    format!("{}\n{main}", include_str!("common.wgsl"))
+    format!(
+        "{}\n{}\n{main}",
+        include_str!("common.wgsl"),
+        super::wind_map::shader_block(0, 1)
+    )
 }
 
 impl NatureRenderer {
@@ -549,7 +553,11 @@ impl NatureRenderer {
     /// (phase 19) : le tone mapping est fait par le post-traitement.
     /// `clouds` : disposition du groupe des nuages, pour leur ombre (phase 159).
     #[must_use]
-    pub fn new(gpu: &GpuContext, clouds: &wgpu::BindGroupLayout) -> Self {
+    pub(crate) fn new(
+        gpu: &GpuContext,
+        clouds: &wgpu::BindGroupLayout,
+        wind: &wgpu::Buffer,
+    ) -> Self {
         let device = &gpu.device;
         let module = |label: &str, main: &str| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -563,8 +571,8 @@ impl NatureRenderer {
             &[include_str!("grass.wgsl"), &shade_source(2)].concat(),
         );
         let post = module("se_render.nature_post_shader", include_str!("post.wgsl"));
-        let uniform_entry = |visibility| wgpu::BindGroupLayoutEntry {
-            binding: 0,
+        let uniform_entry = |binding, visibility| wgpu::BindGroupLayoutEntry {
+            binding,
             visibility,
             ty: wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Uniform,
@@ -575,13 +583,17 @@ impl NatureRenderer {
         };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.nature_layout"),
-            entries: &[uniform_entry(
-                wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE,
-            )],
+            entries: &[
+                uniform_entry(
+                    0,
+                    wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE,
+                ),
+                uniform_entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
+            ],
         });
         let item_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.nature_item_layout"),
-            entries: &[uniform_entry(wgpu::ShaderStages::VERTEX_FRAGMENT)],
+            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
         });
         let depth_layout = depth_layout(device);
         let sky_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -619,10 +631,16 @@ impl NatureRenderer {
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.nature_group"),
             layout: &layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wind.as_entire_binding(),
+                },
+            ],
         });
         Self {
             scene_pipelines: vec![(1, first)],

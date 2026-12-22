@@ -100,6 +100,16 @@ fn reliable(rng: &mut Rng, player: u32) -> Vec<u8> {
         json!({ "extension": { "kind": "living_city", "payload": { "seed": 1, "size": [1e9, 1e9],
             "trees": 4_000_000_000u32 } } }),
         json!({ "extension": { "kind": "xr_hands", "payload": [1, 2] } }),
+        json!({ "extension": { "kind": "inventory", "payload": {
+            "capacity": 4_000_000_000u32, "slots": [[1, "pain", 2], [4_000_000_000u32, "or", 1]] } } }),
+        json!({ "extension": { "kind": "action_result", "payload": {
+            "seq": 1, "accepted": false, "tick": 5, "reason": "non" } } }),
+        json!({ "extension": { "kind": "script", "payload": { "name": "a", "event": "a", "data": {} } } }),
+        json!({ "extension": { "kind": "race_state", "payload": {
+            "phase": "racing", "clock": 1.0, "slot": 0, "hud": {} } } }),
+        json!({ "extension": { "kind": "race_course", "payload": { "game": {}, "camera": {},
+            "nodes": [{ "p": [0.0, 0.0, 0.0], "w": 12.0 }, { "p": [9e8, 0.0, 0.0], "w": 12.0 },
+                      { "p": [0.0, 0.0, 9e8], "w": 12.0 }] } } }),
         json!({ "combat": { "shooter": 1, "seq": 1, "target": player, "hit": true, "damage": 5.0,
             "health_left": 10.0 } }),
         json!({ "notice": { "kind": "announce", "message": "bonjour" } }),

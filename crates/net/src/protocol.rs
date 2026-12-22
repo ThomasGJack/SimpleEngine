@@ -57,10 +57,13 @@ pub struct AccountProof {
 /// 18 = phase 115 (réglages du personnage dans `welcome`, état de marche exact du joueur dans
 /// son instantané, pose exacte des obstacles à l'arrêt) ;
 /// 19 = phase 141 (partie du corps et point d'arrivée dans un résultat de tir, portes, objets et
-/// armes répliqués, gestes confirmés par le serveur) ; 20 = phase 159 (`environment.sky` : ciel
-/// vivant du serveur, mêmes nuages, averses et éclairs pour tous) ; 21 = phase 162 (date dans
-/// `environment`, plantations et étendues d'eau connues à toute distance, glace).
-pub const PROTOCOL_VERSION: u32 = 21;
+/// armes répliqués, gestes confirmés par le serveur) ;
+/// 20 = phase 119 (objets brisés et corps mous, trames de module binaires) ;
+/// 21 = phase 130 (voix en Opus, chocs et frottements du monde envoyés aux joueurs proches) ;
+/// 22 = phase 159 (`environment.sky` : ciel vivant du serveur, mêmes nuages, averses et éclairs
+/// pour tous) et phase 162 (date dans `environment`, plantations et étendues d'eau connues à toute
+/// distance, glace).
+pub const PROTOCOL_VERSION: u32 = 22;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +94,9 @@ const KIND_SNAPSHOT: u8 = 3;
 pub const KIND_VOICE_UP: u8 = 6;
 /// Phase 36 : premier octet d'une trame de voix serveur → client (canal non fiable).
 pub const KIND_VOICE_DOWN: u8 = 7;
+/// Phase 119 : premier octet d'une trame binaire de module serveur → client, sur les deux
+/// canaux. Suivent la sorte (un octet) et un contenu opaque pour le réseau.
+pub const KIND_MODULE_DOWN: u8 = 9;
 
 /// Configuration des canaux `renet2`, identique côté serveur et client.
 #[must_use]
@@ -429,6 +435,9 @@ pub enum ServerMessage {
     Environment {
         /// État complet.
         environment: se_ecs::Environment,
+        /// Tick serveur de cet état : place les rafales au même endroit chez tous (phase 158).
+        #[serde(default)]
+        tick: u32,
         /// Ciel vivant (phase 159), s'il y en a un.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sky: Option<Box<se_ecs::LivingSky>>,

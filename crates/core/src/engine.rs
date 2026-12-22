@@ -7,13 +7,19 @@ use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::error::FallbackErrorHandler;
 use bevy_ecs::query::QueryState;
 use bevy_ecs::resource::Resource;
-use bevy_ecs::schedule::{IntoScheduleConfigs, NodeId, Schedule, SingleThreadedExecutor, Stepping};
-use bevy_ecs::system::ScheduleSystem;
+use bevy_ecs::schedule::passes::AutoInsertApplyDeferredPass;
+use bevy_ecs::schedule::{
+    IntoScheduleConfigs, NodeId, Schedule, SingleThreadedExecutor, Stepping, SystemSet,
+};
+use bevy_ecs::system::{ResMut, ScheduleSystem};
 use bevy_ecs::world::{World, WorldId};
 use se_ecs::ComponentRegistry;
 
-use crate::faults::{SystemFault, SystemFaults, capture_error, panic_text, take_caught};
+use crate::faults::{
+    SystemFault, SystemFaults, capture_error, panic_text, run_ticking, take_caught,
+};
 use crate::memory::{AllocCounters, alloc_counters, alloc_probe_installed};
+use crate::ordering::{FixedOrder, FixedSync, ParallelSystems, SYNC_POINT, TickPlan};
 use crate::profile::{TickProfile, short_system_name};
 use crate::{CoreError, FixedClock, scene, snapshot_previous_transforms};
 
@@ -80,9 +86,12 @@ const STAGE_MARK: &str = "stage_mark";
 
 /// Marque de fin d'étape : temps depuis la marque précédente, dans l'ordre d'exécution
 /// (le même que celui de `Schedule::systems`, qui sert à nommer les étapes).
-fn stage_mark(world: &mut World) {
+///
+/// Avec des systèmes en parallèle, une étape compte le temps écoulé depuis la fin de la
+/// précédente : la somme reste la durée du tick.
+fn stage_mark(clock: Option<ResMut<StageClock>>) {
     let now = Instant::now();
-    if let Some(mut clock) = world.get_resource_mut::<StageClock>() {
+    if let Some(mut clock) = clock {
         let spent = now - clock.last;
         clock.last = now;
         clock.times.push(spent);
@@ -103,6 +112,14 @@ const BUILTIN: [&str; BUILTIN_STAGES] = [
 ];
 const BUILTIN_STAGES: usize = 3;
 
+/// Gain attendu à partir duquel le réglage automatique lance les systèmes en parallèle (ms par
+/// tick) : la répartition elle-même coûte quelques dizaines de microsecondes.
+const PARALLEL_WORTH_MS: f64 = 0.25;
+
+/// Ensemble vide, voir [`Engine::build_order`].
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+struct OrderChoice;
+
 /// État d'un système (phase 111).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct SystemStatus {
@@ -114,8 +131,10 @@ pub struct SystemStatus {
 
 /// Monde ECS et boucle logique à pas fixe.
 ///
-/// La logique est déterministe : les systèmes s'exécutent sur un seul fil, dans l'ordre
-/// où ils ont été ajoutés (sauf contrainte d'ordre explicite). Chaque appel à
+/// La logique est déterministe : les systèmes s'exécutent dans l'ordre où ils ont été ajoutés
+/// (sauf contrainte d'ordre explicite). Deux systèmes qui ne touchent pas aux mêmes données
+/// peuvent tourner en même temps (phase 112, [`Engine::set_parallel_systems`]), ce qui ne
+/// change pas le résultat. Chaque appel à
 /// [`Engine::add_fixed_systems`] forme une étape chronométrée : voir
 /// [`TickProfile`] (ressource) et [`Engine::tick_profile`].
 pub struct Engine {
@@ -144,6 +163,10 @@ pub struct Engine {
     system_names: Vec<String>,
     /// `disabled` a changé : la ressource `Stepping` est à refaire.
     stepping_dirty: bool,
+    /// Réglage des systèmes en parallèle (phase 112).
+    parallel: ParallelSystems,
+    /// L'ordonnancement est construit pour l'exécuteur parallèle.
+    parallel_now: bool,
     /// Enregistrement de la partie (phase 111).
     pub(crate) recorder: Option<Box<crate::session::Recorder>>,
 }
@@ -187,8 +210,11 @@ impl Engine {
             disabled: std::collections::BTreeSet::new(),
             system_names: Vec::new(),
             stepping_dirty: false,
+            parallel: ParallelSystems::default(),
+            parallel_now: false,
             recorder: None,
         };
+        engine.build_order(false);
         // LOD de simulation (phase 99) : réglable depuis les scènes et le MCP.
         let _ = engine.registry.register::<crate::SimLod>("SimLod");
         let _ = engine.registry.register::<crate::SimViewer>("SimViewer");
@@ -209,6 +235,113 @@ impl Engine {
         self
     }
 
+    /// Construit l'ordonnancement pour un seul fil, ou pour plusieurs.
+    fn build_order(&mut self, parallel: bool) {
+        self.parallel_now = parallel;
+        // L'ordre des passes compte : les nôtres encadrent celle de `bevy_ecs`.
+        let settings = self.fixed.get_build_settings();
+        self.fixed.remove_build_pass::<FixedOrder>();
+        self.fixed.remove_build_pass::<FixedSync>();
+        self.fixed
+            .remove_build_pass::<AutoInsertApplyDeferredPass>();
+        self.fixed.add_build_pass(FixedOrder);
+        self.fixed.set_build_settings(settings);
+        self.fixed.add_build_pass(FixedSync {
+            parallel,
+            mark: STAGE_MARK,
+        });
+        // Déclarer un ensemble vide fait reconstruire l'ordre au prochain tick.
+        self.fixed.configure_sets(OrderChoice);
+        self.reset_executor();
+        self.stepping_dirty = true;
+    }
+
+    fn reset_executor(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.parallel_now {
+            self.fixed
+                .set_executor(bevy_ecs::schedule::MultiThreadedExecutor::new());
+            return;
+        }
+        self.fixed.set_executor(SingleThreadedExecutor::new());
+    }
+
+    /// Quand lancer en même temps les systèmes sans conflit (défaut :
+    /// [`ParallelSystems::Auto`]). Le résultat ne change pas, seulement la durée du tick.
+    pub fn set_parallel_systems(&mut self, mode: ParallelSystems) {
+        self.parallel = mode;
+    }
+
+    /// Réglage en cours, voir [`Self::set_parallel_systems`].
+    #[must_use]
+    pub fn parallel_systems(&self) -> ParallelSystems {
+        self.parallel
+    }
+
+    /// Choisit l'exécuteur du tick qui vient.
+    fn choose_order(&mut self) {
+        if self.stepping_dirty && self.parallel == ParallelSystems::Always {
+            // Systèmes ajoutés depuis le dernier tick : le plan est à refaire avant de choisir.
+            self.refresh_system_names();
+        }
+        let wanted = cfg!(not(target_arch = "wasm32"))
+            && crate::worker_threads() > 1
+            && match self.parallel {
+                ParallelSystems::Never => false,
+                ParallelSystems::Always => self
+                    .world
+                    .get_resource::<TickPlan>()
+                    .is_some_and(TickPlan::has_parallel_work),
+                ParallelSystems::Auto if !self.clock_due() => self.parallel_now,
+                ParallelSystems::Auto => self.parallel_gain_ms() > PARALLEL_WORTH_MS,
+            };
+        if wanted != self.parallel_now {
+            self.build_order(wanted);
+        }
+    }
+
+    /// Le réglage automatique ne se décide que de temps en temps, sur des moyennes.
+    fn clock_due(&self) -> bool {
+        let ticks = self
+            .world
+            .get_resource::<TickProfile>()
+            .map_or(0, TickProfile::ticks);
+        ticks > 0 && ticks.is_multiple_of(crate::profile::PROFILE_WINDOW as u64)
+    }
+
+    /// Temps que les systèmes d'une même vague gagneraient à tourner ensemble (estimation,
+    /// ms par tick).
+    fn parallel_gain_ms(&self) -> f64 {
+        let Some(plan) = self
+            .world
+            .get_resource::<TickPlan>()
+            .filter(|p| p.has_parallel_work())
+        else {
+            return 0.0;
+        };
+        let stages = self.tick_profile().report().stages;
+        // Une étape de plusieurs systèmes n'a qu'une durée : partagée à parts égales.
+        let cost = |system: &String| {
+            stages
+                .iter()
+                .find_map(|s| {
+                    let names: Vec<&str> = s.name.split(" + ").collect();
+                    names
+                        .contains(&system.as_str())
+                        .then(|| s.mean_ms / names.len() as f64)
+                })
+                .unwrap_or(0.0)
+        };
+        plan.waves
+            .iter()
+            .filter(|w| w.len() > 1)
+            .map(|wave| {
+                let costs: Vec<f64> = wave.iter().map(cost).collect();
+                costs.iter().sum::<f64>() - costs.iter().copied().fold(0.0, f64::max)
+            })
+            .sum()
+    }
+
     /// Nom de chaque étape : systèmes rencontrés avant sa marque, dans l'ordre d'exécution.
     fn stage_labels(&self) -> Vec<String> {
         let mut labels: Vec<String> = Vec::with_capacity(self.stages);
@@ -223,7 +356,7 @@ impl Engine {
                         current.join(" + ")
                     });
                     current.clear();
-                } else {
+                } else if !name.contains(SYNC_POINT) {
                     current.push(short_system_name(&name));
                 }
             }
@@ -290,7 +423,7 @@ impl Engine {
         if let Ok(systems) = self.fixed.systems() {
             self.system_names = systems
                 .map(|(_, s)| s.name().to_string())
-                .filter(|n| !n.contains(STAGE_MARK) && !n.contains("apply_deferred"))
+                .filter(|n| !n.contains(STAGE_MARK) && !n.contains(SYNC_POINT))
                 .collect();
         }
     }
@@ -440,6 +573,7 @@ impl Engine {
                 .insert_resource(KnownComponents(self.registry.clone()));
         }
         self.record_before();
+        self.choose_order();
         self.apply_disabled();
         // Rien ne doit rester d'un autre moteur sur ce fil.
         take_caught();
@@ -485,7 +619,10 @@ impl Engine {
                 allocs: Vec::with_capacity(self.stages),
             }),
         }
-        self.fixed.run(&mut self.world);
+        let (fixed, world) = (&mut self.fixed, &mut self.world);
+        if !run_ticking(|| fixed.run(world)) {
+            self.reset_executor();
+        }
         // Objets attachés (phase 110) : les enfants suivent leur parent avant l'affichage,
         // la sauvegarde et l'envoi réseau.
         self.run_builtin("propagate_attachments", |e| {

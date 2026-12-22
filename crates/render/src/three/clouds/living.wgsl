@@ -113,7 +113,10 @@ fn sun_depth(p: vec3<f32>, sun: vec3<f32>, count: f32) -> f32 {
     var tau = 0.0;
     var before = 0.0;
     var after = 240.0 / count;
-    let growth = pow(3600.0 / after, 1.0 / (count - 1.0));
+    // Jusqu'au sommet du plus haut nuage : quand le soleil est bas, l'ombre d'un voisin vient de loin.
+    let top = max(cloud_data.cirrus.w, cloud_data.stratus.z);
+    let reach = clamp((top - p.y) / max(sun.y, 0.05), 600.0, 24000.0);
+    let growth = pow(reach / after, 1.0 / (count - 1.0));
     for (var i = 0; i < i32(count); i++) {
         let q = p + sun * 0.5 * (before + after);
         let m = matter(q, cloud_map(q.xz), before < 500.0);
@@ -145,17 +148,20 @@ fn depths(p: vec3<f32>, map: vec4<f32>) -> vec2<f32> {
 // Lumière qui a rebondi, réglée sur l'image de référence goutte à goutte (`reference.wgsl`,
 // écarts dans `docs/lumiere.md`). Part encore dirigée vers l'avant : force, perte avec la
 // profondeur, étroitesse.
-const AHEAD: f32 = 0.72;
-const AHEAD_FADE: f32 = 0.155;
-const AHEAD_G: f32 = 0.6;
+const AHEAD: f32 = 0.984;
+const AHEAD_FADE: f32 = 0.136;
+const AHEAD_G: f32 = 0.575;
 // Part qui va partout : force, manque près de la peau du nuage et profondeur où il se comble.
-const SPREAD: f32 = 7.6;
-const SPREAD_SKIN: f32 = 0.7;
-const SPREAD_BUILD: f32 = 0.15;
+const SPREAD: f32 = 7.11;
+const SPREAD_SKIN: f32 = 0.547;
+const SPREAD_BUILD: f32 = 0.029;
+// Part renvoyée vers le soleil par les premiers rebonds : force et perte avec la profondeur.
+const BACK: f32 = 0.511;
+const BACK_FADE: f32 = 0.221;
 // Résistance d'un nuage à la diffusion par épaisseur optique.
-const LEAK: f32 = 0.25;
+const LEAK: f32 = 0.113;
 // Poids du courant de lumière : un nuage gris est plus clair au zénith qu'à l'horizon.
-const TILT: f32 = 1.04;
+const TILT: f32 = 0.831;
 
 // Facilité de sortir du nuage depuis `p` vers `dir` : 1 au bord, presque 0 au fond. Une lumière
 // qui rebondit au hasard traverse une épaisseur optique `tau` en proportion de `1 / (1 + b tau)`.
@@ -203,7 +209,7 @@ fn cloud_scatter(p: vec3<f32>, tau: f32, single: vec3<f32>, rd: vec3<f32>, sides
     let share = up + down + 2.0 * side;
     let fall = TILT * rd.y * up * down;
     let around = (cloud_data.sky.rgb * max(up + side + fall, 0.0) + cloud_data.ground.rgb * max(down + side - fall, 0.0)) / share;
-    return cloud_data.sun.rgb * (single * exp(-tau) + vec3<f32>(ahead + spread)) + around;
+    return cloud_data.sun.rgb * (single * exp(-tau) + vec3<f32>(ahead + spread + BACK * max(-mu, 0.0) * exp(-tau * BACK_FADE) / (4.0 * PI))) + around;
 }
 
 // Couleur d'un éclair : air porté à 30 000 K environ.
@@ -215,6 +221,15 @@ struct CloudLight {
     // Distance moyenne de la matière vue (m).
     distance: f32,
 };
+
+// Épaisseur optique d'un pas dans un nuage : plus longue, la lumière du fond compterait trop.
+const OPAQUE_STEP: f32 = 0.6;
+
+// Point du rayon à `far` mètres, la Terre étant ronde.
+fn on_ray(ro: vec3<f32>, rd: vec3<f32>, far: f32) -> vec3<f32> {
+    let p = ro + rd * far;
+    return vec3<f32>(p.x, p.y + far * far * (1.0 - rd.y * rd.y) / (2.0 * EARTH_R), p.z);
+}
 
 // Marche dans les nuages depuis `ro` vers `rd`, jusqu'à `limit` mètres, avec `steps` pas.
 fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f32) -> CloudLight {
@@ -231,26 +246,64 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
     let phase_water = phase(0u, mu);
     let phase_ice = phase(1u, mu);
     let phase_rain = phase(2u, mu);
-    // Pas plus longs au loin, deux fois plus courts dans un nuage.
+    // Pas plus longs au loin, plus courts là où il y a un nuage à trouver. Le bord d'un nuage est
+    // cherché par moitiés, puis les pas repartent courts et s'allongent : la surface vue ne dépend
+    // presque plus du décalage de chaque pixel, donc pas de grain.
     let fineness = 72.0 / steps;
-    let sun_steps = clamp(floor(steps / 9.0), 6.0, 16.0);
+    let sun_steps = clamp(floor(steps / 5.0), 10.0, 16.0);
     var t = t0;
     var weight = 0.0;
     var inside = false;
+    var crowded = false;
+    var clear = 0.0;
+    var stride = 0.0;
+    var last = 1e-3;
     for (var i = 0; i < i32(steps) * 2 && t < t1; i++) {
-        let dt = max(60.0, t * 0.05) * fineness * select(1.0, 0.5, inside);
+        let open = max(60.0, t * 0.05) * fineness;
+        var dt = open * select(1.0, 0.5, crowded);
+        if inside {
+            dt = min(min(stride, open * 0.5), max(OPAQUE_STEP / last, 5.0));
+        }
         let here = t + dt * jitter;
-        t += dt;
-        var p = ro + rd * here;
-        p.y += here * here * (1.0 - rd.y * rd.y) / (2.0 * EARTH_R);
-        inside = false;
+        let p = on_ray(ro, rd, here);
+        crowded = false;
         if p.y > top || p.y < -200.0 {
+            inside = false;
+            clear = here;
+            t += dt;
             continue;
         }
         let map = cloud_map(p.xz);
-        let m = matter(p, map, dt < 400.0);
+        crowded = map.y > 0.003;
+        let fine = open < 800.0;
+        let m = matter(p, map, fine);
         let sigma = m.water + m.ice + m.rain;
-        inside = m.water + m.ice > 1e-6;
+        let cloudy = m.water + m.ice > 1e-6;
+        if cloudy && !inside {
+            var edge = here;
+            for (var k = 0; k < 5; k++) {
+                let middle = 0.5 * (clear + edge);
+                let q = on_ray(ro, rd, middle);
+                let there = matter(q, cloud_map(q.xz), fine);
+                if there.water + there.ice > 1e-6 {
+                    edge = middle;
+                } else {
+                    clear = middle;
+                }
+            }
+            t = edge;
+            stride = max(20.0, edge * 0.002) * fineness;
+            inside = true;
+            last = max(sigma, 1e-5);
+            continue;
+        }
+        inside = cloudy;
+        last = max(sigma, 1e-5);
+        stride *= 1.5;
+        t += dt;
+        if !cloudy {
+            clear = here;
+        }
         if sigma < 1e-6 {
             continue;
         }
@@ -357,10 +410,55 @@ fn bolts(ro: vec3<f32>, rd: vec3<f32>) -> vec3<f32> {
 // les suivantes apportent à peu près autant de lumière.
 const AIR_SCALE: f32 = 6.8 / SUN_POWER;
 
+// Ciel sans nuage dans la direction `dir` : même physique que `atmosphere`, avec des tronçons serrés
+// près de l'œil. À l'horizon, le trajet dépasse 800 km : en tronçons égaux, le premier serait déjà si
+// long qu'il n'y resterait plus de bleu, et l'horizon deviendrait jaune en plein jour.
+fn clear_air(dir: vec3<f32>, sun: vec3<f32>) -> vec3<f32> {
+    let rd = normalize(vec3<f32>(dir.x, max(dir.y, 0.002), dir.z));
+    let ro = vec3<f32>(0.0, EARTH_R + 2.0, 0.0);
+    let far = ray_sphere(ro, rd, ATMO_R).y;
+    let mu = dot(rd, sun);
+    let phase_r = 3.0 / (16.0 * PI) * (1.0 + mu * mu);
+    let g = 0.76;
+    let phase_m = 3.0 / (8.0 * PI) * ((1.0 - g * g) * (1.0 + mu * mu))
+        / ((2.0 + g * g) * pow(1.0 + g * g - 2.0 * g * mu, 1.5));
+    var sum_r = vec3<f32>(0.0);
+    var sum_m = vec3<f32>(0.0);
+    var crossed = vec2<f32>(0.0);
+    var before = 0.0;
+    let count = 16.0;
+    for (var i = 1.0; i <= count; i += 1.0) {
+        let after = far * i * i / (count * count);
+        let seg = after - before;
+        let p = ro + rd * 0.5 * (before + after);
+        before = after;
+        let h = length(p) - EARTH_R;
+        let here = vec2<f32>(exp(-h / H_R), exp(-h / H_M)) * seg;
+        // Le soleil est caché par la Terre.
+        let low = dot(p, sun);
+        if low < 0.0 && dot(p, p) - low * low < EARTH_R * EARTH_R {
+            crossed += here;
+            continue;
+        }
+        let to_sun = ray_sphere(p, sun, ATMO_R).y / 16.0;
+        var above = vec2<f32>(0.0);
+        for (var j = 0.0; j < 4.0; j += 1.0) {
+            let up = length(p + sun * to_sun * (j * j + j + 0.5)) - EARTH_R;
+            above += vec2<f32>(exp(-up / H_R), exp(-up / H_M)) * to_sun * (2.0 * j + 1.0);
+        }
+        let tau = crossed + 0.5 * here + above;
+        let kept = exp(-(BETA_R * tau.x + vec3<f32>(BETA_M * 1.1 * tau.y)));
+        sum_r += kept * here.x;
+        sum_m += kept * here.y;
+        crossed += here;
+    }
+    return (sum_r * BETA_R * phase_r + sum_m * BETA_M * phase_m) * SUN_POWER;
+}
+
 // Ciel vivant complet dans la direction `rd`. `disk` : avec le disque du soleil.
 fn living_sky(ro: vec3<f32>, rd: vec3<f32>, jitter: f32, disk: bool, steps: f32) -> vec3<f32> {
     let night = nature.sun.w;
-    let air = atmosphere(rd, nature.sun.xyz) * AIR_SCALE + vec3<f32>(0.004, 0.006, 0.014) * night;
+    let air = clear_air(rd, nature.sun.xyz) * AIR_SCALE + vec3<f32>(0.004, 0.006, 0.014) * night;
     var sky = air;
     if disk {
         if night > 0.01 && rd.y > 0.0 {

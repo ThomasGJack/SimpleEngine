@@ -34,6 +34,7 @@ mod cull;
 mod effects;
 mod furniture;
 mod hlod;
+mod keyed;
 mod light;
 mod lighting;
 mod lights_gpu;
@@ -58,6 +59,7 @@ mod upscale;
 mod vitrail;
 mod volume;
 mod wildlife;
+mod wind_map;
 
 pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
@@ -141,3 +143,4 @@ pub use volume::{
     flame_height, plume_velocity,
 };
 pub use wildlife::WILDLIFE;
+pub use wind_map::WindMap;

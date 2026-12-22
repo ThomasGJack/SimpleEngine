@@ -85,7 +85,7 @@ fn hundred_clients_share_weather_and_time() {
                     env["wind"][1].as_f64().unwrap() as f32,
                 ],
                 snow: 0.0,
-                year: None,
+                ..Environment::default()
             };
             let (done_tx, done_rx) = mpsc::channel();
             tx.send(Step::Expect(expected, done_tx)).unwrap();

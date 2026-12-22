@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Essaie des APK dans un émulateur Android (phase 147) : installe, lance, touche l'écran, passe
+# en arrière-plan, revient, puis vérifie que le jeu tourne toujours.
+# Usage : scripts/essai-android.sh DOSSIER_APK DOSSIER_CAPTURES
+# Demande le kit Android (ANDROID_HOME) et la virtualisation (KVM).
+set -euo pipefail
+apks=$1
+out=$2
+mkdir -p "$out"
+export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+# avdmanager et emulator ne choisissent pas toujours le même dossier par défaut.
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+outils=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+image="system-images;android-34;google_apis;x86_64"
+
+if ! adb get-state >/dev/null 2>&1; then
+  { yes 2>/dev/null || true; } | sdkmanager --install "$image" emulator platform-tools | tail -3
+  echo no | avdmanager create avd --force --name se --package "$image" --device pixel_6 >/dev/null
+  emulator -avd se -no-window -no-audio -no-boot-anim -no-snapshot -accel on -memory 4096 \
+    -gpu "${SE_EMU_GPU:-lavapipe}" >"$out/emulateur.txt" 2>&1 &
+  if ! timeout 480 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 2; done'; then
+    echo "ÉCHEC : l'émulateur n'a pas démarré"
+    tail -60 "$out/emulateur.txt"
+    exit 1
+  fi
+fi
+grep -iE "gpu|vulkan|renderer" "$out/emulateur.txt" | head -20 || true
+adb shell settings put global window_animation_scale 0
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+# La carte graphique de l'émulateur est simulée par le processeur : un petit écran laisse à une
+# scène en 3D le temps de se dessiner.
+adb shell wm size 480x854
+adb shell wm density 160
+
+echecs=0
+for apk in "$apks"/*.apk; do
+  nom=$(basename "$apk" .apk)
+  paquet=$("$outils/aapt2" dump packagename "$apk")
+  journal="$out/$nom.txt"
+  echo "=== $nom ($paquet)"
+  adb install -r "$apk"
+  adb logcat -c
+  adb shell am start -W -n "$paquet/android.app.NativeActivity"
+  images() { adb logcat -d -s RustStdoutStderr:V | grep -c "FPS — tick" || true; }
+  for _ in $(seq 60); do [ "$(images)" -ge 3 ] && break; sleep 2; done
+  adb exec-out screencap -p >"$out/$nom-1.png"
+  taille=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
+  # Le jeu est couché : la largeur est le grand côté.
+  l=${taille#*x} h=${taille%x*}
+  # Un doigt sur chaque moitié, l'un après l'autre.
+  adb shell input swipe $((l / 5)) $((h * 6 / 10)) $((l / 5)) $((h * 3 / 10)) 1500 &
+  sleep 1
+  adb exec-out screencap -p >"$out/$nom-2-doigt.png"
+  wait $!
+  adb shell input tap $((l / 2)) $((h / 2))
+  sleep 1
+  avant=$(images)
+  processus=$(adb shell pidof "$paquet" || true)
+  # Plusieurs allers-retours : une surface rendue au mauvais moment ne casse pas à chaque fois.
+  for pause in 3 1 2 1 4; do
+    adb shell input keyevent KEYCODE_HOME
+    sleep "$pause"
+    adb shell am start -W -n "$paquet/android.app.NativeActivity" | grep -E "Status|LaunchState"
+    sleep 3
+  done
+  # Nouvelles images, ou deux minutes au plus.
+  for _ in $(seq 60); do [ "$(images)" -gt $((avant + 1)) ] && break; sleep 2; done
+  adb exec-out screencap -p >"$out/$nom-3-retour.png"
+  apres=$(images)
+  vivant=$(adb shell pidof "$paquet" || true)
+  adb logcat -d >"$out/$nom-complet.txt"
+  adb logcat -d -s RustStdoutStderr:V >"$journal"
+  grep -E " (W|E|F) (vulkan|gfxstream|goldfish|GraphicBuffer|BufferQueue|SurfaceFlinger|RenderEngine|libEGL)" "$out/$nom-complet.txt" | sort -u -k6 | tail -30 || true
+  adb shell dumpsys meminfo "$paquet" | grep -E "TOTAL PSS|TOTAL:" || true
+  tail -40 "$journal"
+  if [ "$vivant" != "$processus" ]; then
+    echo "$nom : application fermée en arrière-plan puis relancée ($processus puis $vivant)"
+    grep -E "ActivityManager|lowmemorykiller|lmkd|ANR|tombstoned|libc +:|Zygote" "$out/$nom-complet.txt" \
+      | grep -E "$paquet|$processus" | tail -30 || true
+    grep -E "F DEBUG" "$out/$nom-complet.txt" | cut -c1-200 | tail -60 || true
+    echecs=$((echecs + 1))
+  fi
+  if [ -z "$vivant" ] || [ "$apres" -le "$avant" ]; then
+    echo "ÉCHEC : $nom ne tourne plus après le retour (processus « $vivant », $avant puis $apres relevés de FPS)"
+    grep -E "FATAL|DEBUG|AndroidRuntime|libsimpleengine|panicked" "$out/$nom-complet.txt" | head -60 || true
+    echecs=$((echecs + 1))
+  fi
+  adb shell am force-stop "$paquet"
+done
+exit "$echecs"
