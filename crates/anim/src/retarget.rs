@@ -312,7 +312,7 @@ pub fn retarget_clip(
     AnimationClip {
         name: clip.name.clone(),
         duration: clip.duration,
-        channels,
+        keys: channels.into(),
         events: clip.events.clone(),
         // Un personnage plus grand avance d'autant plus.
         root: clip.root.as_ref().map(|r| crate::action::RootMotion {
@@ -396,7 +396,7 @@ mod tests {
         s.clips.push(AnimationClip {
             name: "kick".into(),
             duration: 1.0,
-            channels: vec![
+            keys: vec![
                 AnimChannel {
                     node: 2,
                     property: AnimProperty::Rotation,
@@ -417,7 +417,8 @@ mod tests {
                         Vec3::new(0.0, 110.0, 0.0).extend(0.0),
                     ],
                 },
-            ],
+            ]
+            .into(),
             ..AnimationClip::default()
         });
         s
