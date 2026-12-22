@@ -455,7 +455,6 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Liste blanche | Fichier TOML versionné (`[lobby] whitelist`), modifié par MCP (`whitelist_add/remove`) ; refus clair avec le compte présenté | Pilotable par l'IA |
 | Steam Datagram Relay | `SdrServerSocket` / `SdrClientSocket` (feature `steam`) = sockets `renet2_netcode` au-dessus de `ISteamNetworkingMessages`, pairs adressés par une IPv6 privée dérivée du SteamID ; `[lobby] transport = "udp" \| "steam_relay" \| "both"` ; compilé et vérifié par clippy, **non testé en réel** (il faut deux clients Steam connectés) | Même protocole `netcode` au-dessus des deux transports |
 
-
 ## Agents IA et autonomie (phase 45)
 
 | Sujet | Décision | Raison |
@@ -1278,6 +1277,23 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Fumée côté serveur | Calculée par le client seul, jamais utilisée pour décider d'un résultat | Elle est décorative ; les dégâts du feu viennent de la phase 154 |
 | Décor | `Collider3d`, terrain, et à défaut les modèles qui remplissent 60 % de leur boîte | Une scène sans collision réglée marche, et un arbre n'arrête pas la fumée comme un mur |
 | Nombre d'effets | 8 simulés au plus, les plus proches de la caméra | Mémoire et temps bornés ; les petits effets nombreux restent des particules |
+
+## Animation légère (phase 126)
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Formats de fichier | `.glb` et `.seclip` inchangés, compression à la lecture | Aucun projet à convertir ; les outils (Blender, Pantin) gardent des courbes exactes |
+| Encodeur | Le nôtre, dans `crates/anim/src/compress.rs` | L'encodeur de référence (ACL) est en C++ ; son portage Rust (`acl-codec` 0.1.0) vient de paraître et n'est presque pas utilisé. Il fallait aussi mesurer l'écart sur le squelette du moteur |
+| Clés | Retirées quand l'interpolation des voisines les redonne ; une courbe immobile devient une valeur, ou rien si c'est celle du repos | L'essentiel du gain vient de là |
+| Valeurs | Rotations sur 6 octets (trois plus petites composantes), 8 pour les os qui portent un long membre ; positions et échelles sur 6 ou 8 dans les bornes de la courbe | La même erreur d'angle déplace dix fois plus une main quand elle vient du bassin |
+| Écart | 0,5 mm visé, mesuré à chaque clé d'origine sur la peau (10 cm au moins autour de l'os) ; au-delà, nouvel essai plus fin ; un clip hors norme reste non compressé | Une garantie, pas une estimation |
+| Mesures | 63 clips du moteur : 431 → 89 Ko (÷ 4,9), écart 0,35 mm ; capture d'une minute, 50 os, 60 images par seconde : 7,2 → 1,15 Mo (÷ 6,3), écart 0,40 mm ; 2 000 poses : 35 ms sur un cœur, 9 ms sur quatre (compilation de test) | `crates/anim/tests/clips_legers.rs` |
+| Lecture à la demande | Seules les courbes du clip sont relues dans le `.glb`, puis compressées ; un même clip n'est gardé qu'une fois pour le jeu et le rendu | Le reste du fichier (textures, maillages) n'est pas relu |
+| Première lecture | Sur le fil qui demande le clip, sans tâche de fond | Le serveur et le client doivent afficher la bonne pose dès le premier tick. Un clip d'une minute peut coûter une image longue : le jouer une fois pendant un chargement l'évite |
+| Budget | 64 Mo, 24 sur téléphone ; un clip joué dans les 120 derniers ticks ou images n'est jamais rendu | Dépasser un peu vaut mieux que relire un clip en boucle |
+| Modèle réexporté pendant le jeu | Clip et os retrouvés par leur nom | Les courbes ne sont plus en mémoire : leur place dans le fichier a pu changer |
+| Navigateur | Clips compressés dès le chargement du modèle | Il n'a pas de fichier à relire |
+| Poses sur plusieurs cœurs | Calcul en lecture seule, résultats appliqués dans l'ordre des entités | Même résultat, quel que soit le nombre de cœurs |
 ## Vie privée des programmes distribués
 
 | Sujet | Décision | Pourquoi |
@@ -1294,6 +1310,10 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Apparitions en ligne | Compte à part : un quart des octets libres du tick (trois quarts au-delà de 100 en attente), lots d'environ 1 200 octets | Une apparition par tick, même en dette, privait les positions de débit pendant 10 s |
 | Dette de débit | Une seconde de budget au plus, et un quart du tick toujours gardé pour les positions | Un afflux de mises à jour ne doit jamais figer le monde |
 | Vitesse contrôlée par l'anti-triche | Le trajet marché par le joueur ; portée, poussée et chute sont retirées, un joueur conduit par une animation n'est pas suivi | Le serveur décide de ces mouvements, le joueur n'y peut rien |
+| Joueur téléporté par le jeu | Tout déplacement fait pendant la logique du serveur (scripts, physique) ou par un appel MCP est retiré de la même façon | Une mesure d'ensemble couvre toutes les fonctions Luau, présentes et à venir ; un joueur ne passe jamais par là |
+| Tracé d'un circuit | 30 km au plus, points à moins de 50 km du centre, 4 à 40 m de large, dévers de 45° au plus | La route est échantillonnée tous les quelques mètres : un point à un milliard de mètres épuisait la mémoire |
+| Taille d'une forme physique | 1 000 km au plus par dimension, refusée à la lecture | Au-delà, les calculs de Rapier débordent et la physique de tout le monde s'arrête |
+
 ## Véhicules réalistes (phase 118) — 2026-12-22
 
 | Sujet | Décision | Pourquoi |
@@ -1341,3 +1361,12 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Mouvement réduit | Coupe les transitions et le flou de mouvement | Les deux causes de gêne que l'interface et le rendu ajoutent d'eux-mêmes |
 | Coût | Calcul mesuré sur le HUD complet, minimap et cent repères : 0,37 ms par image sans optimisation du compilateur | Critère de la phase : moins de 1 ms par image. Le dessin par la carte graphique reste à mesurer sur le PC fixe |
 | Hors de cette phase | Lecteur d'écran, maintenir ou basculer, alerte de flashs | Phase 165 |
+
+## Déplacer un objet dans une grande scène 3D (suite des phases 65 et 146)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Structure de rayons | Le partage entre décor et objets mobiles se fait objet par objet, par empreinte, et non plus par modèle | Dans l'éditeur, déplacer un cube faisait passer tous les cubes parmi les mobiles, refaits à chaque image |
+| Objets nouveaux | Jusqu'à 64 à la fois, ils entrent parmi les mobiles ; au-delà, le décor est refait avec eux ; un mobile immobile pendant 600 images rejoint le décor | Poser un objet ne coûte pas une reconstruction, charger une cellule n'encombre pas les mobiles |
+| Liste des modèles dans la fenêtre du jeu | L'image montrée prend la liste à la scène au lieu de la copier ; les images intermédiaires de la phase 122 la déplacent, puis elle est remise en place au bit près et rendue. Un numéro de révision empêche une liste plus ancienne de resservir | Sans cela, une scène de 100 000 objets immobiles était relue et recopiée à chaque image |
+| Champ de Lueur | Seule la boîte qui contient l'ancienne et la nouvelle place des objets changés est effacée puis réassemblée ; tout est refait au-delà de 256 changements, pour une image isolée, ou si le dernier assemblage a manqué de place | Résultat identique au bit près à une reconstruction complète (test `partial_updates_give_the_same_field_as_a_full_build`) |

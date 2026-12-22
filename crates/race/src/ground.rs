@@ -210,6 +210,8 @@ impl Terrain {
 }
 
 const OBSTACLE_CELL: f32 = 16.0;
+/// Rayon maximal d'un obstacle (m).
+const MAX_OBSTACLE: f32 = 200.0;
 
 /// Sol complet, branché dans la physique des véhicules.
 #[derive(Debug, Clone)]
@@ -250,9 +252,13 @@ impl RaceGround {
     #[must_use]
     pub fn with_obstacles(mut self, obstacles: impl IntoIterator<Item = Obstacle>) -> Self {
         for o in obstacles {
-            if o.radius <= 0.0 {
+            if !(o.center.is_finite() && o.radius > 0.0) {
                 continue;
             }
+            let o = Obstacle {
+                radius: o.radius.min(MAX_OBSTACLE),
+                ..o
+            };
             // Inscrit dans toutes les cases qu'il touche.
             let (lo, hi) = (o.center - o.radius, o.center + o.radius);
             for x in key(lo.x)..=key(hi.x) {
