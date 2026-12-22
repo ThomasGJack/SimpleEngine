@@ -64,7 +64,10 @@ pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) 
         let limit = state.ground_speed();
         state.speed = state.speed.clamp(-limit, limit);
     }
-    if let VehicleParams::RealCar(_) = vehicle.params {
+    if matches!(
+        vehicle.params,
+        VehicleParams::RealCar(_) | VehicleParams::Built(_)
+    ) {
         // Dans l'état, donc envoyée au conducteur : il prédit avec la même route mouillée.
         (state.car.wet, state.car.snow) = road_weather(world);
     }

@@ -10,7 +10,8 @@ use crate::controls::{
     BUTTON_JUMP, BUTTON_SPRINT, BUTTON_THROTTLE_DOWN, BUTTON_THROTTLE_UP, drive_input,
 };
 use crate::ground::{Ground, water_depth};
-use crate::params::VehicleParams;
+use crate::machine::{Built, Core};
+use crate::params::{VehicleKind, VehicleParams};
 use crate::physics::wrap_angle;
 use crate::state::{FLAG_GROUNDED, VehicleState};
 
@@ -66,6 +67,9 @@ impl VehicleAi {
             let p = self.random_point();
             let ok = match params {
                 VehicleParams::Boat(b) => water_depth(ground, p.x, p.y) > b.draft * 2.0,
+                VehicleParams::Built(b) if b.afloat().is_some() => {
+                    water_depth(ground, p.x, p.y) > b.size.y
+                }
                 _ => true,
             };
             if ok {
@@ -110,18 +114,8 @@ pub fn ai_input(
             let sharp = error.abs() > 0.9 && state.ground_speed() > 12.0;
             drive_input(if sharp { 0 } else { 1 }, steer, 0)
         }
-        VehicleParams::Boat(b) => {
-            // Regard 3 s devant : rive proche → on coupe les gaz (marche arrière) et on vire.
-            let ahead = state.ground_speed().max(4.0) * 3.0;
-            let fwd = Vec2::new(-state.yaw.sin(), -state.yaw.cos());
-            let probe = here + fwd * ahead;
-            if water_depth(ground, probe.x, probe.y) <= b.draft * 2.0 {
-                // Marche arrière (gouvernail inversé) jusqu'à retrouver de l'eau devant.
-                let turn = if steer == 0 { 1 } else { steer };
-                return drive_input(-1, -turn, 0);
-            }
-            drive_input(1, steer, 0)
-        }
+        VehicleParams::Boat(b) => sail(state, ground, here, steer, b.draft * 2.0),
+        VehicleParams::Built(b) => built_input(ai, b, state, ground, error, steer),
         VehicleParams::Horse(h) => {
             let mut buttons = 0;
             if state.stamina > 0.6 {
@@ -133,30 +127,82 @@ pub fn ai_input(
             }
             drive_input(1, steer, buttons)
         }
-        VehicleParams::Plane(p) => {
-            if state.flags & FLAG_GROUNDED != 0 && state.position.y < ai.cruise_altitude - 20.0 {
-                // Décollage dans l'axe : plein gaz, manche tiré à la vitesse de rotation.
-                let pull = if state.speed > p.lift_speed * 0.9 {
-                    1
-                } else {
-                    0
-                };
-                return drive_input(pull, 0, BUTTON_THROTTLE_UP);
-            }
-            let altitude = state.position.y;
-            let climb = ((ai.cruise_altitude - altitude) * 0.01).clamp(-0.15, 0.2);
-            let pitch_cmd = toward(state.pitch, climb, 0.02);
-            let bank = (error * 1.2).clamp(-0.6, 0.6);
-            // Roulis positif = virage à gauche ; x = +1 incline à droite.
-            let roll_cmd = -toward(state.roll, bank, 0.05);
-            let buttons = if state.throttle < 0.75 {
+        VehicleParams::Plane(p) => fly(ai, state, error, p.lift_speed),
+    }
+}
+
+/// Bateau : regard 3 s devant ; rive proche, il coupe les gaz (marche arrière) et vire.
+fn sail(state: &VehicleState, ground: &dyn Ground, here: Vec2, steer: i8, deep: f32) -> MoveInput {
+    let ahead = state.ground_speed().max(4.0) * 3.0;
+    let fwd = Vec2::new(-state.yaw.sin(), -state.yaw.cos());
+    let probe = here + fwd * ahead;
+    if water_depth(ground, probe.x, probe.y) <= deep {
+        // Marche arrière (gouvernail inversé) jusqu'à retrouver de l'eau devant.
+        let turn = if steer == 0 { 1 } else { steer };
+        return drive_input(-1, -turn, 0);
+    }
+    drive_input(1, steer, 0)
+}
+
+/// Avion : décolle, rejoint l'altitude de croisière, vire vers son but.
+fn fly(ai: &VehicleAi, state: &VehicleState, error: f32, lift_speed: f32) -> MoveInput {
+    if state.flags & FLAG_GROUNDED != 0 && state.position.y < ai.cruise_altitude - 20.0 {
+        // Décollage dans l'axe : plein gaz, manche tiré à la vitesse de rotation.
+        let pull = i8::from(state.speed > lift_speed * 0.9);
+        return drive_input(pull, 0, BUTTON_THROTTLE_UP);
+    }
+    let altitude = state.position.y;
+    let climb = ((ai.cruise_altitude - altitude) * 0.01).clamp(-0.15, 0.2);
+    let pitch_cmd = toward(state.pitch, climb, 0.02);
+    let bank = (error * 1.2).clamp(-0.6, 0.6);
+    // Roulis positif = virage à gauche ; x = +1 incline à droite.
+    let roll_cmd = -toward(state.roll, bank, 0.05);
+    let buttons = if state.throttle < 0.75 {
+        BUTTON_THROTTLE_UP
+    } else if state.throttle > 0.85 {
+        BUTTON_THROTTLE_DOWN
+    } else {
+        0
+    };
+    drive_input(pitch_cmd, roll_cmd, buttons)
+}
+
+/// Véhicule assemblé : même conduite que les autres de sa famille.
+fn built_input(
+    ai: &VehicleAi,
+    b: &Built,
+    state: &VehicleState,
+    ground: &dyn Ground,
+    error: f32,
+    steer: i8,
+) -> MoveInput {
+    match b.family {
+        VehicleKind::Car | VehicleKind::Moto | VehicleKind::Horse => {
+            let sharp = error.abs() > 0.9 && state.ground_speed() > 12.0;
+            drive_input(i8::from(!sharp), steer, 0)
+        }
+        VehicleKind::Boat | VehicleKind::Submarine => {
+            let here = Vec2::new(state.position.x, state.position.z);
+            sail(state, ground, here, steer, b.size.y)
+        }
+        VehicleKind::Plane => {
+            let stall = match &b.core {
+                Core::Machine(m) => m.stall_speed().unwrap_or(20.0),
+                Core::Car(_) => 20.0,
+            };
+            fly(ai, state, error, stall * 1.2)
+        }
+        VehicleKind::Helicopter | VehicleKind::Spaceship => {
+            let missing = ai.cruise_altitude - state.position.y;
+            let buttons = if missing > 3.0 {
                 BUTTON_THROTTLE_UP
-            } else if state.throttle > 0.85 {
+            } else if missing < -3.0 {
                 BUTTON_THROTTLE_DOWN
             } else {
                 0
             };
-            drive_input(pitch_cmd, roll_cmd, buttons)
+            let clear = i8::from(missing < 0.8 * ai.cruise_altitude && error.abs() < 1.0);
+            drive_input(clear, steer, buttons)
         }
     }
 }
@@ -166,9 +212,14 @@ pub fn ai_input(
 #[must_use]
 pub fn bot_start(ai: &mut VehicleAi, params: &VehicleParams, ground: &dyn Ground) -> (Vec3, f32) {
     let mut at = ai.random_point();
-    if let VehicleParams::Boat(b) = params {
+    let deep = match params {
+        VehicleParams::Boat(b) => Some(b.draft * 2.0),
+        VehicleParams::Built(b) if b.afloat().is_some() => Some(b.size.y),
+        _ => None,
+    };
+    if let Some(deep) = deep {
         for _ in 0..32 {
-            if water_depth(ground, at.x, at.y) > b.draft * 2.0 {
+            if water_depth(ground, at.x, at.y) > deep {
                 break;
             }
             at = ai.random_point();
@@ -177,6 +228,7 @@ pub fn bot_start(ai: &mut VehicleAi, params: &VehicleParams, ground: &dyn Ground
     let yaw = (unit(&mut ai.rng) - 0.5) * std::f32::consts::TAU;
     let y = match params {
         VehicleParams::Plane(_) => ai.cruise_altitude,
+        VehicleParams::Built(b) if b.flies() => ai.cruise_altitude,
         _ => crate::physics::resting_height(params, ground, at),
     };
     (Vec3::new(at.x, y, at.y), yaw)

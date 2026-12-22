@@ -74,6 +74,7 @@ impl VehicleType {
     pub fn default_glb(&self) -> Vec<u8> {
         match &self.params {
             VehicleParams::RealCar(p) => crate::models::real_car_glb(&self.name, p),
+            VehicleParams::Built(b) => crate::workshop::glb(&self.name, &b.design),
             other => crate::models::kind_glb(other.kind()),
         }
     }
@@ -136,7 +137,7 @@ impl VehicleType {
     pub fn component(&self) -> Vehicle {
         Vehicle {
             type_name: self.name.clone(),
-            params: self.params,
+            params: self.params.clone(),
             seats: self.seats,
         }
     }
