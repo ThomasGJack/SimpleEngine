@@ -489,7 +489,9 @@ pub fn heat_step(world: &mut World, any: &mut QueryState<(), AnyHeat>) {
     forget(world);
 
     let mut rooms = Rooms::read(world);
-    let exchange = cache.tick.is_multiple_of(EXCHANGE);
+    // Pas au premier pas : la physique, qui passe après, ne connaît pas encore les murs d'une
+    // partie tout juste chargée, et un feu chaufferait à travers eux.
+    let exchange = cache.tick % EXCHANGE == 1;
     let things = if exchange || needs_start(world) {
         things(world, &mut cache.shapes)
     } else {
@@ -541,9 +543,19 @@ pub fn heat_step(world: &mut World, any: &mut QueryState<(), AnyHeat>) {
     }
     air_rooms(world, &mut rooms, &solids, &tanks, dt);
     let publish = cache.tick.is_multiple_of(PUBLISH);
+    // Avant le premier échange, un objet près d'un feu semble au calme : rien n'est oublié.
+    let known = cache.tick > 0;
     report.active = solids.len() + tanks.len();
-    finish(world, &mut cache, solids, &rooms, publish, dt, &mut report);
-    finish_tanks(world, tanks, &rooms, publish, dt, &mut report);
+    finish(
+        world,
+        &mut cache,
+        solids,
+        &rooms,
+        (publish, known),
+        dt,
+        &mut report,
+    );
+    finish_tanks(world, tanks, &rooms, (publish, known), dt, &mut report);
     cache.tick += 1;
     world.insert_resource(cache);
     if world.get_resource::<HeatReport>() != Some(&report) {
@@ -1269,7 +1281,7 @@ fn finish(
     cache: &mut Cache,
     solids: Vec<Active>,
     rooms: &Rooms,
-    publish: bool,
+    (publish, known): (bool, bool),
     dt: f64,
     report: &mut HeatReport,
 ) {
@@ -1298,8 +1310,10 @@ fn finish(
             continue;
         }
         let air = rooms.air(a.thing.block.center).kelvin;
-        let quiet = !burning
+        let quiet = known
+            && !burning
             && a.source.is_none()
+            && a.state.foam.iter().all(|f| *f <= 0.0)
             && a.exposures
                 .iter()
                 .all(|e| *e == Exposure::default() || e.covered)
@@ -1427,7 +1441,7 @@ fn finish_tanks(
     world: &mut World,
     tanks: Vec<ActiveTank>,
     rooms: &Rooms,
-    publish: bool,
+    (publish, known): (bool, bool),
     dt: f64,
     report: &mut HeatReport,
 ) {
@@ -1460,8 +1474,10 @@ fn finish_tanks(
             ..Heat::default()
         };
         let air = rooms.air(t.center).kelvin;
-        let quiet = !burning
+        let quiet = known
+            && !burning
             && t.source.is_none()
+            && t.state.foam.iter().all(|f| *f <= 0.0)
             && t.exposure == Exposure::default()
             && (t.burn.kelvin - air).abs() < COLD;
         if world.get::<LiquidTank>(t.entity) != Some(&t.tank) {

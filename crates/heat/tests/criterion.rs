@@ -397,3 +397,60 @@ fn a_shower_only_puts_out_the_fires_under_it() {
     assert!(out(&s, 1), "l'averse n'éteint pas le feu");
     assert!(dry.burning() && !out(&s, 2), "{dry:?}");
 }
+
+#[test]
+fn a_reloaded_fire_stays_behind_its_wall_and_foam_stays_on() {
+    let mut s = Scene::new();
+    // Un feu, un mur de béton, une planche à l'abri derrière lui.
+    let fire = s.block(1, "oak", [0.0, 0.0, 0.0], [1.0, 0.03, 1.0]);
+    s.block(2, "concrete", [1.5, 2.0, 0.0], [0.3, 8.0, 12.0]);
+    let hidden = s.block(3, "oak", [2.2, 0.5, 0.0], [0.05, 1.0, 1.0]);
+    // Une autre, devant, couverte de mousse.
+    let foamed = s.block(4, "oak", [-1.5, 0.5, 0.0], [0.05, 1.0, 1.0]);
+    s.heat(HeatRequest {
+        id: Some(fire),
+        ignite: true,
+        ..HeatRequest::default()
+    });
+    while s.get(fire).unwrap().power < 1.0e5 {
+        s.seconds(1.0);
+        assert!(s.0.tick_count() < 40_000);
+    }
+    assert!(s.get(hidden).is_none(), "le mur ne protège pas");
+    let plan = spray_command(
+        &mut s.0.world,
+        &SprayRequest {
+            target: Some(foamed),
+            agent: Some(se_ecs::SprayAgent::Foam),
+            liters_per_minute: Some(200.0),
+            liters: Some(5.0),
+            ..SprayRequest::default()
+        },
+    )
+    .unwrap();
+    s.run(plan.command);
+    s.seconds(3.0);
+    let foam = |s: &mut Scene| {
+        let e = find_entity(&mut s.0.world, foamed).unwrap();
+        let state = s.0.world.get::<HeatState>(e);
+        state.map_or(0.0, |h| h.foam.iter().copied().fold(0.0, f64::max))
+    };
+    assert!(foam(&mut s) > 60.0);
+
+    let mut copy = Scene::new();
+    for id in 1..=4 {
+        let e = find_entity(&mut s.0.world, EntityId(id)).unwrap();
+        let components = s.0.registry.serialize_entity(&s.0.world, e).unwrap();
+        copy.run(se_command::Command::CreateEntity {
+            id: Some(EntityId(id)),
+            components,
+            scene_order: None,
+        });
+    }
+    for _ in 0..20 {
+        copy.0.tick();
+        assert!(copy.get(hidden).is_none(), "chauffé à travers le mur");
+    }
+    assert!(copy.get(fire).unwrap().burning());
+    assert!(foam(&mut copy) > 50.0, "la mousse a disparu");
+}
