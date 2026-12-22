@@ -200,6 +200,20 @@ declare heat: {
     glow: (celsius: number) -> {celsius: number, color: {number}, luminance_cd_per_m2: number, visible: boolean},
 }
 
+-- Électricité : brancher, couper, réparer, mesurer
+declare electric: {
+    -- Crée, règle ou répare un appareil : battery, generator, lamp, motor, heater, resistor, appliance, switch, fuse, breaker, transformer, electromagnet ou socket.
+    device: (args: {id: EntityId?, name: string?, position: {number}?, kind: string?, sealed: boolean?, repair: boolean?, volts: number?, watts: number?, watt_hours: number?, charge: number?, rechargeable: boolean?, ohms: number?, on: boolean?, earthed: boolean?, lamp: string?, rpm: number?, load: number?, blocked: boolean?, closed: boolean?, amps: number?, differential: number?, primary: number?, secondary: number?, turns: number?, pole: number?}) -> EntityId,
+    -- Relie deux appareils (deux fils : aller et retour) ou règle un câble ; section en mm².
+    cable: (args: {id: EntityId?, name: string?, from: EntityId?, to: EntityId?, from_pole: string?, to_pole: string?, material: string?, section: number?, wires: number?, length: number?, path: {{number}}?, insulated: boolean?, cut: boolean?}) -> EntityId,
+    -- Crée un aimant permanent ou aimante un objet : il tire le fer, l'acier et les autres aimants.
+    magnet: (args: {id: EntityId?, name: string?, position: {number}?, tesla: number?, size: {number}?}) -> EntityId,
+    -- Fait tomber la foudre autour d'un point, sur ce qui dépasse le plus ; renvoie l'éclair.
+    strike: (args: {position: {number}, kiloamps: number?}) -> EntityId,
+    -- Tensions, courants, puissances, températures et pannes de tous les circuits, ou d'un seul appareil.
+    state: (args: {id: EntityId?}) -> {devices: {any}, cables: {any}, faults: {any}, shocked: {any}, problems: {string}, total: any, listed: boolean, active_circuits: number, last_strike: any},
+}
+
 -- Atelier de véhicules : créer, régler, réparer pièce par pièce
 declare vehicle: {
     -- Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.
@@ -254,8 +268,8 @@ declare wind: {
     source: (args: {id: EntityId?, name: string?, kind: string?, position: {number}?, direction: {number}?, radius: number?, speed: number?, height: number?, on: boolean?}) -> EntityId,
     -- Crée ou modifie un tissu dans le vent : "side" (drapeau), "top" (rideau) ou "corners" (voile).
     cloth: (args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, size: {number}?, pins: string?, density: number?, colors: {{number}}?}) -> EntityId,
-    -- Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri, storm_outflow est la part soufflée par un orage, sound donne la force du souffle, du sifflement et du feuillage (0 à 1).
-    at: (position: {number}) -> {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, height: number, storm_outflow: number, position: {number}, sound: {roar: number, whistle: number, whistle_hz: number, leaves: number}},
+    -- Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri, sound donne la force du souffle, du sifflement et du feuillage (0 à 1).
+    at: (position: {number}) -> {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, storm_outflow: number, height: number, position: {number}, sound: {roar: number, whistle: number, whistle_hz: number, leaves: number}},
     -- Poussée du vent sur un objet, en newtons, avec son poids pour comparer.
     push: (id: EntityId) -> {newtons: number, weight: number, force: {number}, wind: {number}, velocity: {number}, id: EntityId},
 }
@@ -272,6 +286,18 @@ declare camera: {
     stop_follow: () -> (),
     -- Angle de vue en degrés (3D) ou hauteur visible en mètres (2D) : plus petit = plus proche.
     zoom: (value: number) -> (),
+}
+
+-- Niveau suivant, recommencer, retour au menu
+declare scene: {
+    -- Passe à une autre scène au tick suivant. keep = entités à emporter (le score, le héros…) ; les autres disparaissent.
+    load: (path: string, keep: {EntityId}?) -> (),
+    -- Recommence la scène en cours depuis le début, au tick suivant.
+    restart: () -> (),
+    -- Scène en cours (« scenes/niveau1.sescene »), ou nil si elle n'est pas enregistrée.
+    current: () -> string?,
+    -- Scènes du jeu, triées par nom.
+    list: () -> {string},
 }
 
 -- Écrans et menus du jeu

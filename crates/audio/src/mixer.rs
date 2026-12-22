@@ -189,11 +189,11 @@ impl MixConfig {
 pub struct WorldMix {
     /// Objets qui se cognent.
     pub impacts: f32,
-    /// Objets qui glissent ou roulent.
+    /// Objets qui glissent ou roulent, et gaz qui s'échappe.
     pub frictions: f32,
     /// Pas des personnages.
     pub steps: f32,
-    /// Objets qui cassent.
+    /// Objets qui cassent, et explosions.
     pub breaks: f32,
 }
 

@@ -93,7 +93,7 @@ const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 25] = [
 ];
 
 /// Commandes utiles au joueur en ce moment : touche et texte du bouton.
-type Useful = Vec<(KeyCode, &'static str)>;
+pub(crate) type Useful = Vec<(KeyCode, &'static str)>;
 
 /// Entrée de déplacement des touches tenues.
 #[must_use]
@@ -112,7 +112,7 @@ pub fn move_input(pressed: &HashSet<KeyCode>) -> MoveInput {
 
 /// Commandes utiles : ce que le joueur peut faire là où il est.
 #[must_use]
-fn situation(session: &mut NetSession) -> Useful {
+pub(crate) fn situation(session: &mut NetSession) -> Useful {
     use KeyCode::{
         ControlLeft, Digit1, Digit2, Digit3, KeyC, KeyE, KeyF, KeyH, KeyM, KeyQ, KeyX, ShiftLeft,
         Space,

@@ -13,7 +13,7 @@ use se_render2d::Renderer2d;
 
 /// Rend la scène dans une image, avec son propre contexte GPU (indépendant de la fenêtre).
 pub struct Capturer {
-    /// À part en mémoire, comme le rendu 2D : ils pèsent des dizaines de Ko chacun.
+    // En boîte : le moteur 3D pèse lourd sur la pile de ce qui contient le `Capturer`.
     renderer: Option<(u32, u32, Box<OffscreenRenderer>)>,
     textures: SceneTextures,
     models: SceneModels,
@@ -298,6 +298,10 @@ impl Capturer {
         let camera = match (request.center, request.view_height) {
             (None, None) if let Some((center, height)) = script_view => {
                 Camera2d::new(center, height)
+            }
+            // Comme en jeu.
+            (None, None) => {
+                crate::view2d::default_view(sprite_bounds(&sprites[..scene_sprites]), aspect)
             }
             (Some(c), Some(h)) => Camera2d::new(Vec2::from(c), h),
             _ => {

@@ -36,6 +36,7 @@ mod components;
 mod components2d;
 mod components3d;
 mod crowd;
+mod electric;
 mod environment;
 mod error;
 mod gas;
@@ -76,6 +77,9 @@ pub use components3d::{Animator, Camera3d, DirectionalLight, Model3d, MoveLock, 
 pub use crowd::{
     CROWD_SETTINGS_FILE, CROWD_SETTINGS_VERSION, CrowdLook, CrowdOutfit, CrowdPriority,
     CrowdPriorityLevel, CrowdSettings, CrowdStats, LOOK_SLOTS,
+};
+pub use electric::{
+    Bolt, BulbKind, Cable, Device, Electric, ElectricState, Fault, Magnet, Plug, Pole, Power, Shock,
 };
 pub use environment::{
     Environment, GrassField, Season, Wake, Water, WaterKind, Weather, YearClock,

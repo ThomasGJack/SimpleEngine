@@ -108,7 +108,11 @@ pub fn step_bike(
     let speed = s.speed;
     let mu = p.grip * dry_grip;
     // Il garde une marge d'adhérence, d'autant plus que l'aide est forte.
-    let most = p.max_lean.min(((0.95 - 0.15 * m.assist) * mu).atan());
+    // Sur les freins il se relève un peu : le même pneu ne peut pas tout faire.
+    let share = if y < 0.0 && m.assist >= 0.3 { 0.7 } else { 1.0 };
+    let most = p
+        .max_lean
+        .min(((0.95 - 0.15 * m.assist) * share * mu).atan());
     let mut ask = BikeInput {
         lean: -x * most,
         weight_back: f32::from(i8::from(up)) - f32::from(i8::from(down)),
