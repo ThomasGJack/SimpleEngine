@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Essaie des APK dans un émulateur Android (phase 147) : installe, lance, touche l'écran, passe
 # en arrière-plan, revient, puis vérifie que le jeu tourne toujours.
-# Usage : scripts/essai-android.sh DOSSIER_APK DOSSIER_CAPTURES
+# Usage : scripts/essai-android.sh DOSSIER_APK DOSSIER_CAPTURES [DOSSIER_SERVEUR]
+# DOSSIER_SERVEUR : l'exécutable `server`, et un dossier par jeu en ligne avec ses `assets/`.
 # Demande le kit Android (ANDROID_HOME) et la virtualisation (KVM).
 set -euo pipefail
 apks=$1
 out=$2
+serveurs=${3:-}
 mkdir -p "$out"
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 # avdmanager et emulator ne choisissent pas toujours le même dossier par défaut.
@@ -41,6 +43,15 @@ for apk in "$apks"/*.apk; do
   journal="$out/$nom.txt"
   echo "=== $nom ($paquet)"
   adb install -r "$apk"
+  # Jeu en ligne : son serveur tourne sur cette machine.
+  serveur=
+  assets="$serveurs/$(echo "$nom" | tr '[:upper:]' '[:lower:]')/assets"
+  if [ -n "$serveurs" ] && [ -d "$assets" ]; then
+    "$serveurs/server" --config "$assets"/*.seserver --headless --no-database --no-admin-web \
+      --save-dir "$out/$nom-monde" $([ -d "$assets/resources" ] && echo --resources "$assets/resources") \
+      >"$out/$nom-serveur.txt" 2>&1 &
+    serveur=$!
+  fi
   adb logcat -c
   adb shell am start -W -n "$paquet/android.app.NativeActivity"
   images() { adb logcat -d -s RustStdoutStderr:V | grep -c "FPS — tick" || true; }
@@ -62,17 +73,30 @@ for apk in "$apks"/*.apk; do
   wait $!
   adb shell input tap $((l / 2)) $((h / 2))
   sleep 1
+  if [ "$nom" = Course ]; then
+    # Le menu du jeu passe à la partie en ligne, dans la même fenêtre.
+    adb shell input tap $((h * 450 / 720)) $((h * 452 / 720))
+    for _ in $(seq 90); do
+      adb logcat -d -s RustStdoutStderr:V | grep -q "FPS — tick .* RTT" && break
+      sleep 2
+    done
+    adb exec-out screencap -p >"$out/$nom-4-en-ligne.png"
+  fi
   if [ "$nom" = Arene ]; then
     # Phase 132 : téléphone couché qui tourne vers la droite, un doigt posé sur la zone de visée.
+    # Android déduit la pesanteur du gyroscope et de l'accéléromètre : couché d'un coup, sans
+    # tourner, le téléphone lui paraît penché pendant plusieurs secondes.
     adb emu sensor set acceleration 9.81:0:0
+    sleep 15
     adb exec-out screencap -p >"$out/$nom-4-visee.png"
-    adb shell input swipe $((l * 6 / 10)) $((h * 4 / 10)) $((l * 6 / 10)) $((h * 4 / 10)) 4000 &
-    sleep 1
+    adb shell input motionevent DOWN $((l * 6 / 10)) $((h * 4 / 10))
+    sleep 2
     adb emu sensor set gyroscope -0.4:0:0
     sleep 2
     adb emu sensor get gyroscope
     adb emu sensor set gyroscope 0:0:0
-    wait $!
+    sleep 2
+    adb shell input motionevent UP $((l * 6 / 10)) $((h * 4 / 10))
     adb exec-out screencap -p >"$out/$nom-5-gyroscope.png"
     adb shell dumpsys sensorservice | grep -iE "gyro|gravity" | cut -c1-200 | head -20 || true
   fi
@@ -119,6 +143,19 @@ for apk in "$apks"/*.apk; do
     echecs=$((echecs + 1))
   fi
   adb shell am force-stop "$paquet"
+  if [ -n "$serveur" ]; then
+    grep -E "^[+-] " "$out/$nom-serveur.txt" || true
+    tail -3 "$out/$nom-serveur.txt"
+    if ! grep -qE "^\+ " "$out/$nom-serveur.txt"; then
+      echo "ÉCHEC : $nom n'a pas rejoint son serveur"
+      echecs=$((echecs + 1))
+    fi
+    if ! grep "FPS — tick" "$journal" | tail -1 | grep -q RTT; then
+      echo "ÉCHEC : $nom n'est plus en ligne après son retour à l'écran"
+      echecs=$((echecs + 1))
+    fi
+    kill "$serveur" && wait "$serveur" || true
+  fi
 done
 # Le système détruit l'activité dès qu'elle est cachée (réglage lu au démarrage d'Android) : le
 # jeu doit s'arrêter seul, sans être déclaré bloqué.

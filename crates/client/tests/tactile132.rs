@@ -272,6 +272,26 @@ fn turning_the_phone_aims_while_a_thumb_is_on_the_screen() {
     assert!(phone.engine.world.resource::<ScriptActions>().touch.gyro);
 }
 
+/// Le jeu quitté pour une autre application n'écoute plus le gyroscope : au retour, la vue n'a
+/// pas bougé.
+#[test]
+fn moving_the_phone_while_away_does_not_turn_the_view() {
+    let mut phone = Phone::play("arene");
+    let asked = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = std::rc::Rc::clone(&asked);
+    phone.io.motion = Some(Box::new(move |wanted| {
+        seen.set(wanted);
+        Some(Motion::default())
+    }));
+    phone.tick(1);
+    assert!(asked.get(), "la visée au gyroscope est réglée dans ce jeu");
+    phone.io.set_suspended(true);
+    assert!(!asked.get(), "le capteur s'éteint");
+    phone.io.set_suspended(false);
+    phone.tick(1);
+    assert!(asked.get());
+}
+
 /// Script d'un écran de réglages : exécute l'ordre écrit dans son `Data`.
 const SETTINGS_SCRIPT: &str = r#"
 function on_tick(self: number, dt: number)

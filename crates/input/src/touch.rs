@@ -40,6 +40,8 @@ use crate::{Binding, Gesture, InputError, InputMap, InputState, Motion, Physical
 
 /// Fichier des commandes tactiles, relatif aux assets.
 pub const TOUCH_FILE: &str = "touch.toml";
+/// Commandes tactiles d'une partie en ligne (facultatif), relatif aux assets.
+pub const TOUCH_ONLINE_FILE: &str = "touch_online.toml";
 /// Version du format.
 pub const TOUCH_VERSION: u32 = 1;
 
@@ -627,16 +629,16 @@ impl TouchControls {
                 positive: true,
             })
         });
-        self.hidden = self
-            .controls
-            .iter()
-            .map(|c| {
-                let used = c
-                    .binding_texts()
-                    .any(|t| t.parse::<Binding>().is_ok_and(|b| useful(&b)));
-                !(used || (look && matches!(c, TouchControl::Look { .. })))
-            })
-            .collect();
+        self.show_where(|c| {
+            c.binding_texts()
+                .any(|t| t.parse::<Binding>().is_ok_and(|b| useful(&b)))
+                || (look && matches!(c, TouchControl::Look { .. }))
+        });
+    }
+
+    /// Ne garde que les commandes choisies par `keep`.
+    pub fn show_where(&mut self, keep: impl Fn(&TouchControl) -> bool) {
+        self.hidden = self.controls.iter().map(|c| !keep(c)).collect();
         let hidden = &self.hidden;
         self.fingers.retain(|f| !hidden[f.control]);
     }
