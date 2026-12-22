@@ -5,9 +5,13 @@ name: Android
 
 on:
   workflow_dispatch:
+  # Sur main : garnit le cache lu par les PR, sans refaire l'essai dans l'émulateur.
   push:
-    branches: ["phase-147-builds-mobiles"]
-    paths-ignore: ["docs/**", "**.md"]
+    branches: [main]
+    paths:
+      - "Cargo.lock"
+      - "crates/**"
+      - ".github/workflows/android.yml"
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
@@ -45,14 +49,18 @@ jobs:
         run: rustup show active-toolchain && rustup target add ${{ matrix.target }}
       - name: Paquets Linux (sebuild)
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev
-      - uses: actions/cache@v4
+      # Dépendances déjà compilées. main garnit le cache à chaque fusion et la PR du lot suivant
+      # le relit : seuls nos crates sont recompilés. (Swatinem/rust-cache ne connaît pas encore
+      # le dossier build/<paquet>/<empreinte> de Cargo 1.100 : il jetterait des dépendances.)
+      - uses: actions/cache/restore@v4
+        id: cache
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: android-${{ matrix.abi }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
-          restore-keys: android-${{ matrix.abi }}-
+          key: android-v2-${{ matrix.abi }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: android-v2-${{ matrix.abi }}-
       - name: Fabriquer les APK
         run: |
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
@@ -101,21 +109,74 @@ jobs:
             --platform android --target ${{ matrix.target }} --out dist/course
           mkdir -p serveur/course && cp -r jeu/projet/assets serveur/course/
           cp dist/course/game/*.apk serveur/
-      - name: Serveur de jeu
-        if: matrix.abi == 'x86_64'
+      - uses: actions/upload-artifact@v4
+        if: matrix.abi == 'x86_64' && github.event_name == 'workflow_dispatch'
+        with:
+          name: serveur-course
+          path: serveur
+      - name: Ne garder que les dépendances dans le cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: scripts/ci-alleger-target.sh target
+      - uses: actions/cache/save@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: android-v2-${{ matrix.abi }}-${{ hashFiles('Cargo.lock') }}
+
+  serveur:
+    # À côté des APK, pas après : l'émulateur n'attend plus que le plus long des deux.
+    name: Serveur de jeu
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Paquets Linux
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev
+      # Dépendances déjà compilées. main garnit le cache à chaque fusion et la PR du lot suivant
+      # le relit : seuls nos crates sont recompilés. (Swatinem/rust-cache ne connaît pas encore
+      # le dossier build/<paquet>/<empreinte> de Cargo 1.100 : il jetterait des dépendances.)
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: android-v2-serveur-${{ hashFiles('Cargo.lock') }}
+          restore-keys: android-v2-serveur-
+      - name: Compiler le serveur
         run: |
-          cargo build -p server
+          cargo build -p server --locked
           mkdir -p serveur/loup && cp -r examples/loup/assets serveur/loup/
           strip -o serveur/server target/debug/server
       - uses: actions/upload-artifact@v4
-        if: matrix.abi == 'x86_64'
         with:
           name: serveur
           path: serveur
+      - name: Ne garder que les dépendances dans le cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: scripts/ci-alleger-target.sh target
+      - uses: actions/cache/save@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: android-v2-serveur-${{ hashFiles('Cargo.lock') }}
 
   emulateur:
     name: Émulateur
-    needs: apk
+    needs: [apk, serveur]
+    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -124,9 +185,11 @@ jobs:
         with:
           name: apk-x86_64
           path: apk
+      # `serveur`, et `serveur-course` quand le jeu de voiture est demandé.
       - uses: actions/download-artifact@v4
         with:
-          name: serveur
+          pattern: serveur*
+          merge-multiple: true
           path: serveur
       - name: Serveur de jeu
         run: |

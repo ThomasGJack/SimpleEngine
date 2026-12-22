@@ -35,9 +35,13 @@ pub fn lamp(light: &se_ecs::PointLight, transform: &Transform3d) -> PointLight {
     PointLight {
         position: transform.translation,
         color: Vec3::from(light.color),
-        intensity: light.lumens.map_or(light.intensity, |l| {
-            shape.intensity_from_lumens(l.max(0.0), None)
-        }),
+        // Intensité à zéro : lampe éteinte, même quand son flux est donné en lumens.
+        intensity: light
+            .lumens
+            .filter(|_| light.intensity > 0.0)
+            .map_or(light.intensity, |l| {
+                shape.intensity_from_lumens(l.max(0.0), None)
+            }),
         range: light.range,
         shadows: light.shadows,
         shape,
@@ -91,4 +95,21 @@ pub fn push_surface<E>(
         });
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zero_intensity_turns_off_a_lamp_given_in_lumens() {
+        let mut light = se_ecs::PointLight {
+            lumens: Some(4500.0),
+            ..se_ecs::PointLight::default()
+        };
+        let at = Transform3d::default();
+        assert!(lamp(&light, &at).intensity > 1.0);
+        light.intensity = 0.0;
+        assert_eq!(lamp(&light, &at).intensity, 0.0);
+    }
 }

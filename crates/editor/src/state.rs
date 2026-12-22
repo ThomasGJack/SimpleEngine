@@ -165,6 +165,8 @@ pub struct EditorState {
     pub focus_request: Option<Option<EntityId>>,
     /// Console (moteur + scripts).
     pub console: VecDeque<ConsoleLine>,
+    /// Messages écrits depuis l'ouverture (la console, elle, oublie les plus anciens).
+    pub said: u64,
     script_log_seq: u64,
     /// Dossier des assets du projet.
     pub assets_root: PathBuf,
@@ -200,6 +202,8 @@ pub struct EditorState {
     saved_state: u64,
     /// Liste des entités (Hiérarchie, palette, barre d'état).
     outline: Outline,
+    /// Le panneau Objets a relu [`Self::outline`] à cette image.
+    outline_read: bool,
     /// Révision écrite par la dernière sauvegarde automatique.
     autosaved_revision: u64,
     /// Heure de la dernière sauvegarde automatique (ou du dernier enregistrement).
@@ -219,6 +223,14 @@ pub struct EditorState {
     pub projects_dir: PathBuf,
     /// Tutoriel interactif en cours (phase 109).
     pub tutorial: Option<crate::tutorial::Tutorial>,
+    /// Parcours guidé en cours.
+    pub guide: Option<crate::guides::paths::GuideRun>,
+    /// Dossier de liaison des IA ([`se_mcp::link`]) : celui de `mcp.toml` par défaut, le
+    /// dossier de données de l'utilisateur dans l'éditeur lancé.
+    pub link_dir: PathBuf,
+    /// Où chercher les logiciels d'IA. Vide par défaut, pour que ni les tests ni les parcours
+    /// rejoués par une IA ne touchent leurs vrais réglages ; `main.rs` met l'ordinateur.
+    pub machine: crate::guides::software::Machine,
     /// Partie à plusieurs lancée par l'éditeur (phase 108).
     pub(crate) local_match: Option<crate::multiplayer::LocalMatch>,
 }
@@ -272,6 +284,7 @@ impl EditorState {
         se_xr::register_xr_components(&mut engine.registry)?;
         // Jeux de voiture (phase 171) : véhicules, règles de course, compteur.
         se_race::install(&mut engine)?;
+        se_camera::install(&mut engine);
         // Phase 141 : objets à ramasser, armes et corps touchables.
         se_action::register_action_components(&mut engine.registry)?;
         se_mcp::install_populate(&mut engine)?;
@@ -323,8 +336,12 @@ impl EditorState {
             .world
             .insert_resource(se_anim::RootMotionRule(se_physics::stop_at_walls));
         se_combat::install_melee(&mut engine)?;
+        se_script::share_registry(&mut engine.world, &engine.registry);
         let mcp_config_path = mcp_config_path.into();
         let mcp_config = McpConfig::load_or_create(&mcp_config_path)?;
+        let link_dir = mcp_config_path
+            .parent()
+            .map_or_else(PathBuf::new, std::path::Path::to_path_buf);
         let game_io = client::game_io::GameIo::load(&mut engine.world, &assets_root);
         // Phase 42 : les outils de l'éditeur sont visibles par `find_tools`.
         engine
@@ -345,6 +362,7 @@ impl EditorState {
             shapes: crate::placing::Shapes::default(),
             focus_request: None,
             console: VecDeque::new(),
+            said: 0,
             script_log_seq: 0,
             capturer: Capturer::new(assets_root.clone(), TextureFilter::Nearest),
             build_seen: 0,
@@ -360,6 +378,7 @@ impl EditorState {
             collab_token: None,
             saved_state: 0,
             outline: Outline::default(),
+            outline_read: false,
             autosaved_revision: 0,
             last_autosave: Instant::now(),
             autosave_interval: AUTOSAVE_INTERVAL,
@@ -370,6 +389,9 @@ impl EditorState {
             recent_file: se_starter::RecentProjects::default_file(),
             projects_dir: se_starter::default_projects_dir(),
             tutorial: None,
+            guide: None,
+            machine: crate::guides::software::Machine::sandbox(&link_dir.join("ordinateur")),
+            link_dir,
             local_match: None,
         };
         state.flush_game_messages();
@@ -394,6 +416,7 @@ impl EditorState {
             self.console.pop_front();
         }
         self.console.push_back(ConsoleLine { severity, text });
+        self.said += 1;
     }
 
     /// Mode actuel.
@@ -581,10 +604,24 @@ impl EditorState {
         &mut self.outline
     }
 
+    /// À appeler au début de chaque image : lit la liste des objets, sauf si le panneau Objets
+    /// l'a déjà fait à l'image précédente.
+    pub fn follow_outline(&mut self) {
+        if !std::mem::take(&mut self.outline_read) {
+            self.outline.refresh(&mut self.engine.world);
+        }
+    }
+
+    /// Liste des objets à sa dernière lecture, vieille d'une image au plus. [`Self::outline`] reparcourt
+    /// la scène à chaque appel : environ 2 ms pour 100 000 objets.
+    #[must_use]
+    pub fn known_outline(&self) -> &Outline {
+        &self.outline
+    }
+
     /// Lignes de la Hiérarchie dont le nom contient `filter` (toutes s'il est vide), parmi
-    /// `range`.
+    /// `range`. À appeler après [`Self::hierarchy_len`], qui relit la scène.
     pub fn hierarchy_rows(&mut self, filter: &str, range: std::ops::Range<usize>) -> Vec<Row> {
-        self.outline.refresh(&mut self.engine.world);
         let rows = self.outline.filtered(&self.engine.world, filter);
         rows.get(range.start.min(rows.len())..range.end.min(rows.len()))
             .unwrap_or_default()
@@ -593,6 +630,7 @@ impl EditorState {
 
     /// Nombre de lignes de la Hiérarchie pour `filter`.
     pub fn hierarchy_len(&mut self, filter: &str) -> usize {
+        self.outline_read = true;
         self.outline.refresh(&mut self.engine.world);
         self.outline.filtered(&self.engine.world, filter).len()
     }
@@ -1009,7 +1047,7 @@ impl EditorState {
         for message in lost {
             self.say(
                 Severity::Error,
-                format!("{message} ; elle ne reviendra pas après Stop"),
+                format!("{message} ; elle ne reviendra pas après « Arrêter »"),
             );
         }
         let was_saved = !self.has_unsaved_changes();
@@ -1172,6 +1210,7 @@ impl EditorState {
         self.multiplayer_frame();
         self.autosave_tick();
         self.update_tutorial();
+        self.update_guide();
     }
 
     /// Bouton « Déployer » (phase 40) : même chemin que l'outil MCP `deploy_server`.
@@ -1277,11 +1316,17 @@ impl EditorState {
     /// Démarre le serveur MCP avec la configuration actuelle.
     pub fn start_mcp(&mut self) {
         self.stop_mcp();
-        match McpServer::start_http_with_tools(
+        match McpServer::start_http_linked(
             self.mcp_config.clone(),
             crate::mcp_tools::editor_tool_defs(),
+            Some(self.link_dir.clone()),
         ) {
             Ok(server) => {
+                if let Some(addr) = server.addr()
+                    && let Err(e) = se_mcp::link::announce(&self.link_dir, addr.port())
+                {
+                    self.say(Severity::Warn, format!("branchement des IA : {e}"));
+                }
                 if let Some(url) = server.url() {
                     self.say(Severity::Info, format!("serveur MCP actif : {url}"));
                 }
@@ -1299,6 +1344,7 @@ impl EditorState {
     pub fn stop_mcp(&mut self) {
         if let Some(mut server) = self.mcp.take() {
             server.stop();
+            se_mcp::link::withdraw(&self.link_dir);
             self.say(Severity::Info, "serveur MCP arrêté");
         }
     }

@@ -4,13 +4,21 @@
 mod fire;
 mod image;
 mod lamp;
+mod living;
 mod material;
+mod patine;
+#[cfg(feature = "rubble")]
+mod rubble;
 mod scene;
 
 pub use fire::{Hearth, HeatFires, volume_system};
 pub use image::{BUILTIN_WHITE, MISSING_IMAGE, builtin_image};
 pub use lamp::{lamp, push_surface};
+pub use living::{LivingView, glow_at, weather_at};
 pub use material::{
     decal_instance, material_override, particle_system, style_settings, surface_layers,
 };
+pub use patine::{PATINE_MAPS, patine_images, patine_scale};
+#[cfg(feature = "rubble")]
+pub use rubble::{RubbleScene, RubbleViews};
 pub use scene::{grass_patch, sky_from_environment, sun, to_render_camera};

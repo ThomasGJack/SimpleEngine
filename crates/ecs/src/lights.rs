@@ -29,7 +29,7 @@ pub struct PointLight {
     /// Couleur RGB linéaire.
     #[serde(default = "PointLight::default_color")]
     pub color: [f32; 3],
-    /// Intensité (8 ≈ torche à 2 m ; 1 = 100 candelas). Sans effet si `lumens` est donné.
+    /// Intensité (8 ≈ torche à 2 m ; 1 = 100 candelas). Si `lumens` est donné, seul 0 compte : la lampe est éteinte.
     #[serde(default = "PointLight::default_intensity")]
     pub intensity: f32,
     /// Portée en mètres (s'éteint doucement à cette distance).

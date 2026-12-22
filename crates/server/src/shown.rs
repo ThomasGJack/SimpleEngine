@@ -23,6 +23,7 @@ pub const SHOWN: &[&str] = &[
     "LiquidTank",
     "Maille",
     "ParticleEmitter",
+    "PlayerCamera",
     "PointLight",
     "ReflectionProbe",
     "RenderSettings",
@@ -49,6 +50,7 @@ pub const SHOWN: &[&str] = &[
     // Son.
     "AudioEmitter",
     "AudioOccluder",
+    "EngineSound",
     "MusicTrigger",
     "ReverbZone",
 ];
@@ -98,6 +100,7 @@ type Resized = (
             Changed<MusicTrigger>,
             Changed<ReverbZone>,
             Changed<se_ecs::RenderSettings>,
+            Changed<se_ecs::PlayerCamera>,
             Changed<se_ecs::AdvancedRendering>,
             Changed<se_ecs::RenderStyle>,
             Changed<se_ecs::MapMarker>,
@@ -130,6 +133,7 @@ const BOLT_REACH: f32 = 10_000.0;
 fn reach_of(entity: &EntityRef) -> f32 {
     if entity.contains::<se_ecs::DirectionalLight>()
         || entity.contains::<se_ecs::RenderSettings>()
+        || entity.contains::<se_ecs::PlayerCamera>()
         || entity.contains::<se_ecs::AdvancedRendering>()
         || entity.contains::<se_ecs::RenderStyle>()
         || entity.contains::<se_ecs::Lighting2d>()

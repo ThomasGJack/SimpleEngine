@@ -7,7 +7,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 ## Modules
 
 - [entity](#entity) : Entités et composants (11)
-- [world](#world) : Requêtes sur le monde (2)
+- [world](#world) : Requêtes sur le monde (4)
 - [timer](#timer) : Attendre, répéter (4)
 - [message](#message) : Messages entre scripts (4)
 - [zone](#zone) : Qui est dans une zone (2)
@@ -17,12 +17,14 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (15)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (18)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
-- [space](#space) : Vaisseaux spatiaux : orbites, amarrage, passagers (7)
+- [space](#space) : Vaisseaux spatiaux : orbites, amarrage, passagers (8)
 - [structure](#structure) : Bâtiments qui portent une charge et s'effondrent, explosions, débris (3)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
+- [cine](#cine) : Cinématiques : objets, caméra et événements (3)
+- [trail](#trail) : Trajets à suivre (Sillage) (3)
 - [scene](#scene) : Niveau suivant, recommencer, retour au menu (4)
 - [ui](#ui) : Écrans et menus du jeu (8)
 - [nav](#nav) : Déplacement des personnages (7)
@@ -57,7 +59,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [crowd](#crowd) : Foules : files d'attente, groupes, abris au combat, évitement (9)
 - [lives](#lives) : Vies des habitants : logement, travail, souvenirs, rumeurs, alertes (15)
 - [season](#season) : Saisons : date, climat, prévisions, neige et glace (5)
-- [plants](#plants) : Plantes vivantes : forêts, champs, arrosage, récolte, coupe (9)
+- [plants](#plants) : Plantes vivantes : forêts, champs, arrosage, récolte, coupe (11)
 - [animals](#animals) : Troupeaux et animaux sauvages (4)
 - [mmo](#mmo) : Classes et combat de groupe (4)
 - [party](#party) : Groupes (4)
@@ -281,7 +283,7 @@ end
 
 ### on_break
 
-L'entité (composant Breakable) vient de se briser : ce qui l'a frappée, son nombre de morceaux, le point d'impact et l'énergie du choc (J).
+L'entité (composant Breakable) vient de se briser : ce qui l'a frappée, son nombre de morceaux, le point d'impact et l'énergie du choc (J). Reçu une seule fois par objet, même si la brèche s'agrandit ; un objet réparé peut se briser de nouveau. Un objet brisé porte Rubble au lieu de Breakable : world.query("Rubble") le retrouve pour le réparer.
 
 ```lua
 function on_break(self: EntityId, by: EntityId?, pieces: number, position: Vec3, energy: number)
@@ -480,6 +482,29 @@ Numéros des entités qui ont tous ces composants, triés.
 ```lua
 for _, id in world.query("Transform3d", "Name") do
     log.info(entity.get(id, "Name"))
+end
+```
+
+### world.find
+
+`world.find(name: string): EntityId?`
+
+Entité qui porte ce nom, ou nil. S'il y en a plusieurs, la première.
+
+```lua
+local joueur = world.find("Joueur")
+if joueur ~= nil then log.info("trouvé", joueur) end
+```
+
+### world.find_all
+
+`world.find_all(name: string): {EntityId}`
+
+Entités de ce nom, numérotées ou non : « piece », « piece 2 », « piece 3 ».
+
+```lua
+for _, piece in world.find_all("piece") do
+    log.info(entity.get(piece, "Name"))
 end
 ```
 
@@ -1313,12 +1338,54 @@ log.info("vers le garage", vehicle.switch_rails(garage, true))
 
 `vehicle.repair(vehicle: EntityId, part: string?): {string}`
 
-Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.
+Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées. Pièces de l'atelier (« moteur ») ou de carrosserie, en anglais ou en français : hood, door_fl, « portière avant gauche », « vitres », body pour la tôle.
 
 ```lua
 local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
 vehicle.repair(auto, "moteur")
 log.info(#vehicle.repair(auto), "pièces remises à neuf")
+```
+
+### vehicle.damage
+
+`vehicle.damage(vehicle: EntityId): {intact: boolean, unbreakable: string?, dents: {{face: string, depth_cm: number, width_cm: number, height_cm: number, at: {number}}}, broken: {string}, hanging: {string}, fallen: {string}, cracks: number, engine: string, driving_percent: {front: number, rear: number, left: number, right: number}, known_parts: {string}, on_ground: {{id: EntityId, part: string, position: {number}}}, shell: {enabled: boolean, material: string, stiffness: number, hold: number, glass: boolean, fire: boolean, fire_seconds: number, debris_seconds: number}}`
+
+Carrosserie d'un véhicule : enfoncements (cm), vitres et feux cassés, pièces qui pendent ou tombées, moteur (none, smoke, fire, burnt) et effet sur la conduite (%).
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+vehicle.crash(auto, { side = "left", speed_kmh = 40 })
+for _, choc in vehicle.damage(auto).dents do
+    log.info(choc.face, choc.depth_cm, "cm")
+end
+```
+
+### vehicle.crash
+
+`vehicle.crash(vehicle: EntityId, args: {side: string?, point: {number}?, direction: {number}?, speed_kmh: number?, energy_kj: number?, width: number?}?): {speed_kmh: number, energy_kj: number, face: string, depth_cm: number, broken: {string}, hanging: {string}, fallen: {string}, engine: string, jolt_kmh: number, driving_percent: {front: number, rear: number, left: number, right: number}}`
+
+Frappe un véhicule comme un vrai choc, sans le déplacer, et renvoie ce qui a cassé. side : front, rear, left, right, roof, front_left, front_right, rear_left, rear_right ; width : 4 m un mur, 0.3 un poteau. Chaque choc, vrai ou d'essai, envoie aussi le message « vehicle_damage ».
+
+```lua
+function on_start(self: EntityId)
+    message.on("vehicle_damage", "choc")
+    local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+    vehicle.crash(auto, { side = "front", speed_kmh = 60, width = 0.3 })
+end
+function choc(self: EntityId, info: any, auto: EntityId?)
+    log.info("véhicule", auto, "moteur", info.engine, "pièces tombées", #info.fallen)
+end
+```
+
+### vehicle.shell
+
+`vehicle.shell(vehicle: EntityId, settings: {enabled: boolean?, material: string?, stiffness: number?, hold: number?, glass: boolean?, fire: boolean?, fire_seconds: number?, debris_seconds: number?})`
+
+Règle la casse d'un véhicule : matière et raideur de la tôle (3 : blindée, 0.3 : tôle de cinéma), tenue des pièces, verre, feu, durée des pièces au sol. Un réglage absent ne change pas.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+vehicle.shell(auto, { material = "aluminium_alloy", stiffness = 3, fire = false })
 ```
 
 ### vehicle.naval
@@ -1456,7 +1523,7 @@ log.info("fusée", fusee)
 
 ### space.fly
 
-`space.fly(args: {id: EntityId, goal: string?, altitude: number?, target: EntityId?, at: {number}?, throttle: number?, slide: {number}?, turn: {number}?, hold: string?, heading: {number}?, separate: boolean?}): EntityId`
+`space.fly(args: {id: EntityId, goal: string?, altitude: number?, target: EntityId?, at: {number}?, throttle: number?, slide: {number}?, turn: {number}?, hold: string?, heading: {number}?, separate: boolean?, keys: {string}?}): EntityId`
 
 Pilote un vaisseau : but de l'ordinateur de bord ("orbit", "dock", "land" au point de départ ou à `at`, "undock", "stop") ou commandes à la main.
 
@@ -1475,6 +1542,21 @@ Fait monter une entité à bord ; elle y marche normalement, en vol aussi.
 function on_start(self: EntityId)
     local navette = space.ship({ kind = "shuttle" })
     space.board(self, navette)
+end
+```
+
+### space.pilot
+
+`space.pilot(who: EntityId, on: boolean?): EntityId`
+
+Donne les commandes du vaisseau à quelqu'un déjà à bord, ou les lui retire avec false. Un joueur connecté pilote alors au clavier, à la manette ou au doigt.
+
+```lua
+function on_start(self: EntityId)
+    local navette = space.ship({ kind = "shuttle" })
+    space.board(self, navette)
+    space.pilot(self)
+    space.pilot(self, false)
 end
 ```
 
@@ -1512,7 +1594,7 @@ end
 
 `space.state(ship: EntityId): {[string]: any}`
 
-Mesures d'un vaisseau : altitude, speed, orbit, fuel, delta_v, landed, docked_to, computer…
+Mesures d'un vaisseau : altitude, speed, orbit, fuel, delta_v, landed, docked_to, computer, helm (pilote)…
 
 ```lua
 local fusee = space.ship({ kind = "rocket" })
@@ -1686,6 +1768,86 @@ camera.place({ 0, 5, 10 }, { 0, 0, 0 })
 camera.zoom(35)
 ```
 
+## cine
+
+Cinématiques : objets, caméra et événements.
+
+### cine.play
+
+`cine.play(path: string, options: {speed: number?, loop: boolean?, restore_camera: boolean?}?): EntityId`
+
+Joue une cinématique .secine : objets, caméra et événements. Une seule à la fois. À la fin, la caméra du jeu reprend sa place (sauf restore_camera = false). Les scripts abonnés reçoivent « cine_event » ({ cine, text, time }) et « cine_end » ({ cine }).
+
+```lua
+function on_start(self: EntityId)
+    message.on("cine_end", "fini")
+    cine.play("cine/intro.secine")
+end
+function fini(self: EntityId, data: { cine: string })
+    log.info(data.cine, "terminée")
+end
+```
+
+### cine.stop
+
+`cine.stop(): boolean`
+
+Arrête la cinématique en cours et rend la caméra au jeu ; true s'il y en avait une. Pour « passer » une introduction.
+
+```lua
+cine.play("cine/intro.secine")
+cine.stop()
+```
+
+### cine.state
+
+`cine.state(): {cine: string, time: number, status: string, message: string}?`
+
+Cinématique en cours ou finie, ou nil. status : waiting, playing, finished ou error (message dit pourquoi).
+
+```lua
+cine.play("cine/intro.secine")
+local etat = cine.state()
+if etat and etat.status == "playing" then log.info(etat.cine, etat.time) end
+```
+
+## trail
+
+Trajets à suivre (Sillage).
+
+### trail.play
+
+`trail.play(id: EntityId, path: string, options: {mode: string?, loop: boolean?, clearance: number?}?)`
+
+Fait suivre un trajet .setrail à une entité 3D. mode : exact (défaut), inputs (rejoue les commandes d'une voiture) ou mixed (contourne les TrailObstacle, à clearance mètres).
+
+```lua
+trail.play(self, "trails/ronde.setrail", { loop = true })
+```
+
+### trail.stop
+
+`trail.stop(id: EntityId): boolean`
+
+L'entité quitte son trajet et reste où elle est ; false si elle n'en suivait pas.
+
+```lua
+trail.play(self, "trails/ronde.setrail")
+trail.stop(self)
+```
+
+### trail.state
+
+`trail.state(id: EntityId): {path: string, status: string, message: string}?`
+
+Trajet suivi par une entité, ou nil. status : waiting, following, avoiding, rejoining, finished ou error (message dit pourquoi).
+
+```lua
+trail.play(self, "trails/ronde.setrail")
+local trajet = trail.state(self)
+if trajet and trajet.status == "finished" then log.info("arrivé") end
+```
+
 ## scene
 
 Niveau suivant, recommencer, retour au menu.
@@ -1736,19 +1898,22 @@ log.info(table.concat(scene.list(), ", "))
 
 ### ui.open
 
-`ui.open(screen: string, replace: boolean?)`
+`ui.open(screen: string, replace: boolean?, player: EntityId?)`
 
-Ouvre un écran .seui par-dessus les autres, ou à la place de l'écran courant.
+Ouvre un écran .seui par-dessus les autres, ou à la place de l'écran courant. Depuis le serveur, donner le joueur : l'écran s'ouvre chez lui, et net.on("ui.action", …) dit quels boutons il presse.
 
 ```lua
 ui.open("pause")
+for _, joueur in net.players() do
+    ui.open("shop", false, joueur.entity)
+end
 ```
 
 ### ui.close
 
-`ui.close(): boolean`
+`ui.close(player: EntityId?): boolean`
 
-Ferme l'écran du dessus ; faux s'il n'y en avait pas.
+Ferme l'écran du dessus ; faux s'il n'y en avait pas. Depuis le serveur, donner le joueur.
 
 ```lua
 ui.open("pause")
@@ -1789,9 +1954,9 @@ log.info("volume", ui.get("options.audio.master"))
 
 ### ui.set
 
-`ui.set(key: string, value: UiValue)`
+`ui.set(key: string, value: UiValue, player: EntityId?)`
 
-Change la valeur d'un élément de l'écran du dessus.
+Change la valeur d'un élément de l'écran du dessus. Depuis le serveur, donner le joueur.
 
 ```lua
 ui.open("options.audio")
@@ -4413,7 +4578,7 @@ plants.set({ entity = champ.entity, irrigation = 5 })
 
 ### plants.state
 
-`plants.state(args: {entity: EntityId, x: number?, z: number?, radius: number?}): {entity: EntityId, species: {{species: string, label: string, plants: number, height_m: number, green: number, stage: string, product: string, harvest_kg: number}}, soil_water_percent: number, snow_cm: number, dead_leaves_g_m2: number, grass_g_m2: number, irrigation: number, zones: number}`
+`plants.state(args: {entity: EntityId, x: number?, z: number?, radius: number?}): {entity: EntityId, species: {{species: string, label: string, plants: number, height_m: number, green: number, stage: string, product: string, harvest_kg: number}}, soil_water_percent: number, snow_cm: number, dead_leaves_g_m2: number, grass_g_m2: number, irrigation: number, fire: {burning_m2: number, burnt_percent: number, power_mw: number, killed: number, crowns: boolean}?, fire_risk: {burns_percent: number, speed_m_min: number, flame_m: number, crowns: boolean, air_c: number, humidity_percent: number}, zones: number}`
 
 Santé d'une plantation, à jour : par espèce, nombre, taille, étape (seed, growing, flowering, ripe, leafy, autumn, bare, dry), récolte possible ; eau du sol, neige, feuilles mortes. Arguments : entity = ID de la plantation ; x = limiter autour de ce point (X) ; z = limiter autour de ce point (Z) ; radius = rayon (m).
 
@@ -4468,6 +4633,30 @@ Brûle une plantation, en entier ou autour d'un point : certaines espèces rési
 ```lua
 local foret = plants.create({ kind = "forest", width = 60 })
 plants.burn({ entity = foret.entity, x = 0, z = 0, radius = 15 })
+```
+
+### plants.ignite
+
+`plants.ignite(args: {entity: EntityId, x: number?, z: number?, radius: number?}): {cells: number, fire_risk: {burns_percent: number, speed_m_min: number, flame_m: number, crowns: boolean, air_c: number, humidity_percent: number}}`
+
+Met vraiment le feu : l'incendie avance seul selon l'herbe, les feuilles mortes, l'humidité, le vent et la pente, gagne les cimes des conifères, et s'arrête devant un terrain sans plantes, l'eau, la neige ou la pluie. plants.state donne fire et fire_risk. Le jeu doit tourner. Arguments : entity = ID de la plantation ; x = départ X (défaut : le centre) ; z = départ Z ; radius = rayon du départ (m, défaut 3).
+
+```lua
+local prairie = plants.create({ kind = "meadow", width = 120 })
+local depart = plants.ignite({ entity = prairie.entity, x = 0, z = 0 })
+log.info("le feu avancerait de", depart.fire_risk.speed_m_min, "m par minute")
+```
+
+### plants.extinguish
+
+`plants.extinguish(args: {entity: EntityId, x: number?, z: number?, radius: number?}): {cells: number}`
+
+Éteint l'incendie d'une plantation, en entier ou autour d'un point. Un jet d'eau (spray.create) l'éteint aussi, comme en vrai. Arguments : entity = ID de la plantation ; x = centre X ; z = centre Z ; radius = rayon (m).
+
+```lua
+local prairie = plants.create({ kind = "meadow", width = 120 })
+plants.ignite({ entity = prairie.entity })
+plants.extinguish({ entity = prairie.entity })
 ```
 
 ### plants.sow

@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use std::time::Instant;
+use web_time::Instant;
 
 use bevy_ecs::change_detection::Mut;
 use bevy_ecs::prelude::{

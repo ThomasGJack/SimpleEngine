@@ -145,6 +145,18 @@ pub fn scene_entities_with<C: Component>(world: &mut World) -> Vec<Entity> {
     entities.into_iter().map(|(_, _, entity)| entity).collect()
 }
 
+/// Sprites dans l'ordre où ils se dessinent : par plan ([`se_ecs::Sprite::layer`]), puis dans
+/// l'ordre de la scène.
+#[must_use]
+pub fn sprites_in_order(world: &mut World) -> Vec<Entity> {
+    let mut sprites = scene_entities_with::<se_ecs::Sprite>(world);
+    let layer = |e: &Entity| world.get::<se_ecs::Sprite>(*e).map_or(0, |s| s.layer);
+    if sprites.iter().any(|e| layer(e) != 0) {
+        sprites.sort_by_key(layer);
+    }
+    sprites
+}
+
 /// Construit le contenu de scène correspondant au monde.
 ///
 /// # Errors
@@ -361,6 +373,9 @@ fn map_scene_ids(
         }
         parents.insert(*id, *parent);
     }
+    // Entités dont la chaîne de parents finit bien : chaque maillon n'est remonté qu'une fois.
+    let mut rooted = std::collections::HashSet::new();
+    let mut chain = Vec::new();
     for (index, (id, parent)) in links.iter().enumerate() {
         let Some(parent) = parent else { continue };
         if !ids.contains_key(parent) {
@@ -381,17 +396,20 @@ fn map_scene_ids(
         }
         // Remonte la chaîne : plus de maillons que d'entités numérotées = boucle.
         let mut current = id.is_some().then_some(*parent);
-        let mut steps = 0;
-        while let Some(p) = current {
-            if Some(p) == *id || steps > ids.len() {
+        chain.clear();
+        while let Some(p) = current
+            && !rooted.contains(&p)
+        {
+            if Some(p) == *id || chain.len() > ids.len() {
                 return Err(error(
                     index,
                     format!("les parents forment une boucle (parent {parent})"),
                 ));
             }
-            steps += 1;
+            chain.push(p);
             current = parents.get(&p).copied().flatten();
         }
+        rooted.extend(chain.drain(..));
     }
     Ok(ids)
 }

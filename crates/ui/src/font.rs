@@ -106,6 +106,11 @@ const ENGINE_FONTS: [(&str, &[u8]); 5] = [
     ),
 ];
 
+/// Polices intégrées au moteur : chemin dans les assets et contenu du fichier.
+pub fn engine_fonts() -> impl Iterator<Item = (&'static str, &'static [u8])> {
+    ENGINE_FONTS.iter().map(|(file, bytes)| (*file, *bytes))
+}
+
 /// Polices intégrées déjà lues : le HUD, le chat et les menus les partagent.
 static ENGINE_CACHE: [std::sync::OnceLock<Font>; ENGINE_FONTS.len()] =
     [const { std::sync::OnceLock::new() }; ENGINE_FONTS.len()];

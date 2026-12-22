@@ -1187,7 +1187,7 @@ plants.set({ entity = champ.entity, irrigation = 5 })"#,
     ),
     (
         "plants_state",
-        "{entity: EntityId, species: {{species: string, label: string, plants: number, height_m: number, green: number, stage: string, product: string, harvest_kg: number}}, soil_water_percent: number, snow_cm: number, dead_leaves_g_m2: number, grass_g_m2: number, irrigation: number, zones: number}",
+        "{entity: EntityId, species: {{species: string, label: string, plants: number, height_m: number, green: number, stage: string, product: string, harvest_kg: number}}, soil_water_percent: number, snow_cm: number, dead_leaves_g_m2: number, grass_g_m2: number, irrigation: number, fire: {burning_m2: number, burnt_percent: number, power_mw: number, killed: number, crowns: boolean}?, fire_risk: {burns_percent: number, speed_m_min: number, flame_m: number, crowns: boolean, air_c: number, humidity_percent: number}, zones: number}",
         r#"local champ = plants.create({ kind = "field", species = { "corn" }, width = 40 })
 for _, plante in plants.state({ entity = champ.entity }).species do
     log.info(plante.label, plante.stage)
@@ -1218,6 +1218,20 @@ log.info("bois :", plants.cut({ entity = foret.entity }).wood_kg, "kg")"#,
         "{burnt: number}",
         r#"local foret = plants.create({ kind = "forest", width = 60 })
 plants.burn({ entity = foret.entity, x = 0, z = 0, radius = 15 })"#,
+    ),
+    (
+        "plants_ignite",
+        "{cells: number, fire_risk: {burns_percent: number, speed_m_min: number, flame_m: number, crowns: boolean, air_c: number, humidity_percent: number}}",
+        r#"local prairie = plants.create({ kind = "meadow", width = 120 })
+local depart = plants.ignite({ entity = prairie.entity, x = 0, z = 0 })
+log.info("le feu avancerait de", depart.fire_risk.speed_m_min, "m par minute")"#,
+    ),
+    (
+        "plants_extinguish",
+        "{cells: number}",
+        r#"local prairie = plants.create({ kind = "meadow", width = 120 })
+plants.ignite({ entity = prairie.entity })
+plants.extinguish({ entity = prairie.entity })"#,
     ),
     (
         "plants_sow",

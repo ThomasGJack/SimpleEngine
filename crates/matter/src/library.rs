@@ -40,6 +40,56 @@ const FILES: [(&str, &str); 24] = embedded![
     "electric.toml",
 ];
 
+type ReadFile = (&'static str, Result<Parsed, MatterError>);
+
+/// Lit les fichiers livrés sur plusieurs cœurs, rendus dans l'ordre donné.
+#[cfg(not(target_arch = "wasm32"))]
+fn parse_together(files: [(&'static str, &'static str); 24]) -> Vec<ReadFile> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    // Le plus gros fichier fait un tiers du travail : plus de fils n'apporterait rien.
+    let threads = cores.min(4);
+    // Les plus longs d'abord, sinon le dernier fil finit seul.
+    let mut order: Vec<usize> = (0..files.len()).collect();
+    order.sort_by_key(|i| std::cmp::Reverse(files[*i].1.len()));
+    let (order, next) = (&order, &AtomicUsize::new(0));
+    let work = move || {
+        let mut read = Vec::new();
+        while let Some(i) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
+            let (file, text) = files[*i];
+            read.push((*i, (file, parse_file(file, text))));
+        }
+        read
+    };
+    let mut read = std::thread::scope(|scope| {
+        let mut helpers = Vec::new();
+        for _ in 1..threads {
+            // Sans fil disponible, celui-ci lit tout.
+            helpers.extend(std::thread::Builder::new().spawn_scoped(scope, work));
+        }
+        let mut read = work();
+        for helper in helpers {
+            match helper.join() {
+                Ok(part) => read.extend(part),
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        }
+        read
+    });
+    read.sort_unstable_by_key(|(i, _)| *i);
+    read.into_iter().map(|(_, file)| file).collect()
+}
+
+/// Le navigateur n'a qu'un fil.
+#[cfg(target_arch = "wasm32")]
+fn parse_together(files: [(&'static str, &'static str); 24]) -> Vec<ReadFile> {
+    files
+        .into_iter()
+        .map(|(file, text)| (file, parse_file(file, text)))
+        .collect()
+}
+
 /// Extension des fichiers de matériaux d'un jeu ou d'un mod.
 const EXTENSION: &str = "semat";
 
@@ -134,8 +184,10 @@ impl Library {
                 include_str!("../data/cie.toml"),
             )?),
         };
-        for (file, text) in FILES {
-            library.add(file, parse_file(file, text)?)?;
+        // Chaque programme lit ces fichiers à son démarrage : un fil par part, puis tout est
+        // ajouté dans l'ordre, comme un fichier après l'autre.
+        for (file, parsed) in parse_together(FILES) {
+            library.add(file, parsed?)?;
         }
         Ok(library)
     }
@@ -444,5 +496,28 @@ impl Library {
 
     pub(crate) fn observer(&self) -> &Observer {
         &self.observer
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// Lire les fichiers sur plusieurs cœurs rend la même liste, dans le même ordre, que les lire
+    /// un par un : un matériau peut en remplacer un autre, l'ordre compte.
+    #[test]
+    fn files_read_together_keep_their_order_and_errors() {
+        let mut files = FILES;
+        files[5].1 = "version = 99";
+        let together = parse_together(files);
+        assert_eq!(together.len(), files.len());
+        for ((file, text), (read, parsed)) in files.into_iter().zip(together) {
+            assert_eq!(file, read);
+            let ids =
+                |p: Result<Parsed, MatterError>| p.map(|p| p.materials).map_err(|e| e.to_string());
+            assert_eq!(ids(parsed), ids(parse_file(file, text)), "{file}");
+        }
     }
 }

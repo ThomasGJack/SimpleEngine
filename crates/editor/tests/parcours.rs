@@ -51,6 +51,7 @@ macro_rules! journeys {
 }
 
 journeys! {
+    aide => "aide",
     arbre => "arbre",
     builder => "builder",
     composants => "composants",
@@ -58,10 +59,16 @@ journeys! {
     deplacer_a_la_souris => "deplacer-a-la-souris",
     dupliquer_supprimer => "dupliquer-supprimer",
     erreur_de_script => "erreur-de-script",
+    guide_creer_avec_une_ia => "guide-creer-avec-une-ia",
+    guide_jeu_de_voiture => "guide-jeu-de-voiture",
+    guide_jeu_en_ligne => "guide-jeu-en-ligne",
+    guide_monde_3d => "guide-monde-3d",
+    guide_premier_jeu_2d => "guide-premier-jeu-2d",
     ia_et_humain => "ia-et-humain",
     inspecteur => "inspecteur",
     jouer_arreter => "jouer-arreter",
     jouer_en_3d => "jouer-en-3d",
+    matiere_par_phrase => "matiere-par-phrase",
     ne_rien_perdre => "ne-rien-perdre",
     nouveau_projet => "nouveau-projet",
     objets_3d => "objets-3d",
@@ -91,14 +98,14 @@ fn nothing_is_cut_at_the_starting_size() {
     for (name, labels) in [
         (
             "accueil",
-            &["Commencer le tutoriel", "Ouvrir un projet…"][..],
+            &["Faire mon premier jeu", "Ouvrir un projet…"][..],
         ),
-        ("barre", &["Play", "Build Android", "Déployer"][..]),
+        ("barre", &["Jouer", "Exporter", "IA : accès coupé"][..]),
     ] {
         let steps = if name == "accueil" {
             r#"{"wait": 3}"#
         } else {
-            r#"{"click": "Créer le projet"}, {"wait": 5}"#
+            r#"{"click": "Nouveau jeu"}, {"click": "Créer le projet"}, {"wait": 5}"#
         };
         let journey = Journey::parse(&format!(
             r#"{{"version": 1, "description": "{name}", "steps": [{steps}]}}"#

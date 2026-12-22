@@ -67,6 +67,7 @@ fn run(origin: DVec3, params: &VehicleParams, aside: f32, ramp: bool) -> Run {
         state.set_exact(origin + at.as_dvec3());
         let vehicle = Vehicle {
             type_name: String::new(),
+            cabin: Default::default(),
             params: params.clone(),
             seats: 0,
         };

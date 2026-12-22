@@ -3,25 +3,32 @@
 //! en ligne, puis sauvegardée et rechargée en pleine action.
 //!
 //! `SE_VILLE` : secondes de jeu (60 par défaut) ; `SE_GRAINE` : graine des accidents ;
-//! `SE_COUTS` : bilan après chaque ajout à la ville.
+//! `SE_COUTS` : bilan après chaque ajout à la ville ; `SE_LONGS` : détail de chaque tick et de
+//! chaque appel MCP plus long que ce nombre de millisecondes. `SE_CARTE` : `.seserver` à jouer de
+//! la même façon par l'essai `a_given_map_lasts_online`, ignoré par défaut.
 #![allow(clippy::unwrap_used)]
 
 mod joueurs;
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use bevy_ecs::query::{Has, Without};
+use bevy_ecs::component::Component;
+use bevy_ecs::query::{Has, Or, With, Without};
 use bevy_ecs::world::World;
 use joueurs::{differences, poses};
 use se_command::CommandHistory;
 use se_core::TickProfile;
-use se_ecs::{Heat, LiquidTank, Power, Transform3d};
+use se_ecs::{EntityId, Heat, LiquidTank, Power, RealMaterial, Transform3d};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
 use se_net::{ClientOptions, MoveInput, NetClient, ServerConfig};
+use se_physics::Physics3d;
 use serde_json::{Value, json};
 use server::{GameServer, ServerSetup};
+
+#[global_allocator]
+static GLOBAL: &stats_alloc::StatsAlloc<std::alloc::System> = &stats_alloc::INSTRUMENTED_SYSTEM;
 
 const TICK: Duration = Duration::from_millis(50);
 const PLAYERS: usize = 4;
@@ -50,6 +57,36 @@ struct Town {
     valves: Vec<u64>,
     cars: Vec<u64>,
     tanks: Vec<u64>,
+    /// Autour de quels points tombent les explosions et la foudre.
+    places: Vec<[f32; 3]>,
+}
+
+impl Town {
+    /// Ce qu'une carte déjà faite contient.
+    fn of(world: &mut World) -> Self {
+        fn ids<C: Component>(world: &mut World) -> Vec<u64> {
+            let mut query = world.query_filtered::<&EntityId, With<C>>();
+            query.iter(world).map(|id| id.0).collect()
+        }
+        let mut solid = world.query_filtered::<&Transform3d, Or<(
+            With<se_destruction::Breakable>,
+            With<RealMaterial>,
+            With<se_vehicle::Vehicle>,
+        )>>();
+        let places = solid
+            .iter(world)
+            .map(|t| t.position().as_vec3().to_array())
+            .collect();
+        Self {
+            breakers: ids::<se_ecs::Electric>(world),
+            wood: ids::<RealMaterial>(world),
+            walls: ids::<se_destruction::Breakable>(world),
+            valves: ids::<se_ecs::GasLink>(world),
+            cars: ids::<se_vehicle::Vehicle>(world),
+            tanks: ids::<LiquidTank>(world),
+            places,
+        }
+    }
 }
 
 struct Play {
@@ -60,11 +97,16 @@ struct Play {
     assets: PathBuf,
     seats: Vec<(NetClient, World)>,
     ticks: Vec<f64>,
+    /// Seuil de `SE_LONGS` (ms) et nombre de ticks joués.
+    long: Option<f64>,
+    played: usize,
     refused: BTreeMap<String, usize>,
 }
 
 impl Play {
-    fn new(game: GameServer, assets: PathBuf) -> Self {
+    fn new(mut game: GameServer, assets: PathBuf) -> Self {
+        // Comme le serveur : le chargement finit avant le premier joueur.
+        game.settle();
         let udp = game.net.local_addr().unwrap();
         let seats = (0..PLAYERS)
             .map(|i| {
@@ -80,6 +122,8 @@ impl Play {
             assets,
             seats,
             ticks: Vec::new(),
+            long: std::env::var("SE_LONGS").ok().and_then(|s| s.parse().ok()),
+            played: 0,
             refused: BTreeMap::new(),
         }
     }
@@ -95,7 +139,15 @@ impl Play {
             screenshot: None,
             asset_server: None,
         };
+        let start = Instant::now();
         handle_request(&mut ctx, request);
+        let spent = start.elapsed().as_secs_f64() * 1000.0;
+        if self.long.is_some_and(|long| spent > long) {
+            println!(
+                "  APPEL {name} après le tick {} : {spent:.1} ms",
+                self.played
+            );
+        }
         Ok(match rx.blocking_recv().unwrap()?.remove(0) {
             ToolContent::Json(v) => v,
             ToolContent::Text(t) => serde_json::from_str(&t).unwrap_or(Value::Null),
@@ -119,7 +171,36 @@ impl Play {
         self.game.net.receive(TICK, &mut self.game.engine.world);
         let start = Instant::now();
         self.game.tick();
-        self.ticks.push(start.elapsed().as_secs_f64() * 1000.0);
+        let spent = start.elapsed().as_secs_f64() * 1000.0;
+        self.ticks.push(spent);
+        self.played += 1;
+        if self.long.is_some_and(|long| spent > long) {
+            let report = self.game.engine.world.resource::<TickProfile>().report();
+            let mut stages = report.stages;
+            stages.sort_by(|a, b| b.last_ms.total_cmp(&a.last_ms));
+            let systems: f64 = stages.iter().map(|s| s.last_ms).sum();
+            let top: Vec<String> = stages
+                .iter()
+                .take(5)
+                .map(|s| {
+                    let name: String = s.name.chars().take(60).collect();
+                    format!("{name} {:.1}", s.last_ms)
+                })
+                .collect();
+            let physics = self.game.engine.world.resource::<Physics3d>().stats();
+            println!(
+                "  LONG tick {} : {spent:.1} ms, systèmes {systems:.1} : {}\n      {} corps actifs, {} \
+                 sous-pas, {} fils, lecture {:.1} pas {:.1} écriture {:.1} ms",
+                self.played,
+                top.join(" | "),
+                physics.active_bodies,
+                physics.substeps,
+                physics.threads,
+                physics.sync_ms,
+                physics.step_ms,
+                physics.write_back_ms
+            );
+        }
         for (net, world) in &mut self.seats {
             net.update(TICK, MoveInput::default());
             net.sync_world(world, &self.game.engine.registry);
@@ -133,8 +214,14 @@ impl Play {
 
     /// Un accident tiré au sort. L'objet a pu brûler ou casser : un refus est normal.
     fn trouble(&mut self, town: &Town, dice: &mut Dice) {
-        let pick = |dice: &mut Dice, of: &[u64]| of[dice.roll(of.len())];
-        let near = [dice.range(-30.0, 30.0), 0.5, dice.range(-30.0, 30.0)];
+        // Une carte sans porte de gaz ou sans voiture : l'objet 0 n'existe pas, l'appel est refusé.
+        let pick =
+            |dice: &mut Dice, of: &[u64]| of.get(dice.roll(of.len().max(1))).copied().unwrap_or(0);
+        let mut near = [dice.range(-30.0, 30.0), 0.5, dice.range(-30.0, 30.0)];
+        if !town.places.is_empty() {
+            let [x, y, z] = town.places[dice.roll(town.places.len())];
+            near = [x + near[0] / 10.0, y + 0.5, z + near[2] / 10.0];
+        }
         let (name, args) = match dice.roll(10) {
             0 | 1 => (
                 "heat_object",
@@ -187,8 +274,9 @@ impl Play {
         };
         let entities = self.game.engine.world.entities().count_spawned();
         println!(
-            "{title} : {entities} entités, {:.0} Mo, tick {mean:.1} ms (95 % {:.1}, pire {:.1})",
+            "{title} : {entities} entités, {:.0} Mo dont {:.0} utilisés, tick {mean:.1} ms (95 % {:.1}, pire {:.1})",
             memory(),
+            used(),
             at(0.95),
             at(1.0)
         );
@@ -211,6 +299,13 @@ fn memory() -> f64 {
             line.split_whitespace().nth(1)?.parse::<f64>().ok()
         })
         .map_or(0.0, |kb| kb / 1024.0)
+}
+
+/// Mémoire vraiment utilisée (Mo), sans celle que l'allocateur garde pour plus tard : c'est
+/// elle qui grandit quand il y a une fuite.
+fn used() -> f64 {
+    let s = GLOBAL.stats();
+    s.bytes_allocated.saturating_sub(s.bytes_deallocated) as f64 / 1_048_576.0
 }
 
 /// Avec `SE_COUTS`, ce que coûte la ville à chaque ajout.
@@ -373,16 +468,27 @@ fn named(game: &mut GameServer) -> BTreeMap<u64, String> {
         .collect()
 }
 
+/// Objets apparus depuis `first`, comptés par nom : ce qui s'accumule dans une longue partie.
+fn newcomers(
+    first: &BTreeMap<u64, String>,
+    now: &BTreeMap<u64, String>,
+) -> BTreeMap<String, usize> {
+    let mut found = BTreeMap::new();
+    for (_, name) in now.iter().filter(|(id, _)| !first.contains_key(id)) {
+        *found.entry(name.clone()).or_default() += 1;
+    }
+    found
+}
+
+fn setting(name: &str, default: u64) -> u64 {
+    std::env::var(name)
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(default)
+}
+
 #[test]
 fn a_whole_town_in_trouble_stays_the_same_for_everyone() {
-    let setting = |name: &str, default: u64| {
-        std::env::var(name)
-            .ok()
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(default)
-    };
-    let seconds = setting("SE_VILLE", 60) as usize;
-    let mut dice = Dice(setting("SE_GRAINE", 0x5E_155));
     let dir = std::env::temp_dir().join(format!("se-ville-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("scenes")).unwrap();
     let scene = dir.join("scenes/ville.sescene");
@@ -400,18 +506,54 @@ fn a_whole_town_in_trouble_stays_the_same_for_everyone() {
         player_model: Some("@capsule".into()),
         ..ServerConfig::default()
     };
-    let mut p = Play::new(GameServer::new(&config).unwrap(), assets.clone());
+    live_through(&config, &assets, &dir, build);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Une carte donnée par `SE_CARTE` (fichier `.seserver` d'un jeu).
+#[test]
+#[ignore = "carte à donner par SE_CARTE"]
+fn a_given_map_lasts_online() {
+    let Some(file) = std::env::var_os("SE_CARTE") else {
+        return;
+    };
+    let config = ServerConfig {
+        port: 0,
+        ..ServerConfig::load(file).unwrap()
+    };
+    let assets = server::asset_root_of(&config);
+    let dir = std::env::temp_dir().join(format!("se-carte-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    live_through(&config, &assets, &dir, |p| {
+        Town::of(&mut p.game.engine.world)
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Joue `config` avec des accidents, une sauvegarde et une reprise à mi-chemin, puis attend que
+/// chaque joueur voie le même monde que le serveur.
+fn live_through(
+    config: &ServerConfig,
+    assets: &Path,
+    dir: &Path,
+    build: impl FnOnce(&mut Play) -> Town,
+) {
+    let seconds = setting("SE_VILLE", 60) as usize;
+    let mut dice = Dice(setting("SE_GRAINE", 0x5E_155));
+    let mut p = Play::new(GameServer::new(config).unwrap(), assets.to_path_buf());
     p.seconds(2);
-    p.report("sol nu");
+    p.report("au départ");
     let town = build(&mut p);
     p.seconds(5);
     p.report("ville calme");
+    let first = named(&mut p.game);
     for part in 0..4 {
         for _ in 0..seconds / 4 {
             p.trouble(&town, &mut dice);
             p.seconds(1);
         }
         p.report(&format!("accidents {}/4", part + 1));
+        println!("    apparus : {:?}", newcomers(&first, &named(&mut p.game)));
         println!("    {:?}", census(&mut p.game));
         let stopped = p.game.engine.disabled_systems();
         assert!(stopped.is_empty(), "systèmes arrêtés : {stopped:?}");
@@ -419,17 +561,17 @@ fn a_whole_town_in_trouble_stays_the_same_for_everyone() {
             let before = census(&mut p.game);
             let names = named(&mut p.game);
             let Play { game, refused, .. } = p;
-            game.shutdown_for_update("mise à jour", &dir).unwrap();
+            game.shutdown_for_update("mise à jour", dir).unwrap();
             let setup = ServerSetup {
-                restore: Some(&dir),
+                restore: Some(dir),
                 ..ServerSetup::default()
             };
-            let mut back = GameServer::with_setup(&config, setup).unwrap();
+            let mut back = GameServer::with_setup(config, setup).unwrap();
             assert!(back.restored);
             let after = census(&mut back);
             println!("avant {before:?}\naprès {after:?}");
             assert_eq!(named(&mut back), names, "numéros changés par la reprise");
-            p = Play::new(back, assets.clone());
+            p = Play::new(back, assets.to_path_buf());
             p.refused = refused;
             p.seconds(2);
             p.report("rechargée");
@@ -449,6 +591,8 @@ fn a_whole_town_in_trouble_stays_the_same_for_everyone() {
     for _ in 0..15 {
         let before = poses(&mut p.game.engine.world);
         p.seconds(1);
+        // Un tick de plus : la chaleur part à intervalle fixe, ne pas toujours tomber juste après.
+        p.tick();
         wrong = (0..p.seats.len())
             .flat_map(|i| {
                 let (net, world) = &p.seats[i];
@@ -464,5 +608,4 @@ fn a_whole_town_in_trouble_stays_the_same_for_everyone() {
     println!("{} écarts entre joueurs et serveur", wrong.len());
     wrong.truncate(20);
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    let _ = std::fs::remove_dir_all(&dir);
 }

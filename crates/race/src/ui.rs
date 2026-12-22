@@ -6,9 +6,10 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use se_ui::{FlowEvent, UiFlow, UiValue};
 
+use crate::garage::{self, CAR_KEY, COLOR_KEY, CarChoice, STATUS_KEY};
 use crate::project::DIFFICULTY_LABELS;
 use crate::settings::{Difficulty, RaceGame, RaceMode};
-use crate::state::{Phase, RaceState};
+use crate::state::{Phase, RaceCar, RaceState};
 use crate::systems::{race_game, return_to_menu, start_race};
 
 /// Écrans du jeu : menu, affichage en course, pause, résultats.
@@ -27,6 +28,17 @@ pub fn handle_events(world: &mut World, events: &[FlowEvent]) -> Vec<String> {
     };
     for event in events {
         let result = match event {
+            FlowEvent::Changed { key, .. } if key == CAR_KEY || key == COLOR_KEY => {
+                pick(world);
+                Ok(())
+            }
+            FlowEvent::Changed {
+                key,
+                value: UiValue::Text(name),
+            } if key == NAME_KEY => {
+                rename(world, entity, name);
+                Ok(())
+            }
             FlowEvent::Changed { key, value } => {
                 change(world, entity, key, value);
                 Ok(())
@@ -34,13 +46,116 @@ pub fn handle_events(world: &mut World, events: &[FlowEvent]) -> Vec<String> {
             FlowEvent::Action { action, .. } => match action.as_str() {
                 "race.start" => start_race(world).and_then(|()| show(world, "course_hud")),
                 "race.menu" => return_to_menu(world),
-                _ => Ok(()),
+                action => match choice_action(action) {
+                    Some((key, value)) => {
+                        remember(world, key, value);
+                        pick(world);
+                        Ok(())
+                    }
+                    None => Ok(()),
+                },
             },
             _ => Ok(()),
         };
         errors.extend(result.err());
     }
     errors
+}
+
+/// Pseudo du joueur (champ de saisie), le même en solo et en ligne.
+pub const NAME_KEY: &str = "player.name";
+
+/// Nom du joueur au classement ; vide : « Joueur ».
+fn rename(world: &mut World, entity: Entity, typed: &str) {
+    let name: String = typed.chars().filter(|c| !c.is_control()).take(32).collect();
+    let name = match name.trim() {
+        "" => "Joueur",
+        name => name,
+    };
+    if let Some(racer) = garage::racer(world, 0)
+        && let Some(mut car) = world.get_mut::<RaceCar>(racer)
+    {
+        car.name = name.to_owned();
+    }
+    if let Some(mut game) = world.get_mut::<RaceGame>(entity)
+        && let Some(first) = game.cars.first_mut()
+    {
+        first.name = name.to_owned();
+    }
+}
+
+/// Bouton qui choisit directement : `race.color:#1f5fd0`, `race.car:Orvane`.
+#[must_use]
+pub fn choice_action(action: &str) -> Option<(&'static str, &str)> {
+    [CAR_KEY, COLOR_KEY]
+        .into_iter()
+        .find_map(|key| Some((key, action.strip_prefix(key)?.strip_prefix(':')?)))
+}
+
+/// Mémorise une valeur d'écran.
+pub fn remember(world: &mut World, key: &str, value: &str) {
+    if let Some(mut flow) = world.get_non_send_mut::<UiFlow>() {
+        let value = UiValue::Text(value.to_owned());
+        if flow.stored(key) != Some(&value) {
+            flow.remember(key, value);
+        }
+    }
+}
+
+/// Voiture et couleur choisies dans les écrans.
+#[must_use]
+pub fn chosen(world: &World) -> CarChoice {
+    let text = |key: &str| match world.get_non_send::<UiFlow>().and_then(|f| f.setting(key)) {
+        Some(UiValue::Text(text)) => text,
+        _ => String::new(),
+    };
+    CarChoice {
+        car: text(CAR_KEY),
+        color: text(COLOR_KEY),
+    }
+}
+
+/// Donne à la voiture du joueur le modèle et la couleur choisis. Un refus s'écrit dans l'écran.
+fn pick(world: &mut World) {
+    let done = apply_choice(world, &chosen(world));
+    remember(
+        world,
+        STATUS_KEY,
+        done.as_ref().err().map_or("", String::as_str),
+    );
+}
+
+fn apply_choice(world: &mut World, choice: &CarChoice) -> Result<(), String> {
+    let Some((entity, game)) = race_game(world) else {
+        return Ok(());
+    };
+    let phase = world.get::<RaceState>(entity).map(|s| s.phase);
+    if !matches!(phase, None | Some(Phase::Menu | Phase::Finished)) {
+        return Err("changer de voiture : revenir au menu d'abord".to_owned());
+    }
+    let Some(first) = game.cars.first() else {
+        return Ok(());
+    };
+    let car = game.choose(first, choice)?;
+    if car == *first {
+        return Ok(());
+    }
+    // Les écrans sont dans `<assets>/ui`.
+    if let Some(assets) = world
+        .get_non_send::<UiFlow>()
+        .and_then(|f| f.dir().parent().map(std::path::Path::to_path_buf))
+    {
+        garage::write_car(&assets, &car)?;
+    }
+    if let Some(racer) = garage::racer(world, 0) {
+        garage::dress(world, racer, &car).map_err(|e| e.to_string())?;
+    }
+    if let Some(mut game) = world.get_mut::<RaceGame>(entity)
+        && let Some(first) = game.cars.first_mut()
+    {
+        *first = car;
+    }
+    Ok(())
 }
 
 /// Ouvre `screen` à la place des écrans ouverts, si l'UI est chargée.
@@ -138,14 +253,21 @@ fn sync_menu(flow: &mut UiFlow, game: &RaceGame) {
         .iter()
         .find(|d| d.0 == game.difficulty.name())
         .map_or("", |d| d.1);
+    let car = game.cars.first().and_then(|c| game.offered_name(c));
     for (key, label) in [
         ("race.laps", crate::project::lap_label(game.laps)),
         ("race.difficulty", difficulty.to_owned()),
+        (CAR_KEY, car.unwrap_or_default()),
     ] {
         // Choix absent du menu (contre-la-montre, menu refait à la main) : rien à suivre.
         let wanted = UiValue::Text(label);
         if flow.value(key).is_ok_and(|v| v != wanted) {
-            let _ = flow.set_value(key, wanted);
+            // La voiture affichée n'est pas un choix du joueur : pas d'événement.
+            let _ = if key == CAR_KEY {
+                flow.set_value_quietly(key, wanted)
+            } else {
+                flow.set_value(key, wanted).map(|_| ())
+            };
         }
     }
 }

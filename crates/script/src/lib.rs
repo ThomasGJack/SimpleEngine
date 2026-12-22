@@ -88,7 +88,7 @@ pub use game::{
 pub use gestures::{hand_point, nearest_hand};
 pub use host::{
     DEFAULT_MEMORY_LIMIT, DEFAULT_TICK_BUDGET, EnvOverlay, LoadFilter, MEMORY_LIMIT_ENV,
-    ScriptHost, add_session_hooks, memory_limit_from_env, run_scripts,
+    ScriptHost, add_session_hooks, memory_limit_from_env, run_scripts, share_registry,
 };
 pub use log::{LogLevel, ScriptLog, ScriptLogs};
 pub use luatype::{LuaType, TypeList};

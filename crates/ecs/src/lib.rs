@@ -54,6 +54,8 @@ mod living_sky;
 mod maille;
 mod material;
 mod material_text;
+mod patine;
+mod player_camera;
 mod player_view;
 mod real_material;
 mod registry;
@@ -64,11 +66,15 @@ mod smoke_fire;
 mod smoke_fire_text;
 mod ui_label;
 mod ui_world;
+mod unknown;
 mod wind;
 
 pub use aim_target::AimTarget;
 pub use bevy_ecs;
-pub use body::{BoneSocket, HandTarget, LOOK_AT, LookAt, REACH, Reach, map_body_targets};
+pub use body::{
+    BoneSocket, HandTarget, HandWheel, LOOK_AT, LookAt, REACH, Reach, SeatSpace, SeatStyle,
+    Sitting, Thrown, map_body_targets,
+};
 pub use clock::{LONG_PLAY, add_exact, fold_loop, is_zero};
 pub use components::{Name, Sprite, SpriteFilter, Transform};
 pub use components2d::{
@@ -121,6 +127,10 @@ pub use material::{
     ReferenceRegion, RenderStyle, Shading, Style, Upscaler,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
+pub use patine::{
+    PATINE_EXTENSION, Patine, PatinePlacement, PatineSheet, is_patine_file, patine_folder,
+};
+pub use player_camera::{CameraBlur, DriveView, FootView, PlayerCamera};
 pub use player_view::PlayerView;
 pub use real_material::RealMaterial;
 pub use registry::{ComponentRegistry, ComponentWatch, DecodedComponent, SerializedComponents};
@@ -134,8 +144,8 @@ pub use render_settings::{
 };
 pub use scatter::ScatterField;
 pub use seasons::{
-    Climate, Cohort, Herd, HerdMember, IceCover, PlantLife, PlantView, PlantZone, Planting,
-    Snowpack, Soil, Sown,
+    BurningCell, Climate, Cohort, Herd, HerdMember, IceCover, PlantLife, PlantView, PlantZone,
+    Planting, Snowpack, Soil, Sown, VegetationFire, Wildfire, WildfireView,
 };
 pub use smoke_fire::{
     EffectPreview, EffectStart, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,

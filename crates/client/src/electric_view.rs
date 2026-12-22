@@ -7,6 +7,7 @@ use bevy_ecs::query::{Or, With};
 use bevy_ecs::world::World;
 use glam::{DVec3, Mat4, Quat, Vec3};
 use se_ecs::{Bolt, BulbKind, Cable, Device, Electric, EntityId, Model3d, Power, Transform3d};
+use se_net::NetId;
 use se_render::{HEAT_POINTS, HeatLook, MaterialOverride, ModelId, ModelInstance, PointLight};
 
 /// Morceaux dessinés pour un câble qui pend.
@@ -135,12 +136,22 @@ pub(crate) fn wires_and_bolts(
             .iter()
             .flat_map(|(_, c, _)| [c.from.id, c.to.id])
             .collect();
-        let mut query = world.query::<(&EntityId, &Transform3d)>();
-        let places: std::collections::HashMap<u64, Vec3> = query
-            .iter(world)
-            .filter(|(id, _)| ends.contains(&id.0))
-            .map(|(id, t)| (id.0, t.seen_from(origin).translation))
-            .collect();
+        // En ligne, un câble cite ses bouts par leur identifiant réseau.
+        let mut query = world.query::<(Option<&EntityId>, Option<&NetId>, &Transform3d)>();
+        let mut places = std::collections::HashMap::<u64, Vec3>::new();
+        for (id, net, t) in query.iter(world) {
+            let place = || t.seen_from(origin).translation;
+            match (net, id) {
+                (Some(net), _) if ends.contains(&u64::from(net.0)) => {
+                    places.insert(u64::from(net.0), place());
+                }
+                // Un objet propre au client peut porter le même numéro : le réseau passe avant.
+                (None, Some(id)) if ends.contains(&id.0) => {
+                    places.entry(id.0).or_insert_with(place);
+                }
+                _ => {}
+            }
+        }
         let mut seen: Vec<Seen<'_>> = cables
             .iter()
             .filter_map(|(e, cable, power)| {

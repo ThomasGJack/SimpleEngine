@@ -1,50 +1,65 @@
-<p align="center"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/assets/branding/png/logo/logo_horizontal_1304.png" alt="SimpleEngine" width="200"></p>
+<p align="center"><a href="https://github.com/ThomasGJack/SimpleEngine/wiki"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/assets/branding/png/logo/logo_horizontal_1304.png" alt="SimpleEngine" width="200"></a></p>
 
-### [🏠 Accueil](Home)
+**[Accueil](Home)**
 
-**Démarrer**
-- [Installer SimpleEngine](Installer-SimpleEngine)
+**Débuter**
+- [Installer](Installer-SimpleEngine)
+- [Compiler les sources](Compiler-depuis-les-sources)
 - [Premiers pas](Premiers-pas)
-- [Ton premier jeu avec l'IA](Premier-jeu-avec-l-IA)
+- [Premier jeu avec l'IA](Premier-jeu-avec-l-IA)
 - [Ça ne marche pas](Ca-ne-marche-pas)
+- [FAQ](FAQ) · [Glossaire](Glossaire)
 
 **Tutoriels**
-- [Créer son jeu de zéro](Creer-son-jeu-de-zero)
 - [Jeu de plateforme 2D](Tutoriel-jeu-de-plateforme-2D)
 - [Aventure 3D](Tutoriel-aventure-3D)
 - [Jeu de voiture](Tutoriel-jeu-de-voiture)
-- [Atelier de véhicules](Atelier-de-vehicules)
-- [Voitures réalistes](Voitures-realistes)
-- [Vaisseaux spatiaux](Vaisseaux-spatiaux)
 - [Arène multijoueur](Tutoriel-arene-multijoueur)
-
-**Comprendre**
-- [Concepts du moteur](Concepts-du-moteur)
-- [Architecture](Architecture)
-- [Technologies](Technologies)
-- [Formats de fichiers](Formats-de-fichiers)
+- [Créer son jeu de zéro](Creer-son-jeu-de-zero)
+- [Modèles et exemples](Exemples)
 
 **Créer**
 - [L'éditeur](Editeur)
-- [Scripts Luau](Scripts-Luau) · [API](API-Luau)
-- [L'IA et le MCP](IA-et-MCP)
-- [Rendu 2D et 3D](Rendu-2D-et-3D)
+- [Créer des matières](Creer-des-matieres)
+- [Rendu](Rendu-2D-et-3D) · [Lumière](Lumiere)
+- [Monde et génération](Monde-et-generation)
+- [Physique et matières](Physique-et-matieres)
 - [Eau et liquides](Eau-et-liquides)
 - [Saisons et nature](Saisons-et-nature)
+- [Voitures](Voitures-realistes) · [Déformation](Voitures-deformables)
+- [Atelier de véhicules](Atelier-de-vehicules)
+- [Vaisseaux spatiaux](Vaisseaux-spatiaux)
+- [Personnages](Personnages-et-animation)
+- [PNJ et foules](PNJ-et-foules)
+- [Mini IA](Creer-sa-premiere-mini-IA)
+- [Systèmes de jeu](Systemes-de-jeu)
+- [Son et musique](Son-et-musique)
+- [Interface en jeu](Interface-en-jeu)
+- [Commandes et manettes](Commandes-et-manettes)
+- [Cinématiques et replays](Cinematiques-et-replays)
+- [Accessibilité](Accessibilite)
 - [Réalité virtuelle](Realite-virtuelle)
-- [Un jeu accessible à tous](Accessibilite)
-- [Ressources et mises à jour à chaud](Ressources-et-mises-a-jour-a-chaud)
-- [Créer sa première mini IA (Instinct)](Creer-sa-premiere-mini-IA)
-- [Mods (Greffe)](Mods) · [English](Mods-en)
 
-**En ligne**
+**Avec une IA**
+- [Connecter une IA](Connecter-une-IA)
+- [Ce que l'IA peut faire](IA-et-MCP)
+- [Liste des outils MCP](Outils-MCP)
+
+**Coder**
+- [Concepts du moteur](Concepts-du-moteur)
+- [Scripts Luau](Scripts-Luau) · [API](API-Luau)
+- [Formats de fichiers](Formats-de-fichiers)
+- [Mises à jour à chaud](Ressources-et-mises-a-jour-a-chaud)
+- [Architecture](Architecture)
+- [Technologies](Technologies)
+- [Performances](Performances)
+
+**En ligne et publication**
 - [Multijoueur](Multijoueur)
-- [Déployer un serveur](Deployer-un-serveur)
-
-**Publier**
-- [Publier et vendre son jeu](Publier-et-vendre-son-jeu)
+- [Déployer](Deployer-un-serveur) · [Administrer](Administrer-un-serveur)
+- [Mods](Mods) · [English](Mods-en)
+- [Plateformes](Plateformes)
+- [Publier et vendre](Publier-et-vendre-son-jeu)
 - [Suivre son jeu](Suivre-son-jeu)
 
-**Communauté**
-- [FAQ](FAQ)
-- [Contribuer](Contribuer)
+**[Contribuer](Contribuer)**

@@ -22,8 +22,8 @@ use se_ecs::{
 use se_heat::Emitter;
 use se_matter::{Gas, GasMix, Library};
 use se_physics::{
-    BodyKind, Collider3d, ExternalForce3d, JointKind, JointMotor, Joints3d, Physics3d,
-    Physics3dConfig, QueryFilter3d, RayQuery3d, RigidBody3d,
+    BodyKind, Collider3d, ExternalForce3d, JointKind, JointMotor, Joints3d, KinematicMass,
+    Physics3d, Physics3dConfig, QueryFilter3d, RayQuery3d, RigidBody3d,
 };
 use se_wind::Airfoil;
 use serde::Serialize;
@@ -132,6 +132,8 @@ struct Cache {
     waves: Vec<Wave>,
     /// Boules de feu posées ici, avec le temps qu'il leur reste (s).
     fireballs: Vec<(Entity, SmokeFire, f32)>,
+    /// Charges seules, à retirer du monde après leur boule de feu.
+    vanishing: Vec<Entity>,
     /// Ouvertures dont le jet pousse l'air.
     jets: Vec<Entity>,
     /// Quelque chose a bougé au dernier tick.
@@ -1037,23 +1039,38 @@ fn show_fireball(world: &mut World, cache: &mut Cache, entity: Entity, fire: Smo
 fn fade_fireballs(world: &mut World, cache: &mut Cache, dt: f32) {
     cache.fireballs.retain_mut(|(entity, fire, left)| {
         *left -= dt;
-        // Un feu réglé autrement depuis appartient à quelqu'un d'autre.
-        let ours = world.get::<SmokeFire>(*entity) == Some(fire);
+        // Un feu réglé autrement depuis appartient à quelqu'un d'autre ; éteint, il reste à nous :
+        // le serveur éteint les explosions finies au même moment.
+        let ours = world.get::<SmokeFire>(*entity).is_some_and(|now| {
+            *fire
+                == SmokeFire {
+                    enabled: fire.enabled,
+                    ..*now
+                }
+        });
         if ours && *left <= 0.0 {
-            world.entity_mut(*entity).remove::<SmokeFire>();
+            if cache.vanishing.contains(entity) {
+                world.despawn(*entity);
+            } else {
+                world.entity_mut(*entity).remove::<SmokeFire>();
+            }
         }
         ours && *left > 0.0
     });
+    let burning = &cache.fireballs;
+    cache
+        .vanishing
+        .retain(|e| burning.iter().any(|(entity, ..)| entity == e));
 }
 
 fn light_charges(world: &mut World, cache: &mut Cache, report: &mut GasReport) {
     let mut query = world.query::<(Entity, &EntityId, &GasBlast, &Transform3d)>();
-    let mut charges: Vec<(EntityId, Entity, f32, Vec3)> = query
+    let mut charges: Vec<(EntityId, Entity, GasBlast, Vec3)> = query
         .iter(world)
-        .map(|(e, id, b, t)| (*id, e, b.tnt, t.translation))
+        .map(|(e, id, b, t)| (*id, e, *b, t.translation))
         .collect();
     charges.sort_by_key(|c| c.0);
-    for (id, entity, tnt, center) in charges {
+    for (id, entity, GasBlast { tnt, vanish }, center) in charges {
         world.entity_mut(entity).remove::<GasBlast>();
         if !(tnt.is_finite() && tnt > 0.0 && center.is_finite()) {
             report.problems.push(format!(
@@ -1065,6 +1082,9 @@ fn light_charges(world: &mut World, cache: &mut Cache, report: &mut GasReport) {
             // Boule de feu de même énergie, brûlée comme un carburant (45 MJ/kg).
             let fire = SmokeFire::explosion((f64::from(tnt) * TNT / 45e6) as f32);
             show_fireball(world, cache, entity, fire);
+            if vanish {
+                cache.vanishing.push(entity);
+            }
         }
         start_wave(
             world,
@@ -1219,7 +1239,9 @@ fn push_waves(world: &mut World, cache: &mut Cache, dt: f32, report: &mut GasRep
                     },
                 );
             }
-            if !*dynamic && !world.entity(*entity).contains::<Breakable>() {
+            // Un véhicule est cinématique, mais sa tôle et ses vitres sentent le souffle.
+            let target = world.entity(*entity);
+            if !*dynamic && !target.contains::<Breakable>() && !target.contains::<KinematicMass>() {
                 continue;
             }
             if let Some(blast) = report.blasts.get_mut(wave.report) {

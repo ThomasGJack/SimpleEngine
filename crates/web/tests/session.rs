@@ -88,7 +88,7 @@ fn browser_session_and_pc_player_see_each_other() {
             MoveInput {
                 x: 1,
                 y: 0,
-                buttons: 0,
+                ..MoveInput::default()
             }
         } else {
             MoveInput::default()
@@ -352,4 +352,61 @@ fn tilting_and_attached_objects_match_the_pc() {
         .fold(0.0, f32::max);
     assert!(jump < 0.12, "saut de {jump} m");
     assert!(shown.iter().any(|p| p.x < 2.7 && p.y > 1.4), "pas d'arc");
+}
+
+/// Un orage local atteint le joueur navigateur comme le joueur PC : même endroit, même pluie.
+#[test]
+fn a_storm_is_the_same_in_the_browser() {
+    let config = ServerConfig {
+        bind: [127, 0, 0, 1].into(),
+        port: 0,
+        ..ServerConfig::default()
+    };
+    let mut server = NetServer::bind(&config, ReplicationRegistry::base()).unwrap();
+    let addr = server.local_addr().unwrap();
+    let mut world = World::new();
+    let env = se_ecs::Environment::default();
+    let mut sky = se_ecs::LivingSky::default();
+    sky.add(se_ecs::WeatherSystem {
+        velocity: Some([15.0, 0.0]),
+        ..se_ecs::WeatherSystem::of_kind(se_ecs::WeatherSystemKind::Storm, [0.0, 0.0])
+    });
+    sky.advance(1200.0, &env);
+    let entity = world.spawn((env, sky)).id();
+    let registry = ComponentRegistry::with_base_components();
+    let mut web = Web::connect(addr, "Navigateur");
+    let step = Duration::from_millis(50);
+    let (mut acc, mut last, start) = (Duration::ZERO, Instant::now(), Instant::now());
+    let mut seen = 0;
+    while seen < 60 {
+        assert!(start.elapsed() < Duration::from_secs(20), "aucun ciel reçu");
+        std::thread::sleep(Duration::from_millis(8));
+        let dt = last.elapsed();
+        last += dt;
+        server.receive(dt, &mut world);
+        acc += dt;
+        while acc >= step {
+            acc -= step;
+            let mut sky = world.get_mut::<se_ecs::LivingSky>(entity).unwrap();
+            sky.advance(step.as_secs_f32(), &env);
+            server.sync_environment(&mut world, step.as_secs_f32());
+            server.apply_inputs(&mut world, step.as_secs_f32());
+            server.send(&mut world, &registry);
+        }
+        web.update(dt, MoveInput::default());
+        let scene = web.session.scene();
+        let Some(shown) = scene.living_sky.filter(|_| scene.time > 0.0) else {
+            continue;
+        };
+        seen += 1;
+        let real = world.get::<se_ecs::LivingSky>(entity).unwrap();
+        // L'affichage suit le serveur avec le retard de l'interpolation, comme les joueurs.
+        let late = real.clock - shown.clock;
+        assert!((-0.1..1.0).contains(&late), "{late} s d'écart");
+        let core = se_sky::SkyNow::new(real, &env);
+        let place = real.position_of(&real.systems[0]);
+        let here = se_sky::SkyNow::new(&shown, &env).sample(place[0], place[1]);
+        assert!(here.rain > 10.0, "{} mm/h sous l'orage", here.rain);
+        assert!((here.rain - core.sample(place[0], place[1]).rain).abs() < 2.0);
+    }
 }

@@ -172,6 +172,9 @@ params_struct!(
         width: 1.8,
         /// Profondeur d'eau (m) au-delà de laquelle le moteur est noyé.
         max_wade_depth: 0.6,
+        /// Souplesse de la caisse à l'écran : 1 = berline, 0 = ne penche pas, 2 = très souple.
+        /// Ne change pas la conduite.
+        body_lean: 1.0,
     }
 );
 
@@ -508,6 +511,19 @@ impl VehicleParams {
         }
     }
 
+    /// Hauteur de l'origine au-dessus du sol, à l'arrêt (m).
+    #[must_use]
+    pub fn standing_height(&self) -> f32 {
+        match self {
+            Self::Car(p) => p.ride_height,
+            Self::RealCar(p) => p.ride_height,
+            Self::Moto(p) => p.ride_height,
+            Self::Boat(_) | Self::Horse(_) => 0.0,
+            Self::Plane(p) => p.gear_height,
+            Self::Built(b) => b.rest(),
+        }
+    }
+
     /// Largeur (m) : côté où l'on descend.
     #[must_use]
     pub fn width(&self) -> f32 {
@@ -551,6 +567,7 @@ impl VehicleParams {
                 || matches!(
                     name,
                     "handbrake_grip"
+                        | "body_lean"
                         | "rolling"
                         | "reverse_speed"
                         | "reverse_ratio"

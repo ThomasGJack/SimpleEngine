@@ -58,7 +58,33 @@ pub fn ui_size(screen: (u32, u32)) -> Vec2 {
     )
 }
 
-/// Valeur JSON d'un chemin `Entité.Composant.champ[.sous-champ…]` (entité trouvée par son `Name`).
+/// Joueur de cet écran dans une partie en ligne : `@joueur` dans une liaison.
+#[derive(bevy_ecs::resource::Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalPlayer(pub bevy_ecs::entity::Entity);
+
+/// Joueur désigné par `@joueur` : celui de la connexion, sinon le premier de la scène.
+fn local_player(world: &mut World) -> Option<bevy_ecs::entity::Entity> {
+    use bevy_ecs::query::{With, Without};
+    if let Some(player) = world.get_resource::<LocalPlayer>() {
+        return Some(player.0);
+    }
+    let player = world
+        .query_filtered::<bevy_ecs::entity::Entity, With<se_script::Player>>()
+        .iter(world)
+        .next();
+    player.or_else(|| {
+        world
+            .query_filtered::<bevy_ecs::entity::Entity, (
+                With<se_physics::CharacterController>,
+                Without<se_nav::NavAgent>,
+            )>()
+            .iter(world)
+            .next()
+    })
+}
+
+/// Valeur JSON d'un chemin `Entité.Composant.champ[.sous-champ…]` (entité trouvée par son `Name`,
+/// ou `@joueur` : le joueur devant cet écran).
 #[must_use]
 pub fn resolve_path(
     world: &mut World,
@@ -67,20 +93,25 @@ pub fn resolve_path(
 ) -> Option<serde_json::Value> {
     let mut parts = path.split('.');
     let (entity_name, component) = (parts.next()?, parts.next()?);
-    let mut query = world.query::<(bevy_ecs::entity::Entity, &Name)>();
-    let entity = query
-        .iter(world)
-        .find(|(_, n)| n.0 == entity_name)
-        .map(|(e, _)| e)?;
-    let mut value = registry.get(world, entity, component).ok()??;
-    for field in parts {
-        // Un nombre désigne la case d'une liste (`Course.RaceHud.standings.0`).
-        value = match field.parse::<usize>() {
-            Ok(index) if value.is_array() => value.get(index)?.clone(),
-            _ => value.get(field)?.clone(),
-        };
+    let own = match entity_name {
+        crate::player_hud::LOCAL_PLAYER => crate::player_hud::value(world, component),
+        crate::key_labels::KEYS => crate::key_labels::value(world, component),
+        _ => None,
+    };
+    if let Some(value) = own {
+        return se_ui::field_at(&value, parts).cloned();
     }
-    Some(value)
+    let entity = if entity_name == se_ui::orders::PLAYER {
+        local_player(world)?
+    } else {
+        let mut query = world.query::<(bevy_ecs::entity::Entity, &Name)>();
+        query
+            .iter(world)
+            .find(|(_, n)| n.0 == entity_name)
+            .map(|(e, _)| e)?
+    };
+    let value = registry.get(world, entity, component).ok()??;
+    se_ui::field_at(&value, parts).cloned()
 }
 
 /// Charge les écrans `<assets>/ui/*.seui` dans le monde (ressource [`UiFlow`]), sans fenêtre
@@ -136,6 +167,7 @@ pub fn sync_settings(world: &mut World) {
     sync_language(world);
     if let Some(mut flow) = world.remove_non_send::<UiFlow>() {
         crate::accessibility::sync(world, &mut flow);
+        crate::player_options::sync(world, &mut flow);
         world.insert_non_send(flow);
     }
 }
@@ -171,10 +203,26 @@ pub fn apply_bindings(world: &mut World, registry: &ComponentRegistry) {
         return;
     };
     let paths = flow.binding_paths();
+    let reads = |root: &str| {
+        paths
+            .iter()
+            .any(|p| p.split('.').next().is_some_and(|first| first == root))
+    };
+    if reads(crate::player_hud::LOCAL_PLAYER) {
+        crate::player_hud::refresh(world);
+    }
+    if reads(crate::key_labels::KEYS) {
+        crate::key_labels::ensure(world);
+    }
     if !paths.is_empty() {
         let values: std::collections::HashMap<String, serde_json::Value> = paths
             .into_iter()
-            .filter_map(|p: String| resolve_path(world, registry, &p).map(|v| (p, v)))
+            .filter_map(|p: String| {
+                // Sinon une valeur d'écran (`online.lan`), rangée sous le même nom.
+                let value = resolve_path(world, registry, &p)
+                    .or_else(|| serde_json::to_value(flow.stored(&p)?).ok())?;
+                Some((p, value))
+            })
             .collect();
         flow.apply_bindings(&|p| values.get(p).cloned());
     }
@@ -201,11 +249,17 @@ fn panel_pointer(
     crate::world_panels::pointer(world, &view, click).1
 }
 
-/// Ce que le moteur fait lui-même des événements des écrans : accessibilité et repère de la
-/// carte. Renvoie les lignes pour la console.
+/// Ce que le moteur fait lui-même des événements des écrans : options, accessibilité, choix
+/// gardés d'une partie à l'autre et repère de la carte. Renvoie les lignes pour la console.
 pub fn on_events(world: &mut World, events: &[FlowEvent]) -> Option<String> {
     crate::world_map::on_events(world, events);
-    crate::accessibility::on_events(world, events)
+    let lines = [
+        crate::menu_memory::on_events(world, events),
+        crate::player_options::on_events(world, events),
+        crate::accessibility::on_events(world, events),
+    ];
+    let lines: Vec<String> = lines.into_iter().flatten().collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 /// UI en jeu d'un client.

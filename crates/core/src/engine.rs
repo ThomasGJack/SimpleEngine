@@ -1,7 +1,8 @@
 //! Moteur : monde ECS + systèmes logiques exécutés à pas fixe.
 
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::error::FallbackErrorHandler;

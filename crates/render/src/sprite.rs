@@ -33,6 +33,20 @@ pub struct Sprite {
     pub uv_rotation: f32,
     /// Rayon des coins arrondis, en mètres (0 = aucun ; la moitié du côté = disque).
     pub radius: f32,
+    /// Arc de cercle au lieu d'un rectangle (cadran) : inscrit dans `size`, d'une couleur unie,
+    /// net à toutes les tailles. `uv` et `radius` ne servent alors pas.
+    pub arc: Option<SpriteArc>,
+}
+
+/// Arc de cercle dessiné par un sprite.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SpriteArc {
+    /// Départ, en radians depuis le haut, sens horaire.
+    pub start: f32,
+    /// Ouverture, en radians (sens horaire).
+    pub sweep: f32,
+    /// Épaisseur, en mètres, vers l'intérieur.
+    pub width: f32,
 }
 
 impl Sprite {
@@ -49,6 +63,7 @@ impl Sprite {
             uv: Self::FULL_UV,
             uv_rotation: 0.0,
             radius: 0.0,
+            arc: None,
         }
     }
 
@@ -75,7 +90,8 @@ struct SpriteInstance {
     rotation: [f32; 2],
     /// Rectangle UV affiché `[u0, v0, u1, v1]`.
     uv: [f32; 4],
-    /// (cos, sin) de la rotation de l'image dans son cadre, rayon des coins, libre.
+    /// (cos, sin) de la rotation de l'image dans son cadre, rayon des coins, épaisseur d'un arc
+    /// (`uv` porte alors son départ et son ouverture).
     shape: [f32; 4],
 }
 
@@ -103,7 +119,10 @@ struct Batch {
 }
 
 /// Regroupe les sprites consécutifs de même texture et même filtrage (l'ordre est conservé).
-fn build_batches(sprites: &[Sprite], default_filter: TextureFilter) -> Vec<Batch> {
+fn build_batches<'a>(
+    sprites: impl Iterator<Item = &'a Sprite>,
+    default_filter: TextureFilter,
+) -> Vec<Batch> {
     let mut batches: Vec<Batch> = Vec::new();
     for (i, sprite) in (0u32..).zip(sprites) {
         let filter = sprite.filter.unwrap_or(default_filter);
@@ -120,6 +139,28 @@ fn build_batches(sprites: &[Sprite], default_filter: TextureFilter) -> Vec<Batch
         }
     }
     batches
+}
+
+/// Le sprite touche peut-être la vue. Jamais `false` pour un sprite dont un pixel se verrait : le
+/// cercle qui l'entoure est pris large, avec une marge pour les arrondis du GPU loin du centre.
+fn may_show(sprite: &Sprite, center: Vec2, half_view: Vec2) -> bool {
+    let size = sprite.size.abs();
+    let reach = (size.x + size.y) * 0.5;
+    let away = (sprite.position - center).abs();
+    let margin = (half_view + sprite.position.abs() + center.abs()) * 1e-3;
+    // Écrit ainsi, une valeur illisible (NaN) garde le sprite.
+    let outside =
+        away.x > half_view.x + reach + margin.x || away.y > half_view.y + reach + margin.y;
+    !outside
+}
+
+/// (cos, sin) ; la plupart des sprites sont droits et n'ont rien à calculer.
+fn cos_sin(angle: f32) -> [f32; 2] {
+    if angle == 0.0 {
+        [1.0, angle]
+    } else {
+        [angle.cos(), angle.sin()]
+    }
 }
 
 const IDENTITY_MATRIX: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
@@ -148,6 +189,8 @@ pub struct SpriteRenderer {
     quad_indices: wgpu::Buffer,
     instances: wgpu::Buffer,
     instance_capacity: usize,
+    /// Instances de l'image, gardées pour ne pas rendre puis redemander des mégaoctets au système.
+    prepared: Vec<SpriteInstance>,
     textures: Vec<GpuTexture>,
     default_filter: TextureFilter,
     /// Couleur de fond (RGBA linéaire).
@@ -308,6 +351,7 @@ impl SpriteRenderer {
             quad_indices,
             instances,
             instance_capacity,
+            prepared: Vec::new(),
             textures: Vec::new(),
             default_filter: TextureFilter::default(),
             clear_color: [0.05, 0.05, 0.08, 1.0],
@@ -398,6 +442,12 @@ impl SpriteRenderer {
             .map(|t| (t.width, t.height))
     }
 
+    /// Sprites envoyés au GPU au dernier dessin : ceux qui touchent la vue de la caméra.
+    #[must_use]
+    pub fn drawn(&self) -> usize {
+        self.prepared.len()
+    }
+
     /// Filtrage appliqué aux sprites qui n'en précisent pas.
     #[must_use]
     pub fn default_filter(&self) -> TextureFilter {
@@ -482,24 +532,32 @@ impl SpriteRenderer {
         gpu.queue
             .write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
 
-        if sprites.len() > self.instance_capacity {
-            self.instance_capacity = sprites.len().next_power_of_two();
-            self.instances = Self::create_instance_buffer(&gpu.device, self.instance_capacity);
-        }
-        let instances: Vec<SpriteInstance> = sprites
-            .iter()
-            .map(|s| SpriteInstance {
+        // Un grand niveau ne coûte que ce que la caméra en voit.
+        let half_view = camera.visible_size(aspect) * 0.5;
+        let shown = || {
+            sprites
+                .iter()
+                .filter(|s| may_show(s, camera.position, half_view))
+        };
+        self.prepared.clear();
+        self.prepared.extend(shown().map(|s| {
+            let [cos, sin] = cos_sin(s.uv_rotation);
+            SpriteInstance {
                 position: s.position.to_array(),
                 size: s.size.to_array(),
                 color: s.color,
-                rotation: [s.rotation.cos(), s.rotation.sin()],
-                uv: s.uv,
-                shape: [s.uv_rotation.cos(), s.uv_rotation.sin(), s.radius, 0.0],
-            })
-            .collect();
-        if !instances.is_empty() {
+                rotation: cos_sin(s.rotation),
+                uv: s.arc.map_or(s.uv, |a| [a.start, a.sweep, 0.0, 0.0]),
+                shape: [cos, sin, s.radius, s.arc.map_or(0.0, |a| a.width.max(0.0))],
+            }
+        }));
+        if self.prepared.len() > self.instance_capacity {
+            self.instance_capacity = self.prepared.len().next_power_of_two();
+            self.instances = Self::create_instance_buffer(&gpu.device, self.instance_capacity);
+        }
+        if !self.prepared.is_empty() {
             gpu.queue
-                .write_buffer(&self.instances, 0, bytemuck::cast_slice(&instances));
+                .write_buffer(&self.instances, 0, bytemuck::cast_slice(&self.prepared));
         }
 
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -518,7 +576,7 @@ impl SpriteRenderer {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        if instances.is_empty() {
+        if self.prepared.is_empty() {
             return Ok(());
         }
         pass.set_pipeline(&self.pipeline);
@@ -526,7 +584,7 @@ impl SpriteRenderer {
         pass.set_vertex_buffer(0, self.quad_vertices.slice(..));
         pass.set_vertex_buffer(1, self.instances.slice(..));
         pass.set_index_buffer(self.quad_indices.slice(..), wgpu::IndexFormat::Uint16);
-        for batch in build_batches(sprites, self.default_filter) {
+        for batch in build_batches(shown(), self.default_filter) {
             // Textures vérifiées par `check_textures` ci-dessus.
             if let Some(texture) = self.textures.get(batch.texture.0 as usize) {
                 pass.set_bind_group(1, &texture.bind_groups[batch.filter.index()], &[]);
@@ -557,7 +615,7 @@ mod tests {
             sprite(0, Some(TextureFilter::Linear)),
             sprite(0, Some(TextureFilter::Linear)),
         ];
-        let batches = build_batches(&sprites, TextureFilter::Nearest);
+        let batches = build_batches(sprites.iter(), TextureFilter::Nearest);
         let ranges: Vec<_> = batches
             .iter()
             .map(|b| (b.texture.0, b.filter, b.start, b.end))
@@ -575,8 +633,54 @@ mod tests {
     #[test]
     fn explicit_filter_equal_to_default_shares_batch() {
         let sprites = [sprite(0, None), sprite(0, Some(TextureFilter::Linear))];
-        assert_eq!(build_batches(&sprites, TextureFilter::Linear).len(), 1);
-        assert!(build_batches(&[], TextureFilter::Linear).is_empty());
+        assert_eq!(
+            build_batches(sprites.iter(), TextureFilter::Linear).len(),
+            1
+        );
+        assert!(build_batches([].iter(), TextureFilter::Linear).is_empty());
+    }
+
+    /// Aucun sprite dont un coin est dans la vue n'est écarté, quels que soient sa taille (même
+    /// négative), son angle et la distance au centre du monde.
+    #[test]
+    fn a_visible_sprite_is_never_skipped() {
+        let mut seed = 1u32;
+        let mut random = |low: f32, high: f32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            low + (high - low) * (seed >> 8) as f32 / 16_777_216.0
+        };
+        let (mut seen, mut skipped) = (0, 0);
+        for i in 0..50_000 {
+            let center = if i % 2 == 0 {
+                Vec2::ZERO
+            } else {
+                Vec2::new(90_000.0, -40_000.0)
+            };
+            let half_view = Vec2::new(random(1.0, 30.0), random(1.0, 30.0));
+            let sprite = Sprite {
+                rotation: random(-7.0, 7.0),
+                ..Sprite::new(
+                    TextureId(0),
+                    center + Vec2::new(random(-80.0, 80.0), random(-80.0, 80.0)),
+                    Vec2::new(random(-40.0, 40.0), random(-40.0, 40.0)),
+                )
+            };
+            let corner_shows = QUAD_CORNERS.iter().any(|c| {
+                let local = (Vec2::from_array(*c) - 0.5) * sprite.size;
+                let at = sprite.position + Vec2::from_angle(sprite.rotation).rotate(local) - center;
+                at.x.abs() <= half_view.x && at.y.abs() <= half_view.y
+            });
+            let kept = may_show(&sprite, center, half_view);
+            assert!(kept || !corner_shows, "{sprite:?} écarté de {half_view}");
+            seen += u32::from(corner_shows);
+            skipped += u32::from(!kept);
+        }
+        assert!(
+            seen > 4_000 && skipped > 1_000,
+            "{seen} vus, {skipped} écartés"
+        );
+        let lost = Sprite::new(TextureId(0), Vec2::splat(f32::NAN), Vec2::ONE);
+        assert!(may_show(&lost, Vec2::ZERO, Vec2::ONE));
     }
 
     #[test]

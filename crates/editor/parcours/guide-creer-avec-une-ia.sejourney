@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "description": "Parcours guidé « Créer en parlant à une IA » et fenêtre « Brancher une IA », sans logiciel branché.",
+  "project": "plateforme-2d",
+  "steps": [
+    {"tool": {"name": "tutorial_start", "args": {"guide": "creer-avec-une-ia"}}},
+    {"expect": {"widget": "Branche ton IA"}},
+    {"click": "Aide"},
+    {"click": "Brancher une IA…"},
+    {"expect": {"widget": "1. Choisis ton logiciel"}},
+    {"click": "Cursor"},
+    {"expect": {"widget": "2. Accepte le branchement"}},
+    {"click": "J'accepte ce changement, et que Cursor modifie mon projet"},
+    {"click": "Changer de logiciel"},
+    {"expect": {"widget": "1. Choisis ton logiciel"}},
+    {"key": "Échap"}
+  ]
+}

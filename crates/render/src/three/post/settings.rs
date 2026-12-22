@@ -611,6 +611,9 @@ pub struct Culling {
     /// Phase 93 : occlusion Hi-Z sur le GPU (objets cachés derrière les gros objets non
     /// dessinés par la caméra), si le GPU sait faire le calcul et le dessin indirect.
     pub occlusion: bool,
+    /// Profondeur des objets opaques dessinée d'abord : la lumière et les rayons d'ombre ne sont
+    /// calculés que pour les pixels qu'on voit. Même image.
+    pub depth_first: bool,
 }
 
 impl Default for Culling {
@@ -623,6 +626,7 @@ impl Default for Culling {
             shadow_lod_scale: 2.0,
             hlod_distance: 250.0,
             occlusion: true,
+            depth_first: true,
         }
     }
 }
@@ -1123,7 +1127,7 @@ impl PostSettings {
                     distance: 80.0,
                     filter: ShadowFilter::Pcss,
                     point_resolution: 512,
-                    point_faces_per_frame: 24,
+                    point_faces_per_frame: 6,
                     ..base.shadows
                 },
                 contact_shadows: ContactShadows {

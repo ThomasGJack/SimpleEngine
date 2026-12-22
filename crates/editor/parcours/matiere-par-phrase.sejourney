@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "Créer une matière d'une phrase et retrouver ses réglages.",
+  "project": "plateforme-2d",
+  "steps": [
+    {"click": "Complet"},
+    {"wait": 2},
+    {"click": "Patine"},
+    {"wait": 2},
+    {"expect": {"widget": "Créer la matière"}},
+    {"click": "Créer la matière"},
+    {"wait": 5},
+    {"expect": {"widget": "Humidité", "seconds": 20}},
+    {"expect": {"file": "assets/matieres/un-mur-de-briques-mouille.sepatine"}}
+  ]
+}

@@ -37,6 +37,8 @@ pub struct Sounds {
     voices: HashMap<u32, Voice>,
     /// Sons joués une seule fois, déjà lancés.
     played: HashMap<u32, String>,
+    /// Volume général choisi par le joueur (0 à 1).
+    pub volume: f32,
 }
 
 impl Sounds {
@@ -48,6 +50,7 @@ impl Sounds {
             files: HashMap::new(),
             voices: HashMap::new(),
             played: HashMap::new(),
+            volume: 1.0,
         }
     }
 
@@ -84,7 +87,7 @@ impl Sounds {
             }
             .await;
             if let Err(e) = &decoded {
-                crate::browser::log(&format!("Toile : {e}"));
+                crate::log(&format!("Toile : {e}"));
             }
             *slot.borrow_mut() = Some(decoded.ok());
         });
@@ -148,7 +151,7 @@ impl Sounds {
                 }
             }
             if let Some(voice) = self.voices.get(id) {
-                voice.gain.gain().set_value(gain);
+                voice.gain.gain().set_value(gain * self.volume);
                 voice
                     .source
                     .playback_rate()

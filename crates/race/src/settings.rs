@@ -3,6 +3,8 @@
 //! La scène est la source de vérité : l'éditeur, le MCP et un éditeur de texte modifient les
 //! mêmes valeurs, et tout le reste (route, relief, comportement) en est recalculé.
 
+use std::collections::BTreeMap;
+
 use bevy_ecs::component::Component;
 use se_vehicle::{CarParams, RealCarParams, VehicleKind, VehicleParams};
 use serde::{Deserialize, Serialize};
@@ -172,6 +174,34 @@ choices!(
     }
 );
 
+choices!(
+    /// Ressorts et amortisseurs, autour de ceux de l'allure choisie.
+    Suspension {
+        /// Souple : la caisse plonge et penche davantage, avale les bosses.
+        Soft = "souple",
+        /// Celle de la voiture.
+        #[default]
+        Normal = "normale",
+        /// Ferme : la caisse reste à plat, saute sur les bosses.
+        Firm = "ferme",
+    }
+);
+
+impl Suspension {
+    fn is_normal(&self) -> bool {
+        *self == Self::Normal
+    }
+
+    /// Raideur face à celle de la voiture.
+    fn stiffness(self) -> f32 {
+        match self {
+            Self::Soft => 0.62,
+            Self::Normal => 1.0,
+            Self::Firm => 1.7,
+        }
+    }
+}
+
 /// Une voiture de la grille.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -184,12 +214,27 @@ pub struct CarSpec {
     pub color: String,
     /// Conduite.
     pub handling: Handling,
+    /// Suspension (voitures) ; absente : celle de l'allure.
+    #[serde(skip_serializing_if = "Suspension::is_normal")]
+    pub suspension: Suspension,
     /// Vitesse maximale (km/h) ; absente : celle du style.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_speed_kmh: Option<f32>,
+    /// Réglages fins d'une voiture réaliste, posés sur ceux du style : mêmes noms que
+    /// [`RealCarParams`] (`mass`, `power_kw`, `front_drive`…).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub tuning: BTreeMap<String, f32>,
     /// Modèle `.glb` du projet, à la place de la carrosserie du moteur.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// Repeint ce modèle de `color`, si un de ses matériaux s'appelle « paint », « peinture » ou
+    /// « carrosserie ». Mis par le choix du joueur ([`crate::garage`]) ; sans lui, le modèle garde
+    /// ses couleurs.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub paint: bool,
+    /// Bruit du moteur ; absent : celui du style.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine_sound: Option<se_audio::EngineSound>,
 }
 
 impl Default for CarSpec {
@@ -199,8 +244,12 @@ impl Default for CarSpec {
             style: CarStyle::default(),
             color: "#c8161d".to_owned(),
             handling: Handling::default(),
+            suspension: Suspension::default(),
             max_speed_kmh: None,
+            tuning: BTreeMap::new(),
             model: None,
+            paint: false,
+            engine_sound: None,
         }
     }
 }
@@ -278,10 +327,20 @@ impl CarSpec {
             length,
             width,
             ride_height,
+            body_lean: match self.style {
+                CarStyle::Gt => 0.5,
+                CarStyle::Sport => 0.65,
+                CarStyle::Rally => 0.9,
+                CarStyle::City => 1.25,
+                CarStyle::Muscle => 1.4,
+                _ => 1.0,
+            } / self.suspension.stiffness(),
             ..CarParams::default()
         };
         if self.handling == Handling::Realistic {
-            return VehicleParams::RealCar(self.real(length, width, ride_height));
+            let real = VehicleParams::RealCar(self.real(length, width, ride_height));
+            // Un réglage illisible est refusé par `RaceGame::validate`.
+            return self.tuned(&real).unwrap_or(real);
         }
         VehicleParams::Car(match self.handling {
             Handling::Easy => CarParams {
@@ -314,7 +373,18 @@ impl CarSpec {
         let base = RealCarParams::default();
         let preset = |name: &str| RealCarParams::preset(name).unwrap_or(base);
         let mut p = match self.style {
-            CarStyle::Sport | CarStyle::Gt => preset("sportive"),
+            CarStyle::Gt => preset("sportive"),
+            // Moins radicale qu'une grand tourisme : elle bouge davantage sur ses ressorts.
+            CarStyle::Sport => RealCarParams {
+                spring_front: 1.7,
+                spring_rear: 1.85,
+                damper_bump: 0.3,
+                damper_rebound: 0.52,
+                antiroll_front: 26000.0,
+                antiroll_rear: 11000.0,
+                suspension_travel: 0.075,
+                ..preset("sportive")
+            },
             CarStyle::Rally => preset("rallye"),
             CarStyle::City => preset("citadine"),
             CarStyle::Muscle => preset("muscle"),
@@ -334,6 +404,7 @@ impl CarSpec {
         p.wheelbase = length * 0.6;
         p.track = width - 0.25;
         p.ride_height = ride_height;
+        p.stiffen(self.suspension.stiffness());
         if let Some(kmh) = self.max_speed_kmh {
             // La puissance qu'il faut contre l'air croît comme le cube de la vitesse.
             for _ in 0..4 {
@@ -345,6 +416,32 @@ impl CarSpec {
             }
         }
         p
+    }
+
+    fn tuned(&self, real: &VehicleParams) -> Result<VehicleParams, String> {
+        if self.tuning.is_empty() {
+            return Ok(real.clone());
+        }
+        let patch = serde_json::to_value(&self.tuning).map_err(|e| e.to_string())?;
+        real.merged(&patch)
+    }
+
+    /// Vérifie les réglages fins.
+    ///
+    /// # Errors
+    /// Réglage inconnu ou hors limites, ou voiture qui n'est pas réaliste.
+    fn check_tuning(&self) -> Result<(), String> {
+        if self.tuning.is_empty() {
+            return Ok(());
+        }
+        if self.handling != Handling::Realistic || self.style.family() != Family::Car {
+            return Err(
+                "tuning règle une voiture réaliste : ajouter handling = realiste".to_owned(),
+            );
+        }
+        let real = VehicleParams::RealCar(RealCarParams::default());
+        let tuned = self.tuned(&real)?;
+        tuned.validate().map_err(|e| e.to_string())
     }
 
     /// Couleur en valeurs sRGB.
@@ -382,6 +479,10 @@ pub struct RaceGame {
     pub skill: Option<f32>,
     /// Voitures, dans l'ordre de la grille ; la première est celle du joueur.
     pub cars: Vec<CarSpec>,
+    /// Voitures proposées au choix du joueur (`name` : nom de la voiture) ; vide : les modèles
+    /// différents de la grille.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub garage: Vec<CarSpec>,
     /// Voitures de la circulation, qui roulent tranquillement.
     pub traffic: u32,
     /// Route qui revient à son départ.
@@ -415,6 +516,7 @@ impl Default for RaceGame {
             difficulty: Difficulty::default(),
             skill: None,
             cars: default_cars(8),
+            garage: Vec::new(),
             traffic: 0,
             closed: true,
             width: 12.0,
@@ -551,6 +653,12 @@ impl RaceGame {
                 self.cars.len()
             ));
         }
+        if self.garage.len() > MAX_CARS {
+            return bad(format!(
+                "garage : {} voitures, {MAX_CARS} au plus",
+                self.garage.len()
+            ));
+        }
         if !(1..=99).contains(&self.laps) {
             return bad(format!("laps = {} hors limites (1 à 99)", self.laps));
         }
@@ -564,7 +672,7 @@ impl RaceGame {
         range("decor", self.decor, 0.0, 3.0)?;
         range("skill", self.opponent_skill(), 0.4, 1.0)?;
         let water = self.on_water();
-        for car in &self.cars {
+        for car in self.cars.iter().chain(&self.garage) {
             if (car.style.family() == Family::Boat) != water {
                 return bad(format!(
                     "« {} » ({}) ne peut pas courir avec « {} » ({}) : un circuit est sur la terre ou sur l'eau, donc des bateaux pour tous ou pour personne (race_cars avec car: \"all\")",
@@ -577,6 +685,9 @@ impl RaceGame {
             car.rgb()?;
             if let Some(v) = car.max_speed_kmh {
                 range("max_speed_kmh", v, 40.0, 400.0)?;
+            }
+            if let Err(e) = car.check_tuning() {
+                return bad(format!("voiture « {} » : {e}", car.name));
             }
         }
         Ok(())
@@ -602,6 +713,73 @@ pub struct TrackPoint {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fine_settings_go_on_top_of_the_style() {
+        let mut game = RaceGame {
+            cars: vec![CarSpec {
+                handling: Handling::Realistic,
+                max_speed_kmh: Some(190.0),
+                tuning: BTreeMap::from([
+                    ("mass".to_owned(), 1350.0),
+                    ("power_kw".to_owned(), 300.0),
+                ]),
+                ..CarSpec::default()
+            }],
+            ..RaceGame::default()
+        };
+        game.validate().unwrap();
+        let VehicleParams::RealCar(p) = game.cars[0].params() else {
+            panic!("voiture réaliste attendue");
+        };
+        assert_eq!((p.mass, p.power_kw), (1350.0, 300.0));
+        let text = serde_json::to_string(&game).unwrap();
+        assert_eq!(serde_json::from_str::<RaceGame>(&text).unwrap(), game);
+        game.cars[0].tuning.insert("puissance".to_owned(), 1.0);
+        let e = game.validate().unwrap_err().to_string();
+        assert!(e.contains("puissance") && e.contains("power_kw"), "{e}");
+        game.cars[0].tuning = BTreeMap::from([("mass".to_owned(), 1000.0)]);
+        game.cars[0].handling = Handling::Easy;
+        assert!(
+            game.validate()
+                .unwrap_err()
+                .to_string()
+                .contains("realiste")
+        );
+    }
+
+    #[test]
+    fn each_style_and_choice_has_its_own_suspension() {
+        let lean = |style, handling, suspension| {
+            let spec = CarSpec {
+                style,
+                handling,
+                suspension,
+                ..CarSpec::default()
+            };
+            match spec.params() {
+                VehicleParams::Car(p) => p.body_springs(),
+                VehicleParams::RealCar(p) => p.body_springs(),
+                other => panic!("{other:?}"),
+            }
+        };
+        for handling in [Handling::Easy, Handling::Realistic] {
+            let own = |style| lean(style, handling, Suspension::Normal).roll;
+            assert!(own(CarStyle::Gt) < own(CarStyle::Sport));
+            assert!(own(CarStyle::Sport) < own(CarStyle::Police));
+            assert!(own(CarStyle::Police) < own(CarStyle::Muscle));
+            let soft = lean(CarStyle::Sport, handling, Suspension::Soft);
+            let firm = lean(CarStyle::Sport, handling, Suspension::Firm);
+            assert!(soft.pitch > 2.0 * firm.pitch && soft.roll > 2.0 * firm.roll);
+        }
+        let spec = CarSpec {
+            suspension: Suspension::Firm,
+            ..CarSpec::default()
+        };
+        let text = serde_json::to_string(&spec).unwrap();
+        assert!(text.contains(r#""suspension":"ferme""#), "{text}");
+        assert_eq!(serde_json::from_str::<CarSpec>(&text).unwrap(), spec);
+    }
 
     #[test]
     fn defaults_are_valid_and_round_trip() {

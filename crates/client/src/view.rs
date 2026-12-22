@@ -5,11 +5,12 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use anyhow::{Context, Result};
+use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::Vec2;
 use se_assets::{AssetManifest, SyncReport, resolve_in};
-use se_core::{interpolated_transform, scene_entities_with};
-use se_ecs::{Sprite, SpriteFilter};
+use se_core::{PreviousTransform, SceneOrder};
+use se_ecs::{EntityId, Sprite, SpriteFilter, Transform};
 use se_render::{TextureFilter, TextureId};
 
 /// Dossier d'assets d'une scène : le premier dossier parent nommé `assets`, sinon le
@@ -120,7 +121,7 @@ struct Loaded {
     filter: Option<TextureFilter>,
 }
 
-fn modified_time(path: &Path) -> Option<SystemTime> {
+pub(crate) fn modified_time(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
@@ -359,34 +360,75 @@ pub fn collect_sprites<E>(
 where
     E: std::error::Error + Send + Sync + 'static,
 {
-    let entities = scene_entities_with::<Sprite>(world);
-    let mut sprites = Vec::with_capacity(entities.len());
-    for entity in entities {
-        let Ok(entity_ref) = world.get_entity(entity) else {
-            continue;
+    collect_sprites_with(world, alpha, textures, load, |_, _| ())
+}
+
+/// Comme [`collect_sprites`], et donne à `each` chaque sprite avec l'identifiant de son entité.
+///
+/// # Errors
+/// Voir [`collect_sprites`].
+pub fn collect_sprites_with<E>(
+    world: &mut World,
+    alpha: f32,
+    textures: &mut SceneTextures,
+    load: &mut impl FnMut(&Path) -> Result<(TextureId, (u32, u32)), E>,
+    mut each: impl FnMut(Option<EntityId>, &se_render::Sprite),
+) -> Result<Vec<se_render::Sprite>>
+where
+    E: std::error::Error + Send + Sync + 'static,
+{
+    // Une seule lecture du monde : relire chaque entité par son numéro coûte plus que le reste.
+    let mut query = world.query::<(
+        Entity,
+        Option<&SceneOrder>,
+        &Sprite,
+        (Option<&Transform>, Option<&PreviousTransform>),
+        Option<&EntityId>,
+    )>();
+    let mut found: Vec<_> = query
+        .iter(world)
+        .map(|(entity, order, sprite, place, id)| {
+            let order = order.map_or(u64::MAX, |o| o.0);
+            let order = (sprite.layer, order, entity.index_u32());
+            (order, sprite, place, id)
+        })
+        .collect();
+    // Même ordre que `se_core::sprites_in_order`.
+    found.sort_unstable_by_key(|(order, ..)| *order);
+    let mut sprites = Vec::with_capacity(found.len());
+    // Des sprites voisins partagent souvent leur image : elle n'est cherchée qu'une fois.
+    let mut last: Option<(&str, _)> = None;
+    for (_, sprite, (current, previous), id) in found {
+        let transform = match (current, previous) {
+            (Some(current), Some(previous)) => previous.0.lerp(current, alpha.clamp(0.0, 1.0)),
+            (Some(current), None) => *current,
+            (None, _) => Transform::default(),
         };
-        let Some(sprite) = entity_ref.get::<Sprite>() else {
-            continue;
+        let (texture, texture_size, sheet_filter) = match last {
+            Some((image, known)) if image == sprite.image => known,
+            _ => {
+                let (texture, size) = textures.get_or_load(&sprite.image, load)?;
+                let filter = textures.filter_of(&sprite.image);
+                last = Some((&sprite.image, (texture, size, filter)));
+                (texture, size, filter)
+            }
         };
-        let transform = interpolated_transform(&entity_ref, alpha).unwrap_or_default();
-        let (texture, texture_size) = textures.get_or_load(&sprite.image, load)?;
         let uv = sprite.region.map_or(se_render::Sprite::FULL_UV, |rect| {
             se_render::Sprite::uv_from_pixels(rect, texture_size)
         });
-        sprites.push(se_render::Sprite {
+        let shown = se_render::Sprite {
             rotation: transform.rotation,
             color: sprite.color,
-            filter: sprite
-                .filter
-                .map(to_render_filter)
-                .or_else(|| textures.filter_of(&sprite.image)),
+            filter: sprite.filter.map(to_render_filter).or(sheet_filter),
             uv,
             ..se_render::Sprite::new(
                 texture,
                 transform.translation,
                 sprite.size * transform.scale,
             )
-        });
+        };
+        each(id.copied(), &shown);
+        sprites.push(shown);
     }
     textures.missing.publish(world);
     Ok(sprites)
@@ -408,6 +450,41 @@ pub fn sprite_bounds(sprites: &[se_render::Sprite]) -> Option<(Vec2, Vec2)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sprites_keep_their_drawing_order() {
+        let mut world = World::new();
+        for i in 0..60_u32 {
+            let mut sprite = Sprite::new(format!("{}.png", i % 3));
+            sprite.layer = (i as i32 % 4) - 1;
+            let mut entity = world.spawn((sprite, Transform::from_xy(i as f32, 0.0)));
+            if i % 5 != 0 {
+                entity.insert(SceneOrder(u64::from(i * 7 % 13)));
+            }
+            entity.insert(EntityId(u64::from(i)));
+        }
+        let wanted: Vec<_> = se_core::sprites_in_order(&mut world)
+            .into_iter()
+            .map(|e| world.get::<EntityId>(e).copied())
+            .collect();
+        let mut textures = SceneTextures::new("/assets");
+        let mut load = |path: &Path| -> Result<(TextureId, (u32, u32)), std::io::Error> {
+            let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+            Ok((TextureId(name.parse().unwrap()), (4, 4)))
+        };
+        let mut found = Vec::new();
+        let sprites = collect_sprites_with(&mut world, 1.0, &mut textures, &mut load, |id, s| {
+            found.push((id, s.position.x));
+        })
+        .unwrap();
+        assert_eq!(found.iter().map(|f| f.0).collect::<Vec<_>>(), wanted);
+        // Chaque sprite garde sa place et son image.
+        for (sprite, (id, x)) in sprites.iter().zip(found) {
+            let id = id.unwrap().0;
+            assert_eq!((sprite.position.x, x), (id as f32, id as f32));
+            assert_eq!(u64::from(sprite.texture.0), id % 3);
+        }
+    }
 
     #[test]
     fn asset_root_is_nearest_assets_folder() {

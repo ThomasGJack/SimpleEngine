@@ -488,10 +488,7 @@ impl ToolContext<'_> {
             .unwrap_or_default();
         for name in &with {
             if !self.engine.registry.contains(name) {
-                return Err(format!(
-                    "composant « {name} » inconnu ; composants enregistrés : {}",
-                    self.engine.registry.names().join(", ")
-                ));
+                return Err(self.engine.registry.unknown(name).to_string());
             }
         }
         let needle = args
@@ -999,7 +996,7 @@ impl ToolContext<'_> {
     fn reload_script(&mut self, args: &Map<String, Value>) -> Out {
         let rel = arg_str(args, "path")?.to_owned();
         self.with_host(|host| {
-            safe_path(host.root(), &rel, "luau")?;
+            safe_path(host.folder_of(&rel), &rel, "luau")?;
             host.reload(&rel).map_err(|e| e.to_string())?;
             let summary = format!("script « {rel} » rechargé");
             Ok((vec![ToolContent::Text(summary.clone())], summary))
@@ -1270,6 +1267,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_brain_train(client, other, args) => out,
             other if let Some(out) = self.call_talk(client, other, args) => out,
             other if let Some(out) = self.call_materials(client, other, args) => out,
+            other if let Some(out) = self.call_patine(client, other, args) => out,
             other if let Some(out) = self.call_matter(client, other, args) => out,
             other if let Some(out) = self.call_fire(client, other, args) => out,
             other if let Some(out) = self.call_living_sky(client, other, args) => out,

@@ -55,7 +55,7 @@ use crate::three::material::{
     MaterialOverride, OverrideGpu, ShaderId, ShadingModel, SurfacePattern,
 };
 use crate::three::myriade::{self, ClusterLight, MyriadeGpu, MyriadeParams, MyriadeStats};
-use crate::three::simplify::{LodBuild, build_lods};
+use crate::three::simplify::{LodBuild, LodLevel, build_lods};
 use crate::three::volume::VolumeSystem;
 
 use crate::error::format_ids;
@@ -83,8 +83,8 @@ use crate::three::raytrace::{
     RayTracingStats, RtFrame, TraceInstance,
 };
 use crate::three::reference::{
-    Background, MeshSurface, ReferenceStats, ReferenceTracer, SceneInstance, SceneLight, SceneMesh,
-    SkyTable,
+    Background, MeshMaps, MeshSurface, ReferenceStats, ReferenceTracer, SceneInstance, SceneLight,
+    SceneMaps, SceneMesh, SkyTable,
 };
 use crate::three::residency::{
     ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner, StreamingStats, image_pyramid,
@@ -96,7 +96,8 @@ use crate::three::upscale::{UpscaleMode, Upscaler, Upscaling};
 use crate::three::vault::{SkyGroups, Vault, VaultInput};
 use crate::three::wind_map::{WindBuffer, WindMap};
 use crate::three::{
-    Camera3d, CrowdAgent, CrowdModelId, DirectionalLight, ModelData, Skeleton, SkinVertex, Vertex3d,
+    AlphaMode, Camera3d, CrowdAgent, CrowdModelId, DetailVertex, DirectionalLight, ModelData,
+    Skeleton, SkinVertex, Vertex3d,
 };
 use crate::{GpuContext, ImageData, RenderError};
 
@@ -108,8 +109,8 @@ use lights::*;
 pub(crate) use materials::pbr_source;
 use materials::*;
 pub use model::MAX_MORPH_TARGETS;
-pub(crate) use model::upload_rgba_format;
 use model::*;
+pub(crate) use model::{MaterialUniform, upload_rgba_format};
 pub use origin::{ORIGIN_REACH, ORIGIN_STEP, render_origin};
 pub(crate) use parallel::BackgroundJob;
 use parallel::*;
@@ -146,6 +147,11 @@ const EARLY_WAIT_PASS: &str = "attente du CPU (Lueur soumis en avance)";
 /// Rendu 3D : PBR étendu (phase 23), une lumière directionnelle avec ombre, pipeline HDR
 /// et post-traitement (phase 19).
 pub struct Renderer3d {
+    /// Ombres des matières découpées (statique, avec squelette), créées avec la première.
+    cut_shadow: Option<[wgpu::RenderPipeline; 2]>,
+    /// Un modèle chargé a des cartes ou des couleurs de sommets.
+    detail_used: bool,
+    map_sampler: wgpu::Sampler,
     base_module: wgpu::ShaderModule,
     /// Pipelines PBR du moteur.
     base: PbrSets,
@@ -299,6 +305,8 @@ pub struct Renderer3d {
     /// Phase 93 : pré-passe de profondeur des occulteurs (sans biais), par nombre
     /// d'échantillons MSAA.
     occluder_pipelines: Vec<(u32, wgpu::RenderPipeline)>,
+    /// Profondeur seule des objets opaques, par nombre d'échantillons (`Culling::depth_first`).
+    depth_pipelines: Vec<(u32, wgpu::RenderPipeline)>,
     shadow_shader: wgpu::ShaderModule,
     shadow_pipeline_layout: wgpu::PipelineLayout,
     /// Phase 120 : MSAA pour lequel tous les pipelines sont prêts ou prévus.
@@ -317,6 +325,8 @@ pub struct Renderer3d {
     /// Phase 94 : copie en mémoire vive de chaque modèle (pour le renvoyer au GPU après
     /// un déchargement) ; `None` = modèle chargé sans streaming (jamais déchargé).
     sources: Vec<Option<ModelSource>>,
+    /// Phase 172 : images communes à plusieurs modèles.
+    shared_images: model::SharedImages,
     /// Phase 94 : streaming actif à la dernière image (garde les copies des modèles
     /// chargés ensuite).
     streaming_on: bool,
@@ -676,11 +686,47 @@ mod tests {
         assert_eq!(std::mem::size_of::<InstanceRaw>(), 144);
         assert_eq!(std::mem::size_of::<SkinVertex>(), 32);
         assert_eq!(std::mem::size_of::<SceneUniform>(), 208);
-        assert_eq!(std::mem::size_of::<MaterialUniform>(), 48);
+        assert_eq!(std::mem::size_of::<MaterialUniform>(), 224);
         // Un emplacement de vue (décalage dynamique) par passe.
         assert_eq!(std::mem::size_of::<SceneUniform>(), 208);
         assert!(std::mem::size_of::<SceneUniform>() as u64 <= SLOT_STRIDE);
         assert_eq!(std::mem::size_of::<MorphInfo>(), 272);
+    }
+
+    #[test]
+    fn shadow_faces_nobody_sees_can_wait() {
+        let camera = Camera3d::look_at(Vec3::new(0.0, 1.7, 0.0), Vec3::new(0.0, 1.7, -10.0));
+        let frustum = Frustum::from_view_proj(camera.projection(1.6) * camera.view());
+        let lamp = PointLight {
+            position: Vec3::new(0.0, 4.0, -12.0),
+            range: 10.0,
+            ..PointLight::default()
+        };
+        let seen = |p: &PointLight| [0, 1, 2, 3, 4, 5].map(|face| face_matters(p, face, &frustum));
+        assert_eq!(seen(&lamp), [true; 6]);
+        // Derrière la caméra, seule la face tournée vers le champ compte (−Z).
+        let behind = PointLight {
+            position: Vec3::new(0.0, 4.0, 5.0),
+            ..lamp
+        };
+        assert_eq!(seen(&behind), [false, false, false, false, false, true]);
+        // Un projecteur baissé n'éclaire que ce qui est sous lui.
+        let spot = PointLight {
+            shape: crate::LampShape {
+                axis: Vec3::NEG_Y,
+                ..crate::LampShape::spot(20.0, 60.0)
+            },
+            ..lamp
+        };
+        assert_eq!(seen(&spot), [false, false, false, true, false, false]);
+        let wide = PointLight {
+            shape: crate::LampShape {
+                axis: Vec3::NEG_Y,
+                ..crate::LampShape::spot(60.0, 120.0)
+            },
+            ..lamp
+        };
+        assert_eq!(seen(&wide), [true, true, false, true, true, true]);
     }
 
     #[test]

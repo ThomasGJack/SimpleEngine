@@ -327,6 +327,26 @@ fn without_a_right_fuse_the_same_cable_starts_a_fire() {
 }
 
 #[test]
+fn a_wire_melted_through_cools_down() {
+    let (mut s, _, _, thin, _) = thin_cable(2000.0);
+    let mut seconds = 0.0;
+    while !s.get::<Cable>(thin).unwrap().cut && seconds < 900.0 {
+        s.seconds(1.0);
+        seconds += 1.0;
+    }
+    let hot = s.power(thin).celsius;
+    s.seconds(60.0);
+    let warm = s.power(thin).celsius;
+    s.seconds(600.0);
+    let cold = s.power(thin).celsius;
+    println!("fil coupé après {seconds} s : {hot} °C, {warm} °C une minute après, puis {cold} °C");
+    assert!(hot > 600.0, "{hot} °C");
+    assert!(warm < hot * 0.5, "{warm} °C une minute après");
+    assert!((19.0..30.0).contains(&cold), "{cold} °C à la fin");
+    assert!(s.get::<Cable>(thin).unwrap().cut, "il reste coupé");
+}
+
+#[test]
 fn a_short_circuit_follows_the_standard_heating_law() {
     // IEC 60364 : t = (115·S/I)² de 70 à 160 °C pour du cuivre sous PVC.
     let mut s = Scene::new();

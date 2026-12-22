@@ -2,6 +2,7 @@
 //! reconstruit à partir d'eux.
 
 use bevy_ecs::component::Component;
+use bevy_ecs::resource::Resource;
 use glam::Vec3;
 use se_ecs::{ComponentRegistry, EcsError};
 use se_physics::ColliderShape3d;
@@ -349,6 +350,11 @@ pub struct SoftShape {
     /// Immobile.
     pub resting: bool,
 }
+
+/// Présente dans un monde miroir : les poses changent à chaque image, déjà lissées. L'affichage
+/// ne les interpole pas entre deux ticks.
+#[derive(Resource, Debug, Clone, Copy, Default)]
+pub struct SmoothMotion;
 
 /// Limites de la destruction dans la scène (une seule entité la porte ; sans elle, les
 /// valeurs par défaut).

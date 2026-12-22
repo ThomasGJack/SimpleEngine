@@ -193,9 +193,8 @@ pub fn update(world: &mut World, dt: f32) {
         .collect();
     for (entity, position, turn, size, volume, before) in boats {
         let ground = WorldGround::new(world, Some(entity));
-        let afloat = ground
-            .water_level(position.x, position.z)
-            .is_some_and(|w| (position.y - w).abs() < size.y + 1.0);
+        let level = ground.water_level(position.x, position.z);
+        let afloat = level.is_some_and(|w| (position.y - w).abs() < size.y + 1.0);
         let ahead = turn * Vec3::NEG_Z;
         let mut wake = before.unwrap_or(Wake {
             position,
@@ -218,9 +217,10 @@ pub fn update(world: &mut World, dt: f32) {
         wake.turn += (turned.clamp(-2.0, 2.0) - wake.turn) * smooth;
         wake.velocity += (moved - wake.velocity) * smooth;
         wake.position = position;
-        wake.size = size;
-        wake.volume = volume;
         let speed = wake.velocity.dot(ahead).max(0.0);
+        let depth = level.map_or(0.0, |w| w - position.y);
+        wake.size = size.with_z(size.z * emerged(depth, size.y));
+        wake.volume = volume * felt_above(depth.max(0.5 * size.y), speed);
         if afloat && speed > SLOWEST {
             // En eau profonde, l'énergie des vagues va deux fois moins vite qu'elles : le
             // sillage s'allonge à la moitié de la vitesse du bateau, puis s'efface au loin.
@@ -233,6 +233,19 @@ pub fn update(world: &mut World, dt: f32) {
 }
 
 /// Dimensions à la flottaison (longueur, tirant d'eau et largeur) et volume déplacé.
+/// Part de la largeur d'une coque qui coupe encore la surface : 1 à flot, 0 sous l'eau.
+/// `depth` : profondeur du centre de la coque (m).
+fn emerged(depth: f32, draft: f32) -> f32 {
+    let half = 0.5 * draft.max(0.01);
+    (1.0 - (depth - half) / half).clamp(0.0, 1.0)
+}
+
+/// Part du volume que la surface ressent quand il avance à `depth` mètres de profondeur : le
+/// mouvement d'une vague s'éteint en `e^(−k z)`, et celles d'un bateau ont `k = g / V²`.
+fn felt_above(depth: f32, speed: f32) -> f32 {
+    (-GRAVITY / (speed * speed).max(1e-3) * depth).exp()
+}
+
 fn floating(params: &VehicleParams) -> Option<(Vec3, f32)> {
     match params {
         VehicleParams::Boat(p) => {
@@ -285,6 +298,16 @@ mod tests {
             })
             .sum();
         (sum / n as f32).sqrt()
+    }
+
+    #[test]
+    fn a_dive_leaves_the_surface_flat() {
+        // Petit sous-marin de 2 m de haut à 4 m/s : à flot, puis 8 m plus bas.
+        assert!((emerged(0.8, 2.0) - 1.0).abs() < 1e-6);
+        assert!(emerged(8.0, 2.0).abs() < 1e-6);
+        assert!(felt_above(8.0, 4.0) < 0.01);
+        // Vite et près de la surface, presque tout se voit.
+        assert!(felt_above(0.15, 12.0) > 0.98);
     }
 
     #[test]

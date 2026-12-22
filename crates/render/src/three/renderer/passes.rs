@@ -39,12 +39,14 @@ const GI_BOUNCES: u32 = 3;
 impl Renderer3d {
     /// Dessine les maillages opaques des groupes (ombres : sans matériau). Le verre laisse passer
     /// la lumière, et celle des lampes est calculée à part : ni l'un ni les autres ne sont dans les
-    /// cartes d'ombre et les captures.
+    /// cartes d'ombre et les captures. `cut` : pipelines des ombres découpées ; sans eux, un
+    /// maillage découpé n'est pas dessiné (occulteurs).
     pub(super) fn draw_models(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         groups: &[DrawGroup],
         [pipeline, skinned]: [&wgpu::RenderPipeline; 2],
+        cut: Option<&[wgpu::RenderPipeline; 2]>,
         materials: bool,
     ) {
         pass.set_vertex_buffer(1, self.instances.slice(..));
@@ -52,7 +54,24 @@ impl Renderer3d {
             let Some(model) = self.models.get(g.model.0 as usize) else {
                 continue;
             };
-            for mesh in model.level(g.lod) {
+            for mesh in model.level(g.lod).iter().filter(|m| !m.see_through) {
+                // Une matière découpée n'a sa vraie forme que si sa texture est lue.
+                if mesh.cut && !materials {
+                    if let (Some([plain, skinned]), Some(material), Some(detail)) =
+                        (cut, model.materials.get(mesh.material), &mesh.detail)
+                    {
+                        pass.set_pipeline(if mesh.skin.is_some() { skinned } else { plain });
+                        if let Some(skin) = &mesh.skin {
+                            pass.set_vertex_buffer(2, skin.slice(..));
+                        }
+                        pass.set_vertex_buffer(3, detail.slice(..));
+                        pass.set_bind_group(1, material, &[]);
+                        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                        pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
+                    }
+                    continue;
+                }
                 match &mesh.skin {
                     Some(skin) => {
                         pass.set_pipeline(skinned);
@@ -196,9 +215,21 @@ impl Renderer3d {
                     })
                     .cloned()
                     .collect();
-                self.draw_models(&mut pass, &unseen, pipelines, false);
+                self.draw_models(
+                    &mut pass,
+                    &unseen,
+                    pipelines,
+                    self.cut_shadow.as_ref(),
+                    false,
+                );
             } else {
-                self.draw_models(&mut pass, groups, pipelines, false);
+                self.draw_models(
+                    &mut pass,
+                    groups,
+                    pipelines,
+                    self.cut_shadow.as_ref(),
+                    false,
+                );
             }
             if is_sun
                 && crowd_shadows
@@ -255,7 +286,8 @@ impl Renderer3d {
         });
         pass.set_bind_group(0, &self.groups.capture, &[slot_offset(target.view_slot)]);
         let [pipeline, skinned] = &self.capture_pipelines;
-        self.draw_models(&mut pass, groups, [pipeline.get(), skinned.get()], true);
+        let pipelines = [pipeline.get(), skinned.get()];
+        self.draw_models(&mut pass, groups, pipelines, None, true);
     }
 
     /// Sondes de GI : capture des 6 faces par lots, puis projection en harmoniques sphériques.
@@ -524,9 +556,11 @@ impl Renderer3d {
         frame: &Frame3d<'_>,
         (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
         empty: bool,
-        (msaa, keep): (u32, bool),
+        (msaa, keep, depth_first): (u32, bool, bool),
         rt_group: Option<&wgpu::BindGroup>,
     ) {
+        let depth_first =
+            depth_first && !empty && self.depth_prepass(encoder, (groups, indirect), msaa);
         let Some(targets) = self.post.targets.as_ref() else {
             return;
         };
@@ -539,7 +573,11 @@ impl Renderer3d {
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &targets.depth,
                 depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.0),
+                    load: if depth_first {
+                        wgpu::LoadOp::Load
+                    } else {
+                        wgpu::LoadOp::Clear(1.0)
+                    },
                     // Brouillard, décals, verre, particules et style relisent la profondeur.
                     store: wgpu::StoreOp::Store,
                 }),
@@ -570,6 +608,15 @@ impl Renderer3d {
         }
     }
 
+    /// Le groupe a du verre ou une matière mélangée, par son matériau ou celle du modèle.
+    pub(super) fn shows_through(&self, g: &DrawGroup) -> bool {
+        g.transparent
+            || self
+                .models
+                .get(g.model.0 as usize)
+                .is_some_and(|m| m.see_through)
+    }
+
     /// Phase 75 : range les objets transparents dans les listes de Vitrail, devant la
     /// profondeur actuelle. Phase 123 : avec `smoke`, la fumée et les particules aussi, pour
     /// un ordre juste au pixel près.
@@ -582,7 +629,7 @@ impl Renderer3d {
         (size, msaa, smoke): ((u32, u32), u32, bool),
         rt_group: &Option<wgpu::BindGroup>,
     ) {
-        let transparent = culled.main.iter().filter(|g| g.transparent).count() as u32;
+        let transparent = culled.main.iter().filter(|g| self.shows_through(g)).count() as u32;
         if let Some(depth) = self.post.scene_views().map(|(d, _)| d) {
             self.vitrail.prepare(
                 gpu,
@@ -635,7 +682,11 @@ impl Renderer3d {
             liquid.draw(
                 gpu,
                 encoder,
-                (self.nature.shared().1, self.clouds.shared().1),
+                (
+                    self.nature.shared().1,
+                    self.clouds.shared().1,
+                    &self.vault.mirror(),
+                ),
                 item,
                 &LiquidTargets {
                     depth: &targets.depth,
@@ -688,6 +739,111 @@ impl Renderer3d {
         }
     }
 
+    /// Branche les instances du groupe `index` : compactées par le tri sur le GPU (phase 93, le
+    /// dessin est alors indirect) ou telles quelles. `compacted` : ce qui est déjà branché.
+    pub(super) fn group_source<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'_>,
+        (index, g): (usize, &DrawGroup),
+        indirect: Option<&MainOcclusion>,
+        compacted: &mut bool,
+    ) -> Option<((u32, u32), &'a Occlusion)> {
+        let sorted = indirect
+            .and_then(|w| w.first_entry.get(index).copied().flatten())
+            .zip(self.occlusion.as_ref());
+        if let Some((_, occlusion)) = sorted {
+            let from = u64::from(g.range.start) * INSTANCE_BYTES;
+            pass.set_vertex_buffer(1, occlusion.instances().slice(from..));
+        } else if *compacted {
+            pass.set_vertex_buffer(1, self.instances.slice(..));
+        }
+        *compacted = sorted.is_some();
+        sorted
+    }
+
+    /// Dessine un maillage d'un groupe, avec les instances de [`Self::group_source`].
+    pub(super) fn draw_mesh(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        g: &DrawGroup,
+        sorted: Option<((u32, u32), &Occlusion)>,
+        (mesh_index, index_count): (usize, u32),
+    ) {
+        match sorted {
+            // Phase 94 : modèle renvoyé au GPU après le tri, sans entrée indirecte :
+            // dessiné directement depuis le tampon complet (sans occlusion).
+            Some(((_, count), occlusion)) if mesh_index as u32 >= count => {
+                pass.set_vertex_buffer(1, self.instances.slice(..));
+                pass.draw_indexed(0..index_count, 0, g.range.clone());
+                let from = u64::from(g.range.start) * INSTANCE_BYTES;
+                pass.set_vertex_buffer(1, occlusion.instances().slice(from..));
+            }
+            Some(((first, _), occlusion)) => pass
+                .draw_indexed_indirect(occlusion.args(), u64::from(first + mesh_index as u32) * 20),
+            None => pass.draw_indexed(0..index_count, 0, g.range.clone()),
+        }
+    }
+
+    /// Profondeur des objets opaques, avant la scène : celle-ci n'éclaire plus que les pixels
+    /// visibles. Un maillage qui se déforme, se découpe ou laisse voir à travers attend la scène.
+    /// Renvoie `false` si rien n'est dessiné.
+    pub(super) fn depth_prepass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
+        msaa: u32,
+    ) -> bool {
+        let hides = |g: &DrawGroup, mesh: &GpuMesh| {
+            mesh.opaque
+                && (mesh.opaque_texture || (mesh.detail.is_some() && !g.layers_and_style))
+                && mesh.skin.is_none()
+                && mesh.morph.is_none()
+        };
+        let (Some(targets), Some(pipeline)) = (
+            self.post.targets.as_ref(),
+            for_samples(&self.depth_pipelines, msaa),
+        ) else {
+            return false;
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("se_render.depth_first"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &targets.depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &self.groups.scene, &[slot_offset(MAIN_VIEW)]);
+        pass.set_vertex_buffer(1, self.instances.slice(..));
+        let mut compacted = false;
+        for (index, g) in groups.iter().enumerate() {
+            // Un shader de matériau peut jeter des pixels.
+            if g.transparent || !g.opaque || g.shader.is_some() {
+                continue;
+            }
+            let Some(model) = self.models.get(g.model.0 as usize) else {
+                continue;
+            };
+            let sorted = self.group_source(&mut pass, (index, g), indirect, &mut compacted);
+            for (mesh_index, mesh) in model.level(g.lod).iter().enumerate() {
+                if hides(g, mesh) {
+                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    self.draw_mesh(&mut pass, g, sorted, (mesh_index, mesh.index_count));
+                }
+            }
+        }
+        true
+    }
+
     /// Dessine les groupes opaques (`transparent == false`) ou transparents, et les coques
     /// de contour des groupes opaques.
     /// `rt_group` : groupe 0 avec la TLAS ; les groupes du shader du moteur utilisent alors
@@ -718,74 +874,52 @@ impl Renderer3d {
         for (index, g) in groups
             .iter()
             .enumerate()
-            .filter(|(_, g)| g.transparent == transparent)
+            .filter(|(_, g)| g.transparent == transparent || (transparent && self.shows_through(g)))
         {
             let Some(model) = self.models.get(g.model.0 as usize) else {
                 continue;
             };
-            // Phase 93 : groupe trié sur le GPU → instances compactées, dessin indirect.
-            let gpu_drawn = indirect
-                .and_then(|w| w.first_entry.get(index).copied().flatten())
-                .zip(self.occlusion.as_ref());
-            match gpu_drawn {
-                Some((_, occlusion)) => {
-                    pass.set_vertex_buffer(
-                        1,
-                        occlusion
-                            .instances()
-                            .slice(u64::from(g.range.start) * INSTANCE_BYTES..),
-                    );
-                    compacted = true;
-                }
-                None if compacted => {
-                    pass.set_vertex_buffer(1, self.instances.slice(..));
-                    compacted = false;
-                }
-                None => {}
-            }
-            let draw = |pass: &mut wgpu::RenderPass<'_>, mesh_index: usize, index_count: u32| {
-                match gpu_drawn {
-                    // Phase 94 : modèle renvoyé au GPU après le tri, sans entrée indirecte :
-                    // dessiné directement depuis le tampon complet (sans occlusion).
-                    Some(((_, count), occlusion)) if mesh_index as u32 >= count => {
-                        pass.set_vertex_buffer(1, self.instances.slice(..));
-                        pass.draw_indexed(0..index_count, 0, g.range.clone());
-                        pass.set_vertex_buffer(
-                            1,
-                            occlusion
-                                .instances()
-                                .slice(u64::from(g.range.start) * INSTANCE_BYTES..),
-                        );
-                    }
-                    Some(((first, _), occlusion)) => pass.draw_indexed_indirect(
-                        occlusion.args(),
-                        u64::from(first + mesh_index as u32) * 20,
-                    ),
-                    None => pass.draw_indexed(0..index_count, 0, g.range.clone()),
-                }
-            };
+            let draw = self.group_source(pass, (index, g), indirect, &mut compacted);
             let variant = PbrVariant {
                 samples: msaa,
                 layers_and_style: g.layers_and_style,
+                detail: false,
             };
-            let rt = match (rt_group, &self.rt, g.shader) {
-                (Some(group), Some(rt), None) => {
-                    for_variant(&rt.pipelines, variant).map(|set| (group, set))
-                }
-                _ => None,
+            let sets = |variant: PbrVariant| {
+                let rt = match (rt_group, &self.rt, g.shader) {
+                    (Some(group), Some(rt), None) => {
+                        for_variant(&rt.pipelines, variant).map(|set| (group, set))
+                    }
+                    _ => None,
+                };
+                let set = match rt {
+                    Some((_, set)) => Some(set),
+                    None => g
+                        .shader
+                        .and_then(|id| self.custom.get(&id))
+                        .and_then(|c| for_variant(&c.pipelines, variant))
+                        .or_else(|| for_variant(&self.base, variant)),
+                };
+                set.map(|set| (rt.map(|(group, _)| group), set))
             };
-            let set = match rt {
-                Some((_, set)) => Some(set),
-                None => g
-                    .shader
-                    .and_then(|id| self.custom.get(&id))
-                    .and_then(|c| for_variant(&c.pipelines, variant))
-                    .or_else(|| for_variant(&self.base, variant)),
-            };
-            let Some(set) = set else {
-                continue;
-            };
+            let plain = sets(variant);
+            // Matières à cartes : leurs pipelines, sinon le dessin simple.
+            let detailed = sets(PbrVariant {
+                detail: true,
+                ..variant
+            });
             for (mesh_index, mesh) in model.level(g.lod).iter().enumerate() {
+                // Verre du modèle : avec les transparents, même si l'objet est opaque.
+                if !g.transparent && mesh.see_through != transparent {
+                    continue;
+                }
+                let detail = mesh.detail.as_ref().filter(|_| detailed.is_some());
+                let Some((rt, set)) = detail.and(detailed).or(plain) else {
+                    continue;
+                };
+                if let Some(detail) = detail {
+                    pass.set_vertex_buffer(3, detail.slice(..));
+                }
                 let skinned = mesh.skin.is_some();
                 if let Some(skin) = &mesh.skin {
                     pass.set_vertex_buffer(2, skin.slice(..));
@@ -798,16 +932,16 @@ impl Renderer3d {
                 let Some(material) = model.materials.get(mesh.material) else {
                     continue;
                 };
-                bind_scene(pass, rt.map(|(group, _)| group));
+                bind_scene(pass, rt);
                 pass.set_bind_group(1, material, &[]);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.set_pipeline(set.get(transparent, skinned, morph.is_some()));
-                draw(pass, mesh_index, mesh.index_count);
+                self.draw_mesh(pass, g, draw, (mesh_index, mesh.index_count));
                 if g.outline && !transparent {
                     bind_scene(pass, None);
                     pass.set_pipeline(if skinned { outline_skinned } else { outline });
-                    draw(pass, mesh_index, mesh.index_count);
+                    self.draw_mesh(pass, g, draw, (mesh_index, mesh.index_count));
                 }
             }
         }

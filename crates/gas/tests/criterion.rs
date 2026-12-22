@@ -818,7 +818,10 @@ fn a_charge_is_heard() {
     install_world_sounds(&mut engine).unwrap();
     engine.world.spawn((
         EntityId(77),
-        se_ecs::GasBlast { tnt: 0.1 },
+        se_ecs::GasBlast {
+            tnt: 0.1,
+            vanish: false,
+        },
         Transform3d::from_xyz(0.0, 1.0, 0.0),
     ));
     for _ in 0..3 {
@@ -867,4 +870,51 @@ fn a_leak_hisses_until_the_bottle_is_empty() {
     assert!((70.0..140.0).contains(&start[0]), "{start:?}");
     seconds(&mut engine, 30.0);
     assert!(jets(&engine).is_empty(), "{:?}", jets(&engine));
+}
+
+/// Un tuyau reste branché à ses volumes quand la scène est rechargée, même si leurs numéros ont
+/// changé.
+#[test]
+fn a_reloaded_scene_keeps_its_pipes() {
+    let mut engine = scene();
+    // Des numéros loin de ceux qu'une scène rechargée distribue.
+    for name in ["a", "b", "c"] {
+        let id = volume(&mut engine, of_kind("tank"));
+        let e = entity_by_id(&mut engine.world, id).unwrap();
+        engine.world.entity_mut(e).insert(se_ecs::Name::new(name));
+    }
+    let first = named(&mut engine, "a");
+    let e = entity_by_id(&mut engine.world, first).unwrap();
+    engine.world.despawn(e);
+    let (from, to) = (named(&mut engine, "b"), named(&mut engine, "c"));
+    let pipe = LinkRequest {
+        from: Some(from),
+        to: Some(to),
+        diameter: Some(0.05),
+        ..LinkRequest::default()
+    };
+    link(&mut engine, pipe);
+    let e = entity_by_id(&mut engine.world, to).unwrap();
+    for part in &mut engine.world.get_mut::<GasVolume>(e).unwrap().contents {
+        part.mass *= 0.2;
+    }
+    let text = se_core::scene_to_string(&mut engine.world, &engine.registry).unwrap();
+
+    let mut again = scene();
+    for _ in 0..7 {
+        volume(&mut again, of_kind("tank"));
+    }
+    let registry = again.registry.clone();
+    se_core::load_scene_str(&mut again.world, &registry, &text, "test").unwrap();
+    se_command::assign_ids(&mut again.world, &registry);
+    let (from, to) = (named(&mut again, "b"), named(&mut again, "c"));
+    seconds(&mut again, 20.0);
+    let (a, b) = (gas(&mut again, from).pressure, gas(&mut again, to).pressure);
+    assert!((a / b - 1.0).abs() < 0.02, "{a} Pa et {b} Pa");
+}
+
+fn named(engine: &mut Engine, name: &str) -> EntityId {
+    let mut query = engine.world.query::<(&EntityId, &se_ecs::Name)>();
+    let found = query.iter(&engine.world).find(|(_, n)| n.0 == name);
+    found.map(|(id, _)| *id).unwrap()
 }

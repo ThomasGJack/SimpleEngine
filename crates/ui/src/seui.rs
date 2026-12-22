@@ -22,6 +22,7 @@ use taffy::prelude::*;
 use crate::LineEditor;
 use crate::UiError;
 use crate::draw::{Color, hex};
+use crate::gauge::GaugeLook;
 use crate::map::MapLook;
 use crate::theme::Theme;
 use crate::transition::Transition;
@@ -34,6 +35,8 @@ pub const SEUI_EXTENSION: &str = "seui";
 
 /// Côté d'une minimap sans taille écrite (unités virtuelles).
 const MINIMAP_SIZE: f32 = 180.0;
+/// Côté d'un cadran sans taille écrite (unités virtuelles).
+const GAUGE_SIZE: f32 = 180.0;
 /// Portée d'une minimap sans valeur écrite (m).
 const MINIMAP_RANGE: f64 = 60.0;
 
@@ -95,6 +98,9 @@ pub enum NodeType {
     Input,
     /// Barre de valeur (vie, progression).
     Bar,
+    /// Cadran rond : compteur de vitesse, compte-tours (`value`, `max`, `bind`, `bind_max`,
+    /// `start`, `sweep`, `thickness`, `step`, `unit`, `red`, `bind_red`, `needle`).
+    Gauge,
     /// Emplacement d'inventaire.
     Slot,
     /// Grille d'emplacements.
@@ -152,7 +158,7 @@ pub struct Node {
     /// Maximum d'un curseur ou d'une barre.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max: Option<f64>,
-    /// Pas d'un curseur.
+    /// Pas d'un curseur ; écart entre deux graduations d'un cadran.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<f64>,
     /// Unité affichée après la valeur d'un curseur.
@@ -162,12 +168,40 @@ pub struct Node {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<String>,
     /// Liaison ECS d'une barre ou d'un texte : `<Nom de l'entité>.<Composant>.<champ>` (ex. `Joueur.Data.health`).
+    /// `@joueur` à la place du nom : le joueur devant cet écran, même en ligne.
     /// Dans un texte, la valeur remplace `{}` (« Vies : {} »), ou tout le texte s'il n'en a pas.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bind: Option<String>,
-    /// Maximum lié (barre), même syntaxe que `bind`.
+    /// Maximum lié (barre, cadran), même syntaxe que `bind`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bind_max: Option<String>,
+    /// Début de la zone rouge lié (cadran), même syntaxe que `bind`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bind_red: Option<String>,
+    /// Montre le nœud et ce qu'il contient seulement si la condition est vraie. Chemin comme
+    /// `bind` (`Joueur local.PlayerHud.driving` : vrai, non nul ou non vide), `!chemin`
+    /// (l'inverse), ou comparaison : `chemin == valeur`, `!=`, `<`, `<=`, `>`, `>=`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visible_if: Option<String>,
+    /// Départ d'un cadran, en degrés depuis le haut, sens horaire (défaut −135).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start: Option<f32>,
+    /// Ouverture d'un cadran, en degrés (défaut 270).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sweep: Option<f32>,
+    /// Épaisseur de l'arc d'un cadran (défaut 10).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thickness: Option<f32>,
+    /// Cadran : écrit à chaque graduation la valeur divisée par ce nombre (1000 : « 6 » pour
+    /// 6000 tr/min) ; absent : pas de nombre.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unit: Option<f64>,
+    /// Début de la zone rouge d'un cadran.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub red: Option<f64>,
+    /// Cadran à aiguille au lieu d'un arc rempli.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub needle: bool,
     /// Objet d'un `slot` ; `items` d'un `slots` : `[["pomme", 12, "#d94a3a"], …]` ; `hints` / `radial` : voir le type.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub item: Option<String>,
@@ -299,7 +333,7 @@ impl ScreenDoc {
         let doc: Self = serde_json::from_str(text).map_err(|e| UiError::Screen {
             path: origin.to_owned(),
             reason: format!(
-                "{e} (types de nœud : panel, text, button, toggle, slider, choice, input, bar, slot, slots, image, setting, hints, radial)"
+                "{e} (types de nœud : panel, text, button, toggle, slider, choice, input, bar, gauge, slot, slots, minimap, map, image, setting, hints, radial)"
             ),
         })?;
         doc.validate(origin)?;
@@ -362,6 +396,12 @@ impl ScreenDoc {
                     node.id.as_deref().unwrap_or("?")
                 )));
             }
+            if let Some(text) = &node.visible_if {
+                Condition::parse(text).map_err(err)?;
+            }
+            if node.kind == NodeType::Gauge {
+                check_gauge(node).map_err(err)?;
+            }
             check_sizes(node).map_err(err)?;
             stack.extend(node.children.iter());
             stack.extend(node.control.as_deref());
@@ -388,6 +428,111 @@ impl ScreenDoc {
             control.or_else(|| node.children.iter().find_map(|c| find(c, id)))
         }
         find(&self.root, id)
+    }
+}
+
+/// Refuse les angles et grandeurs d'un cadran impossible à dessiner.
+fn check_gauge(node: &Node) -> Result<(), String> {
+    let who = node.id.as_deref().unwrap_or("sans identifiant");
+    let bad = |what: String| Err(format!("cadran « {who} » : {what}"));
+    if let Some(v) = node.sweep.filter(|v| !(*v > 0.0 && *v <= 360.0)) {
+        return bad(format!(
+            "`sweep` = {v}, attendu entre 0 (exclu) et 360 degrés"
+        ));
+    }
+    if let Some(v) = node.start.filter(|v| !(-360.0..=360.0).contains(v)) {
+        return bad(format!("`start` = {v}, attendu entre -360 et 360 degrés"));
+    }
+    if let Some(v) = node.thickness.filter(|v| !(*v > 0.0 && *v <= 1000.0)) {
+        return bad(format!(
+            "`thickness` = {v}, attendu entre 0 (exclu) et 1000"
+        ));
+    }
+    for (name, value) in [("step", node.step), ("unit", node.unit), ("max", node.max)] {
+        if let Some(v) = value.filter(|v| !(v.is_finite() && *v > 0.0)) {
+            return bad(format!("`{name}` = {v}, attendu plus grand que 0"));
+        }
+    }
+    Ok(())
+}
+
+/// Condition d'affichage (`visible_if`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Condition {
+    /// Chemin lu, comme `bind`.
+    pub path: String,
+    test: Test,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Test {
+    True,
+    False,
+    Compare(&'static str, String),
+}
+
+impl Condition {
+    /// Lit `chemin`, `!chemin` ou `chemin == valeur` (`!=`, `<`, `<=`, `>`, `>=`).
+    ///
+    /// # Errors
+    /// Message lisible avec les formes acceptées.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let (path, test) = ["==", "!=", "<=", ">=", "<", ">"]
+            .into_iter()
+            .find_map(|op| {
+                let (path, value) = text.split_once(op)?;
+                Some((path, Test::Compare(op, value.trim().to_owned())))
+            })
+            .or_else(|| Some((text.trim().strip_prefix('!')?, Test::False)))
+            .unwrap_or((text, Test::True));
+        let path = path.trim();
+        if path.split('.').count() < 2 || path.split('.').any(str::is_empty) {
+            return Err(format!(
+                "visible_if « {text} » illisible : attendu « Entité.Composant.champ », \
+                 « !Entité.Composant.champ » ou « Entité.Composant.champ == valeur »"
+            ));
+        }
+        Ok(Self {
+            path: path.to_owned(),
+            test,
+        })
+    }
+
+    /// Résultat pour la valeur trouvée au bout du chemin (`None` : chemin sans valeur, comme
+    /// vide).
+    #[must_use]
+    pub fn holds(&self, value: Option<&Value>) -> bool {
+        let truthy = match value {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(b)) => *b,
+            Some(Value::Number(n)) => n.as_f64().is_some_and(|n| n != 0.0),
+            Some(Value::String(s)) => !s.is_empty(),
+            Some(Value::Array(a)) => !a.is_empty(),
+            Some(Value::Object(_)) => true,
+        };
+        let (op, wanted) = match &self.test {
+            Test::True => return truthy,
+            Test::False => return !truthy,
+            Test::Compare(op, wanted) => (*op, wanted),
+        };
+        let number = value
+            .and_then(Value::as_f64)
+            .zip(wanted.parse::<f64>().ok());
+        let same = match (number, value) {
+            (Some((a, b)), _) => (a - b).abs() < 1e-6,
+            (None, Some(Value::String(s))) => s == wanted,
+            (None, Some(Value::Bool(b))) => wanted == if *b { "true" } else { "false" },
+            (None, Some(_)) => false,
+            (None, None) => wanted.is_empty(),
+        };
+        match op {
+            "==" => same,
+            "!=" => !same,
+            "<" => number.is_some_and(|(a, b)| a < b),
+            "<=" => number.is_some_and(|(a, b)| a <= b),
+            ">" => number.is_some_and(|(a, b)| a > b),
+            _ => number.is_some_and(|(a, b)| a >= b),
+        }
     }
 }
 
@@ -647,6 +792,10 @@ pub struct Bindings {
     pub entries: Vec<(WidgetId, String, Option<String>)>,
     /// Textes à trous : la valeur liée remplace `{}` (« Pains : {} »).
     pub templates: HashMap<WidgetId, String>,
+    /// Débuts de zone rouge liés (cadrans).
+    pub reds: Vec<(WidgetId, String)>,
+    /// Nœuds montrés sous condition.
+    pub conditions: Vec<(WidgetId, Condition)>,
     /// Cartes à remplir avec le monde.
     pub maps: Vec<(WidgetId, MapSource)>,
 }
@@ -750,8 +899,20 @@ impl Builder<'_> {
         }
     }
 
-    #[allow(clippy::too_many_lines)]
     fn node(&mut self, parent: WidgetId, node: &Node) -> Result<WidgetId, UiError> {
+        let w = self.build(parent, node)?;
+        if let Some(text) = &node.visible_if {
+            let condition = Condition::parse(text).map_err(|reason| UiError::Screen {
+                path: self.origin.clone(),
+                reason,
+            })?;
+            self.bindings.conditions.push((w, condition));
+        }
+        Ok(w)
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn build(&mut self, parent: WidgetId, node: &Node) -> Result<WidgetId, UiError> {
         let t = self.theme.clone();
         let text = self.translated(node.text.as_ref()).unwrap_or_default();
         let w = match node.kind {
@@ -929,6 +1090,29 @@ impl Builder<'_> {
                     glam::Vec2::new(width, height),
                     node.hint.as_deref() == Some("value"),
                 )
+            }
+            NodeType::Gauge => {
+                let color = self.color(node.color.as_ref(), t.accent)?;
+                let look = GaugeLook {
+                    start: node.start.unwrap_or(-135.0),
+                    sweep: node.sweep.unwrap_or(270.0),
+                    thickness: node.thickness.unwrap_or(10.0),
+                    color,
+                    track: self.color(node.background.as_ref(), hex(0xff_ff_ff, 0.18))?,
+                    step: node.step.unwrap_or(0.0),
+                    unit: node.unit.unwrap_or(0.0),
+                    red: node.red,
+                    needle: node.needle,
+                };
+                let side = px(node.width.as_ref()).or(px(node.height.as_ref()));
+                let value = node.value.as_ref().and_then(Value::as_f64).unwrap_or(0.0);
+                let max = node.max.unwrap_or(100.0);
+                let side = side.unwrap_or(GAUGE_SIZE);
+                let w = self.ui.gauge(parent, (value, max), look, side);
+                if let Some(path) = &node.bind_red {
+                    self.bindings.reds.push((w, path.clone()));
+                }
+                w
             }
             NodeType::Slot => {
                 let color = self.color(node.color.as_ref(), t.accent)?;
@@ -1207,4 +1391,18 @@ impl Builder<'_> {
         self.keyed(w, node);
         Ok(w)
     }
+}
+
+/// Champ d'un composant lu en suivant `path` ; un nombre désigne la case d'une liste
+/// (`standings.0`).
+#[must_use]
+pub fn field_at<'a>(
+    value: &'a Value,
+    path: impl IntoIterator<Item = &'a str>,
+) -> Option<&'a Value> {
+    path.into_iter()
+        .try_fold(value, |value, field| match field.parse::<usize>() {
+            Ok(index) if value.is_array() => value.get(index),
+            _ => value.get(field),
+        })
 }

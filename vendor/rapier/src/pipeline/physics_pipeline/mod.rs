@@ -23,6 +23,11 @@ mod test;
 #[cfg(test)]
 mod test_staged;
 
+/// SimpleEngine: spawned BVH pass, taken by the first of a worker and the join point.
+#[cfg(feature = "parallel")]
+type PendingBvh =
+    std::sync::Arc<std::sync::Mutex<Option<crate::geometry::DeferredBvhOptimize>>>;
+
 /// The main physics simulation engine that runs your physics world forward in time.
 ///
 /// Think of this as the "game loop" for your physics simulation. Each frame, you call
@@ -78,6 +83,9 @@ pub struct PhysicsPipeline {
     #[cfg(feature = "parallel")]
     deferred_bvh:
         std::sync::Mutex<Option<std::sync::mpsc::Receiver<crate::geometry::DeferredBvhOptimize>>>,
+    /// SimpleEngine: the spawned pass until a worker picks it up.
+    #[cfg(feature = "parallel")]
+    deferred_bvh_pending: PendingBvh,
     /// Deferred BVH optimization that had no spare worker to run on (single-threaded
     /// pool, or `parallel` off): run inline by `join_deferred_bvh_optimize`, i.e. at
     /// the same point of the step where the concurrent one is joined.
@@ -114,6 +122,8 @@ impl PhysicsPipeline {
             staged_solver: crate::dynamics::StagedIslandSolver::new(),
             #[cfg(feature = "parallel")]
             deferred_bvh: std::sync::Mutex::new(None),
+            #[cfg(feature = "parallel")]
+            deferred_bvh_pending: PendingBvh::default(),
             deferred_bvh_inline: None,
             #[cfg(all(feature = "parallel", not(feature = "unsync-callbacks")))]
             thread_pool: None,
@@ -136,6 +146,18 @@ impl PhysicsPipeline {
     fn join_deferred_bvh_optimize(&mut self, broad_phase: &mut BroadPhaseBvh) {
         #[cfg(feature = "parallel")]
         if let Some(rx) = self.deferred_bvh.get_mut().unwrap().take() {
+            // SimpleEngine: not started yet, the pass runs here. Waiting for it would deadlock
+            // when several worlds share a pool and all its workers are at this very point.
+            let pending = self
+                .deferred_bvh_pending
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
+            if let Some(mut task) = pending {
+                task.run();
+                broad_phase.finish_deferred_optimize(task);
+                return;
+            }
             let task = rx.recv().expect("the deferred BVH optimization task died");
             broad_phase.finish_deferred_optimize(task);
             return;

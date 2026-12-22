@@ -63,6 +63,7 @@ pub const TRACKED_EXTENSIONS: &[&str] = &[
     "secine",
     "setrail",
     "seproc",
+    "sepatine",
     "sebrain",
     "sedemo",
     "setalk",
@@ -880,6 +881,17 @@ pub fn asset_path(base: &Path, reference: &str) -> PathBuf {
         }
     }
     direct
+}
+
+/// Fichier `reference` dans le premier dossier d'assets déclaré ([`register_asset_root`]) qui
+/// l'a, pour un système qui ne connaît pas le dossier du jeu.
+#[must_use]
+pub fn declared_asset(reference: &str) -> Option<PathBuf> {
+    let roots = ROOTS.read().unwrap_or_else(PoisonError::into_inner).clone();
+    roots
+        .iter()
+        .map(|root| asset_path(root, reference))
+        .find(|path| path.is_file())
 }
 
 /// Filtrage 2D imposé à l'image `reference` par sa fiche (`nearest` ou `linear`).
