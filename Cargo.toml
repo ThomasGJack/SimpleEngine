@@ -57,6 +57,7 @@ members = [
     "crates/installer",
     "crates/vcs",
     "crates/collab",
+    "crates/creator",
     "crates/proc",
     "crates/xr",
     "crates/openxr",
@@ -152,6 +153,7 @@ se_store = { path = "crates/store" }
 se_community = { path = "crates/community" }
 se_mods = { path = "crates/mods" }
 se_native_mods = { path = "crates/native_mods" }
+se_creator = { path = "crates/creator" }
 se_portal = { path = "crates/portal" }
 se_walk = { path = "crates/walk" }
 se_starter = { path = "crates/starter" }
@@ -247,6 +249,8 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["r
 tracing-tracy = "0.12"
 # Phase 64 : langue de l'interface du système (Windows, macOS ; Linux par variables d'environnement)
 sys-locale = "0.3"
+# Phase 130 : voix en Opus, écrite en Rust, sans autre dépendance.
+ruopus = { version = "0.2", default-features = false, features = ["std"] }
 # Phase 35 (paquets réseau) et 60 (pipeline d'assets : KTX2, archives, PSD) : zstd
 # Phase 148 : ce nom désigne `crates/zstd` (voir `[patch.crates-io]` en bas), un codec en Rust.
 zstd = { version = "0.14", default-features = false }

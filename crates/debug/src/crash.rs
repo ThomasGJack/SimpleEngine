@@ -53,6 +53,9 @@ pub struct CrashReport {
     pub recent_logs: Vec<String>,
     /// Scène ouverte au moment du crash.
     pub scene: Option<String>,
+    /// Jeu lancé, si le programme en ouvre un (phase 164 : le rapport part à son créateur).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game: Option<String>,
 }
 
 /// Résumé d'un rapport (pour une liste).
@@ -76,6 +79,7 @@ struct Context {
     dir: Option<PathBuf>,
     logs: VecDeque<String>,
     scene: Option<String>,
+    game: Option<String>,
 }
 
 static CONTEXT: Mutex<Context> = Mutex::new(Context {
@@ -84,6 +88,7 @@ static CONTEXT: Mutex<Context> = Mutex::new(Context {
     dir: None,
     logs: VecDeque::new(),
     scene: None,
+    game: None,
 });
 
 fn context() -> std::sync::MutexGuard<'static, Context> {
@@ -142,6 +147,13 @@ pub fn set_scene(scene: Option<&str>) {
     context().scene = scene.map(str::to_owned);
 }
 
+/// Note le jeu lancé et sa version : la version remplace celle du moteur dans le rapport.
+pub fn set_game(name: &str, version: &str) {
+    let mut ctx = context();
+    ctx.game = Some(name.to_owned());
+    version.clone_into(&mut ctx.app_version);
+}
+
 fn now_unix() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -190,6 +202,7 @@ pub fn build_report(message: String, location: Option<String>) -> CrashReport {
         backtrace,
         recent_logs: ctx.logs.iter().cloned().collect(),
         scene: ctx.scene.clone(),
+        game: ctx.game.clone(),
     }
 }
 

@@ -15,8 +15,7 @@ use se_chat::{ChatChannel, ChatConfig, ChatFilter, ChatHub, VoiceAction};
 use se_mcp::{Permission, ToolContent, ToolDef};
 use se_net::NetServer;
 use se_voice::{
-    AdpcmCodec, Attenuation, FRAME_MS, UpFrame, VoiceConfig, VoiceRouter, bot_pitch,
-    parse_frequency, tone_frame,
+    Attenuation, BITRATE, FRAME_MS, SAMPLE_RATE, UpFrame, VoiceConfig, VoiceRouter, parse_frequency,
 };
 use serde_json::{Map, Value, json};
 
@@ -30,9 +29,10 @@ pub const CHAT_CONFIG_FILE: &str = "chat.toml";
 pub const VOICE_CONFIG_FILE: &str = "voice.toml";
 
 /// Bots qui parlent (voix synthétique).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 pub struct BotVoices {
     talking: BTreeSet<u32>,
+    voices: se_voice::BotVoices,
     seq: u64,
     owed_ms: f32,
 }
@@ -157,7 +157,10 @@ impl Social {
             let seq = self.bots.seq;
             self.bots.seq += 1;
             for id in &self.bots.talking {
-                let audio = AdpcmCodec::encode_frame(&tone_frame(bot_pitch(*id), 0.4, seq));
+                // Codec en panne : le bot se tait, le serveur continue.
+                let Ok(audio) = self.bots.voices.frame(*id, seq) else {
+                    continue;
+                };
                 frames.push((
                     *id,
                     UpFrame {
@@ -316,6 +319,12 @@ pub fn social_tool_defs() -> Vec<ToolDef> {
         ToolDef {
             name: "voice_stats",
             description: "Mesures de la voix : codec, rayon et courbe d'atténuation, orateurs et trames du dernier tick, voix écartées par la limite par auditeur, coût du routage (µs, dernier / moyen / max), coût total chat + voix par tick, débit voix par auditeur (octets/s moyen / max), bots qui parlent, statistiques du chat, gain à 0, 5, 10, 15, 20, 25 m.",
+            schema: object(json!({}), &[]),
+            permission: Permission::Read,
+        },
+        ToolDef {
+            name: "voice_codec_check",
+            description: "Compare le codec de la voix (Opus) à l'ancien (ADPCM) sur la même voix de synthèse : débit (kbit/s), écart entendu avec l'original (0 = identique, distorsion spectrale de Bark) sur toute la bande et sur celle du téléphone, écart quand une trame sur dix se perd. `ok` : Opus consomme moins à qualité au moins égale.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
         },
@@ -523,7 +532,7 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Opt
             );
             json_out(
                 json!({
-                    "codec": "ima-adpcm 8 kHz, trames de 20 ms (32 kbit/s)",
+                    "codec": format!("opus {} kHz, trames de {FRAME_MS} ms ({} kbit/s)", SAMPLE_RATE / 1000, BITRATE / 1000),
                     "config": config,
                     "router": stats,
                     "social_tick_us": social.last_us.round(),
@@ -535,6 +544,20 @@ pub fn call(game: &mut GameServer, tool: &str, args: &Map<String, Value>) -> Opt
                 summary,
             )
         }
+        "voice_codec_check" => se_voice::check_codecs()
+            .map_err(|e| e.to_string())
+            .and_then(|check| {
+                let [new, old] = &check.scores;
+                let summary = format!(
+                    "Opus {:.1} kbit/s contre {:.1}, écart entendu {:.4} contre {:.4} : {}",
+                    new.kbps,
+                    old.kbps,
+                    new.distortion,
+                    old.distortion,
+                    if check.ok { "conforme" } else { "insuffisant" }
+                );
+                json_out(json!(check), summary)
+            }),
         "voice_bots_talk" => {
             let on = args.get("on").and_then(Value::as_bool).unwrap_or(true);
             let n = args.get("n").and_then(Value::as_u64).map(|n| n as usize);

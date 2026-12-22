@@ -29,7 +29,9 @@ fuzz_target!(|data: &[u8]| {
         }
         2 => {
             if let Ok(frame) = se_voice::frame::UpFrame::decode(rest) {
-                let _ = se_voice::codec::AdpcmCodec::decode_frame(&frame.audio);
+                if let Ok(mut voice) = se_voice::VoiceDecoder::new() {
+                    let _ = voice.decode(&frame.audio);
+                }
             }
         }
         _ => {

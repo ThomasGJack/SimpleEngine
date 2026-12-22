@@ -259,6 +259,12 @@ fn readonly_hint(message: String) -> String {
 }
 
 impl ScriptHost {
+    /// Registre de composants des scripts.
+    #[must_use]
+    pub fn registry(&self) -> &ComponentRegistry {
+        &self.registry
+    }
+
     /// Hôte pour les scripts du dossier `root`, avec le registre de composants du moteur
     /// (il doit contenir `Script`, voir [`crate::register_script_component`]).
     ///

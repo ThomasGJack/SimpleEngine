@@ -23,6 +23,7 @@ pub mod shard_tools;
 pub mod shutdown;
 pub mod smoothing;
 pub mod social;
+pub mod world_sounds;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -120,6 +121,8 @@ pub struct GameServer {
     pub race: Option<se_race::net::RaceHost>,
     /// Phase 135 : joueurs annoncés aux scripts.
     script_players: script_players::ScriptPlayers,
+    /// Phase 130 : sons du monde déjà envoyés à chaque joueur.
+    world_sounds: se_audio::contact::WorldSoundSender,
     next_tick: Instant,
     last_receive: Instant,
 }
@@ -343,6 +346,9 @@ impl GameServer {
             race.configure(&mut config);
         }
         let mut net = NetServer::bind(&config, replication)?;
+        if restored {
+            net.resume_at(engine.tick_count());
+        }
         // Phase 115 : joueurs et bots marchent dans le monde physique, avec la règle que les
         // clients rejouent. Le décor est posé avant la première arrivée.
         let walk = se_walk::WalkConfig::from_section(config.character.as_ref(), config.is_3d())
@@ -406,6 +412,7 @@ impl GameServer {
             city,
             race,
             script_players: script_players::ScriptPlayers::default(),
+            world_sounds: se_audio::contact::WorldSoundSender::default(),
             next_tick: now,
             last_receive: now,
         })
@@ -487,13 +494,14 @@ impl GameServer {
                 }
             }
             equip_3d_avatars(&mut self.engine.world);
+            // Aussi sans scripts : les zones, les PNJ et les pas reconnaissent les joueurs.
+            self.script_players
+                .update(&mut self.engine.world, &self.engine.registry);
             if self
                 .engine
                 .world
                 .contains_non_send::<se_script::ScriptHost>()
             {
-                self.script_players
-                    .update(&mut self.engine.world, &self.engine.registry);
                 script_net::receive(&mut self.net, &mut self.engine.world);
             }
         }
@@ -541,6 +549,12 @@ impl GameServer {
             p.commit(&changed);
         }
         self.net.send(&mut self.engine.world, &self.engine.registry);
+        world_sounds::send(
+            &mut self.world_sounds,
+            &mut self.net,
+            &mut self.engine.world,
+            step,
+        );
         se_destruction::stream::send(&mut self.net, &mut self.engine.world);
         let step = self.engine.step().as_secs_f32();
         self.net.sync_environment(&mut self.engine.world, step);

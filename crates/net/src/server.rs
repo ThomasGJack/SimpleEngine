@@ -1247,6 +1247,12 @@ impl NetServer {
         self.tick
     }
 
+    /// Reprend au tick d'un monde restauré, avant l'arrivée du premier joueur : les clients
+    /// comparent le tick reçu à ceux notés dans les composants (animations, interactions).
+    pub fn resume_at(&mut self, tick: u64) {
+        self.tick = tick as u32;
+    }
+
     /// Octets (charge utile) envoyés au dernier tick, tous spectateurs confondus.
     #[must_use]
     pub fn bytes_sent_last_tick(&self) -> usize {

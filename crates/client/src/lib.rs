@@ -48,6 +48,7 @@ pub mod net_game;
 pub mod net_graph;
 pub mod pacing;
 pub mod pick;
+pub mod player_data;
 pub mod pong;
 pub mod race_net;
 pub mod race_view;

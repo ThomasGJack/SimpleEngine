@@ -158,6 +158,23 @@ pub fn ray_in(
     ray_where(world, query, filter, &|_| true)
 }
 
+/// Point de surface le plus proche de `at`, à moins de `reach` mètres. `None` si rien n'est à
+/// portée ou si `at` est déjà dans un solide.
+#[must_use]
+pub fn nearest_in(
+    world: &rp::PhysicsWorld,
+    at: Vec3,
+    reach: f32,
+    filter: &QueryFilter3d,
+) -> Option<Vec3> {
+    let (_, near) = filter.with(&|_| true, |f| {
+        world
+            .query_pipeline_with_filter(f)
+            .project_point(v(at), reach, true)
+    })?;
+    (!near.is_inside).then(|| from_v(near.point))
+}
+
 fn ray_where(
     world: &rp::PhysicsWorld,
     query: &RayQuery3d,
