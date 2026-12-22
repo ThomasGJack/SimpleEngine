@@ -25,6 +25,7 @@ use std::sync::Arc;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Changed, Or, QueryState, With};
 use bevy_ecs::resource::Resource;
+use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::{EntityId, MatterLibrary, Signal, Signals};
@@ -42,6 +43,7 @@ pub use authoring::{
 };
 pub use circuit::Circuit;
 use circuit::{Event, NewWire, Unit};
+pub use storm::fall_from_the_sky;
 
 /// Ce qui entoure les circuits (eau, gens, objets) est relu tous les ce nombre de pas.
 const LOOK: u64 = 4;
@@ -113,7 +115,7 @@ impl Cache {
 pub fn install_electricity(engine: &mut Engine) {
     engine.world.insert_resource(Cache::default());
     engine.world.insert_resource(ElectricReport::default());
-    engine.add_fixed_systems(electric_step);
+    engine.add_fixed_systems((storm::fall_from_the_sky, electric_step).chain());
 }
 
 /// Composants calculés au serveur que les clients reçoivent.
@@ -143,7 +145,14 @@ pub fn electric_step(
             .is_some_and(|c| c.built || !c.problems.is_empty())
         {
             world.insert_resource(Cache::default());
-            world.insert_resource(ElectricReport::default());
+            // Le dernier coup de foudre reste lisible une fois l'éclair effacé.
+            let strike = world
+                .remove_resource::<ElectricReport>()
+                .and_then(|r| r.strike);
+            world.insert_resource(ElectricReport {
+                strike,
+                ..ElectricReport::default()
+            });
         }
         return;
     }

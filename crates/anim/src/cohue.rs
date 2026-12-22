@@ -202,9 +202,9 @@ impl GaitSpeeds {
 fn step_strolls(world: &mut World, dt: f32) {
     let mut query = world.query::<(&mut Stroll, &mut Transform3d)>();
     for (mut stroll, mut transform) in query.iter_mut(world) {
-        stroll.time += dt;
         let cycle = 20.0;
-        let paused = stroll.pause > 0.0 && (stroll.time % cycle) < stroll.pause;
+        stroll.time = (stroll.time + dt) % cycle;
+        let paused = stroll.pause > 0.0 && stroll.time < stroll.pause;
         if paused || stroll.speed <= 0.0 {
             continue;
         }

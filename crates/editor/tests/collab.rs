@@ -3,6 +3,9 @@
 //! même temps. Les trois scènes finissent identiques, la présence est visible.
 #![allow(clippy::unwrap_used)]
 
+#[path = "commun/hasard.rs"]
+mod hasard;
+
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -67,9 +70,13 @@ struct Host {
 
 impl Host {
     fn start() -> Self {
+        Self::named("hote")
+    }
+
+    fn named(tag: &'static str) -> Self {
         let (jobs, rx) = std::sync::mpsc::channel::<Job>();
         let thread = std::thread::spawn(move || {
-            let (mut s, dir) = editor("hote");
+            let (mut s, dir) = editor(tag);
             loop {
                 match rx.recv_timeout(Duration::from_millis(5)) {
                     Ok(job) => job(&mut s),
@@ -227,5 +234,163 @@ fn two_editors_and_an_ai_edit_the_same_scene() {
     drop(host);
     for d in [d2, d3, d4] {
         let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// Essayer le jeu pendant que les autres modifient la scène : à l'arrêt, leur travail est là,
+/// la partie n'a rien laissé chez eux, et la scène de l'hôte est à enregistrer.
+#[test]
+fn playing_never_loses_the_work_of_the_others() {
+    let host = Host::start();
+    let caisse = host.run(|s| {
+        s.create_entity("caisse", [0.0, 0.0]);
+        s.save_scene();
+        assert!(!s.has_unsaved_changes());
+        s.selected.unwrap()
+    });
+    let status: Value = serde_json::from_str(
+        &host.run(|s| tool(s, "collab_host", json!({ "port": 0, "name": "Thomas" }))),
+    )
+    .unwrap();
+    let address = status["address"].as_str().unwrap().to_owned();
+    let token = status["token"].as_str().unwrap().to_owned();
+    let (mut alice, dir) = editor("alice_joue");
+    alice
+        .collab_join(&address, &token, "Alice", se_collab::PeerKind::Human)
+        .unwrap();
+    frames("connectés", &mut [&mut alice], |e| peers(e[0]) == 2);
+
+    let place = move |s: &mut EditorState, x: f32| {
+        tool(
+            s,
+            "set_component",
+            json!({ "id": caisse.0, "name": "Transform", "value": { "translation": [x, 1.0] } }),
+        );
+    };
+    let same = |what: &str, alice: &mut EditorState, text: &str| {
+        frames(what, &mut [alice], |e| {
+            let reference = host.run(snapshot);
+            reference.contains(text) && snapshot(e[0]) == reference
+        });
+    };
+    // Chacun joue pendant que l'autre travaille.
+    host.run(|s| s.play());
+    place(&mut alice, 7.0);
+    alice.create_entity("arbre", [2.0, 2.0]);
+    host.run(move |s| place(s, -50.0));
+    for _ in 0..40 {
+        alice.update(Duration::from_millis(16));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(
+        snapshot(&mut alice).contains("[7.0,1.0]"),
+        "la partie de l'hôte ne change rien chez Alice"
+    );
+    assert!(!host.run(snapshot).contains("arbre"), "l'hôte joue encore");
+    host.run(|s| s.stop());
+    same("arrêt de l'hôte", &mut alice, "arbre");
+    assert!(snapshot(&mut alice).contains("[7.0,1.0]"));
+    assert!(host.run(|s| s.has_unsaved_changes()));
+
+    alice.play();
+    host.run(move |s| place(s, 3.0));
+    host.run(|s| s.create_entity("rocher", [0.0, 0.0]));
+    alice.create_entity("éphémère", [0.0, 0.0]);
+    for _ in 0..40 {
+        alice.update(Duration::from_millis(16));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    alice.stop();
+    same("arrêt d'Alice", &mut alice, "rocher");
+    assert!(!snapshot(&mut alice).contains("éphémère"));
+    // Et le travail reprend.
+    alice.create_entity("banc", [0.0, 0.0]);
+    same("après la partie", &mut alice, "banc");
+    drop(host);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Trois éditeurs modifient, annulent, jouent et arrêtent au hasard en même temps : quand tout
+/// se calme, ils ont la même scène.
+#[test]
+fn random_edits_of_three_editors_end_the_same() {
+    for seed in hasard::seeds(8) {
+        let host = Host::named("trio_hote");
+        let (address, token) = host.run(move |s| {
+            let mut rng = hasard::Rng(seed * 77 + 5);
+            for _ in 0..6 {
+                hasard::edit(s, &mut rng);
+            }
+            s.collab_host(0, false, "hôte").unwrap();
+            let status = s.collab_status();
+            let text = |k: &str| status[k].as_str().unwrap().to_owned();
+            (text("address"), text("token"))
+        });
+        let editors = [host, Host::named("trio_alice"), Host::named("trio_ia")];
+        for guest in &editors[1..] {
+            let (address, token) = (address.clone(), token.clone());
+            guest
+                .run(move |s| s.collab_join(&address, &token, "x", se_collab::PeerKind::Human))
+                .unwrap();
+        }
+        let mut rngs = [1, 2, 3].map(|k| hasard::Rng(seed * 1000 + k));
+        for _ in 0..80 {
+            for (editor, rng) in editors.iter().zip(&mut rngs) {
+                let action = rng.below(20);
+                let mut own = hasard::Rng(rng.below(1 << 30) as u64 + 1);
+                editor.run(move |s| match action {
+                    0 | 1 => s.undo(),
+                    2 => s.redo(),
+                    3 => s.play(),
+                    4 | 5 => s.stop(),
+                    _ => {
+                        hasard::edit(s, &mut own);
+                    }
+                });
+            }
+        }
+        for editor in &editors {
+            editor.run(|s| s.stop());
+        }
+        let start = Instant::now();
+        loop {
+            let shots: Vec<Value> = editors.iter().map(|e| e.run(hasard::shot)).collect();
+            // La place d'un enfant est recalculée depuis son parent : un arrondi près.
+            let same = |a: &Value, b: &Value| {
+                let mut found = Vec::new();
+                hasard::gaps_beyond(a, b, 1e-4, "", &mut found);
+                found.is_empty()
+            };
+            if same(&shots[0], &shots[1]) && same(&shots[0], &shots[2]) {
+                // Encore la même après un instant : rien n'était en route.
+                std::thread::sleep(Duration::from_millis(60));
+                if editors
+                    .iter()
+                    .all(|e| same(&e.run(hasard::shot), &shots[0]))
+                {
+                    break;
+                }
+            }
+            if start.elapsed() > Duration::from_secs(5) {
+                for k in 1..3 {
+                    let mut found = Vec::new();
+                    hasard::gaps(&shots[0], &shots[k], "", &mut found);
+                    println!("éditeur {k} : {}", found.join("\n"));
+                    // L'objet fautif et ses parents, chez l'hôte puis chez l'invité.
+                    let mut id = found
+                        .first()
+                        .and_then(|g| g.split('/').nth(1)?.split(' ').next())
+                        .map(str::to_owned);
+                    while let Some(at) = id {
+                        println!("  {at}\n    {}\n    {}", shots[0][&at], shots[k][&at]);
+                        id = shots[0][&at]["Parent"]["id"]
+                            .as_u64()
+                            .map(|n| n.to_string());
+                    }
+                }
+                panic!("graine {seed} : scènes différentes");
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
     }
 }

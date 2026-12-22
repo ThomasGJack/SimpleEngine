@@ -37,6 +37,8 @@ Le ciel vivant remplace la météo unique par de vrais nuages et des averses qui
 | `sky_forecast` | quand il pleuvra à chaque lieu, combien, et les prochains éclairs, sans lancer le jeu |
 | `remove_weather` | retirer un phénomène |
 
+Les éclairs qui touchent le sol frappent pour de vrai : ils allument, blessent et grillent les appareils électriques. Pour un orage de décor, sans danger, demandez `lightning: 0`. La pluie éteint les feux qu'elle arrose.
+
 Une scène d'avant garde son ciel simple jusqu'au premier `set_sky` ou `add_weather`. Scène d'exemple : `scenes/orage.sescene`.
 
 ### Fumée, feu et explosions
