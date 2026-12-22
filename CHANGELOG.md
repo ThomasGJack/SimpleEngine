@@ -7,10 +7,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
-<<<<<<< HEAD
 - **Éditeur redessiné.** Un accueil avec trois débuts clairs : nouveau jeu, premier jeu guidé, brancher une IA. Des panneaux aux noms simples (Objets, Scène, Fichiers, Messages), des icônes, des vignettes pour chaque modèle et chaque image, et des réglages en champs au lieu de texte JSON. Thème sombre ou clair, affichage simple ou complet, taille réglable, recherche partout avec Ctrl+K.
 - **Animations de l'éditeur.** Cartes qui se soulèvent, outil choisi qui glisse, cadre lumineux pendant la partie, messages qui passent à l'écran quand une scène est sauvegardée ou qu'une erreur arrive. Tout se coupe dans Paramètres > Affichage.
-=======
 - **Cinématiques et trajets dans le jeu.** `cine.play("cine/intro.secine")` et `trail.play(self, "trails/ronde.setrail")` les lancent d'un script ; sans script, les composants `CinePlayback` et `TrailPlayback` démarrent avec la scène. Un jeu compilé les joue comme l'éditeur.
 - **Licences jointes aux jeux compilés.** Chaque build contient `LICENCES.txt`, avec la mention obligatoire du moteur et les crédits du projet.
 - **Des chocs qui collent à la carrosserie.** La forme de collision d'une voiture, d'une moto ou d'un bateau est tirée de son modèle 3D : pare-chocs, capot, pare-brise, toit et flancs touchent là où on les voit, à 3 cm près, sans les roues ni les rétroviseurs. C'est vrai entre voitures, contre les murs et les poteaux, en jeu libre comme en course, au serveur comme chez le joueur. Une voiture ne traverse plus un mur mince, même en toupie.
@@ -19,7 +17,6 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Voir les collisions.** La touche **F9**, en jeu et dans l'éditeur, dessine les formes de collision par-dessus les modèles ; l'IA le fait avec `physics_show`.
 - **Menus et affichages dans le navigateur.** Les écrans `.seui` d'un jeu en ligne s'affichent dans la page comme sur PC : score, boutons, pause avec Échap, options et volumes gardés d'une visite à l'autre. Entrée ouvre une ligne pour écrire aux autres joueurs.
 - **Un script du serveur commande les écrans d'un joueur.** `ui.open("boutique", false, joueur)`, `ui.set("hud.score", 12, joueur)` et `ui.close(joueur)` marchent sur PC et dans le navigateur ; les boutons reviennent au serveur par `net.on("ui.action", …)`. Dans un écran, `@joueur` désigne le joueur qui regarde.
->>>>>>> origin/chore/integration-lot-8
 - **Brancher une IA en quelques clics.** Menu **Aide > Brancher une IA** : l'éditeur trouve Claude Desktop, Claude Code, Codex, Gemini CLI, Cursor, VS Code ou LM Studio, montre le texte exact à ajouter à leurs réglages et l'écrit si tu l'acceptes. Il essaie ensuite la connexion pour de vrai, explique ce qui bloque et propose une première phrase. Aucun jeton n'est affiché ni copié dans ces réglages, la connexion reste sur l'ordinateur, et **Débrancher** retire l'accès aussitôt. Le branchement suit l'éditeur ouvert, quel que soit le projet : un projet ouvert par double-clic ne demande plus un autre jeton.
 - **Cinq parcours guidés.** Premier jeu 2D, monde 3D, jeu de voiture, jeu en ligne, créer en parlant à une IA : 5 à 8 minutes chacun, depuis l'accueil ou le menu Aide. Ils montrent où cliquer et ne font rien à ta place. Par MCP : `tutorial_start` avec `guide`.
 - **De l'aide au bon endroit.** Un « ? » à côté des composants de l'inspecteur, un panneau **Apprendre** avec recherche, exemples à ouvrir et liens vers le wiki. Outil MCP `search_help`.
