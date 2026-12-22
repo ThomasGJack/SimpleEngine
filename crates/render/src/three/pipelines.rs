@@ -64,7 +64,7 @@ pub(crate) fn both<A: Send, B: Send>(
     (a, b)
 }
 
-/// Le navigateur n'a qu'un fil : `a` puis `b`.
+/// Exécute `a` puis `b` : le navigateur n'a qu'un fil.
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn both<A, B>(a: impl FnOnce() -> A, b: impl FnOnce() -> B) -> (A, B) {
     (a(), b())
