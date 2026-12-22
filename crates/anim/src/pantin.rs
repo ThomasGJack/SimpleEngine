@@ -1297,6 +1297,8 @@ pub fn export_glb(
 // ---------------------------------------------------------------------------------------
 
 /// Gestes reconnus par [`from_text`] : (nom, mots-clés).
+///
+/// `coup_epee` agit : il avance d'un pas et porte l'événement `hit` à l'image de l'impact.
 pub const TEXT_GESTURES: &[(&str, &[&str])] = &[
     (
         "salut",
@@ -1347,10 +1349,46 @@ pub const TEXT_GESTURES: &[(&str, &[&str])] = &[
     ),
     ("danse", &["danse", "dance"]),
     (
+        STRIKE,
+        &[
+            "coup d'épée",
+            "coup d'epee",
+            "coup d’épée",
+            "coups d'épée",
+            "donne un coup",
+            "frappe",
+            "attaque",
+            "sword",
+            "slash",
+        ],
+    ),
+    (
         "etire",
         &["s'étire", "s'etire", "étire", "etire", "stretch"],
     ),
 ];
+
+/// Geste d'attaque : le seul qui blesse et avance.
+const STRIKE: &str = "coup_epee";
+/// Longueur du pas d'un coup d'épée (m).
+const STRIKE_STEP: f32 = 0.9;
+/// Fraction du geste où la lame touche.
+const STRIKE_HIT: f32 = 0.5;
+
+/// Avancée du corps pendant un coup d'épée, à la fraction `f` du geste (0 → 1).
+fn strike_advance(f: f32) -> f32 {
+    // Fente jusqu'à l'impact, puis le corps finit de passer au-dessus du pied avant.
+    let ramp = |a: f32, b: f32| Curve::Smooth.apply(((f - a) / (b - a)).clamp(0.0, 1.0));
+    0.65 * ramp(0.24, STRIKE_HIT) + 0.35 * ramp(0.6, 0.92)
+}
+
+/// Pas d'un coup d'épée entre les fractions `from` et `to` du geste : avancée du pied dans
+/// le monde (0 → 1) et hauteur levée (m).
+fn strike_foot(f: f32, from: f32, to: f32) -> (f32, f32) {
+    let x = ((f - from) / (to - from)).clamp(0.0, 1.0);
+    let lift = 0.09 * (std::f32::consts::PI * x).sin();
+    (Curve::Smooth.apply(x), lift)
+}
 
 /// Repère des os standard d'un squelette (noms du moteur ou Mixamo).
 struct Rig<'a> {
@@ -1447,6 +1485,10 @@ impl Writer<'_, '_> {
 
     /// Cibles IK de l'extrémité standard : (fraction, cible, poids).
     fn reach(&mut self, standard: &str, keys: &[(f32, Vec3, f32)]) {
+        self.reach_curve(standard, keys, Curve::Smooth);
+    }
+
+    fn reach_curve(&mut self, standard: &str, keys: &[(f32, Vec3, f32)], curve: Curve) {
         if let Some(bone) = self.rig.bone(standard) {
             for &(f, target, weight) in keys {
                 let t = self.at(f);
@@ -1458,7 +1500,7 @@ impl Writer<'_, '_> {
                         target: target.to_array(),
                         pole: None,
                         weight,
-                        curve: Curve::Smooth,
+                        curve,
                     },
                 );
             }
@@ -1703,24 +1745,87 @@ fn gesture(w: &mut Writer<'_, '_>, name: &str) {
                 &[(0.0, 0.0), (0.35, 10.0), (0.75, 10.0), (1.0, 0.0)],
             );
         }
+        STRIKE => strike(w, hand_r, shoulder_r, out_r),
         _ => {}
     }
 }
 
-/// Crée un clip depuis un texte (« salue de la main puis fait une révérence ») : les gestes
-/// reconnus ([`TEXT_GESTURES`]) sont enchaînés dans l'ordre du texte et se partagent la
-/// durée. Les gestes sont calculés depuis la géométrie du squelette (repère du modèle, IK
-/// pour les mains et les pieds) : ils marchent sur n'importe quel personnage humanoïde.
-///
-/// # Errors
-/// Aucun geste reconnu (avec la liste des gestes), durée invalide.
-pub fn from_text(
-    text: &str,
-    skeleton: &Skeleton,
-    model: &str,
-    name: &str,
-    duration: f32,
-) -> Result<(AuthoredClip, Vec<&'static str>), String> {
+/// Coup d'épée : armer derrière l'épaule, fente avant, coupe en diagonale, retour. Le
+/// personnage avance vraiment ([`STRIKE_STEP`]) : chaque pied posé reste à sa place dans le
+/// monde, le corps passe au-dessus.
+fn strike(w: &mut Writer<'_, '_>, hand: Vec3, shoulder: Vec3, out: Vec3) {
+    let rig = w.rig;
+    let forward = Vec3::NEG_Z;
+    let start = w.clip.root.sample(w.start).offset;
+    let foot_r = rig.pos("pied.D").unwrap_or(Vec3::new(0.1, 0.1, 0.0));
+    let foot_l = rig.pos("pied.G").unwrap_or(Vec3::new(-0.1, 0.1, 0.0));
+    // Une clé tous les quarantièmes du geste : le pied posé suit le corps.
+    let steps = 40;
+    let (mut keys_l, mut keys_r) = (Vec::new(), Vec::new());
+    for i in 0..=steps {
+        let f = i as f32 / steps as f32;
+        let body = strike_advance(f);
+        let weight = (f / 0.1).min((1.0 - f) / 0.04).clamp(0.0, 1.0);
+        for (keys, rest, (moved, lift)) in [
+            (&mut keys_l, foot_l, strike_foot(f, 0.22, 0.46)),
+            (&mut keys_r, foot_r, strike_foot(f, 0.62, 0.92)),
+        ] {
+            let target = rest + forward * (STRIKE_STEP * (moved - body)) + Vec3::Y * lift;
+            keys.push((f, target, weight));
+        }
+        let key = RootKey::from_offset(w.at(f), start + forward * (STRIKE_STEP * body));
+        let _ = w.clip.set_root_key(key);
+    }
+    w.reach_curve("pied.G", &keys_l, Curve::Linear);
+    w.reach_curve("pied.D", &keys_r, Curve::Linear);
+    let down = |y: f32| Vec3::Y * y;
+    w.translate(
+        "bassin",
+        &[
+            (0.0, Vec3::ZERO),
+            (0.22, down(-0.04)),
+            (STRIKE_HIT, down(-0.14)),
+            (0.62, down(-0.13)),
+            (0.92, down(-0.02)),
+            (1.0, Vec3::ZERO),
+        ],
+    );
+    let side = out.x.signum();
+    w.rotate(
+        "torse",
+        Vec3::Y,
+        &[
+            (0.0, 0.0),
+            (0.24, -32.0 * side),
+            (STRIKE_HIT, 18.0 * side),
+            (0.6, 32.0 * side),
+            (1.0, 0.0),
+        ],
+    );
+    let raised = shoulder + out * 0.16 + Vec3::Y * 0.3 - forward * 0.12;
+    let hit = shoulder - out * 0.06 + Vec3::Y * -0.12 + forward * 0.52;
+    let low = shoulder - out * 0.42 + Vec3::Y * -0.5 + forward * 0.3;
+    w.reach(
+        "main.D",
+        &[
+            (0.0, hand, 0.0),
+            (0.24, raised, 1.0),
+            (0.36, raised, 1.0),
+            (STRIKE_HIT, hit, 1.0),
+            (0.6, low, 1.0),
+            (0.72, low, 1.0),
+            (1.0, hand, 0.0),
+        ],
+    );
+    let _ = w.clip.set_event(ClipEvent {
+        t: w.at(STRIKE_HIT),
+        name: "hit".to_owned(),
+        data: serde_json::json!({ "damage": 25, "reach": 1.6, "arc": 100 }),
+    });
+}
+
+/// Gestes reconnus dans un texte, dans l'ordre du texte.
+fn gestures_in(text: &str) -> Vec<&'static str> {
     let lower = text.to_lowercase();
     let mut found: Vec<(usize, &'static str)> = Vec::new();
     let mut taken: Vec<(usize, usize)> = Vec::new();
@@ -1740,7 +1845,35 @@ pub fn from_text(
         }
     }
     found.sort_by_key(|(at, _)| *at);
-    let gestures: Vec<&'static str> = found.into_iter().map(|(_, g)| g).collect();
+    found.into_iter().map(|(_, g)| g).collect()
+}
+
+/// Durée naturelle d'un texte (s) : une seconde par coup s'il n'y a que des coups, sinon 10.
+#[must_use]
+pub fn text_duration(text: &str) -> f32 {
+    let gestures = gestures_in(text);
+    if !gestures.is_empty() && gestures.iter().all(|g| *g == STRIKE) {
+        gestures.len() as f32
+    } else {
+        10.0
+    }
+}
+
+/// Crée un clip depuis un texte (« salue de la main puis fait une révérence ») : les gestes
+/// reconnus ([`TEXT_GESTURES`]) sont enchaînés dans l'ordre du texte et se partagent la
+/// durée. Les gestes sont calculés depuis la géométrie du squelette (repère du modèle, IK
+/// pour les mains et les pieds) : ils marchent sur n'importe quel personnage humanoïde.
+///
+/// # Errors
+/// Aucun geste reconnu (avec la liste des gestes), durée invalide.
+pub fn from_text(
+    text: &str,
+    skeleton: &Skeleton,
+    model: &str,
+    name: &str,
+    duration: f32,
+) -> Result<(AuthoredClip, Vec<&'static str>), String> {
+    let gestures = gestures_in(text);
     if gestures.is_empty() {
         return Err(format!(
             "aucun geste reconnu dans « {text} » ; gestes : {}",

@@ -69,7 +69,7 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "anim_play_emote",
-            description: "Joue une émote (clip ponctuel par-dessus l'animation, fondu d'entrée/sortie, retirée à la fin). « mask » : os racines de la couche (ex. [\"torse\"] = haut du corps). Annulable.",
+            description: "Joue une émote (clip ponctuel par-dessus l'animation, fondu d'entrée/sortie, retirée à la fin). Un clip .seclip qui porte un déplacement avance le personnage ; ses événements (hit…) arrivent à leur instant exact (voir anim_events). « mask » : os racines de la couche (ex. [\"torse\"] = haut du corps). Annulable.",
             schema: object(
                 json!({ "id": id_prop("Entité"), "clip": { "type": "string" },
                         "mask": { "type": "array", "items": { "type": "string" } },
@@ -77,6 +77,17 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
                 &["id", "clip"],
             ),
             permission: Scenes,
+        },
+        ToolDef {
+            name: "anim_events",
+            description: "Derniers événements d'animation arrivés en jeu (phase 125) : numéro `seq`, tick, entité, nom, clip, instant exact dans le clip, position et lacet du personnage à cet instant, données ; et les blessures (`wounds`) des événements `hit` : attaquant, cible, dégâts, vie restante. Filtres `id`, `name`, `since` (numéro déjà lu), `limit` (défaut 20).",
+            schema: object(
+                json!({ "id": id_prop("Entité"), "name": { "type": "string" },
+                        "since": { "type": "integer", "minimum": 0 },
+                        "limit": { "type": "integer", "minimum": 1, "maximum": 200 } }),
+                &[],
+            ),
+            permission: Permission::Read,
         },
         ToolDef {
             name: "anim_ragdoll",
@@ -214,6 +225,7 @@ impl ToolContext<'_> {
             "anim_inspect" => self.anim_inspect(args),
             "anim_set_param" => self.anim_set_param(client, args),
             "anim_play_emote" => self.anim_play_emote(client, args),
+            "anim_events" => self.anim_events(args),
             "anim_ragdoll" => self.anim_ragdoll(client, args),
             "anim_foot_ik" => self.anim_foot_ik(client, args),
             "anim_start_interaction" => self.anim_start_interaction(client, args),
@@ -429,6 +441,48 @@ impl ToolContext<'_> {
             found.duration / emote.speed.max(1e-3)
         );
         Ok((vec![ToolContent::Text(summary.clone())], summary))
+    }
+
+    fn anim_events(&self, args: &Map<String, Value>) -> Out {
+        let id = args.get("id").and_then(Value::as_u64);
+        let name = args.get("name").and_then(Value::as_str);
+        let since = args.get("since").and_then(Value::as_u64).unwrap_or(0);
+        let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize;
+        let world = &self.engine.world;
+        let journal = world
+            .get_resource::<se_anim::AnimEvents>()
+            .ok_or("animation non installée dans ce monde")?;
+        let last = journal.last_seq();
+        let events: Vec<_> = journal.since(since).collect();
+        let first = last + 1 - events.len() as u64;
+        let mut found: Vec<Value> = events
+            .into_iter()
+            .zip(first..)
+            .filter(|(e, _)| id.is_none_or(|id| e.entity.0 == id))
+            .filter(|(e, _)| name.is_none_or(|n| e.event == n))
+            .map(|(e, seq)| {
+                let mut v = serde_json::to_value(e).unwrap_or_default();
+                v["seq"] = json!(seq);
+                v
+            })
+            .collect();
+        found.drain(..found.len().saturating_sub(limit));
+        let wounds: Vec<_> = world
+            .get_resource::<se_combat::MeleeHits>()
+            .map(|m| {
+                let mut wounds: Vec<_> = m
+                    .recent
+                    .iter()
+                    .filter(|w| id.is_none_or(|id| w.attacker.0 == id || w.target.0 == id))
+                    .cloned()
+                    .collect();
+                wounds.drain(..wounds.len().saturating_sub(limit));
+                wounds
+            })
+            .unwrap_or_default();
+        let summary = format!("{} événement(s), {} blessure(s)", found.len(), wounds.len());
+        let value = json!({ "last_seq": last, "events": found, "wounds": wounds });
+        Ok((vec![ToolContent::Text(value.to_string())], summary))
     }
 
     fn anim_ragdoll(&mut self, client: &str, args: &Map<String, Value>) -> Out {

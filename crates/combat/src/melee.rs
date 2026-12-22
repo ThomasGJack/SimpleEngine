@@ -128,7 +128,9 @@ struct Target {
 
 fn radius_of(collider: Option<&Collider3d>) -> f32 {
     match collider.map(|c| &c.shape) {
-        Some(ColliderShape3d::Capsule { radius, .. } | ColliderShape3d::Sphere { radius }) => *radius,
+        Some(ColliderShape3d::Capsule { radius, .. } | ColliderShape3d::Sphere { radius }) => {
+            *radius
+        }
         Some(ColliderShape3d::Box { half_extents }) => half_extents.x.min(half_extents.z),
         _ => BODY_RADIUS,
     }

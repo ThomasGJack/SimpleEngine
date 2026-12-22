@@ -5453,6 +5453,7 @@ dependencies = [
  "se_building",
  "se_character",
  "se_cine",
+ "se_combat",
  "se_command",
  "se_community",
  "se_core",
