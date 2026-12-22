@@ -171,6 +171,18 @@ function on_arrive(self: EntityId, reached: boolean)
 end
 ```
 
+### on_fire
+
+L'objet prend feu (true) ou s'éteint (false) ; position : centre des flammes. Un objet entièrement brûlé a déjà disparu : seuls les scripts globaux reçoivent alors l'extinction.
+
+```lua
+function on_fire(self: EntityId, burning: boolean, position: Vec3)
+    if burning then
+        log.warn("au feu !", position)
+    end
+end
+```
+
 ### on_served
 
 Quelqu'un en tête de la file d'attente de l'entité (crowd.queue) vient d'être servi.
