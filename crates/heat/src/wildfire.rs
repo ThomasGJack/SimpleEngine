@@ -14,12 +14,13 @@ use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_core::{FixedStep, Tick};
 use se_ecs::{
-    BurningCell, Climate, Environment, LivingSky, PlantLife, Planting, Spray, Transform3d,
-    VegetationFire, Wildfire, WildfireView,
+    BurningCell, Climate, Environment, LivingSky, PlantLife, PlantView, Planting, Spray,
+    Transform3d, VegetationFire, Wildfire, WildfireView,
 };
 use se_liquid::Basins;
 use se_physics::{CollisionLayer, CollisionMask, Physics3d, QueryFilter3d};
 use se_seasons::Ground;
+use se_seasons::view::encode;
 use se_seasons::wildfire::{
     AROUND, Blaze, Cells, FireWeather, ZoneFuel, burnt_cells, part, scorch, zone_fuel,
 };
@@ -35,6 +36,8 @@ const LIGHTING: f32 = 4.0;
 const BLOCK: f32 = 12.0;
 /// Durée (s) après laquelle une case consumée ne rallume plus ses voisines.
 const EMBERS: f32 = 600.0;
+/// Les joueurs reçoivent les arbres brûlés tous les tant de pas.
+const SHOWN_EVERY: u64 = 4;
 /// Chaleur prise par un kg d'eau qui s'évapore (kJ), et part de l'eau versée qui sert.
 const QUENCH: f32 = 2600.0 * 0.3;
 
@@ -213,6 +216,9 @@ pub fn wildfire_step(world: &mut World) {
         };
         if run.advance(world, entity, &mut fire).is_none() {
             continue;
+        }
+        if tick.is_multiple_of(every * SHOWN_EVERY) || fire.burning.is_empty() {
+            run.show_plants(world, entity, &fire);
         }
         let view = run.view(world.get::<WildfireView>(entity), &fire);
         let mut e = world.entity_mut(entity);
@@ -407,6 +413,29 @@ impl Run<'_> {
     fn blaze(&self, cell: u32, place: Vec3, slope: [f32; 2]) -> Option<Blaze> {
         let fuel = self.fuels.get(&self.cells.zone(cell))?.as_ref()?;
         fuel.blaze(self.rooms.wind(place), slope)
+    }
+
+    /// Met à jour ce que les joueurs voient des zones où le feu vient de passer.
+    fn show_plants(&self, world: &mut World, entity: Entity, fire: &Wildfire) {
+        let recent = self.step * (SHOWN_EVERY + 1) as f32;
+        let mut zones: Vec<usize> = (fire.burning.iter())
+            .filter(|b| b.age <= recent)
+            .map(|b| self.cells.zone(b.cell))
+            .collect();
+        zones.sort_unstable();
+        zones.dedup();
+        let Some(life) = world.get::<PlantLife>(entity) else {
+            return;
+        };
+        let fresh: Vec<(u32, String)> = (zones.iter())
+            .filter_map(|z| Some((*z as u32, encode(life.zones.get(*z)?))))
+            .collect();
+        if fresh.is_empty() {
+            return;
+        }
+        if let Some(mut view) = world.get_mut::<PlantView>(entity) {
+            view.zones.extend(fresh);
+        }
     }
 
     /// Foyers à montrer ; `None` si rien n'a assez changé pour le renvoyer aux joueurs.

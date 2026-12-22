@@ -12,7 +12,7 @@ use se_ecs::{
 use se_seasons::place::{Places, zones_near};
 use se_seasons::system::{catch_up, new_life, pour, scene_climate};
 use se_seasons::view::encode;
-use se_seasons::wildfire::{Blaze, Cells, FireWeather, flame_length, zone_fuel};
+use se_seasons::wildfire::{Blaze, Cells, FireWeather, burnt_cells, flame_length, part, zone_fuel};
 use se_seasons::{Ground, Growth, SPECIES, Species, species};
 use serde_json::{Value, json};
 
@@ -358,6 +358,8 @@ impl Spot {
             zone.cohorts.retain(|c| c.alive * c.count as f32 >= 0.5);
             now_removed.retain(|(id, _)| zone.cohorts.iter().any(|c| c.id == *id));
             zone.removed = now_removed;
+            zone.charred
+                .retain(|(id, _)| zone.cohorts.iter().any(|c| c.id == *id));
         }
         Ok(())
     }
@@ -799,8 +801,16 @@ fn s_extinguish(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
 fn fire_risk(tx: &mut Tx<'_>, spot: &Spot) -> GameResult<Value> {
     let ground = Ground::new(&spot.planting, spot.altitude).map_err(GameplayError::Refused)?;
     let (weather, wind) = scene_air(tx.world_mut());
+    let cells = Cells::new(&spot.planting);
+    let burnt = tx
+        .get::<Wildfire>(spot.id)?
+        .map(|fire| burnt_cells(&cells, &fire))
+        .unwrap_or_default();
     let blazes: Vec<_> = (spot.zones.iter())
-        .filter_map(|z| zone_fuel(&ground, &spot.life.zones[*z], 0.0, &weather))
+        .filter_map(|z| {
+            let done = burnt.get(z).map_or(0.0, |n| part(&cells, *n));
+            zone_fuel(&ground, &spot.life.zones[*z], done, &weather)
+        })
         .filter_map(|f| f.blaze(wind, [0.0; 2]))
         .collect();
     let most = |f: fn(&Blaze) -> f32| blazes.iter().map(f).fold(0.0, f32::max);

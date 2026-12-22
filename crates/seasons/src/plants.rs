@@ -160,6 +160,7 @@ impl Ground {
     pub fn sow(&self, index: usize, zone: &mut PlantZone) {
         zone.cohorts.clear();
         zone.removed.clear();
+        zone.charred.clear();
         for (i, s) in self.species.iter().enumerate() {
             let count = self.amount(index, i, self.densities[i]);
             if count > 0 {
@@ -336,6 +337,7 @@ impl Ground {
             }
             let kept: Vec<u16> = zone.cohorts.iter().map(|c| c.id).collect();
             zone.removed.retain(|(id, _)| kept.contains(id));
+            zone.charred.retain(|(id, _)| kept.contains(id));
         }
         runoff
     }

@@ -314,17 +314,17 @@ fn a_forest_fire_runs_with_the_wind_then_a_command_stops_it() {
         json!({"entity": forest, "x": -70, "z": 0, "radius": 6}),
     );
     assert!(number(&lit["fire_risk"]["burns_percent"]) > 90.0, "{lit}");
-    s.engine.run_ticks(20 * 120);
+    s.engine.run_ticks(20 * 60);
     let during = s.ok("plants_state", json!({"entity": forest}));
     eprintln!("pendant : {during}");
     assert!(number(&during["fire"]["burnt_percent"]) > 1.0, "{during}");
     assert!(number(&during["fire"]["power_mw"]) > 1.0, "{during}");
-    s.shot(
-        "incendie",
-        (1280, 720),
-        [-40.0, 22.0, 110.0],
-        [-40.0, 8.0, 0.0],
-    );
+    // Des flammes de 30 m demandent une minute par image sans carte graphique.
+    let seen = std::env::var("SE_SHOT_DIR").is_ok();
+    let (eye, look) = ([70.0, 42.0, 135.0], [-5.0, 4.0, 0.0]);
+    if seen {
+        s.shot("incendie", (960, 540), eye, look);
+    }
     s.ok("plants_extinguish", json!({"entity": forest}));
     let after = s.ok("plants_state", json!({"entity": forest}));
     assert!(after["fire"].is_null(), "{after}");
@@ -333,12 +333,11 @@ fn a_forest_fire_runs_with_the_wind_then_a_command_stops_it() {
     assert!(trees(&after) < trees(&before), "{after}");
     s.engine.run_ticks(100);
     assert!(s.ok("plants_state", json!({"entity": forest}))["fire"].is_null());
-    s.shot(
-        "apres-incendie",
-        (1280, 720),
-        [-40.0, 22.0, 110.0],
-        [-40.0, 8.0, 0.0],
-    );
+    if seen {
+        s.shot("apres-incendie", (1280, 720), eye, look);
+        let (eye, look) = ([-40.0, 1.8, 20.0], [-60.0, 8.0, -10.0]);
+        s.shot("sous-les-arbres-brules", (1280, 720), eye, look);
+    }
 }
 
 /// Une zone quittée puis retrouvée après 30 jours.

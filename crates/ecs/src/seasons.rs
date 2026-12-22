@@ -396,6 +396,9 @@ pub struct PlantZone {
     /// Plantes enlevées une à une : numéro de génération et rang dans la génération.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub removed: Vec<(u16, u32)>,
+    /// Arbres tués par le feu et encore debout, comptés aussi dans `removed`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub charred: Vec<(u16, u32)>,
 }
 
 /// Plantes de même espèce et de même âge dans une zone. Chacune a sa place, sa taille et sa

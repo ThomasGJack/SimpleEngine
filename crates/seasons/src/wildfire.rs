@@ -707,10 +707,12 @@ pub fn scorch(
         c.fruit *= kept;
         c.bloom *= kept;
     }
+    zone.charred.extend(&fallen);
     zone.removed.extend(fallen);
     zone.cohorts.retain(|c| c.alive * c.count as f32 >= 0.5);
     let kept: Vec<u16> = zone.cohorts.iter().map(|c| c.id).collect();
     zone.removed.retain(|(id, _)| kept.contains(id));
+    zone.charred.retain(|(id, _)| kept.contains(id));
     killed as u64
 }
 

@@ -93,8 +93,23 @@ impl ModelData {
         let mut trunk = MeshData::empty("tronc", 0);
         trunk.add_cone(Vec3::ZERO, 0.28, 0.18, 2.2, 10);
         let mut leaves = MeshData::empty("feuillage", 1);
-        for (y, r, h) in [(1.4, 2.2, 3.0), (3.2, 1.7, 2.8), (4.9, 1.15, 3.0)] {
+        let cones = [(1.4f32, 2.2f32, 3.0f32), (3.2, 1.7, 2.8), (4.9, 1.15, 3.0)];
+        for (y, r, h) in cones {
             leaves.add_cone(Vec3::new(0.0, y, 0.0), r, 0.0, h, 14);
+        }
+        // Le reste du bois est caché par le feuillage : on ne le voit que sur un arbre brûlé.
+        let top = Vec3::new(0.0, 7.5, 0.0);
+        super::wildlife::stem(&mut trunk, Vec3::new(0.0, 2.1, 0.0), top, 0.18, 0.02, 6);
+        for i in 0..16u8 {
+            let y = 1.9 + 0.32 * f32::from(i);
+            let wide = (cones.iter())
+                .filter(|(base, _, h)| (*base..base + h).contains(&y))
+                .map(|(base, r, h)| r * (1.0 - (y - base) / h))
+                .fold(0.0, f32::max);
+            let (s, c) = (f32::from(i) * 2.4).sin_cos();
+            let from = Vec3::new(0.0, y, 0.0);
+            let to = from + Vec3::new(c, 0.08, s) * wide * 0.8;
+            super::wildlife::stem(&mut trunk, from, to, 0.045, 0.012, 3);
         }
         Self::two_materials("@sapin", trunk, leaves, [0.10, 0.32, 0.12, 1.0])
     }
