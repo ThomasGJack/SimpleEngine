@@ -155,6 +155,29 @@ impl ActionServer {
         }
     }
 
+    /// Un joueur mort lâche ce qu'il avait dans les bras : il ne peut plus le faire lui-même, et
+    /// personne d'autre ne pourrait le prendre. À appeler à chaque tick.
+    pub fn free_dead_hands(world: &mut World, xr: &mut XrServer) {
+        let carriers: Vec<u32> = world
+            .query::<&Held>()
+            .iter(world)
+            .filter(|h| h.slot == HoldSlot::Carry)
+            .map(|h| h.holder)
+            .collect();
+        if carriers.is_empty() {
+            return;
+        }
+        let dead: Vec<u32> = world
+            .query::<(&NetId, &Health)>()
+            .iter(world)
+            .filter(|(id, health)| !health.alive() && carriers.contains(&id.0))
+            .map(|(id, _)| id.0)
+            .collect();
+        for player in dead {
+            xr.drop_carried(world, player);
+        }
+    }
+
     /// Envoie à chaque joueur son propre inventaire quand il a changé. Personne d'autre ne le
     /// reçoit.
     pub fn send_inventories(&mut self, net: &mut NetServer, world: &mut World) {
