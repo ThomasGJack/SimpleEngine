@@ -47,7 +47,7 @@ fn a_bare_floor_is_not_darkened_at_any_angle() {
         .unwrap();
     let bare = [ModelInstance::new(floor, Mat4::IDENTITY)];
     let furnished = [
-        bare[0].clone(),
+        bare[0],
         ModelInstance::new(cube, Mat4::from_translation(Vec3::new(0.0, 0.5, -0.55))),
     ];
     // Lumière moyenne au milieu de l'image, rapportée à l'image sans occlusion.
