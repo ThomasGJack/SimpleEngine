@@ -1135,3 +1135,13 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Fumée côté serveur | Calculée par le client seul, jamais utilisée pour décider d'un résultat | Elle est décorative ; les dégâts du feu viennent de la phase 154 |
 | Décor | `Collider3d`, terrain, et à défaut les modèles qui remplissent 60 % de leur boîte | Une scène sans collision réglée marche, et un arbre n'arrête pas la fumée comme un mur |
 | Nombre d'effets | 8 simulés au plus, les plus proches de la caméra | Mémoire et temps bornés ; les petits effets nombreux restent des particules |
+
+## Très grands mondes (phase 113) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Position exacte | `Transform3d.translation` reste en simple précision, complétée par un petit reste (`fine`) au-delà de 1 024 m du centre ; JSON, MCP et Luau ne voient qu'un nombre précis | Les composants et les scripts existants marchent sans changement, et les petites scènes gardent les mêmes valeurs au bit près |
+| Image | Mesurée depuis une origine proche de la caméra, multiple de 1 024 m sur X et Z, zéro à moins de 2 048 m du centre | La carte graphique calcule en 32 bits : à 100 km, un point y saute de 8 mm |
+| Déplacement de l'origine | L'historique du rendu est décalé, pas effacé ; les ombres sont redessinées sur la même grille du monde | Le joueur ne voit rien passer |
+| Son | Mesuré depuis l'auditeur | Même raison, et même code au centre |
+| Herbe, vagues et nuages | Numérotés depuis le centre du monde | Une prairie ne change pas de dessin quand on la traverse |
