@@ -136,10 +136,14 @@ fn render_profile_and_culling_are_driven_by_mcp() {
     }
 
     // Tri coupé par l'IA : tout est dessiné partout, l'image ne change pas.
-    s.ok(
+    let reply = json_of(&s.ok(
         "set_render_effect",
         json!({"effect": "culling", "settings": {"enabled": false}}),
-    );
+    ));
+    // Phase 105 : la réponse décrit cet effet, et rien d'autre.
+    let summary = reply["result"]["summary"].as_str().unwrap();
+    assert!(summary.starts_with("effet culling"), "{reply}");
+    assert!(!summary.contains("créée"), "{reply}");
     let all = s.screenshot("tamis_mcp_coupe").unwrap();
     let p = json_of(&s.ok("get_render_profile", json!({})));
     let profile = &p["profile"];

@@ -27,6 +27,7 @@ mod contacts;
 pub mod controller;
 pub mod error;
 mod family;
+pub mod glide;
 pub mod ground3d;
 pub mod layers;
 pub mod physics3d;
@@ -43,6 +44,7 @@ pub use character3d::character_blockers;
 pub use components::{BodyKind, Collider, ColliderShape, RigidBody};
 pub use controller::CharacterController;
 pub use error::PhysicsError;
+pub use glide::{clear_between, stop_at_walls};
 pub use ground3d::ground_height_3d;
 pub use layers::{CollisionLayer, CollisionMask};
 pub use physics3d::{

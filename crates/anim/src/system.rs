@@ -4,30 +4,37 @@
 //! 1. relit les graphes modifiés sur le disque ;
 //! 2. côté autorité (serveur, jeu local) : place et avance les interactions à deux ;
 //! 3. avance les graphes d'animation et les émotes (émote retirée à la fin du clip) ;
-//! 4. met à jour l'IK des pieds (verrous, bassin), le ragdoll et le ragdoll actif (autorité
+//! 4. dépose les événements des clips et applique leur déplacement ([`crate::action`],
+//!    phase 125) ;
+//! 5. met à jour l'IK des pieds (verrous, bassin), le ragdoll et le ragdoll actif (autorité
 //!    seulement : il déplace le personnage quand il se relève) d'après la pose du tick.
 //!
 //! Entités traitées dans l'ordre des [`EntityId`] (puis des `Entity`) : déterministe.
 
+use std::sync::Arc;
+
+use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Or, With};
+use bevy_ecs::query::{Or, With, Without};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::{Mut, World};
 use glam::Mat4;
-use se_command::EntityId;
-use se_core::{Engine, FixedStep, Tick};
-use se_ecs::{ComponentRegistry, EcsError, Model3d, Transform3d};
+use se_command::{EntityId, Signal, Signals};
+use se_core::{Engine, FixedStep, SimLod, Tick};
+use se_ecs::{Animator, ComponentRegistry, EcsError, Model3d, MoveLock, Transform3d};
 use se_physics::{Physics3d, Physics3dConfig, add_physics3d_systems, ground_height_3d};
 
+use crate::action::{self, AnimEvent, AnimEvents, Place, RootMotionRule, Span};
 use crate::active_ragdoll::{self, ActiveRagdoll, RagdollSims};
 use crate::allure::{self, Allure, AllureRoots, MotionDbCache, RootState, StepContext};
 use crate::assets::AnimAssets;
-use crate::emote::Emote;
+use crate::emote::{Emote, EmoteClock};
 use crate::eval::base_pose;
 use crate::foot_ik::{self, FlatGround, FootIk, GroundProvider, GroundQuery, WorldGround};
 use crate::graph::AnimGraph;
 use crate::interaction::{Interaction, step_interactions, sync_interaction_clock};
 use crate::ragdoll::{self, Ragdoll};
+use crate::skeleton::AnimationClip;
 
 /// Réglages de l'animation (ressource ECS).
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,7 +135,9 @@ pub fn anim_step(world: &mut World) {
         step_interactions(world, tick, 1.0 / dt);
         step_allure(world, tick, dt);
     }
-    step_world(world, dt, authority);
+    // État à la fin de ce tick = tick réseau `tick + 1` (celui des instantanés).
+    #[allow(clippy::cast_precision_loss)]
+    step_world(world, dt, authority, Some((tick + 1) as f64));
 }
 
 /// Côté client réseau (monde miroir, sans pas fixe) : temps des interactions d'après le tick
@@ -139,9 +148,10 @@ pub fn advance_local(world: &mut World, dt: f32, server_tick: Option<f64>) {
     if let Some(tick) = server_tick {
         sync_interaction_clock(world, tick);
         sync_allure_clock(world, tick);
+        show_running_emotes(world, tick);
     }
     if dt > 0.0 {
-        step_world(world, dt, false);
+        step_world(world, dt, false, server_tick);
     }
 }
 
@@ -244,9 +254,11 @@ fn step_allure(world: &mut World, tick: u64, dt: f32) {
                 continue;
             };
             let clips = |name: &str| assets.clip(&model.model, name).ok();
+            // Un clip qui porte le déplacement (phase 125) conduit seul le personnage.
             let move_root = entity
                 .get::<ActiveRagdoll>()
-                .is_none_or(|r| !r.drives_pose());
+                .is_none_or(|r| !r.drives_pose())
+                && !entity.contains::<MoveLock>();
             let mut root = roots.0.remove(&e).unwrap_or(RootState {
                 contact: None,
                 anchor: transform.translation,
@@ -305,7 +317,264 @@ impl GroundQuery for OrFlat<'_> {
     }
 }
 
-fn step_world(world: &mut World, dt: f32, authority: bool) {
+/// Dernier état d'une émote affichée par un client (jamais répliqué).
+#[derive(Component, Debug, Clone)]
+struct EmoteView {
+    emote: Emote,
+    /// Instant du clip jusqu'où les événements ont été rendus.
+    seen: f32,
+}
+
+/// Un client affiche un tick un peu passé : l'émote que le serveur vient de retirer (ou de
+/// remplacer) reste à l'écran jusqu'à son vrai dernier instant.
+fn show_running_emotes(world: &mut World, tick: f64) {
+    let mut query = world.query::<(Entity, &EmoteView, Option<&Emote>)>();
+    let mut show: Vec<(Entity, Option<Emote>)> = Vec::new();
+    for (e, view, now) in query.iter(world) {
+        let Some(clock) = view.emote.clock else {
+            continue;
+        };
+        let same = now.is_some_and(|n| n.clock == view.emote.clock);
+        if same {
+            continue;
+        }
+        let waiting = now
+            .and_then(|n| n.clock)
+            .is_some_and(|c| c.time_at(tick) < c.time);
+        let time = clock.time_at(tick);
+        // Retirée longtemps avant sa fin : arrêtée par le serveur, elle disparaît.
+        let ending = now.is_none()
+            && world
+                .get::<Model3d>(e)
+                .zip(world.get_resource::<AnimAssets>())
+                .and_then(|(m, a)| a.clip(&m.model, &view.emote.clip).ok())
+                .is_some_and(|c| time < c.duration && c.duration - time < 0.5 * clock.speed);
+        show.push((
+            e,
+            (waiting || ending).then(|| Emote {
+                time,
+                ..view.emote.clone()
+            }),
+        ));
+    }
+    for (e, emote) in show {
+        if let Ok(mut entity) = world.get_entity_mut(e) {
+            match emote {
+                Some(emote) => {
+                    entity.insert(emote);
+                }
+                None => {
+                    entity.remove::<EmoteView>();
+                }
+            }
+        }
+    }
+}
+
+/// Instant de l'`Animator` au tick précédent (local, reconstruit s'il manque).
+#[derive(Component, Debug, Clone, PartialEq)]
+struct AnimatorSeen {
+    clip: String,
+    time: f32,
+}
+
+/// Clip `.seclip` joué ce tick par une entité.
+struct Acting {
+    entity: Entity,
+    name: String,
+    clip: Arc<AnimationClip>,
+    span: Span,
+    moves: bool,
+}
+
+/// Lectures des `Animator` dont le clip vient de l'éditeur.
+fn acting_animators(world: &mut World, dt: f32, out: &mut Vec<Acting>) {
+    let mut query = world.query_filtered::<(
+        Entity,
+        &Animator,
+        &Model3d,
+        Option<&AnimatorSeen>,
+        Option<&SimLod>,
+    ), (Without<AnimGraph>, Without<Allure>, Without<Interaction>)>();
+    let mut seen: Vec<(Entity, AnimatorSeen)> = Vec::new();
+    if let Some(assets) = world.get_resource::<AnimAssets>() {
+        for (entity, a, model, last, lod) in query.iter(world) {
+            if !crate::is_authored_clip(&a.clip) {
+                continue;
+            }
+            let Ok(clip) = assets.clip(&model.model, &a.clip) else {
+                continue;
+            };
+            if clip.events.is_empty() && clip.root.is_none() {
+                continue;
+            }
+            #[allow(clippy::cast_precision_loss)]
+            let step = dt * a.speed * se_core::sim_ticks(lod) as f32;
+            let from = match last {
+                // Suite de la lecture ; un temps réécrit (script, éditeur) repart de lui.
+                Some(l) if l.clip == a.clip && (l.time + step - a.time).abs() < 1e-3 => l.time,
+                _ => (a.time - step).max(0.0),
+            };
+            out.push(Acting {
+                entity,
+                name: a.clip.clone(),
+                clip,
+                span: Span {
+                    from,
+                    to: a.time,
+                    looping: a.looping,
+                },
+                moves: true,
+            });
+            seen.push((
+                entity,
+                AnimatorSeen {
+                    clip: a.clip.clone(),
+                    time: a.time,
+                },
+            ));
+        }
+    }
+    for (e, s) in seen {
+        if let Ok(mut entity) = world.get_entity_mut(e) {
+            entity.insert(s);
+        }
+    }
+}
+
+/// Dépose les événements et déplace les entités, dans l'ordre des `EntityId`.
+fn act(world: &mut World, mut acting: Vec<Acting>, authority: bool, tick: u64) {
+    if acting.is_empty() {
+        return;
+    }
+    acting.sort_by_cached_key(|a| {
+        (
+            world.get::<EntityId>(a.entity).map_or(u64::MAX, |i| i.0),
+            a.entity,
+        )
+    });
+    let rule = world.get_resource::<RootMotionRule>().copied();
+    let mut events = Vec::new();
+    for a in acting {
+        // Un personnage qui tombe n'agit plus.
+        if world
+            .get::<ActiveRagdoll>(a.entity)
+            .is_some_and(ActiveRagdoll::drives_pose)
+            || world.get::<Ragdoll>(a.entity).is_some_and(|r| r.active)
+        {
+            continue;
+        }
+        let Some(transform) = world.get::<Transform3d>(a.entity).copied() else {
+            continue;
+        };
+        let at = Place {
+            position: transform.translation,
+            yaw: transform.rotation.y,
+        };
+        let (mut next, mut reached) = action::advance(&a.clip, a.span, at, a.moves && authority);
+        if next != at {
+            if let Some(RootMotionRule(rule)) = rule {
+                next.position = rule(world, a.entity, at.position, next.position);
+                for (_, place) in &mut reached {
+                    place.position = rule(world, a.entity, at.position, place.position);
+                }
+            }
+            if let Some(mut t) = world.get_mut::<Transform3d>(a.entity) {
+                t.translation = next.position;
+                t.rotation.y = next.yaw;
+            }
+        }
+        if reached.is_empty() {
+            continue;
+        }
+        let Some(entity) = se_ecs::ensure_id(world, a.entity) else {
+            continue;
+        };
+        events.extend(reached.into_iter().map(|(e, place)| AnimEvent {
+            tick,
+            entity,
+            event: e.name,
+            clip: a.name.clone(),
+            time: e.t,
+            position: place.position.to_array(),
+            yaw: place.yaw,
+            data: e.data,
+        }));
+    }
+    if !events.is_empty() {
+        // Scripts : `on_anim_event`, au tick suivant.
+        if authority && let Some(mut signals) = world.get_resource_mut::<Signals>() {
+            for e in &events {
+                signals.push(Signal::Anim {
+                    entity: e.entity,
+                    name: e.event.clone(),
+                    clip: e.clip.clone(),
+                    data: e.data.clone(),
+                });
+            }
+        }
+        let mut log = world.get_resource_or_insert_with(AnimEvents::default);
+        for e in events {
+            log.push(e);
+        }
+    }
+}
+
+/// Verrou de marche des émotes qui déplacent leur personnage (autorité).
+fn lock_movement(world: &mut World, driven: &[Entity]) {
+    let mut query = world.query::<(Entity, &MoveLock)>();
+    let free: Vec<Entity> = query
+        .iter(world)
+        .filter(|(e, l)| l.by == EMOTE_LOCK && !driven.contains(e))
+        .map(|(e, _)| e)
+        .collect();
+    for e in free {
+        world.entity_mut(e).remove::<MoveLock>();
+    }
+    for e in driven {
+        if let Ok(mut entity) = world.get_entity_mut(*e)
+            && !entity.contains::<MoveLock>()
+        {
+            entity.insert(MoveLock {
+                by: EMOTE_LOCK.to_owned(),
+            });
+        }
+    }
+}
+
+const EMOTE_LOCK: &str = "emote";
+
+/// Avance le temps d'une émote et ancre son horloge (autorité). Renvoie l'instant précédent.
+fn advance_emote(emote: &mut Emote, dt: f32, authority: bool, tick: Option<f64>) -> f32 {
+    let before = emote.time;
+    let Some(tick) = tick else {
+        emote.time += dt * emote.speed;
+        return before;
+    };
+    if authority {
+        let start = tick - 1.0;
+        let keep = emote
+            .clock
+            .is_some_and(|c| c.speed == emote.speed && (c.time_at(start) - before).abs() < 1e-3);
+        if !keep {
+            // Départ, changement de vitesse ou temps réécrit : nouvelle ancre.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let tick = start.max(0.0) as u64;
+            emote.clock = Some(EmoteClock {
+                tick,
+                time: before,
+                speed: emote.speed,
+                rate: 1.0 / dt,
+            });
+        }
+    }
+    emote.time = emote
+        .clock
+        .map_or(before + dt * emote.speed, |c| c.time_at(tick));
+    before
+}
+
+fn step_world(world: &mut World, dt: f32, authority: bool, tick: Option<f64>) {
     if let Some(assets) = world.get_resource::<AnimAssets>() {
         assets.refresh();
     } else {
@@ -316,6 +585,10 @@ fn step_world(world: &mut World, dt: f32, authority: bool) {
     // 1. Graphes et émotes.
     let mut graphs: Vec<(Entity, AnimGraph)> = Vec::new();
     let mut emotes: Vec<(Entity, Option<Emote>)> = Vec::new();
+    let mut views: Vec<(Entity, EmoteView)> = Vec::new();
+    let mut acting: Vec<Acting> = Vec::new();
+    let mut driven: Vec<Entity> = Vec::new();
+    acting_animators(world, dt, &mut acting);
     if let Some(assets) = world.get_resource::<AnimAssets>() {
         for &e in &entities {
             let Some(model) = world.get::<Model3d>(e).map(|m| m.model.clone()) else {
@@ -327,14 +600,64 @@ fn step_world(world: &mut World, dt: f32, authority: bool) {
             {
                 let mut next = graph.clone();
                 next.advance(&asset, dt, &clips);
+                if let Some((name, to, looping)) = next.dominant(&asset, &clips)
+                    && let Some(clip) = clips(name)
+                {
+                    // Même état : suite de la lecture ; sinon le clip vient de commencer.
+                    let from = if next.state == graph.state && next.phase >= graph.phase {
+                        graph.phase * clip.duration
+                    } else {
+                        0.0
+                    };
+                    acting.push(Acting {
+                        entity: e,
+                        name: name.to_owned(),
+                        clip,
+                        span: Span { from, to, looping },
+                        moves: true,
+                    });
+                }
                 if next != *graph {
                     graphs.push((e, next));
                 }
             }
             if let Some(emote) = world.get::<Emote>(e) {
                 let mut next = emote.clone();
-                next.time += dt * next.speed;
-                let done = clips(&next.clip).is_none_or(|c| next.time >= c.duration);
+                let before = advance_emote(&mut next, dt, authority, tick);
+                let clip = clips(&next.clip);
+                let done = clip.as_ref().is_none_or(|c| next.time >= c.duration);
+                if let Some(clip) = clip {
+                    let moves = next.root_motion && clip.root.is_some();
+                    let mut from = before;
+                    if !authority {
+                        let view = world.get::<EmoteView>(e);
+                        from = match view.filter(|v| v.emote.clock == next.clock) {
+                            Some(v) => v.seen,
+                            None => action::skip_late(0.0, next.time),
+                        };
+                        views.push((
+                            e,
+                            EmoteView {
+                                seen: from.max(next.time),
+                                emote: next.clone(),
+                            },
+                        ));
+                    }
+                    if moves && !done {
+                        driven.push(e);
+                    }
+                    acting.push(Acting {
+                        entity: e,
+                        name: next.clip.clone(),
+                        clip,
+                        span: Span {
+                            from,
+                            to: next.time,
+                            looping: false,
+                        },
+                        moves,
+                    });
+                }
                 // Client : l'émote reste jusqu'à ce que le serveur la retire (poids nul).
                 emotes.push((e, (!done || !authority).then_some(next)));
             }
@@ -358,12 +681,29 @@ fn step_world(world: &mut World, dt: f32, authority: bool) {
         }
     }
 
-    // 2. Ragdolls actifs : décidés par l'autorité seule, les clients affichent la réplique.
+    // 2. Événements et déplacements portés par les clips (phase 125).
+    for (e, view) in views {
+        if let Ok(mut entity) = world.get_entity_mut(e) {
+            entity.insert(view);
+        }
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    act(
+        world,
+        acting,
+        authority,
+        tick.unwrap_or(0.0).max(0.0) as u64,
+    );
+    if authority {
+        lock_movement(world, &driven);
+    }
+
+    // 3. Ragdolls actifs : décidés par l'autorité seule, les clients affichent la réplique.
     if authority {
         step_active_ragdolls(world, &entities, dt);
     }
 
-    // 3. IK des pieds et ragdoll, d'après la pose de ce tick. Le sol est celui du monde
+    // 4. IK des pieds et ragdoll, d'après la pose de ce tick. Le sol est celui du monde
     // physique commun, sauf fournisseur choisi par l'application.
     let provider = world.get_resource::<GroundProvider>().copied().or_else(|| {
         world

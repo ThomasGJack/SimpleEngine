@@ -36,8 +36,12 @@ pub struct RenderProfile {
     /// Temps GPU par passe, dans l'ordre de l'image.
     pub passes: Vec<PassTime>,
     /// Temps CPU de l'image dans le moteur de rendu (tri, poses, tri des vues, envois,
-    /// enregistrement des passes), en ms.
+    /// enregistrement des passes, remise des commandes au GPU), en ms.
     pub cpu_ms: f32,
+    /// Phase 105 : part de `cpu_ms` passée à finir les commandes et à les remettre au GPU
+    /// (`queue.submit`, soumission anticipée comprise). Elle grandit avec les ressources
+    /// liées : une TLAS de 200 000 instances y est revérifiée en entier.
+    pub submit_ms: f32,
     /// Temps CPU par étape, dans l'ordre de l'image.
     pub cpu_stages: Vec<PassTime>,
     /// Instances reçues.
@@ -116,8 +120,9 @@ impl RenderProfile {
     #[must_use]
     pub fn summary(&self) -> String {
         let mut s = format!(
-            "CPU {:.2} ms | GPU {} | objets {} : caméra {} (hors champ {}, petits {}, simplifiés {}, cachés {} sur {} testés, {} occulteurs), ombres {} (écartés {}), cartes d'ombre {} redessinées / {} en cache / {} différées, sondes {} (écartés {}), {} vues, {} appels, {} triangles ({} cachés), HLOD {} carrés pour {} objets{}",
+            "CPU {:.2} ms (dont envoi au GPU {:.2}) | GPU {} | objets {} : caméra {} (hors champ {}, petits {}, simplifiés {}, cachés {} sur {} testés, {} occulteurs), ombres {} (écartés {}), cartes d'ombre {} redessinées / {} en cache / {} différées, sondes {} (écartés {}), {} vues, {} appels, {} triangles ({} cachés), HLOD {} carrés pour {} objets{}",
             self.cpu_ms,
+            self.submit_ms,
             if self.gpu_timing {
                 format!("{:.2} ms", self.gpu_ms)
             } else {
@@ -188,6 +193,11 @@ impl RenderProfile {
     }
 }
 
+/// Étape CPU : fin et envoi des commandes de l'image.
+pub(crate) const SUBMIT_STAGE: &str = "envoi au GPU (submit)";
+/// Étape CPU : envoi anticipé de Lueur et de la TLAS (phase 97).
+pub(crate) const EARLY_SUBMIT_STAGE: &str = "envoi anticipé au GPU (submit)";
+
 /// Temps CPU par étape d'une image.
 pub(crate) struct CpuTimer {
     last: crate::clock::Instant,
@@ -202,14 +212,16 @@ impl CpuTimer {
         }
     }
 
-    /// Fin de l'étape `label` (temps depuis la marque précédente).
-    pub fn mark(&mut self, label: &str) {
+    /// Fin de l'étape `label` (temps depuis la marque précédente) ; renvoie sa durée (ms).
+    pub fn mark(&mut self, label: &str) -> f32 {
         let now = crate::clock::Instant::now();
+        let ms = (now - self.last).as_secs_f32() * 1000.0;
         self.stages.push(PassTime {
             name: label.to_owned(),
-            ms: (now - self.last).as_secs_f32() * 1000.0,
+            ms,
         });
         self.last = now;
+        ms
     }
 }
 

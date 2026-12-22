@@ -2168,6 +2168,8 @@ impl NetServer {
                 inputs: [MoveInput::default(); 2],
                 count: 0,
             };
+            // Conduit par une animation ou un script (phase 125) : ne marche pas.
+            let locked = world.get::<se_ecs::MoveLock>(viewer.entity).is_some();
             match &mut viewer.kind {
                 ViewerKind::Remote { .. } => {
                     let count = if viewer.inputs.len() > INPUT_BACKLOG {
@@ -2182,6 +2184,7 @@ impl NetServer {
                             viewer.starved = viewer.starved.saturating_add(1);
                             if viewer.starved > STARVED_TICKS
                                 && walk.count == 0
+                                && !locked
                                 && !walk.state.grounded
                             {
                                 walk.count = 1;
@@ -2215,10 +2218,14 @@ impl NetServer {
                             }
                             continue;
                         }
+                        if locked {
+                            continue;
+                        }
                         walk.inputs[walk.count] = input;
                         walk.count += 1;
                     }
                 }
+                ViewerKind::Bot { .. } if locked => {}
                 ViewerKind::Bot { brain } => {
                     walk.inputs[0] = brain.next_input(pose.transform.translation);
                     walk.count = 1;

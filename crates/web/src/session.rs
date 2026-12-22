@@ -442,9 +442,17 @@ impl WebSession {
         }
     }
 
+    /// `true` si une animation ou un script conduit le joueur (`se_ecs::MoveLock`) : sa pose
+    /// est alors celle du serveur, chaque écart se résorbant à l'écran.
+    fn locked(&self) -> bool {
+        self.player()
+            .and_then(|id| self.entities.get(&id)?.components.get("MoveLock"))
+            .is_some_and(|lock| !lock.is_null())
+    }
+
     /// Rejoue une entrée avec la règle du serveur.
     fn step_input(&mut self, mut pose: NetPose, input: MoveInput, dt: f32, speed: f32) -> NetPose {
-        if self.driving {
+        if self.driving || self.locked() {
             return pose;
         }
         let ride = self.ride.as_ref();

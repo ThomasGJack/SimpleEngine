@@ -7,7 +7,7 @@
 //! [--models N] [--tex 2048] [--budget 1024] [--no-stream] [--auto-quality 16.7]
 //! [--ultra] [--taau 0.67] [--aa none|fxaa|smaa|taa] [--full-res-effects] [--unfused]
 //! [--detail] [--no-lod] [--no-hlod] [--no-early] [--no-spread] [--latency N]
-//! [--no-shadow-cache] [--walk] [--movers N] [--no-occlusion]`
+//! [--no-shadow-cache] [--walk] [--movers N] [--no-occlusion] [--merge-profile] [--set JSON] [--still]`
 //!
 //! Phase 96 : `--taau` rend la scène plus petite et l'agrandit par la TAA (upscaling
 //! temporel) ; `--full-res-effects` remet SSAO et SSR en pleine résolution et `--unfused`
@@ -29,6 +29,10 @@
 //! - `--detail` (phase 92) : le mobilier de la ville devient des objets détaillés (rochers
 //!   et bornes lisses de 2 000 à 4 600 triangles) au lieu de cubes.
 //! - `--no-lod` : toujours le modèle complet (référence « avant » de la phase 92).
+//! - `--set '{"ssr":{"enabled":false}}'` : change des champs de `PostSettings` (mêmes noms que
+//!   `set_render_effect`).
+//! - `--still` : une seule capture isolée, écrite dans `--png`, sans mesure.
+//! - `--merge-profile` : profil de la pire image pendant la fusion des carrés lointains.
 //! - `--no-hlod` : pas de fusion des carrés lointains (HLOD).
 //! - `--no-occlusion` : pas d'occlusion Hi-Z sur le GPU (référence « avant » de la phase 93).
 //! - Phase 97 : `--no-early` coupe la soumission anticipée de Lueur, `--no-spread` met à
@@ -281,6 +285,18 @@ fn vram_scene(
     Ok((instances, camera))
 }
 
+/// Remplace dans `base` les champs présents dans `patch` (objets fusionnés).
+fn merge(base: &mut serde_json::Value, patch: serde_json::Value) {
+    match (base, patch) {
+        (serde_json::Value::Object(base), serde_json::Value::Object(patch)) => {
+            for (key, value) in patch {
+                merge(base.entry(key).or_insert(serde_json::Value::Null), value);
+            }
+        }
+        (base, patch) => *base = patch,
+    }
+}
+
 /// Médiane, 99e centile et pire temps d'une liste (ms).
 fn percentiles(times: &[f64]) -> (f64, f64, f64) {
     let mut sorted = times.to_vec();
@@ -372,6 +388,12 @@ fn main() -> Result<()> {
     if has("--no-spread") {
         post.cadence.spread_lueur = false;
     }
+    if let Some(text) = value("--set") {
+        let patch = serde_json::from_str(&text).context("--set attend un objet JSON")?;
+        let mut all = serde_json::to_value(&post)?;
+        merge(&mut all, patch);
+        post = serde_json::from_value(all).context("--set : réglage inconnu")?;
+    }
     let latency: usize = value("--latency").and_then(|s| s.parse().ok()).unwrap_or(0);
     let scene = value("--scene").unwrap_or_else(|| "dense".to_owned());
     let objects: usize = value("--objects")
@@ -450,6 +472,13 @@ fn main() -> Result<()> {
         point_lights: &lights,
         ..Frame3d::new(camera, &instances)
     };
+    if has("--still") {
+        let path = value("--png").unwrap_or_else(|| "tamis.png".to_owned());
+        frame.continuous = false;
+        std::fs::write(&path, renderer.render_3d(&frame)?.to_png()?)?;
+        println!("image : {path}");
+        return Ok(());
+    }
     // Chauffe : la première image est toujours une capture isolée (caches vides).
     for i in 0..5 {
         frame.continuous = continuous && i > 0;
@@ -461,9 +490,19 @@ fn main() -> Result<()> {
     if continuous && frame.post.culling.hlod_distance > 0.0 {
         let t = Instant::now();
         let (mut last, mut calm, mut n) = (0, 0, 0);
+        let mut pace = FrameStats::new(400);
+        let mut worst = (0.0_f32, String::new());
         while calm < 10 && n < 400 {
+            let begin = Instant::now();
             renderer.draw_3d(&frame)?;
-            let cells = renderer.gpu_and_renderer_3d()?.1.profile().hlod_cells;
+            renderer.gpu().wait_idle()?;
+            let ms = begin.elapsed().as_secs_f32() * 1000.0;
+            pace.record(ms);
+            let profile = renderer.gpu_and_renderer_3d()?.1.profile();
+            let cells = profile.hlod_cells;
+            if ms > worst.0 {
+                worst = (ms, profile.summary());
+            }
             calm = if cells == last { calm + 1 } else { 0 };
             last = cells;
             n += 1;
@@ -473,6 +512,14 @@ fn main() -> Result<()> {
             "HLOD : {last} carrés fusionnés en {n} images ({:.0} ms)",
             t.elapsed().as_secs_f64() * 1000.0
         );
+        let pace = pace.summary();
+        println!(
+            "pendant la fusion : médiane {:.2} ms, 95ᵉ centile {:.2} ms, pire {:.2} ms",
+            pace.p50_ms, pace.p95_ms, pace.max_ms
+        );
+        if has("--merge-profile") {
+            println!("pire image de la fusion ({:.2} ms) :\n{}", worst.0, worst.1);
+        }
     }
     // Chauffe de Lueur : en régime calme (après la convergence rapide d'une demi-seconde
     // simulée), le travail est réparti sur plusieurs images.
