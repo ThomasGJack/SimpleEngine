@@ -4,7 +4,7 @@ Patine fabrique des matières réalistes, sans photo ni logiciel à part : coule
 
 ## En une phrase
 
-Dans l'éditeur, ouvre le panneau **Patine**, sélectionne un objet 3D, écris « un mur de briques mouillé » et clique sur **Créer la matière**. Avec une IA, demande la même chose : « mets un mur de briques mouillé sur la façade ».
+Dans l'éditeur, passe en mode **Complet** (en haut à droite), ouvre le panneau **Patine**, sélectionne un objet 3D, écris « un mur de briques mouillé » et clique sur **Créer la matière**. Avec une IA, demande la même chose : « mets un mur de briques mouillé sur la façade ».
 
 - **Matières connues :** briques, pierres, pavés, galets, carrelage, planches, parquet, béton, crépi, goudron, marbre, roche, métal, panneaux, or, cuivre, tuiles, ardoise, écailles, herbe, paille, terre, sable, neige, glace, lave, tissu, jean, cuir.
 - **États :** mouillé, sale, usé, rouillé, moussu, enneigé, avec « un peu » ou « très ».

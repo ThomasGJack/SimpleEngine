@@ -348,7 +348,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** identifiant stable par asset, lisible dans un fichier texte à côté, chemins toujours acceptés ; réglages d'import par asset ; réimport du seul fichier modifié.
 - **Validé si :** déplacer 100 fichiers du projet de démo ne casse aucune scène.
 
-### [ ] Phase 172 — Créateur de matières (Patine)
+### [x] Phase 172 — Créateur de matières (Patine)
 - **Vague :** 2
 - **Livrables :** matières par graphe de nœuds calculées sur la carte graphique (couleur, relief, occlusion, rugosité, métal, émission, hauteur), ouverture et export des `.ptex` de Material Maker, création d'une phrase, réglages simples modifiables pendant la partie, pose à taille réelle, outils MCP `patine_*`, panneau de l'éditeur.
 - **Validé si :** « un mur de briques mouillé » par MCP habille un mur visible dans une capture ; un réglage changé pendant la partie change l'image sans arrêt ; un graphe construit nœud par nœud par MCP donne l'image attendue ; plus de 35 des 43 exemples de Material Maker s'ouvrent.

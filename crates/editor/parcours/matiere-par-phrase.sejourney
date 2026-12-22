@@ -4,6 +4,7 @@
   "project": "plateforme-2d",
   "steps": [
     {"click": "Complet"},
+    {"wait": 2},
     {"click": "Patine"},
     {"wait": 2},
     {"expect": {"widget": "Créer la matière"}},
