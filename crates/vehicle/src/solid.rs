@@ -337,7 +337,7 @@ pub fn ensure_vehicle_bodies(world: &mut World) {
     let weightless: Vec<(Entity, f32)> = world
         .query_filtered::<(Entity, &Vehicle), Without<KinematicMass>>()
         .iter(world)
-        .map(|(e, v)| (e, mass(v.kind())))
+        .map(|(e, v)| (e, v.params.mass()))
         .collect();
     for (entity, mass) in weightless {
         world.entity_mut(entity).insert(KinematicMass(mass));

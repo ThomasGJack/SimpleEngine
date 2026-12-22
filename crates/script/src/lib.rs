@@ -56,6 +56,7 @@ mod space;
 mod spec;
 mod spec_std;
 mod state;
+mod structure;
 mod testing;
 mod watch;
 mod wind;

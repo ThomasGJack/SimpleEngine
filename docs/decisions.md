@@ -1805,6 +1805,22 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | En cas de doute | La CI complète tourne (contenu différent, `main` avancé entre-temps, autre branche, dépôt dérivé, API muette) | Un contrôle qui se trompe doit coûter du temps, jamais laisser passer un défaut |
 | Toujours refaits | Format, audit des failles, client navigateur | Courts, et une faille peut être publiée entre-temps |
 
+## Lumière optimisée à fond (phase 151) — 2026-12-22
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Mesure | Banc `banc_ecart_lumiere` : écart à la référence à l'arrêt, écart à l'arrivée d'un trajet de 32 images, grain entre deux trajets, temps GPU par passe | Une caméra immobile ne montre ni traînée ni scintillement |
+| Images de référence | 4096 tirages au moins | Avec 1024, le grain de la référence cache des écarts de 0,002 |
+| Éclairage ordinaire en ultra | Coupé quand les rayons connaissent toute la scène, remis dès qu'un personnage, de l'herbe, de l'eau ou une particule apparaît | Chacun de ses pixels serait remplacé |
+| Tirages | Suite de Sobol mélangée par arbre (Owen, Burley 2020), un rang par pixel et par tirage réellement fait | Sans ce rang, un pixel éclairé une image sur deux ne verrait que la moitié des directions |
+| Cache de lumière | Table de hachage du monde (Binder 2019, Gautron 2020), lue à partir du premier rebond, sur les surfaces rugueuses non métalliques et loin du point précédent ; un chemin sur huit continue pour la tenir à jour ; un quart de la table est rangé à chaque image | Un chemin s'arrête sur une moyenne déjà connue : moins de rayons et moins de grain |
+| Pixels à tour de rôle | Un pixel n'est sauté que si sa moyenne a au moins 8 tirages et un grain relatif sous 60 % | Sauter la moitié des pixels sans condition augmentait l'écart en mouvement ; un seuil de 12 % ne saute presque rien et rendait la rue de nuit deux fois plus lente |
+| Historique en mouvement | Relu avec les poids de Catmull-Rom, borné aux quatre pixels voisins | La moyenne simple de quatre pixels floutait un peu plus ombres et reflets à chaque image |
+| Tirage des sources | Arbre de boîtes descendu selon puissance / distance² (Conty Estevez et Kulla 2018), pour les objets lumineux et, au-delà de 64, pour les lampes | Tirée au hasard parmi des centaines, une lampe est presque toujours trop loin pour compter |
+| Filtre spatial | 25 voisins aux deux premiers passages, 9 aux trois suivants ; un pixel au grain sous 2 % n'est plus lissé | Presque deux fois moins de lectures, écart à la référence inchangé |
+| Réemploi des tirages (`path_reuse`) | Écrit (réservoirs, Bitterli 2020, Ouyang 2021), mais coupé par défaut | La moyenne reste juste, mais des pixels voisins qui partagent le même point ont le même grain : le débruitage ne sait plus l'effacer. Sur RTX, écart identique et coût de −12 % à +13 % |
+| Réglages | `path_skip_covered`, `path_stratified`, `path_adaptive`, `path_cache`, `path_guided` et `path_reuse` dans `ray_tracing`, tous actifs par défaut sauf le dernier | Chaque technique se coupe seule pour mesurer son gain |
+
 ## Demandes de débutant pour les courses et les véhicules (chasse aux bugs) — 2026-12-22
 
 | Sujet | Décision | Raison |
@@ -1818,6 +1834,30 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Chaleur d'un grand pneu | Surface à l'air et masse de gomme suivent le carré du rayon au-delà de 0,36 m ; les voitures ne changent pas | Avec les valeurs d'un pneu de voiture, 10 tonnes par roue le faisaient éclater en 20 s |
 | Rejoindre une course | Route, décor, sol et sons fabriqués sur un autre fil ; le compteur et les sons attendent la route ; une course retouchée en direct garde l'ancienne route jusque-là | Tout tenait dans une seule image, figée environ une seconde |
 | Image figée | 250 ms de silence comptées au plus par image ; un serveur vraiment muet est vu en 3 s | Le gel vient de la machine du joueur, pas du serveur |
+
+## Effondrement et fracture réels (phase 160) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Calcul d'un bâtiment | Chaque élément est découpé en blocs rigides reliés par la raideur réelle de la matière (Kawai, 1978) ; l'équilibre est résolu exactement, puis ce qui dépasse sa limite cède et l'effort passe aux voisins | Une poutre suit la théorie des poutres : elle casse à la charge de la formule, sans points de vie |
+| Ce que porte une section | Matière fragile : `M = f·I/c` ; métal : moment plastique puis rotation ; béton armé : armatures en flexion, cisaillement de l'ACI 318, rotation limitée par l'EN 1992-1-1 ; poteau : flambement d'Euler et de Rankine | Formules publiées, une par façon de céder |
+| Appui perdu d'un coup | L'effort dépasse le nouvel équilibre de 85 % | Une charge lâchée d'un coup compte presque double ; 2 sans amortissement, ici 5 % |
+| Immeuble par défaut | Poteaux, poutres et dalles préfabriqués, peu liés (`tie`) ; `cast: true` pour un béton coulé d'un seul tenant | Un immeuble coulé retient une bonne part de ses étages quand deux poteaux manquent ; le préfabriqué montre un effondrement local net |
+| Découpe | Verre : éclats en rayons ; bois : échardes le long des fibres ; béton, pierre, brique : blocs ; métal : il plie, puis se rompt en tronçons | Chaque matière se reconnaît à sa cassure |
+| Explosions | Un seul outil, `gas_blast` (phase 156) : son onde pousse chaque face selon l'angle et la distance, en tenant compte de la durée du choc et de la période de l'élément | Deux outils d'explosion auraient donné deux résultats |
+| Souffle et inertie | Pendant l'onde, chaque masse résiste aussi par son inertie (`m·(2π/3T)²`), et un appui posé ne glisse que si l'élan reçu l'emporte sur le frottement. Le souffle reste appliqué jusqu'à ce que l'équilibre soit trouvé | Traité comme une poussée continue d'un tick, il renversait un abri avec 1 kg de TNT et l'épargnait avec 10 |
+| Feu | La résistance d'un élément est multipliée par `Heat.strength` (phase 154) | Un poteau d'acier de 4 cm porté à 1 000 °C lâche sa dalle quand la chaleur a gagné le cœur, en moins d'une minute |
+| Véhicules | Un corps qui heurte un élément passe par le choc de la phase 119 ; la matière dit s'il tient, plie ou casse | Rien de propre aux voitures : un rocher ou un avion fait de même |
+| Élan d'une voiture | Ce que l'élément absorbe avant de céder est rendu au véhicule (`Physics3d::give_reaction`), qui frappe avec la masse de son modèle | Une voiture traversait un poteau sans ralentir, et un camion pesait autant qu'une berline |
+| Débris | Un morceau coincé dans un tas ne peut pas partir à plus de 3 fois sa vitesse d'arrivée | Le moteur physique éjectait parfois un éclat à 24 m/s |
+| Poids d'un tas | Un corps au repos ne pousse pas plus fort que son poids et celui de ce qui repose sur lui, avec une marge de 1,5 (`burden.rs`) ; une articulation lève la limite | Un débris coincé entre le sol et une poutre la poussait avec 23 fois son poids et faisait tomber la travée voisine |
+| Fin d'un effondrement | Plus un morceau remue lentement et longtemps, plus la place où il compte pour posé s'élargit (6 mm, puis 5 cm au plus en 7 s) | Le calcul laisse ramper sans fin un angle pincé ; 2 morceaux remuent encore après 14 s, contre 50, et le débit tombe à 3,4 Ko/s |
+| Voisins touchés | Un chaînage voisin, qui ne porte rien, peut casser sous une dalle qui lui tombe dessus ; le critère l'accepte et compte ces cas (2 au plus) | C'est un vrai choc : 10 m/s, 33 kJ |
+| Navigation | Les débris posés sont des obstacles pour les PNJ, relus deux fois par seconde | Un tas barre une rue, un mur tombé ouvre un passage, déblayer le rend |
+| Sauvegarde | La ruine est enregistrée morceau par morceau ; au redémarrage, ce qui était au repos est reposé fixe et ne bouge que si son appui part | Recalculer le tas le faisait s'affaisser de 52 cm ; il reste maintenant à moins de 2 cm |
+| Réseau | Le client recalcule la découpe, seules les poses voyagent ; pendant un effondrement, les morceaux attendent que les éléments entiers soient passés | 17,8 Ko/s au plus fort par joueur, 10 joueurs |
+| Constructions des joueurs | Porteuses sur demande (`structure_object` avec `kind: "pieces"`), puis toute pièce posée contre une pièce porteuse l'est aussi. Les portes ne portent rien | Un jeu de construction existant ne doit pas s'effondrer après une mise à jour |
+| Limites connues | Une pièce qui tombe ne pousse pas encore les gaz ni l'eau ; un élément porteur doit être une boîte | Fluides en phase 161 |
 
 ## Petits jeux 2D : menus, pause et parties enregistrées (chasse aux bugs) — 2026-12-22
 

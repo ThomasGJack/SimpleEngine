@@ -1222,6 +1222,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_heat(client, other, args) => out,
             other if let Some(out) = self.call_electric(client, other, args) => out,
             other if let Some(out) = self.call_destruction(client, other, args) => out,
+            other if let Some(out) = self.call_structure(client, other, args) => out,
             other if let Some(out) = self.call_wind(client, other, args) => out,
             other if let Some(out) = self.call_space(client, other, args) => out,
             other if let Some(out) = self.call_lights(client, other, args) => out,

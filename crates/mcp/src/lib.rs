@@ -86,6 +86,7 @@ mod script_events;
 mod senses;
 mod server;
 mod space;
+mod structure;
 mod talk;
 mod terrain;
 mod tools;

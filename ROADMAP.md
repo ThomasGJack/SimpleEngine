@@ -175,7 +175,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3
 - **Livrables :** *(l'effondrement des bâtiments est en phase 160)* murs et vitres cassables selon la résistance réelle du matériau (phase 152), objets déformables, flottaison pour tout objet, débris limités par un budget.
 - **Validé si :** un mur se brise en 200 morceaux sur 10 clients en restant sous 20 Ko/s par joueur.
-- **Reste pour d'autres phases :** ombre du verre (121), structure affaiblie par la chaleur (154, `se_destruction::weaken`), effondrement des bâtiments (160).
+- **Reste pour d'autres phases :** ombre du verre (121).
 
 ### [x] Phase 153 — Liquides et gaz réels
 - **Vague :** 3 (après les phases 119, 121 et 152)
@@ -210,10 +210,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **État :** validé le 2026-12-22 par MCP, cheveux, vêtements et personnages compris ; sur le PC fixe, 0,09 ms par tick pour une ville de 1 km (pire tick 0,30 ms).
 - **Reste pour d'autres phases :** vagues levées par le vent (161).
 
-### [ ] Phase 160 — Effondrement et fracture réels
+### [x] Phase 160 — Effondrement et fracture réels
 - **Vague :** 3 (après les phases 119 et 152)
 - **Livrables :** fracture propre à chaque matière (verre en éclats, bois en échardes, béton en blocs avec ses armatures, métal qui plie avant de rompre) ; bâtiments calculés comme des structures : chaque mur, poteau et poutre porte une charge, et la rupture d'un élément reporte l'effort sur ses voisins jusqu'à l'effondrement ; effet des explosions (phase 156), du feu (phase 154) et des véhicules ; débris qui restent, se déblaient et modifient la navigation ; pièces de la phase 29 compatibles ; état sauvegardé et répliqué.
 - **Validé si :** une poutre chargée casse à la charge prévue par la formule, à 10 % près ; retirer deux poteaux d'un immeuble de 5 étages fait tomber la partie qu'ils portaient, pas le reste ; l'effondrement est le même chez 10 clients, sous 20 Ko/s par joueur, et reste après un redémarrage du serveur.
+- **État (2026-12-22) :** fait. Pin et béton : la poutre tient à 90 % de la charge calculée et casse à 110 %, par MCP aussi. Immeuble de cinq étages : seule la partie des deux poteaux retirés tombe. Dix clients : 17,8 Ko/s au plus fort, moins de 10 cm d'écart sur 2 720 morceaux ; après un redémarrage, le tas est à moins de 2 cm de sa place.
 
 ### [ ] Phase 161 — Fluides simulés
 - **Vague :** 3 (après les phases 153 et 160)
