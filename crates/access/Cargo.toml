@@ -1,0 +1,23 @@
+[package]
+name = "se_access"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+se_ecs.workspace = true
+se_audio.workspace = true
+se_input.workspace = true
+se_physics.workspace = true
+se_i18n.workspace = true
+# Mise en page et lecture des écrans seulement : rien n'est dessiné ici.
+se_ui = { workspace = true, default-features = false }
+bevy_ecs.workspace = true
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -120,6 +120,10 @@ pub struct Node {
     /// Texte d'un `text`, libellé d'un `button` ou d'un `setting`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// Description lue par un lecteur d'écran quand l'élément n'a pas de texte (image, icône,
+    /// carte) ; vide : décoratif, à passer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alt: Option<String>,
     /// Action d'un bouton : `back`, `open:<écran>`, `replace:<écran>`, ou une action du jeu (`quit`, `play`…).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub action: Option<String>,
@@ -649,6 +653,9 @@ impl Builder<'_> {
     }
 
     fn keyed(&mut self, w: WidgetId, node: &Node) {
+        if let Some(alt) = self.translated(node.alt.as_ref()) {
+            self.ui.set_alt(w, alt);
+        }
         if let Some(id) = &node.id {
             self.ui.set_key(w, id.clone());
             if let Some(v) = (self.stored)(id) {

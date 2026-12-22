@@ -5127,6 +5127,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_access"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_audio",
+ "se_ecs",
+ "se_i18n",
+ "se_input",
+ "se_physics",
+ "se_ui",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "se_action"
 version = "0.1.0"
 dependencies = [

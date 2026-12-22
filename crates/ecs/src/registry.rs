@@ -158,6 +158,7 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::MapMarker>("MapMarker");
         let _ = registry.register::<crate::WorldPanel>("WorldPanel");
         let _ = registry.register::<crate::PlayerView>("PlayerView");
+        let _ = registry.register::<crate::AimTarget>("AimTarget");
         let _ = registry.register::<crate::Environment>("Environment");
         let _ = registry.register::<crate::Water>("Water");
         let _ = registry.register::<crate::LiquidTank>("LiquidTank");

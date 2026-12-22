@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/matter",
+    "crates/access",
     "crates/liquid",
     "crates/anim",
     "crates/core",
@@ -90,6 +91,7 @@ se_anim = { path = "crates/anim" }
 se_core = { path = "crates/core" }
 se_render = { path = "crates/render" }
 se_color = { path = "crates/color" }
+se_access = { path = "crates/access" }
 se_ecs = { path = "crates/ecs" }
 se_command = { path = "crates/command" }
 se_script = { path = "crates/script" }
