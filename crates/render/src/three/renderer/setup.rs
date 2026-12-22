@@ -3,6 +3,34 @@
 use super::*;
 use crate::three::pipelines::both;
 
+/// Biais des cartes d'ombre.
+const SHADOW_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
+    constant: 2,
+    slope_scale: 2.0,
+    clamp: 0.0,
+};
+
+/// Liaisons du groupe 1 : la matière et ses quatre images.
+pub(super) fn material_entries() -> [wgpu::BindGroupLayoutEntry; 6] {
+    [
+        uniform_entry(0, wgpu::ShaderStages::FRAGMENT),
+        material_map_entry(1),
+        sampler_entry(2, wgpu::SamplerBindingType::Filtering),
+        // Relief, surface (occlusion, rugosité, métal) et émission des modèles glTF.
+        material_map_entry(3),
+        material_map_entry(4),
+        material_map_entry(5),
+    ]
+}
+
+fn material_map_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    texture_entry(
+        binding,
+        wgpu::TextureSampleType::Float { filterable: true },
+        wgpu::TextureViewDimension::D2,
+    )
+}
+
 impl Renderer3d {
     /// Crée les pipelines pour une cible de couleur au format `target_format`.
     ///
@@ -31,25 +59,7 @@ impl Renderer3d {
         });
         let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.material_layout"),
-            entries: &[
-                uniform_entry(0, wgpu::ShaderStages::FRAGMENT),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
+            entries: &material_entries(),
         });
         let morph_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.morph_layout"),
@@ -126,11 +136,6 @@ impl Renderer3d {
                 bind_group_layouts: &[Some(&shadow_layout)],
                 immediate_size: 0,
             });
-        let shadow_bias = wgpu::DepthBiasState {
-            constant: 2,
-            slope_scale: 2.0,
-            clamp: 0.0,
-        };
         let shadow_pipeline = make_pipeline(
             device,
             "se_render.shadow_pipeline",
@@ -138,7 +143,7 @@ impl Renderer3d {
             (&shadow_shader, "vs_shadow"),
             (false, 1),
             None,
-            (shadow_bias, true, None),
+            (SHADOW_BIAS, true, None),
         );
         let skinned_shadow_pipeline = make_pipeline(
             device,
@@ -147,7 +152,7 @@ impl Renderer3d {
             (&shadow_shader, "vs_shadow_skinned"),
             (true, 1),
             None,
-            (shadow_bias, true, None),
+            (SHADOW_BIAS, true, None),
         );
         // Teinte du soleil : produit des faces traversées, profondeur de la plus proche du soleil.
         let sun_tint_target = [Some(wgpu::ColorTargetState {
@@ -167,7 +172,6 @@ impl Renderer3d {
             write_mask: wgpu::ColorWrites::ALL,
         })];
         let sun_tint_pipelines = ["vs_tint", "vs_tint_skinned"].map(|entry| {
-            let layouts = vertex_layouts();
             let skinned = entry.ends_with("skinned");
             crate::three::pipelines::render(
                 device,
@@ -178,7 +182,7 @@ impl Renderer3d {
                         module: &shadow_shader,
                         entry_point: Some(entry),
                         compilation_options: wgpu::PipelineCompilationOptions::default(),
-                        buffers: if skinned { &layouts[..] } else { &layouts[..2] },
+                        buffers: &vertex_buffers(skinned, false),
                     },
                     primitive: wgpu::PrimitiveState::default(),
                     depth_stencil: None,
@@ -267,6 +271,7 @@ impl Renderer3d {
         let variant = PbrVariant {
             samples: 1,
             layers_and_style: false,
+            detail: false,
         };
         let ray_traced = || {
             let support = gpu.ray_tracing();
@@ -437,7 +442,6 @@ impl Renderer3d {
                 overrides: &overrides,
                 sun_shadows: &sun_shadows,
                 sun_tint: &sun_tint.view,
-                sun_cascades: 1,
                 point_shadows: &point_shadows.view,
                 shadow_sampler: &shadow_sampler,
                 sh: &sh_view,
@@ -458,6 +462,17 @@ impl Renderer3d {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
+        // Matières à cartes : images réduites lues à la bonne taille, même en biais.
+        let map_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("se_render.map_sampler"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            anisotropy_clamp: 8,
+            ..Default::default()
+        });
         let white_texture = upload_color(
             gpu,
             "se_render.white",
@@ -468,6 +483,9 @@ impl Renderer3d {
         let instances = Self::create_instance_buffer(device, instance_capacity);
         let vault = Vault::new(gpu, nature.shared().0, clouds.shared().0);
         Ok(Self {
+            cut_shadow: None,
+            detail_used: false,
+            map_sampler,
             base_module: shader,
             base,
             outlines,
@@ -580,6 +598,7 @@ impl Renderer3d {
             point_slots: [None; MAX_SHADOWED_POINT_LIGHTS],
             occlusion: occlusion::supported(&gpu.adapter).then(|| Occlusion::new(device)),
             occluder_pipelines: Vec::new(),
+            depth_pipelines: Vec::new(),
             shadow_shader,
             shadow_pipeline_layout,
             occlusion_pause: 0,
@@ -612,7 +631,6 @@ impl Renderer3d {
             overrides: &self.overrides,
             sun_shadows: &self.sun_shadows,
             sun_tint: &self.sun_tint.view,
-            sun_cascades: self.sun_cascades,
             point_shadows: &self.point_shadows.view,
             shadow_sampler: &self.shadow_sampler,
             sh: &self.sh_view,
@@ -659,6 +677,8 @@ impl Renderer3d {
         self.liquid.get_or_insert_with(|| {
             LiquidRenderer::new(gpu, self.nature.shared().0, self.clouds.shared().0)
         });
+        // Pas de saccade quand apparaît le premier modèle à cartes chargé en cours de partie.
+        self.ensure_detail(&gpu.device, msaa);
         for samples in [msaa, 1] {
             self.ensure_samples(&gpu.device, samples);
             self.nature.ensure_samples(&gpu.device, samples);
@@ -675,6 +695,7 @@ impl Renderer3d {
             PbrVariant {
                 samples: msaa,
                 layers_and_style: true,
+                detail: false,
             },
         );
     }
@@ -746,6 +767,48 @@ impl Renderer3d {
         gpu.wait_idle()
     }
 
+    /// Crée au besoin les pipelines des matières à cartes, si un modèle chargé en a une.
+    pub(super) fn ensure_detail(&mut self, device: &wgpu::Device, samples: u32) {
+        if !self.detail_used {
+            return;
+        }
+        self.ensure_pbr(
+            device,
+            PbrVariant {
+                samples,
+                layers_and_style: false,
+                detail: true,
+            },
+        );
+        if self.cut_shadow.is_none() {
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("se_render.cut_shadow_layout"),
+                bind_group_layouts: &[Some(&self.shadow_layout), Some(&self.material_layout)],
+                immediate_size: 0,
+            });
+            let make = |entry: &str, skinned: bool| {
+                make_pipeline(
+                    device,
+                    "se_render.cut_shadow",
+                    &layout,
+                    (&self.shadow_shader, entry),
+                    (skinned, 1),
+                    Some(wgpu::FragmentState {
+                        module: &self.shadow_shader,
+                        entry_point: Some("fs_shadow_cut"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &[],
+                    }),
+                    (SHADOW_BIAS, true, None),
+                )
+            };
+            self.cut_shadow = Some([
+                make("vs_shadow_cut", false),
+                make("vs_shadow_cut_skinned", true),
+            ]);
+        }
+    }
+
     /// Crée au besoin les pipelines PBR d'une variante (moteur, shaders de matériau, ombres
     /// ray tracées).
     pub(super) fn ensure_pbr(&mut self, device: &wgpu::Device, variant: PbrVariant) {
@@ -779,11 +842,29 @@ impl Renderer3d {
             PbrVariant {
                 samples,
                 layers_and_style: false,
+                detail: false,
             },
         );
         if for_samples(&self.outlines, samples).is_none() {
             let outlines = outline_set(device, &self.pbr_layout, &self.base_module, samples);
             self.outlines.push((samples, outlines));
+        }
+        if for_samples(&self.depth_pipelines, samples).is_none() {
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("se_render.depth_first_layout"),
+                bind_group_layouts: &[Some(&self.scene_layout)],
+                immediate_size: 0,
+            });
+            let pipeline = make_pipeline(
+                device,
+                "se_render.depth_first",
+                &layout,
+                (&self.base_module, "vs_main"),
+                (false, samples),
+                None,
+                (wgpu::DepthBiasState::default(), true, None),
+            );
+            self.depth_pipelines.push((samples, pipeline));
         }
         if self.occlusion.is_some() && for_samples(&self.occluder_pipelines, samples).is_none() {
             // Phase 105 : mêmes échantillons que la scène, sinon un bord d'occulteur cache
@@ -837,5 +918,31 @@ impl Renderer3d {
                 | wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Un téléphone ou un navigateur ne lit que 16 textures par pixel. Au-delà, le pipeline du
+    /// verre est refusé et l'image n'est plus dessinée.
+    #[test]
+    fn glass_reads_sixteen_textures_at_most() {
+        let limit = wgpu::Limits::downlevel_defaults().max_sampled_textures_per_shader_stage;
+        let glass = crate::three::vitrail::glass_entries();
+        let read = scene_entries()
+            .iter()
+            .chain(&material_entries())
+            .chain(&glass)
+            .filter(|e| {
+                e.visibility.contains(wgpu::ShaderStages::FRAGMENT)
+                    && matches!(e.ty, wgpu::BindingType::Texture { .. })
+            })
+            .count();
+        assert!(
+            read <= limit as usize,
+            "{read} textures lues par le verre pour {limit} permises : en regrouper deux"
+        );
     }
 }

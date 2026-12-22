@@ -20,6 +20,7 @@ use crate::ground::GroundResource;
 use crate::land::dig;
 use crate::land::rail::RailTrack;
 use crate::land::{Rigging, refresh, refresh_rails};
+use crate::occupants::{eject_occupants, seat_bodies};
 use crate::params::VehicleParams;
 use crate::physics::step;
 use crate::road::road_weather;
@@ -255,7 +256,13 @@ pub fn vehicle_step_system(world: &mut World) {
     }
     dig::settle(world);
     vehicle_collisions(world, dt);
+    eject_occupants(world, dt);
     place_passengers(world);
+    seat_bodies(world, dt, false, |world, entity, _| {
+        world
+            .get::<VehicleState>(entity)
+            .map_or((0.0, 0.0), |s| (s.steer, s.velocity.length()))
+    });
     refresh(world);
     crate::wash::update_washes(world, |_| 0.0);
 }

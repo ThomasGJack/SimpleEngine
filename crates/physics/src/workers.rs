@@ -12,26 +12,44 @@ const WORTH_IT: usize = 400;
 #[cfg(not(target_arch = "wasm32"))]
 const PER_THREAD: usize = 200;
 
+/// Durée d'un tick (ms) qui occupe bien un fil : quelques centaines d'éclats de verre emmêlés
+/// coûtent dix fois plus que les mêmes corps posés à plat, leur nombre ne suffit pas.
+#[cfg(not(target_arch = "wasm32"))]
+const MS_PER_THREAD: f32 = 3.0;
+/// Part de chaque fil supplémentaire qui sert vraiment.
+#[cfg(not(target_arch = "wasm32"))]
+const YIELD: f32 = 0.6;
+
 /// Réserve de fils d'un monde physique.
 #[derive(Default)]
 pub(crate) struct Workers {
     #[cfg(not(target_arch = "wasm32"))]
     pool: Option<std::sync::Arc<rayon::ThreadPool>>,
+    /// Durée du dernier tick (ms) s'il avait tenu sur un seul fil.
+    #[cfg(not(target_arch = "wasm32"))]
+    load: f32,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Workers {
-    /// Fils à employer pour `active` corps éveillés ; `wanted` est le réglage (0 :
-    /// automatique).
-    fn count(wanted: usize, active: usize) -> usize {
+    /// Fils à employer pour `active` corps éveillés quand le tick précédent valait `load` ms sur
+    /// un seul fil ; `wanted` est le réglage (0 : automatique).
+    fn count(wanted: usize, active: usize, load: f32) -> usize {
         if wanted > 0 {
             return wanted;
         }
-        if active < WORTH_IT {
+        let by_load = (load / MS_PER_THREAD) as usize;
+        let by_bodies = if active < WORTH_IT {
+            1
+        } else {
+            active / PER_THREAD
+        };
+        let threads = by_bodies.max(by_load);
+        if threads <= 1 {
             return 1;
         }
         let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-        (active / PER_THREAD).next_power_of_two().min(cores)
+        threads.next_power_of_two().min(cores)
     }
 
     /// Lance `work` sur le bon nombre de fils. Renvoie aussi ce nombre.
@@ -41,7 +59,7 @@ impl Workers {
         active: usize,
         work: impl FnOnce() -> R + Send,
     ) -> (R, usize) {
-        let count = Self::count(wanted, active);
+        let count = Self::count(wanted, active, self.load);
         if self
             .pool
             .as_ref()
@@ -49,11 +67,15 @@ impl Workers {
         {
             self.pool = pool(count);
         }
-        match &self.pool {
+        let started = std::time::Instant::now();
+        let done = match &self.pool {
             Some(pool) => (pool.install(work), pool.current_num_threads()),
             // La machine refuse de créer des fils : réserve commune du moteur.
             None => (work(), rayon::current_num_threads()),
-        }
+        };
+        let ms = started.elapsed().as_secs_f32() * 1000.0;
+        self.load = ms * (1.0 + YIELD * (done.1 as f32 - 1.0));
+        done
     }
 }
 

@@ -27,7 +27,7 @@ use se_physics::rapier3d::parry::query::ShapeCastOptions;
 use se_physics::rapier3d::prelude as rp;
 use se_physics::{
     BodyKind, BulletImpacts, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask,
-    KinematicMass, Physics3d, Physics3dConfig, RigidBody3d, StaticCollider3d, StaticShape3d,
+    KinematicMass, Physics3d, Physics3dConfig, RigidBody3d,
 };
 use serde::Serialize;
 
@@ -62,6 +62,12 @@ const CREEP: (f32, f32) = (20.0, 8.0);
 const SUPPORT: (f32, f32) = (0.01, 0.999);
 /// Un morceau tombé si bas a quitté la scène.
 const ABYSS: f32 = -2000.0;
+/// Un morceau plus loin que cela de son objet (m) disparaît : le réseau ne décrit pas plus loin.
+const FAR: f32 = 127.0;
+/// Morceaux d'un mur soufflé avec beaucoup d'autres, au moins.
+const FEWEST: usize = 16;
+/// Vitesse (m/s) sous laquelle l'air ne freine plus un morceau.
+const BREEZE: f32 = 1.0;
 /// Cassures gardées pour les outils.
 const HISTORY: usize = 32;
 
@@ -124,9 +130,38 @@ struct Rest {
     laid: bool,
 }
 
+/// Formes de collision d'un morceau : en place, puis détaché (un peu plus petit). `None` pour un
+/// éclat trop mince pour avoir un volume.
+struct Hulls {
+    held: Option<rp::SharedShape>,
+    loose: Option<rp::SharedShape>,
+}
+
+/// Morceaux découpés en un tick après lesquels le reste attend le suivant : deux vitres.
+const CUT_PER_TICK: usize = 400;
+
+/// Morceaux dont un même cœur calcule les formes d'affilée.
+const HULLS_PER_TASK: usize = 16;
+
+/// Les formes de tous les morceaux, réparties entre les cœurs : c'est le plus long d'une casse.
+fn hulls(pattern: &Pattern) -> Vec<Hulls> {
+    se_core::par_map(&pattern.shards, HULLS_PER_TASK, |_, shard| {
+        let points = shard.shape.points();
+        let hull = |scale: f32| {
+            let points: Vec<rp::Vector> = points.iter().map(|p| v(*p * scale)).collect();
+            rp::SharedShape::convex_hull(&points)
+        };
+        Hulls {
+            held: hull(1.0),
+            loose: hull(SHRINK),
+        }
+    })
+}
+
 /// Corps physiques d'un objet brisé.
 pub(crate) struct Live {
     pub(crate) pattern: Arc<Pattern>,
+    hulls: Arc<Vec<Hulls>>,
     /// Point du monde d'où les positions des morceaux sont mesurées ([`LooseShard::position`]).
     origin: DVec3,
     /// Corps de chaque morceau détaché.
@@ -149,7 +184,11 @@ pub struct Ruins {
     matter: HashMap<String, Result<Brittle, String>>,
     pub(crate) library: Option<Library>,
     overload: HashMap<Entity, u8>,
+    /// Morceaux découpés pendant ce tick.
+    cut: usize,
     met: HashSet<Entity>,
+    /// Objets brisés déjà annoncés aux scripts.
+    announced: HashSet<Entity>,
     problems: BTreeMap<Entity, (Option<EntityId>, String)>,
     history: VecDeque<BreakReport>,
     /// Chocs demandés par d'autres systèmes (tirs, explosions, scripts).
@@ -162,6 +201,12 @@ pub struct Ruins {
 }
 
 impl Ruins {
+    /// `true` la première fois qu'un objet casse : les scripts ne reçoivent qu'un `on_break`,
+    /// même si la brèche s'agrandit ensuite. Un objet réparé peut être annoncé de nouveau.
+    pub(crate) fn announce(&mut self, entity: Entity) -> bool {
+        self.announced.insert(entity)
+    }
+
     /// Dernières cassures, de la plus ancienne à la plus récente.
     pub fn history(&self) -> impl Iterator<Item = &BreakReport> {
         self.history.iter()
@@ -516,6 +561,7 @@ pub fn before_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>)
     let limits = settings(world);
     with_ruins(world, |world, physics, ruins| {
         ruins.tick += 1;
+        ruins.cut = 0;
         ruins.refresh_library(world);
         ruins.problems.clear();
         sync(world, physics, ruins);
@@ -526,11 +572,29 @@ pub fn before_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>)
                 carry(physics, ruins, target, &impact, &failure);
             }
         }
-        for (target, by, blow) in std::mem::take(&mut ruins.blows) {
-            apply_blow(world, physics, ruins, &limits, (target, by), &blow);
+        // Une explosion brise tout au même tick : des morceaux plus gros valent mieux que des
+        // murs qui s'effacent aussitôt pour tenir dans le budget.
+        let share = limits.max_debris as usize / ruins.blows.len().max(1);
+        let blast = DestructionSettings {
+            max_pieces: limits.max_pieces.min(share.clamp(FEWEST, 1000) as u16),
+            ..limits
+        };
+        // L'onde met du temps à arriver : au-delà d'un certain nombre d'éclats, les objets
+        // suivants cassent au tick d'après.
+        let mut blows = std::mem::take(&mut ruins.blows).into_iter();
+        while ruins.cut < CUT_PER_TICK
+            && let Some((target, by, blow)) = blows.next()
+        {
+            apply_blow(world, physics, ruins, &blast, (target, by), &blow);
         }
+        ruins.blows.extend(blows);
         predict(world, physics, ruins, &limits, dt, gravity);
+        // Avant le pas : les morceaux en trop ne doivent pas être simulés, même un tick.
+        enforce_budget(world, physics, ruins, limits.max_debris as usize);
         push_shards(world, physics, ruins, dt, gravity);
+        if gravity != Vec3::ZERO {
+            slow_in_air(world, physics, ruins, dt);
+        }
         for live in ruins.live.values_mut() {
             for (pace, handle) in live.pace.iter_mut().zip(&live.bodies) {
                 let body = handle.and_then(|h| physics.rapier().bodies.get(h));
@@ -570,6 +634,11 @@ fn sync(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins) {
     for entity in gone {
         drop_live(physics, ruins, entity);
     }
+    ruins.announced.retain(|e| {
+        world
+            .get_entity(*e)
+            .is_ok_and(|e| e.contains::<Rubble>() || e.contains::<Fallen>())
+    });
     let mut query = world.query_filtered::<Entity, With<Rubble>>();
     let mut stale: Vec<Entity> = query
         .iter(world)
@@ -581,9 +650,30 @@ fn sync(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins) {
         })
         .collect();
     stale.sort_unstable();
+    // Au chargement d'une ville, tous les gravats se découpent au même tick : un par cœur.
+    let mut uncut: Vec<(Entity, Rubble)> = stale
+        .iter()
+        .filter(|e| known_pattern(world, ruins, **e).is_none())
+        .filter_map(|e| Some((*e, world.get::<Rubble>(*e)?.clone())))
+        .collect();
+    let mut cut = se_core::par_map(&uncut, 1, |_, (_, rubble)| Pattern::new(rubble))
+        .into_iter()
+        .zip(uncut.drain(..).map(|(e, _)| e))
+        .peekable();
     for entity in stale {
-        rebuild(world, physics, ruins, entity);
+        // Il est arrivé déjà brisé (scène chargée, annulation) : rien ne vient de casser.
+        ruins.announced.insert(entity);
+        let pattern = cut
+            .next_if(|(_, e)| *e == entity)
+            .map(|(pattern, _)| Arc::new(pattern));
+        rebuild(world, physics, ruins, entity, pattern);
     }
+}
+
+/// Découpe déjà faite de `entity` : elle ne change pas quand seuls les morceaux ont bougé.
+fn known_pattern(world: &World, ruins: &Ruins, entity: Entity) -> Option<Arc<Pattern>> {
+    let live = ruins.live.get(&entity)?;
+    (live.seen[0] == modified::<Rubble>(world, entity)).then(|| live.pattern.clone())
 }
 
 fn drop_live(physics: &mut Physics3d, ruins: &mut Ruins, entity: Entity) {
@@ -595,15 +685,25 @@ fn drop_live(physics: &mut Physics3d, ruins: &mut Ruins, entity: Entity) {
     }
 }
 
-fn rebuild(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins, entity: Entity) {
+/// `pattern` : sa découpe, si elle vient d'être calculée.
+fn rebuild(
+    world: &mut World,
+    physics: &mut Physics3d,
+    ruins: &mut Ruins,
+    entity: Entity,
+    pattern: Option<Arc<Pattern>>,
+) {
     let Some(rubble) = world.get::<Rubble>(entity).cloned() else {
         return;
     };
-    // La découpe ne change pas quand seuls les morceaux ont bougé.
-    let pattern = match ruins.live.get(&entity) {
-        Some(l) if l.seen[0] == modified::<Rubble>(world, entity) => l.pattern.clone(),
-        _ => Arc::new(Pattern::new(&rubble)),
-    };
+    let known = known_pattern(world, ruins, entity)
+        .and_then(|p| Some((p, ruins.live.get(&entity)?.hulls.clone())));
+    let (pattern, hulls) = known.unwrap_or_else(|| {
+        let pattern = pattern.unwrap_or_else(|| Arc::new(Pattern::new(&rubble)));
+        let hulls = Arc::new(hulls(&pattern));
+        ruins.cut += hulls.len();
+        (pattern, hulls)
+    });
     drop_live(physics, ruins, entity);
     let Some(frame) = Frame::of(world, entity) else {
         return;
@@ -626,16 +726,17 @@ fn rebuild(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins, entity
         seen: stamps(world, entity),
         origin: frame.origin,
         pattern,
+        hulls,
     };
     for i in 0..n {
         if live.held[i] {
-            hold(physics, entity, &frame, &live.pattern, i);
+            hold(physics, entity, &frame, (&live.pattern, &live.hulls), i);
         }
     }
     for s in &shards.loose {
         let i = usize::from(s.shard);
         if i < n && s.position.is_finite() {
-            let handle = release(physics, entity, &frame, &live.pattern, s);
+            let handle = release(physics, entity, &frame, (&live.pattern, &live.hulls), s);
             live.bodies[i] = Some(handle);
             if s.resting
                 && sleepy
@@ -745,19 +846,24 @@ fn sound_break(
 }
 
 /// Pose le morceau `i`, encore en place, dans le décor fixe.
-fn hold(physics: &mut Physics3d, entity: Entity, frame: &Frame, pattern: &Pattern, i: usize) {
-    let shard = &pattern.shards[i];
-    let mut part = StaticCollider3d::new(
-        StaticShape3d::Convex {
-            points: shard.shape.points(),
-        },
-        frame.place_of(shard.center),
-        CollisionLayer::Object,
-    );
-    part.rotation = frame.rotation;
-    part.friction = frame.friction;
+fn hold(
+    physics: &mut Physics3d,
+    entity: Entity,
+    frame: &Frame,
+    (pattern, hulls): (&Pattern, &[Hulls]),
+    i: usize,
+) {
     // Un éclat trop mince pour avoir un volume n'arrête rien.
-    let _ = physics.insert_static(entity, i as u64, &part);
+    let Some(hull) = &hulls[i].held else {
+        return;
+    };
+    let place = pose_at(frame.place_of(pattern.shards[i].center), frame.rotation);
+    let part = rp::ColliderBuilder::new(hull.clone())
+        .position(place)
+        .friction(frame.friction.into())
+        .restitution(0.0)
+        .collision_groups(CollisionMask::ALL.groups(CollisionLayer::Object));
+    physics.insert_built_static(entity, i as u64, part);
 }
 
 /// Rayon (m) d'un petit éclat, et vitesse de sa pointe (m/s) sous laquelle il est posé : il est
@@ -782,16 +888,11 @@ fn release(
     physics: &mut Physics3d,
     entity: Entity,
     frame: &Frame,
-    pattern: &Pattern,
+    (pattern, hulls): (&Pattern, &[Hulls]),
     state: &LooseShard,
 ) -> rp::RigidBodyHandle {
-    let shard = &pattern.shards[usize::from(state.shard)];
-    let points: Vec<rp::Vector> = shard
-        .shape
-        .points()
-        .into_iter()
-        .map(|p| v(p * SHRINK))
-        .collect();
+    let index = usize::from(state.shard);
+    let shard = &pattern.shards[index];
     let q = state.rotation;
     let body = rp::RigidBodyBuilder::dynamic()
         .pose(pose_at(
@@ -804,7 +905,10 @@ fn release(
         .soft_ccd_prediction(shard.radius.min(0.3).into())
         .additional_solver_iterations(PILE)
         .sleeping(state.resting);
-    let collider = rp::ColliderBuilder::convex_hull(&points)
+    let collider = hulls[index]
+        .loose
+        .clone()
+        .map(rp::ColliderBuilder::new)
         .unwrap_or_else(|| rp::ColliderBuilder::ball((0.3 * shard.radius).into()))
         .mass((frame.density * shard.volume).into())
         .friction(frame.friction.into())
@@ -1058,6 +1162,11 @@ fn predict(
         whole.extend(query.iter(world));
         let mut broke = false;
         for s in &strikers {
+            // Assez d'éclats pour ce tick : ceux qui volent frapperont la suite au prochain. Une
+            // voiture ou une balle, elle, passe à travers sans attendre.
+            if s.shard.is_some() && ruins.cut >= CUT_PER_TICK {
+                continue;
+            }
             let target = |e: Entity, c: &rp::Collider| {
                 whole.contains(&e)
                     || s.shard.is_none() && c.parent().is_none() && ruins.live.contains_key(&e)
@@ -1431,7 +1540,9 @@ fn report(
         pieces,
         detached,
     });
-    if let (Some(entity), Some(mut signals)) = (id, world.get_resource_mut::<Signals>()) {
+    if let (Some(entity), Some(mut signals)) = (id, world.get_resource_mut::<Signals>())
+        && ruins.announce(target)
+    {
         signals.push(Signal::Break {
             entity,
             by,
@@ -1527,6 +1638,13 @@ pub(crate) fn break_up(
         cut,
         rebar: world.get::<StructurePart>(entity).map_or(0.0, |p| p.rebar),
     };
+    let mut rubble = rubble;
+    if rubble.shell.is_some()
+        && let Ok(matter) = ruins.brittle(&matter_name(world, entity))
+    {
+        // La boîte creuse avait la masse volumique moyenne ; ses éclats ont celle de la matière.
+        rubble.density = matter.density as f32;
+    }
     let look = look_of(world, ruins, entity);
     let mut e = world.entity_mut(entity);
     e.remove::<(Breakable, Collider3d, RigidBody3d, Model3d)>();
@@ -1542,7 +1660,7 @@ pub(crate) fn break_up(
     if let Some(look) = look {
         e.insert(look);
     }
-    rebuild(world, physics, ruins, entity);
+    rebuild(world, physics, ruins, entity, None);
     ruins.overload.remove(&entity);
 }
 
@@ -1716,7 +1834,13 @@ pub(crate) fn loosen(
             resting: false,
         };
         physics.remove_static(entity, i as u64);
-        live.bodies[i] = Some(release(physics, entity, frame, &pattern, &state));
+        live.bodies[i] = Some(release(
+            physics,
+            entity,
+            frame,
+            (&pattern, &live.hulls),
+            &state,
+        ));
         new.push(state);
     }
     if let Some(mut shards) = world.get_mut::<RubbleShards>(entity) {
@@ -1725,6 +1849,27 @@ pub(crate) fn loosen(
     }
     live.seen = stamps(world, entity);
     free
+}
+
+/// Freine les morceaux en vol : `v / (1 + k v dt)` est la solution exacte de `dv/dt = −k v²`.
+fn slow_in_air(world: &World, physics: &mut Physics3d, ruins: &Ruins, dt: f32) {
+    let bodies = &mut physics.rapier_mut().bodies;
+    for (entity, live) in &ruins.live {
+        let Some(density) = world.get::<Rubble>(*entity).map(|r| r.density) else {
+            continue;
+        };
+        for (shard, handle) in live.pattern.shards.iter().zip(&live.bodies) {
+            let Some(body) = handle.and_then(|h| bodies.get_mut(h)) else {
+                continue;
+            };
+            let speed = single(body.linvel().length());
+            if speed < BREEZE || body.is_sleeping() || !body.is_dynamic() {
+                continue;
+            }
+            let kept = 1.0 / (1.0 + shard.drag(density) * speed * dt);
+            body.set_linvel(body.linvel() * f64::from(kept), false);
+        }
+    }
 }
 
 /// Poussée des liquides sur les morceaux détachés.
@@ -2243,8 +2388,13 @@ fn enforce_budget(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins,
         ) else {
             continue;
         };
+        let center = world.get::<Transform3d>(*entity).map(|t| {
+            let at = t.position();
+            (at - local_origin(at)).as_vec3()
+        });
         all.extend(shards.loose.iter().map(|s| {
-            let lost = s.position.y.is_nan() || s.position.y < ABYSS;
+            let away = (s.position - center.unwrap_or_default()).abs();
+            let lost = !away.is_finite() || away.max_element() > FAR || s.position.y < ABYSS;
             (!lost, !s.resting, rubble.broken_at, s.shard, *entity)
         }));
     }

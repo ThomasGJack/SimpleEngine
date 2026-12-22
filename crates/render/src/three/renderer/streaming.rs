@@ -23,7 +23,7 @@ impl Renderer3d {
             .unwrap_or(0);
         let tex = match &source {
             Some(src) => src.texture_bytes(features),
-            None => vec![image_bytes(&model.images, features)],
+            None => vec![image_bytes(&model.images, &MapUses::new(model), features)],
         };
         let pinned = source.is_none();
         self.residency
@@ -33,7 +33,7 @@ impl Renderer3d {
 
     /// Phase 94 : suit un modèle toujours résident (HLOD), sans copie CPU.
     pub(super) fn track_pinned(&mut self, features: wgpu::Features, model: &ModelData) {
-        let tex = vec![image_bytes(&model.images, features)];
+        let tex = vec![image_bytes(&model.images, &MapUses::new(model), features)];
         self.residency.add((mesh_bytes(model), tex, 0), true, true);
         self.sources.push(None);
     }
@@ -146,7 +146,19 @@ impl Renderer3d {
                 let images: Vec<&ImageData> = (0..source.data.images.len())
                     .filter_map(|i| source.image(i, level))
                     .collect();
-                let (textures, materials) = self.upload_materials(gpu, &source.data, &images)?;
+                let (textures, materials) = self.upload_materials(
+                    gpu,
+                    &source.data,
+                    &images,
+                    // Images réduites déjà calculées sous ce niveau.
+                    |i| {
+                        source
+                            .pyramids
+                            .get(i)
+                            .and_then(|p| p.get(level as usize..))
+                            .map_or_else(Vec::new, <[ImageData]>::to_vec)
+                    },
+                )?;
                 let meshes = match self.models.get(model as usize) {
                     Some(m) if m.meshes.is_empty() => Some(self.upload_meshes(
                         gpu,

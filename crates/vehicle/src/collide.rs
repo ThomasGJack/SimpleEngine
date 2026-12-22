@@ -394,6 +394,7 @@ mod tests {
         };
         let vehicle = Vehicle {
             type_name: String::new(),
+            cabin: Default::default(),
             params,
             seats: 0,
         };
