@@ -247,7 +247,7 @@ mod web {
     }
 
     #[derive(Default)]
-    pub(crate) struct BackgroundWork;
+    pub(crate) struct BackgroundWork {}
 
     impl BackgroundWork {
         pub(crate) fn run(&mut self, _jobs: Vec<Job>) {}
