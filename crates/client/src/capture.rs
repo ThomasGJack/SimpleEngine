@@ -33,6 +33,7 @@ impl Capturer {
     #[must_use]
     pub fn new(asset_root: impl Into<std::path::PathBuf>, filter: TextureFilter) -> Self {
         let asset_root = asset_root.into();
+        se_core::register_asset_root(&asset_root);
         Self {
             renderer: None,
             textures: SceneTextures::new(asset_root.clone()),

@@ -397,7 +397,10 @@ impl Scene2d {
                 rotation,
                 color: sprite.color,
                 uv,
-                filter: sprite.filter.map(to_filter),
+                filter: sprite
+                    .filter
+                    .map(to_filter)
+                    .or_else(|| self.colors.filter_of(&sprite.image)),
                 lit: true,
             };
             out.items.push(match parallax {

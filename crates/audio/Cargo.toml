@@ -12,6 +12,7 @@ default = ["device"]
 device = ["kira/cpal"]
 
 [dependencies]
+se_core.workspace = true
 se_ecs.workspace = true
 bevy_ecs.workspace = true
 glam.workspace = true

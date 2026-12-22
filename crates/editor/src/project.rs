@@ -106,6 +106,7 @@ impl EditorState {
         }
         self.project = Some(project);
         self.open_scene(&scene);
+        self.announce_compat();
     }
 
     /// Crée un projet depuis un modèle puis l'ouvre.
