@@ -1,4 +1,5 @@
 [workspace]
+exclude = ["vendor"]
 resolver = "3"
 members = [
     "crates/matter",
@@ -352,3 +353,7 @@ expect_used = "deny"
 # le remplace dans tout l'arbre, y compris pour `zip`, avec un codec en Rust.
 [patch.crates-io]
 zstd = { path = "crates/zstd" }
+# Phase 117 : Rapier corrigé pour les grands mondes, même résultat au bit près
+# (vendor/rapier/LISEZ-MOI.md).
+rapier2d = { path = "vendor/rapier/rapier2d" }
+rapier3d = { path = "vendor/rapier/rapier3d" }

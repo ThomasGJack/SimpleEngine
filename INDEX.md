@@ -818,6 +818,7 @@ Tests : `crates/persist/tests/postgres.rs` (PostgreSQL réel, 1000 joueurs par l
 | `load` (phase 117) | `crates/physics/src/load.rs` | `run`, `LoadScene`, `LoadReport` | Banc de charge : durée d'un tick et empreinte de l'état ; exemple `banc_physique`, outil MCP `physics_load` |
 | `boxes` (phase 117) | `crates/physics/src/boxes.rs` | (interne) `Dispatcher` | Contacts entre deux boîtes, plus rapides que ceux de `parry3d` et identiques à l'arrondi près |
 | `workers` (phase 117) | `crates/physics/src/workers.rs` | (interne) `Workers` | Nombre de fils de calcul selon la charge |
+| Rapier corrigé (phase 117) | `vendor/rapier/` | `rapier2d`, `rapier3d` | Copie de Rapier 0.36.1 pour les grands mondes, même résultat ; liste des changements et mise à jour dans `LISEZ-MOI.md` |
 | `fit` (phase 116) | `crates/physics/src/fit.rs` | `fit_shape`, `FitKind` | Forme de collision tirée des triangles d'un modèle |
 | `points` (phase 116) | `crates/physics/src/points.rs` | `Shared` | Liste partagée, copiée sans coût |
 | `pairs` (phase 116) | `crates/physics/src/pairs.rs` | (interne) `Pairs` | Frottement et rebond par couple de vrais matériaux |
