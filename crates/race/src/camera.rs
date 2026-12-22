@@ -103,7 +103,7 @@ pub(crate) fn follow(
     race.yaw = car.yaw.to_degrees();
     if state.phase == Phase::Menu {
         let (eye, rotation) = menu_pose(car.exact(), race.yaw, state.clock, ground);
-        se_camera::solo::show_vehicle(world, player.entity, None);
+        se_camera::solo::stage(world, camera, Some(player.entity), None);
         let mut entity = world.entity_mut(camera);
         if let Some(mut transform) = entity.get_mut::<Transform3d>() {
             transform.set_position(eye);
@@ -145,7 +145,7 @@ pub(crate) fn follow(
     let pose = drive_pose(
         world, &mut rig, &settings, &options, followed, look, dt, ground,
     );
-    se_camera::solo::show_vehicle(world, player.entity, pose.shown_vehicle);
+    se_camera::solo::stage(world, camera, Some(player.entity), Some(&pose));
     se_camera::solo::apply_blur(world, &settings, &options);
     let held = (se_camera::solo::HeldByGame, respawns);
     world

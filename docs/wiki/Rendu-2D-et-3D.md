@@ -88,7 +88,7 @@ Quatre lampes : ampoule (`point`), projecteur (`spot`), panneau (`panel`) et tub
 - **Commandes en ligne** : souris ou stick droit pour regarder, C, V ou RB pour changer de vue.
 - **Commandes en solo** : nomme les actions `camera_view`, `camera_look_left`, `camera_look_right`, `camera_look_up` et `camera_look_down` dans `input.toml`.
 - **Menu d'options sans script** : un écran dont les réglages s'appellent `options.camera.shake`, `fov`, `motion_blur`, `crash`, `sensitivity` et `invert_y` règle la caméra du joueur.
-- **Voiture avec un habitacle modélisé** : laisse le pare-brise ouvert et règle `interior_near` à `0.05`. Par défaut, le toit et le pare-brise opaques ne sont pas dessinés.
+- **Vue intérieure** : par défaut, sa propre voiture n'y est pas dessinée, car les vitres d'un modèle sont opaques. Si le tien a un habitacle et un pare-brise ouvert, mets `cabin` à `true`.
 - Un script qui prend la caméra (`camera.place`, `camera.follow`) garde la main.
 
 ### Une logique lourde ne fige plus l'image

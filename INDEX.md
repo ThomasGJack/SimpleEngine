@@ -1987,7 +1987,7 @@ Démo en ligne : `assets/ville_rp.seserver` + `assets/scenes/ville_rp.sescene`.
 | `rig` | `crates/camera/src/rig.rs` | `CameraRig` (`step`, `next_view`, `set_drive_view`, `foot_view`, `drive_view`, `yaw`, `position`, `crashing`, `settle`, `expect_respawn`), `CameraPose` (`components`), `Subject`, `SubjectKind`, `Look`, `Sight`, `wrap` | Calcul pur de la pose, sans monde ni rendu ; même mouvement à 30 et à 240 images par seconde |
 | `options` | `crates/camera/src/options.rs` | `CameraOptions` (`read`, `vertical_fov`), clés `SHAKE`, `FOV`, `MOTION_BLUR`, `CRASH`, `SENSITIVITY`, `INVERT_Y` | Choix du joueur lus dans les écrans : `options.camera.*` |
 | `sight` | `crates/camera/src/sight.rs` | `blocked` | Rayon dans le monde physique : décor et relief, ni personnages ni véhicules |
-| `solo` | `crates/camera/src/solo.rs` | `install`, `HeldByGame`, `HiddenBody`, `VIEW_ACTION`, `LOOK_ACTIONS`, `look_of`, `apply_blur`, `vehicle_kind`, `show_vehicle` | Système à pas fixe d'un jeu en solo |
+| `solo` | `crates/camera/src/solo.rs` | `install`, `HeldByGame`, `HiddenBody`, `VIEW_ACTION`, `LOOK_ACTIONS`, `look_of`, `apply_blur`, `vehicle_kind`, `show_vehicle`, `stage` | Système à pas fixe d'un jeu en solo |
 
 Test : `crates/camera/tests/solo.rs` (vrai mur, première personne, caméra désactivée).
 

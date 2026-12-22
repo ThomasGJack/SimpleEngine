@@ -9,14 +9,14 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{With, Without};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
-use glam::{DVec3, Quat, Vec3};
+use glam::{DVec3, Vec3};
 use se_core::{Engine, FixedStep};
 use se_ecs::{Camera3d, CameraBlur, Name, PlayerCamera, Transform3d};
 use se_physics::{CharacterController, Collider3d};
 use se_script::ScriptActions;
 use se_vehicle::{Seated, Vehicle, VehicleParams, VehicleState};
 
-use crate::{CameraOptions, CameraRig, Look, Subject, SubjectKind};
+use crate::{CameraOptions, CameraPose, CameraRig, Look, Subject, SubjectKind};
 
 /// Vue suivante.
 pub const VIEW_ACTION: &str = "camera_view";
@@ -31,6 +31,10 @@ pub const LOOK_ACTIONS: [&str; 4] = [
 /// Une autre règle (jeu de voiture) tient déjà cette caméra.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct HeldByGame;
+
+/// Véhicule que la caméra de cette entité cache ou ralentit.
+#[derive(Component, Debug, Clone, Copy)]
+struct Staged(Entity);
 
 /// Corps du joueur que sa caméra ne montre pas (première personne).
 #[derive(bevy_ecs::resource::Resource, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -157,6 +161,7 @@ fn step(world: &mut World) {
     };
     if !settings.enabled || se_script_api::camera::is_scripted(world) {
         world.insert_resource(HiddenBody(None));
+        stage(world, camera, None, None);
         return;
     }
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
@@ -179,22 +184,51 @@ fn step(world: &mut World) {
     let sight = |from, dir, max| crate::sight::blocked(world, Some(own), from, dir, max);
     let pose = rig.step(&settings, &options, &subject, look, dt, &sight);
     let hidden = pose.hide_body.then_some(player);
-    // En solo le véhicule montré est le vrai : c'est `ShownPose` qui le ralentit.
-    show_vehicle(world, own, pose.shown_vehicle);
+    stage(world, camera, Some(own), Some(&pose));
     world.insert_resource(HiddenBody(hidden));
     apply_blur(world, &settings, &options);
     let (transform, lens) = pose.components(&settings);
     world.entity_mut(camera).insert((transform, lens, rig));
 }
 
-/// Montre `vehicle` à la pose d'un accident au ralenti ; la simulation n'en sait rien.
-pub fn show_vehicle(world: &mut World, vehicle: Entity, pose: Option<(DVec3, Quat)>) {
-    let shown = pose.map(|(position, rotation)| Transform3d {
-        rotation: crate::rig::angles(rotation),
-        scale: world
-            .get::<Transform3d>(vehicle)
-            .map_or(Vec3::ONE, |t| t.scale),
-        ..Transform3d::at(position)
+/// Comme [`show_vehicle`], et remet à sa place le véhicule que `camera` montrait avant.
+pub fn stage(
+    world: &mut World,
+    camera: Entity,
+    vehicle: Option<Entity>,
+    pose: Option<&CameraPose>,
+) {
+    let before = world.get::<Staged>(camera).map(|s| s.0);
+    if let Some(old) = before
+        && vehicle != Some(old)
+    {
+        show_vehicle(world, old, None);
+    }
+    if let Some(vehicle) = vehicle {
+        show_vehicle(world, vehicle, pose);
+        if before != Some(vehicle) {
+            world.entity_mut(camera).insert(Staged(vehicle));
+        }
+    }
+}
+
+/// Montre `vehicle` comme le demande `pose` : au ralenti pendant un accident, pas du tout depuis
+/// le poste de conduite, sinon à sa vraie place. La simulation n'en sait rien.
+pub fn show_vehicle(world: &mut World, vehicle: Entity, pose: Option<&CameraPose>) {
+    let real = world.get::<Transform3d>(vehicle).copied();
+    let shown = pose.zip(real).and_then(|(pose, real)| {
+        if pose.hide_vehicle {
+            // Un point : ses pièces attachées disparaissent avec lui.
+            return Some(Transform3d {
+                scale: real.scale * 1e-4,
+                ..real
+            });
+        }
+        pose.shown_vehicle.map(|(position, rotation)| Transform3d {
+            rotation: crate::rig::angles(rotation),
+            scale: real.scale,
+            ..Transform3d::at(position)
+        })
     });
     se_core::show_at(world, vehicle, shown);
 }

@@ -28,7 +28,8 @@ pub struct NetCamera {
     /// Lacet du regard à pied, si cette caméra est à l'écran.
     heading: Option<f32>,
     active: bool,
-    slowed: Option<Entity>,
+    /// Véhicule que cette caméra peut cacher ou ralentir.
+    staged: Option<Entity>,
 }
 
 /// Réglages posés dans la scène reçue.
@@ -154,15 +155,14 @@ impl NetCamera {
         if world.get_resource::<HiddenBody>() != Some(&hidden) {
             world.insert_resource(hidden);
         }
-        let slowed = pose.and_then(|p| p.shown_vehicle).zip(car);
-        if let Some(old) = self.slowed.take()
-            && slowed.is_none_or(|(_, car)| car != old)
+        if let Some(old) = self.staged.take()
+            && car != Some(old)
         {
             show_vehicle(world, old, None);
         }
-        if let Some((at, car)) = slowed {
-            show_vehicle(world, car, Some(at));
-            self.slowed = Some(car);
+        if let Some(car) = car {
+            show_vehicle(world, car, pose);
+            self.staged = Some(car);
         }
     }
 }
@@ -177,4 +177,58 @@ pub fn fixed(player: DVec3, offset: Vec3) -> (Transform3d, Camera3d) {
         },
         Camera3d::default(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn on_foot(world: &mut World) -> (Option<Entity>, Subject) {
+        let body = world.spawn(Transform3d::IDENTITY).id();
+        let subject = Subject {
+            position: DVec3::ZERO,
+            rotation: Quat::IDENTITY,
+            velocity: Vec3::ZERO,
+            kind: SubjectKind::Foot { stature: 1.0 },
+        };
+        (Some(body), subject)
+    }
+
+    #[test]
+    fn nothing_changes_without_the_component() {
+        let mut world = World::new();
+        let seen = on_foot(&mut world);
+        let mut camera = NetCamera::default();
+        camera.move_mouse(100.0, 0.0);
+        let look = camera.take_look();
+        let dt = Duration::from_millis(16);
+        assert!(camera.update(&mut world, dt, Some(seen), look).is_none());
+        assert!(!camera.active() && camera.heading().is_none());
+    }
+
+    #[test]
+    fn the_mouse_turns_the_walk_and_the_second_view_hides_the_body() {
+        let mut world = World::new();
+        world.spawn(PlayerCamera::default());
+        let seen = on_foot(&mut world);
+        let mut camera = NetCamera::default();
+        let dt = Duration::from_millis(16);
+        let mut frame = |camera: &mut NetCamera| {
+            let look = camera.take_look();
+            let shown = camera.update(&mut world, dt, Some(seen), look);
+            let pose = shown.map(|(pose, _)| pose);
+            camera.stage(&mut world, pose.as_ref(), seen.0, None);
+            world.resource::<HiddenBody>().0
+        };
+        assert_eq!(frame(&mut camera), None);
+        camera.move_mouse(90.0 / MOUSE, 0.0);
+        frame(&mut camera);
+        // Un quart de tour à droite : « avancer » va vers +X.
+        let heading = camera.heading().unwrap();
+        assert!((heading + 90.0).abs() < 0.1, "{heading}");
+        let walk = se_net::MoveInput::new(0, 1).facing(heading).direction();
+        assert!(walk.x > 0.99, "{walk}");
+        camera.next_view();
+        assert_eq!(frame(&mut camera), seen.0);
+    }
 }

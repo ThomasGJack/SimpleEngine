@@ -82,6 +82,8 @@ pub struct CameraPose {
     pub near: f32,
     /// Le corps du joueur gêne la vue : ne pas le dessiner.
     pub hide_body: bool,
+    /// Le véhicule cache la vue : ne pas le dessiner.
+    pub hide_vehicle: bool,
     /// Accident : pose à montrer pour le véhicule, en retard sur la vraie.
     pub shown_vehicle: Option<(DVec3, Quat)>,
 }
@@ -444,6 +446,7 @@ impl CameraRig {
                 fov: sane(settings.first_person_fov, 62.0),
                 near: 0.05,
                 hide_body: true,
+                hide_vehicle: false,
                 shown_vehicle: None,
             };
         }
@@ -463,6 +466,7 @@ impl CameraRig {
             fov: sane(settings.fov, 58.0),
             near: 0.08,
             hide_body: arm < 0.7,
+            hide_vehicle: false,
             shown_vehicle: None,
         }
     }
@@ -591,6 +595,7 @@ impl CameraRig {
                     fov,
                     near: 0.15,
                     hide_body: false,
+                    hide_vehicle: false,
                     shown_vehicle: None,
                 }
             }
@@ -604,6 +609,7 @@ impl CameraRig {
                     fov,
                     near: 0.1,
                     hide_body: false,
+                    hide_vehicle: false,
                     shown_vehicle: None,
                 }
             }
@@ -622,8 +628,9 @@ impl CameraRig {
                     eye: place + (subject.rotation * at).as_dvec3(),
                     rotation: angles(subject.rotation * turned),
                     fov: fov + 4.0,
-                    near: sane(settings.interior_near, 1.05).clamp(0.02, 3.0),
+                    near: 0.05,
                     hide_body: true,
+                    hide_vehicle: !settings.cabin,
                     shown_vehicle: None,
                 }
             }
@@ -635,6 +642,7 @@ impl CameraRig {
                     fov: 58.0,
                     near: 0.15,
                     hide_body: false,
+                    hide_vehicle: false,
                     shown_vehicle: None,
                 }
             }
@@ -670,6 +678,7 @@ impl CameraRig {
             fov: (sane(settings.drive_fov, 58.0) * 0.8 - part * 4.0).max(20.0),
             near: 0.1,
             hide_body: false,
+            hide_vehicle: false,
             shown_vehicle: Some(shown),
         })
     }
@@ -966,7 +975,7 @@ mod tests {
         let options = CameraOptions::default();
         let mut rig = CameraRig::default();
         let subject = walker(DVec3::ZERO);
-        let mut step = |rig: &mut CameraRig, look: Look| {
+        let step = |rig: &mut CameraRig, look: Look| {
             rig.step(&settings, &options, &subject, look, 0.016, OPEN)
         };
         assert!(!step(&mut rig, Look::default()).hide_body);

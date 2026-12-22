@@ -4,12 +4,13 @@
 use bevy_ecs::entity::Entity;
 use glam::{DVec3, Vec3};
 use se_camera::solo::HiddenBody;
-use se_core::Engine;
-use se_ecs::{Camera3d, FootView, Name, PlayerCamera, Transform3d};
+use se_core::{Engine, ShownPose};
+use se_ecs::{Camera3d, DriveView, EntityId, FootView, Name, PlayerCamera, Transform3d};
 use se_physics::{
     BodyKind, CharacterController, Collider3d, ColliderShape3d, Physics3dConfig, RigidBody3d,
 };
 use se_script::ScriptActions;
+use se_vehicle::{Seated, Vehicle, VehicleKind};
 
 fn solid(half: Vec3) -> (RigidBody3d, Collider3d) {
     (
@@ -89,4 +90,36 @@ fn a_disabled_camera_is_left_alone() {
     });
     engine.run_ticks(5);
     assert_eq!(eye(&engine, camera), DVec3::ZERO);
+}
+
+#[test]
+fn a_vehicle_hidden_from_inside_comes_back_when_the_player_steps_out() {
+    let (mut engine, player, camera) = game(PlayerCamera {
+        drive_views: vec![DriveView::Interior],
+        ..PlayerCamera::default()
+    });
+    let world = &mut engine.world;
+    let car = world
+        .spawn((
+            Transform3d::from_xyz(3.0, 0.5, 0.0),
+            EntityId(77),
+            Vehicle::new(VehicleKind::Car),
+        ))
+        .id();
+    world.entity_mut(player).insert(Seated {
+        vehicle: EntityId(77),
+        seat: 0,
+    });
+    engine.run_ticks(3);
+    let hidden = engine.world.get::<ShownPose>(car).unwrap();
+    assert!(hidden.now.scale.x < 0.01);
+    let real = engine.world.get::<Transform3d>(car).unwrap();
+    assert_eq!(real.scale, Vec3::ONE, "la simulation garde sa voiture");
+    assert!(
+        eye(&engine, camera).x > 1.5,
+        "la caméra est dans la voiture"
+    );
+    engine.world.entity_mut(player).remove::<Seated>();
+    engine.run_ticks(2);
+    assert!(engine.world.get::<ShownPose>(car).is_none());
 }
