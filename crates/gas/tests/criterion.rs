@@ -781,3 +781,40 @@ fn a_charge_is_heard() {
         .count();
     assert_eq!(blasts, 1);
 }
+
+/// Une bouteille percée siffle tant qu'elle se vide, puis se tait.
+#[test]
+fn a_leak_hisses_until_the_bottle_is_empty() {
+    use se_audio::contact::{WorldSounds, install_world_sounds};
+    let mut engine = scene();
+    install_world_sounds(&mut engine).unwrap();
+    let bottle = volume(
+        &mut engine,
+        VolumeRequest {
+            pressure: Some(10.0),
+            size: Some([0.2, 0.6, 0.2]),
+            position: Some([0.0, 2.0, 0.0]),
+            ..of_kind("tank")
+        },
+    );
+    link(
+        &mut engine,
+        LinkRequest {
+            from: Some(bottle),
+            position: Some([0.0, 1.6, 0.0]),
+            diameter: Some(0.01),
+            ..LinkRequest::default()
+        },
+    );
+    let jets = |engine: &Engine| -> Vec<f32> {
+        let sounds = engine.world.resource::<WorldSounds>();
+        let jets = sounds.rubs().iter().filter(|r| r.jet);
+        jets.map(|r| r.level).collect()
+    };
+    seconds(&mut engine, 0.2);
+    let start = jets(&engine);
+    assert_eq!(start.len(), 1);
+    assert!((70.0..140.0).contains(&start[0]), "{start:?}");
+    seconds(&mut engine, 30.0);
+    assert!(jets(&engine).is_empty(), "{:?}", jets(&engine));
+}
