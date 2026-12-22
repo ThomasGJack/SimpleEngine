@@ -22,6 +22,7 @@ use std::collections::BTreeMap;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Or, QueryState, With};
 use bevy_ecs::resource::Resource;
+use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
 use glam::{Quat, Vec3};
 use se_core::{Engine, FixedStep};
@@ -281,16 +282,11 @@ pub fn install_liquids(engine: &mut Engine) {
     });
     engine.world.insert_resource(LiquidReport::default());
     engine.world.insert_resource(Basins::default());
-    engine.add_fixed_systems(liquid_step);
+    engine.add_fixed_systems(liquid_step.before(se_physics::physics3d_step));
 }
 
-/// Ce qui demande un calcul : un liquide, un objet mouillé ou une poussée à retirer.
-type AnyLiquid = Or<(
-    With<Water>,
-    With<LiquidTank>,
-    With<WetFilm>,
-    With<ExternalForce3d>,
-)>;
+/// Ce qui demande un calcul : un liquide ou un objet mouillé.
+type AnyLiquid = Or<(With<Water>, With<LiquidTank>, With<WetFilm>)>;
 
 /// Système exclusif : un pas de tous les liquides. Un monde sans liquide ne coûte rien.
 pub fn liquid_step(world: &mut World, any: &mut QueryState<(), AnyLiquid>) {
@@ -302,7 +298,6 @@ pub fn liquid_step(world: &mut World, any: &mut QueryState<(), AnyLiquid>) {
     let mut waters = world.query::<(Entity, &Water, &Transform3d)>();
     let mut tanks = world.query::<(Entity, &LiquidTank, &Transform3d)>();
     if waters.iter(world).next().is_none() && tanks.iter(world).next().is_none() {
-        apply_forces(world, &[]);
         wetting::dry(world);
         clear_basins(world);
         clear_report(world);
@@ -524,15 +519,9 @@ fn push_bodies(
     touched
 }
 
-/// Donne ses forces à chaque corps plongé et les retire à ceux qui sont sortis.
+/// Ajoute la poussée du liquide à chaque corps plongé. La physique consomme les forces à chaque
+/// pas : un corps sorti de l'eau n'a rien à perdre, et celles du vent restent.
 fn apply_forces(world: &mut World, pushed: &[(Entity, Vec3, Vec3, bool)]) {
-    let mut forces = world.query::<&mut ExternalForce3d>();
-    for mut force in forces.iter_mut(world) {
-        if *force != ExternalForce3d::default() {
-            force.set(Vec3::ZERO, Vec3::ZERO);
-            force.settling = false;
-        }
-    }
     for (entity, force, torque, settling) in pushed {
         let Ok(mut entity) = world.get_entity_mut(*entity) else {
             continue;
@@ -541,8 +530,8 @@ fn apply_forces(world: &mut World, pushed: &[(Entity, Vec3, Vec3, bool)]) {
             entity.insert(ExternalForce3d::default());
         }
         if let Some(mut external) = entity.get_mut::<ExternalForce3d>() {
-            external.set(*force, *torque);
-            external.settling = *settling;
+            external.add(*force, *torque);
+            external.settling |= *settling;
         }
     }
 }

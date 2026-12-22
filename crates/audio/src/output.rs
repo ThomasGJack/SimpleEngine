@@ -131,11 +131,17 @@ pub(crate) struct SupervisedSettings {
 pub(crate) struct SupervisedBackend {
     to_thread: Sender<Renderer>,
     status: Arc<Mutex<DeviceStatus>>,
+    suspended: Arc<AtomicBool>,
 }
 
 impl SupervisedBackend {
     pub(crate) fn status(&self) -> DeviceStatus {
         lock(&self.status).clone()
+    }
+
+    /// Rend la carte son et fige le mixage, ou reprend où il en était.
+    pub(crate) fn set_suspended(&self, suspended: bool) {
+        self.suspended.store(suspended, Ordering::Relaxed);
     }
 }
 
@@ -148,6 +154,8 @@ impl Backend for SupervisedBackend {
         let (rate_tx, rate_rx) = channel();
         let status = Arc::new(Mutex::new(DeviceStatus::default()));
         let shared = status.clone();
+        let suspended = Arc::new(AtomicBool::new(false));
+        let suspended_shared = suspended.clone();
         std::thread::Builder::new()
             .name("se_audio_output".to_owned())
             .spawn(move || {
@@ -162,6 +170,7 @@ impl Backend for SupervisedBackend {
                         renderer: Arc::new(Mutex::new(renderer)),
                         rate,
                         status: shared,
+                        suspended: suspended_shared,
                         timings: settings.timings,
                         stop: from_game,
                     }
@@ -173,7 +182,12 @@ impl Backend for SupervisedBackend {
         let rate = rate_rx
             .recv_timeout(Duration::from_secs(2))
             .unwrap_or(FALLBACK_RATE);
-        Ok((Self { to_thread, status }, rate))
+        let backend = Self {
+            to_thread,
+            status,
+            suspended,
+        };
+        Ok((backend, rate))
     }
 
     fn start(&mut self, renderer: Renderer) -> Result<(), AudioError> {
@@ -197,6 +211,8 @@ struct Supervisor {
     renderer: Arc<Mutex<Renderer>>,
     rate: u32,
     status: Arc<Mutex<DeviceStatus>>,
+    /// Application en arrière-plan : pas de flux ouvert, mixage figé.
+    suspended: Arc<AtomicBool>,
     timings: OutputTimings,
     /// Se ferme quand le moteur audio est détruit.
     stop: Receiver<Renderer>,
@@ -208,9 +224,22 @@ impl Supervisor {
         matches!(self.stop.recv_timeout(time), Err(RecvTimeoutError::Timeout))
     }
 
+    /// Attend la fin d'une mise en arrière-plan ; `false` si le moteur audio a disparu.
+    fn wait_resumed(&self) -> bool {
+        while self.suspended.load(Ordering::Relaxed) {
+            if !self.wait(self.timings.watch) {
+                return false;
+            }
+        }
+        true
+    }
+
     fn run(mut self) {
         let mut opened_once = false;
         loop {
+            if !self.wait_resumed() {
+                return;
+            }
             // Sans périphérique : horloge muette et essais réguliers.
             let mut clock = Instant::now();
             let mut retry = self.timings.retry;
@@ -242,14 +271,21 @@ impl Supervisor {
                 if !self.wait(self.timings.watch) {
                     return;
                 }
+                if self.suspended.load(Ordering::Relaxed) {
+                    break None;
+                }
                 if let Some(problem) = self.problem(&mut running) {
-                    break problem;
+                    break Some(problem);
                 }
             };
             drop(running);
             let mut status = lock(&self.status);
             status.device = None;
-            status.last_problem = Some(problem);
+            match problem {
+                Some(problem) => status.last_problem = Some(problem),
+                // Une mise en arrière-plan n'est pas une panne.
+                None => opened_once = false,
+            }
         }
     }
 

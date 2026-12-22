@@ -1219,6 +1219,12 @@ impl NetServer {
         self.tick
     }
 
+    /// Reprend au tick d'un monde restauré, avant l'arrivée du premier joueur : les clients
+    /// comparent le tick reçu à ceux notés dans les composants (animations, interactions).
+    pub fn resume_at(&mut self, tick: u64) {
+        self.tick = tick as u32;
+    }
+
     /// Octets (charge utile) envoyés au dernier tick, tous spectateurs confondus.
     #[must_use]
     pub fn bytes_sent_last_tick(&self) -> usize {
@@ -1474,6 +1480,8 @@ impl NetServer {
                 let changed = last.weather != env.weather
                     || last.season != env.season
                     || last.wind != env.wind
+                    || last.gusts != env.gusts
+                    || last.roughness != env.roughness
                     || last.day_length != env.day_length
                     || (last.snow - env.snow).abs() > 0.1
                     // Heure changée à la main (pas seulement avancée).
@@ -1490,7 +1498,10 @@ impl NetServer {
         };
         if due {
             self.environment_sent = Some((env, 0));
-            self.broadcast(&ServerMessage::Environment { environment: env });
+            self.broadcast(&ServerMessage::Environment {
+                environment: env,
+                tick: self.tick(),
+            });
         }
         due
     }
@@ -1503,7 +1514,14 @@ impl NetServer {
             .next()
             .copied()
         {
-            self.send_reliable(client_id, &ServerMessage::Environment { environment: env });
+            let tick = self.tick();
+            self.send_reliable(
+                client_id,
+                &ServerMessage::Environment {
+                    environment: env,
+                    tick,
+                },
+            );
         }
     }
 

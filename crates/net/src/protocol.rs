@@ -58,8 +58,9 @@ pub struct AccountProof {
 /// son instantané, pose exacte des obstacles à l'arrêt) ;
 /// 19 = phase 141 (partie du corps et point d'arrivée dans un résultat de tir, portes, objets et
 /// armes répliqués, gestes confirmés par le serveur) ;
-/// 20 = phase 119 (objets brisés et corps mous, trames de module binaires).
-pub const PROTOCOL_VERSION: u32 = 20;
+/// 20 = phase 119 (objets brisés et corps mous, trames de module binaires) ;
+/// 21 = phase 130 (voix en Opus, chocs et frottements du monde envoyés aux joueurs proches).
+pub const PROTOCOL_VERSION: u32 = 21;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -431,6 +432,9 @@ pub enum ServerMessage {
     Environment {
         /// État complet.
         environment: se_ecs::Environment,
+        /// Tick serveur de cet état : place les rafales au même endroit chez tous (phase 158).
+        #[serde(default)]
+        tick: u32,
     },
     /// Phase 65 : message d'un module de gameplay du serveur (ex. `living_city` : réglages de
     /// la ville, dont le client génère le décor), opaque pour le réseau.

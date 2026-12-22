@@ -325,6 +325,11 @@ impl XrServer {
         });
     }
 
+    /// Lâche ce que `player` a dans les bras, sans le donner à personne.
+    pub fn drop_carried(&mut self, world: &mut World, player: u32) {
+        self.release(world, player, HoldSlot::Carry);
+    }
+
     /// L'objet porté passe à une main VR serrée et libre à portée, sinon il est lâché.
     /// `None` si `player` ne portait rien.
     pub fn give_or_drop(

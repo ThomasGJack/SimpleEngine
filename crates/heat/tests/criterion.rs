@@ -2,6 +2,7 @@
 //! propagation du feu et extinction.
 #![allow(clippy::unwrap_used)]
 
+use glam::Vec3;
 use se_command::{EntityId, Signal, Signals};
 use se_core::Engine;
 use se_ecs::{Heat, HeatState, find_entity};
@@ -321,4 +322,24 @@ fn every_collision_shape_heats_with_its_own_mass_and_surface() {
     let [x, y, z] = barrel.half.to_array().map(f64::from);
     let area = 8.0 * (x * y + y * z + z * x) * barrel.area_ratio;
     assert!((area - std::f64::consts::TAU * 0.3 * 1.1).abs() < 1e-3);
+}
+
+#[test]
+fn a_wall_shelters_a_fire_from_the_wind() {
+    let mut s = Scene::new();
+    se_wind::install_wind(&mut s.0);
+    let world = &mut s.0.world;
+    world.spawn(se_ecs::Environment {
+        wind: [8.0, 0.0],
+        ..se_ecs::Environment::default()
+    });
+    // Sol, puis un mur de 4 m de haut face au vent.
+    s.block(1, "concrete", [0.0, -0.5, 0.0], [80.0, 1.0, 80.0]);
+    s.block(2, "concrete", [0.0, 2.0, 0.0], [1.0, 4.0, 20.0]);
+    s.seconds(3.0);
+    let world = &mut s.0.world;
+    let behind = se_heat::wind_at(world, Vec3::new(3.0, 0.3, 0.0))[0];
+    let open = se_heat::wind_at(world, Vec3::new(3.0, 0.3, 30.0))[0];
+    println!("derrière le mur {behind:.2} m/s, à découvert {open:.2} m/s");
+    assert!(open > 3.0 && behind.abs() < open / 3.0);
 }

@@ -38,6 +38,7 @@
 
 **Publier**
 - [Publier et vendre son jeu](Publier-et-vendre-son-jeu)
+- [Suivre son jeu](Suivre-son-jeu)
 
 **Communauté**
 - [FAQ](FAQ)

@@ -353,6 +353,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["build_game"]),
     },
     EditorAction {
+        label: "Build Android",
+        place: "Barre d'outils (phase 147, téléphones)",
+        mcp: tools(&["build_game"]),
+    },
+    EditorAction {
         label: "(libellé calculé) Déployer / Déployer…",
         place: "barre d'outils",
         mcp: tools(&["deploy_server", "deploy_status"]),
@@ -367,6 +372,27 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Simuler",
         place: "Déploiement",
         mcp: tools(&["deploy_server"]),
+    },
+    // Fenêtre Joueurs et plantages (phase 164)
+    EditorAction {
+        label: "Joueurs et plantages…",
+        place: "Fichier",
+        mcp: tools(&["creator_dashboard", "creator_crashes"]),
+    },
+    EditorAction {
+        label: "Relire les chiffres",
+        place: "Joueurs et plantages",
+        mcp: tools(&["creator_dashboard", "creator_crashes"]),
+    },
+    EditorAction {
+        label: "Démarrer un serveur d'essai",
+        place: "Joueurs et plantages",
+        mcp: tools(&["creator_setup"]),
+    },
+    EditorAction {
+        label: "Marquer corrigé",
+        place: "Joueurs et plantages",
+        mcp: tools(&["creator_crash_fixed"]),
     },
     // Hiérarchie
     EditorAction {
@@ -385,14 +411,24 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["liquid_surface"]),
     },
     EditorAction {
-        label: "+ Objet cassable",
+        label: "Objet cassable",
         place: "Hiérarchie",
         mcp: tools(&["destruction_object"]),
     },
     EditorAction {
-        label: "+ Objet mou",
+        label: "Objet mou",
         place: "Hiérarchie",
         mcp: tools(&["soft_body"]),
+    },
+    EditorAction {
+        label: "Ventilateur, Tornade",
+        place: "Hiérarchie",
+        mcp: tools(&["wind_source"]),
+    },
+    EditorAction {
+        label: "Drapeau",
+        place: "Hiérarchie",
+        mcp: tools(&["wind_cloth"]),
     },
     EditorAction {
         label: "(clic) sélectionner une entité",
@@ -439,6 +475,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Frapper",
         place: "Inspecteur (Casse et corps mous)",
         mcp: tools(&["destruction_hit"]),
+    },
+    EditorAction {
+        label: "Force, Vient de…, Sol…, Rafales et En marche",
+        place: "Inspecteur (Vent)",
+        mcp: tools(&["set_wind", "wind_source", "wind_state"]),
     },
     EditorAction {
         label: "Vider",

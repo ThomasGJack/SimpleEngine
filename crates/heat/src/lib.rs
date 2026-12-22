@@ -35,6 +35,7 @@ use se_ecs::{
 use se_liquid::LiquidReport;
 use se_matter::{AIR_OXYGEN, Library, STEFAN_BOLTZMANN, Thermal};
 use se_physics::{Collider3d, Physics3d, RayQuery3d};
+use se_wind::WindField;
 
 pub use authoring::{
     HeatRequest, Plan, RoomRequest, SprayRequest, blackbody_report, describe_heat, describe_point,
@@ -138,6 +139,8 @@ struct Air {
 
 struct Rooms {
     outside: Air,
+    /// Vent réel de la scène (phase 158) : abris et ventilateurs compris.
+    field: Option<WindField>,
     rooms: Vec<(Entity, Vec3, RoomAir)>,
 }
 
@@ -157,7 +160,12 @@ impl Rooms {
             .map(|(e, r, t)| (e, t.translation, *r))
             .collect();
         rooms.sort_by_key(|r| r.0);
-        Self { outside, rooms }
+        let field = world.get_resource::<WindField>().cloned();
+        Self {
+            outside,
+            field,
+            rooms,
+        }
     }
 
     fn index(&self, point: Vec3) -> Option<usize> {
@@ -167,16 +175,51 @@ impl Rooms {
     }
 
     fn air(&self, point: Vec3) -> Air {
-        self.index(point).map_or(self.outside, |i| {
-            let room = &self.rooms[i].2;
+        let wind = self.wind(point);
+        self.index(point).map_or(
             Air {
-                kelvin: f64::from(room.temperature),
-                oxygen: f64::from(room.oxygen),
-                wind: [0.0; 2],
-                rain: 0.0,
-            }
-        })
+                wind,
+                ..self.outside
+            },
+            |i| {
+                let room = &self.rooms[i].2;
+                Air {
+                    kelvin: f64::from(room.temperature),
+                    oxygen: f64::from(room.oxygen),
+                    wind,
+                    rain: 0.0,
+                }
+            },
+        )
     }
+
+    /// Vent moyen (m/s) au-dessus de `point`, là où montent les flammes. Une pièce n'en a que si
+    /// un ventilateur y souffle.
+    fn wind(&self, point: Vec3) -> [f32; 2] {
+        /// Hauteur (m) d'une flamme courante.
+        const FLAME: f32 = 1.0;
+        let inside = self.index(point).is_some();
+        match &self.field {
+            Some(field) => {
+                let above = point + Vec3::Y * FLAME;
+                // Les murs de la pièce arrêtent le vent, pas ce qui souffle dedans.
+                let wind = if inside {
+                    field.blown_at(above)
+                } else {
+                    field.mean_at(above)
+                };
+                [wind.x, wind.z]
+            }
+            None if inside => [0.0; 2],
+            None => self.outside.wind,
+        }
+    }
+}
+
+/// Vent moyen (m/s, axes X et Z) qui couche une flamme allumée en `point`.
+#[must_use]
+pub fn wind_at(world: &mut World, point: Vec3) -> [f32; 2] {
+    Rooms::read(world).wind(point)
 }
 
 /// Air au point donné : température (K), oxygène, suie (g/m³). Sert aux outils et aux scripts.

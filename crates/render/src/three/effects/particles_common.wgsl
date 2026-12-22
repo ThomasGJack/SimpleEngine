@@ -16,8 +16,10 @@ struct Emitter {
     color_end: vec4<f32>,
     // premier emplacement à remplir, nombre à émettre, capacité, graine.
     spawn: vec4<u32>,
-    // dt, temps.
+    // dt, temps, vent (X, Z) 8 m plus haut.
     time: vec4<f32>,
+    // xyz : vent (m/s) ; w : hauteur de l'émetteur.
+    wind: vec4<f32>,
     // Phase 123 — rebond, frottement, nombre d'obstacles, 1 si les particules touchent le décor.
     contact: vec4<f32>,
     // Éclairée par la scène, traînée (s), fondu près du décor (m).

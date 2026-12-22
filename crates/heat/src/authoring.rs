@@ -559,10 +559,7 @@ fn along(state: &HeatState, block: &Block, thermal: &se_matter::Thermal) -> Valu
 /// Ce que subit quelqu'un en `point` : air, oxygène, fumée et rayonnement (kW/m²).
 pub fn describe_point(world: &mut World, point: Vec3) -> Value {
     let (air, oxygen, smoke) = air_at(world, point);
-    let wind = {
-        let mut query = world.query::<&se_ecs::Environment>();
-        query.iter(world).next().map_or([0.0; 2], |e| e.wind)
-    };
+    let wind = crate::wind_at(world, point);
     let mut out = Exposure::default();
     let mut query = world.query::<(Entity, &Heat, &Transform3d)>();
     let mut fires: Vec<Emitter> = query
