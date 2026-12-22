@@ -187,7 +187,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3 (après les phases 119 et 152)
 - **Livrables :** température par objet et par zone ; échanges par conduction, convection et rayonnement, tirés des valeurs réelles des matériaux (chaleur massique, conductivité, points de fusion et d'ébullition, température d'inflammation, pouvoir calorifique, ajoutés à la bibliothèque de la phase 152) ; fusion, ébullition, gel ; feu qui se propage selon la matière, l'humidité, le vent et l'oxygène disponible, consomme son combustible, affaiblit les structures et s'éteint (eau, mousse, manque d'air) ; métal chauffé qui rougit selon sa température (corps noir) ; décidé au serveur, calculé seulement là où la température change ; fumée et flammes affichées par la phase 123.
 - **Validé si :** une barre d'acier chauffée à un bout suit la solution connue de l'équation de la chaleur à 5 % près ; un litre d'eau chauffé à 1 kW passe de 20 à 100 °C dans le temps calculé, à 5 % près ; un feu passe d'une table en bois à un rideau, pas à un mur en béton, et l'eau l'éteint ; 10 clients voient le même incendie, sous 20 Ko/s par joueur.
-- **Reste pour d'autres phases :** lumière du métal chaud sur les objets voisins (121) ; poussée des gaz chauds et explosion d'une cuve fermée (156) ; vent local (158) ; métal fondu qui s'étale (161).
+- **Reste pour d'autres phases :** lumière du métal chaud sur les objets voisins (121) ; poussée des gaz chauds et explosion d'une cuve fermée (156) ; métal fondu qui s'étale (161).
 
 ### [ ] Phase 155 — Électricité
 - **Vague :** 3 (après les phases 152 et 154)
@@ -204,7 +204,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** aujourd'hui, le vent est une seule valeur pour toute la carte et ne change que l'image (herbe, arbres, eau, nuages, pluie) ; il devient un champ calculé au serveur, identique pour tous : force et direction selon le lieu et l'altitude, rafales, turbulence, abri derrière un mur ou une colline, accélération entre les immeubles, courants d'air par les ouvertures ; il pousse les objets, véhicules, projectiles, voiles, drapeaux, vêtements, cheveux, fumée et particules par la loi de la traînée ; il attise et oriente le feu (phase 154) ; il s'entend (sifflement, feuillage) ; ventilateurs, souffle d'hélicoptère et tornades posés comme sources locales ; lisible et réglable dans l'éditeur, par Luau et par MCP (`set_wind` étendu).
 - **Validé si :** un panneau de 1 m² face à un vent de 20 m/s reçoit environ 290 N, à 5 % près ; une caisse légère s'envole en tempête et une caisse lourde ne bouge pas, sans réglage à la main ; derrière un mur, le vent mesuré baisse d'au moins moitié ; herbe, drapeau, fumée et particules penchent du même côté au même moment ; deux clients voient la même rafale ; moins de 0,5 ms par tick pour une ville de 1 km sur le PC fixe.
 - **État :** tout est fait et vérifié par MCP, sauf la mesure sur le PC fixe (0,30 ms par tick dans un conteneur de 4 cœurs).
-- **Reste pour d'autres phases :** feu attisé et orienté (154), cheveux dans le vent et personnages poussés par une tempête (127), vagues levées par le vent (161).
+- **Reste pour d'autres phases :** cheveux dans le vent et personnages poussés par une tempête (127), vagues levées par le vent (161).
 
 ### [ ] Phase 160 — Effondrement et fracture réels
 - **Vague :** 3 (après les phases 119 et 152)
@@ -309,7 +309,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3
 - **Livrables :** pas, chocs et frottements produits selon le matériau et la force du contact (phase 116) ; voix en Opus par une bibliothèque Rust, sur son propre bus.
 - **Validé si :** une caisse en bois qui tombe sur du métal sonne juste sans script ; la voix consomme moins qu'en ADPCM à qualité au moins égale.
-- **Résultat :** une caisse en bois lâchée sur de l'acier donne ses chocs puis se tait, sans script ni fichier son ; hauteur d'une barre d'acier à 0,1 % de la formule, durée de contact à 1 % de celle de Hertz, amortissement à 1 %, et bois, métal et verre reconnus à leur seule résonance (`crates/audio/src/contact/tests.rs`). Le même choc s'entend chez un joueur en ligne quand il voit la caisse toucher le sol, et ses pas sonnent selon ce sol (`crates/server/tests/sons_du_monde.rs`). Voix en Opus : 17 kbit/s au lieu de 33, note PESQ de 3,6 au lieu de 2,7 sur huit voix réelles. Critère refait par MCP avec `world_sound_check` et `voice_codec_check`.
+- **Résultat :** une caisse en bois lâchée sur de l'acier donne ses chocs puis se tait, sans script ni fichier son ; hauteur d'une barre d'acier à 0,1 % de la formule, durée de contact à 1 % de celle de Hertz, amortissement à 1 %, et bois, métal et verre reconnus à leur seule résonance (`crates/audio/src/contact/tests.rs`). Le même choc s'entend chez un joueur en ligne quand il voit la caisse toucher le sol, et ses pas sonnent selon ce sol (`crates/server/tests/sons_du_monde.rs`). Voix en Opus : 17 kbit/s au lieu de 33, note PESQ de 3,6 au lieu de 2,7 sur huit voix réelles. Critère refait par MCP avec `world_sound_check` et `voice_codec_check`. Un objet qui casse (119) a aussi son bruit.
 
 ## Bloc AF — Entrées
 
@@ -439,7 +439,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 4
 - **Livrables :** les rapports de plantage locaux (phase 63), les statistiques et sauvegardes Steam (61) et le portail de mods (90) existent ; il manque : envoi du rapport de plantage au créateur, avec l'accord du joueur, plantages identiques regroupés ; tableau de bord du jeu (joueurs, durée, niveau où ils abandonnent, FPS par machine) ; sauvegardes en ligne sans Steam, avec choix en cas de conflit ; hébergement par le créateur ou sur le portail ; rien n'est envoyé sans accord, données anonymes et effaçables (RGPD) ; lecture par MCP, pour que l'IA propose des corrections.
 - **Validé si :** 100 plantages identiques donnent une seule fiche avec la ligne en cause ; une partie commencée sur un PC continue sur un autre ; un joueur qui refuse n'envoie aucune donnée (vérifié sur le réseau) ; l'IA cite par MCP le niveau le plus abandonné.
-- **État (2026-12-22) :** fait, essayé en local seulement : aucun serveur en ligne n'a été ouvert. Cent plantages de dix joueurs donnent une fiche avec la ligne ; une partie enregistrée sur un PC est reprise sur l'autre avec un code ; un refus n'ouvre aucune connexion (faux serveur qui les compte) ; l'IA cite par MCP le niveau le plus abandonné. Reste : poser la question aussi quand on rejoint une partie en ligne.
+- **État (2026-12-22) :** fait, essayé en local seulement : aucun serveur en ligne n'a été ouvert. Cent plantages de dix joueurs donnent une fiche avec la ligne ; une partie enregistrée sur un PC est reprise sur l'autre avec un code ; un refus n'ouvre aucune connexion (faux serveur qui les compte) ; l'IA cite par MCP le niveau le plus abandonné. La question est posée aussi en rejoignant une partie en ligne.
 
 ### [ ] Phase 147 — Builds mobiles
 - **Vague :** 4
