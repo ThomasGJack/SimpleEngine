@@ -617,7 +617,7 @@ declare npc: {
     -- Crée `count` PNJ (20 000 au plus) d'un cerveau, répartis dans un disque (x, y, radius), variables de départ variées (±20). Arguments : brain = cerveau ; count = nombre ; x = centre X ; y = centre Y ; radius = rayon (m, défaut 50).
     spawn_many: (args: {brain: string, count: number, x: number?, y: number?, radius: number?}) -> {brain: string, count: number, first: EntityId?},
     -- Cerveau, variables, action, plan GOAP, niveau de détail, position, actions terminées. Arguments : npc = PNJ.
-    status: (args: {npc: EntityId}) -> {brain: string, vars: {[string]: number}, action: string?, plan: {string}, lod: number, target: Vec2?, position: Vec2?, done: number},
+    status: (args: {npc: EntityId}) -> {brain: string, vars: {[string]: number}, action: string?, plan: {string}, lod: number, target: Vec2?, position: (Vec2 | Vec3)?, mood: string?, done: number},
     -- Pose une variable (0 à 100) et force une nouvelle réflexion. Arguments : npc = PNJ ; var = variable ; value = valeur.
     set_var: (args: {npc: EntityId, var: string, value: number}) -> {npc: EntityId, var: string, value: number},
     -- Marque une entité (joueur, caméra) comme observateur : les PNJ proches passent au niveau de détail 0. Arguments : entity = ID ; enabled = défaut vrai.

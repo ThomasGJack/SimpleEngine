@@ -1003,7 +1003,7 @@ if ou_chercher then nav.go_to(self, ou_chercher, 3) end
 L'entité peut-elle voir cette autre entité en ce moment : portée, angle et obstacles compris.
 
 ```lua
-local joueur = world.find("Joueur")
+local joueur = world.query("Player")[1]
 if joueur and senses.can_see(self, joueur) then log.info("je te vois") end
 ```
 
@@ -2936,7 +2936,7 @@ npc.spawn_many({ brain = "villageois", count = 20, radius = 15 })
 
 ### npc.status
 
-`npc.status(args: {npc: EntityId}): {brain: string, vars: {[string]: number}, action: string?, plan: {string}, lod: number, target: Vec2?, position: Vec2?, done: number}`
+`npc.status(args: {npc: EntityId}): {brain: string, vars: {[string]: number}, action: string?, plan: {string}, lod: number, target: Vec2?, position: (Vec2 | Vec3)?, mood: string?, done: number}`
 
 Cerveau, variables, action, plan GOAP, niveau de détail, position, actions terminées. Arguments : npc = PNJ.
 
