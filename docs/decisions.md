@@ -38,6 +38,9 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 |---|---|---|
 | Langage | Luau via `mlua` | Syntaxe Lua connue, typage optionnel, sandbox intégrée, très connu des IA |
 | Règle | L'état vit dans l'ECS, jamais dans Luau | Hot reload sans perte |
+| Événements (phase 135) | Fonctions nommées (`on_enter`, `timer.after(2, "close")`), jamais de fonction Luau gardée ; pas de `wait()` qui suspend un script | Une fonction ou une coroutine en attente serait perdue au rechargement et ne se sauvegarde pas |
+| Zones | Composant `Zone` testé sur la position des entités, sans rapier | Les joueurs réseau n'ont pas de corps physique ; marche en 2D, en 3D et sans physique |
+| Ordre d'un tick de scripts | `on_start`, événements et messages, minuteries, `on_tick` ; un message est reçu au tick suivant | Déterministe, aucune boucle infinie de messages |
 
 ## Éditeur et IA
 
@@ -736,6 +739,10 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Voix | Opus par une bibliothèque Rust (phase 130), à la place de l'ADPCM maison | Moins de débit à qualité égale |
 | Texte | Mise en forme par une bibliothèque Rust (phase 143) | Écritures arabe, hébraïque et indiennes |
 | Mobile | Android et iOS deviennent des plateformes officielles (phase 147) | Objectif du moteur |
+| API Luau | Une seule table décrit chaque fonction (types, explication, exemple) ; complétion, fichier `.d.luau`, wiki, MCP et tests en sortent. Les nouvelles fonctions prennent des arguments à la suite, contrôlés avant l'appel ; les services de gameplay gardent leur table d'arguments, partagée avec le MCP (phase 136) | Une documentation écrite à part finit fausse ; un débutant lit `camera.follow(self)` sans aide |
+| Réseau des scripts | Messages `net.*` sur le canal d'extension existant, expéditeur donné par la connexion, 32 messages par joueur et par tick ; rien ne passe par `message.*` (préfixe `net:` réservé) (phase 136) | Un client ne peut ni usurper un joueur ni déclencher un message interne du serveur |
+| Poussée et impulsion | `physics.push` ajoute une vitesse, quelle que soit la masse ; `physics.impulse` donne une quantité de mouvement (N·s) (phase 136) | Un débutant règle un saut en m/s ; la version physique reste disponible |
+| Navigation des scripts | `nav.go_to` construit seul le maillage des chemins s'il n'existe pas (phase 136) | Marche dès le premier essai, sans réglage |
 
 ## Nouveau projet et modèles de jeu (phase 108)
 
