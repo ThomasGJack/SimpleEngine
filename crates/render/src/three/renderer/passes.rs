@@ -161,7 +161,10 @@ impl Renderer3d {
                 true,
             )
         });
-        for (view, slot, is_sun, all) in sun.chain(points) {
+        let cover = plan
+            .cover
+            .map(|_| (self.cover.bindings().0, COVER_SLOT, false, true));
+        for (view, slot, is_sun, all) in sun.chain(points).chain(cover) {
             if culled.reused.contains_key(&slot) {
                 continue;
             }

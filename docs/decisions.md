@@ -1558,7 +1558,8 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Halo et arc-en-ciel | Issus des fonctions de phase : cristaux hexagonaux (22°), gouttes de Descartes (42° et 51°) | Ils apparaissent là où il faut sans être dessinés |
 | Tonnerre | Son calculé : une onde de choc par morceau d'éclair, qui arrive selon sa distance (Few, 1969) | Claquement près, roulement au loin, sans fichier de son |
 | Eau au sol | 0,5 mm retenus, évaporation de Penman ; couleur mouillée d'après Twomey (1986) | Un bitume sèche en trente à soixante minutes au soleil |
-| Limites | La pluie mouille aussi un sol couvert par un toit, comme la neige de la phase 22  | À reprendre avec l'abri du vent (158) |
+| Abri de la pluie et de la neige | Carte de profondeur vue de dessus, 128 m autour de la caméra, un point tous les 12,5 cm, dessinée seulement par temps humide et gardée tant que rien n'y change | Exact pour tout objet du jeu, sans réglage ; l'abri du vent (158) est trop grossier pour un seuil de porte |
+| Ce qui n'abrite pas | Objets en mouvement, personnages, surfaces transparentes, modèles Maille ; terrain, herbe et modèles Maille restent mouillés partout | Une voiture qui passe laisserait une trace sèche sur la route ; les modèles Maille ne dessinent que ce que voit la caméra |
 | Pluie d'un orage local | Routes, feux, objets chauds et givre des avions la lisent là où ils sont ; l'eau d'une route est suivie par carrés de 64 m | L'orage mouille un quartier et pas l'autre ; l'adhérence baisse sous l'averse, puis revient quand la route sèche |
 | Coût du ciel | Mesure sur le PC fixe à faire ; la phase 106 reste réservée au mainteneur | Le PC est occupé par la CI du lot 5 |
 
@@ -1981,6 +1982,9 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Parent supprimé par un autre éditeur | L'enfant reste, sans son lien | Mieux vaut un objet détaché qu'un objet perdu |
 | Protocole de collaboration | Version 3 | Nouvelle commande `restore_placement` |
 | Index des ID | Tenu à jour à chaque ID posé ou retiré, au lieu d'être refait quand un ID manque ; `EntityId` ne se modifie plus sur place | Vérifier qu'un ID est libre parcourait toute la scène, pour chaque objet recréé |
+| Outils de mesure de l'IA | `audio_record`, `check_flashes`, `perf_baseline`, `perf_check`, `replay_record`, `session_record` et `brain_record_demo` rendent la scène éditée juste après | Mesurer faisait avancer le jeu : les objets tombaient sans annulation possible |
+| Registre de matériaux | Créé avec la première dépense ou le premier gain, dans la même annulation | Il était créé dans la scène dès la première lecture, sans annulation possible |
+| Lecture par l'IA | Un service de lecture ne change jamais la scène ; les scripts gardent la création du registre au premier appel | Demander l'heure ajoutait un objet |
 
 ## Version navigateur (chasse aux bugs) — 2026-12-22
 

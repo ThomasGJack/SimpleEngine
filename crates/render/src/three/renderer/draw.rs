@@ -865,7 +865,8 @@ impl Renderer3d {
             {
                 self.clouds
                     .draw_over(gpu, encoder, self.nature.shared().1, (targets, depth));
-                self.nature.draw_post(gpu, encoder, targets, depth);
+                self.nature
+                    .draw_post(gpu, encoder, (targets, depth), self.cover.bindings());
             }
             self.timer.mark(encoder, "brouillard et pluie");
         }

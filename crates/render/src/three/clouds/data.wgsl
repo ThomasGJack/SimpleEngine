@@ -78,9 +78,9 @@ fn soaked_color(dry: vec3<f32>) -> vec3<f32> {
     return (1.0 - wet) / (1.0 + wet);
 }
 
-// Aspect d'une surface sous la pluie.
-fn wet_surface(p: vec3<f32>, n: vec3<f32>, base: vec3<f32>, roughness: f32, metallic: f32) -> WetSurface {
-    let wet = ground_wet(p) * smoothstep(-0.2, 0.6, n.y);
+// Aspect d'une surface sous la pluie. `open` : part de la pluie qui l'atteint (0 sous un toit).
+fn wet_surface(p: vec3<f32>, n: vec3<f32>, base: vec3<f32>, roughness: f32, metallic: f32, open: f32) -> WetSurface {
+    let wet = ground_wet(p) * open * smoothstep(-0.2, 0.6, n.y);
     if wet < 0.002 {
         return WetSurface(base, roughness, 0.0);
     }
