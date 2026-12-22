@@ -551,6 +551,16 @@ fn shape_of(role: Role, node: usize, skeleton: &Skeleton, rest: &[Mat4]) -> Shap
 }
 
 impl RagdollSim {
+    /// Oublie ce corps après la remise à neuf du monde physique : ses os n'y sont plus, mais le
+    /// sol de secours, si.
+    pub(crate) fn forget(&self, physics: &mut Physics3d) {
+        if self.is_alive(physics) {
+            self.remove(physics);
+        } else {
+            physics.remove_static(self.0.entity, FALLBACK_GROUND);
+        }
+    }
+
     /// Retire les os du monde physique.
     pub fn remove(&self, physics: &mut Physics3d) {
         physics.remove_driver(self.0.entity);
@@ -2036,9 +2046,11 @@ fn lift_feet(
             {
                 let side = Vec2::from_angle(turn as f32 * FRAC_PI_2) * r;
                 let ground = place.ground(under.x + side.x, under.z + side.y);
-                // Un meuble voisin n'est pas une marche. Hauteur comptée depuis la place où il se
-                // relève : la réponse ne change pas pendant que le pied descend.
-                if ground < 0.4 {
+                // Un meuble voisin n'est pas une marche, mais une caisse basse sous le pied
+                // s'enjambe. Hauteur comptée depuis la place où il se relève : la réponse ne
+                // change pas pendant que le pied descend.
+                let highest = if r == 0.0 { 0.6 } else { 0.4 };
+                if ground < highest {
                     lift = lift.max(ground - under.y - 1.1 * r);
                 }
             }
