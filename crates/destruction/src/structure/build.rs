@@ -5,7 +5,7 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::With;
 use bevy_ecs::world::World;
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use se_command::{Command, EntityId, entity_by_id};
 use se_ecs::{ComponentRegistry, RealMaterial, Transform3d};
 use se_matter::Library;
@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::law::Law;
 use super::step::Structures;
-use crate::authoring::{Draft, Plan, json_of, library, mend, point, sizes, within};
+use crate::authoring::{Draft, Plan, json_of, library, mend, place_of, point, sizes, within};
 use crate::components::{Anchors, Breakable, Rubble, StructurePart, StructureWear};
 use crate::step::{Fallen, Ruins};
 
@@ -63,7 +63,7 @@ pub struct StructureRequest {
     /// Nom affiché dans la hiérarchie.
     pub name: Option<String>,
     /// Milieu du dessous (m), à la création.
-    pub position: Option<[f32; 3]>,
+    pub position: Option<[f64; 3]>,
     /// Largeur, hauteur, épaisseur (m), à la création.
     pub size: Option<[f32; 3]>,
     /// Rotation autour de la verticale (degrés), à la création.
@@ -157,12 +157,10 @@ pub fn structure_command(
     let kind = request.kind.unwrap_or_default();
     let (name, size, rebar) = kind.preset();
     let size = request.size.map_or(Ok(size), sizes)?;
-    let base = request
-        .position
-        .map_or(Ok(Vec3::ZERO), |p| point("position", p))?;
+    let base = request.position.map_or(Ok(DVec3::ZERO), place_of)?;
     let piece = Piece {
         name: request.name.clone().unwrap_or_else(|| name.to_owned()),
-        center: base + Vec3::Y * size.y * 0.5,
+        center: base + DVec3::Y * f64::from(size.y) * 0.5,
         size,
         yaw: within("yaw", request.yaw.unwrap_or(0.0), -3600.0, 3600.0)?,
         rebar,
@@ -184,7 +182,7 @@ const KEYED: (f32, f32) = (0.0005, 0.3);
 
 struct Piece {
     name: String,
-    center: Vec3,
+    center: DVec3,
     size: Vec3,
     yaw: f32,
     rebar: f32,
@@ -220,7 +218,7 @@ fn create(
 ) -> Result<Plan, String> {
     let material = request.material.as_deref().unwrap_or(default);
     let mut draft = Draft::open(world, registry, None)?;
-    let mut place = Transform3d::from_xyz(piece.center.x, piece.center.y, piece.center.z);
+    let mut place = Transform3d::at(piece.center);
     place.rotation.y = piece.yaw;
     place.scale = piece.size;
     draft.set("Name", json!(piece.name));
@@ -440,9 +438,7 @@ fn raise(
     }
     let bay = within("bay", request.bay.unwrap_or(5.0), 1.5, 15.0)?;
     let storey = within("storey", request.storey.unwrap_or(3.0), 2.0, 10.0)?;
-    let base = request
-        .position
-        .map_or(Ok(Vec3::ZERO), |p| point("position", p))?;
+    let base = request.position.map_or(Ok(DVec3::ZERO), place_of)?;
     let yaw = within("yaw", request.yaw.unwrap_or(0.0), -3600.0, 3600.0)?;
     // Prédimensionnement courant : dalle au vingt-cinquième de sa portée, poutre au
     // douzième, poteau qui grossit avec la charge des étages.
@@ -456,14 +452,15 @@ fn raise(
     let name = request.name.as_deref().unwrap_or("Immeuble");
     let turn = glam::Quat::from_rotation_y(yaw.to_radians());
     let at = |x: f32, y: f32, z: f32| {
-        base + turn * Vec3::new(x - 0.5 * bay * nx as f32, y, z - 0.5 * bay * nz as f32)
+        let local = Vec3::new(x - 0.5 * bay * nx as f32, y, z - 0.5 * bay * nz as f32);
+        base + (turn * local).as_dvec3()
     };
     let mut pieces = Vec::new();
     for floor in 0..floors {
         let low = floor as f32 * storey;
         let top = low + storey;
         let mut add =
-            |what: String, at: Vec3, size: Vec3, (rebar, link): (f32, Link), load: f32| {
+            |what: String, at: DVec3, size: Vec3, (rebar, link): (f32, Link), load: f32| {
                 pieces.push(Piece {
                     name: format!("{name} {what}"),
                     center: at,
@@ -662,7 +659,7 @@ pub struct PushRequest {
     /// Élément poussé.
     pub id: Option<EntityId>,
     /// Point (monde, m) ; absent : son milieu.
-    pub point: Option<[f32; 3]>,
+    pub point: Option<[f64; 3]>,
     /// Force (N).
     pub force: Option<[f32; 3]>,
     /// Durée (s) ; un tick par défaut.
@@ -687,10 +684,11 @@ pub fn push(world: &mut World, request: &PushRequest) -> Result<Value, String> {
         request.force.ok_or("« force » manquante, en newtons")?,
     )?;
     let at = match request.point {
-        Some(p) => point("point", p)?,
+        Some(p) if DVec3::from(p).is_finite() => DVec3::from(p),
+        Some(_) => return Err("« point » contient un nombre infini ou invalide".into()),
         None => world
             .get::<Transform3d>(entity)
-            .map_or(Vec3::ZERO, |t| t.translation),
+            .map_or(DVec3::ZERO, Transform3d::position),
     };
     let seconds = within("seconds", request.seconds.unwrap_or(0.0), 0.0, 60.0)?;
     let mut all = world

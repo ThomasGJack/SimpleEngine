@@ -92,7 +92,7 @@ pub struct FlowRequest {
     /// Nom affiché dans la hiérarchie.
     pub name: Option<String>,
     /// Centre ; sa hauteur sert de sol là où il n'y en a pas.
-    pub position: Option<[f32; 3]>,
+    pub position: Option<[f64; 3]>,
     /// Taille X, Z (m).
     pub size: Option<[f32; 2]>,
     /// Côté d'une case de calcul (m).
@@ -128,7 +128,7 @@ pub struct SourceRequest {
     /// Nom affiché.
     pub name: Option<String>,
     /// Place (m).
-    pub position: Option<[f32; 3]>,
+    pub position: Option<[f64; 3]>,
     /// Litres par seconde ; négatif : elle pompe.
     pub liters_per_second: Option<f32>,
     /// Rayon (m).
@@ -154,7 +154,7 @@ pub struct GateRequest {
     /// Nom affiché.
     pub name: Option<String>,
     /// Milieu du bas de la plaque (m).
-    pub position: Option<[f32; 3]>,
+    pub position: Option<[f64; 3]>,
     /// Rotation autour de la verticale (degrés) ; 0 : la plaque suit l'axe X.
     pub yaw: Option<f32>,
     /// Largeur (m).
@@ -294,11 +294,11 @@ pub fn flow_command(world: &mut World, request: FlowRequest) -> Result<Plan, Str
                 // La mer est déjà là, inutile d'attendre qu'elle entre.
                 if request.id.is_none() && flow.pools.is_empty() {
                     let at = request.position.unwrap_or_default();
-                    let half = flow.size.map(|s| s / 2.0);
+                    let half = flow.size.map(|s| f64::from(s) / 2.0);
                     flow.pools.push(FlowPool {
                         level,
-                        min: [at[0] - half[0], at[2] - half[1]],
-                        max: [at[0] + half[0], at[2] + half[1]],
+                        min: [(at[0] - half[0]) as f32, (at[2] - half[1]) as f32],
+                        max: [(at[0] + half[0]) as f32, (at[2] + half[1]) as f32],
                     });
                 }
             }
@@ -357,7 +357,7 @@ pub fn flow_command(world: &mut World, request: FlowRequest) -> Result<Plan, Str
     } else {
         let id = allocate(world);
         let position = request.position.unwrap_or_default();
-        finite("position", &position)?;
+        finite("position", &position.map(|v| v as f32))?;
         commands.push(create(
             id,
             json!({
@@ -427,8 +427,8 @@ pub fn source_command(world: &mut World, request: SourceRequest) -> Result<Plan,
             let along = Vec3::new(jet[0], 0.0, jet[2]).normalize_or(Vec3::X);
             let half = Vec3::new(tank.size[0], 0.0, tank.size[2]) / 2.0 + 0.04;
             let out = (half.x / along.x.abs().max(1e-6)).min(half.z / along.z.abs().max(1e-6));
-            let foot = t.translation + Vec3::Y * 0.05 * tank.size[1];
-            position = Some((foot + along * out).to_array());
+            let foot = Vec3::Y * 0.05 * tank.size[1] + along * out;
+            position = Some((t.position() + foot.as_dvec3()).to_array());
         }
     }
     if source.jet.is_some() {
@@ -449,7 +449,7 @@ pub fn source_command(world: &mut World, request: SourceRequest) -> Result<Plan,
     } else {
         let id = allocate(world);
         let position = position.unwrap_or_default();
-        finite("position", &position)?;
+        finite("position", &position.map(|v| v as f32))?;
         let default = match (source.rate < 0.0, source.from, source.jet) {
             (true, ..) => "Pompe",
             (_, Some(_), _) => "Fuite",
@@ -521,8 +521,8 @@ pub fn gate_command(world: &mut World, request: GateRequest) -> Result<Plan, Str
                 .copied()
                 .unwrap_or_default();
             if let Some(position) = request.position {
-                finite("position", &position)?;
-                at.set_position(Vec3::from(position).as_dvec3());
+                finite("position", &position.map(|v| v as f32))?;
+                at.set_position(position.into());
             }
             at.rotation.y = request.yaw.unwrap_or(at.rotation.y);
             commands.push(set(id, "Transform3d", json_of(&at)?));
@@ -543,7 +543,7 @@ pub fn gate_command(world: &mut World, request: GateRequest) -> Result<Plan, Str
     } else {
         let id = allocate(world);
         let position = request.position.unwrap_or_default();
-        finite("position", &position)?;
+        finite("position", &position.map(|v| v as f32))?;
         commands.push(create(
             id,
             json!({

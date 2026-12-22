@@ -143,7 +143,10 @@ pub fn drive(
     };
 
     let target = track.sample(at.s + look).at(lateral);
-    let to = glam::Vec2::new(target.x - state.position.x, target.z - state.position.z);
+    let to = {
+        let here = (state.exact() - track.origin).as_vec3();
+        glam::Vec2::new(target.x - here.x, target.z - here.z)
+    };
     let mut steer = steer_toward(car, state, to, debt, dt);
 
     // Très mal orienté (tête-à-queue, mur) : marche arrière en braquant à l'envers.
