@@ -280,8 +280,9 @@ function medias(m, suivre) {
       const v = el("video", { muted: "", loop: "", playsinline: "", preload: "none", "aria-label": c.titre || "Clip du moteur" });
       v.muted = true;
       if (c.affiche) v.poster = c.affiche;
-      if (calme || !obs) { v.controls = true; v.preload = "metadata"; v.src = c.fichier; } else { v.dataset.src = c.fichier; obs.observe(v); }
-      zone.append(el("figure", { class: `clip${c.vertical ? " clip--vertical" : ""}` }, v,
+      const controles = calme || !obs;
+      if (controles) { v.controls = true; v.preload = "metadata"; v.src = c.fichier; } else { v.dataset.src = c.fichier; obs.observe(v); }
+      zone.append(el("figure", { class: `clip${c.vertical ? " clip--vertical" : ""}${controles ? " clip--controles" : ""}` }, v,
         el("figcaption", {}, c.titre ? el("b", { text: c.titre }) : null, c.legende || null)));
     }
     $("[data-section-clips]").hidden = false;

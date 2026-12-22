@@ -384,3 +384,14 @@ body { background:
   .hero__video, .hero__video:hover { transform: none; }
   .anim .revele { opacity: 1; transform: none; }
 }
+/* Clips : légende sous la vidéo quand les contrôles sont visibles, et sur téléphone */
+.clip--controles { aspect-ratio: auto; display: flex; flex-direction: column; background: var(--panel); }
+.clip--controles video { aspect-ratio: 16 / 9; height: auto; }
+.clip--controles figcaption { position: static; background: none; padding: 12px 14px 14px; }
+.clips:has(.clip--controles) .clip:first-child { grid-row: auto; grid-column: auto; }
+@media (max-width: 620px) {
+  .clip { aspect-ratio: auto; display: flex; flex-direction: column; background: var(--panel); }
+  .clip video { aspect-ratio: 16 / 9; height: auto; }
+  .clip--vertical video { aspect-ratio: 9 / 16; }
+  .clip figcaption { position: static; background: none; padding: 12px 14px 14px; }
+}
