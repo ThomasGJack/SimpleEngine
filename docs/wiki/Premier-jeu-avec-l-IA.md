@@ -2,24 +2,20 @@
 
 Un assistant IA peut construire un jeu dans l'éditeur pendant que tu regardes : il crée les objets, écrit les scripts, lance le jeu et prend des captures pour vérifier. À la fin de cette page, tu auras connecté un assistant et obtenu un premier jeu jouable.
 
-L'IA n'est pas fournie avec le moteur. Il te faut un assistant compatible MCP, le protocole qui permet à une IA d'utiliser un logiciel. L'exemple ci-dessous prend Claude Code, qui demande un compte payant ou des crédits. L'éditeur prépare aussi la configuration de Codex et de LM Studio, qui fait tourner des modèles sur ton ordinateur.
+L'IA n'est pas fournie avec le moteur. Il te faut un assistant compatible MCP, le protocole qui permet à une IA d'utiliser un logiciel. L'exemple ci-dessous prend Claude Code, qui demande un compte payant ou des crédits. L'éditeur sait aussi brancher Claude Desktop, Codex, Gemini CLI, Cursor, VS Code et LM Studio, qui fait tourner des modèles sur ton ordinateur.
 
 ## 1. Ouvrir un projet
 
-Lance l'éditeur, choisis le modèle **Jeu de plateforme 2D** et clique sur **Créer le projet**. En haut à droite, la pastille **MCP actif** indique que l'éditeur accepte les connexions. Il n'écoute que sur ton ordinateur, jamais sur le réseau.
+Lance l'éditeur, choisis le modèle **Jeu de plateforme 2D** et clique sur **Créer le projet**. En haut à droite, la pastille **Brancher une IA** indique que l'éditeur accepte les connexions. Il n'écoute que sur ton ordinateur, jamais sur le réseau.
 
 ## 2. Connecter l'assistant
 
-1. Dans l'éditeur, ouvre le menu **Paramètres**, puis **IA (MCP)…**.
-2. Sous « Copier la config », clique sur **Claude Code**. Une commande est copiée.
-3. Ouvre un terminal dans le dossier de ton projet, colle la commande et valide.
-4. Dans ce même terminal, lance `claude`.
-5. Demande : « Utilise SimpleEngine et dis-moi quels objets il y a dans la scène. »
+1. Clique sur la pastille **Brancher une IA**, puis sur **Claude Code**.
+2. Lis la commande affichée, coche **J'accepte ce changement** et clique sur **Brancher**. L'éditeur essaie la connexion et te dit si elle marche.
+3. Ouvre un terminal et lance `claude`.
+4. Demande : « Utilise SimpleEngine et dis-moi quels objets il y a dans la scène. »
 
 Si l'assistant cite le héros et les pièces, la connexion marche. Regarde l'onglet **Journal IA**, en bas de l'éditeur : chaque action de l'assistant y apparaît.
-
-> [!WARNING]
-> La commande copiée contient un jeton, une clé secrète qui autorise l'accès à ton éditeur. Ne la montre pas dans une capture ou une vidéo.
 
 Pour un autre assistant, ou si la connexion échoue, suis [Connecter une IA](Connecter-une-IA).
 

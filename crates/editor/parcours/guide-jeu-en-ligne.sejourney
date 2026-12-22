@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "description": "Parcours guidé « Jeu en ligne » : ajouter un rocher entre deux parties. Les parties elles-mêmes, qui ouvrent des fenêtres de jeu, sont passées.",
+  "project": "plateforme-2d",
+  "steps": [
+    {"tool": {"name": "tutorial_start", "args": {"guide": "jeu-en-ligne"}}},
+    {"expect": {"widget": "Lance une partie à deux"}},
+    {"expect": {"widget": "Jouer à plusieurs"}},
+    {"click": "Passer cette étape"},
+    {"expect": {"widget": "Choisis un rocher"}},
+    {"click": {"entity": "rocher 1"}},
+    {"key": "Ctrl+D"},
+    {"expect": {"widget": "Barre la route"}},
+    {"fill": {"field": {"field": "Position"}, "text": "1"}},
+    {"expect": {"widget": "Rejoue à deux"}},
+    {"click": "Passer cette étape"},
+    {"expect": {"widget": "Bravo !"}}
+  ]
+}

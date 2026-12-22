@@ -1864,6 +1864,7 @@ dependencies = [
  "se_xr",
  "serde",
  "serde_json",
+ "toml",
  "wgpu",
  "winit",
 ]
@@ -5719,6 +5720,7 @@ dependencies = [
  "se_platform",
  "se_render",
  "se_starter",
+ "se_ui",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6257,6 +6259,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "toml",
+ "ureq",
 ]
 
 [[package]]
@@ -6831,6 +6834,7 @@ dependencies = [
  "se_render",
  "se_sky",
  "se_terrain",
+ "se_ui",
  "se_walk",
  "se_wind",
  "serde",

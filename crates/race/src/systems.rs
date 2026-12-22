@@ -156,7 +156,15 @@ pub fn race_world(world: &mut World) -> Option<Arc<RaceGround>> {
     if let Some(old) = world.get_resource::<RaceWorld>()
         && old.digest == digest
     {
-        return Some(old.ground.clone());
+        let ground = old.ground.clone();
+        // La même course, revenue par une annulation ou reçue du serveur : son sol est à elle.
+        let owner = race_game(world).map(|(e, _)| e);
+        if let Some(mut base) = world.get_resource_mut::<GroundResource>()
+            && base.owner != owner
+        {
+            base.owner = owner;
+        }
+        return Some(ground);
     }
     let track =
         crate::Track::build_unchecked(&nodes, game.closed, game.banking.to_radians()).ok()?;
@@ -165,7 +173,11 @@ pub fn race_world(world: &mut World) -> Option<Arc<RaceGround>> {
         ground: ground.clone(),
         digest,
     });
-    world.insert_resource(GroundResource::new(Shared(ground.clone())));
+    let owner = race_game(world).map(|(e, _)| e);
+    world.insert_resource(GroundResource {
+        owner,
+        ..GroundResource::new(Shared(ground.clone()))
+    });
     Some(ground)
 }
 
