@@ -225,6 +225,46 @@ pub(crate) enum Family {
 }
 
 impl Binding {
+    /// Nom à montrer au joueur : « W », « Espace », « Clic gauche » (`Key:KeyW`, `Key:Space`,
+    /// `Mouse:Left` dans les fichiers). Une manette garde le nom des fichiers.
+    #[must_use]
+    pub fn label(&self) -> String {
+        let text = self.to_string();
+        let known = match text.as_str() {
+            "Key:ArrowUp" => "↑",
+            "Key:ArrowDown" => "↓",
+            "Key:ArrowLeft" => "←",
+            "Key:ArrowRight" => "→",
+            "Key:Space" => "Espace",
+            "Key:Enter" => "Entrée",
+            "Key:Escape" => "Échap",
+            "Key:ShiftLeft" | "Key:ShiftRight" => "Maj",
+            "Key:ControlLeft" | "Key:ControlRight" => "Ctrl",
+            "Mouse:Left" => "Clic gauche",
+            "Mouse:Right" => "Clic droit",
+            "Mouse:Middle" => "Clic molette",
+            "Mouse:Back" => "Souris 4",
+            "Mouse:Forward" => "Souris 5",
+            "MouseAxis:X+" => "Souris →",
+            "MouseAxis:X-" => "Souris ←",
+            "MouseAxis:Y+" => "Souris ↑",
+            "MouseAxis:Y-" => "Souris ↓",
+            "Wheel:Up" => "Molette ↑",
+            "Wheel:Down" => "Molette ↓",
+            other => {
+                let Some(key) = other.strip_prefix("Key:") else {
+                    return text;
+                };
+                let letter = key.strip_prefix("Key").filter(|k| k.len() == 1);
+                return letter
+                    .or_else(|| key.strip_prefix("Digit"))
+                    .unwrap_or(key)
+                    .to_owned();
+            }
+        };
+        known.to_owned()
+    }
+
     pub(crate) fn family(&self) -> Family {
         match self {
             Self::Touch(_) => Family::Touch,

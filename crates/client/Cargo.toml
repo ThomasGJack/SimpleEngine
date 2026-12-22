@@ -129,4 +129,5 @@ se_populate.workspace = true
 se_nav.workspace = true
 se_shader.workspace = true
 se_cine.workspace = true
+se_trail.workspace = true
 base64.workspace = true

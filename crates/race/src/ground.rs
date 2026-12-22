@@ -4,9 +4,11 @@
 //! route quand on s'en approche. La même grille sert à la physique et au maillage affiché :
 //! une voiture roule toujours sur ce que l'on voit.
 
+use std::sync::Arc;
+
 use glam::{DVec3, Vec2, Vec3};
 use se_gen::{fbm, value_noise};
-use se_vehicle::{Ground, Surface};
+use se_vehicle::{Ground, Placed, Surface, Wall, flat};
 
 use crate::settings::Landscape;
 use crate::track::{Projection, SHOULDER, Track};
@@ -81,13 +83,74 @@ pub fn shore_height(landscape: Landscape, seed: u64, p: Vec2, d: f32) -> f32 {
     natural_height(landscape, seed, p, d) + bank
 }
 
-/// Obstacle rond et vertical (arbre, rocher, immeuble).
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Obstacle vertical (tronc, rocher, immeuble), vu de dessus.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Obstacle {
-    /// Centre (x, z).
+    /// Milieu (x, z).
     pub center: Vec2,
-    /// Rayon (m).
+    /// Rayon du disque qui le contient (m).
     pub radius: f32,
+    /// Contour convexe.
+    outline: Arc<[Vec2]>,
+}
+
+impl Obstacle {
+    /// Obstacle rond.
+    #[must_use]
+    pub fn round(center: Vec2, radius: f32) -> Self {
+        const SIDES: usize = 24;
+        // Les côtés, et non les sommets, sont sur le cercle, à moitié près.
+        let far = radius * (1.0 + 0.25 * (std::f32::consts::PI / SIDES as f32).powi(2));
+        let corner = |i| Vec2::from_angle(i as f32 * std::f32::consts::TAU / SIDES as f32);
+        Self {
+            center,
+            radius: far,
+            outline: (0..SIDES).map(|i| center + corner(i) * far).collect(),
+        }
+    }
+
+    /// Obstacle dont le contour entoure `points`. `None` sans surface.
+    #[must_use]
+    pub fn of_outline(points: &[Vec2]) -> Option<Self> {
+        let outline = flat::convex(points);
+        if outline.len() < 3 {
+            return None;
+        }
+        let (lo, hi) = outline
+            .iter()
+            .fold((Vec2::MAX, Vec2::MIN), |(l, h), p| (l.min(*p), h.max(*p)));
+        let center = (lo + hi) * 0.5;
+        let far = outline.iter().map(|p| p.distance(center));
+        Some(Self {
+            center,
+            radius: far.fold(0.0, f32::max),
+            outline: outline.into(),
+        })
+    }
+
+    /// Contour (x, z).
+    #[must_use]
+    pub fn outline(&self) -> &[Vec2] {
+        &self.outline
+    }
+
+    /// Mur que forme cet obstacle pour la caisse `body`, de milieu `middle`.
+    fn against(&self, body: &[Vec2], middle: Vec2) -> Option<Wall> {
+        let (normal, depth) = flat::overlap(body, &self.outline)?;
+        let at = flat::common(body, &self.outline);
+        let push = -normal * depth;
+        if push.dot(middle - at) >= 0.0 {
+            return Some(Wall { push, at });
+        }
+        // Passée de l'autre côté d'un poteau mince : la voiture reste du côté de son milieu.
+        let far =
+            |shape: &[Vec2], way: Vec2| shape.iter().map(|p| p.dot(way)).fold(f32::MIN, f32::max);
+        let back = far(body, -normal) + far(&self.outline, normal);
+        Some(Wall {
+            push: normal * back,
+            at,
+        })
+    }
 }
 
 /// `true` si `p` est à l'intérieur de la boucle.
@@ -291,18 +354,14 @@ impl RaceGround {
     #[must_use]
     pub fn with_obstacles(mut self, obstacles: impl IntoIterator<Item = Obstacle>) -> Self {
         for o in obstacles {
-            if !(o.center.is_finite() && o.radius > 0.0) {
+            if !(o.center.is_finite() && o.radius > 0.0 && o.radius < MAX_OBSTACLE) {
                 continue;
             }
-            let o = Obstacle {
-                radius: o.radius.min(MAX_OBSTACLE),
-                ..o
-            };
             // Inscrit dans toutes les cases qu'il touche.
             let (lo, hi) = (o.center - o.radius, o.center + o.radius);
             for x in key(lo.x)..=key(hi.x) {
                 for z in key(lo.y)..=key(hi.y) {
-                    self.obstacles.entry((x, z)).or_default().push(o);
+                    self.obstacles.entry((x, z)).or_default().push(o.clone());
                 }
             }
         }
@@ -359,15 +418,143 @@ impl Ground for RaceGround {
 
     fn push_out(&self, center: Vec2, radius: f32) -> Vec2 {
         let mut c = center;
-        if let Some(list) = self.obstacles.get(&(key(c.x), key(c.y))) {
-            for o in list {
-                let away = c - o.center;
-                let min = o.radius + radius;
-                if away.length_squared() < min * min {
-                    c = o.center + away.normalize_or(Vec2::X) * min;
-                }
+        // Un disque peut déborder sur les cases voisines.
+        for o in self.obstacles_near(center, radius) {
+            let min = o.radius + radius;
+            if c.distance_squared(o.center) < min * min {
+                c += flat::push_disc(&o.outline, c, radius);
             }
         }
+        self.fenced(c, radius)
+    }
+
+    fn touch(&self, body: &Placed<'_>) -> Option<Wall> {
+        let (middle, reach) = (body.flat(), body.hull.reach());
+        let outline = body.outline();
+        let mut found: Vec<Wall> = self
+            .obstacles_near(middle, reach)
+            .filter(|o| o.center.distance_squared(middle) < (o.radius + reach).powi(2))
+            .filter_map(|o| o.against(&outline, middle))
+            .collect();
+        found.extend(self.fence_hits(middle, reach, &outline));
+        Wall::merge(&found)
+    }
+
+    fn sweep_body(&self, body: &Placed<'_>, delta: Vec3) -> Option<(f32, Wall)> {
+        /// Écart entre deux essais (m) : moins qu'un tronc.
+        const STEP: f32 = 0.2;
+        let way = Vec2::new(delta.x, delta.z);
+        let (from, reach) = (body.flat(), body.hull.reach());
+        let outline = body.outline();
+        let (middle, around) = (from + way * 0.5, reach + way.length() * 0.5);
+        let near: Vec<&Obstacle> = self
+            .obstacles_near(middle, around)
+            .filter(|o| o.center.distance_squared(middle) < (o.radius + around).powi(2))
+            .collect();
+        let steps = (way.length() / STEP).ceil().clamp(1.0, 200.0);
+        let ahead = |t: f32| outline.map(|p| p + way * t);
+        let mut first = (!near.is_empty()).then(|| {
+            (1..=steps as u32).find_map(|k| {
+                let t = k as f32 / steps;
+                let (shape, middle) = (ahead(t), from + way * t);
+                let hits: Vec<Wall> = near
+                    .iter()
+                    .filter_map(|o| o.against(&shape, middle))
+                    .collect();
+                Wall::merge(&hits).map(|wall| (t, wall))
+            })
+        });
+        // La glissière est continue : touchée à la fin, elle l'est à partir d'un seul instant.
+        let fence = |t: f32| Wall::merge(&self.fence_hits(from + way * t, reach, &ahead(t)));
+        let end = first.flatten().map_or(1.0, |(t, _)| t);
+        if let Some(mut wall) = fence(end) {
+            let (mut before, mut after) = (0.0, end);
+            while (after - before) * way.length() > 0.05 {
+                let t = (before + after) * 0.5;
+                if let Some(earlier) = fence(t) {
+                    (after, wall) = (t, earlier);
+                } else {
+                    before = t;
+                }
+            }
+            first = Some(Some((after, wall)));
+        }
+        first.flatten()
+    }
+}
+
+impl RaceGround {
+    /// Obstacles solides, chacun une fois.
+    #[must_use]
+    pub fn obstacles(&self) -> Vec<&Obstacle> {
+        let mut all: Vec<&Obstacle> = self
+            .obstacles
+            .iter()
+            .flat_map(|(cell, list)| list.iter().map(move |o| (cell, o)))
+            .filter(|(cell, o)| **cell == (key(o.center.x), key(o.center.y)))
+            .map(|(_, o)| o)
+            .collect();
+        all.sort_by(|a, b| {
+            let (a, b) = (a.center, b.center);
+            a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y))
+        });
+        all
+    }
+
+    /// Obstacles des cases que touche un disque, chacun une fois.
+    fn obstacles_near(&self, center: Vec2, radius: f32) -> impl Iterator<Item = &Obstacle> {
+        let (lo, hi) = (center - radius, center + radius);
+        let cells = (key(lo.x)..=key(hi.x)).flat_map(move |x| {
+            let rows = key(lo.y)..=key(hi.y);
+            rows.map(move |z| (x, z))
+        });
+        cells.flat_map(move |cell| {
+            let list = self.obstacles.get(&cell).map_or(&[][..], Vec::as_slice);
+            list.iter().filter(move |o| {
+                // La première case commune seulement.
+                let first = (o.center - o.radius).max(lo);
+                cell == (key(first.x), key(first.y))
+            })
+        })
+    }
+
+    /// Sommets de `outline` passés derrière une glissière ou le bord du monde.
+    fn fence_hits(&self, middle: Vec2, reach: f32, outline: &[Vec2]) -> Vec<Wall> {
+        let edge = self.terrain.origin + 4.0 + reach;
+        let inside =
+            middle.cmpge(edge).all() && middle.cmple(self.terrain.max() - 4.0 - reach).all();
+        let near = if self.barriers {
+            self.track.project_within(middle, 32.0)
+        } else {
+            None
+        };
+        let clear = near.is_none_or(|p| {
+            let s = &p.sample;
+            let here = Vec2::new(s.position.x, s.position.z);
+            let along = (middle - here).dot(s.dir).abs();
+            p.lateral.abs() + reach < Self::barrier_line(s.half) - 0.3
+                && (self.track.closed || along < 1e-3 && !self.near_end(p.s, reach))
+        });
+        if inside && clear {
+            return Vec::new();
+        }
+        outline
+            .iter()
+            .filter_map(|&at| {
+                let push = self.fenced(at, 0.0) - at;
+                (push.length_squared() > 1e-10).then_some(Wall { push, at })
+            })
+            .collect()
+    }
+
+    /// Bout d'une route ouverte à moins de `reach` mètres.
+    fn near_end(&self, s: f32, reach: f32) -> bool {
+        s < reach + 1.0 || s > self.track.length - reach - 1.0
+    }
+
+    /// Centre d'un disque ramené entre les glissières et dans le monde.
+    fn fenced(&self, center: Vec2, radius: f32) -> Vec2 {
+        let mut c = center;
         if self.barriers
             && let Some(p) = self.track.project_within(c, 32.0)
         {
@@ -438,11 +625,8 @@ mod tests {
 
     #[test]
     fn barriers_and_obstacles_push_back() {
-        let g =
-            RaceGround::new(circle(160.0), Landscape::Forest, 9, true).with_obstacles([Obstacle {
-                center: Vec2::new(0.0, 0.0),
-                radius: 1.0,
-            }]);
+        let g = RaceGround::new(circle(160.0), Landscape::Forest, 9, true)
+            .with_obstacles([Obstacle::round(Vec2::ZERO, 1.0)]);
         let sample = g.track.sample(100.0);
         let p = sample.at(8.0);
         let out = g.push_out(Vec2::new(p.x, p.z), 0.9);
@@ -452,7 +636,7 @@ mod tests {
             "{lateral}"
         );
         let out = g.push_out(Vec2::new(0.5, 0.0), 0.9);
-        assert!((out.length() - 1.9).abs() < 1e-3);
+        assert!((out.length() - 1.9).abs() < 0.01);
         // Au milieu de la route : rien ne bouge.
         let p = sample.at(0.0);
         assert!(

@@ -35,6 +35,9 @@ pub enum VehicleError {
         /// Plage attendue.
         expected: String,
     },
+    /// Description refusée.
+    #[error("{0}")]
+    Invalid(String),
     /// Entité introuvable.
     #[error("entité {id} introuvable ; véhicules existants : {existing}")]
     NotFound {

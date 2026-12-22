@@ -338,7 +338,11 @@ pub fn step_towing(
                 + bar * (squash[i] - other)
                 + critical * damper * rate[i];
             // Une roue en l'air ne tire pas la voiture vers le bas.
-            load[i] = if up.y > 0.2 { force.max(0.0) } else { 0.0 };
+            load[i] = if up.y > 0.2 && !car.is_lost(i) {
+                force.max(0.0)
+            } else {
+                0.0
+            };
         }
         loaded = load.iter().any(|l| *l > 0.0);
 
@@ -484,7 +488,7 @@ pub fn step_towing(
             moment += (q * (Vec3::new(0.0, 0.0, z) - cg)).cross(down);
         }
         hull(
-            p,
+            (p, car.burst >> WHEELS != 0),
             (q, origin, com),
             (velocity, omega),
             (before, climb, time),
@@ -611,7 +615,7 @@ fn steer_of(p: &RealCarParams, steer: f32, wheel: usize) -> f32 {
 
 /// Carrosserie qui touche le sol (tonneau, bosse) : huit coins retenus par un ressort.
 fn hull(
-    p: &RealCarParams,
+    (p, wheel_lost): (&RealCarParams, bool),
     (q, origin, com): (Quat, Vec3, Vec3),
     (velocity, omega): (Vec3, Vec3),
     (before, climb, time): ([f32; WHEELS], [f32; WHEELS], f32),
@@ -624,7 +628,7 @@ fn hull(
         .sum::<f32>()
         / WHEELS as f32;
     let radius = 0.5 * Vec3::new(p.width, p.height, p.length).length();
-    if (q * Vec3::Y).y > 0.9 && origin.y - floor > 0.6 * p.ride_height
+    if !wheel_lost && (q * Vec3::Y).y > 0.9 && origin.y - floor > 0.6 * p.ride_height
         || origin.y - floor > radius + p.height
     {
         return;

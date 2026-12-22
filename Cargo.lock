@@ -1114,6 +1114,7 @@ dependencies = [
  "se_starter",
  "se_terrain",
  "se_tilemap",
+ "se_trail",
  "se_ui",
  "se_vehicle",
  "se_voice",
@@ -1866,6 +1867,7 @@ dependencies = [
  "se_xr",
  "serde",
  "serde_json",
+ "toml",
  "wgpu",
  "winit",
 ]
@@ -5732,6 +5734,7 @@ dependencies = [
  "se_platform",
  "se_render",
  "se_starter",
+ "se_ui",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6271,6 +6274,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "toml",
+ "ureq",
 ]
 
 [[package]]
@@ -6598,6 +6602,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
+ "se_cine",
  "se_command",
  "se_core",
  "se_creator",
@@ -6607,6 +6612,7 @@ dependencies = [
  "se_physics",
  "se_script",
  "se_senses",
+ "se_trail",
  "se_ui",
  "se_vehicle",
  "serde",
@@ -6798,6 +6804,8 @@ version = "0.1.0"
 dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
+ "gltf",
+ "se_anim",
  "se_audio",
  "se_command",
  "se_core",
@@ -6863,6 +6871,7 @@ dependencies = [
  "se_render",
  "se_sky",
  "se_terrain",
+ "se_ui",
  "se_walk",
  "se_wind",
  "serde",
@@ -7120,6 +7129,7 @@ dependencies = [
  "se_space",
  "se_starter",
  "se_terrain",
+ "se_trail",
  "se_ui",
  "se_vehicle",
  "se_voice",

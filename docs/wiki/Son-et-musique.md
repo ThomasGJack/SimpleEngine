@@ -89,7 +89,7 @@ Sans rien régler, la musique et l'ambiance baissent quand quelqu'un parle, et u
 ```lua
 audio.set_mix("pause", 0.3)        -- en 0,3 s ; aussi : game, menu, cinematic
 audio.set_mix(nil)                 -- retour au mixage par défaut
-audio.set_volume("music", 0.5)     -- pour un curseur d'options
+audio.set_volume("music", 0.5)     -- les curseurs de l'écran d'options livré le font déjà
 ```
 
 Tes bus et tes mixages vont dans `assets/audio/mixer.toml`. Tu peux l'écrire à la main ou dire « ajoute un volume à part pour les pas » :

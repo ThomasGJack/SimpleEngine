@@ -58,6 +58,8 @@ pub struct GameIo {
     input: Option<GameInput>,
     audio: Option<AudioEngine>,
     audio_failed: bool,
+    /// Volumes de l'écran d'options déjà donnés à `audio`.
+    volumes: Option<crate::player_options::Volumes>,
     spatial: SpatialAudio,
     wind: crate::wind_sound::WindVoices,
     last_audio_sync: Option<Instant>,
@@ -88,6 +90,7 @@ impl GameIo {
             input: None,
             audio: None,
             audio_failed: false,
+            volumes: None,
             spatial: SpatialAudio::new(),
             wind: crate::wind_sound::WindVoices::default(),
             last_audio_sync: None,
@@ -188,6 +191,8 @@ impl GameIo {
     pub fn set_user_dir(&mut self, world: &mut World, dir: PathBuf) {
         let error = crate::accessibility::set_user_dir(world, &self.assets, &dir);
         self.messages.extend(error);
+        self.messages
+            .extend(crate::player_options::set_user_dir(world, &dir));
         let chosen = dir.join(USER_TOUCH_FILE);
         if chosen.exists() {
             match TouchSettings::load(&chosen) {
@@ -482,6 +487,24 @@ impl GameIo {
                     continue;
                 }
                 InputRequest::ResetBindings => map = base,
+                InputRequest::MouseScale(scale) => {
+                    let mut settings = map.settings();
+                    // `input.toml` refuse les sensibilités nulles et au-delà de 10.
+                    settings.mouse_sensitivity =
+                        (base.settings().mouse_sensitivity * scale).clamp(0.001, 10.0);
+                    if let Err(err) = map.set_settings(settings) {
+                        self.messages.push(err);
+                        continue;
+                    }
+                }
+                InputRequest::InvertMouse(on) => {
+                    let mut settings = map.settings();
+                    settings.invert_mouse_y = on;
+                    if let Err(err) = map.set_settings(settings) {
+                        self.messages.push(err);
+                        continue;
+                    }
+                }
                 InputRequest::MouseSensitivity(value) => {
                     let mut settings = map.settings();
                     settings.mouse_sensitivity = value;
@@ -715,6 +738,7 @@ impl GameIo {
                 }
             }
         }
+        self.apply_volumes(world);
         let Some(audio) = &mut self.audio else {
             return;
         };
@@ -798,6 +822,14 @@ impl GameIo {
         }
     }
 
+    /// Volumes choisis par le joueur. À appeler aussi pendant une pause, où
+    /// [`Self::after_ticks`] ne tourne pas : c'est là que les menus d'options s'ouvrent.
+    pub fn apply_volumes(&mut self, world: &World) {
+        if let Some(audio) = &mut self.audio {
+            crate::player_options::apply_volumes(world, audio, &mut self.volumes);
+        }
+    }
+
     /// Arrêt de la simulation : coupe la musique, relâche les entrées.
     pub fn stop(&mut self, world: &mut World) {
         if let Some(audio) = &mut self.audio {
@@ -850,6 +882,7 @@ impl GameIo {
     pub fn set_audio(&mut self, audio: AudioEngine) {
         self.spatial = SpatialAudio::new();
         self.wind = crate::wind_sound::WindVoices::default();
+        self.volumes = None;
         self.audio = Some(audio);
     }
 }

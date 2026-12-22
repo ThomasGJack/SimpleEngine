@@ -88,6 +88,19 @@ impl Fixture {
             r#"{"version": 1, "entities": []}"#,
         )
         .unwrap();
+        std::fs::create_dir_all(dir.join("cine")).unwrap();
+        std::fs::create_dir_all(dir.join("trails")).unwrap();
+        let intro = se_cine::Cinematic::new("intro", 2.0, 24).unwrap();
+        std::fs::write(dir.join("cine/intro.secine"), intro.to_json()).unwrap();
+        let ronde = se_trail::TrailFile::from_waypoints(
+            "ronde",
+            se_trail::TrailKind::Npc,
+            20.0,
+            &[glam::DVec3::ZERO, glam::DVec3::new(4.0, 0.0, 0.0)],
+            &[2.0],
+        )
+        .unwrap();
+        std::fs::write(dir.join("trails/ronde.setrail"), ronde.to_json()).unwrap();
         std::fs::write(dir.join("i18n/fr.json"), r#"{"version": 1, "language": "fr", "name": "Français", "strings": {"score": "Score : {points}"}}"#).unwrap();
         let input =
             std::fs::read_to_string(repo().join("examples/quete/assets/input.toml")).unwrap();

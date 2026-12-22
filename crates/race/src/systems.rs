@@ -14,12 +14,12 @@ use glam::{DVec3, Quat, Vec2, Vec3};
 use se_audio::AudioEmitter;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SessionHooks, SimLod};
-use se_ecs::{Camera3d, EcsError, SerializedComponents, Transform3d};
+use se_ecs::{Camera3d, EcsError, Model3d, SerializedComponents, Transform3d};
 use se_net::{Bot, Player};
 use se_script::{AudioRequest, ScriptActions, ScriptAudio};
 use se_vehicle::{
-    EngineHint, Ground, GroundResource, Seats, Surface, Vehicle, VehicleControls, VehicleHits,
-    VehicleHush, VehicleKind, VehicleParams, VehicleState,
+    EngineHint, Ground, GroundResource, Placed, Seats, Surface, Vehicle, VehicleControls,
+    VehicleHits, VehicleHush, VehicleKind, VehicleParams, VehicleState, Wall,
 };
 
 use crate::driver::{Driver, Traffic, drive, lane};
@@ -28,6 +28,7 @@ use crate::hud::{clock_text, update_hud};
 use crate::scene::{SceneTrack, ground_on, read_track};
 use crate::settings::{RaceGame, RaceMode, TrackPoint};
 use crate::sim::{craft_on_road, grid_place, lap_length, start_line, state_at};
+use crate::solid::SolidProp;
 use crate::state::{
     CameraView, Phase, RaceCamera, RaceCar, RacePiece, RaceProgress, RaceState,
     register_race_components,
@@ -112,6 +113,12 @@ impl Ground for Shared {
     fn surface(&self, x: f32, z: f32) -> Surface {
         self.0.surface(x, z)
     }
+    fn touch(&self, body: &Placed<'_>) -> Option<Wall> {
+        self.0.touch(body)
+    }
+    fn sweep_body(&self, body: &Placed<'_>, delta: Vec3) -> Option<(f32, Wall)> {
+        self.0.sweep_body(body, delta)
+    }
 }
 
 /// Installe les jeux de voiture dans un moteur : composants, véhicules, règles. Sans
@@ -150,22 +157,36 @@ pub fn race_world(world: &mut World) -> Option<Arc<RaceGround>> {
     let SceneTrack {
         game,
         nodes,
-        obstacles,
+        solids,
         digest,
     } = read_track(world)?;
     if let Some(old) = world.get_resource::<RaceWorld>()
         && old.digest == digest
     {
-        return Some(old.ground.clone());
+        let ground = old.ground.clone();
+        // La même course, revenue par une annulation ou reçue du serveur : son sol est à elle.
+        let owner = race_game(world).map(|(e, _)| e);
+        if let Some(mut base) = world.get_resource_mut::<GroundResource>()
+            && base.owner != owner
+        {
+            base.owner = owner;
+        }
+        return Some(ground);
     }
     let track =
         crate::Track::build_unchecked(&nodes, game.closed, game.banking.to_radians()).ok()?;
-    let ground = Arc::new(ground_on(track, &game).with_obstacles(obstacles));
+    let ground = Arc::new(
+        ground_on(track, &game).with_obstacles(solids.iter().flat_map(SolidProp::obstacles)),
+    );
     world.insert_resource(RaceWorld {
         ground: ground.clone(),
         digest,
     });
-    world.insert_resource(GroundResource::new(Shared(ground.clone())));
+    let owner = race_game(world).map(|(e, _)| e);
+    world.insert_resource(GroundResource {
+        owner,
+        ..GroundResource::new(Shared(ground.clone()))
+    });
     Some(ground)
 }
 
@@ -184,7 +205,10 @@ pub fn prepared_world(entities: &[SerializedComponents]) -> Option<RaceWorld> {
         } else if let Some(point) = read::<TrackPoint>(c, "TrackPoint") {
             world.spawn((point, place()?));
         } else if let Some(piece) = read::<RacePiece>(c, "RacePiece") {
-            world.spawn((piece, place()?));
+            let mut entity = world.spawn((piece, place()?));
+            if let Some(model) = read::<Model3d>(c, "Model3d") {
+                entity.insert(model);
+            }
         }
     }
     race_world(&mut world)?;
