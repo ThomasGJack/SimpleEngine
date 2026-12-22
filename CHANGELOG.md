@@ -111,6 +111,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Phase 135 — événements et minuteries des scripts.** Un script réagit au lieu de tout surveiller à chaque tick : `on_enter` / `on_exit` (nouveau composant `Zone`), `on_contact` / `on_contact_end` (2D et 3D), `on_click`, `on_player_join` / `on_player_leave`, et `on_start(self)` pour les scripts d'entité. Attente avec `timer.after` et `timer.every`, messages entre scripts avec `message.on`, `send` et `broadcast`, `entity.patch` pour ne changer que quelques champs. Abonnements et minuteries sont dans l'ECS (composant `ScriptState`) : ils continuent après un rechargement et se sauvegardent avec la scène. Une porte automatique tient en 9 lignes (`assets/scripts/porte_auto.luau`). Outils MCP `script_events` (qui attend quoi) et `send_script_event` (provoquer un événement pour essayer).
 
 ### Modifié
+- **Incendie entre de grands murs :** la chaleur reçue par chaque face se calcule sur tous les cœurs, avec le même résultat (environ 20 % de temps en moins sur 4 cœurs).
 
 - **Jeu web plus léger :** 12,1 Mo au lieu de 18,9 (4 Mo compressés au lieu de 5,5), avec un profil de compilation à part (`--profile web`).
 - **Objets très légers dans l'air.** Un ballon, une balle de ping-pong ou une feuille atteignent leur vraie vitesse de chute ou de montée : le frottement de l'air tient compte du poids et de la portance dans le même pas de calcul.
@@ -158,7 +159,6 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Moto qui tombait au freinage en virage.** Le freinage et l'accélération tiennent compte de l'inclinaison, comme l'ABS et l'antipatinage d'une vraie moto.
 - **Objet ramassé sur une connexion lente** : il ne saute plus un instant en arrière entre l'accord du serveur et sa mise à jour.
 - **Une vieille explosion ne se rejoue plus chez un joueur qui arrive.** L'explosion terminée s'éteint sur le serveur au bout de 30 s ; un joueur entré plus tard ne la voit plus partir à son arrivée.
-- **Objet ramassé sur une connexion lente** : il ne saute plus un instant en arrière entre l'accord du serveur et sa mise à jour.
 - **Tutoriel et exemples rangés au bon endroit.** Avec un dossier de projets incomplet, comme « Jeux », ils étaient créés là où l'éditeur avait été lancé, sans le dire. L'éditeur demande maintenant un chemin complet.
 - **Ouvrir un projet en ligne de commande.** `client --project` accepte le dossier du projet, un projet neuf sans scène s'ouvre avec `--mcp` pour être construit par l'IA, et le fichier MCP créé porte le port de `--mcp-port`. Un dossier donné à la place d'un fichier est nommé dans l'erreur, au lieu de « Accès refusé ».
 - **Le serveur d'un jeu écrit dans le dossier du jeu.** Ses outils MCP et ses réglages de chat et de voix utilisaient les assets du moteur, même pour la scène d'un autre projet.
