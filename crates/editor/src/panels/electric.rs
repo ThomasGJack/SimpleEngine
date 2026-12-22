@@ -233,6 +233,43 @@ impl Viewer<'_> {
                 ..CableRequest::default()
             });
         }
+        let mut flexible = cable.strands > 0;
+        if ui
+            .checkbox(&mut flexible, "Cordon souple")
+            .on_hover_text("Trop court ou tiré par un appareil, il casse brin par brin et chauffe.")
+            .changed()
+        {
+            request = Some(CableRequest {
+                flexible: Some(flexible),
+                ..CableRequest::default()
+            });
+        }
+        if cable.strands > 0 {
+            let mut length = cable.length.unwrap_or(1.0);
+            ui.horizontal(|ui| {
+                ui.label("Longueur");
+                let drag = egui::DragValue::new(&mut length)
+                    .range(0.05..=10_000.0)
+                    .speed(0.01)
+                    .suffix(" m");
+                if ui.add(drag).changed() {
+                    request = Some(CableRequest {
+                        length: Some(length),
+                        ..CableRequest::default()
+                    });
+                }
+            });
+            ui.label(format!(
+                "Brins cassés : {} sur {}",
+                cable.broken, cable.strands
+            ));
+            if cable.broken > 0 && ui.button("Remplacer le cordon").clicked() {
+                request = Some(CableRequest {
+                    repair: true,
+                    ..CableRequest::default()
+                });
+            }
+        }
         request.map(|r| {
             cable_command(
                 &mut self.state.engine.world,

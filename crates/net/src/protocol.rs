@@ -72,8 +72,9 @@ pub struct AccountProof {
 /// comprimé d'une coque), phase 170 (vaisseaux spatiaux, `SpaceTrack`), course à pied (élan et
 /// endurance dans l'état de marche, message `character`) et voitures déformables (composants
 /// `VehicleDamage`, `VehicleDebris` et `VehicleHull`, voitures sans roue), regard du
-/// joueur dans ses entrées de marche.
-pub const PROTOCOL_VERSION: u32 = 24;
+/// joueur dans ses entrées de marche ;
+/// 25 = lot 9 : cordons souples (`Cable.strands` et `Cable.broken`).
+pub const PROTOCOL_VERSION: u32 = 25;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -296,8 +296,8 @@ Tests : `crates/heat/tests/criterion.rs` (critère et vitesse), `crates/heat/tes
 |---|---|---|---|
 | racine | `crates/electric/src/lib.rs` | `install_electricity`, `electric_step`, `ElectricReport`, `REPLICATED` | Phase 155 : un pas de tous les circuits, après `install_heat` et avant la physique |
 | `solver` | `crates/electric/src/solver.rs` | `Network` (`set`, `solve`, `branches`), `Branch` (`resistor`, `source`, `transformer`) | Tensions d'un circuit : loi de Kirchhoff par factorisation creuse |
-| `circuit` | `crates/electric/src/circuit.rs` | `Circuit` (`step`, `measure`, `measure_wire`, `to_earth`), `Unit`, `Wire`, `Event` | Appareils et câbles rangés par circuits séparés ; un circuit où rien ne change n'est pas calculé |
-| `laws` | `crates/electric/src/laws.rs` | `Guard`, `MotorLaw`, `battery_volts`, `load_conductance`, `lamp_light`, `winding_heat` | Lois de chaque genre d'appareil et temps de coupure des protections |
+| `circuit` | `crates/electric/src/circuit.rs` | `Circuit` (`step`, `measure`, `measure_wire`, `to_earth`, `pull` : tend un cordon et casse ses brins, `refit`), `Unit`, `Wire`, `Event` | Appareils et câbles rangés par circuits séparés ; un circuit où rien ne change n'est pas calculé |
+| `laws` | `crates/electric/src/laws.rs` | `Guard`, `MotorLaw`, `battery_volts`, `load_conductance`, `lamp_light`, `winding_heat`, `stretch`, `wear`, `broken_strands`, `pull_force` (cordon souple) | Lois de chaque genre d'appareil et temps de coupure des protections |
 | `shock` | `crates/electric/src/shock.rs` | `body_ohms`, `swimmer_amps`, `FATAL`, `LET_GO` | Courant dans le corps et dans l'eau |
 | `magnet` | `crates/electric/src/magnet.rs` | `magnet_pull`, `coil_pull`, `magnets_push` | Force des aimants et des électroaimants |
 | `storm` | `crates/electric/src/storm.rs` | `Strike`, `fall_from_the_sky` | Foudre : objet frappé, feu, blessés, appareils grillés ; éclairs au sol des orages de `se_sky` |

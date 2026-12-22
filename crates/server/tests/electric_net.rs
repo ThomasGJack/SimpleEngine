@@ -171,6 +171,63 @@ fn a_cut_turns_off_the_same_district_for_ten_clients() {
 }
 
 #[test]
+fn every_player_sees_a_cord_break_strand_by_strand() {
+    let mut room = Room::new("cordon");
+    let udp = room.game.net.local_addr().unwrap();
+    let id = |v: Value| v["id"].as_u64().unwrap();
+    let source = id(room.tool("electric_device", json!({ "kind": "generator" })));
+    let lamp = id(room.tool(
+        "electric_device",
+        json!({ "kind": "lamp", "position": [1.9, 0, 0] }),
+    ));
+    let mut registry = ComponentRegistry::with_base_components();
+    se_physics::register_physics3d_components(&mut registry).unwrap();
+    let mut players: Vec<(NetClient, World)> = (0..3)
+        .map(|i| {
+            let options = ClientOptions::new(udp, format!("joueur{i}"));
+            (NetClient::connect(options).unwrap(), World::new())
+        })
+        .collect();
+    let cord = |world: &mut World| -> Option<(u16, bool)> {
+        let mut query = world.query::<&se_ecs::Cable>();
+        query.iter(world).next().map(|c| (c.broken, c.cut))
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    for tick in 0..340 {
+        if tick == 80 {
+            // Posé en pleine partie, comme par un joueur qui branche une lampe.
+            room.tool(
+                "electric_cable",
+                json!({ "from": source, "to": lamp, "section": 1, "length": 2, "flexible": true }),
+            );
+        }
+        if (120..280).contains(&tick) {
+            let x = 1.9 + 0.003 * f64::from(tick - 120);
+            room.tool(
+                "set_component",
+                json!({ "id": lamp, "name": "Transform3d", "value": { "translation": [x, 0, 0] } }),
+            );
+        }
+        room.game.net.receive(TICK, &mut room.game.engine.world);
+        room.game.tick();
+        for (client, world) in &mut players {
+            client.update(TICK, MoveInput::default());
+            client.sync_world(world, &registry);
+            seen.extend(cord(world).map(|c| c.0));
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    let truth = cord(&mut room.game.engine.world);
+    println!("serveur {truth:?}, valeurs vues par les joueurs : {seen:?}");
+    let (broken, cut) = truth.unwrap();
+    assert!(broken > 5 && !cut, "{broken}");
+    assert!(seen.len() > 5, "les brins cassent un à un à l'écran");
+    for (i, (_, world)) in players.iter_mut().enumerate() {
+        assert_eq!(cord(world), truth, "joueur{i}");
+    }
+}
+
+#[test]
 fn everyone_sees_the_same_storm_strike_the_same_places() {
     let mut room = Room::new("orage");
     let udp = room.game.net.local_addr().unwrap();
