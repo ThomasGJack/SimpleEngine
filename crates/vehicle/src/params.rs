@@ -305,6 +305,8 @@ params_struct!(
 /// Paramètres d'un véhicule, selon sa sorte : `{"car": {…}}`, `{"plane": {…}}`…
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+// 316 octets par véhicule : sans importance face à une allocation et à un type non copiable.
+#[allow(clippy::large_enum_variant)]
 pub enum VehicleParams {
     /// Voiture « arcade ».
     Car(CarParams),

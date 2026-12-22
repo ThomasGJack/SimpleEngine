@@ -281,7 +281,9 @@ fn the_nine_models_stand_side_by_side() {
     let image = ImageData::from_png_bytes(&png, "neuf_modeles").unwrap();
     let colours: std::collections::HashSet<_> = image
         .rgba()
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|p| (p[0] / 32, p[1] / 32, p[2] / 32))
         .collect();
     assert!(colours.len() > 12, "{} couleurs", colours.len());

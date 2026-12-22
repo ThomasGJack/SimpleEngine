@@ -235,7 +235,7 @@ pub fn vehicle_collisions(world: &mut World, dt: f32) {
             let middle = shape.offset.y;
             let car = Car {
                 entity,
-                params: v.params.clone(),
+                params: v.params,
                 state: *state,
                 half: Vec2::new(half.x, half.z),
                 span: (middle - half.y, middle + half.y),

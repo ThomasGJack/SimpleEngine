@@ -1,5 +1,7 @@
 //! Phase 118 : les voitures réalistes face aux lois du mouvement.
 
+#![allow(clippy::unwrap_used)]
+
 use glam::Vec2;
 use se_vehicle::controls::{BUTTON_HANDBRAKE, drive_input};
 use se_vehicle::real::bench::{Bench, Road, TICK};
