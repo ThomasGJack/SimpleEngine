@@ -479,7 +479,8 @@ pub struct Allure {
     #[serde(default)]
     pub strafe: bool,
     /// `true` (PNJ) : Allure déplace l'entité par le pied d'appui ; `false` (joueurs) : le
-    /// jeu la déplace, Allure suit sa vitesse réelle.
+    /// jeu la déplace, Allure suit sa vitesse réelle. Un PNJ sans vitesse demandée que la
+    /// navigation déplace est suivi de la même façon.
     #[serde(default = "yes")]
     pub drive_root: bool,
     /// Vitesse de rotation maximale (degrés/s).
@@ -849,7 +850,13 @@ pub fn step(allure: &mut Allure, root: &mut RootState, ctx: &StepContext<'_>) ->
     let yaw = ctx.yaw_degrees.to_radians();
     let before = allure.track.clone();
     let desired_world = Vec3::new(allure.velocity[0], 0.0, allure.velocity[2]);
-    let (velocity, desired, external_speed) = if allure.drive_root {
+    // Déplacé par autre chose (navigation, script) sans vitesse demandée à Allure : elle suit
+    // ce déplacement au lieu de ramener le personnage sur son pied d'appui.
+    let mut carried = ctx.translation - root.last;
+    carried.y = 0.0;
+    let carried = desired_world.length_squared() < 1e-6 && carried.length() > 1e-3;
+    let drive_root = allure.drive_root && !carried;
+    let (velocity, desired, external_speed) = if drive_root {
         let k = 1.0 - (-TRAJECTORY_STIFFNESS * dt).exp();
         root.simulated += (desired_world - root.simulated) * k;
         (root.simulated, desired_world, None)
@@ -873,7 +880,7 @@ pub fn step(allure: &mut Allure, root: &mut RootState, ctx: &StepContext<'_>) ->
             velocity,
             desired,
             yaw,
-            target_yaw: if allure.drive_root { target_yaw } else { None },
+            target_yaw: if drive_root { target_yaw } else { None },
             external_speed,
         };
         let mut track = allure.track.clone();
@@ -885,7 +892,7 @@ pub fn step(allure: &mut Allure, root: &mut RootState, ctx: &StepContext<'_>) ->
         translation: None,
         yaw_degrees: None,
     };
-    if !allure.drive_root || !ctx.move_root {
+    if !drive_root || !ctx.move_root {
         allure.locks = [None; 2];
         root.velocity = velocity;
         root.simulated = velocity;

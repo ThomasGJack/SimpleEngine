@@ -39,6 +39,7 @@ mod extension;
 mod fast;
 mod flow;
 mod game;
+mod gestures;
 mod host;
 mod log;
 mod luatype;
@@ -70,6 +71,7 @@ pub use flow::{
     flow_path_for,
 };
 pub use game::{AUDIO_BUSES, AudioRequest, ScriptActions, ScriptAudio, ScriptI18n};
+pub use gestures::{hand_point, nearest_hand};
 pub use host::{
     DEFAULT_MEMORY_LIMIT, DEFAULT_TICK_BUDGET, EnvOverlay, LoadFilter, MEMORY_LIMIT_ENV,
     ScriptHost, add_session_hooks, memory_limit_from_env, run_scripts,

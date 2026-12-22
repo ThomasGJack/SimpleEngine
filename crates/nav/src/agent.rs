@@ -19,13 +19,13 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SimLod};
-use se_ecs::{ComponentRegistry, EcsError, MoveLock, Transform3d};
+use se_ecs::{ComponentRegistry, EcsError, HandTarget, MoveLock, Reach, Transform3d};
 use se_physics::{BodyKind, Collider3d, RigidBody3d};
 use serde::{Deserialize, Serialize};
 
 use crate::levels::NavSolid;
 use crate::links::{
-    CrossPhase, ElevatorPhase, LinkMask, MAX_CABIN, NavAbilities, NavCrossing, NavDoor,
+    CrossPhase, DoorMotion, ElevatorPhase, LinkMask, MAX_CABIN, NavAbilities, NavCrossing, NavDoor,
     NavElevator, NavLink, NavLinkDef, NavLinkKind, NavSurface, WALK_SPEED, collect_links,
     collect_solids,
 };
@@ -1078,10 +1078,23 @@ struct DoorView {
     half: Vec3,
     open: f32,
     wanted: bool,
+    /// Battante : ouverte à la main, quand le PNJ est contre elle.
+    by_hand: bool,
+    /// Côté du premier PNJ qui la demande.
+    side: f32,
 }
 
 /// Distance à laquelle un PNJ demande l'ouverture d'une porte (m).
 const DOOR_SENSE: f32 = 1.6;
+/// Distance à laquelle il lève la main vers la poignée (m).
+const DOOR_REACH: f32 = 1.1;
+/// Marge devant une porte coulissante, puis devant une porte battante, à bout de bras (m).
+const DOOR_GAP: f32 = 0.35;
+const HANDLE_GAP: f32 = 0.08;
+/// Où pousse une main opposée à la poignée, en part de la distance entre le milieu de la porte et la poignée.
+const PUSH_INSET: f32 = 0.25;
+/// Main qui tient un objet pendant que l'autre ouvre, dans le repère du personnage (m).
+const ASIDE: Vec3 = Vec3::new(0.3, 0.72, 0.16);
 
 impl DoorView {
     /// Position de `p` dans le repère de la porte : le long du battant, puis en travers.
@@ -1115,6 +1128,8 @@ struct Passages {
     doors: Vec<DoorView>,
     /// Échelles occupées : passage, départ, temps écoulé.
     ladders: Vec<(u64, Vec3, f32)>,
+    /// PNJ devant une porte : agent, porte, côté.
+    hands: Vec<(Entity, Entity, f32)>,
 }
 
 type ElevatorQuery = QueryState<(
@@ -1131,6 +1146,7 @@ impl Passages {
         self.lifts.clear();
         self.ladders.clear();
         self.doors.clear();
+        self.hands.clear();
         for (_, id, t, e) in elevators.iter_mut(world) {
             self.lifts.push(Lift {
                 key: id.0,
@@ -1159,6 +1175,8 @@ impl Passages {
                 half: door.half_extents,
                 open: door.open,
                 wanted: false,
+                by_hand: door.motion == DoorMotion::Swing,
+                side: 0.0,
             });
         }
         self.doors.sort_by(|a, b| {
@@ -1213,7 +1231,7 @@ impl Passages {
     }
 
     /// Porte fermée juste devant l'agent ; toute porte sur son passage est demandée.
-    fn door_blocks(&mut self, p: Vec2, y: f32, dir: Vec2, radius: f32) -> bool {
+    fn door_blocks(&mut self, who: Entity, p: Vec2, y: f32, dir: Vec2, radius: f32) -> bool {
         if self.doors.is_empty() {
             return false;
         }
@@ -1226,8 +1244,19 @@ impl Passages {
             if !door.ahead(p, y, dir) {
                 continue;
             }
-            door.wanted = true;
-            blocked |= door.open < 0.8 && door.local(p).y.abs() < door.half.z + radius + 0.35;
+            let across = door.local(p).y;
+            let gap = if door.by_hand { HANDLE_GAP } else { DOOR_GAP };
+            let close = across.abs() < door.half.z + radius + gap;
+            if close || !door.by_hand || door.open > 0.0 {
+                door.wanted = true;
+                if door.side == 0.0 {
+                    door.side = across.signum();
+                }
+            }
+            if across.abs() < DOOR_REACH {
+                self.hands.push((who, door.entity, across.signum()));
+            }
+            blocked |= door.open < 0.8 && close;
         }
         blocked
     }
@@ -1312,6 +1341,95 @@ impl Passages {
         }
     }
 
+    /// Phase 127 : la main du côté de la poignée se pose dessus, puis lâche une fois la porte
+    /// passée. Les gestes demandés par le jeu ne sont pas touchés.
+    fn reach_handles(&self, world: &mut World) {
+        if self.doors.is_empty() {
+            return;
+        }
+        let mut query = world.query_filtered::<(Entity, &Reach), With<NavAgent>>();
+        let done: Vec<Entity> = query
+            .iter(world)
+            .filter(|(e, r)| r.auto && !self.hands.iter().any(|h| h.0 == *e))
+            .map(|(e, _)| e)
+            .collect();
+        for e in done {
+            world.entity_mut(e).remove::<Reach>();
+        }
+        if self.hands.is_empty() {
+            return;
+        }
+        // Mains qui tiennent déjà un objet : porteur, main droite.
+        let mut query = world.query::<(&se_ecs::Parent, &se_ecs::BoneSocket)>();
+        let held: Vec<(EntityId, bool)> = query
+            .iter(world)
+            .filter_map(|(p, s)| match s.bone.as_str() {
+                "main_droite" => Some((p.id, true)),
+                "main_gauche" => Some((p.id, false)),
+                _ => None,
+            })
+            .collect();
+        for (who, door, side) in &self.hands {
+            let before = world.get::<Reach>(*who).copied();
+            if before.is_some_and(|r| !r.auto) || world.get::<se_ecs::Model3d>(*who).is_none() {
+                continue;
+            }
+            let (Some(id), Some(leaf), Some(t), Some(at)) = (
+                se_ecs::ensure_id(world, *door),
+                world.get::<NavDoor>(*door),
+                world.get::<Transform3d>(*door),
+                world.get::<Transform3d>(*who),
+            ) else {
+                continue;
+            };
+            let (mut point, normal) = leaf.handle(*side);
+            // Une main déjà prise (épée, lampe…) laisse faire l'autre.
+            let busy = |right: bool| {
+                world
+                    .get::<EntityId>(*who)
+                    .is_some_and(|id| held.contains(&(*id, right)))
+            };
+            let free = (busy(true) != busy(false)).then(|| busy(false));
+            let scale = t.scale.max(Vec3::splat(1e-3));
+            // Même main jusqu'au bout, choisie au premier geste : la main libre, sinon la plus
+            // proche.
+            let right = free
+                .or(before.map(|r| r.right.is_some()))
+                .unwrap_or_else(|| {
+                    let handle = t.matrix().transform_point3(point / scale) - at.translation;
+                    handle.dot(at.quat() * Vec3::X) >= 0.0
+                });
+            // La main libre est à l'opposé de la poignée : elle pousse le battant à plat,
+            // plus près du corps.
+            if free.is_some() && leaf.motion == DoorMotion::Swing && right != (*side > 0.0) {
+                point.x *= PUSH_INSET;
+            }
+            let hand = HandTarget {
+                target: Some(id.0),
+                point: point / scale,
+                normal: Some(normal),
+            };
+            // Celle qui tient un objet s'écarte le long du corps, pour ne pas le passer à
+            // travers la porte.
+            let aside = free.and_then(|_| {
+                let x = if right { -ASIDE.x } else { ASIDE.x };
+                Some(HandTarget {
+                    target: Some(world.get::<EntityId>(*who)?.0),
+                    point: ASIDE.with_x(x),
+                    normal: None,
+                })
+            });
+            let reach = Reach {
+                right: if right { Some(hand) } else { aside },
+                left: if right { aside } else { Some(hand) },
+                auto: true,
+            };
+            if before != Some(reach) {
+                world.entity_mut(*who).insert(reach);
+            }
+        }
+    }
+
     /// Avance portes et cabines d'après ce que font les agents à la fin du tick.
     fn step(
         &mut self,
@@ -1326,10 +1444,14 @@ impl Passages {
             if let Ok((_, mut t, mut door)) = doors.get_mut(world, view.entity) {
                 // Porte au repos et sans demande : rien à écrire (détection de changement).
                 if view.wanted || door.request || door.open > 0.0 || door.hold > 0.0 {
+                    if door.open == 0.0 && view.side != 0.0 {
+                        door.side = view.side;
+                    }
                     door.step(&mut t, view.wanted, dt);
                 }
             }
         }
+        self.reach_handles(world);
         if self.lifts.is_empty() {
             return;
         }
@@ -1895,7 +2017,7 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
                 continue;
             };
             // Porte fermée devant : on attend qu'elle s'efface.
-            if snap.ticks == 1 && passages.door_blocks(pos, snap.y, dir, radius) {
+            if snap.ticks == 1 && passages.door_blocks(snap.entity, pos, snap.y, dir, radius) {
                 agent.state = NavState::Opening;
                 plans.push(Plan::Skip);
                 continue;

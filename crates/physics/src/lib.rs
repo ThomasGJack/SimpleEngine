@@ -16,6 +16,7 @@ pub mod error;
 pub mod glide;
 pub mod ground3d;
 pub mod physics3d;
+pub mod touch;
 pub mod world;
 
 pub use aabb::{Aabb, AabbHits, SlideResult};
@@ -28,6 +29,7 @@ pub use physics3d::{
     RayHit3d, RayQuery3d, RigidBody3d, add_physics3d_systems, install_physics3d, physics3d_step,
     register_physics3d_components,
 };
+pub use touch::touch_point;
 pub use world::{
     DEFAULT_GRAVITY, Physics, PhysicsConfig, add_physics_systems, install_physics, physics_step,
     register_physics_components,

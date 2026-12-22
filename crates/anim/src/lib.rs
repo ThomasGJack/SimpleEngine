@@ -4,12 +4,14 @@
 //! - [`skeleton`] : squelettes et clips glTF (déplacés de `se_render`, ré-exportés là-bas).
 //! - [`pose`] : poses locales (TRS par nœud), mélanges, masques par os.
 //! - [`blend_tree`] : poids des blend trees 1D et 2D.
+//! - [`getup`] : se relever depuis le dos ou le ventre, sur le vrai sol (phase 127).
 //! - [`graph`] : machine à états `.seanimgraph` et composant [`AnimGraph`].
 //! - [`ik`] : IK analytique à deux os ; [`foot_ik`] : pieds sur le sol, bassin abaissé,
 //!   pieds plantés ([`FootIk`], [`GroundQuery`]).
 //! - [`ragdoll`] : physique verlet des os ([`Ragdoll`]).
 //! - [`allure`] : motion matching (phase 79) : base de mouvements, recherche de la meilleure
 //!   pose, fondus, déplacement par le pied d'appui ([`Allure`]).
+//! - [`anatomy`] : masses, amplitudes et forces du corps humain, avec leurs sources (phase 127).
 //! - [`active_ragdoll`] : ragdoll actif (phase 33 bis) : se rattrape, protège avec les bras,
 //!   tombe puis se relève ([`ActiveRagdoll`]).
 //! - [`pantin`] : clips créés dans l'éditeur (`.seclip`, phase 80) : clés, courbes, couches,
@@ -19,6 +21,7 @@
 //!   porté par le clip.
 //! - [`emote`] : clips ponctuels par-dessus ([`Emote`]).
 //! - [`interaction`] : interactions à deux, ex. poignée de main ([`Interaction`]).
+//! - [`body`] : mains posées sur les objets, regard et objets tenus (phase 127).
 //! - [`cohue`] : démarche des foules (phase 81), un « Allure simplifié » : clip et vitesse
 //!   de lecture choisis d'après le déplacement, phase du pas gardée ; passants ([`Stroll`]).
 //! - [`assets`] : cache des squelettes, clips et graphes ([`AnimAssets`]).
@@ -30,13 +33,16 @@
 pub mod action;
 pub mod active_ragdoll;
 pub mod allure;
+pub mod anatomy;
 pub mod assets;
 pub mod blend_tree;
+pub mod body;
 pub mod cohue;
 pub mod emote;
 pub mod error;
 pub mod eval;
 pub mod foot_ik;
+pub mod getup;
 pub mod graph;
 pub mod ik;
 pub mod interaction;
@@ -53,8 +59,10 @@ pub use allure::{
     ALLURE_LOCAL_FIELDS, Allure, AllureTrack, MotionDatabase, MotionDbCache, Playhead,
     predict_allure,
 };
+pub use anatomy::{BODY_MASS, BodyPart, JointRange, Segment};
 pub use assets::AnimAssets;
 pub use blend_tree::{weights_1d, weights_2d};
+pub use body::{BONE_ALIASES, body_report, check_bone, held_transforms, step_sockets};
 pub use cohue::{CrowdGait, Stroll, cohue_step, natural_speed};
 pub use emote::{Emote, EmoteClock};
 pub use error::AnimError;
@@ -63,6 +71,7 @@ pub use eval::{
     has_advanced_anim, is_authored_clip,
 };
 pub use foot_ik::{FlatGround, FootIk, FootState, GroundProvider, GroundQuery, LegChain};
+pub use getup::{Lying, getup_pose};
 pub use graph::{
     AnimGraph, AnimGraphAsset, Blending, CondOp, Condition, GRAPH_EXTENSION, GRAPH_VERSION, Motion,
     ParamDef, ParamKind, StateDef, Transition,

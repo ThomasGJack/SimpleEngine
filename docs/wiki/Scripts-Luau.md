@@ -97,6 +97,27 @@ function on_hurt(self: EntityId, damage: number, by: EntityId?)
 end
 ```
 
+### Tenir, toucher, regarder
+
+```lua
+function on_click(self: EntityId)
+    local epee = entity.create({
+        Name = "Épée",
+        Transform3d = { translation = { 0, 0, 0 } },
+        Model3d = { model = "models/epee.glb" },
+    })
+    anim.hold(self, epee)                              -- suit la main dans toutes les animations
+    anim.look_at(self, { x = 0, y = 1.5, z = -4 })     -- un point, ou une entité qui bouge
+    anim.reach(self, { x = 0.2, y = 1.1, z = -0.4 }, "left") -- lâche tout seul hors de portée
+    timer.after(3, "lacher")
+end
+function lacher(self: EntityId)
+    anim.release(self, "hands")                        -- "gaze", "items", ou rien pour tout
+end
+```
+
+Les personnages guidés par la navigation ouvrent déjà seuls les portes battantes par la poignée.
+
 ### Attendre, et parler aux autres scripts
 
 `timer.after(2, "close")` appelle la fonction `close` dans 2 secondes de jeu. `timer.every(1, "tic")` l'appelle toutes les secondes. Un troisième argument est transmis à la fonction : `timer.after(5, "spawn", { kind = "loup" })` appelle `spawn(self, { kind = "loup" })`.

@@ -40,6 +40,7 @@ use glam::{EulerRot, Mat4, Quat, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 
 use crate::action::{ClipEvent, RootKey, RootMotion};
+use crate::getup::Lying;
 use crate::ik::two_bone_ik;
 use crate::pose::{BoneMask, LocalPose};
 use crate::retarget::{BoneMap, retarget_clip, standard_name};
@@ -765,6 +766,10 @@ impl AuthoredClip {
                     continue;
                 }
                 let pole = pole.unwrap_or_else(|| current_pole(skeleton, &pose, chain));
+                // Une main suit son avant-bras (la lame tourne avec le bras) ; un pied garde sa
+                // direction, donc reste à plat.
+                let wrist = (standard_part(&track.end) == Some(crate::anatomy::BodyPart::Hand))
+                    .then(|| pose.nodes[chain[2]].rotation);
                 two_bone_ik(
                     skeleton,
                     &mut pose,
@@ -774,6 +779,9 @@ impl AuthoredClip {
                     pole,
                     weight,
                 );
+                if let Some(wrist) = wrist {
+                    pose.nodes[chain[2]].rotation = wrist;
+                }
             }
         }
         Ok(pose)
@@ -1296,10 +1304,34 @@ pub fn export_glb(
 // Création depuis un texte
 // ---------------------------------------------------------------------------------------
 
+/// Relevés depuis le dos et depuis le ventre (phase 127).
+const GETUP_BACK: &str = "releve_dos";
+const GETUP_FRONT: &str = "releve_ventre";
+
 /// Gestes reconnus par [`from_text`] : (nom, mots-clés).
 ///
 /// `coup_epee` agit : il avance d'un pas et porte l'événement `hit` à l'image de l'impact.
 pub const TEXT_GESTURES: &[(&str, &[&str])] = &[
+    (
+        GETUP_FRONT,
+        &[
+            "se relève du ventre",
+            "se releve du ventre",
+            "se relève à quatre pattes",
+            "se releve a quatre pattes",
+        ],
+    ),
+    (
+        GETUP_BACK,
+        &[
+            "se relève",
+            "se releve",
+            "se remet debout",
+            "se remet sur pied",
+            "gets up",
+            "get up",
+        ],
+    ),
     (
         "salut",
         &[
@@ -1390,20 +1422,35 @@ fn strike_foot(f: f32, from: f32, to: f32) -> (f32, f32) {
     (Curve::Smooth.apply(x), lift)
 }
 
-/// Repère des os standard d'un squelette (noms du moteur ou Mixamo).
+/// Repère des os standard d'un squelette (noms du moteur ou Mixamo). « .D » y est toujours le
+/// côté droit du personnage (+X, il regarde −Z) : les modèles du moteur nomment « .D » leur
+/// côté gauche, un geste de la main droite doit pourtant partir de celle qui tient l'épée.
 struct Rig<'a> {
     skeleton: &'a Skeleton,
     globals: Vec<Mat4>,
+    swapped: bool,
 }
 
 impl<'a> Rig<'a> {
     fn new(skeleton: &'a Skeleton) -> Self {
         let globals = LocalPose::rest(skeleton).globals(skeleton, Mat4::IDENTITY);
-        Self { skeleton, globals }
+        let mut rig = Self {
+            skeleton,
+            globals,
+            swapped: false,
+        };
+        rig.swapped = rig.pos("main.D").is_some_and(|p| p.x < 0.0);
+        rig
     }
 
     /// Nom réel de l'os standard `standard` (ex. `main.D`).
     fn bone(&self, standard: &str) -> Option<String> {
+        let mirrored = match (self.swapped, standard.strip_suffix(".D")) {
+            (false, _) => None,
+            (true, Some(base)) => Some(format!("{base}.G")),
+            (true, None) => standard.strip_suffix(".G").map(|b| format!("{b}.D")),
+        };
+        let standard = mirrored.as_deref().unwrap_or(standard);
         self.skeleton
             .nodes
             .iter()
@@ -1746,8 +1793,46 @@ fn gesture(w: &mut Writer<'_, '_>, name: &str) {
             );
         }
         STRIKE => strike(w, hand_r, shoulder_r, out_r),
+        GETUP_BACK => get_up(w, Lying::Back),
+        GETUP_FRONT => get_up(w, Lying::Front),
         _ => {}
     }
+}
+
+/// Relevé (phase 127) : le geste du ragdoll, posé sur un sol plat, en clés de tous les os.
+fn get_up(w: &mut Writer<'_, '_>, from: Lying) {
+    let skeleton = w.rig.skeleton;
+    let steps = ((w.end - w.start) * 20.0).round().max(8.0) as usize;
+    for i in 0..=steps {
+        let f = i as f32 / steps as f32;
+        let Some(pose) = crate::getup::getup_pose(skeleton, from, f, &|_, _| 0.0) else {
+            return;
+        };
+        let t = w.at(f);
+        for (node, now) in skeleton.nodes.iter().zip(&pose.nodes) {
+            if standard_part(&node.name).is_none() {
+                continue;
+            }
+            let moved = now.translation - node.translation;
+            let _ = w.clip.set_key(
+                "base",
+                &node.name,
+                BoneKey {
+                    t,
+                    rotation: quat_to_euler(node.rotation.inverse() * now.rotation),
+                    translation: (moved.length() > 1e-5).then(|| moved.to_array()),
+                    curve: Curve::Linear,
+                },
+            );
+        }
+    }
+}
+
+/// Membre d'un os du moteur ou Mixamo.
+fn standard_part(name: &str) -> Option<crate::anatomy::BodyPart> {
+    crate::anatomy::BodyPart::of_bone(name).or_else(|| {
+        crate::retarget::standard_name(name).and_then(crate::anatomy::BodyPart::of_bone)
+    })
 }
 
 /// Coup d'épée : armer derrière l'épaule, fente avant, coupe en diagonale, retour. Le
@@ -1803,7 +1888,7 @@ fn strike(w: &mut Writer<'_, '_>, hand: Vec3, shoulder: Vec3, out: Vec3) {
         ],
     );
     let raised = shoulder + out * 0.16 + Vec3::Y * 0.3 - forward * 0.12;
-    let hit = shoulder - out * 0.06 + Vec3::Y * -0.12 + forward * 0.52;
+    let hit = shoulder - out * 0.06 + Vec3::Y * -0.24 + forward * 0.6;
     let low = shoulder - out * 0.42 + Vec3::Y * -0.5 + forward * 0.3;
     w.reach(
         "main.D",
@@ -1815,6 +1900,18 @@ fn strike(w: &mut Writer<'_, '_>, hand: Vec3, shoulder: Vec3, out: Vec3) {
             (0.6, low, 1.0),
             (0.72, low, 1.0),
             (1.0, hand, 0.0),
+        ],
+    );
+    // Le poignet jette la lame vers l'avant à l'impact, dans le prolongement du bras.
+    w.rotate(
+        "main.D",
+        Vec3::X,
+        &[
+            (0.0, 0.0),
+            (0.36, 0.0),
+            (STRIKE_HIT, -28.0),
+            (0.6, -28.0),
+            (1.0, 0.0),
         ],
     );
     let _ = w.clip.set_event(ClipEvent {
@@ -1848,15 +1945,22 @@ fn gestures_in(text: &str) -> Vec<&'static str> {
     found.into_iter().map(|(_, g)| g).collect()
 }
 
-/// Durée naturelle d'un texte (s) : une seconde par coup s'il n'y a que des coups, sinon 10.
+/// Durée naturelle d'un texte (s) : celle des coups et des relevés s'il n'y a qu'eux, sinon 10.
 #[must_use]
 pub fn text_duration(text: &str) -> f32 {
     let gestures = gestures_in(text);
-    if !gestures.is_empty() && gestures.iter().all(|g| *g == STRIKE) {
-        gestures.len() as f32
-    } else {
-        10.0
-    }
+    // Un geste qui agit garde sa vraie durée ; un seul geste d'expression, et 10 s conviennent.
+    gestures
+        .iter()
+        .map(|g| match *g {
+            STRIKE => Some(1.0),
+            GETUP_BACK => Some(Lying::Back.seconds()),
+            GETUP_FRONT => Some(Lying::Front.seconds()),
+            _ => None,
+        })
+        .sum::<Option<f32>>()
+        .filter(|s| *s > 0.0)
+        .unwrap_or(10.0)
 }
 
 /// Crée un clip depuis un texte (« salue de la main puis fait une révérence ») : les gestes

@@ -13,6 +13,7 @@
 mod anim;
 mod assetpipe;
 mod audio;
+mod body;
 mod brain;
 mod brain_live;
 mod brain_train;

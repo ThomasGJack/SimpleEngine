@@ -240,7 +240,8 @@ pub enum DoorMotion {
     /// Coulisse de côté (dans le mur).
     #[default]
     Slide,
-    /// Tourne sur ses gonds (bord gauche).
+    /// Tourne sur ses gonds (bord gauche), en s'éloignant de celui qui l'ouvre ; elle
+    /// s'ouvre à la main (phase 127).
     Swing,
 }
 
@@ -267,6 +268,12 @@ pub struct NavDoor {
     pub hold: f32,
     /// Position fermée `[x, y, z, lacet]` (écrit par le moteur).
     pub rest: Option<[f32; 4]>,
+    /// Côté d'où elle a été ouverte : 1 (côté +Z de la porte) ou −1 ; le battant part de
+    /// l'autre côté (écrit par le moteur).
+    pub side: f32,
+    /// Depuis combien de temps un PNJ tient la poignée d'une porte battante fermée (s, écrit
+    /// par le moteur).
+    pub grip: f32,
 }
 
 impl Default for NavDoor {
@@ -281,11 +288,34 @@ impl Default for NavDoor {
             open: 0.0,
             hold: 0.0,
             rest: None,
+            side: 1.0,
+            grip: 0.0,
         }
     }
 }
 
+/// Temps de prise de la poignée avant qu'une porte battante ne parte (s).
+const GRIP_SECONDS: f32 = 0.2;
+/// Hauteur d'une poignée au-dessus du bas de la porte (m).
+const HANDLE_HEIGHT: f32 = 1.05;
+
 impl NavDoor {
+    /// Poignée du côté `side` (signe de Z), dans le repère du battant : point à toucher et
+    /// direction sortante. Une porte coulissante se pousse par son bord d'attaque.
+    #[must_use]
+    pub fn handle(&self, side: f32) -> (Vec3, Vec3) {
+        let side = if side < 0.0 { -1.0 } else { 1.0 };
+        let edge = match self.motion {
+            DoorMotion::Slide => -0.8,
+            DoorMotion::Swing => 0.84,
+        };
+        let h = self.half_extents;
+        (
+            Vec3::new(h.x * edge, (HANDLE_HEIGHT - h.y).min(h.y), h.z * side),
+            Vec3::Z * side,
+        )
+    }
+
     fn rest_of(&self, t: &Transform3d) -> [f32; 4] {
         self.rest.unwrap_or([
             t.translation.x,
@@ -307,7 +337,14 @@ impl NavDoor {
     /// Avance l'ouverture d'un pas ; renvoie `true` si le battant a bougé.
     pub(crate) fn step(&mut self, transform: &mut Transform3d, wanted: bool, dt: f32) -> bool {
         let rest = self.rest_of(transform);
-        let wanted = (wanted || self.request) && !self.locked;
+        let mut wanted = wanted && !self.locked;
+        if self.motion == DoorMotion::Swing && self.open == 0.0 && wanted {
+            self.grip += dt;
+            wanted = self.grip >= GRIP_SECONDS;
+        } else {
+            self.grip = 0.0;
+        }
+        let wanted = wanted || (self.request && !self.locked);
         self.request = false;
         self.hold = if wanted {
             self.hold_seconds
@@ -337,7 +374,7 @@ impl NavDoor {
                     center + yaw * Vec3::X * (self.half_extents.x * 1.9 * self.open);
             }
             DoorMotion::Swing => {
-                let angle = 90.0 * self.open;
+                let angle = 90.0 * self.open * if self.side < 0.0 { -1.0 } else { 1.0 };
                 let arm = Vec3::X * self.half_extents.x;
                 let turned = Quat::from_rotation_y((rest[3] + angle).to_radians());
                 transform.translation = center - yaw * arm + turned * arm;

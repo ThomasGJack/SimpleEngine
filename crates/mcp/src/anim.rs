@@ -243,11 +243,11 @@ impl ToolContext<'_> {
 
     /// Cache temporaire sur le dossier d'assets : relit les fichiers (graphe tout juste
     /// écrit, modèle réexporté).
-    fn anim_assets(&self) -> AnimAssets {
+    pub(crate) fn anim_assets(&self) -> AnimAssets {
         AnimAssets::new(self.assets_root)
     }
 
-    fn anim_entity(&mut self, id: EntityId) -> Result<(Entity, String), String> {
+    pub(crate) fn anim_entity(&mut self, id: EntityId) -> Result<(Entity, String), String> {
         assign_ids(&mut self.engine.world, &self.engine.registry);
         if !self.engine.registry.contains("AnimGraph") {
             return Err(
@@ -263,7 +263,7 @@ impl ToolContext<'_> {
         Ok((entity, model))
     }
 
-    fn set_component_cmd(
+    pub(crate) fn set_component_cmd(
         &mut self,
         client: &str,
         tool: &str,

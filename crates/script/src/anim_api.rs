@@ -13,6 +13,8 @@
 //! - `anim.trip(id, sens)` : croc-en-jambe (pieds balayés dans `sens`).
 //! - `anim.ragdoll_state(id)` : `"standing"`, `"stumbling"`, `"falling"`, `"down"` ou
 //!   `"getting_up"` (`"standing"` sans ragdoll actif).
+//! - `anim.look_at`, `anim.reach`, `anim.hold`, `anim.release` (phase 127) : regard, mains
+//!   posées et objets tenus.
 
 use mlua::{Lua, Scope, Table, Value as LuaValue};
 use se_command::Command;
@@ -20,6 +22,7 @@ use serde_json::{Value, json};
 
 use crate::api::{ApiContext, apply, runtime, to_id};
 use crate::convert::lua_to_json;
+use crate::gestures;
 
 fn number(value: &LuaValue) -> mlua::Result<f64> {
     match value {
@@ -214,6 +217,34 @@ pub(crate) fn anim_table<'scope, 'env: 'scope, 'w>(
                 },
             )?;
             Ok(())
+        })?,
+    )?;
+    anim.set(
+        "look_at",
+        scope.create_function(|_, (id, target): (LuaValue, LuaValue)| {
+            gestures::look_at(ctx, &id, &target)
+        })?,
+    )?;
+    anim.set(
+        "reach",
+        scope.create_function(
+            |_, (id, target, hand): (LuaValue, LuaValue, Option<String>)| {
+                gestures::reach(ctx, &id, &target, hand.as_deref())
+            },
+        )?,
+    )?;
+    anim.set(
+        "hold",
+        scope.create_function(
+            |_, (id, item, bone): (LuaValue, LuaValue, Option<String>)| {
+                gestures::hold(ctx, &id, &item, bone.as_deref())
+            },
+        )?,
+    )?;
+    anim.set(
+        "release",
+        scope.create_function(|_, (id, what): (LuaValue, Option<String>)| {
+            gestures::release(ctx, &id, what.as_deref())
         })?,
     )?;
     anim.set_readonly(true);
