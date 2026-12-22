@@ -19,6 +19,10 @@ pub const PROJECT_EXTENSION: &str = "seproj";
 pub struct ProjectFile {
     /// Version du format (toujours [`PROJECT_VERSION`] pour l'instant).
     pub version: u32,
+    /// Phase 157 : version du moteur avec laquelle le projet a été enregistré (« 0.2.0 »).
+    /// Absente : projet d'avant la 0.2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
     /// Nom affiché du jeu (titre de la fenêtre).
     pub name: String,
     /// Phase 108 : ce que contient le projet, en une phrase (liste des exemples).
@@ -174,12 +178,32 @@ impl ProjectFile {
     /// # Errors
     /// TOML invalide, version inconnue ou champ invalide.
     pub fn from_toml(text: &str, origin: &str) -> Result<Self, BuildError> {
-        let project: Self = toml::from_str(text).map_err(|e| BuildError::Project {
-            path: origin.to_owned(),
-            reason: e.to_string(),
-        })?;
-        project.validate(origin)?;
-        Ok(project)
+        // Un projet d'une version plus récente peut contenir des clés inconnues ici : dire
+        // laquelle installer vaut mieux que « unknown field ».
+        let newer = || {
+            let table: toml::Table = toml::from_str(text).ok()?;
+            let engine = table.get("engine")?.as_str()?;
+            match se_compat::relation(Some(engine), se_compat::engine_version()) {
+                se_compat::Relation::Newer(v) => Some(format!(
+                    " ; ce projet vient de SimpleEngine {v}, ce moteur est en {} : installer la version {v} (elles s'installent côte à côte)",
+                    se_compat::ENGINE_VERSION
+                )),
+                _ => None,
+            }
+        };
+        let project = toml::from_str::<Self>(text)
+            .map_err(|e| BuildError::Project {
+                path: origin.to_owned(),
+                reason: e.to_string(),
+            })
+            .and_then(|p| p.validate(origin).map(|()| p));
+        project.map_err(|e| match (e, newer()) {
+            (BuildError::Project { path, reason }, Some(hint)) => BuildError::Project {
+                path,
+                reason: reason.trim_end().to_owned() + &hint,
+            },
+            (e, _) => e,
+        })
     }
 
     /// Lit et valide le fichier `path`.
@@ -214,6 +238,9 @@ impl ProjectFile {
                 "version {} inconnue ; versions prises en charge : {PROJECT_VERSION}",
                 self.version
             ));
+        }
+        if let Some(Err(reason)) = self.engine.as_deref().map(str::parse::<se_compat::Version>) {
+            return fail(format!("engine : {reason}"));
         }
         if self.name.trim().is_empty() {
             return fail("« name » est vide".to_owned());
@@ -403,6 +430,17 @@ mod tests {
         assert!(err.contains("nearest, linear"), "{err}");
 
         let bad = MINIMAL.replace("scenes/a.sescene", "../secret.sescene");
+        assert!(ProjectFile::from_toml(&bad, "x").is_err());
+    }
+
+    #[test]
+    fn a_project_from_a_newer_engine_says_which_version_to_install() {
+        let text = format!("{MINIMAL}engine = \"99.1.0\"\n");
+        assert!(ProjectFile::from_toml(&text, "x").is_ok());
+        let text = format!("{text}nouveau = true\n");
+        let err = ProjectFile::from_toml(&text, "x").unwrap_err().to_string();
+        assert!(err.contains("installer la version 99.1.0"), "{err}");
+        let bad = format!("{MINIMAL}engine = \"demain\"\n");
         assert!(ProjectFile::from_toml(&bad, "x").is_err());
     }
 

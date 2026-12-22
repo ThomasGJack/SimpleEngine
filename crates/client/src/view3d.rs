@@ -199,7 +199,7 @@ pub fn sync_maille(
                 let path = if field.model.starts_with('@') {
                     PathBuf::from(&field.model)
                 } else {
-                    models.asset_root.join(&field.model)
+                    se_core::asset_path(&models.asset_root, &field.model)
                 };
                 let data = load_model_data(&path).with_context(|| {
                     format!(
@@ -289,7 +289,7 @@ pub fn sync_maille(
                 let path = if maille.model.starts_with('@') {
                     PathBuf::from(&maille.model)
                 } else {
-                    models.asset_root.join(&maille.model)
+                    se_core::asset_path(&models.asset_root, &maille.model)
                 };
                 let data = load_model_data(&path).with_context(|| {
                     format!(
@@ -381,7 +381,7 @@ pub fn sync_fields(
         let path = if field.model.starts_with('@') {
             PathBuf::from(&field.model)
         } else {
-            models.asset_root.join(&field.model)
+            se_core::asset_path(&models.asset_root, &field.model)
         };
         let model = load_model_data(&path).with_context(|| {
             format!(
@@ -491,7 +491,7 @@ impl SceneModels {
                 if p.starts_with('@') {
                     PathBuf::from(p)
                 } else {
-                    self.asset_root.join(p)
+                    se_core::asset_path(&self.asset_root, p)
                 }
             })
             .collect();
@@ -586,7 +586,7 @@ impl SceneModels {
         let full = if path.starts_with('@') {
             PathBuf::from(path)
         } else {
-            self.asset_root.join(path)
+            se_core::asset_path(&self.asset_root, path)
         };
         let id = load(&full).with_context(|| {
             format!(
@@ -1311,7 +1311,7 @@ pub(crate) fn prepare_post(
     let wanted = post.color_grading.lut.clone();
     if wanted.as_deref() != three.lut_key() {
         let result = match &wanted {
-            Some(rel) => ImageData::from_png_file(asset_root.join(rel))
+            Some(rel) => ImageData::from_png_file(se_core::asset_path(asset_root, rel))
                 .and_then(|img| three.set_lut(gpu, Some(rel), Some(&img)))
                 .map_err(|e| format!("LUT « {rel} » : {e}")),
             None => three.set_lut(gpu, None, None).map_err(|e| e.to_string()),

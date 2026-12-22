@@ -680,6 +680,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
         se_script::add_session_hooks(&mut engine.world);
         engine.add_fixed_systems(run_scripts);
     } else {
+        se_core::register_asset_root(asset_root(options));
         let scripts = options
             .scripts
             .clone()

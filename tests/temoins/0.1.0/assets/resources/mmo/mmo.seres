@@ -1,0 +1,5 @@
+version = 1
+name = "mmo"
+description = "Ressource officielle (phase 53) : classes, groupes et raids, donjons instanciés (menace, rencontres, boss, butin), hôtel des ventes. Actions dans le moteur (se_gameplay) : mmo.*, party.*, dungeon.*, auction.*"
+resource_version = "1.0.0"
+dependencies = ["inventaire"]
