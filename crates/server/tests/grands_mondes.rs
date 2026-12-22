@@ -318,3 +318,45 @@ fn le_monde_vivant_est_le_meme_a_cent_kilometres() {
         assert!(*gap < 0.01, "{name} : {gap} m d'écart à 100 km");
     }
 }
+
+/// Un immeuble de trois étages perd un poteau : ce qui tombe, ce qui casse et ce qui tient.
+fn collapse(origin: DVec3) -> Value {
+    let mut ai = Ai::new(&format!("effondrement_{}", origin.x as i64));
+    let at = |x: f64, y: f64, z: f64| json!([origin.x + x, origin.y + y, origin.z + z]);
+    ai.create(json!({
+        "Name": "sol", "Transform3d": { "translation": at(0.0, -0.5, 0.0) },
+        "Collider3d": { "shape": { "box": { "half_extents": [100, 0.5, 100] } }, "layer": "building" }
+    }));
+    let tower = ai.call(
+        "structure_object",
+        json!({ "kind": "building", "position": at(3.3, 0.0, -7.7), "yaw": 30, "floors": 3 }),
+    );
+    let post = tower["parts"][0]["id"].as_u64().or(tower["id"].as_u64());
+    ai.seconds(1.0);
+    let before = ai.call("structure_state", json!({}));
+    let hit = json!({ "id": post.unwrap(), "mass": 2000, "speed": 40 });
+    ai.call("destruction_hit", hit);
+    ai.seconds(4.0);
+    let after = ai.call("structure_state", json!({}));
+    assert_eq!(
+        before["totals"]["fallen"], 0,
+        "l'immeuble tombe tout seul : {before}"
+    );
+    after
+}
+
+#[test]
+fn un_immeuble_s_effondre_pareil_a_cent_kilometres() {
+    let ids = |state: &Value| -> Vec<u64> {
+        let fallen = state["fallen"].as_array().unwrap();
+        fallen.iter().map(|id| id.as_u64().unwrap()).collect()
+    };
+    let (near, far) = (ids(&collapse(DVec3::ZERO)), ids(&collapse(FAR)));
+    println!("tombés : {near:?} au centre, {far:?} à 100 km");
+    assert!(near.len() > 5, "rien ne tombe : {near:?}");
+    // Un débris qui rebondit frôle ou touche une poutre voisine : le gros de la chute, lui,
+    // est le même.
+    let only = |a: &[u64], b: &[u64]| a.iter().filter(|id| !b.contains(id)).count();
+    let differ = only(&near, &far) + only(&far, &near);
+    assert!(differ <= 4, "{differ} éléments de différence");
+}

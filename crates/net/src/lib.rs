@@ -23,6 +23,7 @@ pub mod compress;
 #[cfg(feature = "native")]
 pub mod config;
 pub mod delta;
+pub mod environment;
 pub mod error;
 pub mod idhash;
 pub mod interest;
@@ -45,6 +46,7 @@ pub mod server;
 pub mod snapshot;
 pub mod tilt;
 pub mod walk;
+#[cfg(feature = "native")]
 pub mod world_ids;
 
 pub use aoi::{AoiGrid, DEFAULT_CELL_SIZE};
@@ -64,6 +66,7 @@ pub use config::{
     BrainLearningConfig, ModsServerConfig, PlayerSave, RespawnMode, SERVER_CONFIG_EXTENSION,
     SERVER_CONFIG_VERSION, ServerConfig, WebConfig,
 };
+pub use environment::{EnvironmentState, EnvironmentWatch, environment_of, write_environment};
 pub use error::NetError;
 pub use interest::{AutoReach, InterestLayer, NetAudible, NetReach, ViewPoint, reach_cells};
 pub use interpolation::{InterpolationBuffer, NetPose, ServerClock, SmoothingSettings};
@@ -99,4 +102,5 @@ pub use walk::{
     BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, ClientWalker, Ride, RideView, ServerWalker, WalkMove,
     WalkState,
 };
+#[cfg(feature = "native")]
 pub use world_ids::{WorldIds, give_back_id, remember_id};

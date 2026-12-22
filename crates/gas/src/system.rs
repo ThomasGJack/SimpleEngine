@@ -12,6 +12,8 @@ use glam::Vec3;
 use se_audio::contact::{Explosion, WorldRub, WorldSounds, jet_noise};
 use se_command::{MatterLibrary, Noise, Noises, Signal, Signals};
 use se_core::{Engine, FixedStep, SceneLoads, SessionHooks};
+use se_destruction::structure::bearing;
+use se_destruction::structure::step::Structures;
 use se_destruction::{Blow, Breakable, Ruins};
 use se_ecs::{
     AttachedTo, EntityId, GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasVolume, RoomAir,
@@ -1117,6 +1119,10 @@ fn start_wave(
         hits: Vec::new(),
     });
     if kind != "implosion" {
+        // Un bâtiment (phase 160) reçoit l'onde sur chacun de ses éléments, dans son équilibre.
+        if let Some(mut buildings) = world.get_resource_mut::<Structures>() {
+            buildings.explode(center, energy / TNT);
+        }
         cache.waves.push(Wave {
             id,
             center,
@@ -1198,7 +1204,9 @@ fn push_waves(world: &mut World, cache: &mut Cache, dt: f32, report: &mut GasRep
                 let push = away.normalize_or(Vec3::Y) * speed * mass;
                 physics.apply_impulse(*entity, push, *center);
             }
-            if let Some(ruins) = &mut ruins {
+            if let Some(ruins) = &mut ruins
+                && !bearing(world, *entity)
+            {
                 ruins.blow(
                     *entity,
                     None,
