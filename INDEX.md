@@ -229,13 +229,13 @@ Tests : `crates/liquid/tests/criterion.rs` (lois et critère), `crates/client/te
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| racine | `crates/heat/src/lib.rs` | `install_heat`, `heat_step`, `HeatReport` | Phase 154 : un pas de simulation, après `install_liquids` |
+| racine | `crates/heat/src/lib.rs` | `install_heat`, `heat_step`, `HeatReport`, `air_at`, `wind_at` | Phase 154 : un pas de simulation, après `install_liquids` |
 | `grid` | `crates/heat/src/grid.rs` | `Block`, `Grid`, `Side`, `long_axis` | Boîte équivalente de chaque forme physique et son découpage |
 | `solid` | `crates/heat/src/solid.rs` | `step`, `start`, `Exposure`, `Around`, `Source`, `Burn` | Conduction, surface, fusion, séchage, combustion, film d'eau, mousse |
 | `fire` | `crates/heat/src/fire.rs` | `Emitter` | Rayonnement et contact des flammes, penchées par le vent |
 | `tank` | `crates/heat/src/tank.rs` | `step`, `TankBurn` | Cuve : ébullition, gel, liquide en feu |
 | `room` | `crates/heat/src/room.rs` | `step` | Air d'une pièce : chaleur, oxygène, fumée, ouverture |
-| `authoring` | `crates/heat/src/authoring.rs` | `HeatRequest`, `RoomRequest`, `SprayRequest`, `Plan`, `heat_command`, `room_command`, `spray_command`, `describe_heat`, `describe_point`, `blackbody_report`, `air_at` | Commandes annulables communes au MCP, à Luau et à l'éditeur |
+| `authoring` | `crates/heat/src/authoring.rs` | `HeatRequest`, `RoomRequest`, `SprayRequest`, `Plan`, `heat_command`, `room_command`, `spray_command`, `describe_heat`, `describe_point`, `blackbody_report` | Commandes annulables communes au MCP, à Luau et à l'éditeur |
 
 Tests : `crates/heat/tests/criterion.rs` (critère et vitesse), `crates/client/tests/heat154.rs` (critère rejoué par MCP, avec captures), `crates/server/tests/fire_net.rs` (même incendie chez 10 clients).
 ### destruction (`se_destruction`)
@@ -258,7 +258,7 @@ Points d'accroche ailleurs : `se_physics::BulletImpacts` (balles à lire), `Phys
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `field` | `crates/wind/src/field.rs` | `WindField` (`at`, `mean_at`, `open_at`, `exposure`, `ground_at`, `reference`, `later`) | Phase 158 : ressource lue par tout ce qui veut connaître le vent en un point |
+| `field` | `crates/wind/src/field.rs` | `WindField` (`at`, `mean_at`, `blown_at`, `open_at`, `exposure`, `ground_at`, `reference`, `later`) | Phase 158 : ressource lue par tout ce qui veut connaître le vent en un point |
 | `gust`, `profile` | `crates/wind/src/gust.rs`, `profile.rs` | `gust_factor`, `height_factor` | Rafales figées dans l'air qui passe (Taylor), vent selon la hauteur et le sol |
 | `flow` | `crates/wind/src/flow.rs` | `FlowLimits` | Carte des abris : écoulement autour du décor immobile, calculé sur un fil à part |
 | `source` | `crates/wind/src/source.rs` | (interne) | Ventilateur, souffle d'hélicoptère, tornade |
