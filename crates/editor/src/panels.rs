@@ -488,7 +488,7 @@ fn entity_name(state: &mut EditorState, id: EntityId) -> String {
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-const ENGINE_COMPONENTS: [&str; 25] = [
+const ENGINE_COMPONENTS: [&str; 26] = [
     "CameraFollow",
     "Combatant",
     "Crafting",
@@ -496,6 +496,7 @@ const ENGINE_COMPONENTS: [&str; 25] = [
     "DialogueState",
     "DungeonInstance",
     "Emote",
+    "GasPiston",
     "Held",
     "Interaction",
     "Job",
@@ -540,6 +541,11 @@ fn default_component(name: &str) -> Value {
         "CreatureSpawner" => json!({"creature": "loup", "max": 3, "every": 30}),
         "Crop" => json!({"kind": "blé", "growth": 0}),
         "Estate" => json!({"name": "Maison", "price": 1000}),
+        "GasBlast" => json!({"tnt": 1}),
+        "GasLink" => json!({"diameter": 0.1}),
+        "GasVolume" => {
+            json!({"size": [4, 2.5, 4], "shape": "box", "contents": [{"gas": "air", "mass": 48.2}]})
+        }
         "GrassField" => json!({"area": [20, 20]}),
         "Landmark" => json!({"kind": "mairie"}),
         "LifeObject" => json!({"activities": ["s'asseoir"]}),
