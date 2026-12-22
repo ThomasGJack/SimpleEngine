@@ -48,6 +48,12 @@
       "affiche": "/media/clips/foret.jpg",
       "titre": "Une forêt sous les rafales",
       "legende": "Chaque arbre plie avec le vent, et l’ombre des feuilles bouge avec lui."
+    },
+    {
+      "fichier": "/media/clips/saisons.mp4",
+      "affiche": "/media/clips/saisons.jpg",
+      "titre": "Quatre saisons sur la même forêt",
+      "legende": "Les arbres poussent, jaunissent et perdent leurs feuilles au fil des jours."
     }
   ],
   "demos": []
