@@ -1,0 +1,549 @@
+//! Création du moteur de rendu et préparation des pipelines.
+
+use super::*;
+
+impl Renderer3d {
+    /// Crée les pipelines pour une cible de couleur au format `target_format`.
+    ///
+    /// # Errors
+    /// [`RenderError::InvalidImageSize`] seulement si le GPU ne peut pas créer une texture 1×1
+    /// (ne devrait jamais arriver).
+    pub fn new(gpu: &GpuContext, target_format: wgpu::TextureFormat) -> Result<Self, RenderError> {
+        let device = &gpu.device;
+        let shader = pbr_module(device, "se_render.pbr_shader", None);
+        let shadow_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("se_render.shadow_shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("../shadow.wgsl").into()),
+        });
+
+        let gi_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("se_render.gi_shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("../gi.wgsl").into()),
+        });
+        let env_mip_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("se_render.env_mip_shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("../env_mip.wgsl").into()),
+        });
+        let scene_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.scene3d_layout"),
+            entries: &scene_entries(),
+        });
+        let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.material_layout"),
+            entries: &[
+                uniform_entry(0, wgpu::ShaderStages::FRAGMENT),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let morph_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.morph_layout"),
+            entries: &[
+                uniform_entry(0, wgpu::ShaderStages::VERTEX),
+                storage_entry(1),
+            ],
+        });
+        let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.shadow_layout"),
+            entries: &[
+                dynamic_entry(0, wgpu::ShaderStages::VERTEX, 64),
+                storage_entry(1),
+            ],
+        });
+        let gi_project_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.gi_project_layout"),
+            entries: &[
+                dynamic_entry(0, wgpu::ShaderStages::FRAGMENT, 16),
+                texture_entry(
+                    1,
+                    wgpu::TextureSampleType::Float { filterable: false },
+                    wgpu::TextureViewDimension::D2Array,
+                ),
+            ],
+        });
+        let env_mip_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.env_mip_layout"),
+            entries: &[
+                texture_entry(
+                    0,
+                    wgpu::TextureSampleType::Float { filterable: true },
+                    wgpu::TextureViewDimension::D2,
+                ),
+                sampler_entry(1, wgpu::SamplerBindingType::Filtering),
+            ],
+        });
+
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.pbr_pipeline_layout"),
+            bind_group_layouts: &[Some(&scene_layout), Some(&material_layout)],
+            immediate_size: 0,
+        });
+        let morph_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("se_render.pbr_morph_pipeline_layout"),
+                bind_group_layouts: &[
+                    Some(&scene_layout),
+                    Some(&material_layout),
+                    Some(&morph_layout),
+                ],
+                immediate_size: 0,
+            });
+        let vitrail = crate::three::vitrail::Vitrail::new(device);
+        let glass_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("se_render.pbr_glass_pipeline_layout"),
+                bind_group_layouts: &[
+                    Some(&scene_layout),
+                    Some(&material_layout),
+                    Some(vitrail.glass_layout()),
+                ],
+                immediate_size: 0,
+            });
+        let shadow_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("se_render.shadow_pipeline_layout"),
+                bind_group_layouts: &[Some(&shadow_layout)],
+                immediate_size: 0,
+            });
+        let shadow_bias = wgpu::DepthBiasState {
+            constant: 2,
+            slope_scale: 2.0,
+            clamp: 0.0,
+        };
+        let shadow_pipeline = make_pipeline(
+            device,
+            "se_render.shadow_pipeline",
+            &shadow_pipeline_layout,
+            (&shadow_shader, "vs_shadow"),
+            (false, 1),
+            None,
+            (shadow_bias, true, None),
+        );
+        let skinned_shadow_pipeline = make_pipeline(
+            device,
+            "se_render.shadow_skinned_pipeline",
+            &shadow_pipeline_layout,
+            (&shadow_shader, "vs_shadow_skinned"),
+            (true, 1),
+            None,
+            (shadow_bias, true, None),
+        );
+        // Hystérésis : nouvelle valeur × (1 − h) + ancienne × h, h = constante de mélange.
+        let hysteresis = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::OneMinusConstant,
+            dst_factor: wgpu::BlendFactor::Constant,
+            operation: wgpu::BlendOperation::Add,
+        };
+        let gi_project = fullscreen_pipeline(
+            device,
+            "se_render.gi_project",
+            &gi_project_layout,
+            (&gi_shader, "fs_project"),
+            wgpu::ColorTargetState {
+                format: SH_FORMAT,
+                blend: Some(wgpu::BlendState {
+                    color: hysteresis,
+                    alpha: hysteresis,
+                }),
+                write_mask: wgpu::ColorWrites::ALL,
+            },
+        );
+        let env_mip = fullscreen_pipeline(
+            device,
+            "se_render.env_mip",
+            &env_mip_layout,
+            (&env_mip_shader, "fs_downsample"),
+            wgpu::ColorTargetState {
+                format: HDR_FORMAT,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            },
+        );
+        let view_buffer = slot_buffer(device, "se_render.views3d", VIEW_SLOTS);
+        // Phase 93 : un emplacement de plus pour la pré-passe des occulteurs.
+        let shadow_buffer = slot_buffer(device, "se_render.shadow_views", SHADOW_SLOTS + 1);
+        let gi_params = slot_buffer(device, "se_render.gi_params", MAX_GI_PROBES / GI_CHUNK);
+        let lights_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.lights3d"),
+            size: std::mem::size_of::<LightsUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let sun_shadows = DepthArray::new(device, "se_render.sun_shadows", 1, 1);
+        let point_shadows = DepthArray::new(device, "se_render.point_shadows", 1, 6);
+        let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("se_render.shadow_sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            ..Default::default()
+        });
+        let env_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("se_render.env_sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        let (sh_texture, sh_view) = sh_texture(device);
+        let (dummy_cube_texture, dummy_cube) = dummy_cube(device);
+        let joint_capacity = 256;
+        let joints = joint_buffer(device, joint_capacity);
+        let override_capacity = 64;
+        let overrides = override_buffer(device, override_capacity);
+        let morph_weight_capacity = 1024;
+        let morph_weights = weight_buffer(device, morph_weight_capacity);
+        let lueur = LueurRenderer::new(gpu, gpu.ray_tracing().ray_query);
+        let myriade = MyriadeGpu::new(device);
+        let groups = make_groups(
+            device,
+            &GroupInputs {
+                scene_layout: &scene_layout,
+                shadow_layout: &shadow_layout,
+                view_buffer: &view_buffer,
+                lights_buffer: &lights_buffer,
+                shadow_buffer: &shadow_buffer,
+                joints: &joints,
+                morph_weights: &morph_weights,
+                overrides: &overrides,
+                sun_shadows: &sun_shadows,
+                sun_cascades: 1,
+                point_shadows: &point_shadows.view,
+                shadow_sampler: &shadow_sampler,
+                sh: &sh_view,
+                env: &dummy_cube,
+                dummy_cube: &dummy_cube,
+                env_sampler: &env_sampler,
+                lueur: lueur.bindings(),
+                myriade: &myriade,
+            },
+        );
+        let rt = {
+            let support = gpu.ray_tracing();
+            support.ray_query.then(|| {
+                let mut entries = scene_entries();
+                entries.push(wgpu::BindGroupLayoutEntry {
+                    binding: RT_TLAS_BINDING,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::AccelerationStructure {
+                        vertex_return: false,
+                    },
+                    count: None,
+                });
+                entries.push(wgpu::BindGroupLayoutEntry {
+                    binding: RT_SHADOW_PARAMS_BINDING,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                });
+                let rt_scene = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("se_render.scene3d_rt_layout"),
+                    entries: &entries,
+                });
+                let layout = |label: &str, group2: Option<&wgpu::BindGroupLayout>| {
+                    let mut groups = vec![Some(&rt_scene), Some(&material_layout)];
+                    if let Some(g) = group2 {
+                        groups.push(Some(g));
+                    }
+                    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some(label),
+                        bind_group_layouts: &groups,
+                        immediate_size: 0,
+                    })
+                };
+                let plain = layout("se_render.pbr_rt_layout", None);
+                let morph = layout("se_render.pbr_rt_morph_layout", Some(&morph_layout));
+                let glass = layout(
+                    "se_render.pbr_rt_glass_layout",
+                    Some(vitrail.glass_layout()),
+                );
+                let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("se_render.pbr_rt_shader"),
+                    source: wgpu::ShaderSource::Wgsl(pbr_source(None, true).into()),
+                });
+                RtState {
+                    tracer: RayTracer::new(support.vertex_return),
+                    module,
+                    layouts: (plain, morph, glass),
+                    pipelines: Vec::new(),
+                    scene_layout: rt_scene,
+                    reference: None,
+                    hybrid: HybridTracer::new(gpu, support.vertex_return, HDR_FORMAT),
+                    shadow_params: device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("se_render.rt_shadow_params"),
+                        size: 16,
+                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    }),
+                }
+            })
+        };
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("se_render.material_sampler"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let white_texture = upload_rgba(
+            gpu,
+            "se_render.white",
+            &ImageData::from_rgba(1, 1, vec![255; 4])?,
+        )?;
+        let white = white_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let instance_capacity = 64;
+        let instances = Self::create_instance_buffer(device, instance_capacity);
+        let base = vec![(
+            1,
+            pbr_set(
+                device,
+                (
+                    &pipeline_layout,
+                    &morph_pipeline_layout,
+                    &glass_pipeline_layout,
+                ),
+                &shader,
+                1,
+            ),
+        )];
+        let outlines = vec![(1, outline_set(device, &pipeline_layout, &shader, 1))];
+        let capture_pipelines = capture_set(device, &pipeline_layout, &shader);
+        let post = PostProcessor::new(gpu, target_format)?;
+        let maille = MailleRenderer::new(gpu, &scene_layout, &shadow_layout);
+        Ok(Self {
+            base_module: shader,
+            base,
+            outlines,
+            post,
+            detected: Quality::detect(&gpu.adapter.get_info()),
+            pbr_layout: pipeline_layout,
+            target_format,
+            custom: HashMap::new(),
+            overrides,
+            override_capacity,
+            effects: EffectsRenderer::new(gpu, target_format),
+            style_target: None,
+            upscaler: Upscaler::new(gpu, target_format),
+            shadow_pipeline,
+            skinned_shadow_pipeline,
+            pbr_morph_layout: morph_pipeline_layout,
+            pbr_glass_layout: glass_pipeline_layout,
+            vitrail,
+            morph_layout,
+            morph_weights,
+            morph_weight_capacity,
+            scene_layout,
+            shadow_layout,
+            shadow_sampler,
+            joints,
+            joint_capacity,
+            material_layout,
+            view_buffer,
+            lights_buffer,
+            shadow_buffer,
+            groups,
+            groups_dirty: false,
+            sun_shadows,
+            sun_cascades: 1,
+            point_shadows,
+            sh_view,
+            _sh_texture: sh_texture,
+            env: None,
+            dummy_cube,
+            _dummy_cube_texture: dummy_cube_texture,
+            env_sampler,
+            capture_pipelines,
+            gi_capture: None,
+            gi_project,
+            gi_project_layout,
+            gi_params,
+            env_mip,
+            env_mip_layout,
+            gi_grid: None,
+            gi_cursor: 0,
+            env_position: None,
+            env_cursor: 0,
+            sampler,
+            white,
+            _white_texture: white_texture,
+            instances,
+            instance_capacity,
+            models: Vec::new(),
+            crowd: None,
+            rt,
+            rt_used: false,
+            rt_stats: RayTracingStats::default(),
+            reference_hold: false,
+            reference_error: None,
+            early_submitted: false,
+            massive: MassiveRenderer::new(gpu),
+            maille,
+            maille_proxies: BTreeMap::new(),
+            ranks_dirty: false,
+            hlod: HlodCache::default(),
+            instance_scratch: InstanceScratch::default(),
+            hlod_stats: (0, 0),
+            hlod_scratch: Vec::new(),
+            nature: NatureRenderer::new(gpu),
+            lueur,
+            timer: GpuTimer::new(&gpu.device, &gpu.queue),
+            profile: RenderProfile::default(),
+            cull_grid: CullGrid::default(),
+            warned_instances: false,
+            residency: ResidencyPlanner::default(),
+            sources: Vec::new(),
+            streaming_on: true,
+            clock: 0.0,
+            stream_budget: u64::from(crate::three::post::Streaming::default().budget_mb)
+                * 1024
+                * 1024,
+            budget: BudgetController::default(),
+            split: (0, 1),
+            view_histories: Vec::new(),
+            shadow_cache: ShadowCache::default(),
+            cascade_anchors: CascadeAnchors::default(),
+            point_slots: [None; MAX_SHADOWED_POINT_LIGHTS],
+            occlusion: occlusion::supported(&gpu.adapter).then(|| Occlusion::new(device)),
+            occluder_pipelines: Vec::new(),
+            shadow_shader,
+            shadow_pipeline_layout,
+            occlusion_pause: 0,
+            prepared_msaa: None,
+            loading_frame: true,
+            pipeline_stutters: 0,
+            myriade,
+            myriade_stats: MyriadeStats::default(),
+        })
+    }
+
+    /// Refait les groupes de liaison (après le changement d'une texture ou d'un tampon).
+    pub(super) fn rebuild_groups(&mut self, device: &wgpu::Device) {
+        self.groups = make_groups(device, &self.group_inputs());
+        self.groups_dirty = false;
+    }
+
+    /// Ressources des groupes de liaison de la scène.
+    pub(super) fn group_inputs(&self) -> GroupInputs<'_> {
+        GroupInputs {
+            scene_layout: &self.scene_layout,
+            shadow_layout: &self.shadow_layout,
+            view_buffer: &self.view_buffer,
+            lights_buffer: &self.lights_buffer,
+            shadow_buffer: &self.shadow_buffer,
+            joints: &self.joints,
+            morph_weights: &self.morph_weights,
+            overrides: &self.overrides,
+            sun_shadows: &self.sun_shadows,
+            sun_cascades: self.sun_cascades,
+            point_shadows: &self.point_shadows.view,
+            shadow_sampler: &self.shadow_sampler,
+            sh: &self.sh_view,
+            env: self.env.as_ref().map_or(&self.dummy_cube, |e| &e.cube_view),
+            dummy_cube: &self.dummy_cube,
+            env_sampler: &self.env_sampler,
+            lueur: self.lueur.bindings(),
+            myriade: &self.myriade,
+        }
+    }
+
+    /// Phase 120 : crée d'avance tous les pipelines qu'une partie peut demander avec
+    /// `settings` : passes à l'échantillonnage MSAA choisi et sans MSAA (dernier palier de la
+    /// qualité automatique), ciel, herbe et eau, foule, Maille. Appelé tout seul avant la
+    /// première image continue ; sans effet ensuite tant que les réglages ne changent pas.
+    /// À appeler pendant un écran de chargement pour choisir le moment.
+    pub fn prepare_pipelines(&mut self, gpu: &GpuContext, settings: &PostSettings) {
+        let msaa = self.post.msaa_for(settings.msaa);
+        if self.prepared_msaa == Some(msaa) {
+            return;
+        }
+        self.prepared_msaa = Some(msaa);
+        self.crowd.get_or_insert_with(|| {
+            CrowdRenderer::new(gpu, &self.scene_layout, &self.shadow_layout)
+        });
+        for samples in [msaa, 1] {
+            self.ensure_samples(&gpu.device, samples);
+            self.nature.ensure_samples(&gpu.device, samples);
+        }
+    }
+
+    /// Crée au besoin les pipelines (moteur, contours, shaders de matériau, effets, massif)
+    /// pour `samples` échantillons MSAA.
+    pub(super) fn ensure_samples(&mut self, device: &wgpu::Device, samples: u32) {
+        let layouts = (
+            &self.pbr_layout,
+            &self.pbr_morph_layout,
+            &self.pbr_glass_layout,
+        );
+        self.vitrail.ensure_samples(device, samples);
+        if for_samples(&self.base, samples).is_none() {
+            let set = pbr_set(device, layouts, &self.base_module, samples);
+            self.base.push((samples, set));
+            let outlines = outline_set(device, &self.pbr_layout, &self.base_module, samples);
+            self.outlines.push((samples, outlines));
+        }
+        for custom in self.custom.values_mut() {
+            if for_samples(&custom.pipelines, samples).is_none() {
+                let set = pbr_set(device, layouts, &custom.module, samples);
+                custom.pipelines.push((samples, set));
+            }
+        }
+        if let Some(rt) = self.rt.as_mut()
+            && for_samples(&rt.pipelines, samples).is_none()
+        {
+            let layouts = (&rt.layouts.0, &rt.layouts.1, &rt.layouts.2);
+            let set = pbr_set(device, layouts, &rt.module, samples);
+            rt.pipelines.push((samples, set));
+        }
+        if self.occlusion.is_some() && for_samples(&self.occluder_pipelines, samples).is_none() {
+            // Phase 105 : mêmes échantillons que la scène, sinon un bord d'occulteur cache
+            // un objet encore visible dans une partie du pixel.
+            let pipeline = make_pipeline(
+                device,
+                "se_render.occluder_pipeline",
+                &self.shadow_pipeline_layout,
+                (&self.shadow_shader, "vs_occluder"),
+                (false, samples),
+                None,
+                (wgpu::DepthBiasState::default(), true, None),
+            );
+            self.occluder_pipelines.push((samples, pipeline));
+        }
+        self.effects.ensure_samples(device, samples);
+        self.massive.ensure_samples(device, samples);
+        self.maille.ensure_samples(device, samples);
+        if let Some(crowd) = self.crowd.as_mut() {
+            crowd.ensure_samples(device, samples);
+        }
+    }
+
+    pub(super) fn create_instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.instances3d"),
+            size: (capacity * std::mem::size_of::<InstanceRaw>()) as wgpu::BufferAddress,
+            // Phase 93 : lu par le tri sur le GPU (occlusion Hi-Z).
+            usage: wgpu::BufferUsages::VERTEX
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        })
+    }
+}
