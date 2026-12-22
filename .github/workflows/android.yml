@@ -1,4 +1,4 @@
-# Jeux Android (phase 147) : sebuild fabrique l'APK de Pong et de deux jeux en 3D, les outils
+# Jeux Android (phase 147) : sebuild fabrique l'APK de Pong, de deux jeux en 3D et d'un jeu en ligne, les outils
 # officiels d'Android les relisent, puis chaque jeu tourne dans un émulateur.
 # Le kit Android n'est installé ni dans les conteneurs ni sur le runner interne.
 name: Android
@@ -56,7 +56,9 @@ jobs:
       - name: Fabriquer les APK
         run: |
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
-          for jeu in pong circuit arene; do
+          # Vu de l'émulateur, 10.0.2.2 est la machine qui le fait tourner.
+          sed -i 's/^address = .*/address = "10.0.2.2:5000"/' examples/loup/loup.seproj
+          for jeu in pong circuit arene loup; do
             cargo run -p se_build --bin sebuild -- "examples/$jeu/$jeu.seproj" \
               --platform android --target ${{ matrix.target }} --out "dist/$jeu"
           done
@@ -73,6 +75,43 @@ jobs:
         with:
           name: apk-${{ matrix.abi }}
           path: apk
+      # À la demande : un jeu de voiture en 3D, qui passe de son menu à la partie en ligne.
+      - name: Jeu de voiture en ligne
+        if: matrix.abi == 'x86_64' && github.event_name == 'workflow_dispatch'
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          # Les captures de l'exemple demandent une carte graphique ; le projet est écrit avant.
+          cargo run -p client --example course -- jeu "course de 4 voitures" || true
+          cat > jeu/projet/course.seproj <<'FIN'
+          version = 1
+          name = "Course"
+          game_version = "0.1.0"
+          executable = "Course"
+          assets = "assets"
+          start_scene = "scenes/course.sescene"
+          filter = "linear"
+          [pipeline]
+          keep = ["ui", "audio/race"]
+          [multiplayer]
+          server = "course.seserver"
+          address = "10.0.2.2:5000"
+          menu = true
+          FIN
+          cargo run -p se_build --bin sebuild -- jeu/projet/course.seproj \
+            --platform android --target ${{ matrix.target }} --out dist/course
+          mkdir -p serveur/course && cp -r jeu/projet/assets serveur/course/
+          cp dist/course/game/*.apk serveur/
+      - name: Serveur de jeu
+        if: matrix.abi == 'x86_64'
+        run: |
+          cargo build -p server
+          mkdir -p serveur/loup && cp -r examples/loup/assets serveur/loup/
+          strip -o serveur/server target/debug/server
+      - uses: actions/upload-artifact@v4
+        if: matrix.abi == 'x86_64'
+        with:
+          name: serveur
+          path: serveur
 
   emulateur:
     name: Émulateur
@@ -85,12 +124,21 @@ jobs:
         with:
           name: apk-x86_64
           path: apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: serveur
+          path: serveur
+      - name: Serveur de jeu
+        run: |
+          sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev
+          chmod +x serveur/server
+          mv serveur/*.apk apk/ 2>/dev/null || true
       - name: Accès à la virtualisation
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Jouer
-        run: bash scripts/essai-android.sh apk captures
+        run: bash scripts/essai-android.sh apk captures serveur
       # Petites copies lisibles dans le journal, pour qui ne peut pas télécharger les captures.
       - name: Captures dans le journal
         if: always()

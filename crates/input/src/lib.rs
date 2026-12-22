@@ -40,13 +40,13 @@ pub use error::InputError;
 pub use gamepad::{Gamepads, MAX_RUMBLE_SECS};
 pub use gesture::{Gesture, gesture_names};
 pub use gilrs;
-pub use gyro::{Motion, to_screen};
+pub use gyro::{Motion, Turning, to_screen};
 pub use map::{
     INPUT_MAP_VERSION, InputContext, InputMap, InputSettings, MAX_LOCAL_PLAYERS, Rebound,
 };
 pub use players::{LocalPlayers, PadChange, PadId};
 pub use state::{Capture, DEFAULT_DEADZONE, InputDevice, InputState};
 pub use touch::{
-    GyroMode, TOUCH_FILE, TOUCH_VERSION, TouchControl, TouchControls, TouchLayout, TouchOutput,
-    TouchSettings, TouchShape,
+    GyroMode, TOUCH_FILE, TOUCH_ONLINE_FILE, TOUCH_VERSION, TouchControl, TouchControls,
+    TouchLayout, TouchOutput, TouchSettings, TouchShape,
 };

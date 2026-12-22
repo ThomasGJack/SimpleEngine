@@ -15,6 +15,13 @@ use se_render::{
 
 use crate::view3d::WindowFrame;
 
+/// Le jeu tourne sur un téléphone, ou doit s'y comporter comme (`SE_WARMUP=1`, pour essayer) :
+/// une seule fenêtre, et rien de long sur le fil des événements.
+#[must_use]
+pub fn like_a_phone() -> bool {
+    cfg!(target_os = "android") || std::env::var_os("SE_WARMUP").is_some()
+}
+
 type Job = JoinHandle<Result<Renderer3d>>;
 
 #[derive(Default)]
