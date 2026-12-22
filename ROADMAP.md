@@ -422,6 +422,8 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 4 (après les phases 131, 143 et 144)
 - **Livrables :** le daltonisme, les sous-titres, la taille du texte et le contraste existent (phase 64), et la phase 144 les applique partout ; il manque : lecture d'écran des menus et du HUD, dans les jeux et dans l'éditeur (une bibliothèque Rust comme AccessKit est à évaluer) ; commandes adaptées (jouer à une main, maintenir ou basculer, aide à la visée, vitesse du jeu réduite en solo, manettes adaptées) ; sons importants montrés à l'écran avec leur direction ; alerte sur les flashs dangereux ; vérification automatique d'un projet, avec la liste des défauts.
 - **Validé si :** une personne non-voyante crée une partie et règle ses options au lecteur d'écran, sous Windows ; un niveau de la démo se termine d'une seule main ; la vérification signale un texte trop peu contrasté et un flash trop rapide dans un projet piégé.
+- **Fait :** `crates/client/tests/une_main.rs` (la quête de démonstration finie d'une seule main, gauche ou droite, au clavier et à la manette), `crates/client/tests/acces_complet.rs` (projet piégé : contraste et flash signalés, puis corrigés), `crates/editor/tests/lecteur_ecran.rs` (chaque contrôle de l'éditeur a un nom), et les options réglées à l'oreille par un joueur simulé.
+- **Reste :** l'essai par une personne non-voyante, au lecteur d'écran, sous Windows.
 
 ## Bloc AL — Éditeur et plateformes
 

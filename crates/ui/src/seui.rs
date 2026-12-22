@@ -120,6 +120,10 @@ pub struct Node {
     /// Texte d'un `text`, libellé d'un `button` ou d'un `setting`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// Description lue par un lecteur d'écran quand l'élément n'a pas de texte (image, icône,
+    /// carte) ; vide : décoratif, à passer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alt: Option<String>,
     /// Action d'un bouton : `back`, `open:<écran>`, `replace:<écran>`, ou une action du jeu (`quit`, `play`…).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub action: Option<String>,
@@ -713,6 +717,9 @@ impl Builder<'_> {
     }
 
     fn keyed(&mut self, w: WidgetId, node: &Node) {
+        if let Some(alt) = self.translated(node.alt.as_ref()) {
+            self.ui.set_alt(w, alt);
+        }
         if let Some(id) = &node.id {
             self.ui.set_key(w, id.clone());
             if let Some(v) = (self.stored)(id) {
@@ -1029,7 +1036,21 @@ impl Builder<'_> {
                     width: length(node.gap.unwrap_or(20.0)),
                     height: length(0.0),
                 };
-                let row = self.ui.panel(parent, PanelStyle::plain(layout));
+                // Sur un fond à elles : le jeu, clair ou sombre, se voit derrière.
+                if node.padding.is_none() {
+                    layout.padding = taffy::Rect {
+                        left: length(12.0),
+                        right: length(12.0),
+                        top: length(6.0),
+                        bottom: length(6.0),
+                    };
+                }
+                let mut back = t.panel_header;
+                back[3] = 1.0;
+                let row = self.ui.panel(
+                    parent,
+                    PanelStyle::plain(layout).with_fill(back).rounded(12.0),
+                );
                 for item in &node.items {
                     let Some(pair) = item.as_array() else {
                         continue;
@@ -1077,7 +1098,7 @@ impl Builder<'_> {
                         .bordered(1.0, hex(0x4a_4c_53, 1.0)),
                     );
                     self.ui
-                        .text(badge, key, TextStyle::new(11.0).color(badge_color));
+                        .text(badge, key, TextStyle::new(12.0).color(badge_color));
                     self.ui
                         .text(group, label, TextStyle::new(13.0).color(t.text_muted));
                 }
