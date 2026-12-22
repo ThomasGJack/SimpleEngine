@@ -396,10 +396,11 @@ fn wakes_at(p: vec2<f32>, pixel: f32) -> WakeAt {
         // Eau brassée par la coque et l'hélice : une bande qui s'élargit lentement, et dont
         // les bulles remontent en quelques secondes.
         let stern = behind - 0.8 * hull.y;
-        let strip = 0.5 * hull.z * pow(1.0 + max(stern, 0.0) / hull.y, 0.25);
+        let strip = max(0.5 * hull.z, 0.01) * pow(1.0 + max(stern, 0.0) / hull.y, 0.25);
         let inside = 1.0 - smoothstep(0.6 * strip, 1.1 * strip, abs(side));
         let age = max(stern, 0.0) / speed;
-        out.foam += inside * smoothstep(-0.2 * hull.y, 0.1 * hull.y, stern) * exp(-age / 5.0)
+        // Une coque sous l'eau n'en brasse pas la surface.
+        out.foam += inside * smoothstep(0.02, 0.2, hull.z / hull.y) * smoothstep(-0.2 * hull.y, 0.1 * hull.y, stern) * exp(-age / 5.0)
             * smoothstep(1.0, 6.0, speed) * end;
     }
     // Une vague ne dépasse pas la pente où elle déferle (Stokes, 0,44) : le surplus écume.
@@ -550,7 +551,7 @@ fn fs_water(in: WaterOut) -> LiquidOut {
         if wake.foam > 0.01 {
             let q = vec3<f32>(in.world.x, time * 0.3, in.world.z);
             let holes = 0.6 * fbm(q * 1.7) + 0.4 * fbm(q * 6.0);
-            churned = (1.0 - smoothstep(0.25, 0.75, holes + 0.6 * (0.6 - wake.foam)))
+            churned = (1.0 - smoothstep(0.25, 0.75, holes + 0.6 * (0.8 - wake.foam)))
                 * min(wake.foam * 2.0, 1.0);
         }
     }
@@ -606,7 +607,8 @@ fn fs_water(in: WaterOut) -> LiquidOut {
     if layer.z < 0.5 {
         let down = refract(-v, n, 1.0 / layer.y);
         // Vers le large, la vraie profondeur de l'endroit ; ailleurs, celle de l'étendue.
-        let below = select(liquid.size.y, thick + 0.5, running);
+        // Un peu plus loin que le fond : arrêté pile dessus, le rayon le toucherait un pixel sur deux.
+        let below = select(liquid.size.y, thick, running) + 0.5;
         // Derrière une goutte, on voit au loin à travers elle.
         let bottom = select(below / max(-down.y, 0.05), 3.0, beads);
         var hit = trace(in.world, down, min(bottom, FAR_UNDER_WATER), 40);
@@ -645,9 +647,17 @@ fn fs_water(in: WaterOut) -> LiquidOut {
             // Même chemin dans l'eau que si le rayon avait touché : sinon l'image se pointille.
             let path = thick / max(-down.y, 0.05) + thick;
             body = ground * transmission(layer, path) + glow(layer, thick) * light;
+        } else {
+            // Le rayon est sorti de l'image, ou passé derrière un objet : ce fond n'est dessiné nulle
+            // part. Un fond de terre moyen, à la profondeur de l'étendue ; recopier un autre endroit
+            // de l'image y montrerait les objets deux fois.
+            let path = liquid.size.y / max(-down.y, 0.05) + liquid.size.y;
+            body += 0.25 * light * transmission(layer, path);
         }
         color += body * (1.0 - f);
-        var foam = smoothstep(0.55, 0.95, in.crest) * 0.7;
+        // Une crête ne blanchit que si la vague est assez haute pour déferler : un clapot de
+        // quelques centimètres n'a pas de moutons.
+        var foam = smoothstep(0.55, 0.95, in.crest) * 0.7 * smoothstep(0.1, 0.4, liquid.flow.z);
         if in.stream.w > 0.0 {
             // Bulles : des trous de plus en plus petits quand l'eau blanchit.
             let grain = drifting(in.world.xz, in.stream.xy, time, 4.0);
