@@ -38,7 +38,7 @@ pub use engine::{
 };
 pub use error::CoreError;
 pub use faults::{SystemFault, SystemFaults, non_send_scope};
-pub use fs::write_atomic;
+pub use fs::{read_text, write_atomic};
 pub use headless::{HeadlessOptions, HeadlessReport, run_headless};
 pub use interpolation::{
     PreviousTransform, PreviousTransform3d, interpolated_transform, interpolated_transform3d,
