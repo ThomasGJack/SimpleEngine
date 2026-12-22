@@ -53,6 +53,9 @@ python3 -I tools/materials/import_heat.py <dossier des sources>
 - Fusion et ébullition : `chemicals` (MIT) ; points d'éclair des liquides : table citée dans `sources.toml`.
 
 Un matériau du projet (`.semat`) accepte les mêmes grandeurs.
+## Gaz sous pression (phase 156)
+
+`import_gas_state.py` construit `crates/matter/data/gas_state.toml` : point critique, chaleur molaire, combustion et limites d'explosivité de chaque gaz (paquets `CoolProp` et `chemicals`).
 
 ## Règles
 

@@ -959,6 +959,22 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 
 Limites connues : un objet de plusieurs dizaines de mètres est calculé grossièrement ; l'eau ne s'évapore qu'à l'ébullition ; jeter de l'eau sur une huile en feu ne projette rien ; une forme creuse est ramenée à une boîte de même volume et de même surface ; un feu de bois à plus de 25 cm d'un rideau ne l'allume pas toujours, comme en vrai.
 
+## Gaz, pression et pneumatique (phase 156) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Loi des gaz | Équation de Peng-Robinson, constantes par gaz dans `gas_state.toml` ; gaz parfait aux faibles pressions par le même calcul | Moins de 2 % d'écart avec CoolProp jusqu'aux pressions d'une bouteille ; un gaz parfait ne se liquéfie pas et se trompe nettement pour le CO₂ ou le butane |
+| Volume | Une seule pression, température et composition par volume | Suffit pour une pièce ou une bouteille et coûte presque rien ; pas de couche de gaz au plafond |
+| Débits | Barré de Saint-Venant pour un trou, Darcy et Haaland pour un tuyau, bloqués à la vitesse du son | Lois des manuels, sans réglage |
+| Vérins | Moteur de glissière de la phase 116 dont la force vient de la pression | Le vérin pousse de vrais corps et se bloque contre ce qui résiste |
+| Éclatement | Selon la limite de la matière de la paroi et son épaisseur ; sous une pression extérieure, flambage (Windenburg et Trilling pour un cylindre, un cinquième de Zoelly pour une sphère) | Une cuve mince s'écrase sous le vide bien avant que sa matière ne cède, comme en vrai |
+| Explosion de gaz | Vraie combustion dans le volume (oxygène, limites d'inflammabilité, vitesse de flamme), puis la paroi cède | Trop ou trop peu de gaz n'explose pas, comme en vrai |
+| Nuage à l'air libre | 5 % de l'énergie part dans l'onde de choc | Valeur courante de la méthode de l'équivalent TNT |
+| Onde de choc | Kinney et Graham en champ libre ; derrière un mur, il en reste 30 % (choix de notre part) | Mesures réelles ; suivre l'onde autour de chaque mur demanderait une simulation de fluide |
+| Vitres et murs | Une onde longue compte double, une onde plus brève que l'oscillation du mur compte par son impulsion | Diagramme pression-impulsion ; une vitre casse bien plus loin qu'un mur, sans réglage |
+| Pneus | Fuite calculée dans l'état de la voiture, pas par un `GasVolume` ; raideur de 80 kN/m par bar, ordre de grandeur d'un pneu de tourisme | Le client prédit la voiture avec le même calcul ; un test compare la fuite à celle de `se_gas` |
+| Limites connues | Pas de chaleur de condensation ; l'eau n'entre pas par les trous ; l'aspiration d'un jet est un peu forte en altitude | À reprendre avec les fluides simulés (phase 161) |
+
 ## Vent réel (phase 158) — 2026-12-22
 
 | Sujet | Décision | Raison |

@@ -2,7 +2,7 @@
 //!
 //! ```lua
 //! local immeuble = structure.object({kind = "building", floors = 5})
-//! structure.blast({position = {0, 1, 0}, tnt = 50})
+//! gas.blast({position = {0, 1, 0}, tnt = 50})
 //! ```
 
 use std::sync::Arc;
@@ -10,7 +10,7 @@ use std::sync::Arc;
 use bevy_ecs::world::World;
 use se_command::EntityId;
 use se_destruction::structure::build::{
-    blast, clear_command, describe_structures, push, structure_command,
+    clear_command, describe_structures, push, structure_command,
 };
 use se_ecs::ComponentRegistry;
 use serde_json::{Value, json};
@@ -30,10 +30,6 @@ fn object(world: &mut World, registry: &ComponentRegistry, args: Value) -> Resul
 
 fn shove(world: &mut World, _: &ComponentRegistry, args: Value) -> Result<Value, String> {
     push(world, &request(args)?).map(|_| Value::Null)
-}
-
-fn explode(world: &mut World, _: &ComponentRegistry, args: Value) -> Result<Value, String> {
-    blast(world, &request(args)?).map(|_| Value::Null)
 }
 
 fn clear(world: &mut World, registry: &ComponentRegistry, args: Value) -> Result<Value, String> {
@@ -73,15 +69,6 @@ const PUSH: ApiSpec = api(
     "local mur = structure.object({ kind = \"wall\", position = { 0, 0, -5 } })[1]\nstructure.push({ id = mur, force = { 0, 0, 5000 }, seconds = 1 })",
 );
 
-const BLAST: ApiSpec = api(
-    "structure",
-    "blast",
-    &[("args", "{position: {number}, tnt: number?}")],
-    "()",
-    "Explosion : l'onde de choc pousse les éléments porteurs autour ; tnt est en kilogrammes.",
-    "structure.object({ kind = \"wall\", position = { 0, 0, -5 } })\nstructure.blast({ position = { 0, 1, 0 }, tnt = 20 })",
-);
-
 const CLEAR: ApiSpec = api(
     "structure",
     "clear",
@@ -105,10 +92,9 @@ const STATE: ApiSpec = api(
 
 pub(crate) fn install(ext: &mut ScriptExtensions) {
     type Call = fn(&mut World, &ComponentRegistry, Value) -> Result<Value, String>;
-    let calls: [(&ApiSpec, Call); 5] = [
+    let calls: [(&ApiSpec, Call); 4] = [
         (&OBJECT, object),
         (&PUSH, shove),
-        (&BLAST, explode),
         (&CLEAR, clear),
         (&STATE, state),
     ];

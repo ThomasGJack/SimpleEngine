@@ -20,4 +20,5 @@ pub mod pieces;
 pub mod shape;
 pub mod step;
 
-pub(crate) use step::{bearing, bends, bends_here, blow, fold, install, withstands};
+pub use step::bearing;
+pub(crate) use step::{bends, bends_here, blow, fold, install, withstands};

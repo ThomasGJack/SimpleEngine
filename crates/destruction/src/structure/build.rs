@@ -704,38 +704,6 @@ pub fn push(world: &mut World, request: &PushRequest) -> Result<Value, String> {
     }))
 }
 
-/// Explosion.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct BlastRequest {
-    /// Centre (m).
-    pub position: Option<[f32; 3]>,
-    /// Masse équivalente de TNT (kg).
-    pub tnt: Option<f32>,
-}
-
-/// Souffle une explosion sur les structures.
-///
-/// # Errors
-/// Position absente ou charge hors limites.
-pub fn blast(world: &mut World, request: &BlastRequest) -> Result<Value, String> {
-    let at = point(
-        "position",
-        request.position.ok_or("« position » manquante")?,
-    )?;
-    let tnt = within("tnt", request.tnt.unwrap_or(10.0), 0.001, 100_000.0)?;
-    world
-        .get_resource_mut::<Structures>()
-        .ok_or("la destruction n'est pas installée dans cette scène")?
-        .explode(at, f64::from(tnt));
-    let near = super::blast::Wave::of_tnt(f64::from(tnt), 5.0);
-    Ok(json!({
-        "tnt_kg": tnt,
-        "overpressure_kpa_at_5_m": near.peak / 1000.0,
-        "next": "avancer d'un tick (step) pour voir le résultat, puis structure_state",
-    }))
-}
-
 /// Débris à retirer.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields, default)]

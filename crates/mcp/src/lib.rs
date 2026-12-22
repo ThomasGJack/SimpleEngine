@@ -46,6 +46,7 @@ mod flow_tools;
 mod game_data;
 mod gamegen;
 mod gameplay;
+mod gas;
 mod generation;
 mod heat;
 mod inputs;

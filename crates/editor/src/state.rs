@@ -227,6 +227,7 @@ impl EditorState {
         // Après les scripts, comme dans le client (phase 15).
         se_physics::add_physics_systems(&mut engine, se_physics::PhysicsConfig::default());
         se_liquid::install_liquids(&mut engine);
+        se_gas::install_gas(&mut engine);
         se_wind::install_wind(&mut engine);
         se_heat::install_heat(&mut engine);
         se_destruction::register_destruction_components(&mut engine.registry)?;

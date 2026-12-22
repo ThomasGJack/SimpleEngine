@@ -8,15 +8,15 @@ use glam::Vec3;
 use se_command::{Command, CommandHistory, CommandSource, EntityId, Signals};
 use se_core::Engine;
 use se_destruction::structure::build::{
-    BlastRequest, PushRequest, StructureKind, StructurePlan, StructureRequest, blast,
-    describe_structures, structure_command,
+    PushRequest, StructureKind, StructurePlan, StructureRequest, describe_structures,
+    structure_command,
 };
 use se_destruction::structure::step::Structures;
 use se_destruction::{
     Fallen, Impact, Rubble, RubbleShards, Ruins, StructureWear, install_physics_with_destruction,
 };
-use se_ecs::Transform3d;
-use se_physics::{Collider3d, ColliderShape3d, Physics3dConfig};
+use se_ecs::{Heat, Transform3d};
+use se_physics::{BodyKind, Collider3d, ColliderShape3d, Physics3dConfig, RigidBody3d};
 use serde_json::json;
 
 fn engine() -> Engine {
@@ -255,11 +255,8 @@ fn a_push_and_a_blast_topple_a_wall_that_stands_otherwise() {
         let id = make(&mut e, &mut h, &wall).plan.id;
         e.run_ticks(5);
         if tnt > 0.0 {
-            let request = BlastRequest {
-                position: Some([0.0, 1.0, 5.0]),
-                tnt: Some(tnt),
-            };
-            blast(&mut e.world, &request).unwrap();
+            let mut all = e.world.resource_mut::<Structures>();
+            all.explode(Vec3::new(0.0, 1.0, 5.0), tnt);
         }
         e.run_ticks(20);
         let wall = entity(&mut e, id);
@@ -275,5 +272,69 @@ fn a_push_and_a_blast_topple_a_wall_that_stands_otherwise() {
             e.run_ticks(20);
             assert!(!standing(&e, wall), "60 kN");
         }
+    }
+}
+
+/// Un poteau d'acier porte une dalle de béton ; le feu lui retire sa résistance, il cède, et la
+/// dalle tombe. Tiède, il tient.
+#[test]
+fn a_steel_post_gives_way_in_a_fire() {
+    let mut e = engine();
+    let mut h = CommandHistory::default();
+    let post = alone(StructureKind::Post, "steel", [0.06, 2.8, 0.06], [0.0; 3]);
+    let post = make(&mut e, &mut h, &post).plan.id;
+    let slab = alone(
+        StructureKind::Slab,
+        "concrete",
+        [2.0, 0.2, 2.0],
+        [0.0, 2.8, 0.0],
+    );
+    let slab = make(&mut e, &mut h, &slab).plan.id;
+    e.run_ticks(20);
+    let (post, slab) = (entity(&mut e, post), entity(&mut e, slab));
+    for (strength, holds) in [(1.0, true), (0.7, true), (0.02, false)] {
+        let heat = Heat {
+            strength,
+            ..Heat::default()
+        };
+        e.world.entity_mut(post).insert(heat);
+        e.run_ticks(60);
+        assert_eq!(standing(&e, slab), holds, "{strength}");
+    }
+}
+
+/// Une voiture (une caisse simulée de 1,4 t) lancée sur un poteau de béton armé le casse à
+/// 90 km/h, avec ce qu'il portait ; à 4 km/h, il tient.
+#[test]
+fn a_car_takes_a_post_and_what_it_carried() {
+    for (speed, holds) in [(1.1, true), (25.0, false)] {
+        let mut e = engine();
+        let mut h = CommandHistory::default();
+        let post = alone(StructureKind::Post, "concrete", [0.2, 2.8, 0.2], [0.0; 3]);
+        make(&mut e, &mut h, &post);
+        let slab = alone(
+            StructureKind::Slab,
+            "concrete",
+            [2.0, 0.2, 2.0],
+            [0.0, 2.8, 0.0],
+        );
+        let slab = make(&mut e, &mut h, &slab).plan.id;
+        e.run_ticks(10);
+        let half_extents = Vec3::new(2.0, 0.6, 0.9);
+        e.world.spawn((
+            EntityId(900_001),
+            Transform3d::from_xyz(-2.6, 0.75, 0.0),
+            Collider3d {
+                density: 1400.0 / (8.0 * half_extents.element_product()),
+                ..Collider3d::new(ColliderShape3d::Box { half_extents })
+            },
+            RigidBody3d {
+                velocity: Vec3::X * speed,
+                ..RigidBody3d::new(BodyKind::Dynamic)
+            },
+        ));
+        e.run_ticks(60);
+        let slab = entity(&mut e, slab);
+        assert_eq!(standing(&e, slab), holds, "{speed} m/s");
     }
 }

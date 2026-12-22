@@ -249,7 +249,8 @@ impl Structures {
         });
     }
 
-    /// Explosion de `tnt` kg de TNT au prochain tick.
+    /// Explosion de `tnt` kg de TNT au prochain tick (se_gas en fait partir une pour chaque onde
+    /// de choc).
     pub fn explode(&mut self, at: Vec3, tnt: f64) {
         self.blasts.push((at, tnt));
     }
@@ -263,7 +264,7 @@ impl Structures {
 }
 
 /// `true` si `entity` est un élément porteur en place (entier ou en partie brisé).
-pub(crate) fn bearing(world: &World, entity: Entity) -> bool {
+pub fn bearing(world: &World, entity: Entity) -> bool {
     let Ok(e) = world.get_entity(entity) else {
         return false;
     };

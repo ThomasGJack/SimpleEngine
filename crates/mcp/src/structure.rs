@@ -4,7 +4,7 @@
 
 use se_command::EntityId;
 use se_destruction::structure::build::{
-    StructurePlan, blast, clear_command, describe_structures, push, structure_command,
+    StructurePlan, clear_command, describe_structures, push, structure_command,
 };
 use serde_json::{Map, Value, json};
 
@@ -18,7 +18,6 @@ pub(crate) const TOOLS: &[&str] = &[
     "structure_object",
     "structure_state",
     "structure_push",
-    "structure_blast",
     "debris_clear",
 ];
 
@@ -66,7 +65,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "structure_push",
-            description: "Pousse un élément porteur en place avec une `force` en newtons [x, y, z], au `point` donné (défaut : son milieu), pendant `seconds` (défaut : un tick). Avancez ensuite avec `step`, puis lisez `structure_state`.",
+            description: "Pousse un élément porteur en place avec une `force` en newtons [x, y, z], au `point` donné (défaut : son milieu), pendant `seconds` (défaut : un tick). Pour une explosion : gas_blast. Avancez ensuite avec `step`, puis lisez `structure_state`.",
             schema: object(
                 json!({
                     "id": id,
@@ -75,18 +74,6 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                     "seconds": { "type": "number", "minimum": 0, "maximum": 60 }
                 }),
                 &["id", "force"],
-            ),
-            permission: Permission::Run,
-        },
-        ToolDef {
-            name: "structure_blast",
-            description: "Fait exploser `tnt` kg de TNT (défaut 10) à `position` : l'onde de choc pousse chaque élément porteur selon sa distance, sa surface et sa masse, et ce qui cède entraîne ce qu'il portait. Avancez ensuite avec `step`, puis lisez `structure_state`.",
-            schema: object(
-                json!({
-                    "position": vec3,
-                    "tnt": { "type": "number", "minimum": 0.001, "maximum": 100000 }
-                }),
-                &["position"],
             ),
             permission: Permission::Run,
         },
@@ -139,12 +126,6 @@ impl ToolContext<'_> {
                 .and_then(|r| push(&mut self.engine.world, &r))
                 .map(|out| {
                     let summary = format!("poussée sur {}", out["id"]);
-                    (vec![json_text(&out)], summary)
-                }),
-            "structure_blast" => request(args)
-                .and_then(|r| blast(&mut self.engine.world, &r))
-                .map(|out| {
-                    let summary = format!("explosion de {} kg de TNT", out["tnt_kg"]);
                     (vec![json_text(&out)], summary)
                 }),
             "debris_clear" => request(args)

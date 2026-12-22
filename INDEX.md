@@ -21,6 +21,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `liquid` (paquet `se_liquid`) | Liquides réels en jeu : flottaison, traînée, cuves, écoulement, objets mouillés | 153 | Phase 153 |
 | `heat` (paquet `se_heat`) | Chaleur et feu : conduction, rayonnement, fusion, propagation, extinction, air des pièces | 154 | Phase 154 |
 | `destruction` (paquet `se_destruction`) | Murs, vitres et objets qui se brisent selon leur matière, corps mous, morceaux qui flottent, envoi aux joueurs | 119 | Phase 119 |
+| `gas` (paquet `se_gas`) | Gaz sous pression : volumes, fuites, tuyaux, pompes, vérins, ballons, explosions, ondes de choc | 156 | Phase 156 |
 | `wind` (paquet `se_wind`) | Vent réel : champ de vent identique pour tous, abris, rafales, sources locales, poussée des objets, son | 158 | Phase 158 |
 | `command` (paquet `se_command`) | Commandes, undo/redo, journal | 3 | Phase 3 faite (`Command`, `CommandHistory`, `Journal`, `EntityId`) |
 | `render` (paquet `se_render`) | wgpu, sprites, caméra, capture, 3D | 1, 17, 19 | Phase 1 faite (fenêtre, sprites, caméra 2D, filtrage, rendu hors écran) ; phase 17 : `.glb`, caméra perspective, PBR, ombres ; phase 19 : pipeline HDR, post-traitement, préréglages |
@@ -254,6 +255,20 @@ Tests : `crates/heat/tests/criterion.rs` (critère et vitesse), `crates/client/t
 Tests : `crates/destruction/tests/` (`casse.rs`, `mous.rs`, `outils.rs`), `crates/server/tests/mur_200_morceaux.rs` (critère : 200 morceaux, 10 clients), `crates/client/tests/casse119.rs` (images, par MCP).
 
 Points d'accroche ailleurs : `se_physics::BulletImpacts` (balles à lire), `Physics3d::insert_soft`, `NetServer::send_frame` et `NetClient::drain_frames_of` (trames binaires d'un module), `Renderer3d::load_dynamic_model` (géométrie calculée par le jeu).
+
+### gas (`se_gas`)
+
+| Module | Fichier | Contenu public | Notes |
+|---|---|---|---|
+| `outside` | `crates/gas/src/outside.rs` | `air_pressure`, `air_temperature`, `air_density` | Phase 156 : air selon l'altitude (atmosphère standard) |
+| `flow` | `crates/gas/src/flow.rs` | `gas_flow`, `Upstream`, `Jet`, `exchange` | Débit par un trou ou un tuyau, bloqué à la vitesse du son |
+| `network` | `crates/gas/src/network.rs` | (interne) | Volumes reliés : échanges, combustion, sous-pas |
+| `shell` | `crates/gas/src/shell.rs` | `burst_pressure` | Pression d'éclatement selon la matière et l'épaisseur |
+| `blast` | `crates/gas/src/blast.rs` | `shock`, `Shock`, `TNT` | Onde de choc (Kinney et Graham) |
+| `system` | `crates/gas/src/system.rs` | `install_gas`, `gas_step`, `GasReport`, `surroundings` | Système à pas fixe, avant le vent et la physique 3D |
+| `authoring` | `crates/gas/src/authoring.rs` | `volume_command`, `link_command`, `piston_command`, `ignite_command`, `blast_command`, `describe_state`, `describe_point` | Création et mesure, communes au MCP, à Luau et à l'éditeur |
+
+Composants dans `crates/ecs/src/gas.rs` (`GasVolume`, `GasLink`, `GasPiston`, `GasBlast`). Lois des gaz réels dans `crates/matter/src/gas.rs` (`Library::gas`, `GasMix`, `GasState`). Pneus percés dans `crates/vehicle/src/real/tyre.rs` (`leak`, `flatness`). Ondes sur les objets cassables : `Ruins::blow`, `Resistance::blast` (`se_destruction`). Outils MCP dans `crates/mcp/src/gas.rs`, Luau dans `crates/script/src/gas.rs`, éditeur dans `crates/editor/src/panels/gas.rs`.
 
 ### wind (`se_wind`)
 

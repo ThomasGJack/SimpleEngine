@@ -197,6 +197,16 @@ function on_served(self: EntityId, other: EntityId)
 end
 ```
 
+### on_burst
+
+Le volume de gaz ou la charge de l'entité vient d'exploser ; kind : explosion, burst (la paroi cède) ou implosion ; energy en joules.
+
+```lua
+function on_burst(self: EntityId, kind: string, position: Vec3, energy: number)
+    log.info(kind, energy)
+end
+```
+
 ### on_see
 
 L'entité, qui porte des sens (composant Senses), vient de repérer quelqu'un.
