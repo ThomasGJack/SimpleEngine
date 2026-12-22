@@ -106,7 +106,7 @@ impl QueryFilter3d {
     }
 
     /// Place exacte, dans le monde, du point `at` de la question.
-    fn place(&self, at: Vec3) -> DVec3 {
+    pub(crate) fn place(&self, at: Vec3) -> DVec3 {
         self.origin + at.as_dvec3()
     }
 

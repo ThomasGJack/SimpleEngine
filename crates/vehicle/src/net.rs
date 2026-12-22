@@ -14,18 +14,19 @@ use std::collections::HashMap;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::{DVec3, Vec3};
+use glam::{DVec3, Quat, Vec3};
 use se_ecs::{Sitting, Transform3d};
-use se_net::{ControlHook, ControlState, MoveInput, NetClient, NetId, NetServer};
+use se_net::{ControlHook, ControlState, FLAG_AVATAR, MoveInput, NetClient, NetId, NetServer};
 
 use crate::collide::{Car, bump};
 use crate::components::{DriverLink, InputEdge, ScriptedMotion, Seated, Vehicle, VehicleControls};
 use crate::controls::BUTTON_USE;
 use crate::ground::{Ground, GroundResource};
+use crate::hull::VehicleHull;
 use crate::land::{LandState, Rigging, ShownLand, refresh};
 use crate::occupants::{CameFrom, seat_bodies, seat_in, steer_from_turn};
 use crate::params::{VehicleKind, VehicleParams};
-use crate::physics::{GRAVITY, step, wrap_angle};
+use crate::physics::{GRAVITY, step_hull, wrap_angle};
 use crate::seats::{enter_vehicle, entity_of, exit_vehicle, nearest_free_vehicle, seat_transform};
 use crate::state::{FLAG_GROUNDED, VehicleState};
 use crate::systems::apply_step;
@@ -151,6 +152,8 @@ const CORRECTION_RATE: f32 = 10.0;
 pub struct VehicleClient {
     vehicle: Option<u32>,
     params: Option<(serde_json::Value, VehicleParams)>,
+    /// Enveloppe reçue du serveur, avec le texte d'où elle vient.
+    hull: Option<(Option<serde_json::Value>, VehicleHull)>,
     /// Tick serveur du dernier état relu.
     base_tick: u32,
     /// (numéro de la dernière entrée appliquée, état prédit).
@@ -163,6 +166,8 @@ pub struct VehicleClient {
     yaw_correction: f32,
     stats: VehiclePredictionStats,
     visuals: HashMap<u32, Visual>,
+    /// Avance (s) donnée aux autres véhicules.
+    ahead: f32,
 }
 
 /// Un voisin que le conducteur peut toucher.
@@ -185,12 +190,21 @@ struct Foreseen {
     struck: u32,
 }
 
+/// Réglages et forme d'un voisin, avec le JSON d'où ils viennent.
+#[derive(Debug)]
+struct Known {
+    vehicle: serde_json::Value,
+    shape: Option<serde_json::Value>,
+    params: VehicleParams,
+    hull: VehicleHull,
+}
+
 /// Véhicules assez proches pour être touchés pendant la prédiction.
 #[derive(Debug, Default)]
 struct Neighbours {
     near: Vec<Neighbour>,
-    /// Paramètres déjà lus, avec le JSON d'où ils viennent.
-    known: HashMap<u32, (serde_json::Value, VehicleParams)>,
+    /// Réglages et formes déjà lus.
+    known: HashMap<u32, Known>,
     /// Voisins qui viennent d'être heurtés.
     foreseen: Vec<Foreseen>,
 }
@@ -215,7 +229,7 @@ impl Neighbours {
     fn gather(
         &mut self,
         client: &NetClient,
-        params: &VehicleParams,
+        hull: &VehicleHull,
         base: &VehicleState,
         own: Option<u32>,
         ack: u32,
@@ -225,7 +239,7 @@ impl Neighbours {
         let mut foreseen = std::mem::take(&mut self.foreseen);
         foreseen.retain(|f| f.seq == ack);
         let at = base.exact();
-        let reach = Car::new(Entity::PLACEHOLDER, params.clone(), *base, false).radius() + 1.0;
+        let reach = hull.reach() + 1.0;
         for (net_id, remote) in client.entities() {
             if Some(*net_id) == own {
                 continue;
@@ -242,13 +256,24 @@ impl Neighbours {
                 self.known.remove(net_id);
                 continue;
             }
-            if self.known.get(net_id).is_none_or(|(v, _)| v != value) {
+            let shape = remote.components.get("VehicleHull");
+            let same = |k: &Known| k.vehicle == *value && k.shape.as_ref() == shape;
+            if !self.known.get(net_id).is_some_and(same) {
                 let Ok(vehicle) = serde_json::from_value::<Vehicle>(value.clone()) else {
                     continue;
                 };
-                self.known.insert(*net_id, (value.clone(), vehicle.params));
+                let hull = shape
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_else(|| VehicleHull::of_params(&vehicle.params));
+                let known = Known {
+                    vehicle: value.clone(),
+                    shape: shape.cloned(),
+                    params: vehicle.params,
+                    hull,
+                };
+                self.known.insert(*net_id, known);
             }
-            let Some((_, params)) = self.known.get(net_id) else {
+            let Some(known) = self.known.get(net_id) else {
                 continue;
             };
             let yaw = motion.pose.rotation.y.to_radians();
@@ -260,7 +285,13 @@ impl Neighbours {
             state.yaw_rate = motion.yaw_rate;
             state.speed = motion.velocity.dot(Vec3::new(-yaw.sin(), 0.0, -yaw.cos()));
             state.flags = FLAG_GROUNDED;
-            let car = Car::new(Entity::PLACEHOLDER, params.clone(), state, false);
+            let car = Car::new(
+                Entity::PLACEHOLDER,
+                known.params.clone(),
+                known.hull.clone(),
+                state,
+                false,
+            );
             if gap > reach + car.radius() + closing {
                 continue;
             }
@@ -290,7 +321,7 @@ impl Neighbours {
     fn advance(
         &mut self,
         seq: u32,
-        params: &VehicleParams,
+        (params, hull): (&VehicleParams, &VehicleHull),
         state: &mut VehicleState,
         ground: &dyn Ground,
         dt: f32,
@@ -304,11 +335,24 @@ impl Neighbours {
                 s.set_exact(s.exact() + (s.velocity * dt).as_dvec3());
                 s.yaw = wrap_angle(s.yaw + s.yaw_rate * dt);
             } else if s.velocity.length() > 0.02 || s.yaw_rate.abs() > 0.02 {
-                *s = step(&n.car.params, s, MoveInput::default(), ground, dt);
+                *s = step_hull(
+                    &n.car.params,
+                    &n.car.hull,
+                    s,
+                    MoveInput::default(),
+                    ground,
+                    dt,
+                );
             }
         }
         let before: Vec<Vec3> = self.near.iter().map(|n| n.car.state.velocity).collect();
-        let mut own = Car::new(Entity::PLACEHOLDER, params.clone(), *state, false);
+        let mut own = Car::new(
+            Entity::PLACEHOLDER,
+            params.clone(),
+            hull.clone(),
+            *state,
+            false,
+        );
         bump(&mut own, self.near.iter_mut().map(|n| &mut n.car), dt);
         *state = own.state;
         for (n, before) in self.near.iter_mut().zip(before) {
@@ -346,6 +390,9 @@ struct Visual {
     pitch: f32,
     roll: f32,
     land: LandState,
+    /// Déplacement et lacet avancés, tels qu'affichés.
+    way: Vec3,
+    turn: f32,
 }
 
 impl VehicleClient {
@@ -406,6 +453,7 @@ impl VehicleClient {
             self.predicted = None;
             self.previous = None;
             self.params = None;
+            self.hull = None;
         }
         // Paramètres répliqués (composant « Vehicle ») : relus seulement s'ils changent.
         let Some(value) = client
@@ -417,11 +465,27 @@ impl VehicleClient {
         };
         if self.params.as_ref().is_none_or(|(v, _)| v != value) {
             match serde_json::from_value::<Vehicle>(value.clone()) {
-                Ok(v) => self.params = Some((value.clone(), v.params)),
+                Ok(v) => {
+                    self.params = Some((value.clone(), v.params));
+                    self.hull = None;
+                }
                 Err(_) => return,
             }
         }
         let Some((_, params)) = self.params.clone() else {
+            return;
+        };
+        let text = client
+            .entities()
+            .get(&net_id)
+            .and_then(|e| e.components.get("VehicleHull"));
+        if self.hull.as_ref().is_none_or(|(v, _)| v.as_ref() != text) {
+            let hull = text
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_else(|| VehicleHull::of_params(&params));
+            self.hull = Some((text.cloned(), hull));
+        }
+        let Some((_, hull)) = self.hull.clone() else {
             return;
         };
         let step_dt = client.step_seconds();
@@ -430,15 +494,23 @@ impl VehicleClient {
             let Some(base) = VehicleState::decode(&control.state.data) else {
                 return;
             };
-            self.reconcile(client, &params, base, control.ack_input, ground, step_dt);
+            self.reconcile(
+                client,
+                (&params, &hull),
+                base,
+                control.ack_input,
+                ground,
+                step_dt,
+            );
         }
         // Entrées envoyées depuis le dernier pas prédit : la réponse est immédiate.
         if let Some((mut seq, mut state)) = self.predicted {
             for (s, input) in client.pending_inputs() {
                 if s > seq {
                     self.previous = Some(state);
-                    state = step(&params, &state, input, ground, step_dt);
-                    self.around.advance(s, &params, &mut state, ground, step_dt);
+                    state = step_hull(&params, &hull, &state, input, ground, step_dt);
+                    self.around
+                        .advance(s, (&params, &hull), &mut state, ground, step_dt);
                     seq = s;
                 }
             }
@@ -451,7 +523,7 @@ impl VehicleClient {
     fn reconcile(
         &mut self,
         client: &NetClient,
-        params: &VehicleParams,
+        (params, hull): (&VehicleParams, &VehicleHull),
         base: VehicleState,
         ack: u32,
         ground: &dyn Ground,
@@ -460,7 +532,7 @@ impl VehicleClient {
         let old = self.predicted;
         let ahead = client.pending_inputs().count() as f32 + 1.0;
         self.around
-            .gather(client, params, &base, self.vehicle, ack, ahead * step_dt);
+            .gather(client, hull, &base, self.vehicle, ack, ahead * step_dt);
         let mut state = base;
         let mut last = ack;
         let mut before_last = base;
@@ -481,9 +553,9 @@ impl VehicleClient {
                 continue;
             }
             before_last = state;
-            state = step(params, &state, input, ground, step_dt);
+            state = step_hull(params, hull, &state, input, ground, step_dt);
             self.around
-                .advance(seq, params, &mut state, ground, step_dt);
+                .advance(seq, (params, hull), &mut state, ground, step_dt);
             last = seq;
             self.stats.replayed_steps += 1;
             if let Some((old_seq, old_state)) = old
@@ -627,6 +699,11 @@ impl VehicleClient {
     ) {
         let dt = dt.max(1e-4);
         let mut seen = Vec::new();
+        // Les entrées arrivent au serveur par à-coups : l'avance, elle, ne saute pas.
+        self.ahead += (self.lead(client) - self.ahead) * (1.0 - (-2.0 * dt).exp());
+        let ahead = if self.ahead > 1e-3 { self.ahead } else { 0.0 };
+        // Déplacement de chaque véhicule avancé et milieu de sa rotation, pour ses occupants.
+        let mut led: Vec<Lead> = Vec::new();
         for (net_id, remote) in client.entities() {
             if Some(*net_id) == self.vehicle {
                 continue;
@@ -660,6 +737,8 @@ impl VehicleClient {
                 pitch: 0.0,
                 roll: 0.0,
                 land: LandState::default(),
+                way: Vec3::ZERO,
+                turn: 0.0,
             });
             // Angles des remorques et du bras, assiette d'une moto cabrée ou tombée.
             let rigging: Rigging = remote
@@ -672,8 +751,17 @@ impl VehicleClient {
             let smooth = 1.0 - (-8.0 * dt).exp();
             let velocity = (position - entry.position).as_vec3() / dt;
             let yaw_rate = wrap_angle(yaw - entry.yaw) / dt;
-            entry.velocity += (velocity - entry.velocity) * smooth;
-            entry.yaw_rate += (yaw_rate - entry.yaw_rate) * smooth;
+            // Un choc change la vitesse d'un coup : la suivre sans attendre, sinon le véhicule
+            // avancé continuerait sur sa lancée.
+            let shock =
+                (velocity - entry.velocity).length() > SHOCK + 0.25 * entry.velocity.length();
+            let follow = if shock {
+                1.0 - (-20.0 * dt).exp()
+            } else {
+                smooth
+            };
+            entry.velocity += (velocity - entry.velocity) * follow;
+            entry.yaw_rate += (yaw_rate - entry.yaw_rate) * follow;
             entry.position = position;
             entry.yaw = yaw;
             let horizontal = Vec3::new(entry.velocity.x, 0.0, entry.velocity.z).length();
@@ -718,11 +806,102 @@ impl VehicleClient {
             entry.roll += (roll - entry.roll) * smooth;
             t.rotation.x = entry.pitch.to_degrees();
             t.rotation.z = entry.roll.to_degrees();
+            if ahead > 0.0 && kind != VehicleKind::Train {
+                let goal = entry.yaw_rate.clamp(-MAX_TURN, MAX_TURN) * ahead;
+                let ease = 1.0 - (-12.0 * dt).exp();
+                entry.turn += (goal - entry.turn) * ease;
+                let turn = entry.turn;
+                // La route tourne avec la voiture : la corde de l'arc, et non la tangente.
+                let goal = Quat::from_rotation_y(turn * 0.5) * entry.velocity * ahead;
+                entry.way += (goal - entry.way) * ease;
+                let way = entry.way;
+                let hull = world.get::<VehicleHull>(entity);
+                let (low, high) = hull.map_or(MOUNT, VehicleHull::bounds);
+                led.push(Lead {
+                    pivot: position,
+                    way,
+                    turn,
+                    yaw,
+                    low,
+                    high,
+                });
+                t.set_position(position + way.as_dvec3());
+                t.rotation.y += turn.to_degrees();
+            }
             if let Some(mut shown) = world.get_mut::<Transform3d>(entity) {
                 *shown = t;
             }
         }
         self.visuals.retain(|id, _| seen.contains(id));
+        if !led.is_empty() {
+            lead_occupants(client, world, &led);
+        }
+    }
+
+    /// Avance (s) à donner aux autres véhicules pendant que l'on conduit. Le nôtre est montré à
+    /// l'instant où le serveur jugera nos entrées, les autres avec le retard du réseau : à
+    /// 100 km/h, plusieurs mètres d'écart, et des chocs dans le vide.
+    fn lead(&self, client: &NetClient) -> f32 {
+        let (Some((seq, _)), Some(control), Some(shown)) =
+            (self.predicted, client.control(), client.display_tick())
+        else {
+            return 0.0;
+        };
+        let waiting = seq.saturating_sub(control.ack_input);
+        let mine = f64::from(control.tick) + f64::from(waiting) + f64::from(client.tick_alpha());
+        // La pose prédite est affichée entre l'avant-dernier et le dernier tick.
+        let ticks = (mine - 1.0 - shown) as f32;
+        (ticks * client.step_seconds()).clamp(0.0, MAX_LEAD)
+    }
+}
+
+/// Avance maximale (s) donnée aux autres véhicules : au-delà, on inventerait leur route.
+const MAX_LEAD: f32 = 0.35;
+/// Écart de vitesse (m/s) d'une image à l'autre qui ne peut venir que d'un choc.
+const SHOCK: f32 = 4.0;
+/// Lacet le plus vif (rad/s) prolongé.
+const MAX_TURN: f32 = 2.5;
+
+/// Place des occupants d'un engin sans forme propre (cheval, avion léger).
+const MOUNT: (Vec3, Vec3) = (Vec3::new(-1.0, -1.0, -2.5), Vec3::new(1.0, 2.0, 2.5));
+
+/// Avance donnée à un véhicule.
+struct Lead {
+    pivot: DVec3,
+    way: Vec3,
+    turn: f32,
+    yaw: f32,
+    /// Boîte de la caisse, dans le repère du véhicule.
+    low: Vec3,
+    high: Vec3,
+}
+
+/// Emmène les occupants des véhicules avancés. Le serveur n'envoie pas qui est assis où : un
+/// personnage dont la place est dans la caisse, ou sur la selle, est du voyage.
+fn lead_occupants(client: &NetClient, world: &mut World, led: &[Lead]) {
+    /// Un cavalier dépasse de sa monture (m).
+    const ABOVE: f32 = 1.5;
+    for (net_id, remote) in client.entities() {
+        if remote.flags & FLAG_AVATAR == 0 || client.player() == Some(*net_id) {
+            continue;
+        }
+        let Some(mut t) = client
+            .mirror_entity(*net_id)
+            .and_then(|e| world.get_mut::<Transform3d>(e))
+        else {
+            continue;
+        };
+        let at = t.position();
+        let aboard = led.iter().find(|lead| {
+            let arm = Quat::from_rotation_y(-lead.yaw) * (at - lead.pivot).as_vec3();
+            arm.cmpge(lead.low - 0.2).all()
+                && arm.cmple(lead.high + Vec3::new(0.0, ABOVE, 0.0)).all()
+        });
+        if let Some(lead) = aboard {
+            let arm = Quat::from_rotation_y(lead.turn) * (at - lead.pivot).as_vec3();
+            t.set_position(lead.pivot + (arm + lead.way).as_dvec3());
+            t.rotation.y += lead.turn.to_degrees();
+        }
     }
 }
 

@@ -1937,7 +1937,6 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Image figée | 250 ms de silence comptées au plus par image ; un serveur vraiment muet est vu en 3 s | Le gel vient de la machine du joueur, pas du serveur |
 
 ## Courses de motos et de bateaux — 2026-12-22
-
 | Sujet | Décision | Raison |
 |---|---|---|
 | Physique | Motos de la phase 167 et bateaux de la phase 168, sans modèle simplifié pour la course | Ce que l'on apprend dans la course vaut dans tout le moteur |
@@ -2131,6 +2130,18 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Origine de l'image | Elle monte aussi avec la caméra au-dessus de 8 km | À 400 km de haut, la profondeur manquait de précision et des pièces se traversaient |
 | Exposition dans l'espace | Jamais plus forte qu'en plein jour | Le ciel noir faisait paraître la Terre toute blanche |
 
+## Collisions des véhicules à la forme du modèle — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Forme d'un véhicule | 7 à 12 contours convexes empilés, tirés de la tôle du `.glb`, réunis en aussi peu de morceaux que la caisse le permet (souvent deux : bas de caisse et cabine) | Épouse capot, pare-brise et toit à 3 cm près pour quelques microsecondes par choc ; la caisse entière en triangles coûterait bien plus et accrocherait les arêtes. Une tranche par contour pinçait les gravats entrés dans un pare-chocs : la voiture s'arrêtait |
+| Roues et rétroviseurs | Hors de la forme (sauf les roues d'une moto) | Les roues ont leur propre contact avec le sol ; un rétroviseur plie sans arrêter la voiture |
+| Creux à une même hauteur | Remplis (espace entre la cabine et la caisse d'un camion) | Un contour convexe se teste vite et ne coince jamais deux voitures |
+| Envoi aux joueurs | Le serveur envoie la forme (`VehicleHull`) avec le véhicule | Le joueur prédit avec la même forme, même s'il n'a pas encore le modèle |
+| Décor de course | Contours calculés du modèle entre 15 cm et 1,35 m, feuillage exclu | C'est la hauteur d'une caisse : on passe sous les branches et sous une arche |
+| Autres voitures en ligne | Avancées jusqu'à l'instant où le serveur jugera nos entrées, 0,35 s au plus, seulement quand on conduit | On voit le choc là où il a lieu ; au-delà, on inventerait leur route |
+| Voir les collisions | Touche F9 et outil `physics_show`, jamais enregistré dans la scène | C'est un outil de vérification, pas un réglage du jeu |
+
 ## Course à pied et allure des joueurs — 2026-12-22
 
 | Sujet | Décision | Raison |
@@ -2207,3 +2218,26 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Outils listés | Une trentaine, puis `tool_help` et `use_tool`. Liste complète pour Claude Code, qui les charge à la demande | Plusieurs logiciels et les modèles locaux débordent avec plus de 500 outils |
 | Dépendances | `ureq` dans `se_mcp` et `toml` dans l'éditeur, déjà dans le workspace | Appeler l'éditeur ouvert, et modifier les réglages de Codex |
 | Parcours guidés | Même règle que le tutoriel : ils regardent, sans agir | Les gestes appris servent ensuite |
+
+## Déformation des véhicules — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Forme pliée | Le serveur envoie une courte liste de coups (`VehicleDamage`) ; chaque programme plie le modèle avec la même fonction (`damage::bent`) | Même épave chez tous pour quelques octets ; envoyer des sommets coûterait mille fois plus |
+| Profondeur d'un pli | Raideur par mètre de largeur, croissante avec l'enfoncement, tirée des essais de choc (modèle de Campbell) | Loi connue et mesurée, un calcul par choc au lieu d'éléments finis |
+| Obstacle étroit | Il engage au moins 0,7 m de caisse (`BEAM`) | Les longerons et la traverse répartissent l'effort : sans cela, un poteau à 45 km/h entrait de 1,1 m |
+| Vitres et phares | Un seuil de déformation et un seuil de secousse par sorte ; le pare-brise feuilleté se fissure, les autres éclatent | C'est ce que font les vrais verres |
+| Décor qui casse, objets poussés | La moitié de l'énergie perdue va dans la tôle (`SHEET_SHARE`) | Le partage exact demande les deux raideurs ; la moitié vaut pour deux corps comparables |
+| Explosions | Elles touchent aussi les véhicules, par le même choc que le reste | Une seule règle de casse |
+| Pièces tombées | 80 au plus dans le monde, les plus anciennes disparaissent | Coût borné quand 200 voitures se heurtent |
+| Voitures affichées cassées | Pliage hors de l'image, voitures à moins de 70 m, 24 au plus | Aucune saccade au moment du choc |
+
+Pour plus tard :
+
+- la liste des coups d'une voiture repart en entier à chaque choc (7,7 Ko/s au pire) : n'envoyer que le nouveau coup ;
+- un événement Luau `on_vehicle_damage` ; aujourd'hui, le message `vehicle_damage` reçu par `message.on` ;
+- le temps déjà brûlé d'un moteur en feu n'est pas gardé dans la sauvegarde ;
+- la forme de collision ne se creuse pas avec la tôle ;
+- les véhicules de l'atelier plient, mais n'ont pas de portières ni de pare-chocs à perdre ;
+- coût d'affichage à mesurer sur une vraie carte graphique ;
+- `longue_route::every_vehicle_drives_for_hours` échoue aussi sans la déformation (trains et voilier immobiles).

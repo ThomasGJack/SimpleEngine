@@ -508,6 +508,7 @@ const SERVER_ONLY: &[&str] = &[
     "Vegetation",
     "VehicleAi",
     "VehicleControls",
+    "VehicleShell",
     "VehicleState",
     "Vitals",
     "Wallet",

@@ -17,7 +17,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (15)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (18)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
 - [space](#space) : Vaisseaux spatiaux : orbites, amarrage, passagers (8)
 - [structure](#structure) : Bâtiments qui portent une charge et s'effondrent, explosions, débris (3)
@@ -1338,12 +1338,54 @@ log.info("vers le garage", vehicle.switch_rails(garage, true))
 
 `vehicle.repair(vehicle: EntityId, part: string?): {string}`
 
-Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.
+Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées. Pièces de l'atelier (« moteur ») ou de carrosserie, en anglais ou en français : hood, door_fl, « portière avant gauche », « vitres », body pour la tôle.
 
 ```lua
 local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
 vehicle.repair(auto, "moteur")
 log.info(#vehicle.repair(auto), "pièces remises à neuf")
+```
+
+### vehicle.damage
+
+`vehicle.damage(vehicle: EntityId): {intact: boolean, unbreakable: string?, dents: {{face: string, depth_cm: number, width_cm: number, height_cm: number, at: {number}}}, broken: {string}, hanging: {string}, fallen: {string}, cracks: number, engine: string, driving_percent: {front: number, rear: number, left: number, right: number}, known_parts: {string}, on_ground: {{id: EntityId, part: string, position: {number}}}, shell: {enabled: boolean, material: string, stiffness: number, hold: number, glass: boolean, fire: boolean, fire_seconds: number, debris_seconds: number}}`
+
+Carrosserie d'un véhicule : enfoncements (cm), vitres et feux cassés, pièces qui pendent ou tombées, moteur (none, smoke, fire, burnt) et effet sur la conduite (%).
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+vehicle.crash(auto, { side = "left", speed_kmh = 40 })
+for _, choc in vehicle.damage(auto).dents do
+    log.info(choc.face, choc.depth_cm, "cm")
+end
+```
+
+### vehicle.crash
+
+`vehicle.crash(vehicle: EntityId, args: {side: string?, point: {number}?, direction: {number}?, speed_kmh: number?, energy_kj: number?, width: number?}?): {speed_kmh: number, energy_kj: number, face: string, depth_cm: number, broken: {string}, hanging: {string}, fallen: {string}, engine: string, jolt_kmh: number, driving_percent: {front: number, rear: number, left: number, right: number}}`
+
+Frappe un véhicule comme un vrai choc, sans le déplacer, et renvoie ce qui a cassé. side : front, rear, left, right, roof, front_left, front_right, rear_left, rear_right ; width : 4 m un mur, 0.3 un poteau. Chaque choc, vrai ou d'essai, envoie aussi le message « vehicle_damage ».
+
+```lua
+function on_start(self: EntityId)
+    message.on("vehicle_damage", "choc")
+    local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+    vehicle.crash(auto, { side = "front", speed_kmh = 60, width = 0.3 })
+end
+function choc(self: EntityId, info: any, auto: EntityId?)
+    log.info("véhicule", auto, "moteur", info.engine, "pièces tombées", #info.fallen)
+end
+```
+
+### vehicle.shell
+
+`vehicle.shell(vehicle: EntityId, settings: {enabled: boolean?, material: string?, stiffness: number?, hold: number?, glass: boolean?, fire: boolean?, fire_seconds: number?, debris_seconds: number?})`
+
+Règle la casse d'un véhicule : matière et raideur de la tôle (3 : blindée, 0.3 : tôle de cinéma), tenue des pièces, verre, feu, durée des pièces au sol. Un réglage absent ne change pas.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+vehicle.shell(auto, { material = "aluminium_alloy", stiffness = 3, fire = false })
 ```
 
 ### vehicle.naval

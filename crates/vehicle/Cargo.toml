@@ -11,6 +11,7 @@ description = "Véhicules et montures SimpleEngine : physique déterministe, si�
 se_audio.workspace = true
 se_terrain.workspace = true
 se_core.workspace = true
+se_anim.workspace = true
 se_ecs.workspace = true
 se_command.workspace = true
 se_gas.workspace = true
@@ -22,6 +23,8 @@ se_sky.workspace = true
 se_wind.workspace = true
 bevy_ecs.workspace = true
 glam.workspace = true
+# Triangles des modèles, pour l'enveloppe de collision (déjà lu ainsi par se_anim et se_gen).
+gltf.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

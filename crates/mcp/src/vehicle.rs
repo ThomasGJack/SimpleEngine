@@ -12,6 +12,7 @@ use glam::Vec2;
 use se_command::{Command, EntityId};
 use se_ecs::{Name, Transform3d};
 use se_vehicle::controls::{BUTTON_NAMES, button_bit};
+use se_vehicle::damage::tools::mend_commands;
 use se_vehicle::real::bench::{Bench, Road};
 use se_vehicle::seats::{entity_of, plan_enter, plan_exit, vehicle_ids, vehicle_of};
 use se_vehicle::workshop::edit;
@@ -70,7 +71,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "vehicle_set_params",
-            description: "Modifie les paramètres physiques d'un véhicule `id` : `params` = champs à changer (ex. {\"max_speed\": 60, \"grip\": 9}) ; un champ inconnu renvoie la liste des champs de sa sorte (vehicle_status les montre). Valeurs vérifiées (positives, bornées). `preset` change la voiture : un modèle réaliste (voir vehicle_spawn) ou « arcade » pour revenir à la conduite simple. Champs utiles d'une voiture réaliste : arcade (0 réaliste à 1 facile), tyre_grip, tyre_softness, tyre_pressure, tyre_winter, suspension (spring_front et spring_rear en Hz, 1,2 souple à 2,2 ferme ; damper_bump, damper_rebound ; antiroll_front, antiroll_rear ; suspension_travel en m ; vehicle_bench donne la plongée et le roulis dans body_deg), brake_force, brake_bias, abs, traction_control, stability_control, power_kw, torque_nm, front_drive, downforce_rear, damage_rate. Voiture simple : body_lean (souplesse de la caisse à l'écran, 0 = ne penche pas, 1 = berline, 2 = très souple). Véhicule fait de pièces : {\"parts\": {\"moteur\": {\"power_kw\": 200}}, \"assist\": 0.5} (vehicle_part pour une seule pièce). `repair: true` remet le véhicule à neuf (toutes les pièces, pneus, freins, tôle, plein). Annulable.",
+            description: "Modifie les paramètres physiques d'un véhicule `id` : `params` = champs à changer (ex. {\"max_speed\": 60, \"grip\": 9}) ; un champ inconnu renvoie la liste des champs de sa sorte (vehicle_status les montre). Valeurs vérifiées (positives, bornées). `preset` change la voiture : un modèle réaliste (voir vehicle_spawn) ou « arcade » pour revenir à la conduite simple. Champs utiles d'une voiture réaliste : arcade (0 réaliste à 1 facile), tyre_grip, tyre_softness, tyre_pressure, tyre_winter, suspension (spring_front et spring_rear en Hz, 1,2 souple à 2,2 ferme ; damper_bump, damper_rebound ; antiroll_front, antiroll_rear ; suspension_travel en m ; vehicle_bench donne la plongée et le roulis dans body_deg), brake_force, brake_bias, abs, traction_control, stability_control, power_kw, torque_nm, front_drive, downforce_rear, damage_rate. Voiture simple : body_lean (souplesse de la caisse à l'écran, 0 = ne penche pas, 1 = berline, 2 = très souple). Véhicule fait de pièces : {\"parts\": {\"moteur\": {\"power_kw\": 200}}, \"assist\": 0.5} (vehicle_part pour une seule pièce). `repair: true` remet le véhicule à neuf (toutes les pièces, pneus, freins, tôle, vitres, plein). Annulable.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
@@ -191,6 +192,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
     ];
     defs.extend(crate::workshop::workshop_tool_defs());
     defs.extend(crate::naval::naval_tool_defs());
+    defs.extend(crate::vehicle_damage::damage_tool_defs());
     defs.extend(crate::cabin::cabin_tool_defs());
     defs.extend(crate::engine_sound::engine_sound_tool_defs());
     defs
@@ -467,6 +469,9 @@ impl ToolContext<'_> {
             "vehicle_drive" => self.vehicle_drive(client, args),
             "vehicle_status" => self.vehicle_status(args),
             "vehicle_bench" => self.vehicle_bench(args),
+            "vehicle_damage" => self.vehicle_damage(args),
+            "vehicle_damage_settings" => self.vehicle_damage_settings(client, args),
+            "vehicle_crash" => self.vehicle_crash(client, args),
             other => return self.call_workshop(client, other, args),
         })
     }
@@ -612,7 +617,7 @@ impl ToolContext<'_> {
         if patch.is_none() && preset.is_none() && !repair {
             return Err("rien à changer : donner « params » (objet, ex. {\"max_speed\": 60}), « preset » ou « repair »".into());
         }
-        let (_, mut vehicle, mut state, _) =
+        let (entity, mut vehicle, mut state, _) =
             vehicle_of(&mut self.engine.world, id).map_err(|e| e.to_string())?;
         if let Some(name) = preset {
             if vehicle.kind() != VehicleKind::Car {
@@ -654,6 +659,8 @@ impl ToolContext<'_> {
                 spin: state.machine.spin,
                 ..se_vehicle::MachineState::default()
             };
+            let world = &mut self.engine.world;
+            commands.extend(mend_commands(world, id, entity, &mut state, None)?);
             commands.push(Command::SetComponent {
                 id,
                 name: "VehicleState".into(),
