@@ -276,3 +276,40 @@ fn a_despawned_entity_is_not_called_again() {
     assert!(errors.is_empty(), "{errors:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Erreurs de débutant : le script se charge mais rien ne se passe, ou l'erreur est obscure.
+#[test]
+fn beginner_mistakes_are_explained() {
+    let dir = temp_dir("debutant");
+    std::fs::write(
+        dir.join("move.luau"),
+        "score = 0\nfunction on_trigger(self) end\nfunction on_mort(self) end\n\
+         function on_start(self) message.on(\"mort\", \"on_mort\") end\n\
+         function on_tick(self) score += 1 end\n",
+    )
+    .unwrap();
+    let (mut engine, _) = engine_with_scripts(&dir);
+    engine.tick();
+    std::fs::write(
+        dir.join("table.luau"),
+        "return { on_tick = function(self, dt) end }\n",
+    )
+    .unwrap();
+    let mut host = engine.world.non_send_mut::<ScriptHost>();
+    host.reload("table.luau").unwrap();
+    let said = |level: LogLevel| -> String {
+        host.logs
+            .entries()
+            .filter(|l| l.level == level)
+            .map(|l| l.message.clone())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let warnings = said(LogLevel::Warn);
+    assert!(warnings.contains("« on_trigger » n'est pas"), "{warnings}");
+    assert!(warnings.contains("on_enter"), "{warnings}");
+    assert!(!warnings.contains("« on_mort »"), "{warnings}");
+    assert!(warnings.contains("rendue par « return »"), "{warnings}");
+    let errors = said(LogLevel::Error);
+    assert!(errors.contains("entity.set(self, \"Data\""), "{errors}");
+}

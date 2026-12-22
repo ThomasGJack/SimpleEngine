@@ -106,7 +106,7 @@ Format : une section par crate, un tableau par module.
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
 | `time` | `crates/core/src/time.rs` | `FixedClock`, `FixedClock::tick()` | Pas fixe + accumulateur |
-| `scene` | `crates/core/src/scene.rs` | `load_scene()`, `save_scene()` | Lecture/écriture .sescene |
+| `scene` | `crates/core/src/scene.rs` | `load_scene()`, `load_scene_keeping()`, `load_scene_str_keeping()`, `save_scene()` | Lecture/écriture .sescene |
 
 -->
 
@@ -164,6 +164,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | `ordering` (phase 112) | `crates/core/src/ordering.rs` | `ParallelSystems` (`Auto`, `Always`, `Never`), `TickPlan` (ressource : `waves`, `parallel`, `has_parallel_work`) | Systèmes sans conflit en parallèle, ordre fixe pour les autres et pour les commandes ; `Engine::set_parallel_systems`, `parallel_systems`. Tests : `crates/core/tests/parallele.rs` |
 | `par` | `crates/core/src/par.rs` | `par_map`, `par_fill`, `par_for_each_mut`, `par_join` (phase 112), `worker_threads`, `set_worker_threads`, `chosen_worker_threads` | Phase 98 : parallélisme déterministe (résultats dans l'ordre, identiques avec 1 ou N fils) ; phase 101 : réserve de fils persistante `rayon` (`join`, à la place de `bevy_tasks` dont la portée allouait à chaque appel), `par_fill` et `par_for_each_mut` sans allocation |
 | `memory` | `crates/core/src/memory.rs` | `AllocCounters`, `AllocProbe`, `set_alloc_probe`, `alloc_probe_installed`, `alloc_counters`, `memory_report`, `MemoryReport`, `ComponentMemory` | Phase 101 : sonde d'allocations branchée par un binaire ou un test (allocations par étape dans `TickProfile`), mémoire de l'ECS par composant (outil MCP `get_memory_report`) |
+| `missing` | `crates/core/src/missing.rs` | `MissingAssets` (ressource : chemin → message), `missing_asset_message`, `similar_assets` | Images et modèles absents : une erreur par fichier, un dessin rose à la place (`se_render::MISSING_MODEL`) |
 | `time` | `crates/core/src/time.rs` | `FixedClock` (`from_hz`, `accumulate`, `alpha`, `step`, `DEFAULT_MAX_TICKS_PER_UPDATE`) | Accumulateur de temps ; rattrapage plafonné à 5 ticks par image |
 | `interpolation` | `crates/core/src/interpolation.rs` | `PreviousTransform`, `PreviousTransform3d`, `snapshot_previous_transforms`, `interpolated_transform`, `interpolated_transform3d` | `Transform` / `Transform3d` du tick précédent, mélange pour le rendu ; phase 98 : seuls les transforms changés depuis le tick précédent sont copiés (détection de changement) ; phase 112 : tables immobiles sautées, les autres lues par tranches sur tous les cœurs |
 | `animation` | `crates/core/src/animation.rs` | `advance_animators` | Avance le temps des `Animator` à chaque tick (ajouté par défaut dans `Engine::new`) |
@@ -343,6 +344,7 @@ Fonctions Luau qui ont besoin d'autres systèmes que `se_script`. `install(engin
 |---|---|---|---|
 | `physics` | `crates/script_api/src/physics.rs` | (interne) `physics.raycast/overlap/velocity/set_velocity/push/impulse/mass/join/motor/joints/unjoin/gravity/set_gravity` | 2D ou 3D selon le nombre de coordonnées |
 | `camera` | `crates/script_api/src/camera.rs` | `Camera2d`, `CameraFollow`, `ScriptCamera`, `camera_step`, `view_2d(world, alpha)`, `is_scripted` | `camera.get/place/follow/stop_follow/zoom` ; suivi amorti, interpolé au rendu |
+| `scene` | `crates/script_api/src/scene.rs` | `GameScenes`, `start_scenes(world, registry, racine, scène, contenu non enregistré)` | `scene.load/restart/current/list` : changement au début du tick suivant, entités gardées avec leurs enfants ; refusé en ligne |
 | `ui` | `crates/script_api/src/ui.rs` | `report_events` | `ui.open/close/current/screens/get/set` → `UiFlow` ; `on_ui_action`, `on_ui_change` |
 | `nav` | `crates/script_api/src/nav.rs` | `NavTrip`, `report_arrivals` | `nav.build/go_to/stop/state/path/nearest/random_point` ; `on_arrive` |
 | `senses` | `crates/script_api/src/senses.rs` | (interne) | `senses.give/mood/perceived/all/place/can_see/noise/forget` (phase 138) |
@@ -382,6 +384,7 @@ Test phase 56 : `crates/mcp/tests/ui_tools.rs` (l'IA écrit un HUD et un menu pa
 | `catalog` | `crates/mcp/src/catalog.rs` | `AppTools` (ressource : outils propres à l'application), `all_tools`, `tool_group`, `Domain`, `DOMAINS`, `domain_coverage` | Phase 42 : groupes d'outils déduits du nom (aucune déclaration à faire pour un nouvel outil), outils `find_tools` et `tool_coverage` |
 | `play` | `crates/mcp/src/play.rs` | `MAX_PLAY_TICKS`, `MAX_VIDEO_FRAMES` ; (interne) `defs`, `call_play` | Phase 43 : l'IA voit et joue — `view_from` (vues `top` / `character`, 2D et 3D), `record_video` (GIF + planche PNG), `read_ui` (composants `UiLabel`), `observe` (entités autour, distance, direction), `press_action` (tient des actions d'`input.toml` N ticks), `playtest_report` (rapport Markdown + erreurs relevées automatiquement) |
 | `flow_tools` | `crates/mcp/src/flow_tools.rs` | (interne) `defs`, `call_flow` | Phase 44 : `explain_script` (l'IA écrit le déroulé d'un script en français, validé contre le code, lié au journal IA, annulable) et `get_script_flow` (déroulé + étapes en cours pendant le jeu) |
+| `components` | `crates/mcp/src/components.rs` | `starting_value(nom)`, `ENGINE_COMPONENTS` | Outil `describe_component` : rôle, champs et valeur de départ d'un composant ; sert aussi au menu « Ajouter un composant » de l'éditeur |
 | `editing` | `crates/mcp/src/editing.rs` | (interne) `defs`, `call_editing` | Phase 42 : `new_scene`, `remove_component`, et branchement de `find_tools` / `tool_coverage` |
 | `terrain` | `crates/mcp/src/terrain.rs` | `terrain_tool_defs`, `TerrainCache`, (interne) `call_terrain` | Phase 26 : outils `terrain_create` (texte `description` ou `recipe` JSON, `confirm` pour écraser ; renvoie la recette), `terrain_sculpt`, `terrain_paint`, `terrain_add_spline` (route / rivière), `terrain_add_cave`, `terrain_info`, `terrain_height_at`, `terrain_bake` (chunks `.glb` + entités `Model3d` par `Command`) |
 | `race` | `crates/mcp/src/race.rs` | (interne) outils `race_*` | Phase 171 : `race_create` (une phrase → un jeu), `race_track`, `race_track_point`, `race_rules`, `race_cars`, `race_scenery`, `race_test_drive`, `race_control`, `race_status` |
@@ -1196,6 +1199,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `get_mobile_settings`, `set_mobile_settings`, `set_touch_controls` (groupe « mobile ») ; `build_game` avec `platform: "android"` | `crates/mcp/src/mobile.rs`, `build.rs` | 147 |
 | `explain_script`, `get_script_flow` | `crates/mcp/src/flow_tools.rs` | 44 |
 | `bot_goto` (serveur) | `crates/server/src/mcp.rs` | 43 |
+| `describe_component` | `crates/mcp/src/components.rs` | |
 | `new_scene`, `remove_component`, `find_tools`, `tool_coverage` | `crates/mcp/src/editing.rs`, `catalog.rs` | 42 |
 | `city_generate`, `vegetation_scatter`, `vegetation_brush` | `crates/mcp/src/populate.rs` | 28 |
 | `proc_terrain`, `proc_forest`, `proc_maze`, `proc_dungeon`, `proc_caves`, `proc_rivers_roads`, `proc_village`, `proc_level_2d`, `proc_graph_run` (groupe « génération procédurale » ; graphe de zone `semis/<zone>.seproc` rejoué à chaque appel, un undo, aperçu PNG, points de vue suggérés) | `crates/mcp/src/proc.rs` | 82 |

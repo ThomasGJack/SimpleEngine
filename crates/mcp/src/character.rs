@@ -155,6 +155,7 @@ fn invalid(e: impl std::fmt::Display) -> String {
 
 impl ToolContext<'_> {
     fn catalog(&self) -> Result<Catalog, String> {
+        crate::dispatch::bring(self.assets_root, "characters")?;
         Catalog::load(self.assets_root).map_err(invalid)
     }
 

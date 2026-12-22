@@ -1,0 +1,229 @@
+//! Composants expliqués : à quoi ils servent, leurs champs et une valeur de départ
+//! (outil `describe_component`, menu « Ajouter un composant » de l'éditeur).
+
+use se_ecs::ComponentRegistry;
+use serde_json::{Map, Value, json};
+
+use crate::dispatch::{Out, ToolContext, json_text};
+use crate::tools::object;
+use crate::{Permission, ToolDef};
+
+/// Composants dont on a besoin pour un premier jeu, avec leur rôle.
+const USUAL: &[(&str, &str)] = &[
+    ("Name", "Nom de l'entité, un simple texte."),
+    (
+        "Transform",
+        "Place en 2D : translation [x, y] en mètres, rotation en degrés, échelle.",
+    ),
+    (
+        "Sprite",
+        "Image 2D (image des assets) ou, sans image, rectangle de couleur ; size en mètres.",
+    ),
+    ("SpriteAnimation", "Animation d'un sprite (.seanim)."),
+    (
+        "Camera2d",
+        "Vue 2D : view_height = hauteur visible en mètres.",
+    ),
+    ("RigidBody", "Corps physique 2D ; il lui faut un Collider."),
+    ("Collider", "Forme solide 2D."),
+    (
+        "Transform3d",
+        "Place en 3D : translation [x, y, z] en mètres, Y vers le haut.",
+    ),
+    (
+        "Model3d",
+        "Modèle 3D : un .glb des assets ou une forme fournie (@cube, @sphere, @plane…).",
+    ),
+    ("Material3d", "Couleur et matière d'un Model3d."),
+    ("Camera3d", "Vue 3D ; target = point regardé."),
+    ("DirectionalLight", "Soleil."),
+    ("PointLight", "Lampe."),
+    ("Environment", "Ciel, brouillard et lumière d'ambiance."),
+    (
+        "RigidBody3d",
+        "Corps physique 3D ; il lui faut un Collider3d.",
+    ),
+    ("Collider3d", "Forme solide 3D."),
+    (
+        "CharacterController",
+        "Fait marcher et sauter un personnage.",
+    ),
+    (
+        "Script",
+        "Script Luau de l'entité ; path relatif au dossier scripts.",
+    ),
+    (
+        "Data",
+        "Valeurs libres du jeu (score, vies…), lues et écrites par les scripts.",
+    ),
+    (
+        "Zone",
+        "Volume invisible : on_enter et on_exit dans le script.",
+    ),
+    ("Health", "Points de vie."),
+    ("UiLabel", "Texte affiché à l'écran."),
+    ("AudioEmitter", "Son joué depuis l'entité."),
+];
+
+/// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
+/// à la main n'a pas de sens, le menu ne les propose pas.
+pub const ENGINE_COMPONENTS: [&str; 25] = [
+    "CameraFollow",
+    "Combatant",
+    "Crafting",
+    "CrowdOutfit",
+    "DialogueState",
+    "DungeonInstance",
+    "Emote",
+    "Held",
+    "Interaction",
+    "Job",
+    "JointLine",
+    "LifeActivity",
+    "Monster",
+    "NavGroup",
+    "NavQueueTicket",
+    "NavTrip",
+    "Parent",
+    "Party",
+    "Rubble",
+    "RubbleShards",
+    "Seated",
+    "Seats",
+    "SoftShape",
+    "Terrain",
+    "WetFilm",
+];
+
+/// Valeur de départ d'un composant ajouté depuis l'Inspecteur ou par l'IA : complète, prête à être réglée.
+#[must_use]
+pub fn starting_value(name: &str) -> Value {
+    match name {
+        "AnimGraph" => json!({"graph": "graphs/humain.json"}),
+        "Animator" => json!({"clip": "idle"}),
+        "AudioEmitter" => json!({"sound": "audio/son.ogg"}),
+        "AudioOccluder" | "ReverbZone" => json!({"size": [4, 3, 4]}),
+        "CityPiece" => json!({"kind": "maison"}),
+        "Collider" => json!({"shape": {"box": {"half_extents": [0.5, 0.5]}}}),
+        "Collider3d" => json!({"shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}}),
+        "CraftingStation" => json!({"kind": "établi"}),
+        "HitBody" => {
+            json!({"zones": [{"part": "head", "a": [0, 1.6, 0], "b": [0, 1.6, 0], "radius": 0.15}]})
+        }
+        "BoneSocket" => json!({"bone": "main_droite"}),
+        "Joints2d" | "Joints3d" => json!({"links": []}),
+        "Vehicle" => json!({"params": {"car": {}}}),
+        "LiquidTank" => json!({"size": [1, 1, 1]}),
+        "Health" => json!({"current": 100, "max": 100}),
+        "Weapon" => json!({"damage": 25, "range": 30, "cooldown_ticks": 4, "ammo": 30}),
+        "Creature" => json!({"kind": "loup", "health": 50}),
+        "CreatureSpawner" => json!({"creature": "loup", "max": 3, "every": 30}),
+        "Crop" => json!({"kind": "blé", "growth": 0}),
+        "Estate" => json!({"name": "Maison", "price": 1000}),
+        "GrassField" => json!({"area": [20, 20]}),
+        "Landmark" => json!({"kind": "mairie"}),
+        "LifeObject" => json!({"activities": ["s'asseoir"]}),
+        "Maille" | "Model3d" => json!({"model": "@cube"}),
+        "MusicTrigger" => json!({"state": "exploration"}),
+        "Name" => json!("entité"),
+        "NavObstacle" => json!({"shape": {"box": {"half_extents": [0.5, 0.5]}}}),
+        "NavSurface" => json!({"half_extents": [5, 0.1, 5]}),
+        "Needs" => json!({"values": {"faim": 100}}),
+        "Npc" => json!({"brain": "villageois"}),
+        "NpcPlace" => json!({"tag": "maison"}),
+        "Phone" => json!({"number": "0600000000"}),
+        "RealMaterial" => json!({"material": "acier"}),
+        "ResourceNode" => json!({"kind": "arbre", "charges": 5}),
+        "ScatterField" => json!({"model": "@cube", "count": 50, "area": [20, 20]}),
+        "Script" => json!({"path": "nouveau.luau"}),
+        "Shop" => json!({"entries": []}),
+        "SoftBody" => {
+            json!({"shape": {"box": {"half_extents": [0.4, 0.4, 0.4]}}, "young": 0.05, "density": 200})
+        }
+        "Sprite" => json!({"image": "@white"}),
+        "SpriteAnimation" => json!({"anim": "images/animation.seanim"}),
+        "Stroll" => json!({"center": [0, 0], "radius": [5, 5], "speed": 1.4}),
+        "Transform" => json!({"translation": [0, 0]}),
+        "Transform3d" => json!({"translation": [0, 0, 0]}),
+        "UiLabel" => json!({"text": "Bonjour"}),
+        "Vegetation" => json!({"species": "chêne"}),
+        "Wallet" => json!({"coins": 100}),
+        "Water" => json!({"size": [20, 20]}),
+        _ => json!({}),
+    }
+}
+
+pub(crate) fn defs() -> Vec<ToolDef> {
+    vec![ToolDef {
+        name: "describe_component",
+        description: "Explique un composant `name` : rôle, champs acceptés et valeur de départ à donner à create_entity ou set_component. Sans `name` : les composants courants avec leur rôle, puis la liste de tous les autres.",
+        schema: object(json!({ "name": { "type": "string" } }), &[]),
+        permission: Permission::Read,
+    }]
+}
+
+/// Champs d'un composant. Le décodeur les énumère quand il en reçoit un qu'il ne connaît pas.
+fn fields(registry: &ComponentRegistry, name: &str) -> Vec<String> {
+    let mut probe = starting_value(name);
+    let Some(object) = probe.as_object_mut() else {
+        return Vec::new();
+    };
+    object.insert("?".to_owned(), Value::Null);
+    let Err(error) = registry.decode(name, &probe.to_string()) else {
+        return Vec::new();
+    };
+    let error = error.to_string();
+    error
+        .split_once("expected ")
+        .map(|(_, list)| {
+            list.split('`')
+                .skip(1)
+                .step_by(2)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+impl ToolContext<'_> {
+    pub(crate) fn describe_component(&mut self, args: &Map<String, Value>) -> Out {
+        let registry = &self.engine.registry;
+        let role = |name: &str| USUAL.iter().find(|(n, _)| *n == name).map(|(_, doc)| *doc);
+        let Some(name) = args.get("name").and_then(Value::as_str) else {
+            let usual: Map<String, Value> = USUAL
+                .iter()
+                .filter(|(name, _)| registry.contains(name))
+                .map(|(name, doc)| ((*name).to_owned(), json!(doc)))
+                .collect();
+            let others: Vec<&str> = registry
+                .names()
+                .into_iter()
+                .filter(|n| role(n).is_none() && !ENGINE_COMPONENTS.contains(n))
+                .collect();
+            let s = format!("{} composants", usual.len() + others.len());
+            return Ok((
+                vec![json_text(&json!({ "usual": usual, "others": others }))],
+                s,
+            ));
+        };
+        let start = starting_value(name);
+        // Même refus que set_component si le nom est inconnu, avec la liste.
+        let decoded = registry
+            .decode(name, &start.to_string())
+            .map_err(|e| e.to_string());
+        if !registry.contains(name) {
+            return Err(decoded.err().unwrap_or_default());
+        }
+        let mut out = json!({ "name": name, "fields": fields(registry, name) });
+        if let Some(doc) = role(name) {
+            out["role"] = json!(doc);
+        }
+        if decoded.is_ok() {
+            out["example"] = start;
+        }
+        if ENGINE_COMPONENTS.contains(&name) {
+            out["note"] = json!("posé par le moteur pendant la partie, à ne pas ajouter à la main");
+        }
+        Ok((vec![json_text(&out)], format!("composant {name}")))
+    }
+}

@@ -81,7 +81,9 @@ pub enum SpriteFilter {
 #[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Sprite {
-    /// Chemin de l'image PNG, relatif au dossier d'assets (séparateur `/`).
+    /// Chemin de l'image PNG, relatif au dossier d'assets (séparateur `/`) ; absent = rectangle
+    /// de la couleur `color`.
+    #[serde(default = "Sprite::default_image")]
     pub image: String,
     /// Taille affichée en mètres, avant l'échelle du [`Transform`].
     #[serde(default = "Sprite::default_size")]
@@ -99,6 +101,10 @@ pub struct Sprite {
 }
 
 impl Sprite {
+    fn default_image() -> String {
+        "@white".to_owned()
+    }
+
     fn default_size() -> Vec2 {
         Vec2::ONE
     }

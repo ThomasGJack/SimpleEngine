@@ -764,6 +764,13 @@ fn build_engine(options: &Options) -> Result<Engine> {
     se_combat::install_melee(&mut engine)?;
     let count = engine.load_scene(&options.scene)?;
     assign_ids(&mut engine.world, &engine.registry);
+    se_script_api::start_scenes(
+        &mut engine.world,
+        &engine.registry,
+        &asset_root(options),
+        Some(&options.scene),
+        None,
+    );
     say!(
         "{ENGINE_NAME} {} — scène « {} » chargée : {count} entités, logique à {} Hz",
         se_core::ENGINE_VERSION,

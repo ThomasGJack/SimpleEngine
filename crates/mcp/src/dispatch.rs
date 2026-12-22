@@ -1,5 +1,6 @@
 //! Côté moteur : exécution des outils MCP sur le monde (fil du moteur uniquement).
 
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
 use se_command::{
@@ -141,6 +142,49 @@ pub(crate) fn screenshot_request(args: &Map<String, Value>) -> Result<Screenshot
             .map(|v| v as f32),
     };
     Ok(request)
+}
+
+/// Assets de la scène remplacés à l'écran, à la suite du compte rendu d'une capture.
+fn missing_in_scene(world: &mut World) -> String {
+    let Some(list) = world.get_resource::<se_core::MissingAssets>().cloned() else {
+        return String::new();
+    };
+    if list.0.is_empty() {
+        return String::new();
+    }
+    let mut out = String::new();
+    let mut query = world.query::<(
+        Option<&se_ecs::Name>,
+        se_ecs::bevy_ecs::query::AnyOf<(&se_ecs::Sprite, &se_ecs::Model3d)>,
+    )>();
+    let mut users: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for (name, (sprite, model)) in query.iter(world) {
+        let paths = [
+            sprite.map(|s| s.image.as_str()),
+            model.map(|m| m.model.as_str()),
+        ];
+        for path in paths.into_iter().flatten() {
+            if let Some((path, _)) = list.0.get_key_value(path) {
+                let name = name.map_or("sans nom", |n| n.0.as_str());
+                users.entry(path).or_default().push(format!("« {name} »"));
+            }
+        }
+    }
+    for (path, mut names) in users {
+        let more = names.len().saturating_sub(3);
+        names.truncate(3);
+        let more = if more > 0 {
+            format!(" et {more} autre(s)")
+        } else {
+            String::new()
+        };
+        out.push_str(&format!(
+            "\nATTENTION, en rose vif à l'écran : {} (utilisé par {}{more})",
+            list.0[path],
+            names.join(", ")
+        ));
+    }
+    out
 }
 
 impl ToolContext<'_> {
@@ -438,7 +482,10 @@ impl ToolContext<'_> {
         let origin = format!("« {rel} »");
         let scene = SceneFile::from_json(&text, &origin).map_err(|e| e.to_string())?;
         let count = self.replace_scene(client, "load_scene", &origin, scene)?;
-        let summary = format!("scène « {rel} » chargée : {count} entités");
+        let summary = format!(
+            "scène « {rel} » chargée : {}",
+            se_command::count(count, "entité")
+        );
         Ok((vec![ToolContent::Text(summary.clone())], summary))
     }
 
@@ -563,8 +610,9 @@ impl ToolContext<'_> {
                 .to_png()
                 .map_err(|e| e.to_string())?;
         }
+        let missing = missing_in_scene(&mut self.engine.world);
         let summary = format!(
-            "capture {}×{} ({} octets), tick {}{}",
+            "capture {}×{} ({} octets), tick {}{}{missing}",
             request.width,
             request.height,
             png.len(),
@@ -1101,13 +1149,9 @@ impl ToolContext<'_> {
             other if let Some(out) = crate::mods::call(self.assets_root, other, args) => out,
             other if let Some(out) = crate::mod_tools::call(self.assets_root, other, args) => out,
             other => crate::game_data::call(self.assets_root, other, args).unwrap_or_else(|| {
-                Err(format!(
-                    "outil « {other} » inconnu ; outils : {}",
-                    crate::all_tools(&self.engine.world)
-                        .iter()
-                        .map(|t| t.name)
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                Err(crate::catalog::unknown_tool(
+                    crate::all_tools(&self.engine.world),
+                    other,
                 ))
             }),
         }
@@ -1129,6 +1173,14 @@ fn logged_params(args: &Map<String, Value>) -> Value {
     Value::Object(params)
 }
 
+/// Met dans le projet les fichiers fournis avec le moteur dont un outil a besoin : un projet neuf
+/// n'a pas les personnages ni les modèles de foule.
+pub(crate) fn bring(assets: &Path, rel: &str) -> Result<(), String> {
+    se_starter::bring_engine_asset(assets, rel)
+        .map(|_| ())
+        .map_err(|e| format!("copie de « {rel} » dans le projet impossible : {e}"))
+}
+
 /// Exécute une requête MCP, la note dans le journal IA et envoie la réponse.
 pub fn handle_request(ctx: &mut ToolContext<'_>, request: McpRequest) {
     let McpRequest {
@@ -1137,15 +1189,23 @@ pub fn handle_request(ctx: &mut ToolContext<'_>, request: McpRequest) {
         args,
         reply,
     } = request;
+    let app = ctx.engine.world.get_resource::<crate::AppTools>();
+    let ignored = crate::bounds::schema_of(&tool)
+        .or_else(|| app?.0.iter().find(|d| d.name == tool).map(|d| &d.schema))
+        .and_then(|schema| crate::bounds::unknown_args(&tool, schema, &args));
     let result: ToolReply = match crate::bounds::check_tool(&tool, &args)
         .and_then(|()| ctx.call(&client, &tool, &args))
     {
-        Ok((content, summary)) => {
+        Ok((mut content, summary)) => {
             ctx.log
                 .push(&client, &tool, logged_params(&args), Ok(summary));
+            content.extend(ignored.map(ToolContent::Text));
             Ok(content)
         }
-        Err(message) => {
+        Err(mut message) => {
+            if let Some(ignored) = ignored {
+                message = format!("{message}. {ignored}");
+            }
             ctx.log
                 .push(&client, &tool, logged_params(&args), Err(message.clone()));
             Err(message)

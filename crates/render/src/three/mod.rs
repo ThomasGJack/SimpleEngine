@@ -63,7 +63,7 @@ pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
 };
 pub use budget::{BudgetController, BudgetStats, MAX_BUDGET_LEVEL, apply_level, far_update_period};
-pub use builtin::BUILTIN_MODELS;
+pub use builtin::{BUILTIN_MODELS, MISSING_MODEL};
 pub use camera::Camera3d;
 pub use crowd::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,

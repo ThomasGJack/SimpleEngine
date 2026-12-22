@@ -456,6 +456,8 @@ impl Scene2d {
                 None => Item::Sprite(s),
             });
         }
+        self.colors.missing.publish(world);
+        self.normals.missing.publish(world);
         Ok(out)
     }
 }

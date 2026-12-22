@@ -31,15 +31,20 @@ const LONG_TOOL_TIMEOUT: Duration = Duration::from_secs(900);
 
 fn engine_timeout(tool: &str) -> Duration {
     match tool {
-        "cine_export_video" | "replay_record" | "run_journey" => LONG_TOOL_TIMEOUT,
+        "cine_export_video" | "replay_record" | "run_journey" | "race_create" | "race_track"
+        | "race_test_drive" | "create_game" => LONG_TOOL_TIMEOUT,
         _ => ENGINE_TIMEOUT,
     }
 }
 
-const INSTRUCTIONS: &str = "SimpleEngine : moteur de jeu 2D. Repère Y vers le haut, 1 unité = 1 mètre. \
+const INSTRUCTIONS: &str = "SimpleEngine : moteur de jeu 2D et 3D. Pour un nouveau jeu : list_project_templates puis \
+create_project (dans l'éditeur), ou create_scene pour partir d'une scène vide. Il y a plus de 600 outils : \
+décris à find_tools ce que tu veux faire (« ajouter un ennemi », « musique ») pour trouver le bon. describe_component \
+donne les composants et leurs champs, script_api l'API des scripts Luau. Repère Y vers le haut, 1 unité = 1 mètre. \
 Les entités ont un ID stable ; les composants de base sont Name (texte), Transform \
 ({translation: [x, y], rotation, scale: [sx, sy]}), Sprite ({image, size: [w, h], color: [r, g, b, a]}) \
-et Script ({path}). Toutes les modifications sont annulables (undo). Vérifiez votre travail avec screenshot.";
+et Script ({path}) ; en 3D, Transform3d, Model3d et Camera3d. Pour essayer : run, press_action (joue comme un \
+joueur), get_logs, stop. Toutes les modifications sont annulables (undo). Vérifiez votre travail avec screenshot.";
 
 #[derive(Clone)]
 struct EngineServer {
@@ -156,10 +161,7 @@ impl ServerHandler for EngineServer {
         };
         let tool = call.tool;
         let Some(def) = all.iter().find(|d| d.name == tool).cloned() else {
-            return error(format!(
-                "outil « {tool} » inconnu ; outils : {}",
-                all.iter().map(|t| t.name).collect::<Vec<_>>().join(", ")
-            ));
+            return error(crate::catalog::unknown_tool(all, &tool));
         };
         if !permissions.contains(&def.permission) {
             let have: Vec<_> = permissions.iter().map(|p| p.as_str()).collect();
@@ -175,6 +177,7 @@ impl ServerHandler for EngineServer {
         }
         let args = Value::Object(call.args);
         let timeout = engine_timeout(&tool);
+        let slow = tool.clone();
         let (message, reply) = McpRequest::new(client, tool, args);
         if self.requests.send(message).is_err() {
             return error("le moteur est arrêté".to_owned());
@@ -187,7 +190,8 @@ impl ServerHandler for EngineServer {
             Ok(Ok(Err(message))) => error(message),
             Ok(Err(_)) => error("le moteur a abandonné la requête".to_owned()),
             Err(_) => error(format!(
-                "le moteur n'a pas répondu en {} s (fenêtre figée ou en pause de débogage ?)",
+                "« {slow} » dure plus de {} s et peut encore aboutir : vérifier avec query_entities \
+                 et get_logs avant de recommencer (sinon, fenêtre figée ou pause du débogueur)",
                 timeout.as_secs()
             )),
         }

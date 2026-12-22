@@ -25,6 +25,9 @@ pub const BUILTIN_MODELS: [&str; 29] = {
     names
 };
 
+/// Cube rose vif dessiné à la place d'un modèle introuvable.
+pub const MISSING_MODEL: &str = "@introuvable";
+
 impl ModelData {
     /// Modèle intégré nommé `name` (voir [`BUILTIN_MODELS`]) ; `None` si le nom est inconnu.
     #[must_use]
@@ -36,6 +39,8 @@ impl ModelData {
             "@cube" => Some(Self::cube(1.0, [0.8, 0.8, 0.8, 1.0])),
             "@plan" => Some(Self::plane(1.0, [0.8, 0.8, 0.8, 1.0])),
             "@sphere" => Some(Self::sphere(1.0, [0.8, 0.8, 0.8, 1.0])),
+            // Remplace un modèle introuvable ; absent de la liste, car personne ne le choisit.
+            MISSING_MODEL => Some(Self::cube(1.0, [1.0, 0.0, 0.8, 1.0])),
             _ => furniture::furniture(name),
         }
     }
