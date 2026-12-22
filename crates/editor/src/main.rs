@@ -257,6 +257,7 @@ impl App {
         recoveries.count += 1;
         recoveries.last_seconds = seconds;
         recoveries.last_reason = reason.to_owned();
+        recoveries.last_steps.clear();
         self.state.say(
             editor::state::Severity::Warn,
             format!("{reason} ; rendu relancé en {seconds:.1} s, rien n'est perdu"),

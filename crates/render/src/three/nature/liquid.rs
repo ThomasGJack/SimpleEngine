@@ -10,6 +10,7 @@ use super::{DEPTH_FORMAT, FlowMesh, FlowVertex, WaterSurface, depth_state, sourc
 use crate::GpuContext;
 use crate::three::clouds::living_source;
 use crate::three::heat_glow;
+use crate::three::pipelines::{Job, Later};
 use crate::three::post::{
     HDR_FORMAT, INDIRECT_FORMAT, NORMAL_FORMAT, SPECULAR_FORMAT, SceneWrite, scene_targets,
 };
@@ -166,10 +167,10 @@ pub(crate) struct LiquidTargets<'a> {
 }
 
 struct Pipelines {
-    water: wgpu::RenderPipeline,
-    flow: wgpu::RenderPipeline,
-    tank: wgpu::RenderPipeline,
-    inside: wgpu::RenderPipeline,
+    water: Later<wgpu::RenderPipeline>,
+    flow: Later<wgpu::RenderPipeline>,
+    tank: Later<wgpu::RenderPipeline>,
+    inside: Later<wgpu::RenderPipeline>,
 }
 
 /// Copie de l'image et de sa profondeur.
@@ -599,55 +600,72 @@ impl LiquidRenderer {
         if self.pipelines.iter().any(|(n, _)| *n == samples) {
             return;
         }
-        let make = |label, vs, fs, depth, cull, buffers| {
-            pipeline(
-                device,
-                (label, &self.layout, buffers),
-                (&self.shader, vs, fs),
-                &scene_targets(None, SceneWrite::Surface),
-                (Some(depth), cull, samples),
-            )
-        };
-        let less = depth_state(true, wgpu::CompareFunction::Less);
+        let make =
+            |label: &'static str,
+             (vs, fs): (&'static str, &'static str),
+             write,
+             (depth, compare): (bool, wgpu::CompareFunction),
+             cull,
+             buffers: &'static [Option<wgpu::VertexBufferLayout<'static>>]| {
+                let (device, layout, shader) =
+                    (device.clone(), self.layout.clone(), self.shader.clone());
+                Later::new(move || {
+                    pipeline(
+                        &device,
+                        (label, &layout, buffers),
+                        (&shader, vs, fs),
+                        &scene_targets(None, write),
+                        (Some(depth_state(depth, compare)), cull, samples),
+                    )
+                })
+            };
+        let less = (true, wgpu::CompareFunction::Less);
         let pipelines = Pipelines {
             water: make(
                 "se_render.liquid_water",
-                "vs_water",
-                "fs_water",
-                less.clone(),
+                ("vs_water", "fs_water"),
+                SceneWrite::Surface,
+                less,
                 None,
                 &[],
             ),
             flow: make(
                 "se_render.liquid_flow",
-                "vs_flow",
-                "fs_water",
-                less.clone(),
+                ("vs_flow", "fs_water"),
+                SceneWrite::Surface,
+                less,
                 None,
                 &[Some(FLOW_LAYOUT)],
             ),
             // Faces arrière : une seule fois par pixel, caméra dedans ou dehors.
             tank: make(
                 "se_render.liquid_tank",
-                "vs_tank",
-                "fs_tank",
+                ("vs_tank", "fs_tank"),
+                SceneWrite::Surface,
                 less,
                 Some(wgpu::Face::Front),
                 &[],
             ),
-            inside: pipeline(
-                device,
-                ("se_render.liquid_inside", &self.layout, &[]),
-                (&self.shader, "vs_screen", "fs_inside"),
-                &scene_targets(None, SceneWrite::Veil),
-                (
-                    Some(depth_state(false, wgpu::CompareFunction::Always)),
-                    None,
-                    samples,
-                ),
+            inside: make(
+                "se_render.liquid_inside",
+                ("vs_screen", "fs_inside"),
+                SceneWrite::Veil,
+                (false, wgpu::CompareFunction::Always),
+                None,
+                &[],
             ),
         };
         self.pipelines.push((samples, pipelines));
+    }
+
+    /// Ajoute à `jobs` les pipelines pas encore créés.
+    pub(crate) fn plan(&self, jobs: &mut Vec<Job>) {
+        for (_, p) in &self.pipelines {
+            p.water.plan(jobs);
+            p.flow.plan(jobs);
+            p.tank.plan(jobs);
+            p.inside.plan(jobs);
+        }
     }
 
     /// Ordre de dessin : étendues d'abord, puis cuves de la plus lointaine à la plus proche.
@@ -794,16 +812,16 @@ impl LiquidRenderer {
         match item {
             Item::Water(_, inside) => {
                 if inside {
-                    pass.set_pipeline(&pipelines.inside);
+                    pass.set_pipeline(pipelines.inside.get());
                     pass.draw(0..3, 0..1);
                 }
                 match self.waters.get(index) {
                     Some(Shape::Grid(count)) => {
-                        pass.set_pipeline(&pipelines.water);
+                        pass.set_pipeline(pipelines.water.get());
                         pass.draw(0..*count, 0..1);
                     }
                     Some(Shape::Flow(keys)) => {
-                        pass.set_pipeline(&pipelines.flow);
+                        pass.set_pipeline(pipelines.flow.get());
                         for flow in keys.iter().filter_map(|k| self.flows.get(k)) {
                             pass.set_vertex_buffer(0, flow.vertices.slice(..));
                             pass.set_index_buffer(
@@ -817,7 +835,7 @@ impl LiquidRenderer {
                 }
             }
             Item::Tank(_) => {
-                pass.set_pipeline(&pipelines.tank);
+                pass.set_pipeline(pipelines.tank.get());
                 pass.draw(0..36, 0..1);
             }
         }

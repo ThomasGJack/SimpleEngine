@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 
 use crate::RaceError;
 
@@ -20,7 +20,7 @@ const CELL: f32 = 16.0;
 /// Longueur maximale d'une route (m) : au-delà, son modèle ne tiendrait pas en mémoire.
 const MAX_LENGTH: f32 = 30_000.0;
 /// Éloignement maximal d'un point (m), par axe.
-const MAX_COORDINATE: f32 = 50_000.0;
+const MAX_COORDINATE: f64 = 1_000_000.0;
 /// Largeurs acceptées à un point (m).
 const NODE_WIDTH: std::ops::RangeInclusive<f32> = 4.0..=40.0;
 /// Inclinaison maximale imposée à un point (radians) : 45°.
@@ -29,12 +29,38 @@ const MAX_NODE_BANK: f32 = std::f32::consts::FRAC_PI_4;
 /// Point de contrôle du tracé.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Node {
-    /// Position du milieu de la route (m).
-    pub position: Vec3,
+    /// Position du milieu de la route dans le monde (m).
+    pub position: DVec3,
     /// Largeur de la chaussée (m).
     pub width: f32,
     /// Inclinaison imposée (radians), positive quand le bord droit est plus haut.
     pub bank: Option<f32>,
+}
+
+/// Le même point, mesuré depuis l'origine de la route.
+struct Knot {
+    position: Vec3,
+    width: f32,
+    bank: Option<f32>,
+}
+
+/// Points mesurés depuis `origin`.
+fn knots(nodes: &[Node], origin: DVec3) -> Vec<Knot> {
+    let knot = |n: &Node| Knot {
+        position: (n.position - origin).as_vec3(),
+        width: n.width,
+        bank: n.bank,
+    };
+    nodes.iter().map(knot).collect()
+}
+
+/// Origine d'une route : le centre du monde s'il est proche, sinon un point rond près d'elle
+/// (phase 113). Tout ce qui décrit la route se mesure de là, sur de petits nombres.
+#[must_use]
+pub fn origin_of(nodes: &[Node]) -> DVec3 {
+    nodes
+        .first()
+        .map_or(DVec3::ZERO, |n| se_ecs::local_origin(n.position))
 }
 
 /// Échantillon de la route.
@@ -103,6 +129,8 @@ pub struct Projection {
 /// Route complète.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Track {
+    /// Point du monde d'où se mesurent les échantillons ([`origin_of`]).
+    pub origin: DVec3,
     /// Échantillons, dans le sens de la course.
     pub samples: Vec<Sample>,
     /// Longueur (m), retour au départ compris pour un circuit.
@@ -121,7 +149,7 @@ impl Track {
     /// qui se croise ; le message dit près de quel point.
     pub fn build(nodes: &[Node], closed: bool, max_bank: f32) -> Result<Self, RaceError> {
         let track = Self::build_unchecked(nodes, closed, max_bank)?;
-        track.check(nodes)?;
+        track.check(&knots(nodes, track.origin))?;
         Ok(track)
     }
 
@@ -145,6 +173,9 @@ impl Track {
                 crate::MAX_POINTS
             )));
         }
+        let origin = origin_of(nodes);
+        let places = nodes;
+        let nodes = &knots(nodes, origin)[..];
         let mut length = 0.0;
         for (i, n) in nodes.iter().enumerate() {
             if !(NODE_WIDTH.contains(&n.width) && n.bank.unwrap_or(0.0).abs() <= MAX_NODE_BANK) {
@@ -169,7 +200,7 @@ impl Track {
                 )));
             }
             length += n.position.distance(nodes[next].position);
-            if n.position.abs().max_element() > MAX_COORDINATE || length > MAX_LENGTH {
+            if places[i].position.abs().max_element() > MAX_COORDINATE || length > MAX_LENGTH {
                 return Err(RaceError::Track(format!(
                     "route trop longue ou trop loin au point {i} : {:.0} km de route et {:.0} km \
                      du centre au plus",
@@ -196,6 +227,7 @@ impl Track {
                 .push(i as u32);
         }
         Ok(Self {
+            origin,
             samples,
             length,
             closed,
@@ -203,7 +235,7 @@ impl Track {
         })
     }
 
-    fn check(&self, nodes: &[Node]) -> Result<(), RaceError> {
+    fn check(&self, nodes: &[Knot]) -> Result<(), RaceError> {
         let near = |p: Vec3| {
             nodes
                 .iter()
@@ -259,6 +291,12 @@ impl Track {
             }
         }
         Ok(())
+    }
+
+    /// Place d'un véhicule en `position` dans le monde.
+    #[must_use]
+    pub fn locate(&self, position: DVec3) -> Projection {
+        self.project(flat((position - self.origin).as_vec3()))
     }
 
     /// Distance le long de la route entre deux positions (le plus court sur un circuit).
@@ -451,7 +489,7 @@ fn mix(a: &Sample, b: &Sample, t: f32) -> Sample {
 }
 
 /// Courbe de Catmull-Rom centripète (sans boucle ni pointe) : positions et demi-largeurs.
-fn spline(nodes: &[Node], closed: bool) -> Vec<(Vec3, f32)> {
+fn spline(nodes: &[Knot], closed: bool) -> Vec<(Vec3, f32)> {
     let n = nodes.len() as i32;
     let get = |i: i32| -> (Vec3, f32) {
         if closed {
@@ -570,7 +608,7 @@ fn shape(samples: &mut [Sample], closed: bool) -> f32 {
 }
 
 /// Inclinaison : celle du point s'il en impose une, sinon celle qui aide à tourner.
-fn bank(samples: &mut [Sample], nodes: &[Node], closed: bool, max_bank: f32) {
+fn bank(samples: &mut [Sample], nodes: &[Knot], closed: bool, max_bank: f32) {
     let n = samples.len();
     let at = |i: isize| -> Option<usize> {
         if closed {
@@ -613,7 +651,7 @@ pub(crate) mod tests {
 
     pub(crate) fn node(x: f32, y: f32, z: f32) -> Node {
         Node {
-            position: Vec3::new(x, y, z),
+            position: Vec3::new(x, y, z).as_dvec3(),
             width: 12.0,
             bank: None,
         }

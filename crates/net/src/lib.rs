@@ -40,8 +40,6 @@ pub mod priority;
 #[cfg(feature = "native")]
 pub mod probe;
 pub mod protocol;
-// La surveillance des changements ne sert qu'au serveur.
-#[cfg_attr(not(feature = "native"), allow(dead_code))]
 pub mod replication;
 #[cfg(feature = "native")]
 pub mod server;

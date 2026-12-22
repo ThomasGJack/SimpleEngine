@@ -14,8 +14,9 @@
 //! Limites : une hauteur par case, donc pas d'eau sur deux étages au même endroit ni de vague qui
 //! s'enroule ; un seul liquide par étendue ; les liquides d'une cuve se superposent sans se
 //! mélanger ; la tension de surface ne retient pas les gouttes à la sortie d'un tube.
-// Sans l'envoi en ligne (navigateur), ce que `flow::stream` est seul à lire ne sert pas.
-#![cfg_attr(not(feature = "online"), allow(dead_code))]
+
+// Le client navigateur ne reçoit pas encore l'eau qui coule (module `stream`).
+#![cfg_attr(target_arch = "wasm32", expect(dead_code))]
 
 mod authoring;
 mod body;
@@ -55,7 +56,7 @@ pub use authoring::{
 };
 pub use body::{Immersion, LiquidSlice, apply_liquid};
 pub use drops::{Droplet, LiquidDrops, MAX_DROPS};
-#[cfg(feature = "online")]
+#[cfg(not(target_arch = "wasm32"))]
 pub use flow::stream;
 pub use flow::{
     Carrying, Edge, FlowField, FlowGrid, FlowSample, FlowSheet, FlowView, Flowing, Ledger,

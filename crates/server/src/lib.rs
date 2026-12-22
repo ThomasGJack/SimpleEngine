@@ -411,6 +411,7 @@ impl GameServer {
         net.set_state_keeper(Box::new(player_state::AvatarState::new(
             engine.registry.clone(),
             player_save.clone(),
+            config.respawn_mode == se_net::RespawnMode::LastPosition,
         )));
         let mut combat = Combat::new(CombatConfig::new(config.tick_rate));
         // Phase 140 : un tireur est jugé sur ce qu'il a vu, retard d'affichage compris.
