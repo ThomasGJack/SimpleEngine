@@ -51,6 +51,7 @@ impl LodMesh {
                         c[k] *= avg[k];
                     }
                 }
+                c[3] = part_alpha(&m.name);
                 c.map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8)
             })
             .collect();
@@ -139,6 +140,22 @@ impl LodMesh {
                 Some((lo, hi)) => (lo.min(p), hi.max(p)),
             })
         })
+    }
+}
+
+/// Partie d'une plante d'après le nom du matériau, écrite dans l'opacité (que ce rendu
+/// n'utilise pas) : bois et décor 1, feuilles 0,8, fleurs 0,7, fruits 0,6.
+fn part_alpha(material: &str) -> f32 {
+    let name = material.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| name.contains(w));
+    if has(&["feuil", "leaf", "leaves", "foliage"]) {
+        0.8
+    } else if has(&["fleur", "flower", "bloom", "petal", "pétale"]) {
+        0.7
+    } else if has(&["fruit", "grain", "épi"]) {
+        0.6
+    } else {
+        1.0
     }
 }
 

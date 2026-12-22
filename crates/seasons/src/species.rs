@@ -141,8 +141,8 @@ pub const SPECIES: [Species; 16] = [
     Species {
         name: "birch",
         label: "bouleau",
-        model: "@arbre",
-        model_height: 6.8,
+        model: "@bouleau",
+        model_height: 8.0,
         height: 18.0,
         mature_years: 25.0,
         lifespan: 3.2,
@@ -300,7 +300,7 @@ pub const SPECIES: [Species; 16] = [
     Species {
         name: "potato",
         label: "pomme de terre",
-        model: "@plante",
+        model: "@legume",
         model_height: 0.5,
         height: 0.6,
         density: 4.0,
@@ -321,7 +321,7 @@ pub const SPECIES: [Species; 16] = [
     Species {
         name: "tomato",
         label: "tomate",
-        model: "@plante",
+        model: "@legume",
         model_height: 0.5,
         height: 1.1,
         density: 2.5,

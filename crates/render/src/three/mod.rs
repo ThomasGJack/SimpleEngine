@@ -57,6 +57,7 @@ mod simplify;
 mod upscale;
 mod vitrail;
 mod volume;
+mod wildlife;
 
 pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
@@ -95,8 +96,8 @@ pub use maille::{
     TreeSettings, projected_error, rock_mesh, tree_mesh,
 };
 pub use massive::{
-    FieldId, FieldSettings, LodChain, LodMesh, LodVertex, MassiveRenderer, MassiveStats,
-    ScatterInstance, ScatterSettings,
+    FieldId, FieldLook, FieldSettings, LodChain, LodMesh, LodVertex, MAX_LOOKS, MassiveRenderer,
+    MassiveStats, PAGE_SIZE, ScatterInstance, ScatterSettings,
 };
 pub use material::{
     MAX_SURFACE_LAYERS, MaterialOverride, NprStyle, ShaderId, ShadingModel, SurfaceLayer,
@@ -139,3 +140,4 @@ pub use volume::{
     VolumeParams, VolumeRenderer, VolumeReport, VolumeSystem, black_body_luminance, fireball,
     flame_height, plume_velocity,
 };
+pub use wildlife::WILDLIFE;

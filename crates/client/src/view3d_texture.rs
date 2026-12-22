@@ -18,7 +18,7 @@ use se_render::{
 use crate::effects3d::ShaderHost;
 use crate::view3d::{
     FieldHost, FrameSettings, SceneModels, collect_3d, load_model_data, prepare_post,
-    publish_lueur, resolve_shaders, sync_fields, sync_maille,
+    publish_lueur, resolve_shaders, sync_fields, sync_maille, sync_plants,
 };
 
 /// Moteur 3D emprunté, avec le GPU qui va avec.
@@ -38,6 +38,9 @@ impl FieldHost for Host<'_> {
     }
     fn remove_field(&mut self, id: FieldId) {
         self.three.massive_mut().remove_field(id);
+    }
+    fn massive(&mut self) -> Option<&mut se_render::MassiveRenderer> {
+        Some(self.three.massive_mut())
     }
     fn maille_supported(&mut self) -> bool {
         self.three.maille().is_supported()
@@ -169,6 +172,7 @@ pub fn render_texture(
         known,
     } = target;
     sync_fields(world, models, &mut Host { gpu, three })?;
+    sync_plants(world, models, &mut Host { gpu, three }, Some(dt))?;
     models.preload(world, |model| three.load_model(gpu, model));
     sync_maille(world, models, gpu, three)?;
     let mut load =
