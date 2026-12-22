@@ -115,8 +115,8 @@ struct Viewer {
     client: Option<u64>,
     allowance: f32,
     bodies: HashMap<u16, u32>,
-    /// Version connue et somme des écarts à ce moment.
-    patches: BTreeMap<Address, (u32, f32)>,
+    /// Version connue, somme des écarts à ce moment et tick où elle est partie.
+    patches: BTreeMap<Address, (u32, f32, u32)>,
     /// Usure du terrain : version connue, tick où elle est partie, changements alors.
     ground: HashMap<(u16, WearKey), (u32, u32, i32)>,
 }
@@ -400,8 +400,11 @@ impl FlowStream {
             if error < away * SIGHT && !patch.settled {
                 continue;
             }
+            // Un carré lointain attend son tour, mais pas sans fin : plus il attend, plus il
+            // compte. Sinon une vague autour du joueur lui cacherait celle qui arrive au loin.
+            let waited = known.map_or(1.0, |k| tick.wrapping_sub(k.2) as f32 / 20.0);
             out.push(Wish {
-                priority: error / away,
+                priority: error / away * waited,
                 news: Told::Patch(*address),
             });
         }
@@ -637,7 +640,7 @@ impl FlowStream {
                         });
                     viewer
                         .patches
-                        .insert(address, (patch.version, patch.change));
+                        .insert(address, (patch.version, patch.change, tick));
                     out.add(news);
                 }
             }
