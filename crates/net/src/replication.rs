@@ -30,6 +30,7 @@ pub const LOCAL_FIELDS: &[(&str, &str)] = &[
     ("AnimGraph", "blending"),
     ("AnimGraph", "state"),
     ("Emote", "time"),
+    ("SpriteAnimation", "time"),
     ("Interaction", "time"),
     ("Ragdoll", "points"),
     ("Ragdoll", "previous"),
@@ -153,8 +154,10 @@ impl ReplicationRegistry {
             if let Ok(Some(mut value)) = registry.get(world, entity, name) {
                 Self::strip_local(name, &mut value);
                 // Phase 127 : entité touchée ou regardée, citée par son identifiant réseau.
-                if name == se_ecs::REACH || name == se_ecs::LOOK_AT {
-                    se_ecs::map_body_targets(name, &mut value, |id| {
+                if [se_ecs::REACH, se_ecs::LOOK_AT, "LiquidTank"].contains(&name.as_str())
+                    && let Some(links) = registry.entity_links(name)
+                {
+                    links(&mut value, &mut |id| {
                         let target = se_ecs::peek_entity(world, se_ecs::EntityId(id))?;
                         world.get::<NetId>(target).map(|id| u64::from(id.0))
                     });

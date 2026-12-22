@@ -752,6 +752,15 @@ impl NetSession {
         // Phase 171 : jeu de voiture construit ici d'après les réglages du serveur.
         se_race::state::register_race_components(&mut engine.registry)?;
         se_audio::register_audio_components(&mut engine.registry)?;
+        // Personnages modulaires, tissus et sprites animés posés dans la scène du serveur.
+        se_character::register_character_components(&mut engine.registry)?;
+        engine
+            .world
+            .insert_non_send(crate::cloth_view::ClothSystem::new(options.assets.clone()));
+        se_pixel::register_pixel_components(&mut engine.registry)?;
+        engine
+            .world
+            .insert_resource(se_pixel::AnimLibrary::new(options.assets.clone()));
         // Phase 141 : portes, objets et armes, pour prédire les gestes du joueur.
         se_action::register_action_components(&mut engine.registry)?;
         let cache = options.resource_cache.clone().unwrap_or_else(|| {
@@ -888,6 +897,7 @@ impl NetSession {
         }
         self.scripts
             .frame(&mut self.net, &mut self.engine.world, dt);
+        se_pixel::animate_sprites_by(&mut self.engine.world, dt.as_secs_f32());
         self.chat.receive(&mut self.net, dt.as_secs_f64());
         for message in self
             .net

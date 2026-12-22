@@ -51,7 +51,7 @@ use crate::compress::PacketCodec;
 use crate::config::RespawnMode;
 use crate::delta::{self, DELTA_HEADER_BYTES};
 use crate::idhash::IdMap;
-use crate::interest::{InterestLayer, NetAudible, ViewPoint};
+use crate::interest::{AutoReach, InterestLayer, NetAudible, NetReach, ViewPoint, reach_cells};
 use crate::interpolation::NetPose;
 use crate::layer::{DEFAULT_LAYER, Layer};
 use crate::movement::{
@@ -155,6 +155,7 @@ type FoundEntity = (
     Option<f32>,
     u32,
     Option<f32>,
+    i32,
 );
 
 /// Jeton de session (hex, 128 bits), renvoyé par le client pour reprendre sa partie.
@@ -482,6 +483,8 @@ struct Tracked {
     idle_ticks: u32,
     /// Portée sonore (`NetAudible`, phase 100).
     audible: Option<f32>,
+    /// Cellules de plus d'où l'entité reste connue (`NetReach`).
+    reach: i32,
     /// Position qui décide de la zone d'intérêt : celle de l'ancêtre le plus haut pour un
     /// objet attaché (phase 110), pour qu'une voiture et ses roues entrent et sortent ensemble.
     anchor: Vec2,
@@ -496,6 +499,14 @@ struct NetLinks {
     /// Enfants dont le lien est déjà parti vers les clients : ils n'ont plus besoin
     /// d'instantanés tant que le client connaît leur parent.
     announced: Vec<(u32, u32)>,
+}
+
+impl Tracked {
+    /// Un spectateur de la cellule `cell` connaît-il cette entité ? `radius` : cellules de la
+    /// zone d'intérêt.
+    fn in_view(&self, cell: Cell, radius: i32) -> bool {
+        AoiGrid::cell_distance(self.cell, cell) <= radius.saturating_add(self.reach)
+    }
 }
 
 impl NetLinks {
@@ -1251,6 +1262,12 @@ impl NetServer {
     /// comparent le tick reçu à ceux notés dans les composants (animations, interactions).
     pub fn resume_at(&mut self, tick: u64) {
         self.tick = tick as u32;
+    }
+
+    /// `true` si le composant `name` est envoyé aux joueurs.
+    #[must_use]
+    pub fn replicates(&self, name: &str) -> bool {
+        self.replication.contains(name)
     }
 
     /// Octets (charge utile) envoyés au dernier tick, tous spectateurs confondus.
@@ -2534,6 +2551,12 @@ impl NetServer {
         for (net_id, t) in &self.tracked {
             self.grid.insert(*net_id, t.anchor);
         }
+        let far_reaching: Vec<u32> = self
+            .tracked
+            .iter()
+            .filter(|(_, t)| t.reach > 0)
+            .map(|(id, _)| *id)
+            .collect();
         let world: &World = world;
         // Préparation sur ce fil : l'état piloté et les pertes viennent du jeu et de renet2.
         let mut jobs: Vec<ViewerJob> = std::mem::take(&mut self.viewers)
@@ -2550,6 +2573,7 @@ impl NetServer {
             replication: &self.replication,
             tracked: &self.tracked,
             grid: &self.grid,
+            far_reaching: &far_reaching,
             links: &self.links,
             tick: self.tick,
             tick_rate: self.config.tick_rate,
@@ -2635,30 +2659,37 @@ impl NetServer {
             Option<&NetImportance>,
             Option<&Layer>,
             Option<&NetAudible>,
+            (Option<&NetReach>, Option<&AutoReach>),
         )>();
         let mut any_3d = self.config.is_3d();
         let found: Vec<FoundEntity> = query
             .iter(world)
-            .map(|(e, _, id, t, t3, player, importance, layer, audible)| {
-                let (plane, height) = match t3 {
-                    Some(t3) => {
-                        any_3d = true;
-                        plane_of(t3)
-                    }
-                    None => (t.copied().unwrap_or_default(), 0.0),
-                };
-                (
-                    e,
-                    id.copied(),
-                    plane,
-                    height,
-                    player && t3.is_some(),
-                    player,
-                    importance.map(|i| i.0),
-                    layer.map_or(DEFAULT_LAYER, |l| l.0),
-                    audible.map(|a| a.0),
-                )
-            })
+            .map(
+                |(e, _, id, t, t3, player, importance, layer, audible, (reach, auto))| {
+                    let (plane, height) = match t3 {
+                        Some(t3) => {
+                            any_3d = true;
+                            plane_of(t3)
+                        }
+                        None => (t.copied().unwrap_or_default(), 0.0),
+                    };
+                    (
+                        e,
+                        id.copied(),
+                        plane,
+                        height,
+                        player && t3.is_some(),
+                        player,
+                        importance.map(|i| i.0),
+                        layer.map_or(DEFAULT_LAYER, |l| l.0),
+                        audible.map(|a| a.0),
+                        reach
+                            .map(|r| r.0)
+                            .or(auto.map(|r| r.0))
+                            .map_or(0, |r| reach_cells(r, self.grid.cell_size())),
+                    )
+                },
+            )
             .collect();
         self.dimension = if any_3d {
             SNAPSHOT_DIMENSION_3D
@@ -2668,7 +2699,9 @@ impl NetServer {
         let mut alive = HashSet::with_capacity(found.len());
         let mut moved = Vec::new();
         let mut attached: Vec<(u32, Entity)> = Vec::new();
-        for (entity, id, transform, height, avatar, is_player, forced, layer, audible) in found {
+        for (entity, id, transform, height, avatar, is_player, forced, layer, audible, reach) in
+            found
+        {
             let net_id = match id {
                 Some(id) => id.0,
                 None => {
@@ -2708,12 +2741,13 @@ impl NetServer {
                     let flags = avatar_flag | if moving { FLAG_MOVING } else { 0 };
                     let key = key_of(transform.translation, height, transform.rotation, flags);
                     // Un changement de couche est traité comme un changement de cellule.
-                    if entry.cell != cell || entry.layer != layer {
+                    if entry.cell != cell || entry.layer != layer || entry.reach != reach {
                         moved.push((net_id, cell));
                     }
                     entry.layer = layer;
                     entry.anchor = anchor;
                     entry.audible = audible;
+                    entry.reach = reach;
                     if (entry.key.0, entry.key.1) == (key.0, key.1) {
                         entry.idle_ticks = entry.idle_ticks.saturating_add(1);
                     } else {
@@ -2755,6 +2789,7 @@ impl NetServer {
                             importance: forced.unwrap_or_else(|| default_importance(is_player, 0)),
                             idle_ticks: 0,
                             audible,
+                            reach,
                             anchor,
                         },
                     );

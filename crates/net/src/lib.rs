@@ -63,7 +63,7 @@ pub use config::{
     SERVER_CONFIG_VERSION, ServerConfig, WebConfig,
 };
 pub use error::NetError;
-pub use interest::{InterestLayer, NetAudible, ViewPoint};
+pub use interest::{AutoReach, InterestLayer, NetAudible, NetReach, ViewPoint, reach_cells};
 pub use interpolation::{InterpolationBuffer, NetPose, ServerClock, SmoothingSettings};
 #[cfg(feature = "native")]
 pub use lag::{LagSettings, LaggySocket, LinkSwitch};

@@ -20,6 +20,7 @@ pub mod resources;
 pub mod script_net;
 pub mod script_players;
 pub mod shard_tools;
+pub mod shown;
 pub mod shutdown;
 pub mod smoothing;
 pub mod social;
@@ -199,6 +200,7 @@ impl GameServer {
         engine
             .registry
             .register::<se_net::NetAudible>("NetAudible")?;
+        shown::register(&mut engine.registry)?;
         // Physique 3D (phase 18) : `rapier3d`, pour les scènes 3D et les avatars 3D.
         // Les liquides (phase 153) poussent les corps juste avant le pas de physique.
         se_physics::register_physics3d_components(&mut engine.registry)?;
@@ -326,6 +328,11 @@ impl GameServer {
         for name in se_action::ACTION_REPLICATED {
             replication.add(name, &engine.registry)?;
         }
+        for name in shown::SHOWN {
+            replication.add(name, &engine.registry)?;
+        }
+        // En dernier : la taille des entités est celle de la fin du tick.
+        engine.add_fixed_systems(shown::update_reach);
         // Phase 65 : la scène (ou l'instantané) contient un `LivingCity` → ville habitée.
         let city = se_living_city::populate_from_scene(&mut engine)?;
         let mut config = config.clone();
