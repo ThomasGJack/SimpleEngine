@@ -2045,6 +2045,11 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Trajectoires | Solution exacte de Kepler à chaque pas, les autres astres et la poussée ajoutés par-dessus | Une orbite ne dérive pas, même avec un temps mille fois plus rapide |
 | Marcher en vol | Les passagers marchent dans une copie immobile de la cabine, à l'écart du monde (Y = −50 000 m) ; seul l'affichage les replace dans le vaisseau | Physique, prédiction et réseau restent ceux de la marche au sol : rien ne peut trembler, quels que soient la vitesse et le cap |
 | Vue des passagers | Le serveur envoie à un passager ce qui entoure sa cabine et ce qui entoure son vaisseau | Il voit les autres passagers et regarde par le hublot |
+| Pilotage en ligne | Le client n'envoie que ses touches, dans les entrées de déplacement existantes ; le serveur vérifie à chaque tick que le pilote est à bord (`Helm`, `HelmKeys` sur le vaisseau) | Protocole inchangé, et un client modifié ne peut rien faire de plus que tenir des touches |
+| Réponse aux commandes en ligne | Pas de prédiction chez le pilote : il voit le vol du serveur, comme tous | Un vaisseau est lourd, un aller-retour réseau s'y sent peu ; aucune correction visible |
+| Touche F et vaisseaux | Au pied : monter, aux commandes si elles sont libres. Aux commandes : les quitter. Près de la porte d'un vaisseau posé : descendre. Ailleurs à bord : piloter | Un débutant part et revient avec une seule touche ; `cabin.open = false` la désactive |
+| Pilote qui part | Un but de l'ordinateur de bord continue. Sinon, la navette tient l'altitude, une orbite se garde, et une fusée en vol va se poser | Quitter, tomber en panne de réseau ou descendre ne fait jamais chuter le vaisseau. Sans nouvelle depuis 0,5 s, les touches sont relâchées, la place est gardée |
+| Navette près du sol, en ligne | Sous 60 m elle se redresse quand on ne la tourne pas, et sa descente est limitée à 0,3 m/s par mètre de hauteur | Se poser à la main sans réglage. Les fusées gardent les vraies lois : G les pose |
 | Origine d'un vaisseau | Son nez, où se trouve l'amarre | Larguer un étage ne déplace pas l'entité |
 | Vaisseaux en réseau | Le client calcule leur place d'après leur trajectoire, sans recevoir de positions à chaque tick | 7,7 km/s font 380 m par tick : des positions interpolées trembleraient |
 | Temps accéléré | Refusé dès qu'il y a deux joueurs | Le temps est commun à tous |
@@ -2053,3 +2058,15 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Planète vue de l'espace | Celle qui paraît la plus grande est calculée au pixel dans le ciel ; les autres sont des globes dessinés plus près et plus petits dans la même proportion | Net à toute altitude, et pas de plan lointain à des millions de mètres |
 | Origine de l'image | Elle monte aussi avec la caméra au-dessus de 8 km | À 400 km de haut, la profondeur manquait de précision et des pièces se traversaient |
 | Exposition dans l'espace | Jamais plus forte qu'en plein jour | Le ciel noir faisait paraître la Terre toute blanche |
+
+## Roues et suspensions à l'écran — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Voitures des autres joueurs | Plongée et roulis déduits de leur mouvement, avec les ressorts de leur voiture | Rien de plus sur le réseau ; l'angle retombe sur la loi du poids reporté |
+| Conduite simple | La caisse penche à l'écran seulement (`body_lean`), la conduite ne change pas | Un débutant voit une voiture vivante sans perdre une conduite facile |
+| Roues | Chacune est posée sur le sol réel sous elle ; la caisse penche sans elles | Une roue ne quitte pas la route parce que la caisse roule |
+| Garde au sol | La caisse d'un modèle est posée à la hauteur de ses propres roues | Un modèle de Blender n'a pas toujours la garde au sol simulée : il flottait de 5 cm |
+| Grosse américaine | Ressorts à 1,25 et 1,35 Hz, barres plus fines : 3,6° de roulis à fond | Elle penchait autant qu'une berline |
+| Réglage simple | `suspension` souple, normale ou ferme : raideur × 0,62, 1 ou 1,7 | Un mot suffit ; chaque ressort reste réglable un par un |
+| Distance | Roues animées jusqu'à 70 m, 24 voitures au plus | Au-delà, le mouvement ne se voit plus et la voiture reste un seul modèle |

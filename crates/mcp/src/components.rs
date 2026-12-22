@@ -85,6 +85,8 @@ pub const ENGINE_COMPONENTS: [&str; 47] = [
     "FlowField",
     "GasPiston",
     "Held",
+    "Helm",
+    "HelmKeys",
     "HerdMember",
     "IceCover",
     "Interaction",
