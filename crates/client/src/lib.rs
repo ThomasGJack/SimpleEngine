@@ -40,6 +40,7 @@ pub mod mod_browser;
 pub mod net_game;
 pub mod pacing;
 pub mod pong;
+pub mod race_view;
 pub mod update_screen;
 pub mod view;
 pub mod view2d;

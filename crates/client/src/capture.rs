@@ -122,10 +122,29 @@ impl Capturer {
             // Textes du jeu (score, consignes) par-dessus la 3D, comme dans la fenêtre.
             let labels = crate::hud::visible_labels(engine);
             let camera = Camera2d::new(Vec2::ZERO, 10.0);
-            let hud = self
+            let mut hud = self
                 .hud
                 .sprites(&labels, renderer, &camera, size)
                 .map_err(|e| format!("HUD : {e:#}"))?;
+            // Phase 171 : écrans du jeu, comme dans la fenêtre. Un point de vue libre (`eye`)
+            // montre la scène nue.
+            if view.0.is_none() {
+                for line in crate::race_view::headless_ui(
+                    &mut engine.world,
+                    &engine.registry,
+                    &self.asset_root,
+                    crate::game_ui::ui_size(size),
+                ) {
+                    eprintln!("[capture] {line}");
+                }
+                if let Some(flow) = engine.world.get_non_send::<se_ui::UiFlow>() {
+                    let ui = self
+                        .ui
+                        .sprites_layers(renderer, &flow.visible(), &camera, size)
+                        .map_err(|e| format!("capture de l'UI impossible : {e}"))?;
+                    hud.extend(ui);
+                }
+            }
             renderer.set_overlay(camera, hud);
             // Phase 24 : capture path tracée si l'outil l'a demandé.
             let image = match engine.world.remove_resource::<se_ecs::PathTraceRequest>() {

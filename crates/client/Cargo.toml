@@ -45,6 +45,7 @@ se_vehicle.workspace = true
 se_xr.workspace = true
 se_openxr.workspace = true
 se_living_city.workspace = true
+se_race.workspace = true
 se_brain.workspace = true
 bevy_ecs.workspace = true
 serde_json.workspace = true

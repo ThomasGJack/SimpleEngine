@@ -173,21 +173,16 @@ pub fn car_model(spec: &CarSpec) -> Result<Model, RaceError> {
     let top = shape.height;
     let cabin = [
         (z(a), half * 0.78, shape.belt - 0.25, shape.belt - 0.03),
-        (z(b), half * 0.74, shape.belt - 0.25, top - 0.03),
-        (
-            z((b + c) * 0.5),
-            half * 0.76,
-            shape.belt - 0.25,
-            top - 0.015,
-        ),
-        (z(c), half * 0.73, shape.belt - 0.25, top - 0.04),
+        (z(b), half * 0.74, shape.belt - 0.25, top - 0.075),
+        (z((b + c) * 0.5), half * 0.76, shape.belt - 0.25, top - 0.06),
+        (z(c), half * 0.73, shape.belt - 0.25, top - 0.085),
         (z(d), half * 0.76, shape.belt - 0.25, shape.tail - 0.02),
     ];
     model.add(&glass, &loft(&cabin, 3.4));
     let roof = [
-        (z(b + 0.005), half * 0.6, top - 0.09, top - 0.02),
-        (z((b + c) * 0.5), half * 0.66, top - 0.1, top),
-        (z(c), half * 0.6, top - 0.1, top - 0.025),
+        (z(b - 0.012), half * 0.6, top - 0.12, top - 0.035),
+        (z((b + c) * 0.5), half * 0.67, top - 0.12, top),
+        (z(c + 0.012), half * 0.6, top - 0.13, top - 0.045),
     ];
     model.add(&paint, &loft(&roof, 3.0));
 

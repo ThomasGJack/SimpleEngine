@@ -72,6 +72,18 @@ pub struct Obstacle {
     pub radius: f32,
 }
 
+/// `true` si `p` est à l'intérieur de la boucle.
+fn inside(line: &[Vec2], p: Vec2) -> bool {
+    let mut odd = false;
+    for (i, a) in line.iter().enumerate() {
+        let b = line[(i + 1) % line.len()];
+        if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) {
+            odd = !odd;
+        }
+    }
+    odd
+}
+
 /// Grille de hauteurs du terrain.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Terrain {
@@ -128,10 +140,22 @@ impl Terrain {
                 }
             }
         }
+        // Une île n'a pas de mer au milieu de son circuit.
+        let loop_line: Vec<Vec2> = if track.closed && landscape == Landscape::Island {
+            let points = track.samples.iter().step_by(6);
+            points
+                .map(|s| Vec2::new(s.position.x, s.position.z))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let heights = (0..nx * nz)
             .map(|i| {
                 let p = origin + Vec2::new((i % nx) as f32, (i / nx) as f32) * cell;
-                let d = distances[i];
+                let mut d = distances[i];
+                if d > 40.0 && inside(&loop_line, p) {
+                    d = 40.0 + (d - 40.0) * 0.15;
+                }
                 let natural = natural_height(landscape, seed, p, d.max(0.0));
                 let (sum, weight) = sums[i];
                 if weight <= 0.0 {

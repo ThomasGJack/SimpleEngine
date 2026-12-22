@@ -707,6 +707,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
     engine
         .world
         .insert_resource(se_anim::GroundProvider(se_physics::ground_height_3d));
+    // Phase 171 : jeux de voiture (circuit, pilotes, règles).
+    se_race::install(&mut engine)?;
     let count = engine.load_scene(&options.scene)?;
     assign_ids(&mut engine.world, &engine.registry);
     say!(
@@ -885,6 +887,13 @@ fn run_headless_console(options: &Options, mut engine: Engine, console: &Console
         } else {
             engine.advance(elapsed);
         }
+        let assets = mcp.assets_root.clone();
+        let size = client::game_ui::ui_size((1280, 720));
+        for line in
+            client::race_view::headless_ui(&mut engine.world, &engine.registry, &assets, size)
+        {
+            say!("{line}");
+        }
         print_script_logs(&mut engine, &mut log_seq);
         if options.ticks.is_some_and(|max| engine.tick_count() >= max) {
             break;
@@ -929,6 +938,13 @@ fn run_headless_mcp(
         last = now;
         if !mcp.run.paused {
             engine.advance(elapsed);
+        }
+        let assets = mcp.assets_root.clone();
+        let size = client::game_ui::ui_size((1280, 720));
+        for line in
+            client::race_view::headless_ui(&mut engine.world, &engine.registry, &assets, size)
+        {
+            say!("{line}");
         }
         print_script_logs(&mut engine, &mut log_seq);
         if options.ticks.is_some_and(|max| engine.tick_count() >= max) {
@@ -1379,6 +1395,11 @@ impl App {
 
     /// UI en jeu : entrées, liaisons ECS, actions (« quit » ferme le client).
     fn frame_ui(&mut self, event_loop: &ActiveEventLoop) {
+        let assets = self.game_io.assets().to_path_buf();
+        let world = &mut self.engine.world;
+        for message in client::race_view::ensure_ui(&mut self.game_ui, world, &assets) {
+            say!("{message}");
+        }
         let (Some(ui), Some(renderer)) = (&mut self.game_ui, &self.renderer) else {
             return;
         };
@@ -1394,6 +1415,9 @@ impl App {
         self.click = false;
         for message in ui.messages.drain(..) {
             say!("{message}");
+        }
+        for error in client::race_view::after_ui(&mut self.engine.world, &events) {
+            say!("jeu de voiture : {error}");
         }
         if events
             .iter()

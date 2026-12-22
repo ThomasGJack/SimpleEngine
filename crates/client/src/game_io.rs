@@ -62,6 +62,12 @@ impl GameIo {
         io
     }
 
+    /// Dossier des assets.
+    #[must_use]
+    pub fn assets(&self) -> &Path {
+        &self.assets
+    }
+
     /// Relit `input.toml` et les traductions (après une modification par l'IA, par exemple).
     pub fn reload(&mut self, world: &mut World) {
         let input_path = self.assets.join(INPUT_FILE);

@@ -68,6 +68,55 @@ pub fn resolve_path(
     Some(value)
 }
 
+/// Charge les écrans `<assets>/ui/*.seui` dans le monde (ressource [`UiFlow`]), sans fenêtre
+/// ni entrées : le mode headless piloté par l'IA s'en contente. `false` : pas d'écrans.
+pub fn load_flow(world: &mut World, assets: &Path, start: Option<&str>) -> (bool, Vec<String>) {
+    let mut messages = Vec::new();
+    let dir = assets.join(UI_DIR);
+    if !dir.is_dir() {
+        return (false, messages);
+    }
+    let flow = crate::hud::project_font(assets)
+        .map_err(|e| format!("{e:#}"))
+        .and_then(|font| UiFlow::new(&dir, font, Theme::forge_doux()).map_err(|e| e.to_string()));
+    let mut flow = match flow {
+        Ok(f) => f,
+        Err(e) => {
+            messages.push(format!("UI en jeu désactivée : {e}"));
+            return (false, messages);
+        }
+    };
+    messages.extend(flow.errors().iter().cloned());
+    messages.push(format!(
+        "UI en jeu : {} écran(s) ({})",
+        flow.screens().len(),
+        flow.screens().join(", ")
+    ));
+    if let Some(name) = start
+        && let Err(e) = flow.reset(name)
+    {
+        messages.push(e.to_string());
+    }
+    world.insert_non_send(flow);
+    (true, messages)
+}
+
+/// Donne aux widgets liés (`bind`) la valeur actuelle de l'ECS.
+pub fn apply_bindings(world: &mut World, registry: &ComponentRegistry) {
+    let Some(mut flow) = world.remove_non_send::<UiFlow>() else {
+        return;
+    };
+    let paths = flow.binding_paths();
+    if !paths.is_empty() {
+        let values: std::collections::HashMap<String, serde_json::Value> = paths
+            .into_iter()
+            .filter_map(|p: String| resolve_path(world, registry, &p).map(|v| (p, v)))
+            .collect();
+        flow.apply_bindings(&|p| values.get(p).cloned());
+    }
+    world.insert_non_send(flow);
+}
+
 /// UI en jeu d'un client.
 pub struct GameUi {
     assets: PathBuf,
@@ -87,37 +136,10 @@ impl GameUi {
         assets: &Path,
         start: Option<&str>,
     ) -> (Option<Self>, Vec<String>) {
-        let mut messages = Vec::new();
-        let dir = assets.join(UI_DIR);
-        if !dir.is_dir() {
+        let (loaded, mut messages) = load_flow(world, assets, start);
+        if !loaded {
             return (None, messages);
         }
-        let font = match crate::hud::project_font(assets) {
-            Ok(f) => f,
-            Err(e) => {
-                messages.push(format!("UI en jeu désactivée : {e}"));
-                return (None, messages);
-            }
-        };
-        let mut flow = match UiFlow::new(&dir, font, Theme::forge_doux()) {
-            Ok(f) => f,
-            Err(e) => {
-                messages.push(format!("UI en jeu désactivée : {e}"));
-                return (None, messages);
-            }
-        };
-        messages.extend(flow.errors().iter().cloned());
-        messages.push(format!(
-            "UI en jeu : {} écran(s) ({})",
-            flow.screens().len(),
-            flow.screens().join(", ")
-        ));
-        if let Some(name) = start
-            && let Err(e) = flow.reset(name)
-        {
-            messages.push(e.to_string());
-        }
-        world.insert_non_send(flow);
         let input = match InputMap::from_toml_str(UI_INPUT, Path::new("ui (défaut)")) {
             Ok(map) => InputState::new(map),
             Err(e) => {
@@ -209,15 +231,8 @@ impl GameUi {
                 Vec::new()
             }
         };
-        let paths = flow.binding_paths();
-        if !paths.is_empty() {
-            let values: std::collections::HashMap<String, serde_json::Value> = paths
-                .into_iter()
-                .filter_map(|p: String| resolve_path(world, registry, &p).map(|v| (p, v)))
-                .collect();
-            flow.apply_bindings(&|p| values.get(p).cloned());
-        }
         world.insert_non_send(flow);
+        apply_bindings(world, registry);
         for e in &events {
             if let FlowEvent::Action { action, screen, .. } = e {
                 self.messages

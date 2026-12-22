@@ -16,15 +16,11 @@ pub const SCENE_FILE: &str = "scenes/course.sescene";
 pub const SERVER_FILE: &str = "course.seserver";
 /// Écran de menu, relatif aux assets.
 pub const MENU_FILE: &str = "ui/course_menu.seui";
-/// Police des écrans, relative aux assets.
-pub const FONT_FILE: &str = "fonts/Manrope.ttf";
 
 const HUD: &str = include_str!("../ui/course_hud.seui");
 const PAUSE: &str = include_str!("../ui/course_pause.seui");
 const RESULTS: &str = include_str!("../ui/course_resultats.seui");
 const INPUT: &str = include_str!("input.toml");
-const FONT: &[u8] = include_bytes!("../../../assets/fonts/Manrope.ttf");
-const FONT_LICENSE: &[u8] = include_bytes!("../../../assets/fonts/OFL.txt");
 
 /// Entités de la partie fixe du jeu : réglages, points, soleil, ciel, caméra.
 fn base_entities(brief: &Brief, nodes: &[Node]) -> Vec<Value> {
@@ -96,7 +92,10 @@ pub fn menu_screen(game: &RaceGame) -> String {
     let row = |label: &str, control: Value| {
         json!({
             "type": "panel", "direction": "row", "align": "center", "justify": "between", "width": 380,
-            "children": [{ "type": "text", "text": label, "size": 17 }, control],
+            "children": [
+                { "type": "panel", "width": 130, "children": [{ "type": "text", "text": label, "size": 17 }] },
+                control,
+            ],
         })
     };
     let mut children = vec![
@@ -109,7 +108,7 @@ pub fn menu_screen(game: &RaceGame) -> String {
         children.push(row(
             "Longueur",
             json!({
-                "type": "choice", "id": "race.laps", "width": 210,
+                "type": "choice", "id": "race.laps", "width": 250,
                 "options": options.iter().map(lap_label).collect::<Vec<_>>(),
                 "value": lap_label(&game.laps),
             }),
@@ -119,7 +118,7 @@ pub fn menu_screen(game: &RaceGame) -> String {
         children.push(row(
             "Adversaires",
             json!({
-                "type": "choice", "id": "race.difficulty", "width": 210,
+                "type": "choice", "id": "race.difficulty", "width": 250,
                 "options": DIFFICULTY_LABELS.map(|d| d.1),
                 "value": DIFFICULTY_LABELS.iter().find(|d| d.0 == game.difficulty.name()).map_or("Normaux", |d| d.1),
             }),
@@ -142,7 +141,7 @@ pub fn menu_screen(game: &RaceGame) -> String {
             "type": "panel", "width": "100%", "height": "100%", "direction": "row",
             "children": [{
                 "type": "panel", "width": 480, "height": "100%", "justify": "center",
-                "padding": [0, 0, 0, 52], "gap": 12, "background": "#0c0d10@0.72",
+                "padding": [0, 0, 0, 52], "gap": 12, "background": "#0c0d10@0.8",
                 "children": children,
             }],
         },
@@ -228,8 +227,6 @@ pub fn build_project(brief: &Brief) -> Result<RaceProject, RaceError> {
         text("input.toml", INPUT.to_owned()),
         text(SERVER_FILE, server_config(&brief.game.title, brief.players)),
         text(SCENE_FILE, scene_text(&scene.entities)),
-        (FONT_FILE.to_owned(), FONT.to_vec()),
-        ("fonts/OFL.txt".to_owned(), FONT_LICENSE.to_vec()),
     ]);
     Ok(RaceProject {
         nodes,
