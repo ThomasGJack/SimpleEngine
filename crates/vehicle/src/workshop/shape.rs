@@ -5,18 +5,19 @@ use glam::{Quat, Vec2, Vec3};
 
 use super::design::Design;
 use super::part::{Part, PartKind};
+use super::shape_land::{self, Look, YELLOW};
 use crate::models::{Mesh, write_glb};
 use crate::params::VehicleKind;
 
-type Color = [f32; 4];
+pub(super) type Color = [f32; 4];
 
-const RUBBER: Color = [0.02, 0.02, 0.022, 1.0];
+pub(super) const RUBBER: Color = [0.02, 0.02, 0.022, 1.0];
 pub(crate) const METAL: Color = [0.42, 0.43, 0.45, 1.0];
-const DARK: Color = [0.07, 0.07, 0.08, 1.0];
-const GLASS: Color = [0.03, 0.05, 0.08, 1.0];
-const SEAT: Color = [0.12, 0.08, 0.06, 1.0];
-const LIGHT: Color = [1.0, 0.95, 0.8, 1.0];
-const TAIL_LIGHT: Color = [0.55, 0.01, 0.01, 1.0];
+pub(super) const DARK: Color = [0.07, 0.07, 0.08, 1.0];
+pub(super) const GLASS: Color = [0.03, 0.05, 0.08, 1.0];
+pub(super) const SEAT: Color = [0.12, 0.08, 0.06, 1.0];
+pub(super) const LIGHT: Color = [1.0, 0.95, 0.8, 1.0];
+pub(super) const TAIL_LIGHT: Color = [0.55, 0.01, 0.01, 1.0];
 
 /// Couleur de la carrosserie selon la famille.
 fn paint(family: VehicleKind) -> Color {
@@ -61,7 +62,13 @@ impl Sketch {
 
     /// Volume tendu entre des sections (z, demi-largeur, bas, haut), coins arrondis selon
     /// `round` (1 = ellipse, 0 = rectangle).
-    fn loft(&mut self, pose: Pose, sections: &[(f32, f32, f32, f32)], round: f32, color: Color) {
+    pub fn loft(
+        &mut self,
+        pose: Pose,
+        sections: &[(f32, f32, f32, f32)],
+        round: f32,
+        color: Color,
+    ) {
         const SIDES: usize = 20;
         let power = 2.0 / (2.0 + 10.0 * (1.0 - round));
         let ring = |s: &(f32, f32, f32, f32)| -> Vec<Vec3> {
@@ -102,7 +109,7 @@ impl Sketch {
     }
 
     /// Cylindre d'axe Z local.
-    fn drum(&mut self, pose: Pose, radius: f32, length: f32, color: Color) {
+    pub fn drum(&mut self, pose: Pose, radius: f32, length: f32, color: Color) {
         let ends = [
             (-length * 0.5, radius, -radius, radius),
             (length * 0.5, radius, -radius, radius),
@@ -146,23 +153,27 @@ fn triangle(mesh: &mut Mesh, c: [Vec3; 3]) {
 pub fn glb(name: &str, design: &Design) -> Vec<u8> {
     let mut sketch = Sketch::default();
     let color = paint(design.family);
+    let look = shape_land::look(design);
     for part in super::land::drawn(design) {
         let at = Vec3::from_array(part.position);
         let q = part.quat();
-        draw(&mut sketch, design, part, Pose { at, turn: q }, color);
+        draw(&mut sketch, look, design, part, Pose { at, turn: q }, color);
         if part.mirror {
             let pose = Pose {
                 at: Vec3::new(-at.x, at.y, at.z),
                 turn: Quat::from_xyzw(q.x, -q.y, -q.z, q.w),
             };
-            draw(&mut sketch, design, part, pose, color);
+            draw(&mut sketch, look, design, part, pose, color);
         }
     }
     write_glb(name, &sketch.groups)
 }
 
 #[allow(clippy::too_many_lines)]
-fn draw(k: &mut Sketch, design: &Design, part: &Part, pose: Pose, color: Color) {
+fn draw(k: &mut Sketch, look: Look, design: &Design, part: &Part, pose: Pose, color: Color) {
+    if shape_land::draw(k, look, design, part, pose, color) {
+        return;
+    }
     let s = part.dims();
     let h = s * 0.5;
     let radius = h.max_element();
@@ -346,12 +357,11 @@ fn draw(k: &mut Sketch, design: &Design, part: &Part, pose: Pose, color: Color) 
                 at: pose.at + pose.turn * Vec3::new(x * h.x, y * h.y, z * h.z),
                 ..pose
             };
-            let yellow = [0.75, 0.38, 0.01, 1.0];
-            k.block(at(0.0, -0.45, 0.25), Vec3::new(s.x, h.y, h.z * 1.5), yellow);
+            k.block(at(0.0, -0.45, 0.25), Vec3::new(s.x, h.y, h.z * 1.5), YELLOW);
             k.block(
                 at(-0.5, 0.0, -0.55),
                 Vec3::new(h.x, s.y, h.z * 0.88),
-                yellow,
+                YELLOW,
             );
             k.block(
                 at(-0.5, 0.35, -0.56),
@@ -359,31 +369,40 @@ fn draw(k: &mut Sketch, design: &Design, part: &Part, pose: Pose, color: Color) 
                 GLASS,
             );
             k.block(
-                at(0.0, -0.3, 0.92),
-                Vec3::new(s.x * 0.98, h.y * 1.2, h.z * 0.16),
+                at(0.0, -0.3, 0.95),
+                Vec3::new(s.x * 1.02, h.y * 1.2, h.z * 0.18),
                 DARK,
             );
         }
         PartKind::Arm => {
             // Poutre bombée, axes et vérin au-dessus.
-            let yellow = [0.75, 0.38, 0.01, 1.0];
             let spine = [
                 (-h.z, h.x * 0.6, -h.y * 0.5, h.y * 0.2),
                 (0.0, h.x, -h.y * 0.6, h.y),
                 (h.z, h.x * 0.8, -h.y * 0.5, h.y * 0.3),
             ];
-            k.loft(pose, &spine, 0.1, yellow);
+            k.loft(pose, &spine, 0.1, YELLOW);
             let across = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
             for z in [-h.z, h.z] {
                 let pin = Pose {
                     at: pose.at + pose.turn * Vec3::Z * z,
                     turn: pose.turn * across,
                 };
-                k.drum(pin, h.y * 0.45, s.x * 1.15, DARK);
+                k.drum(pin, (h.y * 0.45).min(0.14), s.x * 1.08, DARK);
             }
             let place = |y: f32, z: f32| pose.at + pose.turn * Vec3::new(0.0, y * h.y, z * h.z);
-            k.rod(place(1.25, -0.5), place(1.15, 0.2), h.x * 0.35, METAL);
-            k.rod(place(1.15, 0.2), place(0.9, 0.8), h.x * 0.5, DARK);
+            k.rod(
+                place(1.25, -0.5),
+                place(1.15, 0.2),
+                (h.x * 0.35).min(0.07),
+                METAL,
+            );
+            k.rod(
+                place(1.15, 0.2),
+                place(0.9, 0.8),
+                (h.x * 0.5).min(0.1),
+                DARK,
+            );
         }
         PartKind::Bogie => {
             // Longerons et deux essieux à roues d'acier.
