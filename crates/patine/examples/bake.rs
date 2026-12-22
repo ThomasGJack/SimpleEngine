@@ -1,12 +1,13 @@
-//! Calcule des fichiers `.ptex` et range leurs cartes en PNG.
+//! Calcule des fichiers `.sepatine` ou `.ptex` et range leurs cartes en PNG.
 //!
 //! `cargo run --release -p se_patine --example bake -- <dossier de sortie> <côté> <fichiers…>`
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Instant;
 
+use se_patine::document::Document;
 use se_patine::gpu::Baker;
-use se_patine::graph::Graph;
 use se_patine::program::Program;
 
 fn main() {
@@ -37,8 +38,8 @@ fn main() {
         let start = Instant::now();
         let result = std::fs::read_to_string(&file)
             .map_err(|e| e.to_string())
-            .and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string()))
-            .and_then(|data| Graph::load(&data).map_err(|e| e.to_string()))
+            .and_then(|t| Document::read(&t).map_err(|e| e.to_string()))
+            .and_then(|d| d.graph(&BTreeMap::new()).map_err(|e| e.to_string()))
             .and_then(|graph| Program::material(&graph).map_err(|e| e.to_string()))
             .and_then(|program| {
                 baker

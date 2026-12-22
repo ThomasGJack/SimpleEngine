@@ -16,6 +16,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
+toml.workspace = true
 # `naga-ir` : envoie à la carte graphique le shader déjà lu et vérifié.
 wgpu = { workspace = true, features = ["naga-ir"] }
 

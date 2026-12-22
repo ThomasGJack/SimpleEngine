@@ -588,6 +588,7 @@ impl Renderer3d {
             warned_instances: false,
             residency: ResidencyPlanner::default(),
             sources: Vec::new(),
+            shared_images: SharedImages::default(),
             streaming_on: true,
             clock: 0.0,
             stream_budget: u64::from(crate::three::post::Streaming::default().budget_mb)

@@ -80,7 +80,11 @@ impl Renderer3d {
                     key: (placed.model, placed.mesh),
                     vertices: &mesh.vertices,
                     indices: &mesh.indices,
-                    texture: mesh.surface.texture.and_then(|t| model.textures.get(t)),
+                    texture: mesh
+                        .surface
+                        .texture
+                        .and_then(|t| model.textures.get(t))
+                        .map(|t| &**t),
                     surface: mesh.surface,
                     maps: mesh
                         .maps
@@ -89,7 +93,9 @@ impl Renderer3d {
                         .map(|(maps, detail)| SceneMaps {
                             maps,
                             detail,
-                            textures: maps.textures.map(|t| t.and_then(|t| model.textures.get(t))),
+                            textures: maps
+                                .textures
+                                .map(|t| t.and_then(|t| model.textures.get(t)).map(|t| &**t)),
                         }),
                 },
                 transform: placed.transform,

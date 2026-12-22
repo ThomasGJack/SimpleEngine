@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// Nœuds écartés parce que la licence de leur code ne convient pas, et ce qui les remplace.
 const LEFT_OUT: [(&str, &str); 5] = [
@@ -57,12 +57,79 @@ pub struct Found {
 #[must_use]
 pub fn library() -> &'static Library {
     static LIBRARY: OnceLock<Library> = OnceLock::new();
-    LIBRARY.get_or_init(|| Library::read(include_str!("../data/nodes.json")))
+    LIBRARY.get_or_init(|| {
+        Library::read(
+            include_str!("../data/nodes.json"),
+            include_str!("../data/se_nodes.toml"),
+        )
+    })
+}
+
+/// Nœud de `data/se_nodes.toml` dans la forme de ceux de Material Maker.
+fn own_node(name: &str, node: &Value) -> Value {
+    let field = |v: &Value, key: &str| v.get(key).cloned().unwrap_or_else(|| json!(""));
+    let list = |key: &str| (node.get(key).and_then(Value::as_array).cloned()).unwrap_or_default();
+    let value = |p: &Value| {
+        let default = field(p, "default");
+        match p.get("type").and_then(Value::as_str) {
+            Some("color") => {
+                crate::values::color(&default).map_or(default, crate::values::color_value)
+            }
+            _ => default,
+        }
+    };
+    let params = list("params");
+    json!({
+        "name": name,
+        "type": "shader",
+        "place": node.get("place"),
+        "words": list("words"),
+        "seed_int": 0,
+        "parameters": params.iter()
+            .map(|p| (field(p, "name").as_str().unwrap_or("").to_owned(), value(p)))
+            .collect::<serde_json::Map<_, _>>(),
+        "shader_model": {
+            "name": field(node, "label"),
+            "longdesc": field(node, "description"),
+            "global": field(node, "global"),
+            "includes": list("includes"),
+            "instance": "",
+            "code": field(node, "code"),
+            "inputs": list("inputs").iter().map(|i| json!({
+                "name": field(i, "name"),
+                "type": field(i, "type"),
+                "default": field(i, "default"),
+                "shortdesc": field(i, "label"),
+                "longdesc": field(i, "description"),
+            })).collect::<Vec<_>>(),
+            "outputs": list("outputs").iter().map(|o| {
+                let kind = field(o, "type");
+                let mut out = json!({ "type": kind, "shortdesc": field(o, "label") });
+                if let Some(kind) = kind.as_str() {
+                    out[kind] = field(o, "code");
+                }
+                out
+            }).collect::<Vec<_>>(),
+            "parameters": params.iter().map(|p| json!({
+                "name": field(p, "name"),
+                "type": field(p, "type"),
+                "label": field(p, "label"),
+                "shortdesc": field(p, "label"),
+                "default": value(p),
+                "min": p.get("min").cloned().unwrap_or_else(|| json!(0.0)),
+                "max": p.get("max").cloned().unwrap_or_else(|| json!(1.0)),
+                "step": p.get("step").cloned().unwrap_or_else(|| json!(0.01)),
+            })).collect::<Vec<_>>(),
+        },
+    })
 }
 
 impl Library {
-    fn read(text: &str) -> Self {
-        let nodes: serde_json::Map<String, Value> = serde_json::from_str(text).unwrap_or_default();
+    fn read(imported: &str, ours: &str) -> Self {
+        let mut nodes: serde_json::Map<String, Value> =
+            serde_json::from_str(imported).unwrap_or_default();
+        let ours: serde_json::Map<String, Value> = toml::from_str(ours).unwrap_or_default();
+        nodes.extend((ours.into_iter()).map(|(name, node)| (name.clone(), own_node(&name, &node))));
         Self {
             order: nodes.keys().cloned().collect(),
             nodes: nodes.into_iter().collect(),

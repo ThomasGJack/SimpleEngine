@@ -8,12 +8,14 @@
 //! Le calcul se fait sur la carte graphique ([`gpu`]) ; le résultat est aussi écrit en PNG, pour
 //! que les téléphones, le navigateur et le serveur n'aient rien à calculer.
 
+pub mod document;
 pub mod generate;
 pub mod gpu;
 pub mod graph;
 pub mod library;
 pub mod model;
 pub mod program;
+pub mod recipes;
 pub mod shader;
 pub mod text;
 pub mod values;
