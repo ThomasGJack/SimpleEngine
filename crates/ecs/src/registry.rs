@@ -81,10 +81,52 @@ fn contains_component<T: Component>(entity: &EntityRef<'_>) -> bool {
     entity.contains::<T>()
 }
 
-fn serialize_component<T: Component + Serialize>(
+fn serialize_component<T: Component + Serialize + DeserializeOwned>(
     entity: &EntityRef<'_>,
 ) -> Option<Result<Value, serde_json::Error>> {
-    entity.get::<T>().map(serde_json::to_value)
+    entity.get::<T>().map(|component| {
+        let value = serde_json::to_value(component)?;
+        Ok(if has_null(&value) {
+            without_broken_numbers::<T>(value)
+        } else {
+            value
+        })
+    })
+}
+
+fn has_null(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::Array(items) => items.iter().any(has_null),
+        Value::Object(map) => map.values().any(has_null),
+        _ => false,
+    }
+}
+
+/// JSON n'a ni NaN ni infini : `serde_json` les écrit `null`, et un composant ainsi enregistré
+/// ne se relit plus. Une seule position cassée rendait toute la scène (ou la sauvegarde du
+/// serveur) impossible à rouvrir. Ces nombres deviennent 0 ; un `null` voulu (`Option` vide)
+/// reste `null`.
+///
+/// La relecture désigne elle-même les nombres cassés : l'erreur donne la colonne du premier
+/// `null` refusé, qui est remplacé, et ainsi de suite.
+fn without_broken_numbers<T: DeserializeOwned>(value: Value) -> Value {
+    let mut text = value.to_string();
+    // Au plus un tour par `null` : chaque tour en remplace un.
+    for _ in 0..=text.matches("null").count() {
+        let Err(error) = serde_json::from_str::<T>(&text) else {
+            return serde_json::from_str(&text).unwrap_or(value);
+        };
+        let column = error.column();
+        let start = column.saturating_sub("null".len() + 1);
+        let found = (start..=column).find(|i| text.get(*i..*i + 4) == Some("null"));
+        let Some(at) = found else {
+            break;
+        };
+        text.replace_range(at..at + 4, "0.0");
+    }
+    // Illisible pour une autre raison : on ne touche à rien.
+    value
 }
 
 fn insert_component<T: Component + DeserializeOwned>(
@@ -175,6 +217,10 @@ impl ComponentRegistry {
         let _ = registry.register::<ReflectionProbe>("ReflectionProbe");
         // Phase 110 : objets attachés.
         let _ = registry.register::<crate::Parent>(crate::PARENT);
+        // Phase 127 : objets tenus, mains posées, regard.
+        let _ = registry.register::<crate::BoneSocket>("BoneSocket");
+        let _ = registry.register::<crate::Reach>(crate::REACH);
+        let _ = registry.register::<crate::LookAt>(crate::LOOK_AT);
         registry
     }
 
@@ -331,7 +377,7 @@ impl ComponentRegistry {
     ///
     /// # Errors
     /// [`EcsError::EntityNotFound`] ou [`EcsError::InvalidComponent`] (valeur non
-    /// sérialisable, ex. flottant NaN).
+    /// sérialisable). Un nombre NaN ou infini est écrit 0 : la scène doit pouvoir se rouvrir.
     pub fn serialize_entity(
         &self,
         world: &World,
@@ -504,6 +550,42 @@ mod tests {
         assert!(registry.remove(&mut e, "Name").unwrap());
         assert!(!registry.remove(&mut e, "Name").unwrap());
         assert!(registry.remove(&mut e, "Vie").is_err());
+    }
+
+    #[test]
+    fn broken_numbers_are_saved_as_zero_and_empty_options_kept() {
+        #[derive(Component, Debug, PartialEq, Serialize, serde::Deserialize)]
+        struct Mixed {
+            target: Option<u64>,
+            speed: f32,
+            path: Vec<[f32; 2]>,
+            label: Option<String>,
+        }
+        let mut registry = ComponentRegistry::with_base_components();
+        registry.register::<Mixed>("Mixed").unwrap();
+        let mut world = World::new();
+        let id = world
+            .spawn((
+                Transform::from_xy(f32::NAN, 2.0),
+                Mixed {
+                    target: None,
+                    speed: f32::INFINITY,
+                    path: vec![[1.0, f32::NAN], [3.0, 4.0]],
+                    label: None,
+                },
+            ))
+            .id();
+        let saved = registry.serialize_entity(&world, id).unwrap();
+        assert_eq!(
+            saved["Mixed"],
+            json!({"target": null, "speed": 0.0, "path": [[1.0, 0.0], [3.0, 4.0]], "label": null})
+        );
+        let mut copy = world.spawn_empty();
+        for (name, value) in saved {
+            registry.insert(&mut copy, &name, value).unwrap();
+        }
+        let t = *copy.get::<Transform>().unwrap();
+        assert_eq!((t.translation.x, t.translation.y), (0.0, 2.0));
     }
 
     #[test]

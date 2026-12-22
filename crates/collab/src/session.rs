@@ -13,7 +13,10 @@ use bevy_ecs::world::World;
 use se_command::{Command, CommandHistory, EntityId, IdAllocator, world_snapshot};
 use se_ecs::ComponentRegistry;
 
-use crate::wire::{Msg, PROTOCOL_VERSION, PeerInfo, PeerKind, Snapshot, read_loop, send};
+use crate::wire::{
+    IO_TIMEOUT, MAX_COMMANDS, MAX_HELLO, MAX_SCENE, Msg, PROTOCOL_VERSION, PeerInfo, PeerKind,
+    Snapshot, read_loop, send,
+};
 use crate::{CollabError, shareable};
 
 /// Port par défaut d'une session (TCP).
@@ -22,6 +25,13 @@ pub const DEFAULT_COLLAB_PORT: u16 = 7979;
 /// Taille de la plage d'IDs de chaque éditeur : l'éditeur n° `p` crée ses entités à
 /// partir de `p × ID_RANGE + 1` (l'hôte, n° 0, garde les IDs de la scène).
 pub const ID_RANGE: u64 = 1 << 40;
+
+/// Connexions acceptées en même temps par l'hôte.
+const MAX_CONNECTIONS: usize = 32;
+/// Numéro d'éditeur le plus grand : ses IDs tiennent dans 63 bits.
+const MAX_PEER: u32 = 1 << 22;
+/// Longueur d'un nom d'éditeur, en caractères.
+const MAX_NAME: usize = 40;
 
 const JOIN_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -73,6 +83,13 @@ struct Conn {
     peer: Option<u32>,
 }
 
+/// Commande locale envoyée à l'hôte, pas encore revenue.
+struct Unacked {
+    command: Command,
+    /// De quoi la défaire ; `None` si elle n'a pas pu être appliquée ici.
+    inverse: Option<Command>,
+}
+
 enum Role {
     Host {
         token: String,
@@ -100,12 +117,10 @@ pub struct CollabSession {
     /// `before_local` a posé notre allocateur d'IDs (et `after_local` doit le relire).
     local_open: bool,
     pending_snapshot: Option<Snapshot>,
-    /// (Invité) pour chacune de nos commandes en attente de réponse de l'hôte : valeur de
-    /// `replay_count` à l'envoi, ou `None` si une scène de référence l'a effacée depuis.
-    own_unacked: VecDeque<Option<u64>>,
-    /// (Invité) nombre de commandes reçues de l'hôte et appliquées ici (celles des autres,
-    /// et les nôtres quand il a fallu les rejouer).
-    replay_count: u64,
+    /// (Invité) nos commandes que l'hôte n'a pas encore relayées, dans l'ordre d'envoi.
+    unacked: VecDeque<Unacked>,
+    /// (Invité) les commandes de `unacked` sont défaites : le monde est celui de l'hôte.
+    rolled_back: bool,
     stop: Arc<AtomicBool>,
 }
 
@@ -115,6 +130,17 @@ fn io_err(what: impl Into<String>) -> impl FnOnce(std::io::Error) -> CollabError
         what,
         message: e.to_string(),
     }
+}
+
+/// Compare sans s'arrêter à la première différence : le temps de réponse ne renseigne pas
+/// sur le jeton.
+fn same_token(given: &str, expected: &str) -> bool {
+    given.len() == expected.len()
+        && given
+            .bytes()
+            .zip(expected.bytes())
+            .fold(0, |diff, (a, b)| diff | (a ^ b))
+            == 0
 }
 
 fn snapshot(world: &mut World, registry: &ComponentRegistry) -> Snapshot {
@@ -184,8 +210,8 @@ impl CollabSession {
             own_next: None,
             local_open: false,
             pending_snapshot: None,
-            own_unacked: VecDeque::new(),
-            replay_count: 0,
+            unacked: VecDeque::new(),
+            rolled_back: false,
             stop,
         })
     }
@@ -221,7 +247,9 @@ impl CollabSession {
         thread::Builder::new()
             .name("collab-read".into())
             .spawn(move || {
-                read_loop(reader, |m| tx_read.send(Incoming::Msg(0, m)).is_ok());
+                read_loop(reader, MAX_SCENE, MAX_SCENE, |m| {
+                    tx_read.send(Incoming::Msg(0, m)).is_ok()
+                });
                 let _ = tx_read.send(Incoming::Closed(0));
             })
             .map_err(io_err("fil de lecture"))?;
@@ -238,6 +266,11 @@ impl CollabSession {
                         peers,
                     }),
                 )) => {
+                    if !(1..=MAX_PEER).contains(&peer) {
+                        return Err(CollabError::Refused(format!(
+                            "numéro d'éditeur {peer} invalide"
+                        )));
+                    }
                     return Ok(Self {
                         role: Role::Guest {
                             stream,
@@ -250,8 +283,8 @@ impl CollabSession {
                         own_next: Some(u64::from(peer) * ID_RANGE + 1),
                         local_open: false,
                         pending_snapshot: Some(snapshot),
-                        own_unacked: VecDeque::new(),
-                        replay_count: 0,
+                        unacked: VecDeque::new(),
+                        rolled_back: false,
                         stop: Arc::new(AtomicBool::new(false)),
                     });
                 }
@@ -348,11 +381,11 @@ impl CollabSession {
         {
             self.own_next = Some(alloc.peek());
         }
-        let commands: Vec<Command> = history
+        let (commands, inverses): (Vec<Command>, Vec<Option<Command>>) = history
             .take_applied()
             .into_iter()
-            .filter_map(shareable)
-            .collect();
+            .filter_map(|a| Some((shareable(a.command)?, shareable(a.inverse))))
+            .unzip();
         if commands.is_empty() {
             return;
         }
@@ -368,9 +401,13 @@ impl CollabSession {
                 }
             }
             Role::Guest { stream, connected } => {
-                for _ in &commands {
-                    self.own_unacked.push_back(Some(self.replay_count));
-                }
+                self.unacked.extend(
+                    commands
+                        .iter()
+                        .cloned()
+                        .zip(inverses)
+                        .map(|(command, inverse)| Unacked { command, inverse }),
+                );
                 if send(stream, &Msg::Commands { commands }).is_err() {
                     *connected = false;
                 }
@@ -401,6 +438,7 @@ impl CollabSession {
                 self.guest_message(incoming, world, registry, &mut events);
             }
         }
+        self.replay_unacked(world, registry);
         events
     }
 
@@ -421,6 +459,9 @@ impl CollabSession {
             return;
         };
         match incoming {
+            Incoming::Connected(_, stream) if conns.len() >= MAX_CONNECTIONS => {
+                let _ = stream.shutdown(Shutdown::Both);
+            }
             Incoming::Connected(conn, stream) => {
                 conns.insert(conn, Conn { stream, peer: None });
             }
@@ -455,12 +496,19 @@ impl CollabSession {
                         },
                         None,
                     ) => {
+                        let name: String = name
+                            .chars()
+                            .filter(|c| !c.is_control())
+                            .take(MAX_NAME)
+                            .collect();
                         let refusal = if protocol != PROTOCOL_VERSION {
                             Some(format!(
                                 "protocole {protocol} ; l'hôte parle le protocole {PROTOCOL_VERSION} (mettre l'éditeur à jour)"
                             ))
-                        } else if given != *token {
+                        } else if !same_token(&given, token) {
                             Some("jeton de session invalide".to_owned())
+                        } else if *next_peer > MAX_PEER {
+                            Some("trop d'éditeurs sont passés, relancer la session".to_owned())
                         } else {
                             None
                         };
@@ -501,9 +549,14 @@ impl CollabSession {
                         );
                     }
                     (Msg::Commands { commands }, Some(peer)) => {
-                        // Une commande reçue ne touche jamais aux fichiers de cette machine,
-                        // même si l'autre éditeur a oublié (ou contourné) le filtre d'envoi.
-                        for command in commands.into_iter().filter_map(shareable) {
+                        for command in commands {
+                            // Un éditeur normal n'envoie jamais d'écriture de fichier.
+                            let Some(command) = shareable(command) else {
+                                events.push(CollabEvent::Error(format!(
+                                    "l'éditeur n° {peer} a demandé une écriture de fichier : refusée"
+                                )));
+                                continue;
+                            };
                             let kind = command.kind();
                             match command.clone().apply(world, registry) {
                                 Ok(_) => {
@@ -557,6 +610,35 @@ impl CollabSession {
         }
     }
 
+    /// (Invité) Défait nos commandes que l'hôte n'a pas encore relayées, de la dernière à la
+    /// première : le monde redevient exactement celui de l'hôte.
+    fn roll_back_unacked(&mut self, world: &mut World, registry: &ComponentRegistry) {
+        if std::mem::replace(&mut self.rolled_back, true) {
+            return;
+        }
+        for own in self.unacked.iter_mut().rev() {
+            if let Some(inverse) = own.inverse.take() {
+                let _ = inverse.apply(world, registry);
+            }
+        }
+    }
+
+    /// (Invité) Remet nos commandes en route par-dessus l'état de l'hôte. Une commande devenue
+    /// impossible sera refusée par l'hôte aussi.
+    fn replay_unacked(&mut self, world: &mut World, registry: &ComponentRegistry) {
+        if !std::mem::take(&mut self.rolled_back) {
+            return;
+        }
+        for own in &mut self.unacked {
+            own.inverse = own
+                .command
+                .clone()
+                .apply(world, registry)
+                .ok()
+                .map(|(_, inverse)| inverse);
+        }
+    }
+
     fn guest_message(
         &mut self,
         incoming: Incoming,
@@ -566,32 +648,34 @@ impl CollabSession {
     ) {
         match incoming {
             Incoming::Msg(_, Ok(Msg::Apply { origin, command })) => {
+                let Some(command) = shareable(command) else {
+                    events.push(CollabEvent::Error(
+                        "l'hôte a demandé une écriture de fichier : refusée".into(),
+                    ));
+                    return;
+                };
                 if origin == self.me {
-                    // Notre commande, relayée dans l'ordre de l'hôte : déjà appliquée ici,
-                    // sauf si une autre commande est passée entre-temps ou si une scène de
-                    // référence l'a effacée. La rejouer peut écraser nos commandes suivantes :
-                    // elles seront donc rejouées à leur tour.
-                    let sent_at = self.own_unacked.pop_front().flatten();
-                    if sent_at != Some(self.replay_count) {
+                    // Notre commande, à sa place dans l'ordre de l'hôte : déjà appliquée ici,
+                    // sauf si une commande d'un autre vient de la faire défaire.
+                    self.unacked.pop_front();
+                    if self.rolled_back {
                         let _ = command.apply(world, registry);
-                        self.replay_count += 1;
                     }
                 } else {
+                    // L'autre est passé avant nos commandes encore en route : on les défait,
+                    // et `replay_unacked` les remettra par-dessus.
+                    self.roll_back_unacked(world, registry);
                     let kind = command.kind();
-                    if let Some(command) = shareable(command) {
-                        let _ = command.apply(world, registry);
-                    }
-                    self.replay_count += 1;
+                    let _ = command.apply(world, registry);
                     events.push(CollabEvent::Applied { origin, kind });
                 }
             }
             Incoming::Msg(_, Ok(Msg::Resync { reason, snapshot })) => {
+                // La scène reçue date du refus de notre plus ancienne commande en route ; les
+                // suivantes arriveront chez l'hôte après.
                 apply_snapshot(world, registry, snapshot);
-                // L'hôte répond dans l'ordre : la commande refusée est la plus ancienne. Les
-                // suivantes sont encore en route, absentes de cette scène : il faudra les
-                // appliquer quand l'hôte les relaiera.
-                self.own_unacked.pop_front();
-                self.own_unacked.iter_mut().for_each(|sent| *sent = None);
+                self.unacked.pop_front();
+                self.rolled_back = true;
                 events.push(CollabEvent::Resynced { reason });
             }
             Incoming::Msg(_, Ok(Msg::Roster { peers })) => self.peers = peers,
@@ -615,7 +699,10 @@ impl CollabSession {
 
 fn broadcast(conns: &mut BTreeMap<u64, Conn>, msg: &Msg) {
     for c in conns.values_mut().filter(|c| c.peer.is_some()) {
-        let _ = send(&mut c.stream, msg);
+        if send(&mut c.stream, msg).is_err() {
+            // Le fil de lecture voit la fermeture et annonce le départ.
+            let _ = c.stream.shutdown(Shutdown::Both);
+        }
     }
 }
 
@@ -626,6 +713,8 @@ fn accept_loop(listener: &TcpListener, tx: &Sender<Incoming>, stop: &AtomicBool)
             Ok((stream, _)) => {
                 let _ = stream.set_nonblocking(false);
                 let _ = stream.set_nodelay(true);
+                let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
+                let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
                 let conn = next;
                 next += 1;
                 let (Ok(reader), Ok(writer)) = (stream.try_clone(), stream.try_clone()) else {
@@ -638,7 +727,9 @@ fn accept_loop(listener: &TcpListener, tx: &Sender<Incoming>, stop: &AtomicBool)
                 let _ = thread::Builder::new()
                     .name(format!("collab-peer-{conn}"))
                     .spawn(move || {
-                        read_loop(reader, |m| tx.send(Incoming::Msg(conn, m)).is_ok());
+                        read_loop(reader, MAX_HELLO, MAX_COMMANDS, |m| {
+                            tx.send(Incoming::Msg(conn, m)).is_ok()
+                        });
                         let _ = tx.send(Incoming::Closed(conn));
                     });
             }

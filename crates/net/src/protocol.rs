@@ -499,6 +499,25 @@ pub enum ServerMessage {
     },
 }
 
+/// Vérifie les nombres du `Welcome` : le client en tire la durée de ses ticks, une fréquence
+/// nulle ou démesurée l'arrêterait ou le bloquerait.
+///
+/// # Errors
+/// Message à afficher au joueur.
+pub fn check_welcome(tick_rate: f64, player_speed: f32) -> Result<(), String> {
+    if !(1.0..=1000.0).contains(&tick_rate) {
+        return Err(format!(
+            "serveur invalide : fréquence de {tick_rate} Hz annoncée (1 à 1000 attendu)"
+        ));
+    }
+    if !(player_speed.is_finite() && player_speed >= 0.0) {
+        return Err(format!(
+            "serveur invalide : vitesse de joueur de {player_speed} m/s annoncée"
+        ));
+    }
+    Ok(())
+}
+
 /// Encode un message fiable en JSON.
 #[must_use]
 pub fn encode_json<T: Serialize>(message: &T) -> Vec<u8> {
