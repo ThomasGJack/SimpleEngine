@@ -32,6 +32,9 @@ pub(super) enum Slot {
     Hub(usize),
     /// Pièce qui pend, avec ce qu'elle porte.
     Hanging(Role),
+    /// Portière (avant gauche, avant droite, arrière gauche, arrière droite), avec son
+    /// rétroviseur ; `glass` : sa vitre.
+    Door { index: usize, glass: bool },
 }
 
 struct Piece {
@@ -81,6 +84,9 @@ impl Wreck {
         self.gone.has(role) || role.carrier().is_some_and(|c| self.gone.has(c))
     }
 }
+
+/// Portières, dans l'ordre des places.
+pub(super) const DOORS: [Role; 4] = [Role::DoorFl, Role::DoorFr, Role::DoorRl, Role::DoorRr];
 
 fn bounds(vertices: &[Vertex3d]) -> Option<(Vec3, Vec3)> {
     vertices
@@ -299,6 +305,15 @@ impl CarModel {
             return Some(Slot::Hanging(holder));
         }
         let clear = self.glass.get(p.mesh.material).copied().unwrap_or(false);
+        let door = DOORS
+            .iter()
+            .position(|d| p.role == *d || p.role.carrier() == Some(*d));
+        if let Some(index) = door.filter(|i| self.places.contains_key(&DOORS[*i])) {
+            return Some(Slot::Door {
+                index,
+                glass: clear,
+            });
+        }
         Some(if clear { Slot::Glass } else { Slot::Body })
     }
 

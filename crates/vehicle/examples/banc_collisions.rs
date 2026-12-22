@@ -39,6 +39,7 @@ fn run(
                 type_name: String::new(),
                 params: params.clone(),
                 seats: 0,
+                cabin: Default::default(),
             },
             hull.clone(),
             initial_state(

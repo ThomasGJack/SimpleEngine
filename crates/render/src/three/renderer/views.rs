@@ -16,6 +16,8 @@ pub(super) struct DrawGroup {
     pub(super) lamp: bool,
     /// Couches ou style de matériau (phases 74 et 76) : pipelines complets.
     pub(super) layers_and_style: bool,
+    /// Rien ne se voit à travers ses instances, si leur modèle est lui-même opaque.
+    pub(super) opaque: bool,
     /// Niveau de détail (0 = modèle complet, phase 92).
     pub(super) lod: u8,
     pub(super) range: std::ops::Range<u32>,
@@ -266,13 +268,17 @@ pub(super) fn groups_of(
         let index = start + k as u32;
         let key = keys[i as usize];
         let lod = lods.get(k).copied().unwrap_or(0);
+        let instance = order[i as usize];
+        let opaque = instance.tint[3] >= 1.0
+            && (instance.material.as_ref()).is_none_or(|m| m.base_color[3] >= 1.0);
         match groups.last_mut() {
             Some(g) if last_key == Some(key) && g.lod == lod && g.range.end == index => {
                 g.range.end = index + 1;
+                g.opaque &= opaque;
             }
             _ => {
                 let (transparent, layers_and_style, shader, outline, model, lamp) =
-                    draw_key(order[i as usize]);
+                    draw_key(instance);
                 groups.push(DrawGroup {
                     model,
                     shader,
@@ -280,6 +286,7 @@ pub(super) fn groups_of(
                     outline,
                     lamp,
                     layers_and_style,
+                    opaque,
                     lod,
                     range: index..index + 1,
                 });

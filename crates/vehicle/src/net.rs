@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::{DVec3, Quat, Vec3};
-use se_ecs::Transform3d;
+use se_ecs::{Sitting, Transform3d};
 use se_net::{ControlHook, ControlState, FLAG_AVATAR, MoveInput, NetClient, NetId, NetServer};
 
 use crate::components::{DriverLink, InputEdge, ScriptedMotion, Seated, Vehicle, VehicleControls};
@@ -23,6 +23,7 @@ use crate::controls::BUTTON_USE;
 use crate::ground::{Ground, GroundResource};
 use crate::hull::VehicleHull;
 use crate::land::{LandState, Rigging, ShownLand, refresh};
+use crate::occupants::{CameFrom, seat_bodies, seat_in, steer_from_turn};
 use crate::params::{VehicleKind, VehicleParams};
 use crate::physics::{GRAVITY, step_hull, wrap_angle};
 use crate::seats::{enter_vehicle, entity_of, exit_vehicle, nearest_free_vehicle, seat_transform};
@@ -401,26 +402,20 @@ impl VehicleClient {
                 t.set_position(shown.position());
                 t.rotation = shown.rotation;
             }
-            if let (Some(player), Some((_, params))) = (client.player(), self.params.clone())
-                && let Some(avatar) = client.mirror_entity(player)
+            if let Some(avatar) = client.player().and_then(|p| client.mirror_entity(p))
+                && let Some(vehicle) = world.get::<Vehicle>(entity)
             {
-                let state = VehicleState {
-                    position: shown.translation,
-                    fine: shown.fine,
-                    yaw: shown.rotation.y.to_radians(),
-                    pitch: shown.rotation.x.to_radians(),
-                    roll: shown.rotation.z.to_radians(),
-                    ..VehicleState::default()
-                };
-                let vehicle = Vehicle {
-                    type_name: String::new(),
-                    params,
-                    seats: 0,
-                };
-                let pose = seat_transform(&vehicle, &state, 0);
-                if let Some(mut t) = world.get_mut::<Transform3d>(avatar) {
-                    t.set_position(pose.position());
-                    t.rotation = pose.rotation;
+                let pose = seat_in(vehicle, &shown, 0);
+                let mut e = world.entity_mut(avatar);
+                if let Some(before) = e.get::<Transform3d>().copied() {
+                    // Il vient de monter : son corps part de là où il était.
+                    if !e.contains::<Sitting>() && !e.contains::<CameFrom>() {
+                        e.insert(CameFrom(before));
+                    }
+                    e.insert(Transform3d {
+                        scale: before.scale,
+                        ..pose
+                    });
                 }
             }
         }
@@ -452,6 +447,25 @@ impl VehicleClient {
             }))
             .collect();
         crate::wash::update_washes(world, |e| speeds.get(&e).copied().unwrap_or(0.0));
+        // Conducteurs et passagers de tous les véhicules, posés sur ce qui est affiché.
+        let mut drives: HashMap<Entity, (f32, f32)> = HashMap::new();
+        for (id, v) in &self.visuals {
+            if let Some(entity) = client.mirror_entity(*id) {
+                let speed = v.velocity.length();
+                let (sin, cos) = v.yaw.sin_cos();
+                let ahead = v.velocity.dot(Vec3::new(-sin, 0.0, -cos));
+                let steer = world.get::<Vehicle>(entity).map_or(0.0, |vehicle| {
+                    steer_from_turn(&vehicle.params, ahead, v.yaw_rate)
+                });
+                drives.insert(entity, (steer, speed));
+            }
+        }
+        if let Some((entity, state)) = driven {
+            drives.insert(entity, (state.steer, state.velocity.length()));
+        }
+        seat_bodies(world, dt, true, |_, entity, _| {
+            drives.get(&entity).copied().unwrap_or_default()
+        });
     }
 
     fn remote_visuals(

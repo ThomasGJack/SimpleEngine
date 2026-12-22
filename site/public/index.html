@@ -34,6 +34,7 @@
     </button>
     <nav id="nav" class="nav" aria-label="Navigation principale">
       <a href="#pourquoi">Le moteur</a>
+      <a href="#en-action" data-nav-clips hidden>En action</a>
       <a href="#technologies">Technologies</a>
       <a href="#roadmap">Feuille de route</a>
       <a href="#telecharger">Télécharger</a>
@@ -51,10 +52,10 @@
 <main id="contenu">
 
 <section class="hero" id="accueil">
-  <div class="hero__fond" aria-hidden="true"></div>
+  <div class="hero__fond" aria-hidden="true"><span class="hero__aurore hero__aurore--a"></span><span class="hero__aurore hero__aurore--b"></span><span class="hero__grille"></span></div>
   <div class="hero__int">
     <p class="etiquette"><span class="point"></span> Gratuit · Open source · En développement actif</p>
-    <h1 class="hero__titre">Créez le jeu que vous <span class="accent">imaginez</span>.</h1>
+    <h1 class="hero__titre">Créez le jeu que vous <span class="accent hero__mot">imaginez</span>.</h1>
     <p class="hero__texte">
       SimpleEngine est un moteur de jeu <strong>2D et 3D</strong> gratuit et open source, conçu pour que
       <strong>chacun puisse créer un jeu vidéo</strong>, sans expérience préalable. Une IA intégrée prend en charge
@@ -66,17 +67,18 @@
     </div>
     <p class="hero__version" data-version-hero>Windows et Linux · GPL v3 avec exception pour les jeux</p>
     <ul class="chiffres" aria-label="Quelques chiffres">
-      <li><strong>200+</strong><span>outils MCP</span></li>
-      <li><strong>1000</strong><span>joueurs par serveur</span></li>
+      <li><strong data-compteur="200" data-suffixe="+">200+</strong><span>outils MCP</span></li>
+      <li><strong data-compteur="1000">1000</strong><span>joueurs par serveur</span></li>
       <li><strong data-phases-faites>71</strong><span>phases livrées</span></li>
       <li><strong>0 %</strong><span>de redevance</span></li>
     </ul>
   </div>
   <figure class="hero__video">
-    <video autoplay muted playsinline controls preload="auto" poster="/img/branding/ecran_demarrage_1200x675.png" width="1280" height="720">
+    <div class="hero__cadre">
+    <video autoplay muted playsinline controls preload="metadata" data-video-hero poster="/img/branding/ecran_demarrage_1200x675.png" width="1280" height="720">
       <source src="/media/intro_simpleengine.mp4" type="video/mp4">
     </video>
-    
+    </div>
   </figure>
 </section>
 
@@ -118,6 +120,24 @@
       <p>Windows, Linux, macOS, Steam Deck et navigateur web, avec les fonctions Steam intégrées. La prise en charge du mobile est en préparation.</p>
     </article>
   </div>
+</section>
+
+<section class="section section--sombre" id="en-action" data-section-clips hidden>
+  <div class="section__tete">
+    <p class="surtitre">En action</p>
+    <h2>Le moteur en mouvement</h2>
+    <p class="chapo">Séquences filmées dans SimpleEngine, sans montage ni retouche.</p>
+  </div>
+  <div class="clips" data-clips></div>
+</section>
+
+<section class="section" id="demos" data-section-demos hidden>
+  <div class="section__tete">
+    <p class="surtitre">Démos techniques</p>
+    <h2>À essayer dans le navigateur</h2>
+    <p class="chapo">Des scènes du moteur qui tournent directement dans votre navigateur, sans rien installer. Un navigateur compatible WebGPU est nécessaire (Chrome, Edge ou Firefox récents).</p>
+  </div>
+  <div class="demos" data-demos></div>
 </section>
 
 <section class="section section--sombre" id="galerie">
