@@ -2,7 +2,7 @@
 //! et caméra 2D. Scène 3D (phase 108) : même rendu que le jeu, avec une caméra libre.
 
 use client::hud::{Hud, visible_labels};
-use client::view::{SceneTextures, collect_sprites, load_image};
+use client::view::{SceneTextures, collect_sprites_with, load_image};
 use client::view3d::{SceneModels, has_3d};
 use client::view3d_texture::{Boxes, ModelBox, TextureTarget, render_texture};
 use egui::{Pos2, Rect, Vec2 as EVec2};
@@ -266,11 +266,16 @@ impl Viewport {
             None => {}
         }
         let advanced = client::view2d::has_advanced_2d(&mut engine.world);
-        let mut sprites = collect_sprites(&mut engine.world, alpha, &mut self.textures, &mut load)
-            .map_err(|e| format!("{e:#}"))?;
-        // Associe chaque sprite à son entité (même ordre que `collect_sprites`).
-        let ids = sprite_ids(engine);
-        self.last_sprites = ids.into_iter().zip(sprites.iter().copied()).collect();
+        self.last_sprites.clear();
+        let last_sprites = &mut self.last_sprites;
+        let mut sprites = collect_sprites_with(
+            &mut engine.world,
+            alpha,
+            &mut self.textures,
+            &mut load,
+            |id, sprite| last_sprites.push((id.unwrap_or(EntityId(0)), *sprite)),
+        )
+        .map_err(|e| format!("{e:#}"))?;
         let content = if advanced {
             let (renderer, scene) = self
                 .lit
@@ -606,14 +611,6 @@ fn covers(sprite: &Sprite, world: Vec2) -> bool {
 fn rotate(v: Vec2, angle: f32) -> Vec2 {
     let (s, c) = angle.sin_cos();
     Vec2::new(v.x * c - v.y * s, v.x * s + v.y * c)
-}
-
-fn sprite_ids(engine: &mut Engine) -> Vec<EntityId> {
-    let world = &mut engine.world;
-    se_core::sprites_in_order(world)
-        .into_iter()
-        .map(|e| world.get::<EntityId>(e).copied().unwrap_or(EntityId(0)))
-        .collect()
 }
 
 impl Viewport {

@@ -299,3 +299,30 @@ fn hdr_images_render_from_file_and_from_ktx2() {
         );
     }
 }
+
+/// Un grand niveau ne coûte que ce que la caméra en voit, sans changer un pixel.
+#[test]
+fn sprites_out_of_view_are_not_sent() {
+    let Some(mut r) = renderer() else { return };
+    let texture = r.load_texture(&checker()).unwrap();
+    let camera = Camera2d::new(Vec2::new(30.0, -12.0), 4.0);
+    let mut turned = Sprite::new(texture, camera.position + Vec2::X * 2.2, Vec2::ONE);
+    turned.rotation = 0.7;
+    let near = [
+        Sprite::new(texture, camera.position, Vec2::ONE),
+        // À cheval sur le bord.
+        turned,
+    ];
+    let mut level: Vec<Sprite> = (0..10_000)
+        .map(|i| {
+            let at = Vec2::new((i % 100) as f32 * 3.0 + 40.0, (i / 100) as f32 * 3.0);
+            Sprite::new(texture, at, Vec2::ONE)
+        })
+        .collect();
+    level.insert(5000, near[0]);
+    level.push(near[1]);
+    let alone = r.render(&camera, &near).unwrap();
+    let whole = r.render(&camera, &level).unwrap();
+    assert_eq!(r.sprites_mut().drawn(), 2);
+    assert!(alone.rgba() == whole.rgba(), "l'image a changé");
+}

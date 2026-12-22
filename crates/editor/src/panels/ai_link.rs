@@ -534,6 +534,8 @@ impl EditorUi {
 
     /// Pastille de la barre du haut : état des IA, un clic ouvre l'assistant.
     pub(super) fn ai_pill(&mut self, ui: &mut Ui, state: &EditorState) {
+        // Petite fenêtre : la pastille se réduit au lieu de recouvrir les menus.
+        const BESIDE_TEXT: f32 = 44.0;
         let status = state.ai_status();
         let dot = match status {
             AiStatus::Connected(_) => color::ok(),
@@ -548,7 +550,14 @@ impl EditorUi {
             AiStatus::Connected(names) => format!("Ouvertes : {}", names.join(", ")),
         };
         let label = status.label();
-        let pill = theme::pill(ui, &label, dot)
+        let whole =
+            crate::fx::text_width(ui, &label, &egui::FontId::proportional(12.5)) + BESIDE_TEXT;
+        let shown = if whole <= ui.available_width() {
+            label.as_str()
+        } else {
+            "IA"
+        };
+        let pill = theme::pill(ui, shown, dot)
             .interact(egui::Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         pill.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
