@@ -37,6 +37,7 @@ pub mod glide;
 pub mod ground3d;
 pub mod join;
 pub mod joints;
+mod knocks;
 pub mod layers;
 pub mod load;
 mod pairs;
@@ -67,6 +68,7 @@ pub use join::{JointEdit, add_joint, change_joint, joint_states, remove_joint};
 pub use joints::{
     Joint2d, Joint3d, JointKind, JointLine, JointMotor, JointState, Joints2d, Joints3d,
 };
+pub use knocks::{ContactKnocks, Knock, Rub};
 pub use layers::{CollisionLayer, CollisionMask};
 pub use physics3d::{
     Collider3d, DEFAULT_GRAVITY_3D, ExternalForce3d, KinematicMass, Physics3d, Physics3dConfig,

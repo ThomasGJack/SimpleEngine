@@ -6,6 +6,7 @@ use bevy_ecs::query::{Or, With};
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_audio::AudioEmitter;
+use se_audio::contact::{WorldSoundKind, WorldSounds, step_on};
 use se_command::{EntityId, Noise, Noises, SOUND_DB};
 use se_ecs::{Transform, Transform3d, parent_of};
 use se_physics::{BodyKind, RigidBody, RigidBody3d};
@@ -90,6 +91,8 @@ pub(crate) fn make_noises(world: &mut World, dt: f32) {
         .filter_map(|n| Some((n.source?, n.position)))
         .collect();
     let mut noises = Vec::new();
+    // Pas de ce tick, pour leur donner le son du sol : entité, position, vitesse.
+    let mut footsteps = Vec::new();
     let mut tracks = Vec::new();
     for (entity, id, flat, deep, maker, player, body2, body3, emitter, track) in query.iter(world) {
         let Some((position, is_flat)) = place(flat, deep) else {
@@ -128,6 +131,7 @@ pub(crate) fn make_noises(world: &mut World, dt: f32) {
             for (_, foot) in feet.iter().filter(|f| f.0 == *id) {
                 now.animated = ANIMATED_MEMORY;
                 let speed = speed.clamp(MIN_SPEED, MAX_SPEED);
+                footsteps.push((entity, *foot, speed));
                 noises.push(Noise {
                     position: *foot,
                     loudness: step_level(settings.steps, speed).max(0.1),
@@ -143,6 +147,9 @@ pub(crate) fn make_noises(world: &mut World, dt: f32) {
                 if now.travelled >= stride {
                     now.travelled = (now.travelled - stride).min(stride);
                     push(&mut noises, "step", step_level(settings.steps, speed));
+                    if !is_flat {
+                        footsteps.push((entity, position, speed));
+                    }
                 }
             } else {
                 now.travelled = 0.0;
@@ -170,12 +177,48 @@ pub(crate) fn make_noises(world: &mut World, dt: f32) {
         now.velocity = velocity;
         tracks.push((entity, now));
     }
+    noises.extend(knocks(world));
     noises.sort_by_key(|n| n.source);
     world.insert_batch(tracks);
+    footsteps.sort_by_key(|f| f.0);
+    let tick = world.get_resource::<se_core::Tick>().map_or(0, |t| t.0);
+    for (entity, position, speed) in footsteps {
+        #[allow(clippy::cast_possible_truncation)]
+        let seed = (tick as u32).wrapping_mul(7) ^ entity.index().index();
+        step_on(world, entity, position, speed, seed);
+    }
     let mut journal = world.get_resource_or_insert_with(Noises::default);
     for noise in noises {
         journal.push(noise);
     }
+}
+
+/// Objets qui se sont cognés à ce tick, au niveau calculé d'après leur matière. Un objet dont
+/// [`NoiseMaker::impact`] est réglé garde ce réglage.
+fn knocks(world: &mut World) -> Vec<Noise> {
+    let heard: Vec<Noise> = world
+        .get_resource::<WorldSounds>()
+        .map(WorldSounds::this_tick)
+        .unwrap_or_default()
+        .iter()
+        .filter(|s| s.kind == WorldSoundKind::Impact)
+        .map(|s| Noise {
+            position: s.position,
+            loudness: s.level,
+            kind: "impact".to_owned(),
+            source: s.source,
+            flat: false,
+        })
+        .collect();
+    heard
+        .into_iter()
+        .filter(|n| {
+            n.source
+                .and_then(|id| se_ecs::find_entity(world, id))
+                .and_then(|e| world.get::<NoiseMaker>(e))
+                .is_none_or(|m| m.impact <= 0.0)
+        })
+        .collect()
 }
 
 #[cfg(test)]

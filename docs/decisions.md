@@ -430,7 +430,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Sujet | Décision | Raison |
 |---|---|---|
 | Dépendances | **Aucune nouvelle** : `se_chat` (serde, toml, thiserror, glam) et `se_voice` (idem ; `image` + `ab_glyph` en dev pour la capture) | Tout est déjà dans le workspace |
-| Codec | IMA ADPCM 4 bits maison, 8 kHz mono, trames de 20 ms indépendantes (en-tête = état du prédicteur) : 80 o d'audio, 92 o par trame descendante ≈ 4,6 Ko/s par voix. Trait `VoiceCodec` pour brancher Opus plus tard | Opus ≈ 2× plus compact mais bibliothèque C (cmake, liaison par plateforme) ; ADPCM = Rust pur, déterministe, une perte ne corrompt pas la suite |
+| Codec (remplacé par Opus, phase 130) | IMA ADPCM 4 bits maison, 8 kHz mono, trames de 20 ms indépendantes (en-tête = état du prédicteur) : 80 o d'audio, 92 o par trame descendante ≈ 4,6 Ko/s par voix. Trait `VoiceCodec` pour brancher Opus plus tard | Opus ≈ 2× plus compact mais bibliothèque C (cmake, liaison par plateforme) ; ADPCM = Rust pur, déterministe, une perte ne corrompt pas la suite |
 | Transport | Voix sur le canal non fiable de `renet2`, 1er octet `KIND_VOICE_UP` (6) / `KIND_VOICE_DOWN` (7) ; chat en JSON fiable : `ClientMessage::Chat` de la phase 41 (modération : sourdine, spam, toxicité) puis `se_chat` (commandes, canaux, portée), renvoyé par `ServerMessage::ChatMessage` avec le message `se_chat` opaque ; `PROTOCOL_VERSION` 12 | Une voix en retard ne vaut rien : pas de renvoi ; une seule entrée du chat, modérée avant d'être routée ; le réseau ne dépend pas du chat |
 | Routage | Serveur : chaque trame repart vers les auditeurs dans le rayon (25 m, grille), avec un **gain calculé par le serveur** (courbe `inverse` par défaut, plein volume sous 1,5 m, 0 au rayon) ; radio = même fréquence, pleine voix sans limite de distance ; téléphone 1 à 1 ; canaux nommés (`/vc`) | Serveur autoritaire : un client ne peut pas s'entendre « de loin » ; le client n'a qu'à appliquer le gain |
 | Débit | Au plus **4 voix par auditeur** et par tick (les plus fortes, radio/téléphone d'abord), voix sous 1 % non transmises → ≤ 18,4 Ko/s de voix par joueur même dans une foule | Objectif < 20 Ko/s par joueur (CLAUDE.md §9) |
@@ -770,7 +770,7 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Briques C à remplacer | `zstd` : fait en phase 148. `ring` / `aws-lc` : gardés, voir « Tout Rust (phase 148) » | La règle ne doit pas coûter en débit ni en sécurité |
 | Moteur physique | `rapier` gardé, modifié si besoin : réglages et points d'extension d'abord, copie modifiée ensuite, chaque changement noté ici | Rust, déterministe, multicœur depuis 0.35 ; une copie oblige à reporter les mises à jour |
 | Logique multicœur | Autorisée par les phases 112 et 117 si le résultat reste identique au bit près avec 1 ou N fils ; d'ici là, un seul fil | Garde la règle du déterminisme |
-| Voix | Opus par une bibliothèque Rust (phase 130), à la place de l'ADPCM maison | Moins de débit à qualité égale |
+| Voix | **Fait.** Opus par une bibliothèque Rust (phase 130), à la place de l'ADPCM maison | Moins de débit à qualité égale |
 | Texte | Mise en forme par une bibliothèque Rust (phase 143) | Écritures arabe, hébraïque et indiennes |
 | Mobile | Android et iOS deviennent des plateformes officielles (phase 147) | Objectif du moteur |
 | API Luau | Une seule table décrit chaque fonction (types, explication, exemple) ; complétion, fichier `.d.luau`, wiki, MCP et tests en sortent. Les nouvelles fonctions prennent des arguments à la suite, contrôlés avant l'appel ; les services de gameplay gardent leur table d'arguments, partagée avec le MCP (phase 136) | Une documentation écrite à part finit fausse ; un débutant lit `camera.follow(self)` sans aide |
@@ -1281,6 +1281,25 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 
 Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 dB, ETC2 42,5 dB. Normales : BC5 53,5 dB, ASTC 52,2 dB, EAC 54,5 dB. HDR : 1,1 % d'erreur moyenne en BC6H, 0,1 % en RGB9E5.
 
+## Sons du monde (phase 130) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Origine des sons | Calculés : chaque objet a ses modes de vibration, tirés de sa matière (phase 152), de sa forme et de son poids. Aucun fichier son | Tout couple de matières sonne, y compris celles ajoutées par un jeu |
+| Force du choc | Vitesse d'approche au point touché, juste avant le contact, relevée dans la physique ; énergie des vibrations limitée à la moitié de celle du choc | L'élan échangé compte aussi le rebond et donnerait un choc trop fort |
+| Durée du choc | Formule de Hertz ; un sol meuble (terre, sable) crisse au lieu de résonner | Elle fixe la brillance : dur et léger = aigu |
+| Amortissement | Métaux : Cremer et Heckl. Brique, béton cellulaire, aggloméré, aluminium : table de Hopkins. Les autres matières ont un ordre de grandeur, pas une mesure | Aucune table libre ne couvre tout |
+| Frottements et pas | Niveau réglé sur des cas connus (caisse traînée, marche), forme calculée | Pas de formule simple pour la rugosité réelle ; à ne pas présenter comme une mesure |
+| Objet sans matière | Contreplaqué s'il bouge, béton s'il est fixe, terre pour le terrain | Un débutant entend un son plausible sans rien régler |
+| Écart entre faible et fort | 50 dB réels rendus par 20 dB à l'écoute | Un pas et un tonneau qui tombe diffèrent de 70 dB : le pas serait inaudible |
+| En ligne | Le serveur envoie la description du contact (matières, forme, vitesse), jamais le son ; 2 Ko/s au plus par joueur, les plus forts d'abord ; joué au tick affiché | Le son tombe avec l'image, qui a un léger retard sur le serveur |
+| Pas du joueur | Envoyés par le serveur comme les autres, donc entendus avec le retard de la connexion | Une seule règle ; à prédire chez le joueur si ce retard gêne |
+| Joueurs reconnus sans script | Le serveur pose l'étiquette `Player` même sans dossier de ressources | Sans elle, ni pas ni zone ne voyaient les joueurs d'un jeu sans script |
+| Coût | 1000 caisses qui tombent ou glissent ensemble : aucun écart mesurable par tick une fois les modes gardés en mémoire (64 objets) | Le premier calcul coûte 0,3 ms, les suivants 0,01 ms |
+| Voix | Opus par `ruopus` (MIT, Rust pur, aucune dépendance), 16 kHz, 16 kbit/s, mode voix imposé (SILK, bande moyenne) | Le choix automatique de la bibliothèque donne une voix moins bonne à ce débit |
+| Mesure de la voix | PESQ, huit enregistrements réels. ADPCM 33 kbit/s : 3,51 en bande téléphone, 2,66 en bande large. Opus 17 kbit/s : 3,91 et 3,58. Encodage 53 µs, décodage 15 µs par trame de 20 ms | Meilleur partout pour la moitié du débit ; l'ADPCM ne reste dans le code que comme point de comparaison |
+| Trame perdue | Reconstruite par le décodeur, jusqu'à 100 ms | Une perte ne fait plus de trou |
+
 ## Image finale (phase 124) — 2026-12-22
 
 | Sujet | Décision | Pourquoi |
@@ -1426,3 +1445,21 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Objets nouveaux | Jusqu'à 64 à la fois, ils entrent parmi les mobiles ; au-delà, le décor est refait avec eux ; un mobile immobile pendant 600 images rejoint le décor | Poser un objet ne coûte pas une reconstruction, charger une cellule n'encombre pas les mobiles |
 | Liste des modèles dans la fenêtre du jeu | L'image montrée prend la liste à la scène au lieu de la copier ; les images intermédiaires de la phase 122 la déplacent, puis elle est remise en place au bit près et rendue. Un numéro de révision empêche une liste plus ancienne de resservir | Sans cela, une scène de 100 000 objets immobiles était relue et recopiée à chaque image |
 | Champ de Lueur | Seule la boîte qui contient l'ancienne et la nouvelle place des objets changés est effacée puis réassemblée ; tout est refait au-delà de 256 changements, pour une image isolée, ou si le dernier assemblage a manqué de place | Résultat identique au bit près à une reconstruction complète (test `partial_updates_give_the_same_field_as_a_full_build`) |
+
+## Outils pour les créateurs (phase 164)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Accord | Deux cases décochées (plantages, statistiques), refus aussi visible que l'accord, question posée une fois, changement d'avis par l'action `privacy` | RGPD : un accord est libre, précis et réversible |
+| Refus | Aucune connexion ouverte et rien d'écrit dans la file d'envoi, vérifié par un faux serveur qui compte les connexions | C'est la seule preuve qui vaille |
+| Données | Numéro au hasard, début arrondi à l'heure, noms de dossiers personnels retirés, derniers messages du jeu jamais envoyés | Le journal peut contenir une discussion |
+| Adresses | `https` obligatoire hors de la machine, aucune redirection suivie | L'accord donné pour un serveur ne vaut pas pour un autre |
+| Fiche de plantage | Empreinte : fichier, fonction et forme du message ; la ligne n'y entre que si la fonction est inconnue | Un bug garde sa fiche quand le fichier bouge un peu |
+| Niveau abandonné | Dernier niveau d'un joueur qui n'est pas revenu depuis 7 jours (réglable) | Un joueur qui dort n'a pas abandonné |
+| Hébergement | Programme `se_creator` à part, fichiers lisibles, ou routes ajoutées au portail si son dossier contient `createurs/` | Le créateur reste maître des données ; un portail déjà en ligne ne change pas |
+| Jeton du créateur | Dans le dossier de l'utilisateur, jamais dans le `.seproj`, masqué dans le journal IA | Un projet partagé n'ouvre pas le tableau de bord |
+| Serveur d'essai | Port 7950 de `127.0.0.1`, relancé tout seul à la lecture des chiffres | Essayer sans rien publier |
+| Parties en ligne | Compte sans e-mail, relié à un autre PC par un code de huit lettres valable dix minutes et une seule fois ; code saisi à l'écran lettre par lettre | Aucune donnée personnelle ; marche à la manette |
+| Conflit | Rien n'est écrasé : garder celle de ce PC, celle en ligne, ou les deux | Le joueur seul sait laquelle compte |
+| Contenu d'une partie | Toute la scène et l'état des scripts, au tick suivant l'appel | L'état vit dans l'ECS : rien à lister pour un débutant |
+| Multijoueur | `save.*` refusé sur un serveur ; l'accord n'est pas demandé quand on rejoint une partie en ligne | Les personnages y sont gardés par la persistance du serveur ; la question en ligne viendra avec l'écran de connexion |
