@@ -138,6 +138,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Reprise après une perte de la carte graphique.** Le pilote reste chargé pendant la reprise, et `get_gpu_recovery` donne le temps de chaque étape (`last_steps`).
+
+- **Corps mous.** Une balle de mousse lancée au sol roule puis s'arrête, au lieu de se balancer plus d'une minute, et un corps mou posé coûte près de trois fois moins de calcul.
 - **Un jeu 3D s'ouvre plus vite.** Le moteur prépare d'abord les effets que montre la première image ; les autres se préparent pendant que le jeu tourne. En attendant, la fenêtre montre une barre et répond, sur ordinateur aussi. La console dit en combien de temps vient la première image.
 - **Ombres au pied des objets, même en qualité basse.** À 18 m, l'ombre d'un personnage commençait jusqu'à 30 cm plus loin que ses pieds ; elle part maintenant du pied. La lumière ne passe plus en rayures sous une voiture garée.
 - **Points sombres sur les façades.** Le mur à fenêtre du kit de ville laissait voir des pixels de l'intérieur entre ses faces et à la jointure de deux murs ; les faces partagent maintenant leurs coins et la jointure est fermée.
