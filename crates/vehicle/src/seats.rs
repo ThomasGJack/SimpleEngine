@@ -292,17 +292,29 @@ pub fn exit_vehicle(world: &mut World, passenger: Entity, force: bool) -> Result
 #[must_use]
 pub fn nearest_free_vehicle(world: &mut World, at: Vec3) -> Option<Entity> {
     // Un véhicule conduit par un bot (`VehicleAi`) n'est pas libre.
-    let mut q = world
-        .query_filtered::<(Entity, &Vehicle, &VehicleState, Option<&Seats>), Without<VehicleAi>>();
+    // Chez un joueur en ligne, un véhicule garé n'a que sa place dans la scène, sans état simulé.
+    let mut q = world.query_filtered::<(
+        Entity,
+        &Vehicle,
+        Option<&VehicleState>,
+        Option<&Transform3d>,
+        Option<&Seats>,
+    ), Without<VehicleAi>>();
     let mut best: Option<(f32, Entity)> = None;
-    for (entity, v, state, seats) in q.iter(world) {
+    for (entity, v, state, placed, seats) in q.iter(world) {
+        let Some(position) = state
+            .map(|s| s.position)
+            .or_else(|| placed.map(|t| t.translation))
+        else {
+            continue;
+        };
         let occupied = seats.map_or(0, Seats::count);
         if occupied >= v.seat_count() {
             continue;
         }
-        let d = Vec2::new(state.position.x - at.x, state.position.z - at.z).length();
+        let d = Vec2::new(position.x - at.x, position.z - at.z).length();
         let reach = v.params.length() * 0.5 + ENTER_REACH;
-        if d <= reach && (state.position.y - at.y).abs() < 4.0 && best.is_none_or(|(b, _)| d < b) {
+        if d <= reach && (position.y - at.y).abs() < 4.0 && best.is_none_or(|(b, _)| d < b) {
             best = Some((d, entity));
         }
     }

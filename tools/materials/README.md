@@ -58,6 +58,10 @@ python3 -I tools/materials/import_heat.py <dossier des sources>
 
 Un matériau du projet (`.semat`) accepte les mêmes grandeurs.
 
+## Électricité (phase 155)
+
+`crates/matter/data/electric.toml` est écrit à la main : résistivité à 20 °C et coefficient de température des métaux et de l'eau, chacun avec sa source dans `sources.toml`. Un matériau sans valeur est isolant et rapporté comme tel.
+
 ## Règles
 
 - MatWeb n'est pas utilisable (redistribution interdite) : ses valeurs sont refusées par le script, même recopiées ailleurs.

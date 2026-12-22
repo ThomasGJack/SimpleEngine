@@ -355,7 +355,7 @@ impl Journey {
     ///
     /// # Errors
     /// Éditeur impossible à créer ; un échec du parcours est dans le [`Report`].
-    pub fn play(&self, dir: &Path) -> Result<(Report, HeadlessEditor), String> {
+    pub fn play(&self, dir: &Path) -> Result<(Report, Box<HeadlessEditor>), String> {
         let started = Instant::now();
         let mut player = Player::new(self, dir)?;
         let mut done = 0;
@@ -385,19 +385,28 @@ impl Journey {
 
 /// Éditeur en train de rejouer un parcours.
 struct Player {
-    editor: HeadlessEditor,
+    /// Sur le tas : l'éditeur entier pèse plus de 200 Ko, trop pour la pile d'un fil.
+    editor: Box<HeadlessEditor>,
     dir: PathBuf,
     /// Jeu déjà compilé, copié par le bouton « Build » au lieu d'attendre une compilation.
     runtime: Option<PathBuf>,
 }
 
+/// Éditeur sans fenêtre neuf dans `dir`. Fonction à part : la pile prise par sa construction est
+/// rendue avant de dessiner la première image.
+#[inline(never)]
+fn open_editor(dir: &Path) -> Result<Box<HeadlessEditor>, String> {
+    let mut state = EditorState::new(dir.join("brouillon"), dir.join("mcp.toml")).map_err(debug)?;
+    state.recent_file = dir.join("projets.json");
+    HeadlessEditor::new(state, WINDOW)
+        .map(Box::new)
+        .map_err(debug)
+}
+
 impl Player {
     fn new(journey: &Journey, dir: &Path) -> Result<Self, String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("« {} » : {e}", dir.display()))?;
-        let mut state =
-            EditorState::new(dir.join("brouillon"), dir.join("mcp.toml")).map_err(debug)?;
-        state.recent_file = dir.join("projets.json");
-        let mut editor = HeadlessEditor::new(state, WINDOW).map_err(debug)?;
+        let mut editor = open_editor(dir)?;
         editor.ui.welcome.set_parent(dir);
         match &journey.project {
             Some(template) => {

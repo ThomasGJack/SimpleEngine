@@ -68,6 +68,15 @@ pub enum Signal {
         /// Puissance (W) au moment du signal.
         power: f32,
     },
+    /// Un appareil électrique s'allume, s'éteint ou tombe en panne (phase 155).
+    Power {
+        /// Appareil ou câble.
+        entity: EntityId,
+        /// `true` : il marche.
+        on: bool,
+        /// Ce qui l'a arrêté.
+        fault: Option<se_ecs::Fault>,
+    },
     /// Fin d'un trajet demandé par un script (`nav.go_to`).
     Arrive {
         /// Entité qui se déplaçait.
