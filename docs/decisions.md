@@ -938,6 +938,44 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 
 Limites connues, à reprendre par la phase indiquée : destruction et corps mous dans l'eau (119) ; ombres et caustiques dans le liquide (121) ; incandescence de la lave et changements d'état (154) ; poussée et pression des gaz (156) ; vagues, mélange et éclaboussures (161). Un objet mouillé prend le frottement « mouillé » même s'il sort de l'huile, et le tube de vidange ignore la tension de surface.
 
+## Gaz, pression et pneumatique (phase 156) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Loi des gaz | Équation de Peng-Robinson, constantes par gaz dans `gas_state.toml` ; gaz parfait aux faibles pressions par le même calcul | Moins de 2 % d'écart avec CoolProp jusqu'aux pressions d'une bouteille ; un gaz parfait ne se liquéfie pas et se trompe nettement pour le CO₂ ou le butane |
+| Volume | Une seule pression, température et composition par volume | Suffit pour une pièce ou une bouteille et coûte presque rien ; pas de couche de gaz au plafond |
+| Débits | Barré de Saint-Venant pour un trou, Darcy et Haaland pour un tuyau, bloqués à la vitesse du son | Lois des manuels, sans réglage |
+| Vérins | Moteur de glissière de la phase 116 dont la force vient de la pression | Le vérin pousse de vrais corps et se bloque contre ce qui résiste |
+| Éclatement | Selon la limite de la matière de la paroi et son épaisseur ; sous une pression extérieure, flambage (Windenburg et Trilling pour un cylindre, un cinquième de Zoelly pour une sphère) | Une cuve mince s'écrase sous le vide bien avant que sa matière ne cède, comme en vrai |
+| Explosion de gaz | Vraie combustion dans le volume (oxygène, limites d'inflammabilité, vitesse de flamme), puis la paroi cède | Trop ou trop peu de gaz n'explose pas, comme en vrai |
+| Nuage à l'air libre | 5 % de l'énergie part dans l'onde de choc | Valeur courante de la méthode de l'équivalent TNT |
+| Onde de choc | Kinney et Graham en champ libre ; derrière un mur, il en reste 30 % (choix de notre part) | Mesures réelles ; suivre l'onde autour de chaque mur demanderait une simulation de fluide |
+| Vitres et murs | Une onde longue compte double, une onde plus brève que l'oscillation du mur compte par son impulsion | Diagramme pression-impulsion ; une vitre casse bien plus loin qu'un mur, sans réglage |
+| Pneus | Fuite calculée dans l'état de la voiture, pas par un `GasVolume` ; raideur de 80 kN/m par bar, ordre de grandeur d'un pneu de tourisme | Le client prédit la voiture avec le même calcul ; un test compare la fuite à celle de `se_gas` |
+| Bouteille dans un feu | Six faces reçoivent les flammes de la phase 154 ; le gaz liquéfié refroidit la partie qu'il mouille, la partie sèche chauffe et perd sa résistance | C'est ainsi qu'éclate une bouteille dans un incendie ; le flux vient du feu de la phase 154, calé sur de petites flammes, donc un grand incendie met plus longtemps qu'en vrai |
+| Limites connues | Pas de chaleur de condensation ; l'eau n'entre pas par les trous ; l'aspiration d'un jet est un peu forte en altitude | À reprendre avec les fluides simulés (phase 161) |
+
+## Chaleur et feu (phase 154) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Emplacement | Données et lois dans `se_matter`, simulation dans un crate `se_heat` | Même découpage que les liquides |
+| Sources | Wood Handbook (USDA), FAA, NIST, FSRI, UCF, BRANZ et publications citées dans `sources.toml` ; une valeur estimée est marquée | Aucun nombre choisi pour l'effet |
+| Découpage | 64 cellules par objet en général, 512 au plus, plus une surface calculée par face | Une cellule épaisse ne sait pas quand sa surface s'allume ; la surface donne la bonne durée d'allumage sans grille fine |
+| Flamme | 24 à 34 kW/m² reçus par la surface en feu, extinction sous 26 kW/m² dégagés ou sous 14 % d'oxygène | Mesures publiées sur de petites flammes de paroi |
+| Propagation | Rayonnement et contact des flammes, puis avance de proche en proche ; aucune probabilité | Le même monde donne le même incendie |
+| Vent sur le feu | Vent moyen du lieu (phase 158), un mètre au-dessus de l'objet ; dans une pièce (`RoomAir`), seules les sources locales soufflent | Une flamme à l'abri d'un mur monte droit, un ventilateur la couche même dedans |
+| Dessin du feu | Déduit de `Heat` par le client à chaque image avec le rendu de la phase 123, sans rien écrire dans l'ECS ; foyers voisins réunis ; une entité qui porte son propre `SmokeFire` le garde | Rien à régler pour un débutant, rien de plus sur le réseau, et 8 volumes au plus suffisent à un incendie |
+| Rupture à chaud | La destruction (phase 119) multiplie la résistance d'un objet par `Heat.strength`, sans modifier le réglage `Breakable.strength` ; les débris gardent la chaleur et le combustible de l'objet | Un acier refroidi retrouve sa tenue, un bois brûlé non, et un mur renforcé par le créateur du jeu reste renforcé |
+| Calcul | Seuls les objets chauds, en feu ou chauffés sont calculés ; les échanges entre objets, tous les 4 ticks | 1000 tables froides : 0,01 ms par tick ; 50 en feu : 1,65 ms ; 1000 en feu : 24 ms |
+| Réseau | Seul `Heat`, arrondi, part chez les clients, 2 fois par seconde au plus | 10 clients, 6 objets en feu : 2,4 Ko/s par joueur en moyenne, 3,3 au pire |
+| Métal chaud | Couleur de la loi de Planck ; 100 cd/m² valent 1 dans l'image (`NITS_PER_UNIT`) | Le moteur n'a pas encore d'unité photométrique ; un acier à 750 °C rougit dans la pénombre et pas en plein soleil |
+| Objet consumé | Il disparaît quand il ne laisse que des cendres ; un métal entièrement fondu aussi | Un rideau brûlé ne doit plus arrêter les joueurs |
+| Habitants | Un vrai feu donne l'alerte de la phase 163 ; les lieux touchés ne sont détruits qu'à partir de trois objets brûlés | Une chaise brûlée ne détruit pas une maison |
+| Annulation | Un composant à retirer déjà parti, ou une entité à supprimer déjà disparue, ne bloque plus l'annulation | Une flamme d'allumage s'éteint seule ; annuler échouait ensuite |
+
+Limites connues : un objet de plusieurs dizaines de mètres est calculé grossièrement ; l'eau ne s'évapore qu'à l'ébullition ; jeter de l'eau sur une huile en feu ne projette rien ; une forme creuse est ramenée à une boîte de même volume et de même surface ; un feu de bois à plus de 25 cm d'un rideau ne l'allume pas toujours, comme en vrai.
+
 ## Vent réel (phase 158) — 2026-12-22
 
 | Sujet | Décision | Raison |
@@ -954,7 +992,7 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Son | Fabriqué par calcul : pression en `U³` (Curle), sifflement à la fréquence de Strouhal | Aucun fichier à fournir, et le son suit la rafale |
 | Personnages | `F = ½ ρ S v²` avec `S` = 0,75 m² (adulte habillé), retenue par les semelles `G = µ m g` ; au-delà, glissade à `(F − G) / m` ; inclinaison `tan θ = F / (m g)` | Lois vérifiées par formule ; un adulte de 75 kg glisse à 34 m/s, l'ordre de grandeur observé en ouragan |
 | Marche contre le vent | Vitesse réduite de la part `F / G` que les semelles emploient déjà, `F` étant comptée en plus du frein de l'air calme (de même pendant un saut) | Simple et continue jusqu'à l'arrêt ; dans le dos, le vent ne fait pas marcher plus vite |
-| Joueurs en ligne | Vent moyen, sans rafales ; l'élan donné par le vent voyage dans l'état de marche | Aucune correction mesurée à 62 m/s avec 100 ms de latence. Le client navigateur recalcule le même vent en terrain dégagé. Quand le décor abrite et que la carte des abris manque (calcul en cours, ou navigateur), le client ne prédit pas le vent et le serveur corrige |
+| Joueurs en ligne | Vent moyen, sans rafales ; l'élan donné par le vent voyage dans l'état de marche | Aucune correction mesurée à 62 m/s avec 100 ms de latence. Le client navigateur calcule le même champ ; sans fil à part, la carte des abris avance par morceaux de quelques millisecondes à chaque image. Le temps de ce calcul, après le chargement, les pas peuvent être corrigés |
 | Cheveux, jupes, capes | Pièces « souples » du catalogue (`soft`), simulées à l'écran pour les 12 personnages les plus proches, à moins de 30 m et dès 1 m/s | Aucun réglage pour un débutant ; sans vent, l'image et le coût ne changent pas |
 | PNJ de navigation | Ils se penchent et tombent, mais gardent leur vitesse de marche | Freiner une foule demanderait de lire le vent pour chaque agent |
 | Dépendances | Aucune nouvelle | |
@@ -1207,7 +1245,7 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Mesure avec les corps solides | Depuis la phase 139, les habitants s'évitent et ne se traversent plus, ce qui coûte plus cher. Conteneur à 4 cœurs, même séance, deux passes de 10 500 ticks par version : 3,3 ms par tick en moyenne au lieu de 3,9, et 4 % des ticks au-dessus de 5 ms au lieu de 13 %. Le gain vient des sens calculés sur plusieurs cœurs et de copies supprimées ; la journée est identique (mêmes activités aux mêmes heures). Les ticks restants au-dessus de 5 ms viennent surtout des recherches de chemin et de l'évitement aux heures de pointe : à remesurer sur le PC fixe. |
 | Départs simultanés | Un long trajet prend plus de place dans le budget de chemins du tick (une unité, plus une par 60 m) | Toute une ville qui part travailler étale ses recherches de chemin ; les petits trajets ne changent pas |
 | Sans modèle | Un PNJ sans modèle de dialogue raconte quand même ses souvenirs avec ces phrases | Un projet débutant marche sans rien entraîner |
-| Incendie | `raise_alert` et `clear_alert`, appelés par le jeu, par Luau ou par MCP ; les lieux touchés brûlent, puis sont détruits jusqu'à `lives.repair` | Point de branchement du feu simulé (phase 154), qui appellera ces deux fonctions |
+| Incendie | `raise_alert` et `clear_alert`, appelés par le jeu, par Luau, par MCP ou par un vrai feu (phase 154) ; les lieux touchés brûlent, puis sont détruits jusqu'à `lives.repair` | Branché sur le feu simulé (phase 154), qui appelle ces deux fonctions |
 | Relogement | D'abord là où un parent a déjà un lit, puis le logement libre le plus proche qui accueille toute la famille ; sinon le refuge | Les familles restent ensemble |
 | Calcul au loin | Un habitant est mis à jour une fois par seconde près d'un joueur, toutes les cinq secondes au loin, et jamais tous au même tick ; au-delà de la distance de gel de la navigation, il avance tout droit | Le temps écoulé est rattrapé d'un coup : la vie est la même, le calcul non |
 | Liens dans les scènes | Un composant déclare les entités qu'il cite (`ComponentRegistry::link_entities`) ; la scène et l'instantané du serveur écrivent ces liens avec des `id` propres au fichier, comme `Parent` | Les identifiants changent au chargement : sans cela, chacun se réveillait dans la maison d'un autre |
@@ -1229,7 +1267,8 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Qualité | Sur un téléphone, le préréglage de la scène devient « bas » et le jeu est limité à 60 images par seconde ; les effets réglés un à un par le créateur restent | Un préréglage choisi pour un PC ne tient pas sur un téléphone, et 120 images par seconde vident la batterie |
 | Première image 3D | Sur un téléphone, moteur 3D créé et première image dessinée hors écran sur un autre fil, avec une barre d'attente ; la partie commence ensuite | Compiler les shaders prend plusieurs secondes, et Android ferme un jeu qui ne lit pas ses événements pendant 5 secondes |
 | Mise en arrière-plan | Surface de rendu et carte son rendues, partie figée, réglages sauvés | Android ferme sans prévenir une application en arrière-plan |
-| Jeux en ligne | Refusés avec une explication, sauf s'ils ont un mode solo (`menu = true`) | Le client réseau a sa propre boucle, pas encore portée |
+| Jeux en ligne | La partie en ligne prend la fenêtre et la boucle du jeu en solo, au lieu de relancer l'exécutable ; adresse `127.0.0.1` refusée au build si le jeu n'a pas de mode solo | Un téléphone n'a qu'une fenêtre et ne relance pas un programme ; sur un téléphone, `127.0.0.1` est le téléphone |
+| Partie en ligne en arrière-plan | Rien n'est envoyé ; au retour, le client reprend sa session si le serveur a libéré la place | Android gèle l'application ; le serveur protège déjà les joueurs partis |
 | Essais | Émulateur sur les machines de GitHub | Ni les conteneurs ni le runner interne n'ont le kit Android |
 | Changement de réglage du téléphone | Le jeu déclare qu'il gère toutes les configurations, y compris les couleurs et polices du système | Sinon Android recrée l'activité et la partie repart de zéro |
 | Activité détruite par Android | État lu par JNI (`Activity.isDestroyed`, crate `jni`, déjà tiré par `android-activity`) quand le jeu est en arrière-plan ; le jeu se termine alors | winit ne transmet pas cet événement, et Android déclare bloqué un jeu qui ne se termine pas |
@@ -1250,7 +1289,8 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Commandes affichées | Seulement celles qui servent dans le contexte en cours | Un bouton de tir n'a rien à faire dans un menu |
 | Lecture du capteur | `ASensorManager` par `ndk-sys` (déjà tiré par `android-activity`), dans `crates/android`, sur son propre fil ; capteur éteint quand il ne sert pas | winit ne le donne pas ; 200 mesures par seconde sans dépendre de l'image, et sans vider la batterie |
 | Essai par une IA | `touch_play` pose des doigts sur la disposition du jeu, sans téléphone | Même code que l'écran tactile : ce que l'IA vérifie est ce que le joueur aura |
-| Limites connues | Le client en ligne n'a pas de commandes tactiles ; le gyroscope d'une manette n'est pas lu (`gilrs` ne le donne pas) ; précision du gyroscope pas encore mesurée sur un téléphone réel : dans l'émulateur, à 3 images par seconde, la vue a tourné de 35° pour environ 46° simulés | Phase 147 pour le jeu en ligne et le téléphone réel |
+| Parties en ligne | Mêmes manches et boutons, qui enfoncent les touches du client en ligne ; boutons choisis d'après ce que le joueur peut faire (porte, objet, véhicule, boutique) ; `touch_online.toml` pour les remplacer | Le jeu en ligne a ses propres touches, `touch.toml` parle de celles du jeu en solo |
+| Limites connues | Le gyroscope d'une manette n'est pas lu (`gilrs` ne le donne pas) ; gyroscope pas encore essayé sur un téléphone réel. Dans l'émulateur, à 4 images par seconde, la vue tourne de 45,6° pour 45,6° mesurés par le capteur ; les 35° lus d'abord venaient de l'essai (téléphone couché d'un coup, doigt compté en retard) et des trous de plus de 0,1 s, alors jetés | Phase 147 pour le jeu en ligne et le téléphone réel |
 
 ## Foules naturelles (phase 139)
 

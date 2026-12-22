@@ -122,8 +122,6 @@ pub struct WindField {
     sources: Arc<Vec<Placed>>,
     /// Souffle des appareils en vol : change à chaque tick, compté avec les rafales.
     washes: Arc<Vec<Placed>>,
-    /// Le décor abrite, mais sa carte n'est pas calculée.
-    guessed: bool,
 }
 
 impl WindField {
@@ -149,7 +147,6 @@ impl WindField {
             fading,
             sources,
             washes,
-            guessed: false,
         }
     }
 
@@ -164,6 +161,12 @@ impl WindField {
     #[must_use]
     pub fn mean_at(&self, p: Vec3) -> Vec3 {
         self.sample(p, false)
+    }
+
+    /// Souffle en `p` (m/s) des seules sources locales (ventilateurs…), murs compris.
+    #[must_use]
+    pub fn blown_at(&self, p: Vec3) -> Vec3 {
+        self.blown(self.sources.iter(), p)
     }
 
     /// Vent moyen en `p` (m/s) si le décor n'existait pas : charge de calcul d'un bâtiment.
@@ -196,17 +199,6 @@ impl WindField {
     #[must_use]
     pub fn reference(&self) -> Vec2 {
         self.ambient.wind
-    }
-
-    /// Le décor abrite du vent, mais on ne sait pas encore où : sa carte n'est pas calculée.
-    #[must_use]
-    pub fn is_guessed(&self) -> bool {
-        self.guessed
-    }
-
-    pub(crate) fn guessed(mut self, guessed: bool) -> Self {
-        self.guessed = guessed;
-        self
     }
 
     /// Aucun vent nulle part.
@@ -310,7 +302,7 @@ impl WindField {
                 }
             }
         }
-        still.mean += self.blown(self.sources.iter(), p);
+        still.mean += self.blown_at(p);
         still
     }
 

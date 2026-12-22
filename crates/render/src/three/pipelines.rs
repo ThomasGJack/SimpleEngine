@@ -42,6 +42,34 @@ pub(crate) fn compute(
     timed(|| device.create_compute_pipeline(desc))
 }
 
+/// Exécute `a` et `b` en même temps si un cœur est libre. Le pilote compile sur le fil qui crée le
+/// pipeline : en répartir la création divise le temps de chargement. Les pipelines créés comptent
+/// pour le fil appelant (temps cumulé des cœurs).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn both<A: Send, B: Send>(
+    a: impl FnOnce() -> A + Send,
+    b: impl FnOnce() -> B + Send,
+) -> (A, B) {
+    // Un fil qui attend peut exécuter le travail d'un autre moteur : chaque part a son compte.
+    fn counted<T>(run: impl FnOnce() -> T) -> (T, (u32, f32)) {
+        let outer = CREATED.with(Cell::take);
+        let out = run();
+        (out, CREATED.with(|c| c.replace(outer)))
+    }
+    let ((a, (na, ta)), (b, (nb, tb))) = rayon::join(|| counted(a), || counted(b));
+    CREATED.with(|c| {
+        let (count, total) = c.get();
+        c.set((count + na + nb, total + ta + tb));
+    });
+    (a, b)
+}
+
+/// Exécute `a` puis `b` : le navigateur n'a qu'un fil.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn both<A, B>(a: impl FnOnce() -> A, b: impl FnOnce() -> B) -> (A, B) {
+    (a(), b())
+}
+
 /// Pipelines créés sur ce fil depuis l'appel précédent, et temps passé (ms).
 pub(crate) fn take() -> (u32, f32) {
     CREATED.with(Cell::take)
