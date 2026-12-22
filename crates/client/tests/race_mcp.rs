@@ -288,6 +288,11 @@ fn a_changed_mind_keeps_the_game_coherent() {
     rig.ok("race_cars", json!({ "count": 2 }));
     assert_eq!(slots(&rig), 2);
     rig.ok("race_cars", json!({ "car": "Joueur", "color": "rose" }));
+    // Un mot règle la suspension ; un mot inconnu liste les choix.
+    rig.ok(
+        "race_cars",
+        json!({ "car": "Joueur", "suspension": "souple" }),
+    );
 
     // Un carré dessiné à plat, puis posé sur une île.
     let square = json!([[0, 0, 0], [100, 0, 0], [100, 0, 100], [0, 0, 100]]);

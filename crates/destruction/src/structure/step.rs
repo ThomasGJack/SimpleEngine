@@ -1077,6 +1077,7 @@ fn aftermath(
             let (point, why) = reason.unwrap_or((part.block.center.as_vec3(), "lost_support"));
             events.push((*entity, report(1, 1, why, point)));
             drop_whole(world, ruins, *entity, part);
+            physics.withdraw(*entity);
             fallen += 1;
             continue;
         }
@@ -1447,14 +1448,19 @@ fn hinges(all: &Structures, target: Entity, impact: &Impact) -> Option<Hinges> {
         (Some(a), None, _) | (None, Some(a), _) => vec![(a, 1.0)],
         (None, None, _) => return None,
     };
-    let resist: f64 = joints
-        .iter()
-        .map(|(i, w)| b.links[*i].plastic_moment() * w.abs())
-        .sum();
+    // La rotule se forme au plus faible : dans l'attache, ou dans la barre juste à côté.
+    let bar = if part.law.bends() {
+        let (u, v) = part.section(part.long_axis()).plastic();
+        u.min(v) * part.law.bending * part.strength
+    } else {
+        f64::INFINITY
+    };
+    let moment = |i: usize| b.links[i].plastic_moment().min(bar);
+    let resist: f64 = joints.iter().map(|(i, w)| moment(*i) * w.abs()).sum();
     if resist <= 0.0 {
         return None;
     }
-    let moment = b.links[joints[0].0].plastic_moment();
+    let moment = moment(joints[0].0);
     let length = 2.0 * part.block.half.max_element();
     let inertia = part.section(part.long_axis()).inertia();
     let elastic = moment * moment * length / (6.0 * part.law.young * inertia.0.min(inertia.1));

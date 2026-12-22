@@ -1859,6 +1859,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Tirages | Suite de Sobol mélangée par arbre (Owen, Burley 2020), un rang par pixel et par tirage réellement fait | Sans ce rang, un pixel éclairé une image sur deux ne verrait que la moitié des directions |
 | Cache de lumière | Table de hachage du monde (Binder 2019, Gautron 2020), lue à partir du premier rebond, sur les surfaces rugueuses non métalliques et loin du point précédent ; un chemin sur huit continue pour la tenir à jour ; un quart de la table est rangé à chaque image | Un chemin s'arrête sur une moyenne déjà connue : moins de rayons et moins de grain |
 | Pixels à tour de rôle | Un pixel n'est sauté que si sa moyenne a au moins 8 tirages et un grain relatif sous 60 % | Sauter la moitié des pixels sans condition augmentait l'écart en mouvement ; un seuil de 12 % ne saute presque rien et rendait la rue de nuit deux fois plus lente |
+| Ombre d'un objet qui bouge | Quand un objet bouge, la moyenne gardée est ramenée dans ce que permettent les 25 tirages voisins de l'image, puis pèse 6 tirages au plus | Le sol, lui, ne bouge pas : l'ombre y restait plusieurs images. Rien à payer dans une scène immobile |
 | Historique en mouvement | Relu avec les poids de Catmull-Rom, borné aux quatre pixels voisins | La moyenne simple de quatre pixels floutait un peu plus ombres et reflets à chaque image |
 | Tirage des sources | Arbre de boîtes descendu selon puissance / distance² (Conty Estevez et Kulla 2018), pour les objets lumineux et, au-delà de 64, pour les lampes | Tirée au hasard parmi des centaines, une lampe est presque toujours trop loin pour compter |
 | Filtre spatial | 25 voisins aux deux premiers passages, 9 aux trois suivants ; un pixel au grain sous 2 % n'est plus lissé | Presque deux fois moins de lectures, écart à la référence inchangé |
@@ -1939,6 +1940,9 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Feu | La résistance d'un élément est multipliée par `Heat.strength` (phase 154) | Un poteau d'acier de 4 cm porté à 1 000 °C lâche sa dalle quand la chaleur a gagné le cœur, en moins d'une minute |
 | Véhicules | Un corps qui heurte un élément passe par le choc de la phase 119 ; la matière dit s'il tient, plie ou casse | Rien de propre aux voitures : un rocher ou un avion fait de même |
 | Élan d'une voiture | Ce que l'élément absorbe avant de céder est rendu au véhicule (`Physics3d::give_reaction`), qui frappe avec la masse de son modèle | Une voiture traversait un poteau sans ralentir, et un camion pesait autant qu'une berline |
+| Voiture contre des débris | La physique pousse les morceaux comme si la voiture avait une masse infinie ; `se_vehicle::recoil` en déduit la masse mise en route et partage l'élan (choc mou) | Un muret de 1,9 t arrêtait net une berline à 70 km/h ; elle en garde la moitié |
+| Énergie d'un choc pour la tôle | `Recoil::energy` : énergie dissipée contre les objets poussés. Celle qui a plié ou brisé le décor n'y est pas ; `Reaction::point` donne le milieu des contacts | La déformation des voitures ne doit rien compter deux fois |
+| Barre de métal creuse | Une barre creuse garde sa section entière, et sa rotule se forme au plus faible de l'attache et de la barre | Une lisse de glissière comptait comme de l'acier plein et freinait six fois trop |
 | Débris | Un morceau coincé dans un tas ne peut pas partir à plus de 3 fois sa vitesse d'arrivée | Le moteur physique éjectait parfois un éclat à 24 m/s |
 | Poids d'un tas | Un corps au repos ne pousse pas plus fort que son poids et celui de ce qui repose sur lui, avec une marge de 1,5 (`burden.rs`) ; une articulation lève la limite | Un débris coincé entre le sol et une poutre la poussait avec 23 fois son poids et faisait tomber la travée voisine |
 | Fin d'un effondrement | Plus un morceau remue lentement et longtemps, plus la place où il compte pour posé s'élargit (6 mm, puis 5 cm au plus en 7 s) | Le calcul laisse ramper sans fin un angle pincé ; 2 morceaux remuent encore après 14 s, contre 50, et le débit tombe à 3,4 Ko/s |
@@ -1985,6 +1989,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Outils de mesure de l'IA | `audio_record`, `check_flashes`, `perf_baseline`, `perf_check`, `replay_record`, `session_record` et `brain_record_demo` rendent la scène éditée juste après | Mesurer faisait avancer le jeu : les objets tombaient sans annulation possible |
 | Registre de matériaux | Créé avec la première dépense ou le premier gain, dans la même annulation | Il était créé dans la scène dès la première lecture, sans annulation possible |
 | Lecture par l'IA | Un service de lecture ne change jamais la scène ; les scripts gardent la création du registre au premier appel | Demander l'heure ajoutait un objet |
+| Fichiers écrits par l'IA | Scripts, traductions et guide de style passent par `WriteFile` ; captures et contenus générés restent hors de l'historique | Un texte écrit à la main ne se refait pas, un modèle généré se refait avec la même graine |
 
 ## Version navigateur (chasse aux bugs) — 2026-12-22
 
@@ -2028,6 +2033,11 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Trajectoires | Solution exacte de Kepler à chaque pas, les autres astres et la poussée ajoutés par-dessus | Une orbite ne dérive pas, même avec un temps mille fois plus rapide |
 | Marcher en vol | Les passagers marchent dans une copie immobile de la cabine, à l'écart du monde (Y = −50 000 m) ; seul l'affichage les replace dans le vaisseau | Physique, prédiction et réseau restent ceux de la marche au sol : rien ne peut trembler, quels que soient la vitesse et le cap |
 | Vue des passagers | Le serveur envoie à un passager ce qui entoure sa cabine et ce qui entoure son vaisseau | Il voit les autres passagers et regarde par le hublot |
+| Pilotage en ligne | Le client n'envoie que ses touches, dans les entrées de déplacement existantes ; le serveur vérifie à chaque tick que le pilote est à bord (`Helm`, `HelmKeys` sur le vaisseau) | Protocole inchangé, et un client modifié ne peut rien faire de plus que tenir des touches |
+| Réponse aux commandes en ligne | Pas de prédiction chez le pilote : il voit le vol du serveur, comme tous | Un vaisseau est lourd, un aller-retour réseau s'y sent peu ; aucune correction visible |
+| Touche F et vaisseaux | Au pied : monter, aux commandes si elles sont libres. Aux commandes : les quitter. Près de la porte d'un vaisseau posé : descendre. Ailleurs à bord : piloter | Un débutant part et revient avec une seule touche ; `cabin.open = false` la désactive |
+| Pilote qui part | Un but de l'ordinateur de bord continue. Sinon, la navette tient l'altitude, une orbite se garde, et une fusée en vol va se poser | Quitter, tomber en panne de réseau ou descendre ne fait jamais chuter le vaisseau. Sans nouvelle depuis 0,5 s, les touches sont relâchées, la place est gardée |
+| Navette près du sol, en ligne | Sous 60 m elle se redresse quand on ne la tourne pas, et sa descente est limitée à 0,3 m/s par mètre de hauteur | Se poser à la main sans réglage. Les fusées gardent les vraies lois : G les pose |
 | Origine d'un vaisseau | Son nez, où se trouve l'amarre | Larguer un étage ne déplace pas l'entité |
 | Vaisseaux en réseau | Le client calcule leur place d'après leur trajectoire, sans recevoir de positions à chaque tick | 7,7 km/s font 380 m par tick : des positions interpolées trembleraient |
 | Temps accéléré | Refusé dès qu'il y a deux joueurs | Le temps est commun à tous |
@@ -2036,3 +2046,15 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Planète vue de l'espace | Celle qui paraît la plus grande est calculée au pixel dans le ciel ; les autres sont des globes dessinés plus près et plus petits dans la même proportion | Net à toute altitude, et pas de plan lointain à des millions de mètres |
 | Origine de l'image | Elle monte aussi avec la caméra au-dessus de 8 km | À 400 km de haut, la profondeur manquait de précision et des pièces se traversaient |
 | Exposition dans l'espace | Jamais plus forte qu'en plein jour | Le ciel noir faisait paraître la Terre toute blanche |
+
+## Roues et suspensions à l'écran — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Voitures des autres joueurs | Plongée et roulis déduits de leur mouvement, avec les ressorts de leur voiture | Rien de plus sur le réseau ; l'angle retombe sur la loi du poids reporté |
+| Conduite simple | La caisse penche à l'écran seulement (`body_lean`), la conduite ne change pas | Un débutant voit une voiture vivante sans perdre une conduite facile |
+| Roues | Chacune est posée sur le sol réel sous elle ; la caisse penche sans elles | Une roue ne quitte pas la route parce que la caisse roule |
+| Garde au sol | La caisse d'un modèle est posée à la hauteur de ses propres roues | Un modèle de Blender n'a pas toujours la garde au sol simulée : il flottait de 5 cm |
+| Grosse américaine | Ressorts à 1,25 et 1,35 Hz, barres plus fines : 3,6° de roulis à fond | Elle penchait autant qu'une berline |
+| Réglage simple | `suspension` souple, normale ou ferme : raideur × 0,62, 1 ou 1,7 | Un mot suffit ; chaque ressort reste réglable un par un |
+| Distance | Roues animées jusqu'à 70 m, 24 voitures au plus | Au-delà, le mouvement ne se voit plus et la voiture reste un seul modèle |
