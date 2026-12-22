@@ -305,6 +305,8 @@ pub struct Renderer3d {
     /// Phase 93 : pré-passe de profondeur des occulteurs (sans biais), par nombre
     /// d'échantillons MSAA.
     occluder_pipelines: Vec<(u32, wgpu::RenderPipeline)>,
+    /// Profondeur seule des objets opaques, par nombre d'échantillons (`Culling::depth_first`).
+    depth_pipelines: Vec<(u32, wgpu::RenderPipeline)>,
     shadow_shader: wgpu::ShaderModule,
     shadow_pipeline_layout: wgpu::PipelineLayout,
     /// Phase 120 : MSAA pour lequel tous les pipelines sont prêts ou prévus.

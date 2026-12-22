@@ -291,6 +291,33 @@ fn hulls_float_capsize_and_sink() {
 }
 
 #[test]
+fn a_boat_keeps_the_model_of_its_author() {
+    let mut rig = Rig::new("naval_modele");
+    sea(&mut rig);
+    let wish = json!({ "name": "vedette", "example": "bateau", "model": "models/port/vedette.glb", "position": [0, 0, 0] });
+    let error = rig.call("vehicle_design", wish.clone()).unwrap_err();
+    assert!(error.contains("introuvable"), "{error}");
+    let own = rig.assets.join("models/port/vedette.glb");
+    std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+    let glb = se_vehicle::models::kind_glb(se_vehicle::VehicleKind::Boat);
+    std::fs::write(&own, &glb).unwrap();
+    let id = rig.ok("vehicle_design", wish)["id"].clone();
+    // Ajouter une pièce ne remplace pas son dessin.
+    rig.ok(
+        "vehicle_part",
+        json!({ "id": id, "part": "coffre", "set": { "kind": "load", "size": [0.5, 0.3, 0.4], "mass": 40 } }),
+    );
+    let world = &mut rig.engine.world;
+    let shown: Vec<_> = world
+        .query::<(&se_vehicle::Vehicle, &se_ecs::Model3d)>()
+        .iter(world)
+        .map(|(_, m)| m.model.clone())
+        .collect();
+    assert_eq!(shown, ["models/port/vedette.glb"]);
+    assert_eq!(std::fs::read(&own).unwrap(), glb);
+}
+
+#[test]
 fn a_submarine_hears_holds_its_depth_and_gives_way() {
     let mut rig = Rig::new("naval_sousmarin");
     sea(&mut rig);

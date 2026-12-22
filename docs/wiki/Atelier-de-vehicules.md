@@ -123,6 +123,22 @@ Demande « un planeur de 18 m », « une montgolfière » ou « un hélicoptère
 
 Pour ton propre tableau de bord, mets `instruments` à `false` dans le plan et lis `vehicle.instruments` dans un script.
 
+## À bord
+
+Le conducteur et ses passagers s'assoient selon le siège et la hauteur du toit, mains sur le volant ou le guidon. Ils montent et descendent par la portière. Un gros choc les éjecte. Tout se règle seul ; pour un modèle dont l'intérieur est particulier, l'IA utilise `vehicle_cabin`, ou tu écris un bloc `cabin` dans le `.sevehicle` :
+
+```json
+"cabin": {
+  "cushions": [[-0.4, -0.02, 0.27], [0.4, -0.02, 0.27]],
+  "floor": -0.25,
+  "roof": 0.9,
+  "wheel": [-0.4, 0.28, -0.33],
+  "eject_speed": 13.0
+}
+```
+
+Les positions sont en mètres depuis le centre du véhicule, l'avant vers −Z. `cushions` donne le dessus de chaque siège, le conducteur d'abord. `eject_speed` est la perte de vitesse brutale (m/s) qui éjecte ; 0 pour jamais. Chaque ligne est facultative.
+
 ## Changer une pièce
 
 Clique sur une pièce de la liste : sa place, sa taille et ses réglages apparaissent. La masse, le centre de gravité et l'inertie sont recalculés depuis les pièces et leurs matériaux. Un lourd chargement à l'arrière lève l'avant ; un moteur plus fort demande des freins plus gros. L'atelier prévient quand quelque chose ne va pas : ailes trop petites, rotor trop faible, coque qui coule, ballasts insuffisants.
@@ -139,13 +155,14 @@ Chaque pièce a un état, de 100 % à 0. Elle s'use en servant, et un choc abîm
 
 | Outil | Rôle |
 |---|---|
-| `vehicle_design` | crée un véhicule d'une phrase, d'un exemple ou de pièces, et l'essaie |
+| `vehicle_design` | crée un véhicule d'une phrase, d'un exemple ou de pièces, et l'essaie ; `model` : votre propre `.glb` |
 | `vehicle_catalog` | liste pièces, réglages et bornes |
 | `vehicle_part` | change, ajoute ou retire une pièce |
 | `vehicle_trailers` | accroche, charge ou détache des remorques et des wagons |
 | `vehicle_arm` | place le bras d'un engin et sa charge |
 | `vehicle_rails` | pose une voie ferrée, ou une voie d'évitement le long d'une autre |
 | `vehicle_switch` | manœuvre un aiguillage |
+| `vehicle_cabin` | lit ou règle les places à bord : sièges, volant, toit, éjection |
 | `vehicle_bench` | banc d'essai, avec courbes |
 | `vehicle_leak` | perce, bouche ou remplit une coque |
 | `vehicle_sonar` | écoute sous l'eau |

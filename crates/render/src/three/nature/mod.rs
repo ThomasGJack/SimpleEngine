@@ -355,7 +355,7 @@ impl GrassPatch {
 
 /// Inverse calculé en `f64` : en `f32`, une caméra à 1 km de l'origine de l'image fausse la direction
 /// de chaque pixel, et les nuages de l'horizon, à plus de 100 km, glissent (phase 113).
-fn exact_inverse(view_proj: glam::Mat4) -> glam::Mat4 {
+pub(crate) fn exact_inverse(view_proj: glam::Mat4) -> glam::Mat4 {
     view_proj.as_dmat4().inverse().as_mat4()
 }
 
