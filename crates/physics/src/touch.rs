@@ -1,6 +1,7 @@
 //! Phase 127 : où poser la main sur un objet.
 
 use glam::Vec3;
+use rapier3d::prelude as rp;
 
 use crate::ColliderShape3d;
 
@@ -10,10 +11,6 @@ use crate::ColliderShape3d;
 #[must_use]
 pub fn touch_point(shape: &ColliderShape3d, scale: Vec3, from: Vec3) -> (Vec3, Vec3) {
     let scale = scale.abs();
-    let round = |center: Vec3, radius: f32| {
-        let normal = (from - center).try_normalize().unwrap_or(Vec3::Y);
-        (center + normal * radius, normal)
-    };
     match *shape {
         ColliderShape3d::Box { half_extents } => {
             let h = half_extents * scale;
@@ -34,11 +31,20 @@ pub fn touch_point(shape: &ColliderShape3d, scale: Vec3, from: Vec3) -> (Vec3, V
             normal[axis] = sign;
             (point, normal)
         }
-        ColliderShape3d::Sphere { radius } => round(Vec3::ZERO, radius * scale.max_element()),
-        ColliderShape3d::Capsule {
-            half_height,
-            radius,
-        } => round(Vec3::Y * from.y.clamp(-half_height, half_height), radius),
+        // Autres formes : le point le plus proche calculé par la physique.
+        _ => {
+            let Ok(solid) = shape.build(scale) else {
+                return (Vec3::ZERO, Vec3::Y);
+            };
+            let found = solid.project_local_point(rp::Vector::new(from.x, from.y, from.z), false);
+            let point = Vec3::new(found.point.x, found.point.y, found.point.z);
+            let out = if found.is_inside {
+                point - from
+            } else {
+                from - point
+            };
+            (point, out.try_normalize().unwrap_or(Vec3::Y))
+        }
     }
 }
 
@@ -55,6 +61,13 @@ mod tests {
         assert_eq!((p, n), (Vec3::new(0.2, 0.4, 0.5), Vec3::Y));
         let (p, n) = touch_point(&table, Vec3::ONE, Vec3::new(0.2, 0.1, 2.0));
         assert_eq!((p, n), (Vec3::new(0.2, 0.1, 0.5), Vec3::Z));
+        // Un tonneau se touche sur son flanc, une forme libre sur sa surface.
+        let barrel = ColliderShape3d::Cylinder {
+            half_height: 0.5,
+            radius: 0.3,
+        };
+        let (p, n) = touch_point(&barrel, Vec3::ONE, Vec3::new(1.0, 0.2, 0.0));
+        assert!(p.distance(Vec3::new(0.3, 0.2, 0.0)) < 1e-3 && n.distance(Vec3::X) < 1e-3);
         let (p, n) = touch_point(
             &ColliderShape3d::Sphere { radius: 0.25 },
             Vec3::splat(2.0),
