@@ -154,7 +154,7 @@ type Movable = (
 
 /// Tout ce qui décide qu'un objet posé tient face au vent. Tant que rien ne change, la réponse
 /// du tick précédent vaut encore.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 struct Rest {
     entity: Entity,
     place: Transform3d,
@@ -469,7 +469,6 @@ fn collect_pushes(
     }
     let bodies = bodies.query(world);
     for (rank, (entity, id, body, collider, t, forced)) in bodies.iter().enumerate() {
-        let known = cache.rests.get(rank).copied().flatten();
         // Ce qui trempe flotte ou glisse sur le fond : rien ne le retient.
         let submerged = id
             .filter(|_| !wet.is_empty())
@@ -485,7 +484,7 @@ fn collect_pushes(
         let rest = Rest {
             entity,
             place: *t,
-            shape: collider.shape,
+            shape: collider.shape.clone(),
             offset: collider.offset,
             density: collider.density,
             friction: collider.friction,
@@ -494,7 +493,9 @@ fn collect_pushes(
         if resting
             && body.kind == BodyKind::Dynamic
             && !collider.sensor
-            && known.is_some_and(|(k, margin)| k == rest && field.blast(t.translation) <= margin)
+            && let Some(Some((known, margin))) = cache.rests.get(rank)
+            && *known == rest
+            && field.blast(t.translation) <= *margin
         {
             if forced {
                 cache.pushes.push((entity, None));
@@ -513,7 +514,7 @@ fn collect_pushes(
         {
             continue;
         }
-        let foil = Airfoil::new(collider.shape, t.scale);
+        let foil = Airfoil::new(&collider.shape, t.scale);
         let mass = collider.density * foil.volume();
         if !(mass.is_finite() && mass > 0.0) {
             continue;

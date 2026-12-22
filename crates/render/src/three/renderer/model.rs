@@ -97,6 +97,8 @@ pub(super) struct GpuModel {
     pub(super) morph_names: Vec<String>,
     pub(super) materials: Vec<wgpu::BindGroup>,
     pub(super) bounds: (Vec3, Vec3),
+    /// Sommets écrits à chaque image par un calcul (tissu simulé).
+    pub(super) live: bool,
     pub(super) skeleton: Option<Skeleton>,
     /// Textures du modèle (vides quand il est déchargé, phase 94).
     pub(super) textures: Vec<wgpu::Texture>,
@@ -112,6 +114,11 @@ pub(super) enum UploadKind {
 }
 
 impl GpuModel {
+    /// La forme change d'une image à l'autre : squelette ou tissu simulé.
+    pub(super) fn is_animated(&self) -> bool {
+        self.live || self.skeleton.is_some()
+    }
+
     /// Maillages du niveau `lod` (0 = modèle complet).
     pub(super) fn level(&self, lod: u8) -> &[GpuMesh] {
         match lod.checked_sub(1) {
@@ -253,7 +260,7 @@ pub(super) fn instance_bounds(
         return (Sphere::unknown(), None);
     }
     // Os et blend shapes peuvent sortir de la boîte de repos.
-    let deformable = model.skeleton.is_some() || !model.morph_names.is_empty();
+    let deformable = model.is_animated() || !model.morph_names.is_empty();
     let sphere = Sphere::of_box(&i.transform, (lo, hi), if deformable { 1.5 } else { 1.0 });
     (sphere, Some(world_box(&i.transform, (lo, hi))))
 }
@@ -699,6 +706,7 @@ impl Renderer3d {
             },
             meshes,
             lods,
+            live: false,
             hlod_source,
             radius: (bounds.1 - bounds.0).length() * 0.5,
             morph_names,
@@ -759,7 +767,18 @@ impl Renderer3d {
     pub fn mesh_vertex_buffer(&mut self, id: ModelId, mesh: usize) -> Option<&wgpu::Buffer> {
         // Phase 94 : tampon écrit hors du moteur de rendu : le modèle n'est plus déchargé.
         self.residency.pin(id.0);
-        Some(&self.models.get(id.0 as usize)?.meshes.get(mesh)?.vertices)
+        let model = self.models.get_mut(id.0 as usize)?;
+        // Les niveaux de détail et la version fusionnée au loin garderaient l'ancienne forme.
+        model.live = true;
+        model.lods.clear();
+        model.hlod_source = None;
+        // Rayons et champ de Lueur aussi : la carte d'ombre prend le relais, comme pour un
+        // personnage.
+        self.lueur.forget_model(id.0);
+        if let Some(rt) = self.rt.as_mut() {
+            rt.tracer.remove_mesh((id.0, mesh));
+        }
+        Some(&model.meshes.get(mesh)?.vertices)
     }
 
     /// Remplace les sommets du maillage `mesh` du modèle `id` (même nombre de sommets).

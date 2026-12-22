@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use bevy_ecs::world::World;
-use se_ecs::{GpuLossRequest, GpuRecoveries};
-use se_render::{WindowRecovery, WindowRenderer};
+use se_ecs::{AdvancedRendering, GpuLossRequest, GpuRecoveries, HdrMode, HdrOutput};
+use se_render::{HdrChoice, HdrRequest, WindowRecovery, WindowRenderer};
 
 /// Délai entre deux essais tant que le pilote n'est pas revenu.
 const RETRY_EVERY: Duration = Duration::from_millis(250);
@@ -15,6 +15,8 @@ const RETRY_EVERY: Duration = Duration::from_millis(250);
 const GIVE_UP_AFTER: Duration = Duration::from_secs(30);
 /// Pertes tolérées dans [`LOSS_WINDOW`] : un GPU qui tombe sans arrêt est en panne.
 const MAX_LOSSES: usize = 5;
+/// Relecture de l'écran et des réglages HDR : la fenêtre peut changer d'écran.
+const HDR_CHECK_EVERY: Duration = Duration::from_millis(500);
 /// Fenêtre de comptage de [`MAX_LOSSES`].
 const LOSS_WINDOW: Duration = Duration::from_secs(60);
 
@@ -31,6 +33,8 @@ pub enum GpuState {
 
 struct Pending {
     recovery: WindowRecovery,
+    /// Vraie perte du GPU (sinon : passage en HDR ou retour, phase 124).
+    loss: bool,
     since: Instant,
     next_try: Instant,
 }
@@ -42,6 +46,8 @@ pub struct GpuRecovery {
     /// Reprise faite, première image pas encore affichée : début de la perte et raison.
     showing: Option<(Instant, String)>,
     losses: Vec<Instant>,
+    /// Dernière lecture de l'écran et des réglages HDR.
+    hdr_checked: Option<Instant>,
 }
 
 impl GpuRecovery {
@@ -75,9 +81,27 @@ impl GpuRecovery {
             eprintln!("[gpu] {reason} ; le rendu est relancé");
             self.pending = renderer.take().map(|r| Pending {
                 recovery: r.into_recovery(),
+                loss: true,
                 since: now,
                 next_try: now,
             });
+        } else if self
+            .hdr_checked
+            .is_none_or(|t| now.duration_since(t) >= HDR_CHECK_EVERY)
+            && let Some(r) = renderer.as_mut()
+        {
+            self.hdr_checked = Some(now);
+            let reopen = r.set_hdr(hdr_request(world));
+            publish_hdr(world, r);
+            if reopen {
+                eprintln!("[rendu] sortie HDR : {}", r.hdr_status().reason);
+                self.pending = renderer.take().map(|r| Pending {
+                    recovery: r.into_recovery(),
+                    loss: false,
+                    since: now,
+                    next_try: now,
+                });
+            }
         }
         let Some(pending) = &mut self.pending else {
             return Ok(GpuState::Ready);
@@ -87,7 +111,10 @@ impl GpuRecovery {
         }
         match pending.recovery.restore() {
             Ok(restored) => {
-                self.showing = Some((pending.since, pending.recovery.reason().to_owned()));
+                if pending.loss {
+                    self.showing = Some((pending.since, pending.recovery.reason().to_owned()));
+                }
+                publish_hdr(world, &restored);
                 self.pending = None;
                 forget_in_world(world);
                 *renderer = Some(restored);
@@ -118,6 +145,30 @@ impl GpuRecovery {
             record(world, since, reason);
         }
     }
+}
+
+/// Phase 124 : sortie HDR voulue par la scène (composant `AdvancedRendering`).
+fn hdr_request(world: &mut World) -> HdrRequest {
+    let mut query = world.query::<&AdvancedRendering>();
+    let Some(q) = query.iter(world).next() else {
+        return HdrRequest::default();
+    };
+    let given = |v: f32| (v > 0.0).then_some(v);
+    HdrRequest {
+        choice: match q.hdr {
+            HdrMode::Off => HdrChoice::Off,
+            HdrMode::Auto => HdrChoice::Auto,
+            HdrMode::On => HdrChoice::On,
+        },
+        paper_white: given(q.hdr_paper_white),
+        peak: given(q.hdr_peak),
+    }
+}
+
+/// Publie l'état de la sortie HDR (outil MCP `get_hdr_output`).
+fn publish_hdr(world: &mut World, renderer: &WindowRenderer) {
+    let value = serde_json::to_value(renderer.hdr_status()).unwrap_or_default();
+    world.insert_resource(HdrOutput(value));
 }
 
 /// Oublie ce que le monde gardait de l'ancien périphérique : tissus simulés sur le GPU et

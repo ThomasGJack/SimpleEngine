@@ -323,6 +323,7 @@ fn sanctions_rows(game: &GameServer, now: i64) -> Vec<Value> {
 /// Enregistre l'état des joueurs (rollback) et vérifie les seuils d'alerte. Appelé par
 /// [`GameServer::poll`].
 pub fn maintain(game: &mut GameServer) {
+    watch_actions(game);
     guard_pass(game);
     let now = Instant::now();
     if now >= game.admin.next_history {
@@ -424,6 +425,27 @@ pub fn on_events(game: &mut GameServer, events: &[ServerEvent]) {
             _ => {}
         }
     }
+}
+
+/// Phase 141 : gestes impossibles relevés par la validation des actions.
+fn watch_actions(game: &mut GameServer) {
+    let suspicions = game.actions.drain_suspicions();
+    if suspicions.is_empty() {
+        return;
+    }
+    let t = game.admin.started.elapsed().as_secs_f64();
+    let mut verdicts = Vec::new();
+    for s in suspicions {
+        if let Some(viewer) = game.net.viewer_info(s.player) {
+            verdicts.extend(game.admin.guard.observe_impossible_action(
+                now_unix(),
+                t,
+                &viewer.name,
+                &s.detail,
+            ));
+        }
+    }
+    handle_verdicts(game, verdicts);
 }
 
 /// Position d'une entité dans le plan de jeu (X, Y en 2D ; X, −Z en 3D).

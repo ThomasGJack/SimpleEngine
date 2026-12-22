@@ -525,7 +525,7 @@ pub fn describe_state(world: &mut World, id: Option<EntityId>) -> Result<Value, 
                 "l'entité {id} n'a pas de « Collider3d » : sans forme, le vent n'a pas de prise"
             ));
         };
-        let foil = Airfoil::new(collider.shape, t.scale);
+        let foil = Airfoil::new(&collider.shape, t.scale);
         let rotation = t.quat();
         let center = t.translation + rotation * (collider.offset * t.scale);
         let body = world.get::<RigidBody3d>(entity);

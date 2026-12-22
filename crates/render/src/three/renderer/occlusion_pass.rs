@@ -49,7 +49,7 @@ impl Renderer3d {
             }));
             // Boîte de test : exacte pour un modèle rigide, celle de la sphère (agrandie
             // pour les os et blend shapes) sinon ; lo > hi : bornes inconnues, gardé.
-            let deformable = model.skeleton.is_some() || !model.morph_names.is_empty();
+            let deformable = model.is_animated() || !model.morph_names.is_empty();
             let (lo, hi) = model.bounds;
             // Coque de contour : elle dépasse de la boîte du modèle, donc jamais écartée.
             let exact = !deformable && lo.cmple(hi).all() && lo.is_finite() && hi.is_finite();

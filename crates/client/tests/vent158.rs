@@ -280,12 +280,16 @@ fn grass_flag_and_smoke_lean_the_same_way_at_the_same_time() {
         s.engine.world.insert_non_send(system);
         let reach = cloth.iter().map(|p| p.x + 1.5).sum::<f32>() / cloth.len() as f32;
         println!("vent d'{name} : herbe {grass:+.3}, drapeau {reach:+.2} m, fumée {smoke:?}");
-        tilts.push((grass, reach, smoke.unwrap()));
+        // L'image montre bien le tissu simulé, pas sa forme de départ.
+        let shown = middle(&image, |[r, g, b]| r > 2.0 * g + 15.0 && r > 2.0 * b + 15.0).unwrap();
+        println!("drapeau dans l'image : {shown:.3}");
+        tilts.push((grass, reach, smoke.unwrap(), shown));
     }
-    let [(g1, f1, s1), (g2, f2, s2)] = tilts[..] else {
+    let [(g1, f1, s1, i1), (g2, f2, s2, i2)] = tilts[..] else {
         unreachable!()
     };
     assert!(g1 > 0.0 && g2 < 0.0, "herbe : {g1} puis {g2}");
     assert!(f1 > 0.4 && f2 < -0.4, "drapeau : {f1} puis {f2}");
+    assert!(i1 > i2 + 0.05, "drapeau dans l'image : {i1} puis {i2}");
     assert!(s1 > s2 + 0.1, "fumée : {s1} puis {s2}");
 }

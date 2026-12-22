@@ -28,6 +28,8 @@ pub struct Airfoil {
     round: bool,
     /// Sphère ou capsule : roule au lieu de basculer.
     rolls: bool,
+    /// Cylindre d'axe Y : roule quand il est couché.
+    wheel: bool,
 }
 
 /// Traînée d'un bloc à arêtes vives, face au vent, selon sa longueur rapportée à sa largeur :
@@ -53,10 +55,10 @@ pub struct AirPush {
 impl Airfoil {
     /// Forme de collision mise à l'échelle.
     #[must_use]
-    pub fn new(shape: ColliderShape3d, scale: Vec3) -> Self {
+    pub fn new(shape: &ColliderShape3d, scale: Vec3) -> Self {
         let scale = scale.abs();
         let pi = std::f32::consts::PI;
-        match shape {
+        match *shape {
             ColliderShape3d::Box { half_extents } => {
                 let h = half_extents * scale;
                 let face =
@@ -73,6 +75,7 @@ impl Airfoil {
                     volume: 8.0 * h.x * h.y * h.z,
                     round: false,
                     rolls: false,
+                    wheel: false,
                 }
             }
             ColliderShape3d::Sphere { radius } => {
@@ -85,6 +88,7 @@ impl Airfoil {
                     volume: 4.0 / 3.0 * pi * r.powi(3),
                     round: true,
                     rolls: true,
+                    wheel: false,
                 }
             }
             ColliderShape3d::Capsule {
@@ -103,8 +107,55 @@ impl Airfoil {
                     volume: pi * r * r * (2.0 * h + 4.0 / 3.0 * r),
                     round: false,
                     rolls: true,
+                    wheel: false,
                 }
             }
+            ColliderShape3d::Cylinder { .. }
+            | ColliderShape3d::Convex { .. }
+            | ColliderShape3d::Mesh { .. }
+            | ColliderShape3d::Compound { .. } => Self::of_surface(shape, scale),
+        }
+    }
+
+    /// Forme quelconque : surface vue le long de chaque axe et boîte englobante.
+    fn of_surface(shape: &ColliderShape3d, scale: Vec3) -> Self {
+        let Some(solid) = shape.polyhedron(scale) else {
+            return Self {
+                drag: Vec3::ZERO,
+                half: Vec3::splat(1e-3),
+                unit_inertia: Vec3::ONE,
+                volume: 0.0,
+                round: false,
+                rolls: false,
+                wheel: false,
+            };
+        };
+        let (mut seen, mut low, mut high) = (Vec3::ZERO, Vec3::INFINITY, Vec3::NEG_INFINITY);
+        for [a, b, c] in &solid.faces {
+            // Une surface fermée est vue deux fois, de l'avant et de l'arrière.
+            seen += (b - a).cross(c - a).abs() / 4.0;
+            low = low.min(a.min(b.min(*c)));
+            high = high.max(a.max(b.max(*c)));
+        }
+        let half = ((high - low) / 2.0).max(Vec3::splat(1e-4));
+        // Un creux est vu plusieurs fois : jamais plus que la boîte englobante.
+        let seen = seen.min(4.0 * Vec3::new(half.y * half.z, half.x * half.z, half.x * half.y));
+        let across = |axis: usize| seen[axis] * box_drag(half[axis], seen[axis].sqrt() / 2.0);
+        let wheel = matches!(shape, ColliderShape3d::Cylinder { .. });
+        let drag = if wheel {
+            // Cylindre court en travers (Hoerner), disque dans l'axe.
+            Vec3::new(0.8 * seen.x, across(1), 0.8 * seen.z)
+        } else {
+            Vec3::new(across(0), across(1), across(2))
+        };
+        Self {
+            drag,
+            half,
+            unit_inertia: solid.unit_inertia,
+            volume: solid.volume,
+            round: false,
+            rolls: false,
+            wheel,
         }
     }
 
@@ -140,6 +191,9 @@ impl Airfoil {
             return ROLLING * self.half.x;
         }
         let up = (rotation.inverse() * Vec3::Y).abs();
+        if self.wheel && up.y < up.x.max(up.z) {
+            return ROLLING * self.half.x;
+        }
         // Les deux axes les moins verticaux portent la base.
         if up.x >= up.y && up.x >= up.z {
             self.half.y.min(self.half.z)
@@ -246,9 +300,49 @@ impl Airfoil {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_convex_cube_catches_the_wind_like_a_box() {
+        let half_extents = Vec3::new(0.5, 0.3, 0.8);
+        let corners: Vec<Vec3> = (0..8)
+            .map(|i| {
+                let side = |bit: i32| if i & bit == 0 { -1.0 } else { 1.0 };
+                half_extents * Vec3::new(side(1), side(2), side(4))
+            })
+            .collect();
+        let points = serde_json::from_value(serde_json::json!({ "convex": { "points": corners } }));
+        let hull = Airfoil::new(&points.unwrap(), Vec3::splat(2.0));
+        let block = Airfoil::new(&ColliderShape3d::Box { half_extents }, Vec3::splat(2.0));
+        assert!(
+            hull.drag.distance(block.drag) < 0.01 * block.drag.length(),
+            "{} et {}",
+            hull.drag,
+            block.drag
+        );
+        assert!((hull.volume / block.volume - 1.0).abs() < 1e-3);
+        assert!(hull.unit_inertia.distance(block.unit_inertia) < 1e-3);
+    }
+
+    #[test]
+    fn a_barrel_stands_upright_and_rolls_on_its_side() {
+        let barrel: ColliderShape3d = serde_json::from_value(
+            serde_json::json!({ "cylinder": { "half_height": 0.45, "radius": 0.3 } }),
+        )
+        .unwrap();
+        let foil = Airfoil::new(&barrel, Vec3::ONE);
+        // De côté : 0,8 × largeur × hauteur (le polygone de la forme arrondit un peu).
+        assert!(
+            (foil.drag.x / (0.8 * 0.6 * 0.9) - 1.0).abs() < 0.03,
+            "{}",
+            foil.drag
+        );
+        assert!(foil.half_base(Quat::IDENTITY) > 0.25);
+        let lying = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+        assert!(foil.half_base(lying) < 0.01);
+    }
+
     fn block(x: f32, y: f32, z: f32) -> Airfoil {
         let half_extents = Vec3::new(x, y, z) / 2.0;
-        Airfoil::new(ColliderShape3d::Box { half_extents }, Vec3::ONE)
+        Airfoil::new(&ColliderShape3d::Box { half_extents }, Vec3::ONE)
     }
 
     #[test]
@@ -273,7 +367,7 @@ mod tests {
 
     #[test]
     fn a_light_ball_takes_the_speed_of_the_wind_without_passing_it() {
-        let ball = Airfoil::new(ColliderShape3d::Sphere { radius: 0.15 }, Vec3::ONE);
+        let ball = Airfoil::new(&ColliderShape3d::Sphere { radius: 0.15 }, Vec3::ONE);
         let (mass, dt) = (0.005, 0.05);
         let mut speed = 0.0;
         for _ in 0..200 {

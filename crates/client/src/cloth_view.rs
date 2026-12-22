@@ -386,6 +386,17 @@ impl ClothSystem {
             );
             let substeps = ((dt / ClothParams::default().dt).round() as u32).clamp(1, 12);
             state.cloth.step(gpu, substeps, &pins, &capsules);
+            // Le tissu est dans le repère du monde : sa boîte suit le corps.
+            let (low, high) = capsules
+                .iter()
+                .flat_map(|c| [c.a, c.b])
+                .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| {
+                    (lo.min(p), hi.max(p))
+                });
+            if low.is_finite() {
+                let margin = Vec3::splat(scale);
+                renderer.set_model_bounds(state.model, (low - margin, high + margin));
+            }
             state.last_capsules = capsules;
             instance.model = state.model;
             instance.transform = Mat4::IDENTITY;

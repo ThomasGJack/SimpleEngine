@@ -55,8 +55,10 @@ pub struct AccountProof {
 /// du serveur vers le client : décor de la ville vivante) ; 17 = phase 110 (composant
 /// `Parent` : un objet attaché suit son parent chez le client, sans instantané à lui) ;
 /// 18 = phase 115 (réglages du personnage dans `welcome`, état de marche exact du joueur dans
-/// son instantané, pose exacte des obstacles à l'arrêt).
-pub const PROTOCOL_VERSION: u32 = 18;
+/// son instantané, pose exacte des obstacles à l'arrêt) ;
+/// 19 = phase 141 (partie du corps et point d'arrivée dans un résultat de tir, portes, objets et
+/// armes répliqués, gestes confirmés par le serveur).
+pub const PROTOCOL_VERSION: u32 = 19;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -209,6 +211,42 @@ pub struct CombatEvent {
     /// Raison d'un échec ou d'un refus (lisible).
     #[serde(default)]
     pub reason: Option<String>,
+    /// Partie du corps touchée, dans un monde 3D (phase 141).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<BodyPart>,
+    /// Point d'arrivée de la balle (m) dans un monde 3D.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub point: Option<[f32; 3]>,
+}
+
+/// Partie du corps touchée par un tir (phase 141).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BodyPart {
+    /// Tête.
+    Head,
+    /// Torse.
+    Torso,
+    /// Bras.
+    Arms,
+    /// Jambes.
+    Legs,
+}
+
+impl BodyPart {
+    /// Toutes les parties.
+    pub const ALL: [Self; 4] = [Self::Head, Self::Torso, Self::Arms, Self::Legs];
+
+    /// Nom affiché.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Head => "tête",
+            Self::Torso => "torse",
+            Self::Arms => "bras",
+            Self::Legs => "jambes",
+        }
+    }
 }
 
 /// Type d'un message [`ServerMessage::Notice`].
