@@ -192,10 +192,27 @@ impl ModelCache {
         self.lent = reusable;
     }
 
-    /// Rend la liste après le dessin.
-    pub(crate) fn give_back(&mut self, instances: Vec<ModelInstance>, entities: Vec<Entity>) {
+    /// `true` si la liste de la révision `revision` est attendue.
+    pub(crate) fn wants(&self, revision: u64) -> bool {
+        !self.ready && self.lent && revision == self.revision
+    }
+
+    /// Rend la liste de la révision `revision` après le dessin. Une liste plus ancienne que la
+    /// dernière, ou rendue deux fois, ne sert que de mémoire.
+    pub(crate) fn give_back(
+        &mut self,
+        revision: u64,
+        instances: Vec<ModelInstance>,
+        entities: Vec<Entity>,
+    ) {
+        if self.ready {
+            return;
+        }
         self.instances = instances;
         self.entities = entities;
+        if revision != self.revision {
+            return;
+        }
         self.ready = std::mem::take(&mut self.lent)
             && self.instances.len() >= self.len
             && self.entities.len() >= self.len;
@@ -228,6 +245,37 @@ mod tests {
             Ok(ModelId(path.to_string_lossy().len() as u32))
         };
         collect_3d(world, &registry, alpha, models, &mut load).unwrap()
+    }
+
+    /// Fenêtre du jeu (phase 122) : la liste d'une image plus ancienne, encore montrée pendant
+    /// que la suivante est lue, ne resert jamais à la place de la nouvelle.
+    #[test]
+    fn an_older_list_never_comes_back() {
+        let mut world = World::new();
+        let mut kept = SceneModels::new("/assets");
+        let ids: Vec<Entity> = (0..50)
+            .map(|i| {
+                let place = Transform3d::from_xyz(i as f32, 0.0, 0.0);
+                world.spawn((Model3d::new("a.glb"), place)).id()
+            })
+            .collect();
+        let old = collect(&mut world, &mut kept, 1.0);
+        world.get_mut::<Transform3d>(ids[3]).unwrap().translation.y = 2.0;
+        let new = collect(&mut world, &mut kept, 1.0);
+        let wanted = new.instances.clone();
+        kept.recycle(old);
+        kept.recycle(new);
+        let revision = kept.model_revision();
+        let again = collect(&mut world, &mut kept, 1.0);
+        assert_eq!(kept.model_revision(), revision, "la liste resert");
+        assert_eq!(again.instances, wanted);
+        // Rendues dans l'autre ordre.
+        world.get_mut::<Transform3d>(ids[4]).unwrap().translation.y = 3.0;
+        let new = collect(&mut world, &mut kept, 1.0);
+        let wanted = new.instances.clone();
+        kept.recycle(new);
+        kept.recycle(again);
+        assert_eq!(collect(&mut world, &mut kept, 1.0).instances, wanted);
     }
 
     /// Toute suite de changements donne la même liste qu'une collecte neuve.
