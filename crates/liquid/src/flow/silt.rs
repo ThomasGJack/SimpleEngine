@@ -82,6 +82,31 @@ pub(super) const ROCK: u8 = 254;
 /// Pas du terrain (toit, pont) : rien ne s'y pose.
 pub(super) const BUILT: u8 = 255;
 
+/// Nom d'un sol, tel que `LiquidFlow::soil` l'attend.
+///
+/// # Errors
+/// Sol inconnu, avec la liste.
+pub fn soil_name(name: &str) -> Result<&'static str, String> {
+    let known = match name.trim().to_lowercase().as_str() {
+        "terre" | "earth" | "soil" => "dirt",
+        "sable" => "sand",
+        "gravier" | "galets" | "stones" => "gravel",
+        "argile" => "clay",
+        "herbe" => "grass",
+        "roche" | "pierre" | "stone" | "concrete" | "béton" => "rock",
+        other => {
+            return (SOILS.iter().map(|s| s.name).chain(["rock"]))
+                .find(|s| *s == other)
+                .ok_or_else(|| {
+                    format!(
+                        "sol « {name} » inconnu ; possibles : dirt (terre), sand (sable), gravel (gravier), clay (argile), grass (herbe), rock (roche, jamais creusée)"
+                    )
+                });
+        }
+    };
+    Ok(known)
+}
+
 /// Numéro du sol d'une couche peinte.
 pub(super) fn soil_of(layer: &str) -> u8 {
     match layer {

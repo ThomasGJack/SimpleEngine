@@ -432,6 +432,14 @@ fn fs_water(in: WaterOut) -> LiquidOut {
         // Derrière une goutte, on voit au loin à travers elle.
         let bottom = select(below / max(-down.y, 0.05), 3.0, beads);
         var hit = trace(in.world, down, min(bottom, FAR_UNDER_WATER), 40);
+        let here = (nature.view_proj * vec4<f32>(in.world, 1.0)).w;
+        if running && hit.found {
+            // La grille connaît la vraie profondeur. Un rayon qui touche plus loin est passé derrière
+            // une berge qui cache le fond, et une berge devant l'eau n'est pas le fond : dans les
+            // deux cas, le fond est là où la grille le dit.
+            let met = to_uv(nature.view_proj * vec4<f32>(in.world + down * hit.distance, 1.0));
+            hit.found = drawn_at(met) >= here && hit.distance < 0.95 * thick / max(-down.y, 0.05);
+        }
         var body = glow(layer, select(liquid.size.y, thick, running)) * light;
         if beads {
             let behind = textureSampleLevel(background, linear_sampler,
@@ -454,9 +462,11 @@ fn fs_water(in: WaterOut) -> LiquidOut {
             let lower = nature.view_proj * vec4<f32>(in.world + down * thick / max(-down.y, 0.05), 1.0);
             let slant = clamp(to_uv(lower), vec2<f32>(0.001), vec2<f32>(0.999));
             // Un objet plus proche que l'eau n'est pas le fond.
-            let inside = lower.w > 0.0 && drawn_at(slant) >= drawn_at(straight) * 0.98 - 0.1;
+            let inside = lower.w > 0.0 && drawn_at(slant) >= here;
             let ground = textureSampleLevel(background, linear_sampler, select(straight, slant, inside), 0.0).rgb;
-            body = ground * transmission(layer, 2.0 * thick) + glow(layer, thick) * light;
+            // Même chemin dans l'eau que si le rayon avait touché : sinon l'image se pointille.
+            let path = thick / max(-down.y, 0.05) + thick;
+            body = ground * transmission(layer, path) + glow(layer, thick) * light;
         }
         color += body * (1.0 - f);
         var foam = smoothstep(0.55, 0.95, in.crest) * 0.7;

@@ -14,6 +14,7 @@ use se_liquid::{LiquidDrops, stream::FlowReceiver, stream::FlowStream};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
 use se_net::{ClientOptions, ClientState, MoveInput, NetClient, ServerConfig};
 use se_physics::{Collider3d, ColliderShape3d, Physics3dConfig};
+use se_terrain::TerrainWear;
 use serde_json::{Value, json};
 use server::GameServer;
 
@@ -37,12 +38,22 @@ struct Table {
 }
 
 impl Table {
-    fn new() -> Self {
-        let assets = std::env::temp_dir().join(format!("se_gouttes_{}", std::process::id()));
+    fn new(name: &str, ground: &Value) -> Self {
+        let assets = std::env::temp_dir().join(format!("se_{name}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&assets);
         std::fs::create_dir_all(assets.join("scenes")).unwrap();
         let scene = assets.join("scenes/sol.sescene");
-        std::fs::write(&scene, ground().to_string()).unwrap();
+        std::fs::write(&scene, ground.to_string()).unwrap();
+        // Pente de sable de 64 m pour l'érosion.
+        let mut land =
+            se_terrain::Terrain::flat("plage", glam::Vec2::splat(64.0), 1.0, 0.0).unwrap();
+        for j in 0..land.heights.rows() {
+            for i in 0..land.heights.cols() {
+                let slope = land.heights.sample_pos(i, j).x * -0.04;
+                land.heights.set(i, j, slope);
+            }
+        }
+        land.save(&assets.join("plage.seterrain")).unwrap();
         let config = ServerConfig {
             bind: [127, 0, 0, 1].into(),
             port: 0,
@@ -165,7 +176,7 @@ fn tick(table: &mut Table, screens: &mut [Screen]) {
 
 #[test]
 fn two_players_see_the_same_bucket_and_the_same_leak() {
-    let mut table = Table::new();
+    let mut table = Table::new("gouttes", &ground());
     let port = table.game.net.local_addr().unwrap().port();
     let mut screens: Vec<Screen> = (0..2).map(|i| Screen::new(port, i)).collect();
     for _ in 0..60 {
@@ -234,4 +245,81 @@ fn two_players_see_the_same_bucket_and_the_same_leak() {
     let most = stream.bytes().values().max().copied().unwrap_or(0);
     println!("{most} octets par joueur en 5 s");
     assert!(most < 40_000, "{most}");
+}
+
+/// Usure du terrain vue par un joueur ou décidée par le serveur.
+fn worn(engine: &mut Engine) -> TerrainWear {
+    let mut query = engine.world.query::<&TerrainWear>();
+    query
+        .iter(&engine.world)
+        .next()
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// Écart le plus grand entre deux usures, et creux le plus profond (m).
+fn compare(real: &TerrainWear, view: &TerrainWear) -> (f32, f32) {
+    let mut gap = 0.0_f32;
+    for z in -32..32 {
+        for x in -32..32 {
+            let (x, z) = (x as f32, z as f32);
+            let apart = (real.at(x, z) - view.at(x, z)).abs();
+            gap = gap.max(apart);
+        }
+    }
+    (gap, -real.extremes().0)
+}
+
+#[test]
+fn players_see_the_same_carved_ground_even_when_they_come_late() {
+    let scene = json!({ "version": 2, "entities": [ { "components": {
+        "Name": "plage", "Terrain": { "path": "plage.seterrain" } } } ] });
+    let mut table = Table::new("erosion", &scene);
+    let port = table.game.net.local_addr().unwrap().port();
+    let mut screens = vec![Screen::new(port, 0)];
+    se_terrain::register_terrain_components(&mut screens[0].engine.registry).unwrap();
+    for _ in 0..60 {
+        tick(&mut table, &mut screens);
+    }
+    table.call(
+        "liquid_flow",
+        json!({ "position": [0, -3, 0], "size": [62, 62], "cell": 1, "erosion": 8, "soil": "sand" }),
+    );
+    let tap = table.call(
+        "liquid_source",
+        json!({ "position": [-24, 1, 0], "liters_per_second": 1500, "radius": 2 }),
+    );
+    for _ in 0..600 {
+        tick(&mut table, &mut screens);
+    }
+    let real = worn(&mut table.game.engine);
+    let (gap, deep) = compare(&real, &worn(&mut screens[0].engine));
+    println!("pendant la crue : creux de {deep:.2} m, écart au plus {gap:.3} m");
+    assert!(deep > 0.3, "{deep}");
+    assert!(gap < 0.25 * deep, "{gap} {deep}");
+    // L'eau s'arrête, un second joueur arrive.
+    table.call("liquid_source", json!({ "id": tap["id"], "open": false }));
+    screens.push(Screen::new(port, 1));
+    se_terrain::register_terrain_components(&mut screens[1].engine.registry).unwrap();
+    for _ in 0..900 {
+        tick(&mut table, &mut screens);
+    }
+    let real = worn(&mut table.game.engine);
+    for s in &mut screens {
+        let (gap, deep) = compare(&real, &worn(&mut s.engine));
+        println!("ensuite : creux de {deep:.2} m, écart au plus {gap:.3} m");
+        assert!(gap < 0.03, "{gap}");
+    }
+    let bytes = (table
+        .game
+        .engine
+        .world
+        .resource::<FlowStream>()
+        .bytes()
+        .values())
+    .max()
+    .copied();
+    let rate = bytes.unwrap() as f32 / 75.0;
+    println!("{rate:.0} octets par seconde et par joueur");
+    assert!(rate < 8.0 * 1024.0 * 1.05, "{rate}");
 }

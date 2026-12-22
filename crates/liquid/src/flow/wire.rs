@@ -1,5 +1,7 @@
 //! Eau qui coule sur le réseau : carrés arrondis, écrits par différence puis compressés.
 
+use se_terrain::{WEAR_SIDE, WearKey};
+
 use super::sheet::{PATCH_SIDE, Patch, PatchKey, VALUES, Wet};
 
 /// Sorte de trame de module (voir `se_net::NetServer::send_frame`).
@@ -242,6 +244,47 @@ pub(super) fn decode(from: &Rounded, bytes: &[u8]) -> Option<Rounded> {
     Some(out)
 }
 
+/// Points d'un carreau d'usure.
+const POINTS: usize = WEAR_SIDE * WEAR_SIDE;
+/// Pas de l'usure du terrain (m).
+const WORN: f32 = 0.01;
+
+/// Usure arrondie d'un carreau de terrain.
+pub(super) fn round_wear(rise: &[f32; POINTS]) -> Vec<i32> {
+    rise.iter().map(|r| (r / WORN).round() as i32).collect()
+}
+
+pub(super) fn encode_wear(rounded: &[i32]) -> Vec<u8> {
+    let mut raw = Vec::with_capacity(POINTS * 2);
+    for (i, value) in rounded.iter().enumerate() {
+        put(&mut raw, value - wear_guess(rounded, i));
+    }
+    zstd::bulk::compress(&raw, LEVEL).unwrap_or_default()
+}
+
+/// `None` si la trame est abîmée.
+pub(super) fn decode_wear(data: &[u8]) -> Option<[f32; POINTS]> {
+    let raw = zstd::bulk::decompress(data, POINTS * 5).ok()?;
+    let mut rest = &raw[..];
+    let mut rounded = Vec::with_capacity(POINTS);
+    for i in 0..POINTS {
+        let value = take(&mut rest)?.wrapping_add(wear_guess(&rounded, i));
+        rounded.push(value.clamp(-20_000, 20_000));
+    }
+    Some(std::array::from_fn(|i| rounded[i] as f32 * WORN))
+}
+
+/// Un sol usé ressemble au point d'avant.
+fn wear_guess(known: &[i32], i: usize) -> i32 {
+    if !i.is_multiple_of(WEAR_SIDE) {
+        known[i - 1]
+    } else if i >= WEAR_SIDE {
+        known[i - WEAR_SIDE]
+    } else {
+        0
+    }
+}
+
 /// Une nouvelle d'une trame.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum News {
@@ -254,6 +297,12 @@ pub(super) enum News {
         body: u16,
         key: PatchKey,
         fresh: bool,
+        data: Vec<u8>,
+    },
+    /// Usure d'un carreau de terrain, en entier.
+    Ground {
+        body: u16,
+        key: WearKey,
         data: Vec<u8>,
     },
     /// Carré à ne plus montrer.
@@ -290,6 +339,12 @@ impl News {
                 put_key(out, *body, *key);
                 out.extend(data);
             }
+            Self::Ground { body, key, data } => {
+                out.push(5);
+                out.extend(body.to_le_bytes());
+                key.iter().for_each(|k| out.extend(k.to_le_bytes()));
+                out.extend(data);
+            }
             Self::Hide { body, key } => {
                 out.push(4);
                 put_key(out, *body, *key);
@@ -319,6 +374,20 @@ impl News {
             };
             out.push(match kind {
                 0 => Self::Body(content.to_vec()),
+                5 => {
+                    let (head, data) = content.split_first_chunk::<10>()?;
+                    let [b0, b1, x0, x1, x2, x3, z0, z1, z2, z3] = *head;
+                    let key = [[x0, x1, x2, x3], [z0, z1, z2, z3]].map(i32::from_le_bytes);
+                    // Un carreau à des milliers de kilomètres est une trame abîmée.
+                    if key.iter().any(|k| k.unsigned_abs() > 1 << 20) {
+                        return None;
+                    }
+                    Self::Ground {
+                        body: u16::from_le_bytes([b0, b1]),
+                        key,
+                        data: data.to_vec(),
+                    }
+                }
                 1 => Self::Gone(u16::from_le_bytes(*content.first_chunk::<2>()?)),
                 2 | 3 => {
                     let (body, key, data) = keyed()?;

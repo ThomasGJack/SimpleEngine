@@ -29,6 +29,8 @@ pub struct SceneModels {
     pub crowd: crate::crowd_view::CrowdView,
     /// Objets brisés et corps mous (phase 119).
     pub rubble: crate::rubble_view::RubbleViews,
+    /// Morceaux de terrain usés par l'eau (phase 161).
+    pub(crate) ground: crate::ground_view::GroundViews,
     /// Catalogue des pièces de personnage (phase 32), lu à la première demande.
     catalog: Option<se_character::Catalog>,
     /// Champs `ScatterField` envoyés au moteur 3D : entité → (description, champ).
@@ -145,6 +147,7 @@ pub fn sync_maille(
     gpu: &GpuContext,
     three: &mut Renderer3d,
 ) -> Result<usize> {
+    sync_ground(world, models, gpu, three)?;
     let mut groups: std::collections::BTreeMap<String, (Maille, Vec<glam::Mat4>)> =
         std::collections::BTreeMap::new();
     let mut entities: Vec<(Entity, Maille, glam::Mat4)> = world
@@ -422,6 +425,27 @@ pub fn sync_fields(
     Ok(models.fields.len())
 }
 
+/// Refait les morceaux de terrain que l'eau a usés (phase 161).
+fn sync_ground(
+    world: &mut World,
+    models: &mut SceneModels,
+    gpu: &GpuContext,
+    three: &mut Renderer3d,
+) -> Result<()> {
+    let mut ground = std::mem::take(&mut models.ground);
+    let known = &models.by_path;
+    let changed = ground.sync(world, (gpu, three), &models.asset_root, |path| {
+        known.get(path).copied()
+    });
+    models.ground = ground;
+    let changed = changed?;
+    if !changed.is_empty() {
+        models.by_path.extend(changed);
+        models.kept = crate::model_cache::ModelCache::default();
+    }
+    Ok(())
+}
+
 impl SceneModels {
     /// Cache vide ; les modèles sont cherchés dans `asset_root`.
     #[must_use]
@@ -430,6 +454,7 @@ impl SceneModels {
         Self {
             crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
             rubble: crate::rubble_view::RubbleViews::default(),
+            ground: crate::ground_view::GroundViews::default(),
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
             by_path: HashMap::new(),

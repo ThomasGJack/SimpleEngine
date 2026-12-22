@@ -78,7 +78,9 @@ fn at(world: &mut World, _: &ComponentRegistry, args: Value) -> Result<Value, St
 fn state(world: &mut World, _: &ComponentRegistry, args: Value) -> Result<Value, String> {
     let id = args.get("id").and_then(Value::as_u64).map(EntityId);
     let mut state = describe_state(world, id);
-    state["flows"] = describe_flows(world, id, &[])["flows"].clone();
+    let flows = describe_flows(world, id, &[]);
+    state["flows"] = flows["flows"].clone();
+    state["worn_grounds"] = flows["worn_grounds"].clone();
     state["drops"] = describe_drops(world, id);
     Ok(state)
 }
@@ -146,7 +148,7 @@ const FLOW: ApiSpec = api(
     "flow",
     &[(
         "args",
-        "{id: EntityId?, name: string?, position: {number}?, size: {number}?, cell: number?, liquid: string?, pools: {{level: number, min: {number}, max: {number}}}?, edges: any?, ground: string?, yield_stress: number?, rain: number?, absorption: number?, reset: boolean?}",
+        "{id: EntityId?, name: string?, position: {number}?, size: {number}?, cell: number?, liquid: string?, pools: {{level: number, min: {number}, max: {number}}}?, edges: any?, ground: string?, yield_stress: number?, rain: number?, absorption: number?, erosion: number?, soil: string?, reset: boolean?}",
     )],
     "EntityId",
     "Crée ou modifie une étendue où un liquide coule sur le sol, déborde et inonde.",
