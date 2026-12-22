@@ -545,6 +545,14 @@ impl Resistance {
         Some(hi)
     }
 
+    /// Énergie élastique (J) rendue par `volume` m³ de matière qui casse en pliant : σ²/2E au
+    /// plus tendu, et un neuvième de cela en moyenne (barre chargée en son milieu : un tiers
+    /// dans l'épaisseur, un tiers le long).
+    #[must_use]
+    pub fn released(&self, volume: f32) -> f32 {
+        (self.limit * self.limit / (18.0 * self.matter.young) * f64::from(volume)) as f32
+    }
+
     /// Nombre de morceaux que l'énergie peut payer.
     #[must_use]
     pub fn pieces(&self, energy: f32, max: u16) -> u16 {

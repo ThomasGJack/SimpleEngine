@@ -668,6 +668,7 @@ fn noise_words(kind: &str) -> &'static str {
         "shot" => "un coup de feu",
         "cry" => "un cri",
         "impact" => "un choc",
+        "break" => "quelque chose qui casse",
         _ => "un bruit",
     }
 }
