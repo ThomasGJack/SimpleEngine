@@ -7,14 +7,14 @@ struct WindMap {
     // x : cellule basse (m) ; y : cellule haute ; z : vent bas / vent haut loin de la caméra ;
     // w : 1 si la grille est remplie.
     info: vec4<f32>,
-    // Deux vents par vec4, compressés (snorm16, ±128 m/s) : 64 × 64 puis 32 × 32 cellules.
-    low: array<vec4<u32>, 1024>,
+    // Deux vents par vec4, compressés (snorm16, ±128 m/s) : 48 × 48 puis 32 × 32 cellules.
+    low: array<vec4<u32>, 576>,
     high: array<vec4<u32>, 256>,
 };
 
 fn wind_low_cell(c: vec2<i32>) -> vec2<f32> {
-    let q = clamp(c, vec2<i32>(0), vec2<i32>(63));
-    let i = u32(q.y * 64 + q.x);
+    let q = clamp(c, vec2<i32>(0), vec2<i32>(47));
+    let i = u32(q.y * 48 + q.x);
     return unpack2x16snorm(wind_map.low[i / 4u][i % 4u]) * 128.0;
 }
 
@@ -49,9 +49,9 @@ fn wind_near_ground(xz: vec2<f32>, general: vec2<f32>) -> vec2<f32> {
         return general * 0.6;
     }
     let far = wind_high(xz) * wind_map.info.z;
-    let q = (xz - wind_map.centers.xy) / wind_map.info.x + 32.0;
-    let edge = max(abs(q.x - 32.0), abs(q.y - 32.0));
-    if edge >= 31.0 {
+    let q = (xz - wind_map.centers.xy) / wind_map.info.x + 24.0;
+    let edge = max(abs(q.x - 24.0), abs(q.y - 24.0));
+    if edge >= 23.0 {
         return far;
     }
     let c = vec2<i32>(floor(q));
@@ -61,7 +61,7 @@ fn wind_near_ground(xz: vec2<f32>, general: vec2<f32>) -> vec2<f32> {
         mix(wind_low_cell(c + vec2<i32>(0, 1)), wind_low_cell(c + vec2<i32>(1, 1)), f.x),
         f.y,
     );
-    return mix(near, far, smoothstep(24.0, 31.0, edge));
+    return mix(near, far, smoothstep(17.0, 23.0, edge));
 }
 
 // Une plante plie de moins en moins vite quand le vent forcit : ses feuilles s'effacent.

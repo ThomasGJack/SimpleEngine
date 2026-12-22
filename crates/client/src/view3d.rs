@@ -653,6 +653,10 @@ pub struct Scene3d {
     pub wind: Option<se_wind::WindField>,
     /// Grille de vent autour de la caméra, pour l'herbe, les arbres et la pluie.
     pub wind_map: Option<se_render::WindMap>,
+    /// Drapeaux, rideaux et voiles (phase 158).
+    pub flags: Vec<crate::flag_view::Flag>,
+    /// Instant affiché (s), celui du vent et des tissus.
+    pub instant: f64,
 }
 
 /// Sprite 2.5D à placer face à la caméra.
@@ -800,10 +804,39 @@ impl Scene3d {
         }
     }
 
+    /// Tissus simulés : drapeaux et voiles (phase 158), puis vêtements. `capture` : image
+    /// isolée, qui rattrape le temps écoulé depuis la précédente.
+    pub fn simulate_cloth(
+        &mut self,
+        world: &mut World,
+        gpu: &se_render::GpuContext,
+        renderer: &mut Renderer3d,
+        capture: bool,
+    ) {
+        self.simulate_garments(world, gpu, renderer);
+        let known = world.remove_non_send::<crate::flag_view::FlagSystem>();
+        if known.is_none() && self.flags.is_empty() {
+            return;
+        }
+        let mut system = known.unwrap_or_default();
+        system.simulate(
+            gpu,
+            renderer,
+            &self.flags,
+            self.wind.as_ref(),
+            (self.instant, self.camera.as_ref().map(|c| c.position)),
+            capture,
+            &mut self.instances,
+        );
+        self.entities
+            .resize(self.instances.len(), Entity::PLACEHOLDER);
+        world.insert_non_send(system);
+    }
+
     /// Vêtements simulés (phase 32) : si le monde a une ressource non-`Send`
     /// [`crate::cloth_view::ClothSystem`], avance le tissu des personnages qui ont un `Cloth`
     /// (temps réel écoulé depuis l'appel précédent, borné à 1/30 s).
-    pub fn simulate_cloth(
+    fn simulate_garments(
         &mut self,
         world: &mut World,
         gpu: &se_render::GpuContext,
@@ -823,6 +856,7 @@ impl Scene3d {
             &mut self.instances,
             &self.joint_palette,
             dt,
+            self.wind.as_ref().map(|wind| (wind, self.instant)),
         );
         world.insert_non_send(system);
     }
@@ -968,6 +1002,7 @@ pub fn has_3d(world: &mut World) -> bool {
             bevy_ecs::query::With<se_ecs::Environment>,
             bevy_ecs::query::With<se_ecs::Water>,
             bevy_ecs::query::With<se_ecs::LiquidTank>,
+            bevy_ecs::query::With<se_ecs::WindCloth>,
             bevy_ecs::query::With<se_ecs::GrassField>,
             bevy_ecs::query::With<se_ecs::ParticleEmitter>,
             bevy_ecs::query::With<se_ecs::Decal3d>,
@@ -1018,6 +1053,8 @@ where
         reflection_probe: None,
         wind: None,
         wind_map: None,
+        flags: Vec::new(),
+        instant: 0.0,
     };
     let time = world.get_resource::<se_core::Tick>().map_or(0, |t| t.0) as f32
         * world
@@ -1031,6 +1068,13 @@ where
     scene.wind = world
         .get_resource::<se_wind::WindField>()
         .map(|field| field.later((alpha - 1.0) * step));
+    scene.instant = match world.get_resource::<crate::flag_view::DisplayClock>() {
+        Some(clock) => clock.0,
+        None => {
+            let tick = world.get_resource::<se_core::Tick>().map_or(0, |t| t.0);
+            (tick as f64 + f64::from(alpha) - 1.0) * f64::from(step)
+        }
+    };
     let mut light_found = false;
     // Chemin rapide (phase 65) : les `Model3d` sont lus par une requête typée, sans chercher
     // une vingtaine de composants rares sur chaque entité (≈ 450 ns par entité : 23 ms par
@@ -1253,6 +1297,13 @@ where
         if let Some(tank) = entity_ref.get::<se_ecs::LiquidTank>() {
             tanks.push((tank.clone(), transform.translation));
         }
+        if let Some(cloth) = entity_ref.get::<se_ecs::WindCloth>() {
+            scene.flags.push(crate::flag_view::Flag {
+                entity,
+                cloth: cloth.clone(),
+                placement: transform.matrix(),
+            });
+        }
         if let Some(grass) = entity_ref.get::<se_ecs::GrassField>() {
             scene.grass.push(GrassPatch {
                 center: transform.translation,
@@ -1341,7 +1392,7 @@ fn rare_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<Entity>
         With<se_ecs::AdvancedRendering>,
         With<se_ecs::Environment>,
         With<se_ecs::Water>,
-        With<se_ecs::LiquidTank>,
+        Or<(With<se_ecs::LiquidTank>, With<se_ecs::WindCloth>)>,
         With<se_ecs::GrassField>,
         With<se_ecs::PointLight>,
         With<se_ecs::ReflectionProbe>,
@@ -1559,7 +1610,7 @@ pub fn render_window(
     // Clip inconnu : pose de repos à l'écran ; l'erreur détaillée remonte par la capture MCP.
     let _ = scene.apply_animations(renderer.renderer_3d()?);
     let (gpu, three) = renderer.gpu_and_3d()?;
-    scene.simulate_cloth(world, gpu, three);
+    scene.simulate_cloth(world, gpu, three, false);
     let (w, h) = renderer.size();
     let aspect = w.max(1) as f32 / h.max(1) as f32;
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
@@ -1820,7 +1871,7 @@ fn offscreen_frame<T>(
         animated?;
     }
     let (gpu, three) = renderer.gpu_and_3d()?;
-    scene.simulate_cloth(&mut engine.world, gpu, three);
+    scene.simulate_cloth(&mut engine.world, gpu, three, strict);
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
     let post = prepare_post(

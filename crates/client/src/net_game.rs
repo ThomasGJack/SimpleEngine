@@ -681,6 +681,12 @@ impl NetSession {
         se_terrain::terrain_solids_system(&mut self.engine.world);
         se_walk::ClientCharacters::mirror(&mut self.engine.world);
         se_wind::refresh_field(&mut self.engine.world);
+        if let Some(tick) = self.net.display_tick() {
+            let now = tick / self.net.tick_rate();
+            self.engine
+                .world
+                .insert_resource(crate::flag_view::DisplayClock(now));
+        }
         self.scripts
             .frame(&mut self.net, &mut self.engine.world, dt);
         self.chat.receive(&mut self.net, dt.as_secs_f64());

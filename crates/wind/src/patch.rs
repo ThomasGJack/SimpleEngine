@@ -96,7 +96,7 @@ impl Default for WindPatch {
 
 impl WindPatch {
     /// Côté de la couche basse, en cellules.
-    pub const LOW_SIDE: usize = 64;
+    pub const LOW_SIDE: usize = 48;
     /// Côté de la couche haute, en cellules.
     pub const HIGH_SIDE: usize = 32;
     /// Cellule de la couche basse (m) : un mur y fait de l'ombre.
@@ -156,14 +156,14 @@ mod tests {
             let field = field(n as f32 * 7.0);
             patch.update(&field, Vec3::new(x, 2.0, -x));
             let (center, wind) = patch.low();
-            for (i, j) in [(0, 0), (63, 10), (32, 32), (5, 63)] {
+            for (i, j) in [(0, 0), (47, 10), (24, 24), (5, 47)] {
                 let p = Vec3::new(
-                    center.x + (i as f32 - 32.0) * WindPatch::LOW_CELL,
+                    center.x + (i as f32 - 24.0) * WindPatch::LOW_CELL,
                     WindPatch::LOW_HEIGHT,
-                    center.y + (j as f32 - 32.0) * WindPatch::LOW_CELL,
+                    center.y + (j as f32 - 24.0) * WindPatch::LOW_CELL,
                 );
                 let v = field.at(p);
-                let [a, b] = wind[j * 64 + i];
+                let [a, b] = wind[j * 48 + i];
                 assert!(Vec2::new(v.x - a, v.z - b).length() < 1e-4, "{p}");
             }
         }

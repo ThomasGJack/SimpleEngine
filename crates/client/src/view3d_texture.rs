@@ -163,7 +163,7 @@ pub fn render_texture(
     }
     // Clip inconnu : pose de repos, comme dans la fenêtre du jeu.
     let _ = scene.apply_animations(three);
-    scene.simulate_cloth(world, gpu, three);
+    scene.simulate_cloth(world, gpu, three, false);
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
     let camera = choose(scene.camera_or_framing(three, aspect));
     scene.map_wind(world, camera.position);

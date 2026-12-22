@@ -755,7 +755,9 @@ impl NetClient {
         self.client.rtt()
     }
 
-    fn tick_rate(&self) -> f64 {
+    /// Ticks par seconde du serveur.
+    #[must_use]
+    pub fn tick_rate(&self) -> f64 {
         self.welcome
             .as_ref()
             .map_or(se_core::DEFAULT_TICK_RATE, |w| w.tick_rate)

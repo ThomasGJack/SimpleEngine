@@ -30,7 +30,7 @@ pub struct WindMap {
 
 impl WindMap {
     /// Côté de la couche basse.
-    pub const LOW: usize = 64;
+    pub const LOW: usize = 48;
     /// Côté de la couche haute.
     pub const HIGH: usize = 32;
 }
