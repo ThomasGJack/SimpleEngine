@@ -193,13 +193,129 @@ function depot(d) {
   if (c) c.textContent = `★ ${x.etoiles} étoiles · ${x.forks} forks`;
 }
 
+
+/* ===== Refonte : mouvement (désactivé si le visiteur réduit les animations) ===== */
+const calme = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function apparitions() {
+  if (calme || !("IntersectionObserver" in window)) return;
+  document.documentElement.classList.add("anim");
+  const cibles = ".section__tete, .grille > *, .galerie figure, .maison article, .archi, .regles, .tableau-bord > *, .progres, .dl > *, .wiki__groupe, .licence li, .clip, .demo, [data-blocs] .blocs-groupe";
+  const obs = new IntersectionObserver((entrees) => {
+    for (const e of entrees) if (e.isIntersecting) { e.target.classList.add("visible"); obs.unobserve(e.target); }
+  }, { rootMargin: "0px 0px -8% 0px", threshold: 0.08 });
+  const suivre = (racine = document) => $$(cibles, racine).forEach((n) => {
+    if (n.classList.contains("revele")) return;
+    const freres = n.parentElement ? [...n.parentElement.children] : [];
+    n.style.setProperty("--delai", `${Math.min(freres.indexOf(n), 8) * 0.06}s`);
+    n.classList.add("revele");
+    obs.observe(n);
+  });
+  suivre();
+  return suivre;
+}
+
+function compteurs() {
+  const n = $$("[data-compteur]");
+  if (calme || !n.length || !("IntersectionObserver" in window)) return;
+  const obs = new IntersectionObserver((entrees) => {
+    for (const e of entrees) {
+      if (!e.isIntersecting) continue;
+      obs.unobserve(e.target);
+      const el = e.target, fin = Number(el.dataset.compteur), suffixe = el.dataset.suffixe || "", t0 = performance.now();
+      const pas = (t) => {
+        const k = Math.min(1, (t - t0) / 1400), v = Math.round(fin * (1 - Math.pow(1 - k, 3)));
+        el.textContent = `${v.toLocaleString("fr-FR").replace(/\u202f/g, "")}${k === 1 ? suffixe : ""}`;
+        if (k < 1) requestAnimationFrame(pas);
+      };
+      requestAnimationFrame(pas);
+    }
+  }, { threshold: 0.6 });
+  n.forEach((x) => obs.observe(x));
+}
+
+function halos() {
+  if (calme || !window.matchMedia("(hover: hover)").matches) return;
+  document.addEventListener("pointermove", (e) => {
+    const c = e.target.closest && e.target.closest(".carte, .maison article, .wiki__groupe");
+    if (!c) return;
+    const r = c.getBoundingClientRect();
+    c.style.setProperty("--mx", `${e.clientX - r.left}px`);
+    c.style.setProperty("--my", `${e.clientY - r.top}px`);
+  }, { passive: true });
+}
+
+function barre() {
+  const b = $(".barre");
+  if (!b) return;
+  const maj = () => b.classList.toggle("defile", window.scrollY > 12);
+  maj();
+  window.addEventListener("scroll", maj, { passive: true });
+}
+
+function videoHero() {
+  const v = $("[data-video-hero]");
+  if (!v) return;
+  if (calme) { v.removeAttribute("autoplay"); v.pause(); return; }
+  if (!("IntersectionObserver" in window)) return;
+  new IntersectionObserver(([e]) => { if (e.isIntersecting) v.play().catch(() => {}); else v.pause(); }, { threshold: 0.25 }).observe(v);
+}
+
+/* Clips et démos (public/medias.json) : rien n'est affiché tant que la liste est vide */
+function medias(m, suivre) {
+  if (!m) return;
+  const clips = (m.clips || []).filter((c) => c && c.fichier);
+  if (clips.length && $("[data-clips]")) {
+    const zone = $("[data-clips]");
+    const obs = "IntersectionObserver" in window ? new IntersectionObserver((entrees) => {
+      for (const e of entrees) {
+        const v = e.target;
+        if (e.isIntersecting) {
+          if (!v.src) { v.src = v.dataset.src; v.load(); }
+          if (!calme) v.play().catch(() => {});
+        } else if (v.src) v.pause();
+      }
+    }, { rootMargin: "200px 0px", threshold: 0.2 }) : null;
+    for (const c of clips) {
+      const v = el("video", { muted: "", loop: "", playsinline: "", preload: "none", "aria-label": c.titre || "Clip du moteur" });
+      v.muted = true;
+      if (c.affiche) v.poster = c.affiche;
+      if (calme || !obs) { v.controls = true; v.preload = "metadata"; v.src = c.fichier; } else { v.dataset.src = c.fichier; obs.observe(v); }
+      zone.append(el("figure", { class: `clip${c.vertical ? " clip--vertical" : ""}` }, v,
+        el("figcaption", {}, c.titre ? el("b", { text: c.titre }) : null, c.legende || null)));
+    }
+    $("[data-section-clips]").hidden = false;
+    $$("[data-nav-clips]").forEach((a) => { a.hidden = false; });
+  }
+  const demos = (m.demos || []).filter((d) => d && d.url);
+  if (demos.length && $("[data-demos]")) {
+    const zone = $("[data-demos]");
+    for (const d of demos) {
+      zone.append(el("a", { class: "demo", href: d.url, rel: "noopener" },
+        d.image ? el("img", { src: d.image, alt: "", loading: "lazy", width: "640", height: "360" }) : null,
+        el("div", { class: "demo__corps" }, el("h3", { text: d.titre || "Démo" }), d.texte ? el("p", { text: d.texte }) : null,
+          el("span", { class: "demo__jouer", text: "Lancer dans le navigateur →" }))));
+    }
+    $("[data-section-demos]").hidden = false;
+  }
+  if (suivre) suivre();
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
   menu();
   galerie();
   suivi();
+  barre();
+  halos();
+  const suivre = apparitions();
   if (!$("[data-blocs]")) { depot(await lire("depot.json")); return; } // page secondaire (Aider)
-  const [r, rel, d] = await Promise.all([lire("roadmap.json"), lire("releases.json"), lire("depot.json")]);
+  compteurs();
+  videoHero();
+  const lireMedias = async () => { try { const r = await fetch("/medias.json", { cache: "no-cache" }); return r.ok ? await r.json() : null; } catch { return null; } };
+  const [r, rel, d, m] = await Promise.all([lire("roadmap.json"), lire("releases.json"), lire("depot.json"), lireMedias()]);
   roadmap(r);
   telechargements(rel);
   depot(d);
+  medias(m, suivre);
+  if (suivre) suivre();
 });
