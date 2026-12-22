@@ -2245,6 +2245,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Profondeur d'abord | Les objets opaques sont dessinés une première fois en profondeur seule (`Culling::depth_first`), la lumière ensuite | Sur la course de Dernier Virage, chaque pixel du décor était éclairé environ deux fois. Trier les objets du plus proche au plus lointain ne gagnait rien et changeait les faces superposées |
 | Ce qui n'y passe pas | Objets animés par des os, à formes mélangées, découpés, teintés transparents, ou à shader de matériau | Leur profondeur ou leurs pixels dépendent du dessin complet |
 | Verre (Vitrail) | Un carré de 2 × 2 pixels entièrement caché est jeté avant le calcul de la lumière | Le test se faisait après. Jeter par carré entier garde les dérivées, donc la même image |
+| Mélange du verre | Les fragments d'un pixel sont pris quatre par quatre, du plus proche au plus lointain, sans tableau trié | Un tableau est mis à zéro pour chaque pixel de l'écran, même sans rien de transparent |
 | Rayon d'ombre | Objets opaques et transparents cherchés ensemble ; le détail n'est demandé que si le premier obstacle est du verre | Une surface au soleil, le cas courant, coûte un parcours au lieu de deux |
 
 ## CI finale plus courte — 2026-12-22
