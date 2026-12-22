@@ -80,6 +80,7 @@ impl SceneFile {
     /// # Errors
     /// JSON invalide, version trop récente ou contenu inattendu.
     pub fn from_json(text: &str, origin: &str) -> Result<Self, CoreError> {
+        let text = text.trim_start_matches('\u{feff}');
         let error = |e: serde_json::Error| CoreError::SceneFormat {
             origin: origin.to_owned(),
             message: e.to_string(),
@@ -448,6 +449,7 @@ pub fn load_scene_str(
     text: &str,
     origin: &str,
 ) -> Result<usize, CoreError> {
+    let text = text.trim_start_matches('\u{feff}');
     let format_error = |message: String| CoreError::SceneFormat {
         origin: origin.to_owned(),
         message,

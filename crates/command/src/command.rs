@@ -259,7 +259,7 @@ fn create(
     }
     let id = match id {
         Some(id) => {
-            if entity_by_id(world, id).is_ok() {
+            if se_ecs::find_entity(world, id).is_some() {
                 return Err(CommandError::IdAlreadyUsed(id.0));
             }
             id

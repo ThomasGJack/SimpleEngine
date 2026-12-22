@@ -12,11 +12,9 @@
 //!   l'éditeur : annulable, et notée dans le journal IA.
 
 use std::any::Any;
-use std::collections::HashMap;
 use std::path::PathBuf;
 
 use bevy_ecs::component::{Component, Mutable};
-use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::{EntityWorldMut, World};
 use se_command::{Command, EntityId, IdAllocator};
@@ -115,26 +113,7 @@ enum Write {
     },
 }
 
-/// Index ID stable → entité, revalidé à chaque lecture et reconstruit si besoin.
-#[derive(Resource, Debug, Default)]
-pub struct EntityIndex {
-    map: HashMap<EntityId, Entity>,
-}
-
-/// Entité portant l'ID stable `id` (index amorti en O(1)).
-pub fn find_entity(world: &mut World, id: EntityId) -> Option<Entity> {
-    if let Some(index) = world.get_resource::<EntityIndex>()
-        && let Some(&e) = index.map.get(&id)
-        && world.get::<EntityId>(e) == Some(&id)
-    {
-        return Some(e);
-    }
-    let mut query = world.query::<(Entity, &EntityId)>();
-    let map: HashMap<EntityId, Entity> = query.iter(world).map(|(e, i)| (*i, e)).collect();
-    let found = map.get(&id).copied();
-    world.insert_resource(EntityIndex { map });
-    found
-}
+pub use se_ecs::{EntityIndex, find_entity};
 
 /// Transaction : lectures cohérentes, écritures en attente.
 pub struct Tx<'w> {
