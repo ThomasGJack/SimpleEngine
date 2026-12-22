@@ -70,8 +70,11 @@ fn cube(half: f32) -> ColliderShape3d {
 }
 
 fn water(liquid: &str) -> Water {
-    serde_json::from_value(serde_json::json!({ "size": [40, 40], "liquid": liquid, "depth": 5 }))
-        .unwrap()
+    // Sans vagues : les lois se mesurent au calme.
+    serde_json::from_value(serde_json::json!({
+        "size": [40, 40], "liquid": liquid, "depth": 5, "wave_height": 0
+    }))
+    .unwrap()
 }
 
 fn tank(size: [f32; 3], layers: &[(&str, f64)]) -> LiquidTank {

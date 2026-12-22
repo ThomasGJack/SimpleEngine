@@ -20,6 +20,96 @@ pub enum Anchors {
     None,
 }
 
+/// Façon dont une matière se découpe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cut {
+    /// Blocs : béton, pierre, brique, terre cuite.
+    #[default]
+    Blocks,
+    /// Longs éclats qui partent du point d'impact, coupés par des cercles : verre.
+    Radial,
+    /// Échardes allongées dans le sens des fibres : bois.
+    Splinters,
+    /// Tronçons droits, le long de chaque axe : métal rompu.
+    Slices([u8; 3]),
+}
+
+impl Cut {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Découpe d'une famille de matériaux (`metal` : `grid` tronçons).
+    #[must_use]
+    pub fn of_family(family: &str, grid: [u8; 3]) -> Self {
+        match family {
+            "glass" => Self::Radial,
+            "wood" => Self::Splinters,
+            "metal" => Self::Slices(grid),
+            _ => Self::Blocks,
+        }
+    }
+}
+
+/// Élément porteur d'un bâtiment : poteau, poutre, dalle ou mur. Il porte son poids et celui
+/// de ce qui repose sur lui ; quand il cède, l'effort passe à ses voisins. Il lui faut un
+/// `Collider3d` en forme de boîte, un `RealMaterial` et un `Breakable`.
+#[derive(Component, Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct StructurePart {
+    /// Armatures d'acier en long, en part de la section (béton armé : 0,005 à 0,03).
+    pub rebar: f32,
+    /// Armatures qui passent dans ses liaisons avec ses voisins, en part de la section ;
+    /// absent : toutes, comme un béton coulé d'un seul tenant.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tie: Option<f32>,
+    /// Simplement posé sur ses voisins, sans scellement ni soudure.
+    pub resting: bool,
+    /// Charge répartie en plus de son poids (kg) : meubles, public, toiture.
+    pub load: f32,
+}
+
+/// Joint abîmé d'un élément porteur.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Crack {
+    /// Place du joint (monde, m).
+    pub at: Vec3,
+    /// Part de raideur gardée ; 0 : rompu.
+    pub soft: f32,
+    /// Pli qui reste (rad).
+    #[serde(default)]
+    pub bend: Vec3,
+}
+
+/// Fissures et plis d'un élément porteur, gardés dans les sauvegardes.
+#[derive(Component, Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct StructureWear {
+    /// Joints abîmés.
+    pub cracks: Vec<Crack>,
+    /// Boîte d'origine d'un élément plié : sa forme de collision suit ses plis.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub straight: Option<Straight>,
+}
+
+/// Élément avant qu'il plie.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Straight {
+    /// Demi-tailles de la boîte (m).
+    pub half: Vec3,
+    /// Centre dans le repère de l'entité (m, à l'échelle).
+    pub offset: Vec3,
+    /// Modèle affiché.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Teinte.
+    #[serde(default = "Rubble::white")]
+    pub tint: [f32; 4],
+}
+
 /// Objet qui se brise quand un choc ou une charge dépasse la résistance de sa matière
 /// (`RealMaterial`). Il lui faut un `Collider3d`.
 #[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -99,11 +189,22 @@ pub struct Rubble {
     /// L'objet entier était un corps mobile.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub movable: bool,
+    /// Découpe propre à la matière.
+    #[serde(default, skip_serializing_if = "Cut::is_default")]
+    pub cut: Cut,
+    /// Armatures, en part de la section : elles dépassent des cassures.
+    #[serde(default, skip_serializing_if = "Rubble::is_plain")]
+    pub rebar: f32,
 }
 
 impl Rubble {
     fn white() -> [f32; 4] {
         [1.0; 4]
+    }
+
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    fn is_plain(rebar: &f32) -> bool {
+        *rebar <= 0.0
     }
 }
 
@@ -288,5 +389,8 @@ pub fn register_destruction_components(registry: &mut ComponentRegistry) -> Resu
     registry.register::<RubbleShards>("RubbleShards")?;
     registry.register::<SoftBody>("SoftBody")?;
     registry.register::<SoftShape>("SoftShape")?;
+    registry.register::<StructurePart>("StructurePart")?;
+    registry.register::<StructureWear>("StructureWear")?;
+    registry.register::<crate::step::Fallen>("Fallen")?;
     registry.register::<DestructionSettings>("DestructionSettings")
 }

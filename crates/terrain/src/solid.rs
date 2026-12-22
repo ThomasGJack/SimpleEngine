@@ -17,7 +17,7 @@ use std::time::SystemTime;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::{Mut, World};
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use se_ecs::Transform3d;
 use se_physics::{
     BodyKind, CollisionLayer, Physics3d, RigidBody3d, StaticCollider3d, StaticShape3d,
@@ -25,7 +25,10 @@ use se_physics::{
 
 use crate::mesh::TerrainMesh;
 use crate::relief::RELIEF_EXTENSION;
-use crate::{Relief, Terrain, TerrainComponent, TerrainError, TerrainFile, relief_column_mesh};
+use crate::wear::WearKey;
+use crate::{
+    Relief, Terrain, TerrainComponent, TerrainError, TerrainFile, TerrainWear, relief_column_mesh,
+};
 
 /// Cases par côté d'un morceau de grille.
 const CELLS: usize = 64;
@@ -53,6 +56,32 @@ struct Loaded {
     source: Option<Source>,
     /// Colonnes de relief déjà traitées (certaines sont vides).
     columns: BTreeSet<u64>,
+    /// Usure déjà rendue solide.
+    wear: TerrainWear,
+}
+
+impl Loaded {
+    fn new(path: &str) -> Self {
+        Self {
+            path: path.to_owned(),
+            modified: None,
+            source: None,
+            columns: BTreeSet::new(),
+            wear: TerrainWear::default(),
+        }
+    }
+
+    /// Hauteur du sol d'origine sous le ciel.
+    fn first_height(&self, x: f32, z: f32) -> Option<f32> {
+        match self.source.as_ref()? {
+            Source::Heights(t) => t.heights.contains(x, z).then(|| t.height_at(x, z)),
+            Source::Relief(r) => {
+                let (low, high) = (r.min(), r.max());
+                let inside = x >= low.x && z >= low.z && x <= high.x && z <= high.z;
+                inside.then(|| r.ground_below(x, high.y, z)).flatten()
+            }
+        }
+    }
 }
 
 /// Fichiers donnés par l'appelant, pour un client sans disque.
@@ -172,6 +201,8 @@ pub struct TerrainSolids {
     focus: Option<Vec3>,
     tick: u32,
     errors: Vec<String>,
+    /// Lectures de fichiers depuis le début.
+    reloads: u64,
 }
 
 impl TerrainSolids {
@@ -237,9 +268,50 @@ impl TerrainSolids {
     #[must_use]
     pub fn ground_below(&self, x: f32, y: f32, z: f32) -> Option<f32> {
         self.loaded.values().find_map(|l| match l.source.as_ref()? {
-            Source::Heights(t) => t.heights.contains(x, z).then(|| t.height_at(x, z)),
-            Source::Relief(r) => r.ground_below(x, y, z),
+            Source::Heights(_) => Some(l.first_height(x, z)? + l.wear.at(x, z)),
+            Source::Relief(r) if l.wear.is_empty() => r.ground_below(x, y, z),
+            Source::Relief(r) => {
+                let ground = r.ground_below(x, y - l.wear.at(x, z).min(0.0), z)?;
+                let top = l.first_height(x, z)?;
+                Some(l.wear.moved(Vec3::new(x, ground, z), top))
+            }
         })
+    }
+
+    /// Terrain qui porte le sol en (x, z).
+    #[must_use]
+    pub fn terrain_at(&self, x: f32, z: f32) -> Option<Entity> {
+        (self.loaded.iter()).find_map(|(e, l)| l.first_height(x, z).map(|_| *e))
+    }
+
+    /// Hauteur du sol du terrain `entity` telle que l'auteur l'a faite, sans usure.
+    #[must_use]
+    pub fn first_height(&self, entity: Entity, x: f32, z: f32) -> Option<f32> {
+        self.loaded.get(&entity)?.first_height(x, z)
+    }
+
+    /// Hauteur du sol sous `(x, y, z)` avec l'usure `wear` du moment, que la physique ne
+    /// reprend que par moments.
+    #[must_use]
+    pub fn ground_now(&self, entity: Entity, wear: Option<&TerrainWear>, at: Vec3) -> Option<f32> {
+        let known = self.loaded.get(&entity)?.wear.at(at.x, at.z);
+        let top = self.ground_below(at.x, at.y, at.z)?;
+        Some(top + wear.map_or(0.0, |w| w.at(at.x, at.z)) - known)
+    }
+
+    /// Usure vierge à la mesure du terrain `entity` : ses points tombent sur ceux de la carte.
+    #[must_use]
+    pub fn blank_wear(&self, entity: Entity) -> Option<TerrainWear> {
+        Some(match self.loaded.get(&entity)?.source.as_ref()? {
+            Source::Heights(t) => TerrainWear::new(t.heights.spacing(), t.heights.origin()),
+            Source::Relief(r) => TerrainWear::new(r.voxel, Vec2::new(r.min().x, r.min().z)),
+        })
+    }
+
+    /// Change quand un fichier de terrain est relu.
+    #[must_use]
+    pub fn reloads(&self) -> u64 {
+        self.reloads
     }
 
     /// Couche dominante (`grass`, `road`…) du terrain sous (x, z), `None` sans terrain.
@@ -251,6 +323,15 @@ impl TerrainSolids {
             }
             _ => None,
         })
+    }
+
+    /// Couche dominante du terrain `entity` sous (x, z) ; `None` pour un relief volumique.
+    #[must_use]
+    pub fn layer_of(&self, entity: Entity, x: f32, z: f32) -> Option<&str> {
+        match self.loaded.get(&entity)?.source.as_ref()? {
+            Source::Heights(t) => Some(t.layers.dominant_at(&t.heights, x, z)),
+            Source::Relief(_) => None,
+        }
     }
 
     /// Met le décor solide de `physics` d'accord avec les entités `Terrain` de `world`.
@@ -283,6 +364,12 @@ impl TerrainSolids {
         let mut movers: Option<Vec<Vec3>> = None;
         let focus = self.focus;
         for (entity, loaded) in &mut self.loaded {
+            if poll {
+                // Usure retirée : le sol redevient celui de l'auteur.
+                let none = TerrainWear::default();
+                let wear = world.get::<TerrainWear>(*entity).unwrap_or(&none);
+                rework(*entity, loaded, wear, physics, &mut self.errors);
+            }
             let Some(Source::Relief(relief)) = &loaded.source else {
                 continue;
             };
@@ -297,7 +384,7 @@ impl TerrainSolids {
             });
             stream_relief(
                 *entity,
-                relief,
+                (relief, &loaded.wear),
                 &mut loaded.columns,
                 movers,
                 physics,
@@ -332,16 +419,12 @@ impl TerrainSolids {
                 {
                     self.errors.push(e);
                 }
-                self.loaded.entry(entity).or_insert_with(|| Loaded {
-                    path: path.to_owned(),
-                    modified: None,
-                    source: None,
-                    columns: BTreeSet::new(),
-                });
+                (self.loaded.entry(entity)).or_insert_with(|| Loaded::new(path));
                 return;
             }
         };
         self.errors.clear();
+        self.reloads += 1;
         physics.remove_statics(entity);
         if let Source::Heights(terrain) = &source {
             for (key, collider) in terrain_colliders(terrain) {
@@ -353,10 +436,9 @@ impl TerrainSolids {
         self.loaded.insert(
             entity,
             Loaded {
-                path: path.to_owned(),
                 modified,
                 source: Some(source),
-                columns: BTreeSet::new(),
+                ..Loaded::new(path)
             },
         );
     }
@@ -379,42 +461,12 @@ fn load(file: &Path) -> Result<Source, String> {
 #[must_use]
 pub fn terrain_colliders(terrain: &Terrain) -> Vec<(u64, StaticCollider3d)> {
     let h = &terrain.heights;
-    let (cols, rows) = (h.cols(), h.rows());
     let mut out = Vec::new();
-    for (row, j0) in (0..rows.saturating_sub(1)).step_by(CELLS).enumerate() {
-        for (column, i0) in (0..cols.saturating_sub(1)).step_by(CELLS).enumerate() {
-            let i1 = (i0 + CELLS).min(cols - 1);
-            let j1 = (j0 + CELLS).min(rows - 1);
-            let mut heights = Vec::with_capacity((i1 - i0 + 1) * (j1 - j0 + 1));
-            for j in j0..=j1 {
-                heights.extend((i0..=i1).map(|i| h.get(i as isize, j as isize)));
-            }
-            // Case percée seulement si ses quatre coins sont dans le trou, comme à l'affichage.
-            let hole = |i: usize, j: usize| terrain.holes[j * cols + i];
-            let mut holes = Vec::with_capacity((i1 - i0) * (j1 - j0));
-            for j in j0..j1 {
-                holes.extend(
-                    (i0..i1).map(|i| {
-                        hole(i, j) && hole(i + 1, j) && hole(i, j + 1) && hole(i + 1, j + 1)
-                    }),
-                );
-            }
-            let (min, max) = (h.sample_pos(i0, j0), h.sample_pos(i1, j1));
-            let center = (min + max) * 0.5;
-            out.push((
-                ((row as u64) << 20) | column as u64,
-                StaticCollider3d::new(
-                    StaticShape3d::Heightfield {
-                        heights,
-                        columns: i1 - i0 + 1,
-                        rows: j1 - j0 + 1,
-                        size: (max - min).to_array(),
-                        holes,
-                    },
-                    Vec3::new(center.x, 0.0, center.y),
-                    CollisionLayer::Terrain,
-                ),
-            ));
+    let count = |points: usize| points.saturating_sub(1).div_ceil(CELLS);
+    for row in 0..count(h.rows()) {
+        for column in 0..count(h.cols()) {
+            let key = ((row as u64) << 20) | column as u64;
+            out.push((key, height_piece(terrain, None, row, column)));
         }
     }
     for (k, cave) in terrain.caves.iter().enumerate() {
@@ -423,6 +475,127 @@ pub fn terrain_colliders(terrain: &Terrain) -> Vec<(u64, StaticCollider3d)> {
         }
     }
     out
+}
+
+/// Morceau (`row`, `column`) d'un terrain à grille de hauteurs, avec son usure.
+fn height_piece(
+    terrain: &Terrain,
+    wear: Option<&TerrainWear>,
+    row: usize,
+    column: usize,
+) -> StaticCollider3d {
+    let h = &terrain.heights;
+    let (cols, rows) = (h.cols(), h.rows());
+    let (i0, j0) = (column * CELLS, row * CELLS);
+    let i1 = (i0 + CELLS).min(cols - 1);
+    let j1 = (j0 + CELLS).min(rows - 1);
+    let mut heights = Vec::with_capacity((i1 - i0 + 1) * (j1 - j0 + 1));
+    for j in j0..=j1 {
+        heights.extend((i0..=i1).map(|i| {
+            let worn = wear.map_or(0.0, |w| w.point(i as i32, j as i32));
+            h.get(i as isize, j as isize) + worn
+        }));
+    }
+    // Case percée seulement si ses quatre coins sont dans le trou, comme à l'affichage.
+    let hole = |i: usize, j: usize| terrain.holes[j * cols + i];
+    let mut holes = Vec::with_capacity((i1 - i0) * (j1 - j0));
+    for j in j0..j1 {
+        holes.extend(
+            (i0..i1).map(|i| hole(i, j) && hole(i + 1, j) && hole(i, j + 1) && hole(i + 1, j + 1)),
+        );
+    }
+    let (min, max) = (h.sample_pos(i0, j0), h.sample_pos(i1, j1));
+    let center = (min + max) * 0.5;
+    StaticCollider3d::new(
+        StaticShape3d::Heightfield {
+            heights,
+            columns: i1 - i0 + 1,
+            rows: j1 - j0 + 1,
+            size: (max - min).to_array(),
+            holes,
+        },
+        Vec3::new(center.x, 0.0, center.y),
+        CollisionLayer::Terrain,
+    )
+}
+
+/// Refait les morceaux solides que l'usure a changés depuis la dernière fois.
+fn rework(
+    entity: Entity,
+    loaded: &mut Loaded,
+    wear: &TerrainWear,
+    physics: &mut Physics3d,
+    errors: &mut Vec<String>,
+) {
+    let same = (loaded.wear.is_empty() && wear.is_empty())
+        || (loaded.wear.revision() == wear.revision() && !wear.is_empty());
+    let Some(source) = loaded.source.clone().filter(|_| !same) else {
+        return;
+    };
+    let known: BTreeMap<WearKey, u64> =
+        (loaded.wear.tiles().map(|(k, t)| (k, t.revision))).collect();
+    let gone = (loaded.wear.tiles()).filter(|(k, _)| wear.tile(*k).is_none());
+    let changed: Vec<(Vec2, Vec2)> = (wear.tiles())
+        .filter(|(k, t)| known.get(k) != Some(&t.revision))
+        .map(|(k, _)| wear.bounds(k))
+        .chain(gone.map(|(k, _)| loaded.wear.bounds(k)))
+        .collect();
+    loaded.wear = wear.clone();
+    match source {
+        Source::Heights(terrain) => {
+            let h = &terrain.heights;
+            let side = CELLS as f32 * h.spacing();
+            let count = [h.cols(), h.rows()].map(|n| n.saturating_sub(1).div_ceil(CELLS));
+            let mut pieces = BTreeSet::new();
+            for (low, high) in changed {
+                let span = |from: f32, to: f32, start: f32, count: usize| {
+                    let at = |v: f32| ((v - start) / side).floor().max(0.0) as usize;
+                    // Un point du bord appartient aux deux morceaux qui se touchent.
+                    at(from - h.spacing())..(at(to + h.spacing()) + 1).min(count)
+                };
+                let columns = span(low.x, high.x, h.origin().x, count[0]);
+                for row in span(low.y, high.y, h.origin().y, count[1]) {
+                    pieces.extend(columns.clone().map(|column| (row, column)));
+                }
+            }
+            for (row, column) in pieces {
+                let piece = height_piece(&terrain, Some(wear), row, column);
+                let key = ((row as u64) << 20) | column as u64;
+                if let Err(e) = physics.insert_static(entity, key, &piece) {
+                    errors.push(format!("terrain « {} » : {e}", loaded.path));
+                }
+            }
+        }
+        // Les colonnes touchées seront refaites avec les manquantes.
+        Source::Relief(relief) => {
+            let (min, size) = (relief.min(), relief.chunk_size());
+            loaded.columns.retain(|key| {
+                let low = Vec2::new((key & 0xffff_ffff) as f32, (key >> 32) as f32) * size
+                    + Vec2::new(min.x, min.z);
+                let keep = !changed.iter().any(|(a, b)| {
+                    a.cmple(low + size + relief.voxel).all() && b.cmpge(low - relief.voxel).all()
+                });
+                if !keep {
+                    physics.remove_static(entity, *key);
+                }
+                keep
+            });
+        }
+    }
+}
+
+/// Déplace les sommets d'un maillage de relief selon l'usure.
+fn wear_mesh(mesh: &mut TerrainMesh, relief: &Relief, wear: &TerrainWear) {
+    if wear.is_empty() {
+        return;
+    }
+    let high = relief.max().y;
+    for p in &mut mesh.positions {
+        if wear.at(p[0], p[2]) != 0.0 {
+            let top = relief.ground_below(p[0], high, p[2]).unwrap_or(p[1]);
+            p[1] = wear.moved(Vec3::from(*p), top);
+        }
+    }
 }
 
 fn mesh_collider(mesh: &TerrainMesh) -> Option<StaticCollider3d> {
@@ -442,7 +615,7 @@ fn mesh_collider(mesh: &TerrainMesh) -> Option<StaticCollider3d> {
 /// Pose les colonnes de relief proches des corps mobiles et retire les lointaines.
 fn stream_relief(
     entity: Entity,
-    relief: &Relief,
+    (relief, wear): (&Relief, &TerrainWear),
     done: &mut BTreeSet<u64>,
     movers: &[Vec3],
     physics: &mut Physics3d,
@@ -491,7 +664,9 @@ fn stream_relief(
     }
     let missing: Vec<u64> = wanted.difference(done).copied().collect();
     let meshes = se_core::par_map(&missing, 1, |_, key| {
-        relief_column_mesh(relief, (*key & 0xffff_ffff) as u32, (*key >> 32) as u32)
+        let mut mesh = relief_column_mesh(relief, (*key & 0xffff_ffff) as u32, (*key >> 32) as u32);
+        wear_mesh(&mut mesh, relief, wear);
+        mesh
     });
     for (key, mesh) in missing.into_iter().zip(meshes) {
         done.insert(key);

@@ -16,6 +16,7 @@ use super::tyre::{
 };
 use crate::controls::BUTTON_HANDBRAKE;
 use crate::ground::{Ground, water_depth};
+use crate::land::trailer::{Convoy, Pull, Trailer};
 use crate::physics::{GRAVITY, wrap_angle};
 use crate::state::{FLAG_GROUNDED, FLAG_IN_WATER, VehicleState};
 
@@ -150,9 +151,22 @@ fn driver(
 
 /// Avance `s` d'un pas de `dt` secondes.
 #[must_use]
-#[allow(clippy::too_many_lines)]
 pub fn step(
     p: &RealCarParams,
+    s: &VehicleState,
+    input: MoveInput,
+    ground: &dyn Ground,
+    dt: f32,
+) -> VehicleState {
+    step_towing(p, None, s, input, ground, dt)
+}
+
+/// Comme [`step`], avec des remorques et le point d'attelage (repère du véhicule).
+#[must_use]
+#[allow(clippy::too_many_lines)]
+pub fn step_towing(
+    p: &RealCarParams,
+    tow: Option<(&[Trailer], Vec3)>,
     s: &VehicleState,
     input: MoveInput,
     ground: &dyn Ground,
@@ -171,6 +185,18 @@ pub fn step(
     let mut spin = Vec3::new(s.car.pitch_rate, s.yaw_rate, s.car.roll_rate);
     let mut com = s.position + q * cg;
     let mut velocity = s.velocity + (q * spin).cross(q * cg);
+    let mut convoy = tow.map(|(trailers, hook)| {
+        let convoy = Convoy::start(
+            trailers,
+            &s.land.tows,
+            (s.position, q, hook),
+            (s.velocity, q * spin),
+            ground,
+            (s.car.wet, s.car.snow),
+            dt,
+        );
+        (convoy, hook - cg)
+    });
 
     // Sol sous chaque roue, au début et à la fin du pas.
     let travel = s.velocity * dt;
@@ -467,6 +493,23 @@ pub fn step(
             &mut moment,
         );
 
+        if let Some((convoy, hook)) = &mut convoy {
+            let pull = Pull {
+                com,
+                rotation: q,
+                velocity,
+                omega,
+                mass,
+                inertia,
+                force,
+                moment,
+                hook: *hook,
+            };
+            let brake = if demand.handbrake { 1.0 } else { car.brake };
+            let (pushed, twisted) = convoy.substep(h, time, &pull, brake);
+            force += pushed;
+            moment += twisted;
+        }
         velocity += force / mass * h;
         let m = q.inverse() * moment;
         spin += (m - spin.cross(inertia * spin)) / inertia * h;
@@ -531,6 +574,9 @@ pub fn step(
         n.position = Vec3::new(s.position.x, position.y, s.position.z);
     } else {
         n.position = position;
+    }
+    if let Some((convoy, _)) = &convoy {
+        convoy.finish(q, &mut n.land.tows);
     }
     n.velocity = velocity;
     let (yaw, pitch, roll) = q.to_euler(EulerRot::YXZ);

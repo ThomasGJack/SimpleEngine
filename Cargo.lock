@@ -5730,6 +5730,7 @@ dependencies = [
  "glam 0.34.3",
  "se_command",
  "se_core",
+ "se_destruction",
  "se_ecs",
  "se_nav",
  "se_physics",
@@ -5940,6 +5941,7 @@ dependencies = [
  "se_ecs",
  "se_liquid",
  "se_matter",
+ "se_nav",
  "se_net",
  "se_physics",
  "serde",
@@ -6102,15 +6104,20 @@ dependencies = [
 name = "se_liquid"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bevy_ecs",
  "glam 0.34.3",
  "se_command",
  "se_core",
  "se_ecs",
  "se_matter",
+ "se_net",
  "se_physics",
+ "se_sky",
+ "se_terrain",
  "serde",
  "serde_json",
+ "zstd",
 ]
 
 [[package]]
@@ -6651,6 +6658,7 @@ dependencies = [
 name = "se_terrain"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bevy_ecs",
  "glam 0.34.3",
  "image 0.25.9",
@@ -6662,6 +6670,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "zstd",
 ]
 
 [[package]]
@@ -6733,6 +6742,7 @@ dependencies = [
  "se_matter",
  "se_net",
  "se_physics",
+ "se_sky",
  "se_terrain",
  "se_wind",
  "serde",
@@ -7006,6 +7016,7 @@ dependencies = [
  "se_brain",
  "se_build",
  "se_building",
+ "se_character",
  "se_chat",
  "se_combat",
  "se_command",
@@ -7029,6 +7040,7 @@ dependencies = [
  "se_net",
  "se_persist",
  "se_physics",
+ "se_pixel",
  "se_populate",
  "se_race",
  "se_render",

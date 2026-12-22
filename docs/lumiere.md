@@ -133,20 +133,43 @@ La référence des nuages suit chaque rayon de goutte en goutte jusqu'à la sort
 
 | Vue | Écart par zone | dont hasard de la référence | Écart du modèle | Lumière totale | Écart perceptuel |
 |---|---|---|---|---|---|
-| Cumulus, soleil dans le dos | 13,8 % | 3,3 % | 13,4 % | -0,5 % | 0,140 |
-| Cumulus, soleil de côté | 11,4 % | 3,5 % | 10,8 % | +1,6 % | 0,120 |
-| Cumulus à contre-jour | 9,2 % | 3,8 % | 8,4 % | -3,3 % | 0,121 |
-| Autre ciel, soleil dans le dos | 11,9 % | 4,1 % | 11,2 % | -1,0 % | 0,150 |
-| Autre ciel, à contre-jour | 13,2 % | 3,5 % | 12,7 % | -1,1 % | 0,148 |
+| Cumulus, soleil dans le dos | 12,3 % | 3,8 % | 11,7 % | -0,2 % | 0,127 |
+| Cumulus, soleil de côté | 11,6 % | 3,8 % | 11,0 % | +4,4 % | 0,117 |
+| Cumulus à contre-jour | 8,7 % | 3,2 % | 8,1 % | -1,0 % | 0,117 |
+| Autre ciel, soleil dans le dos | 10,9 % | 4,3 % | 10,0 % | -1,6 % | 0,140 |
+| Autre ciel, à contre-jour | 11,7 % | 3,8 % | 11,1 % | -0,5 % | 0,143 |
 | Sous une couche grise | 9,7 % | 4,6 % | 8,5 % | -0,2 % | 0,126 |
 
-En « medium » (72 pas), l'écart du modèle est de 8,5 à 14,9 %, et la lumière totale juste à 5,4 % près.
+En « medium » (72 pas), l'écart du modèle est de 8,5 à 12,1 %, et la lumière totale juste à 4,1 % près.
 
-**L'objectif de 10 % n'est pas tenu partout** : 10,8 % en moyenne sur les six vues. Il manque du contraste entre le sommet éclairé des cumulus (trop sombre de 10 à 20 %) et leur flanc (trop clair). Les constantes ont été ajustées par moindres carrés, zone par zone : aucun réglage ne fait mieux. La lumière qui a beaucoup rebondi est estimée par six rayons autour du point. La résoudre dans un volume (diffusion sur une grille de 96 × 32 × 96 cellules de 160 m, échanges entre nuages voisins compris, constantes réajustées) a été essayé : 10,6 % en moyenne au lieu de 10,8 %, avec 14,0 % sur la pire vue au lieu de 13,4 %. Ce gain ne paie pas les passes de calcul en plus, l'essai n'est donc pas retenu.
+**L'objectif de 10 % n'est pas tenu partout** : 10,1 % en moyenne sur les six vues, deux sous 10 %, une à 10,0 %, et 11,7 % au pire. Il manque du contraste entre le sommet éclairé des cumulus (trop sombre de 10 à 20 %) et leur flanc (trop clair). Les constantes ont été ajustées par moindres carrés, zone par zone : aucun réglage ne fait mieux. La lumière qui a beaucoup rebondi est estimée par six rayons autour du point. La résoudre dans un volume (diffusion sur une grille de 96 × 32 × 96 cellules de 160 m, échanges entre nuages voisins compris, constantes réajustées) a été essayé sur les formes précédentes, plus hautes et étroites : 10,6 % en moyenne au lieu de 10,8 %, avec 14,0 % sur la pire vue au lieu de 13,4 %. Ce gain ne paie pas les passes de calcul en plus, l'essai n'est donc pas retenu. Autre essai : 74 termes candidats (atténuations, distances aux bords, cônes autour du soleil et du ciel, angles) rendus un par un, puis combinés par moindres carrés. Tous ensemble, ils laissent encore 10,3 % sur la vue à contre-jour ; onze termes donnent de 6,1 à 11,1 %, avec des poids négatifs qui n'ont pas de sens physique. Des pas quatre fois plus fins ne gagnent rien non plus. Le modèle actuel est donc gardé.
 
 Refaire la mesure : `cargo test -p se_render --test nuages -- --ignored measure_every_view --nocapture` (`SE_ONLY`, `SE_SAMPLES`, `SE_STEPS`, `SE_SHOT_DIR`).
 
 ## Coût
+
+### Phase 151 : ultra optimisé
+
+RTX 5070 Ti, 1920 × 1080, ultra, `banc_ecart_lumiere`. « Avant » est la fin de la phase 121. Écart moyen à la référence, image fixe puis caméra en mouvement (0 : identique).
+
+| Scène | Lumière avant | Lumière après | Gain | Écart fixe | Écart en mouvement |
+|---|---|---|---|---|---|
+| Salle des lampes | 46,8 ms | 13,6 ms | ÷3,4 | 0,114 → 0,113 | 0,068 → 0,065 |
+| Pièce fermée | 35,0 ms | 9,8 ms | ÷3,6 | 0,054 → 0,058 | 0,044 → 0,041 |
+| Pièce noire | 13,7 ms | 4,1 ms | ÷3,3 | 0 → 0 | 0 → 0 |
+| Miroir | 13,1 ms | 5,5 ms | ÷2,4 | 0,028 → 0,027 | 0,033 → 0,034 |
+| Métal rugueux | 13,3 ms | 6,2 ms | ÷2,1 | 0,035 → 0,036 | 0,056 → 0,059 |
+| Verre | 20,4 ms | 10,5 ms | ÷1,96 | 0,029 → 0,029 | 0,058 → 0,059 |
+| Rue mouillée de nuit | 26,5 ms | 14,9 ms | ÷1,8 | 0,063 → 0,060 | 0,108 → 0,115 |
+| Extérieur | 7,6 ms | 4,3 ms | ÷1,8 | 0,031 → 0,032 | 0,040 → 0,043 |
+
+Le critère de la phase (÷2 partout, aucun écart en hausse) n'est pas encore rempli : trois scènes sont sous ÷2, l'écart en mouvement monte un peu sur cinq scènes, et l'écart fixe sur trois (pièce fermée surtout).
+
+```
+cargo run --release -p client --example banc_ecart_lumiere -- --scenes verre --size 1920x1080 --references references
+```
+
+### Phase 149
 
 RTX 5070 Ti, 1920 × 1080, médiane de trois passages. « Avant » est la fin du lot 3 ; « après » contient la phase 149 et le début du lot 4, dont l'effet n'est pas séparé.
 
@@ -161,4 +184,4 @@ RTX 5070 Ti, 1920 × 1080, médiane de trois passages. « Avant » est la fin du
 | `myriade`, 1000 lampes | high | 3,59 ms | 3,90 ms | +9 % |
 | `myriade`, 1000 lampes | ultra | 5,17 ms | 5,41 ms | +5 % |
 
-Le path tracing calcule maintenant ce qu'il ignorait : lampes, objets lumineux, verre et textures. L'optimisation à résultat identique est la phase 151.
+Le path tracing calcule maintenant ce qu'il ignorait : lampes, objets lumineux, verre et textures.

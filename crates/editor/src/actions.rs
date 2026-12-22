@@ -416,6 +416,21 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["liquid_surface"]),
     },
     EditorAction {
+        label: "Eau qui coule",
+        place: "Hiérarchie",
+        mcp: tools(&["liquid_flow"]),
+    },
+    EditorAction {
+        label: "Source d'eau",
+        place: "Hiérarchie",
+        mcp: tools(&["liquid_source"]),
+    },
+    EditorAction {
+        label: "Vanne",
+        place: "Hiérarchie",
+        mcp: tools(&["liquid_gate"]),
+    },
+    EditorAction {
         label: "Air d'une pièce, Réservoir d'air comprimé, Ballon d'hélium",
         place: "Hiérarchie",
         mcp: tools(&["gas_volume"]),
@@ -459,7 +474,12 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     EditorAction {
         label: "(nom d'un liquide réel), litres à verser et Robinet ouvert",
         place: "Inspecteur (Liquide réel)",
-        mcp: tools(&["matter_list", "liquid_tank", "liquid_surface"]),
+        mcp: tools(&[
+            "matter_list",
+            "liquid_tank",
+            "liquid_surface",
+            "liquid_flow",
+        ]),
     },
     EditorAction {
         label: "Air, Hélium, Oxygène, Méthane, Propane, pression, température et chauffage",
@@ -517,9 +537,54 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["destruction_hit"]),
     },
     EditorAction {
+        label: "Rendre porteur",
+        place: "Inspecteur (Structure porteuse)",
+        mcp: tools(&["structure_object", "structure_state"]),
+    },
+    EditorAction {
+        label: "Kilos posés dessus, Armatures et Posé sans scellement",
+        place: "Inspecteur (Structure porteuse)",
+        mcp: tools(&["structure_object", "structure_state"]),
+    },
+    EditorAction {
+        label: "Remettre en place",
+        place: "Inspecteur (Structure porteuse)",
+        mcp: tools(&["structure_object", "structure_state"]),
+    },
+    EditorAction {
+        label: "Tout remettre en place",
+        place: "Hiérarchie",
+        mcp: tools(&["structure_object"]),
+    },
+    EditorAction {
+        label: "Déblayer les débris",
+        place: "Hiérarchie",
+        mcp: tools(&["debris_clear"]),
+    },
+    EditorAction {
         label: "Force, Vient de…, Sol…, Rafales et En marche",
         place: "Inspecteur (Vent)",
         mcp: tools(&["set_wind", "wind_source", "wind_state"]),
+    },
+    EditorAction {
+        label: "Érosion",
+        place: "Inspecteur (Liquide réel)",
+        mcp: tools(&["liquid_flow"]),
+    },
+    EditorAction {
+        label: "Remettre comme au départ",
+        place: "Inspecteur (Liquide réel)",
+        mcp: tools(&["liquid_flow"]),
+    },
+    EditorAction {
+        label: "Débit et En marche",
+        place: "Inspecteur (Liquide réel)",
+        mcp: tools(&["liquid_source"]),
+    },
+    EditorAction {
+        label: "Vanne ouverte",
+        place: "Inspecteur (Liquide réel)",
+        mcp: tools(&["liquid_gate"]),
     },
     EditorAction {
         label: "Passer au ciel vivant",
@@ -1075,6 +1140,36 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Enregistrer le véhicule",
         place: "Atelier",
         mcp: tools(&["vehicle_design"]),
+    },
+    EditorAction {
+        label: "(remorque ou wagon)",
+        place: "Atelier",
+        mcp: tools(&["vehicle_trailers"]),
+    },
+    EditorAction {
+        label: "Dételer",
+        place: "Atelier",
+        mcp: tools(&["vehicle_trailers"]),
+    },
+    EditorAction {
+        label: "(curseurs) tourelle, bras et charge",
+        place: "Atelier",
+        mcp: tools(&["vehicle_arm"]),
+    },
+    EditorAction {
+        label: "Poser une voie ferrée",
+        place: "Atelier",
+        mcp: tools(&["vehicle_rails"]),
+    },
+    EditorAction {
+        label: "Poser une voie d'évitement",
+        place: "Atelier",
+        mcp: tools(&["vehicle_rails"]),
+    },
+    EditorAction {
+        label: "Changer l'aiguillage",
+        place: "Atelier",
+        mcp: tools(&["vehicle_switch"]),
     },
     EditorAction {
         label: "Retirer la pièce",

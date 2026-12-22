@@ -10,10 +10,15 @@
 use std::collections::{BTreeSet, HashMap};
 
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Changed, Or};
+use bevy_ecs::query::{Changed, Or, With};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Query, SystemState};
 use bevy_ecs::world::{Mut, World};
+
+use se_destruction::structure::pieces::ruined;
+use se_destruction::{Breakable, Fallen, Rubble, RubbleShards, StructurePart, StructureWear};
+use se_ecs::Transform3d;
+use se_physics::Collider3d;
 
 use crate::components::{
     BuildPiece, Door, Furniture, GroundEdit, Key, Ledger, PieceKind, Plant, Property, Tree,
@@ -354,7 +359,10 @@ impl WorldObjects {
                         cell: p.cell(),
                         rotation: p.rotation % 4,
                     };
-                    self.slots.insert(info.slot(), uid);
+                    // Brisée ou tombée, elle ne porte plus rien et laisse sa place.
+                    if !ruined(world, entity) {
+                        self.slots.insert(info.slot(), uid);
+                    }
                     self.pieces.insert(uid, info);
                 }
             }
@@ -424,6 +432,21 @@ fn furniture_cell(info: &FurnitureInfo) -> Cell {
     Cell::containing([cx, 0.0, cz]).at_level(info.level)
 }
 
+/// Pièce porteuse (phase 160) qui s'abîme, tombe ou est remise en place.
+type BearingChanged = (
+    With<StructurePart>,
+    Or<(
+        Changed<StructurePart>,
+        Changed<Breakable>,
+        Changed<Rubble>,
+        Changed<RubbleShards>,
+        Changed<StructureWear>,
+        Changed<Fallen>,
+        Changed<Collider3d>,
+        (With<Fallen>, Changed<Transform3d>),
+    )>,
+);
+
 type ChangedObjects = Query<
     'static,
     'static,
@@ -439,6 +462,7 @@ type ChangedObjects = Query<
         Changed<Property>,
         Changed<Key>,
         Changed<Ledger>,
+        BearingChanged,
     )>,
 >;
 

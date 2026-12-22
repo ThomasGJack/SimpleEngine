@@ -7,6 +7,8 @@ use se_ecs::SerializedComponents;
 use se_net::ExportedViewer;
 use serde::{Deserialize, Serialize};
 
+use crate::weather::ZoneWeather;
+
 /// Zone du monde ou instance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -82,6 +84,8 @@ pub enum ShardMessage {
     },
     /// État de l'expéditeur.
     Status(ShardStatus),
+    /// Environnement de la zone de l'expéditeur, à reprendre s'il est plus récent.
+    Weather(Box<ZoneWeather>),
     /// Demande de fermeture d'une instance ; ses occupants partent vers `return_to`.
     Close {
         /// Zone où renvoyer les joueurs et bots encore présents.

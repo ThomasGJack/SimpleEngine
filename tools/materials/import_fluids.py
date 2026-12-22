@@ -124,6 +124,7 @@ LIQUIDS = [
     ("crude_oil_wti", "Pétrole brut WTI", "West Texas Intermediate crude oil", [], ["oil", "hydrocarbon"], None, None, None, None),
     ("lava_basalt", "Lave basaltique", "Basaltic lava", ["lave", "lava", "magma"], ["melt"], None, None, None, 1473.15),
     ("lava_rhyolite", "Lave rhyolitique", "Rhyolitic lava", [], ["melt"], None, None, None, 1173.15),
+    ("mud", "Boue liquide", "Mud", ["boue", "coulée de boue", "mudflow"], ["earth"], None, None, None, None),
     ("molten_iron", "Fer fondu", "Molten iron", [], ["liquid_metal", "melt"], None, None, None, 1811),
     ("molten_aluminium", "Aluminium fondu", "Molten aluminium", [], ["liquid_metal", "melt"], None, None, None, 933.5),
     ("molten_copper", "Cuivre fondu", "Molten copper", [], ["liquid_metal", "melt"], None, None, None, 1356),
@@ -149,7 +150,9 @@ MEASURED_RGB = {
     "wine_red": ("narasimhan-2006", (2.1129e-05, 0, 0), (0.11632, 0.25191, 0.29434)),
     "apple_juice": ("narasimhan-2006", (0.00013612, 0.00015836, 0.000227), (0.012957, 0.023741, 0.052184)),
 }
-RGB_NOTES = {"champagne": "mesuré sur un chardonnay", "wine_white": "mesuré sur un chardonnay", "wine_red": "mesuré sur un merlot"}
+RGB_NOTES = {("mud", "density"): "calculée depuis le poids volumique, 15 700 N/m³",
+         ("mud", "viscosity"): "viscosité plastique (loi de Bingham), rupture de la digue d'Anhui",
+         "champagne": "mesuré sur un chardonnay", "wine_white": "mesuré sur un chardonnay", "wine_red": "mesuré sur un merlot"}
 # Couleur jamais trouvée mesurée : part transmise en RVB à travers une épaisseur (m), choisie
 # pour l'affichage et signalée comme telle ; puis, si besoin, diffusion réduite (1/m).
 CHOSEN_RGB = {
@@ -384,7 +387,7 @@ def emit(entry, family):
     lines.append(f"tags = {json.dumps(tags + [family])}")
     if abs(working - ROOM) > 0.5:
         lines.append(f"temperature = {num(working, 5)}")
-    opaque = "liquid_metal" in tags or "melt" in tags
+    opaque = any(tag in tags for tag in ("liquid_metal", "melt", "earth"))
     lines.append('finish = "polished"')
     if not opaque:
         lines.append('shading = "glass"')
@@ -402,7 +405,9 @@ def emit(entry, family):
         lines.append(f'absorption = {{ value = [{", ".join(num(v) for v in values)}], unit = "1/m", source = "simpleengine", estimated = true, note = {json.dumps(note, ensure_ascii=False)} }}')
         if scattering:
             lines.append(f'scattering = {{ value = [{", ".join(num(v) for v in scattering)}], unit = "1/m", source = "simpleengine", estimated = true, note = "choisie pour l\'affichage" }}')
-    if opaque and not spectrum_id:
+    if "earth" in tags:
+        lines.append('color = { value = [0.11, 0.066, 0.036], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "terre mouillée, choisie" }')
+    elif opaque and not spectrum_id:
         base = {"melt": [0.02, 0.016, 0.014]}["melt"] if "liquid_metal" not in tags else {"molten_gold": [0.9, 0.6, 0.2], "molten_copper": [0.85, 0.42, 0.25]}.get(ident, [0.75, 0.75, 0.75])
         lines.append(f'color = {{ value = [{", ".join(num(c, 3) for c in base)}], unit = "sRGB linear", source = "simpleengine", estimated = true, note = {json.dumps("couleur sans incandescence, choisie ; " + EMISSIVE, ensure_ascii=False)} }}')
     for prop in UNITS:

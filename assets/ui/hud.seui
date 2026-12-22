@@ -2,6 +2,7 @@
   "version": 1,
   "name": "hud",
   "back": "open:pause",
+  "hud": true,
   "root": {
     "type": "panel",
     "children": [

@@ -887,23 +887,6 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Relecture | Refusée tant que des joueurs sont connectés | Elle remplace le monde |
 | Démarrage de l'enregistrement | Le monde est reposé à neuf, sauf si des joueurs sont connectés | Les caches (physique, scripts) repartent du même point qu'à la relecture |
 
-## Fin de l'audit de fiabilité (phase 107)
-
-| Sujet | Décision | Pourquoi |
-|---|---|---|
-| Plafond d'argent | `MAX_COINS` = 2^53 − 1 par porte-monnaie ; un gain qui le dépasse est refusé, jamais tronqué | Au-delà, Luau et JSON (nombres `f64`) perdent des pièces à l'unité ; un refus se voit, une perte non |
-| Débordements en version distribuée | `overflow-checks` pour `se_gameplay`, `se_store`, `se_persist` et `server` seulement | Le rendu et la physique n'en paient pas le coût |
-| Récompense qui ne passe pas | La quête ou le combat se termine, la récompense refusée est signalée par un évènement | Un inventaire plein ne doit pas bloquer une partie |
-| Nombres impossibles dans une scène | `NaN` et infini enregistrés à 0 | Une scène qui se rouvre vaut mieux qu'une valeur déjà perdue |
-| Scène sans titre | Premier nom libre (`sans_titre_2.sescene`…), sans fenêtre de choix | Aucune question à un débutant, aucune perte |
-| `empty.sescene` | Modèle copié dans une scène sans fichier, jamais ouvert | Sinon le travail s'enregistre dans le modèle |
-| Scène changée par MCP | Reste annulable ; le fichier ouvert suit la scène, à l'annulation aussi | Ctrl+S écrit toujours dans le fichier de ce qui est affiché |
-| `save_scene` pendant une partie | Refusé dans l'éditeur, autorisé ailleurs (serveur, client) | Même règle que Ctrl+S |
-| Symboles de debug | Numéros de ligne pour nos crates, rien pour les dépendances | Les traces d'erreur restent lisibles ; le dossier de build ne remplit plus le disque |
-| Fuzzing | `cargo-fuzz` (libFuzzer, nightly) dans `fuzz/`, hors workspace | Outil de test seulement ; aucun équivalent en pur Rust aussi efficace |
-| Alertes `cargo audit` | Quatre crates non maintenus ou sans effet pour nous, acceptés un par un dans `.cargo/audit.toml` | Tirés par `rapier`, `egui_dock`, `renet2` et `ab_glyph`, sans version corrigée |
-| Dépendance ajoutée hors liste | `subtle` 2.6 (comparaison à temps constant) | Pur Rust, déjà présent par `ed25519-dalek` |
-
 ## Matériaux réels (phase 152) — 2026-12-21
 
 | Sujet | Décision | Raison |
@@ -943,6 +926,25 @@ Règle publique : [`compatibilite.md`](compatibilite.md).
 | Réfraction et reflet | Tracé dans l'image déjà dessinée, ciel en secours | Marche sans matériel de ray tracing ; ce qui est hors de l'écran n'est pas vu |
 
 Limites connues, à reprendre par la phase indiquée : destruction et corps mous dans l'eau (119) ; ombres et caustiques dans le liquide (121) ; incandescence de la lave et changements d'état (154) ; poussée et pression des gaz (156) ; vagues, mélange et éclaboussures (161). Un objet mouillé prend le frottement « mouillé » même s'il sort de l'huile, et le tube de vidange ignore la tension de surface.
+
+## Fluides simulés (phase 161) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Grandes étendues | Équations de l'eau peu profonde sur une grille de hauteurs, en nombres entiers | Rien ne se perd, même en une heure, et deux machines trouvent le même résultat |
+| Eau immobile | Des carreaux de 16 × 16 cases s'endorment et se réveillent par leurs voisins | Un lac calme ne coûte rien |
+| Petits volumes | Gouttes à densité constante, 4 000 au plus par source ; elles rejoignent la grille en touchant le sol | Un seau ou un jet se voit mal sur une grille |
+| Réseau | Le serveur calcule ; il envoie les carrés d'eau dont l'écart se voit, du plus proche au plus loin. Pour les gouttes, seul le geste part (où, combien, à quelle vitesse) | 16 Ko/s par joueur pendant une crue, 2 Ko/s pour un seau |
+| Corps dans l'eau | Un corps prend la place de l'eau dans la grille | La vague d'étrave et le sillage viennent du calcul, sans effet ajouté |
+| Sols et seuils | Lois publiées : Manning (frottement), Rehbock (muret), Bingham (boue), Kennedy (vague qui casse) | Chaque loi a son test |
+| Érosion | Engelund et Hansen, Meyer-Peter et Müller, seuil de Soulsby, chute de Ferguson et Church, cohésion de Hanson et Simon ; coupée par défaut, réglable jusqu'à 60 fois plus vite | Une digue de sable se vide en 450 s, contre 442 s par la formule de Froehlich ; un débutant ne perd pas sa carte sans l'avoir demandé |
+| Terrain creusé | Composant à part (`TerrainWear`), la carte n'est jamais modifiée | `reset` rend le terrain de l'auteur |
+| Boue | Densité, viscosité et seuil d'écoulement de la rupture de la digue d'Anhui (Jin et Fread, 1997) | Un cas réel mesuré, trois valeurs cohérentes |
+| Lave | À sa température d'éruption, sans seuil ; sa croûte refroidit avec le logarithme de son âge (Hon et al., 1994), pour l'image seulement | Au-dessus de 1 120 °C, une lave basaltique coule comme un liquide simple (Pinkerton et Norton, 1995) |
+| Gerbe d'un objet | Au plus 8 L pris à l'étendue, selon la vitesse d'entrée | Réglage choisi pour l'image : pas de loi simple pour toutes les formes |
+| Lave et chaleur | Ce qui trempe échange 100 W/(m².K) avec une lave, 1 000 avec un métal fondu ; le rayonnement vient d'une croûte à 1 000 K, compté sur la part de lave que voit chaque face, jusqu'à 30 m (valeurs choisies, pas mesurées) | Une lave se fige contre un objet froid et s'en isole ; du bois touché prend en quelques minutes, derrière un mur rien ne chauffe |
+| Courant dans une crue | Deux points se touchent si l'eau va de l'un à l'autre sans sec ni mur, sur 4 096 cases au plus | Deux flaques d'une même étendue ne doivent pas s'électrocuter |
+| Limites connues | Une seule hauteur d'eau par case (pas deux étages) ; un seul liquide par étendue ; la lave ne refroidit pas et ne blesse pas les personnages ; les gouttes sont placées au millimètre jusqu'à 10 km du centre du monde, à 8 mm près à 100 km (les étendues, elles, coulent pareil partout) | À reprendre si un jeu en a besoin |
 
 ## Gaz, pression et pneumatique (phase 156) — 2026-12-22
 
@@ -1430,6 +1432,23 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Essai par l'IA | `action_probe` connecte un vrai client sur un fil à part, avec une porte et une cible temporaires | Le chiffre vient du même code que celui des joueurs |
 | Hors de cette phase | Portes de `se_building` (aucune action réseau du joueur aujourd'hui) et fonctions Luau pour déclencher un geste | À reprendre quand ces systèmes seront ouverts aux joueurs |
 
+## Voir en ligne ce que contient la scène
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Composants d'affichage et de son | Liste explicite `SHOWN` (`crates/server/src/shown.rs`), envoyée par défaut | Un débutant pose une lampe et s'attend à la voir en ligne ; la règle « rien ne part par accident » est gardée |
+| Caméra, heure et météo 3D | Hors de la liste | Chaque client suit son joueur ; `Environment` a déjà son message |
+| Grands objets | Rayon déduit de la taille, de la portée de la lampe ou du son ; réglages de scène, soleil et terrain connus partout ; `NetReach` pour choisir | Une zone d'intérêt en cellules ne connaît que le centre d'un objet |
+| Éclair et câble | Portée d'un éclair : 10 km ; d'un câble : son tracé | Un éclair de 0,4 s se voit à des kilomètres ; un câble part d'un bout et mène loin |
+| Recopie dans le monde du client | Composants comparés quand il en arrive, puis une image sur 16 | Tout comparer à chaque image prenait le tiers du temps d'un client entouré de 100 avions ; un script du client qui change un composant est repris en un quart de seconde |
+| Objet dans les bras | Le client attend 12 ticks le composant `Held` après l'accord du serveur | L'accord part aussitôt, le composant à la comparaison suivante (4 ticks) |
+| Composants relus par le serveur | Seulement ceux que l'ECS marque modifiés ; `Parent`, `Reach`, `LookAt` et `LiquidTank` toujours, car ils citent une autre entité | Un décor de milliers d'objets immobiles était remis en JSON cinq fois par seconde ; une écriture faite par `bypass_change_detection` ne part donc pas |
+| Hors de portée des instantanés (250 m) | Pose exacte de l'apparition, puis de chaque arrêt | Une position sur 16 bits n'y tient pas |
+| Rotation complète et taille | Trame à part, seulement pendant le changement, un quart du débit au plus ; véhicules exclus | Un joueur debout n'a besoin que du lacet : les instantanés restent aussi petits |
+| Trame de rotation en retard | L'objet continue de tourner sur sa lancée, 250 ms au plus, comme les positions ; sa taille ne bouge pas | Il se figeait une fraction de tick à chaque trame tardive |
+| Entité de grande portée en mouvement au-delà de 250 m | Pose exacte environ une fois par seconde par le canal fiable | Les instantanés n'écrivent qu'à ± 256 m ; assez précis pour une carte, et presque gratuit |
+| Composant nouveau | Un essai oblige à choisir : envoyé (`SHOWN`) ou réservé au serveur (`SERVER_ONLY` de `decor_en_ligne.rs`) | Un oubli marche en solo et manque en ligne sans que personne le voie |
+
 ## Fluide sur mauvaise connexion (phase 140)
 
 | Sujet | Décision | Pourquoi |
@@ -1525,14 +1544,19 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | État du ciel | Un composant léger, `LivingSky` ; nuages, pluie et éclairs s'en déduisent par des fonctions pures (`se_sky`) | Le serveur n'envoie que quelques octets, et un joueur arrivé pendant l'orage voit exactement le même |
 | Altitude des nuages | Calculée : une bulle d'air monte, se refroidit et condense (température, humidité, instabilité) | Pas d'altitude à régler, et un air sec donne des nuages hauts, comme en vrai |
 | Anciennes scènes | Elles gardent le ciel simple ; `set_sky` ou `add_weather` ajoutent le ciel vivant, et un environnement créé par l'IA l'a d'office | Aucun jeu existant ne change d'aspect tout seul |
+| Cartes des nuages | Refaites sur un fil à part, un cinquième d'un cœur au plus ; l'image montre l'ancienne carte en attendant. Une capture isolée les calcule tout de suite | Une carte prend 30 ms : refaite pendant l'image, elle bloquait 200 images sur 600 dans un orage accéléré 10 fois, contre aucune maintenant (3,9 ms au pire, sans carte graphique) |
 | Lumière dans le nuage | Première diffusion exacte (gouttes, glace, pluie), puis diffusion entre les sorties du nuage : haut, bas, soleil, opposé, côtés | C'est la théorie de la diffusion sans absorption ; quinze lectures de densité par point, sans volume à tenir à jour |
-| Écart avec la référence | 10,8 % en moyenne sur six vues (8,4 à 13,4 %), lumière totale juste à 3,3 % près ; l'objectif de 10 % reste à atteindre | Mesuré zone par zone face à une image calculée goutte à goutte. Tableau et cause dans `docs/lumiere.md`. Une lumière diffuse résolue en volume a été essayée : 10,6 % seulement, pour des passes de calcul en plus ; non retenue |
+| Écart avec la référence | 10,1 % en moyenne sur six vues (8,1 à 11,7 %), lumière totale juste à 4,4 % près ; l'objectif de 10 % reste à atteindre | Mesuré zone par zone face à une image calculée goutte à goutte. Tableau et cause dans `docs/lumiere.md`. Une lumière diffuse résolue en volume a été essayée sur des formes plus étroites : 10,6 % au lieu de 10,8 %, pour des passes de calcul en plus ; non retenue |
+| Formule de la lumière | Gardée telle quelle, au-dessus du but de 10 % | 74 autres termes, lus aux mêmes endroits ou sur dix rayons de plus, ont été combinés par moindres carrés : même tous ensemble, avec des poids sans sens physique, une vue reste à 10,3 %, et 11,1 % avec onze termes. Des pas quatre fois plus fins ne changent rien. Le reste vient de la forme locale du nuage, qu'il faudrait suivre rebond par rebond |
+| Ciel d'un joueur | Placé au tick affiché, comme les rafales et les objets ; repris si le jeu est resté figé | Un message en retard, une fenêtre déplacée ou un changement de serveur ne décalent plus l'orage |
+| Plusieurs zones de serveur | La zone où le temps change le publie avec un numéro de révision ; au départ, la première zone de la carte l'emporte. Les instances gardent leur propre ciel | Un seul monde, un seul ciel, sans serveur central ; rien ne circule quand rien ne change, sauf un rappel toutes les 5 s |
 | Bord des nuages | Cherché par moitiés, puis pas réglés sur l'opacité traversée | Plus de grain au loin, et la même lumière à toutes les qualités |
 | Air du ciel vivant | Même physique que le ciel simple, en tronçons serrés près de l'œil | Des tronçons égaux rendaient l'horizon jaune en plein jour ; le ciel simple n'est pas touché, pour ne changer aucun jeu |
 | Halo et arc-en-ciel | Issus des fonctions de phase : cristaux hexagonaux (22°), gouttes de Descartes (42° et 51°) | Ils apparaissent là où il faut sans être dessinés |
 | Tonnerre | Son calculé : une onde de choc par morceau d'éclair, qui arrive selon sa distance (Few, 1969) | Claquement près, roulement au loin, sans fichier de son |
 | Eau au sol | 0,5 mm retenus, évaporation de Penman ; couleur mouillée d'après Twomey (1986) | Un bitume sèche en trente à soixante minutes au soleil |
-| Limites | La pluie mouille aussi un sol couvert par un toit, comme la neige de la phase 22 ; l'adhérence des roues n'en dépend pas encore | À reprendre avec l'abri du vent (158) et les voitures (118) |
+| Limites | La pluie mouille aussi un sol couvert par un toit, comme la neige de la phase 22  | À reprendre avec l'abri du vent (158) |
+| Pluie d'un orage local | Routes, feux, objets chauds et givre des avions la lisent là où ils sont ; l'eau d'une route est suivie par carrés de 64 m | L'orage mouille un quartier et pas l'autre ; l'adhérence baisse sous l'averse, puis revient quand la route sèche |
 | Coût du ciel | Mesure sur le PC fixe à faire ; la phase 106 reste réservée au mainteneur | Le PC est occupé par la CI du lot 5 |
 
 ## Animation légère (phase 126)
@@ -1585,12 +1609,6 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Terrain du navigateur | Demandé par `WebSession::wanted_files`, limité au dossier des assets ; la hauteur du serveur sert de sol jusqu'à son arrivée | Même sol que le client de bureau, donc même prédiction |
 | Limite connue | Le point d'impact d'un tir et le point visé par une main ou un regard restent en simple précision (4 mm d'écart au plus à 100 km) | Sous l'épaisseur d'une peau ; un seul point, sans accumulation |
 | Herbe, vagues et nuages | Numérotés depuis le centre du monde | Une prairie ne change pas de dessin quand on la traverse |
-| Apparitions en ligne | Compte à part : un quart des octets libres du tick (trois quarts au-delà de 100 en attente), lots d'environ 1 200 octets | Une apparition par tick, même en dette, privait les positions de débit pendant 10 s |
-| Dette de débit | Une seconde de budget au plus, et un quart du tick toujours gardé pour les positions | Un afflux de mises à jour ne doit jamais figer le monde |
-| Vitesse contrôlée par l'anti-triche | Le trajet marché par le joueur ; portée, poussée et chute sont retirées, un joueur conduit par une animation n'est pas suivi | Le serveur décide de ces mouvements, le joueur n'y peut rien |
-| Joueur téléporté par le jeu | Tout déplacement fait pendant la logique du serveur (scripts, physique) ou par un appel MCP est retiré de la même façon | Une mesure d'ensemble couvre toutes les fonctions Luau, présentes et à venir ; un joueur ne passe jamais par là |
-| Tracé d'un circuit | 30 km au plus, points à moins de 50 km du centre, 4 à 40 m de large, dévers de 45° au plus | La route est échantillonnée tous les quelques mètres : un point à un milliard de mètres épuisait la mémoire |
-| Taille d'une forme physique | 1 000 km au plus par dimension, refusée à la lecture | Au-delà, les calculs de Rapier débordent et la physique de tout le monde s'arrête |
 | Composant qui cite une autre entité | Il déclare son lien avec `link_entities` et s'ajoute au test `components_keep_pointing_at_the_same_entity` ; une cible disparue donne `null`, 0 ou sort de la liste | Une scène rechargée renumérote ses entités : sans lien déclaré, le composant désigne un autre objet |
 | Scène sans aucun « id » | Un numéro cité est le rang de l'entité dans le fichier, à partir de 1 | C'est ce qu'il valait déjà dans un monde neuf : les scènes écrites à la main continuent de marcher |
 | Annulation qui échoue sur un fichier | Elle reste dans la pile au premier échec et en sort au second | Un antivirus libère vite un fichier ; un fichier bloqué pour de bon ne doit pas empêcher d'annuler le reste |
@@ -1611,7 +1629,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Année accélérée | La météo reste claire quand un jour dure moins d'une minute, et la neige garde un fondu d'au moins cinq secondes | Sans cela, pluie et neige clignotent |
 | Herbe et cultures de loin | Passage direct à l'image, sans maillage simplifié | Des brins regroupés deviennent de grosses lames |
 | Glace | Porteuse à partir de 10 cm | Recommandation courante pour une personne à pied |
-| Fonte et rivières | `Climate.runoff` donne l'eau rendue chaque jour ; la phase 161 la lira | L'eau à grande échelle n'existe pas encore |
+| Fonte et rivières | `Climate.melt` donne la neige fondue du jour ; elle rejoint les étendues `LiquidFlow` petit à petit pendant la journée (phase 161), et la neige qui tombe n'y ajoute rien | La même eau ne doit pas compter deux fois |
 
 ## Véhicules réalistes (phase 118) — 2026-12-22
 
@@ -1806,6 +1824,40 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | En cas de doute | La CI complète tourne (contenu différent, `main` avancé entre-temps, autre branche, dépôt dérivé, API muette) | Un contrôle qui se trompe doit coûter du temps, jamais laisser passer un défaut |
 | Toujours refaits | Format, audit des failles, client navigateur | Courts, et une faille peut être publiée entre-temps |
 
+## Motos et engins terrestres (phase 167) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Moto et vélo | L'inclinaison est un vrai angle de chute : le pilote contre-braque pour la tenir. La direction du clavier demande un virage, pas un angle de guidon | Une moto dont on tourne le guidon tombe de l'autre côté ; aucun débutant ne la conduirait |
+| Angle à 15 m/s sur 30 m | 37,4° pour la ligne qui va du sol au centre de gravité de l'ensemble ; le cadre penche de 1 à 3° de plus (largeur du pneu), moins si le pilote se déhanche | C'est ce que l'on mesure sur une vraie moto |
+| Remorque | Articulée au crochet, un angle et une vitesse par remorque ; stabilité calculée par linéarisation, retrouvée par la simulation | La vitesse où elle se met à osciller est annoncée avant l'essai |
+| Remorques et murs | Une remorque bute contre les murs et retient le véhicule qui la tire. Contact résolu tour à tour avec les attelages (8 passes), seulement quand un mur est à portée ; disques de la largeur de la remorque, plus un petit à chaque coin | Mesuré : au plus 9 cm dans un mur à 108 km/h, 5 cm en coupant un angle avec une semi-remorque. Sans mur, le calcul est le même qu'avant |
+| Train | Une abscisse et une vitesse sur la voie pour toute la rame ; attelages rigides ; freinage limité par l'adhérence acier sur acier (0,15) et par la propagation de l'air dans la conduite | La distance d'arrêt d'un train vient de là, pas du jeu des attelages |
+| Voie | `RailTrack` : une suite de points, lissée ; un train créé loin de toute voie reçoit un ovale | Une phrase suffit pour voir rouler un train |
+| Aiguillages | Trouvés par la forme : un bout de voie posé dans l'alignement d'une autre s'y raccorde. Le conducteur choisit en braquant, sinon le train suit l'aiguille posée. Quatre aiguillages au plus sous un même train quand il recule ; prise en talon, l'aiguille laisse passer sans se déplacer | Rien à relier à la main ; le choix du conducteur est prédit chez lui comme au serveur |
+| Envoi des voies | Marqueur `Everywhere` : connu de tous les joueurs, quelle que soit la distance | Le premier point d'une ligne peut être à 2 km du train |
+| Engins de chantier | Vérins à force constante (pression maximale fois surface) ; la charge maximale et le basculement en découlent | Le circuit hydraulique complet vient de `se_gas` (156, lot 7) |
+| Creuser | Effort de coupe de Reece et McKyes, enfoncement selon la portance de Terzaghi : trop profond, le vérin cale. La terre passe du terrain (`TerrainWear`, phase 161) au godet ou devant la lame, puis revient au sol, au volume près ; même masse volumique (1 650 kg/m³) pour tous les sols dans le godet, sans foisonnement. Roche et route ne se creusent pas ; il faut un terrain, pas un simple sol plat | Le conducteur prédit sa charge avec la même fonction que le serveur : aucune correction. Vidée hors d'un terrain (sur un toit, un camion), la terre disparaît |
+| Outil au bout du bras | Réglage `tool` de la pièce `arm` : 0 rien, 1 godet, 2 lame ; volume tiré des dimensions, sens d'ouverture tiré de la pose | Rien d'autre à régler pour un débutant |
+| Parties mobiles | Remorques, wagons, tourelle et bras sont dessinés par chaque programme depuis l'état du véhicule : aucune entité envoyée en plus | Un train de 20 wagons ne coûte que deux nombres par tick |
+| État du conducteur | Paquet porté de 255 à 512 octets | Remorques et bras s'y ajoutent sans être tronqués |
+| Vent | Poussée de face et de travers sur les deux-roues ; le pilote se penche contre le vent. Rien encore sur les remorques et les trains | Une rafale de travers déporte une moto bien avant un camion |
+## Lumière optimisée à fond (phase 151) — 2026-12-22
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Mesure | Banc `banc_ecart_lumiere` : écart à la référence à l'arrêt, écart à l'arrivée d'un trajet de 32 images, grain entre deux trajets, temps GPU par passe | Une caméra immobile ne montre ni traînée ni scintillement |
+| Images de référence | 4096 tirages au moins | Avec 1024, le grain de la référence cache des écarts de 0,002 |
+| Éclairage ordinaire en ultra | Coupé quand les rayons connaissent toute la scène, remis dès qu'un personnage, de l'herbe, de l'eau ou une particule apparaît | Chacun de ses pixels serait remplacé |
+| Tirages | Suite de Sobol mélangée par arbre (Owen, Burley 2020), un rang par pixel et par tirage réellement fait | Sans ce rang, un pixel éclairé une image sur deux ne verrait que la moitié des directions |
+| Cache de lumière | Table de hachage du monde (Binder 2019, Gautron 2020), lue à partir du premier rebond, sur les surfaces rugueuses non métalliques et loin du point précédent ; un chemin sur huit continue pour la tenir à jour ; un quart de la table est rangé à chaque image | Un chemin s'arrête sur une moyenne déjà connue : moins de rayons et moins de grain |
+| Pixels à tour de rôle | Un pixel n'est sauté que si sa moyenne a au moins 8 tirages et un grain relatif sous 60 % | Sauter la moitié des pixels sans condition augmentait l'écart en mouvement ; un seuil de 12 % ne saute presque rien et rendait la rue de nuit deux fois plus lente |
+| Historique en mouvement | Relu avec les poids de Catmull-Rom, borné aux quatre pixels voisins | La moyenne simple de quatre pixels floutait un peu plus ombres et reflets à chaque image |
+| Tirage des sources | Arbre de boîtes descendu selon puissance / distance² (Conty Estevez et Kulla 2018), pour les objets lumineux et, au-delà de 64, pour les lampes | Tirée au hasard parmi des centaines, une lampe est presque toujours trop loin pour compter |
+| Filtre spatial | 25 voisins aux deux premiers passages, 9 aux trois suivants ; un pixel au grain sous 2 % n'est plus lissé | Presque deux fois moins de lectures, écart à la référence inchangé |
+| Réemploi des tirages (`path_reuse`) | Écrit (réservoirs, Bitterli 2020, Ouyang 2021), mais coupé par défaut | La moyenne reste juste, mais des pixels voisins qui partagent le même point ont le même grain : le débruitage ne sait plus l'effacer. Sur RTX, écart identique et coût de −12 % à +13 % |
+| Réglages | `path_skip_covered`, `path_stratified`, `path_adaptive`, `path_cache`, `path_guided` et `path_reuse` dans `ray_tracing`, tous actifs par défaut sauf le dernier | Chaque technique se coupe seule pour mesurer son gain |
+
 ## Demandes de débutant pour les courses et les véhicules (chasse aux bugs) — 2026-12-22
 
 | Sujet | Décision | Raison |
@@ -1819,6 +1871,43 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Chaleur d'un grand pneu | Surface à l'air et masse de gomme suivent le carré du rayon au-delà de 0,36 m ; les voitures ne changent pas | Avec les valeurs d'un pneu de voiture, 10 tonnes par roue le faisaient éclater en 20 s |
 | Rejoindre une course | Route, décor, sol et sons fabriqués sur un autre fil ; le compteur et les sons attendent la route ; une course retouchée en direct garde l'ancienne route jusque-là | Tout tenait dans une seule image, figée environ une seconde |
 | Image figée | 250 ms de silence comptées au plus par image ; un serveur vraiment muet est vu en 3 s | Le gel vient de la machine du joueur, pas du serveur |
+
+## Effondrement et fracture réels (phase 160) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Calcul d'un bâtiment | Chaque élément est découpé en blocs rigides reliés par la raideur réelle de la matière (Kawai, 1978) ; l'équilibre est résolu exactement, puis ce qui dépasse sa limite cède et l'effort passe aux voisins | Une poutre suit la théorie des poutres : elle casse à la charge de la formule, sans points de vie |
+| Ce que porte une section | Matière fragile : `M = f·I/c` ; métal : moment plastique puis rotation ; béton armé : armatures en flexion, cisaillement de l'ACI 318, rotation limitée par l'EN 1992-1-1 ; poteau : flambement d'Euler et de Rankine | Formules publiées, une par façon de céder |
+| Appui perdu d'un coup | L'effort dépasse le nouvel équilibre de 85 % | Une charge lâchée d'un coup compte presque double ; 2 sans amortissement, ici 5 % |
+| Immeuble par défaut | Poteaux, poutres et dalles préfabriqués, peu liés (`tie`) ; `cast: true` pour un béton coulé d'un seul tenant | Un immeuble coulé retient une bonne part de ses étages quand deux poteaux manquent ; le préfabriqué montre un effondrement local net |
+| Découpe | Verre : éclats en rayons ; bois : échardes le long des fibres ; béton, pierre, brique : blocs ; métal : il plie, puis se rompt en tronçons | Chaque matière se reconnaît à sa cassure |
+| Explosions | Un seul outil, `gas_blast` (phase 156) : son onde pousse chaque face selon l'angle et la distance, en tenant compte de la durée du choc et de la période de l'élément | Deux outils d'explosion auraient donné deux résultats |
+| Souffle et inertie | Pendant l'onde, chaque masse résiste aussi par son inertie (`m·(2π/3T)²`), et un appui posé ne glisse que si l'élan reçu l'emporte sur le frottement. Le souffle reste appliqué jusqu'à ce que l'équilibre soit trouvé | Traité comme une poussée continue d'un tick, il renversait un abri avec 1 kg de TNT et l'épargnait avec 10 |
+| Feu | La résistance d'un élément est multipliée par `Heat.strength` (phase 154) | Un poteau d'acier de 4 cm porté à 1 000 °C lâche sa dalle quand la chaleur a gagné le cœur, en moins d'une minute |
+| Véhicules | Un corps qui heurte un élément passe par le choc de la phase 119 ; la matière dit s'il tient, plie ou casse | Rien de propre aux voitures : un rocher ou un avion fait de même |
+| Élan d'une voiture | Ce que l'élément absorbe avant de céder est rendu au véhicule (`Physics3d::give_reaction`), qui frappe avec la masse de son modèle | Une voiture traversait un poteau sans ralentir, et un camion pesait autant qu'une berline |
+| Débris | Un morceau coincé dans un tas ne peut pas partir à plus de 3 fois sa vitesse d'arrivée | Le moteur physique éjectait parfois un éclat à 24 m/s |
+| Poids d'un tas | Un corps au repos ne pousse pas plus fort que son poids et celui de ce qui repose sur lui, avec une marge de 1,5 (`burden.rs`) ; une articulation lève la limite | Un débris coincé entre le sol et une poutre la poussait avec 23 fois son poids et faisait tomber la travée voisine |
+| Fin d'un effondrement | Plus un morceau remue lentement et longtemps, plus la place où il compte pour posé s'élargit (6 mm, puis 5 cm au plus en 7 s) | Le calcul laisse ramper sans fin un angle pincé ; 2 morceaux remuent encore après 14 s, contre 50, et le débit tombe à 3,4 Ko/s |
+| Voisins touchés | Un chaînage voisin, qui ne porte rien, peut casser sous une dalle qui lui tombe dessus ; le critère l'accepte et compte ces cas (2 au plus) | C'est un vrai choc : 10 m/s, 33 kJ |
+| Navigation | Les débris posés sont des obstacles pour les PNJ, relus deux fois par seconde | Un tas barre une rue, un mur tombé ouvre un passage, déblayer le rend |
+| Sauvegarde | La ruine est enregistrée morceau par morceau ; au redémarrage, ce qui était au repos est reposé fixe et ne bouge que si son appui part | Recalculer le tas le faisait s'affaisser de 52 cm ; il reste maintenant à moins de 2 cm |
+| Réseau | Le client recalcule la découpe, seules les poses voyagent ; pendant un effondrement, les morceaux attendent que les éléments entiers soient passés | 17,8 Ko/s au plus fort par joueur, 10 joueurs |
+| Constructions des joueurs | Porteuses sur demande (`structure_object` avec `kind: "pieces"`), puis toute pièce posée contre une pièce porteuse l'est aussi. Les portes ne portent rien | Un jeu de construction existant ne doit pas s'effondrer après une mise à jour |
+| Limites connues | Une pièce qui tombe ne pousse pas encore les gaz ni l'eau ; un élément porteur doit être une boîte | Fluides en phase 161 |
+
+## Petits jeux 2D : menus, pause et parties enregistrées (chasse aux bugs) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Pause | Demandée par l'écran (`"pause": true`), en solo seulement ; les scripts reçoivent encore les boutons, pas `on_tick` ni les minuteries | Un débutant n'a rien à écrire, et un joueur n'arrête jamais une partie en ligne |
+| Affichage de jeu | `"hud": true`, ou écran sans aucun bouton : les commandes restent au jeu | Un score ne doit pas prendre le clavier |
+| Touches d'un menu | Muettes pour le jeu jusqu'à ce qu'elles soient relâchées | « Valider » avec Espace faisait sauter le héros |
+| « Retour » sur un écran seul | Un bouton le ferme toujours ; Échap ne ferme qu'une superposition | Échap ne doit pas laisser un menu principal vide |
+| Changement de scène | Gravité et contexte d'entrées du projet remis ; les réglages du joueur (volume, touches) restent | Chaque niveau démarre comme si on lançait le jeu dessus |
+| Numéros des entités | Gardés à la reprise d'une partie, refaits à l'ouverture d'une scène | Les scripts rangent des numéros dans `Data` |
+| Écrans en ligne | Chargés chez le joueur dès la connexion, aucun ouvert d'office ; la scène ne change que sur le serveur | Un script client doit pouvoir ouvrir un menu dès `on_start` |
+| `--project` avec `--connect` | Donne aussi les images et le filtre du projet ; `--assets` et `--filter` passent avant | Le jeu en cours de création s'affichait avec les images du moteur |
 
 ## Biens des joueurs en ligne et numéros d'entité (chasse aux bugs) — 2026-12-22
 

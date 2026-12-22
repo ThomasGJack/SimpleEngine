@@ -36,7 +36,12 @@ pub fn evaporation(sky: &LivingSky, env: &Environment, cover: f32) -> f32 {
 /// Film d'eau (mm) après `dt` secondes sous `rain` mm/h, avec `drying` mm/h d'évaporation.
 #[must_use]
 pub fn film_step(film: f32, rain: f32, drying: f32, dt: f32) -> f32 {
-    (film + (rain - drying) * dt / 3600.0).clamp(0.0, FILM)
+    let change = (rain - drying) * dt / 3600.0;
+    // Réglages impossibles (température infinie) : l'eau reste comme elle est.
+    if change.is_nan() {
+        return film;
+    }
+    (film + change).clamp(0.0, FILM)
 }
 
 /// Le ciel tel qu'il était il y a `seconds`, au même vent.
