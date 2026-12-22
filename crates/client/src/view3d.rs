@@ -1226,13 +1226,22 @@ where
     let extra_time = alpha.clamp(0.0, 1.0) * step;
     scene.instances.reserve(order.len());
     scene.entities.reserve(order.len());
+    // Animation avancée (phase 31) : poses calculées sur le CPU, à l'instant affiché.
+    let posed: Vec<(Entity, glam::Mat4)> = order
+        .iter()
+        .map(|(_, row)| &rows[*row as usize])
+        .filter(|r| advanced.contains(&r.0))
+        .map(|r| (r.0, r.2.matrix()))
+        .collect();
+    let mut poses = se_anim::entity_palettes(world, &posed, extra_time).into_iter();
     for (_, row) in order {
         let (entity, id, transform, tint, extra) = rows[row as usize];
         let mut extra = extras.get_mut(extra as usize).map(std::mem::take);
         let matrix = transform.matrix();
-        // Animation avancée (phase 31) : pose calculée sur le CPU, à l'instant affiché.
         let joints = if advanced.contains(&entity) {
-            se_anim::entity_palette(world, entity, extra_time, Some(matrix))
+            poses
+                .next()
+                .flatten()
                 .filter(|p| !p.is_empty())
                 .and_then(|p| {
                     let start = u32::try_from(scene.joint_palette.len()).ok()?;

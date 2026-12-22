@@ -7,6 +7,8 @@ use std::path::Path;
 
 use glam::{Mat3, Mat4, Vec3};
 
+use se_anim::clip_store::GlbFile;
+
 use super::animation::{Skeleton, read_skeleton};
 use crate::{ImageData, RenderError};
 
@@ -122,7 +124,8 @@ impl ModelData {
             origin: origin.clone(),
             message: format!("lecture impossible ({e})"),
         })?;
-        Self::from_glb_bytes(&bytes, &origin)
+        // Phase 126 : les courbes des clips seront lues dans ce fichier au premier usage.
+        Self::read_glb(&bytes, &origin, GlbFile::new(path, &bytes))
     }
 
     /// Lit un `.glb` en mémoire. `origin` sert aux messages d'erreur.
@@ -130,6 +133,10 @@ impl ModelData {
     /// # Errors
     /// Voir [`Self::from_glb_file`].
     pub fn from_glb_bytes(bytes: &[u8], origin: &str) -> Result<Self, RenderError> {
+        Self::read_glb(bytes, origin, None)
+    }
+
+    fn read_glb(bytes: &[u8], origin: &str, file: Option<GlbFile>) -> Result<Self, RenderError> {
         let fail = |message: String| RenderError::Model {
             origin: origin.to_owned(),
             message,
@@ -213,7 +220,7 @@ impl ModelData {
             .default_scene()
             .or_else(|| gltf.scenes().next())
             .ok_or_else(|| fail("le fichier ne contient aucune scène".to_owned()))?;
-        let (skeleton, _) = read_skeleton(&gltf, &scene, &buffers);
+        let (skeleton, _) = read_skeleton(&gltf, &scene, &buffers, file);
         let target_names = morph_target_names(bytes);
         let skin_offsets: Vec<u32> = skeleton
             .skins
