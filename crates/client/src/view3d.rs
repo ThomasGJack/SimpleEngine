@@ -2582,7 +2582,7 @@ pub fn draw_offscreen(
 }
 
 /// Prête la scène extraite à `run`, qui la dessine autant de fois qu'il veut, avec ses propres
-/// réglages et sa caméra (bancs de mesure, exemple `banc_lumiere`).
+/// réglages et sa caméra (bancs de mesure, exemple `banc_ecart_lumiere`).
 ///
 /// # Errors
 /// Modèle introuvable, erreur GPU, ou erreur de `run`.
@@ -2597,9 +2597,15 @@ pub fn with_offscreen_frame<T>(
     ) -> Result<T, se_render::RenderError>,
 ) -> Result<T> {
     let view = (None, None);
-    offscreen_frame(renderer, size, engine, models, view, true, |r, _, f| {
-        run(r, &f[0])
-    })
+    offscreen_frame(
+        renderer,
+        size,
+        engine,
+        models,
+        view,
+        (true, true),
+        |r, _, f| run(r, &f[0]),
+    )
 }
 
 /// Point de vue d'un joueur VR (phase 84).

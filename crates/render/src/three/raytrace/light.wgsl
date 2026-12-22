@@ -186,7 +186,7 @@ fn recall(uv: vec2<f32>, g: Guide, t: f32) -> Past {
 // Pixels à calculer (x : 1, 2 ou 4 si leur tour revient toutes les 1, 2 ou 4 images ; 0 : pas à
 // cette image) : ceux que l'image précédente ne connaît pas ou mal, et une part des
 // autres, à tour de rôle : la moitié, le quart quand rien ne bouge et que la moyenne est longue.
-// y : 1 si le pixel vient d'apparaître.
+// y : 1 si le pixel vient d'apparaître, 2 si la scène n'y a rien dessiné (ciel).
 @compute @workgroup_size(8, 8)
 fn cs_plan(@builtin(global_invocation_id) id: vec3<u32>) {
     if any(id.xy >= params.size.xy) {
@@ -201,12 +201,17 @@ const CALM_GRAIN: f32 = 0.6;
 // Tirages en dessous desquels un pixel vient d'apparaître.
 const FRESH: f32 = 4.0;
 const NEW: vec2<f32> = vec2<f32>(1.0, 1.0);
+const SKY: vec2<f32> = vec2<f32>(1.0, 2.0);
 const ALWAYS: vec2<f32> = vec2<f32>(1.0, 0.0);
 
 fn turn_of(p: vec2<i32>) -> vec2<f32> {
     let depth = textureLoad(depth_tex, p, 0).r;
-    if params.camera.w > 0.5 || depth >= 1.0 {
+    if params.camera.w > 0.5 {
         return NEW;
+    }
+    if depth >= 1.0 {
+        // Image isolée : le bord d'un objet y est calculé aussi.
+        return select(NEW, SKY, (params.size.w >> 1u) == 1u);
     }
     let uv = pixel_uv(p);
     let w = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);

@@ -98,6 +98,8 @@ const FAR: f32 = 100000.0;
 const MASK_OPAQUE: u32 = 1u;
 const MASK_TRANSPARENT: u32 = 2u;
 const MASK_ALL: u32 = 0xFFu;
+// Objets que cherche le rayon de la caméra.
+var<private> sight: u32 = MASK_ALL;
 // Rugosité minimale des reflets d'une lampe ou du soleil vus après un rebond mat. Ces taches de
 // lumière (caustiques) sont trop fines pour être trouvées au hasard : elles sont un peu
 // floutées, sans perte d'énergie, au lieu de laisser des points blancs dans l'image.
@@ -1016,7 +1018,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     found.asked = false;
     found.usable = false;
     loop {
-        let hit = trace_ray(origin, dir, FAR, MASK_ALL);
+        let hit = trace_ray(origin, dir, FAR, select(sight, MASK_ALL, first.seen));
         if leaving {
             leaving = false;
             first.reflected_t = select(FAR * 0.5, hit.t, hit.found);
@@ -1335,7 +1337,12 @@ fn turn_of(p: vec2<u32>) -> u32 {
 
 // Vrai si `cs_plan` n'a presque rien retrouvé des images précédentes pour ce pixel.
 fn is_fresh(p: vec2<u32>) -> bool {
-    return textureDimensions(plan_tex).x > 1u && textureLoad(plan_tex, vec2<i32>(p), 0).y > 0.5;
+    return textureDimensions(plan_tex).x > 1u && textureLoad(plan_tex, vec2<i32>(p), 0).y == 1.0;
+}
+
+// Vrai si la scène tramée n'a rien dessiné dans ce pixel : seul du verre peut s'y trouver.
+fn is_sky(p: vec2<u32>) -> bool {
+    return textureDimensions(plan_tex).x > 1u && textureLoad(plan_tex, vec2<i32>(p), 0).y == 2.0;
 }
 
 fn light_pixel(id: vec2<u32>, turn: u32) {
@@ -1345,6 +1352,7 @@ fn light_pixel(id: vec2<u32>, turn: u32) {
     skip_alpha = true;
     let lit = turn > 0u;
     surface_only = !lit;
+    sight = select(MASK_ALL, MASK_TRANSPARENT, is_sky(id));
     cached = params.cache.x > 0.5;
     reusing = params.prev_camera.w > 0.5;
     let fresh = reusing && is_fresh(id);
