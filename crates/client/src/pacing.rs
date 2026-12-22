@@ -174,6 +174,21 @@ impl Pacing {
         }
     }
 
+    /// Bilan de la cadence en une ligne.
+    #[must_use]
+    pub fn report(&self) -> String {
+        let cadence = self.stats.summary();
+        format!(
+            "cadence : médiane {:.1} ms, 99e centile {:.1} ms, pire {:.1} ms, {} saccades ; {} images montrées pendant la logique, retard d'affichage {:.0} ms",
+            cadence.p50_ms,
+            cadence.p99_ms,
+            cadence.max_ms,
+            cadence.stutters,
+            self.during_ticks,
+            self.lag.as_secs_f64() * 1000.0
+        )
+    }
+
     /// Temps à laisser entre deux débuts d'image pour un écran rafraîchi toutes les `refresh` :
     /// la période du limiteur, ou un peu moins que l'écran (la présentation attend l'écran).
     #[must_use]
@@ -188,6 +203,18 @@ impl Pacing {
 
     /// À appeler après chaque image : réglages, statistiques, publication, attente.
     pub fn after_frame(
+        &mut self,
+        renderer: &mut WindowRenderer,
+        world: &mut World,
+        presented: bool,
+        vsync: bool,
+    ) {
+        self.refresh(renderer, world, presented, vsync);
+        self.limiter.wait();
+    }
+
+    /// Comme [`Self::after_frame`], sans attendre : le fil de rendu s'occupe de la cadence.
+    pub fn refresh(
         &mut self,
         renderer: &mut WindowRenderer,
         world: &mut World,
@@ -251,7 +278,6 @@ impl Pacing {
                 info.cadence = value;
             }
         }
-        self.limiter.wait();
     }
 }
 

@@ -2223,16 +2223,7 @@ fn run_with_window(mut options: Options) -> Result<()> {
         app.textures.len(),
         app.models.len()
     );
-    let cadence = app.pacing.stats().summary();
-    say!(
-        "cadence : médiane {:.1} ms, 99e centile {:.1} ms, pire {:.1} ms, {} saccades ; {} images montrées pendant un tick, retard d'affichage {:.0} ms",
-        cadence.p50_ms,
-        cadence.p99_ms,
-        cadence.max_ms,
-        cadence.stutters,
-        app.pacing.during_ticks(),
-        app.clock.lag().as_secs_f64() * 1000.0
-    );
+    say!("{}", app.pacing.report());
     Ok(())
 }
 

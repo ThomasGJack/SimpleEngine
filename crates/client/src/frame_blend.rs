@@ -1,6 +1,9 @@
 //! Phase 122 : images intermédiaires entre la dernière image dessinée et l'état du tick déjà
 //! calculé, sans relire le monde ECS (il est occupé par le tick en cours).
 
+use std::collections::HashMap;
+
+use bevy_ecs::entity::Entity;
 use glam::{Mat4, Quat, Vec2, Vec3};
 use se_render::{
     Camera2d, Camera3d, CrowdAgent, FrameStatus, ModelInstance, RenderError, Sprite, WindowRenderer,
@@ -166,6 +169,126 @@ impl Blend3d {
         })
     }
 
+    /// Phase 122, jeu en réseau : de l'image montrée vers la suivante, dont la liste d'objets
+    /// peut différer. Un objet nouveau apparaît à sa place ; un objet disparu n'est plus là.
+    pub(crate) fn following(
+        (a, shown, agents_a, cameras_a): (
+            &Scene3d,
+            &[Vec<ModelInstance>],
+            &[CrowdAgent],
+            &[Camera3d],
+        ),
+        (b, agents_b, cameras_b): (&Scene3d, &[CrowdAgent], &[Camera3d]),
+    ) -> Self {
+        // État montré : les listes des vues, que `apply` déplace.
+        let shown = shown.first().unwrap_or(&a.instances);
+        // Une entité peut avoir plusieurs instances (pièces d'un personnage) : on les suit
+        // dans leur ordre.
+        let mut before: HashMap<(Entity, u32), usize> = HashMap::with_capacity(a.entities.len());
+        let mut seen: HashMap<Entity, u32> = HashMap::new();
+        for (i, &entity) in a.entities.iter().enumerate() {
+            let rank = seen.entry(entity).or_default();
+            before.insert((entity, *rank), i);
+            *rank += 1;
+        }
+        seen.clear();
+        let mut objects = Vec::new();
+        let mut poses = Vec::new();
+        let mut palette = pairs(&b.joint_palette, &b.joint_palette);
+        let mut morphs = pairs(&b.morph_weights, &b.morph_weights);
+        for (i, (&entity, y)) in b.entities.iter().zip(&b.instances).enumerate() {
+            let rank = seen.entry(entity).or_default();
+            let key = (entity, *rank);
+            *rank += 1;
+            let Some(x) = before.get(&key).and_then(|&k| shown.get(k)) else {
+                continue;
+            };
+            if x.model != y.model {
+                continue;
+            }
+            if x.transform != y.transform {
+                objects.push((
+                    i,
+                    Placement::new(&x.transform),
+                    Placement::new(&y.transform),
+                ));
+            }
+            if let (Some(p), Some(q)) = (x.pose, y.pose)
+                && p.clip == q.clip
+                && p.time < q.time
+            {
+                poses.push((i, p.time, q.time));
+            }
+            start_from(&mut palette, &a.joint_palette, x.joints, y.joints);
+            start_from(
+                &mut morphs,
+                &a.morph_weights,
+                x.morph_weights,
+                y.morph_weights,
+            );
+        }
+        let known: HashMap<_, &CrowdAgent> = agents_a.iter().map(|x| (x.key, x)).collect();
+        let agents = agents_b
+            .iter()
+            .enumerate()
+            .filter_map(|(i, y)| {
+                let x = known.get(&y.key).filter(|x| x.model == y.model)?;
+                let time = if x.clip == y.clip { x.time } else { y.time };
+                Some((
+                    i,
+                    Placement::new(&x.transform),
+                    Placement::new(&y.transform),
+                    time,
+                    y.time,
+                ))
+            })
+            .collect();
+        let sprites: HashMap<_, Vec3> = a
+            .billboards
+            .iter()
+            .enumerate()
+            .map(|(k, x)| {
+                let at = shown.get(a.instances.len() + k);
+                (
+                    x.entity,
+                    at.map_or(x.position, |o| o.transform.w_axis.truncate()),
+                )
+            })
+            .collect();
+        let billboards = b
+            .billboards
+            .iter()
+            .enumerate()
+            .filter_map(|(i, y)| {
+                Some((b.instances.len() + i, *sprites.get(&y.entity)?, y.position))
+            })
+            .collect();
+        let lights = if a.point_lights.len() == b.point_lights.len() {
+            a.point_lights
+                .iter()
+                .zip(&b.point_lights)
+                .map(|(x, y)| (x.position, y.position))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let cameras = if cameras_a.len() == cameras_b.len() {
+            pairs(cameras_a, cameras_b)
+        } else {
+            Vec::new()
+        };
+        Self {
+            objects,
+            poses,
+            palette,
+            morphs,
+            agents,
+            billboards,
+            lights,
+            cameras,
+        }
+    }
+
     /// Place l'image à `t` (0 : comme dessinée, 1 : état suivant).
     pub(crate) fn apply(
         &self,
@@ -213,6 +336,22 @@ impl Blend3d {
     }
 }
 
+/// Fait partir le bloc `y` de `pairs` des valeurs du bloc `x` de `from` (os, blend shapes d'un
+/// même objet), s'ils ont la même taille. Un bloc : `[début, nombre]`.
+fn start_from<T: Copy>(pairs: &mut [(T, T)], from: &[T], x: Option<[u32; 2]>, y: Option<[u32; 2]>) {
+    let (Some([x, n]), Some([y, m])) = (x, y) else {
+        return;
+    };
+    let range = |start: u32| start as usize..(start + n) as usize;
+    if n == m
+        && let (Some(from), Some(to)) = (from.get(range(x)), pairs.get_mut(range(y)))
+    {
+        for (value, (start, _)) in from.iter().zip(to) {
+            *start = *value;
+        }
+    }
+}
+
 fn pairs<T: Copy>(a: &[T], b: &[T]) -> Vec<(T, T)> {
     a.iter().copied().zip(b.iter().copied()).collect()
 }
@@ -232,10 +371,13 @@ fn mix_size(a: Vec2, b: Vec2, t: f32) -> Vec2 {
     }
 }
 
+fn same_images(a: &[Sprite], b: &[Sprite]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.texture == y.texture)
+}
+
 /// Sprites entre deux listes ; `a` seul si elles n'ont pas les mêmes images.
 pub(crate) fn mix_sprites(a: &[Sprite], b: &[Sprite], t: f32) -> Vec<Sprite> {
-    let same = a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.texture == y.texture);
-    if !same {
+    if !same_images(a, b) {
         return a.to_vec();
     }
     a.iter()
@@ -341,7 +483,8 @@ pub enum Picture {
 pub struct Shown {
     /// Contenu.
     pub picture: Picture,
-    /// Position montrée, en ticks (voir [`crate::render_thread::DisplayClock`]).
+    /// Position montrée, en ticks (voir [`crate::render_thread::DisplayClock`]) ; en secondes
+    /// dans un jeu en réseau.
     pub at: f64,
     /// Position de l'état suivant, s'il a été lu.
     pub goal: Option<f64>,
@@ -350,6 +493,67 @@ pub struct Shown {
 }
 
 impl Shown {
+    /// Phase 122, jeu en réseau : `picture` est le nouvel état du monde, à la position `goal`.
+    /// L'affichage y va depuis la position `drawn`, où l'image a été dessinée en dernier.
+    pub fn advance(
+        &mut self,
+        picture: Picture,
+        overlay: Option<(Camera2d, Vec<Sprite>)>,
+        drawn: f64,
+        goal: f64,
+    ) {
+        let t = self.progress(drawn);
+        self.picture = match (&self.picture, picture) {
+            (Picture::Scene3d(old), Picture::Scene3d(mut new)) => {
+                new.follow(old);
+                Picture::Scene3d(new)
+            }
+            (
+                Picture::Sprites { now, next, .. },
+                Picture::Sprites {
+                    now: new, mut ui, ..
+                },
+            ) if now.views.len() == new.views.len() => {
+                let next = next.as_ref();
+                let (camera, cameras) = now.cameras(next, t);
+                let content = next.map_or_else(
+                    || now.content.clone(),
+                    |next| mix_sprites(&now.content, &next.content, t),
+                );
+                let views = now.views.iter().zip(cameras);
+                let mut from = View2dState {
+                    content,
+                    camera,
+                    views: views.map(|((v, _), camera)| (*v, camera)).collect(),
+                };
+                if !same_images(&from.content, &new.content) {
+                    // Un sprite de plus ou de moins : le nouvel état, tout de suite.
+                    from.content.clone_from(&new.content);
+                }
+                ui = follow_camera(&ui, &new.camera, &from.camera);
+                Picture::Sprites {
+                    now: from,
+                    ui,
+                    next: Some(new),
+                }
+            }
+            (_, picture) => picture,
+        };
+        self.overlay = overlay;
+        self.at = drawn;
+        self.goal = Some(goal);
+    }
+
+    /// Avancement (0 à 1) vers l'état suivant à la position `at`.
+    fn progress(&self, at: f64) -> f32 {
+        match self.goal {
+            Some(goal) if goal > self.at => {
+                ((at - self.at) / (goal - self.at)).clamp(0.0, 1.0) as f32
+            }
+            _ => 0.0,
+        }
+    }
+
     /// Dessine et présente l'image à la position `at` ; `dt` : secondes depuis la précédente.
     ///
     /// # Errors
@@ -361,10 +565,7 @@ impl Shown {
         at: f64,
         dt: f32,
     ) -> Result<FrameStatus, RenderError> {
-        let t = match self.goal {
-            Some(goal) if goal > self.at => ((at - self.at) / (goal - self.at)).clamp(0.0, 1.0),
-            _ => 0.0,
-        } as f32;
+        let t = self.progress(at);
         if let Some((camera, sprites)) = &self.overlay {
             renderer.set_overlay(*camera, sprites.clone());
         }
@@ -489,6 +690,53 @@ mod tests {
         let more =
             crate::view3d::collect_3d(&mut world, &registry, 1.0, &mut models, &mut load).unwrap();
         assert!(Blend3d::new((&shown, &[], &cameras), (&more, &[])).is_none());
+    }
+
+    /// Jeu en réseau : la liste d'objets change d'un état à l'autre ; chacun repart de l'endroit
+    /// où il a été montré, un nouveau apparaît à sa place.
+    #[test]
+    fn a_new_object_does_not_stop_the_others() {
+        use bevy_ecs::world::World;
+        use se_ecs::{ComponentRegistry, Model3d, Transform3d};
+
+        let registry = ComponentRegistry::with_base_components();
+        let mut world = World::new();
+        let gone = world.spawn((Model3d::new("a.glb"), Transform3d::from_xyz(9.0, 0.0, 0.0)));
+        let gone = gone.id();
+        let car = world.spawn((Model3d::new("a.glb"), Transform3d::from_xyz(1.0, 0.0, 0.0)));
+        let car = car.id();
+        let mut models = crate::view3d::SceneModels::new("/assets");
+        let mut read = |world: &mut World| {
+            let mut load = |_: &std::path::Path| -> Result<se_render::ModelId, std::io::Error> {
+                Ok(se_render::ModelId(3))
+            };
+            crate::view3d::collect_3d(world, &registry, 1.0, &mut models, &mut load).unwrap()
+        };
+        let shown = read(&mut world);
+        world.despawn(gone);
+        world
+            .entity_mut(car)
+            .insert(Transform3d::from_xyz(3.0, 0.0, 0.0));
+        world.spawn((Model3d::new("a.glb"), Transform3d::from_xyz(5.0, 0.0, 0.0)));
+        let mut next = read(&mut world);
+        // La voiture a été dessinée en x = 2 (image intermédiaire).
+        let mut drawn = vec![shown.instances.clone()];
+        for o in &mut drawn[0] {
+            if o.transform.w_axis.x < 5.0 {
+                o.transform.w_axis.x = 2.0;
+            }
+        }
+        let blend = Blend3d::following((&shown, &drawn, &[], &[]), (&next, &[], &[]));
+        let mut instances = vec![next.instances.clone()];
+        let mut place = |t: f32| {
+            blend.apply(t, &mut next, &mut [], &mut [], &mut instances);
+            let mut x: Vec<f32> = instances[0].iter().map(|o| o.transform.w_axis.x).collect();
+            x.sort_by(f32::total_cmp);
+            x
+        };
+        assert_eq!(place(0.0), [2.0, 5.0]);
+        assert_eq!(place(0.5), [2.5, 5.0]);
+        assert_eq!(place(1.0), [3.0, 5.0]);
     }
 
     #[test]

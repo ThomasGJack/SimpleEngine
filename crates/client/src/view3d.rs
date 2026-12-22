@@ -1639,6 +1639,18 @@ impl WindowFrame {
         }
     }
 
+    /// Phase 122, jeu en réseau : fait partir cette image, pas encore montrée, de l'état où
+    /// `shown` a été dessinée en dernier ; [`Self::draw_toward`] avance ensuite vers la sienne.
+    pub(crate) fn follow(&mut self, shown: &Self) {
+        let cameras: Vec<Camera3d> = shown.views.iter().map(|v| v.1).collect();
+        let next: Vec<Camera3d> = self.views.iter().map(|v| v.1).collect();
+        let blend = crate::frame_blend::Blend3d::following(
+            (&shown.scene, &shown.instances, &shown.agents, &cameras),
+            (&self.scene, &self.agents, &next),
+        );
+        self.blend = Some(blend);
+    }
+
     /// Lit l'état du tick déjà calculé (`alpha` = 1), vers lequel [`Self::draw_toward`] avance.
     ///
     /// # Errors
@@ -1699,6 +1711,24 @@ pub fn render_window_kept(
     models: &mut SceneModels,
     dt: f32,
 ) -> Result<(FrameStatus, WindowFrame)> {
+    let frame = extract_window(renderer, world, registry, alpha, models, dt)?;
+    let status = frame.draw(renderer)?;
+    publish_window(renderer, world, models, &frame)?;
+    Ok((status, frame))
+}
+
+/// Phase 122 : lit le monde et prépare l'image de la fenêtre, sans la dessiner.
+///
+/// # Errors
+/// Modèle introuvable, erreur GPU.
+pub fn extract_window(
+    renderer: &mut WindowRenderer,
+    world: &mut World,
+    registry: &ComponentRegistry,
+    alpha: f32,
+    models: &mut SceneModels,
+    dt: f32,
+) -> Result<WindowFrame> {
     sync_fields(world, models, renderer)?;
     models.preload(world, |model| renderer.load_model(model));
     {
@@ -1735,7 +1765,7 @@ pub fn render_window_kept(
         upscaling: models.upscaling_for(scene.quality.as_ref()),
     };
     let views = scene.view_list(camera);
-    let frame = WindowFrame {
+    Ok(WindowFrame {
         instances: scene.view_instances(&views),
         movers: scene.movers(),
         views,
@@ -1743,14 +1773,25 @@ pub fn render_window_kept(
         agents,
         settings,
         blend: None,
-    };
-    let status = frame.draw(renderer)?;
+    })
+}
+
+/// Publie dans le monde les mesures de la dernière image dessinée (outils MCP).
+///
+/// # Errors
+/// Erreur GPU.
+pub fn publish_window(
+    renderer: &mut WindowRenderer,
+    world: &mut World,
+    models: &SceneModels,
+    frame: &WindowFrame,
+) -> Result<()> {
     publish_lueur(world, renderer.renderer_3d()?);
     if !frame.agents.is_empty() {
         let stats = models.crowd.stats(renderer.renderer_3d()?, None);
         world.insert_resource(stats);
     }
-    Ok((status, frame))
+    Ok(())
 }
 
 /// Rend la scène 3D du monde hors écran (capture MCP).
