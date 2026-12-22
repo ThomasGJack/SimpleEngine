@@ -36,6 +36,7 @@ use se_net::{
 use serde::Serialize;
 
 use crate::map::{ClusterMap, is_valid_shard_name};
+use crate::weather::WeatherLink;
 use crate::{GhostState, ShardError, ShardKind, ShardLink, ShardMessage, ShardStatus};
 
 /// Un fantôme absent de ce nombre de listes successives de son propriétaire disparaît.
@@ -145,6 +146,7 @@ pub struct ShardNode {
     close: Option<Option<String>>,
     instance: Option<InstanceLife>,
     spawner: Option<InstanceSpawner>,
+    weather: WeatherLink,
 }
 
 impl ShardNode {
@@ -195,6 +197,7 @@ impl ShardNode {
             close: None,
             instance,
             spawner: None,
+            weather: WeatherLink::default(),
         }
     }
 
@@ -388,11 +391,37 @@ impl ShardNode {
                 }
             }
             self.send_ghosts(net, world, registry, zone, &peers);
+            self.send_weather(net, world, zone, &peers);
         }
         if self.tick % STATUS_TICKS == 1 {
             let status = ShardMessage::Status(self.status(net));
             for peer in &peers {
                 let _ = self.link.send(peer, &status);
+            }
+        }
+    }
+
+    /// Phase 159 : le même ciel dans toutes les zones du monde.
+    fn send_weather(
+        &mut self,
+        net: &NetServer,
+        world: &mut World,
+        zone: usize,
+        peers: &HashSet<String>,
+    ) {
+        let zones = &self.map.zones;
+        let zones: HashSet<String> = zones
+            .iter()
+            .map(|z| z.name.clone())
+            .filter(|name| *name != self.name && peers.contains(name))
+            .collect();
+        let step = (1.0 / net.config().tick_rate.max(1.0)) as f32;
+        if let Some((weather, to)) = self.weather.publish(world, zone, &zones, step) {
+            let message = ShardMessage::Weather(Box::new(weather));
+            for name in &to {
+                if let Err(e) = self.link.send(name, &message) {
+                    eprintln!("shard {} : {e}", self.name);
+                }
             }
         }
     }
@@ -521,6 +550,15 @@ impl ShardNode {
                 ShardMessage::Status(status) => {
                     self.peers
                         .insert(status.name.clone(), (status, Instant::now()));
+                }
+                ShardMessage::Weather(weather) => {
+                    if self.zone.is_some()
+                        && let Some(ours) = self.weather.receive(world, *weather)
+                    {
+                        let _ = self
+                            .link
+                            .send(&from, &ShardMessage::Weather(Box::new(ours)));
+                    }
                 }
                 ShardMessage::Close { return_to } => {
                     if self.instance.is_some() {

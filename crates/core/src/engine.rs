@@ -116,6 +116,37 @@ const BUILTIN_STAGES: usize = 3;
 /// tick) : la répartition elle-même coûte quelques dizaines de microsecondes.
 const PARALLEL_WORTH_MS: f64 = 0.25;
 
+/// Le jeu solo est arrêté (menu de pause) : seuls les systèmes de
+/// [`Engine::add_paused_systems`] tournent. Le numéro du tick continue d'avancer.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GamePaused(pub bool);
+
+impl GamePaused {
+    /// Lecture directe.
+    #[must_use]
+    pub fn is_on(world: &World) -> bool {
+        world.get_resource::<Self>().is_some_and(|p| p.0)
+    }
+
+    pub(crate) fn read(world: &mut World) -> Option<serde_json::Value> {
+        Self::is_on(world).then_some(serde_json::Value::Bool(true))
+    }
+
+    #[allow(clippy::unnecessary_wraps)] // forme imposée par `SessionHooks`
+    pub(crate) fn write(world: &mut World, value: &serde_json::Value) -> Result<(), String> {
+        world.insert_resource(Self(value.as_bool().unwrap_or(false)));
+        Ok(())
+    }
+}
+
+/// Décide au début de chaque tick si le jeu est en pause (un menu qui l'arrête est ouvert).
+#[derive(Resource, Clone, Copy)]
+pub struct PauseWhen(pub fn(&World) -> bool);
+
+/// Étape des systèmes qui tournent pendant la pause.
+#[derive(bevy_ecs::schedule::ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]
+struct PausedTick;
+
 /// Ensemble vide, voir [`Engine::build_order`].
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 struct OrderChoice;
@@ -143,6 +174,10 @@ pub struct Engine {
     /// Composants sérialisables (scènes, futurs outils MCP).
     pub registry: ComponentRegistry,
     fixed: Schedule,
+    /// Systèmes lancés à la place de `fixed` quand le jeu est en pause.
+    paused: Schedule,
+    /// Une partie enregistrée est en train d'être rejouée : c'est elle qui décide de la pause.
+    pub(crate) replaying: bool,
     /// Nombre d'appels à `add_fixed_systems` (étapes chronométrées).
     stages: usize,
     clock: FixedClock,
@@ -196,10 +231,14 @@ impl Engine {
         crate::effects::note_starts(&mut world);
         let mut fixed = Schedule::default();
         fixed.set_executor(SingleThreadedExecutor::new());
+        let mut paused = Schedule::new(PausedTick);
+        paused.set_executor(SingleThreadedExecutor::new());
         let mut engine = Self {
             world,
             registry: ComponentRegistry::with_base_components(),
             fixed,
+            paused,
+            replaying: false,
             stages: 0,
             clock,
             stage_names: Vec::new(),
@@ -232,6 +271,16 @@ impl Engine {
         self.stages += 1;
         // `Stepping` garde l'ordre des systèmes : à refaire dès qu'il change.
         self.stepping_dirty = true;
+        self
+    }
+
+    /// Ajoute des systèmes qui tournent, dans cet ordre, quand le jeu est en pause : tous les
+    /// autres s'arrêtent (voir [`GamePaused`]).
+    pub fn add_paused_systems<M>(
+        &mut self,
+        systems: impl IntoScheduleConfigs<ScheduleSystem, M>,
+    ) -> &mut Self {
+        self.paused.add_systems(systems);
         self
     }
 
@@ -572,6 +621,15 @@ impl Engine {
             self.world
                 .insert_resource(KnownComponents(self.registry.clone()));
         }
+        if !self.replaying
+            && let Some(PauseWhen(when)) = self.world.get_resource().copied()
+        {
+            let on = when(&self.world);
+            if GamePaused::is_on(&self.world) != on {
+                self.world.insert_resource(GamePaused(on));
+            }
+        }
+        let paused = GamePaused::is_on(&self.world);
         self.record_before();
         self.choose_order();
         self.apply_disabled();
@@ -589,14 +647,18 @@ impl Engine {
         if probe {
             self.stage_allocs.push(alloc_t1.since(alloc_start));
         }
-        self.run_builtin(BUILTIN[1], Self::advance_environments);
+        if !paused {
+            self.run_builtin(BUILTIN[1], Self::advance_environments);
+        }
         let t2 = Instant::now();
         self.stage_times.push(t2 - t1);
         let alloc_env = alloc_counters();
         if probe {
             self.stage_allocs.push(alloc_env.since(alloc_t1));
         }
-        self.run_builtin(BUILTIN[2], |e| e.sim_lod.update(&mut e.world));
+        if !paused {
+            self.run_builtin(BUILTIN[2], |e| e.sim_lod.update(&mut e.world));
+        }
         let start = Instant::now();
         self.stage_times.push(start - t2);
         let alloc_t2 = alloc_counters();
@@ -619,9 +681,17 @@ impl Engine {
                 allocs: Vec::with_capacity(self.stages),
             }),
         }
-        let (fixed, world) = (&mut self.fixed, &mut self.world);
-        if !run_ticking(|| fixed.run(world)) {
-            self.reset_executor();
+        let world = &mut self.world;
+        if paused {
+            let schedule = &mut self.paused;
+            if !run_ticking(|| schedule.run(world)) {
+                schedule.set_executor(SingleThreadedExecutor::new());
+            }
+        } else {
+            let fixed = &mut self.fixed;
+            if !run_ticking(|| fixed.run(world)) {
+                self.reset_executor();
+            }
         }
         // Objets attachés (phase 110) : les enfants suivent leur parent avant l'affichage,
         // la sauvegarde et l'envoi réseau.

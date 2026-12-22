@@ -65,7 +65,8 @@ pub struct AccountProof {
 /// pour tous) et phase 162 (date dans `environment`, plantations et étendues d'eau connues à toute
 /// distance, glace) et phase 113 (reste exact de la position du joueur, loin du centre du monde ;
 /// état du véhicule conduit jusqu'à 512 octets) ;
-/// 24 = phase 170 (`SpaceTrack`, objets connus de loin) et le reste du lot 8.
+/// 24 = lot 8 : vaisseaux spatiaux (`SpaceTrack`, phase 170), trame de rotation complète et de
+/// taille des objets ([`crate::tilt`]).
 pub const PROTOCOL_VERSION: u32 = 24;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.

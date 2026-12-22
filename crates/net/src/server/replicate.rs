@@ -50,6 +50,8 @@ pub(super) struct Replicator<'a> {
     pub(super) replication: &'a ReplicationRegistry,
     pub(super) tracked: &'a IdMap<Tracked>,
     pub(super) grid: &'a AoiGrid,
+    /// Entités connues de plus loin que la zone d'intérêt.
+    pub(super) far_reaching: &'a [u32],
     pub(super) links: &'a NetLinks,
     pub(super) tick: u32,
     pub(super) tick_rate: f64,
@@ -57,6 +59,17 @@ pub(super) struct Replicator<'a> {
     pub(super) optimized: bool,
     pub(super) compress_snapshots: bool,
     pub(super) capturing: bool,
+}
+
+/// Distance (m) servie par les instantanés : ils n'écrivent une position qu'à ± 256 m de leur
+/// origine. Plus loin, une entité de grande portée garde la dernière pose exacte reçue.
+pub(super) const SNAPSHOT_RANGE: f32 = 250.0;
+
+/// Portée (cellules) d'une entité que tous connaissent, où qu'ils soient.
+const KNOWN_EVERYWHERE: i32 = 1_000_000;
+
+fn in_snapshot_range(position: Vec2, origin: Vec2) -> bool {
+    (position - origin).abs().max_element() < SNAPSHOT_RANGE
 }
 
 impl Replicator<'_> {
@@ -82,11 +95,6 @@ impl Replicator<'_> {
             viewer.second = second;
             viewer.cell = None;
         }
-        // Du plus proche des deux points de vue.
-        let away = |other: Cell| {
-            let near = AoiGrid::cell_distance(other, cell);
-            second.map_or(near, |s| near.min(AoiGrid::cell_distance(other, s)))
-        };
         let origin = self.grid.cell_center(cell);
         let mut reliable: Vec<Vec<u8>> = Vec::new();
         let despawn = |net_id: u32| encode_json(&ServerMessage::Despawn { net_id });
@@ -101,19 +109,21 @@ impl Replicator<'_> {
         }
         let mut entering: Vec<u32> = Vec::new();
         if viewer.cell == Some(cell) {
-            for (net_id, entity_cell) in &changes.moved {
-                let wide = self.tracked.get(net_id).is_some_and(|t| t.wide);
-                let distance = if wide { 0 } else { away(*entity_cell) };
-                let other_layer = self
-                    .tracked
-                    .get(net_id)
-                    .is_some_and(|t| t.layer != my_layer);
+            for (net_id, _) in &changes.moved {
+                let Some(t) = self.tracked.get(net_id) else {
+                    continue;
+                };
+                let other_layer = t.layer != my_layer;
                 if viewer.known.contains_key(net_id) {
-                    if (distance > LEAVE_RADIUS || other_layer) && *net_id != viewer_id {
+                    if (!t.in_view(cell, second, LEAVE_RADIUS) || other_layer)
+                        && *net_id != viewer_id
+                    {
                         viewer.known.remove(net_id);
                         reliable.push(despawn(*net_id));
                     }
-                } else if (distance <= ENTER_RADIUS && !other_layer) || *net_id == viewer_id {
+                } else if (t.in_view(cell, second, ENTER_RADIUS) && !other_layer)
+                    || *net_id == viewer_id
+                {
                     entering.push(*net_id);
                 }
             }
@@ -121,31 +131,32 @@ impl Replicator<'_> {
             let tracked = self.tracked;
             viewer.known.retain(|net_id, _| {
                 let keep = tracked.get(net_id).is_some_and(|t| {
-                    *net_id == viewer_id || (t.near(cell, second) && t.layer == my_layer)
+                    *net_id == viewer_id
+                        || (t.in_view(cell, second, LEAVE_RADIUS) && t.layer == my_layer)
                 });
                 if !keep {
                     reliable.push(despawn(*net_id));
                 }
                 keep
             });
-            viewer
-                .pending
-                .retain(|net_id| tracked.get(net_id).is_some_and(|t| t.near(cell, second)));
+            viewer.pending.retain(|net_id| {
+                tracked
+                    .get(net_id)
+                    .is_some_and(|t| t.in_view(cell, second, LEAVE_RADIUS))
+            });
             entering.extend(
                 std::iter::once(cell)
                     .chain(second)
                     .flat_map(|c| self.grid.around(c, ENTER_RADIUS))
                     .map(|(id, _)| id)
+                    .chain(self.far_reaching.iter().copied())
+                    .filter(|id| {
+                        tracked
+                            .get(id)
+                            .is_some_and(|t| t.in_view(cell, second, ENTER_RADIUS))
+                    })
                     .filter(|id| !viewer.known.contains_key(id))
                     .filter(|id| tracked.get(id).is_some_and(|t| t.layer == my_layer)),
-            );
-            entering.extend(
-                tracked
-                    .iter()
-                    .filter(|(id, t)| {
-                        t.wide && t.layer == my_layer && !viewer.known.contains_key(id)
-                    })
-                    .map(|(id, _)| *id),
             );
             if !viewer.known.contains_key(&viewer_id) {
                 entering.push(viewer_id);
@@ -388,7 +399,7 @@ impl Replicator<'_> {
             !known.contains_key(id)
                 && tracked
                     .get(id)
-                    .is_some_and(|t| *id == viewer_id || t.near(cell, second))
+                    .is_some_and(|t| *id == viewer_id || t.in_view(cell, second, LEAVE_RADIUS))
         });
         let mut by_distance: Vec<(f32, u32)> = viewer
             .pending
@@ -397,7 +408,8 @@ impl Replicator<'_> {
                 let t = tracked.get(id)?;
                 let d = if *id == viewer_id {
                     -1.0
-                } else if t.wide {
+                } else if t.reach >= KNOWN_EVERYWHERE {
+                    // Le vaisseau d'un passager, à l'écart de sa cabine, passe avant le décor.
                     -0.5
                 } else {
                     t.position.distance(my_position)
@@ -471,6 +483,10 @@ impl Replicator<'_> {
             let Some(t) = self.tracked.get(net_id) else {
                 continue;
             };
+            if t.reach > 0 && !in_snapshot_range(t.position, origin) {
+                known.sent = None;
+                continue;
+            }
             let key = t.key;
             let mut pending = 0u8;
             match known.sent {
@@ -685,13 +701,17 @@ impl Replicator<'_> {
             .map_or((0.0, 0), |t| (t.height, t.flags));
         let my_fine = self.tracked.get(&viewer_id).map_or(Vec3::ZERO, |t| t.fine);
         let mut candidates: Vec<(f32, u32)> = Vec::new();
-        for (net_id, known) in &viewer.known {
+        for (net_id, known) in &mut viewer.known {
             if *net_id == viewer_id || Some(*net_id) == controlled {
                 continue;
             }
             let Some(t) = self.tracked.get(net_id) else {
                 continue;
             };
+            if t.reach > 0 && !in_snapshot_range(t.position, origin) {
+                known.sent = None;
+                continue;
+            }
             let distance = t.position.distance(my_position);
             let changed = known.sent != Some(t.key);
             let refresh = (tick.wrapping_add(*net_id)) % REFRESH_TICKS == 0;

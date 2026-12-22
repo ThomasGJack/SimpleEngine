@@ -1744,6 +1744,7 @@ impl Physics3d {
         if !(t.translation.is_finite() && t.rotation.is_finite() && t.scale.is_finite()) {
             return Err("Transform3d contient une valeur non finie (NaN ou infini)".to_owned());
         }
+        crate::shape3d::within_world(&t.translation.to_array())?;
         let scale = t.scale.abs();
         if scale.min_element() <= 0.0 {
             return Err(format!("échelle du Transform3d nulle ({})", t.scale));

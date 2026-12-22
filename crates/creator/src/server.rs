@@ -725,11 +725,26 @@ async fn delete_save(
     State(s): State<Shared>,
     headers: HeaderMap,
     UrlPath((game, slot)): UrlPath<(String, String)>,
+    RawQuery(raw): RawQuery,
 ) -> Response {
     reply(with(&s, |st| {
         let g = st.game(&game)?;
         let account = g.account(&headers)?;
         check_slot(&slot).map_err(|e| bad(e.to_string()))?;
+        // Le joueur efface la version qu'il voit, pas celle qu'un autre PC vient d'envoyer. Un
+        // ancien jeu ne dit pas laquelle.
+        let current = g.accounts.get(&account).and_then(|a| a.saves.get(&slot));
+        if let (Some(base), Some(current)) = (number(raw.as_deref(), "base"), current)
+            && current.revision != base
+        {
+            return Err((
+                StatusCode::CONFLICT,
+                format!(
+                    "une autre version est en ligne ({}, attendue : {base})",
+                    current.revision
+                ),
+            ));
+        }
         let _ = std::fs::remove_file(g.save_dir(&account).join(format!("{slot}.sesave")));
         if let Some(a) = g.accounts.get_mut(&account) {
             a.sizes.remove(&slot);

@@ -253,11 +253,12 @@ impl LivingSky {
         self.current.unwrap_or_else(|| self.goal(env))
     }
 
-    /// Avance de `dt` secondes de jeu sous `env`. Déterministe.
+    /// Avance de `dt` secondes de jeu sous `env`. Déterministe. Un `dt` négatif de quelques
+    /// dixièmes de seconde recule l'horloge (affichage en retard sur le serveur).
     pub fn advance(&mut self, dt: f32, env: &Environment) {
         let goal = self.goal(env);
         let dt = dt * self.speed.clamp(0.0, 1000.0);
-        let part = 1.0 - (-dt / SETTLE).exp();
+        let part = (1.0 - (-dt / SETTLE).exp()).max(0.0);
         self.current.get_or_insert(goal).step(goal, part);
         self.clock += f64::from(dt);
         for (drift, altitude) in self.drift.iter_mut().zip(DRIFT_ALTITUDES) {

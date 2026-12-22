@@ -670,7 +670,8 @@ fn walk_unseen(world: &mut World, me: &Person, metres: f32) {
     let Some(mut t) = world.get_mut::<Transform3d>(me.entity) else {
         return;
     };
-    t.translation = t.translation.move_towards(goal, metres);
+    let step = (goal.as_dvec3() - t.position()).as_vec3();
+    t.translate(step.clamp_length_max(metres.max(0.0)));
     if t.translation.distance(goal) < 0.6
         && let Some(mut agent) = world.get_mut::<NavAgent>(me.entity)
     {
