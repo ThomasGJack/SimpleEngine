@@ -262,11 +262,21 @@ impl Default for AgentSize {
 #[derive(Resource, Clone)]
 pub struct NavGroundSource(pub Arc<dyn Ground>);
 
+/// Longueur (m, à vol d'oiseau) qui coûte une unité de plus du budget de chemins : une ville
+/// entière qui part travailler étale ses longs trajets sur plusieurs ticks.
+pub const PATH_UNIT_M: f32 = 60.0;
+
+/// Part du budget de chemins prise par un trajet.
+fn path_cost(from: Vec2, to: Vec2) -> u32 {
+    1 + (from.distance(to) / PATH_UNIT_M) as u32
+}
+
 /// Réglages de la foule.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CrowdSettings {
-    /// Chemins A* calculés au plus par tick (les autres agents attendent).
+    /// Chemins A* calculés au plus par tick (les autres agents attendent). Un long trajet
+    /// compte pour plusieurs : une unité, plus une par tranche de [`PATH_UNIT_M`] mètres.
     pub repath_budget: u32,
     /// Flow fields calculés au plus par tick.
     pub flow_budget: u32,
@@ -1651,7 +1661,7 @@ fn step_agents(world: &mut World, scratch: &mut NavScratch, started: Instant, dt
                     if repath_budget == 0 {
                         agent.state = NavState::Waiting;
                     } else {
-                        repath_budget -= 1;
+                        repath_budget = repath_budget.saturating_sub(path_cost(pos, dest));
                         stats.paths_computed += 1;
                         path.goal = Some(dest3);
                         requests.push(Request {

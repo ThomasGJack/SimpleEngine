@@ -33,7 +33,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "matter_list",
-            description: "Cherche dans la bibliothèque de matériaux réels (plus de 600 : métaux, pierres, bétons, bois, verres, céramiques, plastiques, caoutchoucs, textiles, papiers, cuirs, sols, neige, glace, tissus vivants, et ceux du projet). `query` : partie d'un nom français, anglais ou latin ; `family` : metal, wood, stone, glass… Renvoie identifiant, noms, famille et densité.",
+            description: "Cherche dans la bibliothèque de matériaux réels (plus de 730 : métaux, pierres, bétons, bois, verres, céramiques, plastiques, caoutchoucs, textiles, papiers, cuirs, sols, neige, glace, tissus vivants, liquides, gaz, et ceux du projet). `query` : partie d'un nom français, anglais ou latin ; `family` : metal, wood, stone, glass… Renvoie identifiant, noms, famille et densité.",
             schema: object(
                 json!({
                     "query": { "type": "string" },

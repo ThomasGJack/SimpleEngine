@@ -1,10 +1,11 @@
 //! Pré-entraîne le modèle de dialogue de base sur des mondes inventés et l'évalue.
 //! `cargo run --release -p se_brain --example talk_base`
+//! Reprendre un modèle : `FROM=base STEPS=1000 cargo run --release …`.
 //! Variables : DIM, LAYERS, STEPS, BATCH, VOCAB, N (exemples).
 
 use se_brain::talk::data::{Split, corpus, generic_dataset};
 use se_brain::talk::eval::{evaluate, lexicon, sequences};
-use se_brain::talk::file::{TalkSpec, TalkVersion, save_talk};
+use se_brain::talk::file::{TalkSpec, TalkVersion, load_talk, save_talk};
 use se_brain::talk::infer::Talker;
 use se_brain::talk::model::{TalkConfig, TalkModel};
 use se_brain::talk::tokenizer::Tokenizer;
@@ -18,7 +19,69 @@ fn env(name: &str, default: usize) -> usize {
         .unwrap_or(default)
 }
 
+/// `FROM=base` : reprend un modèle existant (tokeniseur compris) au lieu de repartir de zéro.
+fn resume(name: &str) -> Result<(), String> {
+    let root = std::path::PathBuf::from("assets");
+    let rel = format!("talk/{name}.setalk");
+    let (mut spec, mut talker) = load_talk(&root, &rel).map_err(|e| e.to_string())?;
+    let n = env("N", 40_000);
+    let train = generic_dataset(n, 163, Split::Train);
+    let lex = lexicon(
+        corpus(&train, &TalkWorld::default())
+            .iter()
+            .map(String::as_str),
+    );
+    let evals = generic_dataset(200, 99, Split::Eval);
+    let before = evaluate(&talker, &evals, &lex);
+    println!("avant : {:.3} {:?}", before.score, before.by_topic);
+    let seqs = sequences(&talker.tokenizer, &train, talker.model.config.context);
+    let o = TalkTrainOptions {
+        steps: env("STEPS", 1000),
+        batch: env("BATCH", 16),
+        learning_rate: env("LR_E6", 700) as f32 * 1e-6,
+        warmup: 50,
+        ..TalkTrainOptions::default()
+    };
+    let t = std::time::Instant::now();
+    let _ = train_model(
+        &mut talker.model,
+        &mut AdamState::default(),
+        &seqs,
+        &o,
+        None,
+        |s, l| {
+            if s % 50 == 0 {
+                println!("pas {s} perte {l:.3} ({:.0} s)", t.elapsed().as_secs_f32());
+            }
+        },
+    );
+    let after = evaluate(&talker, &evals, &lex);
+    println!("après : {:.3} {:?}", after.score, after.by_topic);
+    for i in after.items.iter().filter(|i| !i.grounded).take(12) {
+        println!("[{:?}] {} → {}", i.topic, i.question, i.answer);
+    }
+    if after.score <= before.score {
+        return Err("pas meilleur : rien n'est enregistré".into());
+    }
+    spec.history.push(TalkVersion {
+        version: spec.history.last().map_or(0, |v| v.version) + 1,
+        score: after.score,
+        examples: n,
+        steps: o.steps,
+        focus: vec!["souvenirs".into()],
+        attempts: 1,
+        improved: true,
+    });
+    let out = std::env::var("OUT_ROOT").unwrap_or_else(|_| "assets".into());
+    save_talk(std::path::Path::new(&out), &rel, &mut spec, &talker).map_err(|e| e.to_string())?;
+    println!("enregistré : {out}/{rel}");
+    Ok(())
+}
+
 fn main() -> Result<(), String> {
+    if let Ok(name) = std::env::var("FROM") {
+        return resume(&name);
+    }
     let n = env("N", 20_000);
     let train = generic_dataset(n, 1, Split::Train);
     let texts = corpus(&train, &TalkWorld::default());

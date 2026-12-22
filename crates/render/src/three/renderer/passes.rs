@@ -1,0 +1,707 @@
+//! Enregistrement des passes : ombres, sondes, environnement, scène et transparence.
+
+use super::*;
+
+/// Morceau de la passe tardive (phase 75 : le verre de Vitrail s'intercale).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LatePart {
+    /// Décals, verre et particules d'une traite (pas de transparents).
+    All,
+    /// Décals seulement (l'image MSAA est gardée).
+    Decals,
+    /// Composition de Vitrail puis particules.
+    Rest,
+}
+
+/// Cible couleur de la passe HDR : la texture multiéchantillonnée `ms` résolue dans
+/// `single`, ou `single` directement sans MSAA.
+pub(super) fn scene_attachment<'a>(
+    ms: Option<&'a wgpu::TextureView>,
+    single: &'a wgpu::TextureView,
+    load: wgpu::LoadOp<wgpu::Color>,
+    store: wgpu::StoreOp,
+) -> Option<wgpu::RenderPassColorAttachment<'a>> {
+    let (view, resolve_target) = match ms {
+        Some(ms) => (ms, Some(single)),
+        None => (single, None),
+    };
+    Some(wgpu::RenderPassColorAttachment {
+        view,
+        depth_slice: None,
+        resolve_target,
+        ops: wgpu::Operations { load, store },
+    })
+}
+
+impl Renderer3d {
+    /// Dessine les maillages des groupes (ombres : sans matériau ; captures : opaques).
+    pub(super) fn draw_models(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        groups: &[DrawGroup],
+        [pipeline, skinned]: [&wgpu::RenderPipeline; 2],
+        materials: bool,
+    ) {
+        pass.set_vertex_buffer(1, self.instances.slice(..));
+        for g in groups.iter().filter(|g| !materials || !g.transparent) {
+            let Some(model) = self.models.get(g.model.0 as usize) else {
+                continue;
+            };
+            for mesh in model.level(g.lod) {
+                match &mesh.skin {
+                    Some(skin) => {
+                        pass.set_pipeline(skinned);
+                        pass.set_vertex_buffer(2, skin.slice(..));
+                    }
+                    None => pass.set_pipeline(pipeline),
+                }
+                if materials {
+                    let Some(material) = model.materials.get(mesh.material) else {
+                        continue;
+                    };
+                    pass.set_bind_group(1, material, &[]);
+                }
+                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..mesh.index_count, 0, g.range.clone());
+            }
+        }
+    }
+
+    /// Cartes d'ombre : une passe par cascade du soleil (foule comprise) et par face de
+    /// lumière ponctuelle.
+    pub(super) fn shadow_passes(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        culled: &CulledViews,
+        plan: &LightingPlan,
+        crowd_shadows: bool,
+    ) {
+        // Couches des objets animés seuls (ombres par rayons).
+        let animated = self
+            .rt
+            .as_ref()
+            .filter(|_| plan.cascade_count > 0 && self.sun_shadows.layers > plan.cascade_count);
+        let sun = (0..self.sun_shadows.layers.min(plan.cascade_count * 2)).filter_map(|layer| {
+            let view = self.sun_shadows.layer_views.get(layer as usize)?;
+            let first = layer < plan.cascade_count;
+            (first || animated.is_some()).then(|| {
+                let slot = if first {
+                    layer
+                } else {
+                    layer - plan.cascade_count
+                };
+                (view, slot, true, first)
+            })
+        });
+        let points = plan.point_passes.iter().map(|&(layer, slot)| {
+            (
+                &self.point_shadows.layer_views[layer as usize],
+                slot,
+                false,
+                true,
+            )
+        });
+        for (view, slot, is_sun, all) in sun.chain(points) {
+            if culled.reused.contains_key(&slot) {
+                continue;
+            }
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("se_render.shadow_pass"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, &self.groups.shadow, &[slot_offset(slot)]);
+            let pipelines = [&self.shadow_pipeline, &self.skinned_shadow_pipeline];
+            let groups = culled.shadow(slot);
+            if let (false, Some(rt)) = (all, animated) {
+                let unseen: Vec<DrawGroup> = groups
+                    .iter()
+                    .filter(|g| {
+                        self.models.get(g.model.0 as usize).is_some_and(|m| {
+                            (0..m.meshes.len()).any(|i| !rt.tracer.has_mesh((g.model.0, i)))
+                        })
+                    })
+                    .cloned()
+                    .collect();
+                self.draw_models(&mut pass, &unseen, pipelines, false);
+            } else {
+                self.draw_models(&mut pass, groups, pipelines, false);
+            }
+            if is_sun
+                && crowd_shadows
+                && let Some(crowd) = &self.crowd
+            {
+                crowd.draw_shadow(&mut pass, (&self.groups.shadow, slot_offset(slot)));
+            }
+            if is_sun && all {
+                self.maille
+                    .draw_shadow(&mut pass, (&self.groups.shadow, slot_offset(slot)));
+            }
+        }
+    }
+
+    /// Dessine la scène vers une face de sonde (couleur HDR seule).
+    pub(super) fn capture_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &Frame3d<'_>,
+        groups: &[DrawGroup],
+        target: &CapturePass<'_>,
+    ) {
+        // Fond vu par les sondes : couleur du ciel physique (brouillard) s'il y en a un.
+        let [r, g, b, a] = frame.sky.map_or(frame.clear_color, |sky| {
+            let c = sky.fog_color().as_dvec3();
+            [c.x, c.y, c.z, 1.0]
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("se_render.probe_capture"),
+            color_attachments: &[
+                Some(wgpu::RenderPassColorAttachment {
+                    view: target.color,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                }),
+                None,
+            ],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: target.depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, &self.groups.capture, &[slot_offset(target.view_slot)]);
+        let [pipeline, skinned] = &self.capture_pipelines;
+        self.draw_models(&mut pass, groups, [pipeline, skinned], true);
+    }
+
+    /// Sondes de GI : capture des 6 faces par lots, puis projection en harmoniques sphériques.
+    pub(super) fn gi_passes(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &Frame3d<'_>,
+        culled: &CulledViews,
+        plan: &LightingPlan,
+    ) {
+        let Some(capture) = self.gi_capture.as_ref().filter(|_| plan.gi_on) else {
+            return;
+        };
+        if plan.gi_reset {
+            // Repart de zéro : rendu déterministe (une capture isolée ne dépend pas des
+            // images précédentes).
+            encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("se_render.gi_clear"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.sh_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+        }
+        // Lots de sondes consécutives (une colonne SH par sonde, une couche par face).
+        let mut chunks: Vec<&[u32]> = Vec::new();
+        let mut start = 0;
+        for i in 1..=plan.gi_probes.len() {
+            let split = i == plan.gi_probes.len()
+                || plan.gi_probes[i] != plan.gi_probes[i - 1] + 1
+                || i - start == GI_CHUNK as usize;
+            if split {
+                chunks.push(&plan.gi_probes[start..i]);
+                start = i;
+            }
+        }
+        chunks.truncate((MAX_GI_PROBES / GI_CHUNK) as usize);
+        let params: Vec<(u32, [u32; 4])> = chunks
+            .iter()
+            .enumerate()
+            .map(|(i, chunk)| (i as u32, [chunk[0], GI_CAPTURE_SIZE, 0, 0]))
+            .collect();
+        write_slots(&gpu.queue, &self.gi_params, &params);
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.gi_project_group"),
+            layout: &self.gi_project_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: slot_binding(&self.gi_params, 16),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&capture.array_view),
+                },
+            ],
+        });
+        for (chunk_index, chunk) in chunks.iter().enumerate() {
+            // Les sondes d'un lot doivent être consécutives (une colonne par sonde).
+            let first = chunk[0];
+            for &probe in chunk.iter() {
+                for face in 0..6 {
+                    let layer = ((probe - first) * 6 + face) as usize;
+                    let Some(color) = capture.layer_views.get(layer) else {
+                        continue;
+                    };
+                    self.capture_pass(
+                        encoder,
+                        frame,
+                        culled.capture(gi_view_slot(probe, face)),
+                        &CapturePass {
+                            color,
+                            depth: &capture.depth,
+                            view_slot: gi_view_slot(probe, face),
+                        },
+                    );
+                }
+            }
+            let last = chunk[chunk.len() - 1];
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("se_render.gi_project"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.sh_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.gi_project);
+            pass.set_blend_constant(wgpu::Color {
+                r: f64::from(plan.gi_blend),
+                g: f64::from(plan.gi_blend),
+                b: f64::from(plan.gi_blend),
+                a: f64::from(plan.gi_blend),
+            });
+            pass.set_bind_group(0, &group, &[slot_offset(chunk_index as u32)]);
+            pass.set_viewport(first as f32, 0.0, (last - first + 1) as f32, 3.0, 0.0, 1.0);
+            pass.draw(0..3, 0..1);
+        }
+    }
+
+    /// Sonde de réflexion : capture des faces demandées puis chaîne de mips de ces faces.
+    pub(super) fn env_passes(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &Frame3d<'_>,
+        culled: &CulledViews,
+        plan: &LightingPlan,
+    ) {
+        let Some(env) = self.env.as_ref() else {
+            return;
+        };
+        for &face in &plan.env_faces {
+            self.capture_pass(
+                encoder,
+                frame,
+                culled.capture(ENV_VIEW_BASE + face as u32),
+                &CapturePass {
+                    color: &env.face_mips[face][0],
+                    depth: &env.depth,
+                    view_slot: ENV_VIEW_BASE + face as u32,
+                },
+            );
+            for mip in 1..env.mips as usize {
+                let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("se_render.env_mip_group"),
+                    layout: &self.env_mip_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(
+                                &env.face_mips[face][mip - 1],
+                            ),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&self.env_sampler),
+                        },
+                    ],
+                });
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("se_render.env_mip"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &env.face_mips[face][mip],
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(&self.env_mip);
+                pass.set_bind_group(0, &group, &[]);
+                pass.draw(0..3, 0..1);
+            }
+        }
+        if let Some(env) = self.env.as_mut() {
+            for &face in &plan.env_faces {
+                env.captured[face] = true;
+            }
+        }
+    }
+
+    /// Cibles couleur HDR + normales de la scène (multiéchantillonnées si MSAA, avec leur
+    /// résolution) ; `clear` : effacées, sinon rechargées. `keep` : garder les tampons MSAA
+    /// pour une passe suivante.
+    pub(super) fn scene_attachments(
+        &self,
+        clear: Option<[f64; 4]>,
+        keep: bool,
+    ) -> Option<[Option<wgpu::RenderPassColorAttachment<'_>>; 2]> {
+        let targets = self.post.targets.as_ref()?;
+        let msaa = targets.hdr_ms.is_some();
+        let store = if msaa && !keep {
+            wgpu::StoreOp::Discard
+        } else {
+            wgpu::StoreOp::Store
+        };
+        let [r, g, b, a] = clear.unwrap_or([0.0; 4]);
+        let load = |color| {
+            if clear.is_some() {
+                wgpu::LoadOp::Clear(color)
+            } else {
+                wgpu::LoadOp::Load
+            }
+        };
+        Some([
+            scene_attachment(
+                targets.hdr_ms.as_ref(),
+                &targets.hdr[0],
+                load(wgpu::Color { r, g, b, a }),
+                store,
+            ),
+            scene_attachment(
+                targets.normal_ms.as_ref(),
+                &targets.normal,
+                load(wgpu::Color {
+                    r: 0.0,
+                    g: 1.0,
+                    b: 0.0,
+                    a: 1.0,
+                }),
+                store,
+            ),
+        ])
+    }
+
+    /// Passe principale : ciel, géométrie massive, objets opaques et herbe vers le
+    /// tampon HDR + normales.
+    pub(super) fn draw_scene(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &Frame3d<'_>,
+        (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
+        empty: bool,
+        (msaa, keep): (u32, bool),
+        rt_group: Option<&wgpu::BindGroup>,
+    ) {
+        let Some(targets) = self.post.targets.as_ref() else {
+            return;
+        };
+        let Some(attachments) = self.scene_attachments(Some(frame.clear_color), keep) else {
+            return;
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("se_render.pbr_pass"),
+            color_attachments: &attachments,
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &targets.depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    // Brouillard, décals, verre, particules et style relisent la profondeur.
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        if frame.sky.is_some() {
+            self.nature.draw_sky(&mut pass, msaa);
+        }
+        self.massive.draw(&mut pass, msaa);
+        self.maille.draw(&mut pass, &self.groups.scene, msaa);
+        if let Some(crowd) = &self.crowd {
+            crowd.draw_main(&mut pass, &self.groups.scene, msaa);
+        }
+        if !empty {
+            self.draw_groups(&mut pass, (groups, indirect), false, rt_group, msaa);
+        }
+        if frame.sky.is_some() {
+            self.nature.draw_grass(&mut pass, frame.grass, msaa);
+        }
+    }
+
+    /// Phase 75 : range les objets transparents dans les listes de Vitrail, devant la
+    /// profondeur actuelle.
+    pub(super) fn accumulate_glass(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        settings: &PostSettings,
+        culled: &CulledViews,
+        (size, msaa): ((u32, u32), u32),
+        rt_group: &Option<wgpu::BindGroup>,
+    ) {
+        let transparent = culled.main.iter().filter(|g| g.transparent).count() as u32;
+        if let Some(depth) = self.post.scene_views().map(|(d, _)| d) {
+            self.vitrail.prepare(
+                gpu,
+                encoder,
+                size,
+                &settings.transparency,
+                depth,
+                transparent,
+            );
+        }
+        if let Some((mut pass, group)) = self.vitrail.begin_accumulate(encoder) {
+            pass.set_bind_group(2, group, &[]);
+            let groups = (culled.main.as_slice(), None);
+            self.draw_groups(&mut pass, groups, true, rt_group.as_ref(), msaa);
+        }
+    }
+
+    /// Phase 153 : liquides, du plus loin au plus proche. Chacun relit l'image où les
+    /// précédents sont déjà dessinés, pour voir une cuve à travers une autre.
+    pub(super) fn draw_liquids(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &Frame3d<'_>,
+        msaa: u32,
+        (late, has_glass): (bool, bool),
+    ) {
+        let (Some(liquid), Some(targets)) = (&self.liquid, self.post.targets.as_ref()) else {
+            return;
+        };
+        let order = liquid.order(frame.camera.position, frame.water, frame.tanks);
+        let last = order.len().saturating_sub(1);
+        for (i, item) in order.into_iter().enumerate() {
+            self.post.copy_depth(&gpu.device, encoder);
+            liquid.copy_image(gpu, encoder, &targets.hdr[0], targets.post_depth());
+            if let Some(mut pass) = liquid.begin_glass(encoder).filter(|_| has_glass) {
+                self.vitrail.composite(&mut pass, 1);
+            }
+            // L'image MSAA ne sert plus après le dernier liquide, sauf à la passe tardive.
+            let Some(attachments) = self.scene_attachments(None, late || i < last) else {
+                return;
+            };
+            liquid.draw(
+                gpu,
+                encoder,
+                self.nature.shared().1,
+                item,
+                &LiquidTargets {
+                    depth: &targets.depth,
+                    attachments: &attachments,
+                    msaa,
+                },
+            );
+        }
+    }
+
+    /// Passe tardive : décals, verre et particules, par-dessus la scène HDR.
+    pub(super) fn draw_late(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        part: LatePart,
+        msaa: u32,
+    ) {
+        let Some(targets) = self.post.targets.as_ref() else {
+            return;
+        };
+        // Entre les deux moitiés, l'image MSAA doit être gardée.
+        let keep = part == LatePart::Decals;
+        let Some(attachments) = self.scene_attachments(None, keep) else {
+            return;
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("se_render.late_pass"),
+            color_attachments: &attachments,
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &targets.depth,
+                depth_ops: None,
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        if part != LatePart::Rest {
+            self.effects
+                .draw_decals(gpu, &mut pass, targets.post_depth(), msaa);
+        }
+        if part == LatePart::Rest {
+            self.vitrail.composite(&mut pass, msaa);
+        }
+        if part != LatePart::Decals {
+            self.effects.draw_particles(&mut pass, msaa);
+        }
+    }
+
+    /// Dessine les groupes opaques (`transparent == false`) ou transparents, et les coques
+    /// de contour des groupes opaques.
+    /// `rt_group` : groupe 0 avec la TLAS ; les groupes du shader du moteur utilisent alors
+    /// les pipelines à ombres ray tracées (phase 24).
+    pub(super) fn draw_groups(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
+        transparent: bool,
+        rt_group: Option<&wgpu::BindGroup>,
+        msaa: u32,
+    ) {
+        let (Some(base), Some([outline, outline_skinned])) = (
+            for_samples(&self.base, msaa),
+            for_samples(&self.outlines, msaa),
+        ) else {
+            return;
+        };
+        pass.set_vertex_buffer(1, self.instances.slice(..));
+        let mut compacted = false;
+        // Groupe 0 relié seulement quand il change : à chaque liaison de la TLAS, wgpu
+        // revérifie toutes ses instances à l'envoi (105 ms par image à 200 000 objets).
+        let offset = [slot_offset(MAIN_VIEW)];
+        let mut scene_bound: Option<bool> = None;
+        let mut bind_scene = |pass: &mut wgpu::RenderPass<'_>, rt: Option<&wgpu::BindGroup>| {
+            if scene_bound != Some(rt.is_some()) {
+                pass.set_bind_group(0, rt.unwrap_or(&self.groups.scene), &offset);
+                scene_bound = Some(rt.is_some());
+            }
+        };
+        for (index, g) in groups
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| g.transparent == transparent)
+        {
+            let Some(model) = self.models.get(g.model.0 as usize) else {
+                continue;
+            };
+            // Phase 93 : groupe trié sur le GPU → instances compactées, dessin indirect.
+            let gpu_drawn = indirect
+                .and_then(|w| w.first_entry.get(index).copied().flatten())
+                .zip(self.occlusion.as_ref());
+            match gpu_drawn {
+                Some((_, occlusion)) => {
+                    pass.set_vertex_buffer(
+                        1,
+                        occlusion
+                            .instances()
+                            .slice(u64::from(g.range.start) * INSTANCE_BYTES..),
+                    );
+                    compacted = true;
+                }
+                None if compacted => {
+                    pass.set_vertex_buffer(1, self.instances.slice(..));
+                    compacted = false;
+                }
+                None => {}
+            }
+            let draw = |pass: &mut wgpu::RenderPass<'_>, mesh_index: usize, index_count: u32| {
+                match gpu_drawn {
+                    // Phase 94 : modèle renvoyé au GPU après le tri, sans entrée indirecte :
+                    // dessiné directement depuis le tampon complet (sans occlusion).
+                    Some(((_, count), occlusion)) if mesh_index as u32 >= count => {
+                        pass.set_vertex_buffer(1, self.instances.slice(..));
+                        pass.draw_indexed(0..index_count, 0, g.range.clone());
+                        pass.set_vertex_buffer(
+                            1,
+                            occlusion
+                                .instances()
+                                .slice(u64::from(g.range.start) * INSTANCE_BYTES..),
+                        );
+                    }
+                    Some(((first, _), occlusion)) => pass.draw_indexed_indirect(
+                        occlusion.args(),
+                        u64::from(first + mesh_index as u32) * 20,
+                    ),
+                    None => pass.draw_indexed(0..index_count, 0, g.range.clone()),
+                }
+            };
+            let rt = match (rt_group, &self.rt, g.shader) {
+                (Some(group), Some(rt), None) => {
+                    for_samples(&rt.pipelines, msaa).map(|set| (group, set))
+                }
+                _ => None,
+            };
+            let set = match rt {
+                Some((_, set)) => set,
+                None => g
+                    .shader
+                    .and_then(|id| self.custom.get(&id))
+                    .and_then(|c| for_samples(&c.pipelines, msaa))
+                    .unwrap_or(base),
+            };
+            for (mesh_index, mesh) in model.level(g.lod).iter().enumerate() {
+                let skinned = mesh.skin.is_some();
+                if let Some(skin) = &mesh.skin {
+                    pass.set_vertex_buffer(2, skin.slice(..));
+                }
+                // Blend shapes : pipelines « morph » (opaques) ; le verre les ignore.
+                let morph = mesh.morph.as_ref().filter(|_| !transparent);
+                if let Some(group) = morph {
+                    pass.set_bind_group(2, group, &[]);
+                }
+                let Some(material) = model.materials.get(mesh.material) else {
+                    continue;
+                };
+                bind_scene(pass, rt.map(|(group, _)| group));
+                pass.set_bind_group(1, material, &[]);
+                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.set_pipeline(match (morph, skinned) {
+                    (Some(_), false) => &set.morph,
+                    (Some(_), true) => &set.morph_skinned,
+                    (None, _) => set.get(transparent, skinned),
+                });
+                draw(pass, mesh_index, mesh.index_count);
+                if g.outline && !transparent {
+                    bind_scene(pass, None);
+                    pass.set_pipeline(if skinned { outline_skinned } else { outline });
+                    draw(pass, mesh_index, mesh.index_count);
+                }
+            }
+        }
+    }
+}

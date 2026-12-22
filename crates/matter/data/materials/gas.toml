@@ -1,0 +1,389 @@
+# Fichier produit par tools/materials/import_fluids.py : ne pas l'éditer à la main.
+version = 1
+family = "gas"
+temperature = 293.15
+
+[[material]]
+id = "air"
+name_fr = "Air"
+name_en = "Air"
+tags = ["air", "gas"]
+finish = "polished"
+shading = "glass"
+spectrum = "air"
+density = { value = 1.20458, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 1006.0, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.02587, unit = "W/(m.K)", source = "coolprop" }
+ior = { value = 1.0002771, unit = "1", source = "refractiveindex", note = "à 590 nm ; mesuré à pression normale, entre 0 et 20 °C selon l'auteur" }
+viscosity = { value = 1.821e-5, unit = "Pa.s", source = "coolprop", range = [1.82057e-5, 1.846e-5], check = { value = 1.846e-5, source = "wikipedia-viscosity" } }
+
+[[material]]
+id = "nitrogen_gas"
+name_fr = "Azote"
+name_en = "Nitrogen"
+aliases = ["diazote"]
+tags = ["gas"]
+finish = "polished"
+shading = "glass"
+spectrum = "nitrogen_gas"
+density = { value = 1.16483, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 1041.0, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.02549, unit = "W/(m.K)", source = "coolprop", range = [0.0251281, 0.02549], check = { value = 0.0251281, source = "chemicals" } }
+melting_point = { value = 63.15, unit = "K", source = "chemicals" }
+boiling_point = { value = 77.355, unit = "K", source = "coolprop", range = [77.355, 77.355], check = { value = 77.355, source = "chemicals" } }
+ior = { value = 1.0002945, unit = "1", source = "refractiveindex", note = "à 590 nm ; mesuré à pression normale, entre 0 et 20 °C selon l'auteur" }
+viscosity = { value = 1.753e-5, unit = "Pa.s", source = "coolprop", range = [1.74891e-5, 1.75334e-5], check = { value = 1.74891e-5, source = "chemicals" } }
+
+[[material]]
+id = "oxygen_gas"
+name_fr = "Oxygène"
+name_en = "Oxygen"
+aliases = ["dioxygène"]
+tags = ["oxidizer", "gas"]
+finish = "polished"
+shading = "glass"
+density = { value = 1.33118, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 919.0, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.02595, unit = "W/(m.K)", source = "coolprop", range = [0.0259459, 0.0260511], check = { value = 0.0260511, source = "chemicals" } }
+melting_point = { value = 54.36, unit = "K", source = "chemicals" }
+boiling_point = { value = 90.1878, unit = "K", source = "coolprop", range = [90.1878, 90.188], check = { value = 90.188, source = "chemicals" } }
+viscosity = { value = 2.027e-5, unit = "Pa.s", source = "coolprop", range = [2.027e-5, 2.03415e-5], check = { value = 2.03415e-5, source = "chemicals" } }
+
+[[material]]
+id = "hydrogen_gas"
+name_fr = "Hydrogène"
+name_en = "Hydrogen"
+aliases = ["dihydrogène"]
+tags = ["fuel", "gas"]
+finish = "polished"
+shading = "glass"
+spectrum = "hydrogen_gas"
+density = { value = 0.0837522, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 14290.0, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.1834, unit = "W/(m.K)", source = "coolprop", range = [0.175707, 0.1834], check = { value = 0.175707, source = "chemicals" } }
+melting_point = { value = 13.99, unit = "K", source = "chemicals" }
+boiling_point = { value = 20.3689, unit = "K", source = "coolprop", range = [20.271, 20.3689], check = { value = 20.271, source = "chemicals" } }
+ior = { value = 1.0001388, unit = "1", source = "refractiveindex", note = "à 590 nm ; mesuré à pression normale, entre 0 et 20 °C selon l'auteur" }
+viscosity = { value = 8.797e-6, unit = "Pa.s", source = "coolprop", range = [8.79677e-6, 8.80382e-6], check = { value = 8.80382e-6, source = "chemicals" } }
+
+[[material]]
+id = "helium_gas"
+name_fr = "Hélium"
+name_en = "Helium"
+tags = ["noble", "gas"]
+finish = "polished"
+shading = "glass"
+spectrum = "helium_gas"
+density = { value = 0.166311, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 5193.0, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.1535, unit = "W/(m.K)", source = "coolprop", range = [0.152218, 0.153505], check = { value = 0.152218, source = "chemicals" } }
+boiling_point = { value = 4.22381, unit = "K", source = "coolprop", range = [4.222, 4.22381], check = { value = 4.222, source = "chemicals" } }
+ior = { value = 1.0000349, unit = "1", source = "refractiveindex", note = "à 590 nm ; mesuré à pression normale, entre 0 et 20 °C selon l'auteur" }
+viscosity = { value = 1.962e-5, unit = "Pa.s", source = "coolprop", range = [1.96176e-5, 1.96388e-5], check = { value = 1.96388e-5, source = "chemicals" } }
+
+[[material]]
+id = "neon_gas"
+name_fr = "Néon"
+name_en = "Neon"
+tags = ["noble", "gas"]
+finish = "polished"
+shading = "glass"
+spectrum = "neon_gas"
+density = { value = 0.838467, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 1030.0, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.04822, unit = "W/(m.K)", source = "chemicals" }
+melting_point = { value = 24.56, unit = "K", source = "chemicals" }
+boiling_point = { value = 27.1, unit = "K", source = "coolprop", range = [27.1, 27.104], check = { value = 27.104, source = "chemicals" } }
+ior = { value = 1.000066, unit = "1", source = "refractiveindex", note = "à 590 nm ; mesuré à pression normale, entre 0 et 20 °C selon l'auteur" }
+viscosity = { value = 3.103e-5, unit = "Pa.s", source = "chemicals" }
+
+[[material]]
+id = "argon_gas"
+name_fr = "Argon"
+name_en = "Argon"
+tags = ["noble", "gas"]
+finish = "polished"
+shading = "glass"
+spectrum = "argon_gas"
+density = { value = 1.66182, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 521.6, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.0175, unit = "W/(m.K)", source = "coolprop", range = [0.0174963, 0.0175059], check = { value = 0.0175059, source = "chemicals" } }
+melting_point = { value = 83.81, unit = "K", source = "chemicals" }
+boiling_point = { value = 87.3021, unit = "K", source = "coolprop", range = [87.302, 87.3021], check = { value = 87.302, source = "chemicals" } }
+ior = { value = 1.0002816, unit = "1", source = "refractiveindex", note = "à 590 nm ; mesuré à pression normale, entre 0 et 20 °C selon l'auteur" }
+viscosity = { value = 2.231e-5, unit = "Pa.s", source = "coolprop", range = [2.23065e-5, 2.23417e-5], check = { value = 2.23417e-5, source = "chemicals" } }
+
+[[material]]
+id = "krypton_gas"
+name_fr = "Krypton"
+name_en = "Krypton"
+tags = ["noble", "gas"]
+finish = "polished"
+shading = "glass"
+spectrum = "krypton_gas"
+density = { value = 3.49123, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 249.3, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.009433, unit = "W/(m.K)", source = "chemicals" }
+melting_point = { value = 115.78, unit = "K", source = "chemicals" }
+boiling_point = { value = 119.735, unit = "K", source = "coolprop", range = [119.735, 119.735], check = { value = 119.735, source = "chemicals" } }
+ior = { value = 1.0004275, unit = "1", source = "refractiveindex", note = "à 590 nm ; mesuré à pression normale, entre 0 et 20 °C selon l'auteur" }
+viscosity = { value = 2.495e-5, unit = "Pa.s", source = "coolprop", range = [2.495e-5, 2.50526e-5], check = { value = 2.50526e-5, source = "chemicals" } }
+
+[[material]]
+id = "xenon_gas"
+name_fr = "Xénon"
+name_en = "Xenon"
+tags = ["noble", "gas"]
+finish = "polished"
+shading = "glass"
+spectrum = "xenon_gas"
+density = { value = 5.48851, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 160.2, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.005412, unit = "W/(m.K)", source = "coolprop", range = [0.005412, 0.00554075], check = { value = 0.00554075, source = "chemicals" } }
+melting_point = { value = 161.4, unit = "K", source = "chemicals" }
+boiling_point = { value = 165.051, unit = "K", source = "coolprop", range = [165.051, 165.051], check = { value = 165.051, source = "chemicals" } }
+ior = { value = 1.0006893, unit = "1", source = "refractiveindex", note = "à 590 nm ; mesuré à pression normale, entre 0 et 20 °C selon l'auteur" }
+viscosity = { value = 2.28e-5, unit = "Pa.s", source = "coolprop", range = [2.27983e-5, 2.28074e-5], check = { value = 2.28074e-5, source = "chemicals" } }
+
+[[material]]
+id = "carbon_dioxide"
+name_fr = "Dioxyde de carbone"
+name_en = "Carbon dioxide"
+aliases = ["CO2", "gaz carbonique"]
+tags = ["gas"]
+finish = "polished"
+shading = "glass"
+spectrum = "carbon_dioxide"
+density = { value = 1.83934, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 846.1, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.01625, unit = "W/(m.K)", source = "coolprop", range = [0.0160812, 0.0162505], check = { value = 0.0160812, source = "chemicals" } }
+melting_point = { value = 216.589, unit = "K", source = "chemicals" }
+ior = { value = 1.0004489, unit = "1", source = "refractiveindex", note = "à 590 nm ; mesuré à pression normale, entre 0 et 20 °C selon l'auteur" }
+viscosity = { value = 1.467e-5, unit = "Pa.s", source = "coolprop", range = [1.467e-5, 1.47301e-5], check = { value = 1.47301e-5, source = "chemicals" } }
+
+[[material]]
+id = "carbon_monoxide"
+name_fr = "Monoxyde de carbone"
+name_en = "Carbon monoxide"
+aliases = ["CO"]
+tags = ["fuel", "gas"]
+finish = "polished"
+shading = "glass"
+density = { value = 1.16489, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 1042.0, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.0246, unit = "W/(m.K)", source = "chemicals" }
+melting_point = { value = 68.05, unit = "K", source = "chemicals" }
+boiling_point = { value = 81.6382, unit = "K", source = "coolprop", range = [81.6382, 81.64], check = { value = 81.64, source = "chemicals" } }
+viscosity = { value = 1.745e-5, unit = "Pa.s", source = "chemicals" }
+
+[[material]]
+id = "methane"
+name_fr = "Méthane"
+name_en = "Methane"
+aliases = ["gaz naturel", "natural gas"]
+tags = ["fuel", "gas"]
+finish = "polished"
+shading = "glass"
+spectrum = "methane"
+density = { value = 0.66816, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 2221.0, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.03345, unit = "W/(m.K)", source = "coolprop", range = [0.0334476, 0.0334837], check = { value = 0.0334837, source = "chemicals" } }
+melting_point = { value = 90.6934, unit = "K", source = "chemicals" }
+boiling_point = { value = 111.667, unit = "K", source = "coolprop", range = [111.65, 111.667], check = { value = 111.65, source = "chemicals" } }
+ior = { value = 1.0004437, unit = "1", source = "refractiveindex", note = "à 590 nm ; mesuré à pression normale, entre 0 et 20 °C selon l'auteur" }
+viscosity = { value = 1.091e-5, unit = "Pa.s", source = "coolprop", range = [1.091e-5, 1.10302e-5], check = { value = 1.10302e-5, source = "chemicals" } }
+
+[[material]]
+id = "ethane"
+name_fr = "Éthane"
+name_en = "Ethane"
+tags = ["fuel", "gas"]
+finish = "polished"
+shading = "glass"
+spectrum = "ethane"
+density = { value = 1.2601, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 1738.0, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.02036, unit = "W/(m.K)", source = "coolprop", range = [0.020357, 0.0208727], check = { value = 0.0208727, source = "chemicals" } }
+melting_point = { value = 90.356, unit = "K", source = "chemicals" }
+boiling_point = { value = 184.569, unit = "K", source = "coolprop", range = [184.55, 184.569], check = { value = 184.55, source = "chemicals" } }
+ior = { value = 1.0007526, unit = "1", source = "refractiveindex", note = "à 590 nm ; mesuré à pression normale, entre 0 et 20 °C selon l'auteur" }
+viscosity = { value = 9.207e-6, unit = "Pa.s", source = "coolprop", range = [9.207e-6, 9.2145e-6], check = { value = 9.2145e-6, source = "chemicals" } }
+
+[[material]]
+id = "propane"
+name_fr = "Propane"
+name_en = "Propane"
+tags = ["fuel", "gas"]
+finish = "polished"
+shading = "glass"
+density = { value = 1.86499, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 1664.0, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.01776, unit = "W/(m.K)", source = "coolprop", range = [0.0173726, 0.0177634], check = { value = 0.0173726, source = "chemicals" } }
+melting_point = { value = 85.4, unit = "K", source = "chemicals" }
+boiling_point = { value = 231.036, unit = "K", source = "coolprop", range = [231.036, 231.04], check = { value = 231.04, source = "chemicals" } }
+viscosity = { value = 8.011e-6, unit = "Pa.s", source = "coolprop", range = [8.011e-6, 8.20615e-6], check = { value = 8.20615e-6, source = "chemicals" } }
+
+[[material]]
+id = "butane"
+name_fr = "Butane"
+name_en = "Butane"
+tags = ["fuel", "gas"]
+finish = "polished"
+shading = "glass"
+density = { value = 2.49575, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 1713.0, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.01607, unit = "W/(m.K)", source = "coolprop", range = [0.0156641, 0.0160731], check = { value = 0.0156641, source = "chemicals" } }
+melting_point = { value = 134.85, unit = "K", source = "chemicals" }
+boiling_point = { value = 272.66, unit = "K", source = "coolprop", range = [272.65, 272.66], check = { value = 272.65, source = "chemicals" } }
+viscosity = { value = 7.279e-6, unit = "Pa.s", source = "coolprop", range = [7.279e-6, 7.41925e-6], check = { value = 7.41925e-6, source = "chemicals" } }
+
+[[material]]
+id = "ethylene"
+name_fr = "Éthylène"
+name_en = "Ethylene"
+tags = ["fuel", "gas"]
+finish = "polished"
+shading = "glass"
+spectrum = "ethylene"
+density = { value = 1.1733, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 1521.0, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.0202, unit = "W/(m.K)", source = "coolprop", range = [0.020184, 0.020203], check = { value = 0.020184, source = "chemicals" } }
+melting_point = { value = 103.97, unit = "K", source = "chemicals" }
+boiling_point = { value = 169.378, unit = "K", source = "coolprop", range = [169.35, 169.378], check = { value = 169.35, source = "chemicals" } }
+ior = { value = 1.000657, unit = "1", source = "refractiveindex", note = "à 590 nm ; mesuré à pression normale, entre 0 et 20 °C selon l'auteur" }
+viscosity = { value = 1.011e-5, unit = "Pa.s", source = "coolprop", range = [1.00425e-5, 1.0112e-5], check = { value = 1.00425e-5, source = "chemicals" } }
+
+[[material]]
+id = "propylene"
+name_fr = "Propylène"
+name_en = "Propylene"
+tags = ["fuel", "gas"]
+finish = "polished"
+shading = "glass"
+density = { value = 1.77628, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 1534.0, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.01694, unit = "W/(m.K)", source = "coolprop", range = [0.0169359, 0.0170018], check = { value = 0.0170018, source = "chemicals" } }
+melting_point = { value = 87.85, unit = "K", source = "chemicals" }
+boiling_point = { value = 225.531, unit = "K", source = "coolprop", range = [225.531, 225.55], check = { value = 225.55, source = "chemicals" } }
+viscosity = { value = 8.41e-6, unit = "Pa.s", source = "coolprop", range = [8.41e-6, 8.47202e-6], check = { value = 8.47202e-6, source = "chemicals" } }
+
+[[material]]
+id = "ammonia"
+name_fr = "Ammoniac"
+name_en = "Ammonia"
+tags = ["gas"]
+finish = "polished"
+shading = "glass"
+spectrum = "ammonia"
+density = { value = 0.716059, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 2163.0, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.02465, unit = "W/(m.K)", source = "coolprop", range = [0.0245104, 0.02465], check = { value = 0.0245104, source = "chemicals" } }
+melting_point = { value = 195.42, unit = "K", source = "chemicals" }
+boiling_point = { value = 239.834, unit = "K", source = "coolprop", range = [239.82, 239.834], check = { value = 239.82, source = "chemicals" } }
+ior = { value = 1.0003765, unit = "1", source = "refractiveindex", note = "à 590 nm ; mesuré à pression normale, entre 0 et 20 °C selon l'auteur" }
+viscosity = { value = 9.908e-6, unit = "Pa.s", source = "coolprop", range = [9.90795e-6, 9.94461e-6], check = { value = 9.94461e-6, source = "chemicals" } }
+
+[[material]]
+id = "chlorine_gas"
+name_fr = "Dichlore"
+name_en = "Chlorine"
+aliases = ["chlore gazeux"]
+tags = ["oxidizer", "gas"]
+finish = "polished"
+shading = "glass"
+density = { value = 2.98768, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 489.6, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.008724, unit = "W/(m.K)", source = "chemicals" }
+melting_point = { value = 171.65, unit = "K", source = "chemicals" }
+boiling_point = { value = 239.198, unit = "K", source = "coolprop", range = [239.11, 239.198], check = { value = 239.11, source = "chemicals" } }
+viscosity = { value = 1.32e-5, unit = "Pa.s", source = "chemicals", range = [1.32e-5, 1.34e-5], check = { value = 1.34e-5, source = "wikipedia-viscosity" } }
+
+[[material]]
+id = "sulfur_dioxide"
+name_fr = "Dioxyde de soufre"
+name_en = "Sulfur dioxide"
+tags = ["gas"]
+finish = "polished"
+shading = "glass"
+density = { value = 2.71216, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 648.7, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.009315, unit = "W/(m.K)", source = "chemicals" }
+melting_point = { value = 197.65, unit = "K", source = "chemicals" }
+boiling_point = { value = 263.137, unit = "K", source = "coolprop", range = [263.1, 263.137], check = { value = 263.1, source = "chemicals" } }
+viscosity = { value = 1.27e-5, unit = "Pa.s", source = "chemicals" }
+
+[[material]]
+id = "hydrogen_sulfide"
+name_fr = "Sulfure d'hydrogène"
+name_en = "Hydrogen sulfide"
+tags = ["fuel", "gas"]
+finish = "polished"
+shading = "glass"
+density = { value = 1.4283, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 1013.0, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.01412, unit = "W/(m.K)", source = "chemicals" }
+melting_point = { value = 187.65, unit = "K", source = "chemicals" }
+boiling_point = { value = 212.855, unit = "K", source = "coolprop", range = [212.855, 213.6], check = { value = 213.6, source = "chemicals" } }
+viscosity = { value = 1.186e-5, unit = "Pa.s", source = "coolprop", range = [1.186e-5, 1.24364e-5], check = { value = 1.24364e-5, source = "chemicals" } }
+
+[[material]]
+id = "nitrous_oxide"
+name_fr = "Protoxyde d'azote"
+name_en = "Nitrous oxide"
+aliases = ["gaz hilarant"]
+tags = ["oxidizer", "gas"]
+finish = "polished"
+shading = "glass"
+density = { value = 1.84028, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 878.3, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.01705, unit = "W/(m.K)", source = "chemicals" }
+melting_point = { value = 182.35, unit = "K", source = "chemicals" }
+boiling_point = { value = 184.684, unit = "K", source = "coolprop", range = [184.67, 184.684], check = { value = 184.67, source = "chemicals" } }
+viscosity = { value = 1.446e-5, unit = "Pa.s", source = "chemicals" }
+
+[[material]]
+id = "sulfur_hexafluoride"
+name_fr = "Hexafluorure de soufre"
+name_en = "Sulfur hexafluoride"
+aliases = ["SF6"]
+tags = ["gas"]
+finish = "polished"
+shading = "glass"
+spectrum = "sulfur_hexafluoride"
+density = { value = 6.14531, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 661.1, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.01262, unit = "W/(m.K)", source = "coolprop", range = [0.0126158, 0.0130572], check = { value = 0.0130572, source = "chemicals" } }
+boiling_point = { value = 209.3, unit = "K", source = "chemicals", note = "point de sublimation à pression normale" }
+ior = { value = 1.0007295, unit = "1", source = "refractiveindex", note = "à 590 nm ; mesuré à pression normale, entre 0 et 20 °C selon l'auteur" }
+viscosity = { value = 1.499e-5, unit = "Pa.s", source = "coolprop", range = [1.48569e-5, 1.49914e-5], check = { value = 1.48569e-5, source = "chemicals" } }
+
+[[material]]
+id = "refrigerant_r134a"
+name_fr = "Réfrigérant R134a"
+name_en = "Refrigerant R134a"
+aliases = ["R134a"]
+tags = ["gas"]
+finish = "polished"
+shading = "glass"
+density = { value = 4.3364, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 843.8, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.01299, unit = "W/(m.K)", source = "coolprop", range = [0.01299, 0.0139172], check = { value = 0.0139172, source = "chemicals" } }
+melting_point = { value = 169.854, unit = "K", source = "chemicals" }
+boiling_point = { value = 247.076, unit = "K", source = "coolprop", range = [247.05, 247.076], check = { value = 247.05, source = "chemicals" } }
+viscosity = { value = 1.162e-5, unit = "Pa.s", source = "coolprop", range = [1.162e-5, 1.19035e-5], check = { value = 1.19035e-5, source = "chemicals" } }
+
+[[material]]
+id = "steam"
+name_fr = "Vapeur d'eau"
+name_en = "Steam"
+aliases = ["vapeur"]
+tags = ["aqueous", "gas"]
+temperature = 373.15
+finish = "polished"
+shading = "glass"
+density = { value = 0.597612, unit = "kg/m3", source = "coolprop" }
+specific_heat = { value = 2080.0, unit = "J/(kg.K)", source = "coolprop" }
+thermal_conductivity = { value = 0.02457, unit = "W/(m.K)", source = "coolprop" }
+melting_point = { value = 273.15, unit = "K", source = "coolprop", note = "glace à pression normale" }
+boiling_point = { value = 373.124, unit = "K", source = "coolprop" }
+viscosity = { value = 1.223e-5, unit = "Pa.s", source = "coolprop" }

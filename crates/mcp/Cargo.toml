@@ -14,6 +14,7 @@ se_combat.workspace = true
 se_ecs.workspace = true
 se_shader.workspace = true
 se_command.workspace = true
+se_liquid.workspace = true
 se_matter.workspace = true
 se_script.workspace = true
 se_input.workspace = true

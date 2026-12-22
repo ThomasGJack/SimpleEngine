@@ -822,7 +822,9 @@ dependencies = [
  "se_gameplay",
  "se_i18n",
  "se_input",
+ "se_liquid",
  "se_living_city",
+ "se_matter",
  "se_mcp",
  "se_mods",
  "se_nav",
@@ -1550,6 +1552,7 @@ dependencies = [
  "se_deploy",
  "se_ecs",
  "se_gameplay",
+ "se_liquid",
  "se_matter",
  "se_mcp",
  "se_physics",
@@ -5386,6 +5389,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
+ "se_brain",
  "se_command",
  "se_core",
  "se_ecs",
@@ -5435,6 +5439,21 @@ dependencies = [
  "thiserror 2.0.21",
  "toml",
  "winit",
+]
+
+[[package]]
+name = "se_liquid"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_matter",
+ "se_physics",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -5517,6 +5536,7 @@ dependencies = [
  "se_gen",
  "se_i18n",
  "se_input",
+ "se_liquid",
  "se_matter",
  "se_mods",
  "se_nav",
@@ -5805,6 +5825,7 @@ dependencies = [
  "se_core",
  "se_ecs",
  "se_i18n",
+ "se_liquid",
  "se_matter",
  "se_physics",
  "serde",
@@ -6228,6 +6249,7 @@ dependencies = [
  "se_ecs",
  "se_gameplay",
  "se_input",
+ "se_liquid",
  "se_living_city",
  "se_lobby",
  "se_mcp",
