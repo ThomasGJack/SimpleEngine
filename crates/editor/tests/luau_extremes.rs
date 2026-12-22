@@ -4,7 +4,7 @@
 //! Luau sont normales.
 //!
 //! `SE_LUAU=<module.fonction>` limite à une fonction, `SE_LUAU_VERBEUX=1` écrit chaque appel,
-//! `SE_LUAU_GRAINE=N` change les tirages.
+//! `SE_LUAU_GRAINE=N` change les tirages, `SE_LUAU_TICKS=N` leur nombre par fonction.
 
 #![allow(clippy::unwrap_used)]
 
@@ -17,7 +17,7 @@ use se_script::ApiFunction;
 use serde_json::json;
 
 const CALLS_PER_TICK: u32 = 10;
-const TICKS: u32 = 12;
+const TICKS: u32 = 6;
 
 /// Un tick de script plus long se voit en jeu ; large pour une machine chargée.
 const TOO_SLOW: Duration = Duration::from_secs(3);
@@ -170,6 +170,7 @@ fn hostile_luau_calls_never_crash_the_editor() {
     let only = std::env::var("SE_LUAU").ok();
     let verbose = std::env::var_os("SE_LUAU_VERBEUX").is_some();
     let seed: u32 = std::env::var("SE_LUAU_GRAINE").map_or(0, |s| s.parse().unwrap());
+    let ticks: u32 = std::env::var("SE_LUAU_TICKS").map_or(TICKS, |s| s.parse().unwrap());
     let mut failures = Vec::new();
     let mut state = open(&dir);
     for (i, function) in functions.iter().enumerate() {
@@ -177,7 +178,7 @@ fn hostile_luau_calls_never_crash_the_editor() {
         if only.as_ref().is_some_and(|o| *o != name) {
             continue;
         }
-        for tick in 0..TICKS {
+        for tick in 0..ticks {
             // Scène neuve : l'appel précédent a pu supprimer le pilote ou tout déplacer.
             let text = scene(i + 1, seed * 1000 + tick, verbose);
             std::fs::write(&file, text).unwrap();

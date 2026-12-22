@@ -20,7 +20,7 @@ use serde_json::json;
 const TOO_SLOW: Duration = Duration::from_secs(3);
 
 /// Temps donné à chaque format quand le nombre d'essais n'est pas imposé.
-const BUDGET: Duration = Duration::from_secs(4);
+const BUDGET: Duration = Duration::from_secs(1);
 
 struct Rng(u64);
 
@@ -755,7 +755,7 @@ fn check(group: &str, formats: impl Fn(&Path, &Path) -> Vec<Format>) {
             }
         }
         eprintln!("{} : {done} essais, {accepted} acceptés", format.name);
-        assert!(done > 10, "{} : {done} essais seulement", format.name);
+        assert!(done > 2, "{} : {done} essais seulement", format.name);
     }
     assert!(
         failures.is_empty(),

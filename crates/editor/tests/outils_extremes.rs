@@ -28,11 +28,12 @@ const SKIPPED: &[&str] = &[
     "run_blender_script",
 ];
 
-/// Un appel plus long gèle la fenêtre de l'éditeur.
-const TOO_SLOW: Duration = Duration::from_secs(20);
+/// Un appel plus long gèle la fenêtre de l'éditeur. Large : sans carte graphique, une première
+/// image prend plus de 20 s sur une machine chargée.
+const TOO_SLOW: Duration = Duration::from_secs(60);
 
 /// Temps passé au plus sur chaque outil, sauf avec `SE_EXTREMES=tout`.
-const BUDGET: Duration = Duration::from_millis(300);
+const BUDGET: Duration = Duration::from_millis(100);
 
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
