@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::VehicleError;
 use crate::components::Vehicle;
 use crate::params::{VehicleKind, VehicleParams};
+use crate::real::RealCarParams;
 
 /// Version du format `.sevehicle`.
 pub const VEHICLE_TYPE_VERSION: u32 = 1;
@@ -51,6 +52,29 @@ impl VehicleType {
             model: Some(default_model_path(kind)),
             seats: 0,
             params: VehicleParams::default_for(kind),
+        }
+    }
+
+    /// Voiture réaliste prête à l'emploi (`berline`, `camion`…, voir [`crate::PRESETS`]).
+    ///
+    /// # Errors
+    /// Nom inconnu : le message liste les modèles.
+    pub fn preset(name: &str) -> Result<Self, String> {
+        Ok(Self {
+            version: VEHICLE_TYPE_VERSION,
+            name: name.to_owned(),
+            model: Some(format!("models/vehicles/{name}.glb")),
+            seats: 0,
+            params: VehicleParams::RealCar(RealCarParams::preset(name)?),
+        })
+    }
+
+    /// Modèle `.glb` dessiné par le moteur quand le fichier n'existe pas.
+    #[must_use]
+    pub fn default_glb(&self) -> Vec<u8> {
+        match &self.params {
+            VehicleParams::RealCar(p) => crate::models::real_car_glb(&self.name, p),
+            other => crate::models::kind_glb(other.kind()),
         }
     }
 

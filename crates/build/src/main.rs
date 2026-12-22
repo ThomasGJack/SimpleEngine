@@ -5,7 +5,9 @@
 //!
 //!   --out DOSSIER     sortie (défaut : dist/<exécutable>)
 //!   --steam           runtime compilé avec Steamworks (+ steam_api64.dll)
-//!   --platform NOM    windows | linux | macos | steamdeck (défaut : machine actuelle)
+//!   --platform NOM    windows | linux | macos | steamdeck (défaut : machine actuelle), ou
+//!                     mobile : assets seuls, textures de téléphone (data.sepak, phase 134)
+//!   --mobile-textures FORMAT  astc | etc2 (avec --platform mobile ; défaut : le projet)
 //!   --target CIBLE    cible Rust (ex. x86_64-pc-windows-msvc ; défaut : celle de la plateforme)
 //!   --runtime FICHIER runtime déjà compilé (saute cargo build)
 //!   --no-optimize     sans pipeline d'assets (tous les assets, archive deflate)
@@ -26,7 +28,7 @@ use anyhow::{Context, Result, bail};
 use se_build::{BuildOptions, DistPlatform, PrivatePaths, ProjectFile, build};
 
 const USAGE: &str = "usage : sebuild <projet.seproj> [--out DOSSIER] [--steam] \
-                     [--platform windows|linux|macos|steamdeck] [--target CIBLE] [--runtime FICHIER] \
+                     [--platform windows|linux|macos|steamdeck|mobile] [--mobile-textures astc|etc2] [--target CIBLE] [--runtime FICHIER] \
                      [--no-optimize] [--sync-assets] [--upgrade [--dry-run]] [--rollback [--force]] [--web [--server PARAMS]]\n        \
                      sebuild --cargo ARGUMENTS…\n        sebuild --check FICHIER…";
 
@@ -44,6 +46,7 @@ fn main() -> Result<()> {
     let mut target = None;
     let mut platform = None;
     let mut runtime = None;
+    let (mut mobile, mut mobile_textures) = (false, None);
     let mut optimize = true;
     let mut web = false;
     let mut sync = false;
@@ -68,7 +71,20 @@ fn main() -> Result<()> {
             "--server" => server = Some(args.next().context("--server attend des paramètres")?),
             "--platform" => {
                 let name = args.next().context("--platform attend un nom")?;
-                platform = Some(DistPlatform::from_name(&name).map_err(anyhow::Error::msg)?);
+                if name == "mobile" {
+                    mobile = true;
+                } else {
+                    platform = Some(
+                        DistPlatform::from_name(&name)
+                            .map_err(|e| anyhow::anyhow!("{e} ; ou mobile (assets seuls)"))?,
+                    );
+                }
+            }
+            "--mobile-textures" => {
+                mobile_textures = Some(
+                    args.next()
+                        .context("--mobile-textures attend astc ou etc2")?,
+                );
             }
             "--target" => target = Some(args.next().context("--target attend une cible")?),
             "--runtime" => {
@@ -123,6 +139,17 @@ fn main() -> Result<()> {
         for link in se_assetpipe::ids::broken_links(&assets)? {
             println!("lien cassé : {} → « {} »", link.file, link.link);
         }
+        return Ok(());
+    }
+    if mobile {
+        let name = ProjectFile::load(&project)?.executable_name();
+        let report = se_build::build_mobile(&se_build::MobileBuildOptions {
+            project,
+            out: out.unwrap_or_else(|| PathBuf::from("dist").join(format!("{name}-mobile"))),
+            workspace,
+            textures: mobile_textures,
+        })?;
+        print!("{}", report.summary());
         return Ok(());
     }
     let out = match out {

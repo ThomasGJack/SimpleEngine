@@ -549,6 +549,14 @@ impl SceneModels {
         crate::effects3d::upscaling(q, Some(dr.scale))
     }
 
+    /// Phase 122 : une image a été montrée hors de [`render_window`] ; la résolution dynamique
+    /// mesure le temps depuis celle-ci.
+    pub fn image_shown(&mut self, at: std::time::Instant) {
+        if let Some((_, last)) = &mut self.dynamic {
+            *last = at;
+        }
+    }
+
     /// Catalogue des pièces de personnage (`characters/catalog.json`), lu une fois.
     ///
     /// # Errors
@@ -1690,6 +1698,141 @@ pub fn render_window(
     models: &mut SceneModels,
     dt: f32,
 ) -> Result<(FrameStatus, usize)> {
+    let (status, frame) = render_window_kept(renderer, world, registry, alpha, models, dt)?;
+    Ok((status, frame.object_count()))
+}
+
+/// Phase 122 : tout ce qu'il faut pour redessiner une image 3D de la fenêtre sans relire le
+/// monde ECS.
+pub struct WindowFrame {
+    scene: Scene3d,
+    agents: Vec<se_render::CrowdAgent>,
+    movers: Vec<se_render::Mover>,
+    views: Vec<(se_render::ViewRect, Camera3d)>,
+    instances: Vec<Vec<ModelInstance>>,
+    settings: FrameSettings,
+    blend: Option<crate::frame_blend::Blend3d>,
+}
+
+impl WindowFrame {
+    /// Nombre d'objets et de personnages.
+    #[must_use]
+    pub fn object_count(&self) -> usize {
+        self.instances.first().map_or(0, Vec::len) + self.agents.len()
+    }
+
+    /// Dessine et présente l'image.
+    fn draw(&self, renderer: &mut WindowRenderer) -> Result<FrameStatus, se_render::RenderError> {
+        let instances: Vec<_> = self
+            .instances
+            .iter()
+            .map(|list| std::borrow::Cow::Borrowed(list.as_slice()))
+            .collect();
+        let frames = self.scene.frames(
+            &self.views,
+            &instances,
+            (&self.agents, &self.movers),
+            &self.settings,
+        );
+        match frames.as_slice() {
+            [frame] => renderer.render_3d(frame),
+            frames => {
+                let rects: Vec<_> = self.views.iter().map(|(rect, _)| *rect).collect();
+                renderer.render_split_3d(&rects, frames)
+            }
+        }
+    }
+
+    /// Phase 122, jeu en réseau : fait partir cette image, pas encore montrée, de l'état où
+    /// `shown` a été dessinée en dernier ; [`Self::draw_toward`] avance ensuite vers la sienne.
+    pub(crate) fn follow(&mut self, shown: &Self) {
+        let cameras: Vec<Camera3d> = shown.views.iter().map(|v| v.1).collect();
+        let next: Vec<Camera3d> = self.views.iter().map(|v| v.1).collect();
+        let blend = crate::frame_blend::Blend3d::following(
+            (&shown.scene, &shown.instances, &shown.agents, &cameras),
+            (&self.scene, &self.agents, &next),
+        );
+        self.blend = Some(blend);
+    }
+
+    /// Lit l'état du tick déjà calculé (`alpha` = 1), vers lequel [`Self::draw_toward`] avance.
+    ///
+    /// # Errors
+    /// Modèle introuvable, erreur GPU.
+    pub fn aim_at_tick(
+        &mut self,
+        renderer: &mut WindowRenderer,
+        world: &mut World,
+        registry: &ComponentRegistry,
+        models: &mut SceneModels,
+    ) -> Result<()> {
+        let mut next = collect_3d(world, registry, 1.0, models, &mut window_loader(renderer))?;
+        let (gpu, three) = renderer.gpu_and_3d()?;
+        let agents = models.crowd.extract(&mut next, world, gpu, three);
+        let _ = next.apply_animations(three);
+        let cameras: Vec<Camera3d> = self.views.iter().map(|v| v.1).collect();
+        self.blend = crate::frame_blend::Blend3d::new(
+            (&self.scene, &self.agents, &cameras),
+            (&next, &agents),
+        );
+        Ok(())
+    }
+
+    /// Dessine une image intermédiaire : `t` = 0 pour l'image déjà montrée, 1 pour l'état lu
+    /// par [`Self::aim_at_tick`] ; `dt` : secondes depuis l'image précédente.
+    ///
+    /// # Errors
+    /// Erreur GPU.
+    pub fn draw_toward(
+        &mut self,
+        renderer: &mut WindowRenderer,
+        t: f32,
+        dt: f32,
+    ) -> Result<FrameStatus, se_render::RenderError> {
+        self.settings.dt = dt;
+        if let Some(blend) = &self.blend {
+            blend.apply(
+                t.clamp(0.0, 1.0),
+                &mut self.scene,
+                &mut self.agents,
+                &mut self.views,
+                &mut self.instances,
+            );
+        }
+        self.draw(renderer)
+    }
+}
+
+/// Comme [`render_window`], et rend l'image extraite pour les images intermédiaires.
+///
+/// # Errors
+/// Modèle introuvable, erreur GPU.
+pub fn render_window_kept(
+    renderer: &mut WindowRenderer,
+    world: &mut World,
+    registry: &ComponentRegistry,
+    alpha: f32,
+    models: &mut SceneModels,
+    dt: f32,
+) -> Result<(FrameStatus, WindowFrame)> {
+    let frame = extract_window(renderer, world, registry, alpha, models, dt)?;
+    let status = frame.draw(renderer)?;
+    publish_window(renderer, world, models, &frame)?;
+    Ok((status, frame))
+}
+
+/// Phase 122 : lit le monde et prépare l'image de la fenêtre, sans la dessiner.
+///
+/// # Errors
+/// Modèle introuvable, erreur GPU.
+pub fn extract_window(
+    renderer: &mut WindowRenderer,
+    world: &mut World,
+    registry: &ComponentRegistry,
+    alpha: f32,
+    models: &mut SceneModels,
+    dt: f32,
+) -> Result<WindowFrame> {
     sync_fields(world, models, renderer)?;
     models.preload(world, |model| renderer.load_model(model));
     {
@@ -1719,7 +1862,7 @@ pub fn render_window(
         &models.asset_root,
         (scene.settings.as_ref(), scene.quality.as_ref()),
     );
-    let frame = FrameSettings {
+    let settings = FrameSettings {
         post,
         dt,
         continuous: true,
@@ -1731,26 +1874,39 @@ pub fn render_window(
     };
     scene.gather_solids(world, renderer.renderer_3d()?);
     let views = scene.view_list(camera);
-    let instances = scene.view_instances(&views);
-    let movers = scene.movers();
-    let frames = scene.frames(&views, &instances, (&agents, &movers), &frame);
-    let status = match frames.as_slice() {
-        [frame] => renderer.render_3d(frame)?,
-        frames => {
-            let rects: Vec<_> = views.iter().map(|(rect, _)| *rect).collect();
-            renderer.render_split_3d(&rects, frames)?
-        }
-    };
-    let count = instances.first().map_or(0, |list| list.len());
+    Ok(WindowFrame {
+        // Copiées : les images intermédiaires (phase 122) les déplacent.
+        instances: scene
+            .view_instances(&views)
+            .into_iter()
+            .map(std::borrow::Cow::into_owned)
+            .collect(),
+        movers: scene.movers(),
+        views,
+        scene,
+        agents,
+        settings,
+        blend: None,
+    })
+}
+
+/// Publie dans le monde les mesures de la dernière image dessinée (outils MCP).
+///
+/// # Errors
+/// Erreur GPU.
+pub fn publish_window(
+    renderer: &mut WindowRenderer,
+    world: &mut World,
+    models: &SceneModels,
+    frame: &WindowFrame,
+) -> Result<()> {
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
     publish_lueur(world, gpu, three);
-    if !agents.is_empty() {
+    if !frame.agents.is_empty() {
         let stats = models.crowd.stats(renderer.renderer_3d()?, None);
         world.insert_resource(stats);
     }
-    drop(instances);
-    models.recycle(scene);
-    Ok((status, count + agents.len()))
+    Ok(())
 }
 
 /// Rend la scène 3D du monde hors écran (capture MCP).

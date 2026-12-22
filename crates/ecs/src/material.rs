@@ -840,6 +840,9 @@ pub struct AdvancedRendering {
     /// 3 = débit maximal).
     #[serde(default = "AdvancedRendering::default_latency")]
     pub frame_latency: u32,
+    /// Phase 122 : le rendu continue sur son propre fil pendant un tick long (`true`).
+    #[serde(default = "default_true")]
+    pub render_thread: bool,
     /// Phase 124 : sortie HDR (`off`, `auto`, `on`).
     #[serde(default)]
     pub hdr: HdrMode,
@@ -865,11 +868,16 @@ impl Default for AdvancedRendering {
             fps_limit: 0.0,
             present: None,
             frame_latency: Self::default_latency(),
+            render_thread: true,
             hdr: HdrMode::Off,
             hdr_paper_white: 0.0,
             hdr_peak: 0.0,
         }
     }
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl AdvancedRendering {

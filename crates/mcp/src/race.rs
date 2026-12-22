@@ -63,7 +63,7 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "race_create",
-            description: "Une phrase → un jeu de voiture complet et jouable, sans code : circuit ou route, relief, décor, voitures, adversaires, menu, compteur, classement, sons, partie en réseau. Ex. « une course de 8 voitures sur une île », « échapper à la police en ville la nuit », « du drift en montagne avec une muscle car noire ». Les autres arguments précisent ou corrigent ce que la phrase laisse libre. L'IA fait un tour d'essai et règle les adversaires. Écrit la scène scenes/course.sescene et le projet, et remplace la scène ouverte (`confirm: true` si elle n'est pas vide). Ensuite : screenshot, race_control, puis race_track, race_rules, race_cars, race_scenery pour retoucher, build_game pour distribuer.",
+            description: "Une phrase → un jeu de voiture complet et jouable, sans code : circuit ou route, relief, décor, voitures, adversaires, menu, compteur, classement, sons, partie en réseau. Ex. « une course de 8 voitures sur une île », « échapper à la police en ville la nuit », « du drift en montagne avec une muscle car noire », « une course réaliste de rallye » (pneus, freins et dégâts simulés). Les autres arguments précisent ou corrigent ce que la phrase laisse libre. L'IA fait un tour d'essai et règle les adversaires. Écrit la scène scenes/course.sescene et le projet, et remplace la scène ouverte (`confirm: true` si elle n'est pas vide). Ensuite : screenshot, race_control, puis race_track, race_rules, race_cars, race_scenery pour retoucher, build_game pour distribuer.",
             schema: object(
                 json!({
                     "description": { "type": "string", "description": "Le jeu voulu, en langage courant" },
@@ -128,7 +128,7 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "race_cars",
-            description: "Change les voitures : `count` (nombre sur la grille), et pour la voiture `car` (0 = joueur, défaut ; \"all\" = toutes, \"opponents\" = adversaires) : `name`, `style`, `color` (rouge, bleu… ou #rrggbb), `handling` (facile, normale, glissante), `max_speed` (km/h), `model` (.glb des assets à la place du modèle fourni, \"\" pour y revenir). Ex. « une petite sportive rouge facile à conduire » → style sportive, color rouge, handling facile. Annulable.",
+            description: "Change les voitures : `count` (nombre sur la grille), et pour la voiture `car` (0 = joueur, défaut ; \"all\" = toutes, \"opponents\" = adversaires) : `name`, `style`, `color` (rouge, bleu… ou #rrggbb), `handling` (facile, normale, glissante, realiste : pneus, suspension, freins, moteur, boîte et dégâts simulés), `max_speed` (km/h), `model` (.glb des assets à la place du modèle fourni, \"\" pour y revenir). Ex. « une petite sportive rouge facile à conduire » → style sportive, color rouge, handling facile. Annulable.",
             schema: object(
                 json!({
                     "count": { "type": "integer", "minimum": 1, "maximum": MAX_CARS },
