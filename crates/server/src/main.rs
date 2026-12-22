@@ -26,6 +26,8 @@
 //!   --builders N          ajoute N bots bâtisseurs (phase 29) : une parcelle et une maison
 //!                         chacun, construites action par action via le serveur
 //!   --no-database         ignore SE_DATABASE_URL (sessions en mémoire seulement)
+//!   --exit-with-stdin     s'arrête proprement quand l'entrée standard se ferme ou reçoit
+//!                         `exit` : le serveur hébergé par un joueur ne survit pas à son jeu
 //!   --headless            accepté pour la cohérence ; le serveur n'a jamais de fenêtre
 //!   --game D              dossier du jeu : son .seserver, ses ressources (D/resources) et son
 //!                         admin.toml, sans autre option
@@ -97,7 +99,8 @@ const OPTIONS_LIST: &str = "--game, --config, --port, --bind, --scene, --tick-ra
                             --check-health, --backup-every, --admin-config, --admin-port, --admin-bind, \
                             --no-admin-web, --hash-admin-token, --new-net-key, --builders, \
                             --cluster, --metrics-file, --endurance, --endurance-seconds, \
-                            --endurance-players, --endurance-cut-every, --endurance-restarts";
+                            --endurance-players, --endurance-cut-every, --endurance-restarts, \
+                            --exit-with-stdin";
 
 /// Code de sortie après une mise à jour quand `--update-exit` est donné.
 const EXIT_UPDATE: i32 = 75;
@@ -112,6 +115,7 @@ struct Options {
     builders: usize,
     ticks: Option<u64>,
     seconds: Option<f64>,
+    exit_with_stdin: bool,
     resources: Option<PathBuf>,
     mcp: bool,
     mcp_config: PathBuf,
@@ -210,6 +214,7 @@ impl Options {
             builders: 0,
             ticks: None,
             seconds: None,
+            exit_with_stdin: false,
             resources: game_dir
                 .map(|dir| dir.join("resources"))
                 .filter(|dir| dir.is_dir()),
@@ -251,6 +256,7 @@ impl Options {
                 "--builders" => options.builders = parse_value("--builders", it.next())?,
                 "--ticks" => options.ticks = Some(parse_value("--ticks", it.next())?),
                 "--seconds" => options.seconds = Some(parse_value("--seconds", it.next())?),
+                "--exit-with-stdin" => options.exit_with_stdin = true,
                 "--mcp" => options.mcp = true,
                 "--mcp-config" => {
                     options.mcp_config =
@@ -526,16 +532,23 @@ fn start_world_persistence(options: &Options) -> Result<Option<WorldPersistence>
     Ok(Some(WorldPersistence::new(saver, "postgres")))
 }
 
-/// Lit l'entrée standard sur un fil.
-fn spawn_console() -> std::sync::mpsc::Receiver<String> {
+/// Lit l'entrée standard sur un fil. `leash` (`--exit-with-stdin`) : drapeau levé quand elle se
+/// ferme, ou à la ligne `exit`.
+fn spawn_console(leash: Option<server::shutdown::StopSignal>) -> std::sync::mpsc::Receiver<String> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let stdin = std::io::stdin();
         let mut line = String::new();
         while stdin.read_line(&mut line).is_ok_and(|n| n > 0) {
+            if leash.is_some() && line.trim() == "exit" {
+                break;
+            }
             if tx.send(std::mem::take(&mut line)).is_err() {
                 break;
             }
+        }
+        if let Some(leash) = leash {
+            leash.request();
         }
     });
     rx
@@ -728,8 +741,12 @@ fn main() -> Result<()> {
         server::lobby::start_registration(&mut game, master, options.public_address.clone())?;
         say!("liste de serveurs : battements de cœur vers {master}");
     }
+    let leash = server::shutdown::StopSignal::new();
     // Avec `--mcp-stdio`, l'entrée standard porte les demandes de l'IA : pas de console.
-    let console = options.mcp_stdio.is_none().then(spawn_console);
+    let console = options
+        .mcp_stdio
+        .is_none()
+        .then(|| spawn_console(options.exit_with_stdin.then(|| leash.clone())));
     if options.bots > 0 {
         game.net.spawn_bots(&mut game.engine.world, options.bots);
     }
@@ -802,6 +819,10 @@ fn main() -> Result<()> {
     loop {
         if stop.requested() {
             say!("arrêt demandé par le système : sauvegarde puis arrêt");
+            break;
+        }
+        if leash.requested() {
+            println!("l'hôte a quitté la partie : sauvegarde puis arrêt");
             break;
         }
         while let Some(Ok(line)) = console.as_ref().map(std::sync::mpsc::Receiver::try_recv) {

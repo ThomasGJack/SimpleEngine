@@ -402,11 +402,7 @@ impl App {
             buttons |= BUTTON_WALK_JUMP;
         }
         let (tx, ty) = touch.direction();
-        MoveInput {
-            x: (x + tx).clamp(-1, 1),
-            y: (y + ty).clamp(-1, 1),
-            buttons,
-        }
+        MoveInput::new((x + tx).clamp(-1, 1), (y + ty).clamp(-1, 1)).with_buttons(buttons)
     }
 
     /// Réseau et partie, sans dessin : appelé à chaque image, et par le minuteur de secours

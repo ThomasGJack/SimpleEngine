@@ -29,6 +29,10 @@
 //!   --size LxH            taille de la fenêtre et des captures (défaut 960x540)
 //!   --position X,Y        coin haut gauche de la fenêtre, en pixels de l'écran
 //!   --fullscreen          plein écran sans bordure
+//!   --car NOM, --color C  voiture et couleur demandées dans un jeu de voiture (couleur : nom,
+//!                         #rrggbb ou « origine »)
+//!   --hosted              ce joueur héberge : le serveur s'arrête quand sa fenêtre se ferme
+//!                         (ajouté par le menu, voir [`crate::online_menu`])
 //!   --project F.seproj    jeu en cours de création : ses images et son filtre (sinon data.sepak à côté de l'exécutable)
 //!   --assets DOSSIER, --filter nearest|linear, --no-vsync
 //!   --resource-cache D    cache des scripts client reçus du serveur
@@ -66,13 +70,15 @@ use anyhow::{Context, Result, bail};
 use bevy_ecs::entity::Entity;
 use glam::{DVec3, Vec2, Vec3};
 use se_core::{ENGINE_NAME, Engine};
-use se_ecs::{Animator, Camera3d, Transform3d};
+use se_ecs::Animator;
 use se_net::{ClientOptions, ClientState, LagSettings, MoveInput, NetClient, PROTOCOL_VERSION};
 use se_render::ScreenshotRequest;
 use se_render::{Camera2d, FrameStatus, Sprite, TextureFilter, WindowRenderer};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
-use winit::event::{ElementState, KeyEvent, MouseButton, StartCause, WindowEvent};
+use winit::event::{
+    DeviceEvent, DeviceId, ElementState, KeyEvent, MouseButton, StartCause, WindowEvent,
+};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
@@ -92,11 +98,12 @@ use crate::game_io::{GameIo, USER_TOUCH_FILE};
 use crate::game_ui::GameUi;
 use crate::gpu_recovery::{GpuRecovery, GpuState};
 use crate::hud::Hud;
+use crate::net_camera::{self, NetCamera};
 use crate::net_graph::NetGraph;
 use crate::net_input::{NetTouch, player_input};
 use crate::net_pad::NetPad;
 use crate::player_data::{self, PlayerScreens};
-use crate::race_net::RaceView;
+use crate::race_net::{Leave, RaceView};
 use crate::render_thread::{DisplayClock, run_beside};
 use crate::text_entry::{Entry, ImeWindow};
 use crate::touch_view::{Pointer, TouchInput, TouchOverlay};
@@ -114,7 +121,7 @@ const NET_OPTIONS: &str = "--connect, --name, --project, --latency-ms, --jitter-
                            --screenshot, --assets, --filter, --no-vsync, --resource-cache, \
                            --view-height, --admin-token, --mods-url, --quality, --size, \
                            --position, --title, --fullscreen, --logic-cost, --vr, --vr-simulated, --no-vr, --vr-no-mirror, \
-                           --vr-screenshot";
+                           --vr-screenshot, --car, --color, --hosted";
 
 /// Phase 164 : dans le chat, rouvre l'écran de l'accord ; jamais envoyé au serveur.
 const PRIVACY_COMMAND: &str = "/vieprivee";
@@ -221,6 +228,12 @@ pub struct NetOptions {
     pub mods: Vec<se_net::HelloMod>,
     /// Phase 84 : jouer dans un casque VR (`--vr…`).
     pub vr: crate::vr::VrOptions,
+    /// Fichier `.seproj` de `--project`, pour revenir au menu du jeu.
+    pub project_file: Option<PathBuf>,
+    /// Voiture et couleur demandées au serveur d'un jeu de voiture.
+    pub car: se_race::garage::CarChoice,
+    /// Ce joueur héberge la partie : l'entrée standard tient la laisse du serveur.
+    pub hosted: bool,
 }
 
 /// Fichier posé à côté de l'exécutable d'un jeu en ligne distribué : lancé sans option, le
@@ -329,17 +342,24 @@ pub(crate) fn window_args(window: &Window) -> Vec<String> {
     args
 }
 
-/// Options de la partie en ligne d'un jeu qui la joue dans sa propre fenêtre (téléphone) : le
-/// serveur de son `[multiplayer]`, et un cache dans le dossier du jeu.
+/// Options de la partie en ligne d'un jeu qui la joue dans sa propre fenêtre (téléphone) :
+/// celles de [`online_args`], et un cache dans le dossier du jeu.
 ///
 /// # Errors
 /// Jeu sans section `[multiplayer]`, ou adresse introuvable.
-pub fn phone_options(game: &crate::game::GameSource) -> Result<NetOptions> {
-    let mut options = NetOptions::parse(online_args(Some(game), None)?)?;
+pub fn phone_options(game: &crate::game::GameSource, args: Vec<String>) -> Result<NetOptions> {
+    let mut options = NetOptions::parse(args)?;
     let user = se_platform::paths::user_data_dir(&game.project.executable_name());
     options.resource_cache = Some(user.join("resource_cache"));
     options.project = Some(game.project.clone());
     Ok(options)
+}
+
+/// Position `X,Y` d'une fenêtre.
+pub(crate) fn parse_position(text: &str) -> Result<(i32, i32)> {
+    text.split_once(',')
+        .and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?)))
+        .with_context(|| format!("--position : « {text} » invalide (ex. 40,60)"))
 }
 
 /// Temps entre deux relevés d'images par seconde dans la console.
@@ -472,6 +492,9 @@ impl NetOptions {
             mods_url: None,
             mods: Vec::new(),
             vr: crate::vr::VrOptions::default(),
+            project_file: None,
+            car: se_race::garage::CarChoice::default(),
+            hosted: false,
         };
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
@@ -563,13 +586,7 @@ impl NetOptions {
                 }
                 "--position" => {
                     let text = value("--position", args.next())?;
-                    options.position = Some(
-                        text.split_once(',')
-                            .and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?)))
-                            .with_context(|| {
-                                format!("--position : « {text} » invalide (ex. 40,60)")
-                            })?,
-                    );
+                    options.position = Some(parse_position(&text)?);
                 }
                 "--project" => {
                     let path = PathBuf::from(value("--project", args.next())?);
@@ -580,7 +597,11 @@ impl NetOptions {
                     options.assets = project.assets_dir(dir);
                     options.filter = project.filter.parse()?;
                     options.project = Some(project);
+                    options.project_file = Some(path);
                 }
+                "--car" => options.car.car = value("--car", args.next())?,
+                "--color" => options.car.color = value("--color", args.next())?,
+                "--hosted" => options.hosted = true,
                 "--fullscreen" => options.fullscreen = true,
                 "--logic-cost" => {
                     let ms: f64 = number("--logic-cost", args.next())?;
@@ -781,6 +802,10 @@ pub struct NetSession {
     pub city: CityView,
     /// Jeu de voiture (phase 171) : route, écrans, caméra.
     pub race: RaceView,
+    /// Caméra du joueur (`PlayerCamera`), hors ville et hors course.
+    pub view: NetCamera,
+    /// L'image va à un écran, pas à un casque : la caméra du joueur sert.
+    on_screen: bool,
     /// Phase 141 : portes, objets et tirs affichés avant la réponse du serveur.
     pub actions: se_action::ActionClient,
     /// Obstacles prêtés à la prédiction du joueur (phase 115).
@@ -897,12 +922,15 @@ impl NetSession {
         }
         let chat = ChatOverlay::new(options.assets.clone());
         let city = CityView::new(options.assets.clone(), options.quality);
-        let race = RaceView::new(options.assets.clone(), options.quality);
+        let mut race = RaceView::new(options.assets.clone(), options.quality);
+        race.choice.clone_from(&options.car);
         Ok(Self {
             chat,
             voice: VoiceTalk::default(),
             city,
             race,
+            view: NetCamera::default(),
+            on_screen: false,
             walk,
             world_sounds: se_audio::contact::WorldSoundFeed::default(),
             spatial: se_audio::SpatialAudio::new(),
@@ -944,6 +972,30 @@ impl NetSession {
         ask
     }
 
+    /// Relit les choix faits au menu (voiture, couleur, options) et garde les suivants dans
+    /// `user_dir`. `--car` et `--color` passent avant.
+    pub fn open_choices(&mut self, user_dir: &Path) {
+        let world = &mut self.engine.world;
+        if let Some(line) = crate::menu_memory::open(world, user_dir) {
+            println!("{line}");
+        }
+        if self.race.choice.is_empty() {
+            self.race.choice = se_race::ui::chosen(world);
+        }
+        if self.options.hosted {
+            crate::online_menu::show_lan(world, self.options.server.port());
+        }
+    }
+
+    /// Le jeu a un menu en solo où revenir.
+    fn has_menu(&self) -> bool {
+        self.options
+            .project
+            .as_ref()
+            .and_then(|p| p.multiplayer.as_ref())
+            .is_some_and(|m| m.menu)
+    }
+
     /// Suit les écrans de l'accord et les erreurs de script de cette image.
     pub fn follow_player(&mut self, events: &[se_ui::FlowEvent]) {
         let Some(player) = &mut self.player else {
@@ -973,7 +1025,14 @@ impl NetSession {
             }
             bot => bot.input(self.started.elapsed().as_secs_f32()),
         };
-        let input = self.race.input(self.city.input(input));
+        self.on_screen = true;
+        let mut input = self.race.input(self.city.input(input));
+        // À pied, « avancer » va où regarde la caméra ; un robot suit les axes du monde.
+        if self.options.bot == BotPattern::None
+            && let Some(yaw) = self.view.heading()
+        {
+            input = input.facing(yaw);
+        }
         self.advance(dt, input);
     }
 
@@ -1202,33 +1261,44 @@ impl NetSession {
         let in_city =
             self.city
                 .update(&mut self.engine, dt, server_time, player, vehicle_yaw, body);
-        let car = self.vehicles.display_transform(&self.net);
-        let in_race = self.race.update(&mut self.engine.world, dt, car);
-        let (transform, camera) = in_city.or(in_race).unwrap_or_else(|| {
-            // À bord d'un vaisseau, la caméra reste entre les parois.
-            let aboard = se_space::cabin::bay_around(player).is_some();
-            let offset = if aboard { ABOARD_OFFSET } else { FOLLOW_OFFSET };
-            let look_at = if aboard { Vec3::Y * 1.3 } else { Vec3::Y };
-            (
-                Transform3d {
-                    rotation: se_ecs::look_rotation(look_at - offset),
-                    ..Transform3d::at(player + offset.as_dvec3())
-                },
-                Camera3d {
-                    near: if aboard {
-                        0.05
-                    } else {
-                        Camera3d::default().near
-                    },
-                    ..Camera3d::default()
-                },
-            )
-        });
         let world = &mut self.engine.world;
+        let seen = net_camera::subject(&self.net, &self.vehicles, world);
+        let car = seen.and_then(|s| s.0);
+        let look = self.view.take_look();
+        self.view.leave();
+        let driving = seen.filter(|_| self.vehicles.vehicle().is_some());
+        let in_race = self.race.update(world, dt, driving, look);
+        let in_race = in_race.map(|pose| (pose, self.race.camera().clone()));
         // Phase 136 : un script client a pris la caméra en main (camera.place, camera.follow).
-        if se_script_api::camera::is_scripted(world) {
+        let scripted = se_script_api::camera::is_scripted(world);
+        // À bord d'un vaisseau, la caméra reste entre les parois.
+        let aboard = se_space::cabin::bay_around(player).is_some();
+        let pose = if in_city.is_some() || scripted || aboard {
+            None
+        } else if in_race.is_some() || self.race.active() || !self.on_screen {
+            in_race
+        } else {
+            self.view.update(world, dt, seen, look)
+        };
+        let shown = pose.as_ref().map(|(pose, _)| pose);
+        self.view.stage(world, shown, body.0, car);
+        if scripted {
             return;
         }
+        let (transform, camera) = in_city
+            .or_else(|| pose.map(|(pose, settings)| pose.components(&settings)))
+            .unwrap_or_else(|| {
+                if aboard {
+                    net_camera::fixed(player, ABOARD_OFFSET, Vec3::Y * 1.3, 0.05)
+                } else {
+                    net_camera::fixed(
+                        player,
+                        FOLLOW_OFFSET,
+                        Vec3::Y,
+                        se_ecs::Camera3d::default().near,
+                    )
+                }
+            });
         match self.camera3d.and_then(|e| world.get_entity_mut(e).ok()) {
             Some(mut entity) => {
                 entity.insert((transform, camera));
@@ -1249,6 +1319,10 @@ impl NetSession {
             KeyCode::KeyE if self.vehicles.vehicle().is_none() => {
                 self.actions.interact(&mut self.net, &mut self.engine.world);
             }
+            // V change toujours de vue ; à bord d'un véhicule, C est déjà une commande (phares,
+            // volets).
+            KeyCode::KeyV => self.view.next_view(),
+            KeyCode::KeyC if self.vehicles.vehicle().is_none() => self.view.next_view(),
             KeyCode::KeyH => self.city.toggle_help(),
             KeyCode::F9 => se_physics::CollisionView::toggle(&mut self.engine.world),
             KeyCode::KeyM => crate::city_view::toggle_map(&mut self.engine.world),
@@ -1597,6 +1671,7 @@ struct NetApp {
     /// Dossier des choix du joueur (touches, réglages tactiles).
     user_dir: Option<PathBuf>,
     race_held: (bool, bool),
+    mouse_captured: bool,
     cursor: Option<Vec2>,
     cursor_moved: bool,
     click: bool,
@@ -1787,6 +1862,14 @@ impl NetApp {
             held("race_throttle") - held("race_brake"),
         )
         .with_buttons(buttons);
+        let value = |name: &str| actions.value(name);
+        let look = (
+            value("camera_look_right") - value("camera_look_left"),
+            value("camera_look_up") - value("camera_look_down"),
+        );
+        self.session
+            .view
+            .move_stick(look.0, look.1, dt.as_secs_f32());
         let now = (held("race_respawn") > 0, held("race_camera") > 0);
         let before = std::mem::replace(&mut self.race_held, now);
         if now.0 && !before.0 {
@@ -1845,8 +1928,8 @@ impl NetApp {
                 .is_some_and(|screen| screen != "course_hud")
     }
 
-    /// Phase 171 : écrans et sons du jeu de voiture. `true` : le joueur quitte.
-    fn race_frame(&mut self, size: (u32, u32)) -> bool {
+    /// Phase 171 : écrans et sons du jeu de voiture. Rend ce que le joueur demande s'il quitte.
+    fn race_frame(&mut self, size: (u32, u32)) -> Option<Leave> {
         let session = &mut self.session;
         let world = &mut session.engine.world;
         let assets = session.options.assets.clone();
@@ -1856,9 +1939,7 @@ impl NetApp {
         if let Some(io) = &mut self.race_io {
             io.after_ticks(world);
         }
-        let Some(ui) = &mut self.game_ui else {
-            return false;
-        };
+        let ui = self.game_ui.as_mut()?;
         let pointer = self.cursor.filter(|_| self.cursor_moved || self.click);
         let events = ui.frame(world, &session.engine.registry, size, pointer, self.click);
         self.cursor_moved = false;
@@ -1872,8 +1953,9 @@ impl NetApp {
     }
 
     /// Phase 144 : écrans d'un jeu en ligne. Une ville a sa minimap et sa carte ; les écrans
-    /// posés dans la scène d'un autre jeu répondent aussi. `true` : le joueur quitte.
-    fn game_frame(&mut self, size: (u32, u32)) -> bool {
+    /// posés dans la scène d'un autre jeu répondent aussi. Rend ce que le joueur demande s'il
+    /// quitte.
+    fn game_frame(&mut self, size: (u32, u32)) -> Option<Leave> {
         let session = &mut self.session;
         let world = &mut session.engine.world;
         let assets = &session.options.assets;
@@ -1918,9 +2000,7 @@ impl NetApp {
                 self.game_ui = loaded;
             }
         }
-        let Some(ui) = &mut self.game_ui else {
-            return false;
-        };
+        let ui = self.game_ui.as_mut()?;
         let player = session.net.player();
         if let Some(player) = player.and_then(|id| session.net.mirror_entity(id)) {
             world.insert_resource(crate::game_ui::LocalPlayer(player));
@@ -1937,9 +2017,26 @@ impl NetApp {
             let kind = se_script_api::net::SCRIPT_MESSAGE_KIND;
             session.net.send_extension(kind, message);
         }
-        events
-            .iter()
-            .any(|e| matches!(e, se_ui::FlowEvent::Action { action, .. } if action == "quit"))
+        events.iter().find_map(|e| match e {
+            se_ui::FlowEvent::Action { action, .. } => match action.as_str() {
+                "quit" => Some(Leave::Quit),
+                "menu" => Some(Leave::Menu),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
+    /// Le joueur s'en va : son menu se rouvre s'il l'a demandé et si le jeu en a un.
+    fn leave(&mut self, how: Leave) {
+        if how == Leave::Quit || !self.session.has_menu() || crate::warmup::like_a_phone() {
+            return;
+        }
+        let window = self.window.as_deref().map(window_args);
+        let project = self.session.options.project_file.as_deref();
+        if let Err(e) = crate::online_menu::reopen_menu(project, window.unwrap_or_default()) {
+            eprintln!("retour au menu : {e:#}");
+        }
     }
 
     /// Échap hors de tout menu : ouvre le menu de pause du jeu. `false` : il n'en a pas.
@@ -1967,8 +2064,20 @@ impl NetApp {
             return;
         }
         let size = Vec2::new(size.0 as f32, size.1 as f32);
-        let mouse = self.cursor.filter(|_| self.trigger);
-        if let Some(cursor) = mouse.or_else(|| self.pad.fires_at(size)) {
+        let (mouse, pad) = if self.session.view.active() {
+            // La caméra suit le regard : on vise le milieu de l'image.
+            let middle = Some(size / 2.0);
+            (
+                middle.filter(|_| self.trigger),
+                middle.filter(|_| self.pad.fires_at(size).is_some()),
+            )
+        } else {
+            (
+                self.cursor.filter(|_| self.trigger),
+                self.pad.fires_at(size),
+            )
+        };
+        if let Some(cursor) = mouse.or(pad) {
             self.session.shoot_at(cursor, size, &self.camera);
         }
     }
@@ -2102,6 +2211,31 @@ impl NetApp {
         warmup.draw_waiting(renderer, dt.as_secs_f32())?;
         std::thread::sleep(Duration::from_millis(15));
         Ok(true)
+    }
+
+    /// La souris sert à regarder : ni écran, ni chat, ni carte, ni jeu de voiture.
+    fn looks_with_mouse(&self) -> bool {
+        self.session.view.active()
+            && !self.background
+            && !self.session.chat.typing()
+            && !self.screen_open()
+            && !self.map_open()
+    }
+
+    /// Cache la souris et la garde dans la fenêtre tant qu'elle sert à regarder.
+    fn capture_mouse(&mut self) {
+        let wanted = self.looks_with_mouse();
+        let Some(window) = self
+            .window
+            .as_ref()
+            .filter(|w| wanted != self.mouse_captured && (!wanted || w.has_focus()))
+        else {
+            return;
+        };
+        if let Err(e) = crate::app::grab_mouse(window, wanted) {
+            println!("souris : {e}");
+        }
+        self.mouse_captured = wanted;
     }
 
     /// Relâche tout ce que le joueur tenait.
@@ -2269,7 +2403,7 @@ impl NetApp {
         }
         self.session.frame(dt, keys);
         self.talk(racing, screen, dt);
-        let quit = if racing {
+        let left = if racing {
             self.race_frame(size)
         } else {
             self.game_frame(size)
@@ -2306,7 +2440,10 @@ impl NetApp {
         if !cost.is_zero() {
             std::thread::sleep(cost);
         }
-        quit
+        if let Some(how) = left {
+            self.leave(how);
+        }
+        left.is_some()
     }
 
     /// Touches du micro. Le stick gauche garde son rôle dans un jeu de voiture.
@@ -2769,7 +2906,17 @@ impl ApplicationHandler for NetApp {
         }
     }
 
+    fn device_event(&mut self, _event_loop: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
+        // Mouvement brut : le regard continue même quand le curseur est bloqué.
+        if let DeviceEvent::MouseMotion { delta: (x, y) } = event
+            && self.mouse_captured
+        {
+            self.session.view.move_mouse(x as f32, y as f32);
+        }
+    }
+
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.capture_mouse();
         if self.background && self.closed.as_ref().is_some_and(|closed| closed()) {
             event_loop.exit();
         }
@@ -2867,6 +3014,7 @@ pub fn run_session(
         touch_overlay: TouchOverlay::new(assets),
         user_dir,
         race_held: (false, false),
+        mouse_captured: false,
         cursor: None,
         cursor_moved: false,
         click: false,
@@ -2892,8 +3040,10 @@ pub fn run_session(
         fps: (Instant::now(), 0),
         follows_solo,
     };
+    let hosted = app.session.options.hosted;
     let user_dir = app.user_dir.clone();
     if let Some(dir) = &user_dir {
+        app.session.open_choices(dir);
         let world = &mut app.session.engine.world;
         for error in crate::player_options::set_user_dir(world, dir)
             .into_iter()
@@ -2909,7 +3059,11 @@ pub fn run_session(
     if user_dir.is_some_and(|dir| app.session.open_player(&dir)) {
         app.ask_player();
     }
-    event_loop.run_app_on_demand(&mut app)?;
+    let played = event_loop.run_app_on_demand(&mut app);
+    if hosted {
+        crate::online_menu::release_server();
+    }
+    played?;
     if let Err(e) = player_data::close(&mut app.session.engine.world) {
         println!("données du joueur : {e}");
     }

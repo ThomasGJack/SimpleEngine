@@ -162,6 +162,22 @@ Si le jeu rame, `set_upscaling` calcule une image plus petite puis l'agrandit :
 
 L'agrandissement `temporal` est le plus fidèle, `fsr` le plus simple. `target_fps` ajuste la taille tout seul pour tenir une cadence. `get_render_profile` dit ensuite quelle étape coûte le plus. La page [Performances](Performances) explique comment lire ces mesures.
 
+### Caméra du joueur
+
+« Mets une caméra à la troisième personne » : le composant `PlayerCamera` suffit, avec ses valeurs par défaut. En solo, pose-le sur l'entité qui porte `Camera3d` ; en ligne, sur n'importe quelle entité de la scène.
+
+| Où | Vues | Réglages principaux |
+|---|---|---|
+| À pied | `third_person`, `first_person` | `foot_views`, `distance`, `height`, `shoulder`, `smooth`, `fov` |
+| En véhicule | `chase`, `hood`, `interior`, `top` | `drive_views`, `drive_distance`, `drive_height`, `drive_smooth`, `drive_fov` |
+| Effets | vitesse, chocs, accident | `speed_fov`, `shake`, `motion_blur`, `crash_seconds`, `crash_slow`, `crash_speed` |
+
+- **Commandes en ligne** : souris ou stick droit pour regarder, V ou RB pour changer de vue (C aussi, à pied).
+- **Commandes en solo** : nomme les actions `camera_view`, `camera_look_left`, `camera_look_right`, `camera_look_up` et `camera_look_down` dans `input.toml`.
+- **Menu d'options sans script** : un écran dont les réglages s'appellent `options.camera.shake`, `fov`, `motion_blur`, `crash`, `sensitivity` et `invert_y` règle la caméra du joueur.
+- **Vue intérieure** : par défaut, sa propre voiture n'y est pas dessinée, car les vitres d'un modèle sont opaques. Si le tien a un habitacle et un pare-brise ouvert, mets `cabin` à `true`.
+- Un script qui prend la caméra (`camera.place`, `camera.follow`) garde la main.
+
 ## Vérifier l'image
 
 `screenshot` enregistre la vue en PNG, même sans fenêtre. C'est ainsi que l'IA contrôle ce qu'elle vient de construire. Demande-lui de regarder avant de te rendre la main : « prends une capture et vérifie que la porte est bien éclairée ».

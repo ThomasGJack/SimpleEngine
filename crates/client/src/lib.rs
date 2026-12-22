@@ -54,14 +54,17 @@ pub mod plants_view;
 #[cfg(not(feature = "mcp"))]
 #[path = "mcp_runtime_off.rs"]
 pub mod mcp_runtime;
+pub mod menu_memory;
 pub mod mod_browser;
 mod model_cache;
 mod model_dates;
 mod model_notes;
+pub mod net_camera;
 pub mod net_game;
 pub mod net_graph;
 pub mod net_input;
 pub mod net_pad;
+pub mod online_menu;
 pub mod pacing;
 pub mod patine_view;
 pub mod pick;

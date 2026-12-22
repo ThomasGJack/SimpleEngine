@@ -1069,6 +1069,7 @@ dependencies = [
  "se_audio",
  "se_brain",
  "se_build",
+ "se_camera",
  "se_character",
  "se_chat",
  "se_cine",
@@ -1819,6 +1820,7 @@ dependencies = [
  "se_audio",
  "se_brain",
  "se_build",
+ "se_camera",
  "se_character",
  "se_cine",
  "se_cloth",
@@ -5762,6 +5764,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_camera"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_core",
+ "se_ecs",
+ "se_physics",
+ "se_script",
+ "se_script_api",
+ "se_ui",
+ "se_vehicle",
+]
+
+[[package]]
 name = "se_character"
 version = "0.1.0"
 dependencies = [
@@ -6532,6 +6549,7 @@ dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
  "se_audio",
+ "se_camera",
  "se_command",
  "se_core",
  "se_ecs",

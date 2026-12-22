@@ -284,6 +284,7 @@ impl EditorState {
         se_xr::register_xr_components(&mut engine.registry)?;
         // Jeux de voiture (phase 171) : véhicules, règles de course, compteur.
         se_race::install(&mut engine)?;
+        se_camera::install(&mut engine);
         // Phase 141 : objets à ramasser, armes et corps touchables.
         se_action::register_action_components(&mut engine.registry)?;
         se_mcp::install_populate(&mut engine)?;
