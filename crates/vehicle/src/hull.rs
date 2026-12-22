@@ -442,6 +442,35 @@ impl VehicleHull {
         self.whole().reach
     }
 
+    /// Contours réunis tant que la caisse reste bombée entre eux : le moins de morceaux possible.
+    /// Un petit objet pris dans la face avant serait pincé entre deux tranches minces, qui le
+    /// repoussent vers le haut et vers le bas au lieu de l'avant.
+    fn lumps(&self) -> Vec<&[Ring]> {
+        /// Creux (m) que l'on peut remplir.
+        const HOLLOW: f32 = 0.015;
+        let reach: Vec<[f32; SIDES]> = self.rings.iter().map(Ring::reach).collect();
+        // Le contour `k` touche-t-il l'enveloppe des contours `i` et `j` ?
+        let bulges = |i: usize, k: usize, j: usize| {
+            let t =
+                (self.rings[k].y - self.rings[i].y) / (self.rings[j].y - self.rings[i].y).max(1e-6);
+            (0..SIDES)
+                .all(|s| reach[i][s] + (reach[j][s] - reach[i][s]) * t <= reach[k][s] + HOLLOW)
+        };
+        let mut out = Vec::new();
+        let mut from = 0;
+        while from + 1 < self.rings.len() {
+            let mut to = from + 1;
+            while to + 1 < self.rings.len()
+                && (from..to).all(|i| (i + 1..=to).all(|k| bulges(i, k, to + 1)))
+            {
+                to += 1;
+            }
+            out.push(&self.rings[from..=to]);
+            from = to;
+        }
+        out
+    }
+
     /// Morceaux convexes, du bas vers le haut.
     fn parts(&self, lost: (f32, f32)) -> Vec<ColliderShape3d> {
         let corners = |r: &Ring| {
@@ -450,10 +479,10 @@ impl VehicleHull {
             let y = r.y;
             points.into_iter().map(move |p| Vec3::new(p.x, y, p.y))
         };
-        self.rings
-            .windows(2)
-            .map(|w| ColliderShape3d::Convex {
-                points: corners(&w[0]).chain(corners(&w[1])).collect(),
+        self.lumps()
+            .into_iter()
+            .map(|lump| ColliderShape3d::Convex {
+                points: lump.iter().flat_map(corners).collect(),
             })
             // Une tranche sans épaisseur ne vaut rien, et ferait refuser toutes les autres.
             .filter(|part| SolidShape::new(part).is_ok())

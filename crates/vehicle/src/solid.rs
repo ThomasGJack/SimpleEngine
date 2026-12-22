@@ -587,11 +587,12 @@ fn refresh_hulls(world: &mut World) {
                     *c == h.collider(lost)
                 })
         });
-        if ours {
-            e.insert(
-                hull.as_ref()
-                    .map_or_else(|| default_collider(&params), |h| h.collider(source.lost)),
-            );
+        let shape = hull
+            .as_ref()
+            .map_or_else(|| default_collider(&params), |h| h.collider(source.lost));
+        // Réécrire la même forme referait le corps et ses contacts en plein choc.
+        if ours && e.get::<Collider3d>() != Some(&shape) {
+            e.insert(shape);
         }
         match hull {
             Some(hull) if e.get::<VehicleHull>() != Some(&hull) => {
