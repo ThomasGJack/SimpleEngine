@@ -200,10 +200,20 @@ impl ToolContext<'_> {
         let (name, source) = self.script_text(args)?;
         let result = check_source(&name, &source).map_err(|e| e.to_string())?;
         let (value, summary) = match result {
-            None => (
-                json!({ "ok": true }),
-                format!("« {name} » : syntaxe correcte"),
-            ),
+            None => {
+                let unknown = se_script::KnownNames::of(&self.engine.world).unknown_in(&source);
+                if unknown.is_empty() {
+                    (
+                        json!({ "ok": true }),
+                        format!("« {name} » : syntaxe correcte"),
+                    )
+                } else {
+                    (
+                        json!({ "ok": true, "unknown_names": unknown }),
+                        format!("« {name} » : {} nom(s) inconnu(s)", unknown.len()),
+                    )
+                }
+            }
             Some(err) => (
                 json!({ "ok": false, "line": err.line, "message": err.message }),
                 format!(
@@ -306,7 +316,7 @@ impl ToolContext<'_> {
             .collect();
         let events: Vec<Value> = se_script::API_EVENTS
             .iter()
-            .filter(|e| module.is_none() && matches(e.name, e.doc))
+            .filter(|e| module.is_none_or(|m| e.module() == Some(m)) && matches(e.name, e.doc))
             .map(event)
             .collect();
         let summary = format!("{} fonction(s), {} événement(s)", found.len(), events.len());
