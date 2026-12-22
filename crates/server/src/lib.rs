@@ -423,6 +423,7 @@ impl GameServer {
         {
             let _s = profiler.scope("entrées");
             self.net.apply_inputs(&mut self.engine.world, step);
+            se_action::ActionServer::free_dead_hands(&mut self.engine.world, &mut self.xr);
             self.xr.tick(&mut self.net, &mut self.engine.world);
             for event in self.xr.drain_events() {
                 match event {
@@ -457,8 +458,10 @@ impl GameServer {
         }
         {
             let _s = profiler.scope("logique");
+            self.net.begin_logic(&self.engine.world);
             self.building.act(&mut self.engine);
             self.engine.tick();
+            self.net.end_logic(&self.engine.world);
             for fault in self.engine.take_new_faults() {
                 eprintln!("{fault}");
                 se_debug::crash::note(fault.to_string());
@@ -524,7 +527,10 @@ impl GameServer {
         );
         self.resolve_fire();
         if let Some(mut mcp) = self.mcp.take() {
+            // Un joueur déplacé par l'IA ou l'éditeur n'a pas triché.
+            self.net.begin_logic(&self.engine.world);
             mcp.pump(self);
+            self.net.end_logic(&self.engine.world);
             self.mcp = Some(mcp);
         }
         if now >= self.next_tick {

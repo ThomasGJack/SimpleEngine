@@ -213,8 +213,7 @@ struct Person {
     at: Vec3,
     awake: bool,
     near: bool,
-    /// Son rang parmi ceux qui travaillent au même endroit, et leur nombre.
-    seat: (u32, u32),
+    /// Lieu de travail et logement.
     work: Option<EntityId>,
     home: Option<EntityId>,
 }
@@ -265,7 +264,6 @@ pub fn lives_system(world: &mut World) {
                 at,
                 awake: r.doing != Doing::Sleep,
                 near: npc.is_none_or(|n| n.lod < 2),
-                seat: (0, 1),
                 work: r.work,
                 home: r.home,
             });
@@ -279,7 +277,6 @@ pub fn lives_system(world: &mut World) {
         return;
     }
     people.sort_unstable_by_key(|p| p.id);
-    seat_workers(&mut people);
     crimes_and_sightings(world);
     let clock = clock(world);
     let (now, hour) = (game_hours(&clock), clock.hour());
@@ -328,10 +325,12 @@ pub fn lives_system(world: &mut World) {
 
     let mut q = world.query::<&Environment>();
     let rain = q.iter(world).any(|e| e.weather.precipitation() > 0.0);
-    let mut grid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
-    for (i, p) in people.iter().enumerate() {
-        grid.entry(cell(p.at)).or_default().push(i);
-    }
+    let mut grid: Vec<((i32, i32), usize)> = people
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (cell(p.at), i))
+        .collect();
+    grid.sort_unstable();
     let night = within(NIGHT, hour);
     let slot = (now / 3.0) as u64;
     let around = Around {
@@ -367,7 +366,8 @@ struct Around<'a> {
     town: &'a Town,
     spots: &'a [Spot],
     people: &'a [Person],
-    grid: &'a HashMap<(i32, i32), Vec<usize>>,
+    /// Case et rang dans `people`, triés.
+    grid: &'a [((i32, i32), usize)],
     now: f64,
     hour: f32,
     slot: u64,
@@ -394,6 +394,14 @@ impl Around<'_> {
             .map(|i| &self.people[i])
     }
 
+    /// Rang de `me` parmi ceux qui travaillent au même endroit, et leur nombre.
+    fn rank_at_work(&self, me: &Person) -> (u32, u32) {
+        let mates = self.people.iter().filter(|p| p.work == me.work);
+        mates.fold((0, 0), |(rank, count), p| {
+            (rank + u32::from(p.id < me.id), count + 1)
+        })
+    }
+
     /// Habitants éveillés à portée de voix, le plus proche d'abord.
     fn listeners(&self, me: usize) -> Vec<usize> {
         let at = self.people[me].at;
@@ -401,7 +409,9 @@ impl Around<'_> {
         let mut out: Vec<(f32, usize)> = Vec::new();
         for dx in -1..=1 {
             for dz in -1..=1 {
-                for &i in self.grid.get(&(c.0 + dx, c.1 + dz)).into_iter().flatten() {
+                let key = (c.0 + dx, c.1 + dz);
+                let start = self.grid.partition_point(|g| g.0 < key);
+                for &(_, i) in self.grid[start..].iter().take_while(|g| g.0 == key) {
                     let d = self.people[i].at.distance(at);
                     if i != me && self.people[i].awake && d <= TALK_RANGE {
                         out.push((d, i));
@@ -507,7 +517,7 @@ fn live(world: &mut World, around: &Around<'_>, index: usize, stats: &mut LivesS
     }
     if let Some(w) = work {
         // Chacun son poste : pas tous au même point.
-        places.insert("@work", w.at + seat(me.seat));
+        places.insert("@work", w.at + seat(around.rank_at_work(me)));
     }
     let shelter = around
         .spots
@@ -635,23 +645,6 @@ fn near_homes(around: &Around<'_>, a: &Person, b: &Person) -> bool {
     match (around.spot(a.home), around.spot(b.home)) {
         (Some(x), Some(y)) => x.at.distance(y.at) <= NEXT_DOOR,
         _ => false,
-    }
-}
-
-/// Donne à chacun son rang sur son lieu de travail (`people` est trié par identifiant).
-fn seat_workers(people: &mut [Person]) {
-    let mut taken: HashMap<EntityId, u32> = HashMap::new();
-    for p in people.iter_mut() {
-        if let Some(w) = p.work {
-            let n = taken.entry(w).or_default();
-            p.seat.0 = *n;
-            *n += 1;
-        }
-    }
-    for p in people.iter_mut() {
-        if let Some(n) = p.work.and_then(|w| taken.get(&w)) {
-            p.seat.1 = *n;
-        }
     }
 }
 
@@ -907,7 +900,7 @@ fn decide(
         // Ce qui ne peut pas attendre : danger, tombée de la nuit, pluie, mauvaise nouvelle.
         let mut urgent = false;
         for (k, x) in vars {
-            let before = npc.vars.insert((*k).to_owned(), *x).unwrap_or(0.0);
+            let before = crate::npc::set_var(&mut npc, k, *x).unwrap_or(0.0);
             urgent |= matches!(
                 *k,
                 "danger" | "night" | "rain" | "grief" | "work_time" | "errand"
