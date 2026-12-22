@@ -1913,6 +1913,9 @@ mod launch_tests {
     /// derniers états prêts, et avance à la vitesse du temps réel.
     #[test]
     fn a_long_logic_shows_what_is_already_received() {
+        use super::display_position;
+        use std::time::{Duration, Instant};
+
         let epoch = Instant::now();
         let turn = Duration::from_millis(45);
         let mut last = None;
