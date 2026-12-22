@@ -389,8 +389,8 @@ impl OffscreenRenderer {
             });
         if let Some(three) = self.three.as_mut() {
             three.draw(&self.gpu, &mut encoder, &eye.view, eye.size(), frame)?;
+            three.submit(&self.gpu, encoder);
         }
-        self.gpu.queue.submit([encoder.finish()]);
         Ok(())
     }
 

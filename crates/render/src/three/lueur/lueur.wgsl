@@ -170,6 +170,7 @@ fn lueur_gather(origin: vec3<f32>, n: vec3<f32>, far: f32, steps: i32) -> vec3<f
     let t1 = cross(n, t0);
     let to_sun = -normalize(lueur.sun_dir.xyz);
     var sum = vec3<f32>(0.0);
+    var count = f32(GATHER_RAYS);
     for (var i = 0; i < GATHER_RAYS; i++) {
         let r2 = (f32(i) + 0.5) / f32(GATHER_RAYS);
         let phi = 2.39996323 * f32(i);
@@ -182,10 +183,16 @@ fn lueur_gather(origin: vec3<f32>, n: vec3<f32>, far: f32, steps: i32) -> vec3<f
         }
         let hit = origin + dir * t;
         let c = lueur_cascade_at(hit, 0.5);
-        // Hors des volumes, ou contact immédiat (champ grossier : le départ touche déjà la
-        // surface épaissie) : le point touché ne dit rien, ciel atténué comme dans `trace`.
-        if c < 0 || t < lueur_voxel(c) * 0.25 {
+        // Hors des volumes : ciel atténué, comme dans `trace`.
+        if c < 0 {
             sum += lueur_sky(dir) * 0.25;
+            continue;
+        }
+        // Contact immédiat (champ grossier : le départ touche déjà la surface épaissie) : ce
+        // rayon ne dit rien, les autres comptent pour lui. Y mettre du ciel éclairait les
+        // coins d'une pièce fermée.
+        if t < lueur_voxel(c) * 0.25 {
+            count -= 1.0;
             continue;
         }
         let voxel = lueur_voxel(c);
@@ -217,7 +224,7 @@ fn lueur_gather(origin: vec3<f32>, n: vec3<f32>, far: f32, steps: i32) -> vec3<f
         }
         sum += albedo * e / LUEUR_PI;
     }
-    return sum / f32(GATHER_RAYS) * LUEUR_PI;
+    return sum / max(count, 1.0) * LUEUR_PI;
 }
 
 @compute @workgroup_size(4, 4, 4)
