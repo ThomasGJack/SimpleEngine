@@ -10,10 +10,11 @@ use se_ecs::{ComponentRegistry, EcsError, Environment, Transform3d, Weather};
 use se_net::{Bot, MoveInput, Player, Replicated};
 use se_physics::{Physics3d, Physics3dConfig, install_physics3d};
 
-use crate::bots::ai_input;
+use crate::bots::{ai_input, look_after};
 use crate::collide::vehicle_collisions;
 use crate::components::{
-    ScriptedMotion, Seated, Seats, Vehicle, VehicleAi, VehicleControls, register_vehicle_components,
+    DriverLink, ScriptedMotion, Seated, Seats, Vehicle, VehicleAi, VehicleControls,
+    register_vehicle_components,
 };
 use crate::ground::GroundResource;
 use crate::params::VehicleParams;
@@ -29,6 +30,30 @@ const MAX_LOD_SUBSTEP_TICKS: u32 = 4;
 /// (crochet réseau), jamais par le système.
 fn is_network_driver(world: &World, driver: Option<Entity>) -> bool {
     driver.is_some_and(|d| world.get::<Player>(d).is_some() && world.get::<Bot>(d).is_none())
+}
+
+/// Ticks sans commande d'un conducteur en ligne avant que son véhicule continue seul (0,5 s).
+const SILENT_TICKS: u32 = 10;
+
+/// Suit la connexion du conducteur en ligne de `vehicle`. `true` si elle s'est tue : le véhicule
+/// avance alors sans commande, comme avec un pilote qui a tout lâché.
+fn driver_went_silent(world: &mut World, vehicle: Entity) -> bool {
+    let mut link = world
+        .get::<DriverLink>(vehicle)
+        .copied()
+        .unwrap_or_default();
+    link.silent = if link.stepped {
+        0
+    } else {
+        link.silent.saturating_add(1)
+    };
+    link.stepped = false;
+    let alone = link.silent > SILENT_TICKS;
+    if alone {
+        link.owed = link.owed.saturating_add(1);
+    }
+    world.entity_mut(vehicle).insert(link);
+    alone
 }
 
 /// Eau et neige sur la route (0 à 1 chacune), d'après la météo de la scène.
@@ -103,6 +128,7 @@ impl Job {
     fn run(&mut self, world: &World) {
         if let Some(ai) = &mut self.ai {
             let ground = WorldGround::new(world, Some(self.entity));
+            look_after(ai, &self.vehicle.params, &mut self.state, &ground);
             self.input = ai_input(ai, &self.vehicle.params, &self.state, &ground);
         }
         for _ in 0..self.substeps {
@@ -168,8 +194,16 @@ pub fn vehicle_step_system(world: &mut World) {
         if seats != before || world.get::<Seats>(entity).is_none() {
             world.entity_mut(entity).insert(seats);
         }
-        if is_network_driver(world, driver) || world.get::<ScriptedMotion>(entity).is_some() {
+        if world.get::<ScriptedMotion>(entity).is_some() {
             continue;
+        }
+        let online = is_network_driver(world, driver);
+        if online {
+            if !driver_went_silent(world, entity) {
+                continue;
+            }
+        } else if world.get::<DriverLink>(entity).is_some() {
+            world.entity_mut(entity).remove::<DriverLink>();
         }
         // LOD de simulation (phase 99) : un véhicule lointain avance moins souvent, du temps
         // écoulé, en sous-pas d'au plus 4 ticks (stabilité de la physique simplifiée).
@@ -185,9 +219,10 @@ pub fn vehicle_step_system(world: &mut World) {
             entity,
             vehicle,
             state,
-            ai: world.get::<VehicleAi>(entity).copied(),
+            ai: world.get::<VehicleAi>(entity).filter(|_| !online).copied(),
             input: world
                 .get::<VehicleControls>(entity)
+                .filter(|_| !online)
                 .map_or_else(MoveInput::default, |c| c.input()),
             substeps,
             dt: dt * ticks as f32 / substeps as f32,

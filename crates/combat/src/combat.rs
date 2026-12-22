@@ -6,7 +6,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{With, Without};
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
-use se_command::{EntityId, Noise, Noises};
+use se_command::{EntityId, Noise, Noises, Signal, Signals};
 use se_ecs::{Animator, Transform, Transform3d};
 use se_net::{BodyPart, CombatEvent, FireRequest, NetId};
 use se_physics::{
@@ -569,7 +569,7 @@ impl Combat {
             }
         }
         // 7. Dégâts.
-        hurt(world, target, target_entity, &weapon, event);
+        hurt(world, shooter, target, target_entity, &weapon, event);
         ShotVerdict::Hit
     }
 
@@ -687,7 +687,7 @@ impl Combat {
             return ShotVerdict::Miss;
         }
         event.part = Some(part);
-        hurt(world, target, entity, weapon, event);
+        hurt(world, shooter, target, entity, weapon, event);
         ShotVerdict::Hit
     }
 
@@ -735,9 +735,11 @@ impl Combat {
     }
 }
 
-/// Applique les dégâts de `weapon` à la cible touchée.
+/// Applique les dégâts de `weapon` à la cible touchée, et l'annonce aux scripts et aux
+/// habitants comme un coup porté à la main.
 fn hurt(
     world: &mut World,
+    shooter: Entity,
     target: u32,
     entity: Option<Entity>,
     weapon: &Weapon,
@@ -752,6 +754,16 @@ fn hurt(
         health.current = (health.current - event.damage).max(0.0);
         event.health_left = Some(health.current);
         event.killed = !health.alive();
+        if let Some(target) = world.get::<EntityId>(entity).copied() {
+            let by = world.get::<EntityId>(shooter).copied();
+            world
+                .get_resource_or_insert_with(Signals::default)
+                .push(Signal::Hurt {
+                    target,
+                    damage: event.damage,
+                    by,
+                });
+        }
     }
 }
 
@@ -814,9 +826,19 @@ mod tests {
     /// Tireur immobile en (0, 0) ; cible qui avance de 0,5 m par tick sur x à y = 5.
     fn setup() -> (World, Combat, Entity) {
         let mut world = World::new();
-        world.spawn((NetId(1), Transform::from_xy(0.0, 0.0), Health::full(100.0)));
+        world.spawn((
+            NetId(1),
+            EntityId(11),
+            Transform::from_xy(0.0, 0.0),
+            Health::full(100.0),
+        ));
         let target = world
-            .spawn((NetId(2), Transform::from_xy(0.0, 5.0), Health::full(100.0)))
+            .spawn((
+                NetId(2),
+                EntityId(12),
+                Transform::from_xy(0.0, 5.0),
+                Health::full(100.0),
+            ))
             .id();
         let mut combat = Combat::new(CombatConfig::new(20.0));
         for tick in 1..=20u32 {
@@ -836,6 +858,16 @@ mod tests {
         assert_eq!(e.health_left, Some(75.0));
         assert!((e.rewind_ms - 200.0).abs() < 1e-3);
         assert_eq!(world.get::<Health>(target).unwrap().current, 75.0);
+        // Les scripts et les habitants l'apprennent, avec le nom du tireur.
+        let said: Vec<Signal> = world.resource::<Signals>().since(0).0.cloned().collect();
+        assert_eq!(
+            said,
+            vec![Signal::Hurt {
+                target: EntityId(12),
+                damage: 25.0,
+                by: Some(EntityId(11)),
+            }]
+        );
         // Viser là où la cible n'était pas au tick vu (19 : x = 9,5) : raté.
         let e = combat.resolve(&mut world, &request(1, Vec2::new(8.0, 5.0), 19.0, 2), 24);
         assert!(!e.hit, "{e:?}");
