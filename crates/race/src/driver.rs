@@ -124,6 +124,9 @@ pub fn lane(kind: VehicleKind, slot: u32, half: f32) -> f32 {
     side * widest * (0.3 + 0.7 * share)
 }
 
+/// Allure pour contourner une voiture arrêtée (m/s).
+const CREEP: f32 = 3.0;
+
 /// Autre voiture vue par un pilote.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Traffic {
@@ -133,6 +136,8 @@ pub struct Traffic {
     pub lateral: f32,
     /// Vitesse le long de la route (m/s).
     pub speed: f32,
+    /// Encore arrêtée après le départ : elle ne repartira pas, il faut la contourner.
+    pub parked: bool,
 }
 
 /// Vitesse que le véhicule peut tenir dans une courbure `k`.
@@ -181,7 +186,7 @@ pub fn drive(
     let room = (half + SHOULDER - car.width * 0.5 - 1.0).max(0.5);
 
     // Trajectoire : à l'intérieur du virage qui vient.
-    let look = 7.0 + v * craft.foresight();
+    let mut look = 7.0 + v * craft.foresight();
     let bend = track.sample(at.s + look * 1.3).curvature;
     let mut lateral = (bend * 60.0).clamp(-1.0, 1.0) * room * 0.55 + driver.offset;
 
@@ -219,18 +224,27 @@ pub fn drive(
                 && (o.lateral - lateral).abs() < gap
         })
         .min_by(|a, b| a.ahead.total_cmp(&b.ahead));
+    let mut backing = false;
     if let Some(o) = blocker {
         let sides = [o.lateral - gap, o.lateral + gap];
+        // Derrière un arrêté, une voiture arrêtée plus loin en arrière ne gêne pas : sinon
+        // tout le peloton attend celui qui ne démarre pas.
+        let halted = v < 3.0 && o.parked;
+        let clear_behind = |x: &Traffic| halted && x.parked && x.ahead < -car.length - 0.5;
         let free = |side: f32| {
             side.abs() <= room
-                && !others
-                    .iter()
-                    .any(|x| x.ahead.abs() < 10.0 && x != o && (x.lateral - side).abs() < car.width)
+                && !others.iter().any(|x| {
+                    x.ahead.abs() < 10.0
+                        && x != o
+                        && (x.lateral - side).abs() < car.width
+                        && !clear_behind(x)
+                })
         };
-        let best = sides
-            .into_iter()
-            .filter(|s| free(*s))
-            .min_by(|a, b| (a - at.lateral).abs().total_cmp(&(b - at.lateral).abs()));
+        let best = sides.into_iter().filter(|s| free(*s)).min_by(|a, b| {
+            // Pour contourner un arrêté, toujours le même côté : le plus large.
+            let from = if halted { 0.0 } else { at.lateral };
+            (a - from).abs().total_cmp(&(b - from).abs())
+        });
         match best {
             Some(side) => lateral = side,
             None if o.ahead < car.length + 5.0 + v * 0.35 => allowed = allowed.min(o.speed - 0.5),
@@ -238,6 +252,24 @@ pub fn drive(
         }
         if o.ahead < car.length + 1.5 && (o.lateral - at.lateral).abs() < car.width {
             allowed = allowed.min(o.speed - 1.0);
+        }
+        // Arrêté en travers du chemin : freiner à temps et le contourner au pas ; nez contre
+        // son pare-chocs, reculer d'abord de quoi tourner, sauf si quelqu'un est collé derrière.
+        if o.parked
+            && craft.steering == Steering::Wheel
+            && (o.lateral - at.lateral).abs() < car.width + 0.3
+        {
+            // Viser près pour braquer franchement.
+            look = look.min(2.2 + v * 0.2);
+            let left = (o.ahead - car.length - 2.5 - v * dt).max(0.0);
+            allowed = allowed.min((CREEP * CREEP + 2.0 * brake * left).sqrt());
+            let room_to_turn = if state.speed < -0.2 { 4.0 } else { 0.8 };
+            let followed = others.iter().any(|x| {
+                x.ahead < 0.0
+                    && x.ahead > -car.length - 2.0
+                    && (x.lateral - at.lateral).abs() < car.width
+            });
+            backing = halted && best.is_some() && !followed && o.ahead < car.length + room_to_turn;
         }
     }
 
@@ -269,7 +301,7 @@ pub fn drive(
     // Très mal orienté (tête-à-queue, mur) : marche arrière en braquant à l'envers.
     let forward = glam::Vec2::new(-state.yaw.sin(), -state.yaw.cos());
     let facing = forward.dot(to.normalize_or(forward));
-    let throttle = if facing < 0.1 && v < 6.0 {
+    let throttle = if backing || facing < 0.1 && v < 6.0 {
         steer = -steer;
         -1
     } else if v < allowed {

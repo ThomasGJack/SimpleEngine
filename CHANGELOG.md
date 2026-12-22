@@ -17,6 +17,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Démos du site** : cinq démos se jouent dans le navigateur, sans installation ni serveur
   (démolition, incendie et lance à eau, tempête, foule, casse-briques), au doigt, à la souris et au
   clavier. Rien n'est téléchargé avant le clic. Construction : `scripts/demos-navigateur.sh`.
+- **Mini-carte des courses.** La route, la ligne de départ et les adversaires s'y dessinent tout seuls, en solo et en ligne.
 - **Compteurs ronds dans l'interface.** Le nœud `gauge` d'un écran `.seui` dessine un compteur de vitesse ou un compte-tours : arc ou aiguille, graduations, zone rouge, net à toutes les tailles.
 - **Montrer un panneau au bon moment.** `visible_if` cache un nœud selon une valeur du jeu : un compteur seulement au volant, un avertissement en zone rouge.
 - **L'état du joueur dans les écrans.** `Joueur local.PlayerHud` donne vitesse, régime, rapport, véhicule, ping et liste des joueurs, en solo et en ligne ; `Touches` écrit la touche d'une action selon le clavier ou la manette. `RaceHud` gagne régime et rapport.
@@ -226,6 +227,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ### Corrigé
 - Ombres du soleil en qualité basse : le bord adouci d'une ombre ne dépasse plus quelques centimètres dans une carte grossière. Il éclaircissait le sol sous une voiture vue de loin.
 - **Remorque arrêtée net par un mur :** la voiture ne se dresse plus sur le nez ; l'attelage bute à 25°, comme un vrai.
+- **Départ de course bloqué par un joueur immobile.** Les voitures de l'ordinateur contournent celle qui ne démarre pas, au lieu d'attendre derrière elle.
 - **La mémoire d'un serveur ne monte plus partie après partie.** À chaque changement de direction du vent, le calcul de l'abri derrière les bâtiments rend toute sa mémoire au système au lieu de la morceler. Un serveur installé par `scripts/deploy-linux.sh` rend aussitôt à Linux les gros blocs dont il ne se sert plus. Une charge créée par `gas_blast` ou un script disparaît du monde une fois sa boule de feu éteinte, au lieu d'y rester invisible (`GasBlast.vanish` pour une charge posée à la main).
 - **Un fil électrique fondu refroidit.** Un câble qui avait fondu restait affiché à la température de fusion du cuivre pour toujours ; il refroidit maintenant comme les autres.
 - **Un lampadaire sans courant s'éteint.** Un meuble lumineux du catalogue (`@lampadaire`, `@lampe`) branché comme lampe gardait son abat-jour allumé après une coupure.

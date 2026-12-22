@@ -4,7 +4,7 @@
 //! bâtiments, tuiles, joueur, autres joueurs et entités portant un [`MapMarker`]. Rien à
 //! régler : le fond est dessiné à partir des objets immobiles de la scène, dans un fil à part,
 //! et refait quand ils changent. Un jeu qui connaît mieux son monde (ville vivante) donne son
-//! propre plan avec [`set_ground`].
+//! propre plan avec [`set_ground`]. Une course montre sa route et les voitures.
 //!
 //! Repère : X vers l'est, Y vers le nord ; en 3D le nord est −Z.
 
@@ -104,6 +104,95 @@ pub fn set_ground(world: &mut World, ground: Option<MapGround>) {
     map.ground = ground;
     map.fingerprint = None;
     map.job = None;
+}
+
+/// Dessine la route d'une course, à la place du fond de la scène.
+#[must_use]
+pub fn race_ground(track: &se_race::track::Track) -> Option<MapGround> {
+    const AROUND: f32 = 120.0;
+    let origin = Vec2::new(track.origin.x as f32, track.origin.z as f32);
+    let (lo, hi) = track.bounds();
+    let corner = |p: Vec2| Vec2::new(p.x + origin.x, -(p.y + origin.y));
+    let (a, b) = (corner(lo), corner(hi));
+    let (min, max) = (
+        a.min(b) - Vec2::splat(AROUND),
+        a.max(b) + Vec2::splat(AROUND),
+    );
+    let mut canvas = MapCanvas::new(min, max);
+    canvas.rect(min, max, [0x5f, 0x76, 0x4c]);
+    let place = |s: &se_race::track::Sample, lateral: f32| {
+        let p = s.at(lateral);
+        corner(Vec2::new(p.x, p.z))
+    };
+    // Des morceaux courts, qui se recouvrent un peu : pas de trait clair entre eux.
+    let count = (track.length / 4.0).ceil().max(1.0) as usize;
+    let step = track.length / count as f32;
+    for (more, color) in [(1.5, [0xf2, 0xf4, 0xf7]), (0.0, [0x2b, 0x2f, 0x36])] {
+        for i in 0..count {
+            let from = track.sample(i as f32 * step);
+            let to = track.sample(((i + 1) as f32 * step + 0.5).min(if track.closed {
+                f32::MAX
+            } else {
+                track.length
+            }));
+            let (h, k) = (from.half + more, to.half + more);
+            let sides = [
+                place(&from, -h),
+                place(&from, h),
+                place(&to, k),
+                place(&to, -k),
+            ];
+            canvas.polygon(&sides, color, 1.0);
+        }
+    }
+    let line = track.sample(0.0);
+    let ahead = corner(Vec2::ZERO + line.dir) - corner(Vec2::ZERO);
+    let (left, right) = (place(&line, -line.half), place(&line, line.half));
+    canvas.polygon(
+        &[left, right, right + ahead * 3.0, left + ahead * 3.0],
+        [0xf2, 0xf4, 0xf7],
+        1.0,
+    );
+    canvas.finish()
+}
+
+/// Route dont le dessin est affiché.
+#[derive(Resource)]
+struct DrawnRace(Arc<se_race::ground::RaceGround>);
+
+/// Fond d'une course : redessiné quand la route change, rendu à la scène quand la course part.
+fn follow_race(world: &mut World) {
+    let ground = world
+        .get_resource::<se_race::systems::RaceWorld>()
+        .map(|race| race.ground.clone());
+    let drawn = world.get_resource::<DrawnRace>().map(|d| d.0.clone());
+    match (ground, drawn) {
+        (Some(new), Some(old)) if Arc::ptr_eq(&new, &old) => {}
+        (Some(new), _) => {
+            let ground = race_ground(&new.track);
+            set_ground(world, ground);
+            world.insert_resource(DrawnRace(new));
+        }
+        (None, Some(_)) => {
+            world.remove_resource::<DrawnRace>();
+            set_ground(world, None);
+        }
+        (None, None) => {}
+    }
+}
+
+/// Voiture de course du joueur : celle qu'il conduit ou que suit la caméra.
+fn own_car(world: &mut World, near: Vec2) -> Option<Entity> {
+    if !world.contains_resource::<DrawnRace>() {
+        return None;
+    }
+    world
+        .query_filtered::<(Entity, &Transform3d), With<se_vehicle::Vehicle>>()
+        .iter(world)
+        .map(|(e, t)| (e, on_map(t.translation).distance(near)))
+        .filter(|(_, d)| *d < 15.0)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(e, _)| e)
 }
 
 /// Donne le joueur suivi par les cartes.
@@ -647,6 +736,9 @@ fn focus_of(world: &mut World, follow: Option<&str>) -> MapFocus {
         return focus;
     }
     let (position, view) = camera.unwrap_or_default();
+    if let Some(focus) = own_car(world, position).and_then(|e| on(world, e)) {
+        return focus;
+    }
     MapFocus {
         position,
         heading: view,
@@ -711,6 +803,33 @@ fn points(world: &mut World, focus: &MapFocus) -> Vec<(String, MapPoint)> {
                     position,
                     heading,
                     color: hex(0x4d_a3_ff, 1.0),
+                    shape: MapShape::Dot,
+                    size: 9.0,
+                    label,
+                    edge: false,
+                },
+            ));
+        }
+    }
+    let mine = own_car(world, focus.position);
+    // En ligne, une voiture arrive sans son composant de course.
+    let racing = world.contains_resource::<DrawnRace>();
+    let cars: Vec<(Entity, String)> = world
+        .query_filtered::<(Entity, Option<&se_race::state::RaceCar>), With<se_vehicle::Vehicle>>()
+        .iter(world)
+        .filter(|(e, c)| {
+            racing && !c.is_some_and(|c| c.traffic) && Some(*e) != mine && !seen.contains(e)
+        })
+        .map(|(e, c)| (e, c.map_or_else(String::new, |c| c.name.clone())))
+        .collect();
+    for (entity, label) in cars {
+        if let Some((position, heading)) = pose(world, entity) {
+            out.push((
+                "race".to_owned(),
+                MapPoint {
+                    position,
+                    heading,
+                    color: hex(0xff_5a_4d, 1.0),
                     shape: MapShape::Dot,
                     size: 9.0,
                     label,
@@ -806,6 +925,7 @@ pub fn update(world: &mut World, assets: &Path, now: bool) {
     if !world.get_non_send::<UiFlow>().is_some_and(UiFlow::has_map) {
         return;
     }
+    follow_race(world);
     refresh_ground(world, assets, now);
     let Some(mut flow) = world.remove_non_send::<UiFlow>() else {
         return;
@@ -865,6 +985,33 @@ mod tests {
         assert_eq!(at(w / 2, h / 8), 255);
         assert_eq!(at(w / 2, h * 7 / 8), VOID[0]);
         assert_eq!(at(w / 2, 0), VOID[0]);
+    }
+
+    #[test]
+    fn a_race_shows_its_road() {
+        let node = |x: f64, z: f64| se_race::track::Node {
+            position: DVec3::new(x, 0.0, z),
+            width: 10.0,
+            bank: None,
+        };
+        let nodes = [
+            node(-100.0, -100.0),
+            node(100.0, -100.0),
+            node(100.0, 100.0),
+            node(-100.0, 100.0),
+        ];
+        let track = se_race::track::Track::build(&nodes, true, 0.0).unwrap();
+        let ground = race_ground(&track).unwrap();
+        let (w, h) = ground.picture.size();
+        let at = |p: Vec2| {
+            let q = (p - ground.min) / (ground.max - ground.min);
+            let (x, y) = ((q.x * w as f32) as u32, ((1.0 - q.y) * h as f32) as u32);
+            ground.picture.rgba()[((y * w + x) * 4) as usize]
+        };
+        let road = track.sample(track.length * 0.3).at(0.0);
+        let here = on_map(road + track.origin.as_vec3());
+        assert_eq!(at(here), 0x2b);
+        assert_eq!(at(on_map(track.origin.as_vec3())), 0x5f);
     }
 
     #[test]
