@@ -16,19 +16,28 @@
 //!   --rollback        rend le projet tel qu'avant la dernière mise à jour
 //!   --force           (avec --rollback) même si des fichiers ont été retouchés depuis
 //!   --server PARAMS   (avec --web) serveur par défaut de la page, ex. ws=ws://1.2.3.4:5001
+//!   --cargo ARGS…     lance cargo avec ces arguments, sans chemin personnel dans le résultat
+//!   --check FICHIER…  échoue si un exécutable contient un chemin personnel de cette machine
 //! ```
 
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
-use se_build::{BuildOptions, DistPlatform, ProjectFile, build};
+use se_build::{BuildOptions, DistPlatform, PrivatePaths, ProjectFile, build};
 
 const USAGE: &str = "usage : sebuild <projet.seproj> [--out DOSSIER] [--steam] \
                      [--platform windows|linux|macos|steamdeck] [--target CIBLE] [--runtime FICHIER] \
-                     [--no-optimize] [--sync-assets] [--upgrade [--dry-run]] [--rollback [--force]] [--web [--server PARAMS]]";
+                     [--no-optimize] [--sync-assets] [--upgrade [--dry-run]] [--rollback [--force]] [--web [--server PARAMS]]\n        \
+                     sebuild --cargo ARGUMENTS…\n        sebuild --check FICHIER…";
 
 fn main() -> Result<()> {
     let workspace = se_build::default_workspace();
+    let mut first = std::env::args().skip(1);
+    match first.next().as_deref() {
+        Some("--cargo") => return run_cargo(&workspace, first.collect()),
+        Some("--check") => return check_files(&workspace, first.collect()),
+        _ => {}
+    }
     let mut project = None;
     let mut out = None;
     let mut steam = false;
@@ -134,6 +143,35 @@ fn main() -> Result<()> {
         optimize,
     })?;
     print!("{}", report.summary());
+    Ok(())
+}
+
+/// `--cargo` : `cargo` avec les chemins de cette machine remplacés (scripts de distribution).
+fn run_cargo(workspace: &std::path::Path, args: Vec<String>) -> Result<()> {
+    if args.is_empty() {
+        bail!("--cargo attend les arguments de cargo, ex. --cargo build --release -p client");
+    }
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut command = std::process::Command::new(cargo);
+    command.args(&args);
+    PrivatePaths::of_this_machine(workspace).apply(&mut command, &[]);
+    let status = command.status().context("lancement de cargo impossible")?;
+    if !status.success() {
+        bail!("cargo {} a échoué ({status})", args.join(" "));
+    }
+    Ok(())
+}
+
+/// `--check` : relit des exécutables avant de les distribuer.
+fn check_files(workspace: &std::path::Path, files: Vec<String>) -> Result<()> {
+    if files.is_empty() {
+        bail!("--check attend au moins un fichier");
+    }
+    let paths = PrivatePaths::of_this_machine(workspace);
+    for file in &files {
+        paths.check(std::path::Path::new(file))?;
+        println!("{file} : aucun chemin personnel");
+    }
     Ok(())
 }
 

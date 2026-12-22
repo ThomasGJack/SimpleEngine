@@ -24,6 +24,7 @@ use std::process::Command;
 use crate::BuildError;
 use crate::pak::{PakCompression, PakReport, write_pak, write_pak_with};
 use crate::platforms::{DistPlatform, finish_platform};
+use crate::private_paths::PrivatePaths;
 use crate::project::{ProjectFile, SteamSettings};
 use crate::resources::{RESOURCES_DIR, TALK_DIR, stage_resources};
 use se_assetpipe::{PipelineReport, TextureMode};
@@ -173,7 +174,9 @@ impl BuildReport {
 /// cours en vient, sinon le workspace Cargo où `sebuild` et l'éditeur compilent le runtime.
 #[must_use]
 pub fn default_workspace() -> PathBuf {
-    installed_root().unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."))
+    installed_root()
+        .or_else(se_starter::engine_root)
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 /// Phase 108 : dossier de version de l'installeur (`bin/editor` → son parent), `None` depuis
@@ -255,6 +258,14 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
                 "compiler d'abord « cargo build --profile {DIST_PROFILE} -p {RUNTIME_PACKAGE} --no-default-features »"
             ),
         });
+    }
+
+    // Le serveur livré avec un jeu en ligne a pu être compilé à la main (`cargo build`).
+    if options.runtime.is_none()
+        && project.multiplayer.is_some()
+        && let Some(server) = crate::multiplayer::find_server(&runtime)
+    {
+        PrivatePaths::of_this_machine(&options.workspace).check(&server)?;
     }
 
     prepare_out_dir(&options.out)?;
@@ -484,18 +495,21 @@ fn compile_runtime(options: &BuildOptions, target: Option<&str>) -> Result<PathB
         .map_or(cfg!(target_os = "macos"), |t| t.contains("apple-darwin"));
     // Dossier séparé : changer RUSTFLAGS invaliderait le cache du build de développement.
     let dist_dir = options.workspace.join("target/dist");
+    let mut flags: Vec<&str> = Vec::new();
     if msvc {
-        cmd.env("RUSTFLAGS", "-C target-feature=+crt-static");
+        flags.extend(["-C", "target-feature=+crt-static"]);
         cmd.env("CARGO_TARGET_DIR", &dist_dir);
     } else if linux && options.steam {
         // libsteam_api.so est cherchée à côté de l'exécutable (Windows le fait d'office).
-        cmd.env("RUSTFLAGS", "-C link-arg=-Wl,-rpath,$ORIGIN");
+        flags.extend(["-C", "link-arg=-Wl,-rpath,$ORIGIN"]);
         cmd.env("CARGO_TARGET_DIR", &dist_dir);
     } else if macos && options.steam {
         // Phase 61 : même chose sur macOS, à côté de l'exécutable dans `<Jeu>.app`.
-        cmd.env("RUSTFLAGS", "-C link-arg=-Wl,-rpath,@executable_path");
+        flags.extend(["-C", "link-arg=-Wl,-rpath,@executable_path"]);
         cmd.env("CARGO_TARGET_DIR", &dist_dir);
     }
+    let private = PrivatePaths::of_this_machine(&options.workspace);
+    private.apply(&mut cmd, &flags);
     // Sortie capturée : en MCP stdio, stdout est réservé au protocole.
     let output = cmd.output().map_err(|e| BuildError::Compile {
         reason: format!("lancement de cargo impossible : {e}"),
@@ -522,11 +536,13 @@ fn compile_runtime(options: &BuildOptions, target: Option<&str>) -> Result<PathB
     let windows = target
         .as_deref()
         .map_or(cfg!(windows), |t| t.contains("windows"));
-    Ok(dir.join(if windows {
+    let runtime = dir.join(if windows {
         format!("{RUNTIME_PACKAGE}.exe")
     } else {
         RUNTIME_PACKAGE.to_owned()
-    }))
+    });
+    private.check(&runtime)?;
+    Ok(runtime)
 }
 
 /// Refuse de vider un dossier non vide qui ne vient pas de `sebuild`.

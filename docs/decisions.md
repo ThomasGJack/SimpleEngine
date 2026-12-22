@@ -1135,3 +1135,11 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Fumée côté serveur | Calculée par le client seul, jamais utilisée pour décider d'un résultat | Elle est décorative ; les dégâts du feu viennent de la phase 154 |
 | Décor | `Collider3d`, terrain, et à défaut les modèles qui remplissent 60 % de leur boîte | Une scène sans collision réglée marche, et un arbre n'arrête pas la fumée comme un mur |
 | Nombre d'effets | 8 simulés au plus, les plus proches de la caméra | Mémoire et temps bornés ; les petits effets nombreux restent des particules |
+## Vie privée des programmes distribués
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Chemins de compilation | Remplacés par des noms neutres (`cargo/registry/…`) avec `--remap-path-prefix`, et l'équivalent pour le C et le C++ (`-ffile-prefix-map`, `/d1trimfile`) | Le nom du compte de la personne qui compile partait avec son jeu ; les messages d'erreur gardent le fichier et la ligne |
+| Contrôle | `sebuild` relit l'exécutable qu'il vient de compiler et échoue s'il y reste un chemin personnel ; l'installeur fait de même | Une dépendance ajoutée plus tard pourrait écrire un chemin autrement |
+| Racine du moteur | Cherchée au démarrage (`se_starter::engine_root`), jamais écrite avec `env!("CARGO_MANIFEST_DIR")` hors debug | Aucune option du compilateur ne remplace cette valeur ; un test le vérifie |
+| Compilation à la main | `cargo build --release` seul garde les chemins | Les options dépendent du compte et ne peuvent pas être écrites dans le dépôt ; passer par `sebuild` pour distribuer |
