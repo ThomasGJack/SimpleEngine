@@ -32,7 +32,7 @@ pub use authoring::{
     ClothRequest, Plan, SourceRequest, WindRequest, beaufort_speed, cloth_command, describe_at,
     describe_state, source_command, speed_beaufort, wind_command,
 };
-pub use drag::{AIR_DENSITY, AirPush, Airfoil};
+pub use drag::{AIR_DENSITY, AirPush, Airfoil, FreeBody};
 pub use field::WindField;
 pub use flow::FlowLimits;
 pub use patch::WindPatch;

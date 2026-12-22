@@ -13,13 +13,14 @@ use crate::dispatch::{Out, ToolContext, arg_str, json_text};
 use crate::tools::object;
 use crate::{Permission, ToolContent, ToolDef};
 
-const EVENTS: [&str; 16] = [
+const EVENTS: [&str; 17] = [
     "click",
     "enter",
     "exit",
     "contact",
     "contact_end",
     "served",
+    "burst",
     "anim_event",
     "hurt",
     "see",
@@ -43,7 +44,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "send_script_event",
-            description: "Provoque un événement de script, reçu au prochain tick (faire step ensuite). `event` : « click » (on_click de `id` ; `button` : left, right ou middle ; `other` = joueur), « enter » / « exit » (on_enter / on_exit de la zone `id` pour `other`), « contact » / « contact_end » (entre `id` et `other`), « anim_event » (événement d'animation `name` avec `data`, reçu par on_anim_event de `id`), « hurt » (on_hurt de `id`, blessé par `other` ; `data` = dégâts, sans toucher à sa vie), « player_join » / « player_leave » (`id` = joueur, `name` = son nom), « message » (abonnés `name` de l'entité `id`, avec `data`), « broadcast » (tous les abonnés à `name`). Pour essayer une vraie zone, déplacer plutôt l'entité avec set_component puis step.",
+            description: "Provoque un événement de script, reçu au prochain tick (faire step ensuite). `event` : « click » (on_click de `id` ; `button` : left, right ou middle ; `other` = joueur), « enter » / « exit » (on_enter / on_exit de la zone `id` pour `other`), « contact » / « contact_end » (entre `id` et `other`), « anim_event » (événement d'animation `name` avec `data`, reçu par on_anim_event de `id`), « burst » (on_burst de `id` ; `name` : explosion, burst ou implosion ; `data` : énergie en joules), « hurt » (on_hurt de `id`, blessé par `other` ; `data` = dégâts, sans toucher à sa vie), « player_join » / « player_leave » (`id` = joueur, `name` = son nom), « message » (abonnés `name` de l'entité `id`, avec `data`), « broadcast » (tous les abonnés à `name`). Pour essayer une vraie zone, déplacer plutôt l'entité avec set_component puis step.",
             schema: object(
                 json!({
                     "event": { "type": "string", "enum": EVENTS },
@@ -162,6 +163,18 @@ impl ToolContext<'_> {
                 queue: need(id, "id")?,
                 entity: need(other, "other")?,
             },
+            "burst" => {
+                let entity = need(id, "id")?;
+                let world = &mut self.engine.world;
+                let e = entity_by_id(world, entity).map_err(|e| e.to_string())?;
+                let at = world.get::<se_ecs::Transform3d>(e);
+                Signal::Burst {
+                    entity,
+                    kind: text("name").unwrap_or_else(|| "explosion".to_owned()),
+                    position: at.map_or([0.0; 3], |t| t.translation.into()),
+                    energy: args.get("data").and_then(Value::as_f64).unwrap_or(1e6) as f32,
+                }
+            }
             "anim_event" => Signal::Anim {
                 entity: need(id, "id")?,
                 name: arg_str(args, "name")?.to_owned(),

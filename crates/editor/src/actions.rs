@@ -390,6 +390,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["liquid_surface"]),
     },
     EditorAction {
+        label: "Air d'une pièce, Réservoir d'air comprimé, Ballon d'hélium",
+        place: "Hiérarchie",
+        mcp: tools(&["gas_volume"]),
+    },
+    EditorAction {
+        label: "Vérin",
+        place: "Hiérarchie",
+        mcp: tools(&["gas_piston"]),
+    },
+    EditorAction {
         label: "Ventilateur, Tornade",
         place: "Hiérarchie",
         mcp: tools(&["wind_source"]),
@@ -414,6 +424,26 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "(nom d'un liquide réel), litres à verser et Robinet ouvert",
         place: "Inspecteur (Liquide réel)",
         mcp: tools(&["matter_list", "liquid_tank", "liquid_surface"]),
+    },
+    EditorAction {
+        label: "Air, Hélium, Oxygène, Méthane, Propane, pression, température et chauffage",
+        place: "Inspecteur (Gaz)",
+        mcp: tools(&["gas_volume", "gas_state"]),
+    },
+    EditorAction {
+        label: "Étincelle",
+        place: "Inspecteur (Gaz)",
+        mcp: tools(&["gas_ignite"]),
+    },
+    EditorAction {
+        label: "Percer un trou, Vanne ouverte, Clapet anti-retour, Pompe en marche",
+        place: "Inspecteur (Gaz, Ouverture)",
+        mcp: tools(&["gas_link"]),
+    },
+    EditorAction {
+        label: "Sortir, Arrêter, Rentrer",
+        place: "Inspecteur (Vérin)",
+        mcp: tools(&["gas_piston"]),
     },
     EditorAction {
         label: "Force, Vient de…, Sol…, Rafales et En marche",

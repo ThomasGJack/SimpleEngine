@@ -52,6 +52,17 @@ pub struct AirPush {
     pub torque: Vec3,
 }
 
+/// Mouvement d'un corps libre, pour [`Airfoil::push_during`].
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct FreeBody {
+    /// Vitesse de rotation (rad/s).
+    pub spin: Vec3,
+    /// Masse (kg).
+    pub mass: f32,
+    /// Vitesse que les autres forces (poids, portance) lui donnent pendant le pas.
+    pub gain: Vec3,
+}
+
 impl Airfoil {
     /// Forme de collision mise à l'échelle.
     #[must_use]
@@ -267,19 +278,17 @@ impl Airfoil {
 
     /// Poussée à appliquer pendant `dt` : comme [`Self::push`], freinée pour qu'un corps très
     /// léger prenne la vitesse du vent sans la dépasser, avec le frein de l'air sur la rotation.
-    /// `gain` : vitesse que les autres forces (poids, portance) donnent au corps pendant `dt` ;
-    /// sans elle, un objet très léger tomberait plus vite que sa vitesse limite.
+    /// Sans [`FreeBody::gain`], un objet très léger tomberait plus vite que sa vitesse limite.
     #[must_use]
     pub fn push_during(
         &self,
         rotation: Quat,
         wind: Vec3,
-        spin: Vec3,
-        mass: f32,
+        body: FreeBody,
         gap: f32,
-        gain: Vec3,
         dt: f32,
     ) -> AirPush {
+        let FreeBody { spin, mass, gain } = body;
         let raw = self.push(rotation, wind, gap);
         let speed = wind.length();
         let pressure = self.pressure(speed);
@@ -379,10 +388,11 @@ mod tests {
             let push = ball.push_during(
                 Quat::IDENTITY,
                 Vec3::X * (10.0 - speed),
-                Vec3::ZERO,
-                mass,
+                FreeBody {
+                    mass,
+                    ..FreeBody::default()
+                },
                 9.0,
-                Vec3::ZERO,
                 dt,
             );
             speed += push.force.x / mass * dt;
@@ -400,10 +410,12 @@ mod tests {
             let push = ball.push_during(
                 Quat::IDENTITY,
                 Vec3::NEG_Y * speed,
-                Vec3::ZERO,
-                mass,
+                FreeBody {
+                    mass,
+                    gain: Vec3::Y * g * dt,
+                    ..FreeBody::default()
+                },
                 9.0,
-                Vec3::Y * g * dt,
                 dt,
             );
             speed += (push.force.y / mass + g) * dt;

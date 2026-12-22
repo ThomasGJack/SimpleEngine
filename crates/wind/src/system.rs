@@ -19,7 +19,7 @@ use se_physics::{
 };
 use serde::Serialize;
 
-use crate::drag::Airfoil;
+use crate::drag::{Airfoil, FreeBody};
 use crate::field::{Ambient, WindField};
 use crate::flow::{FlowLimits, FlowMap, Layout, flat_ground};
 use crate::source::Placed;
@@ -559,15 +559,12 @@ fn collect_pushes(
         } else {
             (down * body.gravity_scale + other / mass) * dt
         };
-        let push = foil.push_during(
-            rotation,
-            relative,
-            body.angular_velocity,
+        let free = FreeBody {
+            spin: body.angular_velocity,
             mass,
-            gap,
             gain,
-            dt,
-        );
+        };
+        let push = foil.push_during(rotation, relative, free, gap, dt);
         cache
             .pushes
             .push((entity, Some((push.force * dry, push.torque * dry))));

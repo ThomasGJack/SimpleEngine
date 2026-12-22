@@ -1150,6 +1150,22 @@ impl ScriptHost {
                         calls,
                     );
                 }
+                Signal::Burst {
+                    entity,
+                    kind,
+                    position,
+                    energy,
+                } => {
+                    let rest = vec![
+                        EventArg::Text(kind),
+                        EventArg::Json(serde_json::json!(position)),
+                        EventArg::Json(serde_json::json!(energy)),
+                    ];
+                    let mut all = vec![EventArg::Id(entity)];
+                    all.extend(rest.iter().cloned());
+                    self.queue_global_event("on_burst", &all, calls);
+                    self.queue_entity_event(targets, entity, "on_burst", rest, calls);
+                }
                 Signal::Sense {
                     entity,
                     event,

@@ -25,11 +25,11 @@ const BAR: f64 = 1e5;
 const ZERO_CELSIUS: f64 = 273.15;
 /// Un litre par minute (m³/s).
 const LITER_PER_MINUTE: f64 = 1.0 / 60_000.0;
-/// Modèles livrés avec le moteur, dans une boîte de 1 m.
-const TANK_MODEL: &str = "models/gas/tank.glb";
-const BALL_MODEL: &str = "models/gas/ball.glb";
-const ROD_MODEL: &str = "models/gas/rod.glb";
-const CUBE_MODEL: &str = "models/building/cube.glb";
+/// Modèles intégrés au moteur, dans une boîte de 1 m.
+const TANK_MODEL: &str = "@bouteille";
+const BALL_MODEL: &str = "@sphere";
+const ROD_MODEL: &str = "@cylindre";
+const CUBE_MODEL: &str = "@cube";
 
 /// Part d'un gaz dans un mélange.
 #[derive(Debug, Clone, PartialEq, Deserialize)]

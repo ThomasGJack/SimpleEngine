@@ -40,6 +40,7 @@ mod extension;
 mod fast;
 mod flow;
 mod game;
+mod gas;
 mod gestures;
 mod host;
 mod liquid;
