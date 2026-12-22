@@ -73,14 +73,22 @@ fn obstacles(game: &mut GameServer) -> World {
     world
 }
 
-struct Walker {
-    net: NetClient,
+/// Marche au hasard, avec des sauts et des passages accroupis.
+struct Pilot {
     rng: u32,
     input: MoveInput,
     until: Instant,
 }
 
-impl Walker {
+impl Pilot {
+    fn new(seed: u32) -> Self {
+        Self {
+            rng: seed.wrapping_mul(7919),
+            input: MoveInput::default(),
+            until: Instant::now(),
+        }
+    }
+
     fn random(&mut self, n: u32) -> u32 {
         self.rng = self.rng.wrapping_add(0x9E37_79B9);
         let mut z = self.rng;
@@ -89,7 +97,6 @@ impl Walker {
         (z ^ (z >> 16)) % n
     }
 
-    /// Marche au hasard, avec des sauts et des passages accroupis.
     fn decide(&mut self, now: Instant) -> MoveInput {
         if now >= self.until {
             let (x, y) = (self.random(3) as i8 - 1, self.random(3) as i8 - 1);
@@ -114,7 +121,7 @@ fn machine(
     stop: &AtomicBool,
 ) -> Vec<PredictionStats> {
     let characters = ClientCharacters::new();
-    let mut players: Vec<Walker> = Vec::new();
+    let mut players: Vec<(NetClient, Pilot)> = Vec::new();
     let mut last = Instant::now();
     let mut counted = 0;
     while !stop.load(Ordering::Relaxed) {
@@ -127,38 +134,32 @@ fn machine(
             };
             let mut net = NetClient::connect(options).unwrap();
             net.set_walker(characters.walker());
-            players.push(Walker {
-                net,
-                rng: (i as u32).wrapping_mul(7919),
-                input: MoveInput::default(),
-                until: Instant::now(),
-            });
+            players.push((net, Pilot::new(i as u32)));
         }
         let now = Instant::now();
         let dt = now - last;
         last = now;
         characters.lend(&mut world, []);
-        for p in &mut players {
-            let input = p.decide(now);
-            p.net.update(dt, input);
+        for (net, pilot) in &mut players {
+            net.update(dt, pilot.decide(now));
         }
         characters.take_back(&mut world);
         let ready = players
             .iter()
-            .filter(|p| p.net.state() == &ClientState::Connected)
+            .filter(|(net, _)| net.state() == &ClientState::Connected)
             .count();
         connected.fetch_add(ready.saturating_sub(counted), Ordering::Relaxed);
         counted = counted.max(ready);
         std::thread::sleep(Duration::from_millis(4));
     }
-    players.iter().map(|p| p.net.stats()).collect()
+    players.iter().map(|(net, _)| net.stats()).collect()
 }
 
 #[test]
 fn deux_cents_joueurs_sans_mur_traverse_ni_correction_visible() {
     let mut game = start();
-    // Les véhicules garés reçoivent leur corps au premier tick.
-    while game.net.tick() < 3 {
+    // Les véhicules garés se posent d'abord : la copie des obstacles est faite une seule fois.
+    while game.net.tick() < 40 {
         game.poll();
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -242,4 +243,71 @@ fn deux_cents_joueurs_sans_mur_traverse_ni_correction_visible() {
     assert!(walked > 5000.0, "joueurs bloqués : {walked} m");
     assert!(airborne > 200, "personne ne saute");
     assert!(worst < INVISIBLE, "correction visible : {worst} m");
+}
+
+/// Le client navigateur (même code que dans la page) marche, saute et se cogne dans la ville
+/// avec les murs qu'il calcule lui-même.
+#[test]
+fn le_client_navigateur_predit_la_meme_marche() {
+    let mut game = start();
+    let addr = game.net.local_addr().unwrap();
+    let lag = LagSettings {
+        latency: Duration::from_millis(150),
+        ..LagSettings::default()
+    };
+    let clock = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+    };
+    let mut players: Vec<_> = (0..10u32)
+        .map(|i| {
+            let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+            let auth = renet2_netcode::ClientAuthentication::Unsecure {
+                socket_id: 0,
+                server_addr: addr,
+                client_id: 1000 + u64::from(i),
+                user_data: None,
+                protocol_id: se_net::NETCODE_PROTOCOL_ID,
+            };
+            let socket = se_net::lag::LaggySocket::new(udp, lag).unwrap();
+            let transport = renet2_netcode::NetcodeClientTransport::new(clock(), auth, socket);
+            (
+                se_web::WebSession::new(format!("Web {i}"), false),
+                transport.unwrap(),
+                Pilot::new(77 + i),
+            )
+        })
+        .collect();
+    let begin = Instant::now();
+    let mut last = begin;
+    while begin.elapsed() < Duration::from_secs(15) {
+        game.poll();
+        let now = Instant::now();
+        let dt = now - last;
+        last = now;
+        for (session, transport, pilot) in &mut players {
+            transport.update(dt, &mut session.client).unwrap();
+            // Le plan de la ville arrive juste après l'accueil.
+            let walking = now - begin > Duration::from_secs(2);
+            let input = if walking {
+                pilot.decide(now)
+            } else {
+                MoveInput::default()
+            };
+            session.update(dt, input);
+            transport.send_packets(&mut session.client).unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    for (session, ..) in &players {
+        let status = session.status();
+        assert_eq!(status.state, se_web::SessionState::Connected);
+        assert!(status.snapshots > 200, "{}", status.snapshots);
+        assert!(
+            status.max_correction < INVISIBLE,
+            "navigateur : correction de {} m",
+            status.max_correction
+        );
+    }
 }

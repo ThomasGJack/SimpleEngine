@@ -78,9 +78,6 @@ pub const CHANNEL_UNRELIABLE: u8 = 0;
 /// Canal fiable et ordonné : handshake, apparition / mise à jour / disparition d'entités.
 pub const CHANNEL_RELIABLE: u8 = 1;
 
-/// Nombre d'entrées renvoyées à chaque paquet (redondance contre les pertes).
-pub const INPUT_REDUNDANCY: usize = 8;
-
 const KIND_INPUT: u8 = 1;
 const KIND_SNAPSHOT: u8 = 3;
 /// Phase 36 : premier octet d'une trame de voix client → serveur (canal non fiable). Le
@@ -594,6 +591,23 @@ pub struct SnapshotEntity {
     /// [`FIELD_HEIGHT`], [`FIELD_FLAGS`]). Un champ absent n'a pas changé : le client garde
     /// la dernière valeur reçue. Les anciens formats portent toujours [`FIELDS_ALL`].
     pub fields: u8,
+}
+
+impl SnapshotEntity {
+    /// Complète les champs que l'instantané ne porte pas avec ceux de `base`, dernière valeur
+    /// connue (phase 100).
+    #[must_use]
+    pub fn complete(&self, base: &Self) -> Self {
+        let pick = |field: u8| if self.fields & field != 0 { self } else { base };
+        Self {
+            net_id: self.net_id,
+            position: pick(FIELD_POSITION).position,
+            rotation: pick(FIELD_ROTATION).rotation,
+            height: pick(FIELD_HEIGHT).height,
+            flags: pick(FIELD_FLAGS).flags,
+            fields: FIELDS_ALL,
+        }
+    }
 }
 
 /// Champ d'instantané : position dans le plan.

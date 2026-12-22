@@ -30,13 +30,13 @@ use crate::movement::{
 };
 use crate::protocol::{
     CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, ClientMessage, CombatEvent, ControlState, FIELDS_ALL,
-    FLAG_AVATAR, FLAG_MOVING, INPUT_REDUNDANCY, InputFrame, NETCODE_PROTOCOL_ID, NoticeKind,
-    PROTOCOL_VERSION, SNAPSHOT_DIMENSION_3D, ServerMessage, Snapshot, SnapshotEntity,
-    connection_config, decode_json, encode_json,
+    FLAG_AVATAR, FLAG_MOVING, InputFrame, NETCODE_PROTOCOL_ID, NoticeKind, PROTOCOL_VERSION,
+    SNAPSHOT_DIMENSION_3D, ServerMessage, Snapshot, SnapshotEntity, connection_config, decode_json,
+    encode_json,
 };
 use crate::replication::TRANSFORM;
 use crate::replication::{ReplicationRegistry, TRANSFORM3D};
-use crate::walk::{ClientWalker, Ride, WalkState};
+use crate::walk::{ClientWalker, Ride, RideView, WalkState};
 
 /// Retard d'affichage des entités distantes par défaut.
 pub const DEFAULT_INTERPOLATION_DELAY: Duration = Duration::from_millis(100);
@@ -63,9 +63,6 @@ pub const SERVER_SILENCE: Duration = Duration::from_secs(3);
 /// Phase 34 : après un transfert de shard, les entités de l'ancien serveur que le nouveau
 /// n'a pas annoncées dans ce délai sont retirées (hors de sa zone d'intérêt).
 pub const TRANSFER_STALE_AFTER: Duration = Duration::from_secs(1);
-/// Phase 34 : nombre de ticks pendant lesquels toutes les entrées non confirmées sont
-/// renvoyées au nouveau serveur après un transfert.
-const TRANSFER_RESEND_TICKS: u8 = 3;
 
 /// Paramètres de connexion.
 #[derive(Debug, Clone)]
@@ -203,6 +200,9 @@ pub struct RemoteEntity {
     buffer: InterpolationBuffer,
     /// Drapeaux 3D du dernier instantané (avatar, en mouvement).
     pub flags: u8,
+    /// Pose exacte du dernier composant `Transform`/`Transform3d` reçu : apparition, puis
+    /// chaque arrêt d'un obstacle ([`NetPose::settled`]).
+    rest: Option<NetPose>,
     /// Phase 100 : dernier état reçu champ par champ (les instantanés n'envoient que les
     /// champs qui changent).
     last: Option<SnapshotEntity>,
@@ -249,29 +249,6 @@ pub struct PredictionStats {
     pub pending_inputs: usize,
 }
 
-/// Affichage de la plateforme qui porte (ou vient de porter) le joueur local.
-#[derive(Debug, Clone, Copy)]
-struct RideView {
-    net_id: u32,
-    /// Écart entre la pose prédite et la pose affichée d'ordinaire.
-    offset: Vec3,
-    /// Part de l'écart appliquée (0 à 1).
-    weight: f32,
-}
-
-/// Durée du passage d'une plateforme de son affichage retardé à son affichage prédit (s).
-const RIDE_BLEND_SECONDS: f32 = 0.3;
-
-/// Position réseau en un vecteur : plan, puis hauteur.
-fn spot(pose: &NetPose) -> Vec3 {
-    pose.transform.translation.extend(pose.height)
-}
-
-fn shift(pose: &mut NetPose, by: Vec3) {
-    pose.transform.translation += by.truncate();
-    pose.height += by.z;
-}
-
 /// Client réseau.
 pub struct NetClient {
     client: RenetClient,
@@ -293,7 +270,7 @@ pub struct NetClient {
     /// Phase 115 : état de marche au tick prédit, plateforme porteuse, règle du serveur.
     walk: WalkState,
     ride: Option<Ride>,
-    ride_view: Option<RideView>,
+    ride_view: RideView,
     walker: Option<Box<dyn ClientWalker>>,
     /// Le serveur envoie des instantanés 3D (prédiction orientée vers la marche).
     three_d: bool,
@@ -327,8 +304,6 @@ pub struct NetClient {
     last_snapshot_at: Option<Instant>,
     /// Phase 34 : entités de l'ancien shard pas encore confirmées par le nouveau.
     stale: Option<(Instant, HashSet<u32>)>,
-    /// Phase 34 : ticks restants où toutes les entrées en attente sont renvoyées.
-    resend_all: u8,
     /// Entité pilotée (véhicule) au dernier instantané : l'avatar n'est alors pas prédit
     /// (il est assis), c'est le gameplay qui prédit l'entité pilotée.
     control: Option<ControlUpdate>,
@@ -486,7 +461,7 @@ impl NetClient {
             correction: Vec3::ZERO,
             walk: WalkState::STANDING,
             ride: None,
-            ride_view: None,
+            ride_view: RideView::default(),
             walker: None,
             three_d: false,
             stats: PredictionStats::default(),
@@ -509,7 +484,6 @@ impl NetClient {
             rebase_ticks: false,
             last_snapshot_at: None,
             stale: None,
-            resend_all: 0,
             codec: PacketCodec::new(),
             fire_seq: 0,
             combat: Vec::new(),
@@ -926,26 +900,14 @@ impl NetClient {
         } else {
             self.ride = None;
         }
-        // Après un transfert : toutes les entrées non confirmées, pour que le nouveau shard
-        // reprenne la suite exacte.
-        let take = if self.resend_all > 0 && self.transferring.is_none() {
-            self.resend_all -= 1;
-            MAX_PENDING_INPUTS
-        } else {
-            INPUT_REDUNDANCY
-        };
-        let recent: Vec<(u32, MoveInput)> = self
-            .pending
-            .iter()
-            .rev()
-            .take(take)
-            .rev()
-            .copied()
-            .collect();
-        if let Some((first_seq, _)) = recent.first() {
+        // Toutes les entrées non confirmées : une rafale de paquets perdus (serveur en retard,
+        // tampon réseau plein, changement de shard) ne coûte aucun pas au joueur, donc aucune
+        // correction. Trois octets par entrée en attente.
+        let first = self.pending.front().map(|(seq, _)| *seq);
+        if let Some(first_seq) = first {
             let frame = InputFrame {
-                first_seq: *first_seq,
-                inputs: recent.iter().map(|(_, i)| *i).collect(),
+                first_seq,
+                inputs: self.pending.iter().map(|(_, input)| *input).collect(),
             };
             self.client.send_message(CHANNEL_UNRELIABLE, frame.encode());
         }
@@ -993,37 +955,22 @@ impl NetClient {
     /// La plateforme qui porte le joueur est affichée là où il est prédit, pas avec le retard
     /// des autres entités ; passage de l'un à l'autre en douceur.
     fn follow_ride(&mut self, dt: f32) {
-        let riding = self.ride.map(|r| r.net_id);
-        let mut view = match self.ride_view.take() {
-            Some(view) if riding.is_none() || riding == Some(view.net_id) => view,
-            _ => match riding {
-                Some(net_id) => RideView {
-                    net_id,
-                    offset: Vec3::ZERO,
-                    weight: 0.0,
-                },
-                None => return,
-            },
-        };
-        if let Some(ride) = self.ride
-            && let Some(late) = self.remote_pose(view.net_id)
-        {
-            let alpha = (self.accumulator.as_secs_f64() * self.tick_rate()) as f32;
-            let mut now = ride;
-            now.advance(-self.step().as_secs_f32() * (1.0 - alpha.clamp(0.0, 1.0)));
-            view.offset = spot(&now.pose) - spot(&late) + self.correction;
-        }
-        let goal = if riding.is_some() { 1.0 } else { 0.0 };
-        let change = dt / RIDE_BLEND_SECONDS;
-        view.weight += (goal - view.weight).clamp(-change, change);
-        self.ride_view = (view.weight > 0.0 || riding.is_some()).then_some(view);
+        let alpha = (self.accumulator.as_secs_f64() * self.tick_rate()) as f32;
+        let back = self.step().as_secs_f32() * (1.0 - alpha.clamp(0.0, 1.0));
+        let shown = self.ride_view.net_id(self.ride.as_ref());
+        let late = shown.and_then(|id| self.remote_pose(id));
+        self.ride_view
+            .follow(self.ride.as_ref(), late, back, self.correction, dt);
     }
 
     fn remote_pose(&self, net_id: u32) -> Option<NetPose> {
         let entity = self.entities.get(&net_id)?;
         match self.render_tick() {
-            Some(tick) => entity.buffer.sample_pose(tick),
-            None => pose_of(&entity.components),
+            Some(tick) => {
+                let pose = entity.buffer.sample_pose(tick)?;
+                Some(pose.settled(entity.rest.as_ref()))
+            }
+            None => entity.rest,
         }
     }
 
@@ -1063,7 +1010,6 @@ impl NetClient {
                     // retirées après `TRANSFER_STALE_AFTER`.
                     self.transfers += 1;
                     self.rebase_ticks = true;
-                    self.resend_all = TRANSFER_RESEND_TICKS;
                     self.stale = Some((
                         Instant::now() + TRANSFER_STALE_AFTER,
                         self.entities.keys().copied().collect(),
@@ -1114,10 +1060,12 @@ impl NetClient {
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     // Déjà connue (transfert de shard) : l'interpolation continue.
                     entity.components = components;
+                    entity.rest = pose_of(&entity.components);
                     return;
                 }
                 let mut buffer = InterpolationBuffer::default();
-                if let Some(pose) = pose_of(&components) {
+                let rest = pose_of(&components);
+                if let Some(pose) = rest {
                     buffer.push_pose(f64::from(self.last_snapshot_tick), pose);
                 }
                 self.entities.insert(
@@ -1126,24 +1074,33 @@ impl NetClient {
                         components,
                         buffer,
                         flags: 0,
+                        rest,
                         last: None,
                     },
                 );
             }
             ServerMessage::Update { net_id, components } => {
                 if let Some(entity) = self.entities.get_mut(&net_id) {
+                    let moved = has_transform(&components);
                     entity.components.extend(components);
+                    if moved {
+                        entity.rest = pose_of(&entity.components);
+                    }
                 }
             }
             ServerMessage::Patch { net_id, components } => {
                 // Phase 100 : delta par champ (JSON Merge Patch) sur le composant connu.
                 if let Some(entity) = self.entities.get_mut(&net_id) {
+                    let moved = has_transform(&components);
                     for (name, patch) in components {
                         let target = entity
                             .components
                             .entry(name)
                             .or_insert(serde_json::Value::Null);
                         crate::patch::apply_merge_patch(target, &patch);
+                    }
+                    if moved {
+                        entity.rest = pose_of(&entity.components);
                     }
                 }
             }
@@ -1349,7 +1306,7 @@ impl NetClient {
                 flags: entity.flags,
                 fields: FIELDS_ALL,
             });
-            let e = &merge_fields(base, e);
+            let e = &e.complete(&base);
             entity.last = Some(*e);
             pose.transform.translation = e.position;
             pose.transform.rotation = e.rotation;
@@ -1409,7 +1366,7 @@ impl NetClient {
                 self.previous_predicted = Some(replayed);
             }
             Some(old) => {
-                let delta = spot(&replayed) - spot(&old);
+                let delta = replayed.point() - old.point();
                 let error = delta.length();
                 if error > 1e-3 {
                     self.stats.corrections += 1;
@@ -1417,7 +1374,7 @@ impl NetClient {
                 }
                 self.predicted = Some(replayed);
                 if let Some(previous) = &mut self.previous_predicted {
-                    shift(previous, delta);
+                    previous.shift(delta);
                 }
                 // L'affichage ne saute pas : l'écart est résorbé en quelques images.
                 self.correction -= delta;
@@ -1442,15 +1399,11 @@ impl NetClient {
         {
             let alpha = (self.accumulator.as_secs_f64() * self.tick_rate()) as f32;
             let mut shown = previous.lerp(&current, alpha.clamp(0.0, 1.0));
-            shift(&mut shown, self.correction);
+            shown.shift(self.correction);
             return Some(shown);
         }
         let mut pose = self.remote_pose(net_id)?;
-        if let Some(view) = &self.ride_view
-            && view.net_id == net_id
-        {
-            shift(&mut pose, view.offset * view.weight);
-        }
+        self.ride_view.apply(net_id, &mut pose);
         Some(pose)
     }
 
@@ -1605,37 +1558,11 @@ fn transform3d_of(components: &SerializedComponents) -> Option<Transform3d> {
         .and_then(|v| serde_json::from_value(v.clone()).ok())
 }
 
-/// Pose réseau d'une entité d'après ses composants (3D projetée au sol, sinon 2D).
-/// Complète `update` avec les champs de `base` qu'il ne porte pas (phase 100).
-fn merge_fields(base: SnapshotEntity, update: &SnapshotEntity) -> SnapshotEntity {
-    use crate::protocol::{FIELD_FLAGS, FIELD_HEIGHT, FIELD_POSITION, FIELD_ROTATION};
-    let has = |f: u8| update.fields & f != 0;
-    SnapshotEntity {
-        net_id: update.net_id,
-        position: if has(FIELD_POSITION) {
-            update.position
-        } else {
-            base.position
-        },
-        rotation: if has(FIELD_ROTATION) {
-            update.rotation
-        } else {
-            base.rotation
-        },
-        height: if has(FIELD_HEIGHT) {
-            update.height
-        } else {
-            base.height
-        },
-        flags: if has(FIELD_FLAGS) {
-            update.flags
-        } else {
-            base.flags
-        },
-        fields: FIELDS_ALL,
-    }
+fn has_transform(components: &SerializedComponents) -> bool {
+    components.contains_key("Transform3d") || components.contains_key("Transform")
 }
 
+/// Pose réseau d'une entité d'après ses composants (3D projetée au sol, sinon 2D).
 fn pose_of(components: &SerializedComponents) -> Option<NetPose> {
     if let Some(t3) = transform3d_of(components) {
         let (transform, height) = plane_of(&t3);

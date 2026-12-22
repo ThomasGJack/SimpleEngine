@@ -219,7 +219,7 @@ impl Physics {
             pose.translation = at;
             c.set_position(pose);
         }
-        self.world.detect_collisions(&(), &());
+        self.apply_changes();
     }
 
     /// Recopie l'ECS sans avancer la simulation : les requêtes voient aussitôt les entités de
@@ -237,9 +237,16 @@ impl Physics {
                     body.set_position(next, false);
                 }
             }
-            self.world.detect_collisions(&(), &());
+            self.apply_changes();
         }
         self.since = Some(world.increment_change_tick());
+    }
+
+    /// Pas de durée nulle : `rapier2d` prend en compte les changements sans rien déplacer.
+    /// (`detect_collisions` oublierait d'éveiller les corps neufs, figés ensuite.)
+    fn apply_changes(&mut self) {
+        self.world.integration_parameters.dt = 0.0;
+        self.world.step_with_events(&(), &self.contacts);
     }
 
     /// `true` avant la première synchronisation.

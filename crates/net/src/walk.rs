@@ -175,6 +175,67 @@ impl Ride {
     }
 }
 
+/// Durée du passage d'une plateforme de son affichage retardé à son affichage prédit (s).
+const RIDE_BLEND_SECONDS: f32 = 0.3;
+
+/// Affichage de la plateforme qui porte (ou vient de porter) le joueur local : là où il est
+/// prédit, pas avec le retard des autres entités ; passage de l'un à l'autre en douceur.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RideView {
+    net_id: Option<u32>,
+    /// Écart entre la pose prédite et la pose affichée d'ordinaire.
+    offset: Vec3,
+    /// Part de l'écart appliquée (0 à 1).
+    weight: f32,
+}
+
+impl RideView {
+    /// Plateforme à montrer à la prochaine image.
+    #[must_use]
+    pub fn net_id(&self, ride: Option<&Ride>) -> Option<u32> {
+        ride.map(|r| r.net_id).or(self.net_id)
+    }
+
+    /// Une image. `late` : pose retardée de [`Self::net_id`] ; `back` : temps (s) entre
+    /// l'instant affiché du joueur et le tick prédit ; `correction` : écart de prédiction en
+    /// train de se résorber.
+    pub fn follow(
+        &mut self,
+        ride: Option<&Ride>,
+        late: Option<NetPose>,
+        back: f32,
+        correction: Vec3,
+        dt: f32,
+    ) {
+        if let Some(ride) = ride {
+            if self.net_id != Some(ride.net_id) {
+                *self = Self {
+                    net_id: Some(ride.net_id),
+                    ..Self::default()
+                };
+            }
+            if let Some(late) = late {
+                let mut now = *ride;
+                now.advance(-back);
+                self.offset = now.pose.point() - late.point() + correction;
+            }
+        }
+        let goal = if ride.is_some() { 1.0 } else { 0.0 };
+        let change = dt / RIDE_BLEND_SECONDS;
+        self.weight += (goal - self.weight).clamp(-change, change);
+        if self.weight <= 0.0 && ride.is_none() {
+            self.net_id = None;
+        }
+    }
+
+    /// Déplace la pose affichée de l'entité `net_id` si c'est la plateforme.
+    pub fn apply(&self, net_id: u32, pose: &mut NetPose) {
+        if self.net_id == Some(net_id) {
+            pose.shift(self.offset * self.weight);
+        }
+    }
+}
+
 /// Règle de marche du client (prédiction), branchée avec [`crate::NetClient::set_walker`].
 /// Ce doit être celle du serveur, sinon chaque obstacle provoque une correction.
 pub trait ClientWalker: Send {

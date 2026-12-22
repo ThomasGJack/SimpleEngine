@@ -89,5 +89,6 @@ pub use server::{
 #[cfg(feature = "native")]
 pub use snapshot::{WORLD_SAVE_FILE, load_world_snapshot, save_world_snapshot};
 pub use walk::{
-    BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, ClientWalker, Ride, ServerWalker, WalkMove, WalkState,
+    BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, ClientWalker, Ride, RideView, ServerWalker, WalkMove,
+    WalkState,
 };

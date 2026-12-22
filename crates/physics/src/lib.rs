@@ -30,6 +30,7 @@ pub mod ground3d;
 pub mod layers;
 pub mod physics3d;
 pub mod query3d;
+pub mod reference;
 pub mod statics;
 pub mod world;
 

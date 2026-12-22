@@ -272,6 +272,12 @@ pub struct Physics3dConfig {
     /// Fréquence minimale des sous-pas (Hz) : un tick de 50 ms à 60 Hz fait trois pas de
     /// physique. Un pilote actif (ragdoll) peut demander plus.
     pub substep_rate: f32,
+    /// Fermeté des contacts (Hz). Plus haut : moins d'enfoncement au repos ; trop haut pour
+    /// la fréquence des sous-pas : les piles tremblent.
+    pub contact_frequency: f32,
+    /// Garde les contacts d'un sous-pas à l'autre tant que les corps bougent peu : plus
+    /// rapide, mais une pile glisse alors de quelques millimètres.
+    pub recycle_contacts: bool,
 }
 
 impl Default for Physics3dConfig {
@@ -282,9 +288,13 @@ impl Default for Physics3dConfig {
             sleep: true,
             sleep_linear_threshold: rp::RigidBodyActivation::default_normalized_linear_threshold(),
             sleep_angular_threshold: rp::RigidBodyActivation::default_angular_threshold(),
-            time_until_sleep: rp::RigidBodyActivation::default_time_until_sleep(),
+            // Une demi-seconde figeait un objet qui commence à glisser doucement.
+            time_until_sleep: 1.0,
             solver_iterations: 4,
             substep_rate: 60.0,
+            // Choisis d'après le banc de référence (phase 150, `docs/decisions.md`).
+            contact_frequency: 45.0,
+            recycle_contacts: false,
         }
     }
 }
@@ -348,11 +358,74 @@ pub trait PhysicsDriver: Send + Sync {
 /// qui se trouve sur son trajet.
 const TELEPORT_SPEED: f32 = 250.0;
 
-/// Les colliders d'une même entité ne se touchent pas (membres d'un ragdoll entre eux, ou
-/// avec la capsule de leur personnage).
-struct SameOwner;
+/// Trajet par sous-pas (m) surveillé d'avance pour un objet qui rebondit.
+const BOUNCE_LOOKAHEAD: f32 = 1.0;
 
-impl rp::PhysicsHooks for SameOwner {
+/// Règles de contact du moteur.
+///
+/// - Les colliders d'une même entité ne se touchent pas (membres d'un ragdoll entre eux, ou
+///   avec la capsule de leur personnage).
+/// - Un rebond rend `e` fois la vitesse à l'instant du choc. `rapier3d` voit le contact avec
+///   jusqu'à un sous-pas de décalage, corps en l'air ou déjà enfoncé, et perdait 1 à 2 % de
+///   hauteur à chaque rebond : le bilan d'énergie le corrige.
+struct ContactRules {
+    gravity: rp::Vector,
+    /// Moitié d'un pas interne du solveur (s).
+    half_step: f32,
+}
+
+impl ContactRules {
+    /// Accélération du corps due à la gravité (nulle s'il n'est pas libre).
+    fn acceleration(&self, body: Option<&rp::RigidBody>) -> rp::Vector {
+        body.filter(|b| b.is_dynamic())
+            .map_or(rp::Vector::ZERO, |b| self.gravity * b.gravity_scale())
+    }
+}
+
+impl rp::PhysicsHooks for ContactRules {
+    fn modify_solver_contacts(&self, context: &mut rp::ContactModificationContext) {
+        let bodies = context.bodies;
+        let (one, two) = (
+            context.rigid_body1.and_then(|h| bodies.get(h)),
+            context.rigid_body2.and_then(|h| bodies.get(h)),
+        );
+        let pull = self.acceleration(two) - self.acceleration(one);
+        let Some(manifold) = context.rigid_mut() else {
+            return;
+        };
+        let normal = *manifold.normal;
+        // Point le plus proche : c'est lui qui touchera le premier.
+        let Some(contact) = manifold
+            .solver_contacts
+            .iter()
+            .min_by(|a, b| a.dist.total_cmp(&b.dist))
+        else {
+            return;
+        };
+        let speed = |body: Option<&rp::RigidBody>, at| {
+            body.map_or(rp::Vector::ZERO, |b| b.velocity_at_point(at))
+        };
+        // La normale va du premier corps vers le second : ils se rapprochent si c'est > 0.
+        let approach = (speed(one, contact.anchor1) - speed(two, contact.anchor2)).dot(normal);
+        let e = *manifold.restitution;
+        // Accélération qui les rapproche.
+        let pull = -pull.dot(normal);
+        if approach <= 0.0 || pull == 0.0 || e <= 0.0 || e >= 1.0 {
+            return;
+        }
+        // Le solveur avance vitesse puis position : la vitesse qu'il garde est celle d'un
+        // demi-pas interne plus tôt.
+        let lag = pull * self.half_step;
+        // Travail de la gravité entre maintenant et le contact exact : positif s'il reste un
+        // écart à parcourir, négatif si le corps est déjà enfoncé.
+        let work = 2.0 * pull * contact.dist;
+        let impact = ((approach + lag).powi(2) + work).max(0.0);
+        // Un corps enfoncé doit en plus remonter jusqu'à la surface.
+        let after = (e * e * impact - work.min(0.0)).sqrt() + lag;
+        // À 1 et plus, `rapier3d` croirait à un rebond sans fin.
+        *manifold.restitution = (after / approach).clamp(0.0, 0.999);
+    }
+
     fn filter_contact_pair(&self, context: &rp::PairFilterContext) -> Option<rp::SolverFlags> {
         // Le décor posé au nom d'une entité n'a pas de corps : il l'arrête comme les autres.
         if context.rigid_body1.is_none() || context.rigid_body2.is_none() {
@@ -741,6 +814,14 @@ impl Physics3d {
         self.handles.extend(self.world.islands.active_bodies());
         self.world.gravity = v(config.gravity);
         self.world.integration_parameters.num_solver_iterations = config.solver_iterations.max(1);
+        let p = &mut self.world.integration_parameters;
+        p.contact_softness.natural_frequency = config.contact_frequency;
+        // Contre un support fixe, deux fois plus ferme (rapport d'origine de `rapier3d`).
+        p.static_contact_softness.natural_frequency = 2.0 * config.contact_frequency;
+        p.contact_recycling = config.recycle_contacts;
+        // Malgré son nom, `Simplified` rend exactement le frottement demandé (banc de
+        // référence) ; `Coulomb` laisse glisser 6 à 14 % trop facilement selon la forme.
+        p.friction_model = rp::FrictionModel::Simplified;
         self.stats.substeps = self.substeps(dt, config);
         self.statics_changed = false;
         self.report_contacts(world);
@@ -762,6 +843,22 @@ impl Physics3d {
         written
     }
 
+    fn contact_rules(&self) -> ContactRules {
+        let p = &self.world.integration_parameters;
+        ContactRules {
+            gravity: self.world.gravity,
+            half_step: p.dt * 0.5 / p.num_solver_iterations.max(1) as f32,
+        }
+    }
+
+    /// Pas de durée nulle : `rapier3d` prend en compte les changements (corps, colliders,
+    /// contacts, requêtes) sans rien déplacer.
+    pub(crate) fn apply_changes(&mut self) {
+        self.world.integration_parameters.dt = 0.0;
+        let rules = self.contact_rules();
+        self.world.step_with_events(&rules, &self.contacts);
+    }
+
     /// Avance d'un tick de `dt` secondes en sous-pas égaux. Renvoie leur nombre.
     fn substeps(&mut self, dt: f32, config: &Physics3dConfig) -> usize {
         let rate = self
@@ -774,6 +871,7 @@ impl Physics3d {
         let h = dt / count as f32;
         self.world.integration_parameters.dt = h;
         self.reactions.clear();
+        let rules = self.contact_rules();
         let mut drivers = std::mem::take(&mut self.drivers);
         for i in 1..=count {
             let t = i as f32 / count as f32;
@@ -793,7 +891,7 @@ impl Physics3d {
             for driver in drivers.values_mut() {
                 driver.before_substep(&mut self.world, h);
             }
-            self.world.step_with_events(&SameOwner, &self.contacts);
+            self.world.step_with_events(&rules, &self.contacts);
             self.collect_reactions();
         }
         self.drivers = drivers;
@@ -1092,7 +1190,13 @@ impl Physics3d {
             .sensor(collider.sensor)
             .collision_groups(collider.collides_with.groups(collider.layer))
             .user_data(u128::from(entry.entity.to_bits()))
-            .active_events(rp::ActiveEvents::COLLISION_EVENTS);
+            .active_events(rp::ActiveEvents::COLLISION_EVENTS)
+            // Seuls les objets qui rebondissent paient la correction du rebond.
+            .active_hooks(if collider.restitution > 0.0 {
+                rp::ActiveHooks::MODIFY_SOLVER_CONTACTS
+            } else {
+                rp::ActiveHooks::empty()
+            });
         let (body_handle, collider_handle) = match entry.body {
             Some(body) => {
                 let builder = match body.kind {
@@ -1105,6 +1209,12 @@ impl Physics3d {
                     .linvel(v(body.velocity))
                     .angvel(v(body.angular_velocity))
                     .gravity_scale(body.gravity_scale)
+                    // Voit un choc un sous-pas à l'avance, avant tout enfoncement.
+                    .soft_ccd_prediction(if collider.restitution > 0.0 {
+                        BOUNCE_LOOKAHEAD
+                    } else {
+                        0.0
+                    })
                     .linear_damping(body.linear_damping)
                     .angular_damping(body.angular_damping)
                     .user_data(u128::from(entry.entity.to_bits()));

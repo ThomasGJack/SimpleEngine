@@ -3,33 +3,38 @@
 //! Indépendant du transport : le navigateur branche une socket WebTransport ou WebSocket,
 //! les tests une socket UDP. Même protocole que le client PC (`se_net::NetClient`) :
 //! `hello` sur le canal fiable, instantanés sur le canal non fiable, entrées redondantes
-//! à chaque tick. Le joueur local est prédit (même règle de déplacement que le serveur) et
-//! recalé sur sa position serveur ; les autres sont interpolés.
+//! à chaque tick. Le joueur local est prédit avec la marche solide du serveur (`se_walk` :
+//! murs, marches, saut, accroupi, plateformes) contre les obstacles reçus ; les autres sont
+//! interpolés.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
-use glam::{Vec2, Vec3};
+use bevy_ecs::entity::Entity;
+use glam::Vec3;
 use renet2::RenetClient;
 use se_ecs::{DirectionalLight, Model3d, SerializedComponents, Sprite, Transform, Transform3d};
+use se_net::ClientWalker;
+use se_net::protocol::FIELDS_ALL;
 use se_net::protocol::{
     CHANNEL_RELIABLE, CHANNEL_UNRELIABLE, KIND_VOICE_DOWN, decode_json, encode_json,
 };
 use se_net::{
     ClientMessage, FLAG_AVATAR, FLAG_MOVING, InputFrame, InterpolationBuffer, MoveInput, NetPose,
-    PROTOCOL_VERSION, PacketCodec, ServerClock, ServerMessage, Snapshot, apply_input,
-    connection_config, from_plane, plane_of,
+    PROTOCOL_VERSION, PacketCodec, Ride, RideView, ServerClock, ServerMessage, Snapshot,
+    SnapshotEntity, WalkState, connection_config, from_plane, plane_of,
 };
+use se_walk::Colliders;
 use serde::Serialize;
 
-/// Entrées renvoyées dans chaque paquet (pertes tolérées).
-const INPUT_REDUNDANCY: usize = 4;
 /// Entrées non confirmées gardées pour la prédiction.
 const MAX_PENDING: usize = 64;
 /// Retard d'affichage des autres entités (ticks) : de quoi interpoler entre deux instantanés.
 const INTERPOLATION_TICKS: f64 = 2.0;
-/// Écart (m) au-delà duquel la prédiction est recalée d'un coup sur le serveur.
-const SNAP_DISTANCE: f32 = 1.5;
+/// Écart (m) au-delà duquel l'affichage est recalé d'un coup sur le serveur.
+const SNAP_DISTANCE: f32 = 3.0;
+/// Temps (s) au bout duquel il ne reste que 37 % d'un écart de prédiction à l'écran.
+const CORRECTION_SECONDS: f32 = 0.1;
 
 /// État de la session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -52,8 +57,12 @@ struct WebEntity {
     buffer: InterpolationBuffer,
     /// Composants répliqués (même JSON que les scènes), mis à jour par `update`.
     components: SerializedComponents,
+    /// Pose exacte de l'apparition, puis de chaque arrêt d'un obstacle.
+    rest: Option<NetPose>,
     /// Drapeaux 3D du dernier instantané (avatar, en marche).
     flags: u8,
+    /// Dernières valeurs reçues (un instantané ne porte que ce qui a changé).
+    last: Option<SnapshotEntity>,
     /// Temps local de l'animation (s) : le serveur n'envoie que le nom du clip.
     anim_time: f32,
     /// Clip joué au dernier appel (le temps repart de 0 quand il change).
@@ -154,6 +163,8 @@ pub struct SessionStatus {
     pub player: Option<u32>,
     /// Instantanés reçus.
     pub snapshots: u32,
+    /// Plus grand écart de prédiction corrigé (m).
+    pub max_correction: f32,
     /// Entités vues.
     pub entities: Vec<ViewEntity>,
 }
@@ -183,7 +194,23 @@ pub struct WebSession {
     accumulator: Duration,
     input_seq: u32,
     pending: VecDeque<(u32, MoveInput)>,
-    predicted: Option<Vec2>,
+    /// Pose prédite au dernier tick, et à celui d'avant (affichage entre les deux).
+    predicted: Option<NetPose>,
+    previous: Option<NetPose>,
+    /// Écart de prédiction pas encore résorbé à l'écran.
+    correction: Vec3,
+    max_correction: f32,
+    walk: WalkState,
+    ride: Option<Ride>,
+    ride_view: RideView,
+    /// Au volant : le joueur suit son véhicule, sans marcher.
+    driving: bool,
+    colliders: Colliders,
+    walker: Box<dyn ClientWalker>,
+    /// Porte les murs de la ville vivante, calculés ici d'après ses réglages.
+    city: Option<Entity>,
+    /// Réglages de ville reçus, bâtie à l'image suivante.
+    new_city: Option<serde_json::Value>,
 }
 
 impl WebSession {
@@ -191,7 +218,19 @@ impl WebSession {
     /// déjà l'ordre et la livraison (WebSocket) ; `false` pour UDP et WebTransport.
     #[must_use]
     pub fn new(name: impl Into<String>, reliable_transport: bool) -> Self {
+        let colliders = Colliders::new();
         Self {
+            previous: None,
+            correction: Vec3::ZERO,
+            max_correction: 0.0,
+            walk: WalkState::STANDING,
+            ride: None,
+            ride_view: RideView::default(),
+            driving: false,
+            walker: colliders.walker(),
+            colliders,
+            city: None,
+            new_city: None,
             client: RenetClient::new(connection_config(), reliable_transport),
             codec: PacketCodec::new(),
             name: name.into(),
@@ -245,6 +284,88 @@ impl WebSession {
                 .send_message(CHANNEL_RELIABLE, encode_json(&hello));
             self.hello_sent = true;
         }
+        // Avant de prêter le monde physique : une ville bâtie pendant le prêt serait perdue.
+        if let Some(settings) = self.new_city.take()
+            && let Err(e) = self.build_city(settings)
+        {
+            eprintln!("ville : {e}");
+        }
+        self.place_obstacles();
+        self.colliders.lend();
+        self.receive(dt, input);
+        self.colliders.take_back();
+        self.correction *= (-dt.as_secs_f32() / CORRECTION_SECONDS).exp();
+        let step = self.step();
+        let shown = self.ride_view.net_id(self.ride.as_ref());
+        let late = shown.and_then(|id| self.late_pose(self.entities.get(&id)?));
+        self.ride_view.follow(
+            self.ride.as_ref(),
+            late,
+            step * (1.0 - self.alpha()),
+            self.correction,
+            dt.as_secs_f32(),
+        );
+    }
+
+    /// Durée d'un tick (s).
+    fn step(&self) -> f32 {
+        let rate = self.welcome.as_ref().map_or(20.0, |w| w.tick_rate.max(1.0));
+        (1.0 / rate) as f32
+    }
+
+    /// Avancée (0 à 1) entre les deux derniers ticks prédits.
+    fn alpha(&self) -> f32 {
+        (self.accumulator.as_secs_f32() / self.step()).clamp(0.0, 1.0)
+    }
+
+    /// Pose d'une autre entité à l'écran, avec le retard d'interpolation.
+    fn late_pose(&self, entity: &WebEntity) -> Option<NetPose> {
+        self.clock
+            .now()
+            .and_then(|now| entity.buffer.sample_pose(now - INTERPOLATION_TICKS))
+    }
+
+    /// Pose affichée du joueur local.
+    fn own_pose(&self) -> Option<NetPose> {
+        let now = self.predicted?;
+        let mut pose = self.previous.unwrap_or(now).lerp(&now, self.alpha());
+        pose.shift(self.correction);
+        Some(pose)
+    }
+
+    /// Obstacles reçus du serveur, là où on les voit.
+    fn place_obstacles(&mut self) {
+        let ids: Vec<u32> = self.colliders.ids().collect();
+        for id in ids {
+            let Some(entity) = self.entities.get(&id) else {
+                continue;
+            };
+            let pose = self
+                .late_pose(entity)
+                .map(|pose| pose.settled(entity.rest.as_ref()))
+                .or(entity.rest);
+            if let Some(pose) = pose {
+                self.colliders.set_pose(id, &pose, &entity.components);
+            }
+        }
+    }
+
+    /// Murs, trottoirs et poteaux de la ville vivante : même plan que le serveur.
+    fn build_city(&mut self, settings: serde_json::Value) -> Result<(), String> {
+        let settings = serde_json::from_value(settings).map_err(|e| e.to_string())?;
+        let plan = se_living_city::LivingPlan::new(&settings).map_err(|e| e.to_string())?;
+        let ground = se_living_city::CityGround::new(&plan);
+        let world = self.colliders.world_mut();
+        let owner = match self.city {
+            Some(owner) => owner,
+            None => world.spawn_empty().id(),
+        };
+        self.city = Some(owner);
+        ground.make_solid(world, owner).map_err(|e| e.to_string())
+    }
+
+    /// Messages reçus, puis ticks à prédire et à envoyer.
+    fn receive(&mut self, dt: Duration, input: MoveInput) {
         while let Some(bytes) = self.client.receive_message(CHANNEL_RELIABLE) {
             if let Ok(messages) = self.codec.unpack_reliable(&bytes) {
                 for message in messages {
@@ -307,33 +428,32 @@ impl WebSession {
         while self.pending.len() > MAX_PENDING {
             self.pending.pop_front();
         }
-        if let Some(p) = self.predicted {
-            let t = apply_input(
-                Transform {
-                    translation: p,
-                    ..Default::default()
-                },
-                input,
-                dt,
-                speed,
-            );
-            self.predicted = Some(t.translation);
+        if let Some(pose) = self.predicted {
+            self.previous = Some(pose);
+            self.predicted = Some(self.step_input(pose, input, dt, speed));
         }
-        let recent: Vec<(u32, MoveInput)> = self
-            .pending
-            .iter()
-            .rev()
-            .take(INPUT_REDUNDANCY)
-            .rev()
-            .copied()
-            .collect();
-        if let Some((first_seq, _)) = recent.first() {
+        // Toutes les entrées non confirmées, comme le client natif.
+        if let Some((first_seq, _)) = self.pending.front() {
             let frame = InputFrame {
                 first_seq: *first_seq,
-                inputs: recent.iter().map(|(_, i)| *i).collect(),
+                inputs: self.pending.iter().map(|(_, input)| *input).collect(),
             };
             self.client.send_message(CHANNEL_UNRELIABLE, frame.encode());
         }
+    }
+
+    /// Rejoue une entrée avec la règle du serveur.
+    fn step_input(&mut self, mut pose: NetPose, input: MoveInput, dt: f32, speed: f32) -> NetPose {
+        if self.driving {
+            return pose;
+        }
+        let ride = self.ride.as_ref();
+        self.walker
+            .walk(&mut pose, &mut self.walk, input, dt, speed, ride);
+        if let Some(ride) = &mut self.ride {
+            ride.advance(dt);
+        }
+        pose
     }
 
     fn on_reliable(&mut self, bytes: &[u8]) {
@@ -347,8 +467,12 @@ impl WebSession {
                 player_speed,
                 walk_clip,
                 idle_clip,
+                character,
                 ..
             } => {
+                if let Some(config) = &character {
+                    self.walker.configure(config);
+                }
                 self.welcome = Some(Welcome {
                     player,
                     tick_rate,
@@ -367,20 +491,24 @@ impl WebSession {
                     name: name_of(&components),
                     buffer: InterpolationBuffer::default(),
                     components: SerializedComponents::new(),
+                    rest: pose_of(&components),
                     flags: 0,
+                    last: None,
                     anim_time: 0.0,
                     anim_clip: None,
                 };
-                if let Some(pose) = pose_of(&components) {
+                if let Some(pose) = entity.rest {
                     entity.buffer.push_pose(f64::from(self.last_tick), pose);
                     if Some(net_id) == self.player() && self.predicted.is_none() {
-                        self.predicted = Some(pose.transform.translation);
+                        self.predicted = Some(pose);
                     }
                 }
+                self.colliders.receive(net_id, &components);
                 entity.components = components;
                 self.entities.insert(net_id, entity);
             }
             ServerMessage::Update { net_id, components } => {
+                self.colliders.receive(net_id, &components);
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     if let Some(name) = name_of(&components) {
                         entity.name = Some(name);
@@ -393,10 +521,33 @@ impl WebSession {
                             entity.components.insert(name, value);
                         }
                     }
+                    entity.rest = pose_of(&entity.components);
+                }
+            }
+            ServerMessage::Patch { net_id, components } => {
+                if let Some(entity) = self.entities.get_mut(&net_id) {
+                    for (name, patch) in components {
+                        let target = entity
+                            .components
+                            .entry(name)
+                            .or_insert(serde_json::Value::Null);
+                        se_net::patch::apply_merge_patch(target, &patch);
+                    }
+                    if let Some(name) = name_of(&entity.components) {
+                        entity.name = Some(name);
+                    }
+                    entity.rest = pose_of(&entity.components);
+                    self.colliders.receive(net_id, &entity.components);
                 }
             }
             ServerMessage::Despawn { net_id } => {
+                self.colliders.remove(net_id);
                 self.entities.remove(&net_id);
+            }
+            ServerMessage::Extension { kind, payload }
+                if kind == se_living_city::CITY_MESSAGE_KIND =>
+            {
+                self.new_city = Some(payload);
             }
             _ => {}
         }
@@ -411,25 +562,58 @@ impl WebSession {
         let tick = f64::from(snapshot.tick);
         self.clock.observe(tick);
         let player = self.player();
+        // État joint : celui du joueur à pied (son identifiant) ou du véhicule qu'il conduit.
+        let control = snapshot.control.as_ref();
+        self.driving = control.is_some_and(|c| Some(c.net_id) != player);
+        let walk = control
+            .filter(|c| Some(c.net_id) == player)
+            .and_then(|c| WalkState::decode(&c.data))
+            .unwrap_or(WalkState::STANDING);
+        let mut own = None;
         for e in snapshot.own.iter().chain(&snapshot.entities) {
             let Some(entity) = self.entities.get_mut(&e.net_id) else {
                 continue; // apparition pas encore reçue
             };
-            let mut pose = NetPose::default();
-            pose.transform.translation = e.position;
-            pose.transform.rotation = e.rotation;
-            pose.height = e.height;
+            let start = pose_of(&entity.components).unwrap_or_default();
+            let e = e.complete(&entity.last.unwrap_or(SnapshotEntity {
+                net_id: e.net_id,
+                position: start.transform.translation,
+                rotation: start.transform.rotation,
+                height: start.height,
+                flags: entity.flags,
+                fields: FIELDS_ALL,
+            }));
+            entity.last = Some(e);
+            let pose = snapshot_pose(&e);
             entity.buffer.push_pose(tick, pose);
             entity.flags = e.flags;
             if Some(e.net_id) == player {
-                self.reconcile(e.position, snapshot.ack_input);
+                own = Some(pose);
             }
+        }
+        if let Some(pose) = own {
+            self.ride = walk.ride.and_then(|(net_id, velocity)| {
+                let entity = self.entities.get(&net_id)?;
+                let pose = entity
+                    .last
+                    .as_ref()
+                    .map(snapshot_pose)
+                    .or_else(|| pose_of(&entity.components))?;
+                Some(Ride {
+                    net_id,
+                    pose,
+                    velocity,
+                })
+            });
+            self.walk = walk;
+            self.reconcile(pose, snapshot.ack_input);
         }
     }
 
     /// Recale la prédiction : position serveur + entrées pas encore appliquées par lui.
-    fn reconcile(&mut self, server: Vec2, ack: u32) {
-        let Some(welcome) = &self.welcome else {
+    /// L'écart éventuel se résorbe à l'écran en quelques images.
+    fn reconcile(&mut self, server: NetPose, ack: u32) {
+        let Some(speed) = self.welcome.as_ref().map(|w| w.speed) else {
             return;
         };
         while self
@@ -439,36 +623,44 @@ impl WebSession {
         {
             self.pending.pop_front();
         }
-        let dt = (1.0 / welcome.tick_rate.max(1.0)) as f32;
-        let mut t = Transform {
-            translation: server,
-            ..Default::default()
-        };
-        for (_, input) in &self.pending {
-            t = apply_input(t, *input, dt, welcome.speed);
+        let dt = self.step();
+        let mut pose = server;
+        for i in 0..self.pending.len() {
+            let input = self.pending[i].1;
+            pose = self.step_input(pose, input, dt, speed);
         }
-        self.predicted = Some(match self.predicted {
-            Some(p) if p.distance(t.translation) < SNAP_DISTANCE => p.lerp(t.translation, 0.3),
-            _ => t.translation,
-        });
+        if let Some(old) = self.predicted.replace(pose) {
+            let delta = pose.point() - old.point();
+            if let Some(previous) = &mut self.previous {
+                previous.shift(delta);
+            }
+            if delta.length() > SNAP_DISTANCE {
+                self.correction = Vec3::ZERO;
+            } else {
+                self.correction -= delta;
+            }
+            // Avant le premier instantané, la pose vient de l'apparition : pas un écart.
+            if self.snapshots > 1 {
+                self.max_correction = self.max_correction.max(delta.length());
+            }
+        }
     }
 
     /// Entités à dessiner : le joueur local prédit, les autres interpolés.
     #[must_use]
     pub fn view(&self) -> Vec<ViewEntity> {
-        let render_tick = self.clock.now().map(|now| now - INTERPOLATION_TICKS);
         let player = self.player();
         self.entities
             .iter()
             .filter_map(|(net_id, e)| {
                 let own = Some(*net_id) == player;
                 let position = if own {
-                    self.predicted
+                    self.own_pose()
                 } else {
-                    render_tick
-                        .and_then(|t| e.buffer.sample_pose(t))
-                        .map(|p| p.transform.translation)
-                }?;
+                    self.late_pose(e)
+                }?
+                .transform
+                .translation;
                 Some(ViewEntity {
                     net_id: *net_id,
                     name: e.name.clone(),
@@ -486,7 +678,6 @@ impl WebSession {
     /// `DirectionalLight`).
     #[must_use]
     pub fn scene(&self) -> WebScene {
-        let render_tick = self.clock.now().map(|now| now - INTERPOLATION_TICKS);
         let latest = |e: &WebEntity| e.buffer.latest_tick().and_then(|t| e.buffer.sample_pose(t));
         let player = self.player();
         let mut scene = WebScene::default();
@@ -496,18 +687,14 @@ impl WebSession {
             }
             let own = Some(*net_id) == player;
             let sampled = if own {
-                latest(e)
+                self.own_pose().or_else(|| latest(e))
             } else {
-                render_tick
-                    .and_then(|t| e.buffer.sample_pose(t))
-                    .or_else(|| latest(e))
+                self.late_pose(e).or_else(|| latest(e))
             };
             let Some(mut pose) = sampled else {
                 continue;
             };
-            if own && let Some(p) = self.predicted {
-                pose.transform.translation = p;
-            }
+            self.ride_view.apply(*net_id, &mut pose);
             let base2d = e.component::<Transform>("Transform").unwrap_or_default();
             let transform = Transform {
                 translation: pose.transform.translation,
@@ -547,8 +734,20 @@ impl WebSession {
             state: self.state.clone(),
             player: self.player(),
             snapshots: self.snapshots,
+            max_correction: self.max_correction,
             entities: self.view(),
         }
+    }
+}
+
+fn snapshot_pose(e: &SnapshotEntity) -> NetPose {
+    NetPose {
+        transform: Transform {
+            translation: e.position,
+            rotation: e.rotation,
+            ..Transform::default()
+        },
+        height: e.height,
     }
 }
 

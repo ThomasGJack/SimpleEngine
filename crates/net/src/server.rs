@@ -388,7 +388,8 @@ struct Session {
 #[derive(Debug)]
 struct Tracked {
     entity: Entity,
-    /// Composants répliqués hors `Transform`, tels qu'envoyés la dernière fois.
+    /// Composants répliqués tels qu'envoyés la dernière fois, sans `Transform` (il voyage
+    /// dans les instantanés), sauf la dernière pose d'arrêt des obstacles.
     components: SerializedComponents,
     position: Vec2,
     rotation: f32,
@@ -398,6 +399,8 @@ struct Tracked {
     flags: u8,
     /// Ticks consécutifs sans déplacement.
     still_ticks: u8,
+    /// A tourné pendant ce tick.
+    turning: bool,
     /// État quantifié absolu (comparaison pour le delta).
     key: StateKey,
     /// Cellule de la grille AOI.
@@ -2966,6 +2969,7 @@ impl NetServer {
                     entry.importance =
                         forced.unwrap_or_else(|| default_importance(is_player, entry.idle_ticks));
                     entry.entity = entity;
+                    entry.turning = entry.rotation != transform.rotation;
                     entry.position = transform.translation;
                     entry.rotation = transform.rotation;
                     entry.height = height;
@@ -2991,6 +2995,7 @@ impl NetServer {
                             height,
                             flags: avatar_flag,
                             still_ticks: MOVING_HOLD_TICKS,
+                            turning: false,
                             key,
                             cell,
                             layer,
@@ -3018,9 +3023,28 @@ impl NetServer {
             if !first && (tick.wrapping_add(*net_id)) % COMPONENT_CHECK_TICKS != 0 {
                 continue;
             }
-            let current = self
+            let mut current = self
                 .replication
                 .serialize(world, registry, tracked.entity, false);
+            // Phase 115 : un obstacle arrêté envoie une fois sa pose exacte. Les instantanés
+            // l'arrondissent à 8 mm, assez pour que le client, prédit contre lui, bute un pas
+            // plus tôt ou plus tard que le serveur.
+            if ["Collider3d", "Collider"]
+                .iter()
+                .any(|name| current.contains_key(*name))
+            {
+                let resting = tracked.still_ticks >= MOVING_HOLD_TICKS && !tracked.turning;
+                for name in ["Transform3d", "Transform"] {
+                    let pose = if resting || first {
+                        registry.get(world, tracked.entity, name).ok().flatten()
+                    } else {
+                        tracked.components.get(name).cloned()
+                    };
+                    if let Some(pose) = pose {
+                        current.insert(name.to_owned(), pose);
+                    }
+                }
+            }
             if current != tracked.components {
                 let mut change = ComponentChange::default();
                 for (k, v) in &current {

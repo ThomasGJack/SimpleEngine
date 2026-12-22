@@ -5,10 +5,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use se_ecs::{ComponentRegistry, SerializedComponents, Transform, Transform3d};
 use se_net::{ClientWalker, MoveInput, NetPose, Ride, WalkState, from_plane};
-use se_physics::{Collider, Collider3d, Physics, Physics3d};
+use se_physics::{
+    CharacterConfig, Collider, Collider3d, ColliderShape3d, Physics, Physics3d, QueryFilter3d,
+};
 
 use crate::{WalkConfig, face, feet_of, from_state, intent, set_feet, to_state};
 
@@ -46,6 +48,7 @@ impl ClientCharacters {
         Box::new(Predictor {
             shared: Arc::clone(&self.shared),
             config: None,
+            unseen_ground: None,
         })
     }
 
@@ -85,6 +88,27 @@ impl ClientCharacters {
 struct Predictor {
     shared: Arc<Mutex<Shared>>,
     config: Option<WalkConfig>,
+    /// Hauteur d'un sol que le serveur connaît et pas ce client (terrain que le navigateur ne
+    /// charge pas) : elle en tient lieu, pour ne pas prédire une chute qui n'aura pas lieu.
+    unseen_ground: Option<f32>,
+}
+
+/// Les pieds posés en `feet` ont-ils un sol dans ce monde ?
+fn stands(physics: &Physics3d, config: &CharacterConfig, feet: Vec3) -> bool {
+    let shape = ColliderShape3d::Sphere {
+        radius: config.radius,
+    };
+    let from = feet + Vec3::Y * (config.radius + config.step_height);
+    let down = Vec3::NEG_Y * 2.0 * config.step_height;
+    physics
+        .sweep(
+            &shape,
+            from,
+            Quat::IDENTITY,
+            down,
+            &QueryFilter3d::solid_ground(),
+        )
+        .is_some()
 }
 
 impl ClientWalker for Predictor {
@@ -114,8 +138,18 @@ impl ClientWalker for Predictor {
             return;
         };
         let carrier = ride.and_then(|r| shared.ids.get(&r.net_id).copied());
-        let before = to_state(state);
-        let step = if three_d {
+        let mut before = to_state(state);
+        let floor = before.floor;
+        if before.grounded {
+            let missing = three_d
+                && shared
+                    .three
+                    .as_ref()
+                    .is_some_and(|physics| !stands(physics, &config, feet_of(pose)));
+            self.unseen_ground = missing.then_some(pose.height);
+        }
+        before.floor = floor.or(self.unseen_ground);
+        let mut step = if three_d {
             face(pose, input);
             let Some(physics) = &mut shared.three else {
                 set_feet(pose, feet_of(pose) + intent.wish * dt);
@@ -140,6 +174,9 @@ impl ClientWalker for Predictor {
             pose.transform.translation = step.position.truncate();
             step
         };
+        if before.floor != floor {
+            step.state.floor = floor;
+        }
         // Le miroir ne connaît pas la vitesse des plateformes : celle de l'instantané vaut
         // tant que le joueur reste dessus.
         let still_on = ride
@@ -275,7 +312,7 @@ impl Colliders {
     pub fn ground(&self, at: Vec3) -> Option<f32> {
         self.world
             .get_resource::<Physics3d>()?
-            .ground_below(at, 1000.0, &se_physics::QueryFilter3d::solid_ground())
+            .ground_below(at, 1000.0, &QueryFilter3d::solid_ground())
             .map(|hit| hit.point.y)
     }
 }

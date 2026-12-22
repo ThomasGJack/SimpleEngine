@@ -354,7 +354,9 @@ impl Physics3d {
     /// Met les requêtes à jour sans avancer la simulation (après avoir posé, déplacé ou
     /// retiré des colliders entre deux pas ; monde miroir d'un client).
     pub fn refresh_queries(&mut self) {
-        self.rapier_mut().detect_collisions(&(), &());
+        // Pas de durée nulle, et non `detect_collisions` : celui-ci oublie d'éveiller les corps
+        // neufs, qui resteraient figés ensuite.
+        self.apply_changes();
         self.statics_changed = false;
     }
 }

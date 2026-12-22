@@ -274,6 +274,7 @@ impl se_nav::Ground for SharedGround {
     }
 }
 
+#[cfg(feature = "play")]
 impl se_vehicle::Ground for SharedGround {
     fn height(&self, x: f32, z: f32) -> f32 {
         self.0.height(x, z)

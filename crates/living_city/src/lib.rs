@@ -13,14 +13,18 @@
 //! - **Murs** : [`CityGround`] donne la hauteur du sol et les murs au serveur comme à la
 //!   prédiction du client ([`CityGround::solids`], monde physique commun).
 
+#[cfg(feature = "play")]
 pub mod decor;
 mod ground;
 mod plan;
+#[cfg(feature = "play")]
 pub mod server;
 
+#[cfg(feature = "play")]
 pub use decor::Decor;
 pub use ground::CityGround;
 pub use plan::{LivingCity, LivingPlan, ParkedSpot, ShopSpot, spawn_forest};
+#[cfg(feature = "play")]
 pub use server::{CityServer, install_server, populate_from_scene};
 
 /// Message serveur → client : les réglages [`LivingCity`] de la ville, à l'arrivée du joueur.
