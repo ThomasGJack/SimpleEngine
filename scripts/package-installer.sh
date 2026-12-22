@@ -25,6 +25,13 @@ rm -rf "$stage"
 mkdir -p "$stage/bin/runtime" "$stage/tools"
 for b in editor client server; do cp "target/release/$b" "$stage/bin/$b"; done
 cp target/dist/client "$stage/bin/runtime/client"
+# Runtime Android (phase 147), fabriqué avant par « sebuild --android-runtime target/android-runtime »
+# sur une machine qui a le NDK. Sans lui, l'éditeur installé ne construit pas de jeu Android.
+if [ -d target/android-runtime ]; then
+  cp -r target/android-runtime "$stage/bin/runtime/android"
+else
+  echo "attention : target/android-runtime absent, installeur sans build Android" >&2
+fi
 cp -r assets examples "$stage/"
 cp -r tools/blender "$stage/tools/blender"
 cp LICENSE EXCEPTION-JEUX.md TRADEMARK.md README.md CHANGELOG.md demo.seproj "$stage/"

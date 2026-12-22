@@ -247,14 +247,14 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "build_game",
-            description: "Lance le build de distribution du jeu (runtime release sans éditeur ni MCP + data.sepak + scripts steamcmd) en arrière-plan ; rend la main tout de suite, suivre avec build_status. `project` : fichier .seproj du dossier projet (facultatif s'il n'y en a qu'un) ; `out` : dossier de sortie relatif (défaut dist/<exécutable>) ; `steam` : inclure Steamworks (App ID du .seproj, 480 = test) ; `optimize` (défaut true) : pipeline d'assets (assets inutilisés exclus, atlas, textures KTX2, archive zstd ; réglages dans la section [pipeline] du .seproj) ; `platform` (phase 61) : windows, linux, macos (paquet .app) ou steamdeck (binaire Linux + profil Deck), défaut la machine actuelle, chaque plateforme a son dépôt Steam ; `platform: \"mobile\"` (phase 134) écrit le paquet d'assets pour téléphone (data.sepak avec textures ASTC, ou ETC2 avec `mobile_textures: \"etc2\"`), sans application ; Phase 38 : `platform: \"web\"` construit la version navigateur (WebGPU, WebGL2 en secours) dans dist/web (index.html + client wasm) ; `server` met un serveur par défaut dans la page (ex. \"ws=ws://1.2.3.4:5001&ws_socket=1\", donné par le serveur au démarrage quand sa section [web] est ouverte) ; remplacer un build existant demande `confirm: true`.",
+            description: "Lance le build de distribution du jeu (runtime release sans éditeur ni MCP + data.sepak + scripts steamcmd) en arrière-plan ; rend la main tout de suite, suivre avec build_status. `project` : fichier .seproj du dossier projet (facultatif s'il n'y en a qu'un) ; `out` : dossier de sortie relatif (défaut dist/<exécutable>) ; `steam` : inclure Steamworks (App ID du .seproj, 480 = test) ; `optimize` (défaut true) : pipeline d'assets (assets inutilisés exclus, atlas, textures KTX2, archive zstd ; réglages dans la section [pipeline] du .seproj) ; `platform` (phase 61) : windows, linux, macos (paquet .app) ou steamdeck (binaire Linux + profil Deck), défaut la machine actuelle, chaque plateforme a son dépôt Steam ; `platform: \"mobile\"` (phase 134) écrit le paquet d'assets pour téléphone (data.sepak avec textures ASTC, ou ETC2 avec `mobile_textures: \"etc2\"`), sans application ; `platform: \"android\"` (phase 147) construit un .apk signé dans dist/android, à copier sur le téléphone (réglages : set_mobile_settings, set_touch_controls ; textures : pipeline.mobile_textures du .seproj) ; Phase 38 : `platform: \"web\"` construit la version navigateur (WebGPU, WebGL2 en secours) dans dist/web (index.html + client wasm) ; `server` met un serveur par défaut dans la page (ex. \"ws=ws://1.2.3.4:5001&ws_socket=1\", donné par le serveur au démarrage quand sa section [web] est ouverte) ; remplacer un build existant demande `confirm: true`.",
             schema: object(
                 json!({
                     "project": { "type": "string" },
                     "out": { "type": "string" },
                     "server": { "type": "string" },
                     "steam": { "type": "boolean" },
-                    "platform": { "type": "string", "enum": ["windows", "linux", "macos", "steamdeck", "web", "pc", "mobile"] },
+                    "platform": { "type": "string", "enum": ["windows", "linux", "macos", "steamdeck", "android", "web", "pc", "mobile"] },
                     "mobile_textures": { "type": "string", "enum": ["astc", "etc2"] },
                     "optimize": { "type": "boolean" },
                     "confirm": { "type": "boolean" }
@@ -378,6 +378,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::matter::defs());
     defs.extend(crate::fire::defs());
     defs.extend(crate::liquid::defs());
+    defs.extend(crate::wind::defs());
     // Phase 42 : lumières et réglage fin des matériaux.
     defs.extend(crate::lights::defs());
     defs.extend(crate::quality::defs());
@@ -389,6 +390,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::locale::defs());
     // Phase 61 : plateformes, Steam Deck, fonctions Steam.
     defs.extend(crate::platform::defs());
+    // Phase 147 : jeu sur téléphone.
+    defs.extend(crate::mobile::defs());
     // Phase 86 : Greffe, les mods.
     defs.extend(crate::mods::defs());
     defs.extend(crate::mod_tools::defs());

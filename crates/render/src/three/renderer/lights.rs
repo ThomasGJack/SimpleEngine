@@ -605,7 +605,7 @@ impl Renderer3d {
                 let animated = instance.morph_weights.is_some()
                     || models
                         .get(instance.model.0 as usize)
-                        .is_some_and(|m| m.skeleton.is_some());
+                        .is_some_and(|m| m.is_animated());
                 if animated {
                     return None;
                 }

@@ -32,6 +32,7 @@ mod pixel;
 mod profiler;
 mod smoke_fire;
 mod talk;
+mod wind;
 pub use brain::BrainPanel;
 pub use cine::CinePanel;
 pub use collab::CollabWindow;
@@ -1350,6 +1351,17 @@ impl EditorUi {
             {
                 state.build_web();
             }
+            if ui
+                .add_enabled(!building, egui::Button::new("Build Android"))
+                .on_hover_text(
+                    "Application pour téléphone et tablette : un fichier .apk signé dans \
+                     dist/android, à ouvrir sur le téléphone pour l'installer. Commandes \
+                     tactiles : assets/touch.toml, sinon les boutons de manette du jeu",
+                )
+                .clicked()
+            {
+                state.build_android();
+            }
             let deploying = state
                 .deploy_status()
                 .is_some_and(|s| s.phase == se_deploy::DeployPhase::Running);
@@ -1852,7 +1864,8 @@ impl Viewer<'_> {
                     create = Some(ObjectKind::Light);
                 }
                 let liquid = (empty || is_3d) && self.liquid_create_ui(ui);
-                if liquid || create.is_some() {
+                let wind = (empty || is_3d) && self.wind_create_ui(ui);
+                if liquid || wind || create.is_some() {
                     ui.close();
                 }
             });
@@ -2110,6 +2123,7 @@ impl Viewer<'_> {
         ui.add_space(6.0);
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);
+        self.wind_ui(ui, id, entity);
 
         let mut remove = None;
         for (name, value) in inspector_order(&components) {

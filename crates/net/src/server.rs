@@ -1435,6 +1435,8 @@ impl NetServer {
                 let changed = last.weather != env.weather
                     || last.season != env.season
                     || last.wind != env.wind
+                    || last.gusts != env.gusts
+                    || last.roughness != env.roughness
                     || last.day_length != env.day_length
                     || (last.snow - env.snow).abs() > 0.1
                     // Heure changée à la main (pas seulement avancée).
@@ -1451,7 +1453,10 @@ impl NetServer {
         };
         if due {
             self.environment_sent = Some((env, 0));
-            self.broadcast(&ServerMessage::Environment { environment: env });
+            self.broadcast(&ServerMessage::Environment {
+                environment: env,
+                tick: self.tick(),
+            });
         }
         due
     }
@@ -1464,7 +1469,14 @@ impl NetServer {
             .next()
             .copied()
         {
-            self.send_reliable(client_id, &ServerMessage::Environment { environment: env });
+            let tick = self.tick();
+            self.send_reliable(
+                client_id,
+                &ServerMessage::Environment {
+                    environment: env,
+                    tick,
+                },
+            );
         }
     }
 
