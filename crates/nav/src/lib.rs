@@ -28,10 +28,10 @@ mod shape;
 mod social;
 
 pub use agent::{
-    AgentSize, CrowdBodies, CrowdBody, CrowdSettings, CrowdStats, EXTERNAL_OBSTACLE_BIT, NavAgent,
-    NavCrowd, NavGroundSource, NavMode, NavObstacle, NavPath, NavState, NavWander, NavWorld,
-    PATH_UNIT_M, build_nav_world, build_nav_world_sizes, collect_obstacles, crowd_gaps,
-    install_nav, nav_step_agents, nav_sync_obstacles, register_nav_components,
+    AgentSize, CrowdBodies, CrowdBody, CrowdSettings, CrowdStats, EXTERNAL_OBSTACLE_BIT,
+    LooseSolids, NavAgent, NavCrowd, NavGroundSource, NavMode, NavObstacle, NavPath, NavState,
+    NavWander, NavWorld, PATH_UNIT_M, build_nav_world, build_nav_world_sizes, collect_obstacles,
+    crowd_gaps, install_nav, nav_step_agents, nav_sync_obstacles, register_nav_components,
 };
 pub use cover::{CoverSpot, CoverState, NavCover, find_cover, nav_step_cover};
 pub use error::NavError;

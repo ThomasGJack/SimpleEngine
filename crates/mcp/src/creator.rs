@@ -420,7 +420,7 @@ impl ToolContext<'_> {
         let origin = format!("partie « {slot} »");
         let scene = SceneFile::from_json(&file.world["scene"].to_string(), &origin)
             .map_err(|e| e.to_string())?;
-        let count = self.replace_scene(client, "save_load", &origin, scene)?;
+        let count = self.replace_scene(client, "save_load", &origin, scene, true)?;
         resume(&mut self.engine.world, &file, &origin)?;
         reply(
             &json!({ "slot": slot, "meta": file.meta, "data": file.data, "entities": count }),

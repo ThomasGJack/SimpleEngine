@@ -13,7 +13,8 @@
 //!   --save FICHIER    sauvegarde la scène en sortant
 //!   --demo-spin       fait tourner la scène (montre l'interpolation)
 //!   --seconds N       ferme la fenêtre après N secondes
-//!   --filter nearest|linear, --no-vsync, --assets DOSSIER
+//!   --filter nearest|linear, --no-vsync, --window-size 1920x1080, --quality medium,
+//!   --assets DOSSIER
 //!   --fps-limit N     limite d'images par seconde (0 = aucune ; phase 97)
 //!   --present MODE    vsync (défaut), fast (mailbox) ou immediate (phase 97)
 //!   --latency N       images en attente d'affichage au plus, 1 à 3 (défaut 2 ; phase 97)
@@ -101,7 +102,7 @@ mod local_vr;
 const TEXTURE_RELOAD_INTERVAL: Duration = Duration::from_millis(500);
 
 const OPTIONS_LIST: &str = "--headless, --ticks, --fast, --tick-rate, --tick-cost, --save, \
-                            --demo-spin, --seconds, --filter, --no-vsync, --assets, --scripts, --mcp, \
+                            --demo-spin, --seconds, --filter, --no-vsync, --window-size, --quality, --assets, --scripts, --mcp, \
                             --mcp-config, --mcp-port, --mcp-stdio, --paused, --serve-assets, \
                             --asset-server, --asset-cache, --zones, --resources, --pak, \
                             --project, --achievement, --ui, --mods, --no-mods, --fps-limit, \
@@ -135,6 +136,10 @@ struct Options {
     seconds: Option<f64>,
     filter: TextureFilter,
     vsync: bool,
+    /// Taille de la fenêtre en pixels ; celle de l'appareil par défaut.
+    window_size: Option<(u32, u32)>,
+    /// Qualité imposée à la scène, pour comparer deux machines.
+    quality: Option<se_ecs::RenderQuality>,
     /// Rythme des images (phase 97) : `--fps-limit`, `--present`, `--latency`.
     pacing: crate::pacing::PacingOptions,
     scripts: Option<PathBuf>,
@@ -203,6 +208,8 @@ impl Default for Options {
             seconds: None,
             filter: TextureFilter::Nearest,
             vsync: true,
+            window_size: None,
+            quality: None,
             pacing: crate::pacing::PacingOptions::default(),
             scripts: None,
             resources: None,
@@ -266,6 +273,28 @@ impl Options {
                     options.filter_explicit = true;
                 }
                 "--no-vsync" => options.vsync = false,
+                "--window-size" => {
+                    let text = args.next().context("--window-size attend 1920x1080")?;
+                    let size = text
+                        .split_once('x')
+                        .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+                        .filter(|(w, h)| (64..=8192).contains(w) && (64..=8192).contains(h));
+                    options.window_size = Some(size.with_context(|| {
+                        format!(
+                            "--window-size : « {text} » illisible, attendu LARGEURxHAUTEUR de 64 à 8192, ex. 1920x1080"
+                        )
+                    })?);
+                }
+                "--quality" => {
+                    let text = args.next().context("--quality attend un niveau")?;
+                    options.quality =
+                        Some(se_ecs::RenderQuality::parse(&text).with_context(|| {
+                            format!(
+                                "--quality : « {text} » inconnue ; niveaux : {}",
+                                se_ecs::RenderQuality::NAMES
+                            )
+                        })?);
+                }
                 "--fps-limit" | "--present" | "--latency" => {
                     let value = args.next();
                     options
@@ -770,6 +799,9 @@ fn build_engine(options: &Options) -> Result<Engine> {
         .insert_resource(se_anim::RootMotionRule(se_physics::stop_at_walls));
     se_combat::install_melee(&mut engine)?;
     let count = engine.load_scene(&options.scene)?;
+    if let Some(quality) = options.quality {
+        force_quality(&mut engine.world, quality);
+    }
     assign_ids(&mut engine.world, &engine.registry);
     se_script_api::start_scenes(
         &mut engine.world,
@@ -785,6 +817,42 @@ fn build_engine(options: &Options) -> Result<Engine> {
         options.tick_rate
     );
     Ok(engine)
+}
+
+/// Impose `quality` aux réglages de rendu de la scène, ou lui en donne.
+fn force_quality(world: &mut bevy_ecs::world::World, quality: se_ecs::RenderQuality) {
+    let mut settings = world.query::<&mut se_ecs::RenderSettings>();
+    let mut found = false;
+    for mut settings in settings.iter_mut(world) {
+        settings.quality = Some(quality);
+        found = true;
+    }
+    if !found {
+        world.spawn(se_ecs::RenderSettings {
+            quality: Some(quality),
+            ..se_ecs::RenderSettings::default()
+        });
+    }
+}
+
+/// Temps GPU de la dernière image 3D, passe par passe.
+fn gpu_report(world: &bevy_ecs::world::World) -> Option<String> {
+    let profile = &world.get_resource::<se_ecs::RenderInfo>()?.profile;
+    let passes: Vec<String> = profile
+        .get("passes")?
+        .as_array()?
+        .iter()
+        .filter_map(|pass| Some((pass.get("name")?.as_str()?, pass.get("ms")?.as_f64()?)))
+        .filter(|(_, ms)| *ms >= 0.05)
+        .map(|(name, ms)| format!("{name} {ms:.2}"))
+        .collect();
+    let total = profile.get("gpu_ms")?.as_f64()?;
+    (total > 0.0).then(|| {
+        format!(
+            "GPU, dernière image : {total:.2} ms ({})",
+            passes.join(", ")
+        )
+    })
 }
 
 fn asset_root(options: &Options) -> PathBuf {
@@ -1226,8 +1294,7 @@ impl App {
         let player = open_player_data(&options, &mut engine);
         if player.must_ask(&engine.world) {
             if game_ui.is_none() {
-                let (ui, messages) =
-                    crate::game_ui::GameUi::load_empty(&mut engine.world, &asset_root);
+                let (ui, messages) = crate::game_ui::GameUi::attach(&mut engine.world, &asset_root);
                 game_ui = ui;
                 ui_messages.extend(messages);
             }
@@ -1322,7 +1389,10 @@ impl App {
             });
         let mut attributes = Window::default_attributes()
             .with_title(title)
-            .with_inner_size(PhysicalSize::new(profile.width, profile.height))
+            .with_inner_size(self.options.window_size.map_or_else(
+                || PhysicalSize::new(profile.width, profile.height),
+                |(width, height)| PhysicalSize::new(width, height),
+            ))
             .with_visible(false);
         if real_deck && profile.fullscreen {
             attributes = attributes.with_fullscreen(Some(Fullscreen::Borderless(None)));
@@ -1540,7 +1610,8 @@ impl App {
                 _ => {}
             }
             // Un clic dans un menu ouvert n'est pas un tir.
-            if crate::game_ui::GameUi::is_open(&self.engine.world) {
+            let size = self.renderer.as_ref().map(WindowRenderer::size);
+            if crate::game_ui::GameUi::takes_click(&self.engine.world, self.cursor, size) {
                 return;
             }
         }
@@ -1553,7 +1624,7 @@ impl App {
             return;
         };
         let at = Vec2::new(touch.location.x as f32, touch.location.y as f32);
-        let menu_open = crate::game_ui::GameUi::is_open(&self.engine.world);
+        let menu_open = crate::game_ui::GameUi::takes_input(&self.engine.world);
         let pointer = self
             .game_io
             .touch
@@ -1576,7 +1647,7 @@ impl App {
     fn update_mouse_capture(&mut self) {
         let wanted = !self.mouse_freed
             && !self.paused
-            && !crate::game_ui::GameUi::is_open(&self.engine.world)
+            && !crate::game_ui::GameUi::takes_input(&self.engine.world)
             && self.game_io.wants_mouse_capture(&self.engine.world);
         let Some(window) = self
             .window
@@ -1616,7 +1687,9 @@ impl App {
         if let Some(ui) = &mut self.game_ui {
             sprites.extend(ui.sprites(&self.engine.world, renderer, camera, size)?);
         }
-        if !crate::game_ui::GameUi::is_open(&self.engine.world) || self.game_io.touch.is_editing() {
+        if !crate::game_ui::GameUi::takes_input(&self.engine.world)
+            || self.game_io.touch.is_editing()
+        {
             let touch = &self.game_io.touch;
             let shapes = (touch.shapes(size), touch.opacity());
             sprites.extend(self.touch_overlay.sprites(shapes, renderer, camera, size)?);
@@ -2031,7 +2104,7 @@ impl App {
                 say!("navigateur de mods : {err:#}");
             }
         }
-        !events.is_empty() || crate::game_ui::GameUi::is_open(&self.engine.world)
+        !events.is_empty() || crate::game_ui::GameUi::takes_input(&self.engine.world)
     }
 
     /// Phase 135 : transmet aux scripts (`on_click`) les clics que l'interface n'a pas pris.
@@ -2388,19 +2461,23 @@ impl ApplicationHandler for App {
                 if let Some(ui) = &mut self.game_ui {
                     ui.handle_key_event(&event);
                     // Un écran ouvert garde Échap (retour) et la navigation pour lui.
-                    if crate::game_ui::GameUi::is_open(&self.engine.world)
-                        && matches!(
-                            event.logical_key,
-                            Key::Named(
-                                NamedKey::Escape
-                                    | NamedKey::ArrowUp
-                                    | NamedKey::ArrowDown
-                                    | NamedKey::ArrowLeft
-                                    | NamedKey::ArrowRight
-                                    | NamedKey::Space
-                            )
-                        )
-                    {
+                    let world = &mut self.engine.world;
+                    let kept = match event.logical_key {
+                        Key::Named(NamedKey::Escape) => crate::game_ui::GameUi::is_open(world),
+                        Key::Named(
+                            NamedKey::ArrowUp
+                            | NamedKey::ArrowDown
+                            | NamedKey::ArrowLeft
+                            | NamedKey::ArrowRight
+                            | NamedKey::Space,
+                        ) => crate::game_ui::GameUi::takes_input(world),
+                        _ => false,
+                    };
+                    if kept {
+                        // Tenue avant l'ouverture du menu, la touche doit être relâchée au jeu.
+                        if event.state == ElementState::Released {
+                            crate::keys::apply_key(world, &event.logical_key, false);
+                        }
                         return;
                     }
                 }
@@ -2548,6 +2625,9 @@ fn run_with_window(
         app.models.len()
     );
     say!("{}", app.pacing.report());
+    if let Some(gpu) = gpu_report(&app.engine.world) {
+        say!("{gpu}");
+    }
     if let Some(session) = app.online.take() {
         let closed = app.options.closed.clone();
         // La fenêtre et la carte graphique sont rendues avant que la partie en ligne les prenne.
