@@ -335,6 +335,9 @@ impl GameServer {
             race.configure(&mut config);
         }
         let mut net = NetServer::bind(&config, replication)?;
+        if restored {
+            net.resume_at(engine.tick_count());
+        }
         // Phase 115 : joueurs et bots marchent dans le monde physique, avec la règle que les
         // clients rejouent. Le décor est posé avant la première arrivée.
         let walk = se_walk::WalkConfig::from_section(config.character.as_ref(), config.is_3d())

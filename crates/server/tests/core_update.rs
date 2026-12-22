@@ -244,3 +244,57 @@ fn ten_clients_survive_a_core_update() {
     assert!(back_after < Duration::from_secs(30));
     let _ = std::fs::remove_dir_all(&save_dir);
 }
+
+/// Le monde restauré reprend au même tick : une poignée de main commencée avant la mise à jour
+/// se termine après. Repartie de zéro, l'horloge l'aurait bloquée aussi longtemps que le
+/// serveur avait déjà tourné.
+#[test]
+fn the_world_clock_goes_on_after_an_update() {
+    let save_dir = std::env::temp_dir().join(format!("se-core-horloge-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&save_dir);
+    let config = ServerConfig {
+        port: free_port(),
+        bind: [127, 0, 0, 1].into(),
+        ..ServerConfig::default()
+    };
+    let store = MemoryStore::new();
+    let mut game = start_server(&config, &store, &save_dir);
+    let world = &mut game.engine.world;
+    // Un serveur allumé depuis longtemps.
+    world.insert_resource(se_core::Tick(100_000));
+    let pair = [0.0, 1.0].map(|x| {
+        let place = se_ecs::Transform3d::from_xyz(x, 0.0, 0.0);
+        world.spawn((place, se_net::Replicated)).id()
+    });
+    se_command::assign_ids(world, &game.engine.registry);
+    for (me, other) in [(pair[0], pair[1]), (pair[1], pair[0])] {
+        let other = world.get::<se_ecs::EntityId>(other).unwrap().0;
+        let hello = se_anim::Interaction::handshake(other);
+        world.entity_mut(me).insert(hello);
+    }
+    let hands = |game: &mut GameServer| {
+        let world = &mut game.engine.world;
+        world.query::<&se_anim::Interaction>().iter(world).count()
+    };
+    for _ in 0..10 {
+        game.tick();
+    }
+    let before = game.engine.tick_count();
+    assert_eq!(hands(&mut game), 2, "poignée de main en cours");
+    game.shutdown_for_update(MESSAGE, &save_dir).unwrap();
+
+    let mut game = start_server(&config, &store, &save_dir);
+    assert!(game.restored);
+    assert_eq!(game.engine.tick_count(), before);
+    assert_eq!(
+        u64::from(game.net.tick()),
+        before,
+        "tick envoyé aux joueurs"
+    );
+    assert_eq!(hands(&mut game), 2, "la poignée de main continue");
+    for _ in 0..80 {
+        game.tick();
+    }
+    assert_eq!(hands(&mut game), 0, "et se termine");
+    let _ = std::fs::remove_dir_all(&save_dir);
+}
