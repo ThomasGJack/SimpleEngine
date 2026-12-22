@@ -6414,6 +6414,7 @@ dependencies = [
  "se_shard",
  "se_starter",
  "se_terrain",
+ "se_ui",
  "se_vehicle",
  "se_voice",
  "se_walk",

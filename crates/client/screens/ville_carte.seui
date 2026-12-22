@@ -2,7 +2,6 @@
   "version": 1,
   "name": "ville_carte",
   "focus": "ville_carte.layer.shops",
-  "overlay": true,
   "transition": "zoom",
   "root": {
     "type": "panel",

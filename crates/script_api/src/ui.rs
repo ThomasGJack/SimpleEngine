@@ -104,15 +104,9 @@ pub(crate) const FUNCTIONS: Functions = &[
     ),
 ];
 
-/// Temps de lecture d'une ligne (s) : environ 15 signes par seconde, deux secondes au moins.
-#[must_use]
-pub fn reading_time(text: &str) -> f32 {
-    (1.0 + text.chars().count() as f32 / 15.0).clamp(2.0, 12.0)
-}
-
 fn seconds(a: &Args<'_>, text: &str) -> f32 {
     a.number("seconds")
-        .unwrap_or_else(|| reading_time(text))
+        .unwrap_or_else(|| se_ui::reading_time(text))
         .clamp(0.5, 60.0)
 }
 

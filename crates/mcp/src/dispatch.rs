@@ -1012,6 +1012,7 @@ impl ToolContext<'_> {
             "build_status" => crate::build::status(&mut self.engine.world),
             other if let Some(out) = self.call_pixel(client, other, args) => out,
             other if let Some(out) = self.call_ui(client, other, args) => out,
+            other if let Some(out) = self.call_ui_world(client, other, args) => out,
             other if let Some(out) = self.call_render(client, other, args) => out,
             other if let Some(out) = crate::crowd::call(self, client, other, args) => out,
             other if let Some(out) = crate::pantin::call(self, client, other, args) => out,

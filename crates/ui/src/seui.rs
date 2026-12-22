@@ -362,6 +362,19 @@ impl ScreenDoc {
         collect_ids(&self.root, &mut out);
         out
     }
+
+    /// Nœud qui porte cet identifiant.
+    #[must_use]
+    pub fn node(&self, id: &str) -> Option<&Node> {
+        fn find<'a>(node: &'a Node, id: &str) -> Option<&'a Node> {
+            if node.id.as_deref() == Some(id) {
+                return Some(node);
+            }
+            let control = node.control.as_deref().and_then(|c| find(c, id));
+            control.or_else(|| node.children.iter().find_map(|c| find(c, id)))
+        }
+        find(&self.root, id)
+    }
 }
 
 fn collect_ids(node: &Node, out: &mut Vec<String>) {

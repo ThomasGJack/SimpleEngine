@@ -46,7 +46,7 @@ mod tree;
 
 pub use accessibility::{
     ACCESSIBILITY_FILE, ACCESSIBILITY_VERSION, AccessibilitySettings, MAX_SUBTITLE_LINES,
-    SUBTITLE_SCALE_RANGE, SubtitleKind, SubtitleLine, Subtitles,
+    SUBTITLE_SCALE_RANGE, SubtitleKind, SubtitleLine, Subtitles, reading_time,
 };
 pub use draw::{Color, DrawCmd, Picture, Rect, hex, srgb};
 pub use edit::{DEFAULT_MAX_CHARS, EditKey, LineEditor, TextEdit};

@@ -77,6 +77,7 @@ mod tools;
 mod trail;
 mod twod;
 mod ui;
+mod ui_world;
 mod upgrade;
 mod vehicle;
 mod world;

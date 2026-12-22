@@ -106,7 +106,6 @@ pub fn call(
         "set_translations" => set_translations(assets, args),
         "set_language" => set_language(world, args),
         "get_accessibility" => get_accessibility(assets, args),
-        "set_accessibility" => set_accessibility(assets, args),
         _ => return None,
     })
 }
@@ -423,7 +422,18 @@ fn get_accessibility(assets: &Path, args: &Map<String, Value>) -> Out {
     json_out(&accessibility_json(&settings, &rel), summary)
 }
 
-fn set_accessibility(assets: &Path, args: &Map<String, Value>) -> Out {
+/// Changement demandé à `set_accessibility`, vérifié mais pas encore écrit.
+pub(crate) struct AccessibilityChange {
+    pub path: PathBuf,
+    pub settings: AccessibilitySettings,
+    pub answer: (Vec<ToolContent>, String),
+}
+
+/// Prépare `set_accessibility` ; l'appelant écrit le fichier par une commande annulable.
+pub(crate) fn accessibility_change(
+    assets: &Path,
+    args: &Map<String, Value>,
+) -> Result<AccessibilityChange, String> {
     let values = args
         .get("values")
         .and_then(Value::as_object)
@@ -453,14 +463,19 @@ fn set_accessibility(assets: &Path, args: &Map<String, Value>) -> Out {
     }
     let settings: AccessibilitySettings =
         serde_json::from_value(merged).map_err(|e| format!("valeur invalide : {e}"))?;
-    settings.save(&path).map_err(|e| e.to_string())?;
+    settings.validate().map_err(|e| e.to_string())?;
     let rel = path.strip_prefix(assets).unwrap_or(&path).to_path_buf();
     let summary = format!(
         "accessibilité enregistrée dans « {} » ({} champ(s) changé(s))",
         rel.display(),
         values.len()
     );
-    json_out(&accessibility_json(&settings, &rel), summary)
+    let answer = json_out(&accessibility_json(&settings, &rel), summary)?;
+    Ok(AccessibilityChange {
+        path,
+        settings,
+        answer,
+    })
 }
 
 #[cfg(test)]
@@ -588,19 +603,21 @@ mod tests {
         let mut run = |tool: &str, a: Value| call(&mut world, &root, tool, &args(a)).unwrap();
         let v = text(&run("get_accessibility", json!({})).unwrap());
         assert_eq!(v["settings"]["text_scale"], json!(1.0));
-        run("set_accessibility", json!({"values": {"text_scale": 1.5, "color_filter": "deuteranopia", "high_contrast": true}})).unwrap();
+        let change = |a: Value| accessibility_change(&root, &args(a));
+        let new = change(json!({"values": {"text_scale": 1.5, "color_filter": "deuteranopia", "high_contrast": true}})).unwrap();
+        new.settings.save(&new.path).unwrap();
         let saved = AccessibilitySettings::load_or_default(&root.join(ACCESSIBILITY_FILE)).unwrap();
         assert!(saved.high_contrast && (saved.text_scale - 1.5).abs() < 1e-6);
         assert_eq!(saved.color_filter, se_render::ColorFilter::Deuteranopia);
-        let err = run("set_accessibility", json!({"values": {"text_scale": 9.0}})).unwrap_err();
+        let err = change(json!({"values": {"text_scale": 9.0}}))
+            .err()
+            .unwrap();
         assert!(err.contains("text_scale") && err.contains('2'), "{err}");
-        let err = run("set_accessibility", json!({"values": {"taille": 2}})).unwrap_err();
+        let err = change(json!({"values": {"taille": 2}})).err().unwrap();
         assert!(err.contains("reduced_motion"), "{err}");
-        let err = run(
-            "set_accessibility",
-            json!({"values": {"color_filter": "rouge"}}),
-        )
-        .unwrap_err();
+        let err = change(json!({"values": {"color_filter": "rouge"}}))
+            .err()
+            .unwrap();
         assert!(err.contains("rouge"), "{err}");
         std::fs::remove_dir_all(root).unwrap();
     }

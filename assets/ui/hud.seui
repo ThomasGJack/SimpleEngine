@@ -259,45 +259,14 @@
         "top": 52
       },
       {
-        "type": "panel",
+        "type": "minimap",
+        "id": "hud.minimap",
+        "value": 60,
         "absolute": true,
         "right": 20,
         "top": 20,
         "width": 176,
-        "height": 176,
-        "radius": 88,
-        "background": "#2f6e3a",
-        "border": "text",
-        "align": "center",
-        "padding": [
-          6,
-          0,
-          18,
-          0
-        ],
-        "children": [
-          {
-            "type": "text",
-            "text": "N",
-            "size": 12,
-            "color": "text"
-          },
-          {
-            "type": "panel",
-            "grow": 1
-          },
-          {
-            "type": "panel",
-            "width": 12,
-            "height": 12,
-            "radius": 6,
-            "background": "text"
-          },
-          {
-            "type": "panel",
-            "grow": 1
-          }
-        ]
+        "height": 176
       },
       {
         "type": "panel",

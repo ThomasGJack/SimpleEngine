@@ -730,6 +730,20 @@ impl UiFlow {
         self.layers.iter().flat_map(Layer::map_requests).collect()
     }
 
+    /// Ce que montrent les cartes des écrans ouverts, avec leur identifiant.
+    #[must_use]
+    pub fn map_views(&self) -> Vec<(String, &MapView)> {
+        self.layers
+            .iter()
+            .flat_map(|l| {
+                l.bindings.maps.iter().filter_map(|(id, _)| {
+                    let key = l.ui.key_of(*id).unwrap_or(&l.name).to_owned();
+                    Some((key, l.ui.map_view(*id)?))
+                })
+            })
+            .collect()
+    }
+
     /// Valeur d'un widget d'un écran ouvert (n'importe où dans la pile), sinon la valeur
     /// mémorisée.
     #[must_use]

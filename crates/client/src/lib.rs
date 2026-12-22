@@ -43,8 +43,6 @@ pub mod keys;
 mod liquid_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
-pub mod world_map;
-pub mod world_panels;
 // Build de distribution (sans MCP) : même interface, mais le type ne peut pas être construit.
 #[cfg(not(feature = "mcp"))]
 #[path = "mcp_runtime_off.rs"]
@@ -64,3 +62,5 @@ pub mod view2d;
 pub mod view3d;
 pub mod view3d_texture;
 pub mod vr;
+pub mod world_map;
+pub mod world_panels;
