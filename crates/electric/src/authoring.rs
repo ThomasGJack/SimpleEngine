@@ -3,6 +3,7 @@
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
+use glam::Vec3;
 use se_command::{Command, EntityId, IdAllocator, MatterLibrary, entity_by_id};
 use se_ecs::{
     Bolt, Cable, Device, Electric, ElectricState, LampKind, Magnet, Name, Plug, Pole, Power,
@@ -610,12 +611,23 @@ pub fn cable_command(world: &mut World, request: &CableRequest) -> Result<Plan, 
     }
     cable.insulated = request.insulated.unwrap_or(cable.insulated);
     cable.cut = request.cut.unwrap_or(cable.cut);
+    // Un câble se range entre ses deux bouts : seuls les joueurs proches le reçoivent.
+    let moved = request.id.is_none() || request.from.is_some() || request.to.is_some();
+    let middle = moved.then(|| {
+        let ends = [cable.from.id, cable.to.id].map(|id| {
+            entity_by_id(world, EntityId(id))
+                .ok()
+                .and_then(|e| world.get::<Transform3d>(e))
+                .map_or(Vec3::ZERO, |t| t.translation)
+        });
+        ((ends[0] + ends[1]) * 0.5).to_array()
+    });
     let (id, commands) = place(
         world,
         request.id,
         request.name.as_deref(),
         "Câble",
-        None,
+        middle,
         vec![("Cable", json_of(&cable)?)],
         Vec::new(),
     )?;

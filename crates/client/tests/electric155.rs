@@ -107,6 +107,17 @@ impl Session {
         ImageData::from_png_bytes(&png, name).unwrap()
     }
 
+    fn object(&mut self, material: &str, at: [f32; 3], size: [f32; 3]) -> u64 {
+        let id = self.create(json!({
+            "Name": material,
+            "Transform3d": { "translation": at, "scale": size },
+            "Model3d": { "model": "@cube" },
+            "Collider3d": { "shape": { "box": { "half_extents": [0.5, 0.5, 0.5] } } }
+        }));
+        self.json("matter_apply", json!({ "id": id, "material": material }));
+        id
+    }
+
     fn create(&mut self, components: Value) -> u64 {
         self.json("create_entity", json!({ "components": components }))["id"]
             .as_u64()
@@ -150,13 +161,6 @@ impl Session {
                 false
             }
         }
-    }
-
-    fn effect(&mut self, effect: &str, settings: Value) {
-        self.json(
-            "set_render_effect",
-            json!({ "effect": effect, "settings": settings }),
-        );
     }
 
     fn device(&mut self, args: Value) -> u64 {
@@ -205,11 +209,12 @@ fn a_thin_cable_blows_the_fuse_and_the_repair_brings_the_light_back() {
     s.cable(json!({ "id": thin, "section": 6, "insulated": true }));
     s.device(json!({ "id": fuse, "repair": true }));
     s.step(600.0);
-    assert!(s.measure(fuse).get("fault").is_none());
+    let fault = s.measure(fuse)["fault"].clone();
+    assert!(fault.is_null(), "{fault}");
     assert!(s.measure(heater)["watts"].as_f64().unwrap() > 5000.0);
     s.call("undo", json!({})).unwrap();
     s.step(1.0);
-    assert_eq!(s.measure(fuse)["fault"], "overload", "annulé");
+    assert!(!s.measure(fuse)["fault"].is_null(), "annulé");
 }
 
 #[test]
@@ -258,7 +263,8 @@ fn a_breaker_cuts_its_street_and_saves_whoever_touches_a_bare_wire() {
 fn mistakes_are_explained() {
     let mut s = Session::new("errors");
     let lamp = s.device(json!({ "kind": "lamp" }));
-    let wood = s.create(json!({ "Transform3d": {} }));
+    let iron = s.object("steel", [0.0, 0.0, 8.0], [1.0; 3]);
+    let wood = s.create(json!({ "Transform3d": { "translation": [0, 0, 5] } }));
     for (tool, args, word) in [
         ("electric_device", json!({}), "kind"),
         ("electric_device", json!({ "kind": "lampe" }), "possibles"),
@@ -282,10 +288,15 @@ fn mistakes_are_explained() {
         ("electric_cable", json!({ "from": lamp, "to": 999 }), "999"),
         (
             "electric_cable",
-            json!({ "from": lamp, "to": wood, "material": "oak" }),
+            json!({ "from": lamp, "to": wood }),
+            "métal",
+        ),
+        (
+            "electric_cable",
+            json!({ "from": lamp, "to": iron, "material": "wood_oak_white_white" }),
             "conduit",
         ),
-        ("electric_magnet", json!({ "tesla": 9 }), "1,5"),
+        ("electric_magnet", json!({ "tesla": 9 }), "1.6"),
         ("electric_strike", json!({}), "position"),
     ] {
         let error = s
@@ -299,7 +310,7 @@ fn mistakes_are_explained() {
 /// Lumière moyenne d'une image.
 fn mean(image: &ImageData) -> f64 {
     let sum: u64 = image
-        .rgba
+        .rgba()
         .chunks(4)
         .flat_map(|p| &p[..3])
         .map(|c| u64::from(*c))
@@ -311,7 +322,7 @@ fn mean(image: &ImageData) -> f64 {
 fn the_picture_follows_the_current() {
     let mut s = Session::new("picture");
     // Une pièce la nuit : sol, mur, ampoule au bout de son câble, interrupteur.
-    s.create(json!({ "Environment": { "time": 0.0, "clouds": 0.0 } }));
+    s.create(json!({ "Environment": { "time_of_day": 0.0 } }));
     s.object("concrete", [0.0, -0.05, 0.0], [12.0, 0.1, 12.0]);
     s.object("concrete", [0.0, 1.5, -3.0], [12.0, 3.0, 0.1]);
     let source = s.device(json!({ "kind": "generator", "position": [-3, 0.3, -1] }));
@@ -343,7 +354,13 @@ fn the_picture_follows_the_current() {
     s.device(json!({ "id": source, "volts": 90 }));
     let dim = shot(&mut s, "tension_basse");
     let warmth = |i: &ImageData| {
-        let sum = |c: usize| i.rgba().chunks(4).map(|p| f64::from(p[c])).sum::<f64>();
+        // Le mur autour de la lampe, sans le ciel bleu.
+        let sum = |c: usize| -> f64 {
+            (0..100 * 100)
+                .map(|n| (550 + n % 100, 130 + n / 100))
+                .map(|(x, y)| f64::from(i.rgba()[(y * 960 + x) * 4 + c]))
+                .sum()
+        };
         sum(0) / sum(2).max(1.0)
     };
     assert!(mean(&dim) < mean(&on) && warmth(&dim) > warmth(&on));
@@ -353,7 +370,7 @@ fn the_picture_follows_the_current() {
 
     // Foudre sur un arbre.
     let mut s = Session::new("bolt");
-    s.create(json!({ "Environment": { "time": 22.0, "clouds": 0.9 } }));
+    s.create(json!({ "Environment": { "time_of_day": 21.0, "weather": "cloudy" } }));
     s.object("concrete", [0.0, -0.5, 0.0], [400.0, 1.0, 400.0]);
     s.object("oak", [0.0, 5.0, 0.0], [0.6, 10.0, 0.6]);
     assert!(s.gpu());

@@ -63,7 +63,18 @@ fn a_cut_turns_off_the_same_district_for_ten_clients() {
     config.bind = [127, 0, 0, 1].into();
     config.port = 0;
     config.slots = 16;
-    config.scene = None;
+    // Un sol en 3D : c'est lui qui fait naître les joueurs dans le même espace.
+    let dir = std::env::temp_dir().join(format!("se-electric-net-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("scenes")).unwrap();
+    let scene = dir.join("scenes/quartiers.sescene");
+    let floor = json!({ "Name": "sol", "Transform3d": { "translation": [0, -0.5, 0] },
+        "Collider3d": { "shape": { "box": { "half_extents": [30, 0.5, 30] } } } });
+    std::fs::write(
+        &scene,
+        json!({ "version": 1, "entities": [{ "components": floor }] }).to_string(),
+    )
+    .unwrap();
+    config.scene = Some(scene);
     let game = GameServer::new(&config).unwrap();
     let udp = game.net.local_addr().unwrap();
     let mut room = Room {

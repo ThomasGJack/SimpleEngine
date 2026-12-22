@@ -279,7 +279,13 @@ fn rebuild(world: &mut World, cache: &mut Cache) {
             let at = t.map_or(Vec3::ZERO, |t| t.translation);
             let mut unit = Unit::new(entity, id, Some(*electric), state, at);
             unit.power = power.copied().unwrap_or_default();
-            unit.fault = unit.power.fault;
+            // Remplacé ou réarmé depuis la dernière mesure : la panne est oubliée.
+            let stopped = electric.burnt
+                || matches!(
+                    electric.device,
+                    Device::Breaker { closed: false, .. } | Device::Generator { on: false, .. }
+                );
+            unit.fault = unit.power.fault.filter(|_| stopped);
             unit
         })
         .collect();

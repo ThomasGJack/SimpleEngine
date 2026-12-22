@@ -98,7 +98,7 @@ fn wire_look(cable: &Cable, power: Option<&Power>) -> MaterialOverride {
         base_color: color,
         metallic,
         roughness,
-        heat: (celsius >= GLOWS).then(|| HeatLook {
+        heat: (celsius >= GLOWS).then_some(HeatLook {
             axis: 0,
             kelvin: [celsius + 273.15; HEAT_POINTS],
             char: 0.0,
