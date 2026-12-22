@@ -315,7 +315,7 @@ fn text_param(ui: &mut Ui, id: egui::Id, value: &Value) -> Option<Value> {
         .as_str()
         .map_or_else(|| value.to_string(), str::to_owned);
     if shown.len() > 400 {
-        ui.label(RichText::new("réglable par MCP (patine_edit)").color(color::MUTED));
+        ui.label(RichText::new("réglable par MCP (patine_edit)").color(color::muted()));
         return None;
     }
     let mut text = (ui.data(|d| d.get_temp::<String>(id))).unwrap_or_else(|| shown.clone());
@@ -423,7 +423,7 @@ impl PatinePanel {
             Sense::click_and_drag(),
         );
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 6.0, color::APP_BG);
+        painter.rect_filled(rect, 6.0, color::app_bg());
         let Some(open) = &mut self.open else {
             return asks;
         };
@@ -489,25 +489,25 @@ impl PatinePanel {
             let fill = if card.note {
                 Color32::from_rgba_unmultiplied(120, 110, 60, 60)
             } else {
-                color::PANEL
+                color::panel()
             };
             painter.rect_filled(r, 6.0 * zoom, fill);
             let head = Rect::from_min_size(r.min, Vec2::new(r.width(), HEADER * zoom));
             let tint = if !card.known {
-                color::ERROR.gamma_multiply(0.5)
+                color::error().gamma_multiply(0.5)
             } else if card.graph {
                 Color32::from_rgb(80, 95, 130)
             } else {
-                color::BORDER
+                color::border()
             };
             painter.rect_filled(head, 6.0 * zoom, tint);
             painter.rect_stroke(
                 r,
                 6.0 * zoom,
                 if selected {
-                    Stroke::new(2.0, color::ACCENT)
+                    Stroke::new(2.0, color::accent())
                 } else {
-                    Stroke::new(1.0, color::BORDER)
+                    Stroke::new(1.0, color::border())
                 },
                 egui::StrokeKind::Inside,
             );
@@ -518,7 +518,7 @@ impl PatinePanel {
                     Align2::LEFT_CENTER,
                     &card.title,
                     FontId::proportional(letters),
-                    color::TEXT,
+                    color::text(),
                 );
             }
             for (output, list) in [(false, &card.inputs), (true, &card.outputs)] {
@@ -536,7 +536,7 @@ impl PatinePanel {
                             align,
                             &port.shortdesc,
                             FontId::proportional(11.0 * zoom),
-                            color::MUTED,
+                            color::muted(),
                         );
                     }
                     let spot = Rect::from_center_size(at, Vec2::splat((16.0 * zoom).max(9.0)));
@@ -584,7 +584,7 @@ impl PatinePanel {
         }
         if let (Some((path, port)), Some(mouse)) = (&self.wire, mouse) {
             if let Some(card) = open.card(path) {
-                curve(place(card.port(*port, true)), mouse, color::ACCENT);
+                curve(place(card.port(*port, true)), mouse, color::accent());
             }
             if released {
                 self.wire = None;
@@ -660,7 +660,7 @@ impl Viewer<'_> {
         let selection: Vec<u64> = self.state.selection().iter().map(|id| id.0).collect();
         ui.label(
             RichText::new("Patine : décrivez une matière, posez-la sur vos objets, réglez-la.")
-                .color(color::MUTED),
+                .color(color::muted()),
         );
         let mut create = false;
         ui.horizontal(|ui| {
@@ -731,7 +731,7 @@ impl Viewer<'_> {
             }
         }
         if !self.ui_state.patine.message.is_empty() {
-            ui.label(RichText::new(&self.ui_state.patine.message).color(color::WARN));
+            ui.label(RichText::new(&self.ui_state.patine.message).color(color::warn()));
         }
         if self.ui_state.patine.open.is_none() {
             return;
@@ -867,7 +867,7 @@ impl Viewer<'_> {
                 RichText::new(
                     "glisser d'une sortie à une entrée : relier ; clic droit sur une entrée : débrancher ; molette : zoom",
                 )
-                .color(color::MUTED),
+                .color(color::muted()),
             );
         });
         for ask in self.ui_state.patine.graph_ui(ui, 320.0) {
@@ -890,7 +890,7 @@ impl Viewer<'_> {
         {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(&card.title).strong());
-                ui.label(RichText::new(path).color(color::MUTED));
+                ui.label(RichText::new(path).color(color::muted()));
                 if card.graph && ui.button("Entrer dans le sous-graphe").clicked() {
                     enter = Some(path.clone());
                 }
@@ -942,7 +942,7 @@ impl Viewer<'_> {
                     }
                     ui.label(&found.label)
                         .on_hover_text(format!("{}\n{}", found.name, found.description));
-                    ui.label(RichText::new(&found.place).color(color::MUTED));
+                    ui.label(RichText::new(&found.place).color(color::muted()));
                 });
             }
         }
