@@ -308,7 +308,10 @@ pub fn kind_parts(kind: VehicleKind) -> Vec<Part> {
             p
         }
         // Dessinés depuis leurs pièces ([`crate::workshop::glb`]).
-        VehicleKind::Helicopter | VehicleKind::Submarine | VehicleKind::Spaceship => Vec::new(),
+        VehicleKind::Helicopter
+        | VehicleKind::Submarine
+        | VehicleKind::Spaceship
+        | VehicleKind::Aerostat => Vec::new(),
     }
 }
 
