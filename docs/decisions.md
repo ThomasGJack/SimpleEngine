@@ -1038,6 +1038,7 @@ donne les mêmes fichiers.
 | Isolé dans la foule d'en face | Celui que la foule emporte à reculons, sans personne de son côté autour de lui, compte comme arrêté : on le contourne | Tenir sa place dès qu'on recule créait des embouteillages ; le critère tient sur 16 placements de départ différents |
 | Choix de la file | Refait tous les quatre ticks, ou tout de suite si l'on est freiné | Même résultat, calcul divisé par deux |
 | Tourner en rond | Sans se rapprocher du but pendant 3 s, un PNJ va droit devant et les gens à l'arrêt s'écartent ; tout près d'un but occupé, il s'arrête | Pièce bondée, sortie d'ascenseur |
+| Nouvelles du quartier (phase 163) | On parle plus entre voisins, et d'abord à ceux près de chez qui le fait s'est produit | « Le vol est connu du voisinage le lendemain » ne tenait que dans certaines villes (38 à 86 % selon la graine) ; il tient maintenant dans les huit villes essayées |
 | Ville `lives.town` | Un poste par personne sur son lieu de travail, 45 élèves par école au plus | Les corps ne se traversent plus : 94 élèves ne tenaient pas dans une pièce de 8 m sur 7 |
 | Files d'attente | L'état est dans l'ECS (`NavQueueTicket` sur chaque personne) ; 1,1 m entre deux personnes par défaut | Survit à un redémarrage ; un passant peut encore couper la file |
 | Groupes | Le chef a un vrai chemin, les autres visent une place autour de lui sans calcul de chemin tant qu'ils la voient ; la place revient au plus proche | Peu coûteux, et personne ne se croise pour changer de côté |

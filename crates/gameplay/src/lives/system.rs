@@ -195,6 +195,15 @@ struct Spot {
     burning: bool,
 }
 
+/// Entre voisins, on parle plus volontiers qu'entre inconnus (un ami vaut 1).
+const NEIGHBOUR_BOND: f64 = 0.8;
+/// Intérêt d'une nouvelle pour celui près de chez qui elle s'est passée.
+const LOCAL_NEWS: f32 = 6.0;
+/// « Près de chez soi » (m).
+const AREA: f32 = 40.0;
+/// Deux maisons sont voisines jusqu'à cette distance (m).
+const NEXT_DOOR: f32 = 30.0;
+
 /// Rayon utile d'une pièce (m).
 const ROOM: f32 = 3.0;
 
@@ -207,6 +216,7 @@ struct Person {
     /// Son rang parmi ceux qui travaillent au même endroit, et leur nombre.
     seat: (u32, u32),
     work: Option<EntityId>,
+    home: Option<EntityId>,
 }
 
 fn within(hours: [f32; 2], h: f32) -> bool {
@@ -257,6 +267,7 @@ pub fn lives_system(world: &mut World) {
                 near: npc.is_none_or(|n| n.lod < 2),
                 seat: (0, 1),
                 work: r.work,
+                home: r.home,
             });
         }
     }
@@ -619,6 +630,14 @@ fn walk_unseen(world: &mut World, me: &Person, metres: f32) {
     }
 }
 
+/// Habitent-ils l'un près de l'autre ?
+fn near_homes(around: &Around<'_>, a: &Person, b: &Person) -> bool {
+    match (around.spot(a.home), around.spot(b.home)) {
+        (Some(x), Some(y)) => x.at.distance(y.at) <= NEXT_DOOR,
+        _ => false,
+    }
+}
+
 /// Donne à chacun son rang sur son lieu de travail (`people` est trié par identifiant).
 fn seat_workers(people: &mut [Person]) {
     let mut taken: HashMap<EntityId, u32> = HashMap::new();
@@ -784,7 +803,12 @@ fn chat(
             continue;
         }
         let concerned = f.victim == Some(other.id);
-        let juice = f.gravity * certainty + if concerned { 100.0 } else { 0.0 };
+        // Ce qui s'est passé près de chez quelqu'un l'intéresse davantage.
+        let local = around
+            .spot(other.home)
+            .is_some_and(|h| h.at.distance(f.position) <= AREA);
+        let juice = f.gravity * certainty * if local { LOCAL_NEWS } else { 1.0 }
+            + if concerned { 100.0 } else { 0.0 };
         if best.is_none_or(|b| juice > b.0) {
             best = Some((juice, f, k));
         }
@@ -800,6 +824,8 @@ fn chat(
         1.5
     } else if life.friends.contains(&other.id) {
         1.0
+    } else if near_homes(around, me, other) {
+        NEIGHBOUR_BOND
     } else {
         0.35
     };
