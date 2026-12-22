@@ -264,8 +264,7 @@ pub(super) fn game_hours(c: &DayCycle) -> f64 {
 }
 
 pub(super) fn clock(world: &mut World) -> DayCycle {
-    let mut q = world.query::<&DayCycle>();
-    q.iter(world).next().cloned().unwrap_or_else(|| DayCycle {
+    DayCycle::now(world).unwrap_or_else(|| DayCycle {
         time: 600.0,
         ..DayCycle::default()
     })
@@ -515,8 +514,8 @@ pub(super) fn teach(
     };
     let mut memory = tx.get::<LifeMemory>(id)?.unwrap_or_default();
     let mut relations = tx.get::<Relationships>(id)?.unwrap_or_default();
-    let day = tx.singleton::<DayCycle>();
-    let now = game_hours(&tx.get::<DayCycle>(day)?.unwrap_or_default());
+    tx.singleton::<DayCycle>();
+    let now = game_hours(&DayCycle::now(tx.world_mut()).unwrap_or_default());
     let certainty = match via {
         Via::Told(_) => TOLD_CERTAINTY,
         Via::Heard => 0.8,

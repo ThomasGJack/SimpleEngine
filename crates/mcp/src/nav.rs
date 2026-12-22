@@ -84,7 +84,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "crowd_spawn",
-            description: "Fait apparaître `count` PNJ (1 à 5000) sur les rues de la ville (ou dans `min`/`max` [x, z]), qui marchent seuls à 20 Hz : `mode` « path » (A* individuel), « flow » (flow fields partagés par destination, pour les foules) ou « mixed » (moitié-moitié, défaut). Destinations : lieux remarquables (Landmark) les plus proches (`nearest`, défaut 3) si la scène en a, sinon promenade dans un rayon `wander_radius` (défaut 60 m). `speed` [min, max] m/s (défaut [1,2, 1,8]), `seed`, `model` (.glb, défaut le PNJ du kit). `y` : étage où ils apparaissent (hauteur du sol). `wander: false` : ils attendent sur place un crowd_goto. `size` : taille d'agent donnée à nav_build. Renvoie leurs `ids`, à donner à crowd_goto, crowd_join ou crowd_group. Demande un navmesh (nav_build). Annulable d'un undo.",
+            description: "Fait apparaître `count` PNJ (1 à 5000) sur les rues de la ville (ou dans `min`/`max` [x, z]), qui marchent seuls à 20 Hz : `mode` « path » (A* individuel), « flow » (flow fields partagés par destination, pour les foules) ou « mixed » (moitié-moitié, défaut). Destinations : lieux remarquables (Landmark) les plus proches (`nearest`, défaut 3) si la scène en a, sinon promenade dans un rayon `wander_radius` (défaut 60 m). `speed` [min, max] m/s (défaut [1,2, 1,8]), `seed`, `model` (.glb, défaut le PNJ du kit, sans animation) : un modèle qui a un clip de marche (ex. models/personnage_lod0.glb) marche vraiment (Animator, CrowdGait) et chaque PNJ reçoit sa propre apparence (CrowdLook). `y` : étage où ils apparaissent (hauteur du sol). `wander: false` : ils attendent sur place un crowd_goto. `size` : taille d'agent donnée à nav_build. Renvoie leurs `ids`, à donner à crowd_goto, crowd_join ou crowd_group. Demande un navmesh (nav_build). Annulable d'un undo.",
             schema: object(
                 json!({
                     "count": { "type": "integer", "minimum": 1, "maximum": MAX_SPAWN },
@@ -432,6 +432,7 @@ impl ToolContext<'_> {
             (None, None) => None,
             _ => return Err("donnez « min » ET « max » [x, z], ou aucun des deux".to_owned()),
         };
+        let gait = self.walking_gait(&model)?;
         let world = &mut self.engine.world;
         if world.get_resource::<NavWorld>().is_none() {
             return Err(no_navmesh());
@@ -538,10 +539,14 @@ impl ToolContext<'_> {
                 "Transform3d".into(),
                 json!({"translation": p, "rotation": [0.0, rng.range(0.0, 360.0), 0.0]}),
             );
-            c.insert(
-                "Model3d".into(),
-                json!({ "model": model, "tint": tint(&mut rng) }),
-            );
+            let tint = tint(&mut rng);
+            if let Some(gait) = &gait {
+                let own = seed.wrapping_add(i as u64 * 7919);
+                c.insert("Model3d".into(), json!({ "model": model }));
+                c.extend(crate::crowd::walker_components(gait, own));
+            } else {
+                c.insert("Model3d".into(), json!({ "model": model, "tint": tint }));
+            }
             c.insert(
                 "NavAgent".into(),
                 serde_json::to_value(&agent).unwrap_or_default(),

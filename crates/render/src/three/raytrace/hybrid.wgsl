@@ -273,8 +273,8 @@ fn matte(p: vec3<f32>, n: vec3<f32>, m: HitMaterial) -> vec3<f32> {
     if params.sun_dir.w > 0.5 {
         let to_light = -normalize(params.sun_dir.xyz);
         let n_dot_l = dot(n, to_light);
-        if n_dot_l > 0.0 && !occluded(origin, to_light, 2000.0) {
-            e += params.sun_color.rgb * (n_dot_l / PI * light_through(origin, to_light, 2000.0));
+        if n_dot_l > 0.0 {
+            e += params.sun_color.rgb * (n_dot_l / PI * light_past(origin, to_light, 2000.0));
         }
     }
     let light = e + gathered(origin, n);
