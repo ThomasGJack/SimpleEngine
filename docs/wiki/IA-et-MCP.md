@@ -25,7 +25,7 @@ Le **MCP** (Model Context Protocol) est un protocole ouvert qui permet à un ass
 | Véhicules | `vehicle_spawn`, `vehicle_set_params`, `vehicle_bench`, `vehicle_status` ([Voitures réalistes](Voitures-realistes)) |
 | Pixel art | `sprite_create`, `sprite_draw`, `sprite_recolor`, `sprite_preview`, `anim_add_frame`, `anim_generate` |
 | Build | `build_game`, `build_status` |
-| Fiabilité | `system_list`, `system_enable`, `test_panic`, `upgrade_files`, `session_record`, `session_stop`, `session_replay` |
+| Fiabilité | `system_list`, `system_enable`, `tick_threads`, `test_panic`, `upgrade_files`, `session_record`, `session_stop`, `session_replay` |
 | Découverte | `find_tools` (chercher un outil), `tool_coverage` (couverture par domaine) |
 
 Et aussi : rendu, terrain, végétation, villes, animation, personnages, UI, audio, cinématiques, administration, déploiement… `find_tools` donne la liste à jour.

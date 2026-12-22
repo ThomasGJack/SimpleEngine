@@ -14,6 +14,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
+- [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
 - [ui](#ui) : Écrans et menus du jeu (6)
 - [nav](#nav) : Déplacement des personnages (7)
@@ -841,6 +842,77 @@ Reflet selon l'angle (degrés) et couleur selon l'épaisseur (mètres) d'un liqu
 ```lua
 local eau = liquid.optics({ liquid = "eau", angles = { 0, 80 } })
 log.info("reflet de face", eau.reflectance_by_angle["0"])
+```
+
+## wind
+
+Vent réel : force, abris, ventilateurs, drapeaux.
+
+### wind.set
+
+`wind.set(args: {beaufort: number?, from: string?, speed: number?, x: number?, z: number?, gusts: number?, ground: string?}): EntityId`
+
+Règle le vent : force de 0 à 12 (Beaufort) et point cardinal d'où il vient, ou vitesse en m/s.
+
+```lua
+wind.set({ beaufort = 7, from = "ouest", ground = "plaine" })
+```
+
+### wind.source
+
+`wind.source(args: {id: EntityId?, name: string?, kind: string?, position: {number}?, direction: {number}?, radius: number?, speed: number?, height: number?, on: boolean?}): EntityId`
+
+Crée ou modifie un vent local : "fan" (ventilateur), "rotor" (hélicoptère) ou "tornado".
+
+```lua
+local ventilo = wind.source({ kind = "fan", position = { 0, 1, 0 }, direction = { 0, 0, 1 }, speed = 12 })
+wind.source({ id = ventilo, on = false })
+```
+
+### wind.cloth
+
+`wind.cloth(args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, size: {number}?, pins: string?, density: number?, colors: {{number}}?}): EntityId`
+
+Crée ou modifie un tissu dans le vent : "side" (drapeau), "top" (rideau) ou "corners" (voile).
+
+```lua
+local drapeau = wind.cloth({ position = { 0, 6, 0 }, size = { 1.8, 1.2 }, colors = { { 0, 0.1, 0.5 }, { 1, 1, 1 }, { 0.8, 0, 0.05 } } })
+log.info("drapeau", drapeau)
+```
+
+### wind.at
+
+`wind.at(position: {number}): {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, height: number, position: {number}, sound: {roar: number, whistle: number, whistle_hz: number, leaves: number}}`
+
+Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri, sound donne la force du souffle, du sifflement et du feuillage (0 à 1).
+
+```lua
+function on_start(self: EntityId)
+    wind.set({ beaufort = 5, from = "nord" })
+    timer.after(0.5, "mesurer")
+end
+function mesurer(self: EntityId)
+    log.info("vent", wind.at({ 0, 2, 0 }).speed)
+end
+```
+
+### wind.push
+
+`wind.push(id: EntityId): {newtons: number, weight: number, force: {number}, wind: {number}, velocity: {number}, id: EntityId}`
+
+Poussée du vent sur un objet, en newtons, avec son poids pour comparer.
+
+```lua
+function on_start(self: EntityId)
+    wind.set({ beaufort = 10, from = "ouest" })
+    timer.after(0.5, "mesurer")
+end
+function mesurer(self: EntityId)
+    local vent = wind.push(self)
+    if vent.newtons > vent.weight then
+        log.warn("il s'envole")
+    end
+end
 ```
 
 ## camera

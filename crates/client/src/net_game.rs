@@ -617,6 +617,7 @@ pub struct NetSession {
     options: NetOptions,
     started: Instant,
     last_state: ClientState,
+    wind: crate::wind_sound::WindVoices,
     last_notice: Option<(bool, u32)>,
     /// Phase 36 : chat reçu (journal, bulles) et voix mixée.
     pub chat: ChatOverlay,
@@ -691,6 +692,11 @@ impl NetSession {
         engine
             .world
             .insert_resource(se_physics::Physics3d::default());
+        // Phase 158 : le même vent que le serveur, sans pousser les objets reçus.
+        engine.world.insert_resource(se_wind::WindConfig {
+            trust_marks: true,
+            ..se_wind::WindConfig::default()
+        });
         se_script_api::install_world(&mut engine.world, &mut engine.registry)?;
         engine.world.insert_resource(se_script_api::NetRole::Client);
         // Phase 84 : mains des joueurs VR et objets tenus.
@@ -726,6 +732,7 @@ impl NetSession {
             options,
             started: Instant::now(),
             last_state: ClientState::Connecting,
+            wind: crate::wind_sound::WindVoices::default(),
             last_notice: None,
             camera3d: None,
             vehicles: se_vehicle::VehicleClient::new(),
@@ -781,6 +788,13 @@ impl NetSession {
         }
         se_terrain::terrain_solids_system(&mut self.engine.world);
         se_walk::ClientCharacters::mirror(&mut self.engine.world);
+        se_wind::refresh_field(&mut self.engine.world);
+        if let Some(tick) = self.net.display_tick() {
+            let now = tick / self.net.tick_rate();
+            self.engine
+                .world
+                .insert_resource(crate::flag_view::DisplayClock(now));
+        }
         self.scripts
             .frame(&mut self.net, &mut self.engine.world, dt);
         self.chat.receive(&mut self.net, dt.as_secs_f64());
@@ -857,6 +871,20 @@ impl NetSession {
                     eprintln!("son : {warning}");
                 }
             }
+        }
+    }
+
+    /// Fait entendre le vent du lieu (phase 158 ; `audio` est créé au premier souffle).
+    pub fn play_wind(&mut self, audio: &mut Option<se_audio::AudioEngine>) {
+        if !self.wind.listen(&mut self.engine.world) {
+            return;
+        }
+        if audio.is_none() {
+            *audio = se_audio::AudioEngine::new_or_silent().ok();
+        }
+        if let Some(audio) = audio {
+            // Carte son saturée : le vent réessaie à l'image suivante.
+            let _ = self.wind.play(audio);
         }
     }
 
@@ -1191,6 +1219,8 @@ struct NetApp {
     /// d'affichage ; origine des positions (secondes) ; début et position de la dernière image.
     shown: Option<Shown>,
     clock: DisplayClock,
+    /// Durée du tour précédent, s'il était long.
+    heavy: Duration,
     epoch: Instant,
     last_drawn: Instant,
     drawn_at: f64,
@@ -1497,7 +1527,9 @@ impl NetApp {
         } else {
             spent.max(turn)
         };
-        self.clock.ticked(heavy, Duration::from_millis(250));
+        // Un tour long isolé (chargement) ne compte pas : il en faut deux de suite.
+        let steady = heavy.min(std::mem::replace(&mut self.heavy, heavy));
+        self.clock.ticked(steady, Duration::from_millis(250));
     }
 
     /// Durée depuis l'image précédente, pour le bilan de `--seconds`.
@@ -1528,6 +1560,7 @@ impl NetApp {
         self.session.frame(dt, keys);
         let quit = racing && self.race_frame(size);
         self.session.play_audio(&mut self.audio, dt);
+        self.session.play_wind(&mut self.audio);
         if let Some(position) = self.session.player_position() {
             self.camera = Camera2d::new(position, self.session.options.view_height);
         }
@@ -1591,6 +1624,15 @@ impl NetApp {
                 &camera,
                 size,
             )?);
+            // La liste de modèles de l'image d'avant resert ; en logique longue, cette image est
+            // encore à l'écran et n'en prête qu'une copie.
+            if self.clock.lag().is_zero() {
+                if let Some(shown) = self.shown.take() {
+                    shown.recycle(&mut self.models);
+                }
+            } else if let Some(shown) = &self.shown {
+                shown.lend_copy(&mut self.models);
+            }
             let frame = view3d::extract_window(
                 renderer,
                 &mut self.session.engine.world,
@@ -1897,6 +1939,7 @@ fn run_window(options: NetOptions) -> Result<()> {
         last_frame: now,
         shown: None,
         clock: DisplayClock::default(),
+        heavy: Duration::ZERO,
         epoch: now,
         last_drawn: now,
         drawn_at: 0.0,

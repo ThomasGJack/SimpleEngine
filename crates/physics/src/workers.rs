@@ -7,7 +7,8 @@
 /// Corps éveillés à partir desquels plusieurs fils vont plus vite qu'un seul.
 #[cfg(not(target_arch = "wasm32"))]
 const WORTH_IT: usize = 400;
-/// Corps éveillés qui occupent bien un fil de plus.
+/// Corps éveillés qui occupent bien un fil. Mesuré sur 8 cœurs (16 fils) : 1 600 corps vont
+/// aussi vite sur 8 fils que sur 16, 5 000 y gagnent encore 8 %.
 #[cfg(not(target_arch = "wasm32"))]
 const PER_THREAD: usize = 200;
 
@@ -30,7 +31,7 @@ impl Workers {
             return 1;
         }
         let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-        (active / PER_THREAD + 1).next_power_of_two().min(cores)
+        (active / PER_THREAD).next_power_of_two().min(cores)
     }
 
     /// Lance `work` sur le bon nombre de fils. Renvoie aussi ce nombre.

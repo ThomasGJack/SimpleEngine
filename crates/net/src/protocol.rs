@@ -428,6 +428,9 @@ pub enum ServerMessage {
     Environment {
         /// État complet.
         environment: se_ecs::Environment,
+        /// Tick serveur de cet état : place les rafales au même endroit chez tous (phase 158).
+        #[serde(default)]
+        tick: u32,
     },
     /// Phase 65 : message d'un module de gameplay du serveur (ex. `living_city` : réglages de
     /// la ville, dont le client génère le décor), opaque pour le réseau.
