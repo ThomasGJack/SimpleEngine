@@ -492,6 +492,17 @@ fn folder(args: &Map<String, Value>) -> Result<PathBuf, String> {
     }
 }
 
+/// Outils qui font avancer le jeu le temps d'une mesure ou d'un enregistrement.
+fn plays_to_measure(request: &McpRequest) -> bool {
+    match request.tool.as_str() {
+        "audio_record" | "brain_record_demo" | "check_flashes" => true,
+        "perf_baseline" | "perf_check" | "replay_record" | "session_record" => {
+            request.args.get("ticks").is_some_and(|t| !t.is_null())
+        }
+        _ => false,
+    }
+}
+
 impl EditorState {
     /// Changer de projet sans perdre de travail : refuse s'il reste des modifications.
     fn check_saved(&self, args: &Map<String, Value>) -> Result<(), String> {
@@ -1092,6 +1103,15 @@ impl EditorState {
             "run" | "step" | "press_action" | "touch_play" | "record_video" | "race_control"
         ) {
             self.remember_scene();
+        }
+        if self.mode() == PlayMode::Edit && plays_to_measure(&request) {
+            // Une mesure fait avancer le jeu : la scène éditée revient juste après.
+            self.remember_scene();
+            if let Some(request) = self.handle_editor_tool(request) {
+                self.dispatch_tool(request);
+            }
+            self.stop();
+            return None;
         }
         if self.mode() != PlayMode::Edit {
             match request.tool.as_str() {

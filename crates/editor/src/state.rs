@@ -1339,7 +1339,7 @@ impl EditorState {
 
     /// Exécute un outil générique de `se_mcp`, puis fait suivre l'éditeur : fichier ouvert,
     /// scène enregistrée ou non.
-    fn dispatch_tool(&mut self, request: se_mcp::McpRequest) {
+    pub(crate) fn dispatch_tool(&mut self, request: se_mcp::McpRequest) {
         let tool = request.tool.clone();
         let target = request
             .args

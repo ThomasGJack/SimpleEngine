@@ -427,6 +427,9 @@ pub fn run_for_command(
     let mut tx = Tx::new(world, format!("{} ({})", def.luau_name(), "IA"));
     let value = (def.run)(&mut tx, &Args(&map))?;
     let (command, events) = tx.finish().into_command();
+    // Une lecture peut préparer un registre par défaut (heure, centrale) : l'IA qui regarde la
+    // scène ne la change pas.
+    let command = command.filter(|_| def.kind != ServiceKind::Read);
     Ok((value, command, events))
 }
 
