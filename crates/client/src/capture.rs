@@ -13,11 +13,12 @@ use se_render2d::Renderer2d;
 
 /// Rend la scène dans une image, avec son propre contexte GPU (indépendant de la fenêtre).
 pub struct Capturer {
-    renderer: Option<(u32, u32, OffscreenRenderer)>,
+    /// À part en mémoire, comme le rendu 2D : ils pèsent des dizaines de Ko chacun.
+    renderer: Option<(u32, u32, Box<OffscreenRenderer>)>,
     textures: SceneTextures,
     models: SceneModels,
     /// Phase 25 : rendu 2D éclairé (créé à la première scène 2D avancée).
-    lit2d: Option<(Renderer2d, Scene2d)>,
+    lit2d: Option<Box<(Renderer2d, Scene2d)>>,
     asset_root: std::path::PathBuf,
     filter: TextureFilter,
     /// Dernière synchronisation du streaming (réappliquée si le contexte GPU change).
@@ -138,7 +139,7 @@ impl Capturer {
             let mut renderer = OffscreenRenderer::new(size.0, size.1)
                 .map_err(|e| format!("capture impossible : {e}"))?;
             renderer.sprites_mut().set_default_filter(self.filter);
-            self.renderer = Some((size.0, size.1, renderer));
+            self.renderer = Some((size.0, size.1, Box::new(renderer)));
             // Nouveau contexte GPU : les textures doivent être rechargées.
             self.textures = SceneTextures::new(self.asset_root.clone());
             self.models.gpu_lost();
@@ -239,11 +240,12 @@ impl Capturer {
             return image.to_png().map_err(|e| e.to_string());
         }
         if advanced {
-            let (r2d, scene) = self.lit2d.get_or_insert_with(|| {
+            let lit2d = self.lit2d.get_or_insert_with(|| {
                 let mut r2d = Renderer2d::new(renderer.gpu(), renderer.format());
                 r2d.set_default_filter(self.filter);
-                (r2d, Scene2d::new(self.asset_root.clone()))
+                Box::new((r2d, Scene2d::new(self.asset_root.clone())))
             });
+            let (r2d, scene) = &mut **lit2d;
             r2d.color_matrix = crate::accessibility::color_matrix(&engine.world);
             let alpha = engine.alpha();
             let time = view2d::scene_time(engine);

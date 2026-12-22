@@ -501,7 +501,7 @@ fn entity_name(state: &mut EditorState, id: EntityId) -> String {
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-const ENGINE_COMPONENTS: [&str; 31] = [
+const ENGINE_COMPONENTS: [&str; 34] = [
     "CameraFollow",
     "Combatant",
     "Crafting",
@@ -509,6 +509,7 @@ const ENGINE_COMPONENTS: [&str; 31] = [
     "DialogueState",
     "DungeonInstance",
     "Emote",
+    "FlowField",
     "GasPiston",
     "Held",
     "HerdMember",
@@ -518,6 +519,7 @@ const ENGINE_COMPONENTS: [&str; 31] = [
     "JointLine",
     "LifeActivity",
     "Monster",
+    "LiquidDrops",
     "NavGroup",
     "NavQueueTicket",
     "NavTrip",
@@ -531,6 +533,7 @@ const ENGINE_COMPONENTS: [&str; 31] = [
     "Seats",
     "SoftShape",
     "Terrain",
+    "TerrainWear",
     "VehicleRigging",
     "WetFilm",
 ];
@@ -553,6 +556,9 @@ fn default_component(name: &str) -> Value {
         "Joints2d" | "Joints3d" => json!({"links": []}),
         "Vehicle" => json!({"params": {"car": {}}}),
         "LiquidTank" => json!({"size": [1, 1, 1]}),
+        "LiquidFlow" => json!({"size": [40, 40]}),
+        "LiquidGate" => json!({"width": 4, "height": 2}),
+        "LiquidSource" => json!({"rate": 0.1}),
         "Health" => json!({"current": 100, "max": 100}),
         "Weapon" => json!({"damage": 25, "range": 30, "cooldown_ticks": 4, "ammo": 30}),
         "Creature" => json!({"kind": "loup", "health": 50}),
