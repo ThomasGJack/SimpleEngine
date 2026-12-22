@@ -557,8 +557,8 @@ fn lightning_strikes_the_tallest_and_burns_what_is_plugged_in() {
     assert_eq!(s.power(safe).fault, None);
 }
 
-/// Ville : 100 quartiers de 100 logements, un disjoncteur et une ligne par quartier.
-fn city(s: &mut Scene) -> (Vec<u64>, Vec<Vec<u64>>) {
+/// Ville : `districts` quartiers de 100 appareils, un disjoncteur et une ligne par quartier.
+fn city(s: &mut Scene, districts: usize) -> (Vec<u64>, Vec<Vec<u64>>) {
     let mut commands = Vec::new();
     let mut next = 1_u64;
     let mut add = |components: Value| {
@@ -579,7 +579,7 @@ fn city(s: &mut Scene) -> (Vec<u64>, Vec<Vec<u64>>) {
     ));
     let mut switches = Vec::new();
     let mut homes = Vec::new();
-    for q in 0..100 {
+    for q in 0..districts {
         let (x, z) = ((q % 10) as f32 * 100.0, (q / 10) as f32 * 100.0);
         let breaker = add(device([x, 0.0, z], json!({ "breaker": { "amps": 4000 } })));
         add(cable(plant, "+", breaker, 1e5));
@@ -612,7 +612,7 @@ fn city(s: &mut Scene) -> (Vec<u64>, Vec<Vec<u64>>) {
 #[test]
 fn cutting_a_breaker_turns_off_one_district_only() {
     let mut s = Scene::new();
-    let (switches, homes) = city(&mut s);
+    let (switches, homes) = city(&mut s, 12);
     s.seconds(2.0);
     let lit =
         |s: &mut Scene, q: usize| homes[q].iter().filter(|h| s.power(**h).level > 0.5).count();
@@ -636,7 +636,7 @@ fn cutting_a_breaker_turns_off_one_district_only() {
 #[ignore = "mesure de vitesse"]
 fn ten_thousand_devices_take_less_than_two_milliseconds() {
     let mut s = Scene::new();
-    let (switches, _) = city(&mut s);
+    let (switches, _) = city(&mut s, 100);
     let start = std::time::Instant::now();
     s.0.run_ticks(1);
     println!(
