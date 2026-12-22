@@ -51,6 +51,7 @@ mod scatter;
 mod smoke_fire;
 mod smoke_fire_text;
 mod ui_label;
+mod wind;
 
 pub use bevy_ecs;
 pub use body::{BoneSocket, HandTarget, LOOK_AT, LookAt, REACH, Reach, map_body_targets};
@@ -104,3 +105,4 @@ pub use smoke_fire::{
 };
 pub use smoke_fire_text::{FireEffect, fire_from_text, sparks};
 pub use ui_label::{LabelAnchor, UiLabel};
+pub use wind::{ClothPins, WindBlocker, WindCloth, WindSource, WindSourceKind};

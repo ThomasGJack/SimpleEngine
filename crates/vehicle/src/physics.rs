@@ -68,6 +68,8 @@ pub fn step(
             Core::Machine(m) => crate::machine::step(b, m, state, input, ground, dt),
         },
     };
+    let driven = input.x != 0 || input.y != 0;
+    crate::wind::blow(params, &mut next, driven, ground, dt);
     next.last_buttons = input.buttons;
     if let VehicleParams::Plane(_) = params {
         crash_on_walls(params, state, &mut next, ground);
@@ -213,7 +215,7 @@ pub fn wrap_angle(a: f32) -> f32 {
 }
 
 /// Avant à plat (lacet seul) et droite.
-fn heading(yaw: f32) -> (Vec3, Vec3) {
+pub(crate) fn heading(yaw: f32) -> (Vec3, Vec3) {
     let (s, c) = yaw.sin_cos();
     (Vec3::new(-s, 0.0, -c), Vec3::new(c, 0.0, -s))
 }
@@ -847,7 +849,8 @@ pub fn initial_state(
             state.throttle = 0.7;
             state.machine.gas = 0.7;
             state.speed = m.stall_speed().unwrap_or(20.0) * 1.5;
-            state.velocity = plane_forward(yaw, 0.0) * state.speed;
+            // Il vole depuis un moment : la masse d'air l'emporte déjà.
+            state.velocity = plane_forward(yaw, 0.0) * state.speed + ground.wind(state.position);
         } else {
             state.throttle = (1.0 / (1.0 + m.hover_margin())).clamp(0.0, 1.0);
         }
@@ -885,6 +888,77 @@ mod tests {
 
     fn start(kind: VehicleKind, ground: &dyn Ground, at: Vec2) -> VehicleState {
         initial_state(&VehicleParams::default_for(kind), ground, at, None, 0.0)
+    }
+
+    /// Sol plat (et lac profond) sous un vent d'ouest.
+    struct Windy(f32, bool);
+    impl Ground for Windy {
+        fn height(&self, _x: f32, _z: f32) -> f32 {
+            if self.1 { -5.0 } else { 0.0 }
+        }
+        fn water_level(&self, _x: f32, _z: f32) -> Option<f32> {
+            self.1.then_some(0.0)
+        }
+        fn wind(&self, _p: Vec3) -> Vec3 {
+            Vec3::X * self.0
+        }
+    }
+
+    #[test]
+    fn wind_drifts_boats_and_planes_but_not_a_parked_car() {
+        let still = MoveInput::default();
+        let moved = |kind, wind, lake, at: VehicleState, input| {
+            let ground = Windy(wind, lake);
+            run(kind, &ground, at, input, 200).position.x - at.position.x
+        };
+        let car = start(VehicleKind::Car, &Windy(0.0, false), Vec2::ZERO);
+        assert!(moved(VehicleKind::Car, 30.0, false, car, still).abs() < 0.05);
+        // Un ouragan de 90 m/s emporte une voiture.
+        assert!(moved(VehicleKind::Car, 90.0, false, car, still) > 5.0);
+        let boat = start(VehicleKind::Boat, &Windy(0.0, true), Vec2::ZERO);
+        let drift = moved(VehicleKind::Boat, 15.0, true, boat, still);
+        assert!((0.3..20.0).contains(&drift), "bateau : {drift} m en 10 s");
+        // Cap au nord par vent d'ouest : l'avion dérive de tout le chemin fait par l'air.
+        let mut plane = start(VehicleKind::Plane, &Windy(0.0, false), Vec2::ZERO);
+        plane.position.y = 150.0;
+        plane.speed = 60.0;
+        plane.throttle = 0.7;
+        plane.velocity = Vec3::NEG_Z * 60.0;
+        plane.flags = 0;
+        let calm = moved(VehicleKind::Plane, 0.0, false, plane, still);
+        let drift = moved(VehicleKind::Plane, 10.0, false, plane, still) - calm;
+        assert!((drift - 100.0).abs() < 2.0, "avion : {drift} m en 10 s");
+    }
+
+    #[test]
+    fn a_realistic_car_feels_the_wind() {
+        let mut real = RealCarParams::preset("berline").unwrap();
+        // Vent de travers (X), voiture cap au nord, ou de face quand elle va vers l'ouest.
+        let after = |p: &RealCarParams, wind: f32, yaw: f32, throttle: i8, seconds: f32| {
+            let params = VehicleParams::RealCar(*p);
+            let ground = Windy(wind, false);
+            let mut s = initial_state(&params, &ground, Vec2::ZERO, None, yaw);
+            for _ in 0..(seconds * 20.0) as u32 {
+                s = step(&params, &s, drive_input(throttle, 0, 0), &ground, 0.05);
+            }
+            s
+        };
+        let west = std::f32::consts::FRAC_PI_2;
+        for arcade in [0.0, 1.0] {
+            real.arcade = arcade;
+            let calm = after(&real, 0.0, 0.0, 0, 5.0).position.x;
+            let parked = after(&real, 25.0, 0.0, 0, 5.0).position.x;
+            assert!((parked - calm).abs() < 0.1, "garée : {parked} m");
+            let calm = after(&real, 0.0, west, 1, 20.0);
+            let head = after(&real, 15.0, west, 1, 20.0);
+            assert!(calm.position.x < -100.0, "{:?}", calm.position);
+            let lost = calm.ground_speed() - head.ground_speed();
+            assert!((1.0..15.0).contains(&lost), "vent de face : {lost} m/s");
+        }
+        // De travers, les pneus réalistes cèdent un peu ; ceux du modèle arcade tiennent.
+        real.arcade = 0.0;
+        let swept = after(&real, 20.0, 0.0, 1, 10.0).position.x;
+        assert!((0.05..20.0).contains(&swept), "vent de travers : {swept} m");
     }
 
     /// Mur plein au nord de z = −20.

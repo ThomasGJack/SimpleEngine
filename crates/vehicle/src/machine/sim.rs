@@ -31,6 +31,8 @@ pub struct Flow {
     pub warmth: f32,
     /// Humidité qui givre quand il gèle (0 à 1).
     pub icing: f32,
+    /// Vent (m/s, dans le monde).
+    pub wind: Vec3,
 }
 
 impl Flow {
@@ -166,11 +168,12 @@ impl Machine {
         let air = flow.air(body.at.y);
         let mut out = Loads::default();
         let local = body.rotation.inverse() * body.velocity;
+        // Ce que la pièce rencontre dans l'air : sa vitesse, moins le vent.
+        let airborne = body.rotation.inverse() * (body.velocity - flow.wind);
         let mut reaction = 0.0;
         let mut single = 0u32;
         for (at, part, e) in &self.elements {
             let k = self.health(health, *part);
-            let v = local + body.spin.cross(*at);
             let place = body.at + body.rotation * *at;
             let rho = if flow.water.is_some_and(|w| place.y < w) {
                 WATER_DENSITY
@@ -178,6 +181,7 @@ impl Machine {
                 air.density
             };
             let water = rho > LIQUID;
+            let v = if water { local } else { airborne } + body.spin.cross(*at);
             // Commande d'une pièce : chacune aide selon le moment qu'elle peut donner.
             let command = |l: &Lever| {
                 let size = l.moment.length();
@@ -188,18 +192,22 @@ impl Machine {
                 }
             };
             match e {
-                Element::Drag { area } => {
-                    let drag = v * v.abs() * *area * (-0.5 * rho);
-                    let most = gentle(self.mass, v.length());
-                    out.push(*at, drag.clamp_length_max(most.max(1.0)));
+                Element::Drag { area, reach } => {
+                    for end in [-reach, *reach] {
+                        let point = *at + Vec3::Z * end;
+                        let v = v + body.spin.cross(Vec3::Z * end);
+                        let drag = v * v.abs() * *area * (-0.25 * rho);
+                        let most = 0.5 * gentle(self.mass, v.length());
+                        out.push(point, drag.clamp_length_max(most.max(0.5)));
+                    }
                 }
                 Element::Wing(w) => {
                     let v = v + self.wash(*at, rho, water, d.gas * power);
                     let [l, _] = self.levers(*at, e, v, rho, d, k);
                     let c = command(&l) * k;
                     // Les bandes ajoutent elles-mêmes la rotation du véhicule.
-                    let wind = v - body.spin.cross(*at);
-                    let mut air = aero.wing_air(*at, wind, body, rho);
+                    let straight = v - body.spin.cross(*at);
+                    let mut air = aero.wing_air(*at, straight, body, rho);
                     air.control = c * DEFLECTION;
                     let load = w.load(*at, &air);
                     // Une aile trouée porte moins.
@@ -559,10 +567,14 @@ pub fn step(
         .water_level(s.position.x, s.position.z)
         .filter(|w| *w > ground.height(s.position.x, s.position.z));
     let place = s.position;
+    // Une valeur pour tout le pas.
+    let wind = ground.wind(place + Vec3::Y);
+    let wind = if wind.is_finite() { wind } else { Vec3::ZERO };
     let flow = Flow {
         water,
         warmth: ground.warmth(place),
         icing: ground.icing(place),
+        wind,
     };
     let air = flow.air(body.at.y);
     let road = survey(m, &body, s, ground, dt);
@@ -604,11 +616,18 @@ pub fn step(
     let view = View {
         rotation: body.rotation,
         velocity: body.velocity,
-        local: body.rotation.inverse() * body.velocity,
+        // Un avion se pilote à sa vitesse dans l'air ; les autres, par rapport au sol.
+        local: body.rotation.inverse()
+            * if built.family == VehicleKind::Plane && !s.has(FLAG_GROUNDED) {
+                body.velocity - wind
+            } else {
+                body.velocity
+            },
         throttle: n.throttle,
         on_ground: s.has(FLAG_GROUNDED),
         height: lowest,
-        stall,
+        // En virage, l'aile porte plus que le poids.
+        stall: stall / s.roll.cos().max(0.25).sqrt(),
         glide: m.best_glide().map_or(0.0, |(speed, _)| speed),
         power,
     };
@@ -809,7 +828,7 @@ pub fn step(
     if built.flies() {
         let now = Configuration {
             on_ground: touching > 0.0,
-            speed: body.velocity.length(),
+            speed: (body.velocity - wind).length(),
             stall: m.stall_speed().unwrap_or(0.0),
             rise: body.velocity.y,
             height: lowest,

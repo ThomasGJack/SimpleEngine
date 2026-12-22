@@ -29,9 +29,26 @@ Le build produit un dossier prêt à distribuer : le runtime du jeu (sans édite
 
 L'exécutable ne contient aucun chemin de ton ordinateur, donc pas le nom de ton compte : `sebuild` les remplace et le vérifie. Si tu compiles toi-même un programme à distribuer, passe par `sebuild --cargo build --release -p …`, puis `sebuild --check fichier`.
 
+## Android
+
+1. Dans l'éditeur, clique sur **Build Android**. Le fichier `.apk` est dans `dist/android/game`.
+2. Copie-le sur ton téléphone et ouvre-le. Android demande d'autoriser l'installation depuis cette source.
+3. Joue. Les manches et les boutons apparaissent dès que tu touches l'écran.
+
+En ligne de commande : `sebuild mon_jeu.seproj --platform android`.
+
+- **Garde une copie de ta clé de signature.** Elle est créée au premier build, et le bilan du build indique son dossier. Sans elle, tes joueurs ne pourront plus mettre ton jeu à jour. Ne la mets pas dans ton projet.
+- Choisis l'identifiant de l'application avant de publier : voir [Projet sur téléphone](Formats-de-fichiers#projet-sur-téléphone).
+- Il faut Android 9 ou plus récent.
+- Un jeu qui se joue seulement en ligne n'est pas encore accepté. Google Play demande un autre format (`.aab`), pas encore produit.
+
 ## Steam
 
 L'intégration Steam (succès, Steam Cloud, overlay) est dans `se_platform`, derrière l'option de compilation `steam`. Le build `--steam` ajoute `steam_api64.dll` et des scripts `steamcmd` pour envoyer la version sur Steam.
+
+## Suivre son jeu
+
+Plantages, niveaux abandonnés et parties en ligne sans Steam, avec l'accord des joueurs : voir [Suivre son jeu](Suivre-son-jeu).
 
 ## Serveurs en ligne
 

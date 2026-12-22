@@ -189,7 +189,10 @@ impl Foil {
 
         // Plaque plane : portance ½ Cx sin 2α, traînée Cx sin² α.
         let broadside = (1.11 + 0.018 * aspect).min(2.0);
-        let (sin, cos) = angle.sin_cos();
+        // Une gouverne braquée incline la corde d'une aile même décrochée : c'est elle qui sort
+        // un avion de vrille.
+        let tilt = setting.flap_chord.clamp(0.0, 1.0) * setting.flap_angle;
+        let (sin, cos) = (angle + tilt).sin_cos();
         let plate_lift = broadside * sin * cos;
         let plate_drag = self.drag + broadside * sin * sin;
 

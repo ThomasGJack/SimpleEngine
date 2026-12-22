@@ -255,6 +255,7 @@ pub fn auto_flow(script: &str, source: &str) -> ScriptFlow {
                 "on_player_join" => "À l'arrivée d'un joueur".to_owned(),
                 "on_player_leave" => "Au départ d'un joueur".to_owned(),
                 "on_anim_event" => "À un événement de son animation".to_owned(),
+                "on_break" => "Quand il se brise".to_owned(),
                 "on_hurt" => "Quand il est blessé".to_owned(),
                 "on_start" => "Au démarrage".to_owned(),
                 other => format!("Fonction {other}"),

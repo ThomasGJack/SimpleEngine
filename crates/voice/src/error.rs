@@ -13,6 +13,19 @@ pub enum VoiceError {
         /// Taille reçue.
         got: usize,
     },
+    /// Message binaire trop long.
+    #[error("{what} trop longue : {got} octets reçus, {limit} au plus")]
+    TooLong {
+        /// Ce qui était lu.
+        what: &'static str,
+        /// Taille maximale.
+        limit: usize,
+        /// Taille reçue.
+        got: usize,
+    },
+    /// Le codec refuse les données ou le réglage.
+    #[error("codec de la voix : {0}")]
+    Codec(String),
     /// Mode de transmission inconnu.
     #[error("mode de voix {0} inconnu ; modes : 0 proximité, 1 radio, 2 téléphone, 3 canal")]
     UnknownMode(u8),

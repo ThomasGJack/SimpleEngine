@@ -112,7 +112,7 @@ impl Machine {
     ) -> Aero {
         let mut out = Aero::still(flight);
         out.ground = ground;
-        let local = body.rotation.inverse() * body.velocity;
+        let local = body.rotation.inverse() * (body.velocity - flow.wind);
         let rho = flow.air(body.at.y).density;
         // Voilure : la plus grande surface qui porte.
         let (mut lift, mut stalled, mut area) = (0.0, 0.0, 0.0);

@@ -788,6 +788,8 @@ fn machine(
                 };
                 Element::Drag {
                     area: Vec3::new(s.y * s.z * side, s.x * s.z * side, s.x * s.y * front),
+                    // Même moment d'ordre deux qu'une longueur continue.
+                    reach: s.z / 12f32.sqrt(),
                 }
             }
             PartKind::Wing => {

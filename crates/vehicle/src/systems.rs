@@ -34,8 +34,7 @@ fn is_network_driver(world: &World, driver: Option<Entity>) -> bool {
 /// Eau et neige sur la route (0 à 1 chacune), d'après la météo de la scène.
 #[must_use]
 pub fn road_weather(world: &World) -> (f32, f32) {
-    // Une seule entité porte la météo ; en cas de doute, la première.
-    let Some(sky) = world.iter_entities().find_map(|e| e.get::<Environment>()) else {
+    let Some(sky) = crate::solid::only::<Environment>(world) else {
         return (0.0, 0.0);
     };
     let wet = match sky.weather {

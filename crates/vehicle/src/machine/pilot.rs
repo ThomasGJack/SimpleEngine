@@ -108,7 +108,8 @@ pub(super) fn orders(family: VehicleKind, m: &Machine, view: &View, input: MoveI
             let turn = if view.on_ground {
                 0.0
             } else {
-                GRAVITY * bank.tan().clamp(-2.0, 2.0) / speed
+                // Virage coordonné : le nez reste dans l'axe de l'air reçu.
+                GRAVITY * bank.tan().clamp(-2.0, 2.0) / speed - 1.5 * view.local.x / speed
             } + rudder * 0.4;
             o.turn = rates(view.rotation, turn, pitch_rate, roll_rate);
             o.steer = if x != 0.0 { -x } else { rudder };
@@ -123,12 +124,15 @@ pub(super) fn orders(family: VehicleKind, m: &Machine, view: &View, input: MoveI
             // À grande vitesse, il tourne moins vite : l'inclinaison doit suffire.
             let turn = (-x * 0.9 + rudder * 0.6) * (8.0 / ahead.abs().max(8.0));
             // Vers l'avant, le nez baisse ; lâché, il freine jusqu'au vol stationnaire.
-            let nose = if y == 0.0 && view.power < 0.05 && view.height > 25.0 {
+            // Trois secondes avant le sol, il se cabre pour freiner.
+            let flare = (3.0 * -view.velocity.y).max(15.0);
+            let nose = if y == 0.0 && view.power < 0.05 && view.height > flare {
                 // En panne, l'aide prend de la vitesse : le rotor perd moins et la garde pour
                 // l'arrondi.
                 ((ahead - AUTOROTATION_SPEED) * 0.03).clamp(-0.28, 0.2)
             } else if y == 0.0 {
-                let most = if view.height < 3.0 { 0.1 } else { 0.25 };
+                // Près du sol, à plat : la queue ne doit pas toucher.
+                let most = (0.02 + 0.03 * view.height.max(0.0)).min(0.25);
                 (ahead * 0.06).clamp(-most, most)
             } else {
                 -0.28 * y

@@ -130,6 +130,9 @@ pub enum Element {
     Drag {
         /// Surfaces équivalentes.
         area: Vec3,
+        /// Distance des deux points où l'air appuie, devant et derrière le centre (m) :
+        /// une caisse longue freine sa propre rotation.
+        reach: f32,
     },
     /// Surface portante.
     Wing(Wing),
@@ -706,7 +709,7 @@ impl Machine {
         self.elements
             .iter()
             .map(|(_, _, e)| match e {
-                Element::Drag { area } => area.z,
+                Element::Drag { area, .. } => area.z,
                 Element::Wing(w) => crate::flight::wing::WING_DRAG * w.area,
                 Element::Hull(h) => h.drag * h.size.x * h.size.y,
                 _ => 0.0,

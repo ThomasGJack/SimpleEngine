@@ -91,7 +91,12 @@ fn a_mod_published_on_the_portal_installs_in_game() {
         report_threshold: 3,
     };
     let bind: SocketAddr = "127.0.0.1:0".parse().unwrap();
+    // Outils pour les créateurs, ajoutés parce que leur dossier existe (phase 164).
+    let creators = root.join("portail").join(se_portal::CREATORS_DIR);
+    let token = se_creator::server::register_game(&creators, "coffres").unwrap();
     let portal = PortalServer::start(&root.join("portail"), config, bind).unwrap();
+    let api = se_creator::CreatorApi::new(&portal.url(), "coffres", Some(&token)).unwrap();
+    assert_eq!(api.dashboard(30, 7).unwrap()["players"], 0);
     let http = Http {
         agent: ureq::Agent::config_builder()
             .proxy(None)

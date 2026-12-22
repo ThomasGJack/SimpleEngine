@@ -54,6 +54,12 @@ pub trait Ground: Send + Sync {
         self.push_out(center, radius)
     }
 
+    /// Vent moyen en `p` (m/s, phase 158). Par défaut : air immobile.
+    fn wind(&self, p: Vec3) -> Vec3 {
+        let _ = p;
+        Vec3::ZERO
+    }
+
     /// Revêtement en (x, z). Par défaut : asphalte.
     fn surface(&self, x: f32, z: f32) -> Surface {
         let _ = (x, z);
@@ -99,6 +105,10 @@ impl Ground for AtLevel<'_> {
 
     fn water_level(&self, x: f32, z: f32) -> Option<f32> {
         self.ground.water_level(x, z)
+    }
+
+    fn wind(&self, p: Vec3) -> Vec3 {
+        self.ground.wind(p)
     }
 
     fn push_out(&self, center: Vec2, radius: f32) -> Vec2 {
