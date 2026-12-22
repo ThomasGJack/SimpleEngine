@@ -133,8 +133,8 @@ const EARLY_WAIT_PASS: &str = "attente du CPU (Lueur soumis en avance)";
 /// et post-traitement (phase 19).
 pub struct Renderer3d {
     base_module: wgpu::ShaderModule,
-    /// Pipelines PBR du moteur par nombre d'échantillons MSAA.
-    base: Vec<(u32, PbrSet)>,
+    /// Pipelines PBR du moteur.
+    base: PbrSets,
     /// Coques de contour (statique, avec squelette) par nombre d'échantillons MSAA.
     outlines: Vec<(u32, [wgpu::RenderPipeline; 2])>,
     post: PostProcessor,
@@ -534,6 +534,40 @@ impl Renderer3d {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_layered_or_styled_objects_use_the_full_pipelines() {
+        let key = |material: Option<MaterialOverride>| {
+            let mut i = ModelInstance::new(ModelId(0), Mat4::IDENTITY);
+            i.material = material;
+            pack_key(draw_key(&i), 7) >> 32
+        };
+        let plain = MaterialOverride::default();
+        let styled = MaterialOverride {
+            npr: crate::three::material::NprStyle::Ink,
+            ..plain
+        };
+        let glass = MaterialOverride {
+            shading: ShadingModel::Glass,
+            ..plain
+        };
+        assert!(glass.is_transparent());
+        for (material, transparent, full) in [
+            (None, false, false),
+            (Some(plain), false, false),
+            (Some(styled), false, true),
+            (Some(glass), true, false),
+        ] {
+            let k = key(material);
+            assert_eq!(
+                (key_transparent(k), key_layers_and_style(k)),
+                (transparent, full),
+                "{material:?}"
+            );
+        }
+        // Les transparents restent après tous les opaques, styles compris.
+        assert!(key(Some(glass)) > key(Some(styled)));
+    }
 
     #[test]
     fn gpu_layouts_have_expected_sizes() {

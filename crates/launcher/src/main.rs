@@ -58,7 +58,7 @@ fn default_assets() -> PathBuf {
         .and_then(|e| e.parent().map(|d| d.join("assets")));
     match exe_assets {
         Some(p) if p.join("fonts/Manrope.ttf").exists() => p,
-        _ => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets"),
+        _ => se_starter::engine_assets(),
     }
 }
 
