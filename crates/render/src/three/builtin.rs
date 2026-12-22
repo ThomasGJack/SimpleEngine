@@ -1,15 +1,29 @@
 //! Modèles intégrés au moteur, utilisables sans fichier : `@sapin`, `@arbre`, `@cube`, `@plan`,
-//! `@sphere`.
+//! `@sphere`, et les meubles de [`super::furniture`].
 //! Pratiques pour l'IA (forêt de test en une ligne) et pour les tests.
 
 use std::f32::consts::TAU;
 
 use glam::Vec3;
 
+use super::furniture::{self, FURNITURE};
 use super::{MaterialData, MeshData, ModelData, Vertex3d};
 
 /// Noms des modèles intégrés acceptés par [`ModelData::builtin`].
-pub const BUILTIN_MODELS: [&str; 6] = ["@sapin", "@arbre", "@feuillu", "@cube", "@plan", "@sphere"];
+pub const BUILTIN_MODELS: [&str; 29] = {
+    let mut names = ["@sapin"; 29];
+    names[1] = "@arbre";
+    names[2] = "@feuillu";
+    names[3] = "@cube";
+    names[4] = "@plan";
+    names[5] = "@sphere";
+    let mut i = 0;
+    while i < FURNITURE.len() {
+        names[6 + i] = FURNITURE[i].0;
+        i += 1;
+    }
+    names
+};
 
 impl ModelData {
     /// Modèle intégré nommé `name` (voir [`BUILTIN_MODELS`]) ; `None` si le nom est inconnu.
@@ -22,7 +36,7 @@ impl ModelData {
             "@cube" => Some(Self::cube(1.0, [0.8, 0.8, 0.8, 1.0])),
             "@plan" => Some(Self::plane(1.0, [0.8, 0.8, 0.8, 1.0])),
             "@sphere" => Some(Self::sphere(1.0, [0.8, 0.8, 0.8, 1.0])),
-            _ => None,
+            _ => furniture::furniture(name),
         }
     }
 
@@ -101,7 +115,7 @@ impl ModelData {
 }
 
 impl MeshData {
-    fn empty(name: &str, material: usize) -> Self {
+    pub(super) fn empty(name: &str, material: usize) -> Self {
         Self {
             name: name.to_owned(),
             vertices: Vec::new(),
@@ -113,7 +127,7 @@ impl MeshData {
     }
 
     /// Tronc de cône vertical (rayon `r0` en bas, `r1` en haut), facettes à normales lisses.
-    fn add_cone(&mut self, base: Vec3, r0: f32, r1: f32, height: f32, sides: u32) {
+    pub(super) fn add_cone(&mut self, base: Vec3, r0: f32, r1: f32, height: f32, sides: u32) {
         let slope = (r0 - r1) / height;
         let start = self.vertices.len() as u32;
         for i in 0..=sides {
@@ -142,12 +156,12 @@ impl MeshData {
         });
         for i in 0..sides {
             let a = start + i * 2;
-            self.indices.extend([center, a + 2, a]);
+            self.indices.extend([center, a, a + 2]);
         }
     }
 
     /// Icosphère subdivisée `level` fois et étirée par `radii` (normales lisses).
-    fn add_blob(&mut self, center: Vec3, radii: Vec3, level: u32) {
+    pub(super) fn add_blob(&mut self, center: Vec3, radii: Vec3, level: u32) {
         let t = (1.0 + 5f32.sqrt()) / 2.0;
         let mut pts: Vec<Vec3> = [
             (-1.0, t, 0.0),

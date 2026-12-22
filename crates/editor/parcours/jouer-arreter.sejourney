@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "Jouer, déplacer le héros au clavier, arrêter : la scène revient comme avant.",
+  "project": "plateforme-2d",
+  "steps": [
+    {"wait": 5},
+    {"click": "Play"},
+    {"expect": {"mode": "lecture"}},
+    {"wait": 30},
+    {"tool": {"name": "press_action", "args": {"actions": ["move_right"], "ticks": 20}}},
+    {"expect": {"entity": "heros", "component": "Transform", "path": "/translation/0", "above": -10}},
+    {"click": "Stop"},
+    {"expect": {"mode": "edition", "unsaved": false, "entities": 26}},
+    {"expect": {"entity": "heros", "component": "Transform", "path": "/translation/0", "value": -11, "within": 0.02}}
+  ]
+}

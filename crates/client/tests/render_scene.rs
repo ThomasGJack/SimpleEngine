@@ -38,14 +38,7 @@ fn render(
         let size = (image.width(), image.height());
         r.load_texture(&image).map(|id| (id, size))
     };
-    let sprites = collect_sprites(
-        &mut engine.world,
-        &engine.registry,
-        alpha,
-        textures,
-        &mut load,
-    )
-    .unwrap();
+    let sprites = collect_sprites(&mut engine.world, alpha, textures, &mut load).unwrap();
     let (min, max) = sprite_bounds(&sprites).unwrap();
     let camera = Camera2d::new((min + max) * 0.5, (max - min).y * 1.1);
     (r.render(&camera, &sprites).unwrap(), sprites.len())
@@ -114,14 +107,7 @@ fn rendering_interpolates_between_ticks() {
         let size = (image.width(), image.height());
         r.load_texture(&image).map(|id| (id, size))
     };
-    let sprites = collect_sprites(
-        &mut engine.world,
-        &engine.registry,
-        alpha,
-        &mut textures,
-        &mut load,
-    )
-    .unwrap();
+    let sprites = collect_sprites(&mut engine.world, alpha, &mut textures, &mut load).unwrap();
     let current = engine
         .world
         .query::<&se_ecs::Transform>()

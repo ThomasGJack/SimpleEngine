@@ -164,10 +164,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** solveur parallèle déterministe de `rapier`, régions endormies, budget par tick.
 - **Validé si :** 20 000 corps dont 5 000 actifs sous 10 ms par tick sur le PC fixe, résultat identique avec 1 ou N fils.
 
-### [ ] Phase 118 — Véhicules réalistes
+### [x] Phase 118 — Véhicules réalistes
 - **Vague :** 3
 - **Livrables :** voitures et camions simulés pièce par pièce dans le monde physique commun (phase 114) : **pneus** (gomme tendre ou dure, température, usure, pression, carcasse, adhérence selon le sol sec, mouillé, neige ou terre, éclatement), **suspension** (ressort, amortisseur en compression et en détente, barre antiroulis, géométrie des roues), **freins** (disques et tambours, température, perte d'efficacité à chaud, répartition, ABS), moteur thermique ou électrique avec sa courbe de couple, embrayage, boîte, différentiels, antipatinage, direction, aérodynamique, masse du carburant ; chocs entre véhicules et avec le décor, dégâts qui changent la conduite ; le modèle actuel reste disponible (« arcade »), et tout réglage intermédiaire aussi.
 - **Validé si :** deux voitures se percutent de la même façon sur deux clients ; freinage et virage suivent des courbes de référence à 10 % près ; de 100 km/h à l'arrêt, une voiture à l'adhérence de 1 s'arrête en environ 39 m sur le sec, et bien plus loin sur la neige ; dix freinages de suite chauffent les disques et allongent la distance ; 100 voitures simulées tiennent dans le tick de 50 ms.
+- **État (2026-12-22) :** fait. Berline à 100 km/h : arrêt en 40,1 m sur le sec (loi : 39,3 m), 48,9 m mouillé, 151,6 m sur neige ; dix freinages de suite : 40 puis 51 m, disques à 517 °C. Choc frontal de deux voitures en réseau : même position à 1,5 cm près sur les deux écrans. 100 voitures conduites par l'IA : 8 ms par tick (médiane, compilation de développement). Réglages, essais et réparations par MCP. Suites : chaleur commune (154), remorques et engins (166), deux-roues, bateaux et avions (167 à 169).
 
 ### [ ] Phase 119 — Destruction, corps mous et eau
 - **Vague :** 3
@@ -233,6 +234,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 4
 - **Livrables :** extraction de l'état puis rendu en parallèle de la logique ; repli sur un seul fil dans le navigateur.
 - **Validé si :** un tick de 40 ms ne fait sauter aucune image à 60 FPS.
+- **Reste :** livré pour le client local (2D mesurée : 59 FPS, 0 saccade avec des ticks de 40 ms) ; il manque la mesure en 3D sur la RTX et le passage du client en réseau sur le même fil.
 
 ### [x] Phase 123 — Fumée, feu et particules réalistes
 - **Vague :** 3
@@ -326,7 +328,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** identifiant stable par asset, lisible dans un fichier texte à côté, chemins toujours acceptés ; réglages d'import par asset ; réimport du seul fichier modifié.
 - **Validé si :** déplacer 100 fichiers du projet de démo ne casse aucune scène.
 
-### [ ] Phase 134 — Textures pour chaque machine
+### [x] Phase 134 — Textures pour chaque machine
 - **Vague :** 4
 - **Livrables :** ASTC et ETC2 pour mobile, BC5 pour les normales, BC6H pour le HDR, choisis au build ; encodeurs en Rust.
 - **Validé si :** le même projet produit un paquet PC et un paquet mobile, chacun avec ses textures compressées.
@@ -416,12 +418,12 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Les gestes de base pour construire une scène, des tests et le mobile.)*
 
-### [ ] Phase 145 — Construire vite
+### [x] Phase 145 — Construire vite
 - **Vague :** 2
 - **Livrables :** sélection multiple, grille et aimantation, glisser un asset dans la scène, arbre parent / enfant (phase 110), recherche.
 - **Validé si :** une pièce meublée de 50 objets se construit à la souris en moins de 10 minutes.
 
-### [ ] Phase 146 — Éditeur testé
+### [x] Phase 146 — Éditeur testé
 - **Vague :** 2
 - **Livrables :** parcours complets rejoués automatiquement, grands projets fluides.
 - **Validé si :** 20 parcours (créer, annuler, jouer, sauver, builder) passent en CI ; 100 000 objets à 60 FPS sur le PC fixe.

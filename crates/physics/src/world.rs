@@ -47,6 +47,8 @@ pub struct PhysicsConfig {
     pub substep_rate: f32,
     /// Ne relire que les entités modifiées (phase 99). `false` : tout relire à chaque tick.
     pub incremental_sync: bool,
+    /// Fils de calcul, comme en 3D : 0 choisit, le résultat est le même au bit près.
+    pub threads: usize,
 }
 
 impl Default for PhysicsConfig {
@@ -55,6 +57,7 @@ impl Default for PhysicsConfig {
             gravity: DEFAULT_GRAVITY,
             substep_rate: 60.0,
             incremental_sync: true,
+            threads: 0,
         }
     }
 }
@@ -254,6 +257,8 @@ pub struct Physics {
     pairs: Pairs,
     /// Articulations (phase 116).
     joints: JointSet2d,
+    /// Fils de calcul (phase 117).
+    workers: crate::workers::Workers,
     /// Trajets des corps cinématiques pendant le tick : départ, arrivée.
     kinematic_moves: Vec<(rp::RigidBodyHandle, rp::Pose, rp::Pose)>,
 }
@@ -597,6 +602,29 @@ impl Physics {
                 .filter(|(_, b)| b.is_kinematic() && b.position() != b.next_position())
                 .map(|(h, b)| (h, *b.position(), *b.next_position())),
         );
+        let active = self.handles.len();
+        let mut workers = std::mem::take(&mut self.workers);
+        workers.run(config.threads, active, || self.substeps(dt, count));
+        self.workers = workers;
+        self.new_bodies = false;
+        self.report_contacts(world);
+        let broken = self.joints.report_broken(world);
+        crate::contacts::report_broken(world, &broken);
+
+        // 4. Réécriture des corps éveillés avant ou après le pas.
+        self.handles.extend(self.world.islands.active_bodies());
+        self.handles.sort_unstable_by_key(|h| h.into_raw_parts());
+        self.handles.dedup();
+        let handles = std::mem::take(&mut self.handles);
+        for &h in &handles {
+            self.write_back(world, h);
+        }
+        self.handles = handles;
+        self.since = Some(world.increment_change_tick());
+    }
+
+    /// Avance de `dt` secondes en `count` sous-pas égaux.
+    fn substeps(&mut self, dt: f32, count: usize) {
         self.joints.begin();
         self.watch_fast_bodies(dt / count as f32);
         let rules = self.contact_rules();
@@ -619,21 +647,6 @@ impl Physics {
             self.world.step_with_events(&rules, &self.contacts);
             self.joints.measure(&mut self.world);
         }
-        self.new_bodies = false;
-        self.report_contacts(world);
-        let broken = self.joints.report_broken(world);
-        crate::contacts::report_broken(world, &broken);
-
-        // 4. Réécriture des corps éveillés avant ou après le pas.
-        self.handles.extend(self.world.islands.active_bodies());
-        self.handles.sort_unstable_by_key(|h| h.into_raw_parts());
-        self.handles.dedup();
-        let handles = std::mem::take(&mut self.handles);
-        for &h in &handles {
-            self.write_back(world, h);
-        }
-        self.handles = handles;
-        self.since = Some(world.increment_change_tick());
     }
 
     /// Dépose les débuts et fins de contact du pas dans [`se_command::Signals`], si quelqu'un
