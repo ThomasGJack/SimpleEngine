@@ -271,6 +271,59 @@ pub fn segments<T: Copy + PartialEq>(
     chosen
 }
 
+/// Comme [`segments`], ou une liste à dérouler quand la place manque : `beside` est la largeur
+/// à garder pour ce qui suit sur la ligne.
+pub fn segments_or_list<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    id: &str,
+    current: T,
+    choices: &[(T, Option<Icon>, &str, &str)],
+    beside: f32,
+) -> Option<T> {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let wanted: f32 = choices
+        .iter()
+        .map(|(_, _, label, _)| text_width(ui, label, &font) + 24.0)
+        .sum();
+    if ui.available_width() >= wanted + beside {
+        return segments(ui, id, current, choices);
+    }
+    let mut chosen = None;
+    let name = |value: T| choices.iter().find(|c| c.0 == value).map_or("", |c| c.2);
+    egui::ComboBox::from_id_salt(id)
+        .width(92.0)
+        .selected_text(name(current))
+        .show_ui(ui, |ui| {
+            for (value, _, label, _) in choices {
+                if ui.selectable_label(*value == current, *label).clicked() {
+                    chosen = Some(*value);
+                }
+            }
+        });
+    chosen
+}
+
+/// Largeur de `text` sur une ligne.
+pub fn text_width(ui: &Ui, text: &str, font: &egui::FontId) -> f32 {
+    ui.painter()
+        .layout_no_wrap(text.to_owned(), font.clone(), Color32::PLACEHOLDER)
+        .size()
+        .x
+}
+
+/// `text` sur une ligne d'au plus `width`, fini par « … » s'il est plus long.
+pub fn short_text(
+    painter: &egui::Painter,
+    text: &str,
+    font: egui::FontId,
+    ink: Color32,
+    width: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, ink);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(0.0));
+    painter.layout_job(job)
+}
+
 /// Champ de recherche avec sa loupe et une croix pour l'effacer.
 pub fn search_field(ui: &mut Ui, text: &mut String, hint: &str) -> Response {
     let width = ui.available_width();

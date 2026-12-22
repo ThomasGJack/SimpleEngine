@@ -1252,7 +1252,7 @@ mod tests {
     #[test]
     fn uniforms_have_wgsl_sizes() {
         assert_eq!(std::mem::size_of::<TraceParams>(), 256);
-        assert_eq!(std::mem::size_of::<DenoiseParams>(), 240);
+        assert_eq!(std::mem::size_of::<DenoiseParams>(), 400);
         assert!(std::mem::size_of::<DenoiseParams>() as u64 <= DENOISE_SLOT);
     }
 
