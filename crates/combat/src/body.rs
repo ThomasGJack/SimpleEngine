@@ -195,8 +195,8 @@ pub fn body_zones(world: &World, entity: Entity, at: &BodyAt<'_>) -> Vec<Zone> {
             return zones;
         }
     }
-    let height = match e.get::<Collider3d>().map(|c| c.shape) {
-        Some(ColliderShape3d::Capsule {
+    let height = match e.get::<Collider3d>().map(|c| &c.shape) {
+        Some(&ColliderShape3d::Capsule {
             half_height,
             radius,
         }) => 2.0 * (half_height + radius),
@@ -262,6 +262,10 @@ fn shape_size(collider: &Collider3d) -> f32 {
                     half_height,
                     radius,
                 } => half_height + radius,
+                _ => {
+                    let (low, high) = collider.shape.bounds();
+                    low.length().max(high.length())
+                }
             }
 }
 

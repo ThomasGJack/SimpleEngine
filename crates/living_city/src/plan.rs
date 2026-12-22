@@ -4,7 +4,7 @@ use bevy_ecs::component::Component;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_ecs::{Name, ScatterField, Transform3d};
-use se_populate::{City, CityParams, Kit, Rect, Side, TrafficNetwork, default_kit};
+use se_populate::{City, CityParams, Kit, Rect, Side, Street, TrafficNetwork, default_kit};
 use serde::{Deserialize, Serialize};
 
 use crate::LivingCityError;
@@ -320,11 +320,37 @@ impl LivingPlan {
             .shops
             .iter()
             .map(|s| Vec3::new(s.door.x, s.ground, s.door.y));
-        let places = self
-            .city
-            .landmarks
-            .iter()
-            .map(|(p, _)| Vec3::new(p.x, self.city.ground_height(*p), p.y));
+        // Repères au milieu des carrefours : on s'y retrouve au coin du trottoir.
+        let places = self.city.landmarks.iter().enumerate().map(|(i, (p, _))| {
+            let street = |streets: &[Street], at: f32| {
+                streets
+                    .iter()
+                    .find(|s| (at - s.center).abs() < s.half_width)
+                    .map(|s| (s.center, s.half_width + 1.5))
+            };
+            let mut p = *p;
+            if let (Some((x, dx)), Some((z, dz))) = (
+                street(&self.network.north_south, p.x),
+                street(&self.network.east_west, p.y),
+            ) {
+                // Vers l'intérieur de la ville : au bord, il n'y a pas de trottoir dehors.
+                let c = self.city.bounds.center();
+                let side = |at: f32, center: f32, flip: bool| {
+                    if (at - center).abs() > 20.0 {
+                        (center - at).signum()
+                    } else if flip {
+                        1.0
+                    } else {
+                        -1.0
+                    }
+                };
+                p = Vec2::new(
+                    x + dx * side(x, c.x, i % 2 == 0),
+                    z + dz * side(z, c.y, i % 4 < 2),
+                );
+            }
+            Vec3::new(p.x, self.city.ground_height(p), p.y)
+        });
         shops.chain(places).collect()
     }
 

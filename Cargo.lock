@@ -5682,6 +5682,7 @@ dependencies = [
  "se_command",
  "se_core",
  "se_ecs",
+ "se_matter",
  "se_mcp",
  "se_render",
  "serde",
