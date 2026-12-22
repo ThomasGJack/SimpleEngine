@@ -517,7 +517,7 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["electric_strike"]),
     },
     EditorAction {
-        label: "Réparer",
+        label: "Remplacer ou réarmer",
         place: "Inspecteur (Électricité)",
         mcp: tools(&["electric_device"]),
     },

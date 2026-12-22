@@ -184,7 +184,7 @@ impl Viewer<'_> {
                 ..DeviceRequest::default()
             });
         }
-        if (electric.burnt || broken) && ui.button("Réparer").clicked() {
+        if (electric.burnt || broken) && ui.button("Remplacer ou réarmer").clicked() {
             request = Some(DeviceRequest {
                 repair: true,
                 ..DeviceRequest::default()
