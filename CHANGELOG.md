@@ -149,6 +149,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- **Un script remplacé par l'IA se récupère.** `write_script`, `set_translation`, `set_translations` et `set_style_guide` remplaçaient le fichier sans retour possible. Ctrl+Z, ou `undo`, rend maintenant l'ancien texte.
 - **Boule, lanterne ou enseigne qui porte sa lumière.** En qualité moyenne et au-dessus, un objet lumineux faisait de l'ombre à la lumière posée sur lui et la pièce restait noire. Il éclaire maintenant autour de lui dans toutes les qualités.
 - **La pluie et la neige ne tombent plus dans les maisons.** Sous un toit, un pont ou un porche, plus de gouttes, de flaques ni de neige au sol ; dehors, rien ne change.
 - **L'IA qui regarde ou mesure ne change plus la scène.** Enregistrer le son, vérifier les flashs ou mesurer les performances faisait tomber les objets de la scène ouverte, sans annulation possible : elle revient maintenant juste après la mesure. Lire la liste des constructions, l'heure du jeu, les appels d'urgence ou l'hôtel des ventes, ou recevoir un refus, n'ajoute plus d'objet caché.
@@ -176,6 +177,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Le serveur affiche l'adresse à donner aux joueurs du même réseau.** Il n'écrivait que `127.0.0.1`, même ouvert à tous.
 - **La pause d'une course arrêtait les voitures.** À la reprise, chacune repart à la vitesse qu'elle avait.
 - Rapport de build : un paquet plus gros que ses sources n'affiche plus « −-99 % ».
+- **Objets en mouvement en « ultra ».** Les ombres et la lumière portées sur un objet qui bouge le suivent au lieu de baver.
 - **Reprise après une perte de la carte graphique.** Le pilote reste chargé pendant la reprise, et `get_gpu_recovery` donne le temps de chaque étape (`last_steps`).
 - **Corps mous.** Une balle de mousse lancée au sol roule puis s'arrête, au lieu de se balancer plus d'une minute, et un corps mou posé coûte près de trois fois moins de calcul.
 - **Un jeu 3D s'ouvre plus vite.** Le moteur prépare d'abord les effets que montre la première image ; les autres se préparent pendant que le jeu tourne. En attendant, la fenêtre montre une barre et répond, sur ordinateur aussi. La console dit en combien de temps vient la première image.
