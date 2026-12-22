@@ -31,6 +31,9 @@ pub const PRIVACY_ACTION: &str = "privacy";
 /// Action d'un bouton du jeu qui ouvre l'écran des parties.
 pub const SAVES_ACTION: &str = "saves";
 
+/// Niveau noté tant que les scripts d'une partie en ligne n'en annoncent pas (`stats.level`).
+pub const ONLINE_LEVEL: &str = "en ligne";
+
 const CRASHES: &str = "creator.consent.crashes";
 const STATS: &str = "creator.consent.stats";
 /// Lettres d'un code de liaison (les mêmes que le serveur).
@@ -117,6 +120,19 @@ pub fn open(
     player.game_version = version;
     player.set_dir(user_dir.join("saves"));
     player.enter_level(level);
+    (screens, messages)
+}
+
+/// Comme [`open`], pour une partie en ligne : même accord, mais pas de parties enregistrées ici
+/// (le serveur du jeu garde les personnages).
+pub fn open_online(
+    world: &mut World,
+    project: &ProjectFile,
+    user_dir: &Path,
+) -> (PlayerScreens, Vec<String>) {
+    let (mut screens, messages) = open(world, Some(project), user_dir, ONLINE_LEVEL);
+    screens.api = None;
+    player(world).without_saves();
     (screens, messages)
 }
 

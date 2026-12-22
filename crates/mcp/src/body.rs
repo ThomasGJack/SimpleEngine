@@ -444,6 +444,7 @@ impl ToolContext<'_> {
                 .get("weight")
                 .and_then(Value::as_f64)
                 .map_or(1.0, |w| w.clamp(0.0, 1.0) as f32),
+            auto: false,
         };
         self.set_component_cmd(
             client,

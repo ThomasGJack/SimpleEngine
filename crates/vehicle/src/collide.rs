@@ -25,6 +25,9 @@ const TRAVEL: f32 = 0.2;
 /// Passes : la première cherche le moment du choc, les autres séparent les carambolages.
 const PASSES: usize = 3;
 
+/// En dessous (m/s), deux véhicules se touchent sans se heurter : garés l'un contre l'autre.
+const HIT_SPEED: f32 = 0.3;
+
 /// Un choc entre deux véhicules pendant le dernier pas.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VehicleHit {
@@ -272,7 +275,7 @@ pub fn vehicle_collisions(world: &mut World, dt: f32) {
                     continue;
                 };
                 touched = true;
-                if speed > 0.0 {
+                if speed > HIT_SPEED {
                     hits.push(VehicleHit {
                         a: a.entity,
                         b: b.entity,
