@@ -98,6 +98,10 @@ fn every_template_and_example_builds_with_its_scripts() {
         };
         for script in scripts {
             let file = format!("scripts/{}", script.unwrap().file_name().to_string_lossy());
+            // Les fiches `.semeta` servent à l'éditeur : elles ne sont pas livrées.
+            if file.ends_with(".semeta") {
+                continue;
+            }
             assert!(
                 report.pak.files.contains(&file),
                 "{name} : « {file} » absent"
