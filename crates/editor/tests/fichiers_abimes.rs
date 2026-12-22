@@ -704,6 +704,348 @@ fn game_formats(assets: &Path, scratch: &Path) -> Vec<Format> {
     list
 }
 
+/// Troisième groupe : fichiers d'atelier et de monde (sons, animations, terrains, mods…).
+fn workshop_formats(assets: &Path, scratch: &Path) -> Vec<Format> {
+    let json = |value: serde_json::Value| vec![value.to_string().into_bytes()];
+    let mut list: Vec<Format> = Vec::new();
+    let mut add = |name, samples: Vec<Vec<u8>>, read: Reader| {
+        list.push(Format {
+            name,
+            samples,
+            read,
+        });
+    };
+    add(
+        "seanim",
+        json(
+            json!({ "version": 1, "image": "feu.png", "frame_size": [16, 16],
+            "frames": [{ "rect": [0, 0, 16, 16], "duration_ms": 80 },
+                { "rect": [16, 0, 16, 16], "duration_ms": 120 }],
+            "clips": [{ "name": "brule", "from": 0, "to": 1, "looping": true },
+                { "name": "eteint", "from": 1, "to": 1, "looping": false }] }),
+        ),
+        Box::new(|b| {
+            let sheet = se_pixel::AnimSheet::from_json(text(b)?, "essai.seanim")
+                .map_err(|e| e.to_string())?;
+            for clip in &sheet.clips {
+                for time in [0.0, 0.1, 5.0, 1e12] {
+                    let i = sheet.frame_at(clip, time);
+                    assert!(i < sheet.frames.len());
+                }
+            }
+            Ok(())
+        }),
+    );
+    let card = se_core::AssetMeta::new("a/b.png", b"contenu");
+    add(
+        "semeta",
+        vec![card.to_toml().unwrap().into_bytes()],
+        Box::new(|b| se_core::AssetMeta::from_toml(text(b)?, "essai.semeta").map(|_| ())),
+    );
+    let small = scratch.join("petit");
+    std::fs::create_dir_all(small.join("scenes")).unwrap();
+    std::fs::write(small.join("scenes/debut.sescene"), SCENE).unwrap();
+    std::fs::write(small.join("caisse.txt"), "bois ".repeat(400)).unwrap();
+    let manifest = se_assets::AssetManifest::scan(&small).unwrap();
+    let mut newer = manifest.clone();
+    newer.revision += 1;
+    add(
+        "semanifest",
+        vec![
+            manifest.to_json().into_bytes(),
+            newer.to_json().into_bytes(),
+        ],
+        Box::new(move |b| {
+            let read = se_assets::AssetManifest::from_json(text(b)?, "essai.semanifest")
+                .map_err(|e| e.to_string())?;
+            let _ = manifest.changes_to(&read);
+            let _ = read.changes_to(&manifest);
+            Ok(())
+        }),
+    );
+    let project = se_build::ProjectFile::from_toml(
+        "version = 1\nname = \"Essai\"\nstart_scene = \"scenes/debut.sescene\"\n",
+        "essai.seproj",
+    )
+    .unwrap();
+    let pak = scratch.join("essai.sepak");
+    let paks = [
+        se_build::PakCompression::Zstd,
+        se_build::PakCompression::Deflate,
+    ]
+    .map(|compression| {
+        se_build::pak::write_pak_with(&project, &small, &pak, compression).unwrap();
+        std::fs::read(&pak).unwrap()
+    });
+    let mounts = scratch.join("montages");
+    add(
+        "sepak",
+        paks.to_vec(),
+        Box::new(move |b| {
+            std::fs::write(&pak, b).unwrap();
+            se_build::mount_pak(&pak, &mounts)
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }),
+    );
+    let folder = scratch.join("mod");
+    std::fs::create_dir_all(folder.join("assets")).unwrap();
+    std::fs::write(
+        folder.join("mod.toml"),
+        se_mods::ModManifest::new("fr.essai", "Essai", "jeu").to_toml(),
+    )
+    .unwrap();
+    std::fs::write(folder.join("assets/texte.txt"), "lame ".repeat(400)).unwrap();
+    let archive = scratch.join("essai.semod");
+    se_mods::write_semod(&folder, &archive).unwrap();
+    let cache = scratch.join("cache_mods");
+    add(
+        "semod",
+        vec![std::fs::read(&archive).unwrap()],
+        Box::new(move |b| {
+            std::fs::write(&archive, b).unwrap();
+            let read = se_mods::ModPackage::open(&archive, &cache);
+            let _ = std::fs::remove_dir_all(&cache);
+            read.map(|_| ()).map_err(|e| e.to_string())
+        }),
+    );
+    let mut terrain =
+        se_terrain::Terrain::flat("essai", glam::Vec2::splat(64.0), 2.0, 3.0).unwrap();
+    terrain
+        .add_cave(se_terrain::Cave {
+            points: vec![[-10.0, 3.0, 0.0], [0.0, -4.0, 0.0], [10.0, -6.0, 4.0]],
+            radius: 3.0,
+        })
+        .unwrap();
+    for kind in [se_terrain::SplineKind::Road, se_terrain::SplineKind::River] {
+        terrain
+            .add_spline(se_terrain::TerrainSpline {
+                kind,
+                points: vec![[-20.0, -20.0], [0.0, 10.0], [20.0, 20.0]],
+                width: 4.0,
+                depth: 1.0,
+                water_levels: Vec::new(),
+            })
+            .unwrap();
+    }
+    let head = scratch.join("essai.seterrain");
+    terrain.save(&head).unwrap();
+    add(
+        "seterrain",
+        vec![std::fs::read(&head).unwrap()],
+        Box::new(move |b| {
+            std::fs::write(&head, b).unwrap();
+            let terrain = se_terrain::Terrain::load(&head).map_err(|e| e.to_string())?;
+            for (x, z) in [(0.0, 0.0), (-10.0, 0.0), (1e6, -1e6)] {
+                let _ = terrain.sample(x, z);
+                let _ = terrain.ground_below(x, 1.0, z);
+                let _ = terrain.water_surface_at(x, z);
+            }
+            for coord in terrain.chunks_in_radius(0.0, 0.0, 20.0, 64.0) {
+                let _ = se_terrain::chunk_mesh_skirted(&terrain, coord, 64.0, 0);
+            }
+            let _ = se_terrain::water_mesh(&terrain);
+            let _ = terrain.summary();
+            Ok(())
+        }),
+    );
+    add(
+        "sereplay",
+        json(
+            json!({ "version": 1, "tick_rate": 20.0, "start_tick": 10, "end_tick": 30,
+            "frames": [
+                { "tick": 10, "set": { "1": { "Transform": { "translation": [0.0, 1.0] } } } },
+                { "tick": 20, "removed": { "1": ["Transform"] }, "despawned": [1] }] }),
+        ),
+        Box::new(|b| {
+            let replay = se_cine::Replay::from_json(text(b)?, "essai.sereplay")
+                .map_err(|e| e.to_string())?;
+            assert!(replay.duration() >= 0.0);
+            for seconds in [0.0, 0.5, 1e9] {
+                let _ = replay.state_at(replay.tick_at(seconds));
+            }
+            Ok(())
+        }),
+    );
+    let kit = se_populate::default_kit();
+    add(
+        "sekit",
+        vec![kit.to_json().into_bytes()],
+        Box::new(|b| {
+            let kit =
+                se_populate::Kit::from_json(text(b)?, "essai.sekit").map_err(|e| e.to_string())?;
+            let city = se_populate::CityParams {
+                size: [120.0, 120.0],
+                ..se_populate::CityParams::default()
+            };
+            se_populate::City::generate(&city, &kit)
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }),
+    );
+    let species = se_populate::default_species(&kit);
+    let plants = se_populate::InstancesFile::from_instances(
+        &[se_populate::Instance {
+            species: species[0].name.clone(),
+            position: Vec3::new(1.0, 0.0, 2.0),
+            yaw_degrees: 30.0,
+            scale: 1.0,
+        }],
+        &species,
+    );
+    add(
+        "seinstances",
+        vec![plants.to_json().into_bytes()],
+        Box::new(|b| {
+            se_populate::InstancesFile::from_json(text(b)?, "essai.seinstances")
+                .map(|f| drop(f.instances()))
+                .map_err(|e| e.to_string())
+        }),
+    );
+    add(
+        "secluster",
+        vec![std::fs::read(assets.join("net/monde.secluster")).unwrap()],
+        Box::new(|b| {
+            let map = se_shard::ClusterMap::from_toml(text(b)?, "essai.secluster")
+                .map_err(|e| e.to_string())?;
+            for p in [glam::Vec2::ZERO, glam::Vec2::splat(1e9)] {
+                let _ = map.zone_at(p);
+                for zone in 0..map.zones.len() {
+                    let _ = map.next_owner(zone, p);
+                    let _ = map.ghost_targets(zone, p).count();
+                }
+            }
+            let _ = map.bounds().center();
+            Ok(())
+        }),
+    );
+    let scene: se_core::SceneFile = serde_json::from_str(SCENE).unwrap();
+    let world = se_world::partition_scene(&scene, &se_world::PartitionOptions::default())
+        .unwrap()
+        .world;
+    add(
+        "seworld",
+        vec![world.to_json().into_bytes()],
+        Box::new(|b| {
+            let world = se_world::WorldFile::from_json(text(b)?, "essai.seworld")
+                .map_err(|e| e.to_string())?;
+            let _ = world.size_m();
+            for tile in &world.tiles {
+                let _ = tile.coord.distance_to(glam::Vec2::ZERO, world.tile_size);
+                let _ = world.extent.contains(tile.coord);
+            }
+            Ok(())
+        }),
+    );
+    add(
+        "sestore",
+        json(
+            json!({ "version": 1, "items": [{ "id": "chapeau", "name": "Chapeau",
+            "category": "tenues", "price": 50 }] }),
+        ),
+        Box::new(|b| {
+            let shop = se_store::StoreCatalog::from_json(text(b)?, "essai.sestore")
+                .map_err(|e| e.to_string())?;
+            for item in &shop.items {
+                let _ = item.closed_reason(1_000);
+            }
+            Ok(())
+        }),
+    );
+    let cloth = std::fs::read_dir(assets.join("nedo")).unwrap().flatten();
+    let cloth = cloth
+        .map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|e| e == "senedo"))
+        .unwrap();
+    add(
+        "senedo",
+        vec![std::fs::read(cloth).unwrap()],
+        Box::new(|b| {
+            se_cloth::NedoWeights::from_bytes(b, "essai.senedo")
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }),
+    );
+    let mut sky = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb32F(image::Rgb32FImage::from_fn(32, 16, |x, y| {
+        image::Rgb([x as f32, y as f32 * 0.1, 4.0])
+    }))
+    .write_to(&mut sky, image::ImageFormat::Hdr)
+    .unwrap();
+    add(
+        "hdr",
+        vec![sky.into_inner()],
+        Box::new(|b| {
+            se_render::ImageData::from_hdr_bytes(b, "essai.hdr")
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }),
+    );
+    let wav = scratch.join("essai.wav");
+    let wave: Vec<f32> = (0..2_000).map(|i| (i as f32 * 0.1).sin()).collect();
+    se_audio::write_wav(&wav, &[wave.clone(), wave]).unwrap();
+    add(
+        "wav",
+        vec![std::fs::read(&wav).unwrap()],
+        Box::new(move |b| {
+            std::fs::write(&wav, b).unwrap();
+            let _ = se_audio::sound_info(&wav);
+            let _ = se_audio::sound_samples(&wav);
+            let mut audio = se_audio::AudioEngine::new_silent().unwrap();
+            audio
+                .play(se_audio::Bus::Effects, &wav)
+                .map_err(|e| e.to_string())?;
+            audio.play_music(&wav).map_err(|e| e.to_string())?;
+            audio.render_silent(4);
+            Ok(())
+        }),
+    );
+    let mixer = se_audio::MixerConfig::default().to_toml().unwrap();
+    add(
+        "mixer.toml",
+        vec![mixer.into_bytes()],
+        Box::new(|b| {
+            let mixer = se_audio::MixerConfig::parse(text(b)?)?;
+            let mut audio = se_audio::AudioEngine::new_silent().unwrap();
+            audio.set_mixer(&mixer).map_err(|e| e.to_string())?;
+            audio.render_silent(4);
+            Ok(())
+        }),
+    );
+    add(
+        "touch.toml",
+        ["circuit", "pong"]
+            .map(|g| {
+                let path = format!("../examples/{g}/assets/touch.toml");
+                std::fs::read(assets.join(path)).unwrap()
+            })
+            .to_vec(),
+        Box::new(|b| {
+            let layout = se_input::TouchLayout::from_toml_str(text(b)?, Path::new("touch.toml"))
+                .map_err(|e| e.to_string())?;
+            let mut touch = se_input::TouchControls::new(layout);
+            for (id, at) in [[0.1, 0.9], [0.9, 0.9], [0.5, 0.5]].into_iter().enumerate() {
+                touch.start(id as u64, at, 1.8);
+                touch.moved(id as u64, [at[0] + 0.05, at[1]]);
+            }
+            let _ = touch.outputs(1.8);
+            let _ = touch.shapes(1.8);
+            Ok(())
+        }),
+    );
+    let journeys = std::fs::read_dir(assets.join("../crates/editor/parcours"))
+        .unwrap()
+        .flatten()
+        .map(|e| std::fs::read(e.path()).unwrap())
+        .collect();
+    add(
+        "sejourney",
+        journeys,
+        Box::new(|b| editor::journey::Journey::parse(text(b)?).map(|_| ())),
+    );
+    list
+}
+
 #[test]
 fn damaged_files_are_never_fatal() {
     check("contenu", formats);
@@ -712,6 +1054,11 @@ fn damaged_files_are_never_fatal() {
 #[test]
 fn damaged_game_files_are_never_fatal() {
     check("jeu", game_formats);
+}
+
+#[test]
+fn damaged_workshop_files_are_never_fatal() {
+    check("atelier", workshop_formats);
 }
 
 fn check(group: &str, formats: impl Fn(&Path, &Path) -> Vec<Format>) {
