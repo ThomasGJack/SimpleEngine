@@ -2163,11 +2163,24 @@ pub(crate) fn prepare_post(
     let mut error = None;
     let for_phone = settings.filter(|_| on_phone).map(phone_settings);
     let settings = for_phone.as_ref().or(settings);
+    // Le préréglage choisi par le joueur passe devant celui du jeu ; ses effets réglés un à un
+    // restent.
+    let chosen = world
+        .get_resource::<crate::player_options::PlayerOptions>()
+        .and_then(crate::player_options::PlayerOptions::quality)
+        .map(|quality| RenderSettings {
+            quality: Some(quality),
+            ..settings.cloned().unwrap_or_default()
+        });
+    let settings = chosen.as_ref().or(settings);
     let mut post = resolve_post(settings, detected).unwrap_or_else(|e| {
         error = Some(e);
         PostSettings::preset(detected)
     });
     apply_ray_tracing_mode(&mut post, quality);
+    if let Some(options) = world.get_resource::<crate::player_options::PlayerOptions>() {
+        options.adjust(&mut post);
+    }
     let wanted = post.color_grading.lut.clone();
     if wanted.as_deref() != three.lut_key() {
         let result = match &wanted {

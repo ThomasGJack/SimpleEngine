@@ -1234,6 +1234,7 @@ struct App {
     player: crate::player_data::PlayerScreens,
     /// Actions, audio et traductions des scripts (phase 7).
     game_io: crate::game_io::GameIo,
+    window_choice: crate::player_options::WindowChoice,
     /// UI en jeu (écrans `.seui`, phase 56).
     game_ui: Option<crate::game_ui::GameUi>,
     /// Lecteur d'écran du système (phase 165).
@@ -1347,6 +1348,7 @@ impl App {
         let pacing = options.pacing;
         Self {
             game_io,
+            window_choice: crate::player_options::WindowChoice::default(),
             game_ui,
             player,
             ime: crate::text_entry::ImeWindow::default(),
@@ -2242,6 +2244,21 @@ impl App {
             }
             self.game_io.after_ticks(&mut self.engine.world);
         }
+        // Même en pause : c'est là que le joueur règle ses options.
+        self.game_io.apply_volumes(&self.engine.world);
+        if let (Some(window), Some(renderer)) = (&self.window, &mut self.renderer) {
+            let mut filter = renderer.sprites().default_filter();
+            self.window_choice.apply(
+                &mut self.engine.world,
+                window,
+                &mut self.options.vsync,
+                &mut filter,
+            );
+            renderer.sprites_mut().set_default_filter(filter);
+            if let Some((r2d, _)) = &mut self.lit2d {
+                r2d.set_default_filter(filter);
+            }
+        }
         for message in self.game_io.messages.drain(..) {
             say!("{message}");
         }
@@ -2489,6 +2506,9 @@ impl ApplicationHandler for App {
         }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Focused(true) => {
+                crate::player_options::set_background(&mut self.engine.world, false);
+            }
             WindowEvent::Resized(size) => {
                 if let Some(renderer) = &mut self.renderer {
                     renderer.resize(size.width, size.height);
@@ -2545,6 +2565,7 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::Focused(false) => {
+                crate::player_options::set_background(&mut self.engine.world, true);
                 crate::keys::release_all(&mut self.engine.world);
                 self.game_io.release_all(&mut self.engine.world);
                 if let Some(ui) = &mut self.game_ui {
