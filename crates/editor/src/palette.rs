@@ -111,6 +111,8 @@ pub enum PaletteAction {
     Build,
     /// Paramètres.
     Settings,
+    /// Formes de collision par-dessus les modèles.
+    Collisions,
     /// Panneau « Apprendre ».
     Learn,
     /// Article d'aide.
@@ -146,6 +148,7 @@ pub struct PaletteEntry {
 pub const SHORTCUTS: &[(&str, &str, &str)] = &[
     ("Ctrl+K", "Palette de commandes", "Général"),
     ("Ctrl+P", "Aller à un fichier ou une entité", "Général"),
+    ("F9", "Montrer les collisions", "Viewport"),
     ("F1", "Liste des raccourcis", "Général"),
     ("Ctrl+,", "Paramètres", "Général"),
     ("Ctrl+N", "Nouvelle scène…", "Fichier"),
@@ -273,6 +276,7 @@ pub fn base_entries() -> Vec<PaletteEntry> {
         entry("Nouvelle entité", "Édition", A::NewEntity),
         entry("Cadrer la scène", "Viewport", A::Frame),
         entry("Cadrer la sélection", "Viewport", A::FrameSelection),
+        entry("Montrer les collisions", "Viewport", A::Collisions),
         entry("Play", "Lecture", A::Play),
         entry("Pause", "Lecture", A::Pause),
         entry("Step (un tick)", "Lecture", A::Step),

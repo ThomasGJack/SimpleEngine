@@ -51,6 +51,7 @@ pub(super) struct Motion {
     pub(super) turn: [f64; 4],
     pub(super) steer: f32,
     pub(super) sink: [f32; 4],
+    pub(super) speed: f32,
     /// Ouverture des portières (rad).
     pub(super) doors: [f32; 4],
     sway: Sway,
@@ -119,6 +120,10 @@ impl Motion {
                 let turn = rolled / wheel.radius;
                 // Vers l'avant (−Z), le haut de la roue avance : tour négatif autour de X.
                 self.turn[i] -= f64::from(turn);
+            }
+            if dt.abs() > 1e-4 {
+                let blend = 1.0 - (-8.0 * dt.abs()).exp();
+                self.speed += (along / dt - self.speed) * blend;
             }
             match &state {
                 Some(s) => self.steer = s.steer,

@@ -242,8 +242,14 @@ declare vehicle: {
     rails: (args: {points: {{number}}?, closed: boolean?, gauge: number?, name: string?, siding_of: EntityId?, position: {number}?, length: number?, right: boolean?}) -> EntityId,
     -- Manœuvre les aiguillages qui mènent à une voie : vers elle (true), tout droit (false), ou l'inverse de maintenant sans valeur. Renvoie leur nouvelle position.
     switch_rails: (track: EntityId, open: boolean?) -> boolean,
-    -- Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.
+    -- Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées. Pièces de l'atelier (« moteur ») ou de carrosserie, en anglais ou en français : hood, door_fl, « portière avant gauche », « vitres », body pour la tôle.
     repair: (vehicle: EntityId, part: string?) -> {string},
+    -- Carrosserie d'un véhicule : enfoncements (cm), vitres et feux cassés, pièces qui pendent ou tombées, moteur (none, smoke, fire, burnt) et effet sur la conduite (%).
+    damage: (vehicle: EntityId) -> {intact: boolean, unbreakable: string?, dents: {{face: string, depth_cm: number, width_cm: number, height_cm: number, at: {number}}}, broken: {string}, hanging: {string}, fallen: {string}, cracks: number, engine: string, driving_percent: {front: number, rear: number, left: number, right: number}, known_parts: {string}, on_ground: {{id: EntityId, part: string, position: {number}}}, shell: {enabled: boolean, material: string, stiffness: number, hold: number, glass: boolean, fire: boolean, fire_seconds: number, debris_seconds: number}},
+    -- Frappe un véhicule comme un vrai choc, sans le déplacer, et renvoie ce qui a cassé. side : front, rear, left, right, roof, front_left, front_right, rear_left, rear_right ; width : 4 m un mur, 0.3 un poteau. Chaque choc, vrai ou d'essai, envoie aussi le message « vehicle_damage ».
+    crash: (vehicle: EntityId, args: {side: string?, point: {number}?, direction: {number}?, speed_kmh: number?, energy_kj: number?, width: number?}?) -> {speed_kmh: number, energy_kj: number, face: string, depth_cm: number, broken: {string}, hanging: {string}, fallen: {string}, engine: string, jolt_kmh: number, driving_percent: {front: number, rear: number, left: number, right: number}},
+    -- Règle la casse d'un véhicule : matière et raideur de la tôle (3 : blindée, 0.3 : tôle de cinéma), tenue des pièces, verre, feu, durée des pièces au sol. Un réglage absent ne change pas.
+    shell: (vehicle: EntityId, settings: {enabled: boolean?, material: string?, stiffness: number?, hold: number?, glass: boolean?, fire: boolean?, fire_seconds: number?, debris_seconds: number?}) -> (),
     -- Bateau ou sous-marin : tirant d'eau, stabilité, profondeur, eau embarquée et état de chaque compartiment.
     naval: (vehicle: EntityId) -> {draft_m: number?, freeboard_m: number?, metacentre_m: number?, capsize_deg: number?, displacement_m3: number, crush_depth_m: number?, dive_trim_deg: number?, depth_m: number?, flooded_kg: number, ballast_percent: number, air_percent: number, compartments: {{volume_m3: number, water_percent: number, hole_cm2: number}}},
     -- Perce la coque (0 bouche le trou), remplit ou vide un compartiment : 0 à l'avant, tous sans numéro.
@@ -322,6 +328,26 @@ declare camera: {
     stop_follow: () -> (),
     -- Angle de vue en degrés (3D) ou hauteur visible en mètres (2D) : plus petit = plus proche.
     zoom: (value: number) -> (),
+}
+
+-- Cinématiques : objets, caméra et événements
+declare cine: {
+    -- Joue une cinématique .secine : objets, caméra et événements. Une seule à la fois. À la fin, la caméra du jeu reprend sa place (sauf restore_camera = false). Les scripts abonnés reçoivent « cine_event » ({ cine, text, time }) et « cine_end » ({ cine }).
+    play: (path: string, options: {speed: number?, loop: boolean?, restore_camera: boolean?}?) -> EntityId,
+    -- Arrête la cinématique en cours et rend la caméra au jeu ; true s'il y en avait une. Pour « passer » une introduction.
+    stop: () -> boolean,
+    -- Cinématique en cours ou finie, ou nil. status : waiting, playing, finished ou error (message dit pourquoi).
+    state: () -> {cine: string, time: number, status: string, message: string}?,
+}
+
+-- Trajets à suivre (Sillage)
+declare trail: {
+    -- Fait suivre un trajet .setrail à une entité 3D. mode : exact (défaut), inputs (rejoue les commandes d'une voiture) ou mixed (contourne les TrailObstacle, à clearance mètres).
+    play: (id: EntityId, path: string, options: {mode: string?, loop: boolean?, clearance: number?}?) -> (),
+    -- L'entité quitte son trajet et reste où elle est ; false si elle n'en suivait pas.
+    stop: (id: EntityId) -> boolean,
+    -- Trajet suivi par une entité, ou nil. status : waiting, following, avoiding, rejoining, finished ou error (message dit pourquoi).
+    state: (id: EntityId) -> {path: string, status: string, message: string}?,
 }
 
 -- Niveau suivant, recommencer, retour au menu

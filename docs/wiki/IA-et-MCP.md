@@ -25,6 +25,7 @@ Parle normalement. L'assistant cherche lui-même les bons outils avec `find_tool
 | Publier | « Construis le jeu pour Windows » | [Publier et vendre son jeu](Publier-et-vendre-son-jeu) |
 | Des saisons | « Plante un verger et fais passer les saisons » | [Saisons et nature](Saisons-et-nature) |
 | Un engin sur mesure | « Assemble une pelleteuse, puis essaie-la » | [Atelier de véhicules](Atelier-de-vehicules) |
+| Casser une voiture | « Frappe cette voiture de face à 60 km/h, puis répare-la » | [Voitures qui se déforment](Voitures-deformables) |
 | Un vaisseau | « Fais décoller un vaisseau et mets-le en orbite » | [Vaisseaux spatiaux](Vaisseaux-spatiaux) |
 
 La [liste des outils](Outils-MCP) donne tous les noms, classés par sujet.

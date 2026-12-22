@@ -74,6 +74,8 @@ pub(crate) struct ModelCache {
     revision: u64,
     /// Places recalculées à la dernière révision ; `None` : toute la liste a changé.
     moved: Option<Vec<u32>>,
+    /// Instances de la liste prêtée que l'image en cours change, telles qu'elles étaient.
+    lent_as: Vec<(usize, ModelInstance)>,
 }
 
 impl ModelCache {
@@ -116,6 +118,15 @@ impl ModelCache {
             let animated = list.get(self.len..)?;
             Some(self.len + animated.iter().position(|e| *e == entity)?)
         })
+    }
+
+    /// L'image en cours va changer l'instance de `place` (caisse d'une voiture, passager) : elle
+    /// reprendra sa valeur `was` quand la liste sera rendue. Sans cela, le changement
+    /// s'ajouterait à celui de l'image suivante pour un objet immobile.
+    pub(crate) fn will_change(&mut self, place: usize, was: ModelInstance) {
+        if place < self.len {
+            self.lent_as.push((place, was));
+        }
     }
 
     /// Prête la liste à jour pour l'instant `alpha`, ou `None` s'il faut la refaire
@@ -225,6 +236,7 @@ impl ModelCache {
         self.revision += 1;
         self.moved = None;
         self.lent = false;
+        self.lent_as.clear();
         self.places.clear();
         self.moving.clear();
         None
@@ -269,6 +281,12 @@ impl ModelCache {
         if revision != self.revision {
             return;
         }
+        // La première valeur notée est la bonne : elle est remise en dernier.
+        for (place, was) in self.lent_as.drain(..).rev() {
+            if let Some(slot) = self.instances.get_mut(place) {
+                *slot = was;
+            }
+        }
         self.ready = std::mem::take(&mut self.lent)
             && self.instances.len() >= self.len
             && self.entities.len() >= self.len;
@@ -301,6 +319,27 @@ mod tests {
             Ok(ModelId(path.to_string_lossy().len() as u32))
         };
         collect_3d(world, &registry, alpha, models, &mut load).unwrap()
+    }
+
+    /// Une caisse abaissée sur ses ressorts à chaque image ne s'enfonce pas : la voiture
+    /// immobile retrouve sa place d'une image à l'autre.
+    #[test]
+    fn a_changed_instance_comes_back_as_it_was() {
+        let mut world = World::new();
+        let mut kept = SceneModels::new("/assets");
+        world.spawn((Model3d::new("a.glb"), Transform3d::from_xyz(0.0, 1.0, 0.0)));
+        let mut wanted = None;
+        for _ in 0..4 {
+            let mut scene = collect(&mut world, &mut kept, 1.0);
+            let first = *wanted.get_or_insert(scene.instances[0]);
+            assert_eq!(scene.instances[0], first);
+            // Deux changements de suite, comme un passager dans une voiture.
+            for _ in 0..2 {
+                kept.kept.will_change(0, scene.instances[0]);
+                scene.instances[0].transform.w_axis.y -= 0.1;
+            }
+            kept.recycle(scene);
+        }
     }
 
     /// Fenêtre du jeu (phase 122) : la liste d'une image plus ancienne, encore montrée pendant

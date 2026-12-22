@@ -56,10 +56,7 @@ jobs:
             ~/.cargo/git
             target
           key: dist-v2-${{ matrix.platform }}-${{ hashFiles('Cargo.lock') }}
-          # Seconde ligne : cache d'avant ce découpage, relu à la première exécution.
-          restore-keys: |
-            dist-v2-${{ matrix.platform }}-
-            dist-${{ runner.os }}-
+          restore-keys: dist-v2-${{ matrix.platform }}-
       - name: Build de distribution
         run: cargo run --release -p se_build --bin sebuild -- demo.seproj --platform ${{ matrix.platform }} --steam --out dist/SimpleDemo-${{ matrix.platform }}
       - name: Le jeu se lance (headless)
