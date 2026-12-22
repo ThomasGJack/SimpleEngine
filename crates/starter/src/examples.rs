@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::create::{CreatedProject, folder_name, project_file_in};
+use crate::create::{CreatedProject, complete, folder_name, project_file_in};
 use crate::{StarterError, recent};
 
 /// Un exemple du dossier `examples/`.
@@ -89,9 +89,10 @@ fn copy_dir(from: &Path, to: &Path) -> Result<(), StarterError> {
 /// premier existe déjà.
 ///
 /// # Errors
-/// Copie impossible.
+/// Dossier parent incomplet, copie impossible.
 pub fn copy_example(example: &Example, parent: &Path) -> Result<CreatedProject, StarterError> {
     let base = folder_name(&example.name)?;
+    let parent = complete(parent)?;
     let mut dir = parent.join(&base);
     let mut n = 2;
     while dir.exists() {

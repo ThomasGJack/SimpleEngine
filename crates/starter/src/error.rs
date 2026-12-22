@@ -36,6 +36,12 @@ pub enum StarterError {
         .0.display()
     )]
     AlreadyExists(PathBuf),
+    /// Dossier parent incomplet : le projet irait là où le programme a été lancé.
+    #[error(
+        "« {} » n'est pas un chemin complet : choisis un dossier avec « Parcourir », ou écris son chemin entier",
+        .0.display()
+    )]
+    RelativeFolder(PathBuf),
     /// Pas de `.seproj` dans le dossier.
     #[error("aucun fichier .seproj dans « {} » : ce dossier n'est pas un projet SimpleEngine", .0.display())]
     NotAProject(PathBuf),
