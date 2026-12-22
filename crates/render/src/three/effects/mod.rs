@@ -64,6 +64,10 @@ pub struct ParticleParams {
     pub gravity: Vec3,
     /// Freinage.
     pub drag: f32,
+    /// Vent (m/s) à la hauteur de l'émetteur : les particules prennent sa vitesse (phase 158).
+    pub wind: Vec3,
+    /// Vent (m/s) 8 m plus haut, pour la fumée qui monte.
+    pub wind_above: Vec3,
     /// Tourbillons.
     pub turbulence: f32,
     /// Zone d'émission.
@@ -115,6 +119,8 @@ impl Default for ParticleParams {
             spread: 25.0,
             gravity: Vec3::ZERO,
             drag: 0.0,
+            wind: Vec3::ZERO,
+            wind_above: Vec3::ZERO,
             turbulence: 0.0,
             shape: EmitterKind::Point,
             radius: 0.2,
@@ -286,6 +292,7 @@ struct EmitterUniform {
     color_end: [f32; 4],
     spawn: [u32; 4],
     time: [f32; 4],
+    wind: [f32; 4],
     contact: [f32; 4],
     look: [f32; 4],
 }
@@ -1360,9 +1367,10 @@ impl EffectsRenderer {
                     } else {
                         clock + slot as f32 * 0.37
                     },
-                    0.0,
-                    0.0,
+                    p.wind_above.x,
+                    p.wind_above.z,
                 ],
+                wind: p.wind.extend(system.transform.w_axis.y).to_array(),
                 contact: [
                     p.bounce.clamp(0.0, 1.0),
                     p.friction.clamp(0.0, 10.0),
@@ -1681,7 +1689,7 @@ mod tests {
 
     #[test]
     fn gpu_struct_sizes() {
-        assert_eq!(std::mem::size_of::<EmitterUniform>(), 240);
+        assert_eq!(std::mem::size_of::<EmitterUniform>(), 256);
         assert!(std::mem::size_of::<EmitterUniform>() as u64 <= SLOT_SIZE);
         assert_eq!(std::mem::size_of::<DecalGpu>(), 160);
         assert_eq!(std::mem::size_of::<StyleUniform>(), 48);

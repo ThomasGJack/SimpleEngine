@@ -49,6 +49,7 @@ pub struct GameIo {
     audio: Option<AudioEngine>,
     audio_failed: bool,
     spatial: SpatialAudio,
+    wind: crate::wind_sound::WindVoices,
     last_audio_sync: Option<Instant>,
     stamp: Option<SystemTime>,
     last_check: Instant,
@@ -69,6 +70,7 @@ impl GameIo {
             audio: None,
             audio_failed: false,
             spatial: SpatialAudio::new(),
+            wind: crate::wind_sound::WindVoices::default(),
             last_audio_sync: None,
             stamp: None,
             last_check: Instant::now(),
@@ -493,7 +495,8 @@ impl GameIo {
             .unwrap_or_default();
         // Des voix en cours continuent d'être suivies : leur source a pu disparaître.
         let spatial = has_spatial_audio(world) || self.spatial.has_voices();
-        let idle = requests.is_empty() && !spatial && self.audio.is_none();
+        let windy = self.wind.listen(world);
+        let idle = requests.is_empty() && !spatial && !windy && self.audio.is_none();
         if idle || self.audio_failed {
             return;
         }
@@ -512,6 +515,12 @@ impl GameIo {
         };
         self.messages
             .extend(self.spatial.sync_console(world, audio));
+        if let Err(err) = self.wind.play(audio) {
+            let message = format!("son du vent : {err}");
+            if !self.messages.contains(&message) {
+                self.messages.push(message);
+            }
+        }
         for request in requests {
             let result = match request {
                 AudioRequest::Play { bus, path } => audio
@@ -589,6 +598,7 @@ impl GameIo {
         if let Some(audio) = &mut self.audio {
             audio.stop_music();
             self.spatial.stop_all(audio);
+            self.wind.stop(audio);
         }
         self.last_audio_sync = None;
         self.release_all(world);
@@ -634,6 +644,7 @@ impl GameIo {
     /// Remplace le moteur audio (tests : moteur muet).
     pub fn set_audio(&mut self, audio: AudioEngine) {
         self.spatial = SpatialAudio::new();
+        self.wind = crate::wind_sound::WindVoices::default();
         self.audio = Some(audio);
     }
 }

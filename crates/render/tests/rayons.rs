@@ -446,6 +446,11 @@ fn moving_objects_leave_the_scenery_structure_alone_without_changing_the_image()
         let car = renderer
             .load_model(&ModelData::cube(1.0, [0.1, 0.3, 0.9, 1.0]))
             .unwrap();
+        // Même modèle, garée : elle reste dans le décor.
+        instances.push(ModelInstance::new(
+            car,
+            Mat4::from_translation(Vec3::new(-2.5, 0.5, 2.0)),
+        ));
         instances.push(ModelInstance::new(car, Mat4::IDENTITY));
         Some((renderer, instances))
     };

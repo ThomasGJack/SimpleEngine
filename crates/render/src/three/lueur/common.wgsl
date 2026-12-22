@@ -59,6 +59,9 @@ struct LueurParams {
     points: array<vec4<f32>, 16>,
     // Formes des lampes (3 lignes chacune), puis profils moyens (4 lignes chacune).
     lamp_rows: array<vec4<f32>, 56>,
+    // Partie de chaque cascade à reconstruire : premier voxel, puis premier voxel exclu.
+    region_min: array<vec4<i32>, 3>,
+    region_max: array<vec4<i32>, 3>,
 };
 
 struct ProbeState {

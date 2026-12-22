@@ -582,7 +582,8 @@ impl SceneModels {
     /// Rend la scène après le dessin : sa liste de modèles resservira à l'image suivante si rien
     /// ne change (phase 146). Facultatif : sans cet appel, la liste est refaite.
     pub fn recycle(&mut self, scene: Scene3d) {
-        self.kept.give_back(scene.instances, scene.entities);
+        self.kept
+            .give_back(scene.revision, scene.instances, scene.entities);
     }
 
     /// Change chaque fois qu'un `Model3d` de la scène change ou bouge.
@@ -698,6 +699,16 @@ pub struct Scene3d {
     pub profile_requests: Vec<crate::lamp_view::ProfileRequest>,
     /// Sonde de réflexion (premier composant `ReflectionProbe`, phase 20).
     pub reflection_probe: Option<ReflectionProbe>,
+    /// Vent réel à l'instant affiché (phase 158).
+    pub wind: Option<se_wind::WindField>,
+    /// Grille de vent autour de la caméra, pour l'herbe, les arbres et la pluie.
+    pub wind_map: Option<se_render::WindMap>,
+    /// Drapeaux, rideaux et voiles (phase 158).
+    pub flags: Vec<crate::flag_view::Flag>,
+    /// Instant affiché (s), celui du vent et des tissus.
+    pub instant: f64,
+    /// Révision de la liste des modèles (voir [`crate::model_cache`]).
+    pub(crate) revision: u64,
 }
 
 /// Phase 124 : ensemble d'entités, un bit par indice : tester 200 000 objets par image doit
@@ -849,6 +860,29 @@ impl Scene3d {
         }
     }
 
+    /// Échantillonne le vent autour de `eye` : tout ce qui plie dans l'image lit cette grille.
+    pub fn map_wind(&mut self, world: &mut World, eye: Vec3) {
+        use se_wind::{WindPatch, height_factor};
+        // Sans ciel, il n'y a ni herbe ni pluie.
+        let (Some(field), Some(_)) = (&self.wind, &self.sky) else {
+            return;
+        };
+        let mut patch = world.get_resource_or_insert_with(WindPatch::default);
+        patch.update(field, eye);
+        let ((low_center, low), (high_center, high)) = (patch.low(), patch.high());
+        let roughness = field.roughness();
+        self.wind_map = Some(se_render::WindMap {
+            low_center,
+            low_cell: WindPatch::LOW_CELL,
+            low: low.to_vec(),
+            high_center,
+            high_cell: WindPatch::HIGH_CELL,
+            high: high.to_vec(),
+            low_ratio: height_factor(WindPatch::LOW_HEIGHT, roughness)
+                / height_factor(WindPatch::HIGH_HEIGHT, roughness).max(1e-3),
+        });
+    }
+
     /// Boîte englobante des instances et des personnages de foule.
     #[must_use]
     pub fn bounds(&self, renderer: &Renderer3d) -> Option<(Vec3, Vec3)> {
@@ -859,10 +893,39 @@ impl Scene3d {
         }
     }
 
+    /// Tissus simulés : drapeaux et voiles (phase 158), puis vêtements. `capture` : image
+    /// isolée, qui rattrape le temps écoulé depuis la précédente.
+    pub fn simulate_cloth(
+        &mut self,
+        world: &mut World,
+        gpu: &se_render::GpuContext,
+        renderer: &mut Renderer3d,
+        capture: bool,
+    ) {
+        self.simulate_garments(world, gpu, renderer);
+        let known = world.remove_non_send::<crate::flag_view::FlagSystem>();
+        if known.is_none() && self.flags.is_empty() {
+            return;
+        }
+        let mut system = known.unwrap_or_default();
+        system.simulate(
+            gpu,
+            renderer,
+            &self.flags,
+            self.wind.as_ref(),
+            (self.instant, self.camera.as_ref().map(|c| c.position)),
+            capture,
+            &mut self.instances,
+        );
+        self.entities
+            .resize(self.instances.len(), Entity::PLACEHOLDER);
+        world.insert_non_send(system);
+    }
+
     /// Vêtements simulés (phase 32) : si le monde a une ressource non-`Send`
     /// [`crate::cloth_view::ClothSystem`], avance le tissu des personnages qui ont un `Cloth`
     /// (temps réel écoulé depuis l'appel précédent, borné à 1/30 s).
-    pub fn simulate_cloth(
+    fn simulate_garments(
         &mut self,
         world: &mut World,
         gpu: &se_render::GpuContext,
@@ -881,7 +944,7 @@ impl Scene3d {
             &self.characters,
             &mut self.instances,
             &self.joint_palette,
-            dt,
+            (dt, self.wind.as_ref().map(|wind| (wind, self.instant))),
         );
         world.insert_non_send(system);
     }
@@ -1046,6 +1109,7 @@ impl Scene3d {
                     joint_palette: &self.joint_palette,
                     morph_weights: &self.morph_weights,
                     sky: self.sky,
+                    wind_map: self.wind_map.as_ref(),
                     water: &self.water,
                     tanks: &self.tanks,
                     grass: &self.grass,
@@ -1085,6 +1149,7 @@ pub fn has_3d(world: &mut World) -> bool {
             bevy_ecs::query::With<se_ecs::Environment>,
             bevy_ecs::query::With<se_ecs::Water>,
             bevy_ecs::query::With<se_ecs::LiquidTank>,
+            bevy_ecs::query::With<se_ecs::WindCloth>,
             bevy_ecs::query::With<se_ecs::GrassField>,
             bevy_ecs::query::With<se_ecs::ParticleEmitter>,
             bevy_ecs::query::With<se_ecs::SmokeFire>,
@@ -1139,6 +1204,11 @@ where
         quality: None,
         point_lights: Vec::new(),
         reflection_probe: None,
+        wind: None,
+        wind_map: None,
+        flags: Vec::new(),
+        instant: 0.0,
+        revision: 0,
     };
     let time = world.get_resource::<se_core::Tick>().map_or(0, |t| t.0) as f32
         * world
@@ -1148,6 +1218,17 @@ where
         .get_resource::<se_core::FixedStep>()
         .map_or(0.05, |s| s.0);
     scene.time = time;
+    // Le champ est celui du dernier tick ; l'image montre un instant entre les deux derniers.
+    scene.wind = world
+        .get_resource::<se_wind::WindField>()
+        .map(|field| field.later((alpha - 1.0) * step));
+    scene.instant = match world.get_resource::<crate::flag_view::DisplayClock>() {
+        Some(clock) => clock.0,
+        None => {
+            let tick = world.get_resource::<se_core::Tick>().map_or(0, |t| t.0);
+            (tick as f64 + f64::from(alpha) - 1.0) * f64::from(step)
+        }
+    };
     let mut light_found = false;
     let effects = crate::smoke_fire::EffectClock::new(world);
     // Chemin rapide (phase 65) : les `Model3d` sont lus par une requête typée, sans chercher
@@ -1233,13 +1314,22 @@ where
     let extra_time = alpha.clamp(0.0, 1.0) * step;
     scene.instances.reserve(order.len());
     scene.entities.reserve(order.len());
+    // Animation avancée (phase 31) : poses calculées sur le CPU, à l'instant affiché.
+    let posed: Vec<(Entity, glam::Mat4)> = order
+        .iter()
+        .map(|(_, row)| &rows[*row as usize])
+        .filter(|r| advanced.contains(&r.0))
+        .map(|r| (r.0, r.2.matrix()))
+        .collect();
+    let mut poses = se_anim::entity_palettes(world, &posed, extra_time).into_iter();
     for (_, row) in order {
         let (entity, id, transform, tint, extra) = rows[row as usize];
         let mut extra = extras.get_mut(extra as usize).map(std::mem::take);
         let matrix = transform.matrix();
-        // Animation avancée (phase 31) : pose calculée sur le CPU, à l'instant affiché.
         let joints = if advanced.contains(&entity) {
-            se_anim::entity_palette(world, entity, extra_time, Some(matrix))
+            poses
+                .next()
+                .flatten()
                 .filter(|p| !p.is_empty())
                 .and_then(|p| {
                     let start = u32::try_from(scene.joint_palette.len()).ok()?;
@@ -1286,6 +1376,7 @@ where
             .kept
             .remember(scene.instances.len(), moving, reusable);
     }
+    scene.revision = models.kept.revision();
     // Écran partagé : caméras des joueurs. Une seule : elle devient la caméra de la scène.
     for view in crate::split_view::views_3d(world) {
         let Ok(entity) = world.get_entity(view.entity) else {
@@ -1377,6 +1468,11 @@ where
         if let Some(emitter) = entity_ref.get::<se_ecs::ParticleEmitter>() {
             let mut system =
                 crate::effects3d::particle_system(entity.to_bits(), transform.matrix(), emitter);
+            if let Some(wind) = &scene.wind {
+                let at = transform.translation + Vec3::Y * 0.5;
+                system.params.wind = wind.at(at);
+                system.params.wind_above = wind.at(at + Vec3::Y * 8.0);
+            }
             system.params.start = effects.start(entity, entity_ref.get(), time);
             scene.particles.push(system);
         }
@@ -1385,11 +1481,16 @@ where
             let stop = entity_ref
                 .get::<se_ecs::EffectStart>()
                 .and_then(|s| s.stop.map(|stop| stop - s.start));
+            // Vent moyen du lieu, à hauteur de flamme : une image isolée rejoue tout le panache, une
+            // rafale d'un instant le coucherait en entier.
+            let wind = scene.wind.as_ref().map_or(effects.wind, |w| {
+                w.mean_at(transform.translation + Vec3::Y * 2.0)
+            });
             scene.volumes.extend(crate::smoke_fire::volume_system(
                 (entity.to_bits(), transform.translation),
                 fire,
                 (start, stop.filter(|_| !effects.shows(entity))),
-                effects.wind,
+                wind,
             ));
         }
         if let Some(decal) = entity_ref.get::<se_ecs::Decal3d>() {
@@ -1413,6 +1514,13 @@ where
         }
         if let Some(tank) = entity_ref.get::<se_ecs::LiquidTank>() {
             tanks.push((tank.clone(), transform.translation));
+        }
+        if let Some(cloth) = entity_ref.get::<se_ecs::WindCloth>() {
+            scene.flags.push(crate::flag_view::Flag {
+                entity,
+                cloth: cloth.clone(),
+                placement: transform.matrix(),
+            });
         }
         if let Some(grass) = entity_ref.get::<se_ecs::GrassField>() {
             scene.grass.push(GrassPatch {
@@ -1524,7 +1632,7 @@ fn rare_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<Entity>
         With<se_ecs::AdvancedRendering>,
         With<se_ecs::Environment>,
         With<se_ecs::Water>,
-        With<se_ecs::LiquidTank>,
+        Or<(With<se_ecs::LiquidTank>, With<se_ecs::WindCloth>)>,
         With<se_ecs::GrassField>,
         With<se_ecs::PointLight>,
         With<se_ecs::ReflectionProbe>,
@@ -1727,7 +1835,9 @@ pub fn render_window(
     dt: f32,
 ) -> Result<(FrameStatus, usize)> {
     let (status, frame) = render_window_kept(renderer, world, registry, alpha, models, dt)?;
-    Ok((status, frame.object_count()))
+    let count = frame.object_count();
+    frame.recycle(models);
+    Ok((status, count))
 }
 
 /// Phase 122 : tout ce qu'il faut pour redessiner une image 3D de la fenêtre sans relire le
@@ -1737,6 +1847,8 @@ pub struct WindowFrame {
     agents: Vec<se_render::CrowdAgent>,
     movers: Vec<se_render::Mover>,
     views: Vec<(se_render::ViewRect, Camera3d)>,
+    /// Une liste par vue, que les images intermédiaires déplacent ; une seule, prise à la
+    /// scène, quand les vues partagent leurs objets.
     instances: Vec<Vec<ModelInstance>>,
     settings: FrameSettings,
     blend: Option<crate::frame_blend::Blend3d>,
@@ -1747,6 +1859,45 @@ impl WindowFrame {
     #[must_use]
     pub fn object_count(&self) -> usize {
         self.instances.first().map_or(0, Vec::len) + self.agents.len()
+    }
+
+    /// Objets de la scène, sans les sprites tournés vers la caméra.
+    fn objects(&self) -> &[ModelInstance] {
+        match self.instances.first() {
+            Some(list) if self.scene.billboards.is_empty() => list,
+            _ => &self.scene.instances,
+        }
+    }
+
+    /// Rend la scène avant de lire l'image suivante : sa liste de modèles resservira
+    /// ([`SceneModels::recycle`]).
+    pub fn recycle(mut self, models: &mut SceneModels) {
+        if self.scene.billboards.is_empty()
+            && let Some(mut list) = self.instances.pop()
+        {
+            if let Some(blend) = &self.blend {
+                blend.put_back(&mut list);
+            }
+            self.scene.instances = list;
+        }
+        models.recycle(self.scene);
+    }
+
+    /// Comme [`Self::recycle`], avec une copie : l'image reste à l'écran pendant que la
+    /// suivante est lue.
+    pub(crate) fn lend_copy(&self, models: &mut SceneModels) {
+        if !models.kept.wants(self.scene.revision) {
+            return;
+        }
+        let mut list = self.objects().to_vec();
+        if self.scene.billboards.is_empty()
+            && let Some(blend) = &self.blend
+        {
+            blend.put_back(&mut list);
+        }
+        models
+            .kept
+            .give_back(self.scene.revision, list, self.scene.entities.clone());
     }
 
     /// Dessine et présente l'image.
@@ -1778,7 +1929,7 @@ impl WindowFrame {
         let next: Vec<Camera3d> = self.views.iter().map(|v| v.1).collect();
         let blend = crate::frame_blend::Blend3d::following(
             (&shown.scene, &shown.instances, &shown.agents, &cameras),
-            (&self.scene, &self.agents, &next),
+            (&self.scene, self.objects(), &self.agents, &next),
         );
         self.blend = Some(blend);
     }
@@ -1794,15 +1945,17 @@ impl WindowFrame {
         registry: &ComponentRegistry,
         models: &mut SceneModels,
     ) -> Result<()> {
+        self.lend_copy(models);
         let mut next = collect_3d(world, registry, 1.0, models, &mut window_loader(renderer))?;
         let (gpu, three) = renderer.gpu_and_3d()?;
         let agents = models.crowd.extract(&mut next, world, gpu, three);
         let _ = next.apply_animations(three);
         let cameras: Vec<Camera3d> = self.views.iter().map(|v| v.1).collect();
         self.blend = crate::frame_blend::Blend3d::new(
-            (&self.scene, &self.agents, &cameras),
+            (&self.scene, self.objects(), &self.agents, &cameras),
             (&next, &agents),
         );
+        models.recycle(next);
         Ok(())
     }
 
@@ -1878,11 +2031,12 @@ pub fn extract_window(
     // Clip inconnu : pose de repos à l'écran ; l'erreur détaillée remonte par la capture MCP.
     let _ = scene.apply_animations(renderer.renderer_3d()?);
     let (gpu, three) = renderer.gpu_and_3d()?;
-    scene.simulate_cloth(world, gpu, three);
+    scene.simulate_cloth(world, gpu, three, false);
     let (w, h) = renderer.size();
     let aspect = w.max(1) as f32 / h.max(1) as f32;
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
     let camera = scene.camera_or_framing(three, aspect);
+    scene.map_wind(world, camera.position);
     let post = prepare_post(
         world,
         gpu,
@@ -1902,14 +2056,21 @@ pub fn extract_window(
     };
     scene.gather_solids(world, renderer.renderer_3d()?);
     let views = scene.view_list(camera);
-    Ok(WindowFrame {
-        // Copiées : les images intermédiaires (phase 122) les déplacent.
-        instances: scene
+    let movers = scene.movers();
+    // Les images intermédiaires (phase 122) déplacent ces listes ; [`WindowFrame::recycle`]
+    // remet les objets en place.
+    let instances = if scene.billboards.is_empty() {
+        vec![std::mem::take(&mut scene.instances)]
+    } else {
+        scene
             .view_instances(&views)
             .into_iter()
             .map(std::borrow::Cow::into_owned)
-            .collect(),
-        movers: scene.movers(),
+            .collect()
+    };
+    Ok(WindowFrame {
+        instances,
+        movers,
         views,
         scene,
         agents,
@@ -2160,7 +2321,7 @@ fn offscreen_frame<T>(
         animated?;
     }
     let (gpu, three) = renderer.gpu_and_3d()?;
-    scene.simulate_cloth(&mut engine.world, gpu, three);
+    scene.simulate_cloth(&mut engine.world, gpu, three, strict);
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
     let post = prepare_post(
@@ -2185,6 +2346,7 @@ fn offscreen_frame<T>(
         // Point de vue libre : une seule vue.
         scene.views.clear();
     }
+    scene.map_wind(&mut engine.world, camera.position);
     let frame = FrameSettings {
         post,
         dt: 1.0 / 60.0,

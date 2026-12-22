@@ -220,7 +220,8 @@ fn glitter(layer: vec4<f32>, n: vec3<f32>, v: vec3<f32>, roughness: f32) -> vec3
 
 struct LiquidOut {
     @location(0) color: vec4<f32>,
-    // Rugosité 1 : les reflets d'écran du post-traitement ne s'ajoutent pas à ceux d'ici.
+    // w = 2, au-delà de toute rugosité : le post-traitement n'ajoute ni reflet d'écran, ni
+    // occlusion, ni ombre de contact à une surface qui ne fait que refléter et transmettre.
     @location(1) normal: vec4<f32>,
     // 0 : ni occlusion ni reflet ajoutés après coup.
     @location(2) indirect: vec4<f32>,
@@ -316,7 +317,7 @@ fn fs_water(in: WaterOut) -> LiquidOut {
     let v = normalize(to_camera);
     let light = illumination();
     var out: LiquidOut;
-    out.normal = vec4<f32>(n, 1.0);
+    out.normal = vec4<f32>(n, 2.0);
     var color: vec3<f32>;
 
     if nature.camera.y < in.world.y && dot(in.normal, v) < 0.0 {
@@ -510,7 +511,7 @@ fn fs_tank(in: TankOut) -> TankPixel {
     var out: TankPixel;
     let clip = nature.view_proj * vec4<f32>(p, 1.0);
     out.depth = clamp(clip.z / clip.w, 0.0, 1.0);
-    out.normal = vec4<f32>(-dir, 1.0);
+    out.normal = vec4<f32>(-dir, 2.0);
 
     var color = vec3<f32>(0.0);
     var through = vec3<f32>(1.0);
@@ -527,7 +528,7 @@ fn fs_tank(in: TankOut) -> TankPixel {
         } else {
             n.z = -sign(dir.z);
         }
-        out.normal = vec4<f32>(n, 1.0);
+        out.normal = vec4<f32>(n, 2.0);
         let open = n.y > 0.5;
         let cosine = max(dot(-dir, n), 0.0);
         var f = vec3<f32>(0.0);

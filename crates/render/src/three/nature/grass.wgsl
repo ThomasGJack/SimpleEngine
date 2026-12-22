@@ -54,14 +54,17 @@ fn vs_grass(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
     let tris = array<u32, 15>(0u, 1u, 2u, 2u, 1u, 3u, 2u, 3u, 4u, 4u, 3u, 5u, 4u, 5u, 6u);
     let v = seg[tris[vi]];
     let t = v.y;
-    // Vent : rafales qui traversent le champ + courbure naturelle.
-    let wind = nature.wind.xy;
-    let time = nature.camera.w;
-    let gust = 0.5 + 0.5 * sin(dot(base, normalize(wind + vec2<f32>(0.001))) * 0.15 - time * 2.2 + h * 2.0);
-    let bend = (wind * (0.04 + 0.06 * gust) + dir * 0.15) * t * t * height;
+    // Vent local, celui qui pousse aussi les objets : un brin plie selon la pression de l'air
+    // (couché à 45° par 5 m/s) et tremble un peu ; sa longueur ne change pas.
+    let wind = wind_near_ground(base, nature.wind.xy);
+    let push = length(wind);
+    let flutter = 1.0 + 0.12 * sin(nature.camera.w * (5.0 + 3.0 * h2) + h * 6.28);
+    let lean = atan(push * push / 25.0 * flutter) * t;
+    let along = wind / max(push, 1e-3);
+    let bend = (along * sin(lean) + dir * 0.15 * t * cos(lean)) * t * height;
     var p = vec3<f32>(base.x, grass.center.y, base.y);
     p += vec3<f32>(dir.y, 0.0, -dir.x) * v.x * width * (1.0 - t * 0.3);
-    p += vec3<f32>(bend.x, t * height, bend.y);
+    p += vec3<f32>(bend.x, t * height * cos(lean), bend.y);
     out.clip = nature.view_proj * vec4<f32>(p, 1.0);
     let tint = nature.tint.rgb;
     let variation = 0.8 + 0.4 * h2;

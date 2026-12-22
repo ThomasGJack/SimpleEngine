@@ -34,6 +34,7 @@ mod effects;
 mod furniture;
 mod hlod;
 mod ies;
+mod keyed;
 mod lamp;
 mod lamp_lobe;
 mod lamp_lobe_table;
@@ -60,6 +61,7 @@ mod simplify;
 mod upscale;
 mod vitrail;
 mod volume;
+mod wind_map;
 
 pub use animation::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, Skeleton, SkinData,
@@ -143,3 +145,4 @@ pub use volume::{
     VolumeParams, VolumeRenderer, VolumeReport, VolumeSystem, black_body_luminance, fireball,
     flame_height, plume_velocity,
 };
+pub use wind_map::WindMap;

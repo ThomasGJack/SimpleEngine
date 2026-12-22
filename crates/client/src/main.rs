@@ -720,6 +720,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
     // Après les scripts : la physique voit leurs déplacements dans le même tick.
     add_physics_systems(&mut engine, PhysicsConfig::default());
     se_liquid::install_liquids(&mut engine);
+    se_wind::install_wind(&mut engine);
     se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
     // Animation avancée après la physique : IK des pieds sur le sol de ce tick.
     se_anim::install_anim(&mut engine, asset_root(options), true)?;
@@ -1975,6 +1976,10 @@ impl App {
             return Ok(());
         };
         let (status, picture) = if is_3d {
+            // L'image d'avant a fini de servir : sa liste de modèles passe à la suivante.
+            if let Some(shown) = self.shown.take() {
+                shown.recycle(&mut self.models);
+            }
             let (status, frame) = view3d::render_window_kept(
                 renderer,
                 &mut self.engine.world,

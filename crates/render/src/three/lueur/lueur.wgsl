@@ -67,8 +67,10 @@ fn cascade_period(c: i32) -> u32 {
     return u32(max(lueur.bases[c].w, 0));
 }
 
-fn cascade_dirty(c: u32) -> bool {
-    return (lueur.frame.w & (1u << c)) != 0u;
+// Vrai si le voxel `v` de la cascade `c` est à reconstruire.
+fn voxel_dirty(c: u32, v: vec3<i32>) -> bool {
+    return (lueur.frame.w & (1u << c)) != 0u
+        && all(v >= lueur.region_min[c].xyz) && all(v < lueur.region_max[c].xyz);
 }
 
 // --- 1. Assemblage de la scène ------------------------------------------------------------
@@ -153,7 +155,12 @@ fn lueur_lamp(i: u32, p: vec3<f32>, n: vec3<f32>, dir: vec3<f32>) -> f32 {
 @compute @workgroup_size(64)
 fn clear(@builtin(global_invocation_id) id: vec3<u32>) {
     let i = id.x;
-    if i >= VOXELS_PER_CASCADE * 3u || !cascade_dirty(i / VOXELS_PER_CASCADE) {
+    if i >= VOXELS_PER_CASCADE * 3u {
+        return;
+    }
+    let k = i32(i % VOXELS_PER_CASCADE);
+    let v = vec3<i32>(k % FIELD_X, (k / FIELD_X) % FIELD_Y, k / (FIELD_X * FIELD_Y));
+    if !voxel_dirty(i / VOXELS_PER_CASCADE, v) {
         return;
     }
     atomicStore(&keys[i], EMPTY_KEY);
@@ -237,11 +244,11 @@ fn finalize(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let c = id.y / u32(FIELD_Y);
-    if !cascade_dirty(c) {
+    let v = vec3<u32>(id.x, id.y % u32(FIELD_Y), id.z);
+    if !voxel_dirty(c, vec3<i32>(v)) {
         return;
     }
     let voxel = lueur.cascades[c].w;
-    let v = vec3<u32>(id.x, id.y % u32(FIELD_Y), id.z);
     let key = atomicLoad(&keys[c * VOXELS_PER_CASCADE + v.x + u32(FIELD_X) * (v.y + u32(FIELD_Y) * v.z)]);
     var out = vec4<f32>((lueur.misc.z - lueur.misc.x) * voxel, 0.0, 0.0, 0.0);
     var emission = 0u;

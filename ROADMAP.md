@@ -200,6 +200,8 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3 (après les phases 114 et 152)
 - **Livrables :** aujourd'hui, le vent est une seule valeur pour toute la carte et ne change que l'image (herbe, arbres, eau, nuages, pluie) ; il devient un champ calculé au serveur, identique pour tous : force et direction selon le lieu et l'altitude, rafales, turbulence, abri derrière un mur ou une colline, accélération entre les immeubles, courants d'air par les ouvertures ; il pousse les objets, véhicules, projectiles, voiles, drapeaux, vêtements, cheveux, fumée et particules par la loi de la traînée ; il attise et oriente le feu (phase 154) ; il s'entend (sifflement, feuillage) ; ventilateurs, souffle d'hélicoptère et tornades posés comme sources locales ; lisible et réglable dans l'éditeur, par Luau et par MCP (`set_wind` étendu).
 - **Validé si :** un panneau de 1 m² face à un vent de 20 m/s reçoit environ 290 N, à 5 % près ; une caisse légère s'envole en tempête et une caisse lourde ne bouge pas, sans réglage à la main ; derrière un mur, le vent mesuré baisse d'au moins moitié ; herbe, drapeau, fumée et particules penchent du même côté au même moment ; deux clients voient la même rafale ; moins de 0,5 ms par tick pour une ville de 1 km sur le PC fixe.
+- **État :** tout est fait et vérifié par MCP, sauf la mesure sur le PC fixe (0,30 ms par tick dans un conteneur de 4 cœurs).
+- **Reste pour d'autres phases :** feu attisé et orienté (154), cheveux dans le vent et personnages poussés par une tempête (127), vagues levées par le vent (161).
 
 ### [ ] Phase 160 — Effondrement et fracture réels
 - **Vague :** 3 (après les phases 119 et 152)
@@ -240,7 +242,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3
 - **Livrables :** particules éclairées et ombrées, collisions avec le décor, fumée et feu volumétriques, tri correct avec la transparence.
 - **Validé si :** une explosion de nuit éclaire sa fumée et ses étincelles rebondissent au sol.
-- **État :** validé le 2026-12-22 par MCP seul (« une explosion de nuit avec des étincelles », `crates/client/tests/fumee_mcp.rs`). Un feu de 300 kW donne 304 kW et des flammes de 1,55 m contre 1,48 m mesuré. Reste : temps par image sur le PC fixe, et vent du `WindField` (phase 158).
+- **État :** validé le 2026-12-22 par MCP seul (« une explosion de nuit avec des étincelles », `crates/client/tests/fumee_mcp.rs`). Un feu de 300 kW donne 304 kW et des flammes de 1,55 m contre 1,48 m mesuré. Reste : temps par image sur le PC fixe.
 
 ### [ ] Phase 159 — Nuages et météo vivants
 - **Vague :** 3 (après les phases 121 et 158)
@@ -272,7 +274,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** événements posés sur la timeline, déplacement porté par le clip (« root motion »), exposés à Luau, MCP et au réseau.
 - **Validé si :** un coup d'épée blesse à la bonne image et avance le personnage, à l'identique sur deux clients.
 
-### [ ] Phase 126 — Animation légère
+### [x] Phase 126 — Animation légère
 - **Vague :** 4
 - **Livrables :** clips compressés, chargés à la demande, calcul des poses sur plusieurs cœurs.
 - **Validé si :** mémoire des clips divisée par 4 au moins, écart de pose sous 1 mm.

@@ -899,12 +899,13 @@ impl AuthoredClip {
         let key_fps = if key_fps > 0.0 { key_fps } else { 10.0 };
         let steps = ((duration * key_fps).round() as usize).max(1);
         let rest = LocalPose::rest(skeleton);
-        let mut animated: Vec<usize> = clip.channels.iter().map(|c| c.node).collect();
+        let channels = clip.channels();
+        let mut animated: Vec<usize> = channels.iter().map(|c| c.node).collect();
         animated.sort_unstable();
         animated.dedup();
         let moves: Vec<bool> = (0..skeleton.nodes.len())
             .map(|n| {
-                clip.channels
+                channels
                     .iter()
                     .any(|c| c.node == n && c.property == AnimProperty::Translation)
             })
@@ -1094,7 +1095,7 @@ pub fn bake(clip: &AuthoredClip, skeleton: &Skeleton) -> Result<AnimationClip, S
     Ok(AnimationClip {
         name: clip.name.clone(),
         duration: clip.duration,
-        channels,
+        keys: channels.into(),
         events: clip.events.clone(),
         root: (!root.is_empty()).then_some(root),
     })
@@ -1207,7 +1208,7 @@ pub fn export_glb(
     let mut channels = Vec::new();
     let mut samplers = Vec::new();
     let mut time_cache: Vec<(Vec<f32>, usize)> = Vec::new();
-    for channel in &clip.channels {
+    for channel in &clip.channels() {
         let name = skeleton
             .nodes
             .get(channel.node)

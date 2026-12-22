@@ -27,7 +27,7 @@ fn vs_post(@builtin(vertex_index) vi: u32) -> PostOut {
 }
 
 // Une couche de gouttes ou de flocons sur un cylindre de rayon `d` autour de la caméra.
-fn precip_layer(rd: vec3<f32>, d: f32, scene_dist: f32, snowing: bool, seed: f32) -> f32 {
+fn precip_layer(rd: vec3<f32>, wind: vec2<f32>, d: f32, scene_dist: f32, snowing: bool, seed: f32) -> f32 {
     let horizontal = length(rd.xz);
     if horizontal < 0.05 {
         return 0.0;
@@ -48,7 +48,10 @@ fn precip_layer(rd: vec3<f32>, d: f32, scene_dist: f32, snowing: bool, seed: f32
         speed = 1.2;
         u += sin(time * 0.7 + v * 0.8 + seed) * 0.15;
     }
-    u += (nature.wind.x + nature.wind.y) * 0.08 * v;
+    // Une goutte dérive avec le vent pendant qu'elle tombe : la pente est le rapport des deux
+    // vitesses, vue depuis la caméra.
+    let across = dot(wind, vec2<f32>(-rd.z, rd.x)) / horizontal;
+    u += clamp(across / speed, -4.0, 4.0) * (v - nature.camera.y);
     v += time * speed + seed * 13.0;
     let id = floor(vec2<f32>(u, v) / cell);
     let h = hash21(id + vec2<f32>(seed * 17.0, seed * 3.0));
@@ -98,9 +101,10 @@ fn fs_post(in: PostOut) -> Veil {
     var pa = 0.0;
     if nature.params.z > 0.0 {
         let snowing = nature.wind.z > 0.5;
+        let wind = wind_near_ground(cam.xz, nature.wind.xy);
         for (var i = 0; i < 4; i++) {
             let d = 3.0 * pow(2.0, f32(i));
-            pa += precip_layer(rd, d, scene_dist, snowing, f32(i));
+            pa += precip_layer(rd, wind, d, scene_dist, snowing, f32(i));
         }
         pa = clamp(pa, 0.0, 0.85);
     }

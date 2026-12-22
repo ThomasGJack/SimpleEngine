@@ -189,6 +189,12 @@ impl GameServer {
         // Les liquides (phase 153) poussent les corps juste avant le pas de physique.
         se_physics::register_physics3d_components(&mut engine.registry)?;
         se_liquid::install_liquids(&mut engine);
+        // Vent réel (phase 158) : les clients refont le même champ à partir du décor marqué.
+        engine.world.insert_resource(se_wind::WindConfig {
+            mark_scenery: true,
+            ..se_wind::WindConfig::default()
+        });
+        se_wind::install_wind(&mut engine);
         se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
         // Monde modifiable (phase 29) : composants connus avant de relire un instantané.
         se_building::register_building_components(&mut engine.registry)?;
@@ -284,6 +290,10 @@ impl GameServer {
         se_vehicle::add_replication(&mut replication, &engine.registry)?;
         // Phase 115 : obstacles et terrain, pour que la prédiction des clients s'y heurte.
         for name in ["Collider3d", "Collider", se_terrain::TERRAIN_COMPONENT] {
+            replication.add(name, &engine.registry)?;
+        }
+        // Phase 158 : de quoi refaire le même vent chez chaque client.
+        for name in ["WindBlocker", "WindCloth", "WindSource"] {
             replication.add(name, &engine.registry)?;
         }
         // Phase 84 : joueurs VR (tête et mains) et objets tenus, décidés par le serveur.
@@ -414,6 +424,7 @@ impl GameServer {
         {
             let _s = profiler.scope("entrées");
             self.net.apply_inputs(&mut self.engine.world, step);
+            se_action::ActionServer::free_dead_hands(&mut self.engine.world, &mut self.xr);
             self.xr.tick(&mut self.net, &mut self.engine.world);
             for event in self.xr.drain_events() {
                 match event {
@@ -448,8 +459,10 @@ impl GameServer {
         }
         {
             let _s = profiler.scope("logique");
+            self.net.begin_logic(&self.engine.world);
             self.building.act(&mut self.engine);
             self.engine.tick();
+            self.net.end_logic(&self.engine.world);
             for fault in self.engine.take_new_faults() {
                 eprintln!("{fault}");
                 se_debug::crash::note(fault.to_string());
@@ -513,7 +526,10 @@ impl GameServer {
         );
         self.resolve_fire();
         if let Some(mut mcp) = self.mcp.take() {
+            // Un joueur déplacé par l'IA ou l'éditeur n'a pas triché.
+            self.net.begin_logic(&self.engine.world);
             mcp.pump(self);
+            self.net.end_logic(&self.engine.world);
             self.mcp = Some(mcp);
         }
         if now >= self.next_tick {

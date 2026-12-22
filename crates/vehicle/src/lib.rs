@@ -33,6 +33,7 @@ pub mod solid;
 pub mod state;
 pub mod surface;
 pub mod systems;
+mod wind;
 
 pub use bots::{ai_input, bot_start};
 pub use collide::{VehicleHit, VehicleHits, vehicle_collisions};

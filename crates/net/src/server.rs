@@ -603,6 +603,8 @@ struct Viewer {
     starved: u32,
     /// Trajet imposé par le monde depuis [`NetServer::take_carried`].
     carried: Vec3,
+    /// Place de l'avatar au début de la logique du tick en cours.
+    before_logic: Option<Vec3>,
     /// Chute finie à la place du joueur pendant que sa connexion se taisait.
     fall: Option<UnaskedFall>,
     known: IdMap<Known>,
@@ -638,6 +640,7 @@ impl Viewer {
             last_applied: 0,
             starved: 0,
             carried: Vec3::ZERO,
+            before_logic: None,
             fall: None,
             known: IdMap::default(),
             cell: None,
@@ -848,6 +851,17 @@ fn walking_state(world: &World, net_id: u32, viewer: &Viewer) -> Option<ControlS
 
 fn pose_in(world: &World, entity: Entity) -> Option<NetPose> {
     plane_pose(world, entity).map(|(transform, height)| NetPose { transform, height })
+}
+
+/// Position d'une entité dans la scène, 2D ou 3D.
+fn place_in(world: &World, entity: Entity) -> Option<Vec3> {
+    world
+        .get::<Transform3d>(entity)
+        .map(|t| t.translation)
+        .or_else(|| {
+            let at = world.get::<Transform>(entity)?.translation;
+            Some(Vec3::new(at.x, at.y, 0.0))
+        })
 }
 
 /// Écrit la pose dans l'entité (`Transform3d` si elle en a un, sinon `Transform`).
@@ -1421,6 +1435,8 @@ impl NetServer {
                 let changed = last.weather != env.weather
                     || last.season != env.season
                     || last.wind != env.wind
+                    || last.gusts != env.gusts
+                    || last.roughness != env.roughness
                     || last.day_length != env.day_length
                     || (last.snow - env.snow).abs() > 0.1
                     // Heure changée à la main (pas seulement avancée).
@@ -1437,7 +1453,10 @@ impl NetServer {
         };
         if due {
             self.environment_sent = Some((env, 0));
-            self.broadcast(&ServerMessage::Environment { environment: env });
+            self.broadcast(&ServerMessage::Environment {
+                environment: env,
+                tick: self.tick(),
+            });
         }
         due
     }
@@ -1450,7 +1469,14 @@ impl NetServer {
             .next()
             .copied()
         {
-            self.send_reliable(client_id, &ServerMessage::Environment { environment: env });
+            let tick = self.tick();
+            self.send_reliable(
+                client_id,
+                &ServerMessage::Environment {
+                    environment: env,
+                    tick,
+                },
+            );
         }
     }
 
@@ -2171,6 +2197,26 @@ impl NetServer {
             .get_mut(&net_id)
             .map(|v| std::mem::take(&mut v.carried))
             .unwrap_or_default()
+    }
+
+    /// À appeler juste avant la logique du jeu, avec [`Self::end_logic`] juste après : ce que
+    /// les scripts, la physique ou l'IA (MCP) déplacent entre les deux est décidé par le serveur, donc
+    /// compté dans [`Self::take_carried`].
+    pub fn begin_logic(&mut self, world: &World) {
+        for viewer in self.viewers.values_mut() {
+            viewer.before_logic = place_in(world, viewer.entity);
+        }
+    }
+
+    /// Voir [`Self::begin_logic`].
+    pub fn end_logic(&mut self, world: &World) {
+        for viewer in self.viewers.values_mut() {
+            if let Some(before) = viewer.before_logic.take()
+                && let Some(after) = place_in(world, viewer.entity)
+            {
+                viewer.carried += after - before;
+            }
+        }
     }
 
     /// Annonce à tous les joueurs en jeu. Renvoie le nombre de destinataires.

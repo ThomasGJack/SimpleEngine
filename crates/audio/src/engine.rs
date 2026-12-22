@@ -964,6 +964,16 @@ impl AudioEngine {
         self.place(bus, pcm(samples, sample_rate), looping, hearing)
     }
 
+    /// Change la vitesse de lecture d'une voix, donc sa hauteur (1 = d'origine).
+    pub fn set_voice_speed(&mut self, id: VoiceId, speed: f64) {
+        if let Some(real) = self.voices.get_mut(&id).and_then(|v| v.real.as_mut())
+            && speed.is_finite()
+            && speed > 0.0
+        {
+            real.sound.set_playback_rate(speed, smooth());
+        }
+    }
+
     fn place(
         &mut self,
         bus: Bus,
