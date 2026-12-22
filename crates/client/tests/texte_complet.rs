@@ -218,7 +218,7 @@ fn a_hud_sentence_mixes_bold_colors_and_an_icon() {
     std::fs::copy(icon, rig.root.join("ui/icones/ami.png")).unwrap();
     let text = "Suis [icon=ui/icones/ami.png] [b]Ana[/b] vers [color=#20c0ff]le port[/color]";
     rig.ok(
-        "spawn_entity",
+        "create_entity",
         json!({"components": {"UiLabel": {"text": text, "size": 40, "rich": true}}}),
     );
     let image = rig.shot("hud_riche.png");
