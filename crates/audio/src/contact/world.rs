@@ -148,16 +148,10 @@ impl Explosion {
     /// Son de cette explosion.
     #[must_use]
     pub fn sound(&self, seed: u32) -> WorldSound {
-        let air = BodySpec {
-            material: "air".to_owned(),
-            outline: Outline::Ball(1.0),
-            mass: None,
-            wall: None,
-        };
         WorldSound {
             kind: WorldSoundKind::Blast,
             position: self.position,
-            bodies: [air.clone(), air],
+            bodies: air(),
             speed: 0.0,
             volume: 1.0,
             level: blast_level(self.energy),
@@ -167,6 +161,36 @@ impl Explosion {
                 pieces: 0,
                 energy: self.energy,
             }),
+        }
+    }
+}
+
+/// Objets d'un son que l'air fait seul.
+fn air() -> [BodySpec; 2] {
+    let air = BodySpec {
+        material: "air".to_owned(),
+        outline: Outline::Ball(1.0),
+        mass: None,
+        wall: None,
+    };
+    [air.clone(), air]
+}
+
+impl WorldRub {
+    /// Souffle de hauteur `hz`, de niveau `level` (dB à 1 m), en `position`. `key` reste le
+    /// même tant que le gaz sort de cette ouverture.
+    #[must_use]
+    pub fn jet(key: u64, position: Vec3, hz: f32, level: f32) -> Self {
+        Self {
+            key,
+            position,
+            bodies: air(),
+            rolling: false,
+            jet: true,
+            speed: hz,
+            force: 0.0,
+            volume: 1.0,
+            level,
         }
     }
 }
@@ -207,7 +231,10 @@ pub struct WorldRub {
     pub bodies: [BodySpec; 2],
     /// Roulement ou glissement.
     pub rolling: bool,
-    /// Vitesse au contact (m/s).
+    /// Souffle d'un gaz qui s'échappe : `bodies` n'est que de l'air.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub jet: bool,
+    /// Vitesse au contact (m/s) ; hauteur du souffle (Hz) pour un jet.
     pub speed: f32,
     /// Appui (N).
     pub force: f32,
@@ -227,6 +254,7 @@ pub struct WorldSounds {
     last: BTreeMap<Touching, (u64, f32)>,
     broken: Vec<Broken>,
     explosions: Vec<Explosion>,
+    jets: Vec<WorldRub>,
 }
 
 /// Deux objets qui se touchent, et le morceau de chacun.
@@ -253,6 +281,11 @@ impl WorldSounds {
     /// Signale une explosion : son bruit part au prochain relevé des contacts.
     pub fn explode(&mut self, explosion: Explosion) {
         self.explosions.push(explosion);
+    }
+
+    /// Signale un souffle ([`WorldRub::jet`]), à redire à chaque tick tant qu'il dure.
+    pub fn blow(&mut self, jet: WorldRub) {
+        self.jets.push(jet);
     }
 
     /// Remplace les frottements en cours.
@@ -486,11 +519,18 @@ pub fn collect_world_sounds(world: &mut World) {
     let mut rubs = contacts.rubs().to_vec();
     let mut broken = Vec::new();
     let mut explosions = Vec::new();
+    let mut jets = Vec::new();
     if let Some(mut sounds) = world.get_resource_mut::<WorldSounds>() {
         sounds.tick.clear();
         broken = std::mem::take(&mut sounds.broken);
         explosions = std::mem::take(&mut sounds.explosions);
-        if knocks.is_empty() && rubs.is_empty() && broken.is_empty() && explosions.is_empty() {
+        jets = std::mem::take(&mut sounds.jets);
+        if knocks.is_empty()
+            && rubs.is_empty()
+            && broken.is_empty()
+            && explosions.is_empty()
+            && jets.is_empty()
+        {
             sounds.rubs.clear();
             return;
         }
@@ -596,6 +636,7 @@ pub fn collect_world_sounds(world: &mut World) {
             position: r.position,
             bodies: [a, b],
             rolling,
+            jet: false,
             speed,
             force: r.force,
             volume,
@@ -619,6 +660,10 @@ pub fn collect_world_sounds(world: &mut World) {
         sounds.last.insert(touching, (tick, sound.level));
         sounds.push(sound);
     }
+    jets.retain(|j| j.level >= FAINTEST);
+    jets.sort_by(|a, b| b.level.total_cmp(&a.level).then(a.key.cmp(&b.key)));
+    jets.truncate(MAX_RUBS);
+    rubbing.extend(jets);
     sounds.set_rubs(rubbing);
 }
 
