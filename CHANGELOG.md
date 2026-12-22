@@ -73,7 +73,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Marche, course et recul plus naturels.** Le pied se pose sur le talon et se lève par la pointe ; plus aucune articulation des clips du personnage ne dépasse celles d'un humain. Le léger à-coup au début de chaque boucle a disparu.
 - **Partie rejouable avec un personnage qui tombe.** Une partie enregistrée pendant une chute se rejoue à l'identique.
 - **Porte ouverte arme à la main.** Le bras qui tient l'arme s'écarte assez tôt pour que la lame ne traverse pas le battant.
-- **Chute et relevé dans un escalier.** Un personnage tombé sur des marches se relève sans traîner un pied à travers elles, une fois posé il ne tremble plus, et l'affichage du retour à l'animation garde ses articulations dans leurs limites. Vérifié sur 1 200 chutes d'essai (6 imparfaites) et sur 7 poussées dans la scène complète.
+- **Chute et relevé dans un escalier.** Un personnage tombé sur des marches se relève sans traîner un pied à travers elles, une fois posé il ne tremble plus, et l'affichage du retour à l'animation garde ses articulations dans leurs limites. Vérifié sur 1 200 chutes d'essai (5 imparfaites) et sur 120 poussées dans la scène complète (aucune).
 - **Déplacer un objet dans une grande scène 3D.** Bouger un seul cube faisait refaire la structure de rayons de tous les cubes et tout le champ de lumière de Lueur. Seul l'objet déplacé est refait maintenant, et seule la partie du champ qu'il quitte ou rejoint ; l'image est la même au bit près.
 - **Cônes intégrés.** Le disque du dessous des cônes (sapins) était tourné vers l'intérieur et ne se voyait pas.
 - **Copies numérotées.** Une copie s'appelle « chaise 2 », « chaise 3 » au lieu de « chaise (copie) (copie) ».
