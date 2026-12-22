@@ -111,6 +111,7 @@ pub use build::{
     BuildJobs, BuildRuntime, BuiltGame, build_running, last_build, last_build_output,
     start_android_build, start_build, start_web_build,
 };
+pub use building::show_buildings;
 pub use catalog::{AppTools, DOMAINS, Domain, all_tools, domain_coverage, tool_group};
 pub use components::{ENGINE_COMPONENTS, starting_value};
 pub use config::{
