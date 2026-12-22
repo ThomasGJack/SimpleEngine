@@ -150,7 +150,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         ToolDef {
             name: "vehicle_bench",
             description: leak(format!(
-                "Banc d'essai d'une voiture réaliste, sans rien changer à la scène : `id` (véhicule de la scène), `type` (.sevehicle) ou `preset` ({}), réglages à essayer dans `params`. Mesure l'accélération, le freinage, le virage à fond et `stops` freinages de suite (10 par défaut, 20 au plus) à `speed_kmh` (100 par défaut) sur `surface` ({}), route mouillée `wet` et enneigée `snow` de 0 à 1. Le freinage et le virage sont comparés aux lois du mouvement (v²/2µg, µg). Changer un réglage, relancer, comparer : c'est ainsi qu'on règle une voiture.",
+                "Banc d'essai d'une voiture réaliste, sans rien changer à la scène : `id` (véhicule de la scène), `type` (.sevehicle) ou `preset` ({}), réglages à essayer dans `params`. Mesure l'accélération, le freinage, le virage à fond et `stops` freinages de suite (10 par défaut, 20 au plus) à `speed_kmh` (100 par défaut) sur `surface` ({}), route mouillée `wet` et enneigée `snow` de 0 à 1. Le freinage et le virage sont comparés aux lois du mouvement (v²/2µg pour l'arrêt, µg moins le report de charge en virage). Changer un réglage, relancer, comparer : c'est ainsi qu'on règle une voiture.",
                 presets.join(", "),
                 Surface::ALL.map(Surface::name).join(", ")
             )),

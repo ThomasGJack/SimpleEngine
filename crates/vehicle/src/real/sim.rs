@@ -96,7 +96,7 @@ fn driver(
     // Part de dérive de l'arrière au-delà de ce qu'il tient, vers l'extérieur du virage.
     let over = (-rear_way * wish / peak.1 - 0.6).max(0.0);
     // Lacet au-delà de ce que l'adhérence permet de tenir à cette vitesse.
-    let rush = (n.yaw_rate * wish - 0.9 * grip * GRAVITY / speed).max(0.0);
+    let rush = (n.yaw_rate * wish - 0.97 * grip * GRAVITY / speed).max(0.0);
     let hold = (p.wheelbase * grip * GRAVITY / (speed * speed)).atan() + peak.0;
     let slow = wish * hold.min(p.max_steer);
     // Lancée : les roues avant travaillent à leur meilleure dérive par rapport à la route, et
@@ -205,7 +205,10 @@ pub fn step(
             axle_load(i, p.mass),
         ));
     }
-    let normal = {
+    let normal = if (q * Vec3::Y).y < 0.5 {
+        // Sur le flanc ou le toit, les roues ne dessinent plus le sol.
+        ground.normal(s.position.x, s.position.z)
+    } else {
         let point = |i: usize| Vec3::new(at[i].x, before[i], at[i].z);
         let along = point(0) + point(1) - point(2) - point(3);
         let across = point(1) + point(3) - point(0) - point(2);
@@ -488,6 +491,11 @@ pub fn step(
     }
     car.fuel_used = car.fuel_used.min(p.fuel_capacity);
 
+    // Sur le toit et presque arrêtée : tourner le volant la remet sur ses roues.
+    if input.x != 0 && p.steer_help > 0.0 && (q * Vec3::Y).y < 0.5 && velocity.length() < 4.0 {
+        spin = Vec3::new(0.0, 0.0, -f32::from(input.x) * 2.5);
+        velocity.y = velocity.y.max(1.0);
+    }
     velocity -= (q * spin).cross(q * cg);
     let position = com - q * cg;
     // Presque arrêtée et retenue : elle ne glisse pas au fil des minutes.

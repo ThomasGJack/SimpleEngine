@@ -85,9 +85,9 @@ pub struct BenchReport {
     pub acceleration_s: Option<f32>,
     /// Distance d'arrêt (m) ; loi : `v² / (2 µ g)`.
     pub stop_m: Compared,
-    /// Accélération latérale du virage à fond (en g) ; loi : µ.
+    /// Accélération latérale du virage à fond (en g) ; loi : [`Bench::ideal_corner`].
     pub corner_g: Compared,
-    /// Rayon de ce virage (m) ; loi : `v² / (µ g)`.
+    /// Rayon de ce virage (m) ; loi : `v² / a`, `a` étant l'accélération d'au-dessus.
     pub corner_radius_m: Compared,
     /// Freinages de suite.
     pub repeated_stops: Vec<Stop>,
@@ -272,6 +272,7 @@ impl Bench {
         let brake = self.brake(kmh);
         let corner = self.corner(kmh);
         let grip = self.grip();
+        let hold = self.ideal_corner();
         let v = corner.speed_kmh / 3.6;
         BenchReport {
             speed_kmh: kmh,
@@ -284,11 +285,11 @@ impl Bench {
             },
             corner_g: Compared {
                 measured: corner.lateral_g,
-                law: grip,
+                law: hold,
             },
             corner_radius_m: Compared {
                 measured: corner.radius,
-                law: v * v / (grip * GRAVITY),
+                law: v * v / (hold * GRAVITY),
             },
             repeated_stops: self.repeated_stops(kmh, stops),
             brake_curve: brake.curve,
@@ -301,6 +302,16 @@ impl Bench {
     pub fn ideal_stop(&self, kmh: f32) -> f32 {
         let v = kmh / 3.6;
         v * v / (2.0 * self.grip() * GRAVITY)
+    }
+
+    /// Accélération latérale (en g) que donne la loi : µ, moins ce que coûte le report de
+    /// charge `t = 2 µ h / voie` d'une roue sur l'autre, un pneu surchargé adhérant 8 %
+    /// moins bien quand sa charge double.
+    #[must_use]
+    pub fn ideal_corner(&self) -> f32 {
+        let mu = self.grip();
+        let transfer = (2.0 * mu * self.params.cg_height / self.params.track).min(1.0);
+        mu * (1.0 - 0.08 * transfer * transfer)
     }
 
     /// Adhérence de la voiture sur cette route.

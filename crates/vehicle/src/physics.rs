@@ -800,6 +800,14 @@ pub fn initial_state(
     let rest = resting_height(params, ground, at);
     let mut state = VehicleState::at(Vec3::new(at.x, rest, at.y), yaw);
     state.flags = FLAG_GROUNDED;
+    if let VehicleParams::RealCar(p) = params {
+        // Posée à plat sur une pente, ses suspensions la feraient bondir.
+        let on = AtLevel {
+            ground,
+            level: rest,
+        };
+        (state.pitch, state.roll) = slope_angles(&on, state.position, yaw, p.wheelbase, p.track);
+    }
     if let (VehicleParams::Plane(p), Some(alt)) = (params, altitude)
         && alt > rest + 10.0
     {
