@@ -6,10 +6,9 @@
 use std::sync::Arc;
 
 use se_command::{Command, EntityId};
-use se_ecs::Model3d;
 use se_vehicle::machine::bench::trial;
 use se_vehicle::seats::vehicle_of;
-use se_vehicle::workshop::{self, Design, EXAMPLES, Part, PartKind};
+use se_vehicle::workshop::{self, EXAMPLES, Part, PartKind, Wish, edit};
 use se_vehicle::{
     Built, VEHICLE_TYPE_EXTENSION, VEHICLE_TYPE_VERSION, VehicleKind, VehicleParams, VehicleState,
     VehicleType,
@@ -111,6 +110,9 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
         },
     ]
 }
+
+/// Arguments qui décrivent le véhicule voulu.
+const WISH: [&str; 6] = ["text", "example", "family", "parts", "assist", "wear"];
 
 fn round3(v: glam::Vec3) -> [f64; 3] {
     v.to_array()
@@ -240,29 +242,13 @@ impl ToolContext<'_> {
 
     fn vehicle_design(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         let name = checked_name(args)?;
-        let text = args.get("text").and_then(Value::as_str);
-        let example = args.get("example").and_then(Value::as_str);
-        let (mut design, understood) = match (text, example) {
-            (Some(text), _) => {
-                let d = workshop::describe(text)?;
-                (d.design, d.understood)
-            }
-            (None, Some(name)) => (workshop::example(name)?, vec![format!("exemple : {name}")]),
-            (None, None) => {
-                let family = args.get("family").and_then(Value::as_str).ok_or(
-                    "dire quoi construire : `text` (une phrase), `example`, ou `family` et `parts`",
-                )?;
-                let family = VehicleKind::parse(family)?;
-                (Design::new(family, Vec::new()), Vec::new())
-            }
-        };
-        let mut patch = Map::new();
-        for key in ["parts", "assist", "wear"] {
-            if let Some(v) = args.get(key) {
-                patch.insert(key.into(), v.clone());
-            }
-        }
-        design = design.merged(&patch)?;
+        let wish: Map<String, Value> = args
+            .iter()
+            .filter(|(k, _)| WISH.contains(&k.as_str()))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        let wish: Wish = serde_json::from_value(Value::Object(wish)).map_err(|e| e.to_string())?;
+        let (design, understood) = wish.design()?;
         let built = Arc::new(design.assemble()?);
         let ty = VehicleType {
             version: VEHICLE_TYPE_VERSION,
@@ -376,58 +362,22 @@ impl ToolContext<'_> {
         ))
     }
 
-    /// Remplace le plan du véhicule `id` : composant, état des pièces gardées, modèle.
+    /// Exécute un changement de plan et décrit le véhicule obtenu.
     fn refit(
         &mut self,
         client: &str,
         tool: &str,
         id: EntityId,
-        built: Arc<Built>,
-        label: String,
+        command: Command,
+        built: &Built,
     ) -> Result<Value, String> {
-        let (entity, mut vehicle, mut state, _) =
-            vehicle_of(&mut self.engine.world, id).map_err(|e| e.to_string())?;
-        // L'état suit la pièce par son nom ; une pièce nouvelle est neuve.
-        let mut health = [100u8; se_vehicle::MAX_PARTS];
-        if let Some(old) = vehicle.params.built() {
-            for (part, h) in built.fitted.iter().zip(&mut health) {
-                if let Some(i) = old.fitted.iter().position(|p| p.name == part.name) {
-                    *h = state.machine.health[i];
-                }
-            }
-        }
-        state.machine.health = health;
-        let model = format!("models/vehicles/atelier-{}.glb", id.0);
-        let path = safe_path(self.assets_root, &model, "glb")?;
-        let mut shown = self
-            .engine
-            .world
-            .get::<Model3d>(entity)
-            .cloned()
-            .unwrap_or_else(|| Model3d::new(model.clone()));
-        shown.model.clone_from(&model);
-        vehicle.params = VehicleParams::Built(built.clone());
-        let set = |name: &str, value: Value| Command::SetComponent {
-            id,
-            name: name.into(),
-            value,
-        };
-        let commands = vec![
-            Command::WriteFile {
-                path: path.display().to_string(),
-                contents: Some(workshop::glb(&vehicle.type_name, &built.design)),
-            },
-            set("Vehicle", to_value(&vehicle)?),
-            set("VehicleState", to_value(&state)?),
-            set("Model3d", to_value(&shown)?),
-        ];
-        let out = self.execute(client, tool, Command::Batch { label, commands })?;
+        let out = self.execute(client, tool, command)?;
+        let (_, state) = edit::built_of(&mut self.engine.world, id)?;
         Ok(json!({
             "id": id.0,
-            "masses": masses(&built),
+            "masses": masses(built),
             "advice": built.warnings,
-            "parts": parts_health(&built, &state),
-            "model": model,
+            "parts": parts_health(built, &state),
             "summary": out["summary"],
         }))
     }
@@ -446,15 +396,8 @@ impl ToolContext<'_> {
             }
             None => return Err("rien à changer : donner « set » ou « remove »: true".into()),
         };
-        let (_, vehicle, _, _) =
-            vehicle_of(&mut self.engine.world, id).map_err(|e| e.to_string())?;
-        let mut design = design_of(&vehicle.params, &format!("le véhicule {id}"))?
-            .design
-            .clone();
-        design.edit(&part, &patch)?;
-        let built = Arc::new(design.assemble()?);
-        let label = format!("pièce « {part} » du véhicule {id}");
-        let mut value = self.refit(client, "vehicle_part", id, built.clone(), label)?;
+        let (command, built) = edit::part_command(&mut self.engine.world, id, &part, &patch)?;
+        let mut value = self.refit(client, "vehicle_part", id, command, &built)?;
         let now: Option<&Part> = built.design.parts.iter().find(|p| p.name == part);
         value["part"] = to_value(&now)?;
         let summary = format!(
@@ -467,23 +410,14 @@ impl ToolContext<'_> {
 
     fn vehicle_repair(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         let id = arg_entity(args, "id")?;
-        let (_, vehicle, mut state, _) =
-            vehicle_of(&mut self.engine.world, id).map_err(|e| e.to_string())?;
-        let b = design_of(&vehicle.params, &format!("le véhicule {id}"))?;
-        let repaired = b.repair(&mut state, args.get("part").and_then(Value::as_str))?;
-        let out = self.execute(
-            client,
-            "vehicle_repair",
-            Command::SetComponent {
-                id,
-                name: "VehicleState".into(),
-                value: to_value(&state)?,
-            },
-        )?;
+        let part = args.get("part").and_then(Value::as_str);
+        let (command, repaired) = edit::repair_command(&mut self.engine.world, id, part)?;
+        let out = self.execute(client, "vehicle_repair", command)?;
+        let (b, state) = edit::built_of(&mut self.engine.world, id)?;
         let value = json!({
             "id": id.0,
             "repaired": repaired,
-            "parts": parts_health(b, &state),
+            "parts": parts_health(&b, &state),
             "summary": out["summary"],
         });
         Ok((
@@ -495,11 +429,8 @@ impl ToolContext<'_> {
     fn vehicle_convert(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         if args.contains_key("id") {
             let id = arg_entity(args, "id")?;
-            let (_, vehicle, _, _) =
-                vehicle_of(&mut self.engine.world, id).map_err(|e| e.to_string())?;
-            let built = Arc::new(workshop::convert(&vehicle.params)?.assemble()?);
-            let label = format!("véhicule {id} traduit en pièces");
-            let value = self.refit(client, "vehicle_convert", id, built.clone(), label)?;
+            let (command, built) = edit::convert_command(&mut self.engine.world, id)?;
+            let value = self.refit(client, "vehicle_convert", id, command, &built)?;
             return Ok((
                 vec![json_text(&value)],
                 format!("véhicule {id} fait de {} pièces", built.fitted.len()),

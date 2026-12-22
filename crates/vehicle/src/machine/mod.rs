@@ -54,6 +54,8 @@ impl TryFrom<Design> for Built {
     type Error = String;
 
     fn try_from(design: Design) -> Result<Self, String> {
+        // Un plan reçu (scène, réseau) rend sa forme disponible au rendu.
+        let _ = crate::workshop::model_path(&design);
         design.assemble()
     }
 }

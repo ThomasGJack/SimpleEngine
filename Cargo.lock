@@ -5874,6 +5874,7 @@ dependencies = [
  "se_script",
  "se_senses",
  "se_ui",
+ "se_vehicle",
  "serde",
  "serde_json",
 ]

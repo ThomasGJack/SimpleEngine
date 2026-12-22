@@ -16,6 +16,7 @@ se_physics.workspace = true
 se_nav.workspace = true
 se_senses.workspace = true
 se_net.workspace = true
+se_vehicle.workspace = true
 se_ui.workspace = true
 bevy_ecs.workspace = true
 glam.workspace = true

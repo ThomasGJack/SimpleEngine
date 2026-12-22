@@ -59,17 +59,20 @@ impl Default for MachineState {
     }
 }
 
-/// Taille d'un [`MachineState`] encodé (octets).
-const MACHINE_BYTES: usize = 10 * 4 + MAX_PARTS;
+/// Place maximale d'un [`MachineState`] encodé (octets) : toujours moins que [`CarState`].
+const MACHINE_BYTES_MAX: usize = 6 + 10 * 4 + MAX_PARTS;
+const _: () = assert!(MACHINE_BYTES_MAX < CAR_STATE_BYTES);
 
 impl MachineState {
     fn is_new(&self) -> bool {
         *self == Self::default()
     }
 
+    /// Un paquet de conduite est limité à 255 octets : seules les valeurs non nulles et les
+    /// pièces abîmées voyagent, derrière deux masques.
     fn encode(&self, out: &mut Vec<u8>) {
         let (s, t) = (self.spin, self.trim);
-        for f in [
+        let floats = [
             s.x,
             s.y,
             s.z,
@@ -80,24 +83,52 @@ impl MachineState {
             self.ballast,
             self.used,
             self.run,
-        ] {
+        ];
+        let mut moving = 0u16;
+        for (i, f) in floats.iter().enumerate() {
+            // Au bit près : « −0 » voyage aussi.
+            moving |= u16::from(f.to_bits() != 0) << i;
+        }
+        let mut worn = 0u32;
+        for (i, h) in self.health.iter().enumerate() {
+            worn |= u32::from(*h != 100) << i;
+        }
+        out.extend_from_slice(&moving.to_le_bytes());
+        out.extend_from_slice(&worn.to_le_bytes());
+        for f in floats.iter().filter(|f| f.to_bits() != 0) {
             out.extend_from_slice(&f.to_le_bytes());
         }
-        out.extend_from_slice(&self.health);
+        out.extend(self.health.iter().filter(|h| **h != 100));
     }
 
     fn decode(bytes: &[u8]) -> Option<Self> {
-        let (words, health) = bytes.split_at_checked(MACHINE_BYTES - MAX_PARTS)?;
-        let (words, _) = words.as_chunks::<4>();
-        let f: Vec<f32> = words.iter().map(|w| f32::from_le_bytes(*w)).collect();
-        Some(Self {
+        let (moving, rest) = bytes.split_first_chunk::<2>()?;
+        let (worn, mut rest) = rest.split_first_chunk::<4>()?;
+        let (moving, worn) = (u16::from_le_bytes(*moving), u32::from_le_bytes(*worn));
+        let mut f = [0.0f32; 10];
+        for (i, v) in f.iter_mut().enumerate() {
+            if moving & (1 << i) != 0 {
+                let (word, after) = rest.split_first_chunk::<4>()?;
+                *v = f32::from_le_bytes(*word);
+                rest = after;
+            }
+        }
+        let mut health = [100u8; MAX_PARTS];
+        for (i, h) in health.iter_mut().enumerate() {
+            if worn & (1 << i) != 0 {
+                let (value, after) = rest.split_first()?;
+                *h = *value;
+                rest = after;
+            }
+        }
+        rest.is_empty().then_some(Self {
             spin: Vec3::new(f[0], f[1], f[2]),
             trim: Vec3::new(f[3], f[4], f[5]),
             gas: f[6],
             ballast: f[7],
             used: f[8],
             run: f[9],
-            health: health.try_into().ok()?,
+            health,
         })
     }
 }
@@ -260,13 +291,11 @@ impl VehicleState {
             return None;
         }
         let (bytes, extra) = bytes.split_at(STATE_BYTES);
-        // La longueur dit ce qui suit : voiture, pièces, ou les deux.
-        let (car, machine) = match extra.len() {
-            0 => (&[][..], &[][..]),
-            CAR_STATE_BYTES => (extra, &[][..]),
-            MACHINE_BYTES => (&[][..], extra),
-            n if n == CAR_STATE_BYTES + MACHINE_BYTES => extra.split_at(CAR_STATE_BYTES),
-            _ => return None,
+        // La longueur dit ce qui suit : l'état d'une voiture est toujours le plus long.
+        let (car, machine) = if extra.len() < CAR_STATE_BYTES {
+            (&[][..], extra)
+        } else {
+            extra.split_at(CAR_STATE_BYTES)
         };
         let car = if car.is_empty() {
             CarState::default()
@@ -337,6 +366,23 @@ mod tests {
         m.machine.health[3] = 42;
         assert_eq!(VehicleState::decode(&m.encode()), Some(m));
         m.car.rpm = 900.0;
+        assert_eq!(VehicleState::decode(&m.encode()), Some(m));
+        // Le pire cas tient dans un paquet : voiture au plein usage, toutes pièces abîmées ;
+        // ou machine sans roues, tous ses états en mouvement.
+        m.machine = MachineState {
+            used: 0.5,
+            run: 12.0,
+            health: [7; MAX_PARTS],
+            ..MachineState::default()
+        };
+        assert!(m.encode().len() <= se_net::CONTROL_STATE_MAX);
+        assert_eq!(VehicleState::decode(&m.encode()), Some(m));
+        m.car = CarState::default();
+        m.machine.spin = Vec3::ONE;
+        m.machine.trim = Vec3::ONE;
+        m.machine.gas = 1.0;
+        m.machine.ballast = 1.0;
+        assert!(m.encode().len() <= se_net::CONTROL_STATE_MAX);
         assert_eq!(VehicleState::decode(&m.encode()), Some(m));
         let t = s.transform(&Transform3d::IDENTITY);
         assert!((t.quat().dot(s.rotation()).abs() - 1.0).abs() < 1e-5);

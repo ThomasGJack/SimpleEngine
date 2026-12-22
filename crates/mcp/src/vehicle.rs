@@ -10,15 +10,16 @@
 use bevy_ecs::world::World;
 use glam::Vec2;
 use se_command::{Command, EntityId};
-use se_ecs::{Model3d, Name, SerializedComponents, Transform3d};
+use se_ecs::Name;
 use se_vehicle::controls::{BUTTON_NAMES, button_bit};
 use se_vehicle::real::bench::{Bench, Road};
 use se_vehicle::seats::{plan_enter, plan_exit, vehicle_ids, vehicle_of};
 use se_vehicle::{
     FLAG_CRASHED, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, PRESETS, RealCarParams, Seated,
-    Seats, Surface, VEHICLE_TYPE_EXTENSION, Vehicle, VehicleAi, VehicleControls, VehicleKind,
-    VehicleParams, VehicleState, VehicleType, WorldGround, initial_state,
+    Surface, VEHICLE_TYPE_EXTENSION, Vehicle, VehicleAi, VehicleControls, VehicleKind,
+    VehicleParams, VehicleState, VehicleType,
 };
+use se_vehicle::workshop::{Place, edit::components_at};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
@@ -418,8 +419,6 @@ impl ToolContext<'_> {
             .get("yaw")
             .and_then(Value::as_f64)
             .map_or(0.0, |d| (d as f32).to_radians());
-        let ground = WorldGround::new(&self.engine.world, None);
-        let state = initial_state(&ty.params, &ground, Vec2::new(x, z), Some(y), yaw);
         let vehicle = ty.component();
         let model = ty
             .model
@@ -437,19 +436,14 @@ impl ToolContext<'_> {
             .get("name")
             .and_then(Value::as_str)
             .map_or_else(|| ty.name.clone(), str::to_owned);
-        let mut components: SerializedComponents = SerializedComponents::new();
-        components.insert("Name".into(), to_value(&Name(name.clone()))?);
-        components.insert(
-            "Transform3d".into(),
-            to_value(&state.transform(&Transform3d::IDENTITY))?,
-        );
-        components.insert("Model3d".into(), to_value(&Model3d::new(model.clone()))?);
-        components.insert("Vehicle".into(), to_value(&vehicle)?);
-        components.insert("VehicleState".into(), to_value(&state)?);
-        components.insert(
-            "Seats".into(),
-            to_value(&Seats::empty(vehicle.seat_count()))?,
-        );
+        let place = Place {
+            name: name.clone(),
+            at: Vec2::new(x, z),
+            altitude: Some(y),
+            yaw,
+        };
+        let (mut components, state) =
+            components_at(&self.engine.world, &vehicle, &model, &place)?;
         if args.get("bot").and_then(Value::as_bool) == Some(true) {
             let half = args
                 .get("area")

@@ -1,0 +1,191 @@
+//! `vehicle.*` : atelier de véhicules dans les scripts (phase 166). Mêmes commandes que
+//! l'éditeur et les outils MCP.
+
+use bevy_ecs::world::World;
+use glam::Vec2;
+use se_command::Command;
+use se_ecs::ComponentRegistry;
+use se_script::api;
+use se_vehicle::seats::vehicle_of;
+use se_vehicle::workshop::{EXAMPLES, Place, Wish, edit};
+use serde_json::{Map, Value, json};
+
+use crate::{Args, Functions, Point, json};
+
+pub(crate) const FUNCTIONS: Functions = &[
+    (
+        api(
+            "vehicle",
+            "create",
+            &[(
+                "args",
+                "{text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, position: {number}?, yaw: number?, name: string?}",
+            )],
+            "EntityId",
+            "Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.",
+            "local auto = vehicle.create({ text = \"une berline de 1500 kg à traction\", position = { 20, 0, 0 } })\nvehicle.create({ example = \"moto\", parts = { moteur = { power_kw = 60 } }, position = { 24, 0, 0 } })\nlog.info(\"voiture\", auto)",
+        ),
+        create,
+    ),
+    (
+        api(
+            "vehicle",
+            "examples",
+            &[],
+            "{string}",
+            "Noms des exemples de l'atelier : un ou plusieurs par famille de véhicule.",
+            "log.info(table.concat(vehicle.examples(), \", \"))",
+        ),
+        examples,
+    ),
+    (
+        api(
+            "vehicle",
+            "state",
+            &[("vehicle", "EntityId")],
+            "{family: string, mass: number, speed_kmh: number, energy_left: number, parts: {{name: string, kind: string, state: number}}}",
+            "Masse (kg), vitesse, énergie restante (0 à 1) et état de chaque pièce (0 à 100).",
+            "local moto = vehicle.create({ example = \"moto\", position = { 20, 0, 0 } })\nfor _, piece in vehicle.state(moto).parts do\n    log.info(piece.name, piece.state)\nend",
+        ),
+        state,
+    ),
+    (
+        api(
+            "vehicle",
+            "set_part",
+            &[("vehicle", "EntityId"), ("part", "string"), ("settings", "any")],
+            "number",
+            "Règle une pièce pendant la partie, ou en ajoute une (kind, size), et renvoie la masse du véhicule (kg).",
+            "local auto = vehicle.create({ example = \"sportive\", position = { 20, 0, 0 } })\nvehicle.set_part(auto, \"moteur\", { power_kw = 300 })\nvehicle.set_part(auto, \"coffre\", { kind = \"load\", position = { 0, 0.2, 1.4 }, size = { 1, 0.4, 0.6 }, mass = 60 })",
+        ),
+        set_part,
+    ),
+    (
+        api(
+            "vehicle",
+            "remove_part",
+            &[("vehicle", "EntityId"), ("part", "string")],
+            "number",
+            "Retire une pièce et renvoie la masse du véhicule (kg).",
+            "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nvehicle.set_part(auto, \"coffre\", { kind = \"load\", size = { 1, 0.4, 0.6 }, mass = 60 })\nvehicle.remove_part(auto, \"coffre\")",
+        ),
+        remove_part,
+    ),
+    (
+        api(
+            "vehicle",
+            "repair",
+            &[("vehicle", "EntityId"), ("part", "string?")],
+            "{string}",
+            "Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.",
+            "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nvehicle.repair(auto, \"moteur\")\nlog.info(#vehicle.repair(auto), \"pièces remises à neuf\")",
+        ),
+        repair,
+    ),
+];
+
+fn run(world: &mut World, registry: &ComponentRegistry, command: Command) -> Result<(), String> {
+    command
+        .apply_forward(world, registry)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+fn create(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let empty = Map::new();
+    let mut wish = a
+        .value("args")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty)
+        .clone();
+    let (at, altitude) = match wish.remove("position").filter(|v| !v.is_null()) {
+        None => (Vec2::ZERO, None),
+        Some(v) => match Point::parse(&v).map_err(|e| format!("« position » : {e}"))? {
+            Point::Plane(p) => (p, None),
+            Point::Space(p) => (Vec2::new(p.x, p.z), Some(p.y)),
+        },
+    };
+    #[allow(clippy::cast_possible_truncation)]
+    let yaw = wish
+        .remove("yaw")
+        .and_then(|v| v.as_f64())
+        .map_or(0.0, |d| (d as f32).to_radians());
+    let name = wish
+        .remove("name")
+        .and_then(|v| v.as_str().map(str::to_owned));
+    let wish: Wish = serde_json::from_value(Value::Object(wish)).map_err(|e| e.to_string())?;
+    let (design, _) = wish.design()?;
+    let place = Place {
+        name: name.unwrap_or_else(|| wish.example.clone().unwrap_or_else(|| "Véhicule".into())),
+        at,
+        altitude,
+        yaw,
+    };
+    let (command, id) = edit::create_command(world, design, &place)?;
+    run(world, registry, command)?;
+    json(id)
+}
+
+fn examples(_: &mut World, _: &ComponentRegistry, _: &Args<'_>) -> Result<Value, String> {
+    json(EXAMPLES.iter().map(|e| e.name).collect::<Vec<_>>())
+}
+
+fn state(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let id = a.id("vehicle")?;
+    let (built, state) = edit::built_of(world, id)?;
+    let (_, vehicle, _, _) = vehicle_of(world, id).map_err(|e| e.to_string())?;
+    let used = match vehicle.params.real_car() {
+        Some(car) if car.fuel_capacity > 0.0 => state.car.fuel_used / car.fuel_capacity,
+        _ => state.machine.used,
+    };
+    let parts: Vec<Value> = built
+        .fitted
+        .iter()
+        .zip(state.machine.health)
+        .map(|(p, h)| json!({ "name": p.name, "kind": p.kind.name(), "state": h }))
+        .collect();
+    Ok(json!({
+        "family": built.family.name(),
+        "mass": built.masses.mass,
+        "speed_kmh": state.velocity.length() * 3.6,
+        "energy_left": (1.0 - used).clamp(0.0, 1.0),
+        "parts": parts,
+    }))
+}
+
+fn change(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    a: &Args<'_>,
+    patch: &Value,
+) -> Result<Value, String> {
+    let (command, built) = edit::part_command(world, a.id("vehicle")?, a.text("part"), patch)?;
+    run(world, registry, command)?;
+    json(built.masses.mass)
+}
+
+fn set_part(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    a: &Args<'_>,
+) -> Result<Value, String> {
+    match a.value("settings") {
+        Some(v @ Value::Object(_)) => change(world, registry, a, v),
+        _ => Err("« settings » : table de réglages attendue, ex. { power_kw = 200 }".into()),
+    }
+}
+
+fn remove_part(
+    world: &mut World,
+    registry: &ComponentRegistry,
+    a: &Args<'_>,
+) -> Result<Value, String> {
+    change(world, registry, a, &Value::Null)
+}
+
+fn repair(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let part = Some(a.text("part")).filter(|p| !p.is_empty());
+    let (command, repaired) = edit::repair_command(world, a.id("vehicle")?, part)?;
+    run(world, registry, command)?;
+    json(repaired)
+}

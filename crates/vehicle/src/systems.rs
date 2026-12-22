@@ -234,16 +234,20 @@ pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
     Ok(())
 }
 
+/// [`install_server`] déjà fait.
+#[derive(bevy_ecs::resource::Resource)]
+struct ServerInstalled;
+
 /// Comme [`install`], plus la réplication automatique des véhicules (serveur).
 ///
 /// # Errors
 /// Nom de composant déjà pris.
 pub fn install_server(engine: &mut Engine) -> Result<(), EcsError> {
-    if engine.registry.contains("Vehicle") {
-        return Ok(());
-    }
     install(engine)?;
-    engine.add_fixed_systems(replicate_vehicles);
+    if !engine.world.contains_resource::<ServerInstalled>() {
+        engine.world.insert_resource(ServerInstalled);
+        engine.add_fixed_systems(replicate_vehicles);
+    }
     Ok(())
 }
 

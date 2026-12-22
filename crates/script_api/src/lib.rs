@@ -8,7 +8,8 @@
 //! - `ui` : ouvrir un écran `.seui`, lire et changer ses valeurs ;
 //! - `nav` : envoyer un personnage quelque part, chercher un chemin ;
 //! - `senses` : ce que les PNJ voient, entendent et retiennent ;
-//! - `net` : messages entre le serveur et les joueurs.
+//! - `net` : messages entre le serveur et les joueurs ;
+//! - `vehicle` : créer un véhicule pièce par pièce, le régler, le réparer.
 //!
 //! Chaque fonction est écrite avec sa description ([`ApiSpec`]) : types, documentation et
 //! exemple. Installation : [`install`] sur un moteur, [`install_world`] sur un monde miroir
@@ -20,6 +21,7 @@ pub mod net;
 mod physics;
 mod senses;
 pub mod ui;
+mod vehicle;
 
 use std::sync::Arc;
 
@@ -180,6 +182,7 @@ pub fn install_world(world: &mut World, registry: &mut ComponentRegistry) -> Res
         nav::FUNCTIONS,
         senses::FUNCTIONS,
         net::FUNCTIONS,
+        vehicle::FUNCTIONS,
     ]
     .into_iter()
     .flatten()
@@ -216,6 +219,7 @@ fn add_session_hooks(world: &mut World) {
 pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
     install_world(&mut engine.world, &mut engine.registry)?;
     se_senses::install(engine)?;
+    se_vehicle::install(engine)?;
     engine.add_fixed_systems((nav::report_arrivals, camera::follow_system));
     Ok(())
 }
@@ -234,6 +238,7 @@ mod tests {
             nav::FUNCTIONS,
             senses::FUNCTIONS,
             net::FUNCTIONS,
+            vehicle::FUNCTIONS,
         ]
         .into_iter()
         .flatten()
