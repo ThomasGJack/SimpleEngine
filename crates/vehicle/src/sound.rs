@@ -421,6 +421,7 @@ mod tests {
 
     fn real(name: &str) -> Vehicle {
         Vehicle {
+            cabin: Default::default(),
             type_name: name.to_owned(),
             params: VehicleParams::RealCar(RealCarParams::preset(name).unwrap()),
             seats: 0,
