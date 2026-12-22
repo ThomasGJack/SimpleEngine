@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "name": "course_hud",
+  "back": "open:course_pause",
+  "root": {
+    "type": "panel",
+    "width": "100%",
+    "height": "100%",
+    "children": [
+      {
+        "type": "panel", "absolute": true, "left": 36, "top": 26, "gap": 2,
+        "children": [
+          {
+            "type": "panel", "direction": "row", "align": "end", "gap": 8,
+            "children": [
+              { "type": "text", "id": "course.position", "text": "", "size": 64, "color": "#ffffff", "bind": "Course.RaceHud.position" },
+              { "type": "text", "id": "course.of", "text": "", "size": 26, "color": "#ffffff@0.75", "bind": "Course.RaceHud.of" }
+            ]
+          },
+          { "type": "text", "id": "course.lap", "text": "", "size": 22, "color": "#ffffff", "bind": "Course.RaceHud.lap" }
+        ]
+      },
+      {
+        "type": "panel", "absolute": true, "left": 36, "top": 168, "gap": 5,
+        "children": [
+          { "type": "text", "id": "course.line.0", "text": "", "size": 15, "color": "#ffffff", "bind": "Course.RaceHud.standings.0" },
+          { "type": "text", "id": "course.line.1", "text": "", "size": 15, "color": "#ffffff", "bind": "Course.RaceHud.standings.1" },
+          { "type": "text", "id": "course.line.2", "text": "", "size": 15, "color": "#ffffff", "bind": "Course.RaceHud.standings.2" },
+          { "type": "text", "id": "course.line.3", "text": "", "size": 15, "color": "#ffffff", "bind": "Course.RaceHud.standings.3" },
+          { "type": "text", "id": "course.line.4", "text": "", "size": 15, "color": "#ffffff", "bind": "Course.RaceHud.standings.4" },
+          { "type": "text", "id": "course.line.5", "text": "", "size": 15, "color": "#ffffff", "bind": "Course.RaceHud.standings.5" },
+          { "type": "text", "id": "course.line.6", "text": "", "size": 15, "color": "#ffffff", "bind": "Course.RaceHud.standings.6" },
+          { "type": "text", "id": "course.line.7", "text": "", "size": 15, "color": "#ffffff", "bind": "Course.RaceHud.standings.7" }
+        ]
+      },
+      {
+        "type": "panel", "absolute": true, "right": 36, "top": 30, "gap": 4, "align": "end",
+        "children": [
+          { "type": "text", "id": "course.time", "text": "", "size": 34, "color": "#ffffff", "bind": "Course.RaceHud.time" },
+          { "type": "text", "id": "course.best", "text": "", "size": 15, "color": "#ffffff@0.8", "bind": "Course.RaceHud.best" }
+        ]
+      },
+      {
+        "type": "panel", "absolute": true, "left": 0, "top": 190, "width": "100%", "align": "center",
+        "children": [
+          { "type": "text", "id": "course.message", "text": "", "size": 92, "color": "#ffffff", "bind": "Course.RaceHud.message" }
+        ]
+      },
+      {
+        "type": "panel", "absolute": true, "right": 36, "bottom": 30, "align": "end", "gap": 8,
+        "children": [
+          {
+            "type": "panel", "direction": "row", "align": "end", "gap": 8,
+            "children": [
+              { "type": "text", "id": "course.speed", "text": "0", "size": 72, "color": "#ffffff", "bind": "Course.RaceHud.speed" },
+              { "type": "text", "text": "km/h", "size": 20, "color": "#ffffff@0.75" }
+            ]
+          },
+          { "type": "bar", "id": "course.speed.bar", "value": 0, "max": 100, "width": 230, "height": 8, "color": "accent", "bind": "Course.RaceHud.speed_percent" }
+        ]
+      }
+    ]
+  }
+}

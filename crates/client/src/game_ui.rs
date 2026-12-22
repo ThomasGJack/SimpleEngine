@@ -61,7 +61,11 @@ pub fn resolve_path(
         .map(|(e, _)| e)?;
     let mut value = registry.get(world, entity, component).ok()??;
     for field in parts {
-        value = value.get(field)?.clone();
+        // Un nombre désigne la case d'une liste (`Course.RaceHud.standings.0`).
+        value = match field.parse::<usize>() {
+            Ok(index) if value.is_array() => value.get(index)?.clone(),
+            _ => value.get(field)?.clone(),
+        };
     }
     Some(value)
 }

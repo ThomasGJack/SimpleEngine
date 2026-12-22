@@ -1,0 +1,373 @@
+//! Sol d'un jeu de voiture : route inclinée, relief du paysage, mer, glissières et obstacles.
+//!
+//! Le relief est une grille calculée une fois : la hauteur du paysage, ramenée à celle de la
+//! route quand on s'en approche. La même grille sert à la physique et au maillage affiché :
+//! une voiture roule toujours sur ce que l'on voit.
+
+use glam::{Vec2, Vec3};
+use se_gen::{fbm, value_noise};
+use se_vehicle::Ground;
+
+use crate::settings::Landscape;
+use crate::track::{Projection, SHOULDER, Track};
+
+/// Écart entre le bord roulable et la glissière (m).
+pub const BARRIER_GAP: f32 = 0.4;
+/// Distance sur laquelle le paysage rejoint la route (m).
+const BLEND: f32 = 45.0;
+/// Terrain autour de la route (m).
+const MARGIN: f32 = 220.0;
+/// Cases au plus sur un côté de la grille.
+const MAX_SIDE: f32 = 300.0;
+/// Raccord entre l'accotement et la grille (m).
+const EDGE: f32 = 5.0;
+
+/// Transition douce de 0 à 1 entre `a` et `b`.
+#[must_use]
+pub fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn noise(p: Vec2, size: f32, seed: u64) -> f32 {
+    fbm(p.x / size, p.y / size, seed, 4096)
+}
+
+/// Hauteur naturelle du paysage en `p`, à `d` m du bord de la route.
+#[must_use]
+pub fn natural_height(landscape: Landscape, seed: u64, p: Vec2, d: f32) -> f32 {
+    match landscape {
+        Landscape::Island => {
+            let hills = noise(p, 170.0, seed);
+            let land = 2.5 + 26.0 * hills * hills * smooth(0.0, 60.0, d + 30.0);
+            let shore = 75.0 + 60.0 * value_noise(p.x / 90.0, p.y / 90.0, seed ^ 7, 4096);
+            land + (-9.0 - land) * smooth(shore, shore + 70.0, d)
+        }
+        Landscape::Forest => 30.0 * noise(p, 210.0, seed),
+        Landscape::Desert => {
+            let dunes = 13.0 * noise(p, 130.0, seed);
+            let mesa = value_noise(p.x / 120.0, p.y / 120.0, seed ^ 3, 4096);
+            dunes + 38.0 * smooth(0.62, 0.72, mesa) * smooth(50.0, 100.0, d)
+        }
+        Landscape::Mountain => {
+            let ridge = 1.0 - (2.0 * noise(p, 240.0, seed) - 1.0).abs();
+            34.0 * noise(p, 260.0, seed ^ 5) + 130.0 * ridge * ridge * smooth(15.0, 210.0, d)
+        }
+        Landscape::City => 1.0 + 1.5 * noise(p, 260.0, seed),
+    }
+}
+
+/// Niveau de la mer, s'il y en a une.
+#[must_use]
+pub fn sea_level(landscape: Landscape) -> Option<f32> {
+    (landscape == Landscape::Island).then_some(0.0)
+}
+
+/// Obstacle rond et vertical (arbre, rocher, immeuble).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Obstacle {
+    /// Centre (x, z).
+    pub center: Vec2,
+    /// Rayon (m).
+    pub radius: f32,
+}
+
+/// Grille de hauteurs du terrain.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Terrain {
+    /// Coin minimal (x, z).
+    pub origin: Vec2,
+    /// Côté d'une case (m).
+    pub cell: f32,
+    /// Sommets en x.
+    pub nx: usize,
+    /// Sommets en z.
+    pub nz: usize,
+    /// Hauteurs, ligne par ligne (z puis x).
+    pub heights: Vec<f32>,
+    /// Distance au bord de la route de chaque sommet (m), plafonnée à [`MARGIN`].
+    pub distances: Vec<f32>,
+}
+
+impl Terrain {
+    /// Calcule la grille autour de `track`.
+    #[must_use]
+    pub fn build(track: &Track, landscape: Landscape, seed: u64) -> Self {
+        let (lo, hi) = track.bounds();
+        let origin = lo - Vec2::splat(MARGIN);
+        let size = hi - lo + Vec2::splat(2.0 * MARGIN);
+        let cell = (size.max_element() / MAX_SIDE).max(4.0);
+        let nx = (size.x / cell).ceil() as usize + 1;
+        let nz = (size.y / cell).ceil() as usize + 1;
+        // Route vue de chaque sommet : distance au bord et hauteur moyenne pondérée. Un point
+        // entre deux branches de la route prend les deux en compte, sans marche.
+        let mut distances = vec![MARGIN; nx * nz];
+        let mut sums = vec![(0.0f32, 0.0f32); nx * nz];
+        let reach = ((BLEND + 20.0) / cell).ceil() as i64;
+        let far = (MARGIN / cell).ceil() as i64;
+        for (k, sample) in track.samples.iter().enumerate() {
+            let c = Vec2::new(sample.position.x, sample.position.z);
+            let g = (c - origin) / cell;
+            let (gx, gz) = (g.x.round() as i64, g.y.round() as i64);
+            // La distance lointaine n'a pas besoin de tous les échantillons.
+            let r = if k.is_multiple_of(4) { far } else { reach };
+            for z in (gz - r).max(0)..=(gz + r).min(nz as i64 - 1) {
+                for x in (gx - r).max(0)..=(gx + r).min(nx as i64 - 1) {
+                    let i = z as usize * nx + x as usize;
+                    let p = origin + Vec2::new(x as f32, z as f32) * cell;
+                    let offset = p - c;
+                    let d2 = offset.length_squared();
+                    distances[i] = distances[i].min(d2.sqrt() - sample.half);
+                    if (x - gx).abs() <= reach && (z - gz).abs() <= reach {
+                        let edge = sample.half + SHOULDER;
+                        let lateral = offset.dot(sample.right()).clamp(-edge, edge);
+                        let w = 1.0 / (d2 + 1.0).powi(2);
+                        sums[i].0 += w * (sample.position.y + lateral * sample.bank.tan());
+                        sums[i].1 += w;
+                    }
+                }
+            }
+        }
+        let heights = (0..nx * nz)
+            .map(|i| {
+                let p = origin + Vec2::new((i % nx) as f32, (i / nx) as f32) * cell;
+                let d = distances[i];
+                let natural = natural_height(landscape, seed, p, d.max(0.0));
+                let (sum, weight) = sums[i];
+                if weight <= 0.0 {
+                    return natural;
+                }
+                let road = sum / weight;
+                road + (natural - road) * smooth(SHOULDER + 3.0, BLEND, d)
+            })
+            .collect();
+        Self {
+            origin,
+            cell,
+            nx,
+            nz,
+            heights,
+            distances,
+        }
+    }
+
+    fn bilinear(&self, values: &[f32], x: f32, z: f32) -> f32 {
+        let g = (Vec2::new(x, z) - self.origin) / self.cell;
+        let gx = g.x.clamp(0.0, self.nx as f32 - 1.001);
+        let gz = g.y.clamp(0.0, self.nz as f32 - 1.001);
+        let (ix, iz) = (gx as usize, gz as usize);
+        let (fx, fz) = (gx - ix as f32, gz - iz as f32);
+        let at = |a: usize, b: usize| values[(iz + b) * self.nx + ix + a];
+        // Même découpage en deux triangles que le maillage affiché.
+        if fx + fz <= 1.0 {
+            at(0, 0) + (at(1, 0) - at(0, 0)) * fx + (at(0, 1) - at(0, 0)) * fz
+        } else {
+            at(1, 1) + (at(0, 1) - at(1, 1)) * (1.0 - fx) + (at(1, 0) - at(1, 1)) * (1.0 - fz)
+        }
+    }
+
+    /// Hauteur de la grille (sans la chaussée).
+    #[must_use]
+    pub fn height(&self, x: f32, z: f32) -> f32 {
+        self.bilinear(&self.heights, x, z)
+    }
+
+    /// Distance au bord de la route (m), approchée.
+    #[must_use]
+    pub fn road_distance(&self, x: f32, z: f32) -> f32 {
+        self.bilinear(&self.distances, x, z)
+    }
+
+    /// Coin maximal (x, z).
+    #[must_use]
+    pub fn max(&self) -> Vec2 {
+        self.origin + Vec2::new((self.nx - 1) as f32, (self.nz - 1) as f32) * self.cell
+    }
+}
+
+const OBSTACLE_CELL: f32 = 16.0;
+
+/// Sol complet, branché dans la physique des véhicules.
+#[derive(Debug, Clone)]
+pub struct RaceGround {
+    /// Route.
+    pub track: Track,
+    /// Relief.
+    pub terrain: Terrain,
+    /// Glissières posées.
+    pub barriers: bool,
+    sea: Option<f32>,
+    obstacles: std::collections::HashMap<(i32, i32), Vec<Obstacle>>,
+}
+
+impl RaceGround {
+    /// Sol de `track` dans `landscape`.
+    #[must_use]
+    pub fn new(track: Track, landscape: Landscape, seed: u64, barriers: bool) -> Self {
+        let terrain = Terrain::build(&track, landscape, seed);
+        Self {
+            track,
+            terrain,
+            barriers,
+            sea: sea_level(landscape),
+            obstacles: std::collections::HashMap::new(),
+        }
+    }
+
+    /// Ajoute les obstacles solides du décor.
+    #[must_use]
+    pub fn with_obstacles(mut self, obstacles: impl IntoIterator<Item = Obstacle>) -> Self {
+        for o in obstacles {
+            if o.radius <= 0.0 {
+                continue;
+            }
+            // Inscrit dans toutes les cases qu'il touche.
+            let (lo, hi) = (o.center - o.radius, o.center + o.radius);
+            for x in key(lo.x)..=key(hi.x) {
+                for z in key(lo.y)..=key(hi.y) {
+                    self.obstacles.entry((x, z)).or_default().push(o);
+                }
+            }
+        }
+        self
+    }
+
+    /// Écart au milieu de la route où se trouve la glissière.
+    #[must_use]
+    pub fn barrier_line(half: f32) -> f32 {
+        half + SHOULDER + BARRIER_GAP
+    }
+
+    fn near(&self, x: f32, z: f32) -> Option<Projection> {
+        self.track.project_within(Vec2::new(x, z), 24.0)
+    }
+}
+
+fn key(v: f32) -> i32 {
+    (v / OBSTACLE_CELL).floor() as i32
+}
+
+impl Ground for RaceGround {
+    fn height(&self, x: f32, z: f32) -> f32 {
+        let grid = self.terrain.height(x, z);
+        let Some(p) = self.near(x, z) else {
+            return grid;
+        };
+        let edge = p.sample.half + SHOULDER;
+        let beyond = p.distance - edge;
+        if beyond >= EDGE {
+            return grid;
+        }
+        let road = p.sample.position.y + p.lateral.clamp(-edge, edge) * p.sample.bank.tan();
+        road + (grid - road) * smooth(0.0, EDGE, beyond)
+    }
+
+    fn water_level(&self, _x: f32, _z: f32) -> Option<f32> {
+        self.sea
+    }
+
+    fn push_out(&self, center: Vec2, radius: f32) -> Vec2 {
+        let mut c = center;
+        if let Some(list) = self.obstacles.get(&(key(c.x), key(c.y))) {
+            for o in list {
+                let away = c - o.center;
+                let min = o.radius + radius;
+                if away.length_squared() < min * min {
+                    c = o.center + away.normalize_or(Vec2::X) * min;
+                }
+            }
+        }
+        if self.barriers
+            && let Some(p) = self.track.project_within(c, 32.0)
+        {
+            let sample = &p.sample;
+            let line = Self::barrier_line(sample.half);
+            let limit = line - radius;
+            let middle = Vec2::new(sample.position.x, sample.position.z);
+            let along = (c - middle).dot(sample.dir);
+            // Bout d'une route ouverte : un mur ferme le passage.
+            let ends = !self.track.closed && along.abs() > 0.5;
+            if ends {
+                c = middle + sample.right() * p.lateral.clamp(-limit, limit);
+            } else if p.lateral.abs() > limit && p.lateral.abs() < line + 6.0 {
+                // Poussée exactement perpendiculaire : une voiture qui frôle la glissière
+                // garde sa vitesse.
+                c += sample.right() * (p.lateral.clamp(-limit, limit) - p.lateral);
+            }
+        }
+        // Bord du monde.
+        c.clamp(self.terrain.origin + 4.0, self.terrain.max() - 4.0)
+    }
+}
+
+/// Point du sol sous (x, z).
+#[must_use]
+pub fn on_ground(ground: &dyn Ground, p: Vec2) -> Vec3 {
+    Vec3::new(p.x, ground.height(p.x, p.y), p.y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::track::tests::circle;
+
+    #[test]
+    fn road_is_exact_and_banked_and_the_sea_is_around() {
+        let g = RaceGround::new(circle(160.0), Landscape::Island, 4, true);
+        for s in (0..900).step_by(37) {
+            let sample = g.track.sample(s as f32);
+            for lateral in [-5.0, 0.0, 5.0] {
+                let p = sample.at(lateral);
+                assert!((g.height(p.x, p.z) - p.y).abs() < 0.12, "{lateral} {p}");
+            }
+        }
+        let corner = g.terrain.origin + 1.0;
+        assert!(g.height(corner.x, corner.y) < -5.0);
+        assert_eq!(g.water_level(0.0, 0.0), Some(0.0));
+    }
+
+    #[test]
+    fn ground_has_no_steps_near_the_road() {
+        for landscape in Landscape::ALL {
+            let g = RaceGround::new(circle(160.0), *landscape, 9, true);
+            let sample = g.track.sample(210.0);
+            let mut last = None;
+            for i in -400..400 {
+                let q = Vec2::new(sample.position.x, sample.position.z)
+                    + sample.right() * (i as f32 * 0.1);
+                let h = g.height(q.x, q.y);
+                if let Some(l) = last {
+                    let step: f32 = h - l;
+                    assert!(step.abs() < 0.16, "{landscape:?} à {i} : marche de {step}");
+                }
+                last = Some(h);
+            }
+        }
+    }
+
+    #[test]
+    fn barriers_and_obstacles_push_back() {
+        let g =
+            RaceGround::new(circle(160.0), Landscape::Forest, 9, true).with_obstacles([Obstacle {
+                center: Vec2::new(0.0, 0.0),
+                radius: 1.0,
+            }]);
+        let sample = g.track.sample(100.0);
+        let p = sample.at(8.0);
+        let out = g.push_out(Vec2::new(p.x, p.z), 0.9);
+        let lateral = g.track.project(out).lateral;
+        assert!(
+            (lateral - (6.0 + SHOULDER + BARRIER_GAP - 0.9)).abs() < 0.05,
+            "{lateral}"
+        );
+        let out = g.push_out(Vec2::new(0.5, 0.0), 0.9);
+        assert!((out.length() - 1.9).abs() < 1e-3);
+        // Au milieu de la route : rien ne bouge.
+        let p = sample.at(0.0);
+        assert!(
+            g.push_out(Vec2::new(p.x, p.z), 0.9)
+                .distance(Vec2::new(p.x, p.z))
+                < 1e-4
+        );
+    }
+}

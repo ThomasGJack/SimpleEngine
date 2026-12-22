@@ -1,0 +1,283 @@
+//! Projet complet : scène, modèles, sons, écrans, commandes, serveur et `.seproj`.
+
+use serde_json::{Value, json};
+
+use crate::brief::Brief;
+use crate::layout::generate_nodes;
+use crate::scene::{Built, BuiltFile, build_cars, build_road, ground_of};
+use crate::settings::{RaceGame, RaceMode};
+use crate::state::{RaceCamera, RaceHud, RaceState};
+use crate::track::Node;
+use crate::{HUD_NAME, RaceError};
+
+/// Scène du jeu, relative aux assets.
+pub const SCENE_FILE: &str = "scenes/course.sescene";
+/// Serveur du jeu en ligne, relatif aux assets.
+pub const SERVER_FILE: &str = "course.seserver";
+/// Écran de menu, relatif aux assets.
+pub const MENU_FILE: &str = "ui/course_menu.seui";
+/// Police des écrans, relative aux assets.
+pub const FONT_FILE: &str = "fonts/Manrope.ttf";
+
+const HUD: &str = include_str!("../ui/course_hud.seui");
+const PAUSE: &str = include_str!("../ui/course_pause.seui");
+const RESULTS: &str = include_str!("../ui/course_resultats.seui");
+const INPUT: &str = include_str!("input.toml");
+const FONT: &[u8] = include_bytes!("../../../assets/fonts/Manrope.ttf");
+const FONT_LICENSE: &[u8] = include_bytes!("../../../assets/fonts/OFL.txt");
+
+/// Entités de la partie fixe du jeu : réglages, points, soleil, ciel, caméra.
+fn base_entities(brief: &Brief, nodes: &[Node]) -> Vec<Value> {
+    let night = !(6.5..17.8).contains(&brief.time_of_day);
+    let mut list = vec![
+        json!({
+            "Name": HUD_NAME,
+            "RaceGame": brief.game,
+            "RaceState": RaceState::default(),
+            "RaceHud": RaceHud::default(),
+        }),
+        json!({
+            "Name": "Soleil",
+            "DirectionalLight": {
+                "direction": [-0.55, -0.75, -0.35],
+                "color": [1.0, 0.96, 0.9],
+                "intensity": if night { 0.6 } else { 3.2 },
+            },
+        }),
+        json!({
+            "Name": "Ciel",
+            "Environment": {
+                "time_of_day": brief.time_of_day,
+                "day_length": 0.0,
+                "weather": brief.weather,
+                "wind": [3.0, 1.5],
+            },
+        }),
+        json!({
+            "Name": "Caméra",
+            "Transform3d": { "translation": [0.0, 30.0, 60.0] },
+            "Camera3d": { "fov": 58.0, "near": 0.15, "far": 4000.0 },
+            "AudioListener": {},
+            "RaceCamera": RaceCamera::default(),
+        }),
+    ];
+    let round = |v: f32| (v * 100.0).round() / 100.0;
+    list.extend(nodes.iter().enumerate().map(|(i, n)| {
+        json!({
+            "Name": format!("Point {i}"),
+            "TrackPoint": { "index": i },
+            "Transform3d": { "translation": n.position.to_array().map(round) },
+        })
+    }));
+    list
+}
+
+/// Points arrondis au centimètre, comme dans la scène.
+#[must_use]
+pub fn rounded(nodes: Vec<Node>) -> Vec<Node> {
+    nodes
+        .into_iter()
+        .map(|mut n| {
+            n.position = (n.position * 100.0).round() / 100.0;
+            n
+        })
+        .collect()
+}
+
+/// Écran de menu : titre, règle, réglages et boutons.
+#[must_use]
+pub fn menu_screen(game: &RaceGame) -> String {
+    let mut options = vec![1, 3, 5, 10];
+    if !options.contains(&game.laps) {
+        options.push(game.laps);
+        options.sort_unstable();
+    }
+    let lap_label = |n: &u32| format!("{n} tour{}", if *n > 1 { "s" } else { "" });
+    let row = |label: &str, control: Value| {
+        json!({
+            "type": "panel", "direction": "row", "align": "center", "justify": "between", "width": 380,
+            "children": [{ "type": "text", "text": label, "size": 17 }, control],
+        })
+    };
+    let mut children = vec![
+        json!({ "type": "text", "id": "course.title", "text": game.title, "size": 46, "wrap": true, "width": 400, "bind": "Course.RaceHud.title" }),
+        json!({ "type": "text", "id": "course.subtitle", "text": "", "size": 16, "color": "text_muted", "bind": "Course.RaceHud.subtitle" }),
+        json!({ "type": "panel", "height": 22 }),
+    ];
+    let laps = game.closed && !matches!(game.mode, RaceMode::Pursuit | RaceMode::FreeRoam);
+    if laps {
+        children.push(row(
+            "Longueur",
+            json!({
+                "type": "choice", "id": "race.laps", "width": 210,
+                "options": options.iter().map(lap_label).collect::<Vec<_>>(),
+                "value": lap_label(&game.laps),
+            }),
+        ));
+    }
+    if game.cars.len() > 1 {
+        children.push(row(
+            "Adversaires",
+            json!({
+                "type": "choice", "id": "race.difficulty", "width": 210,
+                "options": DIFFICULTY_LABELS.map(|d| d.1),
+                "value": DIFFICULTY_LABELS.iter().find(|d| d.0 == game.difficulty.name()).map_or("Normaux", |d| d.1),
+            }),
+        ));
+    }
+    children.extend([
+        json!({ "type": "panel", "height": 14 }),
+        json!({ "type": "button", "id": "race.play", "text": "Jouer", "action": "race.start", "variant": "primary", "width": 380 }),
+        json!({ "type": "button", "id": "race.quit", "text": "Quitter", "action": "quit", "width": 380 }),
+        json!({ "type": "panel", "height": 10 }),
+        json!({ "type": "text", "size": 13, "color": "text_muted", "text": "Flèches ou ZQSD : conduire · Espace : frein à main" }),
+        json!({ "type": "text", "size": 13, "color": "text_muted", "text": "R : se replacer · C : changer de vue · Échap : pause" }),
+    ]);
+    let doc = json!({
+        "version": 1,
+        "name": "course_menu",
+        "focus": "race.play",
+        "back": "none",
+        "root": {
+            "type": "panel", "width": "100%", "height": "100%", "direction": "row",
+            "children": [{
+                "type": "panel", "width": 480, "height": "100%", "justify": "center",
+                "padding": [0, 0, 0, 52], "gap": 12, "background": "#0c0d10@0.72",
+                "children": children,
+            }],
+        },
+    });
+    pretty(&doc)
+}
+
+/// Difficultés et leur nom au menu.
+pub const DIFFICULTY_LABELS: [(&str, &str); 3] = [
+    ("facile", "Tranquilles"),
+    ("normale", "Normaux"),
+    ("difficile", "Redoutables"),
+];
+
+fn pretty(value: &Value) -> String {
+    serde_json::to_string_pretty(value).unwrap_or_default() + "\n"
+}
+
+/// Configuration du serveur de jeu.
+#[must_use]
+pub fn server_config(title: &str, players: u32) -> String {
+    format!(
+        "# Partie en ligne : cargo run --release -p server -- --config assets/{SERVER_FILE}\n\
+         # Les places sans joueur sont tenues par l'IA.\n\
+         version = 1\nname = {title:?}\nbind = \"0.0.0.0\"\nport = 5000\nslots = {players}\n\
+         tick_rate = 20.0\nscene = {SCENE_FILE:?}\nplayer_speed = 5.0\n\
+         aoi_cell_size = 400.0\n"
+    )
+}
+
+/// Jeu complet, prêt à écrire.
+#[derive(Debug, Clone)]
+pub struct RaceProject {
+    /// Points de la route.
+    pub nodes: Vec<Node>,
+    /// Composants de toutes les entités de la scène.
+    pub scene: Built,
+    /// Autres fichiers, relatifs aux assets (scène comprise).
+    pub files: Vec<BuiltFile>,
+    /// Longueur de la route (m).
+    pub length: f32,
+}
+
+/// Texte d'une scène `.sescene`.
+#[must_use]
+pub fn scene_text(entities: &[se_ecs::SerializedComponents]) -> String {
+    let entities: Vec<Value> = entities
+        .iter()
+        .enumerate()
+        .map(|(i, c)| json!({ "id": i + 1, "components": c }))
+        .collect();
+    pretty(&json!({ "version": se_core::SCENE_VERSION, "entities": entities }))
+}
+
+/// Construit le jeu décrit par `brief`.
+///
+/// # Errors
+/// Réglages hors limites ou aucun tracé possible.
+pub fn build_project(brief: &Brief) -> Result<RaceProject, RaceError> {
+    brief.game.validate()?;
+    let nodes = rounded(generate_nodes(&brief.track, &brief.game)?);
+    let ground = ground_of(&brief.game, &nodes)?;
+    let mut scene = Built::default();
+    for value in base_entities(brief, &nodes) {
+        if let Value::Object(map) = value {
+            scene.entities.push(map.into_iter().collect());
+        }
+    }
+    for part in [
+        build_cars(&brief.game, &ground)?,
+        build_road(&brief.game, &nodes, &ground),
+    ] {
+        scene.entities.extend(part.entities);
+        scene.files.extend(part.files);
+    }
+    let mut files = crate::sounds::sound_files();
+    let text = |path: &str, text: String| (path.to_owned(), text.into_bytes());
+    files.extend([
+        text("ui/course_hud.seui", HUD.to_owned()),
+        text("ui/course_pause.seui", PAUSE.to_owned()),
+        text("ui/course_resultats.seui", RESULTS.to_owned()),
+        text(MENU_FILE, menu_screen(&brief.game)),
+        text("input.toml", INPUT.to_owned()),
+        text(SERVER_FILE, server_config(&brief.game.title, brief.players)),
+        text(SCENE_FILE, scene_text(&scene.entities)),
+        (FONT_FILE.to_owned(), FONT.to_vec()),
+        ("fonts/OFL.txt".to_owned(), FONT_LICENSE.to_vec()),
+    ]);
+    Ok(RaceProject {
+        nodes,
+        scene,
+        files,
+        length: ground.track.length,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sentence_gives_a_loadable_project() {
+        let brief = Brief::from_text("fais-moi un jeu de course avec 8 voitures sur une île");
+        let project = build_project(&brief).unwrap();
+        let mut engine = se_core::Engine::new(20.0).unwrap();
+        crate::systems::install(&mut engine).unwrap();
+        se_audio::register_audio_components(&mut engine.registry).unwrap();
+        let scene = project.files.iter().find(|(p, _)| p == SCENE_FILE).unwrap();
+        let dir = std::env::temp_dir().join(format!("se_race_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("course.sescene");
+        std::fs::write(&path, &scene.1).unwrap();
+        let count = engine.load_scene(&path).unwrap();
+        assert_eq!(count, project.scene.entities.len());
+        assert!(!crate::scene::is_stale(&mut engine.world));
+        // Chaque modèle cité est produit.
+        for e in &project.scene.entities {
+            if let Some(m) = e.get("Model3d") {
+                let m = m["model"].as_str().unwrap();
+                assert!(project.scene.files.iter().any(|(p, _)| p == m), "{m}");
+            }
+        }
+        for name in [
+            "course_menu",
+            "course_hud",
+            "course_pause",
+            "course_resultats",
+        ] {
+            let (path, bytes) = project
+                .files
+                .iter()
+                .find(|(p, _)| *p == format!("ui/{name}.seui"))
+                .unwrap();
+            se_ui::ScreenDoc::parse(std::str::from_utf8(bytes).unwrap(), path).unwrap();
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
