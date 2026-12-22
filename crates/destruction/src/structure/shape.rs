@@ -56,6 +56,8 @@ pub struct Plane {
     pub axes: [DVec3; 2],
     /// Cote du plan le long de la normale.
     pub offset: f64,
+    /// Recouvrement des deux boîtes (m), 0 si elles ne font que se toucher.
+    pub depth: f64,
 }
 
 /// Surface de contact, ramenée au rectangle de mêmes moments.
@@ -90,6 +92,7 @@ pub fn plane_between(a: &Block3, b: &Block3) -> Option<Plane> {
                     axes: [owner.turn.col((k + 1) % 3), owner.turn.col((k + 2) % 3)],
                     // Au milieu du jeu ou du recouvrement.
                     offset: normal.dot(a.center) + ra + 0.5 * gap,
+                    depth: (-gap).max(0.0),
                 };
                 best = Some((gap, plane));
             }
@@ -162,7 +165,7 @@ pub fn contact(a: &Block3, b: &Block3, plane: &Plane) -> Option<Contact> {
     let reach = |block: &Block3, side: f64| {
         (side * (plane.offset - block.center.dot(plane.normal)) - block.reach(plane.normal)).abs()
     };
-    let slack = TOUCH + 0.25 * a.half.min_element().min(b.half.min_element());
+    let slack = TOUCH + 0.25 * a.half.min_element().min(b.half.min_element()) + 0.5 * plane.depth;
     if reach(a, 1.0) > slack || reach(b, -1.0) > slack {
         return None;
     }

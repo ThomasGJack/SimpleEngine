@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{With, Without};
+use bevy_ecs::query::{Or, With, Without};
 use bevy_ecs::world::World;
 use se_building::{Actor, BuildRequest, ObjectData, PieceKind, Rights, WorldObject};
 use se_core::Engine;
@@ -418,7 +418,8 @@ fn object_of(r: WorldObjectRecord) -> ObjectData {
 pub fn mark_replicated(world: &mut World) {
     let mut query = world.query_filtered::<Entity, (
         With<WorldObject>,
-        With<se_ecs::Model3d>,
+        // Une pièce brisée n'a plus de modèle : ses morceaux s'affichent.
+        Or<(With<se_ecs::Model3d>, With<se_destruction::Rubble>)>,
         Without<Replicated>,
     )>();
     let new: Vec<Entity> = query.iter(world).collect();

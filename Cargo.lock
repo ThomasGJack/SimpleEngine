@@ -5234,6 +5234,7 @@ dependencies = [
  "glam 0.34.3",
  "se_command",
  "se_core",
+ "se_destruction",
  "se_ecs",
  "se_nav",
  "se_physics",

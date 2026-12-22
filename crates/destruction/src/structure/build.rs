@@ -34,6 +34,8 @@ pub enum StructureKind {
     Wall,
     /// Immeuble : poteaux, poutres et dalles sur plusieurs étages.
     Building,
+    /// Constructions des joueurs déjà posées : elles deviennent porteuses.
+    Pieces,
 }
 
 impl StructureKind {
@@ -45,6 +47,7 @@ impl StructureKind {
             Self::Slab => ("Dalle", Vec3::new(5.0, 0.2, 5.0), 0.004),
             Self::Wall => ("Mur porteur", Vec3::new(4.0, 2.8, 0.2), 0.003),
             Self::Building => ("Immeuble", Vec3::ZERO, 0.0),
+            Self::Pieces => ("Pièces", Vec3::ZERO, 0.0),
         }
     }
 }
@@ -137,6 +140,17 @@ pub fn structure_command(
         let parts = vec![(one.id, one.summary.clone())];
         return Ok(StructurePlan { plan: one, parts });
     }
+    if request.kind == Some(StructureKind::Pieces) {
+        let misplaced = request.size.is_some() || request.position.is_some();
+        if misplaced || request.yaw.is_some() || request.name.is_some() {
+            return Err(
+                "« kind: pieces » reprend les constructions déjà posées : retirer \
+                        « position », « size », « yaw » et « name »"
+                    .into(),
+            );
+        }
+        return super::pieces::bear_all(world, registry, &library, request);
+    }
     if building {
         return raise(world, registry, &library, request);
     }
@@ -190,7 +204,7 @@ enum Link {
 }
 
 /// Matière armable : le béton. Les autres n'ont pas d'acier par défaut.
-fn takes_rebar(library: &Library, material: &str) -> bool {
+pub(super) fn takes_rebar(library: &Library, material: &str) -> bool {
     library
         .material(material)
         .is_ok_and(|m| m.id.contains("concrete"))
@@ -248,7 +262,7 @@ fn create(
     Ok(draft.finish(format!("{} porteur {id} ({material})", piece.name)))
 }
 
-fn adjust(
+pub(super) fn adjust(
     part: &mut StructurePart,
     breakable: &mut Breakable,
     request: &StructureRequest,
@@ -277,7 +291,7 @@ fn adjust(
     Ok(())
 }
 
-fn check(
+pub(super) fn check(
     library: &Library,
     material: &str,
     part: &StructurePart,

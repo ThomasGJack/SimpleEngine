@@ -14,12 +14,13 @@ use se_physics::{Collider3d, ColliderShape3d};
 use super::Viewer;
 use crate::theme::{self, color};
 
-const KINDS: [(&str, StructureKind); 5] = [
+const KINDS: [(&str, StructureKind); 6] = [
     ("Immeuble de 5 étages", StructureKind::Building),
     ("Mur porteur", StructureKind::Wall),
     ("Poteau", StructureKind::Post),
     ("Poutre", StructureKind::Beam),
     ("Dalle", StructureKind::Slab),
+    ("Constructions des joueurs", StructureKind::Pieces),
 ];
 
 impl Viewer<'_> {

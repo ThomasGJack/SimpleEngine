@@ -339,6 +339,7 @@ impl Building {
                         normal: down,
                         axes: [cell.turn.col(u), cell.turn.col(v)],
                         offset: foot.dot(down),
+                        depth: 0.0,
                     };
                     let c = Contact {
                         center: foot,

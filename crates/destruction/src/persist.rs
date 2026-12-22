@@ -193,7 +193,11 @@ fn restore(
 /// rien ne porte tombe quand même.
 const SLOW: (f32, f32) = (0.5, 1.0);
 
-fn lay_down(shards: &mut Value) -> Result<(), String> {
+/// Pose les morceaux presque immobiles d'un « RubbleShards » enregistré.
+///
+/// # Errors
+/// Composant illisible.
+pub fn lay_down(shards: &mut Value) -> Result<(), String> {
     let mut read: RubbleShards =
         serde_json::from_value(shards.clone()).map_err(|e| format!("« RubbleShards » : {e}"))?;
     for s in &mut read.loose {

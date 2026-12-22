@@ -121,6 +121,8 @@ pub(crate) struct Live {
     pub(crate) pattern: Arc<Pattern>,
     /// Corps de chaque morceau détaché.
     bodies: Vec<Option<rp::RigidBodyHandle>>,
+    /// Vitesse (m/s) de chaque morceau avant le pas de calcul.
+    pace: Vec<f32>,
     /// Ticks depuis lesquels une miette ne fait que tourner sur place.
     calm: Vec<u8>,
     pub(crate) held: Vec<bool>,
@@ -484,6 +486,12 @@ pub fn before_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>)
         }
         predict(world, physics, ruins, &limits, dt, gravity);
         push_shards(world, physics, ruins, dt, gravity);
+        for live in ruins.live.values_mut() {
+            for (pace, handle) in live.pace.iter_mut().zip(&live.bodies) {
+                let body = handle.and_then(|h| physics.rapier().bodies.get(h));
+                *pace = body.map_or(0.0, |b| b.linvel().length());
+            }
+        }
     });
 }
 
@@ -566,6 +574,7 @@ fn rebuild(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins, entity
     let sleepy = sleepy(world);
     let mut live = Live {
         bodies: vec![None; n],
+        pace: vec![0.0; n],
         calm: vec![0; n],
         held: (0..n).map(|i| shards.held(i)).collect(),
         rest: vec![Rest::default(); n],
@@ -1651,6 +1660,7 @@ pub fn after_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>) 
         .map_or(se_physics::DEFAULT_GRAVITY_3D, |c| c.gravity);
     let limits = settings(world);
     with_ruins(world, |world, physics, ruins| {
+        hold_back(physics, ruins);
         settle(world, physics, ruins);
         read_shards(world, physics, ruins);
         check_loads(world, physics, ruins, &limits, gravity);
@@ -1669,6 +1679,63 @@ fn place(pose: &rp::Pose) -> (Vec3, Quat) {
 
 fn moved((p, q): (Vec3, Quat), (at, turn): (Vec3, Quat), (far, cosine): (f32, f32)) -> bool {
     p.distance_squared(at) > far * far || q.dot(turn).abs() < cosine
+}
+
+/// Un morceau pincé entre deux masses jaillit comme un noyau : le calcul le sort du solide où il
+/// est pris, bien plus vite que rien ne l'a poussé. Il garde au plus sa vitesse d'avant, le
+/// double de celle de ce qui le touche, et cette marge (m/s).
+const SQUIRT: f32 = 3.0;
+
+fn hold_back(physics: &mut Physics3d, ruins: &Ruins) {
+    let mut slowed: Vec<(rp::RigidBodyHandle, f32)> = Vec::new();
+    for live in ruins.live.values() {
+        for (handle, before) in live.bodies.iter().zip(&live.pace) {
+            let Some((handle, body)) =
+                handle.and_then(|h| Some((h, physics.rapier().bodies.get(h)?)))
+            else {
+                continue;
+            };
+            let speed = body.linvel().length();
+            if speed <= before + SQUIRT {
+                continue;
+            }
+            let Some(&own) = body.colliders().first() else {
+                continue;
+            };
+            let speed_of = |c: rp::ColliderHandle| {
+                if let Some((entity, part)) = physics.part_of_collider(c)
+                    && let Some(other) = ruins.live.get(&entity)
+                {
+                    return other.pace.get(part as usize).copied().unwrap_or(0.0);
+                }
+                let world = physics.rapier();
+                let parent = world.colliders.get(c).and_then(rp::Collider::parent);
+                let body = parent.and_then(|b| world.bodies.get(b));
+                body.map_or(0.0, |b| b.linvel().length())
+            };
+            let pushed = physics
+                .rapier()
+                .contact_pairs_with(own)
+                .map(|p| {
+                    speed_of(if p.collider1 == own {
+                        p.collider2
+                    } else {
+                        p.collider1
+                    })
+                })
+                .fold(0.0_f32, f32::max);
+            let most = before + 2.0 * pushed + SQUIRT;
+            if speed > most {
+                slowed.push((handle, most / speed));
+            }
+        }
+    }
+    for (handle, share) in slowed {
+        if let Some(body) = physics.rapier_mut().bodies.get_mut(handle) {
+            body.set_linvel(body.linvel() * share, false);
+            body.set_angvel(body.angvel() * share, false);
+        }
+    }
 }
 
 /// Freine les morceaux qui remuent dans un tas. Voir [`GRIND`].

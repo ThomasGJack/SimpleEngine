@@ -57,7 +57,7 @@ const OBJECT: ApiSpec = api(
         "{id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, rebar: number?, tie: number?, resting: boolean?, load: number?, strength: number?, joint: number?, shell: number?, floors: number?, bays: {number}?, bay: number?, storey: number?, cast: boolean?, repair: boolean?}",
     )],
     "{EntityId}",
-    "Crée un élément porteur (post, beam, slab, wall) ou un immeuble (building), rend porteur un objet existant ou répare. Renvoie les éléments touchés.",
+    "Crée un élément porteur (post, beam, slab, wall) ou un immeuble (building), rend porteuses les constructions des joueurs (pieces) ou un objet existant, ou répare. Renvoie les éléments touchés.",
     "local poteau = structure.object({ kind = \"post\", position = { 0, 0, -5 } })[1]\nstructure.object({ id = poteau, load = 20000 })",
 );
 

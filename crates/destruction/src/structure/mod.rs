@@ -7,6 +7,7 @@
 //! - [`bent`] : forme d'un élément de métal plié ;
 //! - [`blast`] : effort d'une explosion sur les éléments ;
 //! - [`build`] : créer, régler, réparer et décrire des éléments et des immeubles ;
+//! - [`pieces`] : rendre porteuses les constructions des joueurs ;
 //! - [`step`] : le lien avec l'ECS, à chaque tick.
 
 pub mod bent;
@@ -15,6 +16,7 @@ pub mod build;
 pub mod law;
 pub mod matrix;
 pub mod model;
+pub mod pieces;
 pub mod shape;
 pub mod step;
 
