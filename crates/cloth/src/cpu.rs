@@ -8,7 +8,7 @@ use glam::{DVec3, Vec3};
 
 use crate::energy::{EnergyInput, gradient};
 use crate::nedo::{NedoHistory, NedoWeights, forward_cpu};
-use crate::{Capsule, ClothModel, ClothParams, SolverKind};
+use crate::{Capsule, ClothAir, ClothModel, ClothParams, SolverKind};
 
 /// Simulation d'un vêtement sur CPU.
 #[derive(Debug, Clone)]
@@ -22,6 +22,7 @@ pub struct CpuCloth {
     v_prev: Vec<DVec3>,
     diag: Vec<f64>,
     pin_indices: Vec<usize>,
+    air: Option<ClothAir>,
 }
 
 impl CpuCloth {
@@ -46,6 +47,7 @@ impl CpuCloth {
             x,
             diag,
             pin_indices,
+            air: None,
         }
     }
 
@@ -76,6 +78,42 @@ impl CpuCloth {
         self.v_prev.fill(DVec3::ZERO);
     }
 
+    /// Air qui souffle pendant les pas suivants ; `None` : tissu dans le vide (phase 32).
+    pub fn set_air(&mut self, air: Option<ClothAir>) {
+        self.air = air;
+    }
+
+    /// Vitesse donnée par l'air au sommet `i` pendant un sous-pas.
+    fn blown(&self, i: usize, mass: f64, dt: f64) -> DVec3 {
+        let Some(air) = &self.air else {
+            return DVec3::ZERO;
+        };
+        let [
+            [wx, wy, wz, normal],
+            [ax, ay, az, phase],
+            [kx, ky, kz, along],
+        ] = air.uniforms().map(|row| row.map(f64::from));
+        let faces = &self.model.vertex_faces;
+        let sum: DVec3 = faces.items[faces.ptr[i] as usize..faces.ptr[i + 1] as usize]
+            .iter()
+            .map(|corner| {
+                let [a, b, c] = self.model.faces[*corner as usize / 3].map(|v| self.x[v as usize]);
+                (b - a).cross(c - a)
+            })
+            .sum();
+        let len = sum.length();
+        if len < 1e-12 {
+            return DVec3::ZERO;
+        }
+        let n = sum / len;
+        let wave = (DVec3::new(kx, ky, kz).dot(self.x[i]) - phase).sin();
+        let rel = DVec3::new(wx, wy, wz) + DVec3::new(ax, ay, az) * wave - self.v[i];
+        let across = n * rel.dot(n);
+        let load = len / 6.0 / mass * rel.length() * dt;
+        let (q, r) = (normal * load, along * load);
+        across * (q / (1.0 + q)) + (rel - across) * (r / (1.0 + r))
+    }
+
     fn project(&self, p: DVec3, capsules: &[Capsule]) -> DVec3 {
         let mut q = p.as_vec3();
         for c in capsules {
@@ -99,10 +137,11 @@ impl CpuCloth {
         for (k, &i) in self.pin_indices.iter().enumerate() {
             pin_target[i] = pins.get(k).map(|t| t.as_dvec3());
         }
+        let masses = self.model.masses(p.density);
         let mut inertial = Vec::with_capacity(n);
         let mut candidate = Vec::with_capacity(n);
         for i in 0..n {
-            let inert = self.x[i] + self.v[i] * dt;
+            let inert = self.x[i] + (self.v[i] + self.blown(i, f64::from(masses[i]), dt)) * dt;
             let dy = ((self.v_prev[i].y - self.v[i].y) * dt).clamp(0.0, gravity_step);
             match pin_target[i] {
                 Some(t) => {
@@ -120,7 +159,6 @@ impl CpuCloth {
             let init = self.weights.as_ref().map_or(1e-4, |w| w.initial_scale);
             self.history = Some(NedoHistory::new(n, init));
         }
-        let masses = self.model.masses(p.density);
         let max_log = f64::from(ClothParams::max_log_scale());
         let mut history_slot = self.history.take();
         for _ in 0..p.iterations {

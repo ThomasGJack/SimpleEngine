@@ -24,6 +24,11 @@ thiserror.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true
 
+# Phase 147 : signature des applications Android et dossier où garder la clé.
+se_platform.workspace = true
+ring.workspace = true
+rcgen.workspace = true
+
 [dev-dependencies]
 se_render.workspace = true
 

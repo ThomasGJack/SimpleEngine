@@ -36,6 +36,12 @@ struct Params {
     p1: vec4<f32>,
     // pas classique, epsilon LayerNorm, gravité × dt², 0
     p2: vec4<f32>,
+    // Air (phase 158) : vent, demi-masse volumique × coefficient de plaque
+    a0: vec4<f32>,
+    // vitesse de travers du sillage, phase
+    a1: vec4<f32>,
+    // nombre d'onde le long du vent, demi-masse volumique × coefficient de frottement
+    a2: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> P: Params;
@@ -111,6 +117,38 @@ fn contact(p: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(g, k);
 }
 
+// Somme des normales des faces du sommet `i`, chacune longue de deux fois l'aire de la face.
+fn area_normal(i: u32) -> vec3<f32> {
+    var n = vec3<f32>(0.0);
+    for (var k = iu(P.ou0.z + i); k < iu(P.ou0.z + i + 1u); k++) {
+        let f = iu(P.ou0.w + k) / 3u;
+        let a = xv(iu(P.ou0.x + 4u * f));
+        let b = xv(iu(P.ou0.x + 4u * f + 1u));
+        let c = xv(iu(P.ou0.x + 4u * f + 2u));
+        n += cross(b - a, c - a);
+    }
+    return n;
+}
+
+// Vitesse donnée par l'air au sommet `i` pendant un sous-pas (implicite : ne dépasse jamais
+// celle de l'air).
+fn blown(i: u32, v: vec3<f32>, dt: f32) -> vec3<f32> {
+    let sum = area_normal(i);
+    let len = length(sum);
+    if len < 1e-12 {
+        return vec3<f32>(0.0);
+    }
+    let n = sum / len;
+    let air = P.a0.xyz + P.a1.xyz * sin(dot(P.a2.xyz, xv(i)) - P.a1.w);
+    let rel = air - v;
+    let across = n * dot(rel, n);
+    // Un tiers de l'aire de chaque face revient au sommet.
+    let load = len / 6.0 / mass(i) * length(rel) * dt;
+    let q = P.a0.w * load;
+    let r = P.a2.w * load;
+    return across * (q / (1.0 + q)) + (rel - across) * (r / (1.0 + r));
+}
+
 // --- Prédiction : position inertielle et candidat initial (« adaptive » de NeDO) ---
 @compute @workgroup_size(64)
 fn predict(@builtin(global_invocation_id) gid: vec3<u32>) {
@@ -128,7 +166,11 @@ fn predict(@builtin(global_invocation_id) gid: vec3<u32>) {
         st[P.os1.x + i] = vec4<f32>(t, 0.0);
         return;
     }
-    let inert = xv(i) + dt * v;
+    var pushed = v;
+    if P.a0.w > 0.0 {
+        pushed += blown(i, v, dt);
+    }
+    let inert = xv(i) + dt * pushed;
     let dy = clamp((vp.y - v.y) * dt, 0.0, P.p2.z);
     st[P.os0.w + i] = vec4<f32>(inert, 0.0);
     st[P.os1.x + i] = vec4<f32>(project(inert - vec3<f32>(0.0, dy, 0.0)), 0.0);
@@ -553,14 +595,7 @@ fn write_vertices(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let i = iu(P.ou2.y + r);
     let p = xv(i);
-    var n = vec3<f32>(0.0);
-    for (var k = iu(P.ou0.z + i); k < iu(P.ou0.z + i + 1u); k++) {
-        let f = iu(P.ou0.w + k) / 3u;
-        let a = xv(iu(P.ou0.x + 4u * f));
-        let b = xv(iu(P.ou0.x + 4u * f + 1u));
-        let c = xv(iu(P.ou0.x + 4u * f + 2u));
-        n += cross(b - a, c - a);
-    }
+    var n = area_normal(i);
     let len = length(n);
     if len > 1e-12 {
         n /= len;

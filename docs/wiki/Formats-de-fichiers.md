@@ -61,7 +61,7 @@ sebuild mon_jeu.seproj --platform mobile                             # paquet mo
 sebuild mon_jeu.seproj --platform mobile --mobile-textures etc2      # tout Android
 ```
 
-Le paquet mobile contient les assets du jeu, pas encore l'application. Une image dont un côté n'est pas un multiple de 4 pixels reste en PNG. Une IA fait la même chose avec `build_game`, et compare les formats avec `asset_report`.
+Le paquet mobile contient les assets seuls ; pour une application à installer, voir [Android](Publier-et-vendre-son-jeu#android). Le réglage `mobile_textures = "etc2"` de la section `[pipeline]` vaut aussi pour elle. Une image dont un côté n'est pas un multiple de 4 pixels reste en PNG. Une IA fait la même chose avec `build_game`, et compare les formats avec `asset_report`.
 
 ## Exemple : une entité dans une scène
 
@@ -91,6 +91,38 @@ Les composants qui désignent d'autres entités (la maison ou la famille d'un ha
 
 - **Y vers le haut**, **1 unité = 1 mètre**.
 - Filtrage 2D : `filter = "nearest"` (pixel art net) ou `"linear"` (HD lissé) dans le `.seproj`, surchargeable par asset.
+
+## Projet sur téléphone
+
+Section facultative du `.seproj` :
+
+```toml
+[mobile]
+application_id = "com.monstudio.monjeu"  # à choisir avant de publier, ne change plus ensuite
+orientation = "landscape"                # landscape, portrait ou auto
+icon = "icone.png"                       # PNG, dans assets/
+version_code = 3                         # facultatif, calculé depuis game_version
+```
+
+Les commandes à l'écran sont dans `assets/touch.toml`. Positions de 0 à 1 depuis le coin en haut à gauche, tailles en part de la hauteur :
+
+```toml
+version = 1
+
+[[control]]
+kind = "stick"
+zone = [0.0, 0.3, 0.45, 1.0]   # gauche, haut, droite, bas
+left = "PadAxis:LeftStickX-"
+right = "PadAxis:LeftStickX+"
+
+[[control]]
+kind = "button"
+at = [0.9, 0.78]
+label = "Sauter"
+binding = "Key:Space"
+```
+
+Sans ce fichier, elles sont déduites des liaisons de manette d'`input.toml`.
 
 ## Projet en ligne
 

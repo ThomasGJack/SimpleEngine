@@ -176,6 +176,29 @@ fn set(root: &Path, args: &Map<String, Value>) -> Out {
     Ok((vec![text(&settings_json(&mods))], summary))
 }
 
+/// Remplace (ou ajoute, ou retire sans `body`) la section `[name]` d'un texte TOML : le reste,
+/// commentaires compris, ne bouge pas.
+pub(crate) fn replace_section(text: &str, name: &str, body: Option<&str>) -> String {
+    let header = format!("[{name}]");
+    let mut kept = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            inside = trimmed == header;
+        }
+        if !inside {
+            kept.push(line);
+        }
+    }
+    let mut out = kept.join("\n").trim_end().to_owned();
+    if let Some(body) = body {
+        out.push_str(&format!("\n\n{header}\n{}", body.trim_end()));
+    }
+    out.push('\n');
+    out
+}
+
 /// Remplace (ou ajoute) la section `[mods]` du fichier projet, sans toucher au reste.
 ///
 /// # Errors
@@ -193,24 +216,7 @@ pub fn write_mods_section(path: &Path, mods: &ModsSettings) -> Result<(), String
 /// au reste.
 pub(crate) fn write_section(path: &Path, name: &str, body: Option<&str>) -> Result<(), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let header = format!("[{name}]");
-    let mut kept = Vec::new();
-    let mut inside = false;
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') {
-            inside = trimmed == header;
-        }
-        if !inside {
-            kept.push(line);
-        }
-    }
-    let mut out = kept.join("\n").trim_end().to_owned();
-    if let Some(body) = body {
-        out.push_str(&format!("\n\n{header}\n"));
-        out.push_str(body.trim_end());
-    }
-    out.push('\n');
+    let out = replace_section(&text, name, body);
     ProjectFile::from_toml(&out, &path.display().to_string()).map_err(|e| e.to_string())?;
     std::fs::write(path, out).map_err(|e| format!("{}: {e}", path.display()))
 }

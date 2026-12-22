@@ -479,6 +479,7 @@ pub fn write_project(
         mods: se_build::ModsSettings::default(),
         multiplayer: None,
         creator: Default::default(),
+        mobile: se_build::MobileSettings::default(),
     };
     let seproj_text = seproj
         .to_toml()

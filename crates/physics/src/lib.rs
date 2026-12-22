@@ -22,6 +22,8 @@
 //! Utilisation : `se_physics::install_physics(&mut engine, PhysicsConfig::default())?`.
 
 pub mod aabb;
+mod boxes;
+pub mod bullets;
 pub mod character;
 mod character2d;
 mod character3d;
@@ -50,6 +52,7 @@ mod workers;
 pub mod world;
 
 pub use aabb::{Aabb, AabbHits, SlideResult};
+pub use bullets::{BulletImpact, BulletImpacts};
 pub use character::{
     CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterStep, CharacterView,
 };
@@ -66,9 +69,9 @@ pub use joints::{
 };
 pub use layers::{CollisionLayer, CollisionMask};
 pub use physics3d::{
-    Collider3d, DEFAULT_GRAVITY_3D, ExternalForce3d, Physics3d, Physics3dConfig, Physics3dStats,
-    PhysicsBudget, PhysicsDriver, RigidBody3d, add_physics3d_systems, install_physics3d,
-    physics3d_step, register_physics3d_components,
+    Collider3d, DEFAULT_GRAVITY_3D, ExternalForce3d, KinematicMass, Physics3d, Physics3dConfig,
+    Physics3dStats, PhysicsBudget, PhysicsDriver, RigidBody3d, Scenery3d, add_physics3d_systems,
+    install_physics3d, physics3d_step, register_physics3d_components,
 };
 pub use points::Shared;
 pub use query3d::{QueryFilter3d, RayHit3d, RayQuery3d, SweepHit3d, ray_in, ray_shape};

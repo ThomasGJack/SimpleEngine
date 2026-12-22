@@ -9,7 +9,9 @@ use se_render::GpuContext;
 use wgpu::util::DeviceExt;
 
 use crate::nedo::{TENSORS, WIDTH};
-use crate::{Capsule, ClothError, ClothModel, ClothParams, MAX_CAPSULES, NedoWeights, SolverKind};
+use crate::{
+    Capsule, ClothAir, ClothError, ClothModel, ClothParams, MAX_CAPSULES, NedoWeights, SolverKind,
+};
 
 const NONE: u32 = u32::MAX;
 const SHADER: &str = include_str!("cloth.wgsl");
@@ -34,6 +36,7 @@ struct Params {
     p0: [f32; 4],
     p1: [f32; 4],
     p2: [f32; 4],
+    air: [[f32; 4]; 3],
 }
 
 /// Ajoute `items` à `buf` et renvoie leur décalage.
@@ -247,6 +250,7 @@ impl GpuCloth {
                 params.gravity * params.dt * params.dt,
                 0.0,
             ],
+            air: [[0.0; 4]; 3],
         };
         let device = &gpu.device;
         let storage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
@@ -402,6 +406,11 @@ impl GpuCloth {
     /// autres demandent de recréer la simulation).
     pub fn set_iterations(&mut self, iterations: u32) {
         self.params.iterations = iterations.max(1);
+    }
+
+    /// Air qui souffle pendant les pas suivants ; `None` : tissu dans le vide (phase 32).
+    pub fn set_air(&mut self, air: Option<ClothAir>) {
+        self.raw.air = air.map_or([[0.0; 4]; 3], |a| a.uniforms());
     }
 
     /// Place le tissu (téléportation : vitesses remises à zéro), ex. à l'apparition.
