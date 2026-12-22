@@ -18,7 +18,7 @@ use se_command::EntityId;
 use se_core::{Engine, FixedStep, Tick};
 use se_ecs::{EcsError, Name, Transform3d};
 use se_nav::{FlowField, NavAgent, NavMesh, NavWorld};
-use se_senses::{Perception, Senses};
+use se_senses::{Landmarks, Perception, Senses};
 use serde::Serialize;
 
 use crate::component::{
@@ -299,6 +299,7 @@ fn flow_key(p: Vec3) -> (i32, i32) {
 struct Places<'a> {
     named: &'a BTreeMap<String, Vec3>,
     own: Option<(&'a Perception, Option<&'a Senses>)>,
+    landmarks: Option<&'a Landmarks>,
 }
 
 impl<'a> Places<'a> {
@@ -306,7 +307,11 @@ impl<'a> Places<'a> {
         let own = world
             .get::<Perception>(entity)
             .map(|p| (p, world.get::<Senses>(entity)));
-        Self { named, own }
+        Self {
+            named,
+            own,
+            landmarks: world.get::<Landmarks>(entity),
+        }
     }
 }
 
@@ -314,6 +319,9 @@ fn resolve(target: &Target, places: Places<'_>) -> Option<Vec3> {
     match target {
         Target::Point(p) => Some(Vec3::from_array(*p)),
         Target::Named(n) if target.is_place() => {
+            if let Some(p) = places.landmarks.and_then(|l| l.0.get(n)) {
+                return Some(*p);
+            }
             let (perception, senses) = places.own?;
             perception.place(n, senses)
         }
@@ -820,6 +828,7 @@ fn decide_inner(
                     let places = Places {
                         named: &named,
                         own: None,
+                        landmarks: None,
                     };
                     resolve(t, places)
                 }) {

@@ -450,9 +450,12 @@ impl ToolContext<'_> {
             .get_resource::<IdAllocator>()
             .copied()
             .unwrap_or_default();
-        se_core::resolve_scene_ids(&mut scene.entities, &format!("« {rel} »"), || {
-            alloc.allocate().0
-        })
+        se_core::resolve_scene_links(
+            &mut scene.entities,
+            &self.engine.registry,
+            &format!("« {rel} »"),
+            || alloc.allocate().0,
+        )
         .map_err(|e| e.to_string())?;
         self.engine.world.insert_resource(alloc);
         let ordered = se_ecs::parents_first(

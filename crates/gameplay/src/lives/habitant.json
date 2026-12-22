@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "npc_brains": [
+    {
+      "id": "habitant", "kind": "bt", "speed": 1.4,
+      "tree": { "type": "selector", "children": [
+        { "type": "sequence", "children": [{ "type": "condition", "var": "danger", "op": ">", "value": 50 }, { "type": "action", "action": "habitant_fuir" }] },
+        { "type": "sequence", "children": [{ "type": "condition", "var": "homeless", "op": ">", "value": 50 }, { "type": "condition", "var": "night", "op": ">", "value": 50 }, { "type": "action", "action": "habitant_abriter" }] },
+        { "type": "sequence", "children": [{ "type": "condition", "var": "night", "op": ">", "value": 50 }, { "type": "action", "action": "habitant_dormir" }] },
+        { "type": "sequence", "children": [{ "type": "condition", "var": "errand", "op": ">", "value": 50 }, { "type": "action", "action": "habitant_prevenir" }] },
+        { "type": "sequence", "children": [{ "type": "condition", "var": "grief", "op": ">", "value": 50 }, { "type": "action", "action": "habitant_rentrer" }] },
+        { "type": "sequence", "children": [{ "type": "condition", "var": "hunger", "op": "<", "value": 25 }, { "type": "action", "action": "habitant_rentrer" }] },
+        { "type": "sequence", "children": [{ "type": "condition", "var": "work_time", "op": ">", "value": 50 }, { "type": "action", "action": "habitant_travailler" }] },
+        { "type": "sequence", "children": [{ "type": "condition", "var": "rain", "op": ">", "value": 50 }, { "type": "action", "action": "habitant_rentrer" }] },
+        { "type": "sequence", "children": [{ "type": "condition", "var": "hunger", "op": "<", "value": 60 }, { "type": "action", "action": "habitant_rentrer" }] },
+        { "type": "sequence", "children": [{ "type": "condition", "var": "evening", "op": ">", "value": 50 }, { "type": "condition", "var": "fun", "op": ">", "value": 60 }, { "type": "action", "action": "habitant_rentrer" }] },
+        { "type": "sequence", "children": [{ "type": "condition", "var": "social", "op": "<", "value": 50 }, { "type": "action", "action": "habitant_visiter" }] },
+        { "type": "action", "action": "habitant_sortir" }
+      ] }
+    }
+  ],
+  "npc_actions": [
+    { "id": "habitant_fuir", "goto": "@safe", "seconds": 1, "speed": 3.8 },
+    { "id": "habitant_abriter", "goto": "@shelter", "seconds": 4 },
+    { "id": "habitant_dormir", "goto": "@house", "seconds": 8 },
+    { "id": "habitant_prevenir", "goto": "@friend", "seconds": 1, "speed": 2 },
+    { "id": "habitant_rentrer", "goto": "@house", "seconds": 4 },
+    { "id": "habitant_travailler", "goto": "@work", "seconds": 6 },
+    { "id": "habitant_visiter", "goto": "@friend", "seconds": 6 },
+    { "id": "habitant_sortir", "goto": "@leisure", "seconds": 6 }
+  ]
+}

@@ -339,6 +339,7 @@ fn all_services() -> &'static [ServiceDef] {
         all.extend(crate::life::services());
         all.extend(crate::mmo::services());
         all.extend(crate::npc::services());
+        all.extend(crate::lives::services());
         all
     })
 }

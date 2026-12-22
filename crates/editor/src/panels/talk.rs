@@ -218,7 +218,8 @@ impl Viewer<'_> {
         } else {
             ui.horizontal_wrapped(|ui| {
                 ui.label("Parler à :");
-                for (id, name) in &npcs {
+                // Une ville entière peut partager le modèle : les autres se choisissent dans « Vies ».
+                for (id, name) in npcs.iter().take(40) {
                     let on = self.ui_state.talk.npc == Some(*id);
                     if ui.selectable_label(on, format!("{name} ({id})")).clicked() {
                         self.ui_state.talk.npc = Some(*id);

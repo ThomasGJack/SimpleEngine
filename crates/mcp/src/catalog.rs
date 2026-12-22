@@ -357,6 +357,7 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("police_", "gameplay"),
     ("medic_", "gameplay"),
     ("life_", "gameplay"),
+    ("lives_", "gameplay"),
     ("mmo_", "gameplay"),
     ("party_", "gameplay"),
     ("dungeon_", "gameplay"),

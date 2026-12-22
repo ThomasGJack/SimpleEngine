@@ -5367,6 +5367,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
+ "se_brain",
  "se_command",
  "se_core",
  "se_ecs",
