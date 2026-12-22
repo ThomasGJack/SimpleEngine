@@ -1093,8 +1093,7 @@ struct App {
     renderer: Option<WindowRenderer>,
     /// Reprise après une perte du GPU (phase 120).
     gpu: GpuRecovery,
-    /// Phase 147 : préparation du moteur 3D sur un autre fil ; vide sur un ordinateur, sauf
-    /// avec la variable `SE_WARMUP` (essais).
+    /// Phase 147 : préparation du moteur 3D sur un autre fil, à la première image 3D.
     warmup: Option<crate::warmup::Warmup>,
     /// Partie en ligne à ouvrir dans cette fenêtre quand le jeu en solo s'arrête (téléphone).
     online: Option<Box<crate::net_game::NetSession>>,
@@ -1272,7 +1271,7 @@ impl App {
             window: None,
             renderer: None,
             gpu: GpuRecovery::default(),
-            warmup: crate::warmup::like_a_phone().then(crate::warmup::Warmup::default),
+            warmup: Some(crate::warmup::Warmup::default()),
             online: None,
             joining: None,
             shown: None,
@@ -1996,7 +1995,10 @@ impl App {
                 self.options.game.as_ref(),
                 self.options.project.as_deref(),
             )
-            .and_then(|a| {
+            .and_then(|mut a| {
+                if let Some(window) = &self.window {
+                    a.extend(crate::net_game::window_args(window));
+                }
                 let exe = std::env::current_exe()?;
                 std::process::Command::new(exe).args(a).spawn()?;
                 Ok(())
