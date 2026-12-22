@@ -258,6 +258,8 @@ fn trailers_of(b: &Built) -> Value {
             "mass_kg": round2(train.mass()),
             "length_m": round2(train.length()),
             "stop_from_80_kmh_m": round2(train.stopping_distance(80.0 / 3.6)),
+            "overturn_wind_kmh": (train.overturn_wind(0.0, 1.435) * 3.6).round(),
+            "overturn_wind_at_80_kmh": (train.overturn_wind(80.0 / 3.6, 1.435) * 3.6).round(),
         });
     }
     b.land
@@ -270,6 +272,7 @@ fn trailers_of(b: &Built) -> Value {
                 "mass_kg": round2(t.mass),
                 "weight_on_hitch_percent": round2(t.nose_weight() * 100.0),
                 "sway_speed_kmh": if i == 0 { sway } else { None },
+                "overturn_wind_kmh": (t.overturn_wind() * 3.6).round(),
             })
         })
         .collect()

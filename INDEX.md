@@ -138,6 +138,7 @@ Format : une section par crate, un tableau par module.
 | `tools/materials/import_sources.py` | Phase 152 : construit `crates/matter/data/` à partir de sources libres (`tools/materials/README.md`) |
 | `tools/materials/import_fluids.py`, `common.py` | Phase 153 : construit `materials/liquid.toml`, `materials/gas.toml` et `fluid_spectra.toml` ; `common.py` est partagé avec `import_sources.py` |
 | `tools/materials/import_heat.py`, `raw/fire_literature.csv` | Phase 154 : construit `crates/matter/data/heat.toml` (allumage, pouvoir calorifique, gazéification, fusion, ébullition, suie) |
+| `tools/wiki/outils_mcp.py` | Produit `docs/wiki/Outils-MCP.md` depuis un éditeur ouvert (à relancer quand des outils MCP changent) |
 | `tools/blender/personnage.py`, `tools/blender/sol.py` | Phase 18 : personnage rigué (9 os, clips « marche » et « repos ») et sol herbeux de 120 m → `assets/models/personnage.glb`, `sol.glb` |
 | `tools/blender/foule.py` | Phase 33 : personnage de foule en 3 niveaux de détail (`personnage_lod0/1/2.glb`, même squelette) et équipements riggés (`chapeau.glb`, `sac.glb`) |
 | `tools/blender/personnage.py`, `tools/blender/sol.py` | Phase 18 : personnage rigué et sol herbeux de 120 m → `assets/models/personnage.glb`, `sol.glb`. Phase 31 : 15 os (ajout `avant-bras/main/pied.G/D`, aucun renommé), clips calculés `repos`, `marche` (1,1 m/s), `course` (2,3 m/s), `recul`, `salut`, `poignee_de_main` ; regarde −Z |
