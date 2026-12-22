@@ -908,6 +908,7 @@ pub fn register_physics_components(registry: &mut ComponentRegistry) -> Result<(
     registry.register::<RigidBody>("RigidBody")?;
     registry.register::<Collider>("Collider")?;
     registry.register::<Joints2d>("Joints2d")?;
+    crate::joints::link_entities(registry, "Joints2d");
     register_controller(registry)
 }
 

@@ -5,7 +5,7 @@ use rapier3d::parry::shape::TriMeshFlags;
 use rapier3d::prelude as rp;
 use serde::{Deserialize, Serialize};
 
-use crate::physics3d::{pose_of, v};
+use crate::physics3d::{from_v, pose_of, v};
 use crate::points::Shared;
 
 /// Points d'une forme convexe au plus : au-delà, `collider_fit` la simplifie.
@@ -308,5 +308,76 @@ impl ColliderShape3d {
                     .collect::<Result<Vec<_>, String>>()?,
             ),
         })
+    }
+
+    /// Volume, centre, inertie et surface fermée de la forme à l'échelle `scale`, pour les
+    /// calculs qui en ont besoin (liquides). `None` si la forme est inutilisable.
+    #[must_use]
+    pub fn polyhedron(&self, scale: Vec3) -> Option<Polyhedron> {
+        let shape = self.build(scale.abs()).ok()?;
+        let mass = shape.mass_properties(1.0);
+        let volume = mass.mass();
+        if !(volume.is_finite() && volume > 0.0) {
+            return None;
+        }
+        let mut faces = Vec::new();
+        surface(&shape, &rp::Pose::IDENTITY, &mut faces);
+        let inertia = mass.reconstruct_inertia_matrix();
+        Some(Polyhedron {
+            volume,
+            center: from_v(mass.local_com),
+            unit_inertia: Vec3::new(inertia.x_axis.x, inertia.y_axis.y, inertia.z_axis.z) / volume,
+            faces,
+        })
+    }
+}
+
+/// Solide fermé dans le repère de son entité. Voir [`ColliderShape3d::polyhedron`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Polyhedron {
+    /// Volume (m³).
+    pub volume: f32,
+    /// Centre de masse.
+    pub center: Vec3,
+    /// Moments d'inertie autour des axes de l'entité, pour une masse de 1 kg.
+    pub unit_inertia: Vec3,
+    /// Triangles tournés vers l'extérieur.
+    pub faces: Vec<[Vec3; 3]>,
+}
+
+fn surface(shape: &rp::SharedShape, pose: &rp::Pose, out: &mut Vec<[Vec3; 3]>) {
+    const AROUND: u32 = 24;
+    if let Some(compound) = shape.as_compound() {
+        for (local, part) in compound.shapes() {
+            surface(part, &(*pose * *local), out);
+        }
+        return;
+    }
+    let (points, triangles) = if let Some(s) = shape.as_convex_polyhedron() {
+        s.to_trimesh()
+    } else if let Some(s) = shape.as_cylinder() {
+        s.to_trimesh(AROUND)
+    } else if let Some(s) = shape.as_cuboid() {
+        s.to_trimesh()
+    } else if let Some(s) = shape.as_ball() {
+        s.to_trimesh(AROUND, AROUND / 2)
+    } else if let Some(s) = shape.as_capsule() {
+        s.to_trimesh(AROUND, AROUND / 2)
+    } else {
+        return;
+    };
+    let points: Vec<Vec3> = points.into_iter().map(|p| from_v(*pose * p)).collect();
+    let start = out.len();
+    out.extend(triangles.iter().map(|t| t.map(|i| points[i as usize])));
+    // Une surface tournée vers l'intérieur aurait un volume négatif.
+    let origin = points.first().copied().unwrap_or_default();
+    let volume: f32 = out[start..]
+        .iter()
+        .map(|[a, b, c]| (*a - origin).dot((*b - origin).cross(*c - origin)))
+        .sum();
+    if volume < 0.0 {
+        for face in &mut out[start..] {
+            face.swap(1, 2);
+        }
     }
 }

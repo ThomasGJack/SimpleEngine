@@ -1,5 +1,7 @@
 //! Composants : réglages des sens, mémoire de ce qui a été perçu, bruits faits en bougeant.
 
+use std::collections::BTreeMap;
+
 use bevy_ecs::component::Component;
 use glam::Vec3;
 use se_command::EntityId;
@@ -191,7 +193,27 @@ const PLACES: [(&str, &str); 4] = [
     ),
 ];
 
-/// Noms des lieux et leur sens.
+/// Lieux d'un habitant (phase 163), rangés dans [`Landmarks`].
+const LIFE_PLACES: [(&str, &str); 6] = [
+    ("@house", "logement de l'habitant"),
+    ("@work", "lieu de travail de l'habitant"),
+    ("@friend", "proche ou ami à voir"),
+    ("@leisure", "place, taverne ou marché du moment"),
+    ("@safe", "endroit sûr, pendant un danger"),
+    ("@shelter", "refuge de ceux qui n'ont plus de toit"),
+];
+
+/// Lieux propres à un personnage (`@house`, `@work`…), que son cerveau peut viser comme ceux
+/// des sens. Recalculés par le système qui les pose : rien à sauvegarder.
+#[derive(Component, Debug, Clone, PartialEq, Default)]
+pub struct Landmarks(pub BTreeMap<String, Vec3>);
+
+/// Noms des lieux que tout cerveau peut viser : ceux des sens, puis ceux des habitants.
+pub fn all_place_names() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+    PLACES.iter().chain(&LIFE_PLACES)
+}
+
+/// Noms des lieux donnés par les sens et leur sens.
 #[must_use]
 pub fn place_names() -> &'static [(&'static str, &'static str)] {
     &PLACES

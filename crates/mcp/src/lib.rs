@@ -43,6 +43,7 @@ mod inputs;
 mod joints;
 mod journal;
 mod lights;
+mod liquid;
 mod locale;
 mod materials;
 mod matter;

@@ -102,7 +102,9 @@ impl GpuHealth {
         }
         let line = format!("[gpu] erreur {kind} : {text}");
         inner.last_error = Some(line.clone());
-        let strict = inner.strict && matches!(error, wgpu::Error::Validation { .. });
+        // Périphérique perdu : les erreurs qui suivent en découlent, ce ne sont pas des bugs.
+        let strict =
+            inner.strict && inner.lost.is_none() && matches!(error, wgpu::Error::Validation { .. });
         if strict {
             drop(inner);
             // Développement : même comportement que wgpu sans gestionnaire, voulu pour que
@@ -137,8 +139,16 @@ impl GpuHealth {
         self.lock().lost = Some(text);
     }
 
-    /// Raison de la perte du périphérique, si elle a eu lieu : la boucle de rendu doit alors
-    /// s'arrêter proprement (plus aucun rendu n'est possible avec ce périphérique).
+    /// Perte provoquée (essai de la reprise, phase 120) : `device` est détruit pour de bon,
+    /// comme après un reset du pilote, et la perte est signalée.
+    pub fn force_loss(&self, device: &wgpu::Device) {
+        self.lock().lost = Some("perte du GPU provoquée pour un essai".to_owned());
+        device.destroy();
+    }
+
+    /// Raison de la perte du périphérique, si elle a eu lieu : plus aucun rendu n'est possible
+    /// avec lui. La boucle de rendu en crée un nouveau (`WindowRenderer::into_recovery`) ou
+    /// s'arrête proprement.
     #[must_use]
     pub fn lost(&self) -> Option<String> {
         self.lock().lost.clone()

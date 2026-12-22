@@ -87,6 +87,42 @@ impl Capturer {
         engine: &mut Engine,
         request: &ScreenshotRequest,
     ) -> Result<Vec<u8>, String> {
+        // Phase 120 : perte du GPU provoquée pour un essai, ou réelle depuis la dernière
+        // capture. Le rendu est recréé et la capture refaite une fois.
+        if engine
+            .world
+            .remove_resource::<se_ecs::GpuLossRequest>()
+            .is_some()
+            && let Some((_, _, r)) = &self.renderer
+        {
+            r.gpu().health.force_loss(&r.gpu().device);
+        }
+        let started = std::time::Instant::now();
+        let mut image = None;
+        if self.lost().is_none() {
+            image = Some(self.capture_once(engine, request));
+        }
+        let Some(reason) = self.lost() else {
+            return image.unwrap_or_else(|| Err("capture impossible : pas de rendu".to_owned()));
+        };
+        self.renderer = None;
+        crate::gpu_recovery::forget_in_world(&mut engine.world);
+        let image = self.capture_once(engine, request)?;
+        crate::gpu_recovery::record(&mut engine.world, started, reason);
+        Ok(image)
+    }
+
+    fn lost(&self) -> Option<String> {
+        self.renderer
+            .as_ref()
+            .and_then(|(_, _, r)| r.gpu().health.lost())
+    }
+
+    fn capture_once(
+        &mut self,
+        engine: &mut Engine,
+        request: &ScreenshotRequest,
+    ) -> Result<Vec<u8>, String> {
         let size = (request.width, request.height);
         if self
             .renderer
@@ -99,7 +135,8 @@ impl Capturer {
             self.renderer = Some((size.0, size.1, renderer));
             // Nouveau contexte GPU : les textures doivent être rechargées.
             self.textures = SceneTextures::new(self.asset_root.clone());
-            self.models = SceneModels::new(self.asset_root.clone());
+            self.models.gpu_lost();
+            self.hud.gpu_lost();
             self.lit2d = None;
             self.ui = se_ui::UiRenderer::new(self.asset_root.clone());
             if let Some(report) = &self.last_sync {
@@ -142,6 +179,24 @@ impl Capturer {
             let view = (request.eye.map(Vec3::from), request.look_at.map(Vec3::from));
             // Phase 24 : capture path tracée si l'outil l'a demandé.
             let image = match engine.world.remove_resource::<se_ecs::PathTraceRequest>() {
+                Some(pt) if pt.compare => {
+                    let report = view3d::compare_offscreen(
+                        renderer,
+                        size,
+                        engine,
+                        &mut self.models,
+                        view,
+                        se_render::PathTraceSettings {
+                            samples: pt.samples,
+                            bounces: pt.bounces,
+                        },
+                    )
+                    .map_err(|e| format!("comparaison impossible : {e:#}"))?;
+                    engine
+                        .world
+                        .insert_resource(reference_comparison(&report).map_err(|e| e.to_string())?);
+                    Ok(report.realtime)
+                }
                 Some(pt) => view3d::render_offscreen_path_traced(
                     renderer,
                     size,
@@ -249,6 +304,40 @@ impl Capturer {
     }
 }
 
+/// Phase 149 : résultat d'une comparaison, sous la forme lue par l'outil MCP.
+fn reference_comparison(
+    report: &se_render::ReferenceReport,
+) -> Result<se_ecs::ReferenceComparison, se_render::RenderError> {
+    let c = &report.comparison;
+    let stats = report.reference.stats;
+    Ok(se_ecs::ReferenceComparison {
+        reference_png: report.reference.image.to_png()?,
+        heatmap_png: c.heatmap.to_png()?,
+        difference: c.mean,
+        difference_p95: c.p95,
+        visible_share: c.visible,
+        luminance_ratio: c.luminance_ratio,
+        exposure_ev: report.reference.exposure_ev,
+        regions: c
+            .regions
+            .iter()
+            .map(|r| se_ecs::ReferenceRegion {
+                rect: [r.x, r.y, r.width, r.height],
+                difference: r.difference,
+                direction: r.direction().to_owned(),
+                reference_luminance: r.reference_luminance,
+                realtime_luminance: r.test_luminance,
+            })
+            .collect(),
+        samples: report.reference.samples,
+        instances: stats.instances,
+        emitters: stats.emitters,
+        lights: stats.lights,
+        skipped: stats.skipped,
+        simplified: stats.simplified,
+    })
+}
+
 /// Textes `UiLabel` et écrans `.seui` ouverts, vus par `camera` : l'IA voit ce que voit le
 /// joueur.
 fn interface_sprites(
@@ -282,7 +371,7 @@ pub fn gpu_capabilities(gpu: &se_render::GpuContext) -> se_ecs::GpuCapabilities 
     se_ecs::GpuCapabilities {
         adapter: gpu.adapter_summary(),
         ray_query: rt.ray_query,
-        path_tracing: rt.vertex_return,
+        path_tracing: rt.ray_query,
         reason: rt.reason,
     }
 }

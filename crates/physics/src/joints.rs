@@ -11,7 +11,9 @@
 use bevy_ecs::component::Component;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
+use se_ecs::ComponentRegistry;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// Vitesse de correction (1/s) d'un moteur qui vise une position.
 const APPROACH: f32 = 10.0;
@@ -1226,3 +1228,23 @@ pub use deep::{Joint3d, Joints3d};
 pub(crate) use deep::{JointSet3d, Lines};
 pub(crate) use flat::JointSet2d;
 pub use flat::{Joint2d, Joints2d};
+
+/// Une scène rechargée garde ses liens même si les identifiants changent. Une articulation dont
+/// l'autre bout n'existe plus disparaît : elle ne doit pas s'accrocher au monde.
+pub(crate) fn link_entities(registry: &mut ComponentRegistry, list: &'static str) {
+    registry.link_entities(list, |v, map| {
+        if let Some(links) = v.get_mut("links").and_then(Value::as_array_mut) {
+            links.retain_mut(|link| match link.get("to").and_then(Value::as_u64) {
+                None => true,
+                Some(to) => map(to).is_some_and(|to| {
+                    link["to"] = Value::from(to);
+                    true
+                }),
+            });
+        }
+    });
+    registry.link_entities("JointLine", |v, map| {
+        let joint = v["joint"].as_u64().and_then(map);
+        v["joint"] = Value::from(joint.unwrap_or(0));
+    });
+}

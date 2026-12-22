@@ -387,6 +387,40 @@ fn a_joint_survives_a_reload_in_motion() {
 }
 
 #[test]
+fn a_saved_scene_keeps_its_joints_between_the_same_objects() {
+    let mut engine = engine();
+    // Numéros à trous, comme après des suppressions : ils changent au rechargement.
+    let small = || block(Vec3::splat(0.1), 1.0);
+    body(&mut engine, 40, Vec3::Y * 5.0, BodyKind::Fixed, small());
+    let kept = body(&mut engine, 70, Vec3::Y * 4.0, BodyKind::Dynamic, small());
+    let lost = body(&mut engine, 90, Vec3::X * 9.0, BodyKind::Dynamic, small());
+    join(
+        &mut engine,
+        kept,
+        Joint3d::new(JointKind::Rope, Some(EntityId(40))),
+    );
+    join(
+        &mut engine,
+        lost,
+        Joint3d::new(JointKind::Rope, Some(EntityId(99))),
+    );
+    let text = se_core::scene_to_string(&mut engine.world, &engine.registry).unwrap();
+    let mut again = self::engine();
+    se_core::load_scene_str(&mut again.world, &again.registry, &text, "test").unwrap();
+    run(&mut again, 2.0);
+    let mut query = again.world.query::<(&Joints3d, &Transform3d)>();
+    let found: Vec<(usize, f32)> = query
+        .iter(&again.world)
+        .map(|(j, t)| (j.links.len(), t.translation.y))
+        .collect();
+    assert!(
+        found.iter().any(|(n, y)| *n == 1 && (y - 4.0).abs() < 0.01),
+        "{found:?}"
+    );
+    assert!(found.iter().any(|(n, y)| *n == 0 && *y < -5.0), "{found:?}");
+}
+
+#[test]
 fn mistakes_are_explained() {
     let mut engine = engine();
     let e = body(
