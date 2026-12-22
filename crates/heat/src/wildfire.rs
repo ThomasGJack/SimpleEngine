@@ -402,6 +402,7 @@ impl Run<'_> {
                 slope,
                 ground: level,
                 crown: blaze.crown,
+                lift: blaze.lift,
             });
         }
         if changed {
@@ -451,7 +452,7 @@ impl Run<'_> {
             let block = blocks
                 .entry(k / wide[1] * columns + i / wide[0])
                 .or_default();
-            block.0 += Vec3::new(at.x, b.ground, at.y) * power;
+            block.0 += Vec3::new(at.x, b.ground + b.lift, at.y) * power;
             block.1 += power;
             block.2 += area;
         }

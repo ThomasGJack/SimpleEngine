@@ -4,7 +4,7 @@
 //! que la fumée contourne et où les étincelles rebondissent, mesures publiées dans
 //! [`SmokeFireReports`].
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use bevy_ecs::entity::Entity;
@@ -119,6 +119,9 @@ const LAST_SMOKE: f32 = 30.0;
 #[derive(bevy_ecs::resource::Resource, Debug, Default)]
 struct ShownFires(HashMap<u64, (VolumeSystem, Option<f32>)>);
 
+/// Volumes au plus pour un incendie : le rendu en simule huit à la fois.
+const FRONT: usize = 6;
+
 /// Foyer de la simulation de chaleur (phase 154).
 #[derive(Debug, Clone, Copy)]
 struct Hearth {
@@ -171,8 +174,7 @@ impl Hearth {
     /// Foyer de l'incendie qui parcourt la plantation `entity`.
     fn of_plants(entity: Entity, fire: &VegetationFire) -> Self {
         Self {
-            // Le bit de poids fort sépare ces clés de celles des objets.
-            key: entity.to_bits().rotate_left(32) ^ u64::from(fire.block) ^ (1 << 63),
+            key: entity.to_bits(),
             position: Vec3::from(fire.at) + Vec3::Y * 0.1,
             radius: fire.radius,
             power: fire.power,
@@ -220,6 +222,40 @@ impl Hearth {
     }
 }
 
+/// Foyers affichés d'un incendie, au plus [`FRONT`] : un long front est découpé en tronçons de
+/// plus en plus grands, toujours aux mêmes places du monde.
+fn front(entity: Entity, fires: &[VegetationFire]) -> Vec<Hearth> {
+    let mut side = 12.0f32;
+    loop {
+        let mut parts: BTreeMap<(i32, i32), Hearth> = BTreeMap::new();
+        for f in fires {
+            let place = |v: f32| (v / side).floor() as i32;
+            let cell = (place(f.at[0]), place(f.at[2]));
+            let one = Hearth::of_plants(entity, f);
+            match parts.get_mut(&cell) {
+                Some(h) => h.merge(&one),
+                None => {
+                    parts.insert(cell, one);
+                }
+            }
+        }
+        if parts.len() <= FRONT || side > 10_000.0 {
+            return parts
+                .into_iter()
+                .map(|((i, k), h)| Hearth {
+                    // Le bit de poids fort sépare ces clés de celles des objets.
+                    key: (entity.to_bits().rotate_left(40) ^ side.to_bits() as u64)
+                        .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                        .wrapping_add((i as u32 as u64) << 32 | k as u32 as u64)
+                        | 1 << 63,
+                    ..h
+                })
+                .collect();
+        }
+        side *= 2.0;
+    }
+}
+
 /// Flammes, fumée et vapeur des objets chauds de la scène (phase 154). Les foyers voisins sont
 /// réunis : le rendu ne simule que quelques volumes à la fois.
 pub(crate) fn heat_volumes(world: &mut World, wind: Vec3, time: f32) -> Vec<VolumeSystem> {
@@ -230,7 +266,7 @@ pub(crate) fn heat_volumes(world: &mut World, wind: Vec3, time: f32) -> Vec<Volu
         .collect();
     let mut plants = world.query::<(Entity, &WildfireView)>();
     for (entity, view) in plants.iter(world) {
-        hearths.extend(view.fires.iter().map(|f| Hearth::of_plants(entity, f)));
+        hearths.extend(front(entity, &view.fires));
     }
     let shown = world.remove_resource::<ShownFires>();
     if hearths.is_empty() && shown.is_none() {

@@ -529,8 +529,18 @@ pub fn zone_fuel(
     let (mut cover, mut crown, mut base) = (0.0f32, 0.0f32, 0.0f32);
     for c in &zone.cohorts {
         let s = ground.species[usize::from(c.plant)];
-        let density = c.count as f32 * c.alive / left / ground.zone_area;
         let height = c.height * s.height;
+        // Densité là où le feu n'est pas passé. Derrière lui, il ne reste rien d'un champ, une
+        // part connue des buissons, et les arbres tués sont notés un par un.
+        let spared = if s.growth == Growth::Annual {
+            0.0
+        } else if height > 2.0 {
+            1.0
+        } else {
+            s.fire
+        };
+        let density =
+            c.count as f32 * c.alive / (left + burnt * spared).max(1e-3) / ground.zone_area;
         if s.growth == Growth::Annual {
             // Paille sèche d'un champ mûr, tiges vertes et pleines d'eau avant.
             let load = c.mass / 1000.0 * c.alive / left;
@@ -557,7 +567,7 @@ pub fn zone_fuel(
             // brindilles mortes au milieu.
             let share = (density / s.density).min(1.5) * c.height;
             let thirst = (c.thirst / s.drought_days).min(1.0);
-            let green = BUSH * share * c.leaves;
+            let green = BUSH * share * (c.leaves / left).min(1.0);
             for (load, moisture, fineness) in [
                 (green, 1.2 - 0.6 * thirst, 4900.0),
                 (BUSH * 0.6 * share, dead, 6500.0),
@@ -603,6 +613,8 @@ pub struct Blaze {
     pub front: Front,
     /// Il a gagné les cimes.
     pub crown: bool,
+    /// Pied des flammes au-dessus du sol (m).
+    pub lift: f32,
 }
 
 impl ZoneFuel {
@@ -613,16 +625,16 @@ impl ZoneFuel {
         // ici, ce sont ses propres feuilles qui l'arrêtent.
         let shelter = 1.0 - 0.7 * self.cover;
         let mut front = self.bed.front(wind.map(|w| w * shelter), slope)?;
-        let mut crown = false;
+        let (mut crown, mut lift) = (false, 0.0);
         if let Some((base, cover)) = self.crowns
             && front.intensity(front.speed) > crown_threshold(base, 1.0)
         {
-            crown = true;
+            (crown, lift) = (true, base);
             // Feu de cimes : 3,34 fois plus rapide que le feu au sol (Rothermel, 1991).
             front.speed *= 3.34;
             front.heat += CANOPY * cover * HEAT;
         }
-        Some(Blaze { front, crown })
+        Some(Blaze { front, crown, lift })
     }
 }
 

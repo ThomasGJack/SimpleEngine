@@ -553,6 +553,8 @@ pub struct BurningCell {
     pub ground: f32,
     /// Le feu a pris les cimes.
     pub crown: bool,
+    /// Pied des flammes au-dessus du sol (m) : le bas du feuillage dans un feu de cimes.
+    pub lift: f32,
 }
 
 impl Wildfire {
@@ -625,7 +627,7 @@ pub struct WildfireView {
 pub struct VegetationFire {
     /// Numéro, le même tant que le foyer dure.
     pub block: u32,
-    /// Centre, au sol (monde).
+    /// Centre du pied des flammes (monde) : au sol, ou au bas du feuillage dans les cimes.
     pub at: [f32; 3],
     /// Rayon (m).
     pub radius: f32,
