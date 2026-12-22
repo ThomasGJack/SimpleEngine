@@ -1,0 +1,608 @@
+# Fichier produit par tools/materials/import_sources.py : ne pas l'éditer à la main.
+version = 1
+family = "plastic"
+temperature = 293.15
+
+[[material]]
+id = "pmma"
+name_fr = "Plexiglas (PMMA)"
+name_en = "Acrylic (PMMA)"
+aliases = ["plexiglas", "acrylique", "acrylic"]
+tags = ["plastic"]
+finish = "polished"
+shading = "glass"
+spectrum = "pmma"
+density = { value = 1190.0, unit = "kg/m3", source = "pnnl-15870", check = { value = 1190.0, source = "ashby-ranges" } }
+young_modulus = { value = 3.02, unit = "GPa", source = "ashby-ranges", range = [2.24, 3.8] }
+yield_strength = { value = 62.7, unit = "MPa", source = "ashby-ranges", range = [53.0, 72.4] }
+tensile_strength = { value = 63.95, unit = "MPa", source = "ashby-ranges", range = [48.3, 79.6] }
+fracture_toughness = { value = 1.15, unit = "MPa.m^0.5", source = "ashby-ranges", range = [0.7, 1.6] }
+specific_heat = { value = 1500.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.18, unit = "W/(m.K)", source = "en-12524", range = [0.18, 0.185], check = { value = 0.185, source = "wikipedia-conductivity" } }
+thermal_expansion = { value = 117.0, unit = "1e-6/K", source = "ashby-ranges", range = [72.0, 162.0] }
+electrical_resistivity = { value = 9.487e15, unit = "ohm.m", source = "ashby-ranges", range = [3.0e15, 3.0e16] }
+ior = { value = 1.491, unit = "1", source = "refractiveindex", note = "à 590 nm" }
+
+[[material]]
+id = "polycarbonate"
+name_fr = "Polycarbonate"
+name_en = "Polycarbonate"
+tags = ["plastic"]
+finish = "polished"
+shading = "glass"
+spectrum = "polycarbonate"
+density = { value = 1200.0, unit = "kg/m3", source = "pnnl-15870", check = { value = 1200.0, source = "en-12524" } }
+young_modulus = { value = 2.2, unit = "GPa", source = "wikipedia-young", range = [2.2, 2.22], check = { value = 2.22, source = "ashby-ranges" } }
+yield_strength = { value = 64.5, unit = "MPa", source = "ashby-ranges", range = [59.0, 70.0] }
+tensile_strength = { value = 66.2, unit = "MPa", source = "ashby-ranges", range = [60.0, 72.4] }
+fracture_toughness = { value = 3.35, unit = "MPa.m^0.5", source = "ashby-ranges", range = [2.1, 4.6] }
+specific_heat = { value = 1200.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.2, unit = "W/(m.K)", source = "en-12524", range = [0.2, 0.205], check = { value = 0.205, source = "ashby-ranges" } }
+thermal_expansion = { value = 128.5, unit = "1e-6/K", source = "ashby-ranges", range = [120.0, 137.0] }
+electrical_resistivity = { value = 3.162e12, unit = "ohm.m", source = "ashby-ranges", range = [1.0e12, 1.0e13] }
+ior = { value = 1.585, unit = "1", source = "refractiveindex", note = "à 590 nm" }
+
+[[material]]
+id = "polystyrene"
+name_fr = "Polystyrène"
+name_en = "Polystyrene"
+tags = ["plastic"]
+finish = "raw"
+shading = "glass"
+spectrum = "polystyrene"
+density = { value = 1060.0, unit = "kg/m3", source = "pnnl-15870", range = [1050.0, 1060.0], check = { value = 1050.0, source = "en-12524" } }
+young_modulus = { value = 3.0, unit = "GPa", source = "wikipedia-young", range = [2.5, 3.5], check = { value = 3.0, source = "openstax-young" } }
+yield_strength = { value = 42.45, unit = "MPa", source = "ashby-ranges", range = [28.7, 56.2] }
+tensile_strength = { value = 46.2, unit = "MPa", source = "ashby-ranges", range = [35.9, 56.5] }
+fracture_toughness = { value = 0.9, unit = "MPa.m^0.5", source = "ashby-ranges", range = [0.7, 1.1] }
+specific_heat = { value = 1300.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.16, unit = "W/(m.K)", source = "en-12524", range = [0.125, 0.16], check = { value = 0.125, source = "ashby-ranges" } }
+thermal_expansion = { value = 121.5, unit = "1e-6/K", source = "ashby-ranges", range = [90.0, 153.0] }
+electrical_resistivity = { value = 1.0e18, unit = "ohm.m", source = "ashby-ranges", range = [1.0e17, 1.0e19] }
+ior = { value = 1.591, unit = "1", source = "refractiveindex", note = "à 590 nm" }
+
+[[material]]
+id = "pet"
+name_fr = "PET"
+name_en = "PET"
+aliases = ["polyéthylène téréphtalate"]
+tags = ["plastic"]
+finish = "raw"
+shading = "glass"
+spectrum = "pet"
+density = { value = 1380.0, unit = "kg/m3", source = "pnnl-15870", range = [1380.0, 1400.0], check = { value = 1400.0, source = "xraydb" } }
+young_modulus = { value = 3.14, unit = "GPa", source = "wikipedia-young", range = [3.14, 3.45], check = { value = 3.45, source = "ashby-ranges" } }
+yield_strength = { value = 59.4, unit = "MPa", source = "ashby-ranges", range = [56.5, 62.3] }
+tensile_strength = { value = 60.35, unit = "MPa", source = "ashby-ranges", range = [48.3, 72.4] }
+fracture_toughness = { value = 5.0, unit = "MPa.m^0.5", source = "ashby-ranges", range = [4.5, 5.5] }
+thermal_conductivity = { value = 0.145, unit = "W/(m.K)", source = "ashby-ranges", range = [0.14, 0.15] }
+thermal_expansion = { value = 117.0, unit = "1e-6/K", source = "ashby-ranges", range = [114.0, 120.0] }
+electrical_resistivity = { value = 9.487e12, unit = "ohm.m", source = "ashby-ranges", range = [3.0e12, 3.0e13] }
+ior = { value = 1.569, unit = "1", source = "refractiveindex", note = "à 590 nm" }
+
+[[material]]
+id = "pvc"
+name_fr = "PVC rigide"
+name_en = "Rigid PVC"
+tags = ["pvc", "plastic"]
+finish = "raw"
+color = { value = [1.0, 1.0, 1.0], unit = "sRGB linear", source = "physicallybased" }
+density = { value = 1406.0, unit = "kg/m3", source = "pnnl-15870", range = [1390.0, 1406.0], check = { value = 1390.0, source = "en-12524" } }
+specific_heat = { value = 900.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.17, unit = "W/(m.K)", source = "en-12524" }
+ior = { value = 1.542, unit = "1", source = "physicallybased" }
+
+[[material]]
+id = "pvc_flexible"
+name_fr = "PVC souple"
+name_en = "Flexible PVC"
+tags = ["pvc", "plastic"]
+finish = "raw"
+color = { value = [0.716, 0.716, 0.672], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1200.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 1000.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.14, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "hdpe"
+name_fr = "Polyéthylène haute densité"
+name_en = "High density polyethylene"
+aliases = ["PEHD", "HDPE"]
+tags = ["polyethylene", "plastic"]
+finish = "raw"
+color = { value = [0.839, 0.823, 0.768], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 980.0, unit = "kg/m3", source = "en-12524", range = [949.5, 980.0], check = { value = 949.5, source = "ashby-ranges" } }
+young_modulus = { value = 1.18, unit = "GPa", source = "wikipedia-young", range = [0.621, 1.38], note = "sources en désaccord, marge élargie (ashby-ranges)" }
+yield_strength = { value = 29.5, unit = "MPa", source = "wikipedia-strength", range = [26.0, 33.0], check = { value = 23.45, source = "ashby-ranges" } }
+tensile_strength = { value = 37.0, unit = "MPa", source = "wikipedia-strength", range = [32.75, 37.0], check = { value = 32.75, source = "ashby-ranges" } }
+fracture_toughness = { value = 1.58, unit = "MPa.m^0.5", source = "ashby-ranges", range = [1.44, 1.72] }
+specific_heat = { value = 1800.0, unit = "J/(kg.K)", source = "en-12524", range = [1800.0, 2302.0], note = "valeur de calcul arrondie de la norme ; sources en désaccord, marge élargie (wikipedia-heat)" }
+thermal_conductivity = { value = 0.5, unit = "W/(m.K)", source = "en-12524", range = [0.42, 0.5], check = { value = 0.42, source = "ashby-ranges" } }
+thermal_expansion = { value = 162.0, unit = "1e-6/K", source = "ashby-ranges", range = [126.0, 198.0] }
+electrical_resistivity = { value = 3.0e15, unit = "ohm.m", source = "ashby-ranges", range = [3.0e14, 3.0e16] }
+
+[[material]]
+id = "ldpe"
+name_fr = "Polyéthylène basse densité"
+name_en = "Low density polyethylene"
+aliases = ["PEBD", "LDPE"]
+tags = ["polyethylene", "plastic"]
+finish = "raw"
+color = { value = [0.807, 0.807, 0.761], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 930.0, unit = "kg/m3", source = "pnnl-15870", range = [920.0, 930.0], check = { value = 920.0, source = "en-12524" } }
+young_modulus = { value = 0.228, unit = "GPa", source = "wikipedia-young" }
+specific_heat = { value = 2200.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.33, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "uhmwpe"
+name_fr = "Polyéthylène UHMW"
+name_en = "UHMWPE"
+tags = ["polyethylene", "plastic"]
+finish = "raw"
+color = { value = [0.871, 0.863, 0.823], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+yield_strength = { value = 24.0, unit = "MPa", source = "wikipedia-strength" }
+tensile_strength = { value = 52.0, unit = "MPa", source = "wikipedia-strength" }
+
+[[material]]
+id = "polypropylene"
+name_fr = "Polypropylène"
+name_en = "Polypropylene"
+tags = ["plastic"]
+finish = "raw"
+color = { value = [1.0, 1.0, 1.0], unit = "sRGB linear", source = "physicallybased" }
+density = { value = 900.0, unit = "kg/m3", source = "pnnl-15870", check = { value = 900.0, source = "ashby-ranges" } }
+young_modulus = { value = 1.68, unit = "GPa", source = "wikipedia-young", range = [0.896, 1.68], note = "sources en désaccord, marge élargie (ashby-ranges)" }
+yield_strength = { value = 27.5, unit = "MPa", source = "wikipedia-strength", range = [12.0, 43.0], check = { value = 28.95, source = "ashby-ranges" } }
+tensile_strength = { value = 49.85, unit = "MPa", source = "wikipedia-strength", range = [19.7, 80.0], check = { value = 34.5, source = "ashby-ranges" } }
+fracture_toughness = { value = 3.75, unit = "MPa.m^0.5", source = "ashby-ranges", range = [3.0, 4.5] }
+specific_heat = { value = 1800.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.22, unit = "W/(m.K)", source = "en-12524", range = [0.11, 0.22], note = "sources en désaccord, marge élargie (ashby-ranges)" }
+thermal_expansion = { value = 151.0, unit = "1e-6/K", source = "ashby-ranges", range = [122.0, 180.0] }
+electrical_resistivity = { value = 9.487e14, unit = "ohm.m", source = "ashby-ranges", range = [3.0e14, 3.0e15] }
+ior = { value = 1.492, unit = "1", source = "physicallybased" }
+
+[[material]]
+id = "polypropylene_glass"
+name_fr = "Polypropylène à 25 % de fibre de verre"
+name_en = "Glass filled polypropylene"
+tags = ["plastic"]
+finish = "raw"
+color = { value = [0.578, 0.565, 0.509], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1200.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 1800.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.25, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "ptfe"
+name_fr = "PTFE (Téflon)"
+name_en = "PTFE (Teflon)"
+aliases = ["téflon", "teflon"]
+tags = ["ptfe", "plastic"]
+finish = "raw"
+color = { value = [0.896, 0.896, 0.871], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2250.0, unit = "kg/m3", source = "pnnl-15870", range = [2200.0, 2250.0], check = { value = 2200.0, source = "en-12524" } }
+young_modulus = { value = 0.564, unit = "GPa", source = "wikipedia-young", range = [0.476, 0.564], check = { value = 0.476, source = "ashby-ranges" } }
+yield_strength = { value = 20.0, unit = "MPa", source = "ashby-ranges", range = [15.0, 25.0] }
+tensile_strength = { value = 25.0, unit = "MPa", source = "ashby-ranges", range = [20.0, 30.0] }
+fracture_toughness = { value = 1.56, unit = "MPa.m^0.5", source = "ashby-ranges", range = [1.32, 1.8] }
+specific_heat = { value = 1000.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.25, unit = "W/(m.K)", source = "en-12524", check = { value = 0.25, source = "wikipedia-conductivity" } }
+thermal_expansion = { value = 171.0, unit = "1e-6/K", source = "ashby-ranges", range = [126.0, 216.0] }
+electrical_resistivity = { value = 9.487e15, unit = "ohm.m", source = "ashby-ranges", range = [3.0e15, 3.0e16] }
+emissivity = { value = 0.85, unit = "1", source = "wikipedia-emissivity" }
+
+[[material]]
+id = "nylon"
+name_fr = "Nylon (PA 6 et 6.6)"
+name_en = "Nylon (PA 6, 6/6)"
+aliases = ["polyamide"]
+tags = ["plastic"]
+finish = "raw"
+color = { value = [0.791, 0.753, 0.651], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1140.0, unit = "kg/m3", source = "pnnl-15870", range = [1140.0, 1150.0], check = { value = 1150.0, source = "en-12524" } }
+young_modulus = { value = 2.93, unit = "GPa", source = "wikipedia-young", range = [2.91, 5.0], check = { value = 2.91, source = "ashby-ranges" }, note = "sources en désaccord, marge élargie (openstax-young)" }
+yield_strength = { value = 72.4, unit = "MPa", source = "ashby-ranges", range = [50.0, 94.8] }
+tensile_strength = { value = 80.0, unit = "MPa", source = "wikipedia-strength", range = [75.0, 165.0], note = "sources en désaccord, marge élargie (ashby-ranges)" }
+fracture_toughness = { value = 3.92, unit = "MPa.m^0.5", source = "ashby-ranges", range = [2.22, 5.62] }
+specific_heat = { value = 1600.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.25, unit = "W/(m.K)", source = "en-12524", range = [0.24, 0.25], check = { value = 0.24, source = "ashby-ranges" } }
+thermal_expansion = { value = 147.0, unit = "1e-6/K", source = "ashby-ranges", range = [144.0, 150.0] }
+electrical_resistivity = { value = 6.25e11, unit = "ohm.m", source = "ashby-ranges", range = [1.5e11, 1.1e12] }
+
+[[material]]
+id = "nylon_610"
+name_fr = "Nylon 6/10"
+name_en = "Nylon 6/10"
+tags = ["plastic"]
+finish = "raw"
+color = { value = [0.791, 0.753, 0.651], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1140.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "nylon_glass"
+name_fr = "Nylon à 25 % de fibre de verre"
+name_en = "Glass filled nylon"
+tags = ["plastic"]
+finish = "raw"
+color = { value = [0.485, 0.456, 0.376], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1450.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 1600.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.3, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "pom"
+name_fr = "Polyacétal (POM)"
+name_en = "Acetal (POM)"
+aliases = ["delrin"]
+tags = ["plastic"]
+finish = "raw"
+color = { value = [0.863, 0.863, 0.839], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1410.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 1400.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.3, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "polyester_resin"
+name_fr = "Résine polyester"
+name_en = "Polyester resin"
+tags = ["plastic"]
+finish = "raw"
+color = { value = [0.694, 0.624, 0.381], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1400.0, unit = "kg/m3", source = "en-12524", range = [1220.0, 1400.0], check = { value = 1220.0, source = "ashby-ranges" } }
+young_modulus = { value = 3.24, unit = "GPa", source = "ashby-ranges", range = [2.07, 4.41] }
+yield_strength = { value = 36.5, unit = "MPa", source = "ashby-ranges", range = [33.0, 40.0] }
+tensile_strength = { value = 65.5, unit = "MPa", source = "ashby-ranges", range = [41.4, 89.6] }
+fracture_toughness = { value = 1.395, unit = "MPa.m^0.5", source = "ashby-ranges", range = [1.09, 1.7] }
+specific_heat = { value = 1200.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.19, unit = "W/(m.K)", source = "en-12524", range = [0.19, 0.3], note = "sources en désaccord, marge élargie (ashby-ranges)" }
+thermal_expansion = { value = 139.5, unit = "1e-6/K", source = "ashby-ranges", range = [99.0, 180.0] }
+electrical_resistivity = { value = 9.487e10, unit = "ohm.m", source = "ashby-ranges", range = [3.0e10, 3.0e11] }
+
+[[material]]
+id = "epoxy"
+name_fr = "Résine époxy"
+name_en = "Epoxy resin"
+tags = ["plastic"]
+finish = "raw"
+color = { value = [0.687, 0.552, 0.254], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1200.0, unit = "kg/m3", source = "en-12524", range = [1200.0, 1255.0], check = { value = 1255.0, source = "ashby-ranges" } }
+young_modulus = { value = 2.713, unit = "GPa", source = "ashby-ranges", range = [2.35, 3.075] }
+yield_strength = { value = 53.85, unit = "MPa", source = "ashby-ranges", range = [36.0, 71.7] }
+tensile_strength = { value = 67.3, unit = "MPa", source = "ashby-ranges", range = [45.0, 89.6] }
+fracture_toughness = { value = 1.31, unit = "MPa.m^0.5", source = "ashby-ranges", range = [0.4, 2.22] }
+specific_heat = { value = 1400.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.2, unit = "W/(m.K)", source = "en-12524", range = [0.2, 0.34], check = { value = 0.34, source = "ashby-ranges" } }
+thermal_expansion = { value = 87.5, unit = "1e-6/K", source = "ashby-ranges", range = [58.0, 117.0] }
+electrical_resistivity = { value = 7.746e12, unit = "ohm.m", source = "ashby-ranges", range = [1.0e12, 6.0e13] }
+
+[[material]]
+id = "bakelite"
+name_fr = "Bakélite (résine phénolique)"
+name_en = "Bakelite"
+tags = ["plastic"]
+finish = "raw"
+color = { value = [0.0437, 0.0152, 0.00972], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1250.0, unit = "kg/m3", source = "pnnl-15870", range = [1250.0, 1300.0], check = { value = 1300.0, source = "en-12524" } }
+specific_heat = { value = 1700.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.3, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "melamine"
+name_fr = "Mélamine formaldéhyde"
+name_en = "Melamine formaldehyde"
+tags = ["plastic"]
+finish = "raw"
+color = { value = [0.855, 0.823, 0.761], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1350.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "polyurethane"
+name_fr = "Polyuréthane massif"
+name_en = "Solid polyurethane"
+tags = ["plastic"]
+finish = "raw"
+color = { value = [1.0, 1.0, 1.0], unit = "sRGB linear", source = "physicallybased" }
+density = { value = 1200.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 1800.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.25, unit = "W/(m.K)", source = "en-12524" }
+ior = { value = 1.6, unit = "1", source = "physicallybased" }
+
+[[material]]
+id = "peek"
+name_fr = "PEEK"
+name_en = "PEEK"
+tags = ["plastic"]
+finish = "raw"
+color = { value = [0.397, 0.275, 0.147], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1320.0, unit = "kg/m3", source = "xraydb", range = [1310.0, 1320.0], check = { value = 1310.0, source = "ashby-ranges" } }
+young_modulus = { value = 3.85, unit = "GPa", source = "ashby-ranges", range = [3.5, 4.2] }
+yield_strength = { value = 80.0, unit = "MPa", source = "ashby-ranges", range = [65.0, 95.0] }
+tensile_strength = { value = 86.5, unit = "MPa", source = "ashby-ranges", range = [70.0, 103.0] }
+fracture_toughness = { value = 3.515, unit = "MPa.m^0.5", source = "ashby-ranges", range = [2.73, 4.3] }
+thermal_conductivity = { value = 0.25, unit = "W/(m.K)", source = "ashby-ranges", range = [0.24, 0.26] }
+thermal_expansion = { value = 133.0, unit = "1e-6/K", source = "ashby-ranges", range = [72.0, 194.0] }
+electrical_resistivity = { value = 9.487e13, unit = "ohm.m", source = "ashby-ranges", range = [3.0e13, 3.0e14] }
+
+[[material]]
+id = "polyimide"
+name_fr = "Polyimide (Kapton)"
+name_en = "Polyimide (Kapton)"
+aliases = ["kapton"]
+tags = ["plastic"]
+finish = "raw"
+color = { value = [0.571, 0.202, 0.016], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1420.0, unit = "kg/m3", source = "pnnl-15870", check = { value = 1420.0, source = "xraydb" } }
+
+[[material]]
+id = "pvdf"
+name_fr = "PVDF (Kynar)"
+name_en = "PVDF (Kynar)"
+tags = ["plastic"]
+finish = "raw"
+color = { value = [0.855, 0.855, 0.815], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1790.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "pvdc"
+name_fr = "PVDC"
+name_en = "PVDC"
+tags = ["plastic"]
+finish = "raw"
+color = { value = [0.776, 0.745, 0.61], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1700.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "pva"
+name_fr = "Acétate de polyvinyle"
+name_en = "Polyvinyl acetate"
+tags = ["plastic"]
+finish = "raw"
+color = { value = [0.863, 0.839, 0.761], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1190.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "cellulose_acetate"
+name_fr = "Acétate de cellulose"
+name_en = "Cellulose acetate"
+tags = ["plastic"]
+finish = "raw"
+color = { value = [0.815, 0.738, 0.539], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1420.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "abs"
+name_fr = "ABS"
+name_en = "ABS"
+tags = ["plastic"]
+finish = "raw"
+color = { value = [0.694, 0.665, 0.565], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+tensile_strength = { value = 43.0, unit = "MPa", source = "wikipedia-strength" }
+
+[[material]]
+id = "pla"
+name_fr = "PLA (impression 3D)"
+name_en = "PLA"
+tags = ["plastic"]
+finish = "raw"
+color = { value = [0.784, 0.761, 0.672], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1240.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 3.64, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.36, unit = "1", source = "freecad" }
+yield_strength = { value = 35.9, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 26.4, unit = "MPa", source = "freecad" }
+specific_heat = { value = 1800.0, unit = "J/(kg.K)", source = "freecad" }
+thermal_conductivity = { value = 0.13, unit = "W/(m.K)", source = "freecad" }
+thermal_expansion = { value = 41.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "linoleum"
+name_fr = "Linoléum"
+name_en = "Linoleum"
+tags = ["plastic"]
+finish = "raw"
+color = { value = [0.332, 0.216, 0.117], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+sound_absorption = { value = [0.02, 0.03, 0.03, 0.03, 0.03, 0.02], unit = "1 (125 Hz à 4 kHz)", source = "vorlander", note = "Linoleum, asphalt, rubber, or cork tile on concrete" }
+density = { value = 1200.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 1400.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.17, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "vinyl_floor"
+name_fr = "Sol plastique"
+name_en = "Plastic floor covering"
+tags = ["pvc", "plastic"]
+finish = "raw"
+color = { value = [0.386, 0.361, 0.314], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1700.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 1400.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.25, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "gfrp"
+name_fr = "Composite fibre de verre"
+name_en = "Glass fibre composite"
+aliases = ["GFRP", "fibre de verre"]
+tags = ["plastic"]
+finish = "raw"
+color = { value = [0.584, 0.624, 0.479], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1860.0, unit = "kg/m3", source = "ashby-ranges", range = [1750.0, 1970.0] }
+young_modulus = { value = 21.5, unit = "GPa", source = "ashby-ranges", range = [15.0, 28.0] }
+yield_strength = { value = 151.0, unit = "MPa", source = "ashby-ranges", range = [110.0, 192.0] }
+tensile_strength = { value = 189.5, unit = "MPa", source = "ashby-ranges", range = [138.0, 241.0] }
+fracture_toughness = { value = 15.0, unit = "MPa.m^0.5", source = "ashby-ranges", range = [7.0, 23.0] }
+thermal_conductivity = { value = 0.475, unit = "W/(m.K)", source = "ashby-ranges", range = [0.4, 0.55] }
+thermal_expansion = { value = 20.8, unit = "1e-6/K", source = "ashby-ranges", range = [8.6, 33.0] }
+electrical_resistivity = { value = 1.414e11, unit = "ohm.m", source = "ashby-ranges", range = [1.0e8, 2.0e14] }
+
+[[material]]
+id = "cfrp"
+name_fr = "Fibre de carbone"
+name_en = "Carbon fibre composite"
+aliases = ["carbone", "CFRP", "carbon fiber"]
+tags = ["plastic"]
+finish = "polished"
+color = { value = [0.0116, 0.0123, 0.0144], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1550.0, unit = "kg/m3", source = "ashby-ranges", range = [1500.0, 1600.0] }
+young_modulus = { value = 109.5, unit = "GPa", source = "ashby-ranges", range = [69.0, 150.0] }
+yield_strength = { value = 800.0, unit = "MPa", source = "ashby-ranges", range = [550.0, 1050.0] }
+tensile_strength = { value = 800.0, unit = "MPa", source = "ashby-ranges", range = [550.0, 1050.0] }
+fracture_toughness = { value = 23.17, unit = "MPa.m^0.5", source = "ashby-ranges", range = [6.1, 88.0] }
+thermal_conductivity = { value = 1.94, unit = "W/(m.K)", source = "ashby-ranges", range = [1.28, 2.6] }
+thermal_expansion = { value = 2.5, unit = "1e-6/K", source = "ashby-ranges", range = [1.0, 4.0] }
+electrical_resistivity = { value = 0.00585, unit = "ohm.m", source = "ashby-ranges", range = [0.0017, 0.01] }
+
+[[material]]
+id = "eps"
+name_fr = "Polystyrène expansé"
+name_en = "Expanded polystyrene"
+aliases = ["styrofoam", "polystyrène"]
+tags = ["foam", "plastic"]
+finish = "raw"
+color = { value = [0.922, 0.922, 0.905], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 20.0, unit = "kg/m3", source = "ashrae", range = [20.0, 75.0], note = "sources en désaccord, marge élargie (wikipedia-density)" }
+compressive_strength = { value = 1.0, unit = "MPa", source = "wikipedia-compressive" }
+specific_heat = { value = 1470.0, unit = "J/(kg.K)", source = "ashrae" }
+thermal_conductivity = { value = 0.0355, unit = "W/(m.K)", source = "ashrae", range = [0.0355, 0.0395], check = { value = 0.0395, source = "wikipedia-conductivity" } }
+
+[[material]]
+id = "xps"
+name_fr = "Polystyrène extrudé"
+name_en = "Extruded polystyrene"
+tags = ["foam", "plastic"]
+finish = "raw"
+color = { value = [0.503, 0.672, 0.716], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 32.5, unit = "kg/m3", source = "ashrae" }
+specific_heat = { value = 1470.0, unit = "J/(kg.K)", source = "ashrae" }
+thermal_conductivity = { value = 0.026, unit = "W/(m.K)", source = "ashrae" }
+
+[[material]]
+id = "polyurethane_foam"
+name_fr = "Mousse de polyuréthane"
+name_en = "Polyurethane foam"
+tags = ["foam", "plastic"]
+finish = "raw"
+color = { value = [0.807, 0.694, 0.371], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 40.0, unit = "kg/m3", source = "ashrae", range = [40.0, 53.0], check = { value = 53.0, source = "ashby-ranges" } }
+young_modulus = { value = 0.0515, unit = "GPa", source = "ashby-ranges", range = [0.023, 0.08] }
+poisson_ratio = { value = 0.3, unit = "1", source = "wikipedia-poisson", range = [0.1, 0.5] }
+yield_strength = { value = 1.0, unit = "MPa", source = "ashby-ranges", range = [0.3, 1.7] }
+tensile_strength = { value = 1.35, unit = "MPa", source = "ashby-ranges", range = [0.45, 2.25] }
+fracture_toughness = { value = 0.006325, unit = "MPa.m^0.5", source = "ashby-ranges", range = [0.002, 0.02] }
+specific_heat = { value = 1470.0, unit = "J/(kg.K)", source = "ashrae" }
+thermal_conductivity = { value = 0.026, unit = "W/(m.K)", source = "ashrae", range = [0.026, 0.03], check = { value = 0.03, source = "wikipedia-conductivity" } }
+thermal_expansion = { value = 50.0, unit = "1e-6/K", source = "ashby-ranges", range = [20.0, 80.0] }
+electrical_resistivity = { value = 1.0e11, unit = "ohm.m", source = "ashby-ranges", range = [1.0e9, 1.0e13] }
+
+[[material]]
+id = "rigid_foam_medium"
+name_fr = "Mousse rigide moyenne densité"
+name_en = "Rigid foam, medium density"
+tags = ["foam", "plastic"]
+finish = "raw"
+color = { value = [0.738, 0.651, 0.407], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 121.5, unit = "kg/m3", source = "ashby-ranges", range = [78.0, 165.0] }
+young_modulus = { value = 0.14, unit = "GPa", source = "ashby-ranges", range = [0.08, 0.2] }
+yield_strength = { value = 1.95, unit = "MPa", source = "ashby-ranges", range = [0.4, 3.5] }
+tensile_strength = { value = 2.875, unit = "MPa", source = "ashby-ranges", range = [0.65, 5.1] }
+fracture_toughness = { value = 0.028, unit = "MPa.m^0.5", source = "ashby-ranges", range = [0.007, 0.049] }
+thermal_conductivity = { value = 0.0335, unit = "W/(m.K)", source = "ashby-ranges", range = [0.027, 0.04] }
+thermal_expansion = { value = 47.5, unit = "1e-6/K", source = "ashby-ranges", range = [20.0, 75.0] }
+electrical_resistivity = { value = 3.0e10, unit = "ohm.m", source = "ashby-ranges", range = [3.0e8, 3.0e12] }
+
+[[material]]
+id = "rigid_foam_high"
+name_fr = "Mousse rigide haute densité"
+name_en = "Rigid foam, high density"
+tags = ["foam", "plastic"]
+finish = "raw"
+color = { value = [0.658, 0.571, 0.332], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 320.0, unit = "kg/m3", source = "ashby-ranges", range = [170.0, 470.0] }
+young_modulus = { value = 0.34, unit = "GPa", source = "ashby-ranges", range = [0.2, 0.48] }
+yield_strength = { value = 3.098, unit = "MPa", source = "ashby-ranges", range = [0.8, 12.0] }
+tensile_strength = { value = 3.857, unit = "MPa", source = "ashby-ranges", range = [1.2, 12.4] }
+fracture_toughness = { value = 0.0575, unit = "MPa.m^0.5", source = "ashby-ranges", range = [0.024, 0.091] }
+thermal_conductivity = { value = 0.047, unit = "W/(m.K)", source = "ashby-ranges", range = [0.034, 0.06] }
+thermal_expansion = { value = 46.0, unit = "1e-6/K", source = "ashby-ranges", range = [22.0, 70.0] }
+electrical_resistivity = { value = 1.0e10, unit = "ohm.m", source = "ashby-ranges", range = [1.0e8, 1.0e12] }
+
+[[material]]
+id = "flexible_foam_very_light"
+name_fr = "Mousse souple très légère"
+name_en = "Flexible foam, very low density"
+tags = ["foam"]
+finish = "raw"
+color = { value = [0.863, 0.791, 0.578], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 25.5, unit = "kg/m3", source = "ashby-ranges", range = [16.0, 35.0] }
+young_modulus = { value = 6.5e-4, unit = "GPa", source = "ashby-ranges", range = [3.0e-4, 0.001] }
+yield_strength = { value = 0.03464, unit = "MPa", source = "ashby-ranges", range = [0.01, 0.12] }
+tensile_strength = { value = 0.545, unit = "MPa", source = "ashby-ranges", range = [0.24, 0.85] }
+fracture_toughness = { value = 0.0125, unit = "MPa.m^0.5", source = "ashby-ranges", range = [0.005, 0.02] }
+thermal_conductivity = { value = 0.042, unit = "W/(m.K)", source = "ashby-ranges", range = [0.036, 0.048] }
+thermal_expansion = { value = 170.0, unit = "1e-6/K", source = "ashby-ranges", range = [120.0, 220.0] }
+electrical_resistivity = { value = 3.162e13, unit = "ohm.m", source = "ashby-ranges", range = [1.0e12, 1.0e15] }
+
+[[material]]
+id = "flexible_foam"
+name_fr = "Mousse souple (coussin)"
+name_en = "Flexible foam, low density"
+aliases = ["mousse", "foam"]
+tags = ["foam"]
+finish = "raw"
+color = { value = [0.823, 0.738, 0.485], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 54.0, unit = "kg/m3", source = "ashby-ranges", range = [38.0, 70.0] }
+young_modulus = { value = 0.002, unit = "GPa", source = "ashby-ranges", range = [0.001, 0.003] }
+yield_strength = { value = 0.07746, unit = "MPa", source = "ashby-ranges", range = [0.02, 0.3] }
+tensile_strength = { value = 1.295, unit = "MPa", source = "ashby-ranges", range = [0.24, 2.35] }
+fracture_toughness = { value = 0.0325, unit = "MPa.m^0.5", source = "ashby-ranges", range = [0.015, 0.05] }
+thermal_conductivity = { value = 0.05, unit = "W/(m.K)", source = "ashby-ranges", range = [0.04, 0.06] }
+thermal_expansion = { value = 167.5, unit = "1e-6/K", source = "ashby-ranges", range = [115.0, 220.0] }
+electrical_resistivity = { value = 3.162e13, unit = "ohm.m", source = "ashby-ranges", range = [1.0e12, 1.0e15] }
+
+[[material]]
+id = "flexible_foam_dense"
+name_fr = "Mousse souple dense"
+name_en = "Flexible foam, medium density"
+tags = ["foam"]
+finish = "raw"
+color = { value = [0.738, 0.644, 0.381], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 95.0, unit = "kg/m3", source = "ashby-ranges", range = [75.0, 115.0] }
+young_modulus = { value = 0.008, unit = "GPa", source = "ashby-ranges", range = [0.004, 0.012] }
+yield_strength = { value = 0.1871, unit = "MPa", source = "ashby-ranges", range = [0.05, 0.7] }
+tensile_strength = { value = 1.69, unit = "MPa", source = "ashby-ranges", range = [0.43, 2.95] }
+fracture_toughness = { value = 0.06, unit = "MPa.m^0.5", source = "ashby-ranges", range = [0.03, 0.09] }
+thermal_conductivity = { value = 0.06, unit = "W/(m.K)", source = "ashby-ranges", range = [0.04, 0.08] }
+thermal_expansion = { value = 167.5, unit = "1e-6/K", source = "ashby-ranges", range = [115.0, 220.0] }
+electrical_resistivity = { value = 3.162e13, unit = "ohm.m", source = "ashby-ranges", range = [1.0e12, 1.0e15] }
+
+[[material]]
+id = "polyisocyanurate_foam"
+name_fr = "Mousse PIR"
+name_en = "Polyisocyanurate foam"
+tags = ["foam", "plastic"]
+finish = "raw"
+color = { value = [0.768, 0.665, 0.287], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 48.2, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "polyethylene_foam"
+name_fr = "Mousse de polyéthylène"
+name_en = "Polyethylene foam"
+tags = ["foam", "polyethylene", "plastic"]
+finish = "raw"
+color = { value = [0.815, 0.815, 0.791], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 70.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 2300.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 0.05, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "wax"
+name_fr = "Cire de paraffine"
+name_en = "Paraffin wax"
+aliases = ["cire", "bougie"]
+tags = ["wax"]
+finish = "raw"
+shading = "subsurface"
+color = { value = [0.863, 0.815, 0.716], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 812.0, unit = "kg/m3", source = "pnnl-15870" }
+specific_heat = { value = 2500.0, unit = "J/(kg.K)", source = "wikipedia-heat" }

@@ -1,0 +1,134 @@
+//! Identifiants d'entité stables, indépendants des index réutilisés par `bevy_ecs`.
+//!
+//! Dans `se_ecs` depuis la phase 110 : le lien [`crate::Parent`] désigne une entité par son
+//! ID. `se_command` les réexporte.
+
+use std::collections::HashMap;
+
+use bevy_ecs::component::Component;
+use bevy_ecs::entity::Entity;
+use bevy_ecs::resource::Resource;
+use bevy_ecs::world::World;
+use serde::{Deserialize, Serialize};
+
+/// Identifiant stable d'une entité (commandes, MCP, journal). Jamais réutilisé.
+#[derive(
+    Component, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(transparent)]
+pub struct EntityId(pub u64);
+
+impl std::fmt::Display for EntityId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Prochain identifiant libre (ressource ECS). Commence à 1.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IdAllocator {
+    next: u64,
+}
+
+impl Default for IdAllocator {
+    fn default() -> Self {
+        Self { next: 1 }
+    }
+}
+
+impl IdAllocator {
+    /// Allocateur dont le prochain ID sera `next` (plages d'IDs par éditeur, phase 58).
+    #[must_use]
+    pub fn starting_at(next: u64) -> Self {
+        Self { next: next.max(1) }
+    }
+
+    /// Prochain ID qui sera distribué.
+    #[must_use]
+    pub fn peek(&self) -> u64 {
+        self.next
+    }
+
+    /// Réserve un nouvel identifiant.
+    pub fn allocate(&mut self) -> EntityId {
+        let id = EntityId(self.next);
+        self.next += 1;
+        id
+    }
+
+    /// Garantit que `id` ne sera jamais redistribué.
+    pub fn reserve(&mut self, id: EntityId) {
+        self.next = self.next.max(id.0.saturating_add(1));
+    }
+}
+
+/// Phase 102 : index `EntityId` → `Entity` (ressource ECS tenue par [`find_entity`]).
+///
+/// Chaque entrée est vérifiée avant usage (l'entité existe encore et porte bien cet ID) :
+/// une entité supprimée, recréée ou renumérotée ne peut jamais donner un faux résultat.
+/// Une entrée absente ou périmée reconstruit l'index en un seul parcours. Les scripts, le
+/// MCP et les commandes passent ainsi d'un parcours de toutes les entités par appel à une
+/// recherche directe.
+#[derive(Resource, Debug, Default, Clone)]
+pub struct EntityIndex {
+    map: HashMap<EntityId, Entity>,
+    rebuilds: u64,
+}
+
+impl EntityIndex {
+    /// Reconstructions complètes depuis la création (mesure, tests).
+    #[must_use]
+    pub fn rebuilds(&self) -> u64 {
+        self.rebuilds
+    }
+
+    /// Entrées connues.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    /// `true` si l'index est vide.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+}
+
+/// Entité portant `id`, ou `None`.
+pub fn find_entity(world: &mut World, id: EntityId) -> Option<Entity> {
+    if let Some(index) = world.get_resource::<EntityIndex>()
+        && let Some(&entity) = index.map.get(&id)
+        && world.get::<EntityId>(entity) == Some(&id)
+    {
+        return Some(entity);
+    }
+    // Absente ou périmée : un parcours reconstruit tout l'index.
+    let mut query = world.query::<(Entity, &EntityId)>();
+    let map: HashMap<EntityId, Entity> = query.iter(world).map(|(e, i)| (*i, e)).collect();
+    let found = map.get(&id).copied();
+    let mut index = world.get_resource_or_insert_with(EntityIndex::default);
+    index.map = map;
+    index.rebuilds += 1;
+    found
+}
+
+/// Identifiant de `entity`, attribué maintenant si elle n'en a pas. `None` si l'entité
+/// n'existe pas.
+pub fn ensure_id(world: &mut World, entity: Entity) -> Option<EntityId> {
+    world.get_entity(entity).ok()?;
+    if let Some(id) = world.get::<EntityId>(entity) {
+        return Some(*id);
+    }
+    // Un monde rempli sans commandes peut porter des IDs que l'allocateur ne connaît pas.
+    if !world.contains_resource::<IdAllocator>() {
+        let mut query = world.query::<&EntityId>();
+        let max = query.iter(world).map(|i| i.0).max().unwrap_or(0);
+        world.insert_resource(IdAllocator::starting_at(max.saturating_add(1)));
+    }
+    let id = world
+        .get_resource_or_insert_with(IdAllocator::default)
+        .allocate();
+    world.entity_mut(entity).insert(id);
+    Some(id)
+}

@@ -1,0 +1,3314 @@
+# Fichier produit par tools/materials/import_sources.py : ne pas l'éditer à la main.
+version = 1
+family = "metal"
+temperature = 293.15
+
+[[material]]
+id = "steel"
+name_fr = "Acier de construction"
+name_en = "Structural steel"
+aliases = ["acier", "acier doux", "mild steel"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable ferritique, le plus proche mesuré"
+density = { value = 7872.0, unit = "kg/m3", source = "pnnl-15870", range = [7800.0, 7872.0], check = { value = 7800.0, source = "en-12524" } }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad", range = [200.0, 210.0], check = { value = 200.0, source = "wikipedia-young" } }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad", range = [0.285, 0.3], check = { value = 0.285, source = "wikipedia-poisson" } }
+yield_strength = { value = 235.0, unit = "MPa", source = "freecad", range = [235.0, 250.0], check = { value = 250.0, source = "wikipedia-strength" } }
+tensile_strength = { value = 360.0, unit = "MPa", source = "freecad", range = [360.0, 475.0], check = { value = 475.0, source = "wikipedia-strength" } }
+hardness_mohs = { value = 4.25, unit = "Mohs", source = "wikipedia-mohs", range = [4.0, 4.5] }
+specific_heat = { value = 450.0, unit = "J/(kg.K)", source = "en-12524", range = [450.0, 466.0], check = { value = 466.0, source = "wikipedia-heat" }, note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 50.0, unit = "W/(m.K)", source = "en-12524" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "stainless_steel_304"
+name_fr = "Acier inoxydable 304"
+name_en = "Stainless steel 304"
+aliases = ["inox", "acier inoxydable", "stainless steel", "1.4301"]
+tags = ["stainless_steel", "steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_austenitic"
+density = { value = 8030.0, unit = "kg/m3", source = "pnnl-15870", range = [7900.0, 8030.0], check = { value = 7900.0, source = "en-12524" } }
+young_modulus = { value = 200.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad", range = [0.3, 0.305], check = { value = 0.305, source = "wikipedia-poisson" } }
+yield_strength = { value = 210.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 520.0, unit = "MPa", source = "freecad" }
+specific_heat = { value = 460.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 17.0, unit = "W/(m.K)", source = "en-12524" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "stainless_steel_316"
+name_fr = "Acier inoxydable 316"
+name_en = "Stainless steel 316"
+aliases = ["inox 316", "1.4401"]
+tags = ["stainless_steel", "steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_austenitic"
+density = { value = 8000.0, unit = "kg/m3", source = "pnnl-15870", range = [7800.0, 8000.0], check = { value = 7800.0, source = "freecad" } }
+young_modulus = { value = 180.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 220.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 520.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "stainless_steel_202"
+name_fr = "Acier inoxydable 202"
+name_en = "Stainless steel 202"
+tags = ["stainless_steel", "steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_austenitic"
+density = { value = 7860.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "stainless_steel_302"
+name_fr = "Acier inoxydable 302"
+name_en = "Stainless steel 302"
+tags = ["stainless_steel", "steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_austenitic"
+density = { value = 7860.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "stainless_steel_304l"
+name_fr = "Acier inoxydable 304L"
+name_en = "Stainless steel 304L"
+tags = ["stainless_steel", "steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_austenitic"
+density = { value = 8000.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "stainless_steel_316l"
+name_fr = "Acier inoxydable 316L"
+name_en = "Stainless steel 316L"
+tags = ["stainless_steel", "steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_austenitic"
+density = { value = 8000.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "stainless_steel_321"
+name_fr = "Acier inoxydable 321"
+name_en = "Stainless steel 321"
+tags = ["stainless_steel", "steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_austenitic"
+density = { value = 8000.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "stainless_steel_347"
+name_fr = "Acier inoxydable 347"
+name_en = "Stainless steel 347"
+tags = ["stainless_steel", "steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_austenitic"
+density = { value = 8000.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "stainless_steel_409"
+name_fr = "Acier inoxydable 409"
+name_en = "Stainless steel 409"
+tags = ["stainless_steel", "steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+density = { value = 7800.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "stainless_steel_440a"
+name_fr = "Acier inoxydable 440A"
+name_en = "Stainless steel 440A"
+tags = ["stainless_steel", "steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+density = { value = 7800.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "stainless_steel_440b"
+name_fr = "Acier inoxydable 440B"
+name_en = "Stainless steel 440B"
+tags = ["stainless_steel", "steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+density = { value = 7800.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "stainless_steel_440c"
+name_fr = "Acier inoxydable 440C"
+name_en = "Stainless steel 440C"
+tags = ["stainless_steel", "steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+density = { value = 7800.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "steel_1045"
+name_fr = "Acier mi-dur 1045"
+name_en = "Medium carbon steel 1045"
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+density = { value = 7872.0, unit = "kg/m3", source = "pnnl-15870", range = [7800.0, 7872.0], check = { value = 7800.0, source = "freecad" } }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 340.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 580.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_1095"
+name_fr = "Acier à ressort 1095"
+name_en = "High carbon steel 1095"
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+density = { value = 7872.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "wrought_iron"
+name_fr = "Fer forgé"
+name_en = "Wrought iron"
+tags = ["iron", "steel", "metal"]
+finish = "brushed"
+spectrum = "iron"
+density = { value = 7700.0, unit = "kg/m3", source = "pnnl-15870" }
+young_modulus = { value = 193.0, unit = "GPa", source = "wikipedia-young" }
+
+[[material]]
+id = "cast_iron"
+name_fr = "Fonte grise"
+name_en = "Gray cast iron"
+aliases = ["fonte", "cast iron"]
+tags = ["cast_iron", "iron", "metal"]
+finish = "brushed"
+spectrum = "iron"
+density = { value = 7150.0, unit = "kg/m3", source = "pnnl-15870", check = { value = 7150.0, source = "ashby-ranges" } }
+young_modulus = { value = 100.0, unit = "GPa", source = "openstax-young", range = [100.0, 180.0], note = "sources en désaccord, marge élargie (ashby-ranges)" }
+poisson_ratio = { value = 0.235, unit = "1", source = "wikipedia-poisson", range = [0.21, 0.26] }
+yield_strength = { value = 130.0, unit = "MPa", source = "wikipedia-strength", range = [130.0, 790.0], note = "sources en désaccord, marge élargie (ashby-ranges)" }
+tensile_strength = { value = 200.0, unit = "MPa", source = "wikipedia-strength", range = [200.0, 1000.0], note = "sources en désaccord, marge élargie (ashby-ranges)" }
+fracture_toughness = { value = 38.0, unit = "MPa.m^0.5", source = "ashby-ranges", range = [22.0, 54.0] }
+specific_heat = { value = 450.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 50.0, unit = "W/(m.K)", source = "en-12524", range = [29.0, 50.0], note = "sources en désaccord, marge élargie (ashby-ranges)" }
+thermal_expansion = { value = 11.25, unit = "1e-6/K", source = "ashby-ranges", range = [10.0, 12.5] }
+electrical_resistivity = { value = 5.25e-7, unit = "ohm.m", source = "ashby-ranges", range = [4.9e-7, 5.6e-7] }
+
+[[material]]
+id = "bronze"
+name_fr = "Bronze"
+name_en = "Bronze"
+tags = ["bronze", "copper_alloy", "metal"]
+finish = "brushed"
+color = { value = [0.434, 0.266, 0.0953], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 8400.0, unit = "kg/m3", source = "pnnl-15870", range = [8400.0, 8700.0], check = { value = 8700.0, source = "en-12524" } }
+young_modulus = { value = 112.0, unit = "GPa", source = "wikipedia-young" }
+specific_heat = { value = 380.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 65.0, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "brass"
+name_fr = "Laiton"
+name_en = "Brass"
+aliases = ["laiton 70/30"]
+tags = ["brass", "copper_alloy", "metal"]
+finish = "brushed"
+spectrum = "brass_70_30"
+density = { value = 8070.0, unit = "kg/m3", source = "pnnl-15870", range = [8070.0, 8400.0], check = { value = 8400.0, source = "en-12524" } }
+young_modulus = { value = 106.0, unit = "GPa", source = "wikipedia-young", range = [90.0, 106.0], check = { value = 90.0, source = "openstax-young" } }
+yield_strength = { value = 200.0, unit = "MPa", source = "wikipedia-strength" }
+tensile_strength = { value = 500.0, unit = "MPa", source = "wikipedia-strength" }
+hardness_mohs = { value = 3.0, unit = "Mohs", source = "wikipedia-mohs" }
+specific_heat = { value = 380.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 120.0, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "aluminium_alloy"
+name_fr = "Alliage d'aluminium"
+name_en = "Aluminium alloy"
+tags = ["aluminium", "metal"]
+finish = "brushed"
+spectrum = "aluminium"
+density = { value = 2800.0, unit = "kg/m3", source = "en-12524", range = [2700.0, 2800.0], check = { value = 2700.0, source = "ashby-ranges" } }
+young_modulus = { value = 75.0, unit = "GPa", source = "ashby-ranges", range = [68.0, 82.0] }
+poisson_ratio = { value = 0.32, unit = "1", source = "wikipedia-poisson" }
+yield_strength = { value = 122.5, unit = "MPa", source = "ashby-ranges", range = [30.0, 500.0] }
+tensile_strength = { value = 304.0, unit = "MPa", source = "ashby-ranges", range = [58.0, 550.0] }
+fracture_toughness = { value = 28.5, unit = "MPa.m^0.5", source = "ashby-ranges", range = [22.0, 35.0] }
+specific_heat = { value = 880.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 160.0, unit = "W/(m.K)", source = "en-12524", range = [155.5, 160.0], check = { value = 155.5, source = "ashby-ranges" } }
+thermal_expansion = { value = 22.5, unit = "1e-6/K", source = "ashby-ranges", range = [21.0, 24.0] }
+electrical_resistivity = { value = 3.75e-8, unit = "ohm.m", source = "ashby-ranges", range = [2.5e-8, 5.0e-8] }
+
+[[material]]
+id = "aluminium_2024_o"
+name_fr = "Aluminium 2024-O"
+name_en = "Aluminium 2024-O"
+tags = ["aluminium", "metal"]
+finish = "brushed"
+spectrum = "aluminium"
+density = { value = 2780.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "aluminium_3003"
+name_fr = "Aluminium 3003"
+name_en = "Aluminium 3003"
+tags = ["aluminium", "metal"]
+finish = "brushed"
+spectrum = "aluminium"
+density = { value = 2730.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "aluminium_4043_o"
+name_fr = "Aluminium 4043-O"
+name_en = "Aluminium 4043-O"
+tags = ["aluminium", "metal"]
+finish = "brushed"
+spectrum = "aluminium"
+density = { value = 2690.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "aluminium_5086_o"
+name_fr = "Aluminium 5086-O"
+name_en = "Aluminium 5086-O"
+tags = ["aluminium", "metal"]
+finish = "brushed"
+spectrum = "aluminium"
+density = { value = 2660.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "aluminium_6061_o"
+name_fr = "Aluminium 6061-O"
+name_en = "Aluminium 6061-O"
+tags = ["aluminium", "metal"]
+finish = "brushed"
+spectrum = "aluminium"
+density = { value = 2700.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "aluminium_7075_o"
+name_fr = "Aluminium 7075-O"
+name_en = "Aluminium 7075-O"
+tags = ["aluminium", "metal"]
+finish = "brushed"
+spectrum = "aluminium"
+density = { value = 2810.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "aluminium_2090_t83"
+name_fr = "Aluminium 2090-T83"
+name_en = "Aluminium 2090-T83"
+tags = ["aluminium", "metal"]
+finish = "brushed"
+spectrum = "aluminium"
+density = { value = 2590.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "titanium_grade_5"
+name_fr = "Titane TA6V (grade 5)"
+name_en = "Titanium grade 5"
+aliases = ["TA6V", "Ti-6Al-4V"]
+tags = ["titanium", "metal"]
+finish = "brushed"
+spectrum = "titanium"
+density = { value = 4430.0, unit = "kg/m3", source = "pnnl-15870", check = { value = 4430.0, source = "freecad" } }
+young_modulus = { value = 114.0, unit = "GPa", source = "freecad", check = { value = 114.0, source = "wikipedia-young" } }
+poisson_ratio = { value = 0.33, unit = "1", source = "freecad" }
+yield_strength = { value = 910.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 975.5, unit = "MPa", source = "freecad" }
+specific_heat = { value = 553.0, unit = "J/(kg.K)", source = "freecad" }
+thermal_conductivity = { value = 6.7, unit = "W/(m.K)", source = "freecad" }
+thermal_expansion = { value = 8.6, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "magnesium_alloy"
+name_fr = "Alliage de magnésium"
+name_en = "Magnesium alloy"
+tags = ["magnesium", "metal"]
+finish = "brushed"
+spectrum = "magnesium"
+density = { value = 1845.0, unit = "kg/m3", source = "ashby-ranges", range = [1740.0, 1950.0] }
+young_modulus = { value = 45.2, unit = "GPa", source = "wikipedia-young", range = [44.5, 45.2], check = { value = 44.5, source = "ashby-ranges" } }
+yield_strength = { value = 235.0, unit = "MPa", source = "ashby-ranges", range = [70.0, 400.0] }
+tensile_strength = { value = 330.0, unit = "MPa", source = "ashby-ranges", range = [185.0, 475.0] }
+fracture_toughness = { value = 15.0, unit = "MPa.m^0.5", source = "ashby-ranges", range = [12.0, 18.0] }
+thermal_conductivity = { value = 103.0, unit = "W/(m.K)", source = "ashby-ranges", range = [50.0, 156.0] }
+thermal_expansion = { value = 26.3, unit = "1e-6/K", source = "ashby-ranges", range = [24.6, 28.0] }
+electrical_resistivity = { value = 9.6e-8, unit = "ohm.m", source = "ashby-ranges", range = [4.2e-8, 1.5e-7] }
+
+[[material]]
+id = "nickel_alloy"
+name_fr = "Alliage de nickel"
+name_en = "Nickel alloy"
+tags = ["nickel", "metal"]
+finish = "brushed"
+spectrum = "nickel"
+density = { value = 8890.0, unit = "kg/m3", source = "ashby-ranges", range = [8830.0, 8950.0] }
+young_modulus = { value = 205.0, unit = "GPa", source = "ashby-ranges", range = [190.0, 220.0] }
+yield_strength = { value = 277.5, unit = "MPa", source = "ashby-ranges", range = [70.0, 1100.0] }
+tensile_strength = { value = 772.5, unit = "MPa", source = "ashby-ranges", range = [345.0, 1200.0] }
+fracture_toughness = { value = 95.0, unit = "MPa.m^0.5", source = "ashby-ranges", range = [80.0, 110.0] }
+thermal_conductivity = { value = 79.0, unit = "W/(m.K)", source = "ashby-ranges", range = [67.0, 91.0] }
+thermal_expansion = { value = 12.75, unit = "1e-6/K", source = "ashby-ranges", range = [12.0, 13.5] }
+electrical_resistivity = { value = 2.615e-7, unit = "ohm.m", source = "ashby-ranges", range = [6.0e-8, 1.14e-6] }
+
+[[material]]
+id = "lead_alloy"
+name_fr = "Alliage de plomb"
+name_en = "Lead alloy"
+tags = ["lead", "metal"]
+finish = "brushed"
+spectrum = "lead"
+density = { value = 10700.0, unit = "kg/m3", source = "ashby-ranges", range = [10000.0, 11400.0] }
+young_modulus = { value = 13.75, unit = "GPa", source = "ashby-ranges", range = [12.5, 15.0] }
+yield_strength = { value = 11.0, unit = "MPa", source = "ashby-ranges", range = [8.0, 14.0] }
+tensile_strength = { value = 16.0, unit = "MPa", source = "ashby-ranges", range = [12.0, 20.0] }
+fracture_toughness = { value = 10.0, unit = "MPa.m^0.5", source = "ashby-ranges", range = [5.0, 15.0] }
+thermal_conductivity = { value = 29.0, unit = "W/(m.K)", source = "ashby-ranges", range = [22.0, 36.0] }
+thermal_expansion = { value = 25.0, unit = "1e-6/K", source = "ashby-ranges", range = [18.0, 32.0] }
+electrical_resistivity = { value = 1.85e-7, unit = "ohm.m", source = "ashby-ranges", range = [1.5e-7, 2.2e-7] }
+
+[[material]]
+id = "zinc_alloy"
+name_fr = "Alliage de zinc"
+name_en = "Zinc alloy"
+tags = ["zinc", "metal"]
+finish = "brushed"
+spectrum = "zinc"
+density = { value = 5975.0, unit = "kg/m3", source = "ashby-ranges", range = [4950.0, 7000.0] }
+young_modulus = { value = 81.5, unit = "GPa", source = "ashby-ranges", range = [68.0, 95.0] }
+yield_strength = { value = 265.0, unit = "MPa", source = "ashby-ranges", range = [80.0, 450.0] }
+tensile_strength = { value = 327.5, unit = "MPa", source = "ashby-ranges", range = [135.0, 520.0] }
+fracture_toughness = { value = 31.62, unit = "MPa.m^0.5", source = "ashby-ranges", range = [10.0, 100.0] }
+thermal_conductivity = { value = 117.5, unit = "W/(m.K)", source = "ashby-ranges", range = [100.0, 135.0] }
+thermal_expansion = { value = 25.5, unit = "1e-6/K", source = "ashby-ranges", range = [23.0, 28.0] }
+electrical_resistivity = { value = 6.3e-8, unit = "ohm.m", source = "ashby-ranges", range = [5.4e-8, 7.2e-8] }
+
+[[material]]
+id = "inconel_600"
+name_fr = "Inconel 600"
+name_en = "Inconel 600"
+tags = ["nickel", "metal"]
+finish = "brushed"
+spectrum = "nickel"
+spectrum_note = "spectre du nickel, élément principal"
+density = { value = 8470.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "inconel_625"
+name_fr = "Inconel 625"
+name_en = "Inconel 625"
+tags = ["nickel", "metal"]
+finish = "brushed"
+spectrum = "nickel"
+spectrum_note = "spectre du nickel, élément principal"
+density = { value = 8440.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "inconel_718"
+name_fr = "Inconel 718"
+name_en = "Inconel 718"
+tags = ["nickel", "metal"]
+finish = "brushed"
+spectrum = "nickel"
+spectrum_note = "spectre du nickel, élément principal"
+density = { value = 8190.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "incoloy_800"
+name_fr = "Incoloy 800"
+name_en = "Incoloy 800"
+tags = ["nickel", "metal"]
+finish = "brushed"
+spectrum = "nickel"
+spectrum_note = "spectre du nickel, élément principal"
+density = { value = 7940.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "zircaloy_4"
+name_fr = "Zircaloy-4"
+name_en = "Zircaloy-4"
+tags = ["zirconium", "metal"]
+finish = "brushed"
+spectrum = "zirconium"
+density = { value = 6560.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "beryllium_copper"
+name_fr = "Cuivre au béryllium"
+name_en = "Beryllium copper"
+tags = ["copper_alloy", "metal"]
+finish = "brushed"
+color = { value = [0.584, 0.287, 0.109], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 8400.0, unit = "kg/m3", source = "xraydb" }
+
+[[material]]
+id = "tungsten_heavy_alloy"
+name_fr = "Alliage lourd de tungstène"
+name_en = "Tungsten heavy alloy"
+tags = ["tungsten", "metal"]
+finish = "brushed"
+spectrum = "tungsten"
+density = { value = 16800.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "aluminium_silicon_carbide"
+name_fr = "Composite aluminium et carbure de silicium"
+name_en = "Aluminium silicon carbide"
+tags = ["aluminium", "metal"]
+finish = "brushed"
+spectrum = "aluminium"
+spectrum_note = "spectre de l'aluminium, matrice du composite"
+density = { value = 2780.0, unit = "kg/m3", source = "ashby-ranges", range = [2660.0, 2900.0] }
+young_modulus = { value = 90.5, unit = "GPa", source = "ashby-ranges", range = [81.0, 100.0] }
+yield_strength = { value = 302.0, unit = "MPa", source = "ashby-ranges", range = [280.0, 324.0] }
+tensile_strength = { value = 327.5, unit = "MPa", source = "ashby-ranges", range = [290.0, 365.0] }
+fracture_toughness = { value = 19.5, unit = "MPa.m^0.5", source = "ashby-ranges", range = [15.0, 24.0] }
+thermal_conductivity = { value = 170.0, unit = "W/(m.K)", source = "ashby-ranges", range = [160.0, 180.0] }
+thermal_expansion = { value = 19.0, unit = "1e-6/K", source = "ashby-ranges", range = [15.0, 23.0] }
+electrical_resistivity = { value = 8.5e-8, unit = "ohm.m", source = "ashby-ranges", range = [5.0e-8, 1.2e-7] }
+
+[[material]]
+id = "steel_15crni6"
+name_fr = "Acier 15CrNi6"
+name_en = "Steel 15CrNi6"
+aliases = ["15CrNi6"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 680.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 1000.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_17crnimo6"
+name_fr = "Acier 17CrNiMo6"
+name_en = "Steel 17CrNiMo6"
+aliases = ["17CrNiMo6"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 830.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 1150.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_1c22"
+name_fr = "Acier 1C22"
+name_en = "Steel 1C22"
+aliases = ["1C22"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 230.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 400.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_1c35"
+name_fr = "Acier 1C35"
+name_en = "Steel 1C35"
+aliases = ["1C35"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 300.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 480.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_1c60"
+name_fr = "Acier 1C60"
+name_en = "Steel 1C60"
+aliases = ["1C60"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 380.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 650.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_20nicrmo2"
+name_fr = "Acier 20NiCrMo2"
+name_en = "Steel 20NiCrMo2"
+aliases = ["20NiCrMo2"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 630.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 900.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_28mn6"
+name_fr = "Acier 28Mn6"
+name_en = "Steel 28Mn6"
+aliases = ["28Mn6"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 590.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 800.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_2c10"
+name_fr = "Acier 2C10"
+name_en = "Steel 2C10"
+aliases = ["2C10"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 390.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 640.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_30crnimo8"
+name_fr = "Acier 30CrNiMo8"
+name_en = "Steel 30CrNiMo8"
+aliases = ["30CrNiMo8"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 1050.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 1250.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_34crnimo6"
+name_fr = "Acier 34CrNiMo6"
+name_en = "Steel 34CrNiMo6"
+aliases = ["34CrNiMo6"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 1000.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 1200.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_36crnimo4"
+name_fr = "Acier 36CrNiMo4"
+name_en = "Steel 36CrNiMo4"
+aliases = ["36CrNiMo4"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 900.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 1100.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_36nicrmo16"
+name_fr = "Acier 36NiCrMo16"
+name_en = "Steel 36NiCrMo16"
+aliases = ["36NiCrMo16"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 1050.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 1250.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_3c15"
+name_fr = "Acier 3C15"
+name_en = "Steel 3C15"
+aliases = ["3C15"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 440.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 740.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_3c22"
+name_fr = "Acier 3C22"
+name_en = "Steel 3C22"
+aliases = ["3C22"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 350.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 550.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_3c35"
+name_fr = "Acier 3C35"
+name_en = "Steel 3C35"
+aliases = ["3C35"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 430.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 630.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_3v45"
+name_fr = "Acier 3V45"
+name_en = "Steel 3V45"
+aliases = ["3V45"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 500.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 700.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_c10"
+name_fr = "Acier C10"
+name_en = "Steel C10"
+aliases = ["C10"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 380.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 650.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_c15"
+name_fr = "Acier C15"
+name_en = "Steel C15"
+aliases = ["C15"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 430.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 750.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_c22e"
+name_fr = "Acier C22E"
+name_en = "Steel C22E"
+aliases = ["C22E"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 340.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 500.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_c25e"
+name_fr = "Acier C25E"
+name_en = "Steel C25E"
+aliases = ["C25E"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 370.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 550.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_c30e"
+name_fr = "Acier C30E"
+name_en = "Steel C30E"
+aliases = ["C30E"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 400.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 600.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_c40e"
+name_fr = "Acier C40E"
+name_en = "Steel C40E"
+aliases = ["C40E"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 460.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 650.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_c50e"
+name_fr = "Acier C50E"
+name_en = "Steel C50E"
+aliases = ["C50E"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 520.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 750.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_c55e"
+name_fr = "Acier C55E"
+name_en = "Steel C55E"
+aliases = ["C55E"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 550.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 800.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_c60e"
+name_fr = "Acier C60E"
+name_en = "Steel C60E"
+aliases = ["C60E"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 580.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 850.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_e295_gc"
+name_fr = "Acier E295-GC"
+name_en = "Steel E295-GC"
+aliases = ["E295-GC"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 420.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 590.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_e295"
+name_fr = "Acier E295"
+name_en = "Steel E295"
+aliases = ["E295"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 295.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 490.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_e335_gc"
+name_fr = "Acier E335-GC"
+name_en = "Steel E335-GC"
+aliases = ["E335-GC"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 490.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 690.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_e335"
+name_fr = "Acier E335"
+name_en = "Steel E335"
+aliases = ["E335"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 335.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 590.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_e360_gc"
+name_fr = "Acier E360-GC"
+name_en = "Steel E360-GC"
+aliases = ["E360-GC"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 560.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 780.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_e360"
+name_fr = "Acier E360"
+name_en = "Steel E360"
+aliases = ["E360"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 360.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 690.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "cast_iron_gjl_100"
+name_fr = "Fonte à graphite lamellaire EN-GJL-100"
+name_en = "Cast iron EN-GJL-100"
+tags = ["cast_iron", "iron", "metal"]
+finish = "cast"
+spectrum = "iron"
+spectrum_note = "spectre du fer pur, élément principal"
+density = { value = 7200.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 88.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+tensile_strength = { value = 100.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 10.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "cast_iron_gjl_150"
+name_fr = "Fonte à graphite lamellaire EN-GJL-150"
+name_en = "Cast iron EN-GJL-150"
+tags = ["cast_iron", "iron", "metal"]
+finish = "cast"
+spectrum = "iron"
+spectrum_note = "spectre du fer pur, élément principal"
+density = { value = 7200.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 95.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 98.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 150.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 10.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "cast_iron_gjl_200"
+name_fr = "Fonte à graphite lamellaire EN-GJL-200"
+name_en = "Cast iron EN-GJL-200"
+tags = ["cast_iron", "iron", "metal"]
+finish = "cast"
+spectrum = "iron"
+spectrum_note = "spectre du fer pur, élément principal"
+density = { value = 7200.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 105.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 130.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 200.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 10.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "cast_iron_gjl_250"
+name_fr = "Fonte à graphite lamellaire EN-GJL-250"
+name_en = "Cast iron EN-GJL-250"
+tags = ["cast_iron", "iron", "metal"]
+finish = "cast"
+spectrum = "iron"
+spectrum_note = "spectre du fer pur, élément principal"
+density = { value = 7200.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 115.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 165.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 250.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 10.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "cast_iron_gjl_300"
+name_fr = "Fonte à graphite lamellaire EN-GJL-300"
+name_en = "Cast iron EN-GJL-300"
+tags = ["cast_iron", "iron", "metal"]
+finish = "cast"
+spectrum = "iron"
+spectrum_note = "spectre du fer pur, élément principal"
+density = { value = 7200.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 125.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 195.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 300.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 10.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "cast_iron_gjl_350"
+name_fr = "Fonte à graphite lamellaire EN-GJL-350"
+name_en = "Cast iron EN-GJL-350"
+tags = ["cast_iron", "iron", "metal"]
+finish = "cast"
+spectrum = "iron"
+spectrum_note = "spectre du fer pur, élément principal"
+density = { value = 7200.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 135.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 228.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 350.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 10.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "cast_iron_gjmb_350_10"
+name_fr = "Fonte malléable à cœur noir EN-GJMB-350-10"
+name_en = "Cast iron EN-GJMB-350-10"
+tags = ["cast_iron", "iron", "metal"]
+finish = "cast"
+spectrum = "iron"
+spectrum_note = "spectre du fer pur, élément principal"
+density = { value = 7200.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 175.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 200.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 350.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 10.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "cast_iron_gjmb_550_4"
+name_fr = "Fonte malléable à cœur noir EN-GJMB-550-4"
+name_en = "Cast iron EN-GJMB-550-4"
+tags = ["cast_iron", "iron", "metal"]
+finish = "cast"
+spectrum = "iron"
+spectrum_note = "spectre du fer pur, élément principal"
+density = { value = 7200.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 175.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 340.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 550.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 10.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "cast_iron_gjmb_650_2"
+name_fr = "Fonte malléable à cœur noir EN-GJMB-650-2"
+name_en = "Cast iron EN-GJMB-650-2"
+tags = ["cast_iron", "iron", "metal"]
+finish = "cast"
+spectrum = "iron"
+spectrum_note = "spectre du fer pur, élément principal"
+density = { value = 7200.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 175.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 430.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 650.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 10.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "cast_iron_gjmw_350_4"
+name_fr = "Fonte malléable à cœur blanc EN-GJMW-350-4"
+name_en = "Cast iron EN-GJMW-350-4"
+tags = ["cast_iron", "iron", "metal"]
+finish = "cast"
+spectrum = "iron"
+spectrum_note = "spectre du fer pur, élément principal"
+density = { value = 7200.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 175.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+tensile_strength = { value = 350.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 10.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "cast_iron_gjmw_360_12"
+name_fr = "Fonte malléable à cœur blanc EN-GJMW-360-12"
+name_en = "Cast iron EN-GJMW-360-12"
+tags = ["cast_iron", "iron", "metal"]
+finish = "cast"
+spectrum = "iron"
+spectrum_note = "spectre du fer pur, élément principal"
+density = { value = 7200.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 175.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 200.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 380.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 10.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "cast_iron_gjmw_400_5"
+name_fr = "Fonte malléable à cœur blanc EN-GJMW-400-5"
+name_en = "Cast iron EN-GJMW-400-5"
+tags = ["cast_iron", "iron", "metal"]
+finish = "cast"
+spectrum = "iron"
+spectrum_note = "spectre du fer pur, élément principal"
+density = { value = 7200.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 175.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 220.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 400.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 10.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "cast_iron_gjmw_450_7"
+name_fr = "Fonte malléable à cœur blanc EN-GJMW-450-7"
+name_en = "Cast iron EN-GJMW-450-7"
+tags = ["cast_iron", "iron", "metal"]
+finish = "cast"
+spectrum = "iron"
+spectrum_note = "spectre du fer pur, élément principal"
+density = { value = 7200.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 175.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 260.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 450.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 10.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "cast_iron_gjs_400_15"
+name_fr = "Fonte à graphite sphéroïdal EN-GJS-400-15"
+name_en = "Cast iron EN-GJS-400-15"
+tags = ["cast_iron", "iron", "metal"]
+finish = "cast"
+spectrum = "iron"
+spectrum_note = "spectre du fer pur, élément principal"
+density = { value = 7200.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 167.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 250.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 400.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "cast_iron_gjs_500_7"
+name_fr = "Fonte à graphite sphéroïdal EN-GJS-500-7"
+name_en = "Cast iron EN-GJS-500-7"
+tags = ["cast_iron", "iron", "metal"]
+finish = "cast"
+spectrum = "iron"
+spectrum_note = "spectre du fer pur, élément principal"
+density = { value = 7200.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 170.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 320.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 500.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "cast_iron_gjs_600_3"
+name_fr = "Fonte à graphite sphéroïdal EN-GJS-600-3"
+name_en = "Cast iron EN-GJS-600-3"
+tags = ["cast_iron", "iron", "metal"]
+finish = "cast"
+spectrum = "iron"
+spectrum_note = "spectre du fer pur, élément principal"
+density = { value = 7200.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 177.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 370.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 600.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "cast_iron_gjs_700_2"
+name_fr = "Fonte à graphite sphéroïdal EN-GJS-700-2"
+name_en = "Cast iron EN-GJS-700-2"
+tags = ["cast_iron", "iron", "metal"]
+finish = "cast"
+spectrum = "iron"
+spectrum_note = "spectre du fer pur, élément principal"
+density = { value = 7200.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 180.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 420.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 700.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "cast_iron_gjs_800_1"
+name_fr = "Fonte à graphite sphéroïdal EN-GJS-800-1"
+name_en = "Cast iron EN-GJS-800-1"
+tags = ["cast_iron", "iron", "metal"]
+finish = "cast"
+spectrum = "iron"
+spectrum_note = "spectre du fer pur, élément principal"
+density = { value = 7200.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 180.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 480.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 800.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_g16mn5"
+name_fr = "Acier G16Mn5"
+name_en = "Steel G16Mn5"
+aliases = ["G16Mn5"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 260.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 430.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_g200"
+name_fr = "Acier G200"
+name_en = "Steel G200"
+aliases = ["G200"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 200.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 380.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_g20mn5"
+name_fr = "Acier G20Mn5"
+name_en = "Steel G20Mn5"
+aliases = ["G20Mn5"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 360.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 500.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_g230"
+name_fr = "Acier G230"
+name_en = "Steel G230"
+aliases = ["G230"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 230.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 450.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_g260"
+name_fr = "Acier G260"
+name_en = "Steel G260"
+aliases = ["G260"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 260.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 520.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_g300"
+name_fr = "Acier G300"
+name_en = "Steel G300"
+aliases = ["G300"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 300.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 600.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_g30mn5"
+name_fr = "Acier G30Mn5"
+name_en = "Steel G30Mn5"
+aliases = ["G30Mn5"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 400.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 520.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_s185"
+name_fr = "Acier S185"
+name_en = "Steel S185"
+aliases = ["S185"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 190.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 310.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_s235jo"
+name_fr = "Acier S235JO"
+name_en = "Steel S235JO"
+aliases = ["S235JO"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 235.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 360.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_s235jrg1"
+name_fr = "Acier S235JRG1"
+name_en = "Steel S235JRG1"
+aliases = ["S235JRG1"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 235.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 360.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_s260nc"
+name_fr = "Acier S260NC"
+name_en = "Steel S260NC"
+aliases = ["S260NC"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 280.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 350.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_s275jo"
+name_fr = "Acier S275JO"
+name_en = "Steel S275JO"
+aliases = ["S275JO"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 275.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 430.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_s275jr"
+name_fr = "Acier S275JR"
+name_en = "Steel S275JR"
+aliases = ["S275JR"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 275.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 430.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_s275n"
+name_fr = "Acier S275N"
+name_en = "Steel S275N"
+aliases = ["S275N"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 275.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 370.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_s340mc"
+name_fr = "Acier S340MC"
+name_en = "Steel S340MC"
+aliases = ["S340MC"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 340.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 480.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_s355j2g3"
+name_fr = "Acier S355J2G3"
+name_en = "Steel S355J2G3"
+aliases = ["S355J2G3"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 355.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 510.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_s380mc"
+name_fr = "Acier S380MC"
+name_en = "Steel S380MC"
+aliases = ["S380MC"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 380.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 520.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_s420mc"
+name_fr = "Acier S420MC"
+name_en = "Steel S420MC"
+aliases = ["S420MC"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 420.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 550.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_s420n"
+name_fr = "Acier S420N"
+name_en = "Steel S420N"
+aliases = ["S420N"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 420.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 520.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_s460mc"
+name_fr = "Acier S460MC"
+name_en = "Steel S460MC"
+aliases = ["S460MC"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 460.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 590.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_s460n"
+name_fr = "Acier S460N"
+name_en = "Steel S460N"
+aliases = ["S460N"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 460.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 550.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_s500mc"
+name_fr = "Acier S500MC"
+name_en = "Steel S500MC"
+aliases = ["S500MC"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 500.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 620.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_s550mc"
+name_fr = "Acier S550MC"
+name_en = "Steel S550MC"
+aliases = ["S550MC"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 550.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 680.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_s690mc"
+name_fr = "Acier S690MC"
+name_en = "Steel S690MC"
+aliases = ["S690MC"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 690.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 790.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_st_37_2k"
+name_fr = "Acier St-37-2K"
+name_en = "Steel St-37-2K"
+aliases = ["St-37-2K"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 320.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 460.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_st_e_255"
+name_fr = "Acier St-E-255"
+name_en = "Steel St-E-255"
+aliases = ["St-E-255"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 260.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 360.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_st_e_315"
+name_fr = "Acier St-E-315"
+name_en = "Steel St-E-315"
+aliases = ["St-E-315"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 320.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 440.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_st_e_380"
+name_fr = "Acier St-E-380"
+name_en = "Steel St-E-380"
+aliases = ["St-E-380"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 380.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 500.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_st_e_460"
+name_fr = "Acier St-E-460"
+name_en = "Steel St-E-460"
+aliases = ["St-E-460"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 460.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 560.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_st_e_500"
+name_fr = "Acier St-E-500"
+name_en = "Steel St-E-500"
+aliases = ["St-E-500"]
+tags = ["steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_ferritic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 210.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 500.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 610.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_x2crnimon17_13_3"
+name_fr = "Acier inoxydable X2CrNiMoN17-13-3"
+name_en = "Stainless steel X2CrNiMoN17-13-3"
+aliases = ["X2CrNiMoN17-13-3"]
+tags = ["stainless_steel", "steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_austenitic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 200.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 295.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 580.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_x2crnin24_4"
+name_fr = "Acier inoxydable X2CrNiN24-4"
+name_en = "Stainless steel X2CrNiN24-4"
+aliases = ["X2CrNiN24-4"]
+tags = ["stainless_steel", "steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_austenitic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 200.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 400.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 600.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_x39crmo17_1"
+name_fr = "Acier inoxydable X39CrMo17-1"
+name_en = "Stainless steel X39CrMo17-1"
+aliases = ["X39CrMo17-1"]
+tags = ["stainless_steel", "steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_austenitic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 213.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 500.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 750.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_x3crnimo13_14"
+name_fr = "Acier inoxydable X3CrNiMo13-14"
+name_en = "Stainless steel X3CrNiMo13-14"
+aliases = ["X3CrNiMo13-14"]
+tags = ["stainless_steel", "steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_austenitic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 216.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 800.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 900.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "steel_x6crniti18_10"
+name_fr = "Acier inoxydable X6CrNiTi18-10"
+name_en = "Stainless steel X6CrNiTi18-10"
+aliases = ["X6CrNiTi18-10"]
+tags = ["stainless_steel", "steel", "metal"]
+finish = "brushed"
+spectrum = "stainless_austenitic"
+spectrum_note = "spectre de l'acier inoxydable le plus proche mesuré"
+density = { value = 7800.0, unit = "kg/m3", source = "freecad" }
+young_modulus = { value = 200.0, unit = "GPa", source = "freecad" }
+poisson_ratio = { value = 0.3, unit = "1", source = "freecad" }
+yield_strength = { value = 200.0, unit = "MPa", source = "freecad" }
+tensile_strength = { value = 500.0, unit = "MPa", source = "freecad" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "freecad" }
+
+[[material]]
+id = "copper_c10200"
+name_fr = "Cuivre sans oxygène C10200"
+name_en = "Copper alloy C10200"
+tags = ["copper", "copper_alloy", "metal"]
+finish = "brushed"
+spectrum = "copper"
+density = { value = 8940.0, unit = "kg/m3", source = "cda-144-8" }
+young_modulus = { value = 119.0, unit = "GPa", source = "cda-144-8" }
+poisson_ratio = { value = 0.344, unit = "1", source = "cda-144-8" }
+yield_strength = { value = 323.0, unit = "MPa", source = "cda-144-8" }
+tensile_strength = { value = 334.0, unit = "MPa", source = "cda-144-8" }
+specific_heat = { value = 385.0, unit = "J/(kg.K)", source = "cda-144-8" }
+thermal_conductivity = { value = 391.0, unit = "W/(m.K)", source = "cda-144-8" }
+thermal_expansion = { value = 16.9, unit = "1e-6/K", source = "cda-144-8" }
+electrical_resistivity = { value = 1.707e-8, unit = "ohm.m", source = "cda-144-8" }
+
+[[material]]
+id = "copper_c12200_annealed"
+name_fr = "Cuivre désoxydé C12200 recuit"
+name_en = "Copper alloy C12200 annealed"
+tags = ["copper", "copper_alloy", "metal"]
+finish = "brushed"
+spectrum = "copper"
+density = { value = 8940.0, unit = "kg/m3", source = "cda-144-8" }
+young_modulus = { value = 104.0, unit = "GPa", source = "cda-144-8" }
+yield_strength = { value = 46.2, unit = "MPa", source = "cda-144-8" }
+tensile_strength = { value = 216.0, unit = "MPa", source = "cda-144-8" }
+specific_heat = { value = 385.0, unit = "J/(kg.K)", source = "cda-144-8" }
+thermal_conductivity = { value = 339.0, unit = "W/(m.K)", source = "cda-144-8" }
+thermal_expansion = { value = 16.9, unit = "1e-6/K", source = "cda-144-8" }
+electrical_resistivity = { value = 2.028e-8, unit = "ohm.m", source = "cda-144-8" }
+
+[[material]]
+id = "copper_c12200_hard"
+name_fr = "Cuivre désoxydé C12200 écroui"
+name_en = "Copper alloy C12200 cold drawn"
+tags = ["copper", "copper_alloy", "metal"]
+finish = "brushed"
+spectrum = "copper"
+density = { value = 8940.0, unit = "kg/m3", source = "cda-144-8" }
+young_modulus = { value = 130.0, unit = "GPa", source = "cda-144-8" }
+yield_strength = { value = 341.0, unit = "MPa", source = "cda-144-8" }
+tensile_strength = { value = 357.0, unit = "MPa", source = "cda-144-8" }
+specific_heat = { value = 385.0, unit = "J/(kg.K)", source = "cda-144-8" }
+thermal_conductivity = { value = 339.0, unit = "W/(m.K)", source = "cda-144-8" }
+thermal_expansion = { value = 16.9, unit = "1e-6/K", source = "cda-144-8" }
+electrical_resistivity = { value = 2.028e-8, unit = "ohm.m", source = "cda-144-8" }
+
+[[material]]
+id = "copper_c15000"
+name_fr = "Cuivre au zirconium C15000"
+name_en = "Copper alloy C15000"
+tags = ["copper", "copper_alloy", "metal"]
+finish = "brushed"
+spectrum = "copper"
+density = { value = 8890.0, unit = "kg/m3", source = "cda-144-8" }
+young_modulus = { value = 109.0, unit = "GPa", source = "cda-144-8" }
+yield_strength = { value = 411.0, unit = "MPa", source = "cda-144-8" }
+tensile_strength = { value = 444.0, unit = "MPa", source = "cda-144-8" }
+specific_heat = { value = 385.0, unit = "J/(kg.K)", source = "cda-144-8" }
+thermal_conductivity = { value = 367.0, unit = "W/(m.K)", source = "cda-144-8" }
+thermal_expansion = { value = 16.9, unit = "1e-6/K", source = "cda-144-8" }
+electrical_resistivity = { value = 1.916e-8, unit = "ohm.m", source = "cda-144-8" }
+
+[[material]]
+id = "copper_c22000"
+name_fr = "Bronze commercial C22000"
+name_en = "Copper alloy C22000"
+tags = ["bronze", "copper_alloy", "metal"]
+finish = "brushed"
+spectrum = "brass_90_10"
+density = { value = 8800.0, unit = "kg/m3", source = "cda-144-8" }
+young_modulus = { value = 104.0, unit = "GPa", source = "cda-144-8" }
+yield_strength = { value = 66.2, unit = "MPa", source = "cda-144-8" }
+tensile_strength = { value = 265.0, unit = "MPa", source = "cda-144-8" }
+specific_heat = { value = 377.0, unit = "J/(kg.K)", source = "cda-144-8" }
+thermal_conductivity = { value = 189.0, unit = "W/(m.K)", source = "cda-144-8" }
+thermal_expansion = { value = 18.4, unit = "1e-6/K", source = "cda-144-8" }
+electrical_resistivity = { value = 3.918e-8, unit = "ohm.m", source = "cda-144-8" }
+
+[[material]]
+id = "copper_c23000"
+name_fr = "Laiton rouge C23000"
+name_en = "Copper alloy C23000"
+tags = ["brass", "copper_alloy", "metal"]
+finish = "brushed"
+spectrum = "brass_85_15"
+density = { value = 8750.0, unit = "kg/m3", source = "cda-144-8" }
+young_modulus = { value = 103.0, unit = "GPa", source = "cda-144-8" }
+yield_strength = { value = 89.6, unit = "MPa", source = "cda-144-8" }
+tensile_strength = { value = 279.0, unit = "MPa", source = "cda-144-8" }
+specific_heat = { value = 377.0, unit = "J/(kg.K)", source = "cda-144-8" }
+thermal_conductivity = { value = 159.0, unit = "W/(m.K)", source = "cda-144-8" }
+thermal_expansion = { value = 18.7, unit = "1e-6/K", source = "cda-144-8" }
+electrical_resistivity = { value = 4.66e-8, unit = "ohm.m", source = "cda-144-8" }
+
+[[material]]
+id = "copper_c44300"
+name_fr = "Laiton amirauté C44300"
+name_en = "Copper alloy C44300"
+tags = ["brass", "copper_alloy", "metal"]
+finish = "brushed"
+color = { value = [0.584, 0.381, 0.102], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 8530.0, unit = "kg/m3", source = "cda-144-8" }
+young_modulus = { value = 101.0, unit = "GPa", source = "cda-144-8" }
+yield_strength = { value = 73.1, unit = "MPa", source = "cda-144-8" }
+tensile_strength = { value = 309.0, unit = "MPa", source = "cda-144-8" }
+specific_heat = { value = 377.0, unit = "J/(kg.K)", source = "cda-144-8" }
+thermal_conductivity = { value = 111.0, unit = "W/(m.K)", source = "cda-144-8" }
+thermal_expansion = { value = 20.2, unit = "1e-6/K", source = "cda-144-8" }
+electrical_resistivity = { value = 6.897e-8, unit = "ohm.m", source = "cda-144-8" }
+
+[[material]]
+id = "copper_c46400"
+name_fr = "Laiton naval C46400"
+name_en = "Copper alloy C46400"
+tags = ["brass", "copper_alloy", "metal"]
+finish = "brushed"
+color = { value = [0.571, 0.366, 0.0782], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 8410.0, unit = "kg/m3", source = "cda-144-8" }
+young_modulus = { value = 96.5, unit = "GPa", source = "cda-144-8" }
+yield_strength = { value = 214.0, unit = "MPa", source = "cda-144-8" }
+tensile_strength = { value = 436.0, unit = "MPa", source = "cda-144-8" }
+specific_heat = { value = 377.0, unit = "J/(kg.K)", source = "cda-144-8" }
+thermal_conductivity = { value = 116.0, unit = "W/(m.K)", source = "cda-144-8" }
+thermal_expansion = { value = 21.2, unit = "1e-6/K", source = "cda-144-8" }
+electrical_resistivity = { value = 6.631e-8, unit = "ohm.m", source = "cda-144-8" }
+
+[[material]]
+id = "copper_c51000"
+name_fr = "Bronze phosphoreux C51000"
+name_en = "Copper alloy C51000"
+tags = ["bronze", "copper_alloy", "metal"]
+finish = "brushed"
+color = { value = [0.485, 0.235, 0.105], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 8860.0, unit = "kg/m3", source = "cda-144-8" }
+young_modulus = { value = 108.0, unit = "GPa", source = "cda-144-8" }
+yield_strength = { value = 496.0, unit = "MPa", source = "cda-144-8" }
+tensile_strength = { value = 534.0, unit = "MPa", source = "cda-144-8" }
+specific_heat = { value = 377.0, unit = "J/(kg.K)", source = "cda-144-8" }
+thermal_conductivity = { value = 69.2, unit = "W/(m.K)", source = "cda-144-8" }
+thermal_expansion = { value = 17.8, unit = "1e-6/K", source = "cda-144-8" }
+electrical_resistivity = { value = 1.149e-7, unit = "ohm.m", source = "cda-144-8" }
+
+[[material]]
+id = "copper_c61400"
+name_fr = "Bronze d'aluminium C61400"
+name_en = "Copper alloy C61400"
+tags = ["bronze", "copper_alloy", "metal"]
+finish = "brushed"
+color = { value = [0.546, 0.352, 0.0844], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 7890.0, unit = "kg/m3", source = "cda-144-8" }
+young_modulus = { value = 109.0, unit = "GPa", source = "cda-144-8" }
+yield_strength = { value = 410.0, unit = "MPa", source = "cda-144-8" }
+tensile_strength = { value = 574.0, unit = "MPa", source = "cda-144-8" }
+specific_heat = { value = 377.0, unit = "J/(kg.K)", source = "cda-144-8" }
+thermal_conductivity = { value = 67.5, unit = "W/(m.K)", source = "cda-144-8" }
+thermal_expansion = { value = 17.3, unit = "1e-6/K", source = "cda-144-8" }
+electrical_resistivity = { value = 1.232e-7, unit = "ohm.m", source = "cda-144-8" }
+
+[[material]]
+id = "copper_c64700"
+name_fr = "Bronze au silicium et nickel C64700"
+name_en = "Copper alloy C64700"
+tags = ["bronze", "copper_alloy", "metal"]
+finish = "brushed"
+color = { value = [0.485, 0.254, 0.122], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 8910.0, unit = "kg/m3", source = "cda-144-8" }
+young_modulus = { value = 148.0, unit = "GPa", source = "cda-144-8" }
+yield_strength = { value = 724.0, unit = "MPa", source = "cda-144-8" }
+tensile_strength = { value = 775.0, unit = "MPa", source = "cda-144-8" }
+
+[[material]]
+id = "copper_c65500"
+name_fr = "Bronze au silicium C65500"
+name_en = "Copper alloy C65500"
+tags = ["bronze", "copper_alloy", "metal"]
+finish = "brushed"
+color = { value = [0.479, 0.258, 0.109], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 8530.0, unit = "kg/m3", source = "cda-144-8" }
+young_modulus = { value = 108.0, unit = "GPa", source = "cda-144-8" }
+yield_strength = { value = 167.0, unit = "MPa", source = "cda-144-8" }
+tensile_strength = { value = 423.0, unit = "MPa", source = "cda-144-8" }
+specific_heat = { value = 377.0, unit = "J/(kg.K)", source = "cda-144-8" }
+thermal_conductivity = { value = 36.3, unit = "W/(m.K)", source = "cda-144-8" }
+thermal_expansion = { value = 18.0, unit = "1e-6/K", source = "cda-144-8" }
+electrical_resistivity = { value = 2.463e-7, unit = "ohm.m", source = "cda-144-8" }
+
+[[material]]
+id = "copper_c70600"
+name_fr = "Cupronickel 90/10 C70600"
+name_en = "Copper alloy C70600"
+tags = ["bronze", "copper_alloy", "metal"]
+finish = "brushed"
+color = { value = [0.485, 0.356, 0.287], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 8940.0, unit = "kg/m3", source = "cda-144-8" }
+young_modulus = { value = 122.0, unit = "GPa", source = "cda-144-8" }
+yield_strength = { value = 148.0, unit = "MPa", source = "cda-144-8" }
+tensile_strength = { value = 342.0, unit = "MPa", source = "cda-144-8" }
+specific_heat = { value = 377.0, unit = "J/(kg.K)", source = "cda-144-8" }
+thermal_conductivity = { value = 45.0, unit = "W/(m.K)", source = "cda-144-8" }
+thermal_expansion = { value = 17.1, unit = "1e-6/K", source = "cda-144-8" }
+electrical_resistivity = { value = 1.916e-7, unit = "ohm.m", source = "cda-144-8" }
+
+[[material]]
+id = "copper_c71500"
+name_fr = "Cupronickel 70/30 C71500"
+name_en = "Copper alloy C71500"
+tags = ["bronze", "copper_alloy", "metal"]
+finish = "brushed"
+color = { value = [0.479, 0.434, 0.381], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 8940.0, unit = "kg/m3", source = "cda-144-8" }
+young_modulus = { value = 152.0, unit = "GPa", source = "cda-144-8" }
+yield_strength = { value = 129.0, unit = "MPa", source = "cda-144-8" }
+tensile_strength = { value = 399.0, unit = "MPa", source = "cda-144-8" }
+specific_heat = { value = 377.0, unit = "J/(kg.K)", source = "cda-144-8" }
+thermal_conductivity = { value = 29.4, unit = "W/(m.K)", source = "cda-144-8" }
+thermal_expansion = { value = 16.2, unit = "1e-6/K", source = "cda-144-8" }
+electrical_resistivity = { value = 3.748e-7, unit = "ohm.m", source = "cda-144-8" }
+
+[[material]]
+id = "copper_c95500"
+name_fr = "Bronze d'aluminium moulé C95500"
+name_en = "Copper alloy C95500"
+tags = ["bronze", "copper_alloy", "metal"]
+finish = "brushed"
+color = { value = [0.509, 0.323, 0.0762], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 7530.0, unit = "kg/m3", source = "cda-144-8" }
+young_modulus = { value = 116.0, unit = "GPa", source = "cda-144-8" }
+poisson_ratio = { value = 0.32, unit = "1", source = "cda-144-8" }
+yield_strength = { value = 303.0, unit = "MPa", source = "cda-144-8" }
+tensile_strength = { value = 697.7, unit = "MPa", source = "cda-144-8" }
+compressive_strength = { value = 414.0, unit = "MPa", source = "cda-144-8" }
+specific_heat = { value = 419.0, unit = "J/(kg.K)", source = "cda-144-8" }
+thermal_conductivity = { value = 41.9, unit = "W/(m.K)", source = "cda-144-8" }
+thermal_expansion = { value = 16.2, unit = "1e-6/K", source = "cda-144-8" }
+electrical_resistivity = { value = 2.155e-7, unit = "ohm.m", source = "cda-144-8" }
+
+[[material]]
+id = "lithium"
+name_fr = "Lithium"
+name_en = "Lithium"
+element = 3
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "lithium"
+density = { value = 534.0, unit = "kg/m3", source = "mendeleev", range = [534.0, 535.0], check = { value = 535.0, source = "pymatgen" } }
+young_modulus = { value = 4.9, unit = "GPa", source = "pymatgen" }
+hardness_mohs = { value = 0.6, unit = "Mohs", source = "pymatgen" }
+specific_heat = { value = 3582.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 84.8, unit = "W/(m.K)", source = "mendeleev", range = [84.8, 85.0], check = { value = 85.0, source = "pymatgen" } }
+thermal_expansion = { value = 46.0, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 453.65, unit = "K", source = "mendeleev", range = [453.65, 453.69], check = { value = 453.69, source = "pymatgen" } }
+boiling_point = { value = 1615.15, unit = "K", source = "mendeleev", range = [1615.0, 1615.15], check = { value = 1615.0, source = "pymatgen" } }
+electrical_resistivity = { value = 9.28e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "beryllium"
+name_fr = "Béryllium"
+name_en = "Beryllium"
+element = 4
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "beryllium"
+density = { value = 1850.0, unit = "kg/m3", source = "mendeleev", check = { value = 1850.0, source = "xraydb" } }
+young_modulus = { value = 287.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.032, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 5.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 1670.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 600.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 1825.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 201.0, unit = "W/(m.K)", source = "mendeleev", range = [190.0, 201.0], check = { value = 190.0, source = "pymatgen" } }
+thermal_expansion = { value = 11.3, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1560.15, unit = "K", source = "mendeleev", range = [1560.0, 1560.15], check = { value = 1560.0, source = "pymatgen" } }
+boiling_point = { value = 2741.15, unit = "K", source = "mendeleev", range = [2741.15, 2742.0], check = { value = 2742.0, source = "pymatgen" } }
+electrical_resistivity = { value = 3.56e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "sodium"
+name_fr = "Sodium"
+name_en = "Sodium"
+element = 11
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "sodium"
+density = { value = 970.0, unit = "kg/m3", source = "mendeleev", range = [968.0, 970.0], check = { value = 968.0, source = "pymatgen" } }
+young_modulus = { value = 10.0, unit = "GPa", source = "pymatgen" }
+hardness_mohs = { value = 0.5, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 0.69, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 1228.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 142.0, unit = "W/(m.K)", source = "mendeleev", range = [140.0, 142.0], check = { value = 140.0, source = "pymatgen" } }
+thermal_expansion = { value = 71.0, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 370.944, unit = "K", source = "mendeleev", range = [370.87, 370.944], check = { value = 370.87, source = "pymatgen" } }
+boiling_point = { value = 1156.09, unit = "K", source = "mendeleev", range = [1156.0, 1156.09], check = { value = 1156.0, source = "pymatgen" } }
+electrical_resistivity = { value = 4.77e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "magnesium"
+name_fr = "Magnésium"
+name_en = "Magnesium"
+element = 12
+tags = ["magnesium", "metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "magnesium"
+density = { value = 1740.0, unit = "kg/m3", source = "mendeleev", range = [1738.0, 1740.0], check = { value = 1738.0, source = "pymatgen" } }
+young_modulus = { value = 45.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.29, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 2.5, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 260.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 1023.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 156.0, unit = "W/(m.K)", source = "mendeleev", range = [156.0, 160.0], check = { value = 160.0, source = "pymatgen" } }
+thermal_expansion = { value = 8.2, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 923.15, unit = "K", source = "mendeleev", range = [923.0, 923.15], check = { value = 923.0, source = "pymatgen" } }
+boiling_point = { value = 1363.15, unit = "K", source = "mendeleev", range = [1363.0, 1363.15], check = { value = 1363.0, source = "pymatgen" } }
+electrical_resistivity = { value = 4.39e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "aluminium"
+name_fr = "Aluminium"
+name_en = "Aluminum"
+element = 13
+tags = ["aluminium", "metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "aluminium"
+density = { value = 2700.0, unit = "kg/m3", source = "mendeleev", check = { value = 2700.0, source = "pymatgen" } }
+young_modulus = { value = 70.0, unit = "GPa", source = "pymatgen", range = [68.0, 70.0], check = { value = 68.0, source = "wikipedia-young" } }
+poisson_ratio = { value = 0.35, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 2.75, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 167.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 245.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 897.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 237.0, unit = "W/(m.K)", source = "mendeleev", check = { value = 237.0, source = "wikipedia-conductivity" } }
+thermal_expansion = { value = 23.1, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 933.473, unit = "K", source = "mendeleev", range = [933.47, 933.473], check = { value = 933.47, source = "pymatgen" } }
+boiling_point = { value = 2792.15, unit = "K", source = "mendeleev", range = [2792.0, 2792.15], check = { value = 2792.0, source = "pymatgen" } }
+electrical_resistivity = { value = 2.65e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "potassium"
+name_fr = "Potassium"
+name_en = "Potassium"
+element = 19
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "potassium"
+density = { value = 890.0, unit = "kg/m3", source = "mendeleev", range = [856.0, 890.0], check = { value = 856.0, source = "pymatgen" } }
+hardness_mohs = { value = 0.4, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 0.363, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 757.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 79.0, unit = "W/(m.K)", source = "mendeleev", range = [79.0, 100.0], check = { value = 100.0, source = "pymatgen" } }
+melting_point = { value = 336.65, unit = "K", source = "mendeleev", range = [336.53, 336.65], check = { value = 336.53, source = "pymatgen" } }
+boiling_point = { value = 1032.15, unit = "K", source = "mendeleev", range = [1032.0, 1032.15], check = { value = 1032.0, source = "pymatgen" } }
+electrical_resistivity = { value = 7.2e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "calcium"
+name_fr = "Calcium"
+name_en = "Calcium"
+element = 20
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "calcium"
+density = { value = 1540.0, unit = "kg/m3", source = "mendeleev", range = [1540.0, 1550.0], check = { value = 1550.0, source = "pymatgen" } }
+young_modulus = { value = 20.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.31, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 1.75, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 167.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 647.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 200.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 22.3, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1115.15, unit = "K", source = "mendeleev", range = [1115.0, 1115.15], check = { value = 1115.0, source = "pymatgen" } }
+boiling_point = { value = 1757.15, unit = "K", source = "mendeleev", range = [1757.0, 1757.15], check = { value = 1757.0, source = "pymatgen" } }
+electrical_resistivity = { value = 3.36e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "scandium"
+name_fr = "Scandium"
+name_en = "Scandium"
+element = 21
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2990.0, unit = "kg/m3", source = "mendeleev", range = [2985.0, 2990.0], check = { value = 2985.0, source = "pymatgen" } }
+young_modulus = { value = 74.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.28, unit = "1", source = "pymatgen" }
+hardness_brinell = { value = 750.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 568.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 15.8, unit = "W/(m.K)", source = "mendeleev", range = [15.8, 16.0], check = { value = 16.0, source = "pymatgen" } }
+thermal_expansion = { value = 10.2, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1814.15, unit = "K", source = "mendeleev", range = [1814.0, 1814.15], check = { value = 1814.0, source = "pymatgen" } }
+boiling_point = { value = 3109.15, unit = "K", source = "mendeleev", range = [3103.0, 3109.15], check = { value = 3103.0, source = "pymatgen" } }
+electrical_resistivity = { value = 5.62e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "titanium"
+name_fr = "Titane"
+name_en = "Titanium"
+element = 22
+tags = ["titanium", "metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "titanium"
+density = { value = 4506.0, unit = "kg/m3", source = "mendeleev", check = { value = 4506.0, source = "xraydb" } }
+young_modulus = { value = 116.0, unit = "GPa", source = "pymatgen", check = { value = 116.0, source = "wikipedia-young" } }
+poisson_ratio = { value = 0.32, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 6.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 970.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 716.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 523.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 21.9, unit = "W/(m.K)", source = "mendeleev", range = [21.9, 22.0], check = { value = 22.0, source = "pymatgen" } }
+thermal_expansion = { value = 8.6, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1943.15, unit = "K", source = "mendeleev", range = [1941.0, 1943.15], check = { value = 1941.0, source = "pymatgen" } }
+boiling_point = { value = 3560.15, unit = "K", source = "mendeleev", range = [3560.0, 3560.15], check = { value = 3560.0, source = "pymatgen" } }
+electrical_resistivity = { value = 4.2e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "vanadium"
+name_fr = "Vanadium"
+name_en = "Vanadium"
+element = 23
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "vanadium"
+density = { value = 6000.0, unit = "kg/m3", source = "mendeleev", range = [6000.0, 6110.0], check = { value = 6110.0, source = "pymatgen" } }
+young_modulus = { value = 128.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.37, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 7.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 628.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 628.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 489.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 30.7, unit = "W/(m.K)", source = "mendeleev", range = [30.7, 31.0], check = { value = 31.0, source = "pymatgen" } }
+thermal_expansion = { value = 8.4, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2183.15, unit = "K", source = "mendeleev", range = [2183.0, 2183.15], check = { value = 2183.0, source = "pymatgen" } }
+boiling_point = { value = 3680.15, unit = "K", source = "mendeleev", range = [3680.0, 3680.15], check = { value = 3680.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.97e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "chromium"
+name_fr = "Chrome"
+name_en = "Chromium"
+element = 24
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "chromium"
+density = { value = 7150.0, unit = "kg/m3", source = "mendeleev", check = { value = 7150.0, source = "xraydb" } }
+young_modulus = { value = 279.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.21, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 8.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 1060.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 1120.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 449.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 93.9, unit = "W/(m.K)", source = "mendeleev", range = [93.9, 94.0], check = { value = 94.0, source = "pymatgen" } }
+thermal_expansion = { value = 4.9, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2180.15, unit = "K", source = "mendeleev", range = [2180.0, 2180.15], check = { value = 2180.0, source = "pymatgen" } }
+boiling_point = { value = 2944.15, unit = "K", source = "mendeleev", range = [2944.0, 2944.15], check = { value = 2944.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.25e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "manganese"
+name_fr = "Manganèse"
+name_en = "Manganese"
+element = 25
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "manganese"
+density = { value = 7300.0, unit = "kg/m3", source = "mendeleev", range = [7300.0, 7470.0], check = { value = 7470.0, source = "pymatgen" } }
+young_modulus = { value = 198.0, unit = "GPa", source = "pymatgen" }
+hardness_mohs = { value = 6.0, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 196.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 479.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 7.8, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 21.7, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1519.15, unit = "K", source = "mendeleev", range = [1519.0, 1519.15], check = { value = 1519.0, source = "pymatgen" } }
+boiling_point = { value = 2334.15, unit = "K", source = "mendeleev", range = [2334.0, 2334.15], check = { value = 2334.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.44e-6, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "iron"
+name_fr = "Fer"
+name_en = "Iron"
+element = 26
+tags = ["iron", "steel", "metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "iron"
+density = { value = 7870.0, unit = "kg/m3", source = "mendeleev", range = [7870.0, 7874.0], check = { value = 7874.0, source = "pymatgen" } }
+young_modulus = { value = 211.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.29, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 4.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 608.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 490.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 449.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 80.4, unit = "W/(m.K)", source = "mendeleev", range = [80.0, 80.4], check = { value = 80.0, source = "pymatgen" } }
+thermal_expansion = { value = 11.8, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1811.15, unit = "K", source = "mendeleev", range = [1811.0, 1811.15], check = { value = 1811.0, source = "pymatgen" } }
+boiling_point = { value = 3134.15, unit = "K", source = "mendeleev", range = [3134.0, 3134.15], check = { value = 3134.0, source = "pymatgen" } }
+electrical_resistivity = { value = 9.61e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "cobalt"
+name_fr = "Cobalt"
+name_en = "Cobalt"
+element = 27
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "cobalt"
+density = { value = 8860.0, unit = "kg/m3", source = "mendeleev", range = [8860.0, 8900.0], check = { value = 8900.0, source = "pymatgen" } }
+young_modulus = { value = 209.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.31, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 5.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 1043.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 700.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 421.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 100.0, unit = "W/(m.K)", source = "mendeleev", check = { value = 100.0, source = "pymatgen" } }
+thermal_expansion = { value = 13.0, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1768.15, unit = "K", source = "mendeleev", range = [1768.0, 1768.15], check = { value = 1768.0, source = "pymatgen" } }
+boiling_point = { value = 3200.15, unit = "K", source = "mendeleev", range = [3200.0, 3200.15], check = { value = 3200.0, source = "pymatgen" } }
+electrical_resistivity = { value = 6.24e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "nickel"
+name_fr = "Nickel"
+name_en = "Nickel"
+element = 28
+tags = ["nickel", "metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "nickel"
+density = { value = 8900.0, unit = "kg/m3", source = "mendeleev", range = [8900.0, 8908.0], check = { value = 8908.0, source = "pymatgen" } }
+young_modulus = { value = 200.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.31, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 4.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 638.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 700.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 444.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 90.9, unit = "W/(m.K)", source = "mendeleev", range = [90.9, 91.0], check = { value = 91.0, source = "pymatgen" } }
+thermal_expansion = { value = 13.4, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1728.15, unit = "K", source = "mendeleev", range = [1728.0, 1728.15], check = { value = 1728.0, source = "pymatgen" } }
+boiling_point = { value = 3186.15, unit = "K", source = "mendeleev", range = [3186.0, 3186.15], check = { value = 3186.0, source = "pymatgen" } }
+electrical_resistivity = { value = 6.93e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "copper"
+name_fr = "Cuivre"
+name_en = "Copper"
+element = 29
+tags = ["copper", "metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "copper"
+density = { value = 8960.0, unit = "kg/m3", source = "mendeleev", check = { value = 8960.0, source = "xraydb" } }
+young_modulus = { value = 130.0, unit = "GPa", source = "pymatgen", range = [110.0, 130.0], check = { value = 110.0, source = "wikipedia-young" } }
+poisson_ratio = { value = 0.34, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 3.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 369.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 874.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 385.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 401.0, unit = "W/(m.K)", source = "mendeleev", range = [400.0, 401.0], check = { value = 400.0, source = "pymatgen" } }
+thermal_expansion = { value = 16.5, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1357.77, unit = "K", source = "mendeleev", check = { value = 1357.77, source = "pymatgen" } }
+boiling_point = { value = 2833.15, unit = "K", source = "mendeleev", range = [2833.15, 3200.0], note = "sources en désaccord, marge élargie (pymatgen)" }
+electrical_resistivity = { value = 1.678e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "zinc"
+name_fr = "Zinc"
+name_en = "Zinc"
+element = 30
+tags = ["zinc", "metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "zinc"
+density = { value = 7134.0, unit = "kg/m3", source = "mendeleev", range = [7134.0, 7140.0], check = { value = 7140.0, source = "pymatgen" } }
+young_modulus = { value = 108.0, unit = "GPa", source = "pymatgen", check = { value = 108.0, source = "wikipedia-young" } }
+poisson_ratio = { value = 0.25, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 2.5, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 412.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 388.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 116.0, unit = "W/(m.K)", source = "mendeleev", range = [116.0, 120.0], check = { value = 120.0, source = "pymatgen" } }
+thermal_expansion = { value = 30.2, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 692.677, unit = "K", source = "mendeleev", range = [692.677, 692.68], check = { value = 692.68, source = "pymatgen" } }
+boiling_point = { value = 1180.15, unit = "K", source = "mendeleev", range = [1180.0, 1180.15], check = { value = 1180.0, source = "pymatgen" } }
+electrical_resistivity = { value = 5.9e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "gallium"
+name_fr = "Gallium"
+name_en = "Gallium"
+element = 31
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 5910.0, unit = "kg/m3", source = "mendeleev", check = { value = 5910.0, source = "xraydb" } }
+hardness_mohs = { value = 1.5, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 60.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 373.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 28.1, unit = "W/(m.K)", source = "mendeleev", range = [28.1, 29.0], check = { value = 29.0, source = "pymatgen" } }
+thermal_expansion = { value = 120.0, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 302.915, unit = "K", source = "mendeleev", range = [302.91, 302.915], check = { value = 302.91, source = "pymatgen" } }
+boiling_point = { value = 2502.15, unit = "K", source = "mendeleev", range = [2477.0, 2502.15], check = { value = 2477.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.4e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "rubidium"
+name_fr = "Rubidium"
+name_en = "Rubidium"
+element = 37
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "rubidium"
+density = { value = 1530.0, unit = "kg/m3", source = "mendeleev", range = [1530.0, 1532.0], check = { value = 1532.0, source = "pymatgen" } }
+young_modulus = { value = 2.4, unit = "GPa", source = "pymatgen" }
+hardness_mohs = { value = 0.3, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 0.216, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 363.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 58.2, unit = "W/(m.K)", source = "mendeleev", range = [58.0, 58.2], check = { value = 58.0, source = "pymatgen" } }
+melting_point = { value = 312.45, unit = "K", source = "mendeleev", range = [312.45, 312.46], check = { value = 312.46, source = "pymatgen" } }
+boiling_point = { value = 961.15, unit = "K", source = "mendeleev", range = [961.0, 961.15], check = { value = 961.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.28e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "strontium"
+name_fr = "Strontium"
+name_en = "Strontium"
+element = 38
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2640.0, unit = "kg/m3", source = "mendeleev", range = [2630.0, 2640.0], check = { value = 2630.0, source = "pymatgen" } }
+poisson_ratio = { value = 0.28, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 1.5, unit = "Mohs", source = "pymatgen" }
+specific_heat = { value = 306.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 35.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 22.5, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1050.15, unit = "K", source = "mendeleev", range = [1050.0, 1050.15], check = { value = 1050.0, source = "pymatgen" } }
+boiling_point = { value = 1650.15, unit = "K", source = "mendeleev", range = [1650.15, 1655.0], check = { value = 1655.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.32e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "yttrium"
+name_fr = "Yttrium"
+name_en = "Yttrium"
+element = 39
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 4470.0, unit = "kg/m3", source = "mendeleev", range = [4470.0, 4472.0], check = { value = 4472.0, source = "pymatgen" } }
+young_modulus = { value = 64.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.24, unit = "1", source = "pymatgen" }
+hardness_brinell = { value = 589.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 298.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 17.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 10.6, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1795.15, unit = "K", source = "mendeleev", range = [1795.15, 1799.0], check = { value = 1799.0, source = "pymatgen" } }
+boiling_point = { value = 3618.15, unit = "K", source = "mendeleev", range = [3609.0, 3618.15], check = { value = 3609.0, source = "pymatgen" } }
+electrical_resistivity = { value = 5.96e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "zirconium"
+name_fr = "Zirconium"
+name_en = "Zirconium"
+element = 40
+tags = ["zirconium", "metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "zirconium"
+density = { value = 6520.0, unit = "kg/m3", source = "mendeleev", range = [6511.0, 6520.0], check = { value = 6511.0, source = "pymatgen" } }
+young_modulus = { value = 68.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.34, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 5.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 903.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 650.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 278.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 22.7, unit = "W/(m.K)", source = "mendeleev", range = [22.7, 23.0], check = { value = 23.0, source = "pymatgen" } }
+thermal_expansion = { value = 5.7, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2127.15, unit = "K", source = "mendeleev", range = [2127.15, 2128.0], check = { value = 2128.0, source = "pymatgen" } }
+boiling_point = { value = 4679.15, unit = "K", source = "mendeleev", range = [4679.15, 4682.0], check = { value = 4682.0, source = "pymatgen" } }
+electrical_resistivity = { value = 4.21e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "niobium"
+name_fr = "Niobium"
+name_en = "Niobium"
+element = 41
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "niobium"
+density = { value = 8570.0, unit = "kg/m3", source = "mendeleev", check = { value = 8570.0, source = "pymatgen" } }
+young_modulus = { value = 105.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.4, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 6.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 1320.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 736.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 265.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 53.7, unit = "W/(m.K)", source = "mendeleev", range = [53.7, 54.0], check = { value = 54.0, source = "pymatgen" } }
+thermal_expansion = { value = 7.3, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2750.15, unit = "K", source = "mendeleev", range = [2750.0, 2750.15], check = { value = 2750.0, source = "pymatgen" } }
+boiling_point = { value = 5014.15, unit = "K", source = "mendeleev", range = [5014.15, 5017.0], check = { value = 5017.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.52e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "molybdenum"
+name_fr = "Molybdène"
+name_en = "Molybdenum"
+element = 42
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "molybdenum"
+density = { value = 10200.0, unit = "kg/m3", source = "mendeleev", range = [10200.0, 10280.0], check = { value = 10280.0, source = "pymatgen" } }
+young_modulus = { value = 329.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.31, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 5.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 1530.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 1500.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 251.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 139.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 4.8, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2895.15, unit = "K", source = "mendeleev", range = [2895.15, 2896.0], check = { value = 2896.0, source = "pymatgen" } }
+boiling_point = { value = 4912.15, unit = "K", source = "mendeleev", range = [4912.0, 4912.15], check = { value = 4912.0, source = "pymatgen" } }
+electrical_resistivity = { value = 5.34e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "ruthenium"
+name_fr = "Ruthénium"
+name_en = "Ruthenium"
+element = 44
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 12100.0, unit = "kg/m3", source = "mendeleev", range = [12100.0, 12370.0], check = { value = 12370.0, source = "pymatgen" } }
+young_modulus = { value = 447.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.3, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 6.5, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 2160.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 238.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 117.0, unit = "W/(m.K)", source = "mendeleev", range = [117.0, 120.0], check = { value = 120.0, source = "pymatgen" } }
+thermal_expansion = { value = 6.4, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2606.15, unit = "K", source = "mendeleev", range = [2606.15, 2607.0], check = { value = 2607.0, source = "pymatgen" } }
+boiling_point = { value = 4420.15, unit = "K", source = "mendeleev", range = [4420.15, 4423.0], check = { value = 4423.0, source = "pymatgen" } }
+electrical_resistivity = { value = 7.1e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "rhodium"
+name_fr = "Rhodium"
+name_en = "Rhodium"
+element = 45
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "rhodium"
+density = { value = 12400.0, unit = "kg/m3", source = "mendeleev", range = [12400.0, 12410.0], check = { value = 12410.0, source = "xraydb" } }
+young_modulus = { value = 275.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.26, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 6.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 1246.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 1100.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 243.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 150.0, unit = "W/(m.K)", source = "mendeleev", check = { value = 150.0, source = "pymatgen" } }
+thermal_expansion = { value = 8.2, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2236.15, unit = "K", source = "mendeleev", range = [2236.15, 2237.0], check = { value = 2237.0, source = "pymatgen" } }
+boiling_point = { value = 3968.15, unit = "K", source = "mendeleev", range = [3968.0, 3968.15], check = { value = 3968.0, source = "pymatgen" } }
+electrical_resistivity = { value = 4.33e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "palladium"
+name_fr = "Palladium"
+name_en = "Palladium"
+element = 46
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "palladium"
+density = { value = 12000.0, unit = "kg/m3", source = "mendeleev", range = [12000.0, 12020.0], check = { value = 12020.0, source = "xraydb" } }
+young_modulus = { value = 121.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.39, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 4.75, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 461.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 246.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 71.8, unit = "W/(m.K)", source = "mendeleev", range = [71.8, 72.0], check = { value = 72.0, source = "pymatgen" } }
+thermal_expansion = { value = 11.8, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1827.95, unit = "K", source = "mendeleev", range = [1827.95, 1828.05], check = { value = 1828.05, source = "pymatgen" } }
+boiling_point = { value = 3236.15, unit = "K", source = "mendeleev", range = [3236.0, 3236.15], check = { value = 3236.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.054e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "silver"
+name_fr = "Argent"
+name_en = "Silver"
+element = 47
+tags = ["silver", "metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "silver"
+density = { value = 10500.0, unit = "kg/m3", source = "mendeleev", range = [10490.0, 10500.0], check = { value = 10490.0, source = "pymatgen" } }
+young_modulus = { value = 83.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.37, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 2.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 251.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 235.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 429.0, unit = "W/(m.K)", source = "mendeleev", range = [429.0, 430.0], check = { value = 430.0, source = "pymatgen" } }
+thermal_expansion = { value = 18.9, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1234.93, unit = "K", source = "mendeleev", range = [1234.93, 1234.93], check = { value = 1234.93, source = "pymatgen" } }
+boiling_point = { value = 2435.15, unit = "K", source = "mendeleev", range = [2435.0, 2435.15], check = { value = 2435.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.587e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "cadmium"
+name_fr = "Cadmium"
+name_en = "Cadmium"
+element = 48
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 8690.0, unit = "kg/m3", source = "mendeleev", range = [8650.0, 8690.0], check = { value = 8650.0, source = "pymatgen" } }
+young_modulus = { value = 50.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.3, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 2.0, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 203.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 232.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 96.9, unit = "W/(m.K)", source = "mendeleev", range = [96.9, 97.0], check = { value = 97.0, source = "pymatgen" } }
+thermal_expansion = { value = 30.8, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 594.219, unit = "K", source = "mendeleev", range = [594.219, 594.22], check = { value = 594.22, source = "pymatgen" } }
+boiling_point = { value = 1040.15, unit = "K", source = "mendeleev", range = [1040.0, 1040.15], check = { value = 1040.0, source = "pymatgen" } }
+electrical_resistivity = { value = 7.27e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "indium"
+name_fr = "Indium"
+name_en = "Indium"
+element = 49
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "indium"
+density = { value = 7310.0, unit = "kg/m3", source = "mendeleev", check = { value = 7310.0, source = "pymatgen" } }
+young_modulus = { value = 11.0, unit = "GPa", source = "pymatgen" }
+hardness_mohs = { value = 1.2, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 8.83, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 233.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 81.8, unit = "W/(m.K)", source = "mendeleev", range = [81.8, 82.0], check = { value = 82.0, source = "pymatgen" } }
+thermal_expansion = { value = 32.1, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 429.748, unit = "K", source = "mendeleev", range = [429.748, 429.75], check = { value = 429.75, source = "pymatgen" } }
+boiling_point = { value = 2300.15, unit = "K", source = "mendeleev", range = [2300.15, 2345.0], check = { value = 2345.0, source = "pymatgen" } }
+electrical_resistivity = { value = 8.37e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "tin"
+name_fr = "Étain"
+name_en = "Tin"
+element = 50
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.584, 0.578, 0.552], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 7287.0, unit = "kg/m3", source = "mendeleev", range = [7265.0, 7287.0], check = { value = 7265.0, source = "xraydb" } }
+young_modulus = { value = 50.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.36, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 1.5, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 51.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 227.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 66.8, unit = "W/(m.K)", source = "mendeleev", range = [66.8, 67.0], check = { value = 67.0, source = "pymatgen" } }
+thermal_expansion = { value = 22.0, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 505.078, unit = "K", source = "mendeleev", range = [505.078, 505.08], check = { value = 505.08, source = "pymatgen" } }
+boiling_point = { value = 2859.15, unit = "K", source = "mendeleev", range = [2859.15, 2875.0], check = { value = 2875.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.1e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "antimony"
+name_fr = "Antimoine"
+name_en = "Antimony"
+element = 51
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 6680.0, unit = "kg/m3", source = "mendeleev", range = [6680.0, 6697.0], check = { value = 6697.0, source = "pymatgen" } }
+young_modulus = { value = 55.0, unit = "GPa", source = "pymatgen" }
+hardness_mohs = { value = 3.0, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 294.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 207.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 24.43, unit = "W/(m.K)", source = "mendeleev", range = [24.0, 24.43], check = { value = 24.0, source = "pymatgen" } }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 903.778, unit = "K", source = "mendeleev", range = [903.778, 903.78], check = { value = 903.78, source = "pymatgen" } }
+boiling_point = { value = 1860.15, unit = "K", source = "mendeleev", range = [1860.0, 1860.15], check = { value = 1860.0, source = "pymatgen" } }
+electrical_resistivity = { value = 4.17e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "caesium"
+name_fr = "Césium"
+name_en = "Cesium"
+element = 55
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "caesium"
+density = { value = 1873.0, unit = "kg/m3", source = "mendeleev", range = [1873.0, 1879.0], check = { value = 1879.0, source = "pymatgen" } }
+young_modulus = { value = 1.7, unit = "GPa", source = "pymatgen" }
+hardness_mohs = { value = 0.2, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 0.14, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 242.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 35.9, unit = "W/(m.K)", source = "mendeleev", range = [35.9, 36.0], check = { value = 36.0, source = "pymatgen" } }
+melting_point = { value = 301.65, unit = "K", source = "mendeleev", range = [301.59, 301.65], check = { value = 301.59, source = "pymatgen" } }
+boiling_point = { value = 944.15, unit = "K", source = "mendeleev", range = [944.0, 944.15], check = { value = 944.0, source = "pymatgen" } }
+electrical_resistivity = { value = 2.05e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "barium"
+name_fr = "Baryum"
+name_en = "Barium"
+element = 56
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 3620.0, unit = "kg/m3", source = "mendeleev", range = [3510.0, 3620.0], check = { value = 3510.0, source = "pymatgen" } }
+young_modulus = { value = 13.0, unit = "GPa", source = "pymatgen" }
+hardness_mohs = { value = 1.25, unit = "Mohs", source = "pymatgen" }
+specific_heat = { value = 204.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 18.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 20.6, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1000.15, unit = "K", source = "mendeleev", range = [1000.0, 1000.15], check = { value = 1000.0, source = "pymatgen" } }
+boiling_point = { value = 2118.15, unit = "K", source = "mendeleev", range = [2118.15, 2143.0], check = { value = 2143.0, source = "pymatgen" } }
+electrical_resistivity = { value = 3.32e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "lanthanum"
+name_fr = "Lanthane"
+name_en = "Lanthanum"
+element = 57
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 6150.0, unit = "kg/m3", source = "mendeleev", range = [6146.0, 6150.0], check = { value = 6146.0, source = "pymatgen" } }
+young_modulus = { value = 37.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.28, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 2.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 491.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 363.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 195.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 13.4, unit = "W/(m.K)", source = "mendeleev", range = [13.0, 13.4], check = { value = 13.0, source = "pymatgen" } }
+thermal_expansion = { value = 12.1, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1193.15, unit = "K", source = "mendeleev", range = [1193.0, 1193.15], check = { value = 1193.0, source = "pymatgen" } }
+boiling_point = { value = 3737.15, unit = "K", source = "mendeleev", range = [3737.15, 3743.0], check = { value = 3743.0, source = "pymatgen" } }
+electrical_resistivity = { value = 6.15e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "cerium"
+name_fr = "Cérium"
+name_en = "Cerium"
+element = 58
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 6770.0, unit = "kg/m3", source = "mendeleev", range = [6689.0, 6770.0], check = { value = 6689.0, source = "pymatgen" } }
+young_modulus = { value = 34.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.24, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 2.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 270.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 412.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 192.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 11.3, unit = "W/(m.K)", source = "mendeleev", range = [11.0, 11.3], check = { value = 11.0, source = "pymatgen" } }
+thermal_expansion = { value = 6.3, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1072.15, unit = "K", source = "mendeleev", range = [1068.0, 1072.15], check = { value = 1068.0, source = "pymatgen" } }
+boiling_point = { value = 3716.15, unit = "K", source = "mendeleev", range = [3633.0, 3716.15], check = { value = 3633.0, source = "pymatgen" } }
+electrical_resistivity = { value = 7.44e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "praseodymium"
+name_fr = "Praséodyme"
+name_en = "Praseodymium"
+element = 59
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 6773.0, unit = "kg/m3", source = "mendeleev", range = [6640.0, 6773.0], check = { value = 6640.0, source = "pymatgen" } }
+young_modulus = { value = 37.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.28, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 400.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 481.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 193.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 12.5, unit = "W/(m.K)", source = "mendeleev", range = [12.5, 13.0], check = { value = 13.0, source = "pymatgen" } }
+thermal_expansion = { value = 6.7, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1204.15, unit = "K", source = "mendeleev", range = [1204.15, 1208.0], check = { value = 1208.0, source = "pymatgen" } }
+boiling_point = { value = 3793.15, unit = "K", source = "mendeleev", range = [3563.0, 3793.15], note = "sources en désaccord, marge élargie (pymatgen)" }
+electrical_resistivity = { value = 7.0e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "neodymium"
+name_fr = "Néodyme"
+name_en = "Neodymium"
+element = 60
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 7010.0, unit = "kg/m3", source = "mendeleev", range = [6800.0, 7010.0], check = { value = 6800.0, source = "pymatgen" } }
+young_modulus = { value = 41.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.28, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 343.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 265.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 190.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 17.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 9.6, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1289.15, unit = "K", source = "mendeleev", range = [1289.15, 1297.0], check = { value = 1297.0, source = "pymatgen" } }
+boiling_point = { value = 3347.15, unit = "K", source = "mendeleev", range = [3347.15, 3373.0], check = { value = 3373.0, source = "pymatgen" } }
+electrical_resistivity = { value = 6.43e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "samarium"
+name_fr = "Samarium"
+name_en = "Samarium"
+element = 62
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 7520.0, unit = "kg/m3", source = "mendeleev", range = [7353.0, 7520.0], check = { value = 7353.0, source = "pymatgen" } }
+young_modulus = { value = 50.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.27, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 412.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 441.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 197.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 13.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 12.7, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1345.15, unit = "K", source = "mendeleev", range = [1345.0, 1345.15], check = { value = 1345.0, source = "pymatgen" } }
+boiling_point = { value = 2067.15, unit = "K", source = "mendeleev", range = [2067.15, 2076.0], check = { value = 2076.0, source = "pymatgen" } }
+electrical_resistivity = { value = 9.4e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "europium"
+name_fr = "Europium"
+name_en = "Europium"
+element = 63
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 5240.0, unit = "kg/m3", source = "mendeleev", range = [5240.0, 5244.0], check = { value = 5244.0, source = "pymatgen" } }
+young_modulus = { value = 18.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.15, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 167.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 182.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 13.9, unit = "W/(m.K)", source = "mendeleev", range = [13.9, 14.0], check = { value = 14.0, source = "pymatgen" } }
+thermal_expansion = { value = 35.0, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1095.15, unit = "K", source = "mendeleev", range = [1095.15, 1099.0], check = { value = 1099.0, source = "pymatgen" } }
+boiling_point = { value = 1802.15, unit = "K", source = "mendeleev", range = [1800.0, 1802.15], check = { value = 1800.0, source = "pymatgen" } }
+electrical_resistivity = { value = 9.0e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "gadolinium"
+name_fr = "Gadolinium"
+name_en = "Gadolinium"
+element = 64
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 7900.0, unit = "kg/m3", source = "mendeleev", range = [7900.0, 7901.0], check = { value = 7901.0, source = "pymatgen" } }
+young_modulus = { value = 55.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.26, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 570.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 236.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 11.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 9.4, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1586.15, unit = "K", source = "mendeleev", range = [1585.0, 1586.15], check = { value = 1585.0, source = "pymatgen" } }
+boiling_point = { value = 3546.15, unit = "K", source = "mendeleev", range = [3523.0, 3546.15], check = { value = 3523.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.31e-6, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "terbium"
+name_fr = "Terbium"
+name_en = "Terbium"
+element = 65
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 8230.0, unit = "kg/m3", source = "mendeleev", range = [8219.0, 8230.0], check = { value = 8219.0, source = "pymatgen" } }
+young_modulus = { value = 56.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.26, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 863.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 677.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 182.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 11.1, unit = "W/(m.K)", source = "mendeleev", range = [11.0, 11.1], check = { value = 11.0, source = "pymatgen" } }
+thermal_expansion = { value = 10.3, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1632.15, unit = "K", source = "mendeleev", range = [1629.0, 1632.15], check = { value = 1629.0, source = "pymatgen" } }
+boiling_point = { value = 3503.15, unit = "K", source = "mendeleev", range = [3503.0, 3503.15], check = { value = 3503.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.15e-6, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "dysprosium"
+name_fr = "Dysprosium"
+name_en = "Dysprosium"
+element = 66
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 8550.0, unit = "kg/m3", source = "mendeleev", range = [8550.0, 8551.0], check = { value = 8551.0, source = "pymatgen" } }
+young_modulus = { value = 61.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.25, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 540.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 500.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 173.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 10.7, unit = "W/(m.K)", source = "mendeleev", range = [10.7, 11.0], check = { value = 11.0, source = "pymatgen" } }
+thermal_expansion = { value = 9.9, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1685.15, unit = "K", source = "mendeleev", range = [1680.0, 1685.15], check = { value = 1680.0, source = "pymatgen" } }
+boiling_point = { value = 2840.15, unit = "K", source = "mendeleev", range = [2840.0, 2840.15], check = { value = 2840.0, source = "pymatgen" } }
+electrical_resistivity = { value = 9.26e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "holmium"
+name_fr = "Holmium"
+name_en = "Holmium"
+element = 67
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 8800.0, unit = "kg/m3", source = "mendeleev", range = [8795.0, 8800.0], check = { value = 8795.0, source = "pymatgen" } }
+young_modulus = { value = 65.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.23, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 481.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 746.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 165.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 16.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 11.2, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1745.15, unit = "K", source = "mendeleev", range = [1734.0, 1745.15], check = { value = 1734.0, source = "pymatgen" } }
+boiling_point = { value = 2973.15, unit = "K", source = "mendeleev", range = [2973.15, 2993.0], check = { value = 2993.0, source = "pymatgen" } }
+electrical_resistivity = { value = 8.14e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "erbium"
+name_fr = "Erbium"
+name_en = "Erbium"
+element = 68
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 9070.0, unit = "kg/m3", source = "mendeleev", range = [9066.0, 9070.0], check = { value = 9066.0, source = "pymatgen" } }
+young_modulus = { value = 70.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.24, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 589.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 814.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 168.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 15.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 12.2, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1802.15, unit = "K", source = "mendeleev", range = [1802.0, 1802.15], check = { value = 1802.0, source = "pymatgen" } }
+boiling_point = { value = 3141.15, unit = "K", source = "mendeleev", range = [3141.0, 3141.15], check = { value = 3141.0, source = "pymatgen" } }
+electrical_resistivity = { value = 8.6e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "thulium"
+name_fr = "Thulium"
+name_en = "Thulium"
+element = 69
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 9321.0, unit = "kg/m3", source = "mendeleev", check = { value = 9321.0, source = "pymatgen" } }
+young_modulus = { value = 74.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.21, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 520.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 471.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 160.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 17.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 13.3, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1818.15, unit = "K", source = "mendeleev", range = [1818.0, 1818.15], check = { value = 1818.0, source = "pymatgen" } }
+boiling_point = { value = 2223.15, unit = "K", source = "mendeleev", range = [2223.0, 2223.15], check = { value = 2223.0, source = "pymatgen" } }
+electrical_resistivity = { value = 6.76e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "ytterbium"
+name_fr = "Ytterbium"
+name_en = "Ytterbium"
+element = 70
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 6900.0, unit = "kg/m3", source = "mendeleev", range = [6570.0, 6900.0], check = { value = 6570.0, source = "pymatgen" } }
+young_modulus = { value = 24.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.21, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 206.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 343.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 155.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 39.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 26.3, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1097.15, unit = "K", source = "mendeleev", range = [1097.0, 1097.15], check = { value = 1097.0, source = "pymatgen" } }
+boiling_point = { value = 1469.15, unit = "K", source = "mendeleev", range = [1469.0, 1469.15], check = { value = 1469.0, source = "pymatgen" } }
+electrical_resistivity = { value = 2.5e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "lutetium"
+name_fr = "Lutécium"
+name_en = "Lutetium"
+element = 71
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 9840.0, unit = "kg/m3", source = "mendeleev", range = [9840.0, 9841.0], check = { value = 9841.0, source = "pymatgen" } }
+young_modulus = { value = 69.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.26, unit = "1", source = "pymatgen" }
+hardness_vickers = { value = 1160.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 893.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 154.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 16.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 9.9, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1936.15, unit = "K", source = "mendeleev", range = [1925.0, 1936.15], check = { value = 1925.0, source = "pymatgen" } }
+boiling_point = { value = 3675.15, unit = "K", source = "mendeleev", range = [3675.0, 3675.15], check = { value = 3675.0, source = "pymatgen" } }
+electrical_resistivity = { value = 5.82e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "hafnium"
+name_fr = "Hafnium"
+name_en = "Hafnium"
+element = 72
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 13300.0, unit = "kg/m3", source = "mendeleev", range = [13300.0, 13310.0], check = { value = 13310.0, source = "pymatgen" } }
+young_modulus = { value = 78.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.37, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 5.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 1760.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 1700.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 144.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 23.0, unit = "W/(m.K)", source = "mendeleev", check = { value = 23.0, source = "pymatgen" } }
+thermal_expansion = { value = 5.9, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2506.15, unit = "K", source = "mendeleev", range = [2506.0, 2506.15], check = { value = 2506.0, source = "pymatgen" } }
+boiling_point = { value = 4873.15, unit = "K", source = "mendeleev", range = [4873.15, 4876.0], check = { value = 4876.0, source = "pymatgen" } }
+electrical_resistivity = { value = 3.31e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "tantalum"
+name_fr = "Tantale"
+name_en = "Tantalum"
+element = 73
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "tantalum"
+density = { value = 16400.0, unit = "kg/m3", source = "mendeleev", range = [16400.0, 16650.0], check = { value = 16650.0, source = "pymatgen" } }
+young_modulus = { value = 186.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.34, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 6.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 873.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 800.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 140.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 57.5, unit = "W/(m.K)", source = "mendeleev", range = [57.0, 57.5], check = { value = 57.0, source = "pymatgen" } }
+thermal_expansion = { value = 6.3, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 3290.15, unit = "K", source = "mendeleev", range = [3290.0, 3290.15], check = { value = 3290.0, source = "pymatgen" } }
+boiling_point = { value = 5728.15, unit = "K", source = "mendeleev", range = [5728.15, 5731.0], check = { value = 5731.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.31e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "tungsten"
+name_fr = "Tungstène"
+name_en = "Tungsten"
+element = 74
+tags = ["tungsten", "metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "tungsten"
+density = { value = 19300.0, unit = "kg/m3", source = "mendeleev", range = [19250.0, 19300.0], check = { value = 19250.0, source = "pymatgen" } }
+young_modulus = { value = 411.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.28, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 7.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 3430.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 2570.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 132.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 173.0, unit = "W/(m.K)", source = "mendeleev", range = [170.0, 173.0], check = { value = 170.0, source = "pymatgen" } }
+thermal_expansion = { value = 4.5, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 3687.15, unit = "K", source = "mendeleev", range = [3687.15, 3695.0], check = { value = 3695.0, source = "pymatgen" } }
+boiling_point = { value = 5828.15, unit = "K", source = "mendeleev", range = [5828.0, 5828.15], check = { value = 5828.0, source = "pymatgen" } }
+electrical_resistivity = { value = 5.28e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "rhenium"
+name_fr = "Rhénium"
+name_en = "Rhenium"
+element = 75
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 20800.0, unit = "kg/m3", source = "mendeleev", range = [20800.0, 21020.0], check = { value = 21020.0, source = "pymatgen" } }
+young_modulus = { value = 463.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.3, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 7.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 2450.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 1320.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 137.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 48.0, unit = "W/(m.K)", source = "mendeleev", check = { value = 48.0, source = "pymatgen" } }
+thermal_expansion = { value = 6.2, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 3458.15, unit = "K", source = "mendeleev", range = [3458.15, 3459.0], check = { value = 3459.0, source = "pymatgen" } }
+boiling_point = { value = 5863.15, unit = "K", source = "mendeleev", range = [5863.15, 5869.0], check = { value = 5869.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.93e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "osmium"
+name_fr = "Osmium"
+name_en = "Osmium"
+element = 76
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "osmium"
+density = { value = 22587.2, unit = "kg/m3", source = "mendeleev", range = [22587.2, 22590.0], check = { value = 22590.0, source = "xraydb" } }
+poisson_ratio = { value = 0.25, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 7.0, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 3920.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 130.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 88.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 5.1, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 3306.15, unit = "K", source = "mendeleev", range = [3306.0, 3306.15], check = { value = 3306.0, source = "pymatgen" } }
+boiling_point = { value = 5281.15, unit = "K", source = "mendeleev", range = [5281.15, 5285.0], check = { value = 5285.0, source = "pymatgen" } }
+electrical_resistivity = { value = 8.12e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "iridium"
+name_fr = "Iridium"
+name_en = "Iridium"
+element = 77
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "iridium"
+density = { value = 22562.2, unit = "kg/m3", source = "mendeleev", range = [22560.0, 22562.2], check = { value = 22560.0, source = "xraydb" } }
+young_modulus = { value = 528.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.26, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 6.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 1760.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 1670.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 131.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 147.0, unit = "W/(m.K)", source = "mendeleev", range = [147.0, 150.0], check = { value = 150.0, source = "pymatgen" } }
+thermal_expansion = { value = 6.4, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2719.15, unit = "K", source = "mendeleev", range = [2719.15, 2739.0], check = { value = 2739.0, source = "pymatgen" } }
+boiling_point = { value = 4701.15, unit = "K", source = "mendeleev", range = [4701.0, 4701.15], check = { value = 4701.0, source = "pymatgen" } }
+electrical_resistivity = { value = 4.71e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "platinum"
+name_fr = "Platine"
+name_en = "Platinum"
+element = 78
+tags = ["platinum", "metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "platinum"
+density = { value = 21500.0, unit = "kg/m3", source = "mendeleev", range = [21450.0, 21500.0], check = { value = 21450.0, source = "xraydb" } }
+young_modulus = { value = 168.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.38, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 3.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 549.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 392.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 133.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 71.6, unit = "W/(m.K)", source = "mendeleev", range = [71.6, 72.0], check = { value = 72.0, source = "pymatgen" } }
+thermal_expansion = { value = 8.8, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2041.35, unit = "K", source = "mendeleev", range = [2041.35, 2041.4], check = { value = 2041.4, source = "pymatgen" } }
+boiling_point = { value = 4098.15, unit = "K", source = "mendeleev", range = [4098.0, 4098.15], check = { value = 4098.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.05e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "gold"
+name_fr = "Or"
+name_en = "Gold"
+element = 79
+tags = ["gold", "metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "gold"
+density = { value = 19300.0, unit = "kg/m3", source = "mendeleev", check = { value = 19300.0, source = "pymatgen" } }
+young_modulus = { value = 78.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.44, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 2.5, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 216.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 129.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 318.0, unit = "W/(m.K)", source = "mendeleev", range = [318.0, 320.0], check = { value = 320.0, source = "pymatgen" } }
+thermal_expansion = { value = 14.2, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1337.33, unit = "K", source = "mendeleev", check = { value = 1337.33, source = "pymatgen" } }
+boiling_point = { value = 3109.15, unit = "K", source = "mendeleev", range = [3109.15, 3129.0], check = { value = 3129.0, source = "pymatgen" } }
+electrical_resistivity = { value = 2.214e-8, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "thallium"
+name_fr = "Thallium"
+name_en = "Thallium"
+element = 81
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 11800.0, unit = "kg/m3", source = "mendeleev", range = [11800.0, 11850.0], check = { value = 11850.0, source = "pymatgen" } }
+young_modulus = { value = 8.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.45, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 1.2, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 26.4, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 129.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 46.1, unit = "W/(m.K)", source = "mendeleev", range = [46.0, 46.1], check = { value = 46.0, source = "pymatgen" } }
+thermal_expansion = { value = 29.9, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 577.15, unit = "K", source = "mendeleev", range = [577.0, 577.15], check = { value = 577.0, source = "pymatgen" } }
+boiling_point = { value = 1746.15, unit = "K", source = "mendeleev", range = [1746.0, 1746.15], check = { value = 1746.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.8e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "lead"
+name_fr = "Plomb"
+name_en = "Lead"
+element = 82
+tags = ["lead", "metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "lead"
+density = { value = 11300.0, unit = "kg/m3", source = "mendeleev", range = [11300.0, 11340.0], check = { value = 11340.0, source = "pymatgen" } }
+young_modulus = { value = 16.0, unit = "GPa", source = "pymatgen", check = { value = 16.0, source = "openstax-young" } }
+poisson_ratio = { value = 0.44, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 1.5, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 38.3, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 130.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 35.3, unit = "W/(m.K)", source = "mendeleev", range = [35.0, 35.3], check = { value = 35.0, source = "pymatgen" } }
+thermal_expansion = { value = 28.9, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 600.612, unit = "K", source = "mendeleev", range = [600.61, 600.612], check = { value = 600.61, source = "pymatgen" } }
+boiling_point = { value = 2022.15, unit = "K", source = "mendeleev", range = [2022.0, 2022.15], check = { value = 2022.0, source = "pymatgen" } }
+electrical_resistivity = { value = 2.08e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "bismuth"
+name_fr = "Bismuth"
+name_en = "Bismuth"
+element = 83
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+spectrum = "bismuth"
+density = { value = 9790.0, unit = "kg/m3", source = "mendeleev", range = [9780.0, 9790.0], check = { value = 9780.0, source = "pymatgen" } }
+young_modulus = { value = 32.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.33, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 2.25, unit = "Mohs", source = "pymatgen" }
+hardness_brinell = { value = 94.2, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 122.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 7.9, unit = "W/(m.K)", source = "mendeleev", range = [7.9, 8.0], check = { value = 8.0, source = "pymatgen" } }
+thermal_expansion = { value = 13.4, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 544.552, unit = "K", source = "mendeleev", range = [544.4, 544.552], check = { value = 544.4, source = "pymatgen" } }
+boiling_point = { value = 1837.15, unit = "K", source = "mendeleev", range = [1837.0, 1837.15], check = { value = 1837.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.29e-6, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "thorium"
+name_fr = "Thorium"
+name_en = "Thorium"
+element = 90
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 11700.0, unit = "kg/m3", source = "mendeleev", range = [11700.0, 11724.0], check = { value = 11724.0, source = "pymatgen" } }
+young_modulus = { value = 79.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.27, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 3.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 350.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 400.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 118.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 54.0, unit = "W/(m.K)", source = "pymatgen" }
+thermal_expansion = { value = 11.0, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 2023.15, unit = "K", source = "mendeleev", range = [2023.15, 2115.0], note = "sources en désaccord, marge élargie (pymatgen)" }
+boiling_point = { value = 5058.15, unit = "K", source = "mendeleev", range = [5058.15, 5093.0], check = { value = 5093.0, source = "pymatgen" } }
+electrical_resistivity = { value = 1.54e-7, unit = "ohm.m", source = "pymatgen" }
+
+[[material]]
+id = "uranium"
+name_fr = "Uranium"
+name_en = "Uranium"
+element = 92
+tags = ["metal"]
+temperature = 298.15
+finish = "polished"
+color = { value = [0.485, 0.485, 0.468], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 19100.0, unit = "kg/m3", source = "mendeleev", check = { value = 19100.0, source = "xraydb" } }
+young_modulus = { value = 208.0, unit = "GPa", source = "pymatgen" }
+poisson_ratio = { value = 0.23, unit = "1", source = "pymatgen" }
+hardness_mohs = { value = 6.0, unit = "Mohs", source = "pymatgen" }
+hardness_vickers = { value = 1960.0, unit = "MPa", source = "pymatgen" }
+hardness_brinell = { value = 2400.0, unit = "MPa", source = "pymatgen" }
+specific_heat = { value = 116.0, unit = "J/(kg.K)", source = "mendeleev" }
+thermal_conductivity = { value = 27.5, unit = "W/(m.K)", source = "mendeleev", range = [27.0, 27.5], check = { value = 27.0, source = "pymatgen" } }
+thermal_expansion = { value = 13.9, unit = "1e-6/K", source = "pymatgen" }
+melting_point = { value = 1408.15, unit = "K", source = "mendeleev", range = [1405.3, 1408.15], check = { value = 1405.3, source = "pymatgen" } }
+boiling_point = { value = 4404.15, unit = "K", source = "mendeleev", range = [4200.0, 4404.15], check = { value = 4200.0, source = "pymatgen" } }
+electrical_resistivity = { value = 2.8e-7, unit = "ohm.m", source = "pymatgen" }

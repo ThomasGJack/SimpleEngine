@@ -1,0 +1,188 @@
+# D'où vient chaque valeur. Les nombres sont des faits, cités avec leur source ;
+# MatWeb est exclu (redistribution interdite).
+version = 1
+
+[source.mendeleev]
+title = "mendeleev, propriétés des éléments (CRC Handbook, IUPAC)"
+url = "https://github.com/lmmentel/mendeleev"
+licence = "MIT"
+
+[source.pymatgen]
+title = "pymatgen, tableau périodique (WebElements et Wikipédia)"
+url = "https://github.com/materialsproject/pymatgen"
+licence = "MIT"
+
+[source.pnnl-15870]
+title = "Compendium of Material Composition Data, PNNL-15870 rév. 2"
+url = "https://github.com/PNNL-CompMatSci/compendium"
+licence = "BSD-2-Clause"
+
+[source.en-12524]
+title = "Valeurs utiles tabulées de la norme EN 12524:2000, reprises par la bibliothèque ht"
+url = "https://github.com/CalebBell/ht"
+licence = "MIT"
+
+[source.ashrae]
+title = "Matériaux de construction, ASHRAE Handbook of Fundamentals, repris par la bibliothèque ht"
+url = "https://github.com/CalebBell/ht"
+licence = "MIT"
+
+[source.xraydb]
+title = "XrayDB, densités de matériaux courants"
+url = "https://github.com/xraypy/XrayDB"
+licence = "domaine public"
+
+[source.freecad]
+title = "Fiches de matériaux de FreeCAD (aciers et fontes des normes EN), sans aucune fiche MatWeb"
+url = "https://github.com/FreeCAD/FreeCAD"
+licence = "LGPL-2.0-or-later"
+
+[source.cda-144-8]
+title = "Mechanical properties of copper alloys at low temperatures, Copper Development Association, repris par FreeCAD"
+url = "https://copper.org/publications/pub_list/pdf/144-8-mechanical.pdf"
+licence = "LGPL-2.0-or-later (fiches FreeCAD, avec l'accord de la CDA)"
+
+[source.physicallybased]
+title = "Physically Based, base de matériaux d'Anton Palmqvist"
+url = "https://physicallybased.info"
+licence = "CC0-1.0"
+
+[source.refractiveindex]
+title = "refractiveindex.info, base d'indices optiques de Mikhail Polyanskiy ; l'article mesuré est cité avec chaque spectre"
+url = "https://refractiveindex.info"
+licence = "CC0-1.0"
+
+[source.ashby-ranges]
+title = "Plages de propriétés des grandes classes de matériaux (d'après Ashby), dépôt de Nicolás Guarín-Zapata"
+url = "https://github.com/nicoguaro/material_database"
+licence = "ODC-By-1.0"
+
+[source.biological-materials]
+title = "Propriétés des matériaux biologiques (Wegst et Ashby, Meyers et al.), dépôt de Nicolás Guarín-Zapata"
+url = "https://github.com/nicoguaro/material_database"
+licence = "ODC-By-1.0"
+
+[source.fpl-gtr-190]
+title = "Wood Handbook, USDA Forest Products Laboratory, FPL-GTR-190 (2010), chapitres 4 et 5"
+url = "https://www.fpl.fs.usda.gov/documnts/fplgtr/fpl_gtr190.pdf"
+licence = "domaine public (États-Unis)"
+
+[source.gwdd-2009]
+title = "Global Wood Density Database, Zanne et al. (2009)"
+url = "https://doi.org/10.5061/dryad.234"
+licence = "CC0-1.0"
+
+[source.oberhofnerova-2017]
+title = "Oberhofnerová et al. (2017), Maderas. Ciencia y tecnología 19(2) : couleur de neuf bois européens"
+url = "https://revistas.ubiobio.cl/index.php/MCT/article/view/2754"
+licence = "faits cités"
+
+[source.ulay-2023]
+title = "Ulay (2023), BioResources 18(3) : couleur de bois tropicaux et de chêne"
+url = "https://bioresources.cnr.ncsu.edu/wp-content/uploads/2023/06/BioRes_18_3_5325_Ulay_Color_Param_Wood_Species_Outdoor_Conditions_22645.pdf"
+licence = "faits cités"
+
+[source.dzurenda-2023]
+title = "Dzurenda (2023), Forests 14(6) 1103 : couleur du hêtre"
+url = "https://doi.org/10.3390/f14061103"
+licence = "faits cités"
+
+[source.dzurenda-2018]
+title = "Dzurenda (2018), Drewno : couleur de l'érable plane"
+url = "https://doi.org/10.12841/wood.1644-3985.241.11"
+licence = "faits cités"
+
+[source.nishino-1998]
+title = "Nishino et al. (1998), Journal of Wood Science : couleur de 97 bois de Guyane"
+url = "https://doi.org/10.1007/BF00521867"
+licence = "faits cités"
+
+[source.vorlander]
+title = "Coefficients d'absorption acoustique, annexe de Vorländer, Auralization (2008), repris par pyroomacoustics"
+url = "https://github.com/LCAV/pyroomacoustics"
+licence = "MIT"
+
+[source.cie-1931]
+title = "Observateur standard CIE 1931 et illuminant D65, repris par colour-science"
+url = "https://github.com/colour-science/colour"
+licence = "BSD-3-Clause"
+
+[source.psu-geol615]
+title = "Propriétés mécaniques des roches et des sols, « Some Useful Numbers », cours GEOL 615, Penn State"
+url = "https://sites.psu.edu/tzhu/files/2016/10/Some-Useful-Numbers-1g1rkuu.pdf"
+licence = "faits cités"
+
+[source.openstax-young]
+title = "OpenStax, College Physics, module d'Young de matériaux courants"
+url = "https://openstax.org/details/books/college-physics-2e"
+licence = "CC-BY-4.0"
+
+[source.openstax-friction]
+title = "OpenStax, University Physics vol. 1, section 6.2, coefficients de frottement"
+url = "https://openstax.org/details/books/university-physics-volume-1"
+licence = "CC-BY-4.0"
+
+[source.wikipedia-friction]
+title = "Wikipédia (en), « Friction », coefficients approchés"
+url = "https://en.wikipedia.org/wiki/Friction"
+licence = "CC-BY-SA-4.0"
+
+[source.wikipedia-young]
+title = "Wikipédia (en), « Young's modulus »"
+url = "https://en.wikipedia.org/wiki/Young%27s_modulus"
+licence = "CC-BY-SA-4.0"
+
+[source.wikipedia-poisson]
+title = "Wikipédia (en), « Poisson's ratio »"
+url = "https://en.wikipedia.org/wiki/Poisson%27s_ratio"
+licence = "CC-BY-SA-4.0"
+
+[source.wikipedia-strength]
+title = "Wikipédia (en), « Ultimate tensile strength »"
+url = "https://en.wikipedia.org/wiki/Ultimate_tensile_strength"
+licence = "CC-BY-SA-4.0"
+
+[source.wikipedia-compressive]
+title = "Wikipédia (en), « Compressive strength »"
+url = "https://en.wikipedia.org/wiki/Compressive_strength"
+licence = "CC-BY-SA-4.0"
+
+[source.wikipedia-conductivity]
+title = "Wikipédia (en), « List of thermal conductivities »"
+url = "https://en.wikipedia.org/wiki/List_of_thermal_conductivities"
+licence = "CC-BY-SA-4.0"
+
+[source.wikipedia-heat]
+title = "Wikipédia (en), « Table of specific heat capacities »"
+url = "https://en.wikipedia.org/wiki/Table_of_specific_heat_capacities"
+licence = "CC-BY-SA-4.0"
+
+[source.wikipedia-mohs]
+title = "Wikipédia (en), « Mohs scale »"
+url = "https://en.wikipedia.org/wiki/Mohs_scale"
+licence = "CC-BY-SA-4.0"
+
+[source.wikipedia-density]
+title = "Wikipédia (en), « Density »"
+url = "https://en.wikipedia.org/wiki/Density"
+licence = "CC-BY-SA-4.0"
+
+[source.wikipedia-emissivity]
+title = "Wikipédia (en), « Emissivity »"
+url = "https://en.wikipedia.org/wiki/Emissivity"
+licence = "CC-BY-SA-4.0"
+
+[source.factbook-2005]
+title = "Bennett et Meepagala (2005), The Physics Factbook : rebond de billes lâchées de 92 cm sur du béton"
+url = "https://hypertextbook.com/facts/2006/restitution.shtml"
+licence = "faits cités"
+
+[source.springer-2022-cor]
+title = "Rebond mesuré d'une sphère d'acier de 30 mm, Computational Particle Mechanics (2022)"
+url = "https://doi.org/10.1007/s40571-022-00471-z"
+licence = "faits cités"
+
+[source.simpleengine]
+title = "Réglage choisi par SimpleEngine : ce n'est pas une mesure"
+url = "https://github.com/ThomasGJack/SimpleEngine"
+licence = "GPL-3.0-or-later"

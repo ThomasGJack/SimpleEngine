@@ -1,0 +1,46 @@
+# Fichier produit par tools/materials/import_sources.py : ne pas l'éditer à la main.
+version = 1
+family = "paper"
+temperature = 293.15
+
+[[material]]
+id = "newsprint"
+name_fr = "Papier journal"
+name_en = "Newsprint"
+tags = ["paper"]
+finish = "raw"
+color = { value = [0.624, 0.591, 0.503], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 650.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "paper"
+name_fr = "Papier d'imprimante"
+name_en = "Office paper"
+aliases = ["papier"]
+tags = ["paper"]
+finish = "raw"
+color = { value = [0.794, 0.834, 0.884], unit = "sRGB linear", source = "physicallybased" }
+density = { value = 690.0, unit = "kg/m3", source = "pnnl-15870", range = [690.0, 800.0], note = "sources en désaccord, marge élargie (physicallybased)" }
+emissivity = { value = 0.87, unit = "1", source = "wikipedia-emissivity", range = [0.86, 0.88] }
+ior = { value = 1.5, unit = "1", source = "physicallybased" }
+
+[[material]]
+id = "glossy_paper"
+name_fr = "Papier glacé"
+name_en = "Glossy paper"
+tags = ["paper"]
+finish = "polished"
+color = { value = [0.888, 0.888, 0.863], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1135.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "paperboard"
+name_fr = "Carton lamellé"
+name_en = "Laminated paperboard"
+aliases = ["carton", "cardboard"]
+tags = ["paper"]
+finish = "raw"
+color = { value = [0.434, 0.266, 0.122], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 480.0, unit = "kg/m3", source = "ashrae" }
+specific_heat = { value = 1380.0, unit = "J/(kg.K)", source = "ashrae" }
+thermal_conductivity = { value = 0.072, unit = "W/(m.K)", source = "ashrae" }

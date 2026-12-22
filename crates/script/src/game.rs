@@ -13,7 +13,7 @@ use se_i18n::Translator;
 ///
 /// Les fronts (`just_pressed`, `just_released`) sont gardés jusqu'au tick de scripts suivant :
 /// un appui court entre deux ticks n'est jamais perdu, et n'est vu qu'une fois.
-#[derive(Resource, Debug, Clone, Default, PartialEq)]
+#[derive(Resource, Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ScriptActions {
     known: BTreeSet<String>,
     pressed: BTreeSet<String>,
