@@ -211,6 +211,7 @@ fn main() -> Result<()> {
         let post = settings(*quality, o.set.as_ref())?;
         let mut engine = Engine::new(20.0)?;
         se_race::install(&mut engine)?;
+        se_terrain::install_terrain_solids(&mut engine, &assets)?;
         engine.load_scene(assets.join(&scene))?;
         let world = &mut engine.world;
         let path = Path::new(world);
