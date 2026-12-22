@@ -2,13 +2,13 @@
 
 use std::f32::consts::PI;
 
-use super::body::{AIR_IMPEDANCE, Form, HIGHEST};
+use super::body::{AIR_IMPEDANCE, Form, HIGHEST, bounded};
 use super::{Burst, SoundBody};
 
 /// Fréquence d'échantillonnage des sons calculés (Hz).
 pub const RATE: u32 = 48_000;
 /// Pression de référence des décibels (Pa).
-const QUIET: f32 = 2e-5;
+pub(super) const QUIET: f32 = 2e-5;
 /// Durée sur laquelle l'oreille juge un niveau (s) : pondération « Fast » des sonomètres.
 const FAST: f32 = 0.125;
 /// Durée maximale d'un son de choc (s).
@@ -56,17 +56,17 @@ pub struct Rendered {
 }
 
 /// Suite de nombres au hasard, la même pour la même graine.
-struct Dice(u32);
+pub(super) struct Dice(pub(super) u32);
 
 impl Dice {
-    fn next(&mut self) -> f32 {
+    pub(super) fn next(&mut self) -> f32 {
         // xorshift32
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 17;
         self.0 ^= self.0 << 5;
         self.0 as f32 / u32::MAX as f32
     }
-    fn signed(&mut self) -> f32 {
+    pub(super) fn signed(&mut self) -> f32 {
         self.next() * 2.0 - 1.0
     }
 }
@@ -107,11 +107,14 @@ fn meeting(a: &SoundBody, b: &SoundBody) -> (f32, f32, f32) {
     )
 }
 
+/// Un choc plus rapide (m/s) vient d'une physique qui a échappé au jeu.
+const FASTEST: f32 = 1000.0;
+
 /// Choc de deux objets à `speed` m/s. `seed` change le point touché, donc le dosage des
 /// vibrations, jamais leur hauteur.
 #[must_use]
 pub fn strike(a: &SoundBody, b: &SoundBody, speed: f32, seed: u32) -> Strike {
-    let speed = speed.max(1e-3);
+    let speed = bounded(speed, [1e-3, FASTEST]);
     let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9) | 1);
     let (radius, modulus, mass) = meeting(a, b);
     let grain = a.substance.grain.max(b.substance.grain);
@@ -350,7 +353,7 @@ fn add_grains(samples: &mut [f32], dice: &mut Dice, hz: f32, secs: f32, pressure
     }
 }
 
-fn normalize(mut samples: Vec<f32>, level: f32) -> Rendered {
+pub(super) fn normalize(mut samples: Vec<f32>, level: f32) -> Rendered {
     let peak = samples.iter().fold(1e-12_f32, |m, s| m.max(s.abs()));
     for s in &mut samples {
         *s /= peak;
@@ -478,6 +481,15 @@ pub fn scrape(
 }
 
 impl Scrape {
+    /// Bruit entretenu de ces vibrations.
+    pub(super) fn of(partials: Vec<Partial>, level: f32, seed: u32) -> Self {
+        Self {
+            partials,
+            level,
+            seed: seed.wrapping_mul(0x9E37_79B9) | 1,
+        }
+    }
+
     /// Calcule une boucle sans raccord audible.
     #[must_use]
     pub fn render(&self) -> Rendered {

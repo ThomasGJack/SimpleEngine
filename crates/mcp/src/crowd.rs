@@ -15,6 +15,17 @@ use crate::{Permission, ToolContent, ToolDef};
 /// Modèle de la foule de test (généré par `tools/blender/foule.py`, avec `_lod1` et `_lod2`).
 pub const TEST_MODEL: &str = "models/personnage_lod0.glb";
 
+/// Met dans le projet un modèle de foule fourni avec le moteur, et ses versions allégées.
+fn bring_model(assets: &std::path::Path, path: &str) -> Result<(), String> {
+    crate::dispatch::bring(assets, path)?;
+    if path == TEST_MODEL {
+        for lod in ["models/personnage_lod1.glb", "models/personnage_lod2.glb"] {
+            crate::dispatch::bring(assets, lod)?;
+        }
+    }
+    Ok(())
+}
+
 /// Définitions des outils de ce module.
 #[must_use]
 pub fn defs() -> Vec<ToolDef> {
@@ -273,6 +284,7 @@ fn spawn_test(ctx: &mut ToolContext<'_>, client: &str, args: &Map<String, Value>
     };
     for path in std::iter::once(&spawn.model).chain(&spawn.outfit) {
         crate::dispatch::safe_path(ctx.assets_root, path, "glb")?;
+        bring_model(ctx.assets_root, path)?;
         if !ctx.assets_root.join(path).is_file() {
             return Err(format!(
                 "modèle « {path} » introuvable dans « {} » (inspect_model pour vérifier)",
@@ -518,6 +530,7 @@ fn spawn_unique(ctx: &mut ToolContext<'_>, client: &str, args: &Map<String, Valu
     };
     for path in std::iter::once(&model).chain(outfits.iter().flatten()) {
         crate::dispatch::safe_path(ctx.assets_root, path, "glb")?;
+        bring_model(ctx.assets_root, path)?;
         if !ctx.assets_root.join(path).is_file() {
             return Err(format!(
                 "modèle « {path} » introuvable dans « {} »",

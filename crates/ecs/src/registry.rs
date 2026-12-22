@@ -620,11 +620,11 @@ mod tests {
         let mut world = World::new();
         let mut entity = world.spawn_empty();
         let err = registry
-            .insert(&mut entity, "Sprite", json!({"size": [1, 1]}))
+            .insert(&mut entity, "Sprite", json!({"size": "grand"}))
             .unwrap_err()
             .to_string();
         assert!(
-            err.starts_with("composant « Sprite » invalide") && err.contains("image"),
+            err.starts_with("composant « Sprite » invalide") && err.contains("grand"),
             "{err}"
         );
     }

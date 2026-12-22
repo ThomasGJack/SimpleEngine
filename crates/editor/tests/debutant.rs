@@ -1,0 +1,347 @@
+//! Parcours d'un débutant : ce qui bloquait en créant un jeu de zéro par le MCP.
+
+#![allow(clippy::unwrap_used)]
+
+mod commun;
+
+use commun::Bench;
+use editor::headless::HeadlessEditor;
+use editor::state::{EditorState, Severity};
+use se_mcp::ToolContent;
+use serde_json::json;
+
+fn text(parts: &[ToolContent]) -> String {
+    parts
+        .iter()
+        .filter_map(|p| match p {
+            ToolContent::Text(t) => Some(t.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn errors(bench: &mut Bench) -> Vec<String> {
+    bench.state.update(std::time::Duration::ZERO);
+    bench
+        .state
+        .console
+        .iter()
+        .filter(|l| l.severity == Severity::Error)
+        .map(|l| l.text.clone())
+        .collect()
+}
+
+/// Un script passe au niveau 2 en emportant le héros, puis recommence le niveau.
+#[test]
+fn a_script_changes_the_level() {
+    let mut bench = Bench::new("plateforme-2d");
+    bench.tool("new_scene", json!({ "confirm": true }));
+    bench.tool(
+        "create_entity",
+        json!({ "components": { "Name": "arrivee", "Transform": { "translation": [5, 0] }, "Sprite": { "size": [1, 1] } } }),
+    );
+    bench.tool(
+        "save_scene",
+        json!({ "path": "scenes/deux.sescene", "confirm": true }),
+    );
+    bench.tool("new_scene", json!({ "confirm": true }));
+    bench.tool(
+        "write_script",
+        json!({ "path": "porte.luau", "source": "function on_tick(self: number, dt: number)\n  if scene.current() == \"scenes/un.sescene\" then\n    scene.load(\"deux\", { self })\n  elseif not scene.current() then\n    error(\"pas de scène\")\n  end\nend\n" }),
+    );
+    bench.tool(
+        "create_entity",
+        json!({ "components": { "Name": "heros", "Transform": { "translation": [0, 0] }, "Script": { "path": "porte.luau" } } }),
+    );
+    bench.tool("save_scene", json!({ "path": "scenes/un.sescene" }));
+    // La scène ouverte s'enregistre sans chemin ni confirmation, comme avec Ctrl+S.
+    bench.tool(
+        "create_entity",
+        json!({ "components": { "Name": "decor" } }),
+    );
+    assert!(text(&bench.tool("save_scene", json!({}))).contains("un.sescene"));
+    bench.tool("step", json!({ "n": 3 }));
+    let list = text(&bench.tool("query_entities", json!({})));
+    assert!(list.contains("arrivee") && list.contains("heros"), "{list}");
+    assert!(!list.contains("decor"), "le niveau 1 est resté : {list}");
+    bench.tool("stop", json!({}));
+    let list = text(&bench.tool("query_entities", json!({})));
+    assert!(
+        list.contains("decor") && !list.contains("arrivee"),
+        "{list}"
+    );
+    assert_eq!(errors(&mut bench), Vec::<String>::new());
+}
+
+/// Jouer avec `press_action` sans avoir lancé la partie n'abîme pas la scène : Stop la rend.
+#[test]
+fn trying_the_game_does_not_change_the_scene() {
+    let mut bench = Bench::new("collecte-3d");
+    let start = bench.at("heros", "Transform3d", 0);
+    bench.press(&["move_right"], 10);
+    assert!(bench.at("heros", "Transform3d", 0) > start + 1.0);
+    bench.tool("stop", json!({}));
+    assert!((bench.at("heros", "Transform3d", 0) - start).abs() < 1e-4);
+    assert!(!text(&bench.tool("query_entities", json!({}))).contains("corps du heros"));
+}
+
+/// Le menu d'un jeu de voiture part avec lui quand on repart d'une scène vide.
+#[test]
+fn the_race_menu_leaves_with_the_race() {
+    let mut bench = Bench::new("jeu-de-voiture");
+    bench.tool("screenshot", json!({ "width": 320, "height": 180 }));
+    let open = |bench: &mut Bench| {
+        bench
+            .state
+            .engine
+            .world
+            .get_non_send::<se_ui::UiFlow>()
+            .is_some_and(|flow| flow.current().is_some())
+    };
+    assert!(open(&mut bench));
+    bench.tool("new_scene", json!({ "confirm": true }));
+    bench.tool(
+        "create_entity",
+        json!({ "components": { "Name": "sol", "Transform3d": {}, "Model3d": { "model": "@cube" } } }),
+    );
+    bench.tool("screenshot", json!({ "width": 320, "height": 180 }));
+    assert!(!open(&mut bench));
+}
+
+/// Le nom d'un niveau absent donne la liste des niveaux.
+#[test]
+fn a_missing_level_lists_the_others() {
+    let mut bench = Bench::new("plateforme-2d");
+    bench.tool(
+        "write_script",
+        json!({ "path": "porte.luau", "source": "function on_start(self: number) scene.load(\"nivo2\") end\n" }),
+    );
+    bench.tool(
+        "create_entity",
+        json!({ "components": { "Name": "porte", "Script": { "path": "porte.luau" } } }),
+    );
+    bench.tool("step", json!({ "n": 2 }));
+    let errors = errors(&mut bench).join("\n");
+    assert!(errors.contains("« nivo2 » introuvable"), "{errors}");
+    assert!(errors.contains("scenes/niveau1.sescene"), "{errors}");
+}
+
+/// Une image absente ne cache pas la scène : la capture se fait et dit laquelle.
+#[test]
+fn a_missing_image_does_not_hide_the_scene() {
+    let mut bench = Bench::new("plateforme-2d");
+    bench.tool(
+        "create_entity",
+        json!({ "components": { "Name": "panneau", "Transform": { "translation": [0, 2] }, "Sprite": { "image": "sprites/panno.png" } } }),
+    );
+    let shot = bench.tool("screenshot", json!({ "width": 320, "height": 180 }));
+    assert!(shot.iter().any(|p| matches!(p, ToolContent::Png(_))));
+    let said = text(&shot);
+    assert!(
+        said.contains("sprites/panno.png") && said.contains("panneau"),
+        "{said}"
+    );
+    bench.tool("screenshot", json!({ "width": 320, "height": 180 }));
+    let errors = errors(&mut bench);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+}
+
+/// Dans un projet neuf, un personnage et une foule se créent sans copier de fichier à la main.
+#[test]
+fn a_new_project_can_have_characters() {
+    let mut bench = Bench::new("plateforme-2d");
+    bench.tool(
+        "character_create",
+        json!({ "name": "Lina", "position": [0, 0, 0] }),
+    );
+    bench.tool("crowd_spawn_test", json!({ "count": 3 }));
+    assert!(
+        bench
+            .state
+            .assets_root
+            .join("characters/catalog.json")
+            .is_file()
+    );
+    bench.tool(
+        "create_entity",
+        json!({ "components": { "Name": "or", "Model3d": { "model": "@cube" }, "Material3d": { "color": [1, 0.8, 0.1, 1] } } }),
+    );
+    bench.tool("screenshot", json!({ "width": 320, "height": 180 }));
+    assert_eq!(errors(&mut bench), Vec::<String>::new());
+}
+
+/// Un menu ouvert par un script s'essaie dans l'éditeur, sans exporter le jeu.
+#[test]
+fn a_menu_opens_while_playing_in_the_editor() {
+    let mut bench = Bench::new("plateforme-2d");
+    let screen = json!({
+        "version": 1, "name": "accueil",
+        "root": { "type": "panel", "children": [{ "type": "text", "text": "Mon jeu", "size": 40 }] },
+    });
+    bench.tool("ui_write_screen", json!({ "screen": screen }));
+    bench.tool(
+        "write_script",
+        json!({ "path": "accueil.luau", "source": "function on_start(self: number) ui.open(\"accueil\") end\n" }),
+    );
+    bench.tool(
+        "create_entity",
+        json!({ "components": { "Name": "accueil", "Script": { "path": "accueil.luau" } } }),
+    );
+    bench.tool("step", json!({ "n": 2 }));
+    let current = bench
+        .state
+        .engine
+        .world
+        .get_non_send::<se_ui::UiFlow>()
+        .and_then(|flow| flow.current().map(str::to_owned));
+    assert_eq!(current.as_deref(), Some("accueil"));
+    assert_eq!(errors(&mut bench), Vec::<String>::new());
+}
+
+/// Pendant la lecture, la vue 2D suit la caméra du jeu ; Stop rend celle de l'éditeur. Une
+/// carte de tuiles se voit.
+#[test]
+fn the_2d_view_shows_tiles_and_follows_the_game_camera() {
+    let mut bench = Bench::new("plateforme-2d");
+    bench.tool("new_scene", json!({ "confirm": true }));
+    bench.tool(
+        "create_entity",
+        json!({ "components": {
+            "Name": "carte", "Transform": { "translation": [40, 0] },
+            "Tilemap": { "width": 2, "height": 2, "cell_size": [4, 4], "tileset": "@white", "tile_px": [4, 4], "columns": 1, "tiles": [1, 1, 1, 1] },
+        } }),
+    );
+    bench.tool(
+        "create_entity",
+        json!({ "components": { "Name": "camera", "Transform": { "translation": [44, 4] }, "Camera2d": { "height": 6 } } }),
+    );
+    // Le banc garde le dossier jusqu'à la fin.
+    let other = bench.dir.join("autre");
+    let state = std::mem::replace(
+        &mut bench.state,
+        EditorState::new(other.join("brouillon"), other.join("mcp.toml")).unwrap(),
+    );
+    let mut editor = HeadlessEditor::new(state, (1440, 900)).unwrap();
+    editor.set_render_scale(1.0);
+    editor.ui.welcome.open = false;
+    editor.frame().unwrap();
+    let edit = glam::Vec2::new(-3.0, 1.0);
+    editor.viewport.camera.position = edit;
+    editor.state.play();
+    for _ in 0..3 {
+        editor.frame().unwrap();
+    }
+    let shown = editor.viewport.camera;
+    assert_eq!(shown.position, glam::Vec2::new(44.0, 4.0));
+    assert!((shown.view_height - 6.0).abs() < 1e-3);
+    let image = editor.screenshot().unwrap();
+    let white = image
+        .rgba()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[..3].iter().all(|c| *c > 240))
+        .count();
+    assert!(
+        white > 100_000,
+        "la carte de tuiles ne se voit pas : {white} pixels"
+    );
+    editor.state.stop();
+    editor.frame().unwrap();
+    assert_eq!(editor.viewport.camera.position, edit);
+}
+
+/// Les outils de l'éditeur se trouvent aussi avec des mots de tous les jours.
+#[test]
+fn editor_tools_are_found_with_everyday_words() {
+    let mut bench = Bench::new("plateforme-2d");
+    for (query, tool) in [
+        ("ouvrir un projet", "open_project"),
+        ("jouer à deux en ligne", "play_multiplayer"),
+        ("jouer avec un ami", "play_multiplayer"),
+        ("créer un projet", "create_project"),
+    ] {
+        let found = bench.tool("find_tools", json!({ "query": query }));
+        let found: serde_json::Value = serde_json::from_str(&text(&found)).unwrap();
+        let names: Vec<&str> = found["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t["name"].as_str())
+            .take(4)
+            .collect();
+        assert!(names.contains(&tool), "« {query} » : {names:?}");
+    }
+}
+
+/// Les règles d'un jeu en ligne se lisent et se changent par le MCP de l'éditeur : elles sont
+/// dans une ressource du serveur, pas dans le dossier des scripts.
+#[test]
+fn online_rules_are_read_and_changed_from_the_editor() {
+    let mut bench = Bench::new("arene-multijoueur");
+    let path = "resources/arene/server/main.luau";
+    let list = text(&bench.tool("read_script", json!({})));
+    assert!(list.contains(path), "{list}");
+    let source = text(&bench.tool("read_script", json!({ "path": path })));
+    assert!(source.contains("POINTS_TO_WIN: number = 10"), "{source}");
+    let source = source.replace("POINTS_TO_WIN: number = 10", "POINTS_TO_WIN: number = 3");
+    let done = text(&bench.tool(
+        "write_script",
+        json!({ "path": path, "source": source, "confirm": true }),
+    ));
+    assert!(done.contains("serveur du jeu"), "{done}");
+    let assets = bench.state.assets_root.clone();
+    assert_eq!(std::fs::read_to_string(assets.join(path)).unwrap(), source);
+    assert!(!assets.join("scripts/resources").exists());
+    // Sans « resources/ » devant, comme sur le serveur.
+    let same = text(&bench.tool("read_script", json!({ "path": "arene/server/main.luau" })));
+    assert_eq!(same, source);
+
+    assert!(text(&bench.tool("list_resources", json!({}))).contains("arene"));
+    bench.tool(
+        "create_resource",
+        json!({ "name": "bonus", "server_scripts": ["server/main.luau"] }),
+    );
+    bench.tool(
+        "write_script",
+        json!({ "path": "bonus/server/main.luau", "source": "function on_start() end\n" }),
+    );
+    assert!(assets.join("resources/bonus/server/main.luau").is_file());
+}
+
+/// Sans caméra, le jeu montre son terrain, pas un gros plan du héros, et la capture le dit.
+#[test]
+fn a_scene_without_camera_shows_the_playground() {
+    let mut bench = Bench::new("plateforme-2d");
+    bench.tool("new_scene", json!({ "confirm": true }));
+    bench.tool(
+        "create_entity",
+        json!({ "components": { "Name": "vaisseau", "Transform": { "translation": [0, -4] }, "Sprite": { "size": [1, 1] } } }),
+    );
+    let size = json!({ "width": 160, "height": 90 });
+    let shot = bench.tool("screenshot", size.clone());
+    assert!(text(&shot).contains("Aucune Camera2d"), "{}", text(&shot));
+    let png = shot
+        .iter()
+        .find_map(|p| match p {
+            ToolContent::Png(png) => Some(png.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let image = se_render::ImageData::from_png_bytes(&png, "capture").unwrap();
+    let ship = image
+        .rgba()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[0] > 240)
+        .count();
+    // 1 m sur 10 m de haut : 9 pixels de côté.
+    assert!((60..110).contains(&ship), "{ship} pixels");
+    bench.tool(
+        "create_entity",
+        json!({ "components": { "Name": "camera", "Transform": {}, "Camera2d": { "height": 12 } } }),
+    );
+    assert!(!text(&bench.tool("screenshot", size)).contains("Aucune Camera2d"));
+}

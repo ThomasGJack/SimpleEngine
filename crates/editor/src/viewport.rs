@@ -62,6 +62,12 @@ pub struct Viewport {
     pub last_sprites: Vec<(se_command::EntityId, Sprite)>,
     asset_root: std::path::PathBuf,
     hud: Hud,
+    /// Rendu 2D éclairé : tilemaps, lumières, parallax, météo.
+    lit: Option<Box<(se_render2d::Renderer2d, client::view2d::Scene2d)>>,
+    /// Étendue du dernier dessin 2D éclairé (une carte de tuiles n'est pas un sprite).
+    lit_bounds: Option<(Vec2, Vec2)>,
+    /// Caméra d'édition, gardée pendant que la vue suit celle du jeu.
+    before_play: Option<Camera2d>,
     three: Option<View3d>,
     /// La dernière image était en 3D.
     pub is_3d: bool,
@@ -96,6 +102,9 @@ impl Viewport {
             last_sprites: Vec::new(),
             asset_root: asset_root.to_path_buf(),
             hud: Hud::new(asset_root),
+            lit: None,
+            lit_bounds: None,
+            before_play: None,
             three: None,
             is_3d: false,
             orbit: None,
@@ -123,7 +132,7 @@ impl Viewport {
         let mut next = Self::new(gpu, &self.asset_root);
         next.sprites.clear_color = self.sprites.clear_color;
         next.generation = self.generation + 1;
-        next.camera = self.camera;
+        next.camera = self.before_play.unwrap_or(self.camera);
         next.camera3d = self.camera3d;
         next.orbit = self.orbit.take();
         *self = next;
@@ -209,10 +218,10 @@ impl Viewport {
         self.last_models.clear();
         self.models_revision = None;
         // Rechargement à chaud des images modifiées (spritesheets du pixel art, PNG externes).
-        if self
+        let reload = self
             .last_reload_check
-            .is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(500))
-        {
+            .is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(500));
+        if reload {
             self.last_reload_check = Some(std::time::Instant::now());
             let sprites_renderer = &mut self.sprites;
             for (_, result) in self
@@ -234,11 +243,70 @@ impl Viewport {
             self.sprites.load_texture(gpu, &img).map(|id| (id, size))
         };
         let alpha = engine.alpha();
+        // Pendant la lecture, la vue est celle du jeu (composant Camera2d, `camera.follow`).
+        let game_view = game_camera
+            .then(|| se_script_api::camera::view_2d(&mut engine.world, alpha))
+            .flatten();
+        match game_view {
+            Some((center, height)) => {
+                self.before_play.get_or_insert(self.camera);
+                self.camera = Camera2d::new(center, height);
+            }
+            None if !game_camera => {
+                if let Some(camera) = self.before_play.take() {
+                    self.camera = camera;
+                }
+            }
+            None => {}
+        }
+        let advanced = client::view2d::has_advanced_2d(&mut engine.world);
         let mut sprites = collect_sprites(&mut engine.world, alpha, &mut self.textures, &mut load)
             .map_err(|e| format!("{e:#}"))?;
         // Associe chaque sprite à son entité (même ordre que `collect_sprites`).
         let ids = sprite_ids(engine);
         self.last_sprites = ids.into_iter().zip(sprites.iter().copied()).collect();
+        let content = if advanced {
+            let (renderer, scene) = self
+                .lit
+                .get_or_insert_with(|| {
+                    let mut renderer = se_render2d::Renderer2d::new(gpu, FORMAT);
+                    renderer.set_default_filter(TextureFilter::Nearest);
+                    Box::new((
+                        renderer,
+                        client::view2d::Scene2d::new(self.asset_root.clone()),
+                    ))
+                })
+                .as_mut();
+            if reload {
+                scene.reload_changed(renderer, gpu);
+            }
+            let time = client::view2d::scene_time(engine);
+            let content = scene
+                .collect(
+                    &mut engine.world,
+                    &engine.registry,
+                    alpha,
+                    time,
+                    renderer,
+                    gpu,
+                )
+                .map_err(|e| format!("{e:#}"))?;
+            sprites.clear();
+            Some(content)
+        } else {
+            None
+        };
+        self.lit_bounds = content.as_ref().and_then(client::view2d::World2d::bounds);
+        if game_camera && game_view.is_none() && self.before_play.is_none() {
+            // Aucune caméra dans la scène : la vue que le joueur aura.
+            self.before_play = Some(self.camera);
+            let shown: Vec<Sprite> = self.last_sprites.iter().map(|(_, s)| *s).collect();
+            let bounds = self
+                .lit_bounds
+                .or_else(|| client::view::sprite_bounds(&shown));
+            let aspect = size.0 as f32 / size.1 as f32;
+            self.camera = client::view2d::default_view(bounds, aspect);
+        }
         let Some((_, view, size)) = &self.target else {
             return Ok(());
         };
@@ -251,6 +319,13 @@ impl Viewport {
         };
         let hud = self.hud.sprites(&labels, &mut loader, &self.camera, *size);
         sprites.extend(hud.map_err(|e| format!("textes à l'écran : {e:#}"))?);
+        // Écrans du jeu (`.seui`) pendant la lecture.
+        if let Some(ui) = game_ui {
+            sprites.extend(
+                ui.sprites(&engine.world, &mut loader, &self.camera, *size)
+                    .map_err(|e| format!("écrans du jeu : {e}"))?,
+            );
+        }
         let mut encoder = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -260,9 +335,25 @@ impl Viewport {
             timer.poll(gpu, false);
             timer.begin(&mut encoder);
         }
-        self.sprites
-            .draw(gpu, &mut encoder, view, *size, &self.camera, &sprites)
-            .map_err(|e| e.to_string())?;
+        match (&content, &mut self.lit) {
+            (Some(content), Some(lit)) => {
+                let renderer = &mut lit.0;
+                let aspect = size.0 as f32 / size.1 as f32;
+                let shown = content.sprites(&self.camera, aspect);
+                let frame = content.frame(&self.camera, &shown, [0.05, 0.05, 0.08, 1.0]);
+                renderer
+                    .draw(gpu, &mut encoder, view, *size, &frame)
+                    .map_err(|e| e.to_string())?;
+                self.sprites
+                    .draw_over(gpu, &mut encoder, view, *size, &self.camera, &sprites)
+                    .map_err(|e| e.to_string())?;
+            }
+            _ => {
+                self.sprites
+                    .draw(gpu, &mut encoder, view, *size, &self.camera, &sprites)
+                    .map_err(|e| e.to_string())?;
+            }
+        }
         if let Some(timer) = self.timer.as_mut() {
             timer.end(&mut encoder);
         }
@@ -464,15 +555,26 @@ impl Viewport {
             .or_else(|| self.pick(world))
     }
 
+    /// La scène 2D a quelque chose à cadrer.
+    #[must_use]
+    pub fn has_content_2d(&self) -> bool {
+        !self.last_sprites.is_empty() || self.lit_bounds.is_some()
+    }
+
     /// Cadre la caméra sur toute la scène.
     pub fn frame_all(&mut self, aspect: f32) {
-        if let Some((min, max)) = client::view::sprite_bounds(
+        let sprites = client::view::sprite_bounds(
             &self
                 .last_sprites
                 .iter()
                 .map(|(_, s)| *s)
                 .collect::<Vec<_>>(),
-        ) {
+        );
+        let all = match (sprites, self.lit_bounds) {
+            (Some(a), Some(b)) => Some((a.0.min(b.0), a.1.max(b.1))),
+            (a, b) => a.or(b),
+        };
+        if let Some((min, max)) = all {
             let extent = (max - min).max(Vec2::splat(1.0));
             self.camera = Camera2d::new((min + max) * 0.5, extent.y.max(extent.x / aspect) * 1.2);
         }

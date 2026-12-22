@@ -197,6 +197,7 @@ La [référence de l'API](API-Luau) liste chaque fonction avec ses types, une ex
 | `timer`, `message`, `zone` | Attendre, parler aux autres scripts, savoir qui est là |
 | `physics` | Lancer un rayon, trouver ce qui est autour d'un point, pousser, changer une vitesse ou la gravité, relier deux objets (gond, corde, ressort) et commander leur moteur |
 | `material` | Donner une vraie matière à un objet (chêne, acier, béton…) : poids, frottement, son, aspect |
+| `scene` | Passer au niveau suivant, recommencer, revenir au menu |
 | `camera` | Placer la caméra, lui faire suivre un personnage, zoomer |
 | `ui` | Ouvrir et fermer un écran, lire et changer ses valeurs |
 | `nav` | Envoyer un personnage quelque part en évitant les obstacles |
@@ -257,6 +258,18 @@ end
 ```
 
 `player` est donné par la connexion : un client ne peut pas se faire passer pour un autre. Un joueur peut envoyer 32 messages par tick ; le reste est ignoré. En solo, les mêmes scripts marchent sans rien changer.
+
+### Changer de niveau
+
+Chaque niveau est une scène du dossier `scenes/`. Un script passe de l'une à l'autre :
+
+```lua
+function on_enter(self: number, other: number)
+    scene.load("niveau2", { other }) -- le héros continue, le reste change
+end
+```
+
+`scene.restart()` recommence le niveau. Le changement se fait au tick suivant. Les entités de la liste gardent leurs composants et ce qui leur est attaché. En ligne, la scène est celle du serveur et ces deux fonctions répondent par une erreur.
 
 ## Types annotés
 

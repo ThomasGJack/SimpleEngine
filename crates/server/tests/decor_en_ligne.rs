@@ -579,3 +579,55 @@ fn a_distant_lightning_bolt_is_seen_while_it_lasts() {
     assert!(t.translation.distance(to) > 300.0, "part de {t:?}");
     assert!(online.until(3, |o| bolts(o).is_none()), "éclair resté");
 }
+
+/// Ce qu'une IA ou un script pose pendant la partie est vu comme ce qui vient de la scène.
+#[test]
+fn things_placed_during_the_game_are_seen_too() {
+    let placed = [
+        ("PointLight", json!({"intensity": 40.0, "range": 12.0})),
+        ("Water", json!({"size": [6.0, 6.0]})),
+        ("ParticleEmitter", json!({"rate": 20.0})),
+        ("AudioEmitter", json!({"sound": "audio/pluie.ogg"})),
+        (
+            "Collider3d",
+            json!({"shape": {"box": {"half_extents": [1.0, 1.0, 0.1]}}}),
+        ),
+        (
+            "Billboard",
+            json!({"image": "sprites/arbre.png", "size": [2.0, 3.0]}),
+        ),
+    ];
+    let mut online = Online::start("pose", &[]);
+    assert!(online.until(10, |o| o.player.net.player().is_some()));
+    let mut history = se_command::CommandHistory::default();
+    for (i, (name, value)) in placed.iter().enumerate() {
+        let engine = &mut online.game.engine;
+        let mut components = serde_json::Map::new();
+        components.insert(
+            "Transform3d".into(),
+            json!({"translation": [i as f32, 0.0, 4.0]}),
+        );
+        components.insert((*name).into(), value.clone());
+        history
+            .execute(
+                &mut engine.world,
+                &engine.registry,
+                se_command::CommandSource::Mcp {
+                    client: "essai".into(),
+                    tool: "create_entity".into(),
+                },
+                se_command::Command::CreateEntity {
+                    scene_order: None,
+                    id: None,
+                    components: serde_json::from_value(Value::Object(components)).unwrap(),
+                },
+            )
+            .unwrap();
+    }
+    for (name, _) in &placed {
+        assert!(
+            online.until(5, |o| o.seen(name).is_some()),
+            "{name} jamais vu"
+        );
+    }
+}

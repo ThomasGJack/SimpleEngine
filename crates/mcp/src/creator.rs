@@ -424,7 +424,7 @@ impl ToolContext<'_> {
         resume(&mut self.engine.world, &file, &origin)?;
         reply(
             &json!({ "slot": slot, "meta": file.meta, "data": file.data, "entities": count }),
-            format!("{origin} reprise : {count} entités"),
+            format!("{origin} reprise : {}", se_command::count(count, "entité")),
         )
     }
 

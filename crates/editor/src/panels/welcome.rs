@@ -162,7 +162,8 @@ impl WelcomePage {
         ui.add_space(8.0);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
-            let width = (ui.available_width() - 24.0) / 3.0;
+            let count = TEMPLATES.len() as f32;
+            let width = (ui.available_width() - 12.0 * (count - 1.0)) / count;
             for (index, template) in TEMPLATES.iter().enumerate() {
                 let selected = self.template == index;
                 let frame = egui::Frame::new()
@@ -401,7 +402,8 @@ impl EditorUi {
                 let side = (ui.available_width() * 0.32).clamp(280.0, 420.0);
                 let height = ui.available_height();
                 ui.horizontal_top(|ui| {
-                    let left = ui.available_width() - side - 32.0;
+                    let left =
+                        ui.available_width() - side - 24.0 - 2.0 * ui.spacing().item_spacing.x;
                     ui.allocate_ui_with_layout(
                         egui::vec2(left, height),
                         Layout::top_down(Align::LEFT),
