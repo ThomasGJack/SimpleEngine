@@ -1844,11 +1844,22 @@ where
     for (entity, part) in crate::electric_view::lamps(world) {
         if let Some(place) = models.kept.place(entity, &scene.entities)
             && let Some(instance) = scene.instances.get_mut(place)
-            && let Some(look) = world.get::<se_ecs::Material3d>(entity)
         {
-            let mut look = crate::effects3d::material_override(look);
-            look.emissive = (Vec3::from(look.emissive) * part).to_array();
-            instance.material = Some(look);
+            if let Some(look) = world.get::<se_ecs::Material3d>(entity) {
+                let mut look = crate::effects3d::material_override(look);
+                look.emissive = (Vec3::from(look.emissive) * part).to_array();
+                instance.material = Some(look);
+            } else {
+                // Sans matériau à elle, c'est la lumière dessinée dans son modèle qui baisse :
+                // l'abat-jour de `@lampadaire` s'éteint avec le courant.
+                let look = instance
+                    .material
+                    .get_or_insert(se_render::MaterialOverride {
+                        keep_model_color: true,
+                        ..se_render::MaterialOverride::default()
+                    });
+                look.glow = part.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+            }
         }
     }
     if crate::electric_view::any(world) {
