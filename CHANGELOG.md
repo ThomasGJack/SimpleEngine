@@ -19,6 +19,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Modifié
 - Client : une touche utilisée par le jeu ne sert plus de raccourci à la fenêtre (Espace ne met plus en pause un jeu où l'on saute avec Espace).
+- **Phase 148 — zstd en Rust.** La compression des paquets réseau, des textures et des archives `.sepak` n'utilise plus la bibliothèque C mais un codec en Rust (`crates/zstd`, codec `structured-zstd`), y compris dans `zip`. Même format et mêmes tailles : les jeux déjà distribués et les fichiers existants restent lisibles. Les bibliothèques de chiffrement `ring` et `aws-lc` restent, faute d'équivalent Rust assez éprouvé (`docs/decisions.md`).
+- **Phase 148 — briques non Rust sous contrôle.** `docs/briques-non-rust.toml` liste chaque brique non Rust autorisée et sa raison ; un test lancé par la CI refuse toute brique hors liste.
 - **CI : dossier de compilation des runners internes limité à 60 Go.** Il est vidé au début du job quand il atteint cette taille ; les deux runners du PC fixe étaient montés à 280 Go. Guide : `docs/ci.md`.
 - **Site et wiki mis à jour avec le lot 3** : Maille Sylve, Alliage, Vitrail, Trait et Immersion dans le tableau des technologies maison du wiki ; Tamis disponible ; lien vers la page Réalité virtuelle depuis le site (VR testée sur casque simulé).
 - **Nouvelle ligne directrice.** `ROADMAP.md` ne contient plus que les règles, l'ordre et les phases à faire ; les phases terminées sont dans `docs/roadmap-archive.md`.
@@ -34,6 +36,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- Édition à plusieurs : une création faite par un invité au moment où l'hôte refuse une autre de ses modifications ne disparaît plus de son écran, et une ancienne modification rejouée ne remplace plus la suivante.
 - Édition à plusieurs : un éditeur invité ne peut plus écrire de fichier sur la machine des autres. Le filtre n'existait qu'à l'envoi.
 - Build : un script désigné par une scène (`Script.path`, relatif à `scripts/`) n'est plus pris pour un fichier inutilisé et retiré du jeu.
 - **Phase 105 — captures et occlusion fidèles.** Deux captures de la même scène sont identiques, avec ou sans occlusion et quel que soit l'ordre de chargement des modèles. En ville : plus de bandes sombres au pied des immeubles, de façades noires dans les ruelles, de ligne horizontale sur la route ni d'arêtes en dents de scie ; les objets fusionnés au loin gardent leur couleur. La fusion des objets lointains au début est répartie et parallèle. `set_render_effect` ne décrit que son propre effet, et le profil compte le temps d'envoi au GPU.

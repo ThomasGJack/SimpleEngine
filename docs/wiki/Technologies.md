@@ -49,7 +49,7 @@ SimpleEngine assemble des bibliothèques libres reconnues, chacune choisie pour 
 |---|---|---|
 | [`renet2`](https://github.com/UkoeHB/renet2) | Transport UDP fiable / non fiable | Faible latence, conçu pour les jeux |
 | Réplication maison | Envoie aux joueurs seulement ce qui change près d'eux | Zones d'intérêt par grille, deltas, positions sur 16 bits : moins de 20 Ko/s par joueur |
-| [`zstd`](https://github.com/gyscos/zstd-rs) | Compression | Paquets et archives plus petits |
+| [`structured-zstd`](https://github.com/structured-world/structured-zstd) | Compression zstd | Paquets et archives plus petits, sans bibliothèque C |
 | [PostgreSQL](https://www.postgresql.org) via [`sqlx`](https://github.com/launchbadge/sqlx) | Sauvegarde des joueurs et du monde | Base solide, sauvegarde par lots |
 
 ## Éditeur et outils
