@@ -1,13 +1,15 @@
 //! Phase 153 : rendu des liquides réels (étendues et cuves). Voir `liquid.wgsl`.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use glam::{Vec2, Vec3};
 use wgpu::util::DeviceExt;
 
-use super::{DEPTH_FORMAT, WaterSurface, depth_state, source};
+use super::{DEPTH_FORMAT, FlowMesh, FlowVertex, WaterSurface, depth_state, source};
 use crate::GpuContext;
 use crate::three::clouds::living_source;
+use crate::three::heat_glow;
 use crate::three::pipelines::{Job, Later};
 use crate::three::post::{
     HDR_FORMAT, INDIRECT_FORMAT, NORMAL_FORMAT, SPECULAR_FORMAT, SceneWrite, scene_targets,
@@ -23,6 +25,17 @@ const LUT_SIZE: usize = 64;
 const ROWS: usize = 3;
 /// Épaisseur optique au-delà de laquelle rien ne passe.
 const OPAQUE: f32 = 60.0;
+
+const FLOW_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: std::mem::size_of::<FlowVertex>() as u64,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &wgpu::vertex_attr_array![
+        0 => Float32x3, 1 => Float32x2, 2 => Float32x2, 3 => Float32x3
+    ],
+};
+
+/// Part de la surface d'une lave où la croûte vient de se fendre.
+const TORN: f32 = 0.08;
 
 type Row = [[f32; 4]; LUT_SIZE];
 
@@ -67,6 +80,27 @@ impl LiquidLook {
                 row(&shine),
             ]),
         }
+    }
+
+    /// Liquide brûlant : il luit selon sa température (K), sous une croûte si c'est une lave.
+    #[must_use]
+    pub fn at_kelvin(mut self, kelvin: f32) -> Self {
+        let mut rows = *self.rows;
+        for entry in &mut rows[ROWS - 1] {
+            entry[3] = kelvin;
+        }
+        self.rows = Arc::new(rows);
+        self
+    }
+
+    /// Lumière moyenne qu'il émet par sa surface (RVB linéaire, unités du moteur) ; `None` s'il
+    /// ne luit pas.
+    #[must_use]
+    pub fn radiance(&self) -> Option<Vec3> {
+        let kelvin = self.rows[ROWS - 1][0][3];
+        // Une lave ne montre sa vraie température que dans ses fentes (voir `crust`).
+        let share = if self.metal { 0.3 } else { TORN };
+        (kelvin > 700.0).then(|| Vec3::from(heat_glow(kelvin)) * share)
     }
 
     /// Eau de couleur imposée à la main : `color` en profondeur, atteinte en quelques mètres.
@@ -134,6 +168,7 @@ pub(crate) struct LiquidTargets<'a> {
 
 struct Pipelines {
     water: Later<wgpu::RenderPipeline>,
+    flow: Later<wgpu::RenderPipeline>,
     tank: Later<wgpu::RenderPipeline>,
     inside: Later<wgpu::RenderPipeline>,
 }
@@ -145,6 +180,14 @@ struct Background {
     depth: wgpu::TextureView,
     /// Normales et profondeur inutilisées, demandées par la passe qui compose le verre.
     glass: Option<[wgpu::TextureView; 4]>,
+}
+
+/// Maillage envoyé au GPU ; garder l'`Arc` garde aussi son adresse, qui sert de clé.
+struct FlowBuffers {
+    mesh: Arc<FlowMesh>,
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    used: bool,
 }
 
 /// Dessine les liquides par-dessus la scène opaque.
@@ -162,8 +205,17 @@ pub(crate) struct LiquidRenderer {
     looks: Vec<LiquidLook>,
     tables: Option<wgpu::TextureView>,
     items: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
-    /// Sommets à dessiner pour chaque étendue.
-    waters: Vec<u32>,
+    /// Ce qu'il faut dessiner pour chaque étendue.
+    waters: Vec<Shape>,
+    flows: HashMap<usize, FlowBuffers>,
+}
+
+/// Géométrie d'une étendue.
+enum Shape {
+    /// Grille calculée par le shader : nombre de sommets.
+    Grid(u32),
+    /// Maillages de `LiquidRenderer::flows`.
+    Flow(Vec<usize>),
 }
 
 fn texture_entry(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
@@ -259,6 +311,7 @@ impl LiquidRenderer {
             (
                 "se_render.liquid_copy",
                 &pipeline_layout("se_render.liquid_copy", &[Some(&copy_layout)]),
+                &[],
             ),
             (&copy_shader, "vs_copy", "fs_copy"),
             &[
@@ -286,6 +339,7 @@ impl LiquidRenderer {
             tables: None,
             items: Vec::new(),
             waters: Vec::new(),
+            flows: HashMap::new(),
         }
     }
 
@@ -303,23 +357,40 @@ impl LiquidRenderer {
         let known = self.looks.len();
         self.waters.clear();
         let mut uniforms = Vec::with_capacity(water.len() + tanks.len());
+        for buffers in self.flows.values_mut() {
+            buffers.used = false;
+        }
         for w in water {
             // La glace étouffe la houle.
             let waves = w.wave_height.max(0.0) * (1.0 - w.ice / 0.03).clamp(0.0, 1.0);
             let calm = w.river || waves <= 0.0;
             let grid = if calm { 1 } else { WATER_GRID };
-            self.waters.push(grid * grid * 6);
+            let shape = match &w.flowing {
+                None => Shape::Grid(grid * grid * 6),
+                Some(flowing) => Shape::Flow(self.upload_flow(&gpu.device, &flowing.meshes)),
+            };
+            self.waters.push(shape);
             let row = self.row(&w.look);
+            let (kind, lag, foams) = match &w.flowing {
+                Some(f) if f.drops => (3.0, f.lag, 0.0),
+                Some(f) => (2.0, f.lag, if f.foams { 1.0 } else { 0.0 }),
+                None if w.river => (1.0, 0.0, 1.0),
+                None => (0.0, 0.0, 1.0),
+            };
             let mut layers = [[0.0; 4]; MAX_TANK_LAYERS];
             layers[0] = [w.center.y, w.look.ior, metal(&w.look), row];
             uniforms.push(LiquidUniform {
-                center: w.center.extend(if w.river { 1.0 } else { 0.0 }).to_array(),
+                center: w.center.extend(kind).to_array(),
                 size: [w.size.x, w.depth, w.size.y, grid as f32],
                 flow: [w.flow.x, w.flow.y, waves, 0.0],
-                count: [1.0, w.ice.max(0.0), 0.0, 0.0],
+                count: match w.flowing {
+                    Some(_) => [1.0, lag, foams, 0.0],
+                    None => [1.0, w.ice.max(0.0), foams, 0.0],
+                },
                 layers,
             });
         }
+        self.flows.retain(|_, buffers| buffers.used);
         for t in tanks {
             let mut layers = [[0.0; 4]; MAX_TANK_LAYERS];
             for (slot, layer) in layers.iter_mut().zip(&t.layers) {
@@ -365,6 +436,39 @@ impl LiquidRenderer {
             });
             self.items.push((buffer, group));
         }
+    }
+
+    /// Envoie les maillages nouveaux ; renvoie leurs clés.
+    fn upload_flow(&mut self, device: &wgpu::Device, meshes: &[Arc<FlowMesh>]) -> Vec<usize> {
+        let buffer = |label, contents: &[u8], usage| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents,
+                usage,
+            })
+        };
+        let drawn = meshes.iter().filter(|m| !m.indices.is_empty());
+        drawn
+            .map(|mesh| {
+                let key = Arc::as_ptr(mesh) as usize;
+                let buffers = self.flows.entry(key).or_insert_with(|| FlowBuffers {
+                    mesh: Arc::clone(mesh),
+                    vertices: buffer(
+                        "se_render.flow_vertices",
+                        bytemuck::cast_slice(&mesh.vertices),
+                        wgpu::BufferUsages::VERTEX,
+                    ),
+                    indices: buffer(
+                        "se_render.flow_indices",
+                        bytemuck::cast_slice(&mesh.indices),
+                        wgpu::BufferUsages::INDEX,
+                    ),
+                    used: true,
+                });
+                buffers.used = true;
+                key
+            })
+            .collect()
     }
 
     /// Première ligne de table d'un aspect, ajouté s'il est nouveau.
@@ -496,23 +600,25 @@ impl LiquidRenderer {
         if self.pipelines.iter().any(|(n, _)| *n == samples) {
             return;
         }
-        let make = |label: &'static str,
-                    (vs, fs): (&'static str, &'static str),
-                    write,
-                    (depth, compare): (bool, wgpu::CompareFunction),
-                    cull| {
-            let (device, layout, shader) =
-                (device.clone(), self.layout.clone(), self.shader.clone());
-            Later::new(move || {
-                pipeline(
-                    &device,
-                    (label, &layout),
-                    (&shader, vs, fs),
-                    &scene_targets(None, write),
-                    (Some(depth_state(depth, compare)), cull, samples),
-                )
-            })
-        };
+        let make =
+            |label: &'static str,
+             (vs, fs): (&'static str, &'static str),
+             write,
+             (depth, compare): (bool, wgpu::CompareFunction),
+             cull,
+             buffers: &'static [Option<wgpu::VertexBufferLayout<'static>>]| {
+                let (device, layout, shader) =
+                    (device.clone(), self.layout.clone(), self.shader.clone());
+                Later::new(move || {
+                    pipeline(
+                        &device,
+                        (label, &layout, buffers),
+                        (&shader, vs, fs),
+                        &scene_targets(None, write),
+                        (Some(depth_state(depth, compare)), cull, samples),
+                    )
+                })
+            };
         let less = (true, wgpu::CompareFunction::Less);
         let pipelines = Pipelines {
             water: make(
@@ -521,6 +627,15 @@ impl LiquidRenderer {
                 SceneWrite::Surface,
                 less,
                 None,
+                &[],
+            ),
+            flow: make(
+                "se_render.liquid_flow",
+                ("vs_flow", "fs_water"),
+                SceneWrite::Surface,
+                less,
+                None,
+                &[Some(FLOW_LAYOUT)],
             ),
             // Faces arrière : une seule fois par pixel, caméra dedans ou dehors.
             tank: make(
@@ -529,6 +644,7 @@ impl LiquidRenderer {
                 SceneWrite::Surface,
                 less,
                 Some(wgpu::Face::Front),
+                &[],
             ),
             inside: make(
                 "se_render.liquid_inside",
@@ -536,6 +652,7 @@ impl LiquidRenderer {
                 SceneWrite::Veil,
                 (false, wgpu::CompareFunction::Always),
                 None,
+                &[],
             ),
         };
         self.pipelines.push((samples, pipelines));
@@ -545,6 +662,7 @@ impl LiquidRenderer {
     pub(crate) fn plan(&self, jobs: &mut Vec<Job>) {
         for (_, p) in &self.pipelines {
             p.water.plan(jobs);
+            p.flow.plan(jobs);
             p.tank.plan(jobs);
             p.inside.plan(jobs);
         }
@@ -560,7 +678,12 @@ impl LiquidRenderer {
     ) -> Vec<Item> {
         let holds = |w: &WaterSurface| {
             let d = Vec2::new(eye.x - w.center.x, eye.z - w.center.z).abs() * 2.0;
-            d.x < w.size.x && d.y < w.size.y && eye.y < w.center.y && eye.y > w.center.y - w.depth
+            let present = w.flowing.is_none() || w.depth > 0.0;
+            present
+                && d.x < w.size.x
+                && d.y < w.size.y
+                && eye.y < w.center.y
+                && eye.y > w.center.y - w.depth
         };
         let distance = |t: &TankSurface| {
             let half = Vec3::new(t.size.x / 2.0, 0.0, t.size.z / 2.0);
@@ -692,8 +815,24 @@ impl LiquidRenderer {
                     pass.set_pipeline(pipelines.inside.get());
                     pass.draw(0..3, 0..1);
                 }
-                pass.set_pipeline(pipelines.water.get());
-                pass.draw(0..self.waters.get(index).copied().unwrap_or(0), 0..1);
+                match self.waters.get(index) {
+                    Some(Shape::Grid(count)) => {
+                        pass.set_pipeline(pipelines.water.get());
+                        pass.draw(0..*count, 0..1);
+                    }
+                    Some(Shape::Flow(keys)) => {
+                        pass.set_pipeline(pipelines.flow.get());
+                        for flow in keys.iter().filter_map(|k| self.flows.get(k)) {
+                            pass.set_vertex_buffer(0, flow.vertices.slice(..));
+                            pass.set_index_buffer(
+                                flow.indices.slice(..),
+                                wgpu::IndexFormat::Uint16,
+                            );
+                            pass.draw_indexed(0..flow.mesh.indices.len() as u32, 0, 0..1);
+                        }
+                    }
+                    None => {}
+                }
             }
             Item::Tank(_) => {
                 pass.set_pipeline(pipelines.tank.get());
@@ -709,7 +848,11 @@ fn metal(look: &LiquidLook) -> f32 {
 
 fn pipeline(
     device: &wgpu::Device,
-    (label, layout): (&str, &wgpu::PipelineLayout),
+    (label, layout, buffers): (
+        &str,
+        &wgpu::PipelineLayout,
+        &[Option<wgpu::VertexBufferLayout<'_>>],
+    ),
     (shader, vs, fs): (&wgpu::ShaderModule, &str, &str),
     targets: &[Option<wgpu::ColorTargetState>],
     (depth, cull, samples): (Option<wgpu::DepthStencilState>, Option<wgpu::Face>, u32),
@@ -724,7 +867,7 @@ fn pipeline(
                 module: shader,
                 entry_point: Some(vs),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[],
+                buffers,
             },
             primitive: wgpu::PrimitiveState {
                 cull_mode: cull,

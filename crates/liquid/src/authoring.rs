@@ -96,11 +96,11 @@ pub struct Plan {
     pub summary: String,
 }
 
-fn library(world: &World) -> Result<Library, String> {
+pub(crate) fn library(world: &World) -> Result<Library, String> {
     MatterLibrary::of(world).map_err(|e| e.to_string())
 }
 
-fn liquid_id(library: &Library, name: &str) -> Result<String, String> {
+pub(crate) fn liquid_id(library: &Library, name: &str) -> Result<String, String> {
     let fluid = library.fluid(name).map_err(|e| e.to_string())?;
     let material = library.material(&fluid.id).map_err(|e| e.to_string())?;
     if material.is_gas() {
@@ -112,7 +112,7 @@ fn liquid_id(library: &Library, name: &str) -> Result<String, String> {
     Ok(fluid.id)
 }
 
-fn positive(name: &str, values: &[f32]) -> Result<(), String> {
+pub(crate) fn positive(name: &str, values: &[f32]) -> Result<(), String> {
     if values.iter().all(|v| v.is_finite() && *v > 0.0) {
         Ok(())
     } else {
@@ -122,7 +122,7 @@ fn positive(name: &str, values: &[f32]) -> Result<(), String> {
     }
 }
 
-fn finite(name: &str, values: &[f32]) -> Result<(), String> {
+pub(crate) fn finite(name: &str, values: &[f32]) -> Result<(), String> {
     if values.iter().all(|v| v.is_finite()) {
         Ok(())
     } else {
@@ -130,13 +130,13 @@ fn finite(name: &str, values: &[f32]) -> Result<(), String> {
     }
 }
 
-fn allocate(world: &mut World) -> EntityId {
+pub(crate) fn allocate(world: &mut World) -> EntityId {
     world
         .get_resource_or_insert_with(IdAllocator::default)
         .allocate()
 }
 
-fn json_of(value: &impl serde::Serialize) -> Result<Value, String> {
+pub(crate) fn json_of(value: &impl serde::Serialize) -> Result<Value, String> {
     serde_json::to_value(value).map_err(|e| e.to_string())
 }
 
@@ -360,7 +360,7 @@ fn walls(library: &Library, size: [f32; 3], tank: EntityId) -> Vec<Value> {
     .collect()
 }
 
-fn set(id: EntityId, name: &str, value: Value) -> Command {
+pub(crate) fn set(id: EntityId, name: &str, value: Value) -> Command {
     Command::SetComponent {
         id,
         name: name.to_owned(),
@@ -368,7 +368,7 @@ fn set(id: EntityId, name: &str, value: Value) -> Command {
     }
 }
 
-fn create(id: EntityId, components: Value) -> Command {
+pub(crate) fn create(id: EntityId, components: Value) -> Command {
     let components = match components {
         Value::Object(map) => map.into_iter().collect(),
         _ => Default::default(),
@@ -380,7 +380,7 @@ fn create(id: EntityId, components: Value) -> Command {
     }
 }
 
-fn move_and_rename(
+pub(crate) fn move_and_rename(
     world: &mut World,
     id: EntityId,
     position: Option<[f32; 3]>,
