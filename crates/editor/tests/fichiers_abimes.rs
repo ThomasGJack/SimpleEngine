@@ -1026,9 +1026,9 @@ fn workshop_formats(assets: &Path, scratch: &Path) -> Vec<Format> {
             let mut touch = se_input::TouchControls::new(layout);
             for (id, at) in [[0.1, 0.9], [0.9, 0.9], [0.5, 0.5]].into_iter().enumerate() {
                 touch.start(id as u64, at, 1.8);
-                touch.moved(id as u64, [at[0] + 0.05, at[1]]);
+                touch.moved(id as u64, [at[0] + 0.05, at[1]], 1.8);
             }
-            let _ = touch.outputs(1.8);
+            let _ = touch.outputs(1.8, 0.05);
             let _ = touch.shapes(1.8);
             Ok(())
         }),
