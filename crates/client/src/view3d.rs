@@ -1953,6 +1953,46 @@ mod tests {
     }
 
     #[test]
+    fn moving_entities_are_followed_until_they_stop() {
+        let registry = ComponentRegistry::with_base_components();
+        let mut world = World::new();
+        world.spawn((Model3d::new("a.glb"), Transform3d::from_xyz(1.0, 0.0, 0.0)));
+        let car = world
+            .spawn((Model3d::new("a.glb"), Transform3d::from_xyz(2.0, 0.0, 0.0)))
+            .id();
+        let mut models = SceneModels::new("/assets");
+        let mut frame = |world: &mut World| {
+            let mut load = |_: &Path| -> Result<ModelId, std::io::Error> { Ok(ModelId(3)) };
+            let scene = collect_3d(world, &registry, 0.5, &mut models, &mut load).unwrap();
+            scene
+                .movers()
+                .iter()
+                .map(|m| (scene.entities[m.instance as usize], m.key))
+                .collect::<Vec<_>>()
+        };
+        assert!(frame(&mut world).is_empty(), "rien ne bouge");
+        world.entity_mut(car).insert((
+            Transform3d::from_xyz(3.0, 0.0, 0.0),
+            se_core::PreviousTransform3d(Transform3d::from_xyz(2.0, 0.0, 0.0)),
+        ));
+        let moving = frame(&mut world);
+        assert_eq!(moving.len(), 1, "seule la voiture bouge : {moving:?}");
+        assert_eq!(moving[0].0, car);
+        // Arrêtée : encore suivie une image, pour finir son dernier déplacement.
+        world
+            .entity_mut(car)
+            .insert(se_core::PreviousTransform3d(Transform3d::from_xyz(
+                3.0, 0.0, 0.0,
+            )));
+        assert_eq!(
+            frame(&mut world),
+            moving,
+            "même identité d'une image à l'autre"
+        );
+        assert!(frame(&mut world).is_empty(), "arrêtée");
+    }
+
+    #[test]
     fn every_engine_setting_can_be_overridden_from_the_scene() {
         // Toutes les clés de PostSettings existent dans le composant (noms identiques).
         let mut full = serde_json::to_value(PostSettings::preset(Quality::Ultra)).unwrap();

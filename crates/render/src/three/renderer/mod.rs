@@ -355,6 +355,12 @@ impl Renderer3d {
         &self.post.last_settings
     }
 
+    /// Phase 124 : marge des hautes lumières sur un écran HDR, en multiples du blanc de
+    /// l'interface. Sans effet si le moteur n'a pas été créé pour une cible `Rgba16Float`.
+    pub fn set_hdr_headroom(&mut self, headroom: f32) {
+        self.post.set_headroom(headroom);
+    }
+
     /// Chemin de la LUT d'étalonnage chargée.
     #[must_use]
     pub fn lut_key(&self) -> Option<&str> {

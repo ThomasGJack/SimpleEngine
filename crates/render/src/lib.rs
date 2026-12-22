@@ -31,6 +31,7 @@ mod filter;
 mod gpu;
 mod gpu_health;
 mod gpu_timer;
+mod hdr;
 pub mod ktx2;
 mod mirror;
 mod offscreen;
@@ -53,6 +54,7 @@ pub use filter::TextureFilter;
 pub use gpu::{GpuContext, RayTracingSupport};
 pub use gpu_health::{GPU_STRICT_ENV, GpuHealth, GpuHealthReport, MAX_LOGGED_ERRORS};
 pub use gpu_timer::GpuTimer;
+pub use hdr::{HdrChoice, HdrRequest, HdrStatus};
 pub use mirror::MirrorWindow;
 pub use offscreen::{OffscreenRenderer, ReferenceImage, ReferenceReport};
 pub use perf_overlay::{

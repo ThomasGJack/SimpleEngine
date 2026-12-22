@@ -258,6 +258,13 @@ impl VelocityPass {
 /// Un objet à redessiner en maillage : modèle, niveau de détail, données.
 type MeshDraw = (u32, u8, MotionRaw);
 
+/// Objets d'une image : maillages exacts, boîtes (avec leur distance) et os.
+type VelocityDraws<'a> = (
+    &'a [(f32, MeshDraw)],
+    &'a [(f32, MotionRaw, BoxRaw)],
+    &'a [Mat4],
+);
+
 impl Renderer3d {
     /// Vitesse des objets de `frame` désignés par [`Frame3d::movers`] et des personnages de
     /// foule. `wanted` : un effet de l'image s'en sert (TAA, flou de mouvement).
@@ -448,7 +455,7 @@ impl Renderer3d {
         encoder: &mut wgpu::CommandEncoder,
         proj: Mat4,
         current: usize,
-        (meshes, boxes, joints): (&[(f32, MeshDraw)], &[(f32, MotionRaw, BoxRaw)], &[Mat4]),
+        (meshes, boxes, joints): VelocityDraws<'_>,
     ) {
         self.post.copy_depth(&gpu.device, encoder);
         let pass = self

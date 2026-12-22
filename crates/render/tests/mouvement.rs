@@ -132,8 +132,10 @@ fn drive(
     image.unwrap()
 }
 
+type Pixels = Vec<(u32, u32)>;
+
 /// Pixels juste derrière la voiture (elle roule vers la droite), et pixels de la voiture.
-fn areas(r: &mut OffscreenRenderer, cube: ModelId) -> (Vec<(u32, u32)>, Vec<(u32, u32)>) {
+fn areas(r: &mut OffscreenRenderer, cube: ModelId) -> (Pixels, Pixels) {
     let post = settings(AntiAliasing::Smaa);
     let mut still = |car| {
         r.render_3d(&Frame3d {

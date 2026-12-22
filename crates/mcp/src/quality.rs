@@ -13,8 +13,8 @@
 
 use se_command::{Command, EntityId, assign_ids, id_of};
 use se_ecs::{
-    AdvancedRendering, GpuCapabilities, PathTraceRequest, PresentMode, RayTracing,
-    ReferenceComparison, Upscaler,
+    AdvancedRendering, GpuCapabilities, HdrMode, HdrOutput, PathTraceRequest, PresentMode,
+    RayTracing, ReferenceComparison, Upscaler,
 };
 use serde_json::{Map, Value, json};
 
@@ -30,6 +30,8 @@ pub(crate) const TOOLS: &[&str] = &[
     "screenshot_path_traced",
     "compare_with_reference",
     "set_frame_pacing",
+    "set_hdr_output",
+    "get_hdr_output",
 ];
 
 pub(crate) fn defs() -> Vec<ToolDef> {
@@ -78,6 +80,25 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "set_hdr_output",
+            description: "Sortie HDR de la fenêtre du jeu (phase 124) : hautes lumières plus fortes que le blanc sur un écran HDR ; l'interface et les tons moyens ne changent pas. `mode` : off (défaut), auto (HDR si le système dit que l'écran est en mode HDR), on (même s'il ne dit rien). `paper_white` : luminance du blanc de l'interface en cd/m² (0 = réglage du système, sinon 80-1000). `peak` : luminance la plus forte (0 = celle de l'écran, sinon 100-10000). Seuls les champs donnés changent. La fenêtre rouvre son rendu en changeant de mode (moins d'une seconde). Les captures restent en sRGB. Vérifier avec get_hdr_output. Annulable.",
+            schema: object(
+                json!({
+                    "mode": { "type": "string", "enum": HdrMode::ALL.iter().map(|m| m.name()).collect::<Vec<_>>() },
+                    "paper_white": { "type": "number", "minimum": 0, "maximum": 1000 },
+                    "peak": { "type": "number", "minimum": 0, "maximum": 10000 }
+                }),
+                &[],
+            ),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "get_hdr_output",
+            description: "État de la sortie HDR de la fenêtre (phase 124) : active ou non et pourquoi, blanc de l'interface et pointe en cd/m², marge des hautes lumières (multiple du blanc), pointe annoncée par l'écran, réglage de la scène. L'état suit un changement en moins d'une seconde.",
+            schema: object(json!({}), &[]),
+            permission: Permission::Read,
         },
         ToolDef {
             name: "screenshot_path_traced",
@@ -333,6 +354,65 @@ impl ToolContext<'_> {
         Ok((vec![json_text(&value)], summary))
     }
 
+    fn set_hdr_output(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let mode = match args.get("mode") {
+            None | Some(Value::Null) => None,
+            Some(_) => Some(HdrMode::parse(arg_str(args, "mode")?)?),
+        };
+        let paper = number(args, "paper_white")?;
+        let peak = number(args, "peak")?;
+        if mode.is_none() && paper.is_none() && peak.is_none() {
+            return Err("rien à changer : donner mode, paper_white et/ou peak".to_owned());
+        }
+        let (value, q) = self.edit_quality(client, "set_hdr_output", |q| {
+            if let Some(m) = mode {
+                q.hdr = m;
+            }
+            if let Some(v) = paper {
+                q.hdr_paper_white = v;
+            }
+            if let Some(v) = peak {
+                q.hdr_peak = v;
+            }
+        })?;
+        let nits = |v: f32, auto: &str| {
+            if v > 0.0 {
+                format!("{v} cd/m²")
+            } else {
+                auto.to_owned()
+            }
+        };
+        let summary = format!(
+            "sortie HDR {} ; blanc de l'interface {}, pointe {}",
+            q.hdr.name(),
+            nits(q.hdr_paper_white, "du système"),
+            nits(q.hdr_peak, "de l'écran"),
+        );
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn get_hdr_output(&mut self) -> Out {
+        let setting = self.render_quality().map(|(_, q)| q).unwrap_or_default();
+        let output = self.engine.world.get_resource::<HdrOutput>().cloned();
+        let summary = match &output {
+            Some(HdrOutput(state)) => format!(
+                "sortie HDR : {}",
+                state["reason"].as_str().unwrap_or("état inconnu")
+            ),
+            None => "pas de fenêtre ici : l'image reste en sRGB".to_owned(),
+        };
+        let value = json!({
+            "output": output.map(|o| o.0),
+            "status": summary,
+            "settings": {
+                "mode": setting.hdr.name(),
+                "paper_white": setting.hdr_paper_white,
+                "peak": setting.hdr_peak,
+            },
+        });
+        Ok((vec![json_text(&value)], summary))
+    }
+
     /// Capture avec path tracing : échantillons et rebonds lus dans `args`, requête posée pour
     /// la capture puis retirée si elle n'a pas été consommée (scène 2D, erreur).
     fn capture_reference(
@@ -455,6 +535,8 @@ impl ToolContext<'_> {
             "screenshot_path_traced" => self.screenshot_path_traced(args),
             "compare_with_reference" => self.compare_with_reference(args),
             "set_frame_pacing" => self.set_frame_pacing(client, args),
+            "set_hdr_output" => self.set_hdr_output(client, args),
+            "get_hdr_output" => self.get_hdr_output(),
             _ => return None,
         })
     }

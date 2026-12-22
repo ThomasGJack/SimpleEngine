@@ -27,6 +27,7 @@ use crate::{GpuContext, ImageData, RenderError};
 pub(crate) const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Format du tampon des normales (xyz monde) + rugosité (w).
 pub(crate) const NORMAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// Bords et poids du SMAA, et image après le tone mapping sur un écran ordinaire.
 const LDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 /// Phase 96 : AO flouté + Z caméra du texel.
@@ -56,6 +57,9 @@ pub(crate) struct PostUniform {
     bloom: [f32; 4],
     grading: [f32; 4],
     grading2: [f32; 4],
+    grading_shadows: [f32; 4],
+    grading_midtones: [f32; 4],
+    grading_highlights: [f32; 4],
     fx: [f32; 4],
     dof: [f32; 4],
     motion: [f32; 4],
@@ -205,7 +209,7 @@ pub(crate) struct Targets {
 }
 
 impl Targets {
-    fn new(device: &wgpu::Device, layout: TargetLayout) -> Self {
+    fn new(device: &wgpu::Device, layout: TargetLayout, display: wgpu::TextureFormat) -> Self {
         let TargetLayout {
             size,
             post_size,
@@ -273,8 +277,8 @@ impl Targets {
             .half_res
             .then(|| make("se_render.ssr", effect, HDR_FORMAT, 1, 1));
         let ldr = [
-            make("se_render.ldr_a", post_size, LDR_FORMAT, 1, 1),
-            make("se_render.ldr_b", post_size, LDR_FORMAT, 1, 1),
+            make("se_render.ldr_a", post_size, display, 1, 1),
+            make("se_render.ldr_b", post_size, display, 1, 1),
         ];
         let edges = make("se_render.smaa_edges", post_size, LDR_FORMAT, 1, 1);
         let weights = make("se_render.smaa_weights", post_size, LDR_FORMAT, 1, 1);
@@ -407,7 +411,12 @@ pub(crate) struct PostProcessor {
     _lut_texture: Option<wgpu::Texture>,
     lut_key: Option<String>,
     pub targets: Option<Targets>,
-    srgb_target: bool,
+    /// La cible attend des couleurs linéaires (format sRGB, ou flottant en HDR).
+    linear_target: bool,
+    /// Phase 124 : format de l'image après le tone mapping (flottant en HDR).
+    display_format: wgpu::TextureFormat,
+    /// Phase 124 : marge des hautes lumières (1 = écran ordinaire).
+    headroom: f32,
     frame_index: u32,
     prev_view_proj: Option<Mat4>,
     exposure_cur: usize,
@@ -518,6 +527,9 @@ impl PostProcessor {
             },
             alpha: wgpu::BlendComponent::REPLACE,
         };
+        // Phase 124 : une cible flottante est une sortie HDR (linéaire, au-delà de 1).
+        let hdr_target = target_format == HDR_FORMAT;
+        let display_format = if hdr_target { HDR_FORMAT } else { LDR_FORMAT };
         let pipelines = Pipelines {
             ssao: pipe(&ssao, "fs_ssao", AO_FORMAT, None),
             ssao_blur: pipe(&ssao, "fs_ssao_blur", AO_BLUR_FORMAT, None),
@@ -530,11 +542,11 @@ impl PostProcessor {
             bloom_prefilter: pipe(&bloom, "fs_prefilter", HDR_FORMAT, None),
             bloom_down: pipe(&bloom, "fs_down", HDR_FORMAT, None),
             bloom_up: pipe(&bloom, "fs_up", HDR_FORMAT, Some(additive)),
-            composite: pipe(&composite, "fs_composite", LDR_FORMAT, None),
-            fxaa: pipe(&aa, "fs_fxaa", LDR_FORMAT, None),
+            composite: pipe(&composite, "fs_composite", display_format, None),
+            fxaa: pipe(&aa, "fs_fxaa", display_format, None),
             smaa_edges: pipe(&aa, "fs_smaa_edges", LDR_FORMAT, None),
             smaa_weights: pipe(&aa, "fs_smaa_weights", LDR_FORMAT, None),
-            smaa_blend: pipe(&aa, "fs_smaa_blend", LDR_FORMAT, None),
+            smaa_blend: pipe(&aa, "fs_smaa_blend", display_format, None),
             final_pass: pipe(&final_module, "fs_final", target_format, None),
             ssr: pipe(&lighting, "fs_ssr", HDR_FORMAT, None),
             composite_out: pipe(&composite, "fs_composite_out", target_format, None),
@@ -638,7 +650,9 @@ impl PostProcessor {
             _lut_texture: None,
             lut_key: None,
             targets: None,
-            srgb_target: target_format.is_srgb(),
+            linear_target: target_format.is_srgb() || hdr_target,
+            display_format,
+            headroom: 1.0,
             frame_index: 0,
             prev_view_proj: None,
             exposure_cur: 0,
@@ -681,6 +695,15 @@ impl PostProcessor {
         swap(&mut self.exposure_cur, &mut other.exposure_cur);
         swap(&mut self.history_cur, &mut other.history_cur);
         swap(&mut self.motion, &mut other.motion);
+    }
+
+    /// Phase 124 : marge des hautes lumières ; reste à 1 si la cible n'est pas flottante.
+    pub(crate) fn set_headroom(&mut self, headroom: f32) {
+        self.headroom = if self.display_format == HDR_FORMAT && headroom.is_finite() {
+            headroom.clamp(1.0, 125.0)
+        } else {
+            1.0
+        };
     }
 
     /// Phase 124 : caméra de l'image précédente, si un historique existe.
@@ -737,7 +760,7 @@ impl PostProcessor {
     /// Prépare les tampons pour une disposition donnée (résolutions, MSAA, bloom).
     pub fn ensure_targets(&mut self, device: &wgpu::Device, layout: TargetLayout) {
         if self.targets.as_ref().is_none_or(|t| t.layout != layout) {
-            self.targets = Some(Targets::new(device, layout));
+            self.targets = Some(Targets::new(device, layout, self.display_format));
             // Historique neuf : la TAA repart de l'image courante.
             self.prev_view_proj = None;
             self.motion.clear();
@@ -839,6 +862,7 @@ impl PostProcessor {
             let (w, h) = (s.0.max(1) as f32, s.1.max(1) as f32);
             [w, h, 1.0 / w, 1.0 / h]
         };
+        let tone = |[r, g, b]: [f32; 3], w: f32| [r, g, b, w];
         let light_view = (f.view * f.light_dir.normalize_or(Vec3::NEG_Y).extend(0.0)).truncate();
         PostUniform {
             view_proj: m(view_proj),
@@ -850,7 +874,15 @@ impl PostProcessor {
             size: sz(size),
             out_size: sz(out),
             frame: [f.time, f.dt.max(0.0), self.frame_index as f32, flag(reset)],
-            jitter: [f.jitter_uv[0], f.jitter_uv[1], 0.0, 0.0],
+            jitter: {
+                let encoded = 1.055 * self.headroom.powf(1.0 / 2.4) - 0.055;
+                [
+                    f.jitter_uv[0],
+                    f.jitter_uv[1],
+                    self.headroom,
+                    encoded.max(1.0),
+                ]
+            },
             exposure: [
                 flag(s.exposure.auto),
                 s.exposure.compensation,
@@ -881,6 +913,9 @@ impl PostProcessor {
                     Tonemap::Agx => 3.0,
                 },
             ],
+            grading_shadows: tone(s.color_grading.shadows, s.color_grading.vibrance),
+            grading_midtones: tone(s.color_grading.midtones, s.color_grading.hue.to_radians()),
+            grading_highlights: tone(s.color_grading.highlights, 0.0),
             fx: [
                 if s.vignette.enabled {
                     s.vignette.intensity.clamp(0.0, 1.0)
@@ -925,7 +960,7 @@ impl PostProcessor {
             ],
             misc: [
                 s.sharpen,
-                flag(self.srgb_target),
+                flag(self.linear_target),
                 flag(f.keep_alpha),
                 self.lut.as_ref().map_or(16.0, |(_, n)| *n as f32),
             ],
@@ -1367,8 +1402,8 @@ mod tests {
 
     #[test]
     fn uniform_matches_wgsl_size() {
-        // 6 matrices + 18 vecteurs, comme `struct Post` dans common.wgsl.
-        assert_eq!(std::mem::size_of::<PostUniform>(), 6 * 64 + 18 * 16);
+        // 6 matrices + 21 vecteurs, comme `struct Post` dans common.wgsl.
+        assert_eq!(std::mem::size_of::<PostUniform>(), 6 * 64 + 21 * 16);
     }
 
     #[test]

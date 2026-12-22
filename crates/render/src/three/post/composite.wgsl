@@ -46,6 +46,39 @@ fn tonemap(c: vec3<f32>) -> vec3<f32> {
     return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+// Phase 124 : sur un écran HDR, les tons sombres et moyens restent ceux de l'image ordinaire ;
+// au-dessus, la même courbe étirée jusqu'à la marge de l'écran prend le relais.
+fn tonemap_display(c: vec3<f32>) -> vec3<f32> {
+    let sdr = tonemap(c);
+    let headroom = post.jitter.z;
+    if headroom <= 1.001 {
+        return sdr;
+    }
+    let wide = max(sdr, headroom * tonemap(c / headroom));
+    let level = max(sdr.r, max(sdr.g, sdr.b));
+    return mix(sdr, wide, smoothstep(0.35, 0.95, level));
+}
+
+// Phase 124 : étalonnage par zone de luminosité, teinte et vibrance.
+fn grade_tones(c: vec3<f32>) -> vec3<f32> {
+    let l = luma(c);
+    let dark = 1.0 - smoothstep(0.0, 0.5, l);
+    let bright = smoothstep(0.5, 1.0, l);
+    var g = c + 0.25 * (post.grading_shadows.rgb * dark
+        + post.grading_midtones.rgb * (1.0 - dark - bright)
+        + post.grading_highlights.rgb * bright);
+    let hue = post.grading_midtones.w;
+    if hue != 0.0 {
+        // Rotation autour de l'axe des gris.
+        let axis = vec3<f32>(0.57735027);
+        g = g * cos(hue) + cross(axis, g) * sin(hue) + axis * dot(axis, g) * (1.0 - cos(hue));
+    }
+    // Vibrance : sature surtout les couleurs ternes, épargne celles qui sont déjà vives.
+    let spread = max(g.r, max(g.g, g.b)) - min(g.r, min(g.g, g.b));
+    let boost = 1.0 + post.grading_shadows.w * (1.0 - clamp(spread, 0.0, 1.0));
+    return mix(vec3<f32>(luma(g)), g, boost);
+}
+
 // LUT en bande : N tuiles N×N côte à côte (bleu = tuile, rouge = x, vert = y).
 fn apply_lut(c: vec3<f32>) -> vec3<f32> {
     let n = post.misc.w;
@@ -84,7 +117,8 @@ fn composite(in: FsIn) -> vec4<f32> {
         ev += log2(EXPOSURE_KEY) - avg;
     }
     color *= exp2(ev);
-    color = tonemap(color);
+    color = tonemap_display(color);
+    let top = vec3<f32>(post.jitter.w);
     var g = linear_to_srgb(color);
     if post.grading2.x > 0.5 {
         // Balance des blancs simple (température / teinte).
@@ -93,9 +127,11 @@ fn composite(in: FsIn) -> vec4<f32> {
         g = (g - 0.5) * post.grading.x + 0.5;
         let l = luma(g);
         g = mix(vec3<f32>(l), g, post.grading.y);
-        g = clamp(g, vec3<f32>(0.0), vec3<f32>(1.0));
+        g = clamp(grade_tones(g), vec3<f32>(0.0), top);
         if post.grading2.y > 0.5 {
-            g = mix(g, apply_lut(g), post.grading2.z);
+            // Au-delà du blanc (HDR), la LUT s'applique à la couleur ramenée à 1.
+            let over = max(1.0, max(g.r, max(g.g, g.b)));
+            g = mix(g, apply_lut(g / over) * over, post.grading2.z);
         }
     }
     if post.fx.x > 0.0 {
@@ -113,7 +149,7 @@ fn composite(in: FsIn) -> vec4<f32> {
     if post.misc.z > 0.5 {
         alpha = textureSampleLevel(src_tex, point_sampler, in.uv, 0.0).a;
     }
-    return vec4<f32>(clamp(g, vec3<f32>(0.0), vec3<f32>(1.0)), alpha);
+    return vec4<f32>(clamp(g, vec3<f32>(0.0), top), alpha);
 }
 
 @fragment
