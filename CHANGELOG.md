@@ -89,6 +89,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - Les cuves de liquide s'affichent dans la vue 3D de l'éditeur : elles n'apparaissaient que dans le jeu.
 - **Piles agitées dans les très grandes scènes.** Quand le budget de la physique réduit le nombre de sous-pas, la fermeté des contacts baisse avec lui : les piles se posent et s'endorment, au lieu de trembler sans fin et de garder la scène au-dessus de son budget.
 - **Déplacer un objet dans une grande scène 3D.** Bouger un seul cube faisait refaire la structure de rayons de tous les cubes et tout le champ de lumière de Lueur. Seul l'objet déplacé est refait maintenant, et seule la partie du champ qu'il quitte ou rejoint ; l'image est la même au bit près.
+- Deux rapports d'assets (`asset_report`) demandés en même temps ne s'effacent plus l'un l'autre.
 - Un personnage qui se relève ne traverse plus le décor avec un bras ou une jambe, et son mouvement n'a plus d'à-coup quand la physique rend la main à l'animation.
 - **Cônes intégrés.** Le disque du dessous des cônes (sapins) était tourné vers l'intérieur et ne se voyait pas.
 - **Copies numérotées.** Une copie s'appelle « chaise 2 », « chaise 3 » au lieu de « chaise (copie) (copie) ».
