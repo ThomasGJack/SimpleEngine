@@ -14,7 +14,7 @@ use glam::{Quat, Vec2, Vec3};
 use se_physics::{Collider3d, ColliderShape3d, CollisionLayer, ShapePart3d, Shared, SolidShape};
 use serde::{Deserialize, Serialize};
 
-use crate::damage::parts::{Named, Role, named};
+use crate::damage::parts::{Layout, Named, Role, named};
 use crate::error::VehicleError;
 use crate::flat;
 use crate::params::{VehicleKind, VehicleParams};
@@ -317,7 +317,7 @@ impl VehicleHull {
         if !follows_model(params) || path.is_empty() {
             return None;
         }
-        type Key = (String, [u32; 3], u32, bool);
+        type Key = (String, [u32; 3], u32, bool, u32);
         type Seen = (Option<SystemTime>, Option<VehicleHull>);
         static KNOWN: Mutex<BTreeMap<Key, Seen>> = Mutex::new(BTreeMap::new());
         /// Enveloppes gardées au plus.
@@ -330,6 +330,7 @@ impl VehicleHull {
             scale.to_array().map(f32::to_bits),
             lowest.to_bits(),
             wheels,
+            ride_height(params).map_or(0, f32::to_bits),
         );
         let date = model_date(path);
         let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
@@ -339,10 +340,13 @@ impl VehicleHull {
             return hull.clone();
         }
         let hull = model_bytes(path)
-            .and_then(|bytes| body_triangles(&bytes, wheels).ok())
-            .and_then(|mut body| {
+            .and_then(|bytes| {
+                let lift = settle_glb(params, &bytes);
+                Some((body_triangles(&bytes, wheels).ok()?, lift))
+            })
+            .and_then(|(mut body, lift)| {
                 for p in body.iter_mut().flatten() {
-                    *p *= scale;
+                    *p = (*p + Vec3::Y * lift) * scale;
                 }
                 Self::of_triangles(path, &body, lowest)
             });
@@ -504,6 +508,42 @@ impl VehicleHull {
         ready.insert(key, parts.clone());
         parts
     }
+}
+
+/// Garde au sol simulée d'une voiture.
+fn ride_height(params: &VehicleParams) -> Option<f32> {
+    match params {
+        VehicleParams::Car(p) => Some(p.ride_height),
+        VehicleParams::RealCar(p) => Some(p.ride_height),
+        _ => None,
+    }
+}
+
+/// Hauteur (m) à ajouter à la caisse pour qu'à l'arrêt ses roues, telles que le modèle les
+/// place, touchent le sol : l'origine d'un modèle de Blender n'est pas toujours à la garde au
+/// sol simulée.
+///
+/// `wheels` : hauteur du centre et rayon de chaque roue du modèle. L'image et la forme des
+/// chocs partagent ce calcul.
+pub fn settle(params: &VehicleParams, wheels: impl Iterator<Item = (f32, f32)>) -> f32 {
+    let Some(height) = ride_height(params) else {
+        return 0.0;
+    };
+    let (sum, count) = wheels.fold((0.0, 0.0f32), |(sum, count), (center, radius)| {
+        (sum + radius - center - height, count + 1.0)
+    });
+    (sum / count.max(1.0)).clamp(-0.15, 0.15)
+}
+
+/// [`settle`] pour le contenu d'un `.glb`.
+#[must_use]
+pub fn settle_glb(params: &VehicleParams, glb: &[u8]) -> f32 {
+    let layout = Layout::of_glb(glb);
+    let wheels = Role::WHEELS
+        .iter()
+        .filter_map(|role| layout.as_ref()?.places.get(role))
+        .map(|p| (p.center().y, ((p.high.y - p.low.y) * 0.5).max(0.05)));
+    settle(params, wheels)
 }
 
 /// L'enveloppe suit le modèle : tout ce qui a une caisse. Les ailes d'un avion passent

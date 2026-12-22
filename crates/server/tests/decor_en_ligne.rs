@@ -413,6 +413,7 @@ const SERVER_ONLY: &[&str] = &[
     "GroundEdit",
     "HeatSource",
     "HeatState",
+    "HelmKeys",
     "Herd",
     "HerdMember",
     "Inventory",
@@ -508,6 +509,7 @@ const SERVER_ONLY: &[&str] = &[
     "VehicleState",
     "Vitals",
     "Wallet",
+    "Wildfire",
     "WorldObject",
     "Zone",
     // Lèvres et visage capturés : rien ne les fait encore parler sur un serveur.
@@ -647,4 +649,50 @@ fn things_placed_during_the_game_are_seen_too() {
             "{name} jamais vu"
         );
     }
+}
+
+/// Un incendie de prairie est vu des joueurs, même loin, et disparaît quand il est éteint.
+#[test]
+fn a_grass_fire_is_seen_by_the_players() {
+    let mut online = Online::start(
+        "incendie",
+        &[
+            json!({"components": {
+                "Environment": {"year": {"day": 220.0, "seconds_per_day": 86400.0}},
+                "Climate": {"rain": 0.0},
+            }}),
+            at(
+                150.0,
+                json!({"Planting": {
+                    "area": [120.0, 120.0],
+                    "plants": [{"species": "grass", "density": 1.0}],
+                }}),
+            ),
+        ],
+    );
+    assert!(online.until(15, |o| o.seen("PlantView").is_some()));
+    let world = &mut online.game.engine.world;
+    for mut life in world.query::<&mut se_ecs::PlantLife>().iter_mut(world) {
+        for z in &mut life.zones {
+            (z.grass, z.water) = (400.0, 0.0);
+        }
+    }
+    let lit = se_heat::light_plants(world, Vec3::new(150.0, 0.0, 0.0), 6.0);
+    assert_eq!(lit.len(), 1);
+    let mut fire = Value::Null;
+    let burning = online.until(15, |o| {
+        fire = o.seen("WildfireView").unwrap_or_default();
+        fire[0]["power"].as_f64().is_some_and(|p| p > 100.0)
+    });
+    assert!(burning, "{fire}");
+    let world = &mut online.game.engine.world;
+    let mut q = world
+        .query_filtered::<bevy_ecs::entity::Entity, bevy_ecs::query::With<se_ecs::WildfireView>>();
+    let found: Vec<_> = q.iter(world).collect();
+    for e in found {
+        world
+            .entity_mut(e)
+            .remove::<(se_ecs::Wildfire, se_ecs::WildfireView)>();
+    }
+    assert!(online.until(10, |o| o.seen("WildfireView").is_none()));
 }

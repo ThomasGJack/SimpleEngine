@@ -35,7 +35,8 @@ La durée du jour, la hauteur du soleil, la neige et la météo suivent la date 
 | `plants_state` | nombre, taille, étape, eau du sol, récolte possible |
 | `plants_water`, `plants_set` | arroser une fois, ou un peu chaque jour |
 | `plants_harvest` | récolter ce qui est mûr, en kilos |
-| `plants_cut`, `plants_burn` | couper ou brûler, en entier ou autour d'un point |
+| `plants_cut`, `plants_burn` | couper ou brûler d'un coup, en entier ou autour d'un point |
+| `plants_ignite`, `plants_extinguish` | allumer un vrai incendie qui avance seul, l'éteindre |
 | `plants_sow` | ressemer un champ |
 
 Une plante a besoin d'eau, de lumière et de chaleur. Sans eau, un champ sèche puis meurt. Une forêt coupée ou brûlée repousse aux printemps suivants.
@@ -53,3 +54,15 @@ Seules les zones proches d'un joueur sont calculées chaque jour. Les autres att
 Tout s'écrit aussi en Luau : `season.set`, `plants.create`, `animals.add`… Voir l'[API Luau](API-Luau).
 
 Pas encore fait : la fonte des neiges ne gonfle pas les rivières (elle attend l'eau à grande échelle).
+
+## Incendies
+
+« Mets le feu à la forêt » suffit : `plants_ignite` allume, et le feu avance ensuite tout seul pendant que le jeu tourne.
+
+- **Ce qui le fait avancer :** l'herbe et les feuilles mortes, l'air sec, le vent, la montée. Une prairie de fin d'été part vite, une prairie verte de printemps ne prend pas.
+- **Ce qui l'allume :** `plants_ignite`, un objet en flammes, la lave, la foudre d'un orage.
+- **Ce qui l'arrête :** la pluie, un jet d'eau (`spray_create`), un terrain sans plantes, l'eau, la neige, ou `plants_extinguish`.
+- **Les arbres :** un feu bas roussit les troncs et tue les petits. Assez fort sous des conifères, il gagne les cimes et va bien plus vite. Les espèces à écorce épaisse survivent mieux.
+- **Les objets :** les flammes chauffent ce qu'elles touchent. Une toile de tente prend feu tout de suite ; une grosse planche résiste au passage d'un feu d'herbe, qui ne dure que quelques secondes.
+
+`plants_state` donne `fire` (surface en feu, part brûlée, puissance, plantes tuées) et `fire_risk` : la vitesse et la hauteur de flamme qu'aurait un feu maintenant. Les plantes repoussent aux printemps suivants.

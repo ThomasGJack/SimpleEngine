@@ -1,9 +1,14 @@
 //! État d'une zone tel que les clients le reçoivent : 4 octets pour le sol, 14 par génération,
-//! 5 par plante enlevée, en base 64.
+//! 5 par plante enlevée ou brûlée, en base 64.
+
+use std::collections::BTreeSet;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD_NO_PAD;
 use se_ecs::PlantZone;
+
+/// Marque d'un arbre brûlé resté debout, au-dessus du rang.
+const CHARRED: u32 = 0x0080_0000;
 
 /// Ce qu'on voit d'une génération.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -41,6 +46,8 @@ pub struct ZoneView {
     pub cohorts: Vec<CohortView>,
     /// Plantes enlevées : génération, rang.
     pub removed: Vec<(u16, u32)>,
+    /// Celles d'entre elles que le feu a laissées debout.
+    pub charred: Vec<(u16, u32)>,
 }
 
 fn byte(v: f32) -> u8 {
@@ -68,9 +75,11 @@ pub fn encode(zone: &PlantZone) -> String {
         out.extend(wide(c.height, 1.1));
         out.extend([c.leaves, c.turn, c.bloom, c.fruit].map(byte));
     }
-    for (id, index) in &zone.removed {
-        out.extend(id.to_le_bytes());
-        out.extend(&index.min(&0x00ff_ffff).to_le_bytes()[..3]);
+    let charred: BTreeSet<&(u16, u32)> = zone.charred.iter().collect();
+    for plant in &zone.removed {
+        out.extend(plant.0.to_le_bytes());
+        let mark = if charred.contains(plant) { CHARRED } else { 0 };
+        out.extend(&(plant.1.min(CHARRED - 1) | mark).to_le_bytes()[..3]);
     }
     STANDARD_NO_PAD.encode(out)
 }
@@ -85,6 +94,12 @@ pub fn decode(text: &str) -> Option<ZoneView> {
     let share = |b: u8| f32::from(b) / 255.0;
     let word = |b: &[u8]| u16::from_le_bytes([b[0], b[1]]);
     let triple = |b: &[u8]| u32::from_le_bytes([b[0], b[1], b[2], 0]);
+    let gone: Vec<(u16, u32)> = removed
+        .as_chunks::<5>()
+        .0
+        .iter()
+        .map(|b| (word(b), triple(&b[2..])))
+        .collect();
     Some(ZoneView {
         litter: share(head[0]),
         grass: share(head[1]),
@@ -105,11 +120,10 @@ pub fn decode(text: &str) -> Option<ZoneView> {
                 fruit: share(b[13]),
             })
             .collect(),
-        removed: removed
-            .as_chunks::<5>()
-            .0
-            .iter()
-            .map(|b| (word(b), triple(&b[2..])))
+        removed: gone.iter().map(|r| (r.0, r.1 & !CHARRED)).collect(),
+        charred: (gone.iter())
+            .filter(|r| r.1 & CHARRED != 0)
+            .map(|r| (r.0, r.1 & !CHARRED))
             .collect(),
     })
 }
@@ -133,7 +147,8 @@ mod tests {
                 turn: 0.2,
                 ..Cohort::default()
             }],
-            removed: vec![(513, 66_000)],
+            removed: vec![(513, 66_000), (513, 12)],
+            charred: vec![(513, 12)],
             ..PlantZone::default()
         };
         let text = encode(&zone);
@@ -142,7 +157,8 @@ mod tests {
         let c = seen.cohorts[0];
         assert_eq!((c.id, c.plant, c.count), (513, 2, 70_000));
         assert!((c.alive - 0.75).abs() < 1e-3 && (c.height - 0.5).abs() < 1e-3);
-        assert_eq!(seen.removed, [(513, 66_000)]);
+        assert_eq!(seen.removed, [(513, 66_000), (513, 12)]);
+        assert_eq!(seen.charred, [(513, 12)]);
         assert!((seen.litter - 0.5).abs() < 0.01);
         for bad in ["", "A", "????", "AAAA/w"] {
             assert_eq!(decode(bad), None, "{bad}");

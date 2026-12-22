@@ -26,6 +26,7 @@ use se_render::{
 };
 use se_vehicle::damage::step::{WHEEL_TURN, body_box};
 use se_vehicle::damage::{Layout, Role, bent};
+use se_vehicle::hull::settle;
 use se_vehicle::{EngineTrouble, Vehicle, VehicleDamage, VehicleDebris};
 
 use crate::model_cache::ModelCache;
@@ -394,7 +395,17 @@ impl CarViews {
             scene.entities.push(row.entity);
             scene.instances.len() - 1
         };
+        // La caisse penche sur ses ressorts ; les roues, elles, restent au sol.
         let car_at = base.transform;
+        let body_at = car_at
+            * Mat4::from_translation(
+                Vec3::Y
+                    * settle(
+                        &vehicle.params,
+                        car.wheels.iter().flatten().map(|w| (w.center.y, w.radius)),
+                    ),
+            )
+            * view.motion.lean();
         let mut body = None;
         for (slot, id) in models {
             match *slot {
@@ -412,14 +423,14 @@ impl CarViews {
                             ..MaterialOverride::default()
                         });
                     let tint = if glass.is_some() { [1.0; 4] } else { base.tint };
-                    add(*id, car_at, tint, glass.or(base.material));
+                    add(*id, body_at, tint, glass.or(base.material));
                 }
                 Slot::Hanging(role) => {
                     let Some((point, axis)) = car.hinge(role, wreck) else {
                         continue;
                     };
                     let turn = swing(role, view.motion.speed, scene.instant, row.entity);
-                    let at = car_at
+                    let at = body_at
                         * Mat4::from_translation(point)
                         * Mat4::from_axis_angle(axis, turn)
                         * Mat4::from_translation(-point);
@@ -436,6 +447,11 @@ impl CarViews {
                     continue;
                 };
                 let role = Role::WHEELS[i];
+                if car.wheels[i].is_none() {
+                    // Étrier sans roue : il suit la caisse.
+                    add(*id, body_at, base.tint, base.material);
+                    continue;
+                }
                 let Some(wheel) = car.wheels[i].filter(|_| !wreck.gone.has(role)) else {
                     continue;
                 };
@@ -473,6 +489,7 @@ impl CarViews {
         if let (Some(id), Some(slot)) = (body, scene.instances.get_mut(row.place)) {
             slot.model = id;
             slot.tint = base.tint;
+            slot.transform = body_at;
         }
         if let Some(damage) = damage {
             trouble(scene, row, damage.engine, &car, &car_at, fires);

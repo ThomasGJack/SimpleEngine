@@ -86,6 +86,13 @@ pub fn install_space(engine: &mut Engine) -> Result<(), EcsError> {
             }
         }
     });
+    engine.registry.link_entities("Helm", |value, map| {
+        if let Some(slot) = value.get_mut("pilot")
+            && let Some(id) = slot.as_u64().and_then(&mut *map)
+        {
+            *slot = id.into();
+        }
+    });
     engine.world.insert_resource(SpaceReport::default());
     engine
         .world
@@ -123,6 +130,7 @@ struct Flying {
 
 /// Système exclusif : un tick de l'espace.
 pub fn space_step(world: &mut World) {
+    crate::helm::steer(world);
     tick_space(world, true);
 }
 

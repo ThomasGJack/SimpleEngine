@@ -19,6 +19,7 @@
 //! - [`naval`] / [`sonar`] / [`wake`] : tableau de bord, écoute et sillage des bateaux
 //!   (phase 168).
 //! - [`hull`] : forme de collision tirée du modèle ; [`flat`] : contours vus de dessus.
+//! - [`sway`] : plongée et roulis de la caisse.
 //! - [`collide`] / [`impact`] : chocs entre véhicules et contre le décor.
 //! - [`damage`] : tôle froissée, pièces cassées et arrachées, feu du moteur.
 //! - [`models`] : modèles `.glb` simples générés sans dépendance.
@@ -51,6 +52,7 @@ pub mod solid;
 pub mod sonar;
 pub mod state;
 pub mod surface;
+pub mod sway;
 pub mod systems;
 pub mod wake;
 pub mod wash;
@@ -89,7 +91,7 @@ pub use seats::{
     ENTER_REACH, EnterPlan, ExitPlan, MAX_EXIT_SPEED, ensure_id, enter_vehicle, entity_of,
     exit_vehicle, nearest_free_vehicle, plan_enter, plan_exit, seat_transform, vehicle_of,
 };
-pub use solid::{WorldGround, default_collider, ensure_vehicle_bodies, mass, recoil};
+pub use solid::{Recoil, WorldGround, default_collider, ensure_vehicle_bodies, mass, recoil};
 pub use state::{
     FLAG_CRASHED, FLAG_ENGINE_OFF, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, FLAG_STALL,
     MAX_PARTS, MachineState, STATE_BYTES, VehicleState,
