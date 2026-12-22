@@ -22,7 +22,8 @@ use crate::debug::{
     DBG_FN, DBG_HELPER, DebugPause, DebugState, StackFrame, instrument, nearest_lines,
 };
 use crate::log::clean_lua_error;
-use crate::state::{EVENT_HANDLERS, GlobalScriptStates, ScriptState};
+use crate::spec::API_EVENTS;
+use crate::state::{GlobalScriptStates, ScriptState};
 use crate::watch::ScriptWatcher;
 use crate::zone::update_zones;
 use crate::{LogLevel, Script, ScriptError, ScriptLogs};
@@ -60,7 +61,7 @@ struct Loaded {
     on_tick: Option<Function>,
     /// `on_start()` des scripts globaux, `on_start(self)` des scripts d'entité.
     on_start: Option<Function>,
-    /// Phase 135 : `on_enter`, `on_click`… présentes dans le script ([`EVENT_HANDLERS`]).
+    /// Phase 135 : `on_enter`, `on_click`… présentes dans le script ([`API_EVENTS`]).
     handlers: BTreeMap<&'static str, Function>,
     /// Dernière erreur d'exécution notée (évite d'en écrire une par tick).
     last_error: Option<String>,
@@ -790,9 +791,9 @@ impl ScriptHost {
         let on_tick: Option<Function> = env.raw_get("on_tick")?;
         let on_start: Option<Function> = env.raw_get("on_start")?;
         let mut handlers = BTreeMap::new();
-        for name in EVENT_HANDLERS {
-            if let Some(f) = env.raw_get::<Option<Function>>(*name)? {
-                handlers.insert(*name, f);
+        for event in API_EVENTS {
+            if let Some(f) = env.raw_get::<Option<Function>>(event.name)? {
+                handlers.insert(event.name, f);
             }
         }
         env.set_readonly(true);
@@ -1130,10 +1131,21 @@ impl ScriptHost {
                         "on_player_leave"
                     };
                     let args = vec![EventArg::Id(player), EventArg::Text(name)];
-                    self.queue_global_event(handler, &args, calls);
-                    for (id, _) in targets {
-                        self.queue_entity_event(targets, *id, handler, args.clone(), calls);
-                    }
+                    self.queue_event_for_all(targets, handler, &args, calls);
+                }
+                Signal::Arrive { entity, reached } => {
+                    let done = EventArg::Json(reached.into());
+                    let all = [EventArg::Id(entity), done.clone()];
+                    self.queue_global_event("on_arrive", &all, calls);
+                    self.queue_entity_event(targets, entity, "on_arrive", vec![done], calls);
+                }
+                Signal::UiAction { action, screen } => {
+                    let args = [EventArg::Text(action), EventArg::Text(screen)];
+                    self.queue_event_for_all(targets, "on_ui_action", &args, calls);
+                }
+                Signal::UiChange { key, value } => {
+                    let args = [EventArg::Text(key), EventArg::Json(value)];
+                    self.queue_event_for_all(targets, "on_ui_change", &args, calls);
                 }
                 Signal::Message {
                     name,
@@ -1150,6 +1162,20 @@ impl ScriptHost {
                     }
                 }
             }
+        }
+    }
+
+    /// Événement qui ne vise aucune entité : tous les scripts qui l'attendent.
+    fn queue_event_for_all(
+        &self,
+        targets: &[(EntityId, String)],
+        name: &str,
+        args: &[EventArg],
+        calls: &mut Vec<Pending>,
+    ) {
+        self.queue_global_event(name, args, calls);
+        for (id, _) in targets {
+            self.queue_entity_event(targets, *id, name, args.to_vec(), calls);
         }
     }
 
@@ -1631,8 +1657,8 @@ pub fn run_scripts(world: &mut World) {
     });
 }
 
-/// Branche les scripts sur les parties rejouables (phase 111) : actions d'`input.toml` et
-/// graine de `math.random`.
+/// Branche les scripts sur les parties rejouables (phase 111) : actions d'`input.toml`,
+/// signaux (clics, joueurs, interface…), minuteries des scripts globaux et graine de `math.random`.
 pub fn add_session_hooks(world: &mut World) {
     use crate::ScriptActions;
     let mut hooks = world
@@ -1650,6 +1676,48 @@ pub fn add_session_hooks(world: &mut World) {
                     world.remove_resource::<ScriptActions>();
                 }
             }
+            Ok(())
+        },
+    );
+    // Phase 135 : ce que les scripts vont recevoir au début du tick. Le numéro du dernier
+    // signal distingue deux ticks qui apportent les mêmes signaux.
+    hooks.channel(
+        "signals",
+        |world| {
+            let cursor = world.get_non_send::<ScriptHost>()?.signal_cursor;
+            let queue = world.get_resource::<Signals>()?;
+            let new: Vec<&Signal> = queue.since(cursor).0.collect();
+            (!new.is_empty()).then(|| serde_json::json!([queue.last_seq(), new]))
+        },
+        |world, value| {
+            let recorded: Option<(u64, Vec<Signal>)> =
+                serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+            let signals = recorded.map(|(_, s)| s).unwrap_or_default();
+            let Some(cursor) = world.get_non_send::<ScriptHost>().map(|h| h.signal_cursor) else {
+                return Ok(());
+            };
+            let cursor = world
+                .get_resource_or_insert_with(Signals::default)
+                .replace_since(cursor, signals);
+            if let Some(mut host) = world.get_non_send_mut::<ScriptHost>() {
+                host.signal_cursor = cursor;
+            }
+            Ok(())
+        },
+    );
+    // Phase 135 : abonnements et minuteries des scripts globaux, sans entité pour les porter.
+    hooks.channel(
+        "global_scripts",
+        |world| {
+            let states = world.get_resource::<GlobalScriptStates>()?;
+            (!states.0.is_empty())
+                .then(|| serde_json::to_value(states).ok())
+                .flatten()
+        },
+        |world, value| {
+            let states: Option<GlobalScriptStates> =
+                serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+            world.insert_resource(states.unwrap_or_default());
             Ok(())
         },
     );

@@ -9,6 +9,7 @@
 use std::collections::VecDeque;
 
 use bevy_ecs::resource::Resource;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::EntityId;
@@ -17,7 +18,8 @@ use crate::EntityId;
 pub const SIGNAL_CAPACITY: usize = 16_384;
 
 /// Quelque chose qui vient de se passer dans le monde.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Signal {
     /// Deux entités commencent (`started`) ou cessent de se toucher.
     Contact {
@@ -55,6 +57,27 @@ pub enum Signal {
         /// `true` à l'arrivée, `false` au départ.
         joined: bool,
     },
+    /// Fin d'un trajet demandé par un script (`nav.go_to`).
+    Arrive {
+        /// Entité qui se déplaçait.
+        entity: EntityId,
+        /// `true` : but atteint ; `false` : inaccessible ou abandonné.
+        reached: bool,
+    },
+    /// Bouton de l'interface activé par le joueur.
+    UiAction {
+        /// Action du bouton.
+        action: String,
+        /// Écran d'origine.
+        screen: String,
+    },
+    /// Valeur de l'interface changée par le joueur.
+    UiChange {
+        /// Élément.
+        key: String,
+        /// Nouvelle valeur.
+        value: Value,
+    },
     /// Message d'un script (ou d'un outil) à un ou à tous les abonnés.
     Message {
         /// Nom du message.
@@ -84,6 +107,18 @@ impl Signals {
         }
         self.queue.push_back(signal);
         self.last += 1;
+    }
+
+    /// Remplace les signaux déposés après `cursor` (relecture d'une partie) et renvoie le
+    /// curseur à partir duquel lire les nouveaux.
+    pub fn replace_since(&mut self, cursor: u64, signals: Vec<Signal>) -> u64 {
+        let unread = self.since(cursor).0.count();
+        self.queue.truncate(self.queue.len() - unread);
+        let cursor = self.last;
+        for signal in signals {
+            self.push(signal);
+        }
+        cursor
     }
 
     /// Numéro du dernier signal déposé : à garder comme curseur de lecture.
@@ -129,6 +164,20 @@ mod tests {
         assert_eq!(new.cloned().collect::<Vec<_>>(), vec![message(3)]);
         assert_eq!(lost, 0);
         assert_eq!(s.since(0).0.count(), 3);
+    }
+
+    #[test]
+    fn unread_signals_can_be_replaced() {
+        let mut s = Signals::default();
+        for n in 0..4 {
+            s.push(message(n));
+        }
+        let cursor = s.replace_since(2, vec![message(9)]);
+        let (new, lost) = s.since(cursor);
+        assert_eq!(new.cloned().collect::<Vec<_>>(), vec![message(9)]);
+        assert_eq!(lost, 0);
+        let cursor = s.replace_since(cursor, Vec::new());
+        assert_eq!(s.since(cursor).0.count(), 0);
     }
 
     #[test]

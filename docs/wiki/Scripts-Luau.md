@@ -98,24 +98,60 @@ On donne toujours le **nom** de la fonction, jamais la fonction elle-même, et c
 
 ## L'API
 
-| Module | Fonctions | Rôle |
-|---|---|---|
-| `entity` | `get(id, "Composant")`, `set(id, "Composant", valeur)`, `patch(id, "Composant", champs)`, `remove`, `create({...})`, `delete`, `exists` | Lire et écrire les composants (chaque écriture est une commande annulable) |
-| `entity` (objets attachés) | `attach(enfant, parent, local?)`, `detach(enfant)`, `parent(id)`, `children(id)` | Faire suivre un objet par un autre : une roue suit sa voiture |
-| `world` | `query("Composant", ...)`, `tick()` | Parcourir les entités qui ont certains composants |
-| `timer` | `after(secondes, "fonction", donnée)`, `every(…)`, `cancel(numéro ou nom)`, `remaining(…)` | Attendre, répéter |
-| `message` | `on(nom, "fonction")`, `off(nom)`, `send(id, nom, donnée)`, `broadcast(nom, donnée)` | Faire parler les scripts entre eux |
-| `zone` | `inside(id)`, `count(id)` | Qui est dans la zone d'une entité |
-| `input` | `pressed(action)`, `just_pressed(action)`, `value(action)`, `axis(négatif, positif)`, `key_down(touche)` | Lire les actions définies dans `input.toml` (clavier, souris, manette) |
-| `audio` | `play(bus, chemin)`, `music(chemin)`, `set_volume(bus, v)` | Sons et musique (bus musique, effets, UI) |
-| `i18n` | `t(clé, {arguments})`, `set_language(code)` | Textes traduits (fichiers JSON par langue) |
-| `log` | `info`, `warn`, `error` | Écrire dans la console (avec fichier et ligne) |
+La [référence de l'API](API-Luau) liste chaque fonction avec ses types, une explication et un exemple exécuté par les tests du moteur. Les modules les plus utiles :
 
-Les ressources officielles (inventaire, quêtes, économie, survie…) ajoutent leurs propres fonctions : voir le dossier `assets/resources/` du dépôt.
+| Module | Rôle |
+|---|---|
+| `entity`, `world` | Lire, écrire et chercher les composants (chaque écriture est une commande annulable) |
+| `entity.attach`, `entity.detach`, `entity.parent`, `entity.children` | Faire suivre un objet par un autre : une roue suit sa voiture |
+| `timer`, `message`, `zone` | Attendre, parler aux autres scripts, savoir qui est là |
+| `physics` | Lancer un rayon, trouver ce qui est autour d'un point, pousser, changer une vitesse ou la gravité |
+| `material` | Donner une vraie matière à un objet (chêne, acier, béton…) : poids, frottement, son, aspect |
+| `camera` | Placer la caméra, lui faire suivre un personnage, zoomer |
+| `ui` | Ouvrir et fermer un écran, lire et changer ses valeurs |
+| `nav` | Envoyer un personnage quelque part en évitant les obstacles |
+| `net` | Échanger des messages entre le serveur et les joueurs |
+| `input`, `audio`, `i18n`, `log` | Actions du joueur, sons, traductions, console |
+
+Les ressources officielles (inventaire, quêtes, économie, survie…) ajoutent leurs propres modules, décrits sur la même page.
+
+Un garde qui poursuit le joueur entré dans sa zone, avec la caméra derrière le joueur :
+
+```lua
+--!strict
+function on_enter(self: EntityId, other: EntityId)
+    camera.follow(other, { offset = { 0, 3, 6 }, smooth = 0.2 })
+    nav.go_to(self, entity.get(other, "Transform3d").translation)
+end
+
+function on_arrive(self: EntityId, reached: boolean)
+    if reached then physics.push(self, { 0, 4, 0 }) end
+end
+```
+
+### Serveur et joueurs
+
+`net.to_server` envoie une demande au serveur, `net.send` répond à un joueur et `net.broadcast` prévient tout le monde. Le script qui a appelé `net.on` reçoit le message :
+
+```lua
+-- Côté serveur
+function on_start(self: EntityId)
+    net.on("ouvrir_coffre", "ouvrir")
+end
+
+function ouvrir(self: EntityId, data: any, player: EntityId?)
+    -- Ne jamais croire le client : le serveur vérifie la distance, la clé, le prix…
+    if player then net.send(player, "coffre_ouvert", { pieces = 20 }) end
+end
+```
+
+`player` est donné par la connexion : un client ne peut pas se faire passer pour un autre. Un joueur peut envoyer 32 messages par tick ; le reste est ignoré. En solo, les mêmes scripts marchent sans rien changer.
 
 ## Types annotés
 
-Annote les fonctions publiques (`function on_tick(self: number, dt: number)`) et commence tes fichiers par `--!strict` : les erreurs de type sont signalées avant même de lancer le jeu, et l'IA comprend mieux ton code.
+Annote les fonctions publiques (`function on_tick(self: EntityId, dt: number)`) et commence tes fichiers par `--!strict` : les erreurs de type sont signalées avant même de lancer le jeu, et l'IA comprend mieux ton code.
+
+Pour écrire tes scripts dans VS Code, donne le fichier `assets/types/simpleengine.d.luau` du dépôt à l'extension Luau Language Server (réglage `luau-lsp.types.definitionFiles`) : elle proposera les fonctions du moteur avec leurs types. L'éditeur de SimpleEngine le fait sans réglage.
 
 ## Rechargement à chaud et erreurs
 

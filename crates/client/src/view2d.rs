@@ -448,7 +448,10 @@ pub fn render_offscreen(
     let aspect = w.max(1) as f32 / h.max(1) as f32;
     scene.reload_changed(renderer, target.gpu());
     let content = scene.collect(world, registry, alpha, time, renderer, target.gpu())?;
-    let camera = fit_camera(&content, aspect, camera.0, camera.1);
+    let camera = match se_script_api::camera::view_2d(world, alpha) {
+        Some((center, height)) if camera == (None, None) => Camera2d::new(center, height),
+        _ => fit_camera(&content, aspect, camera.0, camera.1),
+    };
     let sprites = content.sprites(&camera, aspect);
     let frame = content.frame(&camera, &sprites, [0.05, 0.05, 0.08, 1.0]);
     Ok(target.render_custom(&mut |gpu, encoder, view, size| {

@@ -180,6 +180,8 @@ impl EditorState {
             &mut engine,
             se_gameplay::GameplayConfig::new(assets_root.join("resources")),
         )?;
+        // Phase 136 : physique, caméra, interface, navigation et réseau dans les scripts.
+        se_script_api::install(&mut engine)?;
         let scripts = assets_root.join("scripts");
         std::fs::create_dir_all(&scripts)?;
         let mut host = ScriptHost::new(scripts, engine.registry.clone())?;

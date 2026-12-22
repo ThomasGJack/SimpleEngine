@@ -597,7 +597,7 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     EditorAction {
         label: "(Ctrl+Espace, « . ») auto-complétion",
         place: "Code",
-        mcp: tools(&["complete_script"]),
+        mcp: tools(&["complete_script", "script_api"]),
     },
     EditorAction {
         label: "(en direct) vérification de syntaxe",

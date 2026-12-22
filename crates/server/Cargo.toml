@@ -21,6 +21,7 @@ se_persist.workspace = true
 se_building.workspace = true
 se_resources.workspace = true
 se_script.workspace = true
+se_script_api.workspace = true
 se_shard.workspace = true
 se_vehicle.workspace = true
 se_xr.workspace = true

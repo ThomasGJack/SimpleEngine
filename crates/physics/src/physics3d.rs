@@ -469,6 +469,14 @@ impl Physics3d {
             .map(|c| Entity::from_bits(c.user_data as u64))
     }
 
+    /// Masse d'un corps en kg (`None` : entité pas encore simulée, ou corps immobile).
+    #[must_use]
+    pub fn mass_of(&self, entity: Entity) -> Option<f32> {
+        let body = self.links.get(&entity)?.body?;
+        let mass = self.world.bodies.get(body)?.mass();
+        (mass > 0.0).then_some(mass)
+    }
+
     /// Requêtes spatiales groupées : lance tous les rayons d'un coup, en parallèle sur les
     /// cœurs (le monde physique est en lecture seule). Résultats dans l'ordre des rayons ;
     /// les capteurs sont ignorés.
