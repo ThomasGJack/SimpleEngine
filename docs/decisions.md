@@ -995,6 +995,8 @@ Limites connues : un objet de plusieurs dizaines de mètres est calculé grossi�
 | Corps humain | Résistance selon la tension (CEI 60479), dose I²t de Dalziel ; blessure en proportion de la dose mortelle | Le différentiel de 30 mA sauve, comme en vrai |
 | Nageur | La tension baisse comme l'inverse de la distance à l'appareil | Mortel tout près, inoffensif à trois mètres |
 | Aimants | Champ d'un cylindre sur son axe et force B²A/2µ₀, saturation du fer à 1,8 T ; dipôles entre deux aimants | Suffisant à un jeu, sans calcul de champ dans tout l'espace |
+| Orages (phase 159) | Au serveur, chaque éclair au sol du ciel vivant frappe pour de vrai, sans réglage à activer ; deux au plus par tick, et rien n'est rattrapé après un saut dans le temps | Un orage courant ne touche un lieu donné que très rarement ; un ciel accéléré 60 fois ne doit pas ravager la carte |
+| Averses et feu | La pluie qui mouille un objet est celle de son lieu, lue dans `se_sky` | L'orage qui allume un arbre peut aussi l'éteindre |
 | Réseau | Le serveur envoie `Power`, arrondi à quatre chiffres ; les clients ne calculent aucun circuit | Même coupure pour tous |
 | Objet branché mais mal placé | Le câble est ignoré, avec une phrase dans `problems` | Rien ne s'arrête pour une erreur de branchement |
 

@@ -276,7 +276,7 @@ Tests : `crates/heat/tests/criterion.rs` (critère et vitesse), `crates/client/t
 | `laws` | `crates/electric/src/laws.rs` | `Guard`, `MotorLaw`, `battery_volts`, `load_conductance`, `lamp_light`, `winding_heat` | Lois de chaque genre d'appareil et temps de coupure des protections |
 | `shock` | `crates/electric/src/shock.rs` | `body_ohms`, `swimmer_amps`, `FATAL`, `LET_GO` | Courant dans le corps et dans l'eau |
 | `magnet` | `crates/electric/src/magnet.rs` | `magnet_pull`, `coil_pull`, `magnets_push` | Force des aimants et des électroaimants |
-| `storm` | `crates/electric/src/storm.rs` | `Strike` | Foudre : objet frappé, feu, blessés, appareils grillés |
+| `storm` | `crates/electric/src/storm.rs` | `Strike`, `fall_from_the_sky` | Foudre : objet frappé, feu, blessés, appareils grillés ; éclairs au sol des orages de `se_sky` |
 | `surround` | `crates/electric/src/surround.rs` | (interne) | Eau, personnes et objets en métal autour des circuits |
 | `authoring` | `crates/electric/src/authoring.rs` | `DeviceRequest`, `CableRequest`, `MagnetRequest`, `StrikeRequest`, `KINDS`, `device_command`, `cable_command`, `magnet_command`, `strike_command`, `describe_circuit`, `title` | Commandes annulables communes au MCP, à Luau et à l'éditeur |
 
