@@ -569,8 +569,11 @@ impl Viewer<'_> {
         };
         let mut clicked_line = None;
         let mut output = None;
-        egui::ScrollArea::vertical()
+        // Une ligne longue défile au lieu de passer à la suivante : les numéros restent en face.
+        let width = (ui.available_width() - 50.0).max(100.0);
+        egui::ScrollArea::both()
             .id_salt("code_scroll")
+            .auto_shrink([false, true])
             .max_height((ui.available_height() - bottom).max(80.0))
             .show(ui, |ui| {
                 ui.horizontal_top(|ui| {
@@ -604,16 +607,16 @@ impl Viewer<'_> {
                         }
                     });
                     let font2 = font.clone();
-                    let mut layouter = |ui: &Ui, text: &dyn egui::TextBuffer, wrap: f32| {
+                    let mut layouter = |ui: &Ui, text: &dyn egui::TextBuffer, _wrap: f32| {
                         let mut job = highlight(text.as_str(), &font2, error_line);
-                        job.wrap.max_width = wrap;
+                        job.wrap.max_width = f32::INFINITY;
                         ui.fonts_mut(|f| f.layout_job(job))
                     };
                     let out = egui::TextEdit::multiline(&mut self.ui_state.code.buffer)
                         .id(editor_id)
                         .code_editor()
                         .font(font.clone())
-                        .desired_width(f32::INFINITY)
+                        .desired_width(width)
                         .desired_rows(line_count)
                         .lock_focus(true)
                         .frame(egui::Frame::NONE)

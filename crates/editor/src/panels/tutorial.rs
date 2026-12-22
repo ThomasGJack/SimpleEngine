@@ -44,6 +44,13 @@ pub(super) fn spotlight(
     ctx.request_repaint_after(std::time::Duration::from_millis(50));
 }
 
+/// Un guillemet ne reste pas seul en bout de ligne.
+fn unbroken(text: &str) -> String {
+    text.replace("« ", "«\u{a0}")
+        .replace(" »", "\u{a0}»")
+        .replace(" :", "\u{a0}:")
+}
+
 impl EditorUi {
     /// Panneau de droite, s'il y a un tutoriel en cours.
     pub(super) fn tutorial_panel(&mut self, ui: &mut Ui, state: &mut EditorState) {
@@ -77,7 +84,7 @@ impl EditorUi {
                 ui.add_space(8.0);
                 ui.label(RichText::new(step.title()).size(20.0).strong());
                 ui.add_space(6.0);
-                ui.label(RichText::new(step.instructions()).size(14.0));
+                ui.label(RichText::new(unbroken(step.instructions())).size(14.0));
                 ui.add_space(12.0);
                 if step == Step::Build {
                     build_state(ui, state);

@@ -19,8 +19,8 @@ pub const PROJECT_NAME: &str = "Mon premier jeu";
 pub const TEMPLATE: &str = "plateforme-2d";
 /// Fichier d'avancement, dans le dossier de données de l'éditeur.
 pub const PROGRESS_FILE: &str = "tutoriel.json";
-/// Durée de jeu demandée à la première étape, en ticks (3 s).
-const PLAY_TICKS: u64 = 60;
+/// Durée de jeu demandée à la première étape, en ticks (8 s).
+const PLAY_TICKS: u64 = 160;
 
 /// Script donné à l'objet par « Ajouter un script ».
 pub const OBJECT_SCRIPT: &str = r#"--!strict
@@ -30,9 +30,11 @@ pub const OBJECT_SCRIPT: &str = r#"--!strict
 local DISTANCE: number = 1 -- distance parcourue de chaque côté, en mètres
 local SPEED: number = 2 -- vitesse du va-et-vient
 
--- Le moteur appelle on_tick 20 fois par seconde. « self » est l'objet, « dt » le temps écoulé.
+-- Le moteur appelle on_tick 20 fois par seconde.
+-- « self » est l'objet, « dt » le temps écoulé depuis l'appel précédent.
 function on_tick(self: number, dt: number)
-    local component = if entity.get(self, "Transform3d") then "Transform3d" else "Transform"
+    local is_3d = entity.get(self, "Transform3d") ~= nil
+    local component = if is_3d then "Transform3d" else "Transform"
     local transform = entity.get(self, component)
     local time = world.tick() * dt
     local step = math.sin(time * SPEED) - math.sin((time - dt) * SPEED)
@@ -162,7 +164,7 @@ impl Step {
                  Molette : zoomer. Clic droit maintenu : déplacer la vue."
             }
             Self::Color => {
-                "À droite, l'inspecteur montre les réglages de l'objet sélectionné. Dans \
+                "L'inspecteur, à droite de la vue, montre les réglages de l'objet sélectionné. Dans \
                  « Sprite », clique sur le carré de couleur et choisis-en une autre."
             }
             Self::AddScript => {

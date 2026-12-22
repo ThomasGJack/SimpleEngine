@@ -679,7 +679,7 @@ impl EditorUi {
                     step,
                 });
             }
-            PaletteAction::Play => state.play(),
+            PaletteAction::Play => self.play(state),
             PaletteAction::Pause => state.pause(),
             PaletteAction::Step => state.step(1),
             PaletteAction::Stop => state.stop(),
@@ -1171,7 +1171,7 @@ impl EditorUi {
             let play = theme::accent_button(ui, play_label);
             tutorial::spotlight(ui.ctx(), state, Target::Play, &play);
             if mode != PlayMode::Playing && play.on_hover_text("F5").clicked() {
-                state.play();
+                self.play(state);
             }
             if ui
                 .add_enabled(mode == PlayMode::Playing, egui::Button::new("Pause"))
@@ -1256,6 +1256,12 @@ impl EditorUi {
                 self.deploy.open();
             }
         });
+    }
+
+    /// Lance le jeu et montre la vue, même depuis l'onglet Code.
+    fn play(&mut self, state: &mut EditorState) {
+        state.play();
+        self.focus_tab(Tab::Viewport);
     }
 
     fn play_multiplayer(&mut self, state: &mut EditorState) {
@@ -1617,11 +1623,12 @@ impl Viewer<'_> {
         }
         // Sélection et déplacement (édition seulement).
         if !playing && !(gizmo_tool && self.ui_state.gizmo_drag.is_some()) {
+            // L'objet pris est celui de l'appui : la souris a déjà bougé quand le glisser commence.
             if response.drag_started_by(egui::PointerButton::Primary)
-                && let Some(pos) = response.interact_pointer_pos()
+                && let Some(pos) = ui.input(|i| i.pointer.press_origin())
             {
                 let world = self.viewport.screen_to_world(rect, pos);
-                if let Some(id) = self.viewport.pick(world) {
+                if let Some(id) = self.viewport.pick_drag(world, self.state.selected) {
                     self.state.selected = Some(id);
                     if let Some(e) = self.state.entity(id)
                         && let Ok(Some(original)) =
@@ -1811,7 +1818,7 @@ impl Viewer<'_> {
     }
 
     fn hierarchy_ui(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let empty = existing_ids(&mut self.state.engine.world).is_empty();
             let is_3d = self.viewport.is_3d;
             let at = if is_3d {
@@ -2044,11 +2051,13 @@ impl Viewer<'_> {
             .num_columns(3)
             .spacing([6.0, 4.0])
             .show(ui, |ui| {
+                ui.spacing_mut().button_padding.x = 5.0;
                 ui.label("Position");
                 responses.push(
                     ui.add(
                         egui::DragValue::new(&mut t.translation.x)
                             .speed(0.05)
+                            .max_decimals(2)
                             .prefix("x "),
                     ),
                 );
@@ -2056,6 +2065,7 @@ impl Viewer<'_> {
                     ui.add(
                         egui::DragValue::new(&mut t.translation.y)
                             .speed(0.05)
+                            .max_decimals(2)
                             .prefix("y "),
                     ),
                 );
@@ -2073,6 +2083,7 @@ impl Viewer<'_> {
                     ui.add(
                         egui::DragValue::new(&mut t.scale.x)
                             .speed(0.02)
+                            .max_decimals(2)
                             .prefix("x "),
                     ),
                 );
@@ -2080,6 +2091,7 @@ impl Viewer<'_> {
                     ui.add(
                         egui::DragValue::new(&mut t.scale.y)
                             .speed(0.02)
+                            .max_decimals(2)
                             .prefix("y "),
                     ),
                 );

@@ -43,10 +43,10 @@ fn a_beginner_follows_every_step() {
     call(&mut b, "tutorial_start", json!({ "folder": folder })).unwrap();
     assert_eq!(step(&mut b), "play");
 
-    // Une seconde de jeu ne suffit pas, trois oui.
+    // Une seconde de jeu ne suffit pas, huit oui.
     play(&mut b, 20);
     assert_eq!(step(&mut b), "play");
-    play(&mut b, 50);
+    play(&mut b, 150);
     assert_eq!(step(&mut b), "stop");
     call(&mut b, "stop", json!({})).unwrap();
     assert_eq!(step(&mut b), "create");
@@ -56,7 +56,7 @@ fn a_beginner_follows_every_step() {
     assert_eq!(step(&mut b), "move");
     let id = b.state.selected.unwrap().0;
     let set = |b: &mut Bench, component: &str, value: Value| {
-        let args = json!({ "id": id, "component": component, "value": value });
+        let args = json!({ "id": id, "name": component, "value": value });
         call(b, "set_component", args).unwrap();
     };
     set(&mut b, "Transform", json!({ "translation": [0.05, 0] }));

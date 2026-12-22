@@ -169,6 +169,11 @@ fn the_double_jump_of_the_wiki_works() {
         for tick in 0..40 {
             let jump = tick == 0 || (second && tick == 8);
             b.press(if jump { &["jump"] } else { &[] }, 1);
+            eprintln!(
+                "DBG {tick} {} {}",
+                b.at("heros", "Transform", 1),
+                b.component("heros", "Data")
+            );
             top = top.max(b.at("heros", "Transform", 1));
         }
         top

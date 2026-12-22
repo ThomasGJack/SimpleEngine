@@ -13,6 +13,7 @@ use server::{GameServer, ServerSetup};
 fn board(client: &NetClient) -> String {
     client
         .entities()
+        .iter()
         .find_map(|(_, e)| e.components.get("UiLabel")?["text"].as_str())
         .unwrap_or_default()
         .to_owned()
