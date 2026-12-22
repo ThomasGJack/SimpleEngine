@@ -837,9 +837,12 @@ impl EditorState {
 
     /// Recharge la sauvegarde automatique proposée ([`Self::autosave_offer`]) à la place de
     /// la scène ouverte. La scène reste « non enregistrée » jusqu'au prochain Ctrl+S.
-    pub fn restore_autosave(&mut self) {
+    ///
+    /// # Errors
+    /// Aucune sauvegarde proposée, ou fichier illisible : la scène ouverte et le fichier restent.
+    pub fn restore_autosave(&mut self) -> Result<(), String> {
         let Some(path) = self.autosave_offer.take() else {
-            return;
+            return Err("aucune sauvegarde automatique à restaurer".to_owned());
         };
         self.stop();
         match self.engine.load_scene(&path) {
@@ -854,14 +857,23 @@ impl EditorState {
                         "sauvegarde automatique restaurée ({count} entités) : Ctrl+S pour la garder"
                     ),
                 );
+                Ok(())
             }
-            Err(e) => self.say(
-                Severity::Error,
-                format!(
+            Err(e) => {
+                let mut text = format!(
                     "sauvegarde automatique illisible « {} » : {e}",
                     path.display()
-                ),
-            ),
+                );
+                // Hors du chemin de la prochaine sauvegarde automatique, qui l'écraserait.
+                let mut aside = path.clone().into_os_string();
+                aside.push(".abime");
+                let aside = PathBuf::from(aside);
+                if std::fs::rename(&path, &aside).is_ok() {
+                    text = format!("{text} (fichier gardé : « {} »)", aside.display());
+                }
+                self.say(Severity::Error, text.clone());
+                Err(text)
+            }
         }
     }
 
@@ -1411,7 +1423,7 @@ mod tests {
         se_core::write_atomic(&auto, newer).unwrap();
         s.open_scene(&scene);
         assert_eq!(s.autosave_offer.as_deref(), Some(auto.as_path()));
-        s.restore_autosave();
+        s.restore_autosave().unwrap();
         assert!(s.has_unsaved_changes());
         assert_eq!(existing_ids(&mut s.engine.world).len(), 2);
 
@@ -1502,9 +1514,39 @@ mod tests {
         s.autosave_now();
         s.save_scene();
         assert!(!s.autosave_path().exists());
-        s.restore_autosave();
+        s.restore_autosave().unwrap();
         assert_eq!(names(&mut s), ["jamais enregistré"]);
         assert!(s.has_unsaved_changes());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_damaged_autosave_is_reported_and_kept() {
+        let (mut s, dir) = state();
+        s.create_entity("ouverte", [0.0, 0.0]);
+        s.autosave_now();
+        let auto = s.autosave_path();
+        std::fs::write(&auto, "{ \"vers").unwrap();
+        let restore =
+            |s: &mut EditorState| s.editor_tool("restore_autosave", &serde_json::Map::new());
+        let e = restore(&mut s).unwrap_err();
+        assert!(e.contains("illisible") && e.contains(".abime"), "{e}");
+        assert_eq!(names(&mut s), ["ouverte"]);
+        // La sauvegarde suivante ne passe pas dessus.
+        s.create_entity("suite", [0.0, 0.0]);
+        s.autosave_now();
+        let mut aside = auto.clone().into_os_string();
+        aside.push(".abime");
+        assert_eq!(std::fs::read_to_string(aside).unwrap(), "{ \"vers");
+        drop(s);
+
+        // Une IA restaure la sauvegarde du plantage, pas celle écrite depuis.
+        let mut s = EditorState::new(dir.join("assets"), dir.join("mcp.toml")).unwrap();
+        s.start_untitled();
+        s.create_entity("depuis", [0.0, 0.0]);
+        s.autosave_now();
+        restore(&mut s).unwrap();
+        assert_eq!(names(&mut s), ["ouverte", "suite"]);
         let _ = std::fs::remove_dir_all(dir);
     }
 

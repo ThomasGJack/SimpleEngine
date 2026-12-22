@@ -116,6 +116,13 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Nombres relus à l'identique.** Un nombre très précis (position lointaine, dérive des nuages) pouvait changer d'un cheveu en relisant une scène ou une partie ; il revient maintenant exactement.
+- **Son.** Une feuille ou une tôle de moins d'un millimètre qui tombait arrêtait les bruits de choc, et un mur à la taille illisible arrêtait le son en relief. Décocher « en boucle » pendant qu'un son joue l'arrête à la fin.
+- **Vies des habitants.** Une rumeur entendue plusieurs fois ne pèse plus à chaque fois sur l'opinion quand la mémoire d'un habitant est pleine. Un incendie se termine quand le dernier objet en feu disparaît, et suit les bons objets après un rechargement. Frapper un mort ne crée plus une nouvelle agression.
+- **Parties enregistrées.** « Enregistrer la partie » pouvait écraser une partie faite avec une version plus récente du jeu. Une partie abîmée est reprise en ligne quand elle y est, et peut être effacée. L'écran dit quand une partie n'a pas pu être envoyée, et un fichier de compte occupé ne fait plus créer un second compte.
+- **Reprise après un plantage de l'éditeur.** `restore_autosave` annonçait une réussite même quand le fichier était illisible. Il rend maintenant l'erreur, garde le fichier à côté, et reprend bien la scène du plantage quand une autre sauvegarde automatique a été écrite depuis.
+- **Écran tactile.** Un doigt repris par le téléphone (volet des notifications, geste « Retour », paume) ne tire plus et ne compte plus comme un geste.
+- **Sauvegarde des joueurs.** Deux serveurs lancés dans le même dossier s'effaçaient leurs joueurs en attente : le second refuse maintenant de démarrer et dit quoi faire. Une ligne abîmée du journal est gardée à côté au lieu d'être jetée. Une donnée de joueur qu'une mise à jour du jeu ne sait plus lire reste en base au lieu d'être effacée à la première sauvegarde.
+- La version navigateur compile de nouveau : la création des shaders sur plusieurs cœurs ne concerne que les versions PC et mobile.
 - **Rejoindre une course ne fige plus l'image.** La route, le décor et les sons se fabriquent en arrière-plan ; un circuit retouché pendant la partie se remplace sans à-coup.
 - Rejouer un parcours (`.sejourney`) dans un projet 3D n’arrête plus l’éditeur sans fenêtre : il est rangé hors de la pile du fil.
 - **Annuler après une simulation.** L'annulation échouait quand la simulation avait déjà retiré ce qu'il fallait enlever.
@@ -128,10 +135,6 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - Les pneus d'un camion chargé n'éclatent plus au bout de vingt secondes d'autoroute : un grand pneu chauffe moins vite et se refroidit mieux.
 - Une image figée plus de 3 secondes chez un joueur (chargement, disque lent) ne le déconnecte plus du serveur.
 - **Chargement du moteur 3D.** Les shaders sont compilés sur tous les cœurs au lieu d'un seul : le premier lancement d'une version et le retour après une perte de carte graphique font moins attendre.
--- La version navigateur compile de nouveau : la création des shaders sur plusieurs cœurs ne concerne que les versions PC et mobile.
-- **Écran tactile.** Un doigt repris par le téléphone (volet des notifications, geste « Retour », paume) ne tire plus et ne compte plus comme un geste.
-- **Sauvegarde des joueurs.** Deux serveurs lancés dans le même dossier s'effaçaient leurs joueurs en attente : le second refuse maintenant de démarrer et dit quoi faire. Une ligne abîmée du journal est gardée à côté au lieu d'être jetée. Une donnée de joueur qu'une mise à jour du jeu ne sait plus lire reste en base au lieu d'être effacée à la première sauvegarde.
-- La version navigateur compile de nouveau : la création des shaders sur plusieurs cœurs ne concerne que les versions PC et mobile.
 - **Vent dans le navigateur.** Un joueur sur navigateur sent le même vent que les autres, abris des bâtiments compris : ses pas ne sont plus corrigés par le serveur (écart nul mesuré, jusqu'à 20 cm avant). Le calcul des abris avance par petits morceaux, sans figer la page.
 - **Courir et sauter par vent faible.** Dès qu'un jeu avait un souffle de vent, un coureur perdait d'un coup 2 à 4 % de sa vitesse et ses sauts étaient freinés. L'air calme ne compte plus deux fois : la vitesse ne change qu'avec la force du vent.
 - **Appel vocal : l'autre doit décrocher.** `/call Alice` ouvrait la ligne aussitôt, et l'appelant entendait le micro d'Alice sans son accord. Le téléphone sonne maintenant 30 secondes : elle décroche avec `/call`, refuse avec `/hangup`.
