@@ -1219,7 +1219,12 @@ fn push_waves(world: &mut World, cache: &mut Cache, dt: f32, report: &mut GasRep
                     },
                 );
             }
-            if !*dynamic && !world.entity(*entity).contains::<Breakable>() {
+            // Un véhicule est cinématique, mais sa tôle et ses vitres sentent le souffle.
+            let target = world.entity(*entity);
+            if !*dynamic
+                && !target.contains::<Breakable>()
+                && !target.contains::<KinematicMass>()
+            {
                 continue;
             }
             if let Some(blast) = report.blasts.get_mut(wave.report) {

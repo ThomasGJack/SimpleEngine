@@ -433,7 +433,12 @@ fn drop_piece(world: &mut World, subject: &Subject, damage: &VehicleDamage, role
     };
     let order = next_order(world);
     let left = subject.shell.debris_seconds;
-    world.spawn((piece, Age { left, order }, Replicated));
+    let age = Age {
+        left,
+        lying: 0.0,
+        order,
+    };
+    world.spawn((piece, age, Replicated));
 }
 
 fn next_order(world: &mut World) -> u64 {
@@ -677,13 +682,14 @@ fn age_debris(world: &mut World, dt: f32) {
             .and_then(|e| world.get::<VehicleShell>(e))
             .map_or(VehicleShell::default().debris_seconds, |s| s.debris_seconds);
         let order = next_order(world);
-        world
-            .entity_mut(entity)
-            .insert((Age {
+        world.entity_mut(entity).insert((
+            Age {
                 left,
                 lying: 0.0,
                 order,
-            }, Replicated));
+            },
+            Replicated,
+        ));
     }
     let mut old: Vec<(u64, Entity)> = Vec::new();
     let mut ended = Vec::new();
