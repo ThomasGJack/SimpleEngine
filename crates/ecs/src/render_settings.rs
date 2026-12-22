@@ -472,6 +472,18 @@ overrides!(
 );
 
 overrides!(
+    /// Voûte (phase 106) : ciel et nuages repris d'une image à l'autre.
+    SkyVaultOverride {
+        /// Actif (sinon tout le ciel est calculé à chaque image, pour comparer).
+        enabled: bool,
+        /// Finesse des nuages : 1 = un point par pixel, 2 = un pour quatre (1 à 4).
+        resolution: u32,
+        /// Images pour refaire tous les nuages : 1, 4 ou 16.
+        refresh: u32,
+    }
+);
+
+overrides!(
     /// Tamis (phase 97) : travail du GPU réparti dans le temps.
     CadenceOverride {
         /// Lueur et la TLAS soumis au GPU avant le tri des vues (calcul asynchrone portable).
@@ -539,6 +551,8 @@ overrides!(
         budget: FrameBudgetOverride,
         /// Travail du GPU réparti dans le temps (phase 97).
         cadence: CadenceOverride,
+        /// Ciel et nuages repris d'une image à l'autre (phase 106).
+        sky: SkyVaultOverride,
         /// Milliers de lumières ombrées (phase 71).
         myriade: MyriadeOverride,
         /// SSAO et SSR en demi-résolution (phase 96).

@@ -345,14 +345,27 @@ impl NatureTargets {
             bind_group_layouts: &[Some(nature), Some(clouds), Some(&depth)],
             immediate_size: 0,
         });
-        let pipeline = nature_pipeline(
+        let pipeline = Self::veil_pipeline(
             device,
             ("se_render.clouds_over", &layout),
             (shader, "vs_over", "fs_over"),
-            (None, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
-            (1, false, SceneWrite::Veil),
         );
         (pipeline, depth)
+    }
+
+    /// Pipeline plein écran mélangé par-dessus l'image, la lumière indirecte et le reflet.
+    pub(crate) fn veil_pipeline(
+        device: &wgpu::Device,
+        named: (&str, &wgpu::PipelineLayout),
+        shader: (&wgpu::ShaderModule, &str, &str),
+    ) -> wgpu::RenderPipeline {
+        nature_pipeline(
+            device,
+            named,
+            shader,
+            (None, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
+            (1, false, SceneWrite::Veil),
+        )
     }
 
     /// Pipeline d'un ciel dessiné seul dans une image `format`.

@@ -6,7 +6,8 @@ struct Clouds {
     near_map: vec4<f32>,
     // xy : centre de la carte lointaine, z : son demi-côté, w : altitude du gel (m).
     far_map: vec4<f32>,
-    // xy : centre de la carte du sol mouillé, z : son demi-côté.
+    // xy : centre de la carte du sol mouillé, z : son demi-côté, w : première ligne de la carte
+    // d'ombre refaite dans cette image.
     wet_map: vec4<f32>,
     // x : couverture de stratus, y : sa base, z : son sommet (m), w : sa pluie (mm/h).
     stratus: vec4<f32>,

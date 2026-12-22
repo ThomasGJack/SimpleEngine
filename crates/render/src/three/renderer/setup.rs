@@ -467,6 +467,7 @@ impl Renderer3d {
         let white = white_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let instance_capacity = 64;
         let instances = Self::create_instance_buffer(device, instance_capacity);
+        let vault = Vault::new(gpu, nature.shared().0, clouds.shared().0);
         Ok(Self {
             base_module: shader,
             base,
@@ -553,6 +554,7 @@ impl Renderer3d {
             hlod_scratch: Vec::new(),
             nature,
             clouds,
+            vault,
             wind,
             liquid: None,
             lueur,
@@ -644,6 +646,9 @@ impl Renderer3d {
             self.nature.ensure_samples(&gpu.device, samples);
             if let Some(liquid) = &mut self.liquid {
                 liquid.ensure_pipelines(&gpu.device, samples);
+            }
+            if settings.sky.enabled {
+                self.vault.wake(&gpu.device, false, samples);
             }
         }
         // Pas de saccade quand apparaît le premier objet à couches ou à style.

@@ -109,9 +109,34 @@ fn ray_sphere(ro: vec3<f32>, rd: vec3<f32>, r: f32) -> vec2<f32> {
     return vec2<f32>(-b - s, -b + s);
 }
 
+// Lumière diffusée par l'air (`r`) et par les brumes (`m`), sans leur fonction de phase : elle
+// varie doucement avec la direction, donc se range dans une petite table (phase 106).
+struct AirLight {
+    r: vec3<f32>,
+    m: vec3<f32>,
+};
+
+// Couleur de l'air vu sous l'angle de cosinus `mu` avec le soleil.
+fn air_color(air: AirLight, mu: f32) -> vec3<f32> {
+    let phase_r = 3.0 / (16.0 * PI) * (1.0 + mu * mu);
+    let g = 0.76;
+    let phase_m = 3.0 / (8.0 * PI) * ((1.0 - g * g) * (1.0 + mu * mu))
+        / ((2.0 + g * g) * pow(1.0 + g * g - 2.0 * g * mu, 1.5));
+    return air.r * phase_r + air.m * phase_m;
+}
+
+// Direction du calcul de l'air : jamais sous l'horizon.
+fn air_direction(dir: vec3<f32>) -> vec3<f32> {
+    return normalize(vec3<f32>(dir.x, max(dir.y, 0.002), dir.z));
+}
+
 // Diffusion simple Rayleigh + Mie (modèle de Nishita), en luminance HDR.
 fn atmosphere(dir: vec3<f32>, sun: vec3<f32>) -> vec3<f32> {
-    let rd = normalize(vec3<f32>(dir.x, max(dir.y, 0.002), dir.z));
+    return air_color(atmosphere_light(dir, sun), dot(air_direction(dir), sun));
+}
+
+fn atmosphere_light(dir: vec3<f32>, sun: vec3<f32>) -> AirLight {
+    let rd = air_direction(dir);
     let ro = vec3<f32>(0.0, EARTH_R + 2.0, 0.0);
     let t = ray_sphere(ro, rd, ATMO_R).y;
     let steps = 12;
@@ -120,11 +145,6 @@ fn atmosphere(dir: vec3<f32>, sun: vec3<f32>) -> vec3<f32> {
     var sum_m = vec3<f32>(0.0);
     var od_r = 0.0;
     var od_m = 0.0;
-    let mu = dot(rd, sun);
-    let phase_r = 3.0 / (16.0 * PI) * (1.0 + mu * mu);
-    let g = 0.76;
-    let phase_m = 3.0 / (8.0 * PI) * ((1.0 - g * g) * (1.0 + mu * mu))
-        / ((2.0 + g * g) * pow(1.0 + g * g - 2.0 * g * mu, 1.5));
     for (var i = 0; i < steps; i++) {
         let p = ro + rd * (seg * (f32(i) + 0.5));
         let h = length(p) - EARTH_R;
@@ -154,7 +174,7 @@ fn atmosphere(dir: vec3<f32>, sun: vec3<f32>) -> vec3<f32> {
             sum_m += att * hm;
         }
     }
-    return (sum_r * BETA_R * phase_r + sum_m * BETA_M * phase_m) * SUN_POWER;
+    return AirLight(sum_r * BETA_R * SUN_POWER, sum_m * BETA_M * SUN_POWER);
 }
 
 // Nuages volumétriques : couche de 1200 à 2400 m, marche de rayon dans un bruit fbm.
@@ -219,8 +239,13 @@ fn sky_without_sun(rd: vec3<f32>) -> vec3<f32> {
 
 // `disk` : luminance du disque du soleil.
 fn sky_parts(rd: vec3<f32>, disk: f32) -> vec3<f32> {
+    return sky_over(rd, disk, atmosphere(rd, nature.sun.xyz), clouds(nature.camera.xyz, rd));
+}
+
+// Assemble le ciel : `air` sans nuage, `c` nuages (couleur et transmittance).
+fn sky_over(rd: vec3<f32>, disk: f32, air: vec3<f32>, c: vec4<f32>) -> vec3<f32> {
     let sun = nature.sun.xyz;
-    var sky = atmosphere(rd, sun);
+    var sky = air;
     // Nuit : un peu de bleu nuit et des étoiles.
     let night = nature.sun.w;
     sky += vec3<f32>(0.004, 0.006, 0.014) * night;
@@ -235,7 +260,6 @@ fn sky_parts(rd: vec3<f32>, disk: f32) -> vec3<f32> {
     if mu > 0.99996 && rd.y > -0.01 {
         sky += nature.sun_color.rgb * disk;
     }
-    let c = clouds(nature.camera.xyz, rd);
     sky = sky * c.a + c.rgb;
     // Pluie / orage : ciel délavé, gris.
     let gray = dot(sky, vec3<f32>(0.3, 0.5, 0.2));
