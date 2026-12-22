@@ -58,7 +58,7 @@ Vérifier quelque chose 20 fois par seconde est rarement utile. Écris plutôt u
 | `on_break(self, by, pieces, position, energy)` | l'objet, qui porte `Breakable`, se brise |
 | `on_ui_action(self, action, screen)` | le joueur active un bouton de l'interface |
 | `on_player_join(self, player, name)`, `on_player_leave(…)` | un joueur arrive sur le serveur, ou part |
-| `on_fire(self, burning, position)` | l'objet prend feu, ou son feu s'éteint <!--lot--> |
+| `on_fire(self, burning, position)` | l'objet prend feu, ou son feu s'éteint |
 
 Les autres (vue et ouïe des personnages, animations, files d'attente…) sont dans l'[API](API-Luau#événements). Dans un script global, celui d'une [ressource](Ressources-et-mises-a-jour-a-chaud), il n'y a pas de `self` : `on_player_join(player, name)`.
 
@@ -111,7 +111,7 @@ end
 | `physics`, `material` | Lancer un rayon, pousser, relier deux objets, donner une vraie matière |
 | `input` | Clavier, souris et manettes : voir [Commandes et manettes](Commandes-et-manettes) |
 | `camera` | Placer la caméra, lui faire suivre un personnage |
-| `scene` | Changer de niveau, recommencer <!--lot--> |
+| `scene` | Changer de niveau, recommencer |
 | `save` | Enregistrer et reprendre une partie |
 | `ui`, `i18n` | [Interface](Interface-en-jeu) et traductions |
 | `audio` | [Son et musique](Son-et-musique) |
@@ -198,7 +198,6 @@ end
 
 `save.load("partie-1")` la reprend, avec toute la scène et l'état des scripts.
 
-<!--lot:debut-->
 ### Passer au niveau suivant
 
 ```lua
@@ -220,7 +219,6 @@ end
 ```
 
 Un bouton dont l'action est `back` reprend la partie. En ligne, un menu n'arrête jamais le jeu.
-<!--lot:fin-->
 
 ### Demander quelque chose au serveur
 

@@ -1,45 +1,60 @@
 <p align="center"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/docs/images/banniere.jpg" alt="SimpleEngine" width="100%"></p>
 
-# Bienvenue sur le wiki de SimpleEngine
+SimpleEngine est un moteur de jeu 2D et 3D, libre et gratuit. Ce wiki explique comment l'installer, créer un jeu, le mettre en ligne et le vendre. Choisis le parcours qui te ressemble, ou cherche une page dans le menu de droite.
 
-**SimpleEngine** est un moteur de jeu vidéo 2D et 3D, gratuit et libre, écrit en Rust. Son objectif : **permettre à tout le monde de créer un jeu vidéo**. Tu décris ton idée, l'IA intégrée construit le jeu avec les mêmes outils que l'éditeur, et tu testes. Le moteur est optimisé pour les sujets techniques pointus (multijoueur massif jusqu'à 1000 joueurs par serveur, 2D et 3D, rendu, réseau) pour qu'un débutant puisse réaliser un jeu ambitieux.
+## Je débute
 
-<p align="center"><a href="https://github.com/ThomasGJack/SimpleEngine/blob/main/docs/videos/intro_simpleengine.mp4"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/docs/images/intro.webp" alt="Intro SimpleEngine" width="640"></a></p>
+Aucune connaissance n'est demandée. En suivant ces pages dans l'ordre, tu termines avec un jeu qui tourne.
 
-Ce wiki explique le moteur pas à pas : l'installer, faire un premier jeu, comprendre ses concepts, ses technologies, et publier ou vendre un jeu.
+1. [Installer SimpleEngine](Installer-SimpleEngine)
+2. [Premiers pas](Premiers-pas), le tutoriel intégré à l'éditeur
+3. [Jeu de plateforme 2D](Tutoriel-jeu-de-plateforme-2D), le modèle le plus simple à modifier
 
-## Par où commencer ?
+Un mot t'échappe ? Le [glossaire](Glossaire) l'explique. Quelque chose bloque ? Vois [Ça ne marche pas](Ca-ne-marche-pas) ou demande sur [Discord](https://discord.gg/WWAdCtxHwz).
 
-| Tu es… | Lis d'abord |
+## Je veux créer mon jeu
+
+<table>
+  <tr>
+    <td width="50%"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/course-desert.jpg" alt="Une course dans le désert"></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/studio-meuble.jpg" alt="Un studio meublé, vu de haut"></td>
+  </tr>
+</table>
+
+| Pour… | Lis |
 |---|---|
-| **Débutant**, jamais fait de jeu | [Installer SimpleEngine](Installer-SimpleEngine) → [Premiers pas](Premiers-pas) → [Créer son jeu de zéro](Creer-son-jeu-de-zero) |
-| **Créateur** (Unity, Godot, Roblox, FiveM…) | [Concepts du moteur](Concepts-du-moteur) → [Scripts Luau](Scripts-Luau) → [Ressources et mises à jour à chaud](Ressources-et-mises-a-jour-a-chaud) |
-| **Tu veux faire travailler une IA** | [L'IA et le MCP](IA-et-MCP) → [Ton premier jeu avec l'IA](Premier-jeu-avec-l-IA) |
-| **Tu fais un jeu en ligne** | [Multijoueur](Multijoueur) → [Déployer un serveur](Deployer-un-serveur) |
-| **Développeur Rust**, tu veux améliorer le moteur | [Architecture](Architecture) → [Technologies](Technologies) → [Contribuer](Contribuer) |
+| partir d'un jeu qui marche | [Modèles et exemples](Exemples) |
+| partir d'une page blanche | [Créer son jeu de zéro](Creer-son-jeu-de-zero) |
+| construire le décor | [Éditeur](Editeur), [Monde et génération](Monde-et-generation), [Lumière](Lumiere), [Rendu](Rendu-2D-et-3D) |
+| faire bouger et casser des choses | [Physique et matières](Physique-et-matieres), [Eau et liquides](Eau-et-liquides), [Voitures](Voitures-realistes) |
+| construire un véhicule ou partir dans l'espace | [Atelier de véhicules](Atelier-de-vehicules), [Vaisseaux spatiaux](Vaisseaux-spatiaux) |
+| suivre le rythme des saisons | [Saisons et nature](Saisons-et-nature) |
+| peupler le monde | [Personnages](Personnages-et-animation), [PNJ et foules](PNJ-et-foules), [Mini IA](Creer-sa-premiere-mini-IA) |
+| ajouter un inventaire, des quêtes, une économie | [Systèmes de jeu](Systemes-de-jeu) |
+| soigner les menus, le son et les commandes | [Interface](Interface-en-jeu), [Son](Son-et-musique), [Commandes et manettes](Commandes-et-manettes) |
+| le rendre jouable par tous | [Accessibilité](Accessibilite) |
+| raconter ou filmer | [Cinématiques et replays](Cinematiques-et-replays) |
+| jouer avec un casque | [Réalité virtuelle](Realite-virtuelle) |
 
-## Toutes les pages
+## Je veux travailler avec une IA
 
-**Démarrer** · [Installer SimpleEngine](Installer-SimpleEngine) · [Premiers pas](Premiers-pas) · [Ton premier jeu avec l'IA](Premier-jeu-avec-l-IA)
+Un assistant comme Claude Code peut utiliser le moteur à ta place, par le protocole MCP. Commence par [connecter une IA](Connecter-une-IA), puis fais [ton premier jeu avec elle](Premier-jeu-avec-l-IA). [Ce que l'IA peut faire](IA-et-MCP) montre comment formuler tes demandes, et la [liste des outils](Outils-MCP) donne le détail.
 
-**Tutoriels** · [Créer son jeu de zéro](Creer-son-jeu-de-zero) · [Jeu de plateforme 2D](Tutoriel-jeu-de-plateforme-2D) · [Aventure 3D](Tutoriel-aventure-3D) · [Arène multijoueur](Tutoriel-arene-multijoueur)
+## Je sais programmer
 
-**Aide** · [Ça ne marche pas](Ca-ne-marche-pas)
+Les [concepts du moteur](Concepts-du-moteur) se lisent en premier, surtout si tu viens de Unity, Godot, Unreal ou Roblox. Viennent ensuite les [scripts Luau](Scripts-Luau), leur [API complète](API-Luau) et les [formats de fichiers](Formats-de-fichiers).
 
-**Comprendre** · [Concepts du moteur](Concepts-du-moteur) · [Architecture](Architecture) · [Technologies](Technologies) · [Formats de fichiers](Formats-de-fichiers)
+Pour comprendre ou modifier le moteur lui-même, écrit en Rust : [Architecture](Architecture), [Technologies](Technologies), [Performances](Performances) et [Compiler depuis les sources](Compiler-depuis-les-sources).
 
-**Créer** · [L'éditeur](Editeur) · [Scripts Luau](Scripts-Luau) · [L'IA et le MCP](IA-et-MCP) · [Rendu 2D et 3D](Rendu-2D-et-3D) · [Réalité virtuelle](Realite-virtuelle) · [Ressources et mises à jour à chaud](Ressources-et-mises-a-jour-a-chaud) · [Mods](Mods)
+## Je mets mon jeu en ligne
 
-**En ligne** · [Multijoueur](Multijoueur) · [Déployer un serveur](Deployer-un-serveur)
+[Multijoueur](Multijoueur) explique le modèle réseau, [Déployer un serveur](Deployer-un-serveur) et [Administrer un serveur](Administrer-un-serveur) couvrent l'hébergement et la modération. Les joueurs peuvent aussi créer des [mods](Mods).
 
-**Publier** · [Publier et vendre son jeu](Publier-et-vendre-son-jeu)
+Avant la sortie, lis [Plateformes](Plateformes), puis [Publier et vendre son jeu](Publier-et-vendre-son-jeu) : le jeu t'appartient, sans redevance. Après, [Suivre son jeu](Suivre-son-jeu) t'aide à corriger ce qui bloque les joueurs.
 
-**Communauté** · [FAQ](FAQ) · [Contribuer](Contribuer) · [Site officiel](https://se.simplegames.fr) · [Discord](https://discord.gg/WWAdCtxHwz)
+## Je veux aider
 
-## En une phrase
+Tu peux [contribuer](Contribuer) sans écrire de code. Des [tâches faciles](https://github.com/ThomasGJack/SimpleEngine/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) sont réservées aux nouveaux venus.
 
-> **Un moteur libre, des jeux qui t'appartiennent.** SimpleEngine est sous licence GPL v3 avec l'exception « Jeux libres » : tu peux créer des jeux et les vendre partout, sans redevance. Voir [Publier et vendre son jeu](Publier-et-vendre-son-jeu).
-
-## Logo et marque
-
-Le kit logo officiel (icônes, logo texte, bannières, police Chakra Petch) est dans [`assets/branding/`](https://github.com/ThomasGJack/SimpleEngine/tree/main/assets/branding). Un jeu peut afficher « Fait avec SimpleEngine » avec ce logo, sans le déformer : voir la [politique de marque](https://github.com/ThomasGJack/SimpleEngine/blob/main/TRADEMARK.md).
+> [!NOTE]
+> Le projet est jeune : la version 0.1.0 date du 20 décembre 2026. Ce wiki décrit la branche `main`, plus complète que cette version. [Installer SimpleEngine](Installer-SimpleEngine) t'aide à choisir entre les deux.

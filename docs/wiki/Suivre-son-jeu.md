@@ -55,7 +55,7 @@ end
 ```
 
 `save.write` prend un nom, un titre à montrer au joueur et tes propres données. Il garde aussi toute la scène et l'état des scripts.
-Le niveau en cours est gardé avec le reste. <!--lot-->
+Le niveau en cours est gardé avec le reste.
 
 `save.list`, `save.data` et `save.delete` complètent l'ensemble. Un bouton dont l'action est `saves` ouvre l'écran des parties enregistrées.
 

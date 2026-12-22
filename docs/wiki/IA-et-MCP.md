@@ -2,7 +2,7 @@
 
 Cette page montre ce qu'une IA sait faire dans SimpleEngine, comment lui demander et comment garder la main sur ton projet. Si ton assistant n'est pas encore branché, commence par [Connecter une IA](Connecter-une-IA).
 
-L'IA utilise plus de 500 outils du moteur, par le protocole MCP. Elle passe par les mêmes commandes que tes clics dans l'éditeur : ce qu'elle crée reste modifiable à la main, et tu peux l'annuler.
+L'IA utilise plus de 700 outils du moteur, par le protocole MCP. Elle passe par les mêmes commandes que tes clics dans l'éditeur : ce qu'elle crée reste modifiable à la main, et tu peux l'annuler.
 
 ## Ce que tu peux demander
 
@@ -23,9 +23,9 @@ Parle normalement. L'assistant cherche lui-même les bons outils avec `find_tool
 | Des menus | « Ajoute un menu avec Jouer, Options et Quitter » | [Interface en jeu](Interface-en-jeu) |
 | Jouer à plusieurs | « Lance 200 bots sur le serveur et donne-moi le temps par tick » | [Multijoueur](Multijoueur) |
 | Publier | « Construis le jeu pour Windows » | [Publier et vendre son jeu](Publier-et-vendre-son-jeu) |
-| Des saisons | « Plante un verger et fais passer les saisons » | [Saisons et nature](Saisons-et-nature) | <!--lot-->
-| Un engin sur mesure | « Assemble une pelleteuse, puis essaie-la » | [Atelier de véhicules](Atelier-de-vehicules) | <!--lot-->
-| Un vaisseau | « Fais décoller un vaisseau et mets-le en orbite » | [Vaisseaux spatiaux](Vaisseaux-spatiaux) | <!--lot-->
+| Des saisons | « Plante un verger et fais passer les saisons » | [Saisons et nature](Saisons-et-nature) |
+| Un engin sur mesure | « Assemble une pelleteuse, puis essaie-la » | [Atelier de véhicules](Atelier-de-vehicules) |
+| Un vaisseau | « Fais décoller un vaisseau et mets-le en orbite » | [Vaisseaux spatiaux](Vaisseaux-spatiaux) |
 
 La [liste des outils](Outils-MCP) donne tous les noms, classés par sujet.
 

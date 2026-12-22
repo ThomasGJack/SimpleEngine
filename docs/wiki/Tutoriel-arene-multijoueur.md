@@ -57,6 +57,6 @@ Ton adresse est écrite dans la fenêtre du serveur, à la ligne « à donner au
 
 L'exemple **Le loup** est un autre jeu en ligne, avec un rôle qui passe d'un joueur à l'autre. Son script est court et commenté : voir [Exemples](Exemples).
 
-Tu as déjà un jeu en solo ? Dans le menu **Fichier**, **Rendre jouable à plusieurs** prépare le serveur, ses réglages et un script de règles à compléter. La scène en solo ne change pas.<!--lot-->
+Tu as déjà un jeu en solo ? Dans le menu **Fichier**, **Rendre jouable à plusieurs** prépare le serveur, ses réglages et un script de règles à compléter. La scène en solo ne change pas.
 
 Suite : [Multijoueur](Multijoueur) ou [Déployer un serveur](Deployer-un-serveur).

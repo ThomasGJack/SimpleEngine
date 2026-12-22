@@ -1,9 +1,8 @@
-<!--page-lot-->
 # Saisons et nature
 
 Tu vas apprendre à faire passer les saisons, à cultiver un champ et à faire vivre des troupeaux. Le moteur calcule tout à partir de la date et du climat.
 
-<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-quatre-saisons.jpg" alt="Le même paysage au printemps, en été, en automne et en hiver" width="760"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/quatre-saisons.jpg" alt="Le même paysage au printemps, en été, en automne et en hiver" width="760"></p>
 
 ## En une phrase
 
@@ -72,7 +71,7 @@ local cerfs = animals.add({ species = "deer", count = 12 })
 
 `animals_add` crée un groupe : cerfs, moutons, vaches, chevaux, lapins, loups ou oies. Les herbivores broutent, ont des petits au printemps, partent quand l'herbe manque ou que le froid arrive, et meurent de faim ou de vieillesse.
 
-<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-cerfs.jpg" alt="Une harde de cerfs dans une prairie" width="760"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/cerfs.jpg" alt="Une harde de cerfs dans une prairie" width="760"></p>
 
 `animals_state` compte les bêtes et dit comment elles vont. `animals_hunt` en retire et donne la viande.
 

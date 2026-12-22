@@ -177,7 +177,6 @@ label = "Sauter"
 binding = "Key:Space"
 ```
 
-<!--lot:debut-->
 Une zone de visée fait tourner la vue comme la souris, et `[settings]` donne les réglages de départ, que le joueur peut changer :
 
 ```toml
@@ -191,14 +190,11 @@ gyro = "touching"              # off, on, ou touching : tant qu'un doigt vise
 scale = 1.0                    # taille des commandes
 ```
 
-<!--lot:fin-->
 Sans `touch.toml`, les commandes à l'écran sont déduites des touches d'`input.toml`.
 
-<!--lot:debut-->
 Dans une partie en ligne, le moteur montre un manche et les boutons utiles sur le moment : **Agir** près d'une porte ou d'un objet, **Monter** près d'une voiture, **Frein** au volant. Pour les choisir toi-même, écris `assets/touch_online.toml`, au même format, avec les touches du client en ligne (`Key:KeyW`, `Key:KeyE`, `Key:Space`…).
 
 Un geste hors des commandes se lie à une action dans `input.toml` : `Touch:Tap`, `Touch:DoubleTap`, `Touch:Hold`, `Touch:SwipeLeft`, `Touch:SwipeRight`, `Touch:SwipeUp`, `Touch:SwipeDown`, `Touch:PinchIn`, `Touch:PinchOut`.
-<!--lot:fin-->
 
 ### Jeu en ligne
 

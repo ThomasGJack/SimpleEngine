@@ -115,7 +115,7 @@ volumes = { ambience = 0.3 }
 - Une réplique enregistrée se joue sur le bus `voice` : `audio.play("voice", "audio/ana.ogg")`.
 - `generate_voice` produit un babillage de jeu vidéo, pas une voix humaine.
 - `lipsync_say` fait bouger la bouche sur le son. Voir [Personnages et animation](Personnages-et-animation).
-- `ui.subtitle("Le port est fermé.", "Ana")` affiche le sous-titre.<!--lot-->
+- `ui.subtitle("Le port est fermé.", "Ana")` affiche le sous-titre.
 
 ## Limites
 

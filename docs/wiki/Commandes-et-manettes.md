@@ -113,7 +113,6 @@ label = "Sauter"
 binding = "Pad:South"
 ```
 
-<!--lot:debut-->
 Trois compléments sont possibles :
 
 - **Une zone de visée** (`kind = "look"`) fait tourner la vue en glissant le doigt ; `tap = "Mouse:Left"` tire d'un toucher bref.
@@ -121,7 +120,6 @@ Trois compléments sont possibles :
 - **Les gestes** se lient à une action dans `input.toml` : `Touch:Tap`, `Touch:DoubleTap`, `Touch:Hold`, `Touch:SwipeLeft`, `Touch:PinchIn`…
 
 `input.edit_touch(true)` laisse le joueur déplacer ses boutons. En ligne, le moteur montre les boutons utiles sur le moment, comme **Agir** près d'une porte ; `assets/touch_online.toml` permet de les choisir. L'IA essaie l'ensemble avec `touch_play`, sans téléphone.
-<!--lot:fin-->
 
 ## Vérifier
 
@@ -134,4 +132,4 @@ Trois compléments sont possibles :
 
 Suite : [Interface en jeu](Interface-en-jeu) · [Multijoueur](Multijoueur) · [API Luau](API-Luau#input)
 
-Commandes pour une seule main, bascule et aide à la visée : [Un jeu accessible à tous](Accessibilite).<!--lot-->
+Commandes pour une seule main, bascule et aide à la visée : [Un jeu accessible à tous](Accessibilite).

@@ -59,9 +59,7 @@ Par défaut, l'image est réglée sur la qualité « bas », limitée à 60 imag
 - le format `.aab` demandé par Google Play n'est pas produit ;
 - seuls les téléphones 64 bits (arm64) sont acceptés.
 
-<!--lot:debut-->
 Un jeu en ligne marche aussi sur téléphone : un manche pour se déplacer, et des boutons qui changent selon ce qui est à portée. Le joueur peut viser au doigt ou en inclinant l'appareil.
-<!--lot:fin-->
 
 ## Navigateur
 
@@ -95,10 +93,10 @@ La 3D demande un navigateur avec **WebGPU**, et une page en HTTPS si elle n'est 
 | Dans le navigateur | État |
 |---|---|
 | Sprites 2D, modèles 3D animés, soleil | oui |
-| Ciel, lampes, feux, particules, herbe | oui <!--lot--> |
-| Sons de la carte, après le premier clic | oui <!--lot--> |
-| Commandes tactiles | oui <!--lot--> |
-| Reprise automatique après une coupure de moins de 2 minutes | oui <!--lot--> |
+| Ciel, lampes, feux, particules, herbe | oui |
+| Sons de la carte, après le premier clic | oui |
+| Commandes tactiles | oui |
+| Reprise automatique après une coupure de moins de 2 minutes | oui |
 | Terrain, eau, panneaux | non |
 | Grilles de tuiles, lumières et parallaxe en 2D | non |
 | Scripts du client et écrans d'interface du jeu | non |

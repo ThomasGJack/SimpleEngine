@@ -84,7 +84,7 @@ Le moteur sait utiliser les succès, les sauvegardes Steam Cloud et l'overlay. L
 
 Il faut Android 9 ou plus récent. Google Play demande un autre format, `.aab`, que le moteur ne produit pas encore : distribue l'`.apk` toi-même.
 
-Pour un jeu en ligne, `address` dans `[multiplayer]` doit être l'adresse de ton serveur. `127.0.0.1` désigne le téléphone lui-même. <!--lot-->
+Pour un jeu en ligne, `address` dans `[multiplayer]` doit être l'adresse de ton serveur. `127.0.0.1` désigne le téléphone lui-même.
 
 ## Après la sortie
 

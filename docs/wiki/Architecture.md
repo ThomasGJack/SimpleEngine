@@ -76,7 +76,7 @@ flowchart LR
 
 Entre deux ticks, le serveur relève le réseau environ toutes les millisecondes et répond aux actions immédiates, comme un tir ou l'ouverture d'une porte. Chaque joueur reçoit seulement les changements proches de lui, les plus importants d'abord, dans la limite de son budget de données. Les joueurs sont enregistrés dans PostgreSQL par lots, sur un autre fil, et quand ils se déconnectent.
 
-Un objet ou une pièce gagnés sont mis à l'abri avant que le joueur les voie : une coupure ne peut pas les faire disparaître. <!--lot-->
+Un objet ou une pièce gagnés sont mis à l'abri avant que le joueur les voie : une coupure ne peut pas les faire disparaître.
 
 Pour les scripts, un tick suit toujours le même ordre : les `on_start`, les événements et les messages, les minuteries, puis les `on_tick`.
 
@@ -96,7 +96,7 @@ Code : [`crates/server`](https://github.com/ThomasGJack/SimpleEngine/tree/main/c
 
 Le code est découpé en 78 crates, le nom des paquets en Rust. Chacun est dans `crates/<nom>` et s'appelle `se_<nom>`, sauf les programmes.
 
-Huit crates s'y ajoutent dans la version en préparation : `access`, `electric`, `gas`, `heat`, `look`, `seasons`, `sky` et `space`. <!--lot-->
+Huit crates s'y ajoutent dans la version en préparation : `access`, `electric`, `gas`, `heat`, `look`, `seasons`, `sky` et `space`.
 
 | Famille | Crates |
 |---|---|

@@ -1,9 +1,8 @@
-<!--page-lot-->
 # Vaisseaux spatiaux
 
 Décoller, faire le tour de la Terre, s'amarrer à une station et revenir se poser, sans écran de chargement. Les orbites suivent les vraies lois de la gravité ; l'ordinateur de bord pilote à ta place si tu le veux.
 
-<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-station.jpg" alt="Station en orbite au-dessus de la Terre, avec les côtes et la fine couche d'air" width="760"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/station.jpg" alt="Station en orbite au-dessus de la Terre, avec les côtes et la fine couche d'air" width="760"></p>
 
 ## Premier vol
 
@@ -57,7 +56,7 @@ Quand tu joues seul, `warp` accélère le temps : à 1 000, un tour de la Terre 
 
 On marche dans la cabine comme au sol, pendant tout le vol, seul ou à plusieurs. Les joueurs, les PNJ et les objets y sont stables, même quand la fusée accélère ou tourne.
 
-<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-terre.jpg" alt="La Terre vue de l'orbite, sous ses nuages" width="760"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/terre.jpg" alt="La Terre vue de l'orbite, sous ses nuages" width="760"></p>
 
 ## Dans un script
 

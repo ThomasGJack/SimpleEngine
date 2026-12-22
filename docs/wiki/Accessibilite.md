@@ -1,4 +1,3 @@
-<!--page-lot-->
 # Un jeu accessible à tous
 
 Tu sauras donner aux joueurs des options pour mieux voir, entendre et jouer, puis trouver ce qui gêne encore dans ton jeu.
@@ -9,7 +8,7 @@ Certains joueurs voient mal, entendent mal ou jouent d'une seule main. SimpleEng
 
 Demande à l'IA : « ajoute les options d'accessibilité ». Elle importe les écrans du moteur (`ui_import_template options`).
 
-<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-commandes-adaptees.jpg" alt="L'écran Commandes adaptées : jouer d'une main, basculer, répéter, aide à la visée, vitesse du jeu" width="760"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/commandes-adaptees.jpg" alt="L'écran Commandes adaptées : jouer d'une main, basculer, répéter, aide à la visée, vitesse du jeu" width="760"></p>
 
 | Écran | Réglages |
 |---|---|

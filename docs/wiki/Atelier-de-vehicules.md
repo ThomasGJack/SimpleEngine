@@ -1,9 +1,8 @@
-<!--page-lot-->
 # Atelier de véhicules
 
 Un véhicule de SimpleEngine est un assemblage de pièces : châssis, moteur, roues, ailes, rotors, coque ou propulseurs. Tu dis ce que tu veux, tu changes une pièce, et sa façon de rouler, de flotter ou de voler suit. Pas besoin de code.
 
-<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-atelier-panneau.jpg" alt="Panneau Atelier : la phrase de départ, les exemples et les pièces d'une berline bleue" width="760"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/atelier-panneau.jpg" alt="Panneau Atelier : la phrase de départ, les exemples et les pièces d'une berline bleue" width="760"></p>
 
 ## Ton premier véhicule
 
@@ -56,7 +55,7 @@ Une moto penche pour tourner : à 54 km/h dans un virage de 30 m de rayon, envir
 
 L'aide (`assist`) empêche la moto de se retourner. À 0, c'est à toi de doser.
 
-<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-course-motos.jpg" alt="Motos en course sur une route de montagne" width="760"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/course-motos.jpg" alt="Motos en course sur une route de montagne" width="760"></p>
 
 ## Remorques
 
@@ -72,7 +71,7 @@ Un train a besoin d'une voie. S'il n'y en a pas à moins de 30 m, l'atelier en p
 
 Dans l'atelier, **Poser une voie d'évitement** trace une seconde voie le long de la première, avec un aiguillage à chaque bout. Tu peux aussi dessiner un embranchement : une voie dont le premier ou le dernier point est à moins de 6 m d'une autre s'y raccorde seule. En conduite, braque à gauche ou à droite avant l'aiguille pour choisir ta voie. Sans rien faire, le train va où l'aiguille est posée : **Changer l'aiguillage** la bascule.
 
-<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-train.jpg" alt="Locomotive rouge et long train de marchandises sur sa voie" width="760"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/train.jpg" alt="Locomotive rouge et long train de marchandises sur sa voie" width="760"></p>
 
 ## Engins de chantier
 
@@ -87,7 +86,7 @@ Tiens le **frein à main** (Espace) pour commander le bras :
 
 Les curseurs **Bras hydraulique** de l'atelier font la même chose, et règlent la charge portée. Bras tendu et trop chargé, l'engin bascule.
 
-<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-pelleteuse.jpg" alt="Pelleteuse jaune à chenilles, bras levé" width="760"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/pelleteuse.jpg" alt="Pelleteuse jaune à chenilles, bras levé" width="760"></p>
 
 ### Creuser
 
@@ -103,7 +102,7 @@ Le voilier avance avec le vent de la scène. Il ne remonte pas droit face au ven
 
 **Percer** ouvre un trou dans la coque. L'eau entre d'autant plus vite que le trou est profond, et le bateau penche avant de couler. Trois réglages de la coque aident à le sauver : `compartments` (des cloisons), `pump` (une pompe) et `foam` (de la mousse qui flotte toujours).
 
-<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-bateau.jpg" alt="Bateau à moteur vu de derrière, avec son sillage et ses vagues" width="760"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/bateau.jpg" alt="Bateau à moteur vu de derrière, avec son sillage et ses vagues" width="760"></p>
 
 ## Sous-marins
 

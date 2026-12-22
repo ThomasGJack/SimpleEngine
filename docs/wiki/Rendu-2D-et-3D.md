@@ -106,12 +106,11 @@ Le composant `Environment` donne à une scène 3D un ciel, une heure, une mété
 
 <p align="center"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/docs/images/rendu_meteo.jpg" alt="Le même lac par beau temps, sous la pluie, dans le brouillard, sous la neige et la nuit" width="760"></p>
 
-<!--lot:debut-->
 ### Un ciel vivant
 
 Le ciel vivant (composant `LivingSky`) remplace la météo unique par de vrais nuages et des averses qui se déplacent. Dis « fais passer un orage de la ville vers le port », ou ouvre **Ciel et météo** dans l'inspecteur de l'environnement.
 
-<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-nuages.jpg" alt="Cumulus éclairés par le soleil et averse qui approche d'un village" width="760"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/nuages.jpg" alt="Cumulus éclairés par le soleil et averse qui approche d'un village" width="760"></p>
 
 On voit l'averse arriver de loin. Elle arrose un endroit puis un autre, au même moment pour tous les joueurs. L'éclair illumine le nuage, et le tonnerre suit à la vitesse du son. Le sol mouillé garde des flaques, puis sèche.
 
@@ -129,7 +128,6 @@ Une scène existante garde son ciel simple jusqu'au premier `set_sky` ou `add_we
 > Les éclairs qui touchent le sol allument des feux, blessent et grillent les appareils électriques. Pour un orage de décor, demande `lightning: 0`.
 
 Pour que la date avance et que les plantes suivent, vois [Saisons et nature](Saisons-et-nature).
-<!--lot:fin-->
 
 ## Les effets de particules
 

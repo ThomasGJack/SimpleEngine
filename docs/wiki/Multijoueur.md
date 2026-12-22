@@ -13,7 +13,7 @@
 
 Ce serveur d'essai n'est joignable que depuis ton ordinateur.
 
-Pour passer un jeu solo en ligne, demande à l'IA de le faire avec `make_multiplayer` : l'outil écrit les réglages du serveur et signale ce qui reste à adapter. <!--lot-->
+Pour passer un jeu solo en ligne, demande à l'IA de le faire avec `make_multiplayer` : l'outil écrit les réglages du serveur et signale ce qui reste à adapter.
 
 ## Qui décide quoi
 
@@ -65,9 +65,8 @@ client_budget_bytes_per_sec = 8000
 
 `bandwidth_report` montre ce qui prend de la place.
 
-Un grand sol, un lac ou un son qui porte loin restent connus à proportion de leur taille. Pour garder un objet visible de plus loin, donne-lui le composant `NetReach`, dont la valeur est un rayon en mètres, par exemple `400`. <!--lot-->
+Un grand sol, un lac ou un son qui porte loin restent connus à proportion de leur taille. Pour garder un objet visible de plus loin, donne-lui le composant `NetReach`, dont la valeur est un rayon en mètres, par exemple `400`.
 
-<!--lot:debut-->
 ## Mauvaise connexion
 
 En Wi-Fi ou en 4G, des paquets se perdent. Le retard d'affichage des autres joueurs s'allonge alors un peu, et leur mouvement est prolongé un court instant. En jeu, **F8** affiche l'aller-retour, les pertes et le débit.
@@ -82,7 +81,6 @@ extend_ms = 250      # durée du mouvement prolongé
 ```
 
 `net_probe` connecte deux joueurs témoins avec les pertes de ton choix, puis compte les sauts et les arrêts visibles.
-<!--lot:fin-->
 
 ## Garder les joueurs et le monde
 
@@ -90,7 +88,6 @@ Avec une base de données PostgreSQL, le serveur retient les joueurs et le monde
 
 Un joueur coupé se reconnecte seul et retrouve sa position.
 
-<!--lot:debut-->
 Il garde aussi son inventaire, son argent, ses compétences et ses quêtes. Chaque changement est écrit sur le disque du serveur avant d'être montré, ce qui le protège d'un plantage ou d'une coupure de la base. Pour garder autre chose, modifie les listes, ou demande-le à l'IA (`player_save`) :
 
 ```toml
@@ -98,7 +95,6 @@ Il garde aussi son inventaire, son argent, ses compétences et ses quêtes. Chaq
 keep = ["Inventory", "Wallet", "Skills", "QuestLog"]   # à l'abri dès qu'ils changent
 periodic = ["Job", "CriminalRecord", "Data"]           # une fois par seconde
 ```
-<!--lot:fin-->
 
 ## Comptes, file d'attente et discussion
 
@@ -133,7 +129,6 @@ cargo run --release -p server -- --config mon_jeu/assets/serveur.seserver --reso
 
 Puis demande à l'IA les `server_metrics`. Avec `spawn_bots`, elle en ajoute pendant la partie.
 
-<!--lot:debut-->
 Pour savoir si le serveur tient dans la durée, un essai provoque des coupures du réseau, de la base et du serveur, puis écrit `rapport.html`. Il demande une base PostgreSQL et dure 24 heures par défaut ; ici, dix minutes :
 
 ```bash
@@ -141,7 +136,6 @@ cargo run --release -p server -- --endurance essai --endurance-seconds 600
 ```
 
 L'essai complet de 24 heures avec 1000 bots n'est pas encore validé.
-<!--lot:fin-->
 
 ### Diviser une grande carte
 

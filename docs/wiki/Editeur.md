@@ -23,6 +23,8 @@ Une **scène** est un niveau ou une carte. Elle contient des **entités** : un p
 
 ## Les panneaux
 
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/editeur-projet.jpg" alt="L'éditeur et ses panneaux, ouvert sur un jeu de plateforme" width="760"></p>
+
 | Panneau | Ce qu'on y fait |
 |---|---|
 | **Hiérarchie** | Voir et chercher les entités de la scène, en ajouter, glisser l'une sur l'autre pour les attacher |
@@ -42,7 +44,7 @@ Une **scène** est un niveau ou une carte. Elle contient des **entités** : un p
 | **Instinct** | Entraîner les mini IA des personnages |
 | **Réflexion IA** | Suivre le déroulé d'un script, étape par étape |
 | **Mods** | Choisir ce que les joueurs pourront modifier |
-| **Atelier** | Construire un véhicule pièce par pièce |<!--lot-->
+| **Atelier** | Construire un véhicule pièce par pièce |
 | **Git**, **Profileur** | Enregistrer des versions du projet, mesurer le temps de chaque image |
 
 Glisse un onglet pour le déplacer. **Ctrl+Maj+D** sort le panneau actif dans sa propre fenêtre, pratique avec deux écrans. Si tu te perds, **Affichage > Réinitialiser la disposition** remet tout en place.
@@ -73,7 +75,7 @@ Pendant la lecture, la vue montre l'image de la caméra du jeu.
 4. Sélectionne plusieurs objets avec **Ctrl + clic**, ou trace un cadre autour d'eux (en 3D, **Maj + glisser** à partir d'un endroit vide). Ils se déplacent, se tournent et se règlent ensemble. **Ctrl+G** les regroupe.
 
 Le bouton **+ Entité** de la Hiérarchie ajoute un carré ou un cube. Le menu **Autre**, à côté, propose le reste : texte, lumière, cuve et étendue d'eau, objet cassable, objet mou, ventilateur, drapeau.
-Il propose aussi l'eau qui coule, les éléments porteurs, les appareils électriques et les réservoirs de gaz.<!--lot-->
+Il propose aussi l'eau qui coule, les éléments porteurs, les appareils électriques et les réservoirs de gaz.
 
 Les objets s'alignent sur une grille de 0,25 m et tournent par pas de 15°. Le menu **Aimant** de la barre d'outils change ces pas ou coupe l'alignement ; **Ctrl** l'inverse le temps d'un geste.
 
@@ -83,7 +85,7 @@ Les objets s'alignent sur une grille de 0,25 m et tournent par pas de 15°. Le m
 ## Régler un objet
 
 L'inspecteur montre d'abord le nom de l'objet, puis des sections prêtes à l'emploi selon ce qu'il est : **Matière réelle**, **Casse et corps mous**, **Liquide réel**, **Vent**. Viennent ensuite ses composants. Un nombre se change en glissant ou d'un double-clic, une couleur d'un clic.
-D'autres sections apparaissent selon l'objet : **Chaleur et feu**, **Électricité**, **Gaz**, **Structure porteuse**, et **Ciel et météo** ou **Saisons** sur l'environnement.<!--lot-->
+D'autres sections apparaissent selon l'objet : **Chaleur et feu**, **Électricité**, **Gaz**, **Structure porteuse**, et **Ciel et météo** ou **Saisons** sur l'environnement.
 
 Le composant **Data** contient les réglages propres à ton jeu, comme la vitesse ou les points de vie. Les composants sans formulaire se modifient en JSON, un format texte, puis se valident avec **Appliquer**.
 
@@ -112,7 +114,6 @@ Voici un cube posé sur le sol, tel qu'il est écrit dans la scène. Il tombe s'
 
 Quand le projet a une section `[multiplayer]`, la barre d'outils affiche **Jouer à plusieurs**. L'éditeur enregistre la scène, lance un serveur sur ton ordinateur et ouvre deux fenêtres de jeu reliées à lui. **Arrêter la partie** ferme le tout.
 
-<!--lot:debut-->
 Ton jeu se joue seul ? Ouvre sa scène, puis choisis **Fichier > Rendre jouable à plusieurs**, ou demande-le à l'IA (outil `make_multiplayer`). L'éditeur crée :
 
 - une copie de la scène pour le serveur (`…-en-ligne.sescene`), avec le décor ;
@@ -120,7 +121,6 @@ Ton jeu se joue seul ? Ouvre sa scène, puis choisis **Fichier > Rendre jouable 
 - `resources/partie/server/main.luau`, les règles : score, objets à ramasser, retour au départ après une chute.
 
 Le jeu en solo ne change pas, et Ctrl+Z annule tout. Les scripts de la scène ne tournent pas en ligne, car le serveur décide de tout : ce qu'ils faisaient (ennemis, portes, victoire) se réécrit dans les règles. La console donne leur liste.
-<!--lot:fin-->
 
 ## Compiler et mettre en ligne
 

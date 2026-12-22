@@ -62,11 +62,11 @@ Après dix freinages de suite, les disques dépassent 500 °C et la même voitur
 - Deux véhicules qui se percutent réagissent selon leur masse, leur vitesse et l'endroit du choc. Tous les joueurs voient le même choc.
 - Un choc à l'avant affaiblit le moteur et freine la voiture dans l'air ; un choc sur le côté la fait tirer d'un côté, et un choc violent près d'une roue crève son pneu. `vehicle_status` montre les dégâts, `vehicle_set_params` avec `repair: true` répare.
 - Un pneu trop chaud ou trop usé éclate.
-- Un pneu percé se vide peu à peu, puis la voiture roule sur la jante. L'outil `vehicle_tyre` crève, gonfle ou remplace un pneu.<!--lot-->
+- Un pneu percé se vide peu à peu, puis la voiture roule sur la jante. L'outil `vehicle_tyre` crève, gonfle ou remplace un pneu.
 
 ## À savoir
 
 - Les camions ont deux essieux.
-- Pour les remorques, les motos, les engins, les bateaux et les avions, voir l'[atelier de véhicules](Atelier-de-vehicules).<!--lot-->
+- Pour les remorques, les motos, les engins, les bateaux et les avions, voir l'[atelier de véhicules](Atelier-de-vehicules).
 
 Suite : [Jeu de voiture](Tutoriel-jeu-de-voiture) ou [Physique et matières](Physique-et-matieres).

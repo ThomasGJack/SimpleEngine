@@ -90,7 +90,7 @@ Pour une forêt immense, utilise plutôt le composant `ScatterField`. Il décrit
 L'herbe se pose avec `GrassField` (`area`, `density`, `height`, `color`). La scène `scenes/foret.sescene` affiche un million d'arbres. Sur une puce graphique intégrée Radeon 780M, elle tourne à 72 images par seconde en 1280 × 720.
 
 Ces arbres sont un décor : ils ne poussent pas et n'arrêtent personne.
-Pour une nature qui pousse, sèche et se récolte, vois [Saisons et nature](Saisons-et-nature).<!--lot-->
+Pour une nature qui pousse, sèche et se récolte, vois [Saisons et nature](Saisons-et-nature).
 
 ## Villes
 
@@ -133,7 +133,7 @@ Au-delà de quelques kilomètres carrés, on ne garde en mémoire que ce qui ent
 
 `world_add_interior` prépare l'intérieur d'un bâtiment quand on s'en approche. `world_create_instance` crée une copie privée, par exemple un donjon pour un seul groupe. `world_open_map` rouvre une carte déjà découpée.
 
-Tu n'as rien à activer pour un monde de plus de 100 km : à cette distance, les objets restent placés à moins d'un millimètre près. Dans tes scripts, garde les positions telles quelles, sans les arrondir.<!--lot-->
+Tu n'as rien à activer pour un monde de plus de 100 km : à cette distance, les objets restent placés à moins d'un millimètre près. Dans tes scripts, garde les positions telles quelles, sans les arrondir.
 
 ## Vent
 
@@ -144,7 +144,7 @@ wind.set({ beaufort = 7, from = "ouest", ground = "plaine" })
 ```
 
 `wind_source` crée un ventilateur, un rotor d'hélicoptère ou une tornade. `wind_cloth` crée un drapeau ou un rideau. Dans l'éditeur, le menu **Autre** propose **Ventilateur**, **Tornade** et **Drapeau**.
-Les cheveux et les jupes flottent aussi, et une personne tombe au-delà de 34 m/s.<!--lot-->
+Les cheveux et les jupes flottent aussi, et une personne tombe au-delà de 34 m/s.
 
 ## Limites
 

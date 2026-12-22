@@ -63,8 +63,8 @@ Dans l'éditeur, l'onglet **Éditeur d'UI** montre l'écran : clique sur un él�
 | `bar` | Barre de vie ou de progression |
 | `slot`, `slots` | Case ou grille d'inventaire |
 | `radial`, `hints` | Menu en cercle, rappel des touches |
-| `input` | Champ de texte, y compris au clavier japonais ou chinois |<!--lot-->
-| `minimap`, `map` | Petite carte qui suit le joueur, grande carte |<!--lot-->
+| `input` | Champ de texte, y compris au clavier japonais ou chinois |
+| `minimap`, `map` | Petite carte qui suit le joueur, grande carte |
 
 ### Les actions d'un bouton
 
@@ -74,7 +74,7 @@ Dans l'éditeur, l'onglet **Éditeur d'UI** montre l'écran : clique sur un él�
 | `open:options.audio` | Ouvre un autre écran par-dessus |
 | `replace:nom`, `reset:nom` | Remplace l'écran, ou vide toute la pile puis ouvre |
 | `saves`, `quit` | Parties enregistrées, quitter le jeu |
-| `scene:niveau2`, `scene_restart` | Change de niveau, recommence |<!--lot-->
+| `scene:niveau2`, `scene_restart` | Change de niveau, recommence |
 | un mot de ton choix | Envoyé à tes scripts |
 
 ## Relier l'écran au jeu
@@ -95,7 +95,6 @@ end
 
 Une barre ou un texte peut suivre une valeur du jeu sans script : `"bind": "Joueur.Data.vie"` lit le champ `vie` du composant `Data` de l'entité nommée « Joueur ».
 
-<!--lot:debut-->
 ### Mettre en pause, garder un affichage
 
 Deux réglages changent le rôle d'un écran :
@@ -114,13 +113,11 @@ Deux réglages changent le rôle d'un écran :
 ```
 
 Un script l'affiche au départ avec `ui.open("hud")`.
-<!--lot:fin-->
 
 ## Des écrans d'options tout faits
 
 « Ajoute un menu d'options » importe des écrans prêts à l'emploi pour les graphismes, le son, les commandes et l'accessibilité (`ui_import_template options`). L'écran des commandes reçoit une ligne par action de ton jeu, neuf au plus.
 
-<!--lot:debut-->
 ## Changer l'allure
 
 > Je veux un style parchemin, avec des boutons bleus.
@@ -148,14 +145,13 @@ Appuie sur [icon=ui/e.png] pour [b]ouvrir[/b] [color=#f2782a]la porte[/color]
 
 ## Carte et panneaux dans le monde
 
-<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-minimap.jpg" alt="Un personnage dans une rue, une minimap ronde en haut à droite" width="760"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/minimap.jpg" alt="Un personnage dans une rue, une minimap ronde en haut à droite" width="760"></p>
 
 - « Ajoute une minimap » : `ui_add_minimap` la pose et elle suit le joueur. Avec `full_map`, le jeu reçoit aussi une grande carte, ouverte par `ui.open("carte")`.
 - « Montre la boulangerie sur la carte » : `add_map_marker`. Avec `edge`, le repère reste au bord quand le lieu est loin, comme un objectif de quête.
 - « Pose un panneau Ouvert devant la porte » ou « affiche son nom au-dessus du marchand » : `add_world_panel`. Un écran `.seui` avec des boutons devient un écran cliquable dans la scène.
 
-<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-carte.jpg" alt="La grande carte de la ville avec les commerces nommés, une légende et un réglage de zoom" width="760"></p>
-<!--lot:fin-->
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/carte.jpg" alt="La grande carte de la ville avec les commerces nommés, une légende et un réglage de zoom" width="760"></p>
 
 ## Traduire son jeu
 
@@ -177,9 +173,9 @@ i18n.set_language("en")
 
 « Traduis mon jeu en allemand et en japonais » : l'IA cherche les textes manquants (`list_missing_translations`), les écrit (`set_translations`), change la langue (`set_language`) et regarde le résultat sur une capture.
 
-Dans un écran, un texte écrit `@menu.play` prend la traduction de cette clé.<!--lot-->
+Dans un écran, un texte écrit `@menu.play` prend la traduction de cette clé.
 
-En arabe et en hébreu, l'écran se met en miroir.<!--lot-->
+En arabe et en hébreu, l'écran se met en miroir.
 
 ## Limites
 
@@ -189,4 +185,4 @@ En arabe et en hébreu, l'écran se met en miroir.<!--lot-->
 
 Suite : [Commandes et manettes](Commandes-et-manettes) · [Systèmes de jeu](Systemes-de-jeu) · [API Luau](API-Luau#ui)
 
-Pour les joueurs qui voient ou entendent mal, voir [Un jeu accessible à tous](Accessibilite).<!--lot-->
+Pour les joueurs qui voient ou entendent mal, voir [Un jeu accessible à tous](Accessibilite).

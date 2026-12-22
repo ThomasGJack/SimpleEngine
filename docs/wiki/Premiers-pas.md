@@ -9,6 +9,8 @@ Le tutoriel intégré à l'éditeur te fait jouer, créer un objet, écrire un s
 
 Lance l'éditeur. L'écran d'accueil propose des modèles de jeu à gauche. À droite, sous « Première fois ? », clique sur **Commencer le tutoriel**.
 
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/editeur-accueil.jpg" alt="L'écran d'accueil : quatre modèles de jeu à gauche, le tutoriel et les exemples à droite" width="760"></p>
+
 L'éditeur crée un projet nommé « Mon premier jeu » dans `Documents/SimpleEngine`. C'est un jeu de plateforme déjà jouable. Un panneau s'ouvre à droite et décrit une seule action à la fois. Un cadre orange entoure le bouton à utiliser quand il y en a un, et l'étape suivante apparaît dès que l'action est faite.
 
 | Étape | Ce que tu fais |
@@ -34,6 +36,8 @@ L'éditeur crée un projet nommé « Mon premier jeu » dans `Documents/SimpleEn
 **Passer cette étape** avance sans faire l'action. **Quitter le tutoriel** garde ton avancement : pour continuer plus tard, ouvre le menu **Aide** et clique sur **Reprendre le tutoriel**.
 
 ## 2. Se repérer dans l'éditeur
+
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/editeur-projet.jpg" alt="L'éditeur ouvert sur un jeu de plateforme" width="760"></p>
 
 | Zone | Rôle |
 |---|---|

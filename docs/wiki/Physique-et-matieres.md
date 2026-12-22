@@ -105,7 +105,6 @@ Le composant `SmokeFire` se règle avec la puissance du feu en kilowatts : 5 pou
 
 Essaie `scenes/explosion_nuit.sescene`. Au plus huit effets sont simulés dans une image ; pour des dizaines de petites flammes, préfère les particules (`effect_from_text`).
 
-<!--lot:debut-->
 ## Chaleur et incendies
 
 Ici, le feu se propage pour de bon. Donne d'abord une vraie matière à tes objets, puis allume :
@@ -126,7 +125,7 @@ Le bois noircit et perd sa solidité, le métal rougit, la glace fond. Le script
 | `heat_state` | Donne la température et l'état des objets |
 | `heat_at` | Dit si un endroit est dangereux pour quelqu'un |
 
-<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-incendie.jpg" alt="Un incendie qui se propage dans une pièce" width="760"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/incendie.jpg" alt="Un incendie qui gagne une forêt, le soir" width="760"></p>
 
 ## Électricité
 
@@ -156,17 +155,16 @@ gas.blast({ position = { 0, 1, 0 }, tnt = 0.5 })
 
 | Avant | Après |
 |---|---|
-| <img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-immeuble-avant.jpg" alt="Un immeuble intact" width="380"> | <img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/lot-immeuble-apres.jpg" alt="Le même immeuble après la perte de poteaux" width="380"> |
+| <img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/immeuble-avant.jpg" alt="Un immeuble intact" width="380"> | <img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/immeuble-apres.jpg" alt="Le même immeuble après la perte de poteaux" width="380"> |
 
 `structure_state` montre les éléments les plus chargés, `structure_push` en pousse un, `debris_clear` déblaie. Avec `"kind": "pieces"`, les maisons bâties par les joueurs deviennent porteuses à leur tour.
 
 Dans l'éditeur, ces objets sont dans le menu **Autre** de la Hiérarchie. Leurs réglages apparaissent dans l'inspecteur : **Chaleur et feu**, **Électricité**, **Gaz**, **Structure porteuse**.
-<!--lot:fin-->
 
 ## Limites
 
 - Les métaux et les caoutchoucs ne peuvent pas être rendus cassables : en vrai, ils plient.
 - Les objets mous coûtent plus cher que les autres. `cells`, de 2 à 10, règle leur finesse.
-- L'eau retenue derrière un mur ne le fait pas céder par sa pression.<!--lot-->
+- L'eau retenue derrière un mur ne le fait pas céder par sa pression.
 
 **Suite :** [Eau et liquides](Eau-et-liquides) · [Voitures réalistes](Voitures-realistes) · [Scripts Luau](Scripts-Luau)

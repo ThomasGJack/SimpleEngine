@@ -71,8 +71,8 @@ Enregistre et joue : Espace marche une fois de plus en l'air. Le nombre de sauts
 
 **Ctrl+S**, puis **Build**. Le menu **Fichier**, **Ouvrir le dossier du jeu**, te montre le résultat : lance-le ou partage le dossier `game` entier.
 
-## 7. Y jouer à plusieurs<!--lot-->
+## 7. Y jouer à plusieurs
 
-Dans le menu **Fichier**, **Rendre jouable à plusieurs** prépare une partie en ligne à partir de la scène ouverte. La scène en solo ne change pas, et **Ctrl+Z** annule tout. Les scripts du jeu en solo ne tournent pas en ligne : les règles de la partie sont dans un nouveau script, `assets/resources/partie/server/main.luau`, à compléter.<!--lot-->
+Dans le menu **Fichier**, **Rendre jouable à plusieurs** prépare une partie en ligne à partir de la scène ouverte. La scène en solo ne change pas, et **Ctrl+Z** annule tout. Les scripts du jeu en solo ne tournent pas en ligne : les règles de la partie sont dans un nouveau script, `assets/resources/partie/server/main.luau`, à compléter.
 
 Suite : [Aventure 3D](Tutoriel-aventure-3D) ou [Créer son jeu de zéro](Creer-son-jeu-de-zero).

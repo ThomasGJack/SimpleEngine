@@ -75,14 +75,14 @@ Une brique extérieure est choisie de préférence en Rust. Les exceptions sont 
 | [`notify`](https://github.com/notify-rs/notify) | Repère les fichiers modifiés | Un script enregistré est rechargé tout de suite |
 | [`kira`](https://github.com/tesselode/kira), [`cpal`](https://github.com/RustAudio/cpal) | Mixage et sortie du son | Le son en relief au casque est écrit pour le moteur |
 | [`taffy`](https://github.com/DioxusLabs/taffy), [`ab_glyph`](https://github.com/alexheretic/ab-glyph) | Mise en page et lettres de l'interface en jeu | L'interface reste légère et lisible par l'IA |
-| [`parley`](https://github.com/linebender/parley) | Écritures du monde : arabe, hébreu, hindi, japonais | Lettres liées, sens de lecture et coupure des lignes |<!--lot-->
-| [`accesskit`](https://accesskit.dev) | Lecteurs d'écran | Un seul code pour Windows, macOS et Linux |<!--lot-->
+| [`parley`](https://github.com/linebender/parley) | Écritures du monde : arabe, hébreu, hindi, japonais | Lettres liées, sens de lecture et coupure des lignes |
+| [`accesskit`](https://accesskit.dev) | Lecteurs d'écran | Un seul code pour Windows, macOS et Linux |
 
 ### IA, réseau et données
 
 | Bibliothèque | Son rôle | Pourquoi elle |
 |---|---|---|
-| [`rmcp`](https://github.com/modelcontextprotocol/rust-sdk) | Le protocole [MCP](https://modelcontextprotocol.io), par lequel une IA utilise plus de 500 outils du moteur | Protocole ouvert, compris par Claude et d'autres assistants |
+| [`rmcp`](https://github.com/modelcontextprotocol/rust-sdk) | Le protocole [MCP](https://modelcontextprotocol.io), par lequel une IA utilise plus de 700 outils du moteur | Protocole ouvert, compris par Claude et d'autres assistants |
 | [`tokio`](https://tokio.rs), [`axum`](https://github.com/tokio-rs/axum) | Serveurs web du MCP et de l'administration | Gardés hors de la logique du jeu, qui reste à pas fixe |
 | [`renet2`](https://github.com/UkoeHB/renet2) | Transport des messages du jeu | Rapide sur PC, avec un transport pour le navigateur |
 | [`ruopus`](https://crates.io/crates/ruopus) | Voix entre joueurs, au format Opus | En Rust, moitié moins de données que le premier codec du moteur |

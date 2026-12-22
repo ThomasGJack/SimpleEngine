@@ -158,7 +158,7 @@ L'IA dispose de `ragdoll_push`, `ragdoll_trip` (un croc-en-jambe) et `ragdoll_se
 ## Vêtements, bouche et visage
 
 - **Tissu.** « Fais bouger sa cape » simule le vêtement (`cloth_attach`, puis `cloth_set_params` pour le poids ou la raideur). C'est un effet visuel : chaque joueur le calcule chez lui.
-- **Vent.** Une cape et des cheveux longs se soulèvent avec le vent de la scène.<!--lot-->
+- **Vent.** Une cape et des cheveux longs se soulèvent avec le vent de la scène.
 - **Bouche.** `lipsync_say` fait articuler une phrase en français, ou suit un fichier son.
 - **Visage.** Miroir transforme une vidéo de visage en animation, sur ta machine et sans rien envoyer : `mirror_from_video` attend un dossier d'images PNG numérotées, `mirror_from_voice` se contente d'un enregistrement. `mirror_apply` joue le résultat (`.seface`) sur un personnage.
 

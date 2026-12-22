@@ -15,7 +15,7 @@ Une scène 3D a en général un soleil, le composant `DirectionalLight`. Dis à 
 ```
 
 `direction` est le sens dans lequel la lumière voyage : ici vers le bas, un peu de côté. L'outil `light_set` modifie un soleil existant.
-Sa force peut aussi s'écrire en **lux**, l'unité des appareils de mesure : `"lux": 100000` en plein midi, 400 au lever du jour.<!--lot-->
+Sa force peut aussi s'écrire en **lux**, l'unité des appareils de mesure : `"lux": 100000` en plein midi, 400 au lever du jour.
 
 Si tu préfères une vraie course du soleil avec un ciel, pose un composant `Environment` et règle l'heure avec `set_time_of_day` : la lumière suit. Vois [Rendu 2D et 3D](Rendu-2D-et-3D).
 
@@ -35,7 +35,6 @@ Dans l'éditeur, **Autre > Lumière** pose une lampe. À l'IA, dis « mets une a
 
 `range` est la distance, en mètres, au-delà de laquelle la lampe n'éclaire plus. Garde-la courte : une lampe qui porte loin coûte plus cher.
 
-<!--lot:debut-->
 ### Quatre sortes de lampes
 
 | `kind` | Pour | Réglages |
@@ -69,7 +68,6 @@ La puissance s'écrit en **lumens**, comme sur l'emballage d'une ampoule. La por
 Les fabricants de luminaires publient la forme de leur lumière dans un fichier **IES**. Dépose-le dans les assets et nomme-le dans `ies` ; `lights/applique.ies` est fourni comme exemple.
 
 Un objet dont le matériau est lumineux (`emissive`) éclaire aussi ce qui l'entoure, à partir de la qualité moyenne. La scène `scenes/lumiere/salle_lampes.sescene` montre une lampe de chaque sorte.
-<!--lot:fin-->
 
 ### Des centaines de lampes
 
@@ -121,7 +119,6 @@ Le chiffre `difference` résume l'écart. Sous 0,05, les deux images se ressembl
 
 Des scènes d'essai t'attendent dans `scenes/lumiere/` : pièce fermée, miroir, métal, verre, rue mouillée de nuit, extérieur au soleil.
 
-<!--lot:debut-->
 Voici les écarts mesurés sur ces scènes :
 
 | Scène | `high` | `ultra` |
@@ -131,7 +128,6 @@ Voici les écarts mesurés sur ces scènes :
 | Pièce fermée | 0,191 | 0,048 |
 | Extérieur au soleil | 0,107 | 0,053 |
 | Rue mouillée de nuit | 0,375 | 0,117 |
-<!--lot:fin-->
 
 ## Si quelque chose cloche
 
