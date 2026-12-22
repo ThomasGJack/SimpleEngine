@@ -1,4 +1,4 @@
-//! Voitures à l'écran : roues qui tournent, braquent et suivent la route, tôle pliée, pièces
+//! Véhicules à l'écran : hélices et rotors, roues qui tournent, braquent et suivent la route, tôle pliée, pièces
 //! qui pendent ou tombent, verre en miettes, fumée et feu du moteur.
 //!
 //! Le modèle (fichier de Blender ou véhicule de l'atelier) est découpé une seule fois, d'après
@@ -17,9 +17,9 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::prelude::With;
 use bevy_ecs::world::World;
-use glam::{DVec3, Mat4, Vec3};
+use glam::{DVec3, Mat4, Quat, Vec3};
 use se_core::interpolated_transform3d;
-use se_ecs::{Model3d, Transform3d};
+use se_ecs::{EntityId, Model3d, Transform3d};
 use se_render::{
     EmitterKind, GpuContext, MaterialOverride, ModelData, ModelId, ModelInstance, ParticleParams,
     ParticleSystem, Renderer3d, ShadingModel,
@@ -27,7 +27,7 @@ use se_render::{
 use se_vehicle::damage::step::{WHEEL_TURN, body_box};
 use se_vehicle::damage::{Layout, Role, bent};
 use se_vehicle::hull::settle;
-use se_vehicle::{EngineTrouble, Vehicle, VehicleDamage, VehicleDebris};
+use se_vehicle::{EngineTrouble, Seated, Vehicle, VehicleDamage, VehicleDebris, VehicleKind};
 
 use crate::model_cache::ModelCache;
 use crate::view3d::Scene3d;
@@ -38,6 +38,8 @@ pub(crate) use wheels::Rolling;
 /// Au-delà (m), une voiture intacte est dessinée d'un seul bloc : on ne voit plus ses roues
 /// tourner.
 const ROLL_DISTANCE: f32 = 70.0;
+/// Au-delà (m), les pales d'un aéronef ne tournent plus.
+const BLADES_DISTANCE: f32 = 400.0;
 /// Voitures intactes aux roues animées, au plus.
 const MAX_ROLLING: usize = 24;
 /// Au-delà (m), une épave jamais vue de près attend.
@@ -133,6 +135,8 @@ pub struct CarViews {
     /// Emplacements à réutiliser.
     free: Vec<ModelId>,
     count: u64,
+    /// Disque flou des hélices.
+    disc: Option<ModelId>,
 }
 
 /// Voiture de l'image.
@@ -231,13 +235,25 @@ impl CarViews {
                 seen.kept.will_change(place, *was);
             }
         }
+        let ids: HashMap<_, Entity> = (rows.iter())
+            .filter_map(|r| Some((*world.get::<EntityId>(r.entity)?, r.entity)))
+            .collect();
+        let mut seated = world.query::<&Seated>();
+        let piloted: HashSet<Entity> = (seated.iter(world))
+            .filter(|s| s.seat == 0)
+            .filter_map(|s| ids.get(&s.vehicle).copied())
+            .collect();
         let mut rolling = 0;
         let mut fires = 0;
         for row in rows {
-            let near = row.distance < ROLL_DISTANCE && rolling < MAX_ROLLING;
+            let reach = match world.get::<Vehicle>(row.entity).map(Vehicle::kind) {
+                Some(VehicleKind::Plane | VehicleKind::Helicopter) => BLADES_DISTANCE,
+                _ => ROLL_DISTANCE,
+            };
+            let near = row.distance < reach && rolling < MAX_ROLLING;
             rolling += usize::from(near);
             self.show(
-                scene, world, &mut gpu, &seen, &look, &row, &riders, near, &mut fires,
+                scene, world, &mut gpu, &seen, &look, &row, &riders, &piloted, near, &mut fires,
             );
         }
         self.show_fallen(scene, world, &mut gpu, &seen, &look);
@@ -309,6 +325,7 @@ impl CarViews {
         look: &Look,
         row: &Row,
         riders: &[(Entity, usize, f32)],
+        piloted: &HashSet<Entity>,
         near: bool,
         fires: &mut usize,
     ) {
@@ -335,7 +352,7 @@ impl CarViews {
         let Some((car, paint)) = self.kind(&model.model, seen, gpu, look.wait) else {
             return;
         };
-        if damage.is_none() && !car.rolls() {
+        if damage.is_none() && !car.moves() {
             return;
         }
         let Some(mut base) = scene.instances.get(row.place).copied() else {
@@ -369,13 +386,18 @@ impl CarViews {
             self.burst(scene, &car, &view, damage, &base);
         }
         view.before = Some(damage.cloned().unwrap_or_default());
+        if !car.blades().is_empty() && self.disc.is_none() {
+            self.disc = ModelData::builtin("@cylindre")
+                .and_then(|disc| gpu.1.load_dynamic_model(gpu.0, &disc, None).ok());
+        }
         view.motion.advance(
             scene,
             world,
             (row.entity, row.distance),
             &vehicle.params,
             &base,
-            &car.wheels,
+            (&car.wheels, car.blades()),
+            piloted.contains(&row.entity),
         );
         let none = Wreck::default();
         let shown = view.wreck.as_ref();
@@ -460,13 +482,48 @@ impl CarViews {
                         * Mat4::from_translation(-point);
                     add(*id, at, base.tint, base.material);
                 }
-                Slot::Wheel(_) | Slot::Hub(_) => {}
+                Slot::Wheel(_) | Slot::Hub(_) | Slot::Blades(_) => {}
             }
         }
         // Les roues ne plient pas : toujours celles du modèle intact.
         let mut wheels = Vec::new();
         if let Some(Kind::Ready { whole, .. }) = self.kinds.get(&model.model) {
             for (slot, id) in whole {
+                if let Slot::Blades(i) = *slot {
+                    let blades = &car.blades()[i];
+                    let blur = view.motion.blur(blades);
+                    let turn = view.motion.blades.get(i).copied().unwrap_or(0.0);
+                    let hub = body_at * Mat4::from_translation(blades.center);
+                    let (seat, axis) = (blades.center, blades.axis);
+                    let [r, g, b, a] = base.tint;
+                    let index = add(
+                        *id,
+                        Rolling::pose(&hub, turn, seat, axis),
+                        [r, g, b, a * (1.0 - 0.75 * blur)],
+                        base.material,
+                    );
+                    wheels.push(Rolling {
+                        index,
+                        hub,
+                        turn,
+                        seat,
+                        axis,
+                    });
+                    if let Some(disc) = self.disc.filter(|_| blur > 0.01) {
+                        let wide = blades.radius * 2.0;
+                        let flat = hub
+                            * Mat4::from_quat(Quat::from_rotation_arc(Vec3::Y, axis))
+                            * Mat4::from_scale(Vec3::new(wide, 0.01, wide));
+                        // Matière transparente : elle ne jette pas l'ombre d'une plaque.
+                        let haze = MaterialOverride {
+                            base_color: [0.08, 0.08, 0.09, 0.3 * blur],
+                            roughness: 0.9,
+                            ..MaterialOverride::default()
+                        };
+                        add(disc, flat, [1.0; 4], Some(haze));
+                    }
+                    continue;
+                }
                 let (Slot::Wheel(i) | Slot::Hub(i)) = *slot else {
                     continue;
                 };
@@ -497,7 +554,7 @@ impl CarViews {
                     Slot::Wheel(_) => view.motion.turn[i],
                     _ => 0.0,
                 };
-                let pose = Rolling::pose(&hub, turn, seat);
+                let pose = Rolling::pose(&hub, turn, seat, Vec3::X);
                 let index = add(*id, pose, base.tint, base.material);
                 if matches!(slot, Slot::Wheel(_)) {
                     wheels.push(Rolling {
@@ -505,6 +562,7 @@ impl CarViews {
                         hub,
                         turn,
                         seat,
+                        axis: Vec3::X,
                     });
                 }
             }

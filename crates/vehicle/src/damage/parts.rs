@@ -492,11 +492,42 @@ impl Place {
     }
 }
 
+/// Hélice ou rotor d'un modèle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Blades {
+    /// Nom de son objet.
+    pub name: String,
+    /// Moyeu : l'origine de l'objet, sinon le milieu de sa boîte.
+    pub center: Vec3,
+    /// Axe de rotation.
+    pub axis: Vec3,
+    /// Rayon (m).
+    pub radius: f32,
+}
+
+/// Axe d'une hélice ou d'un rotor d'après le nom de son objet ; `None` pour un autre objet.
+#[must_use]
+pub fn blade_axis(name: &str) -> Option<Vec3> {
+    let text = plain(name.split('.').next().unwrap_or(name));
+    let word = |w: &str| {
+        text.strip_prefix(w)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['_', '1', '2', '3', '4']))
+    };
+    let is = |words: &[&str]| words.iter().any(|w| word(w));
+    let tail = (text.split('_')).any(|w| matches!(w, "queue" | "tail" | "anticouple"));
+    if is(&["rotor", "rotors", "pales", "blades"]) || (tail && text.contains("rotor")) {
+        return Some(if tail { Vec3::X } else { Vec3::Y });
+    }
+    is(&["helice", "helices", "propeller", "propellers", "prop"]).then_some(Vec3::Z)
+}
+
 /// Pièces d'un modèle et leur place.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Layout {
     /// Pièces nommées par le modèle.
     pub places: BTreeMap<Role, Place>,
+    /// Hélices et rotors.
+    pub blades: Vec<Blades>,
 }
 
 /// Place habituelle d'une pièce : boîte en parts de la demi-taille de la voiture (−1 à 1).
@@ -567,6 +598,7 @@ impl Layout {
             .filter_map(|v| Some((index(v)?, Mat4::IDENTITY)))
             .collect();
         let mut found: Vec<(Option<Named>, Place)> = Vec::new();
+        let mut blades = Vec::new();
         // Un fichier abîmé peut faire tourner ses nœuds en rond.
         let mut left = nodes.len();
         while let Some((i, parent)) = stack.pop() {
@@ -606,9 +638,27 @@ impl Layout {
                 high,
                 pivot: (pivot.length_squared() > 1e-6).then_some(pivot),
             };
+            if let Some((name, usual)) = name.and_then(|n| Some((n, blade_axis(n)?))) {
+                let center = place.pivot.unwrap_or_else(|| place.center());
+                // Axe choisi par l'auteur du modèle : propriété « axis » de l'objet.
+                let axis = vec3(&node["extras"]["axis"])
+                    .map_or(usual, |a| world.transform_vector3(a))
+                    .normalize_or(usual);
+                let reach = (high - center).abs().max((low - center).abs());
+                blades.push(Blades {
+                    name: name.to_owned(),
+                    center,
+                    axis,
+                    radius: (reach - reach * axis.abs()).max_element().max(0.05),
+                });
+            }
             found.push((name.and_then(named), place));
         }
-        Some(Self::of_places(found))
+        blades.sort_by(|a: &Blades, b| a.name.cmp(&b.name));
+        Some(Self {
+            blades,
+            ..Self::of_places(found)
+        })
     }
 
     fn of_places(found: Vec<(Option<Named>, Place)>) -> Self {
@@ -650,7 +700,10 @@ impl Layout {
                 }
             }
         }
-        Self { places }
+        Self {
+            places,
+            blades: Vec::new(),
+        }
     }
 
     /// Le modèle nomme cette pièce.
@@ -817,5 +870,29 @@ mod tests {
     fn a_broken_file_has_no_parts() {
         assert!(Layout::of_glb(b"glTF").is_none());
         assert!(Layout::of_glb(&[0xff; 64]).is_none());
+    }
+
+    #[test]
+    fn blades_know_their_hub_and_axis() {
+        assert_eq!(blade_axis("Rotor principal"), Some(Vec3::Y));
+        assert_eq!(blade_axis("rotor_queue"), Some(Vec3::X));
+        assert_eq!(blade_axis("Hélice.001"), Some(Vec3::Z));
+        assert_eq!(blade_axis("propulseur"), None);
+        assert_eq!(blade_axis("rotorwash"), None);
+
+        let built = crate::workshop::examples::example("helicoptere").unwrap();
+        let layout = Layout::of_glb(&crate::workshop::glb("helico", &built)).unwrap();
+        let [main, tail] = layout.blades.as_slice() else {
+            panic!("{:?}", layout.blades);
+        };
+        assert!(
+            main.axis.y > 0.9 && (main.radius - 5.0).abs() < 0.3,
+            "{main:?}"
+        );
+        assert!(tail.axis.y.abs() < 0.1 && tail.center.z > 5.0, "{tail:?}");
+
+        let plane = Layout::of_glb(&crate::models::kind_glb(crate::VehicleKind::Plane)).unwrap();
+        assert_eq!(plane.blades.len(), 1);
+        assert_eq!(plane.blades[0].axis, Vec3::Z);
     }
 }

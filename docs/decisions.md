@@ -2278,3 +2278,15 @@ Pour plus tard :
 - les véhicules de l'atelier plient, mais n'ont pas de portières ni de pare-chocs à perdre ;
 - coût d'affichage à mesurer sur une vraie carte graphique ;
 - `longue_route::every_vehicle_drives_for_hours` échoue aussi sans la déformation (trains et voilier immobiles).
+
+## Hélices et rotors à l'écran — 2026-12-22
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Découpage | Même chemin que les roues : l'objet est séparé du modèle d'après son nom | Un seul mécanisme pour tout ce qui tourne sur un véhicule |
+| Régime | Lu dans l'état du véhicule quand ce programme le connaît (rotor, gaz, moteur coupé, accident) ; sinon, un pilote à bord ou un engin qui bouge | Aucune donnée de plus sur le réseau |
+| Vitesse dessinée | 200 m/s au bout des pales, au plus 40 rad/s à l'écran | Au-delà, deux images de suite montrent des pales arrêtées ou qui reculent |
+| Haut régime | Pales qui s'effacent et disque transparent, qui ne jette qu'une ombre légère | L'œil voit un disque, pas des pales |
+| Distance | 400 m pour un avion ou un hélicoptère, 70 m pour un bateau | Un rotor de 10 m se voit de loin |
+
+Reste : le client navigateur garde les pales immobiles ; un modèle à squelette tourne avec ses propres clips.

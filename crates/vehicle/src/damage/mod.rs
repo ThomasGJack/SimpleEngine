@@ -25,7 +25,7 @@ use glam::Vec3;
 use se_command::EntityId;
 use serde::{Deserialize, Serialize};
 
-pub use parts::{Layout, Named, Parts, Role};
+pub use parts::{Blades, Layout, Named, Parts, Role};
 pub use shape::{Dent, bent, bent_normal, dents_on};
 
 use crate::params::VehicleParams;
