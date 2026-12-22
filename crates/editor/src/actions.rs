@@ -467,8 +467,13 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["gas_ignite"]),
     },
     EditorAction {
-        label: "Percer un trou, Vanne ouverte, Clapet anti-retour, Pompe en marche",
-        place: "Inspecteur (Gaz, Ouverture)",
+        label: "Percer un trou",
+        place: "Inspecteur (Gaz)",
+        mcp: tools(&["gas_link"]),
+    },
+    EditorAction {
+        label: "Vanne ouverte, Clapet anti-retour, Pompe en marche",
+        place: "Inspecteur (Ouverture)",
         mcp: tools(&["gas_link"]),
     },
     EditorAction {

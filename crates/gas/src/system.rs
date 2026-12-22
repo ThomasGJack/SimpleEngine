@@ -10,7 +10,7 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::{MatterLibrary, Noise, Noises, Signal, Signals};
-use se_core::{Engine, FixedStep, SessionHooks};
+use se_core::{Engine, FixedStep, SceneLoads, SessionHooks};
 use se_destruction::structure::bearing;
 use se_destruction::structure::step::Structures;
 use se_destruction::{Blow, Breakable, Ruins};
@@ -125,6 +125,8 @@ struct Cache {
     /// Place laissée au gaz par les pistons au tick précédent.
     places: BTreeMap<EntityId, f64>,
     waves: Vec<Wave>,
+    /// Scène d'où viennent les ondes.
+    scene: SceneLoads,
     /// Ouvertures dont le jet pousse l'air.
     jets: Vec<Entity>,
     /// Quelque chose a bougé au dernier tick.
@@ -329,6 +331,17 @@ struct Rupture {
 
 /// Système exclusif : un pas de tous les gaz. Une scène sans gaz ne coûte rien.
 pub fn gas_step(world: &mut World, any: &mut QueryState<(), AnyGas>) {
+    let scene = world
+        .get_resource::<SceneLoads>()
+        .copied()
+        .unwrap_or_default();
+    if let Some(mut cache) = world.get_resource_mut::<Cache>()
+        && cache.scene != scene
+    {
+        // Une explosion ne souffle pas la scène suivante.
+        cache.scene = scene;
+        cache.waves.clear();
+    }
     let waves = world
         .get_resource::<Cache>()
         .is_some_and(|c| !c.waves.is_empty() || !c.jets.is_empty());

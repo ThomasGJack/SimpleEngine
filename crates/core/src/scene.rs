@@ -30,6 +30,7 @@ use std::path::Path;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::With;
+use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use se_ecs::{
     ComponentRegistry, DecodedComponent, EntityId, IdAllocator, Name, Parent, SerializedComponents,
@@ -94,6 +95,11 @@ impl SceneFile {
 /// garantit que la sauvegarde garde l'ordre du fichier.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SceneOrder(pub u64);
+
+/// Nombre de scènes chargées dans ce monde. Un système qui garde de l'éphémère entre deux ticks
+/// (onde de choc en route) l'oublie quand ce nombre change.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SceneLoads(pub u64);
 
 /// Entités de la scène dans l'ordre de sauvegarde : celles chargées d'abord (ordre du
 /// fichier), puis celles créées ensuite (ordre de création).
@@ -516,6 +522,7 @@ pub fn load_scene_str(
     }
 
     let previous = scene_entities(world, registry);
+    world.get_resource_or_insert_with(SceneLoads::default).0 += 1;
     let mut spawned = 0;
     for (index, loaded) in entities.into_iter().enumerate() {
         let mut entity = world.spawn(SceneOrder(index as u64));
