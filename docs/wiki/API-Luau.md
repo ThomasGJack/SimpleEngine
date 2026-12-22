@@ -17,7 +17,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (11)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (12)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
@@ -1231,13 +1231,25 @@ log.info("charge maximale", bras.lift_limit)
 
 ### vehicle.rails
 
-`vehicle.rails(args: {points: {{number}}, closed: boolean?, gauge: number?, name: string?}): EntityId`
+`vehicle.rails(args: {points: {{number}}?, closed: boolean?, gauge: number?, name: string?, siding_of: EntityId?, position: {number}?, length: number?, right: boolean?}): EntityId`
 
-Trace une voie ferrée : points {x, z} posés sur le terrain, ou {x, y, z}.
+Trace une voie ferrée : points {x, z} posés sur le terrain, ou {x, y, z}. Un bout posé près d'une autre voie s'y raccorde par un aiguillage ; siding_of trace seul un évitement.
 
 ```lua
 vehicle.rails({ points = { { 0, 0 }, { 0, -200 }, { 60, -400 } } })
 vehicle.create({ example = "train", position = { 0, 0, -180 } })
+```
+
+### vehicle.switch_rails
+
+`vehicle.switch_rails(track: EntityId, open: boolean?): boolean`
+
+Manœuvre les aiguillages qui mènent à une voie : vers elle (true), tout droit (false), ou l'inverse de maintenant sans valeur. Renvoie leur nouvelle position.
+
+```lua
+local ligne = vehicle.rails({ points = { { 0, 0 }, { 0, -800 } } })
+local garage = vehicle.rails({ siding_of = ligne })
+log.info("vers le garage", vehicle.switch_rails(garage, true))
 ```
 
 ### vehicle.repair

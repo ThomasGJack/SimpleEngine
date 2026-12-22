@@ -148,7 +148,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "vehicle_rails",
-            description: "Trace une voie ferrée courbe et lisse par `points` : [x, z] posés sur le terrain (bosses adoucies, ballast compris) ou [x, y, z] avec y = dessus du rail. `closed: true` boucle la voie ; `gauge` = écartement (1,435 m par défaut) ; `id` retrace une voie existante. Rails, traverses et ballast sont dessinés seuls. Renvoie la longueur, le plus petit rayon et la vitesse où un train y basculerait. vehicle_design avec `example: \"train\"` y pose un train ; delete_entity la retire. Annulable.",
+            description: "Trace une voie ferrée courbe et lisse par `points` : [x, z] posés sur le terrain (bosses adoucies, ballast compris) ou [x, y, z] avec y = dessus du rail. `closed: true` boucle la voie. Un bout posé à moins de 6 m d'une autre voie s'y raccorde par un aiguillage ; `siding_of` = id d'une voie trace seul un évitement le long d'elle (`position` [x, z] du départ, `length`, `right`). `switches` liste les aiguillages, que vehicle_switch manœuvre ; `gauge` = écartement (1,435 m par défaut) ; `id` retrace une voie existante. Rails, traverses et ballast sont dessinés seuls. Renvoie la longueur, le plus petit rayon et la vitesse où un train y basculerait. vehicle_design avec `example: \"train\"` y pose un train ; delete_entity la retire. Annulable.",
             schema: object(
                 json!({
                     "points": {
@@ -159,13 +159,45 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
                     "closed": { "type": "boolean" },
                     "gauge": { "type": "number", "minimum": 0.3, "maximum": 3 },
                     "name": { "type": "string" },
-                    "id": { "type": "integer", "minimum": 1 }
+                    "id": { "type": "integer", "minimum": 1 },
+                    "siding_of": { "type": "integer", "minimum": 1 },
+                    "position": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                    "length": { "type": "number", "minimum": 260 },
+                    "right": { "type": "boolean" }
                 }),
-                &["points"],
+                &[],
+            ),
+            permission: Scenes,
+        },
+        ToolDef {
+            name: "vehicle_switch",
+            description: "Manœuvre les aiguillages qui mènent à la voie `id` : `open: true` envoie les trains vers elle, `false` tout droit ; sans `open`, ils basculent. Un conducteur choisit aussi son côté en braquant à gauche ou à droite à l'approche. Renvoie tous les aiguillages de la scène. Annulable.",
+            schema: object(
+                json!({
+                    "id": { "type": "integer", "minimum": 1 },
+                    "open": { "type": "boolean" }
+                }),
+                &["id"],
             ),
             permission: Scenes,
         },
     ]
+}
+
+/// Aiguillages de la scène.
+fn switches_of(world: &mut bevy_ecs::world::World) -> Vec<Value> {
+    edit::switches(world)
+        .iter()
+        .map(|s| {
+            json!({
+                "branch": s.branch.0,
+                "main": s.main.0,
+                "position": s.position.map(round2),
+                "side": s.side,
+                "open": s.open,
+            })
+        })
+        .collect()
 }
 
 /// Arguments qui décrivent le véhicule voulu.
@@ -309,6 +341,7 @@ impl ToolContext<'_> {
             "vehicle_trailers" => self.vehicle_trailers(client, args),
             "vehicle_arm" => self.vehicle_arm(client, args),
             "vehicle_rails" => self.vehicle_rails(client, args),
+            "vehicle_switch" => self.vehicle_switch(client, args),
             _ => return None,
         })
     }
@@ -606,10 +639,35 @@ impl ToolContext<'_> {
             "gauge_m": round2(rail.gauge),
             "smallest_radius_m": (tight > 2e-5).then(|| round2(1.0 / tight)),
             "overturn_speed_kmh": (tight > 2e-5).then(|| limit.round()),
+            "switches": switches_of(&mut self.engine.world),
             "summary": out["summary"],
         });
         let summary = format!("voie ferrée {id} : {:.0} m", rail.length);
         Ok((vec![json_text(&value)], summary))
+    }
+
+    fn vehicle_switch(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let id = arg_entity(args, "id")?;
+        let open = match args.get("open") {
+            None => None,
+            Some(v) => Some(
+                v.as_bool()
+                    .ok_or("argument « open » : true ou false attendu")?,
+            ),
+        };
+        let (command, open) = edit::switch_command(&mut self.engine.world, id, open)?;
+        let out = self.execute(client, "vehicle_switch", command)?;
+        let value = json!({
+            "id": id.0,
+            "open": open,
+            "switches": switches_of(&mut self.engine.world),
+            "summary": out["summary"],
+        });
+        let to = if open { "vers elle" } else { "tout droit" };
+        Ok((
+            vec![json_text(&value)],
+            format!("aiguillages de la voie {id} : {to}"),
+        ))
     }
 
     fn vehicle_repair(&mut self, client: &str, args: &Map<String, Value>) -> Out {

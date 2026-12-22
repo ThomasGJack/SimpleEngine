@@ -1,6 +1,6 @@
 //! Phase 167 en réseau, avec 100 ms de latence : une moto, un camion et sa semi-remorque, un
-//! train et une pelleteuse. Chacun prédit le sien, wagons et bras compris, et voit bouger
-//! les remorques des autres.
+//! train qui prend un aiguillage et une pelleteuse. Chacun prédit le sien, wagons et bras
+//! compris, et voit bouger les remorques des autres.
 
 #![allow(clippy::unwrap_used)]
 
@@ -27,7 +27,7 @@ const DRIVERS: [Driver; 4] = [
     ("Bob", "camion-remorque", 1, |t| {
         drive_input(1, i8::from(t > 4.0), 0)
     }),
-    ("Chloé", "train", 5, |_| drive_input(1, 0, 0)),
+    ("Chloé", "train", 5, |_| drive_input(1, -1, 0)),
     ("David", "pelleteuse", 4, |t| {
         drive_input(
             i8::from(t < 5.0),
@@ -92,6 +92,14 @@ fn trailers_trains_and_arms_are_predicted_and_seen() {
                 .map(|(e, p)| (e, p.name.clone()))
                 .collect();
             if here.len() == DRIVERS.len() {
+                let mut lay = |wish: serde_json::Value| {
+                    let wish = serde_json::from_value(wish).unwrap();
+                    let (command, id, _) = edit::rails_command(world, None, &wish).unwrap();
+                    command.apply_forward(world, &game.engine.registry).unwrap();
+                    id
+                };
+                let line = lay(serde_json::json!({ "points": [[0, 700], [0, -300]] }));
+                lay(serde_json::json!({ "siding_of": line, "position": [0, 383] }));
                 for (i, (name, example, ..)) in DRIVERS.iter().enumerate() {
                     let wish = Wish {
                         example: Some((*example).to_owned()),
@@ -178,6 +186,12 @@ fn trailers_trains_and_arms_are_predicted_and_seen() {
         }
     }
     assert!(top[0] > 15.0 && top[1] > 4.0 && top[2] > 4.0, "{top:?}");
+    let train = game.engine.world.get::<se_vehicle::VehicleState>(cars[2]);
+    let rail = train.unwrap().land.rail;
+    assert_ne!(
+        rail.links[0].rail, 0,
+        "à cheval sur l'aiguillage : {rail:?}"
+    );
     let arm = wheels[3].predicted_state().unwrap().land.arm;
     assert!(arm.slew.abs() > 0.5 && arm.links[0] > 0.1, "{arm:?}");
 }

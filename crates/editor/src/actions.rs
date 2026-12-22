@@ -1092,6 +1092,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["vehicle_rails"]),
     },
     EditorAction {
+        label: "Poser une voie d'évitement",
+        place: "Atelier",
+        mcp: tools(&["vehicle_rails"]),
+    },
+    EditorAction {
+        label: "Changer l'aiguillage",
+        place: "Atelier",
+        mcp: tools(&["vehicle_switch"]),
+    },
+    EditorAction {
         label: "Retirer la pièce",
         place: "Atelier",
         mcp: tools(&["vehicle_part"]),

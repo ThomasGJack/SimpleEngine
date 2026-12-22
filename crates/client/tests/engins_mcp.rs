@@ -358,6 +358,62 @@ fn a_train_of_twenty_cars_stops_where_computed() {
 }
 
 #[test]
+fn a_train_takes_the_switch_it_is_sent_to() {
+    let mut rig = Rig::new("engins_aiguillage");
+    rig.scenery();
+    let line = rig.ok(
+        "vehicle_rails",
+        json!({ "points": [[0, 500], [0, 0], [0, -900]], "name": "Ligne" }),
+    )["id"]
+        .clone();
+    let side = rig.ok(
+        "vehicle_rails",
+        json!({ "siding_of": line, "position": [0, 60], "length": 420, "right": true }),
+    );
+    let switches = side["switches"].as_array().unwrap();
+    assert_eq!(switches.len(), 2, "{side}");
+    assert_eq!(switches[0]["side"], json!("droite"), "{side}");
+    let error = rig
+        .call("vehicle_switch", json!({ "id": line }))
+        .unwrap_err();
+    assert!(error.contains("6 m"), "{error}");
+    let set = rig.ok("vehicle_switch", json!({ "id": side["id"] }));
+    assert_eq!(set["open"], json!(true));
+
+    let train = rig.ok(
+        "vehicle_design",
+        json!({ "name": "omnibus", "example": "train", "trailers": [{ "example": "wagon", "count": 6 }], "position": [0, 0, 110] }),
+    );
+    let id = train["id"].clone();
+    rig.ok("vehicle_drive", json!({ "id": id, "throttle": 1 }));
+    let mut out = 0.0f32;
+    let mut shot = false;
+    for _ in 0..400 {
+        rig.steps(5);
+        let status = rig.status(&id);
+        let [x, y, z] = spot(&status);
+        out = out.max(x);
+        assert_eq!(status["train"]["on_rail"], json!(true));
+        if z < -45.0 && !shot {
+            shot = true;
+            rig.shot("aiguillage", [-9.0, y + 9.0, 75.0], [2.0, y, 5.0]);
+            rig.shot(
+                "evitement",
+                [x + 9.0, y + 5.0, z - 28.0],
+                [x - 1.0, y, z + 20.0],
+            );
+        }
+        if z < -420.0 {
+            break;
+        }
+    }
+    let [x, _, z] = spot(&rig.status(&id));
+    println!("écart le plus grand {out:.2} m, revenu à {x:.2} m en z = {z:.0}");
+    assert!((out - 5.0).abs() < 0.2, "{out}");
+    assert!(x.abs() < 0.1 && z < -420.0, "{x} {z}");
+}
+
+#[test]
 fn an_excavator_lifts_until_it_tips() {
     let mut rig = Rig::new("engins_pelle");
     rig.scenery();

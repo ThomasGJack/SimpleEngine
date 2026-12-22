@@ -63,6 +63,8 @@ Mets toujours la charge un peu devant l'essieu. Trop à l'arrière, elle allège
 
 Un train a besoin d'une voie. S'il n'y en a pas à moins de 30 m, l'atelier en pose une en ovale. Pour dessiner la tienne, donne ses points avec `vehicle_rails` (IA) ou `vehicle.rails` (script). Un long train met des centaines de mètres à s'arrêter : freine tôt.
 
+**Aiguillages.** Dans l'atelier, **Poser une voie d'évitement** trace une seconde voie le long de la première, avec un aiguillage à chaque bout. Tu peux aussi dessiner un embranchement : une voie dont le premier ou le dernier point est à moins de 6 m d'une autre s'y raccorde seule. En conduite, braque à gauche ou à droite avant l'aiguille pour choisir ta voie. Sans rien faire, le train va où l'aiguille est posée : **Changer l'aiguillage** la bascule.
+
 ## Engins de chantier
 
 Tiens le **frein à main** (Espace) pour commander le bras :
@@ -110,7 +112,8 @@ Chaque pièce a un état, de 100 % à 0. Elle s'use en servant, et un choc abîm
 | `vehicle_part` | change, ajoute ou retire une pièce |
 | `vehicle_trailers` | accroche, charge ou détache des remorques et des wagons |
 | `vehicle_arm` | place le bras d'un engin et sa charge |
-| `vehicle_rails` | pose une voie ferrée |
+| `vehicle_rails` | pose une voie ferrée, ou une voie d'évitement le long d'une autre |
+| `vehicle_switch` | manœuvre un aiguillage |
 | `vehicle_bench` | banc d'essai, avec courbes |
 | `vehicle_repair` | répare une pièce ou tout le véhicule |
 | `vehicle_convert` | traduit un ancien véhicule en pièces |
@@ -126,7 +129,7 @@ function on_start(self: EntityId)
 end
 ```
 
-`vehicle.set_trailers`, `vehicle.set_arm` et `vehicle.rails` font la même chose que les outils du même nom. `vehicle.drive` pilote un véhicule sans joueur, `vehicle.instruments` lit les instruments d'un aéronef, `vehicle.state` donne l'état des pièces, `vehicle.repair` les répare : de quoi faire un garage dans ton jeu. La liste complète est dans l'[API Luau](API-Luau).
+`vehicle.set_trailers`, `vehicle.set_arm`, `vehicle.rails` et `vehicle.switch_rails` font la même chose que les outils du même nom. `vehicle.drive` pilote un véhicule sans joueur, `vehicle.instruments` lit les instruments d'un aéronef, `vehicle.state` donne l'état des pièces, `vehicle.repair` les répare : de quoi faire un garage dans ton jeu. La liste complète est dans l'[API Luau](API-Luau).
 
 ## Anciens véhicules
 
@@ -136,6 +139,6 @@ Les `.sevehicle` d'avant s'ouvrent et se conduisent comme avant. **Traduire en p
 
 - Un véhicule compte 32 pièces au plus, exemplaires symétriques compris.
 - Au serveur et chez celui qui conduit, le calcul est le même : le véhicule répond tout de suite, sans à-coup.
-- Une remorque ne s'arrête pas aux murs, une voie n'a pas d'aiguillage et un godet ne creuse pas encore le terrain.
+- Un godet ne creuse pas encore le terrain.
 - Voiles, hydroptères et vol spatial complet arrivent avec les phases 168 et 170.
 - Pour régler les pneus et les freins d'une voiture dans le détail, voir [Voitures réalistes](Voitures-realistes).

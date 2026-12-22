@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::arm::{ArmState, MAX_LINKS};
 use super::trailer::{MAX_TRAILERS, TowState};
-use super::train::{CarOnRail, MAX_CARS, RailState};
+use super::train::{CarOnRail, Link, MAX_CARS, MAX_TURNOUTS, RailState};
 use bevy_ecs::component::Component;
 
 /// Ce que garde un engin terrestre d'un pas à l'autre, en plus de l'état commun.
@@ -109,7 +109,15 @@ impl LandState {
             for v in [r.at, r.gas, r.tipped] {
                 out.extend_from_slice(&v.to_le_bytes());
             }
+            let links = r.links.iter().take_while(|l| l.rail != 0).count();
             out.push(cars as u8);
+            out.push(links as u8);
+            for l in &r.links[..links] {
+                out.extend_from_slice(&l.rail.to_le_bytes());
+                out.push(u8::from(l.backward));
+                out.extend_from_slice(&l.join.to_le_bytes());
+                out.extend_from_slice(&l.left.to_le_bytes());
+            }
             for c in &r.cars[..cars] {
                 out.extend_from_slice(&c.gap.to_le_bytes());
                 out.extend_from_slice(&c.speed.to_le_bytes());
@@ -150,7 +158,15 @@ impl LandState {
             s.rail.at = r.float()?;
             s.rail.gas = r.float()?;
             s.rail.tipped = r.float()?;
-            let [cars] = r.take()?;
+            let [cars, links] = r.take()?;
+            for l in s.rail.links.get_mut(..usize::from(links))? {
+                *l = Link {
+                    rail: u32::from_le_bytes(r.take()?),
+                    backward: r.take::<1>()? != [0],
+                    join: r.float()?,
+                    left: r.float()?,
+                };
+            }
             for c in s.rail.cars.get_mut(..usize::from(cars))? {
                 *c = CarOnRail {
                     gap: i16::from_le_bytes(r.take()?),
@@ -195,7 +211,7 @@ const COARSE: f32 = 0.02;
 
 /// Pose des parties mobiles d'un véhicule, pour ceux qui ne le conduisent pas : angles des
 /// remorques et du bras. Répliquée seulement quand elle change.
-#[derive(Component, Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Component, Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Rigging {
     /// Lacet, tangage, roulis de chaque remorque (mrad).
@@ -210,6 +226,12 @@ pub struct Rigging {
     /// Train couché (mrad).
     #[serde(skip_serializing_if = "is_zero")]
     pub tipped: i16,
+    /// Voie de la tête d'un train qui franchit un aiguillage.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rail: Option<(u32, bool)>,
+    /// Voies où roule encore l'arrière de ce train.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<Link>,
 }
 
 fn is_zero(v: &i16) -> bool {
@@ -244,6 +266,14 @@ impl Rigging {
             body: (s.fallen || pitch.abs() > 0.12)
                 .then(|| [round(pitch, COARSE), round(roll, COARSE)]),
             tipped: round(s.rail.tipped, FINE),
+            rail: (s.rail.links[0].rail != 0).then_some((s.rail.rail, s.rail.backward)),
+            links: s
+                .rail
+                .links
+                .iter()
+                .take_while(|l| l.rail != 0)
+                .copied()
+                .collect(),
         }
     }
 
@@ -252,6 +282,7 @@ impl Rigging {
     pub fn is_rest(&self) -> bool {
         self.body.is_none()
             && self.tipped == 0
+            && self.rail.is_none()
             && self.arm.iter().all(|v| *v == 0)
             && self.tows.iter().all(|t| *t == [0; 3])
     }
@@ -279,6 +310,13 @@ impl Rigging {
         s.rail.tipped = near(s.rail.tipped, self.tipped);
         if self.tipped == 0 && s.rail.tipped.abs() < 1e-3 {
             s.rail.tipped = 0.0;
+        }
+        // Sans abscisse : la locomotive affichée dit où il en est sur ces voies.
+        (s.rail.rail, s.rail.backward) = self.rail.unwrap_or_default();
+        s.rail.at = f32::NAN;
+        s.rail.links = [Link::default(); MAX_TURNOUTS];
+        for (link, seen) in s.rail.links.iter_mut().zip(&self.links) {
+            *link = *seen;
         }
         s
     }
@@ -311,6 +349,12 @@ mod tests {
         s.rail.rail = 7;
         s.rail.at = 1234.5;
         s.rail.cars[20].gap = -200;
+        s.rail.links[0] = Link {
+            rail: 9,
+            backward: true,
+            join: 4.5,
+            left: 80.25,
+        };
         let check = |s: LandState| {
             let mut out = Vec::new();
             s.encode(&mut out);

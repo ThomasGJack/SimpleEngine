@@ -73,15 +73,17 @@ impl Built {
         let cars = land.train.as_ref().map_or_else(Vec::new, |train| {
             let known = rails.iter().find(|r| r.id == s.rail.rail);
             // Vu de loin, un train se retrouve sur sa voie par sa locomotive.
-            let found = known.map(|r| (r, s.rail)).or_else(|| {
-                let mut state = train.place(rails, position, rotation)?;
-                state.tipped = s.rail.tipped;
-                Some((rails.iter().find(|r| r.id == state.rail)?, state))
-            });
-            found.map_or_else(
-                || train.in_line(position, rotation),
-                |(r, state)| train.poses(r, &state),
-            )
+            let state = if known.is_some() && s.rail.at.is_finite() {
+                Some(s.rail)
+            } else {
+                train.seen(rails, known, position, rotation, &s.rail)
+            };
+            let poses = state.map_or_else(Vec::new, |state| train.poses(rails, &state));
+            if poses.is_empty() {
+                train.in_line(position, rotation)
+            } else {
+                poses
+            }
         });
         let (cab, links) = land
             .arm
