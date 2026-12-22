@@ -22,7 +22,7 @@ mod templates;
 pub use create::{
     CreatedProject, create_project, folder_name, planned_dir, project_file_in, project_name,
 };
-pub use dialog::pick_folder;
+pub use dialog::{open_folder, pick_folder};
 pub use error::StarterError;
 pub use examples::{Example, copy_example, example, examples};
 pub use paths::{data_dir, default_projects_dir, engine_root};

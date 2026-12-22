@@ -113,9 +113,9 @@ pub struct EditorState {
     pub collab: Option<se_collab::CollabSession>,
     /// Jeton de la session hébergée (à donner aux invités).
     pub collab_token: Option<String>,
-    /// Révision de l'historique au dernier enregistrement (ou à l'ouverture) de la scène :
-    /// différente de [`CommandHistory::revision`] = modifications non enregistrées.
-    saved_revision: u64,
+    /// État de l'historique au dernier enregistrement (ou à l'ouverture) de la scène :
+    /// différent de [`CommandHistory::state`] = modifications non enregistrées.
+    saved_state: u64,
     /// Révision écrite par la dernière sauvegarde automatique.
     autosaved_revision: u64,
     /// Heure de la dernière sauvegarde automatique (ou du dernier enregistrement).
@@ -130,6 +130,8 @@ pub struct EditorState {
     pub project_generation: u64,
     /// Liste des projets récents.
     pub recent_file: PathBuf,
+    /// Tutoriel interactif en cours (phase 109).
+    pub tutorial: Option<crate::tutorial::Tutorial>,
     /// Partie à plusieurs lancée par l'éditeur (phase 108).
     pub(crate) local_match: Option<crate::multiplayer::LocalMatch>,
     scene_jumps: Vec<SceneJump>,
@@ -240,7 +242,7 @@ impl EditorState {
             mcp_log: McpLog::default(),
             collab: None,
             collab_token: None,
-            saved_revision: 0,
+            saved_state: 0,
             autosaved_revision: 0,
             last_autosave: Instant::now(),
             autosave_interval: AUTOSAVE_INTERVAL,
@@ -248,6 +250,7 @@ impl EditorState {
             project: None,
             project_generation: 0,
             recent_file: se_starter::RecentProjects::default_file(),
+            tutorial: None,
             local_match: None,
             scene_jumps: Vec::new(),
         };
@@ -701,7 +704,7 @@ impl EditorState {
     /// La scène affichée n'est dans aucun fichier : elle reste « non enregistrée ».
     fn mark_unsaved(&mut self) {
         // Valeurs que la révision n'atteint jamais.
-        self.saved_revision = u64::MAX;
+        self.saved_state = u64::MAX;
         self.autosaved_revision = u64::MAX;
     }
 
@@ -768,12 +771,12 @@ impl EditorState {
     /// `true` si la scène a été modifiée depuis son ouverture ou son dernier enregistrement.
     #[must_use]
     pub fn has_unsaved_changes(&self) -> bool {
-        self.history.revision() != self.saved_revision
+        self.history.state() != self.saved_state
     }
 
     fn mark_saved(&mut self) {
-        self.saved_revision = self.history.revision();
-        self.autosaved_revision = self.saved_revision;
+        self.saved_state = self.history.state();
+        self.autosaved_revision = self.history.revision();
         self.last_autosave = Instant::now();
     }
 
@@ -790,11 +793,18 @@ impl EditorState {
     /// Sauvegarde automatique : toutes les [`Self::autosave_interval`], en mode édition,
     /// seulement s'il y a du nouveau. Écrit `<scène>.autosave` (jamais la scène elle-même).
     pub fn autosave_tick(&mut self) {
-        if self.mode() != PlayMode::Edit
-            || self.history.revision() == self.autosaved_revision
-            || !self.has_unsaved_changes()
-            || self.last_autosave.elapsed() < self.autosave_interval
-        {
+        if self.mode() != PlayMode::Edit || self.history.revision() == self.autosaved_revision {
+            return;
+        }
+        if !self.has_unsaved_changes() {
+            // Tout a été annulé : la sauvegarde automatique n'a plus rien à protéger.
+            if self.autosave_offer.is_none() {
+                self.clear_autosave();
+            }
+            self.autosaved_revision = self.history.revision();
+            return;
+        }
+        if self.last_autosave.elapsed() < self.autosave_interval {
             return;
         }
         self.autosave_now();
@@ -1032,6 +1042,7 @@ impl EditorState {
         self.collect_deploy_result();
         self.multiplayer_frame();
         self.autosave_tick();
+        self.update_tutorial();
     }
 
     /// Bouton « Déployer » (phase 40) : même chemin que l'outil MCP `deploy_server`.

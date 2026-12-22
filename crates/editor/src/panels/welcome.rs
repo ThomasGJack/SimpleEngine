@@ -33,6 +33,8 @@ pub struct WelcomePage {
     browsing: Option<(Browse, Receiver<Option<PathBuf>>)>,
     error: Option<String>,
     loaded: bool,
+    /// Un tutoriel commencé peut être repris.
+    tutorial_started: bool,
 }
 
 impl Default for WelcomePage {
@@ -49,6 +51,7 @@ impl Default for WelcomePage {
             browsing: None,
             error: None,
             loaded: false,
+            tutorial_started: false,
         }
     }
 }
@@ -255,16 +258,34 @@ impl WelcomePage {
         })
     }
 
-    /// Colonne de droite : projets récents et exemples.
-    fn lists(&mut self, ui: &mut Ui) -> Option<ProjectAction> {
+    /// Colonne de droite : tutoriel, projets récents et exemples.
+    fn lists(&mut self, ui: &mut Ui, resumable: bool) -> Option<ProjectAction> {
         let mut action = None;
+        ui.label(RichText::new("Première fois ?").size(18.0).strong());
+        ui.label(
+            RichText::new(
+                "Le tutoriel te guide dans l'éditeur, du premier objet au jeu compilé. \
+                 Environ 15 minutes.",
+            )
+            .color(color::MUTED),
+        );
+        ui.horizontal(|ui| {
+            let parent = PathBuf::from(self.parent.trim());
+            if resumable && theme::accent_button(ui, "Reprendre le tutoriel").clicked() {
+                action = Some(ProjectAction::Tutorial(parent.clone(), true));
+            }
+            if ui.button("Commencer le tutoriel").clicked() {
+                action = Some(ProjectAction::Tutorial(parent, false));
+            }
+        });
+        ui.add_space(16.0);
         ui.label(RichText::new("Projets récents").size(18.0).strong());
         if self.recent.is_empty() {
             ui.label(RichText::new("Aucun projet pour l'instant.").color(color::MUTED));
         }
         egui::ScrollArea::vertical()
             .id_salt("recents")
-            .max_height(230.0)
+            .max_height(170.0)
             .show(ui, |ui| {
                 for project in &self.recent {
                     if row(ui, &project.name, &project.path.display().to_string()) {
@@ -346,6 +367,7 @@ impl EditorUi {
     pub(super) fn welcome_ui(&mut self, ui: &mut Ui, state: &mut EditorState) {
         if !self.welcome.loaded {
             self.welcome.load(ui.ctx(), &state.recent_file);
+            self.welcome.tutorial_started = state.tutorial_resumable();
         }
         let mut action = self.welcome.browsed().map(ProjectAction::Open);
         egui::CentralPanel::default()
@@ -375,6 +397,7 @@ impl EditorUi {
                     ui.label(RichText::new(e).color(color::ERROR));
                 }
                 ui.add_space(16.0);
+                let resumable = self.welcome.tutorial_started;
                 let side = (ui.available_width() * 0.32).clamp(280.0, 420.0);
                 let height = ui.available_height();
                 ui.horizontal_top(|ui| {
@@ -395,7 +418,7 @@ impl EditorUi {
                         Layout::top_down(Align::LEFT),
                         |ui| {
                             ui.set_width(side);
-                            if let Some(a) = self.welcome.lists(ui) {
+                            if let Some(a) = self.welcome.lists(ui, resumable) {
                                 action = Some(a);
                             }
                         },
@@ -417,6 +440,7 @@ impl EditorUi {
                 template,
             } => state.create_project(name, parent, template).map(|_| ()),
             ProjectAction::Example(id, parent) => state.open_example(id, parent).map(|_| ()),
+            ProjectAction::Tutorial(parent, resume) => state.start_tutorial(parent, *resume),
         };
         match result {
             Ok(()) => self.project_changed(state),

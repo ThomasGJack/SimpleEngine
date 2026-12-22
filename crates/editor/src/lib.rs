@@ -16,6 +16,8 @@ pub mod orbit;
 pub mod palette;
 pub mod panels;
 pub mod project;
+pub mod scenes;
 pub mod state;
 pub mod theme;
+pub mod tutorial;
 pub mod viewport;

@@ -394,11 +394,28 @@ impl Viewport {
     /// Entité dessinée sous `world` (la plus en avant).
     #[must_use]
     pub fn pick(&self, world: Vec2) -> Option<se_command::EntityId> {
-        self.last_sprites.iter().rev().find_map(|(id, s)| {
-            let local = rotate(world - s.position, -s.rotation);
-            let half = s.size.abs() * 0.5;
-            (local.x.abs() <= half.x && local.y.abs() <= half.y).then_some(*id)
-        })
+        self.last_sprites
+            .iter()
+            .rev()
+            .find(|(_, s)| covers(s, world))
+            .map(|(id, _)| *id)
+    }
+
+    /// Entité à déplacer depuis `world` : la sélection si elle est dessous, même cachée par un
+    /// autre objet, sinon la plus en avant.
+    #[must_use]
+    pub fn pick_drag(
+        &self,
+        world: Vec2,
+        selected: Option<se_command::EntityId>,
+    ) -> Option<se_command::EntityId> {
+        selected
+            .filter(|id| {
+                self.last_sprites
+                    .iter()
+                    .any(|(i, s)| i == id && covers(s, world))
+            })
+            .or_else(|| self.pick(world))
     }
 
     /// Cadre la caméra sur toute la scène.
@@ -418,6 +435,13 @@ impl Viewport {
 
 fn aspect(rect: Rect) -> f32 {
     rect.width().max(1.0) / rect.height().max(1.0)
+}
+
+/// `world` est dans le rectangle du sprite.
+fn covers(sprite: &Sprite, world: Vec2) -> bool {
+    let local = rotate(world - sprite.position, -sprite.rotation);
+    let half = sprite.size.abs() * 0.5;
+    local.x.abs() <= half.x && local.y.abs() <= half.y
 }
 
 fn rotate(v: Vec2, angle: f32) -> Vec2 {

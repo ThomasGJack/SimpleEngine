@@ -62,3 +62,46 @@ fn arena_opens_and_draws() {
     b.tool("run", json!({ "ticks": 5 }));
     b.capture("arene-multijoueur");
 }
+
+/// Le jeu compilé garde ses scripts : sans eux, il s'ouvrirait sans réagir.
+#[test]
+fn every_template_and_example_builds_with_its_scripts() {
+    let mut benches: Vec<Bench> = ["plateforme-2d", "collecte-3d", "arene-multijoueur"]
+        .into_iter()
+        .map(Bench::new)
+        .collect();
+    benches.extend(
+        ["attrape-etoiles", "circuit", "survie", "loup", "quete"]
+            .into_iter()
+            .map(Bench::example),
+    );
+    for b in &benches {
+        let project = b.state.project.as_ref().unwrap().file.clone();
+        let runtime = b.dir.join("client");
+        std::fs::write(&runtime, b"moteur").unwrap();
+        let report = se_build::build(&se_build::BuildOptions {
+            project,
+            out: b.dir.join("dist"),
+            steam: false,
+            target: None,
+            platform: None,
+            runtime: Some(runtime),
+            workspace: b.dir.clone(),
+            optimize: true,
+        })
+        .unwrap();
+        let name = &report.project.name;
+        let missing = report.pipeline.map(|p| p.missing).unwrap_or_default();
+        assert!(missing.is_empty(), "{name} : {missing:?}");
+        let Ok(scripts) = std::fs::read_dir(b.state.assets_root.join("scripts")) else {
+            continue;
+        };
+        for script in scripts {
+            let file = format!("scripts/{}", script.unwrap().file_name().to_string_lossy());
+            assert!(
+                report.pak.files.contains(&file),
+                "{name} : « {file} » absent"
+            );
+        }
+    }
+}

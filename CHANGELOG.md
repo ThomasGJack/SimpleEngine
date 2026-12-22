@@ -47,6 +47,17 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - `se_ui` compile de nouveau sans sa feature `render` (cassé par la phase 64, ce qui empêchait `cargo test -p se_mcp`) : les filtres de couleur d'accessibilité passent dans le petit crate sans GPU `se_color`, réexporté par `se_render`.
 
 ### Ajouté
+- **Phase 109 — tutoriels et aide aux débutants** (reste à valider avec une personne débutante).
+  - Tutoriel interactif dans l'éditeur : dix étapes, du premier objet au jeu compilé, avec le bouton à utiliser entouré. Il s'interrompt et se reprend.
+  - Bouton « Ajouter un script » dans l'inspecteur, fenêtre « Nouvelle scène » avec choix de la scène de départ, « Définir comme scène de départ » et « Ouvrir le dossier du jeu » dans le menu Fichier.
+  - Quatre exemples commentés : Attrape-étoiles, Circuit 3D, Le loup (en ligne) et Survie.
+  - Wiki : Premiers pas sans terminal, « Créer son jeu de zéro », un tutoriel par modèle de jeu, page « Ça ne marche pas ».
+  - Un jeu ou l'éditeur qui ne peut pas démarrer l'explique dans une fenêtre, au lieu de se fermer sans rien dire.
+  - Corrigé : un jeu compilé perdait les scripts nommés sans leur dossier (`heros.luau`) et restait immobile.
+  - Corrigé : dans un jeu compilé, les flèches déplaçaient aussi la caméra et Espace mettait la partie en pause. Le jeu garde maintenant toutes ses touches, sauf Échap qui le quitte.
+  - Corrigé : un objet supprimé par un script ne provoque plus d'erreur dans son propre script au même tick.
+  - Éditeur : glisser prend l'objet sous le point de clic, Play montre la vue, une ligne de code longue défile au lieu de passer à la suivante.
+  - Outils MCP : `tutorial_start`, `tutorial_status`, `tutorial_skip`, `tutorial_stop`, `create_scene`, `set_start_scene`, `add_script`, `run_built_game`.
 - **Phase 108 — nouveau projet et modèles de jeu.** Créer, lancer et modifier un jeu ne demande plus de terminal.
   - Écran d'accueil de l'éditeur : nouveau projet (nom, dossier, modèle avec aperçu), projets récents, exemples. L'écran « Projets » du hub fait la même chose depuis l'installeur, et un `.seproj` s'ouvre d'un double-clic.
   - Trois modèles jouables dès la création, aux scripts commentés : jeu de plateforme 2D, aventure 3D, arène multijoueur (`se_starter`).

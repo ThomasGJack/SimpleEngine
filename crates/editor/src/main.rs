@@ -569,6 +569,18 @@ fn main() -> Result<()> {
         &se_debug::crash::default_dir("editor"),
     );
     let options = Options::parse()?;
+    // Lancement chronométré : c'est un essai automatique, personne ne fermerait la fenêtre.
+    let automatic = options.seconds.is_some();
+    let result = run(options);
+    if let Err(e) = &result
+        && !automatic
+    {
+        se_debug::dialog::fatal(se_core::ENGINE_NAME, &format!("{e:#}"));
+    }
+    result
+}
+
+fn run(options: Options) -> Result<()> {
     let (mut state, welcome) = open_state(&options)?;
     if state.mcp_config.enabled {
         state.start_mcp();

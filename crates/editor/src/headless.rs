@@ -77,6 +77,7 @@ pub struct HeadlessEditor {
     events: Vec<Event>,
     modifiers: Modifiers,
     pointer: Pos2,
+    render_scale: f32,
     project_generation: u64,
     widgets: Vec<Widget>,
     jobs: Vec<egui::ClippedPrimitive>,
@@ -97,7 +98,10 @@ impl HeadlessEditor {
         let renderer =
             egui_wgpu::Renderer::new(&gpu.device, FORMAT, egui_wgpu::RendererOptions::default());
         let viewport = Viewport::new(&gpu, &state.assets_root);
+        // Sans carte graphique, la 3D pleine taille prend plus d'une seconde par image.
+        let software = gpu.adapter.get_info().device_type == wgpu::DeviceType::Cpu;
         Ok(Self {
+            render_scale: if software { 0.2 } else { 1.0 },
             project_generation: state.project_generation,
             state,
             ui: EditorUi::default(),
@@ -116,6 +120,11 @@ impl HeadlessEditor {
         })
     }
 
+    /// Finesse du viewport (1 : un pixel par point). Ne change ni l'interface ni les gestes.
+    pub fn set_render_scale(&mut self, scale: f32) {
+        self.render_scale = scale.clamp(0.05, 1.0);
+    }
+
     /// Une image : logique, viewport, interface, comme la boucle de la fenêtre.
     ///
     /// # Errors
@@ -130,11 +139,13 @@ impl HeadlessEditor {
         }
         let updated = std::time::Instant::now();
         let game_camera = self.state.mode() == PlayMode::Playing;
+        let scaled = |pixels: u32| ((pixels as f32 * self.render_scale) as u32).max(1);
+        let (width, height) = self.ui.viewport_pixels;
         self.viewport.render(
             &self.gpu,
             &mut self.renderer,
             &mut self.state.engine,
-            self.ui.viewport_pixels,
+            (scaled(width), scaled(height)),
             game_camera,
         )?;
         let rendered = std::time::Instant::now();

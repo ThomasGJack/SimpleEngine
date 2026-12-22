@@ -10,10 +10,29 @@ fn dump() {
         match Journey::parse(&text).and_then(|j| j.play(&dir)) {
             Err(e) => println!("KO {file} {e}"),
             Ok((r, mut e)) => {
-                println!("{} {file} {}/{} {:.1}s {}", if r.ok {"ok"} else {"KO"}, r.done, r.total, r.seconds, r.error.unwrap_or_default());
-                if verbose { for w in e.widgets() { println!("{:?} {:?} {:?} {} {:?} {:?}", w.role, w.label, w.rect, w.enabled, w.on, w.value); } }
-                let name = std::path::Path::new(file).file_stem().unwrap().to_string_lossy().into_owned();
-                e.save_screenshot(std::path::Path::new(&format!("/tmp/shot_{name}.png"))).unwrap();
+                println!(
+                    "{} {file} {}/{} {:.1}s {}",
+                    if r.ok { "ok" } else { "KO" },
+                    r.done,
+                    r.total,
+                    r.seconds,
+                    r.error.unwrap_or_default()
+                );
+                if verbose {
+                    for w in e.widgets() {
+                        println!(
+                            "{:?} {:?} {:?} {} {:?} {:?}",
+                            w.role, w.label, w.rect, w.enabled, w.on, w.value
+                        );
+                    }
+                }
+                let name = std::path::Path::new(file)
+                    .file_stem()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned();
+                e.save_screenshot(std::path::Path::new(&format!("/tmp/shot_{name}.png")))
+                    .unwrap();
             }
         }
     }

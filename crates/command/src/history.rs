@@ -17,6 +17,9 @@ struct Done {
     command: Command,
     inverse: Command,
     source: CommandSource,
+    /// État du monde ([`CommandHistory::state`]) avant et après la commande.
+    before: u64,
+    after: u64,
 }
 
 /// Piles d'annulation et de rétablissement à un instant donné ([`CommandHistory::stacks`]).
@@ -25,6 +28,7 @@ pub struct HistoryStacks {
     undo: VecDeque<Done>,
     redo: Vec<Done>,
     next_serial: u64,
+    state: u64,
 }
 
 /// Exécuteur de commandes : historique d'annulation, de rétablissement et journal.
@@ -44,6 +48,8 @@ pub struct CommandHistory {
     /// l'éditeur le compare à celui de la dernière sauvegarde pour savoir s'il reste des
     /// modifications non enregistrées.
     revision: u64,
+    /// Numéro de l'état du monde : une annulation revient au numéro d'avant la commande.
+    state: u64,
     next_serial: u64,
 }
 
@@ -65,6 +71,7 @@ impl CommandHistory {
             record_applied: false,
             applied: Vec::new(),
             revision: 0,
+            state: 0,
             next_serial: 0,
         }
     }
@@ -101,14 +108,20 @@ impl CommandHistory {
                 }
                 let serial = self.next_serial;
                 self.next_serial += 1;
+                self.revision += u64::from(touches_world);
+                let before = self.state;
+                if touches_world {
+                    self.state = self.revision;
+                }
                 self.undo.push_back(Done {
                     serial,
                     command,
                     inverse,
                     source,
+                    before,
+                    after: self.state,
                 });
                 self.redo.clear();
-                self.revision += u64::from(touches_world);
                 Ok(output)
             }
             Err(e) => {
@@ -146,6 +159,9 @@ impl CommandHistory {
                     Ok(output.summary.clone()),
                 );
                 self.revision += u64::from(touches_world(&done.command));
+                if touches_world(&done.command) {
+                    self.state = done.before;
+                }
                 self.redo.push(Done { inverse, ..done });
                 Ok(output)
             }
@@ -188,6 +204,9 @@ impl CommandHistory {
                     Ok(output.summary.clone()),
                 );
                 self.revision += u64::from(touches_world(&done.command));
+                if touches_world(&done.command) {
+                    self.state = done.after;
+                }
                 self.undo.push_back(Done { inverse, ..done });
                 Ok(output)
             }
@@ -243,6 +262,13 @@ impl CommandHistory {
         self.revision
     }
 
+    /// Numéro de l'état du monde. Deux valeurs égales : le même contenu, même si des
+    /// commandes ont été passées puis annulées entre les deux.
+    #[must_use]
+    pub fn state(&self) -> u64 {
+        self.state
+    }
+
     /// Numéro de la prochaine commande à annuler, unique pour toute la vie de l'historique.
     #[must_use]
     pub fn last_serial(&self) -> Option<u64> {
@@ -264,6 +290,7 @@ impl CommandHistory {
             undo: self.undo.clone(),
             redo: self.redo.clone(),
             next_serial: self.next_serial,
+            state: self.state,
         }
     }
 
@@ -276,6 +303,7 @@ impl CommandHistory {
             .into_iter()
             .filter(|d| d.serial >= stacks.next_serial && !touches_world(&d.command))
             .collect();
+        self.state = stacks.state;
         self.undo = stacks.undo;
         self.redo = stacks.redo;
         if !files.is_empty() {

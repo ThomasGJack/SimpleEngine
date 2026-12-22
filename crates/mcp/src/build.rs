@@ -298,6 +298,29 @@ pub fn start_web_build(world: &mut World, assets_root: &Path) -> Result<String, 
     start(world, assets_root, &args).map(|(_, summary)| summary)
 }
 
+/// Jeu produit par un build.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuiltGame {
+    /// Dossier à distribuer.
+    pub dir: PathBuf,
+    /// Programme à lancer.
+    pub executable: PathBuf,
+}
+
+/// Jeu produit par le dernier build, s'il a réussi (hors build navigateur).
+#[must_use]
+pub fn last_build_output(world: &World) -> Option<BuiltGame> {
+    let JobState::Done { result, .. } = world.get_resource::<BuildJobs>()?.get() else {
+        return None;
+    };
+    let result = result.ok()?;
+    let path = |key: &str| result.get(key)?.as_str().map(PathBuf::from);
+    Some(BuiltGame {
+        dir: path("game_dir")?,
+        executable: path("executable")?,
+    })
+}
+
 /// Dernier build terminé : `(numéro, Ok(résumé) | Err(erreur))`, `None` si aucun.
 #[must_use]
 pub fn last_build(world: &World) -> Option<(u64, Result<String, String>)> {

@@ -130,7 +130,7 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
     ("Ctrl+P", "Aller à un fichier ou une entité", "Général"),
     ("F1", "Liste des raccourcis", "Général"),
     ("Ctrl+,", "Paramètres", "Général"),
-    ("Ctrl+N", "Nouvelle scène", "Fichier"),
+    ("Ctrl+N", "Nouvelle scène…", "Fichier"),
     ("Ctrl+S", "Enregistrer", "Fichier"),
     ("Ctrl+B", "Build", "Fichier"),
     ("Ctrl+Z", "Annuler", "Édition"),
@@ -219,7 +219,7 @@ pub fn base_entries() -> Vec<PaletteEntry> {
     let mut v = vec![
         entry("Nouveau projet ou ouvrir…", "Fichier", A::Welcome),
         entry("Jouer à plusieurs", "Lecture", A::PlayMultiplayer),
-        entry("Nouvelle scène", "Fichier", A::NewScene),
+        entry("Nouvelle scène…", "Fichier", A::NewScene),
         entry("Enregistrer", "Fichier", A::Save),
         entry("Build", "Fichier", A::Build),
         entry("Annuler", "Édition", A::Undo),

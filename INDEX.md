@@ -116,6 +116,7 @@ Format : une section par crate, un tableau par module.
 | `.github/workflows/release-windows.yml` | Build de distribution Windows sur GitHub Actions (manuel, tags `v*`, PR touchant build/platform/client) ; artefact `SimpleDemo-windows` |
 | `demo.seproj` | Projet de démo (scène 1000 sprites, Steam App 480 = test Valve) |
 | `tools/blender/village.py` | Génère la scène de test 3D avec Blender (`blender --background --python …` ou module `bpy`) |
+| `tools/circuit/piste.py` | Phase 109 : piste de l'exemple « Circuit 3D » → `examples/circuit/assets/models/piste.glb` |
 | `tools/materials/import_sources.py` | Phase 152 : construit `crates/matter/data/` à partir de sources libres (`tools/materials/README.md`) |
 | `tools/blender/personnage.py`, `tools/blender/sol.py` | Phase 18 : personnage rigué (9 os, clips « marche » et « repos ») et sol herbeux de 120 m → `assets/models/personnage.glb`, `sol.glb` |
 | `tools/blender/foule.py` | Phase 33 : personnage de foule en 3 niveaux de détail (`personnage_lod0/1/2.glb`, même squelette) et équipements riggés (`chapeau.glb`, `sac.glb`) |
@@ -872,6 +873,9 @@ Se branche via `WindowRenderer::render_custom` / `OffscreenRenderer::render_cust
 | `viewport` | `crates/editor/src/viewport.rs` | `Viewport` (`render`, `egui_view`, `generation`, `pick`, `frame_all`, `screen_to_world`, `world_to_screen`, `set_clear_color`) | Rendu de la scène dans une texture affichée par egui |
 | `orbit` | `crates/editor/src/orbit.rs` | `Orbit` (`ray`, `project`, `on_plane`) | Phase 108 : caméra orbitale de la vue 3D |
 | `panels::scene3d` | `crates/editor/src/panels/scene3d.rs` | (interne) | Phase 108 : vue 3D : orbite, translation, zoom, sélection, déplacement (Maj : hauteur), rotation, échelle |
+| `tutorial` | `crates/editor/src/tutorial.rs` | `Step`, `Target`, `Tutorial`, `OBJECT_SCRIPT`, `EditorState::{start_tutorial, stop_tutorial, skip_tutorial_step, update_tutorial, tutorial_status, tutorial_resumable, add_script}` | Phase 109 : étapes du tutoriel interactif, avancement dans `tutoriel.json` |
+| `panels::tutorial` | `crates/editor/src/panels/tutorial.rs` | `EditorUi::tutorial_panel`, `spotlight`, `HELP_PAGE` | Phase 109 : panneau du tutoriel et cadre autour du bouton à utiliser |
+| `scenes` | `crates/editor/src/scenes.rs` | `file_stem`, `EditorState::{planned_scene, create_scene, set_start_scene, built_folder, open_built_folder, run_built_game}` | Phase 109 : nouvelle scène, scène de départ, jeu compilé |
 | `panels::welcome` | `crates/editor/src/panels/welcome.rs` | `WelcomePage`, `EditorUi::welcome_ui`, `change_project`, `project_changed` | Phase 108 : écran d'accueil (nouveau projet, projets récents, exemples) |
 | `project` | `crates/editor/src/project.rs` | `OpenProject`, `EditorState::open_project`, `set_project`, `create_project`, `open_example` | Phase 108 : projet ouvert et changement de projet |
 | `multiplayer` | `crates/editor/src/multiplayer.rs` | `LocalMatch`, `EditorState::play_multiplayer`, `stop_multiplayer`, `multiplayer_frame`, `DEFAULT_PLAYERS`, `MAX_PLAYERS` | Phase 108 : « Jouer à plusieurs » : serveur local et fenêtres de jeu |
@@ -925,6 +929,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `get_environment`, `set_weather`, `set_time_of_day`, `set_season`, `set_wind` | `crates/mcp/src/environment.rs` | 22 |
 | `ui_list`, `ui_get`, `ui_set`, `ui_click`, `ui_input`, `ui_open`, `ui_get_screen`, `ui_write_screen`, `ui_list_templates`, `ui_import_template` (groupe « interface ») | `crates/mcp/src/ui.rs` | 56 |
 | `list_project_templates`, `create_project`, `list_projects`, `open_project`, `list_examples`, `open_example`, `play_multiplayer`, `stop_multiplayer`, `read_console` (éditeur seulement) | `crates/editor/src/mcp_tools.rs` | 108 |
+| `tutorial_start`, `tutorial_status`, `tutorial_skip`, `tutorial_stop`, `create_scene`, `set_start_scene`, `add_script`, `run_built_game` (éditeur seulement) | `crates/editor/src/mcp_tools.rs` | 109 |
 | `stop`, `select_entity`, `focus_view`, `clear_console` (éditeur seulement) | `crates/editor/src/mcp_tools.rs` | 42 |
 | `profile_start`, `profile_stop`, `get_profile`, `export_profile`, `gpu_timings`, `list_crashes`, `read_crash`, `golden_capture`, `golden_check`, `perf_baseline`, `perf_check` | `crates/mcp/src/debug.rs` | 63 |
 | `translation_coverage`, `list_missing_translations`, `set_translations`, `set_language`, `get_accessibility`, `set_accessibility` ; `screenshot` + `color_vision` | `crates/mcp/src/locale.rs` | 64 |
@@ -1003,10 +1008,10 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `recent` | `crates/starter/src/recent.rs` | `RecentProjects` (`load`, `save`, `push`, `remove`, `remember`, `default_file`), `RecentProject`, `RECENT_FILE`, `RECENT_LIMIT` | Projets récents (JSON versionné), communs à l'éditeur et au hub |
 | `examples` | `crates/starter/src/examples.rs` | `examples`, `example`, `copy_example`, `Example` | Exemples du moteur, ouverts dans une copie |
 | `paths` | `crates/starter/src/paths.rs` | `default_projects_dir`, `data_dir` (`SIMPLEENGINE_DATA`), `engine_root` | Dossiers de l'utilisateur et de l'installation |
-| `dialog` | `crates/starter/src/dialog.rs` | `pick_folder` | Choix d'un dossier avec la fenêtre du système |
+| `dialog` | `crates/starter/src/dialog.rs` | `pick_folder`, `open_folder` | Choix d'un dossier avec la fenêtre du système ; ouverture dans l'explorateur de fichiers |
 | `error` | `crates/starter/src/error.rs` | `StarterError` | Erreurs lisibles |
 
-Tests : `crates/starter/tests/projects.rs` (projets valides, fichiers, erreurs), `crates/editor/tests/modeles.rs` (les modèles 2D et 3D joués par `press_action`), `crates/server/tests/modele_multijoueur.rs` (deux joueurs UDP, tableau des scores partagé).
+Tests : `crates/starter/tests/projects.rs` (projets valides, fichiers, erreurs), `crates/editor/tests/modeles.rs` (les modèles 2D et 3D joués par `press_action`), `crates/server/tests/modele_multijoueur.rs` (deux joueurs UDP, tableau des scores partagé). Phase 109 : `crates/editor/tests/tutoriel.rs` (tutoriel suivi par MCP, nouvelle scène), `crates/editor/tests/exemples.rs` (exemples joués, code du wiki identique à l'exemple). Exemples : `examples/attrape-etoiles`, `circuit`, `loup`, `survie`.
 
 ### build (`se_build`, binaire `sebuild`)
 
@@ -1133,7 +1138,7 @@ Test de validation : `crates/collab/tests/two_editors.rs`.
 
 | Module | Fichier | Éléments publics | Rôle |
 |---|---|---|---|
-| `build` | `crates/mcp/src/build.rs` | `BuildJobs` (ressource du monde), `start_build`, `last_build`, `build_running` | Outils `build_game` (permission `run`, build en arrière-plan, `confirm` pour remplacer) et `build_status` (`read`) ; bouton « Build » de l'éditeur (`EditorState::build`, `build_running`, fin annoncée dans la console) |
+| `build` | `crates/mcp/src/build.rs` | `BuildJobs` (ressource du monde), `start_build`, `last_build`, `last_build_output` → `BuiltGame`, `build_running` | Outils `build_game` (permission `run`, build en arrière-plan, `confirm` pour remplacer) et `build_status` (`read`) ; bouton « Build » de l'éditeur (`EditorState::build`, `build_running`, fin annoncée dans la console) |
 
 ### debug (`se_debug`, phase 63)
 
@@ -1143,6 +1148,7 @@ Test de validation : `crates/collab/tests/two_editors.rs`.
 | `profiler` | `crates/debug/src/profiler.rs` | `Profiler` (`with_capacity`, `start`, `stop`, `is_recording`, `begin_frame`, `end_frame`, `open_scope`, `close_scope`, `record_gpu`, `set_gpu_supported`, `gpu_supported`, `gpu_history`, `last_gpu_ms`, `frames`, `frame_count`, `samples`, `stats`, `summary`, `chrome_trace`), `ProfilerHandle` (ressource ECS clonable : `lock`, `scope` → `Scope`, `begin_frame`…), `FrameProfile`, `ScopeSample`, `ScopeStats`, `DEFAULT_FRAME_CAPACITY` (600) | Portées imbriquées par image, anneau, export Chrome trace (Perfetto). Branché dans l'éditeur (`mcp`, `logique`, `rendu`, `interface` + GPU), le client fenêtré (`mcp`, `logique`, `rendu` + GPU) et le serveur (un tick = une image : `entrées`, `logique`, `réplication`) |
 | `tracy` | `crates/debug/src/tracy.rs` | `init` | Feature `tracy` : chaque portée devient un `tracing::span` envoyé à Tracy (`tracing-tracy`) |
 | `crash` | `crates/debug/src/crash.rs` | `install`, `note`, `set_scene`, `default_dir`, `installed_dir`, `report_from_panic`, `build_report`, `write_report`, `write_report_to`, `read_crash`, `list_crashes`, `CrashReport`, `CrashSummary`, `CRASH_VERSION`, `CRASH_EXTENSION`, `RECENT_LOG_LINES` | Crochet de panique → `.secrash` (version, OS, fil, message, fichier:ligne, pile, 50 derniers logs, scène). Installé par `client`, `server`, `editor` (`<dossier utilisateur>/<app>/crashes`) ; la console de l'éditeur alimente `note` |
+| `dialog` | `crates/debug/src/dialog.rs` | `fatal`, `show_error`, `message`, `wanted`, `HELP_URL` | Phase 109 : erreur au démarrage montrée dans une fenêtre du système |
 | `golden` | `crates/debug/src/golden.rs` | `compare_images`, `compare_png`, `check_file`, `encode_png`, `decode_png`, `GoldenTolerance` (`channel` 8, `max_ratio` 0,02 %), `GoldenResult` (`summary`, `diff_png`, `bounds`) | Comparaison pixel à pixel + image de diff (référence grisée, différences en rouge) |
 | `perf` | `crates/debug/src/perf.rs` | `PerfBaseline` (`from_samples`, `load`, `save`), `PerfMetric`, `PerfReport` (`compare`, `summary`), `PerfComparison`, `PERF_VERSION`, `PERF_EXTENSION`, `MIN_ABSOLUTE_MS`, `DEFAULT_THRESHOLD_PCT` (15) | Références `.seperf` ; régression = moyenne + seuil % et ≥ 0,05 ms |
 

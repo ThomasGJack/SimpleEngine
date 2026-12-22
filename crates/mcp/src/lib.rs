@@ -68,7 +68,10 @@ mod vehicle;
 mod world;
 
 pub use bridge::{McpRequest, ToolContent, ToolReply};
-pub use build::{BuildJobs, BuildRuntime, build_running, last_build, start_build, start_web_build};
+pub use build::{
+    BuildJobs, BuildRuntime, BuiltGame, build_running, last_build, last_build_output, start_build,
+    start_web_build,
+};
 pub use catalog::{AppTools, DOMAINS, Domain, all_tools, domain_coverage, tool_group};
 pub use config::{
     ClientEntry, DEFAULT_PORT, McpConfig, McpConfigError, Permission, generate_token,

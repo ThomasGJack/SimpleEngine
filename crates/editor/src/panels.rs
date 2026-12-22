@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use crate::palette::{CommandPalette, GizmoTool, PaletteAction, PaletteEntry, SHORTCUTS, TABS};
 use crate::state::{EditorState, ObjectKind, PlayMode, Severity};
 use crate::theme::{self, color};
+use crate::tutorial::Target;
 use crate::viewport::Viewport;
 
 mod brain;
@@ -46,6 +47,7 @@ pub use semis::SemisPanel;
 mod mods;
 pub use mods::ModsPanel;
 mod scene3d;
+mod tutorial;
 mod unsaved;
 mod welcome;
 pub use unsaved::{DiscardAction, ProjectAction};
@@ -327,6 +329,10 @@ pub struct EditorUi {
     gizmo_drag: Option<GizmoDrag>,
     /// Sprite à ouvrir dans le panneau Pixel art (palette).
     pending_sprite: Option<String>,
+    /// Panneau à mettre au premier plan à la prochaine image.
+    pending_focus: Option<Tab>,
+    /// Fenêtre « Nouvelle scène ».
+    new_scene: Option<unsaved::NewSceneForm>,
     /// Action en attente de la fenêtre « modifications non enregistrées ».
     pub confirm_discard: Option<DiscardAction>,
     /// L'utilisateur a confirmé la fermeture : la boucle de fenêtres doit quitter.
@@ -426,6 +432,8 @@ impl Default for EditorUi {
             want_frame_selection: false,
             gizmo_drag: None,
             pending_sprite: None,
+            pending_focus: None,
+            new_scene: None,
             confirm_discard: None,
             exit_requested: false,
         }
@@ -499,6 +507,7 @@ impl EditorUi {
                     .inner_margin(Margin::symmetric(10, 3)),
             )
             .show(ui, |ui| self.statusbar(ui, state));
+        self.tutorial_panel(ui, state);
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(color::APP_BG))
             .show(ui, |ui| {
@@ -523,6 +532,9 @@ impl EditorUi {
                 }
                 self.dock = dock;
             });
+        if let Some(tab) = self.pending_focus.take() {
+            self.focus_tab(tab);
+        }
         if self.show_settings {
             self.settings_window(ui.ctx(), state);
         }
@@ -531,6 +543,7 @@ impl EditorUi {
         if self.show_shortcuts {
             self.shortcuts_window(ui.ctx());
         }
+        self.new_scene_window(ui.ctx(), state);
         self.unsaved_windows(ui.ctx(), state, viewport);
         if self.palette.open {
             let entries = self.palette_entries(state);
@@ -677,7 +690,7 @@ impl EditorUi {
                     step,
                 });
             }
-            PaletteAction::Play => state.play(),
+            PaletteAction::Play => self.play(state),
             PaletteAction::Pause => state.pause(),
             PaletteAction::Step => state.step(1),
             PaletteAction::Stop => state.stop(),
@@ -984,18 +997,35 @@ impl EditorUi {
         egui::MenuBar::new().ui(ui, |ui| {
             ui.label(RichText::new("SimpleEngine").color(color::ACCENT).strong());
             ui.add_space(8.0);
-            ui.menu_button("Fichier", |ui| {
+            let file = ui.menu_button("Fichier", |ui| {
                 if ui.button("Nouveau projet ou ouvrir…").clicked() {
                     self.welcome.show();
                     ui.close();
                 }
                 ui.separator();
-                if ui.button("Nouvelle scène").clicked() {
+                if ui.button("Nouvelle scène…").clicked() {
                     self.request_discard(DiscardAction::NewScene, state);
                     ui.close();
                 }
                 if ui.button("Enregistrer          Ctrl+S").clicked() {
                     state.save_scene();
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(
+                        state.project.is_some() && state.scene_path.is_some(),
+                        egui::Button::new("Définir comme scène de départ"),
+                    )
+                    .on_hover_text("Le jeu s'ouvre sur la scène affichée")
+                    .clicked()
+                {
+                    if let Err(e) = state.set_start_scene(None) {
+                        state.say(Severity::Error, e);
+                    }
+                    ui.close();
+                }
+                if ui.button("Ouvrir le dossier du jeu").clicked() {
+                    state.open_built_folder();
                     ui.close();
                 }
                 if ui.button("Collaboration…").clicked() {
@@ -1008,6 +1038,7 @@ impl EditorUi {
                         .small(),
                 );
             });
+            tutorial::spotlight(ui.ctx(), state, Target::File, &file.response);
             ui.menu_button("Édition", |ui| {
                 if ui.button("Annuler        Ctrl+Z").clicked() {
                     state.undo();
@@ -1059,6 +1090,22 @@ impl EditorUi {
                 });
             });
             ui.menu_button("Aide", |ui| {
+                let parent = se_starter::default_projects_dir();
+                if state.tutorial.is_none()
+                    && state.tutorial_resumable()
+                    && ui.button("Reprendre le tutoriel").clicked()
+                {
+                    let action = ProjectAction::Tutorial(parent.clone(), true);
+                    self.request_discard(DiscardAction::Project(action), state);
+                    ui.close();
+                }
+                if ui.button("Commencer le tutoriel").clicked() {
+                    let action = ProjectAction::Tutorial(parent, false);
+                    self.request_discard(DiscardAction::Project(action), state);
+                    ui.close();
+                }
+                ui.hyperlink_to("Ça ne marche pas", tutorial::HELP_PAGE);
+                ui.separator();
                 if ui.button("Palette de commandes   Ctrl+K").clicked() {
                     self.palette.open_with("");
                     ui.close();
@@ -1141,13 +1188,10 @@ impl EditorUi {
             } else {
                 "Play"
             };
-            if mode == PlayMode::Playing {
-                theme::accent_button(ui, play_label);
-            } else if theme::accent_button(ui, play_label)
-                .on_hover_text("F5")
-                .clicked()
-            {
-                state.play();
+            let play = theme::accent_button(ui, play_label);
+            tutorial::spotlight(ui.ctx(), state, Target::Play, &play);
+            if mode != PlayMode::Playing && play.on_hover_text("F5").clicked() {
+                self.play(state);
             }
             if ui
                 .add_enabled(mode == PlayMode::Playing, egui::Button::new("Pause"))
@@ -1158,11 +1202,11 @@ impl EditorUi {
             if ui.button("Step").on_hover_text("Un tick (50 ms)").clicked() {
                 state.step(1);
             }
-            if ui
+            let stop = ui
                 .add_enabled(mode != PlayMode::Edit, egui::Button::new("Stop"))
-                .on_hover_text("Arrête et restaure la scène d'avant Play")
-                .clicked()
-            {
+                .on_hover_text("Arrête et restaure la scène d'avant Play");
+            tutorial::spotlight(ui.ctx(), state, Target::Stop, &stop);
+            if stop.clicked() {
                 state.stop();
             }
             let online = state
@@ -1190,7 +1234,7 @@ impl EditorUi {
             }
             ui.separator();
             let building = state.build_running();
-            if ui
+            let build = ui
                 .add_enabled(
                     !building,
                     egui::Button::new(if building { "Build…" } else { "Build" }),
@@ -1198,9 +1242,9 @@ impl EditorUi {
                 .on_hover_text(
                     "Build de distribution (runtime sans éditeur ni MCP + data.sepak) \
                      dans dist/ ; le résultat s'affiche dans la console",
-                )
-                .clicked()
-            {
+                );
+            tutorial::spotlight(ui.ctx(), state, Target::Build, &build);
+            if build.clicked() {
                 state.build();
             }
             if ui
@@ -1232,6 +1276,12 @@ impl EditorUi {
                 self.deploy.open();
             }
         });
+    }
+
+    /// Lance le jeu et montre la vue, même depuis l'onglet Code.
+    fn play(&mut self, state: &mut EditorState) {
+        state.play();
+        self.focus_tab(Tab::Viewport);
     }
 
     fn play_multiplayer(&mut self, state: &mut EditorState) {
@@ -1496,6 +1546,12 @@ impl TabViewer for Viewer<'_> {
         }
     }
 
+    fn on_tab_button(&mut self, tab: &mut Tab, response: &egui::Response) {
+        if *tab == Tab::Code {
+            tutorial::spotlight(&response.ctx, self.state, Target::Code, response);
+        }
+    }
+
     fn is_closeable(&self, _tab: &Tab) -> bool {
         false
     }
@@ -1589,11 +1645,12 @@ impl Viewer<'_> {
         }
         // Sélection et déplacement (édition seulement).
         if !playing && !(gizmo_tool && self.ui_state.gizmo_drag.is_some()) {
+            // L'objet pris est celui de l'appui : la souris a déjà bougé quand le glisser commence.
             if response.drag_started_by(egui::PointerButton::Primary)
-                && let Some(pos) = response.interact_pointer_pos()
+                && let Some(pos) = ui.input(|i| i.pointer.press_origin())
             {
                 let world = self.viewport.screen_to_world(rect, pos);
-                if let Some(id) = self.viewport.pick(world) {
+                if let Some(id) = self.viewport.pick_drag(world, self.state.selected) {
                     self.state.selected = Some(id);
                     if let Some(e) = self.state.entity(id)
                         && let Ok(Some(original)) =
@@ -1785,7 +1842,7 @@ impl Viewer<'_> {
     }
 
     fn hierarchy_ui(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let empty = existing_ids(&mut self.state.engine.world).is_empty();
             let is_3d = self.viewport.is_3d;
             let at = if is_3d {
@@ -1796,11 +1853,11 @@ impl Viewer<'_> {
                 self.viewport.camera.position.extend(0.0)
             };
             let mut create = None;
-            if ui
+            let add = ui
                 .button("+ Entité")
-                .on_hover_text("Ajoute un carré (2D) ou un cube (3D) au centre de la vue")
-                .clicked()
-            {
+                .on_hover_text("Ajoute un carré (2D) ou un cube (3D) au centre de la vue");
+            tutorial::spotlight(ui.ctx(), self.state, Target::AddEntity, &add);
+            if add.clicked() {
                 create = Some(if is_3d {
                     ObjectKind::Cube
                 } else {
@@ -2031,6 +2088,17 @@ impl Viewer<'_> {
             .filter(|n| !components.contains_key(*n))
             .collect();
         if !missing.is_empty() {
+            if !components.contains_key("Script") {
+                let button = theme::accent_button(ui, "Ajouter un script")
+                    .on_hover_text("Crée un script de départ et l'ouvre dans l'onglet Code");
+                tutorial::spotlight(ui.ctx(), self.state, Target::AddScript, &button);
+                if button.clicked()
+                    && let Some(file) = self.state.add_script(id)
+                {
+                    self.code_show(&file);
+                }
+                ui.add_space(4.0);
+            }
             ui.menu_button("+ Ajouter un composant", |ui| {
                 for name in missing {
                     if ui.button(name).clicked() {
@@ -2062,11 +2130,13 @@ impl Viewer<'_> {
             .num_columns(3)
             .spacing([6.0, 4.0])
             .show(ui, |ui| {
+                ui.spacing_mut().button_padding.x = 5.0;
                 ui.label("Position");
                 responses.push(
                     ui.add(
                         egui::DragValue::new(&mut t.translation.x)
                             .speed(0.05)
+                            .max_decimals(2)
                             .prefix("x "),
                     ),
                 );
@@ -2074,6 +2144,7 @@ impl Viewer<'_> {
                     ui.add(
                         egui::DragValue::new(&mut t.translation.y)
                             .speed(0.05)
+                            .max_decimals(2)
                             .prefix("y "),
                     ),
                 );
@@ -2091,6 +2162,7 @@ impl Viewer<'_> {
                     ui.add(
                         egui::DragValue::new(&mut t.scale.x)
                             .speed(0.02)
+                            .max_decimals(2)
                             .prefix("x "),
                     ),
                 );
@@ -2098,6 +2170,7 @@ impl Viewer<'_> {
                     ui.add(
                         egui::DragValue::new(&mut t.scale.y)
                             .speed(0.02)
+                            .max_decimals(2)
                             .prefix("y "),
                     ),
                 );
@@ -2202,6 +2275,7 @@ impl Viewer<'_> {
                 if let Some(before) = world.get::<se_ecs::Sprite>(entity).cloned() {
                     let mut after = before.clone();
                     let r = color_button(ui, &mut after.color);
+                    tutorial::spotlight(ui.ctx(), self.state, Target::Color, &r);
                     self.live_edit(id, entity, "Sprite", before, after, &[r]);
                 }
             }
@@ -2246,6 +2320,7 @@ impl Viewer<'_> {
             drag.original = Some(original);
         }
         if changed && let Some(mut live) = self.state.engine.world.get_mut::<T>(entity) {
+            // Aperçu en direct ; la commande annulable est créée au relâchement.
             *live = after;
             se_ecs::refresh_children(&mut self.state.engine.world, entity);
         }
@@ -2458,6 +2533,8 @@ impl Viewer<'_> {
                         "Double-clic : ouvrir la scène"
                     } else if rel.ends_with(".sesprite") {
                         "Double-clic : ouvrir dans le panneau Pixel art"
+                    } else if rel.ends_with(".luau") {
+                        "Double-clic : ouvrir dans l'onglet Code"
                     } else {
                         "Chemin à utiliser dans les composants"
                     });
@@ -2465,6 +2542,13 @@ impl Viewer<'_> {
                         let rel = rel.replace('\\', "/");
                         self.pixel_open(&rel);
                         self.ui_state.pixel.focus_tab = true;
+                    }
+                    if r.double_clicked() && rel.ends_with(".luau") {
+                        let rel = rel.replace('\\', "/");
+                        let script = rel
+                            .strip_prefix("scripts/")
+                            .map_or_else(|| format!("../{rel}"), str::to_owned);
+                        self.code_show(&script);
                     }
                     if r.double_clicked() && rel.ends_with(".sescene") {
                         self.ui_state

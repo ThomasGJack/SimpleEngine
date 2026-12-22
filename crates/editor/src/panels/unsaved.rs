@@ -10,6 +10,21 @@ use crate::state::EditorState;
 use crate::theme::color;
 use crate::viewport::Viewport;
 
+/// Fenêtre « Nouvelle scène ».
+pub(super) struct NewSceneForm {
+    name: String,
+    start: bool,
+}
+
+impl Default for NewSceneForm {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            start: true,
+        }
+    }
+}
+
 /// Action qui ferait perdre les modifications non enregistrées.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DiscardAction {
@@ -39,6 +54,8 @@ pub enum ProjectAction {
     },
     /// Copie d'un exemple : identifiant, dossier parent.
     Example(String, PathBuf),
+    /// Tutoriel : dossier parent du projet, reprise de celui en cours.
+    Tutorial(PathBuf, bool),
 }
 
 impl DiscardAction {
@@ -64,8 +81,7 @@ impl EditorUi {
         match action {
             DiscardAction::Quit => self.exit_requested = true,
             DiscardAction::NewScene => {
-                state.new_scene();
-                self.want_frame_all = true;
+                self.new_scene = Some(NewSceneForm::default());
             }
             DiscardAction::Open(path) => {
                 state.open_scene(&path);
@@ -73,6 +89,61 @@ impl EditorUi {
                 self.want_scene_view = true;
             }
             DiscardAction::Project(action) => self.change_project(action, state),
+        }
+    }
+
+    /// Fenêtre « Nouvelle scène » : nom, et scène de départ ou non.
+    pub(super) fn new_scene_window(&mut self, ctx: &egui::Context, state: &mut EditorState) {
+        let Some(mut form) = self.new_scene.take() else {
+            return;
+        };
+        let mut open = true;
+        let mut create = false;
+        egui::Window::new("Nouvelle scène")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .default_width(380.0)
+            .show(ctx, |ui| {
+                ui.label("Nom de la scène");
+                let field = ui.add(
+                    egui::TextEdit::singleline(&mut form.name)
+                        .hint_text("niveau 2")
+                        .desired_width(f32::INFINITY),
+                );
+                let plan = state.planned_scene(&form.name);
+                match &plan {
+                    Err(e) if !form.name.is_empty() => {
+                        ui.label(RichText::new(e).color(color::WARN));
+                    }
+                    _ => {}
+                }
+                if state.project.is_some() {
+                    ui.checkbox(&mut form.start, "Scène de départ du jeu")
+                        .on_hover_text("Le jeu s'ouvre sur cette scène");
+                }
+                ui.add_space(8.0);
+                let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                ui.add_enabled_ui(plan.is_ok(), |ui| {
+                    create = crate::theme::accent_button(ui, "Créer la scène").clicked();
+                });
+                create |= enter && plan.is_ok();
+                if form.name.is_empty() && !field.has_focus() {
+                    field.request_focus();
+                }
+            });
+        if create {
+            let start = form.start && state.project.is_some();
+            match state.create_scene(&form.name, start) {
+                Ok(_) => {
+                    self.want_frame_all = true;
+                    self.want_scene_view = true;
+                }
+                Err(e) => state.say(crate::state::Severity::Error, e),
+            }
+        } else if open {
+            self.new_scene = Some(form);
         }
     }
 
