@@ -819,7 +819,7 @@ impl Default for RayTracingSettings {
             path_stratified: true,
             path_adaptive: true,
             path_cache: true,
-            path_reuse: true,
+            path_reuse: false,
             path_guided: true,
             path_tracing: false,
             path_bounces: 3,

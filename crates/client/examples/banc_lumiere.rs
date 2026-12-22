@@ -34,7 +34,7 @@ use se_render::{
 };
 use serde_json::{Value, json};
 
-const SCENES: [&str; 8] = [
+const SCENES: [&str; 9] = [
     "piece_noire",
     "piece_fermee",
     "miroir",
@@ -43,6 +43,7 @@ const SCENES: [&str; 8] = [
     "exterieur_soleil",
     "salle_lampes",
     "rue_mouillee_nuit",
+    "marche_de_nuit",
 ];
 /// Images d'un trajet, et images avant de juger une caméra immobile.
 const PATH_FRAMES: u32 = 32;

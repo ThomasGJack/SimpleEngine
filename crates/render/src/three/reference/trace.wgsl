@@ -102,6 +102,7 @@ const MASK_ALL: u32 = 0xFFu;
 const CAUSTIC_ROUGHNESS: f32 = 0.35;
 // Points candidats par tirage d'objet lumineux.
 const EMITTER_CANDIDATES: u32 = 8u;
+const TREE_CANDIDATES: u32 = 4u;
 // Traversées de verre ou d'alpha au plus par chemin et par rayon d'ombre.
 const MAX_CROSSINGS: u32 = 24u;
 
@@ -840,9 +841,11 @@ fn direct_emitters(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
         return vec3<f32>(0.0);
     }
     let origin = leave(s.position, s.geometric);
+    // L'arbre propose déjà les bonnes sources : moins de candidats suffisent.
+    let candidates = select(EMITTER_CANDIDATES, TREE_CANDIDATES, params.cache.z > 0.0);
     var kept: EmitterSample;
     var total = 0.0;
-    for (var i = 0u; i < EMITTER_CANDIDATES; i++) {
+    for (var i = 0u; i < candidates; i++) {
         let c = emitter_candidate(s, origin, v, m, count, i);
         if c.weight <= 0.0 {
             continue;
@@ -855,7 +858,7 @@ fn direct_emitters(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
     if kept.weight <= 0.0 || blocked(origin, kept.dir, kept.dist * (1.0 - 1e-4) - 2e-4, MASK_ALL) {
         return vec3<f32>(0.0);
     }
-    let light = kept.light * (total / (kept.weight * f32(EMITTER_CANDIDATES)));
+    let light = kept.light * (total / (kept.weight * f32(candidates)));
     split_light(m, s, v, kept.dir, light);
     return light;
 }

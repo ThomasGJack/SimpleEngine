@@ -161,7 +161,7 @@ fn cs_plan(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 // Grain relatif sous lequel un pixel n'est plus calculé qu'à son tour.
-const CALM_GRAIN: f32 = 0.12;
+const CALM_GRAIN: f32 = 0.3;
 // Tirages en dessous desquels un pixel vient d'apparaître.
 const FRESH: f32 = 4.0;
 const NEW: vec2<f32> = vec2<f32>(1.0, 1.0);
@@ -392,7 +392,7 @@ fn cs_variance(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 // Grain relatif sous lequel un pixel n'est plus filtré.
-const FINE_GRAIN: f32 = 0.05;
+const FINE_GRAIN: f32 = 0.02;
 
 @compute @workgroup_size(8, 8)
 fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -432,7 +432,7 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     let spread = 2.0 * grain + vec2<f32>(1e-4);
     let step = i32(params.size.z);
     // 25 voisins au premier passage, puis 9 : les suivants ne lissent que le grain large.
-    let wide = step == 1;
+    let wide = step <= 2;
     let reach = select(1, 2, wide);
     var kernel = array<f32, 3>(0.5, 0.25, 0.0);
     if wide {
