@@ -324,7 +324,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 4
 - **Livrables :** gestes, joysticks et boutons à l'écran, visée au gyroscope.
 - **Validé si :** le Pong et une scène 3D se jouent entièrement au doigt.
-- **Résultat :** le Pong à deux pouces et `examples/arene` (marcher, viser, tirer, pause) joués au doigt (`crates/client/tests/tactile132.rs`), puis par une IA avec `touch_play` (`crates/mcp/tests/touch_play.rs`). Gyroscope lu sur Android ; l'essai sur un téléphone réel se fera avec la phase 147.
+- **Résultat :** le Pong à deux pouces et `examples/arene` (marcher, viser, tirer, pause) joués au doigt (`crates/client/tests/tactile132.rs`), puis par une IA avec `touch_play` (`crates/mcp/tests/touch_play.rs`). Dans l'émulateur Android, Pong et l'Arène marchent au doigt et le gyroscope simulé tourne la vue ; l'essai sur un téléphone réel se fera avec la phase 147.
 
 ## Bloc AG — Ressources
 

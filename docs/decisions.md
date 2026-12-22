@@ -1244,7 +1244,7 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Commandes affichées | Seulement celles qui servent dans le contexte en cours | Un bouton de tir n'a rien à faire dans un menu |
 | Lecture du capteur | `ASensorManager` par `ndk-sys` (déjà tiré par `android-activity`), dans `crates/android`, sur son propre fil ; capteur éteint quand il ne sert pas | winit ne le donne pas ; 200 mesures par seconde sans dépendre de l'image, et sans vider la batterie |
 | Essai par une IA | `touch_play` pose des doigts sur la disposition du jeu, sans téléphone | Même code que l'écran tactile : ce que l'IA vérifie est ce que le joueur aura |
-| Limites connues | Le client en ligne n'a pas de commandes tactiles ; le gyroscope d'une manette n'est pas lu (`gilrs` ne le donne pas) ; pas d'essai sur un téléphone réel | Phase 147 pour le jeu en ligne sur téléphone |
+| Limites connues | Le client en ligne n'a pas de commandes tactiles ; le gyroscope d'une manette n'est pas lu (`gilrs` ne le donne pas) ; précision du gyroscope pas encore mesurée sur un téléphone réel : dans l'émulateur, à 3 images par seconde, la vue a tourné de 35° pour environ 46° simulés | Phase 147 pour le jeu en ligne et le téléphone réel |
 
 ## Foules naturelles (phase 139)
 
