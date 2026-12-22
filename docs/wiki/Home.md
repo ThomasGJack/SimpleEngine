@@ -1,4 +1,4 @@
-<p align="center"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/docs/images/banniere.jpg" alt="SimpleEngine" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/assets/branding/png/reseaux/readme_banniere_1600x400.png" alt="SimpleEngine" width="100%"></p>
 
 SimpleEngine est un moteur de jeu 2D et 3D, libre et gratuit. Ce wiki explique comment l'installer, créer un jeu, le mettre en ligne et le vendre. Choisis le parcours qui te ressemble, ou cherche une page dans le menu de droite.
 

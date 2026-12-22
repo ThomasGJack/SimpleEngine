@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banniere.jpg" alt="SimpleEngine, le moteur de jeu pour tous" width="100%">
+  <img src="assets/branding/png/reseaux/readme_banniere_1600x400.png" alt="SimpleEngine, le moteur de jeu pour tous" width="100%">
 </p>
 
 <p align="center">
@@ -33,7 +33,7 @@
 
 <table>
   <tr>
-    <td width="50%" valign="top"><img src="docs/wiki/images/course-ile.webp" alt="Départ d'une course sur une île, avec huit voitures"><br><b>Partir d'un modèle.</b> Plateforme 2D, collecte 3D, arène multijoueur ou jeu de voiture : le projet est jouable dès sa création, et un <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Premiers-pas">tutoriel intégré</a> guide les débutants.</td>
+    <td width="50%" valign="top"><img src="docs/wiki/images/course-ile.webp" alt="Départ d'une course sur une île, avec huit voitures"><br><b>Partir d'un modèle.</b> Plateforme 2D, aventure 3D, arène multijoueur ou jeu de voiture : le projet est jouable dès sa création, et un <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Premiers-pas">tutoriel intégré</a> guide les débutants.</td>
     <td width="50%" valign="top"><img src="docs/images/editeur_reflexion_ia.jpg" alt="L'éditeur explique un script étape par étape"><br><b>Travailler avec une IA.</b> Plus de 700 outils <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/IA-et-MCP">MCP</a> lui permettent de construire une scène, d'écrire un script, de regarder le résultat et de jouer pour le tester. Elle est facultative.</td>
   </tr>
   <tr>
