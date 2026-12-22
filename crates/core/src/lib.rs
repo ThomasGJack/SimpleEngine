@@ -13,6 +13,7 @@ mod headless;
 mod interpolation;
 mod memory;
 mod migrate;
+mod ordering;
 mod par;
 mod prefab;
 mod profile;
@@ -47,7 +48,11 @@ pub use memory::{
 pub use migrate::{
     ApplyStep, FileKind, MigrationStep, Upgrade, for_each_component, upgrade, upgrade_text,
 };
-pub use par::{par_fill, par_for_each_mut, par_map, set_worker_threads, worker_threads};
+pub use ordering::{ParallelSystems, TickPlan};
+pub use par::{
+    chosen_worker_threads, par_fill, par_for_each_mut, par_join, par_map, set_worker_threads,
+    worker_threads,
+};
 pub use prefab::{
     PREFAB_EXTENSION, PREFAB_VERSION, Placement, PrefabEntity, PrefabFile, ResolvedEntity,
     load_prefab, merge_patch, place, resolve_prefab, resolve_prefab_file,

@@ -1010,6 +1010,20 @@ donne les mêmes fichiers.
 
 Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant qu'un treuil tourne, la force lue est plus faible que la vraie (elle est exacte à l'arrêt) ; un capteur et une `Zone` sur la même entité enverraient `on_enter` deux fois, il faut choisir l'un des deux ; dans une forme composée, une échelle différente selon les axes n'est exacte que pour les morceaux alignés sur ces axes.
 
+## Tick sur plusieurs cœurs (phase 112) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Systèmes en parallèle | Exécuteur parallèle de `bevy_ecs` (feature `multi_threaded`, hors navigateur), encadré par deux passes à nous (`crates/core/src/ordering.rs`) | Seul, il laisse libre l'ordre de deux systèmes en conflit. Nos passes en fixent un pour chaque paire : celui des ajouts |
+| Ordre des étapes | Toujours celui des appels à `add_fixed_systems`, sauf contrainte explicite | C'était la règle écrite, mais le tri de `bevy_ecs` pouvait ranger autrement deux étapes sans lien |
+| Commandes | Appliquées avant que commence tout système ajouté après celui qui les émet ; deux systèmes à commandes ne tournent jamais ensemble | Les numéros d'entités créées seraient sinon distribués au fil le plus rapide |
+| Quand paralléliser | Automatique, décidé tous les 100 ticks sur le temps mesuré : gain attendu de plus de 0,25 ms par tick | Lancer des tâches coûte des dizaines de microsecondes. L'horloge ne choisit que la vitesse, jamais le résultat |
+| Systèmes exclusifs | Restent seuls ; les plus lourds se découpent à l'intérieur (`se_core::par_*`) | La plupart lisent et écrivent tout le monde ; le vrai travail est dans leurs boucles |
+| Foule | Une ligne par agent, chaque passe n'écrit que dans sa ligne ; budget de chemins, flow fields, ascenseurs et échelles décidés entre deux passes, dans l'ordre des `EntityId` | Même empreinte que la version d'avant, avec 1, 3 ou 4 fils |
+| Objets immobiles | Marque de changement commune par table (`summary_tick`) sur `Transform` et `Transform3d` | Un million d'objets immobiles : 1,1 ms avant, 0,03 ms après |
+| Panique sur un autre fil | Rapportée au moteur par l'exécuteur, système désactivé comme en phase 111 ; deux paniques au même tick : la seconde est vue au tick suivant | Un autre fil n'a pas accès au moteur qui l'emploie |
+| Dépendances | `indexmap` et `bevy_platform` citées directement par `se_core` | Types de l'interface des passes ; déjà apportées par `bevy_ecs` |
+
 ## Physique sur plusieurs cœurs (phase 117) — 2026-12-22
 
 | Sujet | Décision | Pourquoi |

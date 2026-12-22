@@ -210,3 +210,37 @@ fn an_old_scene_opens_and_upgrades_and_the_upgrade_is_undoable() {
     h.ok("undo", json!({}));
     assert_eq!(std::fs::read_to_string(&file).unwrap(), old);
 }
+
+#[test]
+fn the_tick_gives_the_same_state_with_one_or_all_threads() {
+    let mut h = Harness::new("fils");
+    with_scripts(&mut h);
+    for i in 0..6 {
+        h.ok(
+            "create_entity",
+            json!({ "components": {
+                "Transform": { "translation": [i, 0.0], "rotation": 0.0, "scale": [1.0, 1.0] },
+                "Script": { "path": "balade.luau" }
+            }}),
+        );
+    }
+    let before = h.engine.tick_count();
+    let report = h.ok(
+        "tick_threads",
+        json!({ "systems": "always", "check_ticks": 40 }),
+    );
+    assert_eq!(report["check"]["identical"], true, "{report}");
+    assert_eq!(report["check"]["ticks"], 40, "{report}");
+    assert_eq!(report["systems"], "always", "{report}");
+    // Le monde est revenu au départ.
+    assert_eq!(h.engine.tick_count(), before);
+    let waves = report["waves"].to_string();
+    assert!(
+        waves.contains("run_scripts") && waves.contains("drift"),
+        "{waves}"
+    );
+    let error = h
+        .call("tick_threads", json!({ "systems": "turbo" }))
+        .unwrap_err();
+    assert!(error.contains("always"), "{error}");
+}

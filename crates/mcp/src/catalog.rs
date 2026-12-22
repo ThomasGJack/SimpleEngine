@@ -63,6 +63,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "screenshot",
             "get_logs",
             "get_tick_profile",
+            "tick_threads",
             "sim_lod_config",
             "get_memory_report",
         ],
