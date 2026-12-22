@@ -5,12 +5,11 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [Sem
 Chaque PR complète la section **Non publié** ; à la sortie d'une version, cette section devient `## [X.Y.Z] - AAAA-MM-JJ` et ses notes deviennent celles de la release GitHub.
 
 ## [Non publié]
+- Site : nouvelle présentation de la feuille de route (« Déjà là », « En ce moment », « Ensuite », domaines avec progression, fiche détaillée, recherche et horizon), lue depuis ROADMAP.md.
 
 ### Ajouté
-<<<<<<< HEAD
 - **Éditeur redessiné.** Un accueil avec trois débuts clairs : nouveau jeu, premier jeu guidé, brancher une IA. Des panneaux aux noms simples (Objets, Scène, Fichiers, Messages), des icônes, des vignettes pour chaque modèle et chaque image, et des réglages en champs au lieu de texte JSON. Thème sombre ou clair, affichage simple ou complet, taille réglable, recherche partout avec Ctrl+K.
 - **Animations de l'éditeur.** Cartes qui se soulèvent, outil choisi qui glisse, cadre lumineux pendant la partie, messages qui passent à l'écran quand une scène est sauvegardée ou qu'une erreur arrive. Tout se coupe dans Paramètres > Affichage.
-=======
 - **Cinématiques et trajets dans le jeu.** `cine.play("cine/intro.secine")` et `trail.play(self, "trails/ronde.setrail")` les lancent d'un script ; sans script, les composants `CinePlayback` et `TrailPlayback` démarrent avec la scène. Un jeu compilé les joue comme l'éditeur.
 - **Licences jointes aux jeux compilés.** Chaque build contient `LICENCES.txt`, avec la mention obligatoire du moteur et les crédits du projet.
 - **Des chocs qui collent à la carrosserie.** La forme de collision d'une voiture, d'une moto ou d'un bateau est tirée de son modèle 3D : pare-chocs, capot, pare-brise, toit et flancs touchent là où on les voit, à 3 cm près, sans les roues ni les rétroviseurs. C'est vrai entre voitures, contre les murs et les poteaux, en jeu libre comme en course, au serveur comme chez le joueur. Une voiture ne traverse plus un mur mince, même en toupie.
@@ -19,7 +18,6 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Voir les collisions.** La touche **F9**, en jeu et dans l'éditeur, dessine les formes de collision par-dessus les modèles ; l'IA le fait avec `physics_show`.
 - **Menus et affichages dans le navigateur.** Les écrans `.seui` d'un jeu en ligne s'affichent dans la page comme sur PC : score, boutons, pause avec Échap, options et volumes gardés d'une visite à l'autre. Entrée ouvre une ligne pour écrire aux autres joueurs.
 - **Un script du serveur commande les écrans d'un joueur.** `ui.open("boutique", false, joueur)`, `ui.set("hud.score", 12, joueur)` et `ui.close(joueur)` marchent sur PC et dans le navigateur ; les boutons reviennent au serveur par `net.on("ui.action", …)`. Dans un écran, `@joueur` désigne le joueur qui regarde.
->>>>>>> origin/chore/integration-lot-8
 - **Brancher une IA en quelques clics.** Menu **Aide > Brancher une IA** : l'éditeur trouve Claude Desktop, Claude Code, Codex, Gemini CLI, Cursor, VS Code ou LM Studio, montre le texte exact à ajouter à leurs réglages et l'écrit si tu l'acceptes. Il essaie ensuite la connexion pour de vrai, explique ce qui bloque et propose une première phrase. Aucun jeton n'est affiché ni copié dans ces réglages, la connexion reste sur l'ordinateur, et **Débrancher** retire l'accès aussitôt. Le branchement suit l'éditeur ouvert, quel que soit le projet : un projet ouvert par double-clic ne demande plus un autre jeton.
 - **Cinq parcours guidés.** Premier jeu 2D, monde 3D, jeu de voiture, jeu en ligne, créer en parlant à une IA : 5 à 8 minutes chacun, depuis l'accueil ou le menu Aide. Ils montrent où cliquer et ne font rien à ta place. Par MCP : `tutorial_start` avec `guide`.
 - **De l'aide au bon endroit.** Un « ? » à côté des composants de l'inspecteur, un panneau **Apprendre** avec recherche, exemples à ouvrir et liens vers le wiki. Outil MCP `search_help`.
@@ -318,6 +316,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Reprise après un gel du serveur.** Quand le serveur se figeait un court instant, l'écran des joueurs prenait plusieurs ticks d'avance et devinait les mouvements pendant trois secondes ; il attend maintenant le serveur en moins d'une seconde.
 -- **Avertissement « script lent » à tort.** Un seul tick long, quand l'ordinateur était occupé ailleurs, suffisait à accuser le script. L'avertissement demande maintenant trois ticks de suite au-dessus du budget ; le rapport `script_budget` les compte toujours tous.
  **Reprise après un gel du serveur.** Quand le serveur se figeait un court instant, l'écran des joueurs prenait plusieurs ticks d'avance et devinait les mouvements pendant trois secondes ; il attend maintenant le serveur en moins d'une seconde.
+- **Navigateur : premiers pas en ville.** Un joueur qui marchait dès son arrivée traversait un peu les murs pas encore construits chez lui, puis était ramené de 20 cm. Ses commandes attendent maintenant que la ville soit en place, une fraction de seconde.
+- **Avertissement « script lent » à tort.** Un seul tick long, quand l'ordinateur était occupé ailleurs, suffisait à accuser le script. L'avertissement demande maintenant trois ticks de suite au-dessus du budget ; le rapport `script_budget` les compte toujours tous.
+- **Reprise après un gel du serveur.** Quand le serveur se figeait un court instant, l'écran des joueurs prenait plusieurs ticks d'avance et devinait les mouvements pendant trois secondes ; il attend maintenant le serveur en moins d'une seconde.
 - **Lampe électrique en qualité moyenne et au-dessus.** Le verre de l'ampoule faisait de l'ombre à sa propre lumière : la pièce restait presque noire avec une bonne carte graphique. Elle éclaire maintenant pareil dans toutes les qualités.
 - **Journal des joueurs sous Windows.** Le serveur ne pouvait pas vider son journal de sauvegarde (« Accès refusé ») ni empêcher un second serveur d'utiliser le même dossier.
 - **Android : jeu lent fermé par le système.** À 2 images par seconde, quitter puis rouvrir un jeu plusieurs fois le faisait déclarer bloqué. Après une image lente, il lit maintenant toutes les commandes du téléphone avant de dessiner la suivante.
@@ -371,6 +372,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Chargement du moteur 3D.** Les shaders sont compilés sur tous les cœurs au lieu d'un seul : le premier lancement d'une version et le retour après une perte de carte graphique font moins attendre.
 - **Vent dans le navigateur.** Un joueur sur navigateur sent le même vent que les autres, abris des bâtiments compris : ses pas ne sont plus corrigés par le serveur (écart nul mesuré, jusqu'à 20 cm avant). Le calcul des abris avance par petits morceaux, sans figer la page.
 -- La version navigateur compile de nouveau : la création des shaders sur plusieurs cœurs ne concerne que les versions PC et mobile.
+- La version navigateur compile de nouveau : la création des shaders sur plusieurs cœurs ne concerne que les versions PC et mobile.
 - **Objets créés pendant une partie en ligne.** Un feu, une explosion, un ballon, un vérin ou un objet physique avec un modèle, créé par l'IA ou un script, apparaît chez tous les joueurs. Les feux et les fumées d'une scène aussi : ils ne partaient pas vers les clients.
 - Une onde de choc encore en route ne souffle plus la scène chargée ensuite, et une explosion finie n'est pas rejouée chez un joueur qui arrive.
 - **Courir et sauter par vent faible.** Dès qu'un jeu avait un souffle de vent, un coureur perdait d'un coup 2 à 4 % de sa vitesse et ses sauts étaient freinés. L'air calme ne compte plus deux fois : la vitesse ne change qu'avec la force du vent.
