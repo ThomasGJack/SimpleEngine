@@ -706,12 +706,11 @@ impl HybridTracer {
         gpu.queue.write_buffer(&self.denoise_params, 0, &data);
     }
 
-    /// Phase 105 : oublie les images précédentes (tirage des rayons, accumulation).
+    /// Phase 105 : oublie les images précédentes (tirage des rayons). L'accumulation de
+    /// l'image de référence repart déjà de zéro d'elle-même, sauf quand elle est tenue.
     pub(crate) fn forget(&mut self) {
         self.frame = 0;
         self.hist_cur = 0;
-        self.accum_cur = 0;
-        self.path_state = None;
         self.prev_view_proj = None;
     }
 
