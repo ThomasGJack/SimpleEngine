@@ -11,6 +11,8 @@
 //! - [`bots`] : bots conducteurs pour la charge.
 //! - [`ground`] : trait [`Ground`] (hauteur, normale, eau), à brancher sur le terrain.
 //! - [`solid`] : sol, murs et chocs dans le monde physique commun (phase 114).
+//! - [`flight`] : lois du vol, ailes, rotors, hélices, ballons (phase 169).
+//! - [`instruments`] : tableau de bord d'un aéronef ; [`wash`] : souffle de ses rotors.
 //! - [`real`] : voitures réalistes, pièce par pièce (phase 118).
 //! - [`workshop`] : véhicules créés pièce par pièce (phase 166).
 //! - [`machine`] : leur physique, une force par pièce, et leur banc d'essai.
@@ -23,8 +25,10 @@ pub mod components;
 pub mod controls;
 pub mod error;
 pub mod file;
+pub mod flight;
 pub mod ground;
 pub mod impact;
+pub mod instruments;
 pub mod machine;
 pub mod models;
 pub mod net;
@@ -36,6 +40,7 @@ pub mod solid;
 pub mod state;
 pub mod surface;
 pub mod systems;
+pub mod wash;
 mod wind;
 pub mod workshop;
 
@@ -48,6 +53,7 @@ pub use components::{
 pub use error::VehicleError;
 pub use file::{VEHICLE_TYPE_EXTENSION, VEHICLE_TYPE_VERSION, VehicleType, default_model_path};
 pub use ground::{Ground, GroundResource, Lake, SimpleGround, water_depth};
+pub use instruments::Instruments;
 pub use machine::Built;
 pub use net::{
     VehicleClient, VehicleControlHook, VehiclePredictionStats, install_net_server,
@@ -64,8 +70,8 @@ pub use seats::{
 };
 pub use solid::{WorldGround, default_collider, ensure_vehicle_bodies, mass, recoil};
 pub use state::{
-    FLAG_CRASHED, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, MAX_PARTS, MachineState,
-    STATE_BYTES, VehicleState,
+    FLAG_CRASHED, FLAG_ENGINE_OFF, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, FLAG_STALL,
+    MAX_PARTS, MachineState, STATE_BYTES, VehicleState,
 };
 pub use surface::{Surface, SurfaceGrip};
 pub use systems::{

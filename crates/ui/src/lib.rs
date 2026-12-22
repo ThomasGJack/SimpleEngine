@@ -34,6 +34,7 @@ mod error;
 mod flow;
 mod font;
 mod map;
+pub mod reader;
 #[cfg(feature = "render")]
 mod render;
 mod rich;
@@ -54,6 +55,7 @@ pub use error::UiError;
 pub use flow::{FlowEvent, FlowSnapshot, Layer, MapRequest, UiFlow};
 pub use font::{CJK_FALLBACK_FONT, DEFAULT_FONT, FALLBACK_FONTS, Font};
 pub use map::{MapGround, MapLook, MapPoint, MapShape, MapView};
+pub use reader::{AccessNode, AccessRole};
 #[cfg(feature = "render")]
 pub use render::{TextureLoader, UiRenderer};
 pub use rich::{RichText, Span};

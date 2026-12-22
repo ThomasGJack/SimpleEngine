@@ -17,6 +17,8 @@ Dans l'éditeur, ouvre le panneau **Atelier**, à côté de l'inspecteur.
 | Espace | frein à main (voiture, moto) | | |
 | Page haut, Page bas | | gaz | monter, descendre |
 | A et E | | palonnier | pivoter (sauf sous-marin) |
+| C | | volets et train, ou parachute | |
+| X | | couper ou relancer le moteur | couper ou relancer le moteur (hélicoptère) |
 
 **Rendre le volant** arrête la conduite ; **Stop** remet la scène comme avant.
 
@@ -28,10 +30,24 @@ Dans l'éditeur, ouvre le panneau **Atelier**, à côté de l'inspecteur.
 | `camionnette`, `camion`, `kart` | utilitaires et loisir |
 | `moto` | routière de 75 ch ; le motard tient l'équilibre |
 | `bateau` | vedette de 6 m |
-| `avion` | avion léger à hélice |
+| `avion`, `avion-de-ligne`, `planeur` | avion léger à hélice, biréacteur à train rentrant, voilier de 15 m |
+| `montgolfiere`, `parachute` | portés par l'air chaud, ou freinés par lui |
 | `helicoptere`, `drone` | rotor principal et anticouple, ou quatre rotors |
 | `sous-marin` | plonge avec ses ballasts |
 | `vaisseau` | propulseurs dans toutes les directions |
+
+## Voler
+
+Demande « un planeur de 18 m », « une montgolfière » ou « un hélicoptère de 2 tonnes », et pose-le en altitude. Son tableau de bord s'affiche quand tu le pilotes : vitesse, hauteur, montée, cap, gaz, horizon et alertes.
+
+- **Décrochage.** Une aile trop lente ou trop cabrée ne porte plus. L'aide t'en empêche ; à `assist` 0, le manche tiré à fond fait décrocher, et le palonnier en plus met en vrille. Pour en sortir : nez en bas, palonnier contraire, puis tout au neutre.
+- **Moteur coupé.** Un avion plane : le banc donne sa finesse, le nombre de mètres parcourus par mètre perdu. Un hélicoptère descend en autorotation, son rotor entraîné par l'air, et l'aide l'arrondit au sol.
+- **Vent.** L'avion dérive avec la masse d'air. Un ballon va où va le vent ; en ligne, tout le monde voit la même chose.
+- **Givre.** Dans l'air froid et humide, les ailes se couvrent de glace et décrochent plus tôt. Descends vers l'air doux.
+- **Volets et train.** Avec l'aide, ils sortent et rentrent seuls.
+- **Souffle.** Un rotor près du sol agite drapeaux et fumée et chasse les objets légers.
+
+Pour ton propre tableau de bord, mets `instruments` à `false` dans le plan et lis `vehicle.instruments` dans un script.
 
 ## Changer une pièce
 
@@ -67,7 +83,7 @@ function on_start(self: EntityId)
 end
 ```
 
-`vehicle.state` donne l'état des pièces, `vehicle.repair` les répare : de quoi faire un garage dans ton jeu. La liste complète est dans l'[API Luau](API-Luau).
+`vehicle.drive` pilote un véhicule sans joueur, `vehicle.instruments` lit les instruments d'un aéronef, `vehicle.state` donne l'état des pièces, `vehicle.repair` les répare : de quoi faire un garage dans ton jeu. La liste complète est dans l'[API Luau](API-Luau).
 
 ## Anciens véhicules
 
@@ -77,5 +93,5 @@ Les `.sevehicle` d'avant s'ouvrent et se conduisent comme avant. **Traduire en p
 
 - Un véhicule compte 32 pièces au plus, exemplaires symétriques compris.
 - Au serveur et chez celui qui conduit, le calcul est le même : le véhicule répond tout de suite, sans à-coup.
-- Remorques, chenilles et trains, voiles et hydroptères, voltige et vol spatial complet arrivent avec les phases 167 à 170.
+- Remorques, chenilles et trains, voiles et hydroptères, et vol spatial complet arrivent avec les phases 167, 168 et 170.
 - Pour régler les pneus et les freins d'une voiture dans le détail, voir [Voitures réalistes](Voitures-realistes).

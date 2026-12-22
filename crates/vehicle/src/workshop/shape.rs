@@ -28,6 +28,7 @@ fn paint(family: VehicleKind) -> Color {
         VehicleKind::Helicopter => [0.6, 0.25, 0.02, 1.0],
         VehicleKind::Submarine => [0.7, 0.45, 0.02, 1.0],
         VehicleKind::Spaceship => [0.5, 0.52, 0.56, 1.0],
+        VehicleKind::Aerostat => [0.75, 0.12, 0.05, 1.0],
         VehicleKind::Horse => [0.32, 0.17, 0.07, 1.0],
     }
 }
@@ -168,6 +169,45 @@ fn draw(k: &mut Sketch, design: &Design, part: &Part, pose: Pose, color: Color) 
     match part.kind {
         PartKind::Body if design.family == VehicleKind::Car && s.z > 1.5 => {
             car_body(k, pose, h, color);
+        }
+        PartKind::Body if design.family == VehicleKind::Aerostat => {
+            k.block(pose, s, SEAT);
+        }
+        PartKind::Balloon | PartKind::Parachute => {
+            // Sections empilées de haut en bas : l'axe long de la forme est vertical.
+            let upright = Pose {
+                turn: pose.turn * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
+                ..pose
+            };
+            let ring = |t: f32, r: f32| (t * h.y, r * h.x, -r * h.z, r * h.z);
+            let balloon = part.kind == PartKind::Balloon;
+            let sections: &[_] = if balloon {
+                &[
+                    ring(-1.0, 0.1),
+                    ring(-0.93, 0.42),
+                    ring(-0.75, 0.75),
+                    ring(-0.45, 0.96),
+                    ring(-0.1, 1.0),
+                    ring(0.3, 0.86),
+                    ring(0.7, 0.5),
+                    ring(1.0, 0.18),
+                ]
+            } else {
+                &[
+                    ring(-1.0, 0.15),
+                    ring(-0.8, 0.6),
+                    ring(-0.3, 0.88),
+                    ring(1.0, 1.0),
+                ]
+            };
+            k.loft(upright, sections, 1.0, color);
+            // Suspentes.
+            for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                let reach = if balloon { 0.12 } else { 0.7 };
+                let edge = Vec3::new(x * reach * h.x, -h.y, z * reach * h.z);
+                let foot = Vec3::new(x * 0.3, pose.at.y.min(0.0) + 0.5, z * 0.3);
+                k.rod(foot, pose.at + pose.turn * edge, 0.015, DARK);
+            }
         }
         PartKind::Body => {
             // Fuselage : nez rond, queue effilée et relevée.
