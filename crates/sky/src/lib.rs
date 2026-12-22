@@ -7,6 +7,7 @@
 
 mod air;
 mod clouds;
+mod map;
 mod storm;
 
 use glam::{DVec2, Vec2};
@@ -14,6 +15,7 @@ use se_ecs::{CloudCover, Environment, LivingSky};
 
 pub use air::{Air, TROPOPAUSE, Updraft, saturation_pressure, speed_of_sound};
 pub use clouds::{Cell, Updrafts, air_of, cells, presence, velocity_of};
+pub use map::SkyMap;
 pub use storm::{Strike, strikes};
 
 /// Temps qu'il fait en un lieu.
@@ -68,7 +70,7 @@ impl<'a> SkyNow<'a> {
     #[must_use]
     pub fn sample_among(&self, cells: &[Cell], at: DVec2) -> LocalWeather {
         let mut clear = (1.0 - self.cover.stratus) * (1.0 - 0.3 * self.cover.cirrus);
-        let mut rain = self.cover.rain * smooth_part(self.cover.stratus);
+        let mut rain = self.layer_rain();
         let mut gust = Vec2::ZERO;
         for cell in cells {
             clear *= 1.0 - cell.cover_at(at);
@@ -88,6 +90,12 @@ impl<'a> SkyNow<'a> {
             snowing: self.sky.temperature < 1.0,
             gust,
         }
+    }
+
+    /// Pluie de la couche basse (mm/h), partout la même.
+    #[must_use]
+    pub fn layer_rain(&self) -> f32 {
+        self.cover.rain * smooth_part(self.cover.stratus)
     }
 
     /// Éclairs partis entre `from` et `to` (horloge du ciel).

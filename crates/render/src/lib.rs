@@ -73,6 +73,7 @@ pub use se_color::{
 pub use split::{MAX_SPLIT_VIEWS, SPLIT_GAP, SplitDraw, SplitView, ViewRect};
 pub use sprite::{Sprite, SpriteRenderer};
 pub use texture::{ImageData, TextureId};
+pub use three::{CloudFlash, CloudMap, CloudScene, MAX_FLASHES, StratusLayer};
 pub use three::{
     AIR_HEAT_CAPACITY, ENGINE_PER_LUX, FUEL_HEAT, GROUND_PATCH_SIDE, GasState, GroundPatch,
     MAX_EFFECT_OBSTACLES, MAX_VOLUMES, Obstacle, ObstacleShape, ParticleReport, VOLUME_STEP,

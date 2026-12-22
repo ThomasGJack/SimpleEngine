@@ -103,6 +103,20 @@ impl Air {
     /// elle est large, moins l'air sec d'à côté l'étouffe, et plus haut elle monte.
     #[must_use]
     pub fn updraft(&self, radius: f32) -> Updraft {
+        self.rise(radius, 0.0)
+    }
+
+    /// Ascension d'un cumulus de beau temps : hors des averses, l'air qui redescend forme un
+    /// couvercle plus chaud (inversion de subsidence) quelques centaines de mètres à deux
+    /// kilomètres au-dessus de la base. Plus l'air est instable, plus il est haut et faible.
+    #[must_use]
+    pub fn fair_updraft(&self, radius: f32) -> Updraft {
+        self.rise(radius, 6.0 * (1.0 - self.instability.clamp(0.0, 1.0)))
+    }
+
+    /// `lid` : force du couvercle (K).
+    fn rise(&self, radius: f32, lid: f32) -> Updraft {
+        let lid_height = 300.0 + 2000.0 * self.instability.clamp(0.0, 1.0);
         let base = self.cloud_base();
         let mix = ENTRAINMENT / radius.max(50.0);
         let mut z = base;
@@ -114,7 +128,8 @@ impl Air {
         let mut energy = 0.5 * 1.5 * 1.5;
         while z < TROPOPAUSE + OVERSHOOT {
             z += STEP;
-            let (around, p) = (self.temperature_at(z), self.pressure_at(z));
+            let lid = lid * ((z - base - lid_height) / 400.0 + 0.5).clamp(0.0, 1.0);
+            let (around, p) = (self.temperature_at(z) + lid, self.pressure_at(z));
             let vapour_around =
                 saturation_mixing_ratio(around, p) * self.humidity.clamp(0.02, 1.0) * 0.8;
             // Refroidissement sec, puis mélange avec l'air d'à côté.

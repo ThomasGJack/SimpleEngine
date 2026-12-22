@@ -561,6 +561,22 @@ impl Renderer3d {
             self.nature.ensure_samples(&gpu.device, msaa);
             self.nature
                 .prepare(gpu, sky, &frame.camera, aspect, frame.grass);
+            if let Some(clouds) = frame.clouds.filter(|_| sky.living) {
+                let (layout, group) = self.nature.shared();
+                let renderer = self
+                    .clouds
+                    .get_or_insert_with(|| CloudRenderer::new(gpu, layout));
+                renderer.ensure_samples(&gpu.device, msaa);
+                // Une capture isolée n'a pas d'images voisines pour lisser le grain.
+                let steps = cloud_steps(settings.quality) * if frame.continuous { 1 } else { 3 };
+                renderer.prepare(
+                    gpu,
+                    encoder,
+                    group,
+                    (sky, clouds),
+                    (steps, frame.continuous),
+                );
+            }
         }
         let has_glass = culled.main.iter().any(|g| g.transparent);
         let has_liquid = !frame.water.is_empty() || !frame.tanks.is_empty();
@@ -842,5 +858,15 @@ impl Renderer3d {
         self.profile.lueur_cascades_updated = self.lueur.stats().cascades_updated;
         self.profile.far_particles_skipped = self.effects.far_skipped();
         Ok(())
+    }
+}
+
+/// Pas de la marche dans les nuages.
+fn cloud_steps(quality: Quality) -> u32 {
+    match quality {
+        Quality::Low => 48,
+        Quality::Medium => 72,
+        Quality::High => 104,
+        Quality::Ultra => 144,
     }
 }

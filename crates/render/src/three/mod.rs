@@ -27,6 +27,7 @@ mod brdf_table;
 mod budget;
 mod builtin;
 mod camera;
+mod clouds;
 mod crowd;
 mod crowd_gpu;
 mod cull;
@@ -104,6 +105,7 @@ pub use myriade::{
     MAX_LIGHTS_PER_CLUSTER, MAX_MYRIADE_LIGHTS, MAX_SHADOW_RAYS, MyriadeStats, build_clusters,
     cluster_index, depth_slice,
 };
+pub use clouds::{CloudFlash, CloudMap, CloudScene, MAX_FLASHES, StratusLayer};
 pub use nature::{
     FoliageParams, GrassPatch, LiquidLook, MAX_TANK_LAYERS, NatureRenderer, Sky, TankLayer,
     TankSurface, WaterSurface, sky_radiance_cpu, sun_transmittance,

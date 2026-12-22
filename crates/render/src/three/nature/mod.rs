@@ -45,6 +45,9 @@ pub struct Sky {
     pub time: f32,
     /// Orage : éclairs.
     pub lightning: bool,
+    /// `true` : ciel vivant (phase 159). Les nuages de l'image et leur ombre viennent alors de
+    /// [`crate::three::CloudScene`] ; `cloud_cover` ne règle plus que la lumière diffuse.
+    pub living: bool,
 }
 
 impl Default for Sky {
@@ -61,6 +64,7 @@ impl Default for Sky {
             foliage_tint: Vec3::ONE,
             time: 0.0,
             lightning: false,
+            living: false,
         }
     }
 }
@@ -100,7 +104,12 @@ impl Sky {
         let to_sun = self.to_sun();
         let day = (to_sun.y * 6.0 + 0.3).clamp(0.0, 1.0);
         let transmit = sun_transmittance(to_sun);
-        let clouds = 1.0 - 0.75 * self.cloud_cover.powf(1.5);
+        // Ciel vivant : la carte d'ombre des nuages s'en charge, lieu par lieu.
+        let clouds = if self.living {
+            1.0
+        } else {
+            1.0 - 0.75 * self.cloud_cover.powf(1.5)
+        };
         let night = self.night();
         // Nuages d'orage : bien plus sombres qu'un ciel de pluie (l'éclair rallume tout).
         let gloom = if self.lightning { 0.55 } else { 1.0 };
@@ -133,7 +142,7 @@ impl Sky {
                 0.08
             },
             ambient,
-            shadows: self.cloud_cover < 0.8 && day > 0.05,
+            shadows: (self.living || self.cloud_cover < 0.8) && day > 0.05,
         }
     }
 
@@ -172,6 +181,12 @@ impl Sky {
         let to_sun = self.to_sun();
         let horizon_dir = Vec3::new(-to_sun.x, 0.05, -to_sun.z).normalize_or(Vec3::X);
         let horizon = sky_radiance_cpu(horizon_dir, to_sun);
+        // Le ciel vivant garde l'échelle réelle du soleil.
+        let horizon = if self.living {
+            horizon * (2.0 * SUN_INTENSITY / atmosphere::SUN_POWER)
+        } else {
+            horizon
+        };
         let gray = Vec3::splat(horizon.dot(Vec3::new(0.3, 0.5, 0.2)));
         let base = horizon.lerp(
             gray,
@@ -281,6 +296,22 @@ impl From<&Sky> for FoliageParams {
 struct ScenePipelines {
     sky: wgpu::RenderPipeline,
     grass: wgpu::RenderPipeline,
+}
+
+/// Cibles de la passe de la scène, pour les ciels dessinés par un autre module.
+pub(crate) struct NatureTargets;
+
+impl NatureTargets {
+    /// Pipeline d'un ciel plein écran, au plan lointain.
+    pub(crate) fn sky_pipeline(
+        device: &wgpu::Device,
+        named: (&str, &wgpu::PipelineLayout),
+        shader: (&wgpu::ShaderModule, &str, &str),
+        samples: u32,
+    ) -> wgpu::RenderPipeline {
+        let depth = depth_state(false, wgpu::CompareFunction::LessEqual);
+        nature_pipeline(device, named, shader, (Some(depth), None), (samples, true))
+    }
 }
 
 impl ScenePipelines {
@@ -420,7 +451,9 @@ impl NatureRenderer {
         };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.nature_layout"),
-            entries: &[uniform_entry(wgpu::ShaderStages::VERTEX_FRAGMENT)],
+            entries: &[uniform_entry(
+                wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE,
+            )],
         });
         let item_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.nature_item_layout"),

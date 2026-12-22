@@ -408,6 +408,7 @@ impl Renderer3d {
             hlod_stats: (0, 0),
             hlod_scratch: Vec::new(),
             nature: NatureRenderer::new(gpu),
+            clouds: None,
             liquid: None,
             lueur,
             timer: GpuTimer::new(&gpu.device, &gpu.queue),

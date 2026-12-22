@@ -33,6 +33,8 @@ pub struct Cell {
     pub rain: f32,
     /// Enclume de glace au sommet (0 à 1).
     pub anvil: f32,
+    /// Graine de son contour.
+    pub seed: u32,
 }
 
 /// Nombre tiré au hasard dans [0, 1), toujours le même pour les mêmes entrées.
@@ -46,6 +48,11 @@ pub(crate) fn hash(parts: [u64; 4]) -> f32 {
     h = h.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
     h ^= h >> 33;
     (h >> 40) as f32 / (1u64 << 24) as f32
+}
+
+/// Graine entière tirée d'un nombre de [`hash`].
+fn bits(x: f32) -> u32 {
+    (x * 16_777_216.0) as u32
 }
 
 /// Transition douce de 0 à 1 entre `a` et `b`.
@@ -70,6 +77,7 @@ pub struct Updrafts {
     /// Base des nuages (m).
     pub base: f32,
     table: [Updraft; 12],
+    fair: [Updraft; 12],
 }
 
 impl Updrafts {
@@ -81,17 +89,32 @@ impl Updrafts {
     pub fn new(air: &Air) -> Self {
         Self {
             base: air.cloud_base(),
-            table: std::array::from_fn(|i| air.updraft(Self::FIRST * Self::RATIO.powi(i as i32))),
+            table: std::array::from_fn(|i| air.updraft(Self::width(i))),
+            fair: std::array::from_fn(|i| air.fair_updraft(Self::width(i))),
         }
     }
 
-    /// Ascension d'un nuage de rayon `radius` (m).
+    fn width(i: usize) -> f32 {
+        Self::FIRST * Self::RATIO.powi(i as i32)
+    }
+
+    /// Ascension d'un nuage d'averse ou d'orage de rayon `radius` (m).
     #[must_use]
     pub fn of(&self, radius: f32) -> Updraft {
-        let last = self.table.len() - 1;
+        Self::read(&self.table, radius)
+    }
+
+    /// Ascension d'un cumulus de beau temps.
+    #[must_use]
+    pub fn fair(&self, radius: f32) -> Updraft {
+        Self::read(&self.fair, radius)
+    }
+
+    fn read(table: &[Updraft; 12], radius: f32) -> Updraft {
+        let last = table.len() - 1;
         let x = ((radius / Self::FIRST).max(1.0).ln() / Self::RATIO.ln()).min(last as f32);
         let i = (x as usize).min(last - 1);
-        let (a, b, f) = (self.table[i], self.table[i + 1], x - i as f32);
+        let (a, b, f) = (table[i], table[i + 1], x - i as f32);
         Updraft {
             top: a.top + (b.top - a.top) * f,
             speed: a.speed + (b.speed - a.speed) * f,
@@ -163,7 +186,7 @@ fn cumulus(
                 continue;
             }
             let radius = ((low - scale * (1.0 - of(key + 2)).max(1e-4).ln()) * widen).min(WIDEST);
-            let up = updrafts.of(radius);
+            let up = updrafts.fair(radius);
             // Il lui faut le temps de monter ; il se défait ensuite plus lentement.
             let climb = (up.top - updrafts.base) / (0.5 * up.speed);
             let span = (climb / 0.4).clamp(600.0, CYCLE as f32);
@@ -183,6 +206,7 @@ fn cumulus(
                 amount: amount * present,
                 rain: 0.0,
                 anvil: 0.0,
+                seed: bits(of(key + 5)),
             });
         }
     }
@@ -259,6 +283,7 @@ fn system_cells(sky: &LivingSky, system: &WeatherSystem, updrafts: &Updrafts, ou
             amount: present,
             rain: system.rain * present,
             anvil: if tall { smooth(0.5, 1.0, present) } else { 0.0 },
+            seed: bits(of(2)),
         });
         // Bourgeons qui poussent et s'effacent autour du cœur.
         for bud in 0..6u64 {
@@ -276,12 +301,29 @@ fn system_cells(sky: &LivingSky, system: &WeatherSystem, updrafts: &Updrafts, ou
                 amount: amount * present,
                 rain: 0.0,
                 anvil: 0.0,
+                seed: bits(of(100 + epoch * 16 + bud + 7)),
             });
         }
     }
 }
 
 impl Cell {
+    /// Distance de `at` au centre, 1 au bord : le contour est bosselé, comme un vrai nuage.
+    #[must_use]
+    pub fn edge(&self, at: DVec2) -> f32 {
+        let away = (at - self.center).as_vec2();
+        let d = away.length() / self.radius;
+        if !(0.05..1.6).contains(&d) {
+            return d;
+        }
+        let angle = away.y.atan2(away.x);
+        let phase = |k: u32| ((self.seed >> (k * 8)) & 0xff) as f32 / 256.0 * std::f32::consts::TAU;
+        let lobes = 0.16 * (2.0 * angle + phase(0)).sin()
+            + 0.10 * (3.0 * angle + phase(1)).sin()
+            + 0.07 * (5.0 * angle + phase(2)).sin();
+        d / (1.0 + lobes * (d * 2.0).min(1.0))
+    }
+
     /// Pluie (mm/h) au point `at` : forte au cœur, nulle au bord.
     #[must_use]
     pub fn rain_at(&self, at: DVec2) -> f32 {
@@ -292,8 +334,8 @@ impl Cell {
     /// Part du ciel que ce nuage cache au-dessus de `at` (0 à 1).
     #[must_use]
     pub fn cover_at(&self, at: DVec2) -> f32 {
-        let d = (at.distance(self.center) / f64::from(self.radius)) as f32;
-        let spread = 1.0 + 1.6 * self.anvil;
+        let d = self.edge(at);
+        let spread = 2.6;
         self.amount
             * (1.0 - smooth(0.75, 1.0, d))
                 .max(0.7 * self.anvil * (1.0 - smooth(0.7, 1.0, d / spread)))

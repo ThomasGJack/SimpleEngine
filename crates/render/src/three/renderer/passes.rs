@@ -456,8 +456,13 @@ impl Renderer3d {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        if frame.sky.is_some() {
-            self.nature.draw_sky(&mut pass, msaa);
+        if let Some(sky) = &frame.sky {
+            match &self.clouds {
+                Some(clouds) if sky.living && frame.clouds.is_some() => {
+                    clouds.draw(&mut pass, self.nature.shared().1, msaa);
+                }
+                _ => self.nature.draw_sky(&mut pass, msaa),
+            }
         }
         self.massive.draw(&mut pass, msaa);
         self.maille.draw(&mut pass, &self.groups.scene, msaa);
