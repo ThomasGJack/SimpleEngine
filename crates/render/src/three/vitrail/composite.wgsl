@@ -1,6 +1,6 @@
 // Phase 75 — Vitrail : composition des objets transparents sur l'image HDR.
-// Mode exact : la liste des fragments du pixel est triée (les `max_layers` plus proches),
-// puis mélangée d'avant en arrière. Ce qui reste (mode approché, ou fragments au-delà de
+// Mode exact : les fragments du pixel (les `max_layers` plus proches) sont mélangés d'avant en
+// arrière. Ce qui reste (mode approché, ou fragments au-delà de
 // la mémoire) est mélangé derrière, pondéré (McGuire et Bavoil). Sortie prémultipliée :
 // fond × transmission + couleur des transparents.
 
@@ -36,6 +36,8 @@ fn vs_full(@builtin(vertex_index) index: u32) -> FsIn {
 }
 
 const MAX_LAYERS: u32 = 32u;
+// Place vide dans la liste des plus proches : plus loin que toute profondeur (24 bits).
+const NO_LAYER: u32 = 0xffffffffu;
 
 struct FsOut {
     @location(0) color: vec4<f32>,
@@ -53,53 +55,69 @@ fn fs_composite(in: FsIn) -> FsOut {
     if px.x >= oit.info.y || px.y >= oit.info.z {
         discard;
     }
-    var depth: array<u32, MAX_LAYERS>;
-    var color: array<vec4<f32>, MAX_LAYERS>;
-    var count = 0u;
-    let keep = min(oit.extra.x, MAX_LAYERS);
-    if oit.info.x == 1u {
-        var index = heads[2u + px.y * oit.info.y + px.x];
-        var guard = 0u;
-        // Tri par insertion des `keep` fragments les plus proches.
-        loop {
-            if index == 0u || guard >= 4096u {
-                break;
-            }
-            let base = 3u * (index - 1u);
-            let packed = nodes[base];
-            let az = nodes[base + 1u];
-            index = nodes[base + 2u];
-            guard += 1u;
-            let z = az & 0xffffffu;
-            if count == keep && z >= depth[keep - 1u] {
-                continue;
-            }
-            var i = min(count, keep - 1u);
-            loop {
-                if i == 0u || depth[i - 1u] <= z {
-                    break;
-                }
-                depth[i] = depth[i - 1u];
-                color[i] = color[i - 1u];
-                i -= 1u;
-            }
-            depth[i] = z;
-            color[i] = vec4<f32>(decode_rgb9e5(packed), f32(az >> 24u) / 255.0);
-            count = min(count + 1u, keep);
-        }
-    }
     // D'avant en arrière : couleur accumulée, transmission restante.
     var c = vec3<f32>(0.0);
     var t = vec3<f32>(1.0);
-    for (var i = 0u; i < count; i++) {
-        let f = color[i];
-        // Opacité 0 : filtre d'un verre teinté.
-        if f.a == 0.0 {
-            t *= f.rgb;
-            continue;
+    var first = 0u;
+    if oit.info.x == 1u {
+        first = heads[2u + px.y * oit.info.y + px.x];
+    }
+    // Les fragments les plus proches, quatre par quatre : la liste est relue à partir du dernier
+    // pris. Un tableau trié serait mis à zéro pour chaque pixel de l'écran, même sans rien de
+    // transparent (640 octets, plus cher que le verre lui-même).
+    var left = min(oit.extra.x, MAX_LAYERS);
+    var last = vec2<u32>(0u);
+    var started = false;
+    while first != 0u && left > 0u {
+        var z4 = vec4<u32>(NO_LAYER);
+        var rank4 = vec4<u32>(0u);
+        var node4 = vec4<u32>(0u);
+        var index = first;
+        for (var rank = 0u; rank < 4096u && index != 0u; rank++) {
+            let node = 3u * (index - 1u);
+            let z = nodes[node + 1u] & 0xffffffu;
+            index = nodes[node + 2u];
+            // Déjà mélangé, ou plus loin que les quatre gardés. À profondeur égale, l'ordre de la
+            // liste décide.
+            if (started && (z < last.x || (z == last.x && rank <= last.y))) || z >= z4.w {
+                continue;
+            }
+            if z < z4.x {
+                z4 = vec4<u32>(z, z4.xyz);
+                rank4 = vec4<u32>(rank, rank4.xyz);
+                node4 = vec4<u32>(node, node4.xyz);
+            } else if z < z4.y {
+                z4 = vec4<u32>(z4.x, z, z4.yz);
+                rank4 = vec4<u32>(rank4.x, rank, rank4.yz);
+                node4 = vec4<u32>(node4.x, node, node4.yz);
+            } else if z < z4.z {
+                z4 = vec4<u32>(z4.xy, z, z4.z);
+                rank4 = vec4<u32>(rank4.xy, rank, rank4.z);
+                node4 = vec4<u32>(node4.xy, node, node4.z);
+            } else {
+                z4.w = z;
+                rank4.w = rank;
+                node4.w = node;
+            }
         }
-        c += t * f.a * f.rgb;
-        t *= 1.0 - f.a;
+        for (var i = 0u; i < 4u && left > 0u; i++) {
+            if z4[i] == NO_LAYER {
+                left = 0u;
+                break;
+            }
+            left -= 1u;
+            let color = decode_rgb9e5(nodes[node4[i]]);
+            let a = f32(nodes[node4[i] + 1u] >> 24u) / 255.0;
+            // Opacité 0 : filtre d'un verre teinté.
+            if a == 0.0 {
+                t *= color;
+            } else {
+                c += t * a * color;
+                t *= 1.0 - a;
+            }
+        }
+        last = vec2<u32>(z4.w, rank4.w);
+        started = true;
     }
     let accum = textureLoad(accum_tex, vec2<i32>(px), 0);
     let reveal = textureLoad(reveal_tex, vec2<i32>(px), 0);
