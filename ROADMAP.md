@@ -278,10 +278,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Un vrai mixage et une écoute en relief, écrits en Rust.)*
 
-### [ ] Phase 128 — Vrai mixage
+### [x] Phase 128 — Vrai mixage
 - **Vague :** 2
 - **Livrables :** bus libres (voix, ambiance, radio), réglages par état du jeu, musique qui baisse sous la voix, limiteur, reprise si le périphérique change ou apparaît après le lancement.
 - **Validé si :** casque débranché puis rebranché en partie : le son revient seul ; 200 sons simultanés ne saturent jamais.
+- **Résultat :** 200 notes à pleine échelle sortent sous −1 dBFS sans déformation ; carte son simulée débranchée, changée, figée ou branchée après le lancement, et vrai serveur de son arrêté puis relancé : le son revient seul (`crates/audio/tests/mixer.rs`). Critère refait par MCP avec `audio_mix_check` (`crates/mcp/tests/audio_tools.rs`).
 
 ### [ ] Phase 129 — Son en relief
 - **Vague :** 3

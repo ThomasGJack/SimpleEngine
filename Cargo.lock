@@ -1025,8 +1025,6 @@ dependencies = [
  "block2 0.6.2",
  "coreaudio-rs",
  "dasp_sample",
- "futures-channel",
- "futures-util",
  "jni",
  "js-sys",
  "libc",
@@ -1042,8 +1040,6 @@ dependencies = [
  "objc2-core-audio-types",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
- "wasm-bindgen",
- "wasm-bindgen-futures",
  "web-sys",
  "windows",
  "windows-core",
@@ -2873,7 +2869,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "92df3bfdb0c2f061c5899695d1c1c8616b427005970f4b7fb129f587435b4644"
 dependencies = [
  "atomic-arena",
- "cpal",
  "glam 0.34.3",
  "mint",
  "pastey",
@@ -5047,6 +5042,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bevy_ecs",
+ "cpal",
  "glam 0.34.3",
  "image 0.25.9",
  "kira",

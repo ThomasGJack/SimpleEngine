@@ -60,8 +60,8 @@ pub use flow::{
     flow_path_for,
 };
 pub use game::{
-    AUDIO_BUSES, AudioRequest, InputRequest, MAX_SCRIPT_PLAYERS, PlayerActions, RumbleRequest,
-    ScriptActions, ScriptAudio, ScriptI18n,
+    AUDIO_BUSES, AUDIO_MIXES, AudioRequest, InputRequest, MAX_SCRIPT_PLAYERS, PlayerActions,
+    RumbleRequest, ScriptActions, ScriptAudio, ScriptI18n,
 };
 pub use host::{
     DEFAULT_MEMORY_LIMIT, DEFAULT_TICK_BUDGET, EnvOverlay, LoadFilter, MEMORY_LIMIT_ENV,

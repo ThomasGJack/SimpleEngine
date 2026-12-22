@@ -78,12 +78,12 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Sujet | Décision |
 |---|---|
 | Input | Système d'actions (`input.toml`), `winit` + `gilrs` |
-| Audio | `kira`, bus musique / effets / UI |
+| Audio | `kira`, console de mixage à bus libres (phase 128) |
 | Physique 2D | AABB maison, puis `rapier2d` côté serveur |
 | UI en jeu | Maison + `taffy` (egui réservé à l'éditeur) |
 | Texte de l'UI en jeu | `ab_glyph` (rastérisation, police variable) + police Manrope (OFL, celle du thème Forge). Ajouté en phase 7 : `taffy` ne dessine pas le texte |
 | Résolution de l'UI | Virtuelle (720 de haut), mise à l'échelle de l'écran ; texte rastérisé à la taille réelle |
-| Sortie audio absente | Moteur muet (backend factice kira) : le jeu tourne, sans son |
+| Sortie audio absente | Le mixage avance en silence et la sortie est reprise dès qu'un périphérique apparaît (phase 128) |
 | Localisation | Clés + JSON par langue, import/export CSV |
 | Sauvegardes | Serveur : PostgreSQL. Client : réglages locaux en JSON versionné |
 | Build | Runtime release + `.sepak` (zip), bouton « Build » dans l'éditeur |
@@ -430,7 +430,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Transport | Voix sur le canal non fiable de `renet2`, 1er octet `KIND_VOICE_UP` (6) / `KIND_VOICE_DOWN` (7) ; chat en JSON fiable : `ClientMessage::Chat` de la phase 41 (modération : sourdine, spam, toxicité) puis `se_chat` (commandes, canaux, portée), renvoyé par `ServerMessage::ChatMessage` avec le message `se_chat` opaque ; `PROTOCOL_VERSION` 12 | Une voix en retard ne vaut rien : pas de renvoi ; une seule entrée du chat, modérée avant d'être routée ; le réseau ne dépend pas du chat |
 | Routage | Serveur : chaque trame repart vers les auditeurs dans le rayon (25 m, grille), avec un **gain calculé par le serveur** (courbe `inverse` par défaut, plein volume sous 1,5 m, 0 au rayon) ; radio = même fréquence, pleine voix sans limite de distance ; téléphone 1 à 1 ; canaux nommés (`/vc`) | Serveur autoritaire : un client ne peut pas s'entendre « de loin » ; le client n'a qu'à appliquer le gain |
 | Débit | Au plus **4 voix par auditeur** et par tick (les plus fortes, radio/téléphone d'abord), voix sous 1 % non transmises → ≤ 18,4 Ko/s de voix par joueur même dans une foule | Objectif < 20 Ko/s par joueur (CLAUDE.md §9) |
-| Mixage client | `VoiceMixer` (effet radio passe-bande + saturation, téléphone passe-haut, limiteur doux) → blocs PCM 8 kHz joués sur le bus **effets** via `AudioEngine::play_pcm` (kira `StaticSoundData`) | Pas de nouvelle API audio bas niveau ; réglable par le volume du bus |
+| Mixage client | `VoiceMixer` (effet radio passe-bande + saturation, téléphone passe-haut, limiteur doux) → blocs PCM 8 kHz joués sur le bus **voix** (phase 128) via `AudioEngine::play_pcm` (kira `StaticSoundData`) | Pas de nouvelle API audio bas niveau ; réglable par le volume du bus |
 | Chat | Canaux proximité (20 m), global, guilde, privé, système ; `/me`, `/do` = proximité avec bulle ; filtre de mots entiers (`chat_filter.json` v1, écrasement confirmé) ; seau à jetons 5 messages puis 1/s ; historique 500 | Rythme RP lent ; IA capable de modérer par MCP |
 | Traduction IA | Chaque message destiné à un joueur d'une autre langue (`/lang`) crée une tâche ; l'IA la traite par MCP (`chat_pending_translations` → `chat_submit_translation`) ou un `Translator` branché dans le serveur | Aucune clé d'API ni appel réseau dans le moteur ; l'IA qui pilote le serveur fait la traduction |
 | Bulles | Côté client, une bulle par entité (la plus récente), dessinée avec `se_ui` au-dessus de la position interpolée | egui réservé à l'éditeur |
@@ -732,3 +732,17 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Écran partagé | Chaque vue est rendue dans sa texture avec son propre historique, puis posée à l'écran | Image identique à la caméra seule ; aucun mélange entre les vues |
 | Lumière à plusieurs vues | Sondes à la place de Lueur, sans cache d'ombres, budget de temps divisé par le nombre de vues | Lueur garde un seul historique de caméra ; l'éclairage reste cohérent entre les vues |
 | Éditeur | La souris et la molette vont au jeu en lecture ; l'écran partagé se voit dans la capture et le client, pas dans la vue de l'éditeur | La vue de l'éditeur garde sa propre caméra (phases 145 à 147) |
+
+## Mixage (phase 128)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Console | `assets/audio/mixer.toml` facultatif : sans lui, six bus, quatre mixages, la musique qui baisse sous la voix et le limiteur existent déjà | Un débutant n'a rien à régler ; un fichier court ne décrit que ce qui change |
+| Volumes | Total d'un bus = joueur × console × mixage, multiplié par celui de ses parents | Le réglage du joueur n'est jamais écrasé par un état du jeu |
+| Choix du mixage | Demande explicite, sinon mixage lié à l'état musical, sinon celui par défaut | Un combat change la musique et le mixage d'un coup, une pause reste prioritaire |
+| Atténuation | Calculée sur le fil audio, sur le niveau réellement entendu du bus déclencheur ; deux déclencheurs ne s'ajoutent pas | Ne dépend pas des images par seconde ; une voix coupée par le joueur ne baisse pas la musique |
+| Limiteur | Maison, à anticipation (4 ms de retard), plafond −1 dBFS, dernier traitement avant le volume général | Le plafond est garanti par le calcul sans écrêter ; le compresseur de kira laisse passer les attaques |
+| Carte son | `se_audio` ouvre `cpal` lui-même au lieu de passer par la sortie de kira ; `cpal` devient une dépendance directe (il était déjà compilé avec kira) | La sortie de kira abandonne pour de bon si aucun périphérique ne reste quand le casque est débranché, et refuse de démarrer sans carte son |
+| Pendant la coupure | Le mixage continue en silence | La musique et les sons reprennent là où ils en seraient, sans rien relancer |
+| Carte figée | Sans appel de la carte pendant 2 s, elle est rouverte | Certains pilotes s'arrêtent sans signaler d'erreur (vu avec un serveur de son arrêté) |
+| Client multijoueur | La voix des joueurs passe sur le bus `voice` ; ce mode a son propre moteur audio, sans musique pour l'instant | La baisse de la musique y servira quand il jouera les sons de la scène |

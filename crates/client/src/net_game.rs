@@ -940,7 +940,7 @@ impl NetApp {
             }
             if let Some(audio) = &mut self.audio {
                 // Carte son saturée : le bloc de voix est perdu, le suivant repart.
-                let _ = audio.play_pcm(se_audio::Bus::Effects, &voice, se_voice::SAMPLE_RATE);
+                let _ = audio.play_pcm(se_audio::Bus::Voice, &voice, se_voice::SAMPLE_RATE);
             }
         }
         if let Some(position) = self.session.player_position() {

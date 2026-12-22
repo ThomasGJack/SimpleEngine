@@ -37,7 +37,7 @@ end
 | `entity` | `get(id, "Composant")`, `set(id, "Composant", valeur)`, `remove`, `create({...})`, `delete`, `exists` | Lire et écrire les composants (chaque écriture est une commande annulable) |
 | `world` | `query("Composant", ...)`, `tick()` | Parcourir les entités qui ont certains composants |
 | `input` | `pressed(action, joueur?)`, `just_pressed`, `just_released`, `value`, `axis(négatif, positif, joueur?)`, `motion(négatif, positif, joueur?)`, `set_context(nom, joueur?)`, `players()`, `set_players(n)`, `rumble(fort, léger, secondes, joueur?)`, `rebind(action)`, `key_down(touche)` | Lire les actions définies dans `input.toml` (clavier, souris, manette) |
-| `audio` | `play(son)`, `music(piste)`, `set_volume(bus, v)` | Sons et musique (bus musique, effets, UI) |
+| `audio` | `play(bus, son)`, `music(piste)`, `set_volume(bus, v)`, `set_mix(mixage, fondu)` | Sons, musique et mixage (bus `music`, `effects`, `ui`, `voice`, `ambience`, `radio`, ou les vôtres) |
 | `i18n` | `t(clé, {arguments})`, `set_language(code)` | Textes traduits (fichiers JSON par langue) |
 | `log` | `info`, `warn`, `error` | Écrire dans la console (avec fichier et ligne) |
 
@@ -52,3 +52,23 @@ Annote les fonctions publiques (`function on_tick(self: number, dt: number)`) et
 - Enregistre un `.luau` : il est rechargé immédiatement, sans redémarrer ni déconnecter les joueurs.
 - Une erreur Luau s'affiche dans la **console** de l'éditeur et dans l'outil MCP `get_logs`, avec le **fichier et la ligne**.
 - En multijoueur, `restart <ressource>` recharge les scripts d'une ressource sur le serveur et tous les clients.
+
+## Mixer le son
+
+La musique baisse déjà quand on joue un son sur le bus `voice`, et le son ne sature pas, quel que soit le nombre d'effets. Pour changer d'ambiance sonore selon l'état du jeu :
+
+```lua
+audio.set_mix("pause", 0.3)  -- game, menu, pause, cinematic, ou un mixage du projet
+audio.set_mix(nil)           -- retour au mixage par défaut
+```
+
+Un projet ajoute ses bus et ses mixages dans `assets/audio/mixer.toml`, à la main ou en le demandant à l'IA (« ajoute un volume à part pour les pas ») :
+
+```toml
+version = 1
+
+[[buses]]
+name = "footsteps"
+parent = "effects"   # suit aussi le volume des effets
+volume = 0.6
+```

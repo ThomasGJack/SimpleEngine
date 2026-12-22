@@ -15,8 +15,8 @@ use se_ecs::{ComponentRegistry, SerializedComponents};
 
 use crate::convert::{json_to_lua, lua_to_json};
 use crate::game::{
-    AUDIO_BUSES, AudioRequest, InputRequest, MAX_SCRIPT_PLAYERS, PlayerActions, RumbleRequest,
-    ScriptActions, ScriptAudio, ScriptI18n,
+    AudioRequest, InputRequest, MAX_SCRIPT_PLAYERS, PlayerActions, RumbleRequest, ScriptActions,
+    ScriptAudio, ScriptI18n,
 };
 use crate::{LogLevel, ScriptLogs};
 
@@ -129,15 +129,17 @@ fn translator(world: &World) -> mlua::Result<&se_i18n::Translator> {
         .ok_or_else(|| runtime(NO_I18N))
 }
 
-fn check_bus(bus: &str) -> mlua::Result<()> {
-    if AUDIO_BUSES.contains(&bus) {
-        Ok(())
-    } else {
-        Err(runtime(format!(
-            "bus audio « {bus} » inconnu ; bus : {}",
-            AUDIO_BUSES.join(", ")
-        )))
+/// Console connue des scripts ; celle par défaut si le jeu n'a pas encore d'audio.
+fn with_audio<T>(ctx: &ApiContext<'_>, read: impl FnOnce(&ScriptAudio) -> T) -> T {
+    let world = ctx.world.borrow();
+    match world.get_resource::<ScriptAudio>() {
+        Some(audio) => read(audio),
+        None => read(&ScriptAudio::default()),
     }
+}
+
+fn check_bus(ctx: &ApiContext<'_>, bus: &str) -> mlua::Result<()> {
+    with_audio(ctx, |a| a.check_bus(bus)).map_err(runtime)
 }
 
 fn check_asset(path: &str) -> mlua::Result<()> {
@@ -502,7 +504,7 @@ pub(crate) fn with_api<R>(
         audio.set(
             "play",
             scope.create_function(|_, (bus, path): (String, String)| {
-                check_bus(&bus)?;
+                check_bus(ctx, &bus)?;
                 check_asset(&path)?;
                 push_audio(ctx, AudioRequest::Play { bus, path });
                 Ok(())
@@ -556,7 +558,7 @@ pub(crate) fn with_api<R>(
         audio.set(
             "set_volume",
             scope.create_function(|_, (bus, volume): (String, f64)| {
-                check_bus(&bus)?;
+                check_bus(ctx, &bus)?;
                 #[allow(clippy::cast_possible_truncation)]
                 let volume = volume.clamp(0.0, 1.0) as f32;
                 push_audio(ctx, AudioRequest::Volume { bus, volume });
@@ -566,13 +568,29 @@ pub(crate) fn with_api<R>(
         audio.set(
             "volume",
             scope.create_function(|_, bus: String| {
-                check_bus(&bus)?;
-                let world = ctx.world.borrow();
-                Ok(world
-                    .get_resource::<ScriptAudio>()
-                    .and_then(|a| a.volume(&bus))
-                    .unwrap_or(1.0))
+                check_bus(ctx, &bus)?;
+                Ok(with_audio(ctx, |a| a.volume(&bus)).unwrap_or(1.0))
             })?,
+        )?;
+        audio.set(
+            "buses",
+            scope.create_function(|_, ()| Ok(with_audio(ctx, |a| a.buses().to_vec())))?,
+        )?;
+        audio.set(
+            "set_mix",
+            scope.create_function(|_, (mix, fade): (Option<String>, Option<f64>)| {
+                if let Some(mix) = &mix {
+                    with_audio(ctx, |a| a.check_mix(mix)).map_err(runtime)?;
+                }
+                #[allow(clippy::cast_possible_truncation)]
+                let fade_secs = fade.map(|f| f.clamp(0.0, 60.0) as f32);
+                push_audio(ctx, AudioRequest::Mix { mix, fade_secs });
+                Ok(())
+            })?,
+        )?;
+        audio.set(
+            "mix",
+            scope.create_function(|_, ()| Ok(with_audio(ctx, |a| a.mix().map(str::to_owned))))?,
         )?;
         audio.set_readonly(true);
 

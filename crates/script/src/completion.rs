@@ -223,7 +223,7 @@ pub const API_DOCS: &[ApiDoc] = &[
         "audio",
         "play",
         "audio.play(bus: string, son: string)",
-        "Joue un son sur un bus (music, effects, ui).",
+        "Joue un son sur un bus (music, effects, ui, voice, ambience, radio ou un bus du projet).",
     ),
     (
         "audio",
@@ -260,6 +260,24 @@ pub const API_DOCS: &[ApiDoc] = &[
         "volume",
         "audio.volume(bus: string): number",
         "Volume actuel d'un bus.",
+    ),
+    (
+        "audio",
+        "buses",
+        "audio.buses(): {string}",
+        "Noms des bus du jeu.",
+    ),
+    (
+        "audio",
+        "set_mix",
+        "audio.set_mix(mixage: string?, fondu: number?)",
+        "Passe à un mixage (game, menu, pause, cinematic…) ; nil = celui par défaut.",
+    ),
+    (
+        "audio",
+        "mix",
+        "audio.mix(): string?",
+        "Mixage demandé, ou nil.",
     ),
     (
         "i18n",

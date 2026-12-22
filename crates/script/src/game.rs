@@ -378,7 +378,8 @@ fn push_bounded<T>(queue: &mut Vec<T>, item: T) {
 /// Demande audio d'un script, jouée par la fenêtre après le tick.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AudioRequest {
-    /// Joue un son une fois sur un bus (`music`, `effects`, `ui`).
+    /// Joue un son une fois sur un bus (`music`, `effects`, `ui`, `voice`, `ambience`,
+    /// `radio`, ou un bus du projet).
     Play {
         /// Bus.
         bus: String,
@@ -401,6 +402,13 @@ pub enum AudioRequest {
         /// `true` : retire la demande au lieu de la poser.
         release: bool,
     },
+    /// Passe à un mixage de la console (`audio/mixer.toml`), ex. « pause ».
+    Mix {
+        /// Nom du mixage ; `None` = rend la main au mixage par défaut.
+        mix: Option<String>,
+        /// Durée du fondu ; `None` = celle de la console.
+        fade_secs: Option<f32>,
+    },
     /// Change le volume d'un bus (0 à 1).
     Volume {
         /// Bus.
@@ -413,21 +421,30 @@ pub enum AudioRequest {
 /// Nombre maximal de demandes audio en attente.
 pub const MAX_PENDING_AUDIO: usize = 256;
 
-/// Bus audio acceptés par l'API Luau.
-pub const AUDIO_BUSES: [&str; 3] = ["music", "effects", "ui"];
+/// Bus audio toujours présents ; ceux du projet s'y ajoutent ([`ScriptAudio::set_console`]).
+pub const AUDIO_BUSES: [&str; 6] = ["music", "effects", "ui", "voice", "ambience", "radio"];
+
+/// Mixages présents tant que le projet n'en définit pas d'autres.
+pub const AUDIO_MIXES: [&str; 4] = ["game", "menu", "pause", "cinematic"];
 
 /// File des demandes audio des scripts + volumes demandés (lisibles par `audio.volume`).
 #[derive(Resource, Debug, Clone, PartialEq)]
 pub struct ScriptAudio {
     requests: Vec<AudioRequest>,
     volumes: BTreeMap<String, f32>,
+    buses: Vec<String>,
+    mixes: Vec<String>,
+    mix: Option<String>,
 }
 
 impl Default for ScriptAudio {
     fn default() -> Self {
         Self {
             requests: Vec::new(),
-            volumes: AUDIO_BUSES.iter().map(|b| ((*b).to_owned(), 1.0)).collect(),
+            volumes: BTreeMap::new(),
+            buses: AUDIO_BUSES.map(str::to_owned).to_vec(),
+            mixes: AUDIO_MIXES.map(str::to_owned).to_vec(),
+            mix: None,
         }
     }
 }
@@ -437,6 +454,9 @@ impl ScriptAudio {
     pub fn push(&mut self, request: AudioRequest) {
         if let AudioRequest::Volume { bus, volume } = &request {
             self.volumes.insert(bus.clone(), volume.clamp(0.0, 1.0));
+        }
+        if let AudioRequest::Mix { mix, .. } = &request {
+            self.mix.clone_from(mix);
         }
         // Sans fenêtre (serveur, headless), personne ne vide la file : on garde les plus récentes.
         if self.requests.len() >= MAX_PENDING_AUDIO {
@@ -448,7 +468,47 @@ impl ScriptAudio {
     /// Volume actuel d'un bus.
     #[must_use]
     pub fn volume(&self, bus: &str) -> Option<f32> {
-        self.volumes.get(bus).copied()
+        self.check_bus(bus).ok()?;
+        Some(self.volumes.get(bus).copied().unwrap_or(1.0))
+    }
+
+    /// Bus et mixages de la console du projet.
+    pub fn set_console(&mut self, buses: Vec<String>, mixes: Vec<String>) {
+        self.buses = buses;
+        self.mixes = mixes;
+    }
+
+    /// Noms des bus.
+    #[must_use]
+    pub fn buses(&self) -> &[String] {
+        &self.buses
+    }
+
+    /// Mixage demandé par les scripts.
+    #[must_use]
+    pub fn mix(&self) -> Option<&str> {
+        self.mix.as_deref()
+    }
+
+    /// Oublie le mixage demandé (arrêt de la partie).
+    pub fn clear_mix(&mut self) {
+        self.mix = None;
+    }
+
+    /// Vérifie qu'un bus existe.
+    ///
+    /// # Errors
+    /// Message avec la liste des bus.
+    pub fn check_bus(&self, bus: &str) -> Result<(), String> {
+        check_known("bus audio", "bus", bus, &self.buses)
+    }
+
+    /// Vérifie qu'un mixage existe.
+    ///
+    /// # Errors
+    /// Message avec la liste des mixages.
+    pub fn check_mix(&self, mix: &str) -> Result<(), String> {
+        check_known("mixage", "mixages", mix, &self.mixes)
     }
 
     /// Fixe un volume sans créer de demande (réglages chargés par le jeu).
@@ -465,6 +525,17 @@ impl ScriptAudio {
     #[must_use]
     pub fn pending(&self) -> &[AudioRequest] {
         &self.requests
+    }
+}
+
+fn check_known(what: &str, list: &str, name: &str, known: &[String]) -> Result<(), String> {
+    if known.iter().any(|k| k == name) {
+        Ok(())
+    } else {
+        Err(format!(
+            "{what} « {name} » inconnu ; {list} : {}",
+            known.join(", ")
+        ))
     }
 }
 

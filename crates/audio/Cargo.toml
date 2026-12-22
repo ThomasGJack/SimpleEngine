@@ -9,11 +9,12 @@ publish.workspace = true
 [features]
 # Sortie sur la carte son (cpal). Sans elle : moteur muet et analyse de fichiers seulement (serveur, MCP).
 default = ["device"]
-device = ["kira/cpal"]
+device = ["dep:cpal"]
 
 [dependencies]
 se_ecs.workspace = true
 bevy_ecs.workspace = true
+cpal = { workspace = true, optional = true }
 glam.workspace = true
 image.workspace = true
 kira.workspace = true

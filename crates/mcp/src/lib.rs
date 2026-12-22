@@ -44,6 +44,7 @@ mod lights;
 mod locale;
 mod materials;
 mod mirror;
+mod mixer;
 mod mod_tools;
 mod model_info;
 mod mods;
