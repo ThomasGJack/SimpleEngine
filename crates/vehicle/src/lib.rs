@@ -27,6 +27,7 @@ pub mod seats;
 pub mod solid;
 pub mod state;
 pub mod systems;
+mod wind;
 
 pub use bots::{ai_input, bot_start};
 pub use components::{

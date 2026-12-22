@@ -52,6 +52,12 @@ pub trait Ground: Send + Sync {
         self.push_out(center, radius)
     }
 
+    /// Vent moyen en `p` (m/s, phase 158). Par défaut : air immobile.
+    fn wind(&self, p: Vec3) -> Vec3 {
+        let _ = p;
+        Vec3::ZERO
+    }
+
     /// Premier mur sur le trajet d'une boule de `radius` m, de `from` à `from + delta` :
     /// part du trajet parcourue et normale du mur. Par défaut : rien.
     fn sweep(&self, from: Vec3, delta: Vec3, radius: f32) -> Option<(f32, Vec3)> {
@@ -73,6 +79,10 @@ impl Ground for AtLevel<'_> {
 
     fn water_level(&self, x: f32, z: f32) -> Option<f32> {
         self.ground.water_level(x, z)
+    }
+
+    fn wind(&self, p: Vec3) -> Vec3 {
+        self.ground.wind(p)
     }
 
     fn push_out(&self, center: Vec2, radius: f32) -> Vec2 {

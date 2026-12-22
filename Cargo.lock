@@ -6005,6 +6005,7 @@ dependencies = [
  "se_net",
  "se_physics",
  "se_terrain",
+ "se_wind",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

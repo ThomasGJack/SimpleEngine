@@ -52,6 +52,8 @@ pub fn step(
         VehicleParams::Plane(p) => step_plane(p, state, input, ground, dt),
         VehicleParams::Horse(p) => step_horse(p, state, input, ground, dt),
     };
+    let driven = input.x != 0 || input.y != 0;
+    crate::wind::blow(params, &mut next, driven, ground, dt);
     next.last_buttons = input.buttons;
     if let VehicleParams::Plane(_) = params {
         crash_on_walls(params, state, &mut next, ground);
@@ -153,7 +155,7 @@ pub fn wrap_angle(a: f32) -> f32 {
 }
 
 /// Avant à plat (lacet seul) et droite.
-fn heading(yaw: f32) -> (Vec3, Vec3) {
+pub(crate) fn heading(yaw: f32) -> (Vec3, Vec3) {
     let (s, c) = yaw.sin_cos();
     (Vec3::new(-s, 0.0, -c), Vec3::new(c, 0.0, -s))
 }
@@ -794,6 +796,46 @@ mod tests {
 
     fn start(kind: VehicleKind, ground: &dyn Ground, at: Vec2) -> VehicleState {
         initial_state(&VehicleParams::default_for(kind), ground, at, None, 0.0)
+    }
+
+    /// Sol plat (et lac profond) sous un vent d'ouest.
+    struct Windy(f32, bool);
+    impl Ground for Windy {
+        fn height(&self, _x: f32, _z: f32) -> f32 {
+            if self.1 { -5.0 } else { 0.0 }
+        }
+        fn water_level(&self, _x: f32, _z: f32) -> Option<f32> {
+            self.1.then_some(0.0)
+        }
+        fn wind(&self, _p: Vec3) -> Vec3 {
+            Vec3::X * self.0
+        }
+    }
+
+    #[test]
+    fn wind_drifts_boats_and_planes_but_not_a_parked_car() {
+        let still = MoveInput::default();
+        let moved = |kind, wind, lake, at: VehicleState, input| {
+            let ground = Windy(wind, lake);
+            run(kind, &ground, at, input, 200).position.x - at.position.x
+        };
+        let car = start(VehicleKind::Car, &Windy(0.0, false), Vec2::ZERO);
+        assert!(moved(VehicleKind::Car, 30.0, false, car, still).abs() < 0.05);
+        // Un ouragan de 90 m/s emporte une voiture.
+        assert!(moved(VehicleKind::Car, 90.0, false, car, still) > 5.0);
+        let boat = start(VehicleKind::Boat, &Windy(0.0, true), Vec2::ZERO);
+        let drift = moved(VehicleKind::Boat, 15.0, true, boat, still);
+        assert!((0.3..20.0).contains(&drift), "bateau : {drift} m en 10 s");
+        // Cap au nord par vent d'ouest : l'avion dérive de tout le chemin fait par l'air.
+        let mut plane = start(VehicleKind::Plane, &Windy(0.0, false), Vec2::ZERO);
+        plane.position.y = 150.0;
+        plane.speed = 60.0;
+        plane.throttle = 0.7;
+        plane.velocity = Vec3::NEG_Z * 60.0;
+        plane.flags = 0;
+        let calm = moved(VehicleKind::Plane, 0.0, false, plane, still);
+        let drift = moved(VehicleKind::Plane, 10.0, false, plane, still) - calm;
+        assert!((drift - 100.0).abs() < 2.0, "avion : {drift} m en 10 s");
     }
 
     /// Mur plein au nord de z = −20.
