@@ -8,6 +8,7 @@ use wgpu::util::DeviceExt;
 
 use super::{DEPTH_FORMAT, FlowMesh, FlowVertex, WaterSurface, depth_state, source};
 use crate::GpuContext;
+use crate::three::heat_glow;
 use crate::three::post::{
     HDR_FORMAT, INDIRECT_FORMAT, NORMAL_FORMAT, SPECULAR_FORMAT, SceneWrite, scene_targets,
 };
@@ -30,6 +31,9 @@ const FLOW_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout 
         0 => Float32x3, 1 => Float32x2, 2 => Float32x2, 3 => Float32x3
     ],
 };
+
+/// Part de la surface d'une lave où la croûte vient de se fendre.
+const TORN: f32 = 0.08;
 
 type Row = [[f32; 4]; LUT_SIZE];
 
@@ -74,6 +78,27 @@ impl LiquidLook {
                 row(&shine),
             ]),
         }
+    }
+
+    /// Liquide brûlant : il luit selon sa température (K), sous une croûte si c'est une lave.
+    #[must_use]
+    pub fn at_kelvin(mut self, kelvin: f32) -> Self {
+        let mut rows = *self.rows;
+        for entry in &mut rows[ROWS - 1] {
+            entry[3] = kelvin;
+        }
+        self.rows = Arc::new(rows);
+        self
+    }
+
+    /// Lumière moyenne qu'il émet par sa surface (RVB linéaire, unités du moteur) ; `None` s'il
+    /// ne luit pas.
+    #[must_use]
+    pub fn radiance(&self) -> Option<Vec3> {
+        let kelvin = self.rows[ROWS - 1][0][3];
+        // Une lave ne montre sa vraie température que dans ses fentes (voir `crust`).
+        let share = if self.metal { 0.3 } else { TORN };
+        (kelvin > 700.0).then(|| Vec3::from(heat_glow(kelvin)) * share)
     }
 
     /// Eau de couleur imposée à la main : `color` en profondeur, atteinte en quelques mètres.

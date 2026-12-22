@@ -344,3 +344,62 @@ fn a_flood_carves_its_bed_through_the_grass() {
         assert!(changed > 20_000, "{changed}");
     }
 }
+
+/// Une coulée de boue et une coulée de lave descendent la même pente : la boue est mate et
+/// s'arrête en bourrelet, la lave luit entre ses plaques de croûte.
+#[test]
+fn mud_and_lava_run_down_a_slope() {
+    let mut s = Session::new("boue");
+    let shown = s.gpu();
+    let sky = s.create(json!({ "Environment": { "time_of_day": 16.0 } }));
+    let slope = 0.12_f32.atan();
+    let ramp = s.create(json!({
+        "Name": "pente",
+        "Transform3d": { "translation": [0.0, -1.0, 0.0],
+                         "rotation": [0.0, 0.0, -slope.to_degrees()], "scale": [44.0, 2.0, 30.0] },
+        "Model3d": { "model": "@cube" },
+        "Collider3d": { "shape": { "box": { "half_extents": [0.5, 0.5, 0.5] } } },
+        "RigidBody3d": { "kind": "fixed" }
+    }));
+    s.json("matter_apply", json!({ "id": ramp, "material": "basalte" }));
+    // Un mur blanc, éclairé par la lave la nuit.
+    s.block("mur", [-4.0, 1.5, -13.6], [12.0, 4.0, 0.4], "platre");
+    let mut flows = Vec::new();
+    for (liquid, z) in [("boue", 7.0), ("lave", -7.0)] {
+        let flow = s.json(
+            "liquid_flow",
+            json!({ "position": [0, 0, z], "size": [40, 12], "cell": 0.25,
+                    "edges": "wall", "liquid": liquid }),
+        );
+        s.json(
+            "liquid_source",
+            json!({ "position": [-16, 2, z], "liters_per_second": 500, "radius": 1.0 }),
+        );
+        flows.push(flow["id"].clone());
+    }
+    let (eye, at) = (json!([17, 6, 1]), json!([-3, 0, 0]));
+    for i in 0..3 {
+        s.step(12.0);
+        if shown {
+            let name = format!("boue_lave_{i}");
+            s.shot(&name, eye.clone(), at.clone(), [1280, 720]);
+        }
+    }
+    s.json(
+        "set_component",
+        json!({ "id": sky, "name": "Environment", "value": { "time_of_day": 21.0 } }),
+    );
+    if shown {
+        s.shot("boue_lave_nuit", eye, at, [1280, 720]);
+    }
+    for id in &flows {
+        let state = s.json("liquid_state", json!({ "id": id }));
+        let flow = &state["flows"][0];
+        println!("{flow}");
+        assert!(
+            flow["fastest_meters_per_second"].as_f64().unwrap() < 4.0,
+            "{flow}"
+        );
+        assert!(flow["deepest_meters"].as_f64().unwrap() > 0.04, "{flow}");
+    }
+}
