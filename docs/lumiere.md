@@ -146,6 +146,26 @@ En « medium » (72 pas), l'écart du modèle est de 8,5 à 12,1 %, et la lumiè
 
 Refaire la mesure : `cargo test -p se_render --test nuages -- --ignored measure_every_view --nocapture` (`SE_ONLY`, `SE_SAMPLES`, `SE_STEPS`, `SE_SHOT_DIR`).
 
+## Coût du ciel (phase 106, Voûte)
+
+Radeon 780M du portable, 1920 × 1080, 2026-12-22, commit ea7c86eb, `measure_every_sky` : temps GPU médian du ciel sur 40 images qui se suivent. L'écart est la différence moyenne, sur 255, avec la même image au calcul complet et trois fois plus fin.
+
+| Ciel | Avant | Tout refait en 16 images (moyen, haut) | Tout refait en 4 images (ultra) | Moitié, en 4 images (bas) | Écart avant → moyen |
+|---|---|---|---|---|---|
+| Simple | 43,8 ms | 6,6 ms (÷6,7) | 14,0 ms | 6,1 ms | 0,00 → 0,34 |
+| Simple, regard qui tourne | 44,4 ms | 6,5 ms (÷6,8) | 13,9 ms | 6,8 ms | 0,00 → 1,08 |
+| Cumulus | 254,6 ms | 36,8 ms (÷6,9) | 93,8 ms | 35,5 ms | 3,22 → 2,82 |
+| Cumulus, regard qui tourne | 248,1 ms | 36,3 ms (÷6,8) | 89,6 ms | 34,9 ms | 2,85 → 2,46 |
+| Cumulus, soir qui tombe | 248,4 ms | 36,7 ms (÷6,8) | 93,7 ms | 35,2 ms | 11,55 → 10,99 |
+| Cumulus à contre-jour | 268,1 ms | 39,8 ms (÷6,7) | 101,0 ms | 40,4 ms | 4,09 → 3,81 |
+| Orage | 131,7 ms | 21,5 ms (÷6,1) | 48,6 ms | 20,2 ms | 2,71 → 2,47 |
+| Avion au-dessus | 234,8 ms | 56,3 ms (÷4,2) | 85,9 ms | 55,2 ms | 1,62 → 1,52 |
+| Vers la pluie | 137,6 ms | 24,3 ms (÷5,7) | 50,7 ms | 23,5 ms | 2,25 → 2,12 |
+
+Les rapports sont fiables, les durées sont celles du banc : le ciel y remplit presque toute l'image et chaque image est relue. Elles dépassent de loin les 7 ms relevées en jeu avant la phase 159, écart inexpliqué. Le coût en jeu sur cette carte reste à mesurer.
+
+Une image où tout change d'un coup (éclair, téléportation, saut de l'heure) est recalculée en entier et coûte comme avant. Refaire la mesure : `cargo test -p se_render --release --test voute -- --ignored measure_every_sky --nocapture` (`SE_SIZE=1080`, `SE_ONLY`, `SE_COUNT`, `SE_SHOT_DIR`).
+
 ## Coût
 
 ### Phase 151 : ultra optimisé

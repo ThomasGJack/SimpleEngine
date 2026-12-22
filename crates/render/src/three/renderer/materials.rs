@@ -179,7 +179,11 @@ pub(crate) fn pbr_source(surface: Option<&str>, ray_traced: bool) -> String {
         &lueur::pbr_block(),
         1,
     );
-    let composed = composed.replacen("//#clouds", &data_source(0, CLOUD_BINDINGS), 1);
+    let sky = [
+        data_source(0, CLOUD_BINDINGS),
+        cover::source(0, COVER_BINDINGS),
+    ];
+    let composed = composed.replacen("//#clouds", &sky.join("\n"), 1);
     if ray_traced {
         format!(
             "enable wgpu_ray_query;\n{}",

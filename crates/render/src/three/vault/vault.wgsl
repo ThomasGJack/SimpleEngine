@@ -1,0 +1,258 @@
+// Phase 106 — Voûte : le même ciel, moins cher. Concaténé derrière `clouds/living.wgsl`.
+//
+// Trois raccourcis, dont aucun ne change la formule du ciel :
+// - la lumière de l'air vient d'une petite table, refaite quand le soleil bouge ;
+// - les nuages sont calculés dans une image plus petite que l'écran, la couche ;
+// - à chaque image, seule une part de la couche est recalculée ; le reste est repris de l'image
+//   précédente, à l'endroit où ce nuage se trouvait.
+//
+// `LIVING` est remplacé à l'assemblage : ciel vivant (phase 159) ou ciel simple (phase 22).
+
+const LIVES: bool = LIVING;
+// Taille de la table de l'air.
+const AIR_SIZE: vec2<u32> = vec2<u32>(AIR_WIDTH, AIR_HEIGHT);
+
+struct Vault {
+    // Matrice de l'image précédente, et position qu'y avait la caméra (w : inutilisé).
+    before_view_proj: mat4x4<f32>,
+    before_eye: vec4<f32>,
+    // xyz : chemin de la caméra depuis l'image précédente, vu d'un nuage que le vent pousse.
+    travel: vec4<f32>,
+    // xy : taille de la couche ; zw : taille de l'image des rayons (pixels).
+    sizes: vec4<f32>,
+    // xy : pixel recalculé dans chaque bloc ; z : côté d'un bloc ; w : part du nouveau calcul.
+    block: vec4<f32>,
+};
+
+@group(2) @binding(0) var<uniform> vault: Vault;
+@group(2) @binding(1) var air_r: texture_2d<f32>;
+@group(2) @binding(2) var air_m: texture_2d<f32>;
+@group(2) @binding(3) var ray_color: texture_2d<f32>;
+@group(2) @binding(4) var ray_far: texture_2d<f32>;
+@group(2) @binding(5) var layer: texture_2d<f32>;
+@group(2) @binding(6) var smooth_edge: sampler;
+
+struct Full {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) ndc: vec2<f32>,
+};
+
+fn full_screen(vi: u32, depth: f32) -> Full {
+    let uv = vec2<f32>(f32((vi << 1u) & 2u), f32(vi & 2u));
+    let ndc = uv * 2.0 - 1.0;
+    return Full(vec4<f32>(ndc, depth, 1.0), ndc);
+}
+
+@vertex
+fn vs_vault(@builtin(vertex_index) vi: u32) -> Full {
+    return full_screen(vi, 0.0);
+}
+
+// Au plan lointain, derrière le décor.
+@vertex
+fn vs_far(@builtin(vertex_index) vi: u32) -> Full {
+    return full_screen(vi, 1.0);
+}
+
+fn view_ray(ndc: vec2<f32>) -> vec3<f32> {
+    let far = nature.inv_view_proj * vec4<f32>(ndc, 1.0, 1.0);
+    let near = nature.inv_view_proj * vec4<f32>(ndc, 0.0, 1.0);
+    return normalize(far.xyz / far.w - near.xyz / near.w);
+}
+
+// --- Table de l'air -------------------------------------------------------------------------
+// En largeur : angle horizontal avec le soleil, de 0 à 180°. En hauteur : racine de la hauteur
+// du regard, pour des lignes serrées près de l'horizon, où l'air change le plus vite.
+
+fn toward_sun() -> vec2<f32> {
+    let flat_sun = nature.sun.xz;
+    let size = length(flat_sun);
+    return select(vec2<f32>(1.0, 0.0), flat_sun / max(size, 1e-6), size > 1e-4);
+}
+
+struct AirOut {
+    @location(0) r: vec4<f32>,
+    @location(1) m: vec4<f32>,
+};
+
+@fragment
+fn fs_air(in: Full) -> AirOut {
+    let size = vec2<f32>(AIR_SIZE);
+    let at = floor(in.clip.xy) / (size - 1.0);
+    let y = at.y * at.y;
+    let flat_part = sqrt(max(1.0 - y * y, 0.0));
+    let angle = at.x * PI;
+    let h = toward_sun();
+    let side = vec2<f32>(-h.y, h.x);
+    let xz = flat_part * (cos(angle) * h + sin(angle) * side);
+    let rd = vec3<f32>(xz.x, y, xz.y);
+    var air: AirLight;
+    if LIVES {
+        air = clear_air_light(rd, nature.sun.xyz);
+    } else {
+        air = atmosphere_light(rd, nature.sun.xyz);
+    }
+    return AirOut(vec4<f32>(air.r, 1.0), vec4<f32>(air.m, 1.0));
+}
+
+// Air sans nuage dans la direction `dir`, lu dans la table.
+fn table_air(dir: vec3<f32>) -> vec3<f32> {
+    let rd = air_direction(dir);
+    let size = vec2<f32>(textureDimensions(air_r));
+    let away = acos(clamp(dot(normalize(rd.xz + vec2<f32>(1e-7, 0.0)), toward_sun()), -1.0, 1.0)) / PI;
+    let uv = (vec2<f32>(away, sqrt(rd.y)) * (size - 1.0) + 0.5) / size;
+    let r = textureSampleLevel(air_r, smooth_edge, uv, 0.0).rgb;
+    let m = textureSampleLevel(air_m, smooth_edge, uv, 0.0).rgb;
+    return air_color(AirLight(r, m), dot(rd, nature.sun.xyz));
+}
+
+// --- Rayons ---------------------------------------------------------------------------------
+
+struct Ray {
+    // Lumière ajoutée par les nuages (rgb), part de ce qui est derrière qui passe (a).
+    @location(0) color: vec4<f32>,
+    // Distance de ce qu'on y voit (km).
+    @location(1) far: vec4<f32>,
+};
+
+// Nuages vus par le centre du pixel `at` de la couche.
+fn trace(at: vec2<f32>) -> Ray {
+    let uv = (at + 0.5) / vault.sizes.xy;
+    let rd = view_ray(vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0));
+    let ro = in_world(nature.camera.xyz);
+    // Phase 170 : dans l'espace, `fs_sky` ne montre plus les nuages.
+    if nature.origin.w >= select(0.3, 0.85, LIVES) {
+        return Ray(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec4<f32>(45.0));
+    }
+    if !LIVES {
+        let c = clouds(ro, rd);
+        // Milieu de la couche de nuages du ciel simple.
+        return Ray(c, vec4<f32>(clamp((1800.0 - ro.y) / max(rd.y, 0.04), 0.0, 45000.0) * 0.001));
+    }
+    // Bruit d'écran à répartition régulière (Jimenez, 2014).
+    let pixel = at + 0.5 + 5.588238 * cloud_data.sky.w;
+    let jitter = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
+    let veil = cirrus_veil(ro, rd);
+    let c = march_clouds(ro, rd, FARTHEST, jitter, cloud_data.sun.w);
+    let covered = 1.0 - c.transmit;
+    var color = veil.rgb * c.transmit;
+    if covered > 0.0 {
+        let clear = haze(c.distance, rd);
+        let air = (table_air(rd) + night_air()) * (1.0 - nature.origin.w);
+        color += c.color * clear + air * (1.0 - clear) * covered;
+    }
+    // Ce que l'œil suit : le nuage, ou les cirrus là où il n'y en a pas.
+    let high = min(max(cloud_data.cirrus.y - ro.y, 0.0) / max(rd.y, 0.04), 45000.0);
+    let far = mix(high, c.distance, covered);
+    return Ray(vec4<f32>(color, veil.a * c.transmit), vec4<f32>(far * 0.001));
+}
+
+@fragment
+fn fs_rays(in: Full) -> Ray {
+    return trace(floor(in.clip.xy) * vault.block.z + vault.block.xy);
+}
+
+// Toute la couche d'un coup : première image, changement brusque, éclair.
+@fragment
+fn fs_whole(in: Full) -> @location(0) vec4<f32> {
+    return trace(floor(in.clip.xy)).color;
+}
+
+// --- Reprise de l'image précédente ----------------------------------------------------------
+
+// Lecture bicubique (Catmull-Rom) en cinq prises : une lecture bilinéaire, répétée à chaque image
+// d'un mouvement, flouterait la couche.
+fn sharp_layer(uv: vec2<f32>) -> vec4<f32> {
+    let size = vault.sizes.xy;
+    let p = uv * size;
+    let center = floor(p - 0.5) + 0.5;
+    let f = p - center;
+    let w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    let w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    let w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    let w3 = f * f * (-0.5 + 0.5 * f);
+    let w12 = w1 + w2;
+    let t0 = (center - 1.0) / size;
+    let t12 = (center + w2 / w12) / size;
+    let t3 = (center + 2.0) / size;
+    var sum = textureSampleLevel(layer, smooth_edge, t12, 0.0) * (w12.x * w12.y);
+    sum += textureSampleLevel(layer, smooth_edge, vec2<f32>(t12.x, t0.y), 0.0) * (w12.x * w0.y);
+    sum += textureSampleLevel(layer, smooth_edge, vec2<f32>(t0.x, t12.y), 0.0) * (w0.x * w12.y);
+    sum += textureSampleLevel(layer, smooth_edge, vec2<f32>(t3.x, t12.y), 0.0) * (w3.x * w12.y);
+    sum += textureSampleLevel(layer, smooth_edge, vec2<f32>(t12.x, t3.y), 0.0) * (w12.x * w3.y);
+    let total = w12.x * w12.y + w12.x * w0.y + w0.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+    // Sans dépassement : un bord net laisserait des points sombres autour de lui.
+    let first = vec2<i32>(center - 0.5);
+    let last = vec2<i32>(size) - 1;
+    let a = textureLoad(layer, clamp(first, vec2<i32>(0), last), 0);
+    let b = textureLoad(layer, clamp(first + vec2<i32>(1, 0), vec2<i32>(0), last), 0);
+    let c = textureLoad(layer, clamp(first + vec2<i32>(0, 1), vec2<i32>(0), last), 0);
+    let d = textureLoad(layer, clamp(first + vec2<i32>(1, 1), vec2<i32>(0), last), 0);
+    return clamp(sum / total, min(min(a, b), min(c, d)), max(max(a, b), max(c, d)));
+}
+
+@fragment
+fn fs_blend(in: Full) -> @location(0) vec4<f32> {
+    let at = floor(in.clip.xy);
+    let block = vault.block.z;
+    // Place de ce pixel dans l'image des rayons.
+    let ray_at = (at - vault.block.xy) / block;
+    let rays = vault.sizes.zw;
+    let fresh = textureSampleLevel(ray_color, smooth_edge, (ray_at + 0.5) / rays, 0.0);
+    let nearest = vec2<i32>(round(ray_at));
+    let last = vec2<i32>(rays) - 1;
+    var low = vec4<f32>(1e9);
+    var high = vec4<f32>(-1e9);
+    var far = 0.0;
+    var weight = 0.0;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let q = clamp(nearest + vec2<i32>(x, y), vec2<i32>(0), last);
+            let c = textureLoad(ray_color, q, 0);
+            low = min(low, c);
+            high = max(high, c);
+            let w = 1.001 - c.a;
+            far += w * textureLoad(ray_far, q, 0).r;
+            weight += w;
+        }
+    }
+    let uv = (at + 0.5) / vault.sizes.xy;
+    let rd = view_ray(vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0));
+    let seen = vault.before_eye.xyz + rd * (far / weight * 1000.0) + vault.travel.xyz;
+    let clip = vault.before_view_proj * vec4<f32>(seen, 1.0);
+    let old_uv = vec2<f32>(clip.x, -clip.y) / clip.w * 0.5 + 0.5;
+    let margin = 0.5 / vault.sizes.xy;
+    if clip.w <= 0.0 || any(old_uv < margin) || any(old_uv > 1.0 - margin) {
+        return fresh;
+    }
+    // Ce qui a trop changé pour être le même nuage est ramené aux valeurs des rayons voisins.
+    let slack = (high - low) * 0.5 + 0.02 * abs(high) + 0.002;
+    let old = clamp(sharp_layer(old_uv), low - slack, high + slack);
+    let mine = all(abs(ray_at - vec2<f32>(nearest)) < vec2<f32>(0.01));
+    return mix(old, fresh, select(0.0, vault.block.w, mine));
+}
+
+// --- Ciel à l'écran -------------------------------------------------------------------------
+
+@fragment
+fn fs_sky(in: Full) -> @location(0) vec4<f32> {
+    let rd = view_ray(in.ndc);
+    let c = textureSampleLevel(layer, smooth_edge, vec2<f32>(in.ndc.x, -in.ndc.y) * 0.5 + 0.5, 0.0);
+    let clouds = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), clamp(c.a, 0.0, 1.0));
+    var color: vec3<f32>;
+    if LIVES {
+        let air = (table_air(rd) + night_air()) * (1.0 - nature.origin.w);
+        let behind = behind_clouds(in_world(nature.camera.xyz), rd, air, vec4<f32>(0.0, 0.0, 0.0, 1.0), true);
+        color = behind * clouds.a + clouds.rgb;
+        // Comme `fs_living` : un vaisseau qui monte laisse les nuages sous lui.
+        if nature.origin.w > 0.3 {
+            color = mix(color, sky_radiance(rd), smoothstep(0.3, 0.85, nature.origin.w));
+        }
+    } else {
+        color = sky_over(rd, 60.0, table_air(rd), clouds);
+    }
+    // Brouillard épais : le ciel disparaît aussi.
+    let fog = 1.0 - exp(-nature.params.y * 400.0);
+    color = mix(color, nature.fog_color.rgb, clamp(fog, 0.0, 1.0));
+    return vec4<f32>(tonemap(color), 1.0);
+}

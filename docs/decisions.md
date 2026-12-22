@@ -1161,7 +1161,7 @@ Test à 1000 joueurs sur le PC fixe, optimisé, 5 passes avant et 5 après en al
 | Modèle « Jeu de voiture » | Calculé à la création, dans l'éditeur seulement ; l'installeur propose les trois modèles embarqués | Les fichiers font 12 Mo, et l'installeur devrait embarquer une bonne partie du moteur |
 | Nuit | La route s'éclaire toute seule (`RaceGame.lit`) : lampadaires avec une vraie lumière, fenêtres allumées. Pas de phares qui éclairent : le moteur n'a pas encore de projecteur | On voit la route sans rien régler |
 | Plus de 16 lumières sans Myriade | Les plus importantes vues de la caméra, au lieu des premières de la scène | Une longue rue garde ses lampadaires proches |
-| Moto, bateau, avion | Pas encore : les outils s'étendront avec les phases 167 à 169 | Prévu par la roadmap |
+| Moto, bateau, avion | Motos et bateaux : voir « Courses de motos et de bateaux ». Avions : pas encore | Une course en l'air demande des portes à franchir, pas une route |
 
 ## Rendu solide (phase 120) — 2026-12-22
 
@@ -1558,9 +1558,10 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Halo et arc-en-ciel | Issus des fonctions de phase : cristaux hexagonaux (22°), gouttes de Descartes (42° et 51°) | Ils apparaissent là où il faut sans être dessinés |
 | Tonnerre | Son calculé : une onde de choc par morceau d'éclair, qui arrive selon sa distance (Few, 1969) | Claquement près, roulement au loin, sans fichier de son |
 | Eau au sol | 0,5 mm retenus, évaporation de Penman ; couleur mouillée d'après Twomey (1986) | Un bitume sèche en trente à soixante minutes au soleil |
-| Limites | La pluie mouille aussi un sol couvert par un toit, comme la neige de la phase 22  | À reprendre avec l'abri du vent (158) |
+| Abri de la pluie et de la neige | Carte de profondeur vue de dessus, 128 m autour de la caméra, un point tous les 12,5 cm, dessinée seulement par temps humide et gardée tant que rien n'y change | Exact pour tout objet du jeu, sans réglage ; l'abri du vent (158) est trop grossier pour un seuil de porte |
+| Ce qui n'abrite pas | Objets en mouvement, personnages, surfaces transparentes, modèles Maille ; terrain, herbe et modèles Maille restent mouillés partout | Une voiture qui passe laisserait une trace sèche sur la route ; les modèles Maille ne dessinent que ce que voit la caméra |
 | Pluie d'un orage local | Routes, feux, objets chauds et givre des avions la lisent là où ils sont ; l'eau d'une route est suivie par carrés de 64 m | L'orage mouille un quartier et pas l'autre ; l'adhérence baisse sous l'averse, puis revient quand la route sèche |
-| Coût du ciel | Mesure sur le PC fixe à faire ; la phase 106 reste réservée au mainteneur | Le PC est occupé par la CI du lot 5 |
+| Coût du ciel | Réduit par la phase 106, voir « Voûte » | Lancée par le mainteneur le 2026-12-22 |
 
 ## Animation légère (phase 126)
 
@@ -1876,6 +1877,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Rupture de coque | Pression de flambage d'un tube raidi, d'après l'épaisseur, la matière et l'écart des couples | La profondeur limite est connue avant de plonger |
 | Sillage | Ondes stationnaires de Kelvin, calculées une fois dans une table de huit tailles, puis posées derrière chaque bateau et courbées avec sa route | Le bon angle sans simuler la mer ; le serveur et l'image lisent la même hauteur |
 | Coque rapide | Au-delà d'un nombre de Froude de 0,5, l'eau porte le fond de la coque (pente de portance tirée des essais de Savitsky) : elle se soulève, se mouille moins et va plus vite | Un hors-bord de 150 ch atteint 96 km/h, comme en vrai ; sans portance, un bateau puissant se retournait |
+| Dérapage de côté | La même portance soulève le fond en V d'une coque qui part en travers, abordée ou en tête-à-queue | Un bateau de 6 m abordé à l'arrêt gîte de 31° au plus et se redresse ; sans elle, il trébuchait sur son flanc et se retournait dès 8 m/s. De plein fouet à vitesse de course, ou poussé longtemps par le travers les deux moteurs à fond, il chavire toujours |
 | Hélice marine | Poussée limitée à 60 kPa par surface de disque (cavitation) ; une vitesse demandée trop haute agrandit d'abord l'hélice | La puissance seule ne donne pas n'importe quelle vitesse |
 | Aide à la barre | Elle lève le pied quand le nez monte trop, et limite un virage à 0,8 g | Un débutant ne se retourne pas en eau calme ; à 200 km/h dans le clapot, un virage serré reste dangereux |
 | Coût d'une coque | Faces calculées par paquets de huit, voiles réglées une fois par pas, coques sautées quand on n'essaie que les commandes. 100 véhicules dans la houle, par tick, dans un conteneur : 5,4 ms pour des bateaux, 9,4 pour des voiliers, 12,4 pour des sous-marins (19 à 38 avant ce travail) | Après 10 000 ticks, la hauteur sur l'eau est la même à 0,03 mm près |
@@ -1897,6 +1899,20 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Chaleur d'un grand pneu | Surface à l'air et masse de gomme suivent le carré du rayon au-delà de 0,36 m ; les voitures ne changent pas | Avec les valeurs d'un pneu de voiture, 10 tonnes par roue le faisaient éclater en 20 s |
 | Rejoindre une course | Route, décor, sol et sons fabriqués sur un autre fil ; le compteur et les sons attendent la route ; une course retouchée en direct garde l'ancienne route jusque-là | Tout tenait dans une seule image, figée environ une seconde |
 | Image figée | 250 ms de silence comptées au plus par image ; un serveur vraiment muet est vu en 3 s | Le gel vient de la machine du joueur, pas du serveur |
+
+## Courses de motos et de bateaux — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Physique | Motos de la phase 167 et bateaux de la phase 168, sans modèle simplifié pour la course | Ce que l'on apprend dans la course vaut dans tout le moteur |
+| Grille mélangée | Motos et voitures ensemble ; les bateaux entre eux | Une route et un plan d'eau ne se partagent pas |
+| Passer de la terre à l'eau | Tous les véhicules suivent celui du joueur ; le tracé est gardé s'il reste praticable, sinon refait | « Finalement, des bateaux » doit suffire |
+| Circuit sur l'eau | 26 m de large, bouées rouges à gauche et vertes à droite, boudin flottant si les barrières sont demandées | Un bateau dérape et réagit tard ; les couleurs sont celles du balisage vu en remontant un chenal |
+| Freinage en virage | La part de freinage et d'accélération baisse avec l'inclinaison (ABS et antipatinage de virage) | Au clavier, freiner est tout ou rien : toute moto se couchait en une seconde |
+| Pilotes | À moto et en bateau, chacun garde son côté de la grille et laisse plus de marge ; un bateau garde les gaz en virage | Une moto touchée tombe ; un choc de côté retourne un hors-bord ; sans hélice qui pousse, il ne tourne plus |
+| Bateau retourné | Remis à flot au bout de 2 s, pour le joueur comme pour l'IA | Il ne se redresse pas tout seul |
+| Moto tombée | Se relève d'un coup de gaz ; l'écran le dit | Le joueur garde la main, sans touche à apprendre |
+| Voilier, camion, avion | Pas dans les courses ; `notes` le dit et le jeu prend le plus proche | Régate à la voile et course en l'air demandent d'autres règles |
 
 ## Démarrage et ombres (décembre 2026)
 
@@ -1966,6 +1982,36 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Parent supprimé par un autre éditeur | L'enfant reste, sans son lien | Mieux vaut un objet détaché qu'un objet perdu |
 | Protocole de collaboration | Version 3 | Nouvelle commande `restore_placement` |
 | Index des ID | Tenu à jour à chaque ID posé ou retiré, au lieu d'être refait quand un ID manque ; `EntityId` ne se modifie plus sur place | Vérifier qu'un ID est libre parcourait toute la scène, pour chaque objet recréé |
+| Outils de mesure de l'IA | `audio_record`, `check_flashes`, `perf_baseline`, `perf_check`, `replay_record`, `session_record` et `brain_record_demo` rendent la scène éditée juste après | Mesurer faisait avancer le jeu : les objets tombaient sans annulation possible |
+| Registre de matériaux | Créé avec la première dépense ou le premier gain, dans la même annulation | Il était créé dans la scène dès la première lecture, sans annulation possible |
+| Lecture par l'IA | Un service de lecture ne change jamais la scène ; les scripts gardent la création du registre au premier appel | Demander l'heure ajoutait un objet |
+
+## Version navigateur (chasse aux bugs) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Dessin des composants | Un paquet partagé, `se_look`, pour le PC et le navigateur | Une copie dans chaque client avait laissé lampes, feux et sons hors du navigateur |
+| Taille du téléchargement | Profil `web` (`opt-level = "s"`, LTO complète, noms retirés) : 12,1 Mo au lieu de 18,9, 4 Mo compressés | Le premier chargement décide si un joueur reste |
+| Coupure | Reprise automatique pendant 120 s, comme sur PC, en alternant WebTransport et WebSocket ; la dernière image reste affichée | Beaucoup de réseaux bloquent l'UDP, et un serveur redémarré change son certificat |
+| Jeton de la partie | Gardé dans la mémoire de l'onglet, pas du navigateur | Deux onglets sont deux joueurs |
+| 3D sans WebGPU | Vue simplifiée et message au joueur | WebGL2 n'a pas les tampons dont la 3D a besoin ; il créait le rendu puis laissait l'écran vide |
+| Sons | `AudioEmitter` par Web Audio, après le premier geste du joueur | Les navigateurs interdisent le son avant |
+| Pas encore dans le navigateur | Voix, scripts et écrans d'interface côté client, personnages composés, dessin du terrain, eau, drapeaux, panneaux, véhicules de l'atelier, bruit du vent, tir à la souris ; en 2D, grilles de tuiles, lumières et décors à défilement | Chacun demande son propre chantier ; le jeu continue sans eux |
+| Mesure à refaire | Première image d'un jeu 3D en WebGPU sur une vraie carte graphique | Le conteneur n'a pas de carte : 40 s de préparation en rendu logiciel, sans valeur pour un joueur. Programme prêt : exemple `mesure_navigateur` de `se_web` |
+
+## Voûte, ciel moins cher (phase 106) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Forme et lumière des nuages | Inchangées : la Voûte décide seulement où et quand le calcul est refait | L'écart à la référence de la phase 159 reste valable |
+| Lumière de l'air | Une table par angle avec le soleil et hauteur du regard, refaite quand le soleil bouge ; les fonctions de phase restent calculées par pixel | Le tour du soleil reste net avec une petite table |
+| Nuages | Un pixel par bloc de 16 recalculé à chaque image, le reste repris là où le nuage se trouvait (distance du nuage, caméra, vent) | Même image une fois au repos, avec moins de grain |
+| Ce qui a changé trop vite | Tout est recalculé sur l'image : éclair, saut du soleil, de la caméra ou du zoom, grande rotation | Aucune traînée ; ces images coûtent plus cher, comme avant |
+| Résolution par défaut | Pleine résolution en moyen, haut et ultra, moitié en bas | À moitié, le bord des nuages est un peu plus flou |
+| Nuages et pluie devant le décor | Un pixel sur quatre, ramené à l'écran en suivant la profondeur | Le bord des immeubles et des arbres reste net |
+| Captures | Calcul complet, réglage ignoré | Une image isolée n'a pas de précédente, et doit être la même à chaque fois |
+| Vaisseaux (phase 170) | Même mélange vers la planète et le ciel noir qu'en calcul complet ; les nuages ne sont plus calculés une fois invisibles | Vérifié à trois altitudes |
+| Reflets dans l'eau | Gardent leur propre calcul du ciel | Hors du sujet de la phase ; prochaine économie possible |
 
 ## Jeu exporté, essayé hors du moteur (chasse aux bugs) — 2026-12-22
 
