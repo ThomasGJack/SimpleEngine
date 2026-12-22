@@ -189,6 +189,8 @@ fn walk(r: &mut OffscreenRenderer, quality: Quality) -> Vec<String> {
                 ));
             }
         }
+        // Les pipelines que la première image n'a pas demandés se créent à côté.
+        r.renderer_3d().unwrap().finish_pipelines();
     }
     let p = r.renderer_3d().unwrap().profile();
     assert_eq!(p.pipeline_stutters as usize, late.len(), "{late:?}");

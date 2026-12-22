@@ -1770,3 +1770,14 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Chaleur d'un grand pneu | Surface à l'air et masse de gomme suivent le carré du rayon au-delà de 0,36 m ; les voitures ne changent pas | Avec les valeurs d'un pneu de voiture, 10 tonnes par roue le faisaient éclater en 20 s |
 | Rejoindre une course | Route, décor, sol et sons fabriqués sur un autre fil ; le compteur et les sons attendent la route ; une course retouchée en direct garde l'ancienne route jusque-là | Tout tenait dans une seule image, figée environ une seconde |
 | Image figée | 250 ms de silence comptées au plus par image ; un serveur vraiment muet est vu en 3 s | Le gel vient de la machine du joueur, pas du serveur |
+
+## Démarrage et ombres (décembre 2026)
+
+| Sujet | Choix | Pourquoi |
+|---|---|---|
+| Pipelines de la première image | Les plus longs (matières, captures de sondes, foules, liquides) se créent à leur première utilisation (`Later`) ; ceux qu'elle n'a pas demandés suivent sur un quart des cœurs, 4 au plus | La première image attendait 141 pipelines, dont 24 variantes de matières qui prenaient 80 % du temps |
+| Objet d'un genre nouveau dans les premières secondes | L'image attend son pipeline s'il n'est pas encore prêt, et le profil compte la saccade | Un écran de chargement qui veut l'éviter appelle `prepare_pipelines` |
+| Cache de pipelines sur disque | Non : `create_pipeline_cache` est `unsafe` dans wgpu, et le pilote garde déjà les siens | L'interdiction d'`unsafe` vaut plus que ce gain |
+| Barre d'attente | Aussi sur ordinateur (elle était réservée aux téléphones) | Une fenêtre figée passe pour un jeu planté |
+| Marge des ombres du soleil | Chaque échantillon est comparé au plan de la surface ; il ne reste que 1 cm de marge, plus un décalage qui suit l'inclinaison | L'ancienne marge, en texels, décollait l'ombre des pieds. En contrepartie, une face posée au sol s'assombrit un peu sur deux texels à sa base |
+| Modèles du kit de ville déjà écrits dans un projet | Gardés tels quels ; les supprimer pour recevoir les nouveaux murs | Un créateur a pu les retoucher |

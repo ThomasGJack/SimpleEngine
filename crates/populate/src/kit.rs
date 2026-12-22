@@ -6,7 +6,7 @@ use se_nav::Rng;
 use serde::{Deserialize, Serialize};
 
 use crate::PopulateError;
-use crate::glb::GlbBuilder;
+use crate::glb::{GlbBuilder, MeshPart};
 
 /// Version du format `.sekit`.
 pub const KIT_VERSION: u32 = 1;
@@ -238,6 +238,61 @@ const LEAF: [f32; 4] = [0.22, 0.48, 0.16, 1.0];
 const PINE: [f32; 4] = [0.1, 0.32, 0.14, 1.0];
 const STONE: [f32; 4] = [0.55, 0.55, 0.52, 1.0];
 
+/// Mur de 4 × 3 m percé d'une ouverture : `x` de `-half` à `half`, `y` de `low` à `high` (`low`
+/// nul : l'ouverture touche le sol). Les faces partagent leurs coins et aucun coin ne tombe au
+/// milieu d'une arête voisine : sinon des pixels isolés montrent l'intérieur du mur.
+fn pierced_wall(m: &mut MeshPart, half: f32, low: f32, high: f32) {
+    const X: f32 = 2.0;
+    const Y: f32 = 3.0;
+    const Z: f32 = 0.15;
+    // Contour du mur et de l'ouverture, coin par coin dans le même ordre.
+    let outer = [(-X, 0.0), (-X, Y), (X, Y), (X, 0.0)];
+    let inner = [(-half, low), (-half, high), (half, high), (half, low)];
+    // La partie basse n'existe que sous une fenêtre.
+    let sides = if low > 0.0 { 4 } else { 3 };
+    for k in 0..sides {
+        let next = (k + 1) % 4;
+        let ((ax, ay), (bx, by)) = (outer[k], outer[next]);
+        let ((cx, cy), (dx, dy)) = (inner[next], inner[k]);
+        for z in [-Z, Z] {
+            let at = |x, y| Vec3::new(x, y, z);
+            m.polygon(
+                &[at(ax, ay), at(bx, by), at(cx, cy), at(dx, dy)],
+                Vec3::Z * z,
+            );
+        }
+        // Tranche du mur, puis tranche de l'ouverture tournée vers le vide.
+        let out = Vec3::new(ay - by, bx - ax, 0.0);
+        for ((ax, ay), (bx, by), out) in
+            [(outer[k], outer[next], out), (inner[k], inner[next], -out)]
+        {
+            m.polygon(
+                &[
+                    Vec3::new(ax, ay, -Z),
+                    Vec3::new(bx, by, -Z),
+                    Vec3::new(bx, by, Z),
+                    Vec3::new(ax, ay, Z),
+                ],
+                out,
+            );
+        }
+    }
+    if low <= 0.0 {
+        for x in [-1.0, 1.0] {
+            let at = |x: f32, z| Vec3::new(x, 0.0, z);
+            m.polygon(
+                &[
+                    at(x * X, -Z),
+                    at(x * half, -Z),
+                    at(x * half, Z),
+                    at(x * X, Z),
+                ],
+                Vec3::NEG_Y,
+            );
+        }
+    }
+}
+
 fn wall_model(color: [f32; 4], opening: Option<bool>) -> GlbBuilder {
     let mut b = GlbBuilder::new();
     let v = Vec3::new;
@@ -246,23 +301,19 @@ fn wall_model(color: [f32; 4], opening: Option<bool>) -> GlbBuilder {
         None => m.cuboid(v(-2.0, 0.0, -0.15), v(2.0, 3.0, 0.15)),
         Some(true) => {
             // Porte.
-            m.cuboid(v(-2.0, 0.0, -0.15), v(-0.6, 3.0, 0.15));
-            m.cuboid(v(0.6, 0.0, -0.15), v(2.0, 3.0, 0.15));
-            m.cuboid(v(-0.6, 2.3, -0.15), v(0.6, 3.0, 0.15));
+            pierced_wall(m, 0.6, 0.0, 2.3);
             b.part("porte", WOOD)
                 .cuboid(v(-0.6, 0.0, -0.05), v(0.6, 2.3, 0.05));
         }
         Some(false) => {
-            m.cuboid(v(-2.0, 0.0, -0.15), v(2.0, 1.0, 0.15));
-            m.cuboid(v(-2.0, 2.2, -0.15), v(2.0, 3.0, 0.15));
-            m.cuboid(v(-2.0, 1.0, -0.15), v(-0.8, 2.2, 0.15));
-            m.cuboid(v(0.8, 1.0, -0.15), v(2.0, 2.2, 0.15));
+            pierced_wall(m, 0.8, 1.0, 2.2);
             let glass = b.part("vitre", GLASS);
             glass.roughness = 0.15;
             glass.metallic = 0.4;
             glass.cuboid(v(-0.8, 1.0, -0.04), v(0.8, 2.2, 0.04));
+            // L'appui entre dans l'ouverture : son bord ne longe pas celui du mur.
             b.part("appui", WHITE)
-                .cuboid(v(-0.9, 0.92, 0.15), v(0.9, 1.0, 0.27));
+                .cuboid(v(-0.9, 0.92, 0.02), v(0.9, 1.02, 0.27));
         }
     }
     b
@@ -652,6 +703,41 @@ mod tests {
             "{err}"
         );
         assert_eq!(default_kit_models().len(), kit.pieces.len());
+    }
+
+    #[test]
+    fn walls_have_no_crack() {
+        // Un coin posé au milieu d'une arête voisine laisse passer des pixels du fond.
+        for opening in [None, Some(false), Some(true)] {
+            let wall = wall_model(PLASTER, opening);
+            let part = &wall.parts[0];
+            let at = |i: u32| Vec3::from(part.positions[i as usize]);
+            let mut area = 0.0;
+            for t in part.indices.chunks(3) {
+                let normal = (at(t[1]) - at(t[0])).cross(at(t[2]) - at(t[0]));
+                assert!(normal.dot(Vec3::from(part.normals[t[0] as usize])) > 0.0);
+                if normal.z > 0.0 {
+                    area += normal.length() / 2.0;
+                }
+                for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+                    let (a, b) = (at(t[a]), at(t[b]));
+                    for p in part.positions.iter().map(|p| Vec3::from(*p)) {
+                        let k = (p - a).dot(b - a) / a.distance_squared(b);
+                        let off = p.distance(a + (b - a) * k);
+                        assert!(
+                            !(0.001..=0.999).contains(&k) || off > 1e-3,
+                            "{opening:?} : {p} coupe l'arête {a} → {b}"
+                        );
+                    }
+                }
+            }
+            let hole = match opening {
+                None => 0.0,
+                Some(true) => 1.2 * 2.3,
+                Some(false) => 1.6 * 1.2,
+            };
+            assert!((area - (12.0 - hole)).abs() < 1e-3, "{opening:?} : {area}");
+        }
     }
 
     #[test]
