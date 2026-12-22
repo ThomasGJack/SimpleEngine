@@ -253,7 +253,7 @@ SimpleEngine est un logiciel libre, sous licence [GNU GPL v3](LICENSE) avec l'[e
 - Les forks doivent porter un autre nom et la mention « Basé sur SimpleEngine » ; le nom et le logo sont réservés au projet officiel ([`TRADEMARK.md`](TRADEMARK.md)).
 - Les jeux mentionnent « Fait avec SimpleEngine » dans leurs crédits, avec la ligne `Required Notice:` d'[`EXCEPTION-JEUX.md`](EXCEPTION-JEUX.md).
 
-Ce résumé n'a pas de valeur juridique : seuls [`LICENSE`](LICENSE) et [`EXCEPTION-JEUX.md`](EXCEPTION-JEUX.md) font foi. Les éléments de tiers gardent leur propre licence (par exemple la police Manrope, sous licence OFL).
+Ce résumé n'a pas de valeur juridique : seuls [`LICENSE`](LICENSE) et [`EXCEPTION-JEUX.md`](EXCEPTION-JEUX.md) font foi. Les éléments de tiers gardent leur propre licence (par exemple la police Manrope, sous licence OFL, et les [mesures KEMAR](crates/audio/data/LISEZMOI.md) de Bill Gardner et Keith Martin, MIT Media Lab).
 
 ---
 
