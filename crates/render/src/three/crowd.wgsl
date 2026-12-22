@@ -76,7 +76,8 @@ fn fs_crowd(in: MeshOut, @builtin(front_facing) front: bool) -> CrowdOut {
     let l = normalize(-scene.light_dir.xyz);
     let sun = brdf_eval(m, n, v, l);
     let shadow = sun_shadow(in.world_pos, n, max(dot(n, l), 0.0), in.clip.xy);
-    direct += (sun.diffuse + sun.specular) * scene.light_color.rgb * shadow;
+    let sunlight = (sun.diffuse + sun.specular) * scene.light_color.rgb * shadow;
+    direct += sunlight;
     direct += mapped_point_lights(in.world_pos, n, v, m, clustered);
     let indirect = indirect_light(in.world_pos, n, v, m, base.rgb, metallic, roughness);
     let ambient_specular = indirect.env * m.specular_albedo;
@@ -84,7 +85,8 @@ fn fs_crowd(in: MeshOut, @builtin(front_facing) front: bool) -> CrowdOut {
     // Couleur linéaire HDR : le tone mapping est fait par le post-traitement.
     var out: CrowdOut;
     out.color = vec4<f32>(color, base.a);
-    out.normal = vec4<f32>(n, roughness);
+    // Part du soleil dans la longueur de la normale, comme les autres objets.
+    out.normal = vec4<f32>(n * (1.0 + sun_share(sunlight, color)), roughness);
     return out;
 }
 

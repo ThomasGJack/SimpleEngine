@@ -153,6 +153,7 @@ impl Renderer3d {
                         &source.data,
                         &m.morph_names,
                         materials.len(),
+                        Vec::new(),
                     )?),
                     _ => None,
                 };

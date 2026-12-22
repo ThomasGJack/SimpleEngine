@@ -233,6 +233,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 4
 - **Livrables :** extraction de l'état puis rendu en parallèle de la logique ; repli sur un seul fil dans le navigateur.
 - **Validé si :** un tick de 40 ms ne fait sauter aucune image à 60 FPS.
+- **Reste :** livré pour le client local (2D mesurée : 59 FPS, 0 saccade avec des ticks de 40 ms) ; il manque la mesure en 3D sur la RTX et le passage du client en réseau sur le même fil.
 
 ### [x] Phase 123 — Fumée, feu et particules réalistes
 - **Vague :** 3

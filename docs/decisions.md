@@ -359,6 +359,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | GI | « DDGI » simplifié : grille de sondes ajustée à la scène (256 au plus), chaque sonde capture la scène en 6 faces 16×16, projetée en harmoniques sphériques L1 (texture 256×3), quelques sondes par image avec hystérésis ; sans tracé de rayons | Marche sur iGPU (Vulkan / DX12) sans RT ni compute ; lumière rebondie qui suit le soleil |
 | Reflets | Une sonde de réflexion (cubemap HDR + mips filtrés en boîte), une face mise à jour par image ; captures sans la sonde elle-même | Métaux et verre crédibles à faible coût |
 | Ombres de contact | Pas de rayon court dans le tampon de profondeur, dans la passe d'éclairage écran du post-traitement | Détails fins que les cascades ratent |
+| Ombres de contact : lumière retirée (phase 105) | Seulement la part du soleil dans la couleur du pixel, rangée dans la longueur de la normale ; avec les ombres par rayons, seulement si la scène a des objets animés | Une ombre ne retire que la lumière qu'elle cache ; les rayons voient déjà le contact des objets fixes |
 | Cycle jour / nuit | Pas de composant propre : l'heure est celle d'`Environment` (phase 22, outil MCP `set_time_of_day`) ; soleil, ambiante et fond viennent de `Sky::light()` / `fog_color()` ; les sondes voient la couleur du ciel physique | Une seule source de vérité pour l'heure, synchronisée par le serveur |
 | Déterminisme | Une capture MCP (image isolée) remet les sondes à zéro et les recalcule toutes | `undo` redonne exactement la même image |
 
@@ -1204,6 +1205,18 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Triche | Seuls les gestes qu'un client honnête ne peut pas envoyer sont signalés (très loin de l'objet, tir dans le futur ou hors de portée) ; alerte au-delà de 5 par minute | Un refus ordinaire (porte verrouillée, objet déjà pris) n'est pas une triche |
 | Essai par l'IA | `action_probe` connecte un vrai client sur un fil à part, avec une porte et une cible temporaires | Le chiffre vient du même code que celui des joueurs |
 | Hors de cette phase | Portes de `se_building` (aucune action réseau du joueur aujourd'hui) et fonctions Luau pour déclencher un geste | À reprendre quand ces systèmes seront ouverts aux joueurs |
+
+## Rendu sur son propre fil (phase 122) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Qui change de fil | Le rendu ; le monde ECS et les scripts restent sur le fil principal | L'hôte Luau et la fenêtre sont liés à leur fil, et le rendu n'a besoin que d'un état extrait |
+| Quand | Le moteur de rendu est prêté à un second fil le temps du tick ; il ne dessine que si l'image suivante est due avant la fin | Un tick court ne coûte rien et n'ajoute aucune latence ; un tick long et imprévu est couvert aussi |
+| Images intermédiaires | Mélange de la dernière image montrée et de l'état du tick déjà calculé (positions, rotations, os, foule, lumières, caméras, sprites) | Pas de copie du monde ; seuls les objets qui bougent sont recalculés |
+| Retard d'affichage | Égal à la durée des ticks quand ils dépassent 4 ms, un tick au plus ; nul sinon | Le mouvement reste régulier au lieu de s'arrêter à chaque tick ; aucune extrapolation, donc aucun objet qui revient en arrière |
+| Navigateur | Un seul fil, tout à la suite | Pas de fil avec accès au GPU dans WebAssembly sans réglages particuliers du site |
+| Jeu en réseau | Même fil de rendu, entre les deux derniers états reçus ; actif seulement si la réception et la prédiction prennent plus de la moitié du temps d'une image | Cette logique tourne à chaque image, pas à pas fixe : deux tours de retard suffisent à garder un mouvement régulier, et rien ne change quand elle est rapide |
+| Casque VR | Inchangé | Le casque a sa propre reprojection |
 
 ## Fumée, feu et particules (phase 123) — 2026-12-22
 

@@ -409,6 +409,7 @@ impl Renderer3d {
             ranks_dirty: false,
             hlod: HlodCache::default(),
             instance_scratch: InstanceScratch::default(),
+            sort_scratch: SortScratch::default(),
             hlod_stats: (0, 0),
             hlod_scratch: Vec::new(),
             nature: NatureRenderer::new(gpu),
