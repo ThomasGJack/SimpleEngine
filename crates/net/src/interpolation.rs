@@ -499,6 +499,9 @@ impl Default for ServerClock {
     }
 }
 
+/// Instantanés récents qui disent où en est le serveur à l'instant.
+const RECENT_ARRIVALS: usize = 4;
+
 impl ServerClock {
     /// Écart (ticks) au-delà duquel l'horloge est recalée d'un coup.
     const SNAP_TICKS: f64 = 10.0;
@@ -633,6 +636,18 @@ impl ServerClock {
         self.now
     }
 
+    /// Âge (ticks) d'un message parti au tick `tick`, d'après les tout derniers instantanés :
+    /// quand le serveur vient de prendre du retard (tick trop long), [`Self::now`] le croit
+    /// encore à l'heure un moment.
+    #[must_use]
+    pub fn age_of(&self, tick: f64) -> f64 {
+        let recent = self.arrivals.iter().rev().take(RECENT_ARRIVALS);
+        recent
+            .map(|a| a.lead)
+            .reduce(f64::max)
+            .map_or(0.0, |lead| (self.local + lead - tick).max(0.0))
+    }
+
     /// Tick (fractionnaire) à afficher pour les autres entités, `None` avant le premier
     /// instantané. Il avance toujours.
     #[must_use]
@@ -665,6 +680,25 @@ mod tests {
         assert_eq!(buffer.sample(5.0).unwrap().translation.x, 0.0);
         assert_eq!(buffer.sample(50.0).unwrap().translation.x, 1.0);
         assert_eq!(buffer.len(), 2);
+    }
+
+    #[test]
+    fn a_late_server_does_not_make_messages_look_old() {
+        let mut clock = ServerClock::default();
+        for tick in 0..60 {
+            clock.advance(1.0);
+            clock.observe(f64::from(tick));
+        }
+        // Le serveur perd trois ticks d'un coup, puis reprend son rythme.
+        clock.advance(3.0);
+        for tick in 60..70 {
+            clock.advance(1.0);
+            clock.observe(f64::from(tick));
+        }
+        let ahead = clock.now().unwrap() - 69.0;
+        assert!(ahead > 1.0, "l'horloge se recale en douceur : {ahead}");
+        assert!(clock.age_of(69.0) < 1e-6, "{}", clock.age_of(69.0));
+        assert!((clock.age_of(67.0) - 2.0).abs() < 1e-6);
     }
 
     #[test]

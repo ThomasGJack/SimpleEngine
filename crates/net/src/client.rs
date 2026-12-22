@@ -1668,8 +1668,9 @@ impl NetClient {
     /// raconte un instant déjà passé.
     #[must_use]
     pub fn age_of(&self, tick: u32) -> f64 {
-        let now = self.clock.now().unwrap_or(f64::from(tick));
-        (now - f64::from(tick)).max(0.0) / self.tick_rate()
+        // Après un changement de shard, les ticks du nouveau serveur sont recalés.
+        let tick = f64::from(tick) + self.tick_offset as f64;
+        self.clock.age_of(tick) / self.tick_rate()
     }
 
     /// Tick (fractionnaire) affiché pour les entités interpolées : horloge serveur estimée
