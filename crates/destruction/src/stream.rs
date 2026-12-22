@@ -647,6 +647,15 @@ impl DestructionReceiver {
         world.init_resource::<SmoothMotion>();
         let known: BTreeMap<u32, Entity> = net.mirror_entities().collect();
         self.follow(world, &known);
+        // Ce qui est déjà là vieillit d'abord : l'âge d'une trame reçue compte déjà `dt`.
+        for view in self.rubbles.values_mut() {
+            for s in &mut view.shards {
+                s.age += dt;
+            }
+        }
+        for view in self.softs.values_mut() {
+            view.age += dt;
+        }
         for (frame, wait) in std::mem::take(&mut self.early) {
             self.read(frame, wait + dt);
         }
@@ -806,7 +815,6 @@ impl DestructionReceiver {
             };
             let mut moving = false;
             for s in &mut view.shards {
-                s.age += dt;
                 s.lag.0 *= fade;
                 s.lag.1 = Quat::IDENTITY.slerp(s.lag.1, fade);
                 moving |= matches!(s.news, ShardNews::Flying(_)) || s.lag.0.length() > 1e-4;
@@ -839,7 +847,6 @@ impl DestructionReceiver {
             let (Some(entity), Some(frame)) = (known.get(id).copied(), &view.frame) else {
                 continue;
             };
-            view.age += dt;
             let shift = soft_shift(frame.velocity, frame.gravity, 1, view.age);
             let old = world.get::<SoftShape>(entity).map(|s| &s.points);
             let close = 1.0 - fade;

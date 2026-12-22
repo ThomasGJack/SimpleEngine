@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "description": "Ouvrir la fenêtre des joueurs d'un jeu qui n'est relié à aucun serveur : elle dit quoi faire.",
+  "project": "plateforme-2d",
+  "steps": [
+    {"click": "Fichier"},
+    {"click": "Joueurs et plantages…"},
+    {"wait": 2},
+    {"expect": {"widget": "Démarrer un serveur d'essai"}},
+    {"expect": {"unsaved": false}}
+  ]
+}

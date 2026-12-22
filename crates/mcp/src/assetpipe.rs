@@ -266,7 +266,11 @@ impl ToolContext<'_> {
         if let Some(a) = args.get("atlas").and_then(Value::as_bool) {
             options.atlas = a;
         }
-        let tmp = std::env::temp_dir().join(format!("se_asset_report_{}", std::process::id()));
+        // Un dossier par appel : deux rapports peuvent se faire en même temps.
+        static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp =
+            std::env::temp_dir().join(format!("se_asset_report_{}_{call}", std::process::id()));
         let result = optimize(self.assets_root, &tmp, &options);
         let _ = std::fs::remove_dir_all(&tmp);
         let report = result.map_err(|e| e.to_string())?;

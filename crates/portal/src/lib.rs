@@ -848,6 +848,11 @@ pub struct PortalServer {
     thread: Option<JoinHandle<()>>,
 }
 
+/// Dossier, dans celui du portail, qui y ajoute les outils pour les créateurs (plantages,
+/// statistiques, parties en ligne) ; `se_creator --root <portail>/createurs --add <jeu>` le crée
+/// et inscrit un jeu.
+pub const CREATORS_DIR: &str = "createurs";
+
 impl PortalServer {
     /// Ouvre le portail rangé dans `root` (`depot/` + `portail.json`) et écoute sur `bind`.
     ///
@@ -903,6 +908,15 @@ impl PortalServer {
             .route("/objets/{hash}", get(object))
             .layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD))
             .with_state(state);
+        // Outils pour les créateurs : seulement si l'hébergeur a créé leur dossier.
+        let creators = root.join(CREATORS_DIR);
+        let app = if creators.is_dir() {
+            let routes =
+                se_creator::server::router(&creators).map_err(|e| err(CREATORS_DIR, &e))?;
+            app.merge(routes)
+        } else {
+            app
+        };
         let (shutdown, stop) = oneshot::channel::<()>();
         let thread = std::thread::Builder::new()
             .name("se_portal".into())

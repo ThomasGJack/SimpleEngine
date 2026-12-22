@@ -57,6 +57,7 @@ members = [
     "crates/installer",
     "crates/vcs",
     "crates/collab",
+    "crates/creator",
     "crates/proc",
     "crates/xr",
     "crates/openxr",
@@ -152,6 +153,7 @@ se_store = { path = "crates/store" }
 se_community = { path = "crates/community" }
 se_mods = { path = "crates/mods" }
 se_native_mods = { path = "crates/native_mods" }
+se_creator = { path = "crates/creator" }
 se_portal = { path = "crates/portal" }
 se_walk = { path = "crates/walk" }
 se_starter = { path = "crates/starter" }

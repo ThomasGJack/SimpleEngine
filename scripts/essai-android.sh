@@ -45,6 +45,12 @@ for apk in "$apks"/*.apk; do
   adb shell am start -W -n "$paquet/android.app.NativeActivity"
   images() { adb logcat -d -s RustStdoutStderr:V | grep -c "FPS — tick" || true; }
   for _ in $(seq 60); do [ "$(images)" -ge 3 ] && break; sleep 2; done
+  if [ "$(images)" -eq 0 ]; then
+    echo "$nom : aucune image après deux minutes, ce que fait chaque fil :"
+    adb root >/dev/null 2>&1 && sleep 3 && adb wait-for-device
+    adb shell "debuggerd -b \$(pidof $paquet)" | grep -vE "^ *$" | cut -c1-160 | head -250 || true
+    grep -iE "error|fail|fatal|vulkan" "$out/emulateur.txt" | tail -20 || true
+  fi
   adb exec-out screencap -p >"$out/$nom-1.png"
   taille=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
   # Le jeu est couché : la largeur est le grand côté.
@@ -70,6 +76,17 @@ for apk in "$apks"/*.apk; do
   adb exec-out screencap -p >"$out/$nom-3-retour.png"
   apres=$(images)
   vivant=$(adb shell pidof "$paquet" || true)
+  # Un réglage du téléphone change : la partie continue, l'activité n'est pas recréée.
+  departs() { adb logcat -d -s RustStdoutStderr:V | grep -c "plateforme :" || true; }
+  debut=$(departs)
+  adb shell settings put system font_scale 1.3
+  adb shell cmd uimode night yes >/dev/null
+  sleep 6
+  adb shell settings put system font_scale 1.0
+  if [ "$(departs)" -ne "$debut" ]; then
+    echo "ÉCHEC : $nom repart de zéro quand un réglage du téléphone change"
+    echecs=$((echecs + 1))
+  fi
   adb logcat -d >"$out/$nom-complet.txt"
   adb logcat -d -s RustStdoutStderr:V >"$journal"
   grep -E " (W|E|F) (vulkan|gfxstream|goldfish|GraphicBuffer|BufferQueue|SurfaceFlinger|RenderEngine|libEGL)" "$out/$nom-complet.txt" | sort -u -k6 | tail -30 || true
@@ -88,5 +105,35 @@ for apk in "$apks"/*.apk; do
     echecs=$((echecs + 1))
   fi
   adb shell am force-stop "$paquet"
+done
+# Le système détruit l'activité dès qu'elle est cachée (réglage lu au démarrage d'Android) : le
+# jeu doit s'arrêter seul, sans être déclaré bloqué.
+adb root >/dev/null && sleep 3 && adb wait-for-device
+adb shell settings put global always_finish_activities 1
+sleep 2
+adb shell stop
+adb shell setprop sys.boot_completed 0
+adb shell start
+timeout 240 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+sleep 10
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+for apk in "$apks"/*.apk; do
+  nom=$(basename "$apk" .apk)
+  paquet=$("$outils/aapt2" dump packagename "$apk")
+  echo "=== $nom, activité détruite par le système"
+  adb logcat -c
+  adb shell am start -W -n "$paquet/android.app.NativeActivity" | grep -E "Status|LaunchState"
+  for _ in $(seq 60); do adb logcat -d -s RustStdoutStderr:V | grep -q "FPS — tick" && break; sleep 2; done
+  processus=$(adb shell pidof "$paquet" || true)
+  adb shell input keyevent KEYCODE_HOME
+  for _ in $(seq 10); do [ -z "$(adb shell pidof "$paquet" || true)" ] && break; sleep 1; done
+  adb logcat -d -s RustStdoutStderr:V | tail -4
+  if [ -z "$processus" ] || [ -n "$(adb shell pidof "$paquet" || true)" ]; then
+    echo "ÉCHEC : $nom ne s'arrête pas quand le système détruit son activité (processus « $processus »)"
+    adb shell dumpsys activity activities | grep -E "AlwaysFinish|$paquet" | head -12 || true
+    adb shell "debuggerd -b \$(pidof $paquet)" | cut -c1-160 | head -20 || true
+    echecs=$((echecs + 1))
+  fi
 done
 exit "$echecs"

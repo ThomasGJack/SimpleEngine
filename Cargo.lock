@@ -835,6 +835,7 @@ dependencies = [
  "se_combat",
  "se_command",
  "se_core",
+ "se_creator",
  "se_debug",
  "se_destruction",
  "se_ecs",
@@ -1572,6 +1573,7 @@ dependencies = [
  "se_combat",
  "se_command",
  "se_core",
+ "se_creator",
  "se_debug",
  "se_deploy",
  "se_destruction",
@@ -5110,6 +5112,7 @@ name = "se_android"
 version = "0.1.0"
 dependencies = [
  "client",
+ "jni",
  "winit",
 ]
 
@@ -5212,6 +5215,7 @@ dependencies = [
  "se_assetpipe",
  "se_compat",
  "se_core",
+ "se_creator",
  "se_platform",
  "se_render",
  "se_starter",
@@ -5379,6 +5383,22 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "toml",
+]
+
+[[package]]
+name = "se_creator"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "getrandom 0.2.17",
+ "se_core",
+ "se_debug",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+ "ureq",
 ]
 
 [[package]]
@@ -5610,6 +5630,7 @@ dependencies = [
  "se_community",
  "se_compat",
  "se_core",
+ "se_creator",
  "se_debug",
  "se_deploy",
  "se_destruction",
@@ -5823,6 +5844,7 @@ dependencies = [
  "axum",
  "getrandom 0.2.17",
  "se_build",
+ "se_creator",
  "se_mods",
  "serde",
  "serde_json",
@@ -5956,6 +5978,7 @@ dependencies = [
  "glam 0.34.3",
  "se_command",
  "se_core",
+ "se_creator",
  "se_ecs",
  "se_nav",
  "se_net",
