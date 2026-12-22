@@ -371,13 +371,15 @@ fn a_value_changed_by_the_game_shows_up_without_stopping() {
     assert!(change > 5.0, "la neige n'arrive pas : {change}");
 
     // Le fichier est modifié à la main : l'objet suit.
+    let before = s.shot("vivant-neige", view.0, view.1);
     let path = s.root.join("mur.sepatine");
     let text = std::fs::read_to_string(&path).unwrap();
     let mut data: Value = serde_json::from_str(&text).unwrap();
     data["meters"] = json!(0.8);
     std::fs::write(&path, data.to_string()).unwrap();
-    let before = s.shot("vivant-neige", view.0, view.1);
-    std::thread::sleep(std::time::Duration::from_millis(500));
-    let after = s.shot("vivant-petit", view.0, view.1);
-    assert!(difference(&before, &after) > 0.5, "fichier modifié ignoré");
+    let follows = (0..20).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        difference(&before, &s.shot("vivant-petit", view.0, view.1)) > 0.5
+    });
+    assert!(follows, "fichier modifié ignoré");
 }
