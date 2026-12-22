@@ -359,3 +359,51 @@ fn a_changed_mind_keeps_the_game_coherent() {
     assert_eq!(rig.ok("race_test_drive", json!({}))["finished"], true);
     assert!(rig.call("race_rules", json!({ "title": " " })).is_err());
 }
+
+#[test]
+fn bikes_and_boats_are_one_sentence_away() {
+    let mut rig = Rig::new("race_mcp_engins");
+    let styles = |rig: &mut Rig| -> Vec<String> {
+        let mut q = rig.engine.world.query::<&se_vehicle::Vehicle>();
+        q.iter(&rig.engine.world)
+            .map(|v| format!("{:?}", v.params.kind()))
+            .collect()
+    };
+    let water = |rig: &mut Rig| {
+        se_race::systems::race_world(&mut rig.engine.world)
+            .unwrap()
+            .water
+    };
+
+    let made = rig.ok(
+        "race_create",
+        json!({ "description": "une course de 6 motos en montagne" }),
+    );
+    assert_eq!(styles(&mut rig), ["Moto"; 6], "{made}");
+    assert!(!water(&mut rig));
+
+    // « Finalement, des bateaux » : tout le monde change, et le circuit passe sur l'eau.
+    let boats = rig.ok("race_cars", json!({ "car": "all", "style": "bateau" }));
+    assert_eq!(styles(&mut rig), ["Boat"; 6], "{boats}");
+    assert!(water(&mut rig));
+    let game = rig.ok("race_status", json!({}))["game"].clone();
+    assert_eq!(game["title"], "Régate à moteur de la montagne");
+    let drive = rig.ok("race_test_drive", json!({}));
+    assert_eq!(drive["finished"], true, "{drive}");
+
+    // Annuler rend les motos et la route.
+    rig.ok("undo", json!({}));
+    assert_eq!(styles(&mut rig), ["Moto"; 6]);
+    assert!(!water(&mut rig));
+
+    // Une partie de jet-skis jouée jusqu'au bout par l'IA, vue sur une image.
+    rig.ok(
+        "race_create",
+        json!({ "description": "une course de 4 jet-skis en un tour à la plage", "confirm": true }),
+    );
+    let end = rig.ok("race_control", json!({ "action": "finish" }));
+    assert_eq!(end["phase"], "terminée", "{end}");
+    assert_eq!(end["standings"].as_array().unwrap().len(), 4);
+    rig.ok("screenshot", json!({}));
+    assert!(rig.png.take().is_some_and(|png| png.len() > 20_000));
+}

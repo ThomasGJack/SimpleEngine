@@ -19,15 +19,15 @@ use se_net::{Bot, Player};
 use se_script::{AudioRequest, ScriptActions, ScriptAudio};
 use se_vehicle::{
     EngineHint, Ground, GroundResource, Seats, Surface, Vehicle, VehicleControls, VehicleHits,
-    VehicleHush, VehicleParams, VehicleState,
+    VehicleHush, VehicleKind, VehicleParams, VehicleState,
 };
 
-use crate::driver::{Driver, Traffic, drive};
+use crate::driver::{Driver, Traffic, drive, lane};
 use crate::ground::RaceGround;
 use crate::hud::{clock_text, update_hud};
-use crate::scene::{SceneTrack, read_track};
+use crate::scene::{SceneTrack, ground_on, read_track};
 use crate::settings::{RaceGame, RaceMode, TrackPoint};
-use crate::sim::{car_on_road, grid_place, lap_length, start_line, state_at};
+use crate::sim::{craft_on_road, grid_place, lap_length, start_line, state_at};
 use crate::state::{
     CameraView, Phase, RaceCamera, RaceCar, RacePiece, RaceProgress, RaceState,
     register_race_components,
@@ -160,9 +160,7 @@ pub fn race_world(world: &mut World) -> Option<Arc<RaceGround>> {
     }
     let track =
         crate::Track::build_unchecked(&nodes, game.closed, game.banking.to_radians()).ok()?;
-    let ground = Arc::new(
-        RaceGround::new(track, game.landscape, game.seed, game.barriers).with_obstacles(obstacles),
-    );
+    let ground = Arc::new(ground_on(track, &game).with_obstacles(obstacles));
     world.insert_resource(RaceWorld {
         ground: ground.clone(),
         digest,
@@ -451,7 +449,7 @@ fn race_before(world: &mut World) {
         progress.human = human && local.is_some();
         let controls = if human {
             local.unwrap_or_default()
-        } else if let Some(car) = car_on_road(&view.params, &view.state) {
+        } else if let Some(car) = craft_on_road(&view.params, &view.state) {
             let at = track.locate(view.state.exact());
             let traffic: Vec<Traffic> = others
                 .iter()
@@ -549,7 +547,7 @@ fn pilot(
     }
     Driver {
         skill: (skill + spread).clamp(0.4, 1.0),
-        offset: ((nth * 0.382).fract() - 0.5) * 1.6,
+        offset: lane(view.params.kind(), view.car.slot, half),
         limit: f32::INFINITY,
     }
 }
@@ -630,6 +628,8 @@ pub(crate) struct Row {
     pub progress: RaceProgress,
     pub speed: f32,
     pub top_speed: f32,
+    /// Consigne d'un véhicule à terre ou retourné.
+    pub down: &'static str,
 }
 
 fn rows(list: &[CarView]) -> Vec<Row> {
@@ -642,10 +642,27 @@ fn rows(list: &[CarView]) -> Vec<Row> {
             progress: v.progress.clone(),
             speed: v.state.speed,
             top_speed: v.params.top_speed(),
+            down: down(v),
         })
         .collect();
     rows.sort_by_key(|r| r.progress.rank);
     rows
+}
+
+/// Coque en l'air ou bateau couché sur le flanc : il ne se redresse pas tout seul.
+fn overturned(view: &CarView) -> bool {
+    view.params.kind() == VehicleKind::Boat && view.state.roll.cos() * view.state.pitch.cos() < 0.2
+}
+
+/// Consigne affichée à qui est tombé.
+fn down(view: &CarView) -> &'static str {
+    if view.state.land.fallen {
+        "Accélérez pour vous relever"
+    } else if overturned(view) {
+        "Retourné : remise à flot…"
+    } else {
+        ""
+    }
 }
 
 /// Son d'un choc qui touche la voiture du joueur.
@@ -681,6 +698,7 @@ fn progress(
     let mut list = cars(world);
     let mut sounds = Vec::new();
     for view in &mut list {
+        let over = overturned(view);
         let p = &mut view.progress;
         let s = &view.state;
         let at = track.locate(s.exact());
@@ -699,9 +717,12 @@ fn progress(
             0.0
         };
         let far = !honest || at.distance > at.sample.half + 30.0;
-        let wet = s.has(se_vehicle::FLAG_IN_WATER);
+        // Un bateau est chez lui dans l'eau.
+        let wet = !ground.water && s.has(se_vehicle::FLAG_IN_WATER);
         let stuck = s.ground_speed() < 1.0 && !view.remote && !p.human;
-        p.lost = if far || wet || stuck {
+        // Moto relevée à contresens, ou voiture qui pousse un mur : elle bouge sans avancer.
+        let astray = forward < 1.0 && !view.remote && !p.human;
+        p.lost = if far || wet || stuck || over || astray {
             p.lost + dt
         } else {
             0.0
@@ -728,8 +749,14 @@ fn progress(
         }
         let asked = respawn && view.car.slot == 0 && !view.car.traffic && !view.remote
             || world.entity_mut(view.entity).take::<AskRespawn>().is_some();
-        let limit = if wet { 1.0 } else { 3.0 };
-        let free = matches!(game.mode, RaceMode::FreeRoam) && !wet && !stuck;
+        let limit = if wet {
+            1.0
+        } else if over {
+            2.0
+        } else {
+            3.0
+        };
+        let free = matches!(game.mode, RaceMode::FreeRoam) && !wet && !stuck && !over && !astray;
         if asked || (p.lost > limit && !free) {
             p.lost = 0.0;
             p.respawns += 1;

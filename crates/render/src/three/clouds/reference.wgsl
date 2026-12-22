@@ -137,7 +137,7 @@ fn fs_reference(in: RefOut) -> @location(0) vec4<f32> {
     var reach = 0.0;
     let samples = i32(cloud_data.sun.w);
     for (var s = 0; s < samples; s++) {
-        var ro = nature.camera.xyz;
+        var ro = in_world(nature.camera.xyz);
         var rd = eye;
         var weight = vec3<f32>(1.0);
         for (var bounce = 0; bounce < 400; bounce++) {
@@ -167,7 +167,7 @@ fn fs_reference(in: RefOut) -> @location(0) vec4<f32> {
     let clear = haze(reach / max(hits, 1.0), eye);
     let air = clear_air(eye, nature.sun.xyz);
     var sky = air;
-    let veil = cirrus_veil(nature.camera.xyz, eye);
+    let veil = cirrus_veil(in_world(nature.camera.xyz), eye);
     sky = sky * veil.a + veil.rgb;
     if eye.y < 0.0 {
         sky = mix(sky, cloud_data.ground.rgb, clamp(-eye.y * 8.0, 0.0, 1.0));

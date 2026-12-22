@@ -107,6 +107,14 @@ pub fn engine_sound_of(vehicle: &Vehicle) -> Option<EngineSound> {
                     Some(road(2300.0, 600.0))
                 }
                 VehicleKind::Car => Some(road(6000.0, 800.0)),
+                // Scooter, petite cylindrée : un seul cylindre.
+                VehicleKind::Moto if kw < 20.0 && !electric => Some(EngineSound {
+                    cylinders: 1,
+                    layout: EngineLayout::EnLigne,
+                    displacement: 0.15,
+                    crackle: 0.0,
+                    ..road(8500.0, 1500.0)
+                }),
                 VehicleKind::Moto => Some(road(11_000.0, 1200.0)),
                 VehicleKind::Train => Some(direct(road(1500.0, 450.0))),
                 VehicleKind::Boat => Some(direct(if electric {

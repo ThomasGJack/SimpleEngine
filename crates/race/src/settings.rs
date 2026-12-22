@@ -4,7 +4,7 @@
 //! mêmes valeurs, et tout le reste (route, relief, comportement) en est recalculé.
 
 use bevy_ecs::component::Component;
-use se_vehicle::{CarParams, RealCarParams, VehicleParams};
+use se_vehicle::{CarParams, RealCarParams, VehicleKind, VehicleParams};
 use serde::{Deserialize, Serialize};
 
 use crate::RaceError;
@@ -97,7 +97,7 @@ choices!(
 );
 
 choices!(
-    /// Allure d'une voiture : carrosserie et moteur.
+    /// Allure d'un véhicule de course : carrosserie et moteur.
     CarStyle {
         /// Petite sportive.
         #[default]
@@ -112,8 +112,50 @@ choices!(
         Muscle = "muscle",
         /// Voiture de police.
         Police = "police",
+        /// Moto routière.
+        Moto = "moto",
+        /// Moto sportive : la plus rapide.
+        MotoSport = "moto-sport",
+        /// Moto-cross : haute et légère.
+        #[serde(alias = "motocross")]
+        MotoCross = "moto-cross",
+        /// Scooter : lent et maniable.
+        Scooter = "scooter",
+        /// Hors-bord de course.
+        #[serde(alias = "bateau")]
+        Speedboat = "hors-bord",
+        /// Vedette : plus longue, plus lourde.
+        Launch = "vedette",
+        /// Jet-ski : petit et vif.
+        #[serde(alias = "jetski")]
+        JetSki = "jet-ski",
     }
 );
+
+/// Ce que l'on conduit : change la façon de tourner, et la route elle-même pour un bateau.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Family {
+    /// Voiture.
+    Car,
+    /// Moto ou scooter.
+    Bike,
+    /// Bateau : le circuit est sur l'eau, balisé par des bouées.
+    Boat,
+}
+
+impl CarStyle {
+    /// Famille de cette allure.
+    #[must_use]
+    pub fn family(self) -> Family {
+        match self {
+            Self::Sport | Self::Gt | Self::Rally | Self::City | Self::Muscle | Self::Police => {
+                Family::Car
+            }
+            Self::Moto | Self::MotoSport | Self::MotoCross | Self::Scooter => Family::Bike,
+            Self::Speedboat | Self::Launch | Self::JetSki => Family::Boat,
+        }
+    }
+}
 
 choices!(
     /// Conduite.
@@ -171,6 +213,56 @@ impl CarSpec {
     /// Paramètres de conduite de cette voiture.
     #[must_use]
     pub fn params(&self) -> VehicleParams {
+        match self.style.family() {
+            Family::Car => self.car(),
+            Family::Bike | Family::Boat => {
+                // Un exemple de l'atelier s'assemble toujours (test `every_ride_is_built`).
+                self.built().unwrap_or_else(|| {
+                    VehicleParams::default_for(if self.style.family() == Family::Bike {
+                        VehicleKind::Moto
+                    } else {
+                        VehicleKind::Boat
+                    })
+                })
+            }
+        }
+    }
+
+    /// Moto ou bateau fait de pièces : la même physique pour toutes les conduites, plus ou
+    /// moins aidée.
+    fn built(&self) -> Option<VehicleParams> {
+        let (words, kmh) = match self.style {
+            CarStyle::Moto => ("moto", 200.0),
+            CarStyle::MotoSport => ("moto sport", 260.0),
+            CarStyle::MotoCross => ("moto-cross", 140.0),
+            CarStyle::Scooter => ("scooter", 90.0),
+            CarStyle::Speedboat => ("hors-bord", 120.0),
+            CarStyle::Launch => ("bateau de 8 m", 85.0),
+            CarStyle::JetSki => ("bateau de 4 m", 100.0),
+            _ => return None,
+        };
+        let kmh = self.max_speed_kmh.unwrap_or(kmh);
+        let mut plan = se_vehicle::workshop::describe(&format!("{words} {kmh:.0} km/h"))
+            .ok()?
+            .design;
+        let (assist, grip) = match self.handling {
+            Handling::Easy => (1.0, 1.25),
+            Handling::Normal => (0.8, 1.1),
+            Handling::Slippery => (0.6, 0.92),
+            Handling::Realistic => (0.5, 1.0),
+        };
+        plan.assist = assist;
+        for part in &mut plan.parts {
+            if let Some(v) = part.settings.get_mut("grip") {
+                *v *= grip;
+            }
+        }
+        Some(VehicleParams::Built(std::sync::Arc::new(
+            plan.assemble().ok()?,
+        )))
+    }
+
+    fn car(&self) -> VehicleParams {
         // (km/h, accélération, frein, adhérence latérale, longueur, largeur, hauteur du centre)
         let (kmh, acceleration, brake, lateral, length, width, ride_height) = match self.style {
             CarStyle::Sport => (190.0, 7.5, 13.0, 11.0, 4.1, 1.8, 0.5),
@@ -178,7 +270,7 @@ impl CarSpec {
             CarStyle::Rally => (180.0, 8.0, 13.0, 11.5, 4.2, 1.85, 0.56),
             CarStyle::City => (140.0, 5.5, 11.0, 9.0, 3.7, 1.7, 0.52),
             CarStyle::Muscle => (210.0, 9.0, 12.0, 9.5, 4.8, 1.95, 0.52),
-            CarStyle::Police => (205.0, 8.0, 13.5, 11.0, 4.7, 1.9, 0.52),
+            _ => (205.0, 8.0, 13.5, 11.0, 4.7, 1.9, 0.52),
         };
         let base = CarParams {
             max_speed: self.max_speed_kmh.unwrap_or(kmh) / 3.6,
@@ -230,7 +322,7 @@ impl CarSpec {
             CarStyle::Rally => preset("rallye"),
             CarStyle::City => preset("citadine"),
             CarStyle::Muscle => preset("muscle"),
-            CarStyle::Police => RealCarParams {
+            _ => RealCarParams {
                 mass: 1650.0,
                 power_kw: 190.0,
                 torque_nm: 380.0,
@@ -363,15 +455,31 @@ const DRIVERS: [(&str, &str); 12] = [
     ("Zoé", "#9ccc2e"),
 ];
 
+/// Largeur d'un circuit sur l'eau (m) : un bateau prend plus de place pour tourner.
+pub const WATER_WIDTH: f32 = 26.0;
+
 /// `count` voitures différentes, prêtes à courir.
 #[must_use]
 pub fn default_cars(count: usize) -> Vec<CarSpec> {
-    let styles = [
-        CarStyle::Sport,
-        CarStyle::Gt,
-        CarStyle::Rally,
-        CarStyle::Muscle,
-    ];
+    default_grid(count, Family::Car)
+}
+
+/// `count` véhicules d'une même famille, prêts à courir.
+#[must_use]
+pub fn default_grid(count: usize, family: Family) -> Vec<CarSpec> {
+    let (styles, kmh): (&[CarStyle], f32) = match family {
+        Family::Car => (
+            &[
+                CarStyle::Sport,
+                CarStyle::Gt,
+                CarStyle::Rally,
+                CarStyle::Muscle,
+            ],
+            190.0,
+        ),
+        Family::Bike => (&[CarStyle::MotoSport, CarStyle::Moto], 200.0),
+        Family::Boat => (&[CarStyle::Speedboat], 120.0),
+    };
     (0..count.clamp(1, MAX_CARS))
         .map(|i| {
             let (name, color) = DRIVERS[i % DRIVERS.len()];
@@ -384,7 +492,7 @@ pub fn default_cars(count: usize) -> Vec<CarSpec> {
                 style: styles[i % styles.len()],
                 color: color.to_owned(),
                 // Même moteur pour tous au départ : c'est la conduite qui décide.
-                max_speed_kmh: Some(190.0),
+                max_speed_kmh: Some(kmh),
                 ..CarSpec::default()
             }
         })
@@ -392,6 +500,14 @@ pub fn default_cars(count: usize) -> Vec<CarSpec> {
 }
 
 impl RaceGame {
+    /// Le circuit est sur l'eau : on y court en bateau.
+    #[must_use]
+    pub fn on_water(&self) -> bool {
+        self.cars
+            .first()
+            .is_some_and(|c| c.style.family() == Family::Boat)
+    }
+
     /// Les voitures sont classées entre elles (places et liste affichées).
     #[must_use]
     pub fn ranked(&self) -> bool {
@@ -451,7 +567,17 @@ impl RaceGame {
         range("countdown", self.countdown, 0.0, 30.0)?;
         range("decor", self.decor, 0.0, 3.0)?;
         range("skill", self.opponent_skill(), 0.4, 1.0)?;
+        let water = self.on_water();
         for car in &self.cars {
+            if (car.style.family() == Family::Boat) != water {
+                return bad(format!(
+                    "« {} » ({}) ne peut pas courir avec « {} » ({}) : un circuit est sur la terre ou sur l'eau, donc des bateaux pour tous ou pour personne (race_cars avec car: \"all\")",
+                    car.name,
+                    car.style.name(),
+                    self.cars[0].name,
+                    self.cars[0].style.name(),
+                ));
+            }
             car.rgb()?;
             if let Some(v) = car.max_speed_kmh {
                 range("max_speed_kmh", v, 40.0, 400.0)?;

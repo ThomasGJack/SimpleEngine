@@ -12,11 +12,12 @@ use se_ecs::{
 };
 use se_net::{ClientWalker, MoveInput, NetPose, Ride, WalkState};
 use se_physics::{
-    CharacterConfig, Collider, Collider3d, ColliderShape3d, Physics, Physics3d, QueryFilter3d,
+    CharacterConfig, Collider, Collider3d, ColliderShape3d, GravityZones, Physics, Physics3d,
+    QueryFilter3d,
 };
 use se_wind::{WindConfig, WindField};
 
-use crate::{WalkConfig, air_at, face, feet_of, from_state, intent, to_state};
+use crate::{WalkConfig, air_at, face, feet_of, from_state, intent, to_state, weighed};
 
 /// Mondes physiques prêtés à la prédiction le temps d'une mise à jour du réseau.
 #[derive(Default)]
@@ -27,6 +28,7 @@ struct Shared {
     wind: Option<WindField>,
     /// Entités miroir par identifiant réseau (plateformes).
     ids: HashMap<u32, Entity>,
+    zones: GravityZones,
 }
 
 /// Obstacles connus d'un client. Chaque image : [`Self::lend`] avant la mise à jour du
@@ -64,6 +66,10 @@ impl ClientCharacters {
         let mut shared = self.shared();
         shared.three = world.remove_resource::<Physics3d>();
         shared.two = world.remove_resource::<Physics>();
+        shared.zones = world
+            .get_resource::<GravityZones>()
+            .cloned()
+            .unwrap_or_default();
         shared.wind = world.get_resource::<WindField>().cloned();
         shared.ids.clear();
         shared.ids.extend(ids);
@@ -144,6 +150,11 @@ impl ClientWalker for Predictor {
             pose.set_feet(pose.feet() + (intent.wish * dt).as_dvec3());
             face(pose, input);
             return;
+        };
+        let config = if three_d {
+            weighed(&config, &shared.zones, pose.feet())
+        } else {
+            config
         };
         let carrier = ride.and_then(|r| shared.ids.get(&r.net_id).copied());
         let mut before = to_state(state);
@@ -279,6 +290,12 @@ impl Colliders {
         } else {
             self.world.spawn(environment);
         }
+    }
+
+    /// Vent autour du décor, après [`Self::set_environment`].
+    #[must_use]
+    pub fn wind(&self) -> Option<WindField> {
+        self.world.get_resource::<WindField>().cloned()
     }
 
     /// `true` tant que les abris du vent se calculent : la prédiction s'écarte alors un peu du

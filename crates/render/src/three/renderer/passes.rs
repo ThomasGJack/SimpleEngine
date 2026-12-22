@@ -161,7 +161,10 @@ impl Renderer3d {
                 true,
             )
         });
-        for (view, slot, is_sun, all) in sun.chain(points) {
+        let cover = plan
+            .cover
+            .map(|_| (self.cover.bindings().0, COVER_SLOT, false, true));
+        for (view, slot, is_sun, all) in sun.chain(points).chain(cover) {
             if culled.reused.contains_key(&slot) {
                 continue;
             }
@@ -505,6 +508,14 @@ impl Renderer3d {
         ])
     }
 
+    /// Groupes communs du ciel et des nuages, pour la Voûte (phase 106).
+    pub(super) fn sky_groups(&self) -> SkyGroups<'_> {
+        SkyGroups {
+            nature: self.nature.shared().1,
+            clouds: self.clouds.shared().1,
+        }
+    }
+
     /// Passe principale : ciel, géométrie massive, objets opaques et herbe vers le
     /// tampon HDR + normales.
     pub(super) fn draw_scene(
@@ -539,7 +550,9 @@ impl Renderer3d {
             multiview_mask: None,
         });
         let clouds = self.clouds.shared().1;
-        if self.clouds.active() {
+        if self.vault.active() {
+            self.vault.draw(&mut pass, self.sky_groups(), msaa);
+        } else if self.clouds.active() {
             self.clouds.draw(&mut pass, self.nature.shared().1, msaa);
         } else if frame.sky.is_some() {
             self.nature.draw_sky(&mut pass, msaa);
