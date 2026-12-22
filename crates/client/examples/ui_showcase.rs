@@ -5,6 +5,7 @@
 //! cargo run -p client --example ui_showcase                    # fenêtre, menu principal
 //! cargo run -p client --example ui_showcase -- --screen hud    # démarre sur le HUD
 //! cargo run -p client --example ui_showcase -- --screenshots docs/ui/moteur   # une capture par écran
+//! cargo run --release -p client --example ui_showcase -- --measure 600            # coût GPU de chaque écran
 //! ```
 //!
 //! Sur le HUD : I inventaire, M carte, P téléphone, T chat, R roue d'actions, K écran de mort,
@@ -184,6 +185,67 @@ fn screenshots(dir: &Path, size: (u32, u32), only: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// Temps GPU médian (ms) de `frames` images de `sprites`.
+fn gpu_median(renderer: &mut OffscreenRenderer, sprites: &[Sprite], frames: usize) -> Result<f64> {
+    let mut times = Vec::with_capacity(frames);
+    // Les premières images chargent les pipelines et les textures.
+    for frame in 0..frames + 10 {
+        renderer.render(&camera(), sprites)?;
+        if let Some(ms) = renderer.gpu_frame_ms().filter(|_| frame >= 10) {
+            times.push(ms);
+        }
+    }
+    times.sort_by(f64::total_cmp);
+    times
+        .get(times.len() / 2)
+        .copied()
+        .context("aucun temps GPU mesuré : cet adaptateur ne sait pas horodater ses passes")
+}
+
+/// Coût GPU de l'interface seule, écran par écran, en 1080p : l'image avec l'écran moins la même
+/// image sans lui (phase 144, critère : moins de 1 ms).
+fn measure(frames: usize, only: Option<&str>) -> Result<()> {
+    const SIZE: (u32, u32) = (1920, 1080);
+    const LIMIT_MS: f64 = 1.0;
+    let (mut world, registry) = demo_world();
+    let (ui, _) = GameUi::load(&mut world, &assets(), None);
+    let mut ui = ui.context("assets/ui introuvable")?;
+    let mut renderer = OffscreenRenderer::new(SIZE.0, SIZE.1)?;
+    let decor = Decor::new(&mut renderer)?;
+    let scene = backdrop(decor.white, decor.disc);
+    let empty = gpu_median(&mut renderer, &scene, frames)?;
+    println!(
+        "décor seul : {empty:.3} ms GPU ({frames} images, {} × {})",
+        SIZE.0, SIZE.1
+    );
+    let mut worst = (0.0f64, "");
+    for (name, stack) in SHOTS {
+        if only.is_some_and(|o| o != *name) {
+            continue;
+        }
+        open_stack(&mut world, stack)?;
+        ui.frame(&mut world, &registry, SIZE, None, false);
+        ui.frame(&mut world, &registry, SIZE, None, false);
+        let mut sprites = scene.clone();
+        sprites.extend(ui.sprites(&world, &mut renderer, &camera(), SIZE)?);
+        let cost = gpu_median(&mut renderer, &sprites, frames)? - empty;
+        println!("{name} : {cost:.3} ms GPU");
+        if cost > worst.0 {
+            worst = (cost, name);
+        }
+    }
+    let verdict = if worst.0 < LIMIT_MS {
+        "tenu"
+    } else {
+        "DÉPASSÉ"
+    };
+    println!(
+        "le plus cher : « {} », {:.3} ms ; seuil de {LIMIT_MS} ms {verdict}",
+        worst.1, worst.0
+    );
+    Ok(())
+}
+
 struct App {
     start: String,
     window: Option<Arc<Window>>,
@@ -345,6 +407,7 @@ fn main() -> Result<()> {
     let mut start = "main".to_owned();
     let mut shots: Option<PathBuf> = None;
     let mut only = None;
+    let mut frames = None;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--screen" => start = args.next().context("--screen attend un nom d'écran")?,
@@ -353,14 +416,27 @@ fn main() -> Result<()> {
                     args.next().context("--screenshots attend un dossier")?,
                 ))
             }
+            "--measure" => {
+                let value = args.next().context("--measure attend un nombre d'images")?;
+                frames = Some(
+                    value
+                        .parse::<usize>()
+                        .context("--measure : entier attendu")?,
+                );
+            }
             "--only" => only = Some(args.next().context("--only attend un nom d'écran")?),
             other => {
-                bail!("option « {other} » inconnue ; options : --screen, --screenshots, --only")
+                bail!(
+                    "option « {other} » inconnue ; options : --screen, --screenshots, --measure, --only"
+                )
             }
         }
     }
     if let Some(dir) = shots {
         return screenshots(&dir, (1280, 720), only.as_deref());
+    }
+    if let Some(frames) = frames {
+        return measure(frames.max(1), only.as_deref());
     }
     let (world, registry) = demo_world();
     let event_loop = EventLoop::new()?;

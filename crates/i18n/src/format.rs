@@ -22,7 +22,7 @@ fn style(language: &str) -> NumberStyle {
         "it" | "pt" => ('.', ',', 4, false),
         "ru" => (NBSP, ',', 4, true),
         "pl" => (NBSP, ',', 5, false),
-        // en, ja, zh…
+        // en, ja, zh, ar, he, hi…
         _ => (',', '.', 4, false),
     };
     NumberStyle {
@@ -33,13 +33,21 @@ fn style(language: &str) -> NumberStyle {
     }
 }
 
-fn group_digits(digits: &str, s: NumberStyle) -> String {
+fn group_digits(language: &str, digits: &str, s: NumberStyle) -> String {
+    // Inde : trois chiffres, puis deux par deux (12,34,567).
+    let indian = language.starts_with("hi");
     if digits.len() < s.min_digits_to_group {
         return digits.to_owned();
     }
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+        let left = digits.len() - i;
+        let boundary = if indian {
+            left == 3 || (left > 3 && left % 2 == 1)
+        } else {
+            left.is_multiple_of(3)
+        };
+        if i > 0 && boundary {
             out.push(s.group);
         }
         out.push(c);
@@ -61,7 +69,7 @@ pub fn format_number(language: &str, value: f64, decimals: usize) -> String {
     if value < 0.0 && text.chars().any(|c| c.is_ascii_digit() && c != '0') {
         out.push('-');
     }
-    out.push_str(&group_digits(int, s));
+    out.push_str(&group_digits(language, int, s));
     if !frac.is_empty() {
         out.push(s.decimal);
         out.push_str(frac);
@@ -75,7 +83,7 @@ pub fn format_integer(language: &str, value: i64) -> String {
     let s = style(language);
     let digits = value.unsigned_abs().to_string();
     let sign = if value < 0 { "-" } else { "" };
-    format!("{sign}{}", group_digits(&digits, s))
+    format!("{sign}{}", group_digits(language, &digits, s))
 }
 
 /// Pourcentage d'une fraction (0.5 → « 50 % » en français, « 50% » en anglais).
@@ -96,7 +104,7 @@ pub fn format_date(language: &str, year: i32, month: u32, day: u32) -> String {
     let base = language.split(['-', '_']).next().unwrap_or(language);
     match base {
         "en" => format!("{month:02}/{day:02}/{year}"),
-        "de" | "ru" | "pl" => format!("{day:02}.{month:02}.{year}"),
+        "de" | "ru" | "pl" | "he" => format!("{day:02}.{month:02}.{year}"),
         "ja" | "zh" | "ko" => format!("{year}/{month:02}/{day:02}"),
         _ => format!("{day:02}/{month:02}/{year}"),
     }
@@ -121,6 +129,7 @@ mod tests {
         assert_eq!(format_number("ja", -1500.25, 2), "-1,500.25");
         assert_eq!(format_integer("ru", -1_000_000), "-1\u{a0}000\u{a0}000");
         assert_eq!(format_integer("pl", 1000), "1000");
+        assert_eq!(format_integer("hi", 1_234_567), "12,34,567");
         assert_eq!(format_percent("fr", 0.5), "50\u{a0}%");
         assert_eq!(format_percent("en", 1.0), "100%");
     }

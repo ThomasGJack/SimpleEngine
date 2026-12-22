@@ -12,7 +12,7 @@
       0,
       0
     ],
-    "background": "#0c0d10@0.6",
+    "background": "scrim@0.6",
     "children": [
       {
         "type": "panel",
@@ -208,13 +208,9 @@
                 "type": "setting",
                 "text": "Fond des sous-titres",
                 "control": {
-                  "type": "slider",
+                  "type": "toggle",
                   "id": "options.accessibility.subtitle_bg",
-                  "value": 60,
-                  "min": 0,
-                  "max": 100,
-                  "step": 5,
-                  "suffix": " %"
+                  "value": true
                 }
               },
               {
@@ -227,7 +223,8 @@
                     "Aucun",
                     "Protanopie",
                     "Deutéranopie",
-                    "Tritanopie"
+                    "Tritanopie",
+                    "Noir et blanc"
                   ],
                   "value": "Aucun"
                 }

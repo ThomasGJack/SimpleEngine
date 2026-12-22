@@ -12,6 +12,8 @@ se_core = { workspace = true, optional = true }
 se_color.workspace = true
 taffy.workspace = true
 ab_glyph.workspace = true
+parley.workspace = true
+unicode-segmentation.workspace = true
 glam.workspace = true
 thiserror.workspace = true
 serde.workspace = true
