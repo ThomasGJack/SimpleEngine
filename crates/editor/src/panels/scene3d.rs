@@ -154,6 +154,7 @@ impl Viewer<'_> {
                 && let Some(mut live) = self.state.engine.world.get_mut::<Transform3d>(e)
             {
                 *live = t;
+                se_ecs::refresh_children(&mut self.state.engine.world, e);
             }
         }
         if (response.drag_stopped() || !response.dragged())

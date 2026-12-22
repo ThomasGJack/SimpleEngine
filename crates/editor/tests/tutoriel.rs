@@ -79,7 +79,7 @@ fn a_beginner_follows_every_step() {
     assert_eq!(step(&mut b), "edit_script");
 
     // Quitter puis reprendre : même projet, même étape, travail compris.
-    call(&mut b, "save_scene", json!({})).unwrap();
+    b.state.save_scene();
     call(&mut b, "tutorial_stop", json!({})).unwrap();
     assert_eq!(step(&mut b), "aucune");
     assert!(call(&mut b, "tutorial_skip", json!({})).is_err());

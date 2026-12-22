@@ -95,6 +95,7 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.setalk` | Modèle de dialogue maison : architecture, fiche du PNJ, lore, versions notées (+ `.setalk.bin` : tokeniseur et poids) | TOML |
 | `.seflow` | Déroulé expliqué d'un script, à côté du `.luau` | JSON |
 | `.setrail` | Trajet enregistré ou généré Sillage (un échantillon par tick : position, rotation, vitesse, entrées) | JSON |
+| `.sesession` | Partie rejouable : état de départ, entrées et empreinte de l'état à chaque tick (reproduire un bug) | JSON |
 | `.seproc` | Graphe de génération procédurale Semis (nœuds, graine) | JSON |
 | `.seface` | Clip de capture faciale Miroir (canaux du visage par image) | JSON |
 | `.sefigure` | Personnage réaliste Figure (corps, visage, peau, cheveux, yeux, dents, tenue) | JSON |
@@ -102,6 +103,7 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.semodpack` | Modpack : liste de mods épinglés par version et empreinte, partageable par fichier ou code court | TOML |
 | `.semod` | Mod d'un jeu : dossier ou archive avec manifeste `mod.toml` (id, semver, compatibilité, dépendances, permissions, signature), `assets/`, `patches/` | Zip + TOML |
 | `.serelief` | Terrain volumique Relief (région, sol de base, sculptures) | JSON |
+| `.semat` | Matériaux réels ajoutés par un jeu ou un mod (`materials/` des assets) : grandeurs avec unité et source, couleur, finitions | TOML |
 
 Scripts : `.luau`. Filtrage 2D : `filter = "nearest" | "linear"` dans le `.seproj`, surchargeable par asset.
 

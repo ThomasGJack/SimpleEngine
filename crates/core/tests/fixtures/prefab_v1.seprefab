@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "name": "caisse",
+      "components": {
+        "Sprite": { "image": "caisse.png", "size": [2.0, 1.0] },
+        "Transform": { "translation": [0.0, 0.5], "rotation": 0.0, "scale": [1.0, 1.0] }
+      }
+    },
+    {
+      "name": "roue",
+      "components": {
+        "Sprite": { "image": "roue.png", "size": [0.5, 0.5] },
+        "Transform": { "translation": [-0.7, 0.0], "rotation": 0.0, "scale": [1.0, 1.0] }
+      }
+    }
+  ]
+}

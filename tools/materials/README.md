@@ -1,0 +1,34 @@
+# Données des matériaux réels
+
+`import_sources.py` construit `crates/matter/data/` (éléments, matériaux, spectres, frottements) à partir de sources libres. Il n'invente rien : une propriété absente des sources reste absente du fichier, et le moteur la rapporte « inconnue ».
+
+`sources.toml` (titre, adresse, licence de chaque source) et `finishes.toml` (finitions) sont écrits à la main ; tout le reste est régénéré.
+
+## Régénérer
+
+```
+pip install pyyaml rdata
+python3 tools/materials/import_sources.py <dossier des sources>
+cargo test -p se_matter
+```
+
+Le dossier des sources contient :
+
+| Dossier | Contenu | Version utilisée |
+|---|---|---|
+| `mx` | paquet PyPI [`mendeleev`](https://pypi.org/project/mendeleev/) dézippé | 1.4.0 |
+| `x` | paquets PyPI dézippés : `colour-science` (`colour/`), `ht`, `materials_compendium`, `pymatgen-core` (`pymatgen_core/`), `pyroomacoustics`, `xraydb` | 0.4.7, 1.2.0, 0.1.2, puis les dernières au 21 décembre 2026 |
+| `rii` | [`polyanskiy/refractiveindex.info-database`](https://github.com/polyanskiy/refractiveindex.info-database) | `e6d15e3` |
+| `fc` | [`FreeCAD/FreeCAD`](https://github.com/FreeCAD/FreeCAD) (fiches `Materials/Standard`) | `f8df2d8` |
+| `pba` | [`AntonPalmqvist/physically-based-api`](https://github.com/AntonPalmqvist/physically-based-api) | `bed520a` |
+| `nico` | [`nicoguaro/material_database`](https://github.com/nicoguaro/material_database) | `3ad37be` |
+| `cr_BIOMASS` | [`cran/BIOMASS`](https://github.com/cran/BIOMASS) (Global Wood Density Database) | `cc39092` |
+
+`raw/` contient les tables recopiées depuis des publications (Wood Handbook de l'USDA, couleurs mesurées de bois, frottements, rebonds) ; chaque fichier cite la sienne en tête.
+
+## Règles
+
+- MatWeb n'est pas utilisable (redistribution interdite) : ses valeurs sont refusées par le script, même recopiées ailleurs.
+- La première source donne la valeur, une seconde source **indépendante** la confirme (`check`). Une table qui recopie la première n'est pas une confirmation.
+- Quand deux sources se contredisent, la marge (`range`) couvre les deux et la note le dit.
+- Une valeur théorique (densité de l'oganesson, par exemple) n'est pas une mesure : elle est écartée.

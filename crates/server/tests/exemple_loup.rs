@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 use se_net::{ClientOptions, MoveInput, NetClient, ServerConfig};
 use server::{GameServer, ServerSetup};
 
+const NAMES: [&str; 2] = ["Alice", "Bob"];
+
 /// Tableau des scores reçu par ce client.
 fn board(client: &NetClient) -> String {
     client
@@ -17,6 +19,25 @@ fn board(client: &NetClient) -> String {
         .find_map(|(_, e)| e.components.get("UiLabel")?["text"].as_str())
         .unwrap_or_default()
         .to_owned()
+}
+
+/// Déplacement vers l'autre joueur, d'après ce que ce client affiche.
+fn chase(client: &NetClient) -> MoveInput {
+    let place = |id: &u32| Some(client.display_transform(*id)?.translation);
+    let mine = client.player();
+    let other = client.entities().iter().find_map(|(id, e)| {
+        let image = e.components.get("Sprite")?["image"].as_str()?;
+        (Some(*id) != mine && image == "images/joueur.png").then_some(id)
+    });
+    let (Some(from), Some(to)) = (mine.as_ref().and_then(place), other.and_then(place)) else {
+        return MoveInput::default();
+    };
+    let axis = |i: usize| match to[i] - from[i] {
+        d if d > 0.3 => 1,
+        d if d < -0.3 => -1,
+        _ => 0,
+    };
+    MoveInput::new(axis(0), axis(1))
 }
 
 fn wolf(board: &str) -> Option<&str> {
@@ -55,8 +76,7 @@ fn the_wolf_role_changes_hands_and_the_runner_scores() {
         },
     )
     .unwrap();
-    let mut clients =
-        ["Alice", "Bob"].map(|name| NetClient::connect(ClientOptions::new(addr, name)).unwrap());
+    let mut clients = NAMES.map(|name| NetClient::connect(ClientOptions::new(addr, name)).unwrap());
 
     let start = Instant::now();
     let mut last = Instant::now();
@@ -69,17 +89,18 @@ fn the_wolf_role_changes_hands_and_the_runner_scores() {
         if first.is_none() {
             first.clone_from(&now_wolf);
         }
-        // Les deux joueurs naissent au même endroit : le loup touche l'autre dès qu'il peut.
-        // Alice s'enfuit ensuite, et marque des points tant qu'elle n'est plus le loup.
+        // Le premier loup court vers l'autre joueur, qui l'attend.
         let changed = first.is_some() && now_wolf.is_some() && first != now_wolf;
-        let flee = if changed || clients[0].player().is_none() {
-            -1
-        } else {
-            0
-        };
         let now = Instant::now();
-        clients[0].update(now - last, MoveInput::new(flee, 0));
-        clients[1].update(now - last, MoveInput::default());
+        for (client, name) in clients.iter_mut().zip(NAMES) {
+            let hunts = !changed && now_wolf.as_deref() == Some(name);
+            let input = if hunts {
+                chase(client)
+            } else {
+                MoveInput::default()
+            };
+            client.update(now - last, input);
+        }
         last = now;
         let texts = clients.each_ref().map(board);
         let scored = |t: &String| points(t, "Alice") + points(t, "Bob") >= 2;

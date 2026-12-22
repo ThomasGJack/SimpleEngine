@@ -271,7 +271,6 @@ fn a_despawned_entity_is_not_called_again() {
     let errors: Vec<_> = host
         .logs
         .entries()
-        .iter()
         .filter(|l| l.level == LogLevel::Error)
         .collect();
     assert!(errors.is_empty(), "{errors:?}");

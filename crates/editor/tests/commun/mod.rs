@@ -2,11 +2,15 @@
 #![allow(dead_code, clippy::unwrap_used)]
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use editor::state::{EditorState, Severity};
 use se_command::EntityId;
 use se_mcp::ToolContent;
 use serde_json::{Value, json};
+
+/// Un dossier par banc : les tests d'un même modèle tournent en parallèle.
+static NEXT: AtomicU32 = AtomicU32::new(0);
 
 /// Éditeur sans fenêtre avec un projet créé dans un dossier temporaire.
 pub struct Bench {
@@ -37,9 +41,10 @@ impl Bench {
     /// Éditeur sans projet.
     pub fn empty(id: &str) -> Self {
         let dir = std::env::temp_dir().join(format!(
-            "se_modele_{}_{}",
+            "se_modele_{}_{}_{}",
             id.replace('-', "_"),
-            std::process::id()
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();

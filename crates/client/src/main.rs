@@ -631,6 +631,10 @@ fn build_engine(options: &Options) -> Result<Engine> {
     se_brain::install_brains(&mut engine, brain_root)?;
     se_brain::living::install_living(&mut engine)?;
     se_brain::talk::ecs::install_talk_engine(&mut engine, &asset_root(options))?;
+    // Matériaux réels (phase 152) : `material.*` et les `.semat` du projet.
+    if let Err(e) = se_script::install_matter(&mut engine.world, &asset_root(options)) {
+        say!("matériaux du projet : {e}");
+    }
     se_terrain::register_terrain_components(&mut engine.registry)?;
     engine
         .world
@@ -669,6 +673,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
         );
         engine.world.insert_non_send(host);
         engine.world.insert_non_send(manager);
+        se_script::add_session_hooks(&mut engine.world);
         engine.add_fixed_systems(run_scripts);
     } else {
         let scripts = options
@@ -683,6 +688,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
                 dir.display()
             );
             engine.world.insert_non_send(host);
+            se_script::add_session_hooks(&mut engine.world);
             engine.add_fixed_systems(run_scripts);
         }
     }
@@ -1025,6 +1031,9 @@ fn print_script_logs(engine: &mut Engine, seq: &mut u64) {
         for message in library.take_messages() {
             say!("{message}");
         }
+    }
+    for fault in engine.take_new_faults() {
+        say!("{fault}");
     }
     if let Some(host) = engine.world.get_non_send::<ScriptHost>() {
         for log in host.logs.since(*seq) {

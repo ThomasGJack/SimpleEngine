@@ -1,66 +1,12 @@
-//! Identifiants d'entité stables, indépendants des index réutilisés par `bevy_ecs`.
+//! Identifiants d'entité dans les commandes ([`EntityId`] est défini dans `se_ecs`).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
-use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
-use se_ecs::{ComponentRegistry, SerializedComponents};
-use serde::{Deserialize, Serialize};
+use se_ecs::{ComponentRegistry, EntityId, IdAllocator, SerializedComponents, find_entity};
 
 use crate::CommandError;
-
-/// Identifiant stable d'une entité (commandes, MCP, journal). Jamais réutilisé.
-#[derive(
-    Component, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
-)]
-#[serde(transparent)]
-pub struct EntityId(pub u64);
-
-impl std::fmt::Display for EntityId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
-
-/// Prochain identifiant libre (ressource ECS). Commence à 1.
-#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct IdAllocator {
-    next: u64,
-}
-
-impl Default for IdAllocator {
-    fn default() -> Self {
-        Self { next: 1 }
-    }
-}
-
-impl IdAllocator {
-    /// Allocateur dont le prochain ID sera `next` (plages d'IDs par éditeur, phase 58).
-    #[must_use]
-    pub fn starting_at(next: u64) -> Self {
-        Self { next: next.max(1) }
-    }
-
-    /// Prochain ID qui sera distribué.
-    #[must_use]
-    pub fn peek(&self) -> u64 {
-        self.next
-    }
-
-    /// Réserve un nouvel identifiant.
-    pub fn allocate(&mut self) -> EntityId {
-        let id = EntityId(self.next);
-        self.next += 1;
-        id
-    }
-
-    /// Garantit que `id` ne sera jamais redistribué.
-    pub fn reserve(&mut self, id: EntityId) {
-        self.next = self.next.max(id.0 + 1);
-    }
-}
 
 /// Donne un [`EntityId`] à chaque entité de scène (au moins un composant enregistré) qui n'en
 /// a pas encore, ex. après un chargement de scène. Renvoie le nombre d'IDs attribués.
@@ -95,7 +41,7 @@ pub fn existing_ids(world: &mut World) -> Vec<EntityId> {
     ids
 }
 
-fn format_ids(ids: &[EntityId]) -> String {
+pub(crate) fn format_ids(ids: &[EntityId]) -> String {
     if ids.is_empty() {
         return "aucun".to_owned();
     }
@@ -106,57 +52,12 @@ fn format_ids(ids: &[EntityId]) -> String {
     out.join(", ")
 }
 
-/// Phase 102 : index `EntityId` → `Entity` (ressource ECS tenue par [`entity_by_id`]).
-///
-/// Chaque entrée est vérifiée avant usage (l'entité existe encore et porte bien cet ID) :
-/// une entité supprimée, recréée ou renumérotée ne peut jamais donner un faux résultat.
-/// Une entrée absente ou périmée reconstruit l'index en un seul parcours. Les scripts, le
-/// MCP et les commandes passent ainsi d'un parcours de toutes les entités par appel à une
-/// recherche directe.
-#[derive(Resource, Debug, Default, Clone)]
-pub struct EntityIndex {
-    map: HashMap<EntityId, Entity>,
-    rebuilds: u64,
-}
-
-impl EntityIndex {
-    /// Reconstructions complètes depuis la création (mesure, tests).
-    #[must_use]
-    pub fn rebuilds(&self) -> u64 {
-        self.rebuilds
-    }
-
-    /// Entrées connues.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.map.len()
-    }
-
-    /// `true` si l'index est vide.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.map.is_empty()
-    }
-}
-
 /// Entité portant `id`.
 ///
 /// # Errors
 /// [`CommandError::EntityNotFound`] avec la liste des IDs existants.
 pub fn entity_by_id(world: &mut World, id: EntityId) -> Result<Entity, CommandError> {
-    if let Some(index) = world.get_resource::<EntityIndex>()
-        && let Some(&entity) = index.map.get(&id)
-        && world.get::<EntityId>(entity) == Some(&id)
-    {
-        return Ok(entity);
-    }
-    // Absente ou périmée : un parcours reconstruit tout l'index.
-    let mut query = world.query::<(Entity, &EntityId)>();
-    let map: HashMap<EntityId, Entity> = query.iter(world).map(|(e, i)| (*i, e)).collect();
-    let found = map.get(&id).copied();
-    let mut index = world.get_resource_or_insert_with(EntityIndex::default);
-    index.map = map;
-    index.rebuilds += 1;
+    let found = find_entity(world, id);
     found.ok_or_else(|| CommandError::EntityNotFound {
         id: id.0,
         existing: format_ids(&existing_ids(world)),
@@ -206,6 +107,8 @@ pub(crate) fn present_components(
 #[cfg(test)]
 mod index_tests {
     #![allow(clippy::unwrap_used)]
+    use se_ecs::EntityIndex;
+
     use super::*;
 
     #[test]
