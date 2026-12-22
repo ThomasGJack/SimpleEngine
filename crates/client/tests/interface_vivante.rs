@@ -158,9 +158,9 @@ fn a_screen_stands_in_the_3d_scene_and_answers_clicks() {
     // Clic du joueur au milieu du bouton, en bas du panneau.
     let aim = |rig: &mut Rig, target: Vec3, click: bool| {
         let world = &mut rig.engine.world;
-        let (camera, _) = pick::camera_view(world, Vec2::ZERO, Vec2::new(16.0, 9.0)).unwrap();
-        let ray = (camera.position, (target - camera.position).normalize());
-        world_panels::pointer(world, &camera, ray, click)
+        let mut view = pick::camera_view(world, Vec2::ZERO, Vec2::new(16.0, 9.0)).unwrap();
+        view.dir = (target.as_dvec3() - view.eye).as_vec3().normalize();
+        world_panels::pointer(world, &view, click)
     };
     let (over, events) = aim(&mut rig, Vec3::new(0.0, 1.14, 0.0), true);
     assert!(over);

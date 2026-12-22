@@ -5,7 +5,7 @@ use glam::Vec3;
 use rapier3d::parry::transformation::vhacd::{VHACD, VHACDParameters};
 use rapier3d::prelude as rp;
 
-use crate::physics3d::{from_v, v};
+use crate::physics3d::{from_v, single, v};
 use crate::points::Shared;
 use crate::{ColliderShape3d, ShapePart3d};
 
@@ -226,7 +226,7 @@ fn hollow(used: &[Vec3], vertices: &[Vec3], triangles: &[[u32; 3]]) -> f32 {
     let Some(shape) = rp::SharedShape::convex_hull(&list) else {
         return 0.0;
     };
-    let around = shape.mass_properties(1.0).mass();
+    let around = single(shape.mass_properties(1.0).mass());
     // Volume signé d'une surface fermée.
     let volume: f32 = triangles
         .iter()

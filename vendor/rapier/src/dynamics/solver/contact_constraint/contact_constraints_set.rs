@@ -6,6 +6,8 @@ use crate::dynamics::solver::contact_constraint::{
 use crate::dynamics::solver::interaction_groups::InteractionGroups;
 use crate::dynamics::{ImpulseJoint, JointAxesMask};
 use crate::math::DVector;
+#[cfg(feature = "dim3")]
+use crate::utils::SolverSimd;
 use parry::math::SimdReal;
 
 #[cfg(feature = "dim3")]
@@ -45,12 +47,12 @@ pub(crate) struct ContactConstraintsSet {
     pub generic_velocity_constraints: Vec<GenericContactConstraint>,
     pub simd_velocity_coulomb_constraints: Vec<ContactWithCoulombFriction<SimdReal>>,
     #[cfg(feature = "dim3")]
-    pub simd_velocity_twist_constraints: Vec<ContactWithTwistFriction<SimdReal>>,
+    pub simd_velocity_twist_constraints: Vec<ContactWithTwistFriction<SolverSimd>>,
 
     pub generic_velocity_constraints_builder: Vec<GenericContactConstraintBuilder>,
     pub simd_velocity_coulomb_constraints_builder: Vec<ContactWithCoulombFrictionBuilder>,
     #[cfg(feature = "dim3")]
-    pub simd_velocity_twist_constraints_builder: Vec<ContactWithTwistFrictionBuilder<SimdReal>>,
+    pub simd_velocity_twist_constraints_builder: Vec<ContactWithTwistFrictionBuilder<SolverSimd>>,
 }
 
 impl ContactConstraintsSet {

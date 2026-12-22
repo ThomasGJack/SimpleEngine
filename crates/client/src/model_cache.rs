@@ -14,6 +14,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::prelude::{Added, Changed, Or, Query, With, Without};
 use bevy_ecs::system::SystemState;
 use bevy_ecs::world::{World, WorldId};
+use glam::DVec3;
 use se_core::{PreviousTransform3d, SceneOrder, interpolated_transform3d};
 use se_ecs::{Animator, EntityId, Heat, Material3d, Model3d, Transform3d};
 use se_render::ModelInstance;
@@ -68,6 +69,8 @@ pub(crate) struct ModelCache {
     /// Objets entre deux positions : leur place dépend de l'instant affiché.
     moving: Vec<Entity>,
     hidden: Option<Entity>,
+    /// Point du monde d'où les places sont mesurées (`SceneModels::origin`).
+    origin: DVec3,
     revision: u64,
     /// Places recalculées à la dernière révision ; `None` : toute la liste a changé.
     moved: Option<Vec<u32>>,
@@ -122,7 +125,7 @@ impl ModelCache {
         &mut self,
         world: &mut World,
         alpha: f32,
-        hidden: Option<Entity>,
+        (hidden, origin): (Option<Entity>, DVec3),
         held: &HashMap<Entity, Transform3d>,
     ) -> Option<(Vec<ModelInstance>, Vec<Entity>)> {
         let watch = match &mut self.watch {
@@ -132,8 +135,9 @@ impl ModelCache {
                 &mut slot.insert((world.id(), SystemState::new(world))).1
             }
         };
-        let usable = std::mem::take(&mut self.ready) && self.hidden == hidden;
-        self.hidden = hidden;
+        let usable =
+            std::mem::take(&mut self.ready) && self.hidden == hidden && self.origin == origin;
+        (self.hidden, self.origin) = (hidden, origin);
         let mut touched = std::mem::take(&mut self.moving);
         let Ok((moved, remade, newly, (models, animated, a, b, c, d, e, f))) = watch.get(world)
         else {
@@ -192,7 +196,8 @@ impl ModelCache {
             let in_hand = held.get(&entity).copied();
             let transform = in_hand
                 .or_else(|| interpolated_transform3d(&entity_ref, alpha))
-                .unwrap_or_default();
+                .unwrap_or_default()
+                .seen_from(origin);
             slot.transform = transform.matrix();
             if let Some(heat) = entity_ref.get::<Heat>() {
                 let glow = crate::effects3d::heat_look(&transform, entity_ref.get(), heat);

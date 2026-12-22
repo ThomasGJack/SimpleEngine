@@ -62,14 +62,22 @@ impl VelocitySolver {
         multibodies: &mut MultibodyJointSet,
     ) {
         self.multibody_roots.clear();
-        self.solver_bodies.clear();
+
+        // SimpleEngine: the body-copy stage overwrites the slot of every rigid body, except the
+        // multibody links. Without any, only the slots after the island need a reset.
+        let has_multibodies = multibodies.iter().next().is_some();
+        let keep = if has_multibodies {
+            0
+        } else {
+            island_bodies.len()
+        };
 
         // The island's rigid bodies, then the awake soft bodies' particles.
         let aligned_solver_bodies_len =
             (island_bodies.len() + num_awake_soft_mass_points).div_ceil(SIMD_WIDTH) * SIMD_WIDTH;
-        self.solver_bodies.resize(aligned_solver_bodies_len);
+        self.solver_bodies.reset(keep, aligned_solver_bodies_len);
 
-        self.solver_vels_increment.clear();
+        self.solver_vels_increment.truncate(keep);
         self.solver_vels_increment
             .resize(aligned_solver_bodies_len, SolverVel::zero());
 
@@ -77,14 +85,15 @@ impl VelocitySolver {
         // skips) read as gyro-disabled.
         #[cfg(feature = "dim3")]
         {
-            self.solver_gyro.clear();
+            self.solver_gyro.truncate(keep);
             self.solver_gyro
                 .resize(aligned_solver_bodies_len, GyroParams::default());
         }
 
         // Assign solver ids to multibodies, and collect the relevant roots.
         let mut multibody_solver_id = 0;
-        for handle in island_bodies {
+        let linked_bodies = if has_multibodies { island_bodies } else { &[] };
+        for handle in linked_bodies {
             if let Some(link) = multibodies.rigid_body_link(*handle).copied() {
                 let multibody = multibodies
                     .get_multibody_mut_internal(link.multibody)

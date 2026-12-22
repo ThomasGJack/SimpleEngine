@@ -91,7 +91,7 @@ pub struct JointConstraintHelper<N: ScalarType> {
     pub ang_err: N::Rotation,
 }
 
-impl<N: ScalarType> JointConstraintHelper<N> {
+impl<N: ScalarType<Element = Real>> JointConstraintHelper<N> {
     pub fn new(
         frame1: &N::Pose,
         frame2: &N::Pose,

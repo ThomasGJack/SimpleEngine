@@ -421,12 +421,12 @@ impl EditorState {
     }
 
     /// Crée un objet courant en `at` et le sélectionne (annulable).
-    pub fn create_object(&mut self, kind: ObjectKind, at: glam::Vec3) {
+    pub fn create_object(&mut self, kind: ObjectKind, at: glam::DVec3) {
         use serde_json::json;
-        let round = |v: f32| (f64::from(v) * 100.0).round() / 100.0;
+        let round = |v: f64| (v * 100.0).round() / 100.0;
         let place = json!({ "translation": [round(at.x), round(at.y), round(at.z)] });
         let components = match kind {
-            ObjectKind::Square => return self.create_entity("carré", [at.x, at.y]),
+            ObjectKind::Square => return self.create_entity("carré", [at.x as f32, at.y as f32]),
             ObjectKind::Cube => json!({
                 "Name": "cube",
                 "Transform3d": place,

@@ -2,14 +2,14 @@
 //! meubles, murs, gravats.
 //!
 //! `parry3d` cherche l'axe qui sépare deux boîtes en tournant chaque axe et chaque sommet
-//! par un quaternion. Ici, tout se lit dans la matrice de rotation relative, trois axes à la
-//! fois, et une face se découpe dans le plan de l'autre. Même test que `parry3d` (15 axes, plus
-//! le coin), mêmes points, mêmes numéros, même ordre : seule la durée change.
+//! par un quaternion. Ici, tout se lit dans la matrice de rotation relative, et une face se
+//! découpe dans le plan de l'autre. Même test que `parry3d` (15 axes, plus le coin), mêmes
+//! points, mêmes numéros, même ordre : seule la durée change.
 //!
 //! Uniquement des additions, produits et racines par composante : même résultat au bit près
 //! sur toutes les machines.
 
-use glam::Vec3A;
+use glam::DVec3;
 use rapier3d::parry::query::details::NormalConstraints;
 use rapier3d::parry::query::{
     ClosestPoints, Contact, ContactManifold, ContactManifoldsWorkspace, DefaultQueryDispatcher,
@@ -21,60 +21,60 @@ use rapier3d::prelude as rp;
 
 /// En dessous de ce sinus, deux arêtes sont parallèles : leur produit vectoriel n'est que du
 /// bruit, et les axes des faces suffisent à les séparer.
-const PARALLEL: f32 = 1.0e-3;
+const PARALLEL: f64 = 1.0e-3;
 
 /// Meilleur axe séparateur : distance le long de l'axe (négative : enfoncement) et direction,
 /// de la première boîte vers la seconde, dans le repère de la première.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Axis {
-    distance: f32,
-    direction: Vec3A,
+    distance: f64,
+    direction: DVec3,
 }
 
 /// Position relative de deux boîtes, prête pour tous les axes.
 struct Gap {
     /// Demi-côtés.
-    half: [Vec3A; 2],
+    half: [DVec3; 2],
     /// Centre de la seconde dans le repère de la première, et l'inverse.
-    center: [Vec3A; 2],
+    center: [DVec3; 2],
     /// Axes de la seconde dans le repère de la première, et l'inverse.
-    axes: [[Vec3A; 3]; 2],
+    axes: [[DVec3; 3]; 2],
 }
 
-fn yzx(v: Vec3A) -> Vec3A {
+fn yzx(v: DVec3) -> DVec3 {
     glam::Vec3Swizzles::yzx(v)
 }
 
-fn zxy(v: Vec3A) -> Vec3A {
+fn zxy(v: DVec3) -> DVec3 {
     glam::Vec3Swizzles::zxy(v)
 }
 
 /// Produit scalaire, sommé toujours dans le même ordre (celui de `glam` dépend du processeur).
-fn dot(a: Vec3A, b: Vec3A) -> f32 {
+fn dot(a: DVec3, b: DVec3) -> f64 {
     let p = a * b;
     p.x + p.y + p.z
 }
 
 /// Produit vectoriel.
-fn cross(a: Vec3A, b: Vec3A) -> Vec3A {
+fn cross(a: DVec3, b: DVec3) -> DVec3 {
     yzx(a) * zxy(b) - zxy(a) * yzx(b)
 }
 
 /// `m` appliquée à `v`, colonne par colonne.
-fn turn(m: &[Vec3A; 3], v: Vec3A) -> Vec3A {
+fn turn(m: &[DVec3; 3], v: DVec3) -> DVec3 {
     m[0] * v.x + m[1] * v.y + m[2] * v.z
 }
 
 /// 1 du signe de chaque composante.
-fn signs(v: Vec3A) -> Vec3A {
-    Vec3A::ONE.copysign(v)
+fn signs(v: DVec3) -> DVec3 {
+    DVec3::ONE.copysign(v)
 }
 
-fn lanes(v: rp::Vector) -> Vec3A {
-    Vec3A::new(v.x, v.y, v.z)
+fn lanes(v: rp::Vector) -> DVec3 {
+    DVec3::new(v.x, v.y, v.z)
 }
 
-fn widen(v: Vec3A) -> rp::Vector {
+fn widen(v: DVec3) -> rp::Vector {
     rp::Vector::new(v.x, v.y, v.z)
 }
 
@@ -84,9 +84,9 @@ impl Gap {
             [rp::Vector::X, rp::Vector::Y, rp::Vector::Z].map(|axis| lanes(pos12.rotation * axis));
         let [x, y, z] = columns;
         let rows = [
-            Vec3A::new(x.x, y.x, z.x),
-            Vec3A::new(x.y, y.y, z.y),
-            Vec3A::new(x.z, y.z, z.z),
+            DVec3::new(x.x, y.x, z.x),
+            DVec3::new(x.y, y.y, z.y),
+            DVec3::new(x.z, y.z, z.z),
         ];
         let center = lanes(pos12.translation);
         Self {
@@ -104,16 +104,16 @@ impl Gap {
         let reach = axes[0].abs() * other.x + axes[1].abs() * other.y + axes[2].abs() * other.z;
         let sign = signs(center);
         let gaps = center.abs() - own - reach;
-        let apart = gaps.cmpge(Vec3A::ZERO);
+        let apart = gaps.cmpge(DVec3::ZERO);
         if apart.bitmask().count_ones() > 1 {
-            let toward = Vec3A::select(
+            let toward = DVec3::select(
                 apart,
-                sign * gaps.max(Vec3A::splat(f32::EPSILON)),
-                Vec3A::ZERO,
+                sign * gaps.max(DVec3::splat(f64::from(f32::EPSILON))),
+                DVec3::ZERO,
             );
             let direction = toward / dot(toward, toward).sqrt();
             // Projection de chaque boîte sur l'axe.
-            let along = |half: Vec3A, d: Vec3A| {
+            let along = |half: DVec3, d: DVec3| {
                 let p = half * d.abs();
                 p.x + p.y + p.z
             };
@@ -129,7 +129,7 @@ impl Gap {
                 best = i;
             }
         }
-        let mut direction = Vec3A::ZERO;
+        let mut direction = DVec3::ZERO;
         direction[best] = sign[best];
         Axis {
             distance: gaps[best],
@@ -146,17 +146,17 @@ impl Gap {
             // Les trois axes `e_i × c` à la fois, un par composante.
             let (c, k, l) = (columns[j], (j + 1) % 3, (j + 2) % 3);
             let (next, last) = (yzx(c), zxy(c));
-            let norm = (next * next + last * last).map(f32::sqrt);
+            let norm = (next * next + last * last).map(f64::sqrt);
             let side = cross(c, t);
             let one = yzx(a) * last.abs() + zxy(a) * next.abs();
             let two = columns[l].abs() * b[k] + columns[k].abs() * b[l];
             let gaps = (side.abs() - one - two) / norm;
             for i in 0..3 {
                 if norm[i] > PARALLEL && best.is_none_or(|b| gaps[i] > b.distance) {
-                    let mut direction = Vec3A::ZERO;
+                    let mut direction = DVec3::ZERO;
                     direction[(i + 1) % 3] = -last[i];
                     direction[(i + 2) % 3] = next[i];
-                    let sign = 1.0_f32.copysign(side[i]);
+                    let sign = 1.0_f64.copysign(side[i]);
                     best = Some(Axis {
                         distance: gaps[i],
                         direction: direction * (sign / norm[i]),
@@ -168,7 +168,7 @@ impl Gap {
     }
 
     /// Axe du contact, ou `None` si les boîtes sont à plus de `reach` mètres.
-    fn axis(&self, reach: f32) -> Option<Axis> {
+    fn axis(&self, reach: f64) -> Option<Axis> {
         let one = self.face(0);
         if one.distance > reach {
             return None;
@@ -178,7 +178,7 @@ impl Gap {
             return None;
         }
         let edges = self.edges();
-        let edge = edges.map_or(f32::MIN, |e| e.distance);
+        let edge = edges.map_or(f64::MIN, |e| e.distance);
         if edge > reach {
             return None;
         }
@@ -194,7 +194,7 @@ impl Gap {
 }
 
 /// Coins d'une face, selon ses deux axes : `parry3d` les numérote dans cet ordre.
-const CORNERS: [[f32; 2]; 4] = [[1.0, 1.0], [-1.0, 1.0], [-1.0, -1.0], [1.0, -1.0]];
+const CORNERS: [[f64; 2]; 4] = [[1.0, 1.0], [-1.0, 1.0], [-1.0, -1.0], [1.0, -1.0]];
 
 /// Face d'une boîte : son axe, les deux axes de son plan, et son côté (1 ou -1).
 #[derive(Clone, Copy)]
@@ -202,7 +202,7 @@ struct Face {
     axis: usize,
     u: usize,
     v: usize,
-    side: f32,
+    side: f64,
     ids: FaceIds,
 }
 
@@ -219,7 +219,7 @@ static FACES: std::sync::LazyLock<[Face; 6]> = std::sync::LazyLock::new(|| {
     let unit = Cuboid::new(rp::Vector::ONE);
     std::array::from_fn(|i| {
         let (axis, side) = (i / 2, if i % 2 == 0 { -1.0 } else { 1.0 });
-        let mut normal = Vec3A::ZERO;
+        let mut normal = DVec3::ZERO;
         normal[axis] = side;
         let feature = unit.support_feature(widen(normal));
         let (u, v) = [(1, 2), (0, 2), (1, 0)][axis];
@@ -239,9 +239,9 @@ static FACES: std::sync::LazyLock<[Face; 6]> = std::sync::LazyLock::new(|| {
 
 impl Face {
     /// Face la plus tournée vers `direction`.
-    fn toward(direction: Vec3A) -> &'static Self {
+    fn toward(direction: DVec3) -> &'static Self {
         let direction = direction.to_array();
-        let d = Vec3A::from_array(direction.map(f32::abs));
+        let d = DVec3::from_array(direction.map(f64::abs));
         let axis = if d.x >= d.y && d.x >= d.z {
             0
         } else if d.y >= d.z {
@@ -253,7 +253,7 @@ impl Face {
     }
 
     /// Point de la face, dans le repère de sa boîte.
-    fn at(&self, half: [f32; 3], u: f32, v: f32) -> [f32; 3] {
+    fn at(&self, half: [f64; 3], u: f64, v: f64) -> [f64; 3] {
         let mut p = [0.0; 3];
         p[self.axis] = self.side * half[self.axis];
         p[self.u] = u;
@@ -269,9 +269,9 @@ const MOST_POINTS: usize = 24;
 /// les numéros qui le suivent d'un pas à l'autre.
 #[derive(Clone, Copy)]
 struct Point {
-    one: [f32; 3],
-    two: [f32; 3],
-    distance: f32,
+    one: [f64; 3],
+    two: [f64; 3],
+    distance: f64,
     ids: (PackedFeatureId, PackedFeatureId),
 }
 
@@ -286,7 +286,7 @@ impl Point {
 
 /// Points de contact entre les deux faces en regard, projetées l'une sur l'autre le long de
 /// `normal` : coins de l'une dans l'autre, puis croisements d'arêtes.
-fn clip(gap: &Gap, normal: Vec3A, mut emit: impl FnMut(Point)) {
+fn clip(gap: &Gap, normal: DVec3, mut emit: impl FnMut(Point)) {
     let one = Face::toward(normal);
     let two = Face::toward(turn(&gap.axes[1], -normal));
     // Lectures composante par composante : des tableaux, moins chers que des vecteurs.
@@ -303,7 +303,7 @@ fn clip(gap: &Gap, normal: Vec3A, mut emit: impl FnMut(Point)) {
     // Hauteur au-dessus de la première face le long de la normale, et position à plat.
     let per_height = 1.0 / normal[one.axis];
     let plane = one.side * half1[one.axis];
-    let flatten = |p: [f32; 3], base: f32| {
+    let flatten = |p: [f64; 3], base: f64| {
         let height = (p[one.axis] - base) * per_height;
         let foot = |i: usize| p[i] - normal[i] * height;
         [foot(one.u), foot(one.v), height]
@@ -314,7 +314,7 @@ fn clip(gap: &Gap, normal: Vec3A, mut emit: impl FnMut(Point)) {
 
     // Coins de la première dans la seconde (vue par la tranche, elle ne couvre rien).
     let det = du[0] * dv[1] - du[1] * dv[0];
-    if det.abs() > f32::EPSILON * c * d {
+    if det.abs() > f64::from(f32::EPSILON) * c * d {
         let inverse = 1.0 / det;
         for (i, [s, t]) in CORNERS.into_iter().enumerate() {
             let (u, v) = (s * a, t * b);
@@ -555,7 +555,7 @@ impl QueryDispatcher for Dispatcher {
 
 #[cfg(test)]
 mod tests {
-    use glam::{EulerRot, Quat};
+    use glam::{DQuat, EulerRot};
 
     use super::*;
 
@@ -565,12 +565,12 @@ mod tests {
     struct Dice(u64);
 
     impl Dice {
-        fn roll(&mut self, low: f32, high: f32) -> f32 {
+        fn roll(&mut self, low: f64, high: f64) -> f64 {
             self.0 = self
                 .0
                 .wrapping_mul(6_364_136_223_846_793_005)
                 .wrapping_add(1_442_695_040_888_963_407);
-            low + (high - low) * ((self.0 >> 40) as f32 / (1u64 << 24) as f32)
+            low + (high - low) * ((self.0 >> 40) as f64 / (1u64 << 24) as f64)
         }
     }
 
@@ -589,7 +589,7 @@ mod tests {
             1 => 1.0e-3,
             _ => 3.0,
         };
-        let q = Quat::from_euler(
+        let q = DQuat::from_euler(
             EulerRot::YXZ,
             dice.roll(-3.0, 3.0),
             dice.roll(-tilt, tilt),
@@ -607,7 +607,7 @@ mod tests {
     /// Mêmes contacts que `parry3d` : même verdict, même axe, mêmes points à l'arrondi près.
     #[test]
     fn same_contacts_as_parry() {
-        const REACH: f32 = 0.02;
+        const REACH: f64 = 0.02;
         let mut dice = Dice(7);
         let (mut touching, mut ties) = (0, 0);
         for i in 0..60_000 {

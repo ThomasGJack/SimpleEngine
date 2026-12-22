@@ -6,7 +6,7 @@
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::{Mut, World};
-use glam::{Mat4, Quat, Vec3};
+use glam::{DVec3, Mat4, Quat, Vec3};
 use se_anim::active_ragdoll::{RagdollSim, step};
 use se_anim::{
     ActiveRagdoll, LocalPose, RagdollState, Skeleton, load_skeleton_glb, mass_center, read_joints,
@@ -48,9 +48,15 @@ impl Stage {
         }
     }
 
+    /// Même scène, posée loin du centre du monde.
+    fn far(mut self, origin: DVec3) -> Self {
+        self.rag.origin = origin;
+        self
+    }
+
     fn solid(&mut self, center: Vec3, half: Vec3, layer: CollisionLayer) {
         self.world.spawn((
-            Transform3d::from_xyz(center.x, center.y, center.z),
+            Transform3d::at(self.rag.origin + center.as_dvec3()),
             Collider3d::new(ColliderShape3d::Box { half_extents: half }).in_layer(layer),
         ));
     }
@@ -106,7 +112,9 @@ impl Stage {
     /// Os dont l'axe est dans un solide : combien un membre s'enfonce-t-il au-delà de sa peau ?
     fn inside(&self) -> Vec<String> {
         let physics = self.world.resource::<Physics3d>();
-        let filter = QueryFilter3d::solid_ground().excluding(self.entity);
+        let filter = QueryFilter3d::solid_ground()
+            .excluding(self.entity)
+            .measured_from(self.rag.origin);
         let probe = ColliderShape3d::Sphere { radius: 0.005 };
         let bones = self.bones();
         let mut found = Vec::new();
@@ -134,8 +142,8 @@ impl Stage {
 }
 
 /// Escalier de 11 marches vers −Z, murs des deux côtés, meubles en bas et sur le palier.
-fn furnished_stairs() -> Stage {
-    let mut s = Stage::new(Vec3::new(0.0, 0.0, -0.3));
+fn furnished_stairs(origin: DVec3) -> Stage {
+    let mut s = Stage::new(Vec3::new(0.0, 0.0, -0.3)).far(origin);
     let (terrain, building) = (CollisionLayer::Terrain, CollisionLayer::Building);
     for i in 0..=10 {
         let top = -0.17 * i as f32;
@@ -221,6 +229,16 @@ fn airborne_body_follows_gravity_within_two_percent() {
 
 #[test]
 fn falls_down_furnished_stairs_and_gets_up() {
+    tumble_down_stairs(DVec3::ZERO);
+}
+
+/// Phase 113 : à 100 km du centre, il se relève aussi à l'écart des murs et des meubles.
+#[test]
+fn gets_up_clear_of_walls_a_hundred_kilometres_away() {
+    tumble_down_stairs(DVec3::new(98.0 * 1024.0, 0.0, -98.0 * 1024.0));
+}
+
+fn tumble_down_stairs(origin: DVec3) {
     // Trois sens de départ (de face, de dos, de côté) et des poussées variées.
     let mut cases = Vec::new();
     for yaw in [0.0f32, 180.0, 90.0] {
@@ -230,14 +248,17 @@ fn falls_down_furnished_stairs_and_gets_up() {
             cases.push((yaw, push.to_array()));
         }
     }
+    let mut failures = Vec::new();
     for (n, (yaw, push)) in cases.into_iter().enumerate() {
-        let mut s = furnished_stairs();
+        let mut s = furnished_stairs(origin);
         s.yaw = yaw;
         let mut states = Vec::new();
         let mut worst = (0.0f32, String::new());
         let mut worst_up = worst.clone();
         let mut inside = Vec::new();
-        let mut shake = 0.0f32;
+        let mut slide = 0.0f32;
+        let mut rest: Vec<(Vec3, f32)> = Vec::new();
+        let mut final_bones = Vec::new();
         let mut last: Option<Vec<Mat4>> = None;
         let mut fastest = 0.0f32;
         let mut fast = String::new();
@@ -287,7 +308,16 @@ fn falls_down_furnished_stairs_and_gets_up() {
                     .map(|((a, b), n)| (a.w_axis.distance(b.w_axis) / DT, &n.name))
                     .fold((0.0, &none), |a, b| if b.0 > a.0 { b } else { a });
                 if down > 4 {
-                    shake = shake.max(speed);
+                    slide = slide.max(speed);
+                    // Trembler, c'est parcourir du chemin sans aller nulle part.
+                    rest.resize(bones.len(), (Vec3::NAN, 0.0));
+                    for ((a, b), (start, path)) in bones.iter().zip(last).zip(&mut rest) {
+                        if start.is_nan() {
+                            *start = b.w_axis.truncate();
+                        }
+                        *path += a.w_axis.distance(b.w_axis);
+                    }
+                    final_bones.clone_from(&bones);
                 }
                 if s.rag.state == RagdollState::GettingUp {
                     if speed > fastest {
@@ -299,24 +329,74 @@ fn falls_down_furnished_stairs_and_gets_up() {
             last = Some(bones);
         }
         println!(
-            "chute {n} ({yaw}°, {push:.1?}) : butée {:.2}° puis {:.2}°, au repos {shake:.3} m/s, relevé {fastest:.2} m/s ({fast}), {:?}, dans le décor {} : {:?}",
+            "chute {n} ({yaw}°, {push:.1?}) : butée {:.2}° puis {:.2}°, au repos {slide:.3} m/s, relevé {fastest:.2} m/s ({fast}), {:?}, dans le décor {} : {:?}",
             worst.0,
             worst_up.0,
             s.rag.state,
             inside.len(),
             &inside[..inside.len().min(4)]
         );
-        assert_eq!(
-            s.rag.state,
-            RagdollState::Standing,
-            "chute {n} : pas relevé"
+        let shake = rest
+            .iter()
+            .zip(&final_bones)
+            .map(|((start, path), end)| path - start.distance(end.w_axis.truncate()))
+            .fold(0.0f32, f32::max);
+        println!("tremblement {shake:.4} m");
+        let mut wrong = |bad: bool, what: String| {
+            if bad {
+                failures.push(what);
+            }
+        };
+        wrong(
+            s.rag.state != RagdollState::Standing,
+            format!("chute {n} : pas relevé"),
         );
-        assert!(worst.0 < 1.0, "chute {n} : {}", worst.1);
-        assert!(worst_up.0 < 1.0, "relevé {n} : {}", worst_up.1);
-        assert!(inside.is_empty(), "chute {n} : {inside:?}");
-        assert!(shake < 0.2, "chute {n} : tremble à {shake} m/s");
-        assert!(fastest < 7.0, "relevé {n} : {fast} à {fastest} m/s");
+        wrong(worst.0 >= 1.0, format!("chute {n} : {}", worst.1));
+        wrong(worst_up.0 >= 1.0, format!("relevé {n} : {}", worst_up.1));
+        wrong(!inside.is_empty(), format!("chute {n} : {inside:?}"));
+        wrong(
+            shake >= 0.03 || slide >= 0.5,
+            format!("chute {n} : tremble sur {shake} m, glisse à {slide} m/s"),
+        );
+        wrong(
+            fastest >= 7.0,
+            format!("relevé {n} : {fast} à {fastest} m/s"),
+        );
     }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// Phase 113 : la même chute, à 100 km du centre du monde.
+#[test]
+fn falls_the_same_a_hundred_kilometres_away() {
+    let far = DVec3::new(98.0 * 1024.0, 0.0, -98.0 * 1024.0);
+    let mut pair = [furnished_stairs(DVec3::ZERO), furnished_stairs(far)];
+    let mut fallen = false;
+    let mut worst = 0.0f32;
+    for tick in 0..40 {
+        for s in &mut pair {
+            if tick == 4 {
+                s.rag.push = [0.4, 0.0, -3.0];
+            }
+            s.step();
+        }
+        let [near, away] = &pair;
+        assert_eq!(near.rag.state, away.rag.state, "tick {tick}");
+        fallen |= near.rag.state == RagdollState::Falling;
+        for (a, b) in near.rag.points.iter().zip(&away.rag.points) {
+            worst = worst.max(Vec3::from(*a).distance(Vec3::from(*b)));
+        }
+        // Identiques avant le premier choc, puis à moins d'un millimètre : les efforts de contact
+        // sont arrondis à 32 bits. Au-delà du tick 20, un tel écart décide d'un contact : la chute
+        // reste la même, au détail près.
+        let limit = match tick {
+            0..12 => 1e-6,
+            12..20 => 1e-3,
+            _ => 0.5,
+        };
+        assert!(worst < limit, "tick {tick} : écart de {worst} m");
+    }
+    assert!(fallen);
 }
 
 /// Bousculé au-dessus du vide (bord de toit, passerelle qui cède) : ses jambes ne le tirent pas

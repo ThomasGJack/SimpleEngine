@@ -19,7 +19,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Or, With, Without};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
-use glam::{Mat4, Vec2, Vec3};
+use glam::{DVec3, Mat4, Vec2, Vec3};
 use se_ecs::{
     Camera3d, MapMarker, MarkerShape, Model3d, Name, Sprite, Tilemap, Transform, Transform3d,
 };
@@ -602,7 +602,7 @@ fn camera_focus(world: &mut World) -> Option<(Vec2, f32)> {
         .iter(world)
         .next()
         .map(|(t, c)| (*t, *c))?;
-    let camera = crate::view3d::to_render_camera(&t, &c);
+    let camera = crate::view3d::to_render_camera(&t, &c, DVec3::ZERO);
     let toward = on_map(camera.target - camera.position);
     Some((on_map(camera.position), heading_of(toward)))
 }
