@@ -5,12 +5,14 @@
 
 use std::sync::Arc;
 
+use bevy_ecs::prelude::World;
 use glam::{EulerRot, Quat, Vec2, Vec3};
+use se_ecs::{EntityId, Transform3d};
 use se_vehicle::controls::{BUTTON_THROTTLE_DOWN, drive_input};
 use se_vehicle::machine::{Core, breach_of};
 use se_vehicle::physics::{initial_state, step};
 use se_vehicle::workshop::{Design, Part, PartKind, describe, example};
-use se_vehicle::{Built, Ground, VehicleKind, VehicleParams, VehicleState};
+use se_vehicle::{Built, Ground, Vehicle, VehicleKind, VehicleParams, VehicleState};
 
 /// Eau sans fin de profondeur donnée, avec vent, courant et houle.
 #[derive(Clone, Copy)]
@@ -424,4 +426,72 @@ fn a_fleet_of_a_hundred_costs_little() {
         println!("{count} × {name} : {ms:.2} ms par tick");
         assert!(ms < 20.0, "{name} : {ms} ms");
     }
+}
+
+/// Aborde un bateau de 6 m par son pareil. `own` et `speed` : vitesses des deux (m/s), `angle` :
+/// entre leurs caps (degrés). Renvoie la plus forte gîte et la gîte finale du premier.
+fn ram(own: f32, speed: f32, angle: f32, offset: f32) -> (f32, f32) {
+    let mut boats = [(); 2].map(|()| Trial::new(&describe("un bateau").unwrap().design, CALM));
+    let yaw = angle.to_radians();
+    let ahead = Vec3::new(-yaw.sin(), 0.0, -yaw.cos());
+    // Rencontre près de l'origine.
+    boats[0].s.position += Vec3::Z * own * 0.5;
+    boats[0].s.velocity = Vec3::NEG_Z * own;
+    boats[0].s.speed = own;
+    boats[1].s.position += Vec3::Z * offset - ahead * (5.0 + speed * 0.5);
+    boats[1].s.yaw = yaw;
+    boats[1].s.velocity = ahead * speed;
+    boats[1].s.speed = speed;
+    let mut world = World::new();
+    let ids = [0, 1].map(|i: usize| {
+        let vehicle = Vehicle {
+            type_name: String::new(),
+            params: boats[i].params.clone(),
+            seats: 0,
+        };
+        world
+            .spawn((
+                EntityId(i as u64 + 1),
+                vehicle,
+                boats[i].s,
+                Transform3d::default(),
+            ))
+            .id()
+    });
+    let (mut most, mut hit) = (0.0f32, false);
+    for _ in 0..200 {
+        for (boat, id) in boats.iter_mut().zip(ids) {
+            let gas = i8::from(boat.s.speed > 1.0);
+            boat.run(0.05, (gas, 0, 0));
+            *world.get_mut::<VehicleState>(id).unwrap() = boat.s;
+        }
+        se_vehicle::vehicle_collisions(&mut world, 0.05);
+        for (boat, id) in boats.iter_mut().zip(ids) {
+            let after = *world.get::<VehicleState>(id).unwrap();
+            hit |= (after.velocity - boat.s.velocity).length() > 0.3;
+            boat.s = after;
+        }
+        most = most.max(boats[0].heel());
+    }
+    assert!(hit, "les bateaux se sont manqués");
+    (most, boats[0].heel())
+}
+
+#[test]
+fn a_small_boat_rammed_from_the_side_heels_and_comes_back() {
+    for speed in [5.0, 8.0, 15.0] {
+        for angle in [90.0, 60.0, 30.0] {
+            for offset in [0.0, 1.5] {
+                let (most, end) = ram(0.0, speed, angle, offset);
+                assert!(
+                    most < 45.0 && end < 10.0,
+                    "abordé à {speed} m/s sous {angle}°, décalé de {offset} m : gîte {most:.0}°, \
+                     puis {end:.0}°"
+                );
+            }
+        }
+    }
+    // Deux coureurs à 54 km/h qui se frottent restent à flot.
+    let (most, end) = ram(15.0, 15.0, 30.0, 0.0);
+    assert!(most < 30.0 && end < 20.0, "gîte {most:.0}°, puis {end:.0}°");
 }
