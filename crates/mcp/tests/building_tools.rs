@@ -24,7 +24,7 @@ impl Harness {
             history: CommandHistory::default(),
             run: RunState::default(),
             log: McpLog::default(),
-            assets: std::env::temp_dir(),
+            assets: std::env::temp_dir().join(format!("se_mcp_building_{}", std::process::id())),
         }
     }
 
@@ -72,6 +72,13 @@ fn ai_builds_furnishes_and_manages_a_house() {
         "property_create",
         json!({ "name": "lot 1", "min": [0, 0], "max": [3, 3] }),
     );
+    // Un projet neuf reçoit le modèle des constructions, sinon tout s'affiche en rose vif.
+    let cube = h.assets.join(se_building::CUBE_MODEL);
+    assert!(cube.is_file());
+    h.call("undo", json!({})).unwrap();
+    assert!(!cube.exists(), "annulé avec la construction");
+    h.call("redo", json!({})).unwrap();
+    assert!(cube.is_file());
     // Un joueur prend la parcelle libre.
     h.ok(
         "property_set_owner",

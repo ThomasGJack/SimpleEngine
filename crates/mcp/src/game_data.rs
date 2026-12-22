@@ -9,6 +9,7 @@ use std::path::{Component, Path, PathBuf};
 use se_i18n::{LocaleFile, Translator};
 use serde_json::{Map, Value, json};
 
+use crate::dispatch::FileChange;
 use crate::{Permission, ToolContent, ToolDef};
 
 type Out = Result<(Vec<ToolContent>, String), String>;
@@ -60,7 +61,6 @@ pub fn defs() -> Vec<ToolDef> {
 pub fn call(assets: &Path, tool: &str, args: &Map<String, Value>) -> Option<Out> {
     Some(match tool {
         "list_translations" => list_translations(assets, args),
-        "set_translation" => set_translation(assets, args),
         "check_sound" => check_sound(assets, args),
         _ => return None,
     })
@@ -127,7 +127,11 @@ fn list_translations(assets: &Path, args: &Map<String, Value>) -> Out {
     )
 }
 
-fn set_translation(assets: &Path, args: &Map<String, Value>) -> Out {
+/// Prépare `set_translation` ; l'appelant écrit le fichier par une commande annulable.
+pub(crate) fn set_translation(
+    assets: &Path,
+    args: &Map<String, Value>,
+) -> Result<FileChange, String> {
     let rel = arg(args, "dir")?;
     let language = arg(args, "language")?;
     let key = arg(args, "key")?;
@@ -162,12 +166,12 @@ fn set_translation(assets: &Path, args: &Map<String, Value>) -> Out {
     }
     file.strings.insert(key.to_owned(), text.to_owned());
     let json = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    se_core::write_atomic(&path, json + "\n").map_err(|e| format!("écriture impossible : {e}"))?;
     let summary = format!("« {key} » = « {text} » ({language})");
-    Ok((vec![ToolContent::Text(summary.clone())], summary))
+    Ok(FileChange {
+        path,
+        contents: (json + "\n").into_bytes(),
+        answer: (vec![ToolContent::Text(summary.clone())], summary),
+    })
 }
 
 fn check_sound(assets: &Path, args: &Map<String, Value>) -> Out {
@@ -205,7 +209,7 @@ mod tests {
     #[test]
     fn translations_create_and_report_missing() {
         let root = temp();
-        let set = |a: Value| call(&root, "set_translation", &args(a)).unwrap();
+        let set = |a: Value| set_translation(&root, &args(a)).and_then(FileChange::write);
         set(json!({"dir": "i18n", "language": "en", "key": "menu.play", "text": "Play", "name": "English"})).unwrap();
         set(json!({"dir": "i18n", "language": "en", "key": "menu.quit", "text": "Quit"})).unwrap();
         let err =

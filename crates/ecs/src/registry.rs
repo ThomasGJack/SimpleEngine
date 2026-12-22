@@ -254,6 +254,8 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::Planting>("Planting");
         let _ = registry.register::<crate::PlantLife>("PlantLife");
         let _ = registry.register::<crate::PlantView>("PlantView");
+        let _ = registry.register::<crate::Wildfire>("Wildfire");
+        let _ = registry.register::<crate::WildfireView>("WildfireView");
         let _ = registry.register::<crate::Herd>("Herd");
         let _ = registry.register::<crate::HerdMember>("HerdMember");
         let _ = registry.register::<crate::IceCover>("IceCover");

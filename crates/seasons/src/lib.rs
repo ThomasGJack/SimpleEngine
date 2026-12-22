@@ -7,6 +7,7 @@
 //! - [`view`] : l'état compact envoyé aux clients ;
 //! - [`animals`] : troupeaux, naissances, migrations et morts ;
 //! - [`water`] : neige au sol et glace des lacs ;
+//! - [`wildfire`] : incendies, de la première herbe aux cimes ;
 //! - [`system`] : tout faire avancer dans le monde, zone par zone.
 //!
 //! Tout avance par jours entiers et ne dépend que de la graine, de la date et de ce qui est
@@ -21,6 +22,7 @@ pub mod species;
 pub mod system;
 pub mod view;
 pub mod water;
+pub mod wildfire;
 
 pub use animals::{ANIMALS, Animal, animal};
 pub use climate::DayWeather;

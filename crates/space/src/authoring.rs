@@ -14,6 +14,7 @@ use serde_json::{Map, Value, json};
 use crate::cabin::{bay_around, berth, foot, gravity_on_board};
 use crate::components::{Cabin, SpaceClock, SpaceFlight, SpacePart, SpaceSystem, Spaceship};
 use crate::frame::Frame;
+use crate::helm::{Helm, HelmKeys, check_free, let_go};
 use crate::homing::on_ground;
 use crate::kepler::Orbit;
 use crate::pilot::{Goal, Phase, Pilot};
@@ -100,6 +101,8 @@ pub struct FlyRequest {
     pub heading: Option<[f64; 3]>,
     /// Largue l'étage du bas.
     pub separate: Option<bool>,
+    /// Touches tenues à la place du pilote ([`crate::helm::KEYS`]), jusqu'au prochain ordre.
+    pub keys: Option<Vec<String>>,
 }
 
 /// Monter à bord ou descendre.
@@ -112,6 +115,8 @@ pub struct BoardRequest {
     pub ship: Option<EntityId>,
     /// Endroit précis, dans les axes du vaisseau (m, pieds).
     pub at: Option<[f32; 3]>,
+    /// `true` : prend les commandes ; `false` : les quitte. Sans `ship`, il reste où il est.
+    pub pilot: Option<bool>,
 }
 
 /// Commande prête à exécuter.
@@ -690,7 +695,7 @@ fn cabin_parts(
 }
 
 /// Lieu où revenir : celui demandé, sinon celui d'où l'on part, sinon le centre du monde.
-fn landing_site(
+pub(crate) fn landing_site(
     world: &mut World,
     flight: &SpaceFlight,
     at: Option<[f64; 3]>,
@@ -729,6 +734,9 @@ fn landing_site(
 /// Vaisseau absent ou détruit, ordre incomplet ou valeur impossible.
 pub fn fly_command(world: &mut World, request: &FlyRequest) -> Result<Plan, String> {
     let entity = ship_entity(world, request.id)?;
+    if let Some(names) = &request.keys {
+        return keys_plan(world, entity, request, names);
+    }
     crate::system::ready(world, entity);
     let mut flight = world.get::<SpaceFlight>(entity).cloned().ok_or(
         "ce vaisseau n'est pas prêt : son plan ou le système d'astres est faux (voir space_state)",
@@ -841,12 +849,41 @@ pub fn fly_command(world: &mut World, request: &FlyRequest) -> Result<Plan, Stri
         said.push(format!("moteur à {:.0} %", c.throttle * 100.0));
     }
     if said.is_empty() {
-        return Err("aucun ordre : donnez « goal » (orbit, dock, land, stop) ou « throttle », « turn », « slide », « hold », « heading », « separate »".into());
+        return Err("aucun ordre : donnez « goal » (orbit, dock, land, stop) ou « throttle », « turn », « slide », « hold », « heading », « separate », « keys »".into());
     }
     Ok(Plan {
         command: set(request.id, "SpaceFlight", json_of(&flight)?),
         id: request.id,
         summary: said.join(", "),
+    })
+}
+
+/// Tient des touches à la place du pilote : le même chemin qu'un joueur en ligne.
+fn keys_plan(
+    world: &World,
+    ship: Entity,
+    request: &FlyRequest,
+    names: &[String],
+) -> Result<Plan, String> {
+    let alone: FlyRequest = serde_json::from_value(json!({ "id": request.id, "keys": names }))
+        .map_err(|e| e.to_string())?;
+    if *request != alone {
+        return Err("« keys » se donne seul, sans autre ordre".into());
+    }
+    if world.get::<Helm>(ship).is_none() {
+        return Err(format!(
+            "personne aux commandes du vaisseau {} : installez un pilote avec space_board et pilot = true",
+            request.id.0
+        ));
+    }
+    let keys = HelmKeys {
+        busy: world.get::<HelmKeys>(ship).is_some_and(|k| k.busy),
+        ..HelmKeys::named(names)?
+    };
+    Ok(Plan {
+        command: set(request.id, "HelmKeys", json_of(&keys)?),
+        id: request.id,
+        summary: format!("touches tenues : {}", keys.names().join(", ")),
     })
 }
 
@@ -872,11 +909,14 @@ fn undock_plan(world: &mut World, id: EntityId) -> Result<Plan, String> {
 /// Vaisseau sans intérieur, en vol pour descendre, ou entité sans position 3D.
 pub fn board_command(world: &mut World, request: &BoardRequest) -> Result<Plan, String> {
     let entity = entity_by_id(world, request.id).map_err(|e| e.to_string())?;
+    if request.ship.is_none() && request.pilot.is_some() {
+        return helm_plan(world, entity, request);
+    }
     let mut t = world
         .get::<Transform3d>(entity)
         .copied()
         .ok_or_else(|| format!("l'entité {} n'a pas de Transform3d", request.id.0))?;
-    let (place, summary) = match request.ship {
+    let (place, mut summary) = match request.ship {
         Some(ship) => (
             berth(world, ship, request.at.map(Vec3::from))?,
             format!("à bord du vaisseau {}", ship.0),
@@ -884,11 +924,80 @@ pub fn board_command(world: &mut World, request: &BoardRequest) -> Result<Plan, 
         None => (foot(world, entity)?, "au pied du vaisseau".to_owned()),
     };
     t.set_position(place);
+    let mut command = set(request.id, "Transform3d", json_of(&t)?);
+    if let Some(ship) = request.ship.filter(|_| request.pilot == Some(true)) {
+        summary.push_str(", aux commandes");
+        let mut commands = vec![command];
+        commands.extend(take_commands(world, entity, request.id, ship)?);
+        command = Command::Batch {
+            label: "espace : monter aux commandes".into(),
+            commands,
+        };
+    }
     Ok(Plan {
-        command: set(request.id, "Transform3d", json_of(&t)?),
+        command,
         id: request.id,
         summary,
     })
+}
+
+/// Prend ou quitte les commandes, sans bouger.
+fn helm_plan(world: &mut World, entity: Entity, request: &BoardRequest) -> Result<Plan, String> {
+    let who = request.id;
+    let (vessel, ship) = crate::cabin::ship_of(world, entity).ok_or_else(|| {
+        format!(
+            "l'entité {} n'est à bord d'aucun vaisseau : donnez « ship »",
+            who.0
+        )
+    })?;
+    let (commands, summary) = if request.pilot == Some(true) {
+        (
+            take_commands(world, entity, who, ship)?,
+            format!("aux commandes du vaisseau {}", ship.0),
+        )
+    } else {
+        if world.get::<Helm>(vessel).is_none_or(|h| h.pilot != who) {
+            return Err(format!(
+                "l'entité {} ne pilote pas le vaisseau {}",
+                who.0, ship.0
+            ));
+        }
+        let flight = let_go(world, vessel).ok_or("ce vaisseau n'est pas prêt")?;
+        let mut commands = vec![set(ship, "SpaceFlight", json_of(&flight)?)];
+        for name in ["Helm", "HelmKeys"] {
+            commands.push(Command::RemoveComponent {
+                id: ship,
+                name: name.into(),
+            });
+        }
+        (commands, format!("commandes du vaisseau {} libres", ship.0))
+    };
+    Ok(Plan {
+        command: Command::Batch {
+            label: "espace : commandes".into(),
+            commands,
+        },
+        id: who,
+        summary,
+    })
+}
+
+fn take_commands(
+    world: &mut World,
+    entity: Entity,
+    who: EntityId,
+    ship: EntityId,
+) -> Result<Vec<Command>, String> {
+    let vessel = ship_entity(world, ship)?;
+    check_free(world, who, vessel)?;
+    let name = world
+        .get::<Name>(entity)
+        .map_or_else(|| format!("entité {}", who.0), |n| n.0.clone());
+    let helm = Helm { pilot: who, name };
+    Ok(vec![
+        set(ship, "Helm", json_of(&helm)?),
+        set(ship, "HelmKeys", json_of(&HelmKeys::default())?),
+    ])
 }
 
 fn goal_text(pilot: &Pilot) -> String {
@@ -1002,6 +1111,11 @@ fn describe_ship(
             .collect();
         aboard.sort_by_key(|v| v["id"].as_u64());
         out["cabin"] = json!({ "center": center.to_array(), "gravity": gravity, "door": ship.cabin.map(|c| c.door), "aboard": aboard });
+    }
+    if let Some(helm) = world.get::<Helm>(entity) {
+        let keys = world.get::<HelmKeys>(entity).map(HelmKeys::names);
+        out["helm"] =
+            json!({ "pilot": helm.pilot, "name": helm.name, "keys": keys.unwrap_or_default() });
     }
     if let Goal::Dock { target } = flight.pilot.goal
         && !matches!(flight.pilot.phase, Phase::Done)

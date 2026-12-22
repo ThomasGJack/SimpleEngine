@@ -7,6 +7,7 @@ use se_command::EntityId;
 use se_space::authoring::{
     Plan, board_command, describe, fly_command, ship_command, system_command,
 };
+use se_space::helm::KEYS;
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, json_text};
@@ -45,7 +46,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "space_ship",
-            description: "Crée un vaisseau complet (sans `id`), avec ses pièces, son moteur et un intérieur où l'on marche, ou modifie celui de l'entité `id`. `kind` : rocket (fusée à deux étages et capsule, va en orbite et en revient), shuttle (navette de science-fiction, pilotage facile, sans consommation), lander (module d'atterrissage) ou station (sans moteur). `position` : endroit du sol où il est posé, ou `orbit` {altitude en m, inclination et ahead en degrés} pour partir en orbite ronde. `plan` change des réglages : stages [{mass, fuel, thrust, exhaust, length}], width, thrusters, turning, shield, landing_speed, piloting (real ou arcade), cruise. `cabin` : gravity (m/s² à bord, 9,81), felt (true = la pesanteur vraiment ressentie), door. L'origine de l'entité est le nez du vaisseau, qui est aussi son amarre. Annulable.",
+            description: "Crée un vaisseau complet (sans `id`), avec ses pièces, son moteur et un intérieur où l'on marche, ou modifie celui de l'entité `id`. `kind` : rocket (fusée à deux étages et capsule, va en orbite et en revient), shuttle (navette de science-fiction, pilotage facile, sans consommation), lander (module d'atterrissage) ou station (sans moteur). `position` : endroit du sol où il est posé, ou `orbit` {altitude en m, inclination et ahead en degrés} pour partir en orbite ronde. `plan` change des réglages : stages [{mass, fuel, thrust, exhaust, length}], width, thrusters, turning, shield, landing_speed, piloting (real ou arcade), cruise. `cabin` : gravity (m/s² à bord, 9,81), felt (true = la pesanteur vraiment ressentie), door, open (true = en ligne, F fait monter, piloter et descendre ; false = seuls vos scripts et outils le font). L'origine de l'entité est le nez du vaisseau, qui est aussi son amarre. Annulable.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
@@ -70,7 +71,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "space_fly",
-            description: "Pilote le vaisseau `id`. Le plus simple : `goal`, que l'ordinateur de bord exécute seul : orbit (à `altitude` m, 400 000 par défaut), dock (rejoint et accroche le vaisseau `target`), land (choisit le bon moment, freine, rentre dans l'air et se pose à l'endroit du décollage, ou à `at` [x, y, z] du monde), stop. Un goal undock détache. À la main : `throttle` 0 à 1, `turn` et `slide` de −1 à 1 selon les axes du vaisseau (Y vers le nez), `hold` (free, steady, prograde, retrograde, up), `heading` : direction visée dans le monde, `separate` : largue l'étage du bas. Suivez avec space_state après des `step`. Annulable.",
+            description: "Pilote le vaisseau `id`. Le plus simple : `goal`, que l'ordinateur de bord exécute seul : orbit (à `altitude` m, 400 000 par défaut), dock (rejoint et accroche le vaisseau `target`), land (choisit le bon moment, freine, rentre dans l'air et se pose à l'endroit du décollage, ou à `at` [x, y, z] du monde), stop. Un goal undock détache. À la main : `throttle` 0 à 1, `turn` et `slide` de −1 à 1 selon les axes du vaisseau (Y vers le nez), `hold` (free, steady, prograde, retrograde, up), `heading` : direction visée dans le monde, `separate` : largue l'étage du bas. `keys`, seul : tient les touches du pilote installé avec space_board, comme un joueur en ligne, jusqu'au prochain appel ([] relâche tout). Suivez avec space_state après des `step`. Annulable.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
@@ -83,7 +84,8 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                     "turn": unit3,
                     "hold": { "type": "string", "enum": ["free", "steady", "prograde", "retrograde", "up"] },
                     "heading": vec3,
-                    "separate": { "type": "boolean" }
+                    "separate": { "type": "boolean" },
+                    "keys": { "type": "array", "items": { "type": "string", "enum": KEYS }, "maxItems": 11 }
                 }),
                 &["id"],
             ),
@@ -91,12 +93,13 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "space_board",
-            description: "Fait monter l'entité `id` (joueur, PNJ, caisse) à bord du vaisseau `ship`, à la porte ou à l'endroit `at` (m, dans les axes du vaisseau). On y marche normalement, en vol aussi. Sans `ship`, elle descend au pied de son vaisseau posé. Annulable.",
+            description: "Fait monter l'entité `id` (joueur, PNJ, caisse) à bord du vaisseau `ship`, à la porte ou à l'endroit `at` (m, dans les axes du vaisseau). On y marche normalement, en vol aussi. Sans `ship`, elle descend au pied de son vaisseau posé. `pilot` : true la met aux commandes (un seul pilote par vaisseau), false les lui fait quitter ; sans `ship`, elle reste où elle est à bord. Un joueur connecté fait tout cela avec F. Annulable.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
                     "ship": { "type": "integer", "minimum": 1 },
-                    "at": vec3
+                    "at": vec3,
+                    "pilot": { "type": "boolean" }
                 }),
                 &["id"],
             ),
@@ -104,7 +107,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "space_state",
-            description: "Mesure le ciel et les vaisseaux (un seul avec `id`) : altitude, vitesse, orbite (point bas, point haut, durée d'un tour en minutes, inclinaison), carburant, réserve de vitesse delta_v, étages, température de la coque, g ressentis, étape de l'ordinateur de bord et sa difficulté éventuelle, amarrage, passagers avec leur place à bord. Pour une capture de l'intérieur, `eye` et `look_at` = cabin.center + un point dans les axes du vaisseau.",
+            description: "Mesure le ciel et les vaisseaux (un seul avec `id`) : altitude, vitesse, orbite (point bas, point haut, durée d'un tour en minutes, inclinaison), carburant, réserve de vitesse delta_v, étages, température de la coque, g ressentis, étape de l'ordinateur de bord et sa difficulté éventuelle, amarrage, pilote et touches qu'il tient (helm), passagers avec leur place à bord. Pour une capture de l'intérieur, `eye` et `look_at` = cabin.center + un point dans les axes du vaisseau.",
             schema: object(json!({ "id": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Permission::Read,
         },
