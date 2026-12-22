@@ -15,10 +15,10 @@ se_physics.workspace = true
 bevy_ecs.workspace = true
 glam.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
 anyhow.workspace = true
 
 [lints]
