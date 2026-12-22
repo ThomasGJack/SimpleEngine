@@ -1151,6 +1151,7 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "Liquides réels : cuves, lacs, flottaison, reflets",
     ),
     ("heat", "Chaleur et feu : allumer, éteindre, mesurer"),
+    ("electric", "Électricité : brancher, couper, réparer, mesurer"),
     (
         "destruction",
         "Casse et corps mous : murs, vitres, caisses, objets déformables",

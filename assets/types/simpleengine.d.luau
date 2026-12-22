@@ -172,6 +172,20 @@ declare heat: {
     glow: (celsius: number) -> {celsius: number, color: {number}, luminance_cd_per_m2: number, visible: boolean},
 }
 
+-- Électricité : brancher, couper, réparer, mesurer
+declare electric: {
+    -- Crée, règle ou répare un appareil : battery, generator, lamp, motor, heater, resistor, appliance, switch, fuse, breaker, transformer, electromagnet ou socket.
+    device: (args: {id: EntityId?, name: string?, position: {number}?, kind: string?, sealed: boolean?, repair: boolean?, volts: number?, watts: number?, watt_hours: number?, charge: number?, rechargeable: boolean?, ohms: number?, on: boolean?, earthed: boolean?, lamp: string?, rpm: number?, load: number?, blocked: boolean?, closed: boolean?, amps: number?, differential: number?, primary: number?, secondary: number?, turns: number?, pole: number?}) -> EntityId,
+    -- Relie deux appareils (deux fils : aller et retour) ou règle un câble ; section en mm².
+    cable: (args: {id: EntityId?, name: string?, from: EntityId?, to: EntityId?, from_pole: string?, to_pole: string?, material: string?, section: number?, wires: number?, length: number?, path: {{number}}?, insulated: boolean?, cut: boolean?}) -> EntityId,
+    -- Crée un aimant permanent ou aimante un objet : il tire le fer, l'acier et les autres aimants.
+    magnet: (args: {id: EntityId?, name: string?, position: {number}?, tesla: number?, size: {number}?}) -> EntityId,
+    -- Fait tomber la foudre autour d'un point, sur ce qui dépasse le plus ; renvoie l'éclair.
+    strike: (args: {position: {number}, kiloamps: number?}) -> EntityId,
+    -- Tensions, courants, puissances, températures et pannes de tous les circuits, ou d'un seul appareil.
+    state: (args: {id: EntityId?}) -> {devices: {any}, cables: {any}, faults: {any}, shocked: {any}, problems: {string}, total: any, listed: boolean, active_circuits: number, last_strike: any},
+}
+
 -- Casse et corps mous : murs, vitres, caisses, objets déformables
 declare destruction: {
     -- Crée un objet cassable (wall, pane, floor, crate, vase, block), rend cassable un objet existant ou le répare. Sa résistance est celle de sa matière réelle.

@@ -15,6 +15,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (4)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
+- [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
@@ -182,6 +183,18 @@ L'objet prend feu (true) ou s'éteint (false) ; position : centre des flammes. U
 function on_fire(self: EntityId, burning: boolean, position: Vec3)
     if burning then
         log.warn("au feu !", position)
+    end
+end
+```
+
+### on_power
+
+Un appareil électrique se met en marche (true) ou s'arrête (false) ; fault : la panne en clair (fusible fondu, court-circuit, grillé…), sinon nil.
+
+```lua
+function on_power(self: EntityId, on: boolean, fault: string?)
+    if fault then
+        log.warn("panne :", fault)
     end
 end
 ```
@@ -942,6 +955,65 @@ Couleur d'un objet chauffé à cette température (loi de Planck).
 ```lua
 local rouge = heat.glow(800).color
 log.info(rouge[1], rouge[2], rouge[3])
+```
+
+## electric
+
+Électricité : brancher, couper, réparer, mesurer.
+
+### electric.device
+
+`electric.device(args: {id: EntityId?, name: string?, position: {number}?, kind: string?, sealed: boolean?, repair: boolean?, volts: number?, watts: number?, watt_hours: number?, charge: number?, rechargeable: boolean?, ohms: number?, on: boolean?, earthed: boolean?, lamp: string?, rpm: number?, load: number?, blocked: boolean?, closed: boolean?, amps: number?, differential: number?, primary: number?, secondary: number?, turns: number?, pole: number?}): EntityId`
+
+Crée, règle ou répare un appareil : battery, generator, lamp, motor, heater, resistor, appliance, switch, fuse, breaker, transformer, electromagnet ou socket.
+
+```lua
+local bouton = electric.device({ kind = "switch", position = { 0, 1, 0 } })
+electric.device({ id = bouton, closed = true })
+```
+
+### electric.cable
+
+`electric.cable(args: {id: EntityId?, name: string?, from: EntityId?, to: EntityId?, from_pole: string?, to_pole: string?, material: string?, section: number?, wires: number?, length: number?, path: {{number}}?, insulated: boolean?, cut: boolean?}): EntityId`
+
+Relie deux appareils (deux fils : aller et retour) ou règle un câble ; section en mm².
+
+```lua
+local secteur = electric.device({ kind = "generator" })
+local lampe = electric.device({ kind = "lamp", position = { 3, 2, 0 } })
+electric.cable({ from = secteur, to = lampe, section = 1.5 })
+```
+
+### electric.magnet
+
+`electric.magnet(args: {id: EntityId?, name: string?, position: {number}?, tesla: number?, size: {number}?}): EntityId`
+
+Crée un aimant permanent ou aimante un objet : il tire le fer, l'acier et les autres aimants.
+
+```lua
+electric.magnet({ position = { 0, 2, 0 }, tesla = 1.3 })
+```
+
+### electric.strike
+
+`electric.strike(args: {position: {number}, kiloamps: number?}): EntityId`
+
+Fait tomber la foudre autour d'un point, sur ce qui dépasse le plus ; renvoie l'éclair.
+
+```lua
+electric.strike({ position = { 10, 0, 5 } })
+```
+
+### electric.state
+
+`electric.state(args: {id: EntityId?}): {devices: {any}, cables: {any}, faults: {any}, shocked: {any}, problems: {string}, total: any, listed: boolean, active_circuits: number, last_strike: any}`
+
+Tensions, courants, puissances, températures et pannes de tous les circuits, ou d'un seul appareil.
+
+```lua
+for _, panne in electric.state({}).faults do
+    log.warn(panne.id, panne.why)
+end
 ```
 
 ## destruction
