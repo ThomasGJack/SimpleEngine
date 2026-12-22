@@ -1,0 +1,44 @@
+# Finitions : état de surface d'un matériau. La rugosité est un réglage de rendu de
+# SimpleEngine (0 = miroir, 1 = mat), pas une mesure.
+version = 1
+
+[[finish]]
+id = "raw"
+name_fr = "Brut"
+name_en = "Raw"
+aliases = ["brute", "mat"]
+roughness = 0.85
+
+[[finish]]
+id = "polished"
+name_fr = "Poli"
+name_en = "Polished"
+aliases = ["polie", "lisse", "ciré", "verni"]
+roughness = 0.06
+
+[[finish]]
+id = "brushed"
+name_fr = "Brossé"
+name_en = "Brushed"
+aliases = ["brossée", "satiné"]
+roughness = 0.32
+
+[[finish]]
+id = "planed"
+name_fr = "Raboté"
+name_en = "Planed"
+aliases = ["rabotée", "poncé"]
+roughness = 0.6
+
+[[finish]]
+id = "cast"
+name_fr = "Brut de fonderie"
+name_en = "As cast"
+roughness = 0.7
+
+[[finish]]
+id = "rusted"
+name_fr = "Rouillé"
+name_en = "Rusted"
+aliases = ["rouillée", "rouille", "rusty"]
+roughness = 0.9

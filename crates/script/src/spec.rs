@@ -818,6 +818,10 @@ pub const API_MODULES: &[(&str, &str)] = &[
     ("message", "Messages entre scripts"),
     ("zone", "Qui est dans une zone"),
     ("physics", "Rayons, vitesses, poussées"),
+    (
+        "material",
+        "Matériaux réels : poids, frottement, son, aspect",
+    ),
     ("camera", "Caméra du jeu"),
     ("ui", "Écrans et menus du jeu"),
     ("nav", "Déplacement des personnages"),

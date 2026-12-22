@@ -106,6 +106,7 @@ La [référence de l'API](API-Luau) liste chaque fonction avec ses types, une ex
 | `entity.attach`, `entity.detach`, `entity.parent`, `entity.children` | Faire suivre un objet par un autre : une roue suit sa voiture |
 | `timer`, `message`, `zone` | Attendre, parler aux autres scripts, savoir qui est là |
 | `physics` | Lancer un rayon, trouver ce qui est autour d'un point, pousser, changer une vitesse ou la gravité |
+| `material` | Donner une vraie matière à un objet (chêne, acier, béton…) : poids, frottement, son, aspect |
 | `camera` | Placer la caméra, lui faire suivre un personnage, zoomer |
 | `ui` | Ouvrir et fermer un écran, lire et changer ses valeurs |
 | `nav` | Envoyer un personnage quelque part en évitant les obstacles |

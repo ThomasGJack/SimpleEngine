@@ -1,0 +1,149 @@
+# Fichier produit par tools/materials/import_sources.py : ne pas l'éditer à la main.
+version = 1
+family = "glass"
+temperature = 293.15
+
+[[material]]
+id = "glass"
+name_fr = "Verre à vitre"
+name_en = "Soda-lime glass"
+aliases = ["verre", "vitre", "verre sodocalcique", "float glass"]
+tags = ["glass", "mineral"]
+finish = "polished"
+shading = "glass"
+spectrum = "soda_lime"
+sound_absorption = { value = [0.08, 0.04, 0.03, 0.03, 0.02, 0.02, 0.02], unit = "1 (125 Hz à 8 kHz)", source = "vorlander", note = "Single pane of glass, 3 mm" }
+density = { value = 2400.0, unit = "kg/m3", source = "pnnl-15870", range = [2400.0, 2485.0], check = { value = 2485.0, source = "ashby-ranges" } }
+young_modulus = { value = 65.65, unit = "GPa", source = "wikipedia-young", range = [47.7, 83.6], check = { value = 70.0, source = "openstax-young" } }
+poisson_ratio = { value = 0.24, unit = "1", source = "wikipedia-poisson", range = [0.18, 0.3] }
+tensile_strength = { value = 41.0, unit = "MPa", source = "wikipedia-strength", range = [41.0, 99.5], check = { value = 99.5, source = "ashby-ranges" } }
+compressive_strength = { value = 1196.0, unit = "MPa", source = "ashby-ranges", range = [264.0, 2129.0] }
+fracture_toughness = { value = 1.1, unit = "MPa.m^0.5", source = "ashby-ranges", range = [0.5, 1.7] }
+hardness_mohs = { value = 5.5, unit = "Mohs", source = "wikipedia-mohs" }
+specific_heat = { value = 750.0, unit = "J/(kg.K)", source = "en-12524", range = [750.0, 840.0], check = { value = 840.0, source = "wikipedia-heat" }, note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 1.0, unit = "W/(m.K)", source = "en-12524", range = [1.0, 1.6], check = { value = 1.6, source = "ashby-ranges" } }
+thermal_expansion = { value = 2.286, unit = "1e-6/K", source = "ashby-ranges", range = [0.55, 9.5] }
+electrical_resistivity = { value = 2.828e14, unit = "ohm.m", source = "ashby-ranges", range = [8.0e9, 1.0e19] }
+emissivity = { value = 0.95, unit = "1", source = "wikipedia-emissivity" }
+ior = { value = 1.523, unit = "1", source = "refractiveindex", note = "à 590 nm" }
+
+[[material]]
+id = "glass_bronze"
+name_fr = "Verre teinté bronze"
+name_en = "Bronze tinted glass"
+tags = ["glass", "mineral"]
+finish = "polished"
+shading = "glass"
+spectrum = "soda_lime_bronze"
+ior = { value = 1.523, unit = "1", source = "refractiveindex", note = "à 590 nm" }
+
+[[material]]
+id = "glass_green"
+name_fr = "Verre teinté vert"
+name_en = "Green tinted glass"
+tags = ["glass", "mineral"]
+finish = "polished"
+shading = "glass"
+spectrum = "soda_lime_green"
+ior = { value = 1.523, unit = "1", source = "refractiveindex", note = "à 590 nm" }
+
+[[material]]
+id = "glass_grey"
+name_fr = "Verre teinté gris"
+name_en = "Grey tinted glass"
+tags = ["glass", "mineral"]
+finish = "polished"
+shading = "glass"
+spectrum = "soda_lime_grey"
+ior = { value = 1.523, unit = "1", source = "refractiveindex", note = "à 590 nm" }
+
+[[material]]
+id = "borosilicate_glass"
+name_fr = "Verre borosilicate"
+name_en = "Borosilicate glass"
+aliases = ["pyrex"]
+tags = ["glass", "mineral"]
+finish = "polished"
+shading = "glass"
+spectrum = "bk7"
+spectrum_note = "spectre du verre optique N-BK7, un borosilicate"
+density = { value = 2230.0, unit = "kg/m3", source = "pnnl-15870" }
+ior = { value = 1.517, unit = "1", source = "refractiveindex", note = "à 590 nm" }
+
+[[material]]
+id = "fused_silica"
+name_fr = "Silice fondue"
+name_en = "Fused silica"
+aliases = ["verre de quartz", "quartz glass"]
+tags = ["glass", "mineral"]
+finish = "polished"
+shading = "glass"
+spectrum = "fused_silica"
+density = { value = 2200.0, unit = "kg/m3", source = "pnnl-15870", check = { value = 2200.0, source = "en-12524" } }
+specific_heat = { value = 750.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 1.4, unit = "W/(m.K)", source = "en-12524" }
+ior = { value = 1.458, unit = "1", source = "refractiveindex", note = "à 590 nm" }
+
+[[material]]
+id = "lead_glass"
+name_fr = "Verre au plomb"
+name_en = "Lead glass"
+aliases = ["cristal"]
+tags = ["glass", "mineral"]
+finish = "polished"
+shading = "glass"
+color = { value = [0.815, 0.791, 0.624], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 6220.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "glass_mosaic"
+name_fr = "Mosaïque de verre"
+name_en = "Glass mosaic"
+tags = ["glass", "mineral"]
+finish = "polished"
+color = { value = [0.114, 0.342, 0.392], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2000.0, unit = "kg/m3", source = "en-12524" }
+specific_heat = { value = 750.0, unit = "J/(kg.K)", source = "en-12524", note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 1.2, unit = "W/(m.K)", source = "en-12524" }
+
+[[material]]
+id = "foam_glass"
+name_fr = "Verre cellulaire"
+name_en = "Foam glass"
+tags = ["foam", "mineral"]
+finish = "raw"
+color = { value = [0.0685, 0.0742, 0.0802], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 128.0, unit = "kg/m3", source = "pnnl-15870", range = [128.0, 130.0], check = { value = 130.0, source = "ashrae" } }
+specific_heat = { value = 750.0, unit = "J/(kg.K)", source = "ashrae" }
+thermal_conductivity = { value = 0.048, unit = "W/(m.K)", source = "ashrae" }
+
+[[material]]
+id = "fibreglass_e"
+name_fr = "Fibre de verre E"
+name_en = "E-glass fibre"
+tags = ["glass", "mineral"]
+finish = "raw"
+color = { value = [0.776, 0.791, 0.761], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2570.0, unit = "kg/m3", source = "pnnl-15870", range = [2570.0, 2580.0], check = { value = 2580.0, source = "freecad" } }
+tensile_strength = { value = 3445.0, unit = "MPa", source = "freecad" }
+compressive_strength = { value = 1080.0, unit = "MPa", source = "freecad" }
+
+[[material]]
+id = "fibreglass_c"
+name_fr = "Fibre de verre C"
+name_en = "C-glass fibre"
+tags = ["glass", "mineral"]
+finish = "raw"
+color = { value = [0.776, 0.791, 0.761], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2540.0, unit = "kg/m3", source = "pnnl-15870" }
+
+[[material]]
+id = "fibreglass_s2"
+name_fr = "Fibre de verre S2"
+name_en = "S2-glass fibre"
+tags = ["glass", "mineral"]
+finish = "raw"
+color = { value = [0.776, 0.791, 0.761], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 2460.0, unit = "kg/m3", source = "freecad" }
+tensile_strength = { value = 4890.0, unit = "MPa", source = "freecad" }
+compressive_strength = { value = 1600.0, unit = "MPa", source = "freecad" }

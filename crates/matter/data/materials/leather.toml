@@ -1,0 +1,20 @@
+# Fichier produit par tools/materials/import_sources.py : ne pas l'éditer à la main.
+version = 1
+family = "leather"
+temperature = 293.15
+
+[[material]]
+id = "leather"
+name_fr = "Cuir"
+name_en = "Leather"
+tags = ["leather"]
+finish = "raw"
+color = { value = [0.195, 0.0685, 0.0242], unit = "sRGB linear", source = "simpleengine", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 930.0, unit = "kg/m3", source = "ashby-ranges", range = [810.0, 1050.0] }
+young_modulus = { value = 0.3, unit = "GPa", source = "ashby-ranges", range = [0.1, 0.5] }
+yield_strength = { value = 7.5, unit = "MPa", source = "ashby-ranges", range = [5.0, 10.0] }
+tensile_strength = { value = 23.0, unit = "MPa", source = "ashby-ranges", range = [20.0, 26.0] }
+fracture_toughness = { value = 4.0, unit = "MPa.m^0.5", source = "ashby-ranges", range = [3.0, 5.0] }
+thermal_conductivity = { value = 0.16, unit = "W/(m.K)", source = "ashby-ranges", range = [0.15, 0.17] }
+thermal_expansion = { value = 6.5, unit = "1e-6/K", source = "ashby-ranges", range = [2.0, 11.0] }
+electrical_resistivity = { value = 10.0, unit = "ohm.m", source = "ashby-ranges", range = [1.0, 100.0] }

@@ -6,7 +6,7 @@ use se_input::InputState;
 use se_input::gilrs::{Axis, Button};
 use serde::{Deserialize, Serialize};
 
-use crate::{XrError, XrPose};
+use crate::{EyeFov, XrError, XrPose};
 
 /// Main gauche ou droite.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -59,6 +59,15 @@ pub struct ControllerState {
     pub buttons: u8,
 }
 
+/// Un œil tel que le runtime du casque le donne.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct TrackedEye {
+    /// Pose de l'œil dans l'espace de jeu.
+    pub pose: XrPose,
+    /// Champ de vision réel de l'écran de cet œil.
+    pub fov: EyeFov,
+}
+
 /// Ce que le casque donne à chaque image, dans l'espace de jeu (origine au sol, au centre
 /// de la zone du joueur).
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
@@ -70,6 +79,10 @@ pub struct XrFrame {
     pub head: XrPose,
     /// Manettes (gauche, droite).
     pub controllers: [ControllerState; 2],
+    /// Yeux (gauche, droit) donnés par le runtime. `None` (casque simulé) : calculés depuis
+    /// la tête, l'écart des yeux de `xr.toml` et un champ typique.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub eyes: Option<[TrackedEye; 2]>,
 }
 
 impl XrFrame {
@@ -119,6 +132,7 @@ impl SimulatedHeadset {
                 head_tracked: true,
                 head: XrPose::at(Vec3::new(0.0, eyes, 0.0), 0.0),
                 controllers: [hand(-0.2), hand(0.2)],
+                eyes: None,
             },
             haptics: Vec::new(),
         }

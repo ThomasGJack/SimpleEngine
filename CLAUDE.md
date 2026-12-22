@@ -54,6 +54,7 @@ SimpleEngine est le moteur de jeu de **SimpleGames** : 2D et 3D, écrit en Rust,
 | Réseau | `renet2` (UDP) + réplication par composants |
 | Persistance | PostgreSQL via `sqlx` |
 | Audio | `kira` (bus musique, effets, UI) |
+| Réalité virtuelle | OpenXR par `openxr` et `ash`, uniquement dans `crates/openxr` |
 | Physique | `rapier2d` / `rapier3d` |
 | Données | `serde`, `serde_json`, `toml` ; hot reload `notify` ; images `image` ; 3D `gltf` (.glb) |
 | Steam | `steamworks` dans `crates/platform`, derrière une feature |
@@ -102,6 +103,7 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.semodpack` | Modpack : liste de mods épinglés par version et empreinte, partageable par fichier ou code court | TOML |
 | `.semod` | Mod d'un jeu : dossier ou archive avec manifeste `mod.toml` (id, semver, compatibilité, dépendances, permissions, signature), `assets/`, `patches/` | Zip + TOML |
 | `.serelief` | Terrain volumique Relief (région, sol de base, sculptures) | JSON |
+| `.semat` | Matériaux réels ajoutés par un jeu ou un mod (`materials/` des assets) : grandeurs avec unité et source, couleur, finitions | TOML |
 
 Scripts : `.luau`. Filtrage 2D : `filter = "nearest" | "linear"` dans le `.seproj`, surchargeable par asset.
 

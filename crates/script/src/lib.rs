@@ -42,6 +42,7 @@ mod game;
 mod host;
 mod log;
 mod luatype;
+mod matter;
 mod spec;
 mod spec_std;
 mod state;
@@ -75,6 +76,7 @@ pub use host::{
 };
 pub use log::{LogLevel, ScriptLog, ScriptLogs};
 pub use luatype::{LuaType, TypeList};
+pub use matter::install_matter;
 pub use spec::{
     API_EVENTS, API_MODULES, API_TYPES, ApiEvent, ApiFunction, ApiParam, ApiSpec, ApiType, api,
     api_functions, base_api, definitions, markdown, module_doc,

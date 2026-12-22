@@ -102,6 +102,7 @@ impl Fixture {
         se_anim::register_anim_components(&mut engine.registry).unwrap();
         se_nav::install_nav(&mut engine).unwrap();
         se_script_api::install(&mut engine).unwrap();
+        se_script::install_matter(&mut engine.world, assets).unwrap();
         se_brain::install_brains(&mut engine, assets.join("resources")).unwrap();
         se_brain::living::install_living(&mut engine).unwrap();
         se_brain::talk::ecs::install_talk_engine(&mut engine, assets).unwrap();

@@ -114,6 +114,20 @@ declare physics: {
     set_gravity: (gravity: Vec2 | Vec3) -> (),
 }
 
+-- Matériaux réels : poids, frottement, son, aspect
+declare material: {
+    -- Donne une matière réelle à une entité : poids, frottement, rebond, son et aspect.
+    apply: (args: {entity: EntityId, material: string, finish: string?, wet: boolean?}) -> {material: string, finish: string, physics: any, assumptions: {string}},
+    -- Fiche d'un matériau : grandeurs avec unité, marge et source, et propriétés inconnues.
+    info: (args: {material: string}) -> any,
+    -- Frottement et rebond entre deux matériaux, à sec, mouillés ou lubrifiés.
+    contact: (args: {a: string, b: string, surface: ("dry" | "wet" | "lubricated")?}) -> {static_friction: any, kinetic_friction: any, restitution: any},
+    -- Fiche d'un élément du tableau périodique, par symbole, nom ou numéro.
+    element: (args: {element: string}) -> any,
+    -- Identifiants des matériaux dont le nom contient query, le plus proche d'abord.
+    list: (args: {query: string?, family: string?}) -> {string},
+}
+
 -- Caméra du jeu
 declare camera: {
     -- Caméra du jeu, ou nil s'il n'y en a pas encore.

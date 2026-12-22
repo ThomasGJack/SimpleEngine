@@ -36,10 +36,12 @@ mod environment;
 mod error;
 mod hierarchy;
 mod id;
+mod layers;
 mod lights;
 mod maille;
 mod material;
 mod material_text;
+mod real_material;
 mod registry;
 mod render_settings;
 mod scatter;
@@ -66,6 +68,9 @@ pub use hierarchy::{
     world_transform,
 };
 pub use id::{EntityId, EntityIndex, IdAllocator, ensure_id, find_entity};
+pub use layers::{
+    LayerKind, LayerMask, Layered, MAX_MATERIAL_LAYERS, MaterialLayer, layered_material_from_text,
+};
 pub use lights::{PointLight, ReflectionProbe};
 pub use maille::Maille;
 pub use material::{
@@ -74,6 +79,7 @@ pub use material::{
     RayTracing, RenderStyle, Shading, Style, Upscaler,
 };
 pub use material_text::{Parsed, effect_from_text, material_from_text};
+pub use real_material::RealMaterial;
 pub use registry::{ComponentRegistry, DecodedComponent, SerializedComponents};
 pub use render_settings::{
     AntiAliasingMode, BloomOverride, CadenceOverride, ColorGradingOverride, ContactShadowsOverride,
@@ -81,7 +87,7 @@ pub use render_settings::{
     LueurModeOption, LueurOverride, MotionBlurOverride, MyriadeOverride, RayTracingOverride,
     ReflectionsOverride, RenderInfo, RenderQuality, RenderSettings, ShadowFilterMode,
     ShadowsOverride, SimpleEffectOverride, SsaoOverride, SsrOverride, StreamingOverride,
-    TonemapMode, VignetteOverride,
+    TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
 };
 pub use scatter::ScatterField;
 pub use ui_label::UiLabel;

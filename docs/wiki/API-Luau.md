@@ -12,6 +12,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [message](#message) : Messages entre scripts (4)
 - [zone](#zone) : Qui est dans une zone (2)
 - [physics](#physics) : Rayons, vitesses, poussées (9)
+- [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [camera](#camera) : Caméra du jeu (5)
 - [ui](#ui) : Écrans et menus du jeu (6)
 - [nav](#nav) : Déplacement des personnages (7)
@@ -602,6 +603,66 @@ Change la gravité : deux nombres pour le monde 2D, trois pour le monde 3D.
 
 ```lua
 physics.set_gravity({ 0, -1.62, 0 }) -- comme sur la Lune
+```
+
+## material
+
+Matériaux réels : poids, frottement, son, aspect.
+
+### material.apply
+
+`material.apply(args: {entity: EntityId, material: string, finish: string?, wet: boolean?}): {material: string, finish: string, physics: any, assumptions: {string}}`
+
+Donne une matière réelle à une entité : poids, frottement, rebond, son et aspect.
+
+```lua
+local pose = material.apply({ entity = self, material = "chêne", finish = "raboté" })
+log.info(pose.material, pose.physics.density.value, "kg/m3")
+```
+
+### material.info
+
+`material.info(args: {material: string}): any`
+
+Fiche d'un matériau : grandeurs avec unité, marge et source, et propriétés inconnues.
+
+```lua
+local fiche = material.info({ material = "acier" })
+log.info(fiche.name_fr, fiche.properties.density.value, fiche.properties.density.unit)
+```
+
+### material.contact
+
+`material.contact(args: {a: string, b: string, surface: ("dry" | "wet" | "lubricated")?}): {static_friction: any, kinetic_friction: any, restitution: any}`
+
+Frottement et rebond entre deux matériaux, à sec, mouillés ou lubrifiés.
+
+```lua
+local pneu = material.contact({ a = "caoutchouc", b = "béton", surface = "wet" })
+log.info("adhérence", pneu.static_friction.value)
+```
+
+### material.element
+
+`material.element(args: {element: string}): any`
+
+Fiche d'un élément du tableau périodique, par symbole, nom ou numéro.
+
+```lua
+local fer = material.element({ element = "fer" })
+log.info(fer.symbol, fer.number)
+```
+
+### material.list
+
+`material.list(args: {query: string?, family: string?}): {string}`
+
+Identifiants des matériaux dont le nom contient query, le plus proche d'abord.
+
+```lua
+for _, id in material.list({ query = "chêne" }) do
+    log.info(id)
+end
 ```
 
 ## camera

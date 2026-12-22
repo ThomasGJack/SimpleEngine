@@ -141,6 +141,8 @@ impl EditorState {
         se_anim::register_anim_components(&mut engine.registry)?;
         se_pixel::register_pixel_components(&mut engine.registry)?;
         se_audio::register_audio_components(&mut engine.registry)?;
+        // Phase 84 : objets à prendre à la main en VR.
+        se_xr::register_xr_components(&mut engine.registry)?;
         se_mcp::install_populate(&mut engine)?;
         se_terrain::register_terrain_components(&mut engine.registry)?;
         engine
@@ -160,6 +162,7 @@ impl EditorState {
         std::fs::create_dir_all(&scripts)?;
         let mut host = ScriptHost::new(scripts, engine.registry.clone())?;
         let watch_error = host.watch().err();
+        let matter_error = se_script::install_matter(&mut engine.world, &assets_root).err();
         engine.world.insert_non_send(host);
         se_script::add_session_hooks(&mut engine.world);
         engine.add_fixed_systems(run_scripts);
@@ -208,6 +211,9 @@ impl EditorState {
             autosave_offer: None,
         };
         state.flush_game_messages();
+        if let Some(e) = matter_error {
+            state.say(Severity::Warn, format!("matériaux du projet : {e}"));
+        }
         if let Some(e) = watch_error {
             state.say(
                 Severity::Warn,
