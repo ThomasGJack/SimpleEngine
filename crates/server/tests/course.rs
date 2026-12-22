@@ -169,7 +169,13 @@ fn play(sentence: &str, count: usize) {
         // La route du joueur est celle du serveur : la prédiction ne dérape pas.
         let stats = client.vehicles.stats();
         assert!(stats.reconciliations > 50, "{stats:?}");
-        assert!(stats.max_correction < 2.5, "{stats:?}");
+        // Seul un replacement par le serveur déplace le véhicule d'un coup.
+        let slot = state.slot as usize;
+        let put = cars(&mut server)[slot].1.respawns > 0;
+        assert!(
+            put || stats.max_correction < 2.5,
+            "{sentence} {slot} {stats:?}"
+        );
         let mut cars = client.engine.world.query::<&se_vehicle::Vehicle>();
         assert_eq!(cars.iter(&client.engine.world).count(), count);
     }

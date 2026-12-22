@@ -5,7 +5,7 @@
 //! la physique est la même. Sa force règle sa vitesse en virage et sa vitesse de pointe.
 
 use se_net::MoveInput;
-use se_vehicle::{CarParams, VehicleState};
+use se_vehicle::{CarParams, VehicleKind, VehicleState};
 
 use crate::track::{Projection, SHOULDER, Track};
 
@@ -108,6 +108,21 @@ impl Driver {
     }
 }
 
+/// Couloir préféré (m, positif à droite) du véhicule placé en `slot` sur la grille, pour une
+/// route de demi-largeur `half`. Une moto ou un bateau touché tombe ou se retourne : chacun
+/// reste de son côté au départ. Les voitures se suivent d'assez près.
+#[must_use]
+pub fn lane(kind: VehicleKind, slot: u32, half: f32) -> f32 {
+    let share = (slot as f32 * 0.382).fract();
+    let widest = match kind {
+        VehicleKind::Boat => half * 0.5,
+        VehicleKind::Moto => 2.5,
+        _ => return (share - 0.5) * 1.6,
+    };
+    let side = if slot.is_multiple_of(2) { -1.0 } else { 1.0 };
+    side * widest * (0.3 + 0.7 * share)
+}
+
 /// Autre voiture vue par un pilote.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Traffic {
@@ -185,11 +200,11 @@ pub fn drive(
         allowed = allowed.min((2.0 * brake * left).sqrt());
     }
 
-    // Un bateau glisse sur l'eau et réagit tard : il lui faut plus d'espace.
-    let (margin, beside, ahead) = if craft.steering == Steering::Helm {
-        (3.0, car.length + 6.0, 9.0 + v)
-    } else {
-        (0.9, car.length + 1.0, 9.0)
+    // Un bateau glisse sur l'eau et réagit tard ; une moto touchée tombe : plus d'espace.
+    let (margin, beside, ahead) = match craft.steering {
+        Steering::Helm => (3.0, car.length + 6.0, 9.0 + v),
+        Steering::Lean(_) => (1.5, car.length + 3.0, 9.0 + v * 0.5),
+        Steering::Wheel | Steering::Rudder(..) => (0.9, car.length + 1.0, 9.0),
     };
 
     // Voiture lente devant : passer du côté le plus large, sinon suivre.

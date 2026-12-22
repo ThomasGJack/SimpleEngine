@@ -1873,7 +1873,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Passer de la terre à l'eau | Tous les véhicules suivent celui du joueur ; le tracé est gardé s'il reste praticable, sinon refait | « Finalement, des bateaux » doit suffire |
 | Circuit sur l'eau | 26 m de large, bouées rouges à gauche et vertes à droite, boudin flottant si les barrières sont demandées | Un bateau dérape et réagit tard ; les couleurs sont celles du balisage vu en remontant un chenal |
 | Freinage en virage | La part de freinage et d'accélération baisse avec l'inclinaison (ABS et antipatinage de virage) | Au clavier, freiner est tout ou rien : toute moto se couchait en une seconde |
-| Pilotes de bateau | Un couloir chacun et 3 m de marge ; les gaz restent mis en virage | Un choc de côté retourne un hors-bord ; sans hélice qui pousse, il ne tourne plus |
+| Pilotes | À moto et en bateau, chacun garde son côté de la grille et laisse plus de marge ; un bateau garde les gaz en virage | Une moto touchée tombe ; un choc de côté retourne un hors-bord ; sans hélice qui pousse, il ne tourne plus |
 | Bateau retourné | Remis à flot au bout de 2 s, pour le joueur comme pour l'IA | Il ne se redresse pas tout seul |
 | Moto tombée | Se relève d'un coup de gaz ; l'écran le dit | Le joueur garde la main, sans touche à apprendre |
 | Voilier, camion, avion | Pas dans les courses ; `notes` le dit et le jeu prend le plus proche | Régate à la voile et course en l'air demandent d'autres règles |

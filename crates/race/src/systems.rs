@@ -18,11 +18,11 @@ use se_ecs::{Camera3d, EcsError, SerializedComponents, Transform3d};
 use se_net::{Bot, Player};
 use se_script::{AudioRequest, ScriptActions, ScriptAudio};
 use se_vehicle::{
-    Ground, GroundResource, Seats, Surface, Vehicle, VehicleControls, VehicleHits, VehicleParams,
-    VehicleState,
+    Ground, GroundResource, Seats, Surface, Vehicle, VehicleControls, VehicleHits, VehicleKind,
+    VehicleParams, VehicleState,
 };
 
-use crate::driver::{Driver, Traffic, drive};
+use crate::driver::{Driver, Traffic, drive, lane};
 use crate::ground::RaceGround;
 use crate::hud::{clock_text, update_hud};
 use crate::scene::{SceneTrack, ground_on, read_track};
@@ -450,7 +450,6 @@ fn race_before(world: &mut World) {
                 target.map(|t| (track.advance(at.s, t.0), t.1, t.2)),
                 autopilot,
                 at.sample.half,
-                ground.water,
             );
             let chasing = game.mode == RaceMode::Pursuit && view.car.slot > 0;
             let input = drive(
@@ -495,7 +494,6 @@ fn pilot(
     target: Option<(f32, f32, f32)>,
     autopilot: bool,
     half: f32,
-    water: bool,
 ) -> Driver {
     if view.car.traffic {
         return Driver {
@@ -532,8 +530,7 @@ fn pilot(
     }
     Driver {
         skill: (skill + spread).clamp(0.4, 1.0),
-        // Sur l'eau, la place ne manque pas : chacun son couloir.
-        offset: ((nth * 0.382).fract() - 0.5) * if water { half } else { 1.6 },
+        offset: lane(view.params.kind(), view.car.slot, half),
         limit: f32::INFINITY,
     }
 }
@@ -637,8 +634,7 @@ fn rows(list: &[CarView]) -> Vec<Row> {
 
 /// Coque en l'air ou bateau couché sur le flanc : il ne se redresse pas tout seul.
 fn overturned(view: &CarView) -> bool {
-    view.params.kind() == se_vehicle::VehicleKind::Boat
-        && view.state.roll.cos() * view.state.pitch.cos() < 0.2
+    view.params.kind() == VehicleKind::Boat && view.state.roll.cos() * view.state.pitch.cos() < 0.2
 }
 
 /// Consigne affichée à qui est tombé.
@@ -707,7 +703,9 @@ fn progress(
         // Un bateau est chez lui dans l'eau.
         let wet = !ground.water && s.has(se_vehicle::FLAG_IN_WATER);
         let stuck = s.ground_speed() < 1.0 && !view.remote && !p.human;
-        p.lost = if far || wet || stuck || over {
+        // Moto relevée à contresens, ou voiture qui pousse un mur : elle bouge sans avancer.
+        let astray = forward < 1.0 && !view.remote && !p.human;
+        p.lost = if far || wet || stuck || over || astray {
             p.lost + dt
         } else {
             0.0
@@ -741,7 +739,7 @@ fn progress(
         } else {
             3.0
         };
-        let free = matches!(game.mode, RaceMode::FreeRoam) && !wet && !stuck && !over;
+        let free = matches!(game.mode, RaceMode::FreeRoam) && !wet && !stuck && !over && !astray;
         if asked || (p.lost > limit && !free) {
             p.lost = 0.0;
             p.respawns += 1;
