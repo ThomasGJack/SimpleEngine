@@ -70,7 +70,7 @@ function suivi() {
 /* Feuille de route : trois temps, domaines, horizon (données de ROADMAP.md via se_sync.py) */
 const DOMAINES = [
   { id: "lumiere", nom: "Lumière et rendu", texte: "Éclairage, matériaux, ciel, ray tracing et styles graphiques.", img: "/img/rendu_couchant.jpg", lettres: ["E", "F", "G", "R", "RT", "AC", "AN"] },
-  { id: "physique", nom: "Physique", texte: "Objets, contacts, destruction, fluides, chaleur et électricité.", img: "/media/clips/mur-briques.jpg", lettres: ["AB"] },
+  { id: "physique", nom: "Physique", texte: "Objets, contacts, destruction, fluides, chaleur et électricité.", img: "/media/clips/mur-materiaux.jpg", lettres: ["AB"] },
   { id: "vehicules", nom: "Véhicules", texte: "Voitures, motos, bateaux, avions et vaisseaux réalistes.", img: "/media/clips/course-pluie.jpg", lettres: ["AM"] },
   { id: "monde", nom: "Mondes et terrains", texte: "Monde ouvert, terrain, génération procédurale et ressources.", img: "/img/semis_vue_aerienne.jpg", lettres: ["H", "T", "AG"] },
   { id: "personnages", nom: "Personnages", texte: "Créateur, animation, foules et corps crédibles.", img: "/img/perso_foule.jpg", lettres: ["I", "S", "AD"] },
