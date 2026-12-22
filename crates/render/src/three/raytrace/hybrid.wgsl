@@ -1,5 +1,5 @@
 // Phase 104 — Rayons : reflets et occlusion ambiante ray tracés depuis le G-buffer
-// (profondeur + normales/rugosité de la scène tramée), et path tracing temps réel.
+// (profondeur + normales/rugosité de la scène tramée).
 // Requêtes de rayons wgpu : marche sur tout GPU qui annonce le ray tracing matériel.
 enable wgpu_ray_query;
 //#vertex_return_enable
@@ -15,10 +15,9 @@ struct Params {
     sky: vec4<f32>,
     // Taille de la sortie (l, h), numéro d'image, drapeaux (1 reflets, 2 AO, 4 mi-résolution).
     opts: vec4<u32>,
-    // x : portée AO (m), y : rugosité max des reflets, z : rayons AO, w : rebonds (path).
+    // x : portée AO (m), y : rugosité max des reflets, z : rayons AO.
     tune: vec4<f32>,
-    // Taille du G-buffer (l, h), échantillons déjà accumulés (path), rayons par pixel
-    // multipliés (captures : image unique, sans historique).
+    // Taille du G-buffer (l, h), inutilisé, rayons par pixel multipliés (captures : image unique, sans historique).
     full: vec4<u32>,
 };
 
@@ -30,8 +29,6 @@ struct Params {
 @group(0) @binding(5) var hdr_tex: texture_2d<f32>;
 @group(0) @binding(6) var refl_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(7) var ao_out: texture_storage_2d<rgba16float, write>;
-@group(0) @binding(8) var accum_in: texture_2d<f32>;
-@group(0) @binding(9) var accum_out: texture_storage_2d<rgba32float, write>;
 
 var<private> seed: u32;
 
@@ -265,58 +262,4 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         textureStore(refl_out, vec2<i32>(id.xy), out);
     }
-}
-
-// Path tracing temps réel : un échantillon par pixel et par image, accumulé tant que la
-// vue ne change pas (`full.z` = échantillons déjà dans `accum_in`).
-@compute @workgroup_size(8, 8)
-fn cs_path(@builtin(global_invocation_id) id: vec3<u32>) {
-    let size = params.opts.xy;
-    if id.x >= size.x || id.y >= size.y {
-        return;
-    }
-    init_seed(id.xy, params.full.z * 7919u);
-    let to_light = -normalize(params.sun_dir.xyz);
-    let spp = max(params.full.w, 1u);
-    var total = vec3<f32>(0.0);
-    for (var s = 0u; s < spp; s++) {
-    let jitter = vec2<f32>(rand(), rand());
-    let uv = (vec2<f32>(id.xy) + jitter) / vec2<f32>(size);
-    let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-    let far = params.inv_view_proj * vec4<f32>(ndc, 1.0, 1.0);
-    var dir = normalize(far.xyz / far.w - params.camera.xyz);
-    var origin = params.camera.xyz;
-    var throughput = vec3<f32>(1.0);
-    var radiance = vec3<f32>(0.0);
-    let bounces = u32(params.tune.w);
-    for (var b = 0u; b <= bounces; b++) {
-        let hit = trace(origin, dir, 100000.0);
-        if !hit.found {
-            radiance += throughput * sky(dir);
-            break;
-        }
-        let p = origin + dir * hit.t + hit.normal * 0.002;
-        let n_dot_l = dot(hit.normal, to_light);
-        if params.sun_dir.w > 0.5 && n_dot_l > 0.0 && !occluded(p, to_light, 100000.0) {
-            radiance += throughput * hit.color * params.sun_color.rgb * (n_dot_l / 3.14159265);
-        }
-        throughput *= hit.color;
-        // Roulette russe après deux rebonds.
-        if b >= 2u {
-            let keep = clamp(max(throughput.r, max(throughput.g, throughput.b)), 0.05, 1.0);
-            if rand() > keep {
-                break;
-            }
-            throughput /= keep;
-        }
-        origin = p;
-        dir = cosine_dir(hit.normal);
-    }
-    total += min(radiance, vec3<f32>(64.0));
-    }
-    let n = f32(params.full.z);
-    let m = f32(spp);
-    let prev = textureLoad(accum_in, vec2<i32>(id.xy), 0);
-    let acc = select((prev.rgb * n + total) / (n + m), total / m, params.full.z == 0u);
-    textureStore(accum_out, vec2<i32>(id.xy), vec4<f32>(acc, 1.0));
 }

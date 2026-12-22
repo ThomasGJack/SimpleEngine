@@ -97,6 +97,11 @@ impl ClothSystem {
         }
     }
 
+    /// Le GPU a été perdu (phase 120) : les tissus repartent de leur pose.
+    pub fn gpu_lost(&mut self) {
+        self.states.clear();
+    }
+
     /// Temps réel écoulé depuis l'appel précédent (borné entre 1/300 et 1/30 s).
     pub fn tick(&mut self) -> f32 {
         let now = std::time::Instant::now();

@@ -6,15 +6,14 @@
 //!   bougent, refaite à chaque image ; chaque rayon interroge les deux, l'image est la même
 //!   qu'avec une seule ;
 //! - ombres du soleil par requête de rayon dans le shader PBR (`shadow_rt.wgsl`) ;
-//! - path tracing des captures ([`PathTracer`], `path_trace.wgsl`) ;
 //! - phase 104 (« Rayons ») : ombres douces, reflets, occlusion ambiante, path tracing temps
-//!   réel et débruitage (`hybrid.rs`).
+//!   réel et débruitage (`hybrid.rs`). Le path tracing lui-même (temps réel et captures) est
+//!   l'image de référence de la phase 149 (`three::reference`).
 //!
 //! Sur un GPU sans ray tracing, rien de ce module n'est créé : le rendu garde la carte
 //! d'ombre et la capture classique (voir [`crate::GpuContext::ray_tracing`]).
 
 mod hybrid;
-mod path;
 
 use std::collections::HashMap;
 
@@ -22,8 +21,6 @@ use glam::Mat4;
 
 pub use hybrid::RayTracingStats;
 pub(crate) use hybrid::{GBuffer, HybridOutput, HybridRequest, HybridTracer, PathRequest, RtFrame};
-pub(crate) use path::TraceView;
-pub use path::{PathTraceSettings, PathTracer};
 
 /// BLAS d'un maillage et la description de sa géométrie.
 struct MeshBlas {
@@ -39,7 +36,18 @@ pub(crate) struct TraceInstance {
     pub mesh: usize,
     pub transform: Mat4,
     pub color: [f32; 4],
+    /// Verre ou alpha : les rayons d'ombre de la référence le traversent.
+    pub transparent: bool,
+    /// Rang de l'objet dans la liste dessinée ([`NO_SOURCE`] : maillage simplifié).
+    pub source: u32,
 }
+
+/// [`TraceInstance::source`] d'un objet qui ne vient pas de la liste dessinée.
+pub(crate) const NO_SOURCE: u32 = u32::MAX;
+
+/// Masques des rayons : objets opaques, objets transparents.
+const MASK_OPAQUE: u8 = 0x01;
+const MASK_TRANSPARENT: u8 = 0x02;
 
 /// Structures d'accélération de la scène.
 pub(crate) struct RayTracer {
@@ -50,6 +58,8 @@ pub(crate) struct RayTracer {
     moving: Structure,
     /// Couleur de base par instance (`instance_custom_data`) : décor, puis objets mobiles.
     pub colors: Vec<[f32; 4]>,
+    /// Objets des TLAS, dans l'ordre de leurs numéros (phase 149).
+    pub placed: Vec<TraceInstance>,
     /// Nombre d'instances des deux TLAS.
     pub instance_count: u32,
     models: HashMap<u32, ModelMotion>,
@@ -91,20 +101,20 @@ struct ModelMotion {
 
 /// Répartit les instances entre décor et objets mobiles, par modèle : un modèle bouge si ses
 /// instances changent alors que leur nombre reste le même (une apparition ou un changement de
-/// niveau de détail n'est pas un mouvement). Renvoie les empreintes (décor, mobiles), sans
-/// égard à l'ordre des instances, et pour chaque instance si elle est mobile.
+/// niveau de détail n'est pas un mouvement). Renvoie les empreintes (décor, mobiles), qui
+/// tiennent compte de l'ordre dans chaque groupe, et pour chaque instance si elle est mobile.
 fn split_moving(
     models: &mut HashMap<u32, ModelMotion>,
     frame: u64,
     instances: &[TraceInstance],
 ) -> ([u64; 2], Vec<bool>) {
     let mut now: HashMap<u32, (u64, u32)> = HashMap::new();
-    for i in instances {
+    let each: Vec<u64> = instances.iter().map(instance_hash).collect();
+    for (i, h) in instances.iter().zip(&each) {
         let entry = now.entry(i.model).or_default();
-        entry.0 = entry.0.wrapping_add(instance_hash(i));
+        entry.0 = entry.0.wrapping_add(*h);
         entry.1 += 1;
     }
-    let mut hashes = [0u64; 2];
     let mut moving = HashMap::with_capacity(now.len());
     for (model, (hash, count)) in now {
         let known = models.entry(model).or_insert(ModelMotion {
@@ -119,11 +129,14 @@ fn split_moving(
         (known.hash, known.count, known.seen) = (hash, count, frame);
         let is_moving = known.until > frame;
         moving.insert(model, is_moving);
-        let side = &mut hashes[usize::from(is_moving)];
-        *side = side.wrapping_add(hash);
     }
     models.retain(|_, m| m.seen + SETTLE_FRAMES > frame);
-    let sides = instances.iter().map(|i| moving[&i.model]).collect();
+    let sides: Vec<bool> = instances.iter().map(|i| moving[&i.model]).collect();
+    let mut hashes = [0u64; 2];
+    for (h, side) in each.iter().zip(&sides) {
+        let key = &mut hashes[usize::from(*side)];
+        *key = (key.rotate_left(5) ^ h).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
     (hashes, sides)
 }
 
@@ -136,6 +149,7 @@ fn instance_hash(i: &TraceInstance) -> u64 {
         h ^= h >> 29;
     };
     mix(i.model, i.mesh as u32);
+    mix(u32::from(i.transparent), 0);
     for [a, b] in i.transform.to_cols_array().as_chunks::<2>().0 {
         mix(a.to_bits(), b.to_bits());
     }
@@ -163,6 +177,7 @@ impl RayTracer {
             still: Structure::default(),
             moving: Structure::default(),
             colors: Vec::new(),
+            placed: Vec::new(),
             instance_count: 0,
             models: HashMap::new(),
             frame: 0,
@@ -240,6 +255,21 @@ impl RayTracer {
         // ne fait plus refaire celle des dizaines de milliers d'objets immobiles.
         self.frame += 1;
         let (hashes, sides) = split_moving(&mut self.models, self.frame, instances);
+        // Phase 149 : relevé même si les TLAS sont gardées (le rang des objets peut changer).
+        self.placed.clear();
+        for side in [false, true] {
+            self.placed.extend(
+                instances
+                    .iter()
+                    .zip(&sides)
+                    .filter(|(i, s)| {
+                        **s == side
+                            && self.blas.contains_key(&(i.model, i.mesh))
+                            && i.transform.is_finite()
+                    })
+                    .map(|(i, _)| *i),
+            );
+        }
         let keys = hashes.map(|h| h ^ self.meshes_added.rotate_left(32));
         let ready = self.blas.values().all(|b| b.built);
         let rebuild_still = !ready || self.still.hash != Some(keys[0]);
@@ -297,7 +327,11 @@ impl RayTracer {
                     &mesh.blas,
                     rows_3x4(inst.transform),
                     first + n,
-                    0xFF,
+                    if inst.transparent {
+                        MASK_TRANSPARENT
+                    } else {
+                        MASK_OPAQUE
+                    },
                 ));
                 self.colors.push(inst.color);
                 n += 1;
@@ -352,11 +386,9 @@ impl RayTracer {
         }
     }
 
-    /// Empreinte des instances de la dernière construction (phase 104 : relance du path
-    /// tracing quand la scène change).
-    pub fn scene_key(&self) -> u64 {
-        let [still, moving] = [&self.still, &self.moving].map(|p| p.hash.unwrap_or(0));
-        still.wrapping_add(moving)
+    /// Change quand un maillage est ajouté ou remplacé.
+    pub fn revision(&self) -> u64 {
+        self.meshes_added
     }
 
     /// TLAS de la dernière construction.
@@ -394,6 +426,8 @@ mod tests {
             mesh: 0,
             transform: Mat4::from_translation(Vec3::new(x, 0.0, 0.0)),
             color: [1.0; 4],
+            transparent: false,
+            source: 0,
         }
     }
 
@@ -402,8 +436,8 @@ mod tests {
         let mut models = HashMap::new();
         let (first, sides) = split_moving(&mut models, 1, &[at(0, 0.0), at(0, 5.0), at(1, 0.0)]);
         assert_eq!(sides, [false; 3]);
-        // La voiture (modèle 1) avance ; l'ordre des autres ne compte pas.
-        let (second, sides) = split_moving(&mut models, 2, &[at(0, 5.0), at(1, 0.1), at(0, 0.0)]);
+        // La voiture (modèle 1) avance, sa place dans la liste ne compte pas pour le décor.
+        let (second, sides) = split_moving(&mut models, 2, &[at(0, 0.0), at(1, 0.1), at(0, 5.0)]);
         assert_eq!(sides, [false, true, false]);
         assert_ne!(first[0], second[0]);
         // Elle continue, puis s'arrête : le décor ne change plus.

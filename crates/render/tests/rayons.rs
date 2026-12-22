@@ -269,15 +269,11 @@ fn real_time_path_tracing_accumulates_and_restarts_when_camera_moves() {
     let f = frame(&s.instances, post.clone(), camera());
     let first = settle(&mut renderer, &f, 1);
     let stats = renderer.renderer_3d().unwrap().ray_tracing_stats().clone();
-    if !support.vertex_return {
-        // Pas de lecture des sommets : repli sur le rendu hybride, expliqué.
-        assert!(!stats.path_tracing, "{stats:?}");
-        if support.ray_query {
-            assert!(
-                stats.fallbacks.iter().any(|f| f.contains("path tracing")),
-                "{stats:?}"
-            );
-        }
+    if !support.ray_query {
+        assert!(
+            !stats.path_tracing && !stats.fallbacks.is_empty(),
+            "{stats:?}"
+        );
         return;
     }
     assert!(stats.path_tracing && stats.path_samples == 1, "{stats:?}");
@@ -493,4 +489,24 @@ fn moving_objects_leave_the_scenery_structure_alone_without_changing_the_image()
     save("mobile", &a);
     let differing = a.rgba().iter().zip(b.rgba()).filter(|(x, y)| x != y);
     assert_eq!(differing.count(), 0, "l'image change avec deux TLAS");
+
+    // Même chose pour l'image de référence, qui lit les objets par leur numéro dans les TLAS.
+    let mut path = settings(true);
+    path.ray_tracing.path_tracing = true;
+    let capture = Frame3d {
+        continuous: false,
+        ..frame(&instances, path, camera())
+    };
+    let a = moved.render_3d(&capture).unwrap();
+    let b = still.render_3d(&capture).unwrap();
+    save("mobile_reference", &a);
+    let differing = a.rgba().iter().zip(b.rgba()).filter(|(x, y)| x != y);
+    assert_eq!(differing.count(), 0, "la référence change avec deux TLAS");
+    assert!(
+        moved
+            .renderer_3d()
+            .unwrap()
+            .ray_tracing_stats()
+            .path_tracing
+    );
 }
