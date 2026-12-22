@@ -86,7 +86,7 @@ pub use crowd::{
     IMPOSTOR_ANGLES, IMPOSTOR_FRAMES, IMPOSTOR_LEVEL, PlannedInstance, impostor_fade, joint_names,
     look_slot_of, pack_look_color, quantize_time, select_level,
 };
-pub use crowd_gpu::{CrowdRenderer, IMPOSTOR_TILE};
+pub use crowd_gpu::{CROWD_TEXTURE_SIZE, CrowdRenderer, IMPOSTOR_TILE};
 pub use cull::{CullGrid, Frustum, Side, SizeTest, Sphere, ViewCounts};
 pub use dress::{SurfaceImages, SurfacePlacement};
 pub use effects::{

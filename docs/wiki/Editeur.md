@@ -10,12 +10,8 @@ L'éditeur est la fenêtre où tu construis ton jeu : tu poses des objets, tu le
 
 Sans projet, l'éditeur s'ouvre sur l'écran d'accueil. On y revient par **Fichier > Nouveau projet ou ouvrir…**.
 
-<<<<<<< HEAD
-- **Nouveau projet** : un nom, un dossier et un modèle (jeu de plateforme 2D, aventure 3D, jeu de voiture, arène multijoueur, ou projet vide). Chaque jeu est jouable dès sa création et ses scripts sont commentés.
-=======
-- **Nouveau projet** : un nom, un dossier et un modèle. Il y en a quatre : jeu de plateforme 2D, aventure 3D, jeu de voiture et arène multijoueur. Chacun est un petit jeu complet, à lancer puis à modifier.
+- **Nouveau projet** : un nom, un dossier et un modèle. Il y en a cinq : jeu de plateforme 2D, aventure 3D, jeu de voiture, arène multijoueur, et projet vide. Les quatre premiers sont de petits jeux complets, à lancer puis à modifier.
 - **Commencer le tutoriel** : une visite guidée d'environ 15 minutes, du premier objet au jeu compilé. Si tu l'as quittée, **Reprendre le tutoriel** te ramène à la même étape.
->>>>>>> origin/chore/integration-lot-8
 - **Projets récents** : un clic rouvre le projet sur sa scène de départ.
 - **Ouvrir un exemple** : l'exemple est copié dans tes projets, l'original reste intact.
 

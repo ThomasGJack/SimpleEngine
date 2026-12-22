@@ -200,30 +200,26 @@ impl CarModel {
         if clear { Slot::Glass } else { Slot::Body }
     }
 
-    /// Voiture intacte : caisse, verre, roues, étriers. La première forme porte les images.
+    /// Voiture intacte : caisse, verre, roues, étriers. Seules les images de la première forme
+    /// sont envoyées ; les autres donnent leur moyenne aux reflets.
     pub(super) fn whole(&self) -> Vec<(Slot, ModelData)> {
         let mut out: Vec<(Slot, Vec<MeshData>)> = vec![(Slot::Body, Vec::new())];
         for p in &self.pieces {
             add(&mut out, self.slot(p), p.mesh.clone());
         }
-        (0..)
-            .zip(out)
-            .map(|(i, (slot, meshes))| (slot, self.model(meshes, i == 0)))
+        out.into_iter()
+            .map(|(slot, meshes)| (slot, self.model(meshes)))
             .collect()
     }
 
-    fn model(&self, meshes: Vec<MeshData>, images: bool) -> ModelData {
+    fn model(&self, meshes: Vec<MeshData>) -> ModelData {
         ModelData {
             origin: self.data.origin.clone(),
             meshes,
             materials: self.data.materials.clone(),
-            images: if images {
-                self.data.images.clone()
-            } else {
-                Vec::new()
-            },
-            skeleton: Skeleton::default(),
+            images: self.data.images.clone(),
             notes: Vec::new(),
+            skeleton: Skeleton::default(),
         }
     }
 }
@@ -232,10 +228,10 @@ fn add(list: &mut Vec<(Slot, Vec<MeshData>)>, slot: Slot, mesh: MeshData) {
     match list.iter_mut().find(|(s, _)| *s == slot) {
         Some((_, meshes)) => {
             // Un maillage par matériau : autant d'appels de dessin en moins.
-            let alike = |m: &MeshData| {
+            let alike = |m: &&mut MeshData| {
                 m.material == mesh.material && m.detail.is_empty() == mesh.detail.is_empty()
             };
-            match meshes.iter_mut().find(|m| alike(m)) {
+            match meshes.iter_mut().find(alike) {
                 Some(m) => {
                     let first = m.vertices.len() as u32;
                     m.vertices.extend(mesh.vertices);
@@ -337,6 +333,28 @@ mod tests {
         let slots: Vec<Slot> = car.whole().into_iter().map(|(s, _)| s).collect();
         assert_eq!(slots.len(), 6, "{slots:?}");
         assert!(slots.contains(&Slot::Glass));
+    }
+
+    /// Relief et couleurs de sommets suivent chaque pièce, découpée ou regroupée.
+    #[test]
+    fn every_piece_keeps_its_map_data() {
+        let mut car = car();
+        for p in &mut car.pieces {
+            let at = p.mesh.vertices.iter().map(|v| {
+                let [x, y, _] = v.position;
+                se_render::DetailVertex::new(Vec3::X, 1.0, [1.0; 4], [x, y])
+            });
+            p.mesh.detail = at.collect();
+            p.mesh = split(&p.mesh, |_| p.role).remove(0).1;
+        }
+        for (_, model) in car.whole() {
+            for m in &model.meshes {
+                assert_eq!(m.detail.len(), m.vertices.len());
+                for (d, v) in m.detail.iter().zip(&m.vertices) {
+                    assert_eq!(d.uv, [v.position[0], v.position[1]]);
+                }
+            }
+        }
     }
 
     #[test]

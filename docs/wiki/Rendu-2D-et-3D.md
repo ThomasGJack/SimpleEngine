@@ -4,32 +4,14 @@ Le rendu, c'est tout ce qui transforme ta scène en image. Après cette page, tu
 
 <p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/foret-sylve.jpg" alt="Forêt de feuillus en 3D, avec la lumière du ciel entre les arbres" width="760"></p>
 
-<<<<<<< HEAD
-- Sprites dessinés **par lots** (des milliers en un seul appel au GPU).
-- **Ce qui passe devant** : le champ `layer` d'un `Sprite`. Le plus grand est devant (0 par défaut, négatif pour un fond) ; à égalité, l'ordre de la scène décide.
-- Filtrage par projet ou par asset : `nearest` (pixel art net) ou `linear` (HD lissé), mélangeables.
-- **Tilemaps**, **lumières et ombres 2D**, mode **2.5D** (décor 3D vu de dessus avec des sprites).
-- Éditeur **pixel art** intégré (`.sesprite`, `.seanim`, `.sepalette`), import Aseprite.
-=======
 ## Un jeu en 2D
->>>>>>> origin/chore/integration-lot-8
 
 Une image posée dans la scène s'appelle un **sprite**. Glisse un PNG du panneau **Assets** dans la vue, ou dis à l'IA : « crée un donjon en 2D avec des torches ».
 
-<<<<<<< HEAD
-- Modèles **`.glb`** (export direct de Blender), matériaux **PBR**, squelettes animés.
-- **Toutes les cartes d'un modèle Blender** : couleur, relief (normal map), rugosité et métal, occlusion, émission, couleurs de sommets, vernis (*Coat*), verre (*Transmission*), découpe par l'alpha, répétition de l'image (nœud *Mapping*). Dans Blender, brancher ces images sur le nœud *Principled BSDF* puis exporter en *glTF Binary* suffit. Ce qui n'est pas rendu (velouté, irisation, images du vernis…) est signalé dans la console, et l'IA le voit avec `inspect_model`.
-- Pipeline **HDR** : bloom, tonemapping, étalonnage des couleurs (LUT), préréglages.
-- **Ombres** en cascades, éclairage global par sondes, reflets, cycle jour/nuit.
-- **Géométrie massive** instanciée et niveaux de détail : forêts, foules, villes.
-- **Ciel** physique, saisons, 6 météos (clair, nuageux, brouillard, pluie, neige, orage), eau.
-- **Styles** : réaliste, toon, peint, PS1.
-- Shaders **WGSL** validés hors GPU par `naga` : l'IA peut écrire un shader et vérifier qu'il compile.
-- Upscaling pour les petites cartes graphiques : **temporel** (TAAU maison, le plus fidèle) ou FSR 1.
-=======
 | Besoin | Composant | Outil MCP |
 |---|---|---|
 | Une image | `Sprite` | `create_entity`, `place_assets` |
+| Une image devant les autres | `Sprite.layer` (le plus grand est devant) | `set_component` |
 | Un décor en cases (carrées, isométriques ou hexagonales) | `Tilemap` | `tilemap_create`, `tilemap_paint` |
 | Une carte dessinée avec le logiciel Tiled | `Tilemap` | `tilemap_import_tmx` |
 | Une torche, un projecteur | `Light2d` | `light_add` avec `kind: "2d"` |
@@ -38,7 +20,6 @@ Une image posée dans la scène s'appelle un **sprite**. Glisse un PNG du pannea
 | Du relief sur un sprite éclairé | `SpriteNormal` | `sprite_normal_map` |
 | Un fond qui défile moins vite | `ParallaxLayer` | `set_component` |
 | De la pluie ou de la neige | `Weather2d` | `set_component` |
->>>>>>> origin/chore/integration-lot-8
 
 <p align="center"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/docs/images/2d_donjon.jpg" alt="Donjon en 2D vu de dessus, éclairé par trois torches et un projecteur bleu" width="760"></p>
 
@@ -71,6 +52,8 @@ Le moteur lit les modèles `.glb`, le format que Blender exporte directement. Gl
 | La caméra du jeu | `Camera3d` | `create_entity` |
 | Des milliers d'arbres ou de rochers identiques | `ScatterField` | `create_entity` |
 | Un modèle très détaillé, allégé tout seul au loin (« Maille ») | `Maille` | `create_entity` |
+
+Un modèle Blender garde toutes ses images : couleur, relief, rugosité et métal, occlusion, émission, couleurs de sommets, vernis, verre et découpe. Branche-les sur le nœud *Principled BSDF*, puis exporte en *glTF Binary*. Ce qui n'est pas affiché (velouté, irisation, images du vernis) est signalé dans la console, et l'IA le voit avec `inspect_model`.
 
 La lumière a sa propre page : [Lumière](Lumiere).
 

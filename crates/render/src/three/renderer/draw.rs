@@ -527,7 +527,7 @@ impl Renderer3d {
                 1.0 / self.sun_shadows.size as f32,
                 frame.sky.map_or(0.0, |s| s.snow_cover),
                 frame.time,
-                0.0,
+                self.sun_cascades.saturating_sub(1) as f32,
             ],
         };
         let capture_view = |view_proj: Mat4, position: Vec3| SceneUniform {

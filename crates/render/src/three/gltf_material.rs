@@ -283,7 +283,7 @@ mod tests {
 
     #[test]
     fn what_is_not_shown_is_said() {
-        let json = br#"{
+        let json = r#"{
             "asset": { "version": "2.0" },
             "extensionsUsed": ["KHR_materials_sheen", "KHR_materials_clearcoat"],
             "materials": [
@@ -296,10 +296,24 @@ mod tests {
             ] }],
             "nodes": [{ "mesh": 0 }],
             "scenes": [{ "nodes": [0] }], "scene": 0,
-            "accessors": [{ "componentType": 5126, "count": 3, "type": "VEC3",
+            "buffers": [{ "byteLength": 36 }],
+            "bufferViews": [{ "buffer": 0, "byteLength": 36 }],
+            "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
                             "min": [0, 0, 0], "max": [0, 0, 0] }]
         }"#;
-        let model = ModelData::from_glb_bytes(json, "essai").unwrap();
+        // Fichier .glb : en-tête, texte, puis un triangle de trois points nuls.
+        let text = format!("{json:<width$}", width = json.len().next_multiple_of(4));
+        let mut glb = b"glTF".to_vec();
+        let total = 12 + 8 + text.len() + 8 + 36;
+        for word in [2, total as u32, text.len() as u32] {
+            glb.extend(word.to_le_bytes());
+        }
+        glb.extend(b"JSON");
+        glb.extend(text.as_bytes());
+        glb.extend(36_u32.to_le_bytes());
+        glb.extend(b"BIN\0");
+        glb.extend([0; 36]);
+        let model = ModelData::from_glb_bytes(&glb, "essai").unwrap();
         assert_eq!(model.notes.len(), 1, "{:?}", model.notes);
         assert!(model.notes[0].contains("velours") && model.notes[0].contains("velouté"));
         assert_eq!(model.materials[1].maps.coat, 0.5);

@@ -7,6 +7,7 @@
 //!   gain selon la distance, limite de voix par auditeur, mesures.
 //! - [`mixer`] : mixage client avec effets radio / téléphone.
 //! - [`synth`] : voix synthétiques (sinus) des bots et des tests.
+//! - [`talk`] : voix du joueur, du son du micro aux trames à envoyer.
 //! - [`config`] : `voice.toml` (rayon, courbe d'atténuation…).
 
 pub mod adpcm;
@@ -18,6 +19,7 @@ pub mod mixer;
 pub mod quality;
 pub mod router;
 pub mod synth;
+pub mod talk;
 
 pub use codec::{
     BITRATE, FRAME_MS, FRAME_SAMPLES, MAX_AUDIO_BYTES, SAMPLE_RATE, VoiceDecoder, VoiceEncoder, rms,
@@ -25,10 +27,11 @@ pub use codec::{
 pub use config::{Attenuation, VOICE_CONFIG_VERSION, VoiceConfig};
 pub use error::VoiceError;
 pub use frame::{DownFrame, FLAG_CHANNEL, FLAG_RADIO, UpFrame, VoiceMode, gain_to_u8};
-pub use mixer::{HeardVoice, VoiceMixer};
+pub use mixer::{HeardVoice, MAX_QUEUE_MS, VoiceMixer};
 pub use quality::{CodecCheck, CodecScore, check_codecs, speech};
 pub use router::{VoiceMember, VoiceRouter, VoiceStats};
 pub use synth::{BotVoices, bot_pitch, tone, tone_frame};
+pub use talk::{MIC_RATES, Talker, VOICE_THRESHOLD};
 
 /// Fréquence radio « 101.5 » (MHz) → kHz (101 500).
 ///
