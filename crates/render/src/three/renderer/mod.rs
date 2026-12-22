@@ -9,7 +9,7 @@ mod lights;
 mod materials;
 mod model;
 mod occlusion_pass;
-mod parallel;
+pub(in crate::three) mod parallel;
 mod passes;
 mod rays;
 mod reference_pass;
@@ -91,6 +91,7 @@ use crate::{GpuContext, ImageData, RenderError};
 
 use bindings::*;
 pub use frame::*;
+use instances::WantedPose;
 use lights::*;
 pub(crate) use materials::pbr_source;
 use materials::*;
@@ -225,6 +226,7 @@ pub struct Renderer3d {
     hlod: HlodCache,
     /// Phase 105 : tampons du tri des instances, gardés d'une image à l'autre.
     instance_scratch: InstanceScratch,
+    sort_scratch: SortScratch,
     /// Phase 92 : carrés fusionnés dessinés et objets qu'ils remplacent (dernière image).
     hlod_stats: (u32, u32),
     /// Phase 92 : données HLOD par instance, mémoire gardée d'une image à l'autre.

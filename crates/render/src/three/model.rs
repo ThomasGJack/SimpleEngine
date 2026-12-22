@@ -7,6 +7,8 @@ use std::path::Path;
 
 use glam::{Mat3, Mat4, Vec3};
 
+use se_anim::clip_store::GlbFile;
+
 use super::animation::{Skeleton, read_skeleton};
 use crate::{ImageData, RenderError};
 
@@ -31,6 +33,9 @@ pub struct SkinVertex {
     /// Poids (somme = 1).
     pub weights: [f32; 4],
 }
+
+/// Type MIME d'une texture KTX2 placée dans un `.glb` par le build.
+pub const KTX2_MIME: &str = "image/ktx2";
 
 /// Matériau PBR « metallic-roughness » simplifié (celui de glTF et du Principled BSDF de Blender).
 #[derive(Debug, Clone, PartialEq)]
@@ -119,7 +124,8 @@ impl ModelData {
             origin: origin.clone(),
             message: format!("lecture impossible ({e})"),
         })?;
-        Self::from_glb_bytes(&bytes, &origin)
+        // Phase 126 : les courbes des clips seront lues dans ce fichier au premier usage.
+        Self::read_glb(&bytes, &origin, GlbFile::new(path, &bytes))
     }
 
     /// Lit un `.glb` en mémoire. `origin` sert aux messages d'erreur.
@@ -127,6 +133,10 @@ impl ModelData {
     /// # Errors
     /// Voir [`Self::from_glb_file`].
     pub fn from_glb_bytes(bytes: &[u8], origin: &str) -> Result<Self, RenderError> {
+        Self::read_glb(bytes, origin, None)
+    }
+
+    fn read_glb(bytes: &[u8], origin: &str, file: Option<GlbFile>) -> Result<Self, RenderError> {
         let fail = |message: String| RenderError::Model {
             origin: origin.to_owned(),
             message,
@@ -154,7 +164,8 @@ impl ModelData {
         for (index, image) in gltf.images().enumerate() {
             let data = match image.source() {
                 gltf::image::Source::View { view, mime_type } => {
-                    if mime_type != "image/png" {
+                    // KTX2 : textures compressées par le build (phase 134).
+                    if !matches!(mime_type, "image/png" | KTX2_MIME) {
                         return Err(fail(format!(
                             "texture n° {index} au format « {mime_type} » ; seul le PNG est \
                              accepté (dans Blender : export glTF > Textures > Format « PNG »)"
@@ -175,10 +186,12 @@ impl ModelData {
                     )));
                 }
             };
-            images.push(ImageData::from_png_bytes(
-                data,
-                &format!("{origin}, texture n° {index}"),
-            )?);
+            let origin = format!("{origin}, texture n° {index}");
+            images.push(if data.starts_with(&crate::ktx2::KTX2_IDENTIFIER) {
+                ImageData::from_ktx2_bytes(data, &origin)?
+            } else {
+                ImageData::from_png_bytes(data, &origin)?
+            });
         }
 
         let mut materials: Vec<MaterialData> = gltf
@@ -207,7 +220,7 @@ impl ModelData {
             .default_scene()
             .or_else(|| gltf.scenes().next())
             .ok_or_else(|| fail("le fichier ne contient aucune scène".to_owned()))?;
-        let (skeleton, _) = read_skeleton(&gltf, &scene, &buffers);
+        let (skeleton, _) = read_skeleton(&gltf, &scene, &buffers, file);
         let target_names = morph_target_names(bytes);
         let skin_offsets: Vec<u32> = skeleton
             .skins

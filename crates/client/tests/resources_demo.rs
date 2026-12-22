@@ -56,7 +56,7 @@ fn render(engine: &mut Engine, r: &mut OffscreenRenderer, t: &mut SceneTextures)
             r.load_texture(&i).map(|id| (id, size))
         })
     };
-    let sprites = collect_sprites(&mut engine.world, &engine.registry, 1.0, t, &mut load).unwrap();
+    let sprites = collect_sprites(&mut engine.world, 1.0, t, &mut load).unwrap();
     r.render(&Camera2d::new(Vec2::ZERO, 8.0), &sprites).unwrap()
 }
 

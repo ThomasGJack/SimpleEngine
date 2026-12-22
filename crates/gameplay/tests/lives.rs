@@ -152,8 +152,12 @@ fn activity(engine: &mut Engine) -> String {
     format!("{} {}", o["hour"], o["doing"])
 }
 
-#[test]
-fn a_town_of_a_thousand_lives_one_story() {
+/// Une seule grande ville à la fois : l'une d'elles mesure la durée d'un tick.
+static ONE_TOWN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Une ville au matin, un vol à la bijouterie vu par un collègue : `(moteur, marchand, voleur,
+/// fait, côté de la ville)`.
+fn town_with_a_theft(seed: u64) -> (Engine, EntityId, EntityId, Value, f32) {
     // Critère complet (1000 habitants) en optimisé ; 150 en debug, où il durerait 6 minutes.
     // `SE_LIVES=1000` force la version complète.
     let people: u64 = std::env::var("SE_LIVES")
@@ -164,7 +168,7 @@ fn a_town_of_a_thousand_lives_one_story() {
     let town = call(
         &mut engine,
         "lives.town",
-        json!({ "residents": people, "seed": 7 }),
+        json!({ "residents": people, "seed": seed }),
     );
     assert_eq!(town["residents"], people);
     navmesh(&mut engine, town["side"].as_f64().unwrap() as f32);
@@ -223,7 +227,36 @@ fn a_town_of_a_thousand_lives_one_story() {
     // Le voleur s'en va loin ; il n'est plus là pour être montré du doigt.
     let e = find_entity(&mut engine.world, thief).unwrap();
     engine.world.get_mut::<Transform3d>(e).unwrap().translation = Vec3::new(900.0, 0.0, 900.0);
+    let side = town["side"].as_f64().unwrap() as f32;
+    (engine, merchant, thief, fact, side)
+}
 
+/// Part des voisins de la bijouterie au courant.
+fn neighbours_aware(engine: &mut Engine, fact: &Value) -> f64 {
+    let w = call(
+        engine,
+        "lives.who_knows",
+        json!({ "fact": fact, "radius": 40, "limit": 3 }),
+    );
+    println!("{w}");
+    w["neighbours_aware"].as_f64().unwrap() / w["neighbours"].as_f64().unwrap()
+}
+
+#[test]
+fn news_reaches_the_neighbours_in_other_towns_too() {
+    let _alone = ONE_TOWN.lock().unwrap_or_else(|e| e.into_inner());
+    for seed in [8, 10] {
+        let (mut engine, _, _, fact, _) = town_with_a_theft(seed);
+        until(&mut engine, 1, 11.0);
+        let share = neighbours_aware(&mut engine, &fact);
+        assert!(share >= 0.6, "ville {seed} : {:.0} %", share * 100.0);
+    }
+}
+
+#[test]
+fn a_town_of_a_thousand_lives_one_story() {
+    let _alone = ONE_TOWN.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut engine, merchant, thief, fact, side) = town_with_a_theft(7);
     let ms = until(&mut engine, 0, 21.0);
     if !cfg!(debug_assertions) {
         assert!(ms < 5.0, "{ms:.2} ms par tick");
@@ -234,13 +267,7 @@ fn a_town_of_a_thousand_lives_one_story() {
         "nuit et matin : {ms:.2} ms par tick ; {}",
         activity(&mut engine)
     );
-    let w = call(
-        &mut engine,
-        "lives.who_knows",
-        json!({ "fact": fact, "radius": 40, "limit": 3 }),
-    );
-    println!("{w}");
-    let share = w["neighbours_aware"].as_f64().unwrap() / w["neighbours"].as_f64().unwrap();
+    let share = neighbours_aware(&mut engine, &fact);
     assert!(
         share >= 0.6,
         "voisinage au courant à {:.0} %",
@@ -276,7 +303,7 @@ fn a_town_of_a_thousand_lives_one_story() {
     let mut again = self::engine();
     again.load_scene(&path).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
-    navmesh(&mut again, town["side"].as_f64().unwrap() as f32);
+    navmesh(&mut again, side);
     let same = |e: &mut Engine| {
         // Les numéros changent, l'ordre et les noms restent.
         let name = |w: &mut World, id: Option<EntityId>| {
