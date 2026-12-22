@@ -152,7 +152,7 @@ fn capture(seconds: f32) -> (Skeleton, AnimationClip) {
         (seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5
     };
     let mut channels = Vec::new();
-    for node in 0..s.nodes.len() {
+    for (node, bone) in s.nodes.iter().enumerate() {
         let k = node as f32;
         // Les doigts bougent peu et restent souvent immobiles.
         let amplitude = if node > 20 { 0.25 } else { 0.7 };
@@ -188,7 +188,7 @@ fn capture(seconds: f32) -> (Skeleton, AnimationClip) {
                     } else {
                         Vec3::ZERO
                     };
-                    (s.nodes[node].translation + moved).extend(0.0)
+                    (bone.translation + moved).extend(0.0)
                 })
                 .collect(),
         });
