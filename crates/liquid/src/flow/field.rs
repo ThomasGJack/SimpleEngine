@@ -631,7 +631,11 @@ pub(crate) fn step_flows(
             density: fluid.density as f32,
             viscosity: fluid.viscosity.value as f32,
             roughness: flow.roughness.max(0.0),
-            yield_stress: flow.yield_stress.max(0.0),
+            yield_stress: if flow.yield_stress > 0.0 {
+                flow.yield_stress
+            } else {
+                fluid.yield_stress as f32
+            },
             gravity,
         };
         if let Some(wanted) = wake::survey(&field.view, &solids, &mut field.afloat, dt) {

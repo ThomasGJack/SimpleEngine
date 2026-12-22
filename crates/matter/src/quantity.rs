@@ -92,6 +92,8 @@ properties! {
     Viscosity = "viscosity", "Pa.s", "viscosité", 1e-7, 1e14;
     /// Tension de surface d'un liquide.
     SurfaceTension = "surface_tension", "N/m", "tension de surface", 1e-6, 5.0;
+    /// Contrainte sous laquelle un fluide pâteux (boue, sauce) ne s'écoule pas.
+    YieldStress = "yield_stress", "Pa", "seuil d'écoulement", 1e-3, 1e6;
 }
 
 impl Property {

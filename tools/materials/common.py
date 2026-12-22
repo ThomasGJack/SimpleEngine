@@ -22,12 +22,12 @@ UNITS = {
     "hardness_janka": "N", "specific_heat": "J/(kg.K)", "thermal_conductivity": "W/(m.K)",
     "thermal_expansion": "1e-6/K", "melting_point": "K", "boiling_point": "K",
     "electrical_resistivity": "ohm.m", "emissivity": "1", "ior": "1",
-    "viscosity": "Pa.s", "surface_tension": "N/m",
+    "viscosity": "Pa.s", "surface_tension": "N/m", "yield_stress": "Pa",
 }
 # Écart toléré entre deux sources avant de parler de désaccord.
 TOLERANCE = {"density": 0.10, "atomic_mass": 0.001, "melting_point": 0.03, "boiling_point": 0.05,
              "poisson_ratio": 0.15, "ior": 0.02, "young_modulus": 0.20, "specific_heat": 0.20,
-             "thermal_conductivity": 0.25, "thermal_expansion": 0.25, "viscosity": 0.15, "surface_tension": 0.10}
+             "thermal_conductivity": 0.25, "thermal_expansion": 0.25, "viscosity": 0.15, "surface_tension": 0.10, "yield_stress": 0.5}
 ROOM = 293.15
 
 

@@ -23,6 +23,8 @@ pub struct Fluid {
     pub viscosity: Sourced,
     /// Tension de surface (N/m), `None` si inconnue ou pour un gaz.
     pub surface_tension: Option<f64>,
+    /// Contrainte sous laquelle il ne coule pas (Pa) : 0 pour un vrai liquide, 38 pour une boue.
+    pub yield_stress: f64,
 }
 
 impl Library {
@@ -49,6 +51,7 @@ impl Library {
             density,
             viscosity: self.viscosity(material),
             surface_tension: material.value(Property::SurfaceTension),
+            yield_stress: material.value(Property::YieldStress).unwrap_or(0.0),
         })
     }
 
