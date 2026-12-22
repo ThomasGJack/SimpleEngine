@@ -634,15 +634,15 @@ pub const ENGINE_API: &[ApiSpec] = &[
         &[("player", "number?")],
         "string?",
         "Contexte d'entrées du joueur (à pied, en voiture, menu…), ou nil.",
-        "log.info(\"contexte\", input.context())",
+        "input.set_context(\"menu\")\nlog.info(\"contexte\", input.context())",
     ),
     api(
         "input",
         "set_context",
         &[("name", "string"), ("player", "number?")],
         "",
-        "Change le contexte d'entrées du joueur : seules ses actions répondent.",
-        "input.set_context(\"voiture\")",
+        "Change le contexte d'entrées du joueur (`[contexts.menu]` de input.toml) : seules ses actions répondent, avec celles valables partout.",
+        "input.set_context(\"menu\")",
     ),
     api(
         "input",
@@ -711,7 +711,7 @@ pub const ENGINE_API: &[ApiSpec] = &[
         &[],
         "string?",
         "Action dont on attend la nouvelle touche, ou nil.",
-        "if input.rebinding() then log.info(\"Appuyez sur une touche\") end",
+        "input.rebind(input.actions()[1])\nif input.rebinding() then log.info(\"Appuie sur une touche\") end",
     ),
     api(
         "input",
@@ -823,7 +823,7 @@ pub const ENGINE_API: &[ApiSpec] = &[
         &[],
         "string?",
         "Mixage demandé, ou nil.",
-        "log.info(\"mixage\", audio.mix() or \"par défaut\")",
+        "audio.set_mix(\"pause\")\nlog.info(\"mixage\", audio.mix() or \"par défaut\")",
     ),
     api(
         "i18n",

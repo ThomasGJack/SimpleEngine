@@ -17,8 +17,8 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [ui](#ui) : Écrans et menus du jeu (6)
 - [nav](#nav) : Déplacement des personnages (7)
 - [net](#net) : Messages entre le serveur et les joueurs (9)
-- [input](#input) : Actions du joueur (input.toml) (7)
-- [audio](#audio) : Sons et musique (7)
+- [input](#input) : Actions du joueur (input.toml) (22)
+- [audio](#audio) : Sons et musique (10)
 - [i18n](#i18n) : Traductions (4)
 - [anim](#anim) : Animation des personnages (8)
 - [log](#log) : Console (3)
@@ -1001,9 +1001,9 @@ if input.key_down("space") then log.info("saut") end
 
 ### input.pressed
 
-`input.pressed(action: string): boolean`
+`input.pressed(action: string, player: number?): boolean`
 
-Action de input.toml enfoncée.
+Action de input.toml enfoncée (joueur 1 par défaut).
 
 ```lua
 local nom = input.actions()[1]
@@ -1012,7 +1012,7 @@ if input.pressed(nom) then log.info(nom) end
 
 ### input.just_pressed
 
-`input.just_pressed(action: string): boolean`
+`input.just_pressed(action: string, player: number?): boolean`
 
 Action enfoncée pendant ce tick.
 
@@ -1023,7 +1023,7 @@ if input.just_pressed(nom) then log.info(nom) end
 
 ### input.just_released
 
-`input.just_released(action: string): boolean`
+`input.just_released(action: string, player: number?): boolean`
 
 Action relâchée pendant ce tick.
 
@@ -1034,7 +1034,7 @@ if input.just_released(nom) then log.info(nom) end
 
 ### input.value
 
-`input.value(action: string): number`
+`input.value(action: string, player: number?): number`
 
 Valeur analogique d'une action (0 à 1).
 
@@ -1045,13 +1045,24 @@ log.info(nom, input.value(nom))
 
 ### input.axis
 
-`input.axis(negative: string, positive: string): number`
+`input.axis(negative: string, positive: string, player: number?): number`
 
 Axe de -1 à 1 à partir de deux actions.
 
 ```lua
 local noms = input.actions()
 log.info("direction", input.axis(noms[1], noms[2]))
+```
+
+### input.motion
+
+`input.motion(negative: string, positive: string, player: number?): number`
+
+Visée depuis le tick précédent, en degrés (souris ou stick) ; crans pour la molette.
+
+```lua
+local noms = input.actions()
+log.info("tourne de", input.motion(noms[1], noms[2]))
 ```
 
 ### input.actions
@@ -1064,6 +1075,149 @@ Noms des actions connues (input.toml).
 log.info(table.concat(input.actions(), ", "))
 ```
 
+### input.context
+
+`input.context(player: number?): string?`
+
+Contexte d'entrées du joueur (à pied, en voiture, menu…), ou nil.
+
+```lua
+input.set_context("menu")
+log.info("contexte", input.context())
+```
+
+### input.set_context
+
+`input.set_context(name: string, player: number?)`
+
+Change le contexte d'entrées du joueur (`[contexts.menu]` de input.toml) : seules ses actions répondent, avec celles valables partout.
+
+```lua
+input.set_context("menu")
+```
+
+### input.players
+
+`input.players(): number`
+
+Nombre de joueurs sur cet écran.
+
+```lua
+log.info(input.players(), "joueur(s)")
+```
+
+### input.set_players
+
+`input.set_players(count: number)`
+
+Change le nombre de joueurs sur cet écran (1 à 8).
+
+```lua
+input.set_players(2)
+```
+
+### input.device
+
+`input.device(player: number?): string`
+
+Appareil du joueur : "keyboard", "gamepad" ou "none".
+
+```lua
+if input.device() == "gamepad" then log.info("manette") end
+```
+
+### input.rumble
+
+`input.rumble(strong: number, weak: number, seconds: number, player: number?)`
+
+Fait vibrer la manette du joueur (forces de 0 à 1).
+
+```lua
+input.rumble(0.8, 0.3, 0.2)
+```
+
+### input.capture_mouse
+
+`input.capture_mouse(on: boolean?)`
+
+Cache et garde la souris dans la fenêtre ; sans argument, le contexte décide.
+
+```lua
+input.capture_mouse(true)
+```
+
+### input.bindings
+
+`input.bindings(action: string): {string}`
+
+Touches actuelles d'une action, à afficher dans un menu.
+
+```lua
+local nom = input.actions()[1]
+log.info(nom, table.concat(input.bindings(nom), ", "))
+```
+
+### input.rebind
+
+`input.rebind(action: string, player: number?)`
+
+Attend la prochaine touche du joueur pour cette action (Échap annule).
+
+```lua
+input.rebind(input.actions()[1])
+```
+
+### input.rebinding
+
+`input.rebinding(): string?`
+
+Action dont on attend la nouvelle touche, ou nil.
+
+```lua
+input.rebind(input.actions()[1])
+if input.rebinding() then log.info("Appuie sur une touche") end
+```
+
+### input.cancel_rebind
+
+`input.cancel_rebind()`
+
+Abandonne le choix de touche en cours.
+
+```lua
+input.cancel_rebind()
+```
+
+### input.reset_bindings
+
+`input.reset_bindings()`
+
+Revient aux touches prévues par le jeu.
+
+```lua
+input.reset_bindings()
+```
+
+### input.mouse_sensitivity
+
+`input.mouse_sensitivity(): number`
+
+Sensibilité de la souris.
+
+```lua
+log.info("sensibilité", input.mouse_sensitivity())
+```
+
+### input.set_mouse_sensitivity
+
+`input.set_mouse_sensitivity(value: number)`
+
+Règle la sensibilité de la souris (0 à 10).
+
+```lua
+input.set_mouse_sensitivity(1.5)
+```
+
 ## audio
 
 Sons et musique.
@@ -1072,7 +1226,7 @@ Sons et musique.
 
 `audio.play(bus: string, sound: string)`
 
-Joue un son sur un bus : "music", "effects" ou "ui".
+Joue un son sur un bus : "music", "effects", "ui", "voice", "ambience", "radio" ou un bus du jeu.
 
 ```lua
 audio.play("effects", "audio/bounce.ogg")
@@ -1136,6 +1290,37 @@ Volume actuel d'un bus.
 
 ```lua
 log.info("musique", audio.volume("music"))
+```
+
+### audio.buses
+
+`audio.buses(): {string}`
+
+Noms des bus du jeu.
+
+```lua
+log.info(table.concat(audio.buses(), ", "))
+```
+
+### audio.set_mix
+
+`audio.set_mix(mix: string?, fade: number?)`
+
+Passe à un mixage ("game", "menu", "pause", "cinematic"…) ; nil revient à celui par défaut.
+
+```lua
+audio.set_mix("pause", 0.5)
+```
+
+### audio.mix
+
+`audio.mix(): string?`
+
+Mixage demandé, ou nil.
+
+```lua
+audio.set_mix("pause")
+log.info("mixage", audio.mix() or "par défaut")
 ```
 
 ## i18n
