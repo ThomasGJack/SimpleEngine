@@ -207,7 +207,7 @@ pub fn load_skeleton_glb(path: &std::path::Path) -> Result<Skeleton, crate::Anim
 /// # Errors
 /// Texte lisible si le contenu n'est pas un glTF binaire valide.
 pub fn skeleton_from_glb_bytes(bytes: &[u8]) -> Result<Skeleton, String> {
-    let gltf = gltf::Gltf::from_slice(bytes)
+    let gltf = crate::glb::open_glb(bytes)
         .map_err(|e| format!("{e} ; seul le glTF binaire (.glb) est accepté"))?;
     let blob = gltf.blob.as_deref().unwrap_or(&[]);
     let buffers: Vec<&[u8]> = gltf

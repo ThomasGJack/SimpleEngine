@@ -15,6 +15,7 @@ toml.workspace = true
 image.workspace = true
 # Relecture des .glb exportés par Blender (fournisseur Blender).
 gltf.workspace = true
+se_anim.workspace = true
 
 [dev-dependencies]
 se_render.workspace = true

@@ -9,11 +9,11 @@ use se_core::FixedStep;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::economy::{add_coins, note_created};
+use crate::economy::reward_coins;
 use crate::inventory::data;
 use crate::service::{Args, ServiceDef, req};
 use crate::tx::{GameComponent, Tx};
-use crate::{GameData, GameResult, GameplayError, GameplayRegistry, Wallet, service};
+use crate::{GameData, GameResult, GameplayError, GameplayRegistry, service};
 
 /// Niveau minimal d'une compétence.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,12 +54,18 @@ impl SkillDef {
     #[must_use]
     pub fn level_for(&self, xp: u64) -> u32 {
         let base = self.xp_base.max(1);
-        let mut level = 0u32;
-        while level < self.max_level && base * u64::from(level + 1) * u64::from(level + 2) / 2 <= xp
-        {
-            level += 1;
+        // Total pour le niveau n, sur 128 bits : aucun réglage ne peut le faire déborder.
+        let total = |n: u32| u128::from(base) * u128::from(n) * (u128::from(n) + 1) / 2;
+        let (mut low, mut high) = (0u32, self.max_level);
+        while low < high {
+            let mid = low + (high - low).div_ceil(2);
+            if total(mid) <= u128::from(xp) {
+                low = mid;
+            } else {
+                high = mid - 1;
+            }
         }
-        level
+        low
     }
 }
 
@@ -119,7 +125,7 @@ pub fn add_xp(tx: &mut Tx<'_>, id: EntityId, skill: &str, xp: u64) -> GameResult
     let mut skills = tx.get::<Skills>(id)?.unwrap_or_default();
     let p = skills.skills.entry(skill.to_owned()).or_default();
     let before = p.level;
-    p.xp += xp;
+    p.xp = p.xp.saturating_add(xp);
     p.level = def.level_for(p.xp);
     let level = p.level;
     tx.set(id, skills)?;
@@ -212,12 +218,14 @@ fn pay(tx: &mut Tx<'_>, id: EntityId) -> GameResult<()> {
     job.next_pay = def.pay_every.max(1.0);
     job.paychecks += 1;
     tx.set(id, job)?;
-    if def.salary > 0 {
-        if tx.get::<Wallet>(id)?.is_none() {
-            tx.set(id, Wallet::default())?;
-        }
-        add_coins(tx, id, def.salary)?;
-        note_created(tx, &[], def.salary as u64);
+    // Porte-monnaie plein : la paie est perdue, mais le métier continue (pas de nouvel essai
+    // à chaque tick).
+    if tx.attempt(|tx| reward_coins(tx, id, def.salary)).is_err() {
+        tx.emit(
+            "salary_refused",
+            json!({ "entity": id.0, "job": def.id, "coins": def.salary }),
+        );
+        return Ok(());
     }
     if let (Some(skill), true) = (&def.skill, def.xp_per_pay > 0) {
         add_xp(tx, id, skill, def.xp_per_pay)?;

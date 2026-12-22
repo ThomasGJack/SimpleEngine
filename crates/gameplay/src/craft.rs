@@ -52,10 +52,20 @@ impl GameComponent for Crafting {
     const NAME: &'static str = "Crafting";
 }
 
-fn scaled(stacks: &[crate::ItemStack], times: u32) -> Vec<crate::ItemStack> {
+fn scaled(stacks: &[crate::ItemStack], times: u32) -> GameResult<Vec<crate::ItemStack>> {
     stacks
         .iter()
-        .map(|s| crate::ItemStack::new(s.item.clone(), s.count.saturating_mul(times)))
+        .map(|s| {
+            let count = s.count.checked_mul(times).ok_or_else(|| {
+                GameplayError::refused(format!(
+                    "quantité trop grande : {times} × {} « {} » dépasse la limite de {}",
+                    s.count,
+                    s.item,
+                    u32::MAX
+                ))
+            })?;
+            Ok(crate::ItemStack::new(s.item.clone(), count))
+        })
         .collect()
 }
 
@@ -113,7 +123,7 @@ pub fn start(
     if let Some(need) = &recipe.skill {
         crate::progression::check_skill(tx, crafter, need)?;
     }
-    let inputs = scaled(&recipe.inputs, times);
+    let inputs = scaled(&recipe.inputs, times)?;
     let mut inv = inventory(tx, crafter)?;
     inv.remove_all(&inputs).map_err(|e| {
         GameplayError::refused(format!(
@@ -122,7 +132,7 @@ pub fn start(
     })?;
     note_destroyed(tx, &inputs, 0);
     if recipe.duration <= 0.0 {
-        let outputs = scaled(&recipe.outputs, times);
+        let outputs = scaled(&recipe.outputs, times)?;
         inv.add_all(&outputs, &data)?;
         tx.set(crafter, inv)?;
         note_created(tx, &outputs, 0);
@@ -155,7 +165,8 @@ pub fn start(
 
 fn grant_xp(tx: &mut Tx<'_>, id: EntityId, recipe: &RecipeDef, times: u32) -> GameResult<()> {
     if let (Some(s), true) = (&recipe.skill, recipe.xp > 0) {
-        crate::progression::add_xp(tx, id, &s.skill, u64::from(recipe.xp) * u64::from(times))?;
+        let xp = u64::from(recipe.xp).saturating_mul(u64::from(times));
+        crate::progression::add_xp(tx, id, &s.skill, xp)?;
     }
     Ok(())
 }
@@ -233,7 +244,7 @@ fn deliver(tx: &mut Tx<'_>, id: EntityId) -> GameResult<()> {
         "item_crafted",
         json!({ "entity": id.0, "recipe": recipe.id, "times": 1, "outputs": recipe.outputs }),
     );
-    job.times -= 1;
+    job.times = job.times.saturating_sub(1);
     if job.times == 0 {
         c.queue.remove(0);
     } else {
@@ -285,7 +296,7 @@ fn s_cancel(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
     let mut refund = Vec::new();
     for job in &c.queue {
         let r = data.recipe(&job.recipe)?;
-        refund.extend(scaled(&r.inputs, job.times));
+        refund.extend(scaled(&r.inputs, job.times)?);
     }
     let mut inv = inventory(tx, id)?;
     inv.add_all(&refund, &data)?;

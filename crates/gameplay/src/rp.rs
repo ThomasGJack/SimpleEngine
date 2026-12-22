@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use crate::economy::{Wallet, add_coins, note_destroyed};
 use crate::progression::Job;
 use crate::service::{Args, ServiceDef, opt, req};
-use crate::survival::{Vitals, near};
+use crate::survival::{Vitals, alive, near};
 use crate::tx::{GameComponent, Tx};
 use crate::{GameResult, GameplayError, service};
 
@@ -276,6 +276,12 @@ fn s_prop_buy(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
     }
     if p.owner == Some(buyer.0) {
         return Err(GameplayError::refused("déjà propriétaire"));
+    }
+    if p.price < 0 {
+        return Err(GameplayError::refused(format!(
+            "« {} » a un prix négatif ({}) : le corriger avec estate.sell",
+            p.name, p.price
+        )));
     }
     add_coins(tx, buyer, -p.price)?;
     match p.owner {
@@ -588,7 +594,7 @@ fn s_police_fine(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
     add_coins(tx, target, -amount)?;
     note_destroyed(tx, &[], amount as u64);
     let mut r = tx.get::<CriminalRecord>(target)?.unwrap_or_default();
-    r.fines += amount;
+    r.fines = r.fines.saturating_add(amount);
     tx.set(target, r)?;
     let reason = a.opt_str("reason")?.unwrap_or("").to_owned();
     tx.emit(
@@ -621,7 +627,7 @@ fn s_police_arrest(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
             "l'entité {target} est déjà en prison"
         )));
     }
-    r.arrests += 1;
+    r.arrests = r.arrests.saturating_add(1);
     r.jailed_for = secs;
     tx.set(target, r)?;
     tx.emit(
@@ -652,6 +658,7 @@ fn s_medic_revive(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
     let medic = a.id("medic")?;
     let target = a.id("target")?;
     need_job(tx, medic, MEDIC_JOB)?;
+    alive(tx, medic)?;
     near(tx, medic, target, "le patient")?;
     let mut v = tx.require::<Vitals>(target, "pas de besoins vitaux (survival.spawn_player)")?;
     if !v.dead {
@@ -687,6 +694,7 @@ fn s_medic_heal(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
     let medic = a.id("medic")?;
     let target = a.id("target")?;
     need_job(tx, medic, MEDIC_JOB)?;
+    alive(tx, medic)?;
     near(tx, medic, target, "le patient")?;
     let mut v = tx.require::<Vitals>(target, "pas de besoins vitaux")?;
     if v.dead {
@@ -694,7 +702,11 @@ fn s_medic_heal(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
             "patient inconscient : medic.revive d'abord",
         ));
     }
-    v.health = (v.health + a.f64_or("amount", 30.0)? as f32).clamp(0.0, 100.0);
+    let amount = a.f64_or("amount", 30.0)?;
+    if amount <= 0.0 {
+        return Err(GameplayError::arg("amount", "un soin positif"));
+    }
+    v.health = (v.health + amount as f32).clamp(0.0, 100.0);
     let health = v.health;
     tx.set(target, v)?;
     Ok(json!({ "target": target.0, "health": health }))

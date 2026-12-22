@@ -1103,6 +1103,8 @@ where
     // une vingtaine de composants rares sur chaque entité (≈ 450 ns par entité : 23 ms par
     // image pour une ville de 50 000 pièces). Même ordre qu'avant : celui de la scène.
     let advanced = se_anim::advanced_anim_entities(world);
+    // Phase 127 : objets tenus, placés d'après la pose affichée de la main.
+    let held = se_anim::held_transforms(world, alpha.clamp(0.0, 1.0));
     // Lignes en colonnes ; seul l'ordre (16 octets par ligne) est trié. Matériaux et
     // animations, rares dans une grande scène, sont rangés à part.
     let mut order: Vec<((u64, u32), u32)> = Vec::new();
@@ -1128,9 +1130,10 @@ where
             if models.hidden == Some(entity) {
                 continue;
             }
-            let transform = match (current, previous) {
-                (Some(c), Some(p)) => p.0.lerp(c, alpha.clamp(0.0, 1.0)),
-                (Some(c), None) => *c,
+            let transform = match (held.get(&entity), current, previous) {
+                (Some(t), ..) => *t,
+                (None, Some(c), Some(p)) => p.0.lerp(c, alpha.clamp(0.0, 1.0)),
+                (None, Some(c), None) => *c,
                 _ => Transform3d::default(),
             };
             if animator.is_some()
@@ -1243,7 +1246,11 @@ where
         let Ok(entity_ref) = world.get_entity(entity) else {
             continue;
         };
-        let transform = interpolated_transform3d(&entity_ref, alpha).unwrap_or_default();
+        let transform = held
+            .get(&entity)
+            .copied()
+            .or_else(|| interpolated_transform3d(&entity_ref, alpha))
+            .unwrap_or_default();
         if let Some(character) = entity_ref.get::<se_character::Character>()
             && models.hidden != Some(entity)
         {

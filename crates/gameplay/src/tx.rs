@@ -345,6 +345,22 @@ impl<'w> Tx<'w> {
         self.create(vec![staged(Name(T::NAME.to_owned())), staged(T::default())])
     }
 
+    /// Exécute une étape facultative : si elle échoue, ses écritures et ses évènements sont
+    /// oubliés, et le reste de la transaction continue (récompense qui ne rentre pas, joueur
+    /// parti…).
+    ///
+    /// # Errors
+    /// L'erreur de l'étape, pour information.
+    pub fn attempt<T>(&mut self, step: impl FnOnce(&mut Self) -> GameResult<T>) -> GameResult<T> {
+        let (writes, events) = (self.writes.len(), self.events.len());
+        let result = step(self);
+        if result.is_err() {
+            self.writes.truncate(writes);
+            self.events.truncate(events);
+        }
+        result
+    }
+
     /// Annonce un évènement de gameplay (publié seulement si l'action réussit).
     pub fn emit(&mut self, kind: &str, data: Value) {
         let tick = self.tick();
