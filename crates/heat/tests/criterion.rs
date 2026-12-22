@@ -1,0 +1,236 @@
+//! Critère de la phase 154, sur le moteur sans fenêtre : équation de la chaleur, litre d'eau,
+//! propagation du feu et extinction.
+#![allow(clippy::unwrap_used)]
+
+use se_command::{EntityId, Signal, Signals};
+use se_core::Engine;
+use se_ecs::{Heat, HeatState, find_entity};
+use se_heat::{HeatRequest, SprayRequest, describe_heat, heat_command, spray_command};
+use serde_json::{Value, json};
+
+struct Scene(Engine);
+
+impl Scene {
+    fn new() -> Self {
+        let mut engine = Engine::new(20.0).unwrap();
+        se_physics::register_physics3d_components(&mut engine.registry).unwrap();
+        se_liquid::install_liquids(&mut engine);
+        se_heat::install_heat(&mut engine);
+        se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
+        Self(engine)
+    }
+
+    fn run(&mut self, command: se_command::Command) {
+        command
+            .apply(&mut self.0.world, &self.0.registry)
+            .unwrap();
+    }
+
+    fn block(&mut self, id: u64, material: &str, at: [f32; 3], size: [f32; 3]) -> EntityId {
+        let components: std::collections::BTreeMap<String, Value> = [
+            ("Transform3d", json!({ "translation": at })),
+            ("RealMaterial", json!({ "material": material })),
+            (
+                "Collider3d",
+                json!({ "shape": { "box": { "half_extents": size.map(|s| s / 2.0) } } }),
+            ),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v))
+        .collect();
+        self.run(se_command::Command::CreateEntity {
+            id: Some(EntityId(id)),
+            components,
+            scene_order: None,
+        });
+        EntityId(id)
+    }
+
+    fn heat(&mut self, request: HeatRequest) {
+        let plan = heat_command(&mut self.0.world, &request).unwrap();
+        self.run(plan.command);
+    }
+
+    fn seconds(&mut self, s: f64) {
+        self.0.run_ticks((s * 20.0).round() as u64);
+    }
+
+    fn get(&mut self, id: EntityId) -> Option<Heat> {
+        let e = find_entity(&mut self.0.world, id)?;
+        self.0.world.get::<Heat>(e).cloned()
+    }
+
+    fn fires(&self) -> Vec<(u64, bool)> {
+        let Some(signals) = self.0.world.get_resource::<Signals>() else {
+            return Vec::new();
+        };
+        signals
+            .since(0)
+            .0
+            .filter_map(|s| match s {
+                Signal::Fire {
+                    entity, burning, ..
+                } => Some((entity.0, *burning)),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// Solution exacte d'une barre isolée de longueur `l`, un bout tenu à `hot`, l'autre isolé.
+fn bar(x: f64, t: f64, l: f64, alpha: f64, cold: f64, hot: f64) -> f64 {
+    let pi = std::f64::consts::PI;
+    let sum: f64 = (0..200)
+        .map(|n| {
+            let k = (f64::from(n) + 0.5) * pi / l;
+            2.0 / (k * l) * (k * x).sin() * (-alpha * k * k * t).exp()
+        })
+        .sum();
+    hot + (cold - hot) * sum
+}
+
+#[test]
+fn a_steel_bar_follows_the_heat_equation() {
+    let mut scene = Scene::new();
+    let bar_id = scene.block(1, "steel", [0.0, 5.0, 0.0], [1.0, 0.02, 0.02]);
+    scene.heat(HeatRequest {
+        id: Some(bar_id),
+        celsius: Some(500.0),
+        face: Some(se_ecs::Face::Left),
+        insulated: true,
+        ..HeatRequest::default()
+    });
+    let library = se_matter::Library::builtin().unwrap();
+    let alpha = library.thermal("steel").unwrap().diffusivity();
+    let mut passed = 0.0;
+    for until in [120.0, 600.0, 2400.0] {
+        scene.seconds(until - passed);
+        passed = until;
+        let state = describe_heat(&mut scene.0.world, Some(bar_id));
+        let along = &state["objects"][0]["along"];
+        let step = along["step_m"].as_f64().unwrap();
+        for (i, t) in along["celsius"].as_array().unwrap().iter().enumerate() {
+            let x = (i as f64 + 0.5) * step;
+            let exact = bar(x, until, 1.0, alpha, 20.0, 500.0);
+            let found = t.as_f64().unwrap();
+            // 5 % de l'écart appliqué, et 5 % de la valeur là où la barre a vraiment chauffé.
+            assert!((found - exact).abs() < 0.05 * 480.0, "{x} m, {until} s : {found} / {exact}");
+            if exact > 60.0 {
+                assert!((found / exact - 1.0).abs() < 0.05, "{x} m, {until} s : {found} / {exact}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_liter_of_water_boils_on_time_then_turns_to_steam() {
+    let mut scene = Scene::new();
+    let tank = json!({ "size": [0.1, 0.12, 0.1], "layers": [ { "liquid": "water", "volume": 0.001 } ] });
+    scene.run(se_command::Command::CreateEntity {
+        id: Some(EntityId(1)),
+        components: [
+            ("Transform3d".to_owned(), json!({ "translation": [0, 0, 0] })),
+            ("LiquidTank".to_owned(), tank),
+        ]
+        .into_iter()
+        .collect(),
+        scene_order: None,
+    });
+    scene.heat(HeatRequest {
+        id: Some(EntityId(1)),
+        watts: Some(1000.0),
+        insulated: true,
+        ..HeatRequest::default()
+    });
+    // m c ΔT / P : 0,998 kg × 4184 × 80 / 1000.
+    let expected = 0.998 * 4184.0 * 80.0 / 1000.0;
+    let mut seconds = 0.0_f64;
+    while scene.get(EntityId(1)).unwrap().temperature < 372.9 {
+        scene.seconds(1.0);
+        seconds += 1.0;
+        assert!(seconds < 600.0);
+    }
+    println!("{seconds} s, calcul {expected:.0} s");
+    assert!((seconds / expected - 1.0).abs() < 0.05, "{seconds} / {expected}");
+    // Puis 1 kW évapore 0,44 g/s, sans dépasser 100 °C.
+    scene.seconds(300.0);
+    let heat = scene.get(EntityId(1)).unwrap();
+    assert!((heat.temperature - 373.1).abs() < 0.5, "{heat:?}");
+    assert!((heat.steam * 1000.0 - 0.443).abs() < 0.03, "{heat:?}");
+}
+
+/// Table en chêne, rideau en coton à 10 cm, mur en béton à 10 cm de l'autre côté.
+fn room(scene: &mut Scene) -> [EntityId; 3] {
+    [
+        scene.block(1, "wood_oak_white_white", [0.0, 0.75, 0.0], [1.2, 0.03, 0.8]),
+        scene.block(2, "cotton_curtain", [0.7, 1.3, 0.0], [0.002, 2.2, 1.4]),
+        scene.block(3, "concrete", [-0.8, 1.25, 0.0], [0.2, 2.5, 3.0]),
+    ]
+}
+
+#[test]
+fn fire_goes_from_the_table_to_the_curtain_but_not_to_concrete() {
+    let mut scene = Scene::new();
+    let [table, curtain, wall] = room(&mut scene);
+    scene.heat(HeatRequest {
+        id: Some(table),
+        ignite: true,
+        ..HeatRequest::default()
+    });
+    let mut log = Vec::new();
+    for i in 0..120 {
+        scene.seconds(10.0);
+        let mut h = |id| scene.get(id).map(|h: Heat| (h.power / 1000.0, h.surface - 273.0, h.remaining));
+        log.push(format!("{} s table {:?} rideau {:?} mur {:?}", (i + 1) * 10, h(table), h(curtain), h(wall)));
+    }
+    println!("{}\n{:?}", log.join("\n"), scene.fires());
+    let fires = scene.fires();
+    assert!(fires.contains(&(1, true)) && fires.contains(&(2, true)), "{fires:?}");
+    assert!(!fires.iter().any(|f| f.0 == 3), "{fires:?}");
+}
+
+#[test]
+fn water_puts_the_fire_out() {
+    let mut scene = Scene::new();
+    let [table, ..] = room(&mut scene);
+    scene.heat(HeatRequest {
+        id: Some(table),
+        ignite: true,
+        ..HeatRequest::default()
+    });
+    while scene.get(table).unwrap().power < 50_000.0 {
+        scene.seconds(1.0);
+        assert!(scene.0.tick_count() < 40_000);
+    }
+    let plan = spray_command(
+        &mut scene.0.world,
+        &SprayRequest {
+            target: Some(table),
+            liters_per_minute: Some(60.0),
+            liters: Some(30.0),
+            ..SprayRequest::default()
+        },
+    )
+    .unwrap();
+    scene.run(plan.command);
+    scene.seconds(60.0);
+    let heat = scene.get(table).unwrap();
+    assert!(!heat.burning() && heat.remaining > 0.5, "{heat:?}");
+    assert_eq!(scene.fires().iter().filter(|f| f.0 == 1).count(), 2);
+}
+
+#[test]
+fn nothing_is_computed_once_everything_is_cold() {
+    let mut scene = Scene::new();
+    let id = scene.block(1, "copper", [0.0, 5.0, 0.0], [0.02, 0.02, 0.02]);
+    scene.heat(HeatRequest {
+        id: Some(id),
+        start_celsius: Some(60.0),
+        ..HeatRequest::default()
+    });
+    scene.seconds(2.0);
+    assert!(scene.get(id).is_some());
+    scene.seconds(7200.0);
+    let e = find_entity(&mut scene.0.world, id).unwrap();
+    assert!(scene.get(id).is_none() && scene.0.world.get::<HeatState>(e).is_none());
+}

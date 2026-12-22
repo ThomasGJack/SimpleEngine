@@ -240,6 +240,32 @@ impl Environment {
         }
     }
 
+    /// Température de l'air (K) selon la saison, l'heure et la météo : climat tempéré, le plus
+    /// chaud vers 15 h.
+    #[must_use]
+    pub fn air_temperature(&self) -> f32 {
+        let mean = match self.season {
+            Season::Spring => 12.0,
+            Season::Summer => 21.0,
+            Season::Autumn => 13.0,
+            Season::Winter => 5.0,
+        };
+        let swing = 5.0 * (1.0 - self.weather.cloud_cover() * 0.7);
+        let hour = (self.time_of_day - 15.0) / 24.0 * std::f32::consts::TAU;
+        let air = mean + swing * hour.cos();
+        273.15 + if self.weather == Weather::Snow { air.min(-1.0) } else { air }
+    }
+
+    /// Eau de pluie reçue par le sol (kg/(m².s)) : 10 mm/h sous l'averse la plus forte.
+    #[must_use]
+    pub fn rain_rate(&self) -> f32 {
+        if self.weather == Weather::Snow {
+            0.0
+        } else {
+            self.weather.precipitation() * 10.0 / 3600.0
+        }
+    }
+
     /// Direction de propagation du soleil (vers le bas le jour) selon l'heure et la saison.
     /// Le soleil se lève à l'est (+X) à 6 h et se couche à l'ouest à 18 h.
     #[must_use]
