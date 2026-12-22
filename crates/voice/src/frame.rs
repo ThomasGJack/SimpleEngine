@@ -1,13 +1,13 @@
 //! Trames de voix sur le canal non fiable (l'octet de type est ajouté par `se_net`).
 //!
-//! - Montante (client → serveur) : `seq u16`, `flags u8`, ADPCM (83 octets).
-//! - Descendante (serveur → client) : `speaker u32`, `seq u16`, `mode u8`, `gain u8`, ADPCM.
+//! - Montante (client → serveur) : `seq u16`, `flags u8`, Opus (1 à [`MAX_AUDIO_BYTES`] octets).
+//! - Descendante (serveur → client) : `speaker u32`, `seq u16`, `mode u8`, `gain u8`, Opus.
 //!
 //! Le gain (0–255 = 0.0–1.0) est calculé par le serveur (distance, radio…) ; le client le
 //! multiplie au mixage. Petit-boutiste.
 
 use crate::VoiceError;
-use crate::codec::ENCODED_FRAME_BYTES;
+use crate::codec::MAX_AUDIO_BYTES;
 
 /// Drapeau montant : le joueur appuie sur « parler à la radio ».
 pub const FLAG_RADIO: u8 = 1;
@@ -18,6 +18,26 @@ pub const FLAG_CHANNEL: u8 = 2;
 pub const UP_HEADER_BYTES: usize = 3;
 /// Octets d'en-tête d'une trame descendante.
 pub const DOWN_HEADER_BYTES: usize = 8;
+
+/// Refuse une trame sans audio, ou trop longue : un joueur ne peut pas faire relayer
+/// n'importe quoi par le serveur.
+fn check_length(what: &'static str, bytes: &[u8], header: usize) -> Result<(), VoiceError> {
+    if bytes.len() <= header {
+        return Err(VoiceError::Truncated {
+            what,
+            expected: header + 1,
+            got: bytes.len(),
+        });
+    }
+    if bytes.len() > header + MAX_AUDIO_BYTES {
+        return Err(VoiceError::TooLong {
+            what,
+            limit: header + MAX_AUDIO_BYTES,
+            got: bytes.len(),
+        });
+    }
+    Ok(())
+}
 
 /// Mode par lequel un auditeur entend une trame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
@@ -67,7 +87,7 @@ pub struct UpFrame {
     pub seq: u16,
     /// [`FLAG_RADIO`], [`FLAG_CHANNEL`].
     pub flags: u8,
-    /// Audio encodé (ADPCM).
+    /// Audio encodé (Opus).
     pub audio: Vec<u8>,
 }
 
@@ -87,18 +107,11 @@ impl UpFrame {
     /// # Errors
     /// [`VoiceError::Truncated`].
     pub fn decode(bytes: &[u8]) -> Result<Self, VoiceError> {
-        let min = UP_HEADER_BYTES + ENCODED_FRAME_BYTES;
-        if bytes.len() < min {
-            return Err(VoiceError::Truncated {
-                what: "trame de voix montante",
-                expected: min,
-                got: bytes.len(),
-            });
-        }
+        check_length("trame de voix montante", bytes, UP_HEADER_BYTES)?;
         Ok(Self {
             seq: u16::from_le_bytes([bytes[0], bytes[1]]),
             flags: bytes[2],
-            audio: bytes[UP_HEADER_BYTES..min].to_vec(),
+            audio: bytes[UP_HEADER_BYTES..].to_vec(),
         })
     }
 }
@@ -114,7 +127,7 @@ pub struct DownFrame {
     pub mode: VoiceMode,
     /// Gain 0–255 (= 0.0–1.0).
     pub gain: u8,
-    /// Audio encodé (ADPCM).
+    /// Audio encodé (Opus).
     pub audio: Vec<u8>,
 }
 
@@ -148,20 +161,13 @@ impl DownFrame {
     /// # Errors
     /// [`VoiceError::Truncated`], [`VoiceError::UnknownMode`].
     pub fn decode(bytes: &[u8]) -> Result<Self, VoiceError> {
-        let min = DOWN_HEADER_BYTES + ENCODED_FRAME_BYTES;
-        if bytes.len() < min {
-            return Err(VoiceError::Truncated {
-                what: "trame de voix descendante",
-                expected: min,
-                got: bytes.len(),
-            });
-        }
+        check_length("trame de voix descendante", bytes, DOWN_HEADER_BYTES)?;
         Ok(Self {
             speaker: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
             seq: u16::from_le_bytes([bytes[4], bytes[5]]),
             mode: VoiceMode::from_u8(bytes[6])?,
             gain: bytes[7],
-            audio: bytes[DOWN_HEADER_BYTES..min].to_vec(),
+            audio: bytes[DOWN_HEADER_BYTES..].to_vec(),
         })
     }
 }
@@ -181,7 +187,7 @@ mod tests {
         let up = UpFrame {
             seq: 513,
             flags: FLAG_RADIO,
-            audio: vec![7; ENCODED_FRAME_BYTES],
+            audio: vec![7; 44],
         };
         assert_eq!(UpFrame::decode(&up.encode()).unwrap(), up);
         let down = DownFrame {
@@ -189,10 +195,10 @@ mod tests {
             seq: 9,
             mode: VoiceMode::Phone,
             gain: 128,
-            audio: vec![3; ENCODED_FRAME_BYTES],
+            audio: vec![3; 44],
         };
         assert_eq!(DownFrame::decode(&down.encode()).unwrap(), down);
-        assert_eq!(down.encoded_len(), 91);
+        assert_eq!(down.encoded_len(), 52);
         let mut bad = down.encode();
         bad[6] = 9;
         assert!(
@@ -202,5 +208,7 @@ mod tests {
                 .contains("radio")
         );
         assert!(UpFrame::decode(&[1, 2]).is_err());
+        assert!(UpFrame::decode(&[1, 2, 0]).is_err());
+        assert!(UpFrame::decode(&[0; 2000]).is_err());
     }
 }

@@ -1116,6 +1116,45 @@ impl NetServer {
         );
     }
 
+    /// `true` si le client du joueur `viewer` connaît l'entité `net_id` : son apparition lui a
+    /// été envoyée et elle est dans sa zone d'intérêt.
+    #[must_use]
+    pub fn knows(&self, viewer: u32, net_id: u32) -> bool {
+        self.viewers
+            .get(&viewer)
+            .is_some_and(|v| v.known.contains_key(&net_id))
+    }
+
+    /// Phase 119 : envoie une trame binaire de module au joueur `viewer`, comptée dans son
+    /// débit ; lue avec [`crate::NetClient::drain_frames_of`]. À suivre de
+    /// [`NetServer::flush`]. Un bot la compte sans la recevoir.
+    pub fn send_frame(&mut self, viewer: u32, reliable: bool, kind: u8, payload: &[u8]) {
+        let ring = self.ring_len();
+        let slot = self.tick as usize % ring;
+        let Some(v) = self.viewers.get_mut(&viewer) else {
+            return;
+        };
+        let size = payload.len() + 2 + PACKET_OVERHEAD;
+        v.bytes[slot] += size as u32;
+        self.bytes_sent_last_tick += size;
+        if let ViewerKind::Remote { client_id } = v.kind {
+            let mut bytes = Vec::with_capacity(payload.len() + 2);
+            bytes.extend([crate::protocol::KIND_MODULE_DOWN, kind]);
+            bytes.extend_from_slice(payload);
+            let channel = if reliable {
+                CHANNEL_RELIABLE
+            } else {
+                CHANNEL_UNRELIABLE
+            };
+            self.server.send_message(client_id, channel, bytes);
+        }
+    }
+
+    /// Fait partir les trames de module déjà confiées, sans attendre le tick suivant.
+    pub fn flush(&mut self) {
+        self.transport.send_packets(&mut self.server);
+    }
+
     /// Sessions des joueurs en jeu, avec leur position actuelle (sauvegarde par lots).
     #[must_use]
     pub fn connected_sessions(&self, world: &World) -> Vec<PlayerSession> {
@@ -1178,6 +1217,12 @@ impl NetServer {
     #[must_use]
     pub fn tick(&self) -> u32 {
         self.tick
+    }
+
+    /// Reprend au tick d'un monde restauré, avant l'arrivée du premier joueur : les clients
+    /// comparent le tick reçu à ceux notés dans les composants (animations, interactions).
+    pub fn resume_at(&mut self, tick: u64) {
+        self.tick = tick as u32;
     }
 
     /// Octets (charge utile) envoyés au dernier tick, tous spectateurs confondus.
@@ -1435,6 +1480,8 @@ impl NetServer {
                 let changed = last.weather != env.weather
                     || last.season != env.season
                     || last.wind != env.wind
+                    || last.gusts != env.gusts
+                    || last.roughness != env.roughness
                     || last.day_length != env.day_length
                     || (last.snow - env.snow).abs() > 0.1
                     // Heure changée à la main (pas seulement avancée).
@@ -1451,7 +1498,10 @@ impl NetServer {
         };
         if due {
             self.environment_sent = Some((env, 0));
-            self.broadcast(&ServerMessage::Environment { environment: env });
+            self.broadcast(&ServerMessage::Environment {
+                environment: env,
+                tick: self.tick(),
+            });
         }
         due
     }
@@ -1464,7 +1514,14 @@ impl NetServer {
             .next()
             .copied()
         {
-            self.send_reliable(client_id, &ServerMessage::Environment { environment: env });
+            let tick = self.tick();
+            self.send_reliable(
+                client_id,
+                &ServerMessage::Environment {
+                    environment: env,
+                    tick,
+                },
+            );
         }
     }
 

@@ -84,6 +84,7 @@ use crate::three::shadow_cache::{
     CachePolicy, ShadowCache, ShadowDecision, ShadowKind, ShadowRequest, Signature,
 };
 use crate::three::upscale::{UpscaleMode, Upscaler, Upscaling};
+use crate::three::wind_map::{WindBuffer, WindMap};
 use crate::three::{
     Camera3d, CrowdAgent, CrowdModelId, DirectionalLight, ModelData, Skeleton, SkinVertex, Vertex3d,
 };
@@ -238,6 +239,8 @@ pub struct Renderer3d {
     /// Phase 73 : doubles des modèles Maille (champ de Lueur, géométrie du ray tracing).
     maille_proxies: BTreeMap<u32, MailleRays>,
     nature: NatureRenderer,
+    /// Vent local (phase 158).
+    wind: WindBuffer,
     /// Phase 153 : créé à la première image qui contient un liquide.
     liquid: Option<LiquidRenderer>,
     /// Phase 70 : éclairage global dynamique.

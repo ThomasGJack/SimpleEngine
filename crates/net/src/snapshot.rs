@@ -7,13 +7,16 @@
 use std::path::Path;
 
 use bevy_ecs::world::World;
-use se_core::{scene_entities, scene_of_entities};
+use se_core::{Tick, scene_entities, scene_of_entities};
 use se_ecs::ComponentRegistry;
 
 use crate::{NetError, Player, Replicated};
 
 /// Nom du fichier de l'instantané dans le dossier de sauvegarde.
 pub const WORLD_SAVE_FILE: &str = "world.sescene";
+/// Tick du monde au moment de l'instantané (nombre seul). À part de la scène : un moteur plus
+/// ancien relit la même sauvegarde, et une sauvegarde plus ancienne se relit sans lui.
+const TICK_FILE: &str = "world.tick";
 
 fn io(path: &Path, e: &impl std::fmt::Display) -> NetError {
     NetError::Config {
@@ -40,6 +43,11 @@ pub fn save_world_snapshot(
     let count = entities.len();
     let scene = scene_of_entities(world, registry, &entities).map_err(|e| io(&path, &e))?;
     let text = serde_json::to_string_pretty(&scene).map_err(|e| io(&path, &e))?;
+    // Des composants (animations, souvenirs) et des scripts notent un numéro de tick : le monde
+    // relu doit reprendre au même.
+    let tick = world.get_resource::<Tick>().map_or(0, |t| t.0);
+    let tick_path = dir.join(TICK_FILE);
+    se_core::write_atomic(&tick_path, format!("{tick}\n")).map_err(|e| io(&tick_path, &e))?;
     // Écriture atomique : un arrêt brutal pendant la sauvegarde ne corrompt pas l'ancienne.
     let tmp = dir.join(format!("{WORLD_SAVE_FILE}.tmp"));
     std::fs::write(&tmp, text + "\n").map_err(|e| io(&tmp, &e))?;
@@ -48,7 +56,8 @@ pub fn save_world_snapshot(
 }
 
 /// Recharge `dir/world.sescene` dans `world` et marque ses entités comme répliquées.
-/// Renvoie `Ok(None)` s'il n'y a pas d'instantané.
+/// Le tick du monde ([`Tick`]) reprend où il en était. Renvoie `Ok(None)` s'il n'y a pas
+/// d'instantané.
 ///
 /// # Errors
 /// [`NetError::Config`] si le fichier est illisible ou invalide.
@@ -68,6 +77,11 @@ pub fn load_world_snapshot(
         if !before.contains(&entity) {
             world.entity_mut(entity).insert(Replicated);
         }
+    }
+    let saved = std::fs::read_to_string(dir.join(TICK_FILE)).ok();
+    if let Some(saved) = saved.and_then(|t| t.trim().parse::<u64>().ok()) {
+        let now = world.get_resource::<Tick>().map_or(0, |t| t.0);
+        world.insert_resource(Tick(now.max(saved)));
     }
     Ok(Some(count))
 }
@@ -96,6 +110,7 @@ mod tests {
                 name: "joueur".into(),
             },
         ));
+        world.insert_resource(Tick(1234));
         assert_eq!(save_world_snapshot(&mut world, &registry, &dir).unwrap(), 1);
 
         let mut restored = World::new();
@@ -103,6 +118,7 @@ mod tests {
             load_world_snapshot(&mut restored, &registry, &dir).unwrap(),
             Some(1)
         );
+        assert_eq!(restored.resource::<Tick>().0, 1234);
         let mut q = restored.query::<(&Name, &Transform, &Replicated)>();
         let (name, t, _) = q.single(&restored).unwrap();
         assert_eq!(name.0, "caisse");

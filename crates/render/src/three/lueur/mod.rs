@@ -1066,6 +1066,13 @@ impl LueurRenderer {
         self.fields_dirty = true;
     }
 
+    /// Oublie le champ d'un modèle dont la forme change à chaque image (tissu simulé).
+    pub fn forget_model(&mut self, model: u32) {
+        if let Some(field) = self.fields.get_mut(model as usize) {
+            self.fields_dirty |= field.take().is_some();
+        }
+    }
+
     /// Phase 73 : champ de distance d'un modèle Maille (`None` : retiré).
     pub fn set_maille_field(&mut self, model: u32, field: Option<MeshField>) {
         match field {

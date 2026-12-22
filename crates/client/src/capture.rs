@@ -53,6 +53,12 @@ impl Capturer {
         self.models.overlay = overlay;
     }
 
+    /// Périphérique de rendu, une fois la première capture faite.
+    #[must_use]
+    pub fn gpu(&self) -> Option<&se_render::GpuContext> {
+        self.renderer.as_ref().map(|(_, _, r)| r.gpu())
+    }
+
     /// Temps GPU (ms) de la dernière capture, si l'adaptateur sait horodater (phase 63).
     #[must_use]
     pub fn gpu_frame_ms(&self) -> Option<f64> {

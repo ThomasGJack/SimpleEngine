@@ -27,6 +27,8 @@ pub struct SceneModels {
     by_path: HashMap<String, ModelId>,
     /// Chemin foule (phase 33) : personnages animés, réglages `crowd.toml`.
     pub crowd: crate::crowd_view::CrowdView,
+    /// Objets brisés et corps mous (phase 119).
+    pub rubble: crate::rubble_view::RubbleViews,
     /// Catalogue des pièces de personnage (phase 32), lu à la première demande.
     catalog: Option<se_character::Catalog>,
     /// Champs `ScatterField` envoyés au moteur 3D : entité → (description, champ).
@@ -429,6 +431,7 @@ impl SceneModels {
         let asset_root = asset_root.into();
         Self {
             crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
+            rubble: crate::rubble_view::RubbleViews::default(),
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
             by_path: HashMap::new(),
@@ -697,6 +700,14 @@ pub struct Scene3d {
     pub point_lights: Vec<PointLight>,
     /// Sonde de réflexion (premier composant `ReflectionProbe`, phase 20).
     pub reflection_probe: Option<ReflectionProbe>,
+    /// Vent réel à l'instant affiché (phase 158).
+    pub wind: Option<se_wind::WindField>,
+    /// Grille de vent autour de la caméra, pour l'herbe, les arbres et la pluie.
+    pub wind_map: Option<se_render::WindMap>,
+    /// Drapeaux, rideaux et voiles (phase 158).
+    pub flags: Vec<crate::flag_view::Flag>,
+    /// Instant affiché (s), celui du vent et des tissus.
+    pub instant: f64,
     /// Révision de la liste des modèles (voir [`crate::model_cache`]).
     pub(crate) revision: u64,
 }
@@ -850,6 +861,29 @@ impl Scene3d {
         }
     }
 
+    /// Échantillonne le vent autour de `eye` : tout ce qui plie dans l'image lit cette grille.
+    pub fn map_wind(&mut self, world: &mut World, eye: Vec3) {
+        use se_wind::{WindPatch, height_factor};
+        // Sans ciel, il n'y a ni herbe ni pluie.
+        let (Some(field), Some(_)) = (&self.wind, &self.sky) else {
+            return;
+        };
+        let mut patch = world.get_resource_or_insert_with(WindPatch::default);
+        patch.update(field, eye);
+        let ((low_center, low), (high_center, high)) = (patch.low(), patch.high());
+        let roughness = field.roughness();
+        self.wind_map = Some(se_render::WindMap {
+            low_center,
+            low_cell: WindPatch::LOW_CELL,
+            low: low.to_vec(),
+            high_center,
+            high_cell: WindPatch::HIGH_CELL,
+            high: high.to_vec(),
+            low_ratio: height_factor(WindPatch::LOW_HEIGHT, roughness)
+                / height_factor(WindPatch::HIGH_HEIGHT, roughness).max(1e-3),
+        });
+    }
+
     /// Boîte englobante des instances et des personnages de foule.
     #[must_use]
     pub fn bounds(&self, renderer: &Renderer3d) -> Option<(Vec3, Vec3)> {
@@ -860,10 +894,39 @@ impl Scene3d {
         }
     }
 
+    /// Tissus simulés : drapeaux et voiles (phase 158), puis vêtements. `capture` : image
+    /// isolée, qui rattrape le temps écoulé depuis la précédente.
+    pub fn simulate_cloth(
+        &mut self,
+        world: &mut World,
+        gpu: &se_render::GpuContext,
+        renderer: &mut Renderer3d,
+        capture: bool,
+    ) {
+        self.simulate_garments(world, gpu, renderer);
+        let known = world.remove_non_send::<crate::flag_view::FlagSystem>();
+        if known.is_none() && self.flags.is_empty() {
+            return;
+        }
+        let mut system = known.unwrap_or_default();
+        system.simulate(
+            gpu,
+            renderer,
+            &self.flags,
+            self.wind.as_ref(),
+            (self.instant, self.camera.as_ref().map(|c| c.position)),
+            capture,
+            &mut self.instances,
+        );
+        self.entities
+            .resize(self.instances.len(), Entity::PLACEHOLDER);
+        world.insert_non_send(system);
+    }
+
     /// Vêtements simulés (phase 32) : si le monde a une ressource non-`Send`
     /// [`crate::cloth_view::ClothSystem`], avance le tissu des personnages qui ont un `Cloth`
     /// (temps réel écoulé depuis l'appel précédent, borné à 1/30 s).
-    pub fn simulate_cloth(
+    fn simulate_garments(
         &mut self,
         world: &mut World,
         gpu: &se_render::GpuContext,
@@ -882,7 +945,7 @@ impl Scene3d {
             &self.characters,
             &mut self.instances,
             &self.joint_palette,
-            dt,
+            (dt, self.wind.as_ref().map(|wind| (wind, self.instant))),
         );
         world.insert_non_send(system);
     }
@@ -1042,6 +1105,7 @@ impl Scene3d {
                     joint_palette: &self.joint_palette,
                     morph_weights: &self.morph_weights,
                     sky: self.sky,
+                    wind_map: self.wind_map.as_ref(),
                     water: &self.water,
                     tanks: &self.tanks,
                     grass: &self.grass,
@@ -1082,10 +1146,16 @@ pub fn has_3d(world: &mut World) -> bool {
             bevy_ecs::query::With<se_ecs::Environment>,
             bevy_ecs::query::With<se_ecs::Water>,
             bevy_ecs::query::With<se_ecs::LiquidTank>,
+            bevy_ecs::query::With<se_ecs::WindCloth>,
             bevy_ecs::query::With<se_ecs::GrassField>,
             bevy_ecs::query::With<se_ecs::ParticleEmitter>,
             bevy_ecs::query::With<se_ecs::SmokeFire>,
             bevy_ecs::query::With<se_ecs::Decal3d>,
+            bevy_ecs::query::Or<(
+                bevy_ecs::query::With<se_destruction::Breakable>,
+                bevy_ecs::query::With<se_destruction::Rubble>,
+                bevy_ecs::query::With<se_destruction::SoftBody>,
+            )>,
         )>>()
         .iter(world)
         .next()
@@ -1135,6 +1205,10 @@ where
         quality: None,
         point_lights: Vec::new(),
         reflection_probe: None,
+        wind: None,
+        wind_map: None,
+        flags: Vec::new(),
+        instant: 0.0,
         revision: 0,
     };
     let time = world.get_resource::<se_core::Tick>().map_or(0, |t| t.0) as f32
@@ -1145,6 +1219,17 @@ where
         .get_resource::<se_core::FixedStep>()
         .map_or(0.05, |s| s.0);
     scene.time = time;
+    // Le champ est celui du dernier tick ; l'image montre un instant entre les deux derniers.
+    scene.wind = world
+        .get_resource::<se_wind::WindField>()
+        .map(|field| field.later((alpha - 1.0) * step));
+    scene.instant = match world.get_resource::<crate::flag_view::DisplayClock>() {
+        Some(clock) => clock.0,
+        None => {
+            let tick = world.get_resource::<se_core::Tick>().map_or(0, |t| t.0);
+            (tick as f64 + f64::from(alpha) - 1.0) * f64::from(step)
+        }
+    };
     let mut light_found = false;
     let effects = crate::smoke_fire::EffectClock::new(world);
     // Chemin rapide (phase 65) : les `Model3d` sont lus par une requête typée, sans chercher
@@ -1384,6 +1469,11 @@ where
         if let Some(emitter) = entity_ref.get::<se_ecs::ParticleEmitter>() {
             let mut system =
                 crate::effects3d::particle_system(entity.to_bits(), transform.matrix(), emitter);
+            if let Some(wind) = &scene.wind {
+                let at = transform.translation + Vec3::Y * 0.5;
+                system.params.wind = wind.at(at);
+                system.params.wind_above = wind.at(at + Vec3::Y * 8.0);
+            }
             system.params.start = effects.start(entity, entity_ref.get(), time);
             scene.particles.push(system);
         }
@@ -1392,11 +1482,16 @@ where
             let stop = entity_ref
                 .get::<se_ecs::EffectStart>()
                 .and_then(|s| s.stop.map(|stop| stop - s.start));
+            // Vent moyen du lieu, à hauteur de flamme : une image isolée rejoue tout le panache, une
+            // rafale d'un instant le coucherait en entier.
+            let wind = scene.wind.as_ref().map_or(effects.wind, |w| {
+                w.mean_at(transform.translation + Vec3::Y * 2.0)
+            });
             scene.volumes.extend(crate::smoke_fire::volume_system(
                 (entity.to_bits(), transform.translation),
                 fire,
                 (start, stop.filter(|_| !effects.shows(entity))),
-                effects.wind,
+                wind,
             ));
         }
         if let Some(decal) = entity_ref.get::<se_ecs::Decal3d>() {
@@ -1420,6 +1515,13 @@ where
         }
         if let Some(tank) = entity_ref.get::<se_ecs::LiquidTank>() {
             tanks.push((tank.clone(), transform.translation));
+        }
+        if let Some(cloth) = entity_ref.get::<se_ecs::WindCloth>() {
+            scene.flags.push(crate::flag_view::Flag {
+                entity,
+                cloth: cloth.clone(),
+                placement: transform.matrix(),
+            });
         }
         if let Some(grass) = entity_ref.get::<se_ecs::GrassField>() {
             scene.grass.push(GrassPatch {
@@ -1515,7 +1617,7 @@ fn rare_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<Entity>
         With<se_ecs::AdvancedRendering>,
         With<se_ecs::Environment>,
         With<se_ecs::Water>,
-        With<se_ecs::LiquidTank>,
+        Or<(With<se_ecs::LiquidTank>, With<se_ecs::WindCloth>)>,
         With<se_ecs::GrassField>,
         With<se_ecs::PointLight>,
         With<se_ecs::ReflectionProbe>,
@@ -1574,6 +1676,15 @@ pub fn resolve_post(
     serde_json::from_value(base).map_err(|e| format!("réglages de rendu invalides : {e}"))
 }
 
+/// Réglages d'une scène sur un téléphone (phase 147) : le préréglage choisi pour un PC devient
+/// « bas » ; les effets réglés un à un par le créateur restent.
+fn phone_settings(settings: &RenderSettings) -> RenderSettings {
+    RenderSettings {
+        quality: Some(RenderQuality::Low),
+        ..settings.clone()
+    }
+}
+
 fn merge_json(base: &mut serde_json::Value, over: serde_json::Value) {
     match (base, over) {
         (serde_json::Value::Object(b), serde_json::Value::Object(o)) => {
@@ -1599,8 +1710,17 @@ pub(crate) fn prepare_post(
     asset_root: &Path,
     (settings, quality): (Option<&RenderSettings>, Option<&se_ecs::AdvancedRendering>),
 ) -> PostSettings {
-    let detected = three.detected_quality();
+    let on_phone = world
+        .get_resource::<se_platform::Platform>()
+        .is_some_and(|p| p.device().mobile);
+    let detected = if on_phone {
+        Quality::Low
+    } else {
+        three.detected_quality()
+    };
     let mut error = None;
+    let for_phone = settings.filter(|_| on_phone).map(phone_settings);
+    let settings = for_phone.as_ref().or(settings);
     let mut post = resolve_post(settings, detected).unwrap_or_else(|e| {
         error = Some(e);
         PostSettings::preset(detected)
@@ -1791,27 +1911,44 @@ impl WindowFrame {
             .give_back(self.scene.revision, list, self.scene.entities.clone());
     }
 
-    /// Dessine et présente l'image.
-    fn draw(&self, renderer: &mut WindowRenderer) -> Result<FrameStatus, se_render::RenderError> {
+    /// Images à dessiner, une par vue.
+    fn with_frames<R>(&self, draw: impl FnOnce(&[se_render::Frame3d<'_>]) -> R) -> R {
         let instances: Vec<_> = self
             .instances
             .iter()
             .map(|list| std::borrow::Cow::Borrowed(list.as_slice()))
             .collect();
-        let frames = self.scene.frames(
+        draw(&self.scene.frames(
             &self.views,
             &instances,
             (&self.agents, &self.movers),
             &self.panels,
             &self.settings,
-        );
-        match frames.as_slice() {
+        ))
+    }
+
+    /// Dessine et présente l'image.
+    fn draw(&self, renderer: &mut WindowRenderer) -> Result<FrameStatus, se_render::RenderError> {
+        self.with_frames(|frames| match frames {
             [frame] => renderer.render_3d(frame),
             frames => {
                 let rects: Vec<_> = self.views.iter().map(|(rect, _)| *rect).collect();
                 renderer.render_split_3d(&rects, frames)
             }
-        }
+        })
+    }
+
+    /// Phase 147 : dessine la première vue hors écran, pour tout compiler d'avance.
+    pub(crate) fn warm_up(
+        &self,
+        gpu: &GpuContext,
+        three: &mut Renderer3d,
+        size: (u32, u32),
+    ) -> Result<(), se_render::RenderError> {
+        self.with_frames(|frames| match frames.first() {
+            Some(frame) => three.warm_up(gpu, size, frame),
+            None => Ok(()),
+        })
     }
 
     /// Phase 122, jeu en réseau : fait partir cette image, pas encore montrée, de l'état où
@@ -1915,6 +2052,9 @@ pub fn extract_window(
     let mut scene = collect_3d(world, registry, alpha, models, &mut window_loader(renderer))?;
     let agents = {
         let (gpu, three) = renderer.gpu_and_3d()?;
+        models
+            .rubble
+            .extract(&mut scene, world, (gpu, &mut *three), alpha)?;
         models.crowd.extract(&mut scene, world, gpu, three)
     };
     for error in resolve_shaders(&mut scene, models, renderer) {
@@ -1923,11 +2063,12 @@ pub fn extract_window(
     // Clip inconnu : pose de repos à l'écran ; l'erreur détaillée remonte par la capture MCP.
     let _ = scene.apply_animations(renderer.renderer_3d()?);
     let (gpu, three) = renderer.gpu_and_3d()?;
-    scene.simulate_cloth(world, gpu, three);
+    scene.simulate_cloth(world, gpu, three, false);
     let (w, h) = renderer.size();
     let aspect = w.max(1) as f32 / h.max(1) as f32;
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
     let camera = scene.camera_or_framing(three, aspect);
+    scene.map_wind(world, camera.position);
     let post = prepare_post(
         world,
         gpu,
@@ -2204,6 +2345,9 @@ fn offscreen_frame<T>(
     )?;
     let agents = {
         let (gpu, three) = renderer.gpu_and_3d()?;
+        models
+            .rubble
+            .extract(&mut scene, &mut engine.world, (gpu, &mut *three), alpha)?;
         models.crowd.extract(&mut scene, &engine.world, gpu, three)
     };
     let shader_errors = resolve_shaders(&mut scene, models, renderer);
@@ -2218,7 +2362,7 @@ fn offscreen_frame<T>(
         animated?;
     }
     let (gpu, three) = renderer.gpu_and_3d()?;
-    scene.simulate_cloth(&mut engine.world, gpu, three);
+    scene.simulate_cloth(&mut engine.world, gpu, three, strict);
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
     let post = prepare_post(
@@ -2243,6 +2387,7 @@ fn offscreen_frame<T>(
         // Point de vue libre : une seule vue.
         scene.views.clear();
     }
+    scene.map_wind(&mut engine.world, camera.position);
     let frame = FrameSettings {
         post,
         dt: 1.0 / 60.0,
@@ -2384,5 +2529,14 @@ mod tests {
         // `auto` suit la détection.
         let auto = resolve_post(None, Quality::High).unwrap();
         assert_eq!(auto, PostSettings::preset(Quality::High));
+    }
+
+    #[test]
+    fn a_phone_starts_from_the_low_preset() {
+        let scene: RenderSettings =
+            serde_json::from_str(r#"{"quality": "ultra", "bloom": {"intensity": 0.5}}"#).unwrap();
+        let post = resolve_post(Some(&phone_settings(&scene)), Quality::Low).unwrap();
+        assert!(!post.ssao.enabled);
+        assert_eq!(post.bloom.intensity, 0.5);
     }
 }

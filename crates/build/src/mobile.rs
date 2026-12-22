@@ -2,8 +2,7 @@
 //!
 //! Le même projet donne un `data.sepak` dont les textures sont en ASTC (ou en ETC2) au lieu
 //! de BC7 : les machines mobiles ne lisent pas les formats du PC. Le paquet ne contient pas
-//! d'application : les clients Android et iOS arrivent avec la phase 147 et liront ce
-//! fichier.
+//! d'application : pour un `.apk` prêt à installer, voir [`crate::android`].
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -77,7 +76,7 @@ impl MobileBuildReport {
 }
 
 /// Famille de textures d'un réglage `astc` ou `etc2`.
-fn target(textures: &str) -> Result<TextureTarget, String> {
+pub(crate) fn texture_target(textures: &str) -> Result<TextureTarget, String> {
     match textures {
         "astc" => Ok(TextureTarget::Mobile),
         "etc2" => Ok(TextureTarget::MobileEtc2),
@@ -99,7 +98,7 @@ pub fn build_mobile(options: &MobileBuildOptions) -> Result<MobileBuildReport, B
         .textures
         .as_deref()
         .unwrap_or(&project.pipeline.mobile_textures);
-    let target = target(textures).map_err(|reason| BuildError::Project {
+    let target = texture_target(textures).map_err(|reason| BuildError::Project {
         path: options.project.display().to_string(),
         reason,
     })?;

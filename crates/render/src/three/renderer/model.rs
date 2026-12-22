@@ -112,6 +112,9 @@ pub(super) struct GpuModel {
     /// Carré de décor lointain fusionné (HLOD).
     pub(super) merged: bool,
     pub(super) origin: String,
+    /// Change quand la géométrie change sous le même numéro (phase 119) : les ombres gardées
+    /// en cache sont alors redessinées.
+    pub(super) revision: u32,
     pub(super) meshes: Vec<GpuMesh>,
     /// Niveaux de détail simplifiés, du plus fin au plus grossier (phase 92).
     pub(super) lods: Vec<GpuLod>,
@@ -122,6 +125,8 @@ pub(super) struct GpuModel {
     pub(super) morph_names: Vec<String>,
     pub(super) materials: Vec<wgpu::BindGroup>,
     pub(super) bounds: (Vec3, Vec3),
+    /// Sommets écrits à chaque image par un calcul (tissu simulé).
+    pub(super) live: bool,
     /// Le modèle remplit sa boîte (voir [`ModelData::fills_its_box`]).
     pub(super) solid: bool,
     pub(super) skeleton: Option<Skeleton>,
@@ -170,9 +175,16 @@ pub(super) enum UploadKind {
     Normal,
     /// Carré fusionné (HLOD), dans l'emplacement donné s'il y en a un.
     Hlod(Option<ModelId>, hlod::MergedParts),
+    /// Géométrie calculée par le jeu (phase 119), dans l'emplacement donné s'il y en a un.
+    Dynamic(Option<ModelId>),
 }
 
 impl GpuModel {
+    /// La forme change d'une image à l'autre : squelette ou tissu simulé.
+    pub(super) fn is_animated(&self) -> bool {
+        self.live || self.skeleton.is_some()
+    }
+
     /// Maillages du niveau `lod` (0 = modèle complet).
     pub(super) fn level(&self, lod: u8) -> &[GpuMesh] {
         match lod.checked_sub(1) {
@@ -321,7 +333,7 @@ pub(super) fn instance_bounds(
         return (Sphere::unknown(), None);
     }
     // Os et blend shapes peuvent sortir de la boîte de repos.
-    let deformable = model.skeleton.is_some() || !model.morph_names.is_empty();
+    let deformable = model.is_animated() || !model.morph_names.is_empty();
     let sphere = Sphere::of_box(&i.transform, (lo, hi), if deformable { 1.5 } else { 1.0 });
     (sphere, Some(world_box(&i.transform, (lo, hi))))
 }
@@ -647,6 +659,21 @@ impl Renderer3d {
         self.upload_model(gpu, model, UploadKind::Normal)
     }
 
+    /// Phase 119 : envoie une géométrie calculée par le jeu (morceaux d'un mur, corps mou),
+    /// sans niveaux de détail ni copie en mémoire vive. `slot` : modèle dynamique qui ne sert
+    /// plus, remplacé par celui-ci.
+    ///
+    /// # Errors
+    /// Voir [`Self::load_model`].
+    pub fn load_dynamic_model(
+        &mut self,
+        gpu: &GpuContext,
+        model: &ModelData,
+        slot: Option<ModelId>,
+    ) -> Result<ModelId, RenderError> {
+        self.upload_model(gpu, model, UploadKind::Dynamic(slot))
+    }
+
     /// Envoie un modèle au GPU. Un modèle fusionné (HLOD, phase 92) n'a ni niveaux de
     /// détail ni champ de Lueur, et peut réutiliser un emplacement ; il a une structure de
     /// rayons, sinon ses objets manqueraient dans les ombres et reflets ray tracés ;
@@ -657,13 +684,14 @@ impl Renderer3d {
         model: &ModelData,
         kind: UploadKind,
     ) -> Result<ModelId, RenderError> {
-        let (merged, ready, bounds) = match kind {
-            UploadKind::Normal => (None, Vec::new(), None),
+        let normal = matches!(kind, UploadKind::Normal);
+        let (slot, merged, ready, bounds) = match kind {
+            UploadKind::Normal => (None, None, Vec::new(), None),
+            UploadKind::Dynamic(slot) => (slot, None, Vec::new(), None),
             UploadKind::Hlod(slot, ready) => {
-                (Some((slot, ready.color)), ready.buffers, Some(ready.bounds))
+                (slot, Some(ready.color), ready.buffers, Some(ready.bounds))
             }
         };
-        let normal = merged.is_none();
         let device = &gpu.device;
         let morph_names = model.morph_names();
         if morph_names.len() > MAX_MORPH_TARGETS {
@@ -689,7 +717,7 @@ impl Renderer3d {
             let (textures, materials) = self.upload_materials(gpu, model, &images)?;
             let mut meshes =
                 self.upload_meshes(gpu, model, &morph_names, materials.len(), ready)?;
-            if let Some((_, color)) = merged {
+            if let Some(color) = merged {
                 // Les rayons ne lisent pas la palette : couleur moyenne du carré.
                 for mesh in &mut meshes {
                     mesh.base_color = color;
@@ -697,8 +725,8 @@ impl Renderer3d {
             }
             (textures, materials, meshes)
         };
-        let id = match merged {
-            Some((Some(slot), _)) if (slot.0 as usize) < self.models.len() => slot,
+        let id = match slot {
+            Some(slot) if (slot.0 as usize) < self.models.len() => slot,
             _ => ModelId(self.models.len() as u32),
         };
         if let Some(rt) = self.rt.as_mut() {
@@ -764,10 +792,15 @@ impl Renderer3d {
         let bounds = bounds
             .or_else(|| model.bounds())
             .unwrap_or((Vec3::ZERO, Vec3::ZERO));
+        let revision = self
+            .models
+            .get(id.0 as usize)
+            .map_or(0, |old| old.revision.wrapping_add(1));
         let gpu_model = GpuModel {
+            revision,
             // Carrés fusionnés : après tous les modèles du jeu.
             rank: HLOD_RANK | id.0,
-            merged: !normal,
+            merged: merged.is_some(),
             origin: if normal {
                 model.origin.clone()
             } else {
@@ -775,6 +808,7 @@ impl Renderer3d {
             },
             meshes,
             lods,
+            live: false,
             hlod_source,
             radius: (bounds.1 - bounds.0).length() * 0.5,
             morph_names,
@@ -836,7 +870,18 @@ impl Renderer3d {
     pub fn mesh_vertex_buffer(&mut self, id: ModelId, mesh: usize) -> Option<&wgpu::Buffer> {
         // Phase 94 : tampon écrit hors du moteur de rendu : le modèle n'est plus déchargé.
         self.residency.pin(id.0);
-        Some(&self.models.get(id.0 as usize)?.meshes.get(mesh)?.vertices)
+        let model = self.models.get_mut(id.0 as usize)?;
+        // Les niveaux de détail et la version fusionnée au loin garderaient l'ancienne forme.
+        model.live = true;
+        model.lods.clear();
+        model.hlod_source = None;
+        // Rayons et champ de Lueur aussi : la carte d'ombre prend le relais, comme pour un
+        // personnage.
+        self.lueur.forget_model(id.0);
+        if let Some(rt) = self.rt.as_mut() {
+            rt.tracer.remove_mesh((id.0, mesh));
+        }
+        Some(&model.meshes.get(mesh)?.vertices)
     }
 
     /// Remplace les sommets du maillage `mesh` du modèle `id` (même nombre de sommets).
@@ -878,6 +923,13 @@ impl Renderer3d {
         }
         gpu.queue
             .write_buffer(&gpu_mesh.vertices, 0, bytemuck::cast_slice(vertices));
+        // Phase 119 : ombres et rayons suivent la nouvelle forme.
+        if let Some(model) = self.models.get_mut(id.0 as usize) {
+            model.revision = model.revision.wrapping_add(1);
+        }
+        if let Some(rt) = self.rt.as_mut() {
+            rt.tracer.mesh_changed((id.0, mesh));
+        }
         Ok(())
     }
 

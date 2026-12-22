@@ -13,11 +13,13 @@ default = ["luau-native"]
 luau-native = ["mlua/luau-jit"]
 
 [dependencies]
+se_destruction.workspace = true
 se_core.workspace = true
 se_compat.workspace = true
 se_ecs.workspace = true
 se_command.workspace = true
 se_liquid.workspace = true
+se_wind.workspace = true
 se_matter.workspace = true
 se_i18n.workspace = true
 # Phase 127 : point de la surface où se pose une main (`anim.reach`).

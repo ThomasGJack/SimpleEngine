@@ -8,6 +8,7 @@
 //!   par les scripts, sources [`se_audio::AudioEmitter`], tirs et chocs sont tous entendus.
 //! - **Mémoire** ([`Perception`]) : dernière position connue, certitude qui baisse, lieux où
 //!   chercher, puis abandon.
+//! - **Regard** : la tête se tourne vers ce qui est vu ou entendu (`Senses.gaze`).
 //!
 //! L'état vit dans l'ECS et avance à pas fixe : déterministe, sauvegardé avec la scène, le même
 //! sur un serveur sans carte son. Les arbres de comportement (`se_gameplay`), Instinct
@@ -15,6 +16,7 @@
 //! composant [`Perception`].
 
 mod component;
+mod gaze;
 mod hearing;
 mod noise;
 mod sight;
