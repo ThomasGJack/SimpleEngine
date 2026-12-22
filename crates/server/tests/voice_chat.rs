@@ -315,3 +315,57 @@ fn shipped_chat_and_voice_files_load() {
     assert_eq!(social.voice.config(), &VoiceConfig::default());
     assert_eq!(social.chat.config(), &se_chat::ChatConfig::default());
 }
+
+/// Un appel sonne d'abord : le micro ne passe que si l'autre décroche.
+#[test]
+fn a_call_opens_only_when_the_other_player_answers() {
+    let mut config = ServerConfig {
+        port: 0,
+        ..ServerConfig::default()
+    };
+    config.bind = [127, 0, 0, 1].into();
+    let mut game = GameServer::new(&config).unwrap();
+    let addr = game.net.local_addr().unwrap();
+    let mut alice = Player::new(addr, "Alice");
+    let mut bob = Player::new(addr, "Bob");
+    let run = |game: &mut GameServer, players: [&mut Player; 2], secs: f32| {
+        let [alice, bob] = players;
+        let end = Instant::now() + Duration::from_secs_f32(secs);
+        while Instant::now() < end {
+            game.poll();
+            alice.pump(Duration::from_millis(5));
+            bob.pump(Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let end = Instant::now() + Duration::from_secs(10);
+    while alice.client.player().is_none() || bob.client.player().is_none() {
+        assert!(Instant::now() < end, "connexion trop longue");
+        run(&mut game, [&mut alice, &mut bob], 0.1);
+    }
+    let (a, b) = (alice.client.player().unwrap(), bob.client.player().unwrap());
+    let line = |game: &GameServer, id| game.social.voice.member(id).and_then(|m| m.phone);
+    let heard = |p: &Player, text: &str| p.chat.iter().any(|m| m.text.contains(text));
+
+    alice.client.send_chat("/call Bob");
+    run(&mut game, [&mut alice, &mut bob], 0.5);
+    assert_eq!((line(&game, a), line(&game, b)), (None, None));
+    assert!(heard(&bob, "Alice t'appelle"), "{:?}", bob.chat);
+
+    bob.client.send_chat("/hangup");
+    run(&mut game, [&mut alice, &mut bob], 0.5);
+    assert!(heard(&alice, "appel refusé"), "{:?}", alice.chat);
+
+    // Refusé : le rappel de Bob sonne chez Alice au lieu d'ouvrir la ligne.
+    bob.client.send_chat("/call Alice");
+    run(&mut game, [&mut alice, &mut bob], 0.5);
+    assert_eq!(line(&game, a), None);
+    alice.client.send_chat("/call Bob");
+    run(&mut game, [&mut alice, &mut bob], 0.5);
+    assert_eq!((line(&game, a), line(&game, b)), (Some(b), Some(a)));
+
+    alice.client.send_chat("/hangup");
+    run(&mut game, [&mut alice, &mut bob], 0.5);
+    assert_eq!((line(&game, a), line(&game, b)), (None, None));
+    assert!(heard(&bob, "l'autre a raccroché"));
+}

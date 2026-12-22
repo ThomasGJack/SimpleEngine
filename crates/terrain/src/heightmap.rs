@@ -18,6 +18,16 @@ pub struct Heightmap {
 /// Plus grande grille acceptée (4097 × 4097 ≈ 8 km à 2 m).
 pub const MAX_SAMPLES_PER_SIDE: usize = 4097;
 
+fn check_spacing(spacing: f32) -> Result<(), TerrainError> {
+    if (0.25..=64.0).contains(&spacing) {
+        Ok(())
+    } else {
+        Err(TerrainError::Invalid(format!(
+            "résolution {spacing} m invalide : de 0,25 à 64 m par échantillon"
+        )))
+    }
+}
+
 impl Heightmap {
     /// Grille plate de `size` mètres (x, z) à `spacing` mètres par échantillon, centrée sur
     /// `origin + size / 2`.
@@ -25,11 +35,7 @@ impl Heightmap {
     /// # Errors
     /// Taille ou résolution invalide (message avec les bornes acceptées).
     pub fn flat(size: Vec2, spacing: f32, origin: Vec2, height: f32) -> Result<Self, TerrainError> {
-        if !(spacing.is_finite() && (0.25..=64.0).contains(&spacing)) {
-            return Err(TerrainError::Invalid(format!(
-                "résolution {spacing} m invalide : de 0,25 à 64 m par échantillon"
-            )));
-        }
+        check_spacing(spacing)?;
         if !(size.x.is_finite() && size.y.is_finite() && size.x >= spacing && size.y >= spacing) {
             return Err(TerrainError::Invalid(format!(
                 "taille {}×{} m invalide : au moins une résolution ({spacing} m) par côté",
@@ -55,7 +61,7 @@ impl Heightmap {
     /// Grille à partir de données existantes (ligne par ligne, z croissant).
     ///
     /// # Errors
-    /// Nombre de valeurs différent de `cols × rows`.
+    /// Nombre de valeurs différent de `cols × rows`, résolution ou position invalide.
     pub fn from_data(
         cols: usize,
         rows: usize,
@@ -63,6 +69,17 @@ impl Heightmap {
         origin: Vec2,
         data: Vec<f32>,
     ) -> Result<Self, TerrainError> {
+        check_spacing(spacing)?;
+        if !origin.is_finite() || data.iter().any(|h| !h.is_finite()) {
+            return Err(TerrainError::Invalid(format!(
+                "terrain à l'origine {origin} : position et hauteurs doivent être des nombres finis"
+            )));
+        }
+        if cols > MAX_SAMPLES_PER_SIDE || rows > MAX_SAMPLES_PER_SIDE {
+            return Err(TerrainError::Invalid(format!(
+                "grille {cols}×{rows} : {MAX_SAMPLES_PER_SIDE} échantillons par côté au plus"
+            )));
+        }
         if data.len() != cols * rows || cols < 2 || rows < 2 {
             return Err(TerrainError::Invalid(format!(
                 "grille {cols}×{rows} : {} valeurs reçues, {} attendues (au moins 2×2)",

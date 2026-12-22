@@ -311,6 +311,7 @@ pub fn kind_parts(kind: VehicleKind) -> Vec<Part> {
         VehicleKind::Helicopter
         | VehicleKind::Submarine
         | VehicleKind::Spaceship
+        | VehicleKind::Aerostat
         | VehicleKind::Train => Vec::new(),
     }
 }

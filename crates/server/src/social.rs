@@ -20,6 +20,7 @@ use se_voice::{
 use serde_json::{Map, Value, json};
 
 use crate::GameServer;
+use crate::phone::{Dialed, Phones};
 
 /// Fichier du filtre de mots, à côté des assets du serveur.
 pub const CHAT_FILTER_FILE: &str = "chat_filter.json";
@@ -45,6 +46,8 @@ pub struct Social {
     pub voice: VoiceRouter,
     /// Voix synthétiques des bots.
     pub bots: BotVoices,
+    /// Téléphones qui sonnent.
+    phones: Phones,
     /// Fichier où `set_chat_filter` enregistre le filtre.
     pub filter_file: Option<PathBuf>,
     tick: u64,
@@ -64,6 +67,7 @@ impl Social {
             chat: ChatHub::new(ChatConfig::default(), tick_rate as f32),
             voice: VoiceRouter::new(VoiceConfig::default(), hz),
             bots: BotVoices::default(),
+            phones: Phones::default(),
             filter_file: None,
             tick: 0,
             last_us: 0.0,
@@ -96,8 +100,15 @@ impl Social {
         Ok(())
     }
 
-    /// Un tick : participants, chat, commandes vocales, voix. `dt` en secondes.
-    pub fn tick(&mut self, net: &mut NetServer, world: &World, dt: f32) {
+    /// Un tick : participants, chat, commandes vocales, voix. `dt` en secondes ; `muted` dit
+    /// si un joueur (nom, jeton de session) est réduit au silence par un administrateur.
+    pub fn tick(
+        &mut self,
+        net: &mut NetServer,
+        world: &World,
+        dt: f32,
+        muted: impl Fn(&str, Option<&str>) -> bool,
+    ) {
         let begin = Instant::now();
         self.tick += 1;
         let viewers = net.viewer_stats(world);
@@ -117,16 +128,32 @@ impl Social {
             let _ = self.chat.submit(id, &text);
         }
         for action in self.chat.drain_voice_actions() {
-            self.apply_voice_action(action);
+            // Un bot n'a personne pour décrocher : il répond tout de suite.
+            let bot = matches!(action, VoiceAction::Call { target, .. }
+                if clients.get(&target).is_some_and(Option::is_none));
+            self.apply_voice_action(action, bot);
         }
         let alive: BTreeSet<u32> = clients.keys().copied().collect();
         self.voice.retain(&alive);
+        for (from, to) in self.phones.tick(f64::from(dt), &alive) {
+            self.chat.system(Some(from), "pas de réponse");
+            self.chat.system(Some(to), "appel manqué");
+        }
         self.bots.talking.retain(|id| alive.contains(id));
         let mut frames: Vec<(u32, UpFrame)> = net
             .drain_voice()
             .into_iter()
             .filter_map(|(id, bytes)| UpFrame::decode(&bytes).ok().map(|f| (id, f)))
             .collect();
+        let speakers: BTreeSet<u32> = frames.iter().map(|(id, _)| *id).collect();
+        for id in speakers {
+            let silenced = net
+                .viewer_info(id)
+                .is_some_and(|v| muted(&v.name, v.token.as_deref()));
+            if silenced || self.voice.member(id).is_some() {
+                self.voice.member_mut(id).muted = silenced;
+            }
+        }
         self.bot_frames(dt, &mut frames);
         for (listener, frame) in self.voice.route(&frames, &positions) {
             if let Some(Some(client_id)) = clients.get(&listener) {
@@ -173,7 +200,83 @@ impl Social {
         }
     }
 
-    fn apply_voice_action(&mut self, action: VoiceAction) {
+    fn name(&self, id: u32) -> String {
+        self.chat
+            .members()
+            .get(&id)
+            .map_or_else(|| format!("#{id}"), |m| m.name.clone())
+    }
+
+    /// `who` appelle `target` : ça sonne chez lui, et la ligne s'ouvre quand il rappelle.
+    fn dial(&mut self, who: u32, target: u32, bot: bool) {
+        let (a, b) = (self.name(who), self.name(target));
+        if who == target {
+            self.chat
+                .system(Some(who), "tu ne peux pas t'appeler toi-même");
+            return;
+        }
+        if self.voice.member(who).and_then(|m| m.phone) == Some(target) {
+            self.chat
+                .system(Some(who), &format!("tu es déjà en ligne avec {b}"));
+            return;
+        }
+        let abandoned = self.phones.cancel_other(who, target);
+        let dialed = self.phones.dial(who, target);
+        if dialed == Dialed::Answered || bot {
+            self.phones.cancel(who);
+            for id in [who, target] {
+                if let Some(other) = self.voice.hang_up(id) {
+                    self.chat.system(Some(other), "l'autre a raccroché");
+                }
+            }
+            self.voice.call(who, target);
+            for (id, other) in [(who, &b), (target, &a)] {
+                self.chat.system(
+                    Some(id),
+                    &format!("appel en cours avec {other} (/hangup pour raccrocher)"),
+                );
+            }
+        } else if dialed == Dialed::Rings {
+            self.chat.system(
+                Some(who),
+                &format!("ça sonne chez {b} (/hangup pour arrêter)"),
+            );
+            self.chat.system(
+                Some(target),
+                &format!("{a} t'appelle (/call {a} pour décrocher, /hangup pour refuser)"),
+            );
+        } else {
+            self.chat
+                .system(Some(who), &format!("ça sonne toujours chez {b}"));
+        }
+        if let Some(other) = abandoned {
+            self.chat.system(Some(other), "appel manqué");
+        }
+    }
+
+    /// Raccroche, renonce à son appel, ou refuse ceux qui sonnent.
+    fn hang_up(&mut self, who: u32) {
+        if let Some(other) = self.voice.hang_up(who) {
+            self.chat.system(Some(who), "appel terminé");
+            self.chat.system(Some(other), "l'autre a raccroché");
+        } else if let Some(other) = self.phones.cancel(who) {
+            self.chat.system(Some(who), "appel annulé");
+            self.chat.system(Some(other), "appel manqué");
+        } else {
+            let callers = self.phones.refuse(who);
+            let text = if callers.is_empty() {
+                "aucun appel en cours"
+            } else {
+                "appel refusé"
+            };
+            self.chat.system(Some(who), text);
+            for from in callers {
+                self.chat.system(Some(from), "appel refusé");
+            }
+        }
+    }
+
+    fn apply_voice_action(&mut self, action: VoiceAction, bot: bool) {
         match action {
             VoiceAction::Radio { who, frequency } => match frequency {
                 None => {
@@ -194,28 +297,8 @@ impl Social {
                     Err(e) => self.chat.system(Some(who), &e.to_string()),
                 },
             },
-            VoiceAction::Call { who, target } => {
-                self.voice.call(who, target);
-                let name = |id: u32, chat: &ChatHub| {
-                    chat.members()
-                        .get(&id)
-                        .map_or_else(|| format!("#{id}"), |m| m.name.clone())
-                };
-                let (a, b) = (name(who, &self.chat), name(target, &self.chat));
-                self.chat
-                    .system(Some(who), &format!("appel en cours avec {b}"));
-                self.chat.system(
-                    Some(target),
-                    &format!("{a} t'appelle (/hangup pour raccrocher)"),
-                );
-            }
-            VoiceAction::HangUp { who } => match self.voice.hang_up(who) {
-                Some(other) => {
-                    self.chat.system(Some(who), "appel terminé");
-                    self.chat.system(Some(other), "l'autre a raccroché");
-                }
-                None => self.chat.system(Some(who), "aucun appel en cours"),
-            },
+            VoiceAction::Call { who, target } => self.dial(who, target, bot),
+            VoiceAction::HangUp { who } => self.hang_up(who),
             VoiceAction::Channel { who, name } => {
                 let text = match &name {
                     Some(n) => format!("canal vocal « {n} » rejoint"),

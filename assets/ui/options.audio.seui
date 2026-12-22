@@ -12,7 +12,7 @@
       0,
       0
     ],
-    "background": "#0c0d10@0.6",
+    "background": "scrim@0.6",
     "children": [
       {
         "type": "panel",
@@ -73,7 +73,7 @@
                           {
                             "type": "text",
                             "text": "LB",
-                            "size": 10,
+                            "size": 12,
                             "color": "text"
                           }
                         ]
@@ -93,7 +93,7 @@
                           {
                             "type": "text",
                             "text": "RB",
-                            "size": 10,
+                            "size": 12,
                             "color": "text"
                           }
                         ]

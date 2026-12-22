@@ -16,9 +16,10 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::{Mut, World};
 use glam::{Quat, Vec3};
+use se_audio::contact::{BodySpec, Broken, Burst, Outline, SoundParts, WorldSounds};
 use se_command::{EntityId, MatterLibrary, Signal, Signals};
 use se_core::{Engine, FixedStep};
-use se_ecs::{Material3d, Model3d, RealMaterial, Transform3d};
+use se_ecs::{Heat, Material3d, Model3d, RealMaterial, Transform3d};
 use se_liquid::{Basins, Solid};
 use se_matter::{Library, Property};
 use se_physics::rapier3d::parry::query::ShapeCastOptions;
@@ -32,7 +33,7 @@ use serde::Serialize;
 use crate::components::{
     Anchors, Breakable, DestructionSettings, LooseShard, Rubble, RubbleShards,
 };
-use crate::pattern::{Pattern, half_extents, thinnest};
+use crate::pattern::{Pattern, Shard, half_extents, thinnest};
 use crate::strength::{Blow, Brittle, DEFAULT_YOUNG, Failure, Impact, Resistance};
 
 /// Sous cette vitesse d'approche (m/s), c'est une charge posée, pas un choc.
@@ -259,12 +260,18 @@ fn matter_name(world: &World, entity: Entity) -> String {
 }
 
 fn resistance(world: &World, entity: Entity, matter: Brittle) -> Option<Resistance> {
+    // Le feu et la chaleur (phase 154) retirent une part de la résistance, sans toucher au
+    // réglage : un acier qui refroidit la retrouve.
+    let heated = world.get::<Heat>(entity).map_or(1.0, |h| h.strength);
     if let Some(rubble) = world.get::<Rubble>(entity) {
-        return Some(Resistance::cracked(matter, rubble));
+        let mut rubble = rubble.clone();
+        rubble.strength *= heated;
+        return Some(Resistance::cracked(matter, &rubble));
     }
     let breakable = world.get::<Breakable>(entity)?;
     let frame = Frame::of(world, entity)?;
     let mut breakable = breakable.clone();
+    breakable.strength *= heated;
     if frame.kind != BodyKind::Fixed {
         breakable.anchors = Anchors::None;
     }
@@ -577,7 +584,86 @@ fn rebuild(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins, entity
             live.bodies[i] = Some(release(physics, entity, &frame, &live.pattern, s));
         }
     }
+    let material = matter_name(world, entity);
+    let parts = live
+        .pattern
+        .shards
+        .iter()
+        .map(|s| sounding_shard(&material, s, frame.density))
+        .collect();
+    world.entity_mut(entity).insert(SoundParts(parts));
     ruins.live.insert(entity, live);
+}
+
+/// Éclat tel que le son le voit : une boîte de même volume, l'épaisseur d'une plaque gardée.
+fn sounding_shard(material: &str, shard: &Shard, density: f32) -> BodySpec {
+    let (low, high) = shard.shape.bounds();
+    let mut size = (high - low).max(Vec3::splat(1e-3));
+    let fill = (shard.volume / size.element_product())
+        .clamp(0.01, 1.0)
+        .sqrt();
+    let thin = size.min_element();
+    let kept = size.to_array().iter().position(|s| *s <= thin);
+    for (i, side) in size.as_mut().iter_mut().enumerate() {
+        if Some(i) != kept {
+            *side = (*side * fill).max(1e-3);
+        }
+    }
+    BodySpec {
+        material: material.to_owned(),
+        outline: Outline::Box(size),
+        mass: Some((density * shard.volume).max(1e-4)),
+        wall: None,
+    }
+}
+
+/// Fait entendre la casse : les morceaux `freed` viennent de se détacher de `entity`.
+fn sound_break(
+    world: &mut World,
+    ruins: &Ruins,
+    entity: Entity,
+    (resistance, point, freed): (&Resistance, Vec3, &[usize]),
+) {
+    let (Some(live), true) = (
+        ruins.live.get(&entity),
+        world.contains_resource::<WorldSounds>(),
+    ) else {
+        return;
+    };
+    let shards = &live.pattern.shards;
+    let volume: f32 = freed.iter().map(|&i| shards[i].volume).sum();
+    let mean = volume / freed.len().max(1) as f32;
+    let away = |i: usize| (shards[i].volume - mean).abs();
+    let Some(typical) = freed
+        .iter()
+        .copied()
+        .min_by(|&a, &b| away(a).total_cmp(&away(b)))
+    else {
+        return;
+    };
+    let Some(shard) = world
+        .get::<SoundParts>(entity)
+        .and_then(|p| p.0.get(typical))
+        .cloned()
+    else {
+        return;
+    };
+    let whole = BodySpec {
+        outline: Outline::Box(2.0 * live.pattern.half),
+        mass: None,
+        ..shard.clone()
+    };
+    let burst = Burst {
+        pieces: freed.len() as u32,
+        energy: resistance.released(volume),
+    };
+    world.resource_mut::<WorldSounds>().break_apart(Broken {
+        entity,
+        position: point,
+        shard,
+        whole,
+        burst,
+    });
 }
 
 /// Pose le morceau `i`, encore en place, dans le décor fixe.
@@ -1151,7 +1237,7 @@ fn shatter(
         let Some(frame) = Frame::of(world, entity) else {
             return 0;
         };
-        let max = limits.max_pieces.clamp(2, 1000);
+        let max = limits.max_pieces.clamp(2, crate::pattern::MAX_PIECES);
         let pieces = breakable
             .pieces
             .unwrap_or_else(|| resistance.pieces(failure.energy, max))
@@ -1192,13 +1278,19 @@ fn shatter(
         rebuild(world, physics, ruins, entity);
         ruins.overload.remove(&entity);
         let reach = if free { f32::MAX } else { failure.radius };
-        detach(world, physics, ruins, entity, &frame, (local, reach, None))
+        let freed = detach(world, physics, ruins, entity, &frame, (local, reach, None));
+        let at = frame.center + frame.rotation * local;
+        sound_break(world, ruins, entity, (resistance, at, &freed));
+        freed.len()
     } else {
         let Some(frame) = Frame::of(world, entity) else {
             return 0;
         };
         let reach = failure.radius.min(half_extents(&frame.shape).length());
-        detach(world, physics, ruins, entity, &frame, (local, reach, shard))
+        let freed = detach(world, physics, ruins, entity, &frame, (local, reach, shard));
+        let at = frame.center + frame.rotation * local;
+        sound_break(world, ruins, entity, (resistance, at, &freed));
+        freed.len()
     }
 }
 
@@ -1290,9 +1382,9 @@ fn detach(
     entity: Entity,
     frame: &Frame,
     (local, reach, struck): (Vec3, f32, Option<usize>),
-) -> usize {
+) -> Vec<usize> {
     let Some(live) = ruins.live.get_mut(&entity) else {
-        return 0;
+        return Vec::new();
     };
     let pattern = live.pattern.clone();
     let mut free: Vec<usize> = (0..pattern.shards.len())
@@ -1341,7 +1433,7 @@ fn detach(
         shards.loose.sort_unstable_by_key(|s| s.shard);
     }
     live.seen = stamps(world, entity);
-    free.len()
+    free
 }
 
 /// Poussée des liquides sur les morceaux détachés.

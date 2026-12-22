@@ -1,0 +1,1079 @@
+# Fichier produit par tools/materials/import_heat.py : ne pas l'éditer à la main.
+# Complète les matériaux nommés, ou ceux d'une classe (`wood`), sans remplacer ce qu'ils ont déjà.
+version = 1
+temperature = 293.15
+
+[[heat]]
+for = "abs"
+ignition_temperature = { value = 667.0, unit = "K", source = "lyon-plastics" }
+heat_of_combustion = { value = 29.0, unit = "MJ/kg", source = "lyon-plastics" }
+heat_of_gasification = { value = 2.3, unit = "MJ/kg", source = "lyon-plastics" }
+char_yield = { value = 0.0, unit = "1", source = "lyon-plastics" }
+
+[[heat]]
+for = "acetic_acid"
+ignition_temperature = { value = 783.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 312.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 13.11, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 195.3, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 398.3, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "acetone"
+ignition_temperature = { value = 812.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 253.2, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 28.54, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 99.35, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 501.4, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "acetonitrile"
+ignition_temperature = { value = 796.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 275.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 28.99, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 198.8, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 735.6, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "ammonia"
+ignition_temperature = { value = 903.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+heat_of_combustion = { value = 18.62, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 332.3, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 1370.0, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "aniline"
+ignition_temperature = { value = 888.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 348.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 34.78, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 113.2, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 479.4, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "antimony"
+heat_of_fusion = { value = 164.9, unit = "kJ/kg", source = "mendeleev", range = [162.533, 164.915], check = { value = 162.533, source = "chemicals" } }
+heat_of_vaporization = { value = 1603.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "arsenic"
+heat_of_fusion = { value = 326.2, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 432.5, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "bakelite"
+ignition_temperature = { value = 702.0, unit = "K", source = "lyon-plastics", note = "résine phénolique" }
+heat_of_combustion = { value = 16.3, unit = "MJ/kg", source = "lyon-plastics" }
+heat_of_gasification = { value = 5.4, unit = "MJ/kg", source = "lyon-plastics" }
+
+[[heat]]
+for = "barium"
+heat_of_fusion = { value = 55.78, unit = "kJ/kg", source = "mendeleev", range = [51.8471, 55.78], check = { value = 51.8471, source = "chemicals" } }
+heat_of_vaporization = { value = 1034.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "benzene"
+ignition_temperature = { value = 771.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 262.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 40.14, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 126.4, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 393.7, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "beryllium"
+heat_of_fusion = { value = 1355.0, unit = "kJ/kg", source = "mendeleev", range = [876.036, 1355.0], note = "sources en désaccord, marge élargie (chemicals)" }
+heat_of_vaporization = { value = 34290.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "bismuth"
+heat_of_fusion = { value = 52.64, unit = "kJ/kg", source = "mendeleev", range = [52.6365, 53.1437], check = { value = 53.1437, source = "chemicals" } }
+heat_of_vaporization = { value = 823.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "boron"
+heat_of_fusion = { value = 2183.0, unit = "kJ/kg", source = "mendeleev", range = [2183.0, 4643.42], note = "sources en désaccord, marge élargie (chemicals)" }
+heat_of_vaporization = { value = 46670.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "butadiene_rubber"
+ignition_temperature = { value = 651.0, unit = "K", source = "lyon-plastics" }
+
+[[heat]]
+for = "butane"
+ignition_temperature = { value = 645.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 213.2, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 45.72, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 80.18, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 385.7, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "butanol"
+ignition_temperature = { value = 616.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 308.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 33.13, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 126.4, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 582.0, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "butyl_rubber"
+ignition_temperature = { value = 603.0, unit = "K", source = "lyon-plastics" }
+
+[[heat]]
+for = "cadmium"
+heat_of_fusion = { value = 54.35, unit = "kJ/kg", source = "mendeleev", range = [54.35, 55.2437], check = { value = 55.2437, source = "chemicals" } }
+heat_of_vaporization = { value = 525.7, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "calcium"
+heat_of_fusion = { value = 229.6, unit = "kJ/kg", source = "mendeleev", range = [213.084, 229.6], check = { value = 213.084, source = "chemicals" } }
+heat_of_vaporization = { value = 3833.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "carbon_disulfide"
+ignition_temperature = { value = 363.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 243.2, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 14.13, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 57.66, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 354.7, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "carbon_monoxide"
+ignition_temperature = { value = 880.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+heat_of_combustion = { value = 10.1, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 29.74, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 214.7, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "cellulose_acetate"
+ignition_temperature = { value = 621.0, unit = "K", source = "lyon-plastics" }
+
+[[heat]]
+for = "cellulose_fibre"
+ignition_temperature = { value = 579.0, unit = "K", source = "gircff", range = [574.0, 624.0], note = "coton, allumage piloté selon le tissu" }
+heat_of_combustion = { value = 14.51, unit = "MJ/kg", source = "fsri", range = [13.89, 15.1], note = "mesurée sur un tapis de coton" }
+soot_yield = { value = 0.019, unit = "1", source = "fsri", range = [0.018, 0.023], note = "mesuré sur un tapis de coton" }
+
+[[heat]]
+for = "cerium"
+heat_of_fusion = { value = 37.11, unit = "kJ/kg", source = "mendeleev", range = [37.11, 38.9677], check = { value = 38.9677, source = "chemicals" } }
+heat_of_vaporization = { value = 2841.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "chloroform"
+heat_of_fusion = { value = 79.58, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 247.1, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "chromium"
+heat_of_fusion = { value = 403.9, unit = "kJ/kg", source = "mendeleev", check = { value = 403.876, source = "chemicals" } }
+heat_of_vaporization = { value = 6577.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "cobalt"
+heat_of_fusion = { value = 262.7, unit = "kJ/kg", source = "mendeleev", range = [262.67, 274.887], check = { value = 274.887, source = "chemicals" } }
+heat_of_vaporization = { value = 6602.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "copper"
+heat_of_fusion = { value = 204.7, unit = "kJ/kg", source = "mendeleev", range = [204.7, 208.668], check = { value = 208.668, source = "chemicals" } }
+heat_of_vaporization = { value = 4793.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "cotton_curtain"
+ignition_temperature = { value = 579.0, unit = "K", source = "gircff", range = [574.0, 624.0], note = "coton, allumage piloté selon le tissu" }
+heat_of_combustion = { value = 14.51, unit = "MJ/kg", source = "fsri", range = [13.89, 15.1], note = "mesurée sur un tapis de coton" }
+soot_yield = { value = 0.019, unit = "1", source = "fsri", range = [0.018, 0.023], note = "mesuré sur un tapis de coton" }
+
+[[heat]]
+for = "cyclohexane"
+ignition_temperature = { value = 517.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 256.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 43.43, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 31.84, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 356.4, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "cyclopentane"
+ignition_temperature = { value = 593.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 236.2, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 43.79, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 8.698, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 389.3, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "decane"
+ignition_temperature = { value = 508.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 319.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 44.23, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 201.9, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 276.4, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "dichloromethane"
+heat_of_fusion = { value = 54.16, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 334.0, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "diesel"
+ignition_temperature = { value = 483.1, unit = "K", source = "flash-point-table", note = "auto-inflammation" }
+flash_point = { value = 325.1, unit = "K", source = "flash-point-table", note = "plus de 52 °C" }
+heat_of_combustion = { value = 42.0, unit = "MJ/kg", source = "pool-fire-2021" }
+heat_of_vaporization = { value = 280.0, unit = "kJ/kg", source = "pool-fire-2021" }
+radiant_fraction = { value = 0.35, unit = "1", source = "pool-fire-2021" }
+
+[[heat]]
+for = "diethyl_ether"
+ignition_temperature = { value = 448.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 228.2, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 33.78, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 97.0, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 358.2, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "dioxane"
+ignition_temperature = { value = 648.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 284.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 24.83, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 145.7, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 390.1, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "dodecane"
+flash_point = { value = 347.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 44.12, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 216.0, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 256.2, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "dysprosium"
+heat_of_fusion = { value = 69.85, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 1791.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "epdm"
+heat_of_combustion = { value = 29.2, unit = "MJ/kg", source = "lyon-plastics" }
+heat_of_gasification = { value = 1.9, unit = "MJ/kg", source = "lyon-plastics" }
+
+[[heat]]
+for = "epoxy"
+ignition_temperature = { value = 700.0, unit = "K", source = "lyon-plastics" }
+heat_of_combustion = { value = 20.4, unit = "MJ/kg", source = "lyon-plastics" }
+heat_of_gasification = { value = 1.6, unit = "MJ/kg", source = "lyon-plastics" }
+char_yield = { value = 0.06, unit = "1", source = "lyon-plastics" }
+
+[[heat]]
+for = "eps"
+ignition_temperature = { value = 629.0, unit = "K", source = "lyon-plastics", range = [629.0, 649.0], check = { value = 649.0, source = "nistir-4664" } }
+heat_of_combustion = { value = 33.6, unit = "MJ/kg", source = "nistir-4664", range = [29.2, 35.3], note = "mousse" }
+heat_of_gasification = { value = 1.8, unit = "MJ/kg", source = "lyon-plastics", range = [1.8, 1.86], check = { value = 1.86, source = "faa-tn07-62" } }
+char_yield = { value = 0.03, unit = "1", source = "faa-tn07-62" }
+soot_yield = { value = 0.164, unit = "1", source = "branz-sr185", range = [0.16, 0.21] }
+
+[[heat]]
+for = "erbium"
+heat_of_fusion = { value = 119.0, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 1895.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "ethane"
+ignition_temperature = { value = 788.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 244.2, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 47.51, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 90.46, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 489.4, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "ethanol"
+ignition_temperature = { value = 673.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 285.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 25.6, unit = "MJ/kg", source = "pool-fire-2021", range = [25.6, 26.8157], check = { value = 26.8157, source = "chemicals" } }
+heat_of_fusion = { value = 107.0, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 849.6, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+radiant_fraction = { value = 0.25, unit = "1", source = "pool-fire-2021" }
+
+[[heat]]
+for = "ethyl_acetate"
+ignition_temperature = { value = 743.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 269.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 23.4, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 118.9, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 365.8, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "ethylbenzene"
+ignition_temperature = { value = 704.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 288.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 40.92, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 86.47, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 335.3, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "ethylene"
+ignition_temperature = { value = 713.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+heat_of_combustion = { value = 47.17, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 119.4, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 482.4, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "ethylene_glycol"
+flash_point = { value = 365.3, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 16.96, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 160.5, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 879.1, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "europium"
+heat_of_fusion = { value = 60.61, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 1158.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "eva"
+heat_of_combustion = { value = 30.8, unit = "MJ/kg", source = "lyon-plastics" }
+
+[[heat]]
+for = "felt"
+soot_yield = { value = 0.02, unit = "1", source = "branz-sr185", range = [0.008, 0.02], note = "pure laine" }
+
+[[heat]]
+for = "flexible_foam"
+ignition_temperature = { value = 629.0, unit = "K", source = "lyon-plastics", range = [629.0, 651.0], check = { value = 651.0, source = "ucf-burn" }, note = "mousse souple" }
+heat_of_combustion = { value = 20.8, unit = "MJ/kg", source = "nistir-4664", range = [20.8, 24.0], check = { value = 24.0, source = "lyon-plastics" }, note = "mousse sans retardateur de flamme" }
+heat_of_gasification = { value = 1.95, unit = "MJ/kg", source = "ucf-burn" }
+soot_yield = { value = 0.131, unit = "1", source = "branz-sr185", range = [0.131, 0.227] }
+
+[[heat]]
+for = "flexible_foam_dense"
+ignition_temperature = { value = 629.0, unit = "K", source = "lyon-plastics", range = [629.0, 651.0], check = { value = 651.0, source = "ucf-burn" }, note = "mousse souple" }
+heat_of_combustion = { value = 20.8, unit = "MJ/kg", source = "nistir-4664", range = [20.8, 24.0], check = { value = 24.0, source = "lyon-plastics" }, note = "mousse sans retardateur de flamme" }
+heat_of_gasification = { value = 1.95, unit = "MJ/kg", source = "ucf-burn" }
+soot_yield = { value = 0.131, unit = "1", source = "branz-sr185", range = [0.131, 0.227] }
+
+[[heat]]
+for = "flexible_foam_very_light"
+ignition_temperature = { value = 629.0, unit = "K", source = "lyon-plastics", range = [629.0, 651.0], check = { value = 651.0, source = "ucf-burn" }, note = "mousse souple" }
+heat_of_combustion = { value = 20.8, unit = "MJ/kg", source = "nistir-4664", range = [20.8, 24.0], check = { value = 24.0, source = "lyon-plastics" }, note = "mousse sans retardateur de flamme" }
+heat_of_gasification = { value = 1.95, unit = "MJ/kg", source = "ucf-burn" }
+soot_yield = { value = 0.131, unit = "1", source = "branz-sr185", range = [0.131, 0.227] }
+
+[[heat]]
+for = "foam_rubber"
+ignition_temperature = { value = 570.0, unit = "K", source = "lyon-plastics", note = "caoutchouc naturel" }
+heat_of_combustion = { value = 30.2, unit = "MJ/kg", source = "lyon-plastics" }
+heat_of_gasification = { value = 2.0, unit = "MJ/kg", source = "lyon-plastics" }
+
+[[heat]]
+for = "formic_acid"
+ignition_temperature = { value = 798.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 315.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 4.569, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 275.5, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 479.6, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "gadolinium"
+heat_of_fusion = { value = 61.49, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 2531.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "gallium"
+heat_of_fusion = { value = 80.17, unit = "kJ/kg", source = "mendeleev", range = [80.1027, 80.1744], check = { value = 80.1027, source = "chemicals" } }
+heat_of_vaporization = { value = 3877.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "gasoline"
+ignition_temperature = { value = 553.1, unit = "K", source = "flash-point-table", note = "auto-inflammation" }
+flash_point = { value = 230.2, unit = "K", source = "flash-point-table", note = "-43 °C" }
+heat_of_combustion = { value = 44.5, unit = "MJ/kg", source = "pool-fire-2021", range = [43.7, 44.5], check = { value = 43.7, source = "gasoline-pool-2020" } }
+heat_of_vaporization = { value = 317.0, unit = "kJ/kg", source = "pool-fire-2021" }
+radiant_fraction = { value = 0.31, unit = "1", source = "pool-fire-2021" }
+
+[[heat]]
+for = "germanium"
+heat_of_fusion = { value = 506.7, unit = "kJ/kg", source = "mendeleev", range = [506.678, 508.535], check = { value = 508.535, source = "chemicals" } }
+heat_of_vaporization = { value = 4516.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "glycerol"
+flash_point = { value = 447.0, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 16.05, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 198.7, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 717.1, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "gold"
+heat_of_fusion = { value = 64.38, unit = "kJ/kg", source = "mendeleev", range = [63.7164, 64.38], check = { value = 63.7164, source = "chemicals" } }
+heat_of_vaporization = { value = 1726.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "hafnium"
+heat_of_fusion = { value = 140.6, unit = "kJ/kg", source = "mendeleev", range = [140.6, 152.389], check = { value = 152.389, source = "chemicals" } }
+heat_of_vaporization = { value = 3221.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "hdpe"
+ignition_temperature = { value = 653.0, unit = "K", source = "lyon-plastics", note = "polyéthylène haute densité" }
+heat_of_gasification = { value = 2.2, unit = "MJ/kg", source = "lyon-plastics", range = [2.2, 2.51], check = { value = 2.51, source = "faa-tn07-62" } }
+
+[[heat]]
+for = "heptane"
+ignition_temperature = { value = 477.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 266.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 41.3, unit = "MJ/kg", source = "pool-fire-2021", range = [41.3, 44.5592], check = { value = 44.5592, source = "chemicals" } }
+heat_of_fusion = { value = 140.0, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 316.7, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+radiant_fraction = { value = 0.33, unit = "1", source = "pool-fire-2021" }
+
+[[heat]]
+for = "hexane"
+ignition_temperature = { value = 498.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 251.2, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 44.73, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 151.8, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 335.1, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "holmium"
+heat_of_fusion = { value = 71.3, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 1825.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "hydrogen_gas"
+ignition_temperature = { value = 833.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+heat_of_combustion = { value = 120.0, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 59.53, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 448.7, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "hydrogen_sulfide"
+ignition_temperature = { value = 533.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+heat_of_combustion = { value = 15.2, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 69.83, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 546.4, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "ice"
+heat_of_fusion = { value = 333.6, unit = "kJ/kg", source = "chemicals" }
+
+[[heat]]
+for = "indium"
+heat_of_fusion = { value = 28.22, unit = "kJ/kg", source = "mendeleev", range = [28.2186, 28.6628], check = { value = 28.6628, source = "chemicals" } }
+heat_of_vaporization = { value = 1960.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "iodine"
+heat_of_fusion = { value = 122.3, unit = "kJ/kg", source = "mendeleev" }
+heat_of_vaporization = { value = 330.6, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "iridium"
+heat_of_fusion = { value = 143.6, unit = "kJ/kg", source = "mendeleev", range = [143.6, 213.925], note = "sources en désaccord, marge élargie (chemicals)" }
+heat_of_vaporization = { value = 3142.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "iron"
+heat_of_fusion = { value = 247.1, unit = "kJ/kg", source = "mendeleev", range = [247.1, 247.292], check = { value = 247.292, source = "chemicals" } }
+heat_of_vaporization = { value = 6088.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "isopropanol"
+ignition_temperature = { value = 672.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 285.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 30.44, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 90.02, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 664.9, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "kerosene"
+ignition_temperature = { value = 483.1, unit = "K", source = "flash-point-table", note = "auto-inflammation" }
+flash_point = { value = 311.1, unit = "K", source = "flash-point-table", note = "plus de 38 °C" }
+
+[[heat]]
+for = "kevlar"
+heat_of_combustion = { value = 26.0, unit = "MJ/kg", source = "faa-combustion", note = "bombe calorimétrique, combustion complète" }
+
+[[heat]]
+for = "lanthanum"
+heat_of_fusion = { value = 61.19, unit = "kJ/kg", source = "mendeleev", range = [44.6347, 61.1927], check = { value = 44.6347, source = "chemicals" } }
+heat_of_vaporization = { value = 2894.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "ldpe"
+ignition_temperature = { value = 650.0, unit = "K", source = "lyon-plastics", note = "polyéthylène basse densité" }
+heat_of_gasification = { value = 1.9, unit = "MJ/kg", source = "lyon-plastics" }
+
+[[heat]]
+for = "lead"
+heat_of_fusion = { value = 23.02, unit = "kJ/kg", source = "mendeleev", range = [23.02, 23.0405], check = { value = 23.0405, source = "chemicals" } }
+heat_of_vaporization = { value = 858.1, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "liquid_argon"
+heat_of_fusion = { value = 29.54, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 161.1, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "liquid_hydrogen"
+ignition_temperature = { value = 833.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+heat_of_combustion = { value = 120.0, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 59.53, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 448.7, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "liquid_methane"
+ignition_temperature = { value = 873.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+heat_of_combustion = { value = 50.03, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 58.59, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 510.8, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "liquid_nitrogen"
+heat_of_fusion = { value = 25.35, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 199.2, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "liquid_oxygen"
+heat_of_fusion = { value = 13.75, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 213.1, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "liquid_propane"
+ignition_temperature = { value = 723.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+heat_of_combustion = { value = 46.34, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 79.37, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 425.6, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "lithium"
+heat_of_fusion = { value = 416.4, unit = "kJ/kg", source = "mendeleev", range = [416.4, 432.214], check = { value = 432.214, source = "chemicals" } }
+heat_of_vaporization = { value = 21330.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "lutetium"
+heat_of_fusion = { value = 106.6, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 2366.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "magnesium"
+heat_of_fusion = { value = 378.5, unit = "kJ/kg", source = "mendeleev", range = [348.899, 378.523], check = { value = 348.899, source = "chemicals" } }
+heat_of_vaporization = { value = 5423.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "manganese"
+heat_of_fusion = { value = 243.9, unit = "kJ/kg", source = "mendeleev", range = [234.992, 243.911], check = { value = 234.992, source = "chemicals" } }
+heat_of_vaporization = { value = 4023.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "melamine"
+ignition_temperature = { value = 623.0, unit = "K", source = "lyon-plastics" }
+
+[[heat]]
+for = "mercury"
+heat_of_fusion = { value = 11.44, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 277.2, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "methane"
+ignition_temperature = { value = 873.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+heat_of_combustion = { value = 50.03, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 58.59, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 510.8, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "methanol"
+ignition_temperature = { value = 713.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 282.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 19.93, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 100.3, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 1101.0, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "molybdenum"
+heat_of_fusion = { value = 291.8, unit = "kJ/kg", source = "mendeleev", range = [291.8, 390.579], check = { value = 390.579, source = "chemicals" } }
+heat_of_vaporization = { value = 6149.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "neodymium"
+heat_of_fusion = { value = 49.22, unit = "kJ/kg", source = "mendeleev", range = [49.22, 49.5008], check = { value = 49.5008, source = "chemicals" } }
+heat_of_vaporization = { value = 2004.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "neoprene"
+ignition_temperature = { value = 679.0, unit = "K", source = "lyon-plastics" }
+heat_of_combustion = { value = 17.6, unit = "MJ/kg", source = "lyon-plastics" }
+heat_of_gasification = { value = 2.0, unit = "MJ/kg", source = "lyon-plastics" }
+
+[[heat]]
+for = "nickel"
+heat_of_fusion = { value = 300.0, unit = "kJ/kg", source = "mendeleev", range = [297.819, 300.034], check = { value = 297.819, source = "chemicals" } }
+heat_of_vaporization = { value = 6450.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "niobium"
+heat_of_fusion = { value = 288.5, unit = "kJ/kg", source = "mendeleev", range = [288.462, 322.906], check = { value = 322.906, source = "chemicals" } }
+heat_of_vaporization = { value = 7319.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "nitrobenzene"
+ignition_temperature = { value = 754.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 361.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 24.19, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 98.45, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 359.7, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "nylon"
+ignition_temperature = { value = 729.0, unit = "K", source = "lyon-plastics", note = "polyamide 6,6" }
+heat_of_combustion = { value = 28.2, unit = "MJ/kg", source = "lyon-plastics", range = [28.2, 28.76], check = { value = 28.76, source = "faa-combustion" } }
+heat_of_gasification = { value = 2.1, unit = "MJ/kg", source = "lyon-plastics", range = [2.1, 2.58], check = { value = 2.58, source = "faa-tn07-62" } }
+soot_yield = { value = 0.052, unit = "1", source = "branz-sr185", range = [0.04, 0.075] }
+
+[[heat]]
+for = "nylon_610"
+ignition_temperature = { value = 729.0, unit = "K", source = "lyon-plastics", note = "polyamide 6,6" }
+heat_of_combustion = { value = 28.2, unit = "MJ/kg", source = "lyon-plastics", range = [28.2, 28.76], check = { value = 28.76, source = "faa-combustion" } }
+heat_of_gasification = { value = 2.1, unit = "MJ/kg", source = "lyon-plastics", range = [2.1, 2.58], check = { value = 2.58, source = "faa-tn07-62" } }
+soot_yield = { value = 0.052, unit = "1", source = "branz-sr185", range = [0.04, 0.075] }
+
+[[heat]]
+for = "nylon_glass"
+ignition_temperature = { value = 729.0, unit = "K", source = "lyon-plastics", note = "polyamide 6,6" }
+heat_of_combustion = { value = 28.2, unit = "MJ/kg", source = "lyon-plastics", range = [28.2, 28.76], check = { value = 28.76, source = "faa-combustion" } }
+heat_of_gasification = { value = 2.1, unit = "MJ/kg", source = "lyon-plastics", range = [2.1, 2.58], check = { value = 2.58, source = "faa-tn07-62" } }
+soot_yield = { value = 0.052, unit = "1", source = "branz-sr185", range = [0.04, 0.075] }
+
+[[heat]]
+for = "octane"
+ignition_temperature = { value = 479.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 286.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 44.42, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 181.5, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 301.5, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "octanol"
+ignition_temperature = { value = 543.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 354.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 37.61, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 182.0, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 366.9, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "osmium"
+heat_of_fusion = { value = 166.6, unit = "kJ/kg", source = "mendeleev", range = [166.6, 304.106], note = "sources en désaccord, marge élargie (chemicals)" }
+heat_of_vaporization = { value = 3880.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "palladium"
+heat_of_fusion = { value = 162.0, unit = "kJ/kg", source = "mendeleev", range = [157.301, 162.0], check = { value = 157.301, source = "chemicals" } }
+heat_of_vaporization = { value = 3499.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "paper"
+heat_of_combustion = { value = 14.03, unit = "MJ/kg", source = "fsri", range = [13.98, 14.08], note = "mesurée sur du carton ondulé" }
+soot_yield = { value = 0.014, unit = "1", source = "fsri", range = [0.007, 0.015], note = "mesuré sur du carton ondulé" }
+
+[[heat]]
+for = "peek"
+ignition_temperature = { value = 843.0, unit = "K", source = "lyon-plastics" }
+heat_of_combustion = { value = 21.3, unit = "MJ/kg", source = "lyon-plastics" }
+heat_of_gasification = { value = 3.4, unit = "MJ/kg", source = "lyon-plastics" }
+char_yield = { value = 0.465, unit = "1", source = "lyon-plastics" }
+
+[[heat]]
+for = "pentane"
+ignition_temperature = { value = 516.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 233.2, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 44.97, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 116.4, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 357.7, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "pet"
+ignition_temperature = { value = 680.0, unit = "K", source = "lyon-plastics" }
+heat_of_combustion = { value = 18.0, unit = "MJ/kg", source = "lyon-plastics" }
+heat_of_gasification = { value = 1.4, unit = "MJ/kg", source = "lyon-plastics", range = [1.4, 3.18], note = "sources en désaccord, marge élargie (faa-tn07-62)" }
+char_yield = { value = 0.051, unit = "1", source = "lyon-plastics", range = [0.051, 0.15] }
+
+[[heat]]
+for = "phosphorus"
+heat_of_fusion = { value = 81.04, unit = "kJ/kg", source = "mendeleev", range = [81.0363, 598.571], note = "sources en désaccord, marge élargie (chemicals)" }
+heat_of_vaporization = { value = 1608.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "platinum"
+heat_of_fusion = { value = 111.5, unit = "kJ/kg", source = "mendeleev", range = [111.5, 113.672], check = { value = 113.672, source = "chemicals" } }
+heat_of_vaporization = { value = 2409.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "pmma"
+ignition_temperature = { value = 590.0, unit = "K", source = "lyon-plastics" }
+heat_of_combustion = { value = 24.8, unit = "MJ/kg", source = "lyon-plastics", range = [24.8, 25.05], check = { value = 25.05, source = "faa-combustion" } }
+heat_of_gasification = { value = 1.7, unit = "MJ/kg", source = "lyon-plastics", range = [1.61, 1.7], check = { value = 1.61, source = "faa-tn07-62" } }
+char_yield = { value = 0.0, unit = "1", source = "lyon-plastics" }
+soot_yield = { value = 0.022, unit = "1", source = "branz-sr185" }
+
+[[heat]]
+for = "polycarbonate"
+ignition_temperature = { value = 773.0, unit = "K", source = "lyon-plastics" }
+heat_of_combustion = { value = 21.2, unit = "MJ/kg", source = "lyon-plastics" }
+heat_of_gasification = { value = 2.4, unit = "MJ/kg", source = "lyon-plastics", range = [2.29, 2.4], check = { value = 2.29, source = "faa-tn07-62" } }
+char_yield = { value = 0.217, unit = "1", source = "lyon-plastics", range = [0.217, 0.24], check = { value = 0.24, source = "faa-tn07-62" } }
+
+[[heat]]
+for = "polyester_resin"
+ignition_temperature = { value = 653.0, unit = "K", source = "lyon-plastics", note = "polyester insaturé" }
+heat_of_combustion = { value = 23.4, unit = "MJ/kg", source = "lyon-plastics" }
+heat_of_gasification = { value = 3.0, unit = "MJ/kg", source = "lyon-plastics" }
+
+[[heat]]
+for = "polyethylene_foam"
+ignition_temperature = { value = 650.0, unit = "K", source = "lyon-plastics", note = "polyéthylène basse densité" }
+heat_of_gasification = { value = 1.9, unit = "MJ/kg", source = "lyon-plastics" }
+
+[[heat]]
+for = "polyimide"
+heat_of_combustion = { value = 25.45, unit = "MJ/kg", source = "faa-combustion", note = "bombe calorimétrique, combustion complète" }
+
+[[heat]]
+for = "polyisocyanurate_foam"
+ignition_temperature = { value = 718.0, unit = "K", source = "nistir-4664" }
+heat_of_combustion = { value = 9.8, unit = "MJ/kg", source = "nistir-4664" }
+heat_of_gasification = { value = 7.7, unit = "MJ/kg", source = "nistir-4664" }
+
+[[heat]]
+for = "polypropylene"
+ignition_temperature = { value = 640.0, unit = "K", source = "lyon-plastics" }
+heat_of_combustion = { value = 41.9, unit = "MJ/kg", source = "lyon-plastics", range = [41.9, 42.66], check = { value = 42.66, source = "faa-combustion" } }
+heat_of_gasification = { value = 1.9, unit = "MJ/kg", source = "lyon-plastics", range = [1.9, 2.54], check = { value = 2.54, source = "faa-tn07-62" } }
+char_yield = { value = 0.0, unit = "1", source = "lyon-plastics" }
+soot_yield = { value = 0.059, unit = "1", source = "branz-sr185" }
+
+[[heat]]
+for = "polystyrene"
+ignition_temperature = { value = 629.0, unit = "K", source = "lyon-plastics", range = [629.0, 649.0], check = { value = 649.0, source = "nistir-4664" } }
+heat_of_combustion = { value = 27.9, unit = "MJ/kg", source = "lyon-plastics" }
+heat_of_gasification = { value = 1.8, unit = "MJ/kg", source = "lyon-plastics", range = [1.8, 1.86], check = { value = 1.86, source = "faa-tn07-62" } }
+char_yield = { value = 0.03, unit = "1", source = "faa-tn07-62" }
+soot_yield = { value = 0.164, unit = "1", source = "branz-sr185", range = [0.16, 0.21] }
+
+[[heat]]
+for = "polyurethane"
+heat_of_combustion = { value = 24.0, unit = "MJ/kg", source = "lyon-plastics" }
+heat_of_gasification = { value = 1.3, unit = "MJ/kg", source = "lyon-plastics" }
+
+[[heat]]
+for = "polyurethane_elastomer"
+heat_of_combustion = { value = 24.0, unit = "MJ/kg", source = "lyon-plastics" }
+heat_of_gasification = { value = 1.3, unit = "MJ/kg", source = "lyon-plastics" }
+
+[[heat]]
+for = "polyurethane_foam"
+ignition_temperature = { value = 629.0, unit = "K", source = "lyon-plastics", range = [629.0, 651.0], check = { value = 651.0, source = "ucf-burn" }, note = "mousse souple" }
+heat_of_combustion = { value = 20.8, unit = "MJ/kg", source = "nistir-4664", range = [20.8, 24.0], check = { value = 24.0, source = "lyon-plastics" }, note = "mousse sans retardateur de flamme" }
+heat_of_gasification = { value = 1.95, unit = "MJ/kg", source = "ucf-burn" }
+soot_yield = { value = 0.131, unit = "1", source = "branz-sr185", range = [0.131, 0.227] }
+
+[[heat]]
+for = "pom"
+ignition_temperature = { value = 617.0, unit = "K", source = "lyon-plastics" }
+heat_of_combustion = { value = 14.4, unit = "MJ/kg", source = "lyon-plastics", range = [14.4, 15.93], check = { value = 15.93, source = "faa-combustion" } }
+heat_of_gasification = { value = 2.4, unit = "MJ/kg", source = "lyon-plastics", range = [2.4, 3.37], check = { value = 3.37, source = "faa-tn07-62" } }
+char_yield = { value = 0.0, unit = "1", source = "lyon-plastics" }
+
+[[heat]]
+for = "potassium"
+heat_of_fusion = { value = 2622.0, unit = "kJ/kg", source = "mendeleev", range = [59.7213, 2622.0], note = "sources en désaccord, marge élargie (chemicals)" }
+heat_of_vaporization = { value = 59.59, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "praseodymium"
+heat_of_fusion = { value = 80.19, unit = "kJ/kg", source = "mendeleev", range = [48.8973, 80.1944], note = "sources en désaccord, marge élargie (chemicals)" }
+heat_of_vaporization = { value = 2349.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "propane"
+ignition_temperature = { value = 723.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+heat_of_combustion = { value = 46.34, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 79.37, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 425.6, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "propanol"
+ignition_temperature = { value = 658.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 288.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 30.7, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 89.36, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 692.3, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "propylene"
+ignition_temperature = { value = 728.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+heat_of_combustion = { value = 45.78, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 71.36, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 438.9, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "propylene_glycol"
+flash_point = { value = 358.7, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 21.64, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 107.5, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 716.3, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "ptfe"
+ignition_temperature = { value = 903.0, unit = "K", source = "lyon-plastics", note = "ne brûle que dans un air enrichi en oxygène" }
+heat_of_combustion = { value = 4.6, unit = "MJ/kg", source = "lyon-plastics" }
+heat_of_gasification = { value = 2.3, unit = "MJ/kg", source = "lyon-plastics" }
+
+[[heat]]
+for = "pvc_flexible"
+ignition_temperature = { value = 591.0, unit = "K", source = "lyon-plastics", note = "avec 50 % de plastifiant" }
+
+[[heat]]
+for = "pvdf"
+ignition_temperature = { value = 916.0, unit = "K", source = "lyon-plastics" }
+heat_of_combustion = { value = 3.8, unit = "MJ/kg", source = "lyon-plastics" }
+heat_of_gasification = { value = 1.9, unit = "MJ/kg", source = "lyon-plastics", range = [1.9, 5.44], note = "sources en désaccord, marge élargie (faa-tn07-62)" }
+char_yield = { value = 0.07, unit = "1", source = "lyon-plastics", range = [0.07, 0.38] }
+
+[[heat]]
+for = "rapeseed_oil"
+ignition_temperature = { value = 697.1, unit = "K", source = "flash-point-table", note = "auto-inflammation" }
+flash_point = { value = 600.1, unit = "K", source = "flash-point-table", note = "huile de colza (canola)" }
+
+[[heat]]
+for = "rhenium"
+heat_of_fusion = { value = 182.6, unit = "kJ/kg", source = "mendeleev", range = [182.592, 183.022], check = { value = 183.022, source = "chemicals" } }
+heat_of_vaporization = { value = 3781.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "rhodium"
+heat_of_fusion = { value = 211.8, unit = "kJ/kg", source = "mendeleev", range = [211.8, 258.392], check = { value = 258.392, source = "chemicals" } }
+heat_of_vaporization = { value = 4801.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "rigid_foam_high"
+ignition_temperature = { value = 651.0, unit = "K", source = "ucf-burn", note = "mousse rigide de polyuréthane" }
+heat_of_gasification = { value = 3.25, unit = "MJ/kg", source = "ucf-burn" }
+soot_yield = { value = 0.104, unit = "1", source = "branz-sr185", range = [0.104, 0.13] }
+
+[[heat]]
+for = "rigid_foam_medium"
+ignition_temperature = { value = 651.0, unit = "K", source = "ucf-burn", note = "mousse rigide de polyuréthane" }
+heat_of_gasification = { value = 3.25, unit = "MJ/kg", source = "ucf-burn" }
+soot_yield = { value = 0.104, unit = "1", source = "branz-sr185", range = [0.104, 0.13] }
+
+[[heat]]
+for = "rubidium"
+heat_of_fusion = { value = 25.74, unit = "kJ/kg", source = "mendeleev", range = [25.6237, 25.7407], check = { value = 25.6237, source = "chemicals" } }
+heat_of_vaporization = { value = 886.9, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "ruthenium"
+heat_of_fusion = { value = 252.3, unit = "kJ/kg", source = "mendeleev", range = [252.3, 381.815], note = "sources en désaccord, marge élargie (chemicals)" }
+
+[[heat]]
+for = "samarium"
+heat_of_fusion = { value = 59.19, unit = "kJ/kg", source = "mendeleev", range = [57.3291, 59.1913], check = { value = 57.3291, source = "chemicals" } }
+heat_of_vaporization = { value = 1097.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "scandium"
+heat_of_fusion = { value = 351.5, unit = "kJ/kg", source = "mendeleev", range = [313.641, 351.5], check = { value = 313.641, source = "chemicals" } }
+heat_of_vaporization = { value = 7401.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "selenium"
+heat_of_fusion = { value = 66.23, unit = "kJ/kg", source = "mendeleev", range = [66.2268, 84.7264], check = { value = 84.7264, source = "chemicals" } }
+heat_of_vaporization = { value = 756.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "silicon"
+heat_of_fusion = { value = 1802.0, unit = "kJ/kg", source = "mendeleev", range = [1787.76, 1802.0], check = { value = 1787.76, source = "chemicals" } }
+heat_of_vaporization = { value = 13640.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "silicone_rubber"
+ignition_temperature = { value = 680.0, unit = "K", source = "lyon-plastics" }
+heat_of_combustion = { value = 21.7, unit = "MJ/kg", source = "lyon-plastics" }
+heat_of_gasification = { value = 2.7, unit = "MJ/kg", source = "lyon-plastics" }
+
+[[heat]]
+for = "silver"
+heat_of_fusion = { value = 110.8, unit = "kJ/kg", source = "mendeleev", range = [104.757, 110.8], check = { value = 104.757, source = "chemicals" } }
+heat_of_vaporization = { value = 2356.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "sodium"
+heat_of_fusion = { value = 114.8, unit = "kJ/kg", source = "mendeleev", range = [113.094, 114.834], check = { value = 113.094, source = "chemicals" } }
+heat_of_vaporization = { value = 4258.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "steam"
+heat_of_vaporization = { value = 2256.0, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "strontium"
+heat_of_fusion = { value = 105.0, unit = "kJ/kg", source = "mendeleev", range = [84.798, 105.0], check = { value = 84.798, source = "chemicals" } }
+heat_of_vaporization = { value = 1643.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "styrene"
+ignition_temperature = { value = 763.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 303.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 40.51, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 104.7, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 355.9, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "sulfur"
+heat_of_fusion = { value = 38.37, unit = "kJ/kg", source = "mendeleev", range = [38.3656, 53.6722], check = { value = 53.6722, source = "chemicals" } }
+heat_of_vaporization = { value = 327.5, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "tantalum"
+heat_of_fusion = { value = 136.5, unit = "kJ/kg", source = "mendeleev", range = [136.5, 202.102], note = "sources en désaccord, marge élargie (chemicals)" }
+heat_of_vaporization = { value = 4189.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "tellurium"
+heat_of_fusion = { value = 140.4, unit = "kJ/kg", source = "mendeleev", range = [136.207, 140.4], check = { value = 136.207, source = "chemicals" } }
+heat_of_vaporization = { value = 390.3, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "terbium"
+heat_of_fusion = { value = 63.87, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 2448.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "tetrahydrofuran"
+ignition_temperature = { value = 503.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 259.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 32.24, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 118.4, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 414.0, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "thallium"
+heat_of_fusion = { value = 21.09, unit = "kJ/kg", source = "mendeleev", range = [20.2658, 21.09], check = { value = 20.2658, source = "chemicals" } }
+heat_of_vaporization = { value = 794.6, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "thorium"
+heat_of_fusion = { value = 69.43, unit = "kJ/kg", source = "mendeleev", range = [59.5161, 69.43], check = { value = 59.5161, source = "chemicals" } }
+heat_of_vaporization = { value = 2214.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "thulium"
+heat_of_fusion = { value = 99.68, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 1373.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "tin"
+heat_of_fusion = { value = 59.56, unit = "kJ/kg", source = "mendeleev", range = [59.5569, 60.2354], check = { value = 60.2354, source = "chemicals" } }
+heat_of_vaporization = { value = 2493.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "titanium"
+heat_of_fusion = { value = 392.8, unit = "kJ/kg", source = "mendeleev", range = [295.611, 392.8], check = { value = 295.611, source = "chemicals" } }
+heat_of_vaporization = { value = 8829.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "toluene"
+ignition_temperature = { value = 803.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 277.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 40.53, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 72.07, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 360.7, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "tungsten"
+heat_of_fusion = { value = 190.4, unit = "kJ/kg", source = "mendeleev", range = [190.383, 284.541], note = "sources en désaccord, marge élargie (chemicals)" }
+heat_of_vaporization = { value = 4482.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "uhmwpe"
+ignition_temperature = { value = 653.0, unit = "K", source = "lyon-plastics", note = "polyéthylène haute densité" }
+heat_of_gasification = { value = 2.2, unit = "MJ/kg", source = "lyon-plastics", range = [2.2, 2.51], check = { value = 2.51, source = "faa-tn07-62" } }
+
+[[heat]]
+for = "uranium"
+heat_of_fusion = { value = 52.93, unit = "kJ/kg", source = "mendeleev", range = [38.3987, 52.9347], check = { value = 38.3987, source = "chemicals" } }
+heat_of_vaporization = { value = 1752.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "vanadium"
+heat_of_fusion = { value = 343.5, unit = "kJ/kg", source = "mendeleev", range = [343.5, 422.053], check = { value = 422.053, source = "chemicals" } }
+heat_of_vaporization = { value = 9030.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "water"
+heat_of_fusion = { value = 333.6, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 2256.0, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "wool_underlay"
+soot_yield = { value = 0.02, unit = "1", source = "branz-sr185", range = [0.008, 0.02], note = "pure laine" }
+
+[[heat]]
+for = "xps"
+ignition_temperature = { value = 629.0, unit = "K", source = "lyon-plastics", range = [629.0, 649.0], check = { value = 649.0, source = "nistir-4664" } }
+heat_of_combustion = { value = 33.6, unit = "MJ/kg", source = "nistir-4664", range = [29.2, 35.3], note = "mousse" }
+heat_of_gasification = { value = 1.8, unit = "MJ/kg", source = "lyon-plastics", range = [1.8, 1.86], check = { value = 1.86, source = "faa-tn07-62" } }
+char_yield = { value = 0.03, unit = "1", source = "faa-tn07-62" }
+soot_yield = { value = 0.164, unit = "1", source = "branz-sr185", range = [0.16, 0.21] }
+
+[[heat]]
+for = "xylene"
+ignition_temperature = { value = 743.1, unit = "K", source = "chemicals", note = "auto-inflammation dans l'air" }
+flash_point = { value = 303.1, unit = "K", source = "chemicals" }
+heat_of_combustion = { value = 40.81, unit = "MJ/kg", source = "chemicals", note = "combustion complète, eau en vapeur" }
+heat_of_fusion = { value = 128.1, unit = "kJ/kg", source = "chemicals" }
+heat_of_vaporization = { value = 342.7, unit = "kJ/kg", source = "chemicals", note = "au point d'ébullition" }
+
+[[heat]]
+for = "ytterbium"
+heat_of_fusion = { value = 19.36, unit = "kJ/kg", source = "mendeleev", range = [19.3591, 44.2636], note = "sources en désaccord, marge élargie (chemicals)" }
+heat_of_vaporization = { value = 918.8, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "yttrium"
+heat_of_fusion = { value = 129.4, unit = "kJ/kg", source = "mendeleev", range = [128.113, 129.4], check = { value = 128.113, source = "chemicals" } }
+heat_of_vaporization = { value = 4128.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "zinc"
+heat_of_fusion = { value = 111.3, unit = "kJ/kg", source = "mendeleev", range = [108.106, 111.349], check = { value = 108.106, source = "chemicals" } }
+heat_of_vaporization = { value = 1756.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "zirconium"
+heat_of_fusion = { value = 210.5, unit = "kJ/kg", source = "mendeleev", range = [210.471, 230.203], check = { value = 230.203, source = "chemicals" } }
+heat_of_vaporization = { value = 6215.0, unit = "kJ/kg", source = "mendeleev" }
+
+[[heat]]
+for = "polyethylene"
+heat_of_combustion = { value = 40.3, unit = "MJ/kg", source = "lyon-plastics", range = [40.3, 44.6], check = { value = 44.6, source = "faa-combustion" } }
+char_yield = { value = 0.0, unit = "1", source = "lyon-plastics" }
+soot_yield = { value = 0.06, unit = "1", source = "branz-sr185", range = [0.056, 0.102] }
+
+[[heat]]
+for = "pvc"
+ignition_temperature = { value = 668.0, unit = "K", source = "lyon-plastics", range = [668.0, 688.0], check = { value = 688.0, source = "ucf-burn" }, note = "PVC rigide" }
+heat_of_combustion = { value = 9.3, unit = "MJ/kg", source = "lyon-plastics" }
+heat_of_gasification = { value = 2.7, unit = "MJ/kg", source = "lyon-plastics", range = [2.7, 3.1], check = { value = 3.1, source = "ucf-burn" } }
+char_yield = { value = 0.153, unit = "1", source = "lyon-plastics", range = [0.1, 0.2] }
+soot_yield = { value = 0.172, unit = "1", source = "branz-sr185", range = [0.14, 0.172] }
+
+[[heat]]
+for = "rubber"
+ignition_temperature = { value = 570.0, unit = "K", source = "lyon-plastics", note = "caoutchouc naturel" }
+heat_of_combustion = { value = 30.2, unit = "MJ/kg", source = "lyon-plastics" }
+heat_of_gasification = { value = 2.0, unit = "MJ/kg", source = "lyon-plastics" }
+
+[[heat]]
+for = "wood"
+ignition_temperature = { value = 638.0, unit = "K", source = "usda-fire", range = [620.0, 650.0], note = "allumage piloté du séquoia, 347 à 377 °C selon le flux pour d'autres bois" }
+heat_of_combustion = { value = 13.0, unit = "MJ/kg", source = "usda-fire", note = "dégagée par les flammes : 65 % des 20 MJ/kg de la bombe calorimétrique" }
+heat_of_gasification = { value = 3.22, unit = "MJ/kg", source = "ucf-burn", note = "pin radiata, valeurs plus hautes sur le douglas et le chêne" }
+char_yield = { value = 0.21, unit = "1", source = "usda-fire", range = [0.2, 0.25], note = "pin ponderosa" }
+soot_yield = { value = 0.015, unit = "1", source = "branz-sr185" }

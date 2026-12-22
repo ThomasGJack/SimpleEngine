@@ -48,6 +48,9 @@ pub struct GasShell {
     pub material: String,
     /// Épaisseur (m).
     pub thickness: f32,
+    /// Température (K) d'une paroi chauffée par un feu ; absente : celle de l'air autour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f32>,
 }
 
 /// Charge explosive : elle part au premier tick de jeu, puis ce composant disparaît.

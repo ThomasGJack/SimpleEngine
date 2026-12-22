@@ -51,6 +51,16 @@ pub fn pick_3d(world: &World, origin: Vec3, dir: Vec3) -> Option<EntityId> {
 /// départ et direction unitaire. `None` sans caméra 3D.
 #[must_use]
 pub fn camera_ray(world: &mut World, cursor: Vec2, size: Vec2) -> Option<(Vec3, Vec3)> {
+    camera_view(world, cursor, size).map(|(_, ray)| ray)
+}
+
+/// Comme [`camera_ray`], avec la caméra d'où part le rayon.
+#[must_use]
+pub fn camera_view(
+    world: &mut World,
+    cursor: Vec2,
+    size: Vec2,
+) -> Option<(se_render::Camera3d, (Vec3, Vec3))> {
     let cam = world
         .query::<(&Transform3d, &se_ecs::Camera3d)>()
         .iter(world)
@@ -63,7 +73,7 @@ pub fn camera_ray(world: &mut World, cursor: Vec2, size: Vec2) -> Option<(Vec3, 
     let up = right.cross(forward);
     let half = (cam.fov_y * 0.5).tan();
     let dir = forward + right * (ndc.x * half * size.x / size.y) + up * (ndc.y * half);
-    Some((cam.position, dir.normalize()))
+    Some((cam, (cam.position, dir.normalize())))
 }
 
 /// Entité sous le pixel `cursor` d'une fenêtre de `size` pixels : caméra 3D de la scène s'il

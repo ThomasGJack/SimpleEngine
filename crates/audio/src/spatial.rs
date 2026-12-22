@@ -8,6 +8,8 @@ use std::path::Path;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
+use se_ecs::{Environment, LivingSky};
+use se_sky::{SkyNow, THUNDER_RATE};
 use serde::Serialize;
 
 use glam::Vec3;
@@ -39,6 +41,8 @@ pub struct SpatialReport {
     pub music_state: Option<String>,
     /// Changement de musique survenu pendant cette mise à jour.
     pub music_change: Option<MusicChange>,
+    /// Coups de tonnerre entendus pendant cette mise à jour (phase 159).
+    pub thunders: usize,
     /// Problèmes rencontrés (composant invalide, son illisible…).
     pub warnings: Vec<String>,
 }
@@ -84,6 +88,7 @@ pub struct SpatialAudio {
     /// Révision de la console déjà appliquée (une console refusée n'est pas réessayée).
     mixer_revision: Option<u64>,
     monitor_age: f32,
+    storm: Storm,
     /// Murs de la dernière mise à jour : rien n'est refait s'ils n'ont pas bougé.
     acoustics: Acoustics,
     walls: u64,
@@ -99,6 +104,18 @@ pub struct SpatialAudio {
     /// Oreille imposée, à la place de l'auditeur du monde.
     ear: Option<Listener>,
 }
+
+/// Tonnerre en route vers l'oreille (phase 159).
+#[derive(Default)]
+struct Storm {
+    /// Horloge du ciel à la dernière mise à jour.
+    clock: Option<f64>,
+    /// Temps restant (s) avant chaque son, et ses échantillons.
+    coming: Vec<(f32, Vec<f32>)>,
+}
+
+/// Coups de tonnerre en route au plus : au-delà, un orage accéléré ne serait qu'un bruit.
+const MAX_THUNDERS: usize = 12;
 
 /// Intervalle entre deux publications des mesures (s).
 const MONITOR_SECS: f32 = 0.5;
@@ -373,6 +390,8 @@ impl SpatialAudio {
 
         // Phase 102 : seules les voix les plus audibles sont réellement mixées.
         engine.rebalance(dt);
+        let sheltered = if ambience.zone.is_some() { 0.35 } else { 1.0 };
+        let thunders = self.thunder(world, engine, (listener.position, sheltered), dt);
 
         let music_change = drive_music(world, &listener, dt, &mut warnings);
         if let Some(change) = &music_change {
@@ -393,8 +412,62 @@ impl SpatialAudio {
                 .get_resource::<MusicDirector>()
                 .and_then(|d| d.current().map(str::to_owned)),
             music_change,
+            thunders,
             warnings,
         }
+    }
+
+    /// Tonnerre du ciel vivant : chaque éclair s'entend après le temps que met le son à venir.
+    /// Renvoie le nombre de coups partis pendant cette mise à jour.
+    fn thunder(
+        &mut self,
+        world: &mut World,
+        engine: &mut AudioEngine,
+        (ear, loudness): (glam::Vec3, f32),
+        dt: f32,
+    ) -> usize {
+        let storm = &mut self.storm;
+        let mut query = world.query::<(&LivingSky, &Environment)>();
+        let Some((sky, env)) = query.iter(world).next() else {
+            *storm = Storm::default();
+            return 0;
+        };
+        let speed = f64::from(sky.speed.max(0.01));
+        // Un saut dans le temps (partie chargée, ciel réglé) ne rejoue pas l'orage manqué.
+        if let Some(before) = storm.clock
+            && (0.0..=2.0 * speed).contains(&(sky.clock - before))
+            && sky.clock > before
+        {
+            for strike in SkyNow::new(sky, env).strikes(before, sky.clock) {
+                if storm.coming.len() >= MAX_THUNDERS {
+                    break;
+                }
+                if let Some(heard) = strike.thunder(ear, sky.temperature) {
+                    let since = ((sky.clock - strike.at) / speed) as f32;
+                    storm.coming.push((heard.delay - since + dt, heard.samples));
+                }
+            }
+        }
+        storm.clock = Some(sky.clock);
+        let mut started = 0;
+        storm.coming.retain_mut(|(left, samples)| {
+            *left -= dt;
+            if *left > 0.0 {
+                return true;
+            }
+            for s in samples.iter_mut() {
+                *s *= loudness;
+            }
+            // Trop de sons à la fois : ce coup se perd dans les autres.
+            if engine
+                .play_pcm(Bus::Ambience, samples, THUNDER_RATE)
+                .is_ok()
+            {
+                started += 1;
+            }
+            false
+        });
+        started
     }
 
     /// Réverbération autour de l'auditeur ; les murs ne sont sondés que s'il a bougé.

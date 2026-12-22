@@ -229,6 +229,7 @@ impl EditorState {
         se_liquid::install_liquids(&mut engine);
         se_gas::install_gas(&mut engine);
         se_wind::install_wind(&mut engine);
+        se_heat::install_heat(&mut engine);
         se_destruction::register_destruction_components(&mut engine.registry)?;
         // Phase 119 : la casse et les corps mous entourent le pas de physique.
         se_destruction::install_physics_with_destruction(
@@ -968,6 +969,7 @@ impl EditorState {
             return;
         };
         let world = &mut self.engine.world;
+        se_core::SceneLoads::bump(world);
         for id in existing_ids(world) {
             if let Ok(e) = entity_by_id(world, id) {
                 world.despawn(e);
@@ -1023,7 +1025,8 @@ impl EditorState {
                 self.take_snapshot();
             }
             self.game_io.before_ticks(&mut self.engine.world, elapsed);
-            self.engine.advance(elapsed);
+            self.engine
+                .advance(se_access::game_time(&self.engine.world, elapsed));
             self.game_io.after_ticks(&mut self.engine.world);
             self.game_screens();
         }

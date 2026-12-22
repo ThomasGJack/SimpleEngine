@@ -11,18 +11,18 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_core::{Engine, FixedStep, SessionHooks};
-use se_ecs::{AttachedTo, EntityId, Environment, Transform3d, WindBlocker, WindSource};
+use se_ecs::{AttachedTo, EntityId, Environment, LivingSky, Transform3d, WindBlocker, WindSource};
 use se_liquid::LiquidReport;
 use se_physics::{
-    BodyKind, Collider3d, ColliderShape3d, ExternalForce3d, Physics3d, Physics3dConfig,
-    RigidBody3d, Scenery3d,
+    BodyKind, CharacterController, Collider3d, ColliderShape3d, ExternalForce3d, Physics3d,
+    Physics3dConfig, RigidBody3d, Scenery3d,
 };
 use serde::Serialize;
 
 use crate::drag::{Airfoil, FreeBody};
 use crate::field::{Ambient, WindField};
 use crate::flow::{FlowLimits, FlowMap, Layout, flat_ground};
-use crate::source::Placed;
+use crate::source::{Placed, RotorWashes};
 
 /// Directions de vent qui ont leur carte d'abri (une tous les 10°).
 const HEADINGS: f32 = 36.0;
@@ -102,6 +102,7 @@ struct WindCache {
     job: Option<Job>,
     sources: Arc<Vec<Placed>>,
     placed: Vec<Placed>,
+    washes: Arc<Vec<Placed>>,
     pushes: Vec<(Entity, Option<(Vec3, Vec3)>)>,
     /// Objets posés qui tiennent malgré les pires rafales, dans l'ordre de la requête, avec le
     /// souffle local (m/s) qu'ils supportent en plus.
@@ -124,6 +125,7 @@ pub fn install_wind(engine: &mut Engine) {
         .reset("wind", |world, _| {
             world.insert_resource(WindCache::default());
             world.remove_resource::<WindField>();
+            world.remove_resource::<RotorWashes>();
         });
     // L'ordre des appels ne suffit pas : l'ordonnanceur ne le garantit pas.
     engine.add_fixed_systems(
@@ -141,6 +143,9 @@ type Movable = (
     &'static Transform3d,
     Option<&'static ExternalForce3d>,
 );
+
+/// Météo de la scène, et ses nuages s'ils vivent.
+type Air = (&'static Environment, Option<&'static LivingSky>);
 
 /// Tout ce qui décide qu'un objet posé tient face au vent. Tant que rien ne change, la réponse
 /// du tick précédent vaut encore.
@@ -168,13 +173,15 @@ struct Climate {
 /// Système exclusif : le champ de vent, puis la poussée de chaque corps dynamique.
 pub fn wind_step(
     world: &mut World,
-    environments: &mut QueryState<&'static Environment>,
+    environments: &mut QueryState<Air>,
     sources: &mut QueryState<(&'static WindSource, &'static Transform3d)>,
     bodies: &mut QueryState<Movable, Without<AttachedTo>>,
 ) {
     let started = Instant::now();
     refresh(world, environments, sources);
-    let Some(field) = world.get_resource::<WindField>().cloned() else {
+    let field = world.get_resource::<WindField>().cloned();
+    breathe(world, field.as_ref().filter(|f| !f.is_calm()));
+    let Some(field) = field else {
         return;
     };
     let Some(mut cache) = world.remove_resource::<WindCache>() else {
@@ -192,6 +199,24 @@ pub fn wind_step(
     world.insert_resource(cache);
 }
 
+/// Donne à chaque personnage marcheur l'air qui l'entoure.
+fn breathe(world: &mut World, field: Option<&WindField>) {
+    if world.component_id::<CharacterController>().is_none() {
+        return;
+    }
+    let mut walkers =
+        world.query_filtered::<(&Transform3d, &mut CharacterController), Without<AttachedTo>>();
+    for (t, mut walker) in walkers.iter_mut(world) {
+        let height = walker.config.wind_height(walker.state.crouched);
+        let air = field
+            .filter(|_| walker.config.wind_area > 0.0)
+            .map_or(Vec3::ZERO, |f| f.at(t.translation + Vec3::Y * height));
+        if walker.input.air != air {
+            walker.input.air = air;
+        }
+    }
+}
+
 /// Met le champ à jour sans pousser les corps : monde miroir d'un client, partie en pause.
 pub fn refresh_field(world: &mut World) {
     let mut environments = world.query();
@@ -201,11 +226,20 @@ pub fn refresh_field(world: &mut World) {
 
 fn refresh(
     world: &mut World,
-    environments: &mut QueryState<&'static Environment>,
+    environments: &mut QueryState<Air>,
     sources: &mut QueryState<(&'static WindSource, &'static Transform3d)>,
 ) {
-    let environment = environments.query(world).iter().next().copied();
-    let any_source = !sources.query(world).is_empty();
+    let (environment, outflows) = environments
+        .query(world)
+        .iter()
+        .next()
+        .map_or((None, Vec::new()), |(env, sky)| {
+            (Some(*env), sky.map_or_else(Vec::new, se_sky::outflows))
+        });
+    let blowing = world
+        .get_resource::<RotorWashes>()
+        .is_some_and(|w| !w.0.is_empty());
+    let any_source = blowing || !sources.query(world).is_empty();
     if environment.is_none() && !any_source {
         if world.contains_resource::<WindField>() {
             world.remove_resource::<WindField>();
@@ -240,6 +274,15 @@ fn refresh(
     if *cache.sources != cache.placed {
         cache.sources = Arc::new(cache.placed.clone());
     }
+    let washes: Vec<Placed> = world
+        .get_resource::<RotorWashes>()
+        .into_iter()
+        .flat_map(|w| &w.0)
+        .filter_map(|w| Placed::wash(w, cache.ground_at(w.position)))
+        .collect();
+    if *cache.washes != washes {
+        cache.washes = Arc::new(washes);
+    }
     let map = cache.map.as_ref().and_then(|(_, map)| map.clone());
     let fading = cache.fading.as_ref().and_then(|(old, end)| {
         let left = end.saturating_sub(cache.tick);
@@ -254,7 +297,9 @@ fn refresh(
         map,
         fading,
         Arc::clone(&cache.sources),
-    );
+        Arc::clone(&cache.washes),
+    )
+    .with_outflows(outflows);
     world.insert_resource(field);
     world.insert_resource(cache);
 }

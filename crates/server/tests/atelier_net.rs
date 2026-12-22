@@ -20,7 +20,7 @@ use se_vehicle::{
 use server::GameServer;
 
 /// Joueur, phrase, commandes pendant l'essai.
-const DRIVERS: [(&str, &str, MoveInput); 4] = [
+const DRIVERS: [(&str, &str, MoveInput); 6] = [
     (
         "Alice",
         "une berline de 1 500 kg à traction",
@@ -33,6 +33,9 @@ const DRIVERS: [(&str, &str, MoveInput); 4] = [
         drive(1, 0, BUTTON_SPRINT),
     ),
     ("David", "un vaisseau spatial", drive(1, -1, BUTTON_SPRINT)),
+    // Phase 169 : en vol dès le départ.
+    ("Emma", "un avion de ligne", drive(1, 1, BUTTON_SPRINT)),
+    ("Farid", "un planeur de 15 m", drive(0, -1, 0)),
 ];
 
 const fn drive(throttle: i8, steer: i8, buttons: u8) -> MoveInput {
@@ -72,7 +75,7 @@ fn the_same_plan_moves_the_same_way_on_both_sides() {
     let mut cars: Vec<Entity> = Vec::new();
     let mut started = Instant::now();
     let mut last = Instant::now();
-    let mut top = [0.0f32; 4];
+    let mut top = [0.0f32; DRIVERS.len()];
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         game.poll();
@@ -96,6 +99,7 @@ fn the_same_plan_moves_the_same_way_on_both_sides() {
                     let place = Place {
                         name: (*name).to_owned(),
                         at: Vec2::new(i as f32 * 40.0 - 60.0, 400.0),
+                        altitude: (i > 3).then_some(400.0),
                         ..Place::default()
                     };
                     let (command, id) =

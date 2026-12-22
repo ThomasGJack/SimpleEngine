@@ -166,6 +166,9 @@ pub fn install_world(world: &mut World, registry: &mut ComponentRegistry) -> Res
     }
     if !registry.contains("CameraFollow") {
         registry.register::<CameraFollow>("CameraFollow")?;
+        registry.link_entities("CameraFollow", |v, map| {
+            se_ecs::link_id_or_zero(v.get_mut("target"), map);
+        });
     }
     if !registry.contains("NavTrip") {
         registry.register::<nav::NavTrip>("NavTrip")?;

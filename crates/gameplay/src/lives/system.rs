@@ -13,10 +13,11 @@ use se_brain::talk::recall::EventKind;
 use se_brain::{Brain, BrainVars};
 use se_command::{EntityId, SenseEvent, Signal, Signals};
 use se_core::{KnownComponents, SimLod, Tick};
-use se_ecs::{Environment, Transform, Transform3d};
+use se_ecs::{Environment, LivingSky, Transform, Transform3d};
 use se_nav::{NavAgent, NavWorld};
 use se_script::Player;
 use se_senses::Landmarks;
+use se_sky::SkyNow;
 use serde::Serialize;
 use serde_json::json;
 
@@ -39,6 +40,10 @@ const PERIOD: [u64; 2] = [20, 100];
 const TALK_RANGE: f32 = 4.0;
 /// Marge (m) autour d'un incendie où l'on fuit.
 const FIRE_MARGIN: f32 = 18.0;
+/// Rayon (m) de l'alerte donnée par un objet en feu ; un feu voisin rejoint la même alerte.
+const FIRE_REACH: f32 = 8.0;
+/// Objets brûlés dans un même incendie à partir desquels les lieux touchés sont détruits.
+const RUIN: u32 = 3;
 /// Nuit : on dort.
 const NIGHT: [f32; 2] = [22.0, 6.0];
 /// Soirée : on rentre une fois qu'on s'est changé les idées.
@@ -74,9 +79,8 @@ pub struct AlertDef {
     pub hours: Option<f64>,
 }
 
-/// Déclenche un incendie ou une panne. C'est le point de branchement du feu simulé
-/// (phase 154) : il appelle cette fonction quand un feu prend, puis [`clear_alert`] quand il
-/// s'éteint. Rend le numéro de l'alerte.
+/// Déclenche un incendie ou une panne ; le feu simulé (phase 154) passe aussi par ici. Rend le
+/// numéro de l'alerte.
 ///
 /// # Errors
 /// Monde illisible.
@@ -112,6 +116,8 @@ pub fn raise_alert(tx: &mut Tx<'_>, def: &AlertDef) -> GameResult<u64> {
         radius: def.radius,
         until: def.hours.map(|h| now + h),
         fact,
+        burning: Vec::new(),
+        caught: 0,
     });
     tx.set(town_id, town)?;
     tx.emit(
@@ -152,7 +158,12 @@ pub fn clear_alert(tx: &mut Tx<'_>, id: u64) -> GameResult<()> {
         }
         match alert.kind {
             AlertKind::Fire if place.state == PlaceState::Burning => {
-                place.state = PlaceState::Burnt;
+                // Une chaise brûlée ne détruit pas une maison.
+                place.state = if (1..RUIN).contains(&alert.caught) {
+                    PlaceState::Open
+                } else {
+                    PlaceState::Burnt
+                };
             }
             AlertKind::Fire => continue,
             AlertKind::Outage => place.dark = false,
@@ -323,8 +334,7 @@ pub fn lives_system(world: &mut World) {
     spots.sort_unstable_by_key(|s| s.id);
     rehouse(world, &town, &people, &spots, (tick, now), &mut stats);
 
-    let mut q = world.query::<&Environment>();
-    let rain = q.iter(world).any(|e| e.weather.precipitation() > 0.0);
+    let rain = rain_on(world, &people);
     let mut grid: Vec<((i32, i32), usize)> = people
         .iter()
         .enumerate()
@@ -342,7 +352,7 @@ pub fn lives_system(world: &mut World) {
         hour,
         slot,
         tick,
-        rain,
+        rain: &rain,
         night,
         stride: 24.0 / clock.day_length.max(1.0) / 1.4,
     };
@@ -361,6 +371,32 @@ pub fn lives_system(world: &mut World) {
     world.insert_resource(stats);
 }
 
+/// Pluie sur chaque habitant : celle du ciel vivant là où il est (phase 159), ou celle de la
+/// météo générale.
+fn rain_on(world: &mut World, people: &[Person]) -> Vec<bool> {
+    let mut q = world.query::<(&Environment, Option<&LivingSky>)>();
+    let Some((env, sky)) = q.iter(world).next() else {
+        return vec![false; people.len()];
+    };
+    let Some(sky) = sky else {
+        return vec![env.weather.precipitation() > 0.0; people.len()];
+    };
+    let now = SkyNow::new(sky, env);
+    if now.layer_rain() > 0.1 || sky.systems.is_empty() {
+        return vec![now.layer_rain() > 0.1; people.len()];
+    }
+    // Un seul calcul par carré de 32 m : une foule tient dans quelques-uns.
+    let mut known: HashMap<(i32, i32), bool> = HashMap::new();
+    people
+        .iter()
+        .map(|p| {
+            *known
+                .entry((p.at.x as i32 >> 5, p.at.z as i32 >> 5))
+                .or_insert_with(|| now.sample(p.at.x.into(), p.at.z.into()).rain > 0.1)
+        })
+        .collect()
+}
+
 /// Tout ce qu'un habitant peut consulter à ce tick.
 struct Around<'a> {
     town: &'a Town,
@@ -372,7 +408,8 @@ struct Around<'a> {
     hour: f32,
     slot: u64,
     tick: u64,
-    rain: bool,
+    /// Pluie sur chaque habitant, dans l'ordre de `people`.
+    rain: &'a [bool],
     night: bool,
     /// Heures de jeu par mètre parcouru au pas.
     stride: f32,
@@ -540,7 +577,7 @@ fn live(world: &mut World, around: &Around<'_>, index: usize, stats: &mut LivesS
             s.usable
                 && s.kind == PlaceKind::Leisure
                 && (s.lit || !s.covered)
-                && (s.covered || !around.rain)
+                && (s.covered || !around.rain[index])
         })
         .collect();
     // Un des trois lieux les plus proches de chez lui, qui change toutes les trois heures.
@@ -601,7 +638,7 @@ fn live(world: &mut World, around: &Around<'_>, index: usize, stats: &mut LivesS
         ("danger", on(danger)),
         ("night", on(around.night)),
         ("evening", on(within(EVENING, around.hour))),
-        ("rain", on(around.rain)),
+        ("rain", on(around.rain[index])),
         ("outage", on(around.spot(life.home).is_some_and(|h| !h.lit))),
         ("homeless", on(home.is_none())),
         ("grief", on(life.grief_until > around.now)),
@@ -1078,7 +1115,12 @@ fn crimes_and_sightings(world: &mut World) {
     };
     let (new, last) = signals.since(cursor.0);
     let new: Vec<Signal> = new
-        .filter(|s| matches!(s, Signal::Hurt { .. } | Signal::Sense { .. }))
+        .filter(|s| {
+            matches!(
+                s,
+                Signal::Hurt { .. } | Signal::Sense { .. } | Signal::Fire { .. }
+            )
+        })
         .cloned()
         .collect();
     world.insert_resource(LivesCursor(last));
@@ -1103,9 +1145,60 @@ fn crimes_and_sightings(world: &mut World) {
                 &kind,
                 Vec3::from_array(position),
             ),
+            Signal::Fire {
+                entity,
+                burning,
+                position,
+                ..
+            } => apply(world, |tx| {
+                real_fire(tx, entity, burning, Vec3::from_array(position))
+            }),
             _ => {}
         }
     }
+}
+
+/// Un objet prend feu ou s'éteint (phase 154) : l'alerte commence au premier, s'étend avec
+/// les suivants et finit quand plus rien ne brûle.
+fn real_fire(tx: &mut Tx<'_>, object: EntityId, burning: bool, position: Vec3) -> GameResult<()> {
+    let town_id = tx.singleton::<Town>();
+    let mut town = tx.get::<Town>(town_id)?.unwrap_or_default();
+    let holds = |a: &Alert| a.burning.contains(&object);
+    if !burning {
+        let Some(alert) = town.alerts.iter_mut().find(|a| holds(a)) else {
+            return Ok(());
+        };
+        alert.burning.retain(|b| *b != object);
+        let over = alert.burning.is_empty().then_some(alert.id);
+        tx.set(town_id, town)?;
+        return over.map_or(Ok(()), |id| clear_alert(tx, id));
+    }
+    if town.alerts.iter().any(holds) {
+        return Ok(());
+    }
+    let near =
+        |a: &Alert| a.caught > 0 && a.position.distance(position) <= a.radius + FIRE_REACH / 2.0;
+    let id = match town.alerts.iter().find(|a| near(a)) {
+        Some(alert) => alert.id,
+        None => {
+            let id = raise_alert(
+                tx,
+                &AlertDef {
+                    kind: AlertKind::Fire,
+                    position,
+                    radius: FIRE_REACH,
+                    hours: None,
+                },
+            )?;
+            town = tx.get::<Town>(town_id)?.unwrap_or_default();
+            id
+        }
+    };
+    if let Some(alert) = town.alerts.iter_mut().find(|a| a.id == id) {
+        alert.burning.push(object);
+        alert.caught += 1;
+    }
+    tx.set(town_id, town)
 }
 
 fn hurt(world: &mut World, target: EntityId, by: EntityId) {

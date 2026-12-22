@@ -17,7 +17,8 @@ struct Liquid {
     center: vec4<f32>,
     // xyz : taille (étendue : X, profondeur, Z) ; w : sommets par côté.
     size: vec4<f32>,
-    // xy : courant (m/s) ; z : hauteur des vagues ; w : 1 si la cuve a des parois de verre.
+    // xy : courant (m/s) ; z : hauteur des vagues ; w : 1 si la cuve a des
+    // parois de verre, ou épaisseur de glace d'une étendue (m).
     flow: vec4<f32>,
     // x : nombre de couches. Étendue : y : nombre de sillages, zw : étendue de leur table (V²/g).
     // Liquide qui coule : y : retard de l'image (s), z : 1 s'il mousse.
@@ -93,10 +94,12 @@ fn reflectance(layer: vec4<f32>, cosine: f32) -> vec3<f32> {
     return vec3<f32>(fresnel(1.0, layer.y, cosine));
 }
 
-// Lumière diffusée par une surface blanche horizontale, comme pour les objets de la scène.
-fn illumination() -> vec3<f32> {
+// Lumière diffusée par une surface blanche horizontale en `at`, comme pour les objets de la
+// scène.
+fn illumination(at: vec3<f32>) -> vec3<f32> {
     let sun = max(nature.sun.y, 0.0);
     return nature.sun_color.rgb * nature.sun_color.w * sun * (1.0 - fresnel(1.0, 1.333, sun)) / PI
+        * cloud_shadow(at)
         + nature.ambient.rgb;
 }
 
@@ -111,6 +114,11 @@ struct Hit {
 fn environment(dir: vec3<f32>) -> vec3<f32> {
     if nature.ambient.w < 0.5 {
         return nature.fog_color.rgb;
+    }
+    if cloud_data.toward.w > 0.5 {
+        // Les vaguelettes brouillent le reflet : moins de pas suffisent.
+        let ro = vec3<f32>(nature.camera.x, 0.0, nature.camera.z);
+        return max(living_sky(ro, dir, 0.5, true, 40.0), vec3<f32>(0.0));
     }
     return max(sky_radiance(dir), vec3<f32>(0.0));
 }
@@ -230,6 +238,9 @@ struct LiquidOut {
     // w = 2, au-delà de toute rugosité : le post-traitement n'ajoute ni reflet d'écran, ni
     // occlusion, ni ombre de contact à une surface qui ne fait que refléter et transmettre.
     @location(1) normal: vec4<f32>,
+    // 0 : ni occlusion ni reflet ajoutés après coup.
+    @location(2) indirect: vec4<f32>,
+    @location(3) specular: vec4<f32>,
 };
 
 // --- Étendues -----------------------------------------------------------------------------
@@ -490,7 +501,7 @@ fn fs_water(in: WaterOut) -> LiquidOut {
     }
     let to_camera = nature.camera.xyz - in.world;
     let v = normalize(to_camera);
-    let light = illumination();
+    let light = illumination(in.world);
     var out: LiquidOut;
     out.normal = vec4<f32>(n, 2.0);
     var color: vec3<f32>;
@@ -528,7 +539,7 @@ fn fs_water(in: WaterOut) -> LiquidOut {
     if !beads {
         r = normalize(vec3<f32>(r.x, sqrt(r.y * r.y + rough * rough), r.z));
     }
-    color = seen(in.world, r) * f + glitter(layer, n, v, calm);
+    color = seen(in.world, r) * f + glitter(layer, n, v, calm) * cloud_shadow(in.world);
     if layer.z < 0.5 {
         let down = refract(-v, n, 1.0 / layer.y);
         // Vers le large, la vraie profondeur de l'endroit ; ailleurs, celle de l'étendue.
@@ -575,8 +586,27 @@ fn fs_water(in: WaterOut) -> LiquidOut {
             color = mix(color, light, max(foam, churned * 0.85));
         }
     }
-    // Neige au sol : l'eau gèle un peu sur les bords (simple éclaircissement).
-    color = mix(color, vec3<f32>(0.8), nature.params.w * 0.15);
+    let ice = liquid.flow.w;
+    if ice > 0.0 {
+        // Phase 162 : la glace prend par plaques, sombre et transparente quand elle est mince,
+        // blanchie par ses bulles en épaississant, puis couverte par la neige.
+        let at = vec3<f32>(in.world.x, 0.0, in.world.z);
+        let patches = fbm(at * 0.23);
+        let fine = fbm(at * 1.7);
+        let taken = smoothstep(0.0, 0.008, ice - patches * 0.02);
+        let cloudy = (1.0 - exp(-ice * 5.0)) * (0.6 + 0.5 * fine);
+        let crack = smoothstep(0.03, 0.0, abs(patches - 0.5)) * 0.35 * smoothstep(0.02, 0.1, ice);
+        var sheet = mix(color, vec3<f32>(0.42, 0.52, 0.58) * light, clamp(cloudy + crack, 0.0, 1.0));
+        let snow = smoothstep(patches * 0.5, patches * 0.5 + 0.5, nature.params.w);
+        // Même blanc que la neige du sol, à peine creusé par le vent ; rien ne se reflète
+        // avant de l'éclairer, contrairement à l'eau.
+        let sun = max(nature.sun.y, 0.0);
+        let direct = nature.sun_color.rgb * nature.sun_color.w * sun / PI * cloud_shadow(in.world);
+        let drift = 0.9 + 0.2 * fbm(at * vec3<f32>(0.35, 1.0, 0.9));
+        let white = vec3<f32>(0.92, 0.94, 0.97) * (direct * drift + nature.ambient.rgb);
+        sheet = mix(sheet, white, snow * smoothstep(0.02, 0.06, ice));
+        color = mix(color, sheet, taken);
+    }
     out.color = vec4<f32>(tonemap(color), 1.0);
     return out;
 }
@@ -609,9 +639,16 @@ fn ray_box(origin: vec3<f32>, dir: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>) -> v
     return vec2<f32>(max(near.x, max(near.y, near.z)), min(far.x, min(far.y, far.z)));
 }
 
+struct InsideOut {
+    @location(0) color: vec4<f32>,
+    // Alpha : part de l'image d'origine cachée par le liquide.
+    @location(2) indirect: vec4<f32>,
+    @location(3) specular: vec4<f32>,
+};
+
 // Caméra sous la surface : tout ce qui est vu l'est à travers le liquide.
 @fragment
-fn fs_inside(in: ScreenOut) -> @location(0) vec4<f32> {
+fn fs_inside(in: ScreenOut) -> InsideOut {
     let layer = liquid.layers[0];
     let eye = nature.camera.xyz;
     let dir = view_ray(in.uv);
@@ -632,8 +669,14 @@ fn fs_inside(in: ScreenOut) -> @location(0) vec4<f32> {
         color = vec3<f32>(0.0);
         path = 1e4;
     }
-    color = color * transmission(layer, path) + glow(layer, path) * illumination();
-    return vec4<f32>(tonemap(color), 1.0);
+    let kept = transmission(layer, path);
+    color = color * kept + glow(layer, path) * illumination(eye);
+    var out: InsideOut;
+    out.color = vec4<f32>(tonemap(color), 1.0);
+    let hidden = vec4<f32>(0.0, 0.0, 0.0, 1.0 - dot(kept, vec3<f32>(1.0 / 3.0)));
+    out.indirect = hidden;
+    out.specular = hidden;
+    return out;
 }
 
 // --- Cuves --------------------------------------------------------------------------------
@@ -692,6 +735,8 @@ fn ior_of(index: u32) -> f32 {
 struct TankPixel {
     @location(0) color: vec4<f32>,
     @location(1) normal: vec4<f32>,
+    @location(2) indirect: vec4<f32>,
+    @location(3) specular: vec4<f32>,
     @builtin(frag_depth) depth: f32,
 };
 
@@ -703,7 +748,7 @@ fn fs_tank(in: TankOut) -> TankPixel {
     let hi = lo + liquid.size.xyz;
     let count = u32(liquid.count.x);
     let surface = select(lo.y, liquid.layers[max(count, 1u) - 1u].x, count > 0u);
-    let light = illumination();
+    let light = illumination(in.world);
     let glass = liquid.flow.w > 0.5;
 
     let entry = max(ray_box(eye, dir, lo, hi).x, 0.0);

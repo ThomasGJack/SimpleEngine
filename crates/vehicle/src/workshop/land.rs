@@ -301,7 +301,7 @@ fn trailer(design: &Design, m: &Machine, pieces: &[Piece]) -> Result<Trailer, St
         .elements
         .iter()
         .filter_map(|(_, _, e)| match e {
-            Element::Drag { area } => Some(*area),
+            Element::Drag { area, .. } => Some(*area),
             _ => None,
         })
         .fold(Vec3::ZERO, Vec3::max);

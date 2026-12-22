@@ -19,7 +19,8 @@ pub use liquid::{
 };
 pub(crate) use liquid::{LiquidRenderer, LiquidTargets};
 
-use crate::three::post::{HDR_FORMAT, NORMAL_FORMAT};
+use crate::three::clouds::shade_source;
+use crate::three::post::{SceneWrite, scene_targets};
 use crate::{Camera3d, DirectionalLight, GpuContext};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -49,6 +50,11 @@ pub struct Sky {
     pub time: f32,
     /// Orage : éclairs.
     pub lightning: bool,
+    /// `true` : ciel vivant (phase 159). Les nuages de l'image et leur ombre viennent alors de
+    /// [`crate::three::CloudScene`] ; `cloud_cover` ne règle plus que la lumière diffuse.
+    pub living: bool,
+    /// Ciel vivant : lumière que les éclairs en cours envoient autour de la caméra (0 à 1).
+    pub glow: f32,
 }
 
 impl Default for Sky {
@@ -65,12 +71,11 @@ impl Default for Sky {
             foliage_tint: Vec3::ONE,
             time: 0.0,
             lightning: false,
+            living: false,
+            glow: 0.0,
         }
     }
 }
-
-/// Intensité du soleil au-dessus de l'atmosphère, dans l'échelle des lumières du moteur.
-const SUN_INTENSITY: f32 = 3.4;
 
 impl Sky {
     /// Direction vers le soleil (unitaire).
@@ -88,6 +93,9 @@ impl Sky {
     /// Intensité de l'éclair à cet instant (0 à 1).
     #[must_use]
     pub fn flash(&self) -> f32 {
+        if self.living {
+            return self.glow;
+        }
         if !self.lightning {
             return 0.0;
         }
@@ -104,19 +112,22 @@ impl Sky {
         let to_sun = self.to_sun();
         let day = (to_sun.y * 6.0 + 0.3).clamp(0.0, 1.0);
         let transmit = sun_transmittance(to_sun);
-        let clouds = 1.0 - 0.75 * self.cloud_cover.powf(1.5);
-        let night = self.night();
+        // Ciel vivant : la carte d'ombre des nuages s'en charge, lieu par lieu.
+        let clouds = if self.living {
+            1.0
+        } else {
+            1.0 - 0.75 * self.cloud_cover.powf(1.5)
+        };
         // Nuages d'orage : bien plus sombres qu'un ciel de pluie (l'éclair rallume tout).
         let gloom = if self.lightning { 0.55 } else { 1.0 };
-        let zenith = sky_radiance_cpu(Vec3::Y, to_sun);
-        let ambient = (zenith * 0.12 * (1.0 - 0.4 * self.cloud_cover)
-            + Vec3::new(0.012, 0.016, 0.03) * night
-            + Vec3::splat(self.cloud_cover * 0.05 * day))
-            * gloom
-            * (1.0 + self.flash() * 4.0 / gloom);
-        // Au moins la lumière que le ciel apporte vraiment : sans éclairage indirect, les faces
-        // à l'ombre étaient presque noires quand le soleil descend.
-        let ambient = ambient.max(self.diffuse_light());
+        // L'ambiante est la lumière que le ciel apporte vraiment.
+        let ambient = self.diffuse_light();
+        // Un éclair éclaire autant la nuit que le jour.
+        let ambient = if self.living {
+            ambient + Vec3::new(0.72, 0.8, 1.0) * self.glow
+        } else {
+            ambient
+        };
         let color = transmit / transmit.max_element().max(1e-4);
         DirectionalLight {
             // La nuit, la « lumière » vient du dessus (lune) pour que les ombres restent
@@ -132,19 +143,18 @@ impl Sky {
                 Vec3::new(0.6, 0.7, 1.0)
             },
             intensity: if to_sun.y > -0.02 {
-                SUN_INTENSITY * day * clouds * gloom * transmit.max_element().min(1.0)
+                atmosphere::SUN_INTENSITY * day * clouds * gloom * transmit.max_element().min(1.0)
             } else {
                 0.08
             },
             ambient,
-            shadows: self.cloud_cover < 0.8 && day > 0.05,
+            shadows: (self.living || self.cloud_cover < 0.8) && day > 0.05,
         }
     }
 
     /// Lumière moyenne du ciel reçue par une surface horizontale (éclairement / π), à la même
     /// échelle que le soleil de [`Self::light`] : par beau temps, le ciel apporte 10 à 20 % de
-    /// la lumière du soleil. Sert à l'éclairage indirect
-    /// (Lueur) ; la luminance affichée du ciel ([`Self::fog_color`]) est, elle, exagérée.
+    /// la lumière du soleil. Sert à l'ambiante et à l'éclairage indirect (Lueur).
     #[must_use]
     pub fn diffuse_light(&self) -> Vec3 {
         let to_sun = self.to_sun();
@@ -159,13 +169,13 @@ impl Sky {
                 sum += sky_radiance_cpu(dir, to_sun);
             }
         }
-        // Le calcul ne suit qu'une diffusion ; les suivantes doublent à peu près la lumière.
-        let sky = sum / 24.0 * (2.0 * SUN_INTENSITY / atmosphere::SUN_POWER);
+        let sky = sum / 24.0;
+        let flash = if self.living { 0.0 } else { self.flash() };
         // Un ciel couvert éclaire presque autant, mais sans couleur.
         let gray = Vec3::splat(sky.dot(Vec3::new(0.3, 0.5, 0.2)));
         let gloom = if self.lightning { 0.55 } else { 1.0 };
         sky.lerp(gray * 1.2, self.cloud_cover.clamp(0.0, 1.0))
-            * (gloom * (1.0 - 0.3 * self.precipitation) * (1.0 + self.flash() * 4.0 / gloom))
+            * (gloom * (1.0 - 0.3 * self.precipitation) * (1.0 + flash * 4.0 / gloom))
             + Vec3::new(0.004, 0.006, 0.012) * self.night()
     }
 
@@ -200,6 +210,8 @@ pub struct WaterSurface {
     pub flow: Vec2,
     /// Profondeur (mètres) : au-delà, le fond n'est plus visible.
     pub depth: f32,
+    /// Épaisseur de glace en surface (mètres).
+    pub ice: f32,
     /// Aspect du liquide.
     pub look: LiquidLook,
     /// Sillages des bateaux.
@@ -344,6 +356,114 @@ struct ScenePipelines {
     grass: wgpu::RenderPipeline,
 }
 
+/// Cibles de la passe de la scène, pour les ciels dessinés par un autre module.
+pub(crate) struct NatureTargets;
+
+impl NatureTargets {
+    /// Pipeline d'un ciel plein écran, au plan lointain.
+    pub(crate) fn sky_pipeline(
+        device: &wgpu::Device,
+        named: (&str, &wgpu::PipelineLayout),
+        shader: (&wgpu::ShaderModule, &str, &str),
+        samples: u32,
+    ) -> wgpu::RenderPipeline {
+        let depth = depth_state(false, wgpu::CompareFunction::LessEqual);
+        nature_pipeline(
+            device,
+            named,
+            shader,
+            (Some(depth), None),
+            (samples, true, SceneWrite::Overlay),
+        )
+    }
+
+    /// Pipeline plein écran mélangé par-dessus l'image résolue ; son groupe 2 est la profondeur
+    /// de la scène (disposition renvoyée).
+    pub(crate) fn over_pipeline(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        [nature, clouds]: [&wgpu::BindGroupLayout; 2],
+    ) -> (wgpu::RenderPipeline, wgpu::BindGroupLayout) {
+        let depth = depth_layout(device);
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.clouds_over"),
+            bind_group_layouts: &[Some(nature), Some(clouds), Some(&depth)],
+            immediate_size: 0,
+        });
+        let pipeline = nature_pipeline(
+            device,
+            ("se_render.clouds_over", &layout),
+            (shader, "vs_over", "fs_over"),
+            (None, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
+            (1, false, SceneWrite::Veil),
+        );
+        (pipeline, depth)
+    }
+
+    /// Pipeline d'un ciel dessiné seul dans une image `format`.
+    pub(crate) fn alone_pipeline(
+        device: &wgpu::Device,
+        (shader, vs, fs): (&wgpu::ShaderModule, &str, &str),
+        [nature, clouds]: [&wgpu::BindGroupLayout; 2],
+        format: wgpu::TextureFormat,
+    ) -> wgpu::RenderPipeline {
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.sky_alone"),
+            bind_group_layouts: &[Some(nature), Some(clouds)],
+            immediate_size: 0,
+        });
+        crate::three::pipelines::render(
+            device,
+            &wgpu::RenderPipelineDescriptor {
+                label: Some("se_render.sky_alone"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: shader,
+                    entry_point: Some(vs),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: shader,
+                    entry_point: Some(fs),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(format.into())],
+                }),
+                multiview_mask: None,
+                cache: None,
+            },
+        )
+    }
+
+    /// Passe par-dessus des images déjà résolues.
+    pub(crate) fn over_pass<'e, const N: usize>(
+        encoder: &'e mut wgpu::CommandEncoder,
+        targets: [&wgpu::TextureView; N],
+    ) -> wgpu::RenderPass<'e> {
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("se_render.nature_post_pass"),
+            color_attachments: &targets.map(|view| {
+                Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })
+            }),
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        })
+    }
+}
+
 impl ScenePipelines {
     fn new(
         device: &wgpu::Device,
@@ -360,14 +480,14 @@ impl ScenePipelines {
                     Some(depth_state(false, wgpu::CompareFunction::LessEqual)),
                     None,
                 ),
-                (samples, true),
+                (samples, true, SceneWrite::Overlay),
             ),
             grass: nature_pipeline(
                 device,
                 ("se_render.grass", item_layout),
                 (grass, "vs_grass", "fs_grass"),
                 (Some(depth_state(true, wgpu::CompareFunction::Less)), None),
-                (samples, true),
+                (samples, true, SceneWrite::Flat),
             ),
         }
     }
@@ -383,26 +503,37 @@ fn depth_state(write: bool, compare: wgpu::CompareFunction) -> wgpu::DepthStenci
     }
 }
 
+/// Profondeur de la scène, lue par les passes par-dessus l'image.
+fn depth_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("se_render.nature_depth_layout"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                // Profondeur lue comme flottant (`Depth32Float` ou sa copie R32Float
+                // quand la scène est en MSAA).
+                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        }],
+    })
+}
+
 /// Pipeline plein écran ou de surface. `scene` : cibles de la passe HDR de la scène
-/// (couleur + normales non écrites), sinon cible HDR seule.
+/// sinon couleur, lumière indirecte et reflet déjà résolus.
 fn nature_pipeline(
     device: &wgpu::Device,
     (label, layout): (&str, &wgpu::PipelineLayout),
     (shader, vs, fs): (&wgpu::ShaderModule, &str, &str),
     (depth, blend): (Option<wgpu::DepthStencilState>, Option<wgpu::BlendState>),
-    (samples, scene): (u32, bool),
+    (samples, scene, write): (u32, bool, SceneWrite),
 ) -> wgpu::RenderPipeline {
-    let color = Some(wgpu::ColorTargetState {
-        format: HDR_FORMAT,
-        blend,
-        write_mask: wgpu::ColorWrites::ALL,
-    });
-    let normals = Some(wgpu::ColorTargetState {
-        format: NORMAL_FORMAT,
-        blend: None,
-        write_mask: wgpu::ColorWrites::empty(),
-    });
-    let targets = [color, normals];
+    let targets = scene_targets(blend, write);
+    // Hors de la passe de la scène : couleur, lumière indirecte et reflet.
+    let resolved = [targets[0].clone(), targets[2].clone(), targets[3].clone()];
     crate::three::pipelines::render(
         device,
         &wgpu::RenderPipelineDescriptor {
@@ -424,7 +555,7 @@ fn nature_pipeline(
                 module: shader,
                 entry_point: Some(fs),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: if scene { &targets } else { &targets[..1] },
+                targets: if scene { &targets[..] } else { &resolved },
             }),
             multiview_mask: None,
             cache: None,
@@ -461,8 +592,13 @@ fn source(main: &str) -> String {
 impl NatureRenderer {
     /// Crée les pipelines. Tout est dessiné en couleur linéaire dans le tampon HDR de la scène
     /// (phase 19) : le tone mapping est fait par le post-traitement.
+    /// `clouds` : disposition du groupe des nuages, pour leur ombre (phase 159).
     #[must_use]
-    pub(crate) fn new(gpu: &GpuContext, wind: &wgpu::Buffer) -> Self {
+    pub(crate) fn new(
+        gpu: &GpuContext,
+        clouds: &wgpu::BindGroupLayout,
+        wind: &wgpu::Buffer,
+    ) -> Self {
         let device = &gpu.device;
         let module = |label: &str, main: &str| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -471,7 +607,10 @@ impl NatureRenderer {
             })
         };
         let sky = module("se_render.sky_shader", include_str!("sky.wgsl"));
-        let grass = module("se_render.grass_shader", include_str!("grass.wgsl"));
+        let grass = module(
+            "se_render.grass_shader",
+            &[include_str!("grass.wgsl"), &shade_source(2)].concat(),
+        );
         let post = module("se_render.nature_post_shader", include_str!("post.wgsl"));
         let uniform_entry = |binding, visibility| wgpu::BindGroupLayoutEntry {
             binding,
@@ -486,7 +625,10 @@ impl NatureRenderer {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.nature_layout"),
             entries: &[
-                uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                uniform_entry(
+                    0,
+                    wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE,
+                ),
                 uniform_entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
             ],
         });
@@ -494,21 +636,7 @@ impl NatureRenderer {
             label: Some("se_render.nature_item_layout"),
             entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
         });
-        let depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("se_render.nature_depth_layout"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    // Profondeur lue comme flottant (`Depth32Float` ou sa copie R32Float
-                    // quand la scène est en MSAA).
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            }],
-        });
+        let depth_layout = depth_layout(device);
         let sky_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.sky"),
             bind_group_layouts: &[Some(&layout)],
@@ -516,7 +644,7 @@ impl NatureRenderer {
         });
         let item_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.nature_items"),
-            bind_group_layouts: &[Some(&layout), Some(&item_layout)],
+            bind_group_layouts: &[Some(&layout), Some(&item_layout), Some(clouds)],
             immediate_size: 0,
         });
         let post_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -530,7 +658,7 @@ impl NatureRenderer {
             ("se_render.nature_post", &post_layout),
             (&post, "vs_post", "fs_post"),
             (None, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
-            (1, false),
+            (1, false, SceneWrite::Veil),
         );
         let shaders = [sky, grass];
         let layouts = [sky_layout, item_pipeline_layout];
@@ -653,7 +781,8 @@ impl NatureRenderer {
                 sky.wind.x,
                 sky.wind.y,
                 if sky.snowing { 1.0 } else { 0.0 },
-                sky.flash(),
+                // Un éclair du ciel vivant éclaire les choses, il ne blanchit pas l'image.
+                if sky.living { 0.0 } else { sky.flash() },
             ],
             tint: sky.foliage_tint.extend(0.0).to_array(),
             fog_color: fog.extend(sky.fog_height.max(1.0)).to_array(),
@@ -736,12 +865,19 @@ impl NatureRenderer {
         pass.draw(0..3, 0..1);
     }
 
-    /// Herbe : à dessiner après les objets opaques.
-    pub fn draw_grass(&self, pass: &mut wgpu::RenderPass<'_>, grass: &[GrassPatch], samples: u32) {
+    /// Herbe : à dessiner après les objets opaques. `clouds` : groupe des nuages.
+    pub fn draw_grass(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        clouds: &wgpu::BindGroup,
+        grass: &[GrassPatch],
+        samples: u32,
+    ) {
         let Some(pipelines) = self.scene(samples) else {
             return;
         };
         pass.set_bind_group(0, &self.group, &[]);
+        pass.set_bind_group(2, clouds, &[]);
         pass.set_pipeline(&pipelines.grass);
         for (i, g) in grass.iter().enumerate() {
             if let Some((_, group)) = self.items.get(i) {
@@ -753,11 +889,12 @@ impl NatureRenderer {
     }
 
     /// Brouillard + pluie / neige, dans une passe à part qui lit la profondeur `depth`.
+    /// `targets` : image HDR, lumière indirecte et reflet.
     pub fn draw_post(
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
+        targets: [&wgpu::TextureView; 3],
         depth: &wgpu::TextureView,
     ) {
         let depth_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -768,22 +905,7 @@ impl NatureRenderer {
                 resource: wgpu::BindingResource::TextureView(depth),
             }],
         });
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("se_render.nature_post_pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = NatureTargets::over_pass(encoder, targets);
         pass.set_pipeline(&self.post_pipeline);
         pass.set_bind_group(0, &self.group, &[]);
         pass.set_bind_group(1, &depth_group, &[]);

@@ -18,6 +18,7 @@ se_net = { workspace = true, features = ["web"] }
 se_action.workspace = true
 se_combat.workspace = true
 se_lobby.workspace = true
+se_heat.workspace = true
 se_liquid.workspace = true
 se_gas.workspace = true
 se_wind.workspace = true
@@ -51,12 +52,17 @@ se_voice.workspace = true
 se_audio.workspace = true
 glam.workspace = true
 se_mods.workspace = true
+# Phase 140 : graphique réseau de `net_probe` en PNG.
+image.workspace = true
 se_starter.workspace = true
 se_assets.workspace = true
 # Arrêt propre sur Ctrl+C / SIGTERM (fil « signaux », voir src/shutdown.rs).
 tokio.workspace = true
 
 [dev-dependencies]
+se_sky.workspace = true
+# Phase 144 : minimap de la ville vue par un client.
+se_ui.workspace = true
 se_input.workspace = true
 # Phase 98 : banc CPU (ville procédurale de la démo RP, sans GPU).
 se_populate.workspace = true
@@ -64,7 +70,6 @@ se_populate.workspace = true
 stats_alloc.workspace = true
 # Phase 69 : jeu de démo buildé (.sepak) et manifeste d'assets dans le test mini_vie.
 se_build.workspace = true
-image.workspace = true
 ab_glyph.workspace = true
 glam.workspace = true
 se_admin.workspace = true

@@ -18,6 +18,7 @@ pub mod land;
 mod land_examples;
 pub mod part;
 pub mod shape;
+mod shape_land;
 
 pub use convert::convert;
 pub use describe::describe;

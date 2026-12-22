@@ -114,7 +114,7 @@ fn on_water(trails: &[(f32, WakeTrail)], water: &Water, center: Vec3) -> Option<
 /// Étendues et cuves prêtes à dessiner ; les positions sont celles de l'image.
 pub(crate) fn surfaces(
     world: &mut World,
-    waters: Vec<(Water, Vec3)>,
+    waters: Vec<(Water, Vec3, f32)>,
     tanks: Vec<(LiquidTank, Vec3)>,
     alpha: f32,
     flows: Vec<FlowPicture>,
@@ -151,7 +151,8 @@ pub(crate) fn surfaces(
     let mut look = |world: &World, name: &str| looked(world, name).0;
     let mut waters: Vec<WaterSurface> = waters
         .into_iter()
-        .map(|(water, center)| WaterSurface {
+        .map(|(water, center, ice)| WaterSurface {
+            ice,
             center,
             size: Vec2::from(water.size),
             river: water.kind == WaterKind::River,
@@ -188,6 +189,7 @@ pub(crate) fn surfaces(
         let (surface, depth) = flow.here.unwrap_or((flow.center.y, 0.0));
         waters.push(WaterSurface {
             wakes: None,
+            ice: 0.0,
             center: flow.center.with_y(surface),
             size: flow.size,
             river: true,

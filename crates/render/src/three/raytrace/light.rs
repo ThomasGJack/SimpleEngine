@@ -1,0 +1,556 @@
+//! Phase 121 — préréglage « ultra » : la lumière de chaque pixel est celle de l'image de
+//! référence (`three::reference`), un tirage par pixel et par image, débruitée en temps réel.
+//!
+//! La lumière est séparée en diffus et reflet, sans la couleur du matériau, moyennée dans le
+//! temps (caméra et objets suivis) puis avec les voisins de même surface (`light.wgsl`). Elle
+//! remplace la scène tramée sur les objets connus des rayons ; les autres (personnages animés,
+//! herbe, foules) gardent leur éclairage ordinaire.
+
+use glam::{Mat4, Vec3};
+
+use super::hybrid::{RtFrame, storage, storage_texture, tex, uniform, view_entry};
+use crate::GpuContext;
+use crate::three::post::{SceneWrite, scene_targets};
+use crate::three::reference::{ReferenceTracer, TraceRequest};
+
+const LIGHT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// Lumière de la surface ; son alpha contient deux nombres (voir `cs_light`).
+const DIRECT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
+const GUIDE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Uint;
+/// Écart entre deux tranches d'uniformes (alignement des décalages dynamiques).
+const SLOT: u64 = 512;
+/// Passes du filtre spatial (pas de 1, 2, 4, 8 et 16 pixels).
+const FILTER_PASSES: u32 = 5;
+/// Passes pour une image isolée, dont chaque pixel a déjà beaucoup de tirages.
+const STILL_FILTER_PASSES: u32 = 3;
+/// Images moyennées au plus quand la caméra ou la scène bouge.
+const MOVING_FRAMES: f32 = 32.0;
+/// Tirages moyennés tant que rien ne bouge : l'image rejoint la référence.
+const STILL_SAMPLES: f32 = 2048.0;
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Params {
+    inv_view_proj: [[f32; 4]; 4],
+    view_proj: [[f32; 4]; 4],
+    steady_view_proj: [[f32; 4]; 4],
+    prev_view_proj: [[f32; 4]; 4],
+    camera: [f32; 4],
+    prev_camera: [f32; 4],
+    size: [u32; 4],
+}
+
+/// Ce que la passe doit faire à cette image.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct LightRequest {
+    pub bounces: u32,
+    /// Tirages par pixel (1 en temps réel, plus pour une capture).
+    pub samples: u32,
+    pub denoise: bool,
+    /// Image isolée : les tirages couvrent tout le pixel.
+    pub still: bool,
+    /// Vue sans la gigue de l'anticrénelage (repère d'une caméra immobile).
+    pub steady_view_proj: Mat4,
+}
+
+struct Targets {
+    size: (u32, u32),
+    /// Diffus, reflet, lumière de la surface.
+    raw: [wgpu::TextureView; 3],
+    guide: [wgpu::TextureView; 2],
+    /// Diffus, reflet, état : image courante et précédente.
+    history: [[wgpu::TextureView; 3]; 2],
+    /// Diffus, reflet : deux tampons du filtre.
+    work: [[wgpu::TextureView; 2]; 2],
+    /// Lecture sans objet (texel nul).
+    empty: wgpu::TextureView,
+    empty_guide: wgpu::TextureView,
+    spare: wgpu::TextureView,
+}
+
+impl Targets {
+    fn new(device: &wgpu::Device, size: (u32, u32)) -> Self {
+        let light = |label: &str| storage_texture(device, label, size, LIGHT_FORMAT);
+        let guide = |label: &str| storage_texture(device, label, size, GUIDE_FORMAT);
+        let past = |a: &str, b: &str, c: &str| [light(a), light(b), light(c)];
+        Self {
+            size,
+            raw: [
+                light("se_render.light_diffuse"),
+                light("se_render.light_specular"),
+                storage_texture(device, "se_render.light_direct", size, DIRECT_FORMAT),
+            ],
+            guide: [
+                guide("se_render.light_guide_a"),
+                guide("se_render.light_guide_b"),
+            ],
+            history: [
+                past(
+                    "se_render.light_past_diffuse_a",
+                    "se_render.light_past_specular_a",
+                    "se_render.light_past_state_a",
+                ),
+                past(
+                    "se_render.light_past_diffuse_b",
+                    "se_render.light_past_specular_b",
+                    "se_render.light_past_state_b",
+                ),
+            ],
+            work: [
+                [
+                    light("se_render.light_work_diffuse_a"),
+                    light("se_render.light_work_specular_a"),
+                ],
+                [
+                    light("se_render.light_work_diffuse_b"),
+                    light("se_render.light_work_specular_b"),
+                ],
+            ],
+            empty: storage_texture(device, "se_render.light_empty", (1, 1), LIGHT_FORMAT),
+            empty_guide: storage_texture(
+                device,
+                "se_render.light_empty_guide",
+                (1, 1),
+                GUIDE_FORMAT,
+            ),
+            spare: storage_texture(device, "se_render.light_spare", (1, 1), LIGHT_FORMAT),
+        }
+    }
+}
+
+/// Vue de l'image précédente.
+#[derive(Clone, Copy)]
+struct Past {
+    steady_view_proj: Mat4,
+    camera: Vec3,
+    scene: u64,
+}
+
+/// Éclairage « ultra ».
+pub(crate) struct PathLight {
+    layout: wgpu::BindGroupLayout,
+    temporal: wgpu::ComputePipeline,
+    variance: wgpu::ComputePipeline,
+    atrous: wgpu::ComputePipeline,
+    compose_layout: wgpu::BindGroupLayout,
+    compose: wgpu::RenderPipeline,
+    params: wgpu::Buffer,
+    targets: Option<Targets>,
+    past: Option<Past>,
+    current: usize,
+    frame: u32,
+    /// Images de suite sans changement de vue ni de scène.
+    settled: u32,
+}
+
+fn guide_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Uint,
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        ..tex(binding)
+    }
+}
+
+/// Textures d'une passe du débruitage ; ce qu'elle ne lit pas est remplacé par un texel nul.
+struct Pass<'a> {
+    guide: &'a wgpu::TextureView,
+    input: [&'a wgpu::TextureView; 2],
+    state: &'a wgpu::TextureView,
+    past: Option<(&'a wgpu::TextureView, &'a [wgpu::TextureView; 3])>,
+    velocity: Option<&'a wgpu::TextureView>,
+    depth: &'a wgpu::TextureView,
+    output: [&'a wgpu::TextureView; 3],
+}
+
+impl PathLight {
+    pub(crate) fn new(gpu: &GpuContext, depth_format: wgpu::TextureFormat) -> Self {
+        let device = &gpu.device;
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("se_render.light"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("light.wgsl").into()),
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.light_layout"),
+            entries: &[
+                uniform(0, true),
+                guide_entry(1),
+                tex(2),
+                tex(3),
+                tex(4),
+                guide_entry(5),
+                tex(6),
+                tex(7),
+                tex(8),
+                tex(9),
+                tex(10),
+                tex(11),
+                storage(12, LIGHT_FORMAT),
+                storage(13, LIGHT_FORMAT),
+                storage(14, LIGHT_FORMAT),
+            ],
+        });
+        let fragment = |entry| wgpu::BindGroupLayoutEntry {
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ..entry
+        };
+        let compose_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.light_compose_layout"),
+            entries: &[
+                fragment(uniform(0, false)),
+                fragment(guide_entry(1)),
+                fragment(tex(2)),
+                fragment(tex(3)),
+                fragment(tex(4)),
+                fragment(tex(11)),
+            ],
+        });
+        let pipeline_layout = |label: &str, layout: &wgpu::BindGroupLayout| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(label),
+                bind_group_layouts: &[Some(layout)],
+                immediate_size: 0,
+            })
+        };
+        let filters = pipeline_layout("se_render.light_filters", &layout);
+        let compute = |label: &str, entry: &str| {
+            crate::three::pipelines::compute(
+                device,
+                &wgpu::ComputePipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&filters),
+                    module: &module,
+                    entry_point: Some(entry),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    cache: None,
+                },
+            )
+        };
+        let compose = crate::three::pipelines::render(
+            device,
+            &wgpu::RenderPipelineDescriptor {
+                label: Some("se_render.light_compose"),
+                layout: Some(&pipeline_layout("se_render.light_compose", &compose_layout)),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vs_compose"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: depth_format,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Always),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fs_compose"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &scene_targets(None, SceneWrite::Surface),
+                }),
+                multiview_mask: None,
+                cache: None,
+            },
+        );
+        Self {
+            temporal: compute("se_render.light_temporal", "cs_temporal"),
+            variance: compute("se_render.light_variance", "cs_variance"),
+            atrous: compute("se_render.light_atrous", "cs_atrous"),
+            layout,
+            compose_layout,
+            compose,
+            params: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("se_render.light_params"),
+                size: SLOT * u64::from(FILTER_PASSES),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            targets: None,
+            past: None,
+            current: 0,
+            frame: 0,
+            settled: 0,
+        }
+    }
+
+    /// Oublie les images précédentes.
+    pub(crate) fn forget(&mut self) {
+        self.past = None;
+        self.current = 0;
+        self.frame = 0;
+    }
+
+    /// Images de suite sans changement de vue ni de scène.
+    pub(crate) fn settled(&self) -> u32 {
+        self.settled
+    }
+
+    /// Tirages gardés au plus : beaucoup quand ni la vue, ni la scène ne changent.
+    fn kept_frames(&self, req: &LightRequest, scene: u64) -> f32 {
+        let still = self
+            .past
+            .is_some_and(|p| p.steady_view_proj == req.steady_view_proj && p.scene == scene);
+        if !req.denoise {
+            1.0
+        } else if still {
+            STILL_SAMPLES
+        } else {
+            MOVING_FRAMES * req.samples.max(1) as f32
+        }
+    }
+
+    fn write_params(
+        &self,
+        gpu: &GpuContext,
+        (f, steady): (&RtFrame, Mat4),
+        size: (u32, u32),
+        kept: f32,
+        flags: u32,
+    ) {
+        let past = self.past.unwrap_or(Past {
+            steady_view_proj: steady,
+            camera: f.camera,
+            scene: 0,
+        });
+        let forget = f.reset || self.past.is_none();
+        for pass in 0..FILTER_PASSES {
+            let params = Params {
+                inv_view_proj: f.view_proj.inverse().to_cols_array_2d(),
+                view_proj: f.view_proj.to_cols_array_2d(),
+                steady_view_proj: steady.to_cols_array_2d(),
+                prev_view_proj: past.steady_view_proj.to_cols_array_2d(),
+                camera: f.camera.extend(f32::from(u8::from(forget))).to_array(),
+                prev_camera: past.camera.extend(kept).to_array(),
+                size: [size.0, size.1, 1 << pass, flags],
+            };
+            gpu.queue.write_buffer(
+                &self.params,
+                u64::from(pass) * SLOT,
+                bytemuck::bytes_of(&params),
+            );
+        }
+    }
+
+    fn params_entry(&self) -> wgpu::BindGroupEntry<'_> {
+        wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                buffer: &self.params,
+                offset: 0,
+                size: wgpu::BufferSize::new(std::mem::size_of::<Params>() as u64),
+            }),
+        }
+    }
+
+    fn filter(
+        &self,
+        (gpu, encoder): (&GpuContext, &mut wgpu::CommandEncoder),
+        pipeline: &wgpu::ComputePipeline,
+        t: &Targets,
+        slot: u32,
+        pass: &Pass<'_>,
+    ) {
+        let (past_guide, past) = pass
+            .past
+            .map_or((&t.empty_guide, [&t.empty; 3]), |(guide, [a, b, c])| {
+                (guide, [a, b, c])
+            });
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.light_group"),
+            layout: &self.layout,
+            entries: &[
+                self.params_entry(),
+                view_entry(1, pass.guide),
+                view_entry(2, pass.input[0]),
+                view_entry(3, pass.input[1]),
+                view_entry(4, pass.state),
+                view_entry(5, past_guide),
+                view_entry(6, past[0]),
+                view_entry(7, past[1]),
+                view_entry(8, past[2]),
+                view_entry(9, pass.velocity.unwrap_or(&t.empty)),
+                view_entry(10, pass.depth),
+                view_entry(11, &t.raw[2]),
+                view_entry(12, pass.output[0]),
+                view_entry(13, pass.output[1]),
+                view_entry(14, pass.output[2]),
+            ],
+        });
+        let mut compute = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("se_render.light_pass"),
+            timestamp_writes: None,
+        });
+        compute.set_pipeline(pipeline);
+        compute.set_bind_group(0, &group, &[slot * SLOT as u32]);
+        compute.dispatch_workgroups(t.size.0.div_ceil(8), t.size.1.div_ceil(8), 1);
+    }
+
+    /// Calcule et débruite la lumière de l'image. `depth` : profondeur lisible de la scène
+    /// tramée ; `velocity` : vitesse des objets (phase 124).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn run(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        (tlas, reference): (super::SceneTlas<'_>, &ReferenceTracer),
+        (depth, size): (&wgpu::TextureView, (u32, u32)),
+        velocity: Option<&wgpu::TextureView>,
+        f: &RtFrame,
+        req: &LightRequest,
+    ) {
+        if self.targets.as_ref().is_none_or(|t| t.size != size) {
+            self.targets = Some(Targets::new(&gpu.device, size));
+            self.past = None;
+        }
+        let scene = reference.scene_key();
+        let kept = self.kept_frames(req, scene);
+        self.settled = if kept == STILL_SAMPLES {
+            self.settled.saturating_add(1)
+        } else {
+            0
+        };
+        let flags = (req.samples.max(1) << 1) | u32::from(velocity.is_some());
+        self.write_params(gpu, (f, req.steady_view_proj), size, kept, flags);
+        self.frame = self.frame.wrapping_add(1);
+        let previous = self.current;
+        self.current = 1 - previous;
+        let current = self.current;
+        let Some(t) = self.targets.as_ref() else {
+            return;
+        };
+        let guide = &t.guide[current];
+        reference.dispatch_light(
+            gpu,
+            encoder,
+            tlas,
+            &TraceRequest {
+                view_proj: f.view_proj,
+                camera: f.camera,
+                size,
+                // Suite de tirages propre à cette image.
+                done: self.frame.wrapping_mul(req.samples.max(1)),
+                samples: req.samples.max(1),
+                bounces: req.bounces,
+                clamp: 64.0,
+            },
+            req.still,
+            [&t.raw[0], &t.raw[1], &t.raw[2], guide],
+        );
+        let [diffuse, specular, state] = &t.history[current];
+        self.filter(
+            (gpu, encoder),
+            &self.temporal,
+            t,
+            0,
+            &Pass {
+                guide,
+                input: [&t.raw[0], &t.raw[1]],
+                state: &t.empty,
+                past: Some((&t.guide[previous], &t.history[previous])),
+                velocity,
+                depth,
+                output: [diffuse, specular, state],
+            },
+        );
+        if req.denoise {
+            let mut read = [diffuse, specular];
+            let passes = if req.still {
+                STILL_FILTER_PASSES
+            } else {
+                FILTER_PASSES
+            };
+            for pass in 0..=passes {
+                let [a, b] = &t.work[(pass % 2) as usize];
+                let (pipeline, slot) = match pass {
+                    0 => (&self.variance, 0),
+                    _ => (&self.atrous, pass - 1),
+                };
+                let filter = Pass {
+                    guide,
+                    input: read,
+                    state,
+                    past: None,
+                    velocity: None,
+                    depth: &t.empty,
+                    output: [a, b, &t.spare],
+                };
+                self.filter((gpu, encoder), pipeline, t, slot, &filter);
+                read = [a, b];
+            }
+        }
+        self.past = Some(Past {
+            steady_view_proj: req.steady_view_proj,
+            camera: f.camera,
+            scene,
+        });
+    }
+
+    /// Écrit la lumière dans l'image de la scène (couleur, normale, indirect, reflet et
+    /// profondeur), aux pixels connus des rayons.
+    pub(crate) fn compose(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        attachments: &[Option<wgpu::RenderPassColorAttachment<'_>>],
+        depth: &wgpu::TextureView,
+        denoised: bool,
+    ) {
+        let Some(t) = self.targets.as_ref() else {
+            return;
+        };
+        let [diffuse, specular, state] = &t.history[self.current];
+        let [a, b] = &t.work[(FILTER_PASSES % 2) as usize];
+        let (diffuse, specular) = if denoised {
+            (a, b)
+        } else {
+            (diffuse, specular)
+        };
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.light_compose_group"),
+            layout: &self.compose_layout,
+            entries: &[
+                self.params_entry(),
+                view_entry(1, &t.guide[self.current]),
+                view_entry(2, diffuse),
+                view_entry(3, specular),
+                view_entry(4, state),
+                view_entry(11, &t.raw[2]),
+            ],
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("se_render.light_compose_pass"),
+            color_attachments: attachments,
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.compose);
+        pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn params_fit_a_slot_and_the_shader() {
+        assert_eq!(std::mem::size_of::<Params>(), 4 * 64 + 3 * 16);
+        assert!(std::mem::size_of::<Params>() as u64 <= SLOT);
+    }
+}

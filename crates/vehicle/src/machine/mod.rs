@@ -3,6 +3,7 @@
 //! Une même physique pour les motos, bateaux, avions, hélicoptères, sous-marins et
 //! vaisseaux. Les voitures à quatre roues passent par [`crate::real`], plus détaillé.
 
+mod aero;
 pub mod bench;
 pub mod hull;
 mod land_bench;
@@ -13,6 +14,7 @@ mod water;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
+use crate::flight::{Air, Balloon as HotAir, Jet, Parachute, Rotor as Blades};
 use crate::land::Land;
 use crate::land::tracks::Track;
 use crate::params::VehicleKind;
@@ -21,6 +23,8 @@ use crate::real::RealCarParams;
 use crate::real::params::AIR_DENSITY;
 use crate::workshop::{Design, MassReport, PartKind};
 
+pub use crate::flight::Wing;
+pub use aero::FLAPS_DOWN;
 pub use sim::{Flow, Loads, step};
 pub use water::{Hull, Hydro, Waves, breach_area, breach_of, friction, wave_factor};
 
@@ -119,6 +123,8 @@ pub struct Machine {
     pub wheelbase: f32,
     /// Puissance des moteurs (W).
     pub power: f32,
+    /// Moteurs : numéro de la pièce et puissance (W).
+    pub engines: Vec<(u8, f32)>,
     /// Durée des réservoirs, moteurs à fond (s) ; 0 = sans limite.
     pub endurance: f32,
     /// Pièces actives : position, numéro de la pièce, effet.
@@ -134,6 +140,9 @@ pub enum Element {
     Drag {
         /// Surfaces équivalentes.
         area: Vec3,
+        /// Distance des deux points où l'air appuie, devant et derrière le centre (m) :
+        /// une caisse longue freine sa propre rotation.
+        reach: f32,
     },
     /// Surface portante.
     Wing(Wing),
@@ -158,52 +167,30 @@ pub enum Element {
     Thruster(Thruster),
     /// Roue.
     Wheel(Wheel),
+    /// Toile de parachute.
+    Canopy(Canopy),
+    /// Enveloppe de montgolfière.
+    Balloon(Balloon),
     /// Chenille.
     Track(Track),
 }
 
-/// Surface portante.
+/// Toile de parachute.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Wing {
-    /// Surface (m²).
-    pub area: f32,
-    /// Allongement de ce panneau.
-    pub aspect: f32,
-    /// 2 si un panneau symétrique prolonge celui-ci.
-    pub pair: f32,
-    /// Vers le bord d'attaque.
-    pub along: Vec3,
-    /// Vers l'extrados.
-    pub normal: Vec3,
-    /// Calage (rad).
-    pub incidence: f32,
-    /// Portance sans incidence.
-    pub camber: f32,
-    /// Part mobile.
-    pub control: f32,
-    /// Décrochage (rad).
-    pub stall: f32,
+pub struct Canopy {
+    /// Surface et traînée.
+    pub sail: Parachute,
+    /// Finesse : 0 pour un parachute rond, 3 pour une aile.
+    pub glide: f32,
 }
 
-impl Wing {
-    /// Allongement de la voilure entière.
-    #[must_use]
-    pub fn whole_aspect(&self) -> f32 {
-        (self.aspect * self.pair).max(0.1)
-    }
-
-    /// Pente de portance (par radian) : aile droite, formule de Helmbold.
-    #[must_use]
-    pub fn slope(&self) -> f32 {
-        let a = self.whole_aspect();
-        std::f32::consts::TAU * a / (2.0 + (4.0 + a * a).sqrt())
-    }
-
-    /// Portance maximale avant le décrochage.
-    #[must_use]
-    pub fn lift_max(&self) -> f32 {
-        self.slope() * self.stall + self.camber
-    }
+/// Enveloppe de montgolfière.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Balloon {
+    /// Volume et brûleur.
+    pub hot: HotAir,
+    /// Cx × surface selon X, Y, Z (m²).
+    pub area: Vec3,
 }
 
 /// Voile : elle tourne autour de son mât pour prendre le vent.
@@ -243,6 +230,12 @@ impl Propeller {
     pub fn thrust(&self, power: f32, rho: f32, speed: f32) -> f32 {
         disc_thrust(power * self.efficiency, rho, self.radius, speed.max(0.0))
     }
+
+    /// Traînée de l'hélice arrêtée (Cx × S, m²) : ses pales, en travers.
+    #[must_use]
+    pub fn idle_area(&self) -> f32 {
+        0.03 * std::f32::consts::PI * self.radius * self.radius
+    }
 }
 
 /// Poussée d'un disque de rayon `radius` qui donne la puissance utile `power` au fluide :
@@ -279,6 +272,8 @@ pub struct Rotor {
     pub tilt: f32,
     /// Sens de rotation (−1 ou 1), 0 pour un rotor de queue.
     pub spin: f32,
+    /// Pales : dimensions, régime et inertie.
+    pub blades: Blades,
 }
 
 /// Vitesse du bout des pales d'un rotor porteur (m/s), courante sur les hélicoptères.
@@ -293,6 +288,23 @@ pub struct Thruster {
     pub thrust: f32,
     /// Orientation de la tuyère (rad).
     pub gimbal: f32,
+    /// Réacteur d'avion : brûle l'air ambiant, sa poussée baisse avec l'altitude.
+    pub breathes: bool,
+}
+
+impl Thruster {
+    /// Poussée (N) à la commande `level`, à la vitesse `speed` (m/s).
+    #[must_use]
+    pub fn push(&self, level: f32, speed: f32, air: &Air) -> f32 {
+        if self.breathes {
+            Jet {
+                thrust: self.thrust,
+            }
+            .thrust(level, speed.max(0.0), air)
+        } else {
+            self.thrust * level
+        }
+    }
 }
 
 /// Roue.
@@ -322,6 +334,8 @@ pub struct Wheel {
     pub winter: f32,
     /// Part du poids portée à l'arrêt.
     pub load: f32,
+    /// Train qui rentre en vol.
+    pub retracts: bool,
 }
 
 impl Built {
@@ -521,7 +535,10 @@ impl Built {
     pub fn flies(&self) -> bool {
         matches!(
             self.family,
-            VehicleKind::Plane | VehicleKind::Helicopter | VehicleKind::Spaceship
+            VehicleKind::Plane
+                | VehicleKind::Helicopter
+                | VehicleKind::Spaceship
+                | VehicleKind::Aerostat
         )
     }
 
@@ -624,15 +641,18 @@ impl Machine {
         })
     }
 
+    /// Panneaux de la voilure, sans l'empennage.
+    pub(crate) fn lifting(&self) -> impl Iterator<Item = &Wing> {
+        self.wings()
+            .filter(|(at, w)| at.z.abs() < 0.35 * (self.high.z - self.low.z) && w.control < 0.3)
+            .map(|(_, w)| w)
+    }
+
     /// Vitesse de décrochage (m/s) en palier : `√(2mg / ρ Σ S·Czmax)`. Les gouvernes, qui
     /// tiennent l'équilibre, ne comptent pas.
     #[must_use]
     pub fn stall_speed(&self) -> Option<f32> {
-        let lift: f32 = self
-            .wings()
-            .filter(|(at, w)| at.z.abs() < 0.35 * (self.high.z - self.low.z) && w.control < 0.3)
-            .map(|(_, w)| w.area * w.lift_max())
-            .sum();
+        let lift: f32 = self.lifting().map(|w| w.area * w.lift_max(0.0)).sum();
         (lift > 0.0).then(|| (2.0 * self.mass * GRAVITY / (AIR_DENSITY * lift)).sqrt())
     }
 
@@ -665,6 +685,34 @@ impl Machine {
             .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
     }
 
+    /// Hélice ou propulseur le pousse ; sinon, c'est un planeur.
+    #[must_use]
+    pub fn pushed(&self) -> bool {
+        self.elements
+            .iter()
+            .any(|(_, _, e)| matches!(e, Element::Propeller(_) | Element::Thruster(_)))
+    }
+
+    /// Raideur en tangage (N·m par radian) sous la pression `q` : portance de chaque aile
+    /// fois son bras, l'empennage dans l'air déjà rabattu.
+    pub(super) fn pitch_stiffness(&self, q: f32) -> f32 {
+        let wing = self.main_wing().unwrap_or(0.0);
+        let bend = self.lifting().next().map_or(0.0, |w| w.downwash(w.slope()));
+        self.wings()
+            .map(|(at, w)| {
+                let free = if at.z > wing + 1.0 { 1.0 - bend } else { 1.0 };
+                -q * w.area * w.slope() * free * at.z
+            })
+            .sum()
+    }
+
+    /// Un réacteur d'avion le pousse.
+    fn breathes(&self) -> bool {
+        self.elements
+            .iter()
+            .any(|(_, _, e)| matches!(e, Element::Thruster(t) if t.breathes))
+    }
+
     fn ballast(&self) -> f32 {
         self.elements
             .iter()
@@ -688,8 +736,8 @@ impl Machine {
         self.elements
             .iter()
             .map(|(_, _, e)| match e {
-                Element::Drag { area } => area.z,
-                Element::Wing(w) => sim::WING_DRAG * w.area,
+                Element::Drag { area, .. } => area.z,
+                Element::Wing(w) => crate::flight::wing::WING_DRAG * w.area,
                 Element::Hull(h) => {
                     let size = h.form.high - h.form.low;
                     h.drag * size.x * size.y
@@ -726,7 +774,7 @@ impl Machine {
                         p.thrust(p.power, rho, v)
                     }
                     Element::Wheel(w) => w.power * 0.9 / v,
-                    Element::Thruster(t) => t.thrust * t.axis.z.abs(),
+                    Element::Thruster(t) => t.push(1.0, v, &Air::standard(0.0)) * t.axis.z.abs(),
                     Element::Rotor(r) if r.spin != 0.0 => {
                         0.25 * disc_thrust(r.power * r.efficiency, AIR_DENSITY, r.radius, 0.0)
                     }
@@ -782,7 +830,8 @@ impl Machine {
             ));
         }
         if family == VehicleKind::Plane {
-            if let Some(stall) = self.stall_speed()
+            if self.pushed()
+                && let Some(stall) = self.stall_speed()
                 && stall > 0.8 * self.top_speed()
             {
                 out.push(format!(

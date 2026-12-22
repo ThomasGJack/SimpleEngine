@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use se_command::{Command, EntityId, entity_by_id, existing_ids};
 use se_ecs::{Camera3d, Name, PlayerView, SerializedComponents, Sprite, Transform, Transform3d};
 use se_input::{
-    Binding, InputMap, MAX_LOCAL_PLAYERS, key_names, mouse_button_names, pad_axis_names,
-    pad_button_names,
+    Binding, InputMap, MAX_LOCAL_PLAYERS, gesture_names, key_names, mouse_button_names,
+    pad_axis_names, pad_button_names,
 };
 use se_script::ScriptActions;
 use serde_json::{Map, Value, json};
@@ -20,7 +20,7 @@ use crate::tools::object;
 use crate::{Permission, ToolContext, ToolDef};
 
 /// Fichier des actions du jeu, relatif aux assets.
-const INPUT_FILE: &str = "input.toml";
+pub(crate) const INPUT_FILE: &str = "input.toml";
 
 /// Actions d'un modèle : nom et liaisons.
 type Preset = &'static [(&'static str, &'static [&'static str])];
@@ -115,7 +115,7 @@ pub fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "set_input_action",
-            description: "Crée ou remplace une action dans un fichier d'entrées (créé s'il manque). Liaisons : « Key:KeyW » (touche physique, KeyW = Z en AZERTY), « Mouse:Left », « MouseAxis:X+ » (souris vers la droite), « Wheel:Up », « Pad:South » (bouton A), « PadAxis:LeftStickY+ ». `context` : l'action ne répond que dans ce contexte. Remplacer une action existante demande `confirm: true`. Liste vide = supprimer l'action (confirmation requise). Annulable.",
+            description: "Crée ou remplace une action dans un fichier d'entrées (créé s'il manque). Liaisons : « Key:KeyW » (touche physique, KeyW = Z en AZERTY), « Mouse:Left », « MouseAxis:X+ » (souris vers la droite), « Wheel:Up », « Pad:South » (bouton A), « PadAxis:LeftStickY+ », « Touch:SwipeLeft » (geste au doigt). `context` : l'action ne répond que dans ce contexte. Remplacer une action existante demande `confirm: true`. Liste vide = supprimer l'action (confirmation requise). Annulable.",
             schema: object(
                 json!({
                     "file": file, "context": context,
@@ -252,7 +252,7 @@ fn joined<'a>(names: impl Iterator<Item = &'a str>) -> String {
     }
 }
 
-fn write(path: &Path, map: &InputMap) -> Result<Command, String> {
+pub(crate) fn write(path: &Path, map: &InputMap) -> Result<Command, String> {
     Ok(Command::WriteFile {
         path: path.to_string_lossy().into_owned(),
         contents: Some(
@@ -329,6 +329,7 @@ impl ToolContext<'_> {
             "MouseAxis": ["X+ / X-", "Y+ / Y-"],
             "Wheel": ["Up", "Down"],
             "Pad": pad_button_names(),
+            "Touch": gesture_names(),
             "PadAxis": pad_axis_names().iter().map(|a| format!("{a}+ / {a}-")).collect::<Vec<_>>(),
         });
         if let Some(actions) = self.engine.world.get_resource::<ScriptActions>() {

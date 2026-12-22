@@ -81,7 +81,7 @@ impl Rig {
     }
 
     fn steps(&mut self, count: u32) {
-        self.ok("step", json!({ "ticks": count }));
+        self.ok("step", json!({ "n": count }));
     }
 
     fn status(&mut self, id: &Value) -> Value {
@@ -138,7 +138,7 @@ impl Rig {
         self.ok(
             "create_entity",
             json!({ "components": { "Name": "Sol", "Transform3d": { "translation": [0, -0.01, 0], "scale": [4000, 1, 4000] },
-                    "Model3d": { "model": "@plan", "tint": [0.32, 0.36, 0.28, 1] } } }),
+                    "Model3d": { "model": "@plan", "tint": [0.12, 0.13, 0.1, 1] } } }),
         );
     }
 }
@@ -189,7 +189,7 @@ fn a_motorcycle_leans_as_the_law_says() {
     println!("en jeu : {lean:.1}° à {speed:.1} m/s, loi {law:.1}°");
     assert!(lean > 25.0 && (lean - law).abs() < 4.0, "{lean} pour {law}");
     let [x, y, z] = spot(&after);
-    rig.shot("moto-virage", [x + 3.0, y + 0.8, z - 5.5], [x, y, z]);
+    rig.shot("moto-virage", [x + 1.8, y + 0.9, z - 3.2], [x, y + 0.3, z]);
 
     // Trop d'accélération et le poids en arrière : la roue avant se lève.
     let sport = rig.ok(
@@ -199,7 +199,7 @@ fn a_motorcycle_leans_as_the_law_says() {
         .clone();
     rig.ok(
         "vehicle_drive",
-        json!({ "id": sport, "throttle": 1, "buttons": ["THROTTLE_UP"] }),
+        json!({ "id": sport, "throttle": 1, "buttons": ["throttle_up"] }),
     );
     let mut most = 0.0f64;
     let mut shown = false;
@@ -212,7 +212,7 @@ fn a_motorcycle_leans_as_the_law_says() {
             let [x, y, z] = spot(&s);
             rig.shot(
                 "moto-roue-arriere",
-                [x + 5.0, y + 0.6, z - 1.0],
+                [x + 3.6, y + 0.5, z - 0.8],
                 [x, y + 0.2, z],
             );
         }
@@ -225,10 +225,10 @@ fn a_motorcycle_leans_as_the_law_says() {
 fn a_trailer_loaded_at_the_back_sways() {
     let mut rig = Rig::new("engins_remorque");
     rig.scenery();
-    let load = |z: f64| json!([{ "example": "remorque", "parts": { "chargement": { "position": [0, 0.25, z], "mass": 380 } } }]);
+    let load = |z: f64| json!([{ "example": "remorque", "parts": { "chargement": { "position": [0, 0.25, z], "mass": 500 } } }]);
     let car = rig.ok(
         "vehicle_design",
-        json!({ "name": "attelage", "example": "tout-terrain", "trailers": load(-0.3), "position": [0, 0, 0] }),
+        json!({ "name": "attelage", "example": "berline", "trailers": load(-0.3), "position": [0, 0, 0] }),
     );
     let id = car["id"].clone();
     println!("bien chargée : {}", car["trailers"]);
@@ -244,7 +244,7 @@ fn a_trailer_loaded_at_the_back_sways() {
     // Critère : trop chargée à l'arrière, elle se met à osciller.
     let bad = rig.ok(
         "vehicle_trailers",
-        json!({ "id": id, "trailers": load(0.95) }),
+        json!({ "id": id, "trailers": load(1.0) }),
     );
     println!("mal chargée : {}", bad["trailers"]);
     assert!(
@@ -277,16 +277,24 @@ fn a_trailer_loaded_at_the_back_sways() {
             );
             rig.steps(1);
             angles.push(num(&rig.status(&id)["trailers"][0]["yaw_deg"]).abs());
+            if angles.last().is_some_and(|a| *a > 25.0) {
+                break;
+            }
         }
-        let most = |r: std::ops::Range<usize>| angles[r].iter().copied().fold(0.0, f64::max);
-        (most(30..90), most(180..240))
+        let most = |skip: usize, count: usize| {
+            let slice = angles.iter().skip(skip).take(count);
+            slice.copied().fold(0.0, f64::max)
+        };
+        // Juste après la secousse, puis à la fin (ou quand elle part en travers).
+        let end = angles.len().saturating_sub(60);
+        (most(6, 20), most(end, 60))
     };
     let (early, late) = swing(&mut rig, limit * 0.6);
     println!("sous la limite : {early:.1}° puis {late:.1}°");
     assert!(late < 0.6 * early, "{early} puis {late}");
     let (early, late) = swing(&mut rig, limit * 1.35);
     println!("au-dessus : {early:.1}° puis {late:.1}°");
-    assert!(late > 1.2 * early, "{early} puis {late}");
+    assert!(late > 25.0, "{early} puis {late}");
     let [x, y, z] = spot(&rig.status(&id));
     rig.shot(
         "remorque-oscille",
@@ -326,10 +334,14 @@ fn a_train_of_twenty_cars_stops_where_computed() {
     let from = rig.status(&id);
     rig.ok(
         "vehicle_drive",
-        json!({ "id": id, "throttle": -1, "buttons": ["HANDBRAKE"] }),
+        json!({ "id": id, "throttle": -1, "buttons": ["handbrake"] }),
     );
     let [x, y, z] = spot(&from);
-    rig.shot("train", [x + 22.0, y + 9.0, z - 30.0], [x, y, z + 25.0]);
+    rig.shot(
+        "train",
+        [x + 11.0, y + 4.0, z - 22.0],
+        [x, y + 1.0, z + 8.0],
+    );
     for _ in 0..200 {
         if num(&rig.status(&id)["speed_ms"]) < 0.05 {
             break;
@@ -378,7 +390,7 @@ fn an_excavator_lifts_until_it_tips() {
     // Frein à main et avancer : la flèche monte.
     rig.ok(
         "vehicle_drive",
-        json!({ "id": id, "throttle": 1, "buttons": ["HANDBRAKE"] }),
+        json!({ "id": id, "throttle": 1, "buttons": ["handbrake"] }),
     );
     rig.steps(10);
     let up = rig.status(&id);
@@ -409,20 +421,20 @@ fn an_excavator_lifts_until_it_tips() {
     {
         let made = rig.ok(
             "vehicle_design",
-            json!({ "name": name, "example": name, "position": [20.0 + 7.0 * i as f32, 0, 0], "yaw": 20 }),
+            json!({ "name": name, "example": name, "position": [20.0 + 6.5 * i as f32, 0, 0], "yaw": 20 }),
         );
         assert_eq!(made["bench_passed"], json!(true), "{made}");
     }
-    rig.shot("engins", [36.0, 9.0, -26.0], [35.0, 1.0, 0.0]);
+    rig.shot("engins", [34.0, 7.0, -21.0], [34.0, 0.5, 0.0]);
     for (i, name) in ["moto", "moto-sport", "moto-cross", "scooter", "velo", "vtt"]
         .iter()
         .enumerate()
     {
         let made = rig.ok(
             "vehicle_design",
-            json!({ "name": name, "example": name, "position": [2.0 * i as f32, 0, 60], "yaw": 60 }),
+            json!({ "name": name, "example": name, "position": [2.0 * i as f32, 0, 60], "yaw": 50 }),
         );
         assert_eq!(made["bench_passed"], json!(true), "{made}");
     }
-    rig.shot("deux-roues", [5.0, 2.2, 52.0], [5.0, 0.4, 60.0]);
+    rig.shot("deux-roues", [5.0, 2.0, 53.0], [5.0, 0.5, 60.0]);
 }

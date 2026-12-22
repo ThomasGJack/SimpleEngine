@@ -113,6 +113,7 @@ impl WindPatch {
         if !eye.is_finite() || eye.abs().max_element() > 1e7 {
             return;
         }
+        let field = &field.near(eye, 400.0);
         let steady = field.steady();
         let same = steady.is_some() && self.steady == steady;
         self.low.update(field, eye, same);
@@ -146,7 +147,7 @@ mod tests {
             roughness: 0.05,
             drift: [drift, 0.0],
         };
-        WindField::new(ambient, 0.0, None, None, Arc::default())
+        WindField::new(ambient, 0.0, None, None, Arc::default(), Arc::default())
     }
 
     #[test]

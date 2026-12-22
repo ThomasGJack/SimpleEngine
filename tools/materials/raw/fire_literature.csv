@@ -1,0 +1,154 @@
+# Allumage, combustion et gazéification, recopiés des publications déclarées dans sources.toml.
+# materiaux : identifiants ou classes (séparés par une virgule) ; températures en kelvins,
+# chaleurs de combustion et de gazéification en MJ/kg, rendements en kg/kg.
+materiaux;property;value;low;high;source;note
+wood;ignition_temperature;638;620;650;usda-fire;allumage piloté du séquoia, 347 à 377 °C selon le flux pour d'autres bois
+wood;heat_of_combustion;13;;;usda-fire;dégagée par les flammes : 65 % des 20 MJ/kg de la bombe calorimétrique
+wood;heat_of_gasification;3.22;;;ucf-burn;pin radiata, valeurs plus hautes sur le douglas et le chêne
+wood;char_yield;0.21;0.2;0.25;usda-fire;pin ponderosa
+wood;soot_yield;0.015;;;branz-sr185;
+paper;heat_of_combustion;14.03;13.98;14.08;fsri;mesurée sur du carton ondulé
+paper;soot_yield;0.014;0.007;0.015;fsri;mesuré sur du carton ondulé
+cotton_curtain,cellulose_fibre;ignition_temperature;579;574;624;gircff;coton, allumage piloté selon le tissu
+cotton_curtain,cellulose_fibre;heat_of_combustion;14.51;13.89;15.1;fsri;mesurée sur un tapis de coton
+cotton_curtain,cellulose_fibre;soot_yield;0.019;0.018;0.023;fsri;mesuré sur un tapis de coton
+wool_underlay,felt;soot_yield;0.02;0.008;0.02;branz-sr185;pure laine
+pmma;ignition_temperature;590;;;lyon-plastics;
+pmma;heat_of_gasification;1.7;;;lyon-plastics;
+pmma;heat_of_gasification;1.61;1.38;1.84;faa-tn07-62;
+pmma;heat_of_combustion;24.8;;;lyon-plastics;
+pmma;heat_of_combustion;25.05;;;faa-combustion;
+pmma;soot_yield;0.022;;;branz-sr185;
+pmma;char_yield;0;;;lyon-plastics;
+hdpe,uhmwpe;ignition_temperature;653;;;lyon-plastics;polyéthylène haute densité
+hdpe,uhmwpe;heat_of_gasification;2.2;;;lyon-plastics;
+hdpe,uhmwpe;heat_of_gasification;2.51;2.26;2.76;faa-tn07-62;
+ldpe,polyethylene_foam;ignition_temperature;650;;;lyon-plastics;polyéthylène basse densité
+ldpe,polyethylene_foam;heat_of_gasification;1.9;;;lyon-plastics;
+polyethylene;heat_of_combustion;40.3;;;lyon-plastics;
+polyethylene;heat_of_combustion;44.6;;;faa-combustion;
+polyethylene;soot_yield;0.06;0.056;0.102;branz-sr185;
+polyethylene;char_yield;0;;;lyon-plastics;
+polypropylene;ignition_temperature;640;;;lyon-plastics;
+polypropylene;heat_of_gasification;1.9;;;lyon-plastics;
+polypropylene;heat_of_gasification;2.54;2.35;2.73;faa-tn07-62;
+polypropylene;heat_of_combustion;41.9;;;lyon-plastics;
+polypropylene;heat_of_combustion;42.66;;;faa-combustion;
+polypropylene;soot_yield;0.059;;;branz-sr185;
+polypropylene;char_yield;0;;;lyon-plastics;
+polystyrene,eps,xps;ignition_temperature;629;;;lyon-plastics;
+polystyrene,eps,xps;ignition_temperature;649;;;nistir-4664;
+polystyrene,eps,xps;heat_of_gasification;1.8;;;lyon-plastics;
+polystyrene,eps,xps;heat_of_gasification;1.86;1.7;2.02;faa-tn07-62;
+polystyrene;heat_of_combustion;27.9;;;lyon-plastics;
+eps,xps;heat_of_combustion;33.6;29.2;35.3;nistir-4664;mousse
+polystyrene,eps,xps;soot_yield;0.164;0.16;0.21;branz-sr185;
+polystyrene,eps,xps;char_yield;0.03;;;faa-tn07-62;
+polycarbonate;ignition_temperature;773;;;lyon-plastics;
+polycarbonate;heat_of_gasification;2.4;;;lyon-plastics;
+polycarbonate;heat_of_gasification;2.29;2.01;2.57;faa-tn07-62;
+polycarbonate;heat_of_combustion;21.2;;;lyon-plastics;
+polycarbonate;char_yield;0.217;;;lyon-plastics;
+polycarbonate;char_yield;0.24;;;faa-tn07-62;
+ptfe;ignition_temperature;903;;;lyon-plastics;ne brûle que dans un air enrichi en oxygène
+ptfe;heat_of_gasification;2.3;;;lyon-plastics;
+ptfe;heat_of_combustion;4.6;;;lyon-plastics;
+pom;ignition_temperature;617;;;lyon-plastics;
+pom;heat_of_gasification;2.4;;;lyon-plastics;
+pom;heat_of_gasification;3.37;3.05;3.69;faa-tn07-62;
+pom;heat_of_combustion;14.4;;;lyon-plastics;
+pom;heat_of_combustion;15.93;;;faa-combustion;
+pom;char_yield;0;;;lyon-plastics;
+pet;ignition_temperature;680;;;lyon-plastics;
+pet;heat_of_gasification;1.4;;;lyon-plastics;
+pet;heat_of_gasification;3.02;2.86;3.18;faa-tn07-62;
+pet;heat_of_combustion;18;;;lyon-plastics;
+pet;char_yield;0.051;0.051;0.15;lyon-plastics;
+pvc;ignition_temperature;668;;;lyon-plastics;PVC rigide
+pvc;ignition_temperature;688;;;ucf-burn;
+pvc;heat_of_gasification;2.7;;;lyon-plastics;
+pvc;heat_of_gasification;3.1;;;ucf-burn;
+pvc;heat_of_combustion;9.3;;;lyon-plastics;
+pvc;char_yield;0.153;0.1;0.2;lyon-plastics;
+pvc;soot_yield;0.172;0.14;0.172;branz-sr185;
+nylon,nylon_610,nylon_glass;ignition_temperature;729;;;lyon-plastics;polyamide 6,6
+nylon,nylon_610,nylon_glass;heat_of_gasification;2.1;;;lyon-plastics;
+nylon,nylon_610,nylon_glass;heat_of_gasification;2.58;2.38;2.78;faa-tn07-62;
+nylon,nylon_610,nylon_glass;heat_of_combustion;28.2;;;lyon-plastics;
+nylon,nylon_610,nylon_glass;heat_of_combustion;28.76;;;faa-combustion;
+nylon,nylon_610,nylon_glass;soot_yield;0.052;0.04;0.075;branz-sr185;
+abs;ignition_temperature;667;;;lyon-plastics;
+abs;heat_of_gasification;2.3;;;lyon-plastics;
+abs;heat_of_combustion;29;;;lyon-plastics;
+abs;char_yield;0;;;lyon-plastics;
+epoxy;ignition_temperature;700;;;lyon-plastics;
+epoxy;heat_of_gasification;1.6;;;lyon-plastics;
+epoxy;heat_of_combustion;20.4;;;lyon-plastics;
+epoxy;char_yield;0.06;;;lyon-plastics;
+bakelite;ignition_temperature;702;;;lyon-plastics;résine phénolique
+bakelite;heat_of_gasification;5.4;;;lyon-plastics;
+bakelite;heat_of_combustion;16.3;;;lyon-plastics;
+melamine;ignition_temperature;623;;;lyon-plastics;
+polyester_resin;ignition_temperature;653;;;lyon-plastics;polyester insaturé
+polyester_resin;heat_of_gasification;3;;;lyon-plastics;
+polyester_resin;heat_of_combustion;23.4;;;lyon-plastics;
+peek;ignition_temperature;843;;;lyon-plastics;
+peek;heat_of_gasification;3.4;;;lyon-plastics;
+peek;heat_of_combustion;21.3;;;lyon-plastics;
+peek;char_yield;0.465;;;lyon-plastics;
+polyimide;heat_of_combustion;25.45;;;faa-combustion;bombe calorimétrique, combustion complète
+kevlar;heat_of_combustion;26;;;faa-combustion;bombe calorimétrique, combustion complète
+pvdf;ignition_temperature;916;;;lyon-plastics;
+pvdf;heat_of_gasification;1.9;;;lyon-plastics;
+pvdf;heat_of_gasification;4.97;4.5;5.44;faa-tn07-62;
+pvdf;heat_of_combustion;3.8;;;lyon-plastics;
+pvdf;char_yield;0.07;0.07;0.38;lyon-plastics;
+cellulose_acetate;ignition_temperature;621;;;lyon-plastics;
+polyurethane_foam,flexible_foam,flexible_foam_very_light,flexible_foam_dense;ignition_temperature;629;;;lyon-plastics;mousse souple
+polyurethane_foam,flexible_foam,flexible_foam_very_light,flexible_foam_dense;ignition_temperature;651;;;ucf-burn;
+polyurethane_foam,flexible_foam,flexible_foam_very_light,flexible_foam_dense;heat_of_gasification;1.95;;;ucf-burn;
+polyurethane_foam,flexible_foam,flexible_foam_very_light,flexible_foam_dense;heat_of_combustion;20.8;;;nistir-4664;mousse sans retardateur de flamme
+polyurethane_foam,flexible_foam,flexible_foam_very_light,flexible_foam_dense;heat_of_combustion;24;;;lyon-plastics;
+polyurethane_foam,flexible_foam,flexible_foam_very_light,flexible_foam_dense;soot_yield;0.131;0.131;0.227;branz-sr185;
+rigid_foam_medium,rigid_foam_high;ignition_temperature;651;;;ucf-burn;mousse rigide de polyuréthane
+rigid_foam_medium,rigid_foam_high;heat_of_gasification;3.25;;;ucf-burn;
+rigid_foam_medium,rigid_foam_high;soot_yield;0.104;0.104;0.13;branz-sr185;
+polyisocyanurate_foam;ignition_temperature;718;;;nistir-4664;
+polyisocyanurate_foam;heat_of_gasification;7.7;;;nistir-4664;
+polyisocyanurate_foam;heat_of_combustion;9.8;;;nistir-4664;
+polyurethane,polyurethane_elastomer;heat_of_gasification;1.3;;;lyon-plastics;
+polyurethane,polyurethane_elastomer;heat_of_combustion;24;;;lyon-plastics;
+pvc_flexible;ignition_temperature;591;;;lyon-plastics;avec 50 % de plastifiant
+rubber,foam_rubber;ignition_temperature;570;;;lyon-plastics;caoutchouc naturel
+rubber,foam_rubber;heat_of_gasification;2;;;lyon-plastics;
+rubber,foam_rubber;heat_of_combustion;30.2;;;lyon-plastics;
+neoprene;ignition_temperature;679;;;lyon-plastics;
+neoprene;heat_of_gasification;2;;;lyon-plastics;
+neoprene;heat_of_combustion;17.6;;;lyon-plastics;
+silicone_rubber;ignition_temperature;680;;;lyon-plastics;
+silicone_rubber;heat_of_gasification;2.7;;;lyon-plastics;
+silicone_rubber;heat_of_combustion;21.7;;;lyon-plastics;
+epdm;heat_of_gasification;1.9;;;lyon-plastics;
+epdm;heat_of_combustion;29.2;;;lyon-plastics;
+butyl_rubber;ignition_temperature;603;;;lyon-plastics;
+butadiene_rubber;ignition_temperature;651;;;lyon-plastics;
+eva;heat_of_combustion;30.8;;;lyon-plastics;
+ethanol;heat_of_combustion;25.6;;;pool-fire-2021;
+ethanol;radiant_fraction;0.25;;;pool-fire-2021;
+heptane;heat_of_combustion;41.3;;;pool-fire-2021;
+heptane;radiant_fraction;0.33;;;pool-fire-2021;
+diesel;heat_of_combustion;42;;;pool-fire-2021;
+diesel;radiant_fraction;0.35;;;pool-fire-2021;
+diesel;heat_of_vaporization;280;;;pool-fire-2021;
+gasoline;heat_of_combustion;44.5;;;pool-fire-2021;
+gasoline;heat_of_combustion;43.7;;;gasoline-pool-2020;
+gasoline;radiant_fraction;0.31;;;pool-fire-2021;
+gasoline;heat_of_vaporization;317;;;pool-fire-2021;
+gasoline;flash_point;230.15;;;flash-point-table;-43 °C
+gasoline;ignition_temperature;553.15;;;flash-point-table;auto-inflammation
+diesel;flash_point;325.15;;;flash-point-table;plus de 52 °C
+diesel;ignition_temperature;483.15;;;flash-point-table;auto-inflammation
+kerosene;flash_point;311.15;;;flash-point-table;plus de 38 °C
+kerosene;ignition_temperature;483.15;;;flash-point-table;auto-inflammation
+rapeseed_oil;flash_point;600.15;;;flash-point-table;huile de colza (canola)
+rapeseed_oil;ignition_temperature;697.15;;;flash-point-table;auto-inflammation

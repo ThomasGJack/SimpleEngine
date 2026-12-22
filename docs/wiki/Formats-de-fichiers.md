@@ -19,7 +19,7 @@ Tous les fichiers SimpleEngine commencent par **`.se`**, sont en **JSON ou TOML 
 | `.setalk` | Modèle de dialogue maison : architecture, fiche du PNJ, lore, versions notées (+ `.setalk.bin`) | TOML |
 | `.seflow` | Réflexion IA : déroulé expliqué d'un script | JSON |
 | `.serelief` | Relief : terrain volumique en maillage (sol de base, arches, surplombs, tunnels) | JSON |
-| `.semat` | Matériaux réels ajoutés par un jeu ou un mod (`materials/` des assets) : grandeurs avec unité et source, couleur, finitions | TOML |
+| `.semat` | Matériaux réels ajoutés par un jeu ou un mod (`materials/` des assets) : grandeurs avec unité et source, couleur, finitions, tenue à la chaleur et au feu | TOML |
 | `.seproc` | Semis : graphe de génération procédurale (terrain, forêt, labyrinthe, donjon…) | JSON |
 | `.setrail` | Sillage : trajet enregistré ou généré (position, rotation, vitesse, entrées par tick) pour poursuites, PNJ, hélicoptères, caméras | JSON |
 | `.sesession` | Partie rejouable : état de départ, entrées et empreinte de l'état à chaque tick, pour reproduire un bug | JSON |
@@ -122,7 +122,22 @@ label = "Sauter"
 binding = "Key:Space"
 ```
 
-Sans ce fichier, elles sont déduites des liaisons de manette d'`input.toml`.
+Une zone de visée fait tourner la vue comme la souris, et `[settings]` donne les réglages de départ, que le joueur peut changer :
+
+```toml
+[[control]]
+kind = "look"
+zone = [0.45, 0.0, 1.0, 1.0]
+tap = "Mouse:Left"             # un toucher bref tire
+
+[settings]
+gyro = "touching"              # off, on, ou touching : tant qu'un doigt vise
+scale = 1.0                    # taille des commandes
+```
+
+Sans ce fichier, elles sont déduites des liaisons d'`input.toml`.
+
+Un geste hors des commandes se lie à une action dans `input.toml` : `Touch:Tap`, `Touch:DoubleTap`, `Touch:Hold`, `Touch:SwipeLeft`, `Touch:SwipeRight`, `Touch:SwipeUp`, `Touch:SwipeDown`, `Touch:PinchIn`, `Touch:PinchOut`.
 
 ## Projet en ligne
 

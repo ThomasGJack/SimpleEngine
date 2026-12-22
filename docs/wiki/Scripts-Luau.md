@@ -45,6 +45,7 @@ end
 | `on_hurt(self, damage, by)` | l'entité (composant `Health`) est blessée par un coup |
 | `on_see(self, other)` / `on_lose(self, other, position)` | l'entité (composant `Senses`) voit quelqu'un, ou le perd de vue |
 | `on_hear(self, kind, position, source)` | elle entend un bruit : un pas, un tir, un son du jeu |
+| `on_fire(self, burning, position)` | elle prend feu, ou son feu s'éteint |
 | `on_give_up(self)` | elle a cherché sans trouver et abandonne |
 | `on_player_join(self, player, name)` / `on_player_leave(self, player, name)` | un joueur arrive sur le serveur, ou part |
 
@@ -128,7 +129,7 @@ Les personnages guidés par la navigation ouvrent déjà seuls les portes battan
 
 ### Un garde qui voit et qui entend
 
-Le composant **`Senses`** donne la vue, l'ouïe et une mémoire à un personnage. Un mur cache ce qui est derrière et étouffe les sons ; une porte ouverte les laisse passer. Quand il perd quelqu'un, le garde se souvient du dernier endroit, y va, fouille autour, puis abandonne.
+Le composant **`Senses`** donne la vue, l'ouïe et une mémoire à un personnage. Un mur cache ce qui est derrière et étouffe les sons ; une porte ouverte les laisse passer. Quand il perd quelqu'un, le garde se souvient du dernier endroit, y va, fouille autour, puis abandonne. Sa tête se tourne d'elle-même vers ce qu'il voit ou entend ; un regard donné par un script (`anim.look_at`) passe avant.
 
 ```lua
 --!strict
