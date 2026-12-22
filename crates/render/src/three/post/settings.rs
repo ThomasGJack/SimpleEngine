@@ -792,6 +792,27 @@ pub struct RayTracingSettings {
     /// complet par pixel et par image, débruité en temps réel. Les objets que les rayons ne
     /// connaissent pas (personnages animés, herbe, foules) gardent l'éclairage ordinaire.
     pub path_lighting: bool,
+    /// Avec `path_lighting`, ne calcule pas l'éclairage ordinaire (Lueur, cartes d'ombre, sonde
+    /// de reflets, reflets et occlusion hybrides) quand toute la scène est connue des rayons :
+    /// chacun de ses pixels serait remplacé. Dès qu'un personnage animé, de l'herbe ou une foule
+    /// apparaît, l'éclairage ordinaire revient pour eux.
+    pub path_skip_covered: bool,
+    /// Avec `path_lighting`, répartit les tirages de lumière entre les images successives et les
+    /// pixels voisins au lieu de les prendre au hasard : moins de grain pour le même calcul.
+    pub path_stratified: bool,
+    /// Avec `path_lighting`, ne calcule à chaque image que la lumière des pixels mal connus (ce
+    /// qui vient d'apparaître) et la moitié des autres à tour de rôle, un quart quand rien ne
+    /// bouge.
+    pub path_adaptive: bool,
+    /// Avec `path_lighting`, garde dans le monde la lumière qui repart des surfaces rugueuses :
+    /// un chemin s'arrête sur une case déjà connue au lieu de poursuivre ses rebonds.
+    pub path_cache: bool,
+    /// Avec `path_lighting`, un pixel encore bruité profite des points éclairants trouvés par ses
+    /// voisins et par les images précédentes, revérifiés depuis sa place.
+    pub path_reuse: bool,
+    /// Avec `path_lighting`, tire en priorité les lampes et objets lumineux qui éclairent le plus
+    /// l'endroit regardé : une ville peut avoir des milliers de lampes.
+    pub path_guided: bool,
     /// Mode « référence » : l'image entière est path tracée et s'affine tant que la caméra
     /// ne bouge pas (GPU avec lecture des sommets touchés). Très lourd : à garder pour les
     /// vérifications de lumière et les captures.
@@ -818,6 +839,12 @@ impl Default for RayTracingSettings {
             half_resolution: true,
             denoise: true,
             path_lighting: false,
+            path_skip_covered: true,
+            path_stratified: true,
+            path_adaptive: true,
+            path_cache: true,
+            path_reuse: false,
+            path_guided: true,
             path_tracing: false,
             path_bounces: 3,
             path_max_samples: 1024,
