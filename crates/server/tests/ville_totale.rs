@@ -2,7 +2,8 @@
 //! la météo, la casse, les véhicules et les habitants agissent ensemble, avec quatre joueurs
 //! en ligne, puis sauvegardée et rechargée en pleine action.
 //!
-//! `SE_VILLE` : secondes de jeu (60 par défaut) ; `SE_GRAINE` : graine des accidents.
+//! `SE_VILLE` : secondes de jeu (60 par défaut) ; `SE_GRAINE` : graine des accidents ;
+//! `SE_COUTS` : bilan après chaque ajout à la ville.
 #![allow(clippy::unwrap_used)]
 
 mod joueurs;
@@ -11,6 +12,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use bevy_ecs::query::{Has, Without};
 use bevy_ecs::world::World;
 use joueurs::{differences, poses};
 use se_command::CommandHistory;
@@ -210,6 +212,14 @@ fn memory() -> f64 {
         .map_or(0.0, |kb| kb / 1024.0)
 }
 
+/// Avec `SE_COUTS`, ce que coûte la ville à chaque ajout.
+fn cost(p: &mut Play, added: &str) {
+    if std::env::var_os("SE_COUTS").is_some() {
+        p.seconds(3);
+        p.report(added);
+    }
+}
+
 /// Huit maisons, leurs circuits, meubles, bouteilles de gaz et cuves ; un lac, un orage, des
 /// voitures et des passants.
 fn build(p: &mut Play) -> Town {
@@ -283,14 +293,17 @@ fn build(p: &mut Play) -> Town {
                 "outlet": { "diameter": 0.02, "open": house % 2 == 0 } }),
         );
     }
+    cost(p, "maisons");
     p.tool(
         "liquid_surface",
         json!({ "position": [0, 0.3, 60], "size": [60, 30], "depth": 3, "wave_height": 0.2 }),
     );
+    cost(p, "lac");
     p.tool(
         "soft_body",
         json!({ "shape": "ball", "position": [4, 3, 0], "material": "mousse" }),
     );
+    cost(p, "corps mou");
     for i in 0..2 {
         town.cars.push(p.id(
             "vehicle_spawn",
@@ -298,11 +311,13 @@ fn build(p: &mut Play) -> Town {
                 "area": [40, 15] }),
         ));
     }
+    cost(p, "voitures");
     p.tool("nav_build", json!({ "min": [-50, -40], "max": [50, 40] }));
     p.tool(
         "crowd_spawn",
         json!({ "count": 40, "min": [-40, -35], "max": [40, 35], "nearest": 0 }),
     );
+    cost(p, "passants");
     p.tool(
         "add_weather",
         json!({ "kind": "storm", "x": 0, "z": 0, "to_x": 1, "to_z": 0, "speed": 0, "radius": 400,
@@ -337,6 +352,24 @@ fn census(game: &mut GameServer) -> BTreeMap<&'static str, f64> {
         ("litres en cuve", water * 1000.0),
         ("objets placés", placed as f64),
     ])
+}
+
+/// Nom et genre de chaque objet sous son numéro, joueurs à part.
+fn named(game: &mut GameServer) -> BTreeMap<u64, String> {
+    let world = &mut game.engine.world;
+    let mut query = world.query_filtered::<(
+        &se_ecs::EntityId,
+        Option<&se_ecs::Name>,
+        Has<Power>,
+        Has<LiquidTank>,
+    ), Without<se_net::Player>>();
+    query
+        .iter(world)
+        .map(|(id, name, power, tank)| {
+            let name = name.map_or("", |n| n.0.as_str());
+            (id.0, format!("{name} {power} {tank}"))
+        })
+        .collect()
 }
 
 #[test]
@@ -383,6 +416,7 @@ fn a_whole_town_in_trouble_stays_the_same_for_everyone() {
         assert!(stopped.is_empty(), "systèmes arrêtés : {stopped:?}");
         if part == 1 {
             let before = census(&mut p.game);
+            let names = named(&mut p.game);
             let Play { game, refused, .. } = p;
             game.shutdown_for_update("mise à jour", &dir).unwrap();
             let setup = ServerSetup {
@@ -393,6 +427,7 @@ fn a_whole_town_in_trouble_stays_the_same_for_everyone() {
             assert!(back.restored);
             let after = census(&mut back);
             println!("avant {before:?}\naprès {after:?}");
+            assert_eq!(named(&mut back), names, "numéros changés par la reprise");
             p = Play::new(back, assets.clone());
             p.refused = refused;
             p.seconds(2);
