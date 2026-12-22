@@ -189,8 +189,12 @@ fn draw_shape(ui: &mut Ui, shape: &TouchShape, width: f32, height: f32) {
     let root = ui.root();
     let mut disc = |center: [f32; 2], diameter: f32, alpha: f32| {
         let size = diameter * height;
-        let mut style = PanelStyle::column(0.0).with_background(hex(0xff_ff_ff, alpha), size * 0.5);
-        style.border = Some((2.0, hex(0xff_ff_ff, 0.45)));
+        let mut style = PanelStyle::column(0.0).with_background(hex(0xff_ff_ff, alpha), 0.0);
+        style.radius = size * 0.5;
+        // Sous le fond clair, un voile sombre : la commande se voit aussi sur un ciel.
+        style.border = Some((3.0, hex(0x00_00_00, 0.3)));
+        style.layout.align_items = taffy::AlignItems::CENTER;
+        style.layout.justify_content = taffy::JustifyContent::CENTER;
         style.layout.position = taffy::Position::Absolute;
         style.layout.inset = taffy::Rect {
             left: length(center[0] * width - size * 0.5),
@@ -241,8 +245,8 @@ mod tests {
 
     const SIZE: (u32, u32) = (2000, 1000);
 
-    fn input() -> TouchInput {
-        let dir = std::env::temp_dir().join(format!("se_touch_{}", std::process::id()));
+    fn input(name: &str) -> TouchInput {
+        let dir = std::env::temp_dir().join(format!("se_touch_{name}_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join(TOUCH_FILE),
@@ -256,7 +260,7 @@ mod tests {
 
     #[test]
     fn a_finger_holds_a_control_or_acts_as_the_mouse() {
-        let mut touch = input();
+        let mut touch = input("doigt");
         assert!(touch.shapes(SIZE).is_empty(), "rien avant le premier doigt");
         let on_button = Vec2::new(1800.0, 800.0);
         let elsewhere = Vec2::new(300.0, 300.0);
@@ -286,9 +290,52 @@ mod tests {
         assert_eq!(touch.outputs()[0].key(), Some(("space".to_owned(), false)));
     }
 
+    /// Les commandes sont rondes et translucides, sur fond sombre comme sur fond clair.
+    #[test]
+    fn controls_are_round_and_see_through() {
+        let size = (640, 360);
+        let shapes = vec![
+            TouchShape::Stick {
+                center: [0.2, 0.6],
+                thumb: [0.2, 0.5],
+                radius: 0.13,
+            },
+            TouchShape::Button {
+                at: [0.85, 0.7],
+                size: 0.3,
+                label: "Sauter".to_owned(),
+                held: false,
+            },
+        ];
+        let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        for ground in [0.02_f64, 0.6] {
+            let Ok(mut renderer) = se_render::OffscreenRenderer::new(size.0, size.1) else {
+                eprintln!("aucun GPU : essai sauté");
+                return;
+            };
+            renderer.sprites_mut().clear_color = [ground, ground, ground, 1.0];
+            let camera = Camera2d::new(Vec2::ZERO, se_ui::DEFAULT_VIRTUAL_HEIGHT);
+            let sprites = TouchOverlay::new(assets.clone())
+                .sprites(shapes.clone(), &mut renderer, &camera, size)
+                .unwrap();
+            let image = renderer.render(&camera, &sprites).unwrap();
+            if let Ok(dir) = std::env::var("SE_CAPTURES") {
+                let file = format!("commandes-tactiles-{ground}.png");
+                std::fs::write(Path::new(&dir).join(file), image.to_png().unwrap()).unwrap();
+            }
+            let at = |x: u32, y: u32| i32::from(image.pixel(x, y).unwrap()[0]);
+            let empty = at(320, 20);
+            // Coin du carré qui entoure le bouton (rayon 54 autour de 544, 252).
+            assert_eq!(at(544 - 50, 252 - 50), empty, "bouton carré");
+            let inside = at(544, 252 - 40);
+            assert!((inside - empty).abs() > 8, "bouton invisible : {inside}");
+            assert!((40..230).contains(&inside), "bouton opaque : {inside}");
+        }
+    }
+
     #[test]
     fn an_open_menu_gets_every_finger() {
-        let mut touch = input();
+        let mut touch = input("menu");
         let on_button = Vec2::new(1800.0, 800.0);
         assert_eq!(
             touch.handle(1, TouchPhase::Started, on_button, SIZE, true),

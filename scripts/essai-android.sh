@@ -28,6 +28,10 @@ fi
 adb shell settings put global window_animation_scale 0
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
+# La carte graphique de l'émulateur est simulée par le processeur : un petit écran laisse à une
+# scène en 3D le temps de se dessiner.
+adb shell wm size 480x854
+adb shell wm density 160
 
 echecs=0
 for apk in "$apks"/*.apk; do
@@ -55,7 +59,8 @@ for apk in "$apks"/*.apk; do
   adb shell input keyevent KEYCODE_HOME
   sleep 5
   adb shell am start -W -n "$paquet/android.app.NativeActivity"
-  sleep 8
+  # Nouvelles images, ou deux minutes au plus.
+  for _ in $(seq 60); do [ "$(images)" -gt $((avant + 1)) ] && break; sleep 2; done
   adb exec-out screencap -p >"$out/$nom-3-retour.png"
   apres=$(images)
   vivant=$(adb shell pidof "$paquet" || true)
