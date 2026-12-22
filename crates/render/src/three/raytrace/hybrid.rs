@@ -57,7 +57,9 @@ struct DenoiseParams {
     view_proj: [[f32; 4]; 4],
     steady_view_proj: [[f32; 4]; 4],
     prev_view_proj: [[f32; 4]; 4],
+    inv_prev_view_proj: [[f32; 4]; 4],
     camera: [f32; 4],
+    prev_camera: [f32; 4],
     size: [u32; 4],
     tune: [f32; 4],
     full: [u32; 4],
@@ -770,6 +772,14 @@ impl HybridTracer {
         accumulate: bool,
     ) {
         let prev = self.stage.prev_view_proj.unwrap_or(f.steady_view_proj);
+        let inv_prev = prev.inverse();
+        // L'œil est le point que la projection envoie à l'infini.
+        let eye = inv_prev * glam::Vec4::Z;
+        let eye = if eye.w.abs() > 1e-6 {
+            (eye.truncate() / eye.w).extend(1.0)
+        } else {
+            glam::Vec4::ZERO
+        };
         // Largeur d'un texel à 1 m : la 2e ligne de la projection donne l'ouverture verticale.
         let zoom = f.steady_view_proj.row(1).truncate().length().max(1e-4);
         let texel = 2.0 / (zoom * t.size.1 as f32);
@@ -787,7 +797,9 @@ impl HybridTracer {
                 view_proj: f.view_proj.to_cols_array_2d(),
                 steady_view_proj: f.steady_view_proj.to_cols_array_2d(),
                 prev_view_proj: prev.to_cols_array_2d(),
+                inv_prev_view_proj: inv_prev.to_cols_array_2d(),
                 camera: f.camera.extend(texel).to_array(),
+                prev_camera: eye.to_array(),
                 size: [
                     t.size.0,
                     t.size.1,

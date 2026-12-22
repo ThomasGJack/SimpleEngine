@@ -10,8 +10,11 @@ struct Params {
     // Sans la gigue de l'anticrénelage, comme la suivante.
     steady_view_proj: mat4x4<f32>,
     prev_view_proj: mat4x4<f32>,
+    inv_prev_view_proj: mat4x4<f32>,
     // Position (xyz) ; w : largeur d'un texel à 1 m de la caméra (m).
     camera: vec4<f32>,
+    // Position (xyz) à l'image précédente ; w : 1 = perspective.
+    prev_camera: vec4<f32>,
     // Taille des textures RT (l, h), facteur vers le G-buffer (1 ou 2), drapeaux (1 = reset, 2 = image
     // unique : taches isolées des reflets retirées).
     size: vec4<u32>,
@@ -82,15 +85,29 @@ fn without_specks(p: vec2<i32>, refl: vec4<f32>, roughness: f32) -> vec4<f32> {
 
 //#smooth
 // Rugosité au-delà de laquelle un reflet suit la surface.
-const MIRROR_END: f32 = 0.35;
+const MIRROR_END: f32 = 0.4;
 
-// Déplacement à l'écran du point `world` depuis l'image précédente. Nul quand la caméra ne bouge
-// pas : relire l'historique entre deux pixels, image après image, le rendrait flou.
-fn shift(world: vec3<f32>) -> vec2<f32> {
-    let a = params.steady_view_proj * vec4<f32>(world, 1.0);
-    let b = params.prev_view_proj * vec4<f32>(world, 1.0);
+// Déplacement à l'écran d'un point, de `past` à l'image précédente à `now`. Nul quand rien ne
+// bouge : relire l'historique entre deux pixels, image après image, le rendrait flou.
+fn shift(now: vec3<f32>, past: vec3<f32>) -> vec2<f32> {
+    let a = params.steady_view_proj * vec4<f32>(now, 1.0);
+    let b = params.prev_view_proj * vec4<f32>(past, 1.0);
     let moved = b.xy / max(b.w, 1e-4) - a.xy / max(a.w, 1e-4);
     return vec2<f32>(moved.x, -moved.y) * 0.5;
+}
+
+// Chemin parcouru par le point `world` d'un objet depuis l'image précédente (m).
+// `moved` : sa vitesse à l'écran (uv) et en profondeur (m).
+fn travel(world: vec3<f32>, moved: vec3<f32>) -> vec3<f32> {
+    if all(moved == vec3<f32>(0.0)) || params.prev_camera.w < 0.5 {
+        return vec3<f32>(0.0);
+    }
+    let still = params.prev_view_proj * vec4<f32>(world, 1.0);
+    let ndc = still.xy / max(still.w, 1e-4) - vec2<f32>(moved.x, -moved.y) * 2.0;
+    let far = params.inv_prev_view_proj * vec4<f32>(ndc, 0.5, 1.0);
+    let ray = far.xyz / far.w - params.prev_camera.xyz;
+    let depth = (params.prev_view_proj * vec4<f32>(far.xyz / far.w, 1.0)).w;
+    return world - params.prev_camera.xyz - ray * (still.w - moved.z) / max(depth, 1e-4);
 }
 
 // Normale sur deux nombres (projection octaédrique).
@@ -161,6 +178,151 @@ fn recall(uv: vec2<f32>, n: vec3<f32>, z: f32) -> Past {
     return out;
 }
 
+// Point de la surface vu par un pixel du G-buffer, et sa normale.
+struct Spot {
+    world: vec3<f32>,
+    n: vec3<f32>,
+    valid: bool,
+};
+
+fn spot(src: vec2<i32>, z: f32) -> Spot {
+    var out: Spot;
+    if any(src < vec2<i32>(0)) || any(src >= vec2<i32>(params.full.xy)) {
+        return out;
+    }
+    let d = textureLoad(depth_tex, src, 0).r;
+    if d >= 1.0 {
+        return out;
+    }
+    out.world = world_at(src, d);
+    out.n = normalize(textureLoad(normal_tex, src, 0).xyz);
+    out.valid = abs((params.view_proj * vec4<f32>(out.world, 1.0)).w - z) < 0.03 * z + 0.02;
+    return out;
+}
+
+// Écart entre la direction que `s` reflétait à l'image précédente et celle du point `seen`.
+fn miss(s: Spot, step: vec3<f32>, seen: vec3<f32>) -> vec3<f32> {
+    let past = s.world - step;
+    let r = reflect(normalize(past - params.prev_camera.xyz), s.n);
+    return r - normalize(seen - past);
+}
+
+// Pas (px du G-buffer) des différences qui mesurent la courbure.
+const BEND_STEP: i32 = 3;
+// Glissement maximal du reflet sur sa surface en une image (px).
+const SLIDE_MAX: f32 = 64.0;
+
+// Essais de Newton : un objet rapide fait glisser son reflet de plusieurs pixels par image.
+const SLIDE_TRIES: i32 = 3;
+
+// Images gardées quand un reflet glisse d'un pixel ou plus par image.
+const SLIDING_FRAMES: f32 = 6.0;
+
+struct Slide {
+    // Déplacement (px du G-buffer) et point de la surface à cet endroit.
+    by: vec2<f32>,
+    there: vec3<f32>,
+    valid: bool,
+};
+
+// Glissement d'un reflet sur sa surface : l'endroit qui montrait le point `seen` à l'image
+// précédente, vu du pixel actuel. Des pas de Newton sur les positions et les normales voisines
+// tiennent compte de la courbure, du mouvement de l'objet et de celui de la caméra.
+fn slide(src: vec2<i32>, here: Spot, z: f32, step: vec3<f32>, seen: vec3<f32>) -> Slide {
+    var out: Slide;
+    out.there = here.world;
+    var at = src;
+    var spot_here = here;
+    for (var i = 0; i < SLIDE_TRIES; i++) {
+        let e = miss(spot_here, step, seen);
+        var turn: mat2x3<f32>;
+        var slope: mat2x3<f32>;
+        for (var axis = 0; axis < 2; axis++) {
+            let o = select(vec2<i32>(0, BEND_STEP), vec2<i32>(BEND_STEP, 0), axis == 0);
+            let a = spot(at + o, z);
+            let b = spot(at - o, z);
+            if !a.valid && !b.valid {
+                return out;
+            }
+            var hi = spot_here;
+            var lo = spot_here;
+            var span = 0.0;
+            if a.valid {
+                hi = a;
+                span += f32(BEND_STEP);
+            }
+            if b.valid {
+                lo = b;
+                span += f32(BEND_STEP);
+            }
+            let grade = (miss(hi, step, seen) - miss(lo, step, seen)) / span;
+            let rise = (hi.world - lo.world) / span;
+            if axis == 0 {
+                turn[0] = grade;
+                slope[0] = rise;
+            } else {
+                turn[1] = grade;
+                slope[1] = rise;
+            }
+        }
+        let xx = dot(turn[0], turn[0]);
+        let xy = dot(turn[0], turn[1]);
+        let yy = dot(turn[1], turn[1]);
+        let det = xx * yy - xy * xy;
+        if det <= 1e-4 * xx * yy || det <= 0.0 {
+            return out;
+        }
+        let rhs = -vec2<f32>(dot(turn[0], e), dot(turn[1], e));
+        let go = vec2<f32>(yy * rhs.x - xy * rhs.y, xx * rhs.y - xy * rhs.x) / det;
+        let by = vec2<f32>(at - src) + go;
+        if length(by) > SLIDE_MAX {
+            return out;
+        }
+        out.by = by;
+        out.there = spot_here.world + slope * go;
+        out.valid = true;
+        // Assez près pour que la surface soit droite jusque-là.
+        if length(go) < 1.0 {
+            break;
+        }
+        let next = src + vec2<i32>(round(by));
+        let landed = spot(next, z);
+        if !landed.valid {
+            break;
+        }
+        at = next;
+        spot_here = landed;
+    }
+    return out;
+}
+
+// Écarts types gardés autour de la moyenne des reflets voisins.
+const CLIP_SPREAD: f32 = 1.25;
+
+// Historique ramené parmi les reflets que l'image actuelle montre autour de `p` : un reflet peut
+// changer sans que rien ne glisse, par exemple l'ombre de l'objet lui-même.
+fn clip(p: vec2<i32>, past: vec4<f32>) -> vec4<f32> {
+    var sum = vec4<f32>(0.0);
+    var squares = vec4<f32>(0.0);
+    var total = 0.0;
+    for (var k = 0; k < 9; k++) {
+        let q = p + vec2<i32>(k % 3 - 1, k / 3 - 1);
+        if any(q < vec2<i32>(0)) || any(q >= vec2<i32>(params.size.xy)) {
+            continue;
+        }
+        let c = textureLoad(refl_in, q, 0);
+        if c.a <= 0.0 {
+            continue;
+        }
+        sum += c;
+        squares += c * c;
+        total += 1.0;
+    }
+    let mean = sum / max(total, 1.0);
+    let spread = CLIP_SPREAD * sqrt(max(squares / max(total, 1.0) - mean * mean, vec4<f32>(0.0)));
+    return clamp(past, mean - spread, mean + spread);
+}
+
 @compute @workgroup_size(8, 8)
 fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
     let size = params.size.xy;
@@ -186,27 +348,41 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
     var out_refl = refl;
     var out_ao = ao;
     if (params.size.w & 1u) == 0u {
-        var moved = vec2<f32>(0.0);
+        var moved = vec3<f32>(0.0);
         if params.full.z != 0u {
-            moved = textureLoad(velocity_tex, src, 0).xy;
+            moved = textureLoad(velocity_tex, src, 0).xyz;
         }
         let uv = (vec2<f32>(src) + 0.5) / vec2<f32>(params.full.xy);
-        let past_uv = uv + shift(world) - moved;
+        let step = travel(world, moved);
+        let past_uv = uv + shift(world, world) - moved.xy;
         // Même surface qu'à l'image précédente (profondeur et normale cohérentes) : on accumule.
-        let past = recall(past_uv, n, (params.prev_view_proj * vec4<f32>(world, 1.0)).w);
+        let past = recall(past_uv, n, (params.prev_view_proj * vec4<f32>(world, 1.0)).w - moved.z);
         if past.weight > 0.0 {
             count = past.count + 1.0;
             out_ao.r = mix(past.ao.r, ao.r, 1.0 / min(count, params.tune.z));
             out_ao.g = select(past.ao.g, select(mix(past.ao.g, ao.g, 0.2), ao.g, past.ao.g <= 0.0), ao.g > 0.0);
-            // Reflet net : l'image reflétée est derrière la surface, à la distance du point vu.
+            // Reflet net : l'historique est là où la surface montrait le même point.
             var seen = past;
-            if nr.w < MIRROR_END && out_ao.g > 0.0 {
-                let away = normalize(world - params.camera.xyz);
-                let image_uv = uv + shift(world + away * out_ao.g) - moved;
-                seen = recall(mix(image_uv, past_uv, smoothstep(0.15, MIRROR_END, nr.w)), n, past.z);
+            var most = params.tune.y;
+            if nr.w < MIRROR_END && out_ao.g > 0.0 && params.prev_camera.w > 0.5 {
+                let far = select(out_ao.g, ao.g, ao.g > 0.0);
+                let point = world + reflect(normalize(world - params.camera.xyz), n) * far;
+                let slid = slide(src, Spot(world, n, true), z, step, point);
+                if slid.valid {
+                    let keep = 1.0 - smoothstep(0.3, MIRROR_END, nr.w);
+                    let there = mix(world, slid.there, keep);
+                    let from_uv = uv + slid.by * keep / vec2<f32>(params.full.xy) + shift(there, there - step);
+                    seen = recall(from_uv, n, (params.prev_view_proj * vec4<f32>(there - step, 1.0)).w);
+                    let slipped = length((from_uv - uv) * vec2<f32>(params.full.xy)) + length(step);
+                    if slipped > 0.05 && refl.a > 0.0 {
+                        seen.refl = clip(p, seen.refl);
+                        // Relire entre deux pixels à chaque image étale un peu le détail.
+                        most = mix(most, min(most, SLIDING_FRAMES), min(slipped, 1.0));
+                    }
+                }
             }
             if seen.refl_weight > 0.01 && refl.a > 0.0 {
-                out_refl = mix(seen.refl, refl, 1.0 / min(count, params.tune.y));
+                out_refl = mix(seen.refl, refl, 1.0 / min(count, most));
             }
         }
     }

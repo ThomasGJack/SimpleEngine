@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use glam::{Mat4, Vec3};
 use se_render::{
     Camera3d, DirectionalLight, Frame3d, ImageData, MaterialOverride, ModelData, ModelInstance,
-    OffscreenRenderer, PostSettings, Quality,
+    Mover, OffscreenRenderer, PostSettings, Quality,
 };
 
 const W: u32 = 256;
@@ -639,4 +639,201 @@ fn a_shadow_thinner_than_a_pixel_is_not_lost() {
     // Un seul rayon par pixel, lancé d'un seul point : 1,0 en moyenne. Répartis : 3,0.
     let mean = depth.iter().sum::<i32>() as f32 / depth.len() as f32;
     assert!(mean > 2.0, "ombre perdue, moyenne {mean} : {depth:?}");
+}
+
+/// Grain d'un rectangle (pixels) : écart moyen de chaque pixel à ses quatre voisins.
+fn grain(image: &ImageData, (x0, y0): (u32, u32), (x1, y1): (u32, u32)) -> f32 {
+    let at = |x: u32, y: u32| {
+        let i = ((y * image.width() + x) * 4) as usize;
+        let p = &image.rgba()[i..i + 3];
+        luma([f32::from(p[0]), f32::from(p[1]), f32::from(p[2])])
+    };
+    let mut sum = 0.0;
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let around = at(x - 1, y) + at(x + 1, y) + at(x, y - 1) + at(x, y + 1);
+            sum += (at(x, y) - 0.25 * around).abs();
+        }
+    }
+    sum / ((x1 - x0) * (y1 - y0)) as f32
+}
+
+/// Une voiture brillante suivie par la caméra : sa carrosserie se couvrait de points, et un sol
+/// coloré par une image s'y reflétait en blanc.
+#[test]
+fn a_glossy_object_on_the_move_keeps_a_clean_reflection() {
+    let Ok(mut renderer) = OffscreenRenderer::new(320, 200) else {
+        eprintln!("pas de GPU : test ignoré");
+        return;
+    };
+    if !renderer.gpu().ray_tracing().ray_query {
+        eprintln!("GPU sans ray tracing : test ignoré");
+        return;
+    }
+    // Sol vert, par sa texture seulement.
+    let mut ground = ModelData::plane(400.0, [1.0; 4]);
+    ground.images = vec![ImageData::from_rgba(1, 1, vec![30, 130, 30, 255]).unwrap()];
+    ground.materials[0].base_color_texture = Some(0);
+    let ground = renderer.load_model(&ground).unwrap();
+    let ball = renderer
+        .load_model(&ModelData::sphere(2.0, [1.0; 4]))
+        .unwrap();
+    let post_box = renderer
+        .load_model(&ModelData::cube(1.0, [1.0; 4]))
+        .unwrap();
+    let paint = MaterialOverride {
+        base_color: [0.9, 0.9, 0.9, 1.0],
+        metallic: 1.0,
+        roughness: 0.2,
+        ..MaterialOverride::default()
+    };
+    let mut instances = vec![
+        ModelInstance::new(ground, Mat4::IDENTITY),
+        ModelInstance {
+            material: Some(paint),
+            ..ModelInstance::new(ball, Mat4::IDENTITY)
+        },
+    ];
+    // Poteaux clairs et sombres le long de la route : un reflet très contrasté.
+    for i in -30..60 {
+        for side in [-3.0, 3.0] {
+            let shade = if i % 2 == 0 { 1.0 } else { 0.02 };
+            let at = Vec3::new(side, 1.5, i as f32 * -1.2);
+            instances.push(ModelInstance {
+                tint: [shade, shade, shade, 1.0],
+                ..ModelInstance::new(
+                    post_box,
+                    Mat4::from_translation(at) * Mat4::from_scale(Vec3::new(0.6, 3.0, 0.6)),
+                )
+            });
+        }
+    }
+    let movers = [Mover {
+        instance: 1,
+        key: 7,
+    }];
+    let mut post = PostSettings::preset(Quality::High);
+    post.exposure.auto = false;
+    post.vignette.enabled = false;
+    // 25 m/s, 60 images par seconde.
+    const FRAMES: u32 = 30;
+    let mut drive = |renderer: &mut OffscreenRenderer, i: u32| {
+        let z = -(i as f32) * 25.0 / 60.0;
+        instances[1].transform = Mat4::from_translation(Vec3::new(0.0, 1.0, z));
+        let camera = Camera3d::look_at(Vec3::new(0.0, 1.8, z + 4.0), Vec3::new(0.0, 0.9, z));
+        let f = Frame3d {
+            movers: &movers,
+            dt: 1.0 / 60.0,
+            clear_color: [0.35, 0.45, 0.6, 1.0],
+            ..frame(&instances, post.clone(), camera)
+        };
+        if i + 1 < FRAMES {
+            renderer.draw_3d(&f).unwrap();
+            return None;
+        }
+        let moving = renderer.render_3d(&f).unwrap();
+        let still = Frame3d {
+            continuous: false,
+            ..f
+        };
+        Some((moving, renderer.render_3d(&still).unwrap()))
+    };
+    let (moving, still) = (0..FRAMES).find_map(|i| drive(&mut renderer, i)).unwrap();
+    save("mouvement", &moving);
+    save("mouvement_isole", &still);
+    // Sphère entière, contour exclu.
+    let area = ((118, 55), (202, 135));
+    let noise = grain(&moving, area.0, area.1);
+    let low = mean(&moving, 0.44, 0.62, 0.56, 0.68);
+    // Écart à la même vue calculée d'un coup, sans images précédentes.
+    let mut gap = 0.0;
+    for y in area.0.1..area.1.1 {
+        for x in area.0.0..area.1.0 {
+            let i = ((y * 320 + x) * 4) as usize;
+            for c in i..i + 3 {
+                gap += f32::from(moving.rgba()[c].abs_diff(still.rgba()[c]));
+            }
+        }
+    }
+    gap /= (3 * (area.1.0 - area.0.0) * (area.1.1 - area.0.1)) as f32;
+    println!(
+        "écart {gap:.2}, grain en mouvement {noise:.2}, image isolée {:.2} ; bas de la sphère {low:?}",
+        grain(&still, area.0, area.1)
+    );
+    assert!(noise < 1.35, "reflet couvert de points : {noise}");
+    assert!(gap < 9.0, "reflet traînant ou flou : {gap}");
+    assert!(
+        low[1] > 3.5 * low[0],
+        "le sol vert se reflète vert : {low:?}"
+    );
+}
+
+/// Un relief lointain est affiché simplifié, alors que les rayons voient le modèle complet : il ne
+/// se couvre pas de points d'ombre.
+#[test]
+fn a_simplified_far_hill_does_not_shadow_itself() {
+    let Ok(mut renderer) = OffscreenRenderer::new(320, 200) else {
+        eprintln!("pas de GPU : test ignoré");
+        return;
+    };
+    if !renderer.gpu().ray_tracing().ray_query {
+        eprintln!("GPU sans ray tracing : test ignoré");
+        return;
+    }
+    // Colline bosselée de 200 m, un sommet tous les 2 m.
+    const SIDE: u32 = 101;
+    let height = |x: f32, z: f32| {
+        40.0 * (-(x * x + z * z) / 5000.0).exp()
+            + 0.25 * (x * 0.9).sin() * (z * 0.7).cos()
+            + 0.15 * (x * 0.37 + z * 1.3).sin()
+    };
+    let mut hill = ModelData::plane(200.0, [0.5, 0.5, 0.5, 1.0]);
+    let mesh = &mut hill.meshes[0];
+    let flat = mesh.vertices[0];
+    mesh.vertices.clear();
+    mesh.indices.clear();
+    for k in 0..SIDE * SIDE {
+        let (x, z) = (
+            (k % SIDE) as f32 * 2.0 - 100.0,
+            (k / SIDE) as f32 * 2.0 - 100.0,
+        );
+        let slope = Vec3::new(
+            height(x - 0.1, z) - height(x + 0.1, z),
+            0.2,
+            height(x, z - 0.1) - height(x, z + 0.1),
+        );
+        let mut v = flat;
+        v.position = [x, height(x, z), z];
+        v.normal = slope.normalize().to_array();
+        mesh.vertices.push(v);
+        if k % SIDE + 1 < SIDE && k / SIDE + 1 < SIDE {
+            mesh.indices
+                .extend([k, k + SIDE, k + 1, k + 1, k + SIDE, k + SIDE + 1]);
+        }
+    }
+    let hill = renderer.load_model(&hill).unwrap();
+    let instances = [ModelInstance::new(hill, Mat4::IDENTITY)];
+    let camera = Camera3d::look_at(Vec3::new(0.0, 45.0, 420.0), Vec3::new(0.0, 18.0, 0.0));
+    let mut shot = |simplified: bool| {
+        let mut post = PostSettings::preset(Quality::High);
+        post.exposure.auto = false;
+        post.culling.enabled = simplified;
+        let mut f = frame(
+            &instances,
+            post,
+            Camera3d {
+                fov_y: 0.5,
+                ..camera
+            },
+        );
+        f.light.direction = Vec3::new(-0.8, -0.6, -0.3).normalize();
+        settle(&mut renderer, &f, 12)
+    };
+    let (full, simple) = (shot(false), shot(true));
+    save("colline", &full);
+    save("colline_simplifiee", &simple);
+    let area = ((100, 70), (220, 120));
+    let (a, b) = (grain(&full, area.0, area.1), grain(&simple, area.0, area.1));
+    println!("grain : modèle complet {a:.2}, simplifié {b:.2}");
+    assert!(b < a + 0.3, "points d'ombre : {a} complet, {b} simplifié");
 }
