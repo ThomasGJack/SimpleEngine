@@ -164,6 +164,7 @@ where
 #[must_use]
 pub fn small_planet() -> Body {
     Body {
+        model: None,
         name: "Planète".to_owned(),
         radius: 60_000.0,
         gravity: 9.81,
@@ -519,6 +520,11 @@ fn parts(ship: &Spaceship, id: EntityId) -> Result<Vec<Part>, String> {
         if flame {
             part.push(("Material3d", json!({ "emissive": [6.0, 2.6, 0.9] })));
         }
+        if name == "Plafonnier" {
+            part.push(("Material3d", json!({ "emissive": [2.2, 2.1, 1.9] })));
+            let lamp = json!({ "color": [1.0, 0.95, 0.86], "intensity": 5.0, "range": radius * 2.5, "shadows": false });
+            part.push(("PointLight", lamp));
+        }
         if let Some(shape) = solid {
             part.push(("Collider3d", json_of(&Collider3d::new(shape))?));
         }
@@ -612,10 +618,12 @@ fn cabin_parts(
     // Le nez commence au-dessus des têtes.
     let ceiling = (deck + 3.0).min(top - 0.4);
     let thick = 0.12;
-    let width = 2.0 * radius * (std::f32::consts::PI / SIDES as f32).tan();
+    // Les coins des pans touchent la coque, sans la dépasser.
+    let (half, flat) = (std::f32::consts::PI / SIDES as f32).sin_cos();
+    let width = 2.0 * radius * half;
     for side in 0..SIDES {
         let angle = side as f32 / SIDES as f32 * std::f32::consts::TAU;
-        let out = Vec3::new(angle.sin(), 0.0, angle.cos()) * (radius - thick / 2.0);
+        let out = Vec3::new(angle.sin(), 0.0, angle.cos()) * (radius * flat - thick / 2.0);
         let window = side % 4 == 0;
         let bands: &[(f32, f32)] = if window {
             &[(deck, deck + 0.9), (deck + 2.0, ceiling)]
@@ -649,6 +657,13 @@ fn cabin_parts(
             cube(Vec3::new(width, ceiling - deck, thick)),
         )?;
     }
+    piece(
+        "Plafonnier",
+        stage,
+        (Vec3::Y * (ceiling - 0.25), 0.0, Vec3::new(0.5, 0.06, 0.5)),
+        Some(("@cylindre", [1.0, 0.97, 0.9, 1.0])),
+        None,
+    )?;
     let cone = top - ceiling;
     piece(
         "Nez",
@@ -676,10 +691,10 @@ fn cabin_parts(
 /// Vaisseau absent ou détruit, ordre incomplet ou valeur impossible.
 pub fn fly_command(world: &mut World, request: &FlyRequest) -> Result<Plan, String> {
     let entity = ship_entity(world, request.id)?;
-    let mut flight = world
-        .get::<SpaceFlight>(entity)
-        .cloned()
-        .ok_or("ce vaisseau vient d'apparaître : avancez le jeu d'un tick")?;
+    crate::system::ready(world, entity);
+    let mut flight = world.get::<SpaceFlight>(entity).cloned().ok_or(
+        "ce vaisseau n'est pas prêt : son plan ou le système d'astres est faux (voir space_state)",
+    )?;
     if request.goal.as_deref() == Some("undock") {
         return undock_plan(world, request.id);
     }
@@ -944,8 +959,7 @@ fn describe_ship(
             })
             .collect();
         aboard.sort_by_key(|v| v["id"].as_u64());
-        out["cabin"] =
-            json!({ "gravity": gravity, "door": ship.cabin.map(|c| c.door), "aboard": aboard });
+        out["cabin"] = json!({ "center": center.to_array(), "gravity": gravity, "door": ship.cabin.map(|c| c.door), "aboard": aboard });
     }
     if let Goal::Dock { target } = flight.pilot.goal
         && !matches!(flight.pilot.phase, Phase::Done)

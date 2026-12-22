@@ -89,7 +89,7 @@ pub use three::{
     MAX_SHADOWED_POINT_LIGHTS, MAX_SURFACE_LAYERS, MAX_TANK_LAYERS, MassiveRenderer, MassiveStats,
     MaterialData, MaterialOverride, MeshData, ModelData, ModelId, ModelInstance, MorphTarget,
     MotionBlur, Mover, NatureRenderer, NodeData, NprStyle, ORIGIN_REACH, ORIGIN_STEP,
-    ParticleParams, ParticleSystem, PointLight, PostSettings, ProbeGrid, Quality,
+    ParticleParams, ParticleSystem, PlanetBelow, PointLight, PostSettings, ProbeGrid, Quality,
     RayTracingSettings, RayTracingStats, ReflectionProbe, Reflections, Renderer3d, SHADOW_MAP_SIZE,
     ScatterInstance, ScatterSettings, ShaderId, ShadingModel, ShadowFilter, Shadows, SimpleEffect,
     Skeleton, SkinData, SkinVertex, Sky, Ssao, Ssr, StereoEye, StyleMode, StyleSettings,

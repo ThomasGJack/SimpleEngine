@@ -23,6 +23,10 @@ pub struct Body {
     /// Air, s'il y en a.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub air: Option<Air>,
+    /// Modèle affiché, un globe de 1 m de diamètre. Par défaut `@planete_bleue` si l'astre a
+    /// de l'air, `@planete_grise` sinon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     /// Astre autour duquel il tourne ; absent pour le centre du système.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub around: Option<String>,
@@ -303,6 +307,7 @@ impl Sky {
 #[must_use]
 pub fn earth() -> Body {
     Body {
+        model: None,
         name: "Terre".to_owned(),
         radius: 6_371_000.0,
         gravity: 9.820_25,
@@ -317,6 +322,7 @@ pub fn earth() -> Body {
 #[must_use]
 pub fn moon() -> Body {
     Body {
+        model: None,
         name: "Lune".to_owned(),
         radius: 1_737_400.0,
         gravity: 1.624_2,

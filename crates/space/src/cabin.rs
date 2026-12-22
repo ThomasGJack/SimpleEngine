@@ -235,6 +235,9 @@ pub fn board(
 /// Pas de vaisseau ou pas d'intérieur.
 pub fn berth(world: &mut World, ship: EntityId, at: Option<Vec3>) -> Result<DVec3, String> {
     let found = se_ecs::find_entity(world, ship);
+    if let Some(entity) = found {
+        crate::system::ready(world, entity);
+    }
     let vessel = found
         .and_then(|e| world.get::<Spaceship>(e))
         .ok_or_else(|| format!("l'entité {} n'est pas un vaisseau", ship.0))?;
@@ -244,9 +247,9 @@ pub fn berth(world: &mut World, ship: EntityId, at: Option<Vec3>) -> Result<DVec
             ship.0
         )
     })?;
-    let number = found
-        .and_then(|e| world.get::<SpaceFlight>(e)?.bay)
-        .ok_or("ce vaisseau vient d'apparaître : avancez le jeu d'un tick")?;
+    let number = found.and_then(|e| world.get::<SpaceFlight>(e)?.bay).ok_or(
+        "ce vaisseau n'est pas prêt : son plan ou le système d'astres est faux (voir space_state)",
+    )?;
     Ok(bay(number) + at.unwrap_or(cabin.door).as_dvec3())
 }
 

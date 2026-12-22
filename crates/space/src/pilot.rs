@@ -432,6 +432,18 @@ impl Pilot {
     /// Du voisinage de la cible jusqu'au contact, vitesse relative toujours sous contrôle.
     fn approach(&mut self, view: &View<'_>, target: &Target, controls: &mut Controls) {
         let me = &view.state.motion;
+        // Trop lourd pour ses petits propulseurs : l'étage du bas a fini son travail, si le
+        // reste sait encore rentrer.
+        let clumsy = view.plan.thrusters > 0.0 && view.plan.thrusters / view.mass < 0.1;
+        if clumsy && view.state.dropped + 1 < view.plan.stages.len() {
+            let mut lighter = view.state.clone();
+            lighter.dropped += 1;
+            let around = (view.mu() / me.position.length()).sqrt();
+            let share = if view.body.air.is_some() { 0.15 } else { 2.2 };
+            if view.plan.delta_v(&lighter) > 100.0 + share * around {
+                controls.separate = !view.state.separating;
+            }
+        }
         let nose = view.state.attitude * DVec3::Y;
         let half = view.plan.length(view.state) / 2.0;
         let small = (view.plan.thrusters / view.mass).max(1e-3);
@@ -485,19 +497,21 @@ impl Pilot {
         let carried = view.body.surface_velocity(me.position);
         let sinking = me.velocity - carried;
         let top = view.body.air.map_or(0.0, |a| a.top);
+        // Point le plus bas voulu : dans l'air dense, ou sous le sol sans air.
+        let low = view.body.radius + if top > 0.0 { top * 0.25 } else { -20_000.0 };
         match self.phase {
             Phase::Start => {
+                let orbit = view.orbit();
+                let falling = orbit.eccentricity < 1.0 && orbit.lowest() <= low;
                 self.phase = if view.state.landed {
                     Phase::Done
-                } else if view.height > top.max(20_000.0) {
+                } else if view.height > top && !falling {
                     Phase::Deorbit
                 } else {
                     Phase::Entry
                 };
             }
             Phase::Deorbit => {
-                // Le point le plus bas descend dans l'air dense, ou sous le sol sans air.
-                let low = view.body.radius + if top > 0.0 { top * 0.25 } else { -20_000.0 };
                 let orbit = view.orbit();
                 if orbit.eccentricity < 1.0 && orbit.lowest() <= low {
                     self.phase = Phase::Entry;

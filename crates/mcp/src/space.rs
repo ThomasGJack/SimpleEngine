@@ -103,7 +103,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "space_state",
-            description: "Mesure le ciel et les vaisseaux (un seul avec `id`) : altitude, vitesse, orbite (point bas, point haut, durée d'un tour en minutes, inclinaison), carburant, réserve de vitesse delta_v, étages, température de la coque, g ressentis, étape de l'ordinateur de bord et sa difficulté éventuelle, amarrage, passagers avec leur place à bord.",
+            description: "Mesure le ciel et les vaisseaux (un seul avec `id`) : altitude, vitesse, orbite (point bas, point haut, durée d'un tour en minutes, inclinaison), carburant, réserve de vitesse delta_v, étages, température de la coque, g ressentis, étape de l'ordinateur de bord et sa difficulté éventuelle, amarrage, passagers avec leur place à bord. Pour une capture de l'intérieur, `eye` et `look_at` = cabin.center + un point dans les axes du vaisseau.",
             schema: object(json!({ "id": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Permission::Read,
         },

@@ -1,5 +1,5 @@
 //! Modèles intégrés au moteur, utilisables sans fichier : `@sapin`, `@arbre`, `@cube`, `@plan`,
-//! `@sphere`, `@cylindre`, `@cone`, `@planete` (sphère très fine), et les meubles de [`super::furniture`].
+//! `@sphere`, `@cylindre`, `@cone`, `@planete_bleue`, `@planete_grise`, et les meubles de [`super::furniture`].
 //! Pratiques pour l'IA (forêt de test en une ligne) et pour les tests.
 
 use std::f32::consts::TAU;
@@ -10,8 +10,8 @@ use super::furniture::{self, FURNITURE};
 use super::{MaterialData, MeshData, ModelData, Vertex3d};
 
 /// Noms des modèles intégrés acceptés par [`ModelData::builtin`].
-pub const BUILTIN_MODELS: [&str; 32] = {
-    let mut names = ["@sapin"; 32];
+pub const BUILTIN_MODELS: [&str; 33] = {
+    let mut names = ["@sapin"; 33];
     names[1] = "@arbre";
     names[2] = "@feuillu";
     names[3] = "@cube";
@@ -19,10 +19,11 @@ pub const BUILTIN_MODELS: [&str; 32] = {
     names[5] = "@sphere";
     names[6] = "@cylindre";
     names[7] = "@cone";
-    names[8] = "@planete";
+    names[8] = "@planete_bleue";
+    names[9] = "@planete_grise";
     let mut i = 0;
     while i < FURNITURE.len() {
-        names[9 + i] = FURNITURE[i].0;
+        names[10 + i] = FURNITURE[i].0;
         i += 1;
     }
     names
@@ -41,12 +42,8 @@ impl ModelData {
             "@sphere" => Some(Self::sphere(1.0, [0.8, 0.8, 0.8, 1.0])),
             "@cylindre" => Some(Self::tapered("@cylindre", 0.5)),
             "@cone" => Some(Self::tapered("@cone", 0.0)),
-            "@planete" => Some(Self::globe(
-                "@planete",
-                1.0,
-                [0.8, 0.8, 0.8, 1.0],
-                (256, 512),
-            )),
+            "@planete_bleue" => Some(super::planet::planet(name, true)),
+            "@planete_grise" => Some(super::planet::planet(name, false)),
             _ => furniture::furniture(name),
         }
     }

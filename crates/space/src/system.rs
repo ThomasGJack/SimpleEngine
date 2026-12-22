@@ -123,6 +123,21 @@ struct Flying {
 
 /// Système exclusif : un tick de l'espace.
 pub fn space_step(world: &mut World) {
+    tick_space(world, true);
+}
+
+/// Prépare tout de suite un vaisseau qui vient d'apparaître (état de vol, intérieur), sans que
+/// le temps avance : un ordre peut suivre sa création.
+pub(crate) fn ready(world: &mut World, ship: Entity) {
+    let new = world.get::<Spaceship>(ship).is_some_and(|s| {
+        (world.get::<SpaceFlight>(ship)).is_none_or(|f| s.cabin.is_some() && f.bay.is_none())
+    });
+    if new {
+        tick_space(world, false);
+    }
+}
+
+fn tick_space(world: &mut World, moving: bool) {
     let Some((holder, system, mut clock)) = system_of(world) else {
         return;
     };
@@ -147,7 +162,7 @@ pub fn space_step(world: &mut World) {
             world,
             &mut report,
             (holder, &system, &mut clock),
-            (home, fresh),
+            (home, fresh, moving),
         );
     }
     world.insert_resource(report);
@@ -157,7 +172,7 @@ fn advance(
     world: &mut World,
     report: &mut SpaceReport,
     (holder, system, clock): (Entity, &SpaceSystem, &mut SpaceClock),
-    (home, fresh): (usize, bool),
+    (home, fresh, moving): (usize, bool, bool),
 ) {
     let rules = world
         .get_resource::<SpaceRules>()
@@ -189,7 +204,7 @@ fn advance(
     } else {
         system.warp.min(1.0)
     };
-    let wanted = dt * warp;
+    let wanted = if moving { dt * warp } else { 0.0 };
     let mut done = 0.0;
     for _ in 0..MAX_STEPS {
         let left = wanted - done;
@@ -210,10 +225,12 @@ fn advance(
         now += h;
         done += h;
     }
-    report.warp = if dt > 0.0 { done / dt } else { 0.0 };
+    if moving {
+        report.warp = if dt > 0.0 { done / dt } else { 0.0 };
+    }
 
     // L'horloge ne change que si le temps change d'allure : rien à renvoyer aux clients sinon.
-    if (clock.at(tick + 1.0) - now).abs() > 1e-6 || (clock.rate - done).abs() > 1e-9 {
+    if moving && ((clock.at(tick + 1.0) - now).abs() > 1e-6 || (clock.rate - done).abs() > 1e-9) {
         *clock = SpaceClock {
             time: now,
             tick: tick + 1.0,

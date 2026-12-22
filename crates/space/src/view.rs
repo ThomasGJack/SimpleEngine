@@ -2,9 +2,9 @@
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::{DQuat, DVec3};
+use glam::{DQuat, DVec3, Vec3};
 use se_core::PreviousTransform3d;
-use se_ecs::{LocalTransform, Transform3d};
+use se_ecs::{Camera3d, LocalTransform, Transform3d};
 
 use crate::cabin::{bay, bay_around, set_zones};
 use crate::components::{SpaceClock, SpaceFlight, SpaceSystem, SpaceTrack, Spaceship};
@@ -14,7 +14,11 @@ use crate::system::{nose_transform, system_of};
 
 /// Passagers déplacés de leur baie à leur vaisseau le temps d'une image.
 #[derive(Debug, Default)]
-pub struct Aboard(Vec<(Entity, Transform3d, Option<PreviousTransform3d>)>);
+pub struct Aboard {
+    people: Vec<(Entity, Transform3d, Option<PreviousTransform3d>)>,
+    /// Points que regardent les caméras à bord.
+    targets: Vec<(Entity, Vec3)>,
+}
 
 struct Vessel {
     center: DVec3,
@@ -81,21 +85,35 @@ pub fn show_aboard(world: &mut World) -> Aboard {
         }
     }
     let mut originals = Vec::with_capacity(moved.len());
+    let mut targets = Vec::new();
     for (entity, (t, before), (shown, previous)) in moved {
         originals.push((entity, t, before));
-        let mut entity = world.entity_mut(entity);
-        entity.insert(shown);
+        let mut seen = world.entity_mut(entity);
+        seen.insert(shown);
         if let Some(previous) = previous {
-            entity.insert(previous);
+            seen.insert(previous);
+        }
+        // Le point regardé est lui aussi dans la baie.
+        if let Some(mut camera) = seen.get_mut::<Camera3d>()
+            && let Some(target) = camera.target
+            && let Some(center) = bay_around(target.as_dvec3())
+            && let Some(ship) = ships.iter().find(|s| s.center == center)
+        {
+            let there = carried(&ship.now, center, &Transform3d::at(target.as_dvec3()));
+            camera.target = Some(there.position().as_vec3());
+            targets.push((entity, target));
         }
     }
-    Aboard(originals)
+    Aboard {
+        people: originals,
+        targets,
+    }
 }
 
 impl Aboard {
     /// Remet chacun dans sa baie.
     pub fn leave(self, world: &mut World) {
-        for (entity, t, before) in self.0 {
+        for (entity, t, before) in self.people {
             let Ok(mut entity) = world.get_entity_mut(entity) else {
                 continue;
             };
@@ -104,12 +122,17 @@ impl Aboard {
                 entity.insert(before);
             }
         }
+        for (entity, target) in self.targets {
+            if let Some(mut camera) = world.get_mut::<Camera3d>(entity) {
+                camera.target = Some(target);
+            }
+        }
     }
 
     /// Personne n'est à bord.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.people.is_empty()
     }
 }
 
@@ -122,6 +145,29 @@ pub fn shown_position(world: &mut World, t: &Transform3d) -> Transform3d {
     (vessels(world).iter())
         .find(|s| s.center == center)
         .map_or(*t, |s| carried(&s.now, center, t))
+}
+
+/// Point de vue libre `point`, pour l'image prise `alpha` entre les deux derniers ticks. Un point
+/// d'une baie est vu depuis le vaisseau ; un point à moins de 2 km d'un vaisseau garde sa place
+/// par rapport à lui, sinon un vaisseau en orbite, qui fait 380 m par tick, serait déjà loin.
+#[must_use]
+pub fn free_view(world: &mut World, point: DVec3, alpha: f32) -> Transform3d {
+    let ships = vessels(world);
+    let shown = |s: &Vessel| s.before.lerp(&s.now, alpha);
+    if let Some(center) = bay_around(point) {
+        return (ships.iter().find(|s| s.center == center)).map_or(Transform3d::at(point), |s| {
+            carried(&shown(s), center, &Transform3d::at(point))
+        });
+    }
+    let near = ships
+        .iter()
+        .map(|s| (s.now.position().distance(point), s))
+        .filter(|(d, _)| *d < 2_000.0)
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    match near {
+        Some((_, s)) => Transform3d::at(point + shown(s).position() - s.now.position()),
+        None => Transform3d::at(point),
+    }
 }
 
 /// Client : place chaque vaisseau sur sa trajectoire au tick affiché `tick`, et donne à la
@@ -174,8 +220,10 @@ pub struct Horizon {
     pub radius: f64,
     /// Orientation de l'astre dans le monde du jeu : Y vers son nord.
     pub turn: DQuat,
-    /// Hauteur de l'atmosphère (m) ; 0 sans air.
+    /// Hauteur (m) où l'air est e fois moins dense ; 0 sans air.
     pub air: f64,
+    /// Modèle affiché.
+    pub model: String,
     /// C'est l'astre où se trouve le centre du monde.
     pub home: bool,
 }
@@ -200,7 +248,16 @@ pub fn horizons(world: &mut World, tick: f64) -> Vec<Horizon> {
             radius: b.radius,
             turn: frame.turn.inverse()
                 * DQuat::from_rotation_y((b.spin() * time) % std::f64::consts::TAU),
-            air: b.air.map_or(0.0, |a| a.top),
+            air: b.air.map_or(0.0, |a| a.scale),
+            model: b.model.clone().unwrap_or_else(|| {
+                let blue = b.air.is_some();
+                if blue {
+                    "@planete_bleue"
+                } else {
+                    "@planete_grise"
+                }
+                .to_owned()
+            }),
             home: i == home,
         })
         .collect()
