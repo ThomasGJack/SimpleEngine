@@ -380,3 +380,35 @@ fn ai_checks_and_tunes_the_sounds_of_the_world() {
     assert_eq!(console["world"]["steps"], 1.0);
     std::fs::remove_dir_all(&h.assets).unwrap();
 }
+
+/// Bruit de la casse, refait par l'IA : une vitre créée, frappée puis écoutée, sans script.
+#[test]
+fn ai_breaks_a_window_and_hears_it() {
+    let mut h = Harness::new("casse");
+    se_physics::register_physics3d_components(&mut h.engine.registry).unwrap();
+    se_destruction::register_destruction_components(&mut h.engine.registry).unwrap();
+    se_liquid::install_liquids(&mut h.engine);
+    se_destruction::install_physics_with_destruction(
+        &mut h.engine,
+        se_physics::Physics3dConfig::default(),
+    );
+    se_audio::contact::install_world_sounds(&mut h.engine).unwrap();
+    let made = json_of(&h.ok("destruction_object", json!({ "kind": "pane" })));
+    let id = made["id"].as_u64().unwrap();
+    h.engine.run_ticks(2);
+    h.ok(
+        "destruction_hit",
+        json!({ "id": id, "speed": 12, "mass": 5 }),
+    );
+    h.engine.run_ticks(3);
+    let sounds = json_of(&h.ok("world_sounds", json!({ "limit": 64 })));
+    let list = sounds["latest_first"].as_array().unwrap();
+    let broken = list.iter().find(|s| s["kind"] == "break").unwrap();
+    assert_eq!(broken["bodies"][0]["material"], "glass", "{broken}");
+    assert!(broken["burst"]["pieces"].as_u64().unwrap() > 1, "{broken}");
+    assert!(broken["level"].as_f64().unwrap() > 80.0, "{broken}");
+    h.ok("set_world_sounds", json!({ "breaks": 0.5 }));
+    let console = json_of(&h.ok("audio_console", json!({})));
+    assert_eq!(console["world"]["breaks"], 0.5, "{console}");
+    std::fs::remove_dir_all(&h.assets).unwrap();
+}

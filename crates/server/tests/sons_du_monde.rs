@@ -177,6 +177,44 @@ fn a_player_hears_the_crate_that_falls_on_the_server() {
         steps.iter().all(|s| s.bodies[1].material == "steel"),
         "{steps:?}"
     );
+
+    // Une vitre casse au serveur : le joueur l'entend casser, puis ses éclats tomber.
+    let world = &mut s.game.engine.world;
+    let at = world.get::<Transform3d>(player).unwrap().translation + Vec3::new(3.0, 1.0, 0.0);
+    let pane = se_command::EntityId(900_001);
+    world.spawn((
+        pane,
+        Transform3d::from_xyz(at.x, at.y, at.z),
+        Collider3d {
+            density: 2500.0,
+            ..Collider3d::new(ColliderShape3d::Box {
+                half_extents: Vec3::new(0.5, 0.5, 0.002),
+            })
+        },
+        made_of("glass"),
+        se_destruction::Breakable::default(),
+        Replicated,
+    ));
+    assert!(!s.run(0.3, MoveInput::default(), |_| false));
+    let shot = se_destruction::HitRequest {
+        id: Some(pane),
+        speed: Some(12.0),
+        mass: Some(5.0),
+        ..se_destruction::HitRequest::default()
+    };
+    se_destruction::hit(&mut s.game.engine.world, &shot).unwrap();
+    assert!(
+        s.run(8.0, MoveInput::default(), |s| {
+            !s.heard(WorldSoundKind::Break).is_empty()
+                && s.heard(WorldSoundKind::Impact)
+                    .iter()
+                    .any(|i| i.bodies.iter().any(|b| b.material == "glass"))
+        }),
+        "la vitre casse en silence"
+    );
+    let broken = s.heard(WorldSoundKind::Break).remove(0);
+    assert_eq!(broken.bodies[0].material, "glass");
+    assert!(broken.burst.unwrap().pieces > 1, "{broken:?}");
     // Tout est joué au fur et à mesure.
     let mut sounds = s.session.engine.world.resource_mut::<WorldSounds>();
     assert!(sounds.take().is_empty());
