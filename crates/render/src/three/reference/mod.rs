@@ -101,6 +101,8 @@ pub(crate) struct MeshSurface {
     pub emissive: [f32; 3],
     /// Image du modèle utilisée comme texture de couleur.
     pub texture: Option<usize>,
+    /// Couleur moyenne (linéaire) de cette image, pour les rayons qui ne la lisent pas.
+    pub texture_color: [f32; 4],
 }
 
 /// Maillage d'une instance : tampons du GPU et matériau.

@@ -447,6 +447,11 @@ pub(super) fn override_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::B
     })
 }
 
+/// Couleur moyenne d'un maillage, texture comprise : celle que voient les rayons.
+fn mean_color(s: &MeshSurface) -> [f32; 4] {
+    std::array::from_fn(|c| s.base_color[c] * s.texture_color[c])
+}
+
 /// Matériau `index` du modèle, tel que lu par l'image de référence.
 pub(super) fn mesh_surface(model: &ModelData, index: usize) -> MeshSurface {
     let default = crate::three::model::MaterialData::default();
@@ -457,6 +462,7 @@ pub(super) fn mesh_surface(model: &ModelData, index: usize) -> MeshSurface {
         roughness: m.roughness,
         emissive: m.emissive,
         texture: m.base_color_texture,
+        texture_color: hlod::texture_color(m, &model.images),
     }
 }
 
@@ -620,6 +626,7 @@ impl Renderer3d {
                 Some(buffers) => buffers,
                 None => mesh_buffers(device, mesh, self.rt.is_some()),
             };
+            let surface = mesh_surface(model, mesh.material);
             meshes.push(GpuMesh {
                 vertices,
                 indices,
@@ -633,11 +640,8 @@ impl Renderer3d {
                     })
                 }),
                 morph,
-                base_color: model
-                    .materials
-                    .get(mesh.material)
-                    .map_or([0.8; 4], |m| m.base_color),
-                surface: mesh_surface(model, mesh.material),
+                base_color: mean_color(&surface),
+                surface,
             });
         }
         Ok(meshes)
@@ -764,26 +768,28 @@ impl Renderer3d {
                 meshes: level
                     .meshes
                     .iter()
-                    .map(|mesh| GpuMesh {
-                        vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                            label: Some("se_render.lod_vertices"),
-                            contents: bytemuck::cast_slice(&mesh.vertices),
-                            usage: wgpu::BufferUsages::VERTEX,
-                        }),
-                        indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                            label: Some("se_render.lod_indices"),
-                            contents: bytemuck::cast_slice(&mesh.indices),
-                            usage: wgpu::BufferUsages::INDEX,
-                        }),
-                        index_count: mesh.indices.len() as u32,
-                        material: mesh.material,
-                        skin: None,
-                        morph: None,
-                        base_color: model
-                            .materials
-                            .get(mesh.material)
-                            .map_or([0.8; 4], |m| m.base_color),
-                        surface: mesh_surface(model, mesh.material),
+                    .map(|mesh| {
+                        let surface = mesh_surface(model, mesh.material);
+                        GpuMesh {
+                            vertices: device.create_buffer_init(
+                                &wgpu::util::BufferInitDescriptor {
+                                    label: Some("se_render.lod_vertices"),
+                                    contents: bytemuck::cast_slice(&mesh.vertices),
+                                    usage: wgpu::BufferUsages::VERTEX,
+                                },
+                            ),
+                            indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                                label: Some("se_render.lod_indices"),
+                                contents: bytemuck::cast_slice(&mesh.indices),
+                                usage: wgpu::BufferUsages::INDEX,
+                            }),
+                            index_count: mesh.indices.len() as u32,
+                            material: mesh.material,
+                            skin: None,
+                            morph: None,
+                            base_color: mean_color(&surface),
+                            surface,
+                        }
                     })
                     .collect(),
                 error: level.error,

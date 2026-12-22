@@ -1,18 +1,24 @@
 // Phase 104 — débruitage des effets ray tracés : accumulation temporelle reprojetée, puis
 // filtre spatial « à trous » (3×3 à pas croissant) guidé par la profondeur et les normales.
-// Canaux : reflets (rgba, prémultipliés par la part touchée) et occlusion (r).
+// Canaux : reflets (rgba, prémultipliés par la part touchée), occlusion (r) et distance du point vu
+// dans le reflet (g). L'historique suit les objets qui bougent, et un reflet net suit l'image
+// reflétée plutôt que la surface.
 
 struct Params {
     inv_view_proj: mat4x4<f32>,
     view_proj: mat4x4<f32>,
+    // Sans la gigue de l'anticrénelage, comme la suivante.
+    steady_view_proj: mat4x4<f32>,
     prev_view_proj: mat4x4<f32>,
+    // Position (xyz) ; w : largeur d'un texel à 1 m de la caméra (m).
+    camera: vec4<f32>,
     // Taille des textures RT (l, h), facteur vers le G-buffer (1 ou 2), drapeaux (1 = reset, 2 = image
     // unique : taches isolées des reflets retirées).
     size: vec4<u32>,
     // x : pas du filtre (px), y : images max accumulées (reflets), z : idem (AO),
     // w : 1 = image path tracée (pas de canal AO, pas de garde de rugosité).
     tune: vec4<f32>,
-    // Taille du G-buffer (l, h).
+    // Taille du G-buffer (l, h), 1 = vitesse des objets connue, 1 = surfaces lisses seulement.
     full: vec4<u32>,
 };
 
@@ -27,6 +33,7 @@ struct Params {
 @group(0) @binding(8) var refl_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(9) var ao_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(10) var meta_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(11) var velocity_tex: texture_2d<f32>;
 
 fn source_pixel(p: vec2<i32>) -> vec2<i32> {
     return min(p * i32(params.size.z), vec2<i32>(params.full.xy) - vec2<i32>(1));
@@ -73,6 +80,87 @@ fn without_specks(p: vec2<i32>, refl: vec4<f32>, roughness: f32) -> vec4<f32> {
     return vec4<f32>(refl.rgb * min(1.0, top.y / max(own, 1e-6)), refl.a);
 }
 
+//#smooth
+// Rugosité au-delà de laquelle un reflet suit la surface.
+const MIRROR_END: f32 = 0.35;
+
+// Déplacement à l'écran du point `world` depuis l'image précédente. Nul quand la caméra ne bouge
+// pas : relire l'historique entre deux pixels, image après image, le rendrait flou.
+fn shift(world: vec3<f32>) -> vec2<f32> {
+    let a = params.steady_view_proj * vec4<f32>(world, 1.0);
+    let b = params.prev_view_proj * vec4<f32>(world, 1.0);
+    let moved = b.xy / max(b.w, 1e-4) - a.xy / max(a.w, 1e-4);
+    return vec2<f32>(moved.x, -moved.y) * 0.5;
+}
+
+// Normale sur deux nombres (projection octaédrique).
+fn fold(n: vec3<f32>) -> vec2<f32> {
+    let p = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
+    let turned = (1.0 - abs(p.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), p >= vec2<f32>(0.0));
+    return select(p, turned, n.z < 0.0);
+}
+
+fn unfold(p: vec2<f32>) -> vec3<f32> {
+    var n = vec3<f32>(p, 1.0 - abs(p.x) - abs(p.y));
+    let t = max(-n.z, 0.0);
+    n.x -= select(-t, t, n.x >= 0.0);
+    n.y -= select(-t, t, n.y >= 0.0);
+    return normalize(n);
+}
+
+// Vrai pour un pixel que cette passe laisse à l'autre résolution.
+fn left_out(src: vec2<i32>) -> bool {
+    return params.full.w != 0u && textureLoad(normal_tex, src, 0).w >= SMOOTH;
+}
+
+struct Past {
+    // Part des quatre voisins encore valables (0 : rien à garder).
+    weight: f32,
+    count: f32,
+    z: f32,
+    refl: vec4<f32>,
+    // Part des voisins qui ont un reflet.
+    refl_weight: f32,
+    ao: vec2<f32>,
+};
+
+// Historique vu en `uv`, sur la même surface : normale proche, profondeur `z`.
+fn recall(uv: vec2<f32>, n: vec3<f32>, z: f32) -> Past {
+    var out: Past;
+    out.z = z;
+    let size = vec2<i32>(params.size.xy);
+    // Le texel q a été tracé au pixel q × facteur du G-buffer.
+    let at = (uv * vec2<f32>(params.full.xy) - 0.5) / f32(params.size.z);
+    let base = vec2<i32>(floor(at));
+    let f = at - floor(at);
+    for (var k = 0; k < 4; k++) {
+        let o = vec2<i32>(k & 1, k >> 1u);
+        let q = base + o;
+        if any(q < vec2<i32>(0)) || any(q >= size) {
+            continue;
+        }
+        let m = textureLoad(meta_hist, q, 0);
+        if m.y <= 0.0 || abs(m.x - z) > 0.03 * z + 0.02 || dot(unfold(m.zw), n) < 0.85 {
+            continue;
+        }
+        let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
+        out.weight += w;
+        out.count += w * m.y;
+        let refl = textureLoad(refl_hist, q, 0);
+        out.refl_weight += select(0.0, w, refl.a > 0.0);
+        out.refl += w * refl;
+        out.ao += w * textureLoad(ao_hist, q, 0).rg;
+    }
+    if out.weight < 0.01 {
+        out.weight = 0.0;
+        return out;
+    }
+    out.count /= out.weight;
+    out.refl /= max(out.refl_weight, 1e-6);
+    out.ao /= out.weight;
+    return out;
+}
+
 @compute @workgroup_size(8, 8)
 fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
     let size = params.size.xy;
@@ -80,41 +168,51 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let p = vec2<i32>(id.xy);
-    let ao = textureLoad(ao_in, p, 0).r;
+    let ao = textureLoad(ao_in, p, 0).rg;
     let src = source_pixel(p);
     let refl = without_specks(p, textureLoad(refl_in, p, 0), textureLoad(normal_tex, src, 0).w);
     let d = textureLoad(depth_tex, src, 0).r;
-    if d >= 1.0 {
+    if d >= 1.0 || left_out(src) {
         textureStore(refl_out, p, refl);
-        textureStore(ao_out, p, vec4<f32>(ao));
+        textureStore(ao_out, p, vec4<f32>(ao, 0.0, 0.0));
         textureStore(meta_out, p, vec4<f32>(-1.0, 0.0, 0.0, 0.0));
         return;
     }
     let world = world_at(src, d);
     let z = (params.view_proj * vec4<f32>(world, 1.0)).w;
+    let nr = textureLoad(normal_tex, src, 0);
+    let n = normalize(nr.xyz);
     var count = 1.0;
     var out_refl = refl;
     var out_ao = ao;
-    let prev = params.prev_view_proj * vec4<f32>(world, 1.0);
-    if (params.size.w & 1u) == 0u && prev.w > 0.0 {
-        let ndc = prev.xyz / prev.w;
-        let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-        let q = vec2<i32>(floor(uv * vec2<f32>(size)));
-        if all(q >= vec2<i32>(0)) && all(q < vec2<i32>(size)) {
-            let m = textureLoad(meta_hist, q, 0);
-            // Même surface qu'à l'image précédente (profondeur cohérente) : on accumule.
-            if m.y > 0.0 && abs(m.x - prev.w) < 0.03 * prev.w + 0.02 {
-                count = m.y + 1.0;
-                let a_refl = 1.0 / min(count, params.tune.y);
-                let a_ao = 1.0 / min(count, params.tune.z);
-                out_refl = mix(textureLoad(refl_hist, q, 0), refl, a_refl);
-                out_ao = mix(textureLoad(ao_hist, q, 0).r, ao, a_ao);
+    if (params.size.w & 1u) == 0u {
+        var moved = vec2<f32>(0.0);
+        if params.full.z != 0u {
+            moved = textureLoad(velocity_tex, src, 0).xy;
+        }
+        let uv = (vec2<f32>(src) + 0.5) / vec2<f32>(params.full.xy);
+        let past_uv = uv + shift(world) - moved;
+        // Même surface qu'à l'image précédente (profondeur et normale cohérentes) : on accumule.
+        let past = recall(past_uv, n, (params.prev_view_proj * vec4<f32>(world, 1.0)).w);
+        if past.weight > 0.0 {
+            count = past.count + 1.0;
+            out_ao.r = mix(past.ao.r, ao.r, 1.0 / min(count, params.tune.z));
+            out_ao.g = select(past.ao.g, select(mix(past.ao.g, ao.g, 0.2), ao.g, past.ao.g <= 0.0), ao.g > 0.0);
+            // Reflet net : l'image reflétée est derrière la surface, à la distance du point vu.
+            var seen = past;
+            if nr.w < MIRROR_END && out_ao.g > 0.0 {
+                let away = normalize(world - params.camera.xyz);
+                let image_uv = uv + shift(world + away * out_ao.g) - moved;
+                seen = recall(mix(image_uv, past_uv, smoothstep(0.15, MIRROR_END, nr.w)), n, past.z);
+            }
+            if seen.refl_weight > 0.01 && refl.a > 0.0 {
+                out_refl = mix(seen.refl, refl, 1.0 / min(count, params.tune.y));
             }
         }
     }
     textureStore(refl_out, p, out_refl);
-    textureStore(ao_out, p, vec4<f32>(out_ao));
-    textureStore(meta_out, p, vec4<f32>(z, min(count, 255.0), 0.0, 0.0));
+    textureStore(ao_out, p, vec4<f32>(out_ao, 0.0, 0.0));
+    textureStore(meta_out, p, vec4<f32>(z, min(count, 255.0), fold(n)));
 }
 
 @compute @workgroup_size(8, 8)
@@ -125,22 +223,28 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let center_refl = textureLoad(refl_in, p, 0);
-    let center_ao = textureLoad(ao_in, p, 0).r;
+    let center_ao = textureLoad(ao_in, p, 0).rg;
     let z = view_depth(p);
-    if z < 0.0 {
+    if z < 0.0 || left_out(source_pixel(p)) {
         textureStore(refl_out, p, center_refl);
-        textureStore(ao_out, p, vec4<f32>(center_ao));
+        textureStore(ao_out, p, vec4<f32>(center_ao, 0.0, 0.0));
         return;
     }
     let nr = textureLoad(normal_tex, source_pixel(p), 0);
     let n = normalize(nr.xyz);
     let path = params.tune.w > 0.5;
-    // Reflets presque miroirs : un rayon suffit, le filtre ne ferait que les flouter.
-    let refl_spread = select(smoothstep(0.1, 0.45, nr.w), 1.0, path);
     let step = i32(params.tune.x);
+    // Un reflet se lisse sur la tache que la rugosité étale à l'écran, d'autant plus petite que le
+    // point reflété est près de la surface ; un miroir reste net.
+    let alpha = nr.w * nr.w;
+    let away = distance(world_at(source_pixel(p), textureLoad(depth_tex, source_pixel(p), 0).r), params.camera.xyz);
+    let lobe = alpha * center_ao.g / max(center_ao.g + away, 1e-3) / params.camera.w;
+    let refl_spread = select(clamp(0.5 * lobe / params.tune.x, 0.0, 1.0), 1.0, path);
+    // Surface courbe : un voisin tourné de plus que cette tache voit autre chose.
+    let turn = 0.5 * alpha + 0.01;
     let kernel = array<f32, 3>(0.25, 0.5, 0.25);
     var sum_refl = vec4<f32>(0.0);
-    var sum_ao = 0.0;
+    var sum_ao = vec2<f32>(0.0);
     var w_refl = 0.0;
     var w_ao = 0.0;
     for (var j = -1; j <= 1; j++) {
@@ -156,13 +260,16 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
             let wn = pow(max(dot(n, nq), 0.0), 32.0);
             let w = k * wd * wn;
             let center = i == 0 && j == 0;
-            let wr = select(w * refl_spread, k, center);
-            sum_refl += textureLoad(refl_in, q, 0) * wr;
+            let bent = select(exp(-2.0 * max(1.0 - dot(n, nq), 0.0) / (turn * turn)), 1.0, path);
+            let refl = textureLoad(refl_in, q, 0);
+            // Un voisin sans reflet n'a rien à dire.
+            let wr = select(w * refl_spread * bent * select(0.0, 1.0, path || refl.a > 0.0), k, center);
+            sum_refl += refl * wr;
             w_refl += wr;
-            sum_ao += textureLoad(ao_in, q, 0).r * select(w, k, center);
+            sum_ao += textureLoad(ao_in, q, 0).rg * select(w, k, center);
             w_ao += select(w, k, center);
         }
     }
     textureStore(refl_out, p, sum_refl / max(w_refl, 1e-5));
-    textureStore(ao_out, p, vec4<f32>(sum_ao / max(w_ao, 1e-5)));
+    textureStore(ao_out, p, vec4<f32>(sum_ao / max(w_ao, 1e-5), 0.0, 0.0));
 }

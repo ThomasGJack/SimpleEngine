@@ -45,6 +45,7 @@ impl Renderer3d {
                             roughness: 0.9,
                             emissive: [0.0; 3],
                             texture: None,
+                            texture_color: [1.0; 4],
                         },
                     },
                     transform: placed.transform,

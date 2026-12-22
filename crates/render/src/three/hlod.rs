@@ -133,7 +133,7 @@ fn mesh_area(mesh: &MeshData) -> f32 {
 }
 
 /// Couleur moyenne (linéaire) de la texture d'un matériau ; blanc sans texture.
-fn texture_color(m: &MaterialData, images: &[ImageData]) -> [f32; 4] {
+pub(crate) fn texture_color(m: &MaterialData, images: &[ImageData]) -> [f32; 4] {
     let mut c = [1.0; 4];
     if let Some(image) = m.base_color_texture.and_then(|i| images.get(i)) {
         let rgba = image.rgba();

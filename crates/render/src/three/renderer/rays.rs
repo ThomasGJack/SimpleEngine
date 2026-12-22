@@ -175,7 +175,10 @@ impl Renderer3d {
                     let t = instance.tint;
                     let over = instance.material.as_ref();
                     let own = over.filter(|m| !m.keep_model_color);
-                    let base = own.map_or(base_color, |m| m.base_color);
+                    let seen = surface.texture_color;
+                    let base = own.map_or(base_color, |m| {
+                        std::array::from_fn(|c| m.base_color[c] * seen[c])
+                    });
                     let (metallic, roughness) = own
                         .map_or((surface.metallic, surface.roughness), |m| {
                             (m.metallic, m.roughness)
@@ -340,6 +343,7 @@ impl Renderer3d {
             reflections: rts.reflections,
             ao: rts.ao,
             half_resolution: rts.half_resolution,
+            smooth_only: false,
             denoise: rts.denoise,
             ao_radius: rts.ao_radius,
             ao_samples: rts.ao_samples,

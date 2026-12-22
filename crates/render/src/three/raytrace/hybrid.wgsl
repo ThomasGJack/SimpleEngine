@@ -15,7 +15,8 @@ struct Params {
     sky: vec4<f32>,
     // Lumière ambiante sans Lueur.
     ambient: vec4<f32>,
-    // Taille de la sortie (l, h), numéro d'image, drapeaux (1 reflets, 2 AO, 4 mi-résolution).
+    // Taille de la sortie (l, h), numéro d'image, drapeaux (1 reflets, 2 AO, 4 mi-résolution,
+    // 8 reflets des seules surfaces lisses, 16 reflets des autres).
     opts: vec4<u32>,
     // x : portée AO (m), y : rugosité max des reflets, z : rayons AO.
     tune: vec4<f32>,
@@ -46,6 +47,9 @@ struct HitMaterial {
 @group(0) @binding(10) var specular_tex: texture_2d<f32>;
 
 const PI: f32 = 3.14159265;
+// Portée d'un reflet (m).
+const FAR: f32 = 1000.0;
+//#smooth
 // Lampes candidates par point touché : une seule est gardée et ombrée.
 const LAMP_CANDIDATES: u32 = 8u;
 
@@ -336,6 +340,8 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
     // Départ décollé selon la distance (précision de la profondeur).
     let origin = p + n * (0.01 + dist * 0.0015);
 
+    // Occlusion (r) et distance du point vu dans le reflet (g, 0 : aucun reflet).
+    var ao = vec2<f32>(1.0, 0.0);
     // Occlusion ambiante : rayons cosinus courts, arrêt au premier obstacle.
     if (params.opts.w & 2u) != 0u {
         let count = max(u32(params.tune.z), 1u) * max(params.full.w, 1u);
@@ -348,7 +354,7 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
                 open += 1.0;
             }
         }
-        textureStore(ao_out, vec2<i32>(id.xy), vec4<f32>(open / f32(count)));
+        ao.x = open / f32(count);
     }
 
     // Reflets : un rayon dans le lobe GGX ; couleur relue à l'écran si le point y est visible,
@@ -357,14 +363,16 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
     if (params.opts.w & 1u) != 0u {
         var out = vec4<f32>(0.0);
         let max_rough = params.tune.y;
-        let reflective = textureLoad(specular_tex, vec2<i32>(src), 0).a > 0.0;
+        let asked = select((params.opts.w & 8u) == 0u, (params.opts.w & 16u) == 0u, roughness < SMOOTH);
+        let reflective = asked && textureLoad(specular_tex, vec2<i32>(src), 0).a > 0.0;
         if reflective && roughness <= max_rough {
             let rays = max(params.full.w, 1u);
             let fade = select(1.0 - smoothstep(max_rough * 0.75, max_rough, roughness), 1.0, max_rough >= 1.0);
             for (var k = 0u; k < rays; k++) {
                 let d = glossy_dir(v, n, roughness);
-                let hit = trace(origin, d, 1000.0);
+                let hit = trace(origin, d, FAR);
                 var radiance = vec3<f32>(0.0);
+                ao.y += select(FAR, hit.t, hit.found) / f32(rays);
                 if hit.found {
                     radiance = seen_or_shaded(origin + d * hit.t, d, hit, full);
                     // Émission négative : surface d'une lampe, dont le reflet est
@@ -381,6 +389,7 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         textureStore(refl_out, vec2<i32>(id.xy), out);
     }
+    textureStore(ao_out, vec2<i32>(id.xy), vec4<f32>(ao, 0.0, 0.0));
 }
 
 // Couleur du point touché `hp`.
