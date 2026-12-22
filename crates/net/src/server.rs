@@ -54,8 +54,8 @@ use crate::interest::{InterestLayer, NetAudible, ViewPoint};
 use crate::interpolation::NetPose;
 use crate::layer::{DEFAULT_LAYER, Layer};
 use crate::movement::{
-    Everywhere, MoveInput, NetId, Player, Replicated, apply_input, plane_of, player_color,
-    walk_freely,
+    AlsoSees, Everywhere, MoveInput, NetId, Player, Replicated, apply_input, plane_of,
+    player_color, walk_freely,
 };
 use crate::priority::{NetImportance, default_importance, priority_gain_sq};
 use crate::protocol::{
@@ -613,6 +613,8 @@ struct Viewer {
     known: IdMap<Known>,
     /// Cellule au tick précédent (`None` : zone d'intérêt à recalculer entièrement).
     cell: Option<Cell>,
+    /// Cellule du second point de vue ([`AlsoSees`], phase 170).
+    second: Option<Cell>,
     /// Octets par tick sur la dernière seconde (tampon circulaire).
     bytes: Vec<u32>,
     ticks_seen: u32,
@@ -647,6 +649,7 @@ impl Viewer {
             fall: None,
             known: IdMap::default(),
             cell: None,
+            second: None,
             bytes: vec![0; ring.max(1)],
             ticks_seen: 0,
             layer: DEFAULT_LAYER,
@@ -2546,6 +2549,19 @@ impl NetServer {
             _ => None,
         };
         let cell = self.grid.cell_of(my_position);
+        let second = world.get::<AlsoSees>(viewer.entity).map(|s| {
+            let at = NetPose::from_3d(&Transform3d::at(s.0));
+            self.grid.cell_of(at.transform.translation)
+        });
+        if viewer.second != second {
+            viewer.second = second;
+            viewer.cell = None;
+        }
+        // Du plus proche des deux points de vue.
+        let away = |other: Cell| {
+            let near = AoiGrid::cell_distance(other, cell);
+            second.map_or(near, |s| near.min(AoiGrid::cell_distance(other, s)))
+        };
         let origin = self.grid.cell_center(cell);
         let mut reliable: Vec<Vec<u8>> = Vec::new();
         let despawn = |net_id: u32| encode_json(&ServerMessage::Despawn { net_id });
@@ -2562,11 +2578,7 @@ impl NetServer {
         if viewer.cell == Some(cell) {
             for (net_id, entity_cell) in &changes.moved {
                 let everywhere = self.tracked.get(net_id).is_some_and(|t| t.everywhere);
-                let distance = if everywhere {
-                    0
-                } else {
-                    AoiGrid::cell_distance(*entity_cell, cell)
-                };
+                let distance = if everywhere { 0 } else { away(*entity_cell) };
                 let other_layer = self
                     .tracked
                     .get(net_id)
@@ -2585,8 +2597,7 @@ impl NetServer {
             viewer.known.retain(|net_id, _| {
                 let keep = tracked.get(net_id).is_some_and(|t| {
                     *net_id == viewer_id
-                        || ((t.everywhere || AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS)
-                            && t.layer == my_layer)
+                        || ((t.everywhere || away(t.cell) <= LEAVE_RADIUS) && t.layer == my_layer)
                 });
                 if !keep {
                     reliable.push(despawn(*net_id));
@@ -2594,9 +2605,9 @@ impl NetServer {
                 keep
             });
             viewer.pending.retain(|net_id| {
-                tracked.get(net_id).is_some_and(|t| {
-                    t.everywhere || AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS
-                })
+                tracked
+                    .get(net_id)
+                    .is_some_and(|t| t.everywhere || away(t.cell) <= LEAVE_RADIUS)
             });
             entering.extend(
                 tracked
@@ -2607,8 +2618,9 @@ impl NetServer {
                     .map(|(id, _)| *id),
             );
             entering.extend(
-                self.grid
-                    .around(cell, ENTER_RADIUS)
+                std::iter::once(cell)
+                    .chain(second)
+                    .flat_map(|c| self.grid.around(c, ENTER_RADIUS))
                     .map(|(id, _)| id)
                     .filter(|id| !viewer.known.contains_key(id))
                     .filter(|id| tracked.get(id).is_some_and(|t| t.layer == my_layer)),
@@ -2845,12 +2857,14 @@ impl NetServer {
         }
         let tracked = &self.tracked;
         let known = &viewer.known;
+        let second = viewer.second;
         viewer.pending.retain(|id| {
             !known.contains_key(id)
                 && tracked.get(id).is_some_and(|t| {
                     *id == viewer_id
                         || t.everywhere
                         || AoiGrid::cell_distance(t.cell, cell) <= LEAVE_RADIUS
+                        || second.is_some_and(|s| AoiGrid::cell_distance(t.cell, s) <= LEAVE_RADIUS)
                 })
         });
         let mut by_distance: Vec<(f32, u32)> = viewer

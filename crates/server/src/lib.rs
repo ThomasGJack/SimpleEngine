@@ -402,6 +402,26 @@ impl GameServer {
         self.tick_replicate();
     }
 
+    /// Phase 170 : un passager voit aussi ce qui entoure son vaisseau.
+    fn look_out_of_ships(&mut self) {
+        let world = &mut self.engine.world;
+        for viewer in self.net.viewers_info() {
+            let outside = se_space::ship_of(world, viewer.entity)
+                .and_then(|(ship, _)| Some(world.get::<se_ecs::Transform3d>(ship)?.position()));
+            let Ok(mut player) = world.get_entity_mut(viewer.entity) else {
+                continue;
+            };
+            match outside {
+                Some(at) => {
+                    player.insert(se_net::AlsoSees(at));
+                }
+                None => {
+                    player.remove::<se_net::AlsoSees>();
+                }
+            }
+        }
+    }
+
     /// Arrivée d'une téléportation VR (phase 84) : sur le sol du serveur, sans alerter
     /// l'anti-triche.
     fn land_teleport(&mut self, player: u32, from: glam::Vec3, to: glam::Vec3) {
@@ -487,6 +507,12 @@ impl GameServer {
             let _s = profiler.scope("logique");
             self.net.begin_logic(&self.engine.world);
             self.building.act(&mut self.engine);
+            // Phase 170 : le temps ne s'accélère que pour un joueur seul.
+            let alone = self.net.viewers_info().len() <= 1;
+            if let Some(mut rules) = self.engine.world.get_resource_mut::<se_space::SpaceRules>() {
+                rules.solo = alone;
+            }
+            self.look_out_of_ships();
             self.engine.tick();
             self.net.end_logic(&self.engine.world);
             for fault in self.engine.take_new_faults() {
