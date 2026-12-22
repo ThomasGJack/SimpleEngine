@@ -198,6 +198,9 @@ egui_dock = "0.23"
 rapier2d = { version = "0.36", features = ["enhanced-determinism"] }
 # Phase 12 : streaming d'assets
 sha2 = "0.10"
+# Signature des applications Android (phase 147) ; déjà là pour le client navigateur.
+ring = "0.17"
+rcgen = "0.13"
 ureq = { version = "3", default-features = false }
 libloading = "0.8"
 # Phase 84 (Immersion) : casques VR par OpenXR ; `ash` est déjà dans l'arbre par wgpu

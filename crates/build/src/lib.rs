@@ -7,11 +7,13 @@
 //!
 //! - [`upgrade`] (phase 157) : mise à jour d'un projet, avec aperçu et retour arrière.
 //! - [`private_paths`] : aucun chemin personnel dans les exécutables distribués.
+//! - [`android`] (phase 147) : `<Jeu>.apk` pour téléphones et tablettes.
 //! - [`platforms`] (phase 61) : Windows, Linux, macOS (`.app`), Steam Deck.
 //!
 //! Le binaire `sebuild` expose [`dist::build`] en ligne de commande ; le bouton « Build » de
 //! l'éditeur appellera la même fonction.
 
+pub mod android;
 pub mod dist;
 mod error;
 pub mod mods;
@@ -39,8 +41,8 @@ pub use pak::{
 pub use platforms::DistPlatform;
 pub use private_paths::PrivatePaths;
 pub use project::{
-    MultiplayerSettings, PROJECT_EXTENSION, PROJECT_VERSION, PipelineSettings, ProjectFile,
-    SteamSettings,
+    MobileOrientation, MobileSettings, MultiplayerSettings, PROJECT_EXTENSION, PROJECT_VERSION,
+    PipelineSettings, ProjectFile, SteamSettings,
 };
 pub use resources::{RESOURCES_DIR, TALK_DIR, stage_resources};
 pub use se_assetpipe::{PipelineReport, TextureMode};

@@ -5164,9 +5164,12 @@ name = "se_build"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "rcgen",
+ "ring",
  "se_assetpipe",
  "se_compat",
  "se_core",
+ "se_platform",
  "se_render",
  "se_starter",
  "serde",

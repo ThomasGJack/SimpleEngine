@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Essaie des APK dans un émulateur Android (phase 147) : installe, lance, touche l'écran, passe
+# en arrière-plan, revient, puis vérifie que le jeu tourne toujours.
+# Usage : scripts/essai-android.sh DOSSIER_APK DOSSIER_CAPTURES
+# Demande le kit Android (ANDROID_HOME) et la virtualisation (KVM).
+set -euo pipefail
+apks=$1
+out=$2
+mkdir -p "$out"
+export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+outils=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+image="system-images;android-34;google_apis;x86_64"
+
+if ! adb get-state >/dev/null 2>&1; then
+  yes 2>/dev/null | sdkmanager --install "$image" emulator platform-tools >/dev/null || true
+  echo no | avdmanager create avd --force --name se --package "$image" --device pixel_6 >/dev/null
+  emulator -avd se -no-window -no-audio -no-boot-anim -no-snapshot -accel on -memory 4096 \
+    -gpu swiftshader_indirect >"$out/emulateur.txt" 2>&1 &
+  timeout 300 adb wait-for-device
+  timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+fi
+adb shell settings put global window_animation_scale 0
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+
+echecs=0
+for apk in "$apks"/*.apk; do
+  nom=$(basename "$apk" .apk)
+  paquet=$("$outils/aapt2" dump packagename "$apk")
+  journal="$out/$nom.txt"
+  echo "=== $nom ($paquet)"
+  adb install -r "$apk"
+  adb logcat -c
+  adb shell am start -W -n "$paquet/android.app.NativeActivity"
+  images() { adb logcat -d -s RustStdoutStderr:V | grep -c "FPS — tick" || true; }
+  for _ in $(seq 60); do [ "$(images)" -ge 3 ] && break; sleep 2; done
+  adb exec-out screencap -p >"$out/$nom-1.png"
+  taille=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)
+  # Le jeu est couché : la largeur est le grand côté.
+  l=${taille#*x} h=${taille%x*}
+  # Un doigt sur chaque moitié, l'un après l'autre.
+  adb shell input swipe $((l / 5)) $((h * 6 / 10)) $((l / 5)) $((h * 3 / 10)) 1500 &
+  sleep 1
+  adb exec-out screencap -p >"$out/$nom-2-doigt.png"
+  wait $!
+  adb shell input tap $((l / 2)) $((h / 2))
+  sleep 1
+  avant=$(images)
+  adb shell input keyevent KEYCODE_HOME
+  sleep 5
+  adb shell am start -W -n "$paquet/android.app.NativeActivity"
+  sleep 8
+  adb exec-out screencap -p >"$out/$nom-3-retour.png"
+  apres=$(images)
+  vivant=$(adb shell pidof "$paquet" || true)
+  adb logcat -d >"$out/$nom-complet.txt"
+  adb logcat -d -s RustStdoutStderr:V >"$journal"
+  adb shell dumpsys meminfo "$paquet" | grep -E "TOTAL PSS|TOTAL:" || true
+  tail -40 "$journal"
+  if [ -z "$vivant" ] || [ "$apres" -le "$avant" ]; then
+    echo "ÉCHEC : $nom ne tourne plus après le retour (processus « $vivant », $avant puis $apres relevés de FPS)"
+    grep -E "FATAL|DEBUG|AndroidRuntime|libsimpleengine|panicked" "$out/$nom-complet.txt" | head -60 || true
+    echecs=$((echecs + 1))
+  fi
+  adb shell am force-stop "$paquet"
+done
+exit "$echecs"

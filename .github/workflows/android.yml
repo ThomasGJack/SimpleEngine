@@ -1,0 +1,98 @@
+# Jeux Android (phase 147) : sebuild fabrique l'APK de Pong et d'un jeu en 3D, les outils
+# officiels d'Android les relisent, puis chaque jeu tourne dans un émulateur.
+# Le kit Android n'est installé ni dans les conteneurs ni sur le runner interne.
+name: Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["phase-147-builds-mobiles"]
+    paths-ignore: ["docs/**", "**.md"]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "crates/android/**"
+      - "crates/build/src/android/**"
+      - "crates/client/src/app.rs"
+      - "crates/client/src/touch_view.rs"
+      - ".github/workflows/android.yml"
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  apk:
+    name: APK ${{ matrix.abi }}
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            target: aarch64-linux-android
+          - abi: x86_64
+            target: x86_64-linux-android
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust et cible Android
+        run: rustup show active-toolchain && rustup target add ${{ matrix.target }}
+      - name: Paquets Linux (sebuild)
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: android-${{ matrix.abi }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: android-${{ matrix.abi }}-
+      - name: Fabriquer les APK
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          for jeu in pong circuit; do
+            cargo run -p se_build --bin sebuild -- "examples/$jeu/$jeu.seproj" \
+              --platform android --target ${{ matrix.target }} --out "dist/$jeu"
+          done
+          mkdir apk && cp dist/*/game/*.apk apk/ && ls -l apk
+      - name: Relecture par les outils d'Android
+        run: |
+          outils=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for apk in apk/*.apk; do
+            "$outils/aapt2" dump badging "$apk"
+            "$outils/apksigner" verify --verbose --print-certs "$apk"
+            "$outils/zipalign" -c -P 16 -v 4 "$apk" | tail -3
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ matrix.abi }}
+          path: apk
+
+  emulateur:
+    name: Émulateur
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk-x86_64
+          path: apk
+      - name: Accès à la virtualisation
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Jouer
+        run: bash scripts/essai-android.sh apk captures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captures-android
+          path: captures
