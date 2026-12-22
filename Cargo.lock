@@ -5338,6 +5338,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_creator"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "getrandom 0.2.17",
+ "se_core",
+ "se_debug",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+ "ureq",
+]
+
+[[package]]
 name = "se_debug"
 version = "0.1.0"
 dependencies = [

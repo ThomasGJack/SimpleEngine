@@ -1,0 +1,861 @@
+//! Serveur du créateur (axum) : reçoit plantages, parties et sauvegardes, rend le tableau de
+//! bord. Il tourne chez le créateur ou sur le portail de mods ([`router`]).
+//!
+//! Tout est rangé dans des fichiers lisibles, un dossier par jeu :
+//! `jeux.json` (jetons, hachés), `<jeu>/plantages.json`, `<jeu>/parties.jsonl`,
+//! `<jeu>/comptes.json` et `<jeu>/sauvegardes/<compte>/<emplacement>.sesave`.
+//! Aucune adresse IP n'est écrite. Les parties sont effacées après [`KEEP_DAYS`] jours.
+//!
+//! Le serveur parle HTTP ; en ligne, il se place derrière un proxy HTTPS.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::Write;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
+
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Path as UrlPath, RawQuery, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post, put};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+
+use crate::dashboard::{Period, dashboard};
+use crate::error::{read_json, write_json};
+use crate::group::{CrashBook, CrashCard, CrashUpload};
+use crate::saves::{MAX_SAVE, Remote, parse};
+use crate::{CreatorError, PlaySession, check_game, check_slot, is_hex, now_unix, sha256_hex};
+
+/// Jours de conservation des parties (13 mois).
+pub const KEEP_DAYS: u64 = 395;
+/// Durée d'un code de liaison (s).
+pub const CODE_SECONDS: u64 = 600;
+/// Emplacements par compte.
+const MAX_SLOTS: usize = 32;
+/// Octets par compte.
+const MAX_ACCOUNT_BYTES: u64 = 128 * 1024 * 1024;
+/// Parties gardées par jeu.
+const MAX_SESSIONS: usize = 1_000_000;
+/// Codes faux acceptés par minute et par jeu : 32^8 codes possibles, une recherche au hasard
+/// n'aboutit pas.
+const MAX_WRONG_CODES: u32 = 30;
+/// Comptes créés par minute et par jeu.
+const MAX_NEW_ACCOUNTS: u32 = 120;
+/// Lettres d'un code : sans I, L, O, U, 0 ni 1, qui se confondent à la lecture.
+const LETTERS: &[u8; 30] = b"ABCDEFGHJKMNPQRSTVWXYZ23456789";
+
+type Failure = (StatusCode, String);
+type Answer = Result<Value, Failure>;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct Account {
+    saves: BTreeMap<String, Remote>,
+    /// Taille de chaque partie.
+    sizes: BTreeMap<String, u64>,
+    /// Dernier numéro donné : une partie effacée puis recréée ne reprend pas un ancien numéro.
+    revision: u64,
+}
+
+struct Game {
+    dir: PathBuf,
+    crashes: CrashBook,
+    sessions: Vec<PlaySession>,
+    /// Place de chaque partie dans `sessions`.
+    index: HashMap<String, usize>,
+    /// Comptes de sauvegarde, par empreinte de leur clé.
+    accounts: BTreeMap<String, Account>,
+    /// Codes de liaison en cours : code, clé du compte, expiration.
+    codes: Vec<(String, String, u64)>,
+    /// Limites par minute : (minute, codes faux, comptes créés).
+    recent: (u64, u32, u32),
+}
+
+fn io(e: &CreatorError) -> Failure {
+    (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+}
+
+fn bad(msg: impl Into<String>) -> Failure {
+    (StatusCode::BAD_REQUEST, msg.into())
+}
+
+impl Game {
+    fn open(dir: &Path) -> Result<Self, CreatorError> {
+        let path = dir.join("parties.jsonl");
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(CreatorError::file(&path, e)),
+        };
+        let mut game = Self {
+            dir: dir.to_path_buf(),
+            crashes: read_json(&dir.join("plantages.json"))?.unwrap_or_default(),
+            sessions: Vec::new(),
+            index: HashMap::new(),
+            accounts: read_json(&dir.join("comptes.json"))?.unwrap_or_default(),
+            codes: Vec::new(),
+            recent: (0, 0, 0),
+        };
+        let oldest = now_unix().saturating_sub(KEEP_DAYS * 86_400);
+        // Une ligne coupée par un arrêt brutal est ignorée.
+        for s in text
+            .lines()
+            .filter_map(|l| serde_json::from_str::<PlaySession>(l).ok())
+            .filter(|s| s.started >= oldest)
+        {
+            game.put(s);
+        }
+        if !text.is_empty() {
+            game.rewrite_sessions()?;
+        }
+        Ok(game)
+    }
+
+    fn put(&mut self, session: PlaySession) {
+        if let Some(at) = self.index.get(&session.id) {
+            self.sessions[*at] = session;
+        } else {
+            self.index.insert(session.id.clone(), self.sessions.len());
+            self.sessions.push(session);
+        }
+    }
+
+    fn rewrite_sessions(&self) -> Result<(), CreatorError> {
+        let path = self.dir.join("parties.jsonl");
+        let text: String = self
+            .sessions
+            .iter()
+            .filter_map(|s| serde_json::to_string(s).ok())
+            .fold(String::new(), |mut t, line| {
+                t.push_str(&line);
+                t.push('\n');
+                t
+            });
+        std::fs::create_dir_all(&self.dir).map_err(|e| CreatorError::file(&self.dir, e))?;
+        se_core::write_atomic(&path, text).map_err(|e| CreatorError::file(&path, e))
+    }
+
+    fn append_session(&self, session: &PlaySession) -> Result<(), CreatorError> {
+        let path = self.dir.join("parties.jsonl");
+        let line = serde_json::to_string(session).map_err(|e| CreatorError::file(&path, e))?;
+        std::fs::create_dir_all(&self.dir).map_err(|e| CreatorError::file(&self.dir, e))?;
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .and_then(|mut f| f.write_all(format!("{line}\n").as_bytes()))
+            .map_err(|e| CreatorError::file(&path, e))
+    }
+
+    fn save_crashes(&self) -> Result<(), Failure> {
+        write_json(&self.dir.join("plantages.json"), &self.crashes).map_err(|e| io(&e))
+    }
+
+    fn save_accounts(&self) -> Result<(), Failure> {
+        write_json(&self.dir.join("comptes.json"), &self.accounts).map_err(|e| io(&e))
+    }
+
+    /// Compte donné par sa clé : son empreinte.
+    fn account(&self, headers: &HeaderMap) -> Result<String, Failure> {
+        let key = bearer(headers).ok_or((
+            StatusCode::UNAUTHORIZED,
+            "clé du compte de sauvegarde manquante".to_owned(),
+        ))?;
+        let hash = sha256_hex(key.as_bytes());
+        if self.accounts.contains_key(&hash) {
+            Ok(hash)
+        } else {
+            Err((
+                StatusCode::UNAUTHORIZED,
+                "compte de sauvegarde inconnu ou effacé".to_owned(),
+            ))
+        }
+    }
+
+    fn save_dir(&self, account: &str) -> PathBuf {
+        self.dir.join("sauvegardes").join(account)
+    }
+
+    /// Compteurs de la minute en cours.
+    fn minute(&mut self) -> &mut (u64, u32, u32) {
+        let minute = now_unix() / 60;
+        if self.recent.0 != minute {
+            self.recent = (minute, 0, 0);
+        }
+        &mut self.recent
+    }
+}
+
+struct ServerState {
+    root: PathBuf,
+    /// Empreinte du jeton de chaque jeu.
+    tokens: BTreeMap<String, String>,
+    games: HashMap<String, Game>,
+}
+
+type Shared = Arc<Mutex<ServerState>>;
+
+impl ServerState {
+    fn open(root: &Path) -> Result<Self, CreatorError> {
+        Ok(Self {
+            root: root.to_path_buf(),
+            tokens: read_json(&root.join("jeux.json"))?.unwrap_or_default(),
+            games: HashMap::new(),
+        })
+    }
+
+    /// Inscrit un jeu et renvoie son jeton ; un jeu connu reçoit un nouveau jeton.
+    fn register(&mut self, game: &str) -> Result<String, CreatorError> {
+        check_game(game)?;
+        let token = crate::random_id(32)?;
+        self.tokens
+            .insert(game.to_owned(), sha256_hex(token.as_bytes()));
+        write_json(&self.root.join("jeux.json"), &self.tokens)?;
+        Ok(token)
+    }
+
+    fn game(&mut self, name: &str) -> Result<&mut Game, Failure> {
+        if !self.tokens.contains_key(name) {
+            // La liste des jeux n'est pas donnée : le serveur peut en héberger de privés.
+            return Err((
+                StatusCode::NOT_FOUND,
+                format!("jeu « {name} » non inscrit sur ce serveur"),
+            ));
+        }
+        if !self.games.contains_key(name) {
+            let game = Game::open(&self.root.join(name)).map_err(|e| io(&e))?;
+            self.games.insert(name.to_owned(), game);
+        }
+        self.games
+            .get_mut(name)
+            .ok_or((StatusCode::INTERNAL_SERVER_ERROR, "jeu perdu".to_owned()))
+    }
+
+    /// Jeu lu par son créateur.
+    fn owned(&mut self, name: &str, headers: &HeaderMap) -> Result<&mut Game, Failure> {
+        let given = bearer(headers).map(|t| sha256_hex(t.as_bytes()));
+        if given.is_none() || given.as_ref() != self.tokens.get(name) {
+            return Err((
+                StatusCode::UNAUTHORIZED,
+                "réservé au créateur du jeu : jeton manquant ou faux".to_owned(),
+            ));
+        }
+        self.game(name)
+    }
+}
+
+fn bearer(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")
+        .map(str::to_owned)
+}
+
+fn reply(answer: Answer) -> Response {
+    let (status, value) = match answer {
+        Ok(v) => (StatusCode::OK, v),
+        Err((status, message)) => (status, json!({ "error": message })),
+    };
+    (
+        status,
+        [(header::CONTENT_TYPE, "application/json")],
+        value.to_string(),
+    )
+        .into_response()
+}
+
+fn with<T>(state: &Shared, f: impl FnOnce(&mut ServerState) -> T) -> T {
+    f(&mut state.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// Nombre `key` d'une requête `a=1&b=2`.
+fn number(raw: Option<&str>, key: &str) -> Option<u64> {
+    raw?.split('&')
+        .filter_map(|kv| kv.split_once('='))
+        .find(|(k, _)| *k == key)
+        .and_then(|(_, v)| v.parse().ok())
+}
+
+async fn add_crash(
+    State(s): State<Shared>,
+    UrlPath(game): UrlPath<String>,
+    body: Bytes,
+) -> Response {
+    reply(with(&s, |st| {
+        let g = st.game(&game)?;
+        let mut crash: CrashUpload =
+            serde_json::from_slice(&body).map_err(|e| bad(format!("rapport illisible : {e}")))?;
+        crash.check().map_err(bad)?;
+        crash.time = crash.time.min(now_unix());
+        let id = g.crashes.add(&crash);
+        g.save_crashes()?;
+        Ok(json!({ "card": id }))
+    }))
+}
+
+async fn add_session(
+    State(s): State<Shared>,
+    UrlPath(game): UrlPath<String>,
+    body: Bytes,
+) -> Response {
+    reply(with(&s, |st| {
+        let g = st.game(&game)?;
+        let mut session: PlaySession =
+            serde_json::from_slice(&body).map_err(|e| bad(format!("partie illisible : {e}")))?;
+        session.check().map_err(bad)?;
+        session.started = session.started.min(now_unix());
+        if let Some(at) = g.index.get(&session.id) {
+            if g.sessions[*at].player != session.player {
+                return Err(bad("numéro de partie déjà pris"));
+            }
+        } else if g.sessions.len() >= MAX_SESSIONS {
+            return Err((
+                StatusCode::INSUFFICIENT_STORAGE,
+                format!("{MAX_SESSIONS} parties déjà gardées pour ce jeu"),
+            ));
+        }
+        g.append_session(&session).map_err(|e| io(&e))?;
+        g.put(session);
+        Ok(json!({}))
+    }))
+}
+
+fn card_json(c: &CrashCard, full: bool) -> Value {
+    let mut v = json!({
+        "id": c.id,
+        "message": c.message,
+        "line": c.line,
+        "function": c.function,
+        "count": c.count,
+        "players": c.players(),
+        "first": c.first,
+        "last": c.last,
+        "versions": c.versions,
+        "fixed": c.fixed,
+    });
+    if full {
+        v["systems"] = json!(c.systems);
+        v["scenes"] = json!(c.scenes);
+        v["backtrace"] = json!(c.backtrace);
+    }
+    v
+}
+
+async fn crashes(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    UrlPath(game): UrlPath<String>,
+) -> Response {
+    reply(with(&s, |st| {
+        let g = st.owned(&game, &headers)?;
+        let cards: Vec<Value> = g
+            .crashes
+            .cards()
+            .into_iter()
+            .map(|c| card_json(c, false))
+            .collect();
+        Ok(json!({ "crashes": cards }))
+    }))
+}
+
+fn unknown_card(g: &Game, id: &str) -> Failure {
+    let known: Vec<&str> = g
+        .crashes
+        .cards()
+        .iter()
+        .take(20)
+        .map(|c| c.id.as_str())
+        .collect();
+    (
+        StatusCode::NOT_FOUND,
+        format!("fiche « {id} » inconnue ; fiches : {}", known.join(", ")),
+    )
+}
+
+async fn crash(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    UrlPath((game, id)): UrlPath<(String, String)>,
+) -> Response {
+    reply(with(&s, |st| {
+        let g = st.owned(&game, &headers)?;
+        g.crashes
+            .card(&id)
+            .map(|c| card_json(c, true))
+            .ok_or_else(|| unknown_card(g, &id))
+    }))
+}
+
+async fn set_fixed(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    UrlPath((game, id)): UrlPath<(String, String)>,
+    body: String,
+) -> Response {
+    reply(with(&s, |st| {
+        let g = st.owned(&game, &headers)?;
+        let fixed = serde_json::from_str::<Value>(&body)
+            .ok()
+            .and_then(|v| v["fixed"].as_bool())
+            .ok_or_else(|| bad("champ « fixed » (vrai ou faux) manquant"))?;
+        if !g.crashes.set_fixed(&id, fixed) {
+            return Err(unknown_card(g, &id));
+        }
+        g.save_crashes()?;
+        Ok(json!({ "id": id, "fixed": fixed }))
+    }))
+}
+
+async fn board(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    UrlPath(game): UrlPath<String>,
+    RawQuery(raw): RawQuery,
+) -> Response {
+    reply(with(&s, |st| {
+        let g = st.owned(&game, &headers)?;
+        let of = |key, default: u32, max: u64| {
+            number(raw.as_deref(), key)
+                .map_or(default, |n| u32::try_from(n.min(max)).unwrap_or(default))
+        };
+        let usual = Period::default();
+        let period = Period {
+            days: of("jours", usual.days, KEEP_DAYS).max(1),
+            inactive_days: of("inactif", usual.inactive_days, KEEP_DAYS),
+        };
+        let mut v = serde_json::to_value(dashboard(&g.sessions, now_unix(), period))
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let open: Vec<_> = g.crashes.cards().into_iter().filter(|c| !c.fixed).collect();
+        v["open_crashes"] = json!(open.len());
+        v["worst_crash"] = open.first().map_or(Value::Null, |c| card_json(c, false));
+        Ok(v)
+    }))
+}
+
+fn check_player(player: &str) -> Result<(), Failure> {
+    if is_hex(player, 32) {
+        Ok(())
+    } else {
+        Err(bad("numéro de joueur : 32 chiffres hexadécimaux attendus"))
+    }
+}
+
+async fn player_data(
+    State(s): State<Shared>,
+    UrlPath((game, player)): UrlPath<(String, String)>,
+) -> Response {
+    reply(with(&s, |st| {
+        check_player(&player)?;
+        let g = st.game(&game)?;
+        let sessions: Vec<&PlaySession> =
+            g.sessions.iter().filter(|p| p.player == player).collect();
+        Ok(json!({ "sessions": sessions, "crashes": g.crashes.of_player(&player) }))
+    }))
+}
+
+async fn erase_player(
+    State(s): State<Shared>,
+    UrlPath((game, player)): UrlPath<(String, String)>,
+) -> Response {
+    reply(with(&s, |st| {
+        check_player(&player)?;
+        let g = st.game(&game)?;
+        let crashes = g.crashes.erase(&player);
+        let before = g.sessions.len();
+        g.sessions.retain(|p| p.player != player);
+        let sessions = before - g.sessions.len();
+        g.index = g
+            .sessions
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.id.clone(), i))
+            .collect();
+        g.save_crashes()?;
+        // Réécrit même sans rien retirer : une ligne remplacée peut rester dans le fichier.
+        g.rewrite_sessions().map_err(|e| io(&e))?;
+        Ok(json!({ "sessions": sessions, "crashes": crashes }))
+    }))
+}
+
+async fn new_account(State(s): State<Shared>, UrlPath(game): UrlPath<String>) -> Response {
+    reply(with(&s, |st| {
+        let g = st.game(&game)?;
+        let created = &mut g.minute().2;
+        if *created >= MAX_NEW_ACCOUNTS {
+            return Err((
+                StatusCode::TOO_MANY_REQUESTS,
+                "trop de comptes créés, réessayer dans une minute".to_owned(),
+            ));
+        }
+        *created += 1;
+        let key = crate::random_id(32).map_err(|e| io(&e))?;
+        g.accounts
+            .insert(sha256_hex(key.as_bytes()), Account::default());
+        g.save_accounts()?;
+        Ok(json!({ "account": key }))
+    }))
+}
+
+fn new_code() -> Result<String, Failure> {
+    let mut code = String::new();
+    while code.len() < 9 {
+        let mut byte = [0u8; 1];
+        getrandom::getrandom(&mut byte)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        // 240 = 8 × 30 : chaque lettre a la même chance.
+        if byte[0] < 240 {
+            if code.len() == 4 {
+                code.push('-');
+            }
+            code.push(char::from(LETTERS[usize::from(byte[0]) % LETTERS.len()]));
+        }
+    }
+    Ok(code)
+}
+
+fn clean_code(code: &str) -> String {
+    code.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
+async fn make_code(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    UrlPath(game): UrlPath<String>,
+) -> Response {
+    reply(with(&s, |st| {
+        let g = st.game(&game)?;
+        g.account(&headers)?;
+        let key = bearer(&headers).unwrap_or_default();
+        let code = new_code()?;
+        let now = now_unix();
+        // Un seul code à la fois par compte.
+        g.codes.retain(|(_, k, end)| *k != key && *end > now);
+        g.codes.push((clean_code(&code), key, now + CODE_SECONDS));
+        Ok(json!({ "code": code, "seconds": CODE_SECONDS }))
+    }))
+}
+
+async fn use_code(
+    State(s): State<Shared>,
+    UrlPath(game): UrlPath<String>,
+    body: String,
+) -> Response {
+    reply(with(&s, |st| {
+        let g = st.game(&game)?;
+        if g.minute().1 >= MAX_WRONG_CODES {
+            return Err((
+                StatusCode::TOO_MANY_REQUESTS,
+                "trop de codes faux, réessayer dans une minute".to_owned(),
+            ));
+        }
+        let given = serde_json::from_str::<Value>(&body)
+            .ok()
+            .and_then(|v| v["code"].as_str().map(clean_code))
+            .ok_or_else(|| bad("champ « code » manquant"))?;
+        let now = now_unix();
+        g.codes.retain(|(_, _, end)| *end > now);
+        let Some(at) = g.codes.iter().position(|(code, _, _)| *code == given) else {
+            g.minute().1 += 1;
+            return Err((
+                StatusCode::FORBIDDEN,
+                "code faux, déjà utilisé ou expiré : en demander un nouveau sur l'autre PC"
+                    .to_owned(),
+            ));
+        };
+        let (_, key, _) = g.codes.swap_remove(at);
+        Ok(json!({ "account": key }))
+    }))
+}
+
+async fn erase_account(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    UrlPath(game): UrlPath<String>,
+) -> Response {
+    reply(with(&s, |st| {
+        let g = st.game(&game)?;
+        let account = g.account(&headers)?;
+        let dir = g.save_dir(&account);
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir).map_err(|e| io(&CreatorError::file(&dir, e)))?;
+        }
+        g.accounts.remove(&account);
+        g.codes.clear();
+        g.save_accounts()?;
+        Ok(json!({}))
+    }))
+}
+
+async fn list_saves(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    UrlPath(game): UrlPath<String>,
+) -> Response {
+    reply(with(&s, |st| {
+        let g = st.game(&game)?;
+        let account = g.account(&headers)?;
+        Ok(json!({ "saves": g.accounts.get(&account).map(|a| &a.saves) }))
+    }))
+}
+
+async fn read_save(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    UrlPath((game, slot)): UrlPath<(String, String)>,
+) -> Response {
+    let found = with(&s, |st| {
+        let g = st.game(&game)?;
+        let account = g.account(&headers)?;
+        check_slot(&slot).map_err(|e| bad(e.to_string()))?;
+        let path = g.save_dir(&account).join(format!("{slot}.sesave"));
+        std::fs::read(&path).map_err(|_| {
+            (
+                StatusCode::NOT_FOUND,
+                format!("partie « {slot} » absente de ce compte"),
+            )
+        })
+    });
+    match found {
+        Ok(bytes) => (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "application/json")],
+            bytes,
+        )
+            .into_response(),
+        Err(e) => reply(Err(e)),
+    }
+}
+
+async fn write_save(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    UrlPath((game, slot)): UrlPath<(String, String)>,
+    RawQuery(raw): RawQuery,
+    body: Bytes,
+) -> Response {
+    reply(with(&s, |st| {
+        let g = st.game(&game)?;
+        let account = g.account(&headers)?;
+        check_slot(&slot).map_err(|e| bad(e.to_string()))?;
+        let base = number(raw.as_deref(), "base").ok_or_else(|| bad("« base » manquant"))?;
+        if body.len() > MAX_SAVE {
+            return Err((
+                StatusCode::PAYLOAD_TOO_LARGE,
+                format!("partie trop grosse : {MAX_SAVE} octets au plus"),
+            ));
+        }
+        let save = parse(&body).map_err(|e| bad(format!("partie illisible : {e}")))?;
+        let dir = g.save_dir(&account);
+        let Some(a) = g.accounts.get_mut(&account) else {
+            return Err((StatusCode::UNAUTHORIZED, "compte effacé".to_owned()));
+        };
+        let current = a.saves.get(&slot).map_or(0, |r| r.revision);
+        if current != base {
+            return Err((
+                StatusCode::CONFLICT,
+                format!("une autre version est en ligne ({current}, attendue : {base})"),
+            ));
+        }
+        let size = body.len() as u64;
+        let used: u64 = a
+            .sizes
+            .iter()
+            .filter(|(k, _)| **k != slot)
+            .map(|(_, n)| n)
+            .sum();
+        if used + size > MAX_ACCOUNT_BYTES || (current == 0 && a.saves.len() >= MAX_SLOTS) {
+            return Err((
+                StatusCode::PAYLOAD_TOO_LARGE,
+                format!("compte plein : {MAX_SLOTS} parties et {MAX_ACCOUNT_BYTES} octets au plus"),
+            ));
+        }
+        std::fs::create_dir_all(&dir).map_err(|e| io(&CreatorError::file(&dir, e)))?;
+        let path = dir.join(format!("{slot}.sesave"));
+        se_core::write_atomic(&path, &body).map_err(|e| io(&CreatorError::file(&path, e)))?;
+        a.revision += 1;
+        let revision = a.revision;
+        a.saves.insert(
+            slot.clone(),
+            Remote {
+                revision,
+                hash: sha256_hex(&body),
+                meta: save.meta,
+            },
+        );
+        a.sizes.insert(slot, size);
+        g.save_accounts()?;
+        Ok(json!({ "revision": revision }))
+    }))
+}
+
+async fn delete_save(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    UrlPath((game, slot)): UrlPath<(String, String)>,
+) -> Response {
+    reply(with(&s, |st| {
+        let g = st.game(&game)?;
+        let account = g.account(&headers)?;
+        check_slot(&slot).map_err(|e| bad(e.to_string()))?;
+        let _ = std::fs::remove_file(g.save_dir(&account).join(format!("{slot}.sesave")));
+        if let Some(a) = g.accounts.get_mut(&account) {
+            a.saves.remove(&slot);
+            a.sizes.remove(&slot);
+        }
+        g.save_accounts()?;
+        Ok(json!({}))
+    }))
+}
+
+fn routes(state: Shared) -> Router {
+    Router::new()
+        .route("/v1/jeux/{game}/plantages", post(add_crash).get(crashes))
+        .route("/v1/jeux/{game}/plantages/{id}", get(crash).post(set_fixed))
+        .route("/v1/jeux/{game}/parties", post(add_session))
+        .route("/v1/jeux/{game}/tableau", get(board))
+        .route(
+            "/v1/jeux/{game}/joueurs/{player}",
+            get(player_data).delete(erase_player),
+        )
+        .route(
+            "/v1/jeux/{game}/comptes",
+            post(new_account).delete(erase_account),
+        )
+        .route("/v1/jeux/{game}/comptes/code", post(make_code))
+        .route("/v1/jeux/{game}/comptes/lier", post(use_code))
+        .route("/v1/jeux/{game}/sauvegardes", get(list_saves))
+        .route(
+            "/v1/jeux/{game}/sauvegardes/{slot}",
+            put(write_save).get(read_save).delete(delete_save),
+        )
+        .layer(DefaultBodyLimit::max(MAX_SAVE + 1024))
+        .with_state(state)
+}
+
+/// Routes à ajouter à un autre serveur (portail de mods). Les données vont dans `root` ; les
+/// jeux s'inscrivent avec [`register_game`].
+///
+/// # Errors
+/// `jeux.json` illisible.
+pub fn router(root: &Path) -> Result<Router, CreatorError> {
+    Ok(routes(Arc::new(Mutex::new(ServerState::open(root)?))))
+}
+
+/// Inscrit un jeu dans `root` et renvoie le jeton de son créateur. Refaire l'inscription donne
+/// un nouveau jeton ; un serveur déjà ouvert doit être relancé.
+///
+/// # Errors
+/// Nom refusé ou dossier impossible à écrire.
+pub fn register_game(root: &Path, game: &str) -> Result<String, CreatorError> {
+    ServerState::open(root)?.register(game)
+}
+
+/// Jeux inscrits dans `root`.
+///
+/// # Errors
+/// `jeux.json` illisible.
+pub fn games(root: &Path) -> Result<HashSet<String>, CreatorError> {
+    Ok(ServerState::open(root)?.tokens.into_keys().collect())
+}
+
+/// Serveur en marche ; il s'arrête quand la valeur est détruite.
+pub struct CreatorServer {
+    addr: SocketAddr,
+    state: Shared,
+    shutdown: Option<oneshot::Sender<()>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl CreatorServer {
+    /// Ouvre le serveur rangé dans `root` et écoute sur `bind`.
+    ///
+    /// # Errors
+    /// Données illisibles ou adresse déjà prise.
+    pub fn start(root: &Path, bind: SocketAddr) -> Result<Self, CreatorError> {
+        let fail = |e: &dyn std::fmt::Display| CreatorError::Server(e.to_string());
+        let state = Arc::new(Mutex::new(ServerState::open(root)?));
+        let app = routes(state.clone());
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("se_creator")
+            .enable_all()
+            .build()
+            .map_err(|e| fail(&e))?;
+        let listener = runtime
+            .block_on(tokio::net::TcpListener::bind(bind))
+            .map_err(|e| fail(&format!("{bind} : {e}")))?;
+        let addr = listener.local_addr().map_err(|e| fail(&e))?;
+        let (shutdown, stop) = oneshot::channel::<()>();
+        let thread = std::thread::Builder::new()
+            .name("se_creator".into())
+            .spawn(move || {
+                runtime.block_on(async move {
+                    let serve = axum::serve(listener, app);
+                    tokio::select! {
+                        _ = serve => {}
+                        _ = stop => {}
+                    }
+                });
+            })
+            .map_err(|e| fail(&e))?;
+        Ok(Self {
+            addr,
+            state,
+            shutdown: Some(shutdown),
+            thread: Some(thread),
+        })
+    }
+
+    /// Inscrit un jeu et renvoie son jeton, sans relancer le serveur.
+    ///
+    /// # Errors
+    /// Nom refusé ou dossier impossible à écrire.
+    pub fn register(&self, game: &str) -> Result<String, CreatorError> {
+        with(&self.state, |st| st.register(game))
+    }
+
+    /// Adresse réelle.
+    #[must_use]
+    pub fn addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    /// `http://…`.
+    #[must_use]
+    pub fn url(&self) -> String {
+        format!("http://{}", self.addr)
+    }
+}
+
+impl Drop for CreatorServer {
+    fn drop(&mut self) {
+        if let Some(stop) = self.shutdown.take() {
+            let _ = stop.send(());
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codes_are_easy_to_read_and_type() {
+        let code = new_code().unwrap();
+        assert_eq!((code.len(), code.as_bytes()[4]), (9, b'-'));
+        assert_eq!(clean_code(&code.to_lowercase().replace('-', " ")).len(), 8);
+        assert_eq!(number(Some("base=12&x=3"), "x"), Some(3));
+    }
+}
