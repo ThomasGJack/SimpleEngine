@@ -27,6 +27,7 @@ mod crowd;
 mod crowd_gpu;
 mod cull;
 mod effects;
+mod furniture;
 mod hlod;
 mod light;
 mod lighting;
@@ -67,6 +68,7 @@ pub use effects::{
     DecalInstance, DecalKind, EffectsRenderer, EmitterKind, ParticleParams, ParticleSystem,
     StyleMode, StyleSettings,
 };
+pub use furniture::FURNITURE;
 pub use hlod::{HLOD_CELL, hlod_cell};
 pub use light::DirectionalLight;
 pub use lighting::{
