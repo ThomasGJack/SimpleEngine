@@ -38,7 +38,7 @@ use crate::protocol::{
     PROTOCOL_VERSION, SNAPSHOT_DIMENSION_3D, ServerMessage, Snapshot, SnapshotEntity,
     connection_config, decode_json, encode_json,
 };
-use crate::replication::TRANSFORM;
+use crate::replication::{MOVE_LOCK, TRANSFORM};
 use crate::replication::{ReplicationRegistry, TRANSFORM3D};
 
 /// Retard d'affichage des entités distantes par défaut.
@@ -296,6 +296,8 @@ pub struct NetClient {
     pending: VecDeque<(u32, MoveInput)>,
     predicted: Option<Transform>,
     previous_predicted: Option<Transform>,
+    /// Le joueur local est affiché à la position du serveur (voir `follow_lock`).
+    shows_server: bool,
     correction: Vec2,
     /// Hauteur du joueur local au dernier instantané (3D).
     own_height: f32,
@@ -489,6 +491,7 @@ impl NetClient {
             control: None,
             predicted: None,
             previous_predicted: None,
+            shows_server: false,
             correction: Vec2::ZERO,
             own_height: 0.0,
             three_d: false,
@@ -924,7 +927,7 @@ impl NetClient {
         self.previous_predicted = Some(predicted);
         // Au volant, l'entrée conduit le véhicule (prédit par le gameplay) : l'avatar, assis,
         // ne marche pas.
-        if self.control.is_none() {
+        if self.walks() {
             self.predicted = Some(self.step_input(predicted, input, dt, speed));
         }
         // Après un transfert : toutes les entrées non confirmées, pour que le nouveau shard
@@ -1289,6 +1292,37 @@ impl NetClient {
         }
     }
 
+    /// `true` si le joueur local marche avec ses touches : ni au volant, ni conduit par une
+    /// animation ou un script ([`se_ecs::MoveLock`], phase 125).
+    fn walks(&self) -> bool {
+        self.control.is_none() && !self.locked()
+    }
+
+    /// `true` si le serveur conduit le joueur local (animation, script).
+    fn locked(&self) -> bool {
+        self.player()
+            .and_then(|id| self.entities.get(&id))
+            .and_then(|e| e.components.get(MOVE_LOCK))
+            .is_some_and(|v| !v.is_null())
+    }
+
+    /// Passage entre la prédiction et la position du serveur (début ou fin d'un
+    /// déplacement porté par une animation) : l'affichage glisse au lieu de sauter.
+    fn follow_lock(&mut self) {
+        let locked = self.locked();
+        if locked == self.shows_server {
+            return;
+        }
+        let Some(id) = self.player() else {
+            return;
+        };
+        let before = self.display_pose(id);
+        self.shows_server = locked;
+        if let (Some(a), Some(b)) = (before, self.display_pose(id)) {
+            self.correction += a.transform.translation - b.transform.translation;
+        }
+    }
+
     fn reconcile(&mut self, server: Transform, ack: u32) {
         let speed = self
             .welcome
@@ -1299,7 +1333,7 @@ impl NetClient {
         }
         let dt = self.step().as_secs_f32();
         let mut replayed = server;
-        if self.control.is_none() {
+        if self.walks() {
             for (_, input) in &self.pending {
                 replayed = self.step_input(replayed, *input, dt, speed);
             }
@@ -1321,7 +1355,9 @@ impl NetClient {
                     previous.translation += delta;
                 }
                 // L'affichage ne saute pas : l'écart est résorbé en quelques images.
-                self.correction -= delta;
+                if !self.shows_server {
+                    self.correction -= delta;
+                }
             }
         }
     }
@@ -1338,7 +1374,9 @@ impl NetClient {
     /// Comme [`NetClient::display_transform`], avec la hauteur (3D).
     #[must_use]
     pub fn display_pose(&self, net_id: u32) -> Option<NetPose> {
-        if Some(net_id) == self.player()
+        let own = Some(net_id) == self.player();
+        if own
+            && !self.shows_server
             && let (Some(previous), Some(current)) = (self.previous_predicted, self.predicted)
         {
             let alpha = (self.accumulator.as_secs_f64() * self.tick_rate()) as f32;
@@ -1351,7 +1389,13 @@ impl NetClient {
         }
         let entity = self.entities.get(&net_id)?;
         match self.render_tick() {
-            Some(tick) => entity.buffer.sample_pose(tick),
+            // Le joueur local conduit par le serveur : comme les autres, l'écart se résorbe.
+            Some(tick) => entity.buffer.sample_pose(tick).map(|mut pose| {
+                if own {
+                    pose.transform.translation += self.correction;
+                }
+                pose
+            }),
             None => pose_of(&entity.components),
         }
     }
@@ -1407,6 +1451,7 @@ impl NetClient {
     /// Phase 22 : applique aussi l'environnement reçu du serveur.
     pub fn sync_world(&mut self, world: &mut World, registry: &ComponentRegistry) {
         self.apply_environment(world);
+        self.follow_lock();
         if std::mem::take(&mut self.mirror_reset) {
             for (_, entity) in self.mirror.drain() {
                 world.despawn(entity);

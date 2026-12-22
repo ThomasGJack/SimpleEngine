@@ -246,6 +246,7 @@ pub(crate) mod tests {
                         Vec4::from(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
                     ],
                 }],
+                ..AnimationClip::default()
             }],
         }
     }

@@ -291,6 +291,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "anim_inspect",
             "anim_set_param",
             "anim_play_emote",
+            "anim_events",
             "anim_ragdoll",
             "anim_foot_ik",
             "anim_start_interaction",

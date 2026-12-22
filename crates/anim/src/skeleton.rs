@@ -66,7 +66,7 @@ pub struct AnimChannel {
 }
 
 /// Clip d'animation (ex. « marche »).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct AnimationClip {
     /// Nom (celui de l'action / piste NLA dans Blender).
     pub name: String,
@@ -74,6 +74,10 @@ pub struct AnimationClip {
     pub duration: f32,
     /// Courbes.
     pub channels: Vec<AnimChannel>,
+    /// Événements de la timeline, triés par instant (phase 125).
+    pub events: Vec<crate::action::ClipEvent>,
+    /// Déplacement porté par le clip (phase 125).
+    pub root: Option<crate::action::RootMotion>,
 }
 
 /// Squelette complet d'un modèle : nœuds, peaux, clips.
@@ -361,6 +365,7 @@ pub fn read_skeleton(
                 .map_or_else(|| format!("animation {index}"), str::to_owned),
             duration,
             channels,
+            ..AnimationClip::default()
         });
     }
     (skeleton, remap)
@@ -406,6 +411,7 @@ mod tests {
                         Vec4::from(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
                     ],
                 }],
+                ..AnimationClip::default()
             }],
         }
     }

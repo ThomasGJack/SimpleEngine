@@ -198,6 +198,11 @@ impl EditorState {
         engine
             .world
             .insert_resource(se_anim::GroundProvider(se_physics::ground_height_3d));
+        // Phase 125 : déplacement porté par les clips arrêté par les murs, coups qui blessent.
+        engine
+            .world
+            .insert_resource(se_anim::RootMotionRule(se_physics::stop_at_walls));
+        se_combat::install_melee(&mut engine)?;
         let mcp_config_path = mcp_config_path.into();
         let mcp_config = McpConfig::load_or_create(&mcp_config_path)?;
         let game_io = client::game_io::GameIo::load(&mut engine.world, &assets_root);

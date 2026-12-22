@@ -8,9 +8,15 @@
 
 use se_anim::pantin::{AuthoredClip, bake};
 use se_anim::{LocalPose, entity_joint_positions, install_anim, load_skeleton_glb};
-use se_command::{CommandHistory, EntityId, entity_by_id};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use glam::Vec3;
+use se_combat::Health;
+use se_command::{CommandHistory, EntityId, Signal, Signals, entity_by_id};
 use se_core::Engine;
+use se_ecs::{Model3d, Transform3d};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
+use se_physics::{Collider3d, ColliderShape3d};
 use serde_json::{Value, json};
 
 struct Harness {
@@ -23,7 +29,13 @@ struct Harness {
 
 impl Harness {
     fn new() -> Self {
-        let assets = std::env::temp_dir().join(format!("se_pantin_mcp_{}", std::process::id()));
+        // Un dossier par essai : ils tournent en même temps.
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let assets = std::env::temp_dir().join(format!(
+            "se_pantin_mcp_{}_{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         let _ = std::fs::remove_dir_all(&assets);
         std::fs::create_dir_all(assets.join("models")).unwrap();
         let models =
@@ -356,6 +368,101 @@ fn ten_second_animation_made_in_editor_then_exported_and_played() {
     h.ok("undo", json!({}));
     let cine = std::fs::read_to_string(h.assets.join("cine/scene.secine")).unwrap();
     assert!(!cine.contains("anim/demo.seclip"));
+}
+
+#[test]
+fn sword_strike_acts_and_every_change_can_be_undone() {
+    let mut h = Harness::new();
+    se_physics::install_physics3d(&mut h.engine, se_physics::Physics3dConfig::default()).unwrap();
+    h.engine
+        .world
+        .insert_resource(se_anim::RootMotionRule(se_physics::stop_at_walls));
+    h.engine.world.insert_resource(Signals::default());
+    se_combat::install_melee(&mut h.engine).unwrap();
+    let path = "anim/coup.seclip";
+    let model = "models/personnage.glb";
+    let made = h.ok(
+        "pantin_from_text",
+        json!({"path": path, "model": model, "text": "un coup d'épée"}),
+    );
+    assert_eq!(made["duration"], 1.0, "{made}");
+    assert_eq!(made["events"][0]["name"], "hit");
+    // Régler le coup, puis annuler et refaire.
+    let set = json!({"path": path, "action": "add", "name": "hit", "t": 0.5,
+                     "data": {"damage": 40, "reach": 1.6}});
+    h.ok("pantin_event", set);
+    assert_eq!(h.clip(path).events[0].data["damage"], 40);
+    h.ok("undo", json!({}));
+    assert_eq!(h.clip(path).events[0].data["damage"], 25);
+    h.ok(
+        "pantin_event",
+        json!({"path": path, "action": "add", "name": "pas", "t": 0.3}),
+    );
+    let bad = h.err(
+        "pantin_event",
+        json!({"path": path, "action": "add", "name": "hit", "t": 0.5, "data": {"degats": 3}}),
+    );
+    assert!(bad.contains("damage, reach, arc, height"), "{bad}");
+    let bad = h.err(
+        "pantin_event",
+        json!({"path": path, "action": "remove", "name": "lancer"}),
+    );
+    assert!(bad.contains("pas à 0.3 s"), "{bad}");
+    h.ok("pantin_root_motion", json!({"path": path, "forward": 2.0}));
+    assert_eq!(h.clip(path).root.keys.len(), 2);
+    h.ok("undo", json!({}));
+    assert!(h.clip(path).root.keys.len() > 2);
+
+    // Dans la scène : une cible à portée, un mur à 0,8 m devant l'attaquant voisin.
+    let person = |x: f32, z: f32| {
+        (
+            Transform3d::from_xyz(x, 0.0, z),
+            Model3d::new(model),
+            Health::full(100.0),
+        )
+    };
+    let world = &mut h.engine.world;
+    world.spawn((EntityId(101), person(0.0, 0.0)));
+    world.spawn((EntityId(102), person(0.0, -2.0)));
+    world.spawn((EntityId(103), person(10.0, 0.0)));
+    world.spawn((EntityId(104), person(10.0, -1.6)));
+    world.spawn((
+        Transform3d::from_xyz(10.0, 1.0, -0.9),
+        Collider3d::new(ColliderShape3d::Box {
+            half_extents: Vec3::new(2.0, 1.0, 0.1),
+        }),
+    ));
+    for id in [101, 103] {
+        h.ok("anim_play_emote", json!({"id": id, "clip": path}));
+    }
+    for _ in 0..25 {
+        h.engine.tick();
+    }
+    let mut state = |id: u64| {
+        let e = entity_by_id(&mut h.engine.world, EntityId(id)).unwrap();
+        let t = h.engine.world.get::<Transform3d>(e).unwrap().translation;
+        (h.engine.world.get::<Health>(e).unwrap().current, t.z)
+    };
+    assert_eq!(state(102).0, 75.0);
+    assert!((state(101).1 + 0.9).abs() < 1e-3, "{:?}", state(101));
+    // Le mur arrête le pas (rayon du corps : 0,3 m) et protège celui qui est derrière.
+    assert!((state(103).1 + 0.5).abs() < 0.01, "{:?}", state(103));
+    assert_eq!(state(104).0, 100.0);
+    let log = h.ok("anim_events", json!({"name": "hit"}));
+    assert_eq!(log["events"].as_array().unwrap().len(), 2, "{log}");
+    assert_eq!(log["wounds"].as_array().unwrap().len(), 1, "{log}");
+    let pas = h.ok("anim_events", json!({"id": 101, "name": "pas"}));
+    assert_eq!(pas["events"].as_array().unwrap().len(), 1, "{pas}");
+    // Les scripts reçoivent les mêmes faits.
+    let signals = h.engine.world.resource::<Signals>();
+    let (signals, _) = signals.since(0);
+    let signals: Vec<_> = signals.collect();
+    let of = |f: fn(&Signal) -> bool| signals.iter().filter(|s| f(s)).count();
+    assert_eq!(of(|s| matches!(s, Signal::Anim { .. })), 4);
+    assert_eq!(
+        of(|s| matches!(s, Signal::Hurt { damage, .. } if *damage == 25.0)),
+        1
+    );
 }
 
 #[test]

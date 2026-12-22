@@ -744,6 +744,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     // Pantin (phase 80)
     EditorAction {
+        label: "Poser ici",
+        place: "Pantin",
+        mcp: tools(&["pantin_event"]),
+    },
+    EditorAction {
+        label: "Sans déplacement",
+        place: "Pantin",
+        mcp: tools(&["pantin_root_motion"]),
+    },
+    EditorAction {
         label: "Nouveau clip",
         place: "Pantin",
         mcp: tools(&["pantin_create"]),

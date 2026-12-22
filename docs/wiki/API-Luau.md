@@ -165,6 +165,28 @@ function on_arrive(self: EntityId, reached: boolean)
 end
 ```
 
+### on_anim_event
+
+L'animation jouée par l'entité atteint un événement posé sur sa timeline (pas, lancer, hit…).
+
+```lua
+function on_anim_event(self: EntityId, name: string, data: any, clip: string)
+    if name == "pas" then
+        log.info("un pas dans", clip)
+    end
+end
+```
+
+### on_hurt
+
+L'entité (composant Health) vient d'être blessée par le coup d'une animation ; sa vie est déjà à jour.
+
+```lua
+function on_hurt(self: EntityId, damage: number, by: EntityId?)
+    log.info("touché :", damage)
+end
+```
+
 ### on_ui_action
 
 Le joueur a activé un bouton de l'interface qui porte une action.
