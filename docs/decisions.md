@@ -1042,3 +1042,20 @@ donne les mêmes fichiers.
 | Joueur après un redémarrage | Reconnu à son nom | Il n'est pas dans l'instantané et revient avec un autre numéro |
 | Dépendance | `se_gameplay` dépend de `se_brain` et de `se_physics` | Les souvenirs alimentent les dialogues et la ville a des murs ; aucune dépendance externe de plus |
 | Limites connues | Le découpage d'une carte en tuiles (`WorldId`) ne garde pas encore ces liens ; une ville vivante se met dans une scène entière | Hors du sujet de la phase, à traiter avec le monde ouvert |
+
+## Actions instantanées (phase 141)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Latence du critère | 150 ms aller-retour, soit 75 ms dans chaque sens | C'est ce que mesure un joueur (« ping ») |
+| Qui décide | Le client affiche le résultat attendu, le serveur vérifie avec ses propres positions ; un refus se défait en douceur, avec sa raison | Réactif sans rien céder à un tricheur |
+| Messages | Extension du canal fiable existant (`action`, `action_result`, `inventory`) ; l'inventaire n'est envoyé qu'à son propriétaire | Pas de nouveau canal ; personne ne voit le sac des autres |
+| Portes | Ce sont celles de la navigation (`NavDoor`). Ouverte par un joueur, une porte reste ouverte jusqu'à ce qu'un joueur la ferme ; les PNJ gardent leur minuterie | Une seule sorte de porte pour les PNJ et les joueurs |
+| Corps touchable | Capsules calculées depuis les os du personnage ; `HitBody` pour un corps sur mesure ; corps debout si le modèle est illisible (le serveur prévient au démarrage) | Rien à régler pour un débutant |
+| Pose jugée | Temps des animations en boucle déduit du tick et de l'entité, position et cap arrondis comme dans les instantanés | Le serveur et le tireur calculent le même corps, au millimètre |
+| Animations calculées par le serveur | Graphes et émotes sont évalués en reculant leur horloge, sans garder chaque pose en mémoire ; un changement d'état pendant les 300 ms de rembobinage peut décaler un membre | Mémoire constante quel que soit le nombre de joueurs |
+| Dégâts par partie | Tête × 2, torse × 1, bras et jambes × 0,75, réglables par arme | Valeurs courantes des jeux de tir |
+| Cadence d'un tir | Deux ticks de tolérance en avance, repris sur le tir suivant : la cadence moyenne reste celle de l'arme | La gigue du réseau ne doit pas annuler le tir d'un joueur honnête |
+| Triche | Seuls les gestes qu'un client honnête ne peut pas envoyer sont signalés (très loin de l'objet, tir dans le futur ou hors de portée) ; alerte au-delà de 5 par minute | Un refus ordinaire (porte verrouillée, objet déjà pris) n'est pas une triche |
+| Essai par l'IA | `action_probe` connecte un vrai client sur un fil à part, avec une porte et une cible temporaires | Le chiffre vient du même code que celui des joueurs |
+| Hors de cette phase | Portes de `se_building` (aucune action réseau du joueur aujourd'hui) et fonctions Luau pour déclencher un geste | À reprendre quand ces systèmes seront ouverts aux joueurs |

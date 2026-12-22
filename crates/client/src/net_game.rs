@@ -41,9 +41,10 @@
 //! Phase 171 : si le serveur tient un jeu de voiture, le client construit la route chez lui et
 //! affiche le compteur, les résultats et la caméra du jeu (voir [`crate::race_net`]).
 //!
-//! Touches : ZQSD / WASD (position physique) ou flèches pour se déplacer, `E` prend l'objet
-//! tendu ou posé à portée (ou donne le sien à une main VR tendue ; dans une ville, `A` et `E`
-//! tournent la caméra), `Échap` quitte.
+//! Touches : ZQSD / WASD (position physique) ou flèches pour se déplacer, `E` ouvre ou ferme la
+//! porte à portée, ramasse ou prend l'objet (ou donne celui qu'on porte à une main VR tendue ;
+//! dans une ville, `A` et `E` tournent la caméra), clic gauche pour tirer si le joueur a une
+//! arme, `Échap` quitte. Gestes et tirs se voient à l'image suivante (phase 141).
 //!
 //! Phase 84 : les options `--vr…` ([`crate::vr`]) jouent la même partie dans un casque.
 
@@ -63,7 +64,7 @@ use se_render::ScreenshotRequest;
 use se_render::{Camera2d, TextureFilter, WindowRenderer};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
-use winit::event::{ElementState, KeyEvent, WindowEvent};
+use winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
@@ -616,6 +617,8 @@ pub struct NetSession {
     pub city: CityView,
     /// Jeu de voiture (phase 171) : route, écrans, caméra.
     pub race: RaceView,
+    /// Phase 141 : portes, objets et tirs affichés avant la réponse du serveur.
+    pub actions: se_action::ActionClient,
     /// Obstacles prêtés à la prédiction du joueur (phase 115).
     walk: se_walk::ClientCharacters,
 }
@@ -678,6 +681,8 @@ impl NetSession {
         // Phase 171 : jeu de voiture construit ici d'après les réglages du serveur.
         se_race::state::register_race_components(&mut engine.registry)?;
         se_audio::register_audio_components(&mut engine.registry)?;
+        // Phase 141 : portes, objets et armes, pour prédire les gestes du joueur.
+        se_action::register_action_components(&mut engine.registry)?;
         let cache = options.resource_cache.clone().unwrap_or_else(|| {
             let safe: String = options
                 .name
@@ -704,6 +709,7 @@ impl NetSession {
             last_notice: None,
             camera3d: None,
             vehicles: se_vehicle::VehicleClient::new(),
+            actions: se_action::ActionClient::new(),
         })
     }
 
@@ -746,6 +752,13 @@ impl NetSession {
             .sync_world(&mut self.engine.world, &self.engine.registry);
         self.vehicles
             .sync_world(&self.net, &mut self.engine.world, dt.as_secs_f32());
+        // Phase 141 : gestes en cours, par-dessus l'état du serveur et avant le miroir physique.
+        self.actions
+            .apply(&mut self.net, &mut self.engine.world, dt.as_secs_f32());
+        for refusal in self.actions.drain_refusals() {
+            let reason = refusal.reason.unwrap_or_default();
+            eprintln!("{} : refusé, {reason}", refusal.action.name());
+        }
         se_terrain::terrain_solids_system(&mut self.engine.world);
         se_walk::ClientCharacters::mirror(&mut self.engine.world);
         self.scripts
@@ -828,6 +841,8 @@ impl NetSession {
         for mut animator in animators.iter_mut(world) {
             animator.time += dt.as_secs_f32() * animator.speed;
         }
+        // Phase 141 : la pose jugée par le serveur est celle qu'on voit.
+        se_action::sync_clips(&self.net, world);
         let Some(player) = self.player_position_3d() else {
             return;
         };
@@ -865,6 +880,72 @@ impl NetSession {
             }
             None => self.camera3d = Some(world.spawn((transform, camera)).id()),
         }
+    }
+
+    /// Phase 141 : tire vers le pixel `cursor` d'une image de `size` pixels. Sans effet si le
+    /// joueur n'a pas d'arme ou si elle n'est pas prête.
+    pub fn shoot_at(&mut self, cursor: Vec2, size: Vec2, camera: &Camera2d) {
+        let world = &mut self.engine.world;
+        let Some(weapon) = self.actions.weapon(&self.net, world) else {
+            return;
+        };
+        let aim = if let Some((eye, dir)) = crate::pick::camera_ray(world, cursor, size) {
+            // La caméra est derrière le joueur : elle voit plus loin que l'arme ne porte.
+            let range = weapon.range + FOLLOW_OFFSET.length();
+            se_action::aim_point(&self.net, world, eye, dir, range)
+        } else {
+            let p = camera.screen_to_world(cursor, size);
+            Some(Vec3::new(p.x, 0.0, -p.y))
+        };
+        if let Some(aim) = aim {
+            // Arme pas encore prête : le bouton reste tenu, le tir part à la bonne image.
+            let _ = self.actions.fire(&mut self.net, world, aim);
+        }
+    }
+
+    /// Phase 141 : inventaire, munitions et marque de touche, en bas et au centre de l'écran.
+    #[must_use]
+    pub fn action_labels(&self) -> Vec<se_ecs::UiLabel> {
+        let mut labels = Vec::new();
+        let mut label = |role: &str, text: String, position: [f32; 2], size: f32| {
+            labels.push(se_ecs::UiLabel {
+                position,
+                size,
+                role: role.to_owned(),
+                ..se_ecs::UiLabel::new(text)
+            });
+        };
+        if let Some(weapon) = self.actions.weapon(&self.net, &self.engine.world) {
+            label(
+                "munitions",
+                format!("{} balles", weapon.ammo),
+                [40.0, 640.0],
+                24.0,
+            );
+        }
+        if let Some(shot) = self.actions.shots().next_back()
+            && self.actions.hit_mark()
+            && let Some(event) = &shot.event
+        {
+            let part = event.part.map_or("touché", se_net::BodyPart::label);
+            label(
+                "touche",
+                format!("{part} −{:.0}", event.damage),
+                [40.0, 600.0],
+                28.0,
+            );
+        }
+        if let Some(inventory) = self.actions.inventory() {
+            let items: Vec<String> = inventory
+                .totals()
+                .iter()
+                .map(|(item, count)| format!("{count} {item}"))
+                .collect();
+            if !items.is_empty() {
+                label("inventaire", items.join(", "), [40.0, 676.0], 20.0);
+            }
+        }
+        labels
     }
 
     /// Position 3D affichée du joueur local (`None` en 2D ou avant le premier instantané).
@@ -1045,7 +1126,8 @@ struct NetApp {
     audio: Option<se_audio::AudioEngine>,
     /// Phase 84 : joueurs VR à l'écran, messages « use » envoyés.
     xr_avatars: crate::vr::avatars::XrAvatars,
-    use_seq: u32,
+    /// Bouton de tir tenu, et curseur (pixels) ; phase 141.
+    trigger: bool,
     admin_panel: AdminPanel,
     hud: Hud,
     camera: Camera2d,
@@ -1190,11 +1272,28 @@ impl NetApp {
         session.race.on_ui(world, &events)
     }
 
-    /// Prend l'objet à portée, ou donne celui qu'on porte (décidé par le serveur).
+    /// Agit sur ce qui est à portée : porte, objet à ramasser ou à prendre, objet porté à
+    /// donner ou à lâcher. L'effet se voit tout de suite, le serveur décide.
     fn use_object(&mut self) {
         if self.session.vehicles.vehicle().is_none() {
-            self.use_seq = self.use_seq.wrapping_add(1);
-            se_xr::send_use(&mut self.session.net, self.use_seq);
+            let session = &mut self.session;
+            session
+                .actions
+                .interact(&mut session.net, &mut session.engine.world);
+        }
+    }
+
+    /// Bouton gauche tenu : tire vers le viseur, si le joueur a une arme (`Weapon`).
+    fn shoot(&mut self) {
+        let Some(size) = self.renderer.as_ref().map(WindowRenderer::size) else {
+            return;
+        };
+        if !self.trigger || self.session.vehicles.vehicle().is_some() {
+            return;
+        }
+        let size = Vec2::new(size.0 as f32, size.1 as f32);
+        if let Some(cursor) = self.cursor {
+            self.session.shoot_at(cursor, size, &self.camera);
         }
     }
 
@@ -1248,6 +1347,9 @@ impl NetApp {
         } else {
             keys
         };
+        if !racing {
+            self.shoot();
+        }
         self.session.frame(dt, keys);
         if let Some(size) = self.renderer.as_ref().filter(|_| racing).map(|r| r.size())
             && self.race_frame(size)
@@ -1300,6 +1402,7 @@ impl NetApp {
             return Ok(());
         };
         let mut labels = self.session.city.labels(self.session.player_position_3d());
+        labels.extend(self.session.action_labels());
         if self.session.net.state() != &ClientState::Connected {
             // Connexion en cours, refusée ou perdue : dit à l'écran, pas seulement au titre.
             labels.push(se_ecs::UiLabel {
@@ -1510,12 +1613,16 @@ impl ApplicationHandler for NetApp {
                 self.cursor_moved = true;
             }
             WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button: winit::event::MouseButton::Left,
+                state,
+                button: MouseButton::Left,
                 ..
-            } => self.click = true,
+            } => {
+                self.trigger = state == ElementState::Pressed;
+                self.click |= self.trigger;
+            }
             WindowEvent::Focused(false) => {
                 self.pressed.clear();
+                self.trigger = false;
                 if let Some(io) = &mut self.race_io {
                     io.release_all(&mut self.session.engine.world);
                 }
@@ -1556,7 +1663,7 @@ fn run_window(options: NetOptions) -> Result<()> {
         update_screen: UpdateScreen::new(assets.clone()),
         audio: None,
         xr_avatars: crate::vr::avatars::XrAvatars::default(),
-        use_seq: 0,
+        trigger: false,
         admin_panel: AdminPanel::new(assets.clone(), admin_token),
         hud: Hud::new(assets.clone()),
         textures: SceneTextures::new(assets.clone()),

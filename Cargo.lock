@@ -803,6 +803,7 @@ dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
  "mlua",
+ "se_action",
  "se_anim",
  "se_assetpipe",
  "se_assets",
@@ -1537,6 +1538,7 @@ dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
  "pollster",
+ "se_action",
  "se_anim",
  "se_assetpipe",
  "se_audio",
@@ -5006,6 +5008,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_action"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.34.3",
+ "se_combat",
+ "se_command",
+ "se_ecs",
+ "se_gameplay",
+ "se_nav",
+ "se_net",
+ "se_physics",
+ "se_xr",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "se_admin"
 version = "0.1.0"
 dependencies = [
@@ -5495,6 +5515,7 @@ dependencies = [
  "gltf",
  "image 0.25.9",
  "rmcp",
+ "se_action",
  "se_anim",
  "se_assetpipe",
  "se_assets",
@@ -5541,6 +5562,7 @@ dependencies = [
  "se_vcs",
  "se_vehicle",
  "se_world",
+ "se_xr",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6235,6 +6257,7 @@ dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
  "renet2_netcode",
+ "se_action",
  "se_admin",
  "se_anim",
  "se_assets",
