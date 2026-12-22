@@ -190,6 +190,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
     ];
     defs.extend(crate::workshop::workshop_tool_defs());
     defs.extend(crate::naval::naval_tool_defs());
+    defs.extend(crate::engine_sound::engine_sound_tool_defs());
     defs
 }
 
@@ -361,6 +362,7 @@ fn land_status(b: &Built, state: &VehicleState, value: &mut Value) {
             "soil_kg": arm.digger.map(|_| state.land.arm.soil.round()),
             "bucket_m3": arm.digger.map(|d| round2(d.capacity)),
             "lift_limit_kg": round2(arm.lift_limit(&state.land.arm)),
+            "pressure_bar": arm.pressures(&state.land.arm).iter().map(|p| (p * 1e-5).round()).collect::<Vec<_>>(),
         });
     }
     if let Some(train) = &land.train {

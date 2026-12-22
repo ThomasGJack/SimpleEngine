@@ -5,7 +5,12 @@
 
 fn hash3(c: vec3<i32>, period: i32, salt: u32) -> vec3<f32> {
     let w = vec3<u32>((c % period + period) % period);
-    var h = w.x * 1597334673u ^ w.y * 3812015801u ^ w.z * 2798796415u ^ salt * 2654435769u;
+<<<<<<< HEAD
+    var h = (w.x * 1597334673u) ^ (w.y * 3812015801u) ^ (w.z * 2798796415u)
+        ^ (salt * 2654435769u);
+=======
+    var h = (w.x * 1597334673u) ^ (w.y * 3812015801u) ^ (w.z * 2798796415u) ^ (salt * 2654435769u);
+>>>>>>> origin/chore/integration-lot-8
     h = (h ^ (h >> 15u)) * 2246822519u;
     h = (h ^ (h >> 13u)) * 3266489917u;
     h ^= h >> 16u;

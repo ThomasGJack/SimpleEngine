@@ -70,7 +70,7 @@ pub struct SceneModels {
     /// Plan lointain qu'il faut pour voir les astres (phase 170).
     pub(crate) far: Option<f32>,
     /// Phase 159 : cartes de nuages gardées d'une image à l'autre.
-    living: crate::living_view::LivingView,
+    living: se_look::LivingView,
     /// Phase 162 : plantations affichées.
     plants: crate::plants_view::PlantsView,
     /// Phase 144 : images des écrans posés dans la scène.
@@ -529,7 +529,7 @@ impl SceneModels {
             far: None,
             origin: DVec3::ZERO,
             moved_before: MovingSet::default(),
-            living: crate::living_view::LivingView::default(),
+            living: se_look::LivingView::default(),
             plants: crate::plants_view::PlantsView::default(),
             panels: crate::world_panels::PanelImages::default(),
         }
@@ -966,7 +966,9 @@ pub fn load_model_data(path: &Path) -> Result<ModelData, se_render::RenderError>
             }
         });
     }
-    ModelData::from_glb_file(path)
+    let model = ModelData::from_glb_file(path)?;
+    crate::model_notes::record(path, &model.notes);
+    Ok(model)
 }
 
 pub use se_look::sky_from_environment;
@@ -1309,7 +1311,7 @@ impl Scene3d {
         let origin = self.origin;
         let seen_from = (origin + eye.as_dvec3(), origin);
         let clouds = models.living.scene(living, env, seen_from, continuous);
-        crate::living_view::weather_at(sky, (living, env), &clouds, (eye, origin));
+        se_look::weather_at(sky, (living, env), &clouds, (eye, origin));
         self.light = sky.light();
         self.clouds = Some(clouds);
     }
@@ -1980,6 +1982,7 @@ where
         .moving
         .merge(&std::mem::replace(&mut models.moved_before, moving));
     models.missing.publish(world);
+    crate::model_notes::publish(world);
     Ok(scene)
 }
 
@@ -2435,7 +2438,7 @@ pub fn render_window_kept(
 ) -> Result<(FrameStatus, WindowFrame)> {
     let frame = extract_window(renderer, world, registry, alpha, models, dt)?;
     let status = frame.draw(renderer)?;
-    publish_window(renderer, world, models, &frame)?;
+    publish_window(renderer, world, models)?;
     Ok((status, frame))
 }
 
@@ -2541,11 +2544,10 @@ pub fn publish_window(
     renderer: &mut WindowRenderer,
     world: &mut World,
     models: &SceneModels,
-    frame: &WindowFrame,
 ) -> Result<()> {
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
     publish_lueur(world, gpu, three);
-    if !frame.agents.is_empty() {
+    if models.crowd.shown() {
         let stats = models.crowd.stats(renderer.renderer_3d()?, None);
         world.insert_resource(stats);
     }
@@ -2910,7 +2912,7 @@ fn offscreen_frame<T>(
     let image = render(renderer, &rects, &frames)?;
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
     publish_lueur(&mut engine.world, gpu, three);
-    if !agents.is_empty() {
+    if models.crowd.shown() {
         let stats = models.crowd.stats(renderer.renderer_3d()?, None);
         engine.world.insert_resource(stats);
     }

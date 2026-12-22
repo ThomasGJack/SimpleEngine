@@ -5635,6 +5635,7 @@ dependencies = [
 name = "se_assetpipe"
 version = "0.1.0"
 dependencies = [
+ "glam 0.34.3",
  "image 0.25.9",
  "psd",
  "se_core",
@@ -6167,6 +6168,7 @@ dependencies = [
  "glam 0.34.3",
  "se_ecs",
  "se_render",
+ "se_sky",
 ]
 
 [[package]]
@@ -6764,6 +6766,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
+ "se_audio",
  "se_command",
  "se_core",
  "se_ecs",
@@ -6826,6 +6829,7 @@ dependencies = [
  "se_look",
  "se_net",
  "se_render",
+ "se_sky",
  "se_terrain",
  "se_walk",
  "se_wind",

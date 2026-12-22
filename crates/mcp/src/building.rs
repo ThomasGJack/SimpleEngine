@@ -5,7 +5,10 @@
 //! annulable (`undo`) et journalisé. `as` (facultatif) agit au nom d'un joueur pour tester
 //! ses droits ; sans `as`, l'IA agit comme le serveur (tous les droits).
 
+use bevy_ecs::world::World;
 use se_building::{Actor, BuildRequest, ObjectKind, WorldObjects};
+use se_command::Command;
+use se_ecs::ComponentRegistry;
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, confirmed, json_text};
@@ -149,6 +152,25 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     ]
 }
 
+/// Calcule l'apparence des objets constructibles arrivés par un autre chemin que ces outils
+/// (autre éditeur d'une session partagée). Sans effet dans une scène qui n'en a pas.
+///
+/// # Errors
+/// Un autre composant porte déjà un nom du monde modifiable, ou projet protégé en écriture.
+pub fn show_buildings(
+    world: &mut World,
+    registry: &mut ComponentRegistry,
+    assets: &std::path::Path,
+) -> Result<(), String> {
+    let mut objects = world.query::<&se_building::WorldObject>();
+    if objects.iter(world).next().is_none() && !se_building::is_installed(world) {
+        return Ok(());
+    }
+    // Les fichiers ne voyagent pas entre éditeurs : le modèle commun est fourni ici aussi.
+    crate::dispatch::bring(assets, se_building::CUBE_MODEL)?;
+    se_building::install(world, registry).map_err(|e| e.to_string())
+}
+
 impl ToolContext<'_> {
     /// Outils de ce module ; `None` si `tool` n'en fait pas partie.
     pub(crate) fn call_building(
@@ -221,7 +243,15 @@ impl ToolContext<'_> {
             .map_err(|e| format!("arguments de {tool} invalides : {e}"))?;
         let planned = se_building::plan(&mut self.engine.world, &actor, &request)
             .map_err(|e| e.to_string())?;
-        let out = self.execute(client, tool, planned.command.clone());
+        // Un projet neuf n'a pas le modèle des constructions : il vient avec la première.
+        let command = match crate::nav_levels::cube_if_missing(self.assets_root) {
+            Some(file) => Command::Batch {
+                label: planned.summary.clone(),
+                commands: vec![file, planned.command.clone()],
+            },
+            None => planned.command.clone(),
+        };
+        let out = self.execute(client, tool, command);
         se_building::after_command(&mut self.engine.world, &planned);
         let out = out?;
         let result = json!({

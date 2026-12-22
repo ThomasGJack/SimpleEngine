@@ -374,7 +374,7 @@ pub(super) fn arm(notes: &mut Notes, rig: &Rig, b: &Built, m: &Machine) {
             // Dans le sens où le poids s'oppose au mouvement.
             let need = arm.needed(&s, i, Vec3::NEG_Y);
             ask[i + 1] = if need < 0.0 { -1.0 } else { 1.0 };
-            let n = arm.step(&s, &ask, Vec3::NEG_Y, Resistance::default(), TICK);
+            let n = arm.step(&s, &ask, Vec3::NEG_Y, Resistance::default(), m.power, TICK);
             (n.links[i] - s.links[i]).abs() > 1e-6
                 || arm.links[i].range[usize::from(need > 0.0)].abs() < 1e-3
         })

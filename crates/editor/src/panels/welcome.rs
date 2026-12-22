@@ -156,7 +156,7 @@ impl WelcomePage {
     fn new_project(&mut self, ui: &mut Ui) -> Option<ProjectAction> {
         ui.label(RichText::new("Nouveau projet").size(22.0).strong());
         ui.label(
-            RichText::new("Chaque modèle est un petit jeu complet, à lancer puis à modifier.")
+            RichText::new("Un petit jeu complet à lancer puis à modifier, ou un projet vide.")
                 .color(color::MUTED),
         );
         ui.add_space(8.0);
