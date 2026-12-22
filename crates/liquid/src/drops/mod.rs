@@ -4,6 +4,7 @@
 //! cuve, lac), elle s'y ajoute et disparaît ; dans un verre ou un seau, elle reste. Un choc
 //! rapide renvoie une part en éclaboussures, prise sur ce volume : rien ne se crée ni ne se perd.
 
+mod full;
 mod solver;
 
 use std::collections::BTreeMap;
@@ -22,10 +23,12 @@ use se_matter::Fluid;
 use se_physics::{NearSolid, Physics3d, QueryFilter3d};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::bulk::Skin;
 use crate::flow::{FlowField, FlowSheet, FlowView};
 use crate::ripples::TankRipples;
 use crate::tank::pour_into;
 use crate::{Cache, LiquidReport};
+pub use full::LiquidDetail;
 use solver::{Matter, Moving, Spout};
 
 /// Gouttes calculées à la fois, au plus.
@@ -106,6 +109,10 @@ pub struct LiquidDrops {
     spout: Option<Spout>,
     /// Rang du dernier point de filet sorti.
     last: u32,
+    /// Écoulement complet, s'il est demandé ([`LiquidDetail`]).
+    full: Option<full::Full>,
+    /// `true` : `drops` ne porte que des éclaboussures, qui restent des gouttes.
+    pub(crate) spray: bool,
 }
 
 /// Seau versé d'un coup : assez pour que chaque joueur refasse les mêmes gouttes.
@@ -147,8 +154,15 @@ struct Saved {
 
 impl Serialize for LiquidDrops {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut raw = Vec::with_capacity(self.drops.len() * BYTES);
-        for d in &self.drops {
+        // Un écoulement complet est gardé en grosses gouttes : il repart d'elles.
+        let coarse = (self.full.as_ref()).map(|full| {
+            let mut all = self.drops.clone();
+            all.extend(full.droplets());
+            all
+        });
+        let drops = coarse.as_ref().unwrap_or(&self.drops);
+        let mut raw = Vec::with_capacity(drops.len() * BYTES);
+        for d in drops {
             let numbers = [d.at.to_array(), d.velocity.to_array()];
             for v in numbers.as_flattened().iter().chain([&d.volume]) {
                 raw.extend_from_slice(&v.to_le_bytes());
@@ -159,7 +173,7 @@ impl Serialize for LiquidDrops {
             owed: self.owed,
             drops: STANDARD.encode(raw),
             strands: (0_u32..)
-                .zip(&self.drops)
+                .zip(drops)
                 .filter(|(_, d)| d.flying)
                 .map(|(i, d)| (i, d.strand, d.age))
                 .collect(),
@@ -220,6 +234,8 @@ impl<'de> Deserialize<'de> for LiquidDrops {
             lag: None,
             spout: None,
             last,
+            full: None,
+            spray: false,
         })
     }
 }
@@ -244,6 +260,31 @@ impl LiquidDrops {
             liquid: liquid.to_owned(),
             ..Self::default()
         }
+    }
+
+    /// `true` s'il ne reste ni goutte ni écoulement.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.drops.is_empty() && self.full.as_ref().is_none_or(full::Full::is_empty)
+    }
+
+    /// Gouttes, ou particules de l'écoulement complet.
+    #[must_use]
+    pub fn count(&self) -> usize {
+        self.drops.len() + self.full.as_ref().map_or(0, full::Full::count)
+    }
+
+    /// Écoulement complet : numéro de la peau à dessiner `behind` secondes avant la fin du tick,
+    /// cette peau, et ce qu'il lui reste à reculer (s).
+    #[must_use]
+    pub fn flowing_skin(&self, behind: f32) -> Option<(usize, &Skin, f32)> {
+        self.full.as_ref()?.skin(behind)
+    }
+
+    /// Écoulement complet : durée du dernier calcul (s), et cellules de liquide.
+    #[must_use]
+    pub fn flowing_cost(&self) -> Option<(f32, usize)> {
+        self.full.as_ref().map(full::Full::cost)
     }
 
     /// `true` si l'eau s'est arrêtée : elle ne coûte plus rien.
@@ -332,7 +373,9 @@ impl LiquidDrops {
     /// Volume en gouttes (m³).
     #[must_use]
     pub fn volume(&self) -> f64 {
-        self.drops.iter().map(|d| f64::from(d.volume)).sum::<f64>() + self.owed
+        self.drops.iter().map(|d| f64::from(d.volume)).sum::<f64>()
+            + self.full.as_ref().map_or(0.0, full::Full::volume)
+            + self.owed
     }
 
     /// Ajoute une boule de `volume` m³ centrée en `at`, lancée à `velocity`.
@@ -381,6 +424,7 @@ impl LiquidDrops {
             crown: radius,
             age: 0.0,
         });
+        self.spray = self.drops.is_empty() || self.spray;
         let count = (volume / SMALLEST).clamp(8.0, CROWN).ceil() as u32;
         let one = (volume / f64::from(count)) as f32;
         let seed = at.x.to_bits() ^ at.z.to_bits().rotate_left(16);
@@ -604,6 +648,10 @@ fn emit(world: &mut World, gravity: Vec3, dt: f32) {
         .map(|(id, e, s, t)| (id.copied(), e, s.clone(), t.translation))
         .collect();
     sources.sort_by_key(|(id, e, ..)| (id.map_or(u64::MAX, |i| i.0), *e));
+    let whole = !matches!(
+        world.get_resource::<LiquidDetail>(),
+        None | Some(LiquidDetail::Drops)
+    );
     let mut total: usize = world
         .query::<&LiquidDrops>()
         .iter(world)
@@ -618,9 +666,27 @@ fn emit(world: &mut World, gravity: Vec3, dt: f32) {
         }
         let known = world.entity_mut(entity).take::<LiquidDrops>();
         let mut drops = known
-            .filter(|d| d.liquid == stream.liquid || !d.drops.is_empty())
+            .filter(|d| d.liquid == stream.liquid || !d.is_empty())
             .unwrap_or_else(|| LiquidDrops::new(&stream.liquid));
-        if total < MAX_DROPS && drops.liquid == stream.liquid {
+        if whole && drops.liquid == stream.liquid {
+            let given = (f64::from(stream.rate) * f64::from(dt)).min(stream.left);
+            if let Some(from) = source.from {
+                drain(world, from, &stream.liquid, given);
+            }
+            drops.spout = Some(Spout {
+                owner: 0,
+                at,
+                velocity: stream.velocity,
+                radius: source.radius,
+                rate: (given / f64::from(dt)) as f32,
+                open: given > 0.0,
+                steady: false,
+                coil: solver::Coil::default(),
+            });
+            let cell = full::Full::cell_for(source.radius);
+            drops.full.get_or_insert_with(|| full::Full::new(cell));
+            drops.calm = 0.0;
+        } else if total < MAX_DROPS && drops.liquid == stream.liquid {
             let given = (f64::from(stream.rate) * f64::from(dt)).min(stream.left);
             if let Some(from) = source.from {
                 drain(world, from, &stream.liquid, given);
@@ -719,6 +785,7 @@ pub(crate) fn step(
     (dt, gravity): (f32, Vec3),
     report: &mut LiquidReport,
 ) {
+    full::step(world, cache, (dt, gravity), true, report);
     fall(world, cache, (dt, gravity), true, report);
     // Ce qui sort du bec pendant le prochain tick.
     emit(world, gravity, dt);
@@ -738,6 +805,13 @@ pub(crate) fn mirror(world: &mut World, cache: &mut Cache, dt: f32) {
         .map_or(se_physics::DEFAULT_GRAVITY_3D, |c| c.gravity);
     while ahead >= TICK {
         ahead -= TICK;
+        full::step(
+            world,
+            cache,
+            (TICK, gravity),
+            false,
+            &mut LiquidReport::default(),
+        );
         fall(
             world,
             cache,

@@ -77,6 +77,8 @@ pub struct Bulk {
     grid: Grid,
     /// Volume dû par chaque bec, en particules.
     owed: Vec<f32>,
+    /// Volume ajouté plus petit qu'une particule, en particules.
+    rest: f32,
     /// Particules sorties depuis le début : elle fixe leur place dans le bec.
     released: u32,
     effort: Effort,
@@ -101,6 +103,7 @@ impl Bulk {
             cell,
             grid: Grid::new(cell),
             owed: Vec::new(),
+            rest: 0.0,
             released: 0,
             effort: Effort::default(),
             last: 0.0,
@@ -162,6 +165,43 @@ impl Bulk {
         }
     }
 
+    /// Ajoute une goutte de `volume` m³ centrée en `at`.
+    pub fn add(&mut self, at: Vec3, volume: f32, velocity: Vec3) {
+        let side = volume.max(0.0).cbrt();
+        self.rest += volume / self.parcel_volume();
+        let count = self.rest.floor().max(0.0);
+        self.rest -= count;
+        for _ in 0..count as u32 {
+            self.released = self.released.wrapping_add(1);
+            let n = self.released;
+            let place = Vec3::new(
+                spread(n, 0.819_172_513_4),
+                spread(n, 0.671_043_606_7),
+                spread(n, 0.549_700_477_9),
+            ) - 0.5;
+            self.parcels.push(Parcel {
+                at: at + place * side,
+                velocity,
+                kelvin: self.liquid.kelvin,
+                ..Parcel::default()
+            });
+        }
+    }
+
+    /// Double le volume des cellules : une particule sur deux porte celui de deux.
+    pub fn coarsen(&mut self) {
+        let mut odd = false;
+        self.parcels.retain(|_| {
+            odd = !odd;
+            odd
+        });
+        self.cell *= 2.0_f32.cbrt();
+        self.grid = Grid::new(self.cell);
+        for owed in &mut self.owed {
+            *owed /= 2.0;
+        }
+    }
+
     /// Avance de `dt` secondes, en autant de pas qu'il en faut. Rend leur nombre.
     pub fn advance(&mut self, dt: f32, walls: &Walls) -> u32 {
         let mut left = dt;
@@ -195,9 +235,10 @@ impl Bulk {
                     .map(|n| n.velocity.length())
                     .fold(0.0, f32::max),
             );
-        let capillary = (self.liquid.density * self.cell.powi(3)
-            / (2.0 * std::f32::consts::PI * self.liquid.tension.max(1e-6)))
-        .sqrt();
+        // La courbure est lissée sur trois cellules : la plus courte ride en compte six, et bat
+        // d'autant moins vite.
+        let capillary =
+            (0.6 * self.liquid.density * self.cell.powi(3) / self.liquid.tension.max(1e-6)).sqrt();
         // Une ride amortie par la viscosité ne limite plus le pas.
         let damped = self.liquid.thickness.at(self.liquid.kelvin) * self.cell
             / self.liquid.tension.max(1e-6);

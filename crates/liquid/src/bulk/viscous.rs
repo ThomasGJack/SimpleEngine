@@ -180,14 +180,14 @@ impl Grid {
             .map(|(a, i, _)| grid.velocity[*a][*i as usize])
             .chain([0.0])
             .collect();
-        let stress = std::cell::RefCell::new(vec![0.0_f32; strains.len()]);
+        let mut stress = vec![0.0_f32; strains.len()];
         let rounds = solve(
             &mut x,
             &goal,
             |i| 1.0 / rows[i].diagonal,
-            |v, out| {
-                let mut stress = stress.borrow_mut();
-                se_core::par_fill(&strains, &mut stress, CHUNK, |_, s| {
+            &mut stress,
+            |stress, v| {
+                se_core::par_fill(&strains, stress, CHUNK, |_, s| {
                     let [a, b, c, d] = s.faces;
                     s.stiff
                         * (s.parts[0] * v[a as usize]
@@ -195,14 +195,14 @@ impl Grid {
                             + s.parts[2] * v[c as usize]
                             + s.parts[3] * v[d as usize])
                 });
-                let stress = &*stress;
-                se_core::par_fill(&rows, out, CHUNK, |i, row| {
-                    let mut sum = row.mass * v[i];
-                    for (n, part) in row.strains.iter().zip(&row.parts) {
-                        sum += part * stress[*n as usize];
-                    }
-                    sum
-                });
+            },
+            |stress, v, i| {
+                let row = &rows[i];
+                let mut sum = row.mass * v[i];
+                for (n, part) in row.strains.iter().zip(&row.parts) {
+                    sum += part * stress[*n as usize];
+                }
+                sum
             },
             (ROUNDS, ERROR),
         );

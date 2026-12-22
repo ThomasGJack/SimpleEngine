@@ -2,7 +2,7 @@
 
 use glam::{IVec3, Vec3};
 
-use super::grid::{AXES, Grid};
+use super::grid::{AXES, BLOCK, Grid};
 use super::{Bulk, Parcel};
 use crate::Droplet;
 
@@ -35,7 +35,6 @@ const DEEP: usize = 48;
 /// Épaisseur d'un filet, en cellules, au plus.
 const THREAD: f32 = 9.0;
 const NONE: u32 = u32::MAX;
-const BLOCK: usize = 64;
 
 impl Bulk {
     /// Peau du liquide au dernier calcul.
@@ -49,7 +48,7 @@ impl Bulk {
                 ..Skin::default()
             };
         }
-        let soft = smooth(grid);
+        let soft = smooth(grid, wrap(self));
         let ages = if self.liquid.cooling.is_some() {
             self.ages()
         } else {
@@ -216,9 +215,95 @@ impl Bulk {
     }
 }
 
-/// Distance à la surface, lissée : les particules y laissent un grain que l'œil verrait.
-fn smooth(grid: &Grid) -> Vec<f32> {
-    let mut soft = grid.depth.clone();
+/// Portée d'une particule autour d'elle, en cellules.
+const REACH: f32 = 1.5;
+/// Distance de la surface aux particules qui la bordent, en cellules.
+const COVER: f32 = 0.62;
+/// Côté de ce qu'un bloc touche : lui, et deux cellules de chaque côté.
+const WIDE: usize = 8;
+
+/// Distance à la surface qui enveloppe les particules (Zhu et Bridson, 2005) : un filet ou un film
+/// plus mince qu'une cellule y reste d'un seul tenant.
+fn wrap(bulk: &Bulk) -> Vec<f32> {
+    let (grid, cell) = (&bulk.grid, bulk.cell);
+    let blocks: Vec<usize> = (0..grid.depth.len() / BLOCK).collect();
+    // Ce que chaque bloc dépose autour de lui : poids, puis positions pesées depuis son coin.
+    let given: Vec<Option<Box<[[f32; 4]; WIDE * WIDE * WIDE]>>> =
+        se_core::par_map(&blocks, 4, |_, n| {
+            let (from, to) = grid.parcels_of(*n);
+            if *n == 0 || from == to {
+                return None;
+            }
+            let mut out = Box::new([[0.0; 4]; WIDE * WIDE * WIDE]);
+            let start = (grid.corner(*n) - 2).as_vec3();
+            for p in &bulk.parcels[from..to] {
+                let q = p.at / cell - start - 0.5;
+                let low = (q - REACH).ceil().max(Vec3::ZERO).as_uvec3();
+                let high = (q + REACH)
+                    .floor()
+                    .min(Vec3::splat(WIDE as f32 - 1.0))
+                    .as_uvec3();
+                for z in low.z..=high.z {
+                    for y in low.y..=high.y {
+                        for x in low.x..=high.x {
+                            let away = q - Vec3::new(x as f32, y as f32, z as f32);
+                            let w = 1.0 - away.length_squared() / (REACH * REACH);
+                            if w > 0.0 {
+                                let w = w * w * w;
+                                let sum =
+                                    &mut out[x as usize + WIDE * (y as usize + WIDE * z as usize)];
+                                sum[0] += w;
+                                sum[1] += w * away.x;
+                                sum[2] += w * away.y;
+                                sum[3] += w * away.z;
+                            }
+                        }
+                    }
+                }
+            }
+            Some(out)
+        });
+    let mut sums = vec![[[0.0_f32; 4]; BLOCK]; blocks.len()];
+    se_core::par_for_each_mut(&mut sums, 4, |n, out| {
+        if n == 0 {
+            return;
+        }
+        for (k, other) in grid.around(n).iter().enumerate() {
+            let Some(given) = &given[*other as usize] else {
+                continue;
+            };
+            let d = [k % 3, k / 3 % 3, k / 9];
+            // Cellules communes au bloc et à ce que son voisin touche.
+            let span = |d: usize| match d {
+                0 => (0, 2),
+                1 => (0, 4),
+                _ => (2, 4),
+            };
+            let shift = |x: usize, d: usize| x + 6 - 4 * d;
+            for z in span(d[2]).0..span(d[2]).1 {
+                for y in span(d[1]).0..span(d[1]).1 {
+                    for x in span(d[0]).0..span(d[0]).1 {
+                        let from = shift(x, d[0]) + WIDE * (shift(y, d[1]) + WIDE * shift(z, d[2]));
+                        for (o, g) in out[x + 4 * (y + 4 * z)].iter_mut().zip(given[from]) {
+                            *o += g;
+                        }
+                    }
+                }
+            }
+        }
+    });
+    let sums = sums.as_flattened();
+    se_core::par_map(sums, 2048, |_, [w, x, y, z]| {
+        if *w < 1e-4 {
+            return cell;
+        }
+        let away = Vec3::new(*x, *y, *z).length() / w;
+        (away - COVER) * cell
+    })
+}
+
+/// Lisse un champ sur les cellules voisines : les particules y laissent un grain que l'œil verrait.
+fn smooth(grid: &Grid, mut soft: Vec<f32>) -> Vec<f32> {
     let mut next = vec![0.0; soft.len()];
     for a in AXES {
         let from = &soft;

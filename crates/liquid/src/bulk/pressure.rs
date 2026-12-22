@@ -1,7 +1,7 @@
 //! Pression : le liquide ne se comprime pas, et l'air ne le retient pas.
 
 use super::Liquid;
-use super::grid::{AXES, Grid};
+use super::grid::{AXES, BLOCK, Grid};
 
 const CHUNK: usize = 2048;
 const NONE: u32 = u32::MAX;
@@ -22,61 +22,111 @@ struct Row {
     diagonal: f32,
 }
 
-pub(super) fn dot(a: &[f32], b: &[f32]) -> f64 {
-    let blocks: Vec<usize> = (0..a.len().div_ceil(CHUNK)).collect();
-    se_core::par_map(&blocks, 1, |_, n| {
-        let range = n * CHUNK..((n + 1) * CHUNK).min(a.len());
-        a[range.clone()]
-            .iter()
-            .zip(&b[range])
-            .map(|(a, b)| f64::from(a * b))
-            .sum::<f64>()
-    })
-    .into_iter()
-    .sum()
+/// Morceau de vecteur calculé par un fil, et sa part du produit scalaire.
+struct Part<'a, const N: usize> {
+    from: usize,
+    parts: [&'a mut [f32]; N],
+    sum: f64,
 }
 
-/// Gradient conjugué : cherche `x` tel que `apply(x) = goal`. Rend le nombre de tours.
-pub(super) fn solve(
+/// Découpe des vecteurs de même longueur, calcule chaque morceau et ajoute leurs sommes dans
+/// l'ordre : le résultat ne dépend pas du nombre de fils.
+fn sweep<const N: usize>(
+    vectors: [&mut [f32]; N],
+    work: impl Fn(usize, [&mut [f32]; N]) -> f64 + Sync,
+) -> f64 {
+    let mut chunks = vectors.map(|v| v.chunks_mut(CHUNK));
+    let count = chunks[0].len();
+    let mut parts: Vec<Part<N>> = (0..count)
+        .map(|n| Part {
+            from: n * CHUNK,
+            parts: std::array::from_fn(|k| chunks[k].next().unwrap_or_default()),
+            sum: 0.0,
+        })
+        .collect();
+    se_core::par_for_each_mut(&mut parts, 1, |_, part| {
+        let own = std::array::from_fn(|k| std::mem::take(&mut part.parts[k]));
+        part.sum = work(part.from, own);
+    });
+    parts.iter().map(|p| p.sum).sum()
+}
+
+fn product(a: f32, b: f32) -> f64 {
+    f64::from(a * b)
+}
+
+/// Gradient conjugué : cherche `x` tel que `row(state, x, i) = goal[i]`, où `prepare` met `state` à
+/// jour pour chaque vecteur essayé. Rend le nombre de tours.
+pub(super) fn solve<S: Sync>(
     x: &mut [f32],
     goal: &[f32],
     inverse: impl Fn(usize) -> f32 + Sync,
-    apply: impl Fn(&[f32], &mut [f32]),
+    state: &mut S,
+    prepare: impl Fn(&mut S, &[f32]),
+    row: impl Fn(&S, &[f32], usize) -> f32 + Sync,
     (rounds, error): (usize, f64),
 ) -> usize {
     let n = x.len();
-    let mut rest = vec![0.0; n];
-    apply(x, &mut rest);
-    se_core::par_for_each_mut(&mut rest, CHUNK, |i, r| *r = goal[i] - *r);
+    let (mut rest, mut way) = (vec![0.0; n], vec![0.0; n]);
     let mut eased = vec![0.0; n];
-    se_core::par_fill(&rest, &mut eased, CHUNK, |i, r| r * inverse(i));
-    let mut way = eased.clone();
+    prepare(state, x);
+    let (first, inverse, row, own) = (&*x, &inverse, &row, &*state);
+    let mut size = sweep(
+        [&mut rest, &mut eased, &mut way],
+        |from, [rest, eased, way]| {
+            let mut sum = 0.0;
+            for k in 0..rest.len() {
+                let i = from + k;
+                rest[k] = goal[i] - row(own, first, i);
+                eased[k] = rest[k] * inverse(i);
+                way[k] = eased[k];
+                sum += product(rest[k], eased[k]);
+            }
+            sum
+        },
+    );
     let mut pushed = vec![0.0; n];
-    let mut size = dot(&rest, &eased);
-    let mut scaled = vec![0.0; n];
-    se_core::par_fill(goal, &mut scaled, CHUNK, |i, g| g * inverse(i));
-    let goal = dot(goal, &scaled) * error * error;
+    let wanted: f64 = (goal.iter().enumerate())
+        .map(|(i, g)| product(*g, g * inverse(i)))
+        .sum();
+    let wanted = wanted * error * error;
     for round in 0..rounds {
-        if size <= goal || size <= 1e-30 {
+        if size <= wanted || size <= 1e-30 {
             return round;
         }
-        apply(&way, &mut pushed);
-        let along = dot(&way, &pushed);
+        prepare(state, &way);
+        let own = &*state;
+        let along = sweep([&mut pushed], |from, [pushed]| {
+            let mut sum = 0.0;
+            for (k, out) in pushed.iter_mut().enumerate() {
+                *out = row(own, &way, from + k);
+                sum += product(way[from + k], *out);
+            }
+            sum
+        });
         if along <= 0.0 {
             return round;
         }
         let far = (size / along) as f32;
-        se_core::par_join(
-            || se_core::par_for_each_mut(x, CHUNK, |i, x| *x += way[i] * far),
-            || {
-                se_core::par_for_each_mut(&mut rest, CHUNK, |i, r| *r -= pushed[i] * far);
-                se_core::par_fill(&rest, &mut eased, CHUNK, |i, r| r * inverse(i));
+        let next = sweep(
+            [&mut *x, &mut rest, &mut eased],
+            |from, [x, rest, eased]| {
+                let mut sum = 0.0;
+                for k in 0..x.len() {
+                    let i = from + k;
+                    x[k] += way[i] * far;
+                    rest[k] -= pushed[i] * far;
+                    eased[k] = rest[k] * inverse(i);
+                    sum += product(rest[k], eased[k]);
+                }
+                sum
             },
         );
-        let next = dot(&rest, &eased);
         let keep = (next / size) as f32;
         size = next;
-        se_core::par_for_each_mut(&mut way, CHUNK, |i, w| *w = eased[i] + *w * keep);
+        for (w, e) in way.iter_mut().zip(&eased) {
+            *w = e + *w * keep;
+        }
     }
     rounds
 }
@@ -102,10 +152,10 @@ impl Grid {
         }
         let grid = &*self;
         let scale = dt / (liquid.density * grid.cell * grid.cell);
-        let rows: Vec<(Row, f32)> = se_core::par_map(&grid.liquid, 512, |_, i| {
+        let rows: Vec<(Row, f32)> = se_core::par_map(&grid.liquid, 512, |own, i| {
             let i = *i as usize;
             let mut row = Row {
-                near: [NONE; 6],
+                near: [own as u32; 6],
                 link: [0.0; 6],
                 inverse: 0.0,
                 diagonal: 0.0,
@@ -169,16 +219,16 @@ impl Grid {
             &mut x,
             &goal,
             |i| rows[i].inverse,
-            |v, out| {
-                se_core::par_fill(&rows, out, CHUNK, |i, row| {
-                    let mut sum = row.diagonal * v[i];
-                    for (n, link) in row.near.iter().zip(&row.link) {
-                        if *n != NONE {
-                            sum -= link * v[*n as usize];
-                        }
-                    }
-                    sum
-                });
+            &mut (),
+            |(), _| {},
+            |(), v, i| {
+                let row = &rows[i];
+                let mut sum = row.diagonal * v[i];
+                // Une voisine absente a un lien nul, vers la cellule elle-même.
+                for (n, link) in row.near.iter().zip(&row.link) {
+                    sum -= link * v[*n as usize];
+                }
+                sum
             },
             (ROUNDS, ERROR),
         );
@@ -187,11 +237,25 @@ impl Grid {
             self.pressure[*i as usize] = if p.is_finite() { *p } else { 0.0 };
         }
         let push = dt / (liquid.density * self.cell);
+        // Blocs qui portent du liquide, et ceux juste après : les autres n'ont aucune face à pousser.
+        let mut wet = vec![false; self.depth.len() / BLOCK];
+        for i in &self.liquid {
+            wet[*i as usize / BLOCK] = true;
+        }
+        let own = wet.clone();
+        for (n, _) in own.iter().enumerate().filter(|(_, w)| **w) {
+            for a in AXES {
+                wet[self.up(a, n * BLOCK + BLOCK - 1) / BLOCK] = true;
+            }
+        }
         for a in AXES {
             let mut velocity = std::mem::take(&mut self.velocity[a]);
             let grid = &*self;
             let place = &place;
             se_core::par_for_each_mut(&mut velocity, 4096, |i, v| {
+                if !wet[i / BLOCK] {
+                    return;
+                }
                 let under = grid.down(a, i);
                 if (place[i] == NONE && place[under] == NONE) || grid.open(a, i) <= 0.0 {
                     return;

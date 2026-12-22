@@ -724,7 +724,7 @@ fn throw(
         .and_then(|e| world.get::<LiquidDrops>(e).cloned());
     if existing
         .as_ref()
-        .is_some_and(|d| d.liquid != liquid && !d.drops.is_empty())
+        .is_some_and(|d| d.liquid != liquid && !d.is_empty())
     {
         return Ok(None);
     }
@@ -760,15 +760,18 @@ pub fn describe_drops(world: &mut World, only: Option<EntityId>) -> Value {
     let mut query = world.query::<(&EntityId, &LiquidDrops)>();
     let mut found: Vec<(EntityId, Value)> = query
         .iter(world)
-        .filter(|(id, d)| !d.drops.is_empty() && only.is_none_or(|o| o == **id))
+        .filter(|(id, d)| !d.is_empty() && only.is_none_or(|o| o == **id))
         .map(|(id, d)| {
-            let state = json!({
+            let mut state = json!({
                 "id": id.0,
                 "liquid": d.liquid,
                 "liters": d.volume() * 1000.0,
-                "count": d.drops.len(),
+                "count": d.count(),
                 "at_rest": d.is_asleep(),
             });
+            if let Some((seconds, cells)) = d.flowing_cost() {
+                state["full_flow"] = json!({ "cells": cells, "ms_per_tick": seconds * 1000.0 });
+            }
             (*id, state)
         })
         .collect();

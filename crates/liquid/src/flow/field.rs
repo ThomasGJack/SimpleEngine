@@ -605,7 +605,7 @@ fn splash(
     let mut drops = world
         .entity_mut(entity)
         .take::<LiquidDrops>()
-        .filter(|d| d.liquid == flow.liquid || !d.drops.is_empty())
+        .filter(|d| d.liquid == flow.liquid || !d.is_empty())
         .unwrap_or_else(|| LiquidDrops::new(&flow.liquid));
     if drops.liquid == flow.liquid && drops.drops.len() < MAX_DROPS / 2 {
         let reach = entry.radius + field.grid().cell();

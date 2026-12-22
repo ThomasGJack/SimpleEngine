@@ -11,7 +11,7 @@ use super::{Liquid, Nozzle, PER_CELL, Parcel, ROOM, Walls};
 
 /// Cellules par côté d'un bloc, et par bloc.
 const SIDE: i32 = 4;
-const BLOCK: usize = 64;
+pub(super) const BLOCK: usize = 64;
 /// Côté du bloc avec une cellule de plus tout autour.
 const WIDE: usize = 6;
 /// Le bloc est présent à moins de tant de cellules d'une particule.
@@ -154,6 +154,18 @@ impl Grid {
         self.corners[n]
     }
 
+    /// Particules du bloc `n`, à la suite dans la liste rangée.
+    pub fn parcels_of(&self, n: usize) -> (usize, usize) {
+        self.ranges
+            .get(n)
+            .map_or((0, 0), |(from, to)| (*from as usize, *to as usize))
+    }
+
+    /// Voisins du bloc `n`, lui compris, x le plus rapide.
+    pub fn around(&self, n: usize) -> &[u32; 27] {
+        &self.near[n]
+    }
+
     /// Normale de la paroi où une goutte est posée, zéro en l'air.
     pub fn rests(&self, at: Vec3) -> Vec3 {
         let q = at / self.cell;
@@ -226,26 +238,41 @@ impl Grid {
         (self.low, self.size) = (low, size);
         let name = |b: IVec3| (b.x + size.x * (b.y + size.y * b.z)) as usize;
         let mut wanted = vec![VOID; size.element_product() as usize];
-        let mut homes: Vec<u32> = vec![0; parcels.len()];
-        se_core::par_fill(parcels, &mut homes, 4096, |_, p| {
+        // Bloc de chaque particule, et ceux de ses 27 voisins dont elle est à deux cellules.
+        let mut found: Vec<(u32, u32)> = vec![(0, 0); parcels.len()];
+        se_core::par_fill(parcels, &mut found, 2048, |_, p| {
             let c = (p.at / cell).floor().as_ivec3();
-            name(c.div_euclid(IVec3::splat(SIDE)) - low) as u32
-        });
-        // Une particule réveille aussi les blocs voisins dont elle est à deux cellules.
-        for (p, home) in parcels.iter().zip(&homes) {
-            wanted[*home as usize] = 1;
-            let c = (p.at / cell).floor().as_ivec3();
-            let l = c.rem_euclid(IVec3::splat(SIDE));
-            let from = (l - MARGIN).div_euclid(IVec3::splat(SIDE));
-            let to = (l + MARGIN + 1).div_euclid(IVec3::splat(SIDE));
-            let b = c.div_euclid(IVec3::splat(SIDE)) - low;
-            for z in from.z..=to.z {
-                for y in from.y..=to.y {
-                    for x in from.x..=to.x {
-                        wanted[name(b + IVec3::new(x, y, z))] = 1;
-                    }
+            let b: IVec3 = c.div_euclid(IVec3::splat(SIDE));
+            let l = c - b * SIDE;
+            // Un bit par voisin touché, sur chaque axe.
+            let touched =
+                |l: i32| 2 | u32::from(l < MARGIN) | u32::from(l + MARGIN + 1 >= SIDE) << 2;
+            let (x, y, z) = (touched(l.x), touched(l.y), touched(l.z));
+            let mut bits = 0;
+            for k in 0..9 {
+                if y >> (k % 3) & 1 == 1 && z >> (k / 3) & 1 == 1 {
+                    bits |= x << (3 * k);
                 }
             }
+            (name(b - low) as u32, bits)
+        });
+        for (home, bits) in &found {
+            wanted[*home as usize] |= bits;
+        }
+        let mut touched = Vec::new();
+        for (n, bits) in wanted.iter().enumerate() {
+            if *bits != 0 {
+                let n = n as i32;
+                let b = IVec3::new(n % size.x, n / size.x % size.y, n / (size.x * size.y));
+                touched.extend(
+                    (0..27)
+                        .filter(|k| bits >> k & 1 == 1)
+                        .map(|k| name(b + middle(k))),
+                );
+            }
+        }
+        for n in touched {
+            wanted[n] = 1;
         }
         self.corners.clear();
         self.corners.push(IVec3::ZERO);
@@ -271,7 +298,7 @@ impl Grid {
         self.near = near;
         // Particules rangées par bloc.
         let mut starts = vec![0_u32; blocks + 1];
-        for home in &mut homes {
+        for (home, _) in &mut found {
             *home = self.table[*home as usize];
             starts[*home as usize + 1] += 1;
         }
@@ -281,7 +308,7 @@ impl Grid {
         self.ranges.clear();
         self.ranges.extend(starts.windows(2).map(|w| (w[0], w[1])));
         self.sorted.resize(parcels.len(), Parcel::default());
-        for (p, home) in parcels.iter().zip(&homes) {
+        for (p, (home, _)) in parcels.iter().zip(&found) {
             let slot = &mut starts[*home as usize];
             self.sorted[*slot as usize] = *p;
             *slot += 1;
@@ -598,13 +625,35 @@ impl Grid {
         }
         se_core::par_for_each_mut(&mut groups, 2, |_, (n, own)| {
             let patch = self.patch(*n);
+            // Les particules d'un bloc arrivent à peu près au même endroit.
+            let mut ahead = (VOID, Patch::blank());
             for p in own.iter_mut() {
-                self.move_one(&patch, p, liquid, (gravity, dt));
+                self.move_one(&patch, &mut ahead, p, liquid, (gravity, dt));
             }
         });
     }
 
-    fn move_one(&self, patch: &Patch, p: &mut Parcel, liquid: &Liquid, (gravity, dt): (Vec3, f32)) {
+    /// Copie du bloc qui contient `q` (en cellules), gardée pour la particule suivante.
+    fn there<'a>(&self, q: Vec3, kept: &'a mut (u32, Patch)) -> Option<&'a Patch> {
+        let home = self.block_at(q.floor().as_ivec3());
+        if home == VOID {
+            return None;
+        }
+        if kept.0 != home {
+            self.fill_patch(home as usize, &mut kept.1);
+            kept.0 = home;
+        }
+        Some(&kept.1)
+    }
+
+    fn move_one(
+        &self,
+        patch: &Patch,
+        ahead: &mut (u32, Patch),
+        p: &mut Parcel,
+        liquid: &Liquid,
+        (gravity, dt): (Vec3, f32),
+    ) {
         let cell = self.cell;
         let fall = p.velocity + gravity * dt;
         let (velocity, spin) = patch.sample(p.at / cell, fall);
@@ -616,12 +665,8 @@ impl Grid {
             pace = if patch.holds(q) {
                 patch.sample(q, pace).0
             } else {
-                let home = self.block_at(q.floor().as_ivec3());
-                if home == VOID {
-                    pace
-                } else {
-                    self.patch(home as usize).sample(q, pace).0
-                }
+                self.there(q, ahead)
+                    .map_or(pace, |far| far.sample(q, pace).0)
             };
         }
         p.velocity = velocity;
@@ -631,8 +676,7 @@ impl Grid {
         let wall = if patch.holds(q) {
             Some(patch.wall_near(q))
         } else {
-            let home = self.block_at(q.floor().as_ivec3());
-            (home != VOID).then(|| self.patch(home as usize).wall_near(q))
+            self.there(q, ahead).map(|far| far.wall_near(q))
         };
         if let Some((far, normal)) = wall
             && far < SKIN * cell
@@ -654,12 +698,14 @@ impl Grid {
 
     /// Copie d'un bloc et de ses bords : tout ce qu'une particule du bloc lit autour d'elle.
     fn patch(&self, n: usize) -> Patch {
-        let mut out = Patch {
-            per_cell: self.cell.recip(),
-            start: (self.corners[n] - 1).as_vec3(),
-            faces: [[(0.0, 0.0); 3]; PATCH * PATCH * PATCH],
-            wall: [1.0; PATCH * PATCH * PATCH],
-        };
+        let mut out = Patch::blank();
+        self.fill_patch(n, &mut out);
+        out
+    }
+
+    fn fill_patch(&self, n: usize, out: &mut Patch) {
+        out.per_cell = self.cell.recip();
+        out.start = (self.corners[n] - 1).as_vec3();
         let near = &self.near[n];
         // De −1 à 5 : une cellule avant le bloc, deux après.
         let split = |x: usize| match x {
@@ -667,24 +713,31 @@ impl Grid {
             1..=4 => (1, x - 1),
             _ => (2, x - 5),
         };
-        let mut to = 0;
         for z in 0..PATCH {
             let (bz, lz) = split(z);
             for y in 0..PATCH {
                 let (by, ly) = split(y);
-                for x in 0..PATCH {
-                    let (bx, lx) = split(x);
-                    let i = near[bx + 3 * (by + 3 * bz)] as usize * BLOCK + lx + 4 * (ly + 4 * lz);
+                let to = PATCH * (y + PATCH * z);
+                // Les trois morceaux d'une rangée, d'un coup chacun.
+                for (bx, lx, at, count) in [(0, 3, 0, 1), (1, 0, 1, 4), (2, 0, 5, 2)] {
+                    let from =
+                        near[bx + 3 * (by + 3 * bz)] as usize * BLOCK + lx + 4 * (ly + 4 * lz);
+                    let faces = &mut out.faces[to + at..][..count];
                     for a in AXES {
-                        let used = if self.weight[a][i] == 0.0 { 0.0 } else { 1.0 };
-                        out.faces[to][a] = (self.velocity[a][i] * used, used);
+                        let velocity = &self.velocity[a][from..][..count];
+                        let weight = &self.weight[a][from..][..count];
+                        for ((face, v), w) in faces.iter_mut().zip(velocity).zip(weight) {
+                            let used = if *w == 0.0 { 0.0 } else { 1.0 };
+                            face[a] = (v * used, used);
+                        }
                     }
-                    out.wall[to] = self.wall[i][0];
-                    to += 1;
+                    let walls = &self.wall[from..][..count];
+                    for (wall, w) in out.wall[to + at..][..count].iter_mut().zip(walls) {
+                        *wall = w[0];
+                    }
                 }
             }
         }
-        out
     }
 }
 
@@ -702,6 +755,15 @@ struct Patch {
 }
 
 impl Patch {
+    fn blank() -> Self {
+        Self {
+            per_cell: 1.0,
+            start: Vec3::ZERO,
+            faces: [[(0.0, 0.0); 3]; PATCH * PATCH * PATCH],
+            wall: [1.0; PATCH * PATCH * PATCH],
+        }
+    }
+
     /// `true` si tout ce qui entoure `q` (en cellules) est dans la copie.
     fn holds(&self, q: Vec3) -> bool {
         let q = q - self.start;

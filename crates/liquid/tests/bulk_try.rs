@@ -8,7 +8,7 @@ fn essai() {
             .and_then(|s| s.parse().ok())
             .unwrap_or(d)
     };
-    let l = Liquid {
+    let mut l = Liquid {
         density: 1420.0,
         thickness: Thickness::Constant(v("ETA", 14.0)),
         yield_stress: 0.0,
@@ -17,6 +17,7 @@ fn essai() {
         kelvin: 293.15,
         cooling: None,
     };
+    l.density = v("RHO", 1420.0);
     let mut bulk = Bulk::new(l, v("DX", 0.002));
     let (q, r) = (v("Q", 45e-6), v("R", 0.005));
     bulk.nozzles.push(Nozzle {
@@ -26,10 +27,16 @@ fn essai() {
         open: true,
     });
     let start = std::time::Instant::now();
+    let mut steps = 0;
     let mut path = String::new();
     let mut last = String::new();
     for i in 0..(v("T", 1.0) / 0.02) as u32 {
-        bulk.advance(0.02, &|p: Vec3| (p.y, Vec3::ZERO));
+        steps += bulk.advance(0.02, &|p: Vec3| {
+            (
+                p.y.min(0.055 - p.x.abs()).min(0.055 - p.z.abs()),
+                Vec3::ZERO,
+            )
+        });
         let top = bulk
             .parcels
             .iter()
@@ -43,7 +50,19 @@ fn essai() {
             .collect();
         let m = near.iter().map(|p| p.at).sum::<Vec3>() / near.len().max(1) as f32 * 1000.0;
         path += &format!("({:.1},{:.1}) ", m.x, m.z);
-        last = format!("{i} tas {top:.4} {:?}", bulk.effort());
+        let t0 = std::time::Instant::now();
+        let skin = bulk.skin();
+        last = format!(
+            "{i} tas {top:.4} {:?} parcels {} skin {:?} pts {} loose {}",
+            bulk.effort(),
+            bulk.parcels.len(),
+            t0.elapsed(),
+            skin.points.len(),
+            skin.loose.len()
+        );
     }
-    println!("{:?} {last}\n{path}", start.elapsed());
+    println!("{:?} {steps} pas {last}", start.elapsed());
+    if std::env::var("P").is_ok() {
+        println!("{path}");
+    }
 }

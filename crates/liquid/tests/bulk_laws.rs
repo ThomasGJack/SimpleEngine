@@ -326,3 +326,48 @@ fn lava_cools_and_stiffens() {
     assert!(coldest < 1445.0);
     assert!(hottest > 1460.0);
 }
+
+/// La peau est fermée, tournée vers l'air, et enferme le volume du liquide.
+#[test]
+fn the_skin_holds_the_liquid() {
+    let volume = |bulk: &Bulk| {
+        let skin = bulk.skin();
+        let six: f32 = (skin.triangles.as_chunks::<3>().0.iter())
+            .map(|t| {
+                let [a, b, c] = t.map(|i| skin.points[i as usize].at);
+                a.dot(b.cross(c))
+            })
+            .sum();
+        (six / 6.0, skin.loose.len())
+    };
+    for (name, size) in [
+        ("boule", Vec3::splat(0.03)),
+        ("film", Vec3::new(0.06, 0.004, 0.06)),
+        ("filet", Vec3::new(0.005, 0.06, 0.005)),
+    ] {
+        let mut bulk = Bulk::new(liquid(998.0, 1e-3, 0.0), 0.002);
+        bulk.gravity = Vec3::ZERO;
+        bulk.fill(Vec3::ZERO, size, |p| {
+            name == "film"
+                || ((p - size / 2.0) / size)
+                    .with_y(if name == "boule" {
+                        (p.y - size.y / 2.0) / size.y
+                    } else {
+                        0.0
+                    })
+                    .length()
+                    < 0.5
+        });
+        bulk.advance(1e-4, &|_| (1.0, Vec3::ZERO));
+        let (held, loose) = volume(&bulk);
+        println!(
+            "{name} : {:.3} du volume, {loose} gouttes seules",
+            held / bulk.volume()
+        );
+        assert!(
+            (if name == "filet" { 0.6 } else { 0.9 }..1.1).contains(&(held / bulk.volume())),
+            "{name}"
+        );
+        assert_eq!(loose, 0);
+    }
+}
