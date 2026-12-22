@@ -690,7 +690,7 @@ physics.set_velocity(self, { 3, 0, 0 })
 
 `physics.push(id: EntityId, velocity: Vec2 | Vec3)`
 
-Ajoute une vitesse à un corps (m/s), quelle que soit sa masse : saut, recul.
+Ajoute une vitesse à un corps (m/s), quelle que soit sa masse : saut, recul. Pour pousser sans arrêt depuis on_tick, multiplier par dt.
 
 ```lua
 physics.push(self, { 0, 5, 0 })
