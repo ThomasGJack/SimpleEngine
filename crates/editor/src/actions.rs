@@ -74,6 +74,37 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Écran d'accueil",
         mcp: Mcp::UiOnly("disposition : ferme l'écran d'accueil, le projet ouvert ne change pas"),
     },
+    // Tutoriel (phase 109)
+    EditorAction {
+        label: "Commencer le tutoriel",
+        place: "Écran d'accueil, Aide",
+        mcp: tools(&["tutorial_start"]),
+    },
+    EditorAction {
+        label: "Reprendre le tutoriel",
+        place: "Écran d'accueil, Aide",
+        mcp: tools(&["tutorial_start"]),
+    },
+    EditorAction {
+        label: "Passer cette étape",
+        place: "Tutoriel",
+        mcp: tools(&["tutorial_skip"]),
+    },
+    EditorAction {
+        label: "Quitter le tutoriel",
+        place: "Tutoriel",
+        mcp: tools(&["tutorial_stop"]),
+    },
+    EditorAction {
+        label: "Lancer le jeu compilé",
+        place: "Fin du tutoriel",
+        mcp: tools(&["run_built_game"]),
+    },
+    EditorAction {
+        label: "Ajouter un script",
+        place: "Inspecteur",
+        mcp: tools(&["add_script"]),
+    },
     // Partie à plusieurs (phase 108)
     EditorAction {
         label: "Jouer à plusieurs",
@@ -108,9 +139,24 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     // Menu Fichier
     EditorAction {
-        label: "Nouvelle scène",
+        label: "Nouvelle scène…",
         place: "Fichier",
-        mcp: tools(&["new_scene"]),
+        mcp: tools(&["create_scene", "new_scene"]),
+    },
+    EditorAction {
+        label: "Créer la scène",
+        place: "Fenêtre Nouvelle scène",
+        mcp: tools(&["create_scene"]),
+    },
+    EditorAction {
+        label: "Définir comme scène de départ",
+        place: "Fichier",
+        mcp: tools(&["set_start_scene"]),
+    },
+    EditorAction {
+        label: "Ouvrir le dossier du jeu",
+        place: "Fichier, fin du tutoriel",
+        mcp: tools(&["build_status"]),
     },
     EditorAction {
         label: "Enregistrer",

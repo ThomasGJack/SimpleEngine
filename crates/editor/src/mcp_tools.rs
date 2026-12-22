@@ -2,7 +2,8 @@
 //! outil (voir [`crate::actions`] et le test `tests/mcp_coverage.rs`).
 //!
 //! `stop` (restaure la scène d'avant Play), `select_entity`, `focus_view`, `clear_console` ;
-//! phase 108 : projets (`create_project`, `open_project`…) et partie à plusieurs.
+//! phase 108 : projets (`create_project`, `open_project`…) et partie à plusieurs ; phase 109 :
+//! tutoriel (`tutorial_start`…), scènes (`create_scene`, `set_start_scene`), `add_script`.
 //! Ils sont traités par [`EditorState`] avant les outils génériques de `se_mcp`.
 
 use std::path::{Path, PathBuf};
@@ -133,6 +134,64 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             permission: Permission::Scenes,
         },
         ToolDef {
+            name: "create_scene",
+            description: "Crée une scène vide `scenes/<name>.sescene` dans le projet et l'ouvre, comme Fichier > Nouvelle scène…. `start_scene` = true : le jeu démarre dessus. Refusé si la scène existe déjà, ou si la scène ouverte a des modifications non enregistrées, sauf `discard` = true.",
+            schema: json!({ "type": "object", "properties": {
+                "name": { "type": "string" },
+                "start_scene": { "type": "boolean" },
+                "discard": { "type": "boolean" }
+            }, "required": ["name"] }),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "set_start_scene",
+            description: "Choisit la scène sur laquelle le jeu démarre (ligne start_scene du .seproj). `scene` : chemin relatif aux assets, ex. scenes/niveau-2.sescene (défaut : la scène ouverte). Annulable.",
+            schema: object(json!({ "scene": { "type": "string" } })),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "run_built_game",
+            description: "Lance sur cet ordinateur le jeu produit par le dernier build_game réussi de la session. Suivre le build avec build_status.",
+            schema: object(json!({})),
+            permission: Permission::Run,
+        },
+        ToolDef {
+            name: "add_script",
+            description: "Crée un script de départ commenté (va-et-vient) et l'attache à l'entité `id`, comme « Ajouter un script » dans l'inspecteur. Renvoie son chemin dans scripts/, à modifier avec write_script.",
+            schema: json!({ "type": "object", "properties": {
+                "id": { "type": "integer", "minimum": 1 }
+            }, "required": ["id"] }),
+            permission: Permission::Scripts,
+        },
+        ToolDef {
+            name: "tutorial_start",
+            description: "Commence le tutoriel interactif de l'éditeur (premier objet, premier script, premier build) dans un nouveau projet. `folder` : dossier absolu qui contiendra le projet (défaut Documents/SimpleEngine) ; `resume` = true : reprend celui qui n'est pas terminé. Refusé si la scène ouverte a des modifications non enregistrées, sauf `discard` = true. Renvoie l'étape à faire ; les étapes avancent seules quand l'action est faite, à la souris ou par les outils.",
+            schema: object(json!({
+                "folder": { "type": "string" },
+                "resume": { "type": "boolean" },
+                "discard": { "type": "boolean" }
+            })),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "tutorial_status",
+            description: "Étape en cours du tutoriel : numéro, titre, consigne, projet ; ou s'il peut être repris.",
+            schema: object(json!({})),
+            permission: Permission::Read,
+        },
+        ToolDef {
+            name: "tutorial_skip",
+            description: "Passe l'étape en cours du tutoriel sans la faire.",
+            schema: object(json!({})),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
+            name: "tutorial_stop",
+            description: "Quitte le tutoriel. L'avancement est gardé : tutorial_start avec `resume` = true pour reprendre.",
+            schema: object(json!({})),
+            permission: Permission::Scenes,
+        },
+        ToolDef {
             name: "play_multiplayer",
             description: "Essaie un jeu en ligne sur cet ordinateur : enregistre la scène, lance le serveur du projet (127.0.0.1 seulement) et ouvre `players` fenêtres de jeu (1 à 4, défaut 2). Les messages du serveur et des joueurs arrivent dans la console de l'éditeur. Le projet doit avoir une section [multiplayer] (modèle arene-multijoueur).",
             schema: object(json!({ "players": { "type": "integer", "minimum": 1, "maximum": 4 } })),
@@ -182,6 +241,10 @@ fn required<'a>(args: &'a Map<String, Value>, key: &str) -> Result<&'a str, Stri
     text(args, key)?.ok_or_else(|| format!("argument « {key} » requis"))
 }
 
+fn flag(args: &Map<String, Value>, key: &str) -> bool {
+    args.get(key).and_then(Value::as_bool).unwrap_or(false)
+}
+
 /// Dossier `folder` (absolu), ou le dossier de projets par défaut.
 fn folder(args: &Map<String, Value>) -> Result<PathBuf, String> {
     match text(args, "folder")? {
@@ -197,12 +260,7 @@ fn folder(args: &Map<String, Value>) -> Result<PathBuf, String> {
 impl EditorState {
     /// Changer de projet sans perdre de travail : refuse s'il reste des modifications.
     fn check_saved(&self, args: &Map<String, Value>) -> Result<(), String> {
-        if self.has_unsaved_changes()
-            && !args
-                .get("discard")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-        {
+        if self.has_unsaved_changes() && !flag(args, "discard") {
             return Err(
                 "la scène ouverte a des modifications non enregistrées : save_scene d'abord, ou \
                  « discard » = true pour les abandonner"
@@ -373,6 +431,43 @@ impl EditorState {
                 self.check_saved(args)?;
                 self.open_example(&id, &parent)?;
                 Ok(self.project_json().to_string())
+            }
+            "create_scene" => {
+                let name = required(args, "name")?.to_owned();
+                self.check_saved(args)?;
+                let start = flag(args, "start_scene");
+                let path = self.create_scene(&name, start)?;
+                Ok(format!("scène « {} » créée et ouverte", path.display()))
+            }
+            "set_start_scene" => {
+                let scene = text(args, "scene")?.map(str::to_owned);
+                self.set_start_scene(scene.as_deref())
+                    .map(|scene| format!("le jeu démarre sur « {scene} »"))
+            }
+            "run_built_game" => self.run_built_game(),
+            "add_script" => {
+                let id = opt_id(args)?.ok_or("argument « id » requis")?;
+                self.check_id(id)?;
+                self.add_script(id)
+                    .ok_or_else(|| "script impossible à créer : voir read_console".to_owned())
+            }
+            "tutorial_start" => {
+                let parent = folder(args)?;
+                self.check_saved(args)?;
+                self.start_tutorial(&parent, flag(args, "resume"))?;
+                Ok(self.tutorial_status().to_string())
+            }
+            "tutorial_status" => Ok(self.tutorial_status().to_string()),
+            "tutorial_skip" | "tutorial_stop" if self.tutorial.is_none() => {
+                Err("aucun tutoriel en cours : tutorial_start pour commencer".to_owned())
+            }
+            "tutorial_skip" => {
+                self.skip_tutorial_step();
+                Ok(self.tutorial_status().to_string())
+            }
+            "tutorial_stop" => {
+                self.stop_tutorial();
+                Ok("tutoriel quitté, avancement gardé".to_owned())
             }
             "play_multiplayer" => {
                 let players = args

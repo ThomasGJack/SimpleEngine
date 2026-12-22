@@ -737,3 +737,17 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Travail non enregistré | Les outils MCP de changement de projet refusent, sauf `discard: true` | Règle de confirmation avant écrasement |
 | Écran « Projets » du hub | Crée le projet lui-même puis lance l'éditeur avec `--project` | Fonctionne avec toutes les versions installées |
 | Dépendances | `image` dans l'éditeur, `wgpu` dans le client | Déjà dans la stack validée |
+
+## Tutoriels et aide aux débutants (phase 109)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Tutoriel | Il regarde l'état de l'éditeur et n'agit jamais à la place de l'utilisateur | Les gestes appris servent ensuite ; l'IA peut suivre le même parcours par MCP |
+| Projet du tutoriel | Un vrai projet, créé depuis le modèle de plateforme 2D | L'utilisateur termine avec un jeu compilé qu'il peut continuer |
+| Avancement | `tutoriel.json` dans le dossier de données de l'éditeur | Reprise possible, projet non modifié |
+| « Ajouter un script » | Script de départ commenté, qui bouge l'objet tout de suite | Un résultat visible avant d'écrire du code |
+| Nouvelle scène | Nom demandé à la création, option « scène de départ » cochée | Pas de fichier `sans_titre`, pas d'édition du `.seproj` à la main |
+| Erreur au démarrage | Message dans une fenêtre du système (PowerShell, `osascript`, `zenity` ou `kdialog`), sans dépendance | Un programme lancé d'un double-clic n'a pas de console |
+| Exemples | Attrape-étoiles (2D), circuit (3D, voiture), loup (en ligne), survie | Un exemple commenté par genre demandé dans la roadmap |
+| Code du wiki | Identique aux scripts de l'exemple, vérifié par un test | Un tutoriel ne peut pas se périmer sans que les tests le disent |
+| Validation | Phase non cochée tant qu'une personne qui n'a jamais codé n'a pas terminé le tutoriel | Critère de la roadmap |

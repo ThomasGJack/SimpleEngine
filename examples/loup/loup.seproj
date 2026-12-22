@@ -1,0 +1,18 @@
+# Exemple SimpleEngine : double-clique sur ce fichier pour l'ouvrir dans l'éditeur.
+version = 1
+name = "Le loup"
+description = "Un jeu du loup en ligne : le serveur choisit le loup, compte les points et décide des contacts."
+game_version = "0.1.0"
+executable = "Loup"
+assets = "assets"
+start_scene = "scenes/cour.sescene"
+filter = "nearest"
+
+# Images utilisées par le serveur seulement : gardées dans le jeu compilé.
+[pipeline]
+keep = ["images/joueur.png"]
+
+# Partie en ligne : réglages du serveur (dans assets/) et adresse que rejoint le jeu compilé.
+[multiplayer]
+server = "serveur.seserver"
+address = "127.0.0.1:5000"

@@ -118,6 +118,8 @@ pub struct EditorState {
     pub project_generation: u64,
     /// Liste des projets récents.
     pub recent_file: PathBuf,
+    /// Tutoriel interactif en cours (phase 109).
+    pub tutorial: Option<crate::tutorial::Tutorial>,
     /// Partie à plusieurs lancée par l'éditeur (phase 108).
     pub(crate) local_match: Option<crate::multiplayer::LocalMatch>,
 }
@@ -227,6 +229,7 @@ impl EditorState {
             project: None,
             project_generation: 0,
             recent_file: se_starter::RecentProjects::default_file(),
+            tutorial: None,
             local_match: None,
         };
         state.flush_game_messages();
@@ -507,18 +510,6 @@ impl EditorState {
         }
     }
 
-    /// Nouvelle scène : `scenes/empty.sescene` si elle existe, sans fichier associé.
-    pub fn new_scene(&mut self) {
-        self.stop();
-        let path = self.assets_root.join("scenes/empty.sescene");
-        if path.exists() {
-            self.open_scene(&path);
-        }
-        self.autosave_offer = None;
-        self.scene_path = None;
-        self.mark_saved();
-    }
-
     /// `true` si la scène a été modifiée depuis son ouverture ou son dernier enregistrement.
     #[must_use]
     pub fn has_unsaved_changes(&self) -> bool {
@@ -738,6 +729,7 @@ impl EditorState {
         self.collect_deploy_result();
         self.multiplayer_frame();
         self.autosave_tick();
+        self.update_tutorial();
     }
 
     /// Bouton « Déployer » (phase 40) : même chemin que l'outil MCP `deploy_server`.

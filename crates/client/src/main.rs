@@ -1686,7 +1686,8 @@ fn main() -> Result<()> {
     // Mode multijoueur (phase 8) : options et boucle propres, voir `client::net_game`.
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Jeu en ligne distribué (phase 65) : `multijoueur.toml` à côté de l'exécutable.
-    let launch = if args.is_empty() {
+    let double_clicked = args.is_empty();
+    let launch = if double_clicked {
         std::env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(Path::to_path_buf))
@@ -1711,6 +1712,9 @@ fn main() -> Result<()> {
         let dir = se_platform::paths::user_data_dir(&exe);
         if std::fs::create_dir_all(&dir).is_ok() {
             let _ = std::fs::write(dir.join("last_error.txt"), format!("{err:#}\n"));
+        }
+        if double_clicked {
+            se_debug::dialog::fatal(&exe, &format!("{err:#}"));
         }
     }
     result

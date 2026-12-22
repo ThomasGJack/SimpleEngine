@@ -1,4 +1,4 @@
-//! Sélecteur de dossier du système, sans dépendance : PowerShell sous Windows, `osascript`
+//! Sélecteur de dossier et explorateur de fichiers du système, sans dépendance : PowerShell sous Windows, `osascript`
 //! sous macOS, `zenity` ou `kdialog` sous Linux.
 
 use std::path::{Path, PathBuf};
@@ -68,4 +68,19 @@ pub fn pick_folder(title: &str, start: &Path) -> Option<PathBuf> {
                 .arg(start),
         ),
     }
+}
+
+/// Ouvre `dir` dans l'explorateur de fichiers.
+///
+/// # Errors
+/// Explorateur introuvable (Linux sans `xdg-open`).
+pub fn open_folder(dir: &Path) -> std::io::Result<()> {
+    let program = if cfg!(windows) {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    Command::new(program).arg(dir).spawn().map(|_| ())
 }

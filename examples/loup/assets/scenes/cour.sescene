@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "bordure",
+        "Transform": { "translation": [0, 0], "scale": [24, 16] },
+        "Sprite": { "image": "@white", "color": [0.09, 0.08, 0.07, 1] }
+      }
+    },
+    {
+      "components": {
+        "Name": "cour",
+        "Transform": { "translation": [0, 0], "scale": [23, 15] },
+        "Sprite": { "image": "@white", "color": [0.27, 0.24, 0.2, 1] }
+      }
+    },
+    {
+      "components": {
+        "Name": "rocher 1",
+        "Transform": { "translation": [-7, 4] },
+        "Sprite": { "image": "images/rocher.png", "size": [1.6, 1.6] }
+      }
+    },
+    {
+      "components": {
+        "Name": "rocher 2",
+        "Transform": { "translation": [6, -4] },
+        "Sprite": { "image": "images/rocher.png", "size": [1.4, 1.4] }
+      }
+    },
+    {
+      "components": {
+        "Name": "rocher 3",
+        "Transform": { "translation": [7, 4.5] },
+        "Sprite": { "image": "images/rocher.png", "size": [1.2, 1.2] }
+      }
+    },
+    {
+      "components": {
+        "Name": "rocher 4",
+        "Transform": { "translation": [-6, -4] },
+        "Sprite": { "image": "images/rocher.png", "size": [1.3, 1.3] }
+      }
+    },
+    {
+      "components": {
+        "Name": "scores",
+        "UiLabel": {
+          "text": "En attente d'un deuxième joueur",
+          "position": [24, 24],
+          "size": 26,
+          "role": "score"
+        },
+        "Data": { "wolf": 0, "safe": 0 }
+      }
+    }
+  ]
+}

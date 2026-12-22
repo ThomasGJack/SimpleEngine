@@ -12,7 +12,7 @@ Ce wiki explique le moteur pas à pas : l'installer, faire un premier jeu, compr
 
 | Tu es… | Lis d'abord |
 |---|---|
-| **Débutant**, jamais fait de jeu | [Installer SimpleEngine](Installer-SimpleEngine) → [Premiers pas](Premiers-pas) → [Ton premier jeu avec l'IA](Premier-jeu-avec-l-IA) |
+| **Débutant**, jamais fait de jeu | [Installer SimpleEngine](Installer-SimpleEngine) → [Premiers pas](Premiers-pas) → [Créer son jeu de zéro](Creer-son-jeu-de-zero) |
 | **Créateur** (Unity, Godot, Roblox, FiveM…) | [Concepts du moteur](Concepts-du-moteur) → [Scripts Luau](Scripts-Luau) → [Ressources et mises à jour à chaud](Ressources-et-mises-a-jour-a-chaud) |
 | **Tu veux faire travailler une IA** | [L'IA et le MCP](IA-et-MCP) → [Ton premier jeu avec l'IA](Premier-jeu-avec-l-IA) |
 | **Tu fais un jeu en ligne** | [Multijoueur](Multijoueur) → [Déployer un serveur](Deployer-un-serveur) |
@@ -21,6 +21,10 @@ Ce wiki explique le moteur pas à pas : l'installer, faire un premier jeu, compr
 ## Toutes les pages
 
 **Démarrer** · [Installer SimpleEngine](Installer-SimpleEngine) · [Premiers pas](Premiers-pas) · [Ton premier jeu avec l'IA](Premier-jeu-avec-l-IA)
+
+**Tutoriels** · [Créer son jeu de zéro](Creer-son-jeu-de-zero) · [Jeu de plateforme 2D](Tutoriel-jeu-de-plateforme-2D) · [Aventure 3D](Tutoriel-aventure-3D) · [Arène multijoueur](Tutoriel-arene-multijoueur)
+
+**Aide** · [Ça ne marche pas](Ca-ne-marche-pas)
 
 **Comprendre** · [Concepts du moteur](Concepts-du-moteur) · [Architecture](Architecture) · [Technologies](Technologies) · [Formats de fichiers](Formats-de-fichiers)
 
