@@ -55,7 +55,7 @@ impl MaterialUniform {
         Self {
             base_color: m.base_color,
             emissive: [r, g, b, 0.0],
-            params: [average.metallic, average.roughness, textured, 0.0],
+            params: [average.metallic, average.roughness, textured, maps.ground],
             factors: [
                 m.metallic,
                 m.roughness,

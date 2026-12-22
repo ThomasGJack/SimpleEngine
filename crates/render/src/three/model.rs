@@ -207,8 +207,13 @@ impl ModelData {
 
         let mut notes = Vec::new();
         let mut materials = Vec::new();
+        let json = glb_json(bytes);
         for (index, material) in gltf.materials().enumerate() {
-            materials.push(read_material(&material, index, &mut images, &mut notes)?);
+            let mut read = read_material(&material, index, &mut images, &mut notes)?;
+            read.maps.ground = json
+                .as_ref()
+                .map_or(0.0, |j| ground_strength(j, index, &read.name));
+            materials.push(read);
         }
         // Image, dans l'ordre du fichier, posée de la même façon partout : le maillage la suit.
         let common: Vec<_> = materials.iter_mut().map(take_common_place).collect();
@@ -220,7 +225,7 @@ impl ModelData {
             .or_else(|| gltf.scenes().next())
             .ok_or_else(|| fail("le fichier ne contient aucune scène".to_owned()))?;
         let (skeleton, _) = read_skeleton(&gltf, &scene, &buffers, file);
-        let target_names = morph_target_names(bytes);
+        let target_names = json.as_ref().map(morph_target_names).unwrap_or_default();
         let skin_offsets: Vec<u32> = skeleton
             .skins
             .iter()
@@ -625,10 +630,8 @@ impl MeshData {
     }
 }
 
-/// Noms des blend shapes par maillage (`meshes[i].extras.targetNames`), lus directement dans
-/// le JSON du `.glb` (le crate `gltf` est compilé sans la fonction « extras »).
-fn morph_target_names(bytes: &[u8]) -> std::collections::HashMap<usize, Vec<String>> {
-    let mut out = std::collections::HashMap::new();
+/// JSON d'un `.glb` : le crate `gltf` est compilé sans la fonction « extras ».
+fn glb_json(bytes: &[u8]) -> Option<serde_json::Value> {
     let read_u32 = |at: usize| {
         bytes
             .get(at..at + 4)
@@ -636,18 +639,36 @@ fn morph_target_names(bytes: &[u8]) -> std::collections::HashMap<usize, Vec<Stri
             .map(u32::from_le_bytes)
     };
     // En-tête glb (12 octets) puis premier bloc : longueur, type « JSON ».
-    let (Some(len), Some(kind)) = (read_u32(12), read_u32(16)) else {
-        return out;
-    };
+    let (len, kind) = (read_u32(12)?, read_u32(16)?);
     if kind != 0x4E4F_534A {
-        return out;
+        return None;
     }
-    let Some(json) = bytes.get(20..20 + len as usize) else {
-        return out;
-    };
-    let Ok(value) = serde_json::from_slice::<serde_json::Value>(json) else {
-        return out;
-    };
+    serde_json::from_slice(bytes.get(20..20 + len as usize)?).ok()
+}
+
+/// Force du grain d'un sol : `extras.se_ground` de la matière, sinon celle des sols écrits par le
+/// moteur (terrain, sol et route d'une course), reconnus à leur nom.
+fn ground_strength(json: &serde_json::Value, index: usize, name: &str) -> f32 {
+    let asked = json
+        .pointer(&format!("/materials/{index}/extras/se_ground"))
+        .and_then(serde_json::Value::as_f64);
+    if let Some(asked) = asked {
+        return asked.clamp(0.0, 1.0) as f32;
+    }
+    let ours = json
+        .pointer("/asset/generator")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|g| g.starts_with("SimpleEngine "));
+    match name {
+        "terrain" | "sol" | "bas_cote" if ours => 1.0,
+        "chaussee" if ours => 0.35,
+        _ => 0.0,
+    }
+}
+
+/// Noms des blend shapes par maillage (`meshes[i].extras.targetNames`).
+fn morph_target_names(value: &serde_json::Value) -> std::collections::HashMap<usize, Vec<String>> {
+    let mut out = std::collections::HashMap::new();
     if let Some(meshes) = value.get("meshes").and_then(|m| m.as_array()) {
         for (i, mesh) in meshes.iter().enumerate() {
             if let Some(names) = mesh
@@ -670,6 +691,25 @@ fn morph_target_names(bytes: &[u8]) -> std::collections::HashMap<usize, Vec<Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Un sol écrit par le moteur a son grain, un modèle ordinaire du même nom n'en a pas ;
+    /// `se_ground` décide pour n'importe quel modèle.
+    #[test]
+    fn only_grounds_get_a_grain() {
+        let json = |generator: &str, extras: serde_json::Value| {
+            serde_json::json!({
+                "asset": { "generator": generator },
+                "materials": [{ "name": "sol", "extras": extras }]
+            })
+        };
+        let none = serde_json::Value::Null;
+        let ours = json("SimpleEngine se_gen", none.clone());
+        assert_eq!(ground_strength(&ours, 0, "sol"), 1.0);
+        assert_eq!(ground_strength(&ours, 0, "poteau"), 0.0);
+        assert_eq!(ground_strength(&json("Blender", none), 0, "sol"), 0.0);
+        let asked = json("Blender", serde_json::json!({ "se_ground": 0.6 }));
+        assert_eq!(ground_strength(&asked, 0, "pelouse"), 0.6);
+    }
 
     #[test]
     fn cube_has_outward_ccw_faces() {

@@ -10,6 +10,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - Site : nouvelle présentation de la feuille de route (« Déjà là », « En ce moment », « Ensuite », domaines avec progression, fiche détaillée, recherche et horizon), lue depuis ROADMAP.md.
 
 ### Ajouté
+- **Sols nets de près.** Le terrain et la route des courses, et les terrains cuits par `terrain_bake`, gagnent un grain fin (touffes, terre, gravillons) calculé sans image : la leur n'a qu'un point tous les 0,4 à 1 m. Rien à refaire pour les jeux existants. Un modèle importé l'obtient avec le nombre `se_ground` (0 à 1) dans les propriétés de sa matière sous Blender.
 - **Éditeur redessiné.** Un accueil avec trois débuts clairs : nouveau jeu, premier jeu guidé, brancher une IA. Des panneaux aux noms simples (Objets, Scène, Fichiers, Messages), des icônes, des vignettes pour chaque modèle et chaque image, et des réglages en champs au lieu de texte JSON. Thème sombre ou clair, affichage simple ou complet, taille réglable, recherche partout avec Ctrl+K.
 - **Animations de l'éditeur.** Cartes qui se soulèvent, outil choisi qui glisse, cadre lumineux pendant la partie, messages qui passent à l'écran quand une scène est sauvegardée ou qu'une erreur arrive. Tout se coupe dans Paramètres > Affichage.
 - **Cinématiques et trajets dans le jeu.** `cine.play("cine/intro.secine")` et `trail.play(self, "trails/ronde.setrail")` les lancent d'un script ; sans script, les composants `CinePlayback` et `TrailPlayback` démarrent avec la scène. Un jeu compilé les joue comme l'éditeur.
