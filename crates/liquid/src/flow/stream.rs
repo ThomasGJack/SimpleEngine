@@ -23,9 +23,9 @@ use super::wire::{FRAME_KIND, News, Rounded, decode, encode, tolerance};
 use crate::Basins;
 
 /// Débit par défaut de l'eau, par joueur (octets/s).
-pub const RATE: f32 = 6.0 * 1024.0;
+pub const RATE: f32 = 8.0 * 1024.0;
 /// Réserve de débit (s) : de quoi montrer un lac à qui arrive.
-const RESERVE: f32 = 2.0;
+const RESERVE: f32 = 1.0;
 /// Un joueur est servi un tick sur quatre : 5 fois par seconde.
 const TURNS: u32 = 4;
 /// Versions gardées d'un carré, pour n'envoyer qu'une différence à qui a du retard.
@@ -34,6 +34,8 @@ const KEPT: usize = 4;
 const FORGET: u32 = 200;
 /// Octets d'une trame, pour tenir dans un paquet.
 const PACKET: usize = 1100;
+/// Écart visible, par mètre de distance : moins d'un pixel. L'eau arrêtée est toujours exacte.
+const SIGHT: f32 = 0.0007;
 /// Distance au-delà de laquelle le contenu d'une cuve n'est plus tenu à jour (m).
 const TANK_REACH: f32 = 120.0;
 
@@ -71,7 +73,7 @@ struct Published {
     version: u32,
     state: Arc<Rounded>,
     past: VecDeque<(u32, Arc<Rounded>)>,
-    /// Écart avec la version d'avant (m).
+    /// Somme des écarts d'une version à l'autre (m) : dit combien un joueur en retard se trompe.
     change: f32,
     checked: u32,
     asked: u32,
@@ -84,7 +86,8 @@ struct Viewer {
     client: Option<u64>,
     allowance: f32,
     bodies: HashMap<u16, u32>,
-    patches: BTreeMap<Address, u32>,
+    /// Version connue et somme des écarts à ce moment.
+    patches: BTreeMap<Address, (u32, f32)>,
 }
 
 /// Envoi de l'eau (ressource du serveur).
@@ -205,7 +208,7 @@ impl FlowStream {
                     return false;
                 };
                 self.patches.get(&(*body, *key)).is_none_or(|p| {
-                    let period = TURNS << key.level.min(4);
+                    let period = TURNS << key.level.min(3);
                     tick.wrapping_sub(p.checked) >= period && !(p.settled && !moving(view, *key))
                 })
             })
@@ -235,7 +238,7 @@ impl FlowStream {
                     old.past.pop_front();
                 }
                 old.version = self.versions;
-                old.change = gap;
+                old.change += gap;
                 old.state = Arc::new(state);
             } else {
                 self.versions += 1;
@@ -243,7 +246,7 @@ impl FlowStream {
                     version: self.versions,
                     state: Arc::new(state),
                     past: VecDeque::new(),
-                    change: 1.0,
+                    change: 0.0,
                     checked: tick,
                     asked: tick,
                     settled,
@@ -274,11 +277,17 @@ impl FlowStream {
                 continue;
             };
             let known = viewer.patches.get(address);
-            if known == Some(&patch.version) || (known.is_none() && !patch.state.is_wet()) {
+            if known.is_some_and(|k| k.0 == patch.version)
+                || (known.is_none() && !patch.state.is_wet())
+            {
                 continue;
             }
             let away = distance(body, address.1, eye).max(5.0);
-            let error = if known.is_none() { 10.0 } else { patch.change };
+            // Une eau jamais vue passe devant tout ce qui bouge déjà.
+            let error = known.map_or(100.0, |k| patch.change - k.1);
+            if error < away * SIGHT && !patch.settled {
+                continue;
+            }
             out.push(Wish {
                 priority: error / away,
                 news: Told::Patch(*address),
@@ -470,7 +479,7 @@ impl FlowStream {
                     };
                     let (body, key) = address;
                     let base = viewer.patches.get(&address).and_then(|v| {
-                        let past = patch.past.iter().find(|(old, _)| old == v)?;
+                        let past = patch.past.iter().find(|(old, _)| *old == v.0)?;
                         Some((past.0, &past.1))
                     });
                     let news = written
@@ -487,7 +496,9 @@ impl FlowStream {
                                 data,
                             })
                         });
-                    viewer.patches.insert(address, patch.version);
+                    viewer
+                        .patches
+                        .insert(address, (patch.version, patch.change));
                     out.add(news);
                 }
             }
@@ -666,7 +677,9 @@ impl Received {
         let new = match known {
             // Glisser jusqu'à la nouvelle surface, le temps que la suivante arrive.
             Some(k) => Moving {
-                left: k.age.clamp(0.05, 1.0),
+                // Pas plus que la cadence de ce niveau : glisser plus longtemps, c'est montrer
+                // le passé.
+                left: k.age.clamp(0.05, 0.2 * f32::from(1_u8 << key.level.min(2))),
                 shown: k.shown,
                 state,
                 goal,

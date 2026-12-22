@@ -14,6 +14,7 @@
 mod authoring;
 mod body;
 mod flow;
+mod flow_authoring;
 mod geometry;
 mod tank;
 mod waves;
@@ -49,6 +50,10 @@ pub use body::{Immersion, LiquidSlice, apply_liquid};
 pub use flow::{
     Edge, FlowField, FlowGrid, FlowSample, FlowSheet, FlowView, Flowing, Ledger, MAX_SIDE,
     PATCH_SIDE, Patch, PatchKey, Wet, stream,
+};
+pub use flow_authoring::{
+    EdgesRequest, FlowGround, FlowRequest, GateRequest, SourceRequest, SpillRequest,
+    describe_flows, flow_command, gate_command, source_command, spill_command,
 };
 pub use geometry::{Cut, Solid};
 pub use tank::{TankChange, step_tank};

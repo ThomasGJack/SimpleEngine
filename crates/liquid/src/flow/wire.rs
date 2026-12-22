@@ -39,15 +39,26 @@ impl Rounded {
     pub fn of(patch: &Patch) -> Self {
         let step = step(patch.key.level);
         let round = |v: f32, by: f32| (v / by).round() as i32;
+        let fastest = patch.flow.iter().map(|f| f[0].hypot(f[1]));
+        // Dans une eau qui déferle, quelques centimètres ne se voient pas : des nombres plus
+        // ronds pèsent deux fois moins.
+        let coarse = match fastest.fold(0.0, f32::max) {
+            v if v > 2.0 => 8,
+            v if v > 0.5 => 4,
+            v if v > 0.1 => 2,
+            _ => 1,
+        };
+        let coarse = (coarse >> patch.key.level.min(3)).max(1);
+        let rough = |v: f32, by: f32| round(v, by * coarse as f32) * coarse;
         let along = |axis: usize| {
             patch
                 .flow
                 .iter()
-                .map(|f| round(f[axis], FLOW).clamp(-127, 127))
+                .map(|f| rough(f[axis], FLOW).clamp(-120, 120))
                 .collect()
         };
         Self {
-            height: patch.height.iter().map(|h| round(*h, step)).collect(),
+            height: patch.height.iter().map(|h| rough(*h, step)).collect(),
             bed: patch.bed.iter().map(|b| round(*b, BED)).collect(),
             flow: [along(0), along(1)],
             wet: patch.wet.iter().map(|w| *w as u8).collect(),
@@ -79,14 +90,19 @@ impl Rounded {
         self.wet.contains(&(Wet::Wet as u8))
     }
 
-    /// Plus grand écart visible avec `other` (m) ; une case qui se mouille compte 10 cm.
+    /// Plus grand écart visible avec `other` (m).
     pub fn gap(&self, other: &Self, level: u8) -> f32 {
         let step = step(level);
         (0..VALUES)
             .filter(|i| self.wet[*i] != 0 || other.wet[*i] != 0)
             .map(|i| {
                 if self.wet[i] != other.wet[i] {
-                    return 0.1;
+                    // L'eau qui arrive (ou s'en va) compte pour toute son épaisseur.
+                    let deep = |r: &Self| {
+                        let bottom = r.bed[i] as f32 * BED;
+                        f32::from(r.wet[i] / 2) * (r.height[i] as f32 * step - bottom)
+                    };
+                    return deep(self).max(deep(other)).max(0.1);
                 }
                 let height = (self.height[i] - other.height[i]).abs() as f32 * step;
                 let flow = |axis: usize| (self.flow[axis][i] - other.flow[axis][i]).abs() as f32;
