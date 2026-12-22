@@ -1,16 +1,17 @@
 //! Ouïe : propagation du son en décibels.
 //!
 //! - **Distance** : onde sphérique, −6 dB à chaque doublement (20·log₁₀ d).
-//! - **Murs** : un `AudioOccluder` retire ce que son absorption indique ; un collider fixe sans
-//!   `AudioOccluder` retire [`WALL_LOSS_DB`].
-//! - **Détour** : s'il y a un mur, le son peut aussi faire le tour par le chemin à pied
-//!   (porte ouverte, couloir), avec la distance parcourue et 3 dB par coin. Le trajet le plus
-//!   fort l'emporte.
+//! - **Murs** : le même calcul que la console audio (`se_audio`), par bande de fréquences :
+//!   ce que l'IA entend est ce que le joueur entendrait. Un mur sans matière retire
+//!   [`WALL_LOSS_DB`], et un collider que l'audio ne connaît pas (maillage, 2D) aussi.
+//! - **Détour** : s'il y a un mur, le son fait aussi le tour par les ouvertures, avec la perte
+//!   de chaque coin. Quand les murs ne sont pas des boîtes, le chemin à pied du navmesh sert
+//!   de détour, à 3 dB par coin. Le trajet le plus fort l'emporte.
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::Vec3;
-use se_audio::{Acoustics, AudioOccluder};
+use se_audio::{Acoustics, AudioOccluder, broadband_loss_db, is_wall};
 use se_command::Noise;
 use se_ecs::root_of;
 use se_nav::{LinkMask, NavWorld};
@@ -18,9 +19,9 @@ use se_physics::{Physics, Physics3d};
 
 use crate::sight::entity_from;
 
-/// Perte (dB) à travers un collider fixe sans `AudioOccluder` : cloison ordinaire.
+/// Perte (dB) à travers un mur sans matière déclarée : cloison ordinaire.
 pub const WALL_LOSS_DB: f32 = 30.0;
-/// Perte (dB) à chaque coin d'un détour.
+/// Perte (dB) à chaque coin d'un détour à pied.
 const CORNER_LOSS_DB: f32 = 3.0;
 /// Au-delà, aucun bruit n'est entendu (m).
 pub const MAX_AUDIBLE_RANGE: f32 = 500.0;
@@ -90,49 +91,40 @@ pub fn hear(
         Some(root_of(world, listener)),
         source.map(|e| root_of(world, e)),
     ];
-    out.wall_loss = wall_loss(world, acoustics, origin, ear, noise.flat, ignored);
+    let crossing = acoustics.crossing(origin, ear, &ignored);
+    let unknown = unknown_walls(world, origin, ear, noise.flat, ignored);
+    out.wall_loss = broadband_loss_db(&crossing.loss_db) + unknown;
     out.level = open - out.wall_loss;
-    if out.wall_loss > 0.0
-        && !noise.flat
-        && let Some((length, corners)) = detour(
-            world,
-            acoustics,
-            noise.position,
-            ear,
-            ignored,
-            noise.loudness,
-            floor,
-        )
-    {
+    if noise.flat || (crossing.obstacles == 0 && unknown <= 0.0) {
+        return out;
+    }
+    // Autour des boîtes, sauf si un mur qu'elles ne décrivent pas est sur le chemin. Un détour
+    // a au moins un coin : inutile de chercher plus loin que ce qu'il laisserait entendre.
+    let reach = audible_range(noise.loudness - CORNER_LOSS_DB, floor.max(out.level));
+    let around = (unknown <= 0.0)
+        .then(|| acoustics.way_around(origin, ear, reach, &ignored))
+        .flatten()
+        .map(|w| (w.length, broadband_loss_db(&w.loss_db)));
+    let around = around.or_else(|| {
         #[allow(clippy::cast_precision_loss)]
-        let around = level_at(noise.loudness, length) - CORNER_LOSS_DB * corners as f32;
-        if around > out.level {
-            out.level = around;
+        walked(world, acoustics, noise.position, ear, ignored, reach)
+            .map(|(length, corners)| (length, CORNER_LOSS_DB * corners as f32))
+    });
+    if let Some((length, loss)) = around {
+        let level = level_at(noise.loudness, length) - loss;
+        if level > out.level {
+            out.level = level;
             out.detour = Some(length);
         }
     }
     out
 }
 
-/// Perte (dB) des obstacles traversés par le segment.
-fn wall_loss(
-    world: &World,
-    acoustics: &Acoustics,
-    a: Vec3,
-    b: Vec3,
-    flat: bool,
-    ignored: [Option<Entity>; 2],
-) -> f32 {
-    let mut loss = 0.0;
-    for o in &acoustics.obstacles {
-        let around_both = o.bounds.contains(a) && o.bounds.contains(b);
-        if !around_both && o.bounds.hits_segment(a, b) {
-            loss += -20.0 * (1.0 - o.absorption.clamp(0.0, 0.999)).log10();
-        }
-    }
+/// Perte (dB) des murs de la physique que l'audio ne connaît pas : maillages, terrains, 2D.
+fn unknown_walls(world: &World, a: Vec3, b: Vec3, flat: bool, ignored: [Option<Entity>; 2]) -> f32 {
     let length = (b - a).length();
     let Some(direction) = (b - a).try_normalize() else {
-        return loss;
+        return 0.0;
     };
     let counts = |user_data: u128| {
         let e = entity_from(user_data);
@@ -141,7 +133,7 @@ fn wall_loss(
     let mut walls: Vec<Entity> = if flat {
         use se_physics::rapier2d::prelude as rp;
         let Some(physics) = world.get_resource::<Physics>() else {
-            return loss;
+            return 0.0;
         };
         let ray = rp::Ray::new(
             rp::Vector::new(a.x, a.y),
@@ -157,17 +149,25 @@ fn wall_loss(
     } else {
         use se_physics::rapier3d::prelude as rp;
         let Some(physics) = world.get_resource::<Physics3d>() else {
-            return loss;
+            return 0.0;
         };
         let ray = rp::Ray::new(
             a.to_array().map(f64::from).into(),
             direction.to_array().map(f64::from).into(),
         );
+        // Les boîtes sont déjà dans la scène acoustique ; un personnage n'est pas un mur.
+        let stops = |c: &rp::Collider| {
+            let boxed = c.shape().as_cuboid().is_some();
+            let half = c.shape().compute_local_aabb().half_extents();
+            !boxed
+                && is_wall(Vec3::new(half.x as f32, half.y as f32, half.z as f32) * 2.0)
+                && counts(c.user_data)
+        };
         let filter = rp::QueryFilter::exclude_dynamic().exclude_sensors();
         physics
             .rapier()
             .intersect_ray(ray, length.into(), true, filter)
-            .filter(|(_, c, _)| counts(c.user_data))
+            .filter(|(_, c, _)| stops(c))
             .map(|(_, c, _)| entity_from(c.user_data))
             .collect()
     };
@@ -175,18 +175,17 @@ fn wall_loss(
     walls.dedup();
     #[allow(clippy::cast_precision_loss)]
     let count = walls.len() as f32;
-    loss + WALL_LOSS_DB * count
+    WALL_LOSS_DB * count
 }
 
 /// Longueur et nombre de coins du chemin à pied, s'il laisse vraiment passer le son.
-fn detour(
+fn walked(
     world: &World,
     acoustics: &Acoustics,
     from: Vec3,
     ear: Vec3,
     ignored: [Option<Entity>; 2],
-    loudness: f32,
-    floor: f32,
+    reach: f32,
 ) -> Option<(f32, usize)> {
     let nav = world.get_resource::<NavWorld>()?;
     let route = nav.mesh.find_path_3d(from, ear, LinkMask::NONE).ok()?;
@@ -198,13 +197,14 @@ fn detour(
         .collect();
     let length: f32 = points.windows(2).map(|w| (w[1] - w[0]).length()).sum();
     let corners = points.len().saturating_sub(2);
-    if level_at(loudness, length) < floor {
+    if length > reach {
         return None;
     }
     // Le navmesh peut ignorer un mur : le son, lui, ne passe pas.
-    let open = points
-        .windows(2)
-        .all(|w| wall_loss(world, acoustics, w[0], w[1], false, ignored) <= 0.0);
+    let open = points.windows(2).all(|w| {
+        acoustics.crossing(w[0], w[1], &ignored).obstacles == 0
+            && unknown_walls(world, w[0], w[1], false, ignored) <= 0.0
+    });
     open.then_some((length, corners))
 }
 

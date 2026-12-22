@@ -83,7 +83,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "nav_door_add",
-            description: "Pose une porte dans une ouverture : les PNJ l'ouvrent en arrivant, attendent qu'elle s'efface, elle se referme derrière eux. `position` [x, y, z] : milieu du seuil, au sol. `yaw` : 0 = porte le long de X. `width` (1 m), `height` (2,1 m), `motion` « slide » (coulissante, défaut) ou « swing » (battante), `locked` : verrouillée, c'est un mur et les chemins la contournent. Annulable.",
+            description: "Pose une porte dans une ouverture : les PNJ l'ouvrent en arrivant, attendent qu'elle s'efface, elle se referme derrière eux. `position` [x, y, z] : milieu du seuil, au sol. `yaw` : 0 = porte le long de X. `width` (1 m), `height` (2,1 m), `motion` « slide » (coulissante, défaut) ou « swing » (battante : le PNJ la pousse de la main, elle s'ouvre en s'éloignant de lui), `locked` : verrouillée, c'est un mur et les chemins la contournent. Annulable.",
             schema: object(
                 json!({
                     "position": position_schema(),

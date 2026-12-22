@@ -6,13 +6,13 @@
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::{Quat, Vec3};
+use glam::{DVec3, Quat, Vec3};
 use rapier3d::parry::shape::{HeightField, HeightFieldCellStatus, HeightFieldFlags, TriMeshFlags};
 use rapier3d::prelude as rp;
 
 use crate::PhysicsError;
 use crate::layers::{CollisionLayer, CollisionMask};
-use crate::physics3d::{Physics3d, pose_of};
+use crate::physics3d::{Physics3d, from_exact, from_q, from_v, pose_of};
 
 /// Forme d'un morceau de décor.
 #[derive(Debug, Clone, PartialEq)]
@@ -226,6 +226,24 @@ impl Physics3d {
     #[must_use]
     pub fn static_count(&self) -> usize {
         self.statics.values().map(|p| p.len()).sum()
+    }
+
+    /// Boîtes du décor fixe : propriétaire, centre, demi-tailles et orientation (murs du son,
+    /// phase 129).
+    pub fn static_boxes(&self) -> impl Iterator<Item = (Entity, DVec3, Vec3, Quat)> + '_ {
+        self.statics.iter().flat_map(move |(owner, parts)| {
+            parts.values().filter_map(move |handle| {
+                let collider = self.rapier().colliders.get(*handle)?;
+                let half = collider.shape().as_cuboid()?.half_extents;
+                let pose = collider.position();
+                Some((
+                    *owner,
+                    from_exact(pose.translation),
+                    from_v(half),
+                    from_q(pose.rotation),
+                ))
+            })
+        })
     }
 
     /// Monde neuf avec le même décor fixe : une partie rejouée repart de l'ECS, et le décor

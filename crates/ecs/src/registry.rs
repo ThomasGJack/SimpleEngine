@@ -213,6 +213,10 @@ impl ComponentRegistry {
         let _ = registry.register::<ReflectionProbe>("ReflectionProbe");
         // Phase 110 : objets attachés.
         let _ = registry.register::<crate::Parent>(crate::PARENT);
+        // Phase 127 : objets tenus, mains posées, regard.
+        let _ = registry.register::<crate::BoneSocket>("BoneSocket");
+        let _ = registry.register::<crate::Reach>(crate::REACH);
+        let _ = registry.register::<crate::LookAt>(crate::LOOK_AT);
         registry
     }
 

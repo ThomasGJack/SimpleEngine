@@ -275,10 +275,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** clips compressés, chargés à la demande, calcul des poses sur plusieurs cœurs.
 - **Validé si :** mémoire des clips divisée par 4 au moins, écart de pose sous 1 mm.
 
-### [ ] Phase 127 — Corps crédible
+### [x] Phase 127 — Corps crédible
 - **Vague :** 3
 - **Livrables :** mains posées sur les objets, regard, clips de relevé, ragdoll dans le monde physique commun (phase 114), masse de chaque membre tirée de tables anatomiques, articulations aux limites humaines, muscles à force limitée.
 - **Validé si :** un personnage ouvre une porte, tombe dans un escalier meublé puis se relève sans traverser le décor ; aucune articulation ne dépasse sa limite, aucun membre ne tremble au repos, et la chute du centre de masse suit la gravité à 2 % près tant que le corps est en l'air.
+- **Résultat :** scène refaite par MCP (`crates/client/tests/body_mcp.rs`) : immeuble créé en un appel puis meublé, porte ouverte à la main, chute dans l'escalier, relevé, mesures par `body_state`. Sur 30 chutes de face, de dos et de côté (`crates/anim/tests/credible_fall.rs`) : 30 relevés, aucun os dans le décor, 0,5° au plus au-delà d'une limite, accélération de 9,81 m/s² en l'air.
 
 ## Bloc AE — Audio
 
@@ -294,6 +295,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3
 - **Livrables :** rendu binaural (HRTF) maison, son qui contourne par les ouvertures, réflexions et réverbération calculées depuis la forme de la pièce et l'absorption réelle de ses matériaux (phase 152), par bande de fréquences ; son qui traverse les murs et passe sous les portes, étouffé selon la matière et l'épaisseur ; retard dû à la distance (343 m/s dans l'air, plus rapide dans l'eau) ; effet Doppler.
 - **Validé si :** au casque et à l'aveugle, on distingue devant, derrière et dessus dans 8 cas sur 10 ; la durée de réverbération d'une salle simple suit la formule de Sabine à 10 % près ; fermer une porte en bois étouffe surtout les aigus.
+- **État :** codée et mesurée ; il reste l'essai d'écoute par une personne (`audio_blind_test` prépare les sons). Réverbération à 3 % de Sabine ; porte en bois fermée : 20 dB en moins aux graves, 30 aux aigus ; retard et effet Doppler à moins de 0,1 % du calcul ; écarts entre oreilles conformes aux formules publiées. Un modèle d'auditeur reconnaît la direction 93 fois sur 100 en tournant la tête de 10°, comme dans un jeu, mais 73 fois sur 100 tête immobile. Critère refait par MCP avec `audio_space_check` (`crates/mcp/tests/audio_tools.rs`). Les murs pris en compte sont des boîtes : grottes, collines et maillages n'arrêtent pas encore le son du joueur.
 
 ### [ ] Phase 130 — Sons du monde
 - **Vague :** 3

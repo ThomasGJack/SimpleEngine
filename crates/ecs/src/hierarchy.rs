@@ -420,6 +420,9 @@ fn update_child(world: &mut World, child: Entity) {
     let (Some(parent), Some(link)) = (entity.get::<AttachedTo>(), entity.get::<Parent>()) else {
         return;
     };
+    let socket = entity
+        .get::<crate::BoneSocket>()
+        .map(|s| LocalTransform::D3(s.frame));
     let (parent, given) = (parent.0, link.local);
     let state = entity
         .get::<AttachState>()
@@ -430,6 +433,10 @@ fn update_child(world: &mut World, child: Entity) {
     let Some(parent_world) = world_transform(world, parent) else {
         return;
     };
+    // Phase 127 : l'enfant suit un os du parent.
+    let parent_world = socket
+        .and_then(|bone| parent_world.compose(&bone))
+        .unwrap_or(parent_world);
     if let (Some(s), Some(given), Some(current)) = (&state, &given, &current)
         && s.parent_world == parent_world
         && s.local == *given

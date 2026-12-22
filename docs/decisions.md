@@ -978,6 +978,29 @@ donne les mêmes fichiers.
 | Obstacles | Rayons à deux hauteurs et glissement le long du mur (`stop_at_walls`) | Suffisant pour un pas ; le personnage solide de la phase 115 pourra remplacer cette règle, branchée par `RootMotionRule` |
 | Pieds du geste « coup d'épée » | Cibles IK calculées à partir de l'avancée du corps | Un pied posé ne glisse pas pendant que le personnage avance |
 
+## Corps crédible (phase 127) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Objet tenu | `Parent` (phase 110) et `BoneSocket` : l'objet reste une entité du monde, placée après l'animation de chaque tick, et à l'affichage d'après la pose de l'image | Un seul système d'attache, et une épée collée à la main à toute cadence |
+| « main_droite » | Le côté +X du personnage, qui regarde −Z, quel que soit le nom de l'os | Les modèles du moteur nomment « .D » leur côté gauche ; les renommer casserait les clips existants |
+| Épée par défaut | Modèle embarqué dans `se_mcp`, copié dans le projet à la première demande, tenue lame basse | « Donne-lui une épée » marche dans un projet vide |
+| Gestes | Ressorts critiques en forme exacte, pas d'intégration par pas | Même geste à 20, 60 ou 144 Hz, sans vibration |
+| Poignée | La main libre ouvre ; opposée à la poignée, elle pousse le battant plus près du corps. La main qui tient un objet s'écarte le long du corps. La porte part 0,2 s après le contact | Rien ne traverse la porte |
+| Sens des portes battantes | Elles s'éloignent de celui qui ouvre | Il n'a pas à reculer |
+| Masses des membres | De Leva 1996 (masse, centre, rayon de giration), corps de 75 kg | Table publiée la plus citée |
+| Amplitude des articulations | CDC, complétée par le ministère australien des anciens combattants | Mesures publiques |
+| Force des muscles | Harbo 2012 pour l'épaule, le coude, le poignet, la hanche, le genou et la cheville ; tronc, cou, flexion du genou et flexion plantaire **estimés**, signalés dans le code | Pas de mesure libre trouvée pour ces quatre valeurs |
+| Relevé | Poses clés en part de la hauteur du bassin, appuis par IK sur le sol réel ; la cheville est bornée et le talon se lève | Vaut pour toutes les tailles et sur des marches |
+| Objets attachés en ligne | Ce qui est attaché à une entité répliquée l'est aussi | Un objet donné en cours de partie doit se voir |
+| Butées des articulations | Limites du solveur, puis correction exacte à chaque sous-pas (tolérance 0,5°), sans déplacer le centre de masse | Le solveur seul laissait passer jusqu'à 28° au moment d'un choc |
+| Membre coincé sous le corps | Quand l'axe d'un membre franchit une surface, il ressort par où il est entré : l'articulation plie d'abord, puis le corps recule | Le solveur partage mal un choc entre une main de 0,5 kg et un corps de 75 kg ; doubler la cadence n'y changeait rien |
+| Amortissement de l'air | Aucun | La chute doit suivre la gravité ; le calme vient des muscles et des contacts |
+| Au sol | Les muscles se relâchent dès que le corps se calme ; il compte comme immobile après 0,4 s sous 0,08 m/s, 8 s au plus | Pas de bras qui retombe une fois « au sol » |
+| Relevé après une chute | Le geste est suivi par le corps physique à vitesse limitée ; l'animation ne reprend que sur les derniers 14 % ; place choisie parmi 50 (10 directions, 5 décalages) ; bloqué, il retombe et essaie ailleurs | Les membres butent sur les marches au lieu de les traverser |
+| Bras guidé (main posée) | Le coude tourne autour de l'axe épaule-poignet jusqu'à ce que l'épaule soit dans ses limites, puis le poignet est borné | Même règle anatomique que la chute |
+| Clips d'animation | Affichés tels quels, sans correction ; `body_state` signale ce qui dépasse | Un clip appartient à son auteur. La marche du moteur plie la cheville jusqu'à 38° (limite 20°) et le coude dévie de 7° |
+
 ## Jeu de voiture en quelques phrases (phase 171)
 
 | Sujet | Décision | Pourquoi |
@@ -1065,7 +1088,7 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Sujet | Décision | Pourquoi |
 |---|---|---|
 | Niveau d'un bruit | En décibels à 1 m, moins 6 dB à chaque doublement de la distance (loi de l'inverse du carré) | Loi physique, et des valeurs que l'on trouve partout : pas 50, voix 60, cri 85, tir 140 |
-| Murs et sons | Un mur retire 30 dB ; le son peut aussi faire le tour par le chemin le plus court du navmesh, et le plus fort des deux est entendu | Une porte ouverte change ce qu'on entend, sans simuler l'onde ; la phase 129 (propagation du son) pourra remplacer cette règle |
+| Murs et sons | Un mur retire 30 dB ; le son peut aussi faire le tour par le chemin le plus court du navmesh, et le plus fort des deux est entendu | Une porte ouverte change ce qu'on entend, sans simuler l'onde ; règle remplacée par le calcul de la phase 129, le navmesh ne sert plus que si les murs ne sont pas des boîtes |
 | Source des bruits | Journal `se_command::Noises`, rempli par les pas, les chocs, les tirs, les émetteurs et `audio.play` ; consommé au tick suivant | Un seul endroit pour tous les systèmes, sans dépendance du son vers l'IA ; rejoué à l'identique (phase 111) |
 | Pas | Ceux de l'animation s'il y en a (événement `pas`, `step` ou `footstep` du clip), sinon déduits de la distance parcourue ; niveau selon la vitesse | Un personnage sans animation s'entend aussi, un personnage animé s'entend quand son pied touche le sol |
 | Vue | Portée, angle, et trois rayons (tête, torse, jambes) vers tout collider solide ; la certitude monte plus lentement de loin ou à demi caché | Une tête qui dépasse se remarque, mais pas tout de suite ; une porte fermée cache |
@@ -1095,6 +1118,22 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Joueur après un redémarrage | Reconnu à son nom | Il n'est pas dans l'instantané et revient avec un autre numéro |
 | Dépendance | `se_gameplay` dépend de `se_brain` et de `se_physics` | Les souvenirs alimentent les dialogues et la ville a des murs ; aucune dépendance externe de plus |
 | Limites connues | Le découpage d'une carte en tuiles (`WorldId`) ne garde pas encore ces liens ; une ville vivante se met dans une scène entière | Hors du sujet de la phase, à traiter avec le monde ouvert |
+
+## Son en relief (phase 129) — 2026-12-22
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Filtres d'oreille | Mesures KEMAR du MIT (Gardner et Martin, 1994), 710 directions, réduites à 100 Ko et comprises dans le moteur ; auteurs cités dans `crates/audio/data/LISEZMOI.md` | Référence publique, libre d'usage si les auteurs sont cités |
+| Moteur binaural | Maison, en Rust : retard entre les oreilles, puis filtres à phase minimale | Une bibliothèque C++ (Steam Audio) sortirait de la règle « tout en Rust » |
+| Accentuation des filtres | Aucune : amplifier les écarts du spectre selon la direction aide à distinguer devant et derrière, mais la méthode de Brungart et Romigh est brevetée (US 8,428,269 et 9,173,032) | Ne pas exposer les jeux des créateurs à un brevet |
+| Devant et derrière | Le critère est mesuré avec un modèle d'auditeur qui tourne la tête de 10° (93 %) ; tête immobile il tombe à 73 % | Avec une tête qui n'est pas la sienne, la confusion devant/derrière est connue ; tourner la vue la lève, et un joueur tourne la vue |
+| Casque ou enceintes | Automatique : enceintes si le nom du périphérique le dit (HDMI, écran, barre de son), casque sinon ; réglable par `audio.set_listening` et `set_audio_listening` | Windows nomme « Haut-parleurs » la prise casque de la plupart des PC |
+| Murs | Les `AudioOccluder` et les colliders fixes en boîte d'au moins 1 m sur deux côtés ; loi de masse et absorption par bande depuis les matériaux réels (phase 152), 30 dB sans matière connue | Aucun réglage pour un débutant ; une chaise ne cache pas le son |
+| Passage du son | Plus court chemin par les arêtes des murs. Dehors, perte d'un écran (ISO 9613-2). Sous un plafond, au plus 3 dB par coin (coude de gaine non traité, ASHRAE) | Dedans, les parois renvoient le son dans l'ombre du mur : la formule du plein air étoufferait trop une porte ouverte |
+| Pièce | 128 rayons, 12 rebonds, formule d'Eyring et absorption de l'air par bande, dès que l'auditeur a bougé. Une `ReverbZone` avec un préréglage garde la priorité ; `auto` ou aucune zone : calcul | Même durée que Sabine sur une salle simple, juste aussi quand les murs absorbent beaucoup |
+| Porte | 12 kg/m² (porte intérieure alvéolaire) et 2 mm de jour dessous, réglable par `gap` | Une porte en chêne massif laisserait surtout passer le son par le jour, donc toutes les bandes pareil |
+| Coût | Premiers échos pour les 4 sources les plus proches ; 48 voix réelles au plus | 4,0 ms de calcul par image de 16,7 ms sur le conteneur de test, sous le quart du temps réel |
+| Ouïe des PNJ | Même calcul que pour le joueur, sur les mêmes murs | Un garde n'entend pas ce que le joueur, à sa place, n'entendrait pas |
 
 ## Image finale (phase 124) — 2026-12-22
 
@@ -1146,6 +1185,14 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Fumée côté serveur | Calculée par le client seul, jamais utilisée pour décider d'un résultat | Elle est décorative ; les dégâts du feu viennent de la phase 154 |
 | Décor | `Collider3d`, terrain, et à défaut les modèles qui remplissent 60 % de leur boîte | Une scène sans collision réglée marche, et un arbre n'arrête pas la fumée comme un mur |
 | Nombre d'effets | 8 simulés au plus, les plus proches de la caméra | Mémoire et temps bornés ; les petits effets nombreux restent des particules |
+## Vie privée des programmes distribués
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Chemins de compilation | Remplacés par des noms neutres (`cargo/registry/…`) avec `--remap-path-prefix`, et l'équivalent pour le C et le C++ (`-ffile-prefix-map`, `/d1trimfile`) | Le nom du compte de la personne qui compile partait avec son jeu ; les messages d'erreur gardent le fichier et la ligne |
+| Contrôle | `sebuild` relit l'exécutable qu'il vient de compiler et échoue s'il y reste un chemin personnel ; l'installeur fait de même | Une dépendance ajoutée plus tard pourrait écrire un chemin autrement |
+| Racine du moteur | Cherchée au démarrage (`se_starter::engine_root`), jamais écrite avec `env!("CARGO_MANIFEST_DIR")` hors debug | Aucune option du compilateur ne remplace cette valeur ; un test le vérifie |
+| Compilation à la main | `cargo build --release` seul garde les chemins | Les options dépendent du compte et ne peuvent pas être écrites dans le dépôt ; passer par `sebuild` pour distribuer |
 
 ## Très grands mondes (phase 113) — 2026-12-22
 
