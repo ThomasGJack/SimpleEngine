@@ -255,6 +255,23 @@ impl Viewer<'_> {
                                 let galley = painter.layout_job(job);
                                 painter.galley(zone.min, galley, color32(c));
                             }
+                            // Le monde n'est montré que dans le jeu : ici, le cadre de la carte.
+                            DrawCmd::Picture { .. } => {}
+                            DrawCmd::Shape { center, size, rotation, color: c } => {
+                                let (sin, cos) = rotation.sin_cos();
+                                let half = size * 0.5;
+                                let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+                                    .map(|(x, y)| {
+                                        let (x, y) = (half.x * x, half.y * y);
+                                        let p = center + glam::Vec2::new(x * cos - y * sin, x * sin + y * cos);
+                                        rect.min + egui::vec2(p.x * scale, p.y * scale)
+                                    });
+                                painter.add(egui::Shape::convex_polygon(
+                                    corners.to_vec(),
+                                    color32(c),
+                                    Stroke::NONE,
+                                ));
+                            }
                             DrawCmd::Image { rect: r, path, .. } => {
                                 painter.rect_stroke(
                                     to_screen(&r),

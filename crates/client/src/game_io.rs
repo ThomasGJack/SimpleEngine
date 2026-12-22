@@ -54,9 +54,6 @@ pub struct GameIo {
     last_check: Instant,
     /// Messages pour la console (chargement, sons illisibles…).
     pub messages: Vec<String>,
-    /// Réglages d'accessibilité du projet (`assets/accessibility.toml`, relu à chaud) :
-    /// filtre daltonisme appliqué par la fenêtre, échelle des textes de l'UI…
-    pub accessibility: se_ui::AccessibilitySettings,
 }
 
 impl GameIo {
@@ -73,7 +70,6 @@ impl GameIo {
             stamp: None,
             last_check: Instant::now(),
             messages: Vec::new(),
-            accessibility: se_ui::AccessibilitySettings::default(),
         };
         io.stamp = io.files_stamp();
         io.reload(world);
@@ -109,19 +105,8 @@ impl GameIo {
                 Err(err) => self.messages.push(err.to_string()),
             }
         }
-        let a11y_path = self.assets.join(se_ui::ACCESSIBILITY_FILE);
-        if a11y_path.exists() {
-            match se_ui::AccessibilitySettings::load_or_default(&a11y_path) {
-                Ok(settings) => {
-                    self.messages.push(format!(
-                        "accessibilité : texte ×{}, filtre {}",
-                        settings.text_scale,
-                        settings.color_filter.name()
-                    ));
-                    self.accessibility = settings;
-                }
-                Err(err) => self.messages.push(err.to_string()),
-            }
+        if let Some(err) = crate::accessibility::load(world, &self.assets) {
+            self.messages.push(err);
         }
         if !world.contains_resource::<ScriptAudio>() {
             world.insert_resource(ScriptAudio::default());
@@ -166,6 +151,8 @@ impl GameIo {
 
     /// Dossier des données du joueur : ses touches y sont relues et gardées.
     pub fn set_user_dir(&mut self, world: &mut World, dir: PathBuf) {
+        let error = crate::accessibility::set_user_dir(world, &self.assets, &dir);
+        self.messages.extend(error);
         self.user_dir = Some(dir);
         if let Some(base) = self.input.as_ref().map(|i| i.base.clone()) {
             self.use_map(world, base);

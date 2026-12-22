@@ -99,6 +99,13 @@ Outils MCP implémentés (`crates/mcp/src/ui.rs`, un outil = une action, chaque 
 | `ui_list_templates` | Liste les modèles d'écrans livrés avec le moteur | `read` |
 | `ui_import_template` | Importe un modèle en un appel (ex. `options` = 4 écrans reliés), touches générées depuis `input.toml` ; annulable | `scenes` |
 | `ui_write_screen` | Crée ou remplace un écran `.seui` (validé, annulable, `confirm` pour écraser), visible tout de suite | `scenes` |
+| `ui_get_theme`, `ui_set_theme` | Lit ou change le thème de tous les écrans ; signale les textes peu lisibles | `read`, `scenes` |
+| `ui_set_transition` | Choisit l'apparition d'un écran | `scenes` |
+| `ui_add_minimap` | Ajoute ou règle la minimap, et la grande carte avec `full_map` | `scenes` |
+| `add_map_marker` | Montre une entité sur les cartes | `scenes` |
+| `get_map_view` | Centre, cap, portée et repères des cartes à l'écran | `read` |
+| `add_world_panel` | Pose un écran dans la scène 3D | `scenes` |
+| `show_subtitle` | Affiche une réplique ou la légende d'un son | `run` |
 
 Erreur type : « widget `options.audio.mast` introuvable ; widgets de l'écran `options.audio` : master, music, sfx, ui, voice ».
 
@@ -116,13 +123,31 @@ Un écran = un fichier JSON dans `assets/ui/<nom>.seui` :
     { "type": "slider", "id": "volume", "key": "audio.master", "min": 0, "max": 100 } ] } }
 ```
 
-- Types : `panel`, `text`, `button`, `toggle`, `slider`, `choice`, `input`, `bar`, `slot`, `slots`, `image`, `setting`, `hints`, `radial`.
+- Types : `panel`, `text`, `button`, `toggle`, `slider`, `choice`, `input`, `bar`, `slot`, `slots`, `image`, `setting`, `hints`, `radial`, `minimap`, `map`.
+- `minimap` et `map` (phase 144) : `value` = mètres du centre au bord (0 = monde entier), `follow` = nom de l'entité suivie (défaut : le joueur), `rotate`, `shape` (`round` ou `square`). Dans le même écran, `<écran>.zoom` (curseur en %) agrandit la carte et `<écran>.layer.<famille>` (interrupteur) masque une famille de repères. Un clic pose le repère du joueur ; l'action `map_clear` l'enlève.
+- `transition` : `fade` (défaut), `none`, `slide_up`, `slide_down`, `slide_left`, `slide_right`, `zoom`, ou `{"kind": "zoom", "seconds": 0.3}`.
 - Textes (phase 143) : `"text": "@menu.play"` prend la traduction de la clé dans la langue du jeu ; `"rich": true` lit `[b]gras[/b]`, `[u]souligné[/u]`, `[color=#f2782a]couleur[/color]` et `[icon=ui/piece.png]` (`[[` pour un crochet). En arabe et en hébreu, l'écran est affiché en miroir.
 - `input` : champ de texte d'une ligne. `text` = indication grisée, `value` = texte de départ, `max` = nombre de lettres, `action` = lancée par Entrée.
 - Couleurs : `#rrggbb`, jeton du thème (`accent`, `panel`, `muted`…), opacité `accent@40`.
 - Actions : `back`, `open:<écran>` (sous-menu), `replace:<écran>`, `reset:<écran>`, `none`, sinon événement `action` envoyé au jeu (ex. `quit`).
 - Liaisons : `"bind": "Joueur.Data.health"` lit la valeur dans l'ECS à chaque image (le HUD suit le jeu, l'état reste dans l'ECS).
 - `overlay: true` : l'écran se dessine par-dessus le précédent (pause sur le HUD, inventaire…).
+
+### Thème d'un jeu (`ui/theme.toml`)
+
+```toml
+version = 1
+base = "midnight"        # forge, light, midnight, parchment, arcade
+panel_radius = 8
+[colors]
+accent = "#4fd1c5"
+```
+
+Tout est facultatif sauf `version`. Le jeu relit le fichier à chaud ; un thème invalide est signalé et l'ancien reste.
+
+### Écran posé dans la scène 3D
+
+Le composant `WorldPanel` montre un `.seui` dans la scène : `screen`, `size` (mètres), `height` (hauteur en pixels virtuels ; plus petit = contenu plus gros), `billboard` (tourné vers la caméra), `range`, `interactive`. Mêmes liaisons et mêmes actions que les autres écrans. Un mur le cache, à l'image comme au clic.
 
 ### Modèles prêts à l'emploi
 

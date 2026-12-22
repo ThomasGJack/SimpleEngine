@@ -1111,3 +1111,19 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Options d'un `choice` | Non traduites par `@clé` | Leur libellé est aussi leur valeur enregistrée |
 | Chiffres | 0 à 9 dans toutes les langues ; groupes indiens en hindi (12,34,567) | Usage courant à l'écran et polices plus légères |
 | Traductions arabe, hébreu, hindi | Écrites par l'IA | À faire relire par un locuteur ; chaque jeu peut les remplacer |
+
+## Interface vivante (phase 144) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Fond de la carte | Dessiné une fois d'après la scène (sols, bâtiments, eau, terrain), sur un autre fil, et refait seulement quand le décor change | Rien à fournir pour un débutant, et presque rien par image. Une deuxième caméra vue de dessus redessinerait toute la scène à chaque image |
+| Jeu qui connaît mieux son monde | Il donne son fond (`world_map::set_ground`) et le joueur suivi (`set_focus`) | La ville de démo dessine ses rues et ses parcs d'après son plan |
+| Orientation | Le nord est l'axe −Z ; la minimap tourne avec la caméra, la grande carte garde le nord en haut | Usage courant des jeux en monde ouvert ; réglable par `rotate` |
+| Panneaux 3D | Dessinés après la mise à l'échelle et les effets, avec le test de profondeur de la scène | Le texte reste net et garde ses couleurs. Conséquence : ils ne reçoivent ni lumière ni ombre, et n'apparaissent pas dans les reflets |
+| Image d'un panneau | Refaite seulement quand son contenu change | Un écran immobile ne coûte qu'un rectangle |
+| Thème | Un fichier `ui/theme.toml` : une base livrée et les couleurs à remplacer | Un jeu change d'allure sans toucher à ses écrans |
+| Contraste | Seuil WCAG AA (4,5) : signalé, jamais imposé | L'auteur garde la main ; le joueur a le contraste élevé |
+| Transition par défaut | Fondu de 0,16 s, qui ne bloque jamais les entrées | Un menu doit répondre tout de suite |
+| Mouvement réduit | Coupe les transitions et le flou de mouvement | Les deux causes de gêne que l'interface et le rendu ajoutent d'eux-mêmes |
+| Coût | Calcul mesuré sur le HUD complet, minimap et cent repères : 0,37 ms par image sans optimisation du compilateur | Critère de la phase : moins de 1 ms par image. Le dessin par la carte graphique reste à mesurer sur le PC fixe |
+| Hors de cette phase | Lecteur d'écran, maintenir ou basculer, alerte de flashs | Phase 165 |

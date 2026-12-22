@@ -182,6 +182,10 @@ declare ui: {
     get: (key: string) -> UiValue,
     -- Change la valeur d'un élément de l'écran du dessus.
     set: (key: string, value: UiValue) -> (),
+    -- Affiche la réplique d'un personnage en sous-titre, si le joueur les a gardés. Sans durée : le temps de la lire.
+    subtitle: (text: string, speaker: string?, seconds: number?) -> (),
+    -- Décrit un son important pour les joueurs qui n'entendent pas : montré si le joueur a demandé les légendes des sons.
+    caption: (text: string, seconds: number?) -> (),
 }
 
 -- Déplacement des personnages

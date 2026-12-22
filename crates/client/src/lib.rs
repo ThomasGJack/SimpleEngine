@@ -22,6 +22,7 @@ pub const SOURCE_DIR: &str = match option_env!("SE_SOURCE_DIR") {
     None => env!("CARGO_MANIFEST_DIR"),
 };
 
+pub mod accessibility;
 pub mod admin_panel;
 pub mod capture;
 pub mod character_view;
@@ -61,3 +62,5 @@ pub mod view2d;
 pub mod view3d;
 pub mod view3d_texture;
 pub mod vr;
+pub mod world_map;
+pub mod world_panels;

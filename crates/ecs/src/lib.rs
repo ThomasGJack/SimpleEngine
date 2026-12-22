@@ -26,6 +26,8 @@
 //! Phase 110 : objets attachés ([`Parent`], placement local et monde) et identifiants stables
 //! ([`EntityId`]).
 //!
+//! Phase 144 : interface reliée au monde ([`MapMarker`], [`WorldPanel`]).
+//!
 //! Ce crate ne dépend d'aucune brique graphique : le serveur headless l'utilise tel quel.
 
 mod components;
@@ -48,6 +50,7 @@ mod registry;
 mod render_settings;
 mod scatter;
 mod ui_label;
+mod ui_world;
 
 pub use bevy_ecs;
 pub use components::{Name, Sprite, SpriteFilter, Transform};
@@ -96,3 +99,4 @@ pub use render_settings::{
 };
 pub use scatter::ScatterField;
 pub use ui_label::{LabelAnchor, UiLabel};
+pub use ui_world::{MapMarker, MarkerShape, PANEL_HEIGHT_RANGE, WorldPanel};

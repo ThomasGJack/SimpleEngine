@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use bevy_ecs::world::World;
 use se_core::Engine;
 use se_ecs::{LabelAnchor, UiLabel};
 use se_render::{Camera2d, Sprite};
@@ -13,9 +14,16 @@ use se_ui::taffy::{
     self,
     style_helpers::{auto, length},
 };
-use se_ui::{Font, PanelStyle, TextStyle, TextureLoader, Ui, UiRenderer, hex, srgb};
+use se_ui::{
+    AccessibilitySettings, Font, PanelStyle, Subtitles, TextStyle, TextureLoader, Ui, UiRenderer,
+    hex, srgb,
+};
 
 use crate::split_view::{self, PlacedLabel};
+
+/// Taille des sous-titres et distance au bas de l'écran (pixels virtuels).
+const SUBTITLE_SIZE: f32 = 24.0;
+const SUBTITLE_BOTTOM: f32 = 56.0;
 
 /// Textes à l'écran, dans l'ordre de la scène, placés dans la vue de leur joueur.
 #[must_use]
@@ -39,6 +47,8 @@ pub struct Hud {
     ui: Option<Ui>,
     renderer: UiRenderer,
     shown: (Vec<PlacedLabel>, f32),
+    access: AccessibilitySettings,
+    subtitles: Subtitles,
 }
 
 /// Police des textes d'un jeu : celles du projet, ou celles du moteur (toutes les écritures) si
@@ -61,6 +71,25 @@ impl Hud {
             asset_root,
             ui: None,
             shown: (Vec::new(), 0.0),
+            access: AccessibilitySettings::default(),
+            subtitles: Subtitles::default(),
+        }
+    }
+
+    /// Prend dans le monde l'accessibilité du joueur et les sous-titres du moment. À appeler
+    /// avant [`Hud::sprites`].
+    pub fn sync(&mut self, world: &World) {
+        if let Some(settings) = world.get_resource::<AccessibilitySettings>()
+            && self.access != *settings
+        {
+            self.access = settings.clone();
+            self.ui = None;
+            self.shown = (Vec::new(), 0.0);
+        }
+        let subtitles = world.get_resource::<Subtitles>();
+        if subtitles.is_none_or(|s| !s.same_text(&self.subtitles)) {
+            self.subtitles = subtitles.cloned().unwrap_or_default();
+            self.shown = (Vec::new(), 0.0);
         }
     }
 
@@ -71,7 +100,9 @@ impl Hud {
 
     fn rebuild(&mut self, labels: &[PlacedLabel], width: f32, height: f32) -> Result<()> {
         if self.ui.is_none() {
-            self.ui = Some(Ui::new(project_font(&self.asset_root)?));
+            let mut ui = Ui::new(project_font(&self.asset_root)?);
+            self.access.apply_to_ui(&mut ui);
+            self.ui = Some(ui);
         }
         let Some(ui) = self.ui.as_mut() else {
             return Ok(());
@@ -123,6 +154,20 @@ impl Hud {
                 ui.text(panel, line.to_owned(), style);
             }
         }
+        // Sous-titres : en bas au centre, au-dessus de tout le reste du HUD.
+        if !self.subtitles.visible(&self.access).is_empty() {
+            let mut frame = PanelStyle::column(0.0);
+            frame.layout.position = taffy::Position::Absolute;
+            frame.layout.inset = taffy::Rect {
+                left: length(0.0),
+                top: auto(),
+                right: length(0.0),
+                bottom: length(SUBTITLE_BOTTOM),
+            };
+            frame.layout.align_items = taffy::AlignItems::CENTER;
+            let frame = ui.panel(root, frame);
+            self.subtitles.build(ui, frame, &self.access, SUBTITLE_SIZE);
+        }
         Ok(())
     }
 
@@ -137,7 +182,8 @@ impl Hud {
         camera: &Camera2d,
         screen: (u32, u32),
     ) -> Result<Vec<Sprite>> {
-        if labels.is_empty() {
+        let quiet = self.subtitles.visible(&self.access).is_empty();
+        if labels.is_empty() && quiet {
             self.shown.0.clear();
             return Ok(Vec::new());
         }

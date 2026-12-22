@@ -22,13 +22,20 @@ use taffy::prelude::*;
 use crate::LineEditor;
 use crate::UiError;
 use crate::draw::{Color, hex};
+use crate::map::MapLook;
 use crate::theme::Theme;
+use crate::transition::Transition;
 use crate::tree::{ButtonStyle, PanelStyle, TextStyle, Ui, UiValue, WidgetId};
 
 /// Version actuelle du format `.seui`.
 pub const SEUI_VERSION: u32 = 1;
 /// Extension des fichiers d'écran.
 pub const SEUI_EXTENSION: &str = "seui";
+
+/// Côté d'une minimap sans taille écrite (unités virtuelles).
+const MINIMAP_SIZE: f32 = 180.0;
+/// Portée d'une minimap sans valeur écrite (m).
+const MINIMAP_RANGE: f64 = 60.0;
 
 /// Un écran d'UI.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -47,6 +54,10 @@ pub struct ScreenDoc {
     /// Écran dessiné par-dessus le précédent (pause sur le HUD) au lieu de le remplacer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub overlay: bool,
+    /// Apparition et disparition : `fade` (défaut), `none`, `slide_up`, `slide_down`,
+    /// `slide_left`, `slide_right`, `zoom`, ou `{ "kind": …, "seconds": … }`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition: Option<Transition>,
     /// Préréglages : quand le choix `clé` prend la valeur `libellé`, les widgets listés reçoivent
     /// leur valeur d'un coup (ex. `options.graphics.preset` = « Bas » → ombres, distance…).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -81,6 +92,11 @@ pub enum NodeType {
     Slot,
     /// Grille d'emplacements.
     Slots,
+    /// Petite carte ronde qui suit le joueur (`value` : mètres du centre au bord, 60 par défaut).
+    Minimap,
+    /// Carte rectangulaire avec les noms des repères (`value` : mètres du centre au bord ;
+    /// absent ou 0 : le monde entier).
+    Map,
     /// Image PNG.
     Image,
     /// Ligne d'option : libellé + contrôle (`control`), surlignée au focus.
@@ -158,6 +174,16 @@ pub struct Node {
     /// Chemin d'une image (relatif aux assets).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// Entité au centre d'une carte (par son nom) ; absent : le joueur, sinon la caméra.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub follow: Option<String>,
+    /// Carte qui tourne pour garder le cap du joueur en haut (`minimap` : oui par défaut en
+    /// 3D ; `map` : nord en haut par défaut).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rotate: Option<bool>,
+    /// Cadre d'une carte : `round` ou `square`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shape: Option<String>,
     /// Contrôle d'un `setting`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub control: Option<Box<Node>>,
@@ -293,6 +319,9 @@ impl ScreenDoc {
                 self.name
             )));
         }
+        if let Some(t) = &self.transition {
+            t.validate().map_err(err)?;
+        }
         let theme = Theme::forge_doux();
         let mut ids = std::collections::HashSet::new();
         let mut stack = vec![&self.root];
@@ -332,6 +361,19 @@ impl ScreenDoc {
         let mut out = Vec::new();
         collect_ids(&self.root, &mut out);
         out
+    }
+
+    /// Nœud qui porte cet identifiant.
+    #[must_use]
+    pub fn node(&self, id: &str) -> Option<&Node> {
+        fn find<'a>(node: &'a Node, id: &str) -> Option<&'a Node> {
+            if node.id.as_deref() == Some(id) {
+                return Some(node);
+            }
+            let control = node.control.as_deref().and_then(|c| find(c, id));
+            control.or_else(|| node.children.iter().find_map(|c| find(c, id)))
+        }
+        find(&self.root, id)
     }
 }
 
@@ -526,6 +568,17 @@ impl Node {
 pub struct Bindings {
     /// (widget, valeur liée, maximum lié).
     pub entries: Vec<(WidgetId, String, Option<String>)>,
+    /// Cartes à remplir avec le monde.
+    pub maps: Vec<(WidgetId, MapSource)>,
+}
+
+/// Ce qu'une carte montre du monde.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MapSource {
+    /// Entité suivie, par son nom ; `None` : le joueur, sinon la caméra.
+    pub follow: Option<String>,
+    /// Tourne avec l'entité suivie ; `None` : oui dans un monde 3D.
+    pub rotate: Option<bool>,
 }
 
 /// Construit un écran dans `ui` (vidé d'abord). `stored` donne les valeurs mémorisées par identifiant ;
@@ -734,6 +787,42 @@ impl Builder<'_> {
                     .ui
                     .input(parent, LineEditor::new(value, max), text, size);
                 self.ui.set_input_action(w, node.action.clone());
+                w
+            }
+            NodeType::Minimap | NodeType::Map => {
+                let mini = node.kind == NodeType::Minimap;
+                let round = match node.shape.as_deref() {
+                    None => mini,
+                    Some("round") => true,
+                    Some("square") => false,
+                    Some(other) => {
+                        return Err(UiError::Screen {
+                            path: self.origin.clone(),
+                            reason: format!(
+                                "cadre de carte « {other} » inconnu ; cadres : round, square"
+                            ),
+                        });
+                    }
+                };
+                let range = node.value.as_ref().and_then(Value::as_f64);
+                let side = if mini { MINIMAP_SIZE } else { 0.0 };
+                let size = glam::Vec2::new(
+                    px(node.width.as_ref()).unwrap_or(side),
+                    px(node.height.as_ref()).unwrap_or(side),
+                );
+                let look = MapLook {
+                    round,
+                    labels: !mini,
+                };
+                let default = if mini { MINIMAP_RANGE } else { 0.0 };
+                let w = self.ui.map(parent, range.unwrap_or(default), look, size);
+                self.bindings.maps.push((
+                    w,
+                    MapSource {
+                        follow: node.follow.clone(),
+                        rotate: node.rotate.or((!mini).then_some(false)),
+                    },
+                ));
                 w
             }
             NodeType::Bar => {

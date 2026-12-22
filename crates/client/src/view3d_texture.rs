@@ -122,6 +122,8 @@ pub struct TextureTarget<'a> {
     pub gpu: &'a GpuContext,
     /// Moteur 3D créé pour le format de `view`.
     pub three: &'a mut Renderer3d,
+    /// Moteur de sprites du même format, pour les écrans posés dans la scène.
+    pub sprites: &'a mut se_render::SpriteRenderer,
     /// Commandes de l'image.
     pub encoder: &'a mut wgpu::CommandEncoder,
     /// Texture visée.
@@ -147,6 +149,7 @@ pub fn render_texture(
     let TextureTarget {
         gpu,
         three,
+        sprites,
         encoder,
         view,
         size,
@@ -173,6 +176,16 @@ pub fn render_texture(
         &models.asset_root,
         (scene.settings.as_ref(), scene.quality.as_ref()),
     );
+    sprites.color_matrix = crate::accessibility::color_matrix(world);
+    crate::world_panels::sync(world, registry, &models.asset_root);
+    let mut target = crate::world_panels::TexturePanels {
+        gpu,
+        three,
+        sprites,
+    };
+    let panels = models
+        .panels
+        .prepare(world, &models.asset_root, &mut target, &[camera]);
     let instances = scene.all_instances(camera.position);
     let movers = scene.movers();
     let frame = se_render::Frame3d {
@@ -193,6 +206,7 @@ pub fn render_texture(
         particles: &scene.particles,
         decals: &scene.decals,
         style: scene.style,
+        panels: panels.first().map_or(&[], Vec::as_slice),
         upscaling: models.upscaling_for(scene.quality.as_ref()),
         ..se_render::Frame3d::new(camera, &instances)
     };

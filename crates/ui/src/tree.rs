@@ -5,7 +5,9 @@ use taffy::prelude::*;
 
 use crate::draw::{Color, DrawCmd, Rect, hex};
 use crate::edit::LineEditor;
+use crate::map::{self, MapLook, MapView};
 use crate::theme::Theme;
+use crate::transition::Effect;
 use crate::{Font, RichText, UiError};
 
 /// Hauteur de la résolution virtuelle par défaut : l'UI est pensée pour 720 unités de haut,
@@ -141,7 +143,7 @@ impl ButtonStyle {
             border_color: theme.border,
             focus_background: theme.accent,
             focus_text_color: theme.on_accent,
-            focus_border_color: hex(0xffc08a, 1.0),
+            focus_border_color: theme.focus_border,
             radius: theme.control_radius,
             align_left: true,
         }
@@ -318,6 +320,14 @@ enum Kind {
         max: f64,
         color: Color,
         text: bool,
+        /// Valeur dessinée, qui rejoint `value` en douceur (`None` : jamais animée).
+        shown: Option<f64>,
+    },
+    Map {
+        /// Distance du centre au bord (m) ; 0 : le monde entier.
+        range: f64,
+        look: MapLook,
+        view: Box<MapView>,
     },
     Slot {
         item: String,
@@ -340,6 +350,7 @@ impl Kind {
             Self::Choice { .. } => "Choice",
             Self::Input { .. } => "Input",
             Self::Bar { .. } => "ValueBar",
+            Self::Map { .. } => "Map",
             Self::Slot { .. } => "Slot",
         }
     }
@@ -469,7 +480,7 @@ pub struct UiInput {
 }
 
 /// Ce qui s'est passé dans l'UI pendant [`Ui::handle_input`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct UiResponse {
     /// Bouton activé (validation ou clic).
     pub activated: Option<WidgetId>,
@@ -481,6 +492,8 @@ pub struct UiResponse {
     pub adjust: i32,
     /// Widget dont la valeur vient de changer (interrupteur, curseur, choix).
     pub changed: Option<WidgetId>,
+    /// Carte cliquée et point du monde visé (m).
+    pub map_click: Option<(WidgetId, Vec2)>,
 }
 
 /// Arbre d'UI : widgets, mise en page taffy, focus.
@@ -495,7 +508,9 @@ pub struct Ui {
     high_contrast: bool,
     keys: HashMap<String, WidgetId>,
     theme: Theme,
+    contrast: Theme,
     right_to_left: bool,
+    effect: Effect,
 }
 
 /// Bornes de l'échelle du texte (accessibilité).
@@ -533,7 +548,9 @@ impl Ui {
             high_contrast: false,
             keys: HashMap::new(),
             theme: Theme::forge_doux(),
+            contrast: Theme::forge_doux().high_contrast(),
             right_to_left: false,
+            effect: Effect::NONE,
         };
         ui.clear();
         ui
@@ -587,7 +604,44 @@ impl Ui {
 
     /// Change le thème.
     pub fn set_theme(&mut self, theme: Theme) {
+        self.contrast = theme.high_contrast();
         self.theme = theme;
+    }
+
+    /// Transformation de l'écran entier au dessin (transition entre écrans).
+    #[must_use]
+    pub fn effect(&self) -> Effect {
+        self.effect
+    }
+
+    /// Change la transformation de l'écran entier (la mise en page et les clics ne bougent pas).
+    pub fn set_effect(&mut self, effect: Effect) {
+        self.effect = effect;
+    }
+
+    /// Fait avancer les barres vers leur valeur (`dt` en secondes, infini : tout de suite).
+    /// Sans appel à cette fonction, une barre saute à sa valeur.
+    pub fn animate(&mut self, dt: f32) {
+        let k = f64::from(1.0 - (-dt.max(0.0) * BAR_SPEED).exp());
+        for w in &mut self.widgets {
+            if let Kind::Bar {
+                value, max, shown, ..
+            } = &mut w.kind
+            {
+                let from = shown.unwrap_or(*value);
+                let next = from + (*value - from) * k;
+                *shown = Some(if (*value - next).abs() < *max * 0.001 {
+                    *value
+                } else {
+                    next
+                });
+            }
+        }
+    }
+
+    /// Hauteur d'un contrôle d'une ligne à la taille du texte choisie par le joueur.
+    fn control_height(&self, base: f32) -> f32 {
+        base * self.text_scale.max(1.0)
     }
 
     /// Échelle appliquée à tous les textes (accessibilité), bornée à [`TEXT_SCALE_RANGE`].
@@ -598,6 +652,21 @@ impl Ui {
             1.0
         };
         if (scale - self.text_scale).abs() > f32::EPSILON {
+            // Les contrôles d'une ligne grandissent avec leur texte.
+            let ratio = scale.max(1.0) / self.text_scale.max(1.0);
+            for i in 0..self.widgets.len() {
+                let id = WidgetId(i);
+                if matches!(
+                    self.widgets[i].kind,
+                    Kind::Slider { .. } | Kind::Choice { .. } | Kind::Input { .. }
+                ) {
+                    let mut style = self.layout_of(id);
+                    if let taffy::ExpandedDimension::Length(h) = style.size.height.expand() {
+                        style.size.height = length(h * ratio);
+                        self.set_layout(id, style);
+                    }
+                }
+            }
             self.text_scale = scale;
             self.mark_all_dirty();
         }
@@ -747,7 +816,7 @@ impl Ui {
         let layout = Style {
             size: Size {
                 width: auto(),
-                height: length(24.0),
+                height: length(self.control_height(24.0)),
             },
             flex_grow: 1.0,
             min_size: Size {
@@ -775,7 +844,7 @@ impl Ui {
         let layout = Style {
             size: Size {
                 width: auto(),
-                height: length(36.0),
+                height: length(self.control_height(36.0)),
             },
             flex_grow: 1.0,
             ..Style::default()
@@ -796,7 +865,7 @@ impl Ui {
         let layout = Style {
             size: Size {
                 width: auto(),
-                height: length(size * 2.4),
+                height: length(self.control_height(size * 2.4)),
             },
             min_size: Size {
                 width: length(120.0),
@@ -905,8 +974,71 @@ impl Ui {
                 max,
                 color,
                 text,
+                shown: None,
             },
         )
+    }
+
+    /// Ajoute une carte de `size` unités (0 : place laissée par le parent). `range` : mètres du
+    /// centre au bord le plus proche, 0 pour le monde entier. Son contenu est donné par
+    /// [`Ui::set_map`].
+    pub fn map(&mut self, parent: WidgetId, range: f64, look: MapLook, size: Vec2) -> WidgetId {
+        let side = |v: f32| if v > 0.0 { length(v) } else { auto() };
+        let layout = Style {
+            size: Size {
+                width: side(size.x),
+                height: side(size.y),
+            },
+            flex_grow: if size.x > 0.0 { 0.0 } else { 1.0 },
+            flex_shrink: 0.0,
+            ..Style::default()
+        };
+        self.add(
+            parent,
+            layout,
+            Kind::Map {
+                range: map_range(range),
+                look,
+                view: Box::default(),
+            },
+        )
+    }
+
+    /// Contenu d'une carte pour cette image.
+    pub fn set_map(&mut self, id: WidgetId, new: MapView) {
+        if let Some(Widget {
+            kind: Kind::Map { view, .. },
+            ..
+        }) = self.widgets.get_mut(id.0)
+        {
+            **view = new;
+        }
+    }
+
+    /// Contenu affiché par une carte.
+    #[must_use]
+    pub fn map_view(&self, id: WidgetId) -> Option<&MapView> {
+        match &self.widgets.get(id.0)?.kind {
+            Kind::Map { view, .. } => Some(view),
+            _ => None,
+        }
+    }
+
+    /// Point du monde sous un point de l'écran (unités virtuelles), et la carte touchée.
+    #[must_use]
+    pub fn map_at(&self, point: Vec2) -> Option<(WidgetId, Vec2)> {
+        self.widgets.iter().enumerate().rev().find_map(|(i, w)| {
+            let Kind::Map { view, look, .. } = &w.kind else {
+                return None;
+            };
+            let rect = self.shown(w.rect);
+            let half = rect.w.min(rect.h) * 0.5;
+            if !rect.contains(point) || half <= 0.0 {
+                return None;
+            }
+            let local = (point - rect.center()) / half;
+            (!look.round || local.length() <= 1.0).then(|| (WidgetId(i), view.unproject(local)))
+        })
     }
 
     /// Ajoute un emplacement d'inventaire carré (`item` vide = libre ; `color` teinte l'icône).
@@ -1045,6 +1177,7 @@ impl Ui {
         match &w.kind {
             Kind::Toggle { on } => UiValue::Bool(*on),
             Kind::Slider { value, .. } | Kind::Bar { value, .. } => UiValue::Number(*value),
+            Kind::Map { range, .. } => UiValue::Number(*range),
             Kind::Choice { options, index } => {
                 UiValue::Text(options.get(*index).cloned().unwrap_or_default())
             }
@@ -1088,6 +1221,7 @@ impl Ui {
                 UiValue::Number(n),
             ) => *v = snap(*n, *min, *max, *step),
             (Kind::Bar { value: v, .. }, UiValue::Number(n)) => *v = *n,
+            (Kind::Map { range, .. }, UiValue::Number(n)) => *range = map_range(*n),
             (Kind::Choice { options, index }, UiValue::Text(t)) => {
                 *index = options
                     .iter()
@@ -1113,9 +1247,13 @@ impl Ui {
                 *qty = *q;
             }
             (Kind::Text { text, .. } | Kind::Button { label: text, .. }, UiValue::Text(t)) => {
-                text.clone_from(t);
-                let _ = self.taffy.mark_dirty(widget.node);
-                self.dirty = true;
+                // Un texte lié à l'ECS revient à chaque image : pas de mise en page s'il n'a
+                // pas changé.
+                if text != t {
+                    text.clone_from(t);
+                    let _ = self.taffy.mark_dirty(widget.node);
+                    self.dirty = true;
+                }
             }
             (Kind::Input { editor, .. }, UiValue::Text(t)) => {
                 if editor.text() != t {
@@ -1127,6 +1265,9 @@ impl Ui {
                 return Err(bad(&format!("un nombre de {min} à {max}")));
             }
             (Kind::Bar { .. }, _) => return Err(bad("un nombre")),
+            (Kind::Map { .. }, _) => {
+                return Err(bad("une distance en mètres (0 : le monde entier)"));
+            }
             (Kind::Choice { options, .. }, _) => {
                 return Err(bad(&format!("une option parmi : {}", options.join(", "))));
             }
@@ -1172,6 +1313,12 @@ impl Ui {
                 (String::new(), Vec::new(), Some([*min, *max, *step]), None)
             }
             Kind::Bar { max, .. } => (String::new(), Vec::new(), Some([0.0, *max, 0.0]), None),
+            Kind::Map { .. } => (
+                String::new(),
+                Vec::new(),
+                Some([0.0, MAP_RANGE.1, 0.0]),
+                None,
+            ),
             _ => (String::new(), Vec::new(), None, None),
         };
         let rect = self.shown(w.rect);
@@ -1557,6 +1704,10 @@ impl Ui {
                     response.activated = Some(hit);
                 }
             }
+        } else if input.click
+            && let Some(pointer) = input.pointer
+        {
+            response.map_click = self.map_at(pointer);
         }
         let adjustable = self
             .focus
@@ -1628,7 +1779,7 @@ impl Ui {
                 step,
                 ..
             } => {
-                let track = slider_track(&rect);
+                let track = slider_track(&rect, self.text_scale);
                 let t = f64::from(((pointer.x - track.x) / track.w.max(1.0)).clamp(0.0, 1.0));
                 *value = snap(*min + (*max - *min) * t, *min, *max, *step);
                 true
@@ -1652,8 +1803,9 @@ impl Ui {
         self.draw_widget(self.root(), &mut out);
         if self.right_to_left {
             for cmd in &mut out {
-                let rect = cmd.rect_mut();
-                *rect = self.shown(*rect);
+                if let Some(rect) = cmd.rect_mut() {
+                    *rect = self.shown(*rect);
+                }
             }
         }
         out
@@ -1667,11 +1819,13 @@ impl Ui {
         let hc = self.high_contrast;
         let scale = self.text_scale;
         let focused = self.focus == Some(id);
-        let t = &self.theme;
+        let t = if hc { &self.contrast } else { &self.theme };
         match &widget.kind {
             Kind::Panel(look) => {
                 if let Some((width, color)) = look.border {
+                    let color = if hc { t.border } else { color };
                     if let Some(bg) = look.background {
+                        let bg = if hc { contrast::panel() } else { bg };
                         round(out, rect, color, look.radius);
                         round(out, rect.inset(width), bg, (look.radius - width).max(0.0));
                     } else {
@@ -1882,7 +2036,7 @@ impl Ui {
                 suffix,
                 step,
             } => {
-                let track = slider_track(&rect);
+                let track = slider_track(&rect, scale);
                 let frac = if max > min {
                     ((value - min) / (max - min)).clamp(0.0, 1.0) as f32
                 } else {
@@ -1906,7 +2060,7 @@ impl Ui {
                 round(out, centered(cx, cy, 20.0), t.accent, 10.0);
                 round(out, centered(cx, cy, 12.0), t.text, 6.0);
                 let text = format_value(*value, *step, suffix);
-                let size = 14.0;
+                let size = 14.0 * scale;
                 let (w, h) = self.font.measure(&text, size);
                 out.push(DrawCmd::Text {
                     rect: Rect {
@@ -1924,7 +2078,7 @@ impl Ui {
                 let border = if focused { t.accent } else { t.border };
                 round(out, rect, border, 10.0);
                 round(out, rect.inset(1.0), t.field, 9.0);
-                let size = 15.0;
+                let size = 15.0 * scale;
                 let label = options.get(*index).cloned().unwrap_or_default();
                 let (w, h) = self.font.measure(&label, size);
                 out.push(DrawCmd::Text {
@@ -1944,7 +2098,7 @@ impl Ui {
                     ["‹", "›"]
                 };
                 for (glyph, left) in arrows.into_iter().zip([true, false]) {
-                    let (gw, gh) = self.font.measure(glyph, 22.0);
+                    let (gw, gh) = self.font.measure(glyph, 22.0 * scale);
                     let x = if left {
                         rect.x + 14.0
                     } else {
@@ -1958,7 +2112,7 @@ impl Ui {
                             h: gh,
                         },
                         text: glyph.to_owned(),
-                        size: 22.0,
+                        size: 22.0 * scale,
                         color: t.accent,
                     });
                 }
@@ -2027,11 +2181,18 @@ impl Ui {
                 max,
                 color,
                 text,
+                shown,
             } => {
                 let r = rect.h * 0.5;
-                round(out, rect, hex(0x000000, 0.5), r);
+                if hc {
+                    // Contour blanc : la longueur totale se voit même quand la barre est vide.
+                    round(out, expand(rect, 1.5), t.border, r + 1.5);
+                    round(out, rect, t.bg, r);
+                } else {
+                    round(out, rect, hex(0x000000, 0.5), r);
+                }
                 let frac = if *max > 0.0 {
-                    (value / max).clamp(0.0, 1.0) as f32
+                    (shown.unwrap_or(*value) / max).clamp(0.0, 1.0) as f32
                 } else {
                     0.0
                 };
@@ -2048,7 +2209,7 @@ impl Ui {
                 }
                 if *text {
                     let label = format!("{}", value.round());
-                    let size = (rect.h * 0.9).clamp(10.0, 14.0);
+                    let size = (rect.h * 0.9).clamp(10.0, 14.0) * scale;
                     let (w, h) = self.font.measure(&label, size);
                     out.push(DrawCmd::Text {
                         rect: Rect {
@@ -2061,6 +2222,17 @@ impl Ui {
                         size,
                         color: t.text,
                     });
+                }
+            }
+            Kind::Map { view, look, .. } => {
+                let start = out.len();
+                let font = (&self.font, 12.0 * scale);
+                map::draw(out, self.shown(rect), view, *look, t, font);
+                // Une carte ne se lit pas à l'envers : `draw_list` refait le même miroir.
+                for cmd in &mut out[start..] {
+                    if let Some(rect) = cmd.rect_mut() {
+                        *rect = self.shown(*rect);
+                    }
                 }
             }
             Kind::Slot {
@@ -2077,7 +2249,11 @@ impl Ui {
                 };
                 let bw = if focused || *selected { 2.0 } else { 1.0 };
                 round(out, rect, border, 10.0);
-                round(out, rect.inset(bw), hex(0x18_19_1c, 0.85), 10.0 - bw);
+                let mut fill = t.bg;
+                if !hc {
+                    fill[3] = 0.85;
+                }
+                round(out, rect.inset(bw), fill, 10.0 - bw);
                 if !item.is_empty() {
                     let s = rect.w * 0.48;
                     round(
@@ -2102,7 +2278,7 @@ impl Ui {
                 }
                 if *qty > 1 {
                     let q = qty.to_string();
-                    let (w, h) = self.font.measure(&q, 12.0);
+                    let (w, h) = self.font.measure(&q, 12.0 * scale);
                     out.push(DrawCmd::Text {
                         rect: Rect {
                             x: rect.x + rect.w - w - 5.0,
@@ -2111,12 +2287,12 @@ impl Ui {
                             h,
                         },
                         text: q,
-                        size: 12.0,
+                        size: 12.0 * scale,
                         color: t.text,
                     });
                 }
                 if let Some(l) = label {
-                    let (w, h) = self.font.measure(l, 10.0);
+                    let (w, h) = self.font.measure(l, 10.0 * scale);
                     out.push(DrawCmd::Text {
                         rect: Rect {
                             x: rect.x + 5.0,
@@ -2125,7 +2301,7 @@ impl Ui {
                             h,
                         },
                         text: l.clone(),
-                        size: 10.0,
+                        size: 10.0 * scale,
                         color: t.text_muted,
                     });
                 }
@@ -2178,12 +2354,26 @@ fn centered(cx: f32, cy: f32, size: f32) -> Rect {
     }
 }
 
-/// Piste d'un curseur : laisse 72 unités à droite pour la valeur.
-fn slider_track(rect: &Rect) -> Rect {
+/// Vitesse à laquelle une barre rejoint sa valeur (1/s) : 95 % du trajet en 0,3 s.
+const BAR_SPEED: f32 = 10.0;
+
+/// Bornes de la portée d'une carte (m), hors 0 (monde entier).
+const MAP_RANGE: (f64, f64) = (5.0, 20_000.0);
+
+fn map_range(v: f64) -> f64 {
+    if v.is_finite() && v > 0.0 {
+        v.clamp(MAP_RANGE.0, MAP_RANGE.1)
+    } else {
+        0.0
+    }
+}
+
+/// Piste d'un curseur : laisse 72 unités à droite pour la valeur, plus si le texte est agrandi.
+fn slider_track(rect: &Rect, text_scale: f32) -> Rect {
     Rect {
         x: rect.x + 10.0,
         y: rect.y + rect.h * 0.5 - 3.0,
-        w: (rect.w - 92.0).max(10.0),
+        w: (rect.w - 20.0 - 72.0 * text_scale.max(1.0)).max(10.0),
         h: 6.0,
     }
 }

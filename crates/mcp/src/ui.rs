@@ -300,7 +300,7 @@ impl ToolContext<'_> {
         f(&mut flow)
     }
 
-    fn screen_name(args: &Map<String, Value>) -> Result<&str, String> {
+    pub(crate) fn screen_name(args: &Map<String, Value>) -> Result<&str, String> {
         let name = arg_str(args, "screen")?;
         if name.is_empty()
             || !name
