@@ -36,14 +36,20 @@ pub struct Table {
 impl Table {
     /// Démarre le serveur sur `store` : la scène d'abord, puis ce que la base a gardé.
     pub fn new(store: &MemoryWorldStore) -> Self {
+        Self::on_ground(store, 60.0)
+    }
+
+    /// Comme [`Self::new`], sur un sol qui s'étend à `reach` mètres au nord et au sud.
+    pub fn on_ground(store: &MemoryWorldStore, reach: f32) -> Self {
         let assets = std::env::temp_dir().join(format!("se_effondrement_{}", std::process::id()));
         std::fs::create_dir_all(assets.join("scenes")).unwrap();
         let scene = assets.join("scenes/ville.sescene");
         std::fs::write(
             &scene,
-            r#"{ "version": 2, "entities": [ { "components": { "Name": "sol",
+            serde_json::json!({ "version": 2, "entities": [ { "components": { "Name": "sol",
               "Transform3d": { "translation": [0, -0.5, 0] },
-              "Collider3d": { "shape": { "box": { "half_extents": [60, 0.5, 200] } } } } } ] }"#,
+              "Collider3d": { "shape": { "box": { "half_extents": [60, 0.5, reach] } } } } } ] })
+            .to_string(),
         )
         .unwrap();
         let config = ServerConfig {

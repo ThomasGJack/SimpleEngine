@@ -140,7 +140,7 @@ fn down(part: &Seen) -> bool {
 
 #[test]
 fn une_voiture_lancee_casse_le_decor_devant_tous_les_joueurs() {
-    let mut table = Table::new(&MemoryWorldStore::new());
+    let mut table = Table::on_ground(&MemoryWorldStore::new(), 200.0);
     let port = table.game.net.local_addr().unwrap().port();
     let mut screens: Vec<Screen> = (0..3).map(|i| Screen::new(port, i)).collect();
     let lanes = lanes();

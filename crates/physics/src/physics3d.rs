@@ -1610,7 +1610,7 @@ impl Physics3d {
                             .subshape_pos1()
                             .map_or(*first.position(), |sub| *first.position() * sub);
                         let at = place.transform_point(p.local_p1);
-                        felt.touch(from_exact(at), p.data.impulse.into());
+                        felt.touch(from_exact(at), p.data.impulse);
                     }
                 }
             }
