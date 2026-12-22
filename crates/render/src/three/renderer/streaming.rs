@@ -5,7 +5,12 @@ use super::*;
 impl Renderer3d {
     /// Phase 94 : suit un modèle juste chargé (résident au niveau 0) et garde sa copie CPU
     /// si le streaming est actif.
-    pub(super) fn track_model(&mut self, model: &ModelData, resident: bool) {
+    pub(super) fn track_model(
+        &mut self,
+        features: wgpu::Features,
+        model: &ModelData,
+        resident: bool,
+    ) {
         let source = self.streaming_on.then(|| ModelSource {
             pyramids: model.images.iter().map(image_pyramid).collect(),
             data: model.clone(),
@@ -17,8 +22,8 @@ impl Renderer3d {
             .max()
             .unwrap_or(0);
         let tex = match &source {
-            Some(src) => src.texture_bytes(),
-            None => vec![model.images.iter().map(image_bytes).sum()],
+            Some(src) => src.texture_bytes(features),
+            None => vec![image_bytes(&model.images, features)],
         };
         let pinned = source.is_none();
         self.residency
@@ -27,8 +32,8 @@ impl Renderer3d {
     }
 
     /// Phase 94 : suit un modèle toujours résident (HLOD), sans copie CPU.
-    pub(super) fn track_pinned(&mut self, model: &ModelData) {
-        let tex = vec![model.images.iter().map(image_bytes).sum()];
+    pub(super) fn track_pinned(&mut self, features: wgpu::Features, model: &ModelData) {
+        let tex = vec![image_bytes(&model.images, features)];
         self.residency.add((mesh_bytes(model), tex, 0), true, true);
         self.sources.push(None);
     }

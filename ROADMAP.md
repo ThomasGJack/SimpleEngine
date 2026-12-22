@@ -325,7 +325,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** identifiant stable par asset, lisible dans un fichier texte à côté, chemins toujours acceptés ; réglages d'import par asset ; réimport du seul fichier modifié.
 - **Validé si :** déplacer 100 fichiers du projet de démo ne casse aucune scène.
 
-### [ ] Phase 134 — Textures pour chaque machine
+### [x] Phase 134 — Textures pour chaque machine
 - **Vague :** 4
 - **Livrables :** ASTC et ETC2 pour mobile, BC5 pour les normales, BC6H pour le HDR, choisis au build ; encodeurs en Rust.
 - **Validé si :** le même projet produit un paquet PC et un paquet mobile, chacun avec ses textures compressées.

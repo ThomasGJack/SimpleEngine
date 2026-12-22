@@ -965,6 +965,8 @@ Textures relues depuis le cache (`banc_chargement`) : 36,1 ms avant, 35,7 ms apr
 assets du dépôt : 24,0 → 24,2 Mo, ouverte en 63 ms dans les deux cas ; celle écrite par la bibliothèque C
 donne les mêmes fichiers.
 
+Test à 1000 joueurs sur le PC fixe, optimisé, 5 passes avant et 5 après en alternance : tick moyen 29,1 ms avant, 29,2 ms après ; 8,0 Ko/s par joueur et 20 ticks par seconde dans les deux cas. Ce test compresse peu : il montre que rien n'a ralenti, pas la vitesse du codec. Il échoue avant comme après, car sa limite relative (1,6 fois l'ancien mode de réplication + 5 ms, soit 26 ms) est dépassée : défaut antérieur, à traiter côté réseau.
+
 ## Animation qui agit (phase 125)
 
 | Sujet | Décision | Pourquoi |
@@ -1107,6 +1109,24 @@ Limites connues : deux projectiles rapides ne se voient pas entre eux ; pendant 
 | Joueur après un redémarrage | Reconnu à son nom | Il n'est pas dans l'instantané et revient avec un autre numéro |
 | Dépendance | `se_gameplay` dépend de `se_brain` et de `se_physics` | Les souvenirs alimentent les dialogues et la ville a des murs ; aucune dépendance externe de plus |
 | Limites connues | Le découpage d'une carte en tuiles (`WorldId`) ne garde pas encore ces liens ; une ville vivante se met dans une scène entière | Hors du sujet de la phase, à traiter avec le monde ouvert |
+
+## Textures pour chaque machine (phase 134)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Encodeurs | Écrits par nous, en Rust (`se_render::blocks`) | Les briques existantes sont des enveloppes de C ou d'ISPC (`intel_tex_2`, `astcenc`, `basis-universal`) ou ne couvrent pas les cinq familles de blocs |
+| Contrôle | Chaque format est relu par un décodeur indépendant en Rust, `texture2ddecoder` (tests seulement) ; BC7, BC5, BC6H et RGB9E5 passent aussi par le GPU | Un encodeur relu par son propre décodeur peut se tromper deux fois pareil |
+| Défauts trouvés dans ce décodeur | Il lit de travers une extrémité BC6H égale à 512 et l'ordre des indices EAC à deux canaux ; les tests les contournent, en suivant la norme Khronos | La norme fait foi, pas la bibliothèque |
+| Mobile | ASTC 4×4 par défaut, ETC2 au choix (`pipeline.mobile_textures`) | ASTC est lu par les appareils depuis 2015 environ, avec une qualité proche du BC7 ; ETC2 couvre tout Android |
+| HDR | BC6H sur PC, RGB9E5 sur mobile | L'ASTC HDR manque à beaucoup d'appareils ; RGB9E5 est lu partout |
+| Normales | Deux canaux ; le bleu se recalcule dans le shader | Toute la précision va aux deux canaux utiles |
+| Textures des `.glb` | Seules les couleurs de base sont converties, et le fichier garde son nom | Ce sont les seules que le moteur dessine ; aucun lien à réécrire. Le type `image/ktx2` sort de la norme glTF : ces fichiers ne vivent que dans le jeu construit |
+| GPU qui ne lit pas le format | Décodage sur le processeur, en RGBA | Un paquet marche partout, plus lourd en mémoire vidéo |
+| Paquet mobile | Assets seuls | Les applications Android et iOS sont l'objet de la phase 147 |
+| Réglage `bc7` | Devient `compressed` ; l'ancien nom reste lu | Le format dépend maintenant de la machine |
+| Limites connues | ASTC et ETC2 n'ont pas encore été lus par un vrai GPU mobile (aucun sous la main), seulement par le décodeur indépendant ; un ciel panoramique HDR n'existe pas encore | À vérifier avec la phase 147 |
+
+Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 dB, ETC2 42,5 dB. Normales : BC5 53,5 dB, ASTC 52,2 dB, EAC 54,5 dB. HDR : 1,1 % d'erreur moyenne en BC6H, 0,1 % en RGB9E5.
 
 ## Image finale (phase 124) — 2026-12-22
 

@@ -169,14 +169,12 @@ impl ModelSource {
     }
 
     /// Octets des textures par niveau (indice = niveau).
-    pub(super) fn texture_bytes(&self) -> Vec<u64> {
+    pub(super) fn texture_bytes(&self, features: wgpu::Features) -> Vec<u64> {
         let levels = 1 + self.pyramids.iter().map(Vec::len).max().unwrap_or(0);
         (0..levels as u8)
             .map(|l| {
-                (0..self.data.images.len())
-                    .filter_map(|i| self.image(i, l))
-                    .map(image_bytes)
-                    .sum()
+                let images = (0..self.data.images.len()).filter_map(|i| self.image(i, l));
+                image_bytes(images, features)
             })
             .collect()
     }
@@ -224,9 +222,16 @@ pub(super) fn validate_model(gpu: &GpuContext, model: &ModelData) -> Result<(), 
     Ok(())
 }
 
-/// Octets d'une texture RGBA8 sans mips.
-pub(super) fn image_bytes(image: &ImageData) -> u64 {
-    u64::from(image.width()) * u64::from(image.height()) * 4
+/// Octets des textures `images` en mémoire vidéo, sans mips, sur un GPU qui a ces
+/// `features`.
+pub(super) fn image_bytes<'a>(
+    images: impl IntoIterator<Item = &'a ImageData>,
+    features: wgpu::Features,
+) -> u64 {
+    images
+        .into_iter()
+        .map(|image| image.upload(features, false).data.len() as u64)
+        .sum()
 }
 
 /// Octets des maillages d'un modèle en mémoire vidéo (sommets, indices, peau, blend shapes).
@@ -304,12 +309,14 @@ pub(super) fn joint_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buff
     })
 }
 
-pub(super) fn upload_rgba(
+/// Envoie une image de couleur, compressée si le GPU lit son format.
+pub(super) fn upload_color(
     gpu: &GpuContext,
     label: &str,
     image: &ImageData,
 ) -> Result<wgpu::Texture, RenderError> {
-    upload_rgba_format(gpu, label, image, wgpu::TextureFormat::Rgba8UnormSrgb)
+    let up = image.upload(gpu.device.features(), false);
+    create_texture(gpu, label, image, up.format, up.data)
 }
 
 /// Envoie une image RGBA au GPU dans le format `format`.
@@ -318,6 +325,16 @@ pub(crate) fn upload_rgba_format(
     label: &str,
     image: &ImageData,
     format: wgpu::TextureFormat,
+) -> Result<wgpu::Texture, RenderError> {
+    create_texture(gpu, label, image, format, image.rgba())
+}
+
+fn create_texture(
+    gpu: &GpuContext,
+    label: &str,
+    image: &ImageData,
+    format: wgpu::TextureFormat,
+    data: &[u8],
 ) -> Result<wgpu::Texture, RenderError> {
     let max = gpu.max_texture_size();
     if image.width() > max || image.height() > max {
@@ -344,7 +361,7 @@ pub(crate) fn upload_rgba_format(
             view_formats: &[],
         },
         wgpu::util::TextureDataOrder::LayerMajor,
-        image.rgba(),
+        data,
     ))
 }
 
@@ -382,7 +399,7 @@ impl Renderer3d {
         let device = &gpu.device;
         let mut textures = Vec::with_capacity(images.len());
         for (i, image) in images.iter().enumerate() {
-            textures.push(upload_rgba(
+            textures.push(upload_color(
                 gpu,
                 &format!("se_render.model_texture_{i}"),
                 image,
@@ -607,7 +624,7 @@ impl Renderer3d {
         }
         // Phase 94 : avec le streaming, un modèle qui ferait dépasser le budget n'est pas
         // envoyé tout de suite : il le sera quand une vue le demandera.
-        let full = mesh_bytes(model) + model.images.iter().map(image_bytes).sum::<u64>();
+        let full = mesh_bytes(model) + image_bytes(&model.images, device.features());
         let deferred = normal
             && self.streaming_on
             && self.residency.resident_bytes() + full > self.stream_budget;
@@ -717,9 +734,9 @@ impl Renderer3d {
                 // Phase 94 : un modèle fusionné (HLOD) est suivi mais épinglé.
                 if normal {
                     self.ranks_dirty = true;
-                    self.track_model(model, !deferred);
+                    self.track_model(device.features(), model, !deferred);
                 } else {
-                    self.track_pinned(model);
+                    self.track_pinned(device.features(), model);
                 }
             }
         }
