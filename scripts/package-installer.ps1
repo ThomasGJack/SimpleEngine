@@ -42,6 +42,13 @@ foreach ($b in @("editor", "client", "server")) {
     Copy-Item "target\release\$b.exe" (Join-Path $stage "bin\$b.exe")
 }
 Copy-Item "target\dist\client.exe" (Join-Path $stage "bin\runtime\client.exe")
+# Runtime Android (phase 147), fabrique avant par « sebuild --android-runtime target/android-runtime »
+# sur une machine qui a le NDK. Sans lui, l'editeur installe ne construit pas de jeu Android.
+if (Test-Path "target\android-runtime") {
+    Copy-Item -Recurse "target\android-runtime" (Join-Path $stage "bin\runtime\android")
+} else {
+    Write-Host "attention : target\android-runtime absent, installeur sans build Android" -ForegroundColor Yellow
+}
 Copy-Item -Recurse assets (Join-Path $stage "assets")
 Copy-Item -Recurse examples (Join-Path $stage "examples")
 New-Item -ItemType Directory -Force -Path (Join-Path $stage "tools") | Out-Null

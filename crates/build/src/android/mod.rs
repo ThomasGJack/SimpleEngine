@@ -104,12 +104,26 @@ pub(crate) fn runtime(workspace: &Path, abi: Abi) -> Result<PathBuf, BuildError>
             what: "runtime Android du moteur".to_owned(),
             path: workspace.join("bin/runtime/android").display().to_string(),
             hint: format!(
-                "réparer l'installation depuis le hub ; processeur demandé : {}",
+                "installer une version publiée du moteur, qui le contient, ou donner --runtime ; processeur demandé : {}",
                 abi.name()
             ),
         });
     }
     ndk::compile(workspace, abi)
+}
+
+/// Compile le runtime Android livré avec l'installeur : `<out>/<abi>/libsimpleengine.so`, à
+/// placer dans `bin/runtime/android`.
+///
+/// # Errors
+/// NDK absent, compilation échouée, dossier non inscriptible.
+pub fn export_runtime(workspace: &Path, abi: Abi, out: &Path) -> Result<PathBuf, BuildError> {
+    let library = ndk::compile(workspace, abi)?;
+    let dir = out.join(abi.name());
+    std::fs::create_dir_all(&dir).map_err(|e| BuildError::io(&dir, &e))?;
+    let copy = dir.join(LIBRARY);
+    std::fs::copy(&library, &copy).map_err(|e| BuildError::io(&copy, &e))?;
+    Ok(copy)
 }
 
 /// Ce que contient un APK.
