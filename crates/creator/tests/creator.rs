@@ -355,3 +355,127 @@ fn hostile_requests_are_refused_and_data_survives_a_restart() {
     bench.server = CreatorServer::start(&root, addr).unwrap();
     assert_eq!(bench.creator().dashboard(30, 7).unwrap()["players"], 1);
 }
+
+/// Serveur minimal : une réponse JSON par chemin, choisie par `answer`.
+fn fake_server(answer: impl Fn(&str) -> Vec<u8> + Send + 'static) -> CreatorApi {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request = String::new();
+            reader.read_line(&mut request).unwrap();
+            let mut size = 0;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if let Some(n) = line.to_lowercase().strip_prefix("content-length:") {
+                    size = n.trim().parse().unwrap();
+                }
+                if line.trim().is_empty() {
+                    break;
+                }
+            }
+            reader.read_exact(&mut vec![0; size]).unwrap();
+            let body = answer(&request);
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
+                body.len()
+            );
+            stream.write_all(head.as_bytes()).unwrap();
+            stream.write_all(&body).unwrap();
+        }
+    });
+    CreatorApi::new(&url, "coffres", None).unwrap()
+}
+
+/// Le joueur enregistre pendant qu'une version plus récente arrive : sa partie reste, et le
+/// choix lui est donné.
+#[test]
+fn a_save_made_during_a_download_is_not_overwritten() {
+    let dir = std::env::temp_dir().join(format!("se_createur_course_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let store = SaveStore::new(&dir.join("pc"));
+    let other = SaveStore::new(&dir.join("autre"));
+    other.save("aventure", save("En ligne", 9)).unwrap();
+    let online = std::fs::read(dir.join("autre/aventure.sesave")).unwrap();
+    let remote = json!({ "saves": { "aventure": {
+        "revision": 1,
+        "hash": se_creator::sha256_hex(&online),
+        "meta": save("En ligne", 9).meta,
+    } } });
+    let player = store.clone();
+    let api = fake_server(move |request| {
+        if request.contains("/comptes/lier") {
+            json!({ "account": "a".repeat(64) })
+                .to_string()
+                .into_bytes()
+        } else if request.contains("/sauvegardes/aventure") {
+            player.save("aventure", save("À l'instant", 4)).unwrap();
+            online.clone()
+        } else {
+            remote.to_string().into_bytes()
+        }
+    });
+    store.link_with(&api, "AAAA-AAAA").unwrap();
+    let SlotSync::Conflict(c) = &store.sync(&api).unwrap()["aventure"] else {
+        panic!("conflit attendu");
+    };
+    assert_eq!(c.remote.title, "En ligne");
+    assert_eq!(store.load("aventure").unwrap().data["niveau"], 4);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Une partie abîmée sur ce PC n'empêche pas les autres d'être sauvées en ligne.
+#[test]
+fn a_damaged_save_does_not_block_the_others() {
+    let bench = Bench::new("abimee");
+    let store = SaveStore::new(&bench.dir.join("pc"));
+    let api = bench.player();
+    store.save("a-abimee", save("Abîmée", 1)).unwrap();
+    store
+        .save("bonne", save(&"très long ".repeat(500), 2))
+        .unwrap();
+    std::fs::write(bench.dir.join("pc/a-abimee.sesave"), "{ \"vers").unwrap();
+    store.go_online(&api).unwrap();
+    let done = store.sync(&api).unwrap();
+    assert!(
+        matches!(&done["a-abimee"], SlotSync::Failed { reason } if reason.contains("illisible")),
+        "{done:?}"
+    );
+    assert_eq!(done["bonne"], SlotSync::Sent);
+    let (_, meta) = store.list().remove(0);
+    assert_eq!(meta.title.chars().count(), 200);
+}
+
+/// Le même envoi répété ne remplit pas le disque, et l'effacement d'un compte laisse les codes
+/// des autres joueurs.
+#[test]
+fn one_player_cannot_disturb_the_server_of_the_others() {
+    let bench = Bench::new("voisins");
+    let session = se_creator::PlaySession {
+        version: se_creator::SESSION_VERSION,
+        id: "1".repeat(32),
+        player: "2".repeat(32),
+        ..se_creator::PlaySession::default()
+    };
+    let api = bench.player();
+    for _ in 0..1100 {
+        api.send_session(&session).unwrap();
+    }
+    let file = std::fs::read_to_string(bench.dir.join("serveur/coffres/parties.jsonl")).unwrap();
+    assert!(
+        file.lines().count() < 200,
+        "{} lignes",
+        file.lines().count()
+    );
+
+    let stores = ["a", "b", "c"].map(|pc| SaveStore::new(&bench.dir.join(pc)));
+    stores[0].go_online(&api).unwrap();
+    stores[1].go_online(&api).unwrap();
+    let code = stores[0].link_code(&api).unwrap();
+    stores[1].go_offline(&api, true).unwrap();
+    stores[2].link_with(&api, &code).unwrap();
+}
