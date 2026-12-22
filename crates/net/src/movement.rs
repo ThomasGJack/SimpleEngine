@@ -31,6 +31,12 @@ pub struct Replicated;
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Everywhere;
 
+/// Sur un joueur : il voit aussi ce qui se trouve autour de ce point du monde, en plus de ce qui
+/// l'entoure. Un passager marche à l'écart, dans la cabine immobile de son vaisseau, et regarde
+/// par le hublot (phase 170).
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq)]
+pub struct AlsoSees(pub glam::DVec3);
+
 /// Entité contrôlée par un joueur connecté (côté serveur).
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
 pub struct Player {

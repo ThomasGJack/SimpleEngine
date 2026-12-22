@@ -5,11 +5,11 @@
 
 use std::path::PathBuf;
 
-use glam::{DVec3, Mat4, Vec3};
+use glam::{DVec3, Mat4, Quat, Vec3};
 use se_ecs::{CloudCover, Environment, LivingSky, WeatherSystem, WeatherSystemKind};
 use se_render::{
     Camera3d, CloudFlash, CloudScene, Frame3d, ImageData, ModelData, ModelId, ModelInstance,
-    OffscreenRenderer, PostSettings, Quality, Sky, SkyVault,
+    OffscreenRenderer, PlanetBelow, PostSettings, Quality, Sky, SkyVault,
 };
 
 #[path = "../../client/src/living_view.rs"]
@@ -51,6 +51,8 @@ struct Case {
     turn: f32,
     speed: Vec3,
     day: f32,
+    /// Part de l'air laissée sous soi (phase 170).
+    vacuum: f32,
 }
 
 impl Case {
@@ -64,6 +66,7 @@ impl Case {
             turn: 0.0,
             speed: Vec3::ZERO,
             day: 0.0,
+            vacuum: 0.0,
         }
     }
 }
@@ -198,6 +201,15 @@ impl Studio {
             cloud_cover: 0.45,
             fog_density: 0.0,
             time: 100.0 + time,
+            vacuum: case.vacuum,
+            planet: (case.vacuum > 0.0).then(|| PlanetBelow {
+                center: Vec3::new(0.0, -6_360.0 - world.y as f32 / 1_000.0, 0.0),
+                radius: 6_360.0,
+                turn: Quat::IDENTITY,
+                altitude: world.y as f32 / 1_000.0,
+                air: 8.0,
+                alive: true,
+            }),
             ..Sky::default()
         };
         let clouds: Option<CloudScene> = case.living.clone().map(|mut living| {
@@ -400,9 +412,54 @@ fn moving_the_origin_does_not_move_the_clouds() {
             }
             image.unwrap()
         };
-        let (still, moved) = (run(DVec3::ZERO), run(DVec3::new(2048.0, 0.0, -1024.0)));
-        let gap = gap(&still, &moved);
-        assert!(gap.0 < 0.5, "{gap:?}");
+        let still = run(DVec3::ZERO);
+        for origin in [
+            DVec3::new(2048.0, 0.0, -1024.0),
+            DVec3::new(0.0, 1024.0, 0.0),
+        ] {
+            let gap = gap(&still, &run(origin));
+            assert!(gap.0 < 0.5, "{origin} : {gap:?}");
+        }
+    }
+}
+
+/// Phase 170 : un vaisseau qui monte voit la planète et le ciel noir, comme en calcul complet.
+#[test]
+fn a_climbing_ship_sees_the_same_sky() {
+    let Some(r) = renderer(W / 2, H / 2) else {
+        return;
+    };
+    let mut studio = Studio::new(r);
+    let climb = [(9_000.0, 0.2), (12_000.0, 0.6), (60_000.0, 1.0)];
+    for (altitude, vacuum) in climb {
+        for living in [None, Some(still([0.35, 0.0, 0.2, 0.0]))] {
+            let kind = if living.is_some() { "vivant" } else { "simple" };
+            let case = Case {
+                eye: Vec3::new(0.0, altitude, 0.0),
+                look: Vec3::new(0.0, -0.1, -1.0),
+                speed: Vec3::new(0.0, 100.0, 0.0),
+                vacuum,
+                ..Case::new("vaisseau", living)
+            };
+            let shot = |at, vault| Shot {
+                origin: DVec3::new(0.0, f64::from(altitude), 0.0),
+                ..Shot::new(at, 0, vault)
+            };
+            let mut run = |vault| {
+                let mut view = LivingView::default();
+                let images = (0..12).map(|at| studio.frame(&case, shot(at, vault), &mut view));
+                images.last().unwrap()
+            };
+            let (vaulted, before) = (run(SkyVault::default()), run(OFF));
+            let truth = studio.frame(&case, shot(11, OFF).truth(), &mut LivingView::default());
+            save(&format!("vaisseau {vacuum} {kind}"), &vaulted);
+            let (now, old) = (gap(&truth, &vaulted), gap(&truth, &before));
+            println!("vide {vacuum}, ciel {kind} : {now:?}, avant {old:?}");
+            assert!(
+                now.0 < old.0 * 1.3 + 0.5,
+                "{vacuum} {kind} : {now:?} {old:?}"
+            );
+        }
     }
 }
 

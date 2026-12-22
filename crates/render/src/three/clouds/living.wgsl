@@ -477,8 +477,9 @@ fn night_air() -> vec3<f32> {
 }
 
 // Ciel vivant complet dans la direction `rd`. `disk` : avec le disque du soleil.
-fn living_sky(ro: vec3<f32>, rd: vec3<f32>, jitter: f32, disk: bool, steps: f32) -> vec3<f32> {
-    let air = clear_air(rd, nature.sun.xyz) + night_air();
+fn living_sky(eye: vec3<f32>, rd: vec3<f32>, jitter: f32, disk: bool, steps: f32) -> vec3<f32> {
+    let ro = in_world(eye);
+    let air = (clear_air(rd, nature.sun.xyz) + night_air()) * (1.0 - nature.origin.w);
     let sky = behind_clouds(ro, rd, air, cirrus_veil(ro, rd), disk);
     let c = march_clouds(ro, rd, FARTHEST, jitter, steps);
     if c.transmit >= 1.0 {

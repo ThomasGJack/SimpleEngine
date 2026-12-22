@@ -119,7 +119,11 @@ struct Ray {
 fn trace(at: vec2<f32>) -> Ray {
     let uv = (at + 0.5) / vault.sizes.xy;
     let rd = view_ray(vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0));
-    let ro = nature.camera.xyz;
+    let ro = in_world(nature.camera.xyz);
+    // Phase 170 : dans l'espace, `fs_sky` ne montre plus les nuages.
+    if nature.origin.w >= select(0.3, 0.85, LIVES) {
+        return Ray(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec4<f32>(45.0));
+    }
     if !LIVES {
         let c = clouds(ro, rd);
         // Milieu de la couche de nuages du ciel simple.
@@ -134,7 +138,7 @@ fn trace(at: vec2<f32>) -> Ray {
     var color = veil.rgb * c.transmit;
     if covered > 0.0 {
         let clear = haze(c.distance, rd);
-        let air = table_air(rd) + night_air();
+        let air = (table_air(rd) + night_air()) * (1.0 - nature.origin.w);
         color += c.color * clear + air * (1.0 - clear) * covered;
     }
     // Ce que l'œil suit : le nuage, ou les cirrus là où il n'y en a pas.
@@ -237,9 +241,13 @@ fn fs_sky(in: Full) -> @location(0) vec4<f32> {
     let clouds = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), clamp(c.a, 0.0, 1.0));
     var color: vec3<f32>;
     if LIVES {
-        let air = table_air(rd) + night_air();
-        let behind = behind_clouds(nature.camera.xyz, rd, air, vec4<f32>(0.0, 0.0, 0.0, 1.0), true);
+        let air = (table_air(rd) + night_air()) * (1.0 - nature.origin.w);
+        let behind = behind_clouds(in_world(nature.camera.xyz), rd, air, vec4<f32>(0.0, 0.0, 0.0, 1.0), true);
         color = behind * clouds.a + clouds.rgb;
+        // Comme `fs_living` : un vaisseau qui monte laisse les nuages sous lui.
+        if nature.origin.w > 0.3 {
+            color = mix(color, sky_radiance(rd), smoothstep(0.3, 0.85, nature.origin.w));
+        }
     } else {
         color = sky_over(rd, 60.0, table_air(rd), clouds);
     }

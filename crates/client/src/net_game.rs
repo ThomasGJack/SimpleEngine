@@ -553,6 +553,7 @@ impl NetOptions {
                 }
                 "--project" => {
                     let path = PathBuf::from(value("--project", args.next())?);
+                    let path = crate::game::project_file(&path)?;
                     let project =
                         se_build::ProjectFile::load(&path).map_err(anyhow::Error::from)?;
                     let dir = path.parent().unwrap_or(std::path::Path::new("."));
@@ -760,6 +761,8 @@ pub struct NetSession {
 
 /// Position de la caméra 3D par rapport au joueur (m) : derrière (+Z) et au-dessus.
 pub const FOLLOW_OFFSET: Vec3 = Vec3::new(0.0, 7.0, 11.0);
+/// La même, à bord d'un vaisseau.
+const ABOARD_OFFSET: Vec3 = Vec3::new(0.0, 1.75, 1.5);
 
 impl NetSession {
     /// Connexion au serveur.
@@ -810,6 +813,7 @@ impl NetSession {
         engine
             .world
             .insert_resource(se_physics::Physics3d::default());
+        se_space::register_space_components(&mut engine.registry)?;
         // Pieds et corps qui tombent : le sol reçu du serveur, pas un plan à hauteur du modèle.
         engine
             .world
@@ -954,6 +958,13 @@ impl NetSession {
         self.vehicles.update(&self.net, &ground, dt.as_secs_f32());
         self.net
             .sync_world(&mut self.engine.world, &self.engine.registry);
+        // Phase 170 : vaisseaux sur leur trajectoire exacte, avec leurs pièces.
+        if let Some(tick) = self.net.display_tick() {
+            se_space::view::follow_tracks(&mut self.engine.world, tick);
+            self.engine
+                .world
+                .insert_resource(crate::space_view::ShownTick(tick));
+        }
         self.vehicles
             .sync_world(&self.net, &mut self.engine.world, dt.as_secs_f32());
         se_vehicle::wake::update(&mut self.engine.world, dt.as_secs_f32());
@@ -1133,12 +1144,23 @@ impl NetSession {
         let car = self.vehicles.display_transform(&self.net);
         let in_race = self.race.update(&mut self.engine.world, dt, car);
         let (transform, camera) = in_city.or(in_race).unwrap_or_else(|| {
+            // À bord d'un vaisseau, la caméra reste entre les parois.
+            let aboard = se_space::cabin::bay_around(player).is_some();
+            let offset = if aboard { ABOARD_OFFSET } else { FOLLOW_OFFSET };
+            let look_at = if aboard { Vec3::Y * 1.3 } else { Vec3::Y };
             (
                 Transform3d {
-                    rotation: se_ecs::look_rotation(Vec3::Y - FOLLOW_OFFSET),
-                    ..Transform3d::at(player + FOLLOW_OFFSET.as_dvec3())
+                    rotation: se_ecs::look_rotation(look_at - offset),
+                    ..Transform3d::at(player + offset.as_dvec3())
                 },
-                Camera3d::default(),
+                Camera3d {
+                    near: if aboard {
+                        0.05
+                    } else {
+                        Camera3d::default().near
+                    },
+                    ..Camera3d::default()
+                },
             )
         });
         let world = &mut self.engine.world;
@@ -2733,6 +2755,14 @@ mod launch_tests {
         };
         let options = parse(&[]);
         assert_eq!(options.assets, dir.join("assets"));
+        let folder = [
+            "--connect",
+            "127.0.0.1:5000",
+            "--project",
+            dir.to_str().unwrap(),
+        ];
+        let folder = NetOptions::parse(folder.map(str::to_owned)).unwrap();
+        assert_eq!(folder.assets, options.assets, "le dossier suffit");
         assert_eq!(options.filter, "nearest".parse().unwrap());
         assert_eq!(
             parse(&["--assets", "ailleurs"]).assets,

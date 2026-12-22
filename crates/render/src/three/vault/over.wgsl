@@ -31,7 +31,7 @@ fn may_cover(ray: vec4<f32>) -> bool {
         min(cloud_data.near_map.w, cloud_data.stratus.y),
         cloud_data.stratus.x > 0.003,
     ) - 60.0;
-    let y = nature.camera.y;
+    let y = in_world(nature.camera.xyz).y;
     // Sous les nuages, seule la pluie peut cacher le décor.
     return cloud_data.ground.w > 0.5 || max(y, y + ray.y * ray.w) >= lowest;
 }
@@ -61,7 +61,7 @@ fn fs_half(in: Full) -> Half {
     }
     let pixel = floor(in.clip.xy) + 0.5 + 5.588238 * cloud_data.sky.w;
     let jitter = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
-    let c = march_clouds(nature.camera.xyz, ray.xyz, ray.w, jitter, cloud_data.sun.w);
+    let c = march_clouds(in_world(nature.camera.xyz), ray.xyz, ray.w, jitter, cloud_data.sun.w);
     let covered = 1.0 - c.transmit;
     if covered > 0.0 {
         let clear = haze(c.distance, ray.xyz);

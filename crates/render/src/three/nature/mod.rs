@@ -50,6 +50,13 @@ pub struct Sky {
     pub time: f32,
     /// Orage : éclairs.
     pub lightning: bool,
+    /// Part de l'air laissée sous soi (phase 170) : 0 au sol, 1 dans l'espace, où le ciel est
+    /// noir et le soleil éclatant.
+    pub vacuum: f32,
+    /// Dans l'espace : un astre cache le soleil.
+    pub eclipsed: bool,
+    /// Astre vu de l'espace, dessiné sous la caméra.
+    pub planet: Option<PlanetBelow>,
     /// `true` : ciel vivant (phase 159). Les nuages de l'image et leur ombre viennent alors de
     /// [`crate::three::CloudScene`] ; `cloud_cover` ne règle plus que la lumière diffuse.
     pub living: bool,
@@ -71,6 +78,9 @@ impl Default for Sky {
             foliage_tint: Vec3::ONE,
             time: 0.0,
             lightning: false,
+            vacuum: 0.0,
+            eclipsed: false,
+            planet: None,
             living: false,
             glow: 0.0,
         }
@@ -117,6 +127,31 @@ impl Sky {
     /// nuages et de l'heure : la même lumière éclaire les objets, l'eau, l'herbe et les arbres.
     #[must_use]
     pub fn light(&self) -> DirectionalLight {
+        let ground = self.ground_light();
+        if self.vacuum <= 0.0 {
+            return ground;
+        }
+        // Sans air, le soleil n'est ni rougi ni adouci, et les ombres sont noires.
+        let v = self.vacuum.min(1.0);
+        let sun = if self.eclipsed {
+            0.0
+        } else {
+            atmosphere::SUN_INTENSITY
+        };
+        DirectionalLight {
+            direction: if v > 0.5 {
+                self.sun_direction
+            } else {
+                ground.direction
+            },
+            color: ground.color.lerp(Vec3::ONE, v),
+            intensity: ground.intensity + (sun - ground.intensity) * v,
+            ambient: ground.ambient.lerp(Vec3::splat(0.035), v),
+            shadows: ground.shadows || v > 0.5 && !self.eclipsed,
+        }
+    }
+
+    fn ground_light(&self) -> DirectionalLight {
         let to_sun = self.to_sun();
         let day = (to_sun.y * 6.0 + 0.3).clamp(0.0, 1.0);
         let transmit = sun_transmittance(to_sun);
@@ -165,6 +200,11 @@ impl Sky {
     /// la lumière du soleil. Sert à l'ambiante et à l'éclairage indirect (Lueur).
     #[must_use]
     pub fn diffuse_light(&self) -> Vec3 {
+        self.ground_diffuse()
+            .lerp(Vec3::splat(0.01), self.vacuum.clamp(0.0, 1.0))
+    }
+
+    fn ground_diffuse(&self) -> Vec3 {
         let to_sun = self.to_sun();
         // Intégrale pondérée par le cosinus : 4 hauteurs × 6 azimuts d'égale importance.
         let mut sum = Vec3::ZERO;
@@ -199,7 +239,8 @@ impl Sky {
             gray,
             (self.cloud_cover * 0.8 + self.precipitation * 0.3).min(1.0),
         );
-        base * (1.0 - 0.3 * self.precipitation) + Vec3::new(0.004, 0.006, 0.012) * self.night()
+        (1.0 - self.vacuum.clamp(0.0, 1.0)) * base * (1.0 - 0.3 * self.precipitation)
+            + Vec3::new(0.004, 0.006, 0.012) * self.night()
     }
 }
 
@@ -331,6 +372,9 @@ pub(crate) struct NatureUniform {
     fog_color: [f32; 4],
     ambient: [f32; 4],
     origin: [f32; 4],
+    planet: [f32; 4],
+    planet_turn: [f32; 4],
+    planet_air: [f32; 4],
 }
 
 #[repr(C)]
@@ -340,6 +384,24 @@ struct GrassUniform {
     size: [f32; 4],
     color: [f32; 4],
     origin: [f32; 4],
+}
+
+/// Astre vu de l'espace, calculé pixel par pixel : océans, terres, nuages et air (phase 170).
+/// Distances en kilomètres.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlanetBelow {
+    /// Centre vu de la caméra.
+    pub center: Vec3,
+    /// Rayon.
+    pub radius: f32,
+    /// Orientation.
+    pub turn: glam::Quat,
+    /// Altitude de la caméra.
+    pub altitude: f32,
+    /// Hauteur où l'air est e fois moins dense ; 0 sans air.
+    pub air: f32,
+    /// Océans, terres et nuages ; sinon roche et cratères.
+    pub alive: bool,
 }
 
 /// Paramètres de nature passés aux arbres massifs (vent, saison, neige).
@@ -760,6 +822,9 @@ impl NatureRenderer {
             fog_color: background.extend(1.0).to_array(),
             ambient: light.ambient.extend(0.0).to_array(),
             origin: self.origin.as_vec3().extend(0.0).to_array(),
+            planet: [0.0; 4],
+            planet_turn: [0.0; 4],
+            planet_air: [0.0; 4],
         };
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
@@ -787,7 +852,10 @@ impl NatureRenderer {
         let view_proj = camera.view_projection(aspect);
         let light = sky.light();
         let to_sun = sky.to_sun();
-        let sun_color = sun_transmittance(to_sun);
+        let sun_color = sun_transmittance(to_sun).lerp(
+            Vec3::splat(if sky.eclipsed { 0.0 } else { 1.0 }),
+            sky.vacuum.clamp(0.0, 1.0),
+        );
         let fog = sky.fog_color();
         let uniform = NatureUniform {
             view_proj: view_proj.to_cols_array_2d(),
@@ -798,7 +866,7 @@ impl NatureRenderer {
                 sun_color.x,
                 sun_color.y,
                 sun_color.z,
-                if to_sun.y > -0.02 {
+                if to_sun.y > -0.02 || sky.vacuum > 0.5 {
                     light.intensity
                 } else {
                     0.0
@@ -806,7 +874,7 @@ impl NatureRenderer {
             ],
             params: [
                 sky.cloud_cover,
-                sky.fog_density,
+                sky.fog_density * (1.0 - sky.vacuum.clamp(0.0, 1.0)),
                 sky.precipitation,
                 sky.snow_cover,
             ],
@@ -820,7 +888,15 @@ impl NatureRenderer {
             tint: sky.foliage_tint.extend(sky.stars()).to_array(),
             fog_color: fog.extend(sky.fog_height.max(1.0)).to_array(),
             ambient: light.ambient.extend(1.0).to_array(),
-            origin: self.origin.as_vec3().extend(0.0).to_array(),
+            origin: (self.origin.as_vec3())
+                .extend(sky.vacuum.clamp(0.0, 1.0))
+                .to_array(),
+            planet: (sky.planet).map_or([0.0; 4], |p| p.center.extend(p.radius).to_array()),
+            planet_turn: sky.planet.map_or([0.0; 4], |p| p.turn.to_array()),
+            planet_air: sky.planet.map_or([0.0; 4], |p| {
+                let pixel = camera.fov_y / 1080.0;
+                [p.altitude, p.air, if p.alive { 1.0 } else { 0.0 }, pixel]
+            }),
         };
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
@@ -957,7 +1033,7 @@ mod tests {
 
     #[test]
     fn uniform_sizes_are_16_byte_aligned() {
-        assert_eq!(std::mem::size_of::<NatureUniform>(), 272);
+        assert_eq!(std::mem::size_of::<NatureUniform>(), 320);
         assert_eq!(std::mem::size_of::<GrassUniform>(), 64);
     }
 
