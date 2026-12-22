@@ -136,7 +136,7 @@ pub(super) fn projects(f: &mut Frame<'_, '_>, m: &Model) {
     label(f, x, y, "Modèle");
     y += 20.0;
     for (i, t) in TEMPLATES.iter().enumerate() {
-        let r = R::new(x, y, w, 62.0);
+        let r = R::new(x, y, w, 46.0);
         let on = m.projects.template == i;
         let fill = if on || f.hover(r) {
             panel_header()
@@ -144,23 +144,18 @@ pub(super) fn projects(f: &mut Frame<'_, '_>, m: &Model) {
             panel()
         };
         f.p.panel(r, 10.0, fill, if on { accent() } else { border() });
-        f.p.text(r.x + 16.0, r.y + 9.0, t.title, Weight::Bold, 14.0, text());
-        for (n, line) in wrap(f.p, t.summary, Weight::Regular, 12.0, w - 32.0)
-            .iter()
-            .take(2)
-            .enumerate()
-        {
-            f.p.text(
-                r.x + 16.0,
-                r.y + 28.0 + n as f32 * 15.0,
-                line,
-                Weight::Regular,
-                12.0,
-                muted(),
-            );
-        }
+        f.p.text(r.x + 16.0, r.y + 6.0, t.title, Weight::Bold, 14.0, text());
+        let summary = f.p.ellipsize(t.summary, Weight::Regular, 12.0, w - 32.0);
+        f.p.text(
+            r.x + 16.0,
+            r.y + 25.0,
+            &summary,
+            Weight::Regular,
+            12.0,
+            muted(),
+        );
         f.hit(r, Action::PickTemplate(i));
-        y += 70.0;
+        y += 52.0;
     }
     y += 6.0;
     label(f, x, y, "Nom");

@@ -16,6 +16,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::VehicleError;
+use crate::cabin::Cabin;
 use crate::components::Vehicle;
 use crate::params::{VehicleKind, VehicleParams};
 use crate::real::RealCarParams;
@@ -39,6 +40,9 @@ pub struct VehicleType {
     /// Places, conducteur compris (0 = valeur par défaut de la sorte).
     #[serde(default)]
     pub seats: u8,
+    /// Habitacle (`[cabin]`), quand le calcul ne tombe pas juste sur le modèle.
+    #[serde(default, skip_serializing_if = "Cabin::is_default")]
+    pub cabin: Cabin,
     /// Paramètres physiques (`[params.car]`, `[params.plane]`…).
     pub params: VehicleParams,
 }
@@ -52,6 +56,7 @@ impl VehicleType {
             name: kind.name().to_owned(),
             model: Some(default_model_path(kind)),
             seats: 0,
+            cabin: Cabin::default(),
             params: VehicleParams::default_for(kind),
         }
     }
@@ -66,6 +71,7 @@ impl VehicleType {
             name: name.to_owned(),
             model: Some(format!("models/vehicles/{name}.glb")),
             seats: 0,
+            cabin: Cabin::default(),
             params: VehicleParams::RealCar(RealCarParams::preset(name)?),
         })
     }
@@ -111,6 +117,7 @@ impl VehicleType {
             })?;
         ty.version = VEHICLE_TYPE_VERSION;
         ty.params.validate()?;
+        ty.cabin.validate()?;
         Ok(ty)
     }
 
@@ -141,6 +148,7 @@ impl VehicleType {
             type_name: self.name.clone(),
             params: self.params.clone(),
             seats: self.seats,
+            cabin: self.cabin.clone(),
         }
     }
 }

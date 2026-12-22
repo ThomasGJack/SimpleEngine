@@ -59,6 +59,8 @@ fn macos_build_is_an_app_bundle() {
     );
     assert!(plist.contains("<string>1.2.0</string>"));
     assert!(plist.contains("CFBundleIconFile"));
+    // Jeu en solo : aucune raison de demander le micro.
+    assert!(!plist.contains("NSMicrophoneUsageDescription"));
     assert!(contents.join("Resources/icon.icns").is_file());
     let pak = contents.join("Resources/data.sepak");
     assert!(!out.join("game/data.sepak").exists());

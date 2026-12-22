@@ -243,6 +243,8 @@ pub struct Renderer {
     disc: Option<TextureId>,
     /// Feux des objets chauds, gardés d'une image à l'autre.
     fires: se_look::HeatFires,
+    /// Nuages du ciel vivant, gardés d'une image à l'autre.
+    living: se_look::LivingView,
     view_center: Option<Vec2>,
     focus3d: Option<DVec3>,
     /// Point du monde d'où l'image est mesurée ([`se_render::render_origin`]).
@@ -439,6 +441,7 @@ impl Renderer {
             assets: Assets::new(assets),
             disc,
             fires: se_look::HeatFires::default(),
+            living: se_look::LivingView::default(),
             view_center: None,
             focus3d: None,
             origin: DVec3::ZERO,
@@ -786,7 +789,9 @@ impl Renderer {
         let height = self.view_2d.y.max(self.view_2d.x / aspect);
         let camera = Camera2d::new(center, height);
         let mut sprites = Vec::with_capacity(scene.entities.len());
-        for e in &scene.entities {
+        let mut ordered: Vec<_> = scene.entities.iter().collect();
+        ordered.sort_by_key(|e| e.look.sprite.as_ref().map_or(0, |s| s.layer));
+        for e in ordered {
             let t = &e.transform;
             // Rien à montrer (caméra, zone, monde 3D sans rendu 3D : repère).
             if e.look.sprite.is_none() && !scene.is_3d && !e.own {
@@ -967,10 +972,20 @@ impl Renderer {
                 None => Camera3d::look_at(FOLLOW_OFFSET, Vec3::Y),
             },
         };
-        let sky = scene
+        let mut sky = scene
             .environment
             .as_ref()
             .map(|env| se_look::sky_from_environment(env, time));
+        // Ciel vivant : ses nuages, et le temps qu'il fait là où se trouve la caméra.
+        let clouds = match (&scene.living_sky, &scene.environment, &mut sky) {
+            (Some(living), Some(env), Some(sky)) => {
+                let place = (origin + camera.position.as_dvec3(), origin);
+                let clouds = self.living.scene(living, env, place, true);
+                se_look::weather_at(sky, (living, env), &clouds, (camera.position, origin));
+                Some(clouds)
+            }
+            _ => None,
+        };
         // L'environnement décide du soleil (heure, saison, nuages), comme sur PC.
         let light = match (&sky, &scene.sun) {
             (Some(sky), _) => sky.light(),
@@ -983,6 +998,7 @@ impl Renderer {
             dt,
             time,
             sky,
+            clouds: clouds.as_ref(),
             style,
             point_lights: &lights,
             volumes: &volumes,

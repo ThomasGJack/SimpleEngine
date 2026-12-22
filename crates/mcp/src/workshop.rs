@@ -55,6 +55,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
                     "instruments": { "type": "boolean" },
                     "color": { "type": "string", "description": "Carrosserie : rouge, bleu… ou #rrggbb" },
                     "seats": { "type": "integer", "minimum": 1, "maximum": 16 },
+                    "model": { "type": "string", "description": "Ton propre modèle .glb (relatif aux assets, avant vers −z, à la place exacte des pièces) au lieu de celui dessiné d'après les pièces" },
                     "position": vec3,
                     "yaw": { "type": "number" },
                     "bot": { "type": "boolean" },
@@ -258,6 +259,8 @@ fn trailers_of(b: &Built) -> Value {
             "mass_kg": round2(train.mass()),
             "length_m": round2(train.length()),
             "stop_from_80_kmh_m": round2(train.stopping_distance(80.0 / 3.6)),
+            "overturn_wind_kmh": (train.overturn_wind(0.0, 1.435) * 3.6).round(),
+            "overturn_wind_at_80_kmh": (train.overturn_wind(80.0 / 3.6, 1.435) * 3.6).round(),
         });
     }
     b.land
@@ -270,6 +273,7 @@ fn trailers_of(b: &Built) -> Value {
                 "mass_kg": round2(t.mass),
                 "weight_on_hitch_percent": round2(t.nose_weight() * 100.0),
                 "sway_speed_kmh": if i == 0 { sway } else { None },
+                "overturn_wind_kmh": (t.overturn_wind() * 3.6).round(),
             })
         })
         .collect()
@@ -344,6 +348,7 @@ impl ToolContext<'_> {
             "vehicle_convert" => self.vehicle_convert(client, args),
             "vehicle_leak" => self.vehicle_leak(client, args),
             "vehicle_sonar" => self.vehicle_sonar(args),
+            "vehicle_sound" => self.vehicle_sound(client, args),
             "vehicle_trailers" => self.vehicle_trailers(client, args),
             "vehicle_arm" => self.vehicle_arm(client, args),
             "vehicle_rails" => self.vehicle_rails(client, args),
@@ -409,17 +414,30 @@ impl ToolContext<'_> {
             wish.design()?
         };
         let built = Arc::new(design.assemble()?);
+        let own = args.get("model").and_then(Value::as_str);
+        if let Some(model) = own
+            && !safe_path(self.assets_root, model, "glb")?.is_file()
+        {
+            return Err(format!(
+                "modèle « {model} » introuvable dans les assets : l'y copier d'abord, ou retirer `model` pour dessiner le véhicule d'après ses pièces"
+            ));
+        }
         let ty = VehicleType {
+            cabin: Default::default(),
             version: VEHICLE_TYPE_VERSION,
             name: name.clone(),
-            model: Some(format!("models/vehicles/{name}.glb")),
+            model: Some(own.map_or_else(|| format!("models/vehicles/{name}.glb"), str::to_owned)),
             seats: match arg_between(args, "seats", 0.0, 1.0..=16.0)? as u8 {
                 0 => wish.seats(),
                 seats => seats,
             },
             params: VehicleParams::Built(built.clone()),
         };
-        let files = self.design_files(&ty, confirmed(args))?;
+        let mut files = self.design_files(&ty, confirmed(args))?;
+        if own.is_some() {
+            // Le modèle est à l'auteur : seul le fichier du véhicule s'écrit.
+            files.truncate(1);
+        }
         let bench = trial(&built, 0.0);
         let mut value = json!({
             "name": name,

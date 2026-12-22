@@ -4,6 +4,7 @@
 mod fire;
 mod image;
 mod lamp;
+mod living;
 mod material;
 #[cfg(feature = "rubble")]
 mod rubble;
@@ -12,6 +13,7 @@ mod scene;
 pub use fire::{Hearth, HeatFires, volume_system};
 pub use image::{BUILTIN_WHITE, MISSING_IMAGE, builtin_image};
 pub use lamp::{lamp, push_surface};
+pub use living::{LivingView, glow_at, weather_at};
 pub use material::{
     decal_instance, material_override, particle_system, style_settings, surface_layers,
 };

@@ -2,14 +2,17 @@
 
 use std::collections::BTreeMap;
 
+use bevy_ecs::world::World;
 use glam::Vec2;
 use se_command::EntityId;
 use se_ecs::{
-    Climate, Cohort, Name, PlantLife, PlantView, PlantZone, Planting, Soil, Sown, Transform3d,
+    Climate, Cohort, Environment, LivingSky, Name, PlantLife, PlantView, PlantZone, Planting, Soil,
+    Sown, Transform3d, Wildfire, WildfireView,
 };
 use se_seasons::place::{Places, zones_near};
 use se_seasons::system::{catch_up, new_life, pour, scene_climate};
 use se_seasons::view::encode;
+use se_seasons::wildfire::{Blaze, Cells, FireWeather, burnt_cells, flame_length, part, zone_fuel};
 use se_seasons::{Ground, Growth, SPECIES, Species, species};
 use serde_json::{Value, json};
 
@@ -151,6 +154,32 @@ pub(super) fn services() -> Vec<ServiceDef> {
                 opt("radius", "number", "rayon (m)")
             ],
             s_burn
+        ),
+        service!(
+            "plants",
+            "ignite",
+            Write,
+            "Met vraiment le feu : l'incendie avance seul selon l'herbe, les feuilles mortes, l'humidité, le vent et la pente, gagne les cimes des conifères, et s'arrête devant un terrain sans plantes, l'eau, la neige ou la pluie. plants.state donne fire et fire_risk. Le jeu doit tourner.",
+            [
+                req("entity", "integer", "ID de la plantation"),
+                opt("x", "number", "départ X (défaut : le centre)"),
+                opt("z", "number", "départ Z"),
+                opt("radius", "number", "rayon du départ (m, défaut 3)")
+            ],
+            s_ignite
+        ),
+        service!(
+            "plants",
+            "extinguish",
+            Write,
+            "Éteint l'incendie d'une plantation, en entier ou autour d'un point. Un jet d'eau (spray.create) l'éteint aussi, comme en vrai.",
+            [
+                req("entity", "integer", "ID de la plantation"),
+                opt("x", "number", "centre X"),
+                opt("z", "number", "centre Z"),
+                opt("radius", "number", "rayon (m)")
+            ],
+            s_extinguish
         ),
         service!(
             "plants",
@@ -329,6 +358,8 @@ impl Spot {
             zone.cohorts.retain(|c| c.alive * c.count as f32 >= 0.5);
             now_removed.retain(|(id, _)| zone.cohorts.iter().any(|c| c.id == *id));
             zone.removed = now_removed;
+            zone.charred
+                .retain(|(id, _)| zone.cohorts.iter().any(|c| c.id == *id));
         }
         Ok(())
     }
@@ -569,6 +600,21 @@ fn s_state(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
             .sum::<f32>()
             / zones
     };
+    let risk = fire_risk(tx, &spot)?;
+    let cells = Cells::new(&spot.planting);
+    let area = cells.size[0] * cells.size[1];
+    let burning = tx.get::<Wildfire>(spot.id)?.map(|fire| {
+        let reached: u32 = fire.reached.iter().map(|r| r[1]).sum();
+        let all = (cells.count[0] * cells.count[1]) as f32;
+        let power: f32 = fire.burning.iter().map(|b| b.power * area).sum();
+        json!({
+            "burning_m2": round(fire.burning.len() as f32 * area, 0),
+            "burnt_percent": round(reached as f32 / all * 100.0, 1),
+            "power_mw": round(power / 1000.0, 2),
+            "killed": fire.killed,
+            "crowns": fire.burning.iter().any(|b| b.crown),
+        })
+    });
     Ok(json!({
         "entity": spot.id,
         "species": out,
@@ -577,6 +623,8 @@ fn s_state(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
         "dead_leaves_g_m2": round(mean(|z| z.litter), 0),
         "grass_g_m2": round(mean(|z| z.grass), 0),
         "irrigation": spot.planting.irrigation,
+        "fire": burning,
+        "fire_risk": risk,
         "zones": spot.zones.len(),
     }))
 }
@@ -679,6 +727,101 @@ fn s_burn(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
     }
     spot.write(tx)?;
     Ok(json!({ "burnt": plants.round() as u64 }))
+}
+
+/// Air de la scène et vent moyen à hauteur de flamme (m/s, X et Z).
+fn scene_air(world: &mut World) -> (FireWeather, [f32; 2]) {
+    /// Part du vent mesuré à 10 m qui reste à 1 m du sol, dans l'herbe.
+    const NEAR_GROUND: f32 = 0.6;
+    let mut q = world.query::<(&Environment, Option<&Climate>, Option<&LivingSky>)>();
+    q.iter(world).next().map_or_else(
+        || (FireWeather::default(), [0.0; 2]),
+        |(env, climate, sky)| {
+            let weather = FireWeather {
+                raining: env.rain_rate() > 0.0,
+                ..FireWeather::now(env, climate, sky)
+            };
+            (weather, env.wind.map(|w| w * NEAR_GROUND))
+        },
+    )
+}
+
+fn s_ignite(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
+    let id = a.id("entity")?;
+    let planting: Planting = tx.require(id, "plants.create en crée une")?;
+    let at = tx
+        .get::<Transform3d>(id)?
+        .map_or(glam::Vec3::ZERO, |t| t.translation);
+    let x = a.f64_or("x", f64::from(at.x))? as f32 - at.x;
+    let z = a.f64_or("z", f64::from(at.z))? as f32 - at.z;
+    let radius = between(a, "radius", 3.0, 0.1, 1000.0)?;
+    let cells = Cells::new(&planting);
+    let near = cells.within(x, z, radius);
+    if near.is_empty() {
+        return Err(GameplayError::refused(format!(
+            "aucune plante ici : la plantation {id} couvre {} × {} m autour de ({:.1}, {:.1})",
+            planting.area[0], planting.area[1], at.x, at.z
+        )));
+    }
+    let mut fire = tx.get::<Wildfire>(id)?.unwrap_or_default();
+    let mut lit = 0;
+    for cell in near {
+        lit += u32::from(fire.approach(cell, 1.0));
+    }
+    tx.set(id, fire)?;
+    let spot = Spot::read(tx, a)?;
+    let risk = fire_risk(tx, &spot)?;
+    Ok(json!({ "cells": lit, "fire_risk": risk }))
+}
+
+fn s_extinguish(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
+    let spot = Spot::read(tx, a)?;
+    let mut fire = tx.get::<Wildfire>(spot.id)?.unwrap_or_default();
+    let before = fire.burning.len();
+    if let Some((c, r)) = spot.disc {
+        let near = Cells::new(&spot.planting).within(c.x, c.y, r);
+        let here = |cell: u32| near.binary_search(&cell).is_ok();
+        fire.burning.retain(|b| !here(b.cell));
+        fire.warming.retain(|w| !here(w.0));
+    } else {
+        fire.burning.clear();
+        fire.warming.clear();
+    }
+    let out = before - fire.burning.len();
+    if fire.burning.is_empty() && fire.warming.is_empty() {
+        tx.remove::<Wildfire>(spot.id)?;
+        tx.remove::<WildfireView>(spot.id)?;
+    } else {
+        tx.set(spot.id, fire)?;
+    }
+    Ok(json!({ "cells": out }))
+}
+
+/// Ce que ferait un feu ici, avec l'air et le vent du moment.
+fn fire_risk(tx: &mut Tx<'_>, spot: &Spot) -> GameResult<Value> {
+    let ground = Ground::new(&spot.planting, spot.altitude).map_err(GameplayError::Refused)?;
+    let (weather, wind) = scene_air(tx.world_mut());
+    let cells = Cells::new(&spot.planting);
+    let burnt = tx
+        .get::<Wildfire>(spot.id)?
+        .map(|fire| burnt_cells(&cells, &fire))
+        .unwrap_or_default();
+    let blazes: Vec<_> = (spot.zones.iter())
+        .filter_map(|z| {
+            let done = burnt.get(z).map_or(0.0, |n| part(&cells, *n));
+            zone_fuel(&ground, &spot.life.zones[*z], done, &weather)
+        })
+        .filter_map(|f| f.blaze(wind, [0.0; 2]))
+        .collect();
+    let most = |f: fn(&Blaze) -> f32| blazes.iter().map(f).fold(0.0, f32::max);
+    Ok(json!({
+        "burns_percent": round(blazes.len() as f32 / spot.zones.len() as f32 * 100.0, 0),
+        "speed_m_min": round(most(|b| b.front.speed) * 60.0, 2),
+        "flame_m": round(most(|b| flame_length(b.front.intensity(b.front.speed))), 1),
+        "crowns": blazes.iter().any(|b| b.crown),
+        "air_c": round(weather.air, 1),
+        "humidity_percent": round(weather.humidity, 0),
+    }))
 }
 
 fn s_sow(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {

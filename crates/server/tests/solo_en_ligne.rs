@@ -78,15 +78,18 @@ fn play(template: &str, scene: &str, view: OnlineView, pickup: &str) {
         std::thread::sleep(Duration::from_millis(5));
         game.poll();
         // Alice va vers l'objet le plus proche, en sautant de temps en temps ; Bob attend.
-        let (_, items) = seen(&clients[0], pickup);
+        let (_, mut items) = seen(&clients[0], pickup);
         let me = clients[0]
             .player()
             .and_then(|id| Some(clients[0].display_transform(id)?.translation));
         let mut input = MoveInput::default();
+        if let Some(me) = me {
+            items.sort_by(|a, b| a.distance(me).total_cmp(&b.distance(me)));
+        }
+        // Hors d'atteinte depuis 5 s (juste au-dessus d'elle) : au suivant.
+        let turn = start.elapsed().as_secs() as usize / 5;
         if let Some(me) = me
-            && let Some(item) = items
-                .iter()
-                .min_by(|a, b| a.distance(me).total_cmp(&b.distance(me)))
+            && let Some(item) = items.get(turn % items.len().max(1))
         {
             let axis = |d: f32| if d.abs() < 0.2 { 0 } else { d.signum() as i8 };
             input = MoveInput::new(axis(item.x - me.x), axis(item.y - me.y));

@@ -5,14 +5,15 @@
 
 use std::path::PathBuf;
 
-use glam::{DVec3, Mat4, Quat, Vec3};
+use glam::{DVec3, Mat4, Quat, Vec2, Vec3};
 use se_ecs::{CloudCover, Environment, LivingSky, WeatherSystem, WeatherSystemKind};
 use se_render::{
-    Camera3d, CloudFlash, CloudScene, Frame3d, ImageData, ModelData, ModelId, ModelInstance,
-    OffscreenRenderer, PlanetBelow, PostSettings, Quality, Sky, SkyVault,
+    Camera3d, CloudFlash, CloudScene, Frame3d, ImageData, LiquidLook, ModelData, ModelId,
+    ModelInstance, OffscreenRenderer, PlanetBelow, PostSettings, Quality, Sky, SkyVault,
+    WaterSurface,
 };
 
-#[path = "../../client/src/living_view.rs"]
+#[path = "../../look/src/living.rs"]
 mod living_view;
 use living_view::{LivingView, weather_at};
 
@@ -53,6 +54,8 @@ struct Case {
     day: f32,
     /// Part de l'air laissée sous soi (phase 170).
     vacuum: f32,
+    /// Hauteur des vagues d'un lac qui s'étend jusqu'à l'horizon.
+    lake: Option<f32>,
 }
 
 impl Case {
@@ -67,6 +70,7 @@ impl Case {
             speed: Vec3::ZERO,
             day: 0.0,
             vacuum: 0.0,
+            lake: None,
         }
     }
 }
@@ -136,6 +140,27 @@ fn cases() -> Vec<Case> {
             speed: Vec3::new(0.0, 0.0, -80.0),
             sun: Vec3::new(0.7, 0.4, 0.3),
             ..Case::new("vers la pluie", Some(storm()))
+        },
+        Case {
+            eye: Vec3::new(0.0, 5.0, 0.0),
+            look: Vec3::new(0.0, -0.4, -1.0),
+            turn: 20.0,
+            lake: Some(0.0),
+            ..Case::new("lac calme", fair())
+        },
+        Case {
+            eye: Vec3::new(0.0, 5.0, 0.0),
+            look: Vec3::new(0.0, -0.4, -1.0),
+            turn: 20.0,
+            lake: Some(0.25),
+            ..Case::new("lac agité", fair())
+        },
+        Case {
+            eye: Vec3::new(0.0, 5.0, 0.0),
+            look: Vec3::new(0.0, -0.4, -1.0),
+            turn: 20.0,
+            lake: Some(0.0),
+            ..Case::new("lac, ciel simple", None)
         },
     ]
 }
@@ -236,7 +261,22 @@ impl Studio {
             Mat4::from_translation(Vec3::new(eye.x, -0.5, eye.z))
                 * Mat4::from_scale(Vec3::new(40_000.0, 1.0, 40_000.0)),
         )];
+        let water: Vec<_> = (case.lake.iter())
+            .map(|&wave_height| WaterSurface {
+                center: Vec3::new(eye.x, -shot.origin.y as f32, eye.z),
+                size: Vec2::splat(20_000.0),
+                river: false,
+                wave_height,
+                flow: Vec2::ZERO,
+                depth: 30.0,
+                ice: 0.0,
+                look: LiquidLook::painted(Vec3::new(0.02, 0.05, 0.06)),
+                wakes: None,
+                flowing: None,
+            })
+            .collect();
         let frame = Frame3d {
+            water: &water,
             origin: shot.origin,
             light: sky.light(),
             sky: Some(sky),
@@ -279,7 +319,7 @@ impl Studio {
     fn sky_ms(&mut self) -> f32 {
         let passes = &self.r.renderer_3d().unwrap().profile().passes;
         let of_sky = |name: &str| {
-            ["ciel", "nuages", "brouillard"]
+            ["ciel", "nuages", "brouillard", "liquides"]
                 .iter()
                 .any(|n| name.contains(n))
         };
@@ -350,6 +390,32 @@ fn the_sky_looks_the_same_while_moving() {
                 "{name} : {before:?} {after:?}"
             );
         }
+    }
+}
+
+/// L'eau reflète la couche des reflets comme elle reflétait le ciel entier. Celui-ci y est calculé
+/// à gros pas : l'écart compte aussi ses erreurs à lui (voir `docs/lumiere.md`).
+#[test]
+fn a_lake_reflects_the_same_sky() {
+    let Some(r) = renderer(W / 2, H / 2) else {
+        return;
+    };
+    let mut studio = Studio::new(r);
+    for case in cases().iter().filter(|c| c.lake.is_some()) {
+        let truth = studio.truth(case, 12);
+        let (image, _) = studio.sequence(case, 0, 12, SkyVault::default());
+        let now = gap(&truth, &image);
+        println!("{} : {now:?}", case.name);
+        assert!(now.0 < 5.0, "{} : {now:?}", case.name);
+        // Une autre part du ciel est bien plus loin.
+        let other = Case {
+            eye: case.eye,
+            look: Vec3::new(1.0, -0.4, 0.0),
+            lake: case.lake,
+            ..Case::new("ailleurs", case.living.clone())
+        };
+        let far = gap(&studio.truth(&other, 12), &image);
+        assert!(now.0 < far.0 * 0.5, "{} : {now:?} {far:?}", case.name);
     }
 }
 

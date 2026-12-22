@@ -90,6 +90,7 @@ pub struct RubbleViews {
 
 fn model_data(vertices: Vec<Vertex3d>, indices: Vec<u32>) -> ModelData {
     ModelData {
+        notes: Vec::new(),
         origin: "morceaux".to_owned(),
         meshes: vec![MeshData {
             name: "morceaux".to_owned(),
@@ -98,6 +99,7 @@ fn model_data(vertices: Vec<Vertex3d>, indices: Vec<u32>) -> ModelData {
             material: 0,
             skin: Vec::new(),
             morph_targets: Vec::new(),
+            detail: Vec::new(),
         }],
         materials: vec![MaterialData::default()],
         images: Vec::new(),

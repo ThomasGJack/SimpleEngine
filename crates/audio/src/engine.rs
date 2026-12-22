@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -13,6 +14,7 @@ use crate::acoustics::{Ambience, Hearing, ReverbParams, reverb_preset};
 use crate::info::{load_sound, stream_sound};
 use crate::limiter::{LimiterBuilder, LimiterMeter, LimiterShared, db_to_gain, gain_to_db};
 use crate::mixer::{MixConfig, MixerConfig};
+use crate::motor::{LiveData, LiveShared, MotorState, Synth};
 use crate::output::{
     DeviceStatus, OFFLINE_BLOCK, OfflineBackend, OutputFactory, OutputTimings, SupervisedBackend,
     SupervisedSettings,
@@ -153,14 +155,38 @@ struct RealVoice {
     /// Libère la piste quand il disparaît, une fois le son arrêté.
     _track: TrackHandle,
     shared: Arc<VoiceShared>,
-    sound: StaticSoundHandle,
+    sound: Playing,
+}
+
+/// Son en cours d'une voix.
+enum Playing {
+    /// Préparé d'avance.
+    Static(StaticSoundHandle),
+    /// Calculé pendant qu'on l'écoute ; mis à vrai pour l'éteindre.
+    Live(Arc<AtomicBool>),
 }
 
 impl RealVoice {
     fn stop(&mut self) {
         self.shared.close();
-        self.sound.stop(smooth());
+        match &mut self.sound {
+            Playing::Static(sound) => sound.stop(smooth()),
+            Playing::Live(closing) => closing.store(true, Ordering::Relaxed),
+        }
     }
+
+    /// Un son préparé est arrivé au bout.
+    fn ended(&self) -> bool {
+        matches!(&self.sound, Playing::Static(s) if s.state() == PlaybackState::Stopped)
+    }
+}
+
+/// Ce que joue une voix.
+enum VoiceSound {
+    Static(Box<StaticSoundData>),
+    /// Moteur calculé en direct.
+    /// Moteur calculé ; `true` : à demi-fréquence, de loin.
+    Live(Box<Synth>, Arc<LiveShared>, bool),
 }
 
 /// Une voix spatiale. Phase 102 : au-delà de [`AudioEngine::max_real_voices`], les voix les
@@ -169,7 +195,7 @@ impl RealVoice {
 /// parmi les plus audibles.
 struct Voice {
     bus: Bus,
-    data: StaticSoundData,
+    data: VoiceSound,
     looping: bool,
     hearing: Hearing,
     real: Option<RealVoice>,
@@ -1049,6 +1075,29 @@ impl AudioEngine {
         if looping {
             data = data.loop_region(..);
         }
+        self.place_sound(bus, VoiceSound::Static(Box::new(data)), looping, hearing)
+    }
+
+    /// Place un moteur calculé en direct ; `state` se règle ensuite par le partage rendu.
+    pub(crate) fn place_motor(
+        &mut self,
+        bus: Bus,
+        synth: Synth,
+        (state, coarse): (MotorState, bool),
+        hearing: &Hearing,
+    ) -> Result<(VoiceId, Arc<LiveShared>), AudioError> {
+        let shared = LiveShared::new(state);
+        let sound = VoiceSound::Live(Box::new(synth), shared.clone(), coarse);
+        Ok((self.place_sound(bus, sound, true, hearing)?, shared))
+    }
+
+    fn place_sound(
+        &mut self,
+        bus: Bus,
+        data: VoiceSound,
+        looping: bool,
+        hearing: &Hearing,
+    ) -> Result<VoiceId, AudioError> {
         if self.buses.get(bus.index()).is_none() {
             return Err(self.unknown_bus(bus));
         }
@@ -1078,15 +1127,7 @@ impl AudioEngine {
         let Some(voice) = self.voices.get(&id) else {
             return Ok(());
         };
-        let mut data = voice
-            .data
-            .clone()
-            .start_position(voice.position)
-            .playback_rate(PlaybackRate(f64::from(voice.pitch)));
-        if voice.position > 0.0 {
-            // Reprise en cours de son : sans claquement.
-            data = data.fade_in_tween(smooth());
-        }
+        let too_many = |e: &dyn std::fmt::Display| AudioError::Limit(e.to_string());
         let shared = VoiceShared::new();
         let effect = VoiceBuilder {
             shared: shared.clone(),
@@ -1104,9 +1145,29 @@ impl AudioEngine {
             .track
             .add_sub_track(builder)
             .map_err(|e| AudioError::Limit(e.to_string()))?;
-        let sound = track
-            .play(data)
-            .map_err(|e| AudioError::Limit(e.to_string()))?;
+        let sound = match &voice.data {
+            VoiceSound::Static(data) => {
+                let mut data = StaticSoundData::clone(data)
+                    .start_position(voice.position)
+                    .playback_rate(PlaybackRate(f64::from(voice.pitch)));
+                if voice.position > 0.0 {
+                    // Reprise en cours de son : sans claquement.
+                    data = data.fade_in_tween(smooth());
+                }
+                Playing::Static(track.play(data).map_err(|e| too_many(&e))?)
+            }
+            VoiceSound::Live(synth, shared, coarse) => {
+                let closing = Arc::new(AtomicBool::new(false));
+                let data = LiveData {
+                    shared: shared.clone(),
+                    closing: closing.clone(),
+                    synth: (**synth).clone(),
+                    coarse: *coarse,
+                };
+                track.play(data).map_err(|e| too_many(&e))?;
+                Playing::Live(closing)
+            }
+        };
         if let Some(v) = self.voices.get_mut(&id) {
             let real = RealVoice {
                 _track: track,
@@ -1126,7 +1187,7 @@ impl AudioEngine {
         let dt = f64::from(dt.max(0.0));
         for v in self.voices.values_mut() {
             if let Some(real) = &v.real
-                && real.sound.state() == PlaybackState::Stopped
+                && real.ended()
             {
                 #[allow(clippy::cast_possible_truncation)]
                 let dt = dt as f32;
@@ -1136,8 +1197,11 @@ impl AudioEngine {
             if v.real.is_some() || v.finished {
                 continue;
             }
+            let VoiceSound::Static(data) = &v.data else {
+                continue;
+            };
             v.position += dt * f64::from(v.pitch);
-            let duration = v.data.duration().as_secs_f64();
+            let duration = data.duration().as_secs_f64();
             if v.looping {
                 if duration > 0.0 {
                     v.position %= duration;
@@ -1173,10 +1237,12 @@ impl AudioEngine {
             if let Some(v) = self.voices.get_mut(&id)
                 && let Some(mut real) = v.real.take()
             {
-                if real.sound.state() == PlaybackState::Stopped {
+                if real.ended() {
                     v.finished = !v.looping;
                 }
-                v.position = real.sound.position();
+                if let Playing::Static(sound) = &real.sound {
+                    v.position = sound.position();
+                }
                 real.stop();
                 self.virtualized += 1;
             }
@@ -1285,9 +1351,10 @@ impl AudioEngine {
         };
         if voice.pitch != pitch {
             voice.pitch = pitch;
-            if let Some(real) = &mut voice.real {
-                real.sound
-                    .set_playback_rate(PlaybackRate(f64::from(pitch)), smooth());
+            if let Some(real) = &mut voice.real
+                && let Playing::Static(sound) = &mut real.sound
+            {
+                sound.set_playback_rate(PlaybackRate(f64::from(pitch)), smooth());
             }
         }
         true

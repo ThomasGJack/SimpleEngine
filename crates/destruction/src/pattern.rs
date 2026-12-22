@@ -29,6 +29,22 @@ pub struct Shard {
     pub anchored: bool,
 }
 
+/// Masse volumique de l'air (kg/m³) et traînée d'un morceau anguleux qui tournoie.
+const AIR: (f32, f32) = (1.2, 1.1);
+
+impl Shard {
+    /// Freinage de l'air (1/m) : à la vitesse `v`, le morceau perd `v² × drag` par seconde. Une
+    /// écharde s'arrête en quelques mètres, un moellon ne sent rien.
+    #[must_use]
+    pub fn drag(&self, density: f32) -> f32 {
+        let (lo, hi) = self.shape.bounds();
+        let size = hi - lo;
+        // Un corps convexe qui tournoie montre en moyenne le quart de sa surface (Cauchy).
+        let area = 0.5 * (size.x * size.y + size.y * size.z + size.z * size.x);
+        0.5 * AIR.0 * AIR.1 * area / (density * self.volume).max(1e-4)
+    }
+}
+
 /// Tous les morceaux d'un objet.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Pattern {
@@ -246,6 +262,9 @@ fn cube_root(x: f32) -> f32 {
     r
 }
 
+/// Morceaux découpés d'affilée par un même cœur.
+const CELLS_PER_TASK: usize = 16;
+
 /// Cellules de Voronoï de `solid` : `(forme, numéro du germe)`.
 fn cells(solid: &Convex, sites: &[Vec3], first: u32, metric: Vec3) -> Vec<Convex> {
     let reach = |cell: &Convex, site: Vec3| {
@@ -256,36 +275,29 @@ fn cells(solid: &Convex, sites: &[Vec3], first: u32, metric: Vec3) -> Vec<Convex
             .fold(0.0, f32::max)
             .sqrt()
     };
-    let mut order: Vec<(f32, u32)> = Vec::with_capacity(sites.len());
-    sites
-        .iter()
-        .enumerate()
-        .map(|(i, &site)| {
-            order.clear();
-            order.extend(
-                sites
-                    .iter()
-                    .enumerate()
-                    .filter(|(j, _)| *j != i)
-                    .map(|(j, q)| (((*q - site) * metric).length_squared(), j as u32)),
-            );
-            order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-            let mut cell = solid.clone();
-            let mut radius = reach(&cell, site);
-            for &(d2, j) in &order {
-                // Plus loin que deux rayons, un germe ne coupe plus rien.
-                if d2 > 4.0 * radius * radius {
-                    break;
-                }
-                let other = sites[j as usize];
-                let normal = (other - site) * metric * metric;
-                let offset = normal.dot((other + site) * 0.5);
-                cell.clip(normal, offset, first + j);
-                radius = reach(&cell, site);
+    se_core::par_map(sites, CELLS_PER_TASK, |i, &site| {
+        let mut order: Vec<(f32, u32)> = sites
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| *j != i)
+            .map(|(j, q)| (((*q - site) * metric).length_squared(), j as u32))
+            .collect();
+        order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let mut cell = solid.clone();
+        let mut radius = reach(&cell, site);
+        for &(d2, j) in &order {
+            // Plus loin que deux rayons, un germe ne coupe plus rien.
+            if d2 > 4.0 * radius * radius {
+                break;
             }
-            cell
-        })
-        .collect()
+            let other = sites[j as usize];
+            let normal = (other - site) * metric * metric;
+            let offset = normal.dot((other + site) * 0.5);
+            cell.clip(normal, offset, first + j);
+            radius = reach(&cell, site);
+        }
+        cell
+    })
 }
 
 fn anchored(cell: &Convex, boxy: bool, (half, foot): (Vec3, f32), anchors: Anchors) -> bool {
@@ -489,6 +501,20 @@ mod tests {
             cut: Cut::Blocks,
             rebar: 0.0,
         }
+    }
+
+    #[test]
+    fn the_air_stops_a_splinter_and_not_a_stone() {
+        let drag = |half_extents: Vec3, density: f32| {
+            let mut one = wall(2);
+            one.shape = ColliderShape3d::Box { half_extents };
+            Pattern::new(&one).shards[0].drag(density)
+        };
+        let splinter = drag(Vec3::new(0.1, 0.01, 0.01), 400.0);
+        let stone = drag(Vec3::splat(0.15), 2500.0);
+        // En 100 ms à 30 m/s : l'écharde perd un dixième de sa vitesse, pas la pierre.
+        assert!(splinter * 30.0 * 0.1 > 0.1, "{splinter}");
+        assert!(stone * 30.0 * 0.1 < 0.02, "{stone}");
     }
 
     #[test]

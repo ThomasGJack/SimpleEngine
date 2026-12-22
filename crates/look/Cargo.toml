@@ -19,6 +19,7 @@ se_physics = { workspace = true, optional = true }
 glam.workspace = true
 se_ecs.workspace = true
 se_render.workspace = true
+se_sky.workspace = true
 
 [lints]
 workspace = true

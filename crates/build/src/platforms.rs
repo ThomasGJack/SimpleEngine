@@ -251,6 +251,12 @@ fn info_plist(project: &ProjectFile, exe: &str, icon_line: &str) -> String {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect();
+    // Sans ce texte, macOS arrête un programme qui ouvre le micro.
+    let microphone = if project.multiplayer.is_some() {
+        "\t<key>NSMicrophoneUsageDescription</key>\n\t<string>Parler aux autres joueurs.</string>\n"
+    } else {
+        ""
+    };
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \
@@ -263,7 +269,7 @@ fn info_plist(project: &ProjectFile, exe: &str, icon_line: &str) -> String {
          \t<key>CFBundleVersion</key>\n\t<string>{version}</string>\n\
          \t<key>CFBundleShortVersionString</key>\n\t<string>{version}</string>\n\
          \t<key>CFBundlePackageType</key>\n\t<string>APPL</string>\n\
-         {icon_line}\
+         {icon_line}{microphone}\
          \t<key>LSMinimumSystemVersion</key>\n\t<string>11.0</string>\n\
          \t<key>LSApplicationCategoryType</key>\n\t<string>public.app-category.games</string>\n\
          \t<key>NSHighResolutionCapable</key>\n\t<true/>\n\

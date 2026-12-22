@@ -71,6 +71,7 @@ fn sprite(size: Vec2, color: [f32; 4]) -> Sprite {
         color,
         filter: None,
         region: None,
+        layer: 0,
     }
 }
 

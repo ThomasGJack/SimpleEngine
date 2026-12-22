@@ -16,7 +16,7 @@ use glam::Vec3;
 use renet2::RenetClient;
 use se_ecs::{
     Animator, Camera3d, Decal3d, DirectionalLight, EffectStart, Environment, GrassField, Heat,
-    LocalTransform, Material3d, Model3d, ParticleEmitter, PointLight, RenderStyle,
+    LivingSky, LocalTransform, Material3d, Model3d, ParticleEmitter, PointLight, RenderStyle,
     SerializedComponents, SmokeFire, Sprite, Transform, Transform3d,
 };
 use se_net::ClientWalker;
@@ -311,6 +311,8 @@ pub struct WebScene {
     pub sun: Option<DirectionalLight>,
     /// Heure et météo du serveur.
     pub environment: Option<Environment>,
+    /// Ciel vivant : nuages, averses et orages.
+    pub living_sky: Option<LivingSky>,
     /// Vent autour du décor.
     pub wind: Option<WindField>,
     /// Temps du jeu (s) à l'instant affiché.
@@ -426,6 +428,8 @@ pub struct WebSession {
     new_city: Option<serde_json::Value>,
     /// Heure et météo reçues, avancées entre deux messages.
     environment: Option<Environment>,
+    /// Ciel vivant reçu, et le tick du serveur où il était ainsi.
+    living_sky: Option<(Box<LivingSky>, u32)>,
     /// Messages du serveur au joueur, le plus récent à la fin.
     notes: VecDeque<Note>,
     /// Jeton de la partie en cours, à redonner pour la reprendre.
@@ -450,6 +454,7 @@ impl WebSession {
             terrains: BTreeMap::new(),
             far_poses: Vec::new(),
             environment: None,
+            living_sky: None,
             notes: VecDeque::new(),
             token: None,
             previous: None,
@@ -982,9 +987,15 @@ impl WebSession {
                 self.remove_terrain(net_id);
                 self.entities.remove(&net_id);
             }
-            ServerMessage::Environment { environment, .. } => {
+            ServerMessage::Environment {
+                environment,
+                tick,
+                sky,
+            } => {
                 self.environment = Some(environment);
-                self.colliders.set_environment(environment);
+                self.colliders
+                    .set_environment(environment, sky.as_deref().cloned());
+                self.living_sky = sky.map(|sky| (sky, tick));
             }
             ServerMessage::Extension { kind, payload }
                 if kind == se_living_city::CITY_MESSAGE_KIND =>
@@ -1281,6 +1292,17 @@ impl WebSession {
             .collect()
     }
 
+    /// Ciel vivant au tick affiché : le même nuage au même endroit que chez les joueurs PC.
+    fn living_sky(&self) -> Option<LivingSky> {
+        let (sky, tick) = self.living_sky.as_ref()?;
+        let mut sky = LivingSky::clone(sky);
+        if let Some(shown) = self.clock.render() {
+            let age = (shown - f64::from(*tick)) as f32 * self.step();
+            sky.advance(age, &self.environment?);
+        }
+        Some(sky)
+    }
+
     /// Tout ce qu'il faut dessiner : poses affichées (joueur local prédit, autres
     /// interpolés) et composants visibles répliqués (`Sprite`, `Model3d`, `Animator`,
     /// `DirectionalLight`).
@@ -1290,6 +1312,7 @@ impl WebSession {
         let time = self.clock.render().map_or(0.0, |tick| tick as f32) * self.step();
         let mut scene = WebScene {
             environment: self.environment,
+            living_sky: self.living_sky(),
             wind: self.colliders.wind(),
             time,
             ..WebScene::default()

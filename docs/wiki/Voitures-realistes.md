@@ -2,6 +2,10 @@
 
 Une voiture de SimpleEngine peut être simulée pièce par pièce : pneus, suspension, freins, moteur, boîte, aérodynamique. Tu choisis un modèle, tu règles ce que tu veux, et l'IA vérifie le résultat au banc d'essai.
 
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/course-pluie.jpg" alt="Voiture de course sous la pluie, compteur à 122 km/h" width="760"></p>
+
+*La pluie de la scène mouille la route, et les pneus réalistes accrochent moins.*
+
 ## Choisir une voiture
 
 « Mets une sportive ici », « ajoute un camion », « fais-moi un jeu de course réaliste en montagne ».
@@ -18,7 +22,7 @@ Une voiture de SimpleEngine peut être simulée pièce par pièce : pneus, suspe
 | `piste` | voiture de course légère, pneus lisses, sans aides |
 | `camion` | porteur de 12 tonnes, huit rapports |
 
-L'outil est `vehicle_spawn` avec `preset`. Dans un [jeu de voiture](Tutoriel-jeu-de-voiture), le mot « réaliste » suffit.
+L'IA utilise l'outil `vehicle_spawn` avec le réglage `preset`. Dans un [jeu de voiture](Tutoriel-jeu-de-voiture), le mot « réaliste » suffit.
 
 ## Facile ou réaliste
 
@@ -26,17 +30,20 @@ Le réglage `arcade` va de 0 (réaliste) à 1 (très facile). 0,5 garde le poids
 
 ## Régler
 
+Demande-le avec tes mots, ou donne le nom du réglage à l'IA.
+
 | Tu veux | Réglages |
 |---|---|
 | Plus d'adhérence | `tyre_grip`, `tyre_softness` (tendre : accroche, s'use vite) |
 | Des pneus neige | `tyre_winter` à 1 |
 | Freiner plus court, plus longtemps | `brake_force`, `disc_front`, `brake_fade_temp` |
 | Une voiture qui glisse de l'arrière | `front_drive` à 0, `stability_control` à 0, `antiroll_rear` plus grand |
+| Une caisse qui bouge plus, ou reste à plat | `suspension` souple ou ferme dans `race_cars` ; en détail : `spring_front`, `spring_rear` (1,2 Hz souple, 2,2 ferme), `damper_bump`, `damper_rebound`, `antiroll_front`, `antiroll_rear` |
 | Plus de puissance | `power_kw`, `torque_nm` |
 | Tenir à grande vitesse | `downforce_front`, `downforce_rear` |
 | Pas de dégâts | `damage_rate` à 0 |
 
-`vehicle_set_params` donne la liste complète avec la valeur de départ de chaque réglage. Tout s'annule.
+L'outil `vehicle_set_params` change ces réglages, et `vehicle_status` montre la liste complète avec les valeurs de la voiture. Tout s'annule.
 
 ## Essayer un réglage
 
@@ -50,13 +57,70 @@ Le réglage `arcade` va de 0 (réaliste) à 1 (très facile). 0,5 garde le poids
 
 Après dix freinages de suite, les disques dépassent 500 °C et la même voiture a besoin de 51 m.
 
+Le banc donne aussi les angles de la caisse (`body_deg`). À 100 km/h, la berline plonge de 1,9° au freinage et penche de 2,6° en virage ; la sportive, de 1,1° et 1,4°.
+
+## Les roues d'un modèle de Blender
+
+Les roues tournent, braquent et suivent les bosses si chacune est un objet à part, avec son origine au centre de la roue :
+
+| Nom | Roue |
+|---|---|
+| `wheel_fl`, `wheel_fr` | avant gauche, avant droite |
+| `wheel_rl`, `wheel_rr` | arrière gauche, arrière droite |
+| `hub_fl`, `hub_fr`, `hub_rl`, `hub_rr` | étrier : braque sans tourner (facultatif) |
+
+Les noms français marchent aussi (`roue_avg`, `roue_avd`, `roue_arg`, `roue_ard`). La caisse, seule, plonge au freinage et penche en virage. Une matière de vitre transparente est dessinée en vrai verre de près.
+
 ## Sol, météo et chocs
 
 - L'adhérence change avec le sol : asphalte, terre, herbe, sable, neige, glace. La pluie et la neige de la scène comptent aussi.
 - Deux véhicules qui se percutent réagissent selon leur masse, leur vitesse et l'endroit du choc. Tous les joueurs voient le même choc.
 - Un choc à l'avant affaiblit le moteur et freine la voiture dans l'air ; un choc sur le côté la fait tirer d'un côté, et un choc violent près d'une roue crève son pneu. `vehicle_status` montre les dégâts, `vehicle_set_params` avec `repair: true` répare.
 - Un pneu trop chaud ou trop usé éclate.
+- Un pneu percé se vide peu à peu, puis la voiture roule sur la jante. L'outil `vehicle_tyre` crève, gonfle ou remplace un pneu.
+
+## Le bruit du moteur
+
+Le moteur est calculé pendant le jeu, cylindre par cylindre : il n'y a aucun fichier son à fournir. Chaque voiture en a déjà un, qui suit sa puissance, son régime et son poids. Pour le changer, demande-le :
+
+- « Donne à ma voiture le bruit d'un gros V8 américain. »
+- « Un échappement libre, avec des pétarades quand je lève le pied. »
+- « Fais-moi écouter la voiture du joueur. »
+
+| Caractère | Ce qu'on entend |
+|---|---|
+| `berline`, `citadine` | quatre ou trois cylindres, discrets |
+| `sportive`, `gt`, `piste` | six cylindres à plat, V8 aigu, V10 de course |
+| `muscle`, `police` | V8 américain qui gronde |
+| `rallye` | quatre cylindres turbo, pétarades |
+| `tout_terrain`, `camion` | diesels |
+| `moto`, `electrique` | bicylindre, sifflement électrique |
+
+L'outil MCP est `vehicle_sound` : `preset` choisit le caractère, `settings` règle le détail (cylindres, silencieux, turbo, pétarades…), `preview` enregistre un essai complet en `.wav`. Dans une course, `race_cars` a le même réglage sous le nom `engine`. En Luau : `entity.set(id, "EngineSound", { cylinders = 8, layout = "v", cross_plane = true })`.
+
+Les pneus, le vent et l'eau sur la route s'entendent aussi. Vu de l'habitacle, tout est plus sourd.
+
+## Casser le décor
+
+Une voiture lancée brise ce qui est cassable, seule ou en ligne : chaque joueur voit les mêmes morceaux. La voiture perd l'élan qu'elle donne. À 70 km/h, une berline garde presque toute sa vitesse après un poteau ou une clôture, et la moitié après un muret de 1,9 tonne.
+
+| Obstacle | Outil et réglages |
+|---|---|
+| Muret | `destruction_object` : `kind: "wall"`, `size: [4, 1.2, 0.22]` (brique) |
+| Poteau de bois | `structure_object` : `kind: "post"`, `material: "pine"`, `size: [0.2, 5, 0.2]` |
+| Poteau de béton | le même avec `material: "concrete"`, `size: [0.25, 5, 0.25]` |
+| Lampadaire d'acier | le même avec `material: "steel"`, `size: [0.12, 5, 0.12]`, `shell: 0.004` (creux) |
+| Clôture | pieux `post` de `[0.1, 1.2, 0.1]` tous les 1,5 m, planches `beam` de `[3.1, 0.12, 0.04]` posées contre eux, en `pine` |
+| Glissière | poteaux d'acier de `[0.1, 0.7, 0.1]`, `shell: 0.005`, et une lisse `beam` de `[3.1, 0.3, 0.08]`, `shell: 0.003` |
+| Cabane | quatre `wall` de brique et une `slab` de béton par-dessus : elle s'effondre quand la voiture emporte un mur porteur |
+
+`position` est le milieu du dessous de l'élément. Deux éléments tiennent ensemble s'ils se touchent à 2 cm près. Un objet cassable ne porte pas de modèle détaillé une fois brisé : ses morceaux reprennent sa matière.
+
+Les glissières et les obstacles qu'un jeu de course pose lui-même le long du tracé ne cassent pas. Pour en avoir de cassables, mettre `barriers` à `false` et poser les siens.
 
 ## À savoir
 
-Les camions ont deux essieux. Remorques, engins, motos et bateaux réalistes viendront avec les phases 167 et 168 ; les avions sont dans l'[atelier](Atelier-de-vehicules).
+- Les camions ont deux essieux.
+- Pour les remorques, les motos, les engins, les bateaux et les avions, voir l'[atelier de véhicules](Atelier-de-vehicules).
+
+Suite : [Jeu de voiture](Tutoriel-jeu-de-voiture) ou [Physique et matières](Physique-et-matieres).

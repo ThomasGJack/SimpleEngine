@@ -4,7 +4,7 @@ La ligne directrice du moteur : rendre chaque système de base plus stable, plus
 
 **Phases terminées** (entre 0 et 104) : [`docs/roadmap-archive.md`](docs/roadmap-archive.md).
 
-**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 172.**
+**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 179** (172 est réservé au créateur de matières).
 
 Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à réussir.
 
@@ -32,6 +32,8 @@ On avance par vagues, pas par numéro. Les phases déjà ouvertes passent d'abor
 | 2 — création | 116, 125, 128, 131, 133, 136, 137, 145, 146, 148, 157, 171 |
 | 3 — réalisme | 118, 119, 121, 123, 124, 127, 129, 130, 138, 141, 153, 154, 155, 156, 158, 159, 160, 161, 162, 163, 166, 167, 168, 169 |
 | 4 — échelle et plateformes | 112, 113, 117, 122, 126, 132, 134, 139, 140, 142, 143, 144, 147, 151, 164, 165, 170 |
+| 5 — nouvelle génération | 173, 174, 175, 176, 177 |
+| Feuille de route 3 (pas commencée) | 178 |
 
 ## Bloc P — Premier jeu
 
@@ -503,6 +505,65 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 4 (après les phases 113 et 169)
 - **Livrables :** gravité de plusieurs astres, orbites, vol sans air, propulseurs et rotation dans tous les axes, carburant qui allège le vaisseau, étages, amarrage ; rentrée dans l'atmosphère et échauffement (phase 154) ; décollage et atterrissage sans écran de chargement ; intérieur où l'on marche pendant le vol, avec sa propre gravité ; accélération du temps en solo ; mode « science-fiction » plus simple à piloter.
 - **Validé si :** à 400 km au-dessus d'une planète comme la Terre, une orbite dure environ 92 minutes, à 1 % près, et ne dérive pas après 100 tours ; un vaisseau décolle, s'amarre à une station et revient au sol sans saut ni chargement ; deux joueurs marchent dans un vaisseau en vol sans trembler.
+
+## Bloc AN — Nouvelle génération : lumière, physique, optimisation
+
+*(Ajouté le 22 décembre 2026 à la demande du mainteneur : des techniques plus réalistes **et** moins chères que celles d'aujourd'hui. Chaque phase se mesure contre l'existant, sur nos bancs, dans la même séance ; une technique qui ne le bat pas reste coupée et son résultat est noté dans `docs/decisions.md`. Tout est réécrit pour SE à partir de publications, après vérification des brevets.)*
+
+### [ ] Phase 173 — Lumière partagée entre pixels
+- **Vague :** 5 (après la phase 151)
+- **Pourquoi :** la phase 151 sait déjà réemployer les chemins de lumière d'un pixel à l'autre (`path_reuse`), mais des voisins qui partagent le même chemin ont le même grain et le débruitage ne sait plus l'effacer : l'option est coupée. Des travaux de 2026 s'attaquent à ce défaut et annoncent un calcul 2 à 3 fois plus rapide que leur version précédente ([ReSTIR PT Enhanced](https://research.nvidia.com/labs/rtr/publication/lin2026restirptenhanced/)).
+- **Livrables :** repérage des chemins trop copiés entre voisins, pour casser le grain commun ; échange réciproque entre deux pixels, moitié moins cher ; lumière directe et rebonds dans les mêmes réservoirs ; en essai séparé, petit réseau entraîné pendant le jeu qui prédit quelles lampes sont visibles, pour les zones qui viennent d'apparaître ([Neural Visibility Cache](https://arxiv.org/pdf/2506.05930)). Chaque technique s'active seule, dans `ray_tracing` et par MCP.
+- **Validé si :** sur le PC fixe, en « ultra » 1080p, le temps de la lumière est divisé par 1,5 au moins par rapport à la fin de la phase 151 dans `rue_mouillee_nuit`, `verre` et `exterieur_soleil` ; l'écart à l'image de référence n'augmente dans aucune scène d'essai, ni à l'arrêt ni en mouvement (`banc_ecart_lumiere`) ; `rue_mouillee_nuit` et `salle_lampes` passent sous 0,05.
+
+### [ ] Phase 174 — Solveur physique nouvelle génération
+- **Vague :** 5
+- **Pourquoi :** 20 000 corps dont 5 000 actifs coûtent 9,3 à 9,9 ms sur 16 fils, tout près de la limite de 10 ms, et un objet lourd posé sur des légers reste le cas difficile des solveurs par impulsions. La méthode [AVBD](https://graphics.cs.utah.edu/research/projects/avbd/) (SIGGRAPH 2025) traite contacts, articulations et corps souples dans un même calcul très parallèle ; ses auteurs mesurent 3,5 ms contre 14,1 ms pour un solveur par impulsions, sur 110 000 blocs et une RTX 4090, hors détection des contacts.
+- **Livrables :** solveur maison en Rust branché sur la détection de contacts de `rapier`, au choix par monde à côté du solveur actuel ; version processeur multicœur et déterministe, qui fait foi sur le serveur ; version carte graphique pour les débris et objets de décor qui ne décident de rien ; rigides, articulations et corps souples ensemble ; réglage et comparaison des deux solveurs par MCP.
+- **Validé si :** le banc `banc_physique` (20 000 corps dont 5 000 actifs) passe sous 5 ms sur le PC fixe, avec la même empreinte de 1 à 16 fils ; tous les essais de la phase 150 passent avec les mêmes seuils ; un bloc de 1 000 kg posé sur une pile de 5 caisses de 1 kg reste immobile 60 s, avec moins de 5 mm de pénétration ; 50 000 débris tombent et s'empilent sur la carte graphique en moins de 6 ms par image, détection comprise.
+
+### [ ] Phase 175 — Réglage automatique par la mesure
+- **Vague :** 5
+- **Pourquoi :** les quatre préréglages sont les mêmes pour tous les jeux et choisis d'après le seul type de carte graphique (intégrée ou dédiée). Or SE sait déjà mesurer le temps de chaque passe et l'écart d'une image à une référence : il peut chercher seul où chaque milliseconde se voit le plus.
+- **Livrables :** essai, sur les scènes du jeu et la machine présente, de chaque réglage de rendu ; mesure de son gain en temps et de sa perte à l'image, à l'arrêt et en mouvement ; choix de la meilleure image qui tient la cadence demandée ; résultat gardé par machine dans un fichier lisible, refait quand le jeu ou le pilote change ; explication en clair (« les ombres lointaines coûtaient 1,2 ms pour un écart invisible ») ; bouton chez le joueur, dans l'éditeur, et outil MCP « fais tourner mon jeu à 60 images par seconde ».
+- **Validé si :** sur 5 scènes et sur les deux machines d'essai (RTX 5070 Ti et Radeon 780M), le réglage trouvé tient la cadence demandée quand un préréglage la tient, avec un écart à l'image « ultra » plus faible d'au moins 20 % que celui du meilleur préréglage qui la tient aussi ; la recherche dure moins de 2 minutes ; deux recherches de suite donnent la même cadence à 5 % près.
+
+### [ ] Phase 176 — Sable, neige et boue en volume
+- **Vague :** 5 (après la phase 174)
+- **Livrables :** matière en grains calculée par la méthode des points matériels ([principes sur carte graphique](https://arxiv.org/pdf/2111.00699)) : le sable coule et s'entasse, la neige se tasse et se casse en blocs, la boue colle ; valeurs tirées des matériaux réels (phase 152) ; échange de forces avec les objets, roues et personnages ; loin du joueur, la matière au repos redevient du terrain creusé, sans perte de volume ; le serveur garde seulement la forme du sol, les grains sont dessinés chez chaque joueur. Outils MCP « mets une dune », « une pelle creuse un trou ».
+- **Validé si :** un tas de sable versé s'arrête à l'angle de talus mesuré pour ce sable, à 2° près ; la masse est conservée à 0,1 % près après 60 s ; une voiture laisse des ornières et s'enlise dans la neige profonde, avec le même sol chez deux joueurs ; 200 000 grains en moins de 4 ms par image sur le PC fixe.
+
+### [ ] Phase 177 — Créatures qui apprennent à marcher
+- **Vague :** 5 (après la phase 174)
+- **Livrables :** un corps dessiné ou décrit (« une araignée à six pattes, lourde devant ») devient un squelette articulé avec masses et muscles plausibles ; un cerveau `se_brain` apprend, par la simulation physique, à se tenir debout, avancer, tourner et se relever ; une fois figé, il réagit aux bosses, aux chocs et aux pentes sans animation enregistrée ; départ sur des allures déjà apprises pour des corps proches. Création, entraînement et essai par MCP et dans l'éditeur.
+- **Validé si :** cinq corps différents (2, 4, 6 et 8 pattes, et un corps asymétrique), créés chacun d'une phrase par MCP, apprennent en moins de 10 minutes sur le PC fixe à parcourir 20 m de terrain bosselé sans tomber, dans au moins 9 essais sur 10 ; un choc latéral ne les fait pas tomber ou ils se relèvent ; 50 créatures figées coûtent moins de 1 ms de cerveau par tick, sur un fil.
+
+# Feuille de route 3
+
+*(Ouverte le 22 décembre 2026 à la demande du mainteneur. Elle rassemble ce qui viendra après les vagues ci-dessus. Rien ne démarre ici sans son accord ; les règles du début du document s'appliquent.)*
+
+## Bloc AO — Créer la nature
+
+### [ ] Phase 178 — Créateur d'arbres
+- **Vague :** feuille de route 3
+- **Pourquoi :** un débutant ne peut pas demander un bel arbre à SE ; ceux de nos jeux de démonstration sont modélisés dans Blender.
+- **Déjà là, à réutiliser :** `ScatterField` et Maille Sylve affichent des forêts d'un million d'arbres ; Semis (`se_proc`) et `se_populate` décident où planter ; `se_seasons` fait vivre huit arbres (chêne, hêtre, bouleau, érable, pin, épicéa, pommier, palmier), avec feuilles, fruits, sécheresse et incendies ; `se_building` a la coupe à la hache, la souche et la repousse (`tree_spawn`, `tree_chop` : chêne, pin, bouleau) ; `se_wind` donne le vent.
+- **Ce qui manque :** les formes. `@sapin` et `@arbre` sont un tronc et quelques volumes simples ; `@feuillu` a de vraies branches, mais un seul arbre pour toute la forêt ; grandir ne change que la taille ; la neige n'est qu'une couleur sur le dessus des feuilles.
+- **Livrables :**
+  - arbre calculé par sa croissance, en Rust : les branches se disputent la lumière et la place ([colonisation de l'espace](https://www.academia.edu/25999351/Modeling_trees_with_a_space_colonization_algorithm)), leur épaisseur suit ce qu'elles portent ; proportions et port de chaque espèce tirés de mesures publiées, avec leur source ;
+  - une phrase suffit, en français ou en anglais (« un vieux sapin enneigé », « un jeune bouleau penché par le vent ») : espèce, âge, saison, santé, neige, vent dominant, graine ; la même demande avec la même graine redonne le même arbre ;
+  - écorce, feuilles et aiguilles en vraies matières (phases 152 et 172) ; neige en épaisseur, qui fait plier les branches et tombe quand on les secoue ;
+  - famille de variantes de la même espèce ; versions simplifiées au loin fabriquées toutes seules, sans saut visible ; branches qui bougent selon leur épaisseur ;
+  - coupe à l'endroit frappé, chute, tronc débité, souche et repousse, décidées par le serveur ;
+  - une seule liste d'espèces pour la coupe, les saisons et l'affichage, à la place des deux d'aujourd'hui ;
+  - plantation en nombre par `ScatterField` et Semis ; arbre gardé dans un fichier texte lisible, export `.glb` ; outils MCP, fonctions Luau et panneau de l'éditeur avec aperçu en direct.
+- **Validé si :**
+  - par MCP, « un vieux sapin enneigé » (espèce à ajouter), puis une phrase pour chacun des huit arbres de `se_seasons`, donnent chacune un arbre reconnaissable, vérifié par capture à 3 m, 30 m et 300 m ; hauteur et diamètre du tronc restent dans la fourchette publiée pour l'espèce et l'âge ;
+  - un arbre détaillé est prêt en moins de 2 secondes sur le PC fixe, et la même graine donne le même fichier sous Windows et sous Linux ;
+  - une forêt d'un million d'arbres, avec 4 espèces et 8 variantes chacune, tourne à au moins 90 % de la vitesse de la forêt d'aujourd'hui (`--example forest`), sur la même machine et dans la même séance ;
+  - deux joueurs voient le même arbre coupé tomber au même endroit, puis la même repousse.
+
+# Repères
 
 ## Jalons
 
