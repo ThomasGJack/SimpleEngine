@@ -1,0 +1,176 @@
+//! État des pièces d'une voiture réaliste, et son encodage exact pour le conducteur.
+
+use serde::{Deserialize, Serialize};
+
+/// Nombre de roues : avant gauche, avant droite, arrière gauche, arrière droite.
+pub const WHEELS: usize = 4;
+
+/// Température de l'air (°C), et des pièces d'une voiture à l'arrêt.
+pub const AIR_TEMPERATURE: f32 = 20.0;
+
+/// État des pièces. Tout vit ici : la physique ne garde rien ailleurs.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CarState {
+    /// Vitesse de tangage (rad/s).
+    pub pitch_rate: f32,
+    /// Vitesse de roulis (rad/s).
+    pub roll_rate: f32,
+    /// Vitesse de rotation de chaque roue (rad/s).
+    pub wheel_speed: [f32; WHEELS],
+    /// Température de la gomme (°C).
+    pub tyre_temp: [f32; WHEELS],
+    /// Usure de la gomme (0 neuf, 1 à la corde).
+    pub tyre_wear: [f32; WHEELS],
+    /// Température des disques ou des tambours (°C).
+    pub brake_temp: [f32; WHEELS],
+    /// Dégâts : avant, arrière, gauche, droite (0 intact, 1 détruit).
+    pub damage: [f32; 4],
+    /// Régime du moteur (tr/min).
+    pub rpm: f32,
+    /// Pédale d'accélérateur (0 à 1).
+    pub gas: f32,
+    /// Pédale de frein (0 à 1).
+    pub brake: f32,
+    /// Temps restant du passage de vitesse (s).
+    pub shift: f32,
+    /// Carburant consommé (L) ou énergie consommée (kWh).
+    pub fuel_used: f32,
+    /// Eau sur la route (0 à 1), donnée par la météo du serveur.
+    pub wet: f32,
+    /// Neige sur la route (0 à 1), donnée par la météo du serveur.
+    pub snow: f32,
+    /// Rapport engagé : −1 marche arrière, 1 à 8.
+    pub gear: i8,
+    /// Pneus éclatés (un bit par roue).
+    pub burst: u8,
+}
+
+impl Default for CarState {
+    fn default() -> Self {
+        Self {
+            pitch_rate: 0.0,
+            roll_rate: 0.0,
+            wheel_speed: [0.0; WHEELS],
+            tyre_temp: [AIR_TEMPERATURE; WHEELS],
+            tyre_wear: [0.0; WHEELS],
+            brake_temp: [AIR_TEMPERATURE; WHEELS],
+            damage: [0.0; 4],
+            rpm: 0.0,
+            gas: 0.0,
+            brake: 0.0,
+            shift: 0.0,
+            fuel_used: 0.0,
+            wet: 0.0,
+            snow: 0.0,
+            gear: 1,
+            burst: 0,
+        }
+    }
+}
+
+const FLOATS: usize = 2 + 4 * WHEELS + 4 + 7;
+
+/// Taille de [`CarState::encode`] (octets).
+pub const CAR_STATE_BYTES: usize = FLOATS * 4 + 2;
+
+impl CarState {
+    /// `true` si le pneu `wheel` est éclaté.
+    #[must_use]
+    pub fn is_burst(&self, wheel: usize) -> bool {
+        self.burst >> wheel & 1 != 0
+    }
+
+    fn floats(&self) -> impl Iterator<Item = f32> {
+        [self.pitch_rate, self.roll_rate]
+            .into_iter()
+            .chain(self.wheel_speed)
+            .chain(self.tyre_temp)
+            .chain(self.tyre_wear)
+            .chain(self.brake_temp)
+            .chain(self.damage)
+            .chain([
+                self.rpm,
+                self.gas,
+                self.brake,
+                self.shift,
+                self.fuel_used,
+                self.wet,
+                self.snow,
+            ])
+    }
+
+    /// Ajoute l'encodage exact à `out`.
+    pub fn encode(&self, out: &mut Vec<u8>) {
+        for f in self.floats() {
+            out.extend_from_slice(&f.to_le_bytes());
+        }
+        out.push(self.gear.to_le_bytes()[0]);
+        out.push(self.burst);
+    }
+
+    /// Relit [`Self::encode`]. `None` si la taille ne correspond pas.
+    #[must_use]
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() != CAR_STATE_BYTES {
+            return None;
+        }
+        let (words, _) = bytes.as_chunks::<4>();
+        let mut it = words.iter().map(|w| f32::from_le_bytes(*w));
+        let mut one = || it.next().unwrap_or_default();
+        let pitch_rate = one();
+        let roll_rate = one();
+        let mut four = || [one(), one(), one(), one()];
+        Some(Self {
+            pitch_rate,
+            roll_rate,
+            wheel_speed: four(),
+            tyre_temp: four(),
+            tyre_wear: four(),
+            brake_temp: four(),
+            damage: four(),
+            rpm: one(),
+            gas: one(),
+            brake: one(),
+            shift: one(),
+            fuel_used: one(),
+            wet: one(),
+            snow: one(),
+            gear: i8::from_le_bytes([bytes[FLOATS * 4]]),
+            burst: bytes[FLOATS * 4 + 1],
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encoding_is_exact() {
+        let s = CarState {
+            pitch_rate: 0.1,
+            roll_rate: -0.2,
+            wheel_speed: [1.0, 2.0, 3.0, 4.0],
+            tyre_temp: [70.5, 71.5, 72.5, 73.5],
+            tyre_wear: [0.1, 0.2, 0.3, 0.4],
+            brake_temp: [300.0, 310.0, 120.0, 130.0],
+            damage: [0.5, 0.0, 0.25, 1.0],
+            rpm: 5321.0,
+            gas: 0.75,
+            brake: 0.25,
+            shift: 0.05,
+            fuel_used: 12.5,
+            wet: 0.6,
+            snow: 0.1,
+            gear: -1,
+            burst: 0b0101,
+        };
+        let mut bytes = Vec::new();
+        s.encode(&mut bytes);
+        assert_eq!(bytes.len(), CAR_STATE_BYTES);
+        assert_eq!(CarState::decode(&bytes), Some(s));
+        assert_eq!(CarState::decode(&bytes[1..]), None);
+        assert!(s.is_burst(0) && !s.is_burst(1) && s.is_burst(2));
+    }
+}

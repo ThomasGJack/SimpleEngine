@@ -11,6 +11,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::VehicleError;
+use crate::real::RealCarParams;
 
 /// Sorte de véhicule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -90,12 +91,14 @@ macro_rules! params_struct {
             /// Noms des champs (messages d'erreur, outils MCP).
             pub const FIELDS: &'static [&'static str] = &[$(stringify!($field)),*];
 
-            fn values(&self) -> Vec<(&'static str, f32)> {
+            pub(crate) fn values(&self) -> Vec<(&'static str, f32)> {
                 vec![$((stringify!($field), self.$field)),*]
             }
         }
     };
 }
+
+pub(crate) use params_struct;
 
 params_struct!(
     /// Voiture.
@@ -303,8 +306,10 @@ params_struct!(
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VehicleParams {
-    /// Voiture.
+    /// Voiture « arcade ».
     Car(CarParams),
+    /// Voiture réaliste, pièce par pièce (phase 118).
+    RealCar(RealCarParams),
     /// Moto.
     Moto(MotoParams),
     /// Bateau.
@@ -332,11 +337,29 @@ impl VehicleParams {
     #[must_use]
     pub fn kind(&self) -> VehicleKind {
         match self {
-            Self::Car(_) => VehicleKind::Car,
+            Self::Car(_) | Self::RealCar(_) => VehicleKind::Car,
             Self::Moto(_) => VehicleKind::Moto,
             Self::Boat(_) => VehicleKind::Boat,
             Self::Plane(_) => VehicleKind::Plane,
             Self::Horse(_) => VehicleKind::Horse,
+        }
+    }
+
+    /// Nom du jeu de paramètres dans les fichiers : la sorte, ou `real_car`.
+    #[must_use]
+    pub fn tag(&self) -> &'static str {
+        match self {
+            Self::RealCar(_) => "real_car",
+            _ => self.kind().name(),
+        }
+    }
+
+    /// Masse (kg), conducteur compris : sert aux chocs.
+    #[must_use]
+    pub fn mass(&self) -> f32 {
+        match self {
+            Self::RealCar(p) => p.mass,
+            _ => crate::solid::mass(self.kind()),
         }
     }
 
@@ -345,6 +368,7 @@ impl VehicleParams {
     pub fn fields(&self) -> &'static [&'static str] {
         match self {
             Self::Car(_) => CarParams::FIELDS,
+            Self::RealCar(_) => RealCarParams::FIELDS,
             Self::Moto(_) => MotoParams::FIELDS,
             Self::Boat(_) => BoatParams::FIELDS,
             Self::Plane(_) => PlaneParams::FIELDS,
@@ -355,6 +379,7 @@ impl VehicleParams {
     fn values(&self) -> Vec<(&'static str, f32)> {
         match self {
             Self::Car(p) => p.values(),
+            Self::RealCar(p) => p.values(),
             Self::Moto(p) => p.values(),
             Self::Boat(p) => p.values(),
             Self::Plane(p) => p.values(),
@@ -367,6 +392,7 @@ impl VehicleParams {
     pub fn length(&self) -> f32 {
         match self {
             Self::Car(p) => p.length,
+            Self::RealCar(p) => p.length,
             Self::Moto(p) => p.length,
             Self::Boat(p) => p.length,
             Self::Plane(p) => p.length,
@@ -379,6 +405,7 @@ impl VehicleParams {
     pub fn width(&self) -> f32 {
         match self {
             Self::Car(p) => p.width,
+            Self::RealCar(p) => p.width,
             Self::Moto(p) => p.width,
             Self::Boat(p) => p.width,
             Self::Plane(p) => p.wingspan * 0.25,
@@ -391,6 +418,7 @@ impl VehicleParams {
     pub fn top_speed(&self) -> f32 {
         match self {
             Self::Car(p) => p.max_speed,
+            Self::RealCar(p) => p.top_speed(),
             Self::Moto(p) => p.max_speed,
             Self::Boat(p) => p.max_speed,
             Self::Plane(p) => p.max_speed,
@@ -403,26 +431,28 @@ impl VehicleParams {
     /// # Errors
     /// [`VehicleError::InvalidParam`] avec le nom complet (`car.max_speed`) et la plage.
     pub fn validate(&self) -> Result<(), VehicleError> {
-        let kind = self.kind().name();
+        let kind = self.tag();
         for (name, value) in self.values() {
             // Ratios et adhérences peuvent être nuls ; les dimensions et vitesses non.
-            let zero_ok = matches!(
-                name,
-                "handbrake_grip"
-                    | "rolling"
-                    | "reverse_speed"
-                    | "reverse_ratio"
-                    | "planing_pitch"
-                    | "stamina_drain"
-                    | "jump_cost"
-                    | "jump_speed"
-                    | "max_lean"
-                    | "back_speed"
-                    | "max_wade_depth"
-                    | "yaw_rate"
-            );
+            let real = matches!(self, Self::RealCar(_)) && RealCarParams::zero_ok(name);
+            let zero_ok = real
+                || matches!(
+                    name,
+                    "handbrake_grip"
+                        | "rolling"
+                        | "reverse_speed"
+                        | "reverse_ratio"
+                        | "planing_pitch"
+                        | "stamina_drain"
+                        | "jump_cost"
+                        | "jump_speed"
+                        | "max_lean"
+                        | "back_speed"
+                        | "max_wade_depth"
+                        | "yaw_rate"
+                );
             let ok = value.is_finite()
-                && value <= 100_000.0
+                && value <= 1_000_000.0
                 && if zero_ok { value >= 0.0 } else { value > 0.0 };
             if !ok {
                 return Err(VehicleError::InvalidParam {
@@ -435,6 +465,15 @@ impl VehicleParams {
                     },
                 });
             }
+        }
+        if let Self::RealCar(p) = self
+            && let Some((name, value, expected)) = p.mistake()
+        {
+            return Err(VehicleError::InvalidParam {
+                name: format!("{kind}.{name}"),
+                value,
+                expected,
+            });
         }
         if let Self::Plane(p) = self
             && p.lift_speed >= p.max_speed
@@ -462,7 +501,7 @@ impl VehicleParams {
             && obj
                 .keys()
                 .next()
-                .is_some_and(|k| VehicleKind::parse(k).is_ok())
+                .is_some_and(|k| k == "real_car" || VehicleKind::parse(k).is_ok())
         {
             let full: Self = serde_json::from_value(patch.clone()).map_err(|e| e.to_string())?;
             full.validate().map_err(|e| e.to_string())?;
@@ -472,7 +511,7 @@ impl VehicleParams {
             return Err("paramètres : objet JSON attendu, ex. {\"max_speed\": 60}".into());
         };
         let mut current = serde_json::to_value(self).map_err(|e| e.to_string())?;
-        let kind = self.kind().name();
+        let kind = self.tag();
         if let Some(inner) = current.get_mut(kind).and_then(|v| v.as_object_mut()) {
             for (key, value) in patch_obj {
                 if !self.fields().contains(&key.as_str()) {

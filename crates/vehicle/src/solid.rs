@@ -157,6 +157,7 @@ pub fn default_collider(params: &VehicleParams) -> Collider3d {
     // (bas, haut) de la carrosserie autour de la position du véhicule.
     let (bottom, top) = match params {
         VehicleParams::Car(p) => (0.25 - p.ride_height, 1.5 - p.ride_height),
+        VehicleParams::RealCar(p) => (0.25 - p.ride_height, p.height - p.ride_height),
         VehicleParams::Moto(p) => (0.2 - p.ride_height, 1.2 - p.ride_height),
         VehicleParams::Boat(p) => (-p.draft, 1.0),
         VehicleParams::Plane(p) => (0.3 - p.gear_height, 1.2),

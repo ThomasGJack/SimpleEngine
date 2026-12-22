@@ -23,9 +23,11 @@ pub mod models;
 pub mod net;
 pub mod params;
 pub mod physics;
+pub mod real;
 pub mod seats;
 pub mod solid;
 pub mod state;
+pub mod surface;
 pub mod systems;
 
 pub use bots::{ai_input, bot_start};
@@ -44,6 +46,7 @@ pub use params::{
     BoatParams, CarParams, HorseParams, MotoParams, PlaneParams, VehicleKind, VehicleParams,
 };
 pub use physics::{GRAVITY, initial_state, resting_height, step};
+pub use real::{CarState, RealCarParams};
 pub use seats::{
     ENTER_REACH, EnterPlan, ExitPlan, MAX_EXIT_SPEED, ensure_id, enter_vehicle, entity_of,
     exit_vehicle, nearest_free_vehicle, plan_enter, plan_exit, seat_transform, vehicle_of,
@@ -52,6 +55,7 @@ pub use solid::{WorldGround, default_collider, ensure_vehicle_bodies, mass, reco
 pub use state::{
     FLAG_CRASHED, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, STATE_BYTES, VehicleState,
 };
+pub use surface::{Surface, SurfaceGrip};
 pub use systems::{
     REPLICATED_COMPONENTS, add_replication, apply_step, install, install_server, place_passengers,
     replicate_vehicles, vehicle_step_system,

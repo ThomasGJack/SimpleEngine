@@ -27,6 +27,7 @@ use crate::controls::{
 };
 use crate::ground::{AtLevel, Ground, water_depth};
 use crate::params::{BoatParams, CarParams, HorseParams, MotoParams, PlaneParams, VehicleParams};
+use crate::real::RealCarParams;
 use crate::state::{FLAG_CRASHED, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, VehicleState};
 
 /// Gravité (m/s²).
@@ -47,6 +48,7 @@ pub fn step(
     };
     let mut next = match params {
         VehicleParams::Car(p) => step_wheeled(&Wheeled::car(p), state, input, ground, dt),
+        VehicleParams::RealCar(p) => step_real(p, state, input, ground, dt),
         VehicleParams::Moto(p) => step_wheeled(&Wheeled::moto(p), state, input, ground, dt),
         VehicleParams::Boat(p) => step_boat(p, state, input, ground, dt),
         VehicleParams::Plane(p) => step_plane(p, state, input, ground, dt),
@@ -60,6 +62,38 @@ pub fn step(
         hit_walls(params, &mut next, ground);
     }
     next
+}
+
+/// Voiture réaliste, mêlée au modèle « arcade » selon `RealCarParams::arcade`.
+fn step_real(
+    p: &RealCarParams,
+    state: &VehicleState,
+    input: MoveInput,
+    ground: &dyn Ground,
+    dt: f32,
+) -> VehicleState {
+    let mut real = crate::real::sim::step(p, state, input, ground, dt);
+    let mix = p.arcade.clamp(0.0, 1.0);
+    if mix > 0.0 {
+        let wheeled = Wheeled::car(&p.as_arcade(p.top_speed()));
+        let easy = step_wheeled(&wheeled, state, input, ground, dt);
+        real.position = real.position.lerp(easy.position, mix);
+        real.velocity = real.velocity.lerp(easy.velocity, mix);
+        let blend = |a: f32, b: f32| a + wrap_angle(b - a) * mix;
+        real.yaw = wrap_angle(blend(real.yaw, easy.yaw));
+        real.pitch = blend(real.pitch, easy.pitch);
+        real.roll = blend(real.roll, easy.roll);
+        real.yaw_rate += (easy.yaw_rate - real.yaw_rate) * mix;
+        real.steer += (easy.steer - real.steer) * mix;
+        real.car.pitch_rate *= 1.0 - mix;
+        real.car.roll_rate *= 1.0 - mix;
+        real.speed += (easy.speed - real.speed) * mix;
+        // Les roues suivent la vitesse mêlée, sinon elles patineraient sans fin.
+        for wheel in &mut real.car.wheel_speed {
+            *wheel += (real.speed / p.wheel_radius - *wheel) * mix;
+        }
+    }
+    real
 }
 
 /// Retire de la vitesse la part qui s'enfonce dans un mur de normale `normal` (à plat).
@@ -728,6 +762,7 @@ pub fn resting_height(params: &VehicleParams, ground: &dyn Ground, at: Vec2) -> 
     let h = ground.height(at.x, at.y);
     match params {
         VehicleParams::Car(p) => h + p.ride_height,
+        VehicleParams::RealCar(p) => h + p.ride_height,
         VehicleParams::Moto(p) => h + p.ride_height,
         VehicleParams::Boat(p) => ground
             .water_level(at.x, at.y)
