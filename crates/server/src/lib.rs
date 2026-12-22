@@ -310,8 +310,9 @@ impl GameServer {
         ] {
             replication.add(name, &engine.registry)?;
         }
-        // Phase 154 : chaleur visible et jets d'eau ; le calcul reste au serveur.
-        for name in ["Heat", "Spray"] {
+        // Phases 123, 154 et 156 : feux, explosions, chaleur visible et jets d'eau ; le calcul
+        // reste au serveur.
+        for name in ["Heat", "SmokeFire", "Spray"] {
             replication.add(name, &engine.registry)?;
         }
         se_vehicle::add_replication(&mut replication, &engine.registry)?;

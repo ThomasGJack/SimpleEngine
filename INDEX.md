@@ -242,6 +242,8 @@ Tests : `crates/liquid/tests/criterion.rs` (lois et critère), `crates/client/te
 | `room` | `crates/heat/src/room.rs` | `step` | Air d'une pièce : chaleur, oxygène, fumée, ouverture |
 | `authoring` | `crates/heat/src/authoring.rs` | `HeatRequest`, `RoomRequest`, `SprayRequest`, `Plan`, `heat_command`, `room_command`, `spray_command`, `describe_heat`, `describe_point`, `blackbody_report` | Commandes annulables communes au MCP, à Luau et à l'éditeur |
 
+Test en ligne des objets créés par MCP pendant la partie (ballon, vérin, explosion, feu) : `crates/server/tests/gaz_net.rs`.
+
 Tests : `crates/heat/tests/criterion.rs` (critère et vitesse), `crates/client/tests/heat154.rs` (critère rejoué par MCP, avec captures), `crates/server/tests/fire_net.rs` (même incendie chez 10 clients).
 ### destruction (`se_destruction`)
 
