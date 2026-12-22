@@ -427,6 +427,7 @@ impl Renderer3d {
             stratified: rts.path_stratified,
             adaptive: rts.path_adaptive,
             cached: rts.path_cache,
+            reuse: rts.path_reuse,
             still: capture,
             steady_view_proj,
         };

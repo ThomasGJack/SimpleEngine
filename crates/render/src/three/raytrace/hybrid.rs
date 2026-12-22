@@ -900,6 +900,7 @@ impl HybridTracer {
             clamp: req.clamp,
             stratified: false,
             cached: false,
+            reuse: None,
         });
         self.path_max = req.max_samples.max(1);
         self.accumulate(gpu, encoder, reference, tlas, req.samples_per_frame);

@@ -398,6 +398,8 @@ overrides!(
         path_adaptive: bool,
         /// Lumière des rebonds gardée dans le monde.
         path_cache: bool,
+        /// Tirages réemployés entre pixels voisins et entre images.
+        path_reuse: bool,
         /// Image entière en path tracing (référence).
         path_tracing: bool,
         /// Rebonds du path tracing (0 à 64).

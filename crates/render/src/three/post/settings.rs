@@ -783,6 +783,9 @@ pub struct RayTracingSettings {
     /// Avec `path_lighting`, garde dans le monde la lumière qui repart des surfaces rugueuses :
     /// un chemin s'arrête sur une case déjà connue au lieu de poursuivre ses rebonds.
     pub path_cache: bool,
+    /// Avec `path_lighting`, un pixel encore bruité profite des points éclairants trouvés par ses
+    /// voisins et par les images précédentes, revérifiés depuis sa place.
+    pub path_reuse: bool,
     /// Mode « référence » : l'image entière est path tracée et s'affine tant que la caméra
     /// ne bouge pas (GPU avec lecture des sommets touchés). Très lourd : à garder pour les
     /// vérifications de lumière et les captures.
@@ -813,6 +816,7 @@ impl Default for RayTracingSettings {
             path_stratified: true,
             path_adaptive: true,
             path_cache: true,
+            path_reuse: true,
             path_tracing: false,
             path_bounces: 3,
             path_max_samples: 1024,

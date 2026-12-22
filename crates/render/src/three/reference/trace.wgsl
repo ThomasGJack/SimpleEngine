@@ -26,6 +26,12 @@ struct Params {
     misc: vec4<f32>,
     // Cache de lumière : x : 1 s'il sert ; y : taille d'une case par mètre de distance.
     cache: vec4<f32>,
+    // Réemploi des tirages : vues sans gigue, maintenant et à l'image précédente ; caméra
+    // précédente, et w : 0 sans réemploi, 1 si les réservoirs sont à remplir, 2 s'ils sont aussi
+    // à lire.
+    steady_view_proj: mat4x4<f32>,
+    prev_view_proj: mat4x4<f32>,
+    prev_camera: vec4<f32>,
     brdf_table: array<vec4<u32>, 264>,
 };
 
@@ -71,11 +77,17 @@ struct Instance {
 @group(0) @binding(10) var specular_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(11) var direct_out: texture_storage_2d<rgba32float, write>;
 @group(0) @binding(12) var guide_out: texture_storage_2d<rgba32uint, write>;
-// Pixels à éclairer (`cs_plan`) ; un seul texel de côté : tous, à chaque image.
+// Pixels à éclairer (x), et ceux qui viennent d'apparaître (y), selon `cs_plan` ; un seul texel de côté : tous, à chaque image.
 @group(0) @binding(14) var plan_tex: texture_2d<f32>;
 // Cache de lumière, `CACHE_WORDS` mots par case : clé, dépôts de l'image (rgb, nombre), moyenne
 // (rgb, nombre), âge.
 @group(0) @binding(15) var<storage, read_write> cache: array<atomic<u32>>;
+// Réemploi des tirages (`reuse.wgsl`) : repère de l'image précédente, vitesse des objets,
+// réservoirs d'avant et de maintenant.
+@group(0) @binding(16) var past_guide: texture_2d<u32>;
+@group(0) @binding(17) var velocity_tex: texture_2d<f32>;
+@group(0) @binding(18) var<storage, read> past_reservoirs: array<u32>;
+@group(0) @binding(19) var<storage, read_write> reservoirs: array<u32>;
 
 const PI: f32 = 3.14159265;
 const FAR: f32 = 100000.0;
@@ -832,6 +844,27 @@ struct Deposit {
 };
 const DEPOSITS: u32 = 4u;
 
+// --- Réemploi des tirages ------------------------------------------------------------------
+
+//#reuse
+
+// Vrai dans `cs_light` quand les tirages servent aussi aux voisins.
+var<private> reusing: bool;
+
+// Premier rebond du chemin, tenu à part de la lumière de `first`.
+struct Found {
+    // Vrai si le premier rebond a été tiré sur une surface qui s'y prête.
+    asked: bool,
+    // Vrai si le point atteint peut servir ailleurs : vu directement, et mat.
+    usable: bool,
+    surface: Point,
+    material: BrdfView,
+    view: vec3<f32>,
+    pdf: f32,
+    sample: Reservoir,
+};
+var<private> found: Found;
+
 // --- Chemin -------------------------------------------------------------------------------
 
 fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
@@ -855,6 +888,12 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     first = First();
     var deposits: array<Deposit, DEPOSITS>;
     var deposit_count = 0u;
+    // Lumière du chemin en arrivant au premier rebond, et ce qu'il en revient à la caméra.
+    var bounce_before = vec3<f32>(0.0);
+    var bounce_through = vec3<f32>(1.0);
+    var awaiting = false;
+    found.asked = false;
+    found.usable = false;
     loop {
         let hit = trace_ray(origin, dir, FAR, MASK_ALL);
         if leaving {
@@ -862,6 +901,13 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             first.reflected_t = select(FAR * 0.5, hit.t, hit.found);
         }
         if !hit.found {
+            if awaiting {
+                found.usable = true;
+                found.sample.sky = true;
+                found.sample.at = dir;
+                bounce_before = radiance;
+                bounce_through = through;
+            }
             radiance += through * sky(dir);
             break;
         }
@@ -875,6 +921,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
         let veil = skip_alpha && !first.seen && s.shading != 4u && (instances[hit.instance].mesh.w & 1u) != 0u;
         if veil || (s.alpha < 1.0 && rand() >= s.alpha) {
             crossings += 1u;
+            awaiting = false;
             if crossings > MAX_CROSSINGS {
                 break;
             }
@@ -892,6 +939,17 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 weight = last_pdf / (last_pdf + light);
             }
             radiance += through * s.emission * weight;
+        }
+        if awaiting {
+            awaiting = false;
+            if s.shading < 4u && s.roughness >= REUSE_ROUGHNESS {
+                found.usable = true;
+                found.sample.sky = false;
+                found.sample.at = s.position;
+                found.sample.normal = s.geometric;
+                bounce_before = radiance;
+                bounce_through = through;
+            }
         }
         let is_first = !first.seen;
         if is_first {
@@ -1028,6 +1086,14 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             share = diffuse_share(m, s.normal, v, l);
             before = radiance;
             leaving = reflected;
+            if reusing && m.roughness >= REUSE_ROUGHNESS {
+                awaiting = true;
+                found.asked = true;
+                found.surface = s;
+                found.material = m;
+                found.view = v;
+                found.pdf = pdf;
+            }
         }
         through *= material_eval(m, s, v, l) / pdf;
         let strongest = max(through.r, max(through.g, through.b));
@@ -1053,7 +1119,12 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
         cache_add(deposits[i].at, (radiance - deposits[i].before) / deposits[i].through);
     }
     if first.seen {
-        let rest = radiance - before;
+        var rest = radiance - before;
+        if found.usable {
+            let bounced = radiance - bounce_before;
+            found.sample.light = bounded(bounced / max(bounce_through, vec3<f32>(1e-6)));
+            rest -= bounced;
+        }
         first.diffuse += rest * share;
         first.specular += rest * (1.0 - share);
     }
@@ -1140,6 +1211,11 @@ fn turn_of(p: vec2<u32>) -> u32 {
     return u32(textureLoad(plan_tex, vec2<i32>(p), 0).x);
 }
 
+// Vrai si `cs_plan` n'a presque rien retrouvé des images précédentes pour ce pixel.
+fn is_fresh(p: vec2<u32>) -> bool {
+    return textureDimensions(plan_tex).x > 1u && textureLoad(plan_tex, vec2<i32>(p), 0).y > 0.5;
+}
+
 fn light_pixel(id: vec2<u32>, turn: u32) {
     if id.x >= params.size.x || id.y >= params.size.y {
         return;
@@ -1148,6 +1224,8 @@ fn light_pixel(id: vec2<u32>, turn: u32) {
     let lit = turn > 0u;
     surface_only = !lit;
     cached = params.cache.x > 0.5;
+    reusing = params.prev_camera.w > 0.5;
+    let fresh = reusing && is_fresh(id);
     let count = max(params.size.w, 1u);
     var center: First;
     var diffuse = vec3<f32>(0.0);
@@ -1172,6 +1250,9 @@ fn light_pixel(id: vec2<u32>, turn: u32) {
         let far = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
         let dir = normalize(far.xyz / far.w - params.camera.xyz);
         let all_light = path(params.camera.xyz, dir);
+        if reusing {
+            reuse_light(vec2<i32>(id), uv, dir, lit, fresh);
+        }
         if !center.seen && first.seen {
             // Image isolée : un objet qui ne couvre pas le centre du pixel compte aussi.
             center = first;

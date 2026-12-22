@@ -22,7 +22,8 @@ struct Params {
     // Taille (l, h), pas du filtre (px), tirages par image × 2 + 1 si la vitesse des objets est
     // connue.
     size: vec4<u32>,
-    // x : numéro de l'image ; y : 1 si ni la vue ni la scène ne changent.
+    // x : numéro de l'image ; y : 1 si ni la vue ni la scène ne changent ;
+    // z : 1 si les pixels bien connus attendent leur tour.
     pace: vec4<u32>,
 };
 
@@ -149,28 +150,33 @@ fn recall(uv: vec2<f32>, g: Guide, t: f32) -> Past {
 // Pixels à calculer (x : 1, 2 ou 4 si leur tour revient toutes les 1, 2 ou 4 images ; 0 : pas à
 // cette image) : ceux que l'image précédente ne connaît pas ou mal, et une part des
 // autres, à tour de rôle : la moitié, le quart quand rien ne bouge et que la moyenne est longue.
+// y : 1 si le pixel vient d'apparaître.
 @compute @workgroup_size(8, 8)
 fn cs_plan(@builtin(global_invocation_id) id: vec3<u32>) {
     if any(id.xy >= params.size.xy) {
         return;
     }
     let p = vec2<i32>(id.xy);
-    textureStore(state_out, p, vec4<f32>(turn_of(p), 0.0, 0.0, 0.0));
+    textureStore(state_out, p, vec4<f32>(turn_of(p), 0.0, 0.0));
 }
 
 // Grain relatif sous lequel un pixel n'est plus calculé qu'à son tour.
 const CALM_GRAIN: f32 = 0.12;
+// Tirages en dessous desquels un pixel vient d'apparaître.
+const FRESH: f32 = 4.0;
+const NEW: vec2<f32> = vec2<f32>(1.0, 1.0);
+const ALWAYS: vec2<f32> = vec2<f32>(1.0, 0.0);
 
-fn turn_of(p: vec2<i32>) -> f32 {
+fn turn_of(p: vec2<i32>) -> vec2<f32> {
     let depth = textureLoad(depth_tex, p, 0).r;
     if params.camera.w > 0.5 || depth >= 1.0 {
-        return 1.0;
+        return NEW;
     }
     let uv = pixel_uv(p);
     let w = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
     let world = w.xyz / w.w;
     if (params.prev_view_proj * vec4<f32>(world, 1.0)).w <= 0.0 {
-        return 1.0;
+        return NEW;
     }
     var from_uv = uv + shift(world);
     if (params.size.w & 1u) != 0u {
@@ -178,17 +184,20 @@ fn turn_of(p: vec2<i32>) -> f32 {
     }
     let q = vec2<i32>(floor(from_uv * vec2<f32>(params.size.xy)));
     if any(q < vec2<i32>(0)) || any(q >= vec2<i32>(params.size.xy)) {
-        return 1.0;
+        return NEW;
     }
     let old = read_guide(textureLoad(past_guide, q, 0));
     let t = distance(world, params.prev_camera.xyz);
     if !old.known || abs(old.t - t) > 0.03 * t + 0.02 {
-        return 1.0;
+        return NEW;
     }
     let state = textureLoad(past_state, q, 0);
     let count = min(state.x, state.y);
-    if count < 8.0 {
-        return 1.0;
+    if count < FRESH {
+        return NEW;
+    }
+    if count < 8.0 || params.pace.z == 0u {
+        return ALWAYS;
     }
     // Grain qui reste dans la moyenne, rapporté à la lumière du pixel : trop fort, le pixel a
     // encore besoin de tous ses tirages.
@@ -197,14 +206,14 @@ fn turn_of(p: vec2<i32>) -> f32 {
     let l = vec2<f32>(luminance(d.rgb), luminance(s.rgb));
     let spread = sqrt(max(vec2<f32>(d.a, s.a) - l * l, vec2<f32>(0.0)) / state.xy);
     if spread.x + spread.y > CALM_GRAIN * (l.x + l.y) + 1e-4 {
-        return 1.0;
+        return ALWAYS;
     }
     let turn = params.pace.x;
     let at = vec2<u32>(p);
     if params.pace.y == 0u || count < 64.0 {
-        return select(0.0, 2.0, ((at.x + at.y + turn) & 1u) == 0u);
+        return vec2<f32>(select(0.0, 2.0, ((at.x + at.y + turn) & 1u) == 0u), 0.0);
     }
-    return select(0.0, 4.0, ((at.x + at.y) & 1u) + 2u * (at.y & 1u) == (turn & 3u));
+    return vec2<f32>(select(0.0, 4.0, ((at.x + at.y) & 1u) + 2u * (at.y & 1u) == (turn & 3u)), 0.0);
 }
 
 // État : x tirages accumulés (diffus), y (reflet), z distance du point reflété (0 : inconnue),
@@ -382,6 +391,9 @@ fn cs_variance(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(specular_out, p, vec4<f32>(specular.rgb, variance.y));
 }
 
+// Grain relatif sous lequel un pixel n'est plus filtré.
+const FINE_GRAIN: f32 = 0.05;
+
 @compute @workgroup_size(8, 8)
 fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     if any(id.xy >= params.size.xy) {
@@ -409,16 +421,29 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
             vw += k;
         }
     }
-    let spread = 2.0 * sqrt(v / vw) + vec2<f32>(1e-4);
+    let grain = sqrt(v / vw);
     let l = vec2<f32>(luminance(diffuse.rgb), luminance(specular.rgb));
+    // Grain invisible : la moyenne des voisins n'enlèverait que du détail.
+    if all(grain <= FINE_GRAIN * l + vec2<f32>(1e-4)) {
+        textureStore(diffuse_out, p, diffuse);
+        textureStore(specular_out, p, specular);
+        return;
+    }
+    let spread = 2.0 * grain + vec2<f32>(1e-4);
     let step = i32(params.size.z);
-    let kernel = array<f32, 3>(0.375, 0.25, 0.0625);
+    // 25 voisins au premier passage, puis 9 : les suivants ne lissent que le grain large.
+    let wide = step == 1;
+    let reach = select(1, 2, wide);
+    var kernel = array<f32, 3>(0.5, 0.25, 0.0);
+    if wide {
+        kernel = array<f32, 3>(0.375, 0.25, 0.0625);
+    }
     let own = kernel[0] * kernel[0];
     var sum_d = diffuse * vec4<f32>(vec3<f32>(own), own * own);
     var sum_s = specular * vec4<f32>(vec3<f32>(own), own * own);
     var total = vec2<f32>(own);
-    for (var y = -2; y <= 2; y++) {
-        for (var x = -2; x <= 2; x++) {
+    for (var y = -reach; y <= reach; y++) {
+        for (var x = -reach; x <= reach; x++) {
             if x == 0 && y == 0 {
                 continue;
             }
