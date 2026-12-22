@@ -149,6 +149,27 @@ impl Grid {
         }
     }
 
+    /// Coin du bloc `n`, en cellules du monde.
+    pub fn corner(&self, n: usize) -> IVec3 {
+        self.corners[n]
+    }
+
+    /// Normale de la paroi où une goutte est posée, zéro en l'air.
+    pub fn rests(&self, at: Vec3) -> Vec3 {
+        let q = at / self.cell;
+        match self.block_at(q.floor().as_ivec3()) {
+            VOID => Vec3::ZERO,
+            home => {
+                let (far, normal) = self.patch(home as usize).wall_near(q);
+                if far < 0.8 * self.cell {
+                    normal
+                } else {
+                    Vec3::ZERO
+                }
+            }
+        }
+    }
+
     /// Distance à la paroi au centre de la cellule `i`.
     pub fn wall_at_center(&self, i: usize) -> f32 {
         self.wall[i][4]
@@ -169,7 +190,7 @@ impl Grid {
     }
 
     /// Numéro de la cellule `c` du monde ; dans le bloc vide si elle n'existe pas.
-    fn index_of(&self, c: IVec3) -> usize {
+    pub fn index_of(&self, c: IVec3) -> usize {
         self.block_at(c) as usize * BLOCK + place_in(c.rem_euclid(IVec3::splat(SIDE)))
     }
 

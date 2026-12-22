@@ -9,11 +9,13 @@
 mod grid;
 mod matter;
 mod pressure;
+mod skin;
 mod viscous;
 
 use glam::{IVec3, Vec3};
 
 pub use matter::{Cooling, Liquid, Thickness};
+pub use skin::{Skin, SkinPoint};
 
 use grid::Grid;
 
@@ -78,6 +80,8 @@ pub struct Bulk {
     /// Particules sorties depuis le début : elle fixe leur place dans le bec.
     released: u32,
     effort: Effort,
+    /// Durée du dernier pas (s).
+    last: f32,
 }
 
 /// Suite bien répartie entre 0 et 1.
@@ -99,6 +103,7 @@ impl Bulk {
             owed: Vec::new(),
             released: 0,
             effort: Effort::default(),
+            last: 0.0,
         }
     }
 
@@ -240,6 +245,7 @@ impl Bulk {
         let pressure = lap();
         self.grid
             .carry(&mut self.parcels, &self.liquid, (self.gravity, dt));
+        self.last = dt;
         self.effort = Effort {
             cells: self.grid.liquid_cells(),
             pressure_rounds,
