@@ -11,6 +11,7 @@ use se_ecs::{ComponentRegistry, EcsError};
 use se_net::MoveInput;
 use serde::{Deserialize, Serialize};
 
+use crate::damage::{VehicleDamage, VehicleDebris, VehicleShell};
 use crate::error::VehicleError;
 use crate::land::rail::RailTrack;
 use crate::land::state::Rigging;
@@ -239,6 +240,9 @@ pub fn register_vehicle_components(registry: &mut ComponentRegistry) -> Result<(
     registry.register::<VehicleControls>("VehicleControls")?;
     registry.register::<VehicleAi>("VehicleAi")?;
     registry.register::<Rigging>("VehicleRigging")?;
+    registry.register::<VehicleDamage>("VehicleDamage")?;
+    registry.register::<VehicleShell>("VehicleShell")?;
+    registry.register::<VehicleDebris>("VehicleDebris")?;
     registry.register::<RailTrack>("RailTrack")?;
     Ok(())
 }

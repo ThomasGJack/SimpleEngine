@@ -183,6 +183,9 @@ impl GameServer {
             world_persistence,
         } = setup;
         let mut engine = Engine::new(config.tick_rate)?;
+        // Pour les systèmes qui lisent un modèle sans connaître le dossier du jeu (pièces
+        // d'une voiture qui se casse).
+        se_core::register_asset_root(asset_root_of(config));
         // Terrain solide (phase 114), avant la physique du même tick.
         se_terrain::install_terrain_solids(&mut engine, asset_root_of(config))?;
         // Physique calculée côté serveur (phase 15) ; enregistre aussi ses composants de scène.

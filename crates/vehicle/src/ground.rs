@@ -14,6 +14,7 @@ use bevy_ecs::resource::Resource;
 use glam::{DVec3, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
+use crate::damage::CrashLog;
 use crate::land::rail::Rail;
 use crate::surface::Surface;
 
@@ -108,6 +109,12 @@ pub trait Ground: Send + Sync {
         let _ = (from, delta, radius);
         None
     }
+
+    /// Où noter les chocs contre les murs, pour plier la tôle. Par défaut : nulle part (le
+    /// conducteur qui prédit n'en décide pas).
+    fn crash_log(&self) -> Option<&CrashLog> {
+        None
+    }
 }
 
 /// Un sol lu depuis l'altitude d'un véhicule.
@@ -151,6 +158,10 @@ impl Ground for AtLevel<'_> {
 
     fn warmth(&self, at: Vec3) -> f32 {
         self.ground.warmth(at)
+    }
+
+    fn crash_log(&self) -> Option<&CrashLog> {
+        self.ground.crash_log()
     }
 
     fn icing(&self, at: Vec3) -> f32 {

@@ -43,7 +43,9 @@ Suffixes : `fl` avant gauche, `fr` avant droit, `rl` arrière gauche, `rr` arri�
 
 Seul `body` est utile à toutes les voitures. Une pièce absente ne se casse pas, et un nom inconnu suit la caisse.
 
-Un détail fixé à une pièce porte le nom de cette pièce, un point, puis ce qu'on veut : `door_fl.handle`, `hood.badge`, `bumper_front.plate`. Il tombe et se plie avec elle. Un numéro ajouté par Blender (`hood.001`) ne gêne pas. Les noms français sont compris aussi : `capot`, `coffre`, `porte_avg`, `pare_chocs_av`, `aile_avg`, `roue_avg`, `pare_brise`, `lunette`, `phare_g`, `feu_g`, `retro_g`.
+Un détail fixé à une pièce porte le nom de cette pièce, un point, puis ce qu'on veut : `door_fl.handle`, `hood.badge`, `bumper_front.plate`. Il tombe et se plie avec elle. Un numéro ajouté par Blender (`hood.001`) ne gêne pas. Les noms français sont compris aussi : `caisse`, `capot`, `coffre`, `portiere_avg` (`avd`, `arg`, `ard`), `parechocs_av`, `parechocs_ar`, `aile_avg`, `roue_avg`, `pare_brise`, `lunette`, `vitre_avg`, `phare_g`, `phare_d`, `feu_g`, `retro_g`, `aileron`, `interieur`, `moteur`.
+
+Un objet qui regroupe plusieurs pièces (`vitres`, `phares`, `feux`, `roues`) est séparé d'après la place de chaque morceau, si les morceaux ne sont pas reliés entre eux.
 
 La vitre d'une portière la suit : `window_fl` s'ouvre et tombe avec `door_fl`.
 

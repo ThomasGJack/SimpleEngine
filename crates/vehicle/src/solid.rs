@@ -13,6 +13,7 @@ use se_physics::{
 };
 
 use crate::components::Vehicle;
+use crate::damage::CrashLog;
 use crate::ground::{Ground, GroundResource, read_between};
 use crate::land::rail::{Rail, Rails};
 use crate::params::{VehicleKind, VehicleParams};
@@ -54,6 +55,7 @@ pub struct WorldGround<'a> {
     base: GroundResource,
     exclude: Option<Entity>,
     origin: DVec3,
+    crashes: Option<&'a CrashLog>,
 }
 
 impl<'a> WorldGround<'a> {
@@ -72,6 +74,7 @@ impl<'a> WorldGround<'a> {
                 .unwrap_or_default(),
             exclude: vehicle,
             origin: DVec3::ZERO,
+            crashes: None,
         }
     }
 
@@ -108,6 +111,15 @@ impl<'a> WorldGround<'a> {
         Self {
             origin: near_origin(position),
             ..Self::new(world, vehicle)
+        }
+    }
+
+    /// Le même sol, qui note les chocs contre les murs dans `log`.
+    #[must_use]
+    pub fn noting(self, log: &'a CrashLog) -> Self {
+        Self {
+            crashes: Some(log),
+            ..self
         }
     }
 
@@ -169,6 +181,10 @@ fn solid_layers() -> CollisionMask {
 impl Ground for WorldGround<'_> {
     fn origin(&self) -> DVec3 {
         self.origin
+    }
+
+    fn crash_log(&self) -> Option<&CrashLog> {
+        self.crashes
     }
 
     /// Sans altitude de référence, seul le terrain compte (pas le toit des bâtiments).

@@ -15,6 +15,8 @@ use crate::collide::vehicle_collisions;
 use crate::components::{
     ScriptedMotion, Seated, Seats, Vehicle, VehicleAi, VehicleControls, register_vehicle_components,
 };
+use crate::damage::step::{Crashes, damage_system};
+use crate::damage::{Crash, CrashLog};
 use crate::ground::GroundResource;
 use crate::land::rail::RailTrack;
 use crate::land::{Rigging, refresh, refresh_rails};
@@ -90,9 +92,21 @@ pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) 
     let Some((vehicle, state)) = ready(world, entity) else {
         return;
     };
-    let ground = WorldGround::around(world, Some(entity), state.exact());
+    let log = CrashLog::default();
+    let ground = WorldGround::around(world, Some(entity), state.exact()).noting(&log);
     let next = step(&vehicle.params, &state, input, &ground, dt);
     settle(world, entity, next);
+    note(world, entity, log.into_inner());
+}
+
+/// Garde les chocs d'un pas pour la casse, à la fin du tick.
+fn note(world: &mut World, entity: Entity, crashes: Vec<Crash>) {
+    if !crashes.is_empty() {
+        world
+            .get_resource_or_insert_with(Crashes::default)
+            .0
+            .extend(crashes.into_iter().map(|c| (entity, c)));
+    }
 }
 
 /// Pas d'un véhicule sans conducteur réseau, calculé sans rien écrire dans le monde.
@@ -104,6 +118,7 @@ struct Job {
     input: MoveInput,
     substeps: u32,
     dt: f32,
+    crashes: Vec<Crash>,
 }
 
 impl Job {
@@ -112,8 +127,10 @@ impl Job {
             let ground = WorldGround::new(world, Some(self.entity));
             self.input = ai_input(ai, &self.vehicle.params, &self.state, &ground);
         }
+        let log = CrashLog::default();
         for _ in 0..self.substeps {
-            let ground = WorldGround::around(world, Some(self.entity), self.state.exact());
+            let ground =
+                WorldGround::around(world, Some(self.entity), self.state.exact()).noting(&log);
             self.state = step(
                 &self.vehicle.params,
                 &self.state,
@@ -122,6 +139,7 @@ impl Job {
                 self.dt,
             );
         }
+        self.crashes = log.into_inner();
     }
 }
 
@@ -199,6 +217,7 @@ pub fn vehicle_step_system(world: &mut World) {
                 .map_or_else(MoveInput::default, |c| c.input()),
             substeps,
             dt: dt * ticks as f32 / substeps as f32,
+            crashes: Vec::new(),
         });
     }
     // Un véhicule ne lit que le décor fixe et le vent, jamais ses voisins : l'ordre et le
@@ -207,11 +226,13 @@ pub fn vehicle_step_system(world: &mut World) {
     se_core::par_for_each_mut(&mut jobs, 4, |_, job| job.run(shared));
     for job in jobs {
         settle(world, job.entity, job.state);
+        note(world, job.entity, job.crashes);
         if let Some(ai) = job.ai {
             world.entity_mut(job.entity).insert(ai);
         }
     }
     vehicle_collisions(world, dt);
+    damage_system(world);
     place_passengers(world);
     refresh(world);
     crate::wash::update_washes(world, |_| 0.0);
@@ -315,6 +336,7 @@ pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
         .copied()
         .unwrap_or_default();
     install_physics3d(engine, physics)?;
+    engine.world.init_resource::<se_physics::BulletImpacts>();
     engine.add_fixed_systems(vehicle_step_system);
     engine.add_fixed_systems(crate::wake::wake_system);
     Ok(())
@@ -338,7 +360,13 @@ pub fn install_server(engine: &mut Engine) -> Result<(), EcsError> {
 }
 
 /// Composants de véhicule répliqués vers les clients (le conducteur relit les paramètres).
-pub const REPLICATED_COMPONENTS: &[&str] = &["Vehicle", "VehicleRigging", "RailTrack"];
+pub const REPLICATED_COMPONENTS: &[&str] = &[
+    "Vehicle",
+    "VehicleRigging",
+    "RailTrack",
+    "VehicleDamage",
+    "VehicleDebris",
+];
 
 /// Ajoute les composants de véhicule à la réplication.
 ///

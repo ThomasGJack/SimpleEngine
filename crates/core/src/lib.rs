@@ -28,8 +28,8 @@ pub use animation::advance_animators;
 pub use asset_ids::{
     ASSET_ID_PREFIX, ASSET_INDEX_FILE, AssetChange, AssetIndex, AssetMeta, AssetScan, ImportOutput,
     ImportRecord, ImportSettings, IndexEntry, META_EXTENSION, META_VERSION, ScannedAsset,
-    asset_filter, asset_path, content_hash, forget_asset_index, is_asset_id, is_tracked, meta_path,
-    register_asset_root, scan_assets,
+    asset_filter, asset_path, content_hash, declared_asset, forget_asset_index, is_asset_id,
+    is_tracked, meta_path, register_asset_root, scan_assets,
 };
 pub use engine::{
     DEFAULT_TICK_RATE, Engine, FixedStep, KnownComponents, PressedKeys, SystemStatus, Tick,

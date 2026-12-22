@@ -25,6 +25,8 @@ use crate::controls::{
     BUTTON_HANDBRAKE, BUTTON_JUMP, BUTTON_SLOW, BUTTON_SPRINT, BUTTON_THROTTLE_DOWN,
     BUTTON_THROTTLE_UP, BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT,
 };
+use crate::damage::crush::absorbed;
+use crate::damage::{Crash, crushed};
 use crate::ground::{AtLevel, Ground, water_depth};
 use crate::impact::hit_wall;
 use crate::land::drive::{step_bike, step_train};
@@ -137,7 +139,8 @@ fn step_real(
 }
 
 /// Retire de la vitesse la part qui s'enfonce dans un mur de normale `normal` (à plat).
-fn lose_speed_into(state: &mut VehicleState, normal: Vec2) {
+/// Renvoie la vitesse perdue (m/s).
+fn lose_speed_into(state: &mut VehicleState, normal: Vec2) -> f32 {
     let into = state.velocity.x * normal.x + state.velocity.z * normal.y;
     if into < 0.0 {
         state.velocity.x -= normal.x * into;
@@ -146,7 +149,87 @@ fn lose_speed_into(state: &mut VehicleState, normal: Vec2) {
         let limit = state.ground_speed();
         state.speed = state.speed.clamp(-limit, limit);
     }
+    (-into).max(0.0)
 }
+
+/// Un mur arrête le véhicule au point `at` : vitesse perdue, dégâts, tôle à plier. La face
+/// touchée reste contre le mur : la caisse avance de ce que la tôle vient de perdre.
+fn meet_wall(
+    params: &VehicleParams,
+    state: &mut VehicleState,
+    at: Vec2,
+    normal: Vec2,
+    ground: &dyn Ground,
+) {
+    let (energy, jolt) = if params.breaks() {
+        let before = crushed(params, state);
+        let hit = hit_wall(params, state, at, normal);
+        let after = crushed(params, state);
+        let (ahead, _) = heading(state.yaw);
+        let facing = -(ahead.x * normal.x + ahead.z * normal.y);
+        let lost =
+            (after.0 - before.0) * facing.max(0.0) + (after.1 - before.1) * (-facing).max(0.0);
+        state.position.x -= normal.x * lost;
+        state.position.z -= normal.y * lost;
+        hit
+    } else {
+        let lost = lose_speed_into(state, normal);
+        (absorbed(lost, 1.0 / params.mass().max(1.0)), lost)
+    };
+    if let Some(log) = ground.crash_log()
+        && jolt > NOTED_JOLT
+    {
+        log.push(wall_crash(state, at, normal, (energy, jolt), ground));
+    }
+}
+
+/// Choc noté dans le repère du véhicule, avec la largeur de l'obstacle autour du contact.
+fn wall_crash(
+    state: &VehicleState,
+    at: Vec2,
+    normal: Vec2,
+    (energy, jolt): (f32, f32),
+    ground: &dyn Ground,
+) -> Crash {
+    /// Pas et portée de la recherche des bords de l'obstacle (m).
+    const STEP: f32 = 0.12;
+    const FAR: usize = 20;
+    let back = state.rotation().inverse();
+    let push = back * Vec3::new(normal.x, 0.0, normal.y);
+    // Même sens que la bande de l'enfoncement (`strike::dent_of`).
+    let side = Vec3::new(normal.x, 0.0, normal.y).cross(Vec3::Y);
+    let side = Vec2::new(side.x, side.z);
+    let solid = |s: f32| {
+        [0.08, 0.3].into_iter().any(|deep| {
+            let p = at + side * s - normal * deep;
+            ground.push_out(p, 0.04).distance_squared(p) > 1e-8
+        })
+    };
+    let edge = |way: f32| {
+        let mut last = 0.0;
+        for i in 1..=FAR {
+            let s = i as f32 * STEP;
+            // Un mur de blocs a des joints : un trou d'un pas ne l'arrête pas.
+            if solid(way * s) {
+                last = s;
+            } else if s - last > 2.0 * STEP {
+                break;
+            }
+        }
+        way * (last + 0.5 * STEP)
+    };
+    Crash {
+        at: back * (Vec3::new(at.x, state.position.y, at.y) - state.position),
+        push,
+        energy,
+        jolt,
+        reach: (edge(-1.0), edge(1.0)),
+        band: None,
+    }
+}
+
+/// Changement de vitesse (m/s) sous lequel un frottement ne compte pas comme un choc.
+const NOTED_JOLT: f32 = 1.0;
 
 /// Un véhicule rapide franchit plusieurs mètres par pas : son avant est balayé sur tout le
 /// trajet pour qu'il ne passe pas à travers un mur mince (phase 114).
@@ -162,19 +245,18 @@ fn stop_at_walls(
         return;
     }
     let (fwd, _) = heading(before.yaw);
-    let reach = (params.length() * 0.5 - radius).max(0.0);
-    let lead = fwd * (reach * delta.dot(fwd).signum());
+    let along = delta.dot(fwd);
+    let lost = crushed(params, before);
+    let lost = if along < 0.0 { lost.1 } else { lost.0 };
+    let reach = (params.length() * 0.5 - radius - lost).max(0.0);
+    let lead = fwd * (reach * along.signum());
     if let Some((fraction, normal)) = ground.sweep(before.position + lead, delta, radius * 0.5) {
         next.position.x = before.position.x + delta.x * fraction;
         next.position.z = before.position.z + delta.z * fraction;
         let normal = Vec2::new(normal.x, normal.z).normalize_or_zero();
-        if params.breaks() {
-            let nose = next.position + lead;
-            let at = Vec2::new(nose.x, nose.z) - normal * (radius * 0.5);
-            hit_wall(params, next, at, normal);
-        } else {
-            lose_speed_into(next, normal);
-        }
+        let nose = next.position + lead;
+        let at = Vec2::new(nose.x, nose.z) - normal * (radius * 0.5);
+        meet_wall(params, next, at, normal, ground);
     }
 }
 
@@ -201,8 +283,10 @@ fn crash_on_walls(
 /// des obstacles de [`Ground::push_out`] et perd la vitesse qui l'y enfonçait.
 fn hit_walls(params: &VehicleParams, state: &mut VehicleState, ground: &dyn Ground) {
     let radius = (params.width() * 0.5).max(0.3);
-    let reach = (params.length() * 0.5 - radius).max(0.0);
     for side in [1.0, -1.0] {
+        let lost = crushed(params, state);
+        let lost = if side < 0.0 { lost.1 } else { lost.0 };
+        let reach = (params.length() * 0.5 - radius - lost).max(0.0);
         let (fwd, _) = heading(state.yaw);
         let disc = state.position + fwd * (reach * side);
         let at = Vec2::new(disc.x, disc.z);
@@ -213,11 +297,7 @@ fn hit_walls(params: &VehicleParams, state: &mut VehicleState, ground: &dyn Grou
         state.position.x += push.x;
         state.position.z += push.y;
         let normal = push.normalize_or_zero();
-        if params.breaks() {
-            hit_wall(params, state, at + push - normal * radius, normal);
-        } else {
-            lose_speed_into(state, normal);
-        }
+        meet_wall(params, state, at + push - normal * radius, normal, ground);
     }
 }
 

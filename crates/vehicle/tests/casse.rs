@@ -1,0 +1,285 @@
+//! Voitures qui se cassent, du choc à la pièce sur la route, dans une vraie partie.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use bevy_ecs::entity::Entity;
+use glam::{Vec2, Vec3};
+use se_command::EntityId;
+use se_core::Engine;
+use se_ecs::{Model3d, Transform3d};
+use se_physics::{BodyKind, Collider3d, ColliderShape3d, CollisionLayer, RigidBody3d};
+use se_vehicle::damage::parts::usual_place;
+use se_vehicle::damage::{Role, step::body_box};
+use se_vehicle::{
+    EngineTrouble, RealCarParams, Vehicle, VehicleControls, VehicleDamage, VehicleDebris,
+    VehicleKind, VehicleParams, VehicleShell, VehicleState,
+};
+
+/// En-tête de `.glb` qui nomme toutes les pièces d'une berline : la casse n'en lit pas plus.
+fn named_car() -> String {
+    static MADE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    MADE.get_or_init(write_car).clone()
+}
+
+fn write_car() -> String {
+    let params = VehicleParams::RealCar(RealCarParams::preset("berline").unwrap());
+    let (low, high) = body_box(&params);
+    let (mut nodes, mut meshes, mut accessors) = (Vec::new(), Vec::new(), Vec::new());
+    for role in Role::ALL {
+        let place = usual_place(role, low, high);
+        let half = (place.high - place.low) * 0.5;
+        nodes.push(serde_json::json!({
+            "name": role.name(), "mesh": meshes.len(),
+            "translation": place.center().to_array()
+        }));
+        meshes.push(serde_json::json!({
+            "primitives": [{ "attributes": { "POSITION": accessors.len() } }]
+        }));
+        accessors.push(serde_json::json!({ "min": (-half).to_array(), "max": half.to_array() }));
+    }
+    let list: Vec<usize> = (0..nodes.len()).collect();
+    let doc = serde_json::json!({
+        "scene": 0, "scenes": [{ "nodes": list }],
+        "nodes": nodes, "meshes": meshes, "accessors": accessors
+    });
+    let text = doc.to_string().into_bytes();
+    let mut glb = b"glTF".to_vec();
+    for n in [2, 20 + text.len() as u32, text.len() as u32, 0x4E4F_534A] {
+        glb.extend(n.to_le_bytes());
+    }
+    glb.extend(text);
+    let dir = std::env::temp_dir().join(format!("se_casse_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = "berline.glb".to_owned();
+    std::fs::write(dir.join(&file), glb).unwrap();
+    se_core::register_asset_root(dir);
+    file
+}
+
+fn game() -> Engine {
+    let mut e = Engine::new(20.0).unwrap();
+    se_vehicle::install(&mut e).unwrap();
+    e
+}
+
+fn wall(e: &mut Engine, at: Vec3, half: Vec3) {
+    e.world.spawn((
+        Transform3d {
+            translation: at,
+            ..Transform3d::IDENTITY
+        },
+        Collider3d::new(ColliderShape3d::Box { half_extents: half })
+            .in_layer(CollisionLayer::Building),
+        RigidBody3d::new(BodyKind::Fixed),
+    ));
+}
+
+/// Berline lancée à `kmh`, moteur coupé.
+fn car(e: &mut Engine, id: u64, at: Vec2, yaw: f32, kmh: f32) -> Entity {
+    let model = named_car();
+    let params = VehicleParams::RealCar(RealCarParams::preset("berline").unwrap());
+    let v = kmh / 3.6;
+    let state = VehicleState {
+        position: Vec3::new(at.x, 0.5, at.y),
+        yaw,
+        velocity: Vec3::new(-yaw.sin(), 0.0, -yaw.cos()) * v,
+        speed: v,
+        ..VehicleState::default()
+    };
+    e.world
+        .spawn((
+            EntityId(id),
+            Vehicle {
+                params,
+                ..Vehicle::new(VehicleKind::Car)
+            },
+            Model3d::new(model),
+            state.transform(&Transform3d::IDENTITY),
+            state,
+        ))
+        .id()
+}
+
+fn run(e: &mut Engine, ticks: u32) {
+    e.run_ticks(u64::from(ticks));
+}
+
+fn debris(e: &mut Engine) -> Vec<(Role, Vec3)> {
+    e.world
+        .query::<(&VehicleDebris, &Transform3d)>()
+        .iter(&e.world)
+        .map(|(d, t)| (d.part, t.translation))
+        .collect()
+}
+
+#[test]
+fn a_wall_ruins_the_front_and_the_nose_stays_against_it() {
+    let mut e = game();
+    wall(&mut e, Vec3::new(0.0, 1.5, -11.0), Vec3::new(6.0, 1.5, 1.0));
+    let c = car(&mut e, 1, Vec2::ZERO, 0.0, 60.0);
+    run(&mut e, 6);
+    // Juste après le choc.
+    let mut nearest = f32::MAX;
+    for _ in 0..14 {
+        run(&mut e, 1);
+        nearest = nearest.min(e.world.get::<VehicleState>(c).unwrap().position.z);
+    }
+    let d = e.world.get::<VehicleDamage>(c).expect("des dégâts").clone();
+    let state = *e.world.get::<VehicleState>(c).unwrap();
+    assert!(state.car.damage[0] > 0.6, "{:?}", state.car.damage);
+    let deep = d.dents.iter().map(|d| d.depth).fold(0.0, f32::max);
+    assert!((0.45..0.95).contains(&deep), "{d:?}");
+    // Le mur est à z = −10 : l'avant plié y touche, à peu de chose près.
+    let params = &e.world.get::<Vehicle>(c).unwrap().params;
+    let nose = nearest - params.length() * 0.5 + deep;
+    assert!((nose + 10.0).abs() < 0.25, "avant à {nose}");
+    assert!(
+        d.is_gone(Role::BumperFront) && d.broken.has(Role::HeadlightL),
+        "{d:?}"
+    );
+    assert_ne!(d.engine, EngineTrouble::None);
+    let fallen = debris(&mut e);
+    assert!(
+        fallen.iter().any(|(r, _)| *r == Role::BumperFront),
+        "{fallen:?}"
+    );
+    run(&mut e, 40);
+    for (role, at) in debris(&mut e) {
+        assert!(
+            at.is_finite() && at.y > -0.5 && at.y < 3.0,
+            "{role:?} en {at}"
+        );
+    }
+}
+
+#[test]
+fn a_pole_bends_only_where_it_hits() {
+    let mut e = game();
+    wall(
+        &mut e,
+        Vec3::new(0.5, 1.5, -10.0),
+        Vec3::new(0.12, 1.5, 0.12),
+    );
+    let c = car(&mut e, 1, Vec2::ZERO, 0.0, 50.0);
+    run(&mut e, 30);
+    let d = e.world.get::<VehicleDamage>(c).expect("des dégâts").clone();
+    let dent = d.dents[0];
+    assert!(dent.width < 0.35, "{dent:?}");
+    assert!((dent.at.x - 0.5).abs() < 0.3, "{dent:?}");
+    assert!(d.broken.has(Role::HeadlightR) || dent.at.x < 0.5, "{d:?}");
+}
+
+#[test]
+fn two_cars_share_the_shock_and_the_armoured_one_bends_less() {
+    let mut e = game();
+    let a = car(&mut e, 1, Vec2::new(0.0, 12.0), 0.0, 60.0);
+    let b = car(&mut e, 2, Vec2::new(0.0, -12.0), std::f32::consts::PI, 60.0);
+    e.world.entity_mut(b).insert(VehicleShell {
+        stiffness: 3.0,
+        ..VehicleShell::default()
+    });
+    run(&mut e, 40);
+    let deep = |e: &Engine, c: Entity| {
+        e.world
+            .get::<VehicleDamage>(c)
+            .map_or(0.0, |d| d.dents.iter().map(|d| d.depth).fold(0.0, f32::max))
+    };
+    let (da, db) = (deep(&e, a), deep(&e, b));
+    assert!(da > 0.5 && db > 0.05 && db < 0.5 * da, "{da} {db}");
+}
+
+#[test]
+fn the_same_crash_gives_the_same_wreck() {
+    let wreck = || {
+        let mut e = game();
+        wall(&mut e, Vec3::new(1.0, 1.5, -11.0), Vec3::new(2.0, 1.5, 1.0));
+        let a = car(&mut e, 1, Vec2::ZERO, 0.2, 80.0);
+        car(&mut e, 2, Vec2::new(0.5, 9.0), 0.0, 90.0);
+        run(&mut e, 60);
+        let d = e.world.get::<VehicleDamage>(a).cloned();
+        (d, debris(&mut e))
+    };
+    assert_eq!(wreck(), wreck());
+}
+
+#[test]
+fn a_lost_wheel_drops_the_corner_and_a_repair_puts_it_back() {
+    let mut e = game();
+    let c = car(&mut e, 1, Vec2::ZERO, 0.0, 0.0);
+    run(&mut e, 40);
+    let level = *e.world.get::<VehicleState>(c).unwrap();
+    e.world
+        .get_mut::<VehicleState>(c)
+        .unwrap()
+        .car
+        .lose_wheel(0);
+    e.world.entity_mut(c).insert(VehicleControls::default());
+    run(&mut e, 60);
+    let fallen = *e.world.get::<VehicleState>(c).unwrap();
+    let corner = |s: &VehicleState| (s.position + s.rotation() * Vec3::new(-0.8, -0.3, -1.35)).y;
+    let (low, high) = (corner(&fallen), corner(&level));
+    assert!(low < high - 0.05, "{low} {high}");
+    assert!(low > -0.2 && fallen.position.is_finite(), "{low}");
+    let mut state = fallen;
+    let mut d = VehicleDamage::default();
+    d.gone.add(Role::WheelFl);
+    se_vehicle::damage::step::mend(&mut d, &mut state, None);
+    assert!(d.is_none() && state.car.burst == 0);
+}
+
+#[test]
+fn a_repaired_car_is_smooth_again_and_a_fire_ends() {
+    let mut e = game();
+    let c = car(&mut e, 1, Vec2::ZERO, 0.0, 0.0);
+    e.world.entity_mut(c).insert((
+        VehicleDamage {
+            engine: EngineTrouble::Fire,
+            ..VehicleDamage::default()
+        },
+        VehicleShell {
+            fire_seconds: 1.0,
+            ..VehicleShell::default()
+        },
+    ));
+    run(&mut e, 30);
+    let d = e.world.get::<VehicleDamage>(c).unwrap();
+    assert_eq!(d.engine, EngineTrouble::Burnt);
+    assert!(d.broken.has(Role::Windshield));
+    e.world.get_mut::<VehicleState>(c).unwrap().car.damage = [0.5, 0.0, 0.0, 0.0];
+    run(&mut e, 2);
+    e.world.get_mut::<VehicleState>(c).unwrap().car.damage = [0.0; 4];
+    run(&mut e, 2);
+    assert!(e.world.get::<VehicleDamage>(c).is_none());
+}
+
+#[test]
+fn pieces_on_the_road_are_counted_and_go_away() {
+    let mut e = game();
+    for i in 0..12 {
+        let x = i as f32 * 8.0;
+        wall(&mut e, Vec3::new(x, 1.5, -9.0), Vec3::new(3.0, 1.5, 1.0));
+        let c = car(&mut e, i + 1, Vec2::new(x, 0.0), 0.0, 130.0);
+        e.world.entity_mut(c).insert(VehicleShell {
+            debris_seconds: 3.0,
+            hold: 0.3,
+            ..VehicleShell::default()
+        });
+    }
+    run(&mut e, 20);
+    let count = debris(&mut e).len();
+    assert!((12..=80).contains(&count), "{count}");
+    run(&mut e, 60);
+    assert!(debris(&mut e).is_empty());
+}
+
+#[test]
+fn a_car_without_damage_stays_whole() {
+    let mut e = game();
+    wall(&mut e, Vec3::new(0.0, 1.5, -11.0), Vec3::new(6.0, 1.5, 1.0));
+    let c = car(&mut e, 1, Vec2::ZERO, 0.0, 90.0);
+    e.world.entity_mut(c).insert(VehicleShell {
+        enabled: false,
+        ..VehicleShell::default()
+    });
+    run(&mut e, 30);
+    assert!(e.world.get::<VehicleDamage>(c).is_none());
+}

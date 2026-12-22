@@ -19,12 +19,14 @@
 //! - [`naval`] / [`sonar`] / [`wake`] : tableau de bord, écoute et sillage des bateaux
 //!   (phase 168).
 //! - [`collide`] / [`impact`] : chocs entre véhicules et contre le décor.
+//! - [`damage`] : tôle froissée, pièces cassées et arrachées, feu du moteur.
 //! - [`models`] : modèles `.glb` simples générés sans dépendance.
 
 pub mod bots;
 pub mod collide;
 pub mod components;
 pub mod controls;
+pub mod damage;
 pub mod error;
 pub mod file;
 pub mod flight;
@@ -56,6 +58,10 @@ pub use collide::{VehicleHit, VehicleHits, vehicle_collisions};
 pub use components::{
     InputEdge, ScriptedMotion, Seated, Seats, Vehicle, VehicleAi, VehicleControls,
     register_vehicle_components, seat_offset,
+};
+pub use damage::{
+    EngineTrouble, VehicleDamage, VehicleDebris, VehicleShell,
+    step::{Crashes, damage_system},
 };
 pub use error::VehicleError;
 pub use file::{VEHICLE_TYPE_EXTENSION, VEHICLE_TYPE_VERSION, VehicleType, default_model_path};

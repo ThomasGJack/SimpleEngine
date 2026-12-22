@@ -442,7 +442,12 @@ fn take_bullets(world: &mut World, ruins: &mut Ruins) {
     else {
         return;
     };
-    for b in std::mem::take(&mut bullets.0) {
+    let shots = std::mem::take(&mut bullets.0);
+    // Les véhicules lisent les leurs.
+    let kept = |b: &&se_physics::BulletImpact| world.get::<KinematicMass>(b.entity).is_some();
+    let theirs = shots.iter().filter(kept).copied().collect();
+    world.insert_resource(BulletImpacts(theirs));
+    for b in shots {
         if world.get::<Breakable>(b.entity).is_some() || world.get::<Rubble>(b.entity).is_some() {
             let impact = Impact {
                 point: b.point,
@@ -479,7 +484,11 @@ pub fn before_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>)
             .get_resource::<BulletImpacts>()
             .is_some_and(|b| !b.0.is_empty())
         {
-            world.resource_mut::<BulletImpacts>().0.clear();
+            let mut bullets = world.remove_resource::<BulletImpacts>().unwrap_or_default();
+            bullets
+                .0
+                .retain(|b| world.get::<KinematicMass>(b.entity).is_some());
+            world.insert_resource(bullets);
         }
         return;
     }
