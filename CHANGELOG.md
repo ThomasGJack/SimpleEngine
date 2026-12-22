@@ -69,6 +69,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- **Monde sur plusieurs serveurs : changer de zone.** Un joueur qui atteignait le serveur suivant avant son propre état y revenait au point d'arrivée, les poches vides. Le serveur l'attend maintenant un instant.
 - **Mémoire du serveur.** L'historique des joueurs, qui sert à remettre quelqu'un dans un état passé, prenait plus de 1 Go avec 1000 joueurs et gardait ceux partis depuis longtemps. Il ne garde plus que ce qui a changé et oublie les absents.
 - **Cônes intégrés.** Le disque du dessous des cônes (sapins) était tourné vers l'intérieur et ne se voyait pas.
 - **Copies numérotées.** Une copie s'appelle « chaise 2 », « chaise 3 » au lieu de « chaise (copie) (copie) ».

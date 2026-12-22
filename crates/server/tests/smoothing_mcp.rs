@@ -47,7 +47,7 @@ fn an_ai_sets_the_smoothing_and_puts_it_back() {
         let error = ai.call_error("net_smoothing", json!({"max_delay_ms": 50}));
         assert!(error.contains("min_delay_ms = 100"), "{error}");
         let error = ai.call_error("net_probe", json!({"loss_percent": 80}));
-        assert!(error.contains("entre 0 et 50"), "{error}");
+        assert!(error.contains("0 à 50"), "{error}");
         let undone = ai.call("net_smoothing", set["previous"].clone());
         assert_eq!(undone["settings"], before["settings"]);
     });

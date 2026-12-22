@@ -392,7 +392,8 @@ enum SlotState {
         token: Option<SessionToken>,
         sent: u32,
     },
-    /// Phase 142 : la sauvegarde du joueur est en cours de lecture.
+    /// Phase 142 : la sauvegarde du joueur est en cours de lecture, ou son état arrive d'un
+    /// autre shard.
     Restoring {
         since: Instant,
         /// Le joueur sait pourquoi il attend.
@@ -725,6 +726,8 @@ pub struct NetServer {
     dimension: u8,
     session_loader: Option<SessionLoader>,
     keeper: Option<Box<dyn PlayerStateKeeper>>,
+    /// Ce serveur reçoit des joueurs d'autres shards.
+    in_cluster: bool,
     /// Dernier passage de l'oubli des sessions absentes.
     forgotten: Instant,
     departed: Vec<PlayerSession>,
@@ -1042,6 +1045,7 @@ impl NetServer {
             },
             session_loader: None,
             keeper: None,
+            in_cluster: false,
             forgotten: Instant::now(),
             departed: Vec::new(),
             arrivals: HashMap::new(),
@@ -1807,6 +1811,10 @@ impl NetServer {
             None => token.filter(|t| !t.starts_with("account:")),
         };
         self.release_silent(client_id, token.as_deref(), world);
+        if self.may_be_in_transfer(client_id, token.as_deref()) {
+            self.wait_for_save(client_id, name, token);
+            return;
+        }
         // Jeton inconnu en mémoire (serveur redémarré) : la base de données le connaît peut-être.
         if let Some(t) = &token
             && !self.arrivals.contains_key(t)

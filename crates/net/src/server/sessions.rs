@@ -20,6 +20,9 @@ use crate::protocol::{NoticeKind, ServerMessage};
 const SILENT_AFTER: Duration = Duration::from_millis(800);
 /// Le joueur est prévenu quand la lecture de sa sauvegarde dure.
 const WAIT_NOTICE_AFTER: Duration = Duration::from_secs(2);
+/// Attente de l'état d'un joueur transféré : ses paquets et ceux de l'autre serveur suivent
+/// des chemins différents, il peut donc arriver le premier.
+const TRANSFER_WAIT: Duration = Duration::from_secs(1);
 /// Une session absente depuis ce délai quitte la mémoire : la base la rendra.
 const FORGET_AFTER: Duration = Duration::from_secs(600);
 const FORGET_EVERY: Duration = Duration::from_secs(30);
@@ -125,6 +128,22 @@ impl NetServer {
             self.on_disconnect(id, "reprise par une nouvelle connexion", world);
             self.server.disconnect(id);
         }
+    }
+
+    /// `true` si ce joueur au jeton inconnu vient peut-être d'un autre shard, dont le message
+    /// n'est pas encore là. L'accueillir tout de suite le renverrait au point d'arrivée, les
+    /// poches vides.
+    pub(super) fn may_be_in_transfer(&self, client_id: u64, token: Option<&str>) -> bool {
+        let Some(token) = token.filter(|_| self.in_cluster) else {
+            return false;
+        };
+        let waited = match self.clients.get(&client_id).map(|s| &s.state) {
+            Some(SlotState::Restoring { since, .. }) => since.elapsed(),
+            _ => Duration::ZERO,
+        };
+        waited < TRANSFER_WAIT
+            && !self.arrivals.contains_key(token)
+            && !self.sessions.contains_key(token)
     }
 
     /// Fait patienter un joueur dont la sauvegarde n'a pas encore été lue.

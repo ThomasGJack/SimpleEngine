@@ -116,9 +116,11 @@ pub struct OwnedViewer {
 impl NetServer {
     /// Fait commencer les `NetId` de ce serveur à `base` (au moins) : chaque shard d'un
     /// cluster a sa plage ([`NET_ID_STRIDE`]), un identifiant reste unique quand l'entité
-    /// change de shard.
+    /// change de shard. Un joueur transféré peut alors arriver avant son état, envoyé par
+    /// l'autre serveur : il est attendu un instant.
     pub fn set_net_id_base(&mut self, base: u32) {
         self.next_net_id = self.next_net_id.max(base);
+        self.in_cluster = true;
     }
 
     /// Joueurs, bots et joueurs attendus de ce serveur, triés par identifiant.
