@@ -186,7 +186,13 @@ impl Renderer3d {
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.groups.shadow, &[slot_offset(OCCLUDER_SLOT)]);
-            self.draw_models(&mut pass, &work.occluders, [pipeline, pipeline], false);
+            self.draw_models(
+                &mut pass,
+                &work.occluders,
+                [pipeline, pipeline],
+                None,
+                false,
+            );
         }
         occlusion.record(&gpu.device, encoder, &self.instances, work.main_len);
         self.occlusion = Some(occlusion);

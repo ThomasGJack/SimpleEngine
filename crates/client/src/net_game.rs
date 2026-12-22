@@ -2438,13 +2438,8 @@ impl NetApp {
         let lit = self.lit2d.as_mut().map(|(r2d, _)| r2d);
         shown.draw(renderer, lit, position, dt)?;
         (self.last_drawn, self.drawn_at) = (at, position);
-        if let Picture::Scene3d(frame) = &shown.picture {
-            view3d::publish_window(
-                renderer,
-                &mut self.session.engine.world,
-                &self.models,
-                frame,
-            )?;
+        if let Picture::Scene3d(_) = &shown.picture {
+            view3d::publish_window(renderer, &mut self.session.engine.world, &self.models)?;
         }
         self.gpu.frame_shown(&mut self.session.engine.world);
         self.pacing.after_frame(

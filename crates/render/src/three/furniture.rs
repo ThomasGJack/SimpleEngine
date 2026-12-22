@@ -143,6 +143,7 @@ impl Kit {
     fn build(self, name: &str) -> ModelData {
         let (materials, meshes) = self.parts.into_iter().map(|(m, d)| (m.data(), d)).unzip();
         ModelData {
+            notes: Vec::new(),
             origin: name.to_owned(),
             meshes,
             materials,
