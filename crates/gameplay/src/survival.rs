@@ -5,7 +5,7 @@ use bevy_ecs::component::Component;
 use bevy_ecs::world::World;
 use se_command::EntityId;
 use se_core::FixedStep;
-use se_ecs::{Name, Transform};
+use se_ecs::{Environment, Name, Transform};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -173,7 +173,8 @@ fn day_default() -> f32 {
     1200.0
 }
 
-/// Cycle jour/nuit (entité unique « DayCycle »).
+/// Cycle jour/nuit (entité unique « DayCycle »). Quand la scène a un ciel ([`Environment`]),
+/// son heure est celle du soleil : lire l'heure par [`DayCycle::now`].
 #[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DayCycle {
@@ -189,6 +190,10 @@ pub struct DayCycle {
     /// Durée d'un jour (s ; défaut 20 min).
     #[serde(default = "day_default")]
     pub day_length: f32,
+    /// Soleil figé : secondes passées depuis le dernier changement de jour. L'heure ne bouge
+    /// plus, mais les jours passent (sinon une alerte de deux heures ne finirait jamais).
+    #[serde(default, skip_serializing_if = "se_ecs::is_zero")]
+    pub waited: f32,
 }
 
 impl Default for DayCycle {
@@ -198,6 +203,7 @@ impl Default for DayCycle {
             time: 0.0,
             time_rest: 0.0,
             day_length: day_default(),
+            waited: 0.0,
         }
     }
 }
@@ -207,6 +213,28 @@ impl GameComponent for DayCycle {
 }
 
 impl DayCycle {
+    /// Se cale sur l'heure du soleil ; passer minuit change de jour.
+    fn follow(&mut self, sun: &Environment) {
+        if sun.time_of_day + 12.0 < self.hour() {
+            self.day += 1;
+        }
+        if sun.day_length > 0.0 {
+            self.day_length = sun.day_length.max(1.0);
+        }
+        self.time = sun.time_of_day / 24.0 * self.day_length;
+        self.time_rest = 0.0;
+    }
+
+    /// Heure du jeu : celle du soleil s'il y en a un, sinon celle du cycle de la scène.
+    #[must_use]
+    pub fn now(world: &mut World) -> Option<Self> {
+        let mut cycle = world.query::<&Self>().iter(world).next().cloned();
+        if let Some(sun) = world.query::<&Environment>().iter(world).next() {
+            cycle.get_or_insert_default().follow(sun);
+        }
+        cycle
+    }
+
     /// Heure (0 à 24).
     #[must_use]
     pub fn hour(&self) -> f32 {
@@ -314,9 +342,23 @@ pub(crate) fn alive(tx: &mut Tx<'_>, id: EntityId) -> GameResult<()> {
 /// Système à pas fixe : temps, besoins vitaux, repousse, cultures, apparitions.
 pub fn survival_system(world: &mut World) {
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
+    let sun = world.query::<&Environment>().iter(world).next().cloned();
     let mut q = world.query::<&mut DayCycle>();
     for mut c in q.iter_mut(world) {
         let c = &mut *c;
+        if let Some(sun) = &sun {
+            c.follow(sun);
+            c.waited = if sun.day_length > 0.0 {
+                0.0
+            } else {
+                c.waited + dt
+            };
+            if c.waited >= c.day_length {
+                c.waited -= c.day_length;
+                c.day += 1;
+            }
+            continue;
+        }
         se_ecs::add_exact(&mut c.time, &mut c.time_rest, f64::from(dt));
         if c.time >= c.day_length {
             c.time -= c.day_length;
@@ -462,14 +504,17 @@ fn s_status(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
 }
 
 fn s_time(tx: &mut Tx<'_>, _a: &Args<'_>) -> GameResult<Value> {
-    let id = tx.singleton::<DayCycle>();
-    let c = tx.get::<DayCycle>(id)?.unwrap_or_default();
+    tx.singleton::<DayCycle>();
+    let c = DayCycle::now(tx.world_mut()).unwrap_or_default();
     Ok(json!({ "day": c.day, "hour": c.hour(), "night": c.is_night(), "day_length": c.day_length }))
 }
 
 fn s_set_time(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
     let id = tx.singleton::<DayCycle>();
-    let mut c = tx.get::<DayCycle>(id)?.unwrap_or_default();
+    let mut c = match DayCycle::now(tx.world_mut()) {
+        Some(c) => c,
+        None => tx.get::<DayCycle>(id)?.unwrap_or_default(),
+    };
     if let Some(h) = a.value("hour").and_then(Value::as_f64) {
         c.time = (h as f32).rem_euclid(24.0) / 24.0 * c.day_length;
     }
@@ -480,6 +525,17 @@ fn s_set_time(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
         c.time = c.time / old * c.day_length;
     }
     tx.set(id, c.clone())?;
+    // Le soleil suit : une seule heure dans le jeu.
+    if let Some(sky) = tx.ids_with::<Environment>().first().copied()
+        && let Some(mut sun) = tx.get::<Environment>(sky)?
+    {
+        sun.time_of_day = c.hour().rem_euclid(24.0);
+        sun.time_rest = 0.0;
+        if a.value("day_length").is_some() {
+            sun.day_length = c.day_length;
+        }
+        tx.set(sky, sun)?;
+    }
     Ok(json!({ "day": c.day, "hour": c.hour() }))
 }
 

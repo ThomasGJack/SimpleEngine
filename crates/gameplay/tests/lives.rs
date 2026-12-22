@@ -846,3 +846,40 @@ fn a_rumour_heard_again_does_not_weigh_twice() {
     let f = call(&mut h.engine, "lives.facts", json!({ "kind": "assault" }));
     assert!(f["facts"].as_array().unwrap().is_empty(), "{f}");
 }
+
+/// Défaut vu dans la démo : « Cette nuit » raconté en plein soleil, faute d'une seule horloge.
+#[test]
+fn the_town_lives_by_the_sun_of_the_scene() {
+    let mut h = hamlet();
+    let sky = call(&mut h.engine, "survival.time", json!({}));
+    assert!(sky["hour"].as_f64().is_some());
+    h.engine.world.spawn(se_ecs::Environment {
+        time_of_day: 10.6,
+        day_length: 0.0,
+        ..se_ecs::Environment::default()
+    });
+    assign_ids(&mut h.engine.world, &h.engine.registry);
+    let time = |e: &mut Engine| {
+        let t = call(e, "survival.time", json!({}));
+        (t["day"].as_u64().unwrap(), t["hour"].as_f64().unwrap())
+    };
+    // Avant même le premier pas, puis soleil figé : l'heure ne bouge pas, les jours passent.
+    assert!((time(&mut h.engine).1 - 10.6).abs() < 1e-3);
+    let (first, _) = time(&mut h.engine);
+    call(&mut h.engine, "survival.set_time", json!({ "hour": 9 }));
+    h.engine.run_ticks(20);
+    assert!((time(&mut h.engine).1 - 9.0).abs() < 1e-3);
+    let mut q = h.engine.world.query::<&se_ecs::Environment>();
+    let sun = q.single(&h.engine.world).unwrap();
+    assert!((sun.time_of_day - 9.0).abs() < 1e-3 && sun.day_length == 0.0);
+    // Le soleil repart : minuit change de jour, une seule fois.
+    call(
+        &mut h.engine,
+        "survival.set_time",
+        json!({ "hour": 23.5, "day_length": 48 }),
+    );
+    h.engine.run_ticks(60);
+    let (day, hour) = time(&mut h.engine);
+    assert_eq!(day, first + 1);
+    assert!((hour - 1.0).abs() < 0.1, "{hour}");
+}

@@ -238,3 +238,58 @@ fn queue_group_cover_and_style_by_mcp() {
     let e = rig.call("crowd_queue", json!({})).unwrap_err();
     assert!(e.contains("position"), "{e}");
 }
+
+/// Défauts vus dans la démo : les passants glissaient tous pareils, ou marchaient à travers
+/// les murs sans obéir à `crowd_goto`.
+#[test]
+fn spawned_passers_by_walk_look_different_and_obey() {
+    let mut rig = Rig::new();
+    rig.assets = rig.assets.join("passants");
+    std::fs::create_dir_all(&rig.assets).unwrap();
+    se_anim::install_anim(&mut rig.engine, &rig.assets, true).unwrap();
+    rig.ok("nav_build", json!({ "min": [-30, -30], "max": [30, 30] }));
+    let part = |rig: &mut Rig, id: u64, name: &str| {
+        let world = &mut rig.engine.world;
+        let e = se_command::entity_by_id(world, se_command::EntityId(id)).unwrap();
+        let all = rig.engine.registry.serialize_entity(world, e).unwrap();
+        all.get(name).cloned().unwrap_or(Value::Null)
+    };
+    let animated = "models/personnage_lod0.glb";
+    let crowd = ids(&rig.ok("crowd_spawn", json!({ "count": 12, "model": animated })));
+    let looks: std::collections::BTreeSet<String> = crowd
+        .iter()
+        .map(|id| part(&mut rig, *id, "CrowdLook").to_string())
+        .collect();
+    assert_eq!(looks.len(), 12, "{looks:?}");
+    rig.engine.run_ticks(60);
+    let walking = crowd
+        .iter()
+        .filter(|id| part(&mut rig, **id, "Animator")["clip"] == "marche")
+        .count();
+    assert!(walking >= 8, "{walking} sur 12");
+    // Le PNJ du kit n'a pas de clip : rien de plus qu'avant.
+    let plain = ids(&rig.ok("crowd_spawn", json!({ "count": 2 })));
+    assert!(part(&mut rig, plain[0], "Animator").is_null());
+
+    let made = rig.ok("crowd_spawn_unique", json!({ "count": 10, "area": 20 }));
+    assert_eq!(made["navigation"], true, "{made}");
+    let world = &mut rig.engine.world;
+    let unique: Vec<u64> = world
+        .query::<(&se_command::EntityId, &se_ecs::Name, &se_nav::NavAgent)>()
+        .iter(world)
+        .filter(|(_, name, _)| name.0.starts_with("passant_"))
+        .map(|(id, ..)| id.0)
+        .collect();
+    assert_eq!(unique.len(), 10);
+    assert!(part(&mut rig, unique[0], "Stroll").is_null());
+    rig.ok(
+        "crowd_goto",
+        json!({ "ids": unique, "destination": [20, 0, 20], "spread": [4, 4] }),
+    );
+    rig.engine.run_ticks(20 * 60);
+    for id in &unique {
+        let at = part(&mut rig, *id, "Transform3d")["translation"].clone();
+        let far = (at[0].as_f64().unwrap() - 20.0).hypot(at[2].as_f64().unwrap() - 20.0);
+        assert!(far < 7.0, "{id} est à {far:.1} m");
+    }
+}
