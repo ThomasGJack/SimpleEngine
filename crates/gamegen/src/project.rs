@@ -471,6 +471,7 @@ pub fn write_project(
         assets: "assets".to_owned(),
         start_scene: scene_rel.clone(),
         filter: "nearest".to_owned(),
+        vr: false,
         steam: None,
         pipeline: se_build::PipelineSettings::default(),
         resources: Vec::new(),

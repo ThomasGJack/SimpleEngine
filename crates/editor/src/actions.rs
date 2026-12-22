@@ -323,6 +323,27 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Inspecteur, Viewport",
         mcp: tools(&["set_component"]),
     },
+    // Phase 74 : onglet « Alliage » (couches des matériaux)
+    EditorAction {
+        label: "monter",
+        place: "Alliage (monter une couche dans la pile)",
+        mcp: tools(&["set_material_layers"]),
+    },
+    EditorAction {
+        label: "retirer",
+        place: "Alliage (retirer une couche)",
+        mcp: tools(&["set_material_layers"]),
+    },
+    EditorAction {
+        label: "défaut",
+        place: "Alliage (couleur par défaut de la couche)",
+        mcp: tools(&["set_material_layers"]),
+    },
+    EditorAction {
+        label: "(texte) description d'un matériau en couches",
+        place: "Alliage",
+        mcp: tools(&["layered_material_from_text"]),
+    },
     // Phase 57 : palette, raccourcis, outils du viewport
     EditorAction {
         label: "Dupliquer l'entité",

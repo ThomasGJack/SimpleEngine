@@ -6,7 +6,7 @@ use crate::{
 };
 
 /// Format de la cible hors écran (sRGB, comme une fenêtre classique).
-const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+pub(crate) const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 /// Rend des sprites dans une texture et relit le résultat en [`ImageData`].
 pub struct OffscreenRenderer {
@@ -28,7 +28,14 @@ impl OffscreenRenderer {
     /// [`RenderError::NoAdapter`] / [`RenderError::RequestDevice`] sans GPU utilisable,
     /// [`RenderError::InvalidImageSize`] pour une taille nulle ou trop grande.
     pub fn new(width: u32, height: u32) -> Result<Self, RenderError> {
-        let gpu = GpuContext::new_headless()?;
+        Self::with_gpu(GpuContext::new_headless()?, width, height)
+    }
+
+    /// Comme [`Self::new`], sur un contexte GPU déjà ouvert (celui d'un casque VR, phase 84).
+    ///
+    /// # Errors
+    /// [`RenderError::InvalidImageSize`] pour une taille nulle ou trop grande.
+    pub fn with_gpu(gpu: GpuContext, width: u32, height: u32) -> Result<Self, RenderError> {
         let max = gpu.max_texture_size();
         if width == 0 || height == 0 || width > max || height > max {
             return Err(RenderError::InvalidImageSize { width, height, max });
@@ -382,6 +389,30 @@ impl OffscreenRenderer {
         Ok(())
     }
 
+    /// Phase 84 : rend une image 3D dans l'image d'un œil d'un casque VR et la soumet au GPU. Un
+    /// lot de commandes par œil.
+    ///
+    /// # Errors
+    /// Voir [`Self::render_3d`].
+    pub fn draw_3d_into(
+        &mut self,
+        eye: &crate::EyeImage,
+        frame: &Frame3d<'_>,
+    ) -> Result<(), RenderError> {
+        self.renderer_3d()?;
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("se_render.eye_encoder"),
+            });
+        if let Some(three) = self.three.as_mut() {
+            three.draw(&self.gpu, &mut encoder, &eye.view, eye.size(), frame)?;
+        }
+        self.gpu.queue.submit([encoder.finish()]);
+        Ok(())
+    }
+
     /// Rend une image 3D sans relire les pixels et attend la fin du GPU (mesure de
     /// performance : le temps de cet appel ≈ temps GPU d'une image).
     ///
@@ -397,68 +428,93 @@ impl OffscreenRenderer {
         if let Some(timer) = self.timer.as_mut() {
             timer.end(&mut encoder);
         }
-        // Les lignes copiées doivent être alignées sur 256 octets.
-        let unpadded = self.width * 4;
-        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let padded = unpadded.div_ceil(align) * align;
-        let buffer = self.gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("se_render.offscreen_readback"),
-            size: u64::from(padded) * u64::from(self.height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: &self.target,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded),
-                    rows_per_image: Some(self.height),
-                },
-            },
-            wgpu::Extent3d {
-                width: self.width,
-                height: self.height,
-                depth_or_array_layers: 1,
-            },
-        );
+        let buffer = record_readback(&self.gpu, &mut encoder, &self.target);
         self.gpu.queue.submit([encoder.finish()]);
         if let Some(timer) = self.timer.as_mut() {
             timer.after_submit();
         }
-
-        let (sender, receiver) = std::sync::mpsc::channel();
-        buffer.map_async(wgpu::MapMode::Read, .., move |result| {
-            // Le récepteur peut avoir disparu si on a déjà abandonné : rien à faire.
-            let _ = sender.send(result);
-        });
-        self.gpu
-            .device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| RenderError::Readback(e.to_string()))?;
+        let image = finish_readback(&self.gpu, &buffer, (self.width, self.height))?;
         if let Some(timer) = self.timer.as_mut() {
             timer.poll(&self.gpu, true);
         }
-        receiver
-            .recv()
-            .map_err(|e| RenderError::Readback(e.to_string()))?
-            .map_err(|e| RenderError::Readback(e.to_string()))?;
-
-        let mapped = buffer
-            .get_mapped_range(..)
-            .map_err(|e| RenderError::Readback(e.to_string()))?;
-        let mut rgba = Vec::with_capacity((unpadded * self.height) as usize);
-        for row in mapped.chunks(padded as usize).take(self.height as usize) {
-            rgba.extend_from_slice(row.get(..unpadded as usize).unwrap_or(row));
-        }
-        drop(mapped);
-        buffer.unmap();
-        ImageData::from_rgba(self.width, self.height, rgba)
+        Ok(image)
     }
+}
+
+/// Octets par ligne copiée : les lignes doivent être alignées sur 256 octets.
+fn padded_row(width: u32) -> u32 {
+    let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    (width * 4).div_ceil(align) * align
+}
+
+/// Ajoute à `encoder` la copie de `texture` (RGBA 8 bits) dans un tampon lisible.
+pub(crate) fn record_readback(
+    gpu: &GpuContext,
+    encoder: &mut wgpu::CommandEncoder,
+    texture: &wgpu::Texture,
+) -> wgpu::Buffer {
+    let (width, height) = (texture.width(), texture.height());
+    let padded = padded_row(width);
+    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("se_render.offscreen_readback"),
+        size: u64::from(padded) * u64::from(height),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    encoder.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded),
+                rows_per_image: Some(height),
+            },
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+    buffer
+}
+
+/// Attend la copie soumise et rend les pixels de `buffer` (voir [`record_readback`]).
+pub(crate) fn finish_readback(
+    gpu: &GpuContext,
+    buffer: &wgpu::Buffer,
+    (width, height): (u32, u32),
+) -> Result<ImageData, RenderError> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    buffer.map_async(wgpu::MapMode::Read, .., move |result| {
+        // Le récepteur peut avoir disparu si on a déjà abandonné : rien à faire.
+        let _ = sender.send(result);
+    });
+    gpu.device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .map_err(|e| RenderError::Readback(e.to_string()))?;
+    receiver
+        .recv()
+        .map_err(|e| RenderError::Readback(e.to_string()))?
+        .map_err(|e| RenderError::Readback(e.to_string()))?;
+    let mapped = buffer
+        .get_mapped_range(..)
+        .map_err(|e| RenderError::Readback(e.to_string()))?;
+    let row_bytes = (width * 4) as usize;
+    let mut rgba = Vec::with_capacity(row_bytes * height as usize);
+    for row in mapped
+        .chunks(padded_row(width) as usize)
+        .take(height as usize)
+    {
+        rgba.extend_from_slice(row.get(..row_bytes).unwrap_or(row));
+    }
+    drop(mapped);
+    buffer.unmap();
+    ImageData::from_rgba(width, height, rgba)
 }
