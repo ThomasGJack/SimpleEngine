@@ -13,7 +13,7 @@ macro_rules! embedded {
     ($($name:literal),+ $(,)?) => { [$(($name, include_str!(concat!("../data/", $name)))),+] };
 }
 
-const FILES: [(&str, &str); 23] = embedded![
+const FILES: [(&str, &str); 24] = embedded![
     "sources.toml",
     "finishes.toml",
     "spectra.toml",
@@ -37,6 +37,7 @@ const FILES: [(&str, &str); 23] = embedded![
     "materials/tissue.toml",
     "materials/wood.toml",
     "heat.toml",
+    "electric.toml",
 ];
 
 /// Extension des fichiers de matériaux d'un jeu ou d'un mod.
